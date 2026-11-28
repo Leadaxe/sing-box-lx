@@ -215,6 +215,9 @@ func (f *udpFixture) checkStarted() bool {
 // UDP picks from the same slots: a dead slot and a quarantined one are skipped.
 func TestRRUDP_poolSkipsDeadAndQuarantined(t *testing.T) {
 	f := newUDPFixture(t, []string{"a", "b", "c", "d"}, []string{"a", "b", "c"})
+	// the pool lookup is not under test: a refill would add d mid-loop (#89)
+	f.s.balancer.heal.holdRound()
+	defer f.s.balancer.heal.dropRound()
 	f.g.history.DeleteURLTestHistory("a")
 	quarantine := map[string]bool{"c": true}
 	f.s.balancer.memory.quarantine.Store(&quarantine)

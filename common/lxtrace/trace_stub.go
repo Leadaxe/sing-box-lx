@@ -99,6 +99,8 @@ func (s *Stage) Attr(key, value string) {}
 
 func (s *Stage) End(err error) {}
 
+func (s *Stage) Unawaited() {}
+
 func (s *Stage) Mark(result Result) {}
 
 func (s *Stage) LostRace(winner *Stage) {}

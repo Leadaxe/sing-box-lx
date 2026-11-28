@@ -130,6 +130,9 @@ type Stage struct {
 	result     Result
 	err        string
 	attrs      []Attr
+	// unawaited: the parent does not wait for this stage's outcome, so the
+	// parent's OK never recovers its failure (see Unawaited).
+	unawaited bool
 
 	// lookup stages only: the resolver/domain pair for cycle detection.
 	lookupResolver string
@@ -364,6 +367,20 @@ func (s *Stage) End(err error) {
 	s.finish(Failed, err.Error())
 }
 
+// Unawaited marks a stage whose outcome its parent does not wait for: the
+// XHTTP download response, processed after or while the dial returns. Its
+// failure is never treated as recovered by an ancestor that ended OK, whatever
+// the order of the two ends — a refusal handled before the dial returned, or
+// within the same clock tick, is still what stopped the conn.
+func (s *Stage) Unawaited() {
+	if s == nil {
+		return
+	}
+	s.access.Lock()
+	s.unawaited = true
+	s.access.Unlock()
+}
+
 // Mark closes the stage with a non-failure outcome that is not plain OK:
 // Reused, NoAck, NotEvaluated or Skipped. The second close is ignored.
 func (s *Stage) Mark(result Result) {
@@ -553,6 +570,7 @@ func (t *Trace) RouteRecorded() bool {
 // then to the smaller id.
 func rootCause(stages []*Stage) uint32 {
 	failed := make(map[uint32]bool, len(stages))
+	unawaited := make(map[uint32]bool, len(stages))
 	ends := make(map[uint32]time.Time, len(stages))
 	succeeded := make(map[uint32]time.Time, len(stages))
 	for _, s := range stages {
@@ -560,6 +578,7 @@ func rootCause(stages []*Stage) uint32 {
 		if s.result == Failed && !s.hasAttr("lost_race") {
 			failed[s.id] = true
 			ends[s.id] = s.end
+			unawaited[s.id] = s.unawaited
 		}
 		if s.result == OK {
 			succeeded[s.id] = s.end
@@ -571,9 +590,10 @@ func rootCause(stages []*Stage) uint32 {
 	// TrustTunnel replacing a stale session), a lookup answered by another
 	// server. It stays in the trace but is not what stopped the pipeline. A
 	// failure that ends after its ancestor's OK (an XHTTP response refused
-	// once the lazily dialed transport returned) is not recovered.
+	// once the lazily dialed transport returned) is not recovered, and neither
+	// is the failure of an unawaited stage, whichever ended first.
 	for _, s := range stages {
-		if !failed[s.id] {
+		if !failed[s.id] || unawaited[s.id] {
 			continue
 		}
 		for ancestor := s.parent; ancestor != nil; ancestor = ancestor.parent {
