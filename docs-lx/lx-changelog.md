@@ -28,6 +28,15 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### v1.14.4-lx.38
+
+Стабильный релиз-хотфикс после `v1.14.4-lx.37`. Пользовательские заметки — [releases/v1.14.4-lx.38.md](releases/v1.14.4-lx.38.md). База та же — sing-box `v1.14.4` + 150 коммитов `upstream/stable` (`a459df92d`). Go `go1.26.10`, зависимости не менялись.
+
+- 🐛 **`FormatConfig` даёт ту же форму блока `lx`, что снимок `GetRunningConfig`** ([SPEC 037](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/037-RUNNING_CONFIG_RPC/SPEC.md)). С `v1.14.1-lx.13` снимок канонизирует `lx` через `option.ResolveLX` ([SPEC 098](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md)), а `FormatConfig` нет. L×Box сравнивает обе формы строкой и после каждой пересборки конфига показывал «Config changed — restart VPN to apply», а с Auto-restart лишний раз перезапускал туннель: шаблон пишет умолчание `lx.sniff_guard.nodes.sni_mismatch: true`, снимок его выбрасывает. Теперь `FormatConfig` зовёт `ResolveLX` перед кодированием; невалидный `lx` — ошибка формата. Решение product owner L×Box 2026-11-28, причина и отвергнутые варианты — в HISTORY.md задачи. Не затронуто: `daemon.StartedService.FormatConfig` (gRPC `lxd`) блок `lx` по-прежнему не канонизирует.
+- 🐛 **`round_robin`: события одного тика часов больше не равны** ([SPEC 138](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/SPEC.md), [#89](https://github.com/Leadaxe/sing-box-lx/issues/89)). Монотонные часы Go на Windows стоят до 15,6 мс; два события одного тика сравнивались как равные: второе соединение сразу после исхода первого считалось той же попыткой (K2 не срабатывал), выбор до конца раунда — выбором в паузе (лишний раунд по W5). Моменты событий берутся из строго растущих часов `rrNow`. Проверено юнитами с часами, квантованными до 15,625 мс; на стенде и на Windows не прогонялось.
+- 🐛 **Тест соединения: отказ неожидаемой стадии не считается восстановленным** ([SPEC 139](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/139-CONNECTION_TEST/SPEC.md), [#89](https://github.com/Leadaxe/sing-box-lx/issues/89)). Отказ ответа XHTTP-загрузки, обработанный до возврата `DialContext` или в том же тике часов, засчитывался как восстановленный, и корневая причина выходила пустой. `Stage.Unawaited` помечает такую стадию.
+- ⏸️ **Синк `upstream/stable` отложен.** Апстрим ушёл на 12 коммитов вперёд (`v1.14.5`, `v1.14.6`, Go `1.26.11`). Это хотфикс-релиз по решению владельца 2026-11-28; синк — отдельной задачей.
+
 #### v1.14.4-lx.37
 
 Стабильный релиз после `v1.14.4-lx.36`; сводка `rc.1`–`rc.3` и синка до `a459df92d`. Пользовательские заметки — [releases/v1.14.4-lx.37.md](releases/v1.14.4-lx.37.md). База — sing-box `v1.14.4` + 150 коммитов `upstream/stable` (`a459df92d`), дрейф 0. Go `go1.26.10`.
