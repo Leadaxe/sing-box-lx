@@ -75,6 +75,22 @@ func (c *RunningConfig) Content() string
   (`json.NewEncoder` + indent «два пробела», badjson-aware), поэтому форма
   совпадает с тем, что клиент уже знает по format-выводу. Отдача по RPC —
   копия готовой строки, ноль работы на запрос.
+- **Блок `lx` канонический с обеих сторон.** Снапшот перед кодированием
+  вызывает `option.ResolveLX` на своей копии options
+  ([SPEC 098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)): умолчания, пустые
+  подблоки и старые ключи из `lx` выпадают. `libbox.FormatConfig` делает то же
+  перед кодированием, поэтому форма формата и снапшота совпадает и строкой:
+  клиент сравнивает их, чтобы понять, изменился ли конфиг. Невалидный `lx` —
+  ошибка `FormatConfig`: такой конфиг ядро и не запустит. Из `lx` выпадают,
+  например, `sniff_guard.nodes.sni_mismatch: true`, `wg.buffers` со значениями
+  по умолчанию, пустые `wg.idle`, `masque`, `trusttunnel`. Почему так — в
+  [HISTORY.md](HISTORY.md).
+- **Вне равенства.** Сервис `oom-killer`, который ядро добавляет при старте, и
+  правки native перед стартом (`auto_redirect`, `include_package`)
+  `FormatConfig` не видит: это параметры старта, а не текста конфига.
+  `daemon.StartedService.FormatConfig` (gRPC `lxd`, `experimental/boxdd`)
+  блок `lx` не канонизирует; клиентов, сравнивающих его с `GetRunningConfig`,
+  на 2026-11-28 нет.
 - **Захват за тегом.** `captureRunningConfig` — build-tag-пара
   `instance_command_lx.go` / `instance_command_lx_stub.go`: без
   `with_lx_command` возвращает `""` — безтеговая сборка эквивалентна
@@ -100,6 +116,11 @@ func (c *RunningConfig) Content() string
 - [x] Машина состояний handler'а: не-STARTED → `FailedPrecondition`;
   STARTED без снапшота → `Unavailable`; со снапшотом → строка без искажений
   (юнит `TestGetRunningConfigHandler_LX`).
+- [x] Формат = снапшот: `libbox.FormatConfig` и `captureRunningConfig` на
+  одном конфиге с умолчаниями и пустыми блоками в `lx` дают одну строку;
+  невалидный `lx` — ошибка формата (юниты
+  `TestFormatConfigMatchesRunningConfig_LX`,
+  `TestFormatConfigInvalidLXBlock_LX`).
 - [x] Stub-эквивалентность: без тега захват = `""`, RPC = `Unimplemented`
   (юнит `TestRunningConfigStub_LX`).
 - [x] Обе сборки компилируются (`daemon`+`libbox` с тегом и без); полный

@@ -266,6 +266,11 @@ func FormatConfig(configContent string) (*StringBox, error) {
 	if err != nil {
 		return nil, err
 	}
+	// lx: SPEC 037 — same canonical lx block as the GetRunningConfig snapshot
+	_, err = option.ResolveLX(&options)
+	if err != nil {
+		return nil, err
+	}
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)
 	encoder.SetIndent("", "  ")
