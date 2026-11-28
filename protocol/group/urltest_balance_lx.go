@@ -189,7 +189,7 @@ func newBalancer(options option.URLTestOutboundOptions) (*balancer, error) {
 // slot that is neither; a shifted key takes the slot (hash + shift) % pool, or the next
 // live one going round; the pick never changes the slots.
 func (b *balancer) pickKeyed(ctx context.Context, network string, destination M.Socksaddr, fallback adapter.Outbound, resolve func(tag string) adapter.Outbound) (adapter.Outbound, rrPick) {
-	picked := rrPick{start: time.Now(), packet: network == N.NetworkUDP}
+	picked := rrPick{start: rrNow(), packet: network == N.NetworkUDP}
 	b.access.Lock()
 	slots := b.slots // setSlots publishes a new slice and never mutates a published one
 	b.access.Unlock()

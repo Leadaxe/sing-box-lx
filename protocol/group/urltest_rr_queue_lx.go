@@ -197,7 +197,7 @@ func (q *rrQueue) probe(ctx context.Context, key rrFlightKey, from time.Time, ru
 		flight := q.flights[key]
 		if flight == nil {
 			probeCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-			flight = &rrFlight{key: key, started: time.Now(), done: make(chan struct{}), waiters: 1, cancel: cancel}
+			flight = &rrFlight{key: key, started: rrNow(), done: make(chan struct{}), waiters: 1, cancel: cancel}
 			q.flights[key] = flight
 			q.access.Unlock()
 			go func() {
@@ -222,7 +222,7 @@ func (q *rrQueue) probe(ctx context.Context, key rrFlightKey, from time.Time, ru
 		select {
 		case <-flight.done:
 		case <-ctx.Done():
-			return rrProbe{err: ctx.Err(), started: time.Now(), ended: time.Now()}
+			return rrProbe{err: ctx.Err(), started: rrNow(), ended: rrNow()}
 		}
 	}
 }
@@ -244,7 +244,7 @@ func (q *rrQueue) wait(ctx context.Context, flight *rrFlight) rrProbe {
 		}
 	}
 	q.access.Unlock()
-	return rrProbe{err: ctx.Err(), started: time.Now(), ended: time.Now()}
+	return rrProbe{err: ctx.Err(), started: rrNow(), ended: rrNow()}
 }
 
 // rrQueue returns the queue of the core instance of the group.
@@ -271,7 +271,7 @@ func (g *URLTestGroup) rrSelfProbe(ctx context.Context, member adapter.Outbound,
 		})
 		result.member, result.leaf = member.Tag(), leaf
 		if g.balancer != nil {
-			g.balancer.rrClockLook(time.Now()) // N3: every group that takes the outcome compares its clocks
+			g.balancer.rrClockLook(rrNow()) // N3: every group that takes the outcome compares its clocks
 		}
 	}
 	if g.balancer != nil && result.leaf != "" && !result.answered && !result.cancelled() {

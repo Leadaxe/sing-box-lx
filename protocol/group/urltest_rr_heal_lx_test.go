@@ -200,20 +200,20 @@ func newHealFixture(t testing.TB, tags []string, pool []string, poolTolerance ui
 	s.rrWire()
 	g.balancer.setSlots(pool)
 	for _, tag := range tags {
-		g.history.StoreURLTestHistory(tag, &adapter.URLTestHistory{Time: time.Now().Add(-time.Minute), Delay: 100})
+		g.history.StoreURLTestHistory(tag, &adapter.URLTestHistory{Time: rrNow().Add(-time.Minute), Delay: 100})
 	}
 	return &healFixture{s: s, g: g, nodes: nodes}
 }
 
 func (f *healFixture) fresh(tags ...string) {
 	for _, tag := range tags {
-		f.g.history.StoreURLTestHistory(tag, &adapter.URLTestHistory{Time: time.Now(), Delay: 100})
+		f.g.history.StoreURLTestHistory(tag, &adapter.URLTestHistory{Time: rrNow(), Delay: 100})
 	}
 }
 
 // fail runs the dial-error branch for a connection that failed through tag.
 func (f *healFixture) fail(ctx context.Context, tag string) (net.Conn, bool) {
-	return f.failAt(ctx, tag, time.Now())
+	return f.failAt(ctx, tag, rrNow())
 }
 
 // failAt is fail for a connection that started at start.
@@ -403,7 +403,7 @@ func TestRRHeal_networkChangeFreezesWithoutRun(t *testing.T) {
 // A client cancel is not a failure: no retry, no check.
 func TestRRHeal_clientCancel(t *testing.T) {
 	f := newHealFixture(t, []string{"a", "b", "c"}, []string{"a", "b", "c"}, 0)
-	conn, ok := f.s.rrHealDial(context.Background(), N.NetworkTCP, M.ParseSocksaddrHostPort("example.org", 443), f.nodes["a"], context.Canceled, rrPick{start: time.Now()})
+	conn, ok := f.s.rrHealDial(context.Background(), N.NetworkTCP, M.ParseSocksaddrHostPort("example.org", 443), f.nodes["a"], context.Canceled, rrPick{start: rrNow()})
 	closeConn(conn)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -434,7 +434,7 @@ func TestRRHeal_nestedGroups(t *testing.T) {
 	}
 	f.g.outbound.(*fakeManager).byTag["inner"] = inner
 	f.g.balancer.setSlots([]string{"inner", "b", "c"})
-	conn, ok := f.s.rrHealDial(context.Background(), N.NetworkTCP, M.ParseSocksaddrHostPort("example.org", 443), inner, E.New("dial failed"), rrPick{start: time.Now()})
+	conn, ok := f.s.rrHealDial(context.Background(), N.NetworkTCP, M.ParseSocksaddrHostPort("example.org", 443), inner, E.New("dial failed"), rrPick{start: rrNow()})
 	closeConn(conn)
 	if ok || f.nodes["b"].dials.Load() != 0 {
 		t.Fatal("a nested urltest retries on its own: no outer retry")
@@ -448,7 +448,7 @@ func TestRRHeal_nestedGroups(t *testing.T) {
 	sel.selected.Store(x)
 	f.g.outbound.(*fakeManager).byTag["sel"] = sel
 	f.g.balancer.setSlots([]string{"sel", "b", "c"})
-	conn, ok = f.s.rrHealDial(context.Background(), N.NetworkTCP, M.ParseSocksaddrHostPort("example.org", 443), sel, E.New("dial failed"), rrPick{start: time.Now()})
+	conn, ok = f.s.rrHealDial(context.Background(), N.NetworkTCP, M.ParseSocksaddrHostPort("example.org", 443), sel, E.New("dial failed"), rrPick{start: rrNow()})
 	closeConn(conn)
 	if !ok || f.nodes["b"].dials.Load() != 1 {
 		t.Fatal("a selector over a plain node is retried")

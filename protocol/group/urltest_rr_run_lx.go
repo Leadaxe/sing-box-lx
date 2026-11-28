@@ -179,6 +179,7 @@ func (g *URLTestGroup) rrBatchBegin(outbounds []adapter.Outbound) *rrBatch {
 	if g.balancer == nil {
 		return nil
 	}
+	// time.Now, not rrNow: start is compared with the history a nested group writes
 	batch := &rrBatch{start: time.Now(), leaves: make(map[string]string, len(outbounds))}
 	for _, detour := range outbounds {
 		if nested, isURLTest := detour.(*URLTest); isURLTest {

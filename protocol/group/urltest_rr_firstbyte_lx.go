@@ -79,6 +79,34 @@ func rrClock(at time.Time) int64 {
 	return int64(at.Sub(rrClockBase)) + 1
 }
 
+// rrLastMark is the rrClock of the last moment rrNow handed out.
+var rrLastMark atomic.Int64
+
+// rrNow is the moment of a self-heal event: time.Now, moved forward when needed
+// so that every call returns a later mark than the one before. The rules compare
+// the moments of events (a pick, a probe's start and end, a round, E) and are
+// written for a clock that tells two of them apart; the monotonic clock of Go on
+// windows reads the interrupt time and stands still for up to 15.6 ms, so two
+// events of one tick would tie and a pick made before a round would look made
+// in it (#89). The order of the calls breaks the tie. A mark is at most a few
+// nanoseconds ahead of the clock, so durations are not affected. Against a time
+// the rest of sing-box writes (the URL test history) a mark decides as a tie
+// did: history written later in the same tick is not newer than the mark. The
+// one moment for which a tie meant "newer" (rrBatch.start) stays on time.Now.
+func rrNow() time.Time {
+	for {
+		now := time.Now()
+		mark := rrClock(now)
+		last := rrLastMark.Load()
+		if mark <= last {
+			now, mark = now.Add(time.Duration(last+1-mark)), last+1
+		}
+		if rrLastMark.CompareAndSwap(last, mark) {
+			return now
+		}
+	}
+}
+
 // rrConnWatch is what a watched connection reports to its group.
 type rrConnWatch struct {
 	s      *URLTest
@@ -294,7 +322,7 @@ func (c *rrFirstByteConn) wrote() {
 	if c.watch.packet {
 		list = &c.watch.track.pwaits // a connected UDP flow: no suspicion, a reason only
 	}
-	at := rrClock(time.Now())
+	at := rrClock(rrNow())
 	c.wroteAt.Store(at)
 	c.watch.track.track(list, &c.entry, at, c)
 	c.set(rrStateTracked)

@@ -273,7 +273,7 @@ func TestRRShift_quarantine(t *testing.T) {
 	f := newShiftFixture(t, []string{"a", "b", "c", "d"}, []string{"a", "b", "c"})
 	for _, tag := range []string{"a", "b", "c"} {
 		for i := 0; i < rrQuarantineMinConns; i++ {
-			f.s.balancer.rrCountConn(tag, time.Now())
+			f.s.balancer.rrCountConn(tag, rrNow())
 		}
 	}
 	f.fb["a"].siteDown.Store(true)
@@ -303,7 +303,7 @@ func TestRRShift_equalFailuresNoQuarantine(t *testing.T) {
 	f := newShiftFixture(t, []string{"a", "b", "c", "d"}, []string{"a", "b", "c"})
 	for _, tag := range []string{"a", "b", "c"} {
 		for i := 0; i < 10; i++ {
-			f.s.balancer.rrCountConn(tag, time.Now())
+			f.s.balancer.rrCountConn(tag, rrNow())
 		}
 	}
 	for i := 0; i < 5; i++ {
@@ -320,7 +320,7 @@ func TestRRShift_equalFailuresNoQuarantine(t *testing.T) {
 	g := newShiftFixture(t, []string{"a", "b", "c", "d"}, []string{"a", "b", "c"})
 	for _, tag := range []string{"a", "b", "c"} {
 		for i := 0; i < 10; i++ {
-			g.s.balancer.rrCountConn(tag, time.Now())
+			g.s.balancer.rrCountConn(tag, rrNow())
 		}
 	}
 	g.s.rrCreditFail("b", rrKey{})
@@ -341,13 +341,13 @@ func TestRRShift_countersHalve(t *testing.T) {
 	f := newShiftFixture(t, []string{"a", "b", "c"}, []string{"a", "b", "c"})
 	b := f.s.balancer
 	for i := 0; i < 10; i++ {
-		b.rrCountConn("a", time.Now())
+		b.rrCountConn("a", rrNow())
 	}
 	b.memory.access.Lock()
 	b.memory.counts["a"].fails = 9
 	b.memory.access.Unlock()
 	for i := 10; i < rrCountHalveAt; i++ {
-		b.rrCountConn("a", time.Now())
+		b.rrCountConn("a", rrNow())
 	}
 	b.memory.access.Lock()
 	count := *b.memory.counts["a"]

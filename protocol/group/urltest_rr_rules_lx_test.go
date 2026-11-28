@@ -22,8 +22,8 @@ func TestRRRun_seedPool(t *testing.T) {
 	for _, tag := range []string{"a", "b", "c", "d", "e"} {
 		f.g.history.DeleteURLTestHistory(tag)
 	}
-	f.g.history.StoreURLTestHistory("c", &adapter.URLTestHistory{Time: time.Now(), Delay: 50})
-	f.g.history.StoreURLTestHistory("e", &adapter.URLTestHistory{Time: time.Now(), Delay: 10})
+	f.g.history.StoreURLTestHistory("c", &adapter.URLTestHistory{Time: rrNow(), Delay: 50})
+	f.g.history.StoreURLTestHistory("e", &adapter.URLTestHistory{Time: rrNow(), Delay: 10})
 	f.g.balancer.setSlots(nil)
 	f.g.seedPool()
 	if !samePool(f.pool(), "e", "c", "a") {
@@ -67,7 +67,7 @@ func TestRRRun_manualRun(t *testing.T) {
 	table.entry(42).marked = true
 	table.access.Unlock()
 	f.nodes["b"].dead.Store(true)
-	end := time.Now()
+	end := rrNow()
 	b.heal.setPauseStep(2)
 	b.heal.setPauseEnd(&end)
 	if _, err := f.g.URLTest(context.Background()); err != nil {
@@ -88,13 +88,13 @@ func TestRRRun_manualRun(t *testing.T) {
 func TestRRPause_extraRoundChecks(t *testing.T) {
 	f := newHealFixture(t, []string{"a", "b", "c", "d"}, []string{"a", "b", "c"}, 0)
 	heal := &f.s.balancer.heal
-	end := time.Now()
+	end := rrNow()
 	heal.setPauseStep(1)
 	heal.setPauseEnd(&end)
-	if !heal.grantExtra(time.Now(), time.Now()) {
+	if !heal.grantExtra(rrNow(), rrNow()) {
 		t.Fatal("no right xr in a pause above the base")
 	}
-	now := rrClock(time.Now())
+	now := rrClock(rrNow())
 	track := f.s.balancer.trackOf("a")
 	track.suspectAt(now, now)
 	track.wantCheck.Store(true)
@@ -113,10 +113,10 @@ func TestRRPause_extraRoundSearches(t *testing.T) {
 	f := newHealFixture(t, []string{"a", "b", "c", "d"}, []string{"a", "b", "c"}, 0)
 	heal := &f.s.balancer.heal
 	f.s.balancer.clearSlot("a")
-	end := time.Now()
+	end := rrNow()
 	heal.setPauseStep(1)
 	heal.setPauseEnd(&end)
-	heal.grantExtra(time.Now(), time.Now())
+	heal.grantExtra(rrNow(), rrNow())
 	f.s.rrExtraRound()
 	waitLong(t, func() bool { return !heal.roundBusy() }, 10*time.Second)
 	if f.probes("b") != 0 || f.probes("c") != 0 || f.probes("d") == 0 {
@@ -128,10 +128,10 @@ func TestRRPause_extraRoundSearches(t *testing.T) {
 func TestRRPause_extraRoundWaitsForAReason(t *testing.T) {
 	f := newHealFixture(t, []string{"a", "b", "c", "d"}, []string{"a", "b", "c"}, 0)
 	heal := &f.s.balancer.heal
-	end := time.Now()
+	end := rrNow()
 	heal.setPauseStep(1)
 	heal.setPauseEnd(&end)
-	heal.grantExtra(time.Now(), time.Now())
+	heal.grantExtra(rrNow(), rrNow())
 	f.s.rrExtraRound()
 	time.Sleep(50 * time.Millisecond)
 	if heal.roundBusy() || f.allProbes() != 0 || !heal.extraOpen() {
@@ -173,7 +173,7 @@ func TestRRHeal_wakeFreezes(t *testing.T) {
 func TestRRTrack_S3(t *testing.T) {
 	f := newHealFixture(t, []string{"a", "b"}, []string{"a", "b"}, 0)
 	track := f.s.balancer.trackOf("a")
-	now := rrClock(time.Now())
+	now := rrClock(rrNow())
 	a := now - int64(time.Second)
 	track.suspectAt(a, now)
 	if !track.suspected(now, math.MinInt64) {

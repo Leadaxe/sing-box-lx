@@ -5,7 +5,6 @@ package group
 import (
 	"context"
 	"testing"
-	"time"
 )
 
 func TestRRStatus_poolAndHeal(t *testing.T) {
@@ -13,7 +12,7 @@ func TestRRStatus_poolAndHeal(t *testing.T) {
 	b := f.s.balancer
 	for _, tag := range []string{"a", "b", "c"} {
 		for i := 0; i < 10; i++ {
-			b.rrCountConn(tag, time.Now())
+			b.rrCountConn(tag, rrNow())
 		}
 	}
 	var verdict rrQuarantineVerdict
@@ -57,7 +56,7 @@ func TestRRStatus_poolAndHeal(t *testing.T) {
 	if !heal.Frozen || heal.FrozenFor <= 0 || heal.FrozenFor > rrHealFreeze {
 		t.Fatalf("frozen: %+v", heal)
 	}
-	b.heal.epochEnd.Store(rrClock(time.Now()))
+	b.heal.epochEnd.Store(rrClock(rrNow()))
 	if heal = f.s.PoolHeal(); heal.Frozen {
 		t.Fatalf("the freeze ended: %+v", heal)
 	}

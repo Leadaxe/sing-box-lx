@@ -112,11 +112,11 @@ func TestRRAlgo_S1_noBypassBeforeTheLifeProbeFails(t *testing.T) {
 	closeConn(conn)
 	track := f.s.balancer.trackOf("a")
 	waitUntil(t, func() bool { return f.probes("a") == 1 })
-	if track.suspect(rrClock(time.Now()), heal.epoch()) {
+	if track.suspect(rrClock(rrNow()), heal.epoch()) {
 		t.Fatal("S1: no bypass while the life probe runs")
 	}
 	close(hold)
-	waitUntil(t, func() bool { return track.suspect(rrClock(time.Now()), heal.epoch()) })
+	waitUntil(t, func() bool { return track.suspect(rrClock(rrNow()), heal.epoch()) })
 	if !track.wantCheck.Load() {
 		t.Fatal("the failed life probe asks for the check")
 	}
@@ -233,7 +233,7 @@ func TestRRAlgo_26_localOnlyRetries(t *testing.T) {
 	d := newHealFixture(t, []string{"a", "b", "c"}, []string{"a", "b", "c"}, 0)
 	d.nodes["a"].direct = true
 	destination := siteAddr("site.example")
-	conn, ok := d.s.rrHealDial(context.Background(), N.NetworkTCP, destination, d.nodes["a"], local, d.s.testPick(context.Background(), destination, time.Now()))
+	conn, ok := d.s.rrHealDial(context.Background(), N.NetworkTCP, destination, d.nodes["a"], local, d.s.testPick(context.Background(), destination, rrNow()))
 	closeConn(conn)
 	d.waitCheck(t)
 	if !ok || d.probes("a") != 0 {
@@ -278,7 +278,7 @@ func (f *shiftFixture) watchedOn(t *testing.T, ctx context.Context, host string,
 	t.Helper()
 	client, server := net.Pipe()
 	key := f.s.balancer.rrKeyOf(ctx, siteAddr(host))
-	picked := rrPick{key: key, shift: f.s.balancer.memory.shifts.shiftOf(key.table), start: time.Now(), track: f.s.balancer.trackOf(tag)}
+	picked := rrPick{key: key, shift: f.s.balancer.memory.shifts.shiftOf(key.table), start: rrNow(), track: f.s.balancer.trackOf(tag)}
 	conn := f.s.rrWatch(ctx, N.NetworkTCP, f.fb[tag], client, picked, nil, false).(*rrFirstByteConn)
 	go func() {
 		buffer := make([]byte, 8)
@@ -307,7 +307,7 @@ func TestRRAlgo_31_Q1closeWithoutCode(t *testing.T) {
 	if track.pendingN.Load() != 1 {
 		t.Fatal("a close shorter than H waits for an ANSWER via a")
 	}
-	now := rrClock(time.Now())
+	now := rrClock(rrNow())
 	f.s.rrProof(track, now, now)
 	if f.fails("a") != 1 {
 		t.Fatal("the ANSWER after it counts it")
@@ -346,7 +346,7 @@ func TestRRAlgo_12_silentCountsShiftsAndIsTakenBack(t *testing.T) {
 	age(x1, silentFor)
 	w1 := x1.wroteAt.Load()
 	track.addProof(w1+1, w1+int64(time.Second))
-	f.s.rrInspect(track, rrClock(time.Now()))
+	f.s.rrInspect(track, rrClock(rrNow()))
 	if x1.state.Load()&rrStateSilent == 0 || f.fails("a") != 1 {
 		t.Fatal("SILENT counts at the look")
 	}
@@ -360,7 +360,7 @@ func TestRRAlgo_12_silentCountsShiftsAndIsTakenBack(t *testing.T) {
 	age(x2, silentFor)
 	w2 := x2.wroteAt.Load()
 	track.addProof(w2+1, w2+int64(time.Second))
-	f.s.rrInspect(track, rrClock(time.Now()))
+	f.s.rrInspect(track, rrClock(rrNow()))
 	if shift, _ := f.shift(ctx, "slow.example"); shift != 1 || f.fails("a") != 1 {
 		t.Fatalf("K2: shifted by the second SILENT, counted once per key: shift %d", shift)
 	}
@@ -462,9 +462,9 @@ func TestRRAlgo_V9_udpWaitNoTCPBypass(t *testing.T) {
 	f.nodes["a"].dead.Store(true)
 	heal := &f.s.balancer.heal
 	heal.holdRound() // the check is not under test
-	f.s.rrOnPick(context.Background(), "a", track, rrClock(time.Now()))
+	f.s.rrOnPick(context.Background(), "a", track, rrClock(rrNow()))
 	waitUntil(t, func() bool { return f.probes("a") == 1 && !track.lifeBusy.Load() })
-	if track.suspect(rrClock(time.Now()), heal.epoch()) || !track.wantCheck.Load() {
+	if track.suspect(rrClock(rrNow()), heal.epoch()) || !track.wantCheck.Load() {
 		t.Fatal("no bypass for TCP; the failure asks for the check")
 	}
 	if f.s.rrLifeProbe(f.udp["b"], f.s.balancer.trackOf("b"), 0, true) {
@@ -483,12 +483,12 @@ func TestRRAlgo_S2_openTimeout(t *testing.T) {
 	f.nodes["a"].hold = make(chan struct{})
 	defer close(f.nodes["a"].hold)
 	destination := siteAddr("site.example")
-	start := time.Now().Add(-6 * time.Second)
+	start := rrNow().Add(-6 * time.Second)
 	timeout := os.ErrDeadlineExceeded
 	conn, _ := f.s.rrHealDial(context.Background(), N.NetworkTCP, destination, f.nodes["a"], timeout, f.s.testPick(context.Background(), destination, start))
 	closeConn(conn)
 	track := f.s.balancer.trackOf("a")
-	if !track.suspect(rrClock(time.Now()), f.s.balancer.heal.epoch()) || track.pendingN.Load() != 0 {
+	if !track.suspect(rrClock(rrNow()), f.s.balancer.heal.epoch()) || track.pendingN.Load() != 0 {
 		t.Fatal("S2: the bypass at once; no Live, no Q1 sign")
 	}
 	w := rrClock(start)
@@ -657,7 +657,7 @@ func TestRRAlgo_N0_retryInTheFreezeChangesNothing(t *testing.T) {
 	if !reflect.DeepEqual(before, f.groupState()) || f.probes("a") != 0 || f.probes("b") != 0 {
 		t.Fatalf("N0: the retry writes nothing\nbefore %+v\nafter  %+v", before, f.groupState())
 	}
-	heal.epochEnd.Store(rrClock(time.Now()))
+	heal.epochEnd.Store(rrClock(rrNow()))
 	time.Sleep(2 * time.Millisecond)
 	f.fb["a"].siteDown.Store(true)
 	if _, answered := f.dial(t, key, "site.example"); !answered {

@@ -157,7 +157,7 @@ func TestRRTrack_waitingConnectionClosedByDeadVerdict(t *testing.T) {
 	}()
 
 	ageTrack(track, rrHangAfter+time.Second)
-	track.proved.Store(rrClock(time.Now().Add(-time.Minute))) // that byte came before the wait began
+	track.proved.Store(rrClock(rrNow().Add(-time.Minute))) // that byte came before the wait began
 	f.fb["a"].dead.Store(true)
 	f.s.selectBalanced(key, N.NetworkTCP, siteAddr("mute.example"))
 	select {
@@ -187,7 +187,7 @@ func TestRRTrack_followsNode(t *testing.T) {
 	f := newShiftFixture(t, []string{"a", "b", "c", "d"}, []string{"a", "b", "c"})
 	b := f.s.balancer
 	a, bTrack := b.trackOf("a"), b.trackOf("b")
-	a.addPending(&rrSign{node: "a", b: rrClock(time.Now())})
+	a.addPending(&rrSign{node: "a", b: rrClock(rrNow())})
 	b.setSlots([]string{"d", "b", "c"})
 	if b.trackOf("a") != nil || a.pendingN.Load() != 0 || len(a.pending) != 0 {
 		t.Fatal("a node out of the pool takes its Q1 signs with it")
@@ -200,7 +200,7 @@ func TestRRTrack_followsNode(t *testing.T) {
 		t.Fatal("a node back in the pool starts a fresh tracker")
 	}
 	c := b.trackOf("c")
-	c.addPending(&rrSign{node: "c", b: rrClock(time.Now())})
+	c.addPending(&rrSign{node: "c", b: rrClock(rrNow())})
 	if !b.replaceSlot("c", "d") || c.pendingN.Load() != 0 || b.trackOf("d") == nil {
 		t.Fatal("a replaced node takes its Q1 signs with it")
 	}
@@ -217,7 +217,7 @@ func TestRRTrack_udpFlowWaits(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { pc.Close() })
-		return newRRFirstPacketConn(pc, &rrConnWatch{s: f.s, member: "a", track: track, packet: true, start: time.Now()}), pc
+		return newRRFirstPacketConn(pc, &rrConnWatch{s: f.s, member: "a", track: track, packet: true, start: rrNow()}), pc
 	}
 	echo, pc := open()
 	if _, err := echo.WriteTo([]byte("x"), pc.LocalAddr()); err != nil {
@@ -240,7 +240,7 @@ func TestRRTrack_udpFlowWaits(t *testing.T) {
 	if silent.state.Load()&rrStateClosed == 0 {
 		t.Fatal("the waiting flow is closed")
 	}
-	silent.SetReadDeadline(time.Now().Add(time.Second))
+	silent.SetReadDeadline(rrNow().Add(time.Second))
 	if _, _, err := silent.ReadFrom(make([]byte, 8)); err == nil {
 		t.Fatal("a closed flow reads nothing")
 	}
@@ -255,12 +255,12 @@ func TestRRTrack_pickAllocatesNothing(t *testing.T) {
 	resolve := func(tag string) adapter.Outbound { return f.fb[tag] }
 	track := f.s.balancer.trackOf("a")
 	var entry rrTrackEntry
-	track.track(&track.waits, &entry, rrClock(time.Now()), nopKill{})
+	track.track(&track.waits, &entry, rrClock(rrNow()), nopKill{})
 	if allocs := testing.AllocsPerRun(1000, func() { f.s.balancer.pickKeyed(ctx, N.NetworkTCP, destination, nil, resolve) }); allocs != 0 {
 		t.Fatalf("pick with a young unfinished connection allocates %v", allocs)
 	}
 	ageTrack(track, rrHangAfter+time.Second)
-	track.lookAt.Store(rrClock(time.Now().Add(time.Hour)))
+	track.lookAt.Store(rrClock(rrNow().Add(time.Hour)))
 	if allocs := testing.AllocsPerRun(1000, func() { f.s.balancer.pickKeyed(ctx, N.NetworkTCP, destination, nil, resolve) }); allocs != 0 {
 		t.Fatalf("pick with an old unfinished connection looked at lately allocates %v", allocs)
 	}
@@ -283,7 +283,7 @@ func BenchmarkRRPickTracked(b *testing.B) {
 		nodes[tag] = &healNode{tag: tag}
 		track := balancer.trackOf(tag)
 		var entry rrTrackEntry
-		track.track(&track.waits, &entry, rrClock(time.Now()), nopKill{})
+		track.track(&track.waits, &entry, rrClock(rrNow()), nopKill{})
 	}
 	resolve := func(tag string) adapter.Outbound { return nodes[tag] }
 	table := &balancer.memory.shifts
@@ -350,10 +350,10 @@ func TestRRTrack_trackedDialAlwaysReleased(t *testing.T) {
 	track := f.s.balancer.trackOf("a")
 	dialCtx, cancel := context.WithCancelCause(context.Background())
 	dial := &rrDial{track: track, ctx: dialCtx, cancel: cancel}
-	track.track(&track.dials, &dial.entry, rrClock(time.Now()), dial)
+	track.track(&track.dials, &dial.entry, rrClock(rrNow()), dial)
 	client, server := net.Pipe()
 	defer server.Close()
-	conn := f.s.rrWatch(context.Background(), N.NetworkTCP, f.nodes["a"], client, rrPick{start: time.Now(), track: track, dial: dial}, nil, false)
+	conn := f.s.rrWatch(context.Background(), N.NetworkTCP, f.nodes["a"], client, rrPick{start: rrNow(), track: track, dial: dial}, nil, false)
 	if _, wrapped := conn.(*rrFirstByteConn); !wrapped {
 		t.Fatal("a tracked dial is wrapped whatever its leaf turned to")
 	}
@@ -373,14 +373,14 @@ func TestRRTrack_killMarksDialUnderLock(t *testing.T) {
 	dialCtx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
 	dial := &rrDial{track: track, ctx: dialCtx, cancel: func(error) {}} // the cancel has not come yet
-	track.track(&track.dials, &dial.entry, rrClock(time.Now()), dial)
+	track.track(&track.dials, &dial.entry, rrClock(rrNow()), dial)
 	track.kill()
 	dial.cancel = cancel
 	if !dial.failed() {
 		t.Fatal("a dial taken off by the dead verdict is struck, cancelled or not")
 	}
 	other := &rrDial{track: track, ctx: dialCtx, cancel: func(error) {}}
-	track.track(&track.dials, &other.entry, rrClock(time.Now()), other)
+	track.track(&track.dials, &other.entry, rrClock(rrNow()), other)
 	if other.failed() {
 		t.Fatal("a dial that failed on its own is not struck")
 	}

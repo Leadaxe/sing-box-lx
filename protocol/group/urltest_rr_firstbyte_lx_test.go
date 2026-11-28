@@ -52,7 +52,7 @@ func tcpPair(t testing.TB) (net.Conn, net.Conn) {
 func watched(t *testing.T, conn net.Conn) (*rrFirstByteConn, *healFixture) {
 	t.Helper()
 	f := newHealFixture(t, []string{"a", "b", "c"}, []string{"a", "b", "c"}, 0)
-	return newRRFirstByteConn(conn, &rrConnWatch{s: f.s, member: "a", start: time.Now()}), f
+	return newRRFirstByteConn(conn, &rrConnWatch{s: f.s, member: "a", start: rrNow()}), f
 }
 
 // The first byte from the destination is the success: the group's "network alive"
@@ -447,7 +447,7 @@ func BenchmarkRRFirstByteCopy(b *testing.B) {
 			var conn net.Conn = client
 			if wrap {
 				s := &URLTest{group: &URLTestGroup{ctx: context.Background()}, lxURLTest: lxURLTest{balancer: &balancer{}}}
-				conn = newRRFirstByteConn(client, &rrConnWatch{s: s, member: "a", start: time.Now()})
+				conn = newRRFirstByteConn(client, &rrConnWatch{s: s, member: "a", start: rrNow()})
 			}
 			conn = interrupt.NewGroup().NewConn(conn, false)
 			data := make([]byte, chunk)
@@ -487,7 +487,7 @@ func BenchmarkRRFirstByteUpload(b *testing.B) {
 			var conn net.Conn = nodeConn
 			if wrap {
 				s := &URLTest{group: &URLTestGroup{ctx: context.Background()}, lxURLTest: lxURLTest{balancer: &balancer{}}}
-				conn = newRRFirstByteConn(nodeConn, &rrConnWatch{s: s, member: "a", start: time.Now()})
+				conn = newRRFirstByteConn(nodeConn, &rrConnWatch{s: s, member: "a", start: rrNow()})
 			}
 			conn = interrupt.NewGroup().NewConn(conn, false)
 			data := make([]byte, chunk)

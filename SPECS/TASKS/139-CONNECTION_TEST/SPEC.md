@@ -262,7 +262,9 @@ actual path, not the expected one.
    (`outboundTag`) — the same path as `GetURLViaOutbound`, plus the trace.
 2. **Root cause.** Among `FAILED` stages, excluding lost-race siblings
    (§5.13) and failures inside a stage that ended OK after them (the step
-   recovered: a transport retried on its own, another server answered),
+   recovered: a transport retried on its own, another server answered;
+   a stage its parent does not wait for, such as the XHTTP download
+   response, is never recovered — [#89](https://github.com/Leadaxe/sing-box-lx/issues/89)),
    take the one that finished first and has no failed
    descendants: the deepest failure that stopped the pipeline. Stages
    that did not run because of it are `SKIPPED`. PLAN §4 implements this

@@ -19,8 +19,8 @@ import (
 // waitLong waits up to d for cond.
 func waitLong(t *testing.T, cond func() bool, d time.Duration) {
 	t.Helper()
-	deadline := time.Now().Add(d)
-	for time.Now().Before(deadline) {
+	deadline := rrNow().Add(d)
+	for rrNow().Before(deadline) {
 		if cond() {
 			return
 		}
@@ -35,17 +35,17 @@ func TestRRReview9_cancelledFlightNotJoined(t *testing.T) {
 	q := rrQueueOf(urltest.NewHistoryStorage())
 	key := rrFlightKey{leaf: "n", link: "u"}
 	run := func(ctx context.Context) rrProbe {
-		started := time.Now()
+		started := rrNow()
 		<-ctx.Done()
 		time.Sleep(50 * time.Millisecond) // the dial notices the cancel a little later
-		return rrProbe{err: ctx.Err(), started: started, ended: time.Now()}
+		return rrProbe{err: ctx.Err(), started: started, ended: rrNow()}
 	}
 	ctxA, cancelA := context.WithCancel(context.Background())
 	go q.probe(ctxA, key, time.Time{}, run)
 	time.Sleep(10 * time.Millisecond)
 	cancelA()
 	time.Sleep(10 * time.Millisecond)
-	answered := func(ctx context.Context) rrProbe { return rrProbe{answered: true, started: time.Now()} }
+	answered := func(ctx context.Context) rrProbe { return rrProbe{answered: true, started: rrNow()} }
 	got := q.probe(context.Background(), key, time.Time{}, answered)
 	if !got.answered {
 		t.Fatalf("a new asker took the outcome of a flight cancelled by the others: err=%v", got.err)
@@ -100,7 +100,7 @@ func TestRRReview9_joinedGroupComparesClocks(t *testing.T) {
 		close(done)
 	}()
 	waitLong(t, func() bool { return a.nodes["n"].active.Load() == 1 }, 2*time.Second)
-	now := time.Now()
+	now := rrNow()
 	b.s.balancer.clockMono, b.s.balancer.clockWall = rrClock(now), now.Add(-time.Minute).UnixNano()
 	joined := make(chan rrProbe, 1)
 	go func() { joined <- b.g.rrSelfProbe(context.Background(), b.nodes["n"], time.Time{}, false) }()
@@ -196,7 +196,7 @@ func TestRRReview9_searchUnderRunIsNoRound(t *testing.T) {
 		waitLong(t, func() bool { return !heal.roundBusy() }, 5*time.Second)
 	}
 	// The round already claimed when the run took the flag.
-	if !heal.beginRound(time.Now()) {
+	if !heal.beginRound(rrNow()) {
 		t.Fatal("no round")
 	}
 	f.s.rrHealSearch()
@@ -204,7 +204,7 @@ func TestRRReview9_searchUnderRunIsNoRound(t *testing.T) {
 	if f.nodes["a"].probes.Load() != 0 {
 		t.Fatalf("precondition: nothing probed, a probed %d", f.nodes["a"].probes.Load())
 	}
-	if heal.pauseStep() != 0 || heal.pausing(time.Now()) {
+	if heal.pauseStep() != 0 || heal.pausing(rrNow()) {
 		t.Fatalf("rounds that probed nothing grew the step (%d) or started a pause", heal.pauseStep())
 	}
 }
@@ -221,11 +221,11 @@ func TestRRReview9_noCandidateNoRound(t *testing.T) {
 		f.s.rrPoolLook(context.Background())
 		waitLong(t, func() bool { return !heal.roundBusy() }, 5*time.Second)
 	}
-	if heal.pauseStep() != 0 || heal.pausing(time.Now()) {
+	if heal.pauseStep() != 0 || heal.pausing(rrNow()) {
 		t.Fatalf("searches with nothing to probe grew the step (%d) or started a pause", heal.pauseStep())
 	}
 	node, _ := f.s.outbound.Outbound("b")
-	if !f.s.rrLifeProbe(node, f.s.balancer.trackOf("b"), rrClock(time.Now()), false) {
+	if !f.s.rrLifeProbe(node, f.s.balancer.trackOf("b"), rrClock(rrNow()), false) {
 		t.Fatal("the life probe of b did not start (W4)")
 	}
 	f.waitCheck(t)
@@ -244,7 +244,7 @@ func TestRRReview9_runKeepsStruckNodeOut(t *testing.T) {
 	}()
 	time.Sleep(100 * time.Millisecond)
 	// What rrStrike does to c meanwhile (D1 by a check beside the run).
-	f.g.history.DeleteURLTestHistoryNotAfterLx("c", time.Now())
+	f.g.history.DeleteURLTestHistoryNotAfterLx("c", rrNow())
 	f.s.balancer.clearSlot("c")
 	f.s.balancer.rrStruck("c")
 	<-done
@@ -295,12 +295,12 @@ func TestRRReview9_nestedRoundRobinRetriesOnce(t *testing.T) {
 	a.g.outbound.(*fakeManager).byTag["B"] = b.s
 	a.s.balancer.setSlots([]string{"B", "q"})
 	destination := M.ParseSocksaddrHostPort("example.org", 443)
-	pickedA := a.s.testPick(context.Background(), destination, time.Now())
+	pickedA := a.s.testPick(context.Background(), destination, rrNow())
 	ctx := a.s.rrDialStart(context.Background(), b.s, &pickedA)
 	if rrInnerDial(ctx) {
 		t.Fatal("the outer group marked the open of its nested round_robin member")
 	}
-	pickedB := b.s.testPick(ctx, destination, time.Now())
+	pickedB := b.s.testPick(ctx, destination, rrNow())
 	b.s.rrDialStart(ctx, b.nodes["x"], &pickedB)
 	conn, ok := b.s.rrHealDial(ctx, N.NetworkTCP, destination, b.nodes["x"], E.New("dial failed"), pickedB)
 	closeConn(conn)
@@ -322,7 +322,7 @@ func TestRRReview9_lateFirstPartKeepsItsBatch(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &rrCheck{
-		s: f.s, ctx: ctx, queue: f.g.rrQueue(), x: time.Now(),
+		s: f.s, ctx: ctx, queue: f.g.rrQueue(), x: rrNow(),
 		results: make(chan rrCheckResult, 2), grants: make(chan func(), 2),
 		nodes: make([]rrPoolProbe, 1),
 	}

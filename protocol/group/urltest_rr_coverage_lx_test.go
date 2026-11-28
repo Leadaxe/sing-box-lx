@@ -66,7 +66,7 @@ func TestRRCov_D1_answerSinceTheStartKeepsTheNode(t *testing.T) {
 		done := f.checkAsync()
 		time.Sleep(30 * time.Millisecond)
 		if answered {
-			now := rrClock(time.Now())
+			now := rrClock(rrNow())
 			f.s.rrProof(f.s.balancer.trackOf("a"), now, now) // traffic through a answered
 		}
 		waitClosed(t, done)
@@ -169,25 +169,25 @@ func TestRRCov_28_34_struckLiveNodeComesBackAsCandidate(t *testing.T) {
 // gets a round at once.
 func TestRRCov_L3_oneCheckAndTheGap(t *testing.T) {
 	var heal rrHeal
-	if !heal.beginRound(time.Now()) || heal.beginRound(time.Now()) {
+	if !heal.beginRound(rrNow()) || heal.beginRound(rrNow()) {
 		t.Fatal("one check at a time")
 	}
-	heal.endRound(time.Now(), true, true, false)
-	if heal.beginRound(time.Now()) {
+	heal.endRound(rrNow(), true, true, false)
+	if heal.beginRound(rrNow()) {
 		t.Fatal("the gap after a check")
 	}
-	past := time.Now().Add(-rrHealGap - time.Second)
+	past := rrNow().Add(-rrHealGap - time.Second)
 	heal.setPauseEnd(&past)
-	if !heal.beginRound(time.Now()) {
+	if !heal.beginRound(rrNow()) {
 		t.Fatal("the gap is over")
 	}
 	heal.freeze()
-	heal.endRound(time.Now(), true, false, true)
-	if heal.pauseEnd() != nil || heal.ready(time.Now()) {
+	heal.endRound(rrNow(), true, false, true)
+	if heal.pauseEnd() != nil || heal.ready(rrNow()) {
 		t.Fatal("a check cut by a freeze leaves no gap; nothing starts in the freeze")
 	}
-	heal.epochEnd.Store(rrClock(time.Now()))
-	if !heal.ready(time.Now()) {
+	heal.epochEnd.Store(rrClock(rrNow()))
+	if !heal.ready(rrNow()) {
 		t.Fatal("the first check after the freeze at once")
 	}
 }
@@ -349,7 +349,7 @@ func TestRRCov_fillDuringTheRun(t *testing.T) {
 func TestRRCov_retryPrefersSlotWithoutSuspicion(t *testing.T) {
 	f := newHealFixture(t, []string{"a", "b", "c", "d"}, []string{"a", "b", "c", "d"}, 0)
 	b := f.s.balancer
-	now := rrClock(time.Now())
+	now := rrClock(rrNow())
 	b.trackOf("b").suspectAt(now, now)
 	target := func() string {
 		node := f.s.rrRetryTarget(b.slotsSnapshot(), 0, "a", N.NetworkTCP)
@@ -377,7 +377,7 @@ func TestRRCov_retryPrefersSlotWithoutSuspicion(t *testing.T) {
 func TestRRCov_bypassedSlotLooked(t *testing.T) {
 	f := newShiftFixture(t, []string{"a", "b", "c"}, []string{"a", "b", "c"})
 	track := f.s.balancer.trackOf("a")
-	now := rrClock(time.Now())
+	now := rrClock(rrNow())
 	track.suspectAt(now, now)
 	track.wantCheck.Store(true)
 	f.s.balancer.heal.holdRound() // the check is not under test
@@ -398,7 +398,7 @@ func TestRRCov_signOnDetourShiftsNothing(t *testing.T) {
 	destination := siteAddr("site.example")
 	refused := &adapter.DestinationRefusedLx{Tag: "a", Err: E.New("refused")}
 	for _, failure := range []error{refused, E.New("reset")} {
-		picked := f.s.testPick(ctx, destination, time.Now())
+		picked := f.s.testPick(ctx, destination, rrNow())
 		picked.detour = true
 		conn, _ := f.s.rrHealDial(ctx, N.NetworkTCP, destination, f.fb["a"], failure, picked)
 		closeConn(conn)
@@ -406,7 +406,7 @@ func TestRRCov_signOnDetourShiftsNothing(t *testing.T) {
 	if shift, _ := f.shift(ctx, "site.example"); shift != 0 || f.s.balancer.memory.k2.size.Load() != 0 {
 		t.Fatal("a sign on the slot of a detour: no shift, no K2 record")
 	}
-	conn, _ := f.s.rrHealDial(ctx, N.NetworkTCP, destination, f.fb["a"], E.New("reset"), f.s.testPick(ctx, destination, time.Now()))
+	conn, _ := f.s.rrHealDial(ctx, N.NetworkTCP, destination, f.fb["a"], E.New("reset"), f.s.testPick(ctx, destination, rrNow()))
 	closeConn(conn)
 	if f.s.balancer.memory.k2.size.Load() != 1 {
 		t.Fatal("on the slot of the key: the K2 record")
@@ -423,8 +423,8 @@ func TestRRCov_Q1_failNodeNeedsRetryAndProof(t *testing.T) {
 	s, b := f.s, f.s.balancer
 	track := b.trackOf("a")
 	sign := func() (*rrSign, int64) {
-		at := rrClock(time.Now())
-		return s.rrFailSign(track, rrPick{start: time.Now()}, "a", at, true), at
+		at := rrClock(rrNow())
+		return s.rrFailSign(track, rrPick{start: rrNow()}, "a", at, true), at
 	}
 	fails := func() uint32 {
 		_, n := countsOf(b, "a")
@@ -538,7 +538,7 @@ func TestRRCov_Q2_quarantineReplaced(t *testing.T) {
 		b.memory.count(tag).conns = 20
 		b.memory.access.Unlock()
 	}
-	now := rrClock(time.Now())
+	now := rrClock(rrNow())
 	f.s.rrSoftSign(rrKey{valid: true, table: 7}, 0, "a", now, now, false, true)
 	for i := 0; i < rrQuarantineMinFails; i++ {
 		f.s.rrCreditFail("a", rrKey{valid: true, table: uint64(100 + i)})
@@ -572,7 +572,7 @@ func TestRRCov_16_flakyNodeQuarantined(t *testing.T) {
 			}
 			f.fb["a"].dialErr = nil
 			f.waitCheck(t)
-			if flaky && b.trackOf("a") != nil && b.trackOf("a").suspect(rrClock(time.Now()), b.heal.epoch()) {
+			if flaky && b.trackOf("a") != nil && b.trackOf("a").suspect(rrClock(rrNow()), b.heal.epoch()) {
 				t.Fatal("a fast refusal with an answering life probe: no bypass")
 			}
 		}
@@ -617,7 +617,7 @@ func TestRRCov_K2_premises(t *testing.T) {
 	b := f.s.balancer
 	track := b.trackOf("a")
 	second := int64(time.Second)
-	base := rrClock(time.Now())
+	base := rrClock(rrNow())
 	keys := 0
 	newKey := func() (rrKey, context.Context) {
 		keys++
@@ -682,7 +682,7 @@ func TestRRCov_K2_evictionAndErasure(t *testing.T) {
 	b := f.s.balancer
 	track := b.trackOf("a")
 	second := int64(time.Second)
-	base := rrClock(time.Now())
+	base := rrClock(rrNow())
 	key := rrKey{valid: true, table: 1}
 	f.s.rrSoftSign(key, 0, "a", base, base+second, false, true)
 	for i := 0; i < rrK2Size; i++ {
@@ -703,9 +703,9 @@ func TestRRCov_K2_evictionAndErasure(t *testing.T) {
 	}
 
 	g := newHealFixture(t, []string{"a", "b", "c"}, []string{"a", "b"}, 0)
-	now := rrClock(time.Now())
+	now := rrClock(rrNow())
 	g.s.rrSoftSign(rrKey{valid: true, table: 3}, 0, "a", now, now, false, true)
-	g.s.balancer.rrCountConn("a", time.Now())
+	g.s.balancer.rrCountConn("a", rrNow())
 	g.nodes["a"].dead.Store(true)
 	g.nodes["c"].dead.Store(true) // no replacement in this check
 	g.runCheck()
@@ -715,7 +715,7 @@ func TestRRCov_K2_evictionAndErasure(t *testing.T) {
 	if conns, _ := countsOf(g.s.balancer, "a"); conns != 0 {
 		t.Fatal("Q3: D1 drops the counters of the node")
 	}
-	g.s.balancer.rrCountConn("b", time.Now())
+	g.s.balancer.rrCountConn("b", rrNow())
 	g.s.balancer.replaceSlot("b", "c")
 	if conns, _ := countsOf(g.s.balancer, "b"); conns != 0 {
 		t.Fatal("Q3: a node that left its slot drops its counters")
@@ -836,7 +836,7 @@ func TestRRCov_readTimeoutIsNoOutcome(t *testing.T) {
 		server.Write([]byte("ok"))
 	}()
 	conn.Write([]byte("hi"))
-	conn.SetReadDeadline(time.Now().Add(10 * time.Millisecond))
+	conn.SetReadDeadline(rrNow().Add(10 * time.Millisecond))
 	buffer := make([]byte, 8)
 	if n, err := conn.Read(buffer); n != 0 || !E.IsTimeout(err) {
 		t.Fatalf("precondition: a read timeout, got %d %v", n, err)
@@ -863,7 +863,7 @@ func TestRRCov_runAnswerIsAProof(t *testing.T) {
 	if provedAny(f.s.balancer) {
 		t.Fatal("N0: nothing in a freeze")
 	}
-	f.s.balancer.heal.epochEnd.Store(rrClock(time.Now()) - int64(rrProbeTimeout()))
+	f.s.balancer.heal.epochEnd.Store(rrClock(rrNow()) - int64(rrProbeTimeout()))
 	f.s.rrRunAnswer("a")
 	if f.s.balancer.trackOf("a").proved.Load() == math.MinInt64 {
 		t.Fatal("the answer of the run proves the path via a")
