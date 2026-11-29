@@ -44,20 +44,20 @@ func TestResponseHeaderPairs_OrderAndRepeats_LX(t *testing.T) {
 	}
 }
 
-// Pairs are kept whole: the first one that does not fit ends the list, and once the
-// budget is spent nothing smaller sneaks in after it.
+// Pairs are kept whole: one that does not fit is skipped, and the smaller ones after
+// it still fit — a huge Content-Security-Policy must not hide Location or Server.
 func TestHeaderBudget_DropsWholePairs_LX(t *testing.T) {
-	big := strings.Repeat("v", responseHeadersBudget-10)
 	budget := newHeaderBudget()
-	first := budget.take([]*HttpHeaderPair{{Key: "A", Value: big}, {Key: "B", Value: strings.Repeat("w", 20)}, {Key: "C", Value: "c"}})
-	if len(first) != 1 || first[0].Key != "A" {
-		t.Fatalf("kept = %q, want only A", pairsString(first))
+	kept := budget.take([]*HttpHeaderPair{
+		{Key: "Content-Security-Policy", Value: strings.Repeat("v", responseHeadersBudget)},
+		{Key: "Location", Value: "/next"},
+		{Key: "Server", Value: "probe"},
+	})
+	if pairsString(kept) != "Location=/next;Server=probe;" {
+		t.Fatalf("kept = %q, want Location and Server", pairsString(kept))
 	}
 	if !budget.truncated {
 		t.Fatal("truncated must be set")
-	}
-	if rest := budget.take([]*HttpHeaderPair{{Key: "D", Value: "d"}}); len(rest) != 0 {
-		t.Fatalf("after the cut nothing may be added, got %q", pairsString(rest))
 	}
 
 	exact := newHeaderBudget()

@@ -34,8 +34,10 @@ func responseHeaderPairs(header http.Header) []*HttpHeaderPair {
 	return pairs
 }
 
-// headerBudget hands out the shared header budget. Pairs are kept whole: the
-// first pair that does not fit ends its list, and the list is marked truncated.
+// headerBudget hands out the shared header budget. Pairs are kept whole: a pair
+// that does not fit is skipped, the following ones still get their chance (one
+// large Content-Security-Policy must not hide Location or Server), and the
+// response is marked truncated.
 type headerBudget struct {
 	left      int
 	truncated bool
@@ -46,17 +48,15 @@ func newHeaderBudget() *headerBudget {
 }
 
 func (b *headerBudget) take(pairs []*HttpHeaderPair) []*HttpHeaderPair {
-	for i, pair := range pairs {
+	var kept []*HttpHeaderPair
+	for _, pair := range pairs {
 		size := len(pair.Key) + len(pair.Value)
 		if size > b.left {
 			b.truncated = true
-			b.left = 0
-			if i == 0 {
-				return nil
-			}
-			return pairs[:i]
+			continue
 		}
 		b.left -= size
+		kept = append(kept, pair)
 	}
-	return pairs
+	return kept
 }

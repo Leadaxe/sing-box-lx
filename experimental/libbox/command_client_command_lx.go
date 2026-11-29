@@ -380,6 +380,31 @@ type GetURLRedirectIterator interface {
 	Next() *GetURLRedirect
 }
 
+func getURLResultFromGRPC(response *daemon.GetURLViaOutboundResponse) *GetURLResult {
+	var redirects []*GetURLRedirect
+	for _, hop := range response.Redirects {
+		redirects = append(redirects, &GetURLRedirect{
+			link:       hop.GetLink(),
+			status:     int32(hop.GetHttpStatus()),
+			location:   hop.GetLocation(),
+			remoteAddr: hop.GetRemoteAddr(),
+			headers:    httpHeadersFromGRPC(hop.GetResponseHeaders()),
+		})
+	}
+	return &GetURLResult{
+		status:      int32(response.HttpStatus),
+		content:     string(response.Body),
+		truncated:   response.Truncated,
+		contentType: response.ContentType,
+		remoteAddr:  response.RemoteAddr,
+		elapsedMs:   int32(response.ElapsedMs),
+
+		headers:          httpHeadersFromGRPC(response.ResponseHeaders),
+		headersTruncated: response.HeadersTruncated,
+		redirects:        redirects,
+	}
+}
+
 func httpHeadersFromGRPC(pairs []*daemon.HttpHeaderPair) []*HTTPHeader {
 	if len(pairs) == 0 {
 		return nil
@@ -479,28 +504,7 @@ func (c *CommandClient) GetURLViaOutbound(outboundTag string, link string, timeo
 		if response.Error != "" {
 			return nil, E.New(response.Error)
 		}
-		var redirects []*GetURLRedirect
-		for _, hop := range response.Redirects {
-			redirects = append(redirects, &GetURLRedirect{
-				link:       hop.GetLink(),
-				status:     int32(hop.GetHttpStatus()),
-				location:   hop.GetLocation(),
-				remoteAddr: hop.GetRemoteAddr(),
-				headers:    httpHeadersFromGRPC(hop.GetResponseHeaders()),
-			})
-		}
-		return &GetURLResult{
-			status:      int32(response.HttpStatus),
-			content:     string(response.Body),
-			truncated:   response.Truncated,
-			contentType: response.ContentType,
-			remoteAddr:  response.RemoteAddr,
-			elapsedMs:   int32(response.ElapsedMs),
-
-			headers:          httpHeadersFromGRPC(response.ResponseHeaders),
-			headersTruncated: response.HeadersTruncated,
-			redirects:        redirects,
-		}, nil
+		return getURLResultFromGRPC(response), nil
 	})
 }
 
