@@ -10,6 +10,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/sagernet/sing/common/json"
 	"github.com/sagernet/sing/service"
 
 	"google.golang.org/grpc/codes"
@@ -81,15 +82,12 @@ func outboundConfigJSON(running, effective string, changesOf func(string) []opti
 	}
 	document := map[string]any{"tag": tag, "effective": effectiveNode}
 	if effectiveNode["type"] != C.TypeChainHop {
-		var originalNode map[string]any
+		// A snapshot that does not decode costs only original: effective
+		// and changes are still the answer.
 		if running != "" {
-			originalNode, err = findConfigNode(running, tag)
-			if err != nil {
-				return "", status.Error(codes.Internal, err.Error())
+			if originalNode, err := findConfigNode(running, tag); err == nil && originalNode != nil {
+				document["original"] = originalNode
 			}
-		}
-		if originalNode != nil {
-			document["original"] = originalNode
 		}
 		changes := changesOf(tag)
 		if changes == nil {
@@ -108,13 +106,14 @@ func outboundConfigJSON(running, effective string, changesOf func(string) []opti
 }
 
 // findConfigNode returns the outbound or endpoint tagged tag of a config
-// document, nil when there is none.
+// document, nil when there is none. The snapshot keeps the comments of the
+// config it was encoded from, so it is decoded as the core reads a config.
 func findConfigNode(content, tag string) (map[string]any, error) {
 	var document struct {
 		Outbounds []map[string]any `json:"outbounds"`
 		Endpoints []map[string]any `json:"endpoints"`
 	}
-	decoder := stdjson.NewDecoder(bytes.NewReader([]byte(content)))
+	decoder := json.NewDecoder(bytes.NewReader([]byte(content)))
 	decoder.UseNumber()
 	if err := decoder.Decode(&document); err != nil {
 		return nil, E.Cause(err, "decode config snapshot")
