@@ -92,6 +92,7 @@ type Router struct {
 	// loop can spawn while a transport dial hangs (dead detour).
 	dnsHijackSem *semaphore.Weighted
 	// lx:end dns-hijack-async
+	ruleHits []atomic.Uint64 // lx: SPEC 167 — one match counter per route.rules entry
 }
 
 func NewRouter(ctx context.Context, logFactory log.Factory, options option.RouteOptions, dnsOptions option.DNSOptions) *Router {
@@ -136,6 +137,7 @@ func (r *Router) Initialize(rules []option.Rule, ruleSets []option.RuleSet) erro
 		}
 		r.rules = append(r.rules, rule)
 	}
+	r.initRuleHits() // lx: SPEC 167
 	for i, options := range ruleSets {
 		for _, tag := range options.Tag {
 			if _, exists := r.ruleSetMap[tag]; exists {

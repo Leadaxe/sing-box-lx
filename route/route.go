@@ -368,7 +368,11 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
 	return nil
 }
 
-func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) adapter.PreMatchResult {
+func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) (lxResult adapter.PreMatchResult) { // lx: SPEC 167 — named result
+	// lx:begin SPEC 167
+	lxRuleIndex := -1
+	defer func() { r.countPreMatchHit(lxRuleIndex, lxResult) }()
+	// lx:end SPEC 167
 	ctx := log.ContextWithNewID(r.ctx)
 	metadata.PreMatch = true
 	continueResult := adapter.PreMatchResult{Action: adapter.PreMatchContinue}
@@ -382,6 +386,7 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) a
 		if !currentRule.Match(&metadata) {
 			continue
 		}
+		lxRuleIndex = currentRuleIndex // lx: SPEC 167
 		ruleDescription := currentRule.String()
 		if ruleDescription != "" {
 			r.logger.DebugContext(ctx, "pre-match[", currentRuleIndex, "] ", currentRule, " => ", currentRule.Action())
@@ -473,6 +478,7 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) a
 			return continueResult
 		}
 	}
+	lxRuleIndex = -1 // lx: SPEC 167 — the final outbound is no rule
 	return r.preMatchFlow(ctx, &metadata, packetDestination, nil, "")
 }
 
@@ -654,6 +660,7 @@ match:
 		if !currentRule.Match(metadata) {
 			continue
 		}
+		r.countRuleHit(ctx, currentRuleIndex) // lx: SPEC 167
 		ruleDescription := currentRule.String()
 		if ruleDescription != "" {
 			r.logger.DebugContext(ctx, "match[", currentRuleIndex, "] ", currentRule, " => ", currentRule.Action())
