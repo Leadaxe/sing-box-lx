@@ -929,6 +929,18 @@ message GetURLViaOutboundResponse {
   string remoteAddr = 5;
   uint32 elapsedMs = 6;
   string error = 7;
+  // SPEC 058 §2.4 — headers of the final response and the redirect chain that led
+  // to it. One 16 KiB budget covers all headers; hop headers go first when it runs out.
+  repeated HttpHeaderPair responseHeaders = 8;
+  bool headersTruncated = 9;
+  repeated GetURLRedirect redirects = 10;
+}
+message GetURLRedirect {
+  string link = 1;
+  uint32 httpStatus = 2;
+  string location = 3;
+  string remoteAddr = 4;
+  repeated HttpHeaderPair responseHeaders = 5;
 }
 
 // lx:begin lx_command
@@ -1017,6 +1029,8 @@ message ConnectionTestResult {
   string contentType = 7;
   uint32 elapsedMs = 8;
   bool stagesTruncated = 9; // the stage cap (§5.15) was hit; the tree is incomplete
+  repeated HttpHeaderPair responseHeaders = 10; // SPEC 058 §2.4 rules
+  bool headersTruncated = 11;
 }
 
 message ConnectionTestProgress {

@@ -532,6 +532,11 @@ func (t *connectionTest) runHTTP(ctx context.Context, result *ConnectionTestResu
 	result.Body = body
 	result.Truncated = truncated
 	result.ContentType = httpResponse.Header.Get("Content-Type")
+	// Headers go to the result only — never to stage attrs, the trace or the log
+	// (SPEC 139 §3.3, rules of SPEC 058 §2.4).
+	budget := newHeaderBudget()
+	result.ResponseHeaders = budget.take(responseHeaderPairs(httpResponse.Header))
+	result.HeadersTruncated = budget.truncated
 }
 
 // beginFirstByte opens the first_byte stage once the request is written and

@@ -230,15 +230,17 @@ type ConnectionTestFindingIterator interface {
 // an error of the test itself (invalid request, busy): it arrives here, not in
 // ConnectionTestHandler.OnError.
 type ConnectionTestResult struct {
-	err             string
-	rootCause       int32
-	findings        []*ConnectionTestFinding
-	httpStatus      int32
-	body            []byte
-	truncated       bool
-	contentType     string
-	elapsedMs       int32
-	stagesTruncated bool
+	err              string
+	rootCause        int32
+	findings         []*ConnectionTestFinding
+	httpStatus       int32
+	body             []byte
+	truncated        bool
+	contentType      string
+	elapsedMs        int32
+	stagesTruncated  bool
+	headers          []*HTTPHeader
+	headersTruncated bool
 }
 
 // ErrorMessage returns the error of the test itself; empty when the test ran.
@@ -259,6 +261,14 @@ func (r *ConnectionTestResult) ElapsedMs() int32    { return r.elapsedMs }
 
 // StagesTruncated reports that the stage cap was hit and the tree is incomplete.
 func (r *ConnectionTestResult) StagesTruncated() bool { return r.stagesTruncated }
+
+// Headers returns the headers of the same response the test made, under the
+// rules of GetURLResult.Headers. A redirect is not followed: a 3xx comes with
+// its Location among them.
+func (r *ConnectionTestResult) Headers() HTTPHeaderIterator { return newIterator(r.headers) }
+
+// HeadersTruncated reports that whole headers were dropped by the 16 KiB budget.
+func (r *ConnectionTestResult) HeadersTruncated() bool { return r.headersTruncated }
 
 // ConnectionTestHandler receives the events of one test. OnError fires only on a
 // transport failure of the stream; an error of the test itself arrives in OnResult.
@@ -328,14 +338,16 @@ func connectionTestResultFromGRPC(result *daemon.ConnectionTestResult) *Connecti
 		}
 	}
 	return &ConnectionTestResult{
-		err:             result.GetError(),
-		rootCause:       int32(result.GetRootCause()),
-		findings:        findings,
-		httpStatus:      int32(result.GetHttpStatus()),
-		body:            result.GetBody(),
-		truncated:       result.GetTruncated(),
-		contentType:     result.GetContentType(),
-		elapsedMs:       int32(result.GetElapsedMs()),
-		stagesTruncated: result.GetStagesTruncated(),
+		err:              result.GetError(),
+		rootCause:        int32(result.GetRootCause()),
+		findings:         findings,
+		httpStatus:       int32(result.GetHttpStatus()),
+		body:             result.GetBody(),
+		truncated:        result.GetTruncated(),
+		contentType:      result.GetContentType(),
+		elapsedMs:        int32(result.GetElapsedMs()),
+		stagesTruncated:  result.GetStagesTruncated(),
+		headers:          httpHeadersFromGRPC(result.GetResponseHeaders()),
+		headersTruncated: result.GetHeadersTruncated(),
 	}
 }
