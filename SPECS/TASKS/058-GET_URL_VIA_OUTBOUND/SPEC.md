@@ -59,6 +59,14 @@ message GetURLViaOutboundResponse {
   string error = 7;        // Variant B, см. ниже
   repeated HttpHeaderPair responseHeaders = 8; // заголовки ответа, §2.4
   bool headersTruncated = 9;                   // часть заголовков отброшена по лимиту
+  repeated GetURLRedirect redirects = 10;      // пройденные редиректы по порядку, §2.4
+}
+message GetURLRedirect {
+  string link = 1;                             // какой адрес запросили на этом шаге
+  uint32 httpStatus = 2;                       // 301/302/307/308…
+  string location = 3;                         // куда отправил
+  string remoteAddr = 4;                       // адрес соединения этого шага
+  repeated HttpHeaderPair responseHeaders = 5;
 }
 // lx:end lx_command
 ```
@@ -116,6 +124,8 @@ func (r *GetURLResult) RemoteAddr() string
 func (r *GetURLResult) ElapsedMs() int32
 func (r *GetURLResult) Headers() HTTPHeaderIterator  // §2.4
 func (r *GetURLResult) HeadersTruncated() bool
+func (r *GetURLResult) Redirects() GetURLRedirectIterator  // §2.4; у шага —
+                                            // Link, Status, Location, RemoteAddr, Headers
 ```
 
 - **Опциональность `headers`** выражается nullable-объектом — в gomobile
@@ -146,6 +156,13 @@ func (r *GetURLResult) HeadersTruncated() bool
   поля в запросе. Пара, которая не помещается, отбрасывается целиком,
   дальше по списку не добирается; ставится `headersTruncated`. Обрезанных
   посреди значения нет.
+- **Редиректы — стопкой.** Каждый пройденный редирект — шаг в
+  `redirects` по порядку: запрошенный адрес, статус, `Location`, адрес
+  соединения и заголовки. По заголовкам шага видно, кто редиректил:
+  провайдер, CDN или сайт. Тела промежуточных ответов не отдаются.
+  Лимит 16 KiB — общий на заголовки всей цепочки и конечного ответа;
+  не хватает места — первыми отбрасываются заголовки промежуточных
+  шагов, статус, `Location` и адрес шага остаются всегда.
 - **Форма в libbox** — итератор пар, как атрибуты стадий в тесте
   соединения. Существующие поля и сигнатура вызова не меняются; старый
   клиент новое поле не читает.
@@ -241,6 +258,9 @@ func (r *GetURLResult) HeadersTruncated() bool
 - [ ] Заголовки ответа (§2.4): порядок имён и повторов, обрезка целыми
   парами по 16 KiB с `headersTruncated`, при редиректе — заголовки
   конечного ответа; libbox-итератор отдаёт те же пары.
+- [ ] Редиректы стопкой: цепочка из нескольких 3xx отдаёт шаги по
+  порядку со статусом, `Location` и заголовками; при нехватке лимита
+  отбрасываются заголовки промежуточных шагов, а не сами шаги.
 - [ ] Живая проверка: через узел WARP к
   `https://www.cloudflare.com/cdn-cgi/trace` в заголовках есть `Server`
   и `Cf-Ray`

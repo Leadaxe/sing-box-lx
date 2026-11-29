@@ -216,6 +216,10 @@ func (s *ConnectionTestSession) Cancel()
   (owner's decision 2026-11-29). Headers are not written to stage attrs,
   the trace or the core log. The body limit stays `maxBytes`; a test
   without a body is `DEPTH_CONNECT`, not a separate field.
+- A redirect is not followed and the redirect chain is not collected: the
+  next hop is a new connection to another host with its own DNS, rule and
+  node, which this test did not trace. To follow it, the client starts a
+  new test on `Location` (owner's decision 2026-11-29).
 
 ### 3.4 CLI
 
