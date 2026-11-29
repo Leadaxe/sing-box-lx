@@ -359,7 +359,7 @@ config keys: the methods are in a build with `with_lx_command` (part of
 | Method | What it returns or does |
 |--------|-------------------------|
 | `URLTestOutbound(tag, link, timeout)` | an on-demand delay test of one node |
-| `GetRules()` | the route and DNS rule table with a match count per rule |
+| `GetRules()` | the route and DNS rule table and its finals, with a match count and traffic per rule |
 | `GetGroups()` | outbound groups and their choice |
 | `GetOutbounds()` | a flat list of outbounds and endpoints; for WG/AWG — state and idle time |
 | `GetPool(groupTag)` | the `round_robin` pool slots with state and counters |

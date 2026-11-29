@@ -43,7 +43,7 @@ DNS-запросы — и управлять им. Штатный канал д�
 | `GetGroups` · `GetOutbounds` | Группы и узлы для экранов выбора; у WG/AWG-узла — состояние устройства (`endpointState`, `idleSinceSeconds`), пиров здесь нет |
 | `GetWireGuardStatus` | Статус одного WG/AWG-узла по тегу: состояние устройства и по каждому пиру последний хендшейк, адрес, трафик ([114](../../TASKS/114-WG_PEER_STATUS/CONSUMERS.md)) |
 | `GetTailscaleStatus` | Статус одного Tailscale-узла по тегу — тот же снимок, что в потоке, но свежий: путь к каждому пиру (direct / peer relay / DERP), хендшейк, предупреждения бэкенда ([115](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/CONSUMERS.md)) |
-| `GetRules` | Правила маршрутизации и DNS; у каждого — позиция в своём списке конфига и число срабатываний с момента старта ядра, нули включительно ([167](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)) |
+| `GetRules` | Правила маршрутизации и DNS; у каждого — позиция в своём списке конфига, число срабатываний с момента старта ядра (нули включительно) и трафик соединений, которым правило выбрало маршрут; в конце каждого списка — запись финала ([167](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)) |
 | `GetPool` | Занятые слоты пула — см. [URLTEST_BALANCE](../007-URLTEST_BALANCE/FEATURE.md) |
 | `GetDNSGroups` | Состояние DNS-групп: режим, победитель, рейтинг, down-участники — см. [DNS_GROUP](../013-DNS_GROUP/FEATURE.md) |
 | `GetRunningConfig` | Канонический JSON конфига, из которого реально построено работающее ядро (post-override снапшот старта). Источник правды при рассинхроне профиль↔ядро; JSON отдельного узла приложение вырезает из него по тегу |
@@ -216,7 +216,7 @@ DNS-запросы — и управлять им. Штатный канал д�
 | [115 — TAILSCALE_PEER_PATH_STATUS](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.md) | `GetTailscaleStatus(tag)`: путь к каждому пиру Tailscale (direct / peer relay / DERP), хендшейк, `health`; CLI `api tailscale peers`; сценарии — [CONSUMERS.md](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/CONSUMERS.md) | I |
 | [149 — TAILSCALE_LOGIN_TOGGLE](../../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) | `TailscaleLogin(tag, authKey)` без перезапуска ядра и выключение/включение Tailscale-узла через `SetEndpointEnabled`: `WantRunning`, отказ дайлов, не сохраняется; ключ `disable_taildrop` и `senderID` у полученного файла Taildrop (§4) | D (§4 — I) |
 | [139 — CONNECTION_TEST](../../TASKS/139-CONNECTION_TEST/SPEC.md) | `StartConnectionTest`: активная проверка соединения через весь пайплайн от имени источника, поток стадий с вложенностью, корневая причина; релиз 1 — стадии, корень, глубины; релиз 2 — все выводы §6 с уровнями, `fresh` на вложенных уровнях DNS (кэш и пул), вердикт REALITY, `wake`/`wg_handshake`, `quic`/`auth` MASQUE и TrustTunnel, `reuse=uncontrolled`, состояние fakeip; восстановленный шаг не становится корнем | I |
-| [167 — RULE_MATCH_COUNTERS](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md) | Счётчики срабатываний route- и DNS-правил в `GetRules`: индекс в своём списке конфига, число совпадений с момента старта ядра | I |
+| [167 — RULE_MATCH_COUNTERS](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md) | Счётчики срабатываний route- и DNS-правил и финала в `GetRules`: индекс в своём списке конфига, число совпадений с момента старта ядра, трафик по правилу маршрутизации | I |
 
 ## Особенности сопровождения
 

@@ -16,8 +16,12 @@ The methods the fork adds to `CommandClient`:
 - **`GetRules()`** — returns a snapshot of the routing rule table: route rules and DNS rules.
   Each entry carries `Index`, its position in `route.rules` or `dns.rules` of the running
   config, and `MatchCount`, how many times the rule matched since the core started (zero
-  counts included; a config reload starts from zero). Rules decided by the TUN pre-match
-  count once for the deciding rule; connection tests are not counted
+  counts included; a config reload starts from zero). Routing rules also carry `Upload` and
+  `Download`, the bytes of the connections the rule chose the route for, closed and open. The
+  last entry of each list is its final (`Type = "final"`, `Index` = the number of rules,
+  `Payload` = the final outbound or DNS server): connections and queries no rule matched count
+  there. A flow decided by the TUN pre-match counts once for the deciding rule, the
+  `auto_redirect` queue included; connection tests are not counted
   ([SPEC 167](../SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)).
 - **`GetGroups()`** — returns a snapshot of the outbound groups; the group stream pushes the
   same data.
