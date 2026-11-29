@@ -15,7 +15,7 @@ func TestRuleHits_StubCountsNothing_LX(t *testing.T) {
 	r := &Router{rules: make([]adapter.Rule, 3)}
 	r.initRuleHits()
 	r.countRuleHit(context.Background(), 1)
-	r.countPreMatchHit(1, adapter.PreMatchResult{Action: adapter.PreMatchReject})
+	r.countPreMatchHit(&adapter.InboundContext{}, 1, adapter.PreMatchResult{Action: adapter.PreMatchReject})
 	if r.ruleHits != nil || r.RuleHits() != nil {
 		t.Fatalf("stub build counted: %v", r.RuleHits())
 	}

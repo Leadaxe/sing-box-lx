@@ -143,7 +143,8 @@ jobs:
       # the guards of the handshake bounds of the proxy nodes (socks, httpupgrade;
       # upstream's own since SPEC 166) the self-heal relies on.
       # route rides along for the SPEC 167 rule-match counters, whose real half
-      # is behind with_lx_command (the route step below runs the stub half).
+      # is behind with_lx_command (the route step below runs the stub half), and
+      # protocol/tun for the auto_redirect queue's mark (SPEC 167 П3а).
       - name: go test (SPEC 139 connection test, race)
         run: |
           go test -race -count=1 \
@@ -151,7 +152,7 @@ jobs:
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain" \
             ./common/lxtrace/ ./common/lxdatagram/ ./common/dialer/ ./daemon/ ./experimental/libbox/ ./route/ \
             ./dns/ ./dns/transport/ ./dns/transport/fakeip/ ./dns/transport/quic/ ./dns/transport/group/ ./protocol/dns/ ./service/resolved/ ./protocol/group/ ./protocol/chain/ \
-            ./common/trafficcontrol/ ./common/urltest/ \
+            ./common/trafficcontrol/ ./common/urltest/ ./protocol/tun/ \
             ./protocol/socks/ ./transport/v2rayhttpupgrade/ \
             ./protocol/masque/... ./protocol/hysteria2/ ./protocol/tuic/ ./transport/v2rayxhttp/ ./lx-test/conntest/
           go test -count=1 \

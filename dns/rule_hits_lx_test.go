@@ -41,7 +41,7 @@ func TestRuleHits_P4_WalkCountsOnce_LX(t *testing.T) {
 	}, transportX, transportY)
 	result := raceTestExchange(router, rules)
 	require.NoError(t, result.err)
-	require.Equal(t, []uint64{1, 1, 0, 1}, router.RuleHits())
+	require.Equal(t, []uint64{1, 1, 0, 1, 0}, router.RuleHits())
 }
 
 // П4: an armed race rule counts when it matches, not when it is armed — the
@@ -58,7 +58,7 @@ func TestRuleHits_P4_ArmedCountsOnMatch_LX(t *testing.T) {
 	result := raceTestExchange(router, rules)
 	require.NoError(t, result.err)
 	require.Equal(t, netip.MustParseAddr("192.0.2.2"), responseAddress(t, result.response))
-	require.Equal(t, []uint64{1, 1, 0, 1}, router.RuleHits())
+	require.Equal(t, []uint64{1, 1, 0, 1, 0}, router.RuleHits())
 }
 
 // П5: a query of a connection test carries a trace and is not counted; an index
@@ -67,8 +67,24 @@ func TestRuleHits_P5_TraceNotCounted_LX(t *testing.T) {
 	router, _ := ruleHitsRouter(t, []option.DNSRule{routeRule("x", false)})
 	traced := lxtrace.With(context.Background(), lxtrace.New(lxtrace.Options{Probe: true}))
 	router.ruleMatched(traced, 0, nil)
+	router.countFinalHit(traced)
 	router.ruleMatched(context.Background(), 5, nil)
-	require.Equal(t, []uint64{0}, router.RuleHits())
+	require.Equal(t, []uint64{0, 0}, router.RuleHits())
 	router.ruleMatched(context.Background(), 0, nil)
-	require.Equal(t, []uint64{1}, router.RuleHits())
+	router.countFinalHit(context.Background())
+	require.Equal(t, []uint64{1, 1}, router.RuleHits())
+}
+
+// П7: a walk that no rule ends reaches the default server — the final, counted
+// after the rules; the rule that evaluated on the way counts as well.
+func TestRuleHits_P7_WalkFinal_LX(t *testing.T) {
+	transportX := &fakeDNSTransport{tag: "x", delay: 10 * time.Millisecond, exchangeErr: context.DeadlineExceeded}
+	transportFinal := &fakeDNSTransport{tag: "final", delay: 10 * time.Millisecond, rcode: mDNS.RcodeSuccess, address: netip.MustParseAddr("192.0.2.9")}
+	router, rules := ruleHitsRouter(t, []option.DNSRule{
+		evaluateRule("x", "x", false),
+		respondRule("x", false, true),
+	}, transportX, transportFinal)
+	result := raceTestExchange(router, rules)
+	require.NoError(t, result.err)
+	require.Equal(t, []uint64{1, 0, 1}, router.RuleHits())
 }

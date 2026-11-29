@@ -157,12 +157,16 @@ func TestGetRulesHandler_LX(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected the rule table back, got error %v", err)
 	}
-	if len(response.Rules) != 1 {
-		t.Fatalf("expected one route rule, got %d", len(response.Rules))
+	// One route rule and the route final (SPEC 167); no DNS router in the context.
+	if len(response.Rules) != 2 {
+		t.Fatalf("expected one route rule and the final, got %d", len(response.Rules))
 	}
 	rule := response.Rules[0]
 	if rule.Type != "default" || rule.Payload != "stub-rule" || rule.Action != "route" || rule.IsDNS {
 		t.Fatalf("rule lost its identity in transit: %+v", rule)
+	}
+	if final := response.Rules[1]; final.Type != "final" || final.Index != 1 || final.IsDNS {
+		t.Fatalf("route final: %+v", final)
 	}
 }
 

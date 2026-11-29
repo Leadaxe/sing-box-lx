@@ -9,6 +9,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/log"
 	tun "github.com/sagernet/sing-tun"
+	N "github.com/sagernet/sing/common/network"
 )
 
 // lx: SPECS/TASKS/167-RULE_MATCH_COUNTERS — the cost of a counted match on the
@@ -32,9 +33,10 @@ func TestRuleHits_NoAllocation_LX(t *testing.T) {
 	r := &Router{rules: make([]adapter.Rule, 8)}
 	r.initRuleHits()
 	ctx := benchContext()
+	metadata := &adapter.InboundContext{}
 	allocs := testing.AllocsPerRun(1000, func() {
 		r.countRuleHit(ctx, 3)
-		r.countPreMatchHit(4, adapter.PreMatchResult{Action: adapter.PreMatchReject})
+		r.countPreMatchHit(metadata, 4, adapter.PreMatchResult{Action: adapter.PreMatchReject})
 	})
 	if allocs != 0 {
 		t.Fatalf("a counted match allocates: %v", allocs)
@@ -71,8 +73,40 @@ func TestRuleHits_P3_PreMatchVerdicts_LX(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &Router{rules: make([]adapter.Rule, 2)}
 			r.initRuleHits()
-			r.countPreMatchHit(1, tc.result)
-			r.countPreMatchHit(-1, tc.result)
+			r.countPreMatchHit(&adapter.InboundContext{}, 1, tc.result)
+			r.countPreMatchHit(&adapter.InboundContext{}, -1, tc.result)
+			if hits := r.RuleHits(); hits[0] != 0 || hits[1] != tc.want {
+				t.Fatalf("hits = %v, want [0 %d]", hits, tc.want)
+			}
+		})
+	}
+}
+
+// П3а: in the auto_redirect queue only the verdicts that keep the flow out of
+// the TUN count — drop, a TCP reject and bypass, port or not; the TUN judges and
+// counts the rest again.
+func TestRuleHits_P3a_QueueVerdicts_LX(t *testing.T) {
+	cases := []struct {
+		name    string
+		network string
+		result  adapter.PreMatchResult
+		want    uint64
+	}{
+		{"continue tcp", N.NetworkTCP, adapter.PreMatchResult{Action: adapter.PreMatchContinue}, 0},
+		{"continue udp", N.NetworkUDP, adapter.PreMatchResult{Action: adapter.PreMatchContinue}, 0},
+		{"reject tcp", N.NetworkTCP, adapter.PreMatchResult{Action: adapter.PreMatchReject}, 1},
+		{"reject udp", N.NetworkUDP, adapter.PreMatchResult{Action: adapter.PreMatchReject}, 0},
+		{"drop", N.NetworkUDP, adapter.PreMatchResult{Action: adapter.PreMatchDrop}, 1},
+		{"hijack-dns", N.NetworkUDP, adapter.PreMatchResult{Action: adapter.PreMatchHijackDNS}, 0},
+		{"flow with a port", N.NetworkUDP, adapter.PreMatchResult{Action: adapter.PreMatchFlow, Outbound: portOutbound{}}, 0},
+		{"bypass with a port", N.NetworkTCP, adapter.PreMatchResult{Action: adapter.PreMatchBypass, Outbound: portOutbound{}}, 1},
+		{"bypass without a port", N.NetworkTCP, adapter.PreMatchResult{Action: adapter.PreMatchBypass}, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &Router{rules: make([]adapter.Rule, 1)}
+			r.initRuleHits()
+			r.countPreMatchHit(&adapter.InboundContext{Network: tc.network, PreMatchQueueLx: true}, 1, tc.result)
 			if hits := r.RuleHits(); hits[0] != 0 || hits[1] != tc.want {
 				t.Fatalf("hits = %v, want [0 %d]", hits, tc.want)
 			}
