@@ -15,6 +15,7 @@ func (r *Router) initRuleHits() {}
 
 func (r *Router) countRuleHit(ctx context.Context, index int) {}
 
-func (r *Router) countPreMatchHit(index int, result adapter.PreMatchResult) {}
+func (r *Router) countPreMatchHit(metadata *adapter.InboundContext, index int, result adapter.PreMatchResult) {
+}
 
 func (r *Router) RuleHits() []uint64 { return nil }

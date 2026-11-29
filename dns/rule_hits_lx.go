@@ -16,7 +16,7 @@ import (
 // bounds check and an atomic add, no lock and no allocation.
 
 func (r *Router) initRuleHits() {
-	r.ruleHits = make([]atomic.Uint64, len(r.rawRules))
+	r.ruleHits = make([]atomic.Uint64, len(r.rawRules)+1)
 }
 
 // ruleMatched is called where the router logs a rule match — the legacy loop and
@@ -31,8 +31,17 @@ func (r *Router) ruleMatched(ctx context.Context, index int, rule adapter.DNSRul
 	r.ruleHits[index].Add(1)
 }
 
+// countFinalHit counts a query that reached the default server, the final of
+// dns.rules (П7), at the index after the rules.
+func (r *Router) countFinalHit(ctx context.Context) {
+	if len(r.ruleHits) == 0 || lxtrace.From(ctx) != nil {
+		return
+	}
+	r.ruleHits[len(r.ruleHits)-1].Add(1)
+}
+
 // RuleHits returns a snapshot of the counters, one per entry of dns.rules in
-// config order.
+// config order, then the final.
 func (r *Router) RuleHits() []uint64 {
 	hits := make([]uint64, len(r.ruleHits))
 	for i := range r.ruleHits {
