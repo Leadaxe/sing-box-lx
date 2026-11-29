@@ -42,6 +42,7 @@ type Manager struct {
 	closedConnections       list.List[TrackerMetadata]
 	closedUploadTotal       int64
 	closedDownloadTotal     int64
+	ruleTrafficLx           ruleTrafficLx // lx: SPEC 167 — per-rule bytes of closed connections
 
 	eventSubscriber *observable.Subscriber[ConnectionEvent]
 	eventObserver   *observable.Observer[ConnectionEvent]
@@ -98,6 +99,7 @@ func (m *Manager) leave(tracker Tracker) {
 		return
 	}
 	metadata.ClosedAt = closedAt
+	m.ruleTrafficLx.add(metadata) // lx: SPEC 167
 	metadataCopy := *metadata
 	if m.closedConnections.Len() >= closedConnectionsLimit {
 		evicted := m.closedConnections.PopFront()

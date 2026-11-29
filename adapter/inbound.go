@@ -62,6 +62,8 @@ type InboundContext struct {
 
 	// lx: SPEC 138 — the node a per-connection group picked, shared by every copy
 	ActualOutboundLx *ActualOutboundLx
+	// lx: SPEC 167 — judged in the auto_redirect queue, not in the TUN
+	PreMatchQueueLx bool
 
 	// sniffer
 

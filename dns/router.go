@@ -384,6 +384,7 @@ func (r *Router) matchDNS(ctx context.Context, rules []adapter.DNSRule, allowFak
 		}
 	}
 	transport := r.transport.Default()
+	r.countFinalHit(ctx) // lx: SPEC 167 — final, legacy mode
 	return transport, nil, -1
 }
 
@@ -785,6 +786,7 @@ func (r *Router) walkDNSRules(ctx context.Context, rules []adapter.DNSRule, mess
 		return exchangeWithRulesResult{}, &dnsWalkSuspension{drain: true}
 	}
 	traceDNSRule(ctx, -1, nil) // lx: SPEC 139 — final
+	r.countFinalHit(ctx)       // lx: SPEC 167 — final
 	return exchangeWithRulesResult{}, &dnsWalkSuspension{pending: &dnsPendingExchange{transport: r.transport.Default(), options: state.effectiveOptions}}
 }
 

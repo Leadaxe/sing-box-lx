@@ -161,6 +161,7 @@ func (r *Router) routeConnection(ctx context.Context, conn net.Conn, metadata ad
 	}
 	if selectedRule == nil {
 		selectedOutbound = r.outbound.Default()
+		r.countRuleHit(ctx, len(r.rules)) // lx: SPEC 167 — final
 	}
 	chain, err := resolveOutboundLx(selectedOutbound, N.NetworkTCP) // lx: a urltest group picks its node per connection
 	if err != nil {
@@ -329,6 +330,7 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
 	}
 	if selectedRule == nil || selectReturn {
 		selectedOutbound = r.outbound.Default()
+		r.countRuleHit(ctx, len(r.rules)) // lx: SPEC 167 — final
 	}
 	chain, err := resolveOutboundLx(selectedOutbound, N.NetworkUDP) // lx: a urltest group picks its node per connection
 	if err != nil {
@@ -371,7 +373,7 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
 func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) (lxResult adapter.PreMatchResult) { // lx: SPEC 167 — named result
 	// lx:begin SPEC 167
 	lxRuleIndex := -1
-	defer func() { r.countPreMatchHit(lxRuleIndex, lxResult) }()
+	defer func() { r.countPreMatchHit(&metadata, lxRuleIndex, lxResult) }()
 	// lx:end SPEC 167
 	ctx := log.ContextWithNewID(r.ctx)
 	metadata.PreMatch = true
@@ -478,7 +480,7 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) (
 			return continueResult
 		}
 	}
-	lxRuleIndex = -1 // lx: SPEC 167 — the final outbound is no rule
+	lxRuleIndex = len(r.rules) // lx: SPEC 167 — the final outbound counts after the rules
 	return r.preMatchFlow(ctx, &metadata, packetDestination, nil, "")
 }
 

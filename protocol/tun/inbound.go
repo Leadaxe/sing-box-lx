@@ -561,6 +561,12 @@ func (t *Inbound) FlushSystemDNSCache() {
 }
 
 func (t *Inbound) JudgeFlow(network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
+	return t.judgeFlowLx(t.router, network, source, destination, firstPacket) // lx: SPEC 167
+}
+
+// lx: SPEC 167 — the router is a parameter so the auto_redirect queue can judge
+// through a wrapper that marks its pre-match (route/rule_hits_lx.go, П3а).
+func (t *Inbound) judgeFlowLx(router adapter.Router, network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
 	if slices.Contains(t.dnsHijackAddress, destination.Addr()) {
 		if network == uint8(header.UDPProtocolNumber) {
 			return tun.FlowVerdict{Action: tun.ActionHijackDNS}
@@ -574,7 +580,7 @@ func (t *Inbound) JudgeFlow(network uint8, source netip.AddrPort, destination ne
 		}
 		return tun.FlowVerdict{Action: tun.ActionAccept}
 	}
-	return adapter.JudgeFlow(t.router, t.tag, C.TypeTun, network, source, destination, firstPacket)
+	return adapter.JudgeFlow(router, t.tag, C.TypeTun, network, source, destination, firstPacket) // lx: SPEC 167 — router
 }
 
 func (t *Inbound) isDNSHijackDestination(destination M.Socksaddr) bool {
@@ -635,7 +641,7 @@ func (t *Inbound) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, 
 type autoRedirectHandler Inbound
 
 func (t *autoRedirectHandler) JudgeFlow(network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
-	return (*Inbound)(t).JudgeFlow(network, source, destination, firstPacket)
+	return (*Inbound)(t).judgeFlowLx(queueRouterLx(t.router), network, source, destination, firstPacket) // lx: SPEC 167
 }
 
 func (t *autoRedirectHandler) redirectDNSDestination(source M.Socksaddr, destination M.Socksaddr) M.Socksaddr {
