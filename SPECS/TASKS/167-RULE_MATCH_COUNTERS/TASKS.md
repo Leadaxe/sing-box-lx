@@ -39,4 +39,4 @@
 
 - [x] FEATURE 006, `SPECS/FEATURES/README.md`, Roadmap `SPECS/README.md`
 - [x] `docs-lx/lx-observability{,.ru}.md`, `docs-lx/lx-config{,.ru}.md`
-- [ ] экран Rules в LxBox — отдельная задача приложения; релиз ядра и пин — по команде владельца
+- [ ] экран Rules в LxBox — отдельная задача приложения; релиз ядра — `v1.14.4-lx.39`, пин — в приложении

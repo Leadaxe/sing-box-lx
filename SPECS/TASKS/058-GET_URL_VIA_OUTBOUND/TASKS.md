@@ -57,4 +57,4 @@
 - [x] libbox: `Headers()`, `HeadersTruncated()`, `Redirects()`; типы `HTTPHeader`, `GetURLRedirect`
 - [x] Юниты daemon и libbox, `-race`; сборка с тегами и без
 - [x] Живая проверка через WARP: `cdn-cgi/trace`, редиректы `http://github.com`, `http://google.com`
-- [ ] Релиз — по команде владельца
+- [x] Релиз — `v1.14.4-lx.39`

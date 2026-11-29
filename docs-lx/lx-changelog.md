@@ -28,6 +28,15 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### v1.14.4-lx.39
+
+Стабильный релиз после `v1.14.4-lx.38`. Пользовательские заметки — [releases/v1.14.4-lx.39.md](releases/v1.14.4-lx.39.md). База та же — sing-box `v1.14.4` + 150 коммитов `upstream/stable` (`a459df92d`). Go `go1.26.10`, зависимости и сабмодули не менялись; в `lx-ci.yml` к race-прогону добавлены пакеты `route` и `protocol/tun`.
+
+- ✨ **Счётчики правил в `GetRules`** ([SPEC 167](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)). У каждой записи `route.rules` и `dns.rules` — `Index` (позиция в итоговом конфиге), `MatchCount` (срабатывания с последнего старта ядра, нули тоже), `Upload`/`Download` (байты соединений, которым правило выбрало маршрут; у DNS — 0). Считаются ранний матчинг TUN (только завершающие вердикты) и очередь `auto_redirect` (drop, reject TCP, bypass); проверка соединения не считается. Цена — один атомарный инкремент на срабатывание, без аллокаций. Только с `with_lx_command`. Проверено юнитами, бенчмарком и стендом очереди на NanoPi; на устройстве не прогонялось.
+- 🔄 **`GetRules` отдаёт запись финала** в конце каждого списка: `Type = "final"`, `Index` = длина списка, `Payload` — outbound или DNS-сервер финала, `Action = "route"`. Клиент, показывающий `GetRules` построчно, увидит две новые строки, пока не отличит их по `Type`.
+- ✨ **Заголовки ответа и цепочка редиректов** ([SPEC 058](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/058-GET_URL_VIA_OUTBOUND/SPEC.md) §2.4, [SPEC 139](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/139-CONNECTION_TEST/SPEC.md) §3.3). `GetURLResult`: `Headers()`, `HeadersTruncated()`, `Redirects()` (шаги 3xx: `Link`, `Status`, `Location`, `RemoteAddr`, `Headers`); бюджет 16 KiB, конечный ответ первым, непоместившаяся пара пропускается целиком. Тест соединения отдаёт заголовки своего ответа, по редиректам не идёт. В лог и трассу заголовки не пишутся. Проверено живьём через WARP MASQUE.
+- ⏸️ **Синк `upstream/stable` отложен.** Апстрим ушёл на 18 коммитов вперёд (`v1.14.6`, Go `1.26.11`). Релиз по команде владельца 2026-11-29 без синка; синк — отдельной задачей.
+
 #### v1.14.4-lx.38
 
 Стабильный релиз-хотфикс после `v1.14.4-lx.37`. Пользовательские заметки — [releases/v1.14.4-lx.38.md](releases/v1.14.4-lx.38.md). База та же — sing-box `v1.14.4` + 150 коммитов `upstream/stable` (`a459df92d`). Go `go1.26.10`, зависимости не менялись.
