@@ -101,3 +101,9 @@
 
 - [x] Fan DNS-группы: стадия `dns_member` на каждого спрошенного участника (subject = тег), его стадии dial — под ней; участник, закончивший после ответа победителя, — `SKIPPED` с `lost_race=<dns_member победителя>`; внутри `tls` и `dns`, оборванные отменой контекста запроса, — `SKIPPED` с `lost_race` (`Stage.EndRace`) — issue #59 переоткрыт: проигравшие DoT/DoH `tls` были FAILED, поддеревья без подписи
 - [x] CI: `dns/transport/group` добавлен в шаг SPEC 139
+
+### Этап 13 — заголовки ответа (2026-11-29)
+
+- [x] `ConnectionTestResult.responseHeaders` / `headersTruncated` по правилам SPEC 058 §2.4; не в атрибутах стадий, трассе и логе
+- [x] libbox `Headers()` / `HeadersTruncated()`; CLI печатает заголовки под строкой `http:`
+- [x] Юнит: 302 — ответ, `Location` среди заголовков, в стадии ничего не утекает; живьём через WARP: `cdn-cgi/trace` 200 с `Server` и `Cf-Ray`, `http://google.com/` 301 с `Location`

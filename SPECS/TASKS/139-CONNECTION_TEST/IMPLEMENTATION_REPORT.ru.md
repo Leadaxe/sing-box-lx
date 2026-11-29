@@ -229,6 +229,16 @@ go test ./common/tls/ -run 'Reality|Lx'                                         
 make -f Makefile.lx lx-check                                                              ok
 ```
 
+## Дополнение 2026-11-29 — заголовки ответа
+
+Результат несёт заголовки того же ответа, который получила проверка
+(`responseHeaders`, `headersTruncated`), по правилам SPEC 058 §2.4, общий
+помощник `daemon/response_headers_lx.go`. В атрибуты стадий, трассу и лог они
+не пишутся. По редиректу проверка по-прежнему не идёт; пройти его — новая
+проверка на `Location`, её запускает клиент. CLI печатает заголовки под
+строкой `http:`. Проверено юнитами и живьём через WARP MASQUE 2026-11-29
+(`cdn-cgi/trace` 200 с `Server` и `Cf-Ray`; `http://google.com/` 301 с `Location`).
+
 ## Открыто
 
 - Прогон на устройстве: экран LxBox на этом ядре, `api connection-test` на

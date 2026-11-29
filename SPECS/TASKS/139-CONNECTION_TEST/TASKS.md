@@ -101,3 +101,9 @@ release 2 is scoped from its field experience.
 
 - [x] DNS group fan: a `dns_member` stage per member asked (subject = tag), so its dial stages sit under it; a participant that ended after the winner answered is `SKIPPED` with `lost_race=<winner's dns_member>`; inside, `tls` and `dns` cut short by the cancelled request ctx are `SKIPPED` with `lost_race` (`Stage.EndRace`) — issue #59 reopened: losing DoT/DoH `tls` were FAILED, subtrees unlabeled
 - [x] CI: `dns/transport/group` added to the SPEC 139 step
+
+### Stage 13 — response headers (2026-11-29)
+
+- [x] `ConnectionTestResult.responseHeaders` / `headersTruncated` under the rules of SPEC 058 §2.4; not in stage attrs, the trace or the log
+- [x] libbox `Headers()` / `HeadersTruncated()`; CLI prints the headers under the `http:` line
+- [x] Unit test: a 302 is the answer with `Location` among the headers, nothing leaks into stages; live through WARP: `cdn-cgi/trace` 200 with `Server` and `Cf-Ray`, `http://google.com/` 301 with `Location`

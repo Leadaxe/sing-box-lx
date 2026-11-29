@@ -231,6 +231,17 @@ go test ./common/tls/ -run 'Reality|Lx'                                         
 make -f Makefile.lx lx-check                                                              ok
 ```
 
+## Addition 2026-11-29 — response headers
+
+The result carries the headers of the same response the test made
+(`responseHeaders`, `headersTruncated`), under the rules of SPEC 058 §2.4,
+shared helper `daemon/response_headers_lx.go`. They are not written to stage
+attrs, the trace or the log. Redirects are still not followed; following one
+is a new test on `Location`, started by the client. The CLI prints the headers
+under the `http:` line. Checked by unit tests and live through WARP MASQUE
+on 2026-11-29 (`cdn-cgi/trace` 200 with `Server` and `Cf-Ray`; `http://google.com/`
+301 with `Location`).
+
 ## Open
 
 - Device run: the LxBox screen against this core, `api connection-test` on
