@@ -356,7 +356,7 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
 | Метод | Что отдаёт или делает |
 |-------|-----------------------|
 | `URLTestOutbound(tag, link, timeout)` | замер задержки одного узла по требованию |
-| `GetRules()` | таблица route- и DNS-правил |
+| `GetRules()` | таблица route- и DNS-правил со счётчиком срабатываний |
 | `GetGroups()` | группы outbound'ов и их выбор |
 | `GetOutbounds()` | плоский список outbound'ов и endpoint'ов; у WG/AWG — состояние и время простоя |
 | `GetPool(groupTag)` | слоты пула `round_robin` с состоянием и счётчиками |

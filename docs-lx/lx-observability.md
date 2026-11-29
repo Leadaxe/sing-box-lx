@@ -14,6 +14,11 @@ The methods the fork adds to `CommandClient`:
 - **`URLTestOutbound(tag, link, timeout)`** — synchronously measures the latency of a single
   outbound or endpoint on demand, outside a group's periodic test.
 - **`GetRules()`** — returns a snapshot of the routing rule table: route rules and DNS rules.
+  Each entry carries `Index`, its position in `route.rules` or `dns.rules` of the running
+  config, and `MatchCount`, how many times the rule matched since the core started (zero
+  counts included; a config reload starts from zero). Rules decided by the TUN pre-match
+  count once for the deciding rule; connection tests are not counted
+  ([SPEC 167](../SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)).
 - **`GetGroups()`** — returns a snapshot of the outbound groups; the group stream pushes the
   same data.
 - **`GetOutbounds()`** — returns the flat outbound and endpoint list. It is needed alongside
