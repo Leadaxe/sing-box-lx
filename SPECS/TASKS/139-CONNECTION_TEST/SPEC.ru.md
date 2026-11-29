@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature). RPC — мост §3.6; трасса (`common/lxtrace` и её вставки) — lx-логика, изолированная по CONSTITUTION §3.2–3.3, цена мержа зафиксирована в §10 |
-| Статус | D (done) — релиз 1 в `lx` 2026-10-27, релиз 2 в `lx` 2026-10-28; см. [IMPLEMENTATION_REPORT.ru.md](IMPLEMENTATION_REPORT.ru.md); закрыта владельцем 2026-11-14 |
+| Статус | D (done) — релиз 1 в `lx` 2026-10-27, релиз 2 в `lx` 2026-10-28; см. [IMPLEMENTATION_REPORT.ru.md](IMPLEMENTATION_REPORT.ru.md); закрыта владельцем 2026-11-14. Дополнение 2026-11-29: заголовки ответа в результате (§3.1), решение владельца; код не начат |
 | Ветка | `lx` |
 | Связанные | [#59](https://github.com/Leadaxe/sing-box-lx/issues/59) (запрос: DNS через роутер и матч правила — закрывается этой задачей) · [Leadaxe/LxBox#176](https://github.com/Leadaxe/LxBox/issues/176) (экран «Connection Check») · [[SPECS/TASKS/058-GET_URL_VIA_OUTBOUND]] (HTTP-пробник узла — образец модели ошибок и лимитов тела) · [[SPECS/TASKS/018-DNS_QUERY_STREAM]] · [[SPECS/TASKS/035-DNS_GROUP_OBSERVABILITY]] (атрибуция DNS и пробы группы) · [[SPECS/TASKS/017-CONNECTION_DETOUR_CHAIN]] · [[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]] (форма возврата libbox) |
 
@@ -139,6 +139,8 @@ message ConnectionTestResult {
   string contentType = 7;
   uint32 elapsedMs = 8;
   bool stagesTruncated = 9; // достигнут потолок стадий (§5.15); дерево неполное
+  repeated HttpHeaderPair responseHeaders = 10; // заголовки того же ответа; правила — SPEC 058 §2.4
+  bool headersTruncated = 11;                   // часть заголовков отброшена по лимиту 16 KiB
 }
 
 message ConnectionTestProgress {
@@ -206,6 +208,14 @@ func (s *ConnectionTestSession) Cancel()
 - `OnError` срабатывает только на транспортный сбой потока. Ошибка самой
   проверки (`result.error`: неверный запрос, `busy`) приходит в
   `OnResult`, и клиент не должен ждать на неё `OnError`.
+- Ответ сервера лежит в результате, не в стадии: стадия `http` в проверке
+  одна, а дерево стадий остаётся однородным. `ConnectionTestResult` несёт
+  те же поля, что `GetURLResult`, — статус, тело, Content-Type, обрезку и
+  заголовки через `Headers()` / `HeadersTruncated()` по правилам
+  [SPEC 058](../058-GET_URL_VIA_OUTBOUND/SPEC.md) §2.4 (решение владельца
+  2026-11-29). В атрибуты стадий, трассу и лог ядра заголовки не пишутся.
+  Лимит тела — прежний `maxBytes`; проверка без тела — `DEPTH_CONNECT`,
+  а не отдельное поле.
 
 ### 3.4 CLI
 
@@ -436,6 +446,10 @@ DNS-сервера, и так далее.
     (`-race`).
 11. Без `with_lx_command` — `Unimplemented`; страж 038 по поверхности
     `CommandClient` проходит.
+12. Заголовки ответа (дополнение 2026-11-29): тест к
+    `https://www.cloudflare.com/cdn-cgi/trace` через узел WARP отдаёт 200,
+    заголовки с `Server` и `Cf-Ray` и тело с `warp=on`; редирект отдаёт сам
+    3xx с `Location` среди заголовков.
 
 ## 9. Поставка двумя релизами
 

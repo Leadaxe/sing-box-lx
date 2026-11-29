@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature). The RPC is a §3.6 bridge; the trace (`common/lxtrace` and its insertions) is lx logic isolated under CONSTITUTION §3.2–3.3, with its merge cost fixed in §10 |
-| Status | D (done) — release 1 on `lx` 2026-10-27, release 2 on `lx` 2026-10-28; see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); closed by the owner 2026-11-14 |
+| Status | D (done) — release 1 on `lx` 2026-10-27, release 2 on `lx` 2026-10-28; see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); closed by the owner 2026-11-14. Addition 2026-11-29: response headers in the result (§3.1), owner's decision; code not started |
 | Branch | `lx` |
 | Related | [#59](https://github.com/Leadaxe/sing-box-lx/issues/59) (request: DNS through the router and rule match — closed by this task) · [Leadaxe/LxBox#176](https://github.com/Leadaxe/LxBox/issues/176) ("Connection Check" screen) · [[SPECS/TASKS/058-GET_URL_VIA_OUTBOUND]] (HTTP probe through a node — the model for errors and body limits) · [[SPECS/TASKS/018-DNS_QUERY_STREAM]] · [[SPECS/TASKS/035-DNS_GROUP_OBSERVABILITY]] (DNS attribution and group probes) · [[SPECS/TASKS/017-CONNECTION_DETOUR_CHAIN]] · [[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]] (libbox return shape) |
 
@@ -139,6 +139,8 @@ message ConnectionTestResult {
   string contentType = 7;
   uint32 elapsedMs = 8;
   bool stagesTruncated = 9; // the stage cap (§5.15) was hit; the tree is incomplete
+  repeated HttpHeaderPair responseHeaders = 10; // headers of the same response; rules — SPEC 058 §2.4
+  bool headersTruncated = 11;                   // some headers dropped by the 16 KiB limit
 }
 
 message ConnectionTestProgress {
@@ -206,6 +208,14 @@ func (s *ConnectionTestSession) Cancel()
 - `OnError` fires only on a transport failure of the stream. An error of
   the test itself (`result.error`: invalid request, `busy`) arrives in
   `OnResult`, so a client must not wait for `OnError` on it.
+- The server response lives in the result, not in a stage: a test has one
+  `http` stage, and the stage tree stays uniform. `ConnectionTestResult`
+  carries the same fields as `GetURLResult` — status, body, Content-Type,
+  truncation, and headers through `Headers()` / `HeadersTruncated()`
+  under the rules of [SPEC 058](../058-GET_URL_VIA_OUTBOUND/SPEC.md) §2.4
+  (owner's decision 2026-11-29). Headers are not written to stage attrs,
+  the trace or the core log. The body limit stays `maxBytes`; a test
+  without a body is `DEPTH_CONNECT`, not a separate field.
 
 ### 3.4 CLI
 
@@ -440,6 +450,10 @@ cause of the failure.
     (`-race`).
 11. Without `with_lx_command` — `Unimplemented`; the 038 guard over the
     `CommandClient` surface passes.
+12. Response headers (addition 2026-11-29): a test to
+    `https://www.cloudflare.com/cdn-cgi/trace` through a WARP node returns
+    200, headers with `Server` and `Cf-Ray`, and a body with `warp=on`; a
+    redirect returns the 3xx with `Location` among the headers.
 
 ## 9. Delivery in two releases
 
