@@ -8707,11 +8707,15 @@ func (*ConnectionTestProgress_Stage) isConnectionTestProgress_Event() {}
 func (*ConnectionTestProgress_Result) isConnectionTestProgress_Event() {}
 
 type Rule struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
-	Payload       string                 `protobuf:"bytes,2,opt,name=payload,proto3" json:"payload,omitempty"`
-	Action        string                 `protobuf:"bytes,3,opt,name=action,proto3" json:"action,omitempty"`
-	IsDNS         bool                   `protobuf:"varint,4,opt,name=isDNS,proto3" json:"isDNS,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Type    string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Payload string                 `protobuf:"bytes,2,opt,name=payload,proto3" json:"payload,omitempty"`
+	Action  string                 `protobuf:"bytes,3,opt,name=action,proto3" json:"action,omitempty"`
+	IsDNS   bool                   `protobuf:"varint,4,opt,name=isDNS,proto3" json:"isDNS,omitempty"`
+	// SPEC 167 — position in route.rules (isDNS false) or dns.rules (isDNS true) of
+	// the running config, and the matches of that rule since the core started.
+	Index         int32  `protobuf:"varint,5,opt,name=index,proto3" json:"index,omitempty"`
+	MatchCount    uint64 `protobuf:"varint,6,opt,name=matchCount,proto3" json:"matchCount,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8772,6 +8776,20 @@ func (x *Rule) GetIsDNS() bool {
 		return x.IsDNS
 	}
 	return false
+}
+
+func (x *Rule) GetIndex() int32 {
+	if x != nil {
+		return x.Index
+	}
+	return 0
+}
+
+func (x *Rule) GetMatchCount() uint64 {
+	if x != nil {
+		return x.MatchCount
+	}
+	return 0
 }
 
 type RuleList struct {
@@ -11426,12 +11444,16 @@ const file_daemon_started_service_proto_rawDesc = "" +
 	"\x16ConnectionTestProgress\x123\n" +
 	"\x05stage\x18\x01 \x01(\v2\x1b.daemon.ConnectionTestStageH\x00R\x05stage\x126\n" +
 	"\x06result\x18\x02 \x01(\v2\x1c.daemon.ConnectionTestResultH\x00R\x06resultB\a\n" +
-	"\x05event\"b\n" +
+	"\x05event\"\x98\x01\n" +
 	"\x04Rule\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x18\n" +
 	"\apayload\x18\x02 \x01(\tR\apayload\x12\x16\n" +
 	"\x06action\x18\x03 \x01(\tR\x06action\x12\x14\n" +
-	"\x05isDNS\x18\x04 \x01(\bR\x05isDNS\".\n" +
+	"\x05isDNS\x18\x04 \x01(\bR\x05isDNS\x12\x14\n" +
+	"\x05index\x18\x05 \x01(\x05R\x05index\x12\x1e\n" +
+	"\n" +
+	"matchCount\x18\x06 \x01(\x04R\n" +
+	"matchCount\".\n" +
 	"\bRuleList\x12\"\n" +
 	"\x05rules\x18\x01 \x03(\v2\f.daemon.RuleR\x05rules\"D\n" +
 	"\x1aSubscribeDNSQueriesRequest\x12&\n" +

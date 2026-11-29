@@ -1032,6 +1032,10 @@ message Rule {
   string payload = 2;
   string action = 3;
   bool isDNS = 4;
+  // SPEC 167 — position in route.rules (isDNS false) or dns.rules (isDNS true) of
+  // the running config, and the matches of that rule since the core started.
+  int32 index = 5;
+  uint64 matchCount = 6;
 }
 message RuleList {
   repeated Rule rules = 1;

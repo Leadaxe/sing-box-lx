@@ -279,26 +279,55 @@ func (s *StartedService) GetRules(ctx context.Context, empty *emptypb.Empty) (*R
 		return nil, status.Error(codes.Unavailable, "router is not available for this service")
 	}
 	routeRules := router.Rules()
+	routeHits := ruleHitsOf(router)
 	rules := make([]*Rule, 0, len(routeRules))
-	for _, rule := range routeRules {
+	for i, rule := range routeRules {
 		rules = append(rules, &Rule{
-			Type:    rule.Type(),
-			Payload: rule.String(),
-			Action:  rule.Action().String(),
-			IsDNS:   false,
+			Type:       rule.Type(),
+			Payload:    rule.String(),
+			Action:     rule.Action().String(),
+			IsDNS:      false,
+			Index:      int32(i),
+			MatchCount: hitAt(routeHits, i),
 		})
 	}
 	if dnsRouter := service.FromContext[adapter.DNSRouter](boxService.ctx); dnsRouter != nil {
-		for _, rule := range dnsRouter.Rules() {
+		dnsHits := ruleHitsOf(dnsRouter)
+		for i, rule := range dnsRouter.Rules() {
 			rules = append(rules, &Rule{
-				Type:    rule.Type(),
-				Payload: rule.String(),
-				Action:  rule.Action().String(),
-				IsDNS:   true,
+				Type:       rule.Type(),
+				Payload:    rule.String(),
+				Action:     rule.Action().String(),
+				IsDNS:      true,
+				Index:      int32(i),
+				MatchCount: hitAt(dnsHits, i),
 			})
 		}
 	}
 	return &RuleList{Rules: rules}, nil
+}
+
+// SPEC 167 — the per-rule match counters live on the concrete route and DNS
+// routers (route/rule_hits_lx.go, dns/rule_hits_lx.go), not on the adapter
+// interfaces, so they are reached by assertion; a router without them (a test
+// double) reads as all zeros. The DNS rule objects are rebuilt on Start but keep
+// the order of dns.rules, so the counter index and the rule index agree.
+type ruleHitsReader interface {
+	RuleHits() []uint64
+}
+
+func ruleHitsOf(router any) []uint64 {
+	if reader, ok := router.(ruleHitsReader); ok {
+		return reader.RuleHits()
+	}
+	return nil
+}
+
+func hitAt(hits []uint64, index int) uint64 {
+	if index < len(hits) {
+		return hits[index]
+	}
+	return 0
 }
 
 // GetGroups returns a pull snapshot of the outbound groups — the same payload
