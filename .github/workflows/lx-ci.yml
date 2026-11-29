@@ -142,12 +142,14 @@ jobs:
       # column (common/trafficcontrol) and the probe history (common/urltest), and
       # the guards of the handshake bounds of the proxy nodes (socks, httpupgrade;
       # upstream's own since SPEC 166) the self-heal relies on.
+      # route rides along for the SPEC 167 rule-match counters, whose real half
+      # is behind with_lx_command (the route step below runs the stub half).
       - name: go test (SPEC 139 connection test, race)
         run: |
           go test -race -count=1 \
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain" \
-            ./common/lxtrace/ ./common/lxdatagram/ ./common/dialer/ ./daemon/ ./experimental/libbox/ \
+            ./common/lxtrace/ ./common/lxdatagram/ ./common/dialer/ ./daemon/ ./experimental/libbox/ ./route/ \
             ./dns/ ./dns/transport/ ./dns/transport/fakeip/ ./dns/transport/quic/ ./dns/transport/group/ ./protocol/dns/ ./service/resolved/ ./protocol/group/ ./protocol/chain/ \
             ./common/trafficcontrol/ ./common/urltest/ \
             ./protocol/socks/ ./transport/v2rayhttpupgrade/ \
