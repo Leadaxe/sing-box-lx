@@ -334,7 +334,11 @@ func (s *StartedService) GetRules(ctx context.Context, empty *emptypb.Empty) (*R
 	}
 	routeRules := router.Rules()
 	routeHits := ruleHitsOf(router)
-	rules := make([]*Rule, 0, len(routeRules))
+	var upload, download []int64
+	if boxService.trafficManager != nil {
+		upload, download = boxService.trafficManager.RuleTrafficLx(routeRules)
+	}
+	rules := make([]*Rule, 0, len(routeRules)+1)
 	for i, rule := range routeRules {
 		rules = append(rules, &Rule{
 			Type:       rule.Type(),
@@ -343,11 +347,30 @@ func (s *StartedService) GetRules(ctx context.Context, empty *emptypb.Empty) (*R
 			IsDNS:      false,
 			Index:      int32(i),
 			MatchCount: hitAt(routeHits, i),
+			Upload:     bytesAt(upload, i),
+			Download:   bytesAt(download, i),
 		})
 	}
+	var finalOutbound string
+	if boxService.outboundManager != nil {
+		if outbound := boxService.outboundManager.Default(); outbound != nil {
+			finalOutbound = outbound.Tag()
+		}
+	}
+	rules = append(rules, &Rule{
+		Type:       ruleTypeFinal,
+		Payload:    finalOutbound,
+		Action:     C.RuleActionTypeRoute,
+		IsDNS:      false,
+		Index:      int32(len(routeRules)),
+		MatchCount: hitAt(routeHits, len(routeRules)),
+		Upload:     bytesAt(upload, len(routeRules)),
+		Download:   bytesAt(download, len(routeRules)),
+	})
 	if dnsRouter := service.FromContext[adapter.DNSRouter](boxService.ctx); dnsRouter != nil {
 		dnsHits := ruleHitsOf(dnsRouter)
-		for i, rule := range dnsRouter.Rules() {
+		dnsRules := dnsRouter.Rules()
+		for i, rule := range dnsRules {
 			rules = append(rules, &Rule{
 				Type:       rule.Type(),
 				Payload:    rule.String(),
@@ -357,6 +380,20 @@ func (s *StartedService) GetRules(ctx context.Context, empty *emptypb.Empty) (*R
 				MatchCount: hitAt(dnsHits, i),
 			})
 		}
+		var finalServer string
+		if transportManager := service.FromContext[adapter.DNSTransportManager](boxService.ctx); transportManager != nil {
+			if transport := transportManager.Default(); transport != nil {
+				finalServer = transport.Tag()
+			}
+		}
+		rules = append(rules, &Rule{
+			Type:       ruleTypeFinal,
+			Payload:    finalServer,
+			Action:     C.RuleActionTypeRoute,
+			IsDNS:      true,
+			Index:      int32(len(dnsRules)),
+			MatchCount: hitAt(dnsHits, len(dnsRules)),
+		})
 	}
 	return &RuleList{Rules: rules}, nil
 }
@@ -375,6 +412,18 @@ func ruleHitsOf(router any) []uint64 {
 		return reader.RuleHits()
 	}
 	return nil
+}
+
+// ruleTypeFinal marks the last entry of each list: the final outbound or DNS
+// server, counted as one more rule after the others (SPEC 167 П7). Rules
+// themselves are of type default or logical.
+const ruleTypeFinal = "final"
+
+func bytesAt(bytes []int64, index int) int64 {
+	if index < len(bytes) {
+		return bytes[index]
+	}
+	return 0
 }
 
 func hitAt(hits []uint64, index int) uint64 {

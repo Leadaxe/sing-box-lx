@@ -1047,9 +1047,14 @@ message Rule {
   string action = 3;
   bool isDNS = 4;
   // SPEC 167 — position in route.rules (isDNS false) or dns.rules (isDNS true) of
-  // the running config, and the matches of that rule since the core started.
+  // the running config, and the matches of that rule since the core started. The
+  // last entry of each list is its final (type "final", index = number of rules).
   int32 index = 5;
   uint64 matchCount = 6;
+  // SPEC 167 — bytes of the connections the rule chose the route for, closed and
+  // open, from the client (upload) and to it (download); zero for DNS entries.
+  int64 upload = 7;
+  int64 download = 8;
 }
 message RuleList {
   repeated Rule rules = 1;

@@ -221,6 +221,8 @@ func (c *CommandClient) GetRules() (RuleIterator, error) {
 				Index:   rule.Index,
 				// gomobile has no unsigned types; a count past 2^63 is not reachable.
 				MatchCount: int64(rule.MatchCount),
+				Upload:     rule.Upload,
+				Download:   rule.Download,
 			})
 		}
 		return newIterator(rules), nil
@@ -518,8 +520,14 @@ type Rule struct {
 	// SPEC 167 — position of the rule in route.rules (IsDNS false) or dns.rules
 	// (IsDNS true) of the running config, and its matches since the core started.
 	// Zero counts are listed too: they are how the app finds rules that never fire.
+	// The last entry of each list is its final: Type "final", Index = number of
+	// rules, Payload = the final outbound or DNS server.
 	Index      int32
 	MatchCount int64
+	// SPEC 167 — bytes of the connections the rule chose the route for, closed and
+	// open: Upload from the client, Download to it. Zero for DNS entries.
+	Upload   int64
+	Download int64
 }
 
 // RuleIterator binds the rule snapshot for gomobile (no slice support across the bridge).
