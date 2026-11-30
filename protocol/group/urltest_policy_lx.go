@@ -99,6 +99,20 @@ func (s *URLTest) newModePolicy(group *URLTestGroup) modePolicy {
 	}
 }
 
+// SelectedUDPLx is the node UDP goes through when it is not the selected one: only
+// fastest (and its hold) select the node for UDP apart. The group status carries
+// it (Group.selected_udp).
+func (s *URLTest) SelectedUDPLx() string {
+	if s.group == nil || s.balancer != nil || s.ordered {
+		return ""
+	}
+	selectedTCP, selectedUDP := s.group.selectedLx()
+	if selectedUDP == nil || selectedUDP == selectedTCP {
+		return ""
+	}
+	return selectedUDP.Tag()
+}
+
 // --- fastest ---------------------------------------------------------------------
 
 // fastestPolicy is upstream's mode: every member is probed on a tick and the

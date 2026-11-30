@@ -50,7 +50,10 @@ type OutboundGroup struct {
 	Selectable bool
 	Selected   string
 	IsExpand   bool
-	itemList   []*OutboundGroupItem
+	// lx: SPEC 168 — the node UDP goes through in a urltest group of mode: fastest,
+	// set only when it differs from Selected.
+	SelectedUDP string
+	itemList    []*OutboundGroupItem
 }
 
 func (g *OutboundGroup) GetItems() OutboundGroupItemIterator {
@@ -384,11 +387,12 @@ func outboundGroupIteratorFromGRPC(groups *daemon.Groups) OutboundGroupIterator 
 	var libboxGroups []*OutboundGroup
 	for _, g := range groups.Group {
 		libboxGroup := &OutboundGroup{
-			Tag:        g.Tag,
-			Type:       g.Type,
-			Selectable: g.Selectable,
-			Selected:   g.Selected,
-			IsExpand:   g.IsExpand,
+			Tag:         g.Tag,
+			Type:        g.Type,
+			Selectable:  g.Selectable,
+			Selected:    g.Selected,
+			IsExpand:    g.IsExpand,
+			SelectedUDP: g.SelectedUdp, // lx: SPEC 168
 		}
 		for _, item := range g.Items {
 			libboxGroup.itemList = append(libboxGroup.itemList, &OutboundGroupItem{

@@ -633,6 +633,10 @@ func (s *StartedService) readGroups() *Groups {
 		if provider, isModal := iGroup.(interface{ Mode() string }); isModal {
 			g.Mode = provider.Mode()
 		}
+		// SPEC 168 — the node for UDP of a fastest group, when it is not the selected one.
+		if provider, hasUDP := iGroup.(interface{ SelectedUDPLx() string }); hasUDP {
+			g.SelectedUdp = provider.SelectedUDPLx()
+		}
 		// lx:end lx_command
 		if boxService.cacheFile != nil {
 			if isExpand, loaded := boxService.cacheFile.LoadGroupExpand(g.Tag); loaded {

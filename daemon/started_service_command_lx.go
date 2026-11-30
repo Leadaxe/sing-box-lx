@@ -63,16 +63,12 @@ func (s *StartedService) URLTestOutbound(ctx context.Context, request *URLTestOu
 
 	tag := request.OutboundTag
 	// Resolve in BOTH managers: outbound first, then endpoint. adapter.Endpoint embeds
-	// adapter.Outbound, so either resolution yields an N.Dialer for urltest.URLTest and
-	// an adapter.Outbound for group.RealTag (history keying).
+	// adapter.Outbound, so either resolution yields an N.Dialer for urltest.URLTest.
 	var detour N.Dialer
-	var realTagSource adapter.Outbound
 	if outbound, isLoaded := boxService.outboundManager.Outbound(tag); isLoaded {
 		detour = outbound
-		realTagSource = outbound
 	} else if endpoint, isLoaded := boxService.endpointManager.Get(tag); isLoaded {
 		detour = endpoint
-		realTagSource = endpoint
 	} else {
 		return &URLTestOutboundResponse{Error: "outbound or endpoint not found: " + tag}, nil
 	}
@@ -92,17 +88,14 @@ func (s *StartedService) URLTestOutbound(ctx context.Context, request *URLTestOu
 		defer cancel()
 	}
 
+	// SPEC 168, W1 — the measurement neither writes nor erases the URL test history:
+	// its target and timeout are the caller's, and the history is what the urltest
+	// groups judge a node alive by, with their own URL. The delay goes to the
+	// response only.
 	delay, err := urltest.URLTest(testCtx, request.Link, detour)
-
-	realTag := group.RealTag(realTagSource, N.NetworkTCP)
 	if err != nil {
-		boxService.urlTestHistoryStorage.DeleteURLTestHistory(realTag)
 		return &URLTestOutboundResponse{Error: err.Error()}, nil
 	}
-	boxService.urlTestHistoryStorage.StoreURLTestHistory(realTag, &adapter.URLTestHistory{
-		Time:  time.Now(),
-		Delay: delay,
-	})
 	return &URLTestOutboundResponse{Delay: uint32(delay)}, nil
 }
 
