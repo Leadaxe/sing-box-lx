@@ -215,6 +215,10 @@ func (p *orderedPolicy) dialFailed(ctx context.Context, network string, destinat
 	if current == nil {
 		return nil, false
 	}
+	if N.NetworkName(network) == N.NetworkUDP { // a connected UDP open: a complaint, no retry (U1)
+		g.complain(ctx, current, N.NetworkUDP)
+		return nil, false
+	}
 	g.complain(ctx, current, N.NetworkTCP)
 	if !g.pathDead(outbound, err) {
 		return nil, false

@@ -174,6 +174,10 @@ func (p *fastestPolicy) erasesOnDialError(ctx context.Context, network string) b
 // one more open through the best candidate; its success moves the selection of
 // the group there, without Interrupt.
 func (p *fastestPolicy) dialFailed(ctx context.Context, network string, destination M.Socksaddr, outbound adapter.Outbound, err error, picked rrPick) (net.Conn, bool) {
+	if N.NetworkName(network) == N.NetworkUDP { // a connected UDP open: a complaint, as a listen (U1)
+		_, ok := p.listenFailed(ctx, destination, outbound, err, picked)
+		return nil, ok
+	}
 	conn, fallback, ok := p.g.penaltyFailoverDial(ctx, N.NetworkName(network), destination, outbound, err)
 	if ok && p.s != nil {
 		p.s.logger.InfoContext(ctx, "lx penalty: failover to ", fallback.Tag())
