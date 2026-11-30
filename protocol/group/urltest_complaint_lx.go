@@ -75,13 +75,9 @@ func (g *URLTestGroup) complain(ctx context.Context, member adapter.Outbound, ne
 	if !g.complaints.claim(member.Tag(), network, time.Now()) {
 		return
 	}
-	go func() {
-		if g.checking.Swap(true) {
-			return
-		}
-		defer g.checking.Store(false)
+	go g.runGated(func() {
 		mode.complaintRun(g.ctx, member)
-	}()
+	})
 }
 
 // lx:end SPEC 168

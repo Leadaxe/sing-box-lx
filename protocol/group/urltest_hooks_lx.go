@@ -45,6 +45,7 @@ type lxURLTestGroup struct {
 	policy         modePolicy                // SPEC 168 — the mode of the group, set by URLTest.Start; nil is fastest
 	lastTickRunEnd atomic.Int64              // SPEC 125 — end of the last non-forced probe run, a monotonic rrClock reading
 	complaints     complaintLimits           // SPEC 168 — the last probe of a member by a complaint
+	runs           runGate                   // SPEC 168 — the run in flight and the last forced one
 	reachability   adapter.ReachabilityReporter
 	// SPEC 054 — penalty failover (least_test): tag → счётчик отказов «путь
 	// мёртв»; сброс только доказательством жизни (успешный дайл / ответ на пробу).
