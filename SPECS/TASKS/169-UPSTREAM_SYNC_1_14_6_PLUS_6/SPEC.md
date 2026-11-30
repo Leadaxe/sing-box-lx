@@ -5,7 +5,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | R (sync) — мерж `upstream/stable` v1.14.6 + 6 (18 коммитов после нашей базы) в `lx`; один форк-сабмодуль |
-| Статус | I — мерж `169c60e4a` в `lx`; сборки и тесты зелёные (§6); на устройстве не прогонялось, dry run релизной матрицы — до тега (§8) |
+| Статус | I — мерж `169c60e4a` в `lx`; сборки и тесты зелёные (§6); dry run релизной матрицы зелёный; выпущен в `v1.14.6-lx.41-rc.1`; на устройстве не прогонялось (§8) |
 | База | до: v1.14.4-lx.40, merge-base `a459df92d` (v1.14.4 + 150); после: `upstream/stable` = `7359b0432` (2026-11-29), дрейф 0 |
 | Связано | [166](../166-UPSTREAM_SYNC_1_14_4_PLUS_146/SPEC.md) (предыдущий синк), [168](../168-URLTEST_MODE_POLICIES/SPEC.md) (швы в `protocol/group/urltest.go`), [139](../139-CONNECTION_TEST/SPEC.md) (швы в пуле DNS-соединений), [047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.md) (`route/network.go`), [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) (форк `sing-tun`), [049](../049-GO_TOOLCHAIN_PIN_FILE/SPEC.md) (пин тулчейна), [023](../023-MUSL_TOOLCHAIN_MIRROR/SPEC.md) |
 
@@ -96,7 +96,6 @@
 
 ## 8. Осталось
 
-- Dry run релизной матрицы (`lx-release.yml`, `dry_run=true`, раннбук §2b) — обязателен до тега: сменились тулчейн и `cronet-go`.
-- Раннбук §1.4: форк `sing-tun` тронут в `redirect_linux.go` — до тега живой прогон TUN с `auto_route` + `auto_redirect` на NanoPi (по слову владельца) и AAR на устройстве.
-- Зеркало musl-тулчейна под новый `CRONET_GO_VERSION` ([SPEC 023](../023-MUSL_TOOLCHAIN_MIRROR/SPEC.md)): `lx-musl-toolchain-mirror` запускается после пуша `lx`.
-- Строка об апстримной базе в changelog-секции следующего тега — черновик в `docs-lx/lx-changelog.md`.
+- Раннбук §1.4: форк `sing-tun` тронут в `redirect_linux.go` — живой прогон TUN с `auto_route` + `auto_redirect` на NanoPi (по слову владельца) и AAR на устройстве. Делается на пререлизе `v1.14.6-lx.41-rc.1`, до стабильного `lx.41`.
+
+Сделано до тега: dry run релизной матрицы — `lx-release` 46462873711 на `105e55ab4` (tag `v1.14.6-lx.41-rc.1-dryrun`), 13 сборок и AAR зелёные, все на go1.26.11, Win7 — на своём патченном тулчейне, publish пропущен. Нога `linux-musl/mipsle-softfloat` прошла со второй попытки: `downloads.openwrt.org` отдавал 503, а кэш тулчейна под новый `CRONET_GO_VERSION` был пуст; после прогона зеркала musl (46459574131, шесть арок) она берёт тулчейн из него. Darwin-ноги взяли раннер с третьей и пятой попытки.
