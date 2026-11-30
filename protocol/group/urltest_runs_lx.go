@@ -129,7 +129,7 @@ func (b *urlTestBatch) testGroupMemberLx(detour adapter.Outbound, link string, i
 	tag := detour.Tag()
 	b.checked[tag] = true
 	b.groups = append(b.groups, group)
-	if nested, isURLTest := detour.(*URLTest); isURLTest && force && nested.group != nil {
+	if nested, isURLTest := detour.(*URLTest); isURLTest && force && nested.group != nil && !singleRequestLx(b.ctx) {
 		// G2: the forced run reached a urltest member — its own forced run.
 		b.batch.Go(tag, func() (any, error) {
 			nestedResult, _ := nested.group.runLx(b.ctx, true)
@@ -140,13 +140,15 @@ func (b *urlTestBatch) testGroupMemberLx(detour adapter.Outbound, link string, i
 		})
 		return true
 	}
-	// G1, G3: one request through the group. Its result is the history of the
-	// leaf the group resolves to when the request ends.
-	if !force {
-		if leaf := RealTag(detour, N.NetworkTCP); leaf != "" {
-			if history := b.history.LoadURLTestHistory(leaf); history != nil && time.Since(history.Time) < interval {
-				return true
-			}
+	// G1, G3: one request through the group. An answer is the history of the leaf
+	// the group resolves to when the request ends: the group may have moved to
+	// another node on the way (its own retry). A failure is the history of the
+	// leaf it resolved to before the request: a group that erased that record and
+	// re-selected at once already points at a node this request never went through.
+	before := RealTag(detour, N.NetworkTCP)
+	if !force && before != "" {
+		if history := b.history.LoadURLTestHistory(before); history != nil && time.Since(history.Time) < interval {
+			return true
 		}
 	}
 	b.batch.Go(tag, func() (any, error) {
@@ -163,19 +165,19 @@ func (b *urlTestBatch) testGroupMemberLx(detour adapter.Outbound, link string, i
 		case <-testCtx.Done():
 			testResult.err = testCtx.Err()
 		}
-		leaf := RealTag(detour, N.NetworkTCP)
-		if leaf == "" {
-			return nil, nil
-		}
 		if testResult.err != nil {
-			if b.ctx.Err() != nil {
+			if b.ctx.Err() != nil || before == "" {
 				return nil, nil
 			}
 			b.logger.Debug("outbound ", tag, " unavailable: ", testResult.err)
-			probeFailedLx(b.ctx, leaf)
+			probeFailedLx(b.ctx, before)
 			b.access.Lock()
-			b.deleted = append(b.deleted, leaf)
+			b.deleted = append(b.deleted, before)
 			b.access.Unlock()
+			return nil, nil
+		}
+		leaf := RealTag(detour, N.NetworkTCP)
+		if leaf == "" {
 			return nil, nil
 		}
 		b.logger.Debug("outbound ", tag, " available: ", testResult.delay, "ms")
@@ -190,6 +192,22 @@ func (b *urlTestBatch) testGroupMemberLx(detour adapter.Outbound, link string, i
 		return nil, nil
 	})
 	return true
+}
+
+type singleRequestKey struct{}
+
+// withSingleRequestLx marks the probes of ctx as those of a run that is not
+// forced: a urltest member gets one request through it whatever the age of its
+// history, and its own forced run does not start (G1). The probes of the walk and
+// of the confirmation, and those of a complaint, ignore the age of the history
+// and are not a forced run of the parent.
+func withSingleRequestLx(ctx context.Context) context.Context {
+	return context.WithValue(ctx, singleRequestKey{}, true)
+}
+
+func singleRequestLx(ctx context.Context) bool {
+	single, _ := ctx.Value(singleRequestKey{}).(bool)
+	return single
 }
 
 // lx:end SPEC 168

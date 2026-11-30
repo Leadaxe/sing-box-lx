@@ -201,9 +201,10 @@ func TestOrdered_F2_forcedRunDoesNotProbeBelow(t *testing.T) {
 	assertDials(t, c, 0)
 }
 
-// F8 — a dead path opens the connection once through the next member; the
-// selection and the history of the selected member stay (scenarios 9, 10).
-func TestOrdered_F8_retryViaNextSelectionStays(t *testing.T) {
+// F8, I2 — an error of a connection opens nothing through another member and
+// erases nothing: the member below gets no traffic, the selection and the history
+// of the selected member stay (scenarios 10, 11).
+func TestOrdered_F8_noRetryThroughLowerMember(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	c := newFailoverNode("c", 0)
@@ -212,12 +213,12 @@ func TestOrdered_F8_retryViaNextSelectionStays(t *testing.T) {
 	muteComplaints(g)
 	resetDials(a, b, c)
 
-	conn, ok := policy.dialFailed(context.Background(), N.NetworkTCP, M.Socksaddr{}, a, context.DeadlineExceeded, rrPick{})
-	if !ok {
-		t.Fatal("a dead path must be retried through the next member")
+	for _, err := range []error{context.DeadlineExceeded, errors.New("tls: handshake failure"), context.Canceled} {
+		if _, ok := policy.dialFailed(context.Background(), N.NetworkTCP, M.Socksaddr{}, a, err, rrPick{}); ok {
+			t.Fatalf("failover must not open the connection through another member (%v)", err)
+		}
 	}
-	conn.Close()
-	assertDials(t, b, 1)
+	assertDials(t, b, 0)
 	assertDials(t, c, 0)
 	assertOrdered(t, g, a)
 	if g.history.LoadURLTestHistory("a") == nil {
@@ -226,31 +227,6 @@ func TestOrdered_F8_retryViaNextSelectionStays(t *testing.T) {
 	if policy.erasesOnDialError(context.Background(), N.NetworkTCP) || policy.erasesOnDialError(context.Background(), N.NetworkUDP) {
 		t.Fatal("failover erases no history on an error of a connection")
 	}
-
-	// The retry failed too: the error goes to the application, nothing moves.
-	b.setErr(context.DeadlineExceeded)
-	if _, ok := policy.dialFailed(context.Background(), N.NetworkTCP, M.Socksaddr{}, a, context.DeadlineExceeded, rrPick{}); ok {
-		t.Fatal("a failed retry must return the first error")
-	}
-	assertOrdered(t, g, a)
-}
-
-// F8 — an error that is not a dead path, and a cancel of the client, get no retry
-// (scenario 12).
-func TestOrdered_F8_noRetryOutsideDeadPath(t *testing.T) {
-	a := newFailoverNode("a", 0)
-	b := newFailoverNode("b", 0)
-	g, policy := newOrderedTestGroup(t, a, b)
-	tick(t, g)
-	muteComplaints(g)
-	resetDials(a, b)
-	if _, ok := policy.dialFailed(context.Background(), N.NetworkTCP, M.Socksaddr{}, a, errors.New("tls: handshake failure"), rrPick{}); ok {
-		t.Fatal("an error that is not a dead path must not be retried")
-	}
-	if _, ok := policy.dialFailed(context.Background(), N.NetworkTCP, M.Socksaddr{}, a, context.Canceled, rrPick{}); ok {
-		t.Fatal("a cancel of the client must not be retried")
-	}
-	assertDials(t, b, 0)
 }
 
 // F9 — a complaint about the selected member starts a run: a dead member is left
@@ -313,8 +289,8 @@ func TestOrdered_F11_U2_memberWithoutUDP(t *testing.T) {
 	}
 	s := &URLTest{logger: logger.NOP()}
 	resetDials(a, b)
-	if _, _, err := s.dialStartLx(context.Background(), N.NetworkUDP, picked, &rrPick{}); err == nil {
-		t.Fatal("a UDP open through a member without UDP must be refused")
+	if _, _, err := s.dialStartLx(context.Background(), N.NetworkUDP, picked, &rrPick{}); !errors.Is(err, adapter.ErrUDPUnsupportedLx) {
+		t.Fatalf("a UDP open through a member without UDP must be refused with ErrUDPUnsupportedLx, got %v", err)
 	}
 	assertDials(t, a, 0)
 	assertOrdered(t, g, a)

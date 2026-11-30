@@ -199,7 +199,7 @@ func (p *fastestPolicy) listenFailed(ctx context.Context, destination M.Socksadd
 
 // complaintRun probes the member and lets the selection follow the result.
 func (p *fastestPolicy) complaintRun(ctx context.Context, member adapter.Outbound) {
-	p.g.probeNow(ctx, member)
+	p.g.probeNow(withSingleRequestLx(ctx), member)
 	if p.g.performSelectionUpdate(false) {
 		p.g.history.NotifyUpdated()
 	}
@@ -220,7 +220,7 @@ func (p *holdPolicy) scheduledRun(ctx context.Context) (map[string]uint16, bool)
 // complaintRun is the run of the tick with the held nodes probed whatever the
 // age of their history.
 func (p *holdPolicy) complaintRun(ctx context.Context, member adapter.Outbound) {
-	p.g.holdCheck(ctx, false)
+	p.g.holdCheck(withSingleRequestLx(ctx), false)
 }
 
 func (p *holdPolicy) selectFor(network string, reselect bool) (adapter.Outbound, bool) {

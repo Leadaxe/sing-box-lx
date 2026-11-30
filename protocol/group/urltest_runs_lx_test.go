@@ -4,6 +4,7 @@ package group
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -265,6 +266,67 @@ func TestRuns_G2_cascadeOnlyWhereThePolicyReached(t *testing.T) {
 	if g1.dials.Load() == 0 || g2.dials.Load() == 0 {
 		t.Fatal("the forced run that reached the member must run the member's own forced run")
 	}
+}
+
+// newNestedURLTest wraps a group as a urltest member of another one.
+func newNestedURLTest(base *URLTestGroup, tag string, inner *URLTestGroup) *URLTest {
+	return &URLTest{
+		Adapter:  outbound.NewAdapter(C.TypeURLTest, tag, []string{N.NetworkTCP, N.NetworkUDP}, nil),
+		ctx:      context.Background(),
+		outbound: base.outbound,
+		logger:   log.NewNOPFactory().NewLogger("test"),
+		group:    inner,
+	}
+}
+
+// G1 — a request through a urltest member that failed erases the history of the
+// node the member pointed at before the request, not of the node it re-selected
+// meanwhile: the live second node keeps its record.
+func TestRuns_G1_failedRequestErasesTheLeafBefore(t *testing.T) {
+	g1 := newFailoverNode("g1", 5*time.Millisecond)
+	g2 := newFailoverNode("g2", 120*time.Millisecond)
+	base := newFailoverTestGroup(t, g1, g2)
+	inner := groupOver(t, base, g1, g2)
+	if _, err := inner.urlTest(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	assertSelected(t, inner, N.NetworkTCP, g1)
+	parent := groupOver(t, base, newNestedURLTest(base, "inner", inner))
+
+	// g1 now fails with an error that is not a dead path: the member erases its
+	// record and re-selects g2 inside the very request of the parent.
+	g1.setErr(errors.New("tls: handshake failure"))
+	ageHistory(inner)
+	if _, err := parent.urlTest(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if base.history.LoadURLTestHistory("g2") == nil {
+		t.Fatal("the failed request through the member erased the history of its live node")
+	}
+	if base.history.LoadURLTestHistory("g1") != nil {
+		t.Fatal("the node the request failed through must lose its history")
+	}
+}
+
+// G1 — the walk of a scheduled failover run that reaches a urltest member sends
+// one request through it: the member's own forced run does not start.
+func TestRuns_G1_scheduledWalkSendsOneRequest(t *testing.T) {
+	a := newFailoverNode("a", 0)
+	g1 := newFailoverNode("g1", 0)
+	g2 := newFailoverNode("g2", 0)
+	base := newFailoverTestGroup(t, a, g1, g2)
+	inner := groupOver(t, base, g1, g2)
+	parent := groupOver(t, base, a, newNestedURLTest(base, "inner", inner))
+	parent.policy = &orderedPolicy{g: parent, confirm: 30 * time.Millisecond}
+	a.setErr(context.DeadlineExceeded)
+	if _, err := parent.urlTest(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if selected := parent.selectedOutboundTCP.Load(); selected == nil || selected.Tag() != "inner" {
+		t.Fatalf("the walk must take the urltest member, got %v", selected)
+	}
+	assertDials(t, g1, 1)
+	assertDials(t, g2, 0)
 }
 
 // lx:end SPEC 168

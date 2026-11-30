@@ -133,7 +133,7 @@ func (s *URLTest) pickLx(ctx context.Context, network string, destination M.Sock
 func (s *URLTest) dialStartLx(ctx context.Context, network string, outbound adapter.Outbound, picked *rrPick) (adapter.Outbound, context.Context, error) {
 	if N.NetworkName(network) == N.NetworkUDP && !supportsNetwork(outbound, N.NetworkUDP) {
 		s.logger.InfoContext(ctx, "urltest: ", outbound.Tag(), " does not support UDP")
-		return nil, nil, E.New("outbound ", outbound.Tag(), " does not support UDP")
+		return nil, nil, E.Cause(adapter.ErrUDPUnsupportedLx, "outbound ", outbound.Tag())
 	}
 	leafCtx, leaf, err := adapter.ResolveChainLeaf(ctx, outbound)
 	if err != nil {

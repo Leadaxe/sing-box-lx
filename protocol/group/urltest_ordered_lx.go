@@ -13,9 +13,9 @@ package group
 //   - the selected member did not answer: the group moves to the topmost answered
 //     member above (F5), else walks the members below one at a time and stops at
 //     the first answer (F6); nobody answered — back to the first member (F7);
-//   - an error of a TCP open is a complaint: a run out of schedule, limited per
-//     member (F9). A dead path opens the connection once more through the next
-//     member of the list, and the selection does not move by it (F8);
+//   - an error of an open is a complaint: a run out of schedule, limited per
+//     member (F9). The connection is not opened through another member: a member
+//     below gets no traffic while the selected one is not found dead (F8, I2);
 //   - a forced run is the same walk.
 //
 // The penalties of SPEC 054 take no part in this mode.
@@ -28,7 +28,6 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
-	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -63,7 +62,7 @@ func (p *orderedPolicy) alive(member adapter.Outbound) bool {
 }
 
 func (p *orderedPolicy) scheduledRun(ctx context.Context) (map[string]uint16, bool) {
-	return p.run(ctx, false), true
+	return p.run(withSingleRequestLx(ctx), false), true
 }
 
 func (p *orderedPolicy) forcedRun(ctx context.Context) (map[string]uint16, bool) {
@@ -73,8 +72,10 @@ func (p *orderedPolicy) forcedRun(ctx context.Context) (map[string]uint16, bool)
 // afterFullRun is not reached: both runs are the walk of this mode.
 func (p *orderedPolicy) afterFullRun(force bool) {}
 
+// complaintRun is the walk with every probe made whatever the age of the history
+// (C4); it is not a forced run, so a urltest member gets one request (G1).
 func (p *orderedPolicy) complaintRun(ctx context.Context, member adapter.Outbound) {
-	p.run(ctx, true)
+	p.run(withSingleRequestLx(ctx), true)
 }
 
 // run is the walk F2–F7. force probes whatever the age of the history; a run of
@@ -203,54 +204,17 @@ func (p *orderedPolicy) erasesOnDialError(ctx context.Context, network string) b
 	return false
 }
 
-// dialFailed is F8 and F9: the error is a complaint about the selected member; a
-// dead path opens this connection once through the next member of the list, and
-// the selection stays where it is whatever the outcome.
+// dialFailed is F8 and F9: the error is a complaint about the selected member and
+// nothing else. The connection is not opened through another member, and the
+// selection moves only by the run the complaint starts.
 func (p *orderedPolicy) dialFailed(ctx context.Context, network string, destination M.Socksaddr, outbound adapter.Outbound, err error, picked rrPick) (net.Conn, bool) {
 	if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-		return nil, false // the client left: no complaint, no retry
+		return nil, false // the client left: no complaint
 	}
-	g := p.g
-	current := p.current()
-	if current == nil {
-		return nil, false
+	if current := p.current(); current != nil {
+		p.g.complain(ctx, current, N.NetworkName(network))
 	}
-	if N.NetworkName(network) == N.NetworkUDP { // a connected UDP open: a complaint, no retry (U1)
-		g.complain(ctx, current, N.NetworkUDP)
-		return nil, false
-	}
-	g.complain(ctx, current, N.NetworkTCP)
-	if !g.pathDead(outbound, err) {
-		return nil, false
-	}
-	next := p.below(current)
-	if next == nil {
-		return nil, false
-	}
-	g.traceGroup(ctx, next, current.Tag())
-	leafCtx, dialer, leafErr := adapter.ResolveChainLeaf(ctx, next)
-	if leafErr != nil {
-		return nil, false
-	}
-	conn, dialErr := dialer.DialContext(leafCtx, network, destination)
-	if dialErr != nil {
-		g.logger.Error("urltest failover: retry via ", next.Tag(), ": ", E.Cause(dialErr, "dial"))
-		return nil, false
-	}
-	if p.s != nil {
-		p.s.logger.InfoContext(ctx, "urltest failover: connection retried via ", next.Tag())
-	}
-	return conn, true
-}
-
-// below is the member after member in the list.
-func (p *orderedPolicy) below(member adapter.Outbound) adapter.Outbound {
-	for i, candidate := range p.g.outbounds {
-		if candidate == member && i+1 < len(p.g.outbounds) {
-			return p.g.outbounds[i+1]
-		}
-	}
-	return nil
+	return nil, false
 }
 
 // listenFailed: an error of a UDP open is a complaint (U1); no retry.
