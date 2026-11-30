@@ -6,16 +6,27 @@ package group
 // SPEC 168, F1–F11). One member is selected, the same for TCP and UDP.
 //
 //   - a run probes the selected member and every member above it (F2); the
-//     members below get no probe while the selected one lives;
+//     members below get no probe while the selected one answers;
 //   - the selected member answered and a member above answered too: the answered
 //     ones are probed again orderedConfirm later, and the group moves to the
 //     topmost that answered twice (F4);
-//   - the selected member did not answer: the group moves to the topmost answered
-//     member above (F5), else walks the members below one at a time and stops at
-//     the first answer (F6); nobody answered — back to the first member (F7);
+//   - the selected member is waited for until its probe ends: it answers and
+//     stays, or it fails. While it keeps silent, the ladder looks for the
+//     alternative (F6): orderedWait after the start the next member below is
+//     probed, and every orderedStep without an answer, or at once when the lowest
+//     probed member failed, one more member below joins, the earlier probes still
+//     running. A member that answers stops the ladder from going lower;
+//   - the selected member failed: the group moves to the topmost member that
+//     answered, above (F5) or below (F6). A member above the answered one that is
+//     still silent keeps its priority for orderedWait from the start of its probe.
+//     The probes left are cancelled, and a cancelled probe writes nothing. Nobody
+//     answered — back to the first member (F7);
+//   - a group runs one ladder at a time: it is a run, and one run of a group is
+//     in flight;
 //   - an error of an open is a complaint: a run out of schedule, limited per
-//     member (F9). The connection is not opened through another member: a member
-//     below gets no traffic while the selected one is not found dead (F8, I2);
+//     member (F9). A TCP connection that did not open is opened once more through
+//     the alternative the ladder has found, else through the next member of the
+//     list; the selection does not move by it, only a run moves it (F8);
 //   - a forced run is the same walk.
 //
 // The penalties of SPEC 054 take no part in this mode.
@@ -24,24 +35,42 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing/common"
+	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
 
-// orderedConfirm is δ: the pause before the second probe of a member above the
-// selected one (F4).
-const orderedConfirm = 2 * time.Second
+const (
+	// orderedConfirm is δ: the pause before the second probe of a member above the
+	// selected one (F4).
+	orderedConfirm = 2 * time.Second
+	// orderedWait is ω: how long the selected member may keep silent before the
+	// ladder starts, and how long a silent member keeps its priority over an
+	// answered one below it (F6).
+	orderedWait = 5 * time.Second
+	// orderedStep is σ: how long the ladder waits for an answer before one more
+	// member below joins (F6).
+	orderedStep = time.Second
+)
 
 // orderedPolicy is mode: failover.
 type orderedPolicy struct {
 	g *URLTestGroup
 	s *URLTest
-	// confirm is orderedConfirm; tests shorten it.
+	// confirm, wait and step are orderedConfirm, orderedWait and orderedStep;
+	// tests shorten them.
 	confirm time.Duration
+	wait    time.Duration
+	step    time.Duration
+	// found is the alternative the ladder of the run in flight has found: the
+	// retry of a connection goes through it (F8).
+	found common.TypedValue[adapter.Outbound]
 }
 
 func (p *orderedPolicy) mode() string { return C.URLTestModeFailover }
@@ -82,11 +111,11 @@ func (p *orderedPolicy) complaintRun(ctx context.Context, member adapter.Outboun
 // the ticker keeps the freshness of SPEC 125.
 func (p *orderedPolicy) run(ctx context.Context, force bool) map[string]uint16 {
 	g := p.g
-	result := make(map[string]uint16)
 	current := p.current()
 	if current == nil {
-		return result
+		return make(map[string]uint16)
 	}
+	count := len(g.outbounds)
 	position := 0
 	for i, member := range g.outbounds {
 		if member == current {
@@ -94,69 +123,250 @@ func (p *orderedPolicy) run(ctx context.Context, force bool) map[string]uint16 {
 			break
 		}
 	}
-	merge := func(probed map[string]uint16) {
-		for tag, delay := range probed {
-			result[tag] = delay
-		}
+	wait, step := p.wait, p.step
+	if wait == 0 {
+		wait = orderedWait
 	}
-	// F2: the selected member and every member above it.
-	merge(g.testNodes(ctx, g.outbounds[:position+1], force))
-	if ctx.Err() != nil {
+	if step == 0 {
+		step = orderedStep
+	}
+	defer p.found.Store(nil)
+
+	// Every probe of the run is one goroutine. The probes of the ladder run on
+	// their own context: the answer of the selected member cancels them, and a
+	// cancelled probe writes nothing.
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ladderCtx, cancelLadder := context.WithCancel(runCtx)
+	defer cancelLadder()
+	var (
+		access sync.Mutex
+		result = make(map[string]uint16)
+		closed bool
+	)
+	finish := func() map[string]uint16 {
+		access.Lock()
+		defer access.Unlock()
+		closed = true
 		return result
 	}
-	var above []adapter.Outbound
-	for _, member := range g.outbounds[:position] {
-		if p.alive(member) {
-			above = append(above, member)
+	type answer struct {
+		index int
+		alive bool
+	}
+	const (
+		probing = iota
+		answered
+		failed
+	)
+	answers := make(chan answer, count)
+	state := make([]int, count)
+	startedAt := make([]time.Time, count)
+	inFlight := 0
+	launch := func(index int, onLadder bool, now time.Time) {
+		member := g.outbounds[index]
+		startedAt[index] = now
+		inFlight++
+		go func() {
+			probeCtx := runCtx
+			var probed map[string]uint16
+			if onLadder {
+				probeCtx = ladderCtx
+				probed = g.probeNow(probeCtx, member)
+			} else {
+				probed = g.testNodes(probeCtx, []adapter.Outbound{member}, force)
+			}
+			access.Lock()
+			if !closed {
+				for tag, delay := range probed {
+					result[tag] = delay
+				}
+			}
+			access.Unlock()
+			answers <- answer{index, probeCtx.Err() == nil && p.alive(member)}
+		}()
+	}
+
+	// F2: the selected member and every member above it, at once.
+	start := time.Now()
+	for index := 0; index <= position; index++ {
+		launch(index, false, start)
+	}
+	lowest := position // the lowest member probed so far
+	// nextStep is when one more member below joins; zero when none will.
+	var nextStep time.Time
+	if position+1 < count {
+		nextStep = start.Add(wait)
+	}
+	stepDown := func(now time.Time) {
+		if lowest+1 >= count {
+			nextStep = time.Time{}
+			return
+		}
+		lowest++
+		launch(lowest, true, now)
+		if lowest+1 < count {
+			nextStep = now.Add(step)
+		} else {
+			nextStep = time.Time{}
 		}
 	}
-	if p.alive(current) {
-		if len(above) == 0 {
-			p.moveTo(current) // F3; the first run records the selection
-			return result
+	// alternative is the topmost member other than the selected one that answered.
+	alternative := func() int {
+		for index := 0; index <= lowest; index++ {
+			if index != position && state[index] == answered {
+				return index
+			}
 		}
-		// F4: the second probe of the members above that answered.
-		confirm := p.confirm
-		if confirm == 0 {
-			confirm = orderedConfirm
+		return -1
+	}
+	// decide moves the selection once the selected member has failed; blocked is
+	// when the silent members above the alternative lose their priority.
+	decide := func(now time.Time) (done bool, blocked time.Time) {
+		found := alternative()
+		if found >= 0 {
+			for index := 0; index < found; index++ {
+				if index == position || state[index] != probing {
+					continue
+				}
+				if until := startedAt[index].Add(wait); now.Before(until) {
+					if blocked.IsZero() || until.Before(blocked) {
+						blocked = until
+					}
+				}
+			}
+			if !blocked.IsZero() {
+				return false, blocked
+			}
+			p.moveTo(g.outbounds[found]) // F5, F6
+			return true, blocked
+		}
+		if inFlight == 0 && lowest+1 >= count {
+			p.moveTo(g.outbounds[0]) // F7: nobody answered
+			return true, blocked
+		}
+		return false, blocked
+	}
+
+	timer := time.NewTimer(time.Hour)
+	defer timer.Stop()
+	for {
+		now := time.Now()
+		var deadline time.Time
+		switch state[position] {
+		case answered:
+			if headProbing(state[:position]) == 0 {
+				return p.settle(ctx, current, position, state, &access, result, finish)
+			}
+		case failed:
+			done, blocked := decide(now)
+			if done {
+				return finish()
+			}
+			deadline = blocked
+		}
+		if state[position] != answered && alternative() < 0 && !nextStep.IsZero() {
+			if !now.Before(nextStep) {
+				stepDown(now) // F6: one more member below joins
+				continue
+			}
+			if deadline.IsZero() || nextStep.Before(deadline) {
+				deadline = nextStep
+			}
+		}
+		var fire <-chan time.Time
+		if !deadline.IsZero() {
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(deadline.Sub(now))
+			fire = timer.C
 		}
 		select {
 		case <-ctx.Done():
-			return result
-		case <-time.After(confirm):
-		}
-		merge(g.probeNow(ctx, above...))
-		if ctx.Err() != nil {
-			return result
-		}
-		for _, member := range above {
-			if p.alive(member) {
-				p.moveTo(member)
-				return result
+			return finish()
+		case <-fire:
+		case got := <-answers:
+			inFlight--
+			if state[position] == answered && got.index > position {
+				continue // a probe of the cancelled ladder
+			}
+			if got.alive {
+				state[got.index] = answered
+			} else {
+				state[got.index] = failed
+			}
+			switch {
+			case got.index == position && got.alive:
+				cancelLadder() // the selected member answered: it stays, F3 or F4
+			case got.index == position:
+				if lowest == position && alternative() < 0 {
+					stepDown(time.Now()) // the selected member failed before the ladder began
+				}
+			case got.alive:
+				p.found.Store(g.outbounds[alternative()])
+			case got.index == lowest && got.index > position && alternative() < 0:
+				stepDown(time.Now()) // the lowest probed member failed: the next one at once
 			}
 		}
-		p.moveTo(current)
-		return result
 	}
-	// F5: the selected member is dead, a member above answered.
-	if len(above) > 0 {
-		p.moveTo(above[0])
-		return result
-	}
-	// F6: the walk down, one member at a time.
-	for _, member := range g.outbounds[position+1:] {
-		merge(g.probeNow(ctx, member))
-		if ctx.Err() != nil {
-			return result
+}
+
+// headProbing counts the members above the selected one whose probe has not ended.
+func headProbing(states []int) int {
+	probing := 0
+	for _, state := range states {
+		if state == 0 {
+			probing++
 		}
+	}
+	return probing
+}
+
+// settle ends a run whose selected member answered: nothing changes (F3), or the
+// members above that answered are probed again after orderedConfirm and the
+// group moves to the topmost that answered twice (F4).
+func (p *orderedPolicy) settle(ctx context.Context, current adapter.Outbound, position int, state []int, access *sync.Mutex, result map[string]uint16, finish func() map[string]uint16) map[string]uint16 {
+	g := p.g
+	var above []adapter.Outbound
+	for index := 0; index < position; index++ {
+		if state[index] == 1 {
+			above = append(above, g.outbounds[index])
+		}
+	}
+	if len(above) == 0 {
+		p.moveTo(current) // F3; the first run records the selection
+		return finish()
+	}
+	confirm := p.confirm
+	if confirm == 0 {
+		confirm = orderedConfirm
+	}
+	select {
+	case <-ctx.Done():
+		return finish()
+	case <-time.After(confirm):
+	}
+	confirmed := g.probeNow(ctx, above...)
+	access.Lock()
+	for tag, delay := range confirmed {
+		result[tag] = delay
+	}
+	access.Unlock()
+	if ctx.Err() != nil {
+		return finish()
+	}
+	for _, member := range above {
 		if p.alive(member) {
 			p.moveTo(member)
-			return result
+			return finish()
 		}
 	}
-	// F7: nobody answered.
-	p.moveTo(g.outbounds[0])
-	return result
+	p.moveTo(current)
+	return finish()
 }
 
 // moveTo makes member the selection of both networks (I1, F10).
@@ -204,17 +414,57 @@ func (p *orderedPolicy) erasesOnDialError(ctx context.Context, network string) b
 	return false
 }
 
-// dialFailed is F8 and F9: the error is a complaint about the selected member and
-// nothing else. The connection is not opened through another member, and the
-// selection moves only by the run the complaint starts.
+// dialFailed is F8 and F9: the error is a complaint about the selected member, and
+// a TCP connection that did not open is opened once through the next member of
+// the list — a site that does not open through the selected member may open
+// through the next one, and the connections of the moment a member dies are not
+// lost. The selection stays where it is whatever the outcome; only the run the
+// complaint starts moves it. The client that left gets nothing.
 func (p *orderedPolicy) dialFailed(ctx context.Context, network string, destination M.Socksaddr, outbound adapter.Outbound, err error, picked rrPick) (net.Conn, bool) {
 	if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-		return nil, false // the client left: no complaint
+		return nil, false // the client left: no complaint, no retry
 	}
-	if current := p.current(); current != nil {
-		p.g.complain(ctx, current, N.NetworkName(network))
+	g := p.g
+	current := p.current()
+	if current == nil {
+		return nil, false
 	}
-	return nil, false
+	if N.NetworkName(network) == N.NetworkUDP { // a connected UDP open: a complaint, no retry (U1)
+		g.complain(ctx, current, N.NetworkUDP)
+		return nil, false
+	}
+	g.complain(ctx, current, N.NetworkTCP)
+	next := p.found.Load() // the alternative of the ladder in flight, if it has one
+	if next == nil || next == current {
+		next = p.below(current)
+	}
+	if next == nil {
+		return nil, false
+	}
+	g.traceGroup(ctx, next, current.Tag())
+	leafCtx, dialer, leafErr := adapter.ResolveChainLeaf(ctx, next)
+	if leafErr != nil {
+		return nil, false
+	}
+	conn, dialErr := dialer.DialContext(leafCtx, network, destination)
+	if dialErr != nil {
+		g.logger.Error("urltest failover: retry via ", next.Tag(), ": ", E.Cause(dialErr, "dial"))
+		return nil, false
+	}
+	if p.s != nil {
+		p.s.logger.InfoContext(ctx, "urltest failover: connection retried via ", next.Tag())
+	}
+	return conn, true
+}
+
+// below is the member after member in the list.
+func (p *orderedPolicy) below(member adapter.Outbound) adapter.Outbound {
+	for i, candidate := range p.g.outbounds {
+		if candidate == member && i+1 < len(p.g.outbounds) {
+			return p.g.outbounds[i+1]
+		}
+	}
+	return nil
 }
 
 // listenFailed: an error of a UDP open is a complaint (U1); no retry.

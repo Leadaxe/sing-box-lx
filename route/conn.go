@@ -205,7 +205,7 @@ func (m *ConnectionManager) NewPacketConnection(ctx context.Context, this N.Dial
 			err = E.Cause(err, "open packet connection to ", remoteString, dialerString)
 			m.deleteURLTestHistoryLx(ctx, metadata.OutboundChain, err) // lx: SPEC 139 — upstream: m.deleteURLTestHistory(metadata.OutboundChain, err)
 			N.CloseOnHandshakeFailure(conn, onClose, err)
-			m.logOpenErrorLx(ctx, err) // lx: SPEC 168 — upstream: m.logger.ErrorContext(ctx, err)
+			m.logger.ErrorContext(ctx, err)
 			return
 		}
 		remotePacketConn = bufio.NewUnbindPacketConn(remoteConn)
@@ -232,7 +232,7 @@ func (m *ConnectionManager) NewPacketConnection(ctx context.Context, this N.Dial
 			err = E.Cause(err, "listen packet connection", dialerString)
 			m.deleteURLTestHistoryLx(ctx, metadata.OutboundChain, err) // lx: SPEC 139 — upstream: m.deleteURLTestHistory(metadata.OutboundChain, err)
 			N.CloseOnHandshakeFailure(conn, onClose, err)
-			m.logOpenErrorLx(ctx, err) // lx: SPEC 168 — upstream: m.logger.ErrorContext(ctx, err)
+			m.logger.ErrorContext(ctx, err)
 			return
 		}
 		if destinationAddress == metadata.Destination.Addr {

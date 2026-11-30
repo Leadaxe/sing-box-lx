@@ -6,7 +6,6 @@ package route
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/netip"
 	"strings"
@@ -100,16 +99,4 @@ func (m *ConnectionManager) deleteURLTestHistoryLx(ctx context.Context, chain []
 		return
 	}
 	m.deleteURLTestHistory(chain, err)
-}
-
-// logOpenErrorLx logs the error of a failed open of a routed UDP flow. A group
-// that refused UDP because its selected member does not take it by its type
-// (SPEC 168, U2) has logged that at INFO itself: the member is not broken, and the
-// router adds only a debug line.
-func (m *ConnectionManager) logOpenErrorLx(ctx context.Context, err error) {
-	if errors.Is(err, adapter.ErrUDPUnsupportedLx) {
-		m.logger.DebugContext(ctx, err)
-		return
-	}
-	m.logger.ErrorContext(ctx, err)
 }

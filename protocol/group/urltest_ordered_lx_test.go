@@ -22,7 +22,7 @@ import (
 func newOrderedTestGroup(t *testing.T, nodes ...*failoverNode) (*URLTestGroup, *orderedPolicy) {
 	t.Helper()
 	g := newFailoverTestGroup(t, nodes...)
-	policy := &orderedPolicy{g: g, confirm: 30 * time.Millisecond}
+	policy := &orderedPolicy{g: g, confirm: 30 * time.Millisecond, wait: 300 * time.Millisecond, step: 100 * time.Millisecond}
 	g.policy = policy
 	return g, policy
 }
@@ -201,10 +201,10 @@ func TestOrdered_F2_forcedRunDoesNotProbeBelow(t *testing.T) {
 	assertDials(t, c, 0)
 }
 
-// F8, I2 — an error of a connection opens nothing through another member and
-// erases nothing: the member below gets no traffic, the selection and the history
-// of the selected member stay (scenarios 10, 11).
-func TestOrdered_F8_noRetryThroughLowerMember(t *testing.T) {
+// F8 — a TCP connection that did not open is opened once through the next member,
+// whatever the error; the selection and the history of the selected member stay
+// (scenarios 9, 10, 12).
+func TestOrdered_F8_retryViaNextSelectionStays(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	c := newFailoverNode("c", 0)
@@ -213,12 +213,14 @@ func TestOrdered_F8_noRetryThroughLowerMember(t *testing.T) {
 	muteComplaints(g)
 	resetDials(a, b, c)
 
-	for _, err := range []error{context.DeadlineExceeded, errors.New("tls: handshake failure"), context.Canceled} {
-		if _, ok := policy.dialFailed(context.Background(), N.NetworkTCP, M.Socksaddr{}, a, err, rrPick{}); ok {
-			t.Fatalf("failover must not open the connection through another member (%v)", err)
+	for _, err := range []error{context.DeadlineExceeded, errors.New("tls: handshake failure")} {
+		conn, ok := policy.dialFailed(context.Background(), N.NetworkTCP, M.Socksaddr{}, a, err, rrPick{})
+		if !ok {
+			t.Fatalf("a connection that did not open must be retried through the next member (%v)", err)
 		}
+		conn.Close()
 	}
-	assertDials(t, b, 0)
+	assertDials(t, b, 2)
 	assertDials(t, c, 0)
 	assertOrdered(t, g, a)
 	if g.history.LoadURLTestHistory("a") == nil {
@@ -227,6 +229,30 @@ func TestOrdered_F8_noRetryThroughLowerMember(t *testing.T) {
 	if policy.erasesOnDialError(context.Background(), N.NetworkTCP) || policy.erasesOnDialError(context.Background(), N.NetworkUDP) {
 		t.Fatal("failover erases no history on an error of a connection")
 	}
+
+	// The retry failed too: the error goes to the application, nothing moves.
+	b.setErr(context.DeadlineExceeded)
+	if _, ok := policy.dialFailed(context.Background(), N.NetworkTCP, M.Socksaddr{}, a, context.DeadlineExceeded, rrPick{}); ok {
+		t.Fatal("a failed retry must return the first error")
+	}
+	assertOrdered(t, g, a)
+}
+
+// F8 — a cancel of the client and a UDP open get no retry.
+func TestOrdered_F8_noRetryForCancelAndUDP(t *testing.T) {
+	a := newFailoverNode("a", 0)
+	b := newFailoverNode("b", 0)
+	g, policy := newOrderedTestGroup(t, a, b)
+	tick(t, g)
+	muteComplaints(g)
+	resetDials(a, b)
+	if _, ok := policy.dialFailed(context.Background(), N.NetworkTCP, M.Socksaddr{}, a, context.Canceled, rrPick{}); ok {
+		t.Fatal("a cancel of the client must not be retried")
+	}
+	if _, ok := policy.dialFailed(context.Background(), N.NetworkUDP, M.Socksaddr{}, a, context.DeadlineExceeded, rrPick{}); ok {
+		t.Fatal("a UDP open must not be retried")
+	}
+	assertDials(t, b, 0)
 }
 
 // F9 — a complaint about the selected member starts a run: a dead member is left
@@ -289,8 +315,8 @@ func TestOrdered_F11_U2_memberWithoutUDP(t *testing.T) {
 	}
 	s := &URLTest{logger: logger.NOP()}
 	resetDials(a, b)
-	if _, _, err := s.dialStartLx(context.Background(), N.NetworkUDP, picked, &rrPick{}); !errors.Is(err, adapter.ErrUDPUnsupportedLx) {
-		t.Fatalf("a UDP open through a member without UDP must be refused with ErrUDPUnsupportedLx, got %v", err)
+	if _, _, err := s.dialStartLx(context.Background(), N.NetworkUDP, picked, &rrPick{}); err == nil {
+		t.Fatal("a UDP open through a member without UDP must be refused")
 	}
 	assertDials(t, a, 0)
 	assertOrdered(t, g, a)
@@ -419,4 +445,107 @@ func TestHold_H4_slowNodeIsKept(t *testing.T) {
 	assertDials(t, b, 0)
 }
 
-// lx:end SPEC 168
+// F6 — the selected member is waited for until its probe ends; meanwhile the ladder
+// finds the alternative, and the group moves the moment the selected member
+// fails: three silent members, the fourth alive. The member below the alternative
+// gets no probe, and the cancelled probes write nothing.
+func TestOrdered_F6_ladderFindsAlternativeWhileCurrentIsSilent(t *testing.T) {
+	a := newFailoverNode("a", 0)
+	b := newFailoverNode("b", 0)
+	c := newFailoverNode("c", 0)
+	d := newFailoverNode("d", 0)
+	e := newFailoverNode("e", 0)
+	g, policy := newOrderedTestGroup(t, a, b, c, d, e)
+	tick(t, g)
+	g.history.StoreURLTestHistory("b", &adapter.URLTestHistory{Time: time.Now(), Delay: 1})
+	policy.wait, policy.step = 100*time.Millisecond, 50*time.Millisecond
+	a.silent.Store(int64(600 * time.Millisecond))
+	b.silent.Store(int64(5 * time.Second))
+	c.silent.Store(int64(5 * time.Second))
+	resetDials(a, b, c, d, e)
+	started := time.Now()
+	tick(t, g)
+	took := time.Since(started)
+	assertOrdered(t, g, d)
+	if took < 500*time.Millisecond || took > 1500*time.Millisecond {
+		t.Fatalf("the group must move when the selected member fails (600 ms), took %v", took)
+	}
+	assertDials(t, e, 0)
+	if g.history.LoadURLTestHistory("b") == nil {
+		t.Fatal("a cancelled probe must not erase the history")
+	}
+}
+
+// F6 — the selected member answers after the ladder began: it stays, whatever the
+// ladder has found (its right to answer until its probe ends).
+func TestOrdered_F6_slowCurrentStays(t *testing.T) {
+	a := newFailoverNode("a", 0)
+	b := newFailoverNode("b", 0)
+	g, policy := newOrderedTestGroup(t, a, b)
+	tick(t, g)
+	policy.wait, policy.step = 50*time.Millisecond, 50*time.Millisecond
+	a.latency = 300 * time.Millisecond
+	resetDials(a, b)
+	tick(t, g)
+	assertOrdered(t, g, a)
+	assertDials(t, b, 1) // the ladder did probe the alternative
+}
+
+// F6 — the order holds on the ladder: a member that answers later but inside its
+// priority wins over a faster member below it.
+func TestOrdered_F6_upperLadderMemberKeepsPriority(t *testing.T) {
+	a := newFailoverNode("a", 0)
+	b := newFailoverNode("b", 0)
+	c := newFailoverNode("c", 0)
+	g, policy := newOrderedTestGroup(t, a, b, c)
+	tick(t, g)
+	policy.wait, policy.step = 600*time.Millisecond, 50*time.Millisecond
+	a.setErr(errors.New("refused"))
+	b.latency = 250 * time.Millisecond // slower than the step, inside the priority
+	resetDials(a, b, c)
+	tick(t, g)
+	assertOrdered(t, g, b)
+	assertDials(t, c, 1)
+}
+
+// F6 — a silent member loses its priority after the wait: the answered member
+// below it is taken without waiting for its probe to time out.
+func TestOrdered_F6_silentLadderMemberLosesPriority(t *testing.T) {
+	a := newFailoverNode("a", 0)
+	b := newFailoverNode("b", 0)
+	c := newFailoverNode("c", 0)
+	g, policy := newOrderedTestGroup(t, a, b, c)
+	tick(t, g)
+	policy.wait, policy.step = 200*time.Millisecond, 50*time.Millisecond
+	a.setErr(errors.New("refused"))
+	b.silent.Store(int64(5 * time.Second))
+	started := time.Now()
+	tick(t, g)
+	assertOrdered(t, g, c)
+	if took := time.Since(started); took > time.Second {
+		t.Fatalf("the silent member held the group for %v", took)
+	}
+}
+
+// F8 — the retry of a connection goes through the alternative the ladder of the
+// run in flight has found, not blindly through the next member.
+func TestOrdered_F8_retryGoesThroughTheFoundAlternative(t *testing.T) {
+	a := newFailoverNode("a", 0)
+	b := newFailoverNode("b", 0)
+	c := newFailoverNode("c", 0)
+	g, policy := newOrderedTestGroup(t, a, b, c)
+	tick(t, g)
+	muteComplaints(g)
+	b.setErr(errors.New("dead"))
+	policy.found.Store(c)
+	resetDials(a, b, c)
+	conn, ok := policy.dialFailed(context.Background(), N.NetworkTCP, M.Socksaddr{}, a, context.DeadlineExceeded, rrPick{})
+	if !ok {
+		t.Fatal("the retry must go through the found alternative")
+	}
+	conn.Close()
+	assertDials(t, b, 0)
+	assertDials(t, c, 1)
+}
+
+// lx:end SPEC 168// lx:end SPEC 168

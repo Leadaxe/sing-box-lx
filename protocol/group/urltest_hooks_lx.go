@@ -129,11 +129,13 @@ func (s *URLTest) pickLx(ctx context.Context, network string, destination M.Sock
 // dead verdict cancels it (SPEC 138). Only the open gets that context.
 //
 // SPEC 168, U2 — a UDP open through a member that does not declare UDP is refused
-// here: the node is not broken, so the line is INFO and nothing is probed.
+// here, before the node is asked: nothing is probed and nothing is erased. A
+// routed flow does not get this far — the router checks the network of the node
+// the group points at and refuses with its own error.
 func (s *URLTest) dialStartLx(ctx context.Context, network string, outbound adapter.Outbound, picked *rrPick) (adapter.Outbound, context.Context, error) {
 	if N.NetworkName(network) == N.NetworkUDP && !supportsNetwork(outbound, N.NetworkUDP) {
 		s.logger.InfoContext(ctx, "urltest: ", outbound.Tag(), " does not support UDP")
-		return nil, nil, E.Cause(adapter.ErrUDPUnsupportedLx, "outbound ", outbound.Tag())
+		return nil, nil, E.New("UDP is not supported by outbound: ", outbound.Tag())
 	}
 	leafCtx, leaf, err := adapter.ResolveChainLeaf(ctx, outbound)
 	if err != nil {

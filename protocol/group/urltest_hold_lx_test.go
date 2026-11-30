@@ -34,6 +34,7 @@ type failoverNode struct {
 	addr     string
 	dials    atomic.Int32
 	spike    atomic.Int64 // one-shot extra latency for the next dial, ns
+	silent   atomic.Int64 // the dial keeps silent this long and then fails, ns
 }
 
 func newFailoverNode(tag string, latency time.Duration, networks ...string) *failoverNode {
@@ -57,6 +58,13 @@ func (n *failoverNode) setErr(err error) {
 
 func (n *failoverNode) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	n.dials.Add(1)
+	if silent := n.silent.Load(); silent > 0 {
+		select {
+		case <-time.After(time.Duration(silent)):
+		case <-ctx.Done():
+		}
+		return nil, context.DeadlineExceeded
+	}
 	if err := n.err.Load(); err != nil {
 		return nil, *err
 	}
