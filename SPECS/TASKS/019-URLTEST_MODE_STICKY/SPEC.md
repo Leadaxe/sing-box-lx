@@ -5,11 +5,28 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) — балансировка нагрузки на `urltest` |
-| Статус | C (complete) — device-verified 2026-07-15 (CPH2411, LxBox v2.15.4 + ядро `v1.14.0-lx.5`): ревизия связки со SPEC 020 (журнал пп. 18–19) подтверждена вживую вместе с прежним поведением |
+| Статус | C (complete) — device-verified 2026-07-15 (CPH2411, LxBox v2.15.4 + ядро `v1.14.0-lx.5`): ревизия связки со SPEC 020 (журнал пп. 18–19) подтверждена вживую вместе с прежним поведением. **O (open)** — имена режимов (`fastest`, `balancer`, `failover`), значения поля `mode` в статусе: решение владельца 2026-11-29…30, делается задачей [168](../168-URLTEST_MODE_POLICIES/SPEC.md); до её релиза в коде прежние имена ([HISTORY.md](HISTORY.md)) |
 | Приоритет | Medium |
 | Файлы | `option/group.go`, `protocol/group/urltest.go`, `protocol/group/urltest_balance_lx.go`, `constant/proxy.go`, daemon proto/handler, libbox `GetPool` |
 | История | v1 (round_robin по всем живым, rc.11–12) переработан в пул-дизайн (v2, rc.13). Прежний v1-SPEC и его TEST_REPORT — в истории git, этот файл их заменяет |
 | Связанные | [[SPECS/TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION]] · [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] · [[SPECS/TASKS/016-CONNECTIONS_MAP_MUTEX]] · [[SPECS/TASKS/017-CONNECTION_DETOUR_CHAIN]] · [[SPECS/TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT]] · `Now()` cold-start (rc.12), upstream #4110 |
+
+---
+
+## Имена режимов
+
+| `mode` | Прежнее имя | Что это | Владелец |
+|---|---|---|---|
+| `fastest` (по умолчанию) | `least_test` | самый быстрый узел, поведение апстрима; с `tolerance: false` — удержание узла до отказа | апстрим, [SPEC 116](../116-URLTEST_FAILOVER_MODE/SPEC.md) |
+| `balancer` | `round_robin` | пул и sticky-слоты — эта задача | эта задача, [SPEC 138](../138-URLTEST_RR_SKIP_DEAD_SLOT/SPEC.md) |
+| `failover` | — | первый живой узел по порядку списка | [SPEC 168](../168-URLTEST_MODE_POLICIES/SPEC.md) |
+
+Прежние имена `least_test` и `round_robin` принимаются с предупреждением при старте. Неизвестное
+значение `mode` — ошибка старта. Поле `mode` в статусе группы (`GetGroups`, поток групп) отдаёт
+новые имена; у группы не типа `urltest` оно пустое.
+
+В тексте ниже, в именах кода и в [алгоритме 138](../138-URLTEST_RR_SKIP_DEAD_SLOT/ALGORITHM.md)
+режим `balancer` назван прежним именем `round_robin`, а `fastest` — `least_test`.
 
 ---
 
@@ -32,7 +49,7 @@ v1 (`round_robin` по всем живым) не масштабируется: �
   "idle_timeout": "30m",
   "interrupt_exist_connections": false,
 
-  "mode": "round_robin",
+  "mode": "balancer",
 
   "balancer": {
     "pool": 3,
@@ -60,8 +77,8 @@ v1 (`round_robin` по всем живым) не масштабируется: �
 
 | поле | дефолт | примечание |
 |---|---|---|
-| `mode` | `least_test` | `least_test` (апстрим, без изменений) \| `round_robin` \| `failover` ([SPEC 116](../116-URLTEST_FAILOVER_MODE/SPEC.md)). Индикатор, что читать `balancer` |
-| `balancer` | — | объект; при `round_robin` без него → дефолты; при `mode != round_robin` с ним → **ошибка** |
+| `mode` | `fastest` | `fastest` (апстрим) \| `balancer` \| `failover` — раздел «Имена режимов». Индикатор, что читать `balancer` |
+| `balancer` | — | объект; при `mode: balancer` без него → дефолты; в другом режиме с ним → **ошибка** |
 
 **`balancer`:**
 
@@ -125,7 +142,7 @@ v1 (`round_robin` по всем живым) не масштабируется: �
 
 ## Ручной тест группы (URLTest RPC / clash-api)
 
-`URLTestGroup.URLTest(ctx)` (путь ручного теста группы) для round_robin идёт **force**: тестирует все ноды и перестраивает пул из свежих результатов (`rebuildPool`, replace-in-slot при `pool_tolerance==0`); без единого ответа пул не перестраивается, но history неответивших стирается, и в интерфейсе они ошибка; их слоты остаются за ними до проверки с контролем (раздел «Прогон без ответа»). Ручной тест — это `URLTest.URLTest` и `URLTest.CheckOutbounds` (RPC демона); прогон после смены сети идёт через `URLTestGroup.CheckOutbounds` и ручным не считается. Для least_test сохранена апстримная не-force семантика. Известное ограничение: если в момент ручного теста уже идёт ленивый тик (`checking.Swap`), ручной вызов молча возвращает пустой результат — без очереди/ретрая; клиент ретраит сам (окно = длительность lazy-проверки).
+`URLTestGroup.URLTest(ctx)` (путь ручного теста группы) для round_robin идёт **force**: тестирует все ноды и перестраивает пул из свежих результатов (`rebuildPool`, replace-in-slot при `pool_tolerance==0`); без единого ответа пул не перестраивается, но history неответивших стирается, и в интерфейсе они ошибка; их слоты остаются за ними до проверки с контролем (раздел «Прогон без ответа»). Ручной тест — это `URLTest.URLTest` и `URLTest.CheckOutbounds` (RPC демона); прогон после смены сети идёт через `URLTestGroup.CheckOutbounds` и ручным не считается. Для least_test сохранена апстримная не-force семантика. Ручной тест, пришедший во время идущего прогона, ждёт его конца: к такому же ручному или принудительному прогону он присоединяется и берёт его результат, после планового запускает свой; запрос в течение 5 с после конца принудительного прогона берёт готовый результат и записей не трогает ([алгоритм 168](../168-URLTEST_MODE_POLICIES/ALGORITHM.md#43-защита-от-шторма), R1–R3).
 
 ## `passive_check` (удалён)
 
@@ -245,7 +262,7 @@ node = slot[ hash64(key) % pool ].tag
 
 - `round_robin` → `lastSelected` (последний фактически выбранный тег). UI-индикатор «через что идём сейчас». Пул целиком — отдельным `GetPool` (ниже).
 - `least_test` → как rc.12 (selectedOutbound* + cold-start fallback на `Select()`).
-- `URLTestOutbound("balanced")` (SPEC 014) дайлит **через группу** → round_robin выбирает ноду пула → меряется реальный путь; история пишется под `RealTag = Now() = lastSelected`. Корректно (delay фактического маршрута), но «прыгает» с ротацией — это by design.
+- `URLTestOutbound("balanced")` (SPEC 014) дайлит **через группу** → round_robin выбирает ноду пула → меряется реальный путь. Результат уходит только в ответ вызова, в хранилище записей он не пишется ([алгоритм 168](../168-URLTEST_MODE_POLICIES/ALGORITHM.md#46-замер-из-приложения), W1).
 
 ---
 
@@ -285,7 +302,8 @@ PoolSlot {
 
 ## Совместимость
 
-- **`least_test`** (дефолт) — не затронут, бит-в-бит апстрим.
+- **Имена режимов.** `least_test` и `round_robin` в конфиге принимаются как `fastest` и `balancer` с предупреждением при старте. `mode: failover` раньше значил удержание узла до отказа, теперь — порядок списка ([SPEC 168](../168-URLTEST_MODE_POLICIES/SPEC.md)); прежнее поведение даёт `fastest` с `tolerance: false`.
+- **`least_test`** (дефолт) — выбор узла как у апстрима; отличия от апстрима в реакции на ошибки соединений и в проверке членов-групп перечислены в [SPEC 168 §7](../168-URLTEST_MODE_POLICIES/SPEC.md#7-совместимость-и-потребители).
 - **`round_robin`** — поведение v1 «крутить по всем живым» **убрано**; теперь всегда ограничен пулом. **Breaking** для конфигов rc.11/12 с `mode: round_robin` (прод-конфигов нет — только тесты).
 - `sticky` (объект `{mode,timeout,cap,hash}` в корне, rc.11) → плоское `balancer.sticky_hash` (массив). Старые `mode`/`timeout`/`cap` удалены вместе с двумя механизмами rc.11 (`jumphash` по индексу `live` и `ttl_map`) — оба заменены единственным `slot_jump_hash`. Дефолт сменился: было «нет sticky → нет липкости», стало «нет `sticky_hash` → липкость по `["process","domain"]`, `["none"]` выключает» (rc.15: выключение через sentinel `["none"]`, а не `[]` — см. п.1 журнала).
 
