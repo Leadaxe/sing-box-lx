@@ -1,0 +1,29 @@
+# IMPLEMENTATION REPORT: 169 — UPSTREAM_SYNC_1_14_6_PLUS_6
+
+Контракт — [SPEC.md](SPEC.md). Сделано 2026-11-30 по слову владельца «синк с апстримом — после пререлиза», после выпуска `v1.14.4-lx.40`.
+
+## Что сделано
+
+| Шаг | Коммит | Где |
+|-----|--------|-----|
+| Форк `sing-tun`: мерж апстримного пина `7247a83ce02d` | `3281352` в `Leadaxe/sing-tun-lx`, ветка `lx` | `redirect_linux.go` (только апстримные правки) |
+| Гитлинк `submodules/sing-tun` | `43f39b0f7` | deps |
+| Мерж `upstream/stable` `7359b0432` | `169c60e4a` | 41 апстримный файл; конфликты `go.mod`, `go.sum` |
+| Пины: `go.version` → `go1.26.11`, `upstream.version` → `1.14.6`, бейджи README | `f5db1730c` | wiring |
+| Документы: эта задача, Roadmap, FEATURE 005, черновик changelog | следующий коммит | docs |
+
+Новых файлов и новых швов `// lx:` нет. В апстримных файлах правка одна: комментарий `// lx:` в шапке `go.mod` сокращён (директива `go 1.26.0` теперь совпадает с апстримом) и в блоке `singtun-selfheal` обновлён хеш базы форка.
+
+## Проверки
+
+Раздел 6 [SPEC.md](SPEC.md). Коротко: сборка под `LX_TAGS`, без тегов и с `with_lx_command`; `go vet` для darwin, linux, windows; тесты затронутых пакетов и `-race` для `protocol/group`, `dns/transport`, `route`; `lx-check` по девяти конфигам; тест схемы в `cmd/sing-box`. Всё на `go1.26.11`.
+
+## Зона конфликтов следующего мержа
+
+Этим синком не расширена: те же `go.mod`/`go.sum` (наши `replace` и более новые `x/*`, `grpc`, `go-jose`) и швы в `protocol/group/urltest.go`, `dns/transport/conn_pool.go`, `dns/router.go`, `route/network.go`, `protocol/group/selector.go`.
+
+## Вне скоупа и находки
+
+- Тесты пакета `route` не собираются при одновременных тегах `with_lx_command` и `with_lx_idle_suspend`: `stubOutbound` объявлен в `rule_hits_lx_test.go` (SPEC 167) и в `reachability_lx_test.go` (SPEC 020). Мержем не вызвано; `LX_TAGS` и lx-ci эту пару не включают. Не исправлялось.
+- Dry run релизной матрицы, живой прогон `auto_redirect` на роутере и AAR на устройстве — до тега, по слову владельца (SPEC §8).
+- Тег и релиз не резались.
