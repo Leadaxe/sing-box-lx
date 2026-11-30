@@ -62,7 +62,7 @@ func TestProbeDialLeavesPenaltiesUntouched_LX(t *testing.T) {
 		t.Fatalf("want the pick and the fallback pick as group stages, got %+v", summary.Stages)
 	}
 	if groups[0].Subject != "auto" || groups[0].Result != lxtrace.OK ||
-		stageAttr(groups[0], "mode") != C.URLTestModeLeastTest || stageAttr(groups[0], "selected") != "dead" {
+		stageAttr(groups[0], "mode") != C.URLTestModeFastest || stageAttr(groups[0], "selected") != "dead" {
 		t.Fatalf("unexpected pick stage: %+v", groups[0])
 	}
 	if stageAttr(groups[1], "selected") != "alive" || stageAttr(groups[1], "fallback_for") != "dead" {

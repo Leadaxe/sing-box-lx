@@ -68,7 +68,7 @@ func TestWarnLegacyTolerance(t *testing.T) {
 	rr := func(bo *option.URLTestBalancerOptions, tolerance uint16) (b *balancer, opts option.URLTestOutboundOptions) {
 		t.Helper()
 		opts = option.URLTestOutboundOptions{Mode: C.URLTestModeRoundRobin, Balancer: bo}
-		opts.Tolerance = tolerance
+		opts.Tolerance = &option.URLTestTolerance{Value: tolerance}
 		var err error
 		b, err = newBalancer(opts)
 		if err != nil {
@@ -90,7 +90,7 @@ func TestWarnLegacyTolerance(t *testing.T) {
 	}
 	// least_test (nil balancer): tolerance is honoured there, never warn.
 	leastOpts := option.URLTestOutboundOptions{Mode: C.URLTestModeLeastTest}
-	leastOpts.Tolerance = 50
+	leastOpts.Tolerance = &option.URLTestTolerance{Value: 50}
 	if warnLegacyTolerance(nil, leastOpts) {
 		t.Fatal("least_test honours tolerance, must not warn")
 	}
@@ -535,9 +535,11 @@ func TestURLTestModeReporting(t *testing.T) {
 		option string
 		want   string
 	}{
-		{"", C.URLTestModeLeastTest},
-		{C.URLTestModeLeastTest, C.URLTestModeLeastTest},
-		{C.URLTestModeRoundRobin, C.URLTestModeRoundRobin},
+		{"", C.URLTestModeFastest},
+		{C.URLTestModeFastest, C.URLTestModeFastest},
+		{C.URLTestModeLeastTest, C.URLTestModeFastest},
+		{C.URLTestModeBalancer, C.URLTestModeBalancer},
+		{C.URLTestModeRoundRobin, C.URLTestModeBalancer},
 	} {
 		b, err := newBalancer(option.URLTestOutboundOptions{Mode: tc.option})
 		if err != nil {

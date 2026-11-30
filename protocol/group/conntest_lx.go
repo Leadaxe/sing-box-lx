@@ -120,8 +120,8 @@ func (g *URLTestGroup) penaltyResetOnDial(ctx context.Context, tag string) {
 // 37fffa325), after which the caller re-selects. A probe keeps the history, and
 // so does round_robin: a dial error alone proves nothing (SPEC 019 v2, SPEC 138).
 // It reports whether the history went.
-func (g *URLTestGroup) deleteHistoryOnDialError(ctx context.Context, leaf string) bool {
-	if lxtrace.IsProbe(ctx) || !g.pol().erasesOnDialError(ctx, N.NetworkTCP) {
+func (g *URLTestGroup) deleteHistoryOnDialError(ctx context.Context, network string, leaf string) bool {
+	if lxtrace.IsProbe(ctx) || !g.pol().erasesOnDialError(ctx, network) {
 		return false
 	}
 	g.history.DeleteURLTestHistory(leaf)

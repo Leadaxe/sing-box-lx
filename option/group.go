@@ -12,11 +12,11 @@ type URLTestOutboundOptions struct {
 	Outbounds                 []string           `json:"outbounds" reference:"outbound"`
 	URL                       string             `json:"url,omitempty"`
 	Interval                  badoption.Duration `json:"interval,omitempty"`
-	Tolerance                 uint16             `json:"tolerance,omitempty"`
+	Tolerance                 *URLTestTolerance  `json:"tolerance,omitempty"` // lx: SPEC 168 — a number of milliseconds or false (urltest_tolerance_lx.go)
 	IdleTimeout               badoption.Duration `json:"idle_timeout,omitempty"`
 	InterruptExistConnections bool               `json:"interrupt_exist_connections,omitempty"`
 	// lx: SPEC 019 v2 — load-balancing.
-	Mode     string                  `json:"mode,omitempty"` // least_test (default) | round_robin | failover
+	Mode     string                  `json:"mode,omitempty"` // fastest (default) | balancer | failover; least_test and round_robin are the former names
 	Balancer *URLTestBalancerOptions `json:"balancer,omitempty"`
 }
 

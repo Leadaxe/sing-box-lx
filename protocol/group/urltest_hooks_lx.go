@@ -18,11 +18,13 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
 )
 
@@ -30,7 +32,8 @@ import (
 // is a least_test group with no nil checks needed.
 type lxURLTest struct {
 	balancer *balancer // SPEC 019 — nil outside the balancer mode
-	hold     bool      // SPEC 116 — the fastest node is held until it fails
+	hold     bool      // SPEC 116 — the fastest node is held until it fails (tolerance: false)
+	ordered  bool      // SPEC 168 — failover: the first live member in the order of the list
 }
 
 // lxURLTestGroup is the lx state of URLTestGroup, embedded by value for the same reason.
@@ -41,7 +44,7 @@ type lxURLTestGroup struct {
 	groupTag       string                    // SPEC 020 — set by URLTest.Start (probe gating)
 	policy         modePolicy                // SPEC 168 — the mode of the group, set by URLTest.Start; nil is fastest
 	lastTickRunEnd atomic.Int64              // SPEC 125 — end of the last non-forced probe run, a monotonic rrClock reading
-	failoverSlow   atomic.Pointer[tagSet]    // SPEC 126 — confirmed-slow held tags during a failover reselect
+	complaints     complaintLimits           // SPEC 168 — the last probe of a member by a complaint
 	reachability   adapter.ReachabilityReporter
 	// SPEC 054 — penalty failover (least_test): tag → счётчик отказов «путь
 	// мёртв»; сброс только доказательством жизни (успешный дайл / ответ на пробу).
@@ -54,25 +57,36 @@ type lxURLTestGroup struct {
 
 // --- URLTest ---------------------------------------------------------------------
 
-// initLx reads the lx modes of the options (NewURLTest): SPEC 019 round_robin
-// balancer (nil keeps least_test) and SPEC 116 failover, which holds the working
-// node until it fails.
+// initLx reads the mode of the group from the options (NewURLTest, SPEC 168):
+// the balancer of SPEC 019, the hold of SPEC 116 (fastest with tolerance: false)
+// and the ordered failover.
 func (s *URLTest) initLx(logger log.ContextLogger, options option.URLTestOutboundOptions) error {
+	mode, former, err := urltestMode(options.Mode)
+	if err != nil {
+		return err
+	}
+	if former {
+		logger.Warn("urltest: mode ", options.Mode, " is the former name of ", mode, "; write mode: ", mode)
+	}
 	balancer, err := newBalancer(options)
 	if err != nil {
 		return err
 	}
 	if warnLegacyTolerance(balancer, options) {
-		logger.Warn("urltest: tolerance is ignored in round_robin mode; use balancer.pool_tolerance")
+		logger.Warn("urltest: tolerance is not used in balancer mode; use balancer.pool_tolerance")
 	}
 	if balancer == nil && options.Balancer != nil {
-		return E.New("urltest: balancer is only valid with mode: round_robin")
+		return E.New("urltest: balancer is only valid with mode: balancer")
 	}
-	failover := isFailoverMode(options)
-	if warnFailoverTolerance(failover, options) {
-		logger.Warn("urltest: tolerance is ignored in failover mode")
+	if mode == C.URLTestModeFailover && options.Tolerance != nil {
+		logger.Warn("urltest: tolerance is not used in failover mode")
 	}
-	s.balancer, s.hold = balancer, failover
+	if mode == C.URLTestModeBalancer && options.Tolerance.Hold() {
+		logger.Warn("urltest: tolerance: false is not used in balancer mode")
+	}
+	s.balancer = balancer
+	s.hold = mode == C.URLTestModeFastest && options.Tolerance.Hold()
+	s.ordered = mode == C.URLTestModeFailover
 	return nil
 }
 
@@ -89,6 +103,7 @@ func (s *URLTest) startLx(group *URLTestGroup) {
 	group.groupTag = s.Tag()                                                          // SPEC 020 — probe gating needs the group's own tag
 	group.policy = s.newModePolicy(group)                                             // SPEC 168 — the mode of the group
 	s.rrStart(group)                                                                  // SPEC 019, SPEC 138 — the pool and its self-heal
+	s.warnOrderedUDP(group)                                                           // SPEC 168 — a failover member that cannot open UDP
 }
 
 // selectedNowLx is the node Selected reports before the upstream Select fallback:
@@ -111,7 +126,14 @@ func (s *URLTest) pickLx(ctx context.Context, network string, destination M.Sock
 // carrier record and a picked direct under a chain hop) and
 // returns the context of the open: a round_robin open in flight is tracked and the
 // dead verdict cancels it (SPEC 138). Only the open gets that context.
-func (s *URLTest) dialStartLx(ctx context.Context, outbound adapter.Outbound, picked *rrPick) (adapter.Outbound, context.Context, error) {
+//
+// SPEC 168, U2 — a UDP open through a member that does not declare UDP is refused
+// here: the node is not broken, so the line is INFO and nothing is probed.
+func (s *URLTest) dialStartLx(ctx context.Context, network string, outbound adapter.Outbound, picked *rrPick) (adapter.Outbound, context.Context, error) {
+	if N.NetworkName(network) == N.NetworkUDP && !supportsNetwork(outbound, N.NetworkUDP) {
+		s.logger.InfoContext(ctx, "urltest: ", outbound.Tag(), " does not support UDP")
+		return nil, nil, E.New("outbound ", outbound.Tag(), " does not support UDP")
+	}
 	leafCtx, leaf, err := adapter.ResolveChainLeaf(ctx, outbound)
 	if err != nil {
 		return nil, nil, err

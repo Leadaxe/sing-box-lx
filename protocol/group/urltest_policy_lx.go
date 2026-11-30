@@ -11,12 +11,15 @@ package group
 //   - fastestPolicy — upstream's choice of the fastest node with the SPEC 054
 //     penalties;
 //   - holdPolicy    — the fastest node held until it fails (SPEC 116);
+//   - orderedPolicy — failover: the first live member in the order of the list
+//     (urltest_ordered_lx.go);
 //   - balancerPolicy — the pool of SPEC 019 with the self-heal of SPEC 138.
 //
 // The rules are SPECS/TASKS/168-URLTEST_MODE_POLICIES/ALGORITHM.md.
 
 import (
 	"context"
+	"errors"
 	"net"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -87,6 +90,8 @@ func (s *URLTest) newModePolicy(group *URLTestGroup) modePolicy {
 	switch {
 	case s.balancer != nil:
 		return &balancerPolicy{g: group, s: s}
+	case s.ordered:
+		return &orderedPolicy{g: group, s: s}
 	case s.hold:
 		return &holdPolicy{fastestPolicy{g: group, s: s}}
 	default:
@@ -104,7 +109,7 @@ type fastestPolicy struct {
 	s *URLTest
 }
 
-func (p *fastestPolicy) mode() string { return C.URLTestModeLeastTest }
+func (p *fastestPolicy) mode() string { return C.URLTestModeFastest }
 
 func (p *fastestPolicy) scheduledRun(ctx context.Context) (map[string]uint16, bool) {
 	return nil, false
@@ -145,8 +150,10 @@ func (p *fastestPolicy) dialed(ctx context.Context, network string, outbound ada
 	return conn
 }
 
+// erasesOnDialError: a failed TCP open erases the history of the node, as
+// upstream; a failed UDP open is a complaint and erases nothing (U1).
 func (p *fastestPolicy) erasesOnDialError(ctx context.Context, network string) bool {
-	return true
+	return network != N.NetworkUDP
 }
 
 // dialFailed (SPEC 054): a dead path gives the node a penalty and the connection
@@ -160,9 +167,24 @@ func (p *fastestPolicy) dialFailed(ctx context.Context, network string, destinat
 	return conn, ok
 }
 
-// listenFailed: penalties count TCP only.
+// listenFailed: penalties count TCP only. An error of a UDP open is a complaint
+// about the member the UDP selection holds (U1); there is no second attempt.
 func (p *fastestPolicy) listenFailed(ctx context.Context, destination M.Socksaddr, outbound adapter.Outbound, err error, picked rrPick) (net.PacketConn, bool) {
+	if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+		return nil, false // the client left
+	}
+	if _, member := p.g.selectedLx(); member != nil {
+		p.g.complain(ctx, member, N.NetworkUDP)
+	}
 	return nil, false
+}
+
+// complaintRun probes the member and lets the selection follow the result.
+func (p *fastestPolicy) complaintRun(ctx context.Context, member adapter.Outbound) {
+	p.g.probeNow(ctx, member)
+	if p.g.performSelectionUpdate(false) {
+		p.g.history.NotifyUpdated()
+	}
 }
 
 // --- hold ------------------------------------------------------------------------
@@ -173,14 +195,18 @@ type holdPolicy struct {
 	fastestPolicy
 }
 
-func (p *holdPolicy) mode() string { return C.URLTestModeFailover }
-
 func (p *holdPolicy) scheduledRun(ctx context.Context) (map[string]uint16, bool) {
-	return p.g.failoverCheck(ctx), true
+	return p.g.holdCheck(ctx, true), true
+}
+
+// complaintRun is the run of the tick with the held nodes probed whatever the
+// age of their history.
+func (p *holdPolicy) complaintRun(ctx context.Context, member adapter.Outbound) {
+	p.g.holdCheck(ctx, false)
 }
 
 func (p *holdPolicy) selectFor(network string, reselect bool) (adapter.Outbound, bool) {
-	return p.g.failoverSelect(network, reselect)
+	return p.g.holdSelect(network, reselect)
 }
 
 // --- balancer --------------------------------------------------------------------
@@ -192,7 +218,7 @@ type balancerPolicy struct {
 	s *URLTest
 }
 
-func (p *balancerPolicy) mode() string { return C.URLTestModeRoundRobin }
+func (p *balancerPolicy) mode() string { return C.URLTestModeBalancer }
 
 // scheduledRun is the lazy, pool-bounded health-check: it tests no more nodes
 // than the pool needs.

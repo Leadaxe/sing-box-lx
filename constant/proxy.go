@@ -56,9 +56,12 @@ const (
 
 // lx: SPEC 019 — URLTest balancing mode (urltest "mode" option).
 const (
-	URLTestModeLeastTest  = "least_test"  // default — pick lowest-delay node (legacy urltest behaviour)
-	URLTestModeRoundRobin = "round_robin" // rotate over a fixed-size pool of live nodes
-	URLTestModeFailover   = "failover"    // lx: SPEC 116 — hold the working node until it fails
+	URLTestModeFastest  = "fastest"  // default — the lowest-delay node, as upstream; tolerance: false holds it until it fails (SPEC 116)
+	URLTestModeBalancer = "balancer" // rotate over a fixed-size pool of live nodes
+	URLTestModeFailover = "failover" // lx: SPEC 168 — the first live member in the order of the list
+	// lx: SPEC 168 — the former names of fastest and balancer, accepted with a warning.
+	URLTestModeLeastTest  = "least_test"
+	URLTestModeRoundRobin = "round_robin"
 )
 
 // lx: SPEC 019 — balancer.sticky_hash key components.

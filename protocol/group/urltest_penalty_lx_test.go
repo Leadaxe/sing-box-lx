@@ -373,7 +373,7 @@ func TestSelectedOutboundConcurrentPickAndMove(t *testing.T) {
 		defer wg.Done()
 		for i := 0; i < 200; i++ {
 			g.performSelectionUpdate(false)
-			_ = g.failoverHeld()
+			_ = g.holdHeld()
 		}
 	}()
 	wg.Wait()
