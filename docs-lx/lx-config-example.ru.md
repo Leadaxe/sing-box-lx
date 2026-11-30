@@ -3,7 +3,7 @@
 > EN: [lx-config-example.md](lx-config-example.md)
 
 Один конфиг несёт все поля outbound-фич: XHTTP-транспорт, AmneziaWG 2.0 endpoint,
-masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, `round_robin`-балансировщик `urltest`
+masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` у `urltest`
 и корневой блок `lx` со всеми ключами. У MASQUE и DNS-группы свои примеры — в [§4](lx-config.ru.md#4-masque-outbound--cloudflare-warp)
 и [§5](lx-config.ru.md#5-группа-dns-серверов). Блок `lx` описан в [lx-block.ru.md](lx-block.ru.md), его энергоключи — в [lx-energy.ru.md](lx-energy.ru.md).
 
@@ -221,7 +221,7 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, `round_robin`-бала
     },
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Балансировка urltest round_robin (§3). Поля конфига всегда доступны;
+    // Балансировка urltest balancer (§3). Поля конфига всегда доступны;
     // клиентский метод GetPool требует with_lx_command.
     // ─────────────────────────────────────────────────────────────────────────
     {
@@ -230,8 +230,8 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, `round_robin`-бала
       "outbounds": ["xhttp-out", "proxy-b", "proxy-c", "proxy-d", "proxy-e"],
       "url": "https://www.gstatic.com/generate_204",
       "interval": "15m",
-      "mode": "round_robin",                    // по умолчанию: least_test. least_test | round_robin | failover
-      "balancer": {                             // допустим только с mode: round_robin
+      "mode": "balancer",                       // по умолчанию: fastest. fastest | balancer | failover
+      "balancer": {                             // допустим только с mode: balancer
         "pool": 3,                              // по умолчанию: 3. 0/отсутствие → 3; эффективный = min(pool, #outbounds)
         "pool_tolerance": 0,                    // по умолчанию: 0 (мс). 0 = держать живой пул; >0 = топ-N по задержке с гистерезисом
         "sticky_hash": ["process", "domain"]    // по умолчанию: ["process","domain"]. Компоненты:

@@ -12,7 +12,9 @@ upstream command set. Details are in the
 The methods the fork adds to `CommandClient`:
 
 - **`URLTestOutbound(tag, link, timeout)`** — synchronously measures the latency of a single
-  outbound or endpoint on demand, outside a group's periodic test.
+  outbound or endpoint on demand, outside a group's periodic test. The result comes only in the
+  reply: it does not go into the core's delay record, so it changes no node's liveness for the
+  groups and does not show up in the group stream ([lx-urltest.md §5](lx-urltest.md#5-how-a-group-checks-its-nodes)).
 - **`GetRules()`** — returns a snapshot of the routing rule table: route rules and DNS rules.
   Each entry carries `Index`, its position in `route.rules` or `dns.rules` of the running
   config, and `MatchCount`, how many times the rule matched since the core started (zero
@@ -24,7 +26,8 @@ The methods the fork adds to `CommandClient`:
   `auto_redirect` queue included; connection tests are not counted
   ([SPEC 167](../SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)).
 - **`GetGroups()`** — returns a snapshot of the outbound groups; the group stream pushes the
-  same data.
+  same data. A `fastest` group whose UDP node differs from the selected one carries it in
+  `SelectedUDP`; otherwise the field is empty.
 - **`GetOutbounds()`** — returns the flat outbound and endpoint list. It is needed alongside
   `GetGroups` because standalone outbounds are not in any group. A WG/AWG endpoint's item also
   carries `EndpointState` (`never_built` / `building` / `up` / `asleep` / `torn_down` / `down`
@@ -32,7 +35,7 @@ The methods the fork adds to `CommandClient`:
   other outbounds ([lx-energy.md §11](lx-energy.md#11-lazy-build-and-the-build-budget-keep-devices-from-being-built-for-nothing)).
   The `disabled` state is set by `SetEndpointEnabled` (below;
   [lx-energy.md §12](lx-energy.md#12-a-manual-switch-turns-an-endpoint-off-without-a-config-change)).
-- **`GetPool(groupTag)`** — returns a `urltest` group's current round_robin rotation pool,
+- **`GetPool(groupTag)`** — returns a `urltest` group's current `balancer` rotation pool,
   slot by slot ([lx-urltest.md](lx-urltest.md)). Per slot it also returns
   `Quarantined`, `Connections` and `ConfirmedFailures`.
 - **`GetPoolState(groupTag)`** — returns the same slots plus the group-wide `ShiftedKeys`,
@@ -97,5 +100,5 @@ make -f Makefile.lx lx-build   # includes with_lx_command (and with_xhttp/with_a
 From the command line, `sing-box api group pool` shows a group's pool over the same channel:
 
 ```sh
-sing-box api group pool auto     # slots, state, connections and failures of the round_robin pool of group auto
+sing-box api group pool auto     # slots, state, connections and failures of the balancer pool of group auto
 ```

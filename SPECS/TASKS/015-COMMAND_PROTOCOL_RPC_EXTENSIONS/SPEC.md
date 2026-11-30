@@ -5,7 +5,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) — расширения libbox command-протокола (CONSTITUTION §3.6) |
-| Статус | C (complete) — все вызовы отгружены: `URLTestOutbound` + `GetRules` в `v1.14.0-lx.1-rc.2`; `GetGroups`/`GetOutbounds` + фикс `len<2` в `v1.14.0-lx.1-rc.4`; `URLTestOutbound` cancel-fix (ctx-bind, §3.6) — в релизах с `v1.14.0-lx.1`. Слой 2 (масс-отмена) разблокирован на клиенте без правок биндинга (отдельный ping-client + `Disconnect()`); LxBox-фидбэк закрыт. **O (open)** — `URLTestOutbound` перестаёт писать в хранилище записей, статус группы получает `selected_udp`: решения владельца 2026-11-30, делается задачей [168](../168-URLTEST_MODE_POLICIES/SPEC.md); до её релиза в коде прежнее состояние ([HISTORY.md](HISTORY.md)) |
+| Статус | C (complete) — все вызовы отгружены: `URLTestOutbound` + `GetRules` в `v1.14.0-lx.1-rc.2`; `GetGroups`/`GetOutbounds` + фикс `len<2` в `v1.14.0-lx.1-rc.4`; `URLTestOutbound` cancel-fix (ctx-bind, §3.6) — в релизах с `v1.14.0-lx.1`. Слой 2 (масс-отмена) разблокирован на клиенте без правок биндинга (отдельный ping-client + `Disconnect()`); LxBox-фидбэк закрыт. **I (implemented)** — `URLTestOutbound` не пишет в хранилище записей, статус группы отдаёт `selected_udp`: решения владельца 2026-11-30, сделано задачей [168](../168-URLTEST_MODE_POLICIES/SPEC.md); в релизах до неё прежнее состояние ([HISTORY.md](HISTORY.md)) |
 
 **Единый дом всех доработок нативного libbox CommandClient** (gRPC `StartedService`), доведших его до минимума, на котором UI LxBox реально работает после переезда с Clash API (см. [SPEC 014](../014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.md) — сам переезд).
 

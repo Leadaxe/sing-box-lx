@@ -4,7 +4,7 @@
 
 One config carries every field of the outbound-side features: XHTTP transport,
 AmneziaWG 2.0 endpoint, the `id`/`ip`/`ib` masquerade sugar, VLESS `encryption`, the
-`urltest` `round_robin` balancer and the root `lx` block with every key. MASQUE and the DNS group have
+`urltest` `balancer` mode and the root `lx` block with every key. MASQUE and the DNS group have
 their own examples in [§4](lx-config.md#4-masque-outbound--cloudflare-warp) and [§5](lx-config.md#5-dns-server-group).
 The `lx` block is described in [lx-block.md](lx-block.md), its energy keys in [lx-energy.md](lx-energy.md).
 
@@ -222,7 +222,7 @@ you need and read its document. Each comment shows the default and the allowed v
     },
 
     // ─────────────────────────────────────────────────────────────────────────
-    // urltest round_robin load balancing (§3). Config fields always available;
+    // urltest balancer load balancing (§3). Config fields always available;
     // the GetPool client method needs with_lx_command.
     // ─────────────────────────────────────────────────────────────────────────
     {
@@ -231,8 +231,8 @@ you need and read its document. Each comment shows the default and the allowed v
       "outbounds": ["xhttp-out", "proxy-b", "proxy-c", "proxy-d", "proxy-e"],
       "url": "https://www.gstatic.com/generate_204",
       "interval": "15m",
-      "mode": "round_robin",                    // default: least_test. least_test | round_robin | failover
-      "balancer": {                             // only valid with mode: round_robin
+      "mode": "balancer",                       // default: fastest. fastest | balancer | failover
+      "balancer": {                             // only valid with mode: balancer
         "pool": 3,                              // default: 3. 0/omitted → 3; effective = min(pool, #outbounds)
         "pool_tolerance": 0,                    // default: 0 (ms). 0 = keep-live-fill; >0 = top-N-by-delay hysteresis
         "sticky_hash": ["process", "domain"]    // default: ["process","domain"]. Components:

@@ -5,7 +5,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) — балансировка нагрузки на `urltest` |
-| Статус | C (complete) — device-verified 2026-07-15 (CPH2411, LxBox v2.15.4 + ядро `v1.14.0-lx.5`): ревизия связки со SPEC 020 (журнал пп. 18–19) подтверждена вживую вместе с прежним поведением. **O (open)** — имена режимов (`fastest`, `balancer`, `failover`), значения поля `mode` в статусе: решение владельца 2026-11-29…30, делается задачей [168](../168-URLTEST_MODE_POLICIES/SPEC.md); до её релиза в коде прежние имена ([HISTORY.md](HISTORY.md)) |
+| Статус | C (complete) — device-verified 2026-07-15 (CPH2411, LxBox v2.15.4 + ядро `v1.14.0-lx.5`): ревизия связки со SPEC 020 (журнал пп. 18–19) подтверждена вживую вместе с прежним поведением. **I (implemented)** — имена режимов (`fastest`, `balancer`, `failover`), значения поля `mode` в статусе: решение владельца 2026-11-29…30, сделано задачей [168](../168-URLTEST_MODE_POLICIES/SPEC.md); в релизах до неё прежние имена ([HISTORY.md](HISTORY.md)) |
 | Приоритет | Medium |
 | Файлы | `option/group.go`, `protocol/group/urltest.go`, `protocol/group/urltest_balance_lx.go`, `constant/proxy.go`, daemon proto/handler, libbox `GetPool` |
 | История | v1 (round_robin по всем живым, rc.11–12) переработан в пул-дизайн (v2, rc.13). Прежний v1-SPEC и его TEST_REPORT — в истории git, этот файл их заменяет |

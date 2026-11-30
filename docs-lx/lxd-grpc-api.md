@@ -301,7 +301,7 @@ full picture.
 | `GetRunningConfig → RunningConfig` | **lx**: the config the core is running |
 | `GetEffectiveConfig → RunningConfig` | **lx**: the same config after the lx pre-pass — chain hops, rewritten `detour`, aligned MTU, `lx.detour` expanded |
 | `GetOutboundConfig(tag) → OutboundConfig` | **lx**: one node as JSON `{tag, original, effective, changes}`; an unknown tag is `NotFound` |
-| `URLTestOutbound → delay` | **lx**: probe a single node |
+| `URLTestOutbound → delay` | **lx**: probe a single node; the result does not go into the core's delay record |
 | `GetURLViaOutbound → body` | **lx**: probe returning the response body — which exit IP this node gives |
 | `GetChainStatus(tag) → ChainState` | **lx**: state of one `chain` outbound — per position the resolved node, `transparent`, `disabled`, errors; dial and error counters |
 | `SubscribeLog → stream Log` | the core's log, not the daemon's; the daemon's log is served by the admin REST ([lxd-daemon.md](lxd-daemon.md)) |
@@ -335,9 +335,10 @@ The response shapes of the supporting RPCs.
 |---|---|---|
 | `Group.tag`, `Group.type` | string | group tag and kind (`selector` / `urltest`) |
 | `Group.selectable` | bool | whether `SelectOutbound` applies |
-| `Group.selected` | string | current node; for `round_robin` only a hint, read rotation from `GetPool` |
+| `Group.selected` | string | current node; for `balancer` only a hint, read rotation from `GetPool` |
 | `Group.isExpand` | bool | UI expand state |
-| `Group.mode` | string | **lx**: `least_test` / `round_robin`; empty for non-urltest groups |
+| `Group.mode` | string | **lx**: `fastest` / `balancer` / `failover`; empty for non-urltest groups |
+| `Group.selected_udp` | string | **lx** (`with_lx_command`): the node for UDP; set only in `fastest` and only when it differs from `selected` |
 | `Group.items` | repeated `GroupItem` | member nodes |
 | `GroupItem.tag`, `GroupItem.type` | string | node tag and type |
 | `GroupItem.urlTestTime` | int64 | Unix ms of the last probe |
@@ -351,7 +352,7 @@ The response shapes of the supporting RPCs.
 | `tag` | string | the node currently in that slot |
 | `delay` | uint32 | last test result in ms; `0` = dead / not measured (the server clamps a live node to ≥ 1) |
 
-A non-`round_robin` group returns an empty `slots` list: "no pool here", not an
+A non-`balancer` group returns an empty `slots` list: "no pool here", not an
 error.
 
 **`DnsGroupState`** / **`DnsGroupMember`** (`GetDNSGroups`) — **lx**:
@@ -370,7 +371,9 @@ error.
 **`URLTestOutbound`** (**lx**) — request `{outboundTag, link, timeout}`, response
 `{delay (uint32, ms), error}`. `timeout` is in milliseconds; `0` = no extra
 deadline (bounded only by the call). On failure `delay` is unset and `error` is
-populated.
+populated. The probe neither writes nor erases the core's delay record: the delay comes only in
+this reply, it does not show up in `SubscribeGroups` or `SubscribeOutbounds`, and a failed probe
+does not change any node's liveness for the groups.
 
 **`GetURLViaOutbound`** (**lx**) — a diagnostic HTTP probe through one node. It
 returns the response body and answers which exit IP, geo or warp state this node
@@ -432,13 +435,14 @@ Fourteen RPCs behind `with_lx_command`, all absent upstream:
 
 ### Extended
 
-Upstream messages the fork adds fields to. Both fields are plain proto additions:
+Upstream messages the fork adds fields to. These fields are plain proto additions:
 upstream clients ignore them, fork clients get more.
 
 | Message | Field | Why |
 |---|---|---|
 | `Connection` | `detourList` | the transport detour tail, which `chainList` omits by design |
-| `Group` | `mode` | `least_test` / `round_robin`; empty for non-urltest groups, so it also tells whether the group is balanced without calling the gated `GetPool` |
+| `Group` | `mode` | `fastest` / `balancer` / `failover`; empty for non-urltest groups, so it also tells whether the group is balanced without calling the gated `GetPool` |
+| `Group` | `selected_udp` | the UDP node of a `fastest` group when it differs from `selected`; empty otherwise and outside `fastest`; a build with `with_lx_command` |
 
 ### Changed
 
@@ -447,7 +451,7 @@ Same wire contract, different behaviour.
 | What | Change |
 |---|---|
 | `Subscribe*.interval` | clamped to a 200 ms floor with a warning naming the unit. Upstream honoured whatever it was given, which let a client spin the CPU (`fca1d367e`) |
-| `Group.selected` | for `mode: round_robin` there is no single current node. The field carries the last node the balancer happened to pick; treat it as a hint and read rotation state from `GetPool` |
+| `Group.selected` | for `mode: balancer` there is no single current node. The field carries the last node the balancer happened to pick; treat it as a hint and read rotation state from `GetPool` |
 
 ## A remote machine is profiled over gRPC only
 

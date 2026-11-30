@@ -301,7 +301,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `GetRunningConfig → RunningConfig` | **lx**: конфиг, на котором работает ядро |
 | `GetEffectiveConfig → RunningConfig` | **lx**: тот же конфиг после lx-предобработки — хопы цепочек, переписанный `detour`, выровненный MTU, развёрнутый `lx.detour` |
 | `GetOutboundConfig(tag) → OutboundConfig` | **lx**: один узел JSON-объектом `{tag, original, effective, changes}`; неизвестный тег — `NotFound` |
-| `URLTestOutbound → delay` | **lx**: проба одного узла |
+| `URLTestOutbound → delay` | **lx**: проба одного узла; результат не попадает в запись задержки в ядре |
 | `GetURLViaOutbound → body` | **lx**: проба с возвратом тела ответа — какой exit-IP даёт этот узел |
 | `GetChainStatus(tag) → ChainState` | **lx**: состояние одного outbound'а `chain` — по позициям разрешённый узел, `transparent`, `disabled`, ошибки; счётчики дозвонов и ошибок |
 | `SubscribeLog → stream Log` | лог ядра, не демона; лог демона отдаёт admin REST ([lxd-daemon.ru.md](lxd-daemon.ru.md)) |
@@ -335,9 +335,10 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 |---|---|---|
 | `Group.tag`, `Group.type` | string | тег группы и её вид (`selector` / `urltest`) |
 | `Group.selectable` | bool | применим ли `SelectOutbound` |
-| `Group.selected` | string | текущий узел; для `round_robin` — только подсказка, ротацию читай в `GetPool` |
+| `Group.selected` | string | текущий узел; для `balancer` — только подсказка, ротацию читай в `GetPool` |
 | `Group.isExpand` | bool | состояние разворота в UI |
-| `Group.mode` | string | **lx**: `least_test` / `round_robin`; пусто для не-urltest групп |
+| `Group.mode` | string | **lx**: `fastest` / `balancer` / `failover`; пусто для не-urltest групп |
+| `Group.selected_udp` | string | **lx** (`with_lx_command`): узел для UDP; заполняется только в `fastest` и только когда отличается от `selected` |
 | `Group.items` | repeated `GroupItem` | узлы-участники |
 | `GroupItem.tag`, `GroupItem.type` | string | тег и тип узла |
 | `GroupItem.urlTestTime` | int64 | Unix мс последней пробы |
@@ -351,7 +352,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `tag` | string | узел, сейчас стоящий в этом слоте |
 | `delay` | uint32 | результат последнего теста в мс; `0` = мёртв / не измерен (живой узел сервер прижимает к ≥ 1) |
 
-Не-`round_robin` группа возвращает пустой список `slots`: «пула тут нет», а не
+Не-`balancer` группа возвращает пустой список `slots`: «пула тут нет», а не
 ошибка.
 
 **`DnsGroupState`** / **`DnsGroupMember`** (`GetDNSGroups`) — **lx**:
@@ -369,7 +370,10 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 
 **`URLTestOutbound`** (**lx**) — запрос `{outboundTag, link, timeout}`, ответ
 `{delay (uint32, мс), error}`. `timeout` — в миллисекундах; `0` = без доп.
-дедлайна (ограничено только вызовом). При неудаче `delay` не задан, `error` заполнен.
+дедлайна (ограничено только вызовом). При неудаче `delay` не задан, `error` заполнен. Проба не
+пишет и не стирает запись задержки в ядре: задержка приходит только в этом ответе, в
+`SubscribeGroups` и `SubscribeOutbounds` она не появляется, а неудачная проба не меняет живость
+узла для групп.
 
 **`GetURLViaOutbound`** (**lx**) — диагностическая HTTP-проба через один узел.
 Она возвращает тело ответа и отвечает на вопрос, какой exit-IP, гео или
@@ -431,13 +435,14 @@ warp-статус даёт этот узел:
 
 ### Расширено
 
-Апстримные сообщения, в которые форк добавляет поля. Оба поля — обычные
+Апстримные сообщения, в которые форк добавляет поля. Эти поля — обычные
 proto-дополнения: апстримные клиенты их игнорируют, форковые получают больше.
 
 | Сообщение | Поле | Зачем |
 |---|---|---|
 | `Connection` | `detourList` | хвост транспортного detour'а, который `chainList` не несёт по замыслу |
-| `Group` | `mode` | `least_test` / `round_robin`; для не-urltest групп пусто, поэтому поле заодно показывает, балансируется ли группа, без вызова гейтованного `GetPool` |
+| `Group` | `mode` | `fastest` / `balancer` / `failover`; для не-urltest групп пусто, поэтому поле заодно показывает, балансируется ли группа, без вызова гейтованного `GetPool` |
+| `Group` | `selected_udp` | узел для UDP группы `fastest`, когда он отличается от `selected`; иначе и вне `fastest` пусто; сборка с `with_lx_command` |
 
 ### Изменено
 
@@ -446,7 +451,7 @@ proto-дополнения: апстримные клиенты их игнор�
 | Что | Изменение |
 |---|---|
 | `Subscribe*.interval` | прижимается к полу в 200 мс с предупреждением, в котором названа единица. Апстрим брал что дадут, из-за чего клиент мог раскрутить CPU (`fca1d367e`) |
-| `Group.selected` | при `mode: round_robin` единственного текущего узла нет. Поле несёт последний узел, который случайно выбрал балансировщик; считай это подсказкой, а состояние ротации читай в `GetPool` |
+| `Group.selected` | при `mode: balancer` единственного текущего узла нет. Поле несёт последний узел, который случайно выбрал балансировщик; считай это подсказкой, а состояние ротации читай в `GetPool` |
 
 ## Удалённую машину профилируют только через gRPC
 

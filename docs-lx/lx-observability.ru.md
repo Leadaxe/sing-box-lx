@@ -11,7 +11,9 @@ OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md).
 Методы, которые форк добавляет в `CommandClient`:
 
 - **`URLTestOutbound(tag, link, timeout)`** — синхронно измеряет задержку одного outbound
-  или endpoint по требованию, вне периодического теста группы.
+  или endpoint по требованию, вне периодического теста группы. Результат приходит только в
+  ответе: в запись задержки в ядре он не попадает, поэтому живость узла для групп не меняет и в
+  потоке групп не появляется ([lx-urltest.ru.md §5](lx-urltest.ru.md#5-как-группа-проверяет-узлы)).
 - **`GetRules()`** — отдаёт снимок таблицы маршрутных правил: route-правила и DNS-правила.
   У каждой записи есть `Index` — позиция в `route.rules` или `dns.rules` работающего конфига —
   и `MatchCount` — сколько раз правило сработало с момента старта ядра (нули тоже отдаются;
@@ -22,7 +24,9 @@ OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md).
   Правило, решившее судьбу потока на раннем матчинге TUN, считается один раз, в том числе
   с очередью `auto_redirect`; проверки соединения не считаются
   ([SPEC 167](../SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)).
-- **`GetGroups()`** — отдаёт снимок outbound-групп; те же данные пушит поток групп.
+- **`GetGroups()`** — отдаёт снимок outbound-групп; те же данные пушит поток групп. Группа
+  `fastest`, у которой узел для UDP отличается от выбранного, отдаёт его в `SelectedUDP`; иначе
+  поле пусто.
 - **`GetOutbounds()`** — отдаёт плоский список outbound и endpoint. Он нужен рядом с
   `GetGroups`, потому что отдельно стоящие outbound не входят ни в одну группу. Элемент
   WG/AWG-endpoint'а ещё несёт `EndpointState` (`never_built` / `building` / `up` / `asleep`
@@ -31,7 +35,7 @@ OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md).
   ([lx-energy.ru.md §11](lx-energy.ru.md#11-ленивая-сборка-и-бюджет-не-дают-собирать-устройства-впустую)).
   Состояние `disabled` выставляет `SetEndpointEnabled` (ниже;
   [lx-energy.ru.md §12](lx-energy.ru.md#12-ручной-переключатель-выключает-endpoint-без-правки-конфига)).
-- **`GetPool(groupTag)`** — отдаёт текущий пул ротации round_robin группы `urltest`, слот
+- **`GetPool(groupTag)`** — отдаёт текущий пул ротации `balancer` группы `urltest`, слот
   за слотом ([lx-urltest.ru.md](lx-urltest.ru.md)). По каждому слоту ещё отдаёт
   `Quarantined`, `Connections` и `ConfirmedFailures`.
 - **`GetPoolState(groupTag)`** — отдаёт те же слоты и состояние группы: `ShiftedKeys`,
@@ -96,5 +100,5 @@ make -f Makefile.lx lx-build   # включает with_lx_command (и with_xhttp
 канал:
 
 ```sh
-sing-box api group pool auto     # слоты, состояние, соединения и отказы пула round_robin группы auto
+sing-box api group pool auto     # слоты, состояние, соединения и отказы пула balancer группы auto
 ```
