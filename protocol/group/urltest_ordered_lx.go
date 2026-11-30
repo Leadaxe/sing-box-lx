@@ -429,19 +429,28 @@ func (p *orderedPolicy) dialFailed(ctx context.Context, network string, destinat
 	if current == nil {
 		return nil, false
 	}
+	// The connection may have been picked before the selection moved: its error
+	// is then about the member the group has already left. Nothing to complain
+	// about, and the retry goes through the selection of now.
+	stale := outbound != current && outbound.Tag() != RealTag(current, N.NetworkTCP)
 	if N.NetworkName(network) == N.NetworkUDP { // a connected UDP open: a complaint, no retry (U1)
-		g.complain(ctx, current, N.NetworkUDP)
+		if !stale {
+			g.complain(ctx, current, N.NetworkUDP)
+		}
 		return nil, false
 	}
-	g.complain(ctx, current, N.NetworkTCP)
-	next := p.found.Load() // the alternative of the ladder in flight, if it has one
-	if next == nil || next == current {
-		next = p.below(current)
+	next := current
+	if !stale {
+		g.complain(ctx, current, N.NetworkTCP)
+		next = p.found.Load() // the alternative of the ladder in flight, if it has one
+		if next == nil || next == current {
+			next = p.below(current)
+		}
 	}
 	if next == nil {
 		return nil, false
 	}
-	g.traceGroup(ctx, next, current.Tag())
+	g.traceGroup(ctx, next, outbound.Tag())
 	leafCtx, dialer, leafErr := adapter.ResolveChainLeaf(ctx, next)
 	if leafErr != nil {
 		return nil, false

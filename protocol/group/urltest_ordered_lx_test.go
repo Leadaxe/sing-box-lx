@@ -548,4 +548,29 @@ func TestOrdered_F8_retryGoesThroughTheFoundAlternative(t *testing.T) {
 	assertDials(t, c, 1)
 }
 
-// lx:end SPEC 168// lx:end SPEC 168
+// F8 — a connection picked before the selection moved fails after it: the retry
+// goes through the selection of now, not through the member below it, and the
+// new selection gets no complaint (found on the NanoPi stand).
+func TestOrdered_F8_staleConnectionRetriesThroughTheNewSelection(t *testing.T) {
+	a := newFailoverNode("a", 0)
+	b := newFailoverNode("b", 0)
+	c := newFailoverNode("c", 0)
+	g, policy := newOrderedTestGroup(t, a, b, c)
+	a.setErr(errors.New("dead"))
+	tick(t, g)
+	assertOrdered(t, g, b)
+	resetDials(a, b, c)
+	// The connection went out through a before the move and fails now.
+	conn, ok := policy.dialFailed(context.Background(), N.NetworkTCP, M.Socksaddr{}, a, context.DeadlineExceeded, rrPick{})
+	if !ok {
+		t.Fatal("the stale connection must be retried through the new selection")
+	}
+	conn.Close()
+	assertDials(t, b, 1)
+	assertDials(t, c, 0)
+	if !g.complaints.claim("b", N.NetworkTCP, time.Now()) {
+		t.Fatal("the error of the member the group left must not be a complaint about the new selection")
+	}
+}
+
+// lx:end SPEC 168
