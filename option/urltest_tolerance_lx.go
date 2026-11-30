@@ -8,9 +8,9 @@ package option
 // (SPEC 116). true has no meaning and is rejected.
 
 import (
-	"github.com/sagernet/sing/common/json"
-
+	"github.com/sagernet/sing-box/schema"
 	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/sagernet/sing/common/json"
 )
 
 // URLTestTolerance is the value of the `tolerance` key. The field that holds it
@@ -59,6 +59,18 @@ func (t *URLTestTolerance) UnmarshalJSON(content []byte) error {
 	}
 	*t = URLTestTolerance{Value: value}
 	return nil
+}
+
+// DescribeSchema describes the value for `sing-box schema`: a number of
+// milliseconds or false, mirroring UnmarshalJSON. A custom JSON type must
+// describe itself, otherwise the generator aborts on the field.
+func (t URLTestTolerance) DescribeSchema(builder schema.Builder) (*schema.Node, error) {
+	return builder.Define("URLTestTolerance", func() (*schema.Node, error) {
+		return schema.AnyOf(
+			schema.UnsignedNode(16),
+			&schema.Node{Type: "boolean", Enum: []any{false}},
+		), nil
+	})
 }
 
 // lx:end SPEC 168
