@@ -563,9 +563,9 @@ The schedule counts from the first traffic through `line-a` (`"start": "first_us
 60th to the 240th second 400 ms is added to the delay each way. The probe once a minute still gets
 an answer, so the group stays on `via-a`: a node that answers is alive, however slow
 ([failover](lx-urltest.md#4-failover--first-live-node-in-list-order)). At the 300th second every
-connection through `line-a` breaks, and for 10 s new ones are refused at once. The application
-gets the refusal, and the error starts a check of `via-a`; it does not answer, and the group moves
-to `via-b`. From the 310th second `line-a` works again: the next scheduled check
+connection through `line-a` breaks, and for 10 s new ones are refused at once. A refused connection
+opens once more through `via-b`, and the error starts a check of `via-a`; it refuses, the group
+checks `via-b` at once and moves to it. From the 310th second `line-a` works again: the next scheduled check
 gets an answer from `via-a`, checks it again 2 s later, and the group returns to `via-a`.
 
 The same `seed` repeats the same losses, jumps and stalls from run to run; to compare builds, change

@@ -205,8 +205,8 @@ Limits:
 
 - Only `mode: balancer` recovers this way. `fastest`, with `tolerance: false` too, keeps its
   penalty and fallback dial on "path is dead" errors ([§2](#2-fastest--fastest-node)); in
-  `failover` a failed connection only starts a check of the current node and is not retried
-  through another node ([§4](#4-failover--first-live-node-in-list-order)).
+  `failover` a TCP connection that failed to open is retried once through another node and starts
+  a check of the current node, and the selection stays ([§4](#4-failover--first-live-node-in-list-order)).
 - The first request to a destination closed to a node without an explicit refusal can fail.
   Through VLESS, Trojan, VMess and Shadowsocks such a failure shows only after the connection has
   opened, so the group does not retry it; the application does, and the destination moves to
@@ -284,13 +284,24 @@ soon as a node above answers again. The order of `outbounds` is the order of pre
 Before the first check ends it is the first node of the list. Speed plays no part.
 
 **What is checked.** Each `interval` the group checks the current node and every node above it,
-at once. Nodes below the current one are not checked: while a node above is alive, a reserve at
-the end of the list gets neither traffic nor probes.
+at once. Nodes below the current one are not checked while it answers; the exceptions are the
+search for a replacement and the connection retry below.
 
-**The current node fails.** The group walks down the list: the nodes below are checked one at a
-time in list order, and the group moves to the first one that answers; the nodes below it are not
-checked. If a node above answered in the same check, the group moves to the topmost of those at
-once, without a second check.
+**The current node is waited for until its check ends.** If it answers, it stays, however long the
+answer took. It is dead only when its check ends with a refusal or the 15-second probe timeout runs
+out.
+
+**A replacement is searched for while the current node is silent.** After 5 seconds of silence the
+group checks the next node in the list, then one more node below every second; the checks already
+started go on. A node that answers stops the descent: nobody below it is checked. If the current
+node refused at once (a refused connection), the search starts at once, and a node that refuses
+makes the next one start without waiting. A group runs one such search at a time.
+
+**Choice.** When the current node is found dead, the group moves to the topmost node that answered,
+above the former current one or below it. A silent node above the one that answered keeps its
+priority for 5 seconds from the start of its check: until then the group waits for its answer.
+Checks that have not ended by then are cancelled and record nothing: the node becomes neither live
+nor dead. If nobody answered, the group goes back to the first node of the list.
 
 **Back up.** A node above the current one answered: 2 seconds later it is checked again. If it
 answered both times, the group moves to it at once; if several nodes answered both times, to the
@@ -301,16 +312,18 @@ and the check after a network change, go in the same order from the top and stop
 node. The nodes below it are not touched.
 
 **Connection errors.** An error opening a connection through the current node does not change the
-selection by itself and does not erase the node's delay record. It starts a check of the current
-node: after a TCP error at most once every 15 seconds, after a UDP error at most once a minute
-([§5](#5-how-a-group-checks-its-nodes)); only the check changes the selection. The connection is
-not retried through another node: the application gets the error, and the nodes below get no
-traffic until the current one is found dead. Penalties and the fallback connection of
-[§2](#2-fastest--fastest-node) do not apply in this mode.
+selection and does not erase the node's delay record. It starts a check of the current node: after
+a TCP error at most once every 15 seconds, after a UDP error at most once a minute
+([§5](#5-how-a-group-checks-its-nodes)); only the check changes the selection. A TCP connection
+that failed to open for any reason except the client leaving is opened once more through another
+node: through the replacement the search has already found, otherwise through the next node in
+the list. If that fails too, the application gets the first error. UDP is not retried. Penalties
+and the fallback connection of [§2](#2-fastest--fastest-node) do not apply in this mode.
 
 **UDP.** UDP goes through the current node. While the current node does not support UDP by its
-type, UDP through the group does not work, and the group does not switch because of it. At startup
-a `WARN` line names a node of the group that does not support UDP.
+type, UDP through the group does not work: the router refuses the flow, as upstream, with an
+`ERROR` line `UDP is not supported by outbound: <tag>`, and the group does not switch because of
+it. At startup a `WARN` line names the nodes of the group that do not support UDP.
 
 **Switching.** Whether old connections are closed when the group switches is decided by
 `interrupt_exist_connections`.
@@ -318,9 +331,16 @@ a `WARN` line names a node of the group that does not support UDP.
 **What does not apply.** `tolerance` is not used, and a startup warning says so. `balancer` is a
 startup error.
 
-How long a switch takes: the walk down waits up to 15 s (the probe timeout) for every dead node,
-one at a time, so with two dead nodes in a row the group reaches the third one in up to 30 s. The
-way back up costs 2 s and one more probe of the nodes that answered.
+How long a switch takes:
+
+- nodes that answer with a refusal are passed in a fraction of a second;
+- the group leaves a silent current node after its 15-second timeout, and by then the search has
+  found the replacement, however many silent nodes stand between them: with three silent nodes and
+  a live fourth one, about 15 s;
+- if the current node refused at once and `n` nodes below it are silent in a row, about
+  5 + n − 1 seconds.
+
+The way back up costs 2 s and one more probe of the nodes that answered.
 
 ### Example — two main nodes and a reserve
 
@@ -335,24 +355,37 @@ way back up costs 2 s and one more probe of the nodes that answered.
 }
 ```
 
-- Normally `main-a` works. Each `interval` only `main-a` is checked; `main-b` and `reserve` get no
-  probes.
-- `main-a` stops answering. The group checks `main-b`; it answers, and traffic goes through
-  `main-b`. From now on each `interval` checks `main-b` and `main-a`, but not `reserve`.
-- `main-b` fails too. The group walks down to `reserve` and moves there. Each `interval` now checks
-  all three nodes.
+- Normally `main-a` works. Each `interval` only `main-a` is checked; while it answers and
+  connections through it open, `main-b` and `reserve` get neither traffic nor probes.
+- The `main-a` server stops and refuses connections. A connection that hit the refusal opens once
+  more through `main-b`, and the error starts a check of `main-a`. It refuses, the search checks
+  `main-b` at once, `main-b` answers, and traffic goes through `main-b`. From now on each
+  `interval` checks `main-b` and `main-a`, but not `reserve`.
+- The `main-b` host goes silent. The group waits for its check up to 15 s; from the 5th second it
+  checks `reserve`, which answers. When the check of `main-b` times out, the group moves to
+  `reserve`. Each `interval` now checks all three nodes.
 - `main-a` comes back: it answers a check, answers again 2 s later, and the group returns to
   `main-a`. If only `main-b` came back, the group would return to `main-b` the same way.
+- A site that does not open through `main-a` alone opens through the retry via `main-b`; the check
+  of `main-a` answers, and the rest of the traffic stays on `main-a`.
 
 Limits:
 
 - `failover` does not tell a dead node from an unreachable site. A node that answers probes but
-  breaks connections stays current: a complaint starts a probe, the probe answers, and the
-  connections get errors.
-- The first connections after the current node dies fail until the check after the complaint and
-  the walk down are over: a fraction of a second for a node that refuses connections, and for a
-  silent node up to 15 s for the probe of the current node and for every dead node below it.
-- Nodes below the current one can still get probes that do not come from this group: from another
+  breaks connections stays current: a complaint starts a probe, and the probe answers. Connections
+  that failed to open go through the retry via the next node; a site that is unreachable not at
+  opening but later (the stream closes without data) is neither seen nor retried by the group.
+- A silent current node is replaced only after its 15-second timeout. Until then the group stays on
+  it, and the retry saves connections: through the next node, and once the search has found a
+  replacement, through it.
+- Nodes below the current one get single connections and probes while it is alive: the retry sends
+  a failed connection to the next node, and a current node silent for over 5 seconds starts a check
+  of the next one. A reserve at the end of the list is touched only when every node above it is
+  silent or when the current node stands right before it.
+- A slow but live node on the way down can lose: a node that takes longer than 5 s to answer loses
+  its priority to a node below it that answered. The group returns to it by the usual way back up
+  if it answers twice on later checks.
+- Nodes below the current one can also get probes that do not come from this group: from another
   group they also belong to, from the own timer of a nested group, from delay tests of an app.
 - A forced check does not refresh the delays of the nodes below the first live one; in the UI
   their delays are as of their last check.
@@ -379,8 +412,8 @@ These rules hold in every mode.
 - **Only a TCP probe decides whether a node is alive.** An error opening UDP is a complaint: the
   node's delay record is not erased, the selection does not change, and the node gets an ordinary
   TCP check, at most once a minute per node; that check decides. A node that does not support UDP
-  by its type is not a complaint: the log gets an `INFO` line that the node does not support UDP.
-  Real UDP errors stay at `ERROR`. `balancer` reacts to UDP by its own rules (the
+  by its type is not a complaint and gets no check: the router refuses the flow, as upstream, with
+  an `ERROR` line `UDP is not supported by outbound: <tag>`. `balancer` reacts to UDP by its own rules (the
   [limits of the self-heal](#pool-self-heal)).
 - **UDP in `fastest`** has its own selection among the nodes that support UDP, and it can differ
   from the TCP node; the daemon shows it in the group status as `selected_udp`

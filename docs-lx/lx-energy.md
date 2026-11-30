@@ -148,7 +148,7 @@ A health-check probe is an ordinary dial through the node, so it wakes a sleepin
 |---|---|---|
 | `idle_timeout` (upstream, 30m) | group | no traffic through the group for longer → the probe ticker stops for good; the next dial (`Touch`) restarts it and runs an immediate re-test |
 | Reachability gate (lx) | group | group unreachable (selector left) → cycles are skipped immediately, without waiting for idle_timeout; the ticker stays alive and self-recovers |
-| `tolerance: false` and `mode: failover` (lx) | mode | hold (`fastest` with `tolerance: false`): only the held node is probed each `interval` (one probe instead of N), other nodes only when the held one fails (full run) or on a manual test. `failover`: the current node and the nodes above it, nodes below only when walking down |
+| `tolerance: false` and `mode: failover` (lx) | mode | hold (`fastest` with `tolerance: false`): only the held node is probed each `interval` (one probe instead of N), other nodes only when the held one fails (full run) or on a manual test. `failover`: the current node and the nodes above it; nodes below only while the group looks for a replacement for a silent or failed current node |
 | balancer pool (lx) | mode | only pool members are probed (e.g. 3), not all N nodes; out-of-pool nodes only when refilling holes |
 | Manual test | — | a forced check, not skipped by the reachability gate: every node in `fastest` and `balancer`, from the top to the first live node in `failover`; a request that comes during such a check or less than 5 s after it gets its result ([lx-urltest.md §5](lx-urltest.md#5-how-a-group-checks-its-nodes)) |
 
@@ -156,7 +156,7 @@ An active `fastest` group probes every member each `interval` and wakes sleepers
 
 The hold has its own price: while the held node works, the group does not look for a faster one, and the delays of the other nodes in the UI stay as of the last full run. A held node that fails a probe or a "path is dead" dial moves the selection to the fastest live node; a manual test measures everyone and re-selects the fastest. Mode semantics: [lx-urltest.md](lx-urltest.md#holding-a-node-tolerance-false).
 
-`mode: failover` costs as much while the first node of the list is alive: one probe per `interval`. When the group sits lower in the list, each `interval` probes the current node and every node above it, and a reserve below is woken only when the group walks down to it ([lx-urltest.md §4](lx-urltest.md#4-failover--first-live-node-in-list-order)).
+`mode: failover` costs as much while the first node of the list is alive: one probe per `interval`. When the group sits lower in the list, each `interval` probes the current node and every node above it, and the nodes below are woken by single probes and retried connections only when the current node is silent or fails ([lx-urltest.md §4](lx-urltest.md#4-failover--first-live-node-in-list-order)).
 
 ## 7. Timelines
 

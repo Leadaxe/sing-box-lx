@@ -82,11 +82,16 @@ Load-balancing mode — how a node is chosen per connection:
   ([lx-urltest.md §3](../../../docs-lx/lx-urltest.md#3-balancer--pool-with-stickiness)).
 - `failover`: use the first live node in the order of `outbounds`, one node for TCP and UDP.
   Each `interval` the current node and every node above it are tested; nodes below are not.
-  When the current node fails, the group tests the nodes below one at a time and moves to the
-  first that answers. A node above that answers twice, 2 seconds apart, takes over at once. A
-  connection error through the current node starts its test (after a TCP error at most once
-  every 15 seconds) and is not retried through another node: only the test changes the
-  selection. While the current node does not support UDP, UDP through the group fails. `tolerance` is not used (a startup warning); `balancer` must not be set
+  The current node stays while it answers its test, however slowly; it is dead after a
+  refusal or the 15-second probe timeout. While it is silent, the group looks for a
+  replacement: after 5 seconds it tests the next node, then one more below every second, and
+  a node that answers stops the descent. When the current node is dead, the group moves to the
+  topmost node that answered. A node above that answers twice, 2 seconds apart, takes over at
+  once. A connection error through the current node starts its test (after a TCP error at most
+  once every 15 seconds); only the test changes the selection. A TCP connection that failed to
+  open is retried once through another node: the replacement already found, otherwise the next
+  node in the list; UDP is not retried. While the current node does not support UDP, UDP
+  through the group fails. `tolerance` is not used (a startup warning); `balancer` must not be set
   ([lx-urltest.md §4](../../../docs-lx/lx-urltest.md#4-failover--first-live-node-in-list-order)).
 
 The former names `least_test` (`fastest`) and `round_robin` (`balancer`) are accepted with a
