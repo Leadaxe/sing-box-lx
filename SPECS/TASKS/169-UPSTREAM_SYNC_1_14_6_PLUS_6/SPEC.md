@@ -73,7 +73,7 @@
 Тулчейн прогонов — `go1.26.11` (`GOTOOLCHAIN`), тесты с `-ldflags=-checklinkname=0`.
 
 - `make -f Makefile.lx lx-build` под `LX_TAGS`; `go build ./...` без тегов и с `with_lx_command`; android/arm64 без `with_purego`/`with_naive_outbound` — зелёные.
-- `go vet ./...` под `LX_TAGS` + `with_lx_idle_suspend` для darwin, linux, windows — замечаний к коду мержа нет. Остаются прежние `possible misuse of unsafe.Pointer` в апстримных файлах и не собирающиеся тесты пакета `route` при одновременных `with_lx_command` и `with_lx_idle_suspend` (два `stubOutbound`, SPEC 167 и SPEC 020; мержем не тронуто, набор `LX_TAGS` и lx-ci этой пары не включают).
+- `go vet ./...` под `LX_TAGS` + `with_lx_idle_suspend` для darwin, linux, windows — замечаний к коду мержа нет. Остаются прежние `possible misuse of unsafe.Pointer` в апстримных файлах. Попутно vet нашёл, что тесты пакета `route` не собирались при одновременных `with_lx_command` и `with_lx_idle_suspend` (два `stubOutbound`, SPEC 167 и SPEC 020; к мержу отношения не имеет): заглушка SPEC 167 переименована, тесты проходят с обеими парами тегов.
 - `go test` под `LX_TAGS`: `protocol/group`, `dns/...`, `route/...`, `common/tls`, `common/dialer`, `service/oomkiller`, `protocol/{http,dns}`, `adapter/...`, `cmd/sing-box` (тест схемы) — зелёные. Под `-race`, по одному: `protocol/group`, `dns/transport/...`, `route`. Без тегов: `protocol/group`, `route`, `dns/transport`.
 - Правила SPEC 168: тесты `protocol/group` (режимы `fastest`/`balancer`/`failover`, лесенка, повтор) проходят с тегами, без тегов и под `-race`.
 - `make -f Makefile.lx lx-check` — все девять конфигов `lx-test/config` проходят; бинарь собран `go1.26.11`.

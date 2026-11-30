@@ -24,6 +24,6 @@
 
 ## Вне скоупа и находки
 
-- Тесты пакета `route` не собираются при одновременных тегах `with_lx_command` и `with_lx_idle_suspend`: `stubOutbound` объявлен в `rule_hits_lx_test.go` (SPEC 167) и в `reachability_lx_test.go` (SPEC 020). Мержем не вызвано; `LX_TAGS` и lx-ci эту пару не включают. Не исправлялось.
+- Тесты пакета `route` не собирались при одновременных тегах `with_lx_command` и `with_lx_idle_suspend`: `stubOutbound` был объявлен в `rule_hits_lx_test.go` (SPEC 167) и в `reachability_lx_test.go` (SPEC 020). Мержем не вызвано. Исправлено по слову владельца: заглушка SPEC 167 переименована в `ruleHitsStubOutbound`.
 - Dry run релизной матрицы, живой прогон `auto_redirect` на роутере и AAR на устройстве — до тега, по слову владельца (SPEC §8).
 - Тег и релиз не резались.
