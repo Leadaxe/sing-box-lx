@@ -153,7 +153,7 @@ func (s *URLTest) CheckOutbounds() {
 }
 
 func (s *URLTest) PerformUpdateCheck() {
-	if s.group.balancer != nil { // lx: SPEC 019 — round_robin keeps no single selection (afterTestLx); the router calls this on every failed open
+	if !s.group.pol().singleSelection() { // lx: SPEC 019 — round_robin keeps no single selection (afterTestLx); the router calls this on every failed open
 		return
 	}
 	if s.group.performUpdateCheck() {

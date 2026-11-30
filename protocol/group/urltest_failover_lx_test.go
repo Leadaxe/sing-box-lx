@@ -82,7 +82,7 @@ func newFailoverTestGroup(t *testing.T, nodes ...*failoverNode) *URLTestGroup {
 		byTag[node.tag] = node
 		outbounds = append(outbounds, node)
 	}
-	return &URLTestGroup{
+	g := &URLTestGroup{
 		ctx:            context.Background(),
 		outbound:       &fakeManager{byTag: byTag},
 		logger:         logger.NOP(),
@@ -92,8 +92,9 @@ func newFailoverTestGroup(t *testing.T, nodes ...*failoverNode) *URLTestGroup {
 		tolerance:      50,
 		history:        urltest.NewHistoryStorage(),
 		interruptGroup: interrupt.NewGroup(),
-		lxURLTestGroup: lxURLTestGroup{failover: true},
 	}
+	g.policy = &holdPolicy{fastestPolicy{g: g}}
+	return g
 }
 
 // ageHistory makes every stored result older than interval, so the next

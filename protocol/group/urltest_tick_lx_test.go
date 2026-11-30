@@ -38,7 +38,7 @@ func TestTick_leastTestProbesEveryTick(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 20*time.Millisecond)
 	g := newFailoverTestGroup(t, a, b)
-	g.failover = false
+	g.policy = nil
 	runTick(t, g)
 	shiftTime(g, g.interval-time.Second)
 	resetDials(a, b)
@@ -66,7 +66,7 @@ func TestTick_manualRunStaysFresh(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 20*time.Millisecond)
 	g := newFailoverTestGroup(t, a, b)
-	g.failover = false
+	g.policy = nil
 	runTick(t, g)
 	shiftTime(g, g.interval-time.Second)
 	if _, err := g.urlTest(context.Background(), true); err != nil {
@@ -82,7 +82,7 @@ func TestTick_manualRunStaysFresh(t *testing.T) {
 func TestTick_windowCappedAtInterval(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	g := newFailoverTestGroup(t, a)
-	g.failover = false
+	g.policy = nil
 	g.lastTickRunEnd.Store(rrClock(time.Now().Add(-3 * g.interval)))
 	g.history.StoreURLTestHistory("a", &adapter.URLTestHistory{Time: time.Now().Add(-g.interval / 2), Delay: 10})
 	resetDials(a)
@@ -96,7 +96,7 @@ func TestTick_quietPauseAfterLongRun(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 20*time.Millisecond)
 	g := newFailoverTestGroup(t, a, b)
-	g.failover = false
+	g.policy = nil
 	runTick(t, g)
 	resetDials(a, b)
 	runTick(t, g)
@@ -124,7 +124,7 @@ func TestTick_quietPauseAfterLongRun(t *testing.T) {
 func TestTick_runEndMonotonic(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	g := newFailoverTestGroup(t, a)
-	g.failover = false
+	g.policy = nil
 	before := time.Now()
 	runTick(t, g)
 	after := time.Now()

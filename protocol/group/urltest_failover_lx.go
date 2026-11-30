@@ -210,10 +210,7 @@ func (g *URLTestGroup) failoverSelect(network string, reselect bool) (adapter.Ou
 // selectForUpdate dispatches the selection policy for performSelectionUpdate:
 // failover (SPEC 116) or the penalty-aware upstream Select (SPEC 054).
 func (g *URLTestGroup) selectForUpdate(network string, reselect bool) (adapter.Outbound, bool) {
-	if g.failover {
-		return g.failoverSelect(network, reselect)
-	}
-	return g.selectPenaltyAware(network)
+	return g.pol().selectFor(network, reselect)
 }
 
 // lx:end SPEC 116

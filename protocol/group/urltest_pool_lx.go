@@ -13,7 +13,6 @@ import (
 	"context"
 
 	"github.com/sagernet/sing-box/adapter"
-	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing/common"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -83,13 +82,7 @@ func (s *URLTest) Pool() []PoolSlot {
 // Group.mode field so they can tell a balanced group from a least_test one without probing
 // GetPool, which is gated behind with_lx_command. lx: SPEC 019 v2.
 func (s *URLTest) Mode() string {
-	if s.balancer != nil {
-		return C.URLTestModeRoundRobin
-	}
-	if s.failover { // lx: SPEC 116
-		return C.URLTestModeFailover
-	}
-	return C.URLTestModeLeastTest
+	return s.newModePolicy(nil).mode()
 }
 
 // selectBalanced picks an outbound per-connection in round_robin mode from the balancer's

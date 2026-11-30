@@ -24,13 +24,7 @@ import (
 
 // mode reports the selection mode, as URLTest.Mode does.
 func (g *URLTestGroup) mode() string {
-	if g.balancer != nil {
-		return C.URLTestModeRoundRobin
-	}
-	if g.failover {
-		return C.URLTestModeFailover
-	}
-	return C.URLTestModeLeastTest
+	return g.pol().mode()
 }
 
 // traceGroup writes the `group` stage of one pick and ends it at once: the
@@ -127,7 +121,7 @@ func (g *URLTestGroup) penaltyResetOnDial(ctx context.Context, tag string) {
 // so does round_robin: a dial error alone proves nothing (SPEC 019 v2, SPEC 138).
 // It reports whether the history went.
 func (g *URLTestGroup) deleteHistoryOnDialError(ctx context.Context, leaf string) bool {
-	if g.balancer != nil || lxtrace.IsProbe(ctx) {
+	if lxtrace.IsProbe(ctx) || !g.pol().erasesOnDialError(ctx, N.NetworkTCP) {
 		return false
 	}
 	g.history.DeleteURLTestHistory(leaf)
