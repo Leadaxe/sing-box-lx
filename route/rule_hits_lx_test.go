@@ -65,7 +65,7 @@ func TestRuleHits_P3_PreMatchVerdicts_LX(t *testing.T) {
 		{"drop", adapter.PreMatchResult{Action: adapter.PreMatchDrop}, 1},
 		{"hijack-dns", adapter.PreMatchResult{Action: adapter.PreMatchHijackDNS}, 1},
 		{"flow with a port", adapter.PreMatchResult{Action: adapter.PreMatchFlow, Outbound: portOutbound{}}, 1},
-		{"flow without a port", adapter.PreMatchResult{Action: adapter.PreMatchFlow, Outbound: stubOutbound{}}, 0},
+		{"flow without a port", adapter.PreMatchResult{Action: adapter.PreMatchFlow, Outbound: ruleHitsStubOutbound{}}, 0},
 		{"bypass with a port", adapter.PreMatchResult{Action: adapter.PreMatchBypass, Outbound: portOutbound{}}, 1},
 		{"bypass without a port", adapter.PreMatchResult{Action: adapter.PreMatchBypass}, 0},
 	}
@@ -114,7 +114,7 @@ func TestRuleHits_P3a_QueueVerdicts_LX(t *testing.T) {
 	}
 }
 
-type stubOutbound struct{ adapter.Outbound }
+type ruleHitsStubOutbound struct{ adapter.Outbound }
 
 func BenchmarkRuleHit_LX(b *testing.B) {
 	r := &Router{rules: make([]adapter.Rule, 8)}
