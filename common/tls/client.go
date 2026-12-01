@@ -19,7 +19,10 @@ import (
 	aTLS "github.com/sagernet/sing/common/tls"
 )
 
-var errMissingServerName = E.New("missing server_name or insecure=true")
+var (
+	errMissingServerName         = E.New("missing server_name or insecure=true")
+	errRealityVerificationFailed = E.New("reality verification failed")
+)
 
 func parseTLSSpoofOptions(serverName string, options option.OutboundTLSOptions) (string, tlsspoof.Method, error) {
 	spoof, method, err := tlsspoof.ParseOptions(options.Spoof, options.SpoofMethod)
@@ -183,7 +186,9 @@ func (d *defaultDialer) dialContext(ctx context.Context, destination M.Socksaddr
 	endHandshakeLx(handshakeCtx, stage, tlsConn, err)
 	// lx:end SPEC 139
 	if err != nil {
-		conn.Close()
+		if !errors.Is(err, errRealityVerificationFailed) {
+			conn.Close()
+		}
 		return nil, err
 	}
 	return tlsConn, nil

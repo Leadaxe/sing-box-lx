@@ -55,13 +55,11 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		outboundDialer = newRelayDialer(outboundDialer, options.ServerOptions.Build()) // SPEC 085: BND.ADDR 0.0.0.0/:: → адрес сервера
 	}
 	// lx:end socks-udp-bind
-	client := socks.NewClient(outboundDialer, options.ServerOptions.Build(), version, options.Username, options.Password)
-	client.SetHandshakeTimeout(C.TCPTimeout)
 	outbound := &Outbound{
 		Adapter:   outbound.NewAdapterWithDialerOptions(C.TypeSOCKS, tag, options.Network.Build(), options.DialerOptions),
 		dnsRouter: service.FromContext[adapter.DNSRouter](ctx),
 		logger:    logger,
-		client:    client,
+		client:    socks.NewClient(outboundDialer, options.ServerOptions.Build(), version, options.Username, options.Password),
 		resolve:   version == socks.Version4,
 	}
 	uotOptions := common.PtrValueOrDefault(options.UDPOverTCP)

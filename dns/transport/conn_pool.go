@@ -4,7 +4,6 @@ import (
 	"context"
 	"net"
 	"sync"
-	"time"
 
 	"github.com/sagernet/sing/common/x/list"
 
@@ -22,7 +21,6 @@ type ConnPoolOptions[T comparable] struct {
 	Mode ConnPoolMode
 	// MaxInflight caps concurrent in-progress dials. Only honored in ConnPoolOrdered mode.
 	MaxInflight int
-	IdleTimeout time.Duration
 	IsAlive     func(T) bool
 	Close       func(T, error)
 }
@@ -37,23 +35,25 @@ type ConnPool[T comparable] struct {
 	state  *connPoolState[T]
 }
 
+type connPoolEntry struct {
+	users  int
+	cancel context.CancelCauseFunc
+}
+
 type connPoolState[T comparable] struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 
-	all map[T]struct{}
+	all map[T]*connPoolEntry
 
 	idle         list.List[T]
 	idleElements map[T]*list.Element[T]
 
-	shared          T
-	hasShared       bool
-	sharedClaimed   bool
-	sharedUsers     int
-	sharedWaiters   int
-	sharedCtx       context.Context
-	sharedCancel    context.CancelCauseFunc
-	sharedIdleTimer *time.Timer
+	shared        T
+	hasShared     bool
+	sharedClaimed bool
+	sharedWaiters int
+	sharedCtx     context.Context
 
 	connecting *connPoolConnect[T]
 
@@ -81,7 +81,7 @@ func newConnPoolState[T comparable](mode ConnPoolMode) *connPoolState[T] {
 	state := &connPoolState[T]{
 		ctx:    ctx,
 		cancel: cancel,
-		all:    make(map[T]struct{}),
+		all:    make(map[T]*connPoolEntry),
 	}
 	if mode == ConnPoolOrdered {
 		state.idleElements = make(map[T]*list.Element[T])
@@ -118,25 +118,34 @@ func (p *ConnPool[T]) Release(conn T, reuse bool) {
 		return
 	}
 	state := p.state
-	if _, tracked := state.all[conn]; !tracked {
+	entry, tracked := state.all[conn]
+	if !tracked {
 		p.access.Unlock()
 		p.options.Close(conn, net.ErrClosed)
 		return
 	}
-	reuse = reuse && !p.releaseProbeOwnedLx(state, conn) // lx: SPEC 139 — a test's connection is not parked for production
-	if !reuse || !p.options.IsAlive(conn) {
-		p.removeConn(state, conn, net.ErrClosed)
-		p.access.Unlock()
-		p.options.Close(conn, net.ErrClosed)
-		return
+	if entry.users > 0 {
+		entry.users--
 	}
-	if p.options.Mode == ConnPoolSingle && state.hasShared && state.shared == conn && state.sharedUsers > 0 {
-		state.sharedUsers--
-		if state.sharedUsers == 0 && p.options.IdleTimeout > 0 {
-			state.sharedIdleTimer = time.AfterFunc(p.options.IdleTimeout, p.CloseIdle)
+	reuse = reuse && !p.releaseProbeOwnedLx(state, conn, entry) // lx: SPEC 139 — a test's connection is not parked for production
+	switch p.options.Mode {
+	case ConnPoolSingle:
+		isCurrentShared := state.hasShared && state.shared == conn
+		if !reuse || !p.options.IsAlive(conn) || !isCurrentShared {
+			shouldClose := p.retireShared(state, conn)
+			p.access.Unlock()
+			if shouldClose {
+				p.options.Close(conn, net.ErrClosed)
+			}
+			return
 		}
-	}
-	if p.options.Mode == ConnPoolOrdered {
+	case ConnPoolOrdered:
+		if !reuse || !p.options.IsAlive(conn) {
+			p.removeConn(state, conn, net.ErrClosed)
+			p.access.Unlock()
+			p.options.Close(conn, net.ErrClosed)
+			return
+		}
 		if _, idle := state.idleElements[conn]; !idle {
 			state.idleElements[conn] = state.idle.PushBack(conn)
 		}
@@ -186,8 +195,28 @@ func (p *ConnPool[T]) releaseSlot() {
 	}
 }
 
-// removeConn must be called with p.access held.
+func (p *ConnPool[T]) retireShared(state *connPoolState[T], conn T) bool {
+	if state.hasShared && state.shared == conn {
+		var zero T
+		state.shared = zero
+		state.hasShared = false
+		state.sharedClaimed = false
+		state.sharedCtx = nil
+	}
+	entry, tracked := state.all[conn]
+	if !tracked || entry.users > 0 {
+		return false
+	}
+	delete(state.all, conn)
+	p.forgetProbeOwnedLx(state, conn, net.ErrClosed) // lx: SPEC 139
+	if entry.cancel != nil {
+		entry.cancel(net.ErrClosed)
+	}
+	return true
+}
+
 func (p *ConnPool[T]) removeConn(state *connPoolState[T], conn T, cause error) {
+	entry, tracked := state.all[conn]
 	delete(state.all, conn)
 	p.forgetProbeOwnedLx(state, conn, cause) // lx: SPEC 139
 	switch p.options.Mode {
@@ -197,16 +226,10 @@ func (p *ConnPool[T]) removeConn(state *connPoolState[T], conn T, cause error) {
 			state.shared = zero
 			state.hasShared = false
 			state.sharedClaimed = false
-			state.sharedUsers = 0
 			state.sharedCtx = nil
-			if state.sharedCancel != nil {
-				state.sharedCancel(cause)
-				state.sharedCancel = nil
-			}
-			if state.sharedIdleTimer != nil {
-				state.sharedIdleTimer.Stop()
-				state.sharedIdleTimer = nil
-			}
+		}
+		if tracked && entry.cancel != nil {
+			entry.cancel(cause)
 		}
 	case ConnPoolOrdered:
 		if element, loaded := state.idleElements[conn]; loaded {
@@ -223,7 +246,7 @@ func (p *ConnPool[T]) CloseIdle() {
 		return
 	}
 	state := p.state
-	if p.options.Mode != ConnPoolSingle || !state.hasShared || state.sharedUsers > 0 || state.sharedWaiters > 0 {
+	if p.options.Mode != ConnPoolSingle || !state.hasShared || state.all[state.shared].users > 0 || state.sharedWaiters > 0 {
 		p.access.Unlock()
 		return
 	}
@@ -277,6 +300,7 @@ func (p *ConnPool[T]) acquireOrdered(ctx context.Context, dial func(context.Cont
 			idleConn := current.idle.Remove(element)
 			delete(current.idleElements, idleConn)
 			if p.options.IsAlive(idleConn) {
+				current.all[idleConn].users = 1
 				p.access.Unlock()
 				p.tracePooledLx(ctx, current, idleConn) // lx: SPEC 139 — REUSED with its age
 				return idleConn, false, nil
@@ -331,7 +355,7 @@ func (p *ConnPool[T]) dialAndInstall(ctx context.Context, current *connPoolState
 		p.options.Close(conn, net.ErrClosed)
 		return zero, false, net.ErrClosed
 	}
-	current.all[conn] = struct{}{}
+	current.all[conn] = &connPoolEntry{users: 1}
 	p.installedLx(current, ctx, conn) // lx: SPEC 139
 	p.access.Unlock()
 	return conn, true, nil
@@ -354,19 +378,17 @@ func (p *ConnPool[T]) acquireShared(ctx context.Context, dial func(context.Conte
 			if p.options.IsAlive(conn) {
 				created := !current.sharedClaimed
 				current.sharedClaimed = true
-				current.sharedUsers++
-				if current.sharedIdleTimer != nil {
-					current.sharedIdleTimer.Stop()
-					current.sharedIdleTimer = nil
-				}
+				current.all[conn].users++
 				connCtx := current.sharedCtx
 				p.access.Unlock()
 				p.tracePooledLx(ctx, current, conn) // lx: SPEC 139 — REUSED with its age
 				return conn, connCtx, created, nil
 			}
-			p.removeConn(current, conn, net.ErrClosed)
+			shouldClose := p.retireShared(current, conn)
 			p.access.Unlock()
-			p.options.Close(conn, net.ErrClosed)
+			if shouldClose {
+				p.options.Close(conn, net.ErrClosed)
+			}
 			continue
 		}
 
@@ -442,8 +464,7 @@ func (p *ConnPool[T]) connectSingle(current *connPoolState[T], state *connPoolCo
 		current.shared = conn
 		current.hasShared = true
 		current.sharedCtx = sharedCtx
-		current.sharedCancel = sharedCancel
-		current.all[conn] = struct{}{}
+		current.all[conn] = &connPoolEntry{cancel: sharedCancel}
 		p.installedLx(current, ctx, conn) // lx: SPEC 139
 	}
 	p.access.Unlock()
@@ -482,19 +503,17 @@ func (p *ConnPool[T]) collectShared(current *connPoolState[T], state *connPoolCo
 
 	conn := current.shared
 	if !p.options.IsAlive(conn) {
-		p.removeConn(current, conn, net.ErrClosed)
+		shouldClose := p.retireShared(current, conn)
 		p.access.Unlock()
-		p.options.Close(conn, net.ErrClosed)
+		if shouldClose {
+			p.options.Close(conn, net.ErrClosed)
+		}
 		return zero, nil, false, true, nil
 	}
 
 	created := !current.sharedClaimed
 	current.sharedClaimed = true
-	current.sharedUsers++
-	if current.sharedIdleTimer != nil {
-		current.sharedIdleTimer.Stop()
-		current.sharedIdleTimer = nil
-	}
+	current.all[conn].users++
 	connCtx := current.sharedCtx
 	p.access.Unlock()
 	return conn, connCtx, created, false, nil
@@ -502,10 +521,10 @@ func (p *ConnPool[T]) collectShared(current *connPoolState[T], state *connPoolCo
 
 func (p *ConnPool[T]) closeState(state *connPoolState[T], cause error) {
 	state.cancel(cause)
-	if state.sharedIdleTimer != nil {
-		state.sharedIdleTimer.Stop()
-	}
-	for conn := range state.all {
+	for conn, entry := range state.all {
+		if entry.cancel != nil {
+			entry.cancel(cause)
+		}
 		p.options.Close(conn, cause)
 	}
 }
