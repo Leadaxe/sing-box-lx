@@ -242,6 +242,60 @@ under the `http:` line. Checked by unit tests and live through WARP MASQUE
 on 2026-11-29 (`cdn-cgi/trace` 200 with `Server` and `Cf-Ray`; `http://google.com/`
 301 with `Location`).
 
+## Addition 2026-12-01 — STUN test through the router (§3.5)
+
+Built on `lx` in five commits (proto, daemon, libbox, CLI, group fix).
+
+- **Upstream touch.** One `// lx:` block in `StartSTUNTest` (6 added lines with the markers)
+  (`daemon/started_service.go`): an empty tag goes to `startSTUNTestLx`;
+  the stub twin without `with_lx_command` answers "not handled", and the
+  upstream path runs as before. One marked line in `cmd/sing-box/cmd_api_stun.go`.
+  The proto gets fields 100–103 of `STUNTestProgress` inside the lx block.
+- **Daemon.** `daemon/started_service_stun_lx.go`: the STUN client writes into
+  an in-memory packet pipe (`daemon/packet_pipe_lx.go`) whose server end goes
+  to `RoutePacketConnectionEx` with inbound type `lx-stun-test`, the server as
+  given and a loopback source; the trace is a probe at full depth. The test
+  takes one of the 4 slots (`busy`), answers `Unavailable` without a router,
+  and repeats the last progress next to every stage. A refusal before
+  `Routed` (a `reject` rule) is written as a `FAILED` `route` stage through
+  the helper shared with the connection test (`beginRefusedRoute`).
+- **The STUN clock.** The upstream RTO (500 ms, three sends, about 3.5 s)
+  starts with the first packet, while the route and the first-hop dial are
+  still running. When STUN fails before the dial has ended, the handler
+  waits for the outcome of the path (at most the 15 s test timeout): a failed
+  dial is the error and the root cause, not the STUN timeout.
+- **libbox.** `StartSTUNTestWithStages`, `STUNTestStagesHandler`,
+  `STUNTestStagesResult` in `_lx.go` files without a build tag, like the
+  `StartConnectionTest` client: the proto fields exist in every build.
+  Upstream `StartSTUNTest` and its types are untouched.
+- **CLI.** `sing-box api stun` prints the stages of a routed test with the
+  `connection-test` tree printer and the root cause of a routed failure.
+- **Group stage (criterion 15).** Confirmed by a test, then fixed:
+  `traceGroup` followed the picked member to its leaf for TCP. A flat member
+  was right; a member that is itself a group with a different UDP node gave
+  the TCP node in the `group` stage. The pick's network is now passed through.
+
+Tests (`-race`, `LX_TAGS`): `daemon` (criteria 13, 14, a SOCKS first hop
+that fails after 5 s, busy, the pipe: addresses both ways, deadlines on both
+ends, Close unblocks both, a full queue drops, no goroutines left),
+`protocol/group` (flat and nested UDP pick), `experimental/libbox` (event
+dispatch, the 038 guard). Criterion 16: `daemon` without `with_lx_command`,
+an empty tag fails on `route.final` (`block`) with no lx field set.
+
+**Not as written / open.**
+
+- `STUNTestStagesResult` has no error field, so a failed routed test goes
+  to `OnError(message)` as upstream does, and its `RootCause` does not reach
+  a libbox client; the client sees the `FAILED` stage in `OnStage`. §3.5 as
+  written is implemented; whether the result needs an error field is open.
+- A first-hop dial that succeeds only after the STUN binding has timed out
+  ends as a STUN timeout with `rootCause` 0: the path came up, too late.
+
+**Not verified.** No live run: neither the owner's case
+(`stun.rtc.yandex.net` on the router) nor the launcher or LxBox against this
+core. Criterion 15 is checked on the group with stub nodes, not end to end
+through the router with a real urltest run.
+
 ## Open
 
 - Device run: the LxBox screen against this core, `api connection-test` on
