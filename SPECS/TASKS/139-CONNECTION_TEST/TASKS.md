@@ -124,14 +124,11 @@ release 2 is scoped from its field experience.
 
 ### Stage 15 — network quality test through the router (2026-12-01, §3.6)
 
-- [x] SPEC §3.6, criteria 17–22, HISTORY.md; owner's decision: an empty tag of `StartNetworkQualityTest` goes through the router
+- [x] SPEC §3.6, criteria 17–21, HISTORY.md; owner's decisions: an empty tag of `StartNetworkQualityTest` goes through the router, no stages
 - [ ] The owner's approval of the section
-- [ ] Proto: lx fields 100–103 in `NetworkQualityTestProgress`, regeneration
-- [ ] Daemon: the lx handler (a dialer through the router, a probe trace on the first connection to a destination, a test slot, a router refusal as the error and the root cause, a send lock on the stream), the stub; one `// lx:` block in `StartNetworkQualityTest`
+- [ ] Daemon: the lx file (a dialer through the router, every connection a probe, a test slot, the router's refusal reason in the connection error), the stub; one `// lx:` block in `StartNetworkQualityTest`
 - [ ] `http3` with an empty tag — an explicit error
-- [ ] libbox: `StartNetworkQualityTestWithStages`, the handler, the result; the upstream method untouched
-- [ ] CLI: `sing-box api networkquality` prints stages
-- [ ] Tests: criteria 17–21 (`-race`)
-- [ ] Measurement on the NanoPi (criterion 22), the figure in the report and the release notes
+- [ ] Tests: criteria 17–20 (`-race`)
+- [ ] Measurement on the NanoPi (criterion 21), the figure in the report and the release notes
 - [ ] Release; the version goes to the AI PM
 - [ ] Open: HTTP/3 through the router (a pipe with backpressure instead of dropping)

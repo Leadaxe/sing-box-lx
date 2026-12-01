@@ -325,27 +325,8 @@ Upstream `StartNetworkQualityTest` with an empty `outboundTag` opens every
 connection on the default outbound (`route.final`) and bypasses the rules.
 In a build with `with_lx_command` an empty tag means what it means in
 `StartConnectionTest` and `StartSTUNTest`: the test goes **through the
-router**.
-
-```proto
-message NetworkQualityTestRequest {
-  string configURL = 1;
-  string outboundTag = 2;  // empty — through the router; a tag — directly on that outbound, as upstream
-  bool serial = 3;
-  int32 maxRuntimeSeconds = 4;
-  bool http3 = 5;          // with an empty tag — an error, see below
-}
-
-message NetworkQualityTestProgress {
-  // upstream fields 1–13
-  // lx:begin lx_command
-  ConnectionTestStage stage = 100;  // a stage of the test through the router (new, or its completion — same id)
-  bool routed = 101;                // the test went through the router
-  uint32 rootCause = 102;           // final message: stage id; 0 — the path completed
-  bool stagesTruncated = 103;       // final message: the stage ceiling was reached (§5.15)
-  // lx:end lx_command
-}
-```
+router**. The protocol does not change: neither the request nor the
+progress messages get new fields, and this test has no stages.
 
 - **Entry.** The test receives a dialer that brings each of its TCP
   connections into the router as an ordinary one: `network = tcp`,
@@ -366,27 +347,17 @@ message NetworkQualityTestProgress {
 - **Names.** With a tag the test resolves the host itself through that
   outbound. Through the router the domain enters the router, and the DNS
   of the core resolves it by its own rules.
-- **No source.** The request has no `ConnectionTestSource`: rules by
-  inbound, process, package, user and source address do not match.
-- **Stages.** The first connection to each distinct destination (host
-  and port) carries stages: usually the description host and
-  `test_endpoint`. The other connections go through the router without
-  stages. The trace runs at full depth, stages of §4 up to the
-  established TLS; the HTTP exchange and the measurement itself are not
-  stages. Every connection of the test is a probe: the rule counters of
-  [SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.md) do not count them.
-- **Stream.** A message with the `stage` field repeats the fields of the
-  last progress, so a client that does not know the field sees a
-  duplicate of the previous progress. `routed` is set in every message
-  of a test through the router. The final message carries the upstream
-  result and `rootCause`.
+- **No source.** Rules by inbound, process, package, user and source
+  address do not match.
+- **No stages.** The test returns only the upstream progress and result.
+  The path to the test host is shown by `StartConnectionTest` with the
+  same address. Every connection of the test is a probe: the rule
+  counters of [SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.md) do not count
+  them.
 - **Errors.** A failed test stays in `error` of the final message, as
   upstream. When the router refused a connection (a `reject` rule, no
   outbound, the first hop did not open), `error` carries that reason,
-  not the broken connection the HTTP client saw, and the test does not
-  wait for `maxRuntimeSeconds`. When the refused connection carried
-  stages, its `route` or `dial` is `FAILED` and `rootCause` points at it
-  (§5.2).
+  not the broken connection the HTTP client saw.
 - **HTTP/3.** `http3` with an empty tag is an error in the final
   message: "http3 through the router is not supported, pass an outbound
   tag". The packet pipe of §3.5 drops packets when its queue is full;
@@ -403,36 +374,15 @@ message NetworkQualityTestProgress {
 - **Accuracy.** The entry into the router is an in-memory pipe with one
   more copy of the data per connection; on weak hardware it may
   understate the speed relative to a test with a tag. The size of the
-  effect is measured before the release (criterion 22).
-- **With a tag** nothing changes: no stages, `routed` is false. The
-  previous behaviour of the empty tag is the tag of `route.final` passed
-  explicitly.
+  effect is measured before the release (criterion 21).
+- **With a tag** nothing changes. The previous behaviour of the empty
+  tag is the tag of `route.final` passed explicitly.
 - **Without `with_lx_command`** the call is upstream. `sing-box tools
   networkquality` and the standalone `NewNetworkQualityTest()` of libbox
   do not go to the core and do not change.
 
-libbox leaves upstream `StartNetworkQualityTest` and its handler alone:
-with a test through the router they return progress and the result
-without stages. Stages go through an lx method:
-
-```go
-type NetworkQualityStagesResult struct { /* NetworkQualityResult fields + Error string, Routed bool, RootCause int32, StagesTruncated bool */ }
-
-type NetworkQualityTestStagesHandler interface {
-	OnProgress(progress *NetworkQualityProgress)
-	OnStage(stage *ConnectionTestStage)
-	OnResult(result *NetworkQualityStagesResult)
-	OnError(message string)
-}
-
-func (c *CommandClient) StartNetworkQualityTestWithStages(configURL string, outboundTag string, serial bool, maxRuntimeSeconds int32, http3 bool, handler NetworkQualityTestStagesHandler) (*NetworkQualityTestSession, error)
-```
-
-The handler rules are those of §3.5: `OnProgress` is not called for a
-message that only repeats the progress next to a stage; a failed test
-arrives in `OnResult` with `Error` and `RootCause`; `OnError` is only a
-transport failure of the stream. CLI: `sing-box api networkquality`
-prints stages as they arrive when the test goes through the router.
+libbox and the CLI do not change: upstream `StartNetworkQualityTest` and
+`sing-box api networkquality` with an empty tag go through the router.
 
 ## 4. Stages
 
@@ -684,23 +634,19 @@ cause of the failure.
 17. Network quality test through the router (§3.6), loopback stand:
     `route.final` leads to an outbound that cannot reach the test server,
     a domain rule sends the description host and the load host to
-    `direct`. With an empty tag the test returns a result, `routed`, a
-    `route` stage with that rule and a `dial` stage with `direct`; with
-    the tag of `route.final` it fails as before, without stages.
+    `direct`. With an empty tag the test returns a result, and its
+    connections in the list go through `direct` under the inbound type
+    `lx-nq-test`; with the tag of `route.final` the test fails as before.
 18. Network quality test, a `reject` rule for the description host: the
-    final message carries the rule refusal in `error`, the `route` stage
-    `FAILED` and its id in `rootCause`, and arrives without waiting for
-    `maxRuntimeSeconds`.
-19. Network quality test: one connection per destination carries stages,
-    their number does not grow with the number of load connections; the
-    rule counters of SPEC 167 do not change from the test; the test takes
-    one slot, a fifth simultaneous test gets `busy`.
+    final message carries the rule refusal in `error`.
+19. Network quality test: the rule counters of SPEC 167 do not change
+    from the test; the test takes one slot, a fifth simultaneous test
+    gets `busy`.
 20. Network quality test, `http3` with an empty tag: the final message is
     the error about unsupported HTTP/3 through the router, no connections
-    leave; with a tag HTTP/3 works as upstream.
-21. Network quality test without `with_lx_command`: an empty tag goes to
-    `route.final`, the lx fields are not filled.
-22. Accuracy: on the NanoPi, one node, a test with the tag and a test
+    leave; with a tag HTTP/3 works as upstream. Without `with_lx_command`
+    an empty tag goes to `route.final`.
+21. Accuracy: on the NanoPi, one node, a test with the tag and a test
     through the router by a rule that leads to this node. The difference
     in download and upload speed is recorded in the report and in the
     release notes.
@@ -744,7 +690,7 @@ a nil-safe call that costs one `ctx.Value` check without a trace:
 | `protocol/group/urltest.go` (hotfix) | 1 | `selectedOutbound*` behind `selectedAccess`: a data race exposed by SPEC 136, registered in [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md); removed by the sync [166](../166-UPSTREAM_SYNC_1_14_4_PLUS_146/SPEC.md) — upstream 37fffa325 made both fields atomic |
 | `dns/transport/fakeip/store.go` | 2 | 1 line in `Create` (pool-wrap counter; per new address one weak pointer and one map read, no trace needed) |
 | `daemon/started_service.go` | §3.5 | 1 block in `StartSTUNTest`: an empty tag hands the call to the lx handler (a stub without the tag returns "not handled") |
-| `daemon/started_service.go` | §3.6 | 1 block of the same shape in `StartNetworkQualityTest`. The handler in the lx file repeats the upstream call of `networkquality.Run` (about 15 lines) with its own dialer and its own send lock on the stream; when upstream changes the parameters of `Run`, the repeat is edited by hand. `common/networkquality` does not change |
+| `daemon/started_service.go` | §3.6 | 1 block in `StartNetworkQualityTest`: with an empty tag the dialer and the test slot come from the lx file (a stub without the tag returns "not handled"). Proto, libbox, the CLI and `common/networkquality` do not change |
 | `dns/transport/https.go`, `dns/transport/quic/http3.go` | 2 | 2 lines each where the exchange takes its client: under `fresh` a one-off DoH / DoH3 client, closed after the exchange (their connections live in the HTTP client, not in the pool); 1 changed line in `https.go`: a fresh query's timeout does not reset the production client |
 
 A consumer-side alternative does not exist: the route decision, sniffing,

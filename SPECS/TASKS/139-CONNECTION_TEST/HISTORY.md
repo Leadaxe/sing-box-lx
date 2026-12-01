@@ -18,14 +18,15 @@ test in L×Box and the launcher, and its "routing rules" item has to show
 the path of real traffic.
 
 **Decision (owner, 2026-12-01).** An empty tag goes through the router
-(§3.6). Stages and the limit were left to the implementer: the first
-connection to each destination carries stages, the whole test takes one
-slot.
+(§3.6). The test has no stages (owner, 2026-12-01); the whole test takes
+one test slot.
 
 **Rejected.**
-- Stages of every connection: there are dozens, their path is almost
-  always the same, the stream and the 512-stage ceiling would fill with
-  repeats.
+- Stages in this test (of the first connection to each destination, or
+  of all): there are dozens of connections, their path is almost always
+  the same, and stages would cost new protocol fields, a second libbox
+  method and a repeat of the upstream test call in the lx file. The path
+  to the test host is shown by `StartConnectionTest`.
 - Taking the test out of the slot limit: the test is real load on a node,
   several quality tests at once would distort each other.
 - HTTP/3 through the packet pipe of §3.5 as it is: the pipe drops packets
