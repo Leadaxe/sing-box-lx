@@ -345,6 +345,18 @@ message STUNTestProgress {
   bool isFinal = 6;
   string error = 7;
   bool natTypeSupported = 8;
+
+  // lx:begin lx_command
+
+  // STUN test through the router (SPEC 139 §3.5): an empty outboundTag routes
+  // the test as an ordinary UDP connection and streams the connection-test
+  // stages. A message with stage set repeats the last progress fields.
+  ConnectionTestStage stage = 100;  // a stage of the routed test (new or completed — same id)
+  bool routed = 101;                // the test went through the router
+  uint32 rootCause = 102;           // final message: stage id; 0 — the path was completed
+  bool stagesTruncated = 103;       // final message: the stage cap was hit
+
+  // lx:end lx_command
 }
 
 message TailscaleStatusUpdate {
