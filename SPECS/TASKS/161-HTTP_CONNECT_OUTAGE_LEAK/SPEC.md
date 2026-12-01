@@ -5,7 +5,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | B (bug) — неограниченное ожидание рукопожатия прокси-узла (HTTP CONNECT, SOCKS, httpupgrade, ShadowTLS v3), когда сервер принял TCP и замолчал |
-| Статус | I (implemented) — HTTP CONNECT: тесты под `-race`, сборки и стенд со Squid зелёные ([PR #73](https://github.com/Leadaxe/sing-box-lx/pull/73)), в `v1.14.4-lx.36`. SOCKS, httpupgrade, ShadowTLS v3: тесты на loopback-серверах (в том числе `-race`), в `lx` вместе с самовосстановлением SPEC 138, не запушено и не выпущено; lx-ci гоняет их под `-race`. **Патч снят синком [166](../166-UPSTREAM_SYNC_1_14_4_PLUS_146/SPEC.md) (2026-11-26, решение владельца):** апстрим ограничил рукопожатия сам — `sing` `963f5b53e` (SOCKS, HTTP), `c7f675a68` (ShadowTLS v3), `27c872d81` (httpupgrade/websocket); `protocol/http/handshake_lx.go`, `common/lxhandshake/` и `protocol/shadowtls/handshake_lx.go` удалены, швы в `outbound.go`/`client.go` сняты. Тесты HTTP, SOCKS и httpupgrade оставлены стражами апстримного механизма; описание ниже — история хотфикса |
+| Статус | I (implemented) — HTTP CONNECT и SOCKS ограничены нашим кодом: снятые синком [166](../166-UPSTREAM_SYNC_1_14_4_PLUS_146/SPEC.md) швы возвращены синком [171](../171-UPSTREAM_SYNC_1_14_7/SPEC.md) (2026-12-01): апстрим v1.14.7 убрал свои таймауты рукопожатия SOCKS и HTTP. Тесты на loopback-серверах зелёные, в том числе под `-race`; lx-ci гоняет их. httpupgrade и ShadowTLS v3 ограничивает апстрим (`27c872d81`, `c7f675a68`), наших швов там нет, тест httpupgrade — страж апстримного предела. Хронология — в [HISTORY.md](HISTORY.md) |
 | Ветка | `lx` |
 | История | [HISTORY.md](HISTORY.md) |
 | Источник | [issue #74](https://github.com/Leadaxe/sing-box-lx/issues/74), [PR #73](https://github.com/Leadaxe/sing-box-lx/pull/73). Воспроизведение на официальном `v1.14.4-lx.33`. Остальные рукопожатия — стенд [SPEC 138](../138-URLTEST_RR_SKIP_DEAD_SLOT/SPEC.md) на NanoPi: socks-сервер узла под `kill -STOP` держал открытие соединения без предела |
@@ -89,17 +89,11 @@ HTTP-прокси принимает TCP и CONNECT, но не отвечает.
 самовосстановления `round_robin` (SPEC 138) это ещё и потерянный сигнал: открытие не кончается ни
 успехом, ни ошибкой.
 
-Общий пакет — `common/lxhandshake`, две формы, обе — обёртки вокруг библиотечного клиента, без
-копий его кода:
-
-- **`Context` + `Dialer`** — для клиентов, которые уже слушают контекст во время обмена (SOCKS-клиент
-  `sing`). Обёртка дайлера дозванивается с исходным контекстом вызывающего и после успешного
-  TCP-дозвона запускает таймер, который отменяет контекст обмена. Нижележащий дозвон и сессия
-  `detour` нового дедлайна не получают. Вызов без этого контекста проходит как без обёртки.
-- **`Guard`** — для обменов, которые контекста не принимают: дедлайн на соединении (15 с или более
-  ранний дедлайн вызывающего) плюс закрытие соединения при отмене вызывающего и, как страховка для
-  соединений, где дедлайн не работает, через секунду после дедлайна. Всё снимается, как только обмен
-  вернулся, до передачи соединения дальше.
+Общий пакет — `common/lxhandshake`, обёртка вокруг библиотечного клиента без копии его кода, для
+клиентов, которые слушают контекст во время обмена (SOCKS-клиент `sing`): `Context` + `Dialer`.
+Обёртка дайлера дозванивается с исходным контекстом вызывающего и после успешного TCP-дозвона
+запускает таймер, который отменяет контекст обмена. Нижележащий дозвон и сессия `detour` нового
+дедлайна не получают. Вызов без этого контекста проходит как без обёртки.
 
 Истечение возвращает `handshake timeout` с `os.ErrDeadlineExceeded` и `Timeout() == true` — для
 SPEC 054 это «путь мёртв». Порог — переменная пакета `lxhandshake.Timeout`, по умолчанию
@@ -109,10 +103,11 @@ SPEC 054 это «путь мёртв». Порог — переменная п�
 |----------|----------------|-----|-----|
 | `http` | запрос и ответ CONNECT | свой сторож, 15 с (выше) | `protocol/http/handshake_lx.go`, два места в `protocol/http/outbound.go` |
 | `socks` | рукопожатие SOCKS в `DialContext` и `ListenPacket` (UDP ASSOCIATE) | `lxhandshake.Context` + `NewDialer`: 15 с от установки TCP с сервером, отмена вызывающего | `protocol/socks/outbound.go`: обёртка дайлера в конструкторе, блоки в `DialContext` и `ListenPacket` |
-| `httpupgrade` (транспорт VLESS, VMess, Trojan) | запрос upgrade и чтение ответа | `lxhandshake.Guard`: дедлайн 15 с или раньше по вызывающему, закрытие при отмене | `transport/v2rayhttpupgrade/client.go`, блок в `DialContext` |
-| `shadowtls` v3 на стандартном TLS | TLS-рукопожатие `DefaultTLSHandshakeFunc` библиотеки | контекст с таймаутом рукопожатия TLS-конфига (15 с, если не задан), как у `tls.ClientHandshake` | `protocol/shadowtls/handshake_lx.go`, одна строка в `protocol/shadowtls/outbound.go` |
+| `httpupgrade` (транспорт VLESS, VMess, Trojan) | запрос upgrade и чтение ответа | апстрим, `C.TCPTimeout` в `DialContext` | наших правок нет |
+| `shadowtls` v3 на стандартном TLS | TLS-рукопожатие | апстрим, таймаут рукопожатия TLS-конфига | наших правок нет |
 
-ShadowTLS v1, v2 и v3 с uTLS идут через `tls.ClientHandshake`, у которого этот таймаут уже есть.
+`protocol/http/handshake_lx.go` заодно переводит отказ назначения в ошибку SPEC 138
+(`lxDestinationRefused`).
 
 **Не тронуто:**
 
@@ -132,8 +127,9 @@ ShadowTLS v1, v2 и v3 с uTLS идут через `tls.ClientHandshake`, у к�
 возврат; более ранний дедлайн вызывающего побеждает; успешный обмен сохраняет туннель и байты,
 пришедшие вместе с ответом, после истечения порога; дайлер без контекста `lxhandshake` прозрачен.
 Тесты: `common/lxhandshake/handshake_test.go`, `protocol/socks/handshake_timeout_lx_test.go`,
-`transport/v2rayhttpupgrade/handshake_timeout_lx_test.go`, `protocol/shadowtls/handshake_lx_test.go`;
-lx-ci гоняет эти пакеты под `-race`. Маркер в апстримных файлах — `// lx: handshake-timeout`.
+`protocol/http/handshake_lx_test.go`; страж апстримного предела httpupgrade —
+`transport/v2rayhttpupgrade/handshake_timeout_lx_test.go`;
+lx-ci гоняет эти пакеты под `-race`. Маркер в апстримных файлах — `// lx: SPEC 161`.
 
 ## Основание принятия
 
@@ -156,10 +152,10 @@ sing-box (`kill -STOP` сервера узла), по тому же правил
 - **HTTP CONNECT** — оба помеченных места в `protocol/http/outbound.go` и
   `protocol/http/handshake_lx.go`; плюс стенд со Squid.
 - **SOCKS** — когда SOCKS-клиент `sing` сам ограничит рукопожатие по времени: блоки
-  `// lx: handshake-timeout` в `protocol/socks/outbound.go`.
-- **httpupgrade** — когда клиент `transport/v2rayhttpupgrade` сам ограничит обмен upgrade по времени
-  и по контексту: блок в `client.go`.
-- **ShadowTLS v3** — когда `sing-shadowtls` или вызов в `protocol/shadowtls/outbound.go` применит
-  таймаут рукопожатия к `DefaultTLSHandshakeFunc`: строка в `outbound.go` и `handshake_lx.go`.
+  `// lx: SPEC 161` в `protocol/socks/outbound.go` и `common/lxhandshake`.
+
+Так уже было: синк 166 снял оба места, когда апстрим ограничил рукопожатия, а синк 171 вернул их,
+когда апстрим это ограничение убрал. Перед снятием проверять, что ограничение есть и в `sing`, и в
+вызове из sing-box, и что его не убрали в `upstream/testing`.
 
 `common/lxhandshake` удаляется вместе с последним своим пользователем.

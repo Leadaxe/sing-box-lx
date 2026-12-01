@@ -5,7 +5,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | R (sync) — мерж `upstream/stable` v1.14.7 (18 коммитов после нашей базы) в `lx`; один форк-сабмодуль |
-| Статус | P — мерж `7be691602` в `lx` локально, не запушен; сборки и тесты затронутых пакетов зелёные, кроме стражей [SPEC 161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) (§7); до тега — решение владельца по SPEC 161, dry run релизной матрицы, прогон AAR на эмуляторе |
+| Статус | P — мерж `7be691602` и возврат SPEC 161 `01fec038c` в `lx` локально, не запушены; сборки и тесты затронутых пакетов зелёные; до тега — dry run релизной матрицы, прогон AAR на эмуляторе, прогон `auto_redirect` на NanoPi |
 | База | до: `v1.14.6-lx.44-rc.1`, merge-base `7359b0432` (v1.14.6 + 6); после: `upstream/stable` = `36c518d82` (тег `v1.14.7`, 2026-12-01), дрейф 0 |
 | Связано | [169](../169-UPSTREAM_SYNC_1_14_6_PLUS_6/SPEC.md) (предыдущий синк), [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) (таймаут рукопожатия SOCKS/HTTP), [139](../139-CONNECTION_TEST/SPEC.md) (швы в пуле DNS-соединений и REALITY), [089](../089-REALITY_KEY_SHARE_OPTION/SPEC.md), [122](../122-UTLS_RELEASE_HANDSHAKE_STATE/SPEC.md), [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.md), [167](../167-RULE_MATCH_COUNTERS/SPEC.md), [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) (форк `sing-tun`) |
 
@@ -20,7 +20,7 @@
 | `3f5816f6e` | `auto_detect_interface` главнее `route.default_interface` в дайлере; проверка «интерфейс поднят»; поведение сброса сети | автослияние в `common/dialer/default.go`, `route/network.go`, `route/network_environment.go`; страж [SPEC 047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.md) на месте |
 | `cb61eae75` | из route-options убраны неиспользуемые внутренние типы сети (`NetworkType`/`FallbackNetworkType` в `InboundContext` и `ParallelNetworkDialer`); `fallback_delay` принимает число (наносекунды) | автослияние; JSON-полей у этих типов не было |
 | `6a12d5af2` | мультиплексированные DNS-соединения (TCP/TLS) договариваются об EDNS0 TCP keepalive; таймер простоя ушёл из `ConnPool` в мультиплексор | конфликт в `dns/transport/conn_pool.go` (§3) |
-| `67e6c92cd` | DNS-outbound завершает ленивое рукопожатие; **сняты таймауты рукопожатия клиентов SOCKS и HTTP** | конфликт в `protocol/socks/outbound.go` (§3); регресс SPEC 161 (§7) |
+| `67e6c92cd` | DNS-outbound завершает ленивое рукопожатие; **сняты таймауты рукопожатия клиентов SOCKS и HTTP** | конфликт в `protocol/socks/outbound.go` (§3); ограничение SPEC 161 возвращено (§7) |
 | `4286dc615` | fallback REALITY при провале верификации идёт в горутине, ограничен `handshake_timeout`; вызывающие не закрывают соединение на `errRealityVerificationFailed` | конфликт в `common/tls/reality_client.go` (§3) |
 | `3fdfb55d1` | в `direct` возвращён таймаут ICMP-потока по умолчанию | автослияние |
 | `0d8233546` | SOCKS `LazyConn` завершает рукопожатие на пакетных соединениях; UoT сохраняет векторную запись | зависимость `sing`; тесты SPEC 085 зелёные |
@@ -62,7 +62,6 @@ REALITY-fallback: апстрим перестал закрывать соеди�
 
 ## 5. Принятые изменения поведения
 
-- **SOCKS и HTTP-outbound:** рукопожатие с прокси ограничено только контекстом вызывающего — см. §7.
 - **REALITY:** при провале верификации ошибка возвращается сразу, маскировочный запрос к dest идёт в фоне (не дольше `handshake_timeout`). Раньше вызывающий ждал его окончания.
 - **Пул DNS:** таймер простоя общего соединения теперь в мультиплексоре, вместе с EDNS0 TCP keepalive; описание в [169 §4](../169-UPSTREAM_SYNC_1_14_6_PLUS_6/SPEC.md) про `IdleTimeout` в `ConnPool` устарело.
 - **TUN:** DNS на порт 53 по произвольному адресу больше не перехватывается на уровне TUN; его ловят правила `hijack-dns` (у L×Box и лаунчера они есть). Перехват по `dns_address` прежний.
@@ -87,7 +86,7 @@ REALITY-fallback: апстрим перестал закрывать соеди�
 
 | Хотфикс | Итог |
 |---|---|
-| [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) | **условие снятия отпало.** Патч сняли синком 166, потому что `sing` сам ограничивал рукопожатие SOCKS и HTTP (`C.TCPTimeout`). В 1.14.7 (`67e6c92cd`) и в новом `sing` ограничения нет. Проверено исполнением: SOCKS-сервер принял TCP и молчит, контекст без дедлайна — `DialContext` висит дольше 20 с (до синка — обрыв через 15 с). Стражи `protocol/http/handshake_lx_test.go` и `protocol/socks/handshake_timeout_lx_test.go` красные. Решение — за владельцем. ShadowTLS v3 и httpupgrade апстрим ограничивает по-прежнему |
+| [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) | **возвращён.** Патч сняли синком 166, потому что `sing` сам ограничивал рукопожатие SOCKS и HTTP (`C.TCPTimeout`). В 1.14.7 (`67e6c92cd`) и в новом `sing` ограничения нет. Проверено исполнением: SOCKS-сервер принял TCP и молчит, контекст без дедлайна — `DialContext` висел дольше 20 с. Коммит `01fec038c` вернул код до `790e53bb4`: `protocol/http/handshake_lx.go` со швами, `common/lxhandshake` (без `Guard`) и швы SOCKS; стражи снова зелёные, в том числе под `-race`, `common/lxhandshake` снова в lx-ci. Попутно вернулся перевод отказа назначения SPEC 138 в HTTP-outbound: его вызывал только `handshake_lx.go`, и после синка 166 он не работал. ShadowTLS v3 и httpupgrade апстрим ограничивает по-прежнему |
 | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) | держим: апстрим `stack_system.go` не трогал |
 | [047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.md) | держим: `3f5816f6e` правит `route/network.go`, гейта готовности на ранних RPC не вводит |
 | [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.md) | держим: клиент SOCKS по-прежнему берёт `BND.ADDR` как есть; тесты зелёные |
@@ -98,15 +97,14 @@ REALITY-fallback: апстрим перестал закрывать соеди�
 Тулчейн — `go1.26.11`, тесты с `-ldflags=-checklinkname=0`, теги — `LX_TAGS`.
 
 - `go build ./...` без тегов и под `LX_TAGS` — зелёные.
-- `go test`: `dns/...`, `common/tls/...`, `common/dialer/...`, `route/...`, `protocol/tun/...`, `protocol/group/...`, `protocol/direct/...`, `protocol/dns/...`, `transport/v2raygrpc/...`, `experimental/libbox/...`, `adapter/...`, `option/...` — зелёные; `protocol/http` и `protocol/socks` — красные только стражи SPEC 161. Под `-race`: `dns/transport`, `common/tls`. Без тегов: `dns/transport`, `route`, `protocol/group`. Ещё зелёные: `daemon/...` и `common/stun/...` (швы SPEC 139 §3.5–3.6 и SPEC 170), `protocol/shadowtls`, `transport/v2rayhttpupgrade`, `transport/v2rayxhttp`.
-- `go vet` под `LX_TAGS` + `with_lx_idle_suspend` для linux, windows, darwin — замечание только к стражу SOCKS SPEC 161 (не собирается). android/arm64 `experimental/libbox` без `with_purego`/`with_naive_outbound` собирается.
+- `go test`: `dns/...`, `common/tls/...`, `common/dialer/...`, `route/...`, `protocol/tun/...`, `protocol/group/...`, `protocol/direct/...`, `protocol/dns/...`, `transport/v2raygrpc/...`, `experimental/libbox/...`, `adapter/...`, `option/...` — зелёные; `protocol/http`, `protocol/socks`, `common/lxhandshake` после возврата SPEC 161 — зелёные, в том числе под `-race`. Под `-race`: `dns/transport`, `common/tls`. Без тегов: `dns/transport`, `route`, `protocol/group`. Ещё зелёные: `daemon/...` и `common/stun/...` (швы SPEC 139 §3.5–3.6 и SPEC 170), `protocol/shadowtls`, `transport/v2rayhttpupgrade`, `transport/v2rayxhttp`.
+- `go vet` под `LX_TAGS` + `with_lx_idle_suspend` для linux, windows, darwin — замечаний нет (стражи SPEC 161 до возврата не собирались). android/arm64 `experimental/libbox` без `with_purego`/`with_naive_outbound` собирается.
 - `make -f Makefile.lx lx-build`, `lx-check` — девять конфигов `lx-test/config` проходят.
 - Форк `sing-tun`: `go vet` и компиляция тестов под `GOOS=linux`, тест самолечения SPEC 040 на darwin — зелёные.
 - Не гонялось: полный прогон тестов, linux-only код исполнением, Android, Windows.
 
 ## 9. Осталось
 
-- Решение по SPEC 161.
 - Пуш форка `sing-tun` до суперпроекта, пуш `lx`.
 - Dry run релизной матрицы.
 - AAR на эмуляторе (qa-emulator L×Box): старт, http/https, DNS через правило `hijack-dns`, смена сети, REALITY-узел.
