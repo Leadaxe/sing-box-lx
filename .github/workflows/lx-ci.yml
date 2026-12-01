@@ -150,7 +150,7 @@ jobs:
           go test -race -count=1 \
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain" \
-            ./common/lxtrace/ ./common/lxdatagram/ ./common/dialer/ ./daemon/ ./experimental/libbox/ ./route/ \
+            ./common/lxtrace/ ./common/lxdatagram/ ./common/stun/ ./common/dialer/ ./daemon/ ./experimental/libbox/ ./route/ \
             ./dns/ ./dns/transport/ ./dns/transport/fakeip/ ./dns/transport/quic/ ./dns/transport/group/ ./protocol/dns/ ./service/resolved/ ./protocol/group/ ./protocol/chain/ \
             ./common/trafficcontrol/ ./common/urltest/ ./protocol/tun/ \
             ./protocol/socks/ ./transport/v2rayhttpupgrade/ \
