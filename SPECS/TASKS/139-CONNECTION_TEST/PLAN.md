@@ -229,6 +229,34 @@ submodule.
 - **Limits.** One of the 4 test slots; no timeout of its own, a safety cap
   of 2 minutes.
 
+## 9. Network quality test through the router (§3.6)
+
+- **Entry.** `StartNetworkQualityTest` (upstream) hands a request with an
+  empty tag to an lx handler of the same shape as `startSTUNTestLx`; the
+  stub without `with_lx_command` returns "not handled".
+- **Why a handler, not a swapped dialer.** Upstream sends progress to the
+  stream straight from the callback of the test, while stages arrive from
+  router goroutines; sending to one gRPC stream from two goroutines is
+  not allowed. The handler repeats the call of `networkquality.Run` and
+  holds one send lock, as `stunTest` does.
+- **Dialer.** An `N.Dialer` whose `DialContext` for TCP creates a
+  `net.Pipe`, gives the client end to the test and the server end to
+  `RouteConnectionEx` with `connectionTestMetadata` (inbound type
+  `lx-nq-test`), as `runViaRouter` of the connection test does.
+  `common/networkquality` does not change.
+- **Trace.** The first connection to a destination runs under
+  `lxtrace.Options{Probe: true, Depth: DepthHTTP}` and emits stages to
+  the stream; the others run under a probe without emission, so the rule
+  counters do not count them. The stage ceiling is shared by the test.
+- **Refusal.** The pipe returns to the test at once, the refusal of the
+  router arrives later through `onClose`. The handler remembers the first
+  refusal, cancels the context of the test and puts the reason into
+  `error` of the final message instead of the HTTP client's error; a
+  refusal before `lxtrace.Routed` writes `beginRefusedRoute`.
+- **HTTP/3.** `request.Http3` is checked before the slot and before the
+  first connection.
+- **Limits.** One `connectionTestSlots` slot for the whole run.
+
 ## Upstream touch zone
 
 | File | Insertions |

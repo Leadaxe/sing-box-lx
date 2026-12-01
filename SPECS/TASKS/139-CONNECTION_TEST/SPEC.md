@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature). The RPC is a §3.6 bridge; the trace (`common/lxtrace` and its insertions) is lx logic isolated under CONSTITUTION §3.2–3.3, with its merge cost fixed in §10 |
-| Status | D (done) — release 1 on `lx` 2026-10-27, release 2 on `lx` 2026-10-28; see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); closed by the owner 2026-11-14. Addition 2026-11-29: response headers in the result (§3.3), owner's decision; on `lx`, checked live through WARP, shipped in `v1.14.4-lx.39`. Addition 2026-12-01: STUN test through the router (§3.5), owner's decision — on `lx`, checked by the owner on a router through the launcher (the request to `stun.rtc.yandex.net` went direct by the rule, stages shown), shipped in `v1.14.6-lx.42`; see [HISTORY.md](HISTORY.md) |
+| Status | D (done) — release 1 on `lx` 2026-10-27, release 2 on `lx` 2026-10-28; see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); closed by the owner 2026-11-14. Addition 2026-11-29: response headers in the result (§3.3), owner's decision; on `lx`, checked live through WARP, shipped in `v1.14.4-lx.39`. Addition 2026-12-01: STUN test through the router (§3.5), owner's decision — on `lx`, checked by the owner on a router through the launcher (the request to `stun.rtc.yandex.net` went direct by the rule, stages shown), shipped in `v1.14.6-lx.42`. Addition 2026-12-01: network quality test through the router (§3.6), owner's decision — the section is written, not implemented; see [HISTORY.md](HISTORY.md) |
 | Branch | `lx` |
 | Related | [#59](https://github.com/Leadaxe/sing-box-lx/issues/59) (request: DNS through the router and rule match — closed by this task) · [Leadaxe/LxBox#176](https://github.com/Leadaxe/LxBox/issues/176) ("Connection Check" screen) · [[SPECS/TASKS/058-GET_URL_VIA_OUTBOUND]] (HTTP probe through a node — the model for errors and body limits) · [[SPECS/TASKS/018-DNS_QUERY_STREAM]] · [[SPECS/TASKS/035-DNS_GROUP_OBSERVABILITY]] (DNS attribution and group probes) · [[SPECS/TASKS/017-CONNECTION_DETOUR_CHAIN]] · [[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]] (libbox return shape) |
 
@@ -316,8 +316,123 @@ answer, so cutting it short would report a stricter NAT type. A safety
 cap of 2 minutes ends a test that hangs. CLI: `sing-box api stun` prints the stages as they arrive
 when the test is routed.
 
-`StartNetworkQualityTest` keeps the upstream meaning of the empty tag
-(`route.final`); bringing it to the same rule is an open question.
+### 3.6 Network quality test through the router
+
+> Written 2026-12-01 by the owner's decision; not implemented, not
+> shipped.
+
+Upstream `StartNetworkQualityTest` with an empty `outboundTag` opens every
+connection on the default outbound (`route.final`) and bypasses the rules.
+In a build with `with_lx_command` an empty tag means what it means in
+`StartConnectionTest` and `StartSTUNTest`: the test goes **through the
+router**.
+
+```proto
+message NetworkQualityTestRequest {
+  string configURL = 1;
+  string outboundTag = 2;  // empty — through the router; a tag — directly on that outbound, as upstream
+  bool serial = 3;
+  int32 maxRuntimeSeconds = 4;
+  bool http3 = 5;          // with an empty tag — an error, see below
+}
+
+message NetworkQualityTestProgress {
+  // upstream fields 1–13
+  // lx:begin lx_command
+  ConnectionTestStage stage = 100;  // a stage of the test through the router (new, or its completion — same id)
+  bool routed = 101;                // the test went through the router
+  uint32 rootCause = 102;           // final message: stage id; 0 — the path completed
+  bool stagesTruncated = 103;       // final message: the stage ceiling was reached (§5.15)
+  // lx:end lx_command
+}
+```
+
+- **Entry.** The test receives a dialer that brings each of its TCP
+  connections into the router as an ordinary one: `network = tcp`,
+  inbound type `lx-nq-test`, source — loopback with an ephemeral port,
+  destination as the test dials it (a domain stays a domain). Sniffing,
+  rule actions, group selection and detours are the production ones
+  (§5.1).
+- **What the router sees.** The test description is downloaded from the
+  host of `configURL`. Load and responsiveness connections dial the
+  `test_endpoint` of that description when it is set, not the host of the
+  URL; rules by domain see `test_endpoint`, TLS sniffing sees the host of
+  the URL.
+- **Each connection is routed on its own.** The test opens up to 16
+  connections per direction plus short responsiveness connections. Rules
+  and groups decide for each one separately, as for application traffic;
+  the description host and the load host may leave through different
+  nodes.
+- **Names.** With a tag the test resolves the host itself through that
+  outbound. Through the router the domain enters the router, and the DNS
+  of the core resolves it by its own rules.
+- **No source.** The request has no `ConnectionTestSource`: rules by
+  inbound, process, package, user and source address do not match.
+- **Stages.** The first connection to each distinct destination (host
+  and port) carries stages: usually the description host and
+  `test_endpoint`. The other connections go through the router without
+  stages. The trace runs at full depth, stages of §4 up to the
+  established TLS; the HTTP exchange and the measurement itself are not
+  stages. Every connection of the test is a probe: the rule counters of
+  [SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.md) do not count them.
+- **Stream.** A message with the `stage` field repeats the fields of the
+  last progress, so a client that does not know the field sees a
+  duplicate of the previous progress. `routed` is set in every message
+  of a test through the router. The final message carries the upstream
+  result and `rootCause`.
+- **Errors.** A failed test stays in `error` of the final message, as
+  upstream. When the router refused a connection (a `reject` rule, no
+  outbound, the first hop did not open), `error` carries that reason,
+  not the broken connection the HTTP client saw, and the test does not
+  wait for `maxRuntimeSeconds`. When the refused connection carried
+  stages, its `route` or `dial` is `FAILED` and `rootCause` points at it
+  (§5.2).
+- **HTTP/3.** `http3` with an empty tag is an error in the final
+  message: "http3 through the router is not supported, pass an outbound
+  tag". The packet pipe of §3.5 drops packets when its queue is full;
+  under QUIC load that would understate the speed. The test does not
+  fall back to `route.final`.
+- **Limits.** The whole test takes one of the 4 slots (§5.10) for its
+  run; with none free the final message is `error = "busy"`. With a tag
+  no slot is taken. No router in the service — `Unavailable`. The run
+  time is bounded by upstream `maxRuntimeSeconds` (20 s by default).
+- **Connection list and statistics.** The connections of the test are
+  visible in the connection list under their inbound type (§5.8), and
+  their traffic is counted for the nodes it passed through. With a tag
+  the connections are not tracked.
+- **Accuracy.** The entry into the router is an in-memory pipe with one
+  more copy of the data per connection; on weak hardware it may
+  understate the speed relative to a test with a tag. The size of the
+  effect is measured before the release (criterion 22).
+- **With a tag** nothing changes: no stages, `routed` is false. The
+  previous behaviour of the empty tag is the tag of `route.final` passed
+  explicitly.
+- **Without `with_lx_command`** the call is upstream. `sing-box tools
+  networkquality` and the standalone `NewNetworkQualityTest()` of libbox
+  do not go to the core and do not change.
+
+libbox leaves upstream `StartNetworkQualityTest` and its handler alone:
+with a test through the router they return progress and the result
+without stages. Stages go through an lx method:
+
+```go
+type NetworkQualityStagesResult struct { /* NetworkQualityResult fields + Error string, Routed bool, RootCause int32, StagesTruncated bool */ }
+
+type NetworkQualityTestStagesHandler interface {
+	OnProgress(progress *NetworkQualityProgress)
+	OnStage(stage *ConnectionTestStage)
+	OnResult(result *NetworkQualityStagesResult)
+	OnError(message string)
+}
+
+func (c *CommandClient) StartNetworkQualityTestWithStages(configURL string, outboundTag string, serial bool, maxRuntimeSeconds int32, http3 bool, handler NetworkQualityTestStagesHandler) (*NetworkQualityTestSession, error)
+```
+
+The handler rules are those of §3.5: `OnProgress` is not called for a
+message that only repeats the progress next to a stage; a failed test
+arrives in `OnResult` with `Error` and `RootCause`; `OnError` is only a
+transport failure of the stream. CLI: `sing-box api networkquality`
+prints stages as they arrive when the test goes through the router.
 
 ## 4. Stages
 
@@ -476,7 +591,8 @@ cause of the failure.
   response.
 - **Channel quality is not measured:** speed and NAT type are upstream
   `StartNetworkQualityTest` and `StartSTUNTest`. The connection test does
-  not run them; §3.5 only puts the STUN test on the router path.
+  not run them; §3.5 and §3.6 only put the STUN test and the quality test
+  on the router path.
 - **The indistinguishable is not distinguished.** Causes within one class
   (`reality_not_recognized`, silence after `NO_ACK`) are listed, not chosen.
 - **Stage granularity depends on the protocol.** Where a protocol
@@ -565,6 +681,29 @@ cause of the failure.
     names the UDP node.
 16. STUN without `with_lx_command`: an empty tag opens the socket on
     `route.final`, no lx field is set.
+17. Network quality test through the router (§3.6), loopback stand:
+    `route.final` leads to an outbound that cannot reach the test server,
+    a domain rule sends the description host and the load host to
+    `direct`. With an empty tag the test returns a result, `routed`, a
+    `route` stage with that rule and a `dial` stage with `direct`; with
+    the tag of `route.final` it fails as before, without stages.
+18. Network quality test, a `reject` rule for the description host: the
+    final message carries the rule refusal in `error`, the `route` stage
+    `FAILED` and its id in `rootCause`, and arrives without waiting for
+    `maxRuntimeSeconds`.
+19. Network quality test: one connection per destination carries stages,
+    their number does not grow with the number of load connections; the
+    rule counters of SPEC 167 do not change from the test; the test takes
+    one slot, a fifth simultaneous test gets `busy`.
+20. Network quality test, `http3` with an empty tag: the final message is
+    the error about unsupported HTTP/3 through the router, no connections
+    leave; with a tag HTTP/3 works as upstream.
+21. Network quality test without `with_lx_command`: an empty tag goes to
+    `route.final`, the lx fields are not filled.
+22. Accuracy: on the NanoPi, one node, a test with the tag and a test
+    through the router by a rule that leads to this node. The difference
+    in download and upload speed is recorded in the report and in the
+    release notes.
 
 ## 9. Delivery in two releases
 
@@ -605,6 +744,7 @@ a nil-safe call that costs one `ctx.Value` check without a trace:
 | `protocol/group/urltest.go` (hotfix) | 1 | `selectedOutbound*` behind `selectedAccess`: a data race exposed by SPEC 136, registered in [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md); removed by the sync [166](../166-UPSTREAM_SYNC_1_14_4_PLUS_146/SPEC.md) — upstream 37fffa325 made both fields atomic |
 | `dns/transport/fakeip/store.go` | 2 | 1 line in `Create` (pool-wrap counter; per new address one weak pointer and one map read, no trace needed) |
 | `daemon/started_service.go` | §3.5 | 1 block in `StartSTUNTest`: an empty tag hands the call to the lx handler (a stub without the tag returns "not handled") |
+| `daemon/started_service.go` | §3.6 | 1 block of the same shape in `StartNetworkQualityTest`. The handler in the lx file repeats the upstream call of `networkquality.Run` (about 15 lines) with its own dialer and its own send lock on the stream; when upstream changes the parameters of `Run`, the repeat is edited by hand. `common/networkquality` does not change |
 | `dns/transport/https.go`, `dns/transport/quic/http3.go` | 2 | 2 lines each where the exchange takes its client: under `fresh` a one-off DoH / DoH3 client, closed after the exchange (their connections live in the HTTP client, not in the pool); 1 changed line in `https.go`: a fresh query's timeout does not reset the production client |
 
 A consumer-side alternative does not exist: the route decision, sniffing,
