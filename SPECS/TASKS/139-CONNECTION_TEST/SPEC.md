@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature). The RPC is a §3.6 bridge; the trace (`common/lxtrace` and its insertions) is lx logic isolated under CONSTITUTION §3.2–3.3, with its merge cost fixed in §10 |
-| Status | D (done) — release 1 on `lx` 2026-10-27, release 2 on `lx` 2026-10-28; see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); closed by the owner 2026-11-14. Addition 2026-11-29: response headers in the result (§3.3), owner's decision; on `lx`, checked live through WARP, shipped in `v1.14.4-lx.39` |
+| Status | D (done) — release 1 on `lx` 2026-10-27, release 2 on `lx` 2026-10-28; see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); closed by the owner 2026-11-14. Addition 2026-11-29: response headers in the result (§3.3), owner's decision; on `lx`, checked live through WARP, shipped in `v1.14.4-lx.39`. Addition 2026-12-01: STUN test through the router (§3.5), owner's decision — O (open), see [HISTORY.md](HISTORY.md) |
 | Branch | `lx` |
 | Related | [#59](https://github.com/Leadaxe/sing-box-lx/issues/59) (request: DNS through the router and rule match — closed by this task) · [Leadaxe/LxBox#176](https://github.com/Leadaxe/LxBox/issues/176) ("Connection Check" screen) · [[SPECS/TASKS/058-GET_URL_VIA_OUTBOUND]] (HTTP probe through a node — the model for errors and body limits) · [[SPECS/TASKS/018-DNS_QUERY_STREAM]] · [[SPECS/TASKS/035-DNS_GROUP_OBSERVABILITY]] (DNS attribution and group probes) · [[SPECS/TASKS/017-CONNECTION_DETOUR_CHAIN]] · [[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]] (libbox return shape) |
 
@@ -227,6 +227,93 @@ func (s *ConnectionTestSession) Cancel()
 It prints the stage tree as it arrives and then the result. Needed for lxd
 machines, desktop and test stands.
 
+### 3.5 STUN test through the router
+
+Upstream `StartSTUNTest` with an empty `outboundTag` opens its UDP socket
+on the default outbound (`route.final`) and bypasses the rules. In a build
+with `with_lx_command` an empty tag means the same as in
+`StartConnectionTest`: the test goes **through the router**.
+
+```proto
+message STUNTestRequest {
+  string server = 1;
+  string outboundTag = 2;  // empty — through the router; a tag — directly through that outbound, as upstream
+}
+
+message STUNTestProgress {
+  // upstream fields 1–8
+  // lx:begin lx_command
+  ConnectionTestStage stage = 100;  // a stage of the routed test (new or completed — same id)
+  bool routed = 101;                // the test went through the router
+  uint32 rootCause = 102;           // final message: stage id; 0 — the path was completed
+  bool stagesTruncated = 103;       // final message: the stage cap (§5.15) was hit
+  // lx:end lx_command
+}
+```
+
+- **Entry.** The STUN client writes into a packet pipe that enters the
+  router as an ordinary UDP connection: destination — the STUN server as
+  given (a domain stays a domain, so domain rules see it), `network = udp`,
+  inbound type `lx-stun-test`, a loopback source with an ephemeral port.
+  Sniffing, rule actions, group selection and detours are the production
+  ones (§5.1). One routed connection carries the whole test: the packets
+  to the alternate address of the NAT type detection go through the node
+  the first packet selected, as they do for an application's socket.
+- **No source.** The request has no `ConnectionTestSource`: rules by
+  inbound, process, package, user and source address do not match. The
+  test answers where the core sends UDP to this server by destination.
+- **Stages.** The trace runs with the full depth as a probe (§5.7, §5.12,
+  §5.14 hold; rule counters of [SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.md)
+  do not count it). Stages are those of §4 up to the open socket: `route`,
+  `group`, `chain`, `dial`, `detour`, `lookup`, `dns`, `wake`, `udp`,
+  `quic`… The STUN exchange itself is not a stage: its outcome is the
+  upstream phases and result.
+- **Stream.** A message with `stage` set repeats the last progress fields
+  (phase, external address, latency, NAT types), so a client that does not
+  know the field sees a duplicate of the previous progress. `routed` is
+  set on every message of a routed test. The final message carries the
+  upstream result and `rootCause`.
+- **Errors.** A STUN failure stays in `error` of the final message, as
+  upstream. When the router refused the connection (a `reject` rule, a
+  missing outbound, a failed dial of the first hop), `error` is that
+  cause, not the STUN timeout, the `route` or `dial` stage is `FAILED`,
+  and `rootCause` points at it (§5.2).
+- **Limits.** A routed test takes one of the 4 test slots (§5.10); with
+  none free the final message is `error = "busy"`. No router in the
+  service — `Unavailable`; the test never falls back to `route.final`.
+- **Connection list.** The test connection is visible there under its
+  inbound type (§5.8).
+- **With a tag** nothing changes: the socket opens directly on that
+  outbound, no stages, `routed` is false. The previous behaviour of the
+  empty tag is the tag of `route.final` passed explicitly (`GetRules`
+  lists the final).
+- **Without `with_lx_command`** the call is upstream's: an empty tag is
+  `route.final`, the lx fields are never set.
+
+libbox keeps upstream `StartSTUNTest` and its handler untouched; over a
+routed test they deliver phases and the result without stages. Stages come
+through the lx method:
+
+```go
+type STUNTestStagesResult struct { /* STUNTestResult fields + Routed bool, RootCause int32, StagesTruncated bool */ }
+
+type STUNTestStagesHandler interface {
+	OnProgress(progress *STUNTestProgress)
+	OnStage(stage *ConnectionTestStage)
+	OnResult(result *STUNTestStagesResult)
+	OnError(message string)
+}
+
+func (c *CommandClient) StartSTUNTestWithStages(server string, outboundTag string, handler STUNTestStagesHandler) (*STUNTestSession, error)
+```
+
+`OnProgress` does not fire for a message that only repeats the progress
+next to a stage. CLI: `sing-box api stun` prints the stages as they arrive
+when the test is routed.
+
+`StartNetworkQualityTest` keeps the upstream meaning of the empty tag
+(`route.final`); bringing it to the same rule is an open question.
+
 ## 4. Stages
 
 Each stage is one step of the pipeline. A stage started inside another one
@@ -383,7 +470,8 @@ cause of the failure.
 - **Beyond the node's server** the test sees only the end-to-end HTTP
   response.
 - **Channel quality is not measured:** speed and NAT type are upstream
-  `StartNetworkQualityTest` and `StartSTUNTest`.
+  `StartNetworkQualityTest` and `StartSTUNTest`. The connection test does
+  not run them; §3.5 only puts the STUN test on the router path.
 - **The indistinguishable is not distinguished.** Causes within one class
   (`reality_not_recognized`, silence after `NO_ACK`) are listed, not chosen.
 - **Stage granularity depends on the protocol.** Where a protocol
@@ -458,6 +546,20 @@ cause of the failure.
     `https://www.cloudflare.com/cdn-cgi/trace` through a WARP node returns
     200, headers with `Server` and `Cf-Ray`, and a body with `warp=on`; a
     redirect returns the 3xx with `Location` among the headers.
+13. STUN through the router (§3.5), loopback stand: `route.final` leads
+    to an outbound that cannot reach the STUN responder, a domain rule
+    sends the server to `direct`. With an empty tag the test returns the
+    external address, `routed`, a `route` stage naming that rule and a
+    `dial` stage naming `direct`; with the tag of `route.final` it fails
+    as before, with no stages.
+14. STUN, a `reject` rule for the server: the final message carries the
+    rule's refusal in `error`, a `FAILED` `route` stage and its id in
+    `rootCause`, without waiting for the STUN timeout.
+15. STUN through a urltest group whose UDP node differs from the TCP one
+    ([SPEC 168](../168-URLTEST_MODE_POLICIES/SPEC.md)): the `group` stage
+    names the UDP node.
+16. STUN without `with_lx_command`: an empty tag opens the socket on
+    `route.final`, no lx field is set.
 
 ## 9. Delivery in two releases
 
@@ -497,6 +599,7 @@ a nil-safe call that costs one `ctx.Value` check without a trace:
 | `dns/transport/conn_pool.go` | 1, 2 | 1 field + 15 lines: probe-owned connections are not parked on release (§5.14, criterion 10); `fresh` takes a connection of its own (2 blocks of 3 lines in `acquireShared` / `acquireOrdered`); reuse marks at the pooled and joined paths (3 lines) |
 | `protocol/group/urltest.go` (hotfix) | 1 | `selectedOutbound*` behind `selectedAccess`: a data race exposed by SPEC 136, registered in [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md); removed by the sync [166](../166-UPSTREAM_SYNC_1_14_4_PLUS_146/SPEC.md) — upstream 37fffa325 made both fields atomic |
 | `dns/transport/fakeip/store.go` | 2 | 1 line in `Create` (pool-wrap counter; per new address one weak pointer and one map read, no trace needed) |
+| `daemon/started_service.go` | §3.5 | 1 block in `StartSTUNTest`: an empty tag hands the call to the lx handler (a stub without the tag returns "not handled") |
 | `dns/transport/https.go`, `dns/transport/quic/http3.go` | 2 | 2 lines each where the exchange takes its client: under `fresh` a one-off DoH / DoH3 client, closed after the exchange (their connections live in the HTTP client, not in the pool); 1 changed line in `https.go`: a fresh query's timeout does not reset the production client |
 
 A consumer-side alternative does not exist: the route decision, sniffing,
