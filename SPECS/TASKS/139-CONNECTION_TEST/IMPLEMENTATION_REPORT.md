@@ -318,6 +318,84 @@ an empty tag fails on `route.final` (`block`) with no lx field set.
 daemon. Criterion 15 is checked on the group with stub nodes, not end to end
 through the router with a real urltest run.
 
+## Addition 2026-12-01 — network quality test through the router (§3.6) and a manual group by tag (§4)
+
+Done on `lx` in one code commit (6b410d044).
+
+- **Upstream.** One `// lx:` block in `StartNetworkQualityTest`
+  (`daemon/started_service.go`, 7 lines with the markers): for an empty
+  tag the dialer and the release of the limits come from
+  `networkQualityDialerLx`; the rest of the function is upstream. The stub
+  twin without `with_lx_command` returns the upstream dialer. Proto,
+  libbox, the CLI and `common/networkquality` did not change.
+- **Daemon.** `daemon/started_service_nq_lx.go`: each TCP connection of
+  the test is a `net.Pipe`, the server end goes to `RouteConnectionEx`
+  with the inbound type `lx-nq-test` and the destination as the test
+  dialed it. The dialer implements `dialer.ResolveDialer`, so it takes
+  the place of the upstream one with no resolution in advance. Each
+  connection runs under its own probe trace without stage emission: the
+  rule counters do not count it.
+- **Router refusal.** The router closes the pipe before it reports the
+  reason. The client end is wrapped: on a break with no byte received it
+  waits for the reason up to 200 ms and returns it instead of EOF. In the
+  error of the test it reads `fetch config: Get "…": rejected`.
+- **Limits.** Its own slot for one quality test through the router and
+  one test slot, both without waiting; taken — `busy`. `http3` with an
+  empty tag is an error before the limits and the connections.
+- **Manual group by tag.** `lxtrace.UnfoldSelectors` (a wrapper over the
+  former `unfoldSelectors`, which now returns the node and the groups
+  passed); `runViaNode` writes a `group` for each selector and names the
+  node with `via_group` in `dial`. The dial goes through the group
+  itself. At `DEPTH_ROUTE` by tag there are still no `group` stages:
+  there is no dial.
+
+**Checked by tests** (`./daemon/`, `./common/lxtrace/`, with `-race` and
+without the tags): criteria 17–20 and 22. Criterion 17 is a full
+`networkquality.Run` on a loopback stand: 63–64 `lx-nq-test` connections
+through `direct` with `route.final = block`, the destination stayed a
+domain, the rule counters did not move. `lx-ci` on 6b410d044 is green.
+
+**Measurement on the NanoPi (criterion 21), 2026-12-01.** 4×Cortex-A55, a
+VLESS + REALITY node and `direct`, 5 runs of each path alternating, the
+default test (parallel, 20 s). Medians, test with a tag → through the
+router:
+
+| Pair | Down, Mbps | Up, Mbps | RPM down | RPM up | Idle, ms |
+|------|------------|----------|----------|--------|----------|
+| Node | 76.4 → 73.9 (−3.3 %) | 91.4 → 89.5 (−2.1 %) | 172 → 107 (−37.8 %) | 294 → 219 (−25.5 %) | 249 → 231 |
+| `direct` | 72.8 → 72.8 (0 %) | 87.0 → 90.0 (+3.4 %) | 191 → 151 (−20.9 %) | 283 → 217 (−23.3 %) | 167 → 166 |
+
+- **Speed and idle latency** do not differ: the difference of the medians
+  is smaller than the spread between runs of one path (59–91 Mbps down on
+  `direct`).
+- **RPM through the router is lower by 21–38 %**, RPM down is lower in
+  all ten pairwise comparisons. The cause is the way it is measured, not
+  the channel: the test averages the TCP connect, TLS and first response
+  times; a dial through the pipe yields no TCP connect time (only Go's
+  network dialer reports it), and the connection setup lands in the TLS
+  time. Instead of the mean of three values of one exchange each it is
+  the mean of two, one of which is two exchanges. The explanation is
+  derived from the code of `runProbe` and was not checked by a separate
+  experiment.
+- **CPU.** Under load the daemon takes about 100 % of one core through
+  the router against 60–70 % with a tag; the board is not saturated
+  (25–38 % of four cores).
+- **Live** on the board: `http3` with an empty tag — `http3 through the
+  router is not supported, pass an outbound tag`; a second simultaneous
+  test — `busy`; the connections in the list are `lx-nq-test` through the
+  node by the rule.
+
+**Not checked.**
+- The speed ceiling of the pipe itself: the board's channel topped out at
+  70–90 Mbps, nothing higher was measured.
+- HTTP/3 with an explicit tag (the path is upstream, unchanged).
+- Criterion 22 live in the launcher and L×Box.
+
+**In passing.** On a board without IPv6 the upstream test with the tag
+`direct` occasionally fails on an AAAA address (`network is
+unreachable`); through the router as well. This is the behaviour of the
+upstream dial, outside this task.
+
 ## Open
 
 - Device run: the LxBox screen against this core, `api connection-test` on

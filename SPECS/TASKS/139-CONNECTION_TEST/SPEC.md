@@ -373,13 +373,16 @@ progress messages get new fields, and this test has no stages.
   visible in the connection list under their inbound type (§5.8), and
   their traffic is counted for the nodes it passed through. With a tag
   the connections are not tracked.
-- **Accuracy.** The entry into the router is an in-memory pipe with one
-  more copy of the data per connection; on weak hardware it may
-  understate the speed relative to a test with a tag. The pipe is handed
-  to the test at once, so the TCP connect time of the responsiveness
-  probes is close to zero, and the wait for the route and the first hop
-  lands in the TLS time: RPM may differ from a test with a tag. Both
-  effects are measured before the release (criterion 21).
+- **Accuracy.** Speed and idle latency match a test with a tag, RPM
+  through the router is lower. The entry into the router is an in-memory
+  pipe, handed to the test at once. The test computes responsiveness as
+  the mean of the TCP connect, TLS and first response times; through the
+  router the measurement has no TCP connect time, and the connection
+  setup lands in the TLS time, so the mean is higher and RPM lower.
+  Measured on the NanoPi (criterion 21): download and upload speed
+  within 3.4 % with a run-to-run spread of 15–40 %, RPM lower by
+  21–38 %, daemon CPU time under load about 1.5× of a test with a tag.
+  RPM of the two paths is not comparable.
 - **With a tag** nothing changes. The previous behaviour of the empty
   tag is the tag of `route.final` passed explicitly.
 - **Without `with_lx_command`** the call is upstream. `sing-box tools
