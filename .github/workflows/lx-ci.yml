@@ -234,6 +234,17 @@ jobs:
             -tags "${BASE_TAGS},with_awg,with_lx_idle_suspend" \
             ./lx-test/startclose/
 
+      # The sing-tun fork is a module of its own, so no step above reaches its
+      # tests. SPEC 040: the accept loop of the system stack must survive both
+      # a killed listener and descriptor exhaustion. Linux is the platform that
+      # matters here — it keeps the pending connection queued on EMFILE, which
+      # is what made the loop spin on the lex router (2026-12-01); darwin drops
+      # it. Only the lx tests run: the upstream suite of the fork is not ours
+      # to gate.
+      - name: go test (sing-tun fork, SPEC 040 accept loop, race)
+        working-directory: submodules/sing-tun
+        run: go test -race -count=1 -v -run 'TestSystemAcceptLoop' .
+
   # SPEC 103 §4.2 p. 9: the Windows service code runs its tests on Windows —
   # the handler, the command line round trip, the file-level half of the
   # set and every portable test under Windows semantics (no unix modes, no
