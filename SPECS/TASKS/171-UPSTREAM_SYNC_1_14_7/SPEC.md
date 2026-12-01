@@ -98,7 +98,11 @@ REALITY-fallback: апстрим перестал закрывать соеди�
 Тулчейн — `go1.26.11`, тесты с `-ldflags=-checklinkname=0`, теги — `LX_TAGS`.
 
 - `go build ./...` без тегов и под `LX_TAGS` — зелёные.
-- `go test`: `dns/...`, `common/tls/...`, `common/dialer/...`, `route/...`, `protocol/tun/...`, `protocol/group/...`, `protocol/direct/...`, `protocol/dns/...`, `transport/v2raygrpc/...`, `experimental/libbox/...`, `adapter/...`, `option/...` — зелёные; `protocol/http` и `protocol/socks` — красные только стражи SPEC 161. Под `-race`: `dns/transport`, `common/tls`. Без тегов: `dns/transport`, `route`, `protocol/group`.
+- `go test`: `dns/...`, `common/tls/...`, `common/dialer/...`, `route/...`, `protocol/tun/...`, `protocol/group/...`, `protocol/direct/...`, `protocol/dns/...`, `transport/v2raygrpc/...`, `experimental/libbox/...`, `adapter/...`, `option/...` — зелёные; `protocol/http` и `protocol/socks` — красные только стражи SPEC 161. Под `-race`: `dns/transport`, `common/tls`. Без тегов: `dns/transport`, `route`, `protocol/group`. Ещё зелёные: `daemon/...` и `common/stun/...` (швы SPEC 139 §3.5–3.6 и SPEC 170), `protocol/shadowtls`, `transport/v2rayhttpupgrade`, `transport/v2rayxhttp`.
+- `go vet` под `LX_TAGS` + `with_lx_idle_suspend` для linux, windows, darwin — замечание только к стражу SOCKS SPEC 161 (не собирается). android/arm64 `experimental/libbox` без `with_purego`/`with_naive_outbound` собирается.
+- `make -f Makefile.lx lx-build`, `lx-check` — девять конфигов `lx-test/config` проходят.
+- Форк `sing-tun`: `go vet` и компиляция тестов под `GOOS=linux`, тест самолечения SPEC 040 на darwin — зелёные.
+- Не гонялось: полный прогон тестов, linux-only код исполнением, Android, Windows.
 
 ## 9. Осталось
 
