@@ -401,7 +401,7 @@ func (p *orderedPolicy) singleSelection() bool { return true }
 
 func (p *orderedPolicy) pick(ctx context.Context, network string, destination M.Socksaddr) (adapter.Outbound, rrPick) {
 	current := p.current()
-	p.g.traceGroup(ctx, current, "")
+	p.g.traceGroup(ctx, network, current, "")
 	return current, rrPick{}
 }
 
@@ -450,7 +450,7 @@ func (p *orderedPolicy) dialFailed(ctx context.Context, network string, destinat
 	if next == nil {
 		return nil, false
 	}
-	g.traceGroup(ctx, next, outbound.Tag())
+	g.traceGroup(ctx, network, next, outbound.Tag())
 	leafCtx, dialer, leafErr := adapter.ResolveChainLeaf(ctx, next)
 	if leafErr != nil {
 		return nil, false

@@ -30,7 +30,10 @@ func (g *URLTestGroup) mode() string {
 // traceGroup writes the `group` stage of one pick and ends it at once: the
 // dial of the selected node is its sibling, not its child. fallbackFor names
 // the node whose failed dial led to this pick (SPEC 054), empty otherwise.
-func (g *URLTestGroup) traceGroup(ctx context.Context, selected adapter.Outbound, fallbackFor string) {
+// network is the network of the pick: a nested group is followed to its leaf
+// for that network, so a UDP pick names the node UDP goes through (SPEC 139
+// §3.5, criterion 15).
+func (g *URLTestGroup) traceGroup(ctx context.Context, network string, selected adapter.Outbound, fallbackFor string) {
 	if selected == nil || lxtrace.From(ctx) == nil {
 		return
 	}
@@ -40,7 +43,7 @@ func (g *URLTestGroup) traceGroup(ctx context.Context, selected adapter.Outbound
 	}
 	stage.Attr("type", C.TypeURLTest)
 	stage.Attr("mode", g.mode())
-	realTag := RealTag(selected, N.NetworkTCP)
+	realTag := RealTag(selected, N.NetworkName(network))
 	stage.Attr("selected", realTag)
 	if selected.Tag() != realTag {
 		// a nested group: selected is its live leaf, member the group itself
@@ -77,10 +80,10 @@ func (g *URLTestGroup) traceGroup(ctx context.Context, selected adapter.Outbound
 // balancedPicked is the round_robin tail of selectBalanced: the pick goes into
 // the connection's SPEC 138 cell, where the connection list reads it; then the
 // `group` stage, then the Now() update, which a probe skips.
-func (g *URLTestGroup) balancedPicked(ctx context.Context, selected adapter.Outbound) {
+func (g *URLTestGroup) balancedPicked(ctx context.Context, network string, selected adapter.Outbound) {
 	adapter.RecordPickLx(ctx, g.groupTag, selected)
 	if lxtrace.From(ctx) != nil {
-		g.traceGroup(ctx, selected, "")
+		g.traceGroup(ctx, network, selected, "")
 		if lxtrace.IsProbe(ctx) {
 			return
 		}
@@ -91,8 +94,8 @@ func (g *URLTestGroup) balancedPicked(ctx context.Context, selected adapter.Outb
 // balancedRetrying writes the `group` stage of the SPEC 138 retry through
 // another slot before its dial: it names the node whose dial failed in
 // fallback_for, as the SPEC 054 fallback does.
-func (g *URLTestGroup) balancedRetrying(ctx context.Context, selected adapter.Outbound, failed string) {
-	g.traceGroup(ctx, selected, failed)
+func (g *URLTestGroup) balancedRetrying(ctx context.Context, network string, selected adapter.Outbound, failed string) {
+	g.traceGroup(ctx, network, selected, failed)
 }
 
 // balancedRetried records an opened SPEC 138 retry: its node replaces the first

@@ -98,7 +98,7 @@ func (s *URLTest) selectBalanced(ctx context.Context, network string, destinatio
 		return node
 	})
 	if selected != nil {
-		s.group.balancedPicked(ctx, selected) // lx: SPEC 139 — group stage; a probe leaves Now() alone
+		s.group.balancedPicked(ctx, network, selected) // lx: SPEC 139 — group stage; a probe leaves Now() alone
 	}
 	return selected, picked
 }

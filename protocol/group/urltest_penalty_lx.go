@@ -198,7 +198,7 @@ func (g *URLTestGroup) selectPenaltyAware(network string) (adapter.Outbound, boo
 // to the connection test trace as a `group` stage.
 func (g *URLTestGroup) pickForDial(ctx context.Context, network string) adapter.Outbound {
 	outbound := g.pickForDialNode(network)
-	g.traceGroup(ctx, outbound, "")
+	g.traceGroup(ctx, network, outbound, "")
 	return outbound
 }
 
@@ -263,7 +263,7 @@ func (g *URLTestGroup) penaltyFailoverDial(ctx context.Context, network string, 
 	if fallback == nil {
 		return nil, nil, false
 	}
-	g.traceGroup(ctx, fallback, failed.Tag())
+	g.traceGroup(ctx, network, fallback, failed.Tag())
 	// lx: SPEC 165 — the fallback pick goes through the same hook (carrier, Х8).
 	leafCtx, fallbackDialer, err := adapter.ResolveChainLeaf(ctx, fallback)
 	if err != nil {

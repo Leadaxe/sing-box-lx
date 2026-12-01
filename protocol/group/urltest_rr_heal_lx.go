@@ -554,7 +554,7 @@ func (s *URLTest) rrHealRetry(ctx context.Context, network string, failed adapte
 	if retry == nil {
 		return rrRetried{}, false
 	}
-	s.group.balancedRetrying(ctx, retry, failed.Tag())
+	s.group.balancedRetrying(ctx, network, retry, failed.Tag())
 	leafCtx, dialer, err := adapter.ResolveChainLeaf(ctx, retry)
 	if err != nil {
 		return rrRetried{}, false
