@@ -284,10 +284,14 @@ an empty tag fails on `route.final` (`block`) with no lx field set.
 
 **Not as written / open.**
 
-- `STUNTestStagesResult` has no error field, so a failed routed test goes
-  to `OnError(message)` as upstream does, and its `RootCause` does not reach
-  a libbox client; the client sees the `FAILED` stage in `OnStage`. §3.5 as
-  written is implemented; whether the result needs an error field is open.
+- **Root cause of a failed test in libbox** (fixed in review, 2026-12-01): in the
+  first version a failed test went to `OnError` and its `RootCause` did not reach
+  the client. `STUNTestStagesResult` got an `Error` field; a failed test arrives
+  in `OnResult`, `OnError` is a transport failure only (§3.5).
+- **Timeout** (fixed in review): the test was capped by the connection test's 15 s;
+  on a slow path that cut the NAT type detection short and reported a stricter
+  type. There is no timeout of its own now, as upstream; the safety cap is
+  2 minutes, and the wait for the dial's outcome after a STUN failure is at most 15 s.
 - A first-hop dial that succeeds only after the STUN binding has timed out
   ends as a STUN timeout with `rootCause` 0: the path came up, too late.
 

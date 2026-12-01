@@ -295,7 +295,7 @@ routed test they deliver phases and the result without stages. Stages come
 through the lx method:
 
 ```go
-type STUNTestStagesResult struct { /* STUNTestResult fields + Routed bool, RootCause int32, StagesTruncated bool */ }
+type STUNTestStagesResult struct { /* STUNTestResult fields + Error string, Routed bool, RootCause int32, StagesTruncated bool */ }
 
 type STUNTestStagesHandler interface {
 	OnProgress(progress *STUNTestProgress)
@@ -308,7 +308,12 @@ func (c *CommandClient) StartSTUNTestWithStages(server string, outboundTag strin
 ```
 
 `OnProgress` does not fire for a message that only repeats the progress
-next to a stage. CLI: `sing-box api stun` prints the stages as they arrive
+next to a stage. A failed test arrives in `OnResult` with `Error` and
+`RootCause`, as in the connection test (§3.3); `OnError` fires only on a
+transport failure of the stream. The routed test has no timeout of its
+own, as upstream: the NAT type detection reads a missing reply as an
+answer, so cutting it short would report a stricter NAT type. A safety
+cap of 2 minutes ends a test that hangs. CLI: `sing-box api stun` prints the stages as they arrive
 when the test is routed.
 
 `StartNetworkQualityTest` keeps the upstream meaning of the empty tag

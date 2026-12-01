@@ -295,7 +295,7 @@ libbox не трогает апстримный `StartSTUNTest` и его обр
 lx-метод:
 
 ```go
-type STUNTestStagesResult struct { /* поля STUNTestResult + Routed bool, RootCause int32, StagesTruncated bool */ }
+type STUNTestStagesResult struct { /* поля STUNTestResult + Error string, Routed bool, RootCause int32, StagesTruncated bool */ }
 
 type STUNTestStagesHandler interface {
 	OnProgress(progress *STUNTestProgress)
@@ -308,7 +308,12 @@ func (c *CommandClient) StartSTUNTestWithStages(server string, outboundTag strin
 ```
 
 `OnProgress` не вызывается для сообщения, которое только повторяет
-прогресс рядом со стадией. CLI: `sing-box api stun` печатает стадии по
+прогресс рядом со стадией. Проваленный тест приходит в `OnResult` с
+`Error` и `RootCause`, как в проверке соединения (§3.3); `OnError`
+срабатывает только на транспортный сбой потока. Своего таймаута у теста
+через роутер нет, как в апстриме: определение типа NAT читает отсутствие
+ответа как ответ, и обрыв по времени выдал бы более строгий тип NAT.
+Зависший тест завершает страховочный потолок в 2 минуты. CLI: `sing-box api stun` печатает стадии по
 мере прихода, когда тест идёт через роутер.
 
 `StartNetworkQualityTest` сохраняет апстримный смысл пустого тега
