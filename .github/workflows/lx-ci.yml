@@ -140,8 +140,9 @@ jobs:
       # -race, so only its REALITY verdict and lx tests run, without -race.
       # The group's other lx code (SPEC 054/125/138) rides along: the tracker's node
       # column (common/trafficcontrol) and the probe history (common/urltest), and
-      # the guards of the handshake bounds of the proxy nodes (socks, httpupgrade;
-      # upstream's own since SPEC 166) the self-heal relies on.
+      # the handshake bounds of the proxy nodes the self-heal relies on: SPEC 161
+      # (common/lxhandshake, socks; ours again since SPEC 171) and the guard of
+      # upstream's httpupgrade bound.
       # route rides along for the SPEC 167 rule-match counters, whose real half
       # is behind with_lx_command (the route step below runs the stub half), and
       # protocol/tun for the auto_redirect queue's mark (SPEC 167 П3а).
@@ -153,7 +154,7 @@ jobs:
             ./common/lxtrace/ ./common/lxdatagram/ ./common/stun/ ./common/dialer/ ./daemon/ ./experimental/libbox/ ./route/ \
             ./dns/ ./dns/transport/ ./dns/transport/fakeip/ ./dns/transport/quic/ ./dns/transport/group/ ./protocol/dns/ ./service/resolved/ ./protocol/group/ ./protocol/chain/ \
             ./common/trafficcontrol/ ./common/urltest/ ./protocol/tun/ \
-            ./protocol/socks/ ./transport/v2rayhttpupgrade/ \
+            ./common/lxhandshake/ ./protocol/socks/ ./transport/v2rayhttpupgrade/ \
             ./protocol/masque/... ./protocol/hysteria2/ ./protocol/tuic/ ./transport/v2rayxhttp/ ./lx-test/conntest/
           go test -count=1 \
             -ldflags "-checklinkname=0" \
