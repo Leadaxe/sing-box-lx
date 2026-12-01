@@ -107,3 +107,18 @@
 - [x] `ConnectionTestResult.responseHeaders` / `headersTruncated` по правилам SPEC 058 §2.4; не в атрибутах стадий, трассе и логе
 - [x] libbox `Headers()` / `HeadersTruncated()`; CLI печатает заголовки под строкой `http:`
 - [x] Юнит: 302 — ответ, `Location` среди заголовков, в стадии ничего не утекает; живьём через WARP: `cdn-cgi/trace` 200 с `Server` и `Cf-Ray`, `http://google.com/` 301 с `Location`
+
+### Этап 14 — STUN-тест через роутер (2026-12-01, §3.5)
+
+- [x] SPEC §3.5, критерии 13–16, HISTORY.md; решение владельца: пустой тег `StartSTUNTest` идёт через роутер
+- [x] Proto: lx-поля 100–103 в `STUNTestProgress` (`stage`, `routed`, `rootCause`, `stagesTruncated`), перегенерация
+- [x] Демон: `started_service_stun_lx.go` (обработчик, трасса-проба, слот теста, отказ как ошибка и первопричина), `packet_pipe_lx.go` (двусторонняя пакетная труба), заглушка; один блок `// lx:` в `StartSTUNTest`
+- [x] libbox: `StartSTUNTestWithStages`, `STUNTestStagesHandler`, `STUNTestStagesResult` (проваленный тест приходит в `OnResult` с `Error` и `RootCause`); апстримный `StartSTUNTest` не тронут
+- [x] CLI: `sing-box api stun` печатает стадии
+- [x] Стадия `group`: лист вложенной группы берётся по сети выбора (критерий 15)
+- [x] Своего таймаута нет (страховочный потолок 2 мин); ожидание исхода дайла после провала STUN — не дольше 15 с
+- [x] Тесты: критерии 13, 14, 16, busy, упавший первый хоп, труба (`-race`); критерий 15 на уровне группы
+- [x] Релизы: `v1.14.6-lx.42-rc.1`, `v1.14.6-lx.42`
+- [x] Живьём: роутер владельца через лаунчер (`stun.rtc.yandex.net` ушёл напрямую по правилу, стадии видны); L×Box dev.171 на эмуляторе с rc.1 (путь по правилам совпадает с явным узлом финала, правило уводит STUN в direct, дерево стадий совпадает с маршрутом, `reject` показывает упавшую `route`)
+- [ ] Вывод стадий `sing-box api stun` против живого демона
+- [ ] `StartNetworkQualityTest` сохраняет апстримный смысл пустого тега — открытый вопрос

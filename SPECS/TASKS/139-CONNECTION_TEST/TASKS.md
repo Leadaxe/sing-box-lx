@@ -107,3 +107,18 @@ release 2 is scoped from its field experience.
 - [x] `ConnectionTestResult.responseHeaders` / `headersTruncated` under the rules of SPEC 058 §2.4; not in stage attrs, the trace or the log
 - [x] libbox `Headers()` / `HeadersTruncated()`; CLI prints the headers under the `http:` line
 - [x] Unit test: a 302 is the answer with `Location` among the headers, nothing leaks into stages; live through WARP: `cdn-cgi/trace` 200 with `Server` and `Cf-Ray`, `http://google.com/` 301 with `Location`
+
+### Stage 14 — STUN test through the router (2026-12-01, §3.5)
+
+- [x] SPEC §3.5, criteria 13–16, HISTORY.md; the owner's decision: an empty tag of `StartSTUNTest` goes through the router
+- [x] Proto: lx fields 100–103 of `STUNTestProgress` (`stage`, `routed`, `rootCause`, `stagesTruncated`), regenerated
+- [x] Daemon: `started_service_stun_lx.go` (handler, probe trace, test slot, refusal as the error and the root cause), `packet_pipe_lx.go` (two-sided packet pipe), stub twin; one `// lx:` block in `StartSTUNTest`
+- [x] libbox: `StartSTUNTestWithStages`, `STUNTestStagesHandler`, `STUNTestStagesResult` (a failed test arrives in `OnResult` with `Error` and `RootCause`); upstream `StartSTUNTest` untouched
+- [x] CLI: `sing-box api stun` prints the stages
+- [x] `group` stage: the leaf of a nested group follows the network of the pick (criterion 15)
+- [x] No timeout of its own (safety cap 2 min); the wait for the dial's outcome after a STUN failure is at most 15 s
+- [x] Tests: criteria 13, 14, 16, busy, a failed first hop, the pipe (`-race`); criterion 15 at group level
+- [x] Released: `v1.14.6-lx.42-rc.1`, `v1.14.6-lx.42`
+- [x] Live: the owner's router through the launcher (`stun.rtc.yandex.net` went direct by the rule, stages shown); L×Box dev.171 on the emulator with rc.1 (the routed path equals the explicit node of the final, a rule moves STUN to direct, the stage tree matches the route, `reject` shows a failed `route`)
+- [ ] `sing-box api stun` stage output against a live daemon
+- [ ] `StartNetworkQualityTest` keeps the upstream meaning of the empty tag — open question

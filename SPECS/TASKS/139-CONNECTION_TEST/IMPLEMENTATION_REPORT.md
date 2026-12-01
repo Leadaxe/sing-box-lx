@@ -295,9 +295,27 @@ an empty tag fails on `route.final` (`block`) with no lx field set.
 - A first-hop dial that succeeds only after the STUN binding has timed out
   ends as a STUN timeout with `rootCause` 0: the path came up, too late.
 
-**Not verified.** No live run: neither the owner's case
-(`stun.rtc.yandex.net` on the router) nor the launcher or LxBox against this
-core. Criterion 15 is checked on the group with stub nodes, not end to end
+**Released.** `v1.14.6-lx.42-rc.1` (605e76feb, 2026-12-01), then
+`v1.14.6-lx.42` (a285f281b, 2026-12-01). `lx-ci` green on the code commit
+(run 46565184701); both release builds green (runs 46567273327 and
+46575004555: 13 builds and both AARs).
+
+**Live checks of rc.1 (2026-12-01).**
+- The owner's router through the launcher: a STUN test to
+  `stun.rtc.yandex.net` by the routing rules went direct by the rule for
+  Russian services, the stages are shown.
+- L×Box dev.171 on the emulator (Android 36.1): the external address by the
+  rules equals the one through the explicit node of the final; a temporary
+  rule `stun.cloudflare.com → direct-out` moves the test to the host's
+  address; the stage tree (`route` → `group` → `dial` → `group` → `auth` →
+  `dns`) matches the route; with a rule the tree is `route` → `dial direct`
+  → `lookup` → `udp`; through an explicit node there are no stages; a
+  `reject` rule gives the error `rejected` and a failed `route` stage. The
+  same run found the NAT type detection timeout of a cold node, fixed in
+  [SPEC 170](../170-STUN_NAT_TYPE_RTO_CAP/SPEC.md).
+
+**Not verified.** The stage output of `sing-box api stun` against a live
+daemon. Criterion 15 is checked on the group with stub nodes, not end to end
 through the router with a real urltest run.
 
 ## Open
