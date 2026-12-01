@@ -750,16 +750,32 @@ func OutboundsOf(ctx context.Context) adapter.OutboundManager {
 	return nil
 }
 
-func unfoldSelectors(ctx context.Context, t *Trace, outbound adapter.Outbound) {
+// UnfoldSelectors writes the `group` stages of a manual group given by tag, as
+// Routed does after the route stage, and returns the node the chain of
+// selectors points at with the tags of the groups passed (SPEC 139 §4: the
+// `dial` of the outboundTag path names the node, `via_group` the groups).
+// Without a trace in ctx it returns outbound as is.
+func UnfoldSelectors(ctx context.Context, outbound adapter.Outbound) (adapter.Outbound, []string) {
+	t := From(ctx)
+	if t == nil {
+		return outbound, nil
+	}
+	return unfoldSelectors(ctx, t, outbound)
+}
+
+// unfoldSelectors returns the last outbound it reached and the selectors it
+// passed to reach it; a selector whose pick is unknown is the end of the chain.
+func unfoldSelectors(ctx context.Context, t *Trace, outbound adapter.Outbound) (adapter.Outbound, []string) {
 	manager := service.FromContext[adapter.OutboundManager](ctx)
 	if manager == nil {
 		manager = t.opts.Outbounds
 	}
+	var via []string
 	seen := make(map[string]bool)
 	for outbound != nil && outbound.Type() == C.TypeSelector {
 		group, isGroup := outbound.(adapter.OutboundGroup)
 		if !isGroup || seen[outbound.Tag()] {
-			return
+			break
 		}
 		seen[outbound.Tag()] = true
 		selected := adapter.GroupNow(group)
@@ -768,14 +784,16 @@ func unfoldSelectors(ctx context.Context, t *Trace, outbound adapter.Outbound) {
 		s.Attr("selected", selected)
 		s.End(nil)
 		if manager == nil {
-			return
+			break
 		}
 		next, loaded := manager.Outbound(selected)
 		if !loaded {
-			return
+			break
 		}
+		via = append(via, outbound.Tag())
 		outbound = next
 	}
+	return outbound, via
 }
 
 func clampMs(d time.Duration) uint32 {

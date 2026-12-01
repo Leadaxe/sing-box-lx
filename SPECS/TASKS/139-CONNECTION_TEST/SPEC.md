@@ -375,8 +375,11 @@ progress messages get new fields, and this test has no stages.
   the connections are not tracked.
 - **Accuracy.** The entry into the router is an in-memory pipe with one
   more copy of the data per connection; on weak hardware it may
-  understate the speed relative to a test with a tag. The size of the
-  effect is measured before the release (criterion 21).
+  understate the speed relative to a test with a tag. The pipe is handed
+  to the test at once, so the TCP connect time of the responsiveness
+  probes is close to zero, and the wait for the route and the first hop
+  lands in the TLS time: RPM may differ from a test with a tag. Both
+  effects are measured before the release (criterion 21).
 - **With a tag** nothing changes. The previous behaviour of the empty
   tag is the tag of `route.final` passed explicitly.
 - **Without `with_lx_command`** the call is upstream. `sing-box tools
@@ -650,7 +653,7 @@ cause of the failure.
     an empty tag goes to `route.final`.
 21. Accuracy: on the NanoPi, one node, a test with the tag and a test
     through the router by a rule that leads to this node. The difference
-    in download and upload speed is recorded in the report and in the
+    in download and upload speed and in RPM is recorded in the report and in the
     release notes.
 22. Connection test with the `outboundTag` of a manual group (selector),
     including one nested in another manual group: a `group` stage for

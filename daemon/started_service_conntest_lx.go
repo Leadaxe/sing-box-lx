@@ -289,10 +289,25 @@ func (t *connectionTest) detourType() string {
 // one has its cancellation stripped and is cancelled later by
 // CloseIdleConnections, which would turn a timeout into a misfiled
 // "context canceled" / lost_race (§5.11 wants FAILED/timeout).
+//
+// A manual group (selector) given as the tag is unfolded as on the router
+// path (SPEC 139 §4): a `group` stage for each selector of the chain, then a
+// `dial` naming the node with `via_group`. The dial itself still goes through
+// the group.
 func (t *connectionTest) runViaNode(ctx context.Context, destination M.Socksaddr, result *ConnectionTestResult) {
 	dial := func(context.Context) (net.Conn, error) {
-		stageCtx, stage := lxtrace.Begin(ctx, stageDial, t.detourTag)
-		stage.Attr("type", t.detourType())
+		nodeTag, nodeType := t.detourTag, t.detourType()
+		var viaGroups []string
+		if outbound, isOutbound := t.detour.(adapter.Outbound); isOutbound {
+			var node adapter.Outbound
+			node, viaGroups = lxtrace.UnfoldSelectors(ctx, outbound)
+			nodeTag, nodeType = node.Tag(), node.Type()
+		}
+		stageCtx, stage := lxtrace.Begin(ctx, stageDial, nodeTag)
+		stage.Attr("type", nodeType)
+		if len(viaGroups) > 0 {
+			stage.Attr("via_group", strings.Join(viaGroups, ","))
+		}
 		stage.Attr("destination", destination.String())
 		conn, err := t.detour.DialContext(stageCtx, N.NetworkTCP, destination)
 		stage.End(err)

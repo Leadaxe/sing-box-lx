@@ -1550,6 +1550,13 @@ func (s *StartedService) StartNetworkQualityTest(
 	}
 
 	resolvedDialer := dialer.NewResolveDialer(boxService.ctx, outbound, true, "", adapter.DNSQueryOptions{}, 0)
+	// lx:begin SPEC 139 §3.6 — an empty tag goes through the router
+	resolvedDialer, release, done, err := s.networkQualityDialerLx(boxService, request, server, resolvedDialer)
+	if done {
+		return err
+	}
+	defer release()
+	// lx:end SPEC 139
 	httpClient := networkquality.NewHTTPClient(resolvedDialer)
 	defer httpClient.CloseIdleConnections()
 
