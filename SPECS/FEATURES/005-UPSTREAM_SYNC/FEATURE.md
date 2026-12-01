@@ -89,6 +89,7 @@
 | [155 — UPSTREAM_MIGRATION_1_15](../../TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.md) | Перевод базы на линию 1.15 (`upstream/testing`, alpha.13): ветка `lx-1.15`, пробный мерж 18 конфликтов; gVisor снят апстримом, стек `tun.Go`, группы переписаны; решения владельца открыты | O |
 | [166 — UPSTREAM_SYNC_1_14_4_PLUS_146](../../TASKS/166-UPSTREAM_SYNC_1_14_4_PLUS_146/SPEC.md) | v1.14.4 + 146: urltest апстрима атомарный, история пишется пачкой, ошибка дозвона стирает лист и переселектит (наши хуки перенесены, замок SPEC 139 снят); сортировка и проверка ссылок — в `Initialize`; апстрим закрыл 157, 045, рукопожатие socks и FakeIP-половину 147; форки `wireguard-go` и `sing-tun` слиты первыми | I |
 | [169 — UPSTREAM_SYNC_1_14_6_PLUS_6](../../TASKS/169-UPSTREAM_SYNC_1_14_6_PLUS_6/SPEC.md) | v1.14.6 + 6 (18 коммитов): исправления потокового DNS, сброса сети, auto-redirect, naive; конфликты только в `go.mod`/`go.sum`, швы SPEC 168/139/047 слились без правок; форк `sing-tun` на `7247a83`; Go 1.26.11, `upstream.version` 1.14.6 | I |
+| [171 — UPSTREAM_SYNC_1_14_7](../../TASKS/171-UPSTREAM_SYNC_1_14_7/SPEC.md) | v1.14.7 (18 коммитов): асинхронный fallback REALITY, EDNS0 keepalive в DNS, снят перехват DNS по порту в TUN, метки auto-redirect `0x2023…`; апстрим убрал таймауты рукопожатия SOCKS/HTTP — SPEC 161 возвращён; форк `sing-tun` на `dcdf1d3` | I |
 
 Записи watchlist ссылаются на задачи других фич — это нормально: у задачи
 может быть две роли (что чинили и за чем следить).
