@@ -907,6 +907,7 @@ Wants=network-online.target
 ExecStart=/usr/local/bin/sing-box lxd --state-dir /var/lib/sing-box-lxd/state
 Restart=always
 RestartSec=2
+LimitNOFILE=1000000
 
 [Install]
 WantedBy=multi-user.target
@@ -957,6 +958,7 @@ start_service() {
     procd_open_instance
     procd_set_param command /root/sing-box lxd --state-dir /etc/sing-box-lxd/state
     procd_set_param respawn
+    procd_set_param limits nofile="1000000 1000000"
     procd_set_param stdout 1
     procd_set_param stderr 1
     procd_close_instance
@@ -975,6 +977,16 @@ wipe the installation.
 
 To build a separate VPN Wi-Fi over the daemon (Wi-Fi → bridge → tun → fail-closed
 firewall) — [openwrt-vpn-ssid.md](openwrt-vpn-ssid.md).
+
+**Open files limit.** The recipes give the service 1,000,000 descriptors
+(`limits nofile` under procd, `LimitNOFILE` under systemd). Without the line
+the service runs at the system default — 4096 on OpenWrt — and every TCP
+connection through the tun costs two sockets and usually a pipe. A service
+installed from an older recipe needs no edit: on Linux the daemon raises the
+limit to the same value itself at start and logs
+`lxd: open files limit raised from … to …`. A daemon that may not raise it
+(a user service) logs a warning with the limit it stays at. The current value
+is `fd.limit` in `GET /admin/host`.
 
 ### 8.4. Linux has no automatic install and no init-driven self-update
 

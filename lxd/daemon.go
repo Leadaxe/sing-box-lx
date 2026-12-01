@@ -95,6 +95,8 @@ func Run(ctx context.Context, options Options) error {
 	if service.RegistryFromContext(ctx) == nil {
 		return E.New("lxd: context without service registry")
 	}
+	// Before the core opens its first socket (SPEC 057).
+	raiseServiceNofile()
 
 	stateStore, err := newStore(options.StateDir)
 	if err != nil {

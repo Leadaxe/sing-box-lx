@@ -888,6 +888,7 @@ Wants=network-online.target
 ExecStart=/usr/local/bin/sing-box lxd --state-dir /var/lib/sing-box-lxd/state
 Restart=always
 RestartSec=2
+LimitNOFILE=1000000
 
 [Install]
 WantedBy=multi-user.target
@@ -938,6 +939,7 @@ start_service() {
     procd_open_instance
     procd_set_param command /root/sing-box lxd --state-dir /etc/sing-box-lxd/state
     procd_set_param respawn
+    procd_set_param limits nofile="1000000 1000000"
     procd_set_param stdout 1
     procd_set_param stderr 1
     procd_close_instance
@@ -955,6 +957,15 @@ chmod +x /etc/init.d/sing-box-lxd
 
 Как поднять поверх демона отдельный VPN-Wi-Fi (Wi-Fi → мост → tun → firewall с
 fail-closed) — [openwrt-vpn-ssid.ru.md](openwrt-vpn-ssid.ru.md).
+
+**Лимит открытых файлов.** Рецепты дают службе 1 000 000 дескрипторов
+(`limits nofile` в procd, `LimitNOFILE` в systemd). Без этой строки служба
+работает с системным значением — на OpenWrt это 4096, — а каждое TCP-соединение
+через tun занимает два сокета и обычно pipe. Службу, установленную по старому
+рецепту, править не обязательно: на Linux демон при старте сам поднимает лимит
+до того же значения и пишет в лог `lxd: open files limit raised from … to …`.
+Если поднять нельзя (пользовательская служба), в лог идёт предупреждение с
+лимитом, который остался. Текущее значение — `fd.limit` в `GET /admin/host`.
 
 ### 8.4. На Linux нет автоустановки и self-update через init
 
