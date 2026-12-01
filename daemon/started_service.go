@@ -1590,6 +1590,12 @@ func (s *StartedService) StartSTUNTest(
 	boxService := s.instance
 	s.serviceAccess.RUnlock()
 
+	// lx:begin SPEC 139 §3.5 — an empty tag goes through the router
+	if handled, lxErr := s.startSTUNTestLx(boxService, request, server); handled {
+		return lxErr
+	}
+	// lx:end SPEC 139
+
 	outbound, err := resolveOutbound(boxService, request.OutboundTag)
 	if err != nil {
 		return err

@@ -401,14 +401,23 @@ func (t *connectionTest) recordRouteError(ctx context.Context, destination M.Soc
 	if err == nil || t.routeSeen.Load() || t.tr.RouteRecorded() {
 		return
 	}
-	_, stage := lxtrace.Begin(ctx, stageRoute, destination.String())
-	stage.Attr("network", t.network)
-	if t.metadata.Inbound != "" {
-		stage.Attr("inbound", t.metadata.Inbound)
-	}
+	stage := beginRefusedRoute(ctx, destination, t.metadata)
 	t.attrFakeIPRoute(stage, destination)
 	stage.End(err)
 	t.routeSeen.Store(true)
+}
+
+// beginRefusedRoute opens the `route` stage of a connection the router refused
+// before lxtrace.Routed ran; the caller adds its own attributes and ends it
+// with the refusal. Shared by the connection test and the routed STUN test
+// (SPEC 139 §3.5).
+func beginRefusedRoute(ctx context.Context, destination M.Socksaddr, metadata adapter.InboundContext) *lxtrace.Stage {
+	_, stage := lxtrace.Begin(ctx, stageRoute, destination.String())
+	stage.Attr("network", metadata.Network)
+	if metadata.Inbound != "" {
+		stage.Attr("inbound", metadata.Inbound)
+	}
+	return stage
 }
 
 // waitRouteClosed gives the router's onClose a moment to land after the
