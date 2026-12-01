@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature). The RPC is a §3.6 bridge; the trace (`common/lxtrace` and its insertions) is lx logic isolated under CONSTITUTION §3.2–3.3, with its merge cost fixed in §10 |
-| Status | D (done) — release 1 on `lx` 2026-10-27, release 2 on `lx` 2026-10-28; see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); closed by the owner 2026-11-14. Addition 2026-11-29: response headers in the result (§3.3), owner's decision; on `lx`, checked live through WARP, shipped in `v1.14.4-lx.39`. Addition 2026-12-01: STUN test through the router (§3.5), owner's decision — on `lx`, checked by the owner on a router through the launcher (the request to `stun.rtc.yandex.net` went direct by the rule, stages shown), shipped in `v1.14.6-lx.42`. Addition 2026-12-01: network quality test through the router (§3.6), owner's decision — the section is written, not implemented; see [HISTORY.md](HISTORY.md) |
+| Status | D (done) — release 1 on `lx` 2026-10-27, release 2 on `lx` 2026-10-28; see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); closed by the owner 2026-11-14. Addition 2026-11-29: response headers in the result (§3.3), owner's decision; on `lx`, checked live through WARP, shipped in `v1.14.4-lx.39`. Addition 2026-12-01: STUN test through the router (§3.5), owner's decision — on `lx`, checked by the owner on a router through the launcher (the request to `stun.rtc.yandex.net` went direct by the rule, stages shown), shipped in `v1.14.6-lx.42`. Addition 2026-12-01: network quality test through the router (§3.6), approved by the owner, in progress; the same release unfolds a manual group on the `outboundTag` path (§4, criterion 22); see [HISTORY.md](HISTORY.md) |
 | Branch | `lx` |
 | Related | [#59](https://github.com/Leadaxe/sing-box-lx/issues/59) (request: DNS through the router and rule match — closed by this task) · [Leadaxe/LxBox#176](https://github.com/Leadaxe/LxBox/issues/176) ("Connection Check" screen) · [[SPECS/TASKS/058-GET_URL_VIA_OUTBOUND]] (HTTP probe through a node — the model for errors and body limits) · [[SPECS/TASKS/018-DNS_QUERY_STREAM]] · [[SPECS/TASKS/035-DNS_GROUP_OBSERVABILITY]] (DNS attribution and group probes) · [[SPECS/TASKS/017-CONNECTION_DETOUR_CHAIN]] · [[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]] (libbox return shape) |
 
@@ -318,8 +318,7 @@ when the test is routed.
 
 ### 3.6 Network quality test through the router
 
-> Written 2026-12-01 by the owner's decision; not implemented, not
-> shipped.
+> Approved by the owner 2026-12-01; not shipped.
 
 Upstream `StartNetworkQualityTest` with an empty `outboundTag` opens every
 connection on the default outbound (`route.final`) and bypasses the rules.
@@ -363,9 +362,12 @@ progress messages get new fields, and this test has no stages.
   tag". The packet pipe of §3.5 drops packets when its queue is full;
   under QUIC load that would understate the speed. The test does not
   fall back to `route.final`.
-- **Limits.** The whole test takes one of the 4 slots (§5.10) for its
-  run; with none free the final message is `error = "busy"`. With a tag
-  no slot is taken. No router in the service — `Unavailable`. The run
+- **Limits.** One network quality test through the router runs at a
+  time: two tests share the channel and understate each other's speed.
+  The test also takes one of the 4 test slots (§5.10) for its run. When
+  another quality test through the router is running or no slot is free,
+  the final message is `error = "busy"`. With a tag there are no limits,
+  as upstream. No router in the service — `Unavailable`. The run
   time is bounded by upstream `maxRuntimeSeconds` (20 s by default).
 - **Connection list and statistics.** The connections of the test are
   visible in the connection list under their inbound type (§5.8), and
@@ -402,7 +404,7 @@ without changing the protocol. A client renders an unknown kind as `kind` +
 | `route` | Route rule selection | destination, where the domain came from (`request` / `fakeip` / `reverse_mapping` / `sniff` / `none`), sniff result, non-final actions applied in order, rule (`route[i]` + description or `final`), action, outbound, rules that could not be evaluated and why |
 | `group` | Selection in a group | group type and mode, selected node; for per-connection selection — a marker and the slot |
 | `chain` | Unfolding of a `chain` | positions, resolved nodes |
-| `dial` | Connection through a node | tag, type, server address |
+| `dial` | Connection through a node | tag, type, server address; `via_group` — the groups the node was selected through. A manual group (selector) is unfolded to the selected node on both paths, through the router and through `outboundTag`: a `group` for each group of the chain, `dial` names the node |
 | `detour` | Handing the connection to a detour | detour tag, what was passed: domain or address |
 | `lookup` | Resolving the server address of a node or DNS server | domain, who resolves (`domain_resolver` / `default_domain_resolver` / `dns_rules` with the rule), server, answer |
 | `dns` | Query to a DNS server | tag, type, group path, group probes (as in 035), rcode; `connection=new` / `reused` (a pooled server connection); a reused one adds a child `connection` stage, `REUSED`, subject = server address, `reuse=pooled` (idle in the pool) / `joined` (dialed by a parallel query, e.g. A and AAAA of one lookup), `age` in seconds; under `fresh` `connection=new`, `pool=detached`; a cache hit is `REUSED` with `source=cache`, `ttl` (remaining) and `cache_age` in seconds |
@@ -640,8 +642,8 @@ cause of the failure.
 18. Network quality test, a `reject` rule for the description host: the
     final message carries the rule refusal in `error`.
 19. Network quality test: the rule counters of SPEC 167 do not change
-    from the test; the test takes one slot, a fifth simultaneous test
-    gets `busy`.
+    from the test; a second simultaneous quality test through the router
+    gets `busy`, a connection test next to a running quality test starts.
 20. Network quality test, `http3` with an empty tag: the final message is
     the error about unsupported HTTP/3 through the router, no connections
     leave; with a tag HTTP/3 works as upstream. Without `with_lx_command`
@@ -650,6 +652,11 @@ cause of the failure.
     through the router by a rule that leads to this node. The difference
     in download and upload speed is recorded in the report and in the
     release notes.
+22. Connection test with the `outboundTag` of a manual group (selector),
+    including one nested in another manual group: a `group` stage for
+    each group with the selected node, `dial` names the final node, its
+    type and `via_group`; the connection is opened through the group
+    itself.
 
 ## 9. Delivery in two releases
 

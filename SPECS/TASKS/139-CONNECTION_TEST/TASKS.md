@@ -125,7 +125,8 @@ release 2 is scoped from its field experience.
 ### Stage 15 — network quality test through the router (2026-12-01, §3.6)
 
 - [x] SPEC §3.6, criteria 17–21, HISTORY.md; owner's decisions: an empty tag of `StartNetworkQualityTest` goes through the router, no stages
-- [ ] The owner's approval of the section
+- [x] The owner's approval of the section (2026-12-01); the limit: one quality test through the router at a time
+- [ ] Unfolding of a manual group on the `outboundTag` path (§4, criterion 22), a test
 - [ ] Daemon: the lx file (a dialer through the router, every connection a probe, a test slot, the router's refusal reason in the connection error), the stub; one `// lx:` block in `StartNetworkQualityTest`
 - [ ] `http3` with an empty tag — an explicit error
 - [ ] Tests: criteria 17–20 (`-race`)

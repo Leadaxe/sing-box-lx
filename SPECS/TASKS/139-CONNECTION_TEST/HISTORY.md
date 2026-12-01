@@ -5,6 +5,18 @@
 How [SPEC 139](SPEC.md) changed and what was rejected. The current state is
 in SPEC.md.
 
+## 2026-12-01 — a manual group on the `outboundTag` path is unfolded to the node
+
+**Before.** A connection test with the tag of a manual group wrote the
+`dial` stage with the tag of the group itself and the type `selector`,
+with no `group` stage: the client could not see which node the test went
+through. The path through the router unfolded the selection. The defect
+was found by the clients (L×Box 779, launcher SPEC 200).
+
+**Now (owner, 2026-12-01).** Both paths write the same: a `group` for each
+manual group of the chain, `dial` with the final node and `via_group` (§4,
+criterion 22). The connection is still opened through the group itself.
+
 ## 2026-12-01 — the network quality test goes through the router
 
 **Before.** §3.5 left `StartNetworkQualityTest` with the upstream meaning
@@ -18,8 +30,8 @@ test in L×Box and the launcher, and its "routing rules" item has to show
 the path of real traffic.
 
 **Decision (owner, 2026-12-01).** An empty tag goes through the router
-(§3.6). The test has no stages (owner, 2026-12-01); the whole test takes
-one test slot.
+(§3.6). The test has no stages; one quality test through the router runs
+at a time (owner, 2026-12-01).
 
 **Rejected.**
 - Stages in this test (of the first connection to each destination, or

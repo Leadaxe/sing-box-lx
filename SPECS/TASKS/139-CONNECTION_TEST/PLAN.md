@@ -250,7 +250,12 @@ submodule.
   reason, and it lands in the upstream error text of the test.
 - **HTTP/3.** `request.Http3` with an empty tag is an error before the
   slot and before the first connection.
-- **Limits.** One `connectionTestSlots` slot for the whole run.
+- **Limits.** Its own slot for one quality test and one
+  `connectionTestSlots` slot for the whole run; both are taken without
+  waiting.
+- **Manual group by tag (§4).** Before `dial`, `runViaNode` writes a
+  `group` for each selector of the chain and names the final node with
+  `via_group` in `dial`; the dial goes through `t.detour`, as before.
 
 ## Upstream touch zone
 
