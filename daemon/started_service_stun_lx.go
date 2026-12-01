@@ -32,6 +32,13 @@ import (
 // (SPEC 139 §3.5, §5.8).
 const stunTestInboundType = "lx-stun-test"
 
+// stunTestMaxRuntime is a safety cap, not a test timeout: upstream's STUN test
+// has none, and its NAT type detection reads a missing reply as an answer
+// (two failed round trips of 7×RTO each, RTO = 3×latency). A cap near the
+// connection test's 15 s would cut a slow path short and report a stricter
+// NAT type than the real one.
+const stunTestMaxRuntime = 2 * time.Minute
+
 // startSTUNTestLx handles StartSTUNTest when the request goes through the
 // router; handled is false when the upstream path should run (a tag is set).
 func (s *StartedService) startSTUNTestLx(instance *Instance, request *STUNTestRequest, stream grpc.ServerStreamingServer[STUNTestProgress]) (bool, error) {
@@ -97,7 +104,7 @@ type stunTest struct {
 
 func (t *stunTest) run(server string) error {
 	streamCtx := t.stream.Context()
-	timeoutCtx, cancelTimeout := context.WithTimeout(streamCtx, connectionTestDefaultTimeout)
+	timeoutCtx, cancelTimeout := context.WithTimeout(streamCtx, stunTestMaxRuntime)
 	defer cancelTimeout()
 	ctx, cancel := context.WithCancel(timeoutCtx)
 	defer cancel()
@@ -189,9 +196,13 @@ func (t *stunTest) run(server string) error {
 
 // waitRoute waits for the outcome of the path: the router closing the
 // connection (a refusal) or the end of the first-hop dial. A failed dial is
-// followed by the router's onClose, which carries the error.
+// followed by the router's onClose, which carries the error. The wait is
+// bounded by the connection test's default timeout, not by the safety cap.
 func (t *stunTest) waitRoute(ctx context.Context) {
+	limit := time.NewTimer(connectionTestDefaultTimeout)
+	defer limit.Stop()
 	select {
+	case <-limit.C: // a dial that still hangs: the STUN error stands
 	case <-t.routeDone:
 	case <-t.dialDone:
 		if t.dialOK.Load() {

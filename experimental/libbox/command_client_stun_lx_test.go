@@ -8,7 +8,7 @@ import (
 
 // lx: SPEC 139 §3.5 — the stages handler: a stage message goes to OnStage
 // only (its progress fields are a repeat), progress to OnProgress, the final
-// message to OnResult with the lx fields, a failure to OnError.
+// message to OnResult with the lx fields, a failed test included.
 
 type recordingSTUNStagesHandler struct {
 	progress []*STUNTestProgress
@@ -52,7 +52,7 @@ func TestDeliverSTUNTestStagesEvent_LX(t *testing.T) {
 
 	failed := &recordingSTUNStagesHandler{}
 	deliverSTUNTestStagesEvent(&daemon.STUNTestProgress{IsFinal: true, Routed: true, Error: "rejected", RootCause: 1}, failed)
-	if len(failed.errors) != 1 || failed.errors[0] != "rejected" || len(failed.results) != 0 {
-		t.Fatalf("a failure must go to OnError: %+v", failed)
+	if len(failed.errors) != 0 || len(failed.results) != 1 || failed.results[0].Error != "rejected" || failed.results[0].RootCause != 1 || !failed.results[0].Routed {
+		t.Fatalf("a failed test must go to OnResult with Error and RootCause: %+v", failed)
 	}
 }

@@ -11,7 +11,8 @@ import (
 // routed test (SPEC 139 §3.5): with an empty outboundTag the test goes through
 // the router and every stage goes to OnStage; with a tag it runs directly on
 // that outbound, as upstream, with no stages. A failure of the test arrives in
-// OnError, as in StartSTUNTest. Cancelling the session is silent.
+// OnResult (Error, RootCause); OnError is a transport failure of the stream.
+// Cancelling the session is silent.
 func (c *CommandClient) StartSTUNTestWithStages(server string, outboundTag string, handler STUNTestStagesHandler) (*STUNTestSession, error) {
 	client, parentCtx, err := c.getClientForCall()
 	if err != nil {
@@ -77,16 +78,13 @@ func deliverSTUNTestStagesEvent(event *daemon.STUNTestProgress, handler STUNTest
 		handler.OnProgress(stunTestProgressFromGRPC(event))
 		return
 	}
-	if event.Error != "" {
-		handler.OnError(event.Error)
-		return
-	}
 	handler.OnResult(&STUNTestStagesResult{
 		ExternalAddr:     event.ExternalAddr,
 		LatencyMs:        event.LatencyMs,
 		NATMapping:       event.NatMapping,
 		NATFiltering:     event.NatFiltering,
 		NATTypeSupported: event.NatTypeSupported,
+		Error:            event.Error,
 		Routed:           event.Routed,
 		RootCause:        int32(event.RootCause),
 		StagesTruncated:  event.StagesTruncated,
