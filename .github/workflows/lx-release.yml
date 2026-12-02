@@ -322,9 +322,11 @@ jobs:
           if grep -q with_naive_outbound "$RUNNER_TEMP/legacy-version.txt"; then exit 1; fi
           echo '{"dns":{"servers":[{"type":"local","tag":"local"}]},"inbounds":[{"type":"mixed","tag":"in","listen":"127.0.0.1","listen_port":2080}],"outbounds":[{"type":"vless","tag":"proxy","server":"example.com","server_port":443,"uuid":"00000000-0000-0000-0000-000000000000","tls":{"enabled":true,"utls":{"enabled":true,"fingerprint":"chrome"}}},{"type":"direct","tag":"direct"}],"route":{"final":"proxy","default_domain_resolver":"local"}}' > "$RUNNER_TEMP/legacy-check.json"
           ./dist-legacy/sing-box check -c "$RUNNER_TEMP/legacy-check.json"
-          # The platform card names the legacy asset, so `lxd update` and the
-          # launcher fetch this build again, not the regular macOS 13 archive.
-          strings dist-legacy/sing-box | grep -qx 'darwin-amd64-legacy-macos-10.13'
+          # The platform card names the legacy asset, so the launcher fetches
+          # this build again, not the regular macOS 13 archive. Read it from
+          # `version`: `strings | grep -q` under pipefail fails on a match
+          # (grep leaves early, strings dies of SIGPIPE).
+          grep -qx 'Platform: darwin-amd64-legacy-macos-10.13' "$RUNNER_TEMP/legacy-version.txt"
 
       - name: Package legacy
         if: matrix.arch == 'amd64'
