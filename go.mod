@@ -227,8 +227,9 @@ replace github.com/sagernet/wireguard-go => ./submodules/wireguard-go
 // a95f1ae), with a single-file patch: system-stack acceptLoop self-heal — on an
 // unexpected Accept error the listener is logged (errno names the killer) and
 // recreated instead of the loop silently dying forever (every new TCP → instant
-// RST until a VPN restart; LxBox §047). Local-path replace, same scheme as
-// wireguard-go.
+// RST until a VPN restart; LxBox §047). Also (SPECS/TASKS/173): auto-redirect puts the rp_filter
+// values it zeroed back on close (redirect_rpfilter_linux.go). Local-path
+// replace, same scheme as wireguard-go.
 replace github.com/sagernet/sing-tun => ./submodules/sing-tun
 
 // lx:end singtun-selfheal
