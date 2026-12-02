@@ -32,7 +32,8 @@
 |---|---|---|
 | Windows x64 / ARM64 | `windows-amd64.zip`, `windows-arm64.zip` | `libcronet.dll` из архива держите рядом с `sing-box.exe` — его загружает outbound `naive` |
 | Windows 7, 32 бита | `windows-386-legacy-windows-7.zip` | без `naive` и `lxd` |
-| macOS, Intel / Apple silicon | `darwin-amd64.tar.gz`, `darwin-arm64.tar.gz` | |
+| macOS 13 и новее, Intel / Apple silicon | `darwin-amd64.tar.gz`, `darwin-arm64.tar.gz` | |
+| macOS 10.13–12, Intel | `darwin-amd64-legacy-macos-10.13.tar.gz` | без `naive` |
 | Linux и роутеры: OpenWrt, Keenetic, AsusWRT Merlin | `linux-amd64`, `linux-arm64`, `linux-armv7`, `linux-mipsle-softfloat`, `linux-386`, `linux-riscv64` | статические musl-сборки, glibc не нужен |
 | Роутеры на big-endian MIPS (OpenWrt `mips_24kc`) | `linux-mips-softfloat` | без `naive` |
 | Роутеры с маленьким flash-оверлеем | `linux-arm64.upx`, `linux-mipsle-softfloat.upx` | 17 МБ на flash вместо 75–90 МБ; бинарь распаковывается в память при каждом старте |

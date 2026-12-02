@@ -262,6 +262,76 @@ jobs:
           cp LICENSE LICENSING.md README.md "stage/$NAME/" 2>/dev/null || true
           tar -C stage -czf "dist/$NAME.tar.gz" "$NAME"
 
+      # Legacy build for Intel Macs on macOS 10.13–12 — upstream's
+      # `legacy_osx` leg (build.yml build_darwin): upstream's patched Go
+      # (.github/setup_go_for_macos1013.sh), MACOSX_DEPLOYMENT_TARGET=10.13,
+      # no naive (libcronet.a needs macOS 13). It rides the amd64 leg as extra
+      # steps instead of a third matrix leg: a macOS runner is the scarce
+      # resource here, and `release` waits for every leg. SPEC 004.
+      - name: Cache Go for macOS 10.13
+        if: matrix.arch == 'amd64'
+        id: cache-go-osx
+        uses: actions/cache@v5
+        with:
+          path: ~/go/go_osx
+          key: go_osx_${{ hashFiles('.github/setup_go_for_macos1013.sh') }}
+      - name: Setup Go for macOS 10.13
+        if: matrix.arch == 'amd64' && steps.cache-go-osx.outputs.cache-hit != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash .github/setup_go_for_macos1013.sh
+
+      - name: Build legacy (macOS 10.13, no naive)
+        if: matrix.arch == 'amd64'
+        env:
+          CGO_ENABLED: "1"
+          GOOS: darwin
+          GOARCH: amd64
+          GOTOOLCHAIN: local
+          MACOSX_DEPLOYMENT_TARGET: "10.13"
+          # The target also goes into the cgo flags: MACOSX_DEPLOYMENT_TARGET is
+          # not part of Go's build cache key, so without them this build would
+          # reuse the cgo objects the step above compiled for 13.0.
+          CGO_CFLAGS: "-g -O2 -mmacosx-version-min=10.13"
+          CGO_LDFLAGS: "-g -O2 -mmacosx-version-min=10.13"
+        run: |
+          set -xeuo pipefail
+          export GOROOT="$HOME/go/go_osx"
+          export PATH="$GOROOT/bin:$PATH"
+          go version
+          # Upstream's script pins its own Go version; it has to be the
+          # toolchain of go.version, or the legacy binary drifts from the rest.
+          test "$(go env GOVERSION)" = "$(tr -d '[:space:]' < go.version)"
+          TAGS="$(make -f Makefile.lx -s lx-print-tags)"
+          TAGS="${TAGS/with_purego,/}"
+          TAGS="${TAGS/with_naive_outbound,/}"
+          mkdir -p dist-legacy
+          go build -v -trimpath -tags "$TAGS" \
+            -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=${{ steps.ver.outputs.version }}' -checklinkname=0 -s -w -buildid=" \
+            -o dist-legacy/sing-box ./cmd/sing-box
+
+      - name: Verify legacy (minos 10.13, no naive, binary runs)
+        if: matrix.arch == 'amd64'
+        run: |
+          set -xeuo pipefail
+          file dist-legacy/sing-box
+          MINOS="$(otool -l dist-legacy/sing-box | awk '/LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX/{f=1} f && ($1=="minos" || $1=="version"){print $2; exit}')"
+          echo "minos=$MINOS"
+          test "$MINOS" = "10.13"
+          ./dist-legacy/sing-box version | tee "$RUNNER_TEMP/legacy-version.txt"
+          if grep -q with_naive_outbound "$RUNNER_TEMP/legacy-version.txt"; then exit 1; fi
+          echo '{"dns":{"servers":[{"type":"local","tag":"local"}]},"inbounds":[{"type":"mixed","tag":"in","listen":"127.0.0.1","listen_port":2080}],"outbounds":[{"type":"vless","tag":"proxy","server":"example.com","server_port":443,"uuid":"00000000-0000-0000-0000-000000000000","tls":{"enabled":true,"utls":{"enabled":true,"fingerprint":"chrome"}}},{"type":"direct","tag":"direct"}],"route":{"final":"proxy","default_domain_resolver":"local"}}' > "$RUNNER_TEMP/legacy-check.json"
+          ./dist-legacy/sing-box check -c "$RUNNER_TEMP/legacy-check.json"
+
+      - name: Package legacy
+        if: matrix.arch == 'amd64'
+        run: |
+          NAME="sing-box-${{ steps.ver.outputs.version }}-darwin-amd64-legacy-macos-10.13"
+          mkdir -p "stage/$NAME"
+          cp dist-legacy/sing-box "stage/$NAME/"
+          cp LICENSE LICENSING.md README.md "stage/$NAME/" 2>/dev/null || true
+          tar -C stage -czf "dist/$NAME.tar.gz" "$NAME"
+
       - uses: actions/upload-artifact@v6
         with:
           name: dist-darwin-${{ matrix.arch }}
@@ -649,7 +719,7 @@ jobs:
           <details>
           <summary><b>📦 Binaries / Сборки</b></summary>
 
-          Drop-in \`sing-box\` for **darwin / windows** × {amd64, arm64}, plus a **Windows 7 (32-bit)** legacy build (\`sing-box-${VERSION}-windows-386-legacy-windows-7.zip\` — built with a Win7-patched Go; without naive/cronet, which has no windows/386 target).
+          Drop-in \`sing-box\` for **darwin / windows** × {amd64, arm64}, plus a **Windows 7 (32-bit)** legacy build (\`sing-box-${VERSION}-windows-386-legacy-windows-7.zip\` — built with a Win7-patched Go; without naive/cronet, which has no windows/386 target). For Intel Macs on **macOS 10.13–12**: \`sing-box-${VERSION}-darwin-amd64-legacy-macos-10.13.tar.gz\` — built with upstream's patched Go, without naive (the regular darwin archives need macOS 13).
 
           Windows archives include \`libcronet.dll\` — keep it next to \`sing-box.exe\`, the \`naive\` outbound loads it from there. The darwin binaries are built with CGO on a macOS runner: \`libcronet.a\` is linked statically, so NaïveProxy works with nothing extra to install (tag set drops \`with_purego\` there).
 

@@ -32,7 +32,8 @@ Binaries are on **[GitHub Releases](https://github.com/Leadaxe/sing-box-lx/relea
 |---|---|---|
 | Windows x64 / ARM64 | `windows-amd64.zip`, `windows-arm64.zip` | keep `libcronet.dll` from the archive next to `sing-box.exe` — the `naive` outbound loads it |
 | Windows 7, 32-bit | `windows-386-legacy-windows-7.zip` | without `naive` and `lxd` |
-| macOS, Intel / Apple silicon | `darwin-amd64.tar.gz`, `darwin-arm64.tar.gz` | |
+| macOS 13 and later, Intel / Apple silicon | `darwin-amd64.tar.gz`, `darwin-arm64.tar.gz` | |
+| macOS 10.13–12, Intel | `darwin-amd64-legacy-macos-10.13.tar.gz` | without `naive` |
 | Linux and routers: OpenWrt, Keenetic, AsusWRT Merlin | `linux-amd64`, `linux-arm64`, `linux-armv7`, `linux-mipsle-softfloat`, `linux-386`, `linux-riscv64` | static musl builds, no glibc needed |
 | Big-endian MIPS routers (OpenWrt `mips_24kc`) | `linux-mips-softfloat` | without `naive` |
 | Routers with a small flash overlay | `linux-arm64.upx`, `linux-mipsle-softfloat.upx` | 17 MB on flash instead of 75–90 MB; the binary unpacks into RAM at every start |
