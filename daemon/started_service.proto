@@ -82,6 +82,9 @@ service StartedService {
   rpc SetImpair(SetImpairRequest) returns (ImpairStatus) {}
   rpc ScheduleImpair(ScheduleImpairRequest) returns (ImpairStatus) {}
   rpc GetImpairStatus(ImpairStatusRequest) returns (ImpairStatus) {}
+  // Clears the DNS cache of the running instance, as Clash API
+  // /cache/dns/flush does (SPEC 172).
+  rpc ClearDNSCache(google.protobuf.Empty) returns (google.protobuf.Empty) {}
 
   // lx:end lx_command
 }
