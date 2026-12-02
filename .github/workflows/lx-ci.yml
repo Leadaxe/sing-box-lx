@@ -208,6 +208,14 @@ jobs:
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain,with_trusttunnel" \
             -run 'SniffGuard|ApplyLXOptions' .
 
+      # SPEC 174: the rule-set viewer reads sing's domain set through a
+      # mirror of its layout; TestLXDomainSetMirror is the guard that a sing
+      # bump did not move the fields. The libbox export only has to build.
+      - name: go test (rule-set inspection, race)
+        run: |
+          go test -race -count=1 ./common/srs/
+          go build -ldflags "-checklinkname=0" -tags "${BASE_TAGS},with_lx_command" ./experimental/libbox/
+
       # WireGuard endpoint (transport + protocol), the router's lx mechanisms
       # (idle-suspend tick, shutdown quiesce, reference manager) and the
       # lx-test/startclose stands over a live box. Upstream's test.yml runs
