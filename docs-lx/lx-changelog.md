@@ -28,6 +28,14 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### v1.14.7-lx.45
+
+Стабильный релиз поверх `v1.14.7-lx.44`, без rc: две небольшие правки. База та же — sing-box `v1.14.7`. Пользовательские ноты — [`releases/v1.14.7-lx.45.md`](releases/v1.14.7-lx.45.md).
+
+- 🆕 **`ClearDNSCache` в командном API** ([SPEC 172](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.md), [singbox-launcher#158](https://github.com/Leadaxe/singbox-launcher/issues/158)). В режиме демона лаунчер убирает `clash_api`, и очистить DNS-кэш было нечем. RPC в блоке `lx_command` вызывает `ClearCache()` DNS-роутера, как Clash API `/cache/dns/flush`; FakeIP не трогает; системный кэш ОС сбрасывается только при TUN-inbound. libbox `CommandClient.ClearDNSCache()`, CLI `sing-box api dns clear-cache`. `started_service.proto` изменился: лаунчеру нужен ресинк `daemonpb`.
+- 🔧 **Таргет macOS у darwin-бинарей — 13.0** ([SPEC 004](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/004-BUILD_CI_RELEASE/SPEC.md)). Нога `build_darwin` задаёт `MACOSX_DEPLOYMENT_TARGET=13.0`; раньше clang брал таргет из SDK раннера (`minos 26.0`). 13.0 — порог статической `libcronet.a`. Verify-шаг сверяет `minos` через `otool`.
+- 🧪 Проверено: тесты `daemon` и `libbox` с тегом и без, CLI против локального ядра, dry run релизной матрицы: `darwin/amd64` в CI с `minos 13.0`; нога `darwin/arm64` пять раз отменилась без раннера macOS, поэтому arm64 собран локально той же командой — `minos 13.0`, бинарь запускается. Не прогонялось: лаунчер и L×Box с новым вызовом; запуск бинарей на macOS 13–15.
+
 #### v1.14.7-lx.44
 
 Стабильный релиз, сводит `v1.14.6-lx.44-rc.1` (не публиковался) и `v1.14.7-lx.44-rc.2`. База — sing-box `v1.14.7`, дрейф от `upstream/stable` 0. Кода сверх rc.2 нет: после его тега в ветке только документы. Пользовательские ноты — [`releases/v1.14.7-lx.44.md`](releases/v1.14.7-lx.44.md).
