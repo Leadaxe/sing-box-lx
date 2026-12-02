@@ -62,6 +62,7 @@
 
 - **Механизм извлечения — из lib-модуля, запиненного в go.mod**, а не upstream-ный `build-naive extract-lib`: `go mod download -json github.com/sagernet/cronet-go/lib/windows_<arch>@$(go list -m -f '{{.Version}}' …)` → `cp libcronet.dll`. Даёт ровно ту пару «purego-биндинги ↔ библиотека», которую резолвит go.mod, с верификацией go.sum, без клона cronet-go. (`extract-lib` резолвит *latest* коммит ветки `go` cronet-go — version-skew против биндингов — и требует клон + `GOSUMDB=off`; от `.github/CRONET_GO_VERSION` наш механизм не зависит, дрейф этого файла безвреден.)
 - Тот же контракт в on-demand `lx-build.yml` job `binary` (linux/amd64 glibc purego): артефакт несёт `libcronet.so` рядом с бинарём.
+- **Минимальная версия macOS — 13.0.** Нога `build_darwin` задаёт `MACOSX_DEPLOYMENT_TARGET=13.0`. Без переменной clang брал таргет из SDK раннера, и бинарь получал `minos` по версии SDK (26.0 в lx.44). 13.0 — порог статической `libcronet.a`: все её объектные файлы собраны под 13.0, ниже таргет ставить нельзя. Порог двигается вместе с бампом `cronet-go`: проверять `otool -l libcronet.a`. Verify-шаг сверяет `minos` бинаря через `otool`.
 - Verify-шаг `build_darwin` гоняет `sing-box check` с naive-конфигом на раннере (arm64 нативно, amd64 через Rosetta) — это ровно та точка (`box.New` → конструктор naive-outbound), где purego-сборка без библиотеки падала.
 
 ## 3. Критерии приёмки

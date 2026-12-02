@@ -219,6 +219,11 @@ jobs:
           CGO_ENABLED: "1"
           GOOS: darwin
           GOARCH: ${{ matrix.arch }}
+          # Without it clang takes the target from the runner's SDK and the
+          # binary is stamped minos = SDK major (26.0 in lx.44). 13.0 is the
+          # floor of the static libcronet.a (every object is built for 13.0);
+          # bump it together with cronet-go when that floor moves. SPEC 004.
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
         run: |
           set -xeuo pipefail
           # LX_TAGS is the single source of truth (Makefile.lx). Drop the purego
@@ -236,6 +241,11 @@ jobs:
         run: |
           set -xeuo pipefail
           file dist/sing-box
+          # The deployment target reached the linker: minos is 13.0, not the
+          # SDK version of the runner.
+          MINOS="$(otool -l dist/sing-box | awk '/LC_BUILD_VERSION/{f=1} f && $1=="minos"{print $2; exit}')"
+          echo "minos=$MINOS"
+          test "$MINOS" = "13.0"
           # arm64 runs natively on the arm64 runner; amd64 needs Rosetta —
           # present on GitHub macOS runners, so verify both the same way:
           # `check` instantiates box.New, which constructs the naive outbound

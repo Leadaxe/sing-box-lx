@@ -23,3 +23,12 @@
 ## `with_tailscale` включён для desktop и роутеров (2026-09-04, v1.14.0-lx.31)
 
 Владелец решил включить `with_tailscale` в desktop- и роутерные бинари (AAR — нет). До этого тег был снят как «нет tailscale-endpoint'ов у VPN-клиента». Проверка перед решением: сборка `CGO_ENABLED=0` поверх `LX_TAGS` на darwin/arm64, windows/amd64, linux/arm64, linux/armv7, linux/mipsle softfloat, linux/mips softfloat — все зелёные против наших сабмодулей wireguard-go/sing-tun/gvisor (sagernet/tailscale тянет sagernet/wireguard-go, `replace` на форк с AWG-графтом конфликта не дал); живой старт endpoint'а на darwin — tsnet поднимает state-каталог, резолвит `controlplane.tailscale.com`, уходит в login. Musl+CGO вариант (linux с naive) локально не гонялся — его подтверждает первый прогон `lx-release.yml`. Цена — размер: darwin/arm64 49.8 → 63.2 МБ, mips softfloat 56.2 → 72.2 МБ. `ts_omit_*`-теги (как в upstream `build_libbox` для мобилок) НЕ применены: upstream desktop-набор их не использует, комбинация не проверена. Правки: `Makefile.lx` (LX_TAGS + комментарий), `lx-ci.yml` BASE_TAGS, блок фич в нотах `lx-release.yml`, README EN/RU, SPEC.md §LX_TAGS.
+
+## Таргет macOS у darwin-бинарей — 13.0 (2026-12-02)
+
+**Было.** Нога `build_darwin` не задавала `MACOSX_DEPLOYMENT_TARGET`, апстрим для обычной сборки тоже. Clang брал таргет из SDK раннера: `otool -l` у lx.15, lx.39, lx.41 и lx.44 показывает `minos 26.0`, `sdk 26.5`. Запускается ли такой бинарь на macOS 13–15, не проверялось.
+
+**Решение (2026-12-02, состав утвердил AI PM по поручению владельца).** `MACOSX_DEPLOYMENT_TARGET=13.0` и проверка `minos` в Verify-шаге.
+
+**Отвергнуто.** Таргет 11.0, как просили сначала: `libcronet.a` (Chromium 154) собрана под `minos 13.0`, все 2784 объектных файла; бинарь обещал бы macOS 11, которого naive-часть не выдержит. Путь к 11.0 — darwin-сборка без naive, это отдельное решение.
+
