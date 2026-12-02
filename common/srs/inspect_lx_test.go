@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"testing"
@@ -364,7 +365,8 @@ func TestLXInspectMalformed(t *testing.T) {
 
 // LX_INSPECT_FILES is a list of real rule-set files, separated by the path
 // list separator. For each: the counters and the kept values against Read
-// with recovery, and the heap of the viewer against the heap of a plain load.
+// with recovery, and the heap of the viewer against the heap of a plain load
+// and of a full decompile.
 func TestLXInspectRealFiles(t *testing.T) {
 	paths := os.Getenv("LX_INSPECT_FILES")
 	if paths == "" {
@@ -396,13 +398,14 @@ func TestLXInspectRealFiles(t *testing.T) {
 			}
 			t.Logf("file %d bytes, output %d bytes, counts %v, verdict %s", len(content), len(raw), output.Counts, output.Verdict)
 			t.Logf("heap peak over the file itself: plain load %.1f MB, inspect %.1f MB", float64(loadPeak)/1e6, float64(inspectPeak)/1e6)
-			if os.Getenv("LX_INSPECT_SKIP_DUMP") != "" {
-				return
-			}
-			recovered, err := Read(bytes.NewReader(content), true)
-			if err != nil {
-				t.Fatal(err)
-			}
+			var recovered option.PlainRuleSetCompat
+			dumpPeak := lxHeapPeak(func() {
+				recovered, err = Read(bytes.NewReader(content), true)
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
+			t.Logf("heap peak of a full decompile (Dump): %.1f MB", float64(dumpPeak)/1e6)
 			want := make(map[string]int)
 			lxCountRecovered(recovered.Options.Rules, want)
 			if !reflect.DeepEqual(output.Counts, want) {
@@ -455,9 +458,11 @@ func lxCountRecovered(rules []option.HeadlessRule, counts map[string]int) {
 	}
 }
 
-// lxHeapPeak samples the live heap while the function runs and returns the
-// highest value over the level before it.
+// lxHeapPeak samples the heap while the function runs and returns the highest
+// value over the level before it. The collector is set to run often, so that
+// garbage waiting for a collection adds little to the figure.
 func lxHeapPeak(run func()) uint64 {
+	defer debug.SetGCPercent(debug.SetGCPercent(5))
 	runtime.GC()
 	var before runtime.MemStats
 	runtime.ReadMemStats(&before)
@@ -487,4 +492,3 @@ func lxHeapPeak(run func()) uint64 {
 	}
 	return peak - before.HeapAlloc
 }
-
