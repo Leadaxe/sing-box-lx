@@ -28,6 +28,13 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### v1.14.7-lx.46
+
+Стабильный релиз поверх `v1.14.7-lx.45`, без rc: правка только в релизном workflow, код ядра тот же. База — sing-box `v1.14.7`. Пользовательские ноты — [`releases/v1.14.7-lx.46.md`](releases/v1.14.7-lx.46.md).
+
+- 🆕 **Legacy darwin build без naive** ([SPEC 004](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/004-BUILD_CI_RELEASE/SPEC.md)). Новый ассет `sing-box-<ver>-darwin-amd64-legacy-macos-10.13.tar.gz` для Intel-маков на macOS 10.13–12, как `legacy_osx` апстрима: патченый Go 1.26.11 (`.github/setup_go_for_macos1013.sh`), `MACOSX_DEPLOYMENT_TARGET=10.13`, `LX_TAGS` минус `with_naive_outbound` и `with_purego`. Других модулей снимать не пришлось. Собирается дополнительными шагами ноги `build_darwin` amd64. arm64 legacy нет.
+- 🧪 Проверено: dry run релизной матрицы (run 46935049675) зелёный целиком; в ноге darwin/amd64 legacy-шаги дали `minos=10.13` и теги без naive, обычная сборка той же ноги — `minos=13.0`. Архив из dry run скачан: `otool` показывает `LC_VERSION_MIN_MACOSX 10.13`, бинарь запускается на macOS 26 (Rosetta) и проходит `check` на конфиге с vless+uTLS. Не прогонялось: запуск на настоящей macOS 10.13–12.
+
 #### v1.14.7-lx.45
 
 Стабильный релиз поверх `v1.14.7-lx.44`, без rc: две небольшие правки. База та же — sing-box `v1.14.7`. Пользовательские ноты — [`releases/v1.14.7-lx.45.md`](releases/v1.14.7-lx.45.md).
