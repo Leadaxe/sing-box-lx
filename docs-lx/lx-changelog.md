@@ -28,6 +28,18 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### v1.14.7-lx.44
+
+Стабильный релиз, сводит `v1.14.6-lx.44-rc.1` (не публиковался) и `v1.14.7-lx.44-rc.2`. База — sing-box `v1.14.7`, дрейф от `upstream/stable` 0. Кода сверх rc.2 нет: после его тега в ветке только документы. Пользовательские ноты — [`releases/v1.14.7-lx.44.md`](releases/v1.14.7-lx.44.md).
+
+- 🔧 **Синк с апстримом `v1.14.7`** ([SPEC 171](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/171-UPSTREAM_SYNC_1_14_7/SPEC.md)), 18 коммитов; состав — в секции rc.2.
+- 🔧 **Тест скорости с пустым тегом идёт по правилам маршрутизации** ([SPEC 139](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/139-CONNECTION_TEST/SPEC.ru.md) §3.6). Один такой тест одновременно; `http3` с пустым тегом — ошибка. RPM по правилам на 21–38 % ниже, чем с тегом узла: ограничение принято владельцем 2026-12-01, два значения между собой не сравниваются.
+- 🔧 **Служба `lxd` поднимает лимит открытых файлов до 1 000 000** ([SPEC 057](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/057-LXD_MTLS_SERVICE/SPEC.md)).
+- 🐛 **TCP через TUN восстанавливается после исчерпания дескрипторов** ([SPEC 040](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md)), форк `sing-tun`.
+- 🐛 **SOCKS и HTTP-узел не висят на молчащем прокси**: ограничение рукопожатия 15 с снова наше ([SPEC 161](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md)); HTTP-узел отличает отказ назначения от отказа узла ([SPEC 138](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/SPEC.md)).
+- 🐛 **Проверка соединения через ручную группу называет узел** (SPEC 139 §4).
+- 🧪 Проверено: тесты пакетов, `go vet` на трёх ОС, dry run релизной матрицы, `auto_redirect` и замер теста скорости на NanoPi, AAR на эмуляторе Android (SPEC 171 §10–12). Не прогонялось: физическое Android-устройство; исчерпание дескрипторов на устройстве; тест скорости по правилам и ручная группа из интерфейса лаунчера и L×Box; тест скорости на канале быстрее ~90 Мбит/с.
+
 #### v1.14.7-lx.44-rc.2
 
 Пререлиз на новой базе: sing-box `v1.14.7` ([SPEC 171](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/171-UPSTREAM_SYNC_1_14_7/SPEC.md)). Пререлиз `v1.14.6-lx.44-rc.1` не публиковался (darwin-arm64 не получил раннер macOS), поэтому его четыре правки впервые выходят здесь — тест скорости по правилам, узел ручной группы в проверке соединения, TCP через TUN после исчерпания дескрипторов, лимит дескрипторов `lxd`; описание — в секции rc.1 ниже. Сверх них — синк и возврат ограничения рукопожатия SOCKS и HTTP.

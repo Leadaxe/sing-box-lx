@@ -33,6 +33,12 @@ the path of real traffic.
 (§3.6). The test has no stages; one quality test through the router runs
 at a time (owner, 2026-12-01).
 
+**Accepted limitation (owner, 2026-12-01).** RPM through the router is
+21–38 % lower than with a tag (§3.6, Accuracy) and stays that way: an
+application behind the TUN gets its TCP connection at once as well, and
+the node setup lands in its TLS time. The two RPM values are not compared
+with each other.
+
 **Rejected.**
 - Stages in this test (of the first connection to each destination, or
   of all): there are dozens of connections, their path is almost always
