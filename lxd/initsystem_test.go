@@ -103,3 +103,13 @@ func TestReleasePlatform(t *testing.T) {
 		}
 	}
 }
+
+// The legacy darwin/amd64 leg links its asset name in (SPEC 004): goos/goarch
+// alone would name the regular archive.
+func TestReleasePlatformOverride(t *testing.T) {
+	releasePlatformOverride = "darwin-amd64-legacy-macos-10.13"
+	t.Cleanup(func() { releasePlatformOverride = "" })
+	if got := releasePlatform("darwin", "amd64", nil); got != "darwin-amd64-legacy-macos-10.13" {
+		t.Fatalf("releasePlatform with override = %q", got)
+	}
+}

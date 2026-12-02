@@ -63,7 +63,7 @@
 |------|----------|
 | `goos` | `runtime.GOOS` |
 | `goarch` | `runtime.GOARCH` |
-| `platform` | суффикс релизного ассета `lx-release.yml` для платформы бинаря: `<goos>-<goarch>`; для `arm` — `<goos>-armv<GOARM>` (`linux-armv7`); для `mips`/`mipsle` (`mips64`/`mips64le`) — `-<GOMIPS>` (`-<GOMIPS64>`): `linux-mipsle-softfloat`; `windows/386` — `windows-386-legacy-windows-7` (единственный ассет 386, SPEC 004). Настройки — из `debug.ReadBuildInfo().Settings`, они записаны в бинарь всегда, дефолты включая |
+| `platform` | суффикс релизного ассета `lx-release.yml` для платформы бинаря: `<goos>-<goarch>`; для `arm` — `<goos>-armv<GOARM>` (`linux-armv7`); для `mips`/`mipsle` (`mips64`/`mips64le`) — `-<GOMIPS>` (`-<GOMIPS64>`): `linux-mipsle-softfloat`; `windows/386` — `windows-386-legacy-windows-7` (единственный ассет 386, SPEC 004). Настройки — из `debug.ReadBuildInfo().Settings`, они записаны в бинарь всегда, дефолты включая Legacy-сборка darwin/amd64 под macOS 10.13 получает имя при линковке: `darwin-amd64-legacy-macos-10.13` ([SPEC 004](../004-BUILD_CI_RELEASE/SPEC.md)) |
 | `init_system` | init **хоста**: `procd` / `systemd` / `openrc` / `launchd` / `scm` / `""` |
 | `service` | `true` — этот процесс запущен под `init_system` как служба |
 
