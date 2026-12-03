@@ -28,6 +28,13 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### v1.14.7-lx.47
+
+Стабильный релиз поверх `v1.14.7-lx.46`, без rc: один новый экспорт libbox, бинарь `sing-box` по поведению тот же. База — sing-box `v1.14.7`. Пользовательские ноты — [`releases/v1.14.7-lx.47.md`](releases/v1.14.7-lx.47.md).
+
+- 🆕 **`InspectRuleSet` в libbox** ([SPEC 174](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/174-RULE_SET_INSPECT/SPEC.md)). `InspectRuleSet(path, listLimit) (*StringBox, error)`: JSON со счётчиками по видам условий, деревом с обрезанными списками (`<ключ>_total` у обрезанных) и вердиктом `flat`/`compound`. `.srs` и исходный `.json`, AdGuard строками. Домены обходятся потоком через зеркало структуры sing (`unsafe`, раскладку стережёт `TestLXDomainSetMirror` в `lx-ci`), без `Dump()`: пик хипа на уровне обычной загрузки (47 МБ против ~357 МБ у декомпиляции на 1,67 млн суффиксов). Апстримные файлы не тронуты.
+- 🧪 Проверено: тесты `common/srs` и `experimental/libbox`; сверка с `Dump()` и замер хипа на пяти реальных наборах локально (macOS arm64); в AAR из полного прогона `lx-ci` есть `Libbox.inspectRuleSet(String, int)`. Не прогонялось: вызов на Android и из L×Box.
+
 #### v1.14.7-lx.46
 
 Стабильный релиз поверх `v1.14.7-lx.45`, без rc: legacy-сборка для старых Intel-маков и два исправления. База — sing-box `v1.14.7`. Пользовательские ноты — [`releases/v1.14.7-lx.46.md`](releases/v1.14.7-lx.46.md).
