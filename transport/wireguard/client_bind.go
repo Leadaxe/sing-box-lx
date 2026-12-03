@@ -211,6 +211,18 @@ func (c *ClientBind) SetMark(mark uint32) error {
 }
 
 func (c *ClientBind) Send(bufs [][]byte, ep conn.Endpoint, offset int) error {
+	return c.send(bufs, ep, offset, true)
+}
+
+// lx: SPEC 026 — conn.VerbatimSender: AmneziaWG decoys and junk are not
+// WireGuard messages and go out without the reserved stamp.
+func (c *ClientBind) SendVerbatim(bufs [][]byte, ep conn.Endpoint, offset int) error {
+	return c.send(bufs, ep, offset, false)
+}
+
+var _ conn.VerbatimSender = (*ClientBind)(nil)
+
+func (c *ClientBind) send(bufs [][]byte, ep conn.Endpoint, offset int, stampReserved bool) error {
 	udpConn, err := c.connect()
 	if err != nil {
 		time.Sleep(time.Second)
@@ -221,7 +233,7 @@ func (c *ClientBind) Send(bufs [][]byte, ep conn.Endpoint, offset int) error {
 		if offset > 0 {
 			buf = buf[offset:]
 		}
-		if len(buf) > 3 {
+		if stampReserved && len(buf) > 3 {
 			c.reservedAccess.RLock()
 			reserved, loaded := c.reservedForEndpoint[destination]
 			c.reservedAccess.RUnlock()
