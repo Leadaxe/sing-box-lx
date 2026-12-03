@@ -94,10 +94,12 @@ func TestEventLoopLogsOnTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Taken before the shaper exists: its schedule counts from its own start,
+	// so a start taken after it makes the second entry look early.
+	start := time.Now()
 	sh := newShaper(cfg, realClock())
 	defer sh.close()
 	got := make(chan string, 4)
-	start := time.Now()
 	sh.logf = func(debug bool, text string) { got <- text }
 	sh.startEvents()
 	for _, want := range []string{"schedule at 100ms: up rate unlimited delay 0s outage; down rate unlimited delay 0s outage", "schedule at 200ms: up rate unlimited delay 0s; down rate unlimited delay 0s"} {
