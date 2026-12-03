@@ -80,3 +80,25 @@ explicit tag works as before (§3.5).
 - A STUN mode of `StartConnectionTest` with upstream `StartSTUNTest`
   untouched: clients would have to move to another call, and the empty
   tag would still mean two things.
+
+## `proxy_header` lost when the exchange outruns the stage emitter (2026-12-03)
+
+**Symptom.** `TestStartConnectionTest_ProxyHeaderDepthGate_LX` failed once in
+`lx-ci` with "no proxy_header under dial 1 in [dial first_byte http]" and
+passed on a rerun of the same commit; locally 1 failure in 300 runs.
+
+**Cause.** `proxy_header` is synthesized by the stage emitter goroutine when
+it handles the end of the dial. The handler called `Finish` as soon as the
+exchange was over. When the response arrived before the emitter reached the
+end of the dial — a fast target, or a client that reads the stream slowly —
+the synthesis ran after `Finish`, and a stage begun after `Finish` is a
+no-op. The result and the other stages were right; the client just did not
+get the `proxy_header` stage.
+
+**Fix.** `lxtrace.Trace.Flush` waits until the emitter has handled every
+queued snapshot, the ones its handler queued included; the handler calls it
+before `Finish`, bounded by 2 s for a client that stopped reading.
+
+**Checked.** `TestStartConnectionTest_ProxyHeaderWithSlowStream_LX`: a stream
+whose `Send` takes 30 ms keeps the emitter behind. Without the `Flush` call
+it fails with the message above on every run, with it it passes.

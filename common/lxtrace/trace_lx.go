@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -108,7 +109,10 @@ type Trace struct {
 	emitClosed bool // Finish closed emitQueue; emit must not send any more
 
 	emitQueue chan StageSnapshot
-	emitDone  chan struct{}
+	// Snapshots queued and snapshots the emitter is done with, for Flush.
+	emitQueued, emitHandled atomic.Uint64
+	emitWake                chan struct{}
+	emitDone                chan struct{}
 }
 
 // Stage is one step of the pipeline recorded in a trace. A nil *Stage is a
@@ -161,6 +165,7 @@ func New(opts Options) *Trace {
 	if opts.Emit != nil {
 		t.emitQueue = make(chan StageSnapshot, emitQueueSize)
 		t.emitDone = make(chan struct{})
+		t.emitWake = make(chan struct{}, 1)
 		go t.emitLoop()
 	}
 	return t
@@ -170,6 +175,31 @@ func (t *Trace) emitLoop() {
 	defer close(t.emitDone)
 	for snapshot := range t.emitQueue {
 		t.opts.Emit(snapshot)
+		t.emitHandled.Add(1)
+		select {
+		case t.emitWake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// Flush waits until the emitter has handled every snapshot queued so far,
+// those its own handler queued included, or until ctx is done. A handler
+// that adds stages when it sees one end (the connection test synthesizes
+// proxy_header under a finished dial) needs it before Finish: a stage begun
+// after Finish is dropped, and without the wait a fast exchange can reach
+// Finish while the end of the dial is still in the queue.
+func (t *Trace) Flush(ctx context.Context) {
+	if t.emitQueue == nil {
+		return
+	}
+	for t.emitHandled.Load() < t.emitQueued.Load() {
+		select {
+		case <-t.emitWake:
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 }
 
@@ -190,6 +220,7 @@ func (t *Trace) emit(s *Stage, snapshot StageSnapshot, final bool) {
 	}
 	select {
 	case t.emitQueue <- snapshot:
+		t.emitQueued.Add(1)
 		if final && s != nil {
 			s.emittedEnd = true
 		}

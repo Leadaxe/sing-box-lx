@@ -100,6 +100,11 @@ func (t *connectionTest) run(stream grpc.ServerStreamingServer[ConnectionTestPro
 
 	result := &ConnectionTestResult{}
 	t.execute(ctx, result)
+	// The emitter may still hold the end of the dial: let it synthesize what
+	// hangs under it before Finish makes later stages no-ops.
+	flushCtx, flushCancel := context.WithTimeout(stream.Context(), connectionTestFlushTimeout)
+	t.tr.Flush(flushCtx)
+	flushCancel()
 	// Every connection of the test is closed at the end (§5.14).
 	t.conns.closeAll()
 
