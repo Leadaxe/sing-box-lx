@@ -53,7 +53,16 @@ type OutboundGroup struct {
 	// lx: SPEC 168 — the node UDP goes through in a urltest group of mode: fastest,
 	// set only when it differs from Selected.
 	SelectedUDP string
-	itemList    []*OutboundGroupItem
+	// lx: SPEC 168 — the tolerance (ms) and the hold of a fastest group, the
+	// interval of the runs (s), the state of the runs.
+	Tolerance       int32
+	Hold            bool
+	IntervalSeconds int64
+	CheckRunning    bool
+	CheckForced     bool
+	CheckUrgent     bool
+	LastCheckTime   int64
+	itemList        []*OutboundGroupItem
 }
 
 func (g *OutboundGroup) GetItems() OutboundGroupItemIterator {
@@ -75,6 +84,9 @@ type OutboundGroupItem struct {
 	// 0 for other outbounds and outside GetOutbounds.
 	EndpointState    string
 	IdleSinceSeconds int64
+	// SPEC 168: the penalties of the member in its fastest group, the halving
+	// applied; 0 outside GetGroups.
+	Penalties int32
 	// lx:end lx_command
 }
 
@@ -393,6 +405,14 @@ func outboundGroupIteratorFromGRPC(groups *daemon.Groups) OutboundGroupIterator 
 			Selected:    g.Selected,
 			IsExpand:    g.IsExpand,
 			SelectedUDP: g.SelectedUdp, // lx: SPEC 168
+			// lx: SPEC 168 — the tolerance, the hold, the interval and the state of the runs
+			Tolerance:       g.Tolerance,
+			Hold:            g.Hold,
+			IntervalSeconds: g.IntervalSeconds,
+			CheckRunning:    g.CheckRunning,
+			CheckForced:     g.CheckForced,
+			CheckUrgent:     g.CheckUrgent,
+			LastCheckTime:   g.LastCheckTime,
 		}
 		for _, item := range g.Items {
 			libboxGroup.itemList = append(libboxGroup.itemList, &OutboundGroupItem{
@@ -400,6 +420,7 @@ func outboundGroupIteratorFromGRPC(groups *daemon.Groups) OutboundGroupIterator 
 				Type:         item.Type,
 				URLTestTime:  item.UrlTestTime,
 				URLTestDelay: item.UrlTestDelay,
+				Penalties:    item.Penalties, // lx: SPEC 168
 			})
 		}
 		libboxGroups = append(libboxGroups, libboxGroup)

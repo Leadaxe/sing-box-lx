@@ -177,6 +177,27 @@ message Group {
   // Empty in the other modes and for a selector. lx: SPEC 168.
   string selected_udp = 8;
 
+  // urltest mode: fastest — the tolerance in ms; 0 in the other modes and in the hold.
+  // lx: SPEC 168.
+  int32 tolerance = 9;
+  // urltest mode: fastest with tolerance: false — the group holds its node until it
+  // dies or gets penalized. lx: SPEC 168.
+  bool hold = 10;
+  // The interval of the runs of a urltest group, in seconds; the penalties of a
+  // member halve once per interval. 0 for a selector. lx: SPEC 168.
+  int64 interval_seconds = 11;
+  // A run of the urltest group is in flight. lx: SPEC 168.
+  bool check_running = 12;
+  // The run in flight is forced (a manual test, a network change, the valve).
+  // lx: SPEC 168.
+  bool check_forced = 13;
+  // The run in flight moved the selection urgently: the selected node had no
+  // history (died or cold start). Only in mode: fastest. lx: SPEC 168.
+  bool check_urgent = 14;
+  // The end of the last run over every member, unix seconds; 0 before the first.
+  // lx: SPEC 168.
+  int64 last_check_time = 15;
+
   // lx:end lx_command
 }
 
@@ -198,6 +219,10 @@ message GroupItem {
   // 7 carried WG/AWG peers in rc.1 of SPEC 114; they moved to
   // GetWireGuardStatus → WireGuardEndpointStatus.peers.
   reserved 7;
+  // The penalties of the member in its urltest group (mode: fastest), the halving
+  // applied; from 3 the member is bad. Filled by GetGroups / SubscribeGroups only.
+  // lx: SPEC 168.
+  int32 penalties = 8;
 
   // lx:end lx_command
 }

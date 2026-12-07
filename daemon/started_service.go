@@ -637,6 +637,13 @@ func (s *StartedService) readGroups() *Groups {
 		if provider, hasUDP := iGroup.(interface{ SelectedUDPLx() string }); hasUDP {
 			g.SelectedUdp = provider.SelectedUDPLx()
 		}
+		// SPEC 168 — the tolerance, the hold, the interval, the state of the runs and
+		// the penalties of the members of a urltest group.
+		var penalties map[string]int32
+		if provider, isURLTest := iGroup.(urlTestStatusLx); isURLTest {
+			fillURLTestStatusLx(&g, provider)
+			penalties = provider.PenaltiesLx()
+		}
 		// lx:end lx_command
 		if boxService.cacheFile != nil {
 			if isExpand, loaded := boxService.cacheFile.LoadGroupExpand(g.Tag); loaded {
@@ -657,6 +664,7 @@ func (s *StartedService) readGroups() *Groups {
 				item.UrlTestTime = history.Time.Unix()
 				item.UrlTestDelay = int32(history.Delay)
 			}
+			item.Penalties = penalties[itemTag] // lx: SPEC 168
 			g.Items = append(g.Items, &item)
 		}
 		// lx:begin lx_command
