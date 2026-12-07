@@ -51,7 +51,7 @@ is exposed over two carriers:
 | **gRPC** (`StartedService`) | the `sing-box lxd` daemon — desktop / server | `daemon/started_service.proto` |
 | **libbox `CommandClient`** | the Android / iOS AAR (gRPC over a local socket) | `experimental/libbox/command_client_command_lx.go` |
 
-The lx extensions (`SubscribeDNSQueries`, `GetRules`, `GetGroups`, `GetOutbounds`,
+The lx extensions (`SubscribeDNSQueries`, `GetRules`, `GetGroups`, `GetGroup`, `GetOutbounds`,
 `GetPool`, `GetDNSGroups`, `GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`,
 `URLTestOutbound`, `GetURLViaOutbound`, `GetChainStatus`, `GetWireGuardStatus`,
 `GetTailscaleStatus`)
@@ -81,10 +81,10 @@ documented in [lxd-daemon.md](lxd-daemon.md).
 
 ## Fork RPCs exist only in builds with `with_lx_command`
 
-Fourteen RPCs live inside an `lx:begin lx_command` … `lx:end lx_command` block and
+Fifteen RPCs live inside an `lx:begin lx_command` … `lx:end lx_command` block and
 exist only when the binary is built with `with_lx_command`:
 
-`URLTestOutbound`, `GetRules`, `GetGroups`, `GetOutbounds`, `SubscribeDNSQueries`,
+`URLTestOutbound`, `GetRules`, `GetGroups`, `GetGroup`, `GetOutbounds`, `SubscribeDNSQueries`,
 `GetPool`, `GetDNSGroups`, `GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`,
 `GetURLViaOutbound`, `GetChainStatus`, `GetWireGuardStatus`, `GetTailscaleStatus`.
 
@@ -291,7 +291,8 @@ full picture.
 | `SubscribeStatus(interval) → stream Status` | memory, goroutines, `connectionsIn`/`connectionsOut`, rate and totals — the header line of a profiler |
 | `GetStartedAt → StartedAt` | core start time, for uptime |
 | `GetRules → RuleList` | **lx**: structured rules — resolves `Connection.rule` |
-| `GetGroups → Groups` / `SubscribeGroups` | **lx** (`GetGroups`) / upstream (stream) — group state |
+| `GetGroups → Groups` / `SubscribeGroups` | **lx** (`GetGroups`) / upstream (stream) — the group list: at most 10 nodes per group, no check state, penalties or settings |
+| `GetGroup(tag) → Group` | **lx**: one group in full — every node with its penalties, the check state, the settings; an empty tag is `InvalidArgument`, an unknown one `NotFound` |
 | `GetOutbounds → OutboundList` | **lx**: outbound tags, to resolve chain entries; WG/AWG state (`endpointState`); Tailscale `up`/`disabled`/`down` |
 | `GetWireGuardStatus(tag) → WireGuardEndpointStatus` | **lx**: one WG/AWG endpoint — device state and per-peer last handshake, address, transfer |
 | `GetTailscaleStatus(endpointTag) → TailscaleEndpointStatus` | **lx**: one Tailscale endpoint, a fresh snapshot: per-peer path (direct / peer relay / DERP), handshake, backend health |
@@ -329,7 +330,14 @@ The response shapes of the supporting RPCs.
 **`Version`** (`GetVersion`): `version` (string), `apiVersion` (int32).
 **`StartedAt`** (`GetStartedAt`): `startedAt` (int64, Unix ms).
 
-**`Group`** / **`GroupItem`** (`GetGroups` / `SubscribeGroups`):
+**`Group`** / **`GroupItem`** (`GetGroups` / `SubscribeGroups` / `GetGroup`):
+
+`GetGroups` and every `SubscribeGroups` frame carry the list: per group at most 10
+nodes (`selected` first, then `selected_udp` if it differs, then the rest in config
+order), `items_total` and `pool_size`. The fields marked *GetGroup only* are empty
+there. `GetGroup(tag)` returns the same `Group` with every node in config order and
+all fields; a client polls it while the group's properties are open. The limit
+applies to selectors too. Since `v1.14.7-lx.51`.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -339,18 +347,20 @@ The response shapes of the supporting RPCs.
 | `Group.isExpand` | bool | UI expand state |
 | `Group.mode` | string | **lx**: `fastest` / `balancer` / `failover`; empty for non-urltest groups |
 | `Group.selected_udp` | string | **lx** (`with_lx_command`): the node for UDP; set only in `fastest` and only when it differs from `selected` |
-| `Group.tolerance` | int32 | **lx** (`with_lx_command`): the switch threshold in ms; `0` outside `fastest` and when the group holds its node |
-| `Group.hold` | bool | **lx** (`with_lx_command`): the group holds its node (`fastest` with `tolerance: false`) |
-| `Group.interval_seconds` | int64 | **lx** (`with_lx_command`): the check period; penalties halve over the same period |
-| `Group.check_running` | bool | **lx** (`with_lx_command`): a check of the group is running now |
-| `Group.check_forced` | bool | **lx** (`with_lx_command`): the running check is a forced one |
-| `Group.check_urgent` | bool | **lx** (`with_lx_command`): the running check has made an urgent switch away from a node without a delay record |
-| `Group.last_check_time` | int64 | **lx** (`with_lx_command`): the end of the last check, Unix seconds; `0` — none yet. In `fastest` and the hold — of a check of every node; in `failover` and the balancer — of their scheduled or forced check (since `v1.14.7-lx.51`; before, forced only) |
-| `Group.items` | repeated `GroupItem` | member nodes |
+| `Group.tolerance` | int32 | **lx** (`with_lx_command`), *GetGroup only*: the switch threshold in ms; `0` outside `fastest` and when the group holds its node |
+| `Group.hold` | bool | **lx** (`with_lx_command`), *GetGroup only*: the group holds its node (`fastest` with `tolerance: false`) |
+| `Group.interval_seconds` | int64 | **lx** (`with_lx_command`), *GetGroup only*: the check period; penalties halve over the same period |
+| `Group.check_running` | bool | **lx** (`with_lx_command`), *GetGroup only*: a check of the group is running now |
+| `Group.check_forced` | bool | **lx** (`with_lx_command`), *GetGroup only*: the running check is a forced one |
+| `Group.check_urgent` | bool | **lx** (`with_lx_command`), *GetGroup only*: the running check has made an urgent switch away from a node without a delay record |
+| `Group.last_check_time` | int64 | **lx** (`with_lx_command`), *GetGroup only*: the end of the last check, Unix seconds; `0` — none yet. In `fastest` and the hold — of a check of every node; in `failover` and the balancer — of their scheduled or forced check (since `v1.14.7-lx.51`; before, forced only) |
+| `Group.items` | repeated `GroupItem` | member nodes; in the list at most 10 |
+| `Group.items_total` | int32 | **lx** (`with_lx_command`): how many nodes the group has |
+| `Group.pool_size` | int32 | **lx** (`with_lx_command`): `balancer` — how many nodes are in the rotation pool now (its composition is `GetPool`); `0` in the other modes |
 | `GroupItem.tag`, `GroupItem.type` | string | node tag and type |
 | `GroupItem.urlTestTime` | int64 | Unix ms of the last probe |
 | `GroupItem.urlTestDelay` | int32 | last probe delay in ms; `0` = dead / not measured |
-| `GroupItem.penalties` | int32 | **lx** (`with_lx_command`): the node's penalties in this group, halving already applied; `0` outside `fastest`. From `3` the node is bad and ranks below the good ones ([lx-urltest.md §2](lx-urltest.md#connection-errors-and-penalties)) |
+| `GroupItem.penalties` | int32 | **lx** (`with_lx_command`), *GetGroup only*: the node's penalties in this group, halving already applied; `0` outside `fastest`. From `3` the node is bad and ranks below the good ones ([lx-urltest.md §2](lx-urltest.md#connection-errors-and-penalties)) |
 
 **`PoolSlot`** (`GetPool` → `PoolList.slots`) — **lx**:
 
@@ -425,13 +435,14 @@ What the fork does to this plane relative to upstream sing-box.
 
 ### Added
 
-Fourteen RPCs behind `with_lx_command`, all absent upstream:
+Fifteen RPCs behind `with_lx_command`, all absent upstream:
 
 | RPC | Why |
 |---|---|
 | `SubscribeDNSQueries` | structured DNS stream; failures first-class; replaces log parsing |
 | `GetRules` | rule table, to resolve `Connection.rule` |
 | `GetGroups`, `GetOutbounds` | one-shot reads where upstream offers only streams |
+| `GetGroup` | one group in full, for its properties: what the list leaves out |
 | `GetWireGuardStatus`, `GetTailscaleStatus` | per-endpoint status on demand; `GetOutbounds` stays a plain node list |
 | `GetPool` | rotation state of a balanced urltest group |
 | `GetDNSGroups` | DNS group state |
@@ -452,8 +463,9 @@ upstream clients ignore them, fork clients get more.
 | `Group` | `mode` | `fastest` / `balancer` / `failover`; empty for non-urltest groups, so it also tells whether the group is balanced without calling the gated `GetPool` |
 | `Group` | `selected_udp` | the UDP node of a `fastest` group when it differs from `selected`; empty otherwise and outside `fastest`; a build with `with_lx_command` |
 | `Group` | `tolerance`, `hold`, `interval_seconds` | the group settings a UI needs to explain a selection: the threshold, the hold, the check period; a build with `with_lx_command` |
-| `Group` | `check_running`, `check_forced`, `check_urgent`, `last_check_time` | the state of the group's check: whether one is running, whether it is forced, whether it has made an urgent switch, when the last full check ended; a build with `with_lx_command`. Since `v1.14.7-lx.51` `SubscribeGroups` sends a frame at the start and the end of every check of a group and on every change of the penalties |
-| `GroupItem` | `penalties` | the penalties of a node in a `fastest` group, with halving applied; `0` outside `fastest`; a build with `with_lx_command` |
+| `Group` | `check_running`, `check_forced`, `check_urgent`, `last_check_time` | the state of the group's check: whether one is running, whether it is forced, whether it has made an urgent switch, when the last full check ended; a build with `with_lx_command`. Since `v1.14.7-lx.51` only in `GetGroup` |
+| `Group` | `items_total`, `pool_size` | how many nodes the group has, since the list carries at most 10; the size of a balancer's rotation pool; a build with `with_lx_command` |
+| `GroupItem` | `penalties` | the penalties of a node in a `fastest` group, with halving applied; `0` outside `fastest`; a build with `with_lx_command`. Since `v1.14.7-lx.51` only in `GetGroup` |
 
 ### Changed
 
@@ -463,6 +475,7 @@ Same wire contract, different behaviour.
 |---|---|
 | `Subscribe*.interval` | clamped to a 200 ms floor with a warning naming the unit. Upstream honoured whatever it was given, which let a client spin the CPU (`fca1d367e`) |
 | `Group.selected` | for `mode: balancer` there is no single current node. The field carries the last node the balancer happened to pick; treat it as a hint and read rotation state from `GetPool` |
+| `GetGroups` / `SubscribeGroups` | since `v1.14.7-lx.51` at most 10 nodes per group, selected first; `tolerance`, `hold`, `interval_seconds`, the check state and the penalties are left empty and read from `GetGroup`. In a build with `with_lx_command` only: without it there is no `GetGroup` and the list stays full |
 
 ## A remote machine is profiled over gRPC only
 
