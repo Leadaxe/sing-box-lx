@@ -103,11 +103,22 @@ editor.
 | `log_max_age_hours` | `24` | rotation by file age |
 | `commands` | absent | named root commands a client may start by name over `/admin/commands`: `{"update": "/usr/bin/sing-box lxd update"}`. The name is `[a-z0-9][a-z0-9_-]{0,31}`; with a bad name or an empty command the daemon refuses to start; absent = no such routes. Every command runs as the daemon's user (root) with no input from the client — [8.5](#85-maintenance-from-the-launcher-named-commands) |
 | `hooks` | absent | the admin's scripts in `<state_dir>/hooks/` that the daemon runs when the core changes state: `{"enabled": true, "timeout_seconds": 15, "unsafe_skip_owner_check": false}`. Absent or `enabled: false` means no hooks, though the directory and the stubs are still created. With a negative timeout the daemon refuses to start. Details — [6a](#6a-hooks-the-daemon-runs-the-admins-scripts-when-the-core-changes-state) |
-| `tailscale_state_roots` | absent | extra folders, besides `<state_dir>/tailscale`, in which a client may list and remove Tailscale state directories over `/admin/tailscale-state`: absolute paths, e.g. the launcher's data folder on macOS. A relative path is ignored with a warning. Only this file names them; a request picks one and never brings its own ([SPEC 176](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md)) |
+| `tailscale_state_retention_days` | `7` | how long, in days of the daemon's own running time, an unused Tailscale state directory under `<state_dir>/tailscale` is kept before the daemon removes it. `0` or absent = 7; with a negative value the daemon refuses to start. The time the daemon is not running does not count, and the machine clock plays no part ([SPEC 176](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md)) |
 
 The rotation defaults keep ≈ a day of history. 0 or an absent key means the
 default; there is deliberately no "unlimited" value. Any setting changes with a
 file edit and a service restart, never a reinstall.
+
+Under the daemon a Tailscale endpoint keeps its state in
+`<state_dir>/tailscale/<name>`, and the daemon sets that path itself: a client
+need not write `state_directory` or `taildrop_directory`. A path that already
+lies one level under `<state_dir>/tailscale` is kept; any other one (empty,
+the root itself, deeper, outside) becomes `<state_dir>/tailscale/<tag>-<hash>`,
+with Taildrop in its `taildrop` subdirectory. The daemon changes only the copy
+the core gets: `active_sha256`, last-good and `GET /admin/config` stay the
+text the client sent. A node whose path moves logs in to the tailnet once
+again. Directories no node uses are removed after
+`tailscale_state_retention_days` ([SPEC 176](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md)).
 
 ### 3.1. listen: one address or several
 
@@ -1284,7 +1295,7 @@ Error map:
 | `GET /admin/info` | identity card: version, state_dir, listen, tls, fingerprint, pid, uptime, log_path, `executable` and `executable_sha256` — the running binary. Compare cores by hash, not by path; the hash is computed once at start and reads `""` for the first moments. The platform card: `goos`, `goarch`; `platform` — the release asset for this binary's platform, that is, what to download for this machine (`linux-armv7`, `linux-mipsle-softfloat`); `init_system` — what runs the host: `procd` / `systemd` / `openrc` / `launchd` / `scm`, `""` when none is recognised; `service` — `true` when this process runs under it as a service; `packed` — `true` when the running binary is a UPX-packed copy: download the `<platform>.upx.tar.gz` asset for it, as `lxd update` does |
 | `POST /admin/enroll` | client registration with a one-time code |
 | `GET /admin/resources` · `PUT`/`GET`/`DELETE /admin/resources/{name}` | the files a config refers to (`.srs`, geo bases): list with sha256, upload, fetch, remove. While the active or last-good config references the name, `DELETE` answers 409. `PUT` then replaces only a rule-set (`.srs`/`.json`) the core can load: 422 if it cannot or the running core refuses it; 409 for any other file. The previous copy is kept until a core has reloaded or started with the new one (`"replace": "confirmed"` / `"pending"` in the answer) and comes back if a start fails |
-| `GET /admin/tailscale-state` · `DELETE /admin/tailscale-state/{name}` | Tailscale state directories under `<state_dir>/tailscale` (the root the launcher stamps into a node's `state_directory`): list with the endpoints that use each one, remove one by name; with several roots (`tailscale_state_roots` in `daemon.json`) `GET` lists each in `roots` and `DELETE` takes `?root=` as `GET` lists it. A directory that is, contains or lies inside the state or Taildrop directory of a Tailscale endpoint of the active or last-good config answers 409; nothing outside the root is reachable — the name is one path segment, symlinks are refused. [SPEC 176](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) |
+| `GET /admin/tailscale-state` · `DELETE /admin/tailscale-state/{name}` · `DELETE /admin/tailscale-state?tag=<tag>` · `POST /admin/tailscale-state/touch` | Tailscale state directories under `<state_dir>/tailscale`. `GET` lists them with `retention_seconds` and, per directory, `in_use`, `used_by` (tags of the active and last-good config), `tags` (tags the daemon saw it under) and `expires_in_seconds` (daemon running time left before collection). `DELETE` removes one directory at once, by name or by a node's tag: the daemon finds the directory from its own records, else by the name it computes from the tag. `touch` with `{"tags": [...]}` restarts the term of the directories of nodes the client keeps disabled; answers `touched` (tag → name) and `missing`. A directory in use by the active or last-good config answers 409; the name is one path segment, symlinks are refused. [SPEC 176](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) |
 | `GET /admin/memory` | process memory: heap/stack/sys, goroutines, GC, and two RSS numbers — `rss_current_bytes` and `rss_peak_bytes` (raw bytes). The peak never decreases, so it is reported apart from the current size |
 | `GET /admin/stats` | the core's uptime, `uplink_total`/`downlink_total`, active connections; all `null` when no core is up, status still 200 |
 | `GET /admin/logs?tail=N` | tail of `lxd.log` — the daemon's own log. The gRPC log stream does not carry it: that one carries the core's |
