@@ -68,6 +68,13 @@ type DaemonConfig struct {
 	// (SPEC 135): enabled, timeout_seconds, unsafe_skip_owner_check. Absent =
 	// no hooks (the directory and the stubs are still created).
 	Hooks *HooksConfig `json:"hooks,omitempty"`
+
+	// TailscaleStateRoots are folders, besides <state_dir>/tailscale, under
+	// which a client may list and remove Tailscale state directories over
+	// /admin/tailscale-state (SPEC 176): absolute paths, such as the folder the
+	// launcher keeps them in on macOS. Only this file names them; a request
+	// picks one and never brings its own.
+	TailscaleStateRoots []string `json:"tailscale_state_roots,omitempty"`
 }
 
 // ListenConfig is the control channel's bind spec. Two JSON forms, one

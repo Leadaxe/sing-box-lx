@@ -105,6 +105,9 @@ type controller struct {
 	// before the listener starts): clients discover the daemon's home and
 	// version instead of hard-coding paths on their side.
 	infoStateDir string
+	// extraTailscaleStateRoots are daemon.json's tailscale_state_roots,
+	// absolute and cleaned (SPEC 176).
+	extraTailscaleStateRoots []string
 	// infoResourcesDir is the absolute <state_dir>/resources — the base the
 	// resource REST plane reports in `path`, so a client copies it verbatim
 	// into a config's `type: local, path:` (SPEC 063; absolute by owner

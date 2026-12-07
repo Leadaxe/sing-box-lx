@@ -71,6 +71,8 @@ type Options struct {
 	Commands map[string]string
 	// Hooks is daemon.json's `hooks` object (SPEC 135); nil = no key.
 	Hooks *HooksConfig
+	// TailscaleStateRoots is daemon.json's tailscale_state_roots (SPEC 176).
+	TailscaleStateRoots []string
 }
 
 const (
@@ -149,6 +151,7 @@ func Run(ctx context.Context, options Options) error {
 		host:             newHostCache(absStateDir),
 	}
 	control.advertiseAddr = options.Listen.Advertise()
+	control.extraTailscaleStateRoots = cleanTailscaleStateRoots(options.TailscaleStateRoots, log.Warn)
 	if len(options.Commands) > 0 {
 		if commandsSupported {
 			control.commands, err = newCommandRunner(options.Commands, commandOutcomeDir(options.LogFile, absStateDir),
