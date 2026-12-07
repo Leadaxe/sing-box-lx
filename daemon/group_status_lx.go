@@ -1,6 +1,6 @@
 package daemon
 
-// lx:begin SPEC 168 the status of a urltest group in GetGroups / SubscribeGroups
+// lx:begin SPEC 168 the status of a urltest group in GetGroup (the lean list of GetGroups / SubscribeGroups drops it)
 
 import "time"
 

@@ -51,15 +51,6 @@ type runGate struct {
 	tickSkipped atomic.Bool
 }
 
-// notifyRunStateLx pushes a frame to the subscribers of the groups: the start
-// and the end of a run and a change of the penalties change the status of the
-// group (check_running, last_check_time, penalties) without a history write.
-func (g *URLTestGroup) notifyRunStateLx() {
-	if g.history != nil {
-		g.history.NotifyUpdated()
-	}
-}
-
 // runLx is the entry of every run of the group asked for from outside: the
 // ticker, the API, the network change, the valve (S11), a parent group.
 func (g *URLTestGroup) runLx(ctx context.Context, force bool) (map[string]uint16, error) {
@@ -100,7 +91,6 @@ func (g *URLTestGroup) runLx(ctx context.Context, force bool) (map[string]uint16
 	gate.running, gate.forced, gate.done = true, force, make(chan struct{})
 	gate.tickSkipped.Store(false)
 	gate.access.Unlock()
-	g.notifyRunStateLx()
 
 	result, err := g.urlTest(ctx, force)
 
@@ -116,7 +106,6 @@ func (g *URLTestGroup) runLx(ctx context.Context, force bool) (map[string]uint16
 	gate.running = false
 	close(gate.done)
 	gate.access.Unlock()
-	g.notifyRunStateLx()
 	return result, err
 }
 
@@ -131,13 +120,11 @@ func (g *URLTestGroup) runGated(fn func()) bool {
 	}
 	gate.running, gate.forced, gate.done = true, false, make(chan struct{})
 	gate.access.Unlock()
-	g.notifyRunStateLx()
 	defer func() {
 		gate.access.Lock()
 		gate.running = false
 		close(gate.done)
 		gate.access.Unlock()
-		g.notifyRunStateLx()
 	}()
 	if g.checking.Swap(true) {
 		return false

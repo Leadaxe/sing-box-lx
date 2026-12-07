@@ -426,8 +426,8 @@ func hitAt(hits []uint64, index int) uint64 {
 	return 0
 }
 
-// GetGroups returns a pull snapshot of the outbound groups — the same payload
-// SubscribeGroups emits as its first message. SPEC 015 §3.3: the CommandClient is
+// GetGroups returns a pull snapshot of the outbound groups — the same lean list
+// SubscribeGroups emits as its first message (SPEC 168 §6.1). SPEC 015 §3.3: the CommandClient is
 // push-only, so if the SubscribeGroups stream never opened (service not yet STARTED
 // at subscribe time) or broke, the client had no cheap way to re-read group state and
 // the main screen stayed empty (tunnel connected, groups=[]). This unary getter closes
@@ -441,9 +441,92 @@ func (s *StartedService) GetGroups(ctx context.Context, empty *emptypb.Empty) (*
 		s.serviceAccess.RUnlock()
 		return nil, status.Error(codes.FailedPrecondition, "service is not started")
 	}
-	groups := s.readGroups()
+	groups := s.readGroupListLx()
 	s.serviceAccess.RUnlock()
 	return groups, nil
+}
+
+// groupListItemsLx is the most items a group carries in the lean list.
+const groupListItemsLx = 10
+
+// readGroupListLx is the lean list of GetGroups and of every SubscribeGroups frame
+// (SPEC 168 §6.1): readGroups, then per group the counts, no run state, settings or
+// penalties, and at most groupListItemsLx items — selected first, then selected_udp
+// when it differs, then the rest in config order. The caller holds serviceAccess.
+func (s *StartedService) readGroupListLx() *Groups {
+	groups := s.readGroups()
+	for _, g := range groups.Group {
+		s.fillGroupCountsLx(g)
+		g.Tolerance, g.Hold, g.IntervalSeconds = 0, false, 0
+		g.CheckRunning, g.CheckForced, g.CheckUrgent, g.LastCheckTime = false, false, false, 0
+		g.Items = leanGroupItemsLx(g.Items, g.Selected, g.SelectedUdp)
+		for _, item := range g.Items {
+			item.Penalties = 0
+		}
+	}
+	return groups
+}
+
+// fillGroupCountsLx sets items_total and, for a balancer, pool_size of group g.
+func (s *StartedService) fillGroupCountsLx(g *Group) {
+	g.ItemsTotal = int32(len(g.Items))
+	if detour, loaded := s.instance.outboundManager.Outbound(g.Tag); loaded {
+		if provider, isPool := detour.(poolProvider); isPool {
+			g.PoolSize = int32(len(provider.Pool()))
+		}
+	}
+}
+
+// leanGroupItemsLx picks the items of the lean list: the item of selected, the item
+// of selectedUDP when it is another node, then the rest in config order, at most
+// groupListItemsLx. A tag that is not among the items is skipped.
+func leanGroupItemsLx(items []*GroupItem, selected string, selectedUDP string) []*GroupItem {
+	if selectedUDP == selected {
+		selectedUDP = ""
+	}
+	lean := make([]*GroupItem, 0, min(len(items), groupListItemsLx))
+	for _, tag := range []string{selected, selectedUDP} {
+		if tag == "" {
+			continue
+		}
+		for _, item := range items {
+			if item.Tag == tag {
+				lean = append(lean, item)
+				break
+			}
+		}
+	}
+	for _, item := range items {
+		if len(lean) == groupListItemsLx {
+			break
+		}
+		if item.Tag == selected || (selectedUDP != "" && item.Tag == selectedUDP) {
+			continue
+		}
+		lean = append(lean, item)
+	}
+	return lean
+}
+
+// GetGroup returns one group with the full status (SPEC 168 §6.1): every item in
+// config order with its penalties, the state of the runs, the settings, items_total
+// and pool_size. It picks the group from readGroups, the builder of the list.
+func (s *StartedService) GetGroup(ctx context.Context, request *GetGroupRequest) (*Group, error) {
+	if request.Tag == "" {
+		return nil, status.Error(codes.InvalidArgument, "group tag is empty")
+	}
+	s.serviceAccess.RLock()
+	defer s.serviceAccess.RUnlock()
+	if s.serviceStatus.Status != ServiceStatus_STARTED {
+		return nil, status.Error(codes.FailedPrecondition, "service is not started")
+	}
+	for _, g := range s.readGroups().Group {
+		if g.Tag == request.Tag {
+			s.fillGroupCountsLx(g)
+			return g, nil
+		}
+	}
+	return nil, status.Error(codes.NotFound, "group not found: "+request.Tag)
 }
 
 // GetOutbounds returns a pull snapshot of the flat outbound/endpoint list — the same

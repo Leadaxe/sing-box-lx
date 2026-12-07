@@ -58,6 +58,10 @@ service StartedService {
   rpc URLTestOutbound(URLTestOutboundRequest) returns (URLTestOutboundResponse) {}
   rpc GetRules(google.protobuf.Empty) returns (RuleList) {}
   rpc GetGroups(google.protobuf.Empty) returns (Groups) {}
+  // One group with the full status: every member, the state of the runs, the
+  // settings and the penalties (SPEC 168 §6.1). GetGroups and SubscribeGroups
+  // carry the lean list.
+  rpc GetGroup(GetGroupRequest) returns (Group) {}
   rpc GetOutbounds(google.protobuf.Empty) returns (OutboundList) {}
   rpc SubscribeDNSQueries(SubscribeDNSQueriesRequest) returns (stream DnsQueryEvent) {}
   rpc GetPool(GetPoolRequest) returns (PoolList) {}
@@ -186,6 +190,9 @@ message Group {
   // The interval of the runs of a urltest group, in seconds; the penalties of a
   // member halve once per interval. 0 for a selector. lx: SPEC 168.
   int64 interval_seconds = 11;
+  // The fields below up to last_check_time are filled by GetGroup only; the lean
+  // list of GetGroups / SubscribeGroups leaves them empty (SPEC 168 §6.1).
+  //
   // A run of the urltest group is in flight. lx: SPEC 168.
   bool check_running = 12;
   // The run in flight is forced (a manual test, a network change, the valve).
@@ -194,9 +201,17 @@ message Group {
   // The run in flight moved the selection urgently: the selected node had no
   // history (died or cold start). Only in mode: fastest. lx: SPEC 168.
   bool check_urgent = 14;
-  // The end of the last run over every member, unix seconds; 0 before the first.
-  // lx: SPEC 168.
+  // The end of the last check, unix seconds; 0 before the first. In mode: fastest and
+  // the hold the run over every member; in failover and balancer their scheduled or
+  // forced run (a tick skipped as too soon and a complaint do not count). lx: SPEC 168.
   int64 last_check_time = 15;
+  // The number of members of the group. items of GetGroups / SubscribeGroups carry
+  // at most 10 of them (selected first, then selected_udp, then the rest in config
+  // order); GetGroup carries them all. lx: SPEC 168.
+  int32 items_total = 16;
+  // urltest mode: balancer — the number of nodes in the rotation pool now (the
+  // composition is GetPool); 0 in the other modes and for a selector. lx: SPEC 168.
+  int32 pool_size = 17;
 
   // lx:end lx_command
 }
@@ -221,7 +236,7 @@ message GroupItem {
   // GetWireGuardStatus → WireGuardEndpointStatus.peers.
   reserved 7;
   // The penalties of the member in its urltest group (mode: fastest), the halving
-  // applied; from 3 the member is bad. Filled by GetGroups / SubscribeGroups only.
+  // applied; from 3 the member is bad. Filled by GetGroup only.
   // lx: SPEC 168.
   int32 penalties = 8;
 
@@ -1166,6 +1181,10 @@ message DnsAnswer {
 // empty slots list — "this group has no pool", not an error.
 message GetPoolRequest {
   string groupTag = 1;
+}
+// GetGroup: the tag of the group (SPEC 168 §6.1). lx_command block.
+message GetGroupRequest {
+  string tag = 1;
 }
 message PoolSlot {
   uint32 slot = 1;

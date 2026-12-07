@@ -54,7 +54,7 @@ type OutboundGroup struct {
 	// set only when it differs from Selected.
 	SelectedUDP string
 	// lx: SPEC 168 — the tolerance (ms) and the hold of a fastest group, the
-	// interval of the runs (s), the state of the runs.
+	// interval of the runs (s), the state of the runs. Filled by GetGroup only.
 	Tolerance       int32
 	Hold            bool
 	IntervalSeconds int64
@@ -63,6 +63,11 @@ type OutboundGroup struct {
 	CheckUrgent     bool
 	LastCheckTime   int64
 	itemList        []*OutboundGroupItem
+
+	// lx: SPEC 168 §6.1 — the number of members (GetGroups carries at most 10 of
+	// them) and the size of the rotation pool of a balancer.
+	ItemsTotal int32
+	PoolSize   int32
 }
 
 func (g *OutboundGroup) GetItems() OutboundGroupItemIterator {
@@ -85,7 +90,7 @@ type OutboundGroupItem struct {
 	EndpointState    string
 	IdleSinceSeconds int64
 	// SPEC 168: the penalties of the member in its fastest group, the halving
-	// applied; 0 outside GetGroups.
+	// applied; 0 outside GetGroup.
 	Penalties int32
 	// lx:end lx_command
 }
@@ -413,6 +418,8 @@ func outboundGroupIteratorFromGRPC(groups *daemon.Groups) OutboundGroupIterator 
 			CheckForced:     g.CheckForced,
 			CheckUrgent:     g.CheckUrgent,
 			LastCheckTime:   g.LastCheckTime,
+			ItemsTotal:      g.ItemsTotal, // lx: SPEC 168 §6.1
+			PoolSize:        g.PoolSize,
 		}
 		for _, item := range g.Items {
 			libboxGroup.itemList = append(libboxGroup.itemList, &OutboundGroupItem{

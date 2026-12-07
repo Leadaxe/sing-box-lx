@@ -28,6 +28,16 @@ func (s *StartedService) GetGroups(ctx context.Context, empty *emptypb.Empty) (*
 	return nil, status.Error(codes.Unimplemented, "GetGroups is not included in this build, rebuild with -tags with_lx_command")
 }
 
+func (s *StartedService) GetGroup(ctx context.Context, request *GetGroupRequest) (*Group, error) {
+	return nil, status.Error(codes.Unimplemented, "GetGroup is not included in this build, rebuild with -tags with_lx_command")
+}
+
+// readGroupListLx is the list of SubscribeGroups. Without with_lx_command there is no
+// GetGroup, so the list stays the full one (SPEC 168 §7).
+func (s *StartedService) readGroupListLx() *Groups {
+	return s.readGroups()
+}
+
 func (s *StartedService) GetOutbounds(ctx context.Context, empty *emptypb.Empty) (*OutboundList, error) {
 	return nil, status.Error(codes.Unimplemented, "GetOutbounds is not included in this build, rebuild with -tags with_lx_command")
 }

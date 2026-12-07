@@ -245,6 +245,20 @@ func (c *CommandClient) GetGroups() (OutboundGroupIterator, error) {
 	})
 }
 
+// GetGroup returns one group with the full status (SPEC 168 §6.1): every member with
+// its penalties, the state of the runs and the settings. GetGroups and the CommandGroup
+// subscription carry the lean list. Reuses the gRPC→libbox conversion of GetGroups and
+// returns the group object, not a string (see RunningConfig).
+func (c *CommandClient) GetGroup(tag string) (*OutboundGroup, error) {
+	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (*OutboundGroup, error) {
+		g, err := client.GetGroup(ctx, &daemon.GetGroupRequest{Tag: tag})
+		if err != nil {
+			return nil, E.Cause(err, "get group")
+		}
+		return outboundGroupIteratorFromGRPC(&daemon.Groups{Group: []*daemon.Group{g}}).Next(), nil
+	})
+}
+
 // GetOutbounds returns a pull snapshot of the flat outbound/endpoint list — the same
 // data SubscribeOutbounds pushes. Needed alongside GetGroups because standalone outbounds
 // and endpoints (WG/AWG/Tailscale) appear only in this flat list, not in CommandGroup.

@@ -554,7 +554,7 @@ func (s *StartedService) SubscribeGroups(empty *emptypb.Empty, server grpc.Serve
 		s.serviceAccess.RLock()
 		var groups *Groups
 		if s.serviceStatus.Status == ServiceStatus_STARTED {
-			groups = s.readGroups()
+			groups = s.readGroupListLx() // lx: SPEC 168 §6.1 — the lean list
 		} else {
 			groups = &Groups{}
 		}
