@@ -98,12 +98,12 @@ Taildrop и lxd (SPEC 176 §6а): имена `.partial` и `.deleted` апстр
 - lx-ci на коммите мержа `474f5c2f3` (прогон 47912782953) — красный: `TestReplaceConfirmedByRunningCore` в `lxd` на Linux и Windows. Причина — наблюдатель апстрима из `581e45ebc` (§5). Задача `lint` останавливается на первом упавшем шаге, поэтому остальные тесты в том прогоне не шли.
 - lx-ci на исправлении `02efe8d4a` (прогон 47919100157) — зелёный целиком: `go vet` под тремя наборами тегов, gofmt, тесты `lxd` и CLI на Linux с `-race` и на Windows, HTTP outbound, проверка соединения SPEC 139, Tailscale, TrustTunnel, impair, `lx.sniff_guard`, инспекция rule-set, WireGuard, форк `sing-tun` (SPEC 040), сборка и негативная проверка тегов.
 - Dry run матрицы на `89cf7d0dc` (прогон 47910624083, до исправления): 12 сборок, оба AAR и darwin/arm64 собрались; darwin/amd64 отменён GitHub без раннера, то есть на слитом дереве не собирался. В AAR есть `getGroup(String)`, `getItemsTotal`, `getPoolSize`.
+- AAR на эмуляторе Android (2026-12-08, сессия проверки L×Box, Android 36.1 arm64): `libbox.so` из AAR пробной сборки на `89cf7d0dc` (sha256 AAR `a0294937…4639db`) подложен в APK L×Box 2.26.3, TUN на system-стеке. Старт ядра, HTTP и HTTPS через TUN, смена узла (MASQUE ↔ direct), три цикла стоп/старт, смена сети Wi-Fi → сотовая → Wi-Fi, DNS через `hijack-dns` — прошли, паник и FATAL нет. Не проверялось: UDP кроме DNS, IPv6, стеки gvisor и mixed, legacy-AAR, другие ABI, группа больше 10 узлов. После этой сборки в код вошло только исправление `02efe8d4a` (`lxd` и один метод в `route/rule`, который вызывает только `lxd`).
 - Тесты `lxd` на macOS после синка не гонялись: Mac был занят, lx-ci гоняет их на Linux и Windows. Замена набора под живым ядром после синка руками не повторялась.
 
 ## 9. Осталось
 
 - Dry run релизной матрицы на `02efe8d4a` (раннбук п. 4a, прогон 47922171862): нужна сборка darwin/amd64, которой на слитом дереве ещё не было.
-- AAR на эмуляторе Android: файл из dry run передан AI PM, результата нет.
 - Тег `v1.14.8-lx.51` — после зелёных проверок.
 
 ## 10. Прогон на NanoPi (раннбук §1.4)
