@@ -40,6 +40,9 @@ type penaltyDialNode struct {
 	udpErr  error
 	dials   atomic.Int32
 	typ     string // "" → direct
+	// probeGate, when set, holds every dial that is not to exampleDestination
+	// (a probe) until it is closed.
+	probeGate chan struct{}
 }
 
 func (n *penaltyDialNode) Type() string {
@@ -66,6 +69,13 @@ func (n *penaltyDialNode) openErr(network string, destination M.Socksaddr) error
 }
 
 func (n *penaltyDialNode) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	if n.probeGate != nil && destination.Fqdn != exampleDestination.Fqdn {
+		select {
+		case <-n.probeGate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	n.dials.Add(1)
 	if err := n.openErr(N.NetworkName(network), destination); err != nil {
 		return nil, err
@@ -342,7 +352,9 @@ func TestPenalty_S2_twoLevels(t *testing.T) {
 // selection and the history, interrupts nothing; a complaint probes the member.
 func TestPenalty_S5_secondAttemptAnyError(t *testing.T) {
 	for _, dialErr := range []error{syscall.ECONNREFUSED, syscall.ECONNRESET, context.DeadlineExceeded, E.New("handshake")} {
-		first := &penaltyDialNode{tag: "first", err: dialErr}
+		// The complaint probe of first waits until the selection is checked:
+		// once it fails, the member legitimately loses the selection.
+		first := &penaltyDialNode{tag: "first", err: dialErr, probeGate: make(chan struct{})}
 		slow := &penaltyDialNode{tag: "slow", addr: "server"}
 		second := &penaltyDialNode{tag: "second", addr: "server"}
 		g := newPenaltyTestGroup(t, []*penaltyDialNode{first, slow, second}, map[string]uint16{"first": 10, "slow": 200, "second": 150})
@@ -363,6 +375,7 @@ func TestPenalty_S5_secondAttemptAnyError(t *testing.T) {
 		if g.selectedOutboundTCP.Load() != adapter.Outbound(first) || closer.closed.Load() {
 			t.Fatalf("%v: the selection stays, nothing is interrupted", dialErr)
 		}
+		close(first.probeGate)
 		// The complaint probes the first member: it fails its probe, its history goes.
 		waitUntil(t, func() bool { return g.history.LoadURLTestHistory("first") == nil })
 		waitRunsIdle(t, g)
