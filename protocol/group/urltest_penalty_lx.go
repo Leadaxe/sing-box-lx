@@ -97,6 +97,12 @@ func (g *URLTestGroup) penaltyOf(leaf string) int32 {
 // penaltyAddAt gives leaf one penalty at now and returns the count: the halved
 // count plus one, at most P_max; the halving counts from now again (S7).
 func (g *URLTestGroup) penaltyAddAt(leaf string, now time.Time) int32 {
+	count := g.penaltyBookAdd(leaf, now)
+	g.notifyRunStateLx() // the status carries the penalties of the members
+	return count
+}
+
+func (g *URLTestGroup) penaltyBookAdd(leaf string, now time.Time) int32 {
 	book := &g.penalties
 	book.access.Lock()
 	defer book.access.Unlock()
@@ -121,8 +127,12 @@ func (g *URLTestGroup) penaltyAddAt(leaf string, now time.Time) int32 {
 func (g *URLTestGroup) penaltyResetAll() {
 	book := &g.penalties
 	book.access.Lock()
-	defer book.access.Unlock()
+	had := len(book.entries) > 0
 	book.entries = nil
+	book.access.Unlock()
+	if had {
+		g.notifyRunStateLx()
+	}
 }
 
 // memberPenalty is the penalties of member: they are counted under its leaf (L14).

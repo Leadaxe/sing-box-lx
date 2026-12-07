@@ -212,6 +212,7 @@ func (g *URLTestGroup) urlTestLx(ctx context.Context, force bool) (map[string]ui
 		return g.pol().forcedRun(ctx)
 	}
 	if g.tickTooSoon() {
+		g.runs.tickSkipped.Store(true)
 		return make(map[string]uint16), true
 	}
 	return g.pol().scheduledRun(ctx)

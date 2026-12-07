@@ -75,9 +75,9 @@ func (s *URLTest) IntervalLx() time.Duration {
 
 // RunStateLx is the state of the runs: whether a run is in flight and whether it
 // is forced, whether the run in flight moved a network urgently (S9), and the end
-// of the last run over every member (zero before the first one). balancer and
-// failover have no run over every member of their own: lastEnd is the end of
-// their last forced run there.
+// of the last run (zero before the first one): in fastest and the hold the run
+// over every member, in balancer and failover their scheduled or forced run (a
+// tick skipped as too soon and a complaint are not runs).
 func (s *URLTest) RunStateLx() (running bool, forced bool, urgent bool, lastEnd time.Time) {
 	group := s.group
 	if group == nil {
@@ -86,11 +86,11 @@ func (s *URLTest) RunStateLx() (running bool, forced bool, urgent bool, lastEnd 
 	gate := &group.runs
 	gate.access.Lock()
 	running, forced = gate.running, gate.forced
-	lastForced := gate.lastForcedEnd
+	lastRun := gate.lastEnd
 	gate.access.Unlock()
 	if !s.fastestLx() {
-		if lastForced != 0 {
-			lastEnd = rrTime(lastForced)
+		if lastRun != 0 {
+			lastEnd = rrTime(lastRun)
 		}
 		return running, forced, false, lastEnd
 	}
