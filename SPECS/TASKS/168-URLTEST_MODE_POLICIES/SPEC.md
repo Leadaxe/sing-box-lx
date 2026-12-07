@@ -248,6 +248,7 @@
 | `protocol/group/urltest.go` | существующие швы `lx:` переводятся на политику; новые швы: развилка члена-группы в пакетной пробе, ошибка UDP, присоединение к прогону, сигнал смены сети |
 | `daemon/started_service.proto` | поле `selected_udp` и поля редакции 2026-12-07 (§6) в блоке `lx_command` |
 | `daemon/started_service.go` | заполнение этих полей; в `SubscribeGroups` — вызов лёгкого списка (§6.1) |
+| `cmd/sing-box/cmd_api_group_show.go` | одна строка: `api group show` читает группу через `GetGroup` (§6.1), иначе показал бы не больше 10 узлов |
 | `experimental/libbox/command_types.go` | поле `SelectedUDP` и поля редакции 2026-12-07 у группы и узла |
 | `docs/configuration/outbound/urltest.md` | имена режимов, `tolerance: false`, `failover` |
 
