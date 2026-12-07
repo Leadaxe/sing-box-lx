@@ -324,3 +324,41 @@ func mustCoreContent(t *testing.T, control *controller, content string) string {
 	}
 	return core
 }
+
+// TestTailscalePathKeysWithoutCase: the core matches keys as encoding/json
+// does, without case and with the last occurrence winning, so the daemon
+// reads them the same way.
+func TestTailscalePathKeysWithoutCase(t *testing.T) {
+	stateDir, root := tailscaleTestDirs(t)
+	content := `{"Endpoints": [{"Type": "tailscale", "TAG": "ts", "state_directory": "` + filepath.ToSlash(filepath.Join(root, "first")) +
+		`", "State_Directory": "/outside", "Taildrop_Directory": "/outside/drop"}]}`
+	core, nodes, err := tailscaleCoreConfig(content, stateDir, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(root, tailscaleNodeName("ts"))
+	if len(nodes) != 1 || nodes[0].stateDir != want {
+		t.Fatalf("nodes %+v", nodes)
+	}
+	var config struct {
+		Endpoints []map[string]any
+	}
+	if err = json.Unmarshal([]byte(core), &config); err != nil {
+		t.Fatal(err)
+	}
+	if len(config.Endpoints) != 1 || config.Endpoints[0]["State_Directory"] != want ||
+		config.Endpoints[0]["Taildrop_Directory"] != filepath.Join(want, "taildrop") {
+		t.Fatalf("core text %s", core)
+	}
+	// An unterminated block comment is the core's syntax error: the text
+	// reaches the core unchanged, and the in-use check refuses it.
+	broken := `{/* "endpoints": []`
+	if _, _, err = tailscaleCoreConfig(broken, stateDir, stateDir); err == nil {
+		t.Fatal("an unterminated comment must be an error")
+	}
+	control := newTestController(t, &fakeReloader{}, nil)
+	control.infoStateDir = stateDir
+	if core, err := control.coreContent(broken); err != nil || core != broken {
+		t.Fatalf("%q %v", core, err)
+	}
+}

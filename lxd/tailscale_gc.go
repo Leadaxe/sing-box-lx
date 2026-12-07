@@ -264,6 +264,8 @@ func (c *controller) tailscaleGCPass() {
 	if gc == nil || c.infoStateDir == "" {
 		return
 	}
+	// The counter is saved whatever the pass does (I4).
+	defer gc.save()
 	inUse, err := c.tailscaleStateInUse()
 	if err != nil {
 		// G8: an unreadable config is not "nothing in use".
@@ -320,7 +322,6 @@ func (c *controller) tailscaleGCPass() {
 			delete(gc.records, key)
 		}
 	}
-	gc.save()
 }
 
 // runTailscaleGC runs a pass on every tick until ctx ends or the daemon
@@ -332,14 +333,22 @@ func (c *controller) runTailscaleGC(ctx context.Context, tick <-chan time.Time) 
 			return
 		case <-tick:
 		}
-		c.applyAccess.Lock()
-		if c.closed {
-			c.applyAccess.Unlock()
+		if !c.tailscaleGCTick() {
 			return
 		}
-		c.tailscaleGCPass()
-		c.applyAccess.Unlock()
 	}
+}
+
+// tailscaleGCTick runs one pass under applyAccess; false once the daemon is
+// closed.
+func (c *controller) tailscaleGCTick() bool {
+	c.applyAccess.Lock()
+	defer c.applyAccess.Unlock()
+	if c.closed {
+		return false
+	}
+	c.tailscaleGCPass()
+	return true
 }
 
 // tailscaleStateByTag finds the directory of a node by its tag (ALGORITHM

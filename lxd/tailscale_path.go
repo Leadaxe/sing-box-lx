@@ -94,7 +94,10 @@ func tailscaleCoreConfig(content string, stateDir string, workDir string) (strin
 		workDir = stateDir
 	}
 	root := filepath.Join(stateDir, tailscaleStateRootName)
-	blanked := blankJSONComments([]byte(content))
+	blanked, err := blankJSONComments([]byte(content))
+	if err != nil {
+		return "", nil, err
+	}
 	endpoints, err := findTailscaleEndpoints(blanked)
 	if err != nil {
 		return "", nil, err
@@ -207,7 +210,9 @@ func findTailscaleEndpoints(content []byte) ([]tailscaleEndpointText, error) {
 		if err != nil {
 			return nil, err
 		}
-		if key != "endpoints" {
+		// The core matches keys as encoding/json does: exactly, else
+		// without case, and the last occurrence wins.
+		if name, _ := key.(string); !strings.EqualFold(name, "endpoints") {
 			var skip stdjson.RawMessage
 			if err = decoder.Decode(&skip); err != nil {
 				return nil, err
@@ -218,6 +223,7 @@ func findTailscaleEndpoints(content []byte) ([]tailscaleEndpointText, error) {
 		if err != nil {
 			return nil, err
 		}
+		endpoints = nil
 		if token == nil {
 			continue
 		}
@@ -270,20 +276,20 @@ func parseTailscaleEndpoint(raw []byte, start int) (tailscaleEndpointText, bool,
 		end := int(decoder.InputOffset())
 		key, _ := keyToken.(string)
 		var target *configKey
-		switch key {
-		case "type":
+		switch {
+		case strings.EqualFold(key, "type"):
 			if stdjson.Unmarshal(value, &endpointType) != nil {
 				return endpoint, false, nil
 			}
 			continue
-		case "tag":
+		case strings.EqualFold(key, "tag"):
 			if stdjson.Unmarshal(value, &endpoint.tag) != nil {
 				return endpoint, false, nil
 			}
 			continue
-		case "state_directory":
+		case strings.EqualFold(key, "state_directory"):
 			target = &endpoint.stateDirectory
-		case "taildrop_directory":
+		case strings.EqualFold(key, "taildrop_directory"):
 			target = &endpoint.taildropDirectory
 		default:
 			continue
@@ -333,101 +339,72 @@ func applyTextEdits(content string, edits []textEdit) string {
 	return result
 }
 
-// blankJSONComments replaces the comments sing-box accepts in a config
-// (sing/common/json CommentFilter: #, // and /* */) with spaces, keeping
-// newlines, so every offset into the result is an offset into content. The
-// states follow CommentFilter byte for byte.
-func blankJSONComments(content []byte) []byte {
-	const (
-		stateContent = iota
-		stateEscape
-		stateDoubleQuote
-		stateDoubleQuoteEscape
-		stateSingleQuote
-		stateSingleQuoteEscape
-		stateComment
-		stateSlash
-		stateMultiline
-		stateMultilineStar
-	)
+// blankJSONComments replaces the comments the core accepts in a config (#,
+// // and /* */) with spaces, keeping line breaks, so every offset into the
+// result is an offset into content. It follows the core's own stripping
+// (sing/common/json contextjson stripJSONComments): strings are skipped with
+// their escapes, and an unterminated block comment is a syntax error.
+func blankJSONComments(content []byte) ([]byte, error) {
 	result := bytes.Clone(content)
-	blank := func(index int) {
-		if result[index] != '\n' {
-			result[index] = ' '
+	blank := func(start, end int) {
+		for index := start; index < end; index++ {
+			if result[index] != '\n' && result[index] != '\r' {
+				result[index] = ' '
+			}
 		}
 	}
-	state := stateContent
-	for index, char := range content {
-		switch state {
-		case stateContent:
-			switch char {
-			case '"':
-				state = stateDoubleQuote
-			case '\'':
-				state = stateSingleQuote
-			case '\\':
-				state = stateEscape
-			case '#':
-				state = stateComment
-				blank(index)
+	toLineEnd := func(index int) int {
+		for index < len(content) && content[index] != '\n' && content[index] != '\r' {
+			index++
+		}
+		return index
+	}
+	for index := 0; index < len(content); {
+		switch content[index] {
+		case '"':
+			index++
+			for index < len(content) {
+				if content[index] == '\\' {
+					index += 2
+					continue
+				}
+				index++
+				if content[index-1] == '"' {
+					break
+				}
+			}
+		case '#':
+			end := toLineEnd(index + 1)
+			blank(index, end)
+			index = end
+		case '/':
+			if index+1 >= len(content) {
+				index++
+				continue
+			}
+			switch content[index+1] {
 			case '/':
-				state = stateSlash
-			}
-		case stateEscape:
-			state = stateContent
-		case stateDoubleQuote:
-			switch char {
-			case '"':
-				state = stateContent
-			case '\\':
-				state = stateDoubleQuoteEscape
-			}
-		case stateDoubleQuoteEscape:
-			state = stateDoubleQuote
-		case stateSingleQuote:
-			switch char {
-			case '\'':
-				state = stateContent
-			case '\\':
-				state = stateSingleQuoteEscape
-			}
-		case stateSingleQuoteEscape:
-			state = stateSingleQuote
-		case stateComment:
-			if char == '\n' {
-				state = stateContent
-			}
-			blank(index)
-		case stateSlash:
-			switch char {
-			case '/':
-				state = stateComment
-				blank(index - 1)
-				blank(index)
+				end := toLineEnd(index + 2)
+				blank(index, end)
+				index = end
 			case '*':
-				state = stateMultiline
-				blank(index - 1)
-				blank(index)
+				end := index + 2
+				for end+1 < len(content) && (content[end] != '*' || content[end+1] != '/') {
+					end++
+				}
+				if end+1 >= len(content) {
+					return nil, E.New("unexpected end of JSON comment")
+				}
+				blank(index, end+2)
+				index = end + 2
 			default:
-				state = stateContent
+				index++
 			}
-		case stateMultiline:
-			if char == '*' {
-				state = stateMultilineStar
-			}
-			blank(index)
-		case stateMultilineStar:
-			switch char {
-			case '/':
-				state = stateContent
-			case '*':
-			default:
-				state = stateMultiline
-			}
-			blank(index)
+		default:
+			index++
 		}
 	}
-	return result
+	return result, nil
 }
 
 // coreContent is the text the core gets for content: the Tailscale paths set
