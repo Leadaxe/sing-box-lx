@@ -31,6 +31,8 @@ import (
 	"github.com/sagernet/sing/common/uot"
 )
 
+const maxSniffPacketBuffers = 16
+
 var defaultPacketSniffers = []sniff.PacketSniffer{
 	sniff.DomainNameQuery,
 	sniff.QUICClientHello,
@@ -823,6 +825,9 @@ func (r *Router) actionSniff(
 			r.logger.DebugContext(ctx, "packet sniff skipped due to previous error: ", metadata.SniffError)
 			return
 		}
+		defer func() {
+			metadata.SniffContext = nil
+		}()
 		quicMoreData := func() bool {
 			return slices.Equal(metadata.SnifferNames, action.SnifferNames) && errors.Is(metadata.SniffError, sniff.ErrNeedMoreData)
 		}
@@ -832,6 +837,11 @@ func (r *Router) actionSniff(
 		} else {
 			packetSniffers = defaultPacketSniffers
 		}
+		sniffTimeout := C.ReadPayloadTimeout
+		if action.Timeout > 0 {
+			sniffTimeout = action.Timeout
+		}
+		deadline := time.Now().Add(sniffTimeout)
 		var err error
 		for _, packetBuffer := range inputPacketBuffers {
 			if quicMoreData() {
@@ -857,18 +867,14 @@ func (r *Router) actionSniff(
 			}
 			goto finally
 		}
-		for {
+		for len(inputPacketBuffers)+len(packetBuffers) < maxSniffPacketBuffers {
 			var (
 				sniffBuffer = buf.NewPacket()
 				destination M.Socksaddr
 				done        = make(chan struct{})
 			)
 			go func() {
-				sniffTimeout := C.ReadPayloadTimeout
-				if action.Timeout > 0 {
-					sniffTimeout = action.Timeout
-				}
-				inputPacketConn.SetReadDeadline(time.Now().Add(sniffTimeout))
+				inputPacketConn.SetReadDeadline(deadline)
 				destination, err = inputPacketConn.ReadPacket(sniffBuffer)
 				inputPacketConn.SetReadDeadline(time.Time{})
 				close(done)
