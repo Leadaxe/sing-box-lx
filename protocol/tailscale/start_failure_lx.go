@@ -152,6 +152,39 @@ func removeOlderCorruptStatesLx(statePath string, keep string, warn func(args ..
 	}
 }
 
+// stateFileParseErrorLx decodes the file the way ipn/store.NewFileStore does.
+// A JSON null decodes without an error into a nil map, on which the store's
+// first write panics, so it counts as broken too.
+func stateFileParseErrorLx(content []byte) error {
+	var cache map[ipn.StateKey][]byte
+	err := json.Unmarshal(content, &cache)
+	if err == nil {
+		if cache == nil {
+			return E.New("the state is null")
+		}
+		return nil
+	}
+	if stateFileSealedLx(content) {
+		return nil
+	}
+	return err
+}
+
+// stateFileSealedLx reports the TPM-sealed shape that ipn/store migrates by
+// its keys: exactly key, nonce and data, without _machinekey.
+func stateFileSealedLx(content []byte) bool {
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(content, &keys) != nil || len(keys) != 3 {
+		return false
+	}
+	for _, key := range []string{"key", "nonce", "data"} {
+		if _, found := keys[key]; !found {
+			return false
+		}
+	}
+	return true
+}
+
 func corruptStatePathLx(statePath string, now time.Time) (string, error) {
 	base := statePath + ".corrupt-" + strconv.FormatInt(now.Unix(), 10)
 	target := base
