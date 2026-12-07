@@ -4,6 +4,7 @@ icon: material/new-box
 
 !!! quote "sing-box 1.15.0 中的更改"
 
+    :material-plus: [file_descriptor](#file_descriptor)  
     :material-plus: [multi_queue](#multi_queue)  
     :material-delete-clock: [stack](#stack)
 
@@ -79,6 +80,7 @@ icon: material/new-box
   "type": "tun",
   "tag": "tun-in",
   "interface_name": "tun0",
+  "file_descriptor": 0,
   "address": [
     "172.18.0.1/30",
     "fdfe:dcba:9876::1/126"
@@ -208,6 +210,18 @@ icon: material/new-box
 #### interface_name
 
 虚拟设备名称，默认自动选择。
+
+#### file_descriptor
+
+!!! question "自 sing-box 1.15.0 起"
+
+!!! quote ""
+
+    仅支持 Linux。
+
+已有 TUN 接口的继承文件描述符。
+
+与 `interface_name`、`netns`、`auto_route`、`auto_redirect` 和 `multi_queue` 冲突。
 
 #### netns
 

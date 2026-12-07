@@ -8226,6 +8226,9 @@
             "interface_name": {
               "type": "string"
             },
+            "file_descriptor": {
+              "type": "integer"
+            },
             "netns": {
               "type": "string",
               "x-tag-reference": "network_namespace"

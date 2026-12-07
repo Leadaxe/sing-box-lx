@@ -4,6 +4,7 @@ icon: material/new-box
 
 !!! quote "Changes in sing-box 1.15.0"
 
+    :material-plus: [file_descriptor](#file_descriptor)  
     :material-plus: [multi_queue](#multi_queue)  
     :material-delete-clock: [stack](#stack)
 
@@ -79,6 +80,7 @@ icon: material/new-box
   "type": "tun",
   "tag": "tun-in",
   "interface_name": "tun0",
+  "file_descriptor": 0,
   "address": [
     "172.18.0.1/30",
     "fdfe:dcba:9876::1/126"
@@ -206,6 +208,18 @@ icon: material/new-box
 #### interface_name
 
 Virtual device name, automatically selected if empty.
+
+#### file_descriptor
+
+!!! question "Since sing-box 1.15.0"
+
+!!! quote ""
+
+    Only supported on Linux.
+
+Inherited file descriptor of an existing TUN interface.
+
+Conflict with `interface_name`, `netns`, `auto_route`, `auto_redirect` and `multi_queue`.
 
 #### netns
 
