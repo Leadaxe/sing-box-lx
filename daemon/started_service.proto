@@ -210,8 +210,9 @@ message GroupItem {
   // lx:begin lx_command
 
   // WG/AWG endpoint state: never_built / building / up / asleep / torn_down /
-  // down / disabled; empty for every other outbound. Filled by GetOutbounds
-  // only. lx: SPEC 097, disabled — SPEC 106.
+  // down / disabled; a Tailscale endpoint: up / down / disabled / failed;
+  // empty for every other outbound. Filled by GetOutbounds only. lx: SPEC 097,
+  // disabled — SPEC 106, failed (the start failed) — SPEC 175.
   string endpointState = 5;
   // Seconds since the last dial through the endpoint; 0 for every other
   // outbound. lx: SPEC 097.

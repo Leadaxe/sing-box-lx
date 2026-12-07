@@ -74,6 +74,9 @@ const (
 	// EndpointStateDisabled: switched off by EndpointToggle (SPEC 106); reported
 	// over whatever sleep level the device is at underneath.
 	EndpointStateDisabled = "disabled"
+	// EndpointStateFailed: the start of the endpoint failed and the rest of the
+	// box runs without it (SPEC 175); it stays down until the next start.
+	EndpointStateFailed = "failed"
 )
 
 // EndpointToggle is implemented by a WG/AWG endpoint: manual on/off switch
