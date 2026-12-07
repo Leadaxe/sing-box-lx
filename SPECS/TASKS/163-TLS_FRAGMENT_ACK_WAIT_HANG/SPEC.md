@@ -47,10 +47,12 @@ fragments) does not hang and is not affected.
 - Closing a `tf.Conn` ends a pending ACK wait before the underlying
   connection is closed. A handshake whose context expired returns within its
   timeout; `Close` does not wait for the loop.
-- The ACK wait of the first write is bounded by a budget of **10 s** for the
-  whole write, not per fragment. Once the budget is spent, the remaining
-  fragments go out without waiting, the write completes without an error,
-  and the handshake proceeds by its own deadline.
+- The ACK wait of the ClientHello writes is bounded by a budget of **10 s**
+  counted from the first one, not per fragment. Since upstream 1.14.8 a
+  second ClientHello after a HelloRetryRequest is fragmented too; it shares
+  the same budget. Once the budget is spent, the remaining fragments go out
+  without waiting, the write completes without an error, and the handshake
+  proceeds by its own deadline.
 - A closed connection returns `net.ErrClosed`; a cancelled config context
   (box closed) returns its error.
 - `wait_*.go` are unchanged: all three platforms already stop on the context

@@ -1,0 +1,104 @@
+# SPEC: 177 — UPSTREAM_SYNC_1_14_8_PLUS_5
+
+**Фича:** [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)
+
+| Поле | Значение |
+|------|----------|
+| Тип | R (sync) — мерж `upstream/stable` v1.14.8 + 5 (17 коммитов после нашей базы) в `lx`; один форк-сабмодуль |
+| Статус | I — мерж `474f5c2f3`; сборка под `LX_TAGS` и тесты затронутых пакетов на Mac зелёные (§8); lx-ci, dry run релизной матрицы, прогон на NanoPi и AAR на эмуляторе — не сделаны (§9) |
+| База | до: `v1.14.7-lx.50`, merge-base `36c518d82` (v1.14.7); после: `upstream/stable` = `8c1ccdcbf` (v1.14.8 + 5, 2026-12-07), дрейф 0 |
+| Связано | [171](../171-UPSTREAM_SYNC_1_14_7/SPEC.md) (предыдущий синк), [163](../163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.md) (шов в `common/tlsfragment/conn.go`), [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) и [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) (форк `sing-tun`), [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) и [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) (Taildrop), [SNIFF_GUARD](../../FEATURES/019-SNIFF_GUARD/FEATURE.md) (сниффинг в роутере) |
+
+## 1. Что принёс апстрим
+
+17 коммитов 2026-12-03…12-07. Двенадцать вошли в тег `v1.14.8` (2026-12-06), пять лежат в `stable` после него без тега. `upstream.version` → `1.14.8`.
+
+| Коммит | Суть | Наш слой |
+|---|---|---|
+| `9ceabd283` | Taildrop: все операции в папке приёма идут через корень каталога (`os.Root`), симлинк внутри папки наружу не выводит; папка создаётся с правами `0700` | автослияние в `protocol/tailscale/taildrop.go`; вставки SPEC 149 на месте (§4) |
+| `36a1609f8` | `unshare` сетевого пространства имён не падает на Linux arm64; код выхода по сигналу | `cmd/sing-box/cmd_run_userns_linux.go`, наших правок нет |
+| `b954b3563` | TLS-фрагментация: второй ClientHello после HelloRetryRequest тоже режется; запись, которая не ClientHello, фрагментацию заканчивает | конфликт в `common/tlsfragment/conn.go` (§3) |
+| `0bbd796da` | OpenConnect: очистка кеша пароля Fortinet | зависимость `sing-openconnect` |
+| `082f7270b` | обёртка ошибок QUIC | зависимость `sing-quic` |
+| `598b3d9f5` | клиенты Apple собираются без проверки макросов | CI апстрима |
+| `581e45ebc` | локальные rule-set'ы делят один наблюдатель за файлами; пути наблюдения за сертификатами нормализованы | автослияние в `route/router.go`; `NewRuleSetUpdater` получил логгер, наш код его не вызывает |
+| `66c4fe968` | UDP-inbound уступает планировщику на полной пачке; TProxy пишет ответы пачкой | наших правок нет |
+| `b05ff9fed` | документация Android | — |
+| `ec4eadbd9` | зависимости: дескрипторы наблюдателя kqueue (`fswatch`), потери пачек в UDP NAT и обход перехвата DNS в auto-redirect при `route_address` (`sing-tun`) | форк слит первым (§2) |
+| `b119c4509` | CI апстрима: загрузка тулчейна OpenWrt | наш musl-тулчейн берётся из зеркала SPEC 023, `CRONET_GO_VERSION` не менялся |
+| `b5576563d` | номер версии, тег `v1.14.8` | — |
+| `74c1391da` | клиент удалённого API не запрашивает gRPC service config (TXT-запросы давали таймауты) | `daemon/client.go`, `experimental/libbox/command_client_remote.go`; команда `sing-box api` и libbox берут клиента оттуда же, исправление действует и на них |
+| `e001d60a5` | внешний UI Clash API: распаковка ZIP не выходит за каталог, нет паники на файле в корне | наших правок нет |
+| `b56c82600` | TLS inbound: `client_certificate_public_key_sha256` без `client_certificate` теперь включает проверку клиента (раньше не включал); вместе с `client_certificate` — ошибка конфига; REALITY-сервер отвергает опции клиентской аутентификации; гонка при перечитывании сертификата | автослияние в `common/tls/reality_server.go`; демон lxd строит TLS сам, этим кодом не пользуется |
+| `08d57c150` | сниффинг UDP/QUIC: не больше 16 буферов и один срок на всё ожидание; TLS-сниффер на `EOF` просит ещё данных (ClientHello из нескольких записей) | автослияние в `route/route.go`; вставки `lx.sniff_guard` на месте (§4) |
+| `8c1ccdcbf` | зависимости: обёртка ошибки закрытия QUIC-потока (`sing-quic`), внешний дескриптор TUN на Linux (`sing-tun`), интервал USB/IP на macOS | форк слит первым (§2) |
+
+## 2. Сабмодули (раннбук §1, до ядра)
+
+| Форк | Пин апстрима | Мерж в форк | Конфликты |
+|---|---|---|---|
+| `sing-tun` (`lx`) | `35c4fa5` (5 коммитов: перехват DNS в auto-redirect при `route_address`; UDP NAT не теряет пачки и держит обратное давление; GSO на Linux TUN без `IFF_VNET_HDR`; внешний дескриптор TUN на Linux, два коммита) | `907a5bc` | `stack_system.go`: структура `System`. Взяты поля SPEC 040 (атомарные порты, `closing`, `listenAccess`, `acceptRecoveries`) и новое поле апстрима `udpDelivered` |
+
+`wireguard-go`, `gvisor`, `utls` — пины апстрима не менялись. `go list -m`: все четыре на `./submodules/*`.
+
+## 3. Конфликты ядра
+
+База в графе — прямой `git merge upstream/stable`.
+
+- `common/tlsfragment/conn.go` — апстрим переписал `Write`: резка вынесена в `writeClientHello` и вызывается дважды, для первого ClientHello и для второго после HelloRetryRequest. Взят файл апстрима, поверх него две наши строки SPEC 163: поле `lx` и вызов `writeAndWaitAckLx` на месте `writeAndWaitAck`. Бюджет ожидания ACK считается от первой записи и общий на оба ClientHello; комментарий в `conn_lx.go` и текст SPEC 163 поправлены.
+- `go.mod` — требования апстрима, наши `replace` и более новые пины (§6); `go.sum` — объединение и `go mod tidy`.
+
+## 4. Автослияние
+
+Для файлов, тронутых обеими сторонами, множество «+/−» строк lx-дельты до мержа (против `36c518d82`) и после (против `8c1ccdcbf`) сверено: совпали `common/tls/reality_server.go`, `protocol/tailscale/taildrop.go`, `route/route.go`, `route/router.go`. В `common/tlsfragment/conn.go` дельта — две строки из §3.
+
+Taildrop и lxd (SPEC 176 §6а): имена `.partial` и `.deleted` апстрим не менял; `deleteFile` по-прежнему удаляет файл, а на Windows при занятом файле оставляет метку `.deleted`. Запасной путь демона (удаление через `os.Root`, если файл остался после ответа ядра) на это и рассчитан.
+
+## 5. Принятые изменения поведения
+
+- **TLS-фрагментация:** при HelloRetryRequest режется и второй ClientHello. Раньше он уходил целым.
+- **Сниффинг UDP/QUIC:** ожидание следующих пакетов ограничено 16 буферами и одним сроком (`timeout` правила или умолчание). Раньше срок начинался заново на каждом пакете.
+- **TLS inbound:** `client_certificate_public_key_sha256` без `client_certificate` требует сертификат клиента. Конфиг с обоими ключами не загружается. Наши стендовые конфиги и документы этих ключей вместе не задают.
+- **Taildrop:** папка приёма создаётся с правами `0700`; симлинк внутри неё наружу не выводит.
+- **auto-redirect:** DNS на адрес из `route_address` перехватывается (форк `sing-tun`).
+- **Клиент удалённого API:** без запросов gRPC service config.
+
+## 6. Зависимости (раннбук §2a)
+
+| | lx | stable |
+|---|---|---|
+| Go | `go1.26.11` | 1.26.11 |
+| `go` в `go.mod` | 1.26.0 | 1.26.0 |
+| `require` | наши `x/*`, `grpc`, `genproto`, `go-jose`, `pion/dtls`, `pion/transport` новее (`lx:` в `go.mod`), как до синка | бампы `sing`, `sing-tun`, `sing-quic`, `sing-openconnect`, `sing-usbip`, `fswatch`; косвенные `purego` 0.11.3, `fsnotify` 1.10.1 |
+| `CRONET_GO_VERSION` | совпадает | не менялся |
+| NDK / JDK / protoc | без изменений | без изменений |
+| `upstream.version` | 1.14.8 | `git describe` = v1.14.8 |
+
+Тулчейн не менялся. По раннбуку п. 4a бампы `go.mod` требуют dry run релизной матрицы до тега.
+
+## 7. Хотфиксы FEATURE 004 по итогам синка
+
+| Хотфикс | Итог |
+|---|---|
+| [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) | держим: апстрим добавил в `stack_system.go` поле и уступку планировщику после доставки UDP, accept-цикл не трогал; тесты самолечения зелёные |
+| [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) | держим: апстрим правил `redirect_nftables_rules.go` и `redirect_server.go`, возврата `rp_filter` у него нет |
+| [163](../163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.md) | держим: шов перенесён в `writeClientHello` (§3) |
+| [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md), [088](../088-REALITY_FRAGMENT_BYPASS/SPEC.md) | без изменений: включают фрагментацию снаружи `tf.Conn` |
+| [175](../175-TAILSCALE_STATE_RECOVERY/SPEC.md), [046](../046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.md), [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md), [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) | без изменений: апстрим их файлы не трогал |
+
+## 8. Проверки
+
+Тулчейн — `go1.26.11`, `-ldflags=-checklinkname=0`, теги — `LX_TAGS`.
+
+- `go build ./...` под `LX_TAGS` на darwin — зелёная.
+- `go test ./common/tlsfragment/ ./common/sniff/` на darwin — зелёные. В `tlsfragment` это тесты SPEC 163 (только darwin) и апстримные с живым рукопожатием до `1.1.1.1:443` через переписанный `Write`.
+- Форк `sing-tun`: сборка под darwin, linux/arm64 и windows; `go vet` под `GOOS=linux`; тесты самолечения SPEC 040 на darwin — зелёные.
+- Не гонялось локально: полный прогон тестов, Android, Windows.
+
+## 9. Осталось
+
+- lx-ci на коммите мержа.
+- Dry run релизной матрицы (раннбук п. 4a): первая сборка AAR с `GetGroup` из [SPEC 168](../168-URLTEST_MODE_POLICIES/SPEC.md) §6.1.
+- Прогон на NanoPi (раннбук §1.4, форк `sing-tun` тронут): TUN на system-стеке с `auto_redirect`, пачки UDP, DNS на адрес из `route_address`; апстримные тесты `common/tlsfragment` на Linux (`wait_linux.go`).
+- AAR на эмуляторе Android.
+- Тег `v1.14.8-lx.51` — после зелёных проверок.
