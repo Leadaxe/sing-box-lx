@@ -35,6 +35,9 @@ OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md).
   ([lx-energy.ru.md §11](lx-energy.ru.md#11-ленивая-сборка-и-бюджет-не-дают-собирать-устройства-впустую)).
   Состояние `disabled` выставляет `SetEndpointEnabled` (ниже;
   [lx-energy.ru.md §12](lx-energy.ru.md#12-ручной-переключатель-выключает-endpoint-без-правки-конфига)).
+  Tailscale-endpoint отдаёт `up` / `down` / `disabled` и `failed`, если его старт не удался
+  и box работает без него; в его статусе тогда `BackendState` `Failed` и текст ошибки в
+  `Health` ([SPEC 175](../SPECS/TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md)).
 - **`GetPool(groupTag)`** — отдаёт текущий пул ротации `balancer` группы `urltest`, слот
   за слотом ([lx-urltest.ru.md](lx-urltest.ru.md)). По каждому слоту ещё отдаёт
   `Quarantined`, `Connections` и `ConfirmedFailures`.

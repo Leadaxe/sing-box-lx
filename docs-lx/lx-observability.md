@@ -35,6 +35,9 @@ The methods the fork adds to `CommandClient`:
   other outbounds ([lx-energy.md §11](lx-energy.md#11-lazy-build-and-the-build-budget-keep-devices-from-being-built-for-nothing)).
   The `disabled` state is set by `SetEndpointEnabled` (below;
   [lx-energy.md §12](lx-energy.md#12-a-manual-switch-turns-an-endpoint-off-without-a-config-change)).
+  A Tailscale endpoint reports `up` / `down` / `disabled`, and `failed` when its start failed
+  and the box runs without it; its status then has `BackendState` `Failed` with the error in
+  `Health` ([SPEC 175](../SPECS/TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md)).
 - **`GetPool(groupTag)`** — returns a `urltest` group's current `balancer` rotation pool,
   slot by slot ([lx-urltest.md](lx-urltest.md)). Per slot it also returns
   `Quarantined`, `Connections` and `ConfirmedFailures`.
