@@ -5,7 +5,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | R (sync) — мерж `upstream/stable` v1.14.8 + 5 (17 коммитов после нашей базы) в `lx`; один форк-сабмодуль |
-| Статус | I — мерж `474f5c2f3`; сборка под `LX_TAGS` и тесты затронутых пакетов на Mac зелёные (§8); lx-ci, dry run релизной матрицы, прогон на NanoPi и AAR на эмуляторе — не сделаны (§9) |
+| Статус | I — мерж `474f5c2f3`; сборка под `LX_TAGS` и тесты затронутых пакетов на Mac зелёные (§8); прогон на NanoPi зелёный (§10); lx-ci, dry run релизной матрицы и AAR на эмуляторе — не сделаны (§9) |
 | База | до: `v1.14.7-lx.50`, merge-base `36c518d82` (v1.14.7); после: `upstream/stable` = `8c1ccdcbf` (v1.14.8 + 5, 2026-12-07), дрейф 0 |
 | Связано | [171](../171-UPSTREAM_SYNC_1_14_7/SPEC.md) (предыдущий синк), [163](../163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.md) (шов в `common/tlsfragment/conn.go`), [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) и [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) (форк `sing-tun`), [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) и [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) (Taildrop), [SNIFF_GUARD](../../FEATURES/019-SNIFF_GUARD/FEATURE.md) (сниффинг в роутере) |
 
@@ -99,6 +99,18 @@ Taildrop и lxd (SPEC 176 §6а): имена `.partial` и `.deleted` апстр
 
 - lx-ci на коммите мержа.
 - Dry run релизной матрицы (раннбук п. 4a): первая сборка AAR с `GetGroup` из [SPEC 168](../168-URLTEST_MODE_POLICIES/SPEC.md) §6.1.
-- Прогон на NanoPi (раннбук §1.4, форк `sing-tun` тронут): TUN на system-стеке с `auto_redirect`, пачки UDP, DNS на адрес из `route_address`; апстримные тесты `common/tlsfragment` на Linux (`wait_linux.go`).
 - AAR на эмуляторе Android.
 - Тег `v1.14.8-lx.51` — после зелёных проверок.
+
+## 10. Прогон на NanoPi (раннбук §1.4)
+
+2026-12-07, FriendlyWrt 25.12, aarch64. Бинарь `linux-arm64` с `lx` после мержа (`1.14.8-lx.51-dev`, статический, без naive), кросс-сборка на Mac. Стенд как в [171 §10](../171-UPSTREAM_SYNC_1_14_7/SPEC.md): TUN на system-стеке с `auto_route` + `auto_redirect`, `route_address` — только `1.0.0.1/32`, outbound `direct` с `bind_interface`, клиент в отдельном network namespace за veth с `rp_filter = 1`.
+
+- Три круга: 9 соединений из 9 через TUN в каждом — 6 форвардных (HTTP и HTTPS), 3 локальных. SSH через Tailscale не задет.
+- Метки auto-redirect `0x2023`/`0x2024`/`0x2025`, таблица `2022`, nft-таблица `inet sing-box` с redirect — на месте.
+- `rp_filter` veth: 1 до старта, 0 при работе, 1 после остановки ([SPEC 173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) на слитом форке работает).
+- Пачки UDP: три раза по 40 параллельных DNS-запросов из namespace на `1.0.0.1` — 38, 40 и 40 ответов; HTTPS после пачек проходит. Два потерянных ответа первой пачки — следствие находки ниже, не NAT.
+- Апстримные тесты `common/tlsfragment` на плате (`wait_linux.go`, живое рукопожатие до `1.1.1.1:443` через переписанный `Write` и шов SPEC 163): `TestTLSFragment`, `TestTLSRecordFragment`, `TestTLS2Fragment`, `TestIndexTLSServerName` — зелёные.
+- После остановки `ip rule`, `ip -6 rule`, маршруты, адреса, порты, sysctl и структура nftables платы — как до запуска. Namespace, veth и каталог стенда убраны.
+
+Находка, не от этого синка: первый запрос A после старта. `nslookup` шлёт A и AAAA с одного порта; AAAA отвечен за 6 мс, обмен A висит 10 с и кончается `context deadline exceeded`. Одинаковые запросы A, пришедшие за это время, ждут его и получают ответ только после таймаута (2,3–4,8 с). В прогоне [171 §10](../171-UPSTREAM_SYNC_1_14_7/SPEC.md) вывод и строка ошибки те же. Причина не разобрана.
