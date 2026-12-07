@@ -28,6 +28,15 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### v1.14.7-lx.51
+
+Стабильный релиз поверх `v1.14.7-lx.50` для лаунчера 2.4.8: дополнительные корни уборки каталогов состояния Tailscale в lxd и живой статус групп. База — sing-box `v1.14.7`, не менялась. Пользовательские ноты — [`releases/v1.14.7-lx.51.md`](releases/v1.14.7-lx.51.md).
+
+- 🆕 **lxd: `tailscale_state_roots` в `daemon.json`, удаление через `os.Root`** ([SPEC 176](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md)). Абсолютные пути после `<state_dir>/tailscale`; относительный путь и корень файловой системы — `WARN` и пропуск, повторы схлопываются. Корни только из `daemon.json`: `DELETE ...?root=` принимает лишь корень из списка (иначе 400), без `?root=` — первый. `GET` добавляет `roots` (`root`, `directories`, `error`), верхние `root`/`directories` — первый корень, как в lx.50. Каждый корень — `os.OpenRoot`, затем проверка: компоненты пути без симлинков, кроме принадлежащих uid 0 (на Windows любой симлинк — отказ), и `os.SameFile` открытого каталога с тем, что называет путь; `Lstat` имени и `RemoveAll` — через `os.Root`. Локальный демон на macOS покрывается, если DataDir лаунчера вписан в `tailscale_state_roots`; classic-режим — нет.
+- 🐛 **`SubscribeGroups`: кадр в начале и в конце проверки, при штрафе и обнулении штрафов** ([SPEC 168](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/168-URLTEST_MODE_POLICIES/SPEC.md) §6). `runLx` и `runGated` дёргают `HistoryStorage.NotifyUpdated()` на входе и выходе, `penaltyAddAt` и `penaltyResetAll` (если было что обнулять) — тоже. Прореживание `urlTestPushMinInterval` демона прежнее. Раньше `check_running` залипал в `true` до следующей записи задержки.
+- 🐛 **`last_check_time` у `failover` и балансера считает плановые прогоны** (SPEC 168 §6). `runGate.lastEnd` ставится в конце `runLx`, кроме тика, пропущенного по `tickTooSoon`; прогон по жалобе (`runGated`) не считается. Раньше — только принудительный прогон.
+- 🧪 Проверено: юнит-тесты `lxd` (второй корень, `?root=`, чужой корень — 400, симлинк пользователя в пути корня, подмена пути корня до и после открытия; Linux, macOS, Windows) и `protocol/group` под `-race` (кадры в начале и конце прогона, `last_check_time` после планового прогона и не после пропущенного тика, кадры штрафов), lx-ci. Не прогонялось: вызов из лаунчера, демон на macOS с корнем в DataDir.
+
 #### v1.14.7-lx.50
 
 Стабильный релиз поверх `v1.14.7-lx.49` для лаунчера 2.4.8: устойчивость Tailscale-endpoint'а к битому состоянию и ошибкам старта, уборка каталогов состояния через lxd. База — sing-box `v1.14.7`, не менялась. Пользовательские ноты — [`releases/v1.14.7-lx.50.md`](releases/v1.14.7-lx.50.md).
