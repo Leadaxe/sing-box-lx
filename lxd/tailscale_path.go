@@ -17,7 +17,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	stdjson "encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -26,6 +25,7 @@ import (
 	"strings"
 
 	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/sagernet/sing/common/json"
 )
 
 // tailscaleNodeNameMax caps the part of a directory name taken from the tag.
@@ -200,7 +200,7 @@ type tailscaleEndpointText struct {
 // whose comments are blanked and returns its Tailscale endpoints with byte
 // offsets into the same text.
 func findTailscaleEndpoints(content []byte) ([]tailscaleEndpointText, error) {
-	decoder := stdjson.NewDecoder(bytes.NewReader(content))
+	decoder := json.NewDecoder(bytes.NewReader(content))
 	if err := expectDelim(decoder, '{'); err != nil {
 		return nil, err
 	}
@@ -213,7 +213,7 @@ func findTailscaleEndpoints(content []byte) ([]tailscaleEndpointText, error) {
 		// The core matches keys as encoding/json does: exactly, else
 		// without case, and the last occurrence wins.
 		if name, _ := key.(string); !strings.EqualFold(name, "endpoints") {
-			var skip stdjson.RawMessage
+			var skip json.RawMessage
 			if err = decoder.Decode(&skip); err != nil {
 				return nil, err
 			}
@@ -227,11 +227,11 @@ func findTailscaleEndpoints(content []byte) ([]tailscaleEndpointText, error) {
 		if token == nil {
 			continue
 		}
-		if token != stdjson.Delim('[') {
+		if token != json.Delim('[') {
 			return nil, E.New("endpoints: expected a list")
 		}
 		for decoder.More() {
-			var raw stdjson.RawMessage
+			var raw json.RawMessage
 			if err = decoder.Decode(&raw); err != nil {
 				return nil, err
 			}
@@ -259,7 +259,7 @@ func parseTailscaleEndpoint(raw []byte, start int) (tailscaleEndpointText, bool,
 	if len(raw) == 0 || raw[0] != '{' {
 		return endpoint, false, nil
 	}
-	decoder := stdjson.NewDecoder(bytes.NewReader(raw))
+	decoder := json.NewDecoder(bytes.NewReader(raw))
 	if err := expectDelim(decoder, '{'); err != nil {
 		return endpoint, false, err
 	}
@@ -269,7 +269,7 @@ func parseTailscaleEndpoint(raw []byte, start int) (tailscaleEndpointText, bool,
 		if err != nil {
 			return endpoint, false, err
 		}
-		var value stdjson.RawMessage
+		var value json.RawMessage
 		if err = decoder.Decode(&value); err != nil {
 			return endpoint, false, err
 		}
@@ -278,12 +278,12 @@ func parseTailscaleEndpoint(raw []byte, start int) (tailscaleEndpointText, bool,
 		var target *configKey
 		switch {
 		case strings.EqualFold(key, "type"):
-			if stdjson.Unmarshal(value, &endpointType) != nil {
+			if json.Unmarshal(value, &endpointType) != nil {
 				return endpoint, false, nil
 			}
 			continue
 		case strings.EqualFold(key, "tag"):
-			if stdjson.Unmarshal(value, &endpoint.tag) != nil {
+			if json.Unmarshal(value, &endpoint.tag) != nil {
 				return endpoint, false, nil
 			}
 			continue
@@ -295,7 +295,7 @@ func parseTailscaleEndpoint(raw []byte, start int) (tailscaleEndpointText, bool,
 			continue
 		}
 		var text *string
-		if stdjson.Unmarshal(value, &text) != nil {
+		if json.Unmarshal(value, &text) != nil {
 			return endpoint, false, nil
 		}
 		*target = configKey{present: true, start: start + end - len(value), end: start + end}
@@ -306,7 +306,7 @@ func parseTailscaleEndpoint(raw []byte, start int) (tailscaleEndpointText, bool,
 	return endpoint, endpointType == "tailscale", nil
 }
 
-func expectDelim(decoder *stdjson.Decoder, delim stdjson.Delim) error {
+func expectDelim(decoder *json.Decoder, delim json.Delim) error {
 	token, err := decoder.Token()
 	if err != nil {
 		return err
@@ -319,7 +319,7 @@ func expectDelim(decoder *stdjson.Decoder, delim stdjson.Delim) error {
 
 func encodeJSONString(value string) string {
 	var buffer bytes.Buffer
-	encoder := stdjson.NewEncoder(&buffer)
+	encoder := json.NewEncoder(&buffer)
 	encoder.SetEscapeHTML(false)
 	_ = encoder.Encode(value)
 	return strings.TrimSuffix(buffer.String(), "\n")
@@ -410,7 +410,10 @@ func blankJSONComments(content []byte) ([]byte, error) {
 // coreContent is the text the core gets for content: the Tailscale paths set
 // (SPEC 176 §3). Two endpoints sharing a state directory is an error, a
 // verdict on the config. A config the walk cannot read goes to the core
-// unchanged, which then names what is wrong with it.
+// unchanged, which then names what is wrong with it. That loses no path: the
+// walk reads with the core's own JSON package (trailing commas and comments
+// accepted, keys matched as the core matches them), so it fails only on a
+// config the core rejects as well.
 func (c *controller) coreContent(content string) (string, error) {
 	coreContent, _, err := tailscaleCoreConfig(content, c.infoStateDir, c.workDir)
 	if err != nil {

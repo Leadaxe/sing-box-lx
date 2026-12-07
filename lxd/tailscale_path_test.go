@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -360,5 +361,108 @@ func TestTailscalePathKeysWithoutCase(t *testing.T) {
 	control.infoStateDir = stateDir
 	if core, err := control.coreContent(broken); err != nil || core != broken {
 		t.Fatalf("%q %v", core, err)
+	}
+}
+
+// coreReadEndpoints parses the core's text with the core's own reader and
+// returns its endpoints.
+func coreReadEndpoints(t *testing.T, content string) []map[string]any {
+	t.Helper()
+	var config struct {
+		Endpoints []map[string]any `json:"endpoints"`
+	}
+	if err := sjson.UnmarshalContext(context.Background(), []byte(content), &config); err != nil {
+		t.Fatalf("the core's reader refuses: %v\n%s", err, content)
+	}
+	return config.Endpoints
+}
+
+// assertTailscaleInZone: every Tailscale endpoint of the core's text keeps
+// its state exactly one segment under the root and Taildrop strictly inside,
+// with the paths resolved as the core resolves them against workDir.
+func assertTailscaleInZone(t *testing.T, content string, root string, workDir string) {
+	t.Helper()
+	for _, endpoint := range coreReadEndpoints(t, content) {
+		if endpoint["type"] != "tailscale" {
+			continue
+		}
+		state, _ := endpoint["state_directory"].(string)
+		drop, _ := endpoint["taildrop_directory"].(string)
+		state, drop = expandConfigPath(state, workDir), expandConfigPath(drop, workDir)
+		if !filepath.IsAbs(state) || !sameDirectory(filepath.Dir(state), root) || !validStateSegment(filepath.Base(state)) {
+			t.Fatalf("state_directory %q is not one segment under %s:\n%s", state, root, content)
+		}
+		if !filepath.IsAbs(drop) || !pathWithin(drop, state) || sameDirectory(drop, state) {
+			t.Fatalf("taildrop_directory %q is not inside %s:\n%s", drop, state, content)
+		}
+	}
+}
+
+// TestTailscalePathTrailingCommas: the core accepts trailing commas, so the
+// daemon must set the paths in such a config too, not pass it through.
+func TestTailscalePathTrailingCommas(t *testing.T) {
+	stateDir, root := tailscaleTestDirs(t)
+	want := filepath.Join(root, tailscaleNodeName("a"))
+	outside, _ := json.Marshal(filepath.Join(stateDir, "outside"))
+	for _, content := range []string{
+		`{"endpoints":[{"type":"tailscale","tag":"a",}]}`,
+		`{"endpoints":[{"type":"tailscale","tag":"a"},]}`,
+		`{"endpoints":[{"type":"tailscale","tag":"a"}],}`,
+		`{"endpoints":[{"type":"tailscale","tag":"a",},],}`,
+		`{"endpoints":[{"type":"tailscale","tag":"a","state_directory":` + string(outside) + `,},],"route":{"rules":[],},}`,
+		`{ "endpoints" : [ {"type":"wireguard","tag":"wg","peers":[{},],} , { "type" : "tailscale" , "tag" : "a" , } , ] , }`,
+		"{\"endpoints\":[{/* first */\"type\":\"tailscale\",\"tag\":\"a\",}],}",
+		"{\"endpoints\":[{ // first\n\"type\":\"tailscale\",\"tag\":\"a\"}]}",
+	} {
+		core, nodes, err := tailscaleCoreConfig(content, stateDir, stateDir)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, content)
+		}
+		if len(nodes) != 1 || nodes[0].stateDir != want || core == content {
+			t.Fatalf("not substituted: %+v\n%s", nodes, core)
+		}
+		var found bool
+		for _, endpoint := range coreReadEndpoints(t, core) {
+			if endpoint["tag"] != "a" {
+				continue
+			}
+			found = true
+			if endpoint["state_directory"] != want || endpoint["taildrop_directory"] != filepath.Join(want, "taildrop") {
+				t.Fatalf("%v\n%s", endpoint, core)
+			}
+		}
+		if !found {
+			t.Fatalf("node lost:\n%s", core)
+		}
+		assertTailscaleInZone(t, core, root, stateDir)
+	}
+}
+
+// TestTailscalePathCoreTextInZone: whatever the client wrote, the text the
+// core gets parses with the core's reader and keeps every node in the zone.
+func TestTailscalePathCoreTextInZone(t *testing.T) {
+	stateDir, root := tailscaleTestDirs(t)
+	t.Setenv("LXD_TS_TEST_DIR", stateDir)
+	values := []any{nil, "", json.RawMessage("null"), root, filepath.Join(root, "a", "b"), filepath.Join(stateDir, "elsewhere"),
+		filepath.Join(root, "mine"), "tailscale/mine", "$LXD_TS_TEST_DIR/tailscale/mine", "/", "..", "tailscale/..", "tailscale"}
+	drops := []any{nil, "", "Taildrop", filepath.Join(root, "mine", "files"), filepath.Join(root, "mine"), root, "/tmp"}
+	for _, workDir := range []string{stateDir, filepath.Join(stateDir, "other")} {
+		for index, value := range values {
+			for _, drop := range drops {
+				endpoint := map[string]any{"type": "tailscale", "tag": "n" + strconv.Itoa(index), "advertise_routes": []any{}}
+				if value != nil {
+					endpoint["state_directory"] = value
+				}
+				if drop != nil {
+					endpoint["taildrop_directory"] = drop
+				}
+				content := tailscaleConfigJSON(t, endpoint, map[string]any{"type": "wireguard", "tag": "wg"})
+				core, _, err := tailscaleCoreConfig(content, stateDir, workDir)
+				if err != nil {
+					t.Fatalf("%v\n%s", err, content)
+				}
+				assertTailscaleInZone(t, core, root, workDir)
+			}
+		}
 	}
 }
