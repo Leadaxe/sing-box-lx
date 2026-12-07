@@ -74,10 +74,13 @@ func (c *controller) adminHandler(secret string) http.Handler {
 		mux.HandleFunc("GET /admin/host/interfaces", c.handleHostInterfaces)
 	}
 	// Tailscale state directories (SPEC 176): the launcher removes the state of
-	// a deleted node, which the daemon's user owns. Same plane and gate as the
-	// resource plane: the routes reach only <state_dir>/tailscale.
+	// a deleted node, which the daemon's user owns, and keeps the directories
+	// of disabled nodes from collection. Same plane and gate as the resource
+	// plane: the routes reach only <state_dir>/tailscale.
 	mux.HandleFunc("GET /admin/tailscale-state", c.handleTailscaleStateList)
 	mux.HandleFunc("DELETE /admin/tailscale-state/{name}", c.handleTailscaleStateDelete)
+	mux.HandleFunc("DELETE /admin/tailscale-state", c.handleTailscaleStateDeleteByTag)
+	mux.HandleFunc("POST /admin/tailscale-state/touch", c.handleTailscaleStateTouch)
 	// Named commands (SPEC 128): the operator's list from daemon.json, run by
 	// name. Same plane and the same gate as /admin/apply — one barrier for
 	// every route, by owner decision; apply under root does no less.

@@ -44,11 +44,17 @@ type tailscaleStateEntry struct {
 	Name   string   `json:"name"`
 	InUse  bool     `json:"in_use"`
 	UsedBy []string `json:"used_by,omitempty"`
+	// Tags are the tags the daemon saw the directory under (SPEC 176 §6).
+	Tags []string `json:"tags,omitempty"`
+	// ExpiresInSeconds is the daemon running time left before collection
+	// removes the directory; absent while its term does not run.
+	ExpiresInSeconds *int64 `json:"expires_in_seconds,omitempty"`
 }
 
 type tailscaleStateList struct {
-	Root        string                `json:"root"`
-	Directories []tailscaleStateEntry `json:"directories"`
+	Root             string                `json:"root"`
+	RetentionSeconds int64                 `json:"retention_seconds"`
+	Directories      []tailscaleStateEntry `json:"directories"`
 }
 
 // tailscaleStateUse is one directory a config's Tailscale endpoint uses.
@@ -81,6 +87,9 @@ func (c *controller) handleTailscaleStateList(writer http.ResponseWriter, reques
 		return
 	}
 	result := tailscaleStateList{Root: rootPath, Directories: []tailscaleStateEntry{}}
+	if c.tailscaleGC != nil {
+		result.RetentionSeconds = c.tailscaleGC.retention
+	}
 	root, err := openTailscaleStateRoot(rootPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		writeJSON(writer, http.StatusOK, result)
@@ -109,11 +118,21 @@ func (c *controller) handleTailscaleStateList(writer http.ResponseWriter, reques
 			continue
 		}
 		usedBy := tailscaleStateUsedBy(filepath.Join(rootPath, entry.Name()), uses)
-		result.Directories = append(result.Directories, tailscaleStateEntry{
+		listed := tailscaleStateEntry{
 			Name:   entry.Name(),
 			InUse:  len(usedBy) > 0,
 			UsedBy: usedBy,
-		})
+		}
+		if gc := c.tailscaleGC; gc != nil {
+			key := foldPath(entry.Name())
+			if record := gc.records[key]; record != nil {
+				listed.Tags = record.Tags
+			}
+			if expires, runs := gc.expiresIn(key); runs && !listed.InUse {
+				listed.ExpiresInSeconds = &expires
+			}
+		}
+		result.Directories = append(result.Directories, listed)
 	}
 	writeJSON(writer, http.StatusOK, result)
 }
@@ -131,7 +150,57 @@ func (c *controller) handleTailscaleStateDelete(writer http.ResponseWriter, requ
 		writeJSON(writer, http.StatusServiceUnavailable, map[string]any{"error": "daemon is shutting down"})
 		return
 	}
-	name := request.PathValue("name")
+	c.removeTailscaleState(writer, rootPath, request.PathValue("name"))
+}
+
+// handleTailscaleStateDeleteByTag: DELETE /admin/tailscale-state?tag=<tag>.
+// The daemon finds the node's directory itself (ALGORITHM §4).
+func (c *controller) handleTailscaleStateDeleteByTag(writer http.ResponseWriter, request *http.Request) {
+	rootPath, err := c.tailscaleStateRoot()
+	if err != nil {
+		writeJSON(writer, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
+		return
+	}
+	tag := request.URL.Query().Get("tag")
+	if tag == "" {
+		writeJSON(writer, http.StatusBadRequest, map[string]any{"error": "neither a name nor a tag"})
+		return
+	}
+	c.applyAccess.Lock()
+	defer c.applyAccess.Unlock()
+	if c.closed {
+		writeJSON(writer, http.StatusServiceUnavailable, map[string]any{"error": "daemon is shutting down"})
+		return
+	}
+	inUse, err := c.tailscaleStateInUse()
+	if err != nil {
+		writeJSON(writer, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	root, err := c.openTailscaleStateZone()
+	if err != nil {
+		writeJSON(writer, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	directories, err := tailscaleStateDirectories(root)
+	if root != nil {
+		root.Close()
+	}
+	if err != nil {
+		writeJSON(writer, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	key := c.tailscaleStateByTag(tag, directories, inUse)
+	if key == "" {
+		writeJSON(writer, http.StatusNotFound, map[string]any{"error": "no directory for the tag"})
+		return
+	}
+	c.removeTailscaleState(writer, rootPath, directories[key])
+}
+
+// removeTailscaleState removes one directory under the root (G6). Caller
+// holds applyAccess.
+func (c *controller) removeTailscaleState(writer http.ResponseWriter, rootPath string, name string) {
 	target, err := tailscaleStatePath(rootPath, name)
 	if err != nil {
 		writeJSON(writer, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -180,7 +249,13 @@ func (c *controller) handleTailscaleStateDelete(writer http.ResponseWriter, requ
 		writeJSON(writer, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	writeJSON(writer, http.StatusOK, map[string]any{"removed": true})
+	if gc := c.tailscaleGC; gc != nil {
+		if _, recorded := gc.records[foldPath(name)]; recorded {
+			delete(gc.records, foldPath(name))
+			gc.save()
+		}
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"removed": true, "name": name})
 }
 
 // tailscaleStatePath turns a name into a directory one level under root. The

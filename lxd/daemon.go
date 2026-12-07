@@ -71,6 +71,9 @@ type Options struct {
 	Commands map[string]string
 	// Hooks is daemon.json's `hooks` object (SPEC 135); nil = no key.
 	Hooks *HooksConfig
+	// TailscaleStateRetentionDays is daemon.json's
+	// tailscale_state_retention_days (SPEC 176); 0 = 7 days.
+	TailscaleStateRetentionDays int
 }
 
 const (
@@ -156,6 +159,7 @@ func Run(ctx context.Context, options Options) error {
 		host:             newHostCache(absStateDir),
 	}
 	control.advertiseAddr = options.Listen.Advertise()
+	control.tailscaleGC = newTailscaleGC(stateStore, options.TailscaleStateRetentionDays, nil)
 	if len(options.Commands) > 0 {
 		if commandsSupported {
 			control.commands, err = newCommandRunner(options.Commands, commandOutcomeDir(options.LogFile, absStateDir),
@@ -277,7 +281,14 @@ func Run(ctx context.Context, options Options) error {
 		}(listener)
 	}
 	bootstrap(ctx, control, stateStore, options)
+	// The first collection pass sees the core as boot left it (SPEC 176 §6).
+	control.tailscaleGCPass()
 	control.applyAccess.Unlock()
+	gcTicker := time.NewTicker(tailscaleGCInterval)
+	defer gcTicker.Stop()
+	gcCtx, gcCancel := context.WithCancel(ctx)
+	defer gcCancel()
+	go control.runTailscaleGC(gcCtx, gcTicker.C)
 
 	if options.TLS {
 		maybePrintInvite(control, serverIdentity, options.Listen.Advertise())
@@ -394,6 +405,7 @@ func (w *sentTracker) Unwrap() http.ResponseWriter {
 func shutdown(control *controller, startedService *daemon.StartedService, httpServer *http.Server, grpcServer interface{ Stop() }) {
 	previous, wasRunning := control.liveFacts()
 	_ = startedService.CloseService()
+	control.tailscaleGCSave()
 	if wasRunning {
 		control.hooks.postStop(hookOrigin{reason: hookReasonShutdown}, previous, "")
 	}

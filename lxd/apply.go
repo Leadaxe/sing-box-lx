@@ -147,6 +147,10 @@ type controller struct {
 	// are configured, and the routes are registered only when it is set.
 	commands *commandRunner
 
+	// tailscaleGC collects unused Tailscale state directories (SPEC 176);
+	// nil = no collection (unit tests that do not need it).
+	tailscaleGC *tailscaleGC
+
 	// hooks runs the admin's lifecycle scripts (SPEC 135); nil when the
 	// platform has none — every call on a nil runner is a no-op.
 	hooks *hookRunner
@@ -179,6 +183,9 @@ func (c *controller) setActive(content string, lastError string) {
 	c.running = true
 	c.lastError = lastError
 	c.stateAccess.Unlock()
+	// G1 of the Tailscale state collection (SPEC 176): every caller has just
+	// applied a config, under applyAccess.
+	c.tailscaleGCApplied()
 }
 
 // setFatal records a swap that left no running instance behind: active
