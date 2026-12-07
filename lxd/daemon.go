@@ -125,6 +125,12 @@ func Run(ctx context.Context, options Options) error {
 	if abs, absErr := filepath.Abs(options.StateDir); absErr == nil {
 		absStateDir = abs
 	}
+	// The core resolves a relative path of the config against the working
+	// directory; the daemon never changes it after this point.
+	workDir, err := os.Getwd()
+	if err != nil {
+		log.Warn(E.Cause(err, "lxd: read the working directory"))
+	}
 	ownExecutable, err := resolveOwnExecutable()
 	if err != nil {
 		log.Warn(E.Cause(err, "lxd: /admin/info will not name the executable"))
@@ -138,6 +144,7 @@ func Run(ctx context.Context, options Options) error {
 		resources:        resourceStore,
 		validate:         execSelfCheck,
 		infoStateDir:     absStateDir,
+		workDir:          workDir,
 		infoResourcesDir: filepath.Join(absStateDir, "resources"),
 		infoLogPath:      options.LogFile,
 		infoTLS:          options.TLS,
@@ -438,11 +445,15 @@ func bootstrap(ctx context.Context, control *controller, stateStore *store, opti
 		log.Error(E.Cause(err, "lxd: boot from "+source+" cancelled by the pre_start hook; staying up"))
 		return
 	}
-	err := startRetryingBusy(ctx, control.service, bootConfig, bootBusyRetrySleep)
-	if err != nil && control.revertReplacedResources() > 0 {
-		// SPEC 159: the boot config did not come up over a rule-set no core
-		// had confirmed; once more over the previous bytes.
-		err = startRetryingBusy(ctx, control.service, bootConfig, bootBusyRetrySleep)
+	// The core gets the config with the Tailscale paths set (SPEC 176 §3).
+	coreConfig, err := control.coreContent(bootConfig)
+	if err == nil {
+		err = startRetryingBusy(ctx, control.service, coreConfig, bootBusyRetrySleep)
+		if err != nil && control.revertReplacedResources() > 0 {
+			// SPEC 159: the boot config did not come up over a rule-set no core
+			// had confirmed; once more over the previous bytes.
+			err = startRetryingBusy(ctx, control.service, coreConfig, bootBusyRetrySleep)
+		}
 	}
 	if err != nil {
 		control.setFatal(err)

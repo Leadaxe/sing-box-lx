@@ -16,8 +16,9 @@ package lxd
 //
 // A directory in use is refused: one that is, contains or lies inside the
 // state or Taildrop directory of a Tailscale endpoint in the active or the
-// last-good config (rollback would bring that endpoint back). A config that
-// cannot be read refuses the delete instead of green-lighting it.
+// last-good config (rollback would bring that endpoint back), with the paths
+// as the daemon sets them for the core. A config that cannot be read refuses
+// the delete instead of green-lighting it.
 
 import (
 	"errors"
@@ -31,7 +32,6 @@ import (
 	"strings"
 
 	E "github.com/sagernet/sing/common/exceptions"
-	"github.com/sagernet/sing/common/json"
 )
 
 const tailscaleStateRootName = "tailscale"
@@ -252,13 +252,31 @@ func checkTailscaleStateRoot(rootPath string, root *os.Root) error {
 }
 
 // tailscaleStateUses reads the state and Taildrop directories of the
-// Tailscale endpoints of the active and the last-good config. Must be called
+// Tailscale endpoints of the active and the last-good config, as the core
+// runs them: after the daemon set the paths (SPEC 176 §5). Must be called
 // with applyAccess held.
 func (c *controller) tailscaleStateUses() ([]tailscaleStateUse, error) {
+	nodes, err := c.tailscaleStateNodes()
+	if err != nil {
+		return nil, err
+	}
+	var uses []tailscaleStateUse
+	for _, node := range nodes {
+		uses = append(uses,
+			tailscaleStateUse{path: node.stateDir, tag: node.tag},
+			tailscaleStateUse{path: node.taildropDir, tag: node.tag})
+	}
+	return uses, nil
+}
+
+// tailscaleStateNodes are the Tailscale nodes of the active and the last-good
+// config after the paths are set. A config that cannot be read is an error:
+// it must not be taken for "nothing in use".
+func (c *controller) tailscaleStateNodes() ([]tailscaleNode, error) {
 	c.stateAccess.Lock()
 	active := c.activeContent
 	c.stateAccess.Unlock()
-	uses, err := tailscaleStateUsesOf(active, c.infoStateDir)
+	_, nodes, err := tailscaleCoreConfig(active, c.infoStateDir, c.workDir)
 	if err != nil {
 		return nil, E.Cause(err, "read the active config")
 	}
@@ -267,59 +285,13 @@ func (c *controller) tailscaleStateUses() ([]tailscaleStateUse, error) {
 		return nil, E.Cause(err, "read last-good for the in-use check")
 	}
 	if loaded {
-		lastGoodUses, err := tailscaleStateUsesOf(lastGood, c.infoStateDir)
+		_, lastGoodNodes, err := tailscaleCoreConfig(lastGood, c.infoStateDir, c.workDir)
 		if err != nil {
 			return nil, E.Cause(err, "read the last-good config")
 		}
-		uses = append(uses, lastGoodUses...)
+		nodes = append(nodes, lastGoodNodes...)
 	}
-	return uses, nil
-}
-
-// tailscaleStateUsesOf resolves the directories the way the endpoint does
-// (protocol/tailscale NewEndpoint): the defaults "tailscale" and "Taildrop",
-// environment variables expanded, a relative path taken against the working
-// directory of the core, which lxd sets to its state directory.
-func tailscaleStateUsesOf(content string, stateDir string) ([]tailscaleStateUse, error) {
-	if strings.TrimSpace(content) == "" {
-		return nil, nil
-	}
-	var config struct {
-		Endpoints []struct {
-			Type              string  `json:"type"`
-			Tag               string  `json:"tag"`
-			StateDirectory    *string `json:"state_directory"`
-			TaildropDirectory *string `json:"taildrop_directory"`
-		} `json:"endpoints"`
-	}
-	err := json.NewDecoder(json.NewCommentFilter(strings.NewReader(content))).Decode(&config)
-	if err != nil {
-		return nil, err
-	}
-	var uses []tailscaleStateUse
-	for _, endpoint := range config.Endpoints {
-		if endpoint.Type != "tailscale" {
-			continue
-		}
-		for _, directory := range []struct {
-			value    *string
-			fallback string
-		}{
-			{endpoint.StateDirectory, "tailscale"},
-			{endpoint.TaildropDirectory, "Taildrop"},
-		} {
-			path := directory.fallback
-			if directory.value != nil && *directory.value != "" {
-				path = *directory.value
-			}
-			path = os.ExpandEnv(path)
-			if !filepath.IsAbs(path) {
-				path = filepath.Join(stateDir, path)
-			}
-			uses = append(uses, tailscaleStateUse{path: filepath.Clean(path), tag: endpoint.Tag})
-		}
-	}
-	return uses, nil
+	return nodes, nil
 }
 
 // tailscaleStateUsedBy names the endpoints whose directory is target, lies

@@ -199,17 +199,24 @@ func TestTailscaleStateRefusesSymlinkAndFile(t *testing.T) {
 	}
 }
 
-// TestTailscaleStateDefaultDirectoryIsRoot: an endpoint without
-// state_directory keeps its state in the root itself, so nothing under the
-// root is removed while it is configured.
-func TestTailscaleStateDefaultDirectoryIsRoot(t *testing.T) {
+// TestTailscaleStateNodeWithoutPath: a node without state_directory is in
+// use in the directory the daemon computes for it, not in the root: its
+// neighbours stay removable.
+func TestTailscaleStateNodeWithoutPath(t *testing.T) {
 	control, root := newTailscaleStateTestController(t)
+	name := tailscaleNodeName("ts-default")
+	if err := os.MkdirAll(filepath.Join(root, name), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	control.activeContent = tailscaleConfigJSON(t, map[string]any{"type": "tailscale", "tag": "ts-default"})
 	server := resourceServer(t, control)
-	if status, body := deleteTailscaleState(t, server.URL, "orphan"); status != http.StatusConflict {
-		t.Fatalf("orphan under a default root: %d %v", status, body)
+	if status, body := deleteTailscaleState(t, server.URL, name); status != http.StatusConflict {
+		t.Fatalf("the node's directory: %d %v", status, body)
 	}
-	if _, err := os.Stat(filepath.Join(root, "orphan")); err != nil {
+	if status, body := deleteTailscaleState(t, server.URL, "orphan"); status != http.StatusOK {
+		t.Fatalf("orphan: %d %v", status, body)
+	}
+	if _, err := os.Stat(filepath.Join(root, name)); err != nil {
 		t.Fatal(err)
 	}
 }
