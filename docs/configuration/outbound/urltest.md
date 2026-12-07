@@ -49,7 +49,7 @@ The test tolerance in milliseconds. `50` will be used if empty.
 
     In sing-box-lx `tolerance` also accepts `false` ([SPEC 116](../../../SPECS/TASKS/116-URLTEST_FAILOVER_MODE/SPEC.md),
     [SPEC 168](../../../SPECS/TASKS/168-URLTEST_MODE_POLICIES/SPEC.md)): in `mode: fastest` the group never
-    switches by speed and holds the node until it fails, testing only that node each `interval`
+    switches by speed and holds the node until it dies or collects penalties, testing only that node each `interval`
     ([lx-urltest.md §2](../../../docs-lx/lx-urltest.md#holding-a-node-tolerance-false)). `true` is a
     startup error. Outside `fastest` the field is not used, and a startup warning says so.
 
@@ -72,10 +72,15 @@ Only inbound connections are affected by this setting, internal connections will
 
 Load-balancing mode — how a node is chosen per connection:
 
-- `fastest` (default, also when empty): pick the lowest-delay node, as upstream does. A
-  dial that fails with a "path is dead" error gives the node a penalty and retries once
-  through the next node ([lx-urltest.md §2](../../../docs-lx/lx-urltest.md#2-fastest--fastest-node)).
-  With `tolerance: false` the group holds the node until it fails. `balancer` must not be set.
+- `fastest` (default, also when empty): pick the lowest-delay node, as upstream does; the
+  selected node is tested first. A connection error does not erase the node's delay record: the
+  connection is opened once more through another node, and if it opens there, the first node
+  gets a penalty. A node with 3 or more penalties ranks below the others; the count halves every
+  `interval`. If the selected node has no delay record during a test, the group
+  moves at once to the fastest node that has answered so far, without waiting for the end of the
+  test ([lx-urltest.md §2](../../../docs-lx/lx-urltest.md#2-fastest--fastest-node)).
+  With `tolerance: false` the group holds the node until it dies or collects penalties.
+  `balancer` must not be set.
 - `balancer`: rotate over a fixed-size **pool** of nodes (see `balancer`). Selection
   happens once per connection; a UDP/QUIC session stays on one node. Only the pool is
   health-checked, not every node, so the mode suits large node lists

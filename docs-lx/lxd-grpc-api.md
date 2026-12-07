@@ -339,10 +339,18 @@ The response shapes of the supporting RPCs.
 | `Group.isExpand` | bool | UI expand state |
 | `Group.mode` | string | **lx**: `fastest` / `balancer` / `failover`; empty for non-urltest groups |
 | `Group.selected_udp` | string | **lx** (`with_lx_command`): the node for UDP; set only in `fastest` and only when it differs from `selected` |
+| `Group.tolerance` | int32 | **lx** (`with_lx_command`): the switch threshold in ms; `0` outside `fastest` and when the group holds its node |
+| `Group.hold` | bool | **lx** (`with_lx_command`): the group holds its node (`fastest` with `tolerance: false`) |
+| `Group.interval_seconds` | int64 | **lx** (`with_lx_command`): the check period; penalties halve over the same period |
+| `Group.check_running` | bool | **lx** (`with_lx_command`): a check of the group is running now |
+| `Group.check_forced` | bool | **lx** (`with_lx_command`): the running check is a forced one |
+| `Group.check_urgent` | bool | **lx** (`with_lx_command`): the running check has made an urgent switch away from a node without a delay record |
+| `Group.last_check_time` | int64 | **lx** (`with_lx_command`): the end of the last check of every node, Unix seconds; `0` — none yet |
 | `Group.items` | repeated `GroupItem` | member nodes |
 | `GroupItem.tag`, `GroupItem.type` | string | node tag and type |
 | `GroupItem.urlTestTime` | int64 | Unix ms of the last probe |
 | `GroupItem.urlTestDelay` | int32 | last probe delay in ms; `0` = dead / not measured |
+| `GroupItem.penalties` | int32 | **lx** (`with_lx_command`): the node's penalties in this group, halving already applied; `0` outside `fastest`. From `3` the node is bad and ranks below the good ones ([lx-urltest.md §2](lx-urltest.md#connection-errors-and-penalties)) |
 
 **`PoolSlot`** (`GetPool` → `PoolList.slots`) — **lx**:
 
@@ -443,6 +451,9 @@ upstream clients ignore them, fork clients get more.
 | `Connection` | `detourList` | the transport detour tail, which `chainList` omits by design |
 | `Group` | `mode` | `fastest` / `balancer` / `failover`; empty for non-urltest groups, so it also tells whether the group is balanced without calling the gated `GetPool` |
 | `Group` | `selected_udp` | the UDP node of a `fastest` group when it differs from `selected`; empty otherwise and outside `fastest`; a build with `with_lx_command` |
+| `Group` | `tolerance`, `hold`, `interval_seconds` | the group settings a UI needs to explain a selection: the threshold, the hold, the check period; a build with `with_lx_command` |
+| `Group` | `check_running`, `check_forced`, `check_urgent`, `last_check_time` | the state of the group's check: whether one is running, whether it is forced, whether it has made an urgent switch, when the last full check ended; a build with `with_lx_command` |
+| `GroupItem` | `penalties` | the penalties of a node in a `fastest` group, with halving applied; `0` outside `fastest`; a build with `with_lx_command` |
 
 ### Changed
 
