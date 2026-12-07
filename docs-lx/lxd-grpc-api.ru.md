@@ -345,7 +345,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `Group.check_running` | bool | **lx** (`with_lx_command`): проверка группы идёт сейчас |
 | `Group.check_forced` | bool | **lx** (`with_lx_command`): идущая проверка — принудительная |
 | `Group.check_urgent` | bool | **lx** (`with_lx_command`): в идущей проверке было срочное переключение с узла без записи задержки |
-| `Group.last_check_time` | int64 | **lx** (`with_lx_command`): конец последней проверки всех узлов, Unix-секунды; `0` — ещё не было |
+| `Group.last_check_time` | int64 | **lx** (`with_lx_command`): конец последней проверки, Unix-секунды; `0` — ещё не было. В `fastest` и удержании — проверки всех узлов; в `failover` и балансере — их плановой или принудительной проверки (с `v1.14.7-lx.51`; раньше только принудительной) |
 | `Group.items` | repeated `GroupItem` | узлы-участники |
 | `GroupItem.tag`, `GroupItem.type` | string | тег и тип узла |
 | `GroupItem.urlTestTime` | int64 | Unix мс последней пробы |
@@ -452,7 +452,7 @@ proto-дополнения: апстримные клиенты их игнор�
 | `Group` | `mode` | `fastest` / `balancer` / `failover`; для не-urltest групп пусто, поэтому поле заодно показывает, балансируется ли группа, без вызова гейтованного `GetPool` |
 | `Group` | `selected_udp` | узел для UDP группы `fastest`, когда он отличается от `selected`; иначе и вне `fastest` пусто; сборка с `with_lx_command` |
 | `Group` | `tolerance`, `hold`, `interval_seconds` | настройки группы, которые нужны интерфейсу, чтобы объяснить выбор: порог, удержание, период проверки; сборка с `with_lx_command` |
-| `Group` | `check_running`, `check_forced`, `check_urgent`, `last_check_time` | состояние проверки группы: идёт ли, принудительная ли, было ли срочное переключение, когда кончилась последняя проверка всех узлов; сборка с `with_lx_command` |
+| `Group` | `check_running`, `check_forced`, `check_urgent`, `last_check_time` | состояние проверки группы: идёт ли, принудительная ли, было ли срочное переключение, когда кончилась последняя проверка всех узлов; сборка с `with_lx_command`. С `v1.14.7-lx.51` `SubscribeGroups` шлёт кадр в начале и в конце каждой проверки группы и при каждом изменении штрафов |
 | `GroupItem` | `penalties` | штрафы узла в группе `fastest` с учётом половинения; `0` вне `fastest`; сборка с `with_lx_command` |
 
 ### Изменено

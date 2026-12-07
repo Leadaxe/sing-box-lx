@@ -345,7 +345,7 @@ The response shapes of the supporting RPCs.
 | `Group.check_running` | bool | **lx** (`with_lx_command`): a check of the group is running now |
 | `Group.check_forced` | bool | **lx** (`with_lx_command`): the running check is a forced one |
 | `Group.check_urgent` | bool | **lx** (`with_lx_command`): the running check has made an urgent switch away from a node without a delay record |
-| `Group.last_check_time` | int64 | **lx** (`with_lx_command`): the end of the last check of every node, Unix seconds; `0` — none yet |
+| `Group.last_check_time` | int64 | **lx** (`with_lx_command`): the end of the last check, Unix seconds; `0` — none yet. In `fastest` and the hold — of a check of every node; in `failover` and the balancer — of their scheduled or forced check (since `v1.14.7-lx.51`; before, forced only) |
 | `Group.items` | repeated `GroupItem` | member nodes |
 | `GroupItem.tag`, `GroupItem.type` | string | node tag and type |
 | `GroupItem.urlTestTime` | int64 | Unix ms of the last probe |
@@ -452,7 +452,7 @@ upstream clients ignore them, fork clients get more.
 | `Group` | `mode` | `fastest` / `balancer` / `failover`; empty for non-urltest groups, so it also tells whether the group is balanced without calling the gated `GetPool` |
 | `Group` | `selected_udp` | the UDP node of a `fastest` group when it differs from `selected`; empty otherwise and outside `fastest`; a build with `with_lx_command` |
 | `Group` | `tolerance`, `hold`, `interval_seconds` | the group settings a UI needs to explain a selection: the threshold, the hold, the check period; a build with `with_lx_command` |
-| `Group` | `check_running`, `check_forced`, `check_urgent`, `last_check_time` | the state of the group's check: whether one is running, whether it is forced, whether it has made an urgent switch, when the last full check ended; a build with `with_lx_command` |
+| `Group` | `check_running`, `check_forced`, `check_urgent`, `last_check_time` | the state of the group's check: whether one is running, whether it is forced, whether it has made an urgent switch, when the last full check ended; a build with `with_lx_command`. Since `v1.14.7-lx.51` `SubscribeGroups` sends a frame at the start and the end of every check of a group and on every change of the penalties |
 | `GroupItem` | `penalties` | the penalties of a node in a `fastest` group, with halving applied; `0` outside `fastest`; a build with `with_lx_command` |
 
 ### Changed
