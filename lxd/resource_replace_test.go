@@ -216,8 +216,8 @@ func TestBootRevertsPendingReplace(t *testing.T) {
 	}
 }
 
-// liveReloader is a core that is up and exposes real local rule-sets, each
-// watching its file as the core's own do.
+// liveReloader is a core that is up and exposes real local rule-sets. A set a
+// rule refers to is watched by the router's updater, as in the core.
 type liveReloader struct {
 	fakeReloader
 	sets map[string]*rule.LocalRuleSet
@@ -243,8 +243,15 @@ func matchesDomain(ruleSet *rule.LocalRuleSet, domain string) bool {
 }
 
 // runningReplace brings up a controller whose running core loads ru.srs
-// through a real LocalRuleSet, then PUTs v2 over it.
+// through a real LocalRuleSet a rule refers to, then PUTs v2 over it.
 func runningReplace(t *testing.T, ctx context.Context) (control *controller, live *rule.LocalRuleSet, status int, body map[string]any) {
+	t.Helper()
+	return runningReplaceWith(t, ctx, true)
+}
+
+// runningReplaceWith is runningReplace with the choice whether a rule refers
+// to the set: the core's watcher takes only the sets that are referred to.
+func runningReplaceWith(t *testing.T, ctx context.Context, referenced bool) (control *controller, live *rule.LocalRuleSet, status int, body map[string]any) {
 	t.Helper()
 	control, resDir := newResourceTestController(t)
 	control.ruleSetConfirmTimeout = 2 * time.Second
@@ -264,6 +271,14 @@ func runningReplace(t *testing.T, ctx context.Context) (control *controller, liv
 	t.Cleanup(func() { live.Close() })
 	if err = live.StartContext(ctx, nil); err != nil {
 		t.Fatal(err)
+	}
+	if referenced {
+		live.IncRef()
+	}
+	// The router starts the updater after the rules took their references.
+	if updater := rule.NewRuleSetUpdater(ctx, log.NewNOPFactory().Logger(), []adapter.RuleSet{live}); updater != nil {
+		updater.Start()
+		t.Cleanup(func() { updater.Close() })
 	}
 	control.service = &liveReloader{sets: map[string]*rule.LocalRuleSet{"ru": live}}
 	control.setActive(refConfigFor(t, path), "")
@@ -292,6 +307,25 @@ func TestReplaceConfirmedByRunningCore(t *testing.T) {
 	}
 	if keptCount(t, control) != 0 {
 		t.Fatal("previous copy kept after the core confirmed")
+	}
+}
+
+// A set no rule refers to is not watched by the running core: the PUT does not
+// wait for a reload that will not come, the previous copy is kept for the next
+// start.
+func TestReplaceUnreferencedSetIsPending(t *testing.T) {
+	control, live, status, body := runningReplaceWith(t, context.Background(), false)
+	if status != http.StatusOK || body["replace"] != replacePending {
+		t.Fatalf("PUT: status %d body %v, want 200 pending", status, body)
+	}
+	if !bytes.Equal(resourceBytes(t, control, "ru.srs"), testRuleSetBinary(t, "new.example")) {
+		t.Fatal("new rule-set is not on disk")
+	}
+	if !matchesDomain(live, "a.old.example") {
+		t.Fatal("the unwatched rule-set was expected to stay on its start content")
+	}
+	if keptCount(t, control) != 1 {
+		t.Fatal("previous copy must wait for the next start")
 	}
 }
 
