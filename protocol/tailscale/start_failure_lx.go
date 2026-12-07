@@ -27,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -125,40 +126,30 @@ func setAsideCorruptStateLx(dir string, now time.Time, warn func(args ...any)) e
 	}
 	warn("the state in ", statePath, " does not parse (", parseErr, "): moved to ", filepath.Base(target),
 		"; the node starts unregistered and needs a new login")
+	removeOlderCorruptStatesLx(statePath, target, warn)
 	return nil
 }
 
-// stateFileParseErrorLx decodes the file the way ipn/store.NewFileStore does.
-// A JSON null decodes without an error into a nil map, on which the store's
-// first write panics, so it counts as broken too.
-func stateFileParseErrorLx(content []byte) error {
-	var cache map[ipn.StateKey][]byte
-	err := json.Unmarshal(content, &cache)
-	if err == nil {
-		if cache == nil {
-			return E.New("the state is null")
+// removeOlderCorruptStatesLx keeps only the copy just set aside: the earlier
+// copies hold keys of a registration that is gone. A copy that cannot be
+// removed is reported and left; it does not fail the start.
+func removeOlderCorruptStatesLx(statePath string, keep string, warn func(args ...any)) {
+	directory := filepath.Dir(statePath)
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return
+	}
+	prefix := filepath.Base(statePath) + ".corrupt-"
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, prefix) || name == filepath.Base(keep) || !entry.Type().IsRegular() {
+			continue
 		}
-		return nil
-	}
-	if stateFileSealedLx(content) {
-		return nil
-	}
-	return err
-}
-
-// stateFileSealedLx reports the TPM-sealed shape that ipn/store migrates by
-// its keys: exactly key, nonce and data, without _machinekey.
-func stateFileSealedLx(content []byte) bool {
-	var keys map[string]json.RawMessage
-	if json.Unmarshal(content, &keys) != nil || len(keys) != 3 {
-		return false
-	}
-	for _, key := range []string{"key", "nonce", "data"} {
-		if _, found := keys[key]; !found {
-			return false
+		err = os.Remove(filepath.Join(directory, name))
+		if err != nil {
+			warn("remove the earlier corrupt state ", name, ": ", err)
 		}
 	}
-	return true
 }
 
 func corruptStatePathLx(statePath string, now time.Time) (string, error) {

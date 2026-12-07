@@ -131,14 +131,22 @@ func TestSetAsideCorruptStateLeavesMissingAndEmpty_LX(t *testing.T) {
 	}
 }
 
-func TestSetAsideCorruptStateNameTaken_LX(t *testing.T) {
+// TestSetAsideCorruptStateKeepsLastCopy_LX: a new copy takes a free name, and
+// the earlier copies are removed; other files and directories stay.
+func TestSetAsideCorruptStateKeepsLastCopy_LX(t *testing.T) {
 	now := time.Unix(1765000000, 0)
 	dir := t.TempDir()
 	statePath := filepath.Join(dir, stateFileNameLx)
-	for _, name := range []string{".corrupt-1765000000", ".corrupt-1765000000-2"} {
+	for _, name := range []string{".corrupt-1765000000", ".corrupt-1765000000-2", ".corrupt-1764000000"} {
 		if err := os.WriteFile(statePath+name, []byte("old"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.Mkdir(statePath+".corrupt-dir", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tailscaled.log.conf"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(statePath, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
@@ -147,10 +155,19 @@ func TestSetAsideCorruptStateNameTaken_LX(t *testing.T) {
 		t.Fatal(err)
 	}
 	if content, err := os.ReadFile(statePath + ".corrupt-1765000000-3"); err != nil || string(content) != "{" {
-		t.Fatalf("third name: %q %v", content, err)
+		t.Fatalf("the new copy: %q %v", content, err)
 	}
-	if content, _ := os.ReadFile(statePath + ".corrupt-1765000000"); string(content) != "old" {
-		t.Fatal("an earlier copy was overwritten")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	want := []string{"tailscaled.log.conf", "tailscaled.state.corrupt-1765000000-3", "tailscaled.state.corrupt-dir"}
+	if strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Fatalf("left %v, want %v", names, want)
 	}
 }
 
