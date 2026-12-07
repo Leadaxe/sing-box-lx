@@ -17,7 +17,7 @@ import (
 // (adapter.DestinationDialerLx: MASQUE). Its refused or reset open is the site's
 // answer. A proxy leaf fails its open between us and its server. node may be a
 // group (its live leaf counts) or a chain hop (SPEC 073: it carries the tag of the
-// original). Shared by SPEC 054 (penalties) and SPEC 138 (round_robin self-heal).
+// original). Used by the SPEC 138 round_robin self-heal.
 func siteOnOpenLx(ctx context.Context, outbounds adapter.OutboundManager, node adapter.Outbound) bool {
 	tag := RealTag(node, N.NetworkTCP)
 	if tag == "" {

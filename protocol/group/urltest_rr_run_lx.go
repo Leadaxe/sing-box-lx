@@ -194,10 +194,12 @@ func (g *URLTestGroup) rrBatchBegin(outbounds []adapter.Outbound) *rrBatch {
 }
 
 // probeFailedHook is the hook of a failed probe of the batch, called before the
-// probe erases the history of leaf: it keeps what the probe erases.
+// probe erases the history of leaf: a round_robin batch keeps what the probe
+// erases; the run over every member of fastest and the hold erases the history of
+// a selected member at once (SPEC 168, S10).
 func (g *URLTestGroup) probeFailedHook(batch *rrBatch) func(leaf string) {
 	if batch == nil {
-		return nil
+		return g.urgentFailed
 	}
 	return func(leaf string) {
 		if _, taken := batch.leaves[leaf]; !taken {
@@ -235,13 +237,13 @@ type rrBatchLeaf struct {
 
 // probeHook is the probe hook of the batch: it marks the answer, then runs the
 // hook of the group.
-func (g *URLTestGroup) probeHook(batch *rrBatch) func(tag string) {
+func (g *URLTestGroup) probeHook(batch *rrBatch) probeAliveFunc {
 	if batch == nil {
 		return g.onProbeAliveLx
 	}
-	return func(tag string) {
+	return func(tag string, delay uint16) {
 		batch.answered.Store(true)
-		g.onProbeAliveLx(tag)
+		g.onProbeAliveLx(tag, delay)
 	}
 }
 

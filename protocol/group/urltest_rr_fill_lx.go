@@ -23,10 +23,11 @@ import (
 )
 
 // onProbeAliveLx is the hook of a probe that answered (probeAliveLx, urltest_hooks_lx.go): the
-// SPEC 054 proof of life, the SPEC 138 proof of the path (rrRunAnswer), and the
-// SPEC 019 fill of a dead slot.
-func (g *URLTestGroup) onProbeAliveLx(tag string) {
-	g.penaltyReset(tag)
+// SPEC 168 urgent switch of the run over every member (S9, S10), the SPEC 138
+// proof of the path (rrRunAnswer), and the SPEC 019 fill of a dead slot. An answer
+// changes no penalty (SPEC 168, S7).
+func (g *URLTestGroup) onProbeAliveLx(tag string, delay uint16) {
+	g.urgentAnswer(tag, delay)
 	if g.balancer != nil {
 		g.balancer.rrRunAnswered() // SPEC 019 — the first answer of the scheduled run lifts, before the fill looks at the quarantine
 	}

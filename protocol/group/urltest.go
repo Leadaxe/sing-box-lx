@@ -164,7 +164,7 @@ func (s *URLTest) PerformUpdateCheck() {
 }
 
 func (s *URLTest) InterfaceUpdated(ctx context.Context) {
-	s.rrNetworkChanged() // lx: SPEC 138 — a network change freezes the self-heal, run or not
+	s.networkChangedLx() // lx: SPEC 138 — a network change freezes the self-heal, run or not; SPEC 168, N3 — it resets the penalties, run or not
 	group := s.group
 	if group == nil {
 		return
@@ -192,9 +192,9 @@ func (s *URLTest) DialContext(ctx context.Context, network string, destination M
 	var picked rrPick // lx: SPEC 138 — the round_robin pick: key, shift, start of the connection
 	switch N.NetworkName(network) {
 	case N.NetworkTCP:
-		outbound, picked = s.pickLx(ctx, network, destination) // lx: SPEC 019, SPEC 054, SPEC 139 — per-connection / penalty-aware pick
+		outbound, picked = s.pickLx(ctx, network, destination) // lx: SPEC 019, SPEC 139, SPEC 168 — per-connection pick / the selection of the mode
 	case N.NetworkUDP:
-		outbound, picked = s.pickLx(ctx, network, destination) // lx: SPEC 019, SPEC 054, SPEC 139 — per-connection / penalty-aware pick
+		outbound, picked = s.pickLx(ctx, network, destination) // lx: SPEC 019, SPEC 139, SPEC 168 — per-connection pick / the selection of the mode
 	default:
 		return nil, E.Extend(N.ErrUnknownNetwork, network)
 	}
@@ -210,16 +210,16 @@ func (s *URLTest) DialContext(ctx context.Context, network string, destination M
 	}
 	conn, err := outbound.DialContext(dialCtx, network, destination) // lx: SPEC 138 — dialCtx
 	if err == nil {
-		conn = s.dialedLx(ctx, network, outbound, conn, picked) // lx: SPEC 054 — proof of life; SPEC 138 — round_robin watches for the first byte
+		conn = s.dialedLx(ctx, network, outbound, conn, picked) // lx: SPEC 138 — round_robin watches for the first byte
 		return s.group.interruptGroup.NewConn(conn, interrupt.IsExternalConnectionFromContext(ctx)), nil
 	}
 	s.logger.ErrorContext(ctx, err)
 	if !E.IsClosedOrCanceled(err) {
-		if s.group.deleteHistoryOnDialError(ctx, N.NetworkName(network), RealTag(outbound, N.NetworkName(network))) && !s.group.pathDead(outbound, err) { // lx: SPEC 019, SPEC 139 — round_robin and a probe keep the history; SPEC 054 — a dead path moves the selection itself, without Interrupt
+		if s.group.deleteHistoryOnDialError(ctx, N.NetworkName(network), RealTag(outbound, N.NetworkName(network))) { // lx: SPEC 019, SPEC 139, SPEC 168 — no mode erases the history on a failed open; a probe keeps it
 			s.PerformUpdateCheck()
 		}
 	}
-	if retryConn, ok := s.dialFailedLx(ctx, network, destination, outbound, err, picked); ok { // lx: SPEC 054, SPEC 138 — one second attempt
+	if retryConn, ok := s.dialFailedLx(ctx, network, destination, outbound, err, picked); ok { // lx: SPEC 138, SPEC 168 — one second attempt
 		return s.group.interruptGroup.NewConn(retryConn, interrupt.IsExternalConnectionFromContext(ctx)), nil
 	}
 	return nil, err
@@ -227,7 +227,7 @@ func (s *URLTest) DialContext(ctx context.Context, network string, destination M
 
 func (s *URLTest) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
 	s.group.Touch()
-	outbound, picked := s.pickLx(ctx, N.NetworkUDP, destination) // lx: SPEC 019, SPEC 054, SPEC 138, SPEC 139 — per-connection / penalty-aware pick
+	outbound, picked := s.pickLx(ctx, N.NetworkUDP, destination) // lx: SPEC 019, SPEC 138, SPEC 139, SPEC 168 — per-connection pick / the selection of the mode
 	if outbound == nil {
 		outbound, _ = s.group.Select(N.NetworkUDP)
 	}
@@ -567,7 +567,7 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval 
 					}
 					b.result[tag] = testResult.delay
 					b.access.Unlock()
-					probeAliveLx(b.ctx, tag) // lx: SPEC 054 — an answer is proof of life; SPEC 019 — a node that answers fills a dead slot
+					probeAliveLx(b.ctx, tag, testResult.delay) // lx: SPEC 019 — a node that answers fills a dead slot; SPEC 168 — the urgent switch of the run
 				}
 				return nil, nil
 			})

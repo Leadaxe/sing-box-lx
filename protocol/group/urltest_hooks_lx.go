@@ -6,14 +6,13 @@ package group
 // one-line call (or a three-line "if handled") at each injection point; the
 // logic behind those calls lives here and in the files of the specs:
 // SPEC 019/138 round_robin (urltest_pool_lx.go, urltest_balance_lx.go, urltest_rr_*_lx.go),
-// SPEC 020 probe gating, 050 cancellation, SPEC 054 penalties
-// (urltest_penalty_lx.go), SPEC 073 chain, SPEC 116 failover (urltest_failover_lx.go),
+// SPEC 020 probe gating, 050 cancellation, SPEC 168 penalties and the second
+// attempt (urltest_penalty_lx.go), the urgent switch (urltest_urgent_lx.go), SPEC 073 chain, SPEC 116 failover (urltest_failover_lx.go),
 // SPEC 125 tick (urltest_tick_lx.go), SPEC 139 guarded selection (urltest_selected_lx.go).
 
 import (
 	"context"
 	"net"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -47,13 +46,13 @@ type lxURLTestGroup struct {
 	complaints     complaintLimits           // SPEC 168 — the last probe of a member by a complaint
 	runs           runGate                   // SPEC 168 — the run in flight and the last forced one
 	reachability   adapter.ReachabilityReporter
-	// SPEC 054 — penalty failover (least_test): tag → счётчик отказов «путь
-	// мёртв»; сброс только доказательством жизни (успешный дайл / ответ на пробу).
-	// forcedRetestRunning + lastForcedRetest — уровень-триггер аварийного
-	// force-прогона с дельта-лимитом от КОНЦА прошлого прогона.
-	penalties           sync.Map
+	// SPEC 168, S7 — the penalties of fastest and the hold, per leaf of a member.
+	// forcedRetestRunning and lastForcedRetest are the valve (S11), with its gap
+	// from the end of the previous run of the valve.
+	penalties           penaltyBook
 	forcedRetestRunning atomic.Bool
 	lastForcedRetest    common.TypedValue[time.Time]
+	urgent              urgentRun // SPEC 168, S9, S10 — the run over every member in flight
 }
 
 // --- URLTest ---------------------------------------------------------------------
@@ -115,10 +114,9 @@ func (s *URLTest) selectedNowLx(network string) adapter.Outbound {
 }
 
 // pickLx is the pick of a dial or a listen: round_robin picks per connection and
-// hands the dial its key (SPEC 019, SPEC 138); least_test and failover take the
-// penalty-aware pick (SPEC 054: the emergency mode bypasses the cached selection,
-// the normal one is upstream's cache, else Select), traced as the group stage
-// (SPEC 139). network is passed as the caller got it.
+// hands the dial its key (SPEC 019, SPEC 138); fastest and its hold take the
+// selection, else S2 (SPEC 168); failover its current member; the pick is traced
+// as the group stage (SPEC 139). network is passed as the caller got it.
 func (s *URLTest) pickLx(ctx context.Context, network string, destination M.Socksaddr) (adapter.Outbound, rrPick) {
 	return s.pol().pick(ctx, network, destination)
 }
@@ -144,9 +142,8 @@ func (s *URLTest) dialStartLx(ctx context.Context, network string, outbound adap
 	return leaf, s.rrDialStart(leafCtx, leaf, picked), nil
 }
 
-// dialedLx takes a dial that opened: in least_test it is the proof of life of the
-// node (SPEC 054, a probe excepted — SPEC 139); round_robin watches for the first
-// byte (SPEC 138).
+// dialedLx takes a dial that opened: no mode changes a penalty on it (SPEC 168,
+// S7); round_robin watches for the first byte (SPEC 138).
 func (s *URLTest) dialedLx(ctx context.Context, network string, outbound adapter.Outbound, conn net.Conn, picked rrPick) net.Conn {
 	conn = s.pol().dialed(ctx, network, outbound, conn, picked)
 	return s.rrWatchConn(ctx, network, outbound, conn, picked)
@@ -155,8 +152,12 @@ func (s *URLTest) dialedLx(ctx context.Context, network string, outbound adapter
 // dialFailedLx takes a dial that failed, after the history step
 // (deleteHistoryOnDialError); ok returns the connection of a second attempt.
 //
-// least_test (SPEC 054): «путь мёртв» → штраф + один fallback-дайл; успех переносит
-// выбор группы на fallback (без Interrupt).
+// fastest and its hold (SPEC 168, S5, S6): one second attempt through the first
+// other member of S2; its success gives the member a penalty and keeps the
+// selection; the member is complained about.
+//
+// failover (SPEC 168, F8): one retry through the member the ladder found, else
+// the next one; the selection stays.
 //
 // round_robin (SPEC 019 v2 / SPEC 138): a dial error by itself does not touch the
 // pool or the history: the cause is unknown (dead node vs. dead destination vs.
@@ -169,7 +170,7 @@ func (s *URLTest) dialFailedLx(ctx context.Context, network string, destination 
 
 // listenFailedLx takes a UDP open that failed: round_robin retries it once through
 // the next live slot that takes UDP and starts a background check of the node
-// (SPEC 138 §3.8); least_test has nothing more to do (penalties count TCP only).
+// (SPEC 138 §3.8); fastest gives it the second attempt of S6; failover complains.
 func (s *URLTest) listenFailedLx(ctx context.Context, destination M.Socksaddr, outbound adapter.Outbound, err error, picked rrPick) (net.PacketConn, bool) {
 	return s.pol().listenFailed(ctx, destination, outbound, err, picked)
 }
@@ -225,16 +226,18 @@ func (g *URLTestGroup) afterTestLx(force bool) {
 
 // testNodes runs the URL test over the given outbounds (skipping fresh history unless
 // force), stores/deletes history when the batch ends, and returns tag->delay for the live ones: upstream's
-// nested-group-aware batch with the probe hook (SPEC 054: an answer is proof of life
-// and resets the node's penalties; SPEC 019: a node that answers fills a dead slot
-// during the run). Shared by least_test and the round_robin pool paths. A round_robin
-// batch with no answer erases no history, except in the manual test (SPEC 019,
-// urltest_rr_run_lx.go).
+// nested-group-aware batch with the probe hooks (SPEC 019: a node that answers fills a
+// dead slot during the run; SPEC 168, S9, S10: the run over every member of fastest
+// and the hold switches a network urgently and writes its answers early). Shared by
+// every mode. A round_robin batch with no answer erases no history, except in the
+// manual test (SPEC 019, urltest_rr_run_lx.go). The members the run over every
+// member probes first (S1) are started before the others (testGroupMemberLx).
 func (g *URLTestGroup) testNodes(ctx context.Context, outbounds []adapter.Outbound, force bool) map[string]uint16 {
 	batch := g.rrBatchBegin(outbounds)
 	defer g.rrBatchEnd(batch)
 	ctx = withProbeAlive(ctx, g.probeHook(batch))
 	ctx = withProbeFailed(ctx, g.probeFailedHook(batch))
+	ctx = withFirstProbesLx(ctx, g.urgent.firstProbes(outbounds))
 	if !force { // SPEC 125 — freshness from the previous tick run, not a fixed interval
 		return g.testNodesTick(ctx, outbounds)
 	}
@@ -245,19 +248,22 @@ func (g *URLTestGroup) testNodes(ctx context.Context, outbounds []adapter.Outbou
 
 type probeAliveKey struct{}
 
+// probeAliveFunc is the hook of a probe that answered: the leaf and its delay.
+type probeAliveFunc func(leaf string, delay uint16)
+
 // withProbeAlive attaches the hook the URL test batch calls for every leaf that
 // answered its probe, as soon as it answers; the batch writes the history only
 // when it ends (upstream 37fffa325). It rides the context so the
 // upstream URLTestOutbounds keeps its signature; a nested URLTest group's own run
 // attaches its own hook.
-func withProbeAlive(ctx context.Context, onAlive func(tag string)) context.Context {
+func withProbeAlive(ctx context.Context, onAlive probeAliveFunc) context.Context {
 	return context.WithValue(ctx, probeAliveKey{}, onAlive)
 }
 
-// probeAliveLx calls the hook of ctx, if any (SPEC 054, SPEC 019).
-func probeAliveLx(ctx context.Context, tag string) {
-	if onAlive, _ := ctx.Value(probeAliveKey{}).(func(tag string)); onAlive != nil {
-		onAlive(tag)
+// probeAliveLx calls the hook of ctx, if any (SPEC 019, SPEC 168).
+func probeAliveLx(ctx context.Context, leaf string, delay uint16) {
+	if onAlive, _ := ctx.Value(probeAliveKey{}).(probeAliveFunc); onAlive != nil {
+		onAlive(leaf, delay)
 	}
 }
 

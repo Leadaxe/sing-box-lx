@@ -12,12 +12,12 @@ import (
 	N "github.com/sagernet/sing/common/network"
 )
 
-// SPEC 166 — since upstream 37fffa325 a failed dial in URLTest.DialContext
-// erases the leaf's history and re-selects at once (PerformUpdateCheck, which
-// interrupts the group's connections when the selection changes). Every routed
-// connection of ours goes through this code (SPEC 140), so the re-select must
-// not take over what SPEC 054 owns: a dead path moves the selection itself,
-// through the fallback that proved alive, without Interrupt.
+// SPEC 166, SPEC 168 — since upstream 37fffa325 a failed dial in
+// URLTest.DialContext erases the leaf's history and re-selects at once
+// (PerformUpdateCheck, which interrupts the group's connections when the
+// selection changes). Every routed connection of ours goes through this code
+// (SPEC 140); in fastest no failed open erases the history or moves the selection
+// (I8, S5): only the probe of the complaint and the penalties do.
 
 type reselectCloser struct{ closed atomic.Bool }
 
@@ -35,55 +35,54 @@ func newReselectTest(t *testing.T, nodes []*penaltyDialNode, delays map[string]u
 	return s, g, closer
 }
 
-func TestDialDeadPathMovesSelectionWithoutInterrupt(t *testing.T) {
+// I8, I9, S5 — a dead path: the second attempt carries the connection, the member
+// gets a penalty, the selection and the history stay, nothing is interrupted.
+func TestDial_I8_S5_deadPathKeepsSelectionAndHistory(t *testing.T) {
 	dead := &penaltyDialNode{tag: "dead", err: syscall.EHOSTUNREACH, typ: "socks"}
 	alive := &penaltyDialNode{tag: "alive", addr: "server"}
 	s, g, closer := newReselectTest(t, []*penaltyDialNode{dead, alive}, map[string]uint16{"dead": 10, "alive": 50})
 	g.selectedOutboundTCP.Store(dead)
+	g.checking.Store(true) // no complaint run: only the reaction of the open itself
 
 	conn, err := s.DialContext(context.Background(), N.NetworkTCP, M.ParseSocksaddrHostPort("example.org", 443))
 	if err != nil {
-		t.Fatal("the fallback dial must carry the connection: ", err)
+		t.Fatal("the second attempt must carry the connection: ", err)
 	}
 	conn.Close()
-	if g.selectedOutboundTCP.Load() != adapter.Outbound(alive) {
-		t.Fatal("the selection must move to the fallback")
+	if g.selectedOutboundTCP.Load() != adapter.Outbound(dead) {
+		t.Fatal("the selection does not follow the second attempt (I9)")
 	}
 	if closer.closed.Load() {
-		t.Fatal("SPEC 054 moves the selection without Interrupt; the upstream re-select must not run on a dead path")
+		t.Fatal("an error of an open interrupts nothing")
 	}
 	if g.penaltyOf("dead") != 1 {
 		t.Fatalf("the dead node gets its penalty, got %d", g.penaltyOf("dead"))
 	}
-	if g.history.LoadURLTestHistory("dead") != nil {
-		t.Fatal("the dead node's history goes, as upstream")
+	if g.history.LoadURLTestHistory("dead") == nil {
+		t.Fatal("an error of an open erases no history (I8)")
 	}
 }
 
-// A refused open through a direct node is the destination's answer: SPEC 054
-// takes no fallback, and the upstream reaction stays — the history goes and the
-// group re-selects at once.
-func TestDialDestinationRefusedReselectsAsUpstream(t *testing.T) {
+// S5, scenario 33 — a refused open through a direct node is no longer the site's
+// answer by the type of the node: the second attempt names the culprit (no split
+// into "dead path" and "site answer", §11 item 16).
+func TestDial_S5_refusedDirectGetsSecondAttempt(t *testing.T) {
 	site := &penaltyDialNode{tag: "site", err: syscall.ECONNREFUSED}
 	other := &penaltyDialNode{tag: "other", addr: "server"}
 	s, g, closer := newReselectTest(t, []*penaltyDialNode{site, other}, map[string]uint16{"site": 10, "other": 50})
 	g.selectedOutboundTCP.Store(site)
+	g.checking.Store(true)
 
-	_, err := s.DialContext(context.Background(), N.NetworkTCP, M.ParseSocksaddrHostPort("example.org", 443))
-	if err == nil {
-		t.Fatal("a refused destination is an error")
+	conn, err := s.DialContext(context.Background(), N.NetworkTCP, M.ParseSocksaddrHostPort("example.org", 443))
+	if err != nil {
+		t.Fatal("the second attempt opens through other: ", err)
 	}
-	if other.dials != 0 {
-		t.Fatalf("no fallback dial for a refused destination, got %d", other.dials)
+	conn.Close()
+	if other.dials.Load() != 1 || g.penaltyOf("site") != 1 {
+		t.Fatalf("one second attempt and a penalty: dials=%d p=%d", other.dials.Load(), g.penaltyOf("site"))
 	}
-	if g.penaltyOf("site") != 0 {
-		t.Fatal("a refused destination is no penalty")
-	}
-	if g.history.LoadURLTestHistory("site") != nil {
-		t.Fatal("upstream erases the history on a refused dial")
-	}
-	if g.selectedOutboundTCP.Load() != adapter.Outbound(other) || !closer.closed.Load() {
-		t.Fatal("upstream re-selects at once and interrupts the group's connections")
+	if g.history.LoadURLTestHistory("site") == nil || g.selectedOutboundTCP.Load() != adapter.Outbound(site) || closer.closed.Load() {
+		t.Fatal("the history and the selection stay, nothing is interrupted")
 	}
 }
 

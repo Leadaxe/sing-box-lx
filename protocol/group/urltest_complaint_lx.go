@@ -57,14 +57,22 @@ func (l *complaintLimits) claim(tag string, network string, now time.Time) bool 
 }
 
 // complainer is the part of a mode that answers a complaint: the run out of
-// schedule in which member is probed whatever the age of its history (C4).
+// schedule in which the members are probed whatever the age of their history
+// (C4).
 type complainer interface {
-	complaintRun(ctx context.Context, member adapter.Outbound)
+	complaintRun(ctx context.Context, members ...adapter.Outbound)
 }
 
 // complain takes a complaint about member from a connection of network. A
 // connection test (SPEC 139) complains about nothing.
 func (g *URLTestGroup) complain(ctx context.Context, member adapter.Outbound, network string) {
+	g.complainAll(ctx, network, member)
+}
+
+// complainAll takes the complaints of one connection about members: each member
+// has its own gap, and the members whose gap passed are probed in one run (S5:
+// both members of a second attempt that failed too).
+func (g *URLTestGroup) complainAll(ctx context.Context, network string, members ...adapter.Outbound) {
 	if lxtrace.IsProbe(ctx) {
 		return
 	}
@@ -72,11 +80,18 @@ func (g *URLTestGroup) complain(ctx context.Context, member adapter.Outbound, ne
 	if !ok {
 		return
 	}
-	if !g.complaints.claim(member.Tag(), network, time.Now()) {
+	now := time.Now()
+	claimed := make([]adapter.Outbound, 0, len(members))
+	for _, member := range members {
+		if member != nil && g.complaints.claim(member.Tag(), network, now) {
+			claimed = append(claimed, member)
+		}
+	}
+	if len(claimed) == 0 {
 		return
 	}
 	go g.runGated(func() {
-		mode.complaintRun(g.ctx, member)
+		mode.complaintRun(g.ctx, claimed...)
 	})
 }
 

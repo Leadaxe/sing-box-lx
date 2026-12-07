@@ -29,7 +29,7 @@ package group
 //     list; the selection does not move by it, only a run moves it (F8);
 //   - a forced run is the same walk.
 //
-// The penalties of SPEC 054 take no part in this mode.
+// The penalties of SPEC 168 (S7, S8, S11) take no part in this mode.
 
 import (
 	"context"
@@ -103,7 +103,7 @@ func (p *orderedPolicy) afterFullRun(force bool) {}
 
 // complaintRun is the walk with every probe made whatever the age of the history
 // (C4); it is not a forced run, so a urltest member gets one request (G1).
-func (p *orderedPolicy) complaintRun(ctx context.Context, member adapter.Outbound) {
+func (p *orderedPolicy) complaintRun(ctx context.Context, members ...adapter.Outbound) {
 	p.run(withSingleRequestLx(ctx), true)
 }
 

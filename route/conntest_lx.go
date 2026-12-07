@@ -93,10 +93,24 @@ func resolveSelectorsLx(ctx context.Context, outbound adapter.Outbound) (adapter
 // deleteURLTestHistoryLx is upstream's reaction to a failed open (erase the
 // history of the chain's last element, re-select every urltest group of the
 // chain, 37fffa325) except for a connection test: a probe changes no group
-// state (SPEC 139 §5.7).
+// state (SPEC 139 §5.7). lx: SPEC 168, I8, S5 — nor for a chain that ends at a
+// group which keeps its selection on a failed open (fastest and its hold): the
+// group has already given the open its second attempt, and only its probes move
+// its selection.
 func (m *ConnectionManager) deleteURLTestHistoryLx(ctx context.Context, chain []adapter.Outbound, err error) {
 	if lxtrace.IsProbe(ctx) {
 		return
 	}
+	if len(chain) > 0 {
+		if keeper, isKeeper := chain[len(chain)-1].(selectionKeeperLx); isKeeper && keeper.KeepsSelectionOnOpenErrorLx() {
+			return
+		}
+	}
 	m.deleteURLTestHistory(chain, err)
+}
+
+// selectionKeeperLx is a group whose failed open is no reason to erase history or
+// re-select (SPEC 168): the urltest group in fastest mode and its hold.
+type selectionKeeperLx interface {
+	KeepsSelectionOnOpenErrorLx() bool
 }

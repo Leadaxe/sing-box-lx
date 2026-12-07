@@ -45,8 +45,11 @@ type runGate struct {
 }
 
 // runLx is the entry of every run of the group asked for from outside: the
-// ticker, the API, the network change, the valve of SPEC 054, a parent group.
+// ticker, the API, the network change, the valve (S11), a parent group.
 func (g *URLTestGroup) runLx(ctx context.Context, force bool) (map[string]uint16, error) {
+	if force && manualRunLx(ctx) {
+		g.penaltyResetAll() // SPEC 168, S7 — the start of a manual test of the group or of its parent
+	}
 	gate := &g.runs
 	for {
 		gate.access.Lock()
@@ -119,19 +122,32 @@ func (g *URLTestGroup) runGated(fn func()) bool {
 	return true
 }
 
-// testGroupMemberLx takes a member of a batch that is a group; false leaves an
-// ordinary node to the upstream batch.
+// testGroupMemberLx takes a member of a batch that is a group, or one the run over
+// every member probes first (S1); false leaves an ordinary node to the upstream
+// batch. The first probes take their places in the batch before any other probe
+// is started.
 func (b *urlTestBatch) testGroupMemberLx(detour adapter.Outbound, link string, interval time.Duration, force bool) bool {
+	tag := detour.Tag()
+	first := firstProbesLx(b.ctx)
+	isFirst := first.has(tag)
+	if !isFirst {
+		first.wait(b.ctx) // S1: every first probe has its place
+	}
 	group, isGroup := detour.(adapter.OutboundGroup)
 	if !isGroup {
-		return false
+		if !isFirst {
+			return false
+		}
+		b.checked[tag] = true
+		b.goRequestLx(tag, detour, link, interval, force, first)
+		return true
 	}
-	tag := detour.Tag()
 	b.checked[tag] = true
 	b.groups = append(b.groups, group)
 	if nested, isURLTest := detour.(*URLTest); isURLTest && force && nested.group != nil && !singleRequestLx(b.ctx) {
 		// G2: the forced run reached a urltest member — its own forced run.
 		b.batch.Go(tag, func() (any, error) {
+			first.started(tag)
 			nestedResult, _ := nested.group.runLx(b.ctx, true)
 			b.access.Lock()
 			maps.Copy(b.result, nestedResult)
@@ -140,18 +156,26 @@ func (b *urlTestBatch) testGroupMemberLx(detour adapter.Outbound, link string, i
 		})
 		return true
 	}
-	// G1, G3: one request through the group. An answer is the history of the leaf
-	// the group resolves to when the request ends: the group may have moved to
-	// another node on the way (its own retry). A failure is the history of the
-	// leaf it resolved to before the request: a group that erased that record and
-	// re-selected at once already points at a node this request never went through.
+	b.goRequestLx(tag, detour, link, interval, force, first)
+	return true
+}
+
+// goRequestLx probes detour with one request through it (G1, G3; a first probe of
+// S1). An answer is the history of the leaf the member resolves to when the
+// request ends: a group may have moved to another node on the way (its own
+// retry). A failure is the history of the leaf it resolved to before the request:
+// a group that erased that record and re-selected at once already points at a node
+// this request never went through. For a node both leaves are its tag.
+func (b *urlTestBatch) goRequestLx(tag string, detour adapter.Outbound, link string, interval time.Duration, force bool, first *firstProbes) {
 	before := RealTag(detour, N.NetworkTCP)
 	if !force && before != "" {
 		if history := b.history.LoadURLTestHistory(before); history != nil && time.Since(history.Time) < interval {
-			return true
+			first.started(tag)
+			return
 		}
 	}
 	b.batch.Go(tag, func() (any, error) {
+		first.started(tag)
 		testCtx, cancel := context.WithTimeout(b.ctx, C.TCPTimeout)
 		defer cancel()
 		testChan := make(chan urlTestResult, 1)
@@ -188,10 +212,9 @@ func (b *urlTestBatch) testGroupMemberLx(detour adapter.Outbound, link string, i
 		}
 		b.result[leaf] = testResult.delay
 		b.access.Unlock()
-		probeAliveLx(b.ctx, leaf)
+		probeAliveLx(b.ctx, leaf, testResult.delay)
 		return nil, nil
 	})
-	return true
 }
 
 type singleRequestKey struct{}

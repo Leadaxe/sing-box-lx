@@ -536,8 +536,8 @@ func (n *destinationNode) Tag() string              { return n.tag }
 func (n *destinationNode) DialsDestinationLx() bool { return true }
 func (n *destinationNode) Network() []string        { return []string{N.NetworkTCP} }
 
-// An outbound that dials the destination itself: its refused open is the site's
-// answer for SPEC 054 (no dead path) and an explicit REFUSE_DST for SPEC 138.
+// An outbound that dials the destination itself: its refused open is an explicit
+// REFUSE_DST for SPEC 138.
 func TestSiteOnOpen_destinationDialer(t *testing.T) {
 	node := &destinationNode{tag: "m"}
 	manager := &fakeManager{byTag: map[string]adapter.Outbound{"m": node}}
@@ -545,16 +545,13 @@ func TestSiteOnOpen_destinationDialer(t *testing.T) {
 		t.Fatal("an outbound that dials the destination itself goes to the site on open")
 	}
 	g := &URLTestGroup{ctx: context.Background(), outbound: manager}
-	if g.pathDead(node, syscall.ECONNREFUSED) {
-		t.Fatal("SPEC 054: its refused open is no dead path")
-	}
 	s := &URLTest{outbound: manager, group: g, lxURLTest: lxURLTest{balancer: &balancer{}}}
 	if s.rrOutcome(node, syscall.ECONNREFUSED) != rrRefused || s.rrOutcome(node, io.EOF) != rrFailActive {
 		t.Fatal("refused or reset at a leaf that goes to the site: explicit REFUSE_DST; anything else FAIL_NODE")
 	}
 	proxy := &cycleNode{tag: "p"}
 	manager.byTag["p"] = proxy
-	if siteOnOpenLx(context.Background(), manager, proxy) || !g.pathDead(proxy, syscall.ECONNREFUSED) || s.rrOutcome(proxy, syscall.ECONNREFUSED) != rrFailActive {
+	if siteOnOpenLx(context.Background(), manager, proxy) || s.rrOutcome(proxy, syscall.ECONNREFUSED) != rrFailActive {
 		t.Fatal("a proxy's refused open is a dead path, FAIL_NODE")
 	}
 	if s.rrOutcome(proxy, os.NewSyscallError("connect", syscall.EHOSTUNREACH)) != rrLocal || s.rrOutcome(proxy, os.ErrDeadlineExceeded) != rrFailTimeout ||

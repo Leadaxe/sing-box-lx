@@ -243,9 +243,11 @@ func TestHold_moveOnProbeFailure(t *testing.T) {
 	}
 }
 
-// §4.4 move on dial failure: SPEC 054 moves the selection to the fastest
-// non-penalized node; the next tick probes only that node.
-func TestHold_moveOnDialFailure(t *testing.T) {
+// H6, H7 — a dial failure in the hold is S5: the second attempt through the
+// fastest other member gives the held node a penalty and keeps the selection; the
+// third penalty makes it bad, the selection moves to the fastest good node without
+// Interrupt, and the new held node is probed at once.
+func TestHold_H6_H7_dialFailurePenaltiesThenMove(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 80*time.Millisecond)
 	c := newFailoverNode("c", 20*time.Millisecond)
@@ -254,31 +256,57 @@ func TestHold_moveOnDialFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertSelected(t, g, N.NetworkTCP, a)
-
-	a.setErr(context.DeadlineExceeded)
-	g.history.DeleteURLTestHistory("a") // what DialContext does on a failed dial
-	conn, fallback, ok := g.penaltyFailoverDial(context.Background(), N.NetworkTCP, M.Socksaddr{}, a, context.DeadlineExceeded)
-	if !ok {
-		t.Fatal("dial failover must succeed via a live node")
-	}
-	conn.Close()
-	if fallback.Tag() != "c" {
-		t.Fatalf("fallback must be the fastest non-penalized node c, got %s", fallback.Tag())
-	}
-	assertSelected(t, g, N.NetworkTCP, c)
-
-	// The dial failure moved TCP only (UDP produces no penalties): UDP still holds
-	// a, so the tick probes it, finds it dead and moves UDP to c as well.
-	tick(t, g)
-	assertSelected(t, g, N.NetworkTCP, c)
-	assertSelected(t, g, N.NetworkUDP, c)
+	internal := &trackConn{}
+	g.interruptGroup.NewConn(internal, false)
+	s := &URLTest{outbound: g.outbound, logger: logger.NOP(), group: g}
+	s.lxURLTest.hold = true
 
 	resetDials(a, b, c)
-	tick(t, g)
+	for i := 1; i <= penaltyBad; i++ {
+		_, ok := g.dialSecond(context.Background(), N.NetworkTCP, M.Socksaddr{}, a, context.DeadlineExceeded)
+		if !ok {
+			t.Fatal("the second attempt opens through c")
+		}
+		if i < penaltyBad {
+			assertSelected(t, g, N.NetworkTCP, a)
+		}
+	}
+	if g.penaltyOf("a") != penaltyBad {
+		t.Fatalf("three penalties, got %d", g.penaltyOf("a"))
+	}
 	assertSelected(t, g, N.NetworkTCP, c)
-	assertDials(t, c, 1)
-	assertDials(t, a, 0)
-	assertDials(t, b, 0)
+	assertSelected(t, g, N.NetworkUDP, c)
+	if internal.closed.Load() {
+		t.Fatal("the move off a bad node does not interrupt")
+	}
+	// H7: c is probed at once (its dials: three second attempts and the probe).
+	waitUntil(t, func() bool { return c.dials.Load() >= penaltyBad+1 })
+	waitRunsIdle(t, g)
+	assertSelected(t, g, N.NetworkTCP, c)
+}
+
+// H7, scenario 35 — the new held node does not answer its probe: H3, the others
+// are probed and the fastest good live one is held.
+func TestHold_H7_newHeldSilentEscalates(t *testing.T) {
+	a := newFailoverNode("a", 0)
+	b := newFailoverNode("b", 80*time.Millisecond)
+	c := newFailoverNode("c", 20*time.Millisecond)
+	g := newFailoverTestGroup(t, a, b, c)
+	if _, err := g.urlTest(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	assertSelected(t, g, N.NetworkTCP, a)
+	c.setErr(context.DeadlineExceeded) // c's history is old: it died since
+	for i := 0; i < penaltyBad; i++ {
+		g.penaltyAddAt("a", time.Now())
+	}
+	g.leaveBad("a", penaltyBad)
+	assertSelected(t, g, N.NetworkTCP, c)
+	waitUntil(t, func() bool { return g.history.LoadURLTestHistory("c") == nil })
+	waitRunsIdle(t, g)
+	// a is bad, c dead: b is the only good live node.
+	assertSelected(t, g, N.NetworkTCP, b)
+	assertSelected(t, g, N.NetworkUDP, b)
 }
 
 // §4.5 no fallback to the former best: it revived, the held node is alive → no move.

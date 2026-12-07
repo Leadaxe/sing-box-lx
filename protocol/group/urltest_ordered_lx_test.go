@@ -322,17 +322,16 @@ func TestOrdered_F11_U2_memberWithoutUDP(t *testing.T) {
 	assertOrdered(t, g, a)
 }
 
-// U1 — in fastest an error of a UDP open erases no history; an error of a TCP open
-// does, as upstream.
-func TestFastest_U1_udpErrorErasesNothing(t *testing.T) {
+// U1, I8 — in fastest an error of an open, UDP or TCP, erases no history.
+func TestFastest_U1_I8_openErrorErasesNothing(t *testing.T) {
 	g := newFailoverTestGroup(t, newFailoverNode("a", 0))
 	g.policy = nil
 	policy := g.pol()
 	if policy.erasesOnDialError(context.Background(), N.NetworkUDP) {
 		t.Fatal("an error of a UDP open must not erase the history")
 	}
-	if !policy.erasesOnDialError(context.Background(), N.NetworkTCP) {
-		t.Fatal("an error of a TCP open erases the history, as upstream")
+	if policy.erasesOnDialError(context.Background(), N.NetworkTCP) {
+		t.Fatal("an error of a TCP open must not erase the history (I8)")
 	}
 	if _, ok := policy.(complainer); !ok {
 		t.Fatal("fastest must answer a complaint")

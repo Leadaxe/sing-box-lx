@@ -16,8 +16,7 @@ import (
 
 // lx: SPEC 139 §5.7 — a connection test reads the group state but never writes
 // it: a failed probe dial leaves penalties, history and the selection as they
-// were, while still taking the production fallback path. Mirrors
-// TestPenaltyFailoverDial.
+// were, while still taking the production second attempt (SPEC 168, W4).
 
 func probeTrace() (context.Context, *lxtrace.Trace) {
 	trace := lxtrace.New(lxtrace.Options{Probe: true})
@@ -38,8 +37,8 @@ func TestProbeDialLeavesPenaltiesUntouched_LX(t *testing.T) {
 		t.Fatal("the probe must take the fallback path: ", err)
 	}
 	conn.Close()
-	if alive.dials != 1 {
-		t.Fatalf("the probe still dials the fallback once, got %d", alive.dials)
+	if alive.dials.Load() != 1 {
+		t.Fatalf("the probe still dials the fallback once, got %d", alive.dials.Load())
 	}
 	if g.penaltyOf("dead") != 0 || g.penaltyOf("alive") != 0 {
 		t.Fatalf("a probe must not touch penalties: dead=%d alive=%d", g.penaltyOf("dead"), g.penaltyOf("alive"))
@@ -69,20 +68,20 @@ func TestProbeDialLeavesPenaltiesUntouched_LX(t *testing.T) {
 		t.Fatalf("unexpected fallback stage: %+v", groups[1])
 	}
 
-	// Control: the same failure without a probe applies the SPEC 054 side effects.
-	alive.dials = 0
+	// Control: the same failure without a probe gives the penalty (SPEC 168, S5);
+	// the selection and the history stay (I8, I9).
+	alive.dials.Store(0)
+	g.checking.Store(true) // no complaint run
 	conn, err = s.DialContext(context.Background(), N.NetworkTCP, M.ParseSocksaddrHostPort("example.org", 443))
 	if err != nil {
 		t.Fatal(err)
 	}
 	conn.Close()
-	if g.penaltyOf("dead") != 1 || g.selectedOutboundTCP.Load() != adapter.Outbound(alive) {
-		t.Fatal("a production dial must penalize and move the selection")
+	if g.penaltyOf("dead") != 1 || g.selectedOutboundTCP.Load() != adapter.Outbound(dead) {
+		t.Fatal("a production dial penalizes and keeps the selection")
 	}
-	// Upstream 37fffa325 erases the history only on a dial error that is not a
-	// close, a cancellation or a timeout; this one is a timeout.
 	if g.history.LoadURLTestHistory("dead") == nil {
-		t.Fatal("a timed-out dial keeps the history, as upstream")
+		t.Fatal("a failed dial keeps the history (I8)")
 	}
 }
 

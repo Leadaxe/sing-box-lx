@@ -2,23 +2,23 @@ package group
 
 // lx:begin SPEC 116 hold: fastest with tolerance: false
 //
-// The group holds the working node until it fails (ALGORITHM of SPEC 168, H1–H6):
+// The group holds the working node until it fails (ALGORITHM of SPEC 168, H1–H7):
 //   - the first selection, and every selection after a failure, is the fastest
-//     node with history (no tolerance; the order of the list does not matter);
+//     good node with history (no tolerance; the order of the list does not
+//     matter); no good node — the bad one with the fewest penalties (H1, S2);
 //   - while the held node answers, the periodic tick probes only the held nodes
 //     (TCP selection and, if different, UDP selection), so one node wakes per
-//     interval instead of N;
+//     interval instead of N (H2);
 //   - a held node that stops answering escalates the tick to a run over the
-//     other nodes, and the failed network moves to the fastest live node; the
-//     network whose held node still answers keeps it;
-//   - a node that answers is held however slowly it answers (H4);
-//   - a "path dead" dial failure moves the selection through the SPEC 054
-//     machinery (penaltyFailoverDial → moveSelection), unchanged;
-//   - a forced run (manual URLTest, SPEC 054 valve) tests all nodes and
-//     re-selects the fastest.
-//
-// DialContext/ListenPacket are those of fastest: pickForDial reads the held
-// selection from selectedOutbound*.
+//     other nodes with the urgent switch of S9 and S10; at its end the network
+//     that was urgent moves to the fastest good node, the network whose held node
+//     still answers keeps it (H3);
+//   - a node that answers and is not bad is held however slowly it answers (H4);
+//   - the connections are those of fastest: the second attempt and the penalties
+//     (H6); a held node that becomes bad is left at once, and the new held node is
+//     probed at once (H7, leaveBad);
+//   - a forced run tests all nodes, the selected first, with the urgent switch,
+//     and re-selects the fastest (H5, fullRun).
 
 import (
 	"context"
@@ -41,21 +41,27 @@ func (g *URLTestGroup) holdHeld() []adapter.Outbound {
 	return held
 }
 
-// holdCheck is the run of a hold group that is not forced: probe the held nodes
-// only; if none is held yet or any of them failed, probe the remaining nodes
-// and let the failed network move on. fresh is false for the run of a complaint,
-// which probes the held nodes whatever the age of their history (C4).
-func (g *URLTestGroup) holdCheck(ctx context.Context, fresh bool) map[string]uint16 {
+// holdCheck is the run of a hold group that is not forced: probe the members of
+// probe (nil: the held ones, H2); if none is held yet or a held one of them failed,
+// probe the remaining nodes with the urgent switch and let the failed network move
+// on (H3). fresh is false for the run of a complaint and of H7, which probe
+// whatever the age of the history (C4).
+func (g *URLTestGroup) holdCheck(ctx context.Context, fresh bool, probe []adapter.Outbound) map[string]uint16 {
 	held := g.holdHeld()
+	if probe == nil {
+		probe = held
+	}
 	result := make(map[string]uint16)
 	failed := make(map[string]bool, len(held))
 	if len(held) > 0 {
-		result = g.testNodes(ctx, held, !fresh)
+		if len(probe) > 0 {
+			result = g.testNodes(ctx, probe, !fresh)
+		}
 		if ctx.Err() != nil {
 			return result
 		}
 		for _, node := range held {
-			if g.history.LoadURLTestHistory(RealTag(node, N.NetworkTCP)) == nil {
+			if containsOutbound(probe, node) && g.memberRecord(node) == nil {
 				failed[node.Tag()] = true
 			}
 		}
@@ -63,55 +69,51 @@ func (g *URLTestGroup) holdCheck(ctx context.Context, fresh bool) map[string]uin
 			return result
 		}
 	}
-	// Escalation: the failed held node was just probed, skip it in the full run.
+	// Escalation: the failed held node was just probed, skip it in the run.
 	others := make([]adapter.Outbound, 0, len(g.outbounds))
 	for _, detour := range g.outbounds {
 		if !failed[detour.Tag()] {
 			others = append(others, detour)
 		}
 	}
+	seed := g.freshAnswers(false)
+	for _, member := range g.outbounds {
+		if delay, answered := result[RealTag(member, N.NetworkTCP)]; answered {
+			seed[member.Tag()] = delay
+		}
+	}
+	g.urgentBegin(false, nil, seed)
 	for tag, delay := range g.testNodes(ctx, others, false) {
 		result[tag] = delay
 	}
-	// reselect=false: the network whose held node still answers keeps it; the
-	// failed one (no history any more) moves to the fastest live node.
+	urgent := g.urgentEnd()
+	// The network that was urgent takes the fastest good node (H3); the other
+	// keeps its held node while it answers and is good.
+	g.urgent.setReselect(urgent)
 	if g.performSelectionUpdate(false) {
 		g.history.NotifyUpdated()
 	}
+	g.urgent.setReselect([2]bool{})
 	return result
 }
 
-// probeNow probes the given members whatever the age of their history.
+// probeNow probes the given members whatever the age of their history. The answer
+// hook and the first probes of an outer group's run do not reach this batch.
 func (g *URLTestGroup) probeNow(ctx context.Context, members ...adapter.Outbound) map[string]uint16 {
-	return URLTestOutbounds(withProbeAlive(ctx, g.penaltyReset), g.outbound, g.history, g.logger, members, g.link, 0, true)
+	ctx = withFirstProbesLx(withProbeAlive(ctx, nil), nil)
+	return URLTestOutbounds(ctx, g.outbound, g.history, g.logger, members, g.link, 0, true)
 }
 
-// holdSelect is the selection of a hold group used by performSelectionUpdate.
+// holdSelect is the selection of a hold group used by performSelectionUpdate:
+// the held member while it is alive and good, else the fastest good member (H1,
+// H7), else S2 without the tolerance.
 func (g *URLTestGroup) holdSelect(network string, reselect bool) (adapter.Outbound, bool) {
-	// SPEC 054 emergency mode ranks by penalties first, as in fastest.
-	if g.penaltyEmergency(network) {
-		if best := g.penaltyBest(network, ""); best != nil {
-			return best, true
-		}
-	}
 	if !reselect {
-		var current adapter.Outbound
-		selectedTCP, selectedUDP := g.selectedLx()
-		switch network {
-		case N.NetworkTCP:
-			current = selectedTCP
-		case N.NetworkUDP:
-			current = selectedUDP
-		}
-		if current != nil && g.history.LoadURLTestHistory(RealTag(current, N.NetworkTCP)) != nil {
+		if current := g.selectedFor(network); current != nil && g.memberRecord(current) != nil && g.memberPenalty(current) < penaltyBad {
 			return current, true
 		}
 	}
-	if fastest := g.fastestByDelay(network); fastest != nil {
-		return fastest, true
-	}
-	// Nothing has history yet: upstream cold start (first node supporting the network).
-	return g.Select(network)
+	return g.selectS2(network, nil, false)
 }
 
 // selectForUpdate asks the mode for the selection of performSelectionUpdate.

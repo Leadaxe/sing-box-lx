@@ -8,9 +8,9 @@ package group
 // what an error of a connection means. The injection points of urltest.go and
 // urltest_hooks_lx.go call the policy and do not branch on the mode themselves.
 //
-//   - fastestPolicy — upstream's choice of the fastest node with the SPEC 054
-//     penalties;
-//   - holdPolicy    — the fastest node held until it fails (SPEC 116);
+//   - fastestPolicy — upstream's choice of the fastest node with the penalties,
+//     the second attempt and the urgent switch of SPEC 168 (§5.1);
+//   - holdPolicy    — the fastest node held until it fails (SPEC 116, §5.2);
 //   - orderedPolicy — failover: the first live member in the order of the list
 //     (urltest_ordered_lx.go);
 //   - balancerPolicy — the pool of SPEC 019 with the self-heal of SPEC 138.
@@ -19,7 +19,6 @@ package group
 
 import (
 	"context"
-	"errors"
 	"net"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -115,9 +114,12 @@ func (s *URLTest) SelectedUDPLx() string {
 
 // --- fastest ---------------------------------------------------------------------
 
-// fastestPolicy is upstream's mode: every member is probed on a tick and the
-// selection follows the fastest one (S1–S6). s is nil in a group built without
-// URLTest.
+// fastestPolicy is upstream's mode — the fastest member with history — with the
+// reaction to the connections that do not open (S1–S11): every member is probed
+// on a tick, the selected ones first; the selection leaves a member without
+// history at once (S9) and a bad member at once (S8); an open that fails gets a
+// second attempt and its success a penalty (S5–S7). s is nil in a group built
+// without URLTest.
 type fastestPolicy struct {
 	g *URLTestGroup
 	s *URLTest
@@ -125,106 +127,98 @@ type fastestPolicy struct {
 
 func (p *fastestPolicy) mode() string { return C.URLTestModeFastest }
 
+// scheduledRun is the run over every member (S1), ended by S2 with the tolerance.
 func (p *fastestPolicy) scheduledRun(ctx context.Context) (map[string]uint16, bool) {
-	return nil, false
+	return p.g.fullRun(ctx, false, func() { p.g.performSelectionUpdate(false) }), true
 }
 
+// forcedRun is the same run with every member probed whatever its history (S3).
 func (p *fastestPolicy) forcedRun(ctx context.Context) (map[string]uint16, bool) {
-	return nil, false
+	return p.g.fullRun(ctx, true, func() { p.g.performSelectionUpdate(true) }), true
 }
 
+// afterFullRun is not reached: both runs are fullRun.
 func (p *fastestPolicy) afterFullRun(force bool) {
-	p.g.performSelectionUpdate(force) // urlTest notifies after it, as upstream
+	p.g.performSelectionUpdate(force)
 }
 
+// selectFor is S2: the fastest good member, the current one kept within the
+// tolerance; no good member — the bad one with the fewest penalties.
 func (p *fastestPolicy) selectFor(network string, reselect bool) (adapter.Outbound, bool) {
-	return p.g.selectPenaltyAware(network)
+	return p.g.selectS2(network, p.g.selectedFor(network), true)
 }
 
 func (p *fastestPolicy) selectedNow(network string) adapter.Outbound {
-	selectedTCP, selectedUDP := p.g.selectedLx()
-	if network == N.NetworkUDP {
-		return selectedUDP
-	}
-	return selectedTCP
+	return p.g.selectedFor(network)
 }
 
 func (p *fastestPolicy) singleSelection() bool { return true }
 
-// pick is the penalty-aware pick of SPEC 054: the emergency mode bypasses the
-// cached selection, the normal one is upstream's cache, else Select.
+// pick is the selection, else S2 (pickForDial).
 func (p *fastestPolicy) pick(ctx context.Context, network string, destination M.Socksaddr) (adapter.Outbound, rrPick) {
 	return p.g.pickForDial(ctx, N.NetworkName(network)), rrPick{}
 }
 
-// dialed: an opened connection is the proof of life of the node (SPEC 054, a
-// probe excepted — SPEC 139).
+// dialed: an opened connection changes no penalty (S7).
 func (p *fastestPolicy) dialed(ctx context.Context, network string, outbound adapter.Outbound, conn net.Conn, picked rrPick) net.Conn {
-	p.g.penaltyResetOnDial(ctx, RealTag(outbound, N.NetworkTCP))
 	return conn
 }
 
-// erasesOnDialError: a failed TCP open erases the history of the node, as
-// upstream; a failed UDP open is a complaint and erases nothing (U1).
+// erasesOnDialError: only a probe erases the history of a member (I8).
 func (p *fastestPolicy) erasesOnDialError(ctx context.Context, network string) bool {
-	return network != N.NetworkUDP
+	return false
 }
 
-// dialFailed (SPEC 054): a dead path gives the node a penalty and the connection
-// one more open through the best candidate; its success moves the selection of
-// the group there, without Interrupt.
+// dialFailed is S5 for a TCP open and S6 for a connected UDP open: one second
+// attempt; its success gives the member a penalty and keeps the selection.
 func (p *fastestPolicy) dialFailed(ctx context.Context, network string, destination M.Socksaddr, outbound adapter.Outbound, err error, picked rrPick) (net.Conn, bool) {
-	if N.NetworkName(network) == N.NetworkUDP { // a connected UDP open: a complaint, as a listen (U1)
-		_, ok := p.listenFailed(ctx, destination, outbound, err, picked)
-		return nil, ok
-	}
-	conn, fallback, ok := p.g.penaltyFailoverDial(ctx, N.NetworkName(network), destination, outbound, err)
-	if ok && p.s != nil {
-		p.s.logger.InfoContext(ctx, "lx penalty: failover to ", fallback.Tag())
-	}
-	return conn, ok
+	return p.g.dialSecond(ctx, N.NetworkName(network), destination, outbound, err)
 }
 
-// listenFailed: penalties count TCP only. An error of a UDP open is a complaint
-// about the member the UDP selection holds (U1); there is no second attempt.
+// listenFailed is S6 for a UDP listen.
 func (p *fastestPolicy) listenFailed(ctx context.Context, destination M.Socksaddr, outbound adapter.Outbound, err error, picked rrPick) (net.PacketConn, bool) {
-	if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-		return nil, false // the client left
-	}
-	if _, member := p.g.selectedLx(); member != nil {
-		p.g.complain(ctx, member, N.NetworkUDP)
-	}
-	return nil, false
+	return p.g.listenSecond(ctx, destination, outbound, err)
 }
 
-// complaintRun probes the member and lets the selection follow the result.
-func (p *fastestPolicy) complaintRun(ctx context.Context, member adapter.Outbound) {
-	p.g.probeNow(withSingleRequestLx(ctx), member)
-	if p.g.performSelectionUpdate(false) {
-		p.g.history.NotifyUpdated()
-	}
+// complaintRun probes the members complained about only (C4); a selection whose
+// member lost its history moves by S2.
+func (p *fastestPolicy) complaintRun(ctx context.Context, members ...adapter.Outbound) {
+	p.g.probeNow(withSingleRequestLx(ctx), members...)
+	p.g.reselectLost()
 }
 
 // --- hold ------------------------------------------------------------------------
 
-// holdPolicy holds the fastest node until it fails (SPEC 116, H1–H6): the tick
-// probes the held nodes only, and the connections are those of fastest.
+// holdPolicy holds the fastest member until it fails or becomes bad (H1–H7): the
+// tick probes the held members only, and the connections are those of fastest.
 type holdPolicy struct {
 	fastestPolicy
 }
 
 func (p *holdPolicy) scheduledRun(ctx context.Context) (map[string]uint16, bool) {
-	return p.g.holdCheck(ctx, true), true
+	return p.g.holdCheck(ctx, true, nil), true
 }
 
-// complaintRun is the run of the tick with the held nodes probed whatever the
-// age of their history.
-func (p *holdPolicy) complaintRun(ctx context.Context, member adapter.Outbound) {
-	p.g.holdCheck(withSingleRequestLx(ctx), false)
+// forcedRun is the run over every member with the urgent switch, then the fastest
+// (H5).
+func (p *holdPolicy) forcedRun(ctx context.Context) (map[string]uint16, bool) {
+	return p.g.fullRun(ctx, true, func() { p.g.performSelectionUpdate(true) }), true
+}
+
+// complaintRun is the run of the tick with the held members probed whatever the
+// age of their history, and with the members complained about (C4).
+func (p *holdPolicy) complaintRun(ctx context.Context, members ...adapter.Outbound) {
+	probe := p.g.holdHeld()
+	for _, member := range members {
+		if !containsOutbound(probe, member) {
+			probe = append(probe, member)
+		}
+	}
+	p.g.holdCheck(withSingleRequestLx(ctx), false, probe)
 }
 
 func (p *holdPolicy) selectFor(network string, reselect bool) (adapter.Outbound, bool) {
-	return p.g.holdSelect(network, reselect)
+	return p.g.holdSelect(network, reselect || p.g.urgent.reselectFor(network))
 }
 
 // --- balancer --------------------------------------------------------------------
@@ -263,7 +257,7 @@ func (p *balancerPolicy) afterFullRun(force bool) {
 // selectFor is not asked in this mode (singleSelection); the upstream Select
 // covers the cold start of the pool.
 func (p *balancerPolicy) selectFor(network string, reselect bool) (adapter.Outbound, bool) {
-	return p.g.selectPenaltyAware(network)
+	return p.g.Select(network)
 }
 
 // selectedNow is the last pick: the mode has no single selected member.
