@@ -26,8 +26,9 @@ import (
 //
 //   - the running core does not take the new set in time → restored at once,
 //     the PUT fails;
-//   - nobody is there to confirm (core stopped, or the running config does not
-//     load the file) → the copy waits; the first start that succeeds drops it,
+//   - nobody is there to confirm (core stopped, the running config does not
+//     load the file, or no rule of it uses the set, so the core does not watch
+//     it) → the copy waits; the first start that succeeds drops it,
 //     the first start that fails restores it before the daemon falls back to
 //     last-good.
 
@@ -112,9 +113,18 @@ func (c *controller) liveRuleSets(name string) []liveRuleSet {
 	}
 	var sets []liveRuleSet
 	for _, tag := range localRuleSetTags(active, paths...) {
-		if ruleSet, loaded := source.LiveRuleSet(tag); loaded {
-			sets = append(sets, ruleSet)
+		ruleSet, loaded := source.LiveRuleSet(tag)
+		if !loaded {
+			continue
 		}
+		// Since upstream 1.14.8 the core watches only the rule-sets a rule
+		// refers to. A set no rule uses is never reloaded by the running
+		// core, so nobody is there to confirm it: the previous copy waits for
+		// the next start, as it does for a stopped core.
+		if reloading, known := ruleSet.(interface{ ReloadsOnChangeLx() bool }); known && !reloading.ReloadsOnChangeLx() {
+			continue
+		}
+		sets = append(sets, ruleSet)
 	}
 	return sets
 }
