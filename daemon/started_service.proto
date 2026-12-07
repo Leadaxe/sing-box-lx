@@ -181,6 +181,9 @@ message Group {
   // Empty in the other modes and for a selector. lx: SPEC 168.
   string selected_udp = 8;
 
+  // The fields from tolerance to last_check_time are filled by GetGroup only; the
+  // lean list of GetGroups / SubscribeGroups leaves them empty (SPEC 168 §6.1).
+  //
   // urltest mode: fastest — the tolerance in ms; 0 in the other modes and in the hold.
   // lx: SPEC 168.
   int32 tolerance = 9;
@@ -190,9 +193,6 @@ message Group {
   // The interval of the runs of a urltest group, in seconds; the penalties of a
   // member halve once per interval. 0 for a selector. lx: SPEC 168.
   int64 interval_seconds = 11;
-  // The fields below up to last_check_time are filled by GetGroup only; the lean
-  // list of GetGroups / SubscribeGroups leaves them empty (SPEC 168 §6.1).
-  //
   // A run of the urltest group is in flight. lx: SPEC 168.
   bool check_running = 12;
   // The run in flight is forced (a manual test, a network change, the valve).

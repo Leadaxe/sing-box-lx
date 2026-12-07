@@ -928,6 +928,9 @@ type Group struct {
 	// in mode: fastest selects the node for UDP apart, among the nodes that take UDP.
 	// Empty in the other modes and for a selector. lx: SPEC 168.
 	SelectedUdp string `protobuf:"bytes,8,opt,name=selected_udp,json=selectedUdp,proto3" json:"selected_udp,omitempty"`
+	// The fields from tolerance to last_check_time are filled by GetGroup only; the
+	// lean list of GetGroups / SubscribeGroups leaves them empty (SPEC 168 §6.1).
+	//
 	// urltest mode: fastest — the tolerance in ms; 0 in the other modes and in the hold.
 	// lx: SPEC 168.
 	Tolerance int32 `protobuf:"varint,9,opt,name=tolerance,proto3" json:"tolerance,omitempty"`
@@ -937,9 +940,6 @@ type Group struct {
 	// The interval of the runs of a urltest group, in seconds; the penalties of a
 	// member halve once per interval. 0 for a selector. lx: SPEC 168.
 	IntervalSeconds int64 `protobuf:"varint,11,opt,name=interval_seconds,json=intervalSeconds,proto3" json:"interval_seconds,omitempty"`
-	// The fields below up to last_check_time are filled by GetGroup only; the lean
-	// list of GetGroups / SubscribeGroups leaves them empty (SPEC 168 §6.1).
-	//
 	// A run of the urltest group is in flight. lx: SPEC 168.
 	CheckRunning bool `protobuf:"varint,12,opt,name=check_running,json=checkRunning,proto3" json:"check_running,omitempty"`
 	// The run in flight is forced (a manual test, a network change, the valve).
