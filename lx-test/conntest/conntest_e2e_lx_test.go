@@ -50,7 +50,6 @@ import (
 	"github.com/miekg/dns"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 const (
@@ -851,15 +850,11 @@ func TestConnectionTestAcceptance(t *testing.T) {
 	t.Run("C9_GroupStateUnchanged", func(t *testing.T) {
 		service, config := s.newClient(t, clientConfig{balanced: true})
 		readGroup := func() *daemon.Group {
-			groups, err := service.GetGroups(context.Background(), &emptypb.Empty{})
+			// GetGroup: every member in config order (SPEC 168 §6.1); the list puts
+			// the selected node first, so its order follows the selection.
+			group, err := service.GetGroup(context.Background(), &daemon.GetGroupRequest{Tag: "balanced"})
 			require.NoError(t, err)
-			for _, group := range groups.Group {
-				if group.Tag == "balanced" {
-					return group
-				}
-			}
-			require.FailNow(t, "no balanced group")
-			return nil
+			return group
 		}
 		tested := func(group *daemon.Group) bool {
 			for _, item := range group.Items {
