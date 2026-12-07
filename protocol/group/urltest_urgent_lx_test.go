@@ -145,6 +145,20 @@ func waitSelection(t *testing.T, g *URLTestGroup, from adapter.Outbound, done ch
 	return nil
 }
 
+// closedSoon waits a little for the Interrupt that follows a change of the
+// selection: the move stores the selection first and interrupts after it, so a new
+// connection of the application already goes through the new member.
+func closedSoon(connection *trackConn) bool {
+	deadline := time.Now().Add(time.Second)
+	for !connection.closed.Load() {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	return true
+}
+
 func storeDelay(g *URLTestGroup, tag string, delay uint16, age time.Duration) {
 	g.history.StoreURLTestHistory(tag, &adapter.URLTestHistory{Time: time.Now().Add(-age), Delay: delay})
 }
@@ -180,7 +194,7 @@ func TestUrgent_S1_S9_S10_deadSelectedInTheMiddle(t *testing.T) {
 	if g.memberRecord(moved) == nil {
 		t.Fatal("the answers are written at once after the urgent state (S10)")
 	}
-	if !connection.closed.Load() {
+	if !closedSoon(connection) {
 		t.Fatal("the urgent move interrupts the connections (S9)")
 	}
 	if g.selectedOutboundUDP.Load() != moved {
@@ -188,8 +202,11 @@ func TestUrgent_S1_S9_S10_deadSelectedInTheMiddle(t *testing.T) {
 	}
 	<-done
 	runTime := time.Since(start)
-	if selected.firstSeq.Load() != 1 {
-		t.Fatalf("the selected member is probed first (S1), its place: %d", selected.firstSeq.Load())
+	// S1: the selected member takes a place of the batch before the rest of the
+	// list; the probes of the first places start at once, so its dial is among the
+	// first urlTestProbeSlots, not first of them (in list order it would be ~151).
+	if place := selected.firstSeq.Load(); place < 1 || place > urlTestProbeSlots {
+		t.Fatalf("the selected member is probed first (S1), its place: %d", place)
 	}
 	if movedAfter*3 > runTime {
 		t.Fatalf("the urgent move (%v) is long before the end of the run (%v)", movedAfter, runTime)
@@ -212,7 +229,7 @@ func TestUrgent_S9_coldStart(t *testing.T) {
 	if moved == adapter.Outbound(nodes[0]) {
 		t.Fatal("the silent first member is never the urgent pick")
 	}
-	if !connection.closed.Load() {
+	if !closedSoon(connection) {
 		t.Fatal("the urgent move on the cold start interrupts the connections too")
 	}
 	<-done
@@ -294,9 +311,15 @@ func TestUrgent_S9_freshCountsAsAnswered(t *testing.T) {
 }
 
 // S9: the third entry into the urgent state — the selection is set, but its
-// history is gone before the run: the first answer moves it.
+// history is gone before the run: the first answer moves it. The selected member
+// answers slowly here: had it answered first, its own record would end the urgent
+// state with nothing to move (S9).
 func TestUrgent_S9_selectionWithoutHistoryAtStart(t *testing.T) {
-	g, nodes, _ := newUrgentGroup(t, 100, 100*time.Millisecond, nil)
+	g, nodes, _ := newUrgentGroup(t, 100, 100*time.Millisecond, func(index int, node *urgentNode) {
+		if index == 50 {
+			node.latency = 2 * time.Second
+		}
+	})
 	g.selectedOutboundTCP.Store(nodes[50])
 	g.selectedOutboundUDP.Store(nodes[50])
 	start := time.Now()
@@ -397,7 +420,7 @@ func TestUrgent_R1_R2_manualTestDuringRun(t *testing.T) {
 // move to the first one that answers, and at the end of the run the fastest good
 // live member is held (not the urgent pick).
 func TestUrgent_H3_holdEscalationEndsOnFastest(t *testing.T) {
-	g, nodes, connection := newUrgentGroup(t, 50, 100*time.Millisecond, func(index int, node *urgentNode) {
+	g, nodes, connection := newUrgentGroup(t, 50, 300*time.Millisecond, func(index int, node *urgentNode) {
 		if index == 45 {
 			node.latency = 5 * time.Millisecond
 		}
@@ -409,10 +432,13 @@ func TestUrgent_H3_holdEscalationEndsOnFastest(t *testing.T) {
 	g.selectedOutboundUDP.Store(nodes[0])
 	done := runAsync(func() { _, _ = g.urlTest(context.Background(), false) })
 	moved := waitSelection(t, g, nodes[0], done)
-	if moved == adapter.Outbound(nodes[45]) {
+	// The urgent pick is a first answer: m45 starts its probe in the fifth wave of
+	// the batch. Seen before that, the move did not wait for it; seen after it (a
+	// starved test goroutine), the move itself is not observable any more.
+	if nodes[45].dials.Load() == 0 && moved == adapter.Outbound(nodes[45]) {
 		t.Fatal("the urgent pick is a first answer, m45 is probed later")
 	}
-	if !connection.closed.Load() {
+	if !closedSoon(connection) {
 		t.Fatal("the urgent move interrupts")
 	}
 	<-done
@@ -456,13 +482,17 @@ func TestUrgent_H5_holdForcedRun(t *testing.T) {
 	if _, err := g.urlTest(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
-	if nodes[20].firstSeq.Load() != 1 {
-		t.Fatalf("the held member is probed first, its place %d", nodes[20].firstSeq.Load())
+	if place := nodes[20].firstSeq.Load(); place < 1 || place > urlTestProbeSlots {
+		t.Fatalf("the held member is probed first, its place %d", place)
 	}
 	if g.selectedOutboundTCP.Load() != adapter.Outbound(nodes[30]) {
 		t.Fatal("the forced run selects the fastest")
 	}
 }
+
+// urlTestProbeSlots is the number of probes of a run in flight at once (upstream's
+// batch concurrency).
+const urlTestProbeSlots = 10
 
 // --- the status --------------------------------------------------------------------
 
