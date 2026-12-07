@@ -379,6 +379,7 @@ func lxdDaemonOptions(cmd *cobra.Command) (lxd.Options, error) {
 		Commands:                    fileConfig.Commands,
 		Hooks:                       fileConfig.Hooks,
 		TailscaleStateRetentionDays: fileConfig.TailscaleStateRetentionDays,
+		TaildropRetentionDays:       fileConfig.TaildropRetentionDays,
 	}
 	// The rotated log file exists only for an installed daemon (daemon.json
 	// present): a fileless dev run keeps its terminal, and Run additionally

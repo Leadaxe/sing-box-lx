@@ -43,6 +43,9 @@ type tailscaleGCRecord struct {
 	// IdleSince is the counter value from which the directory is not in use;
 	// absent = in use or not evaluated yet.
 	IdleSince *int64 `json:"idle_since,omitempty"`
+	// Files are the received Taildrop files in the node's inbox: name → T of
+	// the pass that first saw the file (ALGORITHM §4а).
+	Files map[string]int64 `json:"files,omitempty"`
 }
 
 type tailscaleGCState struct {
@@ -54,6 +57,8 @@ type tailscaleGCState struct {
 type tailscaleGC struct {
 	store     *store
 	retention int64
+	// taildropRetention is the term of a received Taildrop file, seconds.
+	taildropRetention int64
 	// base is T as loaded; elapsed is the monotonic time since the load.
 	base    int64
 	elapsed func() time.Duration
@@ -74,7 +79,7 @@ func tailscaleStateRetention(days int) int64 {
 // newTailscaleGC loads the records. A file that cannot be read or decoded
 // starts the records afresh with T = 0 (G9): every directory then gets the
 // full term again. elapsed nil = the monotonic clock of the process.
-func newTailscaleGC(stateStore *store, retentionDays int, elapsed func() time.Duration) *tailscaleGC {
+func newTailscaleGC(stateStore *store, retentionDays int, taildropRetentionDays int, elapsed func() time.Duration) *tailscaleGC {
 	if elapsed == nil {
 		start := time.Now()
 		elapsed = func() time.Duration { return time.Since(start) }
@@ -82,8 +87,10 @@ func newTailscaleGC(stateStore *store, retentionDays int, elapsed func() time.Du
 	gc := &tailscaleGC{
 		store:     stateStore,
 		retention: tailscaleStateRetention(retentionDays),
-		elapsed:   elapsed,
-		records:   map[string]*tailscaleGCRecord{},
+		// The same rule: 0 = 7 days.
+		taildropRetention: tailscaleStateRetention(taildropRetentionDays),
+		elapsed:           elapsed,
+		records:           map[string]*tailscaleGCRecord{},
 	}
 	content, found, err := readOptional(gc.path())
 	if err == nil && found {
@@ -322,6 +329,8 @@ func (c *controller) tailscaleGCPass() {
 			delete(gc.records, key)
 		}
 	}
+	// F1–F5: the inboxes of the nodes, after the directory rules.
+	c.tailscaleTaildropPass(root)
 }
 
 // runTailscaleGC runs a pass on every tick until ctx ends or the daemon

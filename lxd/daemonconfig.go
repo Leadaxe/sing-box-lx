@@ -74,6 +74,11 @@ type DaemonConfig struct {
 	// <state_dir>/tailscale is kept before the daemon removes it (SPEC 176).
 	// Absent or 0 = 7; negative refuses to start.
 	TailscaleStateRetentionDays int `json:"tailscale_state_retention_days,omitempty"`
+
+	// TaildropRetentionDays is how long, in days of the daemon's running
+	// time, a received Taildrop file stays in a node's inbox before the daemon
+	// removes it (SPEC 176 §6а). Absent or 0 = 7; negative refuses to start.
+	TaildropRetentionDays int `json:"taildrop_retention_days,omitempty"`
 }
 
 // ListenConfig is the control channel's bind spec. Two JSON forms, one
@@ -255,6 +260,9 @@ func LoadDaemonConfig(stateDir string) (DaemonConfig, bool, error) {
 	}
 	if config.TailscaleStateRetentionDays < 0 {
 		return DaemonConfig{}, false, E.New(daemonConfigFile, ": tailscale_state_retention_days must not be negative")
+	}
+	if config.TaildropRetentionDays < 0 {
+		return DaemonConfig{}, false, E.New(daemonConfigFile, ": taildrop_retention_days must not be negative")
 	}
 	return config, true, nil
 }

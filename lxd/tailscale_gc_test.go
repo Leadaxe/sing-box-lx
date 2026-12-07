@@ -48,7 +48,7 @@ func newGCTest(t *testing.T) *gcTest {
 // clock starts again from zero.
 func (g *gcTest) restart() {
 	g.elapsed = 0
-	g.control.tailscaleGC = newTailscaleGC(g.control.store, 0, func() time.Duration { return g.elapsed })
+	g.control.tailscaleGC = newTailscaleGC(g.control.store, 0, 0, func() time.Duration { return g.elapsed })
 }
 
 func (g *gcTest) mkdir(name string) {

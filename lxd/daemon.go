@@ -74,6 +74,9 @@ type Options struct {
 	// TailscaleStateRetentionDays is daemon.json's
 	// tailscale_state_retention_days (SPEC 176); 0 = 7 days.
 	TailscaleStateRetentionDays int
+	// TaildropRetentionDays is daemon.json's taildrop_retention_days
+	// (SPEC 176 §6а); 0 = 7 days.
+	TaildropRetentionDays int
 }
 
 const (
@@ -159,7 +162,7 @@ func Run(ctx context.Context, options Options) error {
 		host:             newHostCache(absStateDir),
 	}
 	control.advertiseAddr = options.Listen.Advertise()
-	control.tailscaleGC = newTailscaleGC(stateStore, options.TailscaleStateRetentionDays, nil)
+	control.tailscaleGC = newTailscaleGC(stateStore, options.TailscaleStateRetentionDays, options.TaildropRetentionDays, nil)
 	if len(options.Commands) > 0 {
 		if commandsSupported {
 			control.commands, err = newCommandRunner(options.Commands, commandOutcomeDir(options.LogFile, absStateDir),
