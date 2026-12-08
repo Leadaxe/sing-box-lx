@@ -36,7 +36,7 @@
 | `sing-tun` | `907a5bc` — мерж апстримного пина `35c4fa5` | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) самолечение accept-цикла, [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) возврат `rp_filter` |
 | `wireguard-go` | `ab64027` | AWG, [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) |
 | `gvisor` | `117243a` | [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) |
-| `utls` | `5b1d579` | [086](../086-UTLS_FORK_FIREFOX148/SPEC.md), [087](../087-UTLS_SAFARI_26_3/SPEC.md), [118](../118-UTLS_CHROME_155/SPEC.md), [122](../122-UTLS_RELEASE_HANDSHAKE_STATE/SPEC.md) |
+| `utls` | `5b1d579` | [086](../086-UTLS_FORK/HISTORY.md#task-086), [087](../086-UTLS_FORK/HISTORY.md#task-087), [118](../086-UTLS_FORK/HISTORY.md#task-118), [122](../086-UTLS_FORK/HISTORY.md#task-122) |
 
 ## 3. Последний синк и что по нему осталось
 
@@ -64,7 +64,7 @@ v1.14.8 + 5 (17 коммитов, мерж `474f5c2f3`, 2026-12-07) — запи
 - **Дайлер:** при `auto_detect_interface` `route.default_interface` не перекрывает автоопределение ([171 §5](HISTORY.md#sync-171)).
 - **uTLS:** при ALPN без `h2` Chrome-отпечаток не шлёт ALPS ([171 §5](HISTORY.md#sync-171)).
 - **`ResetNetwork`** не запускается сменой интерфейса по умолчанию при `routing_mark` без `auto_detect_interface`; при `default_interface` — только его изменением ([169 §4](HISTORY.md#sync-169)).
-- **urltest:** выбор атомарный, история пишется пачкой в конце прогона и уведомляет раз на пачку; таймаут дозвона историю узла не стирает; после стирания истории апстрим сам переизбирает узел, на мёртвом пути выбор переносит наш [054](../054-URLTEST_PENALTY_FAILOVER/SPEC.md) ([166 §5](HISTORY.md#sync-166)).
+- **urltest:** выбор атомарный, история пишется пачкой в конце прогона и уведомляет раз на пачку; таймаут дозвона историю узла не стирает; после стирания истории апстрим сам переизбирает узел, на мёртвом пути выбор переносит наш [054](../019-URLTEST/HISTORY.md#task-054) ([166 §5](HISTORY.md#sync-166)).
 - **Менеджеры:** сортировка зависимостей и проверка ссылок — в `Initialize`; правило для стендов — в watchlist FEATURE 005 ([166 §4](HISTORY.md#sync-166)).
 - **Жизненный цикл** компонентов — `Start(stage, scope)` с очисткой через `scope.Add`, без `Close`/`Remove` у менеджеров ([117](HISTORY.md#sync-117)).
 - **Роутер сам разворачивает группы** (`OutboundChain`, `AttachConnection`); urltest оставлен на своём `DialContext` ([140 §3](HISTORY.md#sync-140)).
@@ -79,7 +79,7 @@ v1.14.8 + 5 (17 коммитов, мерж `474f5c2f3`, 2026-12-07) — запи
 | [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) | держим: возврата `rp_filter` у апстрима нет |
 | [163](../163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.md) | держим: шов перенесён в `writeClientHello` |
 | [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) | держим: снят синком 166, возвращён синком 171 — апстрим убрал ограничение рукопожатия SOCKS/HTTP ([171 §7](HISTORY.md#sync-171)) |
-| [029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.md), [046](../046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.md), [047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.md), [050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md), [054](../054-URLTEST_PENALTY_FAILOVER/SPEC.md), [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md), [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.md), [088](../088-REALITY_FRAGMENT_BYPASS/SPEC.md), [125](../125-URLTEST_TICK_SKIP/SPEC.md), [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md), [099](../099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.md), [136](../136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md), [162](../162-HTTP_FORWARD_CLIENT_GONE/SPEC.md), [175](../175-TAILSCALE_STATE_RECOVERY/SPEC.md) | держим, апстрим их зон в последних синках не закрыл |
+| [029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.md), [046](../046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.md), [047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.md), [050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md), [054](../019-URLTEST/HISTORY.md#task-054), [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md), [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.md), [088](../088-REALITY_FRAGMENT_BYPASS/SPEC.md), [125](../019-URLTEST/HISTORY.md#task-125), [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md), [099](../099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.md), [136](../136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md), [162](../162-HTTP_FORWARD_CLIENT_GONE/SPEC.md), [175](../175-TAILSCALE_STATE_RECOVERY/SPEC.md) | держим, апстрим их зон в последних синках не закрыл |
 | [069](../069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.md), [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md) | держим частично: у 069 — Windows-предикат (половину про порт закрыл апстрим в форке), у 147 — перехват `cache.db` |
 | [045](../045-TLS_DISABLED_NIL_DIALER_CRASH/SPEC.md), [157](../157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.md), [130](../130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md), гонка выбора из [139](../139-CONNECTION_TEST/SPEC.md), FakeIP-половина [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md) | сняты синком 166 ([166 §7](HISTORY.md#sync-166)) |
 | [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) | снят синком 140 |

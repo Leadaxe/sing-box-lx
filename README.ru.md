@@ -180,7 +180,7 @@ WARP работает там, где не отвечает его WireGuard-endp
   "mode": "balancer", "balancer": { "pool": 3 } }   // привязка по ["process","domain"] по умолчанию
 ```
 
-Ограничения: восстановление по отказам соединений работает только в `balancer`; отказы UDP сайты не переносят; смена сети, о которой платформа не сообщила (в том числе Modern Standby на Windows), может один раз вычеркнуть живой узел, и он возвращается сам. Состояние пула для интерфейса (`GetPool`) есть в сборке с `with_lx_command`. Цена на соединение — [замеры](SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/IMPLEMENTATION_REPORT.md).
+Ограничения: восстановление по отказам соединений работает только в `balancer`; отказы UDP сайты не переносят; смена сети, о которой платформа не сообщила (в том числе Modern Standby на Windows), может один раз вычеркнуть живой узел, и он возвращается сам. Состояние пула для интерфейса (`GetPool`) есть в сборке с `with_lx_command`. Цена на соединение — [замеры](SPECS/TASKS/019-URLTEST/HISTORY.md#task-138-implementation-report).
 
 Без build-тега · проверено на устройстве на реальном пуле из нескольких узлов · [фича](SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md) · [руководство](docs-lx/lx-urltest.ru.md#самовосстановление-пула) ([EN](docs-lx/lx-urltest.md#pool-self-heal)) · [`failover`](docs-lx/lx-urltest.ru.md#4-failover--первый-живой-узел-по-порядку-списка) ([EN](docs-lx/lx-urltest.md#4-failover--first-live-node-in-list-order))
 

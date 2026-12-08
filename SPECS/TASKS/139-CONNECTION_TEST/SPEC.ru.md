@@ -623,7 +623,7 @@ DNS-сервера, и так далее.
     правила в `error`, стадию `route` `FAILED` и её id в `rootCause`,
     таймаута STUN не ждёт.
 15. STUN через urltest-группу, у которой узел для UDP не совпадает с
-    узлом для TCP ([SPEC 168](../168-URLTEST_MODE_POLICIES/SPEC.md)):
+    узлом для TCP ([SPEC 168](../019-URLTEST/HISTORY.md#task-168)):
     стадия `group` называет UDP-узел.
 16. STUN без `with_lx_command`: пустой тег открывает сокет на
     `route.final`, lx-поля не заполняются.

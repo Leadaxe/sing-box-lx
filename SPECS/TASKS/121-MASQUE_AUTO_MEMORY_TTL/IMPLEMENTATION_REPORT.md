@@ -18,4 +18,4 @@
 
 ## Открыто
 
-- Причина `PROTOCOL_VIOLATION` (программа опытов — в отчёте [120](../120-PATH_MTU_ALIGN/IMPLEMENTATION_REPORT.md)); повтор h3 в той же попытке — отдельное решение после неё.
+- Причина `PROTOCOL_VIOLATION` (программа опытов — в отчёте [120](../120-MTU_ALIGN/HISTORY.md#task-120-implementation-report)); повтор h3 в той же попытке — отдельное решение после неё.

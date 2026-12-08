@@ -47,8 +47,8 @@ The test tolerance in milliseconds. `50` will be used if empty.
 
 !!! quote "sing-box-lx"
 
-    In sing-box-lx `tolerance` also accepts `false` ([SPEC 116](../../../SPECS/TASKS/116-URLTEST_FAILOVER_MODE/SPEC.md),
-    [SPEC 168](../../../SPECS/TASKS/168-URLTEST_MODE_POLICIES/SPEC.md)): in `mode: fastest` the group never
+    In sing-box-lx `tolerance` also accepts `false` ([SPEC 116](../../../SPECS/TASKS/019-URLTEST/HISTORY.md#task-116),
+    [SPEC 168](../../../SPECS/TASKS/019-URLTEST/HISTORY.md#task-168)): in `mode: fastest` the group never
     switches by speed and holds the node until it dies or collects penalties, testing only that node each `interval`
     ([lx-urltest.md §2](../../../docs-lx/lx-urltest.md#holding-a-node-tolerance-false)). `true` is a
     startup error. Outside `fastest` the field is not used, and a startup warning says so.
@@ -67,8 +67,8 @@ Only inbound connections are affected by this setting, internal connections will
 
 !!! quote "sing-box-lx"
 
-    An `lx` extension ([SPEC 019](../../../SPECS/TASKS/019-URLTEST_MODE_STICKY/SPEC.md),
-    [SPEC 168](../../../SPECS/TASKS/168-URLTEST_MODE_POLICIES/SPEC.md)), not present in upstream sing-box.
+    An `lx` extension ([SPEC 019](../../../SPECS/TASKS/019-URLTEST/HISTORY.md#task-019),
+    [SPEC 168](../../../SPECS/TASKS/019-URLTEST/HISTORY.md#task-168)), not present in upstream sing-box.
 
 Load-balancing mode — how a node is chosen per connection:
 
@@ -110,7 +110,7 @@ Which mode to pick: [lx-urltest.md §6](../../../docs-lx/lx-urltest.md#6-choosin
 
 !!! quote "sing-box-lx"
 
-    An `lx` extension ([SPEC 019](../../../SPECS/TASKS/019-URLTEST_MODE_STICKY/SPEC.md)), not present in upstream sing-box.
+    An `lx` extension ([SPEC 019](../../../SPECS/TASKS/019-URLTEST/HISTORY.md#task-019)), not present in upstream sing-box.
 
 `balancer` mode parameters. Only valid with `mode: balancer` (an error otherwise); when
 omitted, defaults apply. The upstream `tolerance` field is **ignored** in `balancer` (a

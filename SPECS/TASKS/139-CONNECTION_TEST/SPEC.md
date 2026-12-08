@@ -635,7 +635,7 @@ cause of the failure.
     rule's refusal in `error`, a `FAILED` `route` stage and its id in
     `rootCause`, without waiting for the STUN timeout.
 15. STUN through a urltest group whose UDP node differs from the TCP one
-    ([SPEC 168](../168-URLTEST_MODE_POLICIES/SPEC.md)): the `group` stage
+    ([SPEC 168](../019-URLTEST/HISTORY.md#task-168)): the `group` stage
     names the UDP node.
 16. STUN without `with_lx_command`: an empty tag opens the socket on
     `route.final`, no lx field is set.

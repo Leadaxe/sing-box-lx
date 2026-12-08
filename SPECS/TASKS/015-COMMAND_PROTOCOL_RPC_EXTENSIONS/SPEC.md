@@ -5,7 +5,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) — расширения libbox command-протокола (CONSTITUTION §3.6) |
-| Статус | C (complete) — все вызовы отгружены: `URLTestOutbound` + `GetRules` в `v1.14.0-lx.1-rc.2`; `GetGroups`/`GetOutbounds` + фикс `len<2` в `v1.14.0-lx.1-rc.4`; `URLTestOutbound` cancel-fix (ctx-bind, §3.6) — в релизах с `v1.14.0-lx.1`. Слой 2 (масс-отмена) разблокирован на клиенте без правок биндинга (отдельный ping-client + `Disconnect()`); LxBox-фидбэк закрыт. **I (implemented)** — `URLTestOutbound` не пишет в хранилище записей, статус группы отдаёт `selected_udp`: решения владельца 2026-11-30, сделано задачей [168](../168-URLTEST_MODE_POLICIES/SPEC.md); в релизах до неё прежнее состояние ([HISTORY.md](HISTORY.md)) |
+| Статус | C (complete) — все вызовы отгружены: `URLTestOutbound` + `GetRules` в `v1.14.0-lx.1-rc.2`; `GetGroups`/`GetOutbounds` + фикс `len<2` в `v1.14.0-lx.1-rc.4`; `URLTestOutbound` cancel-fix (ctx-bind, §3.6) — в релизах с `v1.14.0-lx.1`. Слой 2 (масс-отмена) разблокирован на клиенте без правок биндинга (отдельный ping-client + `Disconnect()`); LxBox-фидбэк закрыт. **I (implemented)** — `URLTestOutbound` не пишет в хранилище записей, статус группы отдаёт `selected_udp`: решения владельца 2026-11-30, сделано задачей [168](../019-URLTEST/HISTORY.md#task-168); в релизах до неё прежнее состояние ([HISTORY.md](HISTORY.md)) |
 
 **Единый дом всех доработок нативного libbox CommandClient** (gRPC `StartedService`), доведших его до минимума, на котором UI LxBox реально работает после переезда с Clash API (см. [SPEC 014](../014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.md) — сам переезд).
 
@@ -90,7 +90,7 @@ Handler — `daemon/started_service_command_lx.go` (+ `_stub.go`):
 
   Handler **всегда** возвращает `(resp, nil)` — транспортный gRPC-error остаётся `nil`.
 - **ИНВАРИАНТ для клиента:** источник истины — поле `error`. `delay` валиден ⟺ `error == ""`. `delay==0 && error==""` = **успех 0 мс**, НЕ ошибка (иначе воркер словит ложный фейл на быстром локальном узле).
-- **Хранилище записей не трогается:** замер не пишет результат в `urlTestHistoryStorage` и не стирает запись при ошибке ([алгоритм 168](../168-URLTEST_MODE_POLICIES/ALGORITHM.md#46-замер-из-приложения), W1). Адрес и таймаут замера задаёт приложение, а по записям группы `urltest` судят о живости узла по своему адресу; замер приложения на это влиять не должен.
+- **Хранилище записей не трогается:** замер не пишет результат в `urlTestHistoryStorage` и не стирает запись при ошибке ([алгоритм 168](../019-URLTEST/ALGORITHM.md#46-замер-из-приложения), W1). Адрес и таймаут замера задаёт приложение, а по записям группы `urltest` судят о живости узла по своему адресу; замер приложения на это влиять не должен.
 
 **Куда попадает delay:** только в синхронный ответ вызова — для любого узла, outbound или endpoint. Потоки `SubscribeOutbounds` и `SubscribeGroups` отдают в `GroupItem.UrlTestDelay`/`UrlTestTime` записи, сделанные проверками групп и замером clash-API; замер `URLTestOutbound` в них не появляется. У endpoint вне групп запись в потоке есть, только если его проверяла группа.
 
@@ -160,7 +160,7 @@ string selected_udp = 8;  // узел для UDP, только когда он �
 `selected_udp` заполняется только у `urltest`-группы в режиме `fastest`, где узел для UDP
 выбирается отдельно. В `failover` узел один, у `balancer` единого выбора нет, у селектора поле
 пустое. Клиент без этого поля работает как раньше. Режимы —
-[SPEC 019](../019-URLTEST_MODE_STICKY/SPEC.md#имена-режимов).
+[SPEC 019](../019-URLTEST/HISTORY.md#имена-режимов).
 
 ### 3.4 `GetOutbounds` ✅ rc.4
 

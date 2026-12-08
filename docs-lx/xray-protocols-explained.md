@@ -239,7 +239,7 @@ For resistance to middleboxes this has two consequences.
    networks lose the second segment, and the handshake never completes.
 
 > 🔀 **Only in sing-box-lx:** the per-node key `tls.reality.key_share`
-> ([SPEC 089](../SPECS/TASKS/089-REALITY_KEY_SHARE_OPTION/SPEC.md)).
+> ([SPEC 089](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089)).
 > `classical` strips the hybrid and returns a single-segment ClientHello. `hybrid`
 > requires the hybrid and fails with a clear error on a preset that lacks it.
 > An empty value keeps what the fingerprint carries. Why this matters for
@@ -590,7 +590,7 @@ form: one GET with the fingerprint's User-Agent and a random cookie. A full
 [Feature 017](../SPECS/FEATURES/017-REALITY/FEATURE.md) keeps the client
 side compatible:
 
-- **The hybrid key share is mandatory for Xray ≥ v26.9.8** ([SPEC 083](../SPECS/TASKS/083-REALITY_MLKEM_KEYSHARE/SPEC.md)).
+- **The hybrid key share is mandatory for Xray ≥ v26.9.8** ([SPEC 083](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083)).
   Commit `XTLS/REALITY@8cdf7bf` rejects a ClientHello without
   `X25519MLKEM768` before `X25519`. Upstream sing-box itself stripped this
   share from the ClientHello for the sake of old uTLS, so none of its nodes
@@ -1505,9 +1505,9 @@ submodule. For this document that is `utls-lx` ([§1.2](#12-utls-builds-the-clie
 - Feature specs: [017-REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md),
   [002-XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md),
   [012-VLESS_ENCRYPTION](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md).
-- Tasks with a detailed breakdown: [083](../SPECS/TASKS/083-REALITY_MLKEM_KEYSHARE/SPEC.md)
+- Tasks with a detailed breakdown: [083](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083)
   (hybrid key share in REALITY),
-  [089](../SPECS/TASKS/089-REALITY_KEY_SHARE_OPTION/SPEC.md) (`key_share`),
+  [089](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089) (`key_share`),
   [032](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md) (encryption
   layer), [105](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md)
   (Vision over encryption), [059](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.md)

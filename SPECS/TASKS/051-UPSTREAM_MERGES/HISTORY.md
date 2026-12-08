@@ -180,7 +180,7 @@ Taildrop и lxd (SPEC 176 §6а): имена `.partial` и `.deleted` апстр
 | Тип | R (sync) — мерж `upstream/stable` v1.14.7 (18 коммитов после нашей базы) в `lx`; один форк-сабмодуль |
 | Статус | I — мерж `7be691602` и возврат SPEC 161 `01fec038c` в `lx`, запушены; сборки и тесты затронутых пакетов, dry run релизной матрицы, прогон `auto_redirect` на NanoPi и AAR на эмуляторе — зелёные; тег `v1.14.7-lx.44-rc.2` — по слову владельца |
 | База | до: `v1.14.6-lx.44-rc.1`, merge-base `7359b0432` (v1.14.6 + 6); после: `upstream/stable` = `36c518d82` (тег `v1.14.7`, 2026-12-01), дрейф 0 |
-| Связано | [169](#sync-169) (предыдущий синк), [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) (таймаут рукопожатия SOCKS/HTTP), [139](../139-CONNECTION_TEST/SPEC.md) (швы в пуле DNS-соединений и REALITY), [089](../089-REALITY_KEY_SHARE_OPTION/SPEC.md), [122](../122-UTLS_RELEASE_HANDSHAKE_STATE/SPEC.md), [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.md), [167](../167-RULE_MATCH_COUNTERS/SPEC.md), [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) (форк `sing-tun`) |
+| Связано | [169](#sync-169) (предыдущий синк), [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) (таймаут рукопожатия SOCKS/HTTP), [139](../139-CONNECTION_TEST/SPEC.md) (швы в пуле DNS-соединений и REALITY), [089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089), [122](../086-UTLS_FORK/HISTORY.md#task-122), [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.md), [167](../167-RULE_MATCH_COUNTERS/SPEC.md), [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) (форк `sing-tun`) |
 
 ### §1. Что принёс апстрим
 
@@ -328,7 +328,7 @@ REALITY-fallback: апстрим перестал закрывать соеди�
 | Тип | R (sync) — мерж `upstream/stable` v1.14.6 + 6 (18 коммитов после нашей базы) в `lx`; один форк-сабмодуль |
 | Статус | I — мерж `169c60e4a` в `lx`; сборки и тесты зелёные (§6); dry run релизной матрицы зелёный; выпущен в `v1.14.6-lx.41`; прогон `auto_redirect` на NanoPi зелёный; AAR на Android прошёл в L×Box 2.26.0-dev.141 (эмулятор, 2026-12-01, §8) |
 | База | до: v1.14.4-lx.40, merge-base `a459df92d` (v1.14.4 + 150); после: `upstream/stable` = `7359b0432` (2026-11-29), дрейф 0 |
-| Связано | [166](#sync-166) (предыдущий синк), [168](../168-URLTEST_MODE_POLICIES/SPEC.md) (швы в `protocol/group/urltest.go`), [139](../139-CONNECTION_TEST/SPEC.md) (швы в пуле DNS-соединений), [047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.md) (`route/network.go`), [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) (форк `sing-tun`), [049](../049-GO_TOOLCHAIN_PIN_FILE/SPEC.md) (пин тулчейна), [023](../023-MUSL_TOOLCHAIN_MIRROR/SPEC.md) |
+| Связано | [166](#sync-166) (предыдущий синк), [168](../019-URLTEST/HISTORY.md#task-168) (швы в `protocol/group/urltest.go`), [139](../139-CONNECTION_TEST/SPEC.md) (швы в пуле DNS-соединений), [047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.md) (`route/network.go`), [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) (форк `sing-tun`), [049](../049-GO_TOOLCHAIN_PIN_FILE/SPEC.md) (пин тулчейна), [023](../023-MUSL_TOOLCHAIN_MIRROR/SPEC.md) |
 
 ### §1. Что принёс апстрим
 
@@ -342,7 +342,7 @@ REALITY-fallback: апстрим перестал закрывать соеди�
 | `d016839c0` Update tfo-go to v2.4.2 | зависимость | `go.mod` |
 | `593b9b2e6` Fix record type width in badtls writeRecordLocked | тип записи `uint8` вместо `uint16` в `common/badtls`, `common/ktls` | наших правок в этих файлах нет |
 | `5c03f548d` Limit HTTP request header size in HTTP and mixed inbounds | `http.NewReader` из нового `sing` вместо `bufio.NewReader` | наших правок нет; к [SPEC 162](../162-HTTP_FORWARD_CLIENT_GONE/SPEC.md) отношения не имеет |
-| `59d7b2e52` Fix quadratic duplicate tag check in outbound groups | проверка дублей тегов в `NewSelector`/`NewURLTest` через множество | автослияние, швы [SPEC 168](../168-URLTEST_MODE_POLICIES/SPEC.md) рядом не стоят (§4) |
+| `59d7b2e52` Fix quadratic duplicate tag check in outbound groups | проверка дублей тегов в `NewSelector`/`NewURLTest` через множество | автослияние, швы [SPEC 168](../019-URLTEST/HISTORY.md#task-168) рядом не стоят (§4) |
 | `dbf478091` Fix auto-redirect forwarded packets dropped by rp_filter | бамп `sing-tun` | форк слит первым (§2) |
 | `c9bad11f3` Fix TCP and TLS DNS queries stalling on dead reused connections | общее соединение потокового DNS закрывается после 15 с простоя (`IdleTimeout` в `ConnPool`), мультиплексор следит за чтением | автослияние поверх швов [SPEC 139](../139-CONNECTION_TEST/SPEC.md) (§4) |
 | `952641bbb` Fix missing DNS exchange failure logs | ошибка exchange по правилам пишется в лог | автослияние рядом со счётчиками [SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.md) |
@@ -471,7 +471,7 @@ Android, 2026-12-01: `libbox-1.14.6-lx.41.aar` в L×Box 2.26.0-dev.141 (пин 
 | Тип | R (sync) — мерж `upstream/stable` v1.14.4 + 146 (64 коммита после нашей базы) в `lx`; два форк-сабмодуля |
 | Статус | I — мерж `eee84c384` и правки после него в ветке `claude/upstream-sync-stable-979b66`, в `lx` не влит; сборки и тесты зелёные (§6), на устройстве не прогонялось |
 | База | до: v1.14.4-lx.37-rc.1, merge-base `f0fbf236f` (v1.14.4 + 82); после: `upstream/stable` = `060f54a9a` (2026-11-26), дрейф 0 |
-| Связано | [154](#sync-154) (предыдущий синк такого же вида), [140](#sync-140) (роутер разворачивает группы), [019](../019-URLTEST_MODE_STICKY/SPEC.md)/[054](../054-URLTEST_PENALTY_FAILOVER/SPEC.md)/[139](../139-CONNECTION_TEST/SPEC.md) (urltest), [157](../157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.md), [045](../045-TLS_DISABLED_NIL_DIALER_CRASH/SPEC.md), [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md), [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md), [148](../148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md), [069](../069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.md), [130](../130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md), [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md), [023](../023-MUSL_TOOLCHAIN_MIRROR/SPEC.md) |
+| Связано | [154](#sync-154) (предыдущий синк такого же вида), [140](#sync-140) (роутер разворачивает группы), [019](../019-URLTEST/HISTORY.md#task-019)/[054](../019-URLTEST/HISTORY.md#task-054)/[139](../139-CONNECTION_TEST/SPEC.md) (urltest), [157](../157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.md), [045](../045-TLS_DISABLED_NIL_DIALER_CRASH/SPEC.md), [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md), [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md), [148](../148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md), [069](../069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.md), [130](../130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md), [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md), [023](../023-MUSL_TOOLCHAIN_MIRROR/SPEC.md) |
 
 ### §1. Что принёс апстрим
 
@@ -678,7 +678,7 @@ UDP-ветка (`interrupt.Group`) — чисто апстримная, наши
 | Тип | R (sync) — мерж `upstream/stable` до `v1.14.4` (66 коммитов) в `lx`; два форк-сабмодуля, Go 1.26.10 |
 | Статус | D (done) — 2026-10-28: влит в `lx` (`3ff086951`), выпуск в v1.14.4-lx.24-rc.3; сборка и тесты зелёные, на устройстве не прогонялось; закрыта владельцем 2026-11-14 |
 | База | до: v1.14.3-lx.24-rc.2, merge-base `d630fa94c` (v1.14.3); после: `upstream/stable` = `c005f3530` (v1.14.4), дрейф 0 |
-| Связано | [117](#sync-117) (предыдущий синк), [019](../019-URLTEST_MODE_STICKY/SPEC.md)/[054](../054-URLTEST_PENALTY_FAILOVER/SPEC.md)/[116](../116-URLTEST_FAILOVER_MODE/SPEC.md) (выбор urltest на соединение), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md)/[084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) (прерывания групп), [017](../017-CONNECTION_DETOUR_CHAIN/SPEC.md) (detour-хвост), [071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md) (пауза WG), [130](../130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md) (реестр Windows 7), [139](../139-CONNECTION_TEST/SPEC.md) (проверка соединения) |
+| Связано | [117](#sync-117) (предыдущий синк), [019](../019-URLTEST/HISTORY.md#task-019)/[054](../019-URLTEST/HISTORY.md#task-054)/[116](../019-URLTEST/HISTORY.md#task-116) (выбор urltest на соединение), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md)/[084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) (прерывания групп), [017](../017-CONNECTION_DETOUR_CHAIN/SPEC.md) (detour-хвост), [071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md) (пауза WG), [130](../130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md) (реестр Windows 7), [139](../139-CONNECTION_TEST/SPEC.md) (проверка соединения) |
 
 Синк откладывался на rc.1 и rc.2 линии lx.24 (записано в changelog); перед стабильным lx.24 закрыт.
 
@@ -898,7 +898,7 @@ urltest не получает сетевые опции маршрута, а ц�
 | Статус | D (done) — 2026-09-28: мерж `741d5ffa1` в дереве, дрейф 0; сборка без тегов, с `with_lx_command` и с полным `LX_TAGS`+`with_lx_idle_suspend`, тесты затронутых пакетов, стенды `lx-test`, `lx-check` (9 конфигов); dry run `lx-release.yml` перед тегом; выпуск в v1.14.2-lx.8; на устройстве не прогонялось; закрыта владельцем 2026-11-14 |
 | Ветка | `lx` |
 | База | до: `4a2eb44ee` (v1.14.2-lx.7, merge-base `af6e64c3b` = v1.14.2); после: `upstream/stable` = `a781ae655` = v1.14.2 + 15 |
-| Связано | [102](#sync-102) (предыдущий синк), [084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) (снят), [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) (семантика флага изменилась), [019](../019-URLTEST_MODE_STICKY/SPEC.md) (пул `round_robin`), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) |
+| Связано | [102](#sync-102) (предыдущий синк), [084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) (снят), [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) (семантика флага изменилась), [019](../019-URLTEST/HISTORY.md#task-019) (пул `round_robin`), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) |
 
 Решение владельца 2026-09-28, после среза lx.7: «делай синк 15 коммитов stable и всех вложенных
 пакетов». Синк откладывался в lx.5, lx.6 и lx.7.

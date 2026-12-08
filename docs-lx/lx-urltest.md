@@ -212,7 +212,7 @@ These hold with a number in `tolerance` and with `false`.
   data gives no second attempt and no penalty.
 - **A node whose TCP works and UDP does not is not detected**: the check is TCP only.
 
-Every rule and constant is in [ALGORITHM.md §5.1–§5.2 and §7](../SPECS/TASKS/168-URLTEST_MODE_POLICIES/ALGORITHM.md#51-fastest).
+Every rule and constant is in [ALGORITHM.md §5.1–§5.2 and §7](../SPECS/TASKS/019-URLTEST/ALGORITHM.md#51-fastest).
 
 ## 3. balancer — pool with stickiness
 
@@ -341,7 +341,7 @@ Limits:
   a live node once. It comes back by itself at the next replacement or check.
 - Each connection costs a little extra work when it opens. Download and upload speed stay at the
   level of a build without self-heal; the difference shows only in a synthetic run of thousands
-  of very short connections in a row ([measurements](../SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/IMPLEMENTATION_REPORT.md)).
+  of very short connections in a row ([measurements](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138-implementation-report)).
 
 `sing-box api group pool <tag>` (a build with `with_lx_command`) shows the state: a slot table
 with `STATE` (`live`/`dead`/`quarantined`), `CONNECTIONS` and `FAILURES`, plus the moved keys, the
@@ -359,8 +359,8 @@ The daemon's `GetPool` carries the same: per slot `quarantined`, `connections` a
 `confirmedFailures`, per group `shiftedKeys`, `markedKeys`, `frozen` and `frozenSeconds`. In
 libbox the group fields come with `GetPoolState` ([§8](lx-observability.md)).
 The connection list shows the node each connection went through, including a retry. The full
-rules are in [SPEC 138](../SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/SPEC.md), the exact
-definitions and constants in [ALGORITHM.md](../SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/ALGORITHM.md).
+rules are in [SPEC 138](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138), the exact
+definitions and constants in [ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.md).
 
 ### Example — urltest with balancer
 
@@ -563,5 +563,5 @@ while the first one is alive; details in [lx-energy.md §6](lx-energy.md#6-urlte
 | `mode: failover` that held the fastest node until it failed | `mode: fastest` with `tolerance: false`. A config with `mode: failover` still starts, but now works by list order ([§4](#4-failover--first-live-node-in-list-order)) |
 
 The rule that moved a held node away when it answered twice as slow as the others is gone: a node
-that answers is alive. The rules are in [SPEC 168](../SPECS/TASKS/168-URLTEST_MODE_POLICIES/SPEC.md),
-the exact definitions and constants in [ALGORITHM.md](../SPECS/TASKS/168-URLTEST_MODE_POLICIES/ALGORITHM.md).
+that answers is alive. The rules are in [SPEC 168](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-168),
+the exact definitions and constants in [ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM.md).

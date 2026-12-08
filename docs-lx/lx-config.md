@@ -247,7 +247,7 @@ with failure scenarios and limits; [`failover`](lx-urltest.md#4-failover--first-
 [`tolerance: false`](lx-urltest.md#holding-a-node-tolerance-false); how a group checks its nodes —
 [lx-urltest.md §5](lx-urltest.md#5-how-a-group-checks-its-nodes); the
 feature — [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md); the self-heal rules —
-[SPEC 138](../SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/SPEC.md).
+[SPEC 138](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138).
 
 ---
 

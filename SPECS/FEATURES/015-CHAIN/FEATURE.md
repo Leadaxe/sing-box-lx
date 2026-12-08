@@ -95,8 +95,8 @@ runtime
   `effective` (after the pre-pass) and `changes` (`chain`, `chain_rewrite`, `lx.detour`, `mtu_align`, in that
   order); applied to `original` they give `effective`. `GetEffectiveConfig` returns the whole
   effective config, hops included.
-- **MTU.** The alignment of [SPEC 120](../../TASKS/120-PATH_MTU_ALIGN/SPEC.md) /
-  [144](../../TASKS/144-MTU_ALIGN_STREAM_BOUNDARY/SPEC.md) applies to taken-over nodes like to any
+- **MTU.** The alignment of [SPEC 120](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) /
+  [144](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-144) applies to taken-over nodes like to any
   `detour`; a hop carries `min(position, hop below)`, so a node above fits whether the position
   is on, off or picks `direct`.
 - **Strip filters** act on any node with `detour`, per handshake, only when its conn is not a
@@ -201,6 +201,7 @@ MTU и граф носителей `sniff_guard`. Во время работы �
 |---------------|-----------------------------|
 | [073](../../TASKS/073-CHAIN_OUTBOUND/SPEC.md) | First model: runtime link instances per position; replaced by 165, see its HISTORY / Первая модель: рантайм-звенья по позициям; заменена задачей 165, см. её HISTORY |
 | [075](../../TASKS/075-CHAIN_POSITION_TOGGLE/SPEC.md) | Runtime enable/disable of any position, cache-file persistence, selector-style interrupt / Вкл/выкл позиции на лету, сохранение в cache-file, разрыв по селекторной модели |
-| [120](../../TASKS/120-PATH_MTU_ALIGN/SPEC.md) | Path-MTU alignment under `detour` (now `lx.detour.mtu_align`) / Выравнивание MTU под `detour` (теперь `lx.detour.mtu_align`) |
-| [144](../../TASKS/144-MTU_ALIGN_STREAM_BOUNDARY/SPEC.md) | Only IP tunnels and groups carry a capacity upwards; IPv6 floor 1280; AWG `s4` / Ёмкость наверх несут только IP-туннели и группы; пол IPv6 1280; `s4` AWG |
+| [120 — MTU_ALIGN](../../TASKS/120-MTU_ALIGN/SPEC.md) | Consolidated task (2026-12-08): path-MTU alignment; rows 120 and 144 below are its HISTORY.md entries / Сводная задача: выравнивание MTU; строки 120 и 144 ниже — её записи |
+| [120](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) | Path-MTU alignment under `detour` (now `lx.detour.mtu_align`) / Выравнивание MTU под `detour` (теперь `lx.detour.mtu_align`) |
+| [144](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-144) | Only IP tunnels and groups carry a capacity upwards; IPv6 floor 1280; AWG `s4` / Ёмкость наверх несут только IP-туннели и группы; пол IPv6 1280; `s4` AWG |
 | [165](../../TASKS/165-CHAIN_DETOUR_REWRITE/SPEC.md) | Chain as a rewrite of `detour`, `lx.detour` (mtu_align + strip filters), `GetEffectiveConfig` / `GetOutboundConfig` / Цепочка как перезапись `detour`, `lx.detour`, ручки итогового конфига |

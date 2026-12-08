@@ -9,7 +9,7 @@
 | Ветка | `lx` |
 | Build-tag | `with_lx_chain` (цепочка) · `with_lx_command` (ручки конфига) |
 | Источник | [LxBox#233](https://github.com/Leadaxe/LxBox/issues/233); обсуждение с владельцем 2026-11-25/26 |
-| Ревизия задач | [073](../073-CHAIN_OUTBOUND/SPEC.md) (механизм звеньев уходит) · [075](../075-CHAIN_POSITION_TOGGLE/SPEC.md) (выключение позиции переезжает в хоп, `GetChainCloneConfig` удаляется) · [120](../120-PATH_MTU_ALIGN/SPEC.md) / [144](../144-MTU_ALIGN_STREAM_BOUNDARY/SPEC.md) (`lx.mtu_align` переезжает в `lx.detour.mtu_align`) · [037](../037-RUNNING_CONFIG_RPC/SPEC.md) (рядом с `GetRunningConfig` встают две ручки) |
+| Ревизия задач | [073](../073-CHAIN_OUTBOUND/SPEC.md) (механизм звеньев уходит) · [075](../075-CHAIN_POSITION_TOGGLE/SPEC.md) (выключение позиции переезжает в хоп, `GetChainCloneConfig` удаляется) · [120](../120-MTU_ALIGN/HISTORY.md#task-120) / [144](../120-MTU_ALIGN/HISTORY.md#task-144) (`lx.mtu_align` переезжает в `lx.detour.mtu_align`) · [037](../037-RUNNING_CONFIG_RPC/SPEC.md) (рядом с `GetRunningConfig` встают две ручки) |
 
 Правила, инварианты и сценарии — в [ALGORITHM.md](ALGORITHM.md), он источник истины.
 Здесь — проблема, что меняется и критерии приёмки.

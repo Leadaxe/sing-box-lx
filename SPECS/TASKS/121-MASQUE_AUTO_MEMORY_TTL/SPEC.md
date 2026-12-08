@@ -8,7 +8,7 @@
 | Статус | D (done) — 2026-10-09: код, юниты, прогон на живом WARP с GL ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); закрыта владельцем 2026-11-14 |
 | Ветка | `lx` |
 | Build-tag | нет (lx-файл `protocol/masque/outbound.go`) |
-| Источник | Наблюдение на стенде [120](../120-PATH_MTU_ALIGN/IMPLEMENTATION_REPORT.md): ~25 % подъёмов h3-туннеля к WARP падают сразу с `PROTOCOL_VIOLATION (remote)`, повтор проходит |
+| Источник | Наблюдение на стенде [120](../120-MTU_ALIGN/HISTORY.md#task-120-implementation-report): ~25 % подъёмов h3-туннеля к WARP падают сразу с `PROTOCOL_VIOLATION (remote)`, повтор проходит |
 | Связано | [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) (память режима), [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) (сброс памяти при отказе h2) |
 
 Память h2 в `auto` — окно по лестнице: первая победа h2 помнится 1 с (на деле — «следующий
@@ -62,5 +62,5 @@
 - **Ступень не персистентна** между процессами и сбрасывается `Close()`.
 - **Причина `PROTOCOL_VIOLATION`** не исследуется: гипотезы — разные бэкенды за anycast
   `162.159.198.2`, 0-RTT (`quic.DialEarly`), наша h3-специфика (`0x276`, пустой `User-Agent`).
-  Программа опытов — в [IMPLEMENTATION_REPORT 120](../120-PATH_MTU_ALIGN/IMPLEMENTATION_REPORT.md).
+  Программа опытов — в [IMPLEMENTATION_REPORT 120](../120-MTU_ALIGN/HISTORY.md#task-120-implementation-report).
 - Режим `vhttp: h3` (пин) не затрагивается: быстрый отказ там остаётся ошибкой dial'а.

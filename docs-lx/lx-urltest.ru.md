@@ -208,7 +208,7 @@ Clash API, а также проверка после смены сети про�
   попытки, ни штрафа.
 - **Узел, у которого TCP работает, а UDP нет, не обнаруживается**: проверка только по TCP.
 
-Все правила и константы — в [ALGORITHM.md §5.1–§5.2 и §7](../SPECS/TASKS/168-URLTEST_MODE_POLICIES/ALGORITHM.md#51-fastest).
+Все правила и константы — в [ALGORITHM.md §5.1–§5.2 и §7](../SPECS/TASKS/019-URLTEST/ALGORITHM.md#51-fastest).
 
 ## 3. balancer — пул со sticky-привязкой
 
@@ -331,7 +331,7 @@ Clash API, а также проверка после смены сети про�
   раз вычеркнуть живой узел. Он возвращается сам на ближайшей замене или проверке.
 - На открытии каждого соединения есть небольшая добавочная работа. Скорость загрузки и отдачи —
   на уровне сборки без самовосстановления; разница видна только в синтетическом прогоне из тысяч
-  очень коротких соединений подряд ([замеры](../SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/IMPLEMENTATION_REPORT.md)).
+  очень коротких соединений подряд ([замеры](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138-implementation-report)).
 
 Состояние показывает `sing-box api group pool <tag>` (сборка с `with_lx_command`): таблица слотов
 со `STATE` (`live`/`dead`/`quarantined`), `CONNECTIONS` и `FAILURES`, а также сдвинутые ключи,
@@ -349,8 +349,8 @@ Clash API, а также проверка после смены сети про�
 группе `shiftedKeys`, `markedKeys`, `frozen` и `frozenSeconds`. В libbox поля группы приходят
 через `GetPoolState` ([§8](lx-observability.ru.md)). Список соединений
 показывает узел, через который соединение пошло, в том числе после повтора. Все правила — в
-[SPEC 138](../SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/SPEC.md), точные определения и константы —
-в [ALGORITHM.md](../SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/ALGORITHM.md).
+[SPEC 138](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138), точные определения и константы —
+в [ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.md).
 
 ### Пример — urltest с balancer
 
@@ -549,5 +549,5 @@ Clash API, а также проверка после смены сети иду�
 
 Правило, по которому группа уходила с удерживаемого узла, отвечавшего вдвое медленнее остальных,
 снято: узел, который отвечает, считается живым. Все правила — в
-[SPEC 168](../SPECS/TASKS/168-URLTEST_MODE_POLICIES/SPEC.md), точные определения и константы — в
-[ALGORITHM.md](../SPECS/TASKS/168-URLTEST_MODE_POLICIES/ALGORITHM.md).
+[SPEC 168](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-168), точные определения и константы — в
+[ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM.md).
