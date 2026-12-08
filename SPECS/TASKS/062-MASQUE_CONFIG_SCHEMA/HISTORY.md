@@ -6,8 +6,39 @@
 
 | Запись | Прежнее имя | Статус | Заголовок |
 |---|---|---|---|
+| [2026-12-08](#ignored-keys-2026-12-08) | — | D | Неприменимые ключи `tls` не роняют h2 и `auto` |
 | [131](#task-131) | `MASQUE_DROP_LEGACY_NETWORK` | C | MASQUE_DROP_LEGACY_NETWORK |
 | [062](#task-062) | `MASQUE_CONFIG_SCHEMA_MIGRATION` | C | конфиг masque к стандарту sing-box (вложенный `tls`, `vhttp`), с алиасами |
+
+---
+
+<a id="ignored-keys-2026-12-08"></a>
+
+## 2026-12-08 — неприменимые ключи `tls` не роняют h2 и `auto`, `v1.14.8-lx.51`
+
+**Что было.** `warnUnsupportedTLSOptions` писал, что `tls.ech`, `tls.reality` и `tls.kernel_tx`/`kernel_rx` для masque игнорируются, но `buildH2TLSClient` отдавал блок в общий `tls.NewClientWithOptions` целиком. На `vhttp: h2` и в `auto` (умолчание, h2-клиент там собирается заранее) это давало ошибку создания outbound, то есть конфиг не загружался:
+
+| Ключ | Что происходило |
+|---|---|
+| `tls.utls.enabled` | `masque: h2 requires a standard TLS engine: unsupported usage for uTLS`; предупреждения на этот ключ не было вовсе |
+| `tls.reality.enabled` | без `utls` — `uTLS is required by reality client` (воспроизведено тестом); с `utls` клиент REALITY на `STDConfig()` отвечает `unsupported usage for reality` (по коду, тестом не снималось) |
+| `tls.ech.enabled` | с неразбираемым `config` — `invalid ECH configs pem`; с правильным ECH включался в h2-рукопожатие вопреки предупреждению |
+| `tls.kernel_tx`, `tls.kernel_rx` | вне Linux — `kTLS is only supported on Linux`; на Linux общий слой оборачивал клиента в kTLS вопреки предупреждению (по коду `std_client.go`, не прогонялось) |
+
+На фиксированном h3 ничего из этого не случалось: h3 читает из блока три поля (SPEC §3), остальное до TLS не доходит. `tls.utls` там пропускался молча.
+
+Нашла сверка кода при сборке задач области в одну, 2026-12-08; четыре ошибки воспроизведены тестом `TestH2TLSClientIgnoresUnsupportedTLSKeys` на коде до правки. Владелец 2026-12-08: «Чини до тега».
+
+**Что стало.**
+
+- `buildH2TLSClient` убирает из копии блока `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx` до вызова общего слоя. Узел с таким ключом поднимается на h2 и в `auto` так же, как без него.
+- `warnUnsupportedTLSOptions` пишет ``masque: `tls.utls` is ignored — not supported for masque`` при `tls.utls.enabled`, на любой версии HTTP.
+
+Между «предупреждение с игнором» и «ошибка конфига» выбрано первое, так вопрос и был поставлен владельцу перед «Чини до тега»: этим правилом уже описаны `ech` и `reality` (062 §1.3), и один узел masque с лишним ключом не останавливает загрузку всего конфига.
+
+**Код.** `protocol/masque/outbound.go` (`buildH2TLSClient`), `protocol/masque/legacy_options_lx.go` (`warnUnsupportedTLSOptions`). Файлы наши, вставок в апстримные нет.
+
+**Проверено.** `TestH2TLSClientIgnoresUnsupportedTLSKeys` (четыре ключа: клиент собран, `STDConfig()` работает, пиннинг на месте, ECH в конфиге нет), `TestWarnUnsupportedTLSOptions` (десять случаев), весь пакет `./protocol/masque/` локально на macOS. Живой узел WARP с `tls.utls` в блоке не поднимался.
 
 ---
 

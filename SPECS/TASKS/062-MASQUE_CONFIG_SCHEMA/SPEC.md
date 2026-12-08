@@ -50,6 +50,8 @@
 - `alpn` — по версии HTTP;
 - `insecure = true` — цепочка сертификатов эндпоинт WARP не подтверждает.
 
+Пять ключей, которые masque не применяет (§4), из блока перед этим убираются: `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx`. Общий слой по `utls` и `reality` выбирает клиента без стандартного `*tls.Config`, `ech` применяет, а kTLS вне Linux отвергает; до `v1.14.8-lx.51` outbound с таким ключом на h2 и в `auto` не создавался ([запись 2026-12-08](HISTORY.md#ignored-keys-2026-12-08)).
+
 Пиннинг и решение по `insecure` возвращаются поверх, на итоговом `*tls.Config`, из `PrepareTLSConfig`. Поэтому на h2 работают фрагментация (`fragment`, `fragment_fallback_delay`, `record_fragment`) и прочие поля общего слоя ([021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) Ф4).
 
 **auto.** Собирает оба клиента заранее: h3 по правилам h3, h2 по правилам h2.
@@ -62,13 +64,16 @@
 |---|---|
 | `tls.alpn` непустой | ``masque: `tls.alpn` is ignored — ALPN follows `vhttp` `` |
 | `tls.ech.enabled` | ``masque: `tls.ech` is ignored — not supported for masque`` |
+| `tls.utls.enabled` | ``masque: `tls.utls` is ignored — not supported for masque`` |
 | `tls.reality.enabled` | ``masque: `tls.reality` is ignored — not supported for masque`` |
 | `tls.kernel_tx` или `tls.kernel_rx` | ``masque: `tls.kernel_tx`/`tls.kernel_rx` are ignored — not supported for masque`` |
 | итоговая версия h3 и `tls.fragment` или `tls.record_fragment` | ``masque: fragmentation is ignored on `vhttp: h3` — QUIC carries no TLS records over TCP`` |
 
 Предупреждение о фрагментации зависит от итоговой версии. Его дают явный `h3` и `auto` на профиле `standard` (там `auto` и есть h3). При `auto` на `cloudflare` его нет: у этого режима есть h2-нога, где фрагментация работает.
 
-Для ключей `ech` и `reality` нужен `enabled: true`: блок с `enabled: false` молчит.
+Для ключей `ech`, `utls` и `reality` нужен `enabled: true`: блок с `enabled: false` молчит.
+
+Предупреждение и игнор не зависят от версии HTTP: на h3 эти ключи не читаются вовсе (§3), на h2 и в `auto` убираются до общего TLS-слоя.
 
 ## 5. Алиасы, которые ещё читаются
 
@@ -138,7 +143,7 @@ outbounds[N].network: json: unknown field "network"
 - Схема — линии `lx` (1.14). На линии 1.15 свой outbound `masque` заменён апстримным endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md)), и эта схема там не действует.
 - Поведение туннеля, пиннинг, регистрация в WARP — вне задачи ([021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md)).
 - Переезд `network_list` в `network` с типом `NetworkList` не делается. Ключ свободен, решения нет ([131 §3 п.2](HISTORY.md#task-131)).
-- `tls.utls` для masque не поддержан ([062 §4](HISTORY.md#task-062)): на h3 и uTLS работает иначе и требует отдельной проверки.
+- `tls.utls` для masque не поддержан ([062 §4](HISTORY.md#task-062)): ключ игнорируется с предупреждением (§4). На h3 uTLS работает иначе и требует отдельной проверки.
 
 ## 9. Чем проверено
 
@@ -151,8 +156,9 @@ outbounds[N].network: json: unknown field "network"
 | `TestResolveLegacyFallbackDelay` | перенос `fragment_fallback_delay` |
 | `TestResolveLegacyAllocatesTLS` | блок `tls` создаётся, если его не было |
 | `TestResolveLegacyNoReportWithoutLegacy` | новая форма проходит без изменений |
+| `TestWarnUnsupportedTLSOptions` | по одной строке предупреждения на `alpn`, `utls`, `reality`, `ech`, kTLS и фрагментацию на h3; выключенный блок и фрагментация на h2 молчат |
 
-Рядом: `TestResolveVHTTP*` в `auto_vhttp_lx_test.go` — дефолт `auto`, допустимые и отвергнутые значения ([074](../074-MASQUE_VHTTP_AUTO/SPEC.md)); `h2_tls_client_lx_test.go` — пиннинг, `insecure` и пустой `server_name` на h2.
+Рядом: `TestResolveVHTTP*` в `auto_vhttp_lx_test.go` — дефолт `auto`, допустимые и отвергнутые значения ([074](../074-MASQUE_VHTTP_AUTO/SPEC.md)); `h2_tls_client_lx_test.go` — пиннинг, `insecure` и пустой `server_name` на h2; `TestH2TLSClientIgnoresUnsupportedTLSKeys` там же — h2-клиент собирается при `utls`, `reality`, `ech` и kTLS в блоке, пиннинг на месте, ECH в итоговый конфиг не попадает.
 
 Живые проверки:
 
@@ -172,12 +178,11 @@ outbounds[N].network: json: unknown field "network"
 - B6: `disable_sni` на проводе;
 - D2–D5: предупреждения на живом узле.
 
-Тестов на `warnUnsupportedTLSOptions` и на конфликт `fragment_fallback_delay` нет.
+Теста на конфликт `fragment_fallback_delay` нет. Игнор неприменимых ключей проверен только юнит-тестами: живой узел WARP с `tls.utls` в блоке не поднимался.
 
 ## 10. Открыто
 
 - **Срок снятия плоских TLS-алиасов.** Обещанный `v1.14.0-lx.30` давно прошёл, решения владельца нет ([131 §6](HISTORY.md#task-131)). Если снимать: удалить `legacy_options_lx.go`, поля-алиасы и ноту `OptionMASQUELegacyFields` одной волной, как с `network`.
 - **Устаревшие комментарии в коде.** `option/masque_lx.go` по-прежнему пишет «Removed in v1.14.0-lx.30» у каждого алиаса и у контейнера `tls`. Комментарий у `OptionMASQUELegacyFields` в `experimental/deprecated/constants.go` называет ту же цель. Править вместе с решением по сроку.
 - **Расхождение доков с кодом про булевы.** [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) и `docs-lx/protocols-transports.md`/`.ru.md` §3.10 называют ошибкой любое расхождение старой и новой формы. В коде ошибка только у `sni` и `fragment_fallback_delay`, у булевых старый `true` перекрывает (§5). Там же сказано, что строку депрекации пишет каждое плоское поле; по коду она одна на процесс.
-- **`tls.utls` молча роняет h2.** Предупреждения на `tls.utls` нет. На h2 и в `auto` `buildH2TLSClient` вызывает `STDConfig()`, а uTLS-клиент на это отвечает ошибкой. Outbound не создаётся с текстом `masque: h2 requires a standard TLS engine: unsupported usage for uTLS`. На фиксированном h3 поле молча игнорируется. Нужно решить: предупреждение с игнором, как у `ech`/`reality`, или явная ошибка конфига.
 - **На h3 молча игнорируется всё, кроме трёх полей** (§3): `min_version`, `cipher_suites`, `certificate` и прочие. Предупреждения нет; делать ли его — не решалось.
