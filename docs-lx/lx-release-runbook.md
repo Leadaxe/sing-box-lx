@@ -399,6 +399,16 @@ make -f Makefile.lx lx-check     # build the lx binary + check a minimal config
 If the merge brought noticeable upstream changes, add a line about the upstream base to the
 release's changelog section, as in `b8ff5c78`: "rc.6 also carries the upstream alpha.35 merge".
 
+Record every merge in [SPEC 051 UPSTREAM_MERGES](../SPECS/TASKS/051-UPSTREAM_MERGES/SPEC.md), in the
+same branch as the merge. Do not open a new task number for a sync. Add an entry at the top of its
+`HISTORY.md` with the anchor `<a id="sync-YYYY-MM-DD"></a>` (the merge commit's date) and a row in
+its table of contents; lay the entry out like the previous ones (what upstream brought, submodules,
+core conflicts, the auto-merge audit, accepted behaviour changes, dependencies, FEATURE 004
+hotfixes, checks, the §1.4 run, what is left). In the same commit rewrite its `SPEC.md` for the new
+state: base, the tail of this sync, behaviour changes in force, hotfixes, the conflict zone.
+Changelog and release notes link to the entry:
+`https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-YYYY-MM-DD`.
+
 ## 4. Update the changelog and release notes, then cut the tag
 
 1. Append a section to [docs-lx/lx-changelog.md](lx-changelog.md). The heading must be exactly
@@ -464,7 +474,7 @@ release's changelog section, as in `b8ff5c78`: "rc.6 also carries the upstream a
 ### In one line
 
 `fetch upstream → compare merge-base with tip → check dependency versions against stable → if ahead,
-merge it in → build+gofmt+lx-check → toolchain or a dependency changed — lx-release dry run →
+merge it in → entry in SPEC 051 → build+gofmt+lx-check → toolchain or a dependency changed — lx-release dry run →
 changelog (+verify the awk; for stable also docs-lx/releases/v<tag>.md) → push branch lx → tag →
 verify notes/assets/checksums`.
 Drift and dependency versions are checked every time, drift only via merge-base. Merging and

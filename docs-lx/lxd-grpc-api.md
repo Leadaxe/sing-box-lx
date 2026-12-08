@@ -337,7 +337,7 @@ nodes (`selected` first, then `selected_udp` if it differs, then the rest in con
 order), `items_total` and `pool_size`. The fields marked *GetGroup only* are empty
 there. `GetGroup(tag)` returns the same `Group` with every node in config order and
 all fields; a client polls it while the group's properties are open. The limit
-applies to selectors too. Since `v1.14.7-lx.51`.
+applies to selectors too. Since `v1.14.8-lx.51`.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -353,7 +353,7 @@ applies to selectors too. Since `v1.14.7-lx.51`.
 | `Group.check_running` | bool | **lx** (`with_lx_command`), *GetGroup only*: a check of the group is running now |
 | `Group.check_forced` | bool | **lx** (`with_lx_command`), *GetGroup only*: the running check is a forced one |
 | `Group.check_urgent` | bool | **lx** (`with_lx_command`), *GetGroup only*: the running check has made an urgent switch away from a node without a delay record |
-| `Group.last_check_time` | int64 | **lx** (`with_lx_command`), *GetGroup only*: the end of the last check, Unix seconds; `0` — none yet. In `fastest` and the hold — of a check of every node; in `failover` and the balancer — of their scheduled or forced check (since `v1.14.7-lx.51`; before, forced only) |
+| `Group.last_check_time` | int64 | **lx** (`with_lx_command`), *GetGroup only*: the end of the last check, Unix seconds; `0` — none yet. In `fastest` and the hold — of a check of every node; in `failover` and the balancer — of their scheduled or forced check (since `v1.14.8-lx.51`; before, forced only) |
 | `Group.items` | repeated `GroupItem` | member nodes; in the list at most 10 |
 | `Group.items_total` | int32 | **lx** (`with_lx_command`): how many nodes the group has |
 | `Group.pool_size` | int32 | **lx** (`with_lx_command`): `balancer` — how many nodes are in the rotation pool now (its composition is `GetPool`); `0` in the other modes |
@@ -463,9 +463,9 @@ upstream clients ignore them, fork clients get more.
 | `Group` | `mode` | `fastest` / `balancer` / `failover`; empty for non-urltest groups, so it also tells whether the group is balanced without calling the gated `GetPool` |
 | `Group` | `selected_udp` | the UDP node of a `fastest` group when it differs from `selected`; empty otherwise and outside `fastest`; a build with `with_lx_command` |
 | `Group` | `tolerance`, `hold`, `interval_seconds` | the group settings a UI needs to explain a selection: the threshold, the hold, the check period; a build with `with_lx_command` |
-| `Group` | `check_running`, `check_forced`, `check_urgent`, `last_check_time` | the state of the group's check: whether one is running, whether it is forced, whether it has made an urgent switch, when the last full check ended; a build with `with_lx_command`. Since `v1.14.7-lx.51` only in `GetGroup` |
+| `Group` | `check_running`, `check_forced`, `check_urgent`, `last_check_time` | the state of the group's check: whether one is running, whether it is forced, whether it has made an urgent switch, when the last full check ended; a build with `with_lx_command`. Since `v1.14.8-lx.51` only in `GetGroup` |
 | `Group` | `items_total`, `pool_size` | how many nodes the group has, since the list carries at most 10; the size of a balancer's rotation pool; a build with `with_lx_command` |
-| `GroupItem` | `penalties` | the penalties of a node in a `fastest` group, with halving applied; `0` outside `fastest`; a build with `with_lx_command`. Since `v1.14.7-lx.51` only in `GetGroup` |
+| `GroupItem` | `penalties` | the penalties of a node in a `fastest` group, with halving applied; `0` outside `fastest`; a build with `with_lx_command`. Since `v1.14.8-lx.51` only in `GetGroup` |
 
 ### Changed
 
@@ -475,7 +475,7 @@ Same wire contract, different behaviour.
 |---|---|
 | `Subscribe*.interval` | clamped to a 200 ms floor with a warning naming the unit. Upstream honoured whatever it was given, which let a client spin the CPU (`fca1d367e`) |
 | `Group.selected` | for `mode: balancer` there is no single current node. The field carries the last node the balancer happened to pick; treat it as a hint and read rotation state from `GetPool` |
-| `GetGroups` / `SubscribeGroups` | since `v1.14.7-lx.51` at most 10 nodes per group, selected first; `tolerance`, `hold`, `interval_seconds`, the check state and the penalties are left empty and read from `GetGroup`. In a build with `with_lx_command` only: without it there is no `GetGroup` and the list stays full |
+| `GetGroups` / `SubscribeGroups` | since `v1.14.8-lx.51` at most 10 nodes per group, selected first; `tolerance`, `hold`, `interval_seconds`, the check state and the penalties are left empty and read from `GetGroup`. In a build with `with_lx_command` only: without it there is no `GetGroup` and the list stays full |
 
 ## A remote machine is profiled over gRPC only
 

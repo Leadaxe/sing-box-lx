@@ -11,7 +11,7 @@
 | История | [HISTORY.md](HISTORY.md) |
 | Build-tag | — (ядро `protocol/group`; команда `sing-box api group pool` — под `with_lx_command`) |
 | Источник | Полевой отчёт 2026-10-22 ([#53](https://github.com/Leadaxe/sing-box-lx/issues/53)); [issue #76](https://github.com/Leadaxe/sing-box-lx/issues/76), [LxBox#191](https://github.com/Leadaxe/LxBox/issues/191) |
-| Связано | [019](../019-URLTEST_MODE_STICKY/SPEC.md) (пул и слоты), [054](../054-URLTEST_PENALTY_FAILOVER/SPEC.md) (штрафы `least_test`/`failover`, к `round_robin` не применяются), [139](../139-CONNECTION_TEST/SPEC.md) (тест соединения), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), [109](../109-UPSTREAM_SYNC_1_14_2_PLUS_15/SPEC.md), [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) (срок рукопожатия прокси-узлов: без него зависший узел держал бы открытие бесконечно) |
+| Связано | [019](../019-URLTEST_MODE_STICKY/SPEC.md) (пул и слоты), [054](../054-URLTEST_PENALTY_FAILOVER/SPEC.md) (штрафы `least_test`/`failover`, к `round_robin` не применяются), [139](../139-CONNECTION_TEST/SPEC.md) (тест соединения), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), [109](../051-UPSTREAM_MERGES/HISTORY.md#sync-109), [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) (срок рукопожатия прокси-узлов: без него зависший узел держал бы открытие бесконечно) |
 
 ## Проблема
 

@@ -337,7 +337,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 порядку конфига), `items_total` и `pool_size`. Поля с пометкой *только GetGroup* там
 пустые. `GetGroup(tag)` отдаёт тот же `Group` со всеми узлами по порядку конфига и
 всеми полями; клиент опрашивает его, пока открыты свойства группы. Лимит действует
-и на селекторы. С `v1.14.7-lx.51`.
+и на селекторы. С `v1.14.8-lx.51`.
 
 | Поле | Тип | Смысл |
 |---|---|---|
@@ -353,7 +353,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `Group.check_running` | bool | **lx** (`with_lx_command`), *только GetGroup*: проверка группы идёт сейчас |
 | `Group.check_forced` | bool | **lx** (`with_lx_command`), *только GetGroup*: идущая проверка — принудительная |
 | `Group.check_urgent` | bool | **lx** (`with_lx_command`), *только GetGroup*: в идущей проверке было срочное переключение с узла без записи задержки |
-| `Group.last_check_time` | int64 | **lx** (`with_lx_command`), *только GetGroup*: конец последней проверки, Unix-секунды; `0` — ещё не было. В `fastest` и удержании — проверки всех узлов; в `failover` и балансере — их плановой или принудительной проверки (с `v1.14.7-lx.51`; раньше только принудительной) |
+| `Group.last_check_time` | int64 | **lx** (`with_lx_command`), *только GetGroup*: конец последней проверки, Unix-секунды; `0` — ещё не было. В `fastest` и удержании — проверки всех узлов; в `failover` и балансере — их плановой или принудительной проверки (с `v1.14.8-lx.51`; раньше только принудительной) |
 | `Group.items` | repeated `GroupItem` | узлы-участники; в списке не больше 10 |
 | `Group.items_total` | int32 | **lx** (`with_lx_command`): сколько узлов в группе |
 | `Group.pool_size` | int32 | **lx** (`with_lx_command`): `balancer` — сколько узлов сейчас в пуле ротации (состав — `GetPool`); `0` в остальных режимах |
@@ -463,9 +463,9 @@ proto-дополнения: апстримные клиенты их игнор�
 | `Group` | `mode` | `fastest` / `balancer` / `failover`; для не-urltest групп пусто, поэтому поле заодно показывает, балансируется ли группа, без вызова гейтованного `GetPool` |
 | `Group` | `selected_udp` | узел для UDP группы `fastest`, когда он отличается от `selected`; иначе и вне `fastest` пусто; сборка с `with_lx_command` |
 | `Group` | `tolerance`, `hold`, `interval_seconds` | настройки группы, которые нужны интерфейсу, чтобы объяснить выбор: порог, удержание, период проверки; сборка с `with_lx_command` |
-| `Group` | `check_running`, `check_forced`, `check_urgent`, `last_check_time` | состояние проверки группы: идёт ли, принудительная ли, было ли срочное переключение, когда кончилась последняя проверка всех узлов; сборка с `with_lx_command`. С `v1.14.7-lx.51` только в `GetGroup` |
+| `Group` | `check_running`, `check_forced`, `check_urgent`, `last_check_time` | состояние проверки группы: идёт ли, принудительная ли, было ли срочное переключение, когда кончилась последняя проверка всех узлов; сборка с `with_lx_command`. С `v1.14.8-lx.51` только в `GetGroup` |
 | `Group` | `items_total`, `pool_size` | сколько узлов в группе, раз список несёт не больше 10; размер пула ротации балансера; сборка с `with_lx_command` |
-| `GroupItem` | `penalties` | штрафы узла в группе `fastest` с учётом половинения; `0` вне `fastest`; сборка с `with_lx_command`. С `v1.14.7-lx.51` только в `GetGroup` |
+| `GroupItem` | `penalties` | штрафы узла в группе `fastest` с учётом половинения; `0` вне `fastest`; сборка с `with_lx_command`. С `v1.14.8-lx.51` только в `GetGroup` |
 
 ### Изменено
 
@@ -475,7 +475,7 @@ proto-дополнения: апстримные клиенты их игнор�
 |---|---|
 | `Subscribe*.interval` | прижимается к полу в 200 мс с предупреждением, в котором названа единица. Апстрим брал что дадут, из-за чего клиент мог раскрутить CPU (`fca1d367e`) |
 | `Group.selected` | при `mode: balancer` единственного текущего узла нет. Поле несёт последний узел, который случайно выбрал балансировщик; считай это подсказкой, а состояние ротации читай в `GetPool` |
-| `GetGroups` / `SubscribeGroups` | с `v1.14.7-lx.51` не больше 10 узлов на группу, выбранный первым; `tolerance`, `hold`, `interval_seconds`, состояние проверки и штрафы не заполняются, их читают из `GetGroup`. Только в сборке с `with_lx_command`: без неё `GetGroup` нет и список остаётся полным |
+| `GetGroups` / `SubscribeGroups` | с `v1.14.8-lx.51` не больше 10 узлов на группу, выбранный первым; `tolerance`, `hold`, `interval_seconds`, состояние проверки и штрафы не заполняются, их читают из `GetGroup`. Только в сборке с `with_lx_command`: без неё `GetGroup` нет и список остаётся полным |
 
 ## Удалённую машину профилируют только через gRPC
 

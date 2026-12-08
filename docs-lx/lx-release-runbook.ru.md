@@ -401,6 +401,15 @@ make -f Makefile.lx lx-check     # собрать lx-бинарь + check мин
 Если мерж принёс заметные upstream-изменения, добавь строку про upstream-базу в changelog-секцию
 релиза, как в `b8ff5c78`: «rc.6 также несёт upstream alpha.35 merge».
 
+Каждый мерж записывается в [SPEC 051 UPSTREAM_MERGES](../SPECS/TASKS/051-UPSTREAM_MERGES/SPEC.md), в той
+же ветке, что и мерж. Новый номер задачи под синк не заводится. Запись — сверху в её `HISTORY.md`,
+с якорем `<a id="sync-YYYY-MM-DD"></a>` (дата коммита мержа), плюс строка в оглавлении; разделы — как
+у прошлых записей (что принёс апстрим, сабмодули, конфликты ядра, аудит автослияния, принятые
+изменения поведения, зависимости, хотфиксы FEATURE 004, проверки, прогон по §1.4, что осталось).
+Тем же коммитом её `SPEC.md` переписывается под новое состояние: база, хвост синка, действующие
+изменения поведения, хотфиксы, зона конфликтов. Changelog и заметки к релизу ссылаются на запись:
+`https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-YYYY-MM-DD`.
+
 ## 4. Обнови changelog и релиз-ноты, затем режь тег
 
 1. Допиши секцию в [docs-lx/lx-changelog.md](lx-changelog.md). Заголовок строго `#### v<tag-без-v>`,
@@ -461,7 +470,7 @@ make -f Makefile.lx lx-check     # собрать lx-бинарь + check мин
 ### Одной строкой
 
 `fetch upstream → merge-base сверить с tip → версии зависимостей сверить со stable → если впереди,
-merge себе → build+gofmt+lx-check → сменился тулчейн или зависимость — dry run lx-release →
+merge себе → запись в SPEC 051 → build+gofmt+lx-check → сменился тулчейн или зависимость — dry run lx-release →
 changelog (+проверить awk; для stable ещё docs-lx/releases/v<тег>.md) → push ветку lx → тег →
 сверить ноты/ассеты/суммы`.
 Дрейф и версии зависимостей проверяются каждый раз, дрейф — только по merge-base. Слияние
