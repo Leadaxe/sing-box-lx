@@ -161,6 +161,8 @@ func TestWarnUnsupportedTLSOptions(t *testing.T) {
 		{"utls disabled", "h2", &option.OutboundTLSOptions{UTLS: &option.OutboundUTLSOptions{Fingerprint: "chrome"}}, ""},
 		{"reality", "auto", &option.OutboundTLSOptions{Reality: &option.OutboundRealityOptions{Enabled: true}}, "masque: ignored in `tls`: `reality` (not supported for masque)"},
 		{"ech", "h2", &option.OutboundTLSOptions{ECH: &option.OutboundECHOptions{Enabled: true}}, "masque: ignored in `tls`: `ech` (not supported for masque)"},
+		{"engine", "h2", &option.OutboundTLSOptions{Engine: "apple"}, "masque: ignored in `tls`: `engine` (not supported for masque)"},
+		{"go engine", "h2", &option.OutboundTLSOptions{Engine: "go"}, ""},
 		{"ktls", "h2", &option.OutboundTLSOptions{KernelRx: true}, "masque: ignored in `tls`: `kernel_rx` (not supported for masque)"},
 		{"fragment on h3", "h3", &option.OutboundTLSOptions{Fragment: true}, "masque: ignored in `tls`: fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)"},
 		{"fragment on h2", "h2", &option.OutboundTLSOptions{Fragment: true}, ""},
@@ -168,6 +170,7 @@ func TestWarnUnsupportedTLSOptions(t *testing.T) {
 			"everything at once", "h3",
 			&option.OutboundTLSOptions{
 				ALPN:     badoption.Listable[string]{"h2"},
+				Engine:   "windows",
 				ECH:      &option.OutboundECHOptions{Enabled: true},
 				UTLS:     enabledUTLS,
 				Reality:  &option.OutboundRealityOptions{Enabled: true},
@@ -175,7 +178,7 @@ func TestWarnUnsupportedTLSOptions(t *testing.T) {
 				KernelRx: true,
 				Fragment: true,
 			},
-			"masque: ignored in `tls`: `alpn` (ALPN follows `vhttp`); `ech`, `utls`, `reality`, `kernel_tx`, `kernel_rx` (not supported for masque); fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)",
+			"masque: ignored in `tls`: `alpn` (ALPN follows `vhttp`); `engine`, `ech`, `utls`, `reality`, `kernel_tx`, `kernel_rx` (not supported for masque); fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

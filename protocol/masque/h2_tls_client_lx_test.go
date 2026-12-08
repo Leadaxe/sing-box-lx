@@ -169,9 +169,9 @@ func TestH2TLSClientEmptyServerName(t *testing.T) {
 }
 
 // TestH2TLSClientIgnoresUnsupportedTLSKeys: a `tls` key masque reports as
-// ignored must not reach the shared layer. `utls` and `reality` pick a client
-// there that has no standard config, and the outbound was not created at all;
-// `ech` was applied despite the warning. SPEC 062.
+// ignored must not reach the shared layer. `utls`, `reality` and a system
+// `engine` pick a client there that has no standard config, and the outbound
+// was not created at all; `ech` was applied despite the warning. SPEC 062.
 func TestH2TLSClientIgnoresUnsupportedTLSKeys(t *testing.T) {
 	t.Parallel()
 	for name, tlsOptions := range map[string]*option.OutboundTLSOptions{
@@ -179,6 +179,8 @@ func TestH2TLSClientIgnoresUnsupportedTLSKeys(t *testing.T) {
 		"reality": {Reality: &option.OutboundRealityOptions{Enabled: true, PublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", ShortID: "0123456789abcdef"}},
 		"ech":     {ECH: &option.OutboundECHOptions{Enabled: true, Config: []string{"not a config"}}},
 		"ktls":    {KernelTx: true, KernelRx: true},
+		"apple":   {Engine: "apple"},
+		"windows": {Engine: "windows"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg, _ := prepared(t, false)

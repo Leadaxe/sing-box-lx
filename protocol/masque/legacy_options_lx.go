@@ -12,6 +12,7 @@ import (
 	"context"
 	"strings"
 
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/experimental/deprecated"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common"
@@ -106,6 +107,9 @@ func warnUnsupportedTLSOptions(ctx context.Context, logger interface {
 		ignored = append(ignored, "`alpn` (ALPN follows `vhttp`)")
 	}
 	var unsupported []string
+	if tlsOptions.Engine != "" && tlsOptions.Engine != C.TLSEngineGo {
+		unsupported = append(unsupported, "`engine`")
+	}
 	if tlsOptions.ECH != nil && tlsOptions.ECH.Enabled {
 		unsupported = append(unsupported, "`ech`")
 	}

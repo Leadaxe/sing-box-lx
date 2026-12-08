@@ -434,8 +434,10 @@ func buildH2TLSClient(
 	// impose the parts masque decides itself.
 	tlsOptions := common.PtrValueOrDefault(options.TLS)
 	// What warnUnsupportedTLSOptions reports as ignored must not reach the
-	// shared layer: `utls` and `reality` select a client without a standard
-	// config there, `ech` and kTLS are applied or rejected by it.
+	// shared layer: `utls`, `reality` and a system `engine` select a client
+	// without a standard config there, `ech` and kTLS are applied or rejected
+	// by it.
+	tlsOptions.Engine = ""
 	tlsOptions.UTLS = nil
 	tlsOptions.Reality = nil
 	tlsOptions.ECH = nil
