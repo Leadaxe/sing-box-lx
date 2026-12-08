@@ -128,11 +128,41 @@ sudo; системный plist при этом не тронут (команда
 ядро — рабочий каталог задания launchd `/`, а он только для чтения (`open cache.db: read-only file
 system`). К `lxd update` не относится, было и раньше; на стенде путь кеша задан явно.
 
+**Живой прогон на macOS, системная область (служба лаунчера на том же Mac), 2026-12-09.** С
+согласия владельца; ядро в демоне было остановлено (VPN выключен), TUN не поднимался.
+
+1. `sudo <тестовая сборка> lxd --service=install` (пароль ввёл владелец): копия
+   `/Library/PrivilegedHelperTools/sing-box-lxd` стала `rc.9`, plist побайтно прежний, клиент
+   лаунчера остался записанным, в `daemon.json` появилась
+   `"update": "/Library/PrivilegedHelperTools/sing-box-lxd lxd update"`. До установки на демоне
+   lx.51 без `commands` маршрут `GET /admin/commands` отвечал 404.
+2. Обновление запущено через отладочный API лаунчера (`/daemon/raw/rest` →
+   `POST /admin/commands/update`, клиент в записи команды — `singbox-launcher`). Через 13 с `done`,
+   код 0:
+
+```
+update: installed 1.14.8-lx.51-rc.9, available 1.14.8-lx.51 (darwin-arm64)
+update: downloading sing-box-1.14.8-lx.51-darwin-arm64.tar.gz
+update: sha256 match
+update: binary replaced: /Library/PrivilegedHelperTools/sing-box-lxd is 1.14.8-lx.51
+update: restarting system/com.leadaxe.sing-box-lxd via launchd
+update: core status not checked: the core is stopped by the operator
+update: done: 1.14.8-lx.51 is running
+```
+
+3. После: копия root:wheel 0755, sha256 `4ed0d535…9165` (релизная), сайдкар переписан —
+   `version: 1.14.8-lx.51`, та же сумма, `source` — URL ассета релиза; `--service=status` из ядра
+   в папке лаунчера — OK, код 0; `/daemon/status` лаунчера — `paired`, `reachable`,
+   `daemon_version: 1.14.8-lx.51`, `service_state: ok`. Служба оставлена на релизе lx.51; от
+   прогона в `daemon.json` осталась запись `commands.update`.
+
 Не проверено:
 
-- системная область на macOS: `launchdProgram` для `system/…`, `ServiceUpdateCommand` с копией в
-  `/Library/PrivilegedHelperTools`, перезапись сайдкара на настоящей копии и её возврат при откате;
-- запуск из лаунчера (кнопка): на стенде команду вызывал свой клиент по тем же маршрутам;
+- откат в системной области вживую (возврат сайдкара на настоящей копии) — покрыт тестом на
+  фейковом хосте и живым откатом в области пользователя, где сайдкара нет;
+- системная область с запущенным ядром и TUN: здесь ядро было остановлено. Проба ядра по TLS и
+  случай «ядро запущено» прошли в области пользователя;
+- кнопка в интерфейсе лаунчера: вызов шёл через его отладочный API тем же клиентом;
 - откат на Linux вживую не вызывался (покрыт тестами на фейковом хосте);
 - `tls: true` на Linux-стенде: там проба ядра шла по HTTP (на macOS — по TLS).
 
