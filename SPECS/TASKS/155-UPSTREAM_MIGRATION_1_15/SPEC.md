@@ -5,9 +5,9 @@
 | Поле | Значение |
 |------|----------|
 | Тип | R (sync) — перевод базы форка с линии 1.14 (`upstream/stable`) на линию 1.15 (`upstream/testing`) |
-| Статус | I (implemented) — 2026-11-05: `lx-1.15` содержит `upstream/testing` (alpha.13 + 2), с 2026-11-12 — срез `a13dbe1f7` после перезаливки ветки (§5a); сборка и тесты зелёные, живой прогон на NanoPi, пререлиз `v1.15.0-lx.1-rc.1`; в `lx` не вливается до беты апстрима (§5); остаются хвосты §5a и прогон на Android |
+| Статус | I (implemented) — 2026-11-05: `lx-1.15` содержит `upstream/testing` (alpha.13 + 2), дальше ветка синкается срез за срезом (текущий — строкой ниже, ход — §5a); сборка и тесты зелёные, живой прогон на NanoPi, пререлиз `v1.15.0-lx.1-rc.1`; в `lx` не вливается до беты апстрима (§5); остаются хвосты §5a и прогон на Android |
 | Ветка | `lx-1.15` от `lx` = `ec4b85566` (v1.14.4-lx.31), worktree `../sing-box-lx-1.15` с собственными копиями четырёх форк-сабмодулей (без симлинков) |
-| Срез апстрима | `upstream/testing` = `a13dbe1f7` (2026-11-10, тегов новее `alpha.13` нет); первый проход шёл по `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). Ветка перезаливается force-push'ем: хеши в §2–§4 верны для среза первого прохода |
+| Срез апстрима | `upstream/testing` = `bbfdc9d5c` (2026-12-07, `1.15.0-alpha.18`), седьмой синк; первый проход шёл по `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). Ветка перезаливается force-push'ем: хеши в §2–§4 верны для среза первого прохода |
 | Связано | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md), [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (MASQUE), [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) (патч gvisor), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) (снимается), [117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117) (scope уже у нас), память: миграция 1.14 шла в ветке `lx-1.14` |
 
 Решение владельца 2026-11-05: «сделаем ветку 1.15 и начнём в ней готовиться». Апстрим на alpha.13,
@@ -238,6 +238,55 @@
   старый↔новый на 127.0.0.1 — WG, AWG 2.x с H-заголовками за 2³¹, AWG 3.x, 20 МБ в обе стороны
   (reserved на таком стенде не проверяется ни на одном ядре), lx-ci, AAR и APK LxBox. Не
   проверено: живой AWG/WARP, замер `send_by_mtu` на NanoPi. Тем же пушем — SPEC 162 (issue #84).
+- **2026-12-09, влит `lx` до `v1.14.8-lx.51` + 10 (`fdba174e8`) и седьмой синк с `testing`**
+  (`3e6a65787` → `bbfdc9d5c`, `1.15.0-alpha.18`; ветку снова перезалили, база явная; 126 файлов,
+  +3691/−1842). Из `lx` пришло всё с `lx.37-rc.3` по `lx.51` и невыпущенное `lx.52`: режимы `urltest`
+  ([019](../019-URLTEST/SPEC.md)) с редакцией `fastest`, счётчики правил
+  ([167](../167-RULE_MATCH_COUNTERS/SPEC.md)), STUN через роутер и потолок RTO (139 §3.5,
+  [170](../170-STUN_NAT_TYPE_RTO_CAP/SPEC.md)), инспектор rule-set
+  ([174](../174-RULE_SET_INSPECT/SPEC.md)), `ClearDNSCache`, лёгкий `GetGroups` и `GetGroup`, `lxd`
+  (состояние Tailscale, автоуборка, `update` — [129](../129-LXD_UPDATE/SPEC.md)), повтор DNS по UDP,
+  синки `stable` до `v1.14.8` + 5. Порядок прежний: форки, мерж `lx`, синк `testing`; мерж `lx` сам по
+  себе не собирается (бэкпорты `stable` под API 1.14), собирается после синка.
+  - Форки. `wireguard-go` `lx-1.15` = `79944c3`: приманки и junk AWG без байтов reserved
+    ([026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md)) переложены на многосокетный путь отправки 1.15 —
+    `SendVerbatim` рядом с апстримным `SendTo`; пин апстрима прежний (`5825d80`). `sing-tun`
+    `lx-1.15` = `49887af`: пин `testing` `decb0699c650` (перезалит, база `24464fe`; конфликт в полях
+    `System` — наши атомарные поля SPEC 040 и апстримное `udpDelivered`), сверху исчерпание
+    дескрипторов (040) и возврат `rp_filter` ([173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md)).
+  - Правило разрешения. Апстримный файл без дельты `lx` остаётся версией 1.15; с дельтой, которая в
+    диапазоне не менялась, — тоже; с изменившейся — 3-way от «чистой базы» (файл `stable`, слитый с
+    базой мержа).
+  - SPEC 161 в форме 1.15. Апстрим в `alpha.18` убрал свои ограничения обмена CONNECT, как раньше в
+    `stable` (`67e6c92cd`). Обёртка `protocol/http/handshake_lx.go` линии 1.14 стоит над клиентом из
+    `sing`, которого HTTP-outbound 1.15 не использует, поэтому не взята. Вместо неё
+    `transport/http/handshake_lx.go` (`handshakeContextLx`, `C.TCPTimeout`) в трёх местах, где
+    ограничение стояло у апстрима: `connectAndClose`, `roundTripHTTP2`, `openTunnelHTTP1AndClose`.
+    Вставки стоят на местах снятых строк апстрима: разница срезов по `client_h2.go` и
+    `tunnel_client.go` — только эти три удаления, код, который отвязывает контекст рукопожатия от
+    установленного соединения, не менялся. Стражи для CONNECT по HTTP/1:
+    `TestLXConnectHandshakeBounded` (молчащий прокси; красный без ограничения) и
+    `TestLXConnectHandshakeBoundLeavesTunnel` (туннель работает после срока; красный, если
+    соединение остаётся привязано к контексту). h2 и туннель `masque-client` своего теста не имеют.
+    SOCKS — швы `lxhandshake`, как на `lx`.
+  - Переложено под API 1.15: шов счётчиков SPEC 167 в `protocol/tun/inbound.go` (на
+    `adapter.JudgeFlow`); обход IP-наборов инспектора SPEC 174 на `ipset.Set` (`Ranges4`/`Ranges6`);
+    `trusttunnel` на новый API `sing-quic`; `daemon/started_service*.pb.go` перегенерированы
+    (апстримный `TailscaleReauthenticate`). `protocol/tailscale/start_failure_lx.go`
+    ([175](../175-TAILSCALE_STATE_RECOVERY/SPEC.md)) пришёл под тегом `with_gvisor`, которого на
+    этой линии нет, и в сборку не попадал — переведён на `with_tailscale`. `pion/dtls`
+    3.1.13 выше апстримного пина сохранён.
+  - Отличие от 1.14 для потребителя: инспектор rule-set печатает одиночный адрес без маски
+    (`1.2.3.4`, на 1.14 — `1.2.3.4/32`), как сам апстрим на этой линии.
+  - Сверка дельты (`stable..lx` против `testing..lx-1.15`, numstat по файлам): из 134 апстримных
+    файлов с нашей дельтой 125 изменились на обеих линиях одинаково, 9 объяснены — генерация
+    `*.pb.go`, `go.mod`/`go.sum` (и в `test/`), другая форма SPEC 161.
+  - Проверено: сборка всех пакетов с `LX_TAGS` (+`with_lx_idle_suspend`) и без тегов, `go vet` с
+    тестами, gofmt lx-файлов; тесты `common/srs`, `protocol/group`, `common/lxhandshake`,
+    `protocol/socks`, `protocol/http`, `transport/http`, selfheal-тесты `sing-tun`, тест SPEC 026
+    форка (красный при мутации).
+    Не проверено: живая сеть, NanoPi, устройство; h2-путь CONNECT и туннель под молчащим прокси.
+
 ## 6. Критерии приёмки
 
 1. `lx-1.15` содержит `upstream/testing` целиком (merge-base == tip), форк-сабмодули на пинах `testing`

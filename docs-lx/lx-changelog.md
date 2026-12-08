@@ -66,6 +66,23 @@ required for stable tags); this changelog section is the fallback used for pre-r
 
 #### `lx-1.15` после v1.15.0-lx.1-rc.1 (не выпущено)
 
+- 🔀 **Влит `lx` до `v1.14.8-lx.51` и невыпущенного `lx.52`** (2026-12-09): всё, что вышло на линии
+  1.14 с `lx.37-rc.3`, — секции ниже. Режимы `urltest` (`fastest`, `balancer`, `failover`) и новая
+  модель штрафов `fastest`, счётчики правил в `GetRules`, STUN-тест через роутер со стадиями,
+  `InspectRuleSet`, `ClearDNSCache`, лёгкий список групп и `GetGroup`, `lxd` (состояние Tailscale,
+  автоуборка, `update`), повтор DNS-запроса по UDP, возврат `rp_filter` после `auto_redirect`,
+  восстановление TCP через TUN после исчерпания дескрипторов, приманки AWG без байтов reserved.
+  Форки `wireguard-go` и `sing-tun` — на ветках `lx-1.15` с теми же правками. SPEC 155 §5a.
+- 🔀 **Седьмой синк с перезалитым `upstream/testing`** (`3e6a65787` → `bbfdc9d5c`, `1.15.0-alpha.18`):
+  tailscale 1.106.3, свежие `sing`, `sing-quic`, `quic-go`, `sing-tun` (форк на пине
+  `decb0699c650`), `TailscaleReauthenticate` в командном API.
+- 🐛 **HTTP-узел не висит на молчащем прокси и на 1.15 (SPEC 161).** Апстрим в `alpha.18` убрал
+  свои ограничения обмена CONNECT; они возвращены швом в `transport/http` (15 с после TCP-дозвона) —
+  CONNECT по HTTP/1 и h2, открытие туннеля. SOCKS ограничен так же, как на линии 1.14.
+- ⚠️ **`InspectRuleSet` печатает одиночный адрес без маски** (`1.2.3.4`, на линии 1.14 —
+  `1.2.3.4/32`): так его отдаёт набор адресов апстрима на этой линии.
+- 🧪 Проверено: сборка с `LX_TAGS` и без тегов, `go vet`, тесты затронутых пакетов. На живой сети,
+  NanoPi и устройстве этот срез не запускался.
 - 🐛 **HTTP-прокси замечает уход клиента при обычном `http://`-запросе** ([SPEC 162](../SPECS/TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.md),
   [issue #84](https://github.com/Leadaxe/sing-box-lx/issues/84)). Пока прокси ждёт ответа сайта, он в
   фоне следит за сокетом клиента; если клиент ушёл, соединение через узел закрывается целиком, без
