@@ -26,6 +26,7 @@ type lxSetMirror struct {
 	leaves, labelBitmap []uint64
 	labels              []byte
 	ranks, selects      []int32
+	storage             any // 1.15: sing keeps the mapping of an mmap-ed set here
 }
 
 const (

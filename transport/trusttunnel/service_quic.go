@@ -36,7 +36,7 @@ func (s *Service) ServeQUIC(conn net.PacketConn, tlsConfig aTLS.ServerConfig) er
 		Allow0RTT:          false,
 		MaxIdleTimeout:     serverIdleTimeout,
 		DisablePathManager: true,
-	})
+	}, qtls.ListenOptions{})
 	if err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package srs
 import (
 	"bytes"
 	"encoding/json"
+	"net/netip"
 	"os"
 	"reflect"
 	"runtime"
@@ -14,9 +15,39 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/domain"
+	"github.com/sagernet/sing/common/json/badoption"
 )
 
 // lx: SPEC 174.
+
+// On the 1.15 line a rule holds prefixes, not strings, and upstream prints a
+// prefix of one address without the mask.
+func lxPrefixes(t *testing.T, values []string) badoption.Listable[*badoption.Prefixable] {
+	t.Helper()
+	var list badoption.Listable[*badoption.Prefixable]
+	for _, value := range values {
+		prefix, err := netip.ParsePrefix(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		item := badoption.Prefixable(prefix)
+		list = append(list, &item)
+	}
+	return list
+}
+
+func lxPrefixStrings(list badoption.Listable[*badoption.Prefixable]) []string {
+	var values []string
+	for _, item := range list {
+		prefix := netip.Prefix(*item)
+		if prefix.Bits() == prefix.Addr().BitLen() {
+			values = append(values, prefix.Addr().String())
+		} else {
+			values = append(values, prefix.String())
+		}
+	}
+	return values
+}
 
 type lxInspectOutput struct {
 	Format        string           `json:"format"`
@@ -173,8 +204,8 @@ func TestLXInspectIPAndPlainLists(t *testing.T) {
 	}
 	cidrs = append(cidrs, "2001:db8::/32", "192.0.2.7/32")
 	ruleSet := option.PlainRuleSet{Rules: []option.HeadlessRule{
-		lxDefaultRule(option.DefaultHeadlessRule{IPCIDR: cidrs}),
-		lxDefaultRule(option.DefaultHeadlessRule{SourceIPCIDR: cidrs[:3]}),
+		lxDefaultRule(option.DefaultHeadlessRule{IPCIDR: lxPrefixes(t, cidrs)}),
+		lxDefaultRule(option.DefaultHeadlessRule{SourceIPCIDR: lxPrefixes(t, cidrs[:3])}),
 		lxDefaultRule(option.DefaultHeadlessRule{PortRange: ports, DomainKeyword: []string{"ads"}}),
 	}}
 	var buffer bytes.Buffer
@@ -189,13 +220,13 @@ func TestLXInspectIPAndPlainLists(t *testing.T) {
 	if output.Format != "binary" || output.Version != C.RuleSetVersionCurrent || output.RulesTotal != 3 || output.Limit != 100 {
 		t.Fatalf("header: %+v", output)
 	}
-	wantCIDR := []string(recovered.Options.Rules[0].DefaultOptions.IPCIDR)
+	wantCIDR := lxPrefixStrings(recovered.Options.Rules[0].DefaultOptions.IPCIDR)
 	if output.Counts["ip_cidr"] != len(wantCIDR) || output.Counts["source_ip_cidr"] != 3 ||
 		output.Counts["port_range"] != 250 || output.Counts["domain_keyword"] != 1 {
 		t.Fatalf("counts: %v", output.Counts)
 	}
 	lxCheckList(t, output.Tree.Rules[0], "ip_cidr", wantCIDR, 100)
-	lxCheckList(t, output.Tree.Rules[1], "source_ip_cidr", []string(recovered.Options.Rules[1].DefaultOptions.SourceIPCIDR), 100)
+	lxCheckList(t, output.Tree.Rules[1], "source_ip_cidr", lxPrefixStrings(recovered.Options.Rules[1].DefaultOptions.SourceIPCIDR), 100)
 	lxCheckList(t, output.Tree.Rules[2], "port_range", ports, 100)
 	// One value is written as a scalar, as rule-set decompile writes it.
 	if keyword, isString := output.Tree.Rules[2]["domain_keyword"].(string); !isString || keyword != "ads" {
@@ -241,7 +272,7 @@ func TestLXInspectAdGuard(t *testing.T) {
 
 func TestLXInspectVerdict(t *testing.T) {
 	domainRule := lxDefaultRule(option.DefaultHeadlessRule{DomainSuffix: []string{"example.com"}})
-	addressRule := lxDefaultRule(option.DefaultHeadlessRule{DomainSuffix: []string{"example.com"}, IPCIDR: []string{"192.0.2.0/24"}, DomainRegex: []string{"^a"}})
+	addressRule := lxDefaultRule(option.DefaultHeadlessRule{DomainSuffix: []string{"example.com"}, IPCIDR: lxPrefixes(t, []string{"192.0.2.0/24"}), DomainRegex: []string{"^a"}})
 	portRule := lxDefaultRule(option.DefaultHeadlessRule{Port: []uint16{443}, PortRange: []string{"8000:8100"}})
 	twoGroups := lxDefaultRule(option.DefaultHeadlessRule{DomainSuffix: []string{"example.com"}, Port: []uint16{443}})
 	processAndNetwork := lxDefaultRule(option.DefaultHeadlessRule{ProcessName: []string{"curl"}, Network: []string{"tcp"}})
@@ -418,7 +449,7 @@ func TestLXInspectRealFiles(t *testing.T) {
 				}
 				lxCheckList(t, rule, "domain", []string(recoveredRule.DefaultOptions.Domain), 100)
 				lxCheckList(t, rule, "domain_suffix", []string(recoveredRule.DefaultOptions.DomainSuffix), 100)
-				lxCheckList(t, rule, "ip_cidr", []string(recoveredRule.DefaultOptions.IPCIDR), 100)
+				lxCheckList(t, rule, "ip_cidr", lxPrefixStrings(recoveredRule.DefaultOptions.IPCIDR), 100)
 				lxCheckList(t, rule, "adguard_domain", []string(recoveredRule.DefaultOptions.AdGuardDomain), 100)
 			}
 		})

@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"io"
+	"net/netip"
 	"os"
-	"unsafe"
 
+	"github.com/sagernet/sing-box/common/ipset"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -280,15 +282,15 @@ func (i *lxInspector) defaultRule(rule option.DefaultHeadlessRule, build bool) (
 	group(lxGroupDestinationAddress, lxCut(i, "domain_keyword", &rule.DomainKeyword, totals))
 	group(lxGroupDestinationAddress, lxCut(i, "domain_regex", &rule.DomainRegex, totals))
 	if rule.SourceIPSet != nil {
-		prefixes := lxWalkIPSet(rule.SourceIPSet, limit)
-		i.setList("source_ip_cidr", &rule.SourceIPCIDR, prefixes.values, prefixes.total, totals)
+		prefixes, total := lxWalkIPSet(rule.SourceIPSet, limit)
+		i.setPrefixList("source_ip_cidr", &rule.SourceIPCIDR, prefixes, total, totals)
 		group(lxGroupSourceAddress, true)
 	} else {
 		group(lxGroupSourceAddress, lxCut(i, "source_ip_cidr", &rule.SourceIPCIDR, totals))
 	}
 	if rule.IPSet != nil {
-		prefixes := lxWalkIPSet(rule.IPSet, limit)
-		i.setList("ip_cidr", &rule.IPCIDR, prefixes.values, prefixes.total, totals)
+		prefixes, total := lxWalkIPSet(rule.IPSet, limit)
+		i.setPrefixList("ip_cidr", &rule.IPCIDR, prefixes, total, totals)
 		group(lxGroupDestinationAddress, true)
 	} else {
 		group(lxGroupDestinationAddress, lxCut(i, "ip_cidr", &rule.IPCIDR, totals))
@@ -389,17 +391,40 @@ func (i *lxInspector) defaultRule(rule option.DefaultHeadlessRule, build bool) (
 }
 
 // lxWalkIPSet counts the prefixes of a set range by range, without building
-// the whole list, and keeps the first limit ones.
-func lxWalkIPSet(set *netipx.IPSet, limit int) *lxFirst {
-	prefixes := &lxFirst{limit: limit}
-	for _, ipRange := range (*myIPSet)(unsafe.Pointer(set)).rr {
-		for _, prefix := range netipx.IPRangeFrom(ipRange.from, ipRange.to).Prefixes() {
-			if len(prefixes.values) < prefixes.limit {
-				prefixes.add(prefix.String())
-			} else {
-				prefixes.total++
+// the whole list, and keeps the first limit ones. On the 1.15 line the set is
+// upstream's common/ipset (IPv4 ranges, then IPv6 ranges, both sorted) and the
+// list holds prefixes, which upstream prints without the mask for one address.
+func lxWalkIPSet(set *ipset.Set, limit int) (values []*badoption.Prefixable, total int) {
+	walk := func(from netip.Addr, to netip.Addr) {
+		for _, prefix := range netipx.IPRangeFrom(from, to).Prefixes() {
+			total++
+			if len(values) < limit {
+				value := badoption.Prefixable(prefix)
+				values = append(values, &value)
 			}
 		}
 	}
-	return prefixes
+	for _, ipRange := range set.Ranges4() {
+		var from, to [4]byte
+		binary.BigEndian.PutUint32(from[:], ipRange.From)
+		binary.BigEndian.PutUint32(to[:], ipRange.To)
+		walk(netip.AddrFrom4(from), netip.AddrFrom4(to))
+	}
+	for _, ipRange := range set.Ranges6() {
+		walk(netip.AddrFrom16(ipRange.From), netip.AddrFrom16(ipRange.To))
+	}
+	return values, total
+}
+
+// setPrefixList is setList for a list of prefixes.
+func (i *lxInspector) setPrefixList(key string, list *badoption.Listable[*badoption.Prefixable], values []*badoption.Prefixable, total int, totals map[string]int) bool {
+	if total == 0 {
+		return false
+	}
+	i.counts[key] += total
+	*list = values
+	if total > len(values) {
+		totals[key] = total
+	}
+	return true
 }

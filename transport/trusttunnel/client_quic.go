@@ -106,7 +106,7 @@ func (c *Client) connectQUICOnce(ctx context.Context, congestionControl func(*qu
 	quicConn, err := qtls.Dial(ctx, handshakeConn, c.tlsConfig, &quic.Config{
 		MaxIncomingStreams: -1,
 		MaxIdleTimeout:     maxClientIdleTimeout,
-	})
+	}, nil)
 	handshakeDone()
 	if err != nil {
 		udpConn.Close()
