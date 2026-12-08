@@ -2,10 +2,6 @@
 icon: material/new-box
 ---
 
-!!! quote "Changes in sing-box 1.15.0"
-
-    :material-plus: [tcp_prefix](#tcp_prefix)
-
 !!! quote "Changes in sing-box 1.13.0"
 
     :material-plus: [bypass](#bypass)  
@@ -39,10 +35,6 @@ icon: material/new-box
   ... // route-options Fields
 }
 ```
-
-!!! note ""
-
-    You can ignore the JSON Array [] tag when the content is only one item
 
 `route` inherits the classic rule behavior of routing connection to the specified outbound.
 
@@ -150,7 +142,6 @@ Not available when `method` is set to drop.
   "override_port": 0,
   "network_strategy": "",
   "fallback_delay": "",
-  "tcp_prefix": "",
   "udp_disable_domain_unmapping": false,
   "udp_connect": false,
   "udp_timeout": "",
@@ -182,14 +173,6 @@ Only take effect if outbound is direct without `outbound.bind_interface`,
 #### fallback_delay
 
 See [Dial Fields](/configuration/shared/dial/#fallback_delay) for details.
-
-#### tcp_prefix
-
-!!! question "Since sing-box 1.15.0"
-
-Prepend data to each TCP connection.
-
-Specify a Base64 string or a byte array.
 
 #### udp_disable_domain_unmapping
 

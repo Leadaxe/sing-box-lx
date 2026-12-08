@@ -4,9 +4,8 @@ icon: material/new-box
 
 !!! quote "sing-box 1.15.0 中的更改"
 
-    :material-plus: [auto_redirect_tproxy_mark](#auto_redirect_tproxy_mark)  
+    :material-plus: [file_descriptor](#file_descriptor)  
     :material-plus: [multi_queue](#multi_queue)  
-    :material-alert: [route_address_set](#route_address_set)  
     :material-delete-clock: [stack](#stack)
 
 !!! quote "sing-box 1.14.0 中的更改"
@@ -81,6 +80,7 @@ icon: material/new-box
   "type": "tun",
   "tag": "tun-in",
   "interface_name": "tun0",
+  "file_descriptor": 0,
   "address": [
     "172.18.0.1/30",
     "fdfe:dcba:9876::1/126"
@@ -95,10 +95,9 @@ icon: material/new-box
   "iproute2_table_index": 2022,
   "iproute2_rule_index": 9000,
   "auto_redirect": true,
-  "auto_redirect_input_mark": "0x04000000",
-  "auto_redirect_output_mark": "0x08000000",
-  "auto_redirect_reset_mark": "0x10000000",
-  "auto_redirect_tproxy_mark": "0x0c000000",
+  "auto_redirect_input_mark": "0x2023",
+  "auto_redirect_output_mark": "0x2024",
+  "auto_redirect_reset_mark": "0x2025",
   "auto_redirect_nfqueue": 100,
   "auto_redirect_iproute2_fallback_rule_index": 32768,
   "exclude_mptcp": false,
@@ -212,6 +211,18 @@ icon: material/new-box
 
 虚拟设备名称，默认自动选择。
 
+#### file_descriptor
+
+!!! question "自 sing-box 1.15.0 起"
+
+!!! quote ""
+
+    仅支持 Linux。
+
+已有 TUN 接口的继承文件描述符。
+
+与 `interface_name`、`netns`、`auto_route`、`auto_redirect` 和 `multi_queue` 冲突。
+
 #### netns
 
 !!! question "自 sing-box 1.14.0 起"
@@ -272,11 +283,11 @@ TUN 接口上 DNS 的处理方式。
 
 `hijack` 在 `native` 之上额外执行：
 
-*Linux*：发往本机接口地址（如 `127.0.0.53` 或本机 LAN 接口 IP）的 DNS 不会被劫持。
+*Linux*：本机发往自身接口地址（如 `127.0.0.53` 或本机 LAN 接口 IP）的 DNS 不会被劫持。
 
-- 未启用 `auto_redirect` 时：发往直连子网的 53 端口流量也会经由 TUN 路由。
+- 未启用 `auto_redirect` 时：发往直连子网的 53 端口流量也会经由 TUN 路由。其他设备发往本机接口地址的 DNS（如以网关 LAN 接口 IP 作为 DNS 服务器的局域网客户端）不会被劫持。
 - 启用 `auto_redirect` 时：53 端口流量被重定向至
-  [`dns_address`](#dns_address)。
+  [`dns_address`](#dns_address)，包括其他设备发往本机接口地址的 DNS。
 
 *Windows 启用 [`strict_route`](#strict_route) 时*：阻止经由非 TUN 接口的 53 端口流量。
 
@@ -364,7 +375,7 @@ TUN 接口上 DNS 的处理方式。
 
 `auto_redirect` 使用的连接输入标记。
 
-默认使用 `0x04000000`。
+默认使用 `0x2023`（Android 上为 `0x400000`）。
 
 #### auto_redirect_output_mark
 
@@ -372,7 +383,7 @@ TUN 接口上 DNS 的处理方式。
 
 `auto_redirect` 使用的连接输出标记。
 
-默认使用 `0x08000000`。
+默认使用 `0x2024`（Android 上为 `0x200000`）。
 
 #### auto_redirect_reset_mark
 
@@ -380,15 +391,7 @@ TUN 接口上 DNS 的处理方式。
 
 `auto_redirect` 预匹配使用的连接重置标记。
 
-默认使用 `0x10000000`。
-
-#### auto_redirect_tproxy_mark
-
-!!! question "自 sing-box 1.15.0 起"
-
-`auto_redirect` iptables 后端为 IPv6 TCP 使用的连接 TPROXY 标记。
-
-默认使用 `0x0c000000`。
+默认使用 `0x2025`（Android 上为 `0x600000`）。
 
 #### auto_redirect_nfqueue
 
@@ -506,7 +509,7 @@ TUN 接口上 DNS 的处理方式。
     
         仅支持 Linux，且需要 `auto_route` 和 `auto_redirect` 已启用。
     
-    在预匹配中匹配指定规则集中的目标 IP CIDR 规则和 `route_address`。
+    在预匹配中匹配指定规则集中的目标 IP CIDR 规则。
     不匹配的流量将绕过 sing-box 路由。
 
 === "`auto_redirect` 未启用"
@@ -562,7 +565,8 @@ TUN 接口上 DNS 的处理方式。
 
     自 1.15.0 起，sing-tun 使用自有 TCP/IP stack，极限性能、能效以及内存占用均大幅领先于所有旧实现。
 
-    :material-delete-alert: `gvisor` 和 `mixed` 栈需要 `with_gvisor` [构建标记](/zh/installation/build-from-source/#构建标记)，该标记已不再默认启用。
+    :material-alert: `with_gvisor` [构建标记](/zh/installation/build-from-source/#构建标记)已不再默认启用；
+    未包含该构建标记时配置 `gvisor` 或 `mixed` 将触发废弃警告并自动回退至 sing-tun 自有的 TCP/IP stack。
 
 !!! quote "sing-box 1.8.0 中的更改"
 

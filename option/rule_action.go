@@ -2,9 +2,12 @@ package option
 
 import (
 	"context"
+	"math"
 	"reflect"
+	"time"
 
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/experimental/deprecated"
 	"github.com/sagernet/sing-box/schema"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/json"
@@ -51,8 +54,8 @@ func (r RuleAction) MarshalJSON() ([]byte, error) {
 	return badjson.MarshallObjects(_RuleAction(r), v)
 }
 
-func (r *RuleAction) UnmarshalJSON(data []byte) error {
-	err := json.Unmarshal(data, (*_RuleAction)(r))
+func (r *RuleAction) UnmarshalJSONContext(ctx context.Context, data []byte) error {
+	err := json.UnmarshalContext(ctx, data, (*_RuleAction)(r))
 	if err != nil {
 		return err
 	}
@@ -77,10 +80,9 @@ func (r *RuleAction) UnmarshalJSON(data []byte) error {
 		return E.New("unknown rule action: " + r.Action)
 	}
 	if v == nil {
-		// check unknown fields
-		return json.UnmarshalDisallowUnknownFields(data, &_RuleAction{})
+		return json.UnmarshalContextDisallowUnknownFields(ctx, data, &_RuleAction{})
 	}
-	err = badjson.UnmarshallExcluded(data, (*_RuleAction)(r), v)
+	err = badjson.UnmarshallExcludedContext(ctx, data, (*_RuleAction)(r), v)
 	if err != nil {
 		return err
 	}
@@ -166,10 +168,9 @@ type RawRouteOptionsActionOptions struct {
 	OverrideAddress string `json:"override_address,omitempty"`
 	OverridePort    uint16 `json:"override_port,omitempty"`
 
-	NetworkStrategy *NetworkStrategy   `json:"network_strategy,omitempty"`
-	FallbackDelay   badoption.Duration `json:"fallback_delay,omitempty"`
+	NetworkStrategy *NetworkStrategy    `json:"network_strategy,omitempty"`
+	FallbackDelay   FallbackDelayCompat `json:"fallback_delay,omitempty"`
 
-	TCPPrefix                 []byte             `json:"tcp_prefix,omitempty"`
 	UDPDisableDomainUnmapping bool               `json:"udp_disable_domain_unmapping,omitempty"`
 	UDPConnect                bool               `json:"udp_connect,omitempty"`
 	UDPTimeout                badoption.Duration `json:"udp_timeout,omitempty"`
@@ -181,17 +182,40 @@ type RawRouteOptionsActionOptions struct {
 	TLSSpoofMethod           string             `json:"tls_spoof_method,omitempty" enum:"wrong-sequence,wrong-checksum,wrong-ack,wrong-md5,wrong-timestamp"`
 }
 
+type FallbackDelayCompat badoption.Duration
+
+func (c FallbackDelayCompat) MarshalJSON() ([]byte, error) {
+	return json.Marshal(time.Duration(c).String())
+}
+
+func (c *FallbackDelayCompat) UnmarshalJSONContext(ctx context.Context, data []byte) error {
+	var valueNumber uint64
+	err := json.Unmarshal(data, &valueNumber)
+	if err == nil {
+		if valueNumber > math.MaxInt64 {
+			return E.New("fallback_delay overflow")
+		}
+		deprecated.Report(ctx, deprecated.OptionLegacyRouteOptionsFallbackDelay)
+		*c = FallbackDelayCompat(valueNumber)
+		return nil
+	}
+	return json.UnmarshalContext(ctx, data, (*badoption.Duration)(c))
+}
+
+func (c FallbackDelayCompat) DescribeSchema(builder schema.Builder) (*schema.Node, error) {
+	return builder.Define("Duration", func() (*schema.Node, error) {
+		return schema.DurationNode(), nil
+	})
+}
+
 type RouteOptionsActionOptions RawRouteOptionsActionOptions
 
-func (r *RouteOptionsActionOptions) UnmarshalJSON(data []byte) error {
-	err := json.Unmarshal(data, (*RawRouteOptionsActionOptions)(r))
+func (r *RouteOptionsActionOptions) UnmarshalJSONContext(ctx context.Context, data []byte) error {
+	err := json.UnmarshalContextDisallowUnknownFields(ctx, data, (*RawRouteOptionsActionOptions)(r))
 	if err != nil {
 		return err
 	}
-	if len(r.TCPPrefix) == 0 {
-		r.TCPPrefix = nil
-	}
-	if reflect.DeepEqual(*r, RouteOptionsActionOptions{}) {
+	if *r == (RouteOptionsActionOptions{}) {
 		return E.New("empty route option action")
 	}
 	if r.TLSFragment && r.TLSRecordFragment {
@@ -225,8 +249,8 @@ type AbstractDNSRouteActionOptions struct {
 
 type DNSRouteOptionsActionOptions AbstractDNSRouteActionOptions
 
-func (r *DNSRouteOptionsActionOptions) UnmarshalJSON(data []byte) error {
-	err := json.Unmarshal(data, (*AbstractDNSRouteActionOptions)(r))
+func (r *DNSRouteOptionsActionOptions) UnmarshalJSONContext(ctx context.Context, data []byte) error {
+	err := json.UnmarshalContextDisallowUnknownFields(ctx, data, (*AbstractDNSRouteActionOptions)(r))
 	if err != nil {
 		return err
 	}
@@ -251,8 +275,8 @@ func (r RejectActionOptions) MarshalJSON() ([]byte, error) {
 	return json.Marshal(_RejectActionOptions(r))
 }
 
-func (r *RejectActionOptions) UnmarshalJSON(bytes []byte) error {
-	err := json.Unmarshal(bytes, (*_RejectActionOptions)(r))
+func (r *RejectActionOptions) UnmarshalJSONContext(ctx context.Context, bytes []byte) error {
+	err := json.UnmarshalContextDisallowUnknownFields(ctx, bytes, (*_RejectActionOptions)(r))
 	if err != nil {
 		return err
 	}

@@ -197,12 +197,12 @@ func (r DefaultRule) MarshalJSON() ([]byte, error) {
 	return badjson.MarshallObjects(r.RawDefaultRule, r.RuleAction)
 }
 
-func (r *DefaultRule) UnmarshalJSON(data []byte) error {
-	err := json.Unmarshal(data, &r.RawDefaultRule)
+func (r *DefaultRule) UnmarshalJSONContext(ctx context.Context, data []byte) error {
+	err := json.UnmarshalContext(ctx, data, &r.RawDefaultRule)
 	if err != nil {
 		return err
 	}
-	return badjson.UnmarshallExcluded(data, &r.RawDefaultRule, &r.RuleAction)
+	return badjson.UnmarshallExcludedContext(ctx, data, &r.RawDefaultRule, &r.RuleAction)
 }
 
 func (r DefaultRule) IsValid() bool {
@@ -226,12 +226,12 @@ func (r LogicalRule) MarshalJSON() ([]byte, error) {
 	return badjson.MarshallObjects(r.RawLogicalRule, r.RuleAction)
 }
 
-func (r *LogicalRule) UnmarshalJSON(data []byte) error {
-	err := json.Unmarshal(data, &r.RawLogicalRule)
+func (r *LogicalRule) UnmarshalJSONContext(ctx context.Context, data []byte) error {
+	err := json.UnmarshalContext(ctx, data, &r.RawLogicalRule)
 	if err != nil {
 		return err
 	}
-	return badjson.UnmarshallExcluded(data, &r.RawLogicalRule, &r.RuleAction)
+	return badjson.UnmarshallExcludedContext(ctx, data, &r.RawLogicalRule, &r.RuleAction)
 }
 
 func rulePayloadWithoutType(ctx context.Context, data []byte) ([]byte, error) {
@@ -262,7 +262,7 @@ func unmarshalDefaultRuleContext(ctx context.Context, data []byte, rule *Default
 	if err != nil {
 		return err
 	}
-	if depth > 0 && rawAction == "" && reflect.DeepEqual(routeOptions, RouteActionOptions{}) {
+	if depth > 0 && rawAction == "" && routeOptions == (RouteActionOptions{}) {
 		rule.RuleAction = RuleAction{}
 	}
 	return nil
@@ -286,7 +286,7 @@ func unmarshalLogicalRuleContext(ctx context.Context, data []byte, rule *Logical
 	if err != nil {
 		return err
 	}
-	if depth > 0 && rawAction == "" && reflect.DeepEqual(routeOptions, RouteActionOptions{}) {
+	if depth > 0 && rawAction == "" && routeOptions == (RouteActionOptions{}) {
 		rule.RuleAction = RuleAction{}
 	}
 	return nil

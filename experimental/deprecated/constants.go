@@ -206,6 +206,14 @@ var OptionLXWGReadDatagramCount = Note{
 	EnvName:           "LX_WG_READ_DATAGRAM_COUNT",
 }
 
+var OptionLegacyRouteOptionsFallbackDelay = Note{
+	Name:              "legacy-route-options-fallback-delay",
+	Description:       "numeric `fallback_delay` in route rule actions",
+	DeprecatedVersion: "1.15.0",
+	ScheduledVersion:  "1.17.0",
+	EnvName:           "LEGACY_ROUTE_OPTIONS_FALLBACK_DELAY",
+}
+
 var Options = []Note{
 	OptionMASQUELegacyFields,
 	OptionLXWGReadDatagramCount,
@@ -221,4 +229,5 @@ var Options = []Note{
 	OptionStoreRDRC,
 	OptionImplicitDefaultHTTPClient,
 	OptionTunStack,
+	OptionLegacyRouteOptionsFallbackDelay,
 }

@@ -3,34 +3,25 @@ package cachefile
 import (
 	"context"
 	"encoding/binary"
-	"net/netip"
 	"time"
 
 	"github.com/sagernet/bbolt"
-	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing/common/buf"
 )
 
 const defaultBufferSize = 1024 * 1024
 
 type pendingWrites struct {
-	dnsCache       map[saveCacheKey]saveDNSCacheEntry
-	rdrc           map[saveCacheKey]time.Time
-	fakeIPDomain   map[netip.Addr]string
-	fakeIPAddress4 map[string]netip.Addr
-	fakeIPAddress6 map[string]netip.Addr
-	fakeIPMetadata *adapter.FakeIPMetadata
-	count          int
-	size           int
+	dnsCache map[saveCacheKey]saveDNSCacheEntry
+	rdrc     map[saveCacheKey]time.Time
+	count    int
+	size     int
 }
 
 func newPendingWrites() *pendingWrites {
 	return &pendingWrites{
-		dnsCache:       make(map[saveCacheKey]saveDNSCacheEntry),
-		rdrc:           make(map[saveCacheKey]time.Time),
-		fakeIPDomain:   make(map[netip.Addr]string),
-		fakeIPAddress4: make(map[string]netip.Addr),
-		fakeIPAddress6: make(map[string]netip.Addr),
+		dnsCache: make(map[saveCacheKey]saveDNSCacheEntry),
+		rdrc:     make(map[saveCacheKey]time.Time),
 	}
 }
 
@@ -63,35 +54,46 @@ func (c *CacheFile) loopFlush(ctx context.Context) {
 }
 
 func (c *CacheFile) Flush() {
-	err := c.flush(nil)
-	if err != nil {
-		c.logger.Warn("save cache: ", err)
-	}
-}
-
-func (c *CacheFile) flush(extraWrite func(tx *bbolt.Tx) error) error {
 	c.flushAccess.Lock()
 	defer c.flushAccess.Unlock()
 	c.pendingAccess.Lock()
-	if c.pending.count == 0 && extraWrite == nil {
+	if c.pending.count == 0 {
 		c.pendingAccess.Unlock()
-		return nil
+		return
 	}
 	writing := c.pending
 	c.writing = writing
 	c.pending = newPendingWrites()
 	c.pendingAccess.Unlock()
 	err := c.update(func(tx *bbolt.Tx) error {
-		err := c.writePending(tx, writing)
-		if err != nil || extraWrite == nil {
-			return err
-		}
-		return extraWrite(tx)
+		return c.writePending(tx, writing)
 	})
+	if err != nil {
+		c.logger.Warn("save cache: ", err)
+	}
 	c.pendingAccess.Lock()
+	if err != nil {
+		wasEmpty := c.pending.count == 0
+		for key, entry := range writing.dnsCache {
+			if _, exists := c.pending.dnsCache[key]; !exists {
+				c.pending.dnsCache[key] = entry
+				c.pending.count++
+				c.pending.size += len(key.QuestionName) + len(entry.value)
+			}
+		}
+		for key, expiresAt := range writing.rdrc {
+			if _, exists := c.pending.rdrc[key]; !exists {
+				c.pending.rdrc[key] = expiresAt
+				c.pending.count++
+				c.pending.size += len(key.QuestionName)
+			}
+		}
+		if wasEmpty && c.pending.count > 0 && c.flushInterval > 0 {
+			c.flushTimer.Reset(c.flushInterval)
+		}
+	}
 	c.writing = nil
 	c.pendingAccess.Unlock()
-	return err
 }
 
 func (c *CacheFile) writePending(tx *bbolt.Tx, pending *pendingWrites) error {
@@ -119,18 +121,6 @@ func (c *CacheFile) writePending(tx *bbolt.Tx, pending *pendingWrites) error {
 			if err != nil {
 				return err
 			}
-		}
-	}
-	for address, domain := range pending.fakeIPDomain {
-		err := putFakeIP(tx, address, domain)
-		if err != nil {
-			return err
-		}
-	}
-	if pending.fakeIPMetadata != nil {
-		err := putFakeIPMetadata(tx, pending.fakeIPMetadata)
-		if err != nil {
-			return err
 		}
 	}
 	return nil

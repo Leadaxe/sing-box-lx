@@ -14,8 +14,15 @@ Since 1.15.0, sing-tun uses its own TCP/IP stack, with substantial improvements 
 implementations in peak performance, energy efficiency, and memory usage.
 Remove the `stack` option to use it, see [Migration](/migration/#migrate-tun-stack).
 
-The `gvisor` and `mixed` stacks require the `with_gvisor` [build tag](/installation/build-from-source/#build-tags),
-which is no longer included by default.
+The `with_gvisor` [build tag](/installation/build-from-source/#build-tags) is no longer included by default;
+configuring `gvisor` or `mixed` without it triggers a deprecation warning and falls back to sing-tun's own TCP/IP stack.
+
+#### Numeric `fallback_delay` in route rule actions
+
+Numeric `fallback_delay` in route rule actions is deprecated,
+use a duration string (such as `"300ms"`) instead.
+
+Old format will be removed in sing-box 1.17.0.
 
 ## 1.14.0
 
