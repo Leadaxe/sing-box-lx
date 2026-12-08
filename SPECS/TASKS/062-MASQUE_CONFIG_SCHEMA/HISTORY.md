@@ -40,7 +40,23 @@
 
 **Код.** `protocol/masque/outbound.go` (`buildH2TLSClient`), `protocol/masque/legacy_options_lx.go` (`warnUnsupportedTLSOptions`). Файлы наши, вставок в апстримные нет.
 
-**Проверено.** `TestH2TLSClientIgnoresUnsupportedTLSKeys` (шесть случаев: клиент собран, `STDConfig()` работает, пиннинг на месте, ECH в конфиге нет), `TestWarnUnsupportedTLSOptions` (тринадцать случаев, сверка точного текста), весь пакет `./protocol/masque/` локально на macOS. Живой узел WARP с `tls.utls` в блоке не поднимался.
+**Проверено.** `TestH2TLSClientIgnoresUnsupportedTLSKeys` (шесть случаев: клиент собран, `STDConfig()` работает, пиннинг на месте, ECH в конфиге нет), `TestWarnUnsupportedTLSOptions` (тринадцать случаев, сверка точного текста), весь пакет `./protocol/masque/` локально на macOS и в lx-ci.
+
+**Стенд NanoPi, 2026-12-08.** Ядро пробной сборки `1.14.8-lx.51-dryrun` (коммит `71d7ca2eb`) против `v1.14.7-lx.50`, свежая регистрация WARP для платы, `mixed` на loopback, проба `https://www.cloudflare.com/cdn-cgi/trace`:
+
+| Конфиг | lx.50 | lx.51 |
+|---|---|---|
+| без лишних ключей, `h2` и `h3` | `warp=on` | `warp=on` |
+| `tls.utls`, `vhttp: h2` | `FATAL … masque: h2 requires a standard TLS engine: unsupported usage for uTLS` | старт, одна строка ``ignored in `tls`: `utls` (not supported for masque)``, `warp=on` |
+| `tls.utls`, `vhttp` по умолчанию | тот же `FATAL` | старт, та же строка, туннель встал по h3, `warp=on` |
+| `tls.utls`, `vhttp: h3` | — | старт, та же строка, `warp=on` |
+| `alpn` + `engine: apple` + `ech` + `utls`, `vhttp: h2` | — | старт, одна строка ``ignored in `tls`: `alpn` (ALPN follows `vhttp`); `engine`, `ech`, `utls` (not supported for masque)``, `warp=on` |
+
+С одноразовыми ключами (старт и лог, без трафика) там же пройдены `engine: apple`, `ech`, `reality` + `utls` на h2 и `alpn` + `utls` + `kernel_tx` + `fragment` на h3: lx.51 стартует и пишет по одной строке; lx.50 на `engine` отвечал `Apple TLS engine is not available on non-Apple platforms`, на `reality` — `unsupported usage for reality`, с `ech` стартовал, на h3 писал три отдельные строки.
+
+Наблюдение не по правке: запрос к `www.gstatic.com` через h2-туннель изредка уходит в таймаут 15 с при живом туннеле — на lx.50 в 2 прогонах из 4, на lx.51 в 1 из 12, от лишних ключей не зависит. Причина не разбиралась.
+
+Эмулятор Android с AAR той же пробной сборки: узел masque стенда (без блока `tls`) поднимается по h3, `warp=on`.
 
 ---
 
