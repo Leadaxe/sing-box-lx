@@ -108,6 +108,24 @@ The connection stream is extended too: a tracked `Connection` carries a separate
 **`detourList`** field, the transport-detour tail of the final outbound. It is exposed
 separately from the proxy `chain`, because the `chain` omits the detour.
 
+One upstream method measures differently: **`StartNetworkQualityTest`** with an empty outbound
+tag follows the routing rules. Upstream sends such a test through `route.final`; here every
+connection of the test enters the router as an ordinary one, and rules, sniffing, groups and
+`detour` decide for it. With a tag the test goes through that node, as in upstream. A test by
+rules has its own conditions:
+
+- one runs at a time; a second one, or a test while every connection-test slot is taken, ends
+  with the error `busy`;
+- `http3` returns an error that asks for a node tag;
+- a refusal by the router (a `reject` rule, a missing outbound) arrives as the error of the test;
+  a core without a router answers `Unavailable`, and the test does not fall back to `route.final`;
+- the connections show in the connection stream with the inbound type `lx-nq-test`; their traffic
+  counts towards the nodes, the rule counters of `GetRules` do not count them.
+
+On a NanoPi, speed and idle latency by rules matched a test with a tag within 3.4 %;
+responsiveness (RPM) by rules came out 21–38 % lower, because the node setup falls into the TLS
+time. RPM by rules and RPM with a tag are not compared with each other.
+
 The methods appear in a build with the tag:
 
 ```sh

@@ -242,7 +242,7 @@ line the fork moves the WARP profile onto the upstream transport; that line is n
 | `profile` | — | `cloudflare` | `cloudflare` — WARP, `standard` — your own [RFC 9484](https://www.rfc-editor.org/rfc/rfc9484) server (§1.4) |
 | `vhttp` | — | `auto` | `auto`, `h3` or `h2` (§3) |
 | `uri` | for `standard` | `https://cloudflareaccess.com` for `cloudflare` | the CONNECT-IP request address; for `standard`, the template the server publishes |
-| `tls` | — | `server_name`: `www.cloudflare.com` for `cloudflare`, `server` for `standard` | the ordinary TLS block: `server_name`, `disable_sni`, `insecure`, `fragment`, `record_fragment` (§2.1) |
+| `tls` | — | `server_name`: `www.cloudflare.com` for `cloudflare`, `server` for `standard` | the ordinary TLS block: `server_name`, `disable_sni`, `insecure`, `fragment`, `record_fragment` (§2.1). `alpn`, `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx` and an `engine` other than `go` are ignored with one warning per node |
 | `mtu` | — | `1280` | the inner packet size; up to `16000` on `h2` (§4) |
 | `idle_timeout` | — | off, or `lx.masque.idle_timeout` | idle time after which the tunnel sleeps; `"0"` keeps it up (§5.1) |
 | `keep_alive_period` | — | `30s` | QUIC keepalive, `h3` only; a negative value turns it off (§5.2) |
