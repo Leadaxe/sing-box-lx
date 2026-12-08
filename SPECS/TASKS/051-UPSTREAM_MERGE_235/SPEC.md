@@ -45,7 +45,7 @@ v1.14.8 + 5 (17 коммитов, мерж `474f5c2f3`, 2026-12-07) — запи
 Осталось:
 
 - тег `v1.14.8-lx.51` — по слову владельца.
-- Находка из 177 §10 и 171 §10 — первый запрос A после старта висит 10 с — разбирается отдельной задачей владельца [178 DNS_UDP_QUERY_RETRANSMIT](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/178-DNS_UDP_QUERY_RETRANSMIT/SPEC.md) (ветка `claude/happy-solomon-d44e53`, ссылка заработает после её влития).
+- Находка из 177 §10 и 171 §10 — первый запрос A после старта висит 10 с — разбирается отдельной задачей владельца [177 DNS_UDP_QUERY_RETRANSMIT](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md) (ветка `claude/happy-solomon-d44e53`, ссылка заработает после её влития).
 
 ## 4. Действующие изменения поведения от апстрима
 
