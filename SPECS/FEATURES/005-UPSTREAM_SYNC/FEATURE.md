@@ -86,10 +86,10 @@
 | [051 — UPSTREAM_SYNC](../../TASKS/051-UPSTREAM_MERGE_235/SPEC.md) | Все мержи `upstream/stable` в `lx`: в SPEC.md — текущая база, хвост последнего синка, действующие изменения поведения, хотфиксы, зона конфликтов; каждый мерж — запись в HISTORY.md | O |
 | [013 — PACKAGE_NAME_REGEX_RULE_ITEM](../../TASKS/013-PACKAGE_NAME_REGEX_RULE_ITEM/SPEC.md) | Точечный бэкпорт апстрим-фичи; impl растворился, остался тест | C |
 | [155 — UPSTREAM_MIGRATION_1_15](../../TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.md) | Перевод базы на линию 1.15 (`upstream/testing`, alpha.13): ветка `lx-1.15`, пробный мерж 18 конфликтов; gVisor снят апстримом, стек `tun.Go`, группы переписаны; решения владельца открыты | O |
-| [177 — UPSTREAM_SYNC_1_14_8_PLUS_5](../../TASKS/177-UPSTREAM_SYNC_1_14_8_PLUS_5/SPEC.md) | v1.14.8 + 5 (17 коммитов): Taildrop принимает файлы через корень каталога, TLS-фрагментация режет второй ClientHello после HelloRetryRequest (шов SPEC 163 перенесён), сниффинг UDP/QUIC ограничен, обход клиентской аутентификации TLS inbound закрыт, распаковка ZIP внешнего UI; форк `sing-tun` на `35c4fa5` (конфликт в `stack_system.go`, SPEC 040 на месте) | I — после тега `v1.14.8-lx.51` переносится записью в 051 |
 
 До 2026-12-08 каждый крупный синк был своей задачей. Их тексты — записи
-HISTORY.md задачи 051; каталоги остальных остались заглушками:
+HISTORY.md задачи 051; каталоги 095–171 остались заглушками, номер 177
+освобождён:
 
 | Запись | Что принёс синк |
 |--------|-----------------|
@@ -102,6 +102,7 @@ HISTORY.md задачи 051; каталоги остальных осталис�
 | [154 — UPSTREAM_SYNC_1_14_4_PLUS_9](../../TASKS/051-UPSTREAM_MERGE_235/HISTORY.md#sync-154) | v1.14.4 + 9 коммитов без тега: DNS-транспорт не держит пакетный цикл TUN при установке соединения, упаковка запроса копирует сообщение; gVisor-стеки OpenVPN/OpenConnect закрывают UDP при смене адресов (единственный конфликт — наш таймаут SPEC 052 наложен поверх); форк `sing-tun` на `620991c`; cronet/naiveproxy бамп |
 | [166 — UPSTREAM_SYNC_1_14_4_PLUS_146](../../TASKS/051-UPSTREAM_MERGE_235/HISTORY.md#sync-166) | v1.14.4 + 146: urltest апстрима атомарный, история пишется пачкой, ошибка дозвона стирает лист и переселектит (наши хуки перенесены, замок SPEC 139 снят); сортировка и проверка ссылок — в `Initialize`; апстрим закрыл 157, 045, рукопожатие socks и FakeIP-половину 147; форки `wireguard-go` и `sing-tun` слиты первыми |
 | [169 — UPSTREAM_SYNC_1_14_6_PLUS_6](../../TASKS/051-UPSTREAM_MERGE_235/HISTORY.md#sync-169) | v1.14.6 + 6 (18 коммитов): исправления потокового DNS, сброса сети, auto-redirect, naive; конфликты только в `go.mod`/`go.sum`, швы SPEC 168/139/047 слились без правок; форк `sing-tun` на `7247a83`; Go 1.26.11, `upstream.version` 1.14.6 |
+| [177 — UPSTREAM_SYNC_1_14_8_PLUS_5](../../TASKS/051-UPSTREAM_MERGE_235/HISTORY.md#sync-177) | v1.14.8 + 5 (17 коммитов): Taildrop принимает файлы через корень каталога, TLS-фрагментация режет второй ClientHello после HelloRetryRequest (шов SPEC 163 перенесён), сниффинг UDP/QUIC ограничен, обход клиентской аутентификации TLS inbound закрыт, распаковка ZIP внешнего UI; форк `sing-tun` на `35c4fa5` (конфликт в `stack_system.go`, SPEC 040 на месте) |
 | [171 — UPSTREAM_SYNC_1_14_7](../../TASKS/051-UPSTREAM_MERGE_235/HISTORY.md#sync-171) | v1.14.7 (18 коммитов): асинхронный fallback REALITY, EDNS0 keepalive в DNS, снят перехват DNS по порту в TUN, метки auto-redirect `0x2023…`; апстрим убрал таймауты рукопожатия SOCKS/HTTP — SPEC 161 возвращён; форк `sing-tun` на `dcdf1d3` |
 
 Записи watchlist ссылаются на задачи других фич — это нормально: у задачи
