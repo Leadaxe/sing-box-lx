@@ -32,13 +32,14 @@
 **Что стало.**
 
 - `buildH2TLSClient` убирает из копии блока `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx` до вызова общего слоя. Узел с таким ключом поднимается на h2 и в `auto` так же, как без него.
-- `warnUnsupportedTLSOptions` пишет ``masque: `tls.utls` is ignored — not supported for masque`` при `tls.utls.enabled`, на любой версии HTTP.
+- `warnUnsupportedTLSOptions` называет и `tls.utls` (при `enabled`), на любой версии HTTP.
+- Предупреждение стало одной строкой на узел вместо строки на каждый ключ (владелец 2026-12-08: «собери в одно сообщение а не пачку»). Формат — SPEC §4; прежние тексты ``masque: `tls.alpn` is ignored — …`` и подобные больше не пишутся.
 
 Между «предупреждение с игнором» и «ошибка конфига» выбрано первое, так вопрос и был поставлен владельцу перед «Чини до тега»: этим правилом уже описаны `ech` и `reality` (062 §1.3), и один узел masque с лишним ключом не останавливает загрузку всего конфига.
 
 **Код.** `protocol/masque/outbound.go` (`buildH2TLSClient`), `protocol/masque/legacy_options_lx.go` (`warnUnsupportedTLSOptions`). Файлы наши, вставок в апстримные нет.
 
-**Проверено.** `TestH2TLSClientIgnoresUnsupportedTLSKeys` (четыре ключа: клиент собран, `STDConfig()` работает, пиннинг на месте, ECH в конфиге нет), `TestWarnUnsupportedTLSOptions` (десять случаев), весь пакет `./protocol/masque/` локально на macOS. Живой узел WARP с `tls.utls` в блоке не поднимался.
+**Проверено.** `TestH2TLSClientIgnoresUnsupportedTLSKeys` (четыре ключа: клиент собран, `STDConfig()` работает, пиннинг на месте, ECH в конфиге нет), `TestWarnUnsupportedTLSOptions` (одиннадцать случаев, сверка точного текста), весь пакет `./protocol/masque/` локально на macOS. Живой узел WARP с `tls.utls` в блоке не поднимался.
 
 ---
 
