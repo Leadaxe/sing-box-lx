@@ -17,6 +17,11 @@ func (t *Endpoint) StartTailscalePing(ctx context.Context, peerIP string, fn fun
 	if err != nil {
 		return err
 	}
+	// lx:begin SPEC 175
+	if failure := t.startFailure.Load(); failure != nil {
+		return failure.err
+	}
+	// lx:end SPEC 175
 	localClient, err := t.server.LocalClient()
 	if err != nil {
 		return err

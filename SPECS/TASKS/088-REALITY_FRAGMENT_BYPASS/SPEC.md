@@ -7,7 +7,7 @@
 | Тип | B (bug) — апстримный: `RealityClientConfig.ClientHandshake` строит `utls.UClient` на голом соединении, минуя обёртку `tlsfragment`, которую получают STD- и uTLS-клиенты; `fragment` / `record_fragment` на REALITY-узлах пишутся в конфиг и молча не действуют |
 | Статус | D (done, device-verified) — выпущено в `v1.14.1-lx.4`; полевой прогон репортёра LxBox #142 2026-09-18 (Android, мобильная сеть, серверные pcap): с `record_fragment` на сервер приходит целая TLS-запись 131 байт + начало следующей, с `fragment` — первые сегменты 133/164 байт; REALITY-рукопожатие проходит во всех режимах. ⚠️ Лечит ли фрагментация исходную жалобу — не доказано: причина зависаний оказалась состоянием сети, не формой ClientHello |
 | Ветка | `lx` |
-| Связанные | [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) — авто-`record_fragment` под `detour`, чей дефолт до 088 до REALITY не доходил; [083](../083-REALITY_MLKEM_KEYSHARE/SPEC.md) — гибридный key share, из-за которого ClientHello вырос до двух TCP-сегментов; [089](../089-REALITY_KEY_SHARE_OPTION/SPEC.md) — вторая половина ответа на ту же жалобу (`reality.key_share`); LxBox [#142](https://github.com/Leadaxe/LxBox/issues/142) (репортёр нашёл обход сам, по коду) |
+| Связанные | [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) — авто-`record_fragment` под `detour`, чей дефолт до 088 до REALITY не доходил; [083](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) — гибридный key share, из-за которого ClientHello вырос до двух TCP-сегментов; [089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089) — вторая половина ответа на ту же жалобу (`reality.key_share`); LxBox [#142](https://github.com/Leadaxe/LxBox/issues/142) (репортёр нашёл обход сам, по коду) |
 
 **Touches:** `common/tls/utls_client.go` (helper `wrapClientConn`, `Client()` через него), `common/tls/reality_client.go` (`prepareClientHello` — обёртка перед `utls.UClient`; `ClientHandshake` = prepare + handshake), `common/tls/reality_client_lx_test.go` (стражи, общий файл с 089), реестр HOTFIXES, `SPECS/README.md`, [060 §3](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) (примечание), `docs-lx/lx-config.{ru.,}md` §9, `docs-lx/lx-changelog.md`.
 
@@ -23,7 +23,7 @@ uConn := utls.UClient(conn, uConfig, e.uClient.id)   // reality_client.go, до 
 
 1. **Явные `"fragment": true` / `"record_fragment": true` на REALITY-узле не работают.** Конфиг принимается, ошибки нет, ClientHello уходит одной записью. Репортёр #142 проверил обе опции на живой сети и увидел в коде, почему они пусты.
 2. **Дефолт [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) до REALITY не доходил.** `applyDetourFragmentDefault` ставит `RecordFragment = true` до диспетчеризации по движкам (и в 060 записано «STD, uTLS и REALITY получают одинаковый дефолт»), но REALITY-путь флаг не применяет. То есть REALITY-узел за `detour` — самый частый случай «VLESS через плечо» — оставался с целым ClientHello, и порог «1488 проходит, 1502 исчезает» из 060 к нему применим в полный рост.
-3. **После [083](../083-REALITY_MLKEM_KEYSHARE/SPEC.md) это стало заметнее.** Гибридный key share `X25519MLKEM768` добавляет 1216 байт: ClientHello `chrome` = 1720 байт, `firefox` = 1885, `safari` = 1533 (замер в тесте, без record-заголовка) — всегда два TCP-сегмента при MSS 1448. До 083 (и у апстрима сегодня) он был 594 байта и умещался в один.
+3. **После [083](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) это стало заметнее.** Гибридный key share `X25519MLKEM768` добавляет 1216 байт: ClientHello `chrome` = 1720 байт, `firefox` = 1885, `safari` = 1533 (замер в тесте, без record-заголовка) — всегда два TCP-сегмента при MSS 1448. До 083 (и у апстрима сегодня) он был 594 байта и умещался в один.
 
 `spoof` REALITY-путь не касается: он отвергается ещё в `newRealityClient` («spoof is unsupported in reality»), поэтому единственное, что теряется, — фрагментация.
 
@@ -31,7 +31,7 @@ uConn := utls.UClient(conn, uConfig, e.uClient.id)   // reality_client.go, до 
 
 Одна точка вместо двух копий: `UTLSClientConfig.wrapClientConn(conn)` — обёртка `tlsfragment` по флагам плюс `applyTLSSpoof`. `UTLSClientConfig.Client()` вызывает её (поведение без изменений), `RealityClientConfig.prepareClientHello` вызывает её перед `utls.UClient`. Никаких новых опций: работают те, что уже в конфиге, и дефолт 060.
 
-Ради тестируемости `ClientHandshake` разделён: `prepareClientHello(conn)` собирает UConn, применяет политику key share ([089](../089-REALITY_KEY_SHARE_OPTION/SPEC.md)) и запечатывает `SessionId` — ничего не отправляя; `ClientHandshake` = prepare + `HandshakeContext` + проверка `verified`. Логика рукопожатия и контракт `AuthKey` 083 не менялись.
+Ради тестируемости `ClientHandshake` разделён: `prepareClientHello(conn)` собирает UConn, применяет политику key share ([089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089)) и запечатывает `SessionId` — ничего не отправляя; `ClientHandshake` = prepare + `HandshakeContext` + проверка `verified`. Логика рукопожатия и контракт `AuthKey` 083 не менялись.
 
 ## Требования
 
@@ -67,7 +67,7 @@ uConn := utls.UClient(conn, uConfig, e.uClient.id)   // reality_client.go, до 
 
 ## Остаток
 
-- Полевой прогон `record_fragment` на REALITY-узле в сети, где гибридный ClientHello теряется (репортёр #142, мобильный оператор). Сравнить с [089](../089-REALITY_KEY_SHARE_OPTION/SPEC.md) `classical` на том же узле.
+- Полевой прогон `record_fragment` на REALITY-узле в сети, где гибридный ClientHello теряется (репортёр #142, мобильный оператор). Сравнить с [089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089) `classical` на том же узле.
 - LxBox: TLS-настройки фрагментации у REALITY-узлов теперь действуют — если UI прятал их для REALITY как бесполезные, показать.
 
 ## Условие снятия

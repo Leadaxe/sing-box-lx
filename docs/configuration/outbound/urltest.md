@@ -16,7 +16,7 @@
   "idle_timeout": "",
   "interrupt_exist_connections": false,
 
-  "mode": "least_test",
+  "mode": "fastest",
   "balancer": {
     "pool": 3,
     "pool_tolerance": 0,
@@ -45,6 +45,14 @@ The test interval. `3m` will be used if empty.
 
 The test tolerance in milliseconds. `50` will be used if empty.
 
+!!! quote "sing-box-lx"
+
+    In sing-box-lx `tolerance` also accepts `false` ([SPEC 116](../../../SPECS/TASKS/019-URLTEST/HISTORY.md#task-116),
+    [SPEC 168](../../../SPECS/TASKS/019-URLTEST/HISTORY.md#task-168)): in `mode: fastest` the group never
+    switches by speed and holds the node until it dies or collects penalties, testing only that node each `interval`
+    ([lx-urltest.md §2](../../../docs-lx/lx-urltest.md#holding-a-node-tolerance-false)). `true` is a
+    startup error. Outside `fastest` the field is not used, and a startup warning says so.
+
 #### idle_timeout
 
 The idle timeout. `30m` will be used if empty.
@@ -59,37 +67,53 @@ Only inbound connections are affected by this setting, internal connections will
 
 !!! quote "sing-box-lx"
 
-    An `lx` extension (SPEC 019, SPEC 116), not present in upstream sing-box.
+    An `lx` extension ([SPEC 019](../../../SPECS/TASKS/019-URLTEST/HISTORY.md#task-019),
+    [SPEC 168](../../../SPECS/TASKS/019-URLTEST/HISTORY.md#task-168)), not present in upstream sing-box.
 
 Load-balancing mode — how a node is chosen per connection:
 
-- `least_test` (default, also when empty): pick the lowest-delay node, as upstream does. A
-  dial that fails with a "path is dead" error gives the node a penalty and retries once
-  through the next node ([lx-urltest.md §2](../../../docs-lx/lx-urltest.md#2-least_test--fastest-node)). `balancer`
-  must not be set.
-- `round_robin`: rotate over a fixed-size **pool** of nodes (see `balancer`). Selection
+- `fastest` (default, also when empty): pick the lowest-delay node, as upstream does; the
+  selected node is tested first. A connection error does not erase the node's delay record: the
+  connection is opened once more through another node, and if it opens there, the first node
+  gets a penalty. A node with 3 or more penalties ranks below the others; the count halves every
+  `interval`. If the selected node has no delay record during a test, the group
+  moves at once to the fastest node that has answered so far, without waiting for the end of the
+  test ([lx-urltest.md §2](../../../docs-lx/lx-urltest.md#2-fastest--fastest-node)).
+  With `tolerance: false` the group holds the node until it dies or collects penalties.
+  `balancer` must not be set.
+- `balancer`: rotate over a fixed-size **pool** of nodes (see `balancer`). Selection
   happens once per connection; a UDP/QUIC session stays on one node. Only the pool is
   health-checked, not every node, so the mode suits large node lists
-  ([lx-urltest.md §3](../../../docs-lx/lx-urltest.md#3-round_robin--pool-with-stickiness)).
-- `failover`: pick the fastest node and stay on it until it fails, even if another node gets
-  faster. Each `interval` only that node is tested. The group moves to the fastest live node
-  when the node fails a test, when a dial through it fails with a "path is dead" error, or
-  when it answers more than 2× slower than the fastest other node twice in a row and another
-  node is more than 1.5× faster. A manual URL test tests every node and picks the fastest.
-  `tolerance` is ignored with a startup warning; `balancer` must not be set
-  ([lx-urltest.md §4](../../../docs-lx/lx-urltest.md#4-failover--hold-until-it-fails)).
+  ([lx-urltest.md §3](../../../docs-lx/lx-urltest.md#3-balancer--pool-with-stickiness)).
+- `failover`: use the first live node in the order of `outbounds`, one node for TCP and UDP.
+  Each `interval` the current node and every node above it are tested; nodes below are not.
+  The current node stays while it answers its test, however slowly; it is dead after a
+  refusal or the 15-second probe timeout. While it is silent, the group looks for a
+  replacement: after 5 seconds it tests the next node, then one more below every second, and
+  a node that answers stops the descent. When the current node is dead, the group moves to the
+  topmost node that answered. A node above that answers twice, 2 seconds apart, takes over at
+  once. A connection error through the current node starts its test (after a TCP error at most
+  once every 15 seconds); only the test changes the selection. A TCP connection that failed to
+  open is retried once through another node: the replacement already found, otherwise the next
+  node in the list; UDP is not retried. While the current node does not support UDP, UDP
+  through the group fails. `tolerance` is not used (a startup warning); `balancer` must not be set
+  ([lx-urltest.md §4](../../../docs-lx/lx-urltest.md#4-failover--first-live-node-in-list-order)).
 
-`least_connection` is rejected at load: `round_robin` already spreads connections evenly.
-Which mode to pick: [lx-urltest.md §5](../../../docs-lx/lx-urltest.md#5-choosing-a-mode).
+The former names `least_test` (`fastest`) and `round_robin` (`balancer`) are accepted with a
+startup warning. A config with the former `mode: failover`, which held the fastest node, starts
+and works by list order; the former behaviour is `mode: fastest` with `tolerance: false`.
+
+`least_connection` is rejected at load: `balancer` already spreads connections evenly.
+Which mode to pick: [lx-urltest.md §6](../../../docs-lx/lx-urltest.md#6-choosing-a-mode).
 
 #### balancer
 
 !!! quote "sing-box-lx"
 
-    An `lx` extension (SPEC 019), not present in upstream sing-box.
+    An `lx` extension ([SPEC 019](../../../SPECS/TASKS/019-URLTEST/HISTORY.md#task-019)), not present in upstream sing-box.
 
-`round_robin` parameters. Only valid with `mode: round_robin` (an error otherwise); when
-omitted, defaults apply. The upstream `tolerance` field is **ignored** in `round_robin` (a
+`balancer` mode parameters. Only valid with `mode: balancer` (an error otherwise); when
+omitted, defaults apply. The upstream `tolerance` field is **ignored** in `balancer` (a
 warning is logged) — use `pool_tolerance` instead.
 
 ##### balancer.pool
@@ -119,7 +143,7 @@ and come back once the slot is filled again, without stickiness the rotation run
 live slots. When every slot is dead, selection is unchanged. A quarantined node (one that
 fails connections more often than the rest of the pool) is skipped the same way.
 
-A `round_robin` pool handles node failures between checks on its own. A node that dies
+A `balancer` pool handles node failures between checks on its own. A node that dies
 between two runs of `interval` is replaced at once, and the connection that hit it opens
 through the next node. A node is struck out only when it stays silent on its own probe while
 a control node answers; when nobody answers, nothing is concluded. A node that accepts
@@ -130,13 +154,14 @@ site closed to one node (a geo-restriction, the site bans the node's address) mo
 pool node at once on an explicit refusal, otherwise on its second failure on that node, while
 the rest of the traffic stays on its nodes. A lost local network (device sleep, a network
 switch) strikes out no node; while nobody answers, the pause between checks grows from 15 s to
-120 s. This works only in `round_robin` and has no config keys. The scenarios and limits are
+120 s. This works only in `balancer` and has no config keys. The scenarios and limits are
 in [lx-urltest.md](../../../docs-lx/lx-urltest.md#pool-self-heal).
 
 Liveness is the node's shared URL test history. A manual delay test with a short timeout
-(Clash API `/proxies/{name}/delay`, the daemon's `URLTestOutbound`) that does not complete,
-or a failed dial of a `least_test` group sharing the node, also takes the node out of the
-rotation until the next pool health-check, at most `interval` plus the probe time.
+(Clash API `/proxies/{name}/delay`) that does not complete, or a failed TCP dial of a
+`fastest` group sharing the node, also takes the node out of the rotation until the next pool
+health-check, at most `interval` plus the probe time. The daemon's `URLTestOutbound` neither
+writes nor erases that history.
 
 ##### balancer.sticky_hash
 
@@ -180,6 +205,6 @@ slot keeps all its keys when other slots change — no needless reconnects, no p
 
 !!! tip
 
-    For a large node list, `mode: round_robin` with `pool_tolerance: 0` and a small `pool`
+    For a large node list, `mode: balancer` with `pool_tolerance: 0` and a small `pool`
     (e.g. 3) is the recommended setup: a handful of live nodes in rotation, minimal testing.
     A longer `interval` (e.g. `15m`) further reduces background testing.

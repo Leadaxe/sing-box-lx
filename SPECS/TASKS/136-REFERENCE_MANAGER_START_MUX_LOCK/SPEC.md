@@ -9,7 +9,7 @@
 | Ветка | `lx` |
 | Build-tag | — (ядро `route`) |
 | Источник | [issue #49](https://github.com/Leadaxe/sing-box-lx/issues/49): Android (libbox), 55 outbound'ов + 6 endpoint'ов, 13 групп, два `vless` + ws + TLS + `multiplex`; дампы горутин раз в секунду на всём окне `Starting` |
-| Связано | [019](../019-URLTEST_MODE_STICKY/SPEC.md) · [109](../109-UPSTREAM_SYNC_1_14_2_PLUS_15/SPEC.md) (CONSTRAINT о `References()` в [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)), [072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) (та же семья: один узел держит в заложниках жизненный цикл процесса) |
+| Связано | [019](../019-URLTEST/HISTORY.md#task-019) · [109](../051-UPSTREAM_MERGES/HISTORY.md#sync-109) (CONSTRAINT о `References()` в [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)), [072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) (та же семья: один узел держит в заложниках жизненный цикл процесса) |
 
 `Box.Start` стоит 10–16 с на стадии `Started`: старт ядра ждёт, пока
 закончится (или отвалится по таймауту) один произвольный URL-тест через

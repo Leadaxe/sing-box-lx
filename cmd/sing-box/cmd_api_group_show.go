@@ -25,7 +25,7 @@ func runAPIGroupShow(groupTag string) error {
 		return err
 	}
 	defer clientConn.Close()
-	groups, err := fetchGroups(client)
+	groups, err := fetchGroupsForShowLx(client, groupTag) // lx: SPEC 168 §6.1 — the list is capped, show reads GetGroup
 	if err != nil {
 		return err
 	}

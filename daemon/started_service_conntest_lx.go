@@ -100,6 +100,11 @@ func (t *connectionTest) run(stream grpc.ServerStreamingServer[ConnectionTestPro
 
 	result := &ConnectionTestResult{}
 	t.execute(ctx, result)
+	// The emitter may still hold the end of the dial: let it synthesize what
+	// hangs under it before Finish makes later stages no-ops.
+	flushCtx, flushCancel := context.WithTimeout(stream.Context(), connectionTestFlushTimeout)
+	t.tr.Flush(flushCtx)
+	flushCancel()
 	// Every connection of the test is closed at the end (§5.14).
 	t.conns.closeAll()
 
@@ -289,10 +294,25 @@ func (t *connectionTest) detourType() string {
 // one has its cancellation stripped and is cancelled later by
 // CloseIdleConnections, which would turn a timeout into a misfiled
 // "context canceled" / lost_race (§5.11 wants FAILED/timeout).
+//
+// A manual group (selector) given as the tag is unfolded as on the router
+// path (SPEC 139 §4): a `group` stage for each selector of the chain, then a
+// `dial` naming the node with `via_group`. The dial itself still goes through
+// the group.
 func (t *connectionTest) runViaNode(ctx context.Context, destination M.Socksaddr, result *ConnectionTestResult) {
 	dial := func(context.Context) (net.Conn, error) {
-		stageCtx, stage := lxtrace.Begin(ctx, stageDial, t.detourTag)
-		stage.Attr("type", t.detourType())
+		nodeTag, nodeType := t.detourTag, t.detourType()
+		var viaGroups []string
+		if outbound, isOutbound := t.detour.(adapter.Outbound); isOutbound {
+			var node adapter.Outbound
+			node, viaGroups = lxtrace.UnfoldSelectors(ctx, outbound)
+			nodeTag, nodeType = node.Tag(), node.Type()
+		}
+		stageCtx, stage := lxtrace.Begin(ctx, stageDial, nodeTag)
+		stage.Attr("type", nodeType)
+		if len(viaGroups) > 0 {
+			stage.Attr("via_group", strings.Join(viaGroups, ","))
+		}
 		stage.Attr("destination", destination.String())
 		conn, err := t.detour.DialContext(stageCtx, N.NetworkTCP, destination)
 		stage.End(err)
@@ -401,14 +421,23 @@ func (t *connectionTest) recordRouteError(ctx context.Context, destination M.Soc
 	if err == nil || t.routeSeen.Load() || t.tr.RouteRecorded() {
 		return
 	}
-	_, stage := lxtrace.Begin(ctx, stageRoute, destination.String())
-	stage.Attr("network", t.network)
-	if t.metadata.Inbound != "" {
-		stage.Attr("inbound", t.metadata.Inbound)
-	}
+	stage := beginRefusedRoute(ctx, destination, t.metadata)
 	t.attrFakeIPRoute(stage, destination)
 	stage.End(err)
 	t.routeSeen.Store(true)
+}
+
+// beginRefusedRoute opens the `route` stage of a connection the router refused
+// before lxtrace.Routed ran; the caller adds its own attributes and ends it
+// with the refusal. Shared by the connection test and the routed STUN test
+// (SPEC 139 §3.5).
+func beginRefusedRoute(ctx context.Context, destination M.Socksaddr, metadata adapter.InboundContext) *lxtrace.Stage {
+	_, stage := lxtrace.Begin(ctx, stageRoute, destination.String())
+	stage.Attr("network", metadata.Network)
+	if metadata.Inbound != "" {
+		stage.Attr("inbound", metadata.Inbound)
+	}
+	return stage
 }
 
 // waitRouteClosed gives the router's onClose a moment to land after the
@@ -532,6 +561,11 @@ func (t *connectionTest) runHTTP(ctx context.Context, result *ConnectionTestResu
 	result.Body = body
 	result.Truncated = truncated
 	result.ContentType = httpResponse.Header.Get("Content-Type")
+	// Headers go to the result only — never to stage attrs, the trace or the log
+	// (SPEC 139 §3.3, rules of SPEC 058 §2.4).
+	budget := newHeaderBudget()
+	result.ResponseHeaders = budget.take(responseHeaderPairs(httpResponse.Header))
+	result.HeadersTruncated = budget.truncated
 }
 
 // beginFirstByte opens the first_byte stage once the request is written and

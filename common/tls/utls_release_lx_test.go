@@ -158,7 +158,8 @@ func TestLxUTLSReleaseConcurrentHandshake(t *testing.T) {
 	lxEcho(t, conn)
 }
 
-// A failed handshake keeps the state; a retry returns the same cached error.
+// A failed handshake keeps the state and the protocol list; a retry returns
+// the same cached error.
 func TestLxUTLSReleaseFailedHandshakeKeepsState(t *testing.T) {
 	client, server := net.Pipe()
 	go func() {
@@ -170,7 +171,7 @@ func TestLxUTLSReleaseFailedHandshakeKeepsState(t *testing.T) {
 	defer conn.Close()
 	err := conn.HandshakeContext(context.Background())
 	require.Error(t, err)
-	require.True(t, conn.alpnApplied)
+	require.NotEmpty(t, conn.nextProtocols)
 	require.NotNil(t, conn.HandshakeState.Hello)
 	require.NotNil(t, conn.Extensions)
 	require.Error(t, conn.HandshakeContext(context.Background()))

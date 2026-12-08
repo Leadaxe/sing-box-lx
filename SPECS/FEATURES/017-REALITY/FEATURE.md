@@ -18,7 +18,7 @@ REALITY — TLS-слой, в котором клиент выглядит как
 - **Выбор шара по узлу**: гибридный ClientHello вдвое-втрое длиннее и уходит двумя TCP-сегментами, часть сетей его теряет — `key_share` позволяет вернуть классическое приветствие там, где сервер старый, а сеть капризная.
 - **Фрагментация**: `fragment` / `record_fragment` действуют и на REALITY, а не только на обычный TLS.
 
-Это **не** [VLESS `encryption`](../012-VLESS_ENCRYPTION/FEATURE.md): тот слой живёт внутри VLESS над транспортом и защищает payload; здесь — рукопожатие самого TLS, и его задача — чтобы сервер вообще принял соединение. Общий у них только примитив ML-KEM-768 + X25519. Постквантовые **подписи** REALITY (`pqv` / ML-DSA-65) и `spiderX` Xray — вне фичи.
+Это **не** [VLESS `encryption`](../012-VLESS_ENCRYPTION/FEATURE.md): тот слой живёт внутри VLESS над транспортом и защищает payload; здесь — рукопожатие самого TLS, и его задача — чтобы сервер вообще принял соединение. Общий у них только примитив ML-KEM-768 + X25519. Постквантовые **подписи** REALITY (`pqv` / ML-DSA-65) и `spiderX` Xray — вне фичи; узел к такому серверу подключается, см. «Границы».
 
 ## Контролируемые параметры
 
@@ -85,7 +85,8 @@ REALITY — TLS-слой, в котором клиент выглядит как
 - **Только клиент.** Серверная сторона REALITY в форке не трогается.
 - **Три отпечатка с гибридом**, не больше: пресетов для `edge`/`ios`/`android`/`360`/`qq` нет в первоисточнике, ядро их не сочиняет.
 - **Не обход DPI.** Фича даёт ручки (`classical`, фрагментация, `detour` снаружи), но не обещает, что конкретная сеть пропустит первый пакет: поможет или навредит фрагментация — свойство сети.
-- **`pqv` / ML-DSA-65, `spiderX`** — Xray-специфичные механизмы REALITY, не поддерживаются; сервер, требующий `pqv`, не подключится.
+- **`pqv` / ML-DSA-65** — вторую, постквантовую подпись сертификата Xray ядро не проверяет, и пока мы её не делаем. Соединение с таким сервером устанавливается без второго ключа: сервер кладёт подпись ML-DSA-65 в отдельное расширение сертификата и проверки от клиента не ждёт, а ядро сверяет обычную подпись REALITY и расширение пропускает — так же ведёт себя Xray-клиент без `mldsa65Verify`. Чего нет без проверки: защиты от подмены сервера противником, способным взломать X25519 в момент соединения. Шифрование трафика от неё не зависит.
+- **`spiderX`** — маскировочный путь Xray на сайт-прикрытие; у ядра такого механизма нет, не поддерживается.
 - **Не VLESS `encryption`** ([012](../012-VLESS_ENCRYPTION/FEATURE.md)) — независимый слой с независимой ручкой.
 
 ## Задачи фичи
@@ -93,15 +94,17 @@ REALITY — TLS-слой, в котором клиент выглядит как
 | Задача | Роль | Статус |
 |--------|------|--------|
 | [053 — REALITY_MIN_CLIENT_VER](../../TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md) | Версия клиента в session id = минимум, который требует Xray v26.7.11+ (`26.3.27`); первая тихая отсечка REALITY | D |
-| [083 — REALITY_MLKEM_KEYSHARE](../../TASKS/083-REALITY_MLKEM_KEYSHARE/SPEC.md) | Апстримный фильтр `X25519MLKEM768` снят; `AuthKey` по ключу, который выбирает сервер; `chrome` проходит Xray ≥ v26.9.8 | D |
-| [086 — UTLS_FORK_FIREFOX148](../../TASKS/086-UTLS_FORK_FIREFOX148/SPEC.md) | Форк-сабмодуль utls: пресет Firefox 148 + reuse одного X25519-ключа в обеих записях; `firefox` проходит | C |
-| [087 — UTLS_SAFARI_26_3](../../TASKS/087-UTLS_SAFARI_26_3/SPEC.md) | Пресет Safari 26.3 в том же форке; `safari` проходит; решение по `edge`/`ios`/`android`/`360`/`qq` | C |
-| [118 — UTLS_CHROME_155](../../TASKS/118-UTLS_CHROME_155/SPEC.md) | Пресет Chrome 155 в том же форке по явному имени `chrome_155` (ML-DSA в подписях, `trust_anchors`, гибрид перед X25519); `chrome` остаётся Chrome 133 | I |
+| [083 — REALITY_KEY_SHARE](../../TASKS/083-REALITY_KEY_SHARE/SPEC.md) | Сводная задача (2026-12-08): гибридный key share и ручка `key_share`; строки 083 и 089 — её записи в HISTORY.md | D |
+| [083 — REALITY_MLKEM_KEYSHARE](../../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083) | Апстримный фильтр `X25519MLKEM768` снят; `AuthKey` по ключу, который выбирает сервер; `chrome` проходит Xray ≥ v26.9.8 | D |
+| [086 — UTLS_FORK](../../TASKS/086-UTLS_FORK/SPEC.md) | Сводная задача (2026-12-08): форк uTLS и пресеты отпечатков, каждый бамп форка; строки 086, 087, 118, 122, 123 — её записи в HISTORY.md | O |
+| [086 — UTLS_FORK_FIREFOX148](../../TASKS/086-UTLS_FORK/HISTORY.md#task-086) | Форк-сабмодуль utls: пресет Firefox 148 + reuse одного X25519-ключа в обеих записях; `firefox` проходит | C |
+| [087 — UTLS_SAFARI_26_3](../../TASKS/086-UTLS_FORK/HISTORY.md#task-087) | Пресет Safari 26.3 в том же форке; `safari` проходит; решение по `edge`/`ios`/`android`/`360`/`qq` | C |
+| [118 — UTLS_CHROME_155](../../TASKS/086-UTLS_FORK/HISTORY.md#task-118) | Пресет Chrome 155 в том же форке по явному имени `chrome_155` (ML-DSA в подписях, `trust_anchors`, гибрид перед X25519); `chrome` остаётся Chrome 133 | I |
 | [088 — REALITY_FRAGMENT_BYPASS](../../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) | `fragment` / `record_fragment` (и дефолт 060) доходят до REALITY-рукопожатия | D |
-| [089 — REALITY_KEY_SHARE_OPTION](../../TASKS/089-REALITY_KEY_SHARE_OPTION/SPEC.md) | `tls.reality.key_share`: `classical` / `hybrid` по узлу; противовес 083 для сетей, теряющих длинный ClientHello | D |
+| [089 — REALITY_KEY_SHARE_OPTION](../../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089) | `tls.reality.key_share`: `classical` / `hybrid` по узлу; противовес 083 для сетей, теряющих длинный ClientHello | D |
 | [090 — REALITY_SHORT_ID_OVERFLOW_PANIC](../../TASKS/090-REALITY_SHORT_ID_OVERFLOW_PANIC/SPEC.md) | `short_id` длиннее 16 hex — ошибка конфигурации `invalid short_id` вместо паники процесса в `hex.Decode`; клиент и сервер | C |
-| [122 — UTLS_RELEASE_HANDSHAKE_STATE](../../TASKS/122-UTLS_RELEASE_HANDSHAKE_STATE/SPEC.md) | После TLS 1.3-рукопожатия uTLS/REALITY соединение отпускает ClientHello, ключи key share и объекты расширений (замер: −18…−25 КБ на соединение); ALPN подменяется один раз; метод в форке utls | I |
-| [123 — UTLS_RANDOMIZED_CONSISTENT](../../TASKS/123-UTLS_RANDOMIZED_CONSISTENT/SPEC.md) | `randomized` всегда с ALPN и гибридом в группах и шарах; пул `random` — только пресеты с гибридом (chrome/firefox/safari) — без «мёртвого до рестарта» узла | I |
+| [122 — UTLS_RELEASE_HANDSHAKE_STATE](../../TASKS/086-UTLS_FORK/HISTORY.md#task-122) | После TLS 1.3-рукопожатия uTLS/REALITY соединение отпускает ClientHello, ключи key share и объекты расширений (замер: −18…−25 КБ на соединение); ALPN подменяется один раз; метод в форке utls | I |
+| [123 — UTLS_RANDOMIZED_CONSISTENT](../../TASKS/086-UTLS_FORK/HISTORY.md#task-123) | `randomized` всегда с ALPN и гибридом в группах и шарах; пул `random` — только пресеты с гибридом (chrome/firefox/safari) — без «мёртвого до рестарта» узла | I |
 
 Задачи 053, 083, 086, 087, 088, 090 одновременно числятся хотфиксами в [HOTFIXES](../004-HOTFIXES/FEATURE.md) — там их условия снятия и что сторожить на мерже. Здесь — состояние фичи целиком.
 

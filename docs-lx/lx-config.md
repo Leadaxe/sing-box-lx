@@ -49,6 +49,7 @@
 | **DNS server group** | — (always built) | `dns.servers[].type: "group"` | desktop + mobile |
 | **VLESS `encryption`** | — (always built) | `encryption` on a `vless` outbound | desktop + mobile |
 | **`lxd` daemon** | `with_lxd` | not a config key — the `sing-box lxd` subcommand + `<state-dir>/daemon.json`; see [lxd-daemon.md](lxd-daemon.md) | desktop / server (not Win7, not AAR) |
+| **`urltest` load balancer**: `balancer`, `failover`, `tolerance: false` | — (always built) | `mode`, `tolerance` and `balancer` on `urltest`: a pool with stickiness and self-heal, a reserve in list order, or holding a node until it fails — [§3](#3-urltest-node-selection-modes) | desktop + mobile |
 | **`chain` outbound** | `with_lx_chain` | `outbounds[].type: "chain"` — a multi-hop path of groups and nodes | desktop + mobile |
 | **`impair` outbound** | `with_lx_impair` | `outbounds[].type: "impair"` — a link degraded on purpose for testing, [§15](#15-impair-outbound--a-degraded-link-for-testing) | desktop + mobile |
 
@@ -185,23 +186,26 @@ how AmneziaWG works is in [amneziawg-explained.md](amneziawg-explained.md).
 
 ## 3. urltest node selection modes
 
-Upstream `urltest` always selects the lowest-delay node. The fork adds two more modes:
+Upstream `urltest` always selects the lowest-delay node. The fork adds a way to hold one node, a
+pool and a reserve in list order:
 
 | `mode` | Selection | Switches | Checked each `interval` |
 |---|---|---|---|
-| `least_test` (default) | the fastest node | when another one is faster by `tolerance` or a connection through the current one fails to open | every node |
-| `round_robin` | a pool of live nodes | connections are spread over the pool | only the pool |
-| `failover` | the fastest node at selection time | only when the current one fails or gets twice as slow as the others | only the current node |
+| `fastest` (default) | the fastest node | when another one is faster by `tolerance` or a connection through the current one fails to open | every node |
+| `fastest` with `tolerance: false` | the fastest node at selection time | only when the current one fails | only the current node |
+| `balancer` | a pool of live nodes | connections are spread over the pool | only the pool |
+| `failover` | the first live node in the `outbounds` order | down the list when the current one fails, back up when a node above it answers twice, 2 s apart | the current node and every node above it |
 
-`round_robin` keeps a site on its node (stickiness) and recovers from the connections
+`balancer` keeps a site on its node (stickiness) and recovers from the connections
 themselves: a connection that does not open through a dead node opens through the next one, and
 the node is replaced with a live one at once. The `url`, `interval`, `idle_timeout` and
 `interrupt_exist_connections` fields work as upstream; no build tag is needed.
 
 | Key | Default | What it sets |
 |-----|---------|--------------|
-| `mode` | `least_test` | `least_test`, `round_robin` or `failover` |
-| `balancer.pool` | `3` | how many nodes the `round_robin` pool holds |
+| `mode` | `fastest` | `fastest`, `balancer` or `failover`; the former names `least_test` and `round_robin` are accepted with a startup warning |
+| `tolerance` | `50` | in `fastest`: the switch threshold in ms, or `false` to hold the node until it fails; `true` is a startup error; not used outside `fastest` (a startup warning) |
+| `balancer.pool` | `3` | how many nodes the `balancer` pool holds; the `balancer` block is valid only with `mode: balancer` |
 | `balancer.pool_tolerance` | `0` | `0` — a pool of live nodes without comparing delays; `> 0` — the fastest ones, replaced when another wins by more than this many ms |
 | `balancer.sticky_hash` | `["process","domain"]` | what the flow-to-node binding key is built from: `process`, `domain`, `source_ip`, `dest_ip`, `dest_port`; `["none"]` turns it off |
 
@@ -210,13 +214,45 @@ the node is replaced with a live one at once. The `url`, `interval`, `idle_timeo
   "type": "urltest", "tag": "auto",
   "outbounds": ["proxy-a", "proxy-b", "proxy-c", "proxy-d", "proxy-e"],
   "interval": "15m",
-  "mode": "round_robin",
+  "mode": "balancer",
   "balancer": { "pool": 3, "pool_tolerance": 0 }
 }
 ```
 
-📖 How each mode works, the pool self-heal, limits and examples are in
-[lx-urltest.md](lx-urltest.md).
+A reserve: `main-a` and `main-b` first, `reserve` only while both are silent:
+
+```json
+{
+  "type": "urltest", "tag": "auto",
+  "outbounds": ["main-a", "main-b", "reserve"],
+  "mode": "failover"
+}
+```
+
+The former `mode: failover`, which held the fastest node, is now `mode: fastest` with
+`tolerance: false`; a config with `mode: failover` starts and works by list order.
+
+**`balancer` self-heal** works between scheduled checks and has no config keys:
+
+- a connection that does not open through a node is retried once through another slot;
+- a node that refuses connections is struck out in under a second; a node that accepts and stays
+  silent is skipped by new connections from the 5th second and struck out in 41 s;
+- a node is struck out only when it stays silent on its own probe while a control node answers:
+  device sleep and network changes leave the pool alone;
+- only a node that answered its probe takes an empty slot; the scheduled check keeps a reserve of
+  `max(⌈pool/2⌉, 1)` live nodes outside the pool, and they are taken first;
+- a site closed to one node moves to the next node of the pool; a node that breaks connections more
+  often than the rest or is struck out twice between checks goes to quarantine.
+
+Pool state: `sing-box api group pool <tag>` and `GetPool` (a build with `with_lx_command`,
+[§8](#8-observability-commandclient-extensions)).
+
+📖 How each mode works — [lx-urltest.md](lx-urltest.md); [pool self-heal](lx-urltest.md#pool-self-heal)
+with failure scenarios and limits; [`failover`](lx-urltest.md#4-failover--first-live-node-in-list-order);
+[`tolerance: false`](lx-urltest.md#holding-a-node-tolerance-false); how a group checks its nodes —
+[lx-urltest.md §5](lx-urltest.md#5-how-a-group-checks-its-nodes); the
+feature — [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md); the self-heal rules —
+[SPEC 138](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138).
 
 ---
 
@@ -402,11 +438,11 @@ config keys: the methods are in a build with `with_lx_command` (part of
 
 | Method | What it returns or does |
 |--------|-------------------------|
-| `URLTestOutbound(tag, link, timeout)` | an on-demand delay test of one node |
-| `GetRules()` | the route and DNS rule table |
+| `URLTestOutbound(tag, link, timeout)` | an on-demand delay test of one node; the delay comes only in the reply and does not change the core's delay record |
+| `GetRules()` | the route and DNS rule table and its finals, with a match count and traffic per rule |
 | `GetGroups()` | outbound groups and their choice |
 | `GetOutbounds()` | a flat list of outbounds and endpoints; for WG/AWG — state and idle time |
-| `GetPool(groupTag)` | the `round_robin` pool slots with state and counters |
+| `GetPool(groupTag)` | the `balancer` pool slots with state and counters |
 | `GetPoolState(groupTag)` | the same plus moved keys, address problems and the freeze |
 | `GetDNSGroups()` | the live state of every `group` DNS server |
 | `GetRunningConfig()` | the canonical JSON of the running config |
@@ -420,7 +456,7 @@ Connections in the stream carry a `detourList` field — the path through `detou
 outbound.
 
 ```sh
-sing-box api group pool auto     # the round_robin pool of group auto (a build with with_lx_command)
+sing-box api group pool auto     # the balancer pool of group auto (a build with with_lx_command)
 ```
 
 The fields of each method and their values are in [lx-observability.md](lx-observability.md).
@@ -639,5 +675,5 @@ The link changes at runtime with `sing-box api impair set|schedule|status` and t
 commands.
 
 Every key with its range, sublinks, the schedule, profiles, runtime control, how datagrams and
-streams are degraded, the errors and recipes for `round_robin` and `failover` tests — in
+streams are degraded, the errors and recipes for `balancer` and `failover` tests — in
 [lx-impair.md](lx-impair.md).

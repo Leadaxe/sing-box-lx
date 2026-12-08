@@ -49,3 +49,12 @@
 
 - [x] `https://1.1.1.1/cdn-cgi/trace` через vless-outbound и через WG-endpoint — не проверялось, снято владельцем 2026-09-24
 - [x] HTTPS на Android без кастомных корней в конфиге — не проверялось, снято владельцем 2026-09-24
+
+## Дополнение 2026-11-29 — заголовки ответа и редиректы (§2.4)
+
+- [x] proto: `responseHeaders`, `headersTruncated`, `redirects` (`GetURLRedirect`) в ответе
+- [x] daemon: заголовки конечного ответа и шагов, общий бюджет 16 KiB (конечный ответ первым, непоместившаяся пара пропускается целиком)
+- [x] libbox: `Headers()`, `HeadersTruncated()`, `Redirects()`; типы `HTTPHeader`, `GetURLRedirect`
+- [x] Юниты daemon и libbox, `-race`; сборка с тегами и без
+- [x] Живая проверка через WARP: `cdn-cgi/trace`, редиректы `http://github.com`, `http://google.com`
+- [x] Релиз — `v1.14.4-lx.39`

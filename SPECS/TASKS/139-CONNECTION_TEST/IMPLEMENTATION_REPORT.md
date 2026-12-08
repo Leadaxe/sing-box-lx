@@ -231,6 +231,171 @@ go test ./common/tls/ -run 'Reality|Lx'                                         
 make -f Makefile.lx lx-check                                                              ok
 ```
 
+## Addition 2026-11-29 — response headers
+
+The result carries the headers of the same response the test made
+(`responseHeaders`, `headersTruncated`), under the rules of SPEC 058 §2.4,
+shared helper `daemon/response_headers_lx.go`. They are not written to stage
+attrs, the trace or the log. Redirects are still not followed; following one
+is a new test on `Location`, started by the client. The CLI prints the headers
+under the `http:` line. Checked by unit tests and live through WARP MASQUE
+on 2026-11-29 (`cdn-cgi/trace` 200 with `Server` and `Cf-Ray`; `http://google.com/`
+301 with `Location`).
+
+## Addition 2026-12-01 — STUN test through the router (§3.5)
+
+Built on `lx` in five commits (proto, daemon, libbox, CLI, group fix).
+
+- **Upstream touch.** One `// lx:` block in `StartSTUNTest` (6 added lines with the markers)
+  (`daemon/started_service.go`): an empty tag goes to `startSTUNTestLx`;
+  the stub twin without `with_lx_command` answers "not handled", and the
+  upstream path runs as before. One marked line in `cmd/sing-box/cmd_api_stun.go`.
+  The proto gets fields 100–103 of `STUNTestProgress` inside the lx block.
+- **Daemon.** `daemon/started_service_stun_lx.go`: the STUN client writes into
+  an in-memory packet pipe (`daemon/packet_pipe_lx.go`) whose server end goes
+  to `RoutePacketConnectionEx` with inbound type `lx-stun-test`, the server as
+  given and a loopback source; the trace is a probe at full depth. The test
+  takes one of the 4 slots (`busy`), answers `Unavailable` without a router,
+  and repeats the last progress next to every stage. A refusal before
+  `Routed` (a `reject` rule) is written as a `FAILED` `route` stage through
+  the helper shared with the connection test (`beginRefusedRoute`).
+- **The STUN clock.** The upstream RTO (500 ms, three sends, about 3.5 s)
+  starts with the first packet, while the route and the first-hop dial are
+  still running. When STUN fails before the dial has ended, the handler
+  waits for the outcome of the path (at most the 15 s test timeout): a failed
+  dial is the error and the root cause, not the STUN timeout.
+- **libbox.** `StartSTUNTestWithStages`, `STUNTestStagesHandler`,
+  `STUNTestStagesResult` in `_lx.go` files without a build tag, like the
+  `StartConnectionTest` client: the proto fields exist in every build.
+  Upstream `StartSTUNTest` and its types are untouched.
+- **CLI.** `sing-box api stun` prints the stages of a routed test with the
+  `connection-test` tree printer and the root cause of a routed failure.
+- **Group stage (criterion 15).** Confirmed by a test, then fixed:
+  `traceGroup` followed the picked member to its leaf for TCP. A flat member
+  was right; a member that is itself a group with a different UDP node gave
+  the TCP node in the `group` stage. The pick's network is now passed through.
+
+Tests (`-race`, `LX_TAGS`): `daemon` (criteria 13, 14, a SOCKS first hop
+that fails after 5 s, busy, the pipe: addresses both ways, deadlines on both
+ends, Close unblocks both, a full queue drops, no goroutines left),
+`protocol/group` (flat and nested UDP pick), `experimental/libbox` (event
+dispatch, the 038 guard). Criterion 16: `daemon` without `with_lx_command`,
+an empty tag fails on `route.final` (`block`) with no lx field set.
+
+**Not as written / open.**
+
+- **Root cause of a failed test in libbox** (fixed in review, 2026-12-01): in the
+  first version a failed test went to `OnError` and its `RootCause` did not reach
+  the client. `STUNTestStagesResult` got an `Error` field; a failed test arrives
+  in `OnResult`, `OnError` is a transport failure only (§3.5).
+- **Timeout** (fixed in review): the test was capped by the connection test's 15 s;
+  on a slow path that cut the NAT type detection short and reported a stricter
+  type. There is no timeout of its own now, as upstream; the safety cap is
+  2 minutes, and the wait for the dial's outcome after a STUN failure is at most 15 s.
+- A first-hop dial that succeeds only after the STUN binding has timed out
+  ends as a STUN timeout with `rootCause` 0: the path came up, too late.
+
+**Released.** `v1.14.6-lx.42-rc.1` (605e76feb, 2026-12-01), then
+`v1.14.6-lx.42` (a285f281b, 2026-12-01). `lx-ci` green on the code commit
+(run 46565184701); both release builds green (runs 46567273327 and
+46575004555: 13 builds and both AARs).
+
+**Live checks of rc.1 (2026-12-01).**
+- The owner's router through the launcher: a STUN test to
+  `stun.rtc.yandex.net` by the routing rules went direct by the rule for
+  Russian services, the stages are shown.
+- L×Box dev.171 on the emulator (Android 36.1): the external address by the
+  rules equals the one through the explicit node of the final; a temporary
+  rule `stun.cloudflare.com → direct-out` moves the test to the host's
+  address; the stage tree (`route` → `group` → `dial` → `group` → `auth` →
+  `dns`) matches the route; with a rule the tree is `route` → `dial direct`
+  → `lookup` → `udp`; through an explicit node there are no stages; a
+  `reject` rule gives the error `rejected` and a failed `route` stage. The
+  same run found the NAT type detection timeout of a cold node, fixed in
+  [SPEC 170](../170-STUN_NAT_TYPE_RTO_CAP/SPEC.md).
+
+**Not verified.** The stage output of `sing-box api stun` against a live
+daemon. Criterion 15 is checked on the group with stub nodes, not end to end
+through the router with a real urltest run.
+
+## Addition 2026-12-01 — network quality test through the router (§3.6) and a manual group by tag (§4)
+
+Done on `lx` in one code commit (6b410d044).
+
+- **Upstream.** One `// lx:` block in `StartNetworkQualityTest`
+  (`daemon/started_service.go`, 7 lines with the markers): for an empty
+  tag the dialer and the release of the limits come from
+  `networkQualityDialerLx`; the rest of the function is upstream. The stub
+  twin without `with_lx_command` returns the upstream dialer. Proto,
+  libbox, the CLI and `common/networkquality` did not change.
+- **Daemon.** `daemon/started_service_nq_lx.go`: each TCP connection of
+  the test is a `net.Pipe`, the server end goes to `RouteConnectionEx`
+  with the inbound type `lx-nq-test` and the destination as the test
+  dialed it. The dialer implements `dialer.ResolveDialer`, so it takes
+  the place of the upstream one with no resolution in advance. Each
+  connection runs under its own probe trace without stage emission: the
+  rule counters do not count it.
+- **Router refusal.** The router closes the pipe before it reports the
+  reason. The client end is wrapped: on a break with no byte received it
+  waits for the reason up to 200 ms and returns it instead of EOF. In the
+  error of the test it reads `fetch config: Get "…": rejected`.
+- **Limits.** Its own slot for one quality test through the router and
+  one test slot, both without waiting; taken — `busy`. `http3` with an
+  empty tag is an error before the limits and the connections.
+- **Manual group by tag.** `lxtrace.UnfoldSelectors` (a wrapper over the
+  former `unfoldSelectors`, which now returns the node and the groups
+  passed); `runViaNode` writes a `group` for each selector and names the
+  node with `via_group` in `dial`. The dial goes through the group
+  itself. At `DEPTH_ROUTE` by tag there are still no `group` stages:
+  there is no dial.
+
+**Checked by tests** (`./daemon/`, `./common/lxtrace/`, with `-race` and
+without the tags): criteria 17–20 and 22. Criterion 17 is a full
+`networkquality.Run` on a loopback stand: 63–64 `lx-nq-test` connections
+through `direct` with `route.final = block`, the destination stayed a
+domain, the rule counters did not move. `lx-ci` on 6b410d044 is green.
+
+**Measurement on the NanoPi (criterion 21), 2026-12-01.** 4×Cortex-A55, a
+VLESS + REALITY node and `direct`, 5 runs of each path alternating, the
+default test (parallel, 20 s). Medians, test with a tag → through the
+router:
+
+| Pair | Down, Mbps | Up, Mbps | RPM down | RPM up | Idle, ms |
+|------|------------|----------|----------|--------|----------|
+| Node | 76.4 → 73.9 (−3.3 %) | 91.4 → 89.5 (−2.1 %) | 172 → 107 (−37.8 %) | 294 → 219 (−25.5 %) | 249 → 231 |
+| `direct` | 72.8 → 72.8 (0 %) | 87.0 → 90.0 (+3.4 %) | 191 → 151 (−20.9 %) | 283 → 217 (−23.3 %) | 167 → 166 |
+
+- **Speed and idle latency** do not differ: the difference of the medians
+  is smaller than the spread between runs of one path (59–91 Mbps down on
+  `direct`).
+- **RPM through the router is lower by 21–38 %**, RPM down is lower in
+  all ten pairwise comparisons. The cause is the way it is measured, not
+  the channel: the test averages the TCP connect, TLS and first response
+  times; a dial through the pipe yields no TCP connect time (only Go's
+  network dialer reports it), and the connection setup lands in the TLS
+  time. Instead of the mean of three values of one exchange each it is
+  the mean of two, one of which is two exchanges. The explanation is
+  derived from the code of `runProbe` and was not checked by a separate
+  experiment.
+- **CPU.** Under load the daemon takes about 100 % of one core through
+  the router against 60–70 % with a tag; the board is not saturated
+  (25–38 % of four cores).
+- **Live** on the board: `http3` with an empty tag — `http3 through the
+  router is not supported, pass an outbound tag`; a second simultaneous
+  test — `busy`; the connections in the list are `lx-nq-test` through the
+  node by the rule.
+
+**Not checked.**
+- The speed ceiling of the pipe itself: the board's channel topped out at
+  70–90 Mbps, nothing higher was measured.
+- HTTP/3 with an explicit tag (the path is upstream, unchanged).
+- Criterion 22 live in the launcher and L×Box.
+
+**In passing.** On a board without IPv6 the upstream test with the tag
+`direct` occasionally fails on an AAAA address (`network is
+unreachable`); through the router as well. This is the behaviour of the
+upstream dial, outside this task.
+
 ## Open
 
 - Device run: the LxBox screen against this core, `api connection-test` on

@@ -814,7 +814,7 @@ func (s *URLTest) rrFirstByte(w *rrConnWatch, c *rrFirstByteConn) {
 	if s.group.ctx.Err() != nil {
 		return
 	}
-	now := time.Now()
+	now := rrNow()
 	b.rrClockLook(now) // N3 before the rules
 	if w.start.IsZero() || !b.heal.counts(w.start) {
 		return // N0, I4
@@ -852,7 +852,7 @@ func (s *URLTest) rrFirstByte(w *rrConnWatch, c *rrFirstByteConn) {
 func (s *URLTest) rrSilentClose(c *rrFirstByteConn) {
 	w := c.watch
 	b := s.balancer
-	now := time.Now()
+	now := rrNow()
 	b.rrClockLook(now) // N3 before the rules
 	if s.group.ctx.Err() != nil || !b.heal.counts(w.start) || w.track == nil || !b.inPool(w.member) {
 		return
@@ -874,7 +874,7 @@ func (s *URLTest) rrSilent(c *rrFirstByteConn) {
 		c.set(rrStateCounted)
 		c.settle() // Q1: the ANSWER may have come since SILENT was given
 	}
-	s.rrSoftSign(w.key, w.shift, w.member, rrClock(w.start), rrClock(time.Now()), true, !w.retry && !w.detour)
+	s.rrSoftSign(w.key, w.shift, w.member, rrClock(w.start), rrClock(rrNow()), true, !w.retry && !w.detour)
 }
 
 // lx:end SPEC 138

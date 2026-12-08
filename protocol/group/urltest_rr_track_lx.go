@@ -649,7 +649,7 @@ func (s *URLTest) rrOnPick(ctx context.Context, tag string, t *rrTrack, now int6
 // replacement search when the pause is over (§4.2, W1) — the search only, never the
 // check of the pool (I9). The pick of a probe or a measurement starts nothing.
 func (s *URLTest) rrPoolLook(ctx context.Context) {
-	if rrUnwatched(ctx) || !s.balancer.heal.ready(time.Now()) || s.group.checking.Load() || s.group.ctx.Err() != nil {
+	if rrUnwatched(ctx) || !s.balancer.heal.ready(rrNow()) || s.group.checking.Load() || s.group.ctx.Err() != nil {
 		return
 	}
 	if s.rrSlotToVerify() {
@@ -671,7 +671,7 @@ func (s *URLTest) rrPoolLook(ctx context.Context) {
 // start is the moment it flies.
 func (s *URLTest) rrLifeProbe(node adapter.Outbound, t *rrTrack, from int64, udp bool) bool {
 	heal := &s.balancer.heal
-	now := time.Now()
+	now := rrNow()
 	if t == nil || heal.frozen() || s.group.ctx.Err() != nil || heal.lifeHeld(now) ||
 		!heal.claimLife(t, rrClock(now), udp) {
 		return false
@@ -744,7 +744,7 @@ func (s *URLTest) rrRunAnswer(tag string) {
 	}
 	s.balancer.heal.probeAnswered() // W3: an ANSWER of the scheduled or the manual run
 	if t := s.balancer.trackOf(tag); t != nil {
-		now := rrClock(time.Now())
+		now := rrClock(rrNow())
 		s.rrProof(t, now-int64(rrProbeTimeout()), now)
 		s.rrInspect(t, now)
 	}
@@ -812,7 +812,7 @@ func (s *URLTest) rrInspect(t *rrTrack, now int64) {
 // in flight cancelled (they go to the retry), its waits closed (CANCEL).
 func (s *URLTest) rrDead(t *rrTrack) {
 	t.dropPending()
-	t.deadAt.Store(rrClock(time.Now()))
+	t.deadAt.Store(rrClock(rrNow()))
 	t.clearSuspicion()
 	if killed := t.kill(); killed > 0 {
 		s.logger.Info("round_robin: ", t.tag, " is dead: ", killed, " unfinished exchanges through it cancelled")

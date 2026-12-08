@@ -186,7 +186,7 @@ func TestRRUnverified_fillSkipsUnverified(t *testing.T) {
 	for _, tag := range tags[3:] {
 		f.nodes[tag].dead.Store(false)
 	}
-	f.g.rrFillOnAlive("d")
+	f.g.rrFillOnAlive(nil, "d")
 	if !samePool(f.pool(), tags[:3]...) {
 		t.Fatalf("the fill gave an unverified slot away: %v", f.pool())
 	}

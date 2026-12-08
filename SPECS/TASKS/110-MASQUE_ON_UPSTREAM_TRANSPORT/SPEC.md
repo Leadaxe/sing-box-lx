@@ -9,7 +9,7 @@
 | Условие возобновления | Апстрим выпустил 1.15.0 (или beta с замороженным API `transport/masque`, `transport/http`), либо владелец решил идти раньше |
 | Срез апстрима | `upstream/testing` = `e85872e91` (`v1.15.0-alpha.9` + 2, 2026-09-28). Ветка перезаливается force-push'ем: номера строк ниже верны для этого коммита |
 | Срез нашего кода | `lx` = `1f08c056c` (`v1.14.2-lx.8`) |
-| Источники | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) — сравнение и реестр дефектов; [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) — три исправленных зависания; [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md), [062](../062-MASQUE_CONFIG_SCHEMA_MIGRATION/SPEC.md), [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) — наша реализация |
+| Источники | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) — сравнение и реестр дефектов; [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) — три исправленных зависания; [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md), [062](../062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062), [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) — наша реализация |
 
 Документ — проектная запись. Кода по нему нет. Всё, что касается поведения WARP против
 апстримного клиента, на проводе не проверялось и помечено как предположение.

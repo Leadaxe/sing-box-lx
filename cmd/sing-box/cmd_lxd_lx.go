@@ -68,7 +68,7 @@ var commandLxd = &cobra.Command{
 	Short: "Run the sing-box-lx daemon: host the core in-process behind a reload-surviving control channel",
 	Long: `Run the sing-box-lx daemon: host the core in-process behind a reload-surviving control channel.
 
-Subcommands: client (mTLS enrollment), update (self-update, linux).
+Subcommands: client (mTLS enrollment), update (self-update, linux and macOS).
 daemon.json may list named root commands the launcher runs by name over
 /admin/commands, e.g. "commands": {"update": "/usr/bin/sing-box lxd update"}
 (docs-lx/lxd-daemon.md §8.5).`,
@@ -90,8 +90,8 @@ var commandLxdClient = &cobra.Command{
 // which the launcher runs by name (SPEC 128); by hand it prints the same lines.
 var commandLxdUpdate = &cobra.Command{
 	Use:   "update",
-	Short: "Update this binary to the latest release for its platform and restart the service (linux, root)",
-	Long: `Update this binary in place from the latest sing-box-lx release (linux, root).
+	Short: "Update this binary to the latest release for its platform and restart the service (linux, macOS)",
+	Long: `Update this binary in place from the latest sing-box-lx release (linux as root, macOS).
 
 Reads the release's SHA256SUMS, streams the archive of this binary's platform
 into <binary>.new, verifies the sum, checks that the new binary runs and
@@ -113,8 +113,14 @@ Exit codes: 0 updated or already up to date, 1 nothing changed, 2 rolled back,
 3 low-space rollback failed (the copies stay in the temp directory, the log
 says how to restore).
 
+macOS: the binary must be the one the launchd service runs (the root-owned
+copy of the system service as root, the LaunchAgent's own file otherwise);
+the restart is launchctl kickstart -k, the copy's sidecar follows the new
+binary, and there is no low-space mode.
+
 Expose it to the launcher as a named command in daemon.json:
   "commands": {"update": "/usr/bin/sing-box lxd update"}
+(--service=install on macOS writes this entry itself.)
 See docs-lx/lxd-daemon.md §8.5-8.6.`,
 	Args: cobra.NoArgs,
 	Run: func(cmd *cobra.Command, args []string) {
@@ -375,9 +381,11 @@ func lxdDaemonOptions(cmd *cobra.Command) (lxd.Options, error) {
 		// Unlike the log settings below, this is not gated on `installed`: the
 		// client directory serves a dev run too, and an absent list just means
 		// the platform defaults.
-		DHCPLeaseFiles: fileConfig.DHCPLeaseFiles,
-		Commands:       fileConfig.Commands,
-		Hooks:          fileConfig.Hooks,
+		DHCPLeaseFiles:              fileConfig.DHCPLeaseFiles,
+		Commands:                    fileConfig.Commands,
+		Hooks:                       fileConfig.Hooks,
+		TailscaleStateRetentionDays: fileConfig.TailscaleStateRetentionDays,
+		TaildropRetentionDays:       fileConfig.TaildropRetentionDays,
 	}
 	// The rotated log file exists only for an installed daemon (daemon.json
 	// present): a fileless dev run keeps its terminal, and Run additionally
@@ -501,7 +509,7 @@ func runServiceAction(cmd *cobra.Command) error {
 		// materializes (free-port scan, generated secret). The connection
 		// flags no longer exist on this command at all, so cobra rejects them
 		// at parse time ("unknown flag") — nothing to re-check here.
-		config, err := prepareServiceConfig(stateDir, userScope)
+		config, err := prepareServiceConfig(stateDir, userScope, execDir)
 		if err != nil {
 			return err
 		}
@@ -627,7 +635,7 @@ func firstFreeLoopbackAddr(start, tries int) (string, error) {
 //     (launchers pair with certificates).
 //   - secret: kept if present, generated otherwise — the daemon owns its
 //     credential.
-func prepareServiceConfig(stateDir string, userScope bool) (lxd.DaemonConfig, error) {
+func prepareServiceConfig(stateDir string, userScope bool, execDir string) (lxd.DaemonConfig, error) {
 	// Same privilege requirement as the service write below, checked first so
 	// the operator gets the actionable message before any disk mutation.
 	if !userScope && !lxd.ServiceActionPrivileged() {
@@ -661,6 +669,16 @@ func prepareServiceConfig(stateDir string, userScope bool) (lxd.DaemonConfig, er
 		config.Secret, err = lxd.GenerateSecret()
 		if err != nil {
 			return lxd.DaemonConfig{}, err
+		}
+	}
+	// macOS: the launcher's Update button runs the core's own updater on the
+	// binary the service runs (SPEC 129 §2.8); an operator's own "update" stays.
+	if command := lxd.ServiceUpdateCommand(userScope, execDir); command != "" {
+		if _, set := config.Commands["update"]; !set {
+			if config.Commands == nil {
+				config.Commands = make(map[string]string)
+			}
+			config.Commands["update"] = command
 		}
 	}
 	if err = lxd.SaveDaemonConfig(stateDir, config); err != nil {

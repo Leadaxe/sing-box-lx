@@ -2,7 +2,7 @@
 
 > 🌐 Русская версия: **[lx-energy.ru.md](lx-energy.ru.md)**.
 >
-> Features: [ENERGY](../SPECS/FEATURES/008-ENERGY/FEATURE.md) (idle-suspend), [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md) (round_robin/pool/failover), [AWG](../SPECS/FEATURES/003-AWG/FEATURE.md). Config keys of all lx features: [lx-config.md](lx-config.md).
+> Features: [ENERGY](../SPECS/FEATURES/008-ENERGY/FEATURE.md) (idle-suspend), [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md) (balancer/pool/failover), [AWG](../SPECS/FEATURES/003-AWG/FEATURE.md). Config keys of all lx features: [lx-config.md](lx-config.md).
 
 This document explains why the fork saves battery on Android and how to control it. Upstream sing-box keeps every WireGuard/AmneziaWG endpoint alive 24/7 regardless of traffic. Its recv-workers hold buffers: ~8 MB per worker at the mobile `BatchSize=128`. These buffers are the dominant source of GC heat: on a device, 8 suspended endpoints freed 134 MB. Keepalive and handshake timers wake the radio. The fork selectively suspends idle endpoints and bounds health-check probes so they do not wake sleepers.
 
@@ -15,7 +15,7 @@ This document explains why the fork saves battery on Android and how to control 
 - [5. A wake after Down costs +1 RTT, after Close a rebuild](#5-a-wake-after-down-costs-1-rtt-after-close-a-rebuild)
 - [6. urltest probes wake sleepers, so five mechanisms bound them](#6-urltest-probes-wake-sleepers-so-five-mechanisms-bound-them)
 - [7. Timelines](#7-timelines)
-  - [Night (round_robin pool=3, interval=15m, idle_timeout=30m, thresholds 30s/30m)](#night-round_robin-pool3-interval15m-idle_timeout30m-thresholds-30s30m)
+  - [Night (balancer pool=3, interval=15m, idle_timeout=30m, thresholds 30s/30m)](#night-balancer-pool3-interval15m-idle_timeout30m-thresholds-30s30m)
   - [Selector switching away from a group](#selector-switching-away-from-a-group)
 - [8. Recommended mobile configuration](#8-recommended-mobile-configuration)
 - [9. Sleep cuts no connections and keeps the bookkeeping intact](#9-sleep-cuts-no-connections-and-keeps-the-bookkeeping-intact)
@@ -61,7 +61,7 @@ An endpoint is reachable if a new connection can land on it right now. The walk 
 The walk descends as follows, transitively, with cycles cut:
 
 - a selector → its current choice only (`Now()`);
-- a round_robin urltest → its whole current pool;
+- a balancer urltest → its whole current pool;
 - a legacy urltest → the currently selected node;
 - an ordinary outbound → its detour chain.
 
@@ -148,17 +148,19 @@ A health-check probe is an ordinary dial through the node, so it wakes a sleepin
 |---|---|---|
 | `idle_timeout` (upstream, 30m) | group | no traffic through the group for longer → the probe ticker stops for good; the next dial (`Touch`) restarts it and runs an immediate re-test |
 | Reachability gate (lx) | group | group unreachable (selector left) → cycles are skipped immediately, without waiting for idle_timeout; the ticker stays alive and self-recovers |
-| `mode: failover` (lx) | mode | only the held node is probed each `interval` (one probe instead of N); other nodes are probed only when the held one fails (full run) or on a manual test |
-| round_robin pool (lx) | mode | only pool members are probed (e.g. 3), not all N nodes; out-of-pool nodes only when refilling holes |
-| Manual test | — | always full (force), never gated |
+| `tolerance: false` and `mode: failover` (lx) | mode | hold (`fastest` with `tolerance: false`): only the held node is probed each `interval` (one probe instead of N), other nodes only when the held one fails (full run) or on a manual test. `failover`: the current node and the nodes above it; nodes below only while the group looks for a replacement for a silent or failed current node |
+| balancer pool (lx) | mode | only pool members are probed (e.g. 3), not all N nodes; out-of-pool nodes only when refilling holes |
+| Manual test | — | a forced check, not skipped by the reachability gate: every node in `fastest` and `balancer`, from the top to the first live node in `failover`; a request that comes during such a check or less than 5 s after it gets its result ([lx-urltest.md §5](lx-urltest.md#5-how-a-group-checks-its-nodes)) |
 
-An active least_test group probes every member each `interval` and wakes sleepers. These are upstream semantics: picking the best node requires measuring all of them. Where that cost matters, pick `mode: failover`: the group holds the working node and probes only it, so the other nodes sleep for as long as the held one answers.
+An active `fastest` group probes every member each `interval` and wakes sleepers. These are upstream semantics: picking the best node requires measuring all of them. Where that cost matters, set `tolerance: false`: the group holds the working node and probes only it, so the other nodes sleep for as long as the held one answers.
 
-`failover` has its own price: while the held node works, the group does not look for a faster one, and the delays of the other nodes in the UI stay as of the last full run. A held node that fails a probe or a "path is dead" dial moves the selection to the fastest live node; a manual test measures everyone and re-selects the fastest. Mode semantics: [lx-urltest.md](lx-urltest.md#4-failover--hold-until-it-fails).
+The hold has its own price: while the held node works, the group does not look for a faster one, and the delays of the other nodes in the UI stay as of the last full run. A held node that fails a probe or collects penalties for failed connections moves the selection to the fastest live node; a manual test measures everyone and re-selects the fastest. Mode semantics: [lx-urltest.md](lx-urltest.md#holding-a-node-tolerance-false).
+
+`mode: failover` costs as much while the first node of the list is alive: one probe per `interval`. When the group sits lower in the list, each `interval` probes the current node and every node above it, and the nodes below are woken by single probes and retried connections only when the current node is silent or fails ([lx-urltest.md §4](lx-urltest.md#4-failover--first-live-node-in-list-order)).
 
 ## 7. Timelines
 
-### Night (round_robin pool=3, interval=15m, idle_timeout=30m, thresholds 30s/30m)
+### Night (balancer pool=3, interval=15m, idle_timeout=30m, thresholds 30s/30m)
 
 ```
 T=0        last user dial
@@ -203,8 +205,9 @@ Without the reachability gate an abandoned group would keep probing and waking a
     "outbounds": ["node-1", "…", "node-N"],
     "interval": "15m",          // rarer cycles where they still run
     "idle_timeout": "30m",      // = the reachable threshold (see §7)
-    "mode": "failover"          // hold the working node, probe only it (one wake per interval)
-    // load balancing instead: "mode": "round_robin", "balancer": { "pool": 3, "pool_tolerance": 0 }
+    "mode": "fastest",
+    "tolerance": false          // hold the working node, probe only it (one wake per interval)
+    // load balancing instead: "mode": "balancer", "balancer": { "pool": 3, "pool_tolerance": 0 }
   }]
 }
 ```

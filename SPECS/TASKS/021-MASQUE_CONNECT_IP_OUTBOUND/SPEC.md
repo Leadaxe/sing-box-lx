@@ -97,7 +97,7 @@
 > где `network` = `["tcp","udp"]`. Ошибочный `"network": "tcp"` → fail-fast «invalid network».
 >
 > Приведение к стандарту (вложенный `tls: {…}`, `transport` вместо `network`, алиасы на
-> старые имена) — [SPEC 062](../062-MASQUE_CONFIG_SCHEMA_MIGRATION/SPEC.md). Схема здесь
+> старые имена) — [SPEC 062](../062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062). Схема здесь
 > описывает **текущее** состояние.
 
 ### Поля

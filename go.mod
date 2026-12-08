@@ -1,5 +1,9 @@
 module github.com/sagernet/sing-box
 
+// lx: pion/dtls/v3 v3.1.13 (with pion/transport/v5 it pulls) is ahead of
+// upstream/testing for GHSA-7c2r-jhm9-43vf (2026-12-01: signature scheme
+// confusion in the DTLS handshake lets a peer impersonate the OpenConnect
+// server). On a sync take upstream's pin once it is not older.
 go 1.26.11
 
 require (
@@ -137,9 +141,9 @@ require (
 	github.com/mitchellh/go-ps v1.0.0 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.26 // indirect
-	github.com/pion/dtls/v3 v3.1.5 // indirect
+	github.com/pion/dtls/v3 v3.1.13 // indirect
 	github.com/pion/logging v0.2.4 // indirect
-	github.com/pion/transport/v4 v4.0.2 // indirect
+	github.com/pion/transport/v5 v5.0.0 // indirect
 	github.com/pires/go-proxyproto v0.15.0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/safchain/ethtool v0.7.0 // indirect
@@ -220,8 +224,9 @@ replace github.com/sagernet/wireguard-go => ./submodules/wireguard-go
 // a95f1ae), with a single-file patch: system-stack acceptLoop self-heal — on an
 // unexpected Accept error the listener is logged (errno names the killer) and
 // recreated instead of the loop silently dying forever (every new TCP → instant
-// RST until a VPN restart; LxBox §047). Local-path replace, same scheme as
-// wireguard-go.
+// RST until a VPN restart; LxBox §047). Also (SPECS/TASKS/173): auto-redirect puts the rp_filter
+// values it zeroed back on close (redirect_rpfilter_linux.go). Local-path
+// replace, same scheme as wireguard-go.
 replace github.com/sagernet/sing-tun => ./submodules/sing-tun
 
 // lx:end singtun-selfheal

@@ -8,7 +8,7 @@
 | Статус | D (done) — выпущена в v1.14.1-lx.13 (2026-09-24); алиасы `route.lx_idle_*` удалены 2026-11-02 (решение владельца), старые ключи — ошибка загрузки как неизвестные (LxBox — при перепине на lx.13); порядок был 098 → 097 → релиз; 096 добавит `naive` после замера. PLAN.md / TASKS.md / IMPLEMENTATION_REPORT.md; закрыта владельцем 2026-11-14. Раскладка `lx.wg` переделана 2026-11-23 (§2.1, §3): ключи усыпления переехали в `lx.wg.idle`, реализовано, выходит в `v1.14.4-lx.36`; прежняя раскладка — в [HISTORY.md](HISTORY.md). Осталось вне ядра: генератор LxBox и реестр переменных (§4) |
 | Ветка | `lx` |
 | Build-tag | нет для самого блока; подблок `wg.idle` действует под `with_lx_idle_suspend`, остальное в `wg` — в любой сборке |
-| Связано | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (семантика ключей сна), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md), [096](../096-NAIVE_ENGINE_POOL/SPEC.md), [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) (`idle_timeout` узла masque), [062](../062-MASQUE_CONFIG_SCHEMA_MIGRATION/SPEC.md) (образец миграции с алиасами), [037](../037-RUNNING_CONFIG_RPC/SPEC.md) (running-config отдаёт блок как есть), [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §9 (`wg.buffers`), [160](../160-WG_DIRECT_SEND_COST/SPEC.md) (`wg.connected_socket`) |
+| Связано | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (семантика ключей сна), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md), [096](../096-NAIVE_ENGINE_POOL/SPEC.md), [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) (`idle_timeout` узла masque), [062](../062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) (образец миграции с алиасами), [037](../037-RUNNING_CONFIG_RPC/SPEC.md) (running-config отдаёт блок как есть), [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §9 (`wg.buffers`), [160](../160-WG_DIRECT_SEND_COST/SPEC.md) (`wg.connected_socket`) |
 
 ## 1. Зачем
 
@@ -96,7 +96,7 @@
 - **Прежние плоские имена** (`lx.wg.idle_suspend`, `idle_suspend_reachable`, `idle_teardown`, `lazy_build`, `build_max`, `build_overflow`) не принимаются: конфиг с любым из них не загружается, ошибка называет новое имя (`lx.wg.idle_suspend is moved to lx.wg.idle.suspend`). Периода, когда действуют оба написания, нет.
 - **Приоритет** для masque: ключ узла > `lx.masque.idle_timeout` > дефолт ядра (выкл).
 - **Алиасы `route.lx_idle_*` удалены** (владелец 2026-11-02). Они принимались с v1.14.1-lx.13 с предупреждением на каждый ключ; теперь поля сняты из `option/route.go` (файл вернулся к апстримному виду), конфиг с ними не загружается с ошибкой неизвестного поля, `ResolveLX` больше не возвращает предупреждений.
-- **Running-config** (SPEC 037) отдаёт блок `lx` в канонической форме (пустые подблоки отброшены, в том числе пустой `wg.idle`).
+- **Running-config** (SPEC 037) отдаёт блок `lx` в канонической форме (пустые подблоки отброшены, в том числе пустой `wg.idle`); `FormatConfig` даёт ту же форму (с 2026-11-28).
 - **Провод, дефолты и поведение** ни одного узла не меняются: 098 только переносит и группирует ключи. Разобранные значения, которыми пользуются роутер и endpoint'ы, при переезде в `idle` не переименовываются.
 
 ## 4. Реализация (границы для PLAN)

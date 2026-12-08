@@ -215,6 +215,9 @@ func (f *udpFixture) checkStarted() bool {
 // UDP picks from the same slots: a dead slot and a quarantined one are skipped.
 func TestRRUDP_poolSkipsDeadAndQuarantined(t *testing.T) {
 	f := newUDPFixture(t, []string{"a", "b", "c", "d"}, []string{"a", "b", "c"})
+	// the pool lookup is not under test: a refill would add d mid-loop (#89)
+	f.s.balancer.heal.holdRound()
+	defer f.s.balancer.heal.dropRound()
 	f.g.history.DeleteURLTestHistory("a")
 	quarantine := map[string]bool{"c": true}
 	f.s.balancer.memory.quarantine.Store(&quarantine)
@@ -367,7 +370,7 @@ func TestRRUDP_connectedFlow(t *testing.T) {
 	}
 	f.waitCheck(t)
 
-	for _, start := range []time.Time{time.Now(), time.Now().Add(-rrHangAfter - time.Second)} {
+	for _, start := range []time.Time{rrNow(), rrNow().Add(-rrHangAfter - time.Second)} {
 		g := newUDPFixture(t, []string{"a", "b", "c"}, []string{"a", "b", "c"})
 		g.udp["a"].mute.Store(true)
 		lower, err := g.udp["a"].DialContext(context.Background(), N.NetworkUDP, udpSite())
@@ -501,7 +504,7 @@ func TestRRUDP_copyReselectsReadPath(t *testing.T) {
 	for i := 0; i < 100; i++ {
 		lower.packets = append(lower.packets, []byte("packet "+strconv.Itoa(i)))
 	}
-	conn := newRRFirstPacketConn(lower, &rrConnWatch{s: f.s, member: "a", start: time.Now(), packet: true})
+	conn := newRRFirstPacketConn(lower, &rrConnWatch{s: f.s, member: "a", start: rrNow(), packet: true})
 	outer := f.g.interruptGroup.NewPacketConn(conn, false)
 	if !N.NeedHandshakeForReadAny(outer) || conn.ReaderReplaceable() {
 		t.Fatal("before the first packet: read handshake pending, no bypass")
@@ -542,7 +545,7 @@ func TestRRUDP_writePathAfterFirstPacket(t *testing.T) {
 	f := newUDPFixture(t, []string{"a", "b", "c"}, []string{"a", "b", "c"})
 	for _, need := range []bool{false, true} {
 		lower := &seqPacketConn{memPacketConn: newMemPacketConn(false), need: need}
-		conn := newRRFirstPacketConn(lower, &rrConnWatch{s: f.s, member: "a", start: time.Now(), packet: true})
+		conn := newRRFirstPacketConn(lower, &rrConnWatch{s: f.s, member: "a", start: rrNow(), packet: true})
 		outer := bufio.NewPacketConn(f.g.interruptGroup.NewPacketConn(conn, false))
 		client := newMemPacketConn(false)
 		handshake := N.NewPacketHandshakeState(bufio.NewPacketConn(client), outer)
@@ -637,7 +640,7 @@ func TestRRUDP_failedWriteIsNotSent(t *testing.T) {
 	f := newUDPFixture(t, []string{"a", "b", "c"}, []string{"a", "b", "c"})
 	lower := newMemPacketConn(false)
 	lower.Close()
-	conn := f.s.rrWatchPacket(context.Background(), f.udp["a"], lower, rrPick{start: time.Now().Add(-rrHangAfter - time.Second)})
+	conn := f.s.rrWatchPacket(context.Background(), f.udp["a"], lower, rrPick{start: rrNow().Add(-rrHangAfter - time.Second)})
 	if _, err := conn.WriteTo([]byte("hi"), memAddr); err == nil {
 		t.Fatal("precondition: the write fails")
 	}

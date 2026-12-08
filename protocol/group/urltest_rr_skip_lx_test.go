@@ -242,7 +242,7 @@ func TestRRSkip_deadMemberKeptButSkipped(t *testing.T) {
 	if count := picks(); count["a"] != 10 {
 		t.Fatalf("dead b must be skipped, got %v", count)
 	}
-	g.history.StoreURLTestHistory("b", &adapter.URLTestHistory{Time: time.Now(), Delay: 10})
+	g.history.StoreURLTestHistory("b", &adapter.URLTestHistory{Time: rrNow(), Delay: 10})
 	if count := picks(); count["a"] != 5 || count["b"] != 5 {
 		t.Fatalf("b alive again must rotate back, got %v", count)
 	}

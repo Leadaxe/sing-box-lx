@@ -1,6 +1,6 @@
 # sing-box-lx — outbound `chain`: цепочка хопов из групп и узлов
 
-> EN: [lx-chain.md](lx-chain.md) · Фича: [CHAIN](../SPECS/FEATURES/015-CHAIN/FEATURE.md) · Задача: [SPEC 165](../SPECS/TASKS/165-CHAIN_DETOUR_REWRITE/SPEC.md)
+> EN: [lx-chain.md](lx-chain.md) · Фича: [CHAIN](../SPECS/FEATURES/015-CHAIN/FEATURE.md) · Задача: [SPEC 165](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)
 
 Outbound `chain` строит многохоповый путь из существующих узлов и групп: вход, середину и выход
 выбирает своя группа, а цепочка идёт за её выбором, не копируя узлы.

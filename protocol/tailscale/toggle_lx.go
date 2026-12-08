@@ -60,6 +60,8 @@ func (t *Endpoint) Enabled() bool {
 // Running, Stopped) is in the Tailscale status (SPEC 115).
 func (t *Endpoint) IdleState() adapter.IdleState {
 	switch {
+	case t.startFailure.Load() != nil: // SPEC 175
+		return adapter.IdleState{State: adapter.EndpointStateFailed}
 	case !t.started.Load():
 		return adapter.IdleState{State: adapter.EndpointStateDown}
 	case t.disabled.Load():

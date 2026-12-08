@@ -77,7 +77,7 @@ Reserved-байты трогаются только в WARP-режиме (reserv
 - Обнулять байты 1–3 на приёме **только** когда сконфигурирован ненулевой
   reserved (`hasReserved()`): глобальный (`ClientBind.reserved`) или любой
   per-endpoint (`reservedForEndpoint`).
-- Send-стороны уже условны (штамп reserved под `loaded` / ненулевой) — не трогать.
+- На отправке штамп ставится только при заданном reserved и только на сообщения WireGuard — §3.4.
 
 ### 3.2 Все receive-clear
 Шесть мест в форке + одно в ядре, все под `hasReserved()`:
@@ -93,6 +93,15 @@ Reserved-байты трогаются только в WARP-режиме (reserv
 - `conn/bind_windows.go` `receiveIPv4` + `receiveIPv6`;
 - `transport/wireguard/client_bind.go` `receive` (detour-путь, ядро).
 
+### 3.4 Штамп reserved только на сообщениях WireGuard
+
+- Bind ставит reserved в байты 1–3 датаграммы. Для сообщения WireGuard это три нулевых байта после типа; для всего остального — произвольные данные.
+- Пачка AmneziaWG перед инициацией — декои по рукопожатию ([SPEC 009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md)), статические `i1..i5` и мусор `Jc` — сообщениями WireGuard не являются и уходят дословно. Декой, изображающий другой протокол, иначе теряет смысл: у `i1 = <b 0xc0000000010811…>` байты 1–3 — версия QUIC.
+- Механизм: необязательный интерфейс bind `conn.VerbatimSender` (`SendVerbatim`) в форке. Устройство шлёт через него все датаграммы пачки, кроме последней — инициации; та идёт обычным `Send` со штампом. Bind без интерфейса получает всё через `Send`, как раньше.
+- Реализуют все три bind со штампом: `StdNetBind`, `WinRingBind` (форк) и `ClientBind` (ядро).
+- Остальные сообщения WireGuard (ответ, cookie, транспорт, keepalive) штампуются как раньше. Приём не меняется.
+- Известное ограничение: reserved вместе с паддингом `S1..S4` или заголовками `H1..H4`. Bind штампует байты 1–3 датаграммы и не знает, где в ней сообщение: при паддинге штамп попадает в паддинг, при `H1..H4` он затёр бы три байта magic-заголовка. Чтобы ставить reserved в заголовок сообщения после паддинга, штамп надо перенести из bind в устройство, которое знает раскладку, и решить, что он значит рядом с magic-заголовком; это перестройка механизма, а не точечная правка. WARP, единственный потребитель reserved, ни паддинг, ни `H1..H4` не использует.
+
 ### 3.3 Изоляция
 - Форк: правки в `conn/` под маркером `// lx:`, новый метод `hasReserved()` на
   `StdNetBind` и `WinRingBind`. Правка сабмодуля — осознанный шаг (CONSTITUTION §4).
@@ -107,6 +116,7 @@ Reserved-байты трогаются только в WARP-режиме (reserv
 - `hasReserved()`-гейт запиннен юнит-тестами (`conn/reserved_gate_lx_test.go`,
   `transport/wireguard/client_bind_reserved_lx_test.go`).
 - WARP: при заданном reserved обнуление/штамп работают как раньше.
+- §3.4: устройство с reserved, `i1` в виде длинного заголовка QUIC и `Jc`, сервер — обычный UDP-сокет. `i1` доходит байт в байт, мусор без reserved, инициация начинается с типа 1 и reserved. Через `StdNetBind` (`device/lx_reserved_verbatim_test.go`) и через `ClientBind` (`transport/wireguard/client_bind_verbatim_lx_test.go`). Без правки оба теста падают: на проводе `c0a1b2c3…` вместо `c0000000…`.
 - Все GOOS (linux/darwin/windows) собираются; форк `go test ./device ./conn` и
   ядро `-tags with_awg,with_gvisor` зелёные; `gofmt` чисто.
 

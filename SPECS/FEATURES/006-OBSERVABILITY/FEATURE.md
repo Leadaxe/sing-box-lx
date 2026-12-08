@@ -40,19 +40,20 @@ DNS-запросы — и управлять им. Штатный канал д�
 | Вызов | Что возвращает |
 |-------|----------------|
 | `URLTestOutbound` | Замер задержки **конкретного узла** (не всей группы), отменяемый |
-| `GetGroups` · `GetOutbounds` | Группы и узлы для экранов выбора; у WG/AWG-узла — состояние устройства (`endpointState`, `idleSinceSeconds`), пиров здесь нет |
-| `GetWireGuardStatus` | Статус одного WG/AWG-узла по тегу: состояние устройства и по каждому пиру последний хендшейк, адрес, трафик ([114](../../TASKS/114-WG_PEER_STATUS/CONSUMERS.md)) |
+| `GetGroups` · `GetOutbounds` | Группы и узлы для экранов выбора; у `urltest`-группы — режим и, в `fastest`, узел для UDP, когда он не совпадает с выбранным; порог `tolerance`, удержание `hold`, период `interval_seconds`, состояние проверки (`check_running`, `check_forced`, `check_urgent`, `last_check_time`) и у каждого узла `fastest`-группы штрафы `penalties` с учётом половинения ([168](../../TASKS/019-URLTEST/HISTORY.md#6-наблюдаемость-и-лог)); у WG/AWG-узла — состояние устройства (`endpointState`, `idleSinceSeconds`), пиров здесь нет |
+| `GetWireGuardStatus` | Статус одного WG/AWG-узла по тегу: состояние устройства и по каждому пиру последний хендшейк, адрес, трафик ([114](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114-consumers)) |
 | `GetTailscaleStatus` | Статус одного Tailscale-узла по тегу — тот же снимок, что в потоке, но свежий: путь к каждому пиру (direct / peer relay / DERP), хендшейк, предупреждения бэкенда ([115](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/CONSUMERS.md)) |
-| `GetRules` | Правила маршрутизации |
+| `GetRules` | Правила маршрутизации и DNS; у каждого — позиция в своём списке конфига, число срабатываний с момента старта ядра (нули включительно) и трафик соединений, которым правило выбрало маршрут; в конце каждого списка — запись финала ([167](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)) |
 | `GetPool` | Занятые слоты пула — см. [URLTEST_BALANCE](../007-URLTEST_BALANCE/FEATURE.md) |
 | `GetDNSGroups` | Состояние DNS-групп: режим, победитель, рейтинг, down-участники — см. [DNS_GROUP](../013-DNS_GROUP/FEATURE.md) |
 | `GetRunningConfig` | Канонический JSON конфига, из которого реально построено работающее ядро (post-override снапшот старта). Источник правды при рассинхроне профиль↔ядро; JSON отдельного узла приложение вырезает из него по тегу |
-| `GetURLViaOutbound` | HTTP GET по произвольному URL **через конкретный узел** (outbound или endpoint) с возвратом тела ответа — диагностический пробник: exit-IP, гео, `warp=` и любой другой текстовый эндпоинт |
+| `GetURLViaOutbound` | HTTP GET по произвольному URL **через конкретный узел** (outbound или endpoint) с возвратом тела ответа — диагностический пробник: exit-IP, гео, `warp=` и любой другой текстовый эндпоинт. Отдаёт и заголовки ответа, и цепочку пройденных редиректов с заголовками каждого шага — видно, кто ответил и кто куда отправил ([058](../../TASKS/058-GET_URL_VIA_OUTBOUND/SPEC.md) §2.4) |
 | `SubscribeDNSQueries` | Подписка на поток DNS-запросов |
 | `GetChains` | Состояние каждого outbound'а `chain`: позиции, разрешённый узел, звено (состояние, соединения, MTU, что снято/переписано), счётчики — см. [CHAIN](../015-CHAIN/FEATURE.md) |
 | `SetEndpointEnabled` | Ручное включение и выключение WG/AWG- и Tailscale-узла; в ответе состояние узла после вызова — см. [ENERGY](../008-ENERGY/FEATURE.md). Выключенный Tailscale-узел уходит из tailnet с сохранением личности, дайлы через него сразу отвергаются; reload поднимает его включённым ([149](../../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md)) |
 | `TailscaleLogin` | Вход Tailscale-узла с новым auth key (пустой ключ — интерактивный вход с AuthURL в статусе) без перезапуска ядра. Залогиненный или выключенный узел — отказ; отвергнутый ключ виден в состоянии бэкенда и предупреждениях статуса, как при старте ([149](../../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md)) |
-| `StartConnectionTest` | Активная проверка соединения **от имени источника** (пакет, процесс, адрес устройства, inbound) через весь пайплайн ядра: DNS приложения → правило → группа → узел → его detour'ы → туннель → HTTP. Поток стадий с вложенностью (резолв адреса узла — потомок dial узла, DNS-сервер этого резолва — потомок резолва), итог с корневой причиной и выводами кодами. Глубина выбирается: только DNS, до выбора маршрута без соединений, до поднятого туннеля, до HTTP-ответа. Через роутер или напрямую через узел ([139](../../TASKS/139-CONNECTION_TEST/SPEC.md)) |
+| `ClearDNSCache` | Очистка DNS-кэша запущенного ядра без Clash API: то же, что `/cache/dns/flush`; FakeIP не трогает. libbox `ClearDNSCache()`, CLI `sing-box api dns clear-cache` ([SPEC 172](../../TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.md)) |
+| `StartConnectionTest` | Активная проверка соединения **от имени источника** (пакет, процесс, адрес устройства, inbound) через весь пайплайн ядра: DNS приложения → правило → группа → узел → его detour'ы → туннель → HTTP. Поток стадий с вложенностью (резолв адреса узла — потомок dial узла, DNS-сервер этого резолва — потомок резолва), итог с корневой причиной и выводами кодами. Глубина выбирается: только DNS, до выбора маршрута без соединений, до поднятого туннеля, до HTTP-ответа. Через роутер или напрямую через узел. В итоге — статус, тело и заголовки того же ответа; по редиректу не идёт ([139](../../TASKS/139-CONNECTION_TEST/SPEC.md)) Апстримный `StartSTUNTest` с пустым тегом идёт тем же путём через роутер и отдаёт те же стадии (SPEC 139 §3.5). |
 
 ### Поля пира WG/AWG (`GetWireGuardStatus`)
 
@@ -145,6 +146,12 @@ DNS-запросы — и управлять им. Штатный канал д�
   расход, на спящих WG — пробуждение). Вызывается только по явному
   действию пользователя; фоновые периодические обходы узлов пробником
   запрещены на стороне клиента.
+- **Счётчик правила — факт совпадения, не вывод.** Правило считается, когда совпало при
+  маршрутизации соединения или DNS-запроса, включая нетерминальные действия (`sniff`,
+  `resolve`). Поток, решённый ранним матчингом TUN, засчитывается один раз решающему
+  правилу. Проверка соединения счётчики не трогает. Счёт начинается заново с каждым стартом
+  ядра, включая перезагрузку конфига. Мёртвое и перекрытое правило ядро не различает —
+  оба дают ноль, вывод делает приложение.
 - **Цепочка проксирования и её хвост разделены** намеренно — приложение
   собирает отображение само.
 - **Проверка соединения идёт боевым путём.** Через роутер она входит
@@ -204,12 +211,16 @@ DNS-запросы — и управлять им. Штатный канал д�
 | [038 — GOMOBILE_STRING_RETURN_FRAME_KILL](../../TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md) | Форма возврата снапшота: голая строка через мост убивала ядро на Android | C |
 | [058 — GET_URL_VIA_OUTBOUND](../../TASKS/058-GET_URL_VIA_OUTBOUND/SPEC.md) | HTTP-пробник узла: GET через тег с возвратом тела ответа | D |
 | [099 — GETURL_NAIVE_NIL_REMOTEADDR_PANIC](../../TASKS/099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.md) | Пробник ронял процесс на naive-узле: conn cronet-go без адреса, `RemoteAddr().String()` на nil | I |
-| [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/SPEC.md) | `GetWireGuardStatus(tag)`: состояние устройства и каждого пира WG/AWG; CLI `api peers`; сценарии — [CONSUMERS.md](../../TASKS/114-WG_PEER_STATUS/CONSUMERS.md) | I |
-| [145 — WG_PEER_SESSION_STATUS](../../TASKS/145-WG_PEER_SESSION_STATUS/SPEC.md) | Статус пира WG/AWG по сессиям: после включения, пробуждения или паузы сети хендшейк прошлой сессии не отдаётся; `sessionRxBytes`/`sessionTxBytes` рядом с итогом устройства | I |
+| [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/SPEC.md) | Сводная задача (2026-12-08): статус WG/AWG-пиров и сессии пира; строки 114 и 145 ниже — её записи в HISTORY.md | D |
+| [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114) | `GetWireGuardStatus(tag)`: состояние устройства и каждого пира WG/AWG; CLI `api peers`; сценарии — [CONSUMERS.md](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114-consumers) | I |
+| [145 — WG_PEER_SESSION_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-145) | Статус пира WG/AWG по сессиям: после включения, пробуждения или паузы сети хендшейк прошлой сессии не отдаётся; `sessionRxBytes`/`sessionTxBytes` рядом с итогом устройства | I |
 | [148 — OOM_KILLER_RUNTIME_MEMORY](../../TASKS/148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md) | Лимит oom-killer по памяти Go-рантайма (режим `runtime_limit` по флагу `SetupOptions`), память рантайма в `Status` рядом с RSS; закрывает [#62](https://github.com/Leadaxe/sing-box-lx/issues/62) | D |
 | [115 — TAILSCALE_PEER_PATH_STATUS](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.md) | `GetTailscaleStatus(tag)`: путь к каждому пиру Tailscale (direct / peer relay / DERP), хендшейк, `health`; CLI `api tailscale peers`; сценарии — [CONSUMERS.md](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/CONSUMERS.md) | I |
 | [149 — TAILSCALE_LOGIN_TOGGLE](../../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) | `TailscaleLogin(tag, authKey)` без перезапуска ядра и выключение/включение Tailscale-узла через `SetEndpointEnabled`: `WantRunning`, отказ дайлов, не сохраняется; ключ `disable_taildrop` и `senderID` у полученного файла Taildrop (§4) | D (§4 — I) |
+| [172 — CLEAR_DNS_CACHE_RPC](../../TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.md) | `ClearDNSCache`: очистка DNS-кэша вызовом gRPC для ядра без `clash_api` (лаунчер в режиме демона) | I — в `lx`, ждёт релиза |
+| [174 — RULE_SET_INSPECT](../../TASKS/174-RULE_SET_INSPECT/SPEC.md) | libbox `InspectRuleSet`: сводка набора правил для окна просмотра в L×Box — счётчики, дерево с обрезанными списками, вердикт «плоский или составной»; память не выше обычной загрузки набора |
 | [139 — CONNECTION_TEST](../../TASKS/139-CONNECTION_TEST/SPEC.md) | `StartConnectionTest`: активная проверка соединения через весь пайплайн от имени источника, поток стадий с вложенностью, корневая причина; релиз 1 — стадии, корень, глубины; релиз 2 — все выводы §6 с уровнями, `fresh` на вложенных уровнях DNS (кэш и пул), вердикт REALITY, `wake`/`wg_handshake`, `quic`/`auth` MASQUE и TrustTunnel, `reuse=uncontrolled`, состояние fakeip; восстановленный шаг не становится корнем | I |
+| [167 — RULE_MATCH_COUNTERS](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md) | Счётчики срабатываний route- и DNS-правил и финала в `GetRules`: индекс в своём списке конфига, число совпадений с момента старта ядра, трафик по правилу маршрутизации | I |
 
 ## Особенности сопровождения
 

@@ -458,7 +458,7 @@ func Run(options Options) (*Result, error) {
 		return nil, E.Cause(err, "binding request")
 	}
 
-	rto = max(minRTO, 3*latency)
+	rto = clampRTOLx(latency) // lx: SPEC 170 — upper bound of the RTO
 
 	externalAddr, ok := resp.externalAddr()
 	if !ok {
@@ -501,9 +501,11 @@ func Run(options Options) (*Result, error) {
 		LatencyMs:    result.LatencyMs,
 	})
 
+	warmLatency := latency // lx: SPEC 170 — the mapping tests run on a warm path
 	result.NATMapping = detectNATMapping(
-		packetConn, serverSocksaddr.Port, externalAddr, otherAddr, rto,
+		packetConn, serverSocksaddr.Port, externalAddr, otherAddr, rto, &warmLatency,
 	)
+	rto = clampRTOLx(warmLatency) // lx: SPEC 170 — the filtering tests wait by the warm latency
 
 	reportProgress(Progress{
 		Phase:        PhaseNATMapping,
@@ -545,14 +547,16 @@ func detectNATMapping(
 	externalAddr netip.AddrPort,
 	otherAddr netip.AddrPort,
 	rto time.Duration,
+	warmLatency *time.Duration, // lx: SPEC 170
 ) NATMapping {
 	// Mapping Test II: Send to other_ip:server_port
 	testIIAddr := M.SocksaddrFrom(otherAddr.Addr(), serverPort)
 	txID2 := newTransactionID()
-	resp2, _, err := roundTrip(conn, testIIAddr, txID2, nil, rto)
+	resp2, latency2, err := roundTrip(conn, testIIAddr, txID2, nil, rto)
 	if err != nil {
 		return NATMappingUnknown
 	}
+	*warmLatency = min(*warmLatency, latency2) // lx: SPEC 170
 
 	externalAddr2, ok := resp2.externalAddr()
 	if !ok {
@@ -566,10 +570,11 @@ func detectNATMapping(
 	// Mapping Test III: Send to other_ip:other_port
 	testIIIAddr := M.SocksaddrFromNetIP(otherAddr)
 	txID3 := newTransactionID()
-	resp3, _, err := roundTrip(conn, testIIIAddr, txID3, nil, rto)
+	resp3, latency3, err := roundTrip(conn, testIIIAddr, txID3, nil, rto)
 	if err != nil {
 		return NATMappingUnknown
 	}
+	*warmLatency = min(*warmLatency, latency3) // lx: SPEC 170
 
 	externalAddr3, ok := resp3.externalAddr()
 	if !ok {

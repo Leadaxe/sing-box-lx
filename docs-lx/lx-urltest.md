@@ -2,13 +2,15 @@
 
 > RU: [lx-urltest.ru.md](lx-urltest.ru.md) · Feature: [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md)
 
-Upstream `urltest` always selects the lowest-delay node. sing-box-lx adds two more modes:
+Upstream `urltest` always selects the lowest-delay node. sing-box-lx adds a way to hold one node,
+a pool that spreads connections and a reserve in list order:
 
 | `mode` | Selection | Switches | Checked each `interval` |
 |---|---|---|---|
-| `least_test` (default) | the fastest node | when another one is faster by `tolerance` or a connection through the current one fails to open | every node |
-| `round_robin` | a pool of live nodes | connections are spread over the pool | only the pool |
-| `failover` | the fastest node at selection time | only when the current one fails or gets twice as slow as the others; the next one is again the fastest | only the current node |
+| `fastest` (default) | the fastest good node | at the end of a check, to a node faster by more than `tolerance`; at once, away from a node that died or collected penalties | every node, the selected one first |
+| `fastest` with `tolerance: false` | the fastest good node at selection time | only when the current one dies or collects penalties; the next one is again the fastest | only the current node |
+| `balancer` | a pool of live nodes | connections are spread over the pool | only the pool |
+| `failover` | the first live node in the `outbounds` order | down the list when the current one fails, back up when a node above it comes back | the current node and every node above it |
 
 The `url`, `interval`, `idle_timeout` and `interrupt_exist_connections` fields work as upstream.
 Pick a probe `url` that the nodes do not block: as upstream, the group treats a node that does not
@@ -19,15 +21,21 @@ The `mode` and `balancer` fields work in every build; the pool state for a UI (`
 ## Table of contents
 
 - [1. Common fields](#1-common-fields)
-- [2. least_test — fastest node](#2-least_test--fastest-node)
-- [3. round_robin — pool with stickiness](#3-round_robin--pool-with-stickiness)
+- [2. fastest — fastest node](#2-fastest--fastest-node)
+  - [Connection errors and penalties](#connection-errors-and-penalties)
+  - [How a check moves the selection](#how-a-check-moves-the-selection)
+  - [Holding a node: `tolerance: false`](#holding-a-node-tolerance-false)
+  - [Limits of `fastest`](#limits-of-fastest)
+- [3. balancer — pool with stickiness](#3-balancer--pool-with-stickiness)
   - [`balancer` fields](#balancer-fields)
   - [Slot-hash binding](#slot-hash-binding)
   - [Pool self-heal](#pool-self-heal)
-  - [Example — urltest with round_robin](#example--urltest-with-round_robin)
-- [4. failover — hold until it fails](#4-failover--hold-until-it-fails)
-  - [Example — urltest with failover](#example--urltest-with-failover)
-- [5. Choosing a mode](#5-choosing-a-mode)
+  - [Example — urltest with balancer](#example--urltest-with-balancer)
+- [4. failover — first live node in list order](#4-failover--first-live-node-in-list-order)
+  - [Example — two main nodes and a reserve](#example--two-main-nodes-and-a-reserve)
+- [5. How a group checks its nodes](#5-how-a-group-checks-its-nodes)
+- [6. Choosing a mode](#6-choosing-a-mode)
+- [7. Former names and migration](#7-former-names-and-migration)
 
 ---
 
@@ -35,25 +43,180 @@ The `mode` and `balancer` fields work in every build; the pool state for a UI (`
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `mode` | string | `least_test` | `least_test` — the fastest node, as upstream; `round_robin` — a pool; `failover` — hold the working node until it fails. `least_connection` is a load error: `round_robin` already spreads connections evenly |
-| `balancer` | object | — | `round_robin` parameters; with another `mode` it is a startup error. The fields are in [§3](#3-round_robin--pool-with-stickiness) |
+| `mode` | string | `fastest` | `fastest` — the fastest node, as upstream; `balancer` — a pool; `failover` — the first live node in list order. The former names `least_test` and `round_robin` are accepted with a startup warning ([§7](#7-former-names-and-migration)). `least_connection` is a load error: `balancer` already spreads connections evenly |
+| `tolerance` | int (ms) or `false` | `50` | in `fastest`: a number is the switch threshold in ms, omitted or `0` — `50`; `false` — never switch by speed, hold the node until it fails ([§2](#holding-a-node-tolerance-false)). `true` is a startup error. Outside `fastest` the key is not used, and a startup warning says so (in `balancer` — see [§3](#3-balancer--pool-with-stickiness)) |
+| `balancer` | object | — | `balancer` parameters; only with `mode: balancer`, with another `mode` it is a startup error. The fields are in [§3](#3-balancer--pool-with-stickiness) |
 
-## 2. least_test — fastest node
+## 2. fastest — fastest node
 
-Every `interval` the group checks every node and moves to another one as soon as it is faster
-than the current one by more than `tolerance` ms (default `50`). Upstream and a group without
-`mode` work the same way.
+Every `interval` the group checks every node, the selected one first. At the end of the check it
+moves to another node if that node is faster than the current one by more than `tolerance` ms
+(default `50`). Upstream and a group without `mode` pick by speed the same way.
 
-The fork adds a reaction to failures. If a connection through a node fails with a "path is
-dead" error — a timeout, an unreachable host, a refused connection to a proxy node — the node
-gets a penalty, and the connection opens once through the best of the other nodes. If that
-works, the group moves to that node, and open connections stay where they are. The penalty is
-lifted when the node answers again. For `direct` and tunnels (WireGuard, AWG, Tailscale) a
-refused connection counts as the site's answer and gives no penalty.
+The fork adds a reaction to connection errors, in `fastest` with `tolerance: false` too. It keeps
+three things apart:
 
-## 3. round_robin — pool with stickiness
+| Term | What it means | What it changes |
+|---|---|---|
+| dead | the node did not answer a check | the node's delay record is erased; it cannot be selected until it answers again |
+| penalty | a connection through the node failed to open, and through another node it opened | the node is alive; from 3 penalties it is *bad* and ranks below the good nodes |
+| complaint | a request to check a node out of turn | nothing by itself; the check decides |
 
-`round_robin` spreads connections over a pool of several live nodes. Each `interval` only the
+Only a check makes a node dead. A connection error never erases a delay record.
+
+### Connection errors and penalties
+
+A TCP or UDP connection that fails to open through a node, for any reason except the client
+leaving:
+
+- does not erase the node's delay record and does not change the selection by itself;
+- is opened once more through another node: the best of the other nodes that have a delay record
+  and support the network. With no such node there is no second attempt;
+- if it opens there, the application works through the second node, and the first node gets a
+  penalty. The selection does not move to the second node;
+- if it fails there too, nobody gets a penalty, and the application gets the first error: the
+  cause is most likely the site or the local network;
+- in every case the first node gets a complaint: it is checked out of turn, at most once every
+  15 s (after a UDP error, at most once a minute). If it does not answer, its record is erased and
+  the group selects again; if it answers, the penalty stays. After a double failure both nodes are
+  checked, so a dead node with an old record loses it and stops being a candidate for second
+  attempts.
+
+The second attempt names the culprit. The kind of error and the type of the node (a proxy,
+`direct`, WireGuard) play no part.
+
+Penalties:
+
+- A node with 3 or more penalties is bad. The group selects the fastest good node. A bad node is
+  selected only when no good node with a record is left: then the one with the fewest penalties,
+  the faster one on a tie.
+- When the selected node becomes bad, the selection of that network leaves it at once. Open
+  connections stay: the node is alive, and the rest of the traffic through it works. The node
+  comes back by the usual choice at the end of a check, once its penalties have gone down.
+- A penalty adds 1, up to 12. For every full `interval` since the node's last penalty the count
+  halves, rounded down: 12 → 6 → 3 → 1 → 0. A node with 3 penalties stays bad for one `interval`,
+  with 12 for three.
+- A check answer and connections that open do not lower the count: they show that the node is
+  alive, not that it works well.
+- Every count of the group goes to zero on a manual re-check of the group or its parent (UI, CLI,
+  Clash API), on a network change, on a core restart or config reload, and when every node with a
+  record is bad. In the last case the group also runs a forced check, at most once every
+  2 minutes.
+- Each group keeps its own counts: a node in two groups has a count in each.
+
+A delay test through the group (a parent group's check, a delay test from an app) gets no second
+attempt and gives no penalties. The connection test gets a second attempt, but gives no penalties
+or complaints and does not change the selection.
+
+### How a check moves the selection
+
+- The selected nodes are checked first: the TCP one and, if it differs, the UDP one. The other
+  nodes follow in list order, 10 probes at a time.
+- While the selected node has a delay record and is good, the selection does not change during the
+  check. At the end of the check the group selects the fastest good node, with `tolerance`.
+- **Urgent switch.** If the selected node has no record — its check failed, its record was erased
+  earlier, or nothing is selected yet after start — the group does not wait for the end of the
+  check. It moves at once to the fastest node that has already answered in this check, good nodes
+  before bad ones; if nobody has answered yet, to the first node that answers. A node with a fresh
+  record that a scheduled check skips counts as answered.
+- From the first urgent switch on, the answers of the check go to the delay records as they come,
+  not in one batch at the end.
+- An urgent switch is an ordinary change of the selection: open connections are closed or kept by
+  `interrupt_exist_connections`, at startup too (until then traffic goes through the first node of
+  the list).
+- A manual re-check that comes during a running check joins it ([§5](#5-how-a-group-checks-its-nodes)).
+  By then the urgent switch has already happened; the request gets its result at the end of the
+  check.
+
+How long the selection stays on a dead node does not depend on the size of the group. Counted from
+the start of the check, it leaves at once if the node refuses, after the 15-second probe timeout if
+it is silent, and at startup as soon as the first node answers. The whole check takes longer the more
+nodes there are: probes go 10 at a time.
+
+The status of a group in the daemon API carries the penalties of each node, the check state and the
+group settings ([lxd-grpc-api.md](lxd-grpc-api.md#message-field-reference)).
+
+### Holding a node: `tolerance: false`
+
+With `tolerance: false` a `fastest` group never switches by speed. It takes the fastest node and
+stays on it while it answers and is good: a stable choice and one probe per `interval` instead of
+checking every node.
+
+**Selection.** The fastest live good node at the moment of choice; the order of the `outbounds`
+list does not matter. Before the first check result it is the first node of the list. TCP and UDP
+are held separately, as upstream; usually it is one node.
+
+**Hold.** While the node answers and is good, the group stays on it, even if another one becomes
+faster and even if the current one answers slowly. There is no return to the former best node.
+Each `interval` only the held node is checked.
+
+**Leaving the node.** Two cases:
+
+- the node does not answer a probe → the same check tests the other nodes. The group moves at once
+  by the urgent switch, and at the end of the check to the fastest live good node;
+- the node becomes bad → the selection moves at once to the fastest good node by its record, and
+  open connections stay. The records of the other nodes can be older than `interval`, so the new
+  held node is checked at once; if it does not answer, as in the first case.
+
+Connection errors, second attempts and penalties work as in
+[Connection errors and penalties](#connection-errors-and-penalties). After a move the group holds
+the new node.
+
+**Forced check.** A group test from the UI, CLI (`sing-box api group urltest <tag>`) or Clash API,
+and the check after a network change, test every node, the held one first, with the urgent switch,
+and pick the fastest. This is the only way back to the fastest node while the current one is alive
+and good.
+
+The UI shows the delays of the other nodes as of the last check of every node.
+
+```json
+{
+  "type": "urltest",
+  "tag": "auto",
+  "outbounds": ["proxy-a", "proxy-b", "proxy-c", "proxy-d", "proxy-e"],
+  "url": "https://www.gstatic.com/generate_204",
+  "interval": "15m",
+  "mode": "fastest",
+  "tolerance": false
+}
+```
+
+When to pick it: holding one working node matters more than always being on the fastest one —
+mobile profiles, for example. How many probes this saves is in [lx-energy.md §6](lx-energy.md#6-urltest-probes-wake-sleepers-so-five-mechanisms-bound-them).
+
+### Limits of `fastest`
+
+These hold with a number in `tolerance` and with `false`.
+
+- **A dead node that stays silent, with little traffic.** Three or more connections through it move
+  the selection by penalties when their timeouts run out, in 15 s. One or two connections do
+  not: the selection leaves with the complaint check, up to 30 s after the first connection.
+- **A site that does not open only through the selected node.** Each such connection waits for its
+  own error, up to 15 s, and goes to the second attempt, until the node has 3 penalties. One
+  `interval` later it has 1 penalty and can come back, and two new errors move the selection away
+  again: two delayed connections per `interval`.
+- **A burst of connections to one site gives as many penalties as it has connections.** A page
+  with six connections to a host unreachable through the node makes the node bad in a second, for
+  two `interval`s; twelve connections, for three. Penalties are not counted per destination.
+- **Up to two connection drops per check and network.** The urgent switch picks the first node that
+  answered, not the best one, and the final choice at the end of the check can move away from it.
+  Both follow `interrupt_exist_connections`.
+- **The local network is down.** Connections fail through every node, so nobody gets penalties.
+  Complaint checks take selected nodes off one by one, one every 15 s, until a network change or a
+  scheduled check.
+- **Nested groups multiply attempts.** Each group has its own second attempt: a connection through
+  a `fastest` parent whose member is a `fastest` group can be opened up to four times.
+- **A penalty belongs to the node the member resolves to.** A member group that changed its
+  selection does not carry the penalties of its former node.
+- **A failure after the connection has opened is not seen.** A site that closes the stream without
+  data gives no second attempt and no penalty.
+- **A node whose TCP works and UDP does not is not detected**: the check is TCP only.
+
+Every rule and constant is in [ALGORITHM.md §5.1–§5.2 and §7](../SPECS/TASKS/019-URLTEST/ALGORITHM.md#51-fastest).
+
+## 3. balancer — pool with stickiness
+
+`balancer` spreads connections over a pool of several live nodes. Each `interval` only the
 pool is checked, not every node, so the mode suits lists of hundreds of nodes. A node is picked
 once per connection; a UDP/QUIC session stays on its node. The upstream `tolerance` field does
 not apply here; `pool_tolerance` takes its place. If `tolerance` is set and `pool_tolerance` is
@@ -78,10 +241,12 @@ slot is filled again; without the binding the rotation runs over the live nodes.
 node is skipped the same way. A failed connection starts
 the [self-heal](#pool-self-heal).
 
-A node is live or dead by the shared history of its checks. So a manual delay test with a short
-timeout that does not complete (Clash API `/proxies/{name}/delay`, `URLTestOutbound`) and a
-failed connection of a `least_test` group through the same node also take it out of rotation
-until the next pool check (at most `interval` plus the probe time).
+A node is live or dead by its delay record, which every group of the core shares. So a failed
+check of the node in another group, and a manual delay test of one node in the Clash API
+(`/proxies/{name}/delay`) with a short timeout that does not complete, also take it out of
+rotation until the next pool check (at most `interval` plus the probe time). A connection error in
+a `fastest` group does not erase the record ([§2](#connection-errors-and-penalties)). The daemon's
+`URLTestOutbound` neither writes nor erases the record ([§5](#5-how-a-group-checks-its-nodes)).
 
 ### Slot-hash binding
 
@@ -103,7 +268,7 @@ The pool recovers from a node failure without waiting for `interval`.
 The scheduled check walks the nodes once per `interval`, and on a large list that is a long
 process: two checks are often 10–15 minutes apart. That is too rare for live traffic: a node that
 dies right after a check would keep its share of new connections until the next one. So a
-`round_robin` group has recovery mechanisms driven by the connections themselves. A failed node
+`balancer` group has recovery mechanisms driven by the connections themselves. A failed node
 does not drop connections: one that does not open through the dead node opens through the next
 one, and the node is replaced with a live one without waiting for the check. A site closed to one
 node moves to another node of the pool, while the rest of the traffic stays on its nodes by
@@ -126,7 +291,7 @@ network change) brings it back to 15 s, and a connection opened during a long pa
 extra check. The whole core runs at most 16 self-heal probes at once, and a node with the same
 probe URL is checked with one probe for all groups.
 
-If `round_robin` groups are nested (one is a node's `detour` or a member of another), only the
+If `balancer` groups are nested (one is a node's `detour` or a member of another), only the
 outer group retries a connection, so retries do not multiply.
 
 There is nothing to configure: the behaviour is always on, with no config keys.
@@ -151,8 +316,11 @@ Where it shows:
 
 Limits:
 
-- Only `mode: round_robin` recovers this way. `least_test` and `failover` keep their penalty and
-  fallback dial on "path is dead" errors ([§2](#2-least_test--fastest-node)).
+- Only `mode: balancer` recovers this way. `fastest`, with `tolerance: false` too, gives a
+  connection that failed to open a second attempt and the node a penalty
+  ([§2](#connection-errors-and-penalties)); in
+  `failover` a TCP connection that failed to open is retried once through another node and starts
+  a check of the current node, and the selection stays ([§4](#4-failover--first-live-node-in-list-order)).
 - The first request to a destination closed to a node without an explicit refusal can fail.
   Through VLESS, Trojan, VMess and Shadowsocks such a failure shows only after the connection has
   opened, so the group does not retry it; the application does, and the destination moves to
@@ -173,7 +341,7 @@ Limits:
   a live node once. It comes back by itself at the next replacement or check.
 - Each connection costs a little extra work when it opens. Download and upload speed stay at the
   level of a build without self-heal; the difference shows only in a synthetic run of thousands
-  of very short connections in a row ([measurements](../SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/IMPLEMENTATION_REPORT.md)).
+  of very short connections in a row ([measurements](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138-implementation-report)).
 
 `sing-box api group pool <tag>` (a build with `with_lx_command`) shows the state: a slot table
 with `STATE` (`live`/`dead`/`quarantined`), `CONNECTIONS` and `FAILURES`, plus the moved keys, the
@@ -191,10 +359,10 @@ The daemon's `GetPool` carries the same: per slot `quarantined`, `connections` a
 `confirmedFailures`, per group `shiftedKeys`, `markedKeys`, `frozen` and `frozenSeconds`. In
 libbox the group fields come with `GetPoolState` ([§8](lx-observability.md)).
 The connection list shows the node each connection went through, including a retry. The full
-rules are in [SPEC 138](../SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/SPEC.md), the exact
-definitions and constants in [ALGORITHM.md](../SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/ALGORITHM.md).
+rules are in [SPEC 138](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138), the exact
+definitions and constants in [ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.md).
 
-### Example — urltest with round_robin
+### Example — urltest with balancer
 
 ```jsonc
 {
@@ -202,7 +370,7 @@ definitions and constants in [ALGORITHM.md](../SPECS/TASKS/138-URLTEST_RR_SKIP_D
   "tag": "auto",
   "outbounds": ["proxy-a", "proxy-b", "proxy-c", "proxy-d", "proxy-e"],
   "interval": "15m",
-  "mode": "round_robin",
+  "mode": "balancer",
   "balancer": {
     "pool": 3,
     "pool_tolerance": 0,
@@ -220,63 +388,180 @@ real multi-node pool. Per-domain uniformity on the device is 0.95+.
 📖 [Field reference](../docs/configuration/outbound/urltest.md): every field and the binding key
 components.
 
-## 4. failover — hold until it fails
+## 4. failover — first live node in list order
 
-**Selection.** The group takes the fastest node at the moment of choice, without `tolerance`;
-the order of the `outbounds` list does not matter.
+`failover` is for a reserve: traffic goes through the main nodes, and a spare node (a paid one,
+for example) carries traffic only while every node above it is silent. The group comes back up as
+soon as a node above answers again. The order of `outbounds` is the order of preference.
 
-**Hold.** While the node works the group stays on it, even if another one becomes faster. Each
-`interval` only that node is checked: one probe instead of checking every node.
+**Selection.** The first live node from the top of the list works, one node for TCP and UDP.
+Before the first check ends it is the first node of the list. Speed plays no part.
 
-**Degradation.** If the node answers more than 2× slower than the fastest other node of the same
-network (by its last known delay), it is checked once more at once. If it is still more than 2×
-slower, the group checks every node and moves to the fastest only if that node is more than
-1.5× faster; otherwise it stays: the network got slower, not the node. No config key.
+**What is checked.** Each `interval` the group checks the current node and every node above it,
+at once. Nodes below the current one are not checked while it answers; the exceptions are the
+search for a replacement and the connection retry below.
 
-**Failure.** Two kinds:
+**The current node is waited for until its check ends.** If it answers, it stays, however long the
+answer took. It is dead only when its check ends with a refusal or the 15-second probe timeout runs
+out.
 
-- the node does not answer a probe → the group checks every node and moves to the fastest live
-  one;
-- a connection through the node fails with a "path is dead" error → a penalty and one fallback
-  connection, as in [least_test](#2-least_test--fastest-node); the group moves to the fallback
-  node, and open connections stay where they are.
+**A replacement is searched for while the current node is silent.** After 5 seconds of silence the
+group checks the next node in the list, then one more node below every second; the checks already
+started go on. A node that answers stops the descent: nobody below it is checked. If the current
+node refused at once (a refused connection), the search starts at once, and a node that refuses
+makes the next one start without waiting. A group runs one such search at a time.
 
-After the move the group holds the new node.
+**Choice.** When the current node is found dead, the group moves to the topmost node that answered,
+above the former current one or below it. A silent node above the one that answered keeps its
+priority for 5 seconds from the start of its check: until then the group waits for its answer.
+Checks that have not ended by then are cancelled and record nothing: the node becomes neither live
+nor dead. If nobody answered, the group goes back to the first node of the list.
 
-**Manual test.** A group test from the UI, CLI (`sing-box api group urltest <tag>`) or Clash API
-checks every node and picks the fastest. This is the only way back to the fastest node while the
-current one is alive.
+**Back up.** A node above the current one answered: 2 seconds later it is checked again. If it
+answered both times, the group moves to it at once; if several nodes answered both times, to the
+topmost of them. A single answer changes nothing.
 
-**What does not apply.** `tolerance` is ignored, and a startup warning says so. `balancer` is a
+**Forced check.** A group test from the UI, CLI (`sing-box api group urltest <tag>`) or Clash API,
+and the check after a network change, go in the same order from the top and stop at the first live
+node. The nodes below it are not touched.
+
+**Connection errors.** An error opening a connection through the current node does not change the
+selection and does not erase the node's delay record. It starts a check of the current node: after
+a TCP error at most once every 15 seconds, after a UDP error at most once a minute
+([§5](#5-how-a-group-checks-its-nodes)); only the check changes the selection. A TCP connection
+that failed to open for any reason except the client leaving is opened once more through another
+node: through the replacement the search has already found, otherwise through the next node in
+the list. If that fails too, the application gets the first error. UDP is not retried. The
+penalties of [§2](#connection-errors-and-penalties) do not apply in this mode: the order of the list
+is the user's, and a node does not drop for errors.
+
+**UDP.** UDP goes through the current node. While the current node does not support UDP by its
+type, UDP through the group does not work: the router refuses the flow, as upstream, with an
+`ERROR` line `UDP is not supported by outbound: <tag>`, and the group does not switch because of
+it. At startup a `WARN` line names the nodes of the group that do not support UDP.
+
+**Switching.** Whether old connections are closed when the group switches is decided by
+`interrupt_exist_connections`.
+
+**What does not apply.** `tolerance` is not used, and a startup warning says so. `balancer` is a
 startup error.
 
-The UI shows delays of the other nodes as of the last check of every node.
+How long a switch takes:
 
-### Example — urltest with failover
+- nodes that answer with a refusal are passed in a fraction of a second;
+- the group leaves a silent current node after its 15-second timeout, and by then the search has
+  found the replacement, however many silent nodes stand between them: with three silent nodes and
+  a live fourth one, about 15 s;
+- if the current node refused at once and `n` nodes below it are silent in a row, about
+  5 + n − 1 seconds.
 
-```jsonc
+The way back up costs 2 s and one more probe of the nodes that answered.
+
+### Example — two main nodes and a reserve
+
+```json
 {
   "type": "urltest",
   "tag": "auto",
-  "outbounds": ["proxy-a", "proxy-b", "proxy-c", "proxy-d", "proxy-e"],
+  "outbounds": ["main-a", "main-b", "reserve"],
   "url": "https://www.gstatic.com/generate_204",
-  "interval": "15m",
+  "interval": "3m",
   "mode": "failover"
-  // no tolerance: there are no speed-based switches (a non-zero value logs a warning)
-  // no balancer: with failover it is a startup error
 }
 ```
 
-When to pick it: holding one working node matters more than always being on the fastest one —
-mobile profiles, for example. How many probes this saves is in [lx-energy.md §6](lx-energy.md#6-urltest-probes-wake-sleepers-so-five-mechanisms-bound-them).
+- Normally `main-a` works. Each `interval` only `main-a` is checked; while it answers and
+  connections through it open, `main-b` and `reserve` get neither traffic nor probes.
+- The `main-a` server stops and refuses connections. A connection that hit the refusal opens once
+  more through `main-b`, and the error starts a check of `main-a`. It refuses, the search checks
+  `main-b` at once, `main-b` answers, and traffic goes through `main-b`. From now on each
+  `interval` checks `main-b` and `main-a`, but not `reserve`.
+- The `main-b` host goes silent. The group waits for its check up to 15 s; from the 5th second it
+  checks `reserve`, which answers. When the check of `main-b` times out, the group moves to
+  `reserve`. Each `interval` now checks all three nodes.
+- `main-a` comes back: it answers a check, answers again 2 s later, and the group returns to
+  `main-a`. If only `main-b` came back, the group would return to `main-b` the same way.
+- A site that does not open through `main-a` alone opens through the retry via `main-b`; the check
+  of `main-a` answers, and the rest of the traffic stays on `main-a`.
 
-## 5. Choosing a mode
+Limits:
+
+- `failover` does not tell a dead node from an unreachable site. A node that answers probes but
+  breaks connections stays current: a complaint starts a probe, and the probe answers. Connections
+  that failed to open go through the retry via the next node; a site that is unreachable not at
+  opening but later (the stream closes without data) is neither seen nor retried by the group.
+- A silent current node is replaced only after its 15-second timeout. Until then the group stays on
+  it, and the retry saves connections: through the next node, and once the search has found a
+  replacement, through it.
+- Nodes below the current one get single connections and probes while it is alive: the retry sends
+  a failed connection to the next node, and a current node silent for over 5 seconds starts a check
+  of the next one. A reserve at the end of the list is touched only when every node above it is
+  silent or when the current node stands right before it.
+- A slow but live node on the way down can lose: a node that takes longer than 5 s to answer loses
+  its priority to a node below it that answered. The group returns to it by the usual way back up
+  if it answers twice on later checks.
+- Nodes below the current one can also get probes that do not come from this group: from another
+  group they also belong to, from the own timer of a nested group, from delay tests of an app.
+- A forced check does not refresh the delays of the nodes below the first live one; in the UI
+  their delays are as of their last check.
+
+## 5. How a group checks its nodes
+
+These rules hold in every mode.
+
+- **Scheduled check.** The group timer runs it each `interval`, and it checks only the nodes the
+  mode names (the table at the top).
+- **Forced check.** A group test from the UI, CLI or Clash API, a network change, the emergency run
+  of penalties. `fastest` and `balancer` check every member, `failover` goes from the top and
+  stops at the first live member.
+- **A member that is a group is checked with one request through it.** The parent does not go
+  inside a nested group: the nested `urltest` checks its own members by its own mode. The exception
+  is a forced check: a nested `urltest` group that the forced check reached runs its own forced
+  check; one it did not reach is left alone.
+- **A selector is never expanded.** A selector in the list gets one request through its active
+  item; the items that are not selected are not checked. A test of the selector itself from the
+  API checks all its items.
+- **Forced checks of one group merge into one.** A request that comes while such a check is running
+  joins it; one that comes less than 5 seconds after its end gets the ready result. There are no
+  exceptions: a re-test from an app follows the same rule.
+- **Only a TCP probe decides whether a node is alive.** An error opening UDP is a complaint: the
+  node's delay record is not erased, the error itself does not change the selection, and the node
+  gets an ordinary TCP check, at most once a minute per node; that check decides. In `fastest` the
+  connection also gets a second attempt through another node that supports UDP, and the node a
+  penalty if it opens there ([§2](#connection-errors-and-penalties)). A node that does not support UDP
+  by its type is not a complaint and gets no check: the router refuses the flow, as upstream, with
+  an `ERROR` line `UDP is not supported by outbound: <tag>`. `balancer` reacts to UDP by its own rules (the
+  [limits of the self-heal](#pool-self-heal)).
+- **UDP in `fastest`** has its own selection among the nodes that support UDP, and it can differ
+  from the TCP node; the daemon shows it in the group status as `selected_udp`
+  ([lxd-grpc-api.md](lxd-grpc-api.md)).
+- **A delay test from an app does not change liveness.** The daemon's `URLTestOutbound` neither
+  writes nor erases the delay record of the core: the delay comes only in the call's reply. A
+  single-node delay test in the Clash API is upstream code and still writes the record.
+
+A node whose TCP works and UDP does not is not detected in any mode: there is no UDP check.
+
+## 6. Choosing a mode
 
 | What matters more | Mode |
 |---|---|
-| fewest switches and one probe per `interval` | `failover` |
-| spreading load over several nodes | `round_robin` |
-| always the fastest node, at the cost of checking every node | `least_test` |
+| a reserve: the main nodes first, a spare one only while they are all down | `failover` |
+| fewest switches and one probe per `interval` | `fastest` with `tolerance: false` |
+| spreading load over several nodes | `balancer` |
+| always the fastest node, at the cost of checking every node | `fastest` |
 
-On energy: `least_test` wakes every node each `interval`, `round_robin` only the pool (with
-`pool_tolerance: 0`), `failover` one node; details in [lx-energy.md §6](lx-energy.md#6-urltest-probes-wake-sleepers-so-five-mechanisms-bound-them).
+On energy: `fastest` wakes every node each `interval`, `tolerance: false` one node, `balancer` only
+the pool (with `pool_tolerance: 0`), `failover` the current node and the nodes above it — one node
+while the first one is alive; details in [lx-energy.md §6](lx-energy.md#6-urltest-probes-wake-sleepers-so-five-mechanisms-bound-them).
+
+## 7. Former names and migration
+
+| Former config | Now |
+|---|---|
+| `mode: least_test` | `mode: fastest` or no `mode`; the former name is accepted with a startup warning |
+| `mode: round_robin` | `mode: balancer`; the former name is accepted with a startup warning |
+| `mode: failover` that held the fastest node until it failed | `mode: fastest` with `tolerance: false`. A config with `mode: failover` still starts, but now works by list order ([§4](#4-failover--first-live-node-in-list-order)) |
+
+The rule that moved a held node away when it answered twice as slow as the others is gone: a node
+that answers is alive. The rules are in [SPEC 168](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-168),
+the exact definitions and constants in [ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM.md).

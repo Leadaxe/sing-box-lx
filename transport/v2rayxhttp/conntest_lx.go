@@ -19,8 +19,9 @@ import (
 // the conn (the stream-one POST, the download GET of the split modes) often
 // arrives later — the dial does not wait for it (SPEC 002/077) — so the status
 // is added to the stage when it is known, and a late refusal (non-200, failed
-// round trip) is recorded as a failed `transport_response` child: it ends
-// before the read error reaches the stages above, so it is the root cause.
+// round trip) is recorded as a failed, unawaited `transport_response` child:
+// it ends before the read error reaches the stages above, so it is the root
+// cause, whether it was handled before or after the dial returned.
 type xhttpTrace struct {
 	ctx   context.Context // carries stage as the current stage
 	stage *lxtrace.Stage
@@ -83,6 +84,9 @@ func (t *xhttpTrace) response(response *http.Response, err error) {
 		return
 	}
 	_, child := lxtrace.Begin(t.ctx, "transport_response", "xhttp")
+	// the dial does not wait for the response: its refusal is never recovered
+	// by the transport stage's OK, even when handled before the dial returned
+	child.Unawaited()
 	if response != nil {
 		child.Attr("http_status", strconv.Itoa(response.StatusCode))
 	}

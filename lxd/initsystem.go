@@ -126,12 +126,23 @@ func readPid1Comm() string {
 	return string(content)
 }
 
+// releasePlatformOverride is set at link time (-X) by a release leg whose
+// asset name cannot be derived from goos/goarch: the legacy darwin/amd64
+// build is darwin/amd64 like the regular one, but its asset is
+// darwin-amd64-legacy-macos-10.13 (SPEC 004). Without it `lxd update` and a
+// client reading the platform card would fetch the regular archive, which
+// needs macOS 13.
+var releasePlatformOverride string
+
 // releasePlatform is the asset suffix lx-release.yml gives the build for
 // goos/goarch with the arch settings recorded in the binary (GOARM, GOMIPS,
 // GOMIPS64 from debug.BuildInfo). The naming lives in this repository next to
 // the workflow that defines it, so it is implemented here once instead of as
 // a table in every client.
 func releasePlatform(goos, goarch string, settings map[string]string) string {
+	if releasePlatformOverride != "" {
+		return releasePlatformOverride
+	}
 	switch goarch {
 	case "arm":
 		// GOARM is "7" or "7,softfloat"; the asset is linux-armv7.

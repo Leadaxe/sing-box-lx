@@ -4,7 +4,7 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
+
 	"errors"
 	"io"
 	"math/rand/v2"
@@ -23,6 +23,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing/common/buf"
 	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/sagernet/sing/common/json"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
@@ -40,6 +41,10 @@ const (
 	connectionTestDefaultTimeout = 15 * time.Second
 	connectionTestMaxTimeout     = 60 * time.Second
 	connectionTestConcurrency    = 4
+	// connectionTestFlushTimeout bounds the wait for the stage emitter before
+	// the trace is finished: it only has stages to send, unless the client
+	// stopped reading.
+	connectionTestFlushTimeout = 2 * time.Second
 
 	// connectionTestInboundType marks the test connection in the connection
 	// list (SPEC 139 §5.8). Rules match the inbound by tag, so the type is

@@ -101,3 +101,36 @@ release 2 is scoped from its field experience.
 
 - [x] DNS group fan: a `dns_member` stage per member asked (subject = tag), so its dial stages sit under it; a participant that ended after the winner answered is `SKIPPED` with `lost_race=<winner's dns_member>`; inside, `tls` and `dns` cut short by the cancelled request ctx are `SKIPPED` with `lost_race` (`Stage.EndRace`) — issue #59 reopened: losing DoT/DoH `tls` were FAILED, subtrees unlabeled
 - [x] CI: `dns/transport/group` added to the SPEC 139 step
+
+### Stage 13 — response headers (2026-11-29)
+
+- [x] `ConnectionTestResult.responseHeaders` / `headersTruncated` under the rules of SPEC 058 §2.4; not in stage attrs, the trace or the log
+- [x] libbox `Headers()` / `HeadersTruncated()`; CLI prints the headers under the `http:` line
+- [x] Unit test: a 302 is the answer with `Location` among the headers, nothing leaks into stages; live through WARP: `cdn-cgi/trace` 200 with `Server` and `Cf-Ray`, `http://google.com/` 301 with `Location`
+
+### Stage 14 — STUN test through the router (2026-12-01, §3.5)
+
+- [x] SPEC §3.5, criteria 13–16, HISTORY.md; the owner's decision: an empty tag of `StartSTUNTest` goes through the router
+- [x] Proto: lx fields 100–103 of `STUNTestProgress` (`stage`, `routed`, `rootCause`, `stagesTruncated`), regenerated
+- [x] Daemon: `started_service_stun_lx.go` (handler, probe trace, test slot, refusal as the error and the root cause), `packet_pipe_lx.go` (two-sided packet pipe), stub twin; one `// lx:` block in `StartSTUNTest`
+- [x] libbox: `StartSTUNTestWithStages`, `STUNTestStagesHandler`, `STUNTestStagesResult` (a failed test arrives in `OnResult` with `Error` and `RootCause`); upstream `StartSTUNTest` untouched
+- [x] CLI: `sing-box api stun` prints the stages
+- [x] `group` stage: the leaf of a nested group follows the network of the pick (criterion 15)
+- [x] No timeout of its own (safety cap 2 min); the wait for the dial's outcome after a STUN failure is at most 15 s
+- [x] Tests: criteria 13, 14, 16, busy, a failed first hop, the pipe (`-race`); criterion 15 at group level
+- [x] Released: `v1.14.6-lx.42-rc.1`, `v1.14.6-lx.42`
+- [x] Live: the owner's router through the launcher (`stun.rtc.yandex.net` went direct by the rule, stages shown); L×Box dev.171 on the emulator with rc.1 (the routed path equals the explicit node of the final, a rule moves STUN to direct, the stage tree matches the route, `reject` shows a failed `route`)
+- [ ] `sing-box api stun` stage output against a live daemon
+
+### Stage 15 — network quality test through the router (2026-12-01, §3.6)
+
+- [x] SPEC §3.6, criteria 17–21, HISTORY.md; owner's decisions: an empty tag of `StartNetworkQualityTest` goes through the router, no stages
+- [x] The owner's approval of the section (2026-12-01); the limit: one quality test through the router at a time
+- [x] Unfolding of a manual group on the `outboundTag` path (§4, criterion 22), a test
+- [x] Daemon: the lx file (a dialer through the router, every connection a probe, a test slot, the router's refusal reason in the connection error), the stub; one `// lx:` block in `StartNetworkQualityTest`
+- [x] `http3` with an empty tag — an explicit error
+- [x] Tests: criteria 17–20 and 22 (`-race`); HTTP/3 with a tag was not run (the path is upstream)
+- [x] Measurement on the NanoPi (criterion 21): speed within 3.4 %, RPM lower by 21–38 % (the way it is measured), figures in the report and the changelog
+- [ ] Release; the version goes to the AI PM
+- [ ] Open: the speed ceiling of the pipe on a channel faster than 100 Mbps; a comparable RPM through the router
+- [ ] Open: HTTP/3 through the router (a pipe with backpressure instead of dropping)

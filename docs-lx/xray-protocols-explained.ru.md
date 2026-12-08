@@ -230,7 +230,7 @@ Chrome от Firefox, а Go-программу — от любого браузе
    сегмент теряют, и рукопожатие никогда не завершается.
 
 > 🔀 **Только в sing-box-lx:** по-узловой ключ `tls.reality.key_share`
-> ([SPEC 089](../SPECS/TASKS/089-REALITY_KEY_SHARE_OPTION/SPEC.md)).
+> ([SPEC 089](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089)).
 > `classical` вырезает гибрид и возвращает односегментное приветствие.
 > `hybrid` требует гибрид и падает с понятной ошибкой на пресете, где его нет.
 > Пустое значение оставляет то, что несёт отпечаток. Зачем это нужно именно
@@ -574,7 +574,7 @@ ClientHello ──► сервер REALITY
 [Фича 017](../SPECS/FEATURES/017-REALITY/FEATURE.md) держит клиентскую
 сторону совместимой:
 
-- **Гибридный key share обязателен для Xray ≥ v26.9.8** ([SPEC 083](../SPECS/TASKS/083-REALITY_MLKEM_KEYSHARE/SPEC.md)).
+- **Гибридный key share обязателен для Xray ≥ v26.9.8** ([SPEC 083](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083)).
   Коммит `XTLS/REALITY@8cdf7bf` отвергает ClientHello без
   `X25519MLKEM768` перед `X25519`. Апстрим sing-box сам вырезал этот шар
   из приветствия ради старого uTLS, поэтому ни один его узел не подключается
@@ -1472,9 +1472,9 @@ build-тегами. Обратный порт, платформы sing-box в Xr
 - Спеки фич: [017-REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md),
   [002-XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md),
   [012-VLESS_ENCRYPTION](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md).
-- Задачи с подробным разбором: [083](../SPECS/TASKS/083-REALITY_MLKEM_KEYSHARE/SPEC.md)
+- Задачи с подробным разбором: [083](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083)
   (гибридный key share в REALITY),
-  [089](../SPECS/TASKS/089-REALITY_KEY_SHARE_OPTION/SPEC.md) (`key_share`),
+  [089](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089) (`key_share`),
   [032](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md) (слой
   шифрования), [105](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md)
   (Vision поверх шифрования), [059](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.md)

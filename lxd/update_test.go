@@ -475,9 +475,9 @@ func TestUpdatePrereleaseAndGuards(t *testing.T) {
 
 	host, target = newFakeUpdateHost(t, []byte("x"), "1.14.3-lx.16")
 	env := host.env(target)
-	env.goos = "darwin"
+	env.goos = "windows"
 	if code, err := runUpdate(env, UpdateOptions{}); err == nil || code != UpdateExitFailed {
-		t.Fatal("non-linux must refuse")
+		t.Fatal("windows must refuse")
 	}
 	env = host.env(target)
 	env.euid = 501
@@ -558,8 +558,11 @@ func TestServiceCommands(t *testing.T) {
 	if restart, _, ok := serviceCommands("systemd", "x"); !ok || strings.Join(restart, " ") != "systemctl restart x" {
 		t.Fatalf("systemd: %v", restart)
 	}
-	if _, _, ok := serviceCommands("launchd", "x"); ok {
-		t.Fatal("launchd is not driven here")
+	if restart, running, ok := serviceCommands("launchd", "system/x"); !ok || strings.Join(restart, " ") != "launchctl kickstart -k system/x" || strings.Join(running, " ") != "launchctl print system/x" {
+		t.Fatalf("launchd: %v %v %v", restart, running, ok)
+	}
+	if _, _, ok := serviceCommands("scm", "x"); ok {
+		t.Fatal("the SCM is not driven here")
 	}
 }
 

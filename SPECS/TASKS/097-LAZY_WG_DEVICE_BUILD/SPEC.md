@@ -8,7 +8,7 @@
 | Статус | D (done) — выпущена в v1.14.1-lx.13 (2026-09-24); до D: замер heap на эмуляторе (конфиг LxBox 519, 11 endpoint'ов, `build_max: 3`) и прогон раннбука §1.4 — координатор LxBox сделает при перепине на lx.13. Правило разборки по бюджету утверждено владельцем: ручные ссылки → авто-ссылки → давность последнего обращения (PLAN.md); закрыта владельцем 2026-11-14 |
 | Ветка | `lx` |
 | Build-tag | `with_lx_idle_suspend` (тот же, что у SPEC 020 — механизм тот же) |
-| Связано | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (уровни сна, `resumeOnDial`, `Rebuild`/`Teardown` — переиспользуются целиком), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md) (закрытие endpoint'ов), [019](../019-URLTEST_MODE_STICKY/SPEC.md) (пробы urltest будят endpoint'ы), [096](../096-NAIVE_ENGINE_POOL/SPEC.md) (тот же класс для naive), LxBox 519 (профиль на эмуляторе 2026-09-24) |
+| Связано | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (уровни сна, `resumeOnDial`, `Rebuild`/`Teardown` — переиспользуются целиком), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md) (закрытие endpoint'ов), [019](../019-URLTEST/HISTORY.md#task-019) (пробы urltest будят endpoint'ы), [096](../096-NAIVE_ENGINE_POOL/SPEC.md) (тот же класс для naive), LxBox 519 (профиль на эмуляторе 2026-09-24) |
 
 ## 1. Проблема
 

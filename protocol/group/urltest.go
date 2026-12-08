@@ -62,7 +62,7 @@ func NewURLTest(ctx context.Context, router adapter.Router, logger log.ContextLo
 		tags:                         options.Outbounds,
 		link:                         options.URL,
 		interval:                     time.Duration(options.Interval),
-		tolerance:                    options.Tolerance,
+		tolerance:                    options.Tolerance.Milliseconds(), // lx: SPEC 168 — a number or false
 		idleTimeout:                  time.Duration(options.IdleTimeout),
 		interruptExternalConnections: options.InterruptExistConnections,
 	}
@@ -153,7 +153,7 @@ func (s *URLTest) CheckOutbounds() {
 }
 
 func (s *URLTest) PerformUpdateCheck() {
-	if s.group.balancer != nil { // lx: SPEC 019 — round_robin keeps no single selection (afterTestLx); the router calls this on every failed open
+	if !s.group.pol().singleSelection() { // lx: SPEC 019 — round_robin keeps no single selection (afterTestLx); the router calls this on every failed open
 		return
 	}
 	if s.group.performUpdateCheck() {
@@ -162,12 +162,15 @@ func (s *URLTest) PerformUpdateCheck() {
 }
 
 func (s *URLTest) InterfaceUpdated(ctx context.Context) {
-	s.rrNetworkChanged() // lx: SPEC 138 — a network change freezes the self-heal, run or not
+	s.networkChangedLx() // lx: SPEC 138 — a network change freezes the self-heal, run or not; SPEC 168, N3 — it resets the penalties, run or not
 	group := s.group
 	if group == nil {
 		return
 	}
 	if group.pause.IsDevicePaused() || group.pause.IsNetworkPaused() {
+		return
+	}
+	if group.probeGatedLx() { // lx: SPEC 168, N2 — a group out of the active routing tree skips the run of the network change, as it skips its ticks
 		return
 	}
 	go func() {
@@ -187,9 +190,9 @@ func (s *URLTest) DialContext(ctx context.Context, network string, destination M
 	var picked rrPick // lx: SPEC 138 — the round_robin pick: key, shift, start of the connection
 	switch N.NetworkName(network) {
 	case N.NetworkTCP:
-		outbound, picked = s.pickLx(ctx, network, destination) // lx: SPEC 019, SPEC 054, SPEC 139 — per-connection / penalty-aware pick
+		outbound, picked = s.pickLx(ctx, network, destination) // lx: SPEC 019, SPEC 139, SPEC 168 — per-connection pick / the selection of the mode
 	case N.NetworkUDP:
-		outbound, picked = s.pickLx(ctx, network, destination) // lx: SPEC 019, SPEC 054, SPEC 139 — per-connection / penalty-aware pick
+		outbound, picked = s.pickLx(ctx, network, destination) // lx: SPEC 019, SPEC 139, SPEC 168 — per-connection pick / the selection of the mode
 	default:
 		return nil, E.Extend(N.ErrUnknownNetwork, network)
 	}
@@ -199,22 +202,22 @@ func (s *URLTest) DialContext(ctx context.Context, network string, destination M
 	if outbound == nil {
 		return nil, E.New("missing supported outbound")
 	}
-	outbound, dialCtx, err := s.dialStartLx(ctx, outbound, &picked) // lx: SPEC 073 — the chain leaf; SPEC 138 — a round_robin dial in flight is tracked
+	outbound, dialCtx, err := s.dialStartLx(ctx, network, outbound, &picked) // lx: SPEC 073 — the chain leaf; SPEC 138 — a round_robin dial in flight is tracked; SPEC 168 — a member that cannot open UDP
 	if err != nil {
 		return nil, err
 	}
 	conn, err := outbound.DialContext(dialCtx, network, destination) // lx: SPEC 138 — dialCtx
 	if err == nil {
-		conn = s.dialedLx(ctx, network, outbound, conn, picked) // lx: SPEC 054 — proof of life; SPEC 138 — round_robin watches for the first byte
+		conn = s.dialedLx(ctx, network, outbound, conn, picked) // lx: SPEC 138 — round_robin watches for the first byte
 		return s.group.interruptGroup.NewConn(conn, interrupt.IsExternalConnectionFromContext(ctx)), nil
 	}
 	s.logger.ErrorContext(ctx, err)
 	if !E.IsClosedOrCanceled(err) {
-		if s.group.deleteHistoryOnDialError(ctx, RealTag(outbound, N.NetworkName(network))) && !s.group.pathDead(outbound, err) { // lx: SPEC 019, SPEC 139 — round_robin and a probe keep the history; SPEC 054 — a dead path moves the selection itself, without Interrupt
+		if s.group.deleteHistoryOnDialError(ctx, N.NetworkName(network), RealTag(outbound, N.NetworkName(network))) { // lx: SPEC 019, SPEC 139, SPEC 168 — no mode erases the history on a failed open; a probe keeps it
 			s.PerformUpdateCheck()
 		}
 	}
-	if retryConn, ok := s.dialFailedLx(ctx, network, destination, outbound, err, picked); ok { // lx: SPEC 054, SPEC 138 — one second attempt
+	if retryConn, ok := s.dialFailedLx(ctx, network, destination, outbound, err, picked); ok { // lx: SPEC 138, SPEC 168 — one second attempt
 		return s.group.interruptGroup.NewConn(retryConn, interrupt.IsExternalConnectionFromContext(ctx)), nil
 	}
 	return nil, err
@@ -222,14 +225,14 @@ func (s *URLTest) DialContext(ctx context.Context, network string, destination M
 
 func (s *URLTest) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
 	s.group.Touch()
-	outbound, picked := s.pickLx(ctx, N.NetworkUDP, destination) // lx: SPEC 019, SPEC 054, SPEC 138, SPEC 139 — per-connection / penalty-aware pick
+	outbound, picked := s.pickLx(ctx, N.NetworkUDP, destination) // lx: SPEC 019, SPEC 138, SPEC 139, SPEC 168 — per-connection pick / the selection of the mode
 	if outbound == nil {
 		outbound, _ = s.group.Select(N.NetworkUDP)
 	}
 	if outbound == nil {
 		return nil, E.New("missing supported outbound")
 	}
-	outbound, dialCtx, err := s.dialStartLx(ctx, outbound, &picked) // lx: SPEC 073 — the chain leaf; SPEC 138 — a round_robin open in flight is tracked
+	outbound, dialCtx, err := s.dialStartLx(ctx, N.NetworkUDP, outbound, &picked) // lx: SPEC 073 — the chain leaf; SPEC 138 — a round_robin open in flight is tracked; SPEC 168 — a member that cannot open UDP
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +243,7 @@ func (s *URLTest) ListenPacket(ctx context.Context, destination M.Socksaddr) (ne
 	}
 	s.logger.ErrorContext(ctx, err)
 	if !E.IsClosedOrCanceled(err) {
-		if s.group.deleteHistoryOnDialError(ctx, RealTag(outbound, N.NetworkUDP)) { // lx: SPEC 019, SPEC 139 — round_robin and a probe keep the history
+		if s.group.deleteHistoryOnDialError(ctx, N.NetworkUDP, RealTag(outbound, N.NetworkUDP)) { // lx: SPEC 019, SPEC 139 — round_robin and a probe keep the history; SPEC 168 — an error of a UDP open is a complaint
 			s.PerformUpdateCheck()
 		}
 	}
@@ -427,11 +430,11 @@ func (g *URLTestGroup) loopCheck(ticker *time.Ticker, closeChan <-chan struct{})
 }
 
 func (g *URLTestGroup) CheckOutbounds(ctx context.Context, force bool) {
-	_, _ = g.urlTest(ctx, force)
+	_, _ = g.runLx(ctx, force) // lx: SPEC 168 — the runs of a group join (urltest_runs_lx.go)
 }
 
 func (g *URLTestGroup) URLTest(ctx context.Context) (map[string]uint16, error) {
-	return g.urlTest(withManualRunLx(ctx), true) // lx: SPEC 019 — the manual test erases history as upstream
+	return g.runLx(withManualRunLx(ctx), true) // lx: SPEC 019 — the manual test erases history as upstream; SPEC 168 — the runs of a group join
 }
 
 func (g *URLTestGroup) urlTest(ctx context.Context, force bool) (map[string]uint16, error) {
@@ -503,6 +506,9 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval 
 		if b.checked[tag] {
 			continue
 		}
+		if b.testGroupMemberLx(detour, link, interval, force) { // lx: SPEC 168 — a member that is a group: one request through it, or the forced run of a urltest member; the two group cases below are not reached
+			continue
+		}
 		switch nested := detour.(type) {
 		case *URLTest:
 			b.checked[tag] = true
@@ -559,7 +565,7 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval 
 					}
 					b.result[tag] = testResult.delay
 					b.access.Unlock()
-					probeAliveLx(b.ctx, tag) // lx: SPEC 054 — an answer is proof of life; SPEC 019 — a node that answers fills a dead slot
+					probeAliveLx(b.ctx, tag, testResult.delay) // lx: SPEC 019 — a node that answers fills a dead slot; SPEC 168 — the urgent switch of the run
 				}
 				return nil, nil
 			})

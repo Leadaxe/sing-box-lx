@@ -202,6 +202,61 @@ finding. Unit-tested on synthetic traces.
 Afterwards revert protogen noise and gofumpt edits in the `wireguard-go`
 submodule.
 
+## 8. STUN test through the router (§3.5)
+
+- **Entry.** `StartSTUNTest` (upstream, `daemon/started_service.go`) hands an
+  empty-tag request to `startSTUNTestLx`; the stub without `with_lx_command`
+  answers "not handled" and the upstream path runs.
+- **Pipe.** `common/stun` is not modified: it gets an `N.Dialer` whose
+  `ListenPacket` returns the client end of `packetPipe` (`daemon/packet_pipe_lx.go`).
+  The pipe keeps the address of every packet both ways (the client writes to
+  the server and to its alternate address through one socket), has a queue of
+  64 packets per direction and drops on overflow, honours read deadlines,
+  and closing either end unblocks both.
+- **Route.** The server end goes to `RoutePacketConnectionEx` with the
+  metadata of `connectionTestMetadata` (inbound type `lx-stun-test`,
+  destination as given) under a trace `lxtrace.Options{Probe: true, Depth:
+  DepthHTTP}`. The stages come from the existing capture points (§3); no new
+  insertion in `route/`.
+- **Outcome.** STUN's clock starts with the first packet, the path may still
+  be dialing: when STUN fails before the first-hop dial ended, the handler
+  waits for the dial's outcome (at most 15 s). A refusal before
+  `lxtrace.Routed` (a `reject` rule) is written by `beginRefusedRoute`, the
+  helper shared with the connection test.
+- **Stream.** A stage message repeats the last progress fields; `routed` is
+  set on every message; the final message carries `rootCause` and
+  `stagesTruncated`.
+- **Limits.** One of the 4 test slots; no timeout of its own, a safety cap
+  of 2 minutes.
+
+## 9. Network quality test through the router (§3.6)
+
+- **Entry.** A `// lx:` block in `StartNetworkQualityTest` (upstream)
+  takes, for an empty tag, a dialer and a slot release function from the
+  lx file and passes the dialer to the upstream code in place of
+  `resolveOutbound`. The stub without `with_lx_command` returns "not
+  handled". The rest of the upstream function, including the sending of
+  progress, is untouched.
+- **Dialer.** An `N.Dialer` whose `DialContext` for TCP creates a
+  `net.Pipe`, gives the client end to the test and the server end to
+  `RouteConnectionEx` with `connectionTestMetadata` (inbound type
+  `lx-nq-test`), as `runViaRouter` of the connection test does.
+  `common/networkquality` does not change.
+- **Probe.** Each connection runs under `lxtrace.Options{Probe: true}`
+  without stage emission, so the rule counters do not count it.
+- **Refusal.** The pipe returns to the test at once, the refusal of the
+  router arrives later through `onClose`. The client end is wrapped:
+  after the pipe closes, its reads and writes return the router's refusal
+  reason, and it lands in the upstream error text of the test.
+- **HTTP/3.** `request.Http3` with an empty tag is an error before the
+  slot and before the first connection.
+- **Limits.** Its own slot for one quality test and one
+  `connectionTestSlots` slot for the whole run; both are taken without
+  waiting.
+- **Manual group by tag (§4).** Before `dial`, `runViaNode` writes a
+  `group` for each selector of the chain and names the final node with
+  `via_group` in `dial`; the dial goes through `t.detour`, as before.
+
 ## Upstream touch zone
 
 | File | Insertions |

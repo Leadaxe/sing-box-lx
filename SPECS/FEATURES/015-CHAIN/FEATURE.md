@@ -4,7 +4,7 @@
 |--------------|------------------|
 | Type / Тип | Product feature / Продуктовая фича |
 | Build tag | `with_lx_chain` (chain state and the config handles — behind `with_lx_command`, see [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md)) / (состояние цепочки и ручки конфига — за `with_lx_command`) |
-| State / Состояние | 🔄 Model rewritten by [165](../../TASKS/165-CHAIN_DETOUR_REWRITE/SPEC.md): code on a branch, unit tests and the live stands `lx-test/chain` (shadowsocks hops, WireGuard on a position) green; not released yet / Модель переписана задачей [165](../../TASKS/165-CHAIN_DETOUR_REWRITE/SPEC.md): код в ветке, юниты и живые стенды `lx-test/chain` (shadowsocks-хопы, WireGuard на позиции) зелёные; в релиз ещё не вошла. Before / До: [073](../../TASKS/073-CHAIN_OUTBOUND/SPEC.md) (link instances, see its HISTORY), [075](../../TASKS/075-CHAIN_POSITION_TOGGLE/SPEC.md) |
+| State / Состояние | ✅ Model rewritten by [165](../../TASKS/073-CHAIN/HISTORY.md#task-165): in `lx` since 2026-11-26, released in `v1.14.4-lx.37`; unit tests and the live stands `lx-test/chain` (shadowsocks hops, WireGuard on a position) green / Модель переписана задачей [165](../../TASKS/073-CHAIN/HISTORY.md#task-165): в `lx` с 2026-11-26, в релизах с `v1.14.4-lx.37`; юниты и живые стенды `lx-test/chain` (shadowsocks-хопы, WireGuard на позиции) зелёные. Before / До: [073](../../TASKS/073-CHAIN/HISTORY.md#task-073) (link instances, see its HISTORY), [075](../../TASKS/073-CHAIN/HISTORY.md#task-075) |
 
 > **Language.** This document carries both languages in one file: the two blocks below hold the
 > same content, not a word-by-word translation. The tables and code blocks are shared and live
@@ -46,7 +46,7 @@ restart. From the outside a chain is an ordinary outbound.
 
 `idle_timeout`, `strip_evasion` and `strip` of the old link model fail the load and say what
 replaced them. What the core does to a node under `detour` — the MTU alignment and the strip
-filters — lives in the root block `lx.detour` ([SPEC 165 §2.1](../../TASKS/165-CHAIN_DETOUR_REWRITE/SPEC.md)):
+filters — lives in the root block `lx.detour` ([SPEC 165 §2.1](../../TASKS/073-CHAIN/HISTORY.md#task-165)):
 
 ```json
 "lx": { "detour": {
@@ -95,8 +95,8 @@ runtime
   `effective` (after the pre-pass) and `changes` (`chain`, `chain_rewrite`, `lx.detour`, `mtu_align`, in that
   order); applied to `original` they give `effective`. `GetEffectiveConfig` returns the whole
   effective config, hops included.
-- **MTU.** The alignment of [SPEC 120](../../TASKS/120-PATH_MTU_ALIGN/SPEC.md) /
-  [144](../../TASKS/144-MTU_ALIGN_STREAM_BOUNDARY/SPEC.md) applies to taken-over nodes like to any
+- **MTU.** The alignment of [SPEC 120](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) /
+  [144](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-144) applies to taken-over nodes like to any
   `detour`; a hop carries `min(position, hop below)`, so a node above fits whether the position
   is on, off or picks `direct`.
 - **Strip filters** act on any node with `detour`, per handshake, only when its conn is not a
@@ -199,8 +199,10 @@ MTU и граф носителей `sniff_guard`. Во время работы �
 
 | Task / Задача | What it delivers / Что даёт |
 |---------------|-----------------------------|
-| [073](../../TASKS/073-CHAIN_OUTBOUND/SPEC.md) | First model: runtime link instances per position; replaced by 165, see its HISTORY / Первая модель: рантайм-звенья по позициям; заменена задачей 165, см. её HISTORY |
-| [075](../../TASKS/075-CHAIN_POSITION_TOGGLE/SPEC.md) | Runtime enable/disable of any position, cache-file persistence, selector-style interrupt / Вкл/выкл позиции на лету, сохранение в cache-file, разрыв по селекторной модели |
-| [120](../../TASKS/120-PATH_MTU_ALIGN/SPEC.md) | Path-MTU alignment under `detour` (now `lx.detour.mtu_align`) / Выравнивание MTU под `detour` (теперь `lx.detour.mtu_align`) |
-| [144](../../TASKS/144-MTU_ALIGN_STREAM_BOUNDARY/SPEC.md) | Only IP tunnels and groups carry a capacity upwards; IPv6 floor 1280; AWG `s4` / Ёмкость наверх несут только IP-туннели и группы; пол IPv6 1280; `s4` AWG |
-| [165](../../TASKS/165-CHAIN_DETOUR_REWRITE/SPEC.md) | Chain as a rewrite of `detour`, `lx.detour` (mtu_align + strip filters), `GetEffectiveConfig` / `GetOutboundConfig` / Цепочка как перезапись `detour`, `lx.detour`, ручки итогового конфига |
+| [073 — CHAIN](../../TASKS/073-CHAIN/SPEC.md) | Consolidated task (2026-12-08): the chain area, current state and [ALGORITHM.md](../../TASKS/073-CHAIN/ALGORITHM.md); rows 073, 075, 165 below are its HISTORY.md entries / Сводная задача области: текущее состояние и алгоритм; строки 073, 075, 165 ниже — её записи |
+| [073](../../TASKS/073-CHAIN/HISTORY.md#task-073) | First model: runtime link instances per position; replaced by 165, see its HISTORY / Первая модель: рантайм-звенья по позициям; заменена задачей 165, см. её HISTORY |
+| [075](../../TASKS/073-CHAIN/HISTORY.md#task-075) | Runtime enable/disable of any position, cache-file persistence, selector-style interrupt / Вкл/выкл позиции на лету, сохранение в cache-file, разрыв по селекторной модели |
+| [120 — MTU_ALIGN](../../TASKS/120-MTU_ALIGN/SPEC.md) | Consolidated task (2026-12-08): path-MTU alignment; rows 120 and 144 below are its HISTORY.md entries / Сводная задача: выравнивание MTU; строки 120 и 144 ниже — её записи |
+| [120](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) | Path-MTU alignment under `detour` (now `lx.detour.mtu_align`) / Выравнивание MTU под `detour` (теперь `lx.detour.mtu_align`) |
+| [144](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-144) | Only IP tunnels and groups carry a capacity upwards; IPv6 floor 1280; AWG `s4` / Ёмкость наверх несут только IP-туннели и группы; пол IPv6 1280; `s4` AWG |
+| [165](../../TASKS/073-CHAIN/HISTORY.md#task-165) | Chain as a rewrite of `detour`, `lx.detour` (mtu_align + strip filters), `GetEffectiveConfig` / `GetOutboundConfig` / Цепочка как перезапись `detour`, `lx.detour`, ручки итогового конфига |

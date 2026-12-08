@@ -71,6 +71,12 @@ type Options struct {
 	Commands map[string]string
 	// Hooks is daemon.json's `hooks` object (SPEC 135); nil = no key.
 	Hooks *HooksConfig
+	// TailscaleStateRetentionDays is daemon.json's
+	// tailscale_state_retention_days (SPEC 176); 0 = 7 days.
+	TailscaleStateRetentionDays int
+	// TaildropRetentionDays is daemon.json's taildrop_retention_days
+	// (SPEC 176 §6а); 0 = 7 days.
+	TaildropRetentionDays int
 }
 
 const (
@@ -95,6 +101,8 @@ func Run(ctx context.Context, options Options) error {
 	if service.RegistryFromContext(ctx) == nil {
 		return E.New("lxd: context without service registry")
 	}
+	// Before the core opens its first socket (SPEC 057).
+	raiseServiceNofile()
 
 	stateStore, err := newStore(options.StateDir)
 	if err != nil {
@@ -123,6 +131,12 @@ func Run(ctx context.Context, options Options) error {
 	if abs, absErr := filepath.Abs(options.StateDir); absErr == nil {
 		absStateDir = abs
 	}
+	// The core resolves a relative path of the config against the working
+	// directory; the daemon never changes it after this point.
+	workDir, err := os.Getwd()
+	if err != nil {
+		log.Warn(E.Cause(err, "lxd: read the working directory"))
+	}
 	ownExecutable, err := resolveOwnExecutable()
 	if err != nil {
 		log.Warn(E.Cause(err, "lxd: /admin/info will not name the executable"))
@@ -136,6 +150,7 @@ func Run(ctx context.Context, options Options) error {
 		resources:        resourceStore,
 		validate:         execSelfCheck,
 		infoStateDir:     absStateDir,
+		workDir:          workDir,
 		infoResourcesDir: filepath.Join(absStateDir, "resources"),
 		infoLogPath:      options.LogFile,
 		infoTLS:          options.TLS,
@@ -147,6 +162,7 @@ func Run(ctx context.Context, options Options) error {
 		host:             newHostCache(absStateDir),
 	}
 	control.advertiseAddr = options.Listen.Advertise()
+	control.tailscaleGC = newTailscaleGC(stateStore, options.TailscaleStateRetentionDays, options.TaildropRetentionDays, nil)
 	if len(options.Commands) > 0 {
 		if commandsSupported {
 			control.commands, err = newCommandRunner(options.Commands, commandOutcomeDir(options.LogFile, absStateDir),
@@ -268,7 +284,14 @@ func Run(ctx context.Context, options Options) error {
 		}(listener)
 	}
 	bootstrap(ctx, control, stateStore, options)
+	// The first collection pass sees the core as boot left it (SPEC 176 §6).
+	control.tailscaleGCPass()
 	control.applyAccess.Unlock()
+	gcTicker := time.NewTicker(tailscaleGCInterval)
+	defer gcTicker.Stop()
+	gcCtx, gcCancel := context.WithCancel(ctx)
+	defer gcCancel()
+	go control.runTailscaleGC(gcCtx, gcTicker.C)
 
 	if options.TLS {
 		maybePrintInvite(control, serverIdentity, options.Listen.Advertise())
@@ -385,6 +408,7 @@ func (w *sentTracker) Unwrap() http.ResponseWriter {
 func shutdown(control *controller, startedService *daemon.StartedService, httpServer *http.Server, grpcServer interface{ Stop() }) {
 	previous, wasRunning := control.liveFacts()
 	_ = startedService.CloseService()
+	control.tailscaleGCSave()
 	if wasRunning {
 		control.hooks.postStop(hookOrigin{reason: hookReasonShutdown}, previous, "")
 	}
@@ -436,11 +460,15 @@ func bootstrap(ctx context.Context, control *controller, stateStore *store, opti
 		log.Error(E.Cause(err, "lxd: boot from "+source+" cancelled by the pre_start hook; staying up"))
 		return
 	}
-	err := startRetryingBusy(ctx, control.service, bootConfig, bootBusyRetrySleep)
-	if err != nil && control.revertReplacedResources() > 0 {
-		// SPEC 159: the boot config did not come up over a rule-set no core
-		// had confirmed; once more over the previous bytes.
-		err = startRetryingBusy(ctx, control.service, bootConfig, bootBusyRetrySleep)
+	// The core gets the config with the Tailscale paths set (SPEC 176 §3).
+	coreConfig, err := control.coreContent(bootConfig)
+	if err == nil {
+		err = startRetryingBusy(ctx, control.service, coreConfig, bootBusyRetrySleep)
+		if err != nil && control.revertReplacedResources() > 0 {
+			// SPEC 159: the boot config did not come up over a rule-set no core
+			// had confirmed; once more over the previous bytes.
+			err = startRetryingBusy(ctx, control.service, coreConfig, bootBusyRetrySleep)
+		}
 	}
 	if err != nil {
 		control.setFatal(err)

@@ -294,6 +294,10 @@ func systemdUnit(commandLine string, user bool) string {
 	if user {
 		wantedBy = "default.target"
 	}
+	// LimitNOFILE is the descriptor ceiling of the service (SPEC 057): the
+	// default soft limit of 1024 is a few hundred TCP connections through the
+	// tun, each costing two sockets and usually a pipe. A user manager that
+	// may not go this high applies the nearest limit it is allowed.
 	return fmt.Sprintf(`[Unit]
 Description=sing-box-lx daemon
 After=network-online.target
@@ -303,10 +307,11 @@ Wants=network-online.target
 ExecStart=%s
 Restart=always
 RestartSec=2
+LimitNOFILE=%d
 
 [Install]
 WantedBy=%s
-`, commandLine, wantedBy)
+`, commandLine, serviceNofile, wantedBy)
 }
 
 func procdInitScript(commandLine string) string {
@@ -321,11 +326,12 @@ start_service() {
     procd_open_instance
     procd_set_param command %s
     procd_set_param respawn
+    procd_set_param limits nofile="%d %d"
     procd_set_param stdout 1
     procd_set_param stderr 1
     procd_close_instance
 }
-`, commandLine)
+`, commandLine, serviceNofile, serviceNofile)
 }
 
 // shellArg quotes a single argument only when it needs it, so ordinary paths

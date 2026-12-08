@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -108,7 +109,10 @@ type Trace struct {
 	emitClosed bool // Finish closed emitQueue; emit must not send any more
 
 	emitQueue chan StageSnapshot
-	emitDone  chan struct{}
+	// Snapshots queued and snapshots the emitter is done with, for Flush.
+	emitQueued, emitHandled atomic.Uint64
+	emitWake                chan struct{}
+	emitDone                chan struct{}
 }
 
 // Stage is one step of the pipeline recorded in a trace. A nil *Stage is a
@@ -130,6 +134,9 @@ type Stage struct {
 	result     Result
 	err        string
 	attrs      []Attr
+	// unawaited: the parent does not wait for this stage's outcome, so the
+	// parent's OK never recovers its failure (see Unawaited).
+	unawaited bool
 
 	// lookup stages only: the resolver/domain pair for cycle detection.
 	lookupResolver string
@@ -158,6 +165,7 @@ func New(opts Options) *Trace {
 	if opts.Emit != nil {
 		t.emitQueue = make(chan StageSnapshot, emitQueueSize)
 		t.emitDone = make(chan struct{})
+		t.emitWake = make(chan struct{}, 1)
 		go t.emitLoop()
 	}
 	return t
@@ -167,6 +175,31 @@ func (t *Trace) emitLoop() {
 	defer close(t.emitDone)
 	for snapshot := range t.emitQueue {
 		t.opts.Emit(snapshot)
+		t.emitHandled.Add(1)
+		select {
+		case t.emitWake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// Flush waits until the emitter has handled every snapshot queued so far,
+// those its own handler queued included, or until ctx is done. A handler
+// that adds stages when it sees one end (the connection test synthesizes
+// proxy_header under a finished dial) needs it before Finish: a stage begun
+// after Finish is dropped, and without the wait a fast exchange can reach
+// Finish while the end of the dial is still in the queue.
+func (t *Trace) Flush(ctx context.Context) {
+	if t.emitQueue == nil {
+		return
+	}
+	for t.emitHandled.Load() < t.emitQueued.Load() {
+		select {
+		case <-t.emitWake:
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 }
 
@@ -187,6 +220,7 @@ func (t *Trace) emit(s *Stage, snapshot StageSnapshot, final bool) {
 	}
 	select {
 	case t.emitQueue <- snapshot:
+		t.emitQueued.Add(1)
 		if final && s != nil {
 			s.emittedEnd = true
 		}
@@ -362,6 +396,20 @@ func (s *Stage) End(err error) {
 		return
 	}
 	s.finish(Failed, err.Error())
+}
+
+// Unawaited marks a stage whose outcome its parent does not wait for: the
+// XHTTP download response, processed after or while the dial returns. Its
+// failure is never treated as recovered by an ancestor that ended OK, whatever
+// the order of the two ends — a refusal handled before the dial returned, or
+// within the same clock tick, is still what stopped the conn.
+func (s *Stage) Unawaited() {
+	if s == nil {
+		return
+	}
+	s.access.Lock()
+	s.unawaited = true
+	s.access.Unlock()
 }
 
 // Mark closes the stage with a non-failure outcome that is not plain OK:
@@ -553,6 +601,7 @@ func (t *Trace) RouteRecorded() bool {
 // then to the smaller id.
 func rootCause(stages []*Stage) uint32 {
 	failed := make(map[uint32]bool, len(stages))
+	unawaited := make(map[uint32]bool, len(stages))
 	ends := make(map[uint32]time.Time, len(stages))
 	succeeded := make(map[uint32]time.Time, len(stages))
 	for _, s := range stages {
@@ -560,6 +609,7 @@ func rootCause(stages []*Stage) uint32 {
 		if s.result == Failed && !s.hasAttr("lost_race") {
 			failed[s.id] = true
 			ends[s.id] = s.end
+			unawaited[s.id] = s.unawaited
 		}
 		if s.result == OK {
 			succeeded[s.id] = s.end
@@ -571,9 +621,10 @@ func rootCause(stages []*Stage) uint32 {
 	// TrustTunnel replacing a stale session), a lookup answered by another
 	// server. It stays in the trace but is not what stopped the pipeline. A
 	// failure that ends after its ancestor's OK (an XHTTP response refused
-	// once the lazily dialed transport returned) is not recovered.
+	// once the lazily dialed transport returned) is not recovered, and neither
+	// is the failure of an unawaited stage, whichever ended first.
 	for _, s := range stages {
-		if !failed[s.id] {
+		if !failed[s.id] || unawaited[s.id] {
 			continue
 		}
 		for ancestor := s.parent; ancestor != nil; ancestor = ancestor.parent {
@@ -730,16 +781,32 @@ func OutboundsOf(ctx context.Context) adapter.OutboundManager {
 	return nil
 }
 
-func unfoldSelectors(ctx context.Context, t *Trace, outbound adapter.Outbound) {
+// UnfoldSelectors writes the `group` stages of a manual group given by tag, as
+// Routed does after the route stage, and returns the node the chain of
+// selectors points at with the tags of the groups passed (SPEC 139 §4: the
+// `dial` of the outboundTag path names the node, `via_group` the groups).
+// Without a trace in ctx it returns outbound as is.
+func UnfoldSelectors(ctx context.Context, outbound adapter.Outbound) (adapter.Outbound, []string) {
+	t := From(ctx)
+	if t == nil {
+		return outbound, nil
+	}
+	return unfoldSelectors(ctx, t, outbound)
+}
+
+// unfoldSelectors returns the last outbound it reached and the selectors it
+// passed to reach it; a selector whose pick is unknown is the end of the chain.
+func unfoldSelectors(ctx context.Context, t *Trace, outbound adapter.Outbound) (adapter.Outbound, []string) {
 	manager := service.FromContext[adapter.OutboundManager](ctx)
 	if manager == nil {
 		manager = t.opts.Outbounds
 	}
+	var via []string
 	seen := make(map[string]bool)
 	for outbound != nil && outbound.Type() == C.TypeSelector {
 		group, isGroup := outbound.(adapter.OutboundGroup)
 		if !isGroup || seen[outbound.Tag()] {
-			return
+			break
 		}
 		seen[outbound.Tag()] = true
 		selected := adapter.GroupNow(group)
@@ -748,14 +815,16 @@ func unfoldSelectors(ctx context.Context, t *Trace, outbound adapter.Outbound) {
 		s.Attr("selected", selected)
 		s.End(nil)
 		if manager == nil {
-			return
+			break
 		}
 		next, loaded := manager.Outbound(selected)
 		if !loaded {
-			return
+			break
 		}
+		via = append(via, outbound.Tag())
 		outbound = next
 	}
+	return outbound, via
 }
 
 func clampMs(d time.Duration) uint32 {

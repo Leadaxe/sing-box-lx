@@ -927,35 +927,6 @@ func launchdState(scope serviceScope) (summary string, running bool) {
 	return summary, state == "running"
 }
 
-// parseLaunchctlPrint reads the job's own top-level fields (one tab deep);
-// nested blocks — endpoints, environment — are deeper and ignored.
-func parseLaunchctlPrint(output string) (state, pid, program string) {
-	for _, line := range strings.Split(output, "\n") {
-		if !strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "\t\t") {
-			continue
-		}
-		key, value, found := strings.Cut(strings.TrimSpace(line), " = ")
-		if !found {
-			continue
-		}
-		switch key {
-		case "state":
-			if state == "" {
-				state = value
-			}
-		case "pid":
-			if pid == "" {
-				pid = value
-			}
-		case "program":
-			if program == "" {
-				program = value
-			}
-		}
-	}
-	return state, pid, program
-}
-
 // readPlistProgram returns the program a plist makes launchd execute —
 // the Program key when set, else ProgramArguments[0] — and the arguments.
 // Binary plists are converted by plutil first.

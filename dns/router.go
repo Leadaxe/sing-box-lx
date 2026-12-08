@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic" // lx: SPEC 167
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -54,6 +55,7 @@ type Router struct {
 	rulesAccess           sync.RWMutex
 	started               bool
 	closing               bool
+	ruleHits              []atomic.Uint64 // lx: SPEC 167 — one match counter per dns.rules entry
 }
 
 func NewRouter(ctx context.Context, logFactory log.Factory, options option.DNSOptions) (*Router, error) {
@@ -129,6 +131,7 @@ func NewRouter(ctx context.Context, logFactory log.Factory, options option.DNSOp
 
 func (r *Router) Initialize(rules []option.DNSRule) error {
 	r.rawRules = append(r.rawRules[:0], rules...)
+	r.initRuleHits() // lx: SPEC 167
 	newRules, _, _, err := r.buildRules(false)
 	if err != nil {
 		return err
@@ -319,7 +322,7 @@ func (r *Router) matchDNS(ctx context.Context, rules []adapter.DNSRule, allowFak
 			} else {
 				r.logger.DebugContext(ctx, "match[", currentRuleIndex, "] => ", currentRule.Action())
 			}
-			traceDNSRule(ctx, currentRuleIndex, currentRule) // lx: SPEC 139 — legacy mode
+			r.ruleMatched(ctx, currentRuleIndex, currentRule) // lx: SPEC 139 trace, SPEC 167 count — legacy mode
 			switch action := currentRule.Action().(type) {
 			case *R.RuleActionDNSRoute:
 				transport, loaded := r.transport.Transport(action.Server)
@@ -381,6 +384,7 @@ func (r *Router) matchDNS(ctx context.Context, rules []adapter.DNSRule, allowFak
 		}
 	}
 	transport := r.transport.Default()
+	r.countFinalHit(ctx) // lx: SPEC 167 — final, legacy mode
 	return transport, nil, -1
 }
 
@@ -440,7 +444,7 @@ func (r *Router) logRuleMatch(ctx context.Context, ruleIndex int, currentRule ad
 	} else {
 		r.logger.DebugContext(ctx, "match[", ruleIndex, "] => ", currentRule.Action())
 	}
-	traceDNSRule(ctx, ruleIndex, currentRule) // lx: SPEC 139
+	r.ruleMatched(ctx, ruleIndex, currentRule) // lx: SPEC 139 trace, SPEC 167 count
 }
 
 type exchangeWithRulesResult struct {
@@ -782,6 +786,7 @@ func (r *Router) walkDNSRules(ctx context.Context, rules []adapter.DNSRule, mess
 		return exchangeWithRulesResult{}, &dnsWalkSuspension{drain: true}
 	}
 	traceDNSRule(ctx, -1, nil) // lx: SPEC 139 — final
+	r.countFinalHit(ctx)       // lx: SPEC 167 — final
 	return exchangeWithRulesResult{}, &dnsWalkSuspension{pending: &dnsPendingExchange{transport: r.transport.Default(), options: state.effectiveOptions}}
 }
 

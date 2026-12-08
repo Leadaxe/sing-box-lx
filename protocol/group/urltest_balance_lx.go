@@ -102,30 +102,35 @@ type rrOwner interface {
 // absent and still warns — an explicit 0 means first-live-fill, where tolerance-like
 // ranking genuinely does not happen.
 func warnLegacyTolerance(b *balancer, options option.URLTestOutboundOptions) bool {
-	return b != nil && options.Tolerance != 0 && b.poolTolerance == 0
+	return b != nil && options.Tolerance.Milliseconds() != 0 && b.poolTolerance == 0
 }
 
-// isFailoverMode reports whether the group runs mode: failover (SPEC 116). Like least_test it
-// has no balancer; the flag selects the hold-until-failure policy in urltest_failover_lx.go.
-func isFailoverMode(options option.URLTestOutboundOptions) bool {
-	return options.Mode == C.URLTestModeFailover
-}
-
-// warnFailoverTolerance reports whether `tolerance` deserves a startup warning in failover
-// mode: there are no speed-driven switches, so the hysteresis never applies.
-func warnFailoverTolerance(failover bool, options option.URLTestOutboundOptions) bool {
-	return failover && options.Tolerance != 0
-}
-
-// newBalancer builds the balancer from validated options. Returns nil for least_test (and
-// empty mode) and failover, so callers branch cheaply on a nil balancer.
-func newBalancer(options option.URLTestOutboundOptions) (*balancer, error) {
-	mode := options.Mode
-	if mode == "" || mode == C.URLTestModeLeastTest || mode == C.URLTestModeFailover {
-		return nil, nil
+// urltestMode resolves the `mode` key (SPEC 168): the mode by its current name and
+// whether the option spelled a former one. An empty key is fastest.
+func urltestMode(option string) (mode string, former bool, err error) {
+	switch option {
+	case "", C.URLTestModeFastest:
+		return C.URLTestModeFastest, false, nil
+	case C.URLTestModeBalancer, C.URLTestModeFailover:
+		return option, false, nil
+	case C.URLTestModeLeastTest:
+		return C.URLTestModeFastest, true, nil
+	case C.URLTestModeRoundRobin:
+		return C.URLTestModeBalancer, true, nil
+	default:
+		return "", false, E.New("unknown urltest mode: ", option)
 	}
-	if mode != C.URLTestModeRoundRobin {
-		return nil, E.New("unknown urltest mode: ", mode)
+}
+
+// newBalancer builds the balancer from validated options. Returns nil outside the
+// balancer mode, so callers branch cheaply on a nil balancer.
+func newBalancer(options option.URLTestOutboundOptions) (*balancer, error) {
+	mode, _, err := urltestMode(options.Mode)
+	if err != nil {
+		return nil, err
+	}
+	if mode != C.URLTestModeBalancer {
+		return nil, nil
 	}
 	bo := options.Balancer
 	pool := C.DefaultURLTestPool
@@ -189,7 +194,7 @@ func newBalancer(options option.URLTestOutboundOptions) (*balancer, error) {
 // slot that is neither; a shifted key takes the slot (hash + shift) % pool, or the next
 // live one going round; the pick never changes the slots.
 func (b *balancer) pickKeyed(ctx context.Context, network string, destination M.Socksaddr, fallback adapter.Outbound, resolve func(tag string) adapter.Outbound) (adapter.Outbound, rrPick) {
-	picked := rrPick{start: time.Now(), packet: network == N.NetworkUDP}
+	picked := rrPick{start: rrNow(), packet: network == N.NetworkUDP}
 	b.access.Lock()
 	slots := b.slots // setSlots publishes a new slice and never mutates a published one
 	b.access.Unlock()

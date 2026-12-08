@@ -50,6 +50,9 @@ func runAPISTUN() error {
 		if recvErr != nil {
 			return recvErr
 		}
+		if writeSTUNStageLx(progress) { // lx: SPEC 139 §3.5 — stages of a routed test
+			continue
+		}
 		if !progress.GetIsFinal() {
 			switch stun.Phase(progress.GetPhase()) {
 			case stun.PhaseBinding:

@@ -23,7 +23,7 @@ import (
 // lap the pause stays at the base.
 func TestRR9_W2_growsOnlyAfterALap(t *testing.T) {
 	var h rrHeal
-	at := time.Now()
+	at := rrNow()
 	for i := 0; i < 3; i++ {
 		if !h.beginRound(at) {
 			t.Fatalf("round %d: the base pause is over", i)
@@ -63,7 +63,7 @@ func TestRR9_W3_resetByAnswerAndSignal(t *testing.T) {
 	var h rrHeal
 	h.setPauseStep(rrPauseSteps)
 	h.setPollCount(7)
-	end := time.Now()
+	end := rrNow()
 	h.setPauseEnd(&end)
 	h.probeAnswered()
 	if h.pauseStep() != 0 || h.pollCount() != 0 || h.pause() != rrHealGap {
@@ -82,7 +82,7 @@ func TestRR9_W3_resetByAnswerAndSignal(t *testing.T) {
 // end of the pause; at the base there is no right.
 func TestRR9_W5_oneExtraRoundPerPause(t *testing.T) {
 	var h rrHeal
-	at := time.Now()
+	at := rrNow()
 	h.beginRound(at)
 	h.endRound(at, true, false, false)
 	if h.grantExtra(at.Add(time.Second), at.Add(time.Second)) {
@@ -114,14 +114,14 @@ func TestRR9_W4_lifeProbeWaitsForThePause(t *testing.T) {
 	f := newHealFixture(t, []string{"a", "b", "c"}, []string{"a", "b", "c"}, 0)
 	heal := &f.s.balancer.heal
 	heal.setPauseStep(1)
-	end := time.Now()
+	end := rrNow()
 	heal.setPauseEnd(&end)
 	node, _ := f.s.outbound.Outbound("a")
-	if f.s.rrLifeProbe(node, f.s.balancer.trackOf("a"), rrClock(time.Now()), false) {
+	if f.s.rrLifeProbe(node, f.s.balancer.trackOf("a"), rrClock(rrNow()), false) {
 		t.Fatal("W4: no life probe while the pause above the base goes on")
 	}
 	heal.setPauseStep(0)
-	if !f.s.rrLifeProbe(node, f.s.balancer.trackOf("a"), rrClock(time.Now()), false) {
+	if !f.s.rrLifeProbe(node, f.s.balancer.trackOf("a"), rrClock(rrNow()), false) {
 		t.Fatal("W4: at the base the life probe has its own limits only")
 	}
 	f.waitCheck(t)
@@ -221,13 +221,13 @@ func TestRR9_U3_oneProbePerNode(t *testing.T) {
 		return rrProbe{answered: true}
 	}
 	ctx := context.Background()
-	before := time.Now()
+	before := rrNow()
 	results := make(chan rrProbe, 3)
 	go func() { results <- q.probe(ctx, key, before, run) }()
 	waitUntil(t, func() bool { return runs.Load() == 1 })
 	go func() { results <- q.probe(ctx, key, before, run) }()
 	time.Sleep(20 * time.Millisecond)
-	late := time.Now()
+	late := rrNow()
 	go func() { results <- q.probe(ctx, key, late, run) }()
 	time.Sleep(20 * time.Millisecond)
 	if runs.Load() != 1 {
@@ -333,7 +333,7 @@ func TestRR9_clientFinishedIsCancel(t *testing.T) {
 	}
 	conn.LxClientFinished(true)
 	age(conn, 2*rrProbeTimeout())
-	now := rrClock(time.Now())
+	now := rrClock(rrNow())
 	f.s.rrInspect(track, now)
 	if track.waits.oldest.Load() != 0 || conn.state.Load()&rrStateSilent != 0 || track.suspect(now, f.s.balancer.heal.epoch()) {
 		t.Fatal("CANCEL: no wait, no SILENT, no bypass")
@@ -347,7 +347,7 @@ func TestRR9_onlyTheOuterGroupRetries(t *testing.T) {
 	f := newHealFixture(t, []string{"a", "b", "c"}, []string{"a", "b", "c"}, 0)
 	destination := M.ParseSocksaddrHostPort("example.org", 443)
 	ctx := rrMarkDial(context.Background())
-	picked := f.s.testPick(ctx, destination, time.Now())
+	picked := f.s.testPick(ctx, destination, rrNow())
 	selected, _ := f.s.outbound.Outbound("a")
 	f.s.rrDialStart(ctx, selected, &picked)
 	if !picked.inner {
@@ -436,7 +436,7 @@ func deadGroup(t *testing.T, size, pool int) *healFixture {
 // 4·|P|(k+1) + 16 = 52; at the ceiling (a small group, the lap at once) a cycle of
 // 120 s takes at most 2·|P|(k+1) rounds' probes and 4 life probes.
 func TestRR9_L3_poolOfThreeAllDead(t *testing.T) {
-	origin := time.Now()
+	origin := rrNow()
 	f := deadGroup(t, 503, 3)
 	rounds, life := virtualRounds(f, origin, 0, 60, true, f.s.rrHealCheck)
 	t.Logf("base: %d probes of rounds + %d life probes in a minute (L3: 52)", rounds, life)
@@ -444,7 +444,7 @@ func TestRR9_L3_poolOfThreeAllDead(t *testing.T) {
 		t.Fatalf("L3 at the base: %d + %d", rounds, life)
 	}
 
-	origin = time.Now()
+	origin = rrNow()
 	f = deadGroup(t, 8, 3)
 	virtualRounds(f, origin, 0, 300, true, f.s.rrHealCheck)
 	if f.s.balancer.heal.pause() != 120*time.Second {
@@ -455,7 +455,7 @@ func TestRR9_L3_poolOfThreeAllDead(t *testing.T) {
 	if rounds+life > 2*(2*3*(rrCandidateBatches+1)+4) {
 		t.Fatalf("L3 at the ceiling: %d + %d in 4 min", rounds, life)
 	}
-	origin = time.Now()
+	origin = rrNow()
 	g := deadGroup(t, 8, 3)
 	virtualRounds(g, origin, 0, 300, false, g.s.rrHealCheck)
 	rounds, life = virtualRounds(g, origin, 300, 540, false, g.s.rrHealCheck)
@@ -477,7 +477,7 @@ func TestRR9_L3_poolIsTheGroupOneDead(t *testing.T) {
 	f.nodes["n0"].dead.Store(true)
 	f.g.history.DeleteURLTestHistory("n0")
 	f.s.balancer.clearSlot("n0")
-	origin := time.Now()
+	origin := rrNow()
 	first, _ := virtualRounds(f, origin, 0, 60, false, f.s.rrHealSearch)
 	total, _ := virtualRounds(f, origin, 60, 600, false, f.s.rrHealSearch)
 	t.Logf("pool 50/50, one dead: %d probes in the first minute, %d in the next 9 minutes (was ≈ 570 a minute)", first, total)
@@ -497,7 +497,7 @@ func TestRR9_L3_fiveGroupsCoreBound(t *testing.T) {
 	shortProbes(t, 300*time.Millisecond)
 	shared := urltest.NewHistoryStorage()
 	for i := 0; i < 3; i++ { // the pool nodes died after their history (§5)
-		shared.StoreURLTestHistory("n"+strconv.Itoa(i), &adapter.URLTestHistory{Time: time.Now().Add(-time.Minute), Delay: 100})
+		shared.StoreURLTestHistory("n"+strconv.Itoa(i), &adapter.URLTestHistory{Time: rrNow().Add(-time.Minute), Delay: 100})
 	}
 	never := make(chan struct{})
 	t.Cleanup(func() { close(never) })
@@ -520,7 +520,7 @@ func TestRR9_L3_fiveGroupsCoreBound(t *testing.T) {
 		}
 		return total
 	}
-	start := time.Now()
+	start := rrNow()
 	for _, f := range fixtures {
 		if !f.s.rrStartRound(f.s.rrHealCheck) {
 			t.Fatal("precondition: the checks start")

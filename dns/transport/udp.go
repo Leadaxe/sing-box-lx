@@ -101,7 +101,7 @@ func (t *UDPTransport) CloseIdleConnections() {
 
 func (t *UDPTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
 	t.updateUDPSize(message)
-	response, err := t.multiplexer.Exchange(ctx, message)
+	response, err := t.exchangeLx(ctx, message) // lx: SPEC 177 — retransmit an unanswered query; upstream: t.multiplexer.Exchange(ctx, message)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +114,8 @@ func (t *UDPTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.M
 
 func (t *UDPTransport) ExchangeAsync(ctx context.Context, message *mDNS.Msg, callback func(response *mDNS.Msg, err error)) {
 	t.updateUDPSize(message)
-	t.multiplexer.ExchangeAsync(ctx, message, func(response *mDNS.Msg, err error) {
+	// lx: SPEC 177 — retransmit an unanswered query; upstream: t.multiplexer.ExchangeAsync(ctx, message, ...)
+	t.exchangeAsyncLx(ctx, message, func(response *mDNS.Msg, err error) {
 		if err == nil && response.Truncated {
 			t.logger.InfoContext(ctx, "response truncated, retrying with TCP")
 			go func() {

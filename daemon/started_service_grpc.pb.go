@@ -60,6 +60,7 @@ const (
 	StartedService_URLTestOutbound_FullMethodName                = "/daemon.StartedService/URLTestOutbound"
 	StartedService_GetRules_FullMethodName                       = "/daemon.StartedService/GetRules"
 	StartedService_GetGroups_FullMethodName                      = "/daemon.StartedService/GetGroups"
+	StartedService_GetGroup_FullMethodName                       = "/daemon.StartedService/GetGroup"
 	StartedService_GetOutbounds_FullMethodName                   = "/daemon.StartedService/GetOutbounds"
 	StartedService_SubscribeDNSQueries_FullMethodName            = "/daemon.StartedService/SubscribeDNSQueries"
 	StartedService_GetPool_FullMethodName                        = "/daemon.StartedService/GetPool"
@@ -78,6 +79,7 @@ const (
 	StartedService_SetImpair_FullMethodName                      = "/daemon.StartedService/SetImpair"
 	StartedService_ScheduleImpair_FullMethodName                 = "/daemon.StartedService/ScheduleImpair"
 	StartedService_GetImpairStatus_FullMethodName                = "/daemon.StartedService/GetImpairStatus"
+	StartedService_ClearDNSCache_FullMethodName                  = "/daemon.StartedService/ClearDNSCache"
 )
 
 // StartedServiceClient is the client API for StartedService service.
@@ -129,6 +131,10 @@ type StartedServiceClient interface {
 	URLTestOutbound(ctx context.Context, in *URLTestOutboundRequest, opts ...grpc.CallOption) (*URLTestOutboundResponse, error)
 	GetRules(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*RuleList, error)
 	GetGroups(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*Groups, error)
+	// One group with the full status: every member, the state of the runs, the
+	// settings and the penalties (SPEC 168 §6.1). GetGroups and SubscribeGroups
+	// carry the lean list.
+	GetGroup(ctx context.Context, in *GetGroupRequest, opts ...grpc.CallOption) (*Group, error)
 	GetOutbounds(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*OutboundList, error)
 	SubscribeDNSQueries(ctx context.Context, in *SubscribeDNSQueriesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DnsQueryEvent], error)
 	GetPool(ctx context.Context, in *GetPoolRequest, opts ...grpc.CallOption) (*PoolList, error)
@@ -153,6 +159,9 @@ type StartedServiceClient interface {
 	SetImpair(ctx context.Context, in *SetImpairRequest, opts ...grpc.CallOption) (*ImpairStatus, error)
 	ScheduleImpair(ctx context.Context, in *ScheduleImpairRequest, opts ...grpc.CallOption) (*ImpairStatus, error)
 	GetImpairStatus(ctx context.Context, in *ImpairStatusRequest, opts ...grpc.CallOption) (*ImpairStatus, error)
+	// Clears the DNS cache of the running instance, as Clash API
+	// /cache/dns/flush does (SPEC 172).
+	ClearDNSCache(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type startedServiceClient struct {
@@ -775,6 +784,16 @@ func (c *startedServiceClient) GetGroups(ctx context.Context, in *emptypb.Empty,
 	return out, nil
 }
 
+func (c *startedServiceClient) GetGroup(ctx context.Context, in *GetGroupRequest, opts ...grpc.CallOption) (*Group, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Group)
+	err := c.cc.Invoke(ctx, StartedService_GetGroup_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *startedServiceClient) GetOutbounds(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*OutboundList, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(OutboundList)
@@ -973,6 +992,16 @@ func (c *startedServiceClient) GetImpairStatus(ctx context.Context, in *ImpairSt
 	return out, nil
 }
 
+func (c *startedServiceClient) ClearDNSCache(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, StartedService_ClearDNSCache_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // StartedServiceServer is the server API for StartedService service.
 // All implementations must embed UnimplementedStartedServiceServer
 // for forward compatibility.
@@ -1022,6 +1051,10 @@ type StartedServiceServer interface {
 	URLTestOutbound(context.Context, *URLTestOutboundRequest) (*URLTestOutboundResponse, error)
 	GetRules(context.Context, *emptypb.Empty) (*RuleList, error)
 	GetGroups(context.Context, *emptypb.Empty) (*Groups, error)
+	// One group with the full status: every member, the state of the runs, the
+	// settings and the penalties (SPEC 168 §6.1). GetGroups and SubscribeGroups
+	// carry the lean list.
+	GetGroup(context.Context, *GetGroupRequest) (*Group, error)
 	GetOutbounds(context.Context, *emptypb.Empty) (*OutboundList, error)
 	SubscribeDNSQueries(*SubscribeDNSQueriesRequest, grpc.ServerStreamingServer[DnsQueryEvent]) error
 	GetPool(context.Context, *GetPoolRequest) (*PoolList, error)
@@ -1046,6 +1079,9 @@ type StartedServiceServer interface {
 	SetImpair(context.Context, *SetImpairRequest) (*ImpairStatus, error)
 	ScheduleImpair(context.Context, *ScheduleImpairRequest) (*ImpairStatus, error)
 	GetImpairStatus(context.Context, *ImpairStatusRequest) (*ImpairStatus, error)
+	// Clears the DNS cache of the running instance, as Clash API
+	// /cache/dns/flush does (SPEC 172).
+	ClearDNSCache(context.Context, *emptypb.Empty) (*emptypb.Empty, error)
 	mustEmbedUnimplementedStartedServiceServer()
 }
 
@@ -1236,6 +1272,10 @@ func (UnimplementedStartedServiceServer) GetGroups(context.Context, *emptypb.Emp
 	return nil, status.Errorf(codes.Unimplemented, "method GetGroups not implemented")
 }
 
+func (UnimplementedStartedServiceServer) GetGroup(context.Context, *GetGroupRequest) (*Group, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetGroup not implemented")
+}
+
 func (UnimplementedStartedServiceServer) GetOutbounds(context.Context, *emptypb.Empty) (*OutboundList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetOutbounds not implemented")
 }
@@ -1306,6 +1346,10 @@ func (UnimplementedStartedServiceServer) ScheduleImpair(context.Context, *Schedu
 
 func (UnimplementedStartedServiceServer) GetImpairStatus(context.Context, *ImpairStatusRequest) (*ImpairStatus, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetImpairStatus not implemented")
+}
+
+func (UnimplementedStartedServiceServer) ClearDNSCache(context.Context, *emptypb.Empty) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ClearDNSCache not implemented")
 }
 func (UnimplementedStartedServiceServer) mustEmbedUnimplementedStartedServiceServer() {}
 func (UnimplementedStartedServiceServer) testEmbeddedByValue()                        {}
@@ -1986,6 +2030,24 @@ func _StartedService_GetGroups_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _StartedService_GetGroup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetGroupRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(StartedServiceServer).GetGroup(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: StartedService_GetGroup_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(StartedServiceServer).GetGroup(ctx, req.(*GetGroupRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _StartedService_GetOutbounds_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(emptypb.Empty)
 	if err := dec(in); err != nil {
@@ -2296,6 +2358,24 @@ func _StartedService_GetImpairStatus_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _StartedService_ClearDNSCache_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(StartedServiceServer).ClearDNSCache(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: StartedService_ClearDNSCache_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(StartedServiceServer).ClearDNSCache(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // StartedService_ServiceDesc is the grpc.ServiceDesc for StartedService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -2404,6 +2484,10 @@ var StartedService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _StartedService_GetGroups_Handler,
 		},
 		{
+			MethodName: "GetGroup",
+			Handler:    _StartedService_GetGroup_Handler,
+		},
+		{
 			MethodName: "GetOutbounds",
 			Handler:    _StartedService_GetOutbounds_Handler,
 		},
@@ -2466,6 +2550,10 @@ var StartedService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetImpairStatus",
 			Handler:    _StartedService_GetImpairStatus_Handler,
+		},
+		{
+			MethodName: "ClearDNSCache",
+			Handler:    _StartedService_ClearDNSCache_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

@@ -25,7 +25,7 @@ func (s *URLTest) PoolHeal() PoolHeal {
 	if s.balancer == nil {
 		return PoolHeal{}
 	}
-	return s.balancer.rrHealState(time.Now())
+	return s.balancer.rrHealState(rrNow())
 }
 
 func (b *balancer) rrHealState(now time.Time) PoolHeal {

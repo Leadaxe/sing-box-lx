@@ -69,12 +69,13 @@ func (p *ConnPool[T]) installedLx(state *connPoolState[T], ctx context.Context, 
 
 // releaseProbeOwnedLx reports whether this release must close conn instead of
 // parking it: conn is probe-owned and no other holder remains. Must be called
-// with p.access held, before Release decides on reuse.
-func (p *ConnPool[T]) releaseProbeOwnedLx(state *connPoolState[T], conn T) bool {
+// with p.access held, after Release dropped this holder from entry.users and
+// before it decides on reuse.
+func (p *ConnPool[T]) releaseProbeOwnedLx(state *connPoolState[T], conn T, entry *connPoolEntry) bool {
 	if _, owned := state.lx.owned[conn]; !owned {
 		return false
 	}
-	if p.options.Mode == ConnPoolSingle && state.hasShared && state.shared == conn && state.sharedUsers > 1 {
+	if p.options.Mode == ConnPoolSingle && state.hasShared && state.shared == conn && entry.users > 0 {
 		return false // another query still runs on it; its release gets here again
 	}
 	return true

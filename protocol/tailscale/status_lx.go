@@ -18,6 +18,9 @@ var _ adapter.TailscaleStatusProvider = (*Endpoint)(nil)
 // each call runs LocalBackend.Status(), which walks the peer map and the
 // wireguard-go UAPI dump — cheap at tailnet sizes, and only on request.
 func (t *Endpoint) TailscaleStatus() (*adapter.TailscaleEndpointStatus, error) {
+	if failure := t.startFailure.Load(); failure != nil { // SPEC 175
+		return t.failedStatusLx(failure), nil
+	}
 	if !t.started.Load() {
 		return nil, E.New("tailscale endpoint is not started")
 	}

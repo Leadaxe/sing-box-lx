@@ -494,7 +494,7 @@ a carrier that drops the connection on entering the tunnel, write
 
 ## Recipes for balancing tests
 
-A `round_robin` stand where each member is `impair` over its own node, so `impair` sees the
+A `balancer` stand where each member is `impair` over its own node, so `impair` sees the
 destination of every connection and can fail one site:
 
 ```json
@@ -504,7 +504,7 @@ destination of every connection and can fail one site:
   }},
   "outbounds": [
     {"type": "urltest", "tag": "pool", "outbounds": ["node-a", "node-b", "node-c", "node-d"], "interval": "15m",
-     "mode": "round_robin", "balancer": {"pool": 3}},
+     "mode": "balancer", "balancer": {"pool": 3}},
     {"type": "impair", "tag": "node-a", "detour": "via-a", "seed": 1, "link_params": {"delay": "30ms"}},
     {"type": "impair", "tag": "node-b", "detour": "via-b", "seed": 2, "link_params": {"profile": "metro"}},
     {"type": "impair", "tag": "node-c", "detour": "via-c", "seed": 3, "schedule_repeat": "2m",
@@ -539,8 +539,8 @@ server; for TCP tests this is the same. For a slow node at the 15 s probe timeou
 `{"delay": "2s", "jitter": "1s"}` on a member: a probe makes several round trips of about 4 s each,
 so some probes fit into 15 s and some do not; tune `delay` by the probe delay on your stand.
 
-`failover` whose current node first slows down and then breaks connections, with `impair` under the
-proxy:
+`failover` whose first node first slows down, then breaks connections and comes back, with
+`impair` under the proxy:
 
 ```json
 {
@@ -560,11 +560,13 @@ proxy:
 ```
 
 The schedule counts from the first traffic through `line-a` (`"start": "first_use"`). From the
-60th to the 240th second 400 ms is added to the delay each way. The scheduled probe once a minute
-sees it, and if the node has become more than twice as slow as `via-b`, the group checks the
-[degradation](lx-urltest.md#4-failover--hold-until-it-fails). At the 300th second every connection
-through `line-a` breaks, and for 10 s new ones are refused at once: the group penalises the node and
-moves to `via-b`.
+60th to the 240th second 400 ms is added to the delay each way. The probe once a minute still gets
+an answer, so the group stays on `via-a`: a node that answers is alive, however slow
+([failover](lx-urltest.md#4-failover--first-live-node-in-list-order)). At the 300th second every
+connection through `line-a` breaks, and for 10 s new ones are refused at once. A refused connection
+opens once more through `via-b`, and the error starts a check of `via-a`; it refuses, the group
+checks `via-b` at once and moves to it. From the 310th second `line-a` works again: the next scheduled check
+gets an answer from `via-a`, checks it again 2 s later, and the group returns to `via-a`.
 
 The same `seed` repeats the same losses, jumps and stalls from run to run; to compare builds, change
 the build, not the `seed`.

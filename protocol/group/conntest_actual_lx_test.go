@@ -24,24 +24,24 @@ func TestBalancedPickRecordsActualNode_LX(t *testing.T) {
 
 	ctx1, cell1 := actualContext()
 	ctx2, cell2 := actualContext()
-	g.balancedPicked(ctx1, a)
-	g.balancedPicked(ctx2, b)
+	g.balancedPicked(ctx1, N.NetworkTCP, a)
+	g.balancedPicked(ctx2, N.NetworkTCP, b)
 	if cell1.Load().Picked("rr") != adapter.Outbound(a) || cell2.Load().Picked("rr") != adapter.Outbound(b) {
 		t.Fatal("each connection must carry its own pick")
 	}
 	// a retry through another slot replaces the pick
-	g.balancedPicked(ctx1, b)
+	g.balancedPicked(ctx1, N.NetworkTCP, b)
 	if cell1.Load().Picked("rr") != adapter.Outbound(b) {
 		t.Fatal("the retry pick must replace the first one")
 	}
 	// the copy an outbound makes of the metadata shares the cell
 	extended, _ := adapter.ExtendContext(ctx2)
-	g.balancedPicked(extended, a)
+	g.balancedPicked(extended, N.NetworkTCP, a)
 	if cell2.Load().Picked("rr") != adapter.Outbound(a) {
 		t.Fatal("an ExtendContext copy must write into the same cell")
 	}
 	// no connection metadata: nothing to write, nothing breaks
-	g.balancedPicked(context.Background(), a)
+	g.balancedPicked(context.Background(), N.NetworkTCP, a)
 }
 
 func TestLeastTestDialLeavesActualCellEmpty_LX(t *testing.T) {

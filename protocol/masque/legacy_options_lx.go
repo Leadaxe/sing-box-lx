@@ -10,7 +10,9 @@ package masque
 
 import (
 	"context"
+	"strings"
 
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/experimental/deprecated"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common"
@@ -90,7 +92,7 @@ func resolveLegacyOptions(ctx context.Context, options *option.MASQUEOutboundOpt
 // warnUnsupportedTLSOptions reports settings that the shared TLS block carries
 // but masque cannot act on, so a user who sets them is not left believing they
 // took effect. These are warnings, not errors: the config stays valid and the
-// behaviour stays predictable.
+// behaviour stays predictable. Everything ignored goes into one line.
 func warnUnsupportedTLSOptions(ctx context.Context, logger interface {
 	WarnContext(ctx context.Context, args ...any)
 }, transport string, tlsOptions *option.OutboundTLSOptions,
@@ -98,23 +100,40 @@ func warnUnsupportedTLSOptions(ctx context.Context, logger interface {
 	if tlsOptions == nil {
 		return
 	}
+	var ignored []string
 	if len(tlsOptions.ALPN) > 0 {
 		// ALPN follows from the HTTP version (h3 → "h3", h2 → "h2"); an override
 		// would break the very negotiation that picks the tunnel protocol.
-		logger.WarnContext(ctx, "masque: `tls.alpn` is ignored — ALPN follows `vhttp`")
+		ignored = append(ignored, "`alpn` (ALPN follows `vhttp`)")
+	}
+	var unsupported []string
+	if tlsOptions.Engine != "" && tlsOptions.Engine != C.TLSEngineGo {
+		unsupported = append(unsupported, "`engine`")
 	}
 	if tlsOptions.ECH != nil && tlsOptions.ECH.Enabled {
-		logger.WarnContext(ctx, "masque: `tls.ech` is ignored — not supported for masque")
+		unsupported = append(unsupported, "`ech`")
+	}
+	if tlsOptions.UTLS != nil && tlsOptions.UTLS.Enabled {
+		unsupported = append(unsupported, "`utls`")
 	}
 	if tlsOptions.Reality != nil && tlsOptions.Reality.Enabled {
-		logger.WarnContext(ctx, "masque: `tls.reality` is ignored — not supported for masque")
+		unsupported = append(unsupported, "`reality`")
 	}
-	if tlsOptions.KernelTx || tlsOptions.KernelRx {
-		logger.WarnContext(ctx, "masque: `tls.kernel_tx`/`tls.kernel_rx` are ignored — not supported for masque")
+	if tlsOptions.KernelTx {
+		unsupported = append(unsupported, "`kernel_tx`")
+	}
+	if tlsOptions.KernelRx {
+		unsupported = append(unsupported, "`kernel_rx`")
+	}
+	if len(unsupported) > 0 {
+		ignored = append(ignored, strings.Join(unsupported, ", ")+" (not supported for masque)")
 	}
 	if transport == "h3" && (tlsOptions.Fragment || tlsOptions.RecordFragmentEnabled()) {
 		// h3 carries TLS inside QUIC, not over TCP: there is no TLS record
 		// stream to split. See SPEC 060.
-		logger.WarnContext(ctx, "masque: fragmentation is ignored on `vhttp: h3` — QUIC carries no TLS records over TCP")
+		ignored = append(ignored, "fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)")
+	}
+	if len(ignored) > 0 {
+		logger.WarnContext(ctx, "masque: ignored in `tls`: "+strings.Join(ignored, "; "))
 	}
 }

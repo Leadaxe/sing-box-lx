@@ -201,7 +201,7 @@ func TestRRRun_layoutSkipsNodeStruckDuringRun(t *testing.T) {
 	})
 	time.Sleep(100 * time.Millisecond) // e's answer completes; f still holds the run for most of a second
 	// D1 of d by a check beside the run, as rrStrike does it.
-	f.g.history.DeleteURLTestHistoryNotAfterLx("d", time.Now())
+	f.g.history.DeleteURLTestHistoryNotAfterLx("d", rrNow())
 	f.s.balancer.clearSlot("d")
 	f.s.balancer.rrStrikeOut("d", true)
 	<-done
@@ -230,7 +230,7 @@ func TestRRRun_searchPollsLiveHistoryFirst(t *testing.T) {
 		t.Fatalf("live history first, then the cursor: %v", got)
 	}
 	f.s.balancer.heal.cursor = 6
-	f.s.balancer.heal.missed("d", time.Now())
+	f.s.balancer.heal.missed("d", rrNow())
 	batch = f.s.rrCandidateBatch(map[string]bool{"a": true, "b": true, "c": true}, 3)
 	if got := outboundTags(batch); len(got) != 3 || got[0] != "e" || got[1] != "g" || got[2] != "h" {
 		t.Fatalf("a candidate whose self-heal probe failed after its answer goes by the cursor: %v", got)

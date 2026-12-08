@@ -264,6 +264,12 @@ func (t *connectionTestTree) formatResult(result *daemon.ConnectionTestResult) s
 			output.WriteString(" (truncated)")
 		}
 		output.WriteString("\n")
+		for _, header := range result.GetResponseHeaders() {
+			fmt.Fprintf(&output, "  %s: %s\n", header.GetKey(), header.GetValue())
+		}
+		if result.GetHeadersTruncated() {
+			output.WriteString("  (headers truncated)\n")
+		}
 	}
 	fmt.Fprintf(&output, "elapsed: %d ms\n", result.GetElapsedMs())
 	if result.GetStagesTruncated() {

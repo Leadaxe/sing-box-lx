@@ -136,6 +136,11 @@ type Endpoint struct {
 	// SPEC 149: disable_taildrop; checks in taildrop.go and taildrop_send.go.
 	taildropDisabled bool
 	// lx:end tailscale-taildrop
+	// lx:begin SPEC 175
+	// A failed start fails this endpoint only; logic in start_failure_lx.go.
+	startFailure atomic.Pointer[startFailureLx]
+	startScope   *adapter.Scope
+	// lx:end SPEC 175
 }
 
 func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.TailscaleEndpointOptions) (adapter.Endpoint, error) {
@@ -260,7 +265,14 @@ func (t *Endpoint) References() ([]string, []string) {
 	return []string{t.detour}, nil
 }
 
+// lx:begin SPEC 175
 func (t *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+	return t.startStageLx(stage, scope)
+}
+
+// lx:end SPEC 175
+
+func (t *Endpoint) startStage(stage adapter.StartStage, scope *adapter.Scope) error { // lx: SPEC 175 renamed from Start
 	switch stage {
 	case adapter.StartStateInitialize:
 		t.server.NetstackMemoryPressure = oomkiller.MemoryPressure(t.ctx)
@@ -777,7 +789,7 @@ func (t *Endpoint) DialContext(ctx context.Context, network string, destination 
 		t.logger.InfoContext(ctx, "outbound packet connection to ", destination)
 	}
 	if !t.started.Load() {
-		return nil, E.New("Tailscale is not ready yet")
+		return nil, t.notReadyLx() // lx: SPEC 175
 	}
 	// lx:begin tailscale-toggle
 	if err := t.checkEnabled(); err != nil {
@@ -831,7 +843,7 @@ func (t *Endpoint) DialContext(ctx context.Context, network string, destination 
 
 func (t *Endpoint) listenPacketWithAddress(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
 	if !t.started.Load() {
-		return nil, E.New("Tailscale is not ready yet")
+		return nil, t.notReadyLx() // lx: SPEC 175
 	}
 	resumeErr := t.resume(ctx)
 	if resumeErr != nil {

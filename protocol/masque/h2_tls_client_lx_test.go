@@ -167,3 +167,40 @@ func TestH2TLSClientEmptyServerName(t *testing.T) {
 		t.Fatalf("empty server name must be allowed: %v", err)
 	}
 }
+
+// TestH2TLSClientIgnoresUnsupportedTLSKeys: a `tls` key masque reports as
+// ignored must not reach the shared layer. `utls`, `reality` and a system
+// `engine` pick a client there that has no standard config, and the outbound
+// was not created at all; `ech` was applied despite the warning. SPEC 062.
+func TestH2TLSClientIgnoresUnsupportedTLSKeys(t *testing.T) {
+	t.Parallel()
+	for name, tlsOptions := range map[string]*option.OutboundTLSOptions{
+		"utls":    {UTLS: &option.OutboundUTLSOptions{Enabled: true, Fingerprint: "chrome"}},
+		"reality": {Reality: &option.OutboundRealityOptions{Enabled: true, PublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", ShortID: "0123456789abcdef"}},
+		"ech":     {ECH: &option.OutboundECHOptions{Enabled: true, Config: []string{"not a config"}}},
+		"ktls":    {KernelTx: true, KernelRx: true},
+		"apple":   {Engine: "apple"},
+		"windows": {Engine: "windows"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, _ := prepared(t, false)
+			client, err := buildH2TLSClient(
+				context.Background(), log.NewNOPFactory().Logger(),
+				option.MASQUEOutboundOptions{OutboundTLSOptionsContainer: option.OutboundTLSOptionsContainer{TLS: tlsOptions}}, "consumer-masque.cloudflareclient.com", cfg,
+			)
+			if err != nil {
+				t.Fatalf("buildH2TLSClient: %v", err)
+			}
+			std, err := client.STDConfig()
+			if err != nil {
+				t.Fatalf("STDConfig: %v", err)
+			}
+			if std.VerifyConnection == nil {
+				t.Fatal("pinning verifier lost")
+			}
+			if len(std.EncryptedClientHelloConfigList) != 0 {
+				t.Fatal("ECH reached the h2 client")
+			}
+		})
+	}
+}

@@ -16,7 +16,7 @@ import (
 
 // TestSchemaGeneratesWithLXTypes guards `sing-box schema` against the lx
 // option types: every custom JSON type the fork adds (AWGRange, XmuxRange,
-// ChainRewrite) must describe itself, otherwise the generator aborts on the
+// ChainRewrite, URLTestTolerance) must describe itself, otherwise the generator aborts on the
 // first field it meets (issue #30: "unmapped custom JSON type option.AWGRange").
 // The registries in include.Context carry whatever the build tags enabled, so
 // the test covers exactly the set of features compiled in.
@@ -28,6 +28,7 @@ func TestSchemaGeneratesWithLXTypes(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(content, &root))
 	require.Contains(t, root.Defs, "V2RayTransport")
+	require.Contains(t, root.Defs, "URLTestTolerance", "URLTestTolerance must describe itself for the urltest outbound")
 	if _, wireguard := root.Defs["WireGuardPeer"]; wireguard {
 		require.Contains(t, root.Defs, "AWGRange", "AWGRange must describe itself for the WireGuard endpoint")
 	}

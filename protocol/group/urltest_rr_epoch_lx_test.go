@@ -14,7 +14,7 @@ import (
 func TestRREpoch_C9_firstOutcomeAfterSleepIsAnEvent(t *testing.T) {
 	f := newHealFixture(t, []string{"a", "b", "c"}, []string{"a", "b", "c"}, 0)
 	b := f.s.balancer
-	now := time.Now()
+	now := rrNow()
 	b.clockMono = rrClock(now.Add(-2 * time.Second))
 	b.clockWall = now.Add(-2*time.Second - 10*time.Minute).UnixNano() // ten minutes of sleep
 	conn, ok := f.failAt(context.Background(), "a", now.Add(-time.Second))
@@ -32,7 +32,7 @@ func TestRREpoch_C9_firstOutcomeAfterSleepIsAnEvent(t *testing.T) {
 func TestRREpoch_I4_startedInTheFreezeGivesNothing(t *testing.T) {
 	f := newHealFixture(t, []string{"a", "b", "c"}, []string{"a", "b", "c"}, 0)
 	heal := &f.s.balancer.heal
-	start := time.Now()
+	start := rrNow()
 	heal.epochEnd.Store(rrClock(start.Add(30 * time.Millisecond)))
 	time.Sleep(40 * time.Millisecond)
 	conn, ok := f.failAt(context.Background(), "a", start)
@@ -70,9 +70,9 @@ func TestRREpoch_C1_networkBackIsNoEvent(t *testing.T) {
 	for _, tag := range []string{"a", "b", "c"} {
 		track := f.s.balancer.trackOf(tag)
 		var entry rrTrackEntry
-		track.track(&track.dials, &entry, rrClock(time.Now().Add(-rrHangAfter-time.Second)), nopKill{})
+		track.track(&track.dials, &entry, rrClock(rrNow().Add(-rrHangAfter-time.Second)), nopKill{})
 	}
-	f.s.rrFirstByte(&rrConnWatch{s: f.s, member: "a", track: f.s.balancer.trackOf("a"), start: time.Now()}, nil)
+	f.s.rrFirstByte(&rrConnWatch{s: f.s, member: "a", track: f.s.balancer.trackOf("a"), start: rrNow()}, nil)
 	if f.s.balancer.heal.frozen() || f.s.balancer.heal.epochEnd.Load() != 0 {
 		t.Fatal("the network back is no event")
 	}

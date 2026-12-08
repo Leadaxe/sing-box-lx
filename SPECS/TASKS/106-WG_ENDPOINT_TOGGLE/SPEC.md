@@ -8,7 +8,7 @@
 | Статус | D (done) — выпущено в `v1.14.2-lx.4`; юниты зелёные, живого прогона через лаунчер нет; закрыта владельцем 2026-11-14 |
 | Ветка | `lx` |
 | Build-tag | ядро — без тега (методы без вызова ведут себя как апстрим); RPC — `with_lx_command` |
-| Связано | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (уровни сна, `resumeOnDial`), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) (`IdleState`, бюджет сборок), [075](../075-CHAIN_POSITION_TOGGLE/SPEC.md) (образец RPC-переключателя) |
+| Связано | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (уровни сна, `resumeOnDial`), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) (`IdleState`, бюджет сборок), [075](../073-CHAIN/HISTORY.md#task-075) (образец RPC-переключателя) |
 
 ## 1. Назначение
 

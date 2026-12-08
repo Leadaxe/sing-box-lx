@@ -50,7 +50,24 @@ type OutboundGroup struct {
 	Selectable bool
 	Selected   string
 	IsExpand   bool
-	itemList   []*OutboundGroupItem
+	// lx: SPEC 168 — the node UDP goes through in a urltest group of mode: fastest,
+	// set only when it differs from Selected.
+	SelectedUDP string
+	// lx: SPEC 168 — the tolerance (ms) and the hold of a fastest group, the
+	// interval of the runs (s), the state of the runs. Filled by GetGroup only.
+	Tolerance       int32
+	Hold            bool
+	IntervalSeconds int64
+	CheckRunning    bool
+	CheckForced     bool
+	CheckUrgent     bool
+	LastCheckTime   int64
+	itemList        []*OutboundGroupItem
+
+	// lx: SPEC 168 §6.1 — the number of members (GetGroups carries at most 10 of
+	// them) and the size of the rotation pool of a balancer.
+	ItemsTotal int32
+	PoolSize   int32
 }
 
 func (g *OutboundGroup) GetItems() OutboundGroupItemIterator {
@@ -72,6 +89,9 @@ type OutboundGroupItem struct {
 	// 0 for other outbounds and outside GetOutbounds.
 	EndpointState    string
 	IdleSinceSeconds int64
+	// SPEC 168: the penalties of the member in its fastest group, the halving
+	// applied; 0 outside GetGroup.
+	Penalties int32
 	// lx:end lx_command
 }
 
@@ -384,11 +404,22 @@ func outboundGroupIteratorFromGRPC(groups *daemon.Groups) OutboundGroupIterator 
 	var libboxGroups []*OutboundGroup
 	for _, g := range groups.Group {
 		libboxGroup := &OutboundGroup{
-			Tag:        g.Tag,
-			Type:       g.Type,
-			Selectable: g.Selectable,
-			Selected:   g.Selected,
-			IsExpand:   g.IsExpand,
+			Tag:         g.Tag,
+			Type:        g.Type,
+			Selectable:  g.Selectable,
+			Selected:    g.Selected,
+			IsExpand:    g.IsExpand,
+			SelectedUDP: g.SelectedUdp, // lx: SPEC 168
+			// lx: SPEC 168 — the tolerance, the hold, the interval and the state of the runs
+			Tolerance:       g.Tolerance,
+			Hold:            g.Hold,
+			IntervalSeconds: g.IntervalSeconds,
+			CheckRunning:    g.CheckRunning,
+			CheckForced:     g.CheckForced,
+			CheckUrgent:     g.CheckUrgent,
+			LastCheckTime:   g.LastCheckTime,
+			ItemsTotal:      g.ItemsTotal, // lx: SPEC 168 §6.1
+			PoolSize:        g.PoolSize,
 		}
 		for _, item := range g.Items {
 			libboxGroup.itemList = append(libboxGroup.itemList, &OutboundGroupItem{
@@ -396,6 +427,7 @@ func outboundGroupIteratorFromGRPC(groups *daemon.Groups) OutboundGroupIterator 
 				Type:         item.Type,
 				URLTestTime:  item.UrlTestTime,
 				URLTestDelay: item.UrlTestDelay,
+				Penalties:    item.Penalties, // lx: SPEC 168
 			})
 		}
 		libboxGroups = append(libboxGroups, libboxGroup)

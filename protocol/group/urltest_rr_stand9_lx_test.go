@@ -43,7 +43,7 @@ func TestRRStand9_searchPickGivesNoExtraRound(t *testing.T) {
 	answer := func(picked time.Time) {
 		f.s.rrFirstByte(&rrConnWatch{s: f.s, member: "b", track: f.s.balancer.trackOf("b"), start: picked}, nil)
 	}
-	picked := time.Now()
+	picked := rrNow()
 	if !f.s.rrStartSearch() {
 		t.Fatal("precondition: the empty slot starts the search")
 	}
@@ -55,12 +55,12 @@ func TestRRStand9_searchPickGivesNoExtraRound(t *testing.T) {
 	if heal.roundBusy() || heal.extraOpen() || f.probes("a") != 1 {
 		t.Fatalf("the connection picked before the pause gives no round: probes of a %d", f.probes("a"))
 	}
-	answer(time.Now())
+	answer(rrNow())
 	waitLong(t, func() bool { return !heal.roundBusy() }, 10*time.Second)
 	if f.probes("a") != 2 {
 		t.Fatalf("a connection picked in the pause gives the round of the right: probes of a %d", f.probes("a"))
 	}
-	answer(time.Now())
+	answer(rrNow())
 	if heal.roundBusy() || f.probes("a") != 2 {
 		t.Fatal("one round of the right per pause")
 	}
@@ -121,9 +121,9 @@ func TestRRStand9_extraRoundOnlyAboveTheBase(t *testing.T) {
 	heal := &f.s.balancer.heal
 	f.s.balancer.clearSlot("a")
 	answer := func() {
-		f.s.rrFirstByte(&rrConnWatch{s: f.s, member: "b", track: f.s.balancer.trackOf("b"), start: time.Now()}, nil)
+		f.s.rrFirstByte(&rrConnWatch{s: f.s, member: "b", track: f.s.balancer.trackOf("b"), start: rrNow()}, nil)
 	}
-	end := time.Now().Add(-time.Millisecond)
+	end := rrNow().Add(-time.Millisecond)
 	heal.setPauseEnd(&end)
 	answer()
 	if heal.roundBusy() || heal.extraOpen() || f.allProbes() != 0 {

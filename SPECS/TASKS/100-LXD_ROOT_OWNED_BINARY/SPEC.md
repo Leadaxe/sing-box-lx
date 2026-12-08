@@ -122,6 +122,10 @@ real file or directory owned by root`). Предикат платформенн�
    из самой копии `source` берётся из прежнего сайдкара.
    Если бинарь не менялся и сайдкар уже говорит то же самое (sha, label, plist_path) —
    ничего не пишется, `lxd: already up to date <sha256>`.
+   Сайдкар переписывает и `lxd update` после подмены копии
+   ([SPEC 129 §2.8](../129-LXD_UPDATE/SPEC.md)): `sha256`, `version`, `installed_at` нового
+   файла, `source` — URL ассета; `label` и `plist_path` прежние. При откате возвращается
+   прежний.
 
 ### 2.4 `--service=install` (root)
 

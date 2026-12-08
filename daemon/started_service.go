@@ -553,7 +553,7 @@ func (s *StartedService) SubscribeGroups(empty *emptypb.Empty, server grpc.Serve
 		s.serviceAccess.RLock()
 		var groups *Groups
 		if s.serviceStatus.Status == ServiceStatus_STARTED {
-			groups = s.readGroups()
+			groups = s.readGroupListLx() // lx: SPEC 168 §6.1 — the lean list
 		} else {
 			groups = &Groups{}
 		}
@@ -632,6 +632,17 @@ func (s *StartedService) readGroups() *Groups {
 		if provider, isModal := iGroup.(interface{ Mode() string }); isModal {
 			g.Mode = provider.Mode()
 		}
+		// SPEC 168 — the node for UDP of a fastest group, when it is not the selected one.
+		if provider, hasUDP := iGroup.(interface{ SelectedUDPLx() string }); hasUDP {
+			g.SelectedUdp = provider.SelectedUDPLx()
+		}
+		// SPEC 168 — the tolerance, the hold, the interval, the state of the runs and
+		// the penalties of the members of a urltest group.
+		var penalties map[string]int32
+		if provider, isURLTest := iGroup.(urlTestStatusLx); isURLTest {
+			fillURLTestStatusLx(&g, provider)
+			penalties = provider.PenaltiesLx()
+		}
 		// lx:end lx_command
 		if boxService.cacheFile != nil {
 			if isExpand, loaded := boxService.cacheFile.LoadGroupExpand(g.Tag); loaded {
@@ -652,6 +663,7 @@ func (s *StartedService) readGroups() *Groups {
 				item.UrlTestTime = history.Time.Unix()
 				item.UrlTestDelay = int32(history.Delay)
 			}
+			item.Penalties = penalties[itemTag] // lx: SPEC 168
 			g.Items = append(g.Items, &item)
 		}
 		// lx:begin lx_command
@@ -1547,6 +1559,13 @@ func (s *StartedService) StartNetworkQualityTest(
 	}
 
 	resolvedDialer := dialer.NewResolveDialer(boxService.ctx, outbound, true, "", adapter.DNSQueryOptions{}, 0)
+	// lx:begin SPEC 139 §3.6 — an empty tag goes through the router
+	resolvedDialer, release, done, err := s.networkQualityDialerLx(boxService, request, server, resolvedDialer)
+	if done {
+		return err
+	}
+	defer release()
+	// lx:end SPEC 139
 	httpClient := networkquality.NewHTTPClient(resolvedDialer)
 	defer httpClient.CloseIdleConnections()
 
@@ -1586,6 +1605,12 @@ func (s *StartedService) StartSTUNTest(
 	s.serviceAccess.RLock()
 	boxService := s.instance
 	s.serviceAccess.RUnlock()
+
+	// lx:begin SPEC 139 §3.5 — an empty tag goes through the router
+	if handled, lxErr := s.startSTUNTestLx(boxService, request, server); handled {
+		return lxErr
+	}
+	// lx:end SPEC 139
 
 	outbound, err := resolveOutbound(boxService, request.OutboundTag)
 	if err != nil {

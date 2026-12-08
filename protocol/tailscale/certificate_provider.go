@@ -74,9 +74,18 @@ func (p *CertificateProvider) Start(stage adapter.StartStage, scope *adapter.Sco
 	if stage != adapter.StartStateStart {
 		return nil
 	}
+	// lx:begin SPEC 175
+	if p.endpoint.startFailure.Load() != nil {
+		return nil
+	}
+	// lx:end SPEC 175
 	localClient, err := p.endpoint.Server().LocalClient()
 	if err != nil {
-		return E.Cause(err, "initialize tailscale local client for endpoint ", p.endpointTag)
+		// lx:begin SPEC 175
+		// The tsnet server is the endpoint's: its failure fails the endpoint, not the box.
+		p.endpoint.failStartLx(adapter.StartStateStart, E.Cause(err, "initialize tailscale local client for endpoint ", p.endpointTag))
+		return nil
+		// lx:end SPEC 175
 	}
 	originalDial := localClient.Dial
 	localClient.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {

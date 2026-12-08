@@ -105,6 +105,9 @@ type controller struct {
 	// before the listener starts): clients discover the daemon's home and
 	// version instead of hard-coding paths on their side.
 	infoStateDir string
+	// workDir is the process's working directory, against which the core
+	// resolves a relative path of the config (SPEC 176 §3.2).
+	workDir string
 	// infoResourcesDir is the absolute <state_dir>/resources — the base the
 	// resource REST plane reports in `path`, so a client copies it verbatim
 	// into a config's `type: local, path:` (SPEC 063; absolute by owner
@@ -144,6 +147,10 @@ type controller struct {
 	// are configured, and the routes are registered only when it is set.
 	commands *commandRunner
 
+	// tailscaleGC collects unused Tailscale state directories (SPEC 176);
+	// nil = no collection (unit tests that do not need it).
+	tailscaleGC *tailscaleGC
+
 	// hooks runs the admin's lifecycle scripts (SPEC 135); nil when the
 	// platform has none — every call on a nil runner is a no-op.
 	hooks *hookRunner
@@ -176,6 +183,9 @@ func (c *controller) setActive(content string, lastError string) {
 	c.running = true
 	c.lastError = lastError
 	c.stateAccess.Unlock()
+	// G1 of the Tailscale state collection (SPEC 176): every caller has just
+	// applied a config, under applyAccess.
+	c.tailscaleGCApplied()
 }
 
 // setFatal records a swap that left no running instance behind: active
@@ -201,7 +211,13 @@ func (c *controller) Apply(ctx context.Context, content string) applyResult {
 		return applyResult{Outcome: applyError, Err: E.New("daemon is shutting down")}
 	}
 
-	candidatePath, err := c.store.StageCandidate(content)
+	// The core gets the config with the Tailscale paths set (SPEC 176 §3), and
+	// the check sees that very text; everything stored stays the client's.
+	coreContent, err := c.coreContent(content)
+	if err != nil {
+		return applyResult{Outcome: applyRejected, Err: err}
+	}
+	candidatePath, err := c.store.StageCandidate(coreContent)
 	if err != nil {
 		// A disk failure is not a config verdict — surface it as such, not 422.
 		return applyResult{Outcome: applyError, Err: E.Cause(err, "stage candidate")}
@@ -230,7 +246,7 @@ func (c *controller) Apply(ctx context.Context, content string) applyResult {
 			return applyResult{Outcome: applyFailed, Err: err}
 		}
 	}
-	if err = c.service.StartOrReloadService(ctx, content, nil); err == nil {
+	if err = c.service.StartOrReloadService(ctx, coreContent, nil); err == nil {
 		c.confirmReplacedResources()
 		_ = c.store.SetWasRunning(true)
 		result := applyResult{Outcome: applyApplied}
@@ -263,7 +279,7 @@ func (c *controller) Apply(ctx context.Context, content string) applyResult {
 		c.announceFatal(previous, wasRunning, content, applyErr)
 		return applyResult{Outcome: applyFailed, Err: applyErr}
 	}
-	if rollbackErr := c.service.StartOrReloadService(ctx, lastGood, nil); rollbackErr != nil {
+	if rollbackErr := c.startCore(ctx, lastGood); rollbackErr != nil {
 		c.setFatal(rollbackErr)
 		combined := E.Cause(applyErr, "rollback also failed: "+rollbackErr.Error())
 		c.announceFatal(previous, wasRunning, lastGood, combined)
@@ -276,6 +292,16 @@ func (c *controller) Apply(ctx context.Context, content string) applyResult {
 	c.setActive(lastGood, applyErr.Error())
 	c.announceSwap(hookOrigin{reason: hookReasonRollback, client: origin.client}, previous, wasRunning, applyErr.Error())
 	return applyResult{Outcome: applyFailed, RolledBack: true, Err: applyErr}
+}
+
+// startCore starts or reloads the core with content, the Tailscale paths
+// set (SPEC 176 §3).
+func (c *controller) startCore(ctx context.Context, content string) error {
+	coreContent, err := c.coreContent(content)
+	if err != nil {
+		return err
+	}
+	return c.service.StartOrReloadService(ctx, coreContent, nil)
 }
 
 // tunNames is the live box's answer to "what are the tun interfaces called";
@@ -405,11 +431,11 @@ func (c *controller) Rollback(ctx context.Context) (applyResult, bool) {
 			return applyResult{Outcome: applyFailed, Err: err}, true
 		}
 	}
-	err := c.service.StartOrReloadService(ctx, lastGood, nil)
+	err := c.startCore(ctx, lastGood)
 	if err != nil && c.revertReplacedResources() > 0 {
 		// SPEC 159: last-good did not come up over an unconfirmed rule-set;
 		// once more over the bytes it is known to start with.
-		err = c.service.StartOrReloadService(ctx, lastGood, nil)
+		err = c.startCore(ctx, lastGood)
 	}
 	if err != nil {
 		c.setFatal(err)

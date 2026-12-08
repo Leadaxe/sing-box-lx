@@ -9,7 +9,7 @@
 | Ветка | `lx-spec164-impair` |
 | Issue | [issue #86](https://github.com/Leadaxe/sing-box-lx/issues/86) |
 | Build-tag | `with_lx_impair`; входит в `LX_TAGS` и в AAR (решение владельца 2026-11-25) |
-| Связанные | [[SPECS/TASKS/073-CHAIN_OUTBOUND]] (образец проводки outbound за тегом) · [[SPECS/TASKS/019-URLTEST_MODE_STICKY]], [[SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT]] (то, что испытывают под ухудшенной линией) |
+| Связанные | [[SPECS/TASKS/073-CHAIN]] (образец проводки outbound за тегом) · [[SPECS/TASKS/019-URLTEST]], [[SPECS/TASKS/019-URLTEST]] (то, что испытывают под ухудшенной линией) |
 
 ## 0. TL;DR
 

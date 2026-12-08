@@ -776,6 +776,22 @@ func TestRootCauseSkipsRecoveredFailure(t *testing.T) {
 		t.Fatalf("root = %d, want the late refusal %d", root, response.ID())
 	}
 
+	// An unawaited failure is not recovered whichever ended first: the refusal
+	// handled before the dial returned, or within the same clock tick (#89).
+	for _, offset := range []time.Duration{-time.Millisecond, 0} {
+		trace = New(Options{})
+		ctx = With(context.Background(), trace)
+		transportCtx, transport = Begin(ctx, "transport", "xhttp")
+		_, response = Begin(transportCtx, "transport_response", "xhttp")
+		response.Unawaited()
+		end := time.Now()
+		response.EndAt(end.Add(offset), errors.New("status 404"))
+		transport.EndAt(end, nil)
+		if root := trace.Finish(nil).RootCause; root != response.ID() {
+			t.Fatalf("offset %v: root = %d, want the unawaited refusal %d", offset, root, response.ID())
+		}
+	}
+
 	trace = New(Options{})
 	ctx = With(context.Background(), trace)
 	dialCtx, dial = Begin(ctx, "dial", "masque")

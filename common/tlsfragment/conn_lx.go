@@ -18,9 +18,10 @@ import (
 // connection, but the close of the socket blocks behind the polling loop that
 // holds the descriptor, so nothing returns until the box is closed.
 
-// ackWaitBudgetLx bounds the time the first Write may spend waiting for ACKs.
-// Past it the remaining fragments go out without waiting; the handshake then
-// fails or succeeds by its own deadline.
+// ackWaitBudgetLx bounds the time the ClientHello writes may spend waiting for
+// ACKs, counted from the first one; a second ClientHello after a
+// HelloRetryRequest shares the budget. Past it the remaining fragments go out
+// without waiting; the handshake then fails or succeeds by its own deadline.
 var ackWaitBudgetLx = 10 * time.Second
 
 type ackWaitLx struct {

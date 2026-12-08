@@ -7,7 +7,7 @@
 | Тип | F (feature) |
 | Статус | C (complete) |
 | Ветка | `lx-1.14` |
-| Связанные | [[SPECS/TASKS/018-DNS_QUERY_STREAM]] · [[SPECS/TASKS/033-DNS_GROUP_SERVER]] · [[SPECS/TASKS/019-URLTEST_MODE_STICKY]] (образец GetPool) |
+| Связанные | [[SPECS/TASKS/018-DNS_QUERY_STREAM]] · [[SPECS/TASKS/033-DNS_GROUP_SERVER]] · [[SPECS/TASKS/019-URLTEST]] (образец GetPool) |
 
 Смены архитектуры — в [HISTORY.md](HISTORY.md). Прото свободно
 перекраивается: v2-поля (racer/winner/ranking и т.д.) не были в релизном
