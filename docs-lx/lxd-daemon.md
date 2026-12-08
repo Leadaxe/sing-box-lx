@@ -509,8 +509,9 @@ and sidecar, with no plist and no launchd. It serves a launcher that runs the co
 root by itself (classic TUN mode). Repeating it with the same binary changes
 nothing (`lxd: already up to date <sha256>`); a later `--service=install` binds this copy
 to the plist without copying again. To update the core, run `--service=copy` again
-(and `--service=install`, if the service exists) from the new binary: the core does not
-watch for updates.
+(and `--service=install`, if the service exists) from the new binary; an installed
+service can also update its own copy with `lxd update`
+([8.6](#86-updating-sing-box-lxd-update)). The core does not watch for updates.
 
 **Status** needs no root and changes nothing:
 
