@@ -353,7 +353,7 @@ applies to selectors too. Since `v1.14.8-lx.51`.
 | `Group.check_running` | bool | **lx** (`with_lx_command`), *GetGroup only*: a check of the group is running now |
 | `Group.check_forced` | bool | **lx** (`with_lx_command`), *GetGroup only*: the running check is a forced one |
 | `Group.check_urgent` | bool | **lx** (`with_lx_command`), *GetGroup only*: the running check has made an urgent switch away from a node without a delay record |
-| `Group.last_check_time` | int64 | **lx** (`with_lx_command`), *GetGroup only*: the end of the last check, Unix seconds; `0` — none yet. In `fastest` and the hold — of a check of every node; in `failover` and the balancer — of their scheduled or forced check (since `v1.14.8-lx.51`; before, forced only) |
+| `Group.last_check_time` | int64 | **lx** (`with_lx_command`), *GetGroup only*: the end of the last check, Unix seconds; `0` — none yet. In `fastest` — of a check of every node; in the hold — of that check or of the scheduled check of the held nodes, whichever ended later (since `lx.52`; before, of a check of every node only); in `failover` and the balancer — of their scheduled or forced check (since `v1.14.8-lx.51`; before, forced only) |
 | `Group.items` | repeated `GroupItem` | member nodes; in the list at most 10 |
 | `Group.items_total` | int32 | **lx** (`with_lx_command`): how many nodes the group has |
 | `Group.pool_size` | int32 | **lx** (`with_lx_command`): `balancer` — how many nodes are in the rotation pool now (its composition is `GetPool`); `0` in the other modes |
@@ -463,7 +463,7 @@ upstream clients ignore them, fork clients get more.
 | `Group` | `mode` | `fastest` / `balancer` / `failover`; empty for non-urltest groups, so it also tells whether the group is balanced without calling the gated `GetPool` |
 | `Group` | `selected_udp` | the UDP node of a `fastest` group when it differs from `selected`; empty otherwise and outside `fastest`; a build with `with_lx_command` |
 | `Group` | `tolerance`, `hold`, `interval_seconds` | the group settings a UI needs to explain a selection: the threshold, the hold, the check period; a build with `with_lx_command` |
-| `Group` | `check_running`, `check_forced`, `check_urgent`, `last_check_time` | the state of the group's check: whether one is running, whether it is forced, whether it has made an urgent switch, when the last full check ended; a build with `with_lx_command`. Since `v1.14.8-lx.51` only in `GetGroup` |
+| `Group` | `check_running`, `check_forced`, `check_urgent`, `last_check_time` | the state of the group's check: whether one is running, whether it is forced, whether it has made an urgent switch, when the last check ended; a build with `with_lx_command`. Since `v1.14.8-lx.51` only in `GetGroup` |
 | `Group` | `items_total`, `pool_size` | how many nodes the group has, since the list carries at most 10; the size of a balancer's rotation pool; a build with `with_lx_command` |
 | `GroupItem` | `penalties` | the penalties of a node in a `fastest` group, with halving applied; `0` outside `fastest`; a build with `with_lx_command`. Since `v1.14.8-lx.51` only in `GetGroup` |
 

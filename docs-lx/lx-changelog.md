@@ -28,6 +28,12 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### v1.14.8-lx.52
+
+Не выпущен; тег — по слову владельца.
+
+- 🐛 **`last_check_time` в удержании** ([SPEC 019](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/019-URLTEST/HISTORY.md#hold-last-check-2026-12-08) §6.2). Группа `fastest` с `tolerance: false`, пока удерживаемый узел отвечает, пробует раз в интервал только его; поле при этом стояло, и клиент показывал группу спящей. Теперь плановая проверка удерживаемого узла тоже сдвигает поле. Остальные режимы без изменений.
+
 #### v1.14.8-lx.51
 
 Стабильный релиз поверх `v1.14.7-lx.50`: под lxd состояние Tailscale переезжает в папку демона и убирается им же; список групп в API становится лёгким, полная группа — через `GetGroup`. Ответ `GetGroups` и кадры `SubscribeGroups` меняются без опции: клиентам нужен переход вместе с пином. База переходит на sing-box `v1.14.8` и пять коммитов `upstream/stable` после него ([SPEC 051](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-177)). Пользовательские ноты — [`releases/v1.14.8-lx.51.md`](releases/v1.14.8-lx.51.md).
