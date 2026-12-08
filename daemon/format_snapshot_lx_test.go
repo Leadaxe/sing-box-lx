@@ -18,11 +18,13 @@ import (
 // GetRunningConfig snapshot as strings to tell "config changed". Defaults and
 // empty blocks in the root `lx` block must not make the two differ.
 func TestFormatConfigMatchesRunningConfig_LX(t *testing.T) {
+	// On the 1.15 line send_by_mtu defaults to false (upstream's read path),
+	// so false is the value that canonicalization drops.
 	const content = `{
   "lx": {
     "wg": {
       "idle": {},
-      "buffers": {"read_datagram_count": 128, "send_by_mtu": true}
+      "buffers": {"read_datagram_count": 128, "send_by_mtu": false}
     },
     "masque": {},
     "trusttunnel": {},

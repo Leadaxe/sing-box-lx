@@ -55,9 +55,16 @@ func TestLxStoreWrapCounter(t *testing.T) {
 	if state.Inet4Wrap.Count != 0 {
 		t.Fatalf("a first pass is no wrap: %+v", state.Inet4Wrap)
 	}
-	// An existing domain does not allocate.
-	if address, _ := store.Create("d0.test", false); address != addresses[0] {
-		t.Fatalf("d0.test = %v", address)
+	// An existing domain does not allocate. On the 1.15 line the store reserves
+	// addresses ahead of the allocation and drops their old records at once:
+	// the reservation made for .6 already covers .2, so d0.test is gone before
+	// the pool wraps. The last domain is still there.
+	if address, _ := store.Create("d4.test", false); address != addresses[4] {
+		t.Fatalf("d4.test = %v", address)
+	}
+	state, _ = LxStateOf(store)
+	if state.Inet4Wrap.Count != 0 {
+		t.Fatalf("an existing domain allocated: %+v", state.Inet4Wrap)
 	}
 	wrapped, err := store.Create("d5.test", false)
 	if err != nil {
