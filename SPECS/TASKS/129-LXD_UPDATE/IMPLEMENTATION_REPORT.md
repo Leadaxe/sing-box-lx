@@ -67,3 +67,54 @@
 не тронут — секция пишется под тег, в который правка войдёт.
 
 Зона конфликтов при мерже upstream: нет, апстримные файлы не тронуты.
+
+---
+
+## macOS через launchd (§2.8) — 2026-12-09
+
+| Файл | Что |
+|------|-----|
+| `lxd/update.go` | допуск `darwin`; `launchdTarget` (задание загружено, программа plist — этот файл; область по вызывающему), `serviceRunning` (у launchd — `state = running`), случай `launchd` в `serviceCommands`, `refreshInstallMarker` (сайдкар копии под новый файл, возврат при откате), `shellQuoteArg`; режим малого места только на Linux; поле `updateEnv.launchdProgram` |
+| `lxd/launchctl.go` (новый) | `parseLaunchctlPrint`, перенесён из `service_darwin.go` без изменений: без darwin-тега поток исполняется в тесте на любом хосте |
+| `lxd/update_launchd_darwin.go` (новый) | `launchdProgram` (программа из plist области), `ServiceUpdateCommand` |
+| `lxd/update_launchd_other.go` (новый) | заглушки вне macOS |
+| `lxd/update_launchd_test.go` (новый) | фейковый macOS: успех с сайдкаром, откат, задание не загружено, чужая программа, `--low-space`, нехватка места, область пользователя; `shellQuoteArg` |
+| `lxd/update_test.go` | отказ переведён с `darwin` на `windows`; `serviceCommands` для `launchd` |
+| `cmd/sing-box/cmd_lxd_lx.go` | `prepareServiceConfig` дописывает `commands.update`; справка |
+| `cmd/sing-box/cmd_version_lx.go` | строка `Update:` и на macOS |
+| `docs-lx/lxd-daemon.md`, `.ru.md` | §7 шаг 3, §7.1, §8.5, §8.6 |
+
+Проверка: `go vet` для `GOOS=darwin|linux|windows` на `./lxd/ ./cmd/sing-box/` — чисто; `go test
+./lxd/ ./cmd/sing-box/` на macOS локально, на Linux под `-race` и на Windows в lx-ci (прогон
+48168729492) — ok. Последовательность вызовов на Linux в прежних тестах не менялась.
+
+**Живой прогон на Linux, NanoPi (FriendlyWrt 25.12, aarch64, procd), 2026-12-09.** Сборка
+`cbca98a06` с версией `1.14.8-lx.51-rc.9`, отдельный каталог и своя procd-служба, конфиг без TUN,
+`tls: false`. `--dry-run` — `installed 1.14.8-lx.51-rc.9, available 1.14.8-lx.51 (linux-arm64)`.
+`POST /admin/commands/update` → через 12 с `done`, код 0:
+
+```
+update: installed 1.14.8-lx.51-rc.9, available 1.14.8-lx.51 (linux-arm64)
+update: downloading sing-box-1.14.8-lx.51-linux-arm64.tar.gz
+update: sha256 match
+update: binary replaced: /root/upd129/sing-box is 1.14.8-lx.51
+update: restarting upd129-lxd via procd
+update: core started
+update: done: 1.14.8-lx.51 is running
+```
+
+`/admin/info.version` — `1.14.8-lx.51`, `/admin/status` — `started`, рядом с бинарём нет ни
+`.new`, ни `.old`. Плата возвращена в исходное: служба и каталог стенда удалены, снимки «до» и
+«после» расходятся только счётчиками.
+
+Не проверено:
+
+- живой прогон на macOS — ни в области пользователя, ни в системной; в частности, переживает ли
+  команда `launchctl kickstart -k` собственного демона. Без этого нет ни проверки здоровья, ни
+  отката;
+- `launchdProgram` и `ServiceUpdateCommand` собираются только под macOS, тесты lx-ci их не
+  исполняют;
+- откат на Linux вживую в этом прогоне не вызывался (покрыт тестами на фейковом хосте);
+- `tls: true` на стенде: проба ядра шла по HTTP.
+
+Зона конфликтов при мерже upstream: нет, апстримные файлы не тронуты.
