@@ -4,12 +4,12 @@
 
 | Поле | Значение |
 |------|----------|
-| Тип | F (feature) — `sing-box lxd update`: самообновление ядра из релизов GitHub на Linux |
-| Статус | D (done) — 2026-10-12: код и тесты ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); дизайн утверждён 2026-10-11, раунд вопросов закрыт 2026-10-12; живой прогон lx.15-test128 → lx.16 на RouteRich 2026-10-12 прошёл, но вскрыл гонку рестарта под procd (§2.6) — ретрай TUN на старте демона и шаг 8b добавлены тем же днём, живой прогон lx.17 → lx.18 2026-10-13 откатился уже по другой причине — потомок `commands` наследовал fd TUN, см. §2.6 и 128 §2.3; закрыта владельцем 2026-11-14 |
+| Тип | F (feature) — `sing-box lxd update`: самообновление ядра из релизов GitHub на Linux и macOS |
+| Статус | D (done) — 2026-10-12: код и тесты ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); дизайн утверждён 2026-10-11, раунд вопросов закрыт 2026-10-12; живой прогон lx.15-test128 → lx.16 на RouteRich 2026-10-12 прошёл, но вскрыл гонку рестарта под procd (§2.6) — ретрай TUN на старте демона и шаг 8b добавлены тем же днём, живой прогон lx.17 → lx.18 2026-10-13 откатился уже по другой причине — потомок `commands` наследовал fd TUN, см. §2.6 и 128 §2.3; закрыта владельцем 2026-11-14. 2026-12-09: macOS (§2.8) — код и юнит-тесты, живой прогон на Mac не проведён |
 | Ветка | `lx` |
 | Build-tag | `with_lxd` (lx-файлы `lxd/update*.go`, `cmd/sing-box/cmd_lxd_lx.go`; одна `// lx:`-строка-хук в `cmd/sing-box/cmd_version.go`) |
 | Источник | Обсуждение с владельцем 2026-10-11: штатная команда `update` для [128](../128-LXD_COMMANDS/SPEC.md) |
-| Связано | [127](../127-LXD_INFO_PLATFORM/SPEC.md) (`releasePlatform`, `detectInit` — ядро знает ассет и init), [128](../128-LXD_COMMANDS/SPEC.md) (запуск кнопкой), [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md)/[103](../103-LXD_WINDOWS_SERVICE/SPEC.md) (macOS/Windows — другая раскладка, вне первой итерации), `scripts-lx/openwrt/lxd-openwrt-setup.sh` (скачивание с проверкой `SHA256SUMS` — тот же алгоритм на shell) |
+| Связано | [127](../127-LXD_INFO_PLATFORM/SPEC.md) (`releasePlatform`, `detectInit` — ядро знает ассет и init), [128](../128-LXD_COMMANDS/SPEC.md) (запуск кнопкой), [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) (macOS: служба исполняет копию с сайдкаром, §2.8), [103](../103-LXD_WINDOWS_SERVICE/SPEC.md) (Windows — другая раскладка, команды нет), `scripts-lx/openwrt/lxd-openwrt-setup.sh` (скачивание с проверкой `SHA256SUMS` — тот же алгоритм на shell) |
 
 `sing-box lxd update` — отдельный процесс, который сам узнаёт свой путь, версию, ассет и
 init хоста, берёт у GitHub `SHA256SUMS` последнего stable-релиза, потоком скачивает архив
@@ -58,9 +58,8 @@ sing-box lxd update [--dry-run] [--prerelease] [--no-restart] [--service <name>]
 | `--service` | имя службы для restart/health (`/etc/init.d/<name>`, `systemctl … <name>`); дефолт `sing-box-lxd` |
 | `--state-dir` | как у `lxd` — где `last_good.json` для `check`; дефолт как у демона |
 
-Только Linux (`runtime.GOOS`); на других платформах — отказ с подсказкой (macOS:
-`sudo <новый бинарь> lxd --service=install`; Windows: установщик лаунчера). Не root — отказ
-сразу. Вывод — строки `update: …` в stdout, ошибки — `update: ERROR: …` в stderr; коды:
+Linux и macOS (`runtime.GOOS`); на Windows — отказ с подсказкой (установщик лаунчера). На
+Linux не root — отказ сразу; на macOS область службы выбирается по вызывающему (§2.8). Вывод — строки `update: …` в stdout, ошибки — `update: ERROR: …` в stderr; коды:
 `0` — обновлено или уже актуально, `1` — ничего не изменено, `2` — откат выполнен,
 `3` — откат в режиме малого места не удался (§2.7).
 
@@ -142,9 +141,9 @@ sing-box lxd update [--dry-run] [--prerelease] [--no-restart] [--service <name>]
   ```
   Platform: linux-arm64          ← релизный ассет (127), под него качать ядро
   Init: procd                    ← init хоста (127)
-  Update: sing-box lxd update    ← подсказка, Linux
+  Update: sing-box lxd update    ← подсказка, Linux и macOS
   ```
-  Без `with_lxd` секции нет; `Update:` — только на Linux, где команда работает; `Platform:`
+  Без `with_lxd` секции нет; `Update:` — только на Linux и macOS, где команда работает; `Platform:`
   полезен и оператору, который качает руками.
 - `sing-box lxd --help` и `sing-box lxd update --help`: подкоманда с флагами выше и абзац
   про `commands` в `daemon.json` (128) со ссылкой на `docs-lx/lxd-daemon.md`.
@@ -161,7 +160,7 @@ sing-box lxd update [--dry-run] [--prerelease] [--no-restart] [--service <name>]
 ### 2.5 Чего не делать
 
 - Не трогать `daemon.json`, state, ресурсы, init-скрипт — только файл бинаря.
-- Не реализовывать macOS/Windows в этой итерации.
+- Не реализовывать Windows: у него свой путь через SCM и установщик лаунчера.
 - Не качать код: только архив с проверкой суммы.
 - Апстримных файлов, кроме одной помеченной строки-хука в `cmd_version.go`, не трогать.
 - Не вводить `--repo`/зеркала: репозиторий — якорь доверия (сумма из того же релиза); зеркало
@@ -270,7 +269,59 @@ last-good; staying up — … open tun: TUNSETIFF: device or resource busy`, 12:
   апдейтер, порождённый демоном (тот же вопрос у `restart` обычного пути). На роутерах с
   procd этого нет; на хостах с systemd флешка обычно не мала. Не проверено на живом хосте.
 
+### 2.8 macOS (launchd)
+
+Решение владельца 2026-12-09 (передано AI PM): демон на Mac обновляется из лаунчера так же,
+как на роутере, — именованной командой `update`.
+
+Шаги те же, что в §2.2; отличия:
+
+1. **Чей это бинарь.** На macOS служба исполняет не тот файл, с которого её ставили, а копию
+   ([SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md)): `/Library/PrivilegedHelperTools/sing-box-lxd`.
+   `lxd update` заменяет файл, из которого запущен сам, поэтому до любых действий сверяет:
+   задание `<домен>/<метка>` загружено (`launchctl print`), и программа его plist — этот самый
+   файл. Иначе выход 1 с готовой командой (`sudo <программа службы> lxd update`), ничего не
+   скачано и не изменено. Без проверки запуск из другого файла заменил бы его, перезапустил
+   службу на прежней копии и сообщил об успехе.
+2. **Область.** Root → `system/com.leadaxe.sing-box-lxd` (LaunchDaemon). Не root →
+   `gui/<uid>/com.leadaxe.sing-box-lxd` (LaunchAgent обновляет свой файл; root для этого не
+   нужен). `--service` задаёт другую метку.
+3. **Ассет** — по `Platform` из `sing-box version`: `darwin-arm64`, `darwin-amd64`,
+   `darwin-amd64-legacy-macos-10.13`. В архиве берётся только запись `sing-box`.
+4. **Режима малого места нет.** Не хватает места рядом с бинарём — выход 1; `--low-space`
+   отклоняется.
+5. **Сайдкар.** Если заменённый файл — копия со своим `sing-box-lxd.install.json`, сайдкар
+   переписывается сразу после подмены, до рестарта: `sha256` и `version` нового файла,
+   `installed_at`, `source` — URL ассета; `label` и `plist_path` прежние. Без этого
+   `--service=status` счёл бы копию чужой. При откате прежний сайдкар возвращается до повторного
+   рестарта.
+6. **Рестарт** — `launchctl kickstart -k <домен>/<метка>`; служба поднялась — это
+   `state = running` в `launchctl print`, дважды с паузой 3 с, как в шаге 8. Затем шаг 8b
+   (`/admin/status`) без изменений.
+7. **Откат** — прежний файл и прежний сайдкар на место, повторный `kickstart -k`, выход 2.
+
+**Установщик.** `--service=install` и `--service=install-user` дописывают в `daemon.json`
+`"commands": {"update": "<программа службы> lxd update"}`, если ключа `update` там ещё нет:
+системная область — путь копии, пользовательская — сам устанавливаемый бинарь; путь с
+пробелами берётся в одинарные кавычки (команду исполняет `/bin/sh -c`). Уже стоящая служба
+получает ключ при следующем `--service=install`.
+
+**Следствие для клиента.** После обновления `--service=status`, вызванный из более старого
+бинаря (ядро в папке лаунчера), возвращает MISMATCH «the installed binary … differs from this
+one»: копия новее вызывающего. Переустановка службы из этого бинаря вернула бы старую версию.
+
 ## 3. Критерии приёмки
+
+- macOS (§2.8), на фейковом хосте, тесты без darwin-тега: успех в системной области (порядок
+  вызовов `launchctl print`, `version`, `kickstart -k`, `print`×2; сайдкар описывает новый
+  файл); откат (`state` не `running` → прежний файл и прежний сайдкар, два `kickstart`, выход
+  2); задание не загружено, программа задания — другой файл, `--low-space`, нехватка места —
+  выход 1, ничего не изменено; не root → домен `gui/<uid>`; установщик пишет `commands.update`
+  и не трогает существующий ключ.
+- Живой прогон на Mac до тега: служба на сборке с версией ниже релиза → `POST
+  /admin/commands/update` → `done: … is running`, `/admin/info.version` новая,
+  `--service=status` из обновлённой копии — OK. Первым проверяется, что команда переживает
+  `kickstart -k` своего демона: иначе нет ни проверки здоровья, ни отката.
 
 - Табличные тесты чистых функций: разбор `SHA256SUMS` (строка своей платформы среди соседних,
   отсутствие, мусор); сравнение версий (`1.14.3-lx.15` < `1.14.3-lx.16`, `lx.16-rc.2` < `lx.16`,
@@ -311,4 +362,5 @@ last-good; staying up — … open tun: TUNSETIFF: device or resource busy`, 12:
 
 Лаунчер: кнопка Update = `POST /admin/commands/update` (128); «Проверить обновления» =
 `check-update` с `--dry-run`, строка «installed … available …» из лога. Коллекция рецептов
-предлагает именно эти две строки `commands` для procd и systemd.
+предлагает именно эти две строки `commands` для procd и systemd. На macOS строку `update`
+пишет установщик службы (§2.8).

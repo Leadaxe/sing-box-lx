@@ -411,7 +411,9 @@ Install does everything itself, in five steps:
 3. writes daemon.json: an existing address is kept so that a reinstall never
    moves the channel out from under enrolled clients; otherwise it takes the
    first free loopback port from 19091 up. `tls` is always on; the secret is
-   kept or generated;
+   kept or generated. When the file names no `update` command yet, install adds
+   `"commands": {"update": "<the service's binary> lxd update"}`, so the
+   launcher's Update button works ([8.6](#86-updating-sing-box-lxd-update));
 4. writes the plist (`com.leadaxe.sing-box-lxd`) and bootstraps the service.
    After a bootout it waits for the old job to disappear (up to 10 s,
    `waiting for the old service to unload (Ns)`) and retries a bootstrap that
@@ -1021,6 +1023,9 @@ the operator wrote on the host, as with `sudoers`. `daemon.json`:
 }
 ```
 
+On macOS the installer writes the `update` entry itself
+([8.6](#86-updating-sing-box-lxd-update)).
+
 A client sees the list with the command text and the last outcome
 (`GET /admin/commands`) and starts a command by name
 (`POST /admin/commands/update`). It cannot pass anything: a request with a body
@@ -1148,11 +1153,36 @@ Downloads honour `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY`. Where GitHub is
 unreachable, the command can go through the core's own inbound:
 `"update": "HTTPS_PROXY=socks5://127.0.0.1:2080 /usr/bin/sing-box lxd update"`.
 TLS roots come from the system: on OpenWrt that is `ca-bundle`, which the
-installer requires. `lxd update` exists on Linux only; macOS and Windows have
-their own installation paths ([7](#7-macos--automatic-installation),
-[7a](#7a-windows--automatic-installation)). The OpenWrt installer writes
-`"commands": {"update": "/usr/bin/sing-box lxd update"}` into `daemon.json`,
-so the launcher's Update button runs this command.
+installer requires. `lxd update` works on Linux and macOS; Windows has its own
+installation path ([7a](#7a-windows--automatic-installation)). The OpenWrt
+installer writes `"commands": {"update": "/usr/bin/sing-box lxd update"}` into
+`daemon.json`, so the launcher's Update button runs this command.
+
+**macOS.** The steps are the same, with launchd as the init:
+
+- The service runs a copy of the binary it was installed from
+  ([7.1](#71-the-root-owned-copy-of-the-binary)), and `lxd update` replaces the
+  file it is started from. So it first checks that the launchd job is loaded
+  and that its plist runs this very file; otherwise it stops with exit 1 and
+  prints the command to run, having downloaded nothing. Start it from the
+  service's binary: `sudo /Library/PrivilegedHelperTools/sing-box-lxd lxd update`.
+- As root it updates the system service (`system/com.leadaxe.sing-box-lxd`);
+  without root, the caller's own LaunchAgent (`gui/<uid>/…`).
+- After the swap the copy's sidecar (`sing-box-lxd.install.json`) is rewritten
+  to describe the new file, so `--service=status` still recognises the copy; a
+  rollback puts the previous sidecar back.
+- The restart is `launchctl kickstart -k`; "running" is `state = running` in
+  `launchctl print`. Steps 7–8 and the rollback are as on Linux.
+- There is no low-space mode: without room for a second copy beside the binary
+  the update stops with exit 1.
+- `--service=install` and `--service=install-user` write
+  `"commands": {"update": "<the service's binary> lxd update"}` into
+  `daemon.json` when it has no `update` command yet. A service installed by an
+  earlier release gets the entry on its next `--service=install`.
+- After an update, `--service=status` run from an older binary (the launcher's
+  own copy of the core) reports a mismatch: the installed copy is newer than
+  the caller. Reinstalling the service from that older binary brings the old
+  version back.
 
 ## 9. Pairing a client (the same on every OS)
 
