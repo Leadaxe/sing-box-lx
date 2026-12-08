@@ -106,6 +106,9 @@ func warnUnsupportedTLSOptions(ctx context.Context, logger interface {
 	if tlsOptions.ECH != nil && tlsOptions.ECH.Enabled {
 		logger.WarnContext(ctx, "masque: `tls.ech` is ignored — not supported for masque")
 	}
+	if tlsOptions.UTLS != nil && tlsOptions.UTLS.Enabled {
+		logger.WarnContext(ctx, "masque: `tls.utls` is ignored — not supported for masque")
+	}
 	if tlsOptions.Reality != nil && tlsOptions.Reality.Enabled {
 		logger.WarnContext(ctx, "masque: `tls.reality` is ignored — not supported for masque")
 	}

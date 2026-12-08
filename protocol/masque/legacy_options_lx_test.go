@@ -132,3 +132,50 @@ func TestResolveLegacyNoReportWithoutLegacy(t *testing.T) {
 		t.Errorf("new-shape config must pass through untouched: %+v", opts)
 	}
 }
+
+type tlsWarnRecorder struct{ lines []string }
+
+func (r *tlsWarnRecorder) WarnContext(_ context.Context, args ...any) {
+	for _, arg := range args {
+		if line, ok := arg.(string); ok {
+			r.lines = append(r.lines, line)
+		}
+	}
+}
+
+// TestWarnUnsupportedTLSOptions: every `tls` key masque does not apply is
+// named in a warning, and a disabled block stays silent.
+func TestWarnUnsupportedTLSOptions(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name      string
+		transport string
+		options   *option.OutboundTLSOptions
+		want      string
+	}{
+		{"nil block", "h2", nil, ""},
+		{"alpn", "h2", &option.OutboundTLSOptions{ALPN: badoption.Listable[string]{"h2"}}, "`tls.alpn`"},
+		{"utls", "h2", &option.OutboundTLSOptions{UTLS: &option.OutboundUTLSOptions{Enabled: true}}, "`tls.utls`"},
+		{"utls on h3", "h3", &option.OutboundTLSOptions{UTLS: &option.OutboundUTLSOptions{Enabled: true}}, "`tls.utls`"},
+		{"utls disabled", "h2", &option.OutboundTLSOptions{UTLS: &option.OutboundUTLSOptions{Fingerprint: "chrome"}}, ""},
+		{"reality", "auto", &option.OutboundTLSOptions{Reality: &option.OutboundRealityOptions{Enabled: true}}, "`tls.reality`"},
+		{"ech", "h2", &option.OutboundTLSOptions{ECH: &option.OutboundECHOptions{Enabled: true}}, "`tls.ech`"},
+		{"ktls", "h2", &option.OutboundTLSOptions{KernelRx: true}, "`tls.kernel_tx`"},
+		{"fragment on h3", "h3", &option.OutboundTLSOptions{Fragment: true}, "fragmentation"},
+		{"fragment on h2", "h2", &option.OutboundTLSOptions{Fragment: true}, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var recorder tlsWarnRecorder
+			warnUnsupportedTLSOptions(context.Background(), &recorder, test.transport, test.options)
+			if test.want == "" {
+				if len(recorder.lines) != 0 {
+					t.Fatalf("unexpected warnings: %q", recorder.lines)
+				}
+				return
+			}
+			if len(recorder.lines) != 1 || !strings.Contains(recorder.lines[0], test.want) {
+				t.Fatalf("want one warning naming %s, got %q", test.want, recorder.lines)
+			}
+		})
+	}
+}
