@@ -27,7 +27,12 @@ The methods the fork adds to `CommandClient`:
   ([SPEC 167](../SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)).
 - **`GetGroups()`** — returns a snapshot of the outbound groups; the group stream pushes the
   same data. A `fastest` group whose UDP node differs from the selected one carries it in
-  `SelectedUDP`; otherwise the field is empty.
+  `SelectedUDP`; otherwise the field is empty. Since lx.51 the list is light: at most 10 nodes
+  per group (the selected ones first, then config order) plus `ItemsTotal` and `PoolSize`; the
+  check state, the settings and the node penalties are left empty there.
+- **`GetGroup(tag)`** — returns one group in full: every node in config order with its
+  penalties, the check state and the settings. An empty tag, an unknown tag and a core that is
+  not started return an error ([lxd-grpc-api.md](lxd-grpc-api.md)).
 - **`GetOutbounds()`** — returns the flat outbound and endpoint list. It is needed alongside
   `GetGroups` because standalone outbounds are not in any group. A WG/AWG endpoint's item also
   carries `EndpointState` (`never_built` / `building` / `up` / `asleep` / `torn_down` / `down`
@@ -89,6 +94,15 @@ The methods the fork adds to `CommandClient`:
 - **`SetEndpointEnabled(tag, enabled)`** — switches a WG/AWG endpoint off or on at runtime
   ([lx-energy.md §12](lx-energy.md#12-a-manual-switch-turns-an-endpoint-off-without-a-config-change)). Returns an
   `EndpointToggleResult` object whose `State` is the endpoint state after the call.
+- **`ClearDNSCache()`** — clears the DNS cache of the running core, as the Clash API
+  `/cache/dns/flush` does; FakeIP is left alone. From the command line:
+  `sing-box api dns clear-cache`.
+
+One addition is a package function rather than a `CommandClient` method and needs no running
+core: **`Libbox.InspectRuleSet(path, listLimit)`** reads a rule-set file (`.srs` or a source
+`.json`, told apart by content) and returns JSON with exact counters per rule kind, the rules
+with every list cut to `listLimit` (a cut list gets a `<key>_total` beside it), and a `flat` /
+`compound` verdict. Memory use stays at the level of a plain load of the set.
 
 The connection stream is extended too: a tracked `Connection` carries a separate
 **`detourList`** field, the transport-detour tail of the final outbound. It is exposed

@@ -26,7 +26,12 @@ OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md).
   ([SPEC 167](../SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)).
 - **`GetGroups()`** — отдаёт снимок outbound-групп; те же данные пушит поток групп. Группа
   `fastest`, у которой узел для UDP отличается от выбранного, отдаёт его в `SelectedUDP`; иначе
-  поле пусто.
+  поле пусто. С lx.51 список лёгкий: не более 10 узлов на группу (сначала выбранные, дальше
+  порядок конфига) плюс `ItemsTotal` и `PoolSize`; состояние проверки, настройки и штрафы
+  узлов в нём не заполняются.
+- **`GetGroup(tag)`** — отдаёт одну группу целиком: все узлы в порядке конфига со штрафами,
+  состояние проверки и настройки. Пустой тег, неизвестный тег и незапущенное ядро возвращают
+  ошибку ([lxd-grpc-api.ru.md](lxd-grpc-api.ru.md)).
 - **`GetOutbounds()`** — отдаёт плоский список outbound и endpoint. Он нужен рядом с
   `GetGroups`, потому что отдельно стоящие outbound не входят ни в одну группу. Элемент
   WG/AWG-endpoint'а ещё несёт `EndpointState` (`never_built` / `building` / `up` / `asleep`
@@ -88,6 +93,14 @@ OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md).
 - **`SetEndpointEnabled(tag, enabled)`** — выключает или включает WG/AWG-endpoint на ходу
   ([lx-energy.ru.md §12](lx-energy.ru.md#12-ручной-переключатель-выключает-endpoint-без-правки-конфига)). Возвращает
   объект `EndpointToggleResult`; его поле `State` — состояние endpoint'а после вызова.
+- **`ClearDNSCache()`** — очищает DNS-кэш работающего ядра, как `/cache/dns/flush` у Clash
+  API; FakeIP не трогает. Из командной строки: `sing-box api dns clear-cache`.
+
+Одно дополнение — функция пакета, а не метод `CommandClient`, и работающее ядро ей не нужно:
+**`Libbox.InspectRuleSet(path, listLimit)`** читает файл набора правил (`.srs` или исходный
+`.json`, различает по содержимому) и отдаёт JSON с точными счётчиками по видам правил,
+правилами, в которых каждый список обрезан до `listLimit` (рядом с обрезанным — `<ключ>_total`),
+и вердиктом `flat` / `compound`. Память — на уровне обычной загрузки набора.
 
 Поток соединений тоже расширен: отслеживаемое `Connection` несёт отдельное поле **`detourList`**
 — хвост transport-detour'а финального outbound. Он отдаётся отдельно от прокси-`chain`, потому
