@@ -5,7 +5,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | B (bug) — неограниченное ожидание рукопожатия прокси-узла (HTTP CONNECT, SOCKS, httpupgrade, ShadowTLS v3), когда сервер принял TCP и замолчал |
-| Статус | I (implemented) — HTTP CONNECT и SOCKS ограничены нашим кодом: снятые синком [166](../166-UPSTREAM_SYNC_1_14_4_PLUS_146/SPEC.md) швы возвращены синком [171](../171-UPSTREAM_SYNC_1_14_7/SPEC.md) (2026-12-01): апстрим v1.14.7 убрал свои таймауты рукопожатия SOCKS и HTTP. Тесты на loopback-серверах зелёные, в том числе под `-race`; lx-ci гоняет их. httpupgrade и ShadowTLS v3 ограничивает апстрим (`27c872d81`, `c7f675a68`), наших швов там нет, тест httpupgrade — страж апстримного предела. Хронология — в [HISTORY.md](HISTORY.md) |
+| Статус | I (implemented) — HTTP CONNECT и SOCKS ограничены нашим кодом: снятые синком [166](../051-UPSTREAM_MERGE_235/HISTORY.md#sync-166) швы возвращены синком [171](../051-UPSTREAM_MERGE_235/HISTORY.md#sync-171) (2026-12-01): апстрим v1.14.7 убрал свои таймауты рукопожатия SOCKS и HTTP. Тесты на loopback-серверах зелёные, в том числе под `-race`; lx-ci гоняет их. httpupgrade и ShadowTLS v3 ограничивает апстрим (`27c872d81`, `c7f675a68`), наших швов там нет, тест httpupgrade — страж апстримного предела. Хронология — в [HISTORY.md](HISTORY.md) |
 | Ветка | `lx` |
 | История | [HISTORY.md](HISTORY.md) |
 | Источник | [issue #74](https://github.com/Leadaxe/sing-box-lx/issues/74), [PR #73](https://github.com/Leadaxe/sing-box-lx/pull/73). Воспроизведение на официальном `v1.14.4-lx.33`. Остальные рукопожатия — стенд [SPEC 138](../138-URLTEST_RR_SKIP_DEAD_SLOT/SPEC.md) на NanoPi: socks-сервер узла под `kill -STOP` держал открытие соединения без предела |
