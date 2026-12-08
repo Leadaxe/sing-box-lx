@@ -17,7 +17,7 @@ func versionExtraLx() string {
 	if initSystem != "" {
 		extra += "Init: " + initSystem + "\n"
 	}
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		extra += "Update: sing-box lxd update\n"
 	}
 	return extra

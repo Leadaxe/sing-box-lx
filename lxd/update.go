@@ -27,7 +27,8 @@ import (
 
 // Self-update (SPEC 129): `sing-box lxd update` replaces the running binary
 // with the latest release for ITS platform, verified against the release's
-// SHA256SUMS, and restarts the service through the host's init. No code is
+// SHA256SUMS, and restarts the service through the host's init (linux:
+// procd, systemd, openrc; macOS: launchd, §2.8). No code is
 // downloaded — only the archive, and the sum is checked before anything on
 // disk changes. The process is independent of the daemon: started by a named
 // command (SPEC 128) it survives the restart it causes; started by hand over
@@ -107,6 +108,10 @@ type updateEnv struct {
 	replaceProcess func(path string, argv []string) error
 	// writeBinary writes a binary to the flash, durably; nil = writeFileSynced.
 	writeBinary func(dst string, content io.Reader) error
+	// launchdProgram is the program the plist of the launchd job label makes
+	// launchd execute, symlinks resolved; user picks the LaunchAgent of the
+	// caller instead of the LaunchDaemon. macOS only (§2.8).
+	launchdProgram func(label string, user bool) (string, error)
 }
 
 // updateCoreWait bounds the wait for the core inside the restarted daemon
@@ -354,8 +359,120 @@ func serviceCommands(initSystem, service string) (restart, running []string, ok 
 		return []string{"systemctl", "restart", service}, []string{"systemctl", "is-active", "--quiet", service}, true
 	case initNameOpenRC:
 		return []string{"rc-service", service, "restart"}, []string{"rc-service", service, "status"}, true
+	case initNameLaunchd:
+		// service is the launchctl target, <domain>/<label> (launchdTarget).
+		return []string{"launchctl", "kickstart", "-k", service}, []string{"launchctl", "print", service}, true
 	}
 	return nil, nil, false
+}
+
+// serviceRunning asks the init whether the service runs. launchd's print
+// succeeds for every loaded job, a crashed one included, so there the answer
+// is the job's state.
+func (env updateEnv) serviceRunning(running []string) bool {
+	output, err := env.run(running[0], running[1:]...)
+	if err != nil {
+		return false
+	}
+	if env.initSystem == initNameLaunchd {
+		state, _, _ := parseLaunchctlPrint(output)
+		return state == "running"
+	}
+	return true
+}
+
+// launchdTarget names the launchd job `lxd update` restarts on macOS,
+// <domain>/<label>, and refuses unless that job is loaded and executes this
+// very binary (§2.8). The service runs a copy of the binary it was installed
+// from (SPEC 100), and the update replaces the file it was started from: run
+// from another file it would replace that one, restart the service on its
+// old copy and report success. The scope follows the caller: root drives the
+// LaunchDaemon, a user their own LaunchAgent.
+func (env updateEnv) launchdTarget(service string) (string, error) {
+	label := service
+	if label == updateDefaultService {
+		label = launchdLabel
+	}
+	user := env.euid != 0
+	domain, sudo := "system", "sudo "
+	if user {
+		domain, sudo = "gui/"+strconv.Itoa(env.euid), ""
+	}
+	target := domain + "/" + label
+	if output, err := env.run("launchctl", "print", target); err != nil {
+		reason, _, _ := strings.Cut(strings.TrimSpace(output), "\n")
+		if reason == "" {
+			reason = err.Error()
+		}
+		if user {
+			return "", E.New("no launchd service ", target, " is loaded (", reason, "); the system service is updated as root: sudo <its binary> lxd update")
+		}
+		return "", E.New("no launchd service ", target, " is loaded (", reason, "); install it first: sudo sing-box lxd --service=install")
+	}
+	if env.launchdProgram == nil {
+		return "", E.New("the program of ", target, " cannot be read on this host")
+	}
+	program, err := env.launchdProgram(label, user)
+	if err != nil {
+		return "", E.Cause(err, "read the program of ", target)
+	}
+	if program != env.executable {
+		return "", E.New("the service ", target, " runs ", program, ", not this binary (", env.executable, "); run: ", sudo, shellQuoteArg(program), " lxd update")
+	}
+	return target, nil
+}
+
+// shellQuoteArg renders one argument for /bin/sh: as is when it holds only
+// characters the shell leaves alone, single-quoted otherwise.
+func shellQuoteArg(arg string) string {
+	plain := arg != ""
+	for _, char := range arg {
+		switch {
+		case char >= 'a' && char <= 'z', char >= 'A' && char <= 'Z', char >= '0' && char <= '9':
+		case strings.ContainsRune("/._-+:@%", char):
+		default:
+			plain = false
+		}
+	}
+	if plain {
+		return arg
+	}
+	return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
+}
+
+// refreshInstallMarker rewrites the sidecar of an installed copy (SPEC 100
+// §2.3) after the update replaced the copy: sha256, version, time and source
+// describe the new file, the binding to the service stays, so
+// --service=status still finds the copy its own (§2.8). restore puts the
+// previous sidecar back for a rollback. A binary with no sidecar beside it (a
+// LaunchAgent's file, every Linux binary) has nothing to rewrite.
+func (env updateEnv) refreshInstallMarker(target, version, source string) (restore func()) {
+	restore = func() {}
+	if env.goos != "darwin" || filepath.Base(target) != execCopyName {
+		return restore
+	}
+	dir := filepath.Dir(target)
+	previous, found, err := readInstallMarker(dir)
+	if err != nil || !found {
+		return restore
+	}
+	chown := os.Geteuid() == 0
+	sum, err := sha256File(target, maxExecutableSize)
+	if err == nil {
+		marker := previous
+		marker.SHA256, marker.Version, marker.Source = sum, version, source
+		marker.InstalledAt = time.Now().UTC().Format(time.RFC3339)
+		err = writeInstallMarker(dir, marker, chown)
+	}
+	if err != nil {
+		env.say("sidecar %s not updated (%s); --service=status will report a mismatch until --service=install", installMarkerPath(dir), err)
+		return restore
+	}
+	return func() {
+		if err := writeInstallMarker(dir, previous, chown); err != nil {
+			env.say("sidecar %s not restored (%s)", installMarkerPath(dir), err)
+		}
+	}
 }
 
 // latestReleaseTag resolves the newest release including pre-releases through
@@ -394,14 +511,29 @@ func fetchText(env updateEnv, url string) (string, error) {
 // runUpdate is the whole flow (SPEC 129 §2.2); it returns the exit code and
 // the error to print on stderr.
 func runUpdate(env updateEnv, options UpdateOptions) (int, error) {
-	if env.goos != "linux" {
-		return UpdateExitFailed, E.New("lxd update works on linux only; on macOS run `sudo <new binary> lxd --service=install`, on Windows use the launcher's installer")
-	}
-	if env.euid != 0 {
-		return UpdateExitFailed, E.New("lxd update must run as root (it replaces ", env.executable, " and restarts the service)")
+	switch env.goos {
+	case "linux":
+		if env.euid != 0 {
+			return UpdateExitFailed, E.New("lxd update must run as root (it replaces ", env.executable, " and restarts the service)")
+		}
+	case "darwin":
+		// The scope follows the caller (launchdTarget below).
+	default:
+		return UpdateExitFailed, E.New("lxd update works on linux and macOS; on Windows use the launcher's installer")
 	}
 	if options.Service == "" {
 		options.Service = updateDefaultService
+	}
+	if env.goos == "darwin" {
+		// §2.8: the low-space flow is the answer to a router's flash overlay.
+		if options.LowSpace {
+			return UpdateExitFailed, E.New("--low-space is the mode of a linux router; on macOS the update needs room for a second copy beside the binary")
+		}
+		launchdTarget, err := env.launchdTarget(options.Service)
+		if err != nil {
+			return UpdateExitFailed, err
+		}
+		options.Service = launchdTarget
 	}
 	target := env.executable
 	newPath, oldPath := target+".new", target+".old"
@@ -473,7 +605,7 @@ func runUpdate(env updateEnv, options UpdateOptions) (int, error) {
 	// No room for a second copy is not the end: the low-space flow keeps the
 	// copies in RAM and holds one binary on the flash at a time.
 	roomErr := room(targetInfo.Size())
-	if options.LowSpace || isNoRoom(roomErr) {
+	if env.goos == "linux" && (options.LowSpace || isNoRoom(roomErr)) {
 		return runLowSpaceUpdate(env, options, asset, roomErr)
 	}
 	if roomErr != nil {
@@ -486,7 +618,8 @@ func runUpdate(env updateEnv, options UpdateOptions) (int, error) {
 
 	// 4. Stream the archive into <target>.new; the sum is checked after.
 	env.say("downloading %s", asset.name)
-	body, size, err := env.fetch("https://github.com/" + updateRepo + "/releases/download/v" + asset.version + "/" + asset.name)
+	assetURL := "https://github.com/" + updateRepo + "/releases/download/v" + asset.version + "/" + asset.name
+	body, size, err := env.fetch(assetURL)
 	if err != nil {
 		return UpdateExitFailed, E.Cause(err, "download ", asset.name)
 	}
@@ -497,7 +630,7 @@ func runUpdate(env updateEnv, options UpdateOptions) (int, error) {
 		// The running binary stood in for the new one in step 3; the tar
 		// header says the new one does not fit (a packed binary replaced by
 		// the plain one).
-		if isNoRoom(err) {
+		if isNoRoom(err) && env.goos == "linux" {
 			return runLowSpaceUpdate(env, options, asset, err)
 		}
 		return UpdateExitFailed, err
@@ -522,6 +655,7 @@ func runUpdate(env updateEnv, options UpdateOptions) (int, error) {
 		return UpdateExitFailed, E.Cause(err, "replace ", target)
 	}
 	env.say("binary replaced: %s is %s", target, asset.version)
+	restoreMarker := env.refreshInstallMarker(target, asset.version, assetURL) // §2.8, before the restart
 
 	// 7. Restart through the init. A failing restart command is not a bad
 	// binary: keep it, tell the operator, exit 0.
@@ -549,6 +683,7 @@ func runUpdate(env updateEnv, options UpdateOptions) (int, error) {
 	if err := os.Rename(oldPath, target); err != nil {
 		return UpdateExitRolledBack, E.Cause(err, "roll back ", target, " (the old binary is at ", oldPath, ")")
 	}
+	restoreMarker()
 	_, _ = env.run(restart[0], restart[1:]...)
 	return UpdateExitRolledBack, E.New(failure, ", rolled back to ", env.version)
 }
@@ -576,9 +711,9 @@ func (env updateEnv) checkNewBinary(path, stateDir string) error {
 func (env updateEnv) waitHealthy(running []string, version string) (healthy bool, failure string) {
 	for i := 0; i < 15; i++ {
 		env.sleep(time.Second)
-		if _, err := env.run(running[0], running[1:]...); err == nil {
+		if env.serviceRunning(running) {
 			env.sleep(3 * time.Second)
-			if _, err := env.run(running[0], running[1:]...); err == nil {
+			if env.serviceRunning(running) {
 				healthy = true
 			}
 			break
@@ -753,5 +888,6 @@ func hostUpdateEnv(out io.Writer) (updateEnv, error) {
 		sleep:          time.Sleep,
 		memAvailable:   memAvailable,
 		replaceProcess: replaceProcess,
+		launchdProgram: launchdProgram,
 	}, nil
 }

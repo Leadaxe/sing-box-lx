@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,7 +132,7 @@ func TestPrepareServiceConfigDecidesEverything(t *testing.T) {
 
 	// userScope=true skips the root requirement (a user agent installs as the
 	// invoking user) — the config logic is scope-independent.
-	first, err := prepareServiceConfig(dir, true)
+	first, err := prepareServiceConfig(dir, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,12 +153,36 @@ func TestPrepareServiceConfigDecidesEverything(t *testing.T) {
 
 	// Reinstall: address and secret must survive — moving the channel or
 	// rotating the secret silently would strand enrolled clients/operators.
-	second, err := prepareServiceConfig(dir, true)
+	second, err := prepareServiceConfig(dir, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if second.Listen.Advertise() != first.Listen.Advertise() || second.Secret != first.Secret {
 		t.Fatalf("reinstall must keep address and secret: %+v vs %+v", second, first)
+	}
+
+	// SPEC 129 §2.8: the macOS installer names the updater of the service's
+	// binary; elsewhere install writes no commands. An operator's entry stays.
+	command := lxd.ServiceUpdateCommand(true, "")
+	if runtime.GOOS == "darwin" && !strings.HasSuffix(command, " lxd update") {
+		t.Fatalf("macOS names the updater, got %q", command)
+	}
+	if runtime.GOOS != "darwin" && command != "" {
+		t.Fatalf("only the macOS installer writes commands.update, got %q", command)
+	}
+	if first.Commands["update"] != command || second.Commands["update"] != command {
+		t.Fatalf("commands.update: want %q, got %q and %q", command, first.Commands["update"], second.Commands["update"])
+	}
+	second.Commands = map[string]string{"update": "/opt/own-updater"}
+	if err = lxd.SaveDaemonConfig(dir, second); err != nil {
+		t.Fatal(err)
+	}
+	third, err := prepareServiceConfig(dir, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third.Commands["update"] != "/opt/own-updater" {
+		t.Fatalf("an operator's update command must stay, got %q", third.Commands["update"])
 	}
 }
 
