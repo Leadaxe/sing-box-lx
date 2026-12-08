@@ -165,7 +165,7 @@ A node that dials through `detour` — directly, through a group under `detour`,
 over by a [`chain`](lx-chain.md) position — gets two things from the core: its packet size is
 fitted to the tunnel below (`mtu_align`), and mechanisms that need a kernel socket are filtered
 when there is none under it (`strip`). One `except_outbounds` list exempts nodes from both
-([SPEC 165](../SPECS/TASKS/165-CHAIN_DETOUR_REWRITE/SPEC.md)).
+([SPEC 165](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)).
 
 ```jsonc
 "lx": {

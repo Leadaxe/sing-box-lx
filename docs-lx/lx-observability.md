@@ -53,7 +53,7 @@ The methods the fork adds to `CommandClient`:
 - **`GetEffectiveConfig()`** — returns the config after the lx pre-pass, in the same canonical
   form as `GetRunningConfig`: chain hops (type `chain-hop`) added, `detour` of the nodes on chain
   positions rewritten, MTU aligned, `lx.detour` written out expanded
-  ([SPEC 165](../SPECS/TASKS/165-CHAIN_DETOUR_REWRITE/SPEC.md)). Same `Content()` object.
+  ([SPEC 165](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)). Same `Content()` object.
 - **`GetOutboundConfig(tag)`** — returns one outbound, endpoint, group or chain hop as a JSON
   object `{tag, original, effective, changes}`: `original` as in `GetRunningConfig`, `effective`
   as in `GetEffectiveConfig`. Each change is `{field, from, to, by}`: `field` is a dotted path

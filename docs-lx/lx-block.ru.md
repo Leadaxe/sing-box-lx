@@ -166,7 +166,7 @@
 перехваченный позицией [`chain`](lx-chain.ru.md), — получает от ядра две вещи: размер пакета
 подгоняется под туннель снизу (`mtu_align`), а механизмы, которым нужен сокет ядра, фильтруются,
 когда его под узлом нет (`strip`). Один список `except_outbounds` исключает узлы из обоих
-([SPEC 165](../SPECS/TASKS/165-CHAIN_DETOUR_REWRITE/SPEC.md)).
+([SPEC 165](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)).
 
 ```jsonc
 "lx": {

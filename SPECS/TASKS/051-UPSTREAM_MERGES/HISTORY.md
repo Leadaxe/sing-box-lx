@@ -806,7 +806,7 @@ urltest не получает сетевые опции маршрута, а ц�
 | Статус | D (done) — 2026-10-07: влит в `lx`, выпуск в v1.14.2-lx.12-rc.3; сборка (darwin, linux, windows, android libbox), тесты, стенд жизненного цикла зелёные; на устройстве не прогонялось; закрыта владельцем 2026-11-14 |
 | Ветка | `lx-sync-stable-2026-10` → `lx` (fast-forward) |
 | База | до: `aecb87441` (v1.14.2-lx.12-rc.1, merge-base `4537a1ac0`), затем влит `9a89ddaff` (rc.2); после: `upstream/stable` = `3e21554de` |
-| Связано | [109](#sync-109) (предыдущий синк), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md) (быстрая остановка), [070](../070-WG_START_CLOSE_RACE_CRASH/SPEC.md) (Close во время Start), [073](../073-CHAIN_OUTBOUND/SPEC.md) (chain), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)/[097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md)/[106](../106-WG_ENDPOINT_TOGGLE/SPEC.md) (сон и сборка WG) |
+| Связано | [109](#sync-109) (предыдущий синк), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md) (быстрая остановка), [070](../070-WG_START_CLOSE_RACE_CRASH/SPEC.md) (Close во время Start), [073](../073-CHAIN/HISTORY.md#task-073) (chain), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)/[097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md)/[106](../106-WG_ENDPOINT_TOGGLE/SPEC.md) (сон и сборка WG) |
 
 Решение владельца 2026-10-07: rc.1 линии lx.12 срезан без синка (дрейф записан в changelog), синк сразу после тега. Пока синк шёл в ветке, параллельная сессия срезала rc.2 (SPEC 114 → `GetWireGuardStatus`, 115 Tailscale, 116 failover) — rc.2 влит в ветку синка, затем взяты ещё три коммита апстрима.
 

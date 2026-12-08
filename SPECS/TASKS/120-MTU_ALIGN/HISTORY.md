@@ -21,11 +21,11 @@
 |------|----------|
 | Тип | B (bug) — `lx.mtu_align` зажимает IP-туннель ниже 1280 через ограничение, которого на пути нет; внутри туннеля пропадает IPv6 |
 | Статус | D (done) — код и юниты 2026-10-31 (§7); на устройстве не прогонялось; закрыта владельцем 2026-11-14 |
-| Изменено | [165](../165-CHAIN_DETOUR_REWRITE/SPEC.md) (2026-11-26): ключ — `lx.detour.mtu_align`, исключения — `lx.detour.except_outbounds`; модель ёмкости этой задачи не меняется |
+| Изменено | [165](../073-CHAIN/HISTORY.md#task-165) (2026-11-26): ключ — `lx.detour.mtu_align`, исключения — `lx.detour.except_outbounds`; модель ёмкости этой задачи не меняется |
 | Ветка | `lx` |
 | Build-tag | — (пакет `common/lxmtu`, как и 120 — всегда в сборке) |
 | Источник | Полевой разбор владельца 2026-10-31, CPH2411, LxBox 2.25.18-rc.2, ядро `1.14.3-lx.24-rc.2` |
-| Связано | [120](#task-120) (модель ёмкости — меняется §2.1, §2.2), [073](../073-CHAIN_OUTBOUND/SPEC.md) (звенья `chain` выравниваются тем же пакетом), [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) (начало линии: DF у внешнего сокета вложенного туннеля), [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) (не эта линия: приём через потоковый `detour`) |
+| Связано | [120](#task-120) (модель ёмкости — меняется §2.1, §2.2), [073](../073-CHAIN/HISTORY.md#task-073) (звенья `chain` выравниваются тем же пакетом), [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) (начало линии: DF у внешнего сокета вложенного туннеля), [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) (не эта линия: приём через потоковый `detour`) |
 
 Выравнивание MTU из 120 получает три поправки. Ёмкость наверх несут только IP-туннели и
 группы; любой другой узел — граница, что бы ни лежало под его `detour`. IP-туннель с IPv6
@@ -232,11 +232,11 @@ lx: mtu_align: wg-exit mtu 1280 is above the path: detour wg-in[wireguard] mtu 1
 |------|----------|
 | Тип | F (feature) — общий механизм выравнивания MTU и размера QUIC-пакета по пути для `chain` и `detour`; решение владельца 2026-10-09 |
 | Статус | D (done) — код, тесты, стенд GL 2026-10-09 ([IMPLEMENTATION_REPORT.md](#task-120-implementation-report)); выпущено в lx.14. **Хвост #37 не закрыт:** репортёр 2026-10-10 на lx.14 — при `mtu: 1280` с выведенным `initial_packet_size → 1232` по-прежнему не работает, `mtu: 1340` работает; комментарий без ответа. Замер 2026-11-02: нисходящий IPv6-пакет 1367 байт при `mtu` 1280 проходит, размер серверных пакетов причиной быть не может; ответ с просьбой о debug-логе дан 2026-11-02 — §9; закрыта владельцем 2026-11-14 |
-| Изменено | [165](../165-CHAIN_DETOUR_REWRITE/SPEC.md) (2026-11-26): `lx.mtu_align` переехал в `lx.detour.mtu_align`, `except` — в `lx.detour.except_outbounds`; старый ключ — ошибка загрузки. Своей MTU-логики у цепочки больше нет: её узлы выравниваются общим проходом по `detour`, ёмкость хопа — минимум позиции и хопа ниже. Каждое изменённое поле видно в `GetOutboundConfig` |
+| Изменено | [165](../073-CHAIN/HISTORY.md#task-165) (2026-11-26): `lx.mtu_align` переехал в `lx.detour.mtu_align`, `except` — в `lx.detour.except_outbounds`; старый ключ — ошибка загрузки. Своей MTU-логики у цепочки больше нет: её узлы выравниваются общим проходом по `detour`, ёмкость хопа — минимум позиции и хопа ниже. Каждое изменённое поле видно в `GetOutboundConfig` |
 | Ветка | `lx` |
 | Build-tag | нет (расчёт — чистый код над опциями); состояние `chain` в UI — за `with_lx_command`, как раньше |
 | Заявка | [Leadaxe/sing-box-lx#37](https://github.com/Leadaxe/sing-box-lx/issues/37) — hysteria2 через `detour` на masque (WARP) не работает на IPv6-цель |
-| Связано | [073](../073-CHAIN_OUTBOUND/SPEC.md) §3.5 (MTU звеньев — исходная реализация, переезжает в общий пакет) · [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) (внешний QUIC masque, `InitialPacketSize` 1242) · [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) (DF снят у внешнего сокета masque) · [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (корневой блок `lx`) · [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) (дефект «ICMP Packet Too Big с фиксированным 1280») · [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (вопрос №8: `InitialPacketSize` 1331 против 1242) · [144](#task-144) (правки модели ёмкости 2026-10-31: §2.1/§2.2 заменены) · [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) (**не эта линия**: приём через потоковый `detour`, `ErrShortBuffer` закрывал транспорт; над IP-туннелями netstack усекает молча, как ядро) |
+| Связано | [073](../073-CHAIN/HISTORY.md#task-073) §3.5 (MTU звеньев — исходная реализация, переезжает в общий пакет) · [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) (внешний QUIC masque, `InitialPacketSize` 1242) · [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) (DF снят у внешнего сокета masque) · [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (корневой блок `lx`) · [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) (дефект «ICMP Packet Too Big с фиксированным 1280») · [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (вопрос №8: `InitialPacketSize` 1331 против 1242) · [144](#task-144) (правки модели ёмкости 2026-10-31: §2.1/§2.2 заменены) · [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) (**не эта линия**: приём через потоковый `detour`, `ErrShortBuffer` закрывал транспорт; над IP-туннелями netstack усекает молча, как ядро) |
 
 Узел, стоящий над IP-туннелем (через `detour` или как звено `chain`), получает размер пакета,
 который в этот туннель влезает: `mtu` — у туннелей, `initial_packet_size` — у QUIC-прокси.

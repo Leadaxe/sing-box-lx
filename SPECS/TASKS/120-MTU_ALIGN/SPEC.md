@@ -8,7 +8,7 @@
 | Статус | D — в релизах: механизм с lx.14, граница потоковых протоколов, пол 1280 и `s4` с lx.26, ключ в блоке `lx.detour` с lx.37. На устройстве не проверен полевой случай [144](HISTORY.md#task-144) (критерий 10); хвост issue #37 ждёт лога репортёра |
 | Build-tag | нет: пакет `common/lxmtu` и пре-пасс в `box_lx.go` всегда в сборке; хопы `chain` — за `with_lx_chain` |
 | Заявка | [Leadaxe/sing-box-lx#37](https://github.com/Leadaxe/sing-box-lx/issues/37) — hysteria2 через `detour` на masque (WARP) молчит с IPv6-сервером |
-| Связано | [FEATURE 015](../../FEATURES/015-CHAIN/FEATURE.md) · [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) (masque снизу) · [165](../165-CHAIN_DETOUR_REWRITE/SPEC.md) (блок `lx.detour`, хопы цепочки, записи изменений) · [073](../073-CHAIN_OUTBOUND/SPEC.md) (первая MTU-логика цепочки) · [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) (внешний QUIC masque) · [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) (DF снят у внешнего сокета) · [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (корневой блок `lx`) · [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) · [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) · [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) (не эта линия: приём через потоковый `detour`) |
+| Связано | [FEATURE 015](../../FEATURES/015-CHAIN/FEATURE.md) · [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) (masque снизу) · [165](../073-CHAIN/HISTORY.md#task-165) (блок `lx.detour`, хопы цепочки, записи изменений) · [073](../073-CHAIN/HISTORY.md#task-073) (первая MTU-логика цепочки) · [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) (внешний QUIC masque) · [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) (DF снят у внешнего сокета) · [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (корневой блок `lx`) · [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) · [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) · [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) (не эта линия: приём через потоковый `detour`) |
 | Собрана из | [120](HISTORY.md#task-120) (2026-10) · [144](HISTORY.md#task-144) (2026-10) |
 
 Задача собирает всё, что делалось по выравниванию MTU по пути: общий механизм ([120](HISTORY.md#task-120)) и поправки модели ёмкости ([144](HISTORY.md#task-144)). Новые правки области идут сюда же: новое поведение — правкой этого SPEC.md и записью в [HISTORY.md](HISTORY.md), а не новым номером (решение владельца 2026-12-08).
@@ -17,13 +17,13 @@
 
 Узел может стоять над IP-туннелем: через `detour`, через группу под `detour` или как узел на позиции `chain`, которому цепочка переписала `detour` на свой хоп. Такой узел получает размер пакета, который в этот туннель влезает: туннель — `mtu`, QUIC-прокси — `initial_packet_size` вместе с `disable_path_mtu_discovery: true`. Без этого quic-go внутри hysteria2 шлёт по IPv6 пакеты 1328 байт в туннель с `mtu` 1280, туннель режет их на фрагменты, и WARP их теряет ([120 §1.1](HISTORY.md#task-120)).
 
-Расчёт идёт один раз на старте, по конфигу, до создания узлов. Порядок в `applyLXOptions` (`box_lx.go`): разбор блока `lx`, перезапись `detour` цепочками ([165](../165-CHAIN_DETOUR_REWRITE/SPEC.md)), проверка `except_outbounds`, выравнивание (`alignPathMTU`), затем граф `sniff_guard`. Выравнивание правит копии структур опций (`copyAlignable`): апстримные конструкторы hysteria2, tuic, hysteria, wireguard и masque читают уже выровненные значения, а конфиг «как написан» для `GetRunningConfig` остаётся нетронутым. Апстримных файлов механизм не трогает.
+Расчёт идёт один раз на старте, по конфигу, до создания узлов. Порядок в `applyLXOptions` (`box_lx.go`): разбор блока `lx`, перезапись `detour` цепочками ([165](../073-CHAIN/HISTORY.md#task-165)), проверка `except_outbounds`, выравнивание (`alignPathMTU`), затем граф `sniff_guard`. Выравнивание правит копии структур опций (`copyAlignable`): апстримные конструкторы hysteria2, tuic, hysteria, wireguard и masque читают уже выровненные значения, а конфиг «как написан» для `GetRunningConfig` остаётся нетронутым. Апстримных файлов механизм не трогает.
 
 Значения только понижаются. Каждое изменённое поле видно в логе старта и в `GetOutboundConfig` (§6).
 
 ## 2. Ручка конфига
 
-Ключ живёт в блоке `lx.detour`, общем с фильтрами `strip` ([165](../165-CHAIN_DETOUR_REWRITE/SPEC.md); справочник — [lx-block.ru.md](../../../docs-lx/lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)):
+Ключ живёт в блоке `lx.detour`, общем с фильтрами `strip` ([165](../073-CHAIN/HISTORY.md#task-165); справочник — [lx-block.ru.md](../../../docs-lx/lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)):
 
 ```jsonc
 "lx": { "detour": { "mtu_align": "clamp", "except_outbounds": ["my-wg"] } }
@@ -113,7 +113,7 @@ mtu_align: wg-exit mtu 1280 is above the path: detour wg-in[wireguard] mtu 1280 
 
 Явное значение, пониженное в `clamp`, помечается `clamped`; дописанный дефолт — `(default)`. Через границу (§3) решения нет, строки тоже. В `off` лог молчит.
 
-Каждое изменённое поле — запись в `changes` у `GetOutboundConfig(tag)` с `by.type: mtu_align`, режимом, узлом снизу (`below`), накладными и той же причиной, что в строке лога; у QUIC-узла две записи — `initial_packet_size` и `disable_path_mtu_discovery` ([165](../165-CHAIN_DETOUR_REWRITE/SPEC.md)). Узел на позиции цепочки получает сначала запись перезаписи `chain_rewrite`, потом `mtu_align`.
+Каждое изменённое поле — запись в `changes` у `GetOutboundConfig(tag)` с `by.type: mtu_align`, режимом, узлом снизу (`below`), накладными и той же причиной, что в строке лога; у QUIC-узла две записи — `initial_packet_size` и `disable_path_mtu_discovery` ([165](../073-CHAIN/HISTORY.md#task-165)). Узел на позиции цепочки получает сначала запись перезаписи `chain_rewrite`, потом `mtu_align`.
 
 ## 8. Границы
 
@@ -138,4 +138,4 @@ mtu_align: wg-exit mtu 1280 is above the path: detour wg-in[wireguard] mtu 1280 
 - **Полевой случай [144](HISTORY.md#task-144) на устройстве** (критерий 10): конфиг «Warp chain» через `Warp relay` без правок, URLTest на IPv4 и IPv6 — не прогнан.
 - **Внешние IPv6-фрагменты к WARP** под полом 1280 на узком пути не проверялись; по IPv4 фрагменты проходят.
 - **`InitialPacketSize` 1331 на мобильной сети** не замерялся; вопрос №8 из [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) закрыт только для канала GL.
-- **Мёртвый код.** После [165](../165-CHAIN_DETOUR_REWRITE/SPEC.md) `AlignMap` (`common/lxmtu/map.go`) и `Decision.ChainReason` вызываются только из тестов: цепочка своей MTU-логики больше не держит. Убрать или оставить — решение владельца.
+- **Мёртвый код.** После [165](../073-CHAIN/HISTORY.md#task-165) `AlignMap` (`common/lxmtu/map.go`) и `Decision.ChainReason` вызываются только из тестов: цепочка своей MTU-логики больше не держит. Убрать или оставить — решение владельца.
