@@ -33,6 +33,7 @@ required for stable tags); this changelog section is the fallback used for pre-r
 Не выпущен; тег — по слову владельца.
 
 - 🐛 **`last_check_time` в удержании** ([SPEC 019](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/019-URLTEST/HISTORY.md#hold-last-check-2026-12-08) §6.2). Группа `fastest` с `tolerance: false`, пока удерживаемый узел отвечает, пробует раз в интервал только его; поле при этом стояло, и клиент показывал группу спящей. Теперь плановая проверка удерживаемого узла тоже сдвигает поле. Остальные режимы без изменений.
+- 🐛 **Балансер: заполнение пула при прогоне** ([SPEC 019](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/019-URLTEST/HISTORY.md#balancer-fill-batch-2026-12-09) §2, [ALGORITHM_BALANCER](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.md#5-действия) §5). History пачки проб пишется в её конце, и узел, ответивший и занявший мёртвый слот, до конца пачки выглядел мёртвым: следующий ответивший той же пачки забирал его слот, а сам узел возвращался в пул только итоговой раскладкой (на эмуляторе — через 29 с, пул в это время на двух слотах из трёх). Теперь слот узла, ответившего в идущей пачке, не отдаётся. Итоговая раскладка и выбор слота для соединения без изменений.
 
 #### v1.14.8-lx.51
 
