@@ -24,7 +24,7 @@ The methods the fork adds to `CommandClient`:
   `Payload` = the final outbound or DNS server): connections and queries no rule matched count
   there. A flow decided by the TUN pre-match counts once for the deciding rule, the
   `auto_redirect` queue included; connection tests are not counted
-  ([SPEC 167](../SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)).
+  ([rule match counters](../SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)).
 - **`GetGroups()`** — returns a snapshot of the outbound groups; the group stream pushes the
   same data. A `fastest` group whose UDP node differs from the selected one carries it in
   `SelectedUDP`; otherwise the field is empty. Since lx.51 the list is light: at most 10 nodes
@@ -42,7 +42,7 @@ The methods the fork adds to `CommandClient`:
   [lx-energy.md §12](lx-energy.md#12-a-manual-switch-turns-an-endpoint-off-without-a-config-change)).
   A Tailscale endpoint reports `up` / `down` / `disabled`, and `failed` when its start failed
   and the box runs without it; its status then has `BackendState` `Failed` with the error in
-  `Health` ([SPEC 175](../SPECS/TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md)).
+  `Health` ([Tailscale state recovery](../SPECS/TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md)).
 - **`GetPool(groupTag)`** — returns a `urltest` group's current `balancer` rotation pool,
   slot by slot ([lx-urltest.md](lx-urltest.md)). Per slot it also returns
   `Quarantined`, `Connections` and `ConfirmedFailures`.
@@ -58,7 +58,7 @@ The methods the fork adds to `CommandClient`:
 - **`GetEffectiveConfig()`** — returns the config after the lx pre-pass, in the same canonical
   form as `GetRunningConfig`: chain hops (type `chain-hop`) added, `detour` of the nodes on chain
   positions rewritten, MTU aligned, `lx.detour` written out expanded
-  ([SPEC 165](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)). Same `Content()` object.
+  ([chain as a `detour` rewrite](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)). Same `Content()` object.
 - **`GetOutboundConfig(tag)`** — returns one outbound, endpoint, group or chain hop as a JSON
   object `{tag, original, effective, changes}`: `original` as in `GetRunningConfig`, `effective`
   as in `GetEffectiveConfig`. Each change is `{field, from, to, by}`: `field` is a dotted path

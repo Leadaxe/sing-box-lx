@@ -1,6 +1,6 @@
 # sing-box-lx — the `chain` outbound: a hop chain of groups and nodes
 
-> RU: [lx-chain.ru.md](lx-chain.ru.md) · Feature: [CHAIN](../SPECS/FEATURES/015-CHAIN/FEATURE.md) · Task: [SPEC 165](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)
+> RU: [lx-chain.ru.md](lx-chain.ru.md) · Feature: [CHAIN](../SPECS/FEATURES/015-CHAIN/FEATURE.md) · Task: [chain as a `detour` rewrite](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)
 
 The `chain` outbound builds a multi-hop path from existing nodes and groups: the entry, the middle and
 the exit are each chosen by their own group, and the chain follows the choice without copying nodes.

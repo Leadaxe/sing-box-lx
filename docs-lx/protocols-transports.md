@@ -797,7 +797,7 @@ Notes:
 - Everything here is byte-compatible with amneziawg-go v3.1 (commit `b5928ef`,
   2026-08-28): the same nonce/keystream layout, the same classification order, the
   same padding/trailer rules. Verified against a live `protocol_version 3.1` server —
-  [SPEC 080](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md).
+  [AWG3 header protection and timings](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md).
 
 ---
 
@@ -1276,7 +1276,7 @@ Every TCP connection is a `CONNECT host:port` stream, every UDP session a
 `CONNECT _udp2` stream carrying framed datagrams; all streams of a node share one
 session. The `trusttunnel` outbound talks to the official endpoint
 (`trusttunnel_endpoint`) and to our inbound; the `trusttunnel` inbound serves the
-official clients and our outbound. Feature: [018-TRUSTTUNNEL](../SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.md).
+official clients and our outbound. Feature: [TrustTunnel](../SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.md).
 
 ## 6.2 Outbound fields
 

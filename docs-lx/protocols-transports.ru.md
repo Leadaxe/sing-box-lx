@@ -788,7 +788,7 @@ AmneziaWG делит параметры на серверные и клиент�
 - Всё это байт-совместимо с amneziawg-go v3.1 (коммит `b5928ef`, 2026-08-28): та же
   раскладка nonce/keystream, тот же порядок классификации, те же правила
   паддинга/хвостов. Проверено против живого сервера `protocol_version 3.1` —
-  [SPEC 080](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md).
+  [защита заголовка и тайминги AWG3](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md).
 
 ---
 
@@ -1262,7 +1262,7 @@ TrustTunnel — протокол AdGuard VPN под лицензией Apache-2.
 `CONNECT _udp2` с кадрами датаграмм; все стримы узла идут в одной сессии. Outbound
 `trusttunnel` работает с официальным endpoint (`trusttunnel_endpoint`) и с нашим inbound;
 inbound `trusttunnel` обслуживает официальных клиентов и наш outbound. Фича:
-[018-TRUSTTUNNEL](../SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.ru.md).
+[TrustTunnel](../SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.ru.md).
 
 ## 6.2 Поля outbound
 

@@ -26,23 +26,23 @@ you need and read its document. Each comment shows the default and the allowed v
         "suspend": "30s",                       // default: off. Endpoint outside the routing tree → Down after this idle
         "suspend_reachable": "5m",              // default: off. Same for endpoints in the tree; >= suspend, requires it
         "teardown": "10m",                      // default: = suspend_reachable. Sleep before full teardown; "0" = never
-        "lazy_build": true,                     // default: false. Build the device on first dial (SPEC 097)
-        "build_max": 4,                         // default: 0 (no cap). Max devices built at once (SPEC 097)
-        "build_overflow": "wait"                // default: wait. wait | build (SPEC 097)
+        "lazy_build": true,                     // default: false. Build the device on first dial
+        "build_max": 4,                         // default: 0 (no cap). Max devices built at once
+        "build_overflow": "wait"                // default: wait. wait | build
       },
-      "buffers": {                              // any build (SPEC 158)
+      "buffers": {                              // any build
         "read_datagram_count": 8,               // default: 128. 1–128 datagrams reserved per socket read
         "send_by_mtu": true                     // default: true. false = 64 KiB stack-read buffers (diagnostics)
       },
-      "connected_socket": true                  // default: false. Connect the tunnel socket in single-peer mode (SPEC 160)
+      "connected_socket": true                  // default: false. Connect the tunnel socket in single-peer mode
     },
     "masque": {
       "idle_timeout": "5m"                      // default: off. Global idle window for masque nodes without their own key
     },
     "trusttunnel": {
-      "idle_timeout": "5m"                      // default: 5m. Global idle window for trusttunnel nodes without their own key; only a node's "0" turns it off (SPEC 133)
+      "idle_timeout": "5m"                      // default: 5m. Global idle window for trusttunnel nodes without their own key; only a node's "0" turns it off
     },
-    "detour": {                                 // default: true (no key = true) = clamp + every strip filter; false = upstream behaviour (§13, SPEC 165)
+    "detour": {                                 // default: true (no key = true) = clamp + every strip filter; false = upstream behaviour (§13)
       "mtu_align": "clamp",                     // default: clamp. off | fill | clamp
       "strip": {                                // default: the catalog. true | false | {"filters": …}
         "filters": {                            // an object replaces the catalog: an unnamed filter is off
@@ -51,7 +51,7 @@ you need and read its document. Each comment shows the default and the allowed v
       },
       "except_outbounds": []                    // default: none. Tags neither aligned nor filtered; an unknown tag is a load error
     },
-    "sniff_guard": {                            // default: no block = upstream behaviour. Guards the handshake against rerouting by SNI on a relay or router (§13, SPEC 060)
+    "sniff_guard": {                            // default: no block = upstream behaviour. Guards the handshake against rerouting by SNI on a relay or router (§13)
       "nodes": {
         "sni_mismatch": true,                   // default: true — only nodes whose SNI differs from server. false — no filter
         "outbound_type": ["vless", "masque"]    // default: no filter. A list of types or false; true, [] and an unknown type are load errors
@@ -196,7 +196,7 @@ you need and read its document. Each comment shows the default and the allowed v
       "ip": "quic",                             // default: "". quic | dns | stun | sip
       "ib": "chrome",                           // default: "". chrome | firefox | curl. Only meaningful with ip=quic
 
-      // ── AmneziaWG 3.x (amnezia-awg2 container, protocol_version 3.x; SPEC 080) ──
+      // ── AmneziaWG 3.x (amnezia-awg2 container, protocol_version 3.x) ──
       // header_protection_key is SERVER-SIDE (must equal the server's); with it on,
       // every s1..s4 must be >= 12 (the padding carries the header-cipher nonce).
       "header_protection_key": "<base64-32-bytes>", // default: "" (off). `awg genkey` output; masks type/receiver/counter of every packet

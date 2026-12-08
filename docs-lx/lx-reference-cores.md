@@ -128,8 +128,8 @@ already diagnosed what our log stays quiet about.
 4. **When borrowing code, check the licence and record the origin** in the file
    header (see `protocol/vless/encryption/`).
 
-Investigations where this paid off: [SPEC 043](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md)
+Investigations where this paid off: [XHTTP `stream-one` path prefix](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md)
 (path normalization found by comparing against both neighbours),
-[SPEC 032](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md)
+[VLESS Encryption client](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md)
 (the cause found in another client's database dump, the fix ported from the same
 place).

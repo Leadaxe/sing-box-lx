@@ -33,7 +33,7 @@ reference
 [protocols-transports §6](protocols-transports.md#6-trusttunnel-outbound-and-inbound),
 together with the key-mapping tables. The current state of the area is
 described in the feature spec
-[018-TRUSTTUNNEL](../SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.md).
+[TrustTunnel](../SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.md).
 
 Audience: a user who has a TrustTunnel node or a `tt://` link, and an
 operator deciding whether to run a server on the official endpoint or on
@@ -636,7 +636,7 @@ client.
 The last row for `sing-trusttunnel`: its `Dial` returns once the connection
 to the server is obtained, before the `CONNECT` answer. A 407 or 502
 surfaces on the first read, and a group does not see that the node failed
-([SPEC 133 §7 Q1](../SPECS/TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.md)).
+([TrustTunnel outbound spec, §7 Q1](../SPECS/TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.md)).
 
 ## 4.4 An idle node stays silent, and groups see a failure at once
 
@@ -1038,11 +1038,9 @@ the node:
 - **[xray-protocols-explained.md](xray-protocols-explained.md)** and
   **[amneziawg-explained.md](amneziawg-explained.md)**: the same format for
   the Xray protocols and for AmneziaWG.
-- Feature spec: [018-TRUSTTUNNEL](../SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.md);
-  tasks: [133](../SPECS/TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.md) (outbound
-  and the client half of the core),
-  [134](../SPECS/TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.md) (inbound and the
-  server half).
+- Feature spec: [TrustTunnel](../SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.md);
+  tasks: [outbound and the client half of the core](../SPECS/TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.md),
+  [inbound and the server half](../SPECS/TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.md).
 - Stand: [lx-test/trusttunnel/](../lx-test/trusttunnel/README.md).
 - Official repositories:
   [TrustTunnel/TrustTunnel](https://github.com/TrustTunnel/TrustTunnel)

@@ -359,7 +359,7 @@ The daemon's `GetPool` carries the same: per slot `quarantined`, `connections` a
 `confirmedFailures`, per group `shiftedKeys`, `markedKeys`, `frozen` and `frozenSeconds`. In
 libbox the group fields come with `GetPoolState` ([§8](lx-observability.md)).
 The connection list shows the node each connection went through, including a retry. The full
-rules are in [SPEC 138](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138), the exact
+rules are in [the dead-slot skip spec](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138), the exact
 definitions and constants in [ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.md).
 
 ### Example — urltest with balancer
@@ -563,5 +563,5 @@ while the first one is alive; details in [lx-energy.md §6](lx-energy.md#6-urlte
 | `mode: failover` that held the fastest node until it failed | `mode: fastest` with `tolerance: false`. A config with `mode: failover` still starts, but now works by list order ([§4](#4-failover--first-live-node-in-list-order)) |
 
 The rule that moved a held node away when it answered twice as slow as the others is gone: a node
-that answers is alive. The rules are in [SPEC 168](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-168),
+that answers is alive. The rules are in [the group mode policies spec](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-168),
 the exact definitions and constants in [ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM.md).

@@ -25,23 +25,23 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
         "suspend": "30s",                       // дефолт: выкл. Endpoint вне дерева маршрутизации → Down после простоя
         "suspend_reachable": "5m",              // дефолт: выкл. То же для endpoint'ов в дереве; >= suspend, требует его
         "teardown": "10m",                      // дефолт: = suspend_reachable. Сон до полной разборки; "0" = никогда
-        "lazy_build": true,                     // дефолт: false. Сборка устройства при первом дайле (SPEC 097)
-        "build_max": 4,                         // дефолт: 0 (без потолка). Не больше N собранных устройств (SPEC 097)
-        "build_overflow": "wait"                // дефолт: wait. wait | build (SPEC 097)
+        "lazy_build": true,                     // дефолт: false. Сборка устройства при первом дайле
+        "build_max": 4,                         // дефолт: 0 (без потолка). Не больше N собранных устройств
+        "build_overflow": "wait"                // дефолт: wait. wait | build
       },
-      "buffers": {                              // любая сборка (SPEC 158)
+      "buffers": {                              // любая сборка
         "read_datagram_count": 8,               // дефолт: 128. 1–128 датаграмм на одно чтение из сокета
         "send_by_mtu": true                     // дефолт: true. false = буферы чтения из стека по 64 КБ (диагностика)
       },
-      "connected_socket": true                  // дефолт: false. Подключённый сокет туннеля в режиме одного пира (SPEC 160)
+      "connected_socket": true                  // дефолт: false. Подключённый сокет туннеля в режиме одного пира
     },
     "masque": {
       "idle_timeout": "5m"                      // дефолт: выкл. Глобальное окно простоя masque-узлов без своего ключа
     },
     "trusttunnel": {
-      "idle_timeout": "5m"                      // дефолт: 5m. Глобальное окно простоя trusttunnel-узлов без своего ключа; выключается только "0" в узле (SPEC 133)
+      "idle_timeout": "5m"                      // дефолт: 5m. Глобальное окно простоя trusttunnel-узлов без своего ключа; выключается только "0" в узле
     },
-    "detour": {                                 // дефолт: true (нет ключа = true) = clamp + все фильтры strip; false = поведение апстрима (§13, SPEC 165)
+    "detour": {                                 // дефолт: true (нет ключа = true) = clamp + все фильтры strip; false = поведение апстрима (§13)
       "mtu_align": "clamp",                     // дефолт: clamp. off | fill | clamp
       "strip": {                                // дефолт: каталог. true | false | {"filters": …}
         "filters": {                            // объект заменяет каталог: не названный фильтр выключен
@@ -50,7 +50,7 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
       },
       "except_outbounds": []                    // дефолт: нет. Теги, которые не выравниваются и не фильтруются; неизвестный тег — ошибка загрузки
     },
-    "sniff_guard": {                            // дефолт: нет блока = поведение апстрима. Защита рукопожатия от перенаправления по SNI на релее или роутере (§13, SPEC 060)
+    "sniff_guard": {                            // дефолт: нет блока = поведение апстрима. Защита рукопожатия от перенаправления по SNI на релее или роутере (§13)
       "nodes": {
         "sni_mismatch": true,                   // дефолт: true — только узлы, у которых SNI не совпадает с server. false — фильтра нет
         "outbound_type": ["vless", "masque"]    // дефолт: фильтра нет. Список типов или false; true, [] и неизвестный тип — ошибка загрузки
@@ -195,7 +195,7 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
       "ip": "quic",                             // по умолчанию: "". quic | dns | stun | sip
       "ib": "chrome",                           // по умолчанию: "". chrome | firefox | curl. Имеет смысл только с ip=quic
 
-      // ── AmneziaWG 3.x (контейнер amnezia-awg2, protocol_version 3.x; SPEC 080) ──
+      // ── AmneziaWG 3.x (контейнер amnezia-awg2, protocol_version 3.x) ──
       // header_protection_key — СЕРВЕРНЫЙ (обязан совпасть с сервером); при нём
       // каждый s1..s4 должен быть >= 12 (в паддинге лежит nonce шифра заголовка).
       "header_protection_key": "<base64-32-bytes>", // по умолчанию: "" (выкл). Вывод `awg genkey`; маскирует тип/receiver/счётчик каждого пакета
