@@ -45,7 +45,7 @@ type runGate struct {
 	lastForcedResult map[string]uint16
 	// lastEnd is the rrClock reading of the end of the last scheduled or forced
 	// run that was not skipped as too soon (SPEC 168 §6, last_check_time of
-	// balancer and failover).
+	// balancer and failover; SPEC 019 §6.2, of the hold).
 	lastEnd int64
 	// tickSkipped is set by a scheduled run that tickTooSoon skipped.
 	tickSkipped atomic.Bool
