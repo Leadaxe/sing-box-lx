@@ -11,13 +11,18 @@ package tls
 // ~14 KiB per connection in the core, ~3 KiB more through the utls fork's
 // ReleaseHandshakeState (clientHelloSpec, ECH context).
 //
-// The upstream ALPN wrapper rebuilt the ClientHello on every HandshakeContext
+// The upstream ALPN wrapper rebuilds the ClientHello on every HandshakeContext
 // call to override the preset's ALPN; after a release a second call would
-// rebuild from nil fields and panic. lxUTLSConn overrides the ALPN once, in the
-// first HandshakeContext (the same moment and sequence as upstream, so the wire
-// is unchanged and the build stays outside ECHClientConfig's lock), and a later
-// call goes straight to the UConn fast path. The upstream wrapper gets an empty
-// protocol list and never rebuilds.
+// rebuild from nil fields and panic. lxUTLSConn lets the upstream wrapper do
+// the first handshake whole (the ALPN override, the ALPS filter that follows
+// it, the ECH rejection error the retry of the dialer reads) and takes its protocol
+// list away once the handshake succeeded: a later call goes straight to the
+// UConn fast path. A failed handshake leaves the list, so a retry rebuilds, as
+// upstream.
+//
+// Nothing of the upstream handshake is copied here on purpose: the copy this
+// file carried before overrode the ALPN only, and upstream's later fixes in the
+// wrapper (ALPS, ECH) never reached a uTLS connection.
 //
 // Not covered: an implicit handshake from UConn.Read/Write bypasses the wrapper
 // (no ALPN override, as upstream, and no release); nothing in the tree relies on it.
@@ -31,52 +36,29 @@ import (
 
 type lxUTLSConn struct {
 	utlsALPNWrapper
-	nextProtos  []string
-	alpnApplied bool
-	access      sync.Mutex
+	access sync.Mutex
 }
 
 func newLXUTLSConn(uConn *utls.UConn, nextProtos []string) *lxUTLSConn {
 	return &lxUTLSConn{
-		utlsALPNWrapper: utlsALPNWrapper{utlsConnWrapper: utlsConnWrapper{uConn}},
-		nextProtos:      nextProtos,
+		utlsALPNWrapper: utlsALPNWrapper{utlsConnWrapper: utlsConnWrapper{uConn}, nextProtocols: nextProtos},
 	}
 }
 
 func (c *lxUTLSConn) HandshakeContext(ctx context.Context) error {
 	c.access.Lock()
 	defer c.access.Unlock()
-	if !c.alpnApplied && len(c.nextProtos) > 0 {
-		// A failed build leaves the flag unset: a retry rebuilds, as upstream.
-		err := lxApplyALPN(c.UConn, c.nextProtos)
-		if err != nil {
-			return err
-		}
-		c.alpnApplied = true
-	}
-	err := c.UConn.HandshakeContext(ctx)
+	err := c.utlsALPNWrapper.HandshakeContext(ctx)
 	if err != nil {
 		// The state stays for the REALITY-style fallback and for the cached
 		// handshake error a retry returns.
 		return err
 	}
+	// The hello is on the wire: the upstream wrapper must not rebuild it. On
+	// TLS 1.3 the state it would rebuild from is gone below; on TLS 1.2 the
+	// hello stays as it was sent, for a renegotiation.
+	c.nextProtocols = nil
 	releaseHandshakeState(c.UConn)
-	return nil
-}
-
-// lxApplyALPN builds the ClientHello and replaces the preset's ALPN list
-// (utls ignores Config.NextProtos for presets). Upstream utlsALPNWrapper logic.
-func lxApplyALPN(uConn *utls.UConn, nextProtos []string) error {
-	err := uConn.BuildHandshakeState()
-	if err != nil {
-		return err
-	}
-	for _, extension := range uConn.Extensions {
-		if alpnExtension, isALPN := extension.(*utls.ALPNExtension); isALPN {
-			alpnExtension.AlpnProtocols = nextProtos
-			return uConn.BuildHandshakeState()
-		}
-	}
 	return nil
 }
 
