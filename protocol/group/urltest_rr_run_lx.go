@@ -170,6 +170,30 @@ type rrBatch struct {
 	answered atomic.Bool
 	access   sync.Mutex
 	erased   map[string]*adapter.URLTestHistory // leaf → the history a failed probe of the batch erased
+	alive    map[string]struct{}                // the leaves that answered: the batch writes their history when it ends
+}
+
+// answer records an answer of the probe of leaf.
+func (batch *rrBatch) answer(leaf string) {
+	batch.answered.Store(true)
+	batch.access.Lock()
+	if batch.alive == nil {
+		batch.alive = make(map[string]struct{})
+	}
+	batch.alive[leaf] = struct{}{}
+	batch.access.Unlock()
+}
+
+// leafAnswered reports whether the probe of leaf answered in the batch; false
+// outside a batch.
+func (batch *rrBatch) leafAnswered(leaf string) bool {
+	if batch == nil {
+		return false
+	}
+	batch.access.Lock()
+	defer batch.access.Unlock()
+	_, answered := batch.alive[leaf]
+	return answered
 }
 
 // rrBatchBegin takes the leaves of the members a batch probes; nil outside
@@ -236,14 +260,14 @@ type rrBatchLeaf struct {
 }
 
 // probeHook is the probe hook of the batch: it marks the answer, then runs the
-// hook of the group.
+// hook of the group. The mark comes first: the fill of another answer of the
+// batch must see this node alive in its slot.
 func (g *URLTestGroup) probeHook(batch *rrBatch) probeAliveFunc {
-	if batch == nil {
-		return g.onProbeAliveLx
-	}
 	return func(tag string, delay uint16) {
-		batch.answered.Store(true)
-		g.onProbeAliveLx(tag, delay)
+		if batch != nil {
+			batch.answer(tag)
+		}
+		g.onProbeAliveLx(batch, tag, delay)
 	}
 }
 

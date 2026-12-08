@@ -271,18 +271,31 @@ func TestRRCov_fillOnAlive(t *testing.T) {
 	f.g.history.DeleteURLTestHistory("a")
 	quarantine := map[string]bool{"e": true}
 	f.s.balancer.memory.quarantine.Store(&quarantine)
-	f.g.rrFillOnAlive("e")
-	f.g.rrFillOnAlive("b")
+	f.g.rrFillOnAlive(nil, "e")
+	f.g.rrFillOnAlive(nil, "b")
 	if !samePool(f.pool(), "a", "b") {
 		t.Fatal("a quarantined node and a pool member take no slot")
 	}
-	f.g.rrFillOnAlive("c")
+	f.g.rrFillOnAlive(nil, "c")
 	if !samePool(f.pool(), "c", "b") {
 		t.Fatalf("c takes the dead slot of a: %v", f.pool())
 	}
-	f.g.rrFillOnAlive("d")
+	f.g.rrFillOnAlive(nil, "d")
 	if !samePool(f.pool(), "c", "b") {
 		t.Fatal("live slots stay as they are")
+	}
+	// the history of a batch is written when it ends: an answer of the batch in
+	// flight keeps its slot, outside that batch a slot with no history is dead
+	f.g.history.DeleteURLTestHistory("c")
+	batch := f.g.rrBatchBegin(f.g.outbounds)
+	batch.answer("c")
+	f.g.rrFillOnAlive(batch, "d")
+	if !samePool(f.pool(), "c", "b") {
+		t.Fatalf("a node that answered in the batch keeps its slot: %v", f.pool())
+	}
+	f.g.rrFillOnAlive(nil, "d")
+	if !samePool(f.pool(), "d", "b") {
+		t.Fatalf("d takes the dead slot of c: %v", f.pool())
 	}
 }
 
@@ -341,6 +354,45 @@ func TestRRCov_fillDuringTheRun(t *testing.T) {
 	healthy.g.CheckOutbounds(healthy.g.ctx, false)
 	if !samePool(healthy.pool(), "a", "b", "c") {
 		t.Fatalf("a healthy pool stays as it is, got %v", healthy.pool())
+	}
+}
+
+// §5 (SPEC 019): two nodes outside a dead pool answer in one batch of the run. The
+// batch writes its history when it ends, so the node that answered first has none
+// while the batch still probes: it keeps the slot it took, the second one takes
+// the next dead slot.
+func TestRRCov_fillKeepsTheSlotOfAnAnswerOfTheBatch(t *testing.T) {
+	tags := []string{"p0", "p1", "p2", "x", "y", "z"}
+	f := newHealFixture(t, tags, tags[:3], 0)
+	for _, tag := range tags {
+		f.g.history.DeleteURLTestHistory(tag)
+	}
+	for _, tag := range tags[:3] {
+		f.nodes[tag].dead.Store(true)
+	}
+	f.nodes["x"].slow = 50 * time.Millisecond
+	f.nodes["y"].slow = 400 * time.Millisecond
+	f.nodes["z"].slow = 1500 * time.Millisecond
+	done := make(chan struct{})
+	go func() {
+		f.g.CheckOutbounds(f.g.ctx, false)
+		close(done)
+	}()
+	waitUntil(t, func() bool { return slotIndex(f.g.balancer.slotsSnapshot(), "y") >= 0 })
+	select {
+	case <-done:
+		t.Fatal("y takes a slot while its batch still probes, not at the end of the run")
+	default:
+	}
+	if f.g.history.LoadURLTestHistory("x") != nil {
+		t.Fatal("the batch writes its history when it ends")
+	}
+	if !samePool(f.pool(), "x", "y", "p2") {
+		t.Fatalf("x keeps the slot it took in the batch, y takes the next dead one: %v", f.pool())
+	}
+	<-done
+	if !samePool(f.pool(), "x", "y", "z") {
+		t.Fatalf("the end of the run: %v", f.pool())
 	}
 }
 

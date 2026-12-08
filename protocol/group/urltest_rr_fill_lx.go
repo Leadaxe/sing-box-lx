@@ -14,6 +14,11 @@ package group
 // the slots as they stand then: a node that took a slot here keeps it (SPEC 138 §5,
 // I5), only empty and dead slots fill; with pool_tolerance > 0 a live slot changes
 // its node only for one faster by more than the tolerance.
+//
+// A batch writes its history when it ends (upstream 37fffa325), so a node that
+// answered in the batch in flight has no history yet. The fill counts it alive in
+// its slot all the same (rrBatch.leafAnswered): the next answer of the batch takes
+// another dead slot, not the slot of a node that has just answered.
 
 import (
 	"context"
@@ -25,8 +30,9 @@ import (
 // onProbeAliveLx is the hook of a probe that answered (probeAliveLx, urltest_hooks_lx.go): the
 // SPEC 168 urgent switch of the run over every member (S9, S10), the SPEC 138
 // proof of the path (rrRunAnswer), and the SPEC 019 fill of a dead slot. An answer
-// changes no penalty (SPEC 168, S7).
-func (g *URLTestGroup) onProbeAliveLx(tag string, delay uint16) {
+// changes no penalty (SPEC 168, S7). batch is the round_robin batch of the probe,
+// nil outside round_robin.
+func (g *URLTestGroup) onProbeAliveLx(batch *rrBatch, tag string, delay uint16) {
 	g.urgentAnswer(tag, delay)
 	if g.balancer != nil {
 		g.balancer.rrRunAnswered() // SPEC 019 — the first answer of the scheduled run lifts, before the fill looks at the quarantine
@@ -34,14 +40,15 @@ func (g *URLTestGroup) onProbeAliveLx(tag string, delay uint16) {
 	if g.balancer != nil && g.balancer.rr != nil {
 		g.balancer.rr.rrRunAnswer(tag)
 	}
-	g.rrFillOnAlive(tag)
+	g.rrFillOnAlive(batch, tag)
 }
 
 // rrFillOnAlive puts the group member tag, which has just answered its probe, into
 // the first slot whose node is dead or that is empty, when it holds no slot yet. A
 // node struck out while the scheduled run runs takes no slot of that run (§5); the
-// slot of an unverified node is not given away.
-func (g *URLTestGroup) rrFillOnAlive(tag string) {
+// slot of an unverified node is not given away, nor the slot of a node that
+// answered in batch, the batch of the probe (its history is not written yet).
+func (g *URLTestGroup) rrFillOnAlive(batch *rrBatch, tag string) {
 	b := g.balancer
 	if b == nil || g.ctx.Err() != nil || b.isQuarantined(tag) || b.rrStruckInScheduledRun(tag) {
 		return
@@ -62,9 +69,11 @@ func (g *URLTestGroup) rrFillOnAlive(tag string) {
 	}
 	for _, entry := range slots {
 		if entry.tag != "" {
-			node, loaded := g.outbound.Outbound(entry.tag)
-			if loaded && g.history.LoadURLTestHistory(RealTag(node, N.NetworkTCP)) != nil {
-				continue // a live slot stays as it is
+			if node, loaded := g.outbound.Outbound(entry.tag); loaded {
+				leaf := RealTag(node, N.NetworkTCP)
+				if g.history.LoadURLTestHistory(leaf) != nil || batch.leafAnswered(leaf) {
+					continue // a live slot stays as it is
+				}
 			}
 			if g.rrUnverified(entry.tag) {
 				continue // the run probes its node with a control first (rrReprobePool, rebuildPool)
