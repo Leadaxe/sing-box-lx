@@ -50,7 +50,7 @@
 - `alpn` — по версии HTTP;
 - `insecure = true` — цепочка сертификатов эндпоинт WARP не подтверждает.
 
-Пять ключей, которые masque не применяет (§4), из блока перед этим убираются: `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx`. Общий слой по `utls` и `reality` выбирает клиента без стандартного `*tls.Config`, `ech` применяет, а kTLS вне Linux отвергает; до `v1.14.8-lx.51` outbound с таким ключом на h2 и в `auto` не создавался ([запись 2026-12-08](HISTORY.md#ignored-keys-2026-12-08)).
+Шесть ключей, которые masque не применяет (§4), из блока перед этим убираются: `engine`, `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx`. Общий слой по `utls`, `reality` и системному `engine` (`apple`, `windows`) выбирает клиента без стандартного `*tls.Config`, `ech` применяет, а kTLS вне Linux отвергает; до `v1.14.8-lx.51` outbound с таким ключом на h2 и в `auto` не создавался ([запись 2026-12-08](HISTORY.md#ignored-keys-2026-12-08)).
 
 Пиннинг и решение по `insecure` возвращаются поверх, на итоговом `*tls.Config`, из `PrepareTLSConfig`. Поэтому на h2 работают фрагментация (`fragment`, `fragment_fallback_delay`, `record_fragment`) и прочие поля общего слоя ([021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) Ф4).
 
@@ -61,7 +61,7 @@
 `warnUnsupportedTLSOptions` пишет `Warn` после разбора алиасов. Конфиг при этом остаётся валидным, поле игнорируется ([062 §1.3](HISTORY.md#task-062)). На узел пишется одна строка со всем, что не применено ([запись 2026-12-08](HISTORY.md#ignored-keys-2026-12-08)):
 
 ```
-masque: ignored in `tls`: `alpn` (ALPN follows `vhttp`); `ech`, `utls`, `reality`, `kernel_tx`, `kernel_rx` (not supported for masque); fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)
+masque: ignored in `tls`: `alpn` (ALPN follows `vhttp`); `engine`, `ech`, `utls`, `reality`, `kernel_tx`, `kernel_rx` (not supported for masque); fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)
 ```
 
 Три части разделены `;`, в строку попадают только сработавшие:
@@ -69,7 +69,7 @@ masque: ignored in `tls`: `alpn` (ALPN follows `vhttp`); `ech`, `utls`, `reality
 | Условие | Часть строки |
 |---|---|
 | `tls.alpn` непустой | `` `alpn` (ALPN follows `vhttp`) `` |
-| `tls.ech.enabled`, `tls.utls.enabled`, `tls.reality.enabled`, `tls.kernel_tx`, `tls.kernel_rx` | имена сработавших ключей через запятую и `(not supported for masque)` |
+| `tls.engine` не пустой и не `go`, `tls.ech.enabled`, `tls.utls.enabled`, `tls.reality.enabled`, `tls.kernel_tx`, `tls.kernel_rx` | имена сработавших ключей через запятую и `(not supported for masque)` |
 | итоговая версия h3 и `tls.fragment` или `tls.record_fragment` | `` fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP) `` |
 
 Предупреждение о фрагментации зависит от итоговой версии. Его дают явный `h3` и `auto` на профиле `standard` (там `auto` и есть h3). При `auto` на `cloudflare` его нет: у этого режима есть h2-нога, где фрагментация работает.
@@ -159,9 +159,9 @@ outbounds[N].network: json: unknown field "network"
 | `TestResolveLegacyFallbackDelay` | перенос `fragment_fallback_delay` |
 | `TestResolveLegacyAllocatesTLS` | блок `tls` создаётся, если его не было |
 | `TestResolveLegacyNoReportWithoutLegacy` | новая форма проходит без изменений |
-| `TestWarnUnsupportedTLSOptions` | точный текст строки на `alpn`, `utls`, `reality`, `ech`, kTLS и фрагментацию на h3; всё сразу даёт одну строку; выключенный блок и фрагментация на h2 молчат |
+| `TestWarnUnsupportedTLSOptions` | точный текст строки на `alpn`, `engine`, `utls`, `reality`, `ech`, kTLS и фрагментацию на h3; `engine: go` молчит; всё сразу даёт одну строку; выключенный блок и фрагментация на h2 молчат |
 
-Рядом: `TestResolveVHTTP*` в `auto_vhttp_lx_test.go` — дефолт `auto`, допустимые и отвергнутые значения ([074](../074-MASQUE_VHTTP_AUTO/SPEC.md)); `h2_tls_client_lx_test.go` — пиннинг, `insecure` и пустой `server_name` на h2; `TestH2TLSClientIgnoresUnsupportedTLSKeys` там же — h2-клиент собирается при `utls`, `reality`, `ech` и kTLS в блоке, пиннинг на месте, ECH в итоговый конфиг не попадает.
+Рядом: `TestResolveVHTTP*` в `auto_vhttp_lx_test.go` — дефолт `auto`, допустимые и отвергнутые значения ([074](../074-MASQUE_VHTTP_AUTO/SPEC.md)); `h2_tls_client_lx_test.go` — пиннинг, `insecure` и пустой `server_name` на h2; `TestH2TLSClientIgnoresUnsupportedTLSKeys` там же — h2-клиент собирается при `utls`, `reality`, `ech`, kTLS и `engine: apple`/`windows` в блоке, пиннинг на месте, ECH в итоговый конфиг не попадает.
 
 Живые проверки:
 

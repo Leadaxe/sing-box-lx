@@ -23,23 +23,24 @@
 | `tls.utls.enabled` | `masque: h2 requires a standard TLS engine: unsupported usage for uTLS`; предупреждения на этот ключ не было вовсе |
 | `tls.reality.enabled` | без `utls` — `uTLS is required by reality client` (воспроизведено тестом); с `utls` клиент REALITY на `STDConfig()` отвечает `unsupported usage for reality` (по коду, тестом не снималось) |
 | `tls.ech.enabled` | с неразбираемым `config` — `invalid ECH configs pem`; с правильным ECH включался в h2-рукопожатие вопреки предупреждению |
+| `tls.engine: apple`, `windows` | на своей платформе — `STDConfig is unsupported for the system TLS engine`, на чужой — `… TLS engine is not available on non-… platforms`; предупреждения на этот ключ не было |
 | `tls.kernel_tx`, `tls.kernel_rx` | вне Linux — `kTLS is only supported on Linux`; на Linux общий слой оборачивал клиента в kTLS вопреки предупреждению (по коду `std_client.go`, не прогонялось) |
 
 На фиксированном h3 ничего из этого не случалось: h3 читает из блока три поля (SPEC §3), остальное до TLS не доходит. `tls.utls` там пропускался молча.
 
-Нашла сверка кода при сборке задач области в одну, 2026-12-08; четыре ошибки воспроизведены тестом `TestH2TLSClientIgnoresUnsupportedTLSKeys` на коде до правки. Владелец 2026-12-08: «Чини до тега».
+Нашла сверка кода при сборке задач области в одну, 2026-12-08; ошибки воспроизведены тестом `TestH2TLSClientIgnoresUnsupportedTLSKeys` на коде до правки. `tls.engine` нашёлся вторым проходом: сверкой веток `tls.NewClientWithOptions`, которые возвращают не стандартного клиента. Владелец 2026-12-08: «Чини до тега».
 
 **Что стало.**
 
-- `buildH2TLSClient` убирает из копии блока `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx` до вызова общего слоя. Узел с таким ключом поднимается на h2 и в `auto` так же, как без него.
-- `warnUnsupportedTLSOptions` называет и `tls.utls` (при `enabled`), на любой версии HTTP.
+- `buildH2TLSClient` убирает из копии блока `engine`, `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx` до вызова общего слоя. Узел с таким ключом поднимается на h2 и в `auto` так же, как без него.
+- `warnUnsupportedTLSOptions` называет и `tls.utls` (при `enabled`), и `tls.engine` (любое значение, кроме `go`), на любой версии HTTP.
 - Предупреждение стало одной строкой на узел вместо строки на каждый ключ (владелец 2026-12-08: «собери в одно сообщение а не пачку»). Формат — SPEC §4; прежние тексты ``masque: `tls.alpn` is ignored — …`` и подобные больше не пишутся.
 
 Между «предупреждение с игнором» и «ошибка конфига» выбрано первое, так вопрос и был поставлен владельцу перед «Чини до тега»: этим правилом уже описаны `ech` и `reality` (062 §1.3), и один узел masque с лишним ключом не останавливает загрузку всего конфига.
 
 **Код.** `protocol/masque/outbound.go` (`buildH2TLSClient`), `protocol/masque/legacy_options_lx.go` (`warnUnsupportedTLSOptions`). Файлы наши, вставок в апстримные нет.
 
-**Проверено.** `TestH2TLSClientIgnoresUnsupportedTLSKeys` (четыре ключа: клиент собран, `STDConfig()` работает, пиннинг на месте, ECH в конфиге нет), `TestWarnUnsupportedTLSOptions` (одиннадцать случаев, сверка точного текста), весь пакет `./protocol/masque/` локально на macOS. Живой узел WARP с `tls.utls` в блоке не поднимался.
+**Проверено.** `TestH2TLSClientIgnoresUnsupportedTLSKeys` (шесть случаев: клиент собран, `STDConfig()` работает, пиннинг на месте, ECH в конфиге нет), `TestWarnUnsupportedTLSOptions` (тринадцать случаев, сверка точного текста), весь пакет `./protocol/masque/` локально на macOS. Живой узел WARP с `tls.utls` в блоке не поднимался.
 
 ---
 
