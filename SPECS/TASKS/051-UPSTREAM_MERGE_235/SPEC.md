@@ -1,254 +1,100 @@
-# SPEC: 051 — UPSTREAM_MERGE_235
+# SPEC: 051 — UPSTREAM_SYNC
 
 **Фича:** [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)
 
 | Поле | Значение |
 |------|----------|
-| Тип | F (feature) — плановая синхронизация с апстримом |
-| Статус | D (done) — мерж выполнен (`f56680e0d`); дрейф сабмодулей закрыт перепрививкой на полную апстрим-ленту (`a4da5d10f`, rc.6) после того, как выборочный cherry-pick сломал rc.5; device-прогона (R4) не было; мерж в поле с `v1.14.0-lx.20-rc.5` без жалоб, закрыта владельцем 2026-09-24 |
-| Ветка | `lx` |
-| Base | `43c3d89f1` (v1.14.0-lx.20-rc.4) |
-| Страховка | ветка `backup-pre-merge-235` на `d1c2f3e21` |
+| Тип | R (sync) — постоянная задача: все мержи `upstream/stable` в `lx`. Каждый мерж — запись в [HISTORY.md](HISTORY.md) |
+| Статус | O — живая; закрывается только вместе с форком |
+| База | `upstream/stable` = `8c1ccdcbf` (v1.14.8 + 5, 2026-12-07), мерж `474f5c2f3`, дрейф 0 на момент мержа |
+| Связано | [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md) (watchlist DROP / REWORK / HOLD / CONSTRAINT), [раннбук](../../../docs-lx/lx-release-runbook.md) (ритуал), [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md) (реестр хотфиксов), [155](../155-UPSTREAM_MIGRATION_1_15/SPEC.md) (переход на линию 1.15 — отдельно) |
 
-## Why
+С 2026-12-08 синки не получают своих номеров; все они ведутся здесь, под номером первой задачи синка (решение владельца). До этого крупный мерж был отдельной задачей: 051, 095, 102, 109, 117, 140, 154, 166, 169, 171, 177. Их тексты целиком лежат в [HISTORY.md](HISTORY.md): собственный текст 051 (мерж 235 коммитов `upstream/testing`) — запись [051](HISTORY.md#sync-051), каталоги остальных — заглушки со ссылкой на запись, чтобы не ломать внешние ссылки. Каталог сохранил прежнее имя `051-UPSTREAM_MERGE_235`: имя папки — стабильный якорь, на него ведут полные URL из changelog и заметок к релизам.
 
-На момент среза `v1.14.0-lx.20-rc.4` дрейф от `upstream/testing` — **235 коммитов**
-(merge-base `c9e81856e` против tip `d1e283be4`). Правило форка требует мержить
-апстрим перед релизным тегом; здесь это сознательно отложено, потому что пробный
-прогон показал масштаб, несовместимый с «правкой перед тегом».
+## 1. Как вести
 
-Отложено — не значит отменено: чем дольше копится дрейф, тем дороже каждый
-следующий мерж, и тем выше риск, что наш патч тихо разойдётся с новой логикой
-апстрима.
+- **Мерж — запись в HISTORY.md, сверху.** Заголовок `## YYYY-MM-DD — v<X.Y.Z> + N`, перед ним якорь `<a id="sync-YYYY-MM-DD"></a>` (дата коммита мержа). Строка в оглавлении HISTORY.md — тоже сверху. Разделы записи — по образцу последних синков: что принёс апстрим (таблица коммитов), сабмодули, конфликты ядра, автослияние, принятые изменения поведения, зависимости, хотфиксы FEATURE 004, проверки, прогон по раннбуку §1.4, что осталось.
+- **SPEC.md переписывается под новое состояние** тем же коммитом: база (§2), последний синк и его хвост (§3), действующие изменения поведения (§4), хотфиксы (§5), зона конфликтов (§6). Что перестало быть текущим, остаётся только в истории.
+- **Ограничения, которые переживают синки** (исходы DROP / REWORK / HOLD / CONSTRAINT), ведутся в watchlist [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md); запись синка ссылается на строку watchlist, а не копирует её.
+- **Отдельная задача** нужна только переходу на новую минорную линию апстрима (как [155](../155-UPSTREAM_MIGRATION_1_15/SPEC.md)) или работе, которую синк вызвал, но которая живёт дольше него (хотфикс, переделка фичи). Изменение старого поведения из-за синка правится в задаче-владельце этого поведения.
+- Ссылки снаружи (changelog, заметки к релизам, issue) ведут на запись: `https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/051-UPSTREAM_MERGE_235/HISTORY.md#sync-YYYY-MM-DD`.
 
-## Фактура разведки (пробный `git merge --no-commit`, откачен)
+## 2. Текущая база
 
-**65 конфликтных файлов.** Категории, по убыванию риска:
-
-| Категория | Файлы | Чем опасно |
-|---|---|---|
-| Инфраструктура сборки | `go.mod`, `go.sum`, `.gitmodules`, подмодули `clients/android`, `clients/apple`, `clients/desktop` | Ошибка = не собирается ничего |
-| Генерённые protobuf | `daemon/*.pb.go` (4), `experimental/boxdd/*.pb.go` (2), `daemon/started_service.proto` | Правятся **не руками**, а `make -f Makefile.lx lx-proto`; ручное слияние молча разойдётся с контрактом SPEC 014/015 |
-| Наши SPEC-зоны | `route/dns.go` (046), `route/router.go`, `route/route.go`, `box.go` (030), `experimental/libbox/*` (017/018/037/039), `transport/wireguard/*` + `protocol/wireguard/endpoint.go` (041), `protocol/group/urltest.go` (019/020/050), `option/*` | Здесь живут патчи с условиями снятия — каждый сверять индивидуально по реестру HOTFIXES |
-| Прочее | `protocol/tailscale/*`, `protocol/hysteria2/*`, `dns/*`, `service/api/server.go`, доки, схема | Обычное слияние |
-
-**Темы дрейфа** (по префиксам сообщений): platform 14, tailscale 13, dns 10,
-boxdd 7, release 6, daemon 4, wg/wireguard 3, windivert 2.
-
-**Зона 050 чиста.** Проверено через merge-base (не через `git diff HEAD upstream` —
-он показывает нашу дельту наоборот, см. [[upstream-drift-check-use-merge-base]]):
-
-- `transport/v2rayxhttp/conn.go` — 0 коммитов апстрима;
-- `protocol/vless/outbound.go`, `protocol/vless/lx_encryption.go` — 0;
-- `protocol/group/urltest.go` — 4 коммита, но все про другое (`InterfaceUpdated`,
-  переименование `NewConnectionEx`→`NewConnection`) и все уже влиты к нам.
-  `URLTestGroup.Close`, `testNodes`, `batch`, `g.ctx` апстрим не трогал.
-
-Отдельно сверены два коммита с названиями, задевающими нашу тему:
-`eaa738d08 Fix inconsistent URLTest results` (5 строк в `adapter/outbound.go`) и
-`90bc53e64 daemon: Improve URLTest` (правит `daemon`) — оба про другое,
-апстримный `Close()` по-прежнему не отменяет идущий прогон.
-
-## Требования
-
-**R1. Ни один наш патч не теряется молча.** Для каждой записи реестра
-[HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) после мержа проверено: патч
-на месте либо снят осознанно (апстрим починил то же самое) с отметкой в реестре.
-
-**R2. Protobuf регенерирован, а не слит руками.** `make -f Makefile.lx lx-proto`;
-диффы вне SPEC-014/015-контракта отсутствуют.
-
-**R3. Сборка на полном наборе тегов.** `make -f Makefile.lx lx-check` зелёный,
-`go test ./...` без тегов зелёный, AAR собирается.
-
-**R4. Device-прогон.** После мержа — проверка на устройстве: туннель
-поднимается, DNS ходит, URL-тест меряет, WG/AWG-узлы живы. Мерж такого объёма
-без живой проверки не считается завершённым.
-
-## Границы
-
-- Не тянуть в этот мерж новые фичи форка — только синхронизация.
-- Подмодули (`gvisor`, `sing-tun`, `wireguard-go`) — отдельная сверка: встречный
-  бамп на мерже уводит `replace` и **молча снимает** наш патч (см. запись 048 в
-  реестре HOTFIXES).
-- Порядок: мерж → сборка → gofmt/lx-check → device → и только потом тег.
-
-## Результат мержа (`f56680e0d`)
-
-Все 65 конфликтов разрешены; `merge-base == tip upstream/testing` — дрейфа
-больше нет.
-
-### Главный урок: опаснее конфликтов оказалось АВТОслияние
-
-Три поломки git сделал **без конфликта**, молча склеив обе стороны. Именно они,
-а не 65 явных конфликтов, едва не уехали в релиз:
-
-| Файл | Что сломалось | Симптом |
-|---|---|---|
-| `adapter/outbound.go` | потерялся импорт `time`, нужный нашему `IdleSuspendable` | не компилируется |
-| `dns/client_log.go` | `logRefreshedResponse` задвоился (наша версия с `transport` + апстримовая) | `redeclared in this block` |
-| `transport/wireguard/endpoint.go` | после нашего nil-guard остался апстримовый `return e.tunDevice.Close()` | nil-паника в `TestPortAddressesSurviveTeardown` (SPEC 020 level 3) |
-
-Вывод для следующего мержа: список конфликтных файлов — **не** список зон риска.
-Проверять надо сборкой и тестами под всеми тегами, а не только глазами по
-конфликтам.
-
-### Вторая ловушка: «нет lx-маркера» ≠ «файл не наш»
-
-27 файлов были отнесены к «безопасно брать апстримовые» по отсутствию маркеров.
-Критерий сработал, но проверять его надо **по авторству коммитов**
-(`git log --author` от merge-base), а не по маркерам: `adapter/outbound.go`
-маркеров не имел, зато нёс наш интерфейс — и был сломан именно там.
-
-### Адаптация к новым API апстрима
-
-- **quic-go v0.61** убрал `http3.ParseCapsule` в пользу stateful
-  `CapsuleParser`: `transport/masque/connectip` (SPEC 021) и его тест переведены
-  на `NewCapsuleParser().Next()`. `CapsuleReader` реализует `quicvarint.Reader`,
-  поэтому наши `parse*Capsule` не тронуты.
-- **`allowedIPs.LookupFromPacket`** — апстрим зовёт метод, которого нет в базе
-  нашего AWG-форка `wireguard-go`. С nil-хуком (`peerByIPPacketFunc`) и nil-пакетом
-  функция сводится к lookup по dst-адресу, что и делает наш `Lookup(ip []byte)`.
-  Помечено `lx:begin awg-lookup`; **пересмотреть при перепрививке сабмодуля**.
-  ⚠️ Fast-forward форка на `sagernet/dev` **невозможен**: там ноль наших
-  lx-коммитов, обновление уничтожило бы всю AWG-обфускацию и SPEC 041. Нужен
-  re-graft по существующей схеме (см. [[wg-1.14-migration-is-submodule-rebase]]).
-
-### Проверки R1–R3
-
-- **R1** ✅ все 94 файла с lx-маркерами сохранили число блоков; 55 lx-only файлов
-  на месте; патчи HOTFIXES 028/029/030/039/045/046/047/050 найдены поимённо.
-- **R2** ✅ `*.pb.go` регенерированы через `make -f Makefile.lx lx-proto`, не
-  слиты руками; все 8 наших RPC присутствуют. ⚠️ `lx-proto` прогоняет
-  `gofumpt -w .`, который пачкает три сабмодуля — откатить перед коммитом.
-- **R3** ✅ `go build ./...`, `go test ./...` без тегов, `lx-check` на полном
-  наборе тегов, тесты 050 + WireGuard под lx-тегами — зелёные. Сабмодули не
-  сдвинуты.
-- **R4** ⏳ device-прогон — остаток до релизного тега.
-
-## ✅ Блокер снят (`577fe8789`): tailscale 1.102 требовал API, которого не было в базе AWG-форка
-
-CI после мержа красный (`lx-ci` run 30998205737, шаги lint и build-check):
-
-```
-tailscale@v1.102.1/wgengine/wgcfg/device.go:28: undefined: device.PeerLookupFunc
-tailscale@v1.102.1/wgengine/wgcfg/device.go:29: undefined: device.NewPeerConfig
-```
-
-**Цепочка** (воспроизведена локально, не по догадке):
-`experimental/libbox/native_shell_session.go` → `protocol/tailscale/tailssh` →
-`tailscale/wgengine/wgcfg` → `wireguard-go/device.PeerLookupFunc`.
-
-**Почему до мержа собиралось:** старый пин `tailscale v1.92.4` этих символов не
-требовал — проверено грепом по обеим версиям модуля. Мерж поднял его до
-`v1.102.1-sing-box-1.14-mod.1`.
-
-**Почему нельзя обойти тегами:** `protocol/tailscale/*` и `tailssh` гейтятся по
-`with_gvisor` (апстримовый дизайн, был и до мержа), а `with_gvisor` мы включаем
-всегда. `with_tailscale` тут не помогает — `include/tailscale.go` под ним, но
-`native_shell_session.go` тянет `tailssh` напрямую, минуя реестр.
-
-**Почему нельзя обойти адаптацией, как `LookupFromPacket`:** тот вызов был в
-НАШЕМ файле (`transport/wireguard/endpoint.go`) — одна строка под
-`lx:begin awg-lookup`. Здесь символы требует чужой модуль в своём коде; наш
-`replace` на форк-сабмодуль перекрывает апстримовый wireguard-go для всей сборки.
-
-**Что нужно:** перенести на базу форка апстримовый коммит wireguard-go
-`f69b247 device: further add, revise API for on-demand configuration of peers`
-(5 файлов, ~220 строк: `allowedips.go`, `device.go`, `peer.go`, `receive.go`,
-`send.go`). Пробный `cherry-pick -n` дал конфликты в трёх файлах
-(`allowedips.go`, `device.go`, `peer.go`) — это горячий путь WireGuard, поверх
-которого лежит наша AWG-обфускация, поэтому разрешать его без AWG-стенда
-нельзя. Пробный прогон откачен, сабмодуль чист.
-
-⚠️ Fast-forward форка на `sagernet/dev` **невозможен**: там ноль наших
-lx-коммитов, обновление снесло бы всю AWG-обфускацию и SPEC 041.
-
-**Статус мержа:** ядро (`go build ./...`, `go test ./...`, `lx-check`) собиралось
-и проходило — блокер бил только по пути `libbox` → `tailssh`, то есть по
-AAR-сборке.
-
-### Как закрыт
-
-В форк-сабмодуль (`Leadaxe/wireguard-go-awg2-lx`, ветка `lx-awg2-v005`,
-`1255464` → `ce20e73`) перенесены три апстримовых коммита:
-
-| Коммит | Что даёт |
+| | Значение |
 |---|---|
-| `e924a91` | базовый API on-demand-конфигурации пиров |
-| `f69b247` | `PeerLookupFunc`, `NewPeerConfig`, `SetPeerLookupFunc`, `AllowedIPs.LookupFromPacket` |
-| `7c3a736` | `PeerSessionState`, `SetSessionStateFunc` |
+| `upstream/stable` в `lx` | `8c1ccdcbf` — v1.14.8 + 5, мерж `474f5c2f3` (2026-12-07). Дрейф мерить раннбуком §2 перед каждым тегом |
+| `upstream.version` | `1.14.8` |
+| Go | `go.version` = `go1.26.11`, как у апстрима; `go` в `go.mod` — `1.26.0` |
+| `go.mod` | четыре `replace` на форк-сабмодули; `x/*`, `grpc`, `genproto`, `go-jose`, `pion/dtls`, `pion/transport` новее апстрима, помечены `lx:` |
+| `CRONET_GO_VERSION`, NDK, JDK, protoc | совпадают с апстримом или помечены `lx:` (NDK r28c) |
 
-Полный re-graft **не понадобился** — хватило трёх cherry-pick'ов.
+Форк-сабмодули (гитлинки на `474f5c2f3` и позже):
 
-**Конфликты во всех трёх — одной природы:** невзятый нами коммит `70b09a6`
-переименовал `AllowedIPs.mutex` → `mu` и `IPv4`/`IPv6` → `ipv4`/`ipv6`. Взята их
-логика целиком (`insertLocked`, `lookupLocked`, `setPeerPrefixes`,
-`peerByIPPacketFunc`), имена полей оставлены **наши**: тянуть переименование
-через всю AWG-дельту дорого и без выигрыша.
+| Сабмодуль | Гитлинк | Что держим поверх апстрима (в том числе) |
+|---|---|---|
+| `sing-tun` | `907a5bc` — мерж апстримного пина `35c4fa5` | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) самолечение accept-цикла, [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) возврат `rp_filter` |
+| `wireguard-go` | `ab64027` | AWG, [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) |
+| `gvisor` | `117243a` | [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) |
+| `utls` | `5b1d579` | [086](../086-UTLS_FORK_FIREFOX148/SPEC.md), [087](../087-UTLS_SAFARI_26_3/SPEC.md), [118](../118-UTLS_CHROME_155/SPEC.md), [122](../122-UTLS_RELEASE_HANDSHAKE_STATE/SPEC.md) |
 
-**Единственное содержательное место — `device/timers.go`**, ветка окончательного
-провала цикла рукопожатий: там живёт наш SPEC 041 (rebind по give-up).
-Сохранены оба вызова, апстримовый `noteSessionHandshakeStopped()` идёт **перед**
-нашим `handleHandshakeGiveUp()` — потребитель должен увидеть «handshake stopped»
-до пересоздания сокета, а не после.
+## 3. Последний синк и что по нему осталось
 
-**Семантика для нас нейтральна:** `lookupFunc` ставится только через
-`SetPeerLookupFunc`, который зовёт исключительно tailscale-движок (у нас не
-активен). При nil-хуке `LookupPeer` и `LookupFromPacket` ведут себя ровно как
-раньше.
+v1.14.8 + 5 (17 коммитов, мерж `474f5c2f3`, 2026-12-07) пока описан в своей задаче [177](../177-UPSTREAM_SYNC_1_14_8_PLUS_5/SPEC.md): с ней работает релиз `v1.14.8-lx.51`. Сборка, lx-ci, dry run релизной матрицы, прогон на NanoPi и AAR на эмуляторе — зелёные (177 §8, §10).
 
-Здесь же снят временный shim `lx:begin awg-lookup` в
-`transport/wireguard/endpoint.go` — вызов вернулся к апстримовой форме, дельта
-форка уменьшилась.
+Осталось:
 
-**Проверено:** AWG-обфускация цела (8 тестов, включая reserved-vs-magic SPEC 026
-и transport-padding SPEC 025), `go test ./device/` в сабмодуле зелёный; в ядре —
-`libbox` собирается, оба шага `vet` из CI проходят, `go test ./...` без тегов и
-тесты 050/WireGuard/route под полным lx-набором зелёные. Сабмодуль запушен **до**
-суперпроекта (иначе гитлинк уехал бы на несуществующий коммит).
+- тег `v1.14.8-lx.51` — по слову владельца;
+- после тега — перенести текст 177 в HISTORY.md записью `sync-177`, каталог 177 заменить заглушкой, ссылки на 177 перевести на запись.
 
+## 4. Действующие изменения поведения от апстрима
 
-## Поломка rc.5 и настоящее закрытие дрейфа (`a4da5d10f`)
+Что апстрим поменял и мы приняли без своей правки. Подробности и проверки — в записях истории.
 
-`v1.14.0-lx.20-rc.5` падал на старте туннеля — плавающе, через раз.
+- **TLS-фрагментация** режет и второй ClientHello после HelloRetryRequest (1.14.8; 177 §5).
+- **Сниффинг UDP/QUIC** ждёт не больше 16 буферов и один общий срок (1.14.8; 177 §5).
+- **TLS inbound:** `client_certificate_public_key_sha256` без `client_certificate` требует сертификат клиента, оба ключа вместе — ошибка конфига (1.14.8; 177 §5).
+- **Taildrop:** папка приёма с правами `0700`, симлинк наружу не выводит (1.14.8; 177 §5).
+- **Локальные rule-set'ы:** за набором, на который не ссылается правило, ядро не следит; замена такого набора в lxd отвечает `pending` ([SPEC 159](../159-LXD_RESOURCE_REPLACE/SPEC.md) §2.3; 177 §5).
+- **auto-redirect:** DNS на адрес из `route_address` перехватывается; метки по умолчанию `0x2023`/`0x2024`/`0x2025` (1.14.7–1.14.8; [171 §5](HISTORY.md#sync-171), 177 §5).
+- **Клиент удалённого API** не запрашивает gRPC service config (1.14.8; 177 §5).
+- **REALITY:** при провале верификации ошибка сразу, маскировочный запрос к dest — в фоне ([171 §5](HISTORY.md#sync-171)).
+- **Пул DNS:** таймер простоя общего соединения — в мультиплексоре, вместе с EDNS0 TCP keepalive ([171 §5](HISTORY.md#sync-171)).
+- **TUN:** DNS на порт 53 по произвольному адресу на уровне TUN не перехватывается, его ловят правила `hijack-dns` ([171 §5](HISTORY.md#sync-171)).
+- **Дайлер:** при `auto_detect_interface` `route.default_interface` не перекрывает автоопределение ([171 §5](HISTORY.md#sync-171)).
+- **uTLS:** при ALPN без `h2` Chrome-отпечаток не шлёт ALPS ([171 §5](HISTORY.md#sync-171)).
+- **`ResetNetwork`** не запускается сменой интерфейса по умолчанию при `routing_mark` без `auto_detect_interface`; при `default_interface` — только его изменением ([169 §4](HISTORY.md#sync-169)).
+- **urltest:** выбор атомарный, история пишется пачкой в конце прогона и уведомляет раз на пачку; таймаут дозвона историю узла не стирает; после стирания истории апстрим сам переизбирает узел, на мёртвом пути выбор переносит наш [054](../054-URLTEST_PENALTY_FAILOVER/SPEC.md) ([166 §5](HISTORY.md#sync-166)).
+- **Менеджеры:** сортировка зависимостей и проверка ссылок — в `Initialize`; правило для стендов — в watchlist FEATURE 005 ([166 §4](HISTORY.md#sync-166)).
+- **Жизненный цикл** компонентов — `Start(stage, scope)` с очисткой через `scope.Add`, без `Close`/`Remove` у менеджеров ([117](HISTORY.md#sync-117)).
+- **Роутер сам разворачивает группы** (`OutboundChain`, `AttachConnection`); urltest оставлен на своём `DialContext` ([140 §3](HISTORY.md#sync-140)).
 
-**Фактура.** Tombstone с CPH2411: `SIGABRT` в `libbox.so`, поток
-`DefaultDispatch`. Стек из отчёта: `transport/wireguard/endpoint.go:312` →
-`e.tunDevice.Start()` → `stackDevice.Start()` → `udpForwarder.Start()` →
-`f.udpNat.Start()`, nil-разыменование по смещению `0x78`. Смещение вычислено
-через reflect по структуре `UDPNat` — это поле `classAccess`, то есть nil был
-сам `f.udpNat`.
+## 5. Хотфиксы FEATURE 004 после последнего синка
 
-**Корень — не в найденном коде, а в способе закрытия дрейфа.** В rc.5 из 14
-недостающих коммитов `wireguard-go` были взяты 3, отобранные по признаку «на
-эти символы ругается компилятор» (`undefined: device.PeerLookupFunc`). Среди 11
-пропущенных:
+Сводка итогов по хотфиксам из записей 166 §7, 169 §7, 171 §7 и 177 §7. Источник правды и условия снятия — реестр [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md).
 
-- `15b912c device: fix TOCTOU race during session state update (#77)`
-- `2ad9837 device: refactor container locking for lock-order clarity`
-- `010dd5c device: fix some lock ordering violations, add a test for a deadlock we hit`
+| Хотфикс | Состояние |
+|---|---|
+| [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) | держим: апстрим добавил в `stack_system.go` поле `udpDelivered`, accept-цикл не трогал |
+| [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) | держим: возврата `rp_filter` у апстрима нет |
+| [163](../163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.md) | держим: шов перенесён в `writeClientHello` |
+| [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) | держим: снят синком 166, возвращён синком 171 — апстрим убрал ограничение рукопожатия SOCKS/HTTP ([171 §7](HISTORY.md#sync-171)) |
+| [029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.md), [046](../046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.md), [047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.md), [050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md), [054](../054-URLTEST_PENALTY_FAILOVER/SPEC.md), [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md), [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.md), [088](../088-REALITY_FRAGMENT_BYPASS/SPEC.md), [125](../125-URLTEST_TICK_SKIP/SPEC.md), [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md), [099](../099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.md), [136](../136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md), [162](../162-HTTP_FORWARD_CLIENT_GONE/SPEC.md), [175](../175-TAILSCALE_STATE_RECOVERY/SPEC.md) | держим, апстрим их зон в последних синках не закрыл |
+| [069](../069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.md), [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md) | держим частично: у 069 — Windows-предикат (половину про порт закрыл апстрим в форке), у 147 — перехват `cache.db` |
+| [045](../045-TLS_DISABLED_NIL_DIALER_CRASH/SPEC.md), [157](../157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.md), [130](../130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md), гонка выбора из [139](../139-CONNECTION_TEST/SPEC.md), FakeIP-половина [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md) | сняты синком 166 ([166 §7](HISTORY.md#sync-166)) |
+| [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) | снят синком 140 |
+| [084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) | снят синком 109, стражи остаются |
 
-Это исправления гонок и порядка блокировок — они **не дают ошибок компиляции**,
-поэтому выборочный cherry-pick их не подхватывает. Собранное состояние у
-апстрима никогда не существовало: `go build`, `go test` и `lx-check` зелёные,
-падение только на устройстве и только иногда.
+## 6. Зона конфликтов следующего мержа
 
-**Закрытие.** Форк перепривит на полную ленту: база `f39689a` (ровно то, что
-требует `go.mod`), все 14 апстримовых коммитов, поверх — 7 наших. Три прежних
-cherry-pick'а выброшены: их API теперь в базе. `sing-tun` — SPEC 040 поверх
-апстримового `da24aca`.
+Файлы, где наша дельта лежит внутри апстримного кода. Аудит автослияния (множество «+/−» строк lx-дельты до и после мержа) — по каждому, который тронет апстрим.
 
-**Инспекция перепрививки.** Апстрим вынес тела циклов в
-`processInboundContainer`/`processOutboundContainer` и ввёл
-`MessageEncapsulatingTransportSize` — резерв под префикс для `conn.Bind.Send()`.
-Наш AWG-паддинг (SPEC 025) занимает ровно это место: константа занулена в
-`noise-protocol.go`, headroom учтён в `allocLength` обеих функций подготовки
-пакета, применение встроено в новый апстримовый метод. Конфликт в `receive.go`
-оказался чисто структурным — AWG-строк в нашей стороне блока не было, взята
-апстримовая версия. Проверено: 8 AWG-тестов зелёные.
-
-**Процессный вывод** (записан разделом 1 раннбука): сабмодуль сверять машинно —
-«содержит ли наша ветка тот коммит, который требует `go.mod`», а ленту брать
-целиком. Выборочный cherry-pick по ошибкам компилятора пропускает именно то,
-что чинит гонки.
+- `go.mod`, `go.sum` — наши `replace` и более новые пины.
+- `common/tlsfragment/conn.go` — шов SPEC 163 в `writeClientHello`.
+- `protocol/group/urltest.go`, `protocol/group/selector.go` — режимы SPEC 168, перенос выбора SPEC 054, `References()`.
+- `dns/transport/conn_pool.go`, `dns/router.go` — швы SPEC 139.
+- `route/network.go` — гейт SPEC 047; `route/route.go` — `lx.sniff_guard`; `route/router.go` — наблюдатель rule-set'ов (SPEC 159).
+- `protocol/tailscale/taildrop.go` — вставки SPEC 149.
+- `common/tls/reality_server.go`, `common/tls` клиенты — REALITY и uTLS-швы.
+- Форк `sing-tun`: `stack_system.go` (SPEC 040), `redirect_*` (SPEC 173).
+- Остальные зоны и правила их разрешения — раннбук §3.
