@@ -144,9 +144,10 @@ func (r *tlsWarnRecorder) WarnContext(_ context.Context, args ...any) {
 }
 
 // TestWarnUnsupportedTLSOptions: every `tls` key masque does not apply is
-// named in a warning, and a disabled block stays silent.
+// named, all of them in one line; a disabled block stays silent.
 func TestWarnUnsupportedTLSOptions(t *testing.T) {
 	t.Parallel()
+	enabledUTLS := &option.OutboundUTLSOptions{Enabled: true}
 	for _, test := range []struct {
 		name      string
 		transport string
@@ -154,15 +155,28 @@ func TestWarnUnsupportedTLSOptions(t *testing.T) {
 		want      string
 	}{
 		{"nil block", "h2", nil, ""},
-		{"alpn", "h2", &option.OutboundTLSOptions{ALPN: badoption.Listable[string]{"h2"}}, "`tls.alpn`"},
-		{"utls", "h2", &option.OutboundTLSOptions{UTLS: &option.OutboundUTLSOptions{Enabled: true}}, "`tls.utls`"},
-		{"utls on h3", "h3", &option.OutboundTLSOptions{UTLS: &option.OutboundUTLSOptions{Enabled: true}}, "`tls.utls`"},
+		{"alpn", "h2", &option.OutboundTLSOptions{ALPN: badoption.Listable[string]{"h2"}}, "masque: ignored in `tls`: `alpn` (ALPN follows `vhttp`)"},
+		{"utls", "h2", &option.OutboundTLSOptions{UTLS: enabledUTLS}, "masque: ignored in `tls`: `utls` (not supported for masque)"},
+		{"utls on h3", "h3", &option.OutboundTLSOptions{UTLS: enabledUTLS}, "masque: ignored in `tls`: `utls` (not supported for masque)"},
 		{"utls disabled", "h2", &option.OutboundTLSOptions{UTLS: &option.OutboundUTLSOptions{Fingerprint: "chrome"}}, ""},
-		{"reality", "auto", &option.OutboundTLSOptions{Reality: &option.OutboundRealityOptions{Enabled: true}}, "`tls.reality`"},
-		{"ech", "h2", &option.OutboundTLSOptions{ECH: &option.OutboundECHOptions{Enabled: true}}, "`tls.ech`"},
-		{"ktls", "h2", &option.OutboundTLSOptions{KernelRx: true}, "`tls.kernel_tx`"},
-		{"fragment on h3", "h3", &option.OutboundTLSOptions{Fragment: true}, "fragmentation"},
+		{"reality", "auto", &option.OutboundTLSOptions{Reality: &option.OutboundRealityOptions{Enabled: true}}, "masque: ignored in `tls`: `reality` (not supported for masque)"},
+		{"ech", "h2", &option.OutboundTLSOptions{ECH: &option.OutboundECHOptions{Enabled: true}}, "masque: ignored in `tls`: `ech` (not supported for masque)"},
+		{"ktls", "h2", &option.OutboundTLSOptions{KernelRx: true}, "masque: ignored in `tls`: `kernel_rx` (not supported for masque)"},
+		{"fragment on h3", "h3", &option.OutboundTLSOptions{Fragment: true}, "masque: ignored in `tls`: fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)"},
 		{"fragment on h2", "h2", &option.OutboundTLSOptions{Fragment: true}, ""},
+		{
+			"everything at once", "h3",
+			&option.OutboundTLSOptions{
+				ALPN:     badoption.Listable[string]{"h2"},
+				ECH:      &option.OutboundECHOptions{Enabled: true},
+				UTLS:     enabledUTLS,
+				Reality:  &option.OutboundRealityOptions{Enabled: true},
+				KernelTx: true,
+				KernelRx: true,
+				Fragment: true,
+			},
+			"masque: ignored in `tls`: `alpn` (ALPN follows `vhttp`); `ech`, `utls`, `reality`, `kernel_tx`, `kernel_rx` (not supported for masque); fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)",
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var recorder tlsWarnRecorder
@@ -173,8 +187,8 @@ func TestWarnUnsupportedTLSOptions(t *testing.T) {
 				}
 				return
 			}
-			if len(recorder.lines) != 1 || !strings.Contains(recorder.lines[0], test.want) {
-				t.Fatalf("want one warning naming %s, got %q", test.want, recorder.lines)
+			if len(recorder.lines) != 1 || recorder.lines[0] != test.want {
+				t.Fatalf("want one line %q, got %q", test.want, recorder.lines)
 			}
 		})
 	}
