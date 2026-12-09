@@ -66,7 +66,7 @@ required for stable tags); this changelog section is the fallback used for pre-r
 
 #### `lx-1.15` после v1.15.0-lx.1-rc.1 (не выпущено)
 
-- 🔀 **Влит `lx` до `v1.14.8-lx.51` и невыпущенного `lx.52`** (2026-12-09): всё, что вышло на линии
+- 🔀 **Влит `lx` до `v1.14.8-lx.52`** (2026-12-09): всё, что вышло на линии
   1.14 с `lx.37-rc.3`, — секции ниже. Режимы `urltest` (`fastest`, `balancer`, `failover`) и новая
   модель штрафов `fastest`, счётчики правил в `GetRules`, STUN-тест через роутер со стадиями,
   `InspectRuleSet`, `ClearDNSCache`, лёгкий список групп и `GetGroup`, `lxd` (состояние Tailscale,
