@@ -639,13 +639,26 @@ The fork puts `rp_filter` back (from `v1.14.7-lx.46`):
 - When the last TUN with `auto_redirect` of this process in that network namespace stops, the remembered values are written back.
 - A key that no longer reads `0` at that moment is left as it is: someone changed it while the core was running.
 - Keys of interfaces that are gone are skipped. An interface created while the core was running is not in the list and keeps its `0`: Linux gives a new interface the value of `default`.
-- A failed write-back is not logged.
+- A failed write-back goes to the log as a warning; up to and including `v1.14.8-lx.52` it was not logged.
 - A reload of `sing-box run` (SIGHUP) closes the old instance before it starts the new one, so the values come back and are set to `0` again.
+
+In builds newer than `v1.14.8-lx.52` every change of `rp_filter` leaves a line in the log of the inbound (`inbound/tun[<tag>]: …`), level `info`:
+
+| When | Line |
+|------|------|
+| start, before `0` is written: the keys that change and what they held | `auto_redirect: setting rp_filter to 0 (was: all=1, default=1, eth0=2)` |
+| start, every key is `0` already, nothing to remember | `auto_redirect: rp_filter is already 0 everywhere, nothing to restore on stop` |
+| clean stop: the values written back | `auto_redirect: rp_filter restored (all=1, default=1, eth0=2)` |
+| stop, someone changed some of the keys while the core was running | the same line ends with `; left alone, changed while running: eth0=1` |
+| stop, every remembered key was changed | `auto_redirect: rp_filter not restored; left alone, changed while running: all=2` |
+| the kernel refuses a write-back (level `warn`) | `auto_redirect: restore rp_filter of eth0 to 2: <error>` |
+
+A second TUN with `auto_redirect` of the same process in the same network namespace logs nothing at its start: the zeros in the keys are the first one's. When there was nothing to remember, the stop logs nothing either.
 
 The values stay `0` when the process is killed with SIGKILL, crashes or is killed for memory. They can also stay `0` when `sing-box run` exits with `sing-box did not close!`: it does so if the stop takes longer than 10 s, and the TUN may not have been closed by then.
 
-Two sing-box processes with `auto_redirect` in one network namespace keep separate lists. The second one finds `0` everywhere and remembers nothing. The first one to stop puts the values back, so the reverse-path check comes back on while the other one still runs.
+Two sing-box processes with `auto_redirect` in one network namespace keep separate lists. The second one finds `0` everywhere, remembers nothing and logs `rp_filter is already 0 everywhere`. The first one to stop puts the values back, so the reverse-path check comes back on while the other one still runs.
 
-After a kill or a crash `sysctl net.ipv4.conf.all.rp_filter` shows `0`. The next start finds only zeros and remembers nothing, so its clean stop does not bring the values back either. They return with a reboot or with `sysctl -w net.ipv4.conf.<name>.rp_filter=<value>` for each key, with the value the machine had before.
+After a kill or a crash `sysctl net.ipv4.conf.all.rp_filter` shows `0`. The next start finds only zeros and remembers nothing, so its clean stop does not bring the values back either. The log of that start keeps the line `rp_filter is already 0 everywhere, nothing to restore on stop`: it shows that the values were zero before the start. They return with a reboot or with `sysctl -w net.ipv4.conf.<name>.rp_filter=<value>` for each key, with the value the machine had before.
 
 The fix, its acceptance runs and the conditions for dropping it — [rp_filter restore after auto_redirect](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md).

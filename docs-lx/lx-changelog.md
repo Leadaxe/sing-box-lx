@@ -28,6 +28,12 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### v1.14.8-lx.53
+
+Не выпущен; тег — по слову владельца.
+
+- 🆕 **`auto_redirect`: смена `rp_filter` пишется в лог** ([SPEC 173](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) §Контракт п. 5, решение владельца 2026-12-09). Linux. Перед записью `0` — `auto_redirect: setting rp_filter to 0 (was: all=1, default=1, eth0=2)`; при штатной остановке — `auto_redirect: rp_filter restored (…)`, ключи, изменённые кем-то за время работы, названы в той же строке; если при старте во всех ключах уже `0` — `auto_redirect: rp_filter is already 0 everywhere, nothing to restore on stop` (след прошлого запуска, убитого до возврата). Отклонённая запись при возврате раньше молчала, теперь `warn`. Значения и порядок возврата не менялись; возврат после аварийной остановки не делается. Проверено тестами форка sing-tun с подставным каталогом вместо `/proc`; с настоящим `auto_redirect` строки вживую не снимались.
+
 #### v1.14.8-lx.52
 
 - 🐛 **`last_check_time` в удержании** ([SPEC 019](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/019-URLTEST/HISTORY.md#hold-last-check-2026-12-08) §6.2). Группа `fastest` с `tolerance: false`, пока удерживаемый узел отвечает, пробует раз в интервал только его; поле при этом стояло, и клиент показывал группу спящей. Теперь плановая проверка удерживаемого узла тоже сдвигает поле. Остальные режимы без изменений.
