@@ -248,11 +248,12 @@ jobs:
       # a killed listener and descriptor exhaustion. Linux is the platform that
       # matters here — it keeps the pending connection queued on EMFILE, which
       # is what made the loop spin on the lex router (2026-12-01); darwin drops
-      # it. Only the lx tests run: the upstream suite of the fork is not ours
-      # to gate.
-      - name: go test (sing-tun fork, SPEC 040 accept loop, race)
+      # it. SPEC 173: the log lines of the rp_filter save and restore around
+      # auto-redirect. Only the lx tests run: the upstream suite of the fork is
+      # not ours to gate.
+      - name: go test (sing-tun fork, SPEC 040 accept loop, SPEC 173 rp_filter log, race)
         working-directory: submodules/sing-tun
-        run: go test -race -count=1 -v -run 'TestSystemAcceptLoop' .
+        run: go test -race -count=1 -v -run 'TestSystemAcceptLoop|TestRPFilterLog' .
 
   # SPEC 103 §4.2 p. 9: the Windows service code runs its tests on Windows —
   # the handler, the command line round trip, the file-level half of the
