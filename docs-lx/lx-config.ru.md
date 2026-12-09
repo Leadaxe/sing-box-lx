@@ -251,7 +251,7 @@ Upstream `urltest` всегда выбирает узел с наименьше�
 [`tolerance: false`](lx-urltest.ru.md#удержание-узла-tolerance-false); как группа проверяет узлы —
 [lx-urltest.ru.md §5](lx-urltest.ru.md#5-как-группа-проверяет-узлы); фича —
 [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md); правила самовосстановления —
-[SPEC 138](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138).
+[пропуск мёртвого слота в round-robin](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138).
 
 ---
 

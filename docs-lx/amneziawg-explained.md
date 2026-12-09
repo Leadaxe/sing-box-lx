@@ -26,7 +26,7 @@ Fields, defaults and error texts are listed in the parameter reference
 [protocols-transports §2](protocols-transports.md#2-amneziawg-203x-awg2-awg3)
 and in the overview [lx-config §2](lx-config.md#2-amneziawg-203x-awg2-awg3).
 The current state of the area is in the feature spec
-[003-AWG](../SPECS/FEATURES/003-AWG/FEATURE.md).
+[AmneziaWG](../SPECS/FEATURES/003-AWG/FEATURE.md).
 
 Audience: a core or client developer who opens
 `submodules/wireguard-go/device/` or `option/wireguard_awg.go` and wants to
@@ -175,10 +175,10 @@ Padding and header are read from the same buffer: `s1` shifts the position
 of the magic word in the packet. This gives a class of edge cases
 caught in the fork. With small `s1`–`s4` (0–3 bytes) the magic word lands
 on positions that other paths use for service bytes, and is easily
-overwritten ([SPEC 026](../SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md)).
+overwritten ([magic word and reserved bytes](../SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md)).
 `s4` shifted the packet right in a buffer allocated without room for
 padding, and the first data packet crashed the process
-([SPEC 025](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md)).
+([padding overrun in the AWG transport](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md)).
 
 > ⚠️ Obfuscation is symmetric: any parameter mismatch with the server gives
 > the same symptom, "the node does not come up", with no diagnostics. A
@@ -240,7 +240,7 @@ accepts a declaration of three keys:
 
 From these the fork builds `i1` itself, and for `quic` afresh on every
 handshake, with a new DCID and layout
-([SPEC 009](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md)).
+([masquerade profiles](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md)).
 
 The `quic` profile is a QUIC Initial carrying a whole ClientHello with the
 chosen browser's fingerprint. The frames inside are laid out the way that
@@ -286,7 +286,7 @@ after the padding there is a magic word from a narrow range, a receiver
 index, and a counter that grows monotonically. A stateful classifier can
 notice this. AWG 3.0 and 3.1 (amneziawg-go v3.0 and v3.1, summer 2026)
 close the remainder
-([SPEC 080](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md)).
+([AWG3 header protection and timings](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md)).
 
 ## 4.1 Header protection
 
@@ -371,7 +371,7 @@ The core does four things by itself:
   warning at startup. The check uses a conservative 1492 (PPPoE), so it
   can fire a few bytes below the Ethernet ceiling. The tunnel comes up
   anyway: the warning is advisory.
-- The outer socket does not force DF ([SPEC 028](../SPECS/TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md)):
+- The outer socket does not force DF ([UDP fragmentation in nested tunnels](../SPECS/TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md)):
   an oversized datagram is IP-fragmented, not dropped. Nested tunnels rely
   on this: AWG via `detour` over another WG or MASQUE, where the outer
   datagram is routinely oversized. An explicit `"udp_fragment": false`
@@ -421,14 +421,14 @@ obfuscation.
 The fork submodule is part of the fork's delta. When the reference implementation
 moves, our patches are retired by bumping the submodule version, not by
 merging the core
-([005-UPSTREAM_SYNC](../SPECS/FEATURES/005-UPSTREAM_SYNC/FEATURE.md)).
+([upstream sync](../SPECS/FEATURES/005-UPSTREAM_SYNC/FEATURE.md)).
 The current port is amneziawg-go v3.1 (`b5928ef`, 2026-08-28),
 byte-compatible in nonce layout, classification order and padding rules.
 
 The graft invariant is `MessageEncapsulatingTransportSize = 8`: the
 headroom before each datagram, as in upstream. Without this headroom
 Tailscale, which runs on the same fork, does not come up
-([SPEC 112](../SPECS/TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md)).
+([send headroom on the Tailscale direct path](../SPECS/TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md)).
 
 ## 6.2 The fork validates parameter combinations at load time
 
@@ -439,9 +439,9 @@ one field at a time. The fork validates combinations, and does so at load
 time, not in a background goroutine:
 
 - `jmin > jmax` is a config error, not a generator panic on the first
-  handshake ([SPEC 008](../SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md));
+  handshake ([junk parameter validation](../SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md));
 - CPS lengths are bounded: without bounds a negative length goes out of
-  slice range and a huge one causes OOM ([SPEC 025](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md));
+  slice range and a huge one causes OOM ([padding overrun in the AWG transport](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md));
 - an `h` range spanning the full `uint32` width: generator overflow and
   panic;
 - overlapping `h1`–`h4` ranges: `headers must not overlap`;
@@ -465,7 +465,7 @@ wide AWG2 ranges it is width/2³² for every data packet. Such a packet then
 fails the MAC and is lost. The reference implementation accepts this loss.
 
 The fork classifies differently
-([SPEC 081](../SPECS/TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md)):
+([index-first receive classification](../SPECS/TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md)):
 a datagram whose transport type word is followed by one of our live
 receiver indexes is treated as data before any handshake candidates.
 Downlink does not lose packets this way. The wire format does not change,
@@ -587,7 +587,7 @@ Key mapping:
 | `H1 = N` | `"h1": N` (number) | [§2.3 Magic](protocols-transports.md#23-magic-headers-h1h4), §2.3 |
 | `H1 = N-M` (AWG2 export) | `"h1": "N-M"` (string, verbatim) | same |
 | `I1`–`I5` | `i1`–`i5` (verbatim, case-sensitive) | [§2.4 CPS](protocols-transports.md#24-cps-decoys-i1i5-and-the-tag-format), §3.1 |
-| — | `id`, `ip`, `ib` | ours only: [§2.5 Sugar](protocols-transports.md#25-masquerade-sugar-id--ip--ib), §3.3; per-profile examples: [009/EXAMPLES](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) |
+| — | `id`, `ip`, `ib` | ours only: [§2.5 Sugar](protocols-transports.md#25-masquerade-sugar-id--ip--ib), §3.3; per-profile examples: [masquerade examples](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) |
 | `HeaderProtectionKey` | `header_protection_key` | [§2.10 AWG3](protocols-transports.md#210-awg-3x-header-protection-padding-trailers-timings), §4.1 |
 | `ContentPaddingAddition`, `RandomTrailers`, `DisableCookies` | `content_padding_addition`, `random_trailers`, `disable_cookies` | same, §4.2–§4.3 |
 | `RekeyAfterTime` … `MaxHandshakeAttempts` | `rekey_after_time` … `max_handshake_attempts` | same, §4.3 |
@@ -709,17 +709,17 @@ back, so the fork is permanent.
 - **[lx-config.md §2](lx-config.md#2-amneziawg-203x-awg2-awg3)**: overview.
 - **[xray-protocols-explained.md](xray-protocols-explained.md)**: the same
   format for REALITY, Vision, XHTTP and VLESS encryption.
-- Feature spec: [003-AWG](../SPECS/FEATURES/003-AWG/FEATURE.md); tasks:
-  [003](../SPECS/TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.md) (AWG2 endpoint),
-  [005](../SPECS/TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md) (ranged `h`),
-  [008](../SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md),
-  [009](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md) (masquerade sugar),
-  [025](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md),
-  [026](../SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md),
-  [028](../SPECS/TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) (DF and nested tunnels),
-  [031](../SPECS/TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md) (parity audit),
-  [080](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md) (AWG3),
-  [081](../SPECS/TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md) (receive),
-  [112](../SPECS/TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) (datagram headroom).
+- Feature spec: [AmneziaWG](../SPECS/FEATURES/003-AWG/FEATURE.md); tasks:
+  [AWG2 endpoint](../SPECS/TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.md),
+  [ranged `h`](../SPECS/TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md),
+  [junk parameter validation](../SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md),
+  [masquerade sugar](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md),
+  [padding overrun](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md),
+  [magic word and reserved bytes](../SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md),
+  [DF and nested tunnels](../SPECS/TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md),
+  [parity audit](../SPECS/TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md),
+  [AWG3 header protection](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md),
+  [receive classification](../SPECS/TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md),
+  [datagram headroom](../SPECS/TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md).
 - Code: `submodules/wireguard-go/device/` (graft), `option/wireguard_awg.go`
   (fields and validation), `transport/wireguard/` (pass-through to device).

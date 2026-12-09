@@ -233,7 +233,7 @@ keepalive. Следующее подключение поднимает его �
 | `profile` | — | `cloudflare` | `cloudflare` — WARP, `standard` — свой сервер по [RFC 9484](https://www.rfc-editor.org/rfc/rfc9484) (§1.4) |
 | `vhttp` | — | `auto` | `auto`, `h3` или `h2` (§3) |
 | `uri` | для `standard` | `https://cloudflareaccess.com` у `cloudflare` | адрес запроса CONNECT-IP; для `standard` — шаблон, который публикует сервер |
-| `tls` | — | `server_name`: `www.cloudflare.com` у `cloudflare`, `server` у `standard` | обычный TLS-блок: `server_name`, `disable_sni`, `insecure`, `fragment`, `record_fragment` (§2.1) |
+| `tls` | — | `server_name`: `www.cloudflare.com` у `cloudflare`, `server` у `standard` | обычный TLS-блок: `server_name`, `disable_sni`, `insecure`, `fragment`, `record_fragment` (§2.1). `alpn`, `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx` и `engine`, отличный от `go`, игнорируются с одним предупреждением на узел |
 | `mtu` | — | `1280` | размер внутреннего пакета; на `h2` до `16000` (§4) |
 | `idle_timeout` | — | выключен или `lx.masque.idle_timeout` | простой, после которого туннель засыпает; `"0"` держит его поднятым (§5.1) |
 | `keep_alive_period` | — | `30s` | QUIC keepalive, только `h3`; отрицательное значение выключает (§5.2) |

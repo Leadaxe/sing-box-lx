@@ -349,7 +349,7 @@ Clash API, а также проверка после смены сети про�
 группе `shiftedKeys`, `markedKeys`, `frozen` и `frozenSeconds`. В libbox поля группы приходят
 через `GetPoolState` ([§8](lx-observability.ru.md)). Список соединений
 показывает узел, через который соединение пошло, в том числе после повтора. Все правила — в
-[SPEC 138](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138), точные определения и константы —
+[спеке пропуска мёртвого слота в round-robin](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138), точные определения и константы —
 в [ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.md).
 
 ### Пример — urltest с balancer
@@ -549,5 +549,5 @@ Clash API, а также проверка после смены сети иду�
 
 Правило, по которому группа уходила с удерживаемого узла, отвечавшего вдвое медленнее остальных,
 снято: узел, который отвечает, считается живым. Все правила — в
-[SPEC 168](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-168), точные определения и константы — в
+[спеке политик режимов группы](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-168), точные определения и константы — в
 [ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM.md).

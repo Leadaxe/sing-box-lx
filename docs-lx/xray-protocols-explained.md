@@ -30,9 +30,9 @@ Fields, defaults and error texts are not listed here. They are in
 [lx-config.md](lx-config.md) (overview by feature) and
 [protocols-transports.md](protocols-transports.md) (parameter
 reference). The current state of each area is in the feature specs:
-[017-REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md),
-[002-XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md),
-[012-VLESS_ENCRYPTION](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md).
+[REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md),
+[XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md),
+[VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md).
 
 Audience: a core or client developer who opens
 `common/tls/reality_client.go`, `transport/v2rayxhttp/` or
@@ -209,8 +209,8 @@ browser. The uTLS library builds the ClientHello from a preset: `chrome`,
 selects the preset.
 
 > ⚠️ The core never silently substitutes the fingerprint, under any
-> conditions: what was requested is what goes out (rule of feature
-> [017](../SPECS/FEATURES/017-REALITY/FEATURE.md)).
+> conditions: what was requested is what goes out (rule of the
+> [REALITY feature](../SPECS/FEATURES/017-REALITY/FEATURE.md)).
 > A node with a preset without the hybrid key share dies on a new Xray server in
 > our core the same way as in the Xray client itself, and this is not a
 > core defect ([§1.3](#13-browsers-send-a-hybrid-key-share), [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind)).
@@ -239,7 +239,7 @@ For resistance to middleboxes this has two consequences.
    networks lose the second segment, and the handshake never completes.
 
 > 🔀 **Only in sing-box-lx:** the per-node key `tls.reality.key_share`
-> ([SPEC 089](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089)).
+> ([the `key_share` option](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089)).
 > `classical` strips the hybrid and returns a single-segment ClientHello. `hybrid`
 > requires the hybrid and fails with a clear error on a preset that lacks it.
 > An empty value keeps what the fingerprint carries. Why this matters for
@@ -327,7 +327,7 @@ connection keeps its original destination. Measured through a sniffing leg:
 > the REALITY item of the list below.
 
 In `sing-box-lx` the protection is configured by the root `lx.sniff_guard`
-block ([FEATURE 019](../SPECS/FEATURES/019-SNIFF_GUARD/FEATURE.md)). The
+block ([feature `sniff_guard`](../SPECS/FEATURES/019-SNIFF_GUARD/FEATURE.md)). The
 overview is in
 [lx-config §9](lx-config.md#9-clienthello-under-detour--no-default)
 and [lx-block.md](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni). The
@@ -349,8 +349,8 @@ minimal block:
 - **The standard client, uTLS and REALITY are split the same way.** In
   upstream sing-box the REALITY client builds the uTLS connection on a bare
   socket, and fragmentation, even an explicit one, silently has no effect on
-  it. The fork fixes this in
-  [SPEC 088](../SPECS/TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md).
+  it. The fork fixes this
+  ([REALITY fragmentation bypass](../SPECS/TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md)).
 - **A node's explicit value wins.** A node's `fragment` / `record_fragment`,
   `"record_fragment": false` included, work as upstream. The block overrides
   them only with `"override": true`; how this meets `lx.detour.strip` is in
@@ -587,10 +587,10 @@ form: one GET with the fingerprint's User-Agent and a random cookie. A full
 > which ClientHello it accepts as its own. Upstream sing-box does not keep up
 > with this, and subscription nodes silently end up on the cover site.
 
-[Feature 017](../SPECS/FEATURES/017-REALITY/FEATURE.md) keeps the client
+[The REALITY feature](../SPECS/FEATURES/017-REALITY/FEATURE.md) keeps the client
 side compatible:
 
-- **The hybrid key share is mandatory for Xray ≥ v26.9.8** ([SPEC 083](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083)).
+- **The hybrid key share is mandatory for Xray ≥ v26.9.8** ([hybrid key share in REALITY](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083)).
   Commit `XTLS/REALITY@8cdf7bf` rejects a ClientHello without
   `X25519MLKEM768` before `X25519`. Upstream sing-box itself stripped this
   share from the ClientHello for the sake of old uTLS, so none of its nodes
@@ -718,12 +718,12 @@ changes its acceptance rules, and the sing-box client does not follow them.
   issue is open.
 - The previous cut-off of the same kind, by client version
   (`minClientVer`), the fork closed the same way: field analysis and a patch
-  in the fork ([SPEC 053](../SPECS/TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md)).
+  in the fork ([REALITY minimum client version](../SPECS/TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md)).
 
 > 🔀 So REALITY in the fork is not a new feature but catch-up maintenance.
 > Every time Xray tightens the server, nodes in vanilla sing-box silently
 > stop connecting, and the fix happens here, in
-> [feature 017](../SPECS/FEATURES/017-REALITY/FEATURE.md).
+> [the REALITY feature](../SPECS/FEATURES/017-REALITY/FEATURE.md).
 
 ---
 
@@ -776,7 +776,7 @@ Vision needs a connection it can unwrap down to the raw layer.
 - WebSocket, gRPC, HTTPUpgrade, XHTTP over TLS: no. A transport sits
   between Vision and the raw layer, so there is nowhere to forward to. With
   such nodes `flow` must be empty;
-- VLESS `encryption` over any transport: yes ([SPEC 105](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md)). The
+- VLESS `encryption` over any transport: yes ([Vision over VLESS encryption](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md)). The
   encryption layer (`*encryption.CommonConn`) plays the role of "TLS" for
   Vision: it is registered in the same registry via `go:linkname`. Direct
   forwarding goes into the connection under the encryption. Xray works the
@@ -841,7 +841,7 @@ GET and POST requests, which a CDN passes without question.
 > ⚠️ Xray defines the transport contract: our client works against an Xray
 > server. A mismatch even in a detail silently breaks the connection: the
 > request goes through, data does not flow (feature
-> [002](../SPECS/FEATURES/002-XHTTP/FEATURE.md)). Implementation: `transport/v2rayxhttp/`.
+> [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md)). Implementation: `transport/v2rayxhttp/`.
 
 ## 4.2 Uplink and downlink travel in different HTTP requests
 
@@ -879,7 +879,7 @@ downlink always goes where the uplink goes.
 ## 4.3 The HTTP version is derived, not set
 
 There is no separate key. The version is computed from the `tls` block by the
-Xray rule (`decideHTTPVersion`, [SPEC 104](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)):
+Xray rule (`decideHTTPVersion`, [HTTP version parity with Xray](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)):
 
 - without TLS: HTTP/1.1 over TCP;
 - REALITY: always HTTP/2. An `alpn` without `h2` is replaced with `["h2"]`
@@ -924,12 +924,12 @@ range, and each connection gets its own random limit.
 
 The reuse limit in our core is counted in requests, not in streams.
 In `packet-up` one stream produces dozens of POSTs, and counting by streams
-would underestimate connection wear many times over ([SPEC 059](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.md)). After a series of failures the pool
+would underestimate connection wear many times over ([XHTTP `xmux`](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.md)). After a series of failures the pool
 trips its breaker, so as not to send hundreds of requests to a dead server.
 
 ## 4.6 A mismatch with the server shows up as silence, not as an error
 
-All cases below come from field investigations (tasks [043](../SPECS/TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md), [061](../SPECS/TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.md), [094](../SPECS/TASKS/094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md), [104](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)). They
+All cases below come from field investigations ([`stream-one` path prefix](../SPECS/TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md), [dial and download deadlock](../SPECS/TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.md), [a local close is not a failure](../SPECS/TASKS/094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md), [HTTP version parity with Xray](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)). They
 share one trait: the HTTP request goes through, there is no error, there is
 no data.
 
@@ -957,7 +957,7 @@ The table by symptom, from the parameter reference:
 |---------|--------------|
 | Server replies `400` on every request | missing/short `x_padding`: the server enforces the length; check `x_padding_bytes` and that the mode matches the server |
 | Server replies `404` | `path` prefix mismatch: in a field `stream-one` failure the root cause was a truncated trailing slash; confirm the exact `path` the server expects |
-| `stream-one` dial hangs until timeout, no error | a proxy/CDN buffered the response because the gRPC content type was absent. Leave `no_grpc_header` off (SPEC 042). If the server instead rejects the gRPC type, turn it on |
+| `stream-one` dial hangs until timeout, no error | a proxy/CDN buffered the response because the gRPC content type was absent. Leave `no_grpc_header` off ([gRPC content type in `stream-one`](../SPECS/TASKS/042-XHTTP_STREAM_GRPC_CONTENT_TYPE/SPEC.md)). If the server instead rejects the gRPC type, turn it on |
 | Works intermittently, breaks after a while | Xray client/server version skew: XHTTP's wire format changes fast; align versions |
 | Server with `alpn: ["h3"]` does not come up, dial times out or fails with `HTTP/3 needs UDP to the server` | HTTP/3 runs over UDP: the `detour` chain must carry UDP, and the path must not drop QUIC. If the server also listens on TCP, drop `h3` from `tls.alpn` to use HTTP/2 |
 | Upload payload rejected | `uplink_data_placement: header`/`cookie` used outside `packet-up`, or `uplink_http_method: GET` outside `packet-up`. Both are load-time errors, so this shows at start, not at runtime |
@@ -1080,7 +1080,7 @@ position is read from actions.
   [SagerNet/sing-box#3550](https://github.com/SagerNet/sing-box/issues/3550):
   the API answers `410 This issue was deleted`.
   The fork's [CONSTITUTION](../SPECS/CONSTITUTION.md) and
-  [SPEC 002](../SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/SPEC_v1.md) refer to it as the refusal.
+  [XHTTP client transport spec](../SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/SPEC_v1.md) refer to it as the refusal.
 - Ready implementations were submitted twice, and both were closed without
   review. [PR #3879](https://github.com/SagerNet/sing-box/pull/3879) (kindestone,
   XHTTP + KCP + mieru, 92 files) was closed on 2026-03-09, two minutes after
@@ -1177,7 +1177,7 @@ the string parser is `protocol/vless/lx_encryption.go`.
 > silently drops ordinary VLESS. The transport comes up (WS answers `101`,
 > gRPC sends SETTINGS), and then the peer closes the connection without a
 > single log line. Such nodes do not work in clients built on vanilla
-> sing-box; the fork adds the layer in [SPEC 032](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md).
+> sing-box; the fork adds the layer ([VLESS Encryption client](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md)).
 
 The upstream position is the same as for XHTTP ([§4.8](#48-upstream-refused-xhttp)).
 The request [SagerNet/sing-box#4179](https://github.com/SagerNet/sing-box/issues/4179)
@@ -1438,7 +1438,7 @@ All downstream code lives either in its own files or in seams of upstream
 files marked `// lx`, behind build tags. A build without tags is upstream
 byte for byte. Each `upstream/stable` release is merged within days.
 Hotfixes for upstream bugs have a removal condition (the
-[004-HOTFIXES](../SPECS/FEATURES/004-HOTFIXES/FEATURE.md) registry). Where an
+[hotfixes](../SPECS/FEATURES/004-HOTFIXES/FEATURE.md) registry). Where an
 upstream dependency does not provide what is needed, it is replaced by a fork
 submodule. For this document that is `utls-lx` ([§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset)).
 
@@ -1448,14 +1448,14 @@ submodule. For this document that is `utls-lx` ([§1.2](#12-utls-builds-the-clie
 
 | What | Vanilla sing-box | sing-box-lx | Where |
 |---|---|---|---|
-| **XHTTP** | No transport: only `ws`, `grpc`, `httpupgrade`, `http`, `quic`. A node with `xhttp` does not load | Native `xhttp` transport behind `with_xhttp`: all modes, HTTP version by the Xray rule, `xmux`, padding, session placement | [§4](#4-xhttp), [002](../SPECS/FEATURES/002-XHTTP/FEATURE.md) |
-| **REALITY: hybrid key share** | Strips `X25519MLKEM768` from the ClientHello (a workaround for old uTLS, [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520)). Against Xray ≥ v26.9.8 every node ends up on the cover site | Sends what the preset carries; `AuthKey` from the key the server will choose | [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind), [017](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **REALITY: client version** | An outdated constant; a server with `minClientVer` rejects it | The minimum the server requires | [017](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **REALITY: `key_share`** | No such field | `classical` / `hybrid` per node, for networks that lose a two-segment ClientHello | [§1.3](#13-browsers-send-a-hybrid-key-share), [017](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **REALITY: fragmentation** | `fragment` / `record_fragment` leave REALITY untouched | Apply to REALITY too; protection against a relay that reroutes by SNI is configured by `lx.sniff_guard` | [§1.4](#14-fragmentation-cuts-the-sni-into-chunks), [017](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **uTLS fingerprints** | `metacubex/utls`: hybrid share only in `chrome` | Fork `utls-lx`: adds `firefox` (Firefox 148) and `safari` (Safari 26.3) with the hybrid, and the opt-in `chrome_155` (Chrome 155) | [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset), [017](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **Vision** | Present (`sing-vmess`), only over TLS/REALITY on bare TCP | The same, plus over VLESS `encryption` on any transport | [§3.3](#33-vision-works-over-bare-tcp-or-vless-encryption), [012](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
-| **VLESS `encryption`** | None; the field is rejected as unknown, and nodes with it do not work anywhere in the sing-box ecosystem | The client half of `mlkem768x25519plus`: all wire appearances, `0rtt`/`1rtt`, padding | [§5](#5-vless-encryption-the-post-quantum-layer), [012](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
+| **XHTTP** | No transport: only `ws`, `grpc`, `httpupgrade`, `http`, `quic`. A node with `xhttp` does not load | Native `xhttp` transport behind `with_xhttp`: all modes, HTTP version by the Xray rule, `xmux`, padding, session placement | [§4](#4-xhttp), [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md) |
+| **REALITY: hybrid key share** | Strips `X25519MLKEM768` from the ClientHello (a workaround for old uTLS, [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520)). Against Xray ≥ v26.9.8 every node ends up on the cover site | Sends what the preset carries; `AuthKey` from the key the server will choose | [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
+| **REALITY: client version** | An outdated constant; a server with `minClientVer` rejects it | The minimum the server requires | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
+| **REALITY: `key_share`** | No such field | `classical` / `hybrid` per node, for networks that lose a two-segment ClientHello | [§1.3](#13-browsers-send-a-hybrid-key-share), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
+| **REALITY: fragmentation** | `fragment` / `record_fragment` leave REALITY untouched | Apply to REALITY too; protection against a relay that reroutes by SNI is configured by `lx.sniff_guard` | [§1.4](#14-fragmentation-cuts-the-sni-into-chunks), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
+| **uTLS fingerprints** | `metacubex/utls`: hybrid share only in `chrome` | Fork `utls-lx`: adds `firefox` (Firefox 148) and `safari` (Safari 26.3) with the hybrid, and the opt-in `chrome_155` (Chrome 155) | [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
+| **Vision** | Present (`sing-vmess`), only over TLS/REALITY on bare TCP | The same, plus over VLESS `encryption` on any transport | [§3.3](#33-vision-works-over-bare-tcp-or-vless-encryption), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
+| **VLESS `encryption`** | None; the field is rejected as unknown, and nodes with it do not work anywhere in the sing-box ecosystem | The client half of `mlkem768x25519plus`: all wire appearances, `0rtt`/`1rtt`, padding | [§5](#5-vless-encryption-the-post-quantum-layer), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
 | **VLESS `decryption`** (server) | None | None, intentionally: the fork is client-side | [§5.3](#53-the-layer-sits-between-vless-and-the-transport) |
 | **ML-DSA-65 in REALITY**, `spiderX` | None | None, outside the feature | [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind) |
 | **XHTTP `downloadSettings`** | No transport | No field: the downlink takes the same path as the uplink | [§4.2](#42-uplink-and-downlink-travel-in-different-http-requests) |
@@ -1502,17 +1502,15 @@ submodule. For this document that is `utls-lx` ([§1.2](#12-utls-builds-the-clie
   `encryption`, [§7](lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello) REALITY `key_share`, [§9](lx-config.md#9-clienthello-under-detour--no-default) ClientHello under `detour`, [lx-block.md](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni) `lx.sniff_guard`.
 - **[protocols-transports.md](protocols-transports.md)**: [§1](protocols-transports.md#1-xhttp-transport)
   XHTTP: every field, default and error.
-- Feature specs: [017-REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md),
-  [002-XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md),
-  [012-VLESS_ENCRYPTION](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md).
-- Tasks with a detailed breakdown: [083](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083)
-  (hybrid key share in REALITY),
-  [089](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089) (`key_share`),
-  [032](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md) (encryption
-  layer), [105](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md)
-  (Vision over encryption), [059](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.md)
-  (`xmux`), [104](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)
-  (HTTP version).
+- Feature specs: [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md),
+  [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md),
+  [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md).
+- Tasks with a detailed breakdown: [hybrid key share in REALITY](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083),
+  [`key_share`](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089),
+  [encryption layer](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md),
+  [Vision over encryption](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md),
+  [`xmux`](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.md),
+  [HTTP version](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md).
 - Code: `common/tls/reality_client.go`, `common/tls/utls_client.go`,
   `transport/v2rayxhttp/`, `protocol/vless/encryption/`,
   `protocol/vless/lx_encryption.go`.

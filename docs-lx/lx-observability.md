@@ -24,7 +24,7 @@ The methods the fork adds to `CommandClient`:
   `Payload` = the final outbound or DNS server): connections and queries no rule matched count
   there. A flow decided by the TUN pre-match counts once for the deciding rule, the
   `auto_redirect` queue included; connection tests are not counted
-  ([SPEC 167](../SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)).
+  ([rule match counters](../SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)).
 - **`GetGroups()`** — returns a snapshot of the outbound groups; the group stream pushes the
   same data. A `fastest` group whose UDP node differs from the selected one carries it in
   `SelectedUDP`; otherwise the field is empty. Since lx.51 the list is light: at most 10 nodes
@@ -42,7 +42,7 @@ The methods the fork adds to `CommandClient`:
   [lx-energy.md §12](lx-energy.md#12-a-manual-switch-turns-an-endpoint-off-without-a-config-change)).
   A Tailscale endpoint reports `up` / `down` / `disabled`, and `failed` when its start failed
   and the box runs without it; its status then has `BackendState` `Failed` with the error in
-  `Health` ([SPEC 175](../SPECS/TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md)).
+  `Health` ([Tailscale state recovery](../SPECS/TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md)).
 - **`GetPool(groupTag)`** — returns a `urltest` group's current `balancer` rotation pool,
   slot by slot ([lx-urltest.md](lx-urltest.md)). Per slot it also returns
   `Quarantined`, `Connections` and `ConfirmedFailures`.
@@ -58,7 +58,7 @@ The methods the fork adds to `CommandClient`:
 - **`GetEffectiveConfig()`** — returns the config after the lx pre-pass, in the same canonical
   form as `GetRunningConfig`: chain hops (type `chain-hop`) added, `detour` of the nodes on chain
   positions rewritten, MTU aligned, `lx.detour` written out expanded
-  ([SPEC 165](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)). Same `Content()` object.
+  ([chain as a `detour` rewrite](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)). Same `Content()` object.
 - **`GetOutboundConfig(tag)`** — returns one outbound, endpoint, group or chain hop as a JSON
   object `{tag, original, effective, changes}`: `original` as in `GetRunningConfig`, `effective`
   as in `GetEffectiveConfig`. Each change is `{field, from, to, by}`: `field` is a dotted path
@@ -107,6 +107,24 @@ with every list cut to `listLimit` (a cut list gets a `<key>_total` beside it), 
 The connection stream is extended too: a tracked `Connection` carries a separate
 **`detourList`** field, the transport-detour tail of the final outbound. It is exposed
 separately from the proxy `chain`, because the `chain` omits the detour.
+
+One upstream method measures differently: **`StartNetworkQualityTest`** with an empty outbound
+tag follows the routing rules. Upstream sends such a test through `route.final`; here every
+connection of the test enters the router as an ordinary one, and rules, sniffing, groups and
+`detour` decide for it. With a tag the test goes through that node, as in upstream. A test by
+rules has its own conditions:
+
+- one runs at a time; a second one, or a test while every connection-test slot is taken, ends
+  with the error `busy`;
+- `http3` returns an error that asks for a node tag;
+- a refusal by the router (a `reject` rule, a missing outbound) arrives as the error of the test;
+  a core without a router answers `Unavailable`, and the test does not fall back to `route.final`;
+- the connections show in the connection stream with the inbound type `lx-nq-test`; their traffic
+  counts towards the nodes, the rule counters of `GetRules` do not count them.
+
+On a NanoPi, speed and idle latency by rules matched a test with a tag within 3.4 %;
+responsiveness (RPM) by rules came out 21–38 % lower, because the node setup falls into the TLS
+time. RPM by rules and RPM with a tag are not compared with each other.
 
 The methods appear in a build with the tag:
 

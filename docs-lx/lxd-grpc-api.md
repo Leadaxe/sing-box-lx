@@ -520,5 +520,5 @@ A working client of this shape lives in the launcher:
 - [`daemon/started_service.go`](../daemon/started_service.go) — delta construction:
   `SubscribeConnections`, `applyConnectionEvent`, `buildTrafficUpdates`
 - [lxd-daemon.md](lxd-daemon.md) — transport, mTLS, admin REST
-- [SPEC 065](../SPECS/TASKS/065-LXD_OBSERVABILITY_PLANE/SPEC.md) — profiling the
+- [lxd observability plane](../SPECS/TASKS/065-LXD_OBSERVABILITY_PLANE/SPEC.md) — profiling the
   daemon process itself (REST, not gRPC)

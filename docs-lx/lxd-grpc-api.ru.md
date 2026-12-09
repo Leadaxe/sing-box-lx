@@ -519,5 +519,5 @@ proto-дополнения: апстримные клиенты их игнор�
 - [`daemon/started_service.go`](../daemon/started_service.go) — построение дельт:
   `SubscribeConnections`, `applyConnectionEvent`, `buildTrafficUpdates`
 - [lxd-daemon.ru.md](lxd-daemon.ru.md) — транспорт, mTLS, admin REST
-- [SPEC 065](../SPECS/TASKS/065-LXD_OBSERVABILITY_PLANE/SPEC.md) — профилирование
+- [наблюдаемость lxd](../SPECS/TASKS/065-LXD_OBSERVABILITY_PLANE/SPEC.md) — профилирование
   самого процесса демона (REST, не gRPC)

@@ -126,7 +126,7 @@ adb shell "su -c 'cat /data/data/com.nb4a.plus/databases/sager_net.db'" > sager.
 4. **Заимствуя код — проверять лицензию и отмечать происхождение**
    в заголовке файла (см. `protocol/vless/encryption/`).
 
-Разборы, где это сработало: [SPEC 043](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md)
+Разборы, где это сработало: [префикс пути XHTTP `stream-one`](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md)
 (нормализация пути найдена сверкой с обоими соседями),
-[SPEC 032](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md)
+[клиент VLESS Encryption](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md)
 (причина найдена в дампе чужой базы, решение — порт оттуда же).

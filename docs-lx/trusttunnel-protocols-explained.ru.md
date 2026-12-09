@@ -32,7 +32,7 @@ Basic-авторизацией на каждое TCP-соединение и о�
 собраны в справочнике
 [protocols-transports §6](protocols-transports.ru.md#6-trusttunnel-outbound-и-inbound),
 там же таблицы перевода ключей. Текущее состояние области описано в спеке
-фичи [018-TRUSTTUNNEL](../SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.ru.md).
+фичи [TrustTunnel](../SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.ru.md).
 
 Для кого: пользователь, у которого есть узел TrustTunnel или ссылка `tt://`,
 и оператор, который решает, поднять ли сервер на официальном endpoint или
@@ -612,7 +612,7 @@ NaïveProxy: тот же `CONNECT` поверх HTTP/2 или HTTP/3 с Basic-а
 Последняя строка про `sing-trusttunnel`: её `Dial` возвращается, когда
 соединение с сервером получено, ещё до ответа на `CONNECT`. Отказ 407 или
 502 всплывает на первом чтении, и группа не видит, что узел отказал
-([SPEC 133 §7 Q1](../SPECS/TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.ru.md)).
+([спека TrustTunnel outbound, §7 Q1](../SPECS/TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.ru.md)).
 
 ## 4.4 Узел молчит в простое, а группы видят отказ сразу
 
@@ -1005,11 +1005,9 @@ TCP и UDP одного узла резолвят домены в разных �
 - **[xray-protocols-explained.ru.md](xray-protocols-explained.ru.md)** и
   **[amneziawg-explained.ru.md](amneziawg-explained.ru.md)** — тот же
   формат для протоколов Xray и для AmneziaWG.
-- Спека фичи: [018-TRUSTTUNNEL](../SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.ru.md);
-  задачи: [133](../SPECS/TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.ru.md) (outbound
-  и клиентская половина ядра),
-  [134](../SPECS/TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.ru.md) (inbound и
-  серверная половина).
+- Спека фичи: [TrustTunnel](../SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.ru.md);
+  задачи: [outbound и клиентская половина ядра](../SPECS/TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.ru.md),
+  [inbound и серверная половина](../SPECS/TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.ru.md).
 - Стенд: [lx-test/trusttunnel/](../lx-test/trusttunnel/README.md).
 - Официальные репозитории:
   [TrustTunnel/TrustTunnel](https://github.com/TrustTunnel/TrustTunnel)

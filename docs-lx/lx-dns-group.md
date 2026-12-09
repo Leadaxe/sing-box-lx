@@ -47,6 +47,13 @@ removed: a config with them fails to load.
 A failure is a transport error, a timeout or `SERVFAIL`. `NXDOMAIN` and an empty answer are
 normal answers.
 
+> 🔀 A query over plain UDP that gets no answer is sent again after 1 s, then after 2 s and 4 s
+> more; the first answer wins. In upstream the query goes once, and a lost datagram costs the
+> whole timeout. A server that is down fails at the same moment as in upstream. This holds for
+> every server over plain UDP, in a group or alone: the `udp` type, `local`, `dhcp`, `resolved`
+> and the DNS of Tailscale, OpenVPN and OpenConnect. `tcp`, `tls`, `https`, `h3` and `quic`
+> servers send a query once: their transport resends lost packets itself.
+
 The group remembers servers' errors and wins, each record for its own time. An error is
 remembered for `error_ttl` and erases that server's wins. A win is remembered for `win_ttl`; only
 the server that answered first, when the query went to several at once, gets it, and any success
