@@ -382,11 +382,12 @@ func lxdServiceBody(cmd *cobra.Command) (lxd.ServiceBody, error) {
 	// The start checks run inside the body, after the service reported
 	// Running: a start error a restart cannot fix waits there, checked again
 	// every minute, up to an hour (SPEC 183 §4.9), and the SCM's Stop ends
-	// the waiting. The log is taken over as soon as daemon.json is read, so
-	// the refusal lands in lxd.log.
+	// the waiting. The log is taken over as soon as daemon.json is read, the
+	// service's default log file before that, so a refusal lands in lxd.log.
 	return func(ctx context.Context) error {
 		var (
 			release       func()
+			fromConfig    bool
 			pinned        bool
 			daemonOptions lxd.Options
 		)
@@ -395,22 +396,34 @@ func lxdServiceBody(cmd *cobra.Command) (lxd.ServiceBody, error) {
 				release()
 			}
 		}()
+		// A refusal before daemon.json is read goes to the service's default
+		// log file, not nowhere: the service shows Running while it waits.
+		defaultLog := func(err error) error {
+			if release == nil && !fromConfig {
+				release = lxd.TakeOverLog(lxd.Options{StateDir: absPathOr(lxdStateDir), LogFile: lxd.ServiceDefaultLogFile()})
+			}
+			return err
+		}
 		err := lxd.WaitStart(ctx, func() error {
+			if err := lxd.CheckServiceExecutable(lxdAllowUnsafe, true); err != nil {
+				return defaultLog(err)
+			}
+			if err := lxd.CheckStateDir(absPathOr(lxdStateDir)); err != nil {
+				return defaultLog(err)
+			}
 			options, err := lxdDaemonOptions(cmd)
 			if err != nil {
-				return err
+				return defaultLog(err)
 			}
 			options = absDaemonPaths(options)
-			if release == nil {
+			if !fromConfig {
+				if release != nil {
+					release()
+				}
 				release = lxd.TakeOverLog(options)
+				fromConfig = true
 			}
 			options.LogTakenOver = true
-			if err = lxd.CheckServiceExecutable(lxdAllowUnsafe, true); err != nil {
-				return err
-			}
-			if err = lxd.CheckStateDir(options.StateDir); err != nil {
-				return err
-			}
 			if pinCronetLibrary != nil && !pinned {
 				pinCronetLibrary()
 				pinned = true

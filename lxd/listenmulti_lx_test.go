@@ -169,3 +169,36 @@ func TestRunFailsWhenOneAddressIsTaken(t *testing.T) {
 	}
 	_ = retry.Close()
 }
+
+// A stop while Run waits for a held port (SPEC 183 §4.10) ends Run at once,
+// without an error and without a panic.
+func TestRunStopWhileWaitingForAddress(t *testing.T) {
+	savedInterval, savedLimit := listenRetryInterval, listenRetryLimit
+	listenRetryInterval, listenRetryLimit = 10*time.Millisecond, time.Hour
+	t.Cleanup(func() { listenRetryInterval, listenRetryLimit = savedInterval, savedLimit })
+	t.Chdir(t.TempDir())
+	holder, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Close()
+	port := holder.Addr().(*net.TCPAddr).Port
+	ctx, cancel := context.WithCancel(include.Context(context.Background()))
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, Options{
+			Listen:   ListenConfig{Address: []string{"127.0.0.1"}, Port: uint16(port)},
+			StateDir: t.TempDir(),
+		})
+	}()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	select {
+	case err = <-done:
+		if err != nil {
+			t.Fatalf("a stop while waiting: %v, want nil", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return on a stop while waiting for the address")
+	}
+}

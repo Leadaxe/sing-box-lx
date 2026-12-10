@@ -280,7 +280,7 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 
 - A folder of another user in `daemon.json` or in `log.output` no longer refuses the start or gets root's writes: its function is off, with a `WARN` and an entry in `/admin/info.path_problems`.
 - A config whose `log.output` points into such a folder logs into the daemon's log: on OpenWrt into `logread`.
-- Nothing changes for the service defaults (§2.5). It does change for an existing installation whose state directory lies in another user's folder (`sudo sing-box lxd` from a home folder) or on a disk mounted writable for everyone: the daemon does not start (§4.8) and waits for the fix (§4.9). `lxd update` to lx.53 on such a machine sees the service not answering and rolls back to the old binary ([129](../129-LXD_UPDATE/SPEC.md)), which starts as before (§7; §10, answer 5).
+- Nothing changes for the service defaults (§2.5). It does change for an existing installation whose state directory lies in another user's folder (`sudo sing-box lxd` from a home folder) or on a disk mounted writable for everyone: the daemon does not start (§4.8) and waits for the fix (§4.9). `lxd update` to lx.53 on such a machine does not roll back: the service process is up, the control channel does not answer, and an unanswered status probe is not a reason for a rollback ([129](../129-LXD_UPDATE/SPEC.md), `waitForCore` in `lxd/update.go`); the update stands, and the daemon waits for the folder to be fixed (§7; §10, answer 5).
 - Under a service manager a start error that persists and a control address that does not exist yet keep the process waiting up to an hour instead of exiting (§4.9, §4.10); procd and systemd stop the service after 10 quick exits within 10 minutes (§4.11).
 - How it reaches users: release lx.53, together with [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) and [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md); no released version has the configurable folders yet.
 
@@ -338,7 +338,7 @@ AI PM answered the questions of the draft on 2026-12-11, each as recommended ([H
 2. **The daemon's log on macOS and Windows** (§4.2): a failing `daemon.log.file` falls back to the default log file in the daemon's folder, taken over and rotated.
 3. **The reading routes of resources** (§4.4): reading is off too, with upload and deletion.
 4. **The state directory** (§4.8): first out of scope; the owner (2026-12-11) moved it into this task: «да сразу в проверке папок делать не плодить задачи». It is the only refusal of the start.
-5. **Existing installations** in another user's folder or on a world-writable disk (§2.5, §6): accepted; the `WARN` names the fix, and the rollback of `lxd update` keeps the machine working.
+5. **Existing installations** in another user's folder or on a world-writable disk (§2.5, §6): accepted; the `WARN` names the fix, and the rollback of `lxd update` keeps the machine working when `core.dir` fails. An untrusted state directory (§4.8, added later) is not rolled back: the daemon waits without a control channel (§6).
 6. **The other refusals of 180 for `core.dir`** (§4.6): overlaps stay a refusal of the start; a file in its place, a folder that cannot be created and a failed `Chdir` become "the core does not start".
 7. **Deletion on request and node folders in an untrusted zone** (§4.3): `503` to `DELETE` by name or tag; the daemon does not create the nodes' folders there.
 8. **One walk shared with [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md)** (§2.2, §9): whichever task is coded first writes the helper, the second uses it.

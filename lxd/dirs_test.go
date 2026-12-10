@@ -175,6 +175,21 @@ func TestDaemonDirsTaildropOff(t *testing.T) {
 				}
 				return
 			}
+			if runtime.GOOS != "windows" {
+				// A daemon of another user walks by SPEC 183 §2.1 (SPEC
+				// 181 §6): its own link is followed, a file fails.
+				if strings.Contains(test.name, "symlink") {
+					if options.taildrop.off != "" {
+						t.Fatalf("the daemon's own link: %q", options.taildrop.off)
+					}
+					return
+				}
+				want := "lxd: tailscale.taildrop_dir " + taildrop + ": " + target + " is not a directory; Taildrop is off on the nodes without taildrop_directory. Fix " + target + " or set another tailscale.taildrop_dir"
+				if len(options.StartWarnings) != 1 || options.StartWarnings[0] != want || options.taildrop.off != want {
+					t.Fatalf("%q\nwant %q", options.StartWarnings, want)
+				}
+				return
+			}
 			want := "lxd: tailscale.taildrop_dir " + taildrop + ": " + problem + "; Taildrop is off on the nodes without taildrop_directory. Remove " + target + " or set another tailscale.taildrop_dir"
 			if options.TaildropDir != taildrop || len(options.StartWarnings) != 1 || options.StartWarnings[0] != want || options.taildrop.off != want {
 				t.Fatalf("%q %q\nwant %q", options.TaildropDir, options.StartWarnings, want)

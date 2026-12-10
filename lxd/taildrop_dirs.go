@@ -12,6 +12,7 @@ package lxd
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"time"
 )
@@ -59,8 +60,16 @@ func prepareTaildropRoot(stateDir string, directories []daemonDirectory, path st
 	if text := taildropDirOverlap(stateDir, directories, path); text != "" {
 		return turnOff(text)
 	}
+	if !owner.active && runtime.GOOS != "windows" {
+		// A daemon of another user: the folder and the chain above by the
+		// rule of SPEC 183 §2.1 (SPEC 181 §6), made by the same walk.
+		if _, problem := makeTrustedDir(path, daemonTrustRule(), 0o700, -1, -1); problem != nil {
+			return turnOff("lxd: " + taildropDirKey + " " + path + ": " + problem.text + "; " + taildropOffTail + ". " + problem.advice("set another "+taildropDirKey))
+		}
+		return root
+	}
 	if !owner.active {
-		// Not root, or Windows: the check of SPEC 180 §3.2 step 5.
+		// Windows: the check of SPEC 180 §3.2 step 5.
 		if problem := prepareTaildropDir(path); problem != "" {
 			return turnOff("lxd: " + taildropDirKey + " " + path + ": " + problem + "; " + taildropOffTail + ". Remove " + problemPath(problem) + " or set another " + taildropDirKey)
 		}

@@ -321,35 +321,38 @@ func Run(ctx context.Context, options Options) error {
 	osSignals := make(chan os.Signal, 4)
 	signal.Notify(osSignals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(osSignals)
+	// Only the watcher closes listenStop; it says whether a stop came, so a
+	// SIGTERM that lands while the bind succeeds is not lost.
 	listenStop := make(chan struct{})
-	listenDone := make(chan struct{})
+	listenFinished := make(chan struct{})
+	listenStopped := make(chan bool, 1)
 	go func() {
-		defer close(listenDone)
 		for {
 			select {
-			case <-listenStop:
+			case <-listenFinished:
+				listenStopped <- false
 				return
 			case <-ctx.Done():
 				close(listenStop)
+				listenStopped <- true
 				return
 			case received := <-osSignals:
 				if received != syscall.SIGHUP {
 					close(listenStop)
+					listenStopped <- true
 					return
 				}
 			}
 		}
 	}()
 	rawListeners, listenErr := listenWaiting(options.Listen.Addresses(), !stdoutIsTerminal(), listenStop)
-	select {
-	case <-listenDone:
-	default:
-		close(listenStop)
-		<-listenDone
-	}
-	if errors.Is(listenErr, ErrStartStopped) {
+	close(listenFinished)
+	if <-listenStopped || errors.Is(listenErr, ErrStartStopped) {
+		for _, listener := range rawListeners {
+			_ = listener.Close()
+		}
 		startedService.Close()
-		log.Info("lxd: stopped while waiting for the control address")
+		log.Info("lxd: stopped before the control channel came up")
 		return nil
 	}
 	if listenErr != nil {
