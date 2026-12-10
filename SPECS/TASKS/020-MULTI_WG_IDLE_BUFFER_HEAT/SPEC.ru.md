@@ -329,7 +329,7 @@ AWG-detour-guard ([awg-detour-guard-must-be-at-start]) гасит `device.Down()
 
 Изменённые:
 - [`route/reference.go`](../../../route/reference.go) — три строки шва в `update()`.
-- [`option/route.go`](../../../option/route.go) — `LXIdleSuspend`, `LXIdleSuspendReachable`.
+- [`option/lx.go`](../../../option/lx.go) — `LXWGIdleOptions` (`Suspend`, `SuspendReachable`, `Teardown`; перенесены из `option/route.go` задачей [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md)).
 - [`route/router.go`](../../../route/router.go) — состояние тика (+pause-callback), `endpoint adapter.EndpointManager` (из ctx), PostStart→`startIdleSuspend()`, стоп в Close.
 - [`box.go`](../../../box.go) — регистрация Router как `ReachabilityReporter`.
 - [`cmd/internal/build_libbox/main.go`](../../../cmd/internal/build_libbox/main.go) — тег в `sharedTags` (mobile).

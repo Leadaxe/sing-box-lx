@@ -2,6 +2,8 @@
 
 > 🌐 English version: **[CONFIG.md](CONFIG.md)**.
 
+> **Устарело.** Справочник описывает первую версию конфига. С тех пор версия HTTP переехала из `network` в `vhttp`, а `sni` и `skip_cert_verify` — в блок `tls` ([задача 062](../062-MASQUE_CONFIG_SCHEMA/SPEC.ru.md)). Действующий справочник — [lx-config.ru.md](../../../docs-lx/lx-config.ru.md#4-masque-outbound--cloudflare-warp).
+
 Полный шаблон и таблица всех параметров MASQUE-outbound (`type: masque`).
 Сверено с кодом на ветке `lx-spec021-masque` (`option/masque_lx.go`, `protocol/masque/outbound.go`,
 `transport/masque/profile.go`). Формат — sing-box JSON (НЕ Clash YAML).
@@ -64,7 +66,7 @@
   "ipv6": "2606:4700:110:...:c7a6"
 }
 ```
-(profile=cloudflare, network=h3, sni=`consumer-masque.cloudflareclient.com`, uri=`https://cloudflareaccess.com`,
+(profile=cloudflare, network=h3, sni=`www.cloudflare.com`, uri=`https://cloudflareaccess.com`,
 mtu=1280, idle_timeout=выкл, keep_alive_period=30s, network_list=tcp+udp — всё по умолчанию.)
 
 > ⚠️ Нужен блок верхнего уровня `"dns"` (например `{"servers":[{"type":"udp","server":"1.1.1.1"}]}`):
@@ -130,7 +132,7 @@ mtu=1280, idle_timeout=выкл, keep_alive_period=30s, network_list=tcp+udp —
 |---|---|---|
 | `:protocol` (h3) / cf-connect-proto (h2) | `cf-connect-ip` | `connect-ip` |
 | Extended CONNECT settings | игнорировать отсутствие (WARP их не шлёт) | требовать |
-| дефолт `sni` | `consumer-masque.cloudflareclient.com` | = `server` |
+| дефолт `sni` | `www.cloudflare.com` | = `server` |
 | дефолт `uri` | `https://cloudflareaccess.com` | нет (обязателен) |
 | TLS-проверка | pinning на `public_key` (ECDSA) | обычная цепочка по `sni` |
 | `private_key`/`public_key` | обязательны | опциональны |

@@ -329,7 +329,7 @@ New (lx-owned):
 
 Changed:
 - [`route/reference.go`](../../../route/reference.go) — three seam lines in `update()`.
-- [`option/route.go`](../../../option/route.go) — `LXIdleSuspend`, `LXIdleSuspendReachable`.
+- [`option/lx.go`](../../../option/lx.go) — `LXWGIdleOptions` (`Suspend`, `SuspendReachable`, `Teardown`; moved from `option/route.go` by [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)).
 - [`route/router.go`](../../../route/router.go) — the tick state (+pause callback), `endpoint adapter.EndpointManager` (from ctx), PostStart→`startIdleSuspend()`, stop in Close.
 - [`box.go`](../../../box.go) — registration of the Router as `ReachabilityReporter`.
 - [`cmd/internal/build_libbox/main.go`](../../../cmd/internal/build_libbox/main.go) — the tag in `sharedTags` (mobile).

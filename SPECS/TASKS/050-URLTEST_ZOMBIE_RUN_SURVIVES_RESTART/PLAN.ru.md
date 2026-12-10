@@ -2,6 +2,8 @@
 
 > 🌐 English version: **[PLAN.md](PLAN.md)**.
 
+> **Устарело.** Guard `watchDialContext` (уровень 2a ниже) убран задачей [077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.ru.md); актуальный дизайн — в [SPEC.ru.md](SPEC.ru.md), требование R2.
+
 ## Порядок фиксов задан зависимостью, а не удобством
 
 `batch.Wait()` — это чистый `wg.Wait()`

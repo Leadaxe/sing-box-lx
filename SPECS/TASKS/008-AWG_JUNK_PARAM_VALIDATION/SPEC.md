@@ -49,7 +49,8 @@ for i := 0; i < jc; i++ {
 
 Real awg2 exports set the triple **always together** (test configs:
 `jc=4 jmin=40 jmax=70`; `jc=5 jmin=10 jmax=50`), so a consistency rule
-does not break working configs.
+would not break working configs. It was considered and not adopted: only the narrow
+`jmin <= jmax` check is made (§3.1).
 
 ## 2. Goal
 

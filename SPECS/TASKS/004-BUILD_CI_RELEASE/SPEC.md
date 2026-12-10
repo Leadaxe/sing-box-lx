@@ -13,9 +13,8 @@ Build a reproducible build/CI/release pipeline for `sing-box-lx`: cross-platform
 
 > **Release procedure → [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.md).**
 > The main rule: **before any tag, check upstream drift and usually merge it, and only
-> then cut a release/prerelease.** On the `lx-1.14` branch the auto-rebase onto a stable tag (below) is replaced
-> by a manual `git merge upstream/testing` — while upstream is on `v1.14.*-alpha` there is no stable tag, and the
-> rc line `vX-lx.1-rc.N` is itself the delivery format.
+> then cut a release/prerelease.** On the `lx` branch the auto-rebase onto a stable tag (below) is replaced
+> by a manual `git merge upstream/stable` (not a rebase; drift is measured only against `upstream/stable`).
 
 ---
 
@@ -27,9 +26,9 @@ The real cost of a downstream is not the initial development but N rebases a yea
 
 ### 2.1 Build
 - **Desktop binary `sing-box`** (drop-in for the launcher): target `make -f Makefile.lx lx-build`, output `sing-box`.
-- **The `LX_TAGS` set** — the upstream feature set (`release/DEFAULT_BUILD_TAGS`) **minus tags irrelevant to a client**: `with_ccm`/`with_ocm` (proxies for Claude Code / OpenAI Codex — server-side AI services), `with_acme` (server-side TLS certificate issuance). Result = `gvisor/quic/dhcp/wireguard/utls/clash_api/naive_outbound + badlinkname/tfogo_checklinkname0` **+ `with_purego`** (CGO-free cross-build of `with_naive_outbound` via prebuilt cronet; the library is loaded at runtime → the archive must carry it, see §2.4) **+ `with_xhttp,with_awg`** **+ `with_tailscale`** (since 2026-09-04, owner's decision: the tailscale endpoint/DNS transport/DERP in desktop **and** router binaries; pure Go, builds with `CGO_ENABLED=0` on all targets including mips/mipsle softfloat; the cost is size only, ~+13 MB darwin / ~+16 MB mips; it is still NOT in the AAR — `lx:no-tailscale` in `build_libbox`). `Makefile.lx` is the single source of truth (`make -f Makefile.lx lx-print-tags`).
+- **The `LX_TAGS` set** — the upstream feature set (`release/DEFAULT_BUILD_TAGS`) **minus tags irrelevant to a client**: `with_ccm`/`with_ocm` (proxies for Claude Code / OpenAI Codex — server-side AI services), `with_acme` (server-side TLS certificate issuance). Result = `gvisor/quic/dhcp/wireguard/utls/clash_api/naive_outbound + badlinkname/tfogo_checklinkname0` **+ `with_purego`** (CGO-free cross-build of `with_naive_outbound` via prebuilt cronet; the library is loaded at runtime → the archive must carry it, see §2.4) **+ `with_xhttp,with_awg`** **+ `with_tailscale`** (since 2026-09-04, owner's decision: the tailscale endpoint/DNS transport/DERP in desktop **and** router binaries; pure Go, builds with `CGO_ENABLED=0` on all targets including mips/mipsle softfloat; the cost is size only, ~+13 MB darwin / ~+16 MB mips; it is in the AAR too since lx.38 — `lx:tailscale` in `build_libbox`, see the `libbox.aar` bullet below). `Makefile.lx` is the single source of truth (`make -f Makefile.lx lx-print-tags`).
 - **`LX_LDFLAGS` must contain `-checklinkname=0`** — otherwise `badlinkname`/`tfogo_checklinkname0` break the link (`common/badtls` uses `go:linkname` into `crypto/tls`, which Go 1.24 blocks). It mirrors upstream `build_libbox`.
-- **Android `libbox.aar`**: `make lib_install && make lib_android` (gomobile, NDK r28 + OpenJDK 17). `with_xhttp`/`with_awg` are wired into `cmd/internal/build_libbox` (`lx:` block) → included in `libbox.aar` (SDK 23) and `libbox-legacy.aar` (SDK 21). The AAR tag set = upstream mobile set, **including `with_tailscale` + `ts_omit_*`** (since lx.38, D-103 of the LxBox contract; before that the tag was removed as the heaviest library in the APK; the edit is wrapped in `// lx:no-tailscale`) + our two features (NDK/CGO build, `with_purego` not needed).
+- **Android `libbox.aar`**: `make lib_install && make lib_android` (gomobile, NDK r28 + OpenJDK 17). `with_xhttp`/`with_awg` are wired into `cmd/internal/build_libbox` (`lx:` block) → included in `libbox.aar` (SDK 23) and `libbox-legacy.aar` (SDK 21). The AAR tag set = upstream mobile set, **including `with_tailscale` + `ts_omit_*`** (since lx.38, D-103 of the LxBox contract; before that the tag was removed as the heaviest library in the APK; the edit is wrapped in `// lx:begin tailscale`) + our two features (NDK/CGO build, `with_purego` not needed).
 - Version `vX.Y.Z-lx.N` via ldflags (from 001); for the AAR — via `git describe` inside `build_libbox`.
 
 ### 2.2 CI matrix

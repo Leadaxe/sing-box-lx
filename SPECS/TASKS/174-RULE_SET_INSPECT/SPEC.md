@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — a libbox export: a summary and a trimmed tree of a rule set for viewing in the client |
-| Status | I (implemented) — the scope and contract were approved by the AI PM on the owner's instruction, 2026-12-03; in `lx`, awaiting the lx.47 release. The tests of `common/srs` and `experimental/libbox` are green; the comparison with `Dump()` and the heap measurement on five real sets were done locally on macOS arm64. Not called on Android or from L×Box |
+| Status | I (implemented) — the scope and contract were approved by the AI PM on the owner's instruction, 2026-12-03; in `lx`, shipped in v1.14.7-lx.47. The tests of `common/srs` and `experimental/libbox` are green; the comparison with `Dump()` and the heap measurement on five real sets were done locally on macOS arm64. Not called on Android or from L×Box |
 | Branch | `lx` |
 | Build tag | none: new lx files in `common/srs` and `experimental/libbox`, upstream files do not change |
 | Source | L×Box: a button to view a set in the rule editor; request of 2026-12-03 |

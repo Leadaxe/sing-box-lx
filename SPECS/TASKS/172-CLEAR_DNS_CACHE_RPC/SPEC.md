@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — clearing the core's DNS cache with a gRPC call, without the Clash API |
-| Status | I (implemented) — approved 2026-12-02 (owner, the scope through the AI PM); in `lx`, awaiting release. The tests of the `daemon` and `libbox` packages are green with the tag and without it (the stub test without the tag is not run by lx-ci, it was run locally); the CLI was checked against a local daemon. Not run in the launcher and L×Box |
+| Status | I (implemented) — approved 2026-12-02 (owner, the scope through the AI PM); in `lx`, shipped in v1.14.7-lx.45. The tests of the `daemon` and `libbox` packages are green with the tag and without it (the stub test without the tag is not run by lx-ci, it was run locally); the CLI was checked against a local daemon. Not run in the launcher and L×Box |
 | Branch | `lx` |
 | Build tag | `with_lx_command`; without the tag the call answers `Unimplemented` |
 | Source | [singbox-launcher#158](https://github.com/Leadaxe/singbox-launcher/issues/158), request of 2026-12-02 |

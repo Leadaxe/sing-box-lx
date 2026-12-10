@@ -2,6 +2,8 @@
 
 > 🌐 English version: **[TASKS.md](TASKS.md)**.
 
+> **Устарело.** `with_tailscale` входит в `LX_TAGS` с 2026-09-04 (lx.31) и в Android AAR с lx.38; списки ниже, где он исключён, описывают первую итерацию. Актуальное состояние — [SPEC.ru.md](SPEC.ru.md) §2.1.
+
 ## Сборка (desktop)
 - [x] `Makefile.lx`: `lx-build` (output `sing-box`), `LX_TAGS`, `LX_LDFLAGS`, версия `-lx.N`
 - [x] `LX_TAGS` → клиентский feature-set (`DEFAULT_BUILD_TAGS` минус tailscale/ccm/ocm/acme) + `with_purego` + `with_xhttp,with_awg`

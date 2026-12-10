@@ -2,6 +2,8 @@
 
 > 🌐 English version: **[PLAN.md](PLAN.md)**.
 
+> **Устарело.** `with_tailscale` входит в desktop-`LX_TAGS` с 2026-09-04 (lx.31), поэтому «минус `tailscale`» ниже уже неверно. Актуальное состояние — [SPEC.ru.md](SPEC.ru.md) §2.1.
+
 ## 1. Файлы
 
 | Файл | Тип | Изменения |

@@ -2,6 +2,8 @@
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
+> **Superseded.** The `watchDialContext` guard (level 2a below) was removed by [task 077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.md); the current design is in [SPEC.md](SPEC.md), requirement R2.
+
 ## The order of fixes is set by dependency, not by convenience
 
 `batch.Wait()` is a plain `wg.Wait()`
