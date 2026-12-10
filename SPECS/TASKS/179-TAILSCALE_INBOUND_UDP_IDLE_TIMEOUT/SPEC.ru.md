@@ -135,6 +135,21 @@ endpoint'а через настоящий исходящий `direct` на UDP-�
   10,03 с. На 1.15 не проверено: UDP-потоки, которые правило маршрута уводит в
   outbound — порт общего стека (вердикт `ActionFlow` в `JudgeFlow`), через
   `NewPacketConnectionEx` не проходят.
+- У входящего `tailcat` линии 1.15 (на линии 1.14 tailcat нет) был тот же
+  дефект: его серверный узел работает на том же netstack, обработчик — сам
+  входящий, и `TailcatInbound.NewPacketConnectionEx` отдавал поток
+  маршрутизатору без срока на соединении и без `metadata.UDPTimeout`, так что
+  поток неизвестного протокола жил до остановки ядра. Опции `udp_timeout` у
+  входящего нет; его `NewPacketConnectionEx` теперь оборачивает соединение так
+  же, со сроком ядра по умолчанию, 5 минут (`C.UDPTimeout`), до NAT-обёртки
+  потока на собственный адрес сервера. Тест стенда
+  `tailcat_inbound_udp_timeout_lx_test.go`: ядро с входящим tailcat, у
+  которого DERP-сервер — закрытый порт на loopback, UDP-пакет с адреса
+  клиента вброшен в его netstack, срок укорочен до 1 с через тестовый шов. До
+  правки случай тишины упал (сессия открыта и через 4 с), случай с трафиком
+  упал на оставленной им сессии; после правки сессия без трафика закрывается
+  через 1,05 с после проверки, сессия с трафиком к клиенту — через 1,31 с
+  после последнего пакета.
 
 ## 6. Файлы
 
@@ -143,4 +158,8 @@ endpoint'а через настоящий исходящий `direct` на UDP-�
 - `protocol/tailscale/inbound_udp_timeout_lx_test.go` — тесты стенда (новый)
 - На линии 1.15: `inbound_udp_timeout_lx.go` — `udpTimeoutLx`,
   `withUDPTimeoutLx`; `endpoint.go` — три строки `// lx: SPEC 179` (поле, его
-  значение в `NewEndpoint`, вызов в `NewPacketConnectionEx`)
+  значение в `NewEndpoint`, вызов в `NewPacketConnectionEx`);
+  `tailcat_inbound_udp_timeout_lx.go` — `withTailcatUDPTimeoutLx`;
+  `tailcat_inbound.go` — одна строка `// lx: SPEC 179` в
+  `NewPacketConnectionEx`; `tailcat_inbound_udp_timeout_lx_test.go` и
+  тестовый шов `tailcat_export_lx_test.go`

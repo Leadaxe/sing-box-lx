@@ -134,6 +134,22 @@ stays bounded over a day, and goes down after the clients go quiet.
   checked on 1.15: UDP flows that a route rule sends to an outbound that is
   a port of the shared stack (the `ActionFlow` verdict of `JudgeFlow`) do not
   pass through `NewPacketConnectionEx`.
+- The `tailcat` inbound of the 1.15 line (there is no tailcat on the 1.14
+  line) had the same defect: its server node runs the same netstack with
+  the inbound as its handler, and `TailcatInbound.NewPacketConnectionEx`
+  routed the flow with neither a timeout on the connection nor
+  `metadata.UDPTimeout`, so a flow of an unknown protocol stayed open until
+  the box closed. The inbound has no `udp_timeout` option; its
+  `NewPacketConnectionEx` now wraps the connection the same way with the
+  default of the core, 5 minutes (`C.UDPTimeout`), before the NAT wrapper of
+  a flow to the server's own address. Stand test
+  `tailcat_inbound_udp_timeout_lx_test.go`: a box with a tailcat inbound
+  whose DERP server is a closed port on loopback, a UDP packet from a client
+  address injected into its netstack, the timeout shortened to 1 s through a
+  test seam. Before the fix the idle case failed (one session still open
+  after 4 s) and the traffic case failed on the session it left; after the
+  fix the idle session closes 1.05 s after the check, the session with
+  traffic to the client 1.31 s after the last packet.
 
 ## 6. Files
 
@@ -142,4 +158,8 @@ stays bounded over a day, and goes down after the clients go quiet.
 - `protocol/tailscale/inbound_udp_timeout_lx_test.go` — stand tests (new)
 - On the 1.15 line: `inbound_udp_timeout_lx.go` — `udpTimeoutLx`,
   `withUDPTimeoutLx`; `endpoint.go` — three `// lx: SPEC 179` lines (the
-  field, its value in `NewEndpoint`, the call in `NewPacketConnectionEx`)
+  field, its value in `NewEndpoint`, the call in `NewPacketConnectionEx`);
+  `tailcat_inbound_udp_timeout_lx.go` — `withTailcatUDPTimeoutLx`;
+  `tailcat_inbound.go` — one `// lx: SPEC 179` line in
+  `NewPacketConnectionEx`; `tailcat_inbound_udp_timeout_lx_test.go` and the
+  test seam `tailcat_export_lx_test.go`

@@ -230,6 +230,7 @@ func (i *TailcatInbound) NewConnectionEx(ctx context.Context, conn net.Conn, sou
 
 func (i *TailcatInbound) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
 	ctx = log.ContextWithNewID(ctx)
+	ctx, conn = withTailcatUDPTimeoutLx(ctx, conn) // lx: SPEC 179
 	var metadata adapter.InboundContext
 	metadata.Inbound = i.Tag()
 	metadata.InboundType = i.Type()
