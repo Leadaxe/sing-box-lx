@@ -132,7 +132,8 @@ func Run(ctx context.Context, options Options) error {
 		absStateDir = abs
 	}
 	// The core resolves a relative path of the config against the working
-	// directory; the daemon never changes it after this point.
+	// directory: the state dir, which the CLI enters before Run on every
+	// system (SPEC 176 §3.2); the daemon never changes it after this point.
 	workDir, err := os.Getwd()
 	if err != nil {
 		log.Warn(E.Cause(err, "lxd: read the working directory"))

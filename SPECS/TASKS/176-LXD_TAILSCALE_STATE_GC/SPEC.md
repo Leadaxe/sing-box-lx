@@ -52,7 +52,7 @@ For every endpoint with `type: tailscale`:
 | `state_directory` | a path that is exactly `<state_dir>/tailscale/<one segment>` (after expanding environment variables; a relative path is taken from the daemon's working directory, the way the core takes it) | empty; the `tailscale` root itself; deeper than one segment; outside the zone → `<state_dir>/tailscale/<name from the tag>` |
 | `taildrop_directory` | a path inside the node's final state directory, not that directory itself | empty, the directory itself, or outside it → `<state directory>/taildrop` |
 
-- Absolute paths are substituted. The daemon's working directory is `state_dir` only for the Windows service; under launchd, systemd and procd it is `/`, and a relative path would end up there.
+- Absolute paths are substituted. The daemon works from `state_dir` on every system: the CLI enters it before the daemon starts, under the console, procd, systemd, launchd and the Windows service alike. A relative path of the config is therefore taken from `state_dir`; files an older daemon left in `/` are not moved.
 - Only these two keys are edited in the endpoint's source JSON. The rest of the config passes through without being parsed into option structures: fields unknown to the core and empty lists are not lost.
 - A config in which there is nothing to substitute goes to the core byte for byte.
 - Paths are compared without regard to case on macOS and Windows.
@@ -191,3 +191,4 @@ The root is opened as an `os.Root` and checked: no path component is a symlink, 
 - **Inbox retention**: the traces of [ALGORITHM.md](ALGORITHM.md) §6a — each as a separate test; `*.partial`, `*.deleted`, a symlink and a nested directory are intact.
 - **Tag → directory**: `touch` and deletion by tag find a directory with the name the client wrote (not from the tag), by the daemon's record; with no record — by the computed name.
 - **lx.50 routes**: list, deletion by name, refusals for the names `..`, `.`, `../outside`, an absolute path, NUL; a file and a symlink — `400`; a substituted root path and a user's symlink in the root path — a refusal. Symlink tests are skipped on Windows.
+- **Working directory**: `cmd/sing-box`: after the start the working directory is the state dir, a relative `cache.db` lands in it, the log and the `-c` seed keep their paths from the starting directory; a file in place of the state dir — a refusal to start.

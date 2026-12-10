@@ -158,7 +158,7 @@ Rules for the address list:
 
 | Key | Meaning |
 |---|---|
-| `--state-dir <dir>` | the daemon's home: daemon.json, last-good, run-state, client registry, keys (default `lxd-state`) |
+| `--state-dir <dir>` | the daemon's home: daemon.json, last-good, run-state, client registry, keys (default `lxd-state`); the daemon works from it on every system, so a relative path of the config (`cache.db`, a Tailscale `state_directory`) lands there |
 | `-c <file>` | seed config (exactly one file; `-C` directories are not supported) |
 | `--config-force <file>` | always boot from this file, overriding last-good |
 | `--run` | bring the core up regardless of the recorded run state |
