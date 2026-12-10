@@ -21,13 +21,14 @@
 ### Build-теги
 
 `LX_TAGS` — upstream feature set минус нерелевантное клиенту
-(`with_tailscale`, `with_ccm`/`with_ocm`, `with_acme`) плюс `with_purego`
+(`with_ccm`/`with_ocm`, `with_acme`) плюс `with_purego`
 и наши фичи:
 
 ```
 with_gvisor, with_quic, with_dhcp, with_wireguard, with_utls, with_clash_api,
 with_naive_outbound, with_purego, badlinkname, tfogo_checklinkname0,
-with_xhttp, with_awg, with_lx_command
+with_xhttp, with_awg, with_lx_command, with_lxd, with_openvpn, with_openconnect,
+with_lx_chain, with_tailscale, with_trusttunnel, with_lx_impair
 ```
 
 ⚠️ **Два набора тегов расходятся намеренно.** `with_clash_api` остаётся
@@ -39,21 +40,21 @@ with_xhttp, with_awg, with_lx_command
 
 ### Версия Go
 
-⚠️ **Версия тулчейна — в `go.version` в корне** (`go1.25.12`), это единственный
+⚠️ **Версия тулчейна — в `go.version` в корне** (`go1.26.11`), это единственный
 источник правды: её читают все шаги `setup-go` в `lx-*.yml`
 (см. [049](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.ru.md)). Снаружи её же
 читает F-Droid, собирая AAR из исходников.
 
-⚠️ **Не брать версию из `go.mod`** — там `1.24.7`, языковой floor, а не тулчейн.
+⚠️ **Не брать версию из `go.mod`** — там `1.26.0`, языковой floor, а не тулчейн.
 Сборка AAR на Go 1.24 убивает все quic-go-аутбаунды на вендорских
 Android-ядрах — см. [044](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.ru.md).
 
 ⚠️ **`setup_go_for_windows7.sh` живёт своей жизнью.** Это upstream-файл (версию
 в нём бампает upstream), а патчи MetaCubeX существуют только для ветки
-`release-branch.go1.25` — следовать общему пину он не может. Сейчас значения
+`release-branch.go1.26` — следовать общему пину он не может. Сейчас значения
 совпадают; **при бампе `go.version` сверять `VERSION=` в скрипте вручную.**
 
-ℹ️ Полный lx-набор тегов собирается на **go1.25**. Прежнее ограничение
+ℹ️ Полный lx-набор тегов собирается на пинованном тулчейне из `go.version`. Прежнее ограничение
 «`badlinkname` требует Go 1.24.x» снято: после upstream-перегейта `badtls`
 на `go1.25 && badlinkname` линковка проходит (на go1.24 `badtls` теперь
 заглушка, а AAR на go1.24 запрещён вовсе).
@@ -79,7 +80,7 @@ Android-ядрах — см. [044](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/S
 | `lx-build.yml` | Артефакты по требованию, в том числе Apple xcframework |
 | `lx-release.yml` | Релиз по тегу: cross ×6 + musl ×6 (+2 UPX-копии) + AAR |
 | `lx-musl-toolchain-mirror.yml` | Producer: заливает Chromium musl-тулчейн в release-ассет |
-| `lx-rebase.yml` | Авто-ребейз на стабильные теги апстрима (исключает alpha/beta/rc). ⚠️ На 1.14-линии фактически спит: синк идёт ручным merge до появления стабильного `v1.14.0` |
+| `lx-rebase.yml` | Авто-ребейз на стабильные теги апстрима (исключает alpha/beta/rc). ⚠️ Путём синка он не является: синк — ручной merge `upstream/stable` (см. [ранбук релиза](../../../docs-lx/lx-release-runbook.ru.md)) |
 
 **Зеркало тулчейна** — не удобство, а необходимость: `snapshot.debian.org`
 периодически отдаёт 503 и блокирует релиз, а `actions/cache` промахивается

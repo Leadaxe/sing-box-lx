@@ -65,7 +65,7 @@ The register of findings with analysis is in the task's `SPEC.md`.
 ## Maintenance notes
 
 - **An audit goes stale.** The 022 register describes the delta at the time of the pass;
-  features 028–032 were not part of it. A repeat cycle makes sense after
+  tasks 028–032 were not part of it. A repeat cycle makes sense after
   large additions or a change of base.
 - **Nit findings are recorded too.** 19 of the 27 were minor, but it is
   cheaper to fix them in a batch than one by one on the next touch of a file.

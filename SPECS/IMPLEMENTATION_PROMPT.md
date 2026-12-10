@@ -21,8 +21,8 @@ A task is closed when:
 2. **A build with tags** includes the features:
    `make -f Makefile.lx lx-build` — the single source of truth for the tag set
    (`make -f Makefile.lx lx-print-tags`) and for the mandatory `-checklinkname=0` in ldflags.
-   ⚠️ The full set (with `badlinkname`) links only on **go1.24.x** (see `go.mod`);
-   on a go1.25 host, check the build with the tag set minus `badlinkname`/`with_naive_outbound`.
+   ⚠️ The full set (with `badlinkname`) links on the toolchain pinned in `go.version`, but only with `-checklinkname=0`
+   (`lx-build` passes it); a plain `go build -tags ...` without it fails to link.
 3. `go vet ./...` and `go test ./...` are green (at least for the affected packages).
 4. `./sing-box check -c <test-config>` accepts a config with the new feature (xhttp transport / awg endpoint).
 5. All edits to upstream files are wrapped in `// lx:begin <feat>` / `// lx:end <feat>` and live in separate commits.
@@ -39,7 +39,7 @@ A task is closed when:
 
 ### 3.2 Commits
 - Format: `lx(<feat>): <what>` — e.g. `lx(xhttp): add v2rayxhttp client package`, `lx(awg): extend wireguard endpoint with junk/header opts`.
-- **Atomic by zone:** edits to upstream files (dispatcher, options, constants, go.mod) go in **separate** commits from new code. That way, in a rebase conflict, it is clear exactly what changed and where.
+- **Atomic by zone:** edits to upstream files (dispatcher, options, constants, go.mod) go in **separate** commits from new code. That way, in a merge conflict, it is clear exactly what changed and where.
 - Commit order in the delta (from "zero conflict" to "touch points"):
   1. new packages/files;
   2. `// lx:` edits to upstream files;
@@ -75,5 +75,5 @@ Every sync is an entry in [SPEC 051 UPSTREAM_MERGES](TASKS/051-UPSTREAM_MERGES/S
 
 1. A list of changed/new files split into **new pkg / `// lx:` upstream / deps / wiring**.
 2. Build commands (with tags) and the result of the DoD checklist.
-3. The exact zone of possible conflicts at the next rebase (which upstream files were touched).
+3. The exact zone of possible conflicts at the next merge (which upstream files were touched).
 4. What stays out of scope (the server side, etc.).

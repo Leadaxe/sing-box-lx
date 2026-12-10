@@ -21,13 +21,14 @@ the upstream workflows. This is the condition for cheap merges.
 ### Build tags
 
 `LX_TAGS` is the upstream feature set minus what is irrelevant to the client
-(`with_tailscale`, `with_ccm`/`with_ocm`, `with_acme`) plus `with_purego`
+(`with_ccm`/`with_ocm`, `with_acme`) plus `with_purego`
 and our features:
 
 ```
 with_gvisor, with_quic, with_dhcp, with_wireguard, with_utls, with_clash_api,
 with_naive_outbound, with_purego, badlinkname, tfogo_checklinkname0,
-with_xhttp, with_awg, with_lx_command
+with_xhttp, with_awg, with_lx_command, with_lxd, with_openvpn, with_openconnect,
+with_lx_chain, with_tailscale, with_trusttunnel, with_lx_impair
 ```
 
 ⚠️ **The two tag sets differ on purpose.** `with_clash_api` stays
@@ -39,21 +40,21 @@ otherwise linking fails.
 
 ### Go version
 
-⚠️ **The toolchain version is in `go.version` at the root** (`go1.25.12`); it is the single
+⚠️ **The toolchain version is in `go.version` at the root** (`go1.26.11`); it is the single
 source of truth: all `setup-go` steps in `lx-*.yml` read it
 (see [049](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.md)). Outside, F-Droid reads
 the same file when building the AAR from source.
 
-⚠️ **Do not take the version from `go.mod`** — it has `1.24.7`, the language floor, not the toolchain.
+⚠️ **Do not take the version from `go.mod`** — it has `1.26.0`, the language floor, not the toolchain.
 Building the AAR on Go 1.24 kills all quic-go outbounds on vendor
 Android kernels — see [044](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md).
 
 ⚠️ **`setup_go_for_windows7.sh` lives its own life.** It is an upstream file (upstream bumps the version
 in it), and the MetaCubeX patches exist only for the branch
-`release-branch.go1.25` — it cannot follow the common pin. Right now the values
+`release-branch.go1.26` — it cannot follow the common pin. Right now the values
 match; **when bumping `go.version`, check `VERSION=` in the script by hand.**
 
-ℹ️ The full lx tag set is built on **go1.25**. The earlier restriction
+ℹ️ The full lx tag set is built on the pinned toolchain from `go.version`. The earlier restriction
 "`badlinkname` requires Go 1.24.x" is lifted: after upstream re-gated `badtls`
 to `go1.25 && badlinkname`, linking passes (on go1.24 `badtls` is now
 a stub, and an AAR on go1.24 is forbidden altogether).
@@ -79,7 +80,7 @@ so the macOS build runs on a macOS runner with static CGO.
 | `lx-build.yml` | Artifacts on demand, including the Apple xcframework |
 | `lx-release.yml` | Release by tag: cross ×6 + musl ×6 (+2 UPX copies) + AAR |
 | `lx-musl-toolchain-mirror.yml` | Producer: uploads the Chromium musl toolchain into a release asset |
-| `lx-rebase.yml` | Auto-rebase onto stable upstream tags (excludes alpha/beta/rc). ⚠️ On the 1.14 line it is effectively asleep: the sync is a manual merge until a stable `v1.14.0` appears |
+| `lx-rebase.yml` | Auto-rebase onto stable upstream tags (excludes alpha/beta/rc). ⚠️ It is not the sync path: the sync is a manual merge of `upstream/stable` (see the [release runbook](../../../docs-lx/lx-release-runbook.md)) |
 
 **The toolchain mirror** is not a convenience but a necessity: `snapshot.debian.org`
 periodically returns 503 and blocks the release, and `actions/cache` misses

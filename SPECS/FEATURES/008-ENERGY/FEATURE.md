@@ -156,7 +156,7 @@ a build is needed, N of N built
 | Task | Role | Status |
 |------|------|--------|
 | [020 — MULTI_WG_IDLE_BUFFER_HEAT](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) | The whole mechanism: sleep levels, wake-up, thresholds | C |
-| [096 — NAIVE_ENGINE_POOL](../../TASKS/096-NAIVE_ENGINE_POOL/SPEC.md) | Draft: Cronet engines of naive nodes on demand and without duplicates (a single engine per node, lazy start, suspend, a shared engine through the cronet-go fork); postponed by the owner until lx.10 and a measurement | W |
+| [096 — NAIVE_ENGINE_POOL](../../TASKS/096-NAIVE_ENGINE_POOL/SPEC.md) | Draft: Cronet engines of naive nodes on demand and without duplicates (a single engine per node, lazy start, suspend, a shared engine through the cronet-go fork); postponed by the owner until the lx.10 release and a measurement (lx.10 has shipped; the measurement is still pending) | W |
 | [097 — LAZY_WG_DEVICE_BUILD](../../TASKS/097-LAZY_WG_DEVICE_BUILD/SPEC.md) | A WG/AWG device is built on the first dial (start in the teardown state of SPEC 020 level 3), a ceiling of simultaneously built devices `lx.wg.idle.build_max`, endpoint state in observability | D |
 | [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) | The root `lx` config block: `lx.wg.idle` (sleep keys and the 097 keys; the `route.lx_idle_*` aliases were removed on 2026-11-02), `lx.wg.buffers` and `lx.wg.connected_socket` (158, 160), `lx.masque.idle_timeout` (global default), `lx.naive` (reserve for 096) | D |
 | [106 — WG_ENDPOINT_TOGGLE](../../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.md) | Manual switching on and off of a WG/AWG node through gRPC `SetEndpointEnabled`, the `disabled` state | D |
