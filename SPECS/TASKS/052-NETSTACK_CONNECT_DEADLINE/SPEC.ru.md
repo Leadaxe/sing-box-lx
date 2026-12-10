@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | B (bug-class) — хрупкость апстрима (netstack-дайлы без предохранителя), чиним у себя |
-| Статус | C (complete) — фикс в дереве, юнит + стендовая верификация пройдены (стенд — на линии 1.14); на `lx-1.15` OpenVPN и OpenConnect не покрыты, см. Design |
+| Статус | C (complete) — фикс в дереве, юнит-тесты (бюджет, blackhole-дайл через общий стековый девайс) + стендовая верификация пройдены (стенд — на линии 1.14) |
 | Ветка | `lx` |
 | Base | `afedb23aa` (v1.14.0-lx.20) |
 | Связанные | Полевой дамп 2026-08-06 (CPH2411): 16 дайлов припаркованы в `DialTCPWithBind` на одном WARP-эндпоинте; исследование природы — [RESEARCH.md](RESEARCH.ru.md) |
@@ -20,9 +20,11 @@
 дайла в ядре без таймаута.** На линии 1.15 такой стек везде один — `tun.Go` из
 sing-tun (апстрим убрал gVisor). Пути: WG/AWG-эндпоинт
 (`transport/wireguard/device_stack.go`), общий стековый девайс
-`transport/device/stack.go` (openvpn, openconnect и наш аутбаунд `masque` через
-`protocol/masque/device_lx.go`) и tailscale (`protocol/tailscale/endpoint.go`);
-все кончаются вызовом `DialTCP` стека. `C.TCPConnectTimeout` (5s) живёт ровно в
+`transport/device/stack.go` (openvpn, openconnect, апстримные MASQUE-эндпоинты
+и наш аутбаунд `masque` через `protocol/masque/device_lx.go`), tailscale
+(`protocol/tailscale/endpoint.go`) и аутбаунд tailcat
+(`protocol/tailscale/tailcat_outbound.go`); все кончаются вызовом `DialTCP`
+стека. `C.TCPConnectTimeout` (5s) живёт ровно в
 одном месте — в системном `net.Dialer`; стековые пути его обходят структурно, и
 ни один слой выше (route, группы, detour, tun-инбаунд) не ставит дедлайн на ctx
 пользовательского дайла. Единственная граница — собственное расписание SYN
@@ -41,46 +43,42 @@ QUIC-аутбаунды спасены случайно (у quic-go свой 5s-
 
 ## Design
 
-Один одноразовый connect-дедлайн **C.TCPTimeout (15s)** в leaf-шве — TCP-ветка
-`stackDevice.DialContext` в
-[transport/wireguard/device_stack.go](../../../transport/wireguard/device_stack.go),
-прямо перед `w.stack.DialTCP`:
+Один одноразовый connect-дедлайн **C.TCPTimeout (15s)** в leaf-шве — прямо
+перед `DialTCP` стека, только в TCP-ветке:
 
 ```go
-connectCtx, cancel := connectContextLx(ctx) // lx: SPEC 052 — bound the connect phase
+ctx, cancel := ConnectContextLx(ctx) // lx: SPEC 052 — bound the connect phase
 defer cancel()
 ```
 
-Логика и обоснование — в lx-файле
-[transport/wireguard/connect_deadline_lx.go](../../../transport/wireguard/connect_deadline_lx.go)
-(`connectContextLx`); в апстримном файле — вставка в 2 строки (громкий конфликт
-при мерже вместо тихого склеивания, урок SPEC 051).
+Бюджет и обоснование живут в одном месте — в lx-файле
+[transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go)
+(`ConnectContextLx`). В апстримных файлах шов — вставка в 2 строки (громкий
+конфликт при мерже вместо тихого склеивания, урок SPEC 051). Швы:
 
-Ещё два пути несут тот же одноразовый шов inline
-(`context.WithTimeout(ctx, C.TCPTimeout)` + `defer cancel()`, только TCP):
-аутбаунд `masque` — `tunnelDevice.DialContext` в
-[protocol/masque/device_lx.go](../../../protocol/masque/device_lx.go), обёртка
-над общим стековым девайсом `transport/device`; tailscale — TCP-ветка перед
-`t.stack.DialTCP` в
-[protocol/tailscale/endpoint.go](../../../protocol/tailscale/endpoint.go)
-(маркер `// lx: SPEC 052`). На каждом сайте ctx используется только самим
-вызовом дайла (`GoConn` из sing-tun его не держит: `DialTCP` использует ctx
-только в `awaitHandshake`), S1-безопасность идентична основному шву.
+- **Общий стековый девайс** — TCP-ветка `stackDevice.DialContext` в
+  [transport/device/stack.go](../../../transport/device/stack.go). Ею покрыт
+  каждый пользователь `device.New` в режиме стека по умолчанию: openvpn,
+  openconnect, апстримные MASQUE-эндпоинты (`protocol/masque/client.go`,
+  `protocol/masque/server.go`) и наш аутбаунд `masque`
+  ([protocol/masque/device_lx.go](../../../protocol/masque/device_lx.go), он
+  всегда собирает стековый девайс). С включённым `system` TCP идёт через
+  системный дайлер, у которого есть свой `C.TCPConnectTimeout`.
+- **WireGuard/AWG** — TCP-ветка `stackDevice.DialContext` в
+  [transport/wireguard/device_stack.go](../../../transport/wireguard/device_stack.go),
+  через пересылку `connectContextLx`
+  ([transport/wireguard/connect_deadline_lx.go](../../../transport/wireguard/connect_deadline_lx.go)).
+- **Tailscale** — TCP-ветка перед `t.stack.DialTCP` в
+  [protocol/tailscale/endpoint.go](../../../protocol/tailscale/endpoint.go) и
+  TCP-ветка `tailcatDialer.DialContext` в
+  [protocol/tailscale/tailcat_outbound.go](../../../protocol/tailscale/tailcat_outbound.go)
+  (после `acquire`: подъём туннеля в бюджет не входит), через пересылку
+  `connectContextLx`
+  ([protocol/tailscale/connect_deadline_lx.go](../../../protocol/tailscale/connect_deadline_lx.go)).
 
-**На линии 1.15 не покрыты: openvpn и openconnect.** На 1.14 шов стоял inline
-в их собственных стековых файлах; апстрим 1.15 эти файлы удалил, и оба
-эндпоинта в режиме стека по умолчанию (`system` выключен) теперь дайлят через `stackDevice.DialContext` из
-[transport/device/stack.go](../../../transport/device/stack.go), а тот отдаёт
-в `d.stack.DialTCP` ctx вызывающего без дедлайна.
-`context.WithTimeout(ctx, C.TCPTimeout)` в их `waitReady` ограничивает только
-ожидание готовности эндпоинта и до дайла не доходит. TCP-дайл через них
-ограничен лишь расписанием SYN стека (~63с). План переноса
-([SPEC 155](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md) §3) требовал перенести
-смысл на новый стек; для этих двух это не сделано. Тем же путём без предела
-идут стековые пути, которые появились в 1.15 и шва не имели никогда:
-апстримные MASQUE-эндпоинты (`protocol/masque/client.go`,
-`protocol/masque/server.go`, голый `device.New`) и аутбаунд tailcat
-(`protocol/tailscale/tailcat_outbound.go`, ctx без дедлайна в `DialTCP`).
+Все швы несут маркер `// lx: SPEC 052`. На каждом сайте ctx используется только
+самим вызовом дайла (`GoConn` из sing-tun его не держит: `DialTCP` использует
+ctx только в `awaitHandshake`), поэтому дедлайн не может пережить connect.
 
 Решения, каждое — ответ на верифицированную ловушку (реестр S1–S6 в
 [RESEARCH.md](RESEARCH.ru.md)):
@@ -120,12 +118,13 @@ SPEC 020), плюс перекрытие с авто-спасением LxBox §
 
 ## Верификация
 
-- **Юнит** ([connect_deadline_lx_test.go](../../../transport/wireguard/connect_deadline_lx_test.go)):
+- **Юнит-тесты** ([connect_deadline_lx_test.go](../../../transport/device/connect_deadline_lx_test.go)):
   `TestConnectContextLx_budget` фиксирует бюджет ≈ `C.TCPTimeout` и
-  невозможность продления раннего родителя. Blackhole-тест (SYN в никуда,
-  рубится ctx) работал на channel-эндпоинте gVisor и ушёл вместе с ним — см.
-  [HISTORY.md](HISTORY.md); на линии 1.15 blackhole-теста нет, и у inline-швов
-  в masque и tailscale своего теста нет.
+  невозможность продления раннего родителя. `TestStackDeviceDialBlackhole`
+  дайлит через общий стековый девайс, исходящие пакеты которого выбрасываются:
+  дайл кончается `context.DeadlineExceeded` через ~15с; без шва на 20-й секунде
+  он ещё висит. У швов WireGuard и tailscale своего blackhole-теста нет: они
+  зовут ту же функцию на том же стеке `tun.Go`.
 - **Стенд** (на линии 1.14, стек gVisor; desktop-бинарь + локальный WG-пир, метод в RESEARCH.md):
   blackhole-дайл (peer → TEST-NET-1) — было `2m7.065s`, стало **`15.050s`**;
   контроль после фикса без регрессий: warm-дайлы 0.007–0.05s, wake из
@@ -140,8 +139,8 @@ SPEC 020), плюс перекрытие с авто-спасением LxBox §
 
 ## Файлы
 
-- [transport/wireguard/connect_deadline_lx.go](../../../transport/wireguard/connect_deadline_lx.go) — логика + обоснование (lx-owned)
-- [transport/wireguard/device_stack.go](../../../transport/wireguard/device_stack.go) — 2-строчный шов (апстримный файл)
-- [transport/wireguard/connect_deadline_lx_test.go](../../../transport/wireguard/connect_deadline_lx_test.go) — тест бюджета
-- [protocol/masque/device_lx.go](../../../protocol/masque/device_lx.go) (lx-файл), [protocol/tailscale/endpoint.go](../../../protocol/tailscale/endpoint.go) (апстримный файл, маркер `// lx: SPEC 052`) — тот же шов inline
+- [transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go) — бюджет + обоснование (lx-owned)
+- [transport/device/connect_deadline_lx_test.go](../../../transport/device/connect_deadline_lx_test.go) — тест бюджета и blackhole-тест
+- [transport/device/stack.go](../../../transport/device/stack.go), [transport/wireguard/device_stack.go](../../../transport/wireguard/device_stack.go), [protocol/tailscale/endpoint.go](../../../protocol/tailscale/endpoint.go), [protocol/tailscale/tailcat_outbound.go](../../../protocol/tailscale/tailcat_outbound.go) — 2-строчные швы (апстримные файлы)
+- [transport/wireguard/connect_deadline_lx.go](../../../transport/wireguard/connect_deadline_lx.go), [protocol/tailscale/connect_deadline_lx.go](../../../protocol/tailscale/connect_deadline_lx.go) — пересылки в `ConnectContextLx` (lx-owned)
 - [transport/wireguard/client_bind.go](../../../transport/wireguard/client_bind.go) — не точка вызова: таймаут detour-дайла [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.ru.md) берёт тот же бюджет `C.TCPTimeout` и ссылается сюда

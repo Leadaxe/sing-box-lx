@@ -73,8 +73,8 @@ Default tags of `testing`: `with_quic,with_dhcp,with_wireguard,with_utls,with_ac
 | `service/oomkiller/service.go` | 1 / 6 | |
 | `transport/v2raygrpclite/server.go` | 1 / 5 | |
 | `go.sum` | — | upstream side + `go mod tidy`, `replace` stays in place |
-| `transport/wireguard/device_stack_gonet.go` | modify/delete | deleted by upstream; our edit is one marker; delete, carry the meaning over to the new stack |
-| `transport/openvpn/device_stack.go`, `transport/openconnect/device_stack.go` | modify/delete | the same |
+| `transport/wireguard/device_stack_gonet.go` | modify/delete | deleted by upstream; our edit is one marker; delete, carry the meaning over to the new stack. Done: the [SPEC 052](../052-NETSTACK_CONNECT_DEADLINE/SPEC.md) seam is in `transport/wireguard/device_stack.go` |
+| `transport/openvpn/device_stack.go`, `transport/openconnect/device_stack.go` | modify/delete | the same. Done on 2026-12-10: both now dial through `transport/device/stack.go`, the [SPEC 052](../052-NETSTACK_CONNECT_DEADLINE/SPEC.md) seam is there |
 
 Auto-merge also passed in 24 files with our markers (`common/dialer/default.go`, `route/route.go`,
 `route/network.go`, `daemon/*`, `protocol/tun/inbound.go`, `transport/wireguard/port.go` …) — check by

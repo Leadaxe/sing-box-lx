@@ -39,3 +39,28 @@ WireGuard, Tailscale, OpenVPN и OpenConnect на стек `tun.Go` из sing-tu
 - openvpn и openconnect: дайлят через `transport/device/stack.go` без шва;
   на 2026-12-10 в дереве `lx-1.15` они не покрыты.
 - Blackhole-тест ушёл вместе с gVisor; в тесте остался только бюджет.
+
+## 2026-12-10: шов возвращён на общий стековый девайс
+
+Коммит `a5ab1a9b4`. Шов поставлен в TCP-ветку `stackDevice.DialContext` файла
+`transport/device/stack.go`: им покрыты openvpn, openconnect, апстримные
+MASQUE-эндпоинты (`protocol/masque/client.go`, `server.go`) и аутбаунд
+`masque`. Тот же шов добавлен в аутбаунд tailcat
+(`protocol/tailscale/tailcat_outbound.go`, после `acquire`).
+
+Функция бюджета переехала в `transport/device/connect_deadline_lx.go`
+(`ConnectContextLx`). Импорт `transport/wireguard` из `transport/device`
+цикла не давал, но втянул бы wireguard-go и AWG в openvpn, openconnect и
+MASQUE; поэтому функция живёт в нижнем пакете, а WireGuard и tailscale зовут её
+через пересылки `connectContextLx` в своих lx-файлах. `device_stack.go`
+WireGuard не менялся; в `protocol/tailscale/endpoint.go` inline
+`context.WithTimeout(ctx, C.TCPTimeout)` заменён вызовом пересылки.
+
+Обёртка `tunnelDevice.DialContext` в `protocol/masque/device_lx.go` (коммит
+`73feb6bdb`) удалена: аутбаунд всегда собирает стековый девайс, и обёртка
+ставила тот же дедлайн второй раз.
+
+Вернулся blackhole-тест, теперь на общем стековом девайсе
+(`TestStackDeviceDialBlackhole`): исходящие пакеты выбрасываются, дайл к
+192.0.2.1:443 кончается `context.DeadlineExceeded` через 15.00 с. Без шва в
+рабочем дереве тест падал: дайл висел и на 20-й секунде.

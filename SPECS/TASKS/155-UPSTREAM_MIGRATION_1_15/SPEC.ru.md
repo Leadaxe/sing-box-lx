@@ -73,8 +73,8 @@
 | `service/oomkiller/service.go` | 1 / 6 | |
 | `transport/v2raygrpclite/server.go` | 1 / 5 | |
 | `go.sum` | — | сторона апстрима + `go mod tidy`, `replace` на месте |
-| `transport/wireguard/device_stack_gonet.go` | modify/delete | удалён апстримом; наша правка — один маркер; удалить, перенести смысл в новый стек |
-| `transport/openvpn/device_stack.go`, `transport/openconnect/device_stack.go` | modify/delete | то же |
+| `transport/wireguard/device_stack_gonet.go` | modify/delete | удалён апстримом; наша правка — один маркер; удалить, перенести смысл в новый стек. Сделано: шов [SPEC 052](../052-NETSTACK_CONNECT_DEADLINE/SPEC.ru.md) стоит в `transport/wireguard/device_stack.go` |
+| `transport/openvpn/device_stack.go`, `transport/openconnect/device_stack.go` | modify/delete | то же. Сделано 2026-12-10: оба теперь дайлят через `transport/device/stack.go`, шов [SPEC 052](../052-NETSTACK_CONNECT_DEADLINE/SPEC.ru.md) стоит там |
 
 Автослияние прошло ещё в 24 файлах с нашими маркерами (`common/dialer/default.go`, `route/route.go`,
 `route/network.go`, `daemon/*`, `protocol/tun/inbound.go`, `transport/wireguard/port.go` …) — проверять
