@@ -279,7 +279,8 @@ with fail-fast on its own.
 was still sending wake pings; each `Endpoint.Close()` blocked on `resumeMu`,
 waiting for a full device rebuild with a handshake (~0.5–5 s), and this added up
 sequentially. A four-step fix; drain is deliberately **not touched** —
-otherwise a use-after-free in the gVisor netstack. The pre-pass (closing sockets ahead)
+otherwise a use-after-free in the gVisor netstack (the 1.14 rationale; on 1.15 the rule stands — `Device.Close` waits for
+its workers — and whether skipping the wait would be a use-after-free in `tun.Go` is not verified, see 030 §3). The pre-pass (closing sockets ahead)
 since 2026-10-23 is an explicit walk over endpoints through `adapter.ShutdownQuiescer`, not
 a broadcast `DevicePause()`: upstream removed the WG reaction to the device pause
 (CONSTRAINT in [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md)). On top of the close

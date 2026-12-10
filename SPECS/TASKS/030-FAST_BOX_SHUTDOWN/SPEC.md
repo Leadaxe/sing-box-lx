@@ -142,7 +142,7 @@ summed sequentially**, and NOT the worker drain nor a fixed teardown cost:
   (one by one; `taskmonitor` only **logs** at 5 s, it does not interrupt), the group
   was still calling `resumeOnDial`, which holds `resumeMu` during the
   level-3 rebuild (`Rebuild()` + `Start(false)` + `Start(true)` = a new
-  tun device + gVisor netstack + resolve of the peer domain + a fresh WG handshake).
+  tun device + netstack (gVisor on 1.14, `tun.Go` on 1.15) + resolve of the peer domain + a fresh WG handshake).
 - Every `Endpoint.Close()` blocked on `resumeMu.Lock()` until that wake
   finished — ~0.5–1 s per endpoint, or a full RekeyTimeout (~5 s) if the
   first handshake packet is lost on a flaky mobile link. Sequentially →
@@ -160,6 +160,13 @@ If the netstack is freed **without waiting** for the worker (skipping `stopping.
 **use-after-free → segfault** on Android (worse than a hang). And it is pointless:
 the drain is fast anyway once the socket is closed. So the fix makes teardown
 **faster by schedule**, but does NOT skip a single close step.
+
+That rationale is the 1.14 line. On 1.15 there is no gVisor: the WireGuard stack device writes into the
+`memoryTun` of the `tun.Go` stack (`stackDevice.Write` → `memoryTun.WritePackets`). The rule stands: the
+`Device.Close` of wireguard-go still waits for its workers (`stopping.Wait`), and nothing of ours skips it.
+Whether skipping it would be a use-after-free on 1.15 is not verified. The place to check is the packet memory
+of `tun.Go`: on linux and darwin it lives in mmap'd regions that are unmapped on release
+(`stack_go_memory_arena.go`, `stack_go_memory.go`).
 
 The only real "kill without looking" is `stopSelf()` in LxBox (the client):
 the OS kills the process and takes everything at once, so use-after-free is impossible. This is a

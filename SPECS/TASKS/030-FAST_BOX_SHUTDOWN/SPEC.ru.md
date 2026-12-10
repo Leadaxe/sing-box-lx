@@ -143,7 +143,7 @@ Android, ~30 WG/AWG-endpoint'ов, только что пропинганы (url
   (по одному, `taskmonitor` лишь **логирует** на 5с, не прерывает), группа
   всё ещё звала `resumeOnDial`, который держит `resumeMu` во время
   level-3 rebuild (`Rebuild()` + `Start(false)` + `Start(true)` = новый
-  tun-device + gVisor netstack + resolve peer-домена + свежий WG-handshake).
+  tun-device + netstack (gVisor на 1.14, `tun.Go` на 1.15) + resolve peer-домена + свежий WG-handshake).
 - Каждый `Endpoint.Close()` блокировался на `resumeMu.Lock()`, пока этот wake
   не завершится — ~0.5–1с на endpoint, или полный RekeyTimeout (~5с), если
   первый handshake-пакет потерян на флаки-мобильном линке. Последовательно →
@@ -161,6 +161,13 @@ Receive-воркер трогает gVisor-netstack через `unsafe.Pointer`
 **use-after-free → segfault** на Android (хуже зависания). И это бессмысленно:
 drain и так быстрый после закрытия сокета. Поэтому фикс делает teardown
 **быстрее по расписанию**, но НЕ пропускает ни одного шага закрытия.
+
+Это обоснование линии 1.14. На 1.15 gVisor нет: stack-устройство WireGuard пишет в `memoryTun`
+стека `tun.Go` (`stackDevice.Write` → `memoryTun.WritePackets`). Правило в силе: `Device.Close`
+wireguard-go по-прежнему ждёт своих воркеров (`stopping.Wait`), и наш код это ожидание не пропускает.
+Был бы пропуск на 1.15 use-after-free, не проверено. Проверять — память пакетов `tun.Go`: на linux
+и darwin она лежит в mmap-регионах, которые снимаются при освобождении
+(`stack_go_memory_arena.go`, `stack_go_memory.go`).
 
 Единственный по-настоящему «убить не глядя» — `stopSelf()` в LxBox (клиент):
 OS убивает процесс, отбирает всё разом, use-after-free невозможен. Это

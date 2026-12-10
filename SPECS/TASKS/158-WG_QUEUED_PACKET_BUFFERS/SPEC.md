@@ -156,7 +156,8 @@ The fork asks TUN for an optional method `MergesWrites() bool` before every pack
 wrapper in the core answers "yes" when a return path is attached and that path requests room in
 front of the packet beyond `tun.PacketOffset`: among the writing sides of sing-tun only the Linux
 TUN with the virtio header does so; the write through gVisor and the return path of ICMP forwarding
-request no room and copy the data. The method lives in a new lx file
+request no room and copy the data. On the 1.15 line there is no gVisor writeback; which of the `tun.Go` writebacks
+request room was not re-checked. The method lives in a new lx file
 `transport/wireguard/port_merge_lx.go`; the core's upstream files are untouched.
 
 **A consequence worth knowing.** The return path is attached at the very first flow from the TUN
@@ -395,6 +396,8 @@ against 85 over AWG; over the whole run the client 86 against 122 and 93 against
 
 ### 4.5 Heap profile
 
+Measured on the 1.14 line: the stack on the server is gVisor.
+
 One snapshot at the twelfth second of the download, WireGuard, MiB in use:
 
 | | Client: total | slots | sing 64 KiB | sing 2 KiB | Server: total | slots | sing 64 KiB | gVisor buffers |
@@ -412,7 +415,7 @@ One snapshot at the twelfth second of the download, WireGuard, MiB in use:
 
 Keenetic ARM64, live traffic, one Speedtest run per variant; the control is their port, the
 candidate is the slot-budget variant (`ae1a651`). Peak RSS 430 → 385 MiB, CPU per second −11 %.
-In the profile of both: slots 47–50 MiB, sing 64 KiB buffers 90–100 MiB, gVisor buffers 51–58 MiB.
+In the profile of both: slots 47–50 MiB, sing 64 KiB buffers 90–100 MiB, gVisor buffers 51–58 MiB (a 1.14-line build).
 
 The authors themselves state the caveats: one run each, speeds not equalized, the candidate sits
 on a different base. What matters in this measurement for this task is the distribution by site:
@@ -893,7 +896,8 @@ The analysis was done by reading the code, without a build or a device.
 - **Kernel coalescing.** Files with the `_linux` suffix are compiled for Android too, so UDP GRO
   is enabled on kernels 5.12 and newer. The note in the results of the 2026-07 experiment that the
   variant without coalescing is what works on Android is wrong.
-- **The tunnel's stack.** The WireGuard device sees the gVisor stack, which reads and writes one
+- **The tunnel's stack.** The WireGuard device sees the gVisor stack (the 1.14 line; on 1.15 `tun.Go`, not
+  re-checked), which reads and writes one
   packet at a time. The device batch size is therefore equal to the layer's batch: 128 without
   `detour`, 1 through `detour`.
 - **The return path into TUN.** Android hands over the VpnService descriptor without the virtio

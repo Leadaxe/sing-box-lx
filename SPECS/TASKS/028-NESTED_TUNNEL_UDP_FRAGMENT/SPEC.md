@@ -37,7 +37,7 @@ long` or a DF drop on a route with ICMP cut off) — the inner tunnel
 protocols are not affected.
 
 The result: **masque/awg/wg mix in a detour in any combination** — any
-intermediate leg (the gVisor stack of the detour endpoint) fragments an oversize by itself
+intermediate leg (the userspace stack of the detour endpoint: `tun.Go` on the 1.15 line, gVisor on 1.14) fragments an oversize by itself
 (§4, proven by a stand), and the lower leg now fragments at the OS level.
 
 ---
@@ -70,7 +70,7 @@ Nesting with the same MTU (a typical user config, 1280/1280):
 ```
 inner IP packet 1280
 → AWG data: pad(1280)=1280 +32 +s4(60) = 1372  (UDP payload into the detour stack)
-→ 1372 > 1280−28=1252 → the detour gVisor stack FRAGMENTS it into 2 IP packets ≤1280
+→ 1372 > 1280−28=1252 → the detour stack FRAGMENTS it into 2 IP packets ≤1280
 → each fragment is encrypted by the outer tunnel: ≤1280+32(+s4_outer)+28 on the wire
 ```
 
@@ -103,8 +103,8 @@ The fix (modeled on hysteria2/tuic/direct):
 Semantics: **a default, not enforcement** — the user's explicit `"udp_fragment": false|true`
 is always stronger (`UDPFragment *bool` takes priority).
 
-The fix does not touch the detour legs: they have no real socket (gVisor `gonet` connections,
-socket controls are not applied), and gVisor already fragments an oversize itself.
+The fix does not touch the detour legs: they have no real socket (connections of the userspace stack — `tun.Go` on 1.15, gVisor `gonet` on 1.14;
+socket controls are not applied), and the stack already fragments an oversize itself.
 
 ## 4. What the stands proved
 
@@ -142,14 +142,17 @@ Verified facts of the previous investigation that this spec relies on:
 - **The gVisor stack of the detour fragments an oversize UDP, it does not drop it**: for a locally
   generated UDP `ErrMessageTooLong` requires DF **and**
   `IsForwardedPacket`; a local packet without DF → `handleFragments`. The threshold at
-  MTU 1280: payload ≥ 1253.
+  MTU 1280: payload ≥ 1253. That is the 1.14 line. On 1.15 `tun.Go` of sing-tun does the same, checked in
+  code: `GoUDPConn.transmit` (`stack_go_udp_socket.go`) sends a packet longer than the MTU through
+  `goWriteFragmented` as IPv4 or IPv6 fragments; the threshold at MTU 1280 is the same, payload ≥ 1253 for IPv4.
+  Not run on a stand.
 - **MASQUE-over-WG-detour on loopback is green at all MTUs** {1420, 1280,
   1000}, including Initial fragmentation at mtu=1000 → the in-process
   MASQUE/detour code is sound. Loopback **fundamentally does not reproduce** the bug itself:
   the MTU of lo = 16384, the lower leg is never oversize there — so the failure
   was observed only on a real path.
 - A stand pitfall: an inner-dst on loopback is dropped as a martian by the gVisor of the WG server — in
-  the stands the inner addresses are non-loopback.
+  the stands the inner addresses are non-loopback. On the 1.15 line not verified.
 
 ## 5. Residual (watch in the field)
 
@@ -181,7 +184,7 @@ flat nodes through the same detour.
 - An explicit `udp_fragment` from the config is always stronger than the protocol default.
 - The other protocols: the defaults are unchanged (hy2/tuic/direct are already true, the others
   false).
-- The detour legs (gVisor) are not affected; the s4 junk is not weakened; the AWG MTU heuristics
+- The detour legs (the userspace stack) are not affected; the s4 junk is not weakened; the AWG MTU heuristics
   (default 1280 at `s4>0`, the startup warning) are unchanged.
 - MASQUE direct: QUIC itself keeps datagrams ≤1452 — removing DF changes only
   the fate of packets on paths with an MTU < ~1480 (before a drop, now fragmentation).

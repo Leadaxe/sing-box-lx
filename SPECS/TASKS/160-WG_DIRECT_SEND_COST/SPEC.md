@@ -110,7 +110,8 @@ buffer references, control data, address. That is a write of about 11 KiB of str
 datagram; on Cortex-A55 it costs more than encrypting the same packet.
 
 The code is designed for a TUN with batched reads, where the batch is full. In the core the
-tunnel stack is gVisor, which hands over one packet at a time, and the batch almost always holds
+tunnel stack is gVisor (the 1.14 line; on 1.15 `tun.Go`, and upstream already cleans up only the used
+messages, §2.2), which hands over one packet at a time, and the batch almost always holds
 one.
 
 The same happens on receive: for every read all 128 messages are prepared and cleaned up, while
@@ -375,7 +376,7 @@ Not done:
 - Everything is measured on loopback. Cleanup is CPU spent in Go and does not depend on the
   network card; the gain of the connected socket on a real card may differ.
 - The most expensive spot of the client in any mode is ACK processing in the gVisor inner TCP:
-  25–37 % of CPU. Not part of this task; it was noticed that the freer the CPU, the less often
+  25–37 % of CPU (measured on the 1.14 line; on 1.15 the inner TCP is `tun.Go`, not measured). Not part of this task; it was noticed that the freer the CPU, the less often
   the server sends ACKs (0.136 per packet now, 0.092 with both fixes).
 - A tunnel through `detour`, a tunnel with `listen_port` and the Tailscale endpoint are not
   affected.

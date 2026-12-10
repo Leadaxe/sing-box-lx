@@ -281,7 +281,8 @@ linux-only, из-за чего Android получал склеенные пак�
 ещё слал wake-пинги; каждый `Endpoint.Close()` блокировался на `resumeMu`,
 дожидаясь полного device-rebuild с хендшейком (~0.5–5 с), и это суммировалось
 последовательно. Фикс из четырёх шагов; drain намеренно **не трогаем** —
-иначе use-after-free в gVisor netstack. Пре-пасс (закрытие сокетов вперёд)
+иначе use-after-free в gVisor netstack (обоснование 1.14; на 1.15 правило в силе — `Device.Close` ждёт
+своих воркеров, — а был бы пропуск ожидания use-after-free в `tun.Go`, не проверено, см. 030 §3). Пре-пасс (закрытие сокетов вперёд)
 с 2026-10-23 — явный обход endpoint'ов через `adapter.ShutdownQuiescer`, а не
 broadcast `DevicePause()`: апстрим снял реакцию WG на паузу устройства
 (CONSTRAINT в [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.ru.md)). Поверх прохода

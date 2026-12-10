@@ -129,7 +129,7 @@ The type is the **outbound** `masque`. Implementation: `protocol/masque/outbound
 | Event | What happens |
 |---|---|
 | Core start | Nothing: the tunnel is lazy |
-| First dial | Under the assembly mutex a gVisor stack is created, the tunnel is opened, two packet pumps start and, if `idle_timeout` is set, an idle watchdog |
+| First dial | Under the assembly mutex a gVisor stack (on the 1.15 line `transport/device`, SPEC 021 §Stack) is created, the tunnel is opened, two packet pumps start and, if `idle_timeout` is set, an idle watchdog |
 | Idle longer than `idle_timeout` | The tunnel, stack and pumps are torn down; the next dial assembles again |
 | Tunnel death | Everything is torn down, including the stack: open connections break. The cause is logged once |
 | Network change | Not handled. h3 notices it by the QUIC idle timeout, h2 by TCP keepalive |
@@ -169,7 +169,7 @@ determines the move.
 | Version memory | until the remembered one fails | a "broken" mark with a growing period |
 | HTTP/1.1 | no | yes |
 | HTTP/2 | by hand on `Framer`, plain CONNECT | the standard client, Extended CONNECT |
-| Stack | gVisor | the `sing-tun` stack or a system TUN |
+| Stack | gVisor (on the 1.15 line `transport/device`, the `sing-tun` stack) | the `sing-tun` stack or a system TUN |
 | ICMP | no | yes |
 | Sleep | idle timer | reference counting and device pause |
 | Response code | 2xx | strictly 200 |
