@@ -1,6 +1,6 @@
 # sing-box-lx — наблюдаемость: расширения CommandClient
 
-> EN: [lx-observability.md](lx-observability.md) · Фича: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md)
+> EN: [lx-observability.md](lx-observability.md) · Фича: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md)
 
 Это дополнения клиентского API, а не конфига: методы на `CommandClient` libbox (нативный
 gRPC-канал управления). Все они за тегом `with_lx_command`, их вызывает LxBox. В конфиг-файл

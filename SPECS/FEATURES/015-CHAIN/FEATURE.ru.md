@@ -5,7 +5,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | Продуктовая фича |
-| Build-tag | `with_lx_chain` (состояние цепочки и ручки конфига — за `with_lx_command`, см. [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md)) |
+| Build-tag | `with_lx_chain` (состояние цепочки и ручки конфига — за `with_lx_command`, см. [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.ru.md)) |
 | Состояние | ✅ Модель переписана задачей [165](../../TASKS/073-CHAIN/HISTORY.md#task-165): в `lx` с 2026-11-26, в релизах с `v1.14.4-lx.37`; юниты и живые стенды `lx-test/chain` (shadowsocks-хопы, WireGuard на позиции) зелёные. До: [073](../../TASKS/073-CHAIN/HISTORY.md#task-073) (рантайм-звенья, см. её HISTORY), [075](../../TASKS/073-CHAIN/HISTORY.md#task-075) |
 
 ## Назначение

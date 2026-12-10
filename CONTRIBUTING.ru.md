@@ -11,7 +11,7 @@
 
 sing-box-lx — **тонкий downstream** апстрима [SagerNet/sing-box](https://github.com/SagerNet/sing-box):
 апстрим плюс небольшой, заранее согласованный набор фич, и ничего больше. Полный
-индекс — [SPECS/FEATURES/](SPECS/FEATURES/README.md).
+индекс — [SPECS/FEATURES/](SPECS/FEATURES/README.ru.md).
 
 Главная ценность проекта — **согласованность с апстримом**. Каждое изменение
 оценивается по тому, насколько дёшево оно переживёт следующий мерж `upstream/stable`.
@@ -26,7 +26,7 @@ sing-box-lx — **тонкий downstream** апстрима [SagerNet/sing-box]
 - **Управляемость.** Набор фич ограничен, каждая описана как чёрный ящик в своей
   `FEATURE.md`, каждая правка апстримного файла помечена и переносится на мерже руками.
 
-Неизменяемые принципы — в [SPECS/CONSTITUTION.md](SPECS/CONSTITUTION.md). Этот документ
+Неизменяемые принципы — в [SPECS/CONSTITUTION.md](SPECS/CONSTITUTION.ru.md). Этот документ
 их не заменяет, а пересказывает для внешнего участника.
 
 ## 2. Путь фичи: от идеи до релиза
@@ -57,7 +57,7 @@ issue → спека (FEATURE + TASKS) → стенд → код → приём�
 задачи [133](SPECS/TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.ru.md) и
 [134](SPECS/TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.ru.md),
 стенд [lx-test/trusttunnel](lx-test/trusttunnel/README.md),
-разбор протокола [docs-lx/trusttunnel-protocols-explained.md](docs-lx/trusttunnel-protocols-explained.md).
+разбор протокола [docs-lx/trusttunnel-protocols-explained.md](docs-lx/trusttunnel-protocols-explained.ru.md).
 
 ## 3. С чего начать
 
@@ -96,7 +96,7 @@ PR без согласованного issue закрывается, незав�
 
 ## 4. Правила кода
 
-Коротко; подробности и исключения — в [CONSTITUTION §3.2–3.3](SPECS/CONSTITUTION.md).
+Коротко; подробности и исключения — в [CONSTITUTION §3.2–3.3](SPECS/CONSTITUTION.ru.md).
 
 - **Всё новое — в новых файлах и пакетах.** Апстримные файлы не расширяются, к ним
   добавляются соседи: `*_lx.go` или свой пакет.

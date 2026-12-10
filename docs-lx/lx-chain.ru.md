@@ -1,12 +1,12 @@
 # sing-box-lx — outbound `chain`: цепочка хопов из групп и узлов
 
-> EN: [lx-chain.md](lx-chain.md) · Фича: [CHAIN](../SPECS/FEATURES/015-CHAIN/FEATURE.md) · Задача: [цепочка как перезапись `detour`](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)
+> EN: [lx-chain.md](lx-chain.md) · Фича: [CHAIN](../SPECS/FEATURES/015-CHAIN/FEATURE.ru.md) · Задача: [цепочка как перезапись `detour`](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)
 
 Outbound `chain` строит многохоповый путь из существующих узлов и групп: вход, середину и выход
 выбирает своя группа, а цепочка идёт за её выбором, не копируя узлы.
 
 Build-тег `with_lx_chain` входит в десктопные `LX_TAGS` и в AAR. Без него `"type": "chain"`
-отвергается при чтении конфига. Разбор — в [фиче CHAIN](../SPECS/FEATURES/015-CHAIN/FEATURE.md).
+отвергается при чтении конфига. Разбор — в [фиче CHAIN](../SPECS/FEATURES/015-CHAIN/FEATURE.ru.md).
 
 ```json
 {

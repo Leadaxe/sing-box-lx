@@ -327,7 +327,7 @@ Tailscale, SPEC 111), а у главного потребителя (LxBox) по
 | `taskmonitor` в `adapter.Scope.Start` (апстрим) | строку `close <component> take too much time to finish!` через 5 с | только имя компонента, стеков нет |
 | `experimental/libbox` `GoroutineDump()` | полный дамп по вызову | звать должно приложение, которое само стоит в `Close`; в репорте #50 его нет |
 | `service/powerreport` | `goroutine.pb.gz` в черновик отчёта | пишется по своему расписанию, не по зависанию; файл, не лог |
-| `lxd` `/admin/pprof/goroutine?debug=2` ([SPEC 068](../068-LXD_OBSERVABILITY/SPEC.md)) | полный дамп по HTTP | только в `lxd` с включённым admin-планом; на Android его нет |
+| `lxd` `/admin/pprof/goroutine?debug=2` ([SPEC 065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md)) | полный дамп по HTTP | только в `lxd` с включённым admin-планом; на Android его нет |
 | `experimental/boxdd` | crash/OOM-репорты | зависание — не crash |
 
 Для LxBox: на устройстве pprof-хук §207 — клиентская сторона, ядро его не

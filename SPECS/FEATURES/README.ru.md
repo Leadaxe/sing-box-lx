@@ -15,7 +15,7 @@
 
 ## Продуктовые фичи
 
-### [002 XHTTP](002-XHTTP/FEATURE.md)
+### [002 XHTTP](002-XHTTP/FEATURE.ru.md)
 
 Транспорт XHTTP из Xray для VLESS и VMess: туннель идёт внутри обычных HTTP-запросов, режимы
 `packet-up`, `stream-one` и `auto`, obfs и переиспользование соединений через `xmux`.
@@ -36,7 +36,7 @@ Build-tag: `with_xhttp`.
 - [141 конвейер packet-up](../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.md) — `packet-up` больше не ждёт ответа на каждый upload-POST перед следующей записью и склеивает мелкие записи, как Xray.
 - [142 аудит клиента](../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md) — инспекция клиента против Xray, которая нашла и починила шесть расхождений.
 
-### [003 AWG](003-AWG/FEATURE.md)
+### [003 AWG](003-AWG/FEATURE.ru.md)
 
 AmneziaWG 2.0 и 3.x: WireGuard-endpoint, чьи пакеты не похожи на WireGuard, с полным
 клиентским паритетом с amneziawg-go v3.1 (16 из 16 параметров AWG2 и 9 ключей AWG3) и профилями
@@ -56,7 +56,7 @@ AmneziaWG 2.0 и 3.x: WireGuard-endpoint, чьи пакеты не похожи 
 - [112 запас в буфере для прямого пути Tailscale](../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) — графт AWG убрал 8 байт запаса, которые нужны Tailscale на прямом UDP-пути: пиры были видны, но недостижимы; запас возвращён.
 - [153 маскировка AWG через detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) — AWG-endpoint с `ip=quic` через `detour` на VLESS у Xray не поднимался: QUIC-сниффер Xray уводил всю ассоциацию на SNI приманки.
 
-### [006 OBSERVABILITY](006-OBSERVABILITY/FEATURE.md)
+### [006 OBSERVABILITY](006-OBSERVABILITY/FEATURE.ru.md)
 
 Канал управления и наблюдения для UI через нативный gRPC libbox вместо REST-интерфейса Clash:
 дополнительные RPC, `detourList` соединения, поток DNS-запросов, HTTP-пробник узла, статус
@@ -176,7 +176,7 @@ Build-tag: `with_lxd`.
 - [159 замена набора правил, который использует конфиг](../TASKS/159-LXD_RESOURCE_REPLACE/SPEC.md) — демон отказывался заменять набор правил, на который ссылается работающий конфиг; `PUT` теперь заменяет его с проверкой загрузкой и прежней копией до подтверждения ядром.
 - [176 уборка состояния Tailscale](../TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) — демон владеет каталогами состояния Tailscale под `<state_dir>/tailscale` и убирает незанятые через 7 суток.
 
-### [015 CHAIN](015-CHAIN/FEATURE.md)
+### [015 CHAIN](015-CHAIN/FEATURE.ru.md)
 
 ✅ Outbound `chain`: упорядоченный список позиций, каждая — группа или узел, через которые
 соединение идёт хоп за хопом; цепочка перезаписывает `detour` узлов на своих позициях, поэтому
@@ -260,7 +260,7 @@ Build-tag: `with_lx_impair`.
 
 ## Процессные фичи
 
-### [001 BUILD_CI_CD](001-BUILD_CI_CD/FEATURE.md)
+### [001 BUILD_CI_CD](001-BUILD_CI_CD/FEATURE.ru.md)
 
 Сборка, теги, musl-таргеты, пайплайны, релизы, зеркало тулчейна и пин Go в `go.version`.
 
@@ -330,7 +330,7 @@ Build-tag: `with_lx_impair`.
 - [175 восстановление состояния Tailscale](../TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md) — битый `tailscaled.state` больше не роняет box, а любая другая ошибка старта роняет только этот endpoint.
 - [177 повтор DNS-запроса по UDP](../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.ru.md) — DNS-сервер `udp` слал запрос один раз и ждал до дедлайна; теперь неотвеченный запрос повторяется через 1, 2 и 4 с, и одна потерянная датаграмма больше не стоит 10 с.
 
-### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.md)
+### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.ru.md)
 
 Watchlist нашей дельты против апстрима (**DROP / REWORK / HOLD / CONSTRAINT**) и ритуал мержа
 апстрима.

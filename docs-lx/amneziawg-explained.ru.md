@@ -25,7 +25,7 @@ Amnezia: референсная реализация — `amneziawg-go`, сер�
 [protocols-transports §2](protocols-transports.ru.md#2-amneziawg-203x-awg2-awg3)
 и в обзоре [lx-config §2](lx-config.ru.md#2-amneziawg-203x-awg2-awg3).
 Текущее состояние области — спека фичи
-[AmneziaWG](../SPECS/FEATURES/003-AWG/FEATURE.md).
+[AmneziaWG](../SPECS/FEATURES/003-AWG/FEATURE.ru.md).
 
 Для кого: разработчик ядра или клиента, который открывает
 `submodules/wireguard-go/device/` или `option/wireguard_awg.go` и хочет
@@ -370,7 +370,7 @@ PPPoE, мобильные сети и вложенные туннели.
   MASQUE, где внешняя датаграмма негабаритна рутинно. Явный
   `"udp_fragment": false` форсит DF, как в ванильном sing-box. Правильный
   `mtu` всё равно предпочтительнее: фрагментация — страховка.
-- На позиции цепочки [`chain`](../SPECS/FEATURES/015-CHAIN/FEATURE.md) MTU
+- На позиции цепочки [`chain`](../SPECS/FEATURES/015-CHAIN/FEATURE.ru.md) MTU
   туннеля понижается автоматически, как под любым `detour`.
 
 `jmax` тоже держат ниже path MTU: junk-пакет длиннее MTU фрагментируется,
@@ -411,7 +411,7 @@ WireGuard: такой откат свёл бы обфускацию на нет.
 
 Форк-сабмодуль — часть дельты форка. При обновлении референса снятие
 наших патчей идёт бампом версии сабмодуля, а не мержем ядра
-([синхронизация с апстримом](../SPECS/FEATURES/005-UPSTREAM_SYNC/FEATURE.md)).
+([синхронизация с апстримом](../SPECS/FEATURES/005-UPSTREAM_SYNC/FEATURE.ru.md)).
 Текущий порт — amneziawg-go v3.1 (`b5928ef`, 2026-08-28), байт-совместимый
 по раскладке nonce, порядку классификации и правилам паддинга.
 
@@ -608,7 +608,7 @@ XHTTP ([xray-protocols-explained §4.8](xray-protocols-explained.ru.md#48-апс
   `replace` в `go.mod`.
 
 AWG — одна из двух транспортных фич, с которых форк начался
-([CONSTITUTION](../SPECS/CONSTITUTION.md)). Вливать их обратно некуда,
+([CONSTITUTION](../SPECS/CONSTITUTION.ru.md)). Вливать их обратно некуда,
 поэтому форк постоянный.
 
 > 🔀 Серверную половину форк не делает намеренно: сервер — это
@@ -692,7 +692,7 @@ AWG — одна из двух транспортных фич, с которы�
 - **[lx-config.ru.md §2](lx-config.ru.md#2-amneziawg-203x-awg2-awg3)** — обзор.
 - **[xray-protocols-explained.ru.md](xray-protocols-explained.ru.md)** —
   тот же формат для REALITY, Vision, XHTTP и VLESS encryption.
-- Спека фичи: [AmneziaWG](../SPECS/FEATURES/003-AWG/FEATURE.md); задачи:
+- Спека фичи: [AmneziaWG](../SPECS/FEATURES/003-AWG/FEATURE.ru.md); задачи:
   [endpoint AWG2](../SPECS/TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.md),
   [диапазонные `h`](../SPECS/TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md),
   [проверка junk-параметров](../SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md),

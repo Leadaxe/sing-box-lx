@@ -56,7 +56,7 @@ make -f Makefile.lx lx-check        # проверка примеров конф
 
 ## Фичи
 
-Один модуль на фичу: что она даёт, как работает, пример, ограничения. Каждое поле и значение по умолчанию — [docs-lx/lx-config.ru.md](docs-lx/lx-config.ru.md) ([EN](docs-lx/lx-config.md)); детали на проводе — [docs-lx/protocols-transports.ru.md](docs-lx/protocols-transports.ru.md) ([EN](docs-lx/protocols-transports.md)); индекс фич со спеками — [SPECS/FEATURES](SPECS/FEATURES/README.md).
+Один модуль на фичу: что она даёт, как работает, пример, ограничения. Каждое поле и значение по умолчанию — [docs-lx/lx-config.ru.md](docs-lx/lx-config.ru.md) ([EN](docs-lx/lx-config.md)); детали на проводе — [docs-lx/protocols-transports.ru.md](docs-lx/protocols-transports.ru.md) ([EN](docs-lx/protocols-transports.md)); индекс фич со спеками — [SPECS/FEATURES](SPECS/FEATURES/README.ru.md).
 
 ### REALITY работает с актуальными серверами Xray, включая постквантовый X25519MLKEM768
 
@@ -85,7 +85,7 @@ VLESS-узел с транспортом XHTTP («splithttp») из Xray раб�
 
 Ограничения: только клиентская сторона. Несовпадение с сервером выглядит как тишина, а не как ошибка — чек-лист в [protocols-transports.ru.md §1.11](docs-lx/protocols-transports.ru.md#111-диагностика) ([EN](docs-lx/protocols-transports.md#111-troubleshooting)).
 
-`with_xhttp` · проверено на живых серверах Xray; `stream-one` под REALITY — на устройстве · [фича](SPECS/FEATURES/002-XHTTP/FEATURE.md)
+`with_xhttp` · проверено на живых серверах Xray; `stream-one` под REALITY — на устройстве · [фича](SPECS/FEATURES/002-XHTTP/FEATURE.ru.md)
 
 ### VLESS `encryption` добавляет постквантовый слой внутри VLESS
 
@@ -115,7 +115,7 @@ VLESS-узел с транспортом XHTTP («splithttp») из Xray раб�
 
 Ограничения: `s1`–`s4`, `h1`–`h4` и, в AWG 3.x, `header_protection_key` должны точно совпадать с сервером, иначе рукопожатие молчит; мусор и приманки задаются только на отправляющей стороне. Конфиг без AWG-полей — обычный WireGuard-endpoint.
 
-`with_awg` · проверено на живых серверах AWG 2.0 и 3.1; приманка `ip: quic` подняла Cloudflare WARP в LTE-сети, где чистый WireGuard не подключался · [фича](SPECS/FEATURES/003-AWG/FEATURE.md) · [справочник](docs-lx/protocols-transports.ru.md#2-amneziawg-203x-awg2-awg3) ([EN](docs-lx/protocols-transports.md#2-amneziawg-203x-awg2-awg3)) · [примеры маскировки](SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) · [как устроен AmneziaWG](docs-lx/amneziawg-explained.ru.md) ([EN](docs-lx/amneziawg-explained.md))
+`with_awg` · проверено на живых серверах AWG 2.0 и 3.1; приманка `ip: quic` подняла Cloudflare WARP в LTE-сети, где чистый WireGuard не подключался · [фича](SPECS/FEATURES/003-AWG/FEATURE.ru.md) · [справочник](docs-lx/protocols-transports.ru.md#2-amneziawg-203x-awg2-awg3) ([EN](docs-lx/protocols-transports.md#2-amneziawg-203x-awg2-awg3)) · [примеры маскировки](SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) · [как устроен AmneziaWG](docs-lx/amneziawg-explained.ru.md) ([EN](docs-lx/amneziawg-explained.md))
 
 ### Cloudflare WARP подключается через MASQUE по HTTP/3 или HTTP/2
 
@@ -167,7 +167,7 @@ WARP работает там, где не отвечает его WireGuard-endp
 
 Путь виден в `detourList` и `GetChainStatus`, каждое изменение узла — в `GetOutboundConfig`; теги хопов `<tag>#0`, `<tag>#1`, … дают задержку каждого слоя через URLTest. Ограничения: проверено на живых стендах с реальными хопами; WireGuard на позиции цепочки на устройстве не проверялся.
 
-`with_lx_chain` · [фича](SPECS/FEATURES/015-CHAIN/FEATURE.md) · [конфиг](docs-lx/lx-chain.ru.md) ([EN](docs-lx/lx-chain.md))
+`with_lx_chain` · [фича](SPECS/FEATURES/015-CHAIN/FEATURE.ru.md) · [конфиг](docs-lx/lx-chain.ru.md) ([EN](docs-lx/lx-chain.md))
 
 ### `urltest` балансирует по пулу или держит один узел до отказа
 
@@ -266,7 +266,7 @@ GetPool{tag}                             → слоты балансировщи
 
 Ограничения: вызовы форка есть в сборке с `with_lx_command`; без тега они отвечают `Unimplemented`.
 
-`with_lx_command` · этим пользуется LxBox · [фича](SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md) · [API](docs-lx/lxd-grpc-api.ru.md) ([EN](docs-lx/lxd-grpc-api.md))
+`with_lx_command` · этим пользуется LxBox · [фича](SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md) · [API](docs-lx/lxd-grpc-api.ru.md) ([EN](docs-lx/lxd-grpc-api.md))
 
 ### Эмуляция плохой сети без root: канал управляемо портится внутри ядра
 
@@ -342,7 +342,7 @@ upstream/stable  ──merge──►  lx  =  upstream  +  швы // lx  +  lx-�
 - **Четыре форк-сабмодуля, каждый — свой апстрим плюс несколько коммитов:** [wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx) (рантайм AmneziaWG), [sing-tun-lx](https://github.com/Leadaxe/sing-tun-lx) (self-heal accept-loop), [gvisor-lx](https://github.com/Leadaxe/gvisor-lx) (nil-guard в рукопожатии), [utls-lx](https://github.com/Leadaxe/utls-lx) (пресеты Firefox 148 и Safari 26.3).
 - **У исправлений есть срок годности.** Баги, найденные в реальной практике, чинятся здесь с тестом; каждый патч в [реестре HOTFIXES](SPECS/FEATURES/004-HOTFIXES/FEATURE.md) называет условие, при котором его снимают.
 - **Релизы.** Теги `vX.Y.Z-lx.N` — стабильные, `-rc.N` / `-alpha.N` / `-beta.N` — пререлизы. Процедура — [раннбук релиза](docs-lx/lx-release-runbook.ru.md) ([EN](docs-lx/lx-release-runbook.md)); заметки — [`docs-lx/releases/`](docs-lx/releases/); инженерный лог — [lx-changelog.md](docs-lx/lx-changelog.md).
-- **Правила и процесс.** В [CONSTITUTION](SPECS/CONSTITUTION.md) — правила, по которым живёт каждая фича; [`SPECS/FEATURES`](SPECS/FEATURES/README.md) описывает текущее состояние каждой фичи, [`SPECS/TASKS`](SPECS/README.md) — каждую единицу работы. Путь фичи и требования к PR — [CONTRIBUTING.ru.md](CONTRIBUTING.ru.md).
+- **Правила и процесс.** В [CONSTITUTION](SPECS/CONSTITUTION.ru.md) — правила, по которым живёт каждая фича; [`SPECS/FEATURES`](SPECS/FEATURES/README.ru.md) описывает текущее состояние каждой фичи, [`SPECS/TASKS`](SPECS/README.md) — каждую единицу работы. Путь фичи и требования к PR — [CONTRIBUTING.ru.md](CONTRIBUTING.ru.md).
 
 Скоуп: client-first. Форк добавляет outbound'ы и endpoint'ы; единственный inbound — `trusttunnel`.
 
@@ -373,7 +373,7 @@ upstream/stable  ──merge──►  lx  =  upstream  +  швы // lx  +  lx-�
 | Кто использует ядро | [docs-lx/consumers.ru.md](docs-lx/consumers.ru.md) ([EN](docs-lx/consumers.md)) |
 | Релизы | [заметки к релизам](docs-lx/releases/) · [lx-changelog.md](docs-lx/lx-changelog.md) · [раннбук релиза](docs-lx/lx-release-runbook.ru.md) ([EN](docs-lx/lx-release-runbook.md)) |
 | Референсные ядра | [docs-lx/lx-reference-cores.ru.md](docs-lx/lx-reference-cores.ru.md) ([EN](docs-lx/lx-reference-cores.md)) — где искать ответы по wire-протоколу |
-| Spec Kit | [SPECS/FEATURES](SPECS/FEATURES/README.md) · [SPECS/TASKS](SPECS/README.md) · [CONSTITUTION](SPECS/CONSTITUTION.md) · [CONTRIBUTING](CONTRIBUTING.ru.md) |
+| Spec Kit | [SPECS/FEATURES](SPECS/FEATURES/README.ru.md) · [SPECS/TASKS](SPECS/README.md) · [CONSTITUTION](SPECS/CONSTITUTION.ru.md) · [CONTRIBUTING](CONTRIBUTING.ru.md) |
 | sing-box | [SagerNet/sing-box](https://github.com/SagerNet/sing-box) · [документация](https://sing-box.sagernet.org/) — платформа, на которой построено ядро: протоколы, маршрутизация, TUN-стек, `libbox` |
 | Происхождение протоколов | [XTLS/Xray-core](https://github.com/XTLS/Xray-core) (XHTTP, REALITY, VLESS encryption) · [amnezia-vpn/amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) · [Cloudflare WARP / MASQUE](https://developers.cloudflare.com/warp-client/) |
 

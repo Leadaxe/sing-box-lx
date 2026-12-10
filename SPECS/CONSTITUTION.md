@@ -1,185 +1,187 @@
 # CONSTITUTION — sing-box-lx
 
-Принципы проекта. При конфликте с любым SPEC/PLAN/FEATURE — приоритет у этого документа.
-Архитектурные ориентиры и референсы реализации живут не здесь, а в [README.md → «Ориентиры
-и референсы»](README.md#ориентиры-и-референсы).
+> 🌐 Русская версия: **[CONSTITUTION.ru.md](CONSTITUTION.ru.md)**.
+
+Project principles. If this document conflicts with any SPEC/PLAN/FEATURE, this document wins.
+Architectural landmarks and implementation references live elsewhere, in [README.md → "Landmarks
+and references"](README.md#ориентиры-и-референсы).
 
 ---
 
-## 1. Миссия
+## 1. Mission
 
-`sing-box-lx` — **клиентское ядро на базе [SagerNet/sing-box](https://github.com/SagerNet/sing-box)
-для лаунчера, LxBox и роутеров.** Что оно даёт, в порядке ценности для пользователя:
+`sing-box-lx` is **a client core based on [SagerNet/sing-box](https://github.com/SagerNet/sing-box)
+for the launcher, LxBox and routers.** What it gives, in order of value to the user:
 
-1. **Совместимость с сегодняшними серверами и сетями.** Паритет с актуальными Xray и AmneziaWG
-   там, где апстрим отстаёт или отказался: REALITY с постквантовым обменом ключами, XHTTP,
-   VLESS `encryption`, AmneziaWG 3.x, фрагментация ClientHello, WARP через MASQUE.
-2. **Ядро, которое можно эксплуатировать** сложными потребителями: режим демона, наблюдаемость
-   по gRPC, энергосбережение и сон простаивающих туннелей, роутерные сборки.
-3. **Дополнительные возможности**: цепочки, балансировка, группы DNS, снифферы протоколов.
-4. **Закрытие багов, найденных в реальной практике**, каждый с тестом и условием снятия.
+1. **Compatibility with today's servers and networks.** Parity with current Xray and AmneziaWG
+   where upstream lags or refused: REALITY with post-quantum key exchange, XHTTP,
+   VLESS `encryption`, AmneziaWG 3.x, ClientHello fragmentation, WARP over MASQUE.
+2. **A core that can be operated** by demanding consumers: daemon mode, observability
+   over gRPC, power saving and idle suspend of idle tunnels, router builds.
+3. **Additional capabilities**: chains, load balancing, DNS groups, protocol sniffers.
+4. **Fixing bugs found in real practice**, each with a test and a removal condition.
 
-Форк постоянный: транспортные фичи, с которых он начался, апстрим отклонил
+The fork is permanent: the transport features it started with were rejected by upstream
 ([XHTTP](https://github.com/SagerNet/sing-box/issues/3550),
-[AmneziaWG](https://github.com/SagerNet/sing-box/issues/4045)), и вливать их обратно некуда.
-Согласованность с апстримом достигается иначе — **тонким слоем и синком с каждым релизом
-`upstream/stable`**: минимум кода, минимум тронутых апстримных файлов, потому что каждая строка
-диффа — стоимость на каждом мерже. Набор фич растёт, метод не меняется: фича, которую нельзя
-уложить в §2–3, переосмысливается, а не принимается.
+[AmneziaWG](https://github.com/SagerNet/sing-box/issues/4045)), and there is nowhere to merge them back.
+Consistency with upstream is achieved differently — **by a thin layer and a sync with every release
+of `upstream/stable`**: minimum code, minimum touched upstream files, because every line
+of diff is a cost on every merge. The set of features grows, the method does not change: a feature that cannot be
+fitted into §2–3 is rethought, not accepted.
 
-Реестр фич с их актуальным состоянием — [FEATURES/](FEATURES/README.md); задачи — [TASKS/](README.md).
+The register of features with their current state is [FEATURES/](FEATURES/README.md); tasks are [TASKS/](README.md).
 
 ---
 
-## 2. Приоритеты реализации (в порядке убывания)
+## 2. Implementation priorities (in descending order)
 
-§1 говорит, **что** важно продукту; этот раздел — **как** это делается. Порядок здесь не ранжирует
-фичи по ценности, а задаёт, чем жертвовать при выборе между двумя реализациями одной и той же фичи.
+§1 says **what** matters to the product; this section says **how** it is done. The order here does not rank
+features by value; it sets what to sacrifice when choosing between two implementations of the same feature.
 
-1. **Согласованность с апстримом / минимальный дифф.** Из двух реализаций выбирается та, у которой
-   дешевле мерж следующего релиза апстрима.
-2. **Корректность и совместимость** с реальными серверами: Xray (REALITY, XHTTP, VLESS),
+1. **Consistency with upstream / minimal diff.** Of two implementations, the one chosen is the one
+   with the cheaper merge of the next upstream release.
+2. **Correctness and compatibility** with real servers: Xray (REALITY, XHTTP, VLESS),
    AmneziaWG 2.0/3.x, Cloudflare WARP.
-3. **Мержепригодность** изменений: изоляция, атомарность, маркеры; для генерируемого кода —
-   воспроизводимая регенерация из помеченного источника, а не ручной мёрж артефакта (§3.6).
-4. **Удобство реализации самой фичи.**
+3. **Mergeability** of changes: isolation, atomicity, markers; for generated code —
+   reproducible regeneration from a marked source, not a manual merge of the artifact (§3.6).
+4. **Convenience of implementing the feature itself.**
 
-Желание иметь фичу открывает тест §3.1, а не отменяет его. При конфликте «фича удобнее так /
-мерж дешевле иначе» выбирается дешёвый мерж; если фича не может быть сделана без жертвы пунктом 1,
-переосмысливается фича, а не пункт 1.
+Wanting a feature opens the §3.1 test, it does not cancel it. In a conflict of "the feature is more convenient this way /
+the merge is cheaper the other way", the cheap merge is chosen; if a feature cannot be built without sacrificing item 1,
+the feature is rethought, not item 1.
 
 ---
 
-## 3. Правила (запреты и инварианты)
+## 3. Rules (prohibitions and invariants)
 
-### 3.1 Объём
+### 3.1 Scope
 
-- **Только принятые фичи.** Любой код вне фич, оформленных через Spec Kit, — вне скоупа.
-- **Критерии новой фичи** (все обязательны):
-  - **(а1) Нужна.** Есть запрос или задача от одного из потребителей — приоритетные: лаунчер,
-    LxBox, роутеры — либо полевой отчёт пользователя. «Было бы хорошо» не проходит.
-  - **(а2) Апстрим этого не даёт.** Возможности нет в апстриме в той поверхности, которую форк
-    поставляет (§3.5), и тега, который это исправит, не будет — апстрим отказался, не собирается или
-    сознательно держит её в канале, который мы не собираем. Косметическая или дублирующая
-    переупаковка уже доступной у нас возможности не проходит. Критерий самозакрывающийся: как
-    только апстрим даёт возможность в нашей поверхности, наша реализация снимается (§3.4).
-  - **(а3) Держать у себя дешевле, чем альтернатива:** ждать или проталкивать апстрим-тег, вернуть
-    вырезанную подсистему целиком, решить на стороне потребителя. Цена фиксируется в SPEC конкретным
-    перечнем тронутых апстримных файлов и зоной касания мержа — аудируемым числом, не прозой.
-  - **(б) Изолируется** по §3.2–3.3 (для расширений command-протокола — §3.6).
-  - **(в) Проходит полный цикл Spec Kit, и цикл начинается с фичи:** `FEATURES/NNN-NAME/FEATURE.md`
-    пишется до задач и до кода и фиксирует полный скоуп как чёрный ящик («что, а не как»); затем
-    скоуп режется на задачи `TASKS/NNN-NAME`. Методология — [README.md](README.md).
-- **Стороны протоколов.** Клиентская сторона — первый приоритет; серверная и inbound-сторона —
-  в скоупе вторым приоритетом: принимается по тем же критериям, но при конфликте за ресурсы или
-  за форму изоляции уступает клиентской.
-- **Хотфиксы апстримных багов.** Патч у себя допустим, если баг воспроизведён в реальной практике
-  (устройство, роутер, стенд с живым сервером), сценарий признан реальным и у патча есть тест и
-  **условие снятия** — событие в апстриме, после которого патч убирается. Каждый такой патч записан в реестре
-  [HOTFIXES](FEATURES/004-HOTFIXES/FEATURE.md); условие снятия проверяется на каждом мерже.
+- **Accepted features only.** Any code outside features formalized through Spec Kit is out of scope.
+- **Criteria for a new feature** (all are mandatory):
+  - **(a1) Needed.** There is a request or task from one of the consumers — the priority ones: launcher,
+    LxBox, routers — or a field report from a user. "It would be nice" does not pass.
+  - **(a2) Upstream does not provide it.** The capability is absent in upstream in the surface that the fork
+    ships (§3.5), and there will be no tag that fixes it — upstream refused, does not plan to, or
+    deliberately keeps it in a channel we do not build. A cosmetic or duplicating
+    repackaging of a capability already available to us does not pass. The criterion closes itself: as
+    soon as upstream provides the capability in our surface, our implementation is removed (§3.4).
+  - **(a3) Keeping it ourselves is cheaper than the alternative:** waiting for or pushing an upstream tag, bringing back a cut
+    subsystem as a whole, solving it on the consumer side. The cost is recorded in the SPEC as a specific list
+    of touched upstream files and the merge touch zone — an auditable number, not prose.
+  - **(b) Isolated** per §3.2–3.3 (for command-protocol extensions — §3.6).
+  - **(c) Goes through the full Spec Kit cycle, and the cycle starts with the feature:** `FEATURES/NNN-NAME/FEATURE.md`
+    is written before tasks and before code and records the full scope as a black box ("what, not how"); then
+    the scope is cut into tasks `TASKS/NNN-NAME`. Methodology — [README.md](README.md).
+- **Protocol sides.** The client side is the first priority; the server and inbound side
+  is in scope as second priority: accepted by the same criteria, but in a conflict over resources
+  or over the form of isolation it yields to the client side.
+- **Hotfixes of upstream bugs.** A patch of our own is allowed if the bug is reproduced in real practice
+  (device, router, stand with a live server), the scenario is recognized as real, and the patch has a test and a
+  **removal condition** — an event in upstream after which the patch is removed. Every such patch is recorded in the register
+  [HOTFIXES](FEATURES/004-HOTFIXES/FEATURE.md); the removal condition is checked on every merge.
 
-### 3.2 Изоляция изменений
+### 3.2 Isolation of changes
 
-- **Новый код — в новых файлах и пакетах.** Апстримные файлы не расширяются, к ним добавляются
-  соседи (`*_lx.go`, свой пакет).
-- **Build-tag — там, где фича добавляет подсистему, зависимость или меняет поведение по умолчанию**
+- **New code goes in new files and packages.** Upstream files are not extended; neighbors are added
+  next to them (`*_lx.go`, a package of its own).
+- **Build tag — where a feature adds a subsystem, a dependency or changes default behavior**
   (`with_xhttp`, `with_awg`, `with_lx_command`, `with_lxd`, `with_lx_chain`, `with_lx_idle_suspend`).
-  Новое поле или тип, который без задания ведёт себя как апстрим, тега не требует. Инвариант один:
-  **сборка без наших тегов и конфиг без наших полей ведут себя как апстрим, байт в байт.**
-- **Шаблон гейтинга — `include/*_stub.go`** (как у апстрима `include/wireguard.go` +
-  `wireguard_stub.go`): реальная регистрация под тегом, заглушка с понятной ошибкой без тега.
-- **Go module path остаётся `github.com/sagernet/sing-box`**, бинарь — `sing-box`; суффикс `-lx`
-  живёт только в версии.
-- **Одна зона ответственности — одна задача-владелец.** Если работа (мерж, рефактор, фикс, новая
-  фича) затрагивает область существующей задачи, правится её `SPEC.md`, а не заводится параллельная
-  спека на «то же под другим углом». Признак нарушения: две спеки описывают механизм одной подсистемы.
-- **SPEC.md = актуальное состояние, не хронология.** Дневниковые пометки в SPEC.md запрещены; при
-  смене архитектуры SPEC.md переписывается, старое с обоснованием уходит в `HISTORY.md` той же папки.
-- **Расширения libbox command-протокола** изолируются по особому режиму §3.6 — единственное
-  послабление формы изоляции, компенсированное более строгими условиями.
+  A new field or type that behaves like upstream when not set does not require a tag. One invariant:
+  **a build without our tags and a config without our fields behave like upstream, byte for byte.**
+- **The gating template is `include/*_stub.go`** (like upstream's `include/wireguard.go` +
+  `wireguard_stub.go`): the real registration under the tag, a stub with a clear error without the tag.
+- **The Go module path stays `github.com/sagernet/sing-box`**, the binary is `sing-box`; the `-lx` suffix
+  lives only in the version.
+- **One area of responsibility — one owner task.** If work (merge, refactor, fix, new
+  feature) touches the area of an existing task, its `SPEC.md` is edited, and no parallel
+  spec is created for "the same thing from another angle". A sign of violation: two specs describe the mechanism of one subsystem.
+- **SPEC.md = current state, not chronology.** Diary-style notes in SPEC.md are forbidden; when the
+  architecture changes, SPEC.md is rewritten, and the old text with its rationale goes to `HISTORY.md` in the same folder.
+- **Extensions of the libbox command protocol** are isolated under the special mode of §3.6 — the only
+  relaxation of the isolation form, compensated by stricter conditions.
 
-### 3.3 Правки апстримных файлов
+### 3.3 Edits of upstream files
 
-- Допускаются **только там, где иначе нельзя**: диспетчеры, структуры опций, списки констант,
-  `go.mod`, шов в `daemon/*.proto` (§3.6). Регенерируемые артефакты (`*.pb.go`, `*_grpc.pb.go`)
-  руками не правятся и маркеров не несут: их форма задаётся помеченным `.proto`, на мерже они
-  перегенерируются.
-- Каждая правка обёрнута маркером и переносится на мерже руками:
+- Allowed **only where there is no other way**: dispatchers, option structures, constant lists,
+  `go.mod`, the seam in `daemon/*.proto` (§3.6). Regenerated artifacts (`*.pb.go`, `*_grpc.pb.go`)
+  are not edited by hand and carry no markers: their form is set by the marked `.proto`, and on merge they
+  are regenerated.
+- Every edit is wrapped in a marker and carried over by hand on merge:
   ```go
   // lx:begin <feature>
   ...
   // lx:end <feature>
   ```
-- Правки апстримных файлов — **отдельными атомарными коммитами**: один коммит = одна логическая
-  правка одной зоны (ритуал — [IMPLEMENTATION_PROMPT.md](IMPLEMENTATION_PROMPT.md)).
+- Edits of upstream files go in **separate atomic commits**: one commit = one logical
+  edit of one area (ritual — [IMPLEMENTATION_PROMPT.md](IMPLEMENTATION_PROMPT.md)).
 
-### 3.4 Синхронизация с апстримом
+### 3.4 Synchronization with upstream
 
-- **Ручной merge `upstream/stable`, не rebase.** Ветка `lx` — рабочая и релизная, никогда не
-  форс-пушится. Дрейф меряется по merge-base и **только против `upstream/stable`**: `testing` —
-  следующая минорка в alpha, всегда впереди и перестраивается force-push'ем, плашка GitHub «behind
-  testing» дрейфом не является, счётчики `rev-list` после force-push врут. Ритуал —
+- **Manual merge of `upstream/stable`, not rebase.** The `lx` branch is the working and release branch and is never
+  force-pushed. Drift is measured by merge-base and **only against `upstream/stable`**: `testing` is
+  the next minor in alpha, always ahead and rebuilt by force-push; the GitHub "behind
+  testing" banner is not drift, and `rev-list` counters lie after a force-push. Ritual —
   [docs-lx/lx-release-runbook.md](../docs-lx/lx-release-runbook.md).
-- `origin` = `Leadaxe/sing-box-lx`, `upstream` = `SagerNet/sing-box`; теги тянем из `upstream`.
-- **Форк-сабмодули — часть дельты:** `submodules/wireguard-go`
+- `origin` = `Leadaxe/sing-box-lx`, `upstream` = `SagerNet/sing-box`; tags are pulled from `upstream`.
+- **Fork submodules are part of the delta:** `submodules/wireguard-go`
   ([Leadaxe/wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx)),
   `submodules/sing-tun` (Leadaxe/sing-tun-lx), `submodules/gvisor` (Leadaxe/gvisor-lx),
-  `submodules/utls` (Leadaxe/utls-lx) — подключены `replace` в `go.mod`. Дрейф сабмодулей закрывается
-  **до** мержа ядра; встречный апстримный бамп этих зависимостей не принимается вслепую — он молча
-  откатил бы наши патчи.
-- **Снятие своего в пользу апстримного.** Когда апстрим даёт возможность или чинит баг, который мы
-  держали у себя, наша реализация снимается в пользу апстримной формы (условия снятия — в реестре
-  HOTFIXES и в «Условии снятия» каждой спеки).
+  `submodules/utls` (Leadaxe/utls-lx) — connected by `replace` in `go.mod`. Submodule drift is closed
+  **before** the core merge; a counter-bump of these dependencies from upstream is not accepted blindly — it would silently
+  roll back our patches.
+- **Removing our own in favor of upstream's.** When upstream provides a capability or fixes a bug that we
+  kept ourselves, our implementation is removed in favor of the upstream form (removal conditions are in the HOTFIXES
+  register and in the "Removal condition" of every spec).
 
-### 3.5 Дистрибуция
+### 3.5 Distribution
 
-Три поверхности, для трёх приоритетных потребителей; один конфиг JSON для всех:
+Three surfaces, for three priority consumers; one JSON config for all:
 
-- **Desktop — бинарь `sing-box`** для лаунчера `singbox-launcher` (drop-in `bin/sing-box`).
-- **Android — `libbox.aar`** (+ `libbox-legacy.aar`, SDK 21) для LxBox: gomobile-сборка
-  `experimental/libbox` через апстримный `make lib_android` с зашитыми нашими тегами
-  (`cmd/internal/build_libbox`, `// lx:`-блоки). `with_clash_api` из AAR выкинут намеренно: LxBox
-  управляет ядром по нативному CommandClient.
-- **Роутеры — статические сборки** (linux-musl, mips/mipsle softfloat) с демоном `lxd` и
-  скриптами установки (`scripts-lx/`).
+- **Desktop — the `sing-box` binary** for the `singbox-launcher` launcher (drop-in `bin/sing-box`).
+- **Android — `libbox.aar`** (+ `libbox-legacy.aar`, SDK 21) for LxBox: a gomobile build of
+  `experimental/libbox` through upstream's `make lib_android` with our tags baked in
+  (`cmd/internal/build_libbox`, `// lx:` blocks). `with_clash_api` is dropped from the AAR on purpose: LxBox
+  controls the core over the native CommandClient.
+- **Routers — static builds** (linux-musl, mips/mipsle softfloat) with the `lxd` daemon and
+  install scripts (`scripts-lx/`).
 
-Идентичность сборки — в версии: `sing-box version` / `Libbox.version()` → `X.Y.Z-lx.N`, источник —
-тег `vX.Y.Z-lx.N`. Наборы тегов desktop и AAR расходятся by design (Clash API нужен только desktop).
+The build identity is in the version: `sing-box version` / `Libbox.version()` → `X.Y.Z-lx.N`, the source is
+the tag `vX.Y.Z-lx.N`. The tag sets of desktop and AAR differ by design (Clash API is needed only on desktop).
 
-### 3.6 Расширения libbox command-протокола (мост приложения ↔ ядро)
+### 3.6 Extensions of the libbox command protocol (app ↔ core bridge)
 
-Узкий режим изоляции для класса «новый RPC в нативном протоколе управления ядром»
-(`daemon/*.proto` + `experimental/libbox/`), где «новый файл + свой build-tag» для самого RPC
-невозможен: RPC объявляется внутри единого апстримного `service StartedService {}`, а
-`*.pb.go`/`*_grpc.pb.go` регенерируются protoc и стирают маркеры. Допускается только под §3.1 и при
-выполнении всех условий:
+A narrow isolation mode for the class "a new RPC in the native core-control protocol"
+(`daemon/*.proto` + `experimental/libbox/`), where "a new file + its own build tag" is impossible for the RPC itself:
+the RPC is declared inside the single upstream `service StartedService {}`, and
+`*.pb.go`/`*_grpc.pb.go` are regenerated by protoc and erase markers. Allowed only under §3.1 and when
+all of the conditions are met:
 
-1. **Потолок — мост.** Режим только для проброса наружу возможности ядра — апстримной или нашей
-   (delay-тест, таблица правил, пул балансировки, состояние DNS-группы и цепочек, DNS-поток).
-   Бизнес-логика в `daemon/` не заводится: если RPC тянет за собой новый пакет логики, логика живёт
-   в своём пакете как фича, а RPC остаётся тонким мостом к ней.
-2. **Handler'ы и клиентские методы — в новых `*_lx.go`** (`daemon/started_service_*_lx.go`,
-   `experimental/libbox/command_client_*_lx.go`); в апстримных файлах — ноль строк сверх
-   диспетчерского шва за маркером.
-3. **Build-tag `with_lx_command` обязателен** по образцу `daemon/started_service_usbip{,_stub}.go`:
-   handler'ы за `//go:build with_lx_command`, близнец `*_stub.go` отдаёт `codes.Unimplemented`.
-4. **Шов в `.proto` — за маркером** `// lx:begin lx_command … // lx:end lx_command`, переносится на
-   мерже руками.
-5. **`.pb.go` — регенерируемый артефакт**: не правится руками, перегенерируется из смерженного
-   `.proto` таргетом `make -f Makefile.lx lx-proto` с зафиксированными версиями плагинов
+1. **The ceiling is a bridge.** The mode is only for passing a core capability outward — upstream's or ours
+   (delay test, rule table, balancing pool, DNS group and chain state, DNS stream).
+   Business logic is not introduced in `daemon/`: if an RPC pulls in a new logic package, the logic lives
+   in its own package as a feature, and the RPC stays a thin bridge to it.
+2. **Handlers and client methods go in new `*_lx.go` files** (`daemon/started_service_*_lx.go`,
+   `experimental/libbox/command_client_*_lx.go`); in upstream files — zero lines beyond
+   the dispatch seam behind a marker.
+3. **The build tag `with_lx_command` is mandatory**, following the model of `daemon/started_service_usbip{,_stub}.go`:
+   handlers behind `//go:build with_lx_command`, the twin `*_stub.go` returns `codes.Unimplemented`.
+4. **The seam in `.proto` is behind a marker** `// lx:begin lx_command … // lx:end lx_command`, carried over by hand
+   on merge.
+5. **`.pb.go` is a regenerated artifact**: not edited by hand, regenerated from the merged
+   `.proto` by the target `make -f Makefile.lx lx-proto` with pinned plugin versions
    (`LX_PROTOC_GEN_GO_VERSION`, `LX_PROTOC_GEN_GO_GRPC_VERSION`).
-6. **Точка прошивки тега в AAR** — `sharedTags` в `cmd/internal/build_libbox/main.go`.
-7. **CI доказывает обе сборки**: без тега — поведенчески апстрим (`*_stub.go` отдаёт Unimplemented),
-   с тегом — RPC обслуживается.
-8. **Цена мержа — в SPEC**: список тронутых общих файлов (`.proto`, факт регенерации,
-   `build_libbox/main.go`). Выход за «несколько строк в `.proto` + регенерация + строка тега» —
-   фича переосмысливается.
+6. **The point where the tag is baked into the AAR** is `sharedTags` in `cmd/internal/build_libbox/main.go`.
+7. **CI proves both builds**: without the tag — upstream behavior (`*_stub.go` returns Unimplemented),
+   with the tag — the RPC is served.
+8. **The merge cost is in the SPEC**: the list of touched shared files (`.proto`, the fact of regeneration,
+   `build_libbox/main.go`). Going beyond "a few lines in `.proto` + regeneration + a tag line" means
+   the feature is rethought.
 
-Это единственное послабление формы изоляции в конституции, и оно не создаёт прецедента для других.
+This is the only relaxation of the isolation form in the constitution, and it sets no precedent for others.
 
 ---
 
-## 4. Лицензия
+## 4. License
 
-Апстрим — GPLv3. Портируемый код из сторонних проектов держать в отдельных файлах с сохранением
-исходных лицензионных заголовков и указанием происхождения.
+Upstream is GPLv3. Code ported from third-party projects is kept in separate files, with the
+original license headers preserved and the origin stated.

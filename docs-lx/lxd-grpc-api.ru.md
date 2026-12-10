@@ -1,6 +1,6 @@
 # gRPC API демона lxd — наблюдаемость для клиентских инструментов
 
-> 🌐 English version: **[lxd-grpc-api.md](lxd-grpc-api.md)** · Фича: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 English version: **[lxd-grpc-api.md](lxd-grpc-api.md)** · Фича: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md)
 
 Как клиент (лаунчер, профайлер, любой диагностический инструмент) читает живое
 состояние демона `sing-box lxd` по gRPC.
@@ -92,7 +92,7 @@ REST-ручки для профилирования самого процесс�
 В том же блоке лежат управляющие RPC, которые этот документ не описывает:
 
 - `SetChainPositionEnabled` — включение и выключение позиций цепочки `chain`
-  на лету ([фича CHAIN](../SPECS/FEATURES/015-CHAIN/FEATURE.md));
+  на лету ([фича CHAIN](../SPECS/FEATURES/015-CHAIN/FEATURE.ru.md));
 - `SetEndpointEnabled` — ручное включение и выключение WG/AWG- и
   Tailscale-endpoint'а, см. [lx-energy.ru.md §12](lx-energy.ru.md#12-ручной-переключатель-выключает-endpoint-без-правки-конфига);
 - `TailscaleLogin` — вход Tailscale-endpoint'а с новым auth key без перезапуска box;

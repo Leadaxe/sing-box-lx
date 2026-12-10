@@ -29,7 +29,7 @@ sing-box поддерживает этот набор не полностью и
 [protocols-transports.ru.md](protocols-transports.ru.md) (справочник
 параметров). Текущее состояние каждой области — в спеках фич:
 [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md),
-[XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md),
+[XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.ru.md),
 [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md).
 
 Для кого: разработчик ядра или клиента, который впервые открывает
@@ -347,7 +347,7 @@ ClientHello», и соединение сохраняет исходное на�
 - **`h3`/QUIC** не несёт TLS поверх TCP. Его защищает секция `quic` того же
   блока: байт-приманка перед первым Initial.
 - **Цепочки.** Узел на позиции
-  [`chain`](../SPECS/FEATURES/015-CHAIN/FEATURE.md) дозванивается через хоп
+  [`chain`](../SPECS/FEATURES/015-CHAIN/FEATURE.ru.md) дозванивается через хоп
   ниже как через свой `detour`.
   [MASQUE](../SPECS/FEATURES/009-MASQUE_WARP/FEATURE.md) по `h2` через
   detour идёт тем же путём.
@@ -819,7 +819,7 @@ CDN пропускает без вопросов.
 
 > ⚠️ Контракт транспорта задаёт Xray: наш клиент работает против Xray-сервера.
 > Расхождение даже в мелочи ломает соединение молча: запрос проходит,
-> данные не идут (фича [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md)). Реализация — `transport/v2rayxhttp/`.
+> данные не идут (фича [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.ru.md)). Реализация — `transport/v2rayxhttp/`.
 
 ## 4.2 Аплинк и даунлинк идут разными HTTP-запросами
 
@@ -1052,7 +1052,7 @@ XHTTP — единственный из протоколов этого доку
 
 - Запрос на транспорт [SagerNet/sing-box#3550](https://github.com/SagerNet/sing-box/issues/3550)
   удалён мейнтейнером: API отвечает `410 This issue was deleted`.
-  На него как на отказ ссылаются [CONSTITUTION](../SPECS/CONSTITUTION.md)
+  На него как на отказ ссылаются [CONSTITUTION](../SPECS/CONSTITUTION.ru.md)
   форка и [спека клиентского транспорта XHTTP](../SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/SPEC_v1.md).
 - Готовые реализации приносили дважды, обе закрыты без ревью.
   [PR #3879](https://github.com/SagerNet/sing-box/pull/3879) (kindestone,
@@ -1415,7 +1415,7 @@ build-тегами. Обратный порт, платформы sing-box в Xr
 
 | Что | Ванильный sing-box | sing-box-lx | Где |
 |---|---|---|---|
-| **XHTTP** | Транспорта нет: только `ws`, `grpc`, `httpupgrade`, `http`, `quic`. Узел с `xhttp` не загружается | Нативный транспорт `xhttp` за `with_xhttp`: все режимы, версия HTTP по правилу Xray, `xmux`, паддинг, размещение сессии | [§4](#4-xhttp), [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md) |
+| **XHTTP** | Транспорта нет: только `ws`, `grpc`, `httpupgrade`, `http`, `quic`. Узел с `xhttp` не загружается | Нативный транспорт `xhttp` за `with_xhttp`: все режимы, версия HTTP по правилу Xray, `xmux`, паддинг, размещение сессии | [§4](#4-xhttp), [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.ru.md) |
 | **REALITY: гибридный key share** | Вырезает `X25519MLKEM768` из приветствия (обход для старого uTLS, [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520)). Против Xray ≥ v26.9.8 каждый узел уходит на сайт-прикрытие | Шлёт то, что несёт пресет; `AuthKey` по тому ключу, который выберет сервер | [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
 | **REALITY: версия клиента** | Устаревшая константа; сервер с `minClientVer` отсекает | Минимум, который требует сервер | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
 | **REALITY: `key_share`** | Поля нет | `classical` / `hybrid` по узлу — для сетей, теряющих двухсегментное приветствие | [§1.3](#13-браузеры-шлют-гибридный-key-share), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
@@ -1470,7 +1470,7 @@ build-тегами. Обратный порт, платформы sing-box в Xr
 - **[protocols-transports.ru.md](protocols-transports.ru.md)** — [§1](protocols-transports.ru.md#1-xhttp-транспорт)
   XHTTP: каждое поле, дефолт, ошибка.
 - Спеки фич: [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md),
-  [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md),
+  [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.ru.md),
   [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md).
 - Задачи с подробным разбором: [гибридный key share в REALITY](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083),
   [`key_share`](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089),
