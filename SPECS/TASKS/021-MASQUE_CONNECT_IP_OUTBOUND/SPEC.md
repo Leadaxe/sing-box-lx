@@ -320,6 +320,12 @@ transport/masque/
     capsule.go           address/route capsules; iprange.go; checksum.go; icmp.go; *_test.go
 ```
 
+On the 1.15 line both packages are shared with upstream's own MASQUE (the `masque-client`/`masque-server`
+endpoints): upstream's files are `transport/masque/{client,server,session,pool,template,capsule,icmp}.go` and
+`protocol/masque/{endpoint,client,server}.go`; the files above are ours and sit next to them. `TypeMASQUE` stands next
+to `TypeMASQUEClient`. Added on 1.15: `protocol/masque/device_lx.go` (§Stack) and other `*_lx.go` files of later tasks;
+`transport/masque/client_lx.go` belongs to the `masque-client` endpoint, not to this outbound.
+
 Differences from the original plan: there is NO `client_h3.go` (h3 is in `masque.go`), NO `device.go`
 (on the 1.14 line `wireguard.NewDevice(System:false)` is reused directly; on 1.15 — `protocol/masque/device_lx.go`, §Stack), NO `const.go` (constants are in profile.go),
 connectip is a subpackage. h2 is a manual Framer (not http.Transport/h2c).
@@ -597,6 +603,7 @@ Files:
   `client_h2.go` (capsule DATAGRAM over a manual HTTP/2 on the `x/net/http2` Framer + hpack).
 - `protocol/masque/outbound.go` — adapter.Outbound: lazy run(), two pumps, DialContext/ListenPacket/Close.
 - `option/masque_lx.go`, `constant/proxy.go` (TypeMASQUE + displayName), `include/quic.go` (+quic_stub.go).
+- On the 1.15 line the same files stand in `transport/masque` and `protocol/masque` next to upstream's MASQUE (§Files).
 
 Deviations from the spec plan:
 - **Exporting `NewStackDevice` was NOT needed.** `transport/wireguard.NewDevice(DeviceOptions{Address,MTU})`

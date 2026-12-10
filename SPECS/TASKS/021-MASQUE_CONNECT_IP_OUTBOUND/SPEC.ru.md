@@ -321,6 +321,12 @@ transport/masque/
     capsule.go           address/route capsules; iprange.go; checksum.go; icmp.go; *_test.go
 ```
 
+На линии 1.15 оба пакета общие с собственным MASQUE апстрима (эндпоинты `masque-client`/`masque-server`):
+апстримные файлы — `transport/masque/{client,server,session,pool,template,capsule,icmp}.go` и
+`protocol/masque/{endpoint,client,server}.go`; перечисленные выше — наши и лежат рядом. `TypeMASQUE` стоит рядом
+с `TypeMASQUEClient`. На 1.15 добавились `protocol/masque/device_lx.go` (§Стек) и другие `*_lx.go` поздних задач;
+`transport/masque/client_lx.go` относится к эндпоинту `masque-client`, не к этому outbound.
+
 Отличия от первоначального плана: НЕТ `client_h3.go` (h3 в `masque.go`), НЕТ `device.go`
 (на линии 1.14 напрямую переиспользуется `wireguard.NewDevice(System:false)`; на 1.15 — `protocol/masque/device_lx.go`, §Стек), НЕТ `const.go` (константы в profile.go),
 connectip — подпакет. h2 — ручной Framer (не http.Transport/h2c).
@@ -599,6 +605,7 @@ ICMP-ответа (`restoreHopCount`).
   `client_h2.go` (capsule DATAGRAM поверх ручного HTTP/2 на `x/net/http2` Framer + hpack).
 - `protocol/masque/outbound.go` — adapter.Outbound: lazy run(), два насоса, DialContext/ListenPacket/Close.
 - `option/masque_lx.go`, `constant/proxy.go` (TypeMASQUE + displayName), `include/quic.go` (+quic_stub.go).
+- На линии 1.15 те же файлы стоят в `transport/masque` и `protocol/masque` рядом с MASQUE апстрима (§Файлы).
 
 Отклонения от плана спека:
 - **Экспорт `NewStackDevice` НЕ понадобился.** `transport/wireguard.NewDevice(DeviceOptions{Address,MTU})`
