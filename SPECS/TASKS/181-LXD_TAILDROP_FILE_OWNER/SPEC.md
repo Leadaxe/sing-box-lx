@@ -40,7 +40,7 @@ A new key in `daemon.json` ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §2):
 - A group that does not exist → the user's primary group and a `WARN`: `WARN lxd: tailscale.taildrop_owner "alice:media": no such group; the group is alice's primary group`.
 - macOS: `nobody` as well (uid `-2`, group `nobody`).
 - Windows: the key has no effect; files get the ACL of the daemon's other files ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §7.4). A set key gives `WARN lxd: tailscale.taildrop_owner has no effect on Windows`.
-- A daemon that does not run as root (macOS `install-user`, a console run as a user): the key has no effect, files belong to the daemon's user as in [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md); "root" in §4.2 means the daemon's user. A set key gives `WARN lxd: tailscale.taildrop_owner has no effect: the daemon does not run as root`. See §11, question 1.
+- A daemon that does not run as root (macOS `install-user`, a console run as a user): the key has no effect, files belong to the daemon's user as in [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md); "root" in §4.2 means the daemon's user. A set key gives `WARN lxd: tailscale.taildrop_owner has no effect: the daemon does not run as root` (owner's decision, §11).
 - With a group the modes open to it: `0750` for folders, `0640` for files; without one, `0700` and `0600`.
 - **Set explicitly** = the key is present and resolved to its user without a replacement by `nobody`.
 
@@ -53,7 +53,6 @@ A new key in `daemon.json` ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §2):
 | a node's folder `<taildrop_dir>/<node name>` | `taildrop_owner` | `0700` (`0750`) |
 | a connection's explicit folder (`taildrop_directory`) created by the daemon or the core | `taildrop_owner` | `0700` (`0750`) |
 | received files, partial files (`*.partial`), deletion markers (`*.deleted`) | `taildrop_owner` | `0600` (`0640`) |
-| `<state_dir>/taildrop_owner.done` (§6) | root | `0600` |
 
 - The daemon sets the mode of `<temp>/sing-box-lxd` on every start, while the folder is root's and a real directory (otherwise the fallback of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2).
 - The folders above `taildrop_dir` stay root's: the owner of a folder can replace its entries, and the owner of `/tmp/sing-box-lxd` could put a link in place of `taildrop_dir`.
@@ -87,7 +86,7 @@ Any root-owned sticky directory qualifies, not only `/tmp`. Where the rule appli
 
 This rule replaces the check of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 step 5 for the directories above `taildrop_dir`; the rest of step 5 (not a file, the fallback) stays, and a link on the way is judged by §4.4.
 
-`taildrop_dir` itself: the daemon creates a missing one (`Mkdir` from its parent, given to `taildrop_owner` by the descriptor). An existing one must belong to `taildrop_owner`, except the daemon's own paths left root's by the build of 180 — the default `<temp>/sing-box-lxd/taildrop` and the fallback `<state_dir>/taildrop` — which §6 gives to `taildrop_owner`. Any other existing `taildrop_dir` that is not `taildrop_owner`'s — the fallback and `WARN lxd: tailscale.taildrop_dir <path> belongs to uid 0 (root), not to taildrop_owner nobody; the daemon does not take over an existing folder. Taildrop goes to <state_dir>/taildrop. Give it to nobody (chown nobody <path>) or remove it`. See §11, question 2.
+`taildrop_dir` itself: the daemon creates a missing one (`Mkdir` from its parent, given to `taildrop_owner` by the descriptor). An existing one must belong to `taildrop_owner`; the daemon does not take over an existing `taildrop_dir`, its own default path included. One that is not `taildrop_owner`'s — the fallback and `WARN lxd: tailscale.taildrop_dir <path> belongs to uid 0 (root), not to taildrop_owner nobody; the daemon does not take over an existing folder. Taildrop goes to <state_dir>/taildrop. Give it to nobody (chown nobody <path>) or remove it`. 180 and 181 ship in one release (lx.53), so no released version leaves a root's `taildrop_dir` behind; the test machines that ran a build of 180 are fixed by hand.
 
 ### 4.3 A connection's folder
 
@@ -108,7 +107,7 @@ The paths of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §6 with these chang
 
 An explicit folder is not the daemon's to move, so the daemon does not refuse it for its parent; two rules decide whether Taildrop works there:
 
-1. **An existing folder is not taken over.** The folder is either created now — `Mkdir` from the opened parent succeeds (no `EEXIST`), and the new folder is given to `taildrop_owner` by its descriptor — or it already belongs to `taildrop_owner`. Otherwise Taildrop of the node stays off: `WARN lxd: tailscale "<tag>": taildrop_directory <path> belongs to uid 0 (root), not to taildrop_owner nobody; the daemon does not take over an existing folder. Taildrop of this node is off: give it to nobody (chown nobody <path>) or remove it`. The one exception is §6: the old default `<node state directory>/taildrop`.
+1. **An existing folder is not taken over.** The folder is either created now — `Mkdir` from the opened parent succeeds (no `EEXIST`), and the new folder is given to `taildrop_owner` by its descriptor — or it already belongs to `taildrop_owner`. Otherwise Taildrop of the node stays off: `WARN lxd: tailscale "<tag>": taildrop_directory <path> belongs to uid 0 (root), not to taildrop_owner nobody; the daemon does not take over an existing folder. Taildrop of this node is off: give it to nobody (chown nobody <path>) or remove it`. The one exception is §6: the old default `<node state directory>/taildrop`, given to `taildrop_owner` when it is root's.
 2. **The directories above the parent** pass §4.2. The parent itself may belong to anyone: its owner can only swap the folder's entry, and §5.1 refuses a swapped folder.
 
 Worked examples (`taildrop_owner` `nobody` unless said):
@@ -144,7 +143,7 @@ Under the daemon (a policy is set, §5.3):
 2. The parent is opened by its resolved path (`os.OpenRoot`) and checked to be the entry itself: `Lstat` of the path is a directory, not a link, and the same file (`os.SameFile`: device and inode) as the opened root's `"."`.
 3. When the caller creates (the receive): `Mkdir(<name>, 0o700)` from the opened parent. Success = created now; `EEXIST` = existed.
 4. The folder is opened from the parent (`Root.OpenRoot(<name>)`) and checked the same way: `Lstat` of the name from the parent, taken after the open, is a directory, not a link, and the same file as the opened folder's `"."`. `os.Root` follows a link that stays inside the root, so a folder replaced by a link to another node's folder is refused here.
-5. Created now → `fchown` to `taildrop_owner` and `fchmod` by the descriptor of the folder. Existed → it must belong to `taildrop_owner`; a folder of root or of anyone else is refused (except §6).
+5. Created now → `fchown` to `taildrop_owner` and `fchmod` by the descriptor of the folder. Existed → it must belong to `taildrop_owner`; a folder of root or of anyone else is refused (except the root's folders of §6, given away first).
 6. The result is a `*filemanager.Root` around the opened folder, so the callers in `taildrop.go` keep their signatures.
 
 A refused folder: a receive fails (the peer gets an error status from the core's `handlePeerRequest`, as for any write error), the inbox is empty, an open or a deletion through the API returns the error. The daemon logs the reason once per apply (§4.2, §4.3).
@@ -156,7 +155,7 @@ Outside the daemon (libbox, the CLI) no policy is set: the folder is created and
 Every file is opened from an opened folder, and right after the open, by the descriptor:
 
 - a regular file, one link (`nlink == 1`), and the same file as `Lstat` of the name taken after the open (a link in place of the file, even to a file of the same folder, is refused);
-- under the daemon: owned by `taildrop_owner`. A file of root is not trusted: only §6 handles those;
+- under the daemon: owned by `taildrop_owner`. A file of root is not trusted: only §6 handles those, before the core starts;
 - a file that fails is closed untouched: no truncate, no write, no read, and the operation fails.
 
 The opens:
@@ -194,33 +193,32 @@ The opens:
   - §6.
   The daemon's state directories (`<tailscale_dir>`, its own files) are root's and keep their own code.
 
-## 6. Files and folders left by earlier versions
+## 6. Root's files in the daemon's layout
 
-The build of 180 created `taildrop_dir`, the nodes' folders and every received file as root's. On the first start of this version the daemon gives them to `taildrop_owner`, once:
+On every start of the daemon, before the core starts, the daemon gives the root's files and folders of its own Taildrop layout to `taildrop_owner`. There is no marker: the same walk handles files received by earlier versions, files written by an older binary after a rollback of `lxd update`, and a `taildrop_owner` changed between starts (root's files only).
 
-- **Where.** Only:
-  - `taildrop_dir` itself, when it is the default `<temp>/sing-box-lxd/taildrop` or the fallback `<state_dir>/taildrop`;
-  - `<taildrop_dir>/<node name>` of the nodes of the active and last-good config;
-  - the old default `<node state directory>/taildrop` of the same nodes.
-  Not: a connection's explicit folder elsewhere (`/etc`, `/home/alice/Downloads`), an operator's `taildrop_dir`, nested folders.
+- **Where.** Only the daemon's layout, for the nodes of the active and last-good config:
+  - `<taildrop_dir>/<node name>` of a node without an explicit `taildrop_directory`;
+  - the old default `<tailscale_dir>/<node>/taildrop`.
+  Not: `taildrop_dir` itself, a connection's explicit folder (`/etc`, `/home/alice/Downloads`), nested folders.
 - **What.** The folder, when it is a real directory and root's; the files directly in it (no recursion) that are regular, root's and have one link. Links, FIFOs, nested folders, files of other owners and files with more than one link are untouched; a skipped file gets one `WARN` with the reason.
 - **How.** Through §5: the parent opened, the folder opened as the entry itself, each file opened from it as the entry itself; `fchown` and `fchmod` (`0700`/`0600`, `0750`/`0640` with a group) by the descriptor. Nothing is moved or deleted.
-- **Done** = the marker `<state_dir>/taildrop_owner.done` (`0600`) with the uid and gid it gave the files to; the walk does not run again. One line `INFO lxd: Taildrop: <n> received files and <m> folders given to nobody`; an error on a file is a `WARN` on that file and does not stop the start.
-- **After the marker** a root's file in a Taildrop folder is not trusted (§5.2), a root's folder is not opened (§5.1): only root could have made them.
-- **`taildrop_owner` changed between starts** (the marker's uid and gid differ): the walk runs again over the same places, from root or from the previous owner to the new one, and rewrites the marker. See §11, question 3.
+- **Log.** One line only when something changed: `INFO lxd: Taildrop: 3 received files and 1 folder in <path> given to nobody`, one line per folder. An error on a file is a `WARN` on that file and does not stop the start.
+- **Between starts** a root's file in a Taildrop folder is not trusted (§5.2) and a root's folder is not opened (§5.1): only root could have made them, and the next start gives them away.
+- **Cost.** A few folders, no recursion, one `Lstat` and one open per file.
 
 ## 7. What changes against upstream
 
 - Received files, partial files and markers are created with `0600` instead of `0666` (minus the umask) — always, with or without the daemon.
 - A file is used only as the entry itself: regular, one link, not a link; a read does not block on a FIFO — always.
 - Under the daemon: files and folders belong to `taildrop_owner` instead of root; the folder is opened from its parent and only when the daemon approved it.
-- Why: §1. How it reaches users: the next release; files received before it get the new owner on the first start (§6).
+- Why: §1. How it reaches users: release lx.53, together with [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md); files received by earlier versions in the old default `<node state directory>/taildrop` get the new owner on the first start (§6).
 
 ## 8. Edge cases
 
 - **Other services as `nobody`.** On many systems several daemons run as `nobody`. Where the files are reachable (§3: `taildrop_owner` set explicitly, an explicit `taildrop_dir` or connection folder in a reachable place), each of them can read and replace the received files. They cannot redirect the core's writes outside the folder (§5) and cannot make root run the files. For isolation set a separate user in `taildrop_owner`. The documentation for users says the same.
 - **The launcher reads received files** through the core's API (root), so neither the owner nor the modes limit it.
-- **A partial file left root's by an earlier version** is given to `taildrop_owner` by §6, then resumed. One that §6 skipped is refused on resume; the sender starts over.
+- **A partial file left root's** (an earlier version, a rollback) in the daemon's layout is given to `taildrop_owner` by §6 on the next start, then resumed. One that §6 skipped is refused on resume; the sender starts over.
 - **A connection folder inside the node's state directory** works, but `taildrop_owner` cannot reach it: `<tailscale_dir>` is root's `0700`.
 - **`hooks.unsafe_skip_owner_check: true`** turns the hooks' gate off; received files still cannot reach `<state_dir>/hooks` (§4.1, §4.3).
 - **Received files on another file system** than the rest: nothing changes; `nlink == 1` holds there too.
@@ -228,7 +226,8 @@ The build of 180 created `taildrop_dir`, the nodes' folders and every received f
 - **No user `nobody`** on the system (minimal images): uid and gid `65534` are used, with a `WARN`.
 - **The fallback `<state_dir>/taildrop` fails §4.2 itself** (a `<state_dir>` under a user's directory): there is no further fallback; Taildrop is off with a `WARN`, the daemon starts.
 - **Root's folders in `taildrop_dir` of nodes in neither config**: §6 does not give them away; the core never opens them; they go with the node's state directory (176 cleanup, `RemoveAll` does not depend on the owner).
-- **A rollback of `lxd update` after §6**: the old binary writes new files as root into the folders of `taildrop_owner`; after the update comes back, the marker is there and those files are refused (§5.2). See §11, question 5.
+- **A rollback of `lxd update`**: the old binary writes new files as root into the folders of `taildrop_owner`; when the new version starts again, §6 gives them to `taildrop_owner`.
+- **`taildrop_owner` changed between starts**: §6 gives root's files and folders to the new owner. Folders and files of the previous owner are not root's and stay as they are: §5.1 refuses such a folder, Taildrop of the node is off with a `WARN`, and the operator gives the folder to the new owner (`chown -R <new owner> <folder>`) or removes it.
 - **`taildrop_owner` changes** while the daemon runs: it takes effect on the next start, like every key of `daemon.json`.
 
 ## 9. Tests
@@ -249,7 +248,7 @@ The build of 180 created `taildrop_dir`, the nodes' folders and every received f
 - **Links on the way (§4.4)**: a link of another user under a sticky parent (`/tmp/sing-box-lxd → <dir>`) — the fallback with its `WARN`; the same in a connection's path — Taildrop of the node off; a link of root (macOS `/tmp`) — followed.
 - **Deeper inside `taildrop_dir`**: `taildrop_directory` `<taildrop_dir>/a/b` — Taildrop of the node off with its `WARN`.
 - **§4.3 rule 1**: an existing explicit folder of root — Taildrop of the node off, the folder unchanged; one created by the daemon — `taildrop_owner`.
-- **§6**: root files `0644` before the first start in `<taildrop_dir>/<node>` and in `<node state directory>/taildrop` — after it the new owner and mode, the marker with uid and gid; a second start changes nothing; a link, a FIFO, a file with two links, a nested folder — untouched; a root file in an explicit folder (`taildrop_directory` elsewhere) — untouched; a changed `taildrop_owner` — the walk runs again.
+- **§6**: root files `0644` in `<taildrop_dir>/<node>` and in `<node state directory>/taildrop` — after a start the new owner and mode, one `INFO` line; a second start changes nothing and writes no line; a link, a FIFO, a file with two links, a nested folder — untouched; a root file in an explicit folder (`taildrop_directory` elsewhere) and in a node folder of a node with an explicit `taildrop_directory` — untouched; a root file written between two starts (a rollback) — given away on the next start; a root's `taildrop_dir` — not taken over, the fallback with its `WARN`.
 - **The hooks' gate** rejects a received file put into `<state_dir>/hooks`.
 - **The Taildrop term** with the node's folder replaced by a link after the file was seen — the deletion does not leave the folder.
 - **Without the daemon**: no policy — the folder is opened as upstream, files are `0600`, a link and a hard link are still refused.
@@ -267,10 +266,11 @@ The build of 180 created `taildrop_dir`, the nodes' folders and every received f
 - `.github/workflows/lx-ci.yml`: `common/lxtaildrop/` in the list of tested packages (lx-ci tests only the packages it names) and the `sudo` step of §9.
 - `docs-lx/lxd-daemon.md` and `.ru.md`: the key, the owners, the note on other services as `nobody` (§8), the examples of §4.3.
 
-## 11. Open questions
+## 11. Owner's answers
 
-1. **A daemon that does not run as root** (macOS `install-user`, a console run). It cannot give files to another user, and §4.2 "root's" fails on the user's own `$TMPDIR`. Recommended: the key has no effect there with a `WARN`; "root" in §4.2 means the daemon's user; files belong to that user, as in 180.
-2. **An operator's `taildrop_dir` left root's by the build of 180.** §4.2 and §6 do not give an existing folder that is not the daemon's own path to `taildrop_owner`, so after the update Taildrop goes to the fallback with a `WARN` that names the `chown`. Recommended: keep — the daemon cannot tell a folder it created from `/etc`; the operator who set the path runs one command.
-3. **`taildrop_owner` changed between starts.** Recommended: §6 runs again from root or the previous owner to the new one (the marker keeps uid and gid). Without it the folders of the previous owner are refused by §5.1 and Taildrop stops until the operator changes the owners by hand.
-4. **A folder in a user's home** (§4.3, the example `/home/alice/Downloads/inbox`) never works: `/home/alice` is the user's, and §4.2 checks every directory above the parent. Recommended: keep — files reach a user through the launcher; a folder for direct access lies under a root-owned path (`/srv/<name>`).
-5. **Files written by an older binary after §6** (a rollback of `lxd update`, a manual run of an older version). Recommended: the walk of §6 runs on every start over the same places; it is cheap (a few folders, no recursion) and changes only root's regular single-link files, which after the marker only root can have made. The marker then only keeps the uid and gid for question 3.
+The questions of the draft are closed by the owner on 2026-12-10 ([HISTORY](HISTORY.md)):
+
+1. **A daemon that does not run as root**: the key has no effect, a `WARN`, files belong to the daemon's user (§2).
+2. **A root's `taildrop_dir` left by a build of 180**: 180 and 181 ship in one release (lx.53); the daemon does not take over folders made by a build of 180, the test machines are fixed by hand (§4.2).
+3. **`taildrop_owner` changed between starts** and 5. **files written by an older binary**: no marker; §6 runs on every start in the daemon's layout.
+4. **A folder in a user's home** does not work (§4.3): files reach a user through the launcher.
