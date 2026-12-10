@@ -566,10 +566,10 @@ func (e *Endpoint) Resume() error {
 	return wgDevice.Up()
 }
 
-// ActiveTCPFlows reports the number of ESTABLISHED TCP connections inside the
-// device's network stack (0 for the system-interface device, which has no
-// stack, and 0 while the stack does not expose the counter). lx: SPEC 020 — precise, keepalive-immune "live flows" gate for the
-// idle tick.
+// ActiveTCPFlows reports the number of TCP connections dialed through the
+// device's userspace stack and not closed yet (0 for the system-interface
+// device, which has no such count). lx: SPEC 020 — precise, keepalive-immune
+// "live flows" gate for the idle tick.
 func (e *Endpoint) ActiveTCPFlows() uint64 {
 	if counter, ok := e.loadTunDevice().(interface{ CurrentEstablished() uint64 }); ok { // issue #75
 		return counter.CurrentEstablished()

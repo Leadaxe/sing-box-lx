@@ -122,7 +122,7 @@ if reachable:
     eff = reachableThreshold                    // opt-in long window
 if IdleSince() < eff: exit
 if !started.Load(): exit                        // already down (guard / awg-chain / closed)
-if endpoint.ActiveTCPFlows() > 0: exit          // live TCP flows in the stack (no stamp; always 0 on 1.15, see gate 1)
+if endpoint.ActiveTCPFlows() > 0: exit          // live TCP flows in the stack (no stamp)
 delta = endpoint.TransferTotals() - lastTransferSum   // rx+tx from IpcGet, candidates only
 lastTransferSum += delta
 if delta >= 4096:                               // real (non-TCP) traffic of established flows
@@ -134,7 +134,7 @@ if idleAsleep.CAS(false→true):
 ```
 
 **The live-traffic gates** close a blackhole: activity used to be counted only by dials, while the data of an established connection goes app→conn→netstack→device without entering the protocol Endpoint — an endpoint with a live download that fell out of the active tree (the selector moved away, the pool was rebuilt) was shut down in the middle of the transfer, breaking the promise of `interrupt_exist_connections=false`. Two gates, both outside the hot path (only for suspend candidates):
-1. **`ActiveTCPFlows()`** — the `TCP.CurrentEstablished` gauge of the device's gVisor stack: an exact sign of live TCP flows (downloads, push sockets), **immune to WG keepalive/rekey**. Without a stamp — as soon as the last flow closes, the endpoint is idle again. For a device with a system interface (no stack) the gauge = 0. This is the 1.14 line: on 1.15 the `tun.Go` stack does not expose the counter, `ActiveTCPFlows()` returns 0, and a live flow keeps the endpoint awake only through gate 2.
+1. **`ActiveTCPFlows()`** — the `TCP.CurrentEstablished` gauge of the device's gVisor stack: an exact sign of live TCP flows (downloads, push sockets), **immune to WG keepalive/rekey**. Without a stamp — as soon as the last flow closes, the endpoint is idle again. For a device with a system interface (no stack) the gauge = 0. This is the 1.14 line. On 1.15 the `tun.Go` stack keeps no such gauge, so the device counts the TCP connections dialed through it: +1 on a successful dial, −1 on the first `Close` (`device_stack_flows_lx.go`). A connection the far side has finished but the owner has not closed yet still counts (errs towards staying awake); connections a peer opens into the stack are not counted (a `listen_port` endpoint never suspends). The same gate guards the build budget's eviction ([SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md)).
 2. **A threshold on the counter delta** (`delta >= 4096` bytes between decisions) — for non-TCP traffic (QUIC/UDP flows). A **threshold** specifically, not "the counters moved": keepalive (32 B/interval) and periodic rekey (~240 B/~2 min) move rx/tx constantly — a bare "changed" check would never put a peer with `persistent_keepalive` to sleep, burying the main saving (silencing the keepalive timers). The noise stays far below the threshold; a live flow breaks through it instantly. The agreed cost: a **silent** QUIC flow (rare pings) will not reach the threshold and will be put to sleep — QUIC re-establishes/migrates, the case is accepted.
 
 **`resumeOnDial()`** — at the start of every dial:
@@ -210,7 +210,7 @@ flowchart TD
     IDLE -- no --> OUT3([exit: too early])
     IDLE -- yes --> ST{started?}
     ST -- no --> OUT4([exit: already down - guard/closed])
-    ST -- yes --> TCP{"ActiveTCPFlows() > 0?\n(CurrentEstablished; 0 on 1.15)"}
+    ST -- yes --> TCP{"ActiveTCPFlows() > 0?\n(CurrentEstablished)"}
     TCP -- yes --> OUT5([exit: live TCP flows])
     TCP -- no --> DELTA{"delta rx+tx >= 4096 B\nsince the last decision?"}
     DELTA -- yes --> STAMP[stampActivity - reset the clock] --> OUT6([exit: live UDP/QUIC traffic])
@@ -336,7 +336,7 @@ Changed:
 - [`adapter/outbound.go`](../../../adapter/outbound.go) — the interfaces `IdleSuspendable` (3-arg `SuspendIfIdle`), `ReachabilityReporter` (now in `adapter/idle_suspend_lx.go`).
 - [`protocol/wireguard/endpoint.go`](../../../protocol/wireguard/endpoint.go) — the state (+`listenMode`, `lastTransferSum`) + `SuspendIfIdle`/`resumeOnDial`, DNS lookup before wake, `Close` under `resumeMu`, the `resumeOnDial` insertion into the dial gates (without the tag — cheap).
 - [`transport/wireguard/endpoint.go`](../../../transport/wireguard/endpoint.go) — the `suspended` flag (the pause-wake gate), `TransferTotals()`, `ActiveTCPFlows()`.
-- [`transport/wireguard/device_stack.go`](../../../transport/wireguard/device_stack.go) — `CurrentEstablished()` (the gVisor stack gauge, the 1.14 line; on 1.15 nothing implements it).
+- [`transport/wireguard/device_stack.go`](../../../transport/wireguard/device_stack.go) — the `flows` field of the stack device; [`device_stack_flows_lx.go`](../../../transport/wireguard/device_stack_flows_lx.go) — `CurrentEstablished()` (on 1.14 the gVisor gauge, on 1.15 the count of dialed connections).
 - `protocol/group/urltest.go` — the probe gate by `ReachabilityReporter`, `balancer.onChange` → `history.NotifyUpdated`. `selector.go` no longer has a SPEC 020 seam.
 
 ## Verified

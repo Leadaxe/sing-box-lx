@@ -26,6 +26,7 @@ type stackDevice struct {
 	closeOnce    sync.Once
 	inet4Address netip.Addr
 	inet6Address netip.Addr
+	flows        stackFlowsLx // lx: SPEC 020 — live TCP flows for the idle gate
 }
 
 func newStackDevice(options DeviceOptions) (*stackDevice, error) {
@@ -61,7 +62,7 @@ func (w *stackDevice) DialContext(ctx context.Context, network string, destinati
 		if err != nil {
 			return nil, err
 		}
-		return tcpConn, nil
+		return w.flows.track(tcpConn), nil // lx: SPEC 020 — count the flow until Close
 	case N.NetworkUDP:
 		var udpConn *tun.GoUDPConn
 		udpConn, err = w.stack.DialUDP(netip.AddrPortFrom(bind, 0), destination.AddrPort())

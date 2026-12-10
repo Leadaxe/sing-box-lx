@@ -355,7 +355,7 @@ func (w *Endpoint) SuspendIfIdle(reachable bool, threshold time.Duration, reacha
 	// so the dial clock alone would suspend an endpoint mid-transfer and blackhole
 	// the connection. Two live-traffic gates, both off the hot path (suspend
 	// candidates only):
-	// 1. Established TCP flows in the device's gVisor stack — precise and immune
+	// 1. Open TCP flows dialed through the device's stack — precise and immune
 	//    to WireGuard keepalive/rekey noise. No activity stamp: the moment the
 	//    last flow closes, the endpoint is idle again.
 	if w.endpoint.ActiveTCPFlows() > 0 {
