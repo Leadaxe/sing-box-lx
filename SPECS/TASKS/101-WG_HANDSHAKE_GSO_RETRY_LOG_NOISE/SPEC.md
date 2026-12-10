@@ -11,7 +11,7 @@ A task about UDP GSO on the fork's handshake paths. How we got here is in [HISTO
 | Type | B (bug). Part 1 — log noise: a successful handshake resend without UDP GSO was printed as ERROR. Part 2 — the batch before the initiation went into UDP GSO with a segment size of 1–3 bytes and hung the network card |
 | Status | **Part 1 — D (done)**: submodule `d0568ce`, released in `v1.14.1-lx.13`, closed by the owner 2026-11-14. **Part 2 — I (implemented)**, 2026-11-24: submodule `dc21fea`, ships in `v1.14.4-lx.36`. Verified by the fork's tests and a run on the NanoPi (RK3568, `rk_gmac-dwmac`, Linux 6.1). Not verified: a phone where the kernel rejects such GSO (§4) |
 | Branch | `lx`; submodule `submodules/wireguard-go`, branch `lx-awg2-v007` |
-| Related | [issue #82](https://github.com/Leadaxe/sing-box-lx/issues/82) (part 2), [issue #81](https://github.com/Leadaxe/sing-box-lx/issues/81) and [160](../160-WG_DIRECT_SEND_COST/SPEC.ru.md) (resending after a GSO refusal), [153](../153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) (batch composition and its filter), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (the fork's handshake paths), [094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md) (the same class as part 1), LxBox #95 |
+| Related | [issue #82](https://github.com/Leadaxe/sing-box-lx/issues/82) (part 2), [issue #81](https://github.com/Leadaxe/sing-box-lx/issues/81) and [160](../160-WG_DIRECT_SEND_COST/SPEC.md) (resending after a GSO refusal), [153](../153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) (batch composition and its filter), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (the fork's handshake paths), [094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md) (the same class as part 1), LxBox #95 |
 
 ## 1. How the bind handles GSO
 

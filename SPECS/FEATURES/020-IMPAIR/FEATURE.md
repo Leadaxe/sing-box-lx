@@ -8,7 +8,7 @@
 | Build tag | `with_lx_impair`; part of `LX_TAGS` and of the AAR (owner's decision 2026-11-25) |
 | State | I — implemented in task [164](../../TASKS/164-IMPAIR_OUTBOUND/SPEC.md): unit tests of the model and integration tests on loopback pass, no field runs in this build |
 
-User documentation: [docs-lx/lx-impair.ru.md](../../../docs-lx/lx-impair.ru.md)
+User documentation: [docs-lx/lx-impair.md](../../../docs-lx/lx-impair.md)
 ([EN](../../../docs-lx/lx-impair.md)).
 
 ## Purpose

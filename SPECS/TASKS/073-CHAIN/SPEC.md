@@ -56,7 +56,7 @@ An unknown key is a decoder error. The keys of the link model `idle_timeout`, `s
 
 ### 2.2 The `lx.detour` block
 
-What the core does with any node under `detour` — its own or from a chain: MTU alignment and the `strip` filters. One list of exceptions for both mechanisms. The user reference is [lx-block.ru.md](../../../docs-lx/lx-block.ru.md#lxdetour--что-ядро-делает-с-узлом-под-detour).
+What the core does with any node under `detour` — its own or from a chain: MTU alignment and the `strip` filters. One list of exceptions for both mechanisms. The user reference is [lx-block.md](../../../docs-lx/lx-block.md#lxdetour--what-the-core-does-to-a-node-under-detour).
 
 ```json
 "lx": { "detour": {

@@ -171,7 +171,7 @@ app traffic → inner IP stack → IP packets → into the tunnel
 | [152 — TUNNEL_SESSION_INTERNAL_UNDERLAY](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) | Analysis of 2026-11-03: `masque` behind a selector without `interrupt_exist_connections` stayed on the old node after the selection changed — the session underlay was dialed in the context of the first user connection and was considered external. `dialer.NewSessionDialerLx` on the underlay dialer (like upstream `ContextForMultiplexSession` for mux); the same seam for trusttunnel and, through `lxdatagram.Dialer`, for hysteria2/tuic | I |
 
 The full table of parameters is `CONFIG.md` in task 021; the correspondence table of
-old and new keys is in the config reference ([docs-lx/lx-config.ru.md §4](../../../docs-lx/lx-config.ru.md)).
+old and new keys is in the config reference ([docs-lx/lx-config.md §4](../../../docs-lx/lx-config.md)).
 
 Related: [028](../../TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) — a tunnel
 did not work inside another tunnel, see [HOTFIXES](../004-HOTFIXES/FEATURE.md).

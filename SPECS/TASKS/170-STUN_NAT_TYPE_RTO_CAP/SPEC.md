@@ -9,7 +9,7 @@
 | Type | B (bug) — upstream: the wait interval in `common/stun` has no upper bound |
 | Status | I (implemented) — loopback test; not run through a node against a live server |
 | Source | L×Box check on the emulator 2026-12-01: the NAT type through a node with the VPN off breaks off with "timeout" after ~32 s |
-| Related | [SPEC 139](../139-CONNECTION_TEST/SPEC.ru.md) §3.5 (the STUN test through the router) |
+| Related | [SPEC 139](../139-CONNECTION_TEST/SPEC.md) §3.5 (the STUN test through the router) |
 
 ## Problem
 

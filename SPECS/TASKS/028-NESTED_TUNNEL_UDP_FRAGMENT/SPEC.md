@@ -9,7 +9,7 @@
 | Type | B (bug) — nested tunnels (AWG/WG/MASQUE through `detour`) do not work on the device; direct nodes through the same detour work |
 | Status | C — the fix is implemented, the stand is green (a unit test of the DF flag + e2e AWG-over-AWG); the field test on the device remains |
 | Configuration owner | The **default** behavior of `udp_fragment` for the `wireguard` endpoint and the `masque` outbound (a protocol default, the field itself is upstream). The interaction "nested tunnel ↔ detour ↔ MTU" is this spec |
-| Related | The start of the line "packet size on send against the tunnel below": → [073](../073-CHAIN/HISTORY.md#task-073) §3.5 (MTU of `chain` hops) → [120](../120-MTU_ALIGN/HISTORY.md#task-120) (`lx.mtu_align` under a plain `detour`, issue #37) → [144](../120-MTU_ALIGN/HISTORY.md#task-144) (capacity bounds, the 1280 floor, `s4`). Not that line: [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) — receive, a single oversize packet through a stream `detour` closed the QUIC transport; here and below the readers (the OS kernel, netstack) truncate silently |
+| Related | The start of the line "packet size on send against the tunnel below": → [073](../073-CHAIN/HISTORY.md#task-073) §3.5 (MTU of `chain` hops) → [120](../120-MTU_ALIGN/HISTORY.md#task-120) (`lx.mtu_align` under a plain `detour`, issue #37) → [144](../120-MTU_ALIGN/HISTORY.md#task-144) (capacity bounds, the 1280 floor, `s4`). Not that line: [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) — receive, a single oversize packet through a stream `detour` closed the QUIC transport; here and below the readers (the OS kernel, netstack) truncate silently |
 
 ## 0. TL;DR
 

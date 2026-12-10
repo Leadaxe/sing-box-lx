@@ -10,7 +10,7 @@
 | Status | D — in releases: the mechanism since lx.14, the stream-protocol boundary, the 1280 floor and `s4` since lx.26, the key in the `lx.detour` block since lx.37. The field case [144](HISTORY.md#task-144) (criterion 10) is not verified on a device; the tail of issue #37 waits for the reporter's log |
 | Build tag | none: the `common/lxmtu` package and the pre-pass in `box_lx.go` are always in the build; `chain` hops are behind `with_lx_chain` |
 | Request | [Leadaxe/sing-box-lx#37](https://github.com/Leadaxe/sing-box-lx/issues/37) — hysteria2 through a `detour` to masque (WARP) is silent with an IPv6 server |
-| Related | [FEATURE 015](../../FEATURES/015-CHAIN/FEATURE.md) · [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) (masque below) · [165](../073-CHAIN/HISTORY.md#task-165) (the `lx.detour` block, chain hops, change records) · [073](../073-CHAIN/HISTORY.md#task-073) (the first chain MTU logic) · [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) (the outer QUIC of masque) · [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) (DF cleared on the outer socket) · [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (the root `lx` block) · [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) · [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) · [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) (not this line: receiving through a stream `detour`) |
+| Related | [FEATURE 015](../../FEATURES/015-CHAIN/FEATURE.md) · [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) (masque below) · [165](../073-CHAIN/HISTORY.md#task-165) (the `lx.detour` block, chain hops, change records) · [073](../073-CHAIN/HISTORY.md#task-073) (the first chain MTU logic) · [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) (the outer QUIC of masque) · [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) (DF cleared on the outer socket) · [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (the root `lx` block) · [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) · [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) · [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) (not this line: receiving through a stream `detour`) |
 | Consolidated from | [120](HISTORY.md#task-120) (2026-10) · [144](HISTORY.md#task-144) (2026-10) |
 
 This consolidated task collects everything done on path MTU alignment: the common mechanism ([120](HISTORY.md#task-120)) and the corrections to the capacity model ([144](HISTORY.md#task-144)). New changes in this area go here too: new behavior is an edit of this SPEC.md plus a record in [HISTORY.md](HISTORY.md), not a new number (owner's decision 2026-12-08).
@@ -25,7 +25,7 @@ Values are only lowered. Every changed field is visible in the start log and in 
 
 ## 2. The config knob
 
-The key lives in the `lx.detour` block, shared with the `strip` filters ([165](../073-CHAIN/HISTORY.md#task-165); reference — [lx-block.ru.md](../../../docs-lx/lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)):
+The key lives in the `lx.detour` block, shared with the `strip` filters ([165](../073-CHAIN/HISTORY.md#task-165); reference — [lx-block.md](../../../docs-lx/lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment)):
 
 ```jsonc
 "lx": { "detour": { "mtu_align": "clamp", "except_outbounds": ["my-wg"] } }

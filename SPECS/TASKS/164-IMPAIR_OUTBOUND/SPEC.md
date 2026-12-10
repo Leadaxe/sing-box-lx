@@ -21,7 +21,7 @@ random and bursty loss, rate jumps, stalls, outages by schedule and on command a
 separate sublines for some of the connections (by site, port, every N-th), named line profiles.
 No root and no netem. How to degrade is defined by a single `link_params` object, the same everywhere. Datagrams are lost,
 streams are delayed (a loss turns into a stream stall, like a retransmission in TCP). It is
-present in release builds and does nothing without `type: impair` in the config. User documentation — [docs-lx/lx-impair.ru.md](../../../docs-lx/lx-impair.ru.md).
+present in release builds and does nothing without `type: impair` in the config. User documentation — [docs-lx/lx-impair.md](../../../docs-lx/lx-impair.md).
 
 ## 1. Problem
 
