@@ -348,6 +348,11 @@ func unixSelfCheckEnv(euid, ppid int, xpcService string, executable func() (stri
 // A passed check in the service context logs one INFO line.
 func CheckServiceExecutable(allowUnsafe bool, daemon bool) error {
 	info, warning, err := evaluateSelfCheck(platformSelfCheckEnv(daemon), allowUnsafe)
+	if startRetrying.Load() {
+		// A check run again while the start waits (SPEC 183 §4.9) said its
+		// lines on the first try.
+		return err
+	}
 	if info != "" {
 		log.Info(info)
 	}

@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/log"
@@ -25,6 +26,11 @@ var (
 	listenRetryInterval = 2 * time.Second
 	listenRetryLimit    = time.Hour
 )
+
+// startRetrying is set while WaitStart runs the start checks again: the
+// lines they write on the way (the self-check's INFO and WARN) are written
+// once per waiting, on the first try.
+var startRetrying atomic.Bool
 
 // ErrStartStopped: the service was stopped while the start waited; the
 // process exits with code 0.
@@ -48,6 +54,8 @@ func waitStart(ctx context.Context, attempt func() error, err error) error {
 	log.Error(reported, "; checking again every minute, exiting after an hour")
 	ticker := time.NewTicker(startRetryInterval)
 	defer ticker.Stop()
+	startRetrying.Store(true)
+	defer startRetrying.Store(false)
 	for {
 		select {
 		case <-ctx.Done():

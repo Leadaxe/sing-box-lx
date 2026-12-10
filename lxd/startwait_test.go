@@ -35,8 +35,17 @@ func TestWaitStartFixed(t *testing.T) {
 		}
 		return nil
 	}
-	if err := waitStart(context.Background(), attempt, attempt()); err != nil {
+	attemptQuiet := func() error {
+		if tries > 0 && !startRetrying.Load() {
+			t.Error("a retry runs without the quiet mark")
+		}
+		return attempt()
+	}
+	if err := waitStart(context.Background(), attemptQuiet, attempt()); err != nil {
 		t.Fatal(err)
+	}
+	if startRetrying.Load() {
+		t.Fatal("the quiet mark stays after the start")
 	}
 	if tries != 4 {
 		t.Fatalf("tries = %d, want 4", tries)
