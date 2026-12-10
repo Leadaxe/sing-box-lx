@@ -9,7 +9,7 @@
 | Тип | B (bug) — закрытие endpoint'а `tailscale` навсегда встаёт внутри netstack у tsnet, а с ним и закрытие box |
 | Статус | I (implemented) — утверждено владельцем 2026-12-10; юнит-тесты на локальном netstack; не выпущено, на роутере не прогонялось |
 | Ветка | `lx` |
-| Build-tag | `with_tailscale` (пакет); сам файл под `with_gvisor`, как `endpoint.go`, — линия 1.14; на 1.15 файла нет (§6) |
+| Build-tag | `with_tailscale` (пакет); сам файл под `with_gvisor`, как `endpoint.go`, — линия 1.14; на 1.15 файла нет (§5) |
 | Источник | Роутер с lxd, ядро `v1.14.6-lx.43`, 2026-12-10: зависло применение конфига, дамп горутин от сторожа закрытия |
 | Связано | [113](../113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.ru.md) (другое зависание при закрытии того же endpoint'а, в `device.Close`), [030](../030-FAST_BOX_SHUTDOWN/SPEC.ru.md) (сторож закрытия, который снял дамп), [146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.ru.md) (тот же класс: остановка box, которая не возвращается) |
 

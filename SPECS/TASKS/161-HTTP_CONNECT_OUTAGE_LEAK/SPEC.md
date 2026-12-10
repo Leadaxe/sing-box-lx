@@ -39,7 +39,8 @@ separately.
 - An earlier cancellation or deadline of the caller still interrupts the exchange.
 - Expiry returns the context error (`context.DeadlineExceeded`, `Timeout() == true`).
   Proxy responses and other errors keep their cause.
-- On refusal or timeout the connection to the proxy is closed.
+- On refusal or timeout over HTTP/1.1 the connection to the proxy is closed; over HTTP/2 the stream is
+  cancelled and released to the session.
 - The bound covers the exchange only. It does not reach the dial of the proxy connection, `detour`
   or an established tunnel: the handshake context is cancelled on return, and an HTTP/2 stream lives
   on its own context.
@@ -113,7 +114,7 @@ server — a timeout with `os.ErrDeadlineExceeded` and a closed socket; the call
 return; an earlier caller deadline wins; a successful exchange keeps the tunnel and the bytes
 that came with the response after the threshold expires; a dialer without the `lxhandshake` context is transparent.
 Tests: `common/lxhandshake/handshake_test.go`, `protocol/socks/handshake_timeout_lx_test.go`,
-`transport/http/handshake_lx_test.go`; the guard test of the upstream httpupgrade limit —
+`transport/http/handshake_lx_test.go` (for `http` only the bound and the tunnel after it, §Acceptance); the guard test of the upstream httpupgrade limit —
 `transport/v2rayhttpupgrade/handshake_timeout_lx_test.go`;
 lx-ci runs these packages under `-race`. The marker in upstream files is `// lx: SPEC 161`.
 
