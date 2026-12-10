@@ -85,7 +85,7 @@ Any root-owned sticky directory qualifies, not only `/tmp`. Where the rule appli
   - `WARN lxd: tailscale.taildrop_dir /srv/x/taildrop: /srv/x is root's, mode 0775, writable by its group; … Remove the write bit (chmod go-w /srv/x) or set another tailscale.taildrop_dir`
 - **A connection's explicit folder** (§4.3): the directories above its parent, on the check before an apply, the apply, a rollback and a start with last-good. A failure gives a `WARN` and Taildrop of that node stays off (§5.1); the config is applied.
 
-This rule replaces the check of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 step 5 for the directories above `taildrop_dir`; the rest of step 5 (not a link, not a file, the fallback) stays.
+This rule replaces the check of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 step 5 for the directories above `taildrop_dir`; the rest of step 5 (not a file, the fallback) stays, and a link on the way is judged by §4.4.
 
 `taildrop_dir` itself: the daemon creates a missing one (`Mkdir` from its parent, given to `taildrop_owner` by the descriptor). An existing one must belong to `taildrop_owner`, except the daemon's own paths left root's by the build of 180 — the default `<temp>/sing-box-lxd/taildrop` and the fallback `<state_dir>/taildrop` — which §6 gives to `taildrop_owner`. Any other existing `taildrop_dir` that is not `taildrop_owner`'s — the fallback and `WARN lxd: tailscale.taildrop_dir <path> belongs to uid 0 (root), not to taildrop_owner nobody; the daemon does not take over an existing folder. Taildrop goes to <state_dir>/taildrop. Give it to nobody (chown nobody <path>) or remove it`. See §11, question 2.
 
@@ -96,7 +96,8 @@ The paths of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §6 with these chang
 | `taildrop_directory` in the config | Result |
 |---|---|
 | not set | `<taildrop_dir>/<node name>` |
-| inside `<taildrop_dir>`, or strictly inside the node's own state directory (`…/tailscale/<node>/taildrop`) | as is |
+| directly in `<taildrop_dir>` (one segment), or strictly inside the node's own state directory (`…/tailscale/<node>/taildrop`) | as is |
+| deeper inside `<taildrop_dir>` | as is; Taildrop of the node off with a `WARN`: `taildrop_dir` lies above the parent and belongs to `taildrop_owner` (§4.2) |
 | equal to the node's state directory or containing it | `422` |
 | equal to or containing `<state_dir>`, `core.dir`, `resources.dir`, `tailscale.dir`, `<state_dir>/hooks`, the directory of `sing-box` | `422` |
 | inside `<state_dir>/hooks`, `resources.dir`, `core.dir`, or inside `tailscale.dir` other than strictly inside its own node's state directory | `422` |
@@ -126,6 +127,7 @@ So a folder in a user's home does not work: a user owns their home and could rep
 ### 4.4 Resolved paths
 
 - Every check of §4.1–§4.3 and every overlap check of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 runs on paths with links resolved: the longest existing prefix of the path is resolved (`filepath.EvalSymlinks`), the missing rest is appended. On macOS `/tmp` is `/private/tmp`, and the checks see `/private/tmp`.
+- A link met on the way is followed only when it belongs to root (on unix; the rule `trustedSymlink` of `lxd/tailscale_state_unix.go`, as for the Tailscale zone). A link of another user fails the check like a directory of another user: in a sticky `/tmp` anyone can put `/tmp/sing-box-lxd → /etc`, and after resolution the chain `/`, `/etc` would pass §4.2. For `taildrop_dir` — the fallback and a `WARN` naming the link and its owner; for a connection's folder — Taildrop of the node off with a `WARN`. Windows: a reparse point on the way fails the check.
 - After the start checks the daemon uses only the resolved `taildrop_dir` (and the other three directories): it goes into the core's config for nodes without `taildrop_directory`, into `/admin/info`, into the comparisons with a connection's `taildrop_directory`, and into §5.
 - A connection's `taildrop_directory` stays in the core's config as set (180 §6); the daemon resolves it for the checks and registers the resolved parent for §5.1.
 - Case is ignored on macOS and Windows, as in [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) §3.2.
@@ -223,11 +225,15 @@ The build of 180 created `taildrop_dir`, the nodes' folders and every received f
 - **`hooks.unsafe_skip_owner_check: true`** turns the hooks' gate off; received files still cannot reach `<state_dir>/hooks` (§4.1, §4.3).
 - **Received files on another file system** than the rest: nothing changes; `nlink == 1` holds there too.
 - **A FIFO, a socket or a device** in a Taildrop folder: not listed in the inbox (upstream lists regular files only), refused on any open.
+- **No user `nobody`** on the system (minimal images): uid and gid `65534` are used, with a `WARN`.
+- **The fallback `<state_dir>/taildrop` fails §4.2 itself** (a `<state_dir>` under a user's directory): there is no further fallback; Taildrop is off with a `WARN`, the daemon starts.
+- **Root's folders in `taildrop_dir` of nodes in neither config**: §6 does not give them away; the core never opens them; they go with the node's state directory (176 cleanup, `RemoveAll` does not depend on the owner).
+- **A rollback of `lxd update` after §6**: the old binary writes new files as root into the folders of `taildrop_owner`; after the update comes back, the marker is there and those files are refused (§5.2). See §11, question 5.
 - **`taildrop_owner` changes** while the daemon runs: it takes effect on the next start, like every key of `daemon.json`.
 
 ## 9. Tests
 
-`common/lxtaildrop/` (no tag), `lxd/` with `with_lxd`, `protocol/tailscale/` with `with_tailscale`; unix; the owner tests run as root (`os.Geteuid() == 0`, skipped otherwise, run in lx-ci's container).
+`common/lxtaildrop/` (no tag), `lxd/` with `with_lxd`, `protocol/tailscale/` with `with_tailscale`; unix; the owner tests run as root (`os.Geteuid() == 0`, skipped otherwise, lx-ci runs as an unprivileged user, so a `sudo go test` step for `common/lxtaildrop/` and the owner tests of `lxd/` is added to it).
 
 - **Links at files**: a link in place of a partial file (to a file outside the folder and to a received file of the same folder); a link in place of a finished file at download and at the checksum — nothing outside the entry is written, truncated, read or re-owned, the operation fails.
 - **A link in place of a node's folder** inside `taildrop_dir` (to `/etc`-like test directory outside and to another node's folder) — receive, download, deletion and the Taildrop term all fail; nothing where the link points changes.
@@ -240,6 +246,8 @@ The build of 180 created `taildrop_dir`, the nodes' folders and every received f
 - **Overlaps of §4.3**, each one: `422` with its text; strictly inside the node's own state directory — allowed; equal to it — `422`.
 - **§4.2**: a parent owned by another user; root's and group-writable; root's with the sticky bit — allowed; `/tmp` on macOS through `/private/tmp` — the checks see the resolved path, the default works.
 - **Resolved overlaps (§4.4)**: `taildrop_dir` given through a link to `<state_dir>/hooks` — refused.
+- **Links on the way (§4.4)**: a link of another user under a sticky parent (`/tmp/sing-box-lxd → <dir>`) — the fallback with its `WARN`; the same in a connection's path — Taildrop of the node off; a link of root (macOS `/tmp`) — followed.
+- **Deeper inside `taildrop_dir`**: `taildrop_directory` `<taildrop_dir>/a/b` — Taildrop of the node off with its `WARN`.
 - **§4.3 rule 1**: an existing explicit folder of root — Taildrop of the node off, the folder unchanged; one created by the daemon — `taildrop_owner`.
 - **§6**: root files `0644` before the first start in `<taildrop_dir>/<node>` and in `<node state directory>/taildrop` — after it the new owner and mode, the marker with uid and gid; a second start changes nothing; a link, a FIFO, a file with two links, a nested folder — untouched; a root file in an explicit folder (`taildrop_directory` elsewhere) — untouched; a changed `taildrop_owner` — the walk runs again.
 - **The hooks' gate** rejects a received file put into `<state_dir>/hooks`.
@@ -256,6 +264,8 @@ The build of 180 created `taildrop_dir`, the nodes' folders and every received f
 - `lxd/tailscale_path.go`: the `422` of §4.3, the registration of folders, `prepareNodeDirs` through the helper.
 - `lxd/tailscale_taildrop.go`, `lxd/tailscale_gc.go`: the openings through the helper.
 - `lxd/daemonconfig.go`: the key `tailscale.taildrop_owner`.
+- `.github/workflows/lx-ci.yml`: `common/lxtaildrop/` in the list of tested packages (lx-ci tests only the packages it names) and the `sudo` step of §9.
+- `docs-lx/lxd-daemon.md` and `.ru.md`: the key, the owners, the note on other services as `nobody` (§8), the examples of §4.3.
 
 ## 11. Open questions
 
@@ -263,3 +273,4 @@ The build of 180 created `taildrop_dir`, the nodes' folders and every received f
 2. **An operator's `taildrop_dir` left root's by the build of 180.** §4.2 and §6 do not give an existing folder that is not the daemon's own path to `taildrop_owner`, so after the update Taildrop goes to the fallback with a `WARN` that names the `chown`. Recommended: keep — the daemon cannot tell a folder it created from `/etc`; the operator who set the path runs one command.
 3. **`taildrop_owner` changed between starts.** Recommended: §6 runs again from root or the previous owner to the new one (the marker keeps uid and gid). Without it the folders of the previous owner are refused by §5.1 and Taildrop stops until the operator changes the owners by hand.
 4. **A folder in a user's home** (§4.3, the example `/home/alice/Downloads/inbox`) never works: `/home/alice` is the user's, and §4.2 checks every directory above the parent. Recommended: keep — files reach a user through the launcher; a folder for direct access lies under a root-owned path (`/srv/<name>`).
+5. **Files written by an older binary after §6** (a rollback of `lxd update`, a manual run of an older version). Recommended: the walk of §6 runs on every start over the same places; it is cheap (a few folders, no recursion) and changes only root's regular single-link files, which after the marker only root can have made. The marker then only keeps the uid and gid for question 3.
