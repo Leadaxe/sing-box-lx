@@ -102,9 +102,13 @@ func TestDaemonDirsRefused(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(stateDir, "core"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// It does not refuse the start: the core does not start (SPEC 183 §4.6).
 	options := Options{StateDir: stateDir}
-	if err := PrepareDaemonDirs(&options, DaemonConfig{}); err == nil || err.Error() != "lxd: core.dir "+filepath.Join(stateDir, "core")+" is not a directory" {
-		t.Fatalf("%v", err)
+	if err := PrepareDaemonDirs(&options, DaemonConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	if !options.folderFailed(gateCoreDir) || options.folderProblems[0].problem.text != filepath.Join(stateDir, "core")+" is not a directory" {
+		t.Fatalf("%+v", options.folderProblems)
 	}
 	_ = temp
 }

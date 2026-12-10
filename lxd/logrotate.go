@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/sagernet/sing-box/log"
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
@@ -63,8 +64,10 @@ type logRotator struct {
 	releaseHeld bool
 
 	openedAt time.Time
-	stop     chan struct{}
-	done     chan struct{}
+	// warned: the file failed its check; the WARN was written once.
+	warned bool
+	stop   chan struct{}
+	done   chan struct{}
 }
 
 // newLogRotator applies the defaults: zero or negative limits mean "default",
@@ -98,8 +101,14 @@ var logRotateByCopy bool
 // Start rotates a stale leftover, opens and redirects, then begins the
 // background age/size watch.
 func (r *logRotator) Start() error {
-	if err := os.MkdirAll(filepath.Dir(r.path), 0o700); err != nil {
-		return E.Cause(err, "create log directory")
+	// The walk of SPEC 183 §2.2 creates the missing folders, 0700.
+	if _, problem := checkLogFile(r.path, false); problem != nil {
+		return problem
+	}
+	if _, err := os.Lstat(filepath.Dir(r.path)); err != nil {
+		if _, problem := makeTrustedDir(filepath.Dir(r.path), daemonTrustRule(), 0o700, -1, -1); problem != nil {
+			return problem
+		}
 	}
 	// A file last written longer than maxAge ago is a previous life's history:
 	// back it up so the fresh tail starts clean. (mtime, not birth time —
@@ -148,6 +157,16 @@ func (r *logRotator) loop() {
 // tick instead of writing into an unlinked inode forever). The held file of
 // the copy strategy cannot be deleted while the daemon lives.
 func (r *logRotator) checkOnce() {
+	// A folder or file that stopped passing (SPEC 183 §4.2): the daemon
+	// keeps writing into the descriptor it holds, no rotation, no re-open.
+	if _, problem := checkLogFile(r.path, false); problem != nil {
+		if !r.warned {
+			r.warned = true
+			log.Warn(gateWarning(gateDaemonLog, r.path, problem, "the log is not rotated, the daemon keeps writing into the file it holds"))
+		}
+		return
+	}
+	r.warned = false
 	info, err := os.Stat(r.path)
 	if os.IsNotExist(err) && !r.copyTruncate {
 		_ = r.openAndRedirect()
@@ -177,9 +196,18 @@ func (r *logRotator) openAndRedirect() error {
 	if r.copyTruncate && r.held != nil {
 		return nil
 	}
-	file, err := os.OpenFile(r.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	file, err := os.OpenFile(r.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND|fileNoFollow, 0o600)
 	if err != nil {
 		return E.Cause(err, "open log file")
+	}
+	// The descriptor, not the name: a regular file of root or the daemon's
+	// user with one link (SPEC 183 §2.3).
+	if info, statErr := statFile(file); statErr != nil {
+		_ = file.Close()
+		return E.Cause(statErr, "open log file")
+	} else if problem := checkLogFileStat(r.path, info, daemonTrustRule()); problem != nil {
+		_ = file.Close()
+		return problem
 	}
 	err = r.redirect(file)
 	if r.copyTruncate && err == nil {
@@ -207,19 +235,29 @@ func (r *logRotator) rotateByCopy() {
 // copyAndTruncate copies the file to <file>.1 (0600), shifting older copies
 // and dropping the one past maxBackups, then truncates the file in place.
 // Lines written between the copy and the truncation are lost.
+// The file is opened once, without following a link, checked by its
+// descriptor (a regular file of root or the daemon's user with one link,
+// SPEC 183 §4.1), copied from it and truncated by it, not by name.
 func copyAndTruncate(path string, maxBackups int) error {
+	source, err := os.OpenFile(path, os.O_RDWR|fileNoFollow, 0)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	info, err := statFile(source)
+	if err != nil {
+		return err
+	}
+	if problem := checkLogFileStat(path, info, daemonTrustRule()); problem != nil {
+		return problem
+	}
 	temp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".rotate-*")
 	if err != nil {
 		return err
 	}
 	err = temp.Chmod(0o600)
 	if err == nil {
-		var source *os.File
-		source, err = os.Open(path)
-		if err == nil {
-			_, err = io.Copy(temp, source)
-			_ = source.Close()
-		}
+		_, err = io.Copy(temp, source)
 	}
 	if closeErr := temp.Close(); err == nil {
 		err = closeErr
@@ -236,7 +274,7 @@ func copyAndTruncate(path string, maxBackups int) error {
 		_ = os.Remove(temp.Name())
 		return err
 	}
-	return os.Truncate(path, 0)
+	return source.Truncate(0)
 }
 
 // shiftBackups sends the current file to .1, shifting older backups up and

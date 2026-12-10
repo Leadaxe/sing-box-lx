@@ -44,3 +44,6 @@ func openDirectoryNoFollow(path string) (*os.File, error) {
 func trustOwnersExist() bool {
 	return os.Geteuid() == 0
 }
+
+// fileNoFollow refuses a link in the last component of an open.
+const fileNoFollow = unix.O_NOFOLLOW

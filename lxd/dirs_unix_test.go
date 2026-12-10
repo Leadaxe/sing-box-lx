@@ -16,6 +16,11 @@ func TestDaemonDirsPermissions(t *testing.T) {
 	old := syscall.Umask(0)
 	t.Cleanup(func() { syscall.Umask(old) })
 	stateDir, temp := prepareDirsTest(t)
+	// The test's own folder, 0777 under umask 0, would not be trusted
+	// (SPEC 183 §2.1).
+	if err := os.Chmod(filepath.Dir(stateDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	options := Options{StateDir: stateDir}
 	if err := PrepareDaemonDirs(&options, DaemonConfig{CoreDir: "a/b/core"}); err != nil {
 		t.Fatal(err)
@@ -60,9 +65,11 @@ func TestDaemonDirsPermissions(t *testing.T) {
 
 // The nodes' directories are created 0700 before the core starts.
 func TestTailscaleNodeDirsPermissions(t *testing.T) {
+	// The test's folders are made first: 0777 under umask 0 would not be
+	// trusted (SPEC 183 §2.1).
+	g := newGCTest(t)
 	old := syscall.Umask(0)
 	t.Cleanup(func() { syscall.Umask(old) })
-	g := newGCTest(t)
 	g.apply(tsNode("a"))
 	for _, path := range []string{filepath.Join(g.root, tailscaleNodeName("a")), filepath.Join(g.drop, tailscaleNodeName("a"))} {
 		assertMode(t, path, 0o700)

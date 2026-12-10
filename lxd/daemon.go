@@ -101,6 +101,12 @@ type Options struct {
 	// taildrop is tailscale.taildrop_dir and taildrop_owner after the start
 	// checks (SPEC 181), set by PrepareDaemonDirs.
 	taildrop taildropRoot
+	// folderProblems are the folders of daemon.json that failed their walk
+	// (SPEC 183); coreDirChecked: EnterCoreDir ran, coreDirEntered: it moved
+	// the process into core.dir.
+	folderProblems []daemonFolderProblem
+	coreDirChecked bool
+	coreDirEntered bool
 }
 
 const (
@@ -119,6 +125,12 @@ func Run(ctx context.Context, options Options) error {
 		if release := TakeOverLog(options); release != nil {
 			defer release()
 		}
+	}
+	// The file actually taken over: none, or the default one, when
+	// daemon.log.file failed its check (SPEC 183 §4.2).
+	daemonLog := takeDaemonLogTaken()
+	if daemonLog.checked {
+		options.LogFile = daemonLog.path
 	}
 	// The core needs the service registry the CLI puts into its context
 	// (include.Context); without it the first apply panics inside the core.
@@ -146,9 +158,14 @@ func Run(ctx context.Context, options Options) error {
 		return filepath.Join(absStateDir, name)
 	}
 	resourcesDir := daemonDir(options.ResourcesDir, defaultResourcesDirName)
-	resourceStore, err := newResourceStore(resourcesDir)
-	if err != nil {
-		return err
+	// A resources.dir that failed its walk does not refuse the start: the
+	// routes answer 503 until it is fixed (SPEC 183 §4.4).
+	resourceStore := &resourceStore{dir: resourcesDir}
+	if !options.folderFailed(gateResources) {
+		resourceStore, err = newResourceStore(resourcesDir)
+		if err != nil {
+			return err
+		}
 	}
 	// Operator labels for the client directory (SPEC 066). A corrupt labels
 	// file must NOT keep the daemon down — the whole design principle here is
@@ -167,9 +184,14 @@ func Run(ctx context.Context, options Options) error {
 	// The core resolves a relative path of the config against the working
 	// directory: core.dir, which the CLI enters before Run on every system
 	// (SPEC 180 §4); the daemon never changes it after this point.
-	workDir, err := os.Getwd()
-	if err != nil {
-		log.Warn(E.Cause(err, "lxd: read the working directory"))
+	// When core.dir could not be entered, workDir is core.dir all the same:
+	// the paths are computed as for a working core (SPEC 183 §4.6).
+	workDir := options.CoreDir
+	if !options.coreDirChecked || workDir == "" {
+		workDir, err = os.Getwd()
+		if err != nil {
+			log.Warn(E.Cause(err, "lxd: read the working directory"))
+		}
 	}
 	ownExecutable, err := resolveOwnExecutable()
 	if err != nil {
@@ -190,6 +212,8 @@ func Run(ctx context.Context, options Options) error {
 		infoTailscaleDir: daemonDir(options.TailscaleDir, tailscaleStateRootName),
 		infoTaildropDir:  daemonDir(options.TaildropDir, defaultTaildropDirName),
 		taildrop:         options.taildrop,
+		paths:            &pathGate{},
+		coreDirPending:   options.coreDirChecked && !options.coreDirEntered,
 		tailscaleGCOff:   options.TailscaleStateGCOff,
 		convertedConfig:  options.ConvertedConfig,
 		infoLogPath:      options.LogFile,
@@ -202,6 +226,10 @@ func Run(ctx context.Context, options Options) error {
 		host:             newHostCache(absStateDir),
 	}
 	control.advertiseAddr = options.Listen.Advertise()
+	for _, folder := range options.folderProblems {
+		control.paths.record(folder.key, folder.path, folder.problem, "")
+	}
+	control.paths.recordQuiet(gateDaemonLog, daemonLog.configured, daemonLog.problem, daemonLog.off)
 	control.coreLog = newCoreLogRotator(options.LogFile, options.CoreLogMaxSizeMB, options.CoreLogMaxBackups, options.CoreLogMaxAgeHours)
 	control.tailscaleGC = newTailscaleGC(stateStore, options.TailscaleStateRetentionDays, options.TaildropRetentionDays, nil)
 	// Every close of the core from here on is bounded (SPEC 182).
@@ -397,14 +425,45 @@ func Run(ctx context.Context, options Options) error {
 // plain append redirect (or the SCM's missing stdio) and rotates it; in a
 // terminal the log stays on the operator's screen. release stops the
 // rotation; nil when nothing was taken over.
+//
+// The file must pass the check of SPEC 183 §2.3 first; one that fails is
+// not taken over and the lines stay where the service manager sends them,
+// except on macOS and Windows, which have no system log for a service: there
+// the default log file is taken over instead (§4.2).
 func TakeOverLog(options Options) (release func()) {
 	if options.LogFile == "" || !logRotationSupported || stdoutIsTerminal() {
 		return nil
 	}
-	rotator := newLogRotator(options.LogFile, options.LogMaxSizeMB, options.LogMaxBackups, options.LogMaxAgeHours)
+	path := options.LogFile
+	_, problem := checkLogFile(path, true)
+	taken := daemonLogTaken{checked: true, configured: path, problem: problem}
+	if problem != nil {
+		path = ""
+		taken.off = gateOffText[gateDaemonLog]
+		if fallback := fallbackLogPath(options); fallback != "" && !sameDirectory(fallback, options.LogFile) {
+			if _, fallbackProblem := checkLogFile(fallback, true); fallbackProblem == nil {
+				path = fallback
+				taken.off = "the daemon writes its log to " + fallback
+			}
+		}
+		if path == "" {
+			log.Warn(gateWarning(gateDaemonLog, options.LogFile, problem, taken.off))
+		}
+	}
+	taken.path = path
+	setDaemonLogTaken(taken)
+	if path == "" {
+		return nil
+	}
+	rotator := newLogRotator(path, options.LogMaxSizeMB, options.LogMaxBackups, options.LogMaxAgeHours)
 	if err := rotator.Start(); err != nil {
 		log.Warn(E.Cause(err, "lxd: log rotation disabled"))
+		taken.path = ""
+		setDaemonLogTaken(taken)
 		return nil
+	}
+	if problem != nil {
+		log.Warn(gateWarning(gateDaemonLog, options.LogFile, problem, taken.off))
 	}
 	return rotator.Stop
 }
@@ -509,6 +568,13 @@ func bootstrap(ctx context.Context, control *controller, stateStore *store, opti
 		// The same config would fail and hang the same way: no restart loop.
 		control.setFatal(err)
 		log.Error("lxd: ", err)
+		return
+	}
+	if err := control.coreDirReady(); err != nil {
+		// core.dir is not trusted (SPEC 183 §4.6): no hook, no core; the
+		// next apply or start checks again.
+		control.setFatal(err)
+		log.Error("lxd: boot from ", source, ": ", err, "; staying up")
 		return
 	}
 	origin := hookOrigin{reason: hookReasonBoot}
@@ -644,6 +710,8 @@ func reloadFromFile(ctx context.Context, control *controller, options Options) {
 		log.Error(E.Cause(result.Err, "lxd: reload rejected, instance untouched"))
 	case applyError:
 		log.Error(E.Cause(result.Err, "lxd: reload failed (infrastructure)"))
+	case applyUnavailable:
+		log.Error(E.Cause(result.Err, "lxd: reload not applied, instance untouched"))
 	default:
 		if result.RolledBack {
 			log.Error(E.Cause(result.Err, "lxd: reload failed, rolled back to last-good"))

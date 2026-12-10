@@ -77,10 +77,11 @@ func execSelfCheck(ctx context.Context, configPath string) error {
 type applyOutcome int
 
 const (
-	applyApplied  applyOutcome = iota
-	applyRejected              // config failed validation — the instance was never touched
-	applyFailed                // the swap failed at Start time (with or without rollback)
-	applyError                 // infrastructure failure (disk, state store) — not a config verdict
+	applyApplied     applyOutcome = iota
+	applyRejected                 // config failed validation — the instance was never touched
+	applyFailed                   // the swap failed at Start time (with or without rollback)
+	applyError                    // infrastructure failure (disk, state store) — not a config verdict
+	applyUnavailable              // a folder the start needs is not trusted (SPEC 183 §3.3): 503, nothing touched
 )
 
 type applyResult struct {
@@ -122,6 +123,13 @@ type controller struct {
 	// taildrop is tailscale.taildrop_dir and taildrop_owner after the start
 	// checks (SPEC 181): whether Taildrop is off and who owns the files.
 	taildrop taildropRoot
+	// paths holds the functions that are off for a folder that is not
+	// trusted (SPEC 183); nil-safe.
+	paths *pathGate
+	// coreDirPending: the process did not enter core.dir at start (SPEC 183
+	// §4.6); the first start of the core whose check passes enters it.
+	// Guarded by applyAccess.
+	coreDirPending bool
 	// tailscaleGCOff is tailscale.state_gc: false (SPEC 180 §6).
 	tailscaleGCOff bool
 	// convertedConfig is daemon.json read in the old form, written in
@@ -280,6 +288,9 @@ func (c *controller) Apply(ctx context.Context, content string) applyResult {
 	defer c.applyAccess.Unlock()
 	if c.closed {
 		return applyResult{Outcome: applyError, Err: E.New("daemon is shutting down")}
+	}
+	if err := c.coreDirReady(); err != nil {
+		return applyResult{Outcome: applyUnavailable, Err: err}
 	}
 
 	// The core gets the config with the Tailscale paths set (SPEC 176 §3), and
@@ -506,6 +517,9 @@ func (c *controller) rollbackAs(ctx context.Context, operation string) (applyRes
 	}
 	if !loaded {
 		return applyResult{}, false
+	}
+	if err := c.coreDirReady(); err != nil {
+		return applyResult{Outcome: applyUnavailable, Err: err}, true
 	}
 	// With a live core this is a reload of last-good (post_reload, reason
 	// rollback); without one it is a start (pre_start gate, post_start).

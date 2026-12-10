@@ -48,9 +48,9 @@ type daemonDirectory struct {
 }
 
 // PrepareDaemonDirs resolves the directories of daemon.json into options,
-// checks them against each other and the state dir, and creates what is
-// missing with 0700. A failed check or a directory that cannot be created
-// refuses the start. The Taildrop directory never refuses it: a directory
+// checks them against each other and the state dir (a failure refuses the
+// start), walks each as a trusted folder and creates what is missing with
+// 0700 (a failure turns its function off, SPEC 183). The Taildrop directory never refuses it: a directory
 // that cannot be used turns Taildrop off on the nodes without their own
 // taildrop_directory, with a warning in options.StartWarnings (SPEC 181
 // §4.1-§4.2). The state dir must be absolute.
@@ -67,12 +67,12 @@ func PrepareDaemonDirs(options *Options, config DaemonConfig) error {
 	if err := checkDaemonDirs(stateDir, directories); err != nil {
 		return err
 	}
+	// A folder that fails its walk (another user's, writable by others, a
+	// file in its place, one that cannot be created) does not refuse the
+	// start: its function is off (SPEC 183 §4.3, §4.4, §4.6).
 	for _, directory := range directories {
-		if info, err := os.Stat(directory.path); err == nil && !info.IsDir() {
-			return E.New("lxd: ", directory.key, " ", directory.path, " is not a directory")
-		}
-		if err := mkdirPrivate(directory.path); err != nil {
-			return E.Cause(err, "lxd: create ", directory.key, " ", directory.path)
+		if problem := checkDaemonFolder(directory.path); problem != nil {
+			options.folderProblems = append(options.folderProblems, daemonFolderProblem{key: directory.key, path: directory.path, problem: problem})
 		}
 	}
 	options.CoreDir = directories[0].path

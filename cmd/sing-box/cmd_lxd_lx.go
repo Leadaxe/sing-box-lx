@@ -329,7 +329,9 @@ func absDaemonPaths(options lxd.Options) lxd.Options {
 // procd, systemd, launchd, the Windows SCM): the core resolves a relative
 // path of its config (cache_file's cache.db, log.output, a rule set) against
 // the working directory, which under a service manager is "/" or System32
-// (SPEC 180 §4). A directory that fails its checks refuses the start.
+// (SPEC 180 §4). Directories that overlap refuse the start; a core.dir that
+// is not trusted is not entered, and the core does not start until it is
+// fixed (SPEC 183 §4.6).
 func enterCoreDir(options *lxd.Options) error {
 	fileConfig, _, err := lxd.LoadDaemonConfig(options.StateDir)
 	if err != nil {
@@ -338,9 +340,7 @@ func enterCoreDir(options *lxd.Options) error {
 	if err = lxd.PrepareDaemonDirs(options, fileConfig); err != nil {
 		return err
 	}
-	if err = os.Chdir(options.CoreDir); err != nil {
-		return E.Cause(err, "lxd: enter core.dir ", options.CoreDir)
-	}
+	lxd.EnterCoreDir(options)
 	return nil
 }
 

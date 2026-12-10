@@ -145,6 +145,10 @@ func (c *controller) handleTailscaleStateDelete(writer http.ResponseWriter, requ
 		writeJSON(writer, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 		return
 	}
+	if text := c.tailscaleZoneUnavailable(); text != "" {
+		writeJSON(writer, http.StatusServiceUnavailable, map[string]any{"error": text})
+		return
+	}
 	c.applyAccess.Lock()
 	defer c.applyAccess.Unlock()
 	if c.closed {
@@ -160,6 +164,10 @@ func (c *controller) handleTailscaleStateDeleteByTag(writer http.ResponseWriter,
 	rootPath, err := c.tailscaleStateRoot()
 	if err != nil {
 		writeJSON(writer, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
+		return
+	}
+	if text := c.tailscaleZoneUnavailable(); text != "" {
+		writeJSON(writer, http.StatusServiceUnavailable, map[string]any{"error": text})
 		return
 	}
 	tag := request.URL.Query().Get("tag")

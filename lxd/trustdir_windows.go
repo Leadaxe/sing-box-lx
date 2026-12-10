@@ -31,3 +31,6 @@ func trustOwnersExist() bool {
 func fileSystemName(path string) string {
 	return ""
 }
+
+// fileNoFollow: Windows has no O_NOFOLLOW; the walk refused reparse points.
+const fileNoFollow = 0

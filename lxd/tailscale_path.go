@@ -571,6 +571,12 @@ func (c *controller) coreContent(content string) (string, error) {
 }
 
 func (c *controller) coreContentLogged(content string, logWarnings bool) (string, error) {
+	return c.coreContentFor(content, logWarnings, false)
+}
+
+// coreContentFor is coreContentLogged; start: the copy a core starts with,
+// whose missing log file is created and whose result is recorded.
+func (c *controller) coreContentFor(content string, logWarnings bool, start bool) (string, error) {
 	paths := c.tailscalePaths()
 	paths.checkFolder = c.checkTaildropFolder
 	coreContent, _, warnings, err := tailscaleCoreConfig(content, paths)
@@ -587,7 +593,7 @@ func (c *controller) coreContentLogged(content string, logWarnings bool) (string
 		}
 		return content, nil
 	}
-	return coreContent, nil
+	return c.coreLogEdited(coreContent, start), nil
 }
 
 // startContent is coreContent for a core about to start (apply, rollback,
@@ -600,7 +606,7 @@ func (c *controller) startContent(content string) (string, error) {
 
 func (c *controller) startContentLogged(content string, logWarnings bool) (string, error) {
 	c.prepareNodeDirs(content)
-	return c.coreContentLogged(content, logWarnings)
+	return c.coreContentFor(content, logWarnings, true)
 }
 
 // checkTaildropFolder checks a connection's taildrop_directory on the disk:
@@ -635,8 +641,11 @@ func (c *controller) prepareNodeDirs(content string) {
 	if err != nil {
 		return
 	}
+	// In a zone that is not trusted the core creates the nodes' folders
+	// itself (SPEC 183 §4.3).
+	zoneOff := c.tailscaleZoneUnavailable() != ""
 	for _, node := range nodes {
-		if node.stateDir != "" {
+		if node.stateDir != "" && !(zoneOff && pathWithin(node.stateDir, c.infoTailscaleDir)) {
 			if mkdirErr := mkdirPrivate(node.stateDir); mkdirErr != nil {
 				log.Warn("lxd: tailscale \"", node.tag, "\": create ", node.stateDir, ": ", mkdirErr)
 			}
