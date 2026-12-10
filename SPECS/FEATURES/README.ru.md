@@ -175,6 +175,7 @@ Build-tag: `with_lxd`.
 - [135 хуки](../TASKS/135-LXD_HOOKS/SPEC.ru.md) — скрипты админа на границах жизни ядра (`pre_start`, `post_start`, `post_reload`, `post_stop`) с фактами о ядре в окружении.
 - [159 замена набора правил, который использует конфиг](../TASKS/159-LXD_RESOURCE_REPLACE/SPEC.ru.md) — демон отказывался заменять набор правил, на который ссылается работающий конфиг; `PUT` теперь заменяет его с проверкой загрузкой и прежней копией до подтверждения ядром.
 - [176 уборка состояния Tailscale](../TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md) — демон владеет каталогами состояния Tailscale под `<state_dir>/tailscale` и убирает незанятые через 7 суток.
+- [180 секции daemon.json](../TASKS/180-LXD_DAEMON_JSON_SECTIONS/SPEC.ru.md) — `daemon.json` по секциям с автопереводом, своя рабочая папка ядра, настраиваемые папки ресурсов и Tailscale, предел файла журнала ядра.
 
 ### [015 CHAIN](015-CHAIN/FEATURE.ru.md)
 

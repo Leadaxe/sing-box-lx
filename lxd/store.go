@@ -40,7 +40,13 @@ func (s *store) writeAtomic(path string, content []byte) error {
 		return err
 	}
 	tempName := temp.Name()
-	if _, err = temp.Write(content); err == nil {
+	// Every file the daemon writes is 0600, set here rather than left to the
+	// umask (SPEC 180 §7.4).
+	err = temp.Chmod(0o600)
+	if err == nil {
+		_, err = temp.Write(content)
+	}
+	if err == nil {
 		err = temp.Sync()
 	}
 	if closeErr := temp.Close(); err == nil {

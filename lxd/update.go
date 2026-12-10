@@ -665,8 +665,15 @@ func runUpdate(env updateEnv, options UpdateOptions) (int, error) {
 		env.say("restart the service yourself to run %s", asset.version)
 		return UpdateExitOK, nil
 	}
+	// daemon.json as the old binary reads it, for a rollback: the new one
+	// may rewrite it once its core has started (SPEC 180 §7.1).
+	restoreConfig, discardConfig, saveErr := saveDaemonConfigForUpdate(options.StateDir)
+	if saveErr != nil {
+		env.say("%s; a rollback keeps daemon.json as the new version leaves it", saveErr)
+	}
 	env.say("restarting %s via %s", options.Service, env.initSystem)
 	if output, err := env.run(restart[0], restart[1:]...); err != nil {
+		discardConfig()
 		_ = os.Remove(oldPath)
 		env.say("restart failed (%s); restart the service yourself to run %s", strings.TrimSpace(output+" "+err.Error()), asset.version)
 		return UpdateExitOK, nil
@@ -675,6 +682,7 @@ func runUpdate(env updateEnv, options UpdateOptions) (int, error) {
 	// 8. Health; otherwise the old inode goes back.
 	healthy, failure := env.waitHealthy(running, asset.version)
 	if healthy {
+		discardConfig()
 		_ = os.Remove(oldPath)
 		env.say("done: %s is running", asset.version)
 		return UpdateExitOK, nil
@@ -684,6 +692,9 @@ func runUpdate(env updateEnv, options UpdateOptions) (int, error) {
 		return UpdateExitRolledBack, E.Cause(err, "roll back ", target, " (the old binary is at ", oldPath, ")")
 	}
 	restoreMarker()
+	if err := restoreConfig(); err != nil {
+		env.say("%s", err)
+	}
 	_, _ = env.run(restart[0], restart[1:]...)
 	return UpdateExitRolledBack, E.New(failure, ", rolled back to ", env.version)
 }

@@ -561,6 +561,10 @@ func TestAdminTrustedCertNeedsNoBearer(t *testing.T) {
 func TestAdminInfoEndpoint(t *testing.T) {
 	control := newTestController(t, &fakeReloader{}, nil)
 	control.infoStateDir = "/tmp/lxd-info-test/state"
+	control.infoCoreDir = "/tmp/lxd-info-test/state/core"
+	control.infoResourcesDir = "/tmp/lxd-info-test/state/resources"
+	control.infoTailscaleDir = "/tmp/lxd-info-test/state/tailscale"
+	control.infoTaildropDir = "/tmp/sing-box-lxd/taildrop"
 	control.infoTLS = true
 	control.serverFingerprint = "abc123"
 	control.advertiseAddr = "127.0.0.1:29091"
@@ -579,6 +583,11 @@ func TestAdminInfoEndpoint(t *testing.T) {
 	}
 	if payload["state_dir"] != "/tmp/lxd-info-test/state" {
 		t.Fatalf("state_dir = %v", payload["state_dir"])
+	}
+	// The directories of SPEC 180 §3.
+	if payload["core_dir"] != "/tmp/lxd-info-test/state/core" || payload["resources_dir"] != "/tmp/lxd-info-test/state/resources" ||
+		payload["tailscale_dir"] != "/tmp/lxd-info-test/state/tailscale" || payload["taildrop_dir"] != "/tmp/sing-box-lxd/taildrop" {
+		t.Fatalf("directories %v %v %v %v", payload["core_dir"], payload["resources_dir"], payload["tailscale_dir"], payload["taildrop_dir"])
 	}
 	if payload["listen"] != "127.0.0.1:29091" {
 		t.Fatalf("listen = %v", payload["listen"])

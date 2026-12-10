@@ -24,7 +24,7 @@ func newTailscaleStateTestController(t *testing.T) (*controller, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	control.infoStateDir = stateDir
+	useTailscaleDirs(control, stateDir)
 	root := filepath.Join(stateDir, "tailscale")
 	for _, name := range []string{"alive", "orphan", "last-good"} {
 		if err := os.MkdirAll(filepath.Join(root, name), 0o700); err != nil {
@@ -286,7 +286,7 @@ func TestTailscaleStateRootUnderUserSymlink(t *testing.T) {
 	if err := os.Symlink(filepath.Join(base, "protected"), filepath.Join(base, "user")); err != nil {
 		t.Fatal(err)
 	}
-	control.infoStateDir = filepath.Join(base, "user")
+	useTailscaleDirs(control, filepath.Join(base, "user"))
 	server := resourceServer(t, control)
 	if status, _ := deleteTailscaleState(t, server.URL, "victim"); status == http.StatusOK {
 		t.Fatal("removed through a symlink in the path of the root")

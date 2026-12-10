@@ -77,6 +77,27 @@ type Options struct {
 	// TaildropRetentionDays is daemon.json's taildrop_retention_days
 	// (SPEC 176 §6а); 0 = 7 days.
 	TaildropRetentionDays int
+	// TailscaleStateGCOff is tailscale.state_gc: false — the collection
+	// deletes no directory (SPEC 180 §6).
+	TailscaleStateGCOff bool
+
+	// The daemon's directories (SPEC 180 §3), absolute, prepared by
+	// PrepareDaemonDirs. Empty = derived from StateDir (unit tests).
+	CoreDir      string
+	ResourcesDir string
+	TailscaleDir string
+	TaildropDir  string
+	// Limits of the core's own log file (core.log, SPEC 180 §5); 0 = the
+	// defaults.
+	CoreLogMaxSizeMB   int
+	CoreLogMaxBackups  int
+	CoreLogMaxAgeHours int
+	// StartWarnings are logged once the log is taken over: what the CLI found
+	// before it (daemon.json conversion, the Taildrop fallback).
+	StartWarnings []string
+	// ConvertedConfig is daemon.json read in the old flat form; the daemon
+	// writes it in sections once its core has started (SPEC 180 §7.1).
+	ConvertedConfig *DaemonConfig
 }
 
 const (
@@ -104,11 +125,24 @@ func Run(ctx context.Context, options Options) error {
 	// Before the core opens its first socket (SPEC 057).
 	raiseServiceNofile()
 
+	for _, warning := range options.StartWarnings {
+		log.Warn(warning)
+	}
 	stateStore, err := newStore(options.StateDir)
 	if err != nil {
 		return err
 	}
-	resourcesDir := filepath.Join(options.StateDir, "resources")
+	absStateDir := options.StateDir
+	if abs, absErr := filepath.Abs(options.StateDir); absErr == nil {
+		absStateDir = abs
+	}
+	daemonDir := func(value string, name string) string {
+		if value != "" {
+			return value
+		}
+		return filepath.Join(absStateDir, name)
+	}
+	resourcesDir := daemonDir(options.ResourcesDir, defaultResourcesDirName)
 	resourceStore, err := newResourceStore(resourcesDir)
 	if err != nil {
 		return err
@@ -127,13 +161,9 @@ func Run(ctx context.Context, options Options) error {
 		Context:     ctx,
 		LogMaxLines: logMaxLines,
 	})
-	absStateDir := options.StateDir
-	if abs, absErr := filepath.Abs(options.StateDir); absErr == nil {
-		absStateDir = abs
-	}
 	// The core resolves a relative path of the config against the working
-	// directory: the state dir, which the CLI enters before Run on every
-	// system (SPEC 176 §3.2); the daemon never changes it after this point.
+	// directory: core.dir, which the CLI enters before Run on every system
+	// (SPEC 180 §4); the daemon never changes it after this point.
 	workDir, err := os.Getwd()
 	if err != nil {
 		log.Warn(E.Cause(err, "lxd: read the working directory"))
@@ -152,7 +182,12 @@ func Run(ctx context.Context, options Options) error {
 		validate:         execSelfCheck,
 		infoStateDir:     absStateDir,
 		workDir:          workDir,
-		infoResourcesDir: filepath.Join(absStateDir, "resources"),
+		infoResourcesDir: resourcesDir,
+		infoCoreDir:      daemonDir(options.CoreDir, defaultCoreDirName),
+		infoTailscaleDir: daemonDir(options.TailscaleDir, tailscaleStateRootName),
+		infoTaildropDir:  daemonDir(options.TaildropDir, defaultTaildropDirName),
+		tailscaleGCOff:   options.TailscaleStateGCOff,
+		convertedConfig:  options.ConvertedConfig,
 		infoLogPath:      options.LogFile,
 		infoTLS:          options.TLS,
 		startedAt:        time.Now(),
@@ -163,6 +198,7 @@ func Run(ctx context.Context, options Options) error {
 		host:             newHostCache(absStateDir),
 	}
 	control.advertiseAddr = options.Listen.Advertise()
+	control.coreLog = newCoreLogRotator(options.LogFile, options.CoreLogMaxSizeMB, options.CoreLogMaxBackups, options.CoreLogMaxAgeHours)
 	control.tailscaleGC = newTailscaleGC(stateStore, options.TailscaleStateRetentionDays, options.TaildropRetentionDays, nil)
 	if len(options.Commands) > 0 {
 		if commandsSupported {
@@ -293,6 +329,8 @@ func Run(ctx context.Context, options Options) error {
 	gcCtx, gcCancel := context.WithCancel(ctx)
 	defer gcCancel()
 	go control.runTailscaleGC(gcCtx, gcTicker.C)
+	go control.coreLog.run(gcCtx)
+	go control.writeConvertedConfigLater(gcCtx, convertedConfigIdleDelay)
 
 	if options.TLS {
 		maybePrintInvite(control, serverIdentity, options.Listen.Advertise())
@@ -462,7 +500,7 @@ func bootstrap(ctx context.Context, control *controller, stateStore *store, opti
 		return
 	}
 	// The core gets the config with the Tailscale paths set (SPEC 176 §3).
-	coreConfig, err := control.coreContent(bootConfig)
+	coreConfig, err := control.startContent(bootConfig)
 	if err == nil {
 		err = startRetryingBusy(ctx, control.service, coreConfig, bootBusyRetrySleep)
 		if err != nil && control.revertReplacedResources() > 0 {

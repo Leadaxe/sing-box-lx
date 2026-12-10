@@ -382,9 +382,9 @@ func (c *controller) handleConfig(writer http.ResponseWriter, request *http.Requ
 // handleInfo serves the daemon's identity card: version, home directory,
 // listen address, TLS mode, server fingerprint, uptime, and the running
 // binary with its sha256. Clients (the launcher) use it instead of
-// hard-coding the daemon's paths on their side — e.g. the state_dir is where
-// a client should point config paths the core WRITES (cache_file), because it
-// is the one directory the daemon owns — and compare executable_sha256, not
+// hard-coding the daemon's paths on their side — e.g. core_dir is the core's
+// working directory, where a relative path of the config (cache_file) lands
+// (SPEC 180 §3) — and compare executable_sha256, not
 // the path, with their own core (SPEC 100). The platform card (SPEC 127):
 // goos/goarch and platform (the release asset for this machine), init_system
 // (what runs the host) and service (this process runs under it). packed: the
@@ -401,6 +401,10 @@ func (c *controller) handleInfo(writer http.ResponseWriter, request *http.Reques
 	writeJSON(writer, http.StatusOK, map[string]any{
 		"version":           C.Version,
 		"state_dir":         c.infoStateDir,
+		"core_dir":          c.infoCoreDir,
+		"resources_dir":     c.infoResourcesDir,
+		"tailscale_dir":     c.infoTailscaleDir,
+		"taildrop_dir":      c.infoTaildropDir,
 		"listen":            c.advertiseAddr,
 		"tls":               c.infoTLS,
 		"fingerprint":       c.serverFingerprint,
