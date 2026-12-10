@@ -59,7 +59,7 @@ git merge upstream/stable            # ручной merge; НЕ rebase, НЕ for
 git push origin lx                   # ветку ДО тега
 git tag v<X.Y.Z>-lx.<N> && git push origin v<X.Y.Z>-lx.<N>   # тег из СУПЕРПРОЕКТА, не из каталога сабмодуля
 ```
-Каждый синк — запись в [SPEC 051 UPSTREAM_MERGES](TASKS/051-UPSTREAM_MERGES/SPEC.md), не новая задача; как оформлять — §1 этой спеки и раннбук §3. Если merge дал конфликт вне `// lx:` зоны — значит изоляция нарушена, это дефект дельты, а не upstream. Секция `#### v<X.Y.Z>-lx.<N>` в `docs-lx/lx-changelog.md` должна существовать **до** пуша тега — из неё `lx-release.yml` собирает релиз-ноты.
+Каждый синк — запись в [SPEC 051 UPSTREAM_MERGES](TASKS/051-UPSTREAM_MERGES/SPEC.ru.md), не новая задача; как оформлять — §1 этой спеки и раннбук §3. Если merge дал конфликт вне `// lx:` зоны — значит изоляция нарушена, это дефект дельты, а не upstream. Секция `#### v<X.Y.Z>-lx.<N>` в `docs-lx/lx-changelog.md` должна существовать **до** пуша тега — из неё `lx-release.yml` собирает релиз-ноты.
 
 ---
 

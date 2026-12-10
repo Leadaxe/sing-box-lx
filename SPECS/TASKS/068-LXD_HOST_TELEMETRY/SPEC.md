@@ -1,61 +1,63 @@
 # SPEC: 068 — LXD_HOST_TELEMETRY
 
-**Фича:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — телеметрия **хоста**, на котором крутится демон: CPU, память, температура, диски, дескрипторы и сетевые интерфейсы |
-| Статус | C (complete) — **DEVICE-VERIFIED**: полевой прогон на живом OpenWrt-роутере (MT7981) подтверждён владельцем 2026-08-13. Юниты зелёные под `-race` (включая Linux-парсеры на подставном `/proc`), живой прогон на macOS |
-| Ветка | `lx` |
+| Type | F (feature) — telemetry of the **host** the daemon runs on: CPU, memory, temperature, disks, descriptors and network interfaces |
+| Status | C (complete) — **DEVICE-VERIFIED**: the field run on a live OpenWrt router (MT7981) was confirmed by the owner 2026-08-13. Unit tests green under `-race` (including the Linux parsers on a fake `/proc`), live run on macOS |
+| Branch | `lx` |
 | Base | `b291fd5fc` |
-| Связанные | [SPEC 065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md) (плоскость наблюдаемости — тот же mux, тот же пин, тот же паттерн кеша; `/admin/memory` про **процесс**, эта спека про **хост**), [SPEC 066](../066-LXD_CLIENT_IDENTITY/SPEC.md) (тот же приём платформенных провайдеров и «пустое поле = состояние»), [SPEC 067](../067-LXD_BUILD_TAG_SPLIT/SPEC.md) (тег `with_lxd`), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) |
+| Related | [SPEC 065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md) (the observability plane — the same mux, the same pin, the same cache pattern; `/admin/memory` is about the **process**, this spec is about the **host**), [SPEC 066](../066-LXD_CLIENT_IDENTITY/SPEC.md) (the same technique of platform providers and "empty field = state"), [SPEC 067](../067-LXD_BUILD_TAG_SPLIT/SPEC.md) (the `with_lxd` tag), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) |
 
-**Touches:** только пакет `lxd/` — новые файлы `hostinfo.go` (форма ответа,
-кеш, дельты), `hostinfo_linux.go`, `hostinfo_darwin.go`, `hostinfo_stub.go`
-(платформенные читатели), `hostinfo_net.go` и `hostinfo_exec.go` (общее для
-`linux || darwin`: «паспорт» интерфейса, запуск внешних процессов, список
-псевдо-ФС) и маршруты в [lxd/admin.go](../../../lxd/admin.go). Из
-`clientinfo_linux.go` в `hostinfo_exec.go` переехал `runProvider` — он
-понадобился обеим платформам.
-**Ядро не правится.** Внешних зависимостей не добавляется: на darwin
-счётчики интерфейсов читаются через `golang.org/x/net/route`, который уже в
-`go.mod` (тянется транзитом через `http2`, которым демон и так пользуется).
+**Touches:** only the `lxd/` package — new files `hostinfo.go` (response shape,
+cache, deltas), `hostinfo_linux.go`, `hostinfo_darwin.go`, `hostinfo_stub.go`
+(platform readers), `hostinfo_net.go` and `hostinfo_exec.go` (shared by
+`linux || darwin`: the interface "passport", running external processes, the list of
+pseudo-filesystems) and routes in [lxd/admin.go](../../../lxd/admin.go). `runProvider`
+moved from `clientinfo_linux.go` to `hostinfo_exec.go` — both platforms
+needed it.
+**The core is not edited.** No external dependencies are added: on darwin
+interface counters are read through `golang.org/x/net/route`, which is already in
+`go.mod` (pulled in transitively through `http2`, which the daemon uses anyway).
 
 ## Why
 
-`/admin/memory` (SPEC 065) показывает память **процесса**. Когда роутер с
-256 МБ ОЗУ начинает тормозить, этого мало: непонятно, упёрлось ли железо, и
-если да — во что. Оператор идёт по SSH и смотрит `top`, `free`, `df` руками —
-то есть ровно то, ради устранения чего заводилась плоскость наблюдаемости.
+`/admin/memory` (SPEC 065) shows the memory of the **process**. When a router with
+256 MB of RAM starts to slow down, this is not enough: it is unclear whether the hardware hit its limit, and
+if so — on what. The operator goes over SSH and looks at `top`, `free`, `df` by hand —
+that is, exactly what the observability plane was introduced to eliminate.
 
-Три сценария, которые ручка закрывает:
+Three scenarios the knob covers:
 
-- **«Роутер тормозит»** — CPU в полке, или память кончилась, или одно ядро
-  занято при трёх свободных (на четырёхъядерном MT7981 среднее это прячет).
-- **«Apply перестал работать»** — кончилось место на разделе со state-dir.
-  Симптом неочевидный: ядро живо, конфиг не пишется.
-- **«Новые соединения не открываются»** — упёрлись в лимит файловых
-  дескрипторов. В логе `too many open files` либо вообще ничего, при
-  нормальных CPU и памяти.
+- **"The router is slow"** — CPU at the ceiling, or memory is gone, or one core
+  is busy with three free (on a four-core MT7981 the average hides this).
+- **"Apply stopped working"** — the partition with the state-dir ran out of space.
+  The symptom is not obvious: the core is alive, the config is not written.
+- **"New connections do not open"** — the file descriptor limit was hit.
+  The log has `too many open files` or nothing at all, with
+  normal CPU and memory.
 
 ## Design
 
-### Две ручки
+### Two knobs
 
 ```
-GET /admin/host             железо и ОС: cpu, memory, thermal, disk, fd
-GET /admin/host/interfaces  сетевые интерфейсы со счётчиками
+GET /admin/host             hardware and OS: cpu, memory, thermal, disk, fd
+GET /admin/host/interfaces  network interfaces with counters
 ```
 
-Разделены потому, что интерфейсов на роутере десяток и обновляются они чаще,
-чем модель железа. Одна ручка с `?include=` отвергнута: параметр, который в
-99% случаев не указывают, — это сложность без применения.
+They are separate because a router has a dozen interfaces and they update more often
+than the hardware model. A single knob with `?include=` was rejected: a parameter that in
+99% of cases is not specified is complexity with no use.
 
-Обе — на том же mux, за тем же mTLS-пином, что вся плоскость наблюдаемости
-(SPEC 065), и **не** на операторском loopback-пути: смысл в том, чтобы
-лаунчер читал их удалённо. Обе отвечают независимо от того, поднято ли ядро.
+Both are on the same mux, behind the same mTLS pin as the whole observability plane
+(SPEC 065), and **not** on the operator's loopback path: the point is for the
+launcher to read them remotely. Both answer regardless of whether the core is up.
 
-### Форма ответа: `/admin/host`
+### Response shape: `/admin/host`
 
 ```json
 {
@@ -118,7 +120,7 @@ GET /admin/host/interfaces  сетевые интерфейсы со счётч�
 }
 ```
 
-### Форма ответа: `/admin/host/interfaces`
+### Response shape: `/admin/host/interfaces`
 
 ```json
 {
@@ -145,121 +147,121 @@ GET /admin/host/interfaces  сетевые интерфейсы со счётч�
 }
 ```
 
-**Массив, а не объект по имени** — порядок значим: UI показывает `wan` и
-`br-lan` первыми, а не по алфавиту. **Отдаются все интерфейсы**, включая `lo`
-и down (решение владельца): «wan лёг» — ровно то, что оператор хочет увидеть,
-а фильтрация мусора вроде `ifb0` — задача UI, который знает, что показывает.
+**An array, not an object keyed by name** — order matters: the UI shows `wan` and
+`br-lan` first, not alphabetically. **All interfaces are returned**, including `lo`
+and down ones (the owner's decision): "wan went down" is exactly what the operator wants to see,
+and filtering junk like `ifb0` is a task for the UI, which knows what it shows.
 
-`mac: ""` у туннельного интерфейса и `addresses: []` у AP-интерфейса в мосту —
-валидные состояния, не ошибки (тот же принцип, что в SPEC 066).
+`mac: ""` on a tunnel interface and `addresses: []` on an AP interface in a bridge are
+valid states, not errors (the same principle as in SPEC 066).
 
-### Счётчики против производных: дельты и `interval_seconds`
+### Counters versus derived values: deltas and `interval_seconds`
 
-`/proc/stat` и `/proc/net/dev` отдают **монотонные счётчики**, а не проценты и
-не скорости. Проценты считаются как дельта между двумя замерами, поэтому
-демон хранит предыдущий замер и рядом с производным числом отдаёт
-`interval_seconds` — интервал, за который оно посчитано. Без него `12.4%` за
-5 секунд и за час выглядят одинаково, а значат разное.
+`/proc/stat` and `/proc/net/dev` return **monotonic counters**, not percentages and
+not rates. Percentages are computed as a delta between two samples, so the
+daemon keeps the previous sample and returns `interval_seconds` next to the derived number —
+the interval over which it was computed. Without it `12.4%` over
+5 seconds and over an hour look the same, but mean different things.
 
-**Первый запрос после старта демона** отдаёт `usage_percent: null`,
-`per_core_percent: null`, `interval_seconds: 0` — считать не от чего, и
-подставлять ноль нельзя: он читается как «простаивает».
+**The first request after the daemon starts** returns `usage_percent: null`,
+`per_core_percent: null`, `interval_seconds: 0` — there is nothing to compute from, and
+substituting zero is not allowed: it reads as "idle".
 
-Сырые счётчики отдаются **вместе** с производными, не вместо: счётчик
-переживает всё, скорость удобна, но врёт при разрывах. Клиент выбирает сам.
+Raw counters are returned **together with** the derived values, not instead of them: a counter
+survives everything, a rate is convenient but lies across gaps. The client chooses.
 
-### Кеш
+### Cache
 
-TTL **500 мс** (решение владельца) — короче, чем у справочника клиентов (60 с), потому что
-данные меняются постоянно; длиннее, чем у `/admin/memory` (200 мс), потому что
-чтение `/proc` дороже и опрос идёт под графики. Тот же приём: `now()` как
-тестовый шов, чтобы юниты проверяли throttle, а не гонялись со временем.
+TTL **500 ms** (the owner's decision) — shorter than for the client directory (60 s), because
+the data changes constantly; longer than for `/admin/memory` (200 ms), because
+reading `/proc` is more expensive and polling is done for graphs. The same technique: `now()` as
+a test seam, so that unit tests check the throttle and do not race with time.
 
-Замер под кешем **обновляет базу дельт**. Отсюда следствие, которое надо
-знать: `interval_seconds` — это интервал между последними двумя **фактическими**
-замерами, а не между запросами клиента.
+A sample under the cache **updates the delta base**. A consequence worth
+knowing: `interval_seconds` is the interval between the last two **actual**
+samples, not between client requests.
 
-500 мс выбраны, чтобы UI мог опрашивать на 2 Гц и каждый раз получать свежий
-снимок. Это четыре прохода по `/proc` в секунду вместо одного раз в две
-секунды — **замерено на живом MT7981 при опросе 2 Гц: на загрузку CPU не
-влияет вовсе**. Ожидаемо: чтение `/proc` — это копирование пары килобайт из
-ядерных структур, без дисковых операций; дороже всех `readMounts` со `statfs`
-по каждому маунту, но на роутере с тремя-четырьмя разделами и он бесплатен.
+500 ms was chosen so that the UI can poll at 2 Hz and get a fresh
+snapshot every time. That is four passes over `/proc` per second instead of one every two
+seconds — **measured on a live MT7981 with 2 Hz polling: it does not affect
+CPU load at all**. As expected: reading `/proc` copies a couple of kilobytes from
+kernel structures, with no disk operations; the most expensive is `readMounts` with `statfs`
+per mount, but on a router with three or four partitions it is free too.
 
-Если TTL когда-нибудь захочется опустить ещё ниже — вот тогда и стоит мерить
-заново, и первым подозреваемым будет обход маунтов, а не `/proc`.
+If one ever wants to lower the TTL even further — that is when to measure
+again, and the first suspect will be the mount walk, not `/proc`.
 
-Чего TTL **не** меняет: проценты и скорости остаются дельтами между двумя
-фактическими замерами. Более короткое окно даёт более **шумное** число, а не
-более точное — клиенту, которому нужен гладкий график, надо усреднять, а не
-опрашивать чаще.
+What the TTL does **not** change: percentages and rates remain deltas between two
+actual samples. A shorter window gives a **noisier** number, not a
+more accurate one — a client that needs a smooth graph must average, not
+poll more often.
 
-### Платформенные читатели
+### Platform readers
 
-Тот же паттерн, что в SPEC 065/066: одноимённые package-private функции +
-build-теги, **без интерфейса**.
+The same pattern as in SPEC 065/066: same-named package-private functions +
+build tags, **no interface**.
 
 ```go
 // hostinfo_linux.go   //go:build with_lxd && linux
 // hostinfo_darwin.go  //go:build with_lxd && darwin
 // hostinfo_stub.go    //go:build with_lxd && !linux && !darwin
 func numCPU() int
-func readStaticInfo() staticInfo                     // модель, ОС, ядро, арх
+func readStaticInfo() staticInfo                     // model, OS, kernel, arch
 func readUptimeSeconds() int64
 func readLoadAverage() (*float64, *float64, *float64)
-func readCPUTicks() ([]cpuTicks, bool)               // [0] = агрегат, дальше ядра
+func readCPUTicks() ([]cpuTicks, bool)               // [0] = aggregate, then cores
 func readMemory() memoryInfo
-func readThermal() *thermalInfo                      // nil = датчиков нет
+func readThermal() *thermalInfo                      // nil = no sensors
 func readMounts() []mountInfo
 func markStateDirMount(mounts []mountInfo, stateDir string)
 func readFD() fdInfo
 func readInterfaces() []rawInterface
 ```
 
-Читатели возвращают **сырьё**, а не готовый ответ: проценты и скорости
-считает общая часть, потому что для них нужен предыдущий замер, а он живёт в
-кеше. `readCPUTicks` отдаёт тики (`(ticks, ok)`, где `ok=false` = источника на
-платформе нет), `readInterfaces` — счётчики; преобразование в `cpuInfo` и
-`interfaceInfo` платформы не касается.
+The readers return **raw data**, not a ready response: percentages and rates are
+computed by the shared part, because they need the previous sample, and it lives in
+the cache. `readCPUTicks` returns ticks (`(ticks, ok)`, where `ok=false` = the platform has
+no source), `readInterfaces` returns counters; conversion into `cpuInfo` and
+`interfaceInfo` does not concern the platform.
 
-Три файла делят два общих: `hostinfo.go` (форма, кеш, дельты) и
-`hostinfo_net.go` + `hostinfo_exec.go` под `linux || darwin` — «паспорт»
-интерфейса через `net.Interfaces()`, запуск внешних процессов и список
-псевдо-ФС одинаковы на обеих платформах, дублировать их незачем.
+The three files share two common ones: `hostinfo.go` (shape, cache, deltas) and
+`hostinfo_net.go` + `hostinfo_exec.go` under `linux || darwin` — the interface
+"passport" through `net.Interfaces()`, running external processes and the list of
+pseudo-filesystems are the same on both platforms, no reason to duplicate them.
 
-Источники по платформам:
+Sources by platform:
 
-| Данные | Linux | macOS |
+| Data | Linux | macOS |
 |---|---|---|
-| CPU-тики | `/proc/stat` | ❌ (нужен Mach API) |
+| CPU ticks | `/proc/stat` | ❌ (needs the Mach API) |
 | load average | `/proc/loadavg` | `sysctl vm.loadavg` |
-| память | `/proc/meminfo` | `sysctl hw.memsize` + `vm_stat` |
-| температура | `/sys/class/thermal/*` | ❌ (нужен SMC/IOKit → CGO) |
-| диски | `/proc/self/mounts` + `statfs` | `getfsstat` |
-| дескрипторы | `/proc/self/fd`, `/proc/sys/fs/file-nr` | `getrlimit`, `sysctl kern.num_files` |
-| интерфейсы | `/proc/net/dev` | `x/net/route`, `NET_RT_IFLIST2` |
-| модель | `/proc/device-tree/model`, `/tmp/sysinfo/model` | `sysctl hw.model` |
+| memory | `/proc/meminfo` | `sysctl hw.memsize` + `vm_stat` |
+| temperature | `/sys/class/thermal/*` | ❌ (needs SMC/IOKit → CGO) |
+| disks | `/proc/self/mounts` + `statfs` | `getfsstat` |
+| descriptors | `/proc/self/fd`, `/proc/sys/fs/file-nr` | `getrlimit`, `sysctl kern.num_files` |
+| interfaces | `/proc/net/dev` | `x/net/route`, `NET_RT_IFLIST2` |
+| model | `/proc/device-tree/model`, `/tmp/sysinfo/model` | `sysctl hw.model` |
 
-**Форма ответа одна на все платформы; недоступное поле = `null`.** Клиент не
-разбирает `os` перед чтением — просто проверяет `null`.
+**One response shape for all platforms; an unavailable field = `null`.** The client does not
+parse `os` before reading — it just checks for `null`.
 
-Когда клиенту нужно знать платформу — например, отличить «здесь термодатчиков
-не бывает» от «датчик молчит», — для этого есть **три машиночитаемых поля**, и
-они отвечают на разные вопросы:
+When the client needs to know the platform — for example, to tell "there are no
+thermal sensors here" from "the sensor is silent" — there are **three machine-readable fields** for that, and
+they answer different questions:
 
-| Поле | Уровень | Вопрос |
+| Field | Level | Question |
 |---|---|---|
-| `os_family` | ядро, сисколлы | «есть ли тут `/proc`» |
-| `os_id` | дистрибутив | «есть ли тут `ubus`» |
-| `os_id_like` | совместимость | «это форк чего-то знакомого?» |
+| `os_family` | kernel, syscalls | "is there a `/proc` here" |
+| `os_id` | distribution | "is there a `ubus` here" |
+| `os_id_like` | compatibility | "is this a fork of something familiar?" |
 
-Строка `os` — человеческая, её формат задаёт дистрибутив, и парсить её клиент
-не должен.
+The `os` string is human-readable, its format is set by the distribution, and the client
+must not parse it.
 
-`os_id` и `os_id_like` берутся из `ID` и `ID_LIKE` в `/etc/os-release`.
-**Именно поэтому `os-release` читается первым, а `openwrt_release` — только
-запасной**: у стандартного файла есть машиночитаемые ключи, которых у второго
-нет вовсе, и его `PRETTY_NAME` чище. На роутере владельца это видно наглядно:
+`os_id` and `os_id_like` are taken from `ID` and `ID_LIKE` in `/etc/os-release`.
+**That is exactly why `os-release` is read first and `openwrt_release` only as a
+fallback**: the standard file has machine-readable keys that the second
+lacks entirely, and its `PRETTY_NAME` is cleaner. On the owner's router this is clearly visible:
 
 ```
 /etc/os-release:      NAME="RouteRich"  ID="openwrt"  ID_LIKE="lede openwrt"
@@ -267,159 +269,158 @@ func readInterfaces() []rawInterface
 /etc/openwrt_release: DISTRIB_DESCRIPTION='RouteRich 24.10.5 r29087-… RR-3.9.0'
 ```
 
-Форк называет себя `RouteRich`, но в `ID` стоит `openwrt` — то есть
-клиент, сопоставляющий человеческую строку, платформу бы не опознал, а по
-`os_id` опознаёт. `ID_LIKE` нужен для форков, которые ставят собственный `ID`
-(например `immortalwrt`) и называют базу только там; отдаётся массивом, потому
-что в стандарте это список через пробел, и резать строку каждому клиенту
-незачем.
+The fork calls itself `RouteRich`, but `ID` says `openwrt` — that is, a
+client matching the human string would not recognize the platform, but by
+`os_id` it does. `ID_LIKE` is needed for forks that set their own `ID`
+(for example `immortalwrt`) and name the base only there; it is returned as an array, because
+in the standard it is a space-separated list, and there is no reason to make every client split the string.
 
-Вне Linux `/etc/os-release` нет, поэтому `os_id` — константа (`macos`,
-`windows`): поле заполнено везде, где платформа вообще известна, и отдельной
-ветки клиенту не нужно. `os_id_like` при этом пустой массив, **не** `null`. Это прямое следствие
-решения владельца «берём что можем, чего не можем — не отдаём».
+Outside Linux there is no `/etc/os-release`, so `os_id` is a constant (`macos`,
+`windows`): the field is filled wherever the platform is known at all, and the client needs
+no separate branch. `os_id_like` is then an empty array, **not** `null`. This is a direct consequence of
+the owner's decision "take what we can, do not return what we cannot".
 
-Отдельного списка `unsupported` **нет** (моя рекомендация, принята по
-умолчанию): UI рисует прочерк одинаково и для «платформа не умеет», и для
-«датчик молчит», а различать их нужно один раз — при отладке, где хватает
-знания платформы из поля `os`.
+There is **no** separate `unsupported` list (my recommendation, accepted by
+default): the UI draws a dash the same way for "the platform cannot" and for
+"the sensor is silent", and telling them apart is needed once — when debugging, where knowing the platform
+from the `os` field is enough.
 
-### macOS: счётчики интерфейсов 32-битные
+### macOS: interface counters are 32-bit
 
-Проверено на живой машине: `NET_RT_IFLIST2` отдаёт `if_data64`, где **пакеты и
-ошибки 64-битные и точны** (сверено с `netstat -ib` до единицы), а **байтовые
-счётчики фактически 32-битные** — переполняются каждые 4 ГБ. Это поведение
-ядра, а не дефект разбора: значения сходятся с `netstat` по модулю 2³².
+Checked on a live machine: `NET_RT_IFLIST2` returns `if_data64`, where **packets and
+errors are 64-bit and exact** (checked against `netstat -ib` down to the unit), but **byte
+counters are in fact 32-bit** — they overflow every 4 GB. This is kernel behavior,
+not a parsing defect: the values match `netstat` modulo 2³².
 
-Решение (моя рекомендация, принята по умолчанию): **демон доращивает байтовые
-счётчики до 64 бит**, накапливая дельты с учётом переполнения. Состояние под
-это уже есть — предыдущий замер хранится ради скоростей, добавляется одно поле
-на интерфейс.
+The decision (my recommendation, accepted by default): **the daemon extends byte
+counters to 64 bits**, accumulating deltas with overflow accounting. The state for this
+already exists — the previous sample is stored for rates, one field per
+interface is added.
 
-Границы:
+Limits:
 
-- счётчик стартует с нуля при перезапуске демона (он «свой», а не системный);
-- если между замерами прошло больше 4 ГБ трафика, переполнение незаметно и
-  дельта теряется — при TTL 2 с это ~17 Гбит/с, вне досягаемости стенда;
-- на Linux доращивание не нужно и не применяется — `/proc/net/dev`
-  64-битный.
+- the counter starts from zero when the daemon restarts (it is "its own", not the system's);
+- if more than 4 GB of traffic passed between samples, the overflow is invisible and the
+  delta is lost — at a TTL of 2 s this is ~17 Gbit/s, out of reach of the stand;
+- on Linux the extension is not needed and not applied — `/proc/net/dev`
+  is 64-bit.
 
-Альтернативы отвергнуты: отдавать усечённое значение → график обрывается в
-ноль каждые 4 ГБ (на Wi-Fi это часы); отдавать `null` → macOS теряет то, что
-достаётся почти даром.
+Alternatives rejected: returning the truncated value → the graph drops to
+zero every 4 GB (on Wi-Fi that is hours); returning `null` → macOS loses what
+comes almost for free.
 
-### Сводные поля
+### Summary fields
 
-`max_celsius` и `max_used_percent` — рядом с массивами, чтобы UI показывал
-одно число и разворачивал по клику, а каждый клиент не писал свой `max()`.
+`max_celsius` and `max_used_percent` are next to the arrays, so that the UI shows
+one number and expands on click, and each client does not write its own `max()`.
 
-**`max_used_percent` считается только по записываемым ФС** (моя рекомендация,
-принята по умолчанию). На OpenWrt корень `squashfs` read-only и всегда 100%:
-без фильтра сводка вечно красная, а индикатор, который всегда красный, — это
-индикатор, на который перестают смотреть. Флаг `read_only` при этом остаётся в
-каждой записи, так что полная картина видна.
+**`max_used_percent` is computed only over writable filesystems** (my recommendation,
+accepted by default). On OpenWrt the `squashfs` root is read-only and always 100%:
+without the filter the summary is always red, and an indicator that is always red is
+an indicator people stop looking at. The `read_only` flag stays in
+every entry, so the full picture is visible.
 
-### state-dir среди маунтов
+### state-dir among the mounts
 
-Раздел, на котором лежит state-dir, помечается `holds_state_dir: true`, а сам
-путь отдаётся отдельным полем `state_dir_path`. **Дублирующей записи не
-создаётся** — это одна ФС, и вторая запись ломала бы и сумму по `total_bytes`,
-и сводку.
+The partition holding the state-dir is marked `holds_state_dir: true`, and the
+path itself is returned in a separate field `state_dir_path`. **No duplicate entry
+is created** — it is one filesystem, and a second entry would break both the sum of `total_bytes`
+and the summary.
 
-Ищется сравнением **device id** из `statfs` по state-dir с маунтами, **не по
-префиксу пути**: на OpenWrt `/etc` — симлинк в оверлей, и `/etc/sing-box-lx/state`
-не начинается с `/overlay`, хотя физически там и лежит.
+It is found by comparing the **device id** from `statfs` of the state-dir with the mounts, **not by
+path prefix**: on OpenWrt `/etc` is a symlink into the overlay, and `/etc/sing-box-lx/state`
+does not start with `/overlay`, although it physically lies there.
 
-Край: если совпадения нет (bind-mount, экзотическая ФС, гонка при чтении),
-`holds_state_dir` не появляется ни на одной записи, а `state_dir_path`
-остаётся единственным указателем. Это лучше, чем выдумывать запись.
+Edge case: if there is no match (bind mount, exotic filesystem, a race while reading),
+`holds_state_dir` does not appear on any entry, and `state_dir_path`
+remains the only pointer. That is better than inventing an entry.
 
-### Что выяснилось при реализации
+### What turned out during implementation
 
-Четыре вещи, которых не было в исходном дизайне и которые нашлись только на
-живом прогоне — записаны, чтобы следующий читатель не «чинил» их обратно.
+Four things that were not in the original design and were found only on a
+live run — recorded so that the next reader does not "fix" them back.
 
-**`struct loadavg` на darwin — 24 байта, не 32.** Три `fixpt_t` (по 4 байта)
-плюс паддинг до выравнивания `long`, который лежит на смещении **16**.
-Первая реализация читала масштаб с 24 и молча отдавала `null` во всех трёх
-полях. Смещения сверены `offsetof`-пробником по SDK-заголовкам этой машины.
+**`struct loadavg` on darwin is 24 bytes, not 32.** Three `fixpt_t` (4 bytes each)
+plus padding to the alignment of `long`, which lies at offset **16**.
+The first implementation read the scale from 24 and silently returned `null` in all three
+fields. The offsets were checked with an `offsetof` probe against the SDK headers of this machine.
 
-**`/dev/fd` на darwin не читается через `os.ReadDir`.** Нужен
-`os.Open` + `Readdirnames`; `ReadDir` возвращал пустой результат, и `fd.open`
-был `null` при живом источнике. Открытие каталога само занимает дескриптор —
-он вычитается.
+**`/dev/fd` on darwin cannot be read with `os.ReadDir`.** It needs
+`os.Open` + `Readdirnames`; `ReadDir` returned an empty result, and `fd.open`
+was `null` with a live source. Opening the directory itself takes a descriptor —
+it is subtracted.
 
-**Псевдо-ФС нужно фильтровать и на macOS.** `devfs` попадал в `mounts[]` с
-`used_percent: 100` и утаскивал за собой `max_used_percent`. Список псевдо-ФС
-переехал в общий файл и пополнился darwin-именами (`devfs`, `ctlfs`,
+**Pseudo-filesystems must be filtered on macOS too.** `devfs` got into `mounts[]` with
+`used_percent: 100` and dragged `max_used_percent` with it. The list of pseudo-filesystems
+moved to the shared file and was extended with darwin names (`devfs`, `ctlfs`,
 `fdesc`).
 
-**`syscall.Utsname` разной знаковости на ARM.** `Release` — это `[]int8` на
-arm64 и amd64, но `[]uint8` на 32-битном arm. Хелпер с сигнатурой под один из
-типов компилируется на части Linux-целей и падает на остальных: релизная
-сборка `linux-armv7` слегла именно на этом, пройдя при этом на arm64. Хелпер
-сделан дженериком `[T ~int8 | ~uint8]`. Урок общий: у `syscall`-структур
-типы полей зависят от архитектуры, и одной кросс-сборки под arm64 мало —
-проверять надо всю релизную матрицу.
+**`syscall.Utsname` has different signedness on ARM.** `Release` is `[]int8` on
+arm64 and amd64, but `[]uint8` on 32-bit arm. A helper with a signature for one of the
+types compiles on some Linux targets and fails on the rest: the `linux-armv7` release
+build went down exactly on this, having passed on arm64. The helper
+was made generic, `[T ~int8 | ~uint8]`. The general lesson: the field types of `syscall` structs
+depend on the architecture, and a single cross-build for arm64 is not enough —
+the whole release matrix must be checked.
 
-**`runProvider` переехал из `clientinfo_linux.go` в общий
-`hostinfo_exec.go`.** Он понадобился darwin-читателю памяти (`vm_stat`), а
-второй копии быть не должно — дисциплина запуска внешних процессов (LookPath,
-таймаут, «нет бинаря = состояние, не ошибка») у всех провайдеров одна.
+**`runProvider` moved from `clientinfo_linux.go` to the shared
+`hostinfo_exec.go`.** The darwin memory reader (`vm_stat`) needed it,
+and there must not be a second copy — the discipline of running external processes (LookPath,
+timeout, "no binary = state, not an error") is the same for all providers.
 
 ## Out of scope
 
-- **История и графики.** Хранить временные ряды на роутере с 256 МБ и флешкой
-  — отдельная задача со своим устройством хранения и ротацией. Ручка отдаёт
-  «сейчас», историю копит клиент.
-- **Пороги и алерты** («температура выше 80 — предупредить»). Это политика,
-  её место в UI, а не в демоне.
-- **Per-process telemetry хоста** (кто ест CPU). Это `top` по сети — другой
-  масштаб задачи и другая приватность.
-- **Windows** — стаб, все поля `null`. Демон там и так неполон: службы нет,
-  ротации лога нет (SPEC 067 — Win7-сборка вообще собирается без `with_lxd`).
-- **Управление** (сбросить счётчики, поднять интерфейс). Ручка только читает.
-- **Мост в Clash API / Prometheus.** Формат — наш JSON; экспортеры, если
-  понадобятся, живут на стороне клиента.
+- **History and graphs.** Storing time series on a router with 256 MB and a flash drive
+  is a separate task with its own storage device and rotation. The knob returns
+  "now", the client accumulates history.
+- **Thresholds and alerts** ("temperature above 80 — warn"). This is policy,
+  its place is in the UI, not the daemon.
+- **Per-process telemetry of the host** (who eats CPU). This is `top` over the network — a different
+  scale of task and a different privacy.
+- **Windows** — a stub, all fields `null`. The daemon is incomplete there anyway: no service,
+  no log rotation (SPEC 067 — the Win7 build is built without `with_lxd` at all).
+- **Control** (reset counters, bring an interface up). The knob only reads.
+- **A bridge to the Clash API / Prometheus.** The format is our JSON; exporters, if
+  needed, live on the client side.
 
 ## Acceptance
 
-- [x] `GET /admin/host` на живом OpenWrt возвращает непустые `cpu`, `memory`,
-  `disk`, `fd`; `model` совпадает с `cat /tmp/sysinfo/model`, `uptime_seconds`
-  — с первым числом `/proc/uptime`.
-- [x] `per_core_percent` длиной ровно `cores`; при нагрузке на одно ядро
-  (`while :; do :; done`) в массиве видно одно высокое значение, а не ровное
-  среднее.
-- [x] Первый запрос после старта демона: `usage_percent: null`,
-  `per_core_percent: null`, `interval_seconds: 0`. Второй (после TTL) — числа.
-- [x] `memory.used_percent` считается от `available_bytes`; при заполненном
-  page cache процент **не** скачет к 100 (проверяется на подставном
-  `/proc/meminfo` с большим `Cached`).
-- [x] `thermal.zones` совпадает с `for z in /sys/class/thermal/thermal_zone*/;
-  do cat $z/type $z/temp; done`; `max_celsius` = максимум по массиву.
-  Термозон нет → `thermal: null` (не пустой массив).
-- [x] `disk.mounts` не содержит псевдо-ФС (`proc`, `sysfs`, `cgroup`,
-  `devtmpfs`, `debugfs`); `holds_state_dir: true` стоит ровно на одной записи
-  и совпадает с разделом из `df <state-dir>`.
-- [x] `max_used_percent` игнорирует read-only ФС: на OpenWrt со `squashfs` в
-  корне (100%) сводка показывает максимум по записываемым, а флаг `read_only`
-  у корня выставлен.
-- [x] `fd.open` растёт при открытии соединений и возвращается назад;
-  `fd.limit` совпадает с `ulimit -n` процесса.
-- [x] `GET /admin/host/interfaces` перечисляет **все** интерфейсы, включая
-  `lo` и down; счётчики совпадают с `/proc/net/dev`.
-- [x] Скорости: при заведомой нагрузке `rx_bytes_per_second` ненулевой и
-  правдоподобен; на простаивающем интерфейсе — ноль, а не мусор.
-- [x] macOS: ответ приходит с заполненными `memory`, `disk`, `fd`,
-  `load_*`, `uptime_seconds`, `model`; `thermal: null`, `usage_percent: null`,
-  `per_core_percent: null` — и это **не** 500 и не пустой ответ.
-- [x] macOS: `/admin/host/interfaces` отдаёт пакеты и ошибки, совпадающие с
-  `netstat -ib`; байтовые счётчики доращены — после прокачки >4 ГБ значение
-  продолжает расти, а не обнуляется.
-- [x] Кеш: два запроса внутри TTL не перечитывают `/proc` (проверяется через
-  тестовый шов, не по времени).
-- [x] Маршруты за mTLS-пином (без сертификата → 401) и **не** на операторском
-  loopback-пути.
-- [x] Ядро не поднято (`idle`/`fatal`) → обе ручки продолжают отвечать.
-- [x] Сборка без тега `with_lxd` и на платформе без реализации (стаб) не
-  ломается; `gofmt` чист; `go vet` чист; юниты зелёные под `-race`.
+- [x] `GET /admin/host` on a live OpenWrt returns non-empty `cpu`, `memory`,
+  `disk`, `fd`; `model` matches `cat /tmp/sysinfo/model`, `uptime_seconds`
+  matches the first number of `/proc/uptime`.
+- [x] `per_core_percent` has length exactly `cores`; with load on one core
+  (`while :; do :; done`) the array shows one high value, not a flat
+  average.
+- [x] The first request after the daemon starts: `usage_percent: null`,
+  `per_core_percent: null`, `interval_seconds: 0`. The second (after the TTL) — numbers.
+- [x] `memory.used_percent` is computed from `available_bytes`; with a full
+  page cache the percentage does **not** jump to 100 (checked on a fake
+  `/proc/meminfo` with a large `Cached`).
+- [x] `thermal.zones` matches `for z in /sys/class/thermal/thermal_zone*/;
+  do cat $z/type $z/temp; done`; `max_celsius` = the maximum over the array.
+  No thermal zones → `thermal: null` (not an empty array).
+- [x] `disk.mounts` contains no pseudo-filesystems (`proc`, `sysfs`, `cgroup`,
+  `devtmpfs`, `debugfs`); `holds_state_dir: true` is on exactly one entry
+  and matches the partition from `df <state-dir>`.
+- [x] `max_used_percent` ignores read-only filesystems: on OpenWrt with `squashfs` in
+  the root (100%) the summary shows the maximum over writable ones, and the `read_only` flag
+  of the root is set.
+- [x] `fd.open` grows when connections are opened and comes back down;
+  `fd.limit` matches the process's `ulimit -n`.
+- [x] `GET /admin/host/interfaces` lists **all** interfaces, including
+  `lo` and down ones; the counters match `/proc/net/dev`.
+- [x] Rates: under known load `rx_bytes_per_second` is non-zero and
+  plausible; on an idle interface — zero, not garbage.
+- [x] macOS: the response arrives with `memory`, `disk`, `fd`,
+  `load_*`, `uptime_seconds`, `model` filled; `thermal: null`, `usage_percent: null`,
+  `per_core_percent: null` — and this is **not** a 500 and not an empty response.
+- [x] macOS: `/admin/host/interfaces` returns packets and errors matching
+  `netstat -ib`; byte counters are extended — after pushing >4 GB the value
+  keeps growing and does not reset to zero.
+- [x] Cache: two requests within the TTL do not re-read `/proc` (checked through a
+  test seam, not by time).
+- [x] The routes are behind the mTLS pin (without a certificate → 401) and **not** on the operator's
+  loopback path.
+- [x] The core is not up (`idle`/`fatal`) → both knobs keep answering.
+- [x] The build without the `with_lxd` tag and on a platform with no implementation (stub) does not
+  break; `gofmt` clean; `go vet` clean; unit tests green under `-race`.

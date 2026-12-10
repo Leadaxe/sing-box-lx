@@ -1,191 +1,193 @@
 # SPEC: 062 — MASQUE_CONFIG_SCHEMA
 
-**Фича:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — схема конфига outbound `masque` и разбор старых ключей |
-| Статус | C — вложенный `tls` и `vhttp` в релизах с `v1.14.0-lx.26`; ключ `network` снят в `v1.14.3-lx.18`; плоские TLS-алиасы читаются с предупреждением, срок их снятия не назначен. Обе формы проверены на живом WARP по h3; `tls.disable_sni` на проводе не проверялся |
-| Build-tag | — собственного нет; тип `masque` собирается с апстрим-тегом `with_quic` |
-| Связано | [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md); [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) — сам outbound; [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) — `vhttp: auto`; [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) — авто-фрагментация; [091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) — порядок проверок `uri`/`vhttp`; [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — линия 1.15 |
-| Собрана из | [062](HISTORY.md#task-062) (2026-08), [131](HISTORY.md#task-131) (2026-10) |
+| Type | F (feature) — the config schema of the `masque` outbound and parsing of old keys |
+| Status | C — nested `tls` and `vhttp` in releases since `v1.14.0-lx.26`; the `network` key was removed in `v1.14.3-lx.18`; flat TLS aliases are read with a warning, no removal date is set. Both forms were checked on live WARP over h3; `tls.disable_sni` was not checked on the wire |
+| Build tag | — none of its own; the `masque` type is built with the upstream tag `with_quic` |
+| Related | [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md); [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) — the outbound itself; [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) — `vhttp: auto`; [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) — automatic fragmentation; [091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) — order of the `uri`/`vhttp` checks; [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — the 1.15 line |
+| Consolidated from | [062](HISTORY.md#task-062) (2026-08), [131](HISTORY.md#task-131) (2026-10) |
 
-Задача собирает всё, что делалось со схемой конфига `masque`: переход к общей конвенции sing-box (вложенный `tls`, версия HTTP в `vhttp`) и снятие старых ключей. Новые правки этой области идут сюда же: новое поведение — правкой SPEC.md и записью в [HISTORY.md](HISTORY.md), а не новым номером (решение владельца 2026-12-08).
+The task collects everything done to the `masque` config schema: the move to the common sing-box convention (nested `tls`, the HTTP version in `vhttp`) and the removal of old keys. New edits in this area go here too: new behavior by editing SPEC.md and adding an entry to [HISTORY.md](HISTORY.md), not under a new number (the owner's decision 2026-12-08).
 
-## 1. Что делает ядро сейчас
+## 1. What the core does now
 
-`masque` был единственным outbound со своим диалектом: плоские `sni` / `skip_cert_verify` / `fragment*` вместо блока `tls`, и `network` в значении «версия HTTP», хотя у всех остальных outbound это список `tcp`/`udp` ([062 §0](HISTORY.md#task-062)). Сейчас схема приведена к общей:
+`masque` was the only outbound with its own dialect: flat `sni` / `skip_cert_verify` / `fragment*` instead of a `tls` block, and `network` meaning "HTTP version", while in all other outbounds it is a list of `tcp`/`udp` ([062 §0](HISTORY.md#task-062)). Now the schema is brought to the common one:
 
-- TLS настраивается стандартным блоком `tls` — тем же `OutboundTLSOptionsContainer`, что у vless/trojan/vmess.
-- Версия HTTP — ключ `vhttp`.
-- Ключа `network` в схеме нет. Конфиг с ним не разбирается ([131 §6](HISTORY.md#task-131)).
-- Плоские TLS-ключи ещё читаются как алиасы: `resolveLegacyOptions` в начале `NewOutbound` переносит их в `tls` и сообщает о депрекации. Остальной код outbound видит только `options.TLS`.
+- TLS is configured with the standard `tls` block — the same `OutboundTLSOptionsContainer` as in vless/trojan/vmess.
+- The HTTP version is the `vhttp` key.
+- The schema has no `network` key. A config with it does not parse ([131 §6](HISTORY.md#task-131)).
+- The flat TLS keys are still read as aliases: `resolveLegacyOptions` at the start of `NewOutbound` moves them into `tls` and reports the deprecation. The rest of the outbound code sees only `options.TLS`.
 
-Код: схема — `option/masque_lx.go`, разбор алиасов и предупреждения — `protocol/masque/legacy_options_lx.go`, проводка — `protocol/masque/outbound.go`, нота депрекации — `experimental/deprecated/constants.go`.
+Code: the schema is `option/masque_lx.go`, alias parsing and warnings are `protocol/masque/legacy_options_lx.go`, wiring is `protocol/masque/outbound.go`, the deprecation note is `experimental/deprecated/constants.go`.
 
-## 2. Ключи схемы
+## 2. Schema keys
 
-Ключи, которые трогала эта задача. Остальные (`profile`, `server`, ключи, `ip`/`ipv6`, `uri`, `mtu`, `idle_timeout`, `keep_alive_period`) — в [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) и [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md).
+The keys this task touched. The others (`profile`, `server`, keys, `ip`/`ipv6`, `uri`, `mtu`, `idle_timeout`, `keep_alive_period`) are in [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) and [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md).
 
-| Ключ | Значения | Дефолт | Смысл |
+| Key | Values | Default | Meaning |
 |---|---|---|---|
-| `vhttp` | `h3` · `h2` · `auto` | `auto` | Версия HTTP, несущая туннель. `auto` — h3 с откатом на h2 ([074](../074-MASQUE_VHTTP_AUTO/SPEC.md)); на профиле `standard` h2 нет, и `auto` там означает h3 |
-| `network_list` | `tcp` · `udp` | оба | Протоколы L4, которые пускаются в туннель. Не переименован в `network` |
-| `tls` | объект `OutboundTLSOptions` | нет блока | Стандартный TLS-блок; что из него действует, зависит от версии HTTP (§3) |
+| `vhttp` | `h3` · `h2` · `auto` | `auto` | The HTTP version that carries the tunnel. `auto` — h3 with a fallback to h2 ([074](../074-MASQUE_VHTTP_AUTO/SPEC.md)); the `standard` profile has no h2, and `auto` there means h3 |
+| `network_list` | `tcp` · `udp` | both | L4 protocols that are let into the tunnel. Not renamed to `network` |
+| `tls` | an `OutboundTLSOptions` object | no block | The standard TLS block; what of it takes effect depends on the HTTP version (§3) |
 
-Имя `vhttp` выбрано владельцем 2026-08-12. `transport` отвергнут: у vless/trojan/vmess это объект V2Ray-транспорта, и строка под тем же именем повторила бы путаницу. `mode` и `version` в форке уже заняты в другом смысле ([062 §4](HISTORY.md#task-062)).
+The name `vhttp` was chosen by the owner 2026-08-12. `transport` was rejected: in vless/trojan/vmess it is a V2Ray transport object, and a string under the same name would repeat the confusion. `mode` and `version` are already taken in the fork in another sense ([062 §4](HISTORY.md#task-062)).
 
-## 3. Что из блока `tls` действует
+## 3. What of the `tls` block takes effect
 
-**h3.** `quic.DialEarly` берёт голый `*crypto/tls.Config` из `masque.PrepareTLSConfig`. Из блока читаются только три поля:
+**h3.** `quic.DialEarly` takes a bare `*crypto/tls.Config` from `masque.PrepareTLSConfig`. Only three fields are read from the block:
 
-- `server_name` — имя в ClientHello. Пустое значение заменяется дефолтом профиля (у `cloudflare` нейтральный хост, см. [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md)), а без дефолта — адресом `server`.
-- `disable_sni` — ClientHello вовсе без SNI. Пустой `server_name` такого не даёт, он подменяется дефолтом. Нужно для эндпоинтов, которые отдают настоящий сертификат только на приветствие без имени ([062 §8 шаг 6](HISTORY.md#task-062)).
-- `insecure` — на профиле `cloudflare` снимает пиннинг ключа эндпоинта. На профиле без пиннинга (`standard`) снимает обычную проверку цепочки.
+- `server_name` — the name in the ClientHello. An empty value is replaced by the profile default (`cloudflare` has a neutral host, see [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md)), and without a default by the `server` address.
+- `disable_sni` — a ClientHello with no SNI at all. An empty `server_name` does not give this, it is replaced by the default. Needed for endpoints that present the real certificate only to a greeting without a name ([062 §8 step 6](HISTORY.md#task-062)).
+- `insecure` — on the `cloudflare` profile removes the endpoint key pinning. On a profile without pinning (`standard`) it removes the ordinary chain verification.
 
-**h2.** `buildH2TLSClient` отдаёт весь пользовательский блок в общий `tls.NewClientWithOptions` и перекрывает четыре поля:
+**h2.** `buildH2TLSClient` hands the whole user block to the common `tls.NewClientWithOptions` and overrides four fields:
 
 - `enabled = true`;
-- `server_name` — разрешённое имя из списка выше;
-- `alpn` — по версии HTTP;
-- `insecure = true` — цепочка сертификатов эндпоинт WARP не подтверждает.
+- `server_name` — the resolved name from the list above;
+- `alpn` — by the HTTP version;
+- `insecure = true` — the WARP endpoint does not confirm the certificate chain.
 
-Шесть ключей, которые masque не применяет (§4), из блока перед этим убираются: `engine`, `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx`. Общий слой по `utls`, `reality` и системному `engine` (`apple`, `windows`) выбирает клиента без стандартного `*tls.Config`, `ech` применяет, а kTLS вне Linux отвергает; до `v1.14.8-lx.51` outbound с таким ключом на h2 и в `auto` не создавался ([запись 2026-12-08](HISTORY.md#ignored-keys-2026-12-08)).
+Six keys that masque does not apply (§4) are removed from the block first: `engine`, `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx`. By `utls`, `reality` and the system `engine` (`apple`, `windows`) the common layer picks a client without a standard `*tls.Config`, applies `ech`, and rejects kTLS outside Linux; before `v1.14.8-lx.51` an outbound with such a key on h2 and in `auto` was not created ([entry 2026-12-08](HISTORY.md#ignored-keys-2026-12-08)).
 
-Пиннинг и решение по `insecure` возвращаются поверх, на итоговом `*tls.Config`, из `PrepareTLSConfig`. Поэтому на h2 работают фрагментация (`fragment`, `fragment_fallback_delay`, `record_fragment`) и прочие поля общего слоя ([021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) Ф4).
+Pinning and the `insecure` decision are put back on top, on the final `*tls.Config`, from `PrepareTLSConfig`. So fragmentation (`fragment`, `fragment_fallback_delay`, `record_fragment`) and other fields of the common layer work on h2 ([021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) F4).
 
-**auto.** Собирает оба клиента заранее: h3 по правилам h3, h2 по правилам h2.
+**auto.** Builds both clients in advance: h3 by the h3 rules, h2 by the h2 rules.
 
-## 4. Предупреждения на неприменимое
+## 4. Warnings for inapplicable keys
 
-`warnUnsupportedTLSOptions` пишет `Warn` после разбора алиасов. Конфиг при этом остаётся валидным, поле игнорируется ([062 §1.3](HISTORY.md#task-062)). На узел пишется одна строка со всем, что не применено ([запись 2026-12-08](HISTORY.md#ignored-keys-2026-12-08)):
+`warnUnsupportedTLSOptions` writes a `Warn` after the aliases are parsed. The config stays valid, the field is ignored ([062 §1.3](HISTORY.md#task-062)). One line per node is written with everything that is not applied ([entry 2026-12-08](HISTORY.md#ignored-keys-2026-12-08)):
 
 ```
 masque: ignored in `tls`: `alpn` (ALPN follows `vhttp`); `engine`, `ech`, `utls`, `reality`, `kernel_tx`, `kernel_rx` (not supported for masque); fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)
 ```
 
-Три части разделены `;`, в строку попадают только сработавшие:
+The three parts are separated by `;`, only those that fired go into the line:
 
-| Условие | Часть строки |
+| Condition | Part of the line |
 |---|---|
-| `tls.alpn` непустой | `` `alpn` (ALPN follows `vhttp`) `` |
-| `tls.engine` не пустой и не `go`, `tls.ech.enabled`, `tls.utls.enabled`, `tls.reality.enabled`, `tls.kernel_tx`, `tls.kernel_rx` | имена сработавших ключей через запятую и `(not supported for masque)` |
-| итоговая версия h3 и `tls.fragment` или `tls.record_fragment` | `` fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP) `` |
+| `tls.alpn` is non-empty | `` `alpn` (ALPN follows `vhttp`) `` |
+| `tls.engine` is non-empty and not `go`, `tls.ech.enabled`, `tls.utls.enabled`, `tls.reality.enabled`, `tls.kernel_tx`, `tls.kernel_rx` | the names of the keys that fired, comma-separated, and `(not supported for masque)` |
+| the final version is h3 and `tls.fragment` or `tls.record_fragment` | `` fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP) `` |
 
-Предупреждение о фрагментации зависит от итоговой версии. Его дают явный `h3` и `auto` на профиле `standard` (там `auto` и есть h3). При `auto` на `cloudflare` его нет: у этого режима есть h2-нога, где фрагментация работает.
+The fragmentation warning depends on the final version. It is given by an explicit `h3` and by `auto` on the `standard` profile (there `auto` is h3). With `auto` on `cloudflare` there is none: this mode has an h2 leg where fragmentation works.
 
-Для ключей `ech`, `utls` и `reality` нужен `enabled: true`: блок с `enabled: false` молчит.
+The keys `ech`, `utls` and `reality` need `enabled: true`: a block with `enabled: false` is silent.
 
-Предупреждение и игнор не зависят от версии HTTP: на h3 эти ключи не читаются вовсе (§3), на h2 и в `auto` убираются до общего TLS-слоя.
+The warning and the ignoring do not depend on the HTTP version: on h3 these keys are not read at all (§3), on h2 and in `auto` they are removed before the common TLS layer.
 
-## 5. Алиасы, которые ещё читаются
+## 5. Aliases that are still read
 
-Все алиасы — поля `MASQUEOutboundOptions` с пометкой `// Deprecated:`.
+All aliases are fields of `MASQUEOutboundOptions` marked `// Deprecated:`.
 
-| Старый ключ | Новый | Как переносится | Когда ошибка загрузки |
+| Old key | New | How it is moved | When it is a load error |
 |---|---|---|---|
-| `sni` | `tls.server_name` | заполняет пустой `server_name` | оба заданы и различаются; в тексте оба значения |
-| `skip_cert_verify` | `tls.insecure` | только `true`, перекрывает | никогда |
-| `fragment` | `tls.fragment` | только `true`, перекрывает | никогда |
-| `record_fragment` | `tls.record_fragment` | только `true`, перекрывает | никогда |
-| `fragment_fallback_delay` | `tls.fragment_fallback_delay` | заполняет нулевое значение | оба ненулевые и различаются |
+| `sni` | `tls.server_name` | fills an empty `server_name` | both set and different; both values in the text |
+| `skip_cert_verify` | `tls.insecure` | `true` only, overrides | never |
+| `fragment` | `tls.fragment` | `true` only, overrides | never |
+| `record_fragment` | `tls.record_fragment` | `true` only, overrides | never |
+| `fragment_fallback_delay` | `tls.fragment_fallback_delay` | fills a zero value | both non-zero and different |
 
-Правило для строковых и длительностей ([062 §2](HISTORY.md#task-062)):
+The rule for strings and durations ([062 §2](HISTORY.md#task-062)):
 
-- новое значение главнее;
-- одно старое значение принимается, о нём сообщается депрекацией;
-- оба совпадают — принимается молча;
-- оба различаются — ошибка. Молча выбирать нельзя: пользователь не узнает, какое поле проигнорировано.
+- the new value wins;
+- a single old value is accepted, the deprecation is reported;
+- both coincide — accepted silently;
+- both differ — an error. Choosing silently is not allowed: the user would not know which field was ignored.
 
-Тексты ошибок:
+Error texts:
 
 ```
-masque: `tls.server_name` is <новое> but deprecated `sni` is <старое> — remove `sni`
+masque: `tls.server_name` is <new> but deprecated `sni` is <old> — remove `sni`
 masque: `tls.fragment_fallback_delay` and deprecated `fragment_fallback_delay` disagree — remove the latter
 ```
 
-У трёх булевых конфликта нет. В плоском поле «не задано» и `false` неразличимы, поэтому переносится только `true`, и он перекрывает новое значение. Так сохраняется то, о чём просил старый конфиг. Выключить можно только через форму `tls`. Обоснование — в комментарии `resolveLegacyOptions`; первоначальный замысел с отказом на «старое `true` против нового `false`» — в [062 §8 шаг 2](HISTORY.md#task-062).
+The three booleans have no conflict. In a flat field "not set" and `false` are indistinguishable, so only `true` is moved, and it overrides the new value. This keeps what the old config asked for. Turning it off is possible only through the `tls` form. The rationale is in the comment of `resolveLegacyOptions`; the original idea of refusing on "old `true` against new `false`" is in [062 §8 step 2](HISTORY.md#task-062).
 
-**Депрекация.** Если сработал хотя бы один алиас, вызывается `deprecated.Report` с нотой `OptionMASQUELegacyFields` (`masque-legacy-fields`, `EnvName` `MASQUE_LEGACY_FIELDS`). Отчёт один на outbound, а не по полю. Оба менеджера ядра — `stderr` в CLI и менеджер демона — к тому же склеивают ноты по имени. В итоге получается одна строка на процесс (или на сбор нот демоном), а не по строке на каждый узел. Уровень `Warn`, текст:
+**Deprecation.** If at least one alias fired, `deprecated.Report` is called with the note `OptionMASQUELegacyFields` (`masque-legacy-fields`, `EnvName` `MASQUE_LEGACY_FIELDS`). One report per outbound, not per field. Both core managers — `stderr` in the CLI and the daemon manager — also merge notes by name. The result is one line per process (or per the daemon's note collection), not one line per node. The level is `Warn`, the text:
 
 ```
 legacy flat masque TLS options (sni, skip_cert_verify, fragment*), replaced by the standard `tls` block is deprecated in sing-box 1.14.0-lx.26 and will be removed in a future version.
 ```
 
-`ScheduledVersion` у ноты пустой намеренно. Апстримный `Note.Impending()` сравнивает минорные версии. Любая lx-цель внутри 1.14 для него означает «снятие вот-вот», и `stderrManager` превратил бы предупреждение в фатальную ошибку с требованием `ENABLE_DEPRECATED_MASQUE_LEGACY_FIELDS`. С пустым полем `Impending()` возвращает `false`. Наша вставка в `MessageWithLink()` пишет «a future version» вместо оборванного «sing-box .» ([062 §3](HISTORY.md#task-062)).
+`ScheduledVersion` of the note is intentionally empty. Upstream's `Note.Impending()` compares minor versions. Any lx target inside 1.14 means "removal is imminent" for it, and `stderrManager` would turn the warning into a fatal error demanding `ENABLE_DEPRECATED_MASQUE_LEGACY_FIELDS`. With an empty field `Impending()` returns `false`. Our insertion in `MessageWithLink()` writes "a future version" instead of the broken "sing-box ." ([062 §3](HISTORY.md#task-062)).
 
-## 6. Что отвергается ошибкой загрузки
+## 6. What is rejected with a load error
 
-**При декодировании** (`badjson`, строгий декодер). Любой неизвестный ключ тела `masque`, в том числе `network`, отвергает весь конфиг:
+**On decoding** (`badjson`, a strict decoder). Any unknown key of the `masque` body, including `network`, rejects the whole config:
 
 ```
 outbounds[N].network: json: unknown field "network"
 ```
 
-Исключения для `network` нет, отдельного сообщения тоже: лечение — переименовать ключ в `vhttp`, значения те же. Семантику `tcp`/`udp` ключ не получил ([131 §3](HISTORY.md#task-131), решение владельца 2026-10-13).
+There is no exception for `network`, and no separate message: the cure is to rename the key to `vhttp`, the values are the same. The key did not get the `tcp`/`udp` semantics ([131 §3](HISTORY.md#task-131), the owner's decision 2026-10-13).
 
-**В `NewOutbound`**, по порядку проверок:
+**In `NewOutbound`**, in the order of the checks:
 
-1. конфликт алиаса с новым ключом (§5);
-2. `profile: standard` без `uri` — проверка стоит раньше `vhttp`, текст один при любом `vhttp` ([091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md));
-3. `vhttp` вне `h3|h2|auto`: `masque: invalid vhttp: … (expected h3, h2 or auto)`;
-4. `vhttp: h2` на `standard`: `masque: vhttp h2 is not implemented for the standard profile`;
-5. нет ни `ip`, ни `ipv6`; на `cloudflare` нет `private_key`/`public_key`; ключи не разбираются;
-6. `mtu` больше 16000 при h2: `masque: mtu … too large for h2 (max 16000)`.
+1. an alias conflict with a new key (§5);
+2. `profile: standard` without `uri` — the check comes before `vhttp`, the text is the same for any `vhttp` ([091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md));
+3. `vhttp` outside `h3|h2|auto`: `masque: invalid vhttp: … (expected h3, h2 or auto)`;
+4. `vhttp: h2` on `standard`: `masque: vhttp h2 is not implemented for the standard profile`;
+5. neither `ip` nor `ipv6`; on `cloudflare` no `private_key`/`public_key`; the keys do not parse;
+6. `mtu` above 16000 with h2: `masque: mtu … too large for h2 (max 16000)`.
 
-## 7. Правила и гарантии
+## 7. Rules and guarantees
 
-- Остальной код outbound читает только `options.TLS`, после разбора алиасов он не `nil` (`TestResolveLegacyAllocatesTLS`).
-- Конфиг на новой форме не получает строки депрекации.
-- ALPN всегда задаёт версия HTTP, пользовательский игнорируется с предупреждением.
-- Подлинность эндпоинта `cloudflare` проверяется пиннингом ключа поверх общего TLS-слоя; блок `tls` её не заменяет.
-- Клиенты (лаунчер, LxBox) пишут `vhttp` и вложенный `tls`, `network` у `masque` не пропускают до ядра ([131 §1, §3 п.5](HISTORY.md#task-131)).
+- The rest of the outbound code reads only `options.TLS`; after the aliases are parsed it is not `nil` (`TestResolveLegacyAllocatesTLS`).
+- A config in the new form gets no deprecation line.
+- ALPN is always set by the HTTP version, a user one is ignored with a warning.
+- The authenticity of the `cloudflare` endpoint is verified by key pinning on top of the common TLS layer; the `tls` block does not replace it.
+- Clients (the launcher, LxBox) write `vhttp` and a nested `tls`, and do not pass `network` for `masque` to the core ([131 §1, §3 item 5](HISTORY.md#task-131)).
 
-## 8. Границы
+## 8. Boundaries
 
-- Схема — линии `lx` (1.14). На линии 1.15 свой outbound `masque` заменён апстримным endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md)), и эта схема там не действует.
-- Поведение туннеля, пиннинг, регистрация в WARP — вне задачи ([021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md)).
-- Переезд `network_list` в `network` с типом `NetworkList` не делается. Ключ свободен, решения нет ([131 §3 п.2](HISTORY.md#task-131)).
-- `tls.utls` для masque не поддержан ([062 §4](HISTORY.md#task-062)): ключ игнорируется с предупреждением (§4). На h3 uTLS работает иначе и требует отдельной проверки.
+- The schema belongs to the `lx` line (1.14). On the 1.15 line the own `masque` outbound is replaced by the upstream endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md)), and this schema does not apply there.
+- Tunnel behavior, pinning, WARP registration — outside the task ([021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md)).
+- Moving `network_list` to `network` with the `NetworkList` type is not done. The key is free, there is no decision ([131 §3 item 2](HISTORY.md#task-131)).
+- `tls.utls` is not supported for masque ([062 §4](HISTORY.md#task-062)): the key is ignored with a warning (§4). On h3 uTLS works differently and needs a separate check.
 
-## 9. Чем проверено
+## 9. How it was verified
 
-Юнит-тесты `protocol/masque/legacy_options_lx_test.go` гоняются в lx-ci в составе `./protocol/masque/...`:
+The unit tests of `protocol/masque/legacy_options_lx_test.go` run in lx-ci as part of `./protocol/masque/...`:
 
-| Тест | Что проверяет |
+| Test | What it checks |
 |---|---|
-| `TestResolveLegacySNI` | перенос `sni`; конфликт с `server_name` даёт ошибку с обоими значениями; совпадение — без ошибки |
-| `TestResolveLegacyBools` | старый `true` переносится; старый `false` не трогает явный `tls.insecure: true` |
-| `TestResolveLegacyFallbackDelay` | перенос `fragment_fallback_delay` |
-| `TestResolveLegacyAllocatesTLS` | блок `tls` создаётся, если его не было |
-| `TestResolveLegacyNoReportWithoutLegacy` | новая форма проходит без изменений |
-| `TestWarnUnsupportedTLSOptions` | точный текст строки на `alpn`, `engine`, `utls`, `reality`, `ech`, kTLS и фрагментацию на h3; `engine: go` молчит; всё сразу даёт одну строку; выключенный блок и фрагментация на h2 молчат |
+| `TestResolveLegacySNI` | moving `sni`; a conflict with `server_name` gives an error with both values; a match gives no error |
+| `TestResolveLegacyBools` | an old `true` is moved; an old `false` does not touch an explicit `tls.insecure: true` |
+| `TestResolveLegacyFallbackDelay` | moving `fragment_fallback_delay` |
+| `TestResolveLegacyAllocatesTLS` | the `tls` block is created if there was none |
+| `TestResolveLegacyNoReportWithoutLegacy` | the new form passes unchanged |
+| `TestWarnUnsupportedTLSOptions` | the exact text of the line for `alpn`, `engine`, `utls`, `reality`, `ech`, kTLS and fragmentation on h3; `engine: go` is silent; everything at once gives one line; a disabled block and fragmentation on h2 are silent |
 
-Рядом: `TestResolveVHTTP*` в `auto_vhttp_lx_test.go` — дефолт `auto`, допустимые и отвергнутые значения ([074](../074-MASQUE_VHTTP_AUTO/SPEC.md)); `h2_tls_client_lx_test.go` — пиннинг, `insecure` и пустой `server_name` на h2; `TestH2TLSClientIgnoresUnsupportedTLSKeys` там же — h2-клиент собирается при `utls`, `reality`, `ech`, kTLS и `engine: apple`/`windows` в блоке, пиннинг на месте, ECH в итоговый конфиг не попадает.
+Alongside: `TestResolveVHTTP*` in `auto_vhttp_lx_test.go` — the `auto` default, accepted and rejected values ([074](../074-MASQUE_VHTTP_AUTO/SPEC.md)); `h2_tls_client_lx_test.go` — pinning, `insecure` and an empty `server_name` on h2; `TestH2TLSClientIgnoresUnsupportedTLSKeys` in the same place — the h2 client is built with `utls`, `reality`, `ech`, kTLS and `engine: apple`/`windows` in the block, pinning is in place, ECH does not get into the final config.
 
-Живые проверки:
+Live checks:
 
-- 2026-08-12, WARP h3: обе формы конфига поднимают `warp=on` ([062 §10](HISTORY.md#task-062)). Там же проверены:
-  - одна строка депрекации;
-  - отказ на конфликт с именами обоих полей;
-  - предупреждение про `tls.alpn`;
-  - `sing-box check` принимает обе формы.
-- 2026-10-13, `sing-box check` на двух конфигах ([131 §6](HISTORY.md#task-131)): конфиг с `network` отвергнут с `unknown field "network"`, конфиг с `vhttp` проходит декодирование.
+- 2026-08-12, WARP h3: both config forms bring up `warp=on` ([062 §10](HISTORY.md#task-062)). Also checked there:
+  - one deprecation line;
+  - a refusal on a conflict, naming both fields;
+  - a warning about `tls.alpn`;
+  - `sing-box check` accepts both forms.
+- 2026-10-13, `sing-box check` on two configs ([131 §6](HISTORY.md#task-131)): the config with `network` is rejected with `unknown field "network"`, the config with `vhttp` passes decoding.
 
-Декодирование через registry покрывает `TestMASQUEOptionDecode` в `test/masque_lx_test.go`. Модуль `test/` в CI не собирается, так что это тест для ручного запуска.
+Decoding through the registry is covered by `TestMASQUEOptionDecode` in `test/masque_lx_test.go`. The `test/` module is not built in CI, so this is a test for manual runs.
 
-Не записаны результаты пунктов плана проверки ([062, план](HISTORY.md#task-062-test-plan)):
+The results of these items of the test plan are not recorded ([062, plan](HISTORY.md#task-062-test-plan)):
 
-- A3–A5: фрагментация на старых ключах по факту на проводе, авто-`record_fragment` под `detour`;
-- B4: пустой `tls: {}` живым `box.New`;
-- B6: `disable_sni` на проводе;
-- D2–D5: предупреждения на живом узле.
+- A3–A5: fragmentation on old keys by the fact on the wire, auto-`record_fragment` under `detour`;
+- B4: an empty `tls: {}` with a live `box.New`;
+- B6: `disable_sni` on the wire;
+- D2–D5: warnings on a live node.
 
-Теста на конфликт `fragment_fallback_delay` нет. Игнор неприменимых ключей проверен юнит-тестами и на плате с живым WARP: lx.51 с `tls.utls` стартует на `h2`, `auto` и `h3`, пишет одну строку и пропускает трафик, lx.50 на `h2` и `auto` не стартует ([запись 2026-12-08](HISTORY.md#ignored-keys-2026-12-08)).
+There is no test for the `fragment_fallback_delay` conflict. Ignoring of inapplicable keys was checked by unit tests and on a board with live WARP: lx.51 with `tls.utls` starts on `h2`, `auto` and `h3`, writes one line and passes traffic, lx.50 does not start on `h2` and `auto` ([entry 2026-12-08](HISTORY.md#ignored-keys-2026-12-08)).
 
-## 10. Открыто
+## 10. Open
 
-- **Срок снятия плоских TLS-алиасов.** Обещанный `v1.14.0-lx.30` давно прошёл, решения владельца нет ([131 §6](HISTORY.md#task-131)). Если снимать: удалить `legacy_options_lx.go`, поля-алиасы и ноту `OptionMASQUELegacyFields` одной волной, как с `network`.
-- **Устаревшие комментарии в коде.** `option/masque_lx.go` по-прежнему пишет «Removed in v1.14.0-lx.30» у каждого алиаса и у контейнера `tls`. Комментарий у `OptionMASQUELegacyFields` в `experimental/deprecated/constants.go` называет ту же цель. Править вместе с решением по сроку.
-- **Расхождение доков с кодом про булевы.** [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) и `docs-lx/protocols-transports.md`/`.ru.md` §3.10 называют ошибкой любое расхождение старой и новой формы. В коде ошибка только у `sni` и `fragment_fallback_delay`, у булевых старый `true` перекрывает (§5). Там же сказано, что строку депрекации пишет каждое плоское поле; по коду она одна на процесс.
-- **На h3 молча игнорируется всё, кроме трёх полей** (§3): `min_version`, `cipher_suites`, `certificate` и прочие. Предупреждения нет; делать ли его — не решалось.
+- **The removal date of the flat TLS aliases.** The promised `v1.14.0-lx.30` passed long ago, there is no owner's decision ([131 §6](HISTORY.md#task-131)). If removing: delete `legacy_options_lx.go`, the alias fields and the `OptionMASQUELegacyFields` note in one wave, as with `network`.
+- **Outdated comments in the code.** `option/masque_lx.go` still says "Removed in v1.14.0-lx.30" on each alias and on the `tls` container. The comment on `OptionMASQUELegacyFields` in `experimental/deprecated/constants.go` names the same target. Fix together with the decision on the date.
+- **Docs disagree with the code about booleans.** [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) and `docs-lx/protocols-transports.md`/`.ru.md` §3.10 call any disagreement between the old and new form an error. In the code only `sni` and `fragment_fallback_delay` give an error; for booleans an old `true` overrides (§5). The same place says that every flat field writes the deprecation line; in the code it is one per process.
+- **On h3 everything except three fields is silently ignored** (§3): `min_version`, `cipher_suites`, `certificate` and others. There is no warning; whether to add one was not decided.

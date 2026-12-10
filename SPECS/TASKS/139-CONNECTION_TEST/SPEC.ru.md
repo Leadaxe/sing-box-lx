@@ -212,7 +212,7 @@ func (s *ConnectionTestSession) Cancel()
   одна, а дерево стадий остаётся однородным. `ConnectionTestResult` несёт
   те же поля, что `GetURLResult`, — статус, тело, Content-Type, обрезку и
   заголовки через `Headers()` / `HeadersTruncated()` по правилам
-  [SPEC 058](../058-GET_URL_VIA_OUTBOUND/SPEC.md) §2.4 (решение владельца
+  [SPEC 058](../058-GET_URL_VIA_OUTBOUND/SPEC.ru.md) §2.4 (решение владельца
   2026-11-29). В атрибуты стадий, трассу и лог ядра заголовки не пишутся.
   Лимит тела — прежний `maxBytes`; проверка без тела — `DEPTH_CONNECT`,
   а не отдельное поле.

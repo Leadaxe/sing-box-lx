@@ -155,7 +155,7 @@ outbound'ов, где исходящая датаграмма помечаетс
 | Задача | Роль | Статус |
 |--------|------|--------|
 | [021 — MASQUE_CONNECT_IP_OUTBOUND](../../TASKS/021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md) | Outbound целиком: профили, транспорты, туннель | C |
-| [062 — MASQUE_CONFIG_SCHEMA](../../TASKS/062-MASQUE_CONFIG_SCHEMA/SPEC.md) | Сводная задача (2026-12-08): схема конфига masque; записи 062 и [131](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-131) — в её HISTORY.md | C |
+| [062 — MASQUE_CONFIG_SCHEMA](../../TASKS/062-MASQUE_CONFIG_SCHEMA/SPEC.ru.md) | Сводная задача (2026-12-08): схема конфига masque; записи 062 и [131](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-131) — в её HISTORY.md | C |
 | [062 — MASQUE_CONFIG_SCHEMA_MIGRATION](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) | Конфиг к общему стандарту: `vhttp` вместо `network` (алиас `network` снят в lx.18), штатный блок TLS вместо плоских ключей — те пока на алиасах с предупреждением | C |
 | [074 — MASQUE_VHTTP_AUTO](../../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.md) | `vhttp: auto` — дефолт: глухой h3 через xhttp-хоп → откат на h2 за секунды (отвязанный fallback по таймеру 3 с, победивший режим запоминается) | D |
 | [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) | `lx.masque.idle_timeout` — глобальный дефолт окна простоя для всех masque-узлов; ключ узла сильнее | I |

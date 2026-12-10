@@ -1,67 +1,69 @@
 # SPEC: 055 — LXD_DAEMON_SKELETON
 
-**Фича:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — скелет headless-демона `lxd`; первая задача фичи 014 |
-| Статус | C (complete) — в дереве, юниты зелёные, сквозное демо на macOS живьём |
-| Ветка | `lx` |
-| Base | `4676c31ea` (fix GetRules attached-паники — прямой пререквизит канала) |
-| Связанные | [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) (полный скоуп и дорожная карта), [FEATURE 006](../../FEATURES/006-OBSERVABILITY/FEATURE.md) (lx-RPC, которые канал отдаёт бесплатно), SPEC 019 (пул, виден через GetPool), SPEC 037 (running-config snapshot) |
+| Type | F (feature) — skeleton of the headless `lxd` daemon; the first task of feature 014 |
+| Status | C (complete) — in the tree, units green, end-to-end demo on macOS live |
+| Branch | `lx` |
+| Base | `4676c31ea` (fix of GetRules attached panics — a direct prerequisite of the channel) |
+| Related | [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) (full scope and roadmap), [FEATURE 006](../../FEATURES/006-OBSERVABILITY/FEATURE.md) (lx-RPCs that the channel serves for free), SPEC 019 (pool, visible through GetPool), SPEC 037 (running-config snapshot) |
 
-**Touches:** только новые файлы — [lxd/daemon.go](../../../lxd/daemon.go),
+**Touches:** new files only — [lxd/daemon.go](../../../lxd/daemon.go),
 [lxd/stub.go](../../../lxd/stub.go), [lxd/daemon_test.go](../../../lxd/daemon_test.go),
-[cmd/sing-box/cmd_lxd_lx.go](../../../cmd/sing-box/cmd_lxd_lx.go). Ни одной
-правки в существующих апстримных файлах: сабкоманда самонавешивается
-через `init()` (паттерн остальных `cmd_*.go`).
+[cmd/sing-box/cmd_lxd_lx.go](../../../cmd/sing-box/cmd_lxd_lx.go). Not a single
+edit in existing upstream files: the subcommand registers itself
+through `init()` (the pattern of the other `cmd_*.go`).
 
 ## Why
 
-Решение владельца (диалог 2026-08-07, два исследовательских прогона: ядро +
-лаунчер): удалённое управление серверным ядром строится на демоне, где ядро
-живёт in-process за долгоживущим управляющим каналом — по модели апстримного
-десктопного демона (experimental/boxdd), но headless и в форме **сабкоманды**
-существующего бинаря (один артефакт, extractor лаунчера не трогается, version
-skew невозможен). Скелет фиксирует несущее свойство всей архитектуры — канал
-переживает reload и битый конфиг — до того, как поверх появится admin-плоскость.
+The owner's decision (dialogue of 2026-08-07, two research runs: the core +
+the launcher): remote control of a server-side core is built on a daemon where the core
+lives in-process behind a long-lived control channel — following the model of the upstream
+desktop daemon (experimental/boxdd), but headless and in the form of a **subcommand**
+of the existing binary (one artifact, the launcher's extractor is not touched, version
+skew is impossible). The skeleton fixes the load-bearing property of the whole architecture — the channel
+survives a reload and a broken config — before the admin plane appears on top.
 
 ## Design
 
 `sing-box lxd run -c config.json --listen 127.0.0.1:9091 --secret …`
-(тег `with_lxd`; без тега сабкоманды нет, пакет — пустой стаб).
+(tag `with_lxd`; without the tag there is no subcommand, the package is an empty stub).
 
-> ⚠️ **Синтаксис этой задачи устарел** (историческая фиксация). Актуально:
-> демон — голая команда `sing-box lxd`, а connection-флагов нет вовсе —
-> настройки живут в `<state-dir>/daemon.json`. См.
-> [SPEC 057](../057-LXD_MTLS_SERVICE/SPEC.md) и руководство
+> ⚠️ **The syntax of this task is outdated** (a historical record). Current state:
+> the daemon is the bare command `sing-box lxd`, and there are no connection flags at all —
+> settings live in `<state-dir>/daemon.json`. See
+> [SPEC 057](../057-LXD_MTLS_SERVICE/SPEC.md) and the guide
 > [docs-lx/lxd-daemon.md](../../../docs-lx/lxd-daemon.md).
 
-Порядок внутри: чтение конфига → `daemon.NewStartedService` (владеющий режим,
-тот же кодопуть, что libbox/boxdd — НЕ attached) → `daemon.NewServer` (gRPC,
-Bearer-интерцепторы, health, reflection) → listener → **и только потом**
-`StartOrReloadService(конфиг строкой)`. Провал старта или reload'а логируется,
-демон остаётся слушать в FATAL. SIGHUP: перечитать файл → применить (со времён
-056 — через общий пайплайн apply: битый файл отбивается валидацией, инстанс не
-трогается; в 055-скелете это был голый `StartOrReloadService` с FATAL). Подмена
-инстанса всегда идёт под живым сервером. SIGINT/SIGTERM: `CloseService` →
+Order inside: read the config → `daemon.NewStartedService` (owning mode,
+the same code path as libbox/boxdd — NOT attached) → `daemon.NewServer` (gRPC,
+Bearer interceptors, health, reflection) → listener → **and only then**
+`StartOrReloadService(config as a string)`. A failed start or reload is logged,
+and the daemon keeps listening in FATAL. SIGHUP: re-read the file → apply (since
+056 — through the shared apply pipeline: a broken file is rejected by validation, the instance is
+not touched; in the 055 skeleton this was a bare `StartOrReloadService` with FATAL). Swapping the
+instance always happens under a live server. SIGINT/SIGTERM: `CloseService` →
 `grpcServer.Stop` → `Close`.
 
-Сознательно вне скоупа (дорожная карта фичи): валидация до убийства старого
-инстанса, автооткат, версии конфигов, admin-RPC, SRS, TLS, `service install`.
+Deliberately out of scope (feature roadmap): validation before killing the old
+instance, auto-rollback, config versions, admin RPCs, SRS, TLS, `service install`.
 
 ## Verification
 
-- `go build` с тегом и без (стаб) — обе стороны зелёные; `gofmt -l` пусто;
+- `go build` with the tag and without it (stub) — both sides green; `gofmt -l` empty;
   `go test ./lxd/` — ok.
-- Сквозное демо (macOS, darwin/amd64, сборка `1.14.0-lx.22-lxd-demo`,
-  поведение 055-скелета — до пайплайна 056, см. Design):
-  `GetVersion`/`GetPool` отвечают; **один** `SubscribeServiceStatus`-стрим без
-  переподключения увидел полный цикл: `STARTED → (SIGHUP, +нода) STOPPING →
-  STARTING → STARTED → (SIGHUP, битый конфиг) FATAL{"unknown outbound type"}
-  → (SIGHUP, починенный) STARTING → STARTED`; в FATAL-состоянии канал отвечал
-  `GetVersion`; `GetPool` после reload'ов отражал новый состав пула (2→3→1
-  слота); SIGTERM завершил процесс чисто. После 056 битый SIGHUP-конфиг даёт
-  не FATAL, а reject валидацией (инстанс живёт) — несущее свойство «канал
-  переживает reload и битый конфиг» закреплено юнитом
-  `TestControlPlaneSurvivesBrokenApply` на реальном ядре.
+- End-to-end demo (macOS, darwin/amd64, build `1.14.0-lx.22-lxd-demo`,
+  behavior of the 055 skeleton — before the 056 pipeline, see Design):
+  `GetVersion`/`GetPool` respond; **one** `SubscribeServiceStatus` stream without
+  reconnecting saw the full cycle: `STARTED → (SIGHUP, +node) STOPPING →
+  STARTING → STARTED → (SIGHUP, broken config) FATAL{"unknown outbound type"}
+  → (SIGHUP, fixed) STARTING → STARTED`; in the FATAL state the channel answered
+  `GetVersion`; `GetPool` after the reloads reflected the new pool composition (2→3→1
+  slots); SIGTERM ended the process cleanly. After 056 a broken SIGHUP config gives
+  not FATAL but a rejection by validation (the instance lives) — the load-bearing property "the channel
+  survives a reload and a broken config" is fixed by the unit
+  `TestControlPlaneSurvivesBrokenApply` on a real core.

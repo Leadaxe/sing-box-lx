@@ -6,7 +6,7 @@
 |------|----------|
 | Тип | Продуктовая фича |
 | Build-tag | `with_xhttp` |
-| Состояние | ✅ live-validated против Xray; `stream-one`/`auto`+REALITY девайс-верифицированы (`v1.14.0-lx.17`). ⚠️ `packet-up`/`stream-up` за обратным прокси залипали на дайле — устранено задачей [061](../../TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.md) — в поле с `v1.14.0-lx.30` без жалоб. Аплинк `packet-up` с 2026-10-29 работает пайплайном ([141](../../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.md), issue #58) — 2026-10-30 проверен против живого Xray 26.3.27 (`mode: auto`, REALITY) с роутера на lx.25: A/B на одном сервере с macOS — lx.24 0,55 МБ/с, lx.25 3,7–4,6 МБ/с (×7–8), в пределах 20 % от `stream-one`; на устройстве (AAR) ещё нет. Из инспекции [142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md) в поле подтверждены §1 (живой Xray `stream-one` отвечает 400 на `packet-up`, поток закрыт за <0,5 с) и §4 |
+| Состояние | ✅ live-validated против Xray; `stream-one`/`auto`+REALITY девайс-верифицированы (`v1.14.0-lx.17`). ⚠️ `packet-up`/`stream-up` за обратным прокси залипали на дайле — устранено задачей [061](../../TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.ru.md) — в поле с `v1.14.0-lx.30` без жалоб. Аплинк `packet-up` с 2026-10-29 работает пайплайном ([141](../../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.md), issue #58) — 2026-10-30 проверен против живого Xray 26.3.27 (`mode: auto`, REALITY) с роутера на lx.25: A/B на одном сервере с macOS — lx.24 0,55 МБ/с, lx.25 3,7–4,6 МБ/с (×7–8), в пределах 20 % от `stream-one`; на устройстве (AAR) ещё нет. Из инспекции [142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md) в поле подтверждены §1 (живой Xray `stream-one` отвечает 400 на `packet-up`, поток закрыт за <0,5 с) и §4 |
 
 ## Назначение
 
@@ -258,11 +258,11 @@ XTLS/Xray-core#6376), секция хотя бы с одним полем бер
 |--------|------|--------|
 | [002 — XHTTP_CLIENT_TRANSPORT](../../TASKS/002-XHTTP_CLIENT_TRANSPORT/SPEC.ru.md) | Транспорт целиком: режимы, размещения, паддинг, темп | C |
 | [011 — XHTTP_STREAM_ONE_DOWNLINK](../../TASKS/011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.ru.md) | Маршрутизация `stream-one` и выбор режима при REALITY | C |
-| [042 — XHTTP_STREAM_GRPC_CONTENT_TYPE](../../TASKS/042-XHTTP_STREAM_GRPC_CONTENT_TYPE/SPEC.md) | Тип контента на потоковых запросах | C |
-| [043 — XHTTP_STREAM_ONE_PATH_PREFIX](../../TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md) | Завершающий слэш пути в `stream-one` | C |
-| [050 — URLTEST_ZOMBIE_RUN_SURVIVES_RESTART](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) | Дедлайны потоковых conn'ов и отмена диала по ctx (ведётся в [HOTFIXES](../004-HOTFIXES/FEATURE.md)) | D |
-| [059 — XHTTP_XMUX](../../TASKS/059-XHTTP_XMUX/SPEC.md) | Переиспользование HTTP-соединений (`xmux`): пул, ротация, совместимость с Xray | D |
-| [061 — XHTTP_DIAL_DOWNLOAD_DEADLOCK](../../TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.md) | Дайл не ждёт download-ответ: дедлок `packet-up`/`stream-up` за обратным прокси | D |
+| [042 — XHTTP_STREAM_GRPC_CONTENT_TYPE](../../TASKS/042-XHTTP_STREAM_GRPC_CONTENT_TYPE/SPEC.ru.md) | Тип контента на потоковых запросах | C |
+| [043 — XHTTP_STREAM_ONE_PATH_PREFIX](../../TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.ru.md) | Завершающий слэш пути в `stream-one` | C |
+| [050 — URLTEST_ZOMBIE_RUN_SURVIVES_RESTART](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.ru.md) | Дедлайны потоковых conn'ов и отмена диала по ctx (ведётся в [HOTFIXES](../004-HOTFIXES/FEATURE.md)) | D |
+| [059 — XHTTP_XMUX](../../TASKS/059-XHTTP_XMUX/SPEC.ru.md) | Переиспользование HTTP-соединений (`xmux`): пул, ротация, совместимость с Xray | D |
+| [061 — XHTTP_DIAL_DOWNLOAD_DEADLOCK](../../TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.ru.md) | Дайл не ждёт download-ответ: дедлок `packet-up`/`stream-up` за обратным прокси | D |
 | [077 — XHTTP_DIAL_CTX_CONTRACT](../../TASKS/077-XHTTP_DIAL_CTX_CONTRACT/SPEC.md) | Dial `stream-one`/`stream-up` возвращает conn только с принятым телом запроса; после возврата dial-контекст на conn не влияет (DNS-пул через XHTTP-detour; сторож 050 снят) | D |
 | [076 — XHTTP_XMUX_BREAKER](../../TASKS/076-XHTTP_XMUX_BREAKER/SPEC.md) | Предохранитель пула `xmux` на шторм переподключений (issue #14): breaker на соединение (3 отказа подряд → вытеснение) + backoff открытия нового транспорта до 3 с | D |
 | [082 — H2_STREAM_ERROR_TYPE_LEAK](../../TASKS/082-H2_STREAM_ERROR_TYPE_LEAK/SPEC.md) | Утечка типа `http2.StreamError` из conn'ов XHTTP / v2rayhttp / gRPC-lite — корень CPU-шторма issue #14 (спин `readLoop` x/net у потребителя conn'а); ошибка скрывается `common/badh2.HideStreamError` | D |

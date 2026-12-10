@@ -1,96 +1,98 @@
 # SPEC: 056 — LXD_APPLY_ROLLBACK
 
-**Фича:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — admin-плоскость MVP демона `lxd`: apply с валидацией, last-good, автооткат |
-| Статус | C (complete) — в дереве, юниты зелёные, сквозное демо на macOS живьём |
-| Ветка | `lx` |
-| Base | `02357244a` (SPEC 055 — скелет) |
-| Связанные | [SPEC 055](../055-LXD_DAEMON_SKELETON/SPEC.md) (скелет), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) (дорожная карта), решение владельца: admin-транспорт = REST (совместимость лаунчера: stdlib-клиент, win7 Go 1.20) |
+| Type | F (feature) — admin plane MVP of the `lxd` daemon: apply with validation, last-good, auto-rollback |
+| Status | C (complete) — in the tree, units green, end-to-end demo on macOS live |
+| Branch | `lx` |
+| Base | `02357244a` (SPEC 055 — skeleton) |
+| Related | [SPEC 055](../055-LXD_DAEMON_SKELETON/SPEC.md) (skeleton), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) (roadmap), owner's decision: admin transport = REST (launcher compatibility: stdlib client, win7 Go 1.20) |
 
-**Touches:** пакет `lxd/` (перестройка demona + новые файлы admin/store/apply),
-[cmd/sing-box/cmd_lxd_lx.go](../../../cmd/sing-box/cmd_lxd_lx.go) (флаг
-`--state-dir`, `-c` становится необязательным). Апстримные файлы — не трогаются.
+**Touches:** package `lxd/` (rebuild of the demona + new admin/store/apply files),
+[cmd/sing-box/cmd_lxd_lx.go](../../../cmd/sing-box/cmd_lxd_lx.go) (flag
+`--state-dir`, `-c` becomes optional). Upstream files are not touched.
 
 ## Why
 
-Скелет 055 умеет применять конфиг только SIGHUP'ом с диска и наследует голую
-семантику ядра: старый инстанс убивается до разбора нового, провал = FATAL без
-отката. Лаунчеру нужен программный вход: подать конфиг строкой, узнать вердикт,
-и главное — **не потерять хост** при плохом конфиге. Плюс замечание владельца:
-демон должен подниматься вообще без конфига — голый control-plane, ядро
-оживает первым apply (модель десктопного демона апстрима).
+The 055 skeleton can apply a config only by SIGHUP from disk and inherits the bare
+semantics of the core: the old instance is killed before the new one is parsed, a failure = FATAL without
+rollback. The launcher needs a programmatic entry: submit a config as a string, get the verdict,
+and above all — **not lose the host** on a bad config. Plus the owner's remark:
+the daemon must come up without any config at all — a bare control plane, the core
+comes alive on the first apply (the model of the upstream desktop daemon).
 
 ## Design
 
-**Один порт — две плоскости.** Вместо голого gRPC-сервера listener обслуживает
-HTTP-мультиплексор (паттерн апстримного api-сервиса): запросы
-`Content-Type: application/grpc` (h2c) уходят в gRPC `daemon.StartedService`,
-остальные — в admin-REST. Лаунчер ходит stdlib-клиентом, инструменты — grpcurl,
-на один и тот же адрес.
+**One port, two planes.** Instead of a bare gRPC server the listener serves
+an HTTP multiplexer (the pattern of the upstream api service): requests with
+`Content-Type: application/grpc` (h2c) go to the gRPC `daemon.StartedService`,
+the rest go to the admin REST. The launcher uses a stdlib client,
+tools use grpcurl, both on the same address.
 
-**Admin-REST** (аутентификация: `Authorization: Bearer <secret>`,
-constant-time сравнение; пустой секрет = без auth, только для loopback):
+**Admin REST** (authentication: `Authorization: Bearer <secret>`,
+constant-time comparison; an empty secret = no auth, loopback only):
 
-| Эндпоинт | Семантика |
+| Endpoint | Semantics |
 |---|---|
-| `POST /admin/apply` | тело = конфиг (JSON/JSONC); пайплайн ниже; 200 применён / 422 не прошёл валидацию / 500 провал старта (+`rolled_back`) или инфраструктурный сбой (диск, невозможность запустить валидатор — **не** 422: вердикта о конфиге нет) |
-| `POST /admin/rollback` | немедленно применить last-good (без ревалидации); 404 если last-good нет; 500 если last-good нечитаем (IO ≠ отсутствие) |
-| `GET /admin/config` | активный (реально применённый) конфиг |
+| `POST /admin/apply` | body = config (JSON/JSONC); the pipeline below; 200 applied / 422 failed validation / 500 start failure (+`rolled_back`) or an infrastructure failure (disk, inability to launch the validator — **not** 422: there is no verdict on the config) |
+| `POST /admin/rollback` | apply last-good immediately (without revalidation); 404 if there is no last-good; 500 if last-good is unreadable (IO ≠ absence) |
+| `GET /admin/config` | the active (actually applied) config |
 | `GET /admin/status` | `{status, active_sha256, last_good_sha256, last_error, interrupted_apply}` |
 
-**Пайплайн apply** (сериализуется мьютексом; SIGHUP — тот же вход):
+**Apply pipeline** (serialized by a mutex; SIGHUP is the same entry):
 
 ```
-stage: candidate в state-каталог (атомарно)
+stage: candidate into the state directory (atomically)
    ▼
-validate: сабпроцесс `<самого себя> check -c candidate` (таймаут 10с)
-   │        ← крэш-изоляция: паника валидации не убивает демон
-   ├─ FAIL → 422, работающий инстанс НЕ ТРОНУТ   ← «проверь до убийства»
+validate: subprocess `<itself> check -c candidate` (timeout 10s)
+   │        ← crash isolation: a validation panic does not kill the daemon
+   ├─ FAIL → 422, the running instance is NOT TOUCHED   ← "check before killing"
    ▼
-pending-маркер на диск → StartOrReloadService(кандидат)
-   ├─ OK  → last-good := кандидат (атомарно), маркер снят, 200
+pending marker to disk → StartOrReloadService(candidate)
+   ├─ OK  → last-good := candidate (atomically), marker removed, 200
    ▼
-   FAIL (bind/tun — то, что check не ловит)
-   → автооткат: StartOrReloadService(last-good), маркер снят,
+   FAIL (bind/tun — what check does not catch)
+   → auto-rollback: StartOrReloadService(last-good), marker removed,
      500 {rolled_back: true|false, error}
 ```
 
-**Источник конфига на старте** (по убыванию): last-good из state-каталога →
-`-c`-файл, если флаг дан явно (успешный старт записывает его как первый
-last-good) → ничего: демон слушает в IDLE, ждёт первый apply. SIGHUP без
-`-c` — no-op с логом. Память run-состояния (057) это не ломает: свежий state
-(интент ни разу не записан) с конфигом = запуск, `-c` на чистом хосте бутится
-без `--run`; лежать после рестарта остаётся только ядро, остановленное явным
-`/admin/stop` (файл `was_running` хранит «1»/«0», отсутствие = свежесть).
+**Config source at start** (in descending order): last-good from the state directory →
+the `-c` file, if the flag is given explicitly (a successful start writes it as the first
+last-good) → nothing: the daemon listens in IDLE and waits for the first apply. SIGHUP without
+`-c` is a no-op with a log line. This does not break the run-state memory (057): a fresh state
+(intent never written) with a config = start, `-c` on a clean host boots
+without `--run`; after a restart only a core stopped by an explicit
+`/admin/stop` stays down (the file `was_running` holds "1"/"0", absence = freshness).
 
-**Crash-инвариант:** pending-маркер ставится до применения; демон, увидевший
-его на старте, сообщает `interrupted_apply` в статусе и грузит **last-good**
-(кандидат не загружается никогда).
+**Crash invariant:** the pending marker is set before applying; a daemon that sees
+it at start reports `interrupted_apply` in the status and loads **last-good**
+(the candidate is never loaded).
 
-**State-каталог** (`--state-dir`, дефолт `lxd-state`): `last_good.json`,
-`candidate.json`, `pending`; записи атомарные (tmp+fsync+rename).
+**State directory** (`--state-dir`, default `lxd-state`): `last_good.json`,
+`candidate.json`, `pending`; writes are atomic (tmp+fsync+rename).
 
-Вне скоупа (дорожная карта фичи): confirm/dead-man, история версий
-(content-addressed), SRS-store, TLS, health-пробы глубже «Start прошёл».
+Out of scope (feature roadmap): confirm/dead-man, version history
+(content-addressed), SRS store, TLS, health probes deeper than "Start went through".
 
 ## Verification
 
-- Юниты (зелёные): пайплайн на фейковом reloader'е (валидация-фейл не трогает
-  инстанс и снимает pending; провал старта откатывает, last-good не переписан,
-  статус started + причина в last_error; провал без last-good = fatal; успех
-  переписывает last-good), store (атомарность tmp-файлов, pending-жизненный
-  цикл), admin (401 без bearer, 400 на пустое тело).
-- Сборка с тегом и без (стаб), gofmt чистый.
-- Живое демо (macOS, сборка `1.14.0-lx.22-lxd2-demo`, порт 19091, обе
-  плоскости): старт БЕЗ `-c` → `status: idle`, 401 без токена, gRPC
-  `GetVersion` на том же порту; `POST /admin/apply` (JSONC с комментариями)
-  поднял ядро → `GetPool` отдал слоты; битый конфиг → **422**, пул не
-  моргнул; конфиг с портом самого демона → валидация прошла, `Start` упал
-  bind'ом → **500 `rolled_back: true`**, статус `started` + причина в
-  `last_error`, пул жив на last-good; один gRPC-стрим статусов увидел всю
-  историю (`idle→STARTING→STARTED→STOPPING→STARTING→FATAL{bind}→STARTING→
-  STARTED`) без переподключения; рестарт демона без `-c` сам поднялся из
-  last-good; SIGTERM — чистое завершение.
+- Units (green): the pipeline on a fake reloader (a validation fail does not touch the
+  instance and removes pending; a start failure rolls back, last-good is not overwritten,
+  status started + the reason in last_error; a failure without last-good = fatal; success
+  overwrites last-good), store (atomicity of tmp files, pending lifecycle),
+  admin (401 without bearer, 400 on an empty body).
+- Build with the tag and without it (stub), gofmt clean.
+- Live demo (macOS, build `1.14.0-lx.22-lxd2-demo`, port 19091, both
+  planes): start WITHOUT `-c` → `status: idle`, 401 without a token, gRPC
+  `GetVersion` on the same port; `POST /admin/apply` (JSONC with comments)
+  brought the core up → `GetPool` returned the slots; a broken config → **422**, the pool did not
+  flicker; a config with the daemon's own port → validation passed, `Start` failed
+  on bind → **500 `rolled_back: true`**, status `started` + the reason in
+  `last_error`, the pool is alive on last-good; one gRPC status stream saw the whole
+  history (`idle→STARTING→STARTED→STOPPING→STARTING→FATAL{bind}→STARTING→
+  STARTED`) without reconnecting; a daemon restart without `-c` came up by itself from
+  last-good; SIGTERM — clean shutdown.

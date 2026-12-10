@@ -1,58 +1,62 @@
 # TASKS — SPEC 060 `lx.sniff_guard`
 
-Контракты и волны — [PLAN.md](PLAN.md). Отметка `[x]` ставится по факту, после ревью.
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
-## Волна 1 — фундамент (параллельно)
+Contracts and waves — [PLAN.md](PLAN.md). The `[x]` mark is set after the fact, after review.
 
-- [x] **A. `option`** — `lx.sniff_guard`: структуры, строгий разбор, ошибки с именем ключа
-      (`outbound_type` — `true`, `[]`, неизвестный тип; неизвестное значение и группа в карте;
-      `delay` ≤ 0; неизвестный ключ), канонизация (нет метода у обеих секций = нет блока),
-      resolved-типы из PLAN §2, схема; тесты, в том числе `[]` на сыром JSON.
-- [x] **B. `common/lxsniffguard`** — метки, стартовые состояния, ожидающая пара (10 мин, один
-      дайл), проба на спуск (окно 10 мин на ключ), право двигать метку только у узла с
-      несовпадающим SNI, личный отказ (симметричный, окно 10 мин на узел), отметка рукопожатия,
-      `Node.Dial` с быстрым повтором, `Peek`/`Report`, смена сети, `persist` через интерфейс
-      `Cache` с отпечатком, info-строки переходов; функция несовпадения SNI по таблице FEATURE;
-      юнит-тесты SPEC §6 «метка» и «жизнь метки».
-- [x] **D. Документация** — `docs-lx/lx-config.md` и `.ru.md` §13 под `lx.sniff_guard`; запись
-      в `docs-lx/lx-changelog.md` про снятый дефолт под `detour` с готовым блоком на замену.
+## Wave 1 — foundation (parallel)
 
-## Волна 2 — TLS и проводка
+- [x] **A. `option`** — `lx.sniff_guard`: structures, strict parsing, errors that name the key
+      (`outbound_type` — `true`, `[]`, unknown type; unknown value and a group in the map;
+      `delay` ≤ 0; unknown key), canonicalization (no method in both sections = no block),
+      resolved types from PLAN §2, schema; tests, including `[]` on raw JSON.
+- [x] **B. `common/lxsniffguard`** — labels, start states, pending pair (10 min, one dial),
+      probe for descent (10 min window per key), right to move the label only for a node with a
+      mismatched SNI, personal refusal (symmetric, 10 min window per node), handshake mark,
+      `Node.Dial` with a fast retry, `Peek`/`Report`, network change, `persist` through the
+      `Cache` interface with a fingerprint, info lines for transitions; the SNI mismatch
+      function by the FEATURE table; unit tests for SPEC §6 "label" and "label life".
+- [x] **D. Documentation** — `docs-lx/lx-config.md` and `.ru.md` §13 for `lx.sniff_guard`; an
+      entry in `docs-lx/lx-changelog.md` about the removed default under `detour`, with a ready
+      replacement block.
 
-- [x] **C1.** `box_lx.go`: сбор `NodeInfo` / `CarrierInfo` из опций, создание `Guard`, регистрация
-      в контексте; проверки загрузки (неизвестный тип в карте, `persist` без `cache_file`);
-      подписка на смену сети; бакет `persist` в кеш-файле.
-- [x] **C2.** Обёртка outbound'а при регистрации: `DialContext` и `ListenPacket` через
-      `Node.Dial`; перечень проверок типа над `adapter.Outbound` в ядре и доказательство, что
-      обёртка ни одну не ломает (жизненный цикл, группы, endpoint'ы, `chain`).
-- [x] **C3.** TLS-хук в `ClientHandshake`: путь, `Decide`, форма по методу
-      (`record_fragment`, `fragment`, `delay`), `override`, узлы без поддержки.
-- [x] **C4.** Снятие `DialedThroughDetour` и `applyDetourFragmentDefault` из `common/tls` и
-      восьми протоколов; тест «без блока ClientHello апстримный, через `detour` тоже».
+## Wave 2 — TLS and wiring
 
-## Волна 3 — QUIC
+- [x] **C1.** `box_lx.go`: collect `NodeInfo` / `CarrierInfo` from options, create the `Guard`,
+      register it in the context; load-time checks (unknown type in a map, `persist` without
+      `cache_file`); subscription to network change; `persist` bucket in the cache file.
+- [x] **C2.** Outbound wrapper at registration: `DialContext` and `ListenPacket` through
+      `Node.Dial`; a list of type checks on `adapter.Outbound` in the core and proof that the
+      wrapper breaks none of them (lifecycle, groups, endpoints, `chain`).
+- [x] **C3.** TLS hook in `ClientHandshake`: path, `Decide`, shape by method
+      (`record_fragment`, `fragment`, `delay`), `override`, nodes without support.
+- [x] **C4.** Removal of `DialedThroughDetour` and `applyDetourFragmentDefault` from
+      `common/tls` and eight protocols; test "without the block the ClientHello is upstream's,
+      also through `detour`".
 
-- [x] **E1.** `common/lxdatagram`: приманка по решению `Guard`, политика и память приманки
-      удалены; hysteria2/tuic — окно 30 с через `Node.Report`.
-- [x] **E2.** Швы masque h3 (порядок ног `auto`), trusttunnel QUIC, XHTTP h3 — через
+## Wave 3 — QUIC
+
+- [x] **E1.** `common/lxdatagram`: decoy by the `Guard` decision, decoy policy and memory
+      removed; hysteria2/tuic — 30 s window through `Node.Report`.
+- [x] **E2.** Seams of masque h3 (leg order `auto`), trusttunnel QUIC, XHTTP h3 — through
       `Node.Dial` / `Decide`.
-- [x] **E3.** AmneziaWG: `Peek` на момент создания сокета, метку не двигает.
-- [x] **E4.** Метод `quic.delay`: задержка второго Initial; один Initial — «не применено».
-- [x] **E5.** `lx.quic_sniff_decoy` — сторож удалённого ключа; старые типы и тесты убраны.
+- [x] **E3.** AmneziaWG: `Peek` at the moment the socket is created, does not move the label.
+- [x] **E4.** Method `quic.delay`: delay of the second Initial; a single Initial — "not applied".
+- [x] **E5.** `lx.quic_sniff_decoy` — a guard for the removed key; old types and tests removed.
 
-## Волна 4 — контроль
+## Wave 4 — review
 
-- [x] Ревью диффа против SPEC и FEATURE (вставки в апстримные файлы; отчёты исполнителей).
-- [x] `go build ./...` без тегов и с `LX_TAGS`; тесты затронутых пакетов.
-- [x] Путь `sing-box check` (разбор + `box.New`) — тестом `box_lx_sniff_guard_check_test.go`: конфиг с
-      блоком и каждая ошибка загрузки.
-- [x] `IMPLEMENTATION_REPORT.md`; статус C в шапке SPEC и в `SPECS/README.md` (приёмка владельца 2026-11-14).
+- [x] Diff review against the SPEC and FEATURE (insertions into upstream files; executor reports).
+- [x] `go build ./...` without tags and with `LX_TAGS`; tests of the affected packages.
+- [x] The `sing-box check` path (parsing + `box.New`) — by the test
+      `box_lx_sniff_guard_check_test.go`: a config with the block and each load error.
+- [x] `IMPLEMENTATION_REPORT.md`; status C in the SPEC header and in `SPECS/README.md` (owner's acceptance 2026-11-14).
 
-## После кода (сетевые прогоны, со словом владельца)
+## After the code (network runs, with the owner's word)
 
-- [x] Стенд «релей»: loopback Xray с `destOverride` без `routeOnly` — TEST_PLAN, прогон 2026-11-13.
-- [x] Стенд «прямой путь»: Xray `dokodemo-door` перед клиентом (pf на стенде нет) — там же.
-- [x] Сценарий «hysteria2/tuic, старт `clean`» повторён после правки таймера успеха: переход через 31 с.
-- [x] Стенд AmneziaWG: `ip: quic` и статичный `i1`, общая метка с hysteria2, `persist` — TEST_PLAN.
-- [ ] Не покрыто стендом: masque/WARP (внешний трафик), личный отказ узла, смена сети, настоящий
-      роутер; первые три покрыты юнит-тестами.
+- [x] Stand "relay": loopback Xray with `destOverride` without `routeOnly` — TEST_PLAN, run 2026-11-13.
+- [x] Stand "direct path": Xray `dokodemo-door` in front of the client (no pf on the stand) — same place.
+- [x] Scenario "hysteria2/tuic, start `clean`" repeated after the success timer fix: transition after 31 s.
+- [x] AmneziaWG stand: `ip: quic` and a static `i1`, shared label with hysteria2, `persist` — TEST_PLAN.
+- [ ] Not covered by a stand: masque/WARP (external traffic), personal node refusal, network
+      change, a real router; the first three are covered by unit tests.

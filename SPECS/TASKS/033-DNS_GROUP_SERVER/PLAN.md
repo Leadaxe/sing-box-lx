@@ -1,41 +1,43 @@
-# PLAN 033 — TTL-модель, режимы (v2)
+# PLAN 033 — TTL model, modes (v2)
 
-## Файлы
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-| Файл | Правка |
+## Files
+
+| File | Edit |
 |------|--------|
-| `dns/transport/group/group.go` | Переписать: `memberRecord{errors,wins,lastRTT}` вместо `memberState`; выбор цели по режимам; единый поток; бюджет цели (½ остатка); выживание; лог решений |
-| `dns/transport/group/fan.go` (заменяет `race.go`) | Веер под ctx запроса: коллектор, первый успех, guard ошибок, победы, опоздавшие; CAS-флаг выборов |
-| `dns/transport/group/group_test.go`, `fan_test.go` (заменяет `race_test.go`), `observability_test.go` | Полная переработка юнитов под §4 SPEC |
-| `option/dns.go` | Внутри существующего lx-блока: `Mode`, `ErrorTTL`, `WinTTL` (поля `Interval`/`DownTime` удаляются) |
-| `test/dns_group_lx_test.go`, `test/dns_group_trace_lx_test.go` | Конфиги на v2-режимы; негативные кейсы `mode: failover` / `down_time` |
-| `constant/dns.go`, `include/registry.go` | Без изменений |
+| `dns/transport/group/group.go` | Rewrite: `memberRecord{errors,wins,lastRTT}` instead of `memberState`; target selection by mode; a single flow; the target budget (½ of the remainder); survival; the decision log |
+| `dns/transport/group/fan.go` (replaces `race.go`) | The fan under the request ctx: the collector, the first success, the error guard, wins, latecomers; a CAS flag for elections |
+| `dns/transport/group/group_test.go`, `fan_test.go` (replaces `race_test.go`), `observability_test.go` | A full rework of the units for §4 of the SPEC |
+| `option/dns.go` | Inside the existing lx block: `Mode`, `ErrorTTL`, `WinTTL` (the fields `Interval`/`DownTime` are removed) |
+| `test/dns_group_lx_test.go`, `test/dns_group_trace_lx_test.go` | Configs for the v2 modes; negative cases `mode: failover` / `down_time` |
+| `constant/dns.go`, `include/registry.go` | No changes |
 
-## Решения
+## Decisions
 
-- Ленивое отсечение TTL при чтении; кап длины срезов (например 64) —
-  счёт выше не различим.
-- Под-дедлайн цели: `remaining := time.Until(deadline)`; цель =
-  `context.WithTimeout(ctx, remaining/2)`; без дедлайна у ctx — фолбэк
-  `C.DNSTimeout/2`. Веер — под родительским ctx, без детача.
-- Guard: сбой участника веера записывается только при живом родительском
-  ctx (`ctx.Err() == nil` в момент фиксации исхода).
-- Случайность: `math/rand/v2` (Intn по срезу кандидатов).
-- Липкость: поле `current` (тег) под мьютексом; смена — info-лог.
-- Выборы: `electionRunning bool` + gen против Reset (образец v1 race).
-- Трасса (стык 035): цель+веер пишутся как attempts; survival-путь
-  помечается в холдере.
+- Lazy TTL trimming on read; a cap on slice length (for example 64) —
+  a count above it is indistinguishable.
+- The target's sub-deadline: `remaining := time.Until(deadline)`; target =
+  `context.WithTimeout(ctx, remaining/2)`; if the ctx has no deadline — a fallback
+  `C.DNSTimeout/2`. The fan runs under the parent ctx, without detaching.
+- Guard: a failure of a fan member is recorded only while the parent
+  ctx is alive (`ctx.Err() == nil` at the moment the outcome is recorded).
+- Randomness: `math/rand/v2` (Intn over the candidate slice).
+- Stickiness: a `current` field (the tag) under the mutex; a change is an info log.
+- Elections: `electionRunning bool` + gen against Reset (the model of the v1 race).
+- Trace (the 035 seam): the target + the fan are written as attempts; the survival path
+  is marked in the holder.
 
-## Порядок коммитов
+## Commit order
 
-1. `lx(dns-group): TTL model core — records, mode selection, unified flow (SPEC 033 v2)` — group.go+fan.go+юниты, option-поля.
-2. Наблюдаемость/прото — по PLAN 035.
-3. Live-тесты и доки.
+1. `lx(dns-group): TTL model core — records, mode selection, unified flow (SPEC 033 v2)` — group.go+fan.go+units, option fields.
+2. Observability/proto — per PLAN 035.
+3. Live tests and docs.
 
-## Грабли
+## Pitfalls
 
-- `-race` обязателен: веер пишет записи из горутин.
-- Тесты времени — короткие TTL (десятки мс) и фейки с управляемыми
-  задержками; не полагаться на wall-clock точность.
-- Один мьютекс на всё состояние группы: не звать participant.Exchange
-  под ним.
+- `-race` is mandatory: the fan writes records from goroutines.
+- Time tests — short TTLs (tens of ms) and fakes with controllable
+  delays; do not rely on wall-clock precision.
+- One mutex for the whole group state: do not call participant.Exchange
+  under it.

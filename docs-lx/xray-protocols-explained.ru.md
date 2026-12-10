@@ -701,7 +701,7 @@ REALITY есть в sing-box с 1.3 (2023), и апстрим его не отв
   открыт.
 - Предыдущую отсечку того же рода, по версии клиента (`minClientVer`),
   форк закрыл тем же путём: полевой разбор и патч в форке
-  ([минимальная версия клиента REALITY](../SPECS/TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md)).
+  ([минимальная версия клиента REALITY](../SPECS/TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.ru.md)).
 
 > 🔀 Поэтому REALITY в форке — не новая фича, а догоняющее сопровождение.
 > Каждый раз, когда Xray ужесточает сервер, узлы в ванильном sing-box
@@ -901,12 +901,12 @@ HTTP/3 иногда проходит там, где TCP душат, и наоб�
 
 Лимит переиспользования у нас считается в запросах, а не в потоках.
 В `packet-up` один поток порождает десятки POST-ов, и счёт по потокам
-занижал бы износ соединения в разы ([XHTTP `xmux`](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.md)). При серии отказов пул
+занижал бы износ соединения в разы ([XHTTP `xmux`](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.ru.md)). При серии отказов пул
 размыкается (breaker), чтобы не слать мёртвому серверу сотни запросов.
 
 ## 4.6 Расхождение с сервером проявляется тишиной, а не ошибкой
 
-Все случаи ниже — из полевых разборов ([префикс пути `stream-one`](../SPECS/TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md), [взаимная блокировка dial и download](../SPECS/TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.md), [локальное закрытие — не отказ](../SPECS/TASKS/094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md), [версия HTTP как в Xray](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)). Общее у них
+Все случаи ниже — из полевых разборов ([префикс пути `stream-one`](../SPECS/TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.ru.md), [взаимная блокировка dial и download](../SPECS/TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.ru.md), [локальное закрытие — не отказ](../SPECS/TASKS/094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md), [версия HTTP как в Xray](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)). Общее у них
 одно: HTTP-запрос проходит, ошибки нет, данных нет.
 
 - **Лишний сегмент пути в `stream-one`** — сервер отдаёт даунлинк другим
@@ -931,7 +931,7 @@ HTTP/3 иногда проходит там, где TCP душат, и наоб�
 |---------|-------------------|
 | Сервер отвечает `400` на каждый запрос | отсутствует/короткий `x_padding` — сервер требует длину; проверь `x_padding_bytes` и что режим совпадает с сервером |
 | Сервер отвечает `404` | несовпадение префикса `path`: в полевом отказе `stream-one` корнем был срезанный завершающий слэш; подтверди точный `path`, который ждёт сервер |
-| `stream-one` dial висит до таймаута, без ошибки | прокси/CDN забуферизовал ответ, потому что не было gRPC content-type. Оставь `no_grpc_header` выключенным ([gRPC content-type в `stream-one`](../SPECS/TASKS/042-XHTTP_STREAM_GRPC_CONTENT_TYPE/SPEC.md)). Если сервер, наоборот, отвергает gRPC-тип — включи |
+| `stream-one` dial висит до таймаута, без ошибки | прокси/CDN забуферизовал ответ, потому что не было gRPC content-type. Оставь `no_grpc_header` выключенным ([gRPC content-type в `stream-one`](../SPECS/TASKS/042-XHTTP_STREAM_GRPC_CONTENT_TYPE/SPEC.ru.md)). Если сервер, наоборот, отвергает gRPC-тип — включи |
 | Работает с перебоями, ломается через время | рассинхрон версий Xray клиент/сервер: формат XHTTP на проводе меняется быстро; выровняй версии |
 | Сервер с `alpn: ["h3"]` не поднимается, dial по таймауту или с ошибкой `HTTP/3 needs UDP to the server` | HTTP/3 идёт по UDP: цепочка `detour` должна пропускать UDP, а путь — не резать QUIC. Если сервер слушает и TCP, убери `h3` из `tls.alpn`, чтобы пойти по HTTP/2 |
 | Upload-payload отвергается | `uplink_data_placement: header`/`cookie` вне `packet-up`, или `uplink_http_method: GET` вне `packet-up`. Обе ошибки возникают при загрузке, поэтому видны на старте, а не в рантайме |
@@ -1150,7 +1150,7 @@ tls: может быть, а может и не быть
 > обычный VLESS. Транспорт поднимается (WS отвечает `101`, gRPC шлёт
 > SETTINGS), после чего пир закрывает соединение без единой строки в логе.
 > В клиентах на ванильном sing-box такие узлы не работают; в форке слой
-> добавлен ([клиент VLESS Encryption](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md)).
+> добавлен ([клиент VLESS Encryption](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.ru.md)).
 
 Позиция апстрима та же, что по XHTTP ([§4.8](#48-апстрим-отказался-от-xhttp)).
 Запрос [SagerNet/sing-box#4179](https://github.com/SagerNet/sing-box/issues/4179)
@@ -1474,9 +1474,9 @@ build-тегами. Обратный порт, платформы sing-box в Xr
   [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md).
 - Задачи с подробным разбором: [гибридный key share в REALITY](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083),
   [`key_share`](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089),
-  [слой шифрования](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md),
+  [слой шифрования](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.ru.md),
   [Vision поверх шифрования](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md),
-  [`xmux`](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.md),
+  [`xmux`](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.ru.md),
   [версия HTTP](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md).
 - Код: `common/tls/reality_client.go`, `common/tls/utls_client.go`,
   `transport/v2rayxhttp/`, `protocol/vless/encryption/`,

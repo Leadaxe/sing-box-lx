@@ -143,7 +143,7 @@ Framer/hpack (~250 строк в client_h2.go). Новых внешних зав
 ## Ф4 — TLS-слой h2 на общий `common/tls` (план + baseline)
 
 > Baseline ниже снят до реализации и служит также точкой отсчёта для
-> [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) (авто-фрагментация при detour).
+> [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) (авто-фрагментация при detour).
 
 ### Baseline (снят 2026-08-12, до реализации)
 

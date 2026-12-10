@@ -204,13 +204,13 @@ padding и заголовки читаются из одного и того ж�
   `disable_cookies`, пять диапазонных таймингов и диапазонный keepalive пира.
   Профиль, экспортированный из Amnezia (`.conf` или `vpn://`), переносится в конфиг
   без потерь, и туннель к серверу на официальном AmneziaWG поднимается. Сверка
-  с официальными реализациями — [031](../../TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md)
+  с официальными реализациями — [031](../../TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.ru.md)
   (AWG2) и [080](../../TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md) (AWG3).
 - **`AdvancedSecurity` не поддерживается и не требуется.** Единственный параметр
   официального конфига вне списка выше. Это серверная ручка: она относится к
   разбору **входящих** подключений (сервер помечает, что клиент пришёл с
   обфускацией) и на то, что отправляет клиент, не влияет. В клиентском профиле
-  смысла не имеет — [031](../../TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md) §5.
+  смысла не имеет — [031](../../TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.ru.md) §5.
 - **Masquerade работает только через приманки-слоты** (`i1`, плюс `i2` у профиля
   `sip`). Механизмы на основе `s1`–`s4` для этой задачи непригодны против
   целевого сценария (WARP).
@@ -226,7 +226,7 @@ padding и заголовки читаются из одного и того ж�
 | [009 — WIRESOCK_MASQUERADE_PROFILES](../../TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md) | Masquerade `id`/`ip`/`ib`: `quic` — свежий браузерный Initial на каждый хендшейк (chrome/firefox/curl device-verified на LTE, lx.13), dns/stun/sip — статичный CPS | C |
 | [025 — AWG_TRANSPORT_PADDING_OVERRUN](../../TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md) | Класс крашей от значений padding | C |
 | [026 — AWG_MAGIC_VS_RESERVED_CLEAR](../../TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) | Сохранность magic при малом padding | C |
-| [031 — AWG_PARITY_AUDIT_ADVANCED_SECURITY](../../TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md) | Сверка паритета AWG2 (полный, 16/16); `AdvancedSecurity` — серверное поле, не зазор. §3/§3.1 про «v3-ключи» устарели — см. 080 | C |
+| [031 — AWG_PARITY_AUDIT_ADVANCED_SECURITY](../../TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.ru.md) | Сверка паритета AWG2 (полный, 16/16); `AdvancedSecurity` — серверное поле, не зазор. §3/§3.1 про «v3-ключи» устарели — см. 080 | C |
 | [080 — AWG3_HEADER_PROTECTION_TIMINGS](../../TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md) | AWG 3.0/3.1: `header_protection_key`, `content_padding_addition`, `random_trailers`, `disable_cookies`, диапазонные тайминги и keepalive; порт amneziawg-go v3.1 в прививку | C |
 | [081 — AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION](../../TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md) | Приём: data-пакет с живым receiver index классифицируется до handshake-кандидатов — downlink не теряет пакеты при широких `h1–h4` (точный размер AWG2, `random_trailers` AWG 3.1) | C |
 | [007 — AWG_OVER_WIREGUARD_DETOUR_GUARD](../../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) | Guard AWG-over-WG — снят, причина устранена | C |

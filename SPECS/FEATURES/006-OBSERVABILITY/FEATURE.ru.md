@@ -49,7 +49,7 @@ DNS-запросы — и управлять им. Штатный канал д�
 | `GetPool` | Занятые слоты пула — см. [URLTEST_BALANCE](../007-URLTEST_BALANCE/FEATURE.ru.md) |
 | `GetDNSGroups` | Состояние DNS-групп: режим, победитель, рейтинг, down-участники — см. [DNS_GROUP](../013-DNS_GROUP/FEATURE.ru.md) |
 | `GetRunningConfig` | Канонический JSON конфига, из которого реально построено работающее ядро (post-override снапшот старта). Источник правды при рассинхроне профиль↔ядро; JSON отдельного узла приложение вырезает из него по тегу |
-| `GetURLViaOutbound` | HTTP GET по произвольному URL **через конкретный узел** (outbound или endpoint) с возвратом тела ответа — диагностический пробник: exit-IP, гео, `warp=` и любой другой текстовый эндпоинт. Отдаёт и заголовки ответа, и цепочку пройденных редиректов с заголовками каждого шага — видно, кто ответил и кто куда отправил ([058](../../TASKS/058-GET_URL_VIA_OUTBOUND/SPEC.md) §2.4) |
+| `GetURLViaOutbound` | HTTP GET по произвольному URL **через конкретный узел** (outbound или endpoint) с возвратом тела ответа — диагностический пробник: exit-IP, гео, `warp=` и любой другой текстовый эндпоинт. Отдаёт и заголовки ответа, и цепочку пройденных редиректов с заголовками каждого шага — видно, кто ответил и кто куда отправил ([058](../../TASKS/058-GET_URL_VIA_OUTBOUND/SPEC.ru.md) §2.4) |
 | `SubscribeDNSQueries` | Подписка на поток DNS-запросов |
 | `GetChains` | Состояние каждого outbound'а `chain`: позиции, разрешённый узел, звено (состояние, соединения, MTU, что снято/переписано), счётчики — см. [CHAIN](../015-CHAIN/FEATURE.ru.md) |
 | `SetEndpointEnabled` | Ручное включение и выключение WG/AWG- и Tailscale-узла; в ответе состояние узла после вызова — см. [ENERGY](../008-ENERGY/FEATURE.ru.md). Выключенный Tailscale-узел уходит из tailnet с сохранением личности, дайлы через него сразу отвергаются; reload поднимает его включённым ([149](../../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md)) |
@@ -208,10 +208,10 @@ DNS-запросы — и управлять им. Штатный канал д�
 | [016 — CONNECTIONS_MAP_MUTEX](../../TASKS/016-CONNECTIONS_MAP_MUTEX/SPEC.ru.md) | Устойчивость учёта соединений при параллельном доступе | C |
 | [017 — CONNECTION_DETOUR_CHAIN](../../TASKS/017-CONNECTION_DETOUR_CHAIN/SPEC.ru.md) | Хвост проксирования отдельным полем | C |
 | [018 — DNS_QUERY_STREAM](../../TASKS/018-DNS_QUERY_STREAM/SPEC.ru.md) | Поток DNS-запросов с атрибуцией | C |
-| [035 — DNS_GROUP_OBSERVABILITY](../../TASKS/035-DNS_GROUP_OBSERVABILITY/SPEC.md) | Трасса проб группы в потоке + `GetDNSGroups` (двойная роль с [DNS_GROUP](../013-DNS_GROUP/FEATURE.ru.md)) | C |
-| [037 — RUNNING_CONFIG_RPC](../../TASKS/037-RUNNING_CONFIG_RPC/SPEC.md) | Снапшот работающего конфига как источник правды при рассинхроне профиль↔ядро | C |
-| [038 — GOMOBILE_STRING_RETURN_FRAME_KILL](../../TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md) | Форма возврата снапшота: голая строка через мост убивала ядро на Android | C |
-| [058 — GET_URL_VIA_OUTBOUND](../../TASKS/058-GET_URL_VIA_OUTBOUND/SPEC.md) | HTTP-пробник узла: GET через тег с возвратом тела ответа | D |
+| [035 — DNS_GROUP_OBSERVABILITY](../../TASKS/035-DNS_GROUP_OBSERVABILITY/SPEC.ru.md) | Трасса проб группы в потоке + `GetDNSGroups` (двойная роль с [DNS_GROUP](../013-DNS_GROUP/FEATURE.ru.md)) | C |
+| [037 — RUNNING_CONFIG_RPC](../../TASKS/037-RUNNING_CONFIG_RPC/SPEC.ru.md) | Снапшот работающего конфига как источник правды при рассинхроне профиль↔ядро | C |
+| [038 — GOMOBILE_STRING_RETURN_FRAME_KILL](../../TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.ru.md) | Форма возврата снапшота: голая строка через мост убивала ядро на Android | C |
+| [058 — GET_URL_VIA_OUTBOUND](../../TASKS/058-GET_URL_VIA_OUTBOUND/SPEC.ru.md) | HTTP-пробник узла: GET через тег с возвратом тела ответа | D |
 | [099 — GETURL_NAIVE_NIL_REMOTEADDR_PANIC](../../TASKS/099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.md) | Пробник ронял процесс на naive-узле: conn cronet-go без адреса, `RemoteAddr().String()` на nil | I |
 | [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/SPEC.md) | Сводная задача (2026-12-08): статус WG/AWG-пиров и сессии пира; строки 114 и 145 ниже — её записи в HISTORY.md | D |
 | [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114) | `GetWireGuardStatus(tag)`: состояние устройства и каждого пира WG/AWG; CLI `api peers`; сценарии — [CONSUMERS.md](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114-consumers) | I |
@@ -244,6 +244,6 @@ DNS-запросы — и управлять им. Штатный канал д�
   объектом с геттером, даже когда наружу нужен ровно один документ.
   Прямой возврат текста разрушает мобильный процесс при каждом вызове —
   не в редком случае, а всегда; проверено полем и генерацией моста
-  ([038](../../TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md)).
+  ([038](../../TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.ru.md)).
   Сборка и тесты этого не ловят: дефект возникает только в мобильной
   библиотеке на устройстве.

@@ -700,7 +700,7 @@ AWG — одна из двух транспортных фич, с которы�
   [выход паддинга за буфер](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md),
   [magic-слово и reserved-байты](../SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md),
   [DF и вложенные туннели](../SPECS/TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.ru.md),
-  [аудит паритета](../SPECS/TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md),
+  [аудит паритета](../SPECS/TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.ru.md),
   [защита заголовка AWG3](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md),
   [классификация приёма](../SPECS/TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md),
   [запас в датаграмме](../SPECS/TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md).

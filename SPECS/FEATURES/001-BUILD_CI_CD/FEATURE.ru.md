@@ -41,12 +41,12 @@ with_xhttp, with_awg, with_lx_command
 
 ⚠️ **Версия тулчейна — в `go.version` в корне** (`go1.25.12`), это единственный
 источник правды: её читают все шаги `setup-go` в `lx-*.yml`
-(см. [049](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.md)). Снаружи её же
+(см. [049](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.ru.md)). Снаружи её же
 читает F-Droid, собирая AAR из исходников.
 
 ⚠️ **Не брать версию из `go.mod`** — там `1.24.7`, языковой floor, а не тулчейн.
 Сборка AAR на Go 1.24 убивает все quic-go-аутбаунды на вендорских
-Android-ядрах — см. [044](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md).
+Android-ядрах — см. [044](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.ru.md).
 
 ⚠️ **`setup_go_for_windows7.sh` живёт своей жизнью.** Это upstream-файл (версию
 в нём бампает upstream), а патчи MetaCubeX существуют только для ветки
@@ -111,9 +111,9 @@ Push через `gh auth token` во встроенном URL — обычный
 | [004 — BUILD_CI_RELEASE](../../TASKS/004-BUILD_CI_RELEASE/SPEC.ru.md) | Теги, дешёвый CI, релизный пайплайн, поставка libcronet, авто-ребейз | C |
 | [006 — LINUX_MUSL_STATIC_ROUTER_BUILDS](../../TASKS/006-LINUX_MUSL_STATIC_ROUTER_BUILDS/SPEC.ru.md) | Статические musl-сборки под роутеры (4 арки) | C |
 | [023 — MUSL_TOOLCHAIN_MIRROR](../../TASKS/023-MUSL_TOOLCHAIN_MIRROR/SPEC.ru.md) | Durable-зеркало Chromium musl-тулчейна | C |
-| [044 — ANDROID_AAR_GO124_QUIC_DEAD](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md) | AAR на go1.24 убивал quic-go-аутбаунды (hysteria2, tuic, masque-h3) на части Android-ядер — явный пин Go ≥ 1.25 в AAR-джобах, go1.24 для AAR запрещён | C |
-| [049 — GO_TOOLCHAIN_PIN_FILE](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.md) | `go.version` — единый источник версии Go-тулчейна для CI и F-Droid | C |
-| [067 — LXD_BUILD_TAG_SPLIT](../../TASKS/067-LXD_BUILD_TAG_SPLIT/SPEC.md) | Разделение build-тегов: демон lxd за собственным `with_lxd`, командные RPC остаются за `with_lx_command` (основная фича — [LXD_DAEMON](../014-LXD_DAEMON/FEATURE.ru.md)) | C |
+| [044 — ANDROID_AAR_GO124_QUIC_DEAD](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.ru.md) | AAR на go1.24 убивал quic-go-аутбаунды (hysteria2, tuic, masque-h3) на части Android-ядер — явный пин Go ≥ 1.25 в AAR-джобах, go1.24 для AAR запрещён | C |
+| [049 — GO_TOOLCHAIN_PIN_FILE](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.ru.md) | `go.version` — единый источник версии Go-тулчейна для CI и F-Droid | C |
+| [067 — LXD_BUILD_TAG_SPLIT](../../TASKS/067-LXD_BUILD_TAG_SPLIT/SPEC.ru.md) | Разделение build-тегов: демон lxd за собственным `with_lxd`, командные RPC остаются за `with_lx_command` (основная фича — [LXD_DAEMON](../014-LXD_DAEMON/FEATURE.ru.md)) | C |
 
 Полный runbook релиза — [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.ru.md).
 

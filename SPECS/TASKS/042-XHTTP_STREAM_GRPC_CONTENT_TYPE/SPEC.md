@@ -1,29 +1,31 @@
 # SPEC: 042 — XHTTP_STREAM_GRPC_CONTENT_TYPE
 
-**Фича:** [XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — баг в фиче 002 |
-| Статус | C (complete) — паритет с Xray восстановлен; жалобу-триггер **не** закрывает, см. §6 |
+| Type | B (bug) — a bug in feature 002 |
+| Status | C (complete) — parity with Xray restored; it does **not** close the triggering complaint, see §6 |
 
-Слать `Content-Type: application/grpc` на запросах с телом (`stream-one`, `stream-up`), как это делает Xray, и включить `no_grpc_header` как реальную ручку отказа — восстановление паритета с контрактом Xray.
+Send `Content-Type: application/grpc` on requests with a body (`stream-one`, `stream-up`), as Xray does, and make `no_grpc_header` a real opt-out knob — restoring parity with the Xray contract.
 
-⚠️ Задача начиналась как разбор жалобы «XHTTP-ноды подписки мертвы». Расхождение по заголовку при этом нашлось и устранено, но **жалобу оно не закрыло** и первопричиной не было — см. §6.
+⚠️ The task started as an investigation of the complaint "the subscription's XHTTP nodes are dead". The header discrepancy was found and removed along the way, but it **did not close the complaint** and was not the root cause — see §6.
 
-Build-tag: `with_xhttp`. Scope: **client-only**.
+Build tag: `with_xhttp`. Scope: **client-only**.
 
 ---
 
-## 1. Проблема / контекст
+## 1. Problem / context
 
-Жалоба (2026-08-01): в подписке 14 XHTTP-нод, все мертвы на нашем ядре (`v1.14.0-lx.17-rc.5`), те же ноды работают в стороннем Xray-клиенте. Ноды TCP/gRPC тех же провайдеров живы, TCP до XHTTP-серверов открывается — то есть сеть и адреса ни при чём.
+The complaint (2026-08-01): the subscription has 14 XHTTP nodes, all dead on our core (`v1.14.0-lx.17-rc.5`), while the same nodes work in a third-party Xray client. The TCP/gRPC nodes of the same providers are alive, TCP to the XHTTP servers opens — so the network and the addresses are not the cause.
 
-Симптом на проводе: дозвон открывается и молчит. Ядро пишет `outbound connection to …` и не выдаёт ни ошибки, ни успеха — соединение висит до таймаута URLTest.
+The symptom on the wire: the dial opens and goes silent. The core writes `outbound connection to …` and gives neither an error nor a success — the connection hangs until the URLTest timeout.
 
-### 1.1 Корень: не отправляется `Content-Type: application/grpc`
+### 1.1 Root: `Content-Type: application/grpc` is not sent
 
-Xray на запросах, несущих тело (`stream-one`, `stream-up`), ставит gRPC-тип контента — `FillStreamRequest`, `transport/internet/splithttp/config.go`:
+On requests that carry a body (`stream-one`, `stream-up`), Xray sets the gRPC content type — `FillStreamRequest`, `transport/internet/splithttp/config.go`:
 
 ```go
 if request.Body != nil && !c.NoGRPCHeader { // stream-up/one
@@ -31,13 +33,13 @@ if request.Body != nil && !c.NoGRPCHeader { // stream-up/one
 }
 ```
 
-Мы не ставили его никогда. Сам Xray-сервер этот заголовок не читает (в `hub.go` он не встречается), поэтому на голом сервере расхождение незаметно.
+We never set it. The Xray server itself does not read this header (it does not occur in `hub.go`), so on a bare server the discrepancy is invisible.
 
-Рабочая гипотеза на момент фикса: перед реальными нодами стоит обратный прокси / CDN, а такие узлы включают потоковую отдачу ответа (без буферизации) по gRPC-типу контента; без заголовка даунлинк буферизуется и дозвон висит до таймаута. **Гипотеза не подтвердилась** — на живом прогоне фикс картину не изменил (§6). Расхождение с Xray устранено как таковое; воспроизводимого стенда, где его отсутствие ломает соединение, найти не удалось.
+The working hypothesis at the time of the fix: the real nodes have a reverse proxy / CDN in front, and such nodes enable streaming of the response (without buffering) by the gRPC content type; without the header the downlink is buffered and the dial hangs until the timeout. **The hypothesis was not confirmed** — in the live run the fix did not change the picture (§6). The discrepancy with Xray is removed as such; a reproducible stand where its absence breaks the connection could not be found.
 
-### 1.2 Почему это било по `mode:auto`
+### 1.2 Why it hit `mode:auto`
 
-Разрешение `auto` у нас корректно и совпадает с Xray (`dialer.go`, сверено с v26.7.28 от 2026-07-28 — эвристика жива, не удалена):
+Our `auto` resolution is correct and matches Xray (`dialer.go`, checked against v26.7.28 of 2026-07-28 — the heuristic is alive, not removed):
 
 ```
 mode = packet-up
@@ -45,77 +47,77 @@ mode = packet-up
   REALITY + downloadSettings    → stream-up
 ```
 
-У нод из жалобы REALITY включён, значит `auto` разворачивался в `stream-one` — правильно, и ровно в сломанную ветку. Отсюда наблюдаемое «`auto` не работает»: виноват был не выбор режима, а реализация выбранного.
+The nodes from the complaint have REALITY enabled, so `auto` expanded into `stream-one` — correct, and exactly into the broken branch. Hence the observed "`auto` does not work": the culprit was not the mode choice but the implementation of the chosen one.
 
-Расхождение `stream-one` пришло из [011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.md): та задача починила маршрутизацию (голый путь без sessionId) и была принята **на синтетике**, живой прогон оставался открытым TODO за отсутствием REALITY+XHTTP-ноды. Юнит-тесты этот класс дефекта не ловят — нужен реальный прокси-фронт перед сервером.
+The `stream-one` discrepancy came from [011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.md): that task fixed the routing (a bare path without a sessionId) and was accepted **on synthetics**, the live run stayed an open TODO for lack of a REALITY+XHTTP node. Unit tests do not catch this class of defect — a real proxy front in front of the server is needed.
 
-### 1.3 Ложная посылка в коде
+### 1.3 A false premise in the code
 
-Опция `no_grpc_header` принималась и документировалась как заведомо бездействующая:
+The `no_grpc_header` option was accepted and documented as knowingly inert:
 
 > NoGRPCHeader is accepted for forward-compatibility with Xray stream settings but has no effect: this client emits no gRPC-style headers, so there is nothing to omit.
 
-Посылка неверна: заголовок эмитировать **надо**, а опция — штатный способ от него отказаться.
+The premise is wrong: the header **must** be emitted, and the option is the regular way to opt out of it.
 
 ---
 
-## 2. Девайс-матрица
+## 2. Device matrix
 
-Устройство CPH2411 (Android 15, arm64), ядро `v1.14.0-lx.17-rc.5`, 12 REALITY-нод подписки. Менялся **только** режим; каждый прогон — через `PUT /config` + `POST /action/reload-vpn`, с проверкой фактического режима по `GET /config/running`.
+Device CPH2411 (Android 15, arm64), core `v1.14.0-lx.17-rc.5`, 12 REALITY nodes of the subscription. **Only** the mode was changed; each run — via `PUT /config` + `POST /action/reload-vpn`, with the actual mode checked by `GET /config/running`.
 
-| Режим | Результат |
+| Mode | Result |
 |-------|-----------|
-| `auto` (→ `stream-one` при REALITY) | все `-1` (мертвы) |
-| `stream-one` явно | все `-1` (мертвы) |
-| `packet-up` | все живы, 142–216 мс |
+| `auto` (→ `stream-one` with REALITY) | all `-1` (dead) |
+| `stream-one` explicitly | all `-1` (dead) |
+| `packet-up` | all alive, 142–216 ms |
 
-`packet-up` жив, потому что его аплинк-POST'ы короткие и не зависят от потоковой отдачи, а даунлинк-GET прокси не буферизует.
-
----
-
-## 3. Требования
-
-- На запросах с телом в `stream-one` и `stream-up` ставится `Content-Type: application/grpc`.
-- `no_grpc_header: true` подавляет этот заголовок (паритет с `NoGRPCHeader` Xray).
-- Запрос без тела заголовок не получает — в частности даунлинк-`GET` в `packet-up` и `stream-up`.
-- `packet-up` не затрагивается: его аплинк несёт нагрузку с собственным типом контента (`application/octet-stream` для `uplink_data_placement: body`), логика не меняется.
-- Разрешение `mode:auto` не трогается — оно уже соответствует Xray.
-
-## 4. Критерии приёмки
-
-- Юнит-тест на три случая: тело есть → заголовок стоит; `no_grpc_header` → не стоит; тела нет → не стоит.
-- Конфиг с `mode:auto` + REALITY из реальной подписки поднимается без правок пользователем.
-- Живой прогон на устройстве: XHTTP-ноды, мертвые до фикса, отвечают на URLTest.
-
-## 5. Границы
-
-- Только клиент. Серверная сторона XHTTP в форке не реализуется (фича 002 — client-only).
-- `downloadSettings` (третья ступень `auto` → `stream-up`) не поддерживается, как и раньше; на конфиги из жалобы не влияет.
-- Прочие «принимаются, но игнорируются» опции (`sc_max_concurrent_posts`, серверные) остаются без изменений.
+`packet-up` is alive because its uplink POSTs are short and do not depend on streaming of the response, while the proxy does not buffer the downlink GET.
 
 ---
 
-## 6. Результат живого прогона: жалоба НЕ закрыта
+## 3. Requirements
 
-Прогон на устройстве с пересобранным ядром (2026-08-01): **картина не изменилась, XHTTP-ноды по-прежнему 0/14.** Фикс восстанавливает паритет с Xray, но первопричиной жалобы-триггера он не был.
+- On requests with a body in `stream-one` and `stream-up`, `Content-Type: application/grpc` is set.
+- `no_grpc_header: true` suppresses this header (parity with Xray's `NoGRPCHeader`).
+- A request without a body does not get the header — in particular the downlink `GET` in `packet-up` and `stream-up`.
+- `packet-up` is not affected: its uplink carries the payload with its own content type (`application/octet-stream` for `uplink_data_placement: body`), the logic does not change.
+- The `mode:auto` resolution is not touched — it already matches Xray.
 
-Раскладка того же прогона по транспортам (31 живая нода из 76):
+## 4. Acceptance criteria
 
-| Транспорт | TLS | До фикса | После |
+- A unit test for three cases: a body is present → the header is set; `no_grpc_header` → not set; no body → not set.
+- A config with `mode:auto` + REALITY from a real subscription comes up without edits by the user.
+- A live run on the device: XHTTP nodes that were dead before the fix answer the URLTest.
+
+## 5. Boundaries
+
+- Client only. The server side of XHTTP is not implemented in the fork (feature 002 is client-only).
+- `downloadSettings` (the third step of `auto` → `stream-up`) is not supported, as before; it does not affect the configs from the complaint.
+- Other "accepted but ignored" options (`sc_max_concurrent_posts`, the server ones) stay unchanged.
+
+---
+
+## 6. Result of the live run: the complaint is NOT closed
+
+A run on the device with a rebuilt core (2026-08-01): **the picture did not change, the XHTTP nodes are still 0/14.** The fix restores parity with Xray, but it was not the root cause of the triggering complaint.
+
+The breakdown of the same run by transport (31 live nodes out of 76):
+
+| Transport | TLS | Before the fix | After |
 |-----------|-----|----------|-------|
-| vless **grpc** | да | 14/14 | 14/14 |
-| vless **xhttp** | да | 0/14 | 0/14 |
-| hysteria2 | да (QUIC/UDP) | 0/11 | 0/11 |
-| ws + grpc + ss + raw | нет | 0/18 | 0/18 |
+| vless **grpc** | yes | 14/14 | 14/14 |
+| vless **xhttp** | yes | 0/14 | 0/14 |
+| hysteria2 | yes (QUIC/UDP) | 0/11 | 0/11 |
+| ws + grpc + ss + raw | no | 0/18 | 0/18 |
 
-**XHTTP в этой картине не выделяется.** Мертвы и hysteria2 (QUIC/UDP, полностью независимый стек), и все noTLS-транспорты; жив ровно один профиль — vless+gRPC поверх TLS. Один сломанный транспорт не может уронить hysteria2 и shadowsocks одновременно, поэтому объяснение уровня «баг в XHTTP» противоречит данным.
+**XHTTP does not stand out in this picture.** hysteria2 (QUIC/UDP, a completely independent stack) and all noTLS transports are dead too; exactly one profile is alive — vless+gRPC over TLS. A single broken transport cannot take down hysteria2 and shadowsocks at the same time, so an explanation at the level of "a bug in XHTTP" contradicts the data.
 
-Причину следует искать вне фичи 002 — на уровне, общем для всех транспортов (сетевая фильтрация по профилю трафика, окружение стенда). Отдельной задачей; здесь зафиксировано, чтобы 042 не считалась закрывающей жалобу.
+The cause should be sought outside feature 002 — at a level common to all transports (network filtering by traffic profile, the stand's environment). As a separate task; recorded here so that 042 is not taken as closing the complaint.
 
-### Что это меняет для самого фикса
+### What this changes for the fix itself
 
-Фикс остаётся правильным и принимается по своему критерию — расхождение с контрактом Xray было реальным, и на сервере за буферизующим прокси оно проявилось бы. Но:
+The fix stays correct and is accepted by its own criterion — the discrepancy with the Xray contract was real, and on a server behind a buffering proxy it would have shown up. But:
 
-- воспроизвести дефект **не удалось** — стенд, на котором отсутствие заголовка ломает соединение, так и не найден;
-- значит, обоснование «CDN буферизует даунлинк» остаётся **правдоподобной гипотезой, а не подтверждённым механизмом**;
-- юнит-тест закрепляет наблюдаемое поведение (заголовок отправляется), а не то, что он что-то чинит.
+- the defect **could not be reproduced** — a stand where the missing header breaks the connection was never found;
+- so the rationale "the CDN buffers the downlink" stays a **plausible hypothesis, not a confirmed mechanism**;
+- the unit test pins the observable behaviour (the header is sent), not that it fixes anything.

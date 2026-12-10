@@ -1,287 +1,289 @@
 # SPEC: 057 — LXD_MTLS_SERVICE
 
-**Фича:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — mTLS-канал с регистрацией клиентов, системная служба, start/stop, память run-состояния |
-| Статус | C (complete) — в дереве, юниты зелёные, device-verified на macOS: mTLS-enrollment, обе роли службы (user без sudo + system под sudo), крэш-цикл на cwd-relative пути пойман и починен |
-| Ветка | `lx` |
-| Base | `02357244a` (SPEC 055) + дифф SPEC 056 |
-| Связанные | [SPEC 055](../055-LXD_DAEMON_SKELETON/SPEC.md), [SPEC 056](../056-LXD_APPLY_ROLLBACK/SPEC.md), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) |
+| Type | F (feature) — mTLS channel with client enrollment, system service, start/stop, run-state memory |
+| Status | C (complete) — in the tree, units green, device-verified on macOS: mTLS enrollment, both service roles (user without sudo + system under sudo), a crash loop on a cwd-relative path caught and fixed |
+| Branch | `lx` |
+| Base | `02357244a` (SPEC 055) + the SPEC 056 diff |
+| Related | [SPEC 055](../055-LXD_DAEMON_SKELETON/SPEC.md), [SPEC 056](../056-LXD_APPLY_ROLLBACK/SPEC.md), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) |
 
-**Touches:** только пакет `lxd/` (новые файлы tlsca/clients/localclient/service_*) и
-`cmd/sing-box/cmd_lxd_lx.go`. Ни одной правки в апстримных файлах.
+**Touches:** only package `lxd/` (new files tlsca/clients/localclient/service_*) and
+`cmd/sing-box/cmd_lxd_lx.go`. Not a single edit in upstream files.
 
 ## Why
 
-Дизайн-сессия с владельцем (2026-08-08) зафиксировала CLI-контракт демона и
-модель доступа. Скелет (055) + apply (056) давали локальный loopback-канал без
-шифрования; для удалённого сервера нужен взаимно-аутентифицированный канал,
-регистрация клиентов по модели WG-пиров, управление жизнью ядра отдельно от
-конфига и восстановление состояния после рестарта. Плюс — установка демона
-системной службой одной командой.
+The design session with the owner (2026-08-08) fixed the daemon's CLI contract and
+the access model. The skeleton (055) + apply (056) gave a local loopback channel without
+encryption; a remote server needs a mutually authenticated channel,
+client enrollment on the WG-peer model, control of the core's life separate from the
+config, and state recovery after a restart. Plus installing the daemon as a
+system service with one command.
 
-## Design (владельца, 2026-08-08)
+## Design (the owner's, 2026-08-08)
 
-**CLI-контракт.** Демон — голая команда `sing-box lxd` (не `run`): порт вшит
-(`--listen`, дефолт `127.0.0.1:9091`), `-c` необязателен. Управление клиентами —
+**CLI contract.** The daemon is the bare command `sing-box lxd` (not `run`): the port is built in
+(`--listen`, default `127.0.0.1:9091`), `-c` is optional. Client management is
 `sing-box lxd client add|list|remove`.
 
-**Источник конфига и запуск.** `--config-force <файл>` — всегда бутиться с него;
-иначе last-good; иначе `-c`-затравка; иначе idle. `--run` форсит подъём ядра;
-без него запуск определяет память run-состояния (`was_running` в state-dir:
-«1»/«0», **отсутствие файла = свежий state** — интент ни разу не записывался,
-и при наличии конфига ядро стартует: контракт 056 «`-c` на чистом хосте
-бутится» жив). Апстрим-модель boxdd: рестарт восстанавливает «как было»;
-явный `/admin/stop` пишет «0» и переживает рестарты, успешный apply и
-автооткат пишут «1».
+**Config source and start.** `--config-force <file>` — always boot from it;
+otherwise last-good; otherwise the `-c` seed; otherwise idle. `--run` forces the core up;
+without it the start is decided by the run-state memory (`was_running` in state-dir:
+"1"/"0", **absence of the file = fresh state** — the intent was never written,
+and if a config exists the core starts: the 056 contract "`-c` on a clean host
+boots" is alive). The upstream boxdd model: a restart restores "as it was";
+an explicit `/admin/stop` writes "0" and survives restarts, a successful apply and
+auto-rollback write "1".
 
-**start/stop.** `/admin/start` и `/admin/stop` управляют жизнью ядра, не трогая
-демон и канал; stop пишет «stopped» в память (рестарт не поднимет ядро).
+**start/stop.** `/admin/start` and `/admin/stop` control the life of the core without touching
+the daemon and the channel; stop writes "stopped" into the memory (a restart will not bring the core up).
 
-**mTLS + регистрация.** Демон — сам себе CA (`--tls`): на первом старте
-самоподписывает серверную пару (ECDSA P-256, стабильный отпечаток в state-dir;
-IO-ошибка чтения пары или ключ-без-серта = отказ старта, тихая перегенерация
-запрещена — она молча инвалидирует все пины). TLS-конфиг анонсирует ALPN
-`h2, http/1.1` — без `h2` gRPC-плоскость поверх TLS недостижима для
-grpc-клиентов. Нет зарегистрированных клиентов → печатает приглашение
-`адрес#отпечаток#код`, **только в интерактивный терминал** (stdout-TTY): под
-службой код в персистентный лог не пишется (лог 0644 переживает бес-TTL-код;
-в лог идёт подсказка про `client add`). Лаунчер пинит сервер по отпечатку из
-строки, генерит свою клиентскую пару, `POST /admin/enroll` с кодом → сервер
-пинит клиентский серт. Код одноразовый (сгорает после регистрации одного
-клиента), без TTL (не подобрать — `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, 3 группы
-по 4). Все плоскости (admin-REST и gRPC-наблюдение) требуют пиннингованного
-клиентского серта; enroll — единственный маршрут до доверия, за одноразовым
-кодом. Операторские маршруты (`/admin/clients`, `/admin/client-code`,
-`/admin/client-remove`) — сознательное исключение из пина для CLI на самом
-хосте: **loopback-only** (RemoteAddr) + Bearer; минт кода = выдача доверия и из
-сети недоступен. `client add [--name]` минтит новый код у живого демона (день
-N, без рестарта; метка оператора побеждает имя, предложенное клиентом при
-enroll), `list`/`remove` — просмотр и отзыв.
+**mTLS + enrollment.** The daemon is its own CA (`--tls`): on the first start it
+self-signs the server pair (ECDSA P-256, stable fingerprint in state-dir;
+an IO error reading the pair or a key without a cert = start refused, a silent regeneration
+is forbidden — it silently invalidates all pins). The TLS config advertises ALPN
+`h2, http/1.1` — without `h2` the gRPC plane over TLS is unreachable for
+grpc clients. No registered clients → it prints an invitation
+`address#fingerprint#code`, **only to an interactive terminal** (stdout TTY): under
+a service the code is not written to the persistent log (a 0644 log outlives a code without a TTL;
+the log gets a hint about `client add`). The launcher pins the server by the fingerprint from the
+string, generates its own client pair, `POST /admin/enroll` with the code → the server
+pins the client cert. The code is one-time (it burns after one client is enrolled),
+without a TTL (it cannot be guessed — `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, 3 groups
+of 4). All planes (admin REST and gRPC observation) require a pinned
+client cert; enroll is the only route to trust, behind a one-time
+code. The operator routes (`/admin/clients`, `/admin/client-code`,
+`/admin/client-remove`) are a deliberate exception from the pin for the CLI on the
+host itself: **loopback-only** (RemoteAddr) + Bearer; minting a code = issuing trust, and it is not
+reachable from the network. `client add [--name]` mints a new code on a live daemon (day
+N, without a restart; the operator's label wins over the name suggested by the client at
+enroll), `list`/`remove` — viewing and revoking.
 
-**Секрет.** ⚠️ Абзац ниже — исходный замысел, **отменён ревизией** «daemon.json
-— дом демона»: `--secret-file`, env и `--secret` удалены полностью, секрет
-живёт только в daemon.json, а Bearer — операторский мандат, не второй фактор
-поверх пина. Оставлено для истории решения.
+**Secret.** ⚠️ The paragraph below is the original design, **cancelled by the revision** "daemon.json
+is the daemon's home": `--secret-file`, env and `--secret` are removed entirely, the secret
+lives only in daemon.json, and Bearer is an operator mandate, not a second factor
+on top of the pin. Kept for the history of the decision.
 
-~~`--secret-file` (0600) → env `SING_BOX_LXD_SECRET` → argv-флаг
-`--secret` (виден в ps); сравнение constant-time. Bearer — второй фактор
-поверх пина. В службу `--secret` не переносится: plist мир-читаем, поэтому
-install/install-user/print с `--secret` **отказывают** с подсказкой про
-`--secret-file` (молчаливое разоружение службы запрещено).~~
+~~`--secret-file` (0600) → env `SING_BOX_LXD_SECRET` → argv flag
+`--secret` (visible in ps); constant-time comparison. Bearer is a second factor
+on top of the pin. `--secret` is not carried into the service: the plist is world-readable, so
+install/install-user/print with `--secret` **refuse** with a hint about
+`--secret-file` (silently disarming the service is forbidden).~~
 
-**Служба.** `--service=install|install-user|uninstall|print`. `install` —
-системный LaunchDaemon (root, для сервера: TUN, до логина, `/Library/…`);
-`install-user` — пользовательский LaunchAgent (без sudo, десктоп-UX как у
-обычных .app, `~/Library/…`, `gui/<uid>`). Обе роли переносят командную строку
-демона (минус `--service`) в plist (`RunAtLoad`+`KeepAlive` = launchd-аналог
-`Restart=always`), **абсолютизируя все пути** (state-dir/config-force/`-c`) — иначе
-launchd-юнит с cwd `/` крэш-циклит на относительном `--state-dir`; дефолтный
-state-dir службы = `<support>/state` (абсолютный). install сам создаёт каталоги
-лога/состояния (`0700` — внутри серверный ключ, доверенные клиенты, last-good).
-`print` — сухой прогон plist (системный scope). `uninstall` снимает любой
-найденный scope (сначала user, потом system; системный без root отбивается с
-подсказкой про sudo) и по умолчанию **оставляет** state (клиенты/last-good/
-ключи — чтобы переустановка сохранила enrollment), печатая подсказку про
-`--purge`; `--purge` сносит support-каталог (кастомный `--state-dir` вне
-support-каталога не трогается). Non-interactive (без Y/N) — uninstall идёт из
-скриптов/сервиса без TTY. Linux/Windows — заглушки.
+**Service.** `--service=install|install-user|uninstall|print`. `install` is
+a system LaunchDaemon (root, for a server: TUN, before login, `/Library/…`);
+`install-user` is a user LaunchAgent (no sudo, desktop UX like ordinary
+.app bundles, `~/Library/…`, `gui/<uid>`). Both roles carry the daemon's command line
+(minus `--service`) into the plist (`RunAtLoad`+`KeepAlive` = the launchd analog of
+`Restart=always`), **making all paths absolute** (state-dir/config-force/`-c`) — otherwise
+a launchd unit with cwd `/` crash-loops on a relative `--state-dir`; the service's default
+state-dir is `<support>/state` (absolute). install itself creates the log/state
+directories (`0700` — the server key, trusted clients and last-good are inside).
+`print` is a dry run of the plist (system scope). `uninstall` removes whichever scope
+it finds (user first, then system; the system one without root is rejected with a
+sudo hint) and by default **leaves** the state (clients/last-good/
+keys — so that a reinstall keeps the enrollment), printing a hint about
+`--purge`; `--purge` removes the support directory (a custom `--state-dir` outside the
+support directory is not touched). Non-interactive (no Y/N) — uninstall runs
+from scripts/a service without a TTY. Linux/Windows are stubs.
 
 ## Verification
 
-- Юниты (зелёные): пайплайн apply/rollback (056), store (атомарность,
-  pending/was_running, ReadFile-ошибка ≠ отсутствие файла), admin-auth.
-- Сборка ± тег (стаб без тега пуст), gofmt, go vet чисты.
-- Сквозное mTLS-демо на macOS (сборка `1.14.0-lx.23-lxd3`, порт 19092):
-  голый старт → idle; plain-HTTP отбит; приглашение напечатано; пин сервера по
-  отпечатку совпал; enroll по коду + клиентский серт; без серта → «client
-  certificate not trusted»; повторный enroll тем же кодом → «no active
-  enrollment code» (сгорел); apply/stop по mTLS, канал жив после stop; память
-  run-состояния (stop→рестарт idle; `--run`→started); приглашение не печатается
-  при наличии клиента; `client list/add/remove` через живой демон;
-  сухой прогон даёт корректный plist (командная строка → ProgramArguments; на
-  момент прогона он вызывался как `--service=print`, ныне
+- Units (green): the apply/rollback pipeline (056), store (atomicity,
+  pending/was_running, a ReadFile error ≠ absence of the file), admin auth.
+- Build ± tag (the stub without the tag is empty), gofmt, go vet clean.
+- End-to-end mTLS demo on macOS (build `1.14.0-lx.23-lxd3`, port 19092):
+  bare start → idle; plain HTTP rejected; invitation printed; the server pin by
+  fingerprint matched; enroll by code + client cert; without a cert → "client
+  certificate not trusted"; a repeated enroll with the same code → "no active
+  enrollment code" (burned); apply/stop over mTLS, the channel alive after stop; run-state
+  memory (stop→restart idle; `--run`→started); the invitation is not printed
+  when a client exists; `client list/add/remove` through a live daemon;
+  the dry run gives a correct plist (command line → ProgramArguments; at the
+  time of the run it was invoked as `--service=print`, now
   `--service=install --dry-run`).
-- **Служба device-verified на macOS (обе роли):** `install-user` без sudo →
-  launchd `state = running`, `runs = 1`, `never exited`, порт слушается,
-  приглашение в логе; `KeepAlive` перезапустил после `kill -9` (новый pid);
-  `uninstall` без `--purge` оставил state + подсказку, с `--purge` снёс каталог.
-  Системный `install` (sudo, владельцем): первый прогон **поймал крэш-цикл**
+- **The service is device-verified on macOS (both roles):** `install-user` without sudo →
+  launchd `state = running`, `runs = 1`, `never exited`, the port is listened on,
+  the invitation is in the log; `KeepAlive` restarted it after `kill -9` (new pid);
+  `uninstall` without `--purge` left the state + a hint, with `--purge` it removed the directory.
+  The system `install` (sudo, by the owner): the first run **caught a crash loop**
   (`runs=5`, `last exit code=1`, `mkdir lxd-state: read-only file system` —
-  относительный state-dir резолвился в `/`); после фикса абсолютных путей —
-  `state = running`, `runs = 1`, `never exited`, pid от root, порт 19093 LISTEN,
-  приглашение в логе, `uninstall --purge` снял plist и вычистил каталог.
+  the relative state-dir resolved to `/`); after the fix with absolute paths —
+  `state = running`, `runs = 1`, `never exited`, pid from root, port 19093 LISTEN,
+  the invitation in the log, `uninstall --purge` removed the plist and cleaned the directory.
 
-## Из ревью 056 (внесено в этот же код)
+## From the 056 review (included in this same code)
 
-Bootstrap под `applyAccess` (гонка с первым apply); shutdown под мьютексом +
-буфер сигналов 4 (потеря SIGTERM); ошибки стора → отдельный исход `applyError`
-(500, не 422); `setFatal` чистит active (config не отдаёт мёртвый конфиг);
-ReadFile различает «нет файла» от IO-ошибки; http.Server с таймаутами
-(ReadHeader/Idle); мёртвый тест temp-файлов починен.
+Bootstrap under `applyAccess` (a race with the first apply); shutdown under the mutex +
+a signal buffer of 4 (loss of SIGTERM); store errors → a separate `applyError` outcome
+(500, not 422); `setFatal` clears active (config does not serve a dead config);
+ReadFile distinguishes "no file" from an IO error; http.Server with timeouts
+(ReadHeader/Idle); the dead temp-files test fixed.
 
-## Из ревью 055–057 (multi-agent, 2026-08-08; внесено следом)
+## From the 055–057 review (multi-agent, 2026-08-08; included right after)
 
-Закрыто по подтверждённым находкам: операторские маршруты стали loopback-only
-(critical: минт кода был достижим из сети в обход пина); ALPN `h2` в
-TLS-конфиге (gRPC поверх mTLS был мёртв — подтверждено пробой, согласованный
-ALPN пуст); приглашение не пишется в лог службы (код без TTL оседал в
-мир-читаемом `lxd.log`); install с `--secret` отказывает (секрет молча
-выбрасывался из plist); свежий state с явным `-c` бутится без `--run`
-(гейт `was_running` делал seed мёртвым, `/admin/start` отвечал 404;
-`was_running` теперь тристейт «1»/«0»/нет файла); IO-ошибка чтения серверной
-пары не перегенерирует отпечаток; инфраструктурные сбои валидатора → 500, не
-422; автооткат пишет `was_running=1`; `client add --name` доезжает до enroll;
-env-канал секрета `SING_BOX_LXD_SECRET`; teardown симметричен на обоих путях
-(serve-error и сигнал) + `closed`-флаг контроллера; support-каталог службы
-0700; подсказка sudo при uninstall системного scope; `-C` отбивается явно.
-Тестовый долг: HTTP-контракты всех admin-маршрутов, tlsca (стабильность
-отпечатка), plist/абсолютизация путей, store/clients-инварианты, интеграционный
-`TestControlPlaneSurvivesBrokenApply` на реальном ядре; тесты lxd включены в
-lx-ci (go test -race, vet, gofmt-фильтр покрывает `lxd/`).
+Closed on confirmed findings: the operator routes became loopback-only
+(critical: minting a code was reachable from the network, bypassing the pin); ALPN `h2` in the
+TLS config (gRPC over mTLS was dead — confirmed by a probe, the negotiated
+ALPN was empty); the invitation is not written to the service log (a code without a TTL settled in
+the world-readable `lxd.log`); install with `--secret` refuses (the secret was silently
+dropped from the plist); a fresh state with an explicit `-c` boots without `--run`
+(the `was_running` gate made the seed dead, `/admin/start` answered 404;
+`was_running` is now a tri-state "1"/"0"/no file); an IO error reading the server
+pair does not regenerate the fingerprint; infrastructure failures of the validator → 500, not
+422; auto-rollback writes `was_running=1`; `client add --name` reaches enroll;
+the env channel of the secret `SING_BOX_LXD_SECRET`; teardown is symmetric on both paths
+(serve-error and signal) + the controller's `closed` flag; the service support directory
+0700; a sudo hint on uninstall of the system scope; `-C` is rejected explicitly.
+Test debt: HTTP contracts of all admin routes, tlsca (fingerprint stability),
+plist/path absolutization, store/clients invariants, the integration
+`TestControlPlaneSurvivesBrokenApply` on a real core; the lxd tests are included in
+lx-ci (go test -race, vet, the gofmt filter covers `lxd/`).
 
-## Ревизия модели владения (2026-08-09): daemon.json — дом демона
+## Revision of the ownership model (2026-08-09): daemon.json is the daemon's home
 
-Проблема исходной модели: Bearer-секрет — учётные данные ДЕМОНА — жил в
-каталоге клиента (`bin/daemon/secret` лаунчера, передавался через
-`--secret-file` в plist). Инверсия владения: переустановка/удаление лаунчера
-ломала службу при следующем старте, лаунчер писал секрет внутрь собственного
-.app-бандла, секрет «принадлежал» одному клиенту.
+The problem of the original model: the Bearer secret — the DAEMON's credentials — lived in
+the client's directory (the launcher's `bin/daemon/secret`, passed through
+`--secret-file` into the plist). Inverted ownership: reinstalling/removing the launcher
+broke the service on the next start, the launcher wrote the secret inside its own
+.app bundle, the secret "belonged" to one client.
 
-Новая модель — демон полностью самодостаточен в своём state-dir:
+The new model — the daemon is fully self-sufficient in its state-dir:
 
-- **`<state-dir>/daemon.json`** (0600, атомарная запись) — базовые настройки
-  демона: `listen`, `tls`, `secret`, лимиты ротации лога
-  (`log_max_size_mb`/`log_max_backups`/`log_max_age_hours`). Plist вырождается
-  в `sing-box lxd --state-dir <dir>`; смена настроек = правка файла + рестарт
-  службы, не переустановка.
-- **Ровно один источник истины (ревизия 2026-08-10, финал):
-  connection-флагов НЕ СУЩЕСТВУЕТ.** `--listen`/`--tls`/`--secret`/
-  `--secret-file` и env-секрет удалены полностью — вопрос «кто побеждает»
-  невозможен по построению. daemon.json есть → он и только он; файла нет →
-  фиксированные dev-дефолты (plain h2c на 127.0.0.1:9091, без секрета),
-  файл неявно не создаётся. `--service=install` решает всё сам: адрес —
-  существующий из файла (реинсталл не двигает канал под сопряжёнными
-  клиентами) либо первый свободный loopback-порт с 19091; mTLS — всегда;
-  секрет — существующий либо генерируется. В конце install печатает
-  сводку: адрес канала, админ-секрет, путь к daemon.json, команду
-  перезапуска службы и одноразовое приглашение. Boot-параметры
-  (`-c`/`--config-force`/`--run`) остаются флагами. `client`-сабкоманды
-  читают только daemon.json (без файла — ошибка: безфайловый dev-демон
-  работает plain без реестра клиентов, `client …` против него бессмыслен).
-- **Секрет генерирует демон** (`--service=install` при отсутствии), реинсталл
-  сохраняет существующий. Клиенты секрет НЕ знают и не хранят.
-- **Аутентификация разведена по ролям:** доверенный клиентский сертификат —
-  ПОЛНЫЙ мандат mTLS-плоскости (admin + gRPC, Bearer поверх не требуется;
-  Bearer без серта пиновую зону НЕ открывает). Bearer — операторский мандат
-  loopback-маршрутов (`client-code`/`clients`/`client-remove`) и единственный
-  гейт plain-h2c (dev). gRPC-интерцептор секрета при TLS отключён — пин серта
-  уже стоит в h2c-обёртке.
-- **`GET /admin/info`** — паспорт демона: `version`, `state_dir`, `listen`,
-  `tls`, `fingerprint`, `pid`, `uptime_seconds`, `log_path`. Клиенты берут
-  пути отсюда вместо хардкода (лаунчер: каталог для `cache_file`).
-- **Bootstrap сопряжения:** `--service=install --tls` после старта службы
-  минтит одноразовое приглашение через operator-маршрут (install под root
-  знает секрет из daemon.json) и печатает в stdout — терминал оператора или
-  захват привилегированного вызова лаунчера; в лог службы не попадает, код
-  сгорает на первом enroll. Пере-сопряжение: `sudo sing-box lxd client add`
-  — без флагов находит state-dir установленной службы (system → user) и
-  берёт listen/tls/secret из её daemon.json.
+- **`<state-dir>/daemon.json`** (0600, atomic write) — the daemon's base settings:
+  `listen`, `tls`, `secret`, log rotation limits
+  (`log_max_size_mb`/`log_max_backups`/`log_max_age_hours`). The plist degenerates to
+  `sing-box lxd --state-dir <dir>`; changing settings = editing the file + restarting the
+  service, not a reinstall.
+- **Exactly one source of truth (revision 2026-08-10, final):
+  connection flags DO NOT EXIST.** `--listen`/`--tls`/`--secret`/
+  `--secret-file` and the env secret are removed entirely — the question "who wins"
+  is impossible by construction. daemon.json exists → it and only it; no file →
+  fixed dev defaults (plain h2c on 127.0.0.1:9091, no secret),
+  the file is not created implicitly. `--service=install` decides everything itself: the address is
+  the existing one from the file (a reinstall does not move the channel under paired
+  clients) or the first free loopback port from 19091; mTLS — always;
+  the secret — the existing one or generated. At the end install prints
+  a summary: the channel address, the admin secret, the path to daemon.json, the command
+  to restart the service and a one-time invitation. The boot parameters
+  (`-c`/`--config-force`/`--run`) remain flags. The `client` subcommands
+  read only daemon.json (no file — an error: a fileless dev daemon
+  runs plain without a client registry, `client …` against it is meaningless).
+- **The secret is generated by the daemon** (`--service=install` if absent), a reinstall
+  keeps the existing one. Clients do NOT know the secret and do not store it.
+- **Authentication is split by role:** a trusted client certificate is the
+  FULL mandate of the mTLS plane (admin + gRPC, Bearer on top is not required;
+  Bearer without a cert does NOT open the pinned zone). Bearer is the operator mandate of the
+  loopback routes (`client-code`/`clients`/`client-remove`) and the only
+  gate of plain h2c (dev). The gRPC secret interceptor is disabled under TLS — the cert pin
+  already sits in the h2c wrapper.
+- **`GET /admin/info`** — the daemon's passport: `version`, `state_dir`, `listen`,
+  `tls`, `fingerprint`, `pid`, `uptime_seconds`, `log_path`. Clients take
+  paths from here instead of hardcoding (the launcher: the directory for `cache_file`).
+- **Pairing bootstrap:** `--service=install --tls` after the service starts
+  mints a one-time invitation through the operator route (install under root
+  knows the secret from daemon.json) and prints it to stdout — the operator's terminal or
+  the capture of the launcher's privileged call; it does not get into the service log, the code
+  burns on the first enroll. Re-pairing: `sudo sing-box lxd client add`
+  — with no flags it finds the state-dir of the installed service (system → user) and
+  takes listen/tls/secret from its daemon.json.
 
-### Лог демона: демон владеет файлом и ротирует его (2026-08-11)
+### The daemon log: the daemon owns the file and rotates it (2026-08-11)
 
-launchd `StandardOutPath` — вечный append (наблюдался рост до 39 МБ за
-~1.5 суток на info-логах ядра), `newsyslog.conf` не умеет пути с пробелами
-(`/Library/Application Support/…`), а user-scope он не покрывает вовсе.
-Поэтому ротация — in-process, одинаковая для обеих областей установки:
+launchd `StandardOutPath` is an eternal append (growth to 39 MB in about
+1.5 days was observed with info-level core logs), `newsyslog.conf` cannot handle paths with spaces
+(`/Library/Application Support/…`), and it does not cover the user scope at all.
+So rotation is in-process, the same for both installation scopes:
 
-- На старте, если stdout — **не терминал** (служба), демон переоткрывает
-  `<support>/lxd.log` и dup2-ит его на fd 1/2: в ротацию попадает ВСЁ —
-  свой лог, лог ядра, паники рантайма. Plist не меняется: launchd-редирект
-  на тот же путь остаётся аварийным каналом для вывода до перехвата
-  (существующие установки получают ротацию без переустановки). В терминале
-  (dev) лог остаётся на экране; безфайловый dev-запуск файла не заводит.
-- Фоновый тикер (раз в минуту): ротация по возрасту файла и по размеру;
-  сдвиг поколений `lxd.log.1…N`, хвост за `log_max_backups` удаляется;
-  удалённый из-под демона файл пересоздаётся. Rename догоняют открытые
-  дескрипторы — конкурентные писатели ничего не теряют.
-- Дефолты «≈сутки истории»: 24 ч возраст, 1 бэкап, 20 МБ страховочный
-  потолок; ключи daemon.json (0 = дефолт, «безлимита» нет).
-- darwin (dup2) и linux (dup3 — на arm64 dup2 нет); Windows — заглушка
-  (rename открытого файла там и не работает; ждёт Windows-службы).
+- At start, if stdout is **not a terminal** (a service), the daemon reopens
+  `<support>/lxd.log` and dup2s it onto fd 1/2: EVERYTHING gets into rotation — its
+  own log, the core's log, runtime panics. The plist does not change: the launchd redirect
+  to the same path stays as an emergency channel for output before the capture
+  (existing installations get rotation without a reinstall). In a terminal
+  (dev) the log stays on screen; a fileless dev run does not create a file.
+- A background ticker (once a minute): rotation by file age and by size;
+  generations shift `lxd.log.1…N`, the tail beyond `log_max_backups` is deleted;
+  a file deleted from under the daemon is recreated. Open descriptors follow the rename —
+  concurrent writers lose nothing.
+- Defaults of "≈a day of history": 24 h age, 1 backup, 20 MB safety
+  ceiling; daemon.json keys (0 = default, there is no "unlimited").
+- darwin (dup2) and linux (dup3 — arm64 has no dup2); Windows is a stub
+  (renaming an open file does not work there; waits for Windows services).
 
-### `--service` на linux: только печать рецепта (2026-08-11)
+### `--service` on linux: print the recipe only (2026-08-11)
 
-**Принцип: на linux `--service` ТОЛЬКО ПЕЧАТАЕТ.** Всё, что меняет диск —
-unit/init-скрипт, `daemon.json`, удаление state — выполняет оператор. launchd
-— один вендор с одним API; linux — зоопарк (systemd, OpenWrt/procd,
-контейнеры без обоих), и неверная догадка, мутирующая `/etc`, хуже точной
-распечатки. У read-only нет полусостояний: рецепт, не применяемый частично,
-не оставит хост между двумя конфигурациями.
+**Principle: on linux `--service` ONLY PRINTS.** Everything that changes the disk —
+the unit/init script, `daemon.json`, removing the state — is done by the operator. launchd
+is one vendor with one API; linux is a zoo (systemd, OpenWrt/procd,
+containers with neither), and a wrong guess that mutates `/etc` is worse than an exact
+printout. Read-only has no half-states: a recipe that is not applied partially
+will not leave the host between two configurations.
 
-- **Детект init:** `/proc/1/comm` — главный судья (кто реально рулит машиной,
-  а не что лежит на диске); фолбэки — `/etc/openwrt_release` и
-  `/run/systemd/system` (та же проверка, что в `sd_booted()`; `/run` — tmpfs,
-  chroot не подделает). Пути вынесены в переменные — тесты подменяют корень.
-- **install/print** печатают: ссылку на нужный раздел
-  [docs-lx/lxd-daemon.md](../../../docs-lx/lxd-daemon.md) (якорь по
-  обнаруженному init), явное «NOTHING was installed», затем шаги — дом демона
-  + `daemon.json`, unit/init-скрипт, команды включения, шаг сопряжения.
-  `print` идентичен install по построению.
-- **Секрет на экран не попадает никогда:** в рецепте стоит
-  `$(head -c 32 /dev/urandom | xxd -p -c 64)` — генерится при выполнении, не
-  оседает ни в скроллбеке, ни в логе ssh-сессии.
-- **uninstall** печатает шаги снятия; `--purge` печатает `rm -rf`, а НЕ
-  удаляет: в state лежат реестр клиентов и серверный ключ.
-- **Дефолтные дома:** procd — `/etc/sing-box-lxd/state` (на OpenWrt `/var` —
-  tmpfs, `/etc` — персистентный overlay), systemd — `/var/lib/…`, user-scope —
-  XDG `~/.local/state/…`. Для procd рецепт дополнительно предупреждает про
-  износ NAND без extroot и про `/etc/sysupgrade.conf`.
-- В общей ветке install (`cmd/sing-box`) появился гейт
-  `lxd.ServiceInstallIsAdvisory`: где установщик только печатает, там нельзя
-  ни материализовать daemon.json, ни минтить инвайт (демон ещё не запущен).
+- **Init detection:** `/proc/1/comm` is the main judge (who actually runs the machine,
+  not what lies on disk); fallbacks are `/etc/openwrt_release` and
+  `/run/systemd/system` (the same check as in `sd_booted()`; `/run` is tmpfs,
+  a chroot cannot fake it). The paths are factored into variables — tests substitute the root.
+- **install/print** print: a link to the right section of
+  [docs-lx/lxd-daemon.md](../../../docs-lx/lxd-daemon.md) (the anchor by the
+  detected init), an explicit "NOTHING was installed", then the steps — the daemon's home
+  + `daemon.json`, the unit/init script, the enable commands, the pairing step.
+  `print` is identical to install by construction.
+- **The secret never reaches the screen:** the recipe contains
+  `$(head -c 32 /dev/urandom | xxd -p -c 64)` — generated at execution, it does not
+  settle in the scrollback or in the ssh session log.
+- **uninstall** prints the removal steps; `--purge` prints `rm -rf` and does NOT
+  delete: the state holds the client registry and the server key.
+- **Default homes:** procd — `/etc/sing-box-lxd/state` (on OpenWrt `/var` is
+  tmpfs, `/etc` is a persistent overlay), systemd — `/var/lib/…`, user scope —
+  XDG `~/.local/state/…`. For procd the recipe additionally warns about
+  NAND wear without extroot and about `/etc/sysupgrade.conf`.
+- In the shared install branch (`cmd/sing-box`) a gate appeared,
+  `lxd.ServiceInstallIsAdvisory`: where the installer only prints, it must not
+  materialize daemon.json or mint an invitation (the daemon is not running yet).
 
-### Потолок дескрипторов службы на linux
+### The service's descriptor ceiling on linux
 
-Служба работает с потолком **1 000 000** открытых дескрипторов
-(`serviceNofile`). Число взято из апстримного `release/config/openwrt.init`;
-этот файл и апстримные systemd-юниты в наших релизах не участвуют, рецепт
-службы lxd написан отдельно.
+The service runs with a ceiling of **1 000 000** open descriptors
+(`serviceNofile`). The number is taken from the upstream `release/config/openwrt.init`;
+that file and the upstream systemd units are not part of our releases, the lxd service
+recipe is written separately.
 
-- **Рецепты.** procd: `procd_set_param limits nofile="1000000 1000000"`;
-  systemd, системный и пользовательский юнит: `LimitNOFILE=1000000`.
-- **Демон при старте** (`raiseServiceNofile`, только linux, до первого сокета
-  ядра). Лимит уже не ниже цели — ничего не делает. Иначе поднимает жёсткий и
-  мягкий лимит до цели, но не выше `fs.nr_open`. Нет прав на жёсткий лимит
-  (пользовательская служба) — поднимает мягкий до жёсткого и пишет warn с
-  тем, что осталось. Успешный подъём — одна info-строка
+- **Recipes.** procd: `procd_set_param limits nofile="1000000 1000000"`;
+  systemd, system and user unit: `LimitNOFILE=1000000`.
+- **The daemon at start** (`raiseServiceNofile`, linux only, before the first core socket).
+  If the limit is already not below the target, it does nothing. Otherwise it raises the hard and
+  soft limits to the target, but not above `fs.nr_open`. No rights over the hard limit
+  (a user service) — it raises the soft limit to the hard one and writes a warn with
+  what remained. A successful raise is one info line
   `lxd: open files limit raised from … to …`.
-- **Зачем оба.** На linux рецепт применяют руками один раз, обновление бинаря
-  init-скрипт не трогает. Подъём в демоне доходит до уже установленных служб
-  с обновлением ядра; строка в рецепте делает потолок видимым в конфигурации
-  службы.
-- **Что не взято из апстримных файлов запуска** (сверено 2026-12-01):
-  `limits core="unlimited"` (дампы памяти на флеш роутера), перезапуск по
-  изменению файла конфига и `ExecReload` по `SIGHUP` (конфиг lxd приходит
-  через демон), `User=` с набором capabilities (демон работает от root),
-  `Restart=on-failure` с `RestartSec=10s` (у нас `always` и 2 с). В апстримном
-  openrc-скрипте лимитов нет; рецепта openrc у нас нет.
-- **Проверка.** `TestRaiseNofile` — таблица случаев на подставных вызовах
-  (root с системным лимитом, уже поднятый, `nr_open` ниже цели, служба без
-  прав); `TestRaiseNofileOnHost` — на настоящем ядре лимит не падает и
-  совпадает с отчётом; `TestProcdRecipeContents`, `TestSystemdRecipeContents`
-  — строки в рецептах. Тесты linux-only: идут в `lx-ci`, на Mac не
-  запускаются. На роутере не проверено.
-- Причина и отвергнутое — [HISTORY.md](HISTORY.md).
+- **Why both.** On linux the recipe is applied by hand once, and a binary update does not touch
+  the init script. The raise in the daemon reaches already installed services
+  with a core update; the line in the recipe makes the ceiling visible in the service
+  configuration.
+- **What was not taken from the upstream launch files** (checked 2026-12-01):
+  `limits core="unlimited"` (memory dumps onto the router's flash), restart on
+  a config file change and `ExecReload` on `SIGHUP` (the lxd config arrives
+  through the daemon), `User=` with a set of capabilities (the daemon runs as root),
+  `Restart=on-failure` with `RestartSec=10s` (ours is `always` and 2 s). The upstream
+  openrc script has no limits; we have no openrc recipe.
+- **Verification.** `TestRaiseNofile` — a table of cases on fake calls
+  (root with the system limit, already raised, `nr_open` below the target, a service without
+  rights); `TestRaiseNofileOnHost` — on a real kernel the limit does not drop and
+  matches the report; `TestProcdRecipeContents`, `TestSystemdRecipeContents`
+  — the lines in the recipes. The tests are linux-only: they run in `lx-ci`, they are not
+  run on the Mac. Not verified on a router.
+- The reason and what was rejected — [HISTORY.md](HISTORY.md).
 
-### Отложено (план, не реализовано)
+### Deferred (plan, not implemented)
 
-- Ротация секрета с консоли (`lxd secret rotate`) и серверной пары
-  (`lxd identity rotate` — инвалидирует пины всех клиентов, печатает свежее
-  приглашение).
-- Дебаг-дампы по запросу в `<state-dir>/debug/` (goroutine dump, pprof .pb —
-  как в Android-приложении).
-- Audit-лог админ-доступа (`<state-dir>/logs/admin_access.log`: время,
-  клиент/loopback, маршрут, результат).
+- Secret rotation from the console (`lxd secret rotate`) and of the server pair
+  (`lxd identity rotate` — invalidates the pins of all clients, prints a fresh
+  invitation).
+- Debug dumps on request into `<state-dir>/debug/` (goroutine dump, pprof .pb —
+  as in the Android app).
+- An audit log of admin access (`<state-dir>/logs/admin_access.log`: time,
+  client/loopback, route, result).

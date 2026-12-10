@@ -1,111 +1,113 @@
 # SPEC: 039 — REPORT_ARCHIVE_ROTATION
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — баг апстрима, чиним у себя |
-| Статус | C (complete) |
-| Ветка | `lx` |
-| Связанные | [[SPECS/TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT]] (OOM-репорты как инструмент разбора) |
+| Type | B (bug) — an upstream bug, fixed on our side |
+| Status | C (complete) |
+| Branch | `lx` |
+| Related | [[SPECS/TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT]] (OOM reports as an analysis tool) |
 
-Архивы отчётов апстрима — `files/oom_reports` и `files/crash_reports` — растут
-**без ограничения**: каждое событие создаёт новую папку, старые не удаляются никогда.
-Один повторяющийся сбой съедает диск пользователя пачками по ~750 КБ.
+The upstream report archives — `files/oom_reports` and `files/crash_reports` — grow
+**without limit**: every event creates a new folder, old ones are never deleted.
+A single recurring failure eats the user's disk in batches of ~750 KB.
 
-Замер на устройстве (OPPO CPH2411, 2026-07-27):
+A measurement on a device (OPPO CPH2411, 2026-07-27):
 
 ```
-575 отчётов, 427 МБ в files/oom_reports    ← за 19 дней (2026-06-27 .. 07-15)
- 10 отчётов, 2.4 МБ в files/crash_reports
+575 reports, 427 MB in files/oom_reports    ← over 19 days (2026-06-27 .. 07-15)
+ 10 reports, 2.4 MB in files/crash_reports
 ```
 
-Пик — 94 отчёта за один день (06 июля). Ни один не был удалён.
+The peak is 94 reports in a single day (6 July). Not one was deleted.
 
-Фикс: перед записью нового отчёта архив подрезается до последних `N` папок и `M` МБ.
-Отгружен в `v1.14.0-lx.17-rc.2`.
+The fix: before a new report is written, the archive is trimmed to the last `N` folders and `M` MB.
+Shipped in `v1.14.0-lx.17-rc.2`.
 
-## 1. Причина
+## 1. Cause
 
-`WriteReport` (OOM) и `archiveCrashReport` (crash) устроены одинаково: создать каталог,
-получить свободное имя через `nextAvailableReportPath`, записать. Шага удаления старого
-нет ни в одном из двух путей.
+`WriteReport` (OOM) and `archiveCrashReport` (crash) are built the same way: create a directory,
+get a free name through `nextAvailableReportPath`, write. There is no step to delete the old ones
+in either path.
 
-Отчёт тяжёлый: OOM-снапшот несёт два pprof-профиля (`heap.pb`, `allocs.pb` — по ~580 КБ),
-`goroutine.pb`, `block.pb`, `go.log` и копию конфига (~105 КБ). Отсюда цена роста: сотни
-МБ за считанные недели при регулярном сбое.
+A report is heavy: an OOM snapshot carries two pprof profiles (`heap.pb`, `allocs.pb` — ~580 KB each),
+`goroutine.pb`, `block.pb`, `go.log` and a copy of the config (~105 KB). Hence the cost of growth: hundreds
+of MB within weeks on a regular failure.
 
-Апстрим предоставляет экспорт отчётов наружу (`CreateZipArchive`, age-шифрование), но
-удаление отдаёт на откуп клиенту, а клиент чистит только то, что выгрузил. Всё, что не
-выгружено, лежит вечно.
+Upstream provides an export of reports outward (`CreateZipArchive`, age encryption), but
+leaves deletion to the client, and the client cleans only what it exported. Everything not
+exported lies there forever.
 
-## 2. Фикс
+## 2. The fix
 
-`pruneReports(dir, keepCount, keepBytes)` в `experimental/libbox/report.go` — общем файле
-обоих путей, поэтому одна функция закрывает и OOM, и crash. Вызов вставлен **перед**
-`nextAvailableReportPath` в оба места.
+`pruneReports(dir, keepCount, keepBytes)` in `experimental/libbox/report.go` — the shared file
+of both paths, so one function covers both OOM and crash. The call is inserted **before**
+`nextAvailableReportPath` in both places.
 
-Лимиты (константы там же):
+The limits (constants in the same place):
 
-| Лимит | Значение | Смысл |
+| Limit | Value | Meaning |
 |---|---|---|
-| `maxReportCount` | 32 | обычно срабатывает первым: 32 × ~750 КБ ≈ 24 МБ |
-| `maxReportBytes` | 64 МБ | страховка от нескольких аномально жирных отчётов |
+| `maxReportCount` | 32 | usually fires first: 32 × ~750 KB ≈ 24 MB |
+| `maxReportBytes` | 64 MB | insurance against several abnormally fat reports |
 
-Действуют оба; удаление идёт, пока не выполнены сразу оба условия. Подрезка до
-`keepCount-1`, чтобы после записи нового отчёта в архиве было ровно `keepCount`,
-а не `keepCount+1` каждый раз.
+Both apply; deletion goes on until both conditions are met at once. The trim is to
+`keepCount-1`, so that after the new report is written the archive holds exactly `keepCount`,
+not `keepCount+1` every time.
 
-### Порядок удаления — по mtime, НЕ по имени
+### Deletion order — by mtime, NOT by name
 
-Имена отчётов выглядят сортируемыми (`2006-01-02T15-04-05`), но при коллизии
-`nextAvailableReportPath` добавляет суффикс `-1..-1000`, и лексикографический порядок
-ломается: `…-05-2` сортируется **после** `…-05-10`. Сортировка по имени удаляла бы не те
-папки. Поэтому порядок — по времени модификации; папки с нечитаемым mtime считаются
-самыми старыми и удаляются первыми.
+The report names look sortable (`2006-01-02T15-04-05`), but on a collision
+`nextAvailableReportPath` adds a suffix `-1..-1000`, and lexicographic order
+breaks: `…-05-2` sorts **after** `…-05-10`. Sorting by name would delete the wrong
+folders. So the order is by modification time; folders with an unreadable mtime are treated as
+the oldest and are deleted first.
 
 ### Best-effort
 
-Ротация работает на пути записи краша/OOM, то есть в уже деградировавшем процессе.
-Любая ошибка (нечитаемый каталог, отказ удаления) — пропуск, а не возврат ошибки:
-потерять один отчёт лучше, чем потерять тот отчёт, ради которого всё писалось.
-Отсутствующий каталог — no-op: подрезка вызывается и до первой записи.
+The rotation runs on the crash/OOM write path, that is, in an already degraded process.
+Any error (an unreadable directory, a deletion refusal) is skipped, not returned:
+losing one report is better than losing the report the whole write was done for.
+A missing directory is a no-op: the trim is called before the first write too.
 
-Файлы, не являющиеся каталогами, не трогаются и в бюджет не считаются — в каталоге
-отчётов может лежать посторонний файл.
+Files that are not directories are not touched and do not count toward the budget — a foreign
+file can sit in the reports directory.
 
-## 3. Зона касания upstream
+## 3. Upstream touch zone
 
-Все три файла — **чистый upstream** (`98b2ecd7`, `4bccd6fa`, `53e87a7e`; наших коммитов
-в них не было). Поэтому вставки помечены `// lx:begin report-rotation` / `// lx:end`:
+All three files are **pure upstream** (`98b2ecd7`, `4bccd6fa`, `53e87a7e`; there were no commits of ours
+in them). So the insertions are marked `// lx:begin report-rotation` / `// lx:end`:
 
-| Файл | Вставка |
+| File | Insertion |
 |---|---|
-| `experimental/libbox/report.go` | `pruneReports` + `reportDirSize` + константы лимитов |
-| `experimental/libbox/oom_report.go` | одна строка вызова в `WriteReport` |
-| `experimental/libbox/log.go` | одна строка вызова в `archiveCrashReport` |
+| `experimental/libbox/report.go` | `pruneReports` + `reportDirSize` + the limit constants |
+| `experimental/libbox/oom_report.go` | one call line in `WriteReport` |
+| `experimental/libbox/log.go` | one call line in `archiveCrashReport` |
 
-Логика записи отчёта, формат, имена и экспорт наружу не изменены — добавлено только
-удаление старого.
+The report-writing logic, the format, the names and the export outward are unchanged — only
+deletion of old ones was added.
 
-**Условие снятия:** апстрим введёт свою ротацию архивов отчётов (любой из двух). Тогда
-наш вызов и функция удаляются, лимиты берутся апстримные. До тех пор фикс держим —
-см. реестр в [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md).
+**Removal condition:** upstream introduces its own rotation of the report archives (either one). Then
+our call and the function are deleted, and the limits are taken from upstream. Until then we keep the fix —
+see the register in [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md).
 
-## 4. Критерии приёмки
+## 4. Acceptance criteria
 
-- [x] Ротация вызывается на обоих путях — OOM и crash.
-- [x] Оба лимита независимы: превышение любого удаляет старые отчёты.
-- [x] Порядок удаления — по mtime; регрессионный тест ловит сортировку по имени
-      на суффиксных именах (`…-05-2` новее `…-05-10`).
-- [x] Посторонние файлы в каталоге не удаляются и не учитываются в бюджете.
-- [x] Отсутствующий каталог — no-op, каталог не создаётся.
-- [x] `go build ./...` и `-tags with_lx_command`, `gofmt -l` — зелёные.
-- [x] Полевая проверка: после выпуска убедиться, что архив на устройстве держится
-      в пределах лимита (сейчас там 575 отчётов, накопленных до фикса) — не проводилась; в поле с `v1.14.0-lx.17-rc.2` без жалоб, снята владельцем 2026-09-24
+- [x] The rotation is called on both paths — OOM and crash.
+- [x] The two limits are independent: exceeding either deletes old reports.
+- [x] The deletion order is by mtime; a regression test catches sorting by name
+      on suffixed names (`…-05-2` is newer than `…-05-10`).
+- [x] Foreign files in the directory are not deleted and not counted in the budget.
+- [x] A missing directory is a no-op, the directory is not created.
+- [x] `go build ./...` and `-tags with_lx_command`, `gofmt -l` — green.
+- [x] Field check: after release, make sure the archive on the device stays
+      within the limit (right now it has 575 reports accumulated before the fix) — not run; in the field with `v1.14.0-lx.17-rc.2` without complaints, dropped by the owner 2026-09-24
 
-## 5. Остаток
+## 5. What remains
 
-**Накопленные 427 МБ фикс не удаляет сам** — подрезка срабатывает только при записи
-следующего отчёта, а OOM-события на устройстве прекратились 15 июля. Существующий архив
-либо уберётся при первом же новом отчёте, либо его нужно вычистить вручную/из клиента.
+**The fix does not delete the accumulated 427 MB by itself** — the trim fires only when the next
+report is written, and the OOM events on the device stopped on 15 July. The existing archive
+will either be cleaned at the very first new report, or it has to be cleaned manually/from the client.

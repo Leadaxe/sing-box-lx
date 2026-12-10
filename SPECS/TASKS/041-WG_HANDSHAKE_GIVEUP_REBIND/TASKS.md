@@ -1,30 +1,32 @@
 # TASKS — 041-WG_HANDSHAKE_GIVEUP_REBIND
 
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
+
 ## v1 (give-up rebind, rc.4)
 
-- [x] submodule: состояние `giveUpRebind` + `SetGiveUpRebind` + `handleHandshakeGiveUp` (device.go)
-- [x] submodule: вызов хука в give-up ветке `expiredRetransmitHandshake` (timers.go)
-- [x] submodule: тесты `lx_giveup_selfheal_test.go` (harness + red/green) и `lx_giveup_rebind_test.go` (fresh/pinned порт; дебаунс; disable = апстрим-паритет)
-- [x] core: `SetGiveUpRebind(true, ListenPort==0)` в `transport/wireguard/endpoint.go`
-- [x] red-прогон поведенческого теста на базе (submodule `d892107`, fix отстэшен): timeout 20 с — RED
-- [x] тесты: `go test ./device/` (submodule) зелёный; `go test -tags with_gvisor,with_awg ./transport/wireguard/ ./protocol/wireguard/` зелёные
-- [x] `gofmt -l` чист, `go vet` зелёный, полная сборка с lx-тегами зелёная
-- [x] доки: Roadmap (SPECS/README) + реестр HOTFIXES (FEATURE.md, запись 041 с условием снятия)
-- [x] UPHOLD-проход (свежий судья, 5/5, предано 0, check-uphold OK), статус C
-- [x] field-подтверждение v1: живые `BindUpdate` в дампе `lxbox-dump-2026-08-01T18-49-34` (5/5 девайсов пересозданы, входящие идут) — но окно 0–90 с осталось жалобой → v2
+- [x] submodule: the `giveUpRebind` state + `SetGiveUpRebind` + `handleHandshakeGiveUp` (device.go)
+- [x] submodule: the hook call in the give-up branch of `expiredRetransmitHandshake` (timers.go)
+- [x] submodule: tests `lx_giveup_selfheal_test.go` (harness + red/green) and `lx_giveup_rebind_test.go` (fresh/pinned port; debounce; disable = upstream parity)
+- [x] core: `SetGiveUpRebind(true, ListenPort==0)` in `transport/wireguard/endpoint.go`
+- [x] red run of the behaviour test on the base (submodule `d892107`, the fix stashed): timeout 20 s — RED
+- [x] tests: `go test ./device/` (submodule) green; `go test -tags with_gvisor,with_awg ./transport/wireguard/ ./protocol/wireguard/` green
+- [x] `gofmt -l` clean, `go vet` green, the full build with lx tags green
+- [x] docs: Roadmap (SPECS/README) + HOTFIXES register (FEATURE.md, row 041 with a removal condition)
+- [x] UPHOLD pass (a fresh judge, 5/5, betrayed 0, check-uphold OK), status C
+- [x] field confirmation of v1: live `BindUpdate` in the dump `lxbox-dump-2026-08-01T18-49-34` (5/5 devices recreated, inbound flows) — but the 0–90 s window remained a complaint → v2
 
-## v2 (досрочный rebind + wake-нудж)
+## v2 (early rebind + wake nudge)
 
-- [x] submodule: механизм вынесен в `device/lx_giveup_rebind.go` (`selfHealRebind` с триггер-меткой в логе, `sessionProvablyDead`, `maybeEarlyGiveUpRebind`, публичный `RebindIfSessionStale`)
-- [x] submodule: lx-блок early-триггера в retry-ветке `expiredRetransmitHandshake` (timers.go)
-- [x] red-прогон `TestEarlyRebindSelfHeal` на v1-базе (f007282, до правок): timeout 20 с — RED; GREEN после фикса
-- [x] submodule: юниты `lx_stale_rebind_test.go` — нудж stale/healthy/expired/down/pinned, общий дебаунс (скользящее окно), порог ≥3 попыток, fresh-сессия = апстрим-паритет, гонки нуджа с Close/Down-Up под `-race`
-- [x] core: проброс `RebindIfSessionStale` в `transport/wireguard/endpoint.go` (nil-safe)
-- [x] core: `adapter.StaleRebindable` + `protocol/wireguard/endpoint_rebind_lx.go` (`RebindStale` с гейтами сна) + тесты гейтов на харнесе SPEC 020
-- [x] libbox: `CommandServer.RebindStaleEndpoints()` (`command_server_rebind_lx.go`, зеркало `ResetNetwork`, горутина — не блокирует вызывающего)
-- [x] тесты: полный `go test ./device/` (submodule) + `go test -tags with_gvisor,with_awg ./transport/wireguard/ ./protocol/wireguard/ -race` зелёные
-- [x] `gofmt -l` чист по lx-файлам, `go vet` зелёный (warning в `debug.go` — апстримный, был до правок), полная сборка `-tags with_gvisor,with_awg,with_lx_command,with_lx_idle_suspend ./...` зелёная (go1.25.5 darwin)
-- [x] доки: SPEC чекбоксы, PLAN v2, IMPLEMENTATION_REPORT v2; changelog-долг на релиз
-- [x] UPHOLD-проход v2 (свежий судья, 6/6 с уликой, предано 0, 6 кандидатов опровергнуты, check-uphold OK), статус C
-- [x] коммит ядра + submodule (768398e12 + 1255464; push сабмодуля ДО суперпроекта)
-- [x] field-подтверждение нуджа на стенде жалобы (CPH2411: сон → разблокировка → пинг в первые секунды зелёный) — не проводилось; в поле с `v1.14.0-lx.17-rc.4` без жалоб, снято владельцем 2026-09-24
+- [x] submodule: the mechanism moved to `device/lx_giveup_rebind.go` (`selfHealRebind` with a trigger label in the log, `sessionProvablyDead`, `maybeEarlyGiveUpRebind`, the public `RebindIfSessionStale`)
+- [x] submodule: the lx block of the early trigger in the retry branch of `expiredRetransmitHandshake` (timers.go)
+- [x] red run of `TestEarlyRebindSelfHeal` on the v1 base (f007282, before the edits): timeout 20 s — RED; GREEN after the fix
+- [x] submodule: units `lx_stale_rebind_test.go` — nudge stale/healthy/expired/down/pinned, shared debounce (a sliding window), threshold ≥3 attempts, fresh session = upstream parity, nudge races with Close/Down-Up under `-race`
+- [x] core: forwarding of `RebindIfSessionStale` in `transport/wireguard/endpoint.go` (nil-safe)
+- [x] core: `adapter.StaleRebindable` + `protocol/wireguard/endpoint_rebind_lx.go` (`RebindStale` with sleep gates) + gate tests on the SPEC 020 harness
+- [x] libbox: `CommandServer.RebindStaleEndpoints()` (`command_server_rebind_lx.go`, a mirror of `ResetNetwork`, a goroutine — does not block the caller)
+- [x] tests: the full `go test ./device/` (submodule) + `go test -tags with_gvisor,with_awg ./transport/wireguard/ ./protocol/wireguard/ -race` green
+- [x] `gofmt -l` clean on the lx files, `go vet` green (the warning in `debug.go` is upstream, it was there before the edits), the full build `-tags with_gvisor,with_awg,with_lx_command,with_lx_idle_suspend ./...` green (go1.25.5 darwin)
+- [x] docs: SPEC checkboxes, PLAN v2, IMPLEMENTATION_REPORT v2; changelog debt for the release
+- [x] UPHOLD pass v2 (a fresh judge, 6/6 with evidence, betrayed 0, 6 candidates refuted, check-uphold OK), status C
+- [x] commit of the core + submodule (768398e12 + 1255464; push the submodule BEFORE the superproject)
+- [x] field confirmation of the nudge on the complaint stand (CPH2411: sleep → unlock → ping green in the first seconds) — not performed; in the field with `v1.14.0-lx.17-rc.4` without complaints, lifted by the owner 2026-09-24

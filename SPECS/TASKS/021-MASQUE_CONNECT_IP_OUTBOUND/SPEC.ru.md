@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) — клиентский outbound CONNECT-IP |
-| Статус | C (complete) — h3/h2 работают на живом Cloudflare WARP (device-verified 2026-07-02, `warp=on` на обоих); все три lifecycle-режима device-verified. **Ф4 сделана 2026-08-12** (h2-TLS на общий `common/tls` + `fragment`/`record_fragment`), проверена на живом WARP через сломанное detour-плечо — см. [TEST_PLAN.md](TEST_PLAN.ru.md) §Ф4. Авто-включение фрагментации при detour — [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) |
+| Статус | C (complete) — h3/h2 работают на живом Cloudflare WARP (device-verified 2026-07-02, `warp=on` на обоих); все три lifecycle-режима device-verified. **Ф4 сделана 2026-08-12** (h2-TLS на общий `common/tls` + `fragment`/`record_fragment`), проверена на живом WARP через сломанное detour-плечо — см. [TEST_PLAN.md](TEST_PLAN.ru.md) §Ф4. Авто-включение фрагментации при detour — [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) |
 | Ветка | `lx-spec021-masque` |
 | Тег типа | `masque` (`C.TypeMASQUE`) |
 | Build-tag | `with_quic` + `with_gvisor` (userspace-стек) |
@@ -125,7 +125,7 @@
 
 > Имена и семантика — как в `OutboundTLSOptions` (общий TLS-слой), чтобы masque не заводил
 > собственный диалект. Дефолт `false`; автоматическое включение под `detour` — предмет
-> [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md), общий для всех TLS-outbound'ов.
+> [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md), общий для всех TLS-outbound'ов.
 
 **Валидация fail-fast при старте:**
 - `profile == cloudflare`: `private_key`, `public_key` обязательны и парсятся (иначе ошибка конфига).
@@ -545,7 +545,7 @@ ICMP-ответа (`restoreHopCount`).
 > общая для всех TLS-over-TCP outbound'ов, а не masque-специфичная: `VLESS detour VLESS` падает
 > так же. У остальных протоколов механизм уже есть (`fragment`/`record_fragment` в
 > `OutboundTLSOptions`) — вопрос только в дефолте, и менять его надо единообразно, в общем слое.
-> Вынесено в [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md).
+> Вынесено в [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md).
 > Задача 021 закрывает лишь то, что masque **вообще не имел** этих полей.
 
 ---

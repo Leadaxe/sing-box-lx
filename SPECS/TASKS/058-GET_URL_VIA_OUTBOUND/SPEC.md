@@ -1,38 +1,40 @@
-# SPEC 058 — GetURLViaOutbound: HTTP-пробник узла с возвратом тела ответа
+# SPEC 058 — GetURLViaOutbound: an HTTP node probe that returns the response body
 
-**Фича:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — расширение libbox command-протокола (CONSTITUTION §3.6) |
-| Статус | D (done) — код + тесты + сборки; отгружено в `v1.14.0-lx.25-rc.1`; полевой проверки не было, в поле без жалоб, закрыта владельцем 2026-09-24. Дополнение 2026-11-29 — заголовки ответа и цепочка редиректов (§2.4), решение владельца; в `lx`, живая проверка через WARP пройдена, отгружено в `v1.14.4-lx.39` |
-| Ветка | `lx` |
-| Связанные | [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] (`URLTestOutbound` — донор резолва тега и модели отмены) · [[SPECS/TASKS/037-RUNNING_CONFIG_RPC]] (образец объекта-возврата) · [[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]] (форма возврата libbox) |
+| Type | F (feature) — an extension of the libbox command protocol (CONSTITUTION §3.6) |
+| Status | D (done) — code + tests + builds; shipped in `v1.14.0-lx.25-rc.1`; there was no field check, in the field without complaints, closed by the owner 2026-09-24. Addition 2026-11-29 — response headers and the redirect chain (§2.4), the owner's decision; in `lx`, live check through WARP passed, shipped in `v1.14.4-lx.39` |
+| Branch | `lx` |
+| Related | [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] (`URLTestOutbound` — the donor of tag resolution and the cancellation model) · [[SPECS/TASKS/037-RUNNING_CONFIG_RPC]] (a model of the return object) · [[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]] (the shape of the libbox return) |
 
-## 1. Проблема
+## 1. Problem
 
-Вся диагностика узла сегодня — одно число. `URLTestOutbound` отвечает
-«жив, N мс», но реальные жалобы — следующего класса: «пинг есть, а сайты
-не открываются», «узел работает, но сервисы считают меня другой страной»,
-«WARP подключён, а `warp=off`». Это вопросы про **содержимое** ответа
-(exit-IP, гео, заголовки), и из клиента (CC) на них ответить нечем:
+All node diagnostics today is one number. `URLTestOutbound` answers
+"alive, N ms", but real complaints are of the next class: "ping is fine, but sites
+do not open", "the node works, but services think I am in another country",
+"WARP is connected, but `warp=off`". These are questions about the **content** of the response
+(exit IP, geo, headers), and the client (CC) has nothing to answer them with:
 
-- `URLTestOutbound` тело выбрасывает — возвращает только delay/error.
-- `libbox.NewHTTPClient()` ходит **мимо ядра** (голый `net.Dialer`,
-  максимум socks-обход) — узел по тегу им не проверить.
-- Снаружи проверка конкретного узла выражается только временным
-  переключением активного selector'а на него — ломает живые соединения
-  пользователя и гоняется при возврате. Диагностика, меняющая состояние
-  системы, — плохая диагностика.
+- `URLTestOutbound` throws the body away — it returns only delay/error.
+- `libbox.NewHTTPClient()` goes **past the core** (a bare `net.Dialer`,
+  at most a socks bypass) — it cannot check a node by tag.
+- From outside, checking a specific node can only be expressed by temporarily
+  switching the active selector to it — this breaks the user's live connections
+  and races on the way back. Diagnostics that change the state of the
+  system are bad diagnostics.
 
-У апстрима такого вызова нет, потому что нет сценария «per-node
-диагностика из хост-приложения»: официальный GUI показывает только
-задержки. У нас сценарий есть — значит, шов наш.
+Upstream has no such call, because there is no scenario "per-node
+diagnostics from a host application": the official GUI shows only
+latencies. We have the scenario — so the seam is ours.
 
-## 2. Контракт
+## 2. Contract
 
-Синхронный **unary** RPC — один вызов, один ответ, без стрима.
-Отмена — закрытием вызова (модель `URLTestOutbound`).
+A synchronous **unary** RPC — one call, one response, no stream.
+Cancellation is by closing the call (the `URLTestOutbound` model).
 
 ```proto
 // lx:begin lx_command
@@ -43,226 +45,226 @@ message HttpHeaderPair {
   string value = 2;
 }
 message GetURLViaOutboundRequest {
-  string outboundTag = 1;              // outbound ИЛИ endpoint (WG/AWG/…)
-  string link = 2;                     // полный URL, http/https
-  uint32 timeout = 3;                  // мс; 0 → ограничен только ctx вызова
-  uint32 maxBytes = 4;                 // 0 → дефолт 256 KiB; клампится к потолку 1 MiB
-  repeated HttpHeaderPair headers = 5; // опционально; пустой список = без заголовков
+  string outboundTag = 1;              // outbound OR endpoint (WG/AWG/…)
+  string link = 2;                     // full URL, http/https
+  uint32 timeout = 3;                  // ms; 0 → limited only by the call ctx
+  uint32 maxBytes = 4;                 // 0 → default 256 KiB; clamped to the 1 MiB ceiling
+  repeated HttpHeaderPair headers = 5; // optional; an empty list = no headers
 }
 message GetURLViaOutboundResponse {
   uint32 httpStatus = 1;   // 0 ⇔ error != ""
-  bytes body = 2;          // обрезано по maxBytes
-  bool truncated = 3;      // тело было длиннее лимита
-  string contentType = 4;  // Content-Type ответа as-is
-  string remoteAddr = 5;   // адрес соединения изнутри туннеля (см. §2.2)
-  uint32 elapsedMs = 6;    // от начала dial до конца чтения тела
-  string error = 7;        // Variant B, см. ниже
-  repeated HttpHeaderPair responseHeaders = 8; // заголовки ответа, §2.4
-  bool headersTruncated = 9;                   // часть заголовков отброшена по лимиту
-  repeated GetURLRedirect redirects = 10;      // пройденные редиректы по порядку, §2.4
+  bytes body = 2;          // truncated by maxBytes
+  bool truncated = 3;      // the body was longer than the limit
+  string contentType = 4;  // the response Content-Type as-is
+  string remoteAddr = 5;   // the connection address from inside the tunnel (see §2.2)
+  uint32 elapsedMs = 6;    // from the start of dial to the end of body reading
+  string error = 7;        // Variant B, see below
+  repeated HttpHeaderPair responseHeaders = 8; // response headers, §2.4
+  bool headersTruncated = 9;                   // some headers were dropped by the limit
+  repeated GetURLRedirect redirects = 10;      // redirects passed, in order, §2.4
 }
 message GetURLRedirect {
-  string link = 1;                             // какой адрес запросили на этом шаге
+  string link = 1;                             // which address was requested at this step
   uint32 httpStatus = 2;                       // 301/302/307/308…
-  string location = 3;                         // куда отправил
-  string remoteAddr = 4;                       // адрес соединения этого шага
+  string location = 3;                         // where it sent
+  string remoteAddr = 4;                       // the connection address of this step
   repeated HttpHeaderPair responseHeaders = 5;
 }
 // lx:end lx_command
 ```
 
-### 2.1 Модель ошибок — Variant B (как `URLTestOutbound`)
+### 2.1 Error model — Variant B (like `URLTestOutbound`)
 
-Каждый прикладной исход — в payload, не в transport-ошибке gRPC;
-handler всегда возвращает `(resp, nil)`. Источник правды — поле `error`:
+Every application outcome goes in the payload, not in a gRPC transport error;
+the handler always returns `(resp, nil)`. The source of truth is the `error` field:
 
-| Исход | Ответ |
+| Outcome | Response |
 |-------|-------|
-| Сервер ответил (любым статусом: 200, 403, 500…) | `error == ""`, `httpStatus`/`body`/… заполнены. **Не-2xx — результат, а не ошибка**: 403 от Cloudflare — говорящие данные |
-| Тег не найден ни в outbound, ни в endpoint | `error = "outbound or endpoint not found: <tag>"` |
-| dial/TLS/таймаут/обрыв чтения | `error = <причина>` |
-| Сервис не STARTED | transport-ошибка (`os.ErrInvalid`) — как у `URLTestOutbound` |
-| Без `with_lx_command` | `Unimplemented` (stub-двойник) |
+| The server answered (with any status: 200, 403, 500…) | `error == ""`, `httpStatus`/`body`/… filled. **A non-2xx is a result, not an error**: a 403 from Cloudflare is telling data |
+| The tag is found in neither outbound nor endpoint | `error = "outbound or endpoint not found: <tag>"` |
+| dial/TLS/timeout/read break | `error = <reason>` |
+| The service is not STARTED | a transport error (`os.ErrInvalid`) — as with `URLTestOutbound` |
+| Without `with_lx_command` | `Unimplemented` (the stub twin) |
 
-### 2.2 Семантика полей
+### 2.2 Field semantics
 
-- **`httpStatus`** — код финального ответа. Редиректы следуются
-  (лимит Go по умолчанию, 10), каждый хоп — через тот же узел;
-  возвращается статус конечной точки.
-- **`body`** — `bytes`, не `string`: тело произвольно и не обязано быть
-  валидным UTF-8 (proto3-`string` этого требует). Обрезка — ровно по
-  клампнутому `maxBytes`, признак — `truncated`, молчаливого усечения нет.
-- **`remoteAddr`** — адрес, с которым фактически установлено соединение
-  **изнутри туннеля** (результат резолва цели через узел). Это НЕ exit-IP
-  узла — exit-IP приносит тело (`cdn-cgi/trace`). Поле отвечает на
-  «куда резолвился домен через этот узел».
-- **`elapsedMs`** — полное время обмена, включая чтение тела; это не
-  замер задержки и **в историю urltest не пишется** (см. §3).
-- **`headers`** запроса: применяются as-is; пара с ключом `Host`
-  переопределяет `Host` запроса (в Go это отдельное поле, не заголовок).
-  `User-Agent` по умолчанию ядро не подменяет; нужен свой — клиент
-  передаёт парой.
+- **`httpStatus`** — the code of the final response. Redirects are followed
+  (the Go default limit, 10), each hop through the same node;
+  the status of the final endpoint is returned.
+- **`body`** — `bytes`, not `string`: the body is arbitrary and need not be
+  valid UTF-8 (a proto3 `string` requires it). Truncation is exactly at the
+  clamped `maxBytes`, the sign is `truncated`, there is no silent cutting.
+- **`remoteAddr`** — the address the connection was actually established with
+  **from inside the tunnel** (the result of resolving the target through the node). It is NOT the exit IP
+  of the node — the exit IP is brought by the body (`cdn-cgi/trace`). The field answers
+  "where did the domain resolve through this node".
+- **`elapsedMs`** — the full exchange time, including reading the body; it is not
+  a latency measurement and **is not written to the urltest history** (see §3).
+- Request **`headers`**: applied as-is; a pair with the key `Host`
+  overrides the request `Host` (in Go it is a separate field, not a header).
+  The core does not replace `User-Agent` by default; if a custom one is needed, the client
+  passes it as a pair.
 
-### 2.3 Форма в libbox (контракт с клиентом)
+### 2.3 The shape in libbox (the contract with the client)
 
 ```go
-type HTTPHeaders struct{ ... }              // минимальный билдер
+type HTTPHeaders struct{ ... }              // a minimal builder
 func NewHTTPHeaders() *HTTPHeaders
 func (h *HTTPHeaders) Add(key string, value string)
 
 func (c *CommandClient) GetURLViaOutbound(
     outboundTag string, link string,
     timeout int32, maxBytes int32,
-    headers *HTTPHeaders,                   // nil = без заголовков
+    headers *HTTPHeaders,                   // nil = no headers
 ) (*GetURLResult, error)
 
-func (r *GetURLResult) Status() int32       // 0 при неудаче обмена
-func (r *GetURLResult) Content() string     // тело; бинарное → лоссиконверсия UTF-8
+func (r *GetURLResult) Status() int32       // 0 if the exchange failed
+func (r *GetURLResult) Content() string     // the body; binary → lossy UTF-8 conversion
 func (r *GetURLResult) Truncated() bool
 func (r *GetURLResult) ContentType() string
 func (r *GetURLResult) RemoteAddr() string
 func (r *GetURLResult) ElapsedMs() int32
 func (r *GetURLResult) Headers() HTTPHeaderIterator  // §2.4
 func (r *GetURLResult) HeadersTruncated() bool
-func (r *GetURLResult) Redirects() GetURLRedirectIterator  // §2.4; у шага —
+func (r *GetURLResult) Redirects() GetURLRedirectIterator  // §2.4; a step has —
                                             // Link, Status, Location, RemoteAddr, Headers
 ```
 
-- **Опциональность `headers`** выражается nullable-объектом — в gomobile
-  нет ни overload'ов, ни variadic; `nil` — легальный вызов. Коллекции
-  кроме `[]byte` мост не умеет, поэтому билдер, не map/slice пар.
-- **Возврат — объект с геттерами**, не голая строка: требование биндинга
-  ([[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]]), та же форма,
-  что `RunningConfig`.
-- `Content()` отдаёт `string`: инструмент рассчитан на текстовые
-  диагностические эндпоинты; бинарное тело через мост доедет с потерями —
-  это граница, а не баг (см. §5).
-- Прикладная неудача (`error != ""` в payload) мапится в Go-`error`
-  вызова — симметрично `URLTestOutboundResult`.
+- **The optionality of `headers`** is expressed by a nullable object — gomobile
+  has neither overloads nor variadics; `nil` is a legal call. The bridge cannot do collections
+  except `[]byte`, hence a builder, not a map/slice of pairs.
+- **The return is an object with getters**, not a bare string: a binding
+  requirement ([[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]]), the same shape
+  as `RunningConfig`.
+- `Content()` returns a `string`: the tool is designed for text
+  diagnostic endpoints; a binary body will arrive through the bridge with losses —
+  this is a boundary, not a bug (see §5).
+- An application failure (`error != ""` in the payload) is mapped to the Go `error`
+  of the call — symmetrically to `URLTestOutboundResult`.
 
-### 2.4 Заголовки ответа
+### 2.4 Response headers
 
-Решения владельца 2026-11-29. Заголовки показывают, кто ответил:
-заглушка провайдера, CDN или сам сайт (`Server`, `Cf-Ray`, `Via`,
-`X-Cache`, `Location`); по статусу и телу это часто не различить.
+The owner's decisions of 2026-11-29. The headers show who answered:
+a provider's stub page, a CDN, or the site itself (`Server`, `Cf-Ray`, `Via`,
+`X-Cache`, `Location`); by status and body this is often indistinguishable.
 
-- **Состав** — все заголовки ответа, на который пришёл `httpStatus`
-  (после редиректов — конечного), парами имя → значение.
-- **Порядок.** Имена — по алфавиту; повторы одного имени (`Set-Cookie`) —
-  отдельными парами в порядке прихода. Порядок прихода разных имён не
-  сохраняется: `net/http` хранит заголовки словарём, а в HTTP/2 исходный
-  порядок не восстановить. Имена — в каноническом виде Go (`Cf-Ray`).
-- **Лимит** — 16 KiB на сумму длин имён и значений, фиксированный, без
-  поля в запросе. Пара, которая не помещается, отбрасывается целиком,
-  а следующие, если влезают, берутся: один огромный
-  `Content-Security-Policy` не прячет `Location` и `Server`; ставится
-  `headersTruncated`. Обрезанных
-  посреди значения нет.
-- **Редиректы — стопкой.** Каждый пройденный редирект — шаг в
-  `redirects` по порядку: запрошенный адрес, статус, `Location`, адрес
-  соединения и заголовки. По заголовкам шага видно, кто редиректил:
-  провайдер, CDN или сайт. Тела промежуточных ответов не отдаются.
-  Лимит 16 KiB — общий на заголовки всей цепочки и конечного ответа;
-  не хватает места — первыми отбрасываются заголовки промежуточных
-  шагов, статус, `Location` и адрес шага остаются всегда.
-- **Форма в libbox** — итератор пар, как атрибуты стадий в тесте
-  соединения. Существующие поля и сигнатура вызова не меняются; старый
-  клиент новое поле не читает.
-- **В лог ядра не пишутся**, как и тело (§4): `Set-Cookie` и прочее
-  уходят только вызывающему.
+- **Composition** — all headers of the response that `httpStatus` came with
+  (after redirects, the final one), as name → value pairs.
+- **Order.** Names are alphabetical; repeats of one name (`Set-Cookie`) are
+  separate pairs in the order of arrival. The arrival order of different names is not
+  preserved: `net/http` stores headers in a map, and in HTTP/2 the original
+  order cannot be recovered. Names are in the Go canonical form (`Cf-Ray`).
+- **Limit** — 16 KiB for the sum of the lengths of names and values, fixed, with no
+  field in the request. A pair that does not fit is dropped whole,
+  and the following ones are taken if they fit: one huge
+  `Content-Security-Policy` does not hide `Location` and `Server`; `headersTruncated`
+  is set. There are no values cut
+  in the middle.
+- **Redirects — as a stack.** Each redirect passed is a step in
+  `redirects` in order: the requested address, the status, `Location`, the connection
+  address and the headers. By the headers of a step one can see who redirected:
+  the provider, a CDN or the site. The bodies of intermediate responses are not returned.
+  The 16 KiB limit is shared by the headers of the whole chain and of the final response;
+  when there is not enough room, the headers of the intermediate
+  steps are dropped first, the status, `Location` and the address of the step always stay.
+- **The shape in libbox** — an iterator of pairs, like the stage attributes in the connection
+  test. The existing fields and the call signature do not change; an old
+  client does not read the new field.
+- **They are not written to the core log**, like the body (§4): `Set-Cookie` and the rest
+  go only to the caller.
 
-Те же правила — у ответа теста соединения ([SPEC 139](../139-CONNECTION_TEST/SPEC.md) §3.1).
+The same rules apply to the connection test response ([SPEC 139](../139-CONNECTION_TEST/SPEC.md) §3.1).
 
-## 3. Механизм
+## 3. Mechanism
 
-- **Handler** — сосед `URLTestOutbound` в build-tag-паре
-  `started_service_command_lx.go` / `_stub.go`. От донора берётся
-  дословно: проверка STARTED, **резолв тега в обоих менеджерах**
-  (outbound → endpoint; endpoint встраивает `adapter.Outbound`, значит
-  `N.Dialer` есть у обоих), модель отмены — тест дочерен per-call ctx
-  gRPC, `timeout > 0` наслаивает дочерний deadline в мс.
-- **HTTP-клиент на вызов**: `http.Transport{DialContext: detour.DialContext}`,
+- **The handler** is the neighbor of `URLTestOutbound` in the build-tag pair
+  `started_service_command_lx.go` / `_stub.go`. From the donor it takes
+  verbatim: the STARTED check, **tag resolution in both managers**
+  (outbound → endpoint; an endpoint embeds `adapter.Outbound`, so
+  both have an `N.Dialer`), the cancellation model — the test is a child of the per-call gRPC ctx,
+  `timeout > 0` layers a child deadline in ms on top.
+- **An HTTP client per call**: `http.Transport{DialContext: detour.DialContext}`,
   `ForceAttemptHTTP2`, `TLSHandshakeTimeout = C.TCPTimeout`,
-  `DisableKeepAlives` — одноразовый, соединение не кешируется, чтобы
-  не держать сокет через узел после ответа.
-- **Корни TLS на Android**: системный пул `crypto/x509` в mobile-процессе
-  пуст — HTTPS обязан работать тем же механизмом certificate-store,
-  которым уже пользуется `libbox.NewHTTPClient` (`C.IsAndroid`-ветка).
-  Store создаётся на вызов и закрывается с ним либо переиспользуется
-  инстансом — решение за PLAN, требование — «https://1.1.1.1/… работает
-  на девайсе без кастомных корней в конфиге».
-- **Чтение тела**: `io.LimitReader(maxBytes+1)`; прочитано больше лимита →
-  усечь до лимита, `truncated = true`. Кламп: `0 → 256 KiB`,
-  запрошенное выше потолка `1 MiB` — прижимается к потолку.
-- **`remoteAddr`** — `httptrace.GotConn → conn.RemoteAddr()`. Conn без адреса (naive: cronet-go отдаёт nil) → поле пустое, без паники ([SPEC 099](../099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.md)).
-- **История urltest НЕ трогается**: фетч — не замер (время включает тело,
-  URL произвольный); писать его в `urlTestHistoryStorage` значило бы
-  портить показания задержек в UI. Это осознанное отличие от донора.
-- Регенерация proto — пиненым тулчейном, идемпотентно.
+  `DisableKeepAlives` — single-use, the connection is not cached so as
+  not to hold a socket through the node after the response.
+- **TLS roots on Android**: the system `crypto/x509` pool in a mobile process
+  is empty — HTTPS must work through the same certificate-store mechanism
+  that `libbox.NewHTTPClient` already uses (the `C.IsAndroid` branch).
+  The store is created per call and closed with it, or reused
+  by the instance — the decision is for the PLAN, the requirement is "https://1.1.1.1/… works
+  on a device without custom roots in the config".
+- **Body reading**: `io.LimitReader(maxBytes+1)`; more read than the limit →
+  cut to the limit, `truncated = true`. Clamp: `0 → 256 KiB`,
+  a request above the `1 MiB` ceiling is pressed to the ceiling.
+- **`remoteAddr`** — `httptrace.GotConn → conn.RemoteAddr()`. A conn without an address (naive: cronet-go returns nil) → the field is empty, no panic ([SPEC 099](../099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.md)).
+- **The urltest history is NOT touched**: a fetch is not a measurement (the time includes the body,
+  the URL is arbitrary); writing it into `urlTestHistoryStorage` would mean
+  spoiling the latency readings in the UI. This is a deliberate difference from the donor.
+- Proto regeneration — with the pinned toolchain, idempotent.
 
-## 4. Безопасность
+## 4. Security
 
-- **SSRF-поверхность.** Вызов позволяет управляющей стороне ходить по
-  произвольным URL через туннели пользователя и читать ответ. Смягчение —
-  контекстом, не кодом: форк client-focused, libbox линкуется в наше же
-  приложение, вызов за `with_lx_command`, канал управления и так владеет
-  ядром целиком (включая полную подмену конфига). GET-only и кламп тела —
-  границы против превращения пробника в универсальный HTTP-клиент.
-- **Тело не логируется.** Ответ идёт только вызывающему; в лог ядра
-  попадает не более чем факт/ошибка обмена — тело может содержать
-  что угодно.
-- **Заголовки ответа не логируются** — по той же причине, что тело (§2.4).
-- **Секретов в запросе нет** сверх того, что клиент сам положил
-  в headers; канал локальный (unix socket / in-process) — новой
-  поверхности утечки нет.
+- **SSRF surface.** The call lets the controlling side go to
+  arbitrary URLs through the user's tunnels and read the response. The mitigation is
+  by context, not by code: the fork is client-focused, libbox is linked into our own
+  application, the call is behind `with_lx_command`, and the control channel already owns
+  the core entirely (including a full config replacement). GET-only and the body clamp are
+  the boundaries against turning the probe into a general-purpose HTTP client.
+- **The body is not logged.** The response goes only to the caller; the core log
+  gets no more than the fact/error of the exchange — the body may contain
+  anything.
+- **Response headers are not logged** — for the same reason as the body (§2.4).
+- **There are no secrets in the request** beyond what the client itself put
+  into headers; the channel is local (unix socket / in-process) — there is no new
+  leak surface.
 
-## 5. Границы
+## 5. Boundaries
 
-- Только GET; произвольные методы/тела запроса — вне скоупа навсегда
-  для этого вызова (расширение = отдельный вызов и отдельное решение).
-- Ядро не парсит тело — форматы внешних сервисов живут на стороне CC.
-- Бинарные тела доезжают с потерями (`Content()` — UTF-8); инструмент —
-  для текстовых эндпоинтов.
-- Не заменяет проверку «через что я хожу сейчас» — состояние туннеля
-  целиком проверяется обычным запросом с устройства.
-- Проба — реальный трафик и пробуждение спящих WG-узлов: клиент вызывает
-  её только по явному действию пользователя, без фоновых обходов.
+- GET only; arbitrary methods/request bodies are out of scope forever
+  for this call (an extension = a separate call and a separate decision).
+- The core does not parse the body — the formats of external services live on the CC side.
+- Binary bodies arrive with losses (`Content()` — UTF-8); the tool is
+  for text endpoints.
+- It does not replace the check "what am I going through right now" — the state of the tunnel
+  as a whole is checked by an ordinary request from the device.
+- A probe is real traffic and wakes sleeping WG nodes: the client calls
+  it only on an explicit user action, with no background sweeps.
 
-## 6. Критерии приёмки
+## 6. Acceptance criteria
 
-- [x] Резолв тега в **обоих** менеджерах: outbound и endpoint проверяются
-  одним и тем же вызовом (`TestGetURLViaOutbound_ResolvesOutboundAndEndpoint_LX`).
-- [x] Не-2xx → `error == ""`, статус/тело/Content-Type заполнены
+- [x] Tag resolution in **both** managers: outbound and endpoint are checked
+  by the same call (`TestGetURLViaOutbound_ResolvesOutboundAndEndpoint_LX`).
+- [x] Non-2xx → `error == ""`, status/body/Content-Type filled
   (`TestGetURLViaOutbound_NonOKIsResult_LX`).
-- [x] Кламп `maxBytes`: 0 → дефолт; выше потолка → потолок; тело длиннее
-  лимита → усечено ровно по лимиту, `truncated = true`
-  (`TestGetURLViaOutbound_ClampsAndTruncates_LX`); тело ровно в лимит
-  не помечается обрезанным (`…_ExactLimitIsNotTruncated_LX`).
-- [x] Variant B: несуществующий тег / отказ dial / таймаут → ошибка
-  в payload, `(resp, nil)` от handler'а (`…_VariantB_LX`); не-STARTED →
-  transport-ошибка (`…_NotStarted_LX`).
-- [x] Отмена: закрытие вызова обрывает висящий фетч на dial
+- [x] The `maxBytes` clamp: 0 → default; above the ceiling → ceiling; a body longer
+  than the limit → cut exactly at the limit, `truncated = true`
+  (`TestGetURLViaOutbound_ClampsAndTruncates_LX`); a body exactly at the limit
+  is not marked truncated (`…_ExactLimitIsNotTruncated_LX`).
+- [x] Variant B: a nonexistent tag / dial refusal / timeout → an error
+  in the payload, `(resp, nil)` from the handler (`…_VariantB_LX`); not STARTED →
+  a transport error (`…_NotStarted_LX`).
+- [x] Cancellation: closing the call aborts a fetch hanging on dial
   (`…_CancelAbortsFetch_LX`).
-- [x] История urltest после вызова не изменилась
+- [x] The urltest history did not change after the call
   (`…_LeavesURLTestHistoryIntact_LX`).
-- [x] `Host` из заголовков перекладывается в поле запроса
+- [x] `Host` from the headers is moved into the request field
   (`…_HostHeaderOverridesHost_LX`).
-- [x] Stub-эквивалентность: без `with_lx_command` → `Unimplemented`
-  (`TestGetURLViaOutboundStub_LX`); обе сборки (`daemon`+`libbox`,
-  с тегом и без) компилируются.
-- [x] Регенерация proto идемпотентна, non-SPEC-шум отревёрчен
-  (чужие `pb.go` и сабмодуль `gvisor` возвращены в исходное состояние).
-- [x] Полный бинарь с LX-тегами собирается, `check -c lx-test/config/minimal.json`
-  зелёный; прогон пакета чистый под `-race`.
-- [x] Полевая проверка с девайса: `https://1.1.1.1/cdn-cgi/trace` через
-  WG-endpoint и через vless-outbound возвращает тело с `ip=`/`warp=`;
-  HTTPS работает на Android без кастомных корней — не проводилась; в поле с `v1.14.0-lx.25-rc.1` без жалоб, снята владельцем 2026-09-24
-- [x] Заголовки ответа (§2.4): порядок имён и повторов, обрезка целыми
-  парами по 16 KiB с `headersTruncated`, при редиректе — заголовки
-  конечного ответа; libbox-итератор отдаёт те же пары.
-- [x] Редиректы стопкой: цепочка из нескольких 3xx отдаёт шаги по
-  порядку со статусом, `Location` и заголовками; при нехватке лимита
-  отбрасываются заголовки промежуточных шагов, а не сами шаги.
-- [x] Живая проверка: через узел WARP к
-  `https://www.cloudflare.com/cdn-cgi/trace` в заголовках есть `Server`
-  и `Cf-Ray` (2026-11-29, WARP MASQUE с Mac)
+- [x] Stub equivalence: without `with_lx_command` → `Unimplemented`
+  (`TestGetURLViaOutboundStub_LX`); both builds (`daemon`+`libbox`,
+  with the tag and without) compile.
+- [x] Proto regeneration is idempotent, the non-SPEC noise is reverted
+  (foreign `pb.go` files and the `gvisor` submodule are returned to their original state).
+- [x] The full binary with LX tags builds, `check -c lx-test/config/minimal.json`
+  is green; the package run is clean under `-race`.
+- [x] Field check from a device: `https://1.1.1.1/cdn-cgi/trace` through a
+  WG endpoint and through a vless outbound returns a body with `ip=`/`warp=`;
+  HTTPS works on Android without custom roots — was not carried out; in the field since `v1.14.0-lx.25-rc.1` without complaints, dropped by the owner 2026-09-24
+- [x] Response headers (§2.4): the order of names and repeats, truncation by whole
+  pairs at 16 KiB with `headersTruncated`, on a redirect — the headers of the
+  final response; the libbox iterator returns the same pairs.
+- [x] Redirects as a stack: a chain of several 3xx returns the steps in
+  order with status, `Location` and headers; when the limit is short,
+  the headers of intermediate steps are dropped, not the steps themselves.
+- [x] Live check: through a WARP node to
+  `https://www.cloudflare.com/cdn-cgi/trace` the headers contain `Server`
+  and `Cf-Ray` (2026-11-29, WARP MASQUE from the Mac)

@@ -1,5 +1,7 @@
 # UPHOLD — 041-WG_HANDSHAKE_GIVEUP_REBIND
 
+> 🌐 Русская версия: **[UPHOLD.ru.md](UPHOLD.ru.md)**.
+
 | Field | Value |
 |---|---|
 | Judge | Fable 5 (fresh judge, uphold pass), 2026-08-02 |
@@ -7,89 +9,89 @@
 | Touches | P5, P1 |
 | Promises judged | 6, P6 |
 
-## Кандидаты-предательства
+## Betrayal candidates
 
-1. **P5 — нудж будит idle-спящие узлы** (прямо названная мутация). Сценарий: устройство просыпается, LxBox шлёт `RebindStaleEndpoints()`, спящий по SPEC 020 узел — а его сессия после долгого сна стухшая *по определению* — проходит стале-предикат, ребайндится и просыпается; энергомодель SPEC 020 разрушена.
-   fate: ОПРОВЕРГНУТО — evidence: два независимых гейта. Протокольный: `RebindStale()` выходит на `!w.started.Load()` под `resumeMu` (protocol/wireguard/endpoint_rebind_lx.go:317), а idle-suspend ставит именно `started.Store(false)` (endpoint.go:300-302, внутри `SuspendIfIdle`); девайсный: `RebindIfSessionStale` выходит на `!device.isUp()` (device/lx_giveup_rebind.go:658). Тесты `TestRebindStale_asleepNotWoken` (protocol) и `TestNudgeDownDeviceNoop` (device) — PASS: `ok github.com/sagernet/sing-box/protocol/wireguard 27.614s`, `--- PASS: TestNudgeDownDeviceNoop (0.01s)`.
-2. **P5 — рефакторинг v1→общий `selfHealRebind` регрессит give-up-ветку**. Сценарий: `handleHandshakeGiveUp` переписан из device.go в lx_giveup_rebind.go; ошибка в переносе (дебаунс, freshPort, пин порта) — и страховочный ~90 с триггер, единственный полевой-проверенный, ломается.
-   fate: ОПРОВЕРГНУТО — evidence: все v1-тесты на новой базе зелёные: `--- PASS: TestHandshakeGiveUpSelfHeal (0.05s)`, `--- PASS: TestGiveUpRebindDebounce (0.45s)`, `--- PASS: TestGiveUpRebindPinnedPortPreserved (0.23s)`, `--- PASS: TestGiveUpRebindFreshPort (0.12s)`, `--- PASS: TestGiveUpRebindDisabled (0.32s)`; give-up-ветка timers.go по-прежнему зовёт `handleHandshakeGiveUp` (device/timers.go:105).
-3. **P5 — досрочный триггер срабатывает на живой сессии с транзиентными потерями**. Сценарий: мобильная сеть теряет 3 инициации подряд при живом keypair; досрочный rebind меняет ephemeral-порт под здоровым туннелем — самолечение само становится источником флапа.
-   fate: ОПРОВЕРГНУТО — evidence: предикат требует «нет keypair ИЛИ handshake старше RejectAfterTime (180 с)» (device/lx_giveup_rebind.go:642-647, поле `lastHandshakeNano` обновляется в timers.go:199); `--- PASS: TestEarlyRebindFreshSessionNoop (0.35s)` — свежая сессия за порогом попыток не ребайндится.
-4. **P5/P4 — горутина нуджа гоняется с Close/suspend**. Сценарий: `RebindStaleEndpoints` запускает обход в горутине; box закрывается параллельно → use-after-free/паника, либо удержание `resumeMu` растягивает остановку (удар по P4).
-   fate: ОПРОВЕРГНУТО — evidence: `w.closing` проверяется до и после захвата `resumeMu`, критическая секция — только флаги и nil-safe passthrough (BindUpdate уходит в отдельную горутину девайса, гейтится `isClosed`/`isUp`); прогнал сам: `go test -race ./device/ -run 'NudgeRaces' → ok github.com/sagernet/wireguard-go/device 59.844s` (TestNudgeRacesClose + TestNudgeRacesSuspend, по 25 итераций).
-5. **P1 — новая патч-поверхность (нудж) без условия снятия**. Сценарий: v2 добавил третий механизм (libbox wake-API), а строка реестра 041 несёт условие только для give-up — нудж становится долгом без срока.
-   fate: ОПРОВЕРГНУТО — evidence: строка реестра 041 (FEATURE.md:86) несёт оба условия: «Триггеры give-up/досрочный: апстрим введёт своё пересоздание bind… (следить за give-up веткой `device/timers.go` при бампах submodule). Нудж: апстрим даст собственный wake-API».
-6. **P5 — паника `peers[0]` в `selfHealRebind` при пустом списке**. Сценарий: нудж зовёт shared-действие без пиров → index out of range в горутине → крах ядра.
-   fate: ОПРОВЕРГНУТО — evidence: нудж выходит на `len(stale) == 0` до вызова (lx_giveup_rebind.go:669-671), giveup/early всегда передают ровно одного peer; все Nudge-тесты PASS.
+1. **P5 — the nudge wakes idle-asleep nodes** (an explicitly named mutation). Scenario: the device wakes up, LxBox sends `RebindStaleEndpoints()`, a node asleep per SPEC 020 — and its session after a long sleep is stale *by definition* — passes the stale predicate, gets rebound and wakes up; the SPEC 020 energy model is destroyed.
+   fate: REFUTED — evidence: two independent gates. The protocol gate: `RebindStale()` exits on `!w.started.Load()` under `resumeMu` (protocol/wireguard/endpoint_rebind_lx.go:317), and idle-suspend sets exactly `started.Store(false)` (endpoint.go:300-302, inside `SuspendIfIdle`); the device gate: `RebindIfSessionStale` exits on `!device.isUp()` (device/lx_giveup_rebind.go:658). The tests `TestRebindStale_asleepNotWoken` (protocol) and `TestNudgeDownDeviceNoop` (device) — PASS: `ok github.com/sagernet/sing-box/protocol/wireguard 27.614s`, `--- PASS: TestNudgeDownDeviceNoop (0.01s)`.
+2. **P5 — the v1→shared `selfHealRebind` refactor regresses the give-up branch**. Scenario: `handleHandshakeGiveUp` was rewritten from device.go into lx_giveup_rebind.go; an error in the move (debounce, freshPort, port pin) — and the safety-net ~90 s trigger, the only one field-verified, breaks.
+   fate: REFUTED — evidence: all v1 tests on the new base are green: `--- PASS: TestHandshakeGiveUpSelfHeal (0.05s)`, `--- PASS: TestGiveUpRebindDebounce (0.45s)`, `--- PASS: TestGiveUpRebindPinnedPortPreserved (0.23s)`, `--- PASS: TestGiveUpRebindFreshPort (0.12s)`, `--- PASS: TestGiveUpRebindDisabled (0.32s)`; the give-up branch of timers.go still calls `handleHandshakeGiveUp` (device/timers.go:105).
+3. **P5 — the early trigger fires on a live session with transient losses**. Scenario: a mobile network loses 3 initiations in a row with a live keypair; the early rebind changes the ephemeral port under a healthy tunnel — the self-healing itself becomes a source of flapping.
+   fate: REFUTED — evidence: the predicate requires "no keypair OR handshake older than RejectAfterTime (180 s)" (device/lx_giveup_rebind.go:642-647, the field `lastHandshakeNano` is updated in timers.go:199); `--- PASS: TestEarlyRebindFreshSessionNoop (0.35s)` — a fresh session past the attempt threshold is not rebound.
+4. **P5/P4 — the nudge goroutine races with Close/suspend**. Scenario: `RebindStaleEndpoints` starts the walk in a goroutine; the box closes in parallel → use-after-free/panic, or holding `resumeMu` stretches the shutdown (a hit on P4).
+   fate: REFUTED — evidence: `w.closing` is checked before and after taking `resumeMu`, the critical section is only flags and a nil-safe passthrough (BindUpdate goes to a separate device goroutine, gated by `isClosed`/`isUp`); I ran it myself: `go test -race ./device/ -run 'NudgeRaces' → ok github.com/sagernet/wireguard-go/device 59.844s` (TestNudgeRacesClose + TestNudgeRacesSuspend, 25 iterations each).
+5. **P1 — a new patch surface (the nudge) without a removal condition**. Scenario: v2 added a third mechanism (the libbox wake API), while the register row 041 carries a condition only for give-up — the nudge becomes a debt without a deadline.
+   fate: REFUTED — evidence: the register row 041 (FEATURE.md:86) carries both conditions: "The give-up/early triggers: upstream introduces its own bind recreation… (watch the give-up branch of `device/timers.go` on submodule bumps). The nudge: upstream provides its own wake API".
+6. **P5 — a `peers[0]` panic in `selfHealRebind` on an empty list**. Scenario: the nudge calls the shared action without peers → index out of range in a goroutine → a core crash.
+   fate: REFUTED — evidence: the nudge exits on `len(stale) == 0` before the call (lx_giveup_rebind.go:669-671), giveup/early always pass exactly one peer; all Nudge tests PASS.
 
-## Леджер
+## Ledger
 
-### P1. У каждого держащегося фикса есть условие снятия.
+### P1. Every held fix has a removal condition.
 
-**Рассуждение:** Свидетель — по строке реестра при бампе submodule видно, что проверить и когда снять. Диф расширил патч-поверхность 041 (v2: досрочный триггер + нудж через libbox), значит строка реестра обязана покрыть новые поверхности. В копии брифа и в живом FEATURE.md строка 041 обновлена: колонка «Где патч» перечисляет все четыре слоя (submodule `device/`, transport-маркер, `protocol/wireguard/`, `experimental/libbox/`), колонка «Условие снятия» несёт раздельные условия для give-up/досрочного (с указанием, за какой веткой следить при бампах) и для нуджа (апстримный wake-API). Мутация «новая запись “держим” без условия снятия» не произошла. Маркеров `PROMISE F004-P1` в коде нет вообще (grep по репо и сабмодулю пуст) — для процессной фичи locus живёт в самом реестре, но отсутствие маркеров стоит зафиксировать как долг разметки всей фичи 004.
+**Reasoning:** The witness — by the register row, at a submodule bump it is visible what to check and when to remove. The diff widened the 041 patch surface (v2: the early trigger + the nudge via libbox), so the register row must cover the new surfaces. In the copy of the brief and in the live FEATURE.md the row 041 is updated: the "Where the patch is" column lists all four layers (the submodule `device/`, the transport marker, `protocol/wireguard/`, `experimental/libbox/`), the "Removal condition" column carries separate conditions for give-up/early (stating which branch to watch on bumps) and for the nudge (an upstream wake API). The mutation "a new 'held' entry without a removal condition" did not occur. There are no `PROMISE F004-P1` markers in the code at all (a grep over the repo and the submodule is empty) — for a process feature the locus lives in the register itself, but the absence of markers is worth recording as a marking debt of the whole feature 004.
 
-locus:    SPECS/FEATURES/004-HOTFIXES/FEATURE.md:86 (строка реестра 041)
-killer:   расширить патч на libbox/нудж, оставив в условии снятия только give-up — новая поверхность осталась бы долгом без срока; в дифе условие расширено вместе с патчем
-evidence: FEATURE.md:86: «Триггеры give-up/досрочный: апстрим введёт своё пересоздание bind по провалу цикла рукопожатий (следить за give-up веткой `device/timers.go` при бампах submodule). Нудж: апстрим даст собственный wake-API | держим»
+locus:    SPECS/FEATURES/004-HOTFIXES/FEATURE.md:86 (the register row 041)
+killer:   widen the patch to libbox/the nudge, leaving only give-up in the removal condition — the new surface would stay a debt without a deadline; in the diff the condition is widened together with the patch
+evidence: FEATURE.md:86: "The give-up/early triggers: upstream introduces its own bind recreation on a handshake cycle failure (watch the give-up branch of `device/timers.go` on submodule bumps). The nudge: upstream provides its own wake API | held"
 grade:    static
-link:     строка реестра называет и что проверять при бампе, и отдельное условие для каждой из трёх поверхностей v2 — ровно то, что обещание требует от записи «держим»
-verdict:  ДЕРЖИТСЯ
+link:     the register row names both what to check on a bump and a separate condition for each of the three v2 surfaces — exactly what the promise requires of a "held" entry
+verdict:  HOLDS
 
-### P2. Вложенные туннели через `detour` несут трафик.
+### P2. Nested tunnels through `detour` carry traffic.
 
-**Рассуждение:** Свидетели — AWG-over-AWG качает, явный `udp_fragment: false` возвращает DF. Диф добавляет только новые lx-файлы и 11 строк passthrough в transport/wireguard/endpoint.go; loci фикса 028 — `protocol/masque/outbound.go` и нижнее плечо в `protocol/wireguard/endpoint.go` — дифом не задеты. Косвенного влияния нет: rebind переоткрывает bind через существующий `BindUpdate`, диалер и его `UDPFragmentDefault` не трогаются. Маркер `PROMISE F004-P2` отсутствует (маркеров нет во всей фиче); locus подтверждён по SPEC-комментариям.
+**Reasoning:** The witnesses — AWG-over-AWG downloads, an explicit `udp_fragment: false` brings DF back. The diff adds only new lx files and 11 lines of passthrough in transport/wireguard/endpoint.go; the loci of fix 028 — `protocol/masque/outbound.go` and the lower leg in `protocol/wireguard/endpoint.go` — are not touched by the diff. There is no indirect influence: the rebind reopens the bind through the existing `BindUpdate`, the dialer and its `UDPFragmentDefault` are not touched. The `PROMISE F004-P2` marker is absent (there are no markers in the whole feature); the locus is confirmed by the SPEC comments.
 
 locus:    protocol/wireguard/endpoint.go:96,153 (`options.UDPFragmentDefault = true`, `// lx: SPEC 028`), protocol/masque/outbound.go:181
-killer:   убрать `UDPFragmentDefault=true` с нижнего плеча — DF вернулся бы по умолчанию; дифа в этих файлах нет
-evidence: `git diff f7a7d1a2d..768398e12 -- submodules/sing-tun box.go route/ protocol/masque/ protocol/wireguard/endpoint.go | wc -l` → `0`; grep подтверждает `endpoint.go:96: options.UDPFragmentDefault = true`, `outbound.go:181: options.UDPFragmentDefault = true`
+killer:   remove `UDPFragmentDefault=true` from the lower leg — DF would return by default; there is no diff in these files
+evidence: `git diff f7a7d1a2d..768398e12 -- submodules/sing-tun box.go route/ protocol/masque/ protocol/wireguard/endpoint.go | wc -l` → `0`; grep confirms `endpoint.go:96: options.UDPFragmentDefault = true`, `outbound.go:181: options.UDPFragmentDefault = true`
 grade:    static
-link:     нулевой диф по обоим loci плюс живое присутствие фикса в коде доказывают, что обещание не задето
-verdict:  НЕ ЗАТРОНУТО
+link:     a zero diff on both loci plus the live presence of the fix in the code prove the promise is not affected
+verdict:  NOT AFFECTED
 
-### P3. Опечатка в `detour` видна на старте.
+### P3. A typo in `detour` is visible at start.
 
-**Рассуждение:** Свидетель — конфиг с опечаткой в теге отвергается на старте. Locus фикса 029 (ранний резолв detour в `Start` вместо ленивого) живёт в `protocol/wireguard/endpoint.go` — файле, которого диф не касается (новый `endpoint_rebind_lx.go` — отдельный файл того же пакета, в старт-путь не вмешивается). Мутация «возврат ленивого резолва с кэшированием промаха» не произошла. Маркер `PROMISE F004-P3` отсутствует; locus подтверждён по комментарию `lx: SPEC 029`.
+**Reasoning:** The witness — a config with a typo in the tag is rejected at start. The locus of fix 029 (early detour resolution in `Start` instead of lazy) lives in `protocol/wireguard/endpoint.go` — a file the diff does not touch (the new `endpoint_rebind_lx.go` is a separate file of the same package, it does not interfere with the start path). The mutation "a return to lazy resolution with caching of a miss" did not occur. The `PROMISE F004-P3` marker is absent; the locus is confirmed by the comment `lx: SPEC 029`.
 
-locus:    protocol/wireguard/endpoint.go:200-206 («lx: SPEC 029 — resolve the detour now, not lazily at first dial»)
-killer:   убрать ранний резолв из Start — промах снова кэшировался бы навсегда c симптомом «нода мёртвая, в логах пусто»; диф файла не трогает
+locus:    protocol/wireguard/endpoint.go:200-206 ("lx: SPEC 029 — resolve the detour now, not lazily at first dial")
+killer:   remove the early resolution from Start — a miss would again be cached forever with the symptom "the node is dead, nothing in the logs"; the diff does not touch the file
 evidence: `git diff f7a7d1a2d..768398e12 -- … protocol/wireguard/endpoint.go | wc -l` → `0`; grep: `endpoint.go:200: // lx: SPEC 029 — resolve the detour now, not lazily at first dial`
 grade:    static
-link:     нулевой диф по файлу-локусу и живой ранний резолв в коде — обещание не задето
-verdict:  НЕ ЗАТРОНУТО
+link:     a zero diff on the locus file and the live early resolution in the code — the promise is not affected
+verdict:  NOT AFFECTED
 
-### P4. Остановка туннеля завершается быстро.
+### P4. Tunnel shutdown finishes quickly.
 
-**Рассуждение:** Свидетель — профиль с ~20-30 нодами останавливается без 10-секундного зависания; мутация — снятие quiesce-этапа или гейта in-flight wake. Loci (box.go, route/reachability_common_lx.go) дифом не задеты (нулевой диф). Косвенное влияние проверено отдельно, потому что нудж вводит новую горутину, берущую `resumeMu` — тот самый мьютекс, на котором в исходном баге висел Close: критическая секция `RebindStale` — проверки флагов и nil-safe passthrough, тяжёлый `BindUpdate` уходит в горутину девайса и гейтится `isClosed`/`isUp`, так что Close ждёт микросекунды, не device-rebuild. Гонка нудж/Close прогнана под -race — зелёная.
+**Reasoning:** The witness — a profile with ~20-30 nodes stops without a 10-second hang; the mutation — removing the quiesce stage or the in-flight wake gate. The loci (box.go, route/reachability_common_lx.go) are not touched by the diff (a zero diff). Indirect influence was checked separately, because the nudge introduces a new goroutine that takes `resumeMu` — the very mutex Close hung on in the original bug: the critical section of `RebindStale` is flag checks and a nil-safe passthrough, the heavy `BindUpdate` goes to the device goroutine and is gated by `isClosed`/`isUp`, so Close waits microseconds, not a device rebuild. The nudge/Close race was run under -race — green.
 
-locus:    box.go + route/reachability_common_lx.go (quiesce-этап SPEC 030)
-killer:   заблокировать Close на `resumeMu`, пока нудж держит его через BindUpdate — вернуло бы суммирующиеся секунды; в дифе BindUpdate вынесен из-под `resumeMu` в горутину девайса
+locus:    box.go + route/reachability_common_lx.go (the quiesce stage of SPEC 030)
+killer:   block Close on `resumeMu` while the nudge holds it through BindUpdate — it would bring back the summing seconds; in the diff BindUpdate is moved out from under `resumeMu` into the device goroutine
 evidence: `git diff f7a7d1a2d..768398e12 -- … box.go route/ … | wc -l` → `0`; `go test -race ./device/ -run 'NudgeRaces'` → `ok github.com/sagernet/wireguard-go/device 59.844s`
 grade:    synthetic
-link:     нулевой диф по loci плюс race-зелёная гонка нуджа с Close показывают, что новый код не удлиняет остановку
-verdict:  НЕ ЗАТРОНУТО
+link:     a zero diff on the loci plus a race-green nudge-vs-Close race show that the new code does not lengthen the shutdown
+verdict:  NOT AFFECTED
 
-### P5. WG/AWG-узел с умершим путём чинит себя сам — и быстро.
+### P5. A WG/AWG node with a dead path heals itself — and fast.
 
-**Рассуждение:** Задача владеет обещанием; диф — это его v2. Прогоняю свидетелей. (1) «узел с мёртвым первым сокетом восстанавливается после give-up сам» — v1-механизм пережил рефакторинг: `TestHandshakeGiveUpSelfHeal` PASS, give-up-ветка timers.go зовёт `handleHandshakeGiveUp` → общий `selfHealRebind`. (2) «второй give-up в окне не даёт второго пересоздания» — `TestGiveUpRebindDebounce` PASS, плюс v2-усиление: окно теперь общее на все три триггера (`TestSharedDebounceAcrossTriggers` PASS — give-up внутри окна после нуджа подавлен, следующая серия лечится снова). (3) «после пробуждения пинг зелёный в первые секунды, а не на второй минуте» — ровно полевой остаток, который v2 закрывает: досрочный триггер (`TestEarlyRebindSelfHeal` PASS, red/green против v1-базы по замыслу теста — сам RED-прогон на f007282 я не повторял, но тест намеренно не использует пост-фиксного API) и нудж (`TestNudgeRebindsStaleSession` PASS — трафик после нуджа ходит end-to-end без спроса). Все три мутации проверены: rebind без смены порта — `TestGiveUpRebindFreshPort`/`TestNudgePinnedPortPreserved` PASS, `SetGiveUpRebind(true, e.options.ListenPort == 0)` (transport/wireguard/endpoint.go:329); фоновых таймеров/опроса нет — триггеры 1-2 живут в существующем retry-цикле, триггер 3 оплачен вызывающим (grep по lx_giveup_rebind.go: ни `time.Ticker`, ни `time.AfterFunc`); нудж не будит спящих — кандидат 1, опровергнут двумя гейтами и двумя тестами. Нулевая цена в здоровом состоянии: `TestNudgeHealthySessionNoop` PASS, `TestEarlyRebindFreshSessionNoop` PASS. `enabled` по умолчанию true (device.go:329). Оговорка: улика синтетическая — сама фича честно фиксирует «041 закрыта на синтетике и в релизный тег ещё не входит», полевой прогон на стенде жалобы — заявленный остаток задачи, не дефект дифа. Маркеров `PROMISE F004-P5` нет; loci подтверждены по `lx: SPEC 041`-комментариям.
+**Reasoning:** The task owns the promise; the diff is its v2. I run the witnesses. (1) "a node with a dead first socket recovers after give-up by itself" — the v1 mechanism survived the refactor: `TestHandshakeGiveUpSelfHeal` PASS, the give-up branch of timers.go calls `handleHandshakeGiveUp` → the shared `selfHealRebind`. (2) "a second give-up within the window does not produce a second recreation" — `TestGiveUpRebindDebounce` PASS, plus the v2 strengthening: the window is now shared by all three triggers (`TestSharedDebounceAcrossTriggers` PASS — a give-up inside the window after a nudge is suppressed, the next series heals again). (3) "after wake-up the ping is green in the first seconds, not in the second minute" — exactly the field remainder that v2 closes: the early trigger (`TestEarlyRebindSelfHeal` PASS, red/green against the v1 base by the test's design — I did not repeat the RED run itself on f007282, but the test deliberately does not use the post-fix API) and the nudge (`TestNudgeRebindsStaleSession` PASS — traffic after the nudge flows end-to-end without demand). All three mutations were checked: a rebind without a port change — `TestGiveUpRebindFreshPort`/`TestNudgePinnedPortPreserved` PASS, `SetGiveUpRebind(true, e.options.ListenPort == 0)` (transport/wireguard/endpoint.go:329); there are no background timers/polling — triggers 1-2 live in the existing retry cycle, trigger 3 is paid for by the caller (a grep over lx_giveup_rebind.go: neither `time.Ticker` nor `time.AfterFunc`); the nudge does not wake sleeping ones — candidate 1, refuted by two gates and two tests. Zero cost in a healthy state: `TestNudgeHealthySessionNoop` PASS, `TestEarlyRebindFreshSessionNoop` PASS. `enabled` is true by default (device.go:329). A caveat: the evidence is synthetic — the feature itself states plainly "041 is closed on synthetics and is not yet in a release tag", the field run on the complaint stand is the task's declared remainder, not a defect of the diff. There are no `PROMISE F004-P5` markers; the loci are confirmed by the `lx: SPEC 041` comments.
 
-locus:    submodules/wireguard-go/device/lx_giveup_rebind.go:1-143 (три триггера + предикат + общий дебаунс); device/timers.go:105,113 (вызовы); protocol/wireguard/endpoint_rebind_lx.go:311-321 (гейты сна); transport/wireguard/endpoint.go:406-412 (passthrough); experimental/libbox/command_server_rebind_lx.go:269-285 (нудж)
-killer:   ослабить стале-предикат (убрать проверку RejectAfterTime) или снять гейт `!started` в RebindStale — досрочный rebind бил бы по живым сессиям, а нудж будил бы спящих; оба гейта в дифе на месте и покрыты тестами
+locus:    submodules/wireguard-go/device/lx_giveup_rebind.go:1-143 (three triggers + the predicate + the shared debounce); device/timers.go:105,113 (calls); protocol/wireguard/endpoint_rebind_lx.go:311-321 (sleep gates); transport/wireguard/endpoint.go:406-412 (passthrough); experimental/libbox/command_server_rebind_lx.go:269-285 (the nudge)
+killer:   weaken the stale predicate (remove the RejectAfterTime check) or remove the `!started` gate in RebindStale — the early rebind would hit live sessions, and the nudge would wake sleeping ones; both gates are in place in the diff and covered by tests
 evidence: `go test ./device/ -run 'EarlyRebind|Nudge|SharedDebounce|GiveUp|StaleRebind'` → 15/15 PASS, `ok …/device 26.989s`; `go test -race ./device/ -run 'NudgeRaces'` → ok; `go test ./protocol/wireguard/ -run 'RebindStale'` → `ok github.com/sagernet/sing-box/protocol/wireguard 27.614s`
 grade:    synthetic
-link:     каждый свидетель обещания и каждая названная мутация закрыты проходящим тестом на реальной паре устройств harness'а, включая гонки под -race
-verdict:  ДЕРЖИТСЯ
+link:     every witness of the promise and every named mutation is closed by a passing test on a real device pair of the harness, including the races under -race
+verdict:  HOLDS
 
-### P6. Смерть acceptLoop system-стека не фатальна.
+### P6. The death of the system stack's acceptLoop is not fatal.
 
-**Рассуждение:** Locus — форк `submodules/sing-tun` (`stack_system.go`). Диф бампит только гитлинк `submodules/wireguard-go` (f007282→1255464); гитлинк sing-tun не фигурирует ни в списке файлов коммита, ни в дифе — встречного отката фикса 040 нет. Косвенных путей от wireguard-rebind к acceptLoop system-стека не существует (разные стеки, разные сабмодули). Мутация «тихий выход из acceptLoop без relisten» не произошла. Маркер `PROMISE F004-P6` отсутствует (общий долг разметки фичи).
+**Reasoning:** The locus is the `submodules/sing-tun` fork (`stack_system.go`). The diff bumps only the `submodules/wireguard-go` gitlink (f007282→1255464); the sing-tun gitlink appears neither in the commit's file list nor in the diff — there is no counter-rollback of fix 040. There are no indirect paths from the wireguard rebind to the system stack's acceptLoop (different stacks, different submodules). The mutation "a silent exit from acceptLoop without relisten" did not occur. The `PROMISE F004-P6` marker is absent (the feature's common marking debt).
 
-locus:    форк submodules/sing-tun, stack_system.go (warn с errno + relisten + счётчик)
-killer:   встречный бамп гитлинка sing-tun на upstream-версию — фикс молча откатился бы; в дифе гитлинк sing-tun не тронут
-evidence: `git show --stat 768398e12` — в списке файлов из сабмодулей только `submodules/wireguard-go | 2 +-`; `git diff f7a7d1a2d..768398e12 -- submodules/sing-tun … | wc -l` → `0`
+locus:    the fork submodules/sing-tun, stack_system.go (warn with errno + relisten + a counter)
+killer:   a counter bump of the sing-tun gitlink to the upstream version — the fix would be silently rolled back; in the diff the sing-tun gitlink is untouched
+evidence: `git show --stat 768398e12` — in the file list only `submodules/wireguard-go | 2 +-` among the submodules; `git diff f7a7d1a2d..768398e12 -- submodules/sing-tun … | wc -l` → `0`
 grade:    static
-link:     диф физически не достигает репозитория-носителя фикса, значит девайс-верифицированное поведение 040 не могло измениться
-verdict:  НЕ ЗАТРОНУТО
+link:     the diff physically does not reach the repository that carries the fix, so the device-verified behaviour of 040 could not have changed
+verdict:  NOT AFFECTED
 
 ## Completion call
 
-Обещаний всего: 6. Держится с уликой: 2. Предано: 0. Не затронуто (с уликой): 4. Отложено: 0.
+Promises in total: 6. Held with evidence: 2. Betrayed: 0. Not affected (with evidence): 4. Deferred: 0.

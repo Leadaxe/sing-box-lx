@@ -228,8 +228,8 @@ Build-tag не вводится: новый тип сервера аддитив
 
 | Задача | Роль | Статус |
 |--------|------|--------|
-| [033 — DNS_GROUP_SERVER](../../TASKS/033-DNS_GROUP_SERVER/SPEC.md) | Тип `group`, TTL-модель, режимы `stable`/`fastest`/`parallel`, веер | C |
-| [035 — DNS_GROUP_OBSERVABILITY](../../TASKS/035-DNS_GROUP_OBSERVABILITY/SPEC.md) | Наблюдаемость: атрибуция, трасса, `GetDNSGroups`, лог | C |
+| [033 — DNS_GROUP_SERVER](../../TASKS/033-DNS_GROUP_SERVER/SPEC.ru.md) | Тип `group`, TTL-модель, режимы `stable`/`fastest`/`parallel`, веер | C |
+| [035 — DNS_GROUP_OBSERVABILITY](../../TASKS/035-DNS_GROUP_OBSERVABILITY/SPEC.ru.md) | Наблюдаемость: атрибуция, трасса, `GetDNSGroups`, лог | C |
 | [143 — DNS_GROUP_HOSTS_OVERLAY](../../TASKS/143-DNS_GROUP_HOSTS_OVERLAY/SPEC.md) | Ключ `hosts`: локальные имена перед сетевыми участниками (issue #60) | I |
 
 История v1 (режимы `failover`/`race`, `down_time`/`interval`, отдельные

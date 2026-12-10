@@ -1,60 +1,62 @@
 # TASKS 058 — GetURLViaOutbound
 
-## Этап 1 — провод
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
-- [x] `started_service.proto`: `rpc GetURLViaOutbound` + три сообщения внутри `lx:begin/end lx_command`
-- [x] `make -f Makefile.lx lx-proto`, проверить идемпотентность и отревёртить non-SPEC-шум
-- [x] Проверить, что сабмодуль `wireguard-go` не загрязнён gofumpt (см. память)
+## Stage 1 — wire
 
-## Этап 2 — ядро
+- [x] `started_service.proto`: `rpc GetURLViaOutbound` + three messages inside `lx:begin/end lx_command`
+- [x] `make -f Makefile.lx lx-proto`, check idempotence and revert the non-SPEC noise
+- [x] Check that the `wireguard-go` submodule is not polluted by gofumpt (see memory)
 
-- [x] Handler `GetURLViaOutbound` в `started_service_command_lx.go`:
-      резолв тега (outbound → endpoint), кламп maxBytes, клиент на вызов,
-      certificate-store под `C.IsAndroid`, httptrace для remoteAddr,
+## Stage 2 — core
+
+- [x] Handler `GetURLViaOutbound` in `started_service_command_lx.go`:
+      tag resolution (outbound → endpoint), maxBytes clamp, a client per call,
+      certificate store under `C.IsAndroid`, httptrace for remoteAddr,
       LimitReader+truncated, Variant B
-- [x] Stub в `started_service_command_lx_stub.go`
+- [x] Stub in `started_service_command_lx_stub.go`
 
-## Этап 3 — libbox
+## Stage 3 — libbox
 
-- [x] `HTTPHeaders` (билдер) + `GetURLResult` (геттеры) + `GetURLViaOutbound`
-- [x] Проверить, что ни один метод не возвращает голую строку/слайс (SPEC 038)
+- [x] `HTTPHeaders` (builder) + `GetURLResult` (getters) + `GetURLViaOutbound`
+- [x] Check that no method returns a bare string/slice (SPEC 038)
 
-## Этап 4 — тесты
+## Stage 4 — tests
 
-- [x] Резолв в обоих менеджерах (outbound и endpoint)
-- [x] Не-2xx → `error == ""`, статус/тело/Content-Type заполнены
-- [x] Кламп maxBytes: 0 → дефолт; > потолка → потолок; тело > лимита → truncated
-- [x] Variant B: неизвестный тег / отказ dial / таймаут → payload-ошибка, `(resp, nil)`
-- [x] Не-STARTED → transport-ошибка
-- [x] Отмена вызова обрывает висящий фетч
-- [x] История urltest не изменилась после вызова
-- [x] Stub-тест: `Unimplemented` без тега
+- [x] Resolution in both managers (outbound and endpoint)
+- [x] Non-2xx → `error == ""`, status/body/Content-Type filled
+- [x] maxBytes clamp: 0 → default; > ceiling → ceiling; body > limit → truncated
+- [x] Variant B: unknown tag / dial refusal / timeout → payload error, `(resp, nil)`
+- [x] Not STARTED → transport error
+- [x] Call cancellation aborts a hanging fetch
+- [x] The urltest history did not change after the call
+- [x] Stub test: `Unimplemented` without the tag
 
-## Этап 5 — сборки
+## Stage 5 — builds
 
-- [x] `go build ./daemon/... ./experimental/libbox/...` с тегом и без
-- [x] `go vet` + `gofmt` по изменённым файлам
-- [x] Полный бинарь с LX-тегами, `check -c lx-test/config/minimal.json`
+- [x] `go build ./daemon/... ./experimental/libbox/...` with the tag and without it
+- [x] `go vet` + `gofmt` on the changed files
+- [x] The full binary with LX tags, `check -c lx-test/config/minimal.json`
 
-## Этап 6 — релиз
+## Stage 6 — release
 
-- [x] Секция в changelog
-- [x] Билингвальные релиз-ноты `docs-lx/releases/`
-- [x] Обновить статус в SPEC/FEATURE/Roadmap
-- [x] Дрейф апстрима проверен по merge-base (единственный subject
-      `Fix oomkiller service stub build` уже поглощён — не берётся)
-- [x] Push ветки → тег `v1.14.0-lx.25-rc.1` → проверить `gh run list` — тег выпущен
+- [x] Changelog section
+- [x] Bilingual release notes in `docs-lx/releases/`
+- [x] Update the status in SPEC/FEATURE/Roadmap
+- [x] Upstream drift checked against the merge-base (the only subject
+      `Fix oomkiller service stub build` is already absorbed — not taken)
+- [x] Push the branch → tag `v1.14.0-lx.25-rc.1` → check `gh run list` — the tag is released
 
-## Полевая проверка (после AAR)
+## Field check (after the AAR)
 
-- [x] `https://1.1.1.1/cdn-cgi/trace` через vless-outbound и через WG-endpoint — не проверялось, снято владельцем 2026-09-24
-- [x] HTTPS на Android без кастомных корней в конфиге — не проверялось, снято владельцем 2026-09-24
+- [x] `https://1.1.1.1/cdn-cgi/trace` through a vless outbound and through a WG endpoint — not checked, dropped by the owner 2026-09-24
+- [x] HTTPS on Android without custom roots in the config — not checked, dropped by the owner 2026-09-24
 
-## Дополнение 2026-11-29 — заголовки ответа и редиректы (§2.4)
+## Addition 2026-11-29 — response headers and redirects (§2.4)
 
-- [x] proto: `responseHeaders`, `headersTruncated`, `redirects` (`GetURLRedirect`) в ответе
-- [x] daemon: заголовки конечного ответа и шагов, общий бюджет 16 KiB (конечный ответ первым, непоместившаяся пара пропускается целиком)
-- [x] libbox: `Headers()`, `HeadersTruncated()`, `Redirects()`; типы `HTTPHeader`, `GetURLRedirect`
-- [x] Юниты daemon и libbox, `-race`; сборка с тегами и без
-- [x] Живая проверка через WARP: `cdn-cgi/trace`, редиректы `http://github.com`, `http://google.com`
-- [x] Релиз — `v1.14.4-lx.39`
+- [x] proto: `responseHeaders`, `headersTruncated`, `redirects` (`GetURLRedirect`) in the response
+- [x] daemon: headers of the final response and of the steps, a shared budget of 16 KiB (the final response first, a pair that does not fit is skipped whole)
+- [x] libbox: `Headers()`, `HeadersTruncated()`, `Redirects()`; types `HTTPHeader`, `GetURLRedirect`
+- [x] Units of daemon and libbox, `-race`; build with tags and without
+- [x] Live check through WARP: `cdn-cgi/trace`, redirects `http://github.com`, `http://google.com`
+- [x] Release — `v1.14.4-lx.39`

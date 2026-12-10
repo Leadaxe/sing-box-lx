@@ -1,13 +1,15 @@
-# SPEC: 070 — WG_START_CLOSE_RACE_CRASH → поглощена задачей 072
+# SPEC: 070 — WG_START_CLOSE_RACE_CRASH → absorbed by task 072
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-Эта задача слита в [072-WG_DETOUR_LIFECYCLE_FREEZE](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) —
-единого владельца семьи полевых отказов жизненного цикла WG-эндпоинта
-(решение владельца 2026-08-18, см. [HISTORY](../072-WG_DETOUR_LIFECYCLE_FREEZE/HISTORY.md)).
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
 
-Механизм жив и не менялся: `Start(stage)` под `resumeMu` с гейтом `closing`
-(`protocol/wireguard/endpoint.go`) + CAS-идемпотентность `Box.Close`
-(`box.go`), маркеры `// lx: SPEC 070` сохранены. Актуальное состояние,
-верификация и условия снятия — в SPEC.md задачи 072. Полный исходный текст —
-в git-истории этого файла.
+This task is merged into [072-WG_DETOUR_LIFECYCLE_FREEZE](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md),
+the single owner of the family of field failures in the WG endpoint lifecycle
+(owner's decision 2026-08-18, see [HISTORY](../072-WG_DETOUR_LIFECYCLE_FREEZE/HISTORY.md)).
+
+The mechanism is alive and unchanged: `Start(stage)` under `resumeMu` with the `closing` gate
+(`protocol/wireguard/endpoint.go`) + CAS idempotence of `Box.Close`
+(`box.go`); the `// lx: SPEC 070` markers are kept. Current state,
+verification and removal conditions are in SPEC.md of task 072. The full original text is
+in the git history of this file.

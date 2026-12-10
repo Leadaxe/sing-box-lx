@@ -1,32 +1,34 @@
 # PLAN: 030 — FAST_BOX_SHUTDOWN
 
-## Фазы
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-### Фаза 0 — Локализация (ЗАВЕРШЕНА)
-- [x] Симптом: `stop` виснет 10с+ на Android при ~30 пропинганных WG/AWG-нодах.
-- [x] Аудит (3 параллельных read-only + синтез): доминанта — `resumeMu`-contention
-      с in-flight пинг-wake, просуммированная последовательно; НЕ worker-drain.
-- [x] Порядок в `box.Close`: `{endpoint}` закрывается раньше `{router}` →
-      idle-тик жив и шлёт wake, пока endpoints закрываются.
-- [x] Отвергнут «жёсткий дроп drain»: use-after-free gVisor netstack (unsafe.Pointer).
+## Phases
 
-### Фаза 1 — Фикс (ЗАВЕРШЕНА)
-- [x] Шаг 1: `Router.QuiesceForShutdown` (stop tick + DevicePause) в
-      `reachability_common_lx.go`; вызов в начале `box.Close`.
-- [x] Шаг 2: `closing atomic.Bool` в WG-endpoint; ставится в `Close` до resumeMu;
-      `resumeOnDial` возвращает false при closing (fast-path + под lock).
-- [x] Шаг 3: следствие шага 1 (сокеты закрыты вперёд → stopping.Wait мгновенный).
-- [x] Шаг 4: `endpoint.Manager.Close` → `task.Group` Concurrency(8), Run без FastFail.
+### Phase 0 — Localisation (DONE)
+- [x] Symptom: `stop` hangs 10 s+ on Android with ~30 pinged WG/AWG nodes.
+- [x] Audit (3 parallel read-only passes + synthesis): the dominant cost is `resumeMu` contention
+      with an in-flight ping wake, summed sequentially; NOT the worker drain.
+- [x] Order in `box.Close`: `{endpoint}` is closed before `{router}` →
+      the idle tick is still alive and sends wakes while the endpoints are being closed.
+- [x] The "hard drain drop" was rejected: use-after-free in the gVisor netstack (unsafe.Pointer).
 
-### Фаза 2 — Верификация (ЗАВЕРШЕНА, кроме field)
-- [x] Юниты механизма (closing-гейт): red (не компилится без поля) / green.
-- [x] e2e-smoke: 20 нод, Close ~5мс, без паники/дедлока параллели.
-- [x] Регресс: SPEC 020 юниты + SPEC 028/029 detour-стенды.
-- [x] Обе сборки (idle-suspend on/off) + gofmt/vet.
-- [x] **Field-тест на устройстве** (SPEC §6): ~30 нод, пинг → stop → замер — не проводился; в поле с `v1.14.0-lx.14` без жалоб, снят владельцем 2026-09-24
+### Phase 1 — Fix (DONE)
+- [x] Step 1: `Router.QuiesceForShutdown` (stop tick + DevicePause) in
+      `reachability_common_lx.go`; called at the start of `box.Close`.
+- [x] Step 2: `closing atomic.Bool` in the WG endpoint; set in `Close` before resumeMu;
+      `resumeOnDial` returns false when closing (fast path + under the lock).
+- [x] Step 3: consequence of step 1 (sockets are closed ahead of time → stopping.Wait returns at once).
+- [x] Step 4: `endpoint.Manager.Close` → `task.Group` Concurrency(8), Run without FastFail.
 
-## Риски
-- `task.Group` без FastFail обязателен — джойнить все closes (иначе abandon →
-  use-after-free). Concurrency ограничен (память под gVisor-teardown).
-- `QuiesceForShutdown` в always-compiled файле — работает и без тега idle-suspend
-  (stopIdleSuspend там no-op, DevicePause валиден всегда).
+### Phase 2 — Verification (DONE, except field)
+- [x] Mechanism units (closing gate): red (does not compile without the field) / green.
+- [x] e2e smoke: 20 nodes, Close ~5 ms, no panic or deadlock in the parallel close.
+- [x] Regression: SPEC 020 units + SPEC 028/029 detour stands.
+- [x] Both builds (idle-suspend on/off) + gofmt/vet.
+- [x] **Field test on a device** (SPEC §6): ~30 nodes, ping → stop → measure — not run; in the field with `v1.14.0-lx.14` without complaints, dropped by the owner 2026-09-24
+
+## Risks
+- `task.Group` without FastFail is mandatory — join all closes (otherwise abandon →
+  use-after-free). Concurrency is capped (memory under the gVisor teardown).
+- `QuiesceForShutdown` lives in an always-compiled file — it works without the idle-suspend tag too
+  (stopIdleSuspend is a no-op there, DevicePause is always valid).
