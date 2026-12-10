@@ -196,7 +196,7 @@
 
 ## 6. Демон не от root, Windows
 
-- Демон не от root (macOS `install-user`, запуск из консоли под пользователем): ключ не действует, файлы принадлежат пользователю демона, `FileCreated` остаётся `nil`; папки проверяются по [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.ru.md) §3.2 шаг 5 (каталог, не ссылка, принадлежит пользователю демона), а не по §4.2; непрошедшая папка выключает Taildrop, как в §4.2. Заданный ключ даёт `WARN lxd: tailscale.taildrop_owner has no effect: the daemon does not run as root`.
+- Демон не от root (macOS `install-user`, запуск из консоли под пользователем): ключ не действует, файлы принадлежат пользователю демона, `FileCreated` остаётся `nil`; папки и каждая папка выше проверяются по правилу [183](../183-LXD_FOREIGN_DIRS/SPEC.ru.md) §2.1 тем же обходом (§4.4): root или пользователь демона, без записи для группы и остальных, sticky-папка выше допустима, ссылки — только этих двоих; не по §4.2. Непрошедшая папка выключает Taildrop, как в §4.2, с `WARN` из §4.2, где назван элемент пути. Заданный ключ даёт `WARN lxd: tailscale.taildrop_owner has no effect: the daemon does not run as root`.
 - Windows: ключ не действует, файлы получают ACL остальных файлов демона ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.ru.md) §7.4), остаётся проверка 180 §3.2 шаг 5 (не reparse point, не файл), с выключенным Taildrop, если она не прошла. Заданный ключ даёт `WARN lxd: tailscale.taildrop_owner has no effect on Windows`.
 
 ## 7. Что меняется против апстрима

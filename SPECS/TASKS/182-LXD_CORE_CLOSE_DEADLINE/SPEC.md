@@ -101,7 +101,7 @@ a close pass begins it logs what has not closed and a goroutine dump
    It is present from the restart until the next successful apply or
    explicit start or rollback, which also remove the record. A client that
    does not know the field is not affected.
-10. **The OpenWrt service templates restart without a limit.** The procd
+10. **The OpenWrt service templates restart without a limit.** Replaced by [183](../183-LXD_FOREIGN_DIRS/SPEC.md) §4.11 (owner, 2026-12-11): `respawn 600 5 10`, ten exits in a row within 10 minutes of the start stop the service. The procd
     service written by the installer (`scripts-lx/openwrt/lxd-openwrt-setup.sh`),
     the one printed by `--service=install` on Linux (`lxd/service_linux.go`)
     and the one in the daemon documentation (`docs-lx/lxd-daemon.md`) set

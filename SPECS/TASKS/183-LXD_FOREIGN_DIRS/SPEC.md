@@ -70,8 +70,8 @@ There are no uids. The daemon checks what it can see without reading ACLs: every
 | Linux, systemd user service | `~/.local/state/sing-box-lxd/state/…` | the daemon's user, folders `0700` from the daemon: trusted when the home is not group-writable |
 | macOS LaunchDaemon (root) | `/Library/Application Support/sing-box-lxd/…` | `/Library` root `0755`, `Application Support` root:admin `0755`: trusted |
 | macOS `install-user` | `~/Library/Application Support/sing-box-lxd/…` | `/Users` root, the home and below the user's: trusted |
-| Console run as a user | `./lxd-state/…` from the start directory | trusted unless the start directory is group-writable (umask `002`, `0775`): then `core.dir` fails, §10, answer 1 |
-| `sudo sing-box lxd` from a user's folder (TUN needs root) | `./lxd-state/…` under `/home/alice` | `/home/alice` belongs to `alice`, the daemon runs as root: `core.dir` fails, the core does not start (§6, §10, answer 5) |
+| Console run as a user | `./lxd-state/…` from the start directory | trusted unless the start directory is group-writable (umask `002`, `0775`): then the state directory fails and the daemon does not start (§4.8), §10, answer 1 |
+| `sudo sing-box lxd` from a user's folder (TUN needs root) | `./lxd-state/…` under `/home/alice` | `/home/alice` belongs to `alice`, the daemon runs as root: the state directory fails, the daemon does not start (§4.8; in a terminal it exits with the text) |
 | `--state-dir` on a router's USB disk (`vfat`, `exfat`, `ntfs`) | owners and modes come from the mount options (`uid`, `gid`, `umask`/`dmask`), not from the disk | mounted as root with `umask=022` (`0755`): trusted; with `umask=000` (`0777`): fails, and `chmod` does nothing there: the operator changes the mount options |
 | Windows service | `<ProgramData>\sing-box-lxd\…` | no reparse point: trusted |
 | Core's log `/tmp/sing-box.log` on a router | `/tmp` sticky `1777`, root's | trusted when the file is root's with one link, or missing (§2.3) |
@@ -211,11 +211,56 @@ This replaces the refusal of the start of [180](../180-LXD_DAEMON_JSON_SECTIONS/
 
 ### 4.7 What stays
 
-- **The state directory** (`--state-dir`): out of scope; this task adds no check to it, the refusals of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 stay; a check of its owner is a task of its own after lx.53.
+- **The state directory** (`--state-dir`): §4.8.
 - **DHCP lease files** (`clients.dhcp_lease_files`): read only, never written. A lease file is read only when it is a regular file: `existingFiles` (`clientinfo.go:263-264`) checks `!info.IsDir()` and a size above zero; it becomes `info.Mode().IsRegular()`, so a device is skipped as well as a FIFO.
 - **Taildrop folders**: [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md).
 - **The hooks**: [135](../135-LXD_HOOKS/SPEC.md), unchanged.
 - **The other paths of the core's config** (`cache_file.path` set as an absolute path, certificates, a local rule set elsewhere): the core opens them itself, the daemon does not check them ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §4). `cache.db` with a relative path lands in `core.dir`, covered by §4.6.
+
+### 4.8 The state directory (`--state-dir`)
+
+The only refusal of the start in this task (owner, 2026-12-11): without its state directory the daemon cannot work at all (`daemon.json`, the keys, the client registry, last-good, the hooks).
+
+**What.** Before `daemon.json` is read, the state directory passes §2.1 and §2.2 with root and the daemon's user accepted; a missing one is created as in §2.2 (`0700`). One that fails is a start error of §4.9, with the text
+
+`ERROR lxd: state directory /home/alice/lxd-state: /home/alice belongs to uid 1000 (alice), mode 0755. Give /home/alice to root (chown root /home/alice) or start with another --state-dir`
+
+On Windows the rule of §2.4 applies (no reparse point on the way).
+
+**Where in the code.** `cmd/sing-box/cmd_lxd_lx.go` before `lxdDaemonOptions`, through `lxd.CheckStateDir`; `PrepareDaemonDirs` creates the folder through the same walk.
+
+### 4.9 Start errors that persist
+
+A refusal of the start that a restart cannot fix — the state directory of §4.8, a `daemon.json` that cannot be read or is wrong, the refusals of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 that stay (overlapping folders), the root-owned copy of [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) — no longer ends the process at once under a service manager (owner, 2026-12-11):
+
+- the error is written once, to the log and to the standard error, with the tail `; checking again every minute, exiting after an hour`;
+- every 60 s the daemon runs the same start checks again, without a line; once they pass it starts by itself (`INFO lxd: the start error is fixed, starting`); a different error is written once as well;
+- after an hour of waiting the process exits with the error and code 1: the service manager restarts it, and that exit is not a quick one for the limits of §4.11;
+- a `SIGTERM` or `SIGINT` (the Windows service: Stop) ends the waiting at once with code 0: stopping the service does not hang.
+
+In a terminal (standard output is a terminal, a console run) the error ends the process at once, as before: a typo in a flag or a file should not leave the operator waiting. The interval and the limit are variables of the package for tests.
+
+**Where in the code.** `lxd.WaitStart` (`lxd/startwait.go`); `lxdMain` and the body of the Windows service in `cmd/sing-box/cmd_lxd_lx.go` (on Windows the waiting runs inside the body, after the service reported Running, as the SCM gives the start 30 s).
+
+### 4.10 The address of the control channel
+
+At boot the address of `api.listen` may not exist yet (the router's interface comes up later; `net.Listen` at `lxd/daemon.go:319` answers `EADDRNOTAVAIL`, "cannot assign requested address"), or the port is still held (`EADDRINUSE`, the previous process). The daemon does not exit: it closes the listeners it opened, writes one line
+
+`WARN lxd: listen control channel at 192.168.1.1:9091: <error>; trying every 2 s, exiting after an hour`
+
+and tries all addresses again every 2 s. Once they all bind it goes on (`INFO lxd: control channel listening at …`). After an hour it exits with the error, code 1. A `SIGTERM` or `SIGINT` (the Windows service: Stop) ends the waiting at once. Other errors of `net.Listen` end the start as before, and in a terminal so do these two.
+
+### 4.11 Restarts by the service manager
+
+The service manager restarts the daemon after it exits; a daemon that exits soon after every start is stopped after a few tries (owner, 2026-12-11: «если в первые 10 минут не более 10 попыток»):
+
+| System | Setting |
+|---|---|
+| OpenWrt (procd) | `procd_set_param respawn 600 5 10`: an exit within 600 s of the start counts, 5 s pause, 10 such exits in a row stop the service; an exit after 10 minutes of work is restarted always. Replaces `respawn 3600 5 0` of [182](../182-LXD_CORE_CLOSE_DEADLINE/SPEC.md) rule 10 |
+| systemd | `[Unit]` `StartLimitIntervalSec=600`, `StartLimitBurst=10`; `[Service]` `Restart=always`, `RestartSec=2` as before |
+| macOS (launchd), Windows (SCM) | unchanged: launchd has no such limit and the SCM recovery is its own. Empty restarts are prevented by the waiting of §4.9 and §4.10 inside the daemon |
+
+The persistent errors (§4.9) and the missing address (§4.10) wait an hour inside the daemon, so they do not use up the tries. The templates: `lxd/service_linux.go`, `scripts-lx/openwrt/lxd-openwrt-setup.sh`, the example in `docs-lx/lxd-daemon.md`. Installed routers get the new script on the next run of the installer or `--service=install`; `lxd update` does not rewrite it.
 
 ## 5. When the check runs
 
@@ -227,6 +272,7 @@ This replaces the refusal of the start of [180](../180-LXD_DAEMON_JSON_SECTIONS/
 | resources | `PrepareDaemonDirs`, `newResourceStore` | every request of `/admin/resources` |
 | `taildrop_owner` | reading `daemon.json`, [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §2 | — (the key is read at start only) |
 | `core.dir` | `enterCoreDir` | every start of the core |
+| state directory | before `daemon.json` is read | — (§4.9: every minute while the start waits) |
 
 A folder that passes stays trusted unless root changes it: only root or the daemon's user can change the owner and mode of a trusted component. The checks after the start catch that change and are cheap (one `Lstat` per component), as for the hooks.
 
@@ -234,7 +280,8 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 
 - A folder of another user in `daemon.json` or in `log.output` no longer refuses the start or gets root's writes: its function is off, with a `WARN` and an entry in `/admin/info.path_problems`.
 - A config whose `log.output` points into such a folder logs into the daemon's log: on OpenWrt into `logread`.
-- Nothing changes for the service defaults (§2.5). It does change for an existing installation whose state directory lies in another user's folder (`sudo sing-box lxd` from a home folder) or on a disk mounted writable for everyone: the three default folders lie under the state directory, so the core no longer starts there. `lxd update` to lx.53 on such a machine sees a `fatal` core and rolls back to the old binary ([129](../129-LXD_UPDATE/SPEC.md)), which starts its core as before (§7; §10, answer 5).
+- Nothing changes for the service defaults (§2.5). It does change for an existing installation whose state directory lies in another user's folder (`sudo sing-box lxd` from a home folder) or on a disk mounted writable for everyone: the daemon does not start (§4.8) and waits for the fix (§4.9). `lxd update` to lx.53 on such a machine sees the service not answering and rolls back to the old binary ([129](../129-LXD_UPDATE/SPEC.md)), which starts as before (§7; §10, answer 5).
+- Under a service manager a start error that persists and a control address that does not exist yet keep the process waiting up to an hour instead of exiting (§4.9, §4.10); procd and systemd stop the service after 10 quick exits within 10 minutes (§4.11).
 - How it reaches users: release lx.53, together with [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) and [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md); no released version has the configurable folders yet.
 
 ## 7. Edge cases
@@ -262,6 +309,9 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 - **Leases**: a FIFO and a device in `dhcp_lease_files` — skipped without blocking.
 - **Windows**: a junction on the way of each folder — the same function off; a regular folder — works; `daemon.log.file` behind a junction — the log goes to the default file with its `WARN`.
 - **A non-root daemon**: its own folders pass; a folder `0775` of its own group fails with the `chmod go-w` text.
+- **The state directory**: another user's folder, a folder `0777` — the start error of §4.8 with its text; in a terminal the process exits at once.
+- **Waiting (§4.9, §4.10)**, time through hooks: the error written once, the start after the fix without a new line, the exit after the limit with code 1, `SIGTERM` during the waiting ends it at once; the address taken (`EADDRINUSE`) — waits and binds once it is free.
+- **Service templates (§4.11)**: the procd script has `respawn 600 5 10`, the systemd unit `StartLimitIntervalSec=600` and `StartLimitBurst=10` in `[Unit]`.
 
 ## 9. Files
 
@@ -277,7 +327,8 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 - `lxd/tailscale_gc.go`, `lxd/tailscale_state.go`: the gate of §4.3.
 - `lxd/clientinfo.go`: `existingFiles` reads regular files only.
 - `.github/workflows/lx-ci.yml`: the root tests of §8 in the `sudo` step of 181.
-- `docs-lx/lxd-daemon.md` and `.ru.md`: the rule of §2, the table of §2.5, what each `WARN` means.
+- `docs-lx/lxd-daemon.md` and `.ru.md`: the rule of §2, the table of §2.5, what each `WARN` means, the waiting and the restart limits.
+- `lxd/startwait.go` (new): §4.9; `lxd/daemon.go`: §4.10; `lxd/service_linux.go`, `scripts-lx/openwrt/lxd-openwrt-setup.sh`: §4.11.
 
 ## 10. Answers
 
@@ -286,8 +337,11 @@ AI PM answered the questions of the draft on 2026-12-11, each as recommended ([H
 1. **A console run with umask `002`** (§2.5): the rule stays as the owner gave it for every daemon; a start directory `0775` makes `core.dir` fail, and the `WARN` tells to `chmod go-w`.
 2. **The daemon's log on macOS and Windows** (§4.2): a failing `daemon.log.file` falls back to the default log file in the daemon's folder, taken over and rotated.
 3. **The reading routes of resources** (§4.4): reading is off too, with upload and deletion.
-4. **The state directory** (§4.7): out of scope; a check of its owner is a task of its own after lx.53.
+4. **The state directory** (§4.8): first out of scope; the owner (2026-12-11) moved it into this task: «да сразу в проверке папок делать не плодить задачи». It is the only refusal of the start.
 5. **Existing installations** in another user's folder or on a world-writable disk (§2.5, §6): accepted; the `WARN` names the fix, and the rollback of `lxd update` keeps the machine working.
 6. **The other refusals of 180 for `core.dir`** (§4.6): overlaps stay a refusal of the start; a file in its place, a folder that cannot be created and a failed `Chdir` become "the core does not start".
 7. **Deletion on request and node folders in an untrusted zone** (§4.3): `503` to `DELETE` by name or tag; the daemon does not create the nodes' folders there.
 8. **One walk shared with [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md)** (§2.2, §9): whichever task is coded first writes the helper, the second uses it.
+9. **Start errors that persist** (§4.9): the error once, a check every minute, the exit after an hour (owner, 2026-12-11: «перепроверяет раз в минуту, но через час закрывается»).
+10. **The control address** (§4.10): wait for it every 2 s, the exit after an hour (owner: «ждет до часу — потом закрывается»); a port in use the same.
+11. **Restart limits** (§4.11): procd `respawn 600 5 10`, systemd `StartLimitIntervalSec=600`, `StartLimitBurst=10` (owner: «если в первые 10 минут не более 10 попыток»); launchd and the SCM unchanged.
