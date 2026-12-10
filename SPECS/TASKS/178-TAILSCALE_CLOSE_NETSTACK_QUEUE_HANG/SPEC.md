@@ -120,10 +120,15 @@ in between — median 0, at most 299; with a 1 ms pause — about 10 700
 (≈ 10 per µs). The real logger of the endpoint (logtail plus the sing-box
 trace log) is slower per line, so it gives fewer turns per µs.
 
-Not checked: the real `tsnet.Server.Close` (it needs a started tsnet:
-control server, logtail, sockets) and a router. Check on a stand with a
-`tailscale` endpoint, the log level `trace` and several hundred TCP
-connections through the tailnet: an apply returns, and the number of
+The real `tsnet.Server.Close` is measured on the stand of
+[179](../179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.md) (a box with a
+`tailscale` endpoint, no network, log level `trace`): 0
+`ReadContext-for-write` lines in 7 closes, on a node with no connections.
+
+Not checked: the close of a real tsnet with several hundred TCP
+connections, and a router. Check on a stand with a `tailscale` endpoint in
+a live tailnet, the log level `trace` and several hundred TCP connections
+through the tailnet: an apply returns, and the number of
 `ReadContext-for-write` lines in the log at the close is small.
 
 ## 5. What remains open

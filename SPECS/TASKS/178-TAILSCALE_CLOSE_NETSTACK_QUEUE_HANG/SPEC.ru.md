@@ -122,9 +122,14 @@ Endpoint закрывает свой tsnet-сервер; `tsnet.Server.close` в
 endpoint'а (logtail плюс trace-журнал sing-box) тратит на строку больше,
 кругов за микросекунду у него меньше.
 
-Не проверено: настоящий `tsnet.Server.Close` (нужен запущенный tsnet:
-сервер управления, logtail, сокеты) и роутер. Проверка — на стенде с
-endpoint'ом `tailscale`, уровнем журнала `trace` и несколькими сотнями
+Настоящий `tsnet.Server.Close` замерен на стенде задачи
+[179](../179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.ru.md) (box с
+endpoint'ом `tailscale`, без сети, уровень журнала `trace`): 0 строк
+`ReadContext-for-write` за 7 закрытий, узел без соединений.
+
+Не проверено: закрытие настоящего tsnet с несколькими сотнями
+TCP-соединений и роутер. Проверка — на стенде с endpoint'ом `tailscale` в
+живом tailnet, уровнем журнала `trace` и несколькими сотнями
 TCP-соединений через tailnet: применение возвращается, строк
 `ReadContext-for-write` в журнале при закрытии немного.
 
