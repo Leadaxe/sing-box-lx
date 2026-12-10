@@ -1,155 +1,157 @@
 # SPEC: 107 — MASQUE_UPSTREAM_1_15_COMPARISON
 
-**Фича:** [RESEARCH](../../FEATURES/011-RESEARCH/FEATURE.md) · предмет — [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [RESEARCH](../../FEATURES/011-RESEARCH/FEATURE.md) · subject — [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | Q (question/исследование) |
-| Статус | C (complete) — 2026-09-28 |
-| Вопрос | Апстрим в 1.15 добавил свой MASQUE. Заменяет ли он наш outbound, чем реализации отличаются и что делать с нашей до перехода на 1.15 |
-| Срез апстрима | `upstream/testing` = `710d7c715` (`v1.15.0-alpha.9`); MASQUE пришёл коммитом `a23874fd8` в `alpha.7` |
-| Срез нашего кода | `lx` = `1b735351d` (номера строк ниже — на этом коммите) |
-| Связано | [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) — три дефекта из этого разбора, исправлены; [074](../074-MASQUE_VHTTP_AUTO/SPEC.md); [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) |
+| Type | Q (question/research) |
+| Status | C (complete) — 2026-09-28 |
+| Question | Upstream added its own MASQUE in 1.15. Does it replace our outbound, how do the implementations differ, and what to do with ours before moving to 1.15 |
+| Upstream snapshot | `upstream/testing` = `710d7c715` (`v1.15.0-alpha.9`); MASQUE arrived in commit `a23874fd8` in `alpha.7` |
+| Our code snapshot | `lx` = `1b735351d` (the line numbers below are at this commit) |
+| Related | [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) — three defects from this review, fixed; [074](../074-MASQUE_VHTTP_AUTO/SPEC.md); [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) |
 
-## 1. Ответ
+## 1. Answer
 
-1. **Апстримный клиент наш не заменяет.** С Cloudflare WARP он из коробки не работает:
-   мешают три места в коде (§4), остальное выражается конфигом.
-2. **Как транспорт апстримная реализация сильнее**: жизненный цикл, сетевой стек,
-   соответствие RFC 9484/9297 (§5).
-3. **Наша сильнее в том, ради чего писалась**: WARP, обход блокировки по SNI,
-   детекция молчания после успешного QUIC-хендшейка.
-4. **Пути совпадают**, имена типов в конфиге — нет (§3). До перехода на 1.15 коллизии
-   нет: наша база — `upstream/stable`.
-5. **Дефекты нашей реализации**, найденные по дороге, — в §6. Три дают зависание без
-   ошибки и исправлены в [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md).
+1. **The upstream client does not replace ours.** It does not work with Cloudflare WARP out of the box:
+   three places in the code get in the way (§4); the rest can be expressed in config.
+2. **As a transport the upstream implementation is stronger**: lifecycle, network stack,
+   conformance to RFC 9484/9297 (§5).
+3. **Ours is stronger at what it was written for**: WARP, bypassing an SNI block,
+   detecting silence after a successful QUIC handshake.
+4. **The paths coincide**, the type names in the config do not (§3). Until we move to 1.15 there
+   is no collision: our base is `upstream/stable`.
+5. **Defects in our implementation** found along the way are in §6. Three cause a hang with no
+   error and are fixed in [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md).
 
-Варианты перехода на 1.15 — в §8; выбранный путь (вариант A без сохранения своего типа конфига)
-развёрнут в [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) и отложен до выхода 1.15.
+The options for moving to 1.15 are in §8; the chosen path (option A without keeping our own config type)
+is developed in [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) and postponed until 1.15 is released.
 
-## 2. Что сделал апстрим
+## 2. What upstream did
 
-Два **endpoint**-типа, `masque-client` и `masque-server`: CONNECT-IP по RFC 9484 поверх
-HTTP/1.1, HTTP/2 и HTTP/3 с фолбэком версий.
+Two **endpoint** types, `masque-client` and `masque-server`: CONNECT-IP per RFC 9484 over
+HTTP/1.1, HTTP/2 and HTTP/3 with version fallback.
 
-| Свойство | Значение |
+| Property | Value |
 |---|---|
-| Ключи клиента | `server`, `server_port`, `username`, `password`, `path`, `headers`, `version` (1/2/3, дефолт 3), `disable_version_fallback`, `tls`, `advertise_routes`, `system`, `name`, `mtu` (дефолт 1280), `on_demand`, поля UDP NAT, HTTP/2 или QUIC, dial |
-| Стек | внутренний либо системный TUN (`system`) |
-| Направление | двунаправленный: входящие потоки отдаются в роутер |
-| Основа | новый общий `transport/http` (переписанный HTTP-прокси, CONNECT-UDP) и новый `transport/device` |
+| Client keys | `server`, `server_port`, `username`, `password`, `path`, `headers`, `version` (1/2/3, default 3), `disable_version_fallback`, `tls`, `advertise_routes`, `system`, `name`, `mtu` (default 1280), `on_demand`, UDP NAT, HTTP/2 or QUIC fields, dial |
+| Stack | internal or system TUN (`system`) |
+| Direction | bidirectional: incoming flows are handed to the router |
+| Basis | the new shared `transport/http` (rewritten HTTP proxy, CONNECT-UDP) and the new `transport/device` |
 
-В той же пачке 1.15 (32 коммита поверх `stable`, 335 файлов, +20k/−5.5k) для нас дороже
-самого MASQUE:
+In the same 1.15 batch (32 commits on top of `stable`, 335 files, +20k/−5.5k) these cost us more than
+MASQUE itself:
 
-| Коммит | Чем задевает |
+| Commit | How it affects us |
 |---|---|
-| `305b22d7f` Remove dependency on gVisor, `7c4f940be` Add go TUN stack | Переписаны `transport/wireguard/device_stack*`, wireguard-go поднят до v0.0.8. Наш masque-outbound стоит на gVisor-стеке из `transport/wireguard`, AWG — на форк-сабмодуле |
-| `1ca62ca8b` Rewrite HTTP proxy protocol | Основа апстримного MASQUE; задевает `protocol/http` |
-| `b248ad5d6` Fix outbound group resolution and interruption for nested groups | Зона наших задач 064 и 084 |
+| `305b22d7f` Remove dependency on gVisor, `7c4f940be` Add go TUN stack | `transport/wireguard/device_stack*` rewritten, wireguard-go raised to v0.0.8. Our masque outbound stands on the gVisor stack from `transport/wireguard`, AWG on the fork submodule |
+| `1ca62ca8b` Rewrite HTTP proxy protocol | The basis of upstream MASQUE; affects `protocol/http` |
+| `b248ad5d6` Fix outbound group resolution and interruption for nested groups | The zone of our tasks 064 and 084 |
 
-## 3. Коллизия путей
+## 3. Path collision
 
-| Путь | У нас | У апстрима | Состояние |
+| Path | Ours | Upstream's | State |
 |---|---|---|---|
-| `option/masque.go` | `MASQUEOutboundOptions` | `MASQUEClientEndpointOptions`, `MASQUEServerEndpointOptions` | снята: наш файл — `option/masque_lx.go` (`1b735351d`) |
-| `test/masque_test.go` | один тест разбора опций | сквозные тесты | снята: наш файл — `test/masque_lx_test.go` |
-| `protocol/masque/` | `outbound.go` и тесты | `client.go`, `endpoint.go`, `server.go` | один Go-пакет, файлы разные |
-| `transport/masque/` | `masque.go`, `client_h2.go`, `profile.go`, `request.go`, `connectip/` | `capsule.go`, `client.go`, `icmp.go`, `pool.go`, `server.go`, `session.go`, `template.go` | один Go-пакет, файлы разные |
+| `option/masque.go` | `MASQUEOutboundOptions` | `MASQUEClientEndpointOptions`, `MASQUEServerEndpointOptions` | resolved: our file is `option/masque_lx.go` (`1b735351d`) |
+| `test/masque_test.go` | one option-parsing test | end-to-end tests | resolved: our file is `test/masque_lx_test.go` |
+| `protocol/masque/` | `outbound.go` and tests | `client.go`, `endpoint.go`, `server.go` | one Go package, different files |
+| `transport/masque/` | `masque.go`, `client_h2.go`, `profile.go`, `request.go`, `connectip/` | `capsule.go`, `client.go`, `icmp.go`, `pool.go`, `server.go`, `session.go`, `template.go` | one Go package, different files |
 
-Тип в конфиге: у нас outbound `masque`, у апстрима endpoint `masque-client` /
-`masque-server` — конфиги не пересекаются. Грубая сверка идентификаторов в общих
-пакетах столкновений не нашла; полный пробный мерж с 1.15 не делался.
+Type in the config: ours is the `masque` outbound, upstream's is the `masque-client` /
+`masque-server` endpoint — the configs do not overlap. A rough check of identifiers in the shared
+packages found no collisions; a full trial merge with 1.15 was not done.
 
-## 4. Почему апстримный клиент не работает с WARP
+## 4. Why the upstream client does not work with WARP
 
-| Точка | Где у апстрима | Что нужно WARP | Объём шва |
+| Point | Where upstream has it | What WARP needs | Seam size |
 |---|---|---|---|
-| Токен протокола | `transport/masque/session.go:17` — константа `connect-ip` | `cf-connect-ip` | 6–10 строк |
-| Готовность сеанса | `transport/masque/client.go:336-397` — только после ADDRESS_ASSIGN | адреса статические, из регистрации | 15–25 строк |
-| HTTP/2 | `transport/http/client_h2.go:82-84` — без `SETTINGS_ENABLE_CONNECT_PROTOCOL` отказ и уход на HTTP/1.1 | обычный CONNECT без `:protocol`/`:scheme`/`:path` | 10–20 строк |
-| `SETTINGS_H3_DATAGRAM_00` (0x276) | `transport/http/client_h3.go:72` — не объявляется | по нашему коду объявляется | 1–3 строки |
-| Заголовки `cf-connect-proto`, `pq-enabled` | — | на h2 | 0, поле `headers` |
-| URI и authority | путь `/.well-known/masque/ip/*/*/`, authority = адрес сервера | `https://cloudflareaccess.com` | 0, `path` + `headers.Host` |
-| Пин ключа эндпоинта | `tls.certificate_public_key_sha256` | пин ECDSA-ключа | 0, sha256 от DER нашего `public_key` |
-| Клиентский сертификат | `tls.client_certificate` / `client_key`, готовый PEM | самоподписанный из ключа регистрации | 0, но серт готовится снаружи |
+| Protocol token | `transport/masque/session.go:17` — the constant `connect-ip` | `cf-connect-ip` | 6–10 lines |
+| Session readiness | `transport/masque/client.go:336-397` — only after ADDRESS_ASSIGN | addresses are static, from registration | 15–25 lines |
+| HTTP/2 | `transport/http/client_h2.go:82-84` — without `SETTINGS_ENABLE_CONNECT_PROTOCOL` it refuses and falls back to HTTP/1.1 | a plain CONNECT without `:protocol`/`:scheme`/`:path` | 10–20 lines |
+| `SETTINGS_H3_DATAGRAM_00` (0x276) | `transport/http/client_h3.go:72` — not advertised | advertised by our code | 1–3 lines |
+| Headers `cf-connect-proto`, `pq-enabled` | — | on h2 | 0, the `headers` field |
+| URI and authority | path `/.well-known/masque/ip/*/*/`, authority = server address | `https://cloudflareaccess.com` | 0, `path` + `headers.Host` |
+| Endpoint key pin | `tls.certificate_public_key_sha256` | pin of the ECDSA key | 0, sha256 of the DER of our `public_key` |
+| Client certificate | `tls.client_certificate` / `client_key`, a ready PEM | self-signed from the registration key | 0, but the cert is prepared outside |
 
-Проверку Extended CONNECT на h3 апстрим не делает (идёт через `OpenRequestStream`),
-шов там не нужен.
+Upstream does not check Extended CONNECT on h3 (it goes through `OpenRequestStream`),
+so no seam is needed there.
 
-**Не проверено на проводе:** шлёт ли WARP ADDRESS_ASSIGN и как отвечает на
-ADDRESS_REQUEST; примет ли долгоживущий клиентский сертификат; обязателен ли
-`pq-enabled`; нужна ли настройка 0x276. Апстримный клиент против WARP не запускался.
+**Not checked on the wire:** whether WARP sends ADDRESS_ASSIGN and how it answers
+ADDRESS_REQUEST; whether it accepts a long-lived client certificate; whether
+`pq-enabled` is mandatory; whether the 0x276 setting is needed. The upstream client was never run against WARP.
 
-Чего апстримным конфигом не выразить: дефолтный нейтральный SNI, автоматическую
-фрагментацию ClientHello при диале через detour (задача 060), `profile`,
-`idle_timeout` по таймеру простоя.
+What an upstream config cannot express: the default neutral SNI, automatic
+ClientHello fragmentation when dialing through a detour (task 060), `profile`,
+`idle_timeout` on an idle timer.
 
-## 5. Сравнение по осям
+## 5. Comparison by axis
 
-| Ось | Наша | Апстрим | Сильнее |
+| Axis | Ours | Upstream | Stronger |
 |---|---|---|---|
-| Жизненный цикл | Ленивый подъём на первом dial, сборка под одним мьютексом; фонового переподключения и backoff нет; смена сети не обрабатывается; смерть туннеля закрывает стек и рвёт все соединения | Фоновый цикл с backoff 1 с → 1 мин; смена сети перезапускает сеанс; устройство создаётся один раз и переживает переподключение; `on_demand` усыпляет по ссылкам маршрутизации, не по таймеру | апстрим |
-| Сетевой стек | gVisor из `transport/wireguard`; только tcp и udp; 3–4 копии на исходящий пакет, на h2 три копии и две аллокации на входящий | `transport/device`; ICMP; системный TUN; буферы из пула с headroom, запись капсул пачкой; настройки UDP NAT | апстрим |
-| Капсулы | ADDRESS_ASSIGN разбирается, к стеку не применяется; ADDRESS_REQUEST и неизвестный тип обрывают поток | Шлёт ADDRESS_REQUEST, на запрос сервера отвечает отказом, неизвестные типы пропускает, маршруты валидирует по RFC | апстрим |
-| ICMP и MTU | Только Packet Too Big с фиксированным 1280; TTL ≤ 1 отбрасывается без ответа | no-route, hop-limit, Packet Too Big с фактическим пределом; фолбэк с датаграмм на капсулы | апстрим |
-| Фолбэк h3 → h2 | 3 с по настенному таймеру от поднятого UDP-сокета; срабатывает на любой отказ h3, включая молчание после CONNECT | 5 с (дефолт quic-go); только на отказ до отправки CONNECT; h3 помечается сломанным на 5 с → 5 мин и перепроверяется, сброс при смене сети; есть h1 | смешанно |
-| TLS под WARP | Ключи регистрации напрямую, сертификат генерируется при старте, нейтральный SNI, автофрагментация | Общий блок `tls` | наша |
-| Диагностика | Причина смерти туннеля и фолбэк в логе; причина разрыва на уровне капсул теряется | Причина конца каждого сеанса в логе; фолбэк версий и отсутствие ADDRESS_ASSIGN не видны | смешанно |
-| Тесты | Юниты на граничные случаи фолбэка, teardown, пин, капсулы; сквозного теста нет | Сквозные self-to-self на h3/h2/h1, маршруты, PTB, backoff; юнитов нет | апстрим |
+| Lifecycle | Lazy bring-up on the first dial, assembly under one mutex; no background reconnect and no backoff; a network change is not handled; tunnel death closes the stack and drops all connections | A background loop with backoff 1 s → 1 min; a network change restarts the session; the device is created once and survives a reconnect; `on_demand` sleeps by routing references, not by a timer | upstream |
+| Network stack | gVisor from `transport/wireguard`; tcp and udp only; 3–4 copies per outgoing packet, on h2 three copies and two allocations per incoming one | `transport/device`; ICMP; system TUN; pooled buffers with headroom, capsules written in batches; UDP NAT settings | upstream |
+| Capsules | ADDRESS_ASSIGN is parsed but not applied to the stack; ADDRESS_REQUEST and an unknown type abort the stream | Sends ADDRESS_REQUEST, answers a server request with a refusal, skips unknown types, validates routes per the RFC | upstream |
+| ICMP and MTU | Only Packet Too Big with a fixed 1280; TTL ≤ 1 is dropped with no reply | no-route, hop-limit, Packet Too Big with the actual limit; fallback from datagrams to capsules | upstream |
+| Fallback h3 → h2 | 3 s on a wall-clock timer from the opened UDP socket; fires on any h3 failure, including silence after CONNECT | 5 s (quic-go default); only on a failure before CONNECT is sent; h3 is marked broken for 5 s → 5 min and rechecked, reset on a network change; has h1 | mixed |
+| TLS under WARP | Registration keys directly, the certificate is generated at start, neutral SNI, auto-fragmentation | A shared `tls` block | ours |
+| Diagnostics | The cause of tunnel death and the fallback are in the log; the cause of a break at the capsule level is lost | The cause of each session's end is in the log; the version fallback and a missing ADDRESS_ASSIGN are not visible | mixed |
+| Tests | Unit tests for fallback edge cases, teardown, pin, capsules; no end-to-end test | End-to-end self-to-self on h3/h2/h1, routes, PTB, backoff; no unit tests | upstream |
 
-## 6. Находки в нашей реализации
+## 6. Findings in our implementation
 
-Номера строк — на `1b735351d`. «Проверено» значит прочитано в коде; сценарий, при
-котором дефект срабатывает, в ряде случаев предположение — помечено.
+The line numbers are at `1b735351d`. "Checked" means read in the code; the scenario in which
+a defect fires is in some cases an assumption — marked as such.
 
-| # | Находка | Где | Состояние |
+| # | Finding | Where | State |
 |---|---|---|---|
-| N1 | Неизвестный тип капсулы и ADDRESS_REQUEST от сервера обрывают поток; RFC 9297 §3.2 требует неизвестные типы игнорировать | `transport/masque/connectip/connectip.go:239-243`, `:256-257` | открыто |
-| N2 | Ошибка чтения потока подменяется на закрытие, в лог уходит «use of closed network connection» вместо причины | `connectip.go:113-121` | открыто |
-| N3 | `Close()` на h2 берёт мьютекс записи до закрытия сокета; за зависшей записью ждёт таймаута TCP, с ним — разбор сеанса и `Outbound.Close()`. Порядок вызовов проверен, зависшая запись — предположение | `transport/masque/client_h2.go:303-311` | **исправлено, 108** |
-| N4 | На h2 нет учёта окна потока пира, клиентских PING и read-deadline: мёртвый путь обнаруживается только TCP keepalive | `client_h2.go:227-294` | открыто |
-| N5 | Победа h2 в `auto` необратима: запомненный h2 при отказе не пробует h3 до рестарта процесса | `protocol/masque/outbound.go:575-581`, `:677-685` | **исправлено, 108** |
-| N6 | `ReadResponse` на h3 не привязан к контексту: при молчании сервера после хендшейка dial держит мьютекс сборки, в `auto` течёт горутина с QUIC-соединением | `transport/masque/masque.go:113` | **исправлено, 108** |
-| N7 | Аллокация и копия до 1280 байт на каждый исходящий пакет ради редкого Packet Too Big | `connectip.go:381-388` | открыто |
-| N8 | QUIC-соединение при закрытии не получает `CloseWithError`: `http3.Transport.Close()` не закрывает соединение, отданное через `NewClientConn`; серверная сессия, вероятно, живёт до своего idle-timeout | `outbound.go:886-899`, `masque.go:37-47` | открыто |
-| N9 | Комментарий обещает пустой User-Agent, но на h3 quic-go его выкидывает, на h2 пустое поле уходит | `transport/masque/request.go:21-22` | открыто |
-| N10 | Мьютекс сборки удерживается на всё время установки туннеля; backoff нет, при мёртвом сервере каждый dial платит полную попытку | `outbound.go:425-480` | открыто |
-| N11 | Смена сети не обрабатывается: h3 переживает её через idle-timeout QUIC, h2 — через TCP keepalive | — | открыто |
-| N12 | Если сервер назначит адрес, отличный от конфига, пакеты молча отбрасываются стеком | `outbound.go:435-440` | открыто |
-| N13 | TTL ≤ 1 без ICMP Time Exceeded, traceroute через туннель пуст | `connectip.go:434-437`, `client_h2.go:478-481` | открыто |
+| N1 | An unknown capsule type and ADDRESS_REQUEST from the server abort the stream; RFC 9297 §3.2 requires unknown types to be ignored | `transport/masque/connectip/connectip.go:239-243`, `:256-257` | open |
+| N2 | A stream read error is replaced with a close; the log gets "use of closed network connection" instead of the cause | `connectip.go:113-121` | open |
+| N3 | `Close()` on h2 takes the write mutex before closing the socket; behind a stuck write it waits for the TCP timeout, and with it the session teardown and `Outbound.Close()`. The call order is verified, the stuck write is an assumption | `transport/masque/client_h2.go:303-311` | **fixed, 108** |
+| N4 | On h2 there is no accounting of the peer's stream window, no client PINGs and no read deadline: a dead path is detected only by TCP keepalive | `client_h2.go:227-294` | open |
+| N5 | An h2 win in `auto` is irreversible: a remembered h2 does not try h3 on failure until the process restarts | `protocol/masque/outbound.go:575-581`, `:677-685` | **fixed, 108** |
+| N6 | `ReadResponse` on h3 is not bound to the context: when the server is silent after the handshake the dial holds the assembly mutex, and in `auto` a goroutine with a QUIC connection leaks | `transport/masque/masque.go:113` | **fixed, 108** |
+| N7 | An allocation and copy of up to 1280 bytes per outgoing packet for the sake of a rare Packet Too Big | `connectip.go:381-388` | open |
+| N8 | On close the QUIC connection gets no `CloseWithError`: `http3.Transport.Close()` does not close a connection handed over via `NewClientConn`; the server session probably lives until its own idle timeout | `outbound.go:886-899`, `masque.go:37-47` | open |
+| N9 | A comment promises an empty User-Agent, but on h3 quic-go drops it, while on h2 the empty field is sent | `transport/masque/request.go:21-22` | open |
+| N10 | The assembly mutex is held for the whole tunnel setup; no backoff, with a dead server every dial pays for a full attempt | `outbound.go:425-480` | open |
+| N11 | A network change is not handled: h3 survives it through the QUIC idle timeout, h2 through TCP keepalive | — | open |
+| N12 | If the server assigns an address different from the config, packets are silently dropped by the stack | `outbound.go:435-440` | open |
+| N13 | TTL ≤ 1 without ICMP Time Exceeded, traceroute through the tunnel is empty | `connectip.go:434-437`, `client_h2.go:478-481` | open |
 
-Открытые находки не планируются к исправлению до решения о пути на 1.15: большинство
-(N1, N2, N4, N7, N11, N12, N13) уходит вместе с транспортом, если WARP-профиль
-пересаживается на апстримный.
+The open findings are not planned to be fixed before the decision on the path to 1.15: most of them
+(N1, N2, N4, N7, N11, N12, N13) go away together with the transport if the WARP profile
+is moved onto the upstream one.
 
-## 7. Находки в апстримной реализации
+## 7. Findings in the upstream implementation
 
-| # | Находка | Где |
+| # | Finding | Where |
 |---|---|---|
-| U1 | ADDRESS_REQUEST и маршруты пишутся до регистрации закрытия потока по контексту; заблокированная запись не прерывается ни Suspend, ни Restart | `transport/masque/client.go:185-195` |
-| U2 | `DialEarly` идёт под мьютексом клиента; сброс соединений при смене сети ждёт конца хендшейка | `transport/http/client_h3.go:76-104` |
-| U3 | Молчание после успешного QUIC-хендшейка не считается отказом h3: фолбэка на h2 нет, цикл повторяет h3 с backoff. Это наш полевой случай блокировки по SNI | `transport/http/client_h3.go:145` |
-| U4 | Без ADDRESS_ASSIGN сеанс жив, но не готов; ни лога, ни таймаута | `transport/masque/client.go:222-247` |
-| U5 | Буфер и копия на каждый пакет в записи endpoint'а, захват мьютекса на каждую пачку при `on_demand` | `protocol/masque/client.go:278-289` |
+| U1 | ADDRESS_REQUEST and routes are written before the stream's close-on-context is registered; a blocked write is interrupted by neither Suspend nor Restart | `transport/masque/client.go:185-195` |
+| U2 | `DialEarly` runs under the client mutex; dropping connections on a network change waits for the handshake to finish | `transport/http/client_h3.go:76-104` |
+| U3 | Silence after a successful QUIC handshake is not counted as an h3 failure: there is no fallback to h2, the loop repeats h3 with backoff. This is our field case of an SNI block | `transport/http/client_h3.go:145` |
+| U4 | Without ADDRESS_ASSIGN the session is alive but not ready; no log, no timeout | `transport/masque/client.go:222-247` |
+| U5 | A buffer and a copy per packet in the endpoint's write, a mutex acquired per batch with `on_demand` | `protocol/masque/client.go:278-289` |
 
-Общее с нами: адрес источника входящих пакетов не проверяется.
+Shared with us: the source address of incoming packets is not checked.
 
-Контрибуция в апстрим невозможна; U3 и U4 — то, что придётся закрывать своим слоем при
-пересадке на их транспорт.
+Contributing to upstream is impossible; U3 and U4 are what we would have to close with our own layer when
+moving onto their transport.
 
-## 8. Варианты для перехода на 1.15
+## 8. Options for moving to 1.15
 
-| Вариант | Что это | Цена | Оценка |
+| Option | What it is | Cost | Verdict |
 |---|---|---|---|
-| A. WARP-профиль поверх апстримного транспорта | Транспорт, стек, TLS и фолбэк версий — апстримные; свои — швы из §4 и детекция молчаливого CONNECT (U3). Свой тип `masque` и свои ключи сохранять не обязательно: маппинг конфига в приложениях меняется легко (решение владельца 2026-09-28) | Швы в чужих файлах, активно правимых в альфе; перенос `idle_timeout` на `on_demand` или отдельным слоем | выбран, отложен до выхода 1.15 — [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) |
-| B. Жить параллельно | Развести пакеты по путям (`protocol/masque` → свой каталог), обе реализации в дереве | Дешевле на первом мерже; ~4,5 тыс. строк своей дельты остаются, каждая правка апстримного стека (gVisor снят) требует адаптации нашего outbound | запасной |
-| C. Отказаться от своего | Только апстримный `masque-client` | WARP перестаёт работать | отвергнут |
+| A. WARP profile on top of the upstream transport | Transport, stack, TLS and version fallback are upstream's; ours are the seams from §4 and detection of a silent CONNECT (U3). Keeping our own `masque` type and our own keys is not required: the config mapping in the apps changes easily (owner's decision 2026-09-28) | Seams in other people's files that are actively edited in the alpha; moving `idle_timeout` onto `on_demand` or a separate layer | chosen, postponed until 1.15 is released — [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) |
+| B. Live side by side | Separate the packages by path (`protocol/masque` → our own directory), both implementations in the tree | Cheaper on the first merge; ~4.5 thousand lines of our own delta remain, every change to the upstream stack (gVisor removed) requires adapting our outbound | fallback |
+| C. Give up our own | Only the upstream `masque-client` | WARP stops working | rejected |
 
-## 9. Как проводилось
+## 9. How it was done
 
-- Чтение апстрима через `git show upstream/testing:<path>`, нашего — в рабочем дереве;
-  quic-go читался из кэша модулей (`v0.61.0-sing-box-mod.7`).
-- Находки N1, N3, N5 перепроверены по строкам вторым проходом.
-- Живых прогонов не было: ни апстримного клиента против WARP, ни сквозного сравнения
-  производительности. Выводы о копиях и аллокациях — по коду, без замера.
+- Upstream was read through `git show upstream/testing:<path>`, ours in the working tree;
+  quic-go was read from the module cache (`v0.61.0-sing-box-mod.7`).
+- Findings N1, N3, N5 were rechecked against the lines in a second pass.
+- There were no live runs: neither the upstream client against WARP nor an end-to-end performance comparison.
+  Conclusions about copies and allocations are from the code, without measurement.

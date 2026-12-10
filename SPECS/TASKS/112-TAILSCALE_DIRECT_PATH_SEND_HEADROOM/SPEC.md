@@ -1,137 +1,138 @@
 # SPEC: 112 — TAILSCALE_DIRECT_PATH_SEND_HEADROOM
 
-**Фича:** [AWG](../../FEATURES/003-AWG/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [AWG](../../FEATURES/003-AWG/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B — регрессия от нашего графта: AWG-правка wireguard-go ломает Tailscale |
-| Статус | C (closed) — вариант A, выпущено в v1.14.2-lx.10; прямой путь Tailscale проверен в поле 2026-09-29 |
-| Ветка | `lx` |
+| Type | B — a regression from our graft: the AWG change in wireguard-go breaks Tailscale |
+| Status | C (closed) — option A, released in v1.14.2-lx.10; the Tailscale direct path was checked in the field 2026-09-29 |
+| Branch | `lx` |
 | Base | `350f92ae1` (v1.14.2-lx.9) |
-| Связанные | Issue [#33](https://github.com/Leadaxe/sing-box-lx/issues/33); SPEC 003 (инвариант `MessageEncapsulatingTransportSize = 0`); SPEC 051 (перепрививка); полевой разбор 2026-09-29 |
+| Related | Issue [#33](https://github.com/Leadaxe/sing-box-lx/issues/33); SPEC 003 (the invariant `MessageEncapsulatingTransportSize = 0`); SPEC 051 (re-graft); field analysis 2026-09-29 |
 
-**Touches:** `submodules/wireguard-go` (`device/noise-protocol.go`, возможно `device/send.go`,
-`device/peer.go`), SPEC 003 (раздел про несущие инварианты и процедуру перепрививки).
+**Touches:** `submodules/wireguard-go` (`device/noise-protocol.go`, possibly `device/send.go`,
+`device/peer.go`), SPEC 003 (the section on load-bearing invariants and the re-graft procedure).
 
 ## Why
 
-Узел Tailscale не передаёт трафик пиру, как только до пира установлен прямой UDP-путь. Через DERP
-трафик идёт. Снаружи узел выглядит исправным: статус running, список устройств заполнен, проверка
-устройства (`tailcfg.PingDisco`) отвечает. TCP-соединение к пиру падает через 15 с
-(`context deadline exceeded`, таймаут SPEC 052).
+A Tailscale node does not pass traffic to a peer as soon as a direct UDP path to the peer is established. Through DERP
+traffic flows. From the outside the node looks healthy: status running, the device list is filled in, the device
+check (`tailcfg.PingDisco`) answers. A TCP connection to the peer fails after 15 s
+(`context deadline exceeded`, the SPEC 052 timeout).
 
-### Причина
+### Cause
 
-1. Графт AWG обнулил запас перед пакетом в нашем wireguard-go:
+1. The AWG graft zeroed the headroom before the packet in our wireguard-go:
    `submodules/wireguard-go/device/noise-protocol.go:71`, `MessageEncapsulatingTransportSize = 0`.
-   В sagernet/wireguard-go значение 8.
-2. Это значение уходит параметром `offset` в `conn.Bind.Send()` (`device/peer.go:191`,
+   In sagernet/wireguard-go the value is 8.
+2. This value goes as the `offset` parameter into `conn.Bind.Send()` (`device/peer.go:191`,
    `device/peer.go:502`).
-3. `replace` в `go.mod` глобальный, поэтому устройство WireGuard внутри Tailscale собрано из того же
-   форка.
-4. magicsock на прямом UDP-пути принимает только `offset == 8`
-   (`sagernet/tailscale@v1.102.1-sing-box-1.14-mod.5`, `wgengine/magicsock/rebinding_conn.go:85`) и
-   иначе возвращает ошибку. В запас он пишет Geneve-заголовок для peer relay.
-5. Путь через DERP проверки не содержит (`buff[offset:]`), disco-сообщения через эту функцию не
-   идут. Поэтому ping и трафик через релей работают.
+3. The `replace` in `go.mod` is global, so the WireGuard device inside Tailscale is built from the same
+   fork.
+4. On the direct UDP path magicsock accepts only `offset == 8`
+   (`sagernet/tailscale@v1.102.1-sing-box-1.14-mod.5`, `wgengine/magicsock/rebinding_conn.go:85`) and
+   otherwise returns an error. It writes the Geneve header for the peer relay into the headroom.
+5. The path through DERP contains no check (`buff[offset:]`), and disco messages do not
+   go through this function. That is why ping and traffic through the relay work.
 
-SPEC 003 называет ноль несущим инвариантом графта с обоснованием «sing-box-lx запас не использует».
-Для узла WireGuard это верно, для Tailscale нет.
+SPEC 003 calls zero a load-bearing invariant of the graft, with the reason "sing-box-lx does not use the headroom".
+For a WireGuard node that is true, for Tailscale it is not.
 
-### Полевые факты (2026-09-29)
+### Field facts (2026-09-29)
 
-- Ядро 1.14.2-lx.8, Android, узел `tailscale` без `detour` и без exit node, пир в той же Wi-Fi.
-- Политика tailnet по умолчанию (allow all), все узлы одного пользователя, тегов нет.
-- Тот же пир и порт с того же телефона доступны через другие клиенты Tailscale.
-- Лог уровня trace, порядок событий:
-  1. `wg: [peer] - Sending handshake initiation` (прямого пути ещё нет, уходит через DERP);
+- Core 1.14.2-lx.8, Android, a `tailscale` node without `detour` and without an exit node, the peer on the same Wi-Fi.
+- The default tailnet policy (allow all), all nodes of one user, no tags.
+- The same peer and port from the same phone are reachable through other Tailscale clients.
+- Trace-level log, order of events:
+  1. `wg: [peer] - Sending handshake initiation` (no direct path yet, goes through DERP);
   2. `magicsock: disco: node [peer] now using <lan-ip>:<port>`, `new contact ... via=direct`;
   3. `wg: [peer] - Received handshake response`;
-  4. через 15 с `Retrying handshake because we stopped hearing back after 15 seconds`;
+  4. 15 s later `Retrying handshake because we stopped hearing back after 15 seconds`;
   5. `wg: [peer] - Failed to send handshake initiation: RebindingUDPConn.WriteWireGuardBatchTo: [unexpected] offset (0) != Geneve header length (8)`.
-- На уровнях `info` и `debug` ошибки не видно: tsnet `Logf` отображён на `trace`.
+- At the `info` and `debug` levels the error is not visible: the tsnet `Logf` is mapped to `trace`.
 
-### Почему не заметили
+### Why it went unnoticed
 
-- Проверки графта (SPEC 003, процедура перепрививки) покрывают `transport/wireguard`,
-  `protocol/wireguard` и живой AWG-туннель. Узла Tailscale в них нет.
-- Константа не меняет типов, сборка проходит.
-- Отказывает только прямой путь; узел за `detour`, где прямой путь не строится, работает.
+- The graft checks (SPEC 003, the re-graft procedure) cover `transport/wireguard`,
+  `protocol/wireguard` and a live AWG tunnel. A Tailscale node is not in them.
+- The constant changes no types, the build passes.
+- Only the direct path fails; a node behind a `detour`, where no direct path is built, works.
 
 ## What
 
-Устройство WireGuard, которое создаёт Tailscale, передаёт в `Bind.Send()` `offset == 8`, и перед
-каждым пакетом в буфере есть 8 свободных байт. Поведение узлов WireGuard и AWG не меняется.
+The WireGuard device that Tailscale creates passes `offset == 8` to `Bind.Send()`, and before
+every packet the buffer has 8 free bytes. The behavior of WireGuard and AWG nodes does not change.
 
-### Условия
+### Conditions
 
-1. Узел Tailscale, прямой UDP-путь до пира: рукопожатие и данные уходят без ошибки `offset`.
-2. Узел Tailscale, путь через DERP: работает как сейчас.
-3. Узел WireGuard без AWG-полей: байты на проводе те же, что до правки.
-4. Узел AWG (2.0 и 3.x: `s1`–`s4`, `h1`–`h4`, `i1`–`i5`, header protection, паддинг): байты на
-   проводе те же, что до правки. Запас в датаграмму не попадает.
-5. Смена `s4` на лету (перенос элемента в `RoutineEncryption`) работает как сейчас.
+1. A Tailscale node, a direct UDP path to the peer: the handshake and data go out without the `offset` error.
+2. A Tailscale node, a path through DERP: works as now.
+3. A WireGuard node without AWG fields: the bytes on the wire are the same as before the change.
+4. An AWG node (2.0 and 3.x: `s1`–`s4`, `h1`–`h4`, `i1`–`i5`, header protection, padding): the bytes on
+   the wire are the same as before the change. The headroom does not get into the datagram.
+5. Changing `s4` on the fly (moving an item into `RoutineEncryption`) works as now.
 
-### Варианты правки
+### Change options
 
-Выбирает исполнитель по результату проверок, в этом порядке.
+The executor chooses based on the check results, in this order.
 
-**A. Вернуть константу 8 глобально.** Текущий `send.go` уже считает раскладку как
-`[запас][паддинг s4][заголовок][содержимое]` и везде складывает запас с паддингом
-(`plaintextOffset`, `outboundLayout`, `RoutineReadFromTUN`, `RoutineEncryption`). Если это так на
-всех путях отправки, правка сводится к одной константе и снимает отличие от апстрима. Проверить
-обязательно:
-- пути рукопожатия, cookie, junk и `i1`–`i5`: буфер собран с запасом и уходит с тем же `offset`;
-- `Bind` узла WireGuard (`transport/wireguard`) отрезает запас и не отправляет его в сеть;
-- `MaxContentSize` уменьшается на 8: MTU и `allocLength` не дают `EMSGSIZE` на AWG с паддингом
-  (находка SPEC 003 от 2026-06-10).
+**A. Return the constant 8 globally.** The current `send.go` already computes the layout as
+`[headroom][padding s4][header][content]` and everywhere adds the headroom to the padding
+(`plaintextOffset`, `outboundLayout`, `RoutineReadFromTUN`, `RoutineEncryption`). If this holds on
+all send paths, the change comes down to one constant and removes the difference from upstream. Must be checked:
+- the handshake, cookie, junk and `i1`–`i5` paths: the buffer is built with headroom and goes out with the same `offset`;
+- the WireGuard node's `Bind` (`transport/wireguard`) strips the headroom and does not send it to the network;
+- `MaxContentSize` shrinks by 8: MTU and `allocLength` do not give `EMSGSIZE` on AWG with padding
+  (a SPEC 003 finding of 2026-06-10).
 
-**B. Запас на устройство.** Если A ломает раскладку AWG: поле устройства, 8 без обфускации и 0 с
-AWG-параметрами; константа в смещениях заменяется полем. Дороже при перепрививке, поэтому только
-если A не проходит.
+**B. Headroom per device.** If A breaks the AWG layout: a device field, 8 without obfuscation and 0 with
+AWG parameters; the constant in the offsets is replaced by the field. More expensive on re-graft, so only
+if A does not pass.
 
-Правка в tailscale (снять проверку `offset`) не рассматривается: форка tailscale у нас нет, и запас
-нужен для peer relay.
+A change in tailscale (removing the `offset` check) is not considered: we have no tailscale fork, and the headroom
+is needed for the peer relay.
 
-## Тест
+## Test
 
-1. Юнит в `submodules/wireguard-go/device`: `Bind`-заглушка фиксирует `offset` и содержимое буфера;
-   для устройства без обфускации `offset == 8`, пакет начинается с `buf[8]`.
-2. Юнит на AWG: датаграмма на выходе `Bind` побайтно равна эталону до правки (существующие 8
-   AWG-тестов остаются зелёными).
-3. Юнит или интеграционный тест на узел Tailscale: отправка через `RebindingUDPConn` без ошибки
-   `offset`.
-4. Устройство: узел Tailscale без `detour`, пир в той же сети, TCP к пиру открывается; в trace-логе
-   нет строки `WriteWireGuardBatchTo: [unexpected] offset`.
-5. Устройство: живой AWG-туннель (2.0 и 3.x) и обычный WireGuard работают.
+1. A unit test in `submodules/wireguard-go/device`: a `Bind` stub records `offset` and the buffer contents;
+   for a device without obfuscation `offset == 8`, the packet starts at `buf[8]`.
+2. An AWG unit test: the datagram at the `Bind` output is byte-for-byte equal to the reference from before the change (the existing 8
+   AWG tests stay green).
+3. A unit or integration test for a Tailscale node: sending through `RebindingUDPConn` without the
+   `offset` error.
+4. Device: a Tailscale node without `detour`, the peer on the same network, TCP to the peer opens; the trace log
+   has no `WriteWireGuardBatchTo: [unexpected] offset` line.
+5. Device: a live AWG tunnel (2.0 and 3.x) and plain WireGuard work.
 
-## Документы
+## Documents
 
-- SPEC 003: инвариант `MessageEncapsulatingTransportSize = 0` заменить фактическим правилом;
-  в процедуру перепрививки добавить проверку узла Tailscale с прямым путём.
-- `docs-lx/lx-changelog.md`, индекс `SPECS/README.md`: строка задачи.
+- SPEC 003: replace the invariant `MessageEncapsulatingTransportSize = 0` with the actual rule;
+  add a check of a Tailscale node with a direct path to the re-graft procedure.
+- `docs-lx/lx-changelog.md`, the index `SPECS/README.md`: a task row.
 
-## Реализация
+## Implementation
 
-Вариант A. В `submodules/wireguard-go`:
+Option A. In `submodules/wireguard-go`:
 
-- `device/noise-protocol.go`: `MessageEncapsulatingTransportSize = 8`, строка как в апстриме.
-- `device/send.go`: буферы рукопожатия, ответа, cookie и `i1`–`i5` выделяются с запасом, датаграмма
-  собирается после него; cookie уходит с `offset` = запас (было 0).
-- `device/noise-protocol.go`, `JunkPackets`: junk-буферы с запасом.
-- Путь данных и keepalive (`plaintextOffset`, `outboundLayout`, `RoutineReadFromTUN`,
-  `RoutineEncryption`) уже складывал запас с паддингом, правка не понадобилась.
+- `device/noise-protocol.go`: `MessageEncapsulatingTransportSize = 8`, the line as in upstream.
+- `device/send.go`: the handshake, response, cookie and `i1`–`i5` buffers are allocated with headroom, the datagram
+  is built after it; the cookie goes out with `offset` = headroom (was 0).
+- `device/noise-protocol.go`, `JunkPackets`: junk buffers with headroom.
+- The data and keepalive path (`plaintextOffset`, `outboundLayout`, `RoutineReadFromTUN`,
+  `RoutineEncryption`) already added the headroom to the padding, no change was needed.
 
-Проверено по коду: `StdNetBind`, `WinRingBind` и `ClientBind` отрезают `offset` до записи в сокет,
-`reserved` пишется после запаса. `MaxContentSize` уменьшился на 8, как в апстриме; буфер
-`MaxMessageSize` вмещает запас при любом `s4` из uapi на MTU туннеля.
+Checked in the code: `StdNetBind`, `WinRingBind` and `ClientBind` strip `offset` before writing to the socket,
+`reserved` is written after the headroom. `MaxContentSize` shrank by 8, as in upstream; the `MaxMessageSize`
+buffer holds the headroom for any `s4` from uapi at the tunnel MTU.
 
-Тесты:
+Tests:
 
-- `device/lx_send_headroom_test.go`: пара устройств (WireGuard, AWG 2.0 с `jc`/`s1`–`s4`/`h`/`i1`/`i3`,
-  AWG 3.x с header protection и паддингом). `Bind`-обёртка проверяет `offset == 8`, затирает запас
-  `0xff`, как magicsock Geneve-заголовком, и пропускает трафик в обе стороны. С константой 0 тест
-  падает.
-- `protocol/tailscale/send_headroom_lx_test.go`: запас равен `packet.GeneveFixedHeaderLength`.
-- Существующие тесты `device`, `transport/wireguard`, `protocol/wireguard` зелёные; сабмодуль
-  собирается под windows/linux/android/ios.
+- `device/lx_send_headroom_test.go`: a pair of devices (WireGuard, AWG 2.0 with `jc`/`s1`–`s4`/`h`/`i1`/`i3`,
+  AWG 3.x with header protection and padding). A `Bind` wrapper checks `offset == 8`, overwrites the headroom with
+  `0xff`, as magicsock does with the Geneve header, and passes traffic in both directions. With the constant 0 the test
+  fails.
+- `protocol/tailscale/send_headroom_lx_test.go`: the headroom equals `packet.GeneveFixedHeaderLength`.
+- The existing tests of `device`, `transport/wireguard`, `protocol/wireguard` are green; the submodule
+  builds for windows/linux/android/ios.

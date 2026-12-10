@@ -157,12 +157,12 @@ outbound'ов, где исходящая датаграмма помечаетс
 | [021 — MASQUE_CONNECT_IP_OUTBOUND](../../TASKS/021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md) | Outbound целиком: профили, транспорты, туннель | C |
 | [062 — MASQUE_CONFIG_SCHEMA](../../TASKS/062-MASQUE_CONFIG_SCHEMA/SPEC.ru.md) | Сводная задача (2026-12-08): схема конфига masque; записи 062 и [131](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-131) — в её HISTORY.md | C |
 | [062 — MASQUE_CONFIG_SCHEMA_MIGRATION](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) | Конфиг к общему стандарту: `vhttp` вместо `network` (алиас `network` снят в lx.18), штатный блок TLS вместо плоских ключей — те пока на алиасах с предупреждением | C |
-| [074 — MASQUE_VHTTP_AUTO](../../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.md) | `vhttp: auto` — дефолт: глухой h3 через xhttp-хоп → откат на h2 за секунды (отвязанный fallback по таймеру 3 с, победивший режим запоминается) | D |
-| [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) | `lx.masque.idle_timeout` — глобальный дефолт окна простоя для всех masque-узлов; ключ узла сильнее | I |
-| [110 — MASQUE_ON_UPSTREAM_TRANSPORT](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) | Линия 1.15: апстримный endpoint `masque-client` с WARP-слоем (`profile: cloudflare`, `address`); свой outbound `masque` удалён. Живой WARP h3/h2 на стенде; в `lx` не влито | I |
-| [108 — MASQUE_UNBOUNDED_WAITS](../../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.md) | Три ожидания без предела: запомненный h2 в `auto` не возвращался к h3, закрытие h2-туннеля ждало зависшую запись, ответ на CONNECT-IP по h3 ждали без контекста | I |
-| [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) | Исследование: MASQUE апстрима 1.15 против нашего — совместимость с WARP, сравнение по осям, реестр дефектов, варианты перехода | C |
-| [091 — CONFIG_VALIDATION_TUIC_MASQUE](../../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) (§2) | `profile: standard` без `uri` — один текст ошибки при любом `vhttp`, с формой CONNECT-IP URI; проверка `uri` стоит раньше `vhttp` | C |
+| [074 — MASQUE_VHTTP_AUTO](../../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.ru.md) | `vhttp: auto` — дефолт: глухой h3 через xhttp-хоп → откат на h2 за секунды (отвязанный fallback по таймеру 3 с, победивший режим запоминается) | D |
+| [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) | `lx.masque.idle_timeout` — глобальный дефолт окна простоя для всех masque-узлов; ключ узла сильнее | I |
+| [110 — MASQUE_ON_UPSTREAM_TRANSPORT](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) | Линия 1.15: апстримный endpoint `masque-client` с WARP-слоем (`profile: cloudflare`, `address`); свой outbound `masque` удалён. Живой WARP h3/h2 на стенде; в `lx` не влито | I |
+| [108 — MASQUE_UNBOUNDED_WAITS](../../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) | Три ожидания без предела: запомненный h2 в `auto` не возвращался к h3, закрытие h2-туннеля ждало зависшую запись, ответ на CONNECT-IP по h3 ждали без контекста | I |
+| [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md) | Исследование: MASQUE апстрима 1.15 против нашего — совместимость с WARP, сравнение по осям, реестр дефектов, варианты перехода | C |
+| [091 — CONFIG_VALIDATION_TUIC_MASQUE](../../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.ru.md) (§2) | `profile: standard` без `uri` — один текст ошибки при любом `vhttp`, с формой CONNECT-IP URI; проверка `uri` стоит раньше `vhttp` | C |
 | [120 — PATH_MTU_ALIGN](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) | Issue #37: QUIC-прокси над masque получает `initial_packet_size` под MTU туннеля (WARP теряет внутренние IPv6-фрагменты); внешний QUIC masque стартует с `mtu + 51` вместо 1242; ICMP Too Big с фактическим бюджетом | I |
 | [121 — MASQUE_AUTO_MEMORY_TTL](../../TASKS/121-MASQUE_AUTO_MEMORY_TTL/SPEC.md) | Память h2 в `auto` — окно по лестнице 1 с → 10 мин вместо «навсегда»: один быстрый отказ h3 (`PROTOCOL_VIOLATION` от WARP) больше не паркует узел на TCP | I |
 | [137 — MASQUE_DRAINH3_LEAK](../../TASKS/137-MASQUE_DRAINH3_LEAK/SPEC.md) | Issue #52: в `auto` дренаж уже потреблённого результата h3 вешал горутину навсегда; она держала старый Outbound и через его контекст весь закрытый Box — мёртвый Box на каждый lxd apply, куча у `GOMEMLIMIT`, GC-спираль на роутере | I |
@@ -189,8 +189,8 @@ outbound'ов, где исходящая датаграмма помечаетс
   аудита ([AUDITS](../010-AUDITS/FEATURE.ru.md)).
 - **Апстрим 1.15 несёт свой MASQUE по тем же путям пакетов.** Типы в конфиге
   другие, с WARP он из коробки не работает; разбор —
-  [107](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md), план перевода на его транспорт —
-  [110](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md).
+  [107](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md), план перевода на его транспорт —
+  [110](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md).
 - **Вложенность требует внимания к размеру пакетов** — см.
   [HOTFIXES](../004-HOTFIXES/FEATURE.md).
 - **quic-go не закрывает чужой `PacketConn`.** Одноразовый транспорт при гашении

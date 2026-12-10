@@ -212,7 +212,7 @@ DNS-запросы — и управлять им. Штатный канал д�
 | [037 — RUNNING_CONFIG_RPC](../../TASKS/037-RUNNING_CONFIG_RPC/SPEC.ru.md) | Снапшот работающего конфига как источник правды при рассинхроне профиль↔ядро | C |
 | [038 — GOMOBILE_STRING_RETURN_FRAME_KILL](../../TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.ru.md) | Форма возврата снапшота: голая строка через мост убивала ядро на Android | C |
 | [058 — GET_URL_VIA_OUTBOUND](../../TASKS/058-GET_URL_VIA_OUTBOUND/SPEC.ru.md) | HTTP-пробник узла: GET через тег с возвратом тела ответа | D |
-| [099 — GETURL_NAIVE_NIL_REMOTEADDR_PANIC](../../TASKS/099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.md) | Пробник ронял процесс на naive-узле: conn cronet-go без адреса, `RemoteAddr().String()` на nil | I |
+| [099 — GETURL_NAIVE_NIL_REMOTEADDR_PANIC](../../TASKS/099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.ru.md) | Пробник ронял процесс на naive-узле: conn cronet-go без адреса, `RemoteAddr().String()` на nil | I |
 | [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/SPEC.md) | Сводная задача (2026-12-08): статус WG/AWG-пиров и сессии пира; строки 114 и 145 ниже — её записи в HISTORY.md | D |
 | [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114) | `GetWireGuardStatus(tag)`: состояние устройства и каждого пира WG/AWG; CLI `api peers`; сценарии — [CONSUMERS.md](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114-consumers) | I |
 | [145 — WG_PEER_SESSION_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-145) | Статус пира WG/AWG по сессиям: после включения, пробуждения или паузы сети хендшейк прошлой сессии не отдаётся; `sessionRxBytes`/`sessionTxBytes` рядом с итогом устройства | I |

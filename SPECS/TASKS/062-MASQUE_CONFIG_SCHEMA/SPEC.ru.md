@@ -9,7 +9,7 @@
 | Тип | F (feature) — схема конфига outbound `masque` и разбор старых ключей |
 | Статус | C — вложенный `tls` и `vhttp` в релизах с `v1.14.0-lx.26`; ключ `network` снят в `v1.14.3-lx.18`; плоские TLS-алиасы читаются с предупреждением, срок их снятия не назначен. Обе формы проверены на живом WARP по h3; `tls.disable_sni` на проводе не проверялся |
 | Build-tag | — собственного нет; тип `masque` собирается с апстрим-тегом `with_quic` |
-| Связано | [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md); [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md) — сам outbound; [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) — `vhttp: auto`; [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) — авто-фрагментация; [091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) — порядок проверок `uri`/`vhttp`; [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — линия 1.15 |
+| Связано | [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md); [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md) — сам outbound; [074](../074-MASQUE_VHTTP_AUTO/SPEC.ru.md) — `vhttp: auto`; [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) — авто-фрагментация; [091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.ru.md) — порядок проверок `uri`/`vhttp`; [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) — линия 1.15 |
 | Собрана из | [062](HISTORY.md#task-062) (2026-08), [131](HISTORY.md#task-131) (2026-10) |
 
 Задача собирает всё, что делалось со схемой конфига `masque`: переход к общей конвенции sing-box (вложенный `tls`, версия HTTP в `vhttp`) и снятие старых ключей. Новые правки этой области идут сюда же: новое поведение — правкой SPEC.md и записью в [HISTORY.md](HISTORY.md), а не новым номером (решение владельца 2026-12-08).
@@ -31,7 +31,7 @@
 
 | Ключ | Значения | Дефолт | Смысл |
 |---|---|---|---|
-| `vhttp` | `h3` · `h2` · `auto` | `auto` | Версия HTTP, несущая туннель. `auto` — h3 с откатом на h2 ([074](../074-MASQUE_VHTTP_AUTO/SPEC.md)); на профиле `standard` h2 нет, и `auto` там означает h3 |
+| `vhttp` | `h3` · `h2` · `auto` | `auto` | Версия HTTP, несущая туннель. `auto` — h3 с откатом на h2 ([074](../074-MASQUE_VHTTP_AUTO/SPEC.ru.md)); на профиле `standard` h2 нет, и `auto` там означает h3 |
 | `network_list` | `tcp` · `udp` | оба | Протоколы L4, которые пускаются в туннель. Не переименован в `network` |
 | `tls` | объект `OutboundTLSOptions` | нет блока | Стандартный TLS-блок; что из него действует, зависит от версии HTTP (§3) |
 
@@ -129,7 +129,7 @@ outbounds[N].network: json: unknown field "network"
 **В `NewOutbound`**, по порядку проверок:
 
 1. конфликт алиаса с новым ключом (§5);
-2. `profile: standard` без `uri` — проверка стоит раньше `vhttp`, текст один при любом `vhttp` ([091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md));
+2. `profile: standard` без `uri` — проверка стоит раньше `vhttp`, текст один при любом `vhttp` ([091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.ru.md));
 3. `vhttp` вне `h3|h2|auto`: `masque: invalid vhttp: … (expected h3, h2 or auto)`;
 4. `vhttp: h2` на `standard`: `masque: vhttp h2 is not implemented for the standard profile`;
 5. нет ни `ip`, ни `ipv6`; на `cloudflare` нет `private_key`/`public_key`; ключи не разбираются;
@@ -145,7 +145,7 @@ outbounds[N].network: json: unknown field "network"
 
 ## 8. Границы
 
-- Схема — линии `lx` (1.14). На линии 1.15 свой outbound `masque` заменён апстримным endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md)), и эта схема там не действует.
+- Схема — линии `lx` (1.14). На линии 1.15 свой outbound `masque` заменён апстримным endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md)), и эта схема там не действует.
 - Поведение туннеля, пиннинг, регистрация в WARP — вне задачи ([021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md)).
 - Переезд `network_list` в `network` с типом `NetworkList` не делается. Ключ свободен, решения нет ([131 §3 п.2](HISTORY.md#task-131)).
 - `tls.utls` для masque не поддержан ([062 §4](HISTORY.md#task-062)): ключ игнорируется с предупреждением (§4). На h3 uTLS работает иначе и требует отдельной проверки.
@@ -163,7 +163,7 @@ outbounds[N].network: json: unknown field "network"
 | `TestResolveLegacyNoReportWithoutLegacy` | новая форма проходит без изменений |
 | `TestWarnUnsupportedTLSOptions` | точный текст строки на `alpn`, `engine`, `utls`, `reality`, `ech`, kTLS и фрагментацию на h3; `engine: go` молчит; всё сразу даёт одну строку; выключенный блок и фрагментация на h2 молчат |
 
-Рядом: `TestResolveVHTTP*` в `auto_vhttp_lx_test.go` — дефолт `auto`, допустимые и отвергнутые значения ([074](../074-MASQUE_VHTTP_AUTO/SPEC.md)); `h2_tls_client_lx_test.go` — пиннинг, `insecure` и пустой `server_name` на h2; `TestH2TLSClientIgnoresUnsupportedTLSKeys` там же — h2-клиент собирается при `utls`, `reality`, `ech`, kTLS и `engine: apple`/`windows` в блоке, пиннинг на месте, ECH в итоговый конфиг не попадает.
+Рядом: `TestResolveVHTTP*` в `auto_vhttp_lx_test.go` — дефолт `auto`, допустимые и отвергнутые значения ([074](../074-MASQUE_VHTTP_AUTO/SPEC.ru.md)); `h2_tls_client_lx_test.go` — пиннинг, `insecure` и пустой `server_name` на h2; `TestH2TLSClientIgnoresUnsupportedTLSKeys` там же — h2-клиент собирается при `utls`, `reality`, `ech`, kTLS и `engine: apple`/`windows` в блоке, пиннинг на месте, ECH в итоговый конфиг не попадает.
 
 Живые проверки:
 

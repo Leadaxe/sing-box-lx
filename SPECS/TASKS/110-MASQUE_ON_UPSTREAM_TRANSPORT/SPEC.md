@@ -1,182 +1,184 @@
 # SPEC: 110 — MASQUE_ON_UPSTREAM_TRANSPORT
 
-**Фича:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) · [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) · [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | R (refactor) — перевод MASQUE с собственной реализации на апстримную с тонким слоем под Cloudflare WARP |
-| Статус | I (implemented) — 2026-11-05, ветка `lx-1.15`: швы в коде, юнит-тесты, живой WARP на NanoPi (h3 и h2 — `warp=on`); в `lx` не влито (линия 1.15 — только пререлизы). Не проверено вживую: фолбэк Ш4 на реальном молчащем эндпоинте, `on_demand` против таймера простоя, батарея, маппинг конфига в LxBox и лаунчере |
-| Условие возобновления | Апстрим выпустил 1.15.0 (или beta с замороженным API `transport/masque`, `transport/http`), либо владелец решил идти раньше |
-| Срез апстрима | `upstream/testing` = `e85872e91` (`v1.15.0-alpha.9` + 2, 2026-09-28). Ветка перезаливается force-push'ем: номера строк ниже верны для этого коммита |
-| Срез нашего кода | `lx` = `1f08c056c` (`v1.14.2-lx.8`) |
-| Источники | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) — сравнение и реестр дефектов; [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) — три исправленных зависания; [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md), [062](../062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062), [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) — наша реализация |
+| Type | R (refactor) — moving MASQUE from our own implementation to the upstream one with a thin layer for Cloudflare WARP |
+| Status | I (implemented) — 2026-11-05, branch `lx-1.15`: seams in the code, unit tests, live WARP on NanoPi (h3 and h2 — `warp=on`); not merged into `lx` (the 1.15 line is prereleases only). Not verified live: the S4 fallback on a real silent endpoint, `on_demand` against the idle timer, battery, the config mapping in LxBox and the launcher |
+| Resumption condition | Upstream released 1.15.0 (or a beta with a frozen `transport/masque`, `transport/http` API), or the owner decided to go earlier |
+| Upstream snapshot | `upstream/testing` = `e85872e91` (`v1.15.0-alpha.9` + 2, 2026-09-28). The branch is re-pushed with force-push: the line numbers below are valid for this commit |
+| Our code snapshot | `lx` = `1f08c056c` (`v1.14.2-lx.8`) |
+| Sources | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) — the comparison and the defect register; [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) — three fixed hangs; [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md), [062](../062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062), [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) — our implementation |
 
-Документ — проектная запись. Кода по нему нет. Всё, что касается поведения WARP против
-апстримного клиента, на проводе не проверялось и помечено как предположение.
+This document is a design record. There is no code behind it. Everything about how WARP behaves against
+the upstream client was not checked on the wire and is marked as an assumption.
 
-## 1. Состояние решений
+## 1. State of decisions
 
-| Вопрос | Состояние |
+| Question | State |
 |---|---|
-| Заменяет ли апстримный `masque-client` наш outbound | Нет: с WARP он из коробки не работает |
-| Оставлять ли свою реализацию транспорта | Нет. Транспорт, стек, жизненный цикл и TLS берём апстримные |
-| Оставлять ли свой тип `masque` и свои ключи конфига | Не обязательно. Решение владельца 2026-09-28: маппинг конфига в LxBox и лаунчере меняется легко, совместимость ключей — не ограничение |
-| Что остаётся нашим | Швы под WARP (§6) и фолбэк на h2 при молчании после QUIC-хендшейка |
-| Сколько ключей добавляем | Один или два: `profile` и, возможно, `address`. Зависит от этапа Э1 |
-| Когда | После стабилизации 1.15. Швы лежат в файлах, которые апстрим правит каждую неделю |
+| Does the upstream `masque-client` replace our outbound | No: it does not work with WARP out of the box |
+| Keep our own transport implementation | No. We take the upstream transport, stack, lifecycle and TLS |
+| Keep our own `masque` type and our own config keys | Not required. The owner's decision 2026-09-28: the config mapping in LxBox and the launcher changes easily, key compatibility is not a constraint |
+| What stays ours | The WARP seams (§6) and the fallback to h2 on silence after the QUIC handshake |
+| How many keys we add | One or two: `profile` and possibly `address`. Depends on stage P1 |
+| When | After 1.15 stabilizes. The seams lie in files that upstream edits every week |
 
-## 2. Логика апстрима
+## 2. Upstream logic
 
-Тип — **endpoint** `masque-client` (и парный `masque-server`). Один endpoint держит один туннель.
+The type is the **endpoint** `masque-client` (and the paired `masque-server`). One endpoint holds one tunnel.
 
-### 2.1 Сборка
+### 2.1 Assembly
 
 `protocol/masque/client.go`, `NewClientEndpoint`:
 
-1. Выбор версии HTTP: `version` 0 означает 3; без сборки с QUIC дефолт тихо становится 2.
-2. Keepalive по умолчанию 10 с. `InitialPacketSize` QUIC = `mtu + 51`, то есть 1331 при `mtu` 1280.
-3. Дайлер с `ResolverOnDetour`; `authority` берётся из заголовка `Host`, иначе из адреса сервера
-   (порт 443 опускается).
-4. Общий HTTP-клиент `transport/http` с блоком `tls` как есть.
-5. Клиент туннеля `transport/masque.Client` и описание устройства `transport/device`.
+1. HTTP version choice: `version` 0 means 3; in a build without QUIC the default quietly becomes 2.
+2. Default keepalive is 10 s. QUIC `InitialPacketSize` = `mtu + 51`, that is 1331 at `mtu` 1280.
+3. A dialer with `ResolverOnDetour`; `authority` is taken from the `Host` header, otherwise from the server address
+   (port 443 is omitted).
+4. The shared HTTP client `transport/http` with the `tls` block as is.
+5. The tunnel client `transport/masque.Client` and the device description `transport/device`.
 
-### 2.2 Жизненный цикл
+### 2.2 Lifecycle
 
-| Событие | Что происходит | Где |
+| Event | What happens | Where |
 |---|---|---|
-| `Start`, стадия Initialize | Создаётся устройство (внутренний стек или системный TUN). Оно одно на всю жизнь endpoint'а | `protocol/masque/client.go`, `Start` |
-| `Start`, стадия PostStart | Запускается фоновый цикл подключения | `transport/masque/client.go`, `loop` |
-| Цикл | `connect()` → сеанс → по завершении пауза с backoff 1 с → 1 мин; после успешного сеанса backoff сбрасывается | `loop`, `connect` |
-| Смена сети | `InterfaceUpdated` → `RestartSession`: текущий сеанс отменяется, соединения HTTP-клиента сбрасываются | `protocol/masque/client.go:214` |
-| `on_demand` | Endpoint не считается используемым сам по себе. Учёт ссылок усыпляет его (`Suspend`), когда на него не ссылается маршрутизация либо устройство на паузе, и будит при первом dial или пакете (`Resume`) | `route/reference.go:173-181`, `:254-265` |
-| Dial при неготовом туннеле | Без `on_demand` — сразу ошибка `endpoint is not ready yet`. С `on_demand` — пробуждение и ожидание готовности до `C.TCPTimeout` | `waitReady` |
+| `Start`, Initialize stage | The device is created (internal stack or system TUN). There is one for the endpoint's whole life | `protocol/masque/client.go`, `Start` |
+| `Start`, PostStart stage | The background connection loop starts | `transport/masque/client.go`, `loop` |
+| Loop | `connect()` → session → on completion a pause with backoff 1 s → 1 min; after a successful session the backoff resets | `loop`, `connect` |
+| Network change | `InterfaceUpdated` → `RestartSession`: the current session is canceled, the HTTP client's connections are reset | `protocol/masque/client.go:214` |
+| `on_demand` | The endpoint is not counted as used by itself. Reference counting puts it to sleep (`Suspend`) when routing does not reference it or the device is paused, and wakes it on the first dial or packet (`Resume`) | `route/reference.go:173-181`, `:254-265` |
+| Dial with a tunnel that is not ready | Without `on_demand` — an immediate `endpoint is not ready yet` error. With `on_demand` — a wake-up and a wait for readiness up to `C.TCPTimeout` | `waitReady` |
 
-Открытые соединения переживают переподключение туннеля, если адрес не сменился: стек не
-пересоздаётся.
+Open connections survive a tunnel reconnect if the address did not change: the stack is not
+recreated.
 
-### 2.3 Открытие туннеля
+### 2.3 Opening the tunnel
 
-`connect()` зовёт `httpClient.OpenTunnel(ctx, upgradeToken, path)` с таймаутом `C.TCPTimeout`.
-Порядок попыток — в `transport/http/tunnel_client.go`, `openTunnel`:
+`connect()` calls `httpClient.OpenTunnel(ctx, upgradeToken, path)` with the timeout `C.TCPTimeout`.
+The order of attempts is in `transport/http/tunnel_client.go`, `openTunnel`:
 
-| Шаг | Условие входа | Запрос | Что считается поводом идти дальше |
+| Step | Entry condition | Request | What counts as a reason to go on |
 |---|---|---|---|
-| HTTP/3 | h3 собран и не помечен сломанным | Extended CONNECT, `:protocol` = токен, `Capsule-Protocol: ?1` | Только `ErrHTTP3Unavailable`: отказ UDP-сокета, QUIC-хендшейка или открытия потока |
-| HTTP/2 | есть TLS, h2 не помечен неподдерживаемым | CONNECT с заголовком `:protocol` | Только отсутствие `SETTINGS_ENABLE_CONNECT_PROTOCOL` у сервера |
-| HTTP/1.1 | всегда последним | `GET` с `Connection: Upgrade`, `Upgrade: <токен>` | — |
+| HTTP/3 | h3 is built in and not marked broken | Extended CONNECT, `:protocol` = token, `Capsule-Protocol: ?1` | Only `ErrHTTP3Unavailable`: a UDP socket, QUIC handshake or stream open failure |
+| HTTP/2 | there is TLS, h2 is not marked unsupported | CONNECT with the `:protocol` header | Only the server's lack of `SETTINGS_ENABLE_CONNECT_PROTOCOL` |
+| HTTP/1.1 | always last | `GET` with `Connection: Upgrade`, `Upgrade: <token>` | — |
 
-Пометки:
+Marks:
 
-- h3 после отказа помечается сломанным на 5 с, затем срок удваивается до 5 мин. Сброс — при успехе
-  и при `ResetConnections` (смена сети).
-- «h2 без Extended CONNECT» — липкий флаг до `ResetConnections`.
-- `disable_version_fallback` запрещает все переходы.
-- Ответ принимается только с кодом 200 (h3, h2) или 101 (h1).
-- Чтение ответа на h3 привязано к контексту (`context.AfterFunc` с `CancelRead`/`CancelWrite`).
+- After a failure h3 is marked broken for 5 s, then the period doubles up to 5 min. It is reset on success
+  and on `ResetConnections` (network change).
+- "h2 without Extended CONNECT" is a sticky flag until `ResetConnections`.
+- `disable_version_fallback` forbids all transitions.
+- The response is accepted only with code 200 (h3, h2) or 101 (h1).
+- Reading the response on h3 is bound to the context (`context.AfterFunc` with `CancelRead`/`CancelWrite`).
 
-### 2.4 Сеанс
+### 2.4 Session
 
-`transport/masque/client.go`, `connect`, и `session.go`:
+`transport/masque/client.go`, `connect`, and `session.go`:
 
-1. Клиент шлёт `ADDRESS_REQUEST`: любой IPv4 (`0.0.0.0/32`, id 1) и любой IPv6 (`::/128`, id 2).
-2. Если заданы `advertise_routes`, шлёт `ROUTE_ADVERTISEMENT`.
-3. Два цикла чтения: датаграммы (если поток их умеет) и капсулы.
-4. `ADDRESS_ASSIGN` → адрес применяется к устройству, устройство запускается, сеанс становится
-   готовым, в лог уходит `assigned <адреса>`.
-5. `ROUTE_ADVERTISEMENT` от сервера → список маршрутов; пакеты вне его получают ICMP no-route.
-6. `ADDRESS_REQUEST` от сервера → отказ (назначение с неопределённым адресом).
-7. Неизвестные типы капсул пропускаются.
+1. The client sends `ADDRESS_REQUEST`: any IPv4 (`0.0.0.0/32`, id 1) and any IPv6 (`::/128`, id 2).
+2. If `advertise_routes` is set, it sends `ROUTE_ADVERTISEMENT`.
+3. Two read loops: datagrams (if the stream supports them) and capsules.
+4. `ADDRESS_ASSIGN` → the address is applied to the device, the device starts, the session becomes
+   ready, and `assigned <addresses>` goes to the log.
+5. `ROUTE_ADVERTISEMENT` from the server → a route list; packets outside it get ICMP no-route.
+6. `ADDRESS_REQUEST` from the server → a refusal (an assignment with an unspecified address).
+7. Unknown capsule types are skipped.
 
-**Готовность наступает только после шага 4.** До неё исходящие пакеты отбрасываются молча.
+**Readiness comes only after step 4.** Before it outgoing packets are dropped silently.
 
-### 2.5 Пакеты
+### 2.5 Packets
 
-| Направление | Путь |
+| Direction | Path |
 |---|---|
-| Из стека в туннель | Проверка адресата по маршрутам → для пересылаемых пакетов уменьшение hop limit → датаграмма QUIC. Если датаграмма не помещается: ICMP Packet Too Big с фактическим пределом; предел ниже 1280 — сеанс рвётся. Если поток датаграммы не умеет — капсула DATAGRAM в потоке |
-| Из туннеля в стек | Проверка адресата по своим адресам и объявленным маршрутам; чужой адресат → ICMP no-route обратно в туннель |
+| From the stack to the tunnel | Check the destination against the routes → for forwarded packets decrease the hop limit → a QUIC datagram. If the datagram does not fit: ICMP Packet Too Big with the actual limit; a limit below 1280 tears the session down. If the stream does not support datagrams — a DATAGRAM capsule in the stream |
+| From the tunnel to the stack | Check the destination against our own addresses and the advertised routes; a foreign destination → ICMP no-route back into the tunnel |
 
-На h2 и h1 датаграмм нет, пакеты идут капсулами внутри TCP-потока.
+On h2 and h1 there are no datagrams, packets go as capsules inside the TCP stream.
 
-### 2.6 Стек
+### 2.6 Stack
 
-`transport/device`: собственный TCP/IP-стек `sing-tun` либо системный TUN (`system: true`,
-`name`). TCP, UDP и ICMP. Настройки UDP NAT (`udp_mapping`, `udp_filtering`, `udp_nat_max`,
-`udp_timeout`). Endpoint двунаправленный: соединения, пришедшие из туннеля, отдаются в роутер.
-gVisor в 1.15 не используется.
+`transport/device`: the `sing-tun` own TCP/IP stack or a system TUN (`system: true`,
+`name`). TCP, UDP and ICMP. UDP NAT settings (`udp_mapping`, `udp_filtering`, `udp_nat_max`,
+`udp_timeout`). The endpoint is bidirectional: connections that arrived from the tunnel are handed to the router.
+gVisor is not used in 1.15.
 
-## 3. Логика наша
+## 3. Our logic
 
-Тип — **outbound** `masque`. Реализация: `protocol/masque/outbound.go`, `transport/masque/`.
+The type is the **outbound** `masque`. Implementation: `protocol/masque/outbound.go`, `transport/masque/`.
 
-### 3.1 Сборка
+### 3.1 Assembly
 
-1. Профиль (`cloudflare` по умолчанию, `standard`) задаёт токен протокола, заголовок для h2,
-   URI и SNI по умолчанию, пиннинг.
-2. TLS: самоподписанный клиентский сертификат на 24 часа генерируется из `private_key` при
-   каждом старте; подлинность эндпоинта — сверка его ECDSA-ключа с `public_key`, цепочка не
-   проверяется; SNI по умолчанию `www.cloudflare.com`.
-3. Для h2 TLS идёт через общий слой `common/tls` — отсюда фрагментация ClientHello, в том числе
-   автоматическая при диале через `detour`.
-4. QUIC: `InitialPacketSize` 1242, keepalive 30 с, датаграммы включены. Объявляется устаревшая
-   настройка `SETTINGS_H3_DATAGRAM_00` (0x276).
-5. `UDPFragmentDefault = true`: внешнему сокету разрешена фрагментация (028).
+1. The profile (`cloudflare` by default, `standard`) sets the protocol token, the header for h2,
+   the URI and SNI defaults, pinning.
+2. TLS: a self-signed client certificate for 24 hours is generated from `private_key` at
+   every start; endpoint authenticity is a comparison of its ECDSA key with `public_key`, the chain is not
+   verified; the default SNI is `www.cloudflare.com`.
+3. For h2 TLS goes through the shared `common/tls` layer — hence ClientHello fragmentation, including the
+   automatic one when dialing through a `detour`.
+4. QUIC: `InitialPacketSize` 1242, keepalive 30 s, datagrams enabled. The obsolete
+   setting `SETTINGS_H3_DATAGRAM_00` (0x276) is advertised.
+5. `UDPFragmentDefault = true`: the outer socket is allowed to fragment (028).
 
-### 3.2 Жизненный цикл
+### 3.2 Lifecycle
 
-| Событие | Что происходит |
+| Event | What happens |
 |---|---|
-| Старт ядра | Ничего: туннель ленивый |
-| Первый dial | Под мьютексом сборки создаётся gVisor-стек, открывается туннель, запускаются два насоса пакетов и, если задан `idle_timeout`, сторож простоя |
-| Простой дольше `idle_timeout` | Туннель, стек и насосы разбираются; следующий dial собирает заново |
-| Смерть туннеля | Разбирается всё, включая стек: открытые соединения рвутся. Причина один раз пишется в лог |
-| Смена сети | Не обрабатывается. h3 замечает её по idle-timeout QUIC, h2 — по TCP keepalive |
-| Повторные попытки | Фонового переподключения и backoff нет: каждая попытка — следствие чьего-то dial |
+| Core start | Nothing: the tunnel is lazy |
+| First dial | Under the assembly mutex a gVisor stack is created, the tunnel is opened, two packet pumps start and, if `idle_timeout` is set, an idle watchdog |
+| Idle longer than `idle_timeout` | The tunnel, stack and pumps are torn down; the next dial assembles again |
+| Tunnel death | Everything is torn down, including the stack: open connections break. The cause is logged once |
+| Network change | Not handled. h3 notices it by the QUIC idle timeout, h2 by TCP keepalive |
+| Retries | There is no background reconnect and no backoff: every attempt is a consequence of someone's dial |
 
-### 3.3 Открытие туннеля
+### 3.3 Opening the tunnel
 
-| `vhttp` | Поведение |
+| `vhttp` | Behavior |
 |---|---|
-| `h3` | QUIC → ожидание SETTINGS → Extended CONNECT с `:protocol` = `cf-connect-ip` → ответ 2xx → анонс маршрута по умолчанию |
-| `h2` | TCP + TLS → HTTP/2 вручную на `Framer`: преамбула, SETTINGS, **обычный** CONNECT (`:method`, `:authority`) с заголовками `cf-connect-proto: cf-connect-ip`, `pq-enabled: false`, `capsule-protocol: ?1`, пустым `user-agent` |
-| `auto` (дефолт) | h3 в отдельной горутине; через 3 с от поднятого UDP-сокета либо по ранней ошибке — h2. Победитель запоминается. Отказ запомненного h2 сбрасывает память и пробует h3 в той же попытке (108) |
+| `h3` | QUIC → wait for SETTINGS → Extended CONNECT with `:protocol` = `cf-connect-ip` → a 2xx response → announce the default route |
+| `h2` | TCP + TLS → HTTP/2 by hand on `Framer`: preamble, SETTINGS, a **plain** CONNECT (`:method`, `:authority`) with the headers `cf-connect-proto: cf-connect-ip`, `pq-enabled: false`, `capsule-protocol: ?1`, an empty `user-agent` |
+| `auto` (default) | h3 in a separate goroutine; after 3 s from the opened UDP socket, or on an early error — h2. The winner is remembered. A failure of the remembered h2 resets the memory and tries h3 in the same attempt (108) |
 
-Отличие от апстрима: поводом уйти с h3 служит **любой** исход, включая молчание сервера после
-успешного QUIC-хендшейка.
+Difference from upstream: the reason to leave h3 is **any** outcome, including server silence after a
+successful QUIC handshake.
 
-### 3.4 Сеанс и пакеты
+### 3.4 Session and packets
 
-- Адрес туннеля берётся из конфига (`ip`, `ipv6`). `ADDRESS_ASSIGN` разбирается и сохраняется, к
-  стеку не применяется. `ADDRESS_REQUEST` мы не шлём.
-- `ADDRESS_REQUEST` от сервера и неизвестный тип капсулы обрывают поток.
-- Шлём `ROUTE_ADVERTISEMENT` на весь IPv4 и IPv6.
-- ICMP: только Packet Too Big с фиксированным 1280. TTL ≤ 1 отбрасывается без ответа.
-- Только TCP и UDP (`network_list`); ICMP через туннель не ходит.
+- The tunnel address comes from the config (`ip`, `ipv6`). `ADDRESS_ASSIGN` is parsed and saved, but not applied
+  to the stack. We do not send `ADDRESS_REQUEST`.
+- `ADDRESS_REQUEST` from the server and an unknown capsule type abort the stream.
+- We send `ROUTE_ADVERTISEMENT` for all of IPv4 and IPv6.
+- ICMP: only Packet Too Big with a fixed 1280. TTL ≤ 1 is dropped with no reply.
+- Only TCP and UDP (`network_list`); ICMP does not go through the tunnel.
 
-## 4. Сопоставление
+## 4. Mapping
 
-Подробная таблица по осям — [107 §5](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md). Здесь — то,
-что определяет перенос.
+The detailed table by axis is [107 §5](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md). Here is what
+determines the move.
 
-| | Наша | Апстрим |
+| | Ours | Upstream |
 |---|---|---|
-| Роль в конфиге | outbound | endpoint |
-| Подъём туннеля | по первому dial | на старте, фоном; с `on_demand` — по обращению |
-| Адрес туннеля | из конфига | от сервера, капсулой |
-| Отказ h3 | любой исход за 3 с | только до отправки CONNECT, 5 с (дефолт quic-go) |
-| Память о версии | до отказа запомненной | пометка «сломан» с растущим сроком |
-| HTTP/1.1 | нет | есть |
-| HTTP/2 | вручную на `Framer`, обычный CONNECT | штатный клиент, Extended CONNECT |
-| Стек | gVisor | стек `sing-tun` или системный TUN |
-| ICMP | нет | есть |
-| Усыпление | таймер простоя | учёт ссылок и пауза устройства |
-| Код ответа | 2xx | строго 200 |
-| Keepalive | 30 с | 10 с |
+| Role in the config | outbound | endpoint |
+| Tunnel bring-up | on the first dial | at start, in the background; with `on_demand` — on use |
+| Tunnel address | from the config | from the server, by capsule |
+| h3 failure | any outcome within 3 s | only before CONNECT is sent, 5 s (quic-go default) |
+| Version memory | until the remembered one fails | a "broken" mark with a growing period |
+| HTTP/1.1 | no | yes |
+| HTTP/2 | by hand on `Framer`, plain CONNECT | the standard client, Extended CONNECT |
+| Stack | gVisor | the `sing-tun` stack or a system TUN |
+| ICMP | no | yes |
+| Sleep | idle timer | reference counting and device pause |
+| Response code | 2xx | strictly 200 |
+| Keepalive | 30 s | 10 s |
 | `InitialPacketSize` | 1242 | `mtu + 51` |
 
-## 5. Конфиги
+## 5. Configs
 
-### 5.1 Наш, сегодня
+### 5.1 Ours, today
 
 ```jsonc
 {
@@ -186,15 +188,15 @@ gVisor в 1.15 не используется.
       "tag": "warp",
       "server": "162.159.198.2",
       "server_port": 443,
-      "profile": "cloudflare",              // дефолт
-      "vhttp": "auto",                      // дефолт: h3, затем h2
+      "profile": "cloudflare",              // default
+      "vhttp": "auto",                      // default: h3, then h2
       "tls": { "server_name": "www.cloudflare.com" },
       "private_key": "<base64 DER EC private key>",
       "public_key":  "<base64 DER PKIX public key>",
       "ip":   "172.16.0.2/32",
       "ipv6": "2606:4700:110:8a1b::2/128",
       "mtu": 1280,
-      "idle_timeout": "5m",                 // дефолт выключен
+      "idle_timeout": "5m",                 // off by default
       "keep_alive_period": "30s",
       "network_list": ["tcp", "udp"]
     }
@@ -202,9 +204,9 @@ gVisor в 1.15 не используется.
 }
 ```
 
-### 5.2 Апстримный, свой сервер по RFC
+### 5.2 Upstream, your own server per the RFC
 
-Клиент:
+Client:
 
 ```jsonc
 {
@@ -216,7 +218,7 @@ gVisor в 1.15 не используется.
       "server_port": 443,
       "username": "user",
       "password": "secret",
-      "version": 3,                          // дефолт; фолбэк на 2 и 1 разрешён
+      "version": 3,                          // default; fallback to 2 and 1 is allowed
       "tls": { "enabled": true, "server_name": "vpn.example.com" },
       "mtu": 1280,
       "on_demand": true
@@ -225,7 +227,7 @@ gVisor в 1.15 не используется.
 }
 ```
 
-Сервер:
+Server:
 
 ```jsonc
 {
@@ -245,10 +247,10 @@ gVisor в 1.15 не используется.
 }
 ```
 
-Путь по умолчанию — `/.well-known/masque/ip/{target}/{ipproto}/`; клиент подставляет `*` на место
-обеих переменных.
+The default path is `/.well-known/masque/ip/{target}/{ipproto}/`; the client substitutes `*` for
+both variables.
 
-### 5.3 Целевой для WARP (предложение)
+### 5.3 Target for WARP (proposal)
 
 ```jsonc
 {
@@ -258,8 +260,8 @@ gVisor в 1.15 не используется.
       "tag": "warp",
       "server": "162.159.198.2",
       "server_port": 443,
-      "profile": "cloudflare",                                   // наш ключ, шов Ш1 + Ш3
-      "address": ["172.16.0.2/32", "2606:4700:110:8a1b::2/128"],  // наш ключ, шов Ш2
+      "profile": "cloudflare",                                   // our key, seam S1 + S3
+      "address": ["172.16.0.2/32", "2606:4700:110:8a1b::2/128"],  // our key, seam S2
       "path": "/",
       "headers": { "Host": "cloudflareaccess.com" },
       "tls": {
@@ -267,7 +269,7 @@ gVisor в 1.15 не используется.
         "server_name": "www.cloudflare.com",
         "client_certificate": ["-----BEGIN CERTIFICATE-----", "…"],
         "client_key": ["-----BEGIN EC PRIVATE KEY-----", "…"],
-        "certificate_public_key_sha256": ["<base64 sha256 от DER нашего public_key>"]
+        "certificate_public_key_sha256": ["<base64 sha256 of the DER of our public_key>"]
       },
       "initial_packet_size": 1242,
       "keep_alive_period": "30s",
@@ -278,375 +280,374 @@ gVisor в 1.15 не используется.
 }
 ```
 
-Сертификат и отпечаток готовит приложение:
+The certificate and the fingerprint are prepared by the app:
 
 ```bash
-# самоподписанный клиентский сертификат из ключа регистрации
+# a self-signed client certificate from the registration key
 openssl req -x509 -new -key warp-client.pem -subj "/" -days 1 -out warp-client.crt
-# отпечаток ключа эндпоинта для certificate_public_key_sha256
+# the endpoint key fingerprint for certificate_public_key_sha256
 base64 -d <<< "$PUBLIC_KEY" | openssl dgst -sha256 -binary | base64
 ```
 
-### 5.4 Соответствие ключей
+### 5.4 Key mapping
 
-| Наш ключ | Целевой | Примечание |
+| Our key | Target | Note |
 |---|---|---|
-| `type: masque` в `outbounds` | `type: masque-client` в `endpoints` | Группы ссылаются по тегу как раньше |
-| `profile` | `profile` | Новый ключ поверх апстрима; дефолт становится `standard` |
-| `vhttp: auto` | `version: 3` | Фолбэк включён по умолчанию |
+| `type: masque` in `outbounds` | `type: masque-client` in `endpoints` | Groups reference it by tag as before |
+| `profile` | `profile` | A new key on top of upstream; the default becomes `standard` |
+| `vhttp: auto` | `version: 3` | Fallback is on by default |
 | `vhttp: h3` | `version: 3`, `disable_version_fallback: true` | |
-| `vhttp: h2` | `version: 2` | Проверить, что после отказа h2 клиент не уходит на h1 |
+| `vhttp: h2` | `version: 2` | Check that after an h2 failure the client does not go to h1 |
 | `uri` | `path` + `headers.Host` | |
-| `private_key` | `tls.client_certificate`, `tls.client_key` | Сертификат выпускает приложение |
+| `private_key` | `tls.client_certificate`, `tls.client_key` | The app issues the certificate |
 | `public_key` | `tls.certificate_public_key_sha256` | |
-| `tls.server_name` и прочее в `tls` | то же | |
-| `ip`, `ipv6` | `address` | Новый ключ, если Э1 покажет, что он нужен |
+| `tls.server_name` and the rest of `tls` | the same | |
+| `ip`, `ipv6` | `address` | A new key, if P1 shows it is needed |
 | `mtu` | `mtu` | |
-| `idle_timeout`, `lx.masque.idle_timeout` | `on_demand` | Другой механизм, см. §7.3 |
-| `keep_alive_period` | `keep_alive_period` | Дефолт апстрима 10 с против наших 30 с |
-| `network_list` | — | Ключа нет; то же делается правилами маршрутизации |
-| `sni`, `skip_cert_verify`, `fragment*`, `network` | — | Алиасы старой схемы (062) уходят |
-| `udp_fragment`, `detour` и остальные поля dial | то же | |
+| `idle_timeout`, `lx.masque.idle_timeout` | `on_demand` | A different mechanism, see §7.3 |
+| `keep_alive_period` | `keep_alive_period` | Upstream default is 10 s against our 30 s |
+| `network_list` | — | No such key; the same is done with routing rules |
+| `sni`, `skip_cert_verify`, `fragment*`, `network` | — | Aliases of the old schema (062) go away |
+| `udp_fragment`, `detour` and the other dial fields | the same | |
 
-## 6. Швы
+## 6. Seams
 
-Шов — место, где наша правка входит в апстримный файл. Объём — оценка по чтению кода.
+A seam is a place where our change enters an upstream file. The size is an estimate from reading the code.
 
-### Ш1. Токен протокола
-
-| | |
-|---|---|
-| Что | WARP ждёт `:protocol = cf-connect-ip`, по RFC — `connect-ip` |
-| Где | Константа `upgradeToken` в `transport/masque/session.go:17`, единственное использование — `transport/masque/client.go:166` |
-| Правка | Поле токена в `ClientOptions`, подстановка в строке 166. Нижний слой `transport/http` токен уже принимает параметром |
-| Объём | 6–10 строк |
-| Серверная сторона | Не трогаем: `protocol/masque/server.go` регистрирует туннель под ключом `connect-ip` |
-| Риск | Низкий |
-
-### Ш2. Статический адрес
+### S1. Protocol token
 
 | | |
 |---|---|
-| Что | Адрес WARP выдаётся при регистрации устройства, а не капсулой |
-| Где | `transport/masque/client.go`: отправка `ADDRESS_REQUEST` в `connect` (строки 185–188), готовность в `handleAddressAssign` и `updateConfiguration` |
-| Правка | Если задан `address`: не слать `ADDRESS_REQUEST`, сразу вызвать `updateConfiguration` с адресами из конфига; пришедший `ADDRESS_ASSIGN` с другим адресом писать в лог предупреждением и не применять |
-| Объём | 15–25 строк |
-| Риск | Средний: неизвестно, что делает WARP в ответ на `ADDRESS_REQUEST` и шлёт ли `ADDRESS_ASSIGN` сам |
-| Может не понадобиться | Если Э1 покажет, что WARP присылает `ADDRESS_ASSIGN` с адресом регистрации |
+| What | WARP expects `:protocol = cf-connect-ip`, per the RFC it is `connect-ip` |
+| Where | The `upgradeToken` constant in `transport/masque/session.go:17`, its only use is `transport/masque/client.go:166` |
+| Change | A token field in `ClientOptions`, substitution at line 166. The lower layer `transport/http` already takes the token as a parameter |
+| Size | 6–10 lines |
+| Server side | Not touched: `protocol/masque/server.go` registers the tunnel under the key `connect-ip` |
+| Risk | Low |
 
-### Ш3. Обычный CONNECT на HTTP/2
-
-| | |
-|---|---|
-| Что | На h2 WARP ждёт обычный CONNECT без `:protocol`, `:scheme`, `:path`; тип туннеля передаётся заголовком `cf-connect-proto`. `SETTINGS_ENABLE_CONNECT_PROTOCOL` он не объявляет |
-| Где | `transport/http/tunnel_client.go`, `openTunnelHTTP2` (заголовок `:protocol` ставится всегда); `transport/http/client_h2.go`, `roundTripHTTP2` |
-| Правка | Ветка «туннель обычным CONNECT»: форма запроса уже есть в `connectHTTP2`, поверх неё заголовок `Capsule-Protocol` и заголовки профиля |
-| Объём | 10–20 строк |
-| Риск | Средний: файл общий для HTTP-прокси, апстрим правит его активно. Штатный клиент `x/net/http2` может отказаться вести обычный CONNECT как двунаправленный поток — наша реализация ради этого ведёт h2 вручную |
-| Без шва | Клиент получает отказ на h2 и уходит на h1, где WARP туннель не поднимает; в логе видна ошибка h1, а не причина |
-
-### Ш4. Фолбэк при молчании после QUIC-хендшейка
+### S2. Static address
 
 | | |
 |---|---|
-| Что | Эндпоинт завершает QUIC-хендшейк и не отвечает на CONNECT. Наш полевой случай: блокировка по SNI и прокси-хоп, пропускающий только TCP |
-| Где | `transport/http/client_h3.go`, `openStream`: ошибка после отправки запроса оборачивается в `HTTP/3 CONNECT`, а не в `ErrHTTP3Unavailable`; `tunnel_client.go`, `openTunnel` |
-| Правка | Считать истечение срока ожидания ответа поводом для перехода на h2; срок — 3 с, как сейчас |
-| Объём | 10–30 строк |
-| Риск | Средний: меняет поведение общего клиента. Ограничить туннельным путём, HTTP-прокси не трогать |
-| Без шва | Цикл повторяет h3 с backoff до 1 мин и на h2 не уходит |
+| What | The WARP address is issued at device registration, not by a capsule |
+| Where | `transport/masque/client.go`: sending `ADDRESS_REQUEST` in `connect` (lines 185–188), readiness in `handleAddressAssign` and `updateConfiguration` |
+| Change | If `address` is set: do not send `ADDRESS_REQUEST`, call `updateConfiguration` at once with the addresses from the config; log an incoming `ADDRESS_ASSIGN` with a different address as a warning and do not apply it |
+| Size | 15–25 lines |
+| Risk | Medium: it is unknown what WARP does in response to `ADDRESS_REQUEST` and whether it sends `ADDRESS_ASSIGN` on its own |
+| May not be needed | If P1 shows that WARP sends `ADDRESS_ASSIGN` with the registration address |
 
-### Ш5. Настройка 0x276
+### S3. Plain CONNECT on HTTP/2
 
 | | |
 |---|---|
-| Что | Наш клиент объявляет устаревшую `SETTINGS_H3_DATAGRAM_00`. В коде сказано, что WARP её ждёт; проверки этого утверждения нет |
-| Где | `transport/http/client_h3.go:72`, создание `http3.Transport` |
-| Правка | `AdditionalSettings` при профиле `cloudflare` |
-| Объём | 1–3 строки |
-| Может не понадобиться | Решает Э1 |
+| What | On h2 WARP expects a plain CONNECT without `:protocol`, `:scheme`, `:path`; the tunnel type is passed in the `cf-connect-proto` header. It does not advertise `SETTINGS_ENABLE_CONNECT_PROTOCOL` |
+| Where | `transport/http/tunnel_client.go`, `openTunnelHTTP2` (the `:protocol` header is always set); `transport/http/client_h2.go`, `roundTripHTTP2` |
+| Change | A "tunnel with a plain CONNECT" branch: the request shape already exists in `connectHTTP2`, on top of it the `Capsule-Protocol` header and the profile headers |
+| Size | 10–20 lines |
+| Risk | Medium: the file is shared with the HTTP proxy, upstream edits it actively. The standard `x/net/http2` client may refuse to run a plain CONNECT as a bidirectional stream — our implementation runs h2 by hand for this reason |
+| Without the seam | The client gets a refusal on h2 and goes to h1, where WARP does not bring the tunnel up; the log shows the h1 error, not the cause |
 
-### Ш6. Размещение ключей
+### S4. Fallback on silence after the QUIC handshake
 
-Оба новых ключа попадают в `_MASQUEClientEndpointOptions` (`option/masque.go`, апстримный файл).
-Поля выносятся в отдельную структуру в `option/masque_lx.go` и встраиваются одной строкой —
-правка в чужом файле остаётся однострочной и при встречном изменении даёт явный конфликт.
+| | |
+|---|---|
+| What | The endpoint completes the QUIC handshake and does not answer CONNECT. Our field case: an SNI block and a proxy hop that passes only TCP |
+| Where | `transport/http/client_h3.go`, `openStream`: an error after the request is sent is wrapped in `HTTP/3 CONNECT`, not in `ErrHTTP3Unavailable`; `tunnel_client.go`, `openTunnel` |
+| Change | Count the expiry of the response wait as a reason to go to h2; the period is 3 s, as now |
+| Size | 10–30 lines |
+| Risk | Medium: changes the behavior of the shared client. Limit it to the tunnel path, do not touch the HTTP proxy |
+| Without the seam | The loop repeats h3 with backoff up to 1 min and does not go to h2 |
 
-### Сводка
+### S5. The 0x276 setting
 
-| Шов | Файл апстрима | Обязателен | Объём, строк |
+| | |
+|---|---|
+| What | Our client advertises the obsolete `SETTINGS_H3_DATAGRAM_00`. The code says WARP expects it; there is no check of this claim |
+| Where | `transport/http/client_h3.go:72`, creation of `http3.Transport` |
+| Change | `AdditionalSettings` with the `cloudflare` profile |
+| Size | 1–3 lines |
+| May not be needed | P1 decides |
+
+### S6. Placement of the keys
+
+Both new keys land in `_MASQUEClientEndpointOptions` (`option/masque.go`, an upstream file).
+The fields are moved into a separate struct in `option/masque_lx.go` and embedded with one line —
+the change in someone else's file stays a one-liner and gives an explicit conflict on a concurrent change.
+
+### Summary
+
+| Seam | Upstream file | Required | Size, lines |
 |---|---|---|---|
-| Ш1 токен | `transport/masque/client.go`, `session.go` | да | 6–10 |
-| Ш2 адрес | `transport/masque/client.go` | решает Э1 | 15–25 |
-| Ш3 CONNECT на h2 | `transport/http/tunnel_client.go`, `client_h2.go` | да | 10–20 |
-| Ш4 фолбэк | `transport/http/client_h3.go`, `tunnel_client.go` | да | 10–30 |
-| Ш5 0x276 | `transport/http/client_h3.go` | решает Э1 | 1–3 |
-| Ш6 ключи | `option/masque.go` | да | 1 |
+| S1 token | `transport/masque/client.go`, `session.go` | yes | 6–10 |
+| S2 address | `transport/masque/client.go` | P1 decides | 15–25 |
+| S3 CONNECT on h2 | `transport/http/tunnel_client.go`, `client_h2.go` | yes | 10–20 |
+| S4 fallback | `transport/http/client_h3.go`, `tunnel_client.go` | yes | 10–30 |
+| S5 0x276 | `transport/http/client_h3.go` | P1 decides | 1–3 |
+| S6 keys | `option/masque.go` | yes | 1 |
 
-Итого 43–89 строк в пяти апстримных файлах против ~4,5 тыс. строк собственной реализации сегодня.
+In total 43–89 lines in five upstream files against ~4.5 thousand lines of our own implementation today.
 
-## 7. Особенности и узкие места
+## 7. Features and bottlenecks
 
-### 7.1 Особенности WARP
+### 7.1 WARP features
 
-| Особенность | Следствие |
+| Feature | Consequence |
 |---|---|
-| Не объявляет поддержку Extended CONNECT ни на h3, ни на h2 | На h3 апстрим этого не проверяет; на h2 штатный клиент отказывает — шов Ш3 |
-| Свой токен `cf-connect-ip` | Шов Ш1 |
-| Адрес выдаётся при регистрации | Шов Ш2 |
-| Подлинность — по ключу эндпоинта, имя в сертификате не совпадает с SNI | `certificate_public_key_sha256` пропускает проверку цепочки — конфигом выразимо |
-| Клиентский сертификат — самоподписанный из ключа регистрации | Сейчас выпускается на 24 часа при каждом старте. Примет ли WARP долгоживущий — не проверено |
-| Имя эндпоинта в SNI режется DPI | SNI задаёт приложение; дефолта в ядре больше не будет |
-| URI запроса — `https://cloudflareaccess.com` без пути | У апстрима путь обязан начинаться с `/`. Какой `:path` уходит у нас при пустом пути и важен ли он WARP — не проверено |
-| С некоторых выходных адресов QUIC игнорируется без отказа | Шов Ш4 |
-| Туннеля на HTTP/1.1 нет: `GET` с `Upgrade` получает `404 Not Found`, `CONNECT` — `400 Bad Request` (16 форм запроса, §12) | Профиль `cloudflare` на h1 не спускается и `version: 1` не принимает — шов Ш8 |
+| It does not advertise Extended CONNECT support on either h3 or h2 | On h3 upstream does not check this; on h2 the standard client refuses — seam S3 |
+| Its own token `cf-connect-ip` | Seam S1 |
+| The address is issued at registration | Seam S2 |
+| Authenticity is by the endpoint key, the name in the certificate does not match the SNI | `certificate_public_key_sha256` skips the chain check — expressible in config |
+| The client certificate is self-signed from the registration key | Now it is issued for 24 hours at every start. Whether WARP accepts a long-lived one is not checked |
+| The endpoint name in the SNI is cut by DPI | The SNI is set by the app; there will be no default in the core any more |
+| The request URI is `https://cloudflareaccess.com` with no path | In upstream the path must start with `/`. Which `:path` we send with an empty path and whether it matters to WARP is not checked |
+| From some egress addresses QUIC is ignored without a refusal | Seam S4 |
+| There is no tunnel on HTTP/1.1: `GET` with `Upgrade` gets `404 Not Found`, `CONNECT` gets `400 Bad Request` (16 request forms, §12) | The `cloudflare` profile does not go down to h1 and does not accept `version: 1` — seam S8 |
 
-### 7.2 Особенности апстримной реализации
+### 7.2 Features of the upstream implementation
 
-| Особенность | Следствие |
+| Feature | Consequence |
 |---|---|
-| Без `ADDRESS_ASSIGN` сеанс жив, но не готов; в логе об этом ничего | Отказ выглядит как таймаут dial. При испытаниях смотреть строку `assigned` |
-| Код ответа строго 200 | Если WARP отвечает другим 2xx, нужен ещё один шов |
-| Ошибка h2 про Extended CONNECT распознаётся по тексту (`extended connect not supported`) | Хрупко: смена текста в `x/net` молча отключит фолбэк на h1 |
-| Флаг «h2 без Extended CONNECT» липкий до смены сети | После одного отказа h2 не пробуется |
-| `InitialPacketSize` = `mtu + 51` | На путях с малым MTU первый пакет QUIC может не пройти. Задавать `initial_packet_size` явно |
-| `on_demand` + dial: ожидание готовности до `C.TCPTimeout` | Первый запрос после сна платит полный подъём туннеля, как у нас |
-| Без `on_demand` туннель поднимается на старте ядра | N узлов WARP в группе — N живых туннелей и N keepalive каждые 10 с |
-| `DialEarly` под мьютексом клиента | Сброс соединений при смене сети ждёт конца хендшейка |
-| Запись первых капсул до регистрации отмены | Заблокированная запись не прерывается ни сном, ни рестартом сеанса |
-| Источник входящих пакетов не проверяется | Как и у нас |
+| Without `ADDRESS_ASSIGN` the session is alive but not ready; nothing about this in the log | A failure looks like a dial timeout. When testing, look at the `assigned` line |
+| The response code is strictly 200 | If WARP answers with another 2xx, one more seam is needed |
+| The h2 error about Extended CONNECT is recognized by text (`extended connect not supported`) | Fragile: a text change in `x/net` will silently turn off the fallback to h1 |
+| The "h2 without Extended CONNECT" flag is sticky until a network change | After one h2 failure h2 is not tried |
+| `InitialPacketSize` = `mtu + 51` | On paths with a small MTU the first QUIC packet may not get through. Set `initial_packet_size` explicitly |
+| `on_demand` + dial: wait for readiness up to `C.TCPTimeout` | The first request after sleep pays for the full tunnel bring-up, as ours does |
+| Without `on_demand` the tunnel comes up at core start | N WARP nodes in a group — N live tunnels and N keepalives every 10 s |
+| `DialEarly` under the client mutex | Dropping connections on a network change waits for the handshake to finish |
+| Writing the first capsules before the cancellation is registered | A blocked write is interrupted by neither sleep nor a session restart |
+| The source of incoming packets is not checked | The same as ours |
 
-### 7.3 Усыпление: таймер против учёта ссылок
+### 7.3 Sleep: a timer against reference counting
 
-| | `idle_timeout` (наш) | `on_demand` (апстрим) |
+| | `idle_timeout` (ours) | `on_demand` (upstream) |
 |---|---|---|
-| Повод уснуть | нет трафика дольше срока | на узел не ссылается маршрутизация либо устройство на паузе |
-| Узел выбран в группе, трафика нет | уснёт | не уснёт |
-| Узел не выбран | уснёт по таймеру | уснёт сразу |
-| Пауза устройства | не учитывается | усыпляет |
+| Reason to sleep | no traffic for longer than the period | routing does not reference the node, or the device is paused |
+| The node is selected in a group, no traffic | sleeps | does not sleep |
+| The node is not selected | sleeps on the timer | sleeps at once |
+| Device pause | not taken into account | puts to sleep |
 
-Для одиночного WARP как узла по умолчанию `on_demand` не усыпит туннель никогда, кроме паузы
-устройства. Разница по батарее неизвестна, нужен замер (этап Э7). Если замер покажет проигрыш,
-таймер простоя возвращается отдельным слоем поверх `Suspend`/`Resume`.
+For a lone WARP as the default node `on_demand` will never put the tunnel to sleep, except on a device
+pause. The battery difference is unknown, a measurement is needed (stage P7). If the measurement shows a loss, the
+idle timer comes back as a separate layer on top of `Suspend`/`Resume`.
 
-### 7.4 Узкие места, общие для обеих
+### 7.4 Bottlenecks common to both
 
-- **TCP внутри TCP на h2 и h1.** Потеря одного сегмента задерживает все пакеты туннеля; два
-  механизма повторной отправки мешают друг другу. h2 — запасной путь, не основной.
-- **Фрагментация внешнего UDP.** С lx.8 на Linux и Android `UDPFragmentDefault` снимает DF явно.
-  У `masque` по h3 он оставлен, хотя QUIC рассчитан на DF. После переноса решить заново: апстрим у
-  своих QUIC-протоколов флаг убрал.
-- **Холодный первый dial.** QUIC-хендшейк, CONNECT, стек: короткий таймаут `urltest` помечает
-  свежий узел мёртвым на первой пробе.
-- **TCP-only-хоп в `detour`.** h3 через него не проходит и отказа не даёт. Без Ш4 узел не поднимется.
+- **TCP inside TCP on h2 and h1.** Loss of one segment delays all tunnel packets; two
+  retransmission mechanisms get in each other's way. h2 is a fallback path, not the main one.
+- **Fragmentation of the outer UDP.** Since lx.8 on Linux and Android `UDPFragmentDefault` clears DF explicitly.
+  For `masque` over h3 it was left in place, although QUIC is designed for DF. After the move decide again: upstream
+  removed the flag for its own QUIC protocols.
+- **Cold first dial.** QUIC handshake, CONNECT, stack: a short `urltest` timeout marks
+  a fresh node dead on the first probe.
+- **A TCP-only hop in `detour`.** h3 does not get through it and gives no refusal. Without S4 the node will not come up.
 
-### 7.5 Что меняется для пользователя
+### 7.5 What changes for the user
 
-- Узел переезжает из `outbounds` в `endpoints`.
-- Конфиги, написанные руками (роутеры с `lxd`), приложения не перегенерируют. Нужен либо один
-  релиз с алиасом старого типа и предупреждением, либо таблица миграции в нотах.
-- Через туннель начинает ходить ICMP.
-- Соединения переживают переподключение туннеля.
+- The node moves from `outbounds` to `endpoints`.
+- Hand-written configs (routers with `lxd`) are not regenerated by the apps. Either one
+  release with an alias for the old type and a warning, or a migration table in the notes is needed.
+- ICMP starts to go through the tunnel.
+- Connections survive a tunnel reconnect.
 
-## 8. Программа и методика испытаний
+## 8. Test program and methodology
 
-### 8.1 Цель
+### 8.1 Goal
 
-Установить, поднимает ли апстримный клиент туннель к WARP, какие швы для этого необходимы, и не
-хуже ли результат нашей реализации по работоспособности, устойчивости и расходу энергии.
+To establish whether the upstream client brings the tunnel up to WARP, which seams are needed for that, and whether
+the result is no worse than our implementation in operability, stability and energy use.
 
-### 8.2 Объекты
+### 8.2 Subjects
 
-| Обозначение | Что это |
+| Label | What it is |
 |---|---|
-| Н | Наше ядро `v1.14.2-lx.8`, outbound `masque` |
-| А0 | Апстримное ядро из `upstream/testing` без правок |
-| А1…А5 | А0 с наложенными швами по одному, в порядке Ш1, Ш2, Ш3, Ш4, Ш5 |
-| Ц | Целевая сборка: ветка `lx` на базе 1.15 со всеми нужными швами |
+| O | Our core `v1.14.2-lx.8`, the `masque` outbound |
+| U0 | The upstream core from `upstream/testing` with no changes |
+| U1…U5 | U0 with the seams applied one at a time, in the order S1, S2, S3, S4, S5 |
+| T | The target build: the `lx` branch on top of 1.15 with all the needed seams |
 
-### 8.3 Стенды
+### 8.3 Stands
 
-| Стенд | Состав | Для чего |
+| Stand | Composition | What for |
 |---|---|---|
-| С1 | Mac, прямой выход в сеть. Отдельный каталог с `upstream/testing` (обычный `git worktree`, форк-сабмодули ему не нужны), сборка с `with_quic`. Конфиг: `mixed`-inbound → узел WARP. Ключи и адреса реальной регистрации | Э1–Э5 |
-| С2 | С1 плюс `tcpdump` на внешнем интерфейсе и `SSLKEYLOGFILE` для расшифровки QUIC и TLS в Wireshark | Снятие провода |
-| С3 | С1 с `detour` узла через HTTP-прокси (TCP-only-хоп) | Ш4 |
-| С4 | Android-устройство, LxBox с AAR из сборки Ц | Э6, Э7 |
-| С5 | Пара А0: `masque-server` и `masque-client` на loopback | Контроль: швы не ломают работу по RFC |
+| ST1 | A Mac, direct network egress. A separate directory with `upstream/testing` (a plain `git worktree`, fork submodules are not needed for it), built with `with_quic`. Config: a `mixed` inbound → the WARP node. Keys and addresses of a real registration | P1–P5 |
+| ST2 | ST1 plus `tcpdump` on the external interface and `SSLKEYLOGFILE` to decrypt QUIC and TLS in Wireshark | Capturing the wire |
+| ST3 | ST1 with the node's `detour` through an HTTP proxy (a TCP-only hop) | S4 |
+| ST4 | An Android device, LxBox with the AAR from build T | P6, P7 |
+| ST5 | A pair of U0: `masque-server` and `masque-client` on loopback | Control: the seams do not break operation per the RFC |
 
-Ограничения стендов, известные по прошлым работам:
+Stand limitations known from past work:
 
-- Лаунчер на Mac забирает маршрут по умолчанию в свой `utun` — на время испытаний выключать либо
-  привязывать проверочный трафик к физическому интерфейсу.
-- Эмулятор Android сетевые дефекты вендорского ядра не воспроизводит: С4 — только реальное
-  устройство.
-- Синтетический сервер поведение WARP не воспроизводит: вывод «работает с WARP» делается только
-  на живом WARP.
-- Один ключ регистрации у двух одновременно работающих клиентов даёт «хендшейк есть, данных
-  нет». Н и А запускать по очереди либо на разных регистрациях.
+- The launcher on the Mac takes the default route into its `utun` — turn it off for the duration of the tests or
+  bind the test traffic to the physical interface.
+- The Android emulator does not reproduce network defects of a vendor kernel: ST4 is a real device only.
+- A synthetic server does not reproduce WARP behavior: the conclusion "works with WARP" is drawn only
+  on live WARP.
+- One registration key on two simultaneously running clients gives "handshake is there, no
+  data". Run O and U one after another or on different registrations.
 
-### 8.4 Проверка работоспособности
+### 8.4 Operability check
 
-Единая для всех этапов:
+The same for all stages:
 
 ```bash
 curl -s -x socks5h://127.0.0.1:12345 https://www.cloudflare.com/cdn-cgi/trace
 ```
 
-Признак успеха — `warp=on` и адрес Cloudflare в `ip=`. Дополнительно: UDP через туннель
-(DNS-запрос на 1.1.1.1 через SOCKS5 UDP), загрузка файла 100 МБ без обрыва.
+A sign of success is `warp=on` and a Cloudflare address in `ip=`. Additionally: UDP through the tunnel
+(a DNS query to 1.1.1.1 through SOCKS5 UDP), a 100 MB file download without a break.
 
-### 8.5 Этапы
+### 8.5 Stages
 
-| Этап | Что делаем | Что фиксируем | От чего зависит дальнейшее |
+| Stage | What we do | What we record | What further work depends on |
 |---|---|---|---|
-| **Э0. Эталон провода** | Н на С2, подъём туннеля по h3 и по h2 | Расшифрованный обмен: заголовки запроса, код ответа, SETTINGS сервера, какие капсулы и в каком порядке шлёт WARP, размер первого пакета | Даёт образец, с которым сравниваются А |
-| **Э1. Апстрим без правок** | А0 на С2, конфиг 5.3 без `profile` и `address` | Дошёл ли CONNECT, код ответа, пришёл ли `ADDRESS_ASSIGN` и с каким адресом, реакция на `ADDRESS_REQUEST`, строка `assigned` в логе | **Нужны ли Ш2 и Ш5; нужен ли шов на код ответа** |
-| **Э2. Швы по одному** | А1…А5 на С1, h3 | После какого шва появляется `warp=on` | Минимальный набор швов для h3 |
-| **Э3. HTTP/2** | `version: 2`, с Ш3 и без | Форма запроса на проводе против эталона Э0; не уходит ли клиент на h1; держит ли штатный клиент двунаправленный поток на обычном CONNECT | Реализуем ли Ш3 на штатном клиенте или h2 придётся вести вручную |
-| **Э4. Фолбэк** | С3, `version: 3`, с Ш4 и без | Время от dial до `warp=on`; что в логе; возврат на h3 после снятия хопа | Срок ожидания в Ш4 |
-| **Э5. Жизненный цикл** | Обрыв сети на 30 с; смена Wi-Fi ↔ мобильная; простой 10 мин; выключение ядра при живом туннеле | Переживают ли соединения переподключение; время восстановления; время `Close`; утечки горутин (`pprof`) | Сравнение с Н по тем же сценариям |
-| **Э6. Устройство** | С4: работа час, пауза и пробуждение, вложение WG и AWG поверх узла WARP, узел WARP в группе `urltest` | `warp=on` после каждого события; трафик вложенного туннеля; поведение в группе | Готовность к выпуску |
-| **Э7. Энергия и память** | С4, ночь простоя и час нагрузки, Н против Ц, `on_demand` включён и выключен | Расход батареи, RSS, число пробуждений | Возвращать ли таймер простоя |
-| **Э8. Контроль RFC** | С5 до и после швов | Тесты апстрима `test/masque_test.go`; туннель по h3, h2, h1 | Швы не меняют поведение без `profile` |
-| **Э9. Миграция конфигов** | Старый конфиг 5.1 на сборке Ц | Текст ошибки или предупреждения; таблица миграции | Алиас или ноты |
+| **P0. Wire reference** | O on ST2, bring the tunnel up over h3 and over h2 | The decrypted exchange: request headers, response code, the server's SETTINGS, which capsules and in what order WARP sends, the size of the first packet | Gives the sample that the U builds are compared with |
+| **P1. Upstream unchanged** | U0 on ST2, config 5.3 without `profile` and `address` | Whether CONNECT got through, the response code, whether `ADDRESS_ASSIGN` arrived and with what address, the reaction to `ADDRESS_REQUEST`, the `assigned` line in the log | **Whether S2 and S5 are needed; whether a seam for the response code is needed** |
+| **P2. Seams one by one** | U1…U5 on ST1, h3 | After which seam `warp=on` appears | The minimal set of seams for h3 |
+| **P3. HTTP/2** | `version: 2`, with S3 and without | The request shape on the wire against the P0 reference; whether the client goes to h1; whether the standard client holds a bidirectional stream on a plain CONNECT | Whether S3 is feasible on the standard client or h2 will have to be run by hand |
+| **P4. Fallback** | ST3, `version: 3`, with S4 and without | Time from dial to `warp=on`; what is in the log; the return to h3 after the hop is removed | The wait period in S4 |
+| **P5. Lifecycle** | A network break for 30 s; Wi-Fi ↔ mobile switch; idle for 10 min; core shutdown with a live tunnel | Whether connections survive a reconnect; recovery time; `Close` time; goroutine leaks (`pprof`) | Comparison with O in the same scenarios |
+| **P6. Device** | ST4: an hour of work, pause and wake-up, nesting WG and AWG on top of the WARP node, a WARP node in a `urltest` group | `warp=on` after each event; the nested tunnel's traffic; behavior in the group | Readiness for release |
+| **P7. Energy and memory** | ST4, a night of idle and an hour of load, O against T, `on_demand` on and off | Battery use, RSS, the number of wake-ups | Whether to bring back the idle timer |
+| **P8. RFC control** | ST5 before and after the seams | The upstream tests `test/masque_test.go`; the tunnel over h3, h2, h1 | The seams do not change behavior without `profile` |
+| **P9. Config migration** | The old config 5.1 on build T | The text of the error or warning; the migration table | An alias or notes |
 
-### 8.6 Критерии
+### 8.6 Criteria
 
-| Критерий | Порог |
+| Criterion | Threshold |
 |---|---|
-| Подъём туннеля к WARP по h3 | `warp=on` в 10 запусках из 10 |
-| Подъём по h2 | `warp=on` в 10 из 10 при `version: 2` |
-| Фолбэк через TCP-only-хоп | `warp=on` не позже 5 с от первого dial |
-| Восстановление после смены сети | не позже 10 с, открытые соединения живы |
-| Выключение ядра при зависшем пути | `Close` не дольше 5 с |
-| Утечки | число горутин после 50 циклов подъёма и сна равно исходному |
-| Вложенный WG или AWG поверх WARP | трафик идёт, загрузка 100 МБ без обрыва |
-| Энергия | Ц не хуже Н более чем на 10 % за ночь простоя |
-| Контроль RFC | тесты апстрима зелёные на сборке со швами |
+| Tunnel bring-up to WARP over h3 | `warp=on` in 10 runs out of 10 |
+| Bring-up over h2 | `warp=on` in 10 of 10 with `version: 2` |
+| Fallback through a TCP-only hop | `warp=on` no later than 5 s from the first dial |
+| Recovery after a network change | no later than 10 s, open connections alive |
+| Core shutdown with a stuck path | `Close` no longer than 5 s |
+| Leaks | the number of goroutines after 50 bring-up and sleep cycles equals the initial one |
+| Nested WG or AWG on top of WARP | traffic flows, a 100 MB download without a break |
+| Energy | T is no worse than O by more than 10 % over a night of idle |
+| RFC control | the upstream tests are green on the build with seams |
 
-### 8.7 Порядок записи результатов
+### 8.7 Order of recording results
 
-Результаты каждого этапа — в `TEST_RESULTS.md` этой задачи: дата, коммиты Н и А, конфиг без
-ключей, команда, вывод, вывод по этапу. Дампы провода в репозиторий не кладутся: в них ключи
-сеанса и адреса регистрации. Отрицательный результат записывается так же подробно, как
-положительный.
+The results of each stage go in `TEST_RESULTS.md` of this task: date, commits of O and U, the config without
+keys, the command, the output, the conclusion for the stage. Wire dumps are not put in the repository: they contain the session
+keys and the registration addresses. A negative result is recorded as thoroughly as a
+positive one.
 
-### 8.8 Что можно сделать до выхода 1.15
+### 8.8 What can be done before 1.15 is released
 
-Э0 и Э1. Они не требуют ни одной нашей правки в апстримном коде и отвечают на главный вопрос:
-один ключ добавляем или два, и нет ли несовпадения, которого не видно по коду. Результат не
-устаревает от перезаливки `testing`, пока апстрим не менял обмен капсулами.
+P0 and P1. They need no change of ours in upstream code and answer the main question:
+do we add one key or two, and is there a mismatch that cannot be seen from the code. The result does not
+go stale from a re-push of `testing` as long as upstream has not changed the capsule exchange.
 
-## 9. Порядок работ при возобновлении
+## 9. Order of work on resumption
 
-1. Повторить Э0 и Э1 на актуальном апстриме.
-2. Переход базы `lx` на 1.15 — отдельной задачей синка. В ней же: снятие gVisor, перенос швов
-   AWG и усыпления WG на `transport/device`.
-3. Швы Ш1…Ш6 отдельными коммитами, каждый с тестом; этапы Э2…Э5 и Э8.
-4. Удаление `protocol/masque/outbound.go`, `transport/masque/{masque,client_h2,profile,request}.go`,
-   `transport/masque/connectip/` и их тестов. Перенос в новый слой тестов, которые описывают
-   поведение, а не реализацию: фолбэк, отмена, возврат к h3.
-5. Маппинг конфига в LxBox и лаунчере; таблица миграции; решение по алиасу старого типа.
-6. Э6, Э7, Э9 на устройстве. Выпуск.
+1. Repeat P0 and P1 on current upstream.
+2. Moving the `lx` base to 1.15 is a separate sync task. In it also: removing gVisor, moving the AWG and
+   WG sleep seams onto `transport/device`.
+3. Seams S1…S6 as separate commits, each with a test; stages P2…P5 and P8.
+4. Delete `protocol/masque/outbound.go`, `transport/masque/{masque,client_h2,profile,request}.go`,
+   `transport/masque/connectip/` and their tests. Move into the new layer the tests that describe
+   behavior rather than implementation: fallback, cancellation, return to h3.
+5. Config mapping in LxBox and the launcher; the migration table; the decision on an alias for the old type.
+6. P6, P7, P9 on a device. Release.
 
-## 10. Открытые вопросы
+## 10. Open questions
 
-| # | Вопрос | Чем закрывается |
+| # | Question | How it is closed |
 |---|---|---|
-| 1 | Шлёт ли WARP `ADDRESS_ASSIGN` и какой адрес в нём | Э0, Э1 |
-| 2 | Как WARP отвечает на `ADDRESS_REQUEST` | Э1 |
-| 3 | Принимает ли WARP долгоживущий клиентский сертификат | Э1 с сертификатом на год |
-| 4 | Нужна ли настройка 0x276 | Э2, шов Ш5 отдельно |
-| 5 | Какой код ответа у WARP: 200 или другой 2xx | Э0 |
-| 6 | Важен ли WARP `:path` и пустой `User-Agent` | Э0 против Э1 |
-| 7 | Ведёт ли штатный клиент `x/net/http2` обычный CONNECT как двунаправленный поток | Э3 |
-| 8 | Проходит ли `InitialPacketSize` 1331 там, где проходит 1242 | Э1 на мобильной сети |
-| 9 | Сохраняется ли автоматическая фрагментация ClientHello под `detour` | Э3 на С3 |
-| 10 | Проигрывает ли `on_demand` таймеру простоя по батарее | Э7 |
-| 11 | Нужен ли алиас старого типа `masque` на один релиз | Решение владельца после Э9 |
+| 1 | Does WARP send `ADDRESS_ASSIGN` and what address is in it | P0, P1 |
+| 2 | How WARP answers `ADDRESS_REQUEST` | P1 |
+| 3 | Does WARP accept a long-lived client certificate | P1 with a one-year certificate |
+| 4 | Is the 0x276 setting needed | P2, seam S5 separately |
+| 5 | What response code WARP has: 200 or another 2xx | P0 |
+| 6 | Do `:path` and an empty `User-Agent` matter to WARP | P0 against P1 |
+| 7 | Does the standard `x/net/http2` client run a plain CONNECT as a bidirectional stream | P3 |
+| 8 | Does `InitialPacketSize` 1331 pass where 1242 passes | P1 on a mobile network |
+| 9 | Is the automatic ClientHello fragmentation kept under `detour` | P3 on ST3 |
+| 10 | Does `on_demand` lose to the idle timer on battery | P7 |
+| 11 | Is an alias for the old `masque` type needed for one release | The owner's decision after P9 |
 
-## 11. Границы
+## 11. Boundaries
 
-- Серверная сторона (`masque-server`) берётся апстримная без швов; WARP-профиль на сервере не нужен.
-- Дефекты апстримной реализации, не мешающие WARP (U1, U2, U5 из 107), не чиним: вклад в апстрим
-  невозможен, а держать правки ради них дороже дефектов.
-- Открытые дефекты нашей реализации (107 §6, кроме исправленных в 108) не чиним: они уходят вместе
-  с кодом.
-- CONNECT-UDP и HTTP-прокси апстрима в эту задачу не входят.
+- The server side (`masque-server`) is taken from upstream with no seams; a WARP profile is not needed on the server.
+- Defects of the upstream implementation that do not hinder WARP (U1, U2, U5 from 107) are not fixed: contributing to upstream
+  is impossible, and keeping changes for them costs more than the defects.
+- The open defects of our implementation (107 §6, except those fixed in 108) are not fixed: they go away together
+  with the code.
+- Upstream's CONNECT-UDP and HTTP proxy are not part of this task.
 
-## 12. Результаты первого прохода (2026-11-05, `lx-1.15`)
+## 12. Results of the first pass (2026-11-05, `lx-1.15`)
 
-Стенд: NanoPi (OpenWrt 25.12, arm64), ядро `lx-1.15`, новая WARP-регистрация (MASQUE), проверка
+Stand: NanoPi (OpenWrt 25.12, arm64), core `lx-1.15`, a new WARP registration (MASQUE), check
 `curl -x socks5h://… https://www.cloudflare.com/cdn-cgi/trace`.
 
-| Опыт | Конфиг | Результат | Вывод |
+| Experiment | Config | Result | Conclusion |
 |---|---|---|---|
-| Э1 | `masque-client` без `profile`, h3 | `403 Forbidden` на CONNECT | токен `connect-ip` WARP отвергает — Ш1 обязателен |
-| Э2 | `profile: cloudflare` + `address`, h3 | `warp=on`; 20 МБ за 2,0 с | h3 работает; `:path` `/`, отсутствие пустого User-Agent и `InitialPacketSize` 1331 WARP не мешают |
-| Э3 | то же, h2 | до шва Ш7: туннель открыт, пакеты не идут; после: `warp=on`, 20 МБ за 2,1 с | на h2 WARP кладёт в капсулу DATAGRAM голый IP-пакет без context ID |
-| Э4 | `profile: cloudflare` без `address`, h3 | «endpoint is not ready yet» | WARP не присылает `ADDRESS_ASSIGN` — Ш2 обязателен |
-| h1 | `profile: cloudflare` + `address`, `version: 1` (до шва Ш8) | `404 Not Found` на `GET` с `Upgrade: cf-connect-ip` | у WARP нет формы CONNECT-IP на HTTP/1.1; перебор форм — ниже |
-| — | WG и AWG (jc/jmin/jmax) endpoint с `detour` на `masque-client` | `warp=on`, 20 МБ за 2,2 с, загрузка 5 МБ | вложенный туннель поверх нового транспорта и стека работает |
+| P1 | `masque-client` without `profile`, h3 | `403 Forbidden` on CONNECT | WARP rejects the `connect-ip` token — S1 is mandatory |
+| P2 | `profile: cloudflare` + `address`, h3 | `warp=on`; 20 MB in 2.0 s | h3 works; `:path` `/`, the absence of an empty User-Agent and `InitialPacketSize` 1331 do not bother WARP |
+| P3 | the same, h2 | before seam S7: the tunnel is open, packets do not flow; after: `warp=on`, 20 MB in 2.1 s | on h2 WARP puts a bare IP packet without a context ID into the DATAGRAM capsule |
+| P4 | `profile: cloudflare` without `address`, h3 | "endpoint is not ready yet" | WARP does not send `ADDRESS_ASSIGN` — S2 is mandatory |
+| h1 | `profile: cloudflare` + `address`, `version: 1` (before seam S8) | `404 Not Found` on `GET` with `Upgrade: cf-connect-ip` | WARP has no CONNECT-IP form on HTTP/1.1; the enumeration of forms is below |
+| — | WG and AWG (jc/jmin/jmax) endpoint with `detour` to `masque-client` | `warp=on`, 20 MB in 2.2 s, 5 MB download | a nested tunnel on top of the new transport and stack works |
 
-Закрытые вопросы §10: 1 и 2 (WARP не шлёт `ADDRESS_ASSIGN`; на `ADDRESS_REQUEST` не отвечает — без
-`address` готовность не наступает), 3 (долгоживущий самоподписанный клиентский сертификат, 365 дней,
-принимается), 5 (код ответа 200), 6 (`:path` и User-Agent не важны), 8 (1331 проходит на стенде).
-Открыты: 4 (нужна ли настройка 0x276 — выставляется, отдельно не снималась), 7 (закрыт положительно:
-штатный клиент `x/net/http2` ведёт обычный CONNECT двунаправленно), 9, 10, 11.
+Closed questions of §10: 1 and 2 (WARP does not send `ADDRESS_ASSIGN`; it does not answer `ADDRESS_REQUEST` — without
+`address` readiness never comes), 3 (a long-lived self-signed client certificate, 365 days,
+is accepted), 5 (response code 200), 6 (`:path` and User-Agent do not matter), 8 (1331 passes on the stand).
+Open: 4 (is the 0x276 setting needed — it is set, not measured separately), 7 (closed positively:
+the standard `x/net/http2` client runs a plain CONNECT bidirectionally), 9, 10, 11.
 
-Что реализовано против плана §6:
+What is implemented against the §6 plan:
 
-| Шов | Состояние | Где |
+| Seam | State | Where |
 |---|---|---|
-| Ш1 токен | сделан | `transport/masque/client_lx.go` `tunnelProtocol`, одна строка в `client.go` |
-| Ш2 статический адрес | сделан, ключ `address` | `client_lx.go` `requestOrApplyAddress`, `ignoreAddressAssign`; две строки в `client.go` |
-| Ш3 обычный CONNECT на h2 | сделан | `transport/http/tunnel_lx.go` `tunnelHeadersHTTP2`; одна строка в `tunnel_client.go` |
-| Ш4 фолбэк при молчании | сделан, бюджет 3 с; проверен юнит-тестом, вживую не воспроизводился | `tunnel_lx.go` `openTunnelHTTP3`; одна строка в `tunnel_client.go` |
-| Ш5 настройка 0x276 | сделан | одна строка в `client_h3.go` |
-| Ш6 ключи | сделан: `profile`, `address` | `option/masque_lx.go`, одна строка в `option/masque.go` |
-| **Ш7 сырые капсулы на потоке** (не было в плане) | сделан | `client_lx.go` `prependContextID`/`readContextID`; три строки в `session.go`, одна в `client.go` |
-| **Ш8 запрет HTTP/1.1** (не было в плане) | сделан | `tunnel_lx.go` `NoHTTP1`, `ErrTunnelHTTP1Refused`; блок в `openTunnelHTTP1AndClose` (`tunnel_client.go`); проверка `version: 1` в `warp_lx.go` |
+| S1 token | done | `transport/masque/client_lx.go` `tunnelProtocol`, one line in `client.go` |
+| S2 static address | done, the key `address` | `client_lx.go` `requestOrApplyAddress`, `ignoreAddressAssign`; two lines in `client.go` |
+| S3 plain CONNECT on h2 | done | `transport/http/tunnel_lx.go` `tunnelHeadersHTTP2`; one line in `tunnel_client.go` |
+| S4 fallback on silence | done, budget 3 s; checked by a unit test, not reproduced live | `tunnel_lx.go` `openTunnelHTTP3`; one line in `tunnel_client.go` |
+| S5 the 0x276 setting | done | one line in `client_h3.go` |
+| S6 keys | done: `profile`, `address` | `option/masque_lx.go`, one line in `option/masque.go` |
+| **S7 raw capsules on the stream** (not in the plan) | done | `client_lx.go` `prependContextID`/`readContextID`; three lines in `session.go`, one in `client.go` |
+| **S8 HTTP/1.1 ban** (not in the plan) | done | `tunnel_lx.go` `NoHTTP1`, `ErrTunnelHTTP1Refused`; a block in `openTunnelHTTP1AndClose` (`tunnel_client.go`); the `version: 1` check in `warp_lx.go` |
 
-Правки в апстримных файлах: `transport/http/client.go` (3 строки), `client_h3.go` (1),
-`tunnel_client.go` (2 и блок Ш8), `transport/masque/client.go` (6), `session.go` (3), `option/masque.go` (1),
-`protocol/masque/client.go` (блок сборки опций). Профиль собирается в `protocol/masque/warp_lx.go`.
+Changes in upstream files: `transport/http/client.go` (3 lines), `client_h3.go` (1),
+`tunnel_client.go` (2 and the S8 block), `transport/masque/client.go` (6), `session.go` (3), `option/masque.go` (1),
+`protocol/masque/client.go` (the options assembly block). The profile is assembled in `protocol/masque/warp_lx.go`.
 
-**Особенность профиля `cloudflare`: HTTP/1.1 запрещён (Ш8).** У апстрима клиент спускается по
-версиям h3 → h2 → h1. На h1 он попадает тремя путями: задан `version: 1`; на TLS сервер согласовал
-ALPN `http/1.1` вместо `h2`; h2 отказал с причиной «сервер не поддерживает Extended CONNECT». Третий
-путь профилю закрыт швом Ш3: запрос на h2 идёт обычным CONNECT без `:protocol`, проверка
-`SETTINGS_ENABLE_CONNECT_PROTOCOL` в `x/net/http2` не срабатывает, любая другая ошибка h2
-возвращается как есть. Первые два оставались, и на них WARP отвечал `404` — в логе стоял статус h1,
-а причина (h3 молчит, h2 не согласован) терялась. Теперь `version: 1` с профилем — ошибка конфига
-«masque profile cloudflare has no HTTP/1.1 tunnel: use version 3 or 2», а спуск на h1 в работе
-заканчивается ошибкой `ErrTunnelHTTP1Refused` без запроса к серверу. Без профиля поведение
-апстрима не меняется. Тесты: `TestOpenTunnelNoHTTP1`, `TestApplyLXProfileCloudflareRejectsHTTP1`.
+**A feature of the `cloudflare` profile: HTTP/1.1 is banned (S8).** In upstream the client goes down
+the versions h3 → h2 → h1. It reaches h1 by three paths: `version: 1` is set; on TLS the server negotiated
+ALPN `http/1.1` instead of `h2`; h2 failed with the reason "the server does not support Extended CONNECT". The third
+path is closed for the profile by seam S3: the request on h2 goes as a plain CONNECT without `:protocol`, the check of
+`SETTINGS_ENABLE_CONNECT_PROTOCOL` in `x/net/http2` does not fire, and any other h2 error
+is returned as is. The first two remained, and on them WARP answered `404` — the log showed the h1 status,
+and the cause (h3 is silent, h2 is not negotiated) was lost. Now `version: 1` with the profile is a config error
+"masque profile cloudflare has no HTTP/1.1 tunnel: use version 3 or 2", and a descent to h1 at run time
+ends with the error `ErrTunnelHTTP1Refused` without a request to the server. Without the profile the upstream
+behavior does not change. Tests: `TestOpenTunnelNoHTTP1`, `TestApplyLXProfileCloudflareRejectsHTTP1`.
 
-**Перебор форм запроса на HTTP/1.1 (2026-11-12, сырые запросы `openssl s_client` с NanoPi, тот же
-клиентский сертификат).** Эндпоинт согласует `http/1.1`, если клиент предлагает только его; при
-`h2,http/1.1` выбирает `h2`. TCP-порты 443, 500, 1701, 4500, 4443, 8443, 8095 отвечают одинаково.
+**Enumeration of request forms on HTTP/1.1 (2026-11-12, raw `openssl s_client` requests from NanoPi, the same
+client certificate).** The endpoint negotiates `http/1.1` if the client offers only it; with
+`h2,http/1.1` it picks `h2`. TCP ports 443, 500, 1701, 4500, 4443, 8443, 8095 answer the same way.
 
-| Форма | Ответ |
+| Form | Response |
 |---|---|
-| `GET /` с `Upgrade: cf-connect-ip` (форма апстрима); то же с `Upgrade: connect-ip`; то же с `Cf-Connect-Proto`/`Pq-Enabled`; `GET /.well-known/masque/ip/*/*/`; `GET /` без `Upgrade`; `POST /` с `Cf-Connect-Proto` | `404 Not Found`, из заголовков только `Cf-Team` |
-| `CONNECT cloudflareaccess.com:443` с `Cf-Connect-Proto: cf-connect-ip` и `Pq-Enabled` (аналог рабочего запроса на h2); без порта; на адрес эндпоинта; с `Pq-Enabled: true`; с `Cf-Connect-Proto: connect-ip`; с бессмысленным значением; без заголовка; с `Upgrade`-заголовками; с пустым `User-Agent` и `Transfer-Encoding: chunked`; `HTTP/1.0` | `400 Bad Request` с `Cf-Warp-Metal` и `Cf-Warp-Colo` |
+| `GET /` with `Upgrade: cf-connect-ip` (the upstream form); the same with `Upgrade: connect-ip`; the same with `Cf-Connect-Proto`/`Pq-Enabled`; `GET /.well-known/masque/ip/*/*/`; `GET /` without `Upgrade`; `POST /` with `Cf-Connect-Proto` | `404 Not Found`, of the headers only `Cf-Team` |
+| `CONNECT cloudflareaccess.com:443` with `Cf-Connect-Proto: cf-connect-ip` and `Pq-Enabled` (the analogue of the working request on h2); without a port; to the endpoint address; with `Pq-Enabled: true`; with `Cf-Connect-Proto: connect-ip`; with a meaningless value; without the header; with `Upgrade` headers; with an empty `User-Agent` and `Transfer-Encoding: chunked`; `HTTP/1.0` | `400 Bad Request` with `Cf-Warp-Metal` and `Cf-Warp-Colo` |
 
-`CONNECT` доходит до обработчика WARP (заголовки `Cf-Warp-*`), но ответ не зависит от содержимого
-запроса, включая бессмысленный `Cf-Connect-Proto`: отвергается сам метод на h1. Формы, которая
-открывает туннель, не найдено; Ш8 остаётся.
+`CONNECT` reaches the WARP handler (the `Cf-Warp-*` headers), but the response does not depend on the content of the
+request, including a meaningless `Cf-Connect-Proto`: the method itself is rejected on h1. A form that
+opens a tunnel was not found; S8 stays.
 
-**Усечение и приманка у `masque-client` (2026-11-12).** UDP-диалер endpoint'а обёрнут
-`lxdatagram.Dialer` — одна строка в `protocol/masque/client.go`: чтение длинных датаграмм
-усекается как у ядра (SPEC 150), на h3 работает `lx.quic_sniff_decoy` (SPEC 060) с типом
-`masque-client` в `outbound_type` (он же дефолт на линии 1.15 вместо `masque`). Неудача попытки
-определяется косвенно, по времени жизни conn (как у hysteria2), потому что QUIC-хендшейк идёт
-внутри апстримного клиента. Стенд: `mode: all`, `send: retry` — `warp=on`; `send: always` без
-релея — CONNECT без ответа. Контроль на ядре 1.14 (`masque` outbound, `quic_sniff_decoy: "all"`,
-тот же ключ) дал то же: QUIC-хендшейк проходит, ответа на CONNECT нет. Причина — WARP или аплинк
-стенда — не разделялась; через релей на линии 1.15 приманка не проверялась.
+**Truncation and decoy on `masque-client` (2026-11-12).** The endpoint's UDP dialer is wrapped in
+`lxdatagram.Dialer` — one line in `protocol/masque/client.go`: reading long datagrams is
+truncated as in the kernel (SPEC 150), on h3 `lx.quic_sniff_decoy` (SPEC 060) works with the type
+`masque-client` in `outbound_type` (it is also the default on the 1.15 line instead of `masque`). The failure of an attempt is
+detected indirectly, by the conn lifetime (as in hysteria2), because the QUIC handshake runs
+inside the upstream client. Stand: `mode: all`, `send: retry` — `warp=on`; `send: always` without
+a relay — CONNECT without an answer. A control on core 1.14 (the `masque` outbound, `quic_sniff_decoy: "all"`,
+the same key) gave the same: the QUIC handshake passes, there is no answer to CONNECT. The cause — WARP or the stand's uplink —
+was not separated; through a relay on the 1.15 line the decoy was not checked.
 
-Старый тип `masque` (outbound линии 1.14) на `lx-1.15` удалён; конфиг с ним получает ошибку
-«removed in 1.15; use the masque-client endpoint» (`include/masque_removed_lx.go`). Конфиг лаунчера
-владельца несёт два таких узла и WG-endpoint с `detour` на один из них — до смены маппинга в
-лаунчере и LxBox ядро 1.15 его не примет.
+The old `masque` type (the 1.14 line outbound) is removed on `lx-1.15`; a config with it gets the error
+"removed in 1.15; use the masque-client endpoint" (`include/masque_removed_lx.go`). The owner's launcher
+config carries two such nodes and a WG endpoint with a `detour` to one of them — until the mapping in
+the launcher and LxBox is changed, the 1.15 core will not accept it.

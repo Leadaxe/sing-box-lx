@@ -1,155 +1,161 @@
-# SPEC 076 — XHTTP XMUX: circuit breaker на шторм переподключений
+# SPEC 076 — XHTTP XMUX: circuit breaker for a reconnect storm
 
-**Фича:** [XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
-|------|----------|
-| Тип | B (bugfix) — клиентский транспорт (CONSTITUTION §3.6) |
-| Статус | D (done) — код + тесты + сборка; репортёр issue #14 подтвердил связку на `lx.35` (2026-09-06, тикет закрыт 2026-09-08); в поле с `v1.14.0-lx.29` без жалоб, закрыта владельцем 2026-09-24 |
-| Ветка | `lx` |
-| Связанные | [[SPECS/TASKS/059-XHTTP_XMUX]] (пул соединений — точка врезки) · [[SPECS/TASKS/072-WG_DETOUR_LIFECYCLE_FREEZE]] (жизненный цикл conn, `fail()`) · issue [Leadaxe/sing-box-lx#14](https://github.com/Leadaxe/sing-box-lx/issues/14) |
+**Feature:** [XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
 
-## 1. Проблема
+| Field | Value |
+|-------|-------|
+| Type | B (bugfix) — client transport (CONSTITUTION §3.6) |
+| Status | D (done) — code + tests + build; the reporter of issue #14 confirmed the combination on `lx.35` (2026-09-06, ticket closed 2026-09-08); in the field with `v1.14.0-lx.29` without complaints, closed by the owner 2026-09-24 |
+| Branch | `lx` |
+| Related | [[SPECS/TASKS/059-XHTTP_XMUX]] (the connection pool — the insertion point) · [[SPECS/TASKS/072-WG_DETOUR_LIFECYCLE_FREEZE]] (the conn lifecycle, `fail()`) · issue [Leadaxe/sing-box-lx#14](https://github.com/Leadaxe/sing-box-lx/issues/14) |
 
-Полевой случай (issue #14, device-verified): XHTTP `packet-up` через CDN,
-который рубит HTTP/2-стримы `INTERNAL_ERROR` при выгрузке. Каждый сброс
-убивает VLESS-соединение → приложение немедленно переоткрывает → новый
-стрим → снова сброс. Цикл dial→reset→dial крутится на скорости канала и
-вешает оба ядра ARM64-роутера на 100% **до перезапуска ядра**.
+## 1. Problem
 
-CPU-профиль подтвердил реконструкцию: 94% времени `ReadFrame` — чтение
-9-байтных **заголовков** кадров (шторм служебных RST_STREAM/SETTINGS, а
-не данные), плюс 17% в `tls.handshakeContext` — пересоздание соединений.
+The field case (issue #14, device-verified): XHTTP `packet-up` through a CDN
+that cuts HTTP/2 streams with `INTERNAL_ERROR` during upload. Every reset kills
+the VLESS connection → the application immediately reopens → a new stream →
+another reset. The dial→reset→dial cycle spins at the speed of the channel and
+pins both cores of an ARM64 router at 100% **until the core is restarted**.
 
-У пула (SPEC 059) нет ни одного механизма, гасящего этот цикл:
+The CPU profile confirmed the reconstruction: 94% of the time is `ReadFrame` —
+reading 9-byte frame **headers** (a storm of service RST_STREAM/SETTINGS, not
+data), plus 17% in `tls.handshakeContext` — recreating connections.
 
-- `evictCause` считает соединение мёртвым только если **мы сами** его
-  закрыли (`IsClosed`). Транспорт, который стабильно отдаёт ошибки на
-  каждый запрос, остаётся в пуле и раздаётся новым стримам.
-- Провал dial'а ничем не тормозится: `fail()` освобождает пул, следующая
-  попытка идёт сразу.
+The pool (SPEC 059) has no mechanism that damps this cycle:
 
-Ошибки — вина CDN. Незатухающий 100% CPU от чужих ошибок — наша.
+- `evictCause` considers a connection dead only if **we ourselves** closed it
+  (`IsClosed`). A transport that steadily returns errors on every request stays
+  in the pool and is handed to new streams.
+- A failed dial is not slowed down in any way: `fail()` releases the pool, the
+  next attempt goes right away.
 
-> **Уточнение 2026-09-05 (профиль с `lx.30`).** Реконструкция выше объясняет
-> нагрузку *во время* сбросов, но не «висит до перезапуска». В момент
-> «висит» кадров от CDN нет: readLoop x/net у *потребителя* conn'а
-> аутбаунда крутится на утёкшем наружу типе `http2.StreamError`. Корень и
-> фикс — [[SPECS/TASKS/082-H2_STREAM_ERROR_TYPE_LEAK]]; breaker этой спеки
-> остаётся как защита от цикла переподключений, но к спину не относится.
+The errors are the CDN's fault. A never-fading 100% CPU from someone else's
+errors is ours.
 
-Побочная находка из тех же логов: на upload-POST при GOAWAY —
+> **Clarification 2026-09-05 (profile with `lx.30`).** The reconstruction above
+> explains the load *during* the resets, but not "hangs until restart". At the
+> moment of "hangs" there are no frames from the CDN: the x/net readLoop at the
+> *consumer* of the outbound's conn spins on the `http2.StreamError` type that
+> leaked outward. The root and the fix are in
+> [[SPECS/TASKS/082-H2_STREAM_ERROR_TYPE_LEAK]]; the breaker of this spec stays
+> as a protection against the reconnect cycle, but it has nothing to do with
+> the spin.
+
+A side finding from the same logs: on an upload POST at GOAWAY —
 `cannot retry err [...] after Request.Body was written; define
-Request.GetBody to avoid this error`. Payload у нас уже лежит копией в
-`[]byte`, но `GetBody` не выставлен, и http2 не может прозрачно
-повторить запрос на новом соединении — сессия падает зря.
+Request.GetBody to avoid this error`. The payload already lies in a copy as a
+`[]byte`, but `GetBody` is not set, and http2 cannot transparently repeat the
+request on a new connection — the session fails for nothing.
 
-## 2. Контракт
+## 2. Contract
 
-Конфиг не меняется. Поведение — только под отказом:
+The config does not change. The behaviour changes only under failure:
 
-**Breaker (per pooled connection).** На каждом `xmuxClient` — счётчик
-подряд идущих отказов стрима. Отказ = любое из:
+**Breaker (per pooled connection).** Each `xmuxClient` has a counter of
+consecutive stream failures. A failure is any of:
 
-- `RoundTrip` вернул ошибку;
-- ответ пришёл со статусом ≠ 200 (все точки XHTTP ждут ровно 200);
-- тело download-стрима умерло **удалённой** ошибкой (не `io.EOF`, не
-  наш локальный Close/deadline).
+- `RoundTrip` returned an error;
+- the response came with a status ≠ 200 (all XHTTP endpoints expect exactly 200);
+- the body of the download stream died of a **remote** error (not `io.EOF`, not
+  our local Close/deadline).
 
-Успех (сброс счётчика в 0) = реальные данные, не заголовки:
+A success (the counter resets to 0) is real data, not headers:
 
-- upload-POST завершился 200 и тело дочитано (`sendPacket`);
-- первый успешный `Read` download-тела на стриме.
+- an upload POST finished with 200 and the body was read to the end (`sendPacket`);
+- the first successful `Read` of the download body on the stream.
 
-Счётчик достиг порога (**3**) → соединение помечается `failing` →
-`evictCause` его выкидывает на ближайшем `get()`, teardown отложенный
-(живые стримы дорабатывают, как при любой эвикции 059).
+The counter reached the threshold (**3**) → the connection is marked `failing`
+→ `evictCause` throws it out at the nearest `get()`, the teardown is deferred
+(live streams finish their work, as with any 059 eviction).
 
-**Backoff (per manager).** Каждый trip брекера удваивает задержку на
-открытие **нового** транспорта: 100мс → 200 → 400 → … → потолок **3с**
-(решение владельца, issue-тред 2026-08-26). Задержка действует только
-когда пул пуст и dial'у нужен новый транспорт: живое соединение из пула
-выдаётся без ожидания. Любой успех (по определению выше) сбрасывает и
-счётчики, и backoff. Ожидание уважает контекст dial'а.
+**Backoff (per manager).** Every breaker trip doubles the delay before opening a
+**new** transport: 100ms → 200 → 400 → … → a ceiling of **3s** (the owner's
+decision, issue thread 2026-08-26). The delay applies only when the pool is
+empty and the dial needs a new transport: a live connection from the pool is
+handed out without waiting. Any success (by the definition above) resets both
+the counters and the backoff. The wait respects the dial's context.
 
-**GetBody (packet-up upload).** `applyUplinkData` в body-placement
-выставляет `request.GetBody`, возвращающий свежий reader над тем же
-payload — http2 сам молча ретраит POST после graceful GOAWAY.
+**GetBody (packet-up upload).** `applyUplinkData` in the body placement sets
+`request.GetBody`, which returns a fresh reader over the same payload — http2
+silently retries the POST itself after a graceful GOAWAY.
 
-Итог под полным отказом: вместо сотен циклов в секунду — одна связка
-«транспорт + до 3 запросов» в ~3 секунды; при оживлении сервера всё
-восстанавливается первым же успешным стримом, без перезапуска ядра.
+The outcome under a full failure: instead of hundreds of cycles per second —
+one bundle of "a transport + up to 3 requests" in ~3 seconds; when the server
+comes back, everything recovers on the first successful stream, without
+restarting the core.
 
-## 3. Реализация
+## 3. Implementation
 
 [transport/v2rayxhttp/xmux.go](../../../transport/v2rayxhttp/xmux.go):
 
-- `xmuxClient`: `consecFails atomic.Int32`, `failing atomic.Bool`,
-  backlink `manager`. `noteFailure()` инкрементирует; на пороге ставит
-  `failing` и зовёт `manager.noteBreakerTrip()`. `noteSuccess()`
-  обнуляет счётчик и снимает backoff менеджера (дёшево: атомарный гейт
-  `backoffArmed`, мьютекс берётся только когда backoff реально взведён).
-- Классификация централизована в `xmuxClient.roundTrip`: ошибка или
-  статус ≠ 200 → `noteFailure`. Точки вызова не трогаются.
-- `evictCause`: новая причина `"failing"`.
-- `xmuxManager`: `backoffDelay`/`blockedUntil` под `m.access`;
-  `noteBreakerTrip` удваивает с клампом [100мс, 3с]. `get()` возвращает
-  `(client, wait)`: пул пуст и окно backoff открыто → `(nil, остаток)`.
-  `getContext(ctx)` — цикл ожидания, ctx-aware.
-- Пороги/тайминги — переменные пакета (тестовый шов, как
+- `xmuxClient`: `consecFails atomic.Int32`, `failing atomic.Bool`, a backlink
+  `manager`. `noteFailure()` increments; at the threshold it sets `failing` and
+  calls `manager.noteBreakerTrip()`. `noteSuccess()` zeroes the counter and
+  clears the manager's backoff (cheap: an atomic gate `backoffArmed`, the mutex
+  is taken only when the backoff is really armed).
+- The classification is centralised in `xmuxClient.roundTrip`: an error or a
+  status ≠ 200 → `noteFailure`. The call sites are not touched.
+- `evictCause`: a new cause `"failing"`.
+- `xmuxManager`: `backoffDelay`/`blockedUntil` under `m.access`;
+  `noteBreakerTrip` doubles with a clamp [100ms, 3s]. `get()` returns
+  `(client, wait)`: the pool is empty and the backoff window is open →
+  `(nil, remainder)`. `getContext(ctx)` is the wait loop, ctx-aware.
+- Thresholds/timings are package variables (a test seam, like
   `packetUpPostTimeout`): `xmuxBreakerThreshold = 3`,
   `xmuxBackoffInitial = 100ms`, `xmuxBackoffCap = 3s`.
 
 [transport/v2rayxhttp/conn.go](../../../transport/v2rayxhttp/conn.go):
 
-- `streamConn`/`splitConn`/`packetConn`: флаг `localClosed atomic.Bool`
-  (ставится в `Close()` и в expire read-deadline — ДО закрытия reader'а,
-  чтобы разбуженный `Read` уже видел его). В `Read`: `err == nil` →
-  разовый `noteSuccess` (гейт-поле, reader один per conn); удалённая
-  ошибка → `noteFailure`.
-- `sendPacket`: после `drainAndClose` — `noteSuccess`.
+- `streamConn`/`splitConn`/`packetConn`: a flag `localClosed atomic.Bool` (set
+  in `Close()` and on the expiry of the read deadline — BEFORE the reader is
+  closed, so that the awakened `Read` already sees it). In `Read`: `err == nil`
+  → a one-time `noteSuccess` (a gate field, there is one reader per conn); a
+  remote error → `noteFailure`.
+- `sendPacket`: after `drainAndClose` — `noteSuccess`.
 
 [transport/v2rayxhttp/client.go](../../../transport/v2rayxhttp/client.go)
 / `DialContext`: `c.xmux.get()` → `c.xmux.getContext(ctx)`.
 
-**Попутная находка (баг SPEC 059, независимый от брекера).** `newSplitConn`
-принимал параметр `xmux *xmuxRelease` и **не записывал его в структуру** —
-поле оставалось nil. Значит `c.xmux.release()` в `splitConn.Close()` и
-`splitConn.fail()` был nil-no-op: stream-up **никогда** не возвращал
-pooled-соединение, `openUsage` рос монотонно, и соединение, снятое с
-ротации, не сносилось никогда (отложенный teardown ждёт `openUsage <= 0`).
-На `max_concurrency` это ещё и вытесняло переиспользование: пул считал
-занятыми давно мёртвые стримы. Исправлено записью поля; брекеру то же
-поле нужно для `noteRead`, поэтому находка всплыла здесь.
+**A finding along the way (a SPEC 059 bug, independent of the breaker).**
+`newSplitConn` accepted a parameter `xmux *xmuxRelease` and **did not write it
+into the struct** — the field stayed nil. So `c.xmux.release()` in
+`splitConn.Close()` and `splitConn.fail()` was a nil no-op: stream-up **never**
+returned the pooled connection, `openUsage` only grew, and a connection taken
+out of rotation was never torn down (the deferred teardown waits for
+`openUsage <= 0`). With `max_concurrency` it also displaced reuse: the pool
+counted long-dead streams as busy. Fixed by writing the field; the breaker
+needs the same field for `noteRead`, which is why the finding surfaced here.
 
 [transport/v2rayxhttp/meta.go](../../../transport/v2rayxhttp/meta.go)
 / `applyUplinkData`: `request.GetBody`.
 
-## 4. Сознательно не сделано
+## 4. Deliberately not done
 
-- **Backoff на открытие дополнительных соединений при непустом пуле**
-  (`max_connections`-ветка, все-на-потолке-concurrency-ветка): в шторме
-  пул пуст — эти ветки не участвуют; блокировать их значит стопорить
-  здоровые dial'ы из-за хвостовых ошибок доживающих стримов.
-- **Отличение причин отказа** (GOAWAY vs RST vs timeout): брекеру всё
-  равно — любой стабильно умирающий путь должен затухать одинаково.
-- **Health-check / полуоткрытое состояние**: первый dial после окна и
-  есть проба; отдельный пробник — лишняя сущность.
+- **Backoff on opening additional connections while the pool is non-empty**
+  (the `max_connections` branch, the all-at-the-concurrency-ceiling branch): in
+  a storm the pool is empty — these branches do not take part; blocking them
+  would stall healthy dials because of the tail errors of dying streams.
+- **Telling the failure causes apart** (GOAWAY vs RST vs timeout): the breaker
+  does not care — any steadily dying path should fade out the same way.
+- **Health check / half-open state**: the first dial after the window is the
+  probe; a separate prober is an extra entity.
 
-## 5. Верификация
+## 5. Verification
 
-Юнит (fake-транспорты, как в `xmux_test.go`; тайминги через переменные):
+Unit tests (fake transports, as in `xmux_test.go`; timings through variables):
 
-- 3 подряд ошибки roundTrip → `evictCause() == "failing"`, соединение
-  эвиктится, `get()` после этого отдаёт новый транспорт.
-- Успех между ошибками сбрасывает счётчик — trip не происходит.
-- Trip №1/№2/№3 → окно 100/200/400мс; потолок 3с; успех сбрасывает.
-- `getContext` в окне backoff ждёт; отмена ctx возвращает ошибку сразу.
-- Read-классификация: удалённая ошибка тела = failure; `io.EOF` и
-  локальный Close/deadline = нейтрально; первый успешный Read = success.
-- `sendPacket`-запрос несёт `GetBody`, повторный вызов отдаёт тот же
-  payload с нулевого смещения.
+- 3 roundTrip errors in a row → `evictCause() == "failing"`, the connection is
+  evicted, `get()` after that gives a new transport.
+- A success between errors resets the counter — no trip happens.
+- Trip #1/#2/#3 → a window of 100/200/400ms; the 3s ceiling; a success resets.
+- `getContext` waits in the backoff window; a ctx cancel returns an error at once.
+- Read classification: a remote body error = failure; `io.EOF` and a local
+  Close/deadline = neutral; the first successful Read = success.
+- A `sendPacket` request carries `GetBody`, a repeated call returns the same
+  payload from offset zero.
 
-Поле: сценарий issue #14 (CDN, рубящий upload-стримы) — ЦП не залипает
-на 100%, после закрытия speedtest нагрузка спадает сама. Ждёт прогона
-репортёром.
+Field: the scenario of issue #14 (a CDN cutting upload streams) — the CPU does
+not stick at 100%, after the speedtest is closed the load subsides by itself.
+Waits for a run by the reporter.

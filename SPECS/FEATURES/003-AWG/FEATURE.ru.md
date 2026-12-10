@@ -112,7 +112,7 @@ AWG не применяется. Пачки `ip: dns|stun|sip` и обычный
 
 Второй слой поверх AWG2, выпущенный как amneziawg-go v3.0/v3.1 (2026-07/08); контейнер
 Amnezia `amnezia-awg2` с `protocol_version` 3.x экспортирует ровно этот набор.
-Задача [080](../../TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md).
+Задача [080](../../TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.ru.md).
 
 | Ключ | Тип | Дефолт | Сторона | Смысл |
 |------|-----|--------|---------|-------|
@@ -205,7 +205,7 @@ padding и заголовки читаются из одного и того ж�
   Профиль, экспортированный из Amnezia (`.conf` или `vpn://`), переносится в конфиг
   без потерь, и туннель к серверу на официальном AmneziaWG поднимается. Сверка
   с официальными реализациями — [031](../../TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.ru.md)
-  (AWG2) и [080](../../TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md) (AWG3).
+  (AWG2) и [080](../../TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.ru.md) (AWG3).
 - **`AdvancedSecurity` не поддерживается и не требуется.** Единственный параметр
   официального конфига вне списка выше. Это серверная ручка: она относится к
   разбору **входящих** подключений (сервер помечает, что клиент пришёл с
@@ -227,12 +227,12 @@ padding и заголовки читаются из одного и того ж�
 | [025 — AWG_TRANSPORT_PADDING_OVERRUN](../../TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md) | Класс крашей от значений padding | C |
 | [026 — AWG_MAGIC_VS_RESERVED_CLEAR](../../TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) | Сохранность magic при малом padding | C |
 | [031 — AWG_PARITY_AUDIT_ADVANCED_SECURITY](../../TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.ru.md) | Сверка паритета AWG2 (полный, 16/16); `AdvancedSecurity` — серверное поле, не зазор. §3/§3.1 про «v3-ключи» устарели — см. 080 | C |
-| [080 — AWG3_HEADER_PROTECTION_TIMINGS](../../TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md) | AWG 3.0/3.1: `header_protection_key`, `content_padding_addition`, `random_trailers`, `disable_cookies`, диапазонные тайминги и keepalive; порт amneziawg-go v3.1 в прививку | C |
-| [081 — AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION](../../TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md) | Приём: data-пакет с живым receiver index классифицируется до handshake-кандидатов — downlink не теряет пакеты при широких `h1–h4` (точный размер AWG2, `random_trailers` AWG 3.1) | C |
+| [080 — AWG3_HEADER_PROTECTION_TIMINGS](../../TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.ru.md) | AWG 3.0/3.1: `header_protection_key`, `content_padding_addition`, `random_trailers`, `disable_cookies`, диапазонные тайминги и keepalive; порт amneziawg-go v3.1 в прививку | C |
+| [081 — AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION](../../TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.ru.md) | Приём: data-пакет с живым receiver index классифицируется до handshake-кандидатов — downlink не теряет пакеты при широких `h1–h4` (точный размер AWG2, `random_trailers` AWG 3.1) | C |
 | [007 — AWG_OVER_WIREGUARD_DETOUR_GUARD](../../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) | Guard AWG-over-WG — снят, причина устранена | C |
-| [101 — WG_HANDSHAKE_GSO_RETRY_LOG_NOISE](../../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.md) | UDP GSO на хендшейк-путях форка wireguard-go. Часть 1: успешная переотправка без GSO — Verbose, не ERROR (LxBox #95). Часть 2: пачка перед инициацией уходит по одной датаграмме на вызов bind — junk в 1–3 байта больше не попадает в GSO и не вешает карты с аппаратной сегментацией (issue #82) | I |
+| [101 — WG_HANDSHAKE_GSO_RETRY_LOG_NOISE](../../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.ru.md) | UDP GSO на хендшейк-путях форка wireguard-go. Часть 1: успешная переотправка без GSO — Verbose, не ERROR (LxBox #95). Часть 2: пачка перед инициацией уходит по одной датаграмме на вызов bind — junk в 1–3 байта больше не попадает в GSO и не вешает карты с аппаратной сегментацией (issue #82) | I |
 | [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | Хук форка `SetHandshakeBurstFunc` (пачка как голые payload'ы до headroom) и фильтр пачки — шов для байта `lx.quic_sniff_decoy` перед QUIC-образной пачкой (issue #64, два полевых отчёта 2026-11-03). Ключ `lx.awg_masquerade` (`all`/`direct`) удалён в задаче 060, владелец 2026-11-07 | C |
-| [112 — TAILSCALE_DIRECT_PATH_SEND_HEADROOM](../../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) | Запас 8 байт перед датаграммой в `Bind.Send()` возвращён на всех путях отправки: графт обнулял его, и узел Tailscale (тот же форк) не слал трафик по прямому UDP-пути (issue #33) | C |
+| [112 — TAILSCALE_DIRECT_PATH_SEND_HEADROOM](../../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) | Запас 8 байт перед датаграммой в `Bind.Send()` возвращён на всех путях отправки: графт обнулял его, и узел Tailscale (тот же форк) не слал трафик по прямому UDP-пути (issue #33) | C |
 
 Примеры конфигурации — [docs-lx/lx-config.md](../../../docs-lx/lx-config.ru.md)
 и `EXAMPLES.md` в задаче 009.

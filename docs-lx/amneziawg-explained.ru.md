@@ -280,7 +280,7 @@ AWG2 ломает размеры и типы, но заголовок пакет
 счётчик, которые растут монотонно. Классификатор с состоянием может
 это заметить. AWG 3.0 и 3.1 (amneziawg-go v3.0 и v3.1, лето 2026)
 закрывают остаток
-([защита заголовка и тайминги AWG3](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md)).
+([защита заголовка и тайминги AWG3](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.ru.md)).
 
 ## 4.1 Защита заголовка
 
@@ -418,7 +418,7 @@ WireGuard: такой откат свёл бы обфускацию на нет.
 Инвариант графта — `MessageEncapsulatingTransportSize = 8`: запас перед
 каждой датаграммой, как в апстриме. Без этого запаса не поднимается
 Tailscale, который сидит на том же форке
-([запас в датаграмме на прямом пути Tailscale](../SPECS/TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md)).
+([запас в датаграмме на прямом пути Tailscale](../SPECS/TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md)).
 
 ## 6.2 Форк проверяет комбинации параметров при загрузке
 
@@ -452,7 +452,7 @@ handshake-сообщение любую датаграмму длиннее `s1`
 пакет затем не проходит MAC и теряется. Референс эти потери допускает.
 
 Форк классифицирует иначе
-([классификация приёма по индексу](../SPECS/TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md)):
+([классификация приёма по индексу](../SPECS/TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.ru.md)):
 датаграмма, у которой за словом типа транспорта стоит один из наших живых
 receiver index, считается данными до любых handshake-кандидатов. Downlink
 пакеты так не теряет. Формат на проводе не меняется, поэтому uplink зависит
@@ -701,8 +701,8 @@ AWG — одна из двух транспортных фич, с которы�
   [magic-слово и reserved-байты](../SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md),
   [DF и вложенные туннели](../SPECS/TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.ru.md),
   [аудит паритета](../SPECS/TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.ru.md),
-  [защита заголовка AWG3](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md),
-  [классификация приёма](../SPECS/TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md),
-  [запас в датаграмме](../SPECS/TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md).
+  [защита заголовка AWG3](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.ru.md),
+  [классификация приёма](../SPECS/TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.ru.md),
+  [запас в датаграмме](../SPECS/TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md).
 - Код: `submodules/wireguard-go/device/` (графт), `option/wireguard_awg.go`
   (поля и валидация), `transport/wireguard/` (проброс в device).

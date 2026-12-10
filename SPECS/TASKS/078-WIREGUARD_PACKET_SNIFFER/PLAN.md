@@ -1,10 +1,12 @@
 # PLAN: 078 — WIREGUARD_PACKET_SNIFFER
 
-## Решение
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-Не трогать апстримный `bittorrent.go` (P2 фичи SNIFF): поставить впереди
-uTP свой сниффер с более сильной проверкой. Форма plain-WG фиксирована
-протоколом, эвристика не нужна.
+## Decision
+
+Do not touch upstream `bittorrent.go` (P2 of the SNIFF feature): put our own
+sniffer with a stronger check in front of uTP. The shape of plain WG is fixed
+by the protocol, so no heuristic is needed.
 
 ```go
 // common/sniff/wireguard_lx.go
@@ -19,26 +21,26 @@ func WireGuard(_ context.Context, metadata *adapter.InboundContext, packet []byt
 }
 ```
 
-## Точки касания upstream (все под `lx:begin sniff-wireguard`)
+## Upstream touch points (all under `lx:begin sniff-wireguard`)
 
-| Файл | Что | Почему нельзя иначе |
-|------|-----|---------------------|
-| `constant/protocol.go` | `ProtocolWireGuard` | список констант |
-| `route/route.go` | `sniff.WireGuard` перед `sniff.UTP` в `defaultPacketSniffers` | диспетчер порядка |
-| `route/rule/rule_action.go` | `case C.ProtocolWireGuard` | диспетчер по имени |
-| `docs/configuration/route/sniff{,.zh}.md` | строка таблицы | пользовательская дока апстрима |
+| File | What | Why it cannot be done otherwise |
+|------|------|---------------------------------|
+| `constant/protocol.go` | `ProtocolWireGuard` | list of constants |
+| `route/route.go` | `sniff.WireGuard` before `sniff.UTP` in `defaultPacketSniffers` | order dispatcher |
+| `route/rule/rule_action.go` | `case C.ProtocolWireGuard` | dispatcher by name |
+| `docs/configuration/route/sniff{,.zh}.md` | table row | upstream user documentation |
 
-## Порядок
+## Order
 
-QUIC и STUN стоят раньше: у них криптографическая/magic-cookie проверка,
-и decoy `ip=quic` (SPEC 009) должен выигрывать у любого размера. uTP — сразу
-после нас: единственное пересечение форм — `01 00` длиной 148, и его забираем мы.
+QUIC and STUN come earlier: they have a cryptographic/magic-cookie check,
+and the `ip=quic` decoy (SPEC 009) must win over any size. uTP comes right
+after us: the only overlap of forms is `01 00` with length 148, and we take it.
 
-## Риски
+## Risks
 
-- Тип 4 без проверки резервных байт: любой пакет `04 …` длиной `32+16k`
-  получит имя `wireguard`. Другие снифферы дефолтного набора на `0x04` не
-  претендуют (uTP отвергает версию 4), поэтому раньше такой пакет оставался
-  без имени; регресса нет.
-- Мерж апстрима может переставить `defaultPacketSniffers` — маркер и
-  комментарий в `route.go` держат порядок; см. «Следить» в FEATURE 016.
+- Type 4 without a check of the reserved bytes: any packet `04 …` of length
+  `32+16k` gets the name `wireguard`. The other sniffers of the default set do
+  not claim `0x04` (uTP rejects version 4), so such a packet used to stay
+  without a name; there is no regression.
+- An upstream merge may reorder `defaultPacketSniffers` — the marker and the
+  comment in `route.go` hold the order; see "Watch" in FEATURE 016.

@@ -1,56 +1,58 @@
 # SPEC: 097 — LAZY_WG_DEVICE_BUILD
 
-**Фича:** [ENERGY](../../FEATURES/008-ENERGY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [ENERGY](../../FEATURES/008-ENERGY/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — WG/AWG-устройство собирается при первом дайле, а не на старте ядра; потолок одновременно собранных устройств; состояние endpoint'а в наблюдаемости |
-| Статус | D (done) — выпущена в v1.14.1-lx.13 (2026-09-24); до D: замер heap на эмуляторе (конфиг LxBox 519, 11 endpoint'ов, `build_max: 3`) и прогон раннбука §1.4 — координатор LxBox сделает при перепине на lx.13. Правило разборки по бюджету утверждено владельцем: ручные ссылки → авто-ссылки → давность последнего обращения (PLAN.md); закрыта владельцем 2026-11-14 |
-| Ветка | `lx` |
-| Build-tag | `with_lx_idle_suspend` (тот же, что у SPEC 020 — механизм тот же) |
-| Связано | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (уровни сна, `resumeOnDial`, `Rebuild`/`Teardown` — переиспользуются целиком), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md) (закрытие endpoint'ов), [019](../019-URLTEST/HISTORY.md#task-019) (пробы urltest будят endpoint'ы), [096](../096-NAIVE_ENGINE_POOL/SPEC.md) (тот же класс для naive), LxBox 519 (профиль на эмуляторе 2026-09-24) |
+| Type | F (feature) — a WG/AWG device is built on the first dial, not at core start; a ceiling on simultaneously built devices; the endpoint state in observability |
+| Status | D (done) — released in v1.14.1-lx.13 (2026-09-24); before D: a heap measurement on the emulator (LxBox config 519, 11 endpoints, `build_max: 3`) and a run of runbook §1.4 — the LxBox coordinator will do it on re-pinning to lx.13. The budget teardown rule is approved by the owner: manual references → auto references → recency of the last access (PLAN.md); closed by the owner 2026-11-14 |
+| Branch | `lx` |
+| Build tag | `with_lx_idle_suspend` (the same as SPEC 020 — the mechanism is the same) |
+| Related | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (sleep levels, `resumeOnDial`, `Rebuild`/`Teardown` — reused as a whole), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md) (closing endpoints), [019](../019-URLTEST/HISTORY.md#task-019) (urltest probes wake endpoints), [096](../096-NAIVE_ENGINE_POOL/SPEC.md) (the same class for naive), LxBox 519 (a profile on the emulator 2026-09-24) |
 
-## 1. Проблема
+## 1. Problem
 
-Профиль LxBox на эмуляторе (11 WG/AWG-endpoint'ов, ядро lx.8): каждый endpoint держит ≈17.5 МБ с момента старта — пулы wireguard-go на 11 устройств заняли 192 МБ, 93 % кучи, утечки нет, зависимость линейная. Причина — не `PopulatePools` (WaitPool ленивый), а стартовые батчи горутин `RoutineReadFromTUN` и `RoutineReceiveIncoming`: по 128 буферов на 64 КБ (на Android `MaxSegmentSize` = 64 КБ ради GRO, SPEC 010), для v4- и v6-бинда, выделяются сразу при `Start`. Подписка с десятком AWG-узлов на probe-сессии LxBox (лимит 150 МБ) — кандидат на OOM. Старт ядра при этом платит сборку всех устройств последовательно (на Mac 0.10 с на 11 узлов; на больном хосте — десятки секунд, см. LxBox 519).
+The LxBox profile on the emulator (11 WG/AWG endpoints, core lx.8): each endpoint holds ≈17.5 MB from the moment of start — the wireguard-go pools for 11 devices took 192 MB, 93 % of the heap, there is no leak, the dependence is linear. The cause is not `PopulatePools` (WaitPool is lazy) but the start batches of the goroutines `RoutineReadFromTUN` and `RoutineReceiveIncoming`: 128 buffers of 64 KB each (on Android `MaxSegmentSize` = 64 KB for GRO, SPEC 010), for the v4 and v6 binds, allocated at once on `Start`. A subscription with a dozen AWG nodes in an LxBox probe session (a 150 MB limit) is an OOM candidate. Core start also pays for building all devices sequentially (0.10 s for 11 nodes on a Mac; on a sick host — tens of seconds, see LxBox 519).
 
-Размер буфера приёма уменьшить нельзя: длина датаграммы до чтения неизвестна, а 64-КБ сегменты питают GRO (SPEC 010). С lx.36 буфер цикла чтения из TUN берётся по MTU, а число буферов приёма задаёт `lx.wg.buffers.read_datagram_count` ([158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §9); на момент этой задачи (lx.8) ни того, ни другого не было. Параллельный старт не уменьшает сумму и делает пик памяти одновременным. Остаётся не строить устройства, которые никто не использует.
+The receive buffer size cannot be reduced: the datagram length is unknown before reading, and the 64 KB segments feed GRO (SPEC 010). Since lx.36 the TUN read loop buffer is sized by MTU, and the number of receive buffers is set by `lx.wg.buffers.read_datagram_count` ([158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §9); at the time of this task (lx.8) neither existed. A parallel start does not reduce the sum and makes the memory peak simultaneous. What remains is not to build devices nobody uses.
 
-## 2. Решение
+## 2. Solution
 
-### 2.1 Холодный старт в состоянии «торн-даун»
+### 2.1 A cold start in the "torn-down" state
 
-SPEC 020 уровень 3 уже описывает endpoint без устройства: `torndown = true`, `idleAsleep = true`, а `resumeOnDial` по первому дайлу делает `Rebuild()` + `Start(false)` + `Start(true)`. Задача — прийти в это состояние сразу на старте: `Start(StartStateStart/PostStart)` для endpoint'а под `with_lx_idle_suspend` не собирает устройство, а помечает endpoint как усыплённый уровня 3 с меткой «никогда не поднимался». Первый дайл (пользовательский или проба urltest) собирает устройство ровно как пробуждение после сна.
+SPEC 020 level 3 already describes an endpoint without a device: `torndown = true`, `idleAsleep = true`, and `resumeOnDial` on the first dial does `Rebuild()` + `Start(false)` + `Start(true)`. The task is to arrive in this state right at start: `Start(StartStateStart/PostStart)` for an endpoint under `with_lx_idle_suspend` does not build the device but marks the endpoint as asleep at level 3 with a "never came up" mark. The first dial (a user one or a urltest probe) builds the device exactly like a wake-up after sleep.
 
-Что сохраняется без изменений: резолв `detour` на стадии Start (SPEC 029 — он не требует устройства), `InitializeDetour`, регистрация pause-колбэков (перенести в момент сборки, как при `Rebuild`), поведение `Close` над торн-даун endpoint'ом (уже идемпотентно, SPEC 020/070).
+What is kept unchanged: the `detour` resolution at the Start stage (SPEC 029 — it does not need a device), `InitializeDetour`, the registration of pause callbacks (moved to the moment of building, as in `Rebuild`), the behavior of `Close` over a torn-down endpoint (already idempotent, SPEC 020/070).
 
-### 2.2 Потолок одновременно собранных устройств
+### 2.2 A ceiling on simultaneously built devices
 
-Одного ленивого старта мало: urltest пробует все узлы группы сразу после старта, и все устройства всё равно собираются — пик тот же, только позже. Поэтому второй механизм — **бюджет собранных устройств**: не больше N устройств живут одновременно. Дайл, которому нужно собрать (N+1)-е, сначала разбирает жертву — собранный узел без живых соединений с наименьшим приоритетом по ссылкам и давности обращения (порядок — §5 и PLAN.md), а если все N заняты живыми соединениями — ждёт освобождения или собирается сверх бюджета с предупреждением (выбор — §5). Пробы urltest под бюджетом идут очередью, а не веером: замер группы из K узлов становится длиннее (K/N сборок последовательно), зато память ограничена.
+A lazy start alone is not enough: urltest probes all nodes of a group right after start, and all devices get built anyway — the same peak, only later. So the second mechanism is a **budget of built devices**: no more than N devices live at once. A dial that needs to build the (N+1)-th first tears down a victim — a built node with no live connections and the lowest priority by references and recency of access (the order is in §5 and PLAN.md), and if all N are busy with live connections — it waits for a release or builds over the budget with a warning (the choice is in §5). Under a budget, urltest probes go in a queue, not in a fan: measuring a group of K nodes takes longer (K/N builds in sequence), but memory is bounded.
 
-Ключ: `lx.wg.idle.build_max` (целое, 0 = без потолка = сегодняшнее поведение) в корневом блоке `lx` ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)). Дефолт — 0; LxBox выставляет для probe-сессий по лимиту памяти.
+The key: `lx.wg.idle.build_max` (an integer, 0 = no ceiling = today's behavior) in the root `lx` block ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)). The default is 0; LxBox sets it for probe sessions by the memory limit.
 
-### 2.3 Состояние endpoint'а в наблюдаемости
+### 2.3 The endpoint state in observability
 
-`GetOutbounds` отдаёт у каждого WG/AWG-endpoint'а поле `GroupItem.endpointState`: `never_built` / `building` / `up` / `asleep` (уровень 1–2) / `torn_down` (уровень 3) / `down` (не стартовал или закрыт), плюс `idleSinceSeconds` — секунды с последнего дайла; у прочих outbound'ов оба пусты. Поток `SubscribeOutbounds` (апстримный builder) полей не заполняет; `ChainInfo` не расширялся — звенья цепочек в `GetOutbounds` не перечисляются. Это состояние, а не ошибка (`empty-observability-field-is-state-not-bug`); приложение показывает «узел не поднят» и не пугает пользователя таймаутом.
+`GetOutbounds` returns for each WG/AWG endpoint the field `GroupItem.endpointState`: `never_built` / `building` / `up` / `asleep` (level 1–2) / `torn_down` (level 3) / `down` (not started or closed), plus `idleSinceSeconds` — seconds since the last dial; for other outbounds both are empty. The `SubscribeOutbounds` stream (the upstream builder) does not fill the fields; `ChainInfo` was not extended — chain hops are not listed in `GetOutbounds`. This is a state, not an error (`empty-observability-field-is-state-not-bug`); the app shows "node not up" and does not scare the user with a timeout.
 
-## 3. Границы
+## 3. Boundaries
 
-- Провод WG/AWG не меняется; буферы wireguard-go не меняются.
-- Без `with_lx_idle_suspend` поведение прежнее (устройства на старте).
-- `lx.wg.idle.build_max` действует только на WG/AWG-endpoint'ы; MASQUE, naive, chain-звенья — вне объёма (naive — SPEC 096).
-- Хендшейк: первый дайл через свежесобранное устройство платит сборку + рукопожатие (у доменных peer'ов — апстримный фикс `96b004bab` в lx.10 должен убрать 5-секундную задержку первого хендшейка, сверить прогоном lx.10).
+- The WG/AWG wire does not change; the wireguard-go buffers do not change.
+- Without `with_lx_idle_suspend` the behavior is the old one (devices at start).
+- `lx.wg.idle.build_max` acts only on WG/AWG endpoints; MASQUE, naive, chain hops are out of scope (naive — SPEC 096).
+- Handshake: the first dial through a freshly built device pays the build + the handshake (for domain peers the upstream fix `96b004bab` in lx.10 should remove the 5-second delay of the first handshake; verify with an lx.10 run).
 
-## 4. Критерии приёмки
+## 4. Acceptance criteria
 
-1. Юниты: старт с `with_lx_idle_suspend` не создаёт устройства (счётчик `NewDevice` = 0), первый дайл создаёт ровно одно, параллельные дайлы — одно; `Close` до первого дайла чист; бюджет N: (N+1)-я сборка разбирает жертву по порядку §5; пробы urltest на K узлах при бюджете N дают не больше N живых устройств одновременно.
-2. Замер на эмуляторе (конфиг из LxBox 519, 11 endpoint'ов): Native/Go heap после старта и после «проверки на всех серверах» при `lx_wg_build_max: 3` против сегодняшних 192 МБ; время старта до `tunnel=connected`.
-3. Прогон по раннбуку §1.4: туннель, DNS, urltest, WG/AWG-узлы, стоп/старт ×3, смена сети.
-4. Наблюдаемость: LxBox отличает «не поднят» от «мёртв» по полю состояния.
+1. Units: a start with `with_lx_idle_suspend` creates no devices (the `NewDevice` counter = 0), the first dial creates exactly one, parallel dials — one; `Close` before the first dial is clean; budget N: the (N+1)-th build tears down a victim in the order of §5; urltest probes on K nodes with budget N give no more than N live devices at once.
+2. A measurement on the emulator (the config from LxBox 519, 11 endpoints): Native/Go heap after start and after "check on all servers" with `lx_wg_build_max: 3` against today's 192 MB; the start time up to `tunnel=connected`.
+3. A run per runbook §1.4: tunnel, DNS, urltest, WG/AWG nodes, stop/start ×3, a network change.
+4. Observability: LxBox tells "not up" from "dead" by the state field.
 
-## 5. Решения владельца
+## 5. Owner's decisions
 
-- Дефолт `lx.wg.idle.build_max` = 0 (как сегодня); LxBox выставляет потолок для probe-сессий сам.
-- Исчерпание бюджета живыми соединениями: `build_overflow` = `wait` (дефолт, до дедлайна дайла) или `build` (сверх потолка с предупреждением); оба поведения реализуются, ключ остаётся.
-- Жертва на разборку (2026-09-24): двухпроходная сортировка — сначала число ручных ссылок (selector, `final`, цель правила), затем число авто-ссылок (urltest, detour, chain, DNS-detour), затем давность последнего обращения; без гистерезиса по времени, трафик не ранжирует, только страж «живое соединение не рвём»; вес по ребру, без наследования по дереву. Детали — PLAN.md.
-- Решено 2026-09-24 ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)): отдельный ключ `lx.wg.idle.lazy_build` (дефолт `false`; до 2026-11-23 — `lx.wg.lazy_build`), требует `lx.wg.idle.suspend`; ключи 097 парсятся в 098, действуют с 097.
+- The default of `lx.wg.idle.build_max` = 0 (as today); LxBox sets the ceiling for probe sessions itself.
+- Budget exhausted by live connections: `build_overflow` = `wait` (the default, up to the dial's deadline) or `build` (over the ceiling with a warning); both behaviors are implemented, the key stays.
+- The victim to tear down (2026-09-24): a two-pass sort — first the number of manual references (selector, `final`, a rule target), then the number of auto references (urltest, detour, chain, DNS detour), then the recency of the last access; no hysteresis by time, traffic does not rank, only the guard "we do not break a live connection"; the weight is per edge, with no inheritance down the tree. Details are in PLAN.md.
+- Decided 2026-09-24 ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)): a separate key `lx.wg.idle.lazy_build` (default `false`; until 2026-11-23 — `lx.wg.lazy_build`), it requires `lx.wg.idle.suspend`; the 097 keys are parsed in 098 and act since 097.

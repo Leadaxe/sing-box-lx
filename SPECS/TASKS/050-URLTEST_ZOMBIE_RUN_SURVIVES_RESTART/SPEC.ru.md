@@ -137,7 +137,7 @@ func (c *streamConn) SetWriteDeadline(t time.Time) error { return os.ErrInvalid 
 освобождает горутину. Хендшейк `encryption`, идущий поверх такого conn, при
 отмене завершается ошибкой.
 
-*Форма механизма изменена [SPEC 077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.md)
+*Форма механизма изменена [SPEC 077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.ru.md)
 (2026-09-02):* сторож `watchDialContext` снят. `DialContext` сам не
 возвращается, пока HTTP-слой не принял тело запроса, и отмена ctx диала до
 этого завершает **сам dial** ошибкой контекста (pipe разорван, conn наверх не

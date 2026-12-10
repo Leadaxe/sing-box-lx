@@ -1,11 +1,13 @@
 # TASKS: 098 — LX_ROOT_CONFIG_BLOCK
 
-- [x] 1. PLAN/TASKS; статус O в SPEC и Roadmap
-- [x] 2. `option/lx.go`: типы блока, `ResolveLX` (алиасы, валидация с полными путями, каноникализация), строка в `options.go`, комментарии deprecated в `route.go`, `IdleTimeout` masque → указатель
-- [x] 3. `box_lx.go` + строка в `box.go`: резолв, предупреждения в лог, `*LXResolved` в контексте; `route/router.go` читает idle-поля из контекста; тексты ошибок тика и stub'а → `lx.wg.*`, stub отвергает `lazy_build`/`build_max`
-- [x] 4. `protocol/masque`: `idleWindow(узел, глобальный)` — приоритет узел > `lx.masque.idle_timeout` > выкл; явный `"0"` узла выключает
-- [x] 5. `daemon/instance.go`: резолв перед `captureRunningConfig` — канонический блок в running-config
-- [x] 6. Тесты: `option/lx_test.go` (парсинг, правила, алиасы ×4, канонизация, `naive` отвергнут), роутер (оба входа дают одинаковый тик; гейт stub), masque (приоритет ×3), running-config (канонический `lx`); `lx-test/config/lx_block.json` + `lx-check` по всем конфигам
-- [x] 7. `go build` без тегов и с `LX_TAGS`; `go test` (с `-ldflags "-checklinkname=0"`) пакетов `option`, `route`, `protocol/masque`, `daemon`, `protocol/wireguard`; `gofmt` lx-файлов; стенды `lx-test`
-- [x] 8. Доки: `lx-config(.ru).md` (раздел «Блок `lx`», deprecated у старых ключей, §0), `lx-energy(.ru).md`, FEATURE 008/009, changelog; IMPLEMENTATION_REPORT
-- [x] 9. Статус I; ревью 2026-09-24 (стейл-строки masque `idle_timeout` в protocols-transports и комментарий build_libbox поправлены); уведомить сессии LxBox/лаунчера о переходе на `lx.*` до снятия алиасов
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
+
+- [x] 1. PLAN/TASKS; status O in SPEC and Roadmap
+- [x] 2. `option/lx.go`: block types, `ResolveLX` (aliases, validation with full paths, canonicalisation), a line in `options.go`, deprecated comments in `route.go`, masque `IdleTimeout` → pointer
+- [x] 3. `box_lx.go` + a line in `box.go`: resolve, warnings to the log, `*LXResolved` in the context; `route/router.go` reads the idle fields from the context; tick and stub error texts → `lx.wg.*`, the stub rejects `lazy_build`/`build_max`
+- [x] 4. `protocol/masque`: `idleWindow(node, global)` — priority node > `lx.masque.idle_timeout` > off; an explicit node `"0"` turns it off
+- [x] 5. `daemon/instance.go`: resolve before `captureRunningConfig` — the canonical block in running-config
+- [x] 6. Tests: `option/lx_test.go` (parsing, rules, aliases ×4, canonicalisation, `naive` rejected), router (both inputs give the same tick; stub gate), masque (priority ×3), running-config (canonical `lx`); `lx-test/config/lx_block.json` + `lx-check` over all configs
+- [x] 7. `go build` without tags and with `LX_TAGS`; `go test` (with `-ldflags "-checklinkname=0"`) of packages `option`, `route`, `protocol/masque`, `daemon`, `protocol/wireguard`; `gofmt` of lx files; `lx-test` stands
+- [x] 8. Docs: `lx-config(.ru).md` (section "The `lx` block", deprecated on the old keys, §0), `lx-energy(.ru).md`, FEATURE 008/009, changelog; IMPLEMENTATION_REPORT
+- [x] 9. Status I; review 2026-09-24 (stale masque `idle_timeout` lines in protocols-transports and a build_libbox comment fixed); notify the LxBox/launcher sessions about the move to `lx.*` before the aliases are removed

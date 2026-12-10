@@ -1,312 +1,314 @@
 # SPEC: 100 — LXD_ROOT_OWNED_BINARY
 
-**Фича:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — повышение привилегий через системную службу SPEC 057 |
-| Статус | D (done) — выпущено в `v1.14.1-lx.11` (файл по ярлыку) и `v1.14.1-lx.12` (файл `sing-box-lxd`); живой прогон install на Mac владельца 2026-09-24 на сборке dc496c563 (§5 п. 8): копия, сайдкар, plist, ожидание выгрузки старой службы, status `OK`, сопряжение лаунчера сохранено; релизный darwin-arm64 ассет — arm64, adhoc linker-signed. Повтор install/copy-only/uninstall вживую не гонялись, покрыты табличными тестами |
-| Ветка | `spec100-lxd-root-owned-binary` (от `lx`) |
-| База | `4146bc8ce` |
-| Релиз | `v1.14.1-lx.11`; имя файла копии `sing-box-lxd` — `v1.14.1-lx.12` |
-| Связано | [124](../124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.md) (дефолтный каталог создаётся, заменяет пункт §2.3), [057](../057-LXD_MTLS_SERVICE/SPEC.md) (служба `--service`), [065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md) (`/admin/info`); лаунчер: SPEC 137 (classic TUN на macOS через `--service=copy`) |
+| Type | B (bug) — privilege escalation through the system service of SPEC 057 |
+| Status | D (done) — released in `v1.14.1-lx.11` (a file named after the label) and `v1.14.1-lx.12` (the `sing-box-lxd` file); a live install run on the owner's Mac on 2026-09-24 on build dc496c563 (§5 item 8): copy, sidecar, plist, waiting for the old service to unload, status `OK`, launcher pairing preserved; the release darwin-arm64 asset is arm64, adhoc linker-signed. A repeated install/copy-only/uninstall was not run live, covered by table tests |
+| Branch | `spec100-lxd-root-owned-binary` (from `lx`) |
+| Base | `4146bc8ce` |
+| Release | `v1.14.1-lx.11`; the copy file name `sing-box-lxd` — `v1.14.1-lx.12` |
+| Related | [124](../124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.md) (the default directory is created, replaces the §2.3 item), [057](../057-LXD_MTLS_SERVICE/SPEC.md) (the `--service` service), [065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md) (`/admin/info`); launcher: SPEC 137 (classic TUN on macOS through `--service=copy`) |
 
-Решение владельца 2026-09-24, нормы согласованы с сессией-владельцем ядра.
+The owner's decision of 2026-09-24, the norms agreed with the session that owns the core.
 
-**Цена мержа:** ноль апстримных файлов. Правки — пакет `lxd/`,
-`cmd/sing-box/cmd_lxd_lx.go`, `.github/workflows/lx-ci.yml`, документация. Обёртка
-`sing-box run` (§2.8) ставится из `init()` в `cmd_lxd_lx.go`, `cmd_run.go` не тронут.
+**Merge cost:** zero upstream files. The changes are the `lxd/` package,
+`cmd/sing-box/cmd_lxd_lx.go`, `.github/workflows/lx-ci.yml`, documentation. The
+`sing-box run` wrapper (§2.8) is installed from `init()` in `cmd_lxd_lx.go`, `cmd_run.go` is untouched.
 
 ---
 
-## 1. Дефект
+## 1. The defect
 
-`sing-box lxd --service=install` (системный LaunchDaemon, root) записывал в
-`ProgramArguments[0]` plist'а путь, из которого его запустили, — `os.Executable()`.
-На практике это бинарь в бандле лаунчера (`/Applications/singbox-launcher.app/…/bin/sing-box`,
-владелец — пользователь) или в `~/Library/Application Support/…`. launchd исполняет
-этот файл от root при каждом старте, KeepAlive-рестарте и загрузке машины. Любой
-процесс пользователя, который может переписать файл (или любой каталог на пути к
-нему — `/Applications` сам `root:admin 0775`), получает исполнение кода от root:
-локальное повышение привилегий.
+`sing-box lxd --service=install` (the system LaunchDaemon, root) wrote into
+`ProgramArguments[0]` of the plist the path it was started from — `os.Executable()`.
+In practice this is the binary in the launcher bundle (`/Applications/singbox-launcher.app/…/bin/sing-box`,
+owned by the user) or in `~/Library/Application Support/…`. launchd executes
+this file as root at every start, KeepAlive restart and machine boot. Any
+user process that can overwrite the file (or any directory on the path to
+it — `/Applications` itself is `root:admin 0775`) gets code execution as root:
+a local privilege escalation.
 
-## 2. Решение: root исполняет только root-owned копию
+## 2. The solution: root executes only a root-owned copy
 
-### 2.1 Канонический путь
+### 2.1 Canonical path
 
-| Что | Путь | Владелец / режим |
+| What | Path | Owner / mode |
 |---|---|---|
-| копия бинаря | `/Library/PrivilegedHelperTools/sing-box-lxd` | `root:wheel 0755` |
-| сайдкар | `/Library/PrivilegedHelperTools/sing-box-lxd.install.json` | `root:wheel 0644` |
+| the binary copy | `/Library/PrivilegedHelperTools/sing-box-lxd` | `root:wheel 0755` |
+| the sidecar | `/Library/PrivilegedHelperTools/sing-box-lxd.install.json` | `root:wheel 0644` |
 
-Соглашение Apple для привилегированных помощников: плоский файл прямо в
-`/Library/PrivilegedHelperTools`, без своего каталога. Имя файла — `sing-box-lxd`, а не
-ярлык: macOS усекает имя процесса (`comm`) до 16 символов, `sing-box-lxd` влезает целиком
-и содержит `sing-box`, так что `pgrep`, `pkill` и `ps -c` находят демон без `-f`; по
-конституции форка бинарь — `sing-box`, это его производная. Ярлык службы, plist и
-`XPC_SERVICE_NAME` остаются `com.leadaxe.sing-box-lxd`.
+Apple's convention for privileged helpers: a flat file right in
+`/Library/PrivilegedHelperTools`, without its own directory. The file name is `sing-box-lxd`, not
+the label: macOS truncates the process name (`comm`) to 16 characters, `sing-box-lxd` fits entirely
+and contains `sing-box`, so `pgrep`, `pkill` and `ps -c` find the daemon without `-f`; by the
+fork's constitution the binary is `sing-box`, this is its derivative. The service label, the plist and
+`XPC_SERVICE_NAME` stay `com.leadaxe.sing-box-lxd`.
 
-Файлы, которые ставил `v1.14.1-lx.11` (`/Library/PrivilegedHelperTools/com.leadaxe.sing-box-lxd`
-и `….install.json` рядом), не принадлежат этому ядру: оно их не читает, не переписывает и не
-удаляет; plist, указывающий на такой файл, status считает не нашей копией (`MISMATCH`, 2),
-переустановка переводит службу на `sing-box-lxd`. Миграции нет: установок lx.11 в поле нет.
+The files that `v1.14.1-lx.11` installed (`/Library/PrivilegedHelperTools/com.leadaxe.sing-box-lxd`
+and `….install.json` next to it) do not belong to this core: it does not read, rewrite or
+delete them; a plist that points to such a file is treated by status as not our copy (`MISMATCH`, 2),
+a reinstall moves the service to `sing-box-lxd`. There is no migration: there are no lx.11 installs in the field.
 
-`--exec-dir <dir>` — каталог, куда кладутся оба файла с теми же именами; дефолт —
-`/Library/PrivilegedHelperTools`. Инвариант (2.2) проверяется по цепочке от `/` до
-каталога и на самом файле. ~~Дефолтный каталог принадлежит macOS и не создаётся: его
-отсутствие — ошибка с причиной.~~ Заменено [124](../124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.md):
-на чистой macOS каталога нет до первого SMJobBless, install и copy создают его последний
-компонент `root:wheel 0755`. Каталог из `--exec-dir` при отсутствии создаётся
-(недостающие компоненты `root:wheel 0755`).
+`--exec-dir <dir>` — the directory where both files are placed with the same names; the default is
+`/Library/PrivilegedHelperTools`. The invariant (2.2) is checked along the chain from `/` to
+the directory and on the file itself. ~~The default directory belongs to macOS and is not created: its
+absence is an error with a reason.~~ Replaced by [124](../124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.md):
+on a clean macOS the directory does not exist until the first SMJobBless, install and copy create its last
+component `root:wheel 0755`. A directory from `--exec-dir` is created if missing
+(the missing components `root:wheel 0755`).
 
-**Старая раскладка.** Если по пути копии лежит **каталог** (остаток пре-релиза с
-раскладкой «каталог с бинарём внутри»), install и copy отказывают:
-`target is a directory (legacy layout); remove it: sudo rm -rf <путь>` — и ничего не
-удаляют сами; status даёт `MISMATCH` (2) с той же причиной, uninstall и `--keep-copy`
-оставляют каталог с сообщением `… is a directory (legacy layout), left in place; remove
-it: sudo rm -rf <путь>`.
+**The old layout.** If a **directory** lies at the copy path (a leftover of the pre-release with
+the layout "a directory with the binary inside"), install and copy refuse:
+`target is a directory (legacy layout); remove it: sudo rm -rf <path>` — and delete
+nothing themselves; status gives `MISMATCH` (2) with the same reason, uninstall and `--keep-copy`
+leave the directory with the message `… is a directory (legacy layout), left in place; remove
+it: sudo rm -rf <path>`.
 
-### 2.2 Инвариант root-owned
+### 2.2 The root-owned invariant
 
-Путь проходит инвариант, если **каждый компонент от `/` до него включительно**
-(по `Lstat`, без следования симлинкам):
+A path passes the invariant if **every component from `/` up to and including it**
+(by `Lstat`, not following symlinks):
 
-- не симлинк;
-- принадлежит uid 0;
-- не имеет записи для group и other (`mode & 022 == 0`; sticky/setuid не мешают).
+- is not a symlink;
+- is owned by uid 0;
+- has no write bit for group and other (`mode & 022 == 0`; sticky/setuid do not interfere).
 
-Нарушение — отказ с текстом `<путь>: owned by uid N, mode NNNN, must be root-owned
-and not group/world-writable` (для симлинка — `<путь>: is a symbolic link, must be a
-real file or directory owned by root`). Предикат платформенно-нейтрален (uid, режим,
-признак симлинка) — его табличный тест идёт в CI на Linux без root. ACL и флаги
-файловой системы не проверяются (у `/Library/PrivilegedHelperTools` их нет по умолчанию).
+A violation is a refusal with the text `<path>: owned by uid N, mode NNNN, must be root-owned
+and not group/world-writable` (for a symlink — `<path>: is a symbolic link, must be a
+real file or directory owned by root`). The predicate is platform-neutral (uid, mode,
+the symlink flag) — its table test runs in CI on Linux without root. ACLs and file system
+flags are not checked (`/Library/PrivilegedHelperTools` has none by default).
 
-### 2.3 Размещение копии (общее для install и copy)
+### 2.3 Placing the copy (shared by install and copy)
 
-1. Источник = `filepath.EvalSymlinks(os.Executable())`; он обязан быть обычным файлом
-   (`Lstat`, не симлинк) не больше 512 МиБ.
-2. Каталог копии проходится от `/`: каждый компонент — каталог, проходящий инвариант.
-   Дефолтный каталог обязан существовать; у `--exec-dir` недостающие компоненты
-   создаются `root:wheel 0755`. Нарушение — отказ до любых изменений на диске. Каталог
-   на месте копии — отказ «legacy layout» (2.1).
-3. Бинарь:
-   - источник и есть копия (запуск из неё) — пропуск;
-   - копия существует и её sha256 совпадает с источником — пропуск,
-     `lxd: binary unchanged (sha256 <hex>), copy skipped` (владелец/режим приводятся к
-     `root:wheel 0755`, если сбиты);
-   - иначе: временный файл в том же каталоге с уникальным случайным именем (`O_EXCL`,
-     `0600`) → копия байтов → `fsync` → `chown root:wheel` → `chmod 0755` → sha256 копии
-     == sha256 источника (иначе временный файл удаляется, отказ) → `rename` на место →
-     `fsync` каталога; `lxd: copied <src> -> <dst> (sha256 <hex>, root:wheel 0755)`.
-   - Перезапись на месте запрещена: работающий демон держит старый inode, а ядро macOS
-     убивает процесс, у которого поменялись страницы подписанного кода. `rename`
-     атомарен и старый inode не трогает. Два одновременных вызова не оставляют
-     полукопии: у каждого свой временный файл, на место встаёт целый.
-   - Никаких xattr (копируются только байты, карантина нет) и никакой повторной
-     подписи: ad-hoc подпись встроена в Mach-O, переподпись сломала бы sha.
-   - Копия самодостаточна: darwin-релиз линкует libcronet статически (CGO).
-4. Сайдкар — после бинаря, тем же способом (временный файл + `rename`), `root:wheel 0644`,
-   читается без root:
+1. Source = `filepath.EvalSymlinks(os.Executable())`; it must be a regular file
+   (`Lstat`, not a symlink) of no more than 512 MiB.
+2. The copy directory is walked from `/`: every component is a directory that passes the invariant.
+   The default directory must exist; for `--exec-dir` the missing components
+   are created `root:wheel 0755`. A violation is a refusal before any change on disk. A directory
+   in place of the copy is a "legacy layout" refusal (2.1).
+3. The binary:
+   - the source is the copy itself (started from it) — skip;
+   - the copy exists and its sha256 matches the source — skip,
+     `lxd: binary unchanged (sha256 <hex>), copy skipped` (owner/mode are brought back to
+     `root:wheel 0755` if they were knocked off);
+   - otherwise: a temporary file in the same directory with a unique random name (`O_EXCL`,
+     `0600`) → copy the bytes → `fsync` → `chown root:wheel` → `chmod 0755` → sha256 of the copy
+     == sha256 of the source (otherwise the temporary file is deleted, refusal) → `rename` into
+     place → `fsync` of the directory; `lxd: copied <src> -> <dst> (sha256 <hex>, root:wheel 0755)`.
+   - Overwriting in place is forbidden: a running daemon holds the old inode, and the macOS kernel
+     kills a process whose signed code pages have changed. `rename`
+     is atomic and does not touch the old inode. Two simultaneous calls do not leave
+     half-copies: each has its own temporary file, a whole one takes the place.
+   - No xattrs (only the bytes are copied, no quarantine) and no re-signing:
+     the ad-hoc signature is embedded in the Mach-O, re-signing would break the sha.
+   - The copy is self-contained: the darwin release links libcronet statically (CGO).
+4. The sidecar — after the binary, the same way (a temporary file + `rename`), `root:wheel 0644`,
+   readable without root:
    ```json
    {
      "source": "/Applications/singbox-launcher.app/Contents/MacOS/bin/sing-box",
-     "sha256": "<sha256 копии, hex>",
+     "sha256": "<sha256 of the copy, hex>",
      "version": "1.14.1-lx.11",
      "installed_at": "2026-09-24T12:00:00Z",
      "plist_path": "/Library/LaunchDaemons/com.leadaxe.sing-box-lxd.plist",
      "label": "com.leadaxe.sing-box-lxd"
    }
    ```
-   `version` — константа версии ядра: status показывает версию копии без её запуска.
-   `plist_path` — plist, который исполняет копию; `""` у копии без службы. При установке
-   из самой копии `source` берётся из прежнего сайдкара.
-   Если бинарь не менялся и сайдкар уже говорит то же самое (sha, label, plist_path) —
-   ничего не пишется, `lxd: already up to date <sha256>`.
-   Сайдкар переписывает и `lxd update` после подмены копии
-   ([SPEC 129 §2.8](../129-LXD_UPDATE/SPEC.md)): `sha256`, `version`, `installed_at` нового
-   файла, `source` — URL ассета; `label` и `plist_path` прежние. При откате возвращается
-   прежний.
+   `version` is the core version constant: status shows the version of the copy without running it.
+   `plist_path` is the plist that executes the copy; `""` for a copy without a service. When installing
+   from the copy itself, `source` is taken from the previous sidecar.
+   If the binary did not change and the sidecar already says the same (sha, label, plist_path) —
+   nothing is written, `lxd: already up to date <sha256>`.
+   The sidecar is also rewritten by `lxd update` after the copy is replaced
+   ([SPEC 129 §2.8](../129-LXD_UPDATE/SPEC.md)): `sha256`, `version`, `installed_at` of the new
+   file, `source` — the asset URL; `label` and `plist_path` as before. On rollback the previous one
+   is restored.
 
 ### 2.4 `--service=install` (root)
 
-Размещение копии (2.3) с `plist_path` = системный plist, затем plist, в котором меняется
-**только** `ProgramArguments[0]` — на путь копии. Аргументы, пути state-dir/конфига/лога,
-`daemon.json` (адрес, секрет), доверенные клиенты — как были. Support-каталог
-(`/Library/Application Support/sing-box-lxd/` и `state/` в нём) приводится к `root:wheel`
-явно: по BSD-семантике он наследовал группу `admin` родителя. В конце — отчёт status по
-системной области; вердикт не `OK` — ошибка install.
+Placing the copy (2.3) with `plist_path` = the system plist, then the plist, in which **only**
+`ProgramArguments[0]` changes — to the copy path. The arguments, the state-dir/config/log paths,
+`daemon.json` (address, secret), trusted clients — as they were. The support directory
+(`/Library/Application Support/sing-box-lxd/` and `state/` in it) is brought to `root:wheel`
+explicitly: by BSD semantics it inherited the `admin` group of its parent. At the end — a status report on the
+system scope; a verdict other than `OK` is an install error.
 
-`--service=install-user` (LaunchAgent, без root) не меняется: агент исполняется от того
-же пользователя, которому принадлежит бинарь, повышения нет. Отчёт status в конце
-печатается и там.
+`--service=install-user` (LaunchAgent, no root) does not change: the agent runs as the same
+user who owns the binary, there is no escalation. The status report is
+printed at the end there too.
 
-Перезагрузка job'а: `launchctl bootout` возвращается, как только запрос принят, а job с живым ядром выгружается ещё несколько секунд (на живой проверке 2026-09-24 — около 3 с); `bootstrap` в это окно падает с `Bootstrap failed: 5: Input/output error` (в логе launchd — `37: Operation already in progress`), и служба остаётся незагруженной. Поэтому install после bootout ждёт исчезновения job'а (`launchctl print` → not found, опрос каждые 250 мс, до 10 с, с сообщением `waiting for the old service to unload (Ns)`), затем делает bootstrap и повторяет его до 10 с на ошибках «already in progress» / «Input/output error»; другие ошибки bootstrap финальны.
+Reloading the job: `launchctl bootout` returns as soon as the request is accepted, but a job with a live core unloads for a few more seconds (about 3 s in the live check of 2026-09-24); `bootstrap` fails in this window with `Bootstrap failed: 5: Input/output error` (in the launchd log — `37: Operation already in progress`), and the service stays unloaded. So after bootout install waits for the job to disappear (`launchctl print` → not found, polled every 250 ms, up to 10 s, with the message `waiting for the old service to unload (Ns)`), then does bootstrap and repeats it for up to 10 s on "already in progress" / "Input/output error" errors; other bootstrap errors are final.
 
 ### 2.5 `--service=copy` (root)
 
-Только размещение копии (2.3) с `plist_path: ""` — plist не пишется, launchd не
-трогается. Те же пути, `--exec-dir` и проверки, что у install. Для лаунчера, который сам запускает ядро от root (classic TUN на macOS,
-SPEC 137 лаунчера). Повторный вызов при совпадении sha — no-op. Если системная служба
-уже исполняет эту копию, `copy` освежает бинарь и сохраняет привязку `plist_path`.
-Последующий `install` привязывает ту же копию к plist, не копируя повторно.
-Обновление ядра лаунчером = снова `--service=copy` (и `install`, если служба есть);
-ядро само ничего не отслеживает.
+Only the placement of the copy (2.3) with `plist_path: ""` — no plist is written, launchd is not
+touched. The same paths, `--exec-dir` and checks as install. For a launcher that itself runs the core as root (classic TUN on macOS,
+the launcher's SPEC 137). A repeated call with a matching sha is a no-op. If the system service
+already executes this copy, `copy` refreshes the binary and keeps the `plist_path` binding.
+A later `install` binds the same copy to the plist without copying again.
+A core update by the launcher = `--service=copy` again (and `install`, if there is a service);
+the core tracks nothing itself.
 
 ### 2.6 `--service=uninstall`
 
-Копия и сайдкар удаляются **только** если сайдкар есть, его `label` — этот ярлык,
-`plist_path` — снимаемый системный plist или пусто (копия без службы), файл — обычный и
-его sha256 равен sha256 из сайдкара. Иначе файл остаётся с сообщением
+The copy and the sidecar are deleted **only** if the sidecar exists, its `label` is this label,
+`plist_path` is the system plist being removed or empty (a copy without a service), the file is regular and
+its sha256 equals the sha256 from the sidecar. Otherwise the file stays with a message
 (`lxd: copy left in place: sha differs from sidecar …`, `… no sidecar …`,
-`… sidecar … belongs to …`). Произвольный `ProgramArguments[0]` не удаляется никогда.
-Кандидаты — каталог `ProgramArguments[0]` (если файл называется
-`sing-box-lxd`) и каталог копии (`--exec-dir` или дефолтный). Сайдкар без
-файла удаляется как устаревший. Сам каталог не удаляется никогда; каталог старой
-раскладки на месте копии остаётся с сообщением (2.1). `--purge` — как раньше, про
-support-каталог. `--dry-run` печатает те же решения со словом `would`.
+`… sidecar … belongs to …`). An arbitrary `ProgramArguments[0]` is never deleted.
+The candidates are the directory of `ProgramArguments[0]` (if the file is called
+`sing-box-lxd`) and the copy directory (`--exec-dir` or the default). A sidecar without
+a file is deleted as stale. The directory itself is never deleted; a directory of the old
+layout in place of the copy stays with a message (2.1). `--purge` — as before, about the
+support directory. `--dry-run` prints the same decisions with the word `would`.
 
-`--keep-copy` снимает plist и launchd, но копию и сайдкар оставляет: сайдкар,
-привязанный к снимаемому plist, при тех же проверках (ярлык, plist, sha файла ==
-сайдкар) переписывается с `plist_path: ""` — состояние copy only, status даёт
-`COPY ONLY` (4). Печатается `lxd: copy kept for non-service use: <путь копии>; remove
-with --service=uninstall without --keep-copy`. `--purge` и здесь только про state.
-Без установленной службы при живой копии без привязки — no-op с тем же сообщением,
-выход 0. Копия, не прошедшая проверки, остаётся как была, с причиной.
+`--keep-copy` removes the plist and launchd, but leaves the copy and the sidecar: a sidecar
+bound to the plist being removed is, with the same checks (label, plist, file sha ==
+sidecar), rewritten with `plist_path: ""` — the copy only state, status gives
+`COPY ONLY` (4). It prints `lxd: copy kept for non-service use: <copy path>; remove
+with --service=uninstall without --keep-copy`. `--purge` here is also only about state.
+With no service installed and a live copy without a binding — a no-op with the same message,
+exit 0. A copy that did not pass the checks stays as it was, with a reason.
 
-### 2.7 Состояния и `--service=status`
+### 2.7 States and `--service=status`
 
-| Состояние | Что на диске | Переходы |
+| State | What is on disk | Transitions |
 |---|---|---|
-| none | ни plist, ни копии | `copy` → copy only; `install` → installed |
-| copy only | копия + сайдкар (`plist_path: ""`) | `install` → installed (без повторного копирования); `uninstall` → none (копия и сайдкар) |
-| installed | plist → копия, сайдкар с `plist_path` этого plist | `copy` → installed (бинарь освежён); `uninstall` → none (plist, копия, сайдкар); `uninstall --keep-copy` → copy only (plist снят, сайдкар отвязан) |
+| none | neither plist nor copy | `copy` → copy only; `install` → installed |
+| copy only | copy + sidecar (`plist_path: ""`) | `install` → installed (without copying again); `uninstall` → none (copy and sidecar) |
+| installed | plist → copy, sidecar with this plist's `plist_path` | `copy` → installed (binary refreshed); `uninstall` → none (plist, copy, sidecar); `uninstall --keep-copy` → copy only (plist removed, sidecar unbound) |
 
-status не требует root и ничего не меняет. Для системной стороны (LaunchDaemon, а без
-него — каталог копии) и для user-агента печатает: путь plist и есть ли он;
-`ProgramArguments[0]` (или ключ `Program`); существует ли файл, uid/gid, режим; проходит
-ли инвариант (для агента — информационно); sha256 программы против sha256 вызывающего
-бинаря; содержимое сайдкара; состояние launchd (`launchctl print <domain>/<label>`:
-state, pid, загруженная программа); вердикт блока. Последняя строка —
-`lxd: verdict: <ВЕРДИКТ>`, для MISMATCH/UNSAFE — с причиной и командой исправления
-после ` — `.
+status does not need root and changes nothing. For the system side (the LaunchDaemon, and without
+it — the copy directory) and for the user agent it prints: the plist path and whether it exists;
+`ProgramArguments[0]` (or the `Program` key); whether the file exists, uid/gid, mode; whether the
+invariant passes (for the agent — informational); the sha256 of the program against the sha256 of the calling
+binary; the sidecar contents; the launchd state (`launchctl print <domain>/<label>`:
+state, pid, loaded program); the block's verdict. The last line is
+`lxd: verdict: <VERDICT>`, for MISMATCH/UNSAFE — with a reason and a fix command
+after ` — `.
 
-| Вердикт | Когда | Код |
+| Verdict | When | Code |
 |---|---|---|
-| `OK` | installed: копия проходит инвариант, сайдкар привязан к этому plist, sha файла == sha сайдкара == sha вызывающего бинаря; либо user-агент исполняет бинарь, равный вызывающему | 0 |
-| `MISMATCH` | любое иное сочетание при соблюдённом инварианте: копия ≠ вызывающий бинарь; сайдкара нет или он чужой; файл ≠ сайдкар; сайдкар есть, файла нет; сайдкар привязан к исчезнувшему plist; plist исполняет root-owned файл, который не наша копия | 2 |
-| `UNSAFE` | исполняемый файл (или каталог на пути к нему) не проходит инвариант | 2 |
-| `NOT INSTALLED` | ни plist, ни копии | 3 |
-| `COPY ONLY` | copy only: копия проходит инвариант, сайдкар без plist, sha файла == сайдкар == вызывающий бинарь | 4 |
-| `NOT RUNNING` | на диске всё как у `OK`, но у launchd нет работающего job'а этого ярлыка (`launchctl print` → not loaded или state ≠ running): bootstrap упал или был только bootout; в причине — команда `launchctl bootstrap <domain> <plist>` (или `--service=install` для перезагрузки) | 5 |
-| ошибка | plist не читается/не разбирается, не читается вызывающий бинарь | 1 |
+| `OK` | installed: the copy passes the invariant, the sidecar is bound to this plist, file sha == sidecar sha == sha of the calling binary; or the user agent executes a binary equal to the calling one | 0 |
+| `MISMATCH` | any other combination with the invariant met: copy ≠ calling binary; no sidecar or it is foreign; file ≠ sidecar; sidecar exists, file does not; the sidecar is bound to a vanished plist; the plist executes a root-owned file that is not our copy | 2 |
+| `UNSAFE` | the executable (or a directory on the path to it) does not pass the invariant | 2 |
+| `NOT INSTALLED` | neither plist nor copy | 3 |
+| `COPY ONLY` | copy only: the copy passes the invariant, a sidecar without a plist, file sha == sidecar == calling binary | 4 |
+| `NOT RUNNING` | everything on disk is as for `OK`, but launchd has no running job of this label (`launchctl print` → not loaded or state ≠ running): bootstrap failed or only bootout was done; the reason contains the command `launchctl bootstrap <domain> <plist>` (or `--service=install` to reload) | 5 |
+| error | the plist cannot be read/parsed, the calling binary cannot be read | 1 |
 
-Общий вердикт — самый тяжёлый из присутствующих блоков
+The overall verdict is the heaviest of the blocks present
 (`OK` < `COPY ONLY` < `NOT RUNNING` < `MISMATCH` < `UNSAFE`).
 
-### 2.8 Самопроверка при старте
+### 2.8 Self-check at start
 
-Только macOS (на Windows — своя, SPEC 103 §2.11; на остальных платформах проверки нет —
-[132](../132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY/SPEC.md)). Ядро, запущенное под root (euid 0) командой `lxd` или `run`, проверяет собственный
-бинарь (`EvalSymlinks(os.Executable())`) инвариантом 2.2.
+macOS only (on Windows it has its own, SPEC 103 §2.11; on other platforms there is no check —
+[132](../132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY/SPEC.md)). A core started as root (euid 0) by the `lxd` or `run` command checks its own
+binary (`EvalSymlinks(os.Executable())`) with the invariant 2.2.
 
-| Контекст | Нарушение инварианта |
+| Context | Invariant violation |
 |---|---|
-| служба: `ppid == 1` **и** `XPC_SERVICE_NAME == com.leadaxe.sing-box-lxd` | отказ старта |
-| `ppid == 1` без метки (nohup, двойной fork), чужая метка, `sudo` из терминала, лаунчер через AEWP | `WARN` в лог, старт |
-| флаг `lxd --allow-unsafe-exec` (отладка) | `WARN` в лог, старт |
-| не root | проверки нет |
+| service: `ppid == 1` **and** `XPC_SERVICE_NAME == com.leadaxe.sing-box-lxd` | start refused |
+| `ppid == 1` without the label (nohup, double fork), a foreign label, `sudo` from a terminal, the launcher via AEWP | `WARN` in the log, start |
+| the flag `lxd --allow-unsafe-exec` (debugging) | `WARN` in the log, start |
+| not root | no check |
 
-Текст отказа: `lxd: refusing to run as a root service from <бинарь> (uid N, mode NNNN):
-<нарушивший компонент>: owned by uid N, mode NNNN, must be root-owned and not
+The refusal text: `lxd: refusing to run as a root service from <binary> (uid N, mode NNNN):
+<offending component>: owned by uid N, mode NNNN, must be root-owned and not
 group/world-writable; run `sing-box lxd --service=install` to reinstall from a
-root-owned copy`. launchd пишет его в `lxd.log` (StandardErrorPath) при каждой попытке
-рестарта. `WARN` называет тот же путь, владельца, режим и контекст (`ppid`,
+root-owned copy`. launchd writes it to `lxd.log` (StandardErrorPath) on every restart
+attempt. The `WARN` names the same path, owner, mode and context (`ppid`,
 `XPC_SERVICE_NAME`).
 
-**Существующие системные установки** (plist указывает на бинарь в бандле) после
-обновления бинаря до этой версии перестают стартовать на ближайшем рестарте, пока не
-выполнена переустановка `sudo sing-box lxd --service=install`. Это намеренно: служба,
-исполняющая от root чужой для root файл, — и есть дефект.
+**Existing system installs** (the plist points to a binary in the bundle) stop starting at the nearest restart after
+the binary is updated to this version, until the
+`sudo sing-box lxd --service=install` reinstall is done. This is intentional: a service that
+executes as root a file that is not root's — is the defect itself.
 
 ### 2.9 `/admin/info`
 
-Два новых поля:
+Two new fields:
 
-- `executable` — `EvalSymlinks(os.Executable())` работающего демона;
-- `executable_sha256` — sha256 этого файла, считается один раз при старте в фоне
-  (управляющий канал не ждёт хеша на роутерах); пустая строка, пока хеш не готов или
-  если файл не прочитан.
+- `executable` — `EvalSymlinks(os.Executable())` of the running daemon;
+- `executable_sha256` — the sha256 of this file, computed once at start in the background
+  (the control channel does not wait for the hash on routers); an empty string until the hash is ready or
+  if the file could not be read.
 
-## 3. Интерфейс для лаунчера
+## 3. Interface for the launcher
 
-- **Пути:** бинарь `/Library/PrivilegedHelperTools/sing-box-lxd`, сайдкар
-  `/Library/PrivilegedHelperTools/sing-box-lxd.install.json` (JSON 2.3 п. 4,
-  читается без root); plist `/Library/LaunchDaemons/com.leadaxe.sing-box-lxd.plist`.
-  С `--exec-dir <dir>` — те же имена в `<dir>`.
-- **Команды** (из бинаря бандла):
+- **Paths:** the binary `/Library/PrivilegedHelperTools/sing-box-lxd`, the sidecar
+  `/Library/PrivilegedHelperTools/sing-box-lxd.install.json` (JSON of 2.3 item 4,
+  readable without root); the plist `/Library/LaunchDaemons/com.leadaxe.sing-box-lxd.plist`.
+  With `--exec-dir <dir>` — the same names in `<dir>`.
+- **Commands** (from the bundle binary):
 
-  | Команда | root | Что делает | Выход |
+  | Command | root | What it does | Exit |
   |---|---|---|---|
-  | `sing-box lxd --service=copy` | да | копия + сайдкар, без службы | 0 / 1 ошибка |
-  | `sing-box lxd --service=install` | да | копия + сайдкар + plist + launchd | 0 / 1 |
-  | `sing-box lxd --service=status` | нет | отчёт | 0 OK, 2 MISMATCH/UNSAFE, 3 NOT INSTALLED, 4 COPY ONLY, 5 NOT RUNNING, 1 ошибка |
-  | `sing-box lxd --service=uninstall [--purge]` | да (для системной области) | снять службу и/или копию по сайдкару | 0 / 1 |
-  | `sing-box lxd --service=uninstall --keep-copy` | да | снять службу, копию оставить для запуска без службы (→ copy only) | 0 / 1 |
+  | `sing-box lxd --service=copy` | yes | copy + sidecar, no service | 0 / 1 error |
+  | `sing-box lxd --service=install` | yes | copy + sidecar + plist + launchd | 0 / 1 |
+  | `sing-box lxd --service=status` | no | report | 0 OK, 2 MISMATCH/UNSAFE, 3 NOT INSTALLED, 4 COPY ONLY, 5 NOT RUNNING, 1 error |
+  | `sing-box lxd --service=uninstall [--purge]` | yes (for the system scope) | remove the service and/or the copy by the sidecar | 0 / 1 |
+  | `sing-box lxd --service=uninstall --keep-copy` | yes | remove the service, keep the copy to run without a service (→ copy only) | 0 / 1 |
 
-  Все принимают `--exec-dir <dir>`; `--dry-run` — все, кроме status.
-- **«Та же ли версия ядра у демона»** — сравнение sha256, не путей:
-  `executable_sha256` из `/admin/info` (или `sha256` сайдкара) против sha256 своего
-  бинаря. Путь демона теперь всегда отличается от пути в бандле. Версия копии без
-  запуска — поле `version` сайдкара.
-- **Classic TUN (root без launchd):** `sudo sing-box lxd --service=copy`, затем запуск
-  `/Library/PrivilegedHelperTools/sing-box-lxd run …` от root.
-  Обновление ядра — снова `--service=copy`.
-- **Ключевые строки:** `lxd: copied <src> -> <dst> (sha256 <hex>, root:wheel 0755)`;
+  All accept `--exec-dir <dir>`; `--dry-run` — all except status.
+- **"Does the daemon have the same core version"** — a comparison of sha256, not of paths:
+  `executable_sha256` from `/admin/info` (or the `sha256` of the sidecar) against the sha256 of its own
+  binary. The daemon's path now always differs from the path in the bundle. The version of the copy without
+  running it — the `version` field of the sidecar.
+- **Classic TUN (root without launchd):** `sudo sing-box lxd --service=copy`, then run
+  `/Library/PrivilegedHelperTools/sing-box-lxd run …` as root.
+  A core update — `--service=copy` again.
+- **Key lines:** `lxd: copied <src> -> <dst> (sha256 <hex>, root:wheel 0755)`;
   `lxd: binary unchanged (sha256 <hex>), copy skipped`; `lxd: already up to date <hex>`;
-  `lxd: copy left in place: sha differs from sidecar …`; `lxd: verdict: …`; отказ и
-  `WARN` самопроверки (2.8).
-- Старый лаунчер (до бампа пина) сравнивает пути и покажет «another core» —
-  косметика.
+  `lxd: copy left in place: sha differs from sidecar …`; `lxd: verdict: …`; the refusal and
+  the `WARN` of the self-check (2.8).
+- The old launcher (before the pin bump) compares paths and will show "another core" —
+  cosmetic.
 
-## 4. Границы
+## 4. Boundaries
 
-- Linux: служба печатает рецепт, бинарь в unit выбирает оператор; `--exec-dir`
-  игнорируется с пометкой, `copy` и `status` — «macOS only». Самопроверки на Linux нет
-  (ни отказа, ни `WARN`): она только для платформ, где службу ставит само ядро, —
-  macOS и Windows ([132](../132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY/SPEC.md)).
-- Одновременные `copy`/`install` с **разными** бинарями: каждый бинарь и сайдкар встаёт
-  атомарно, но последний `rename` бинаря и последний `rename` сайдкара могут принадлежать
-  разным вызовам — status покажет `MISMATCH` (файл ≠ сайдкар), повтор команды чинит.
-  Блокировки нет.
-- ACL и флаги файловой системы (`uchg`) инвариантом не проверяются.
-- Подпись копии не проверяется и не меняется.
+- Linux: the service prints a recipe, the operator chooses the binary in the unit; `--exec-dir`
+  is ignored with a note, `copy` and `status` — "macOS only". There is no self-check on Linux
+  (neither refusal nor `WARN`): it is only for platforms where the core itself installs the service —
+  macOS and Windows ([132](../132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY/SPEC.md)).
+- Simultaneous `copy`/`install` with **different** binaries: each binary and sidecar lands
+  atomically, but the last `rename` of the binary and the last `rename` of the sidecar may belong to
+  different calls — status shows `MISMATCH` (file ≠ sidecar), repeating the command fixes it.
+  There is no locking.
+- ACLs and file system flags (`uchg`) are not checked by the invariant.
+- The signature of the copy is neither checked nor changed.
 
-## 5. Критерии приёмки
+## 5. Acceptance criteria
 
-1. Табличный тест предиката и цепочки (uid, режим, симлинк, отсутствующий компонент,
-   sticky) — на Linux в CI без root. Выполнено (`TestInvariant*`).
-2. Копирование во временном каталоге: не обычный файл, симлинк, расхождение sha
-   (временный файл удалён, старая копия цела), пропуск unchanged, пропуск «источник =
-   копия», замена по `rename` (старый inode читается), dry-run; chown без root
-   пропускается; каталог старой раскладки на месте копии — отказ, uninstall его не трогает.
-   Выполнено (`TestCopy*`).
-3. Сайдкар: запись/чтение, ключи JSON, решения uninstall (совпадение, копия без plist →
-   удалено; расхождение sha, чужой plist, нет сайдкара → оставлено; сайдкар без файла →
-   удалён) и `--keep-copy` (отвязка своей копии; no-op для отвязанной; без root, dry-run,
-   расхождение sha, чужой plist, сайдкар без файла — без изменений). Выполнено (`TestSidecar*`).
-4. Самопроверка по контекстам 2.8. Выполнено (`TestInvariantSelfCheck`).
-5. darwin: табличный тест переходов none → copy only → installed → (обновление ядра) →
-   copy only (`--keep-copy`, повтор — no-op) → installed → none и copy only → none с вердиктом и кодом после каждого шага; аномалии → код 2 с
-   причиной; plist ↔ `ProgramArguments` туда-обратно; dry-run install/copy; разбор
-   `launchctl print`; дефолтный каталог не создаётся (заменено 124 — `TestServiceDefaultExecDirCreated`), старая раскладка — отказ и exit 2.
-   Выполнено (`TestServiceStateTransitions`, `TestServiceExecDirAndLegacyLayout`,
+1. A table test of the predicate and the chain (uid, mode, symlink, a missing component,
+   sticky) — on Linux in CI without root. Done (`TestInvariant*`).
+2. Copying in a temporary directory: not a regular file, symlink, sha mismatch
+   (the temporary file is deleted, the old copy is intact), skip unchanged, skip "source =
+   copy", replacement by `rename` (the old inode is readable), dry-run; chown without root
+   is skipped; a directory of the old layout in place of the copy — refusal, uninstall does not touch it.
+   Done (`TestCopy*`).
+3. The sidecar: write/read, JSON keys, uninstall decisions (match, a copy without plist →
+   deleted; sha mismatch, foreign plist, no sidecar → left; a sidecar without a file →
+   deleted) and `--keep-copy` (unbinding one's own copy; a no-op for an unbound one; without root, dry-run,
+   sha mismatch, foreign plist, a sidecar without a file — no changes). Done (`TestSidecar*`).
+4. The self-check by the contexts of 2.8. Done (`TestInvariantSelfCheck`).
+5. darwin: a table test of the transitions none → copy only → installed → (core update) →
+   copy only (`--keep-copy`, repeat — no-op) → installed → none and copy only → none with the verdict and code after every step; anomalies → code 2 with
+   a reason; plist ↔ `ProgramArguments` round trip; dry-run install/copy; parsing
+   `launchctl print`; the default directory is not created (replaced by 124 — `TestServiceDefaultExecDirCreated`), the old layout — refusal and exit 2.
+   Done (`TestServiceStateTransitions`, `TestServiceExecDirAndLegacyLayout`,
    `TestServiceLeavesEarlierBuildFiles`,
    `TestServiceStatusAnomalies`, `TestBuildPlist*`, `TestDryRun*`, `TestServiceLaunchctlPrint`).
-6. `admin_test`: `executable`, `executable_sha256`. Выполнено (`TestAdminInfo*`).
-7. CI: `GOOS=darwin go vet` для `./lxd/ ./cmd/sing-box/` в lint-джобе. Выполнено.
-8. Ручная проверка владельцем (нужен sudo) — docs-lx/lxd-daemon.md §7.1: install →
+6. `admin_test`: `executable`, `executable_sha256`. Done (`TestAdminInfo*`).
+7. CI: `GOOS=darwin go vet` for `./lxd/ ./cmd/sing-box/` in the lint job. Done.
+8. A manual check by the owner (sudo needed) — docs-lx/lxd-daemon.md §7.1: install →
    `ls -l`, `plutil -p`, `shasum -a 256`, `launchctl print`, `--service=status` = `OK`;
-   повторный install и copy = пропуск; uninstall удаляет plist, копию и сайдкар; copy →
-   status `COPY ONLY` → uninstall. После неё — статус D.
+   a repeated install and copy = skip; uninstall removes the plist, the copy and the sidecar; copy →
+   status `COPY ONLY` → uninstall. After it — status D.
 
-   **Выполнено 2026-09-24** (Mac владельца, arm64, сборка dc496c563 = lx.12, стороной лаунчера): после `sudo rm -rf` файлов lx.11 — `sudo … lxd --service=install`: `/Library/PrivilegedHelperTools` прошёл инвариант (`drwxr-xr-t root:wheel`, `/Library` `drwxr-xr-x root:wheel`); копия `sing-box-lxd` root:wheel 0755, sha источника == копии, xattr только `com.apple.provenance`; сайдкар 0644 с `plist_path`/`label`; support-dir chown root:wheel; в plist сменился только `ProgramArguments[0]`. Гонка §2.4 закрыта: `waiting for the old service to unload (1s…3s)`, bootstrap с первого раза (launchd: `removing service` 14:19:56.114 → `Successfully spawned sing-box-lxd[81941]` 14:19:56.163). Status в конце install: `OK`, program sha == caller, launchd running, pid 81941; `pgrep -x sing-box-lxd` находит без `-f`. Лаунчер (сборка 135, пин lx.8) через ~10 с загрузил 9 прокси с демона lx.12; `daemon.json` и секрет сохранены. BTM без отказов. Не гонялись вживую: повторный install (пропуск по sha), `--service=copy` → `COPY ONLY`, uninstall — покрыты табличными тестами `TestServiceStateTransitions`. Признак контекста службы (§2.8) подтверждён на живом job'е: `launchctl print system/com.leadaxe.sing-box-lxd` показывает `environment = { XPC_SERVICE_NAME => com.leadaxe.sing-box-lxd }`, ppid демона 1 — строгий отказ в launchd-контексте достижим. В `lxd.log` строк самопроверки нет: при пройденном инварианте она молчит, WARN «not the launchd service» отсутствует. Пожелание на следующий релиз (не блокер): одна INFO-строка `lxd: self-check ok: root-owned <path>, launchd service <label>` при успешной проверке в контексте службы, чтобы факт проверки читался из лога, а не из отсутствия WARN.
+   **Done 2026-09-24** (the owner's Mac, arm64, build dc496c563 = lx.12, by the launcher side): after `sudo rm -rf` of the lx.11 files — `sudo … lxd --service=install`: `/Library/PrivilegedHelperTools` passed the invariant (`drwxr-xr-t root:wheel`, `/Library` `drwxr-xr-x root:wheel`); the copy `sing-box-lxd` root:wheel 0755, source sha == copy sha, xattr only `com.apple.provenance`; the sidecar 0644 with `plist_path`/`label`; support-dir chown root:wheel; in the plist only `ProgramArguments[0]` changed. The §2.4 race is closed: `waiting for the old service to unload (1s…3s)`, bootstrap on the first try (launchd: `removing service` 14:19:56.114 → `Successfully spawned sing-box-lxd[81941]` 14:19:56.163). Status at the end of install: `OK`, program sha == caller, launchd running, pid 81941; `pgrep -x sing-box-lxd` finds it without `-f`. The launcher (build 135, pin lx.8) loaded 9 proxies from the lx.12 daemon after about 10 s; `daemon.json` and the secret were kept. BTM without refusals. Not run live: a repeated install (skip by sha), `--service=copy` → `COPY ONLY`, uninstall — covered by the table tests `TestServiceStateTransitions`. The service-context sign (§2.8) is confirmed on a live job: `launchctl print system/com.leadaxe.sing-box-lxd` shows `environment = { XPC_SERVICE_NAME => com.leadaxe.sing-box-lxd }`, the daemon's ppid is 1 — a strict refusal in the launchd context is reachable. There are no self-check lines in `lxd.log`: when the invariant passes it is silent, the WARN "not the launchd service" is absent. A wish for the next release (not a blocker): one INFO line `lxd: self-check ok: root-owned <path>, launchd service <label>` on a successful check in the service context, so that the fact of the check can be read from the log rather than from the absence of a WARN.

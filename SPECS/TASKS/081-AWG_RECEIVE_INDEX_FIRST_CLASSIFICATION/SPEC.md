@@ -1,100 +1,102 @@
 # SPEC: 081 — AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION
 
-**Фича:** [AWG](../../FEATURES/003-AWG/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [AWG](../../FEATURES/003-AWG/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — ловушка референса на приёме, унаследованная портом AWG 2.0 и 3.x |
-| Статус | **C** (complete) — red/green e2e, решение владельца 2026-09-05 |
-| Подмодуль | `submodules/wireguard-go` (ветка `lx-awg2-v005`), `device/receive.go` |
-| Связанные | [[SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS]] (§6 — где ловушка описана) · [[SPECS/TASKS/005-AWG2_RANGED_MAGIC_HEADERS]] · [[SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR]] |
+| Type | B (bug) — a reference pitfall on receive, inherited by the AWG 2.0 and 3.x port |
+| Status | **C** (complete) — red/green e2e, owner's decision 2026-09-05 |
+| Submodule | `submodules/wireguard-go` (branch `lx-awg2-v005`), `device/receive.go` |
+| Related | [[SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS]] (§6 — where the pitfall is described) · [[SPECS/TASKS/005-AWG2_RANGED_MAGIC_HEADERS]] · [[SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR]] |
 
-Приёмник классифицирует датаграмму как **transport по живому receiver index** до
-того, как handshake-кандидаты получат шанс присвоить её по одному лишь слову типа.
-Правка чисто приёмная: провод не меняется, совместимость с любым сервером
-сохраняется.
+The receiver classifies a datagram as **transport by a live receiver index** before
+handshake candidates get a chance to claim it by the type word alone.
+The change is receive-only: the wire does not change, compatibility with any server
+is kept.
 
 ---
 
-## 1. Проблема / контекст
+## 1. Problem / context
 
-Референсный приёмник amneziawg-go (`DeterminePacketTypeAndPadding`) пробует виды
-сообщений в порядке init → response → cookie → transport. Handshake-кандидат
-принимается по двум признакам: размер (`== S_k + size_k`, а при `random_trailers` —
-`> S_k + size_k`) и слово типа на смещении `S_k` в диапазоне `H_k`. Содержимое
-transport-пакета на смещении `S1` — шифротекст, то есть случайные 4 байта, и при
-широком диапазоне `H1` они в него попадают с вероятностью `ширина/2³²`.
+The reference receiver of amneziawg-go (`DeterminePacketTypeAndPadding`) tries the message
+kinds in the order init → response → cookie → transport. A handshake candidate is
+accepted by two signs: the size (`== S_k + size_k`, and with `random_trailers` —
+`> S_k + size_k`) and the type word at offset `S_k` in the range `H_k`. The content of a
+transport packet at offset `S1` is ciphertext, i.e. 4 random bytes, and with a
+wide `H1` range they fall into it with probability `width/2³²`.
 
-Два проявления:
+Two manifestations:
 
-- **AWG2, точный размер.** Data-датаграмма ровно `S1 + 148` байт (или `S2 + 92`,
-  `S3 + 64`) пробуется как init/response/cookie. У экспортов AWG2 с диапазонами
-  вроде `43613244-384550127` это ≈8 % таких пакетов. Совпадение размера возможно, когда
-  `(S_k + size_k − S4 − 32)` кратно 16 (выравнивание plaintext), например `s1=28,
-  s4=0` или `s1=44, s4=0`; при `s1=55, s4=12` (экспорт AWG3) — невозможно без
-  добавок 3.x.
-- **AWG 3.1, `random_trailers`.** Условие размера ослаблено до `>`, и под проверку
-  попадает **каждый** data-пакет длиннее `S1 + 148`; с широким `H1` — те же ≈8 %
-  потерь на всём крупном трафике. Экспорты AWG3 держат `h1–h4 = 1..4`, где ложное
-  совпадение 2⁻³², поэтому в их конфигурации ловушка не стреляет.
+- **AWG2, exact size.** A data datagram of exactly `S1 + 148` bytes (or `S2 + 92`,
+  `S3 + 64`) is tried as init/response/cookie. For AWG2 exports with ranges
+  like `43613244-384550127` that is ≈8 % of such packets. A size match is possible when
+  `(S_k + size_k − S4 − 32)` is a multiple of 16 (plaintext alignment), for example `s1=28,
+  s4=0` or `s1=44, s4=0`; with `s1=55, s4=12` (an AWG3 export) it is impossible without
+  the 3.x additions.
+- **AWG 3.1, `random_trailers`.** The size condition is relaxed to `>`, and **every** data
+  packet longer than `S1 + 148` falls under the check; with a wide `H1` — the same ≈8 %
+  loss on all the large traffic. AWG3 exports keep `h1–h4 = 1..4`, where a false
+  match is 2⁻³², so in their configuration the pitfall does not fire.
 
-Присвоенный пакет обрезается до размера handshake, уходит в очередь хендшейков, не
-проходит MAC1 и отбрасывается. Потеря — на **нашем приёме** (downlink). Uplink
-классифицирует приёмник сервера, до него правка не доезжает.
+A claimed packet is truncated to the handshake size, goes to the handshake queue, fails
+MAC1 and is discarded. The loss is on **our receive** (downlink). The uplink is
+classified by the server's receiver, the change does not reach it.
 
-Порт SPEC 080 перенёс порядок референса 1:1 и задокументировал ловушку как свойство
-протокола. Владелец решил закрыть нашу половину.
+The SPEC 080 port carried over the reference order 1:1 and documented the pitfall as a property
+of the protocol. The owner decided to close our half.
 
-## 2. Цель
+## 2. Goal
 
-Data-пакет, адресованный одному из наших живых ключей, никогда не присваивается
-handshake-кандидатом, независимо от размера и ширины `H1–H3`. Всё, что принималось
-раньше, принимается и теперь; на провод ничего не меняется.
+A data packet addressed to one of our live keys is never claimed
+by a handshake candidate, regardless of size and the width of `H1–H3`. Everything that was accepted
+before is accepted now; nothing changes on the wire.
 
-## 3. Решение
+## 3. Solution
 
-`device/receive.go`, маркер `lx: SPEC 081`:
+`device/receive.go`, marker `lx: SPEC 081`:
 
-- Keystream шифра заголовка берётся для байт 0..8 (было 0..4): слово типа **и**
-  receiver index. Дальнейший XOR по видам сообщений продолжается с байта 8 —
-  keystream последовательный, сумма та же.
-- Новый первый кандидат `classifyTransportByIndex`: `len ≥ S4 + 32`, размаскированное
-  слово типа на смещении `S4` ∈ `H4`, размаскированный receiver index (смещение
-  `S4 + 4`) находится в `indexTable` **с живым keypair** → transport, размер не
-  проверяется на равенство. Найденная запись таблицы передаётся дальше — второго
-  lookup нет.
-- Промах → референсный порядок `DeterminePacketTypeAndPadding` без изменений.
-  Поэтому набор принимаемых пакетов — надмножество прежнего.
+- The header cipher keystream is taken for bytes 0..8 (was 0..4): the type word **and**
+  the receiver index. The further XOR by message kind continues from byte 8 —
+  the keystream is sequential, the sum is the same.
+- A new first candidate `classifyTransportByIndex`: `len ≥ S4 + 32`, the unmasked
+  type word at offset `S4` ∈ `H4`, the unmasked receiver index (offset
+  `S4 + 4`) is found in `indexTable` **with a live keypair** → transport, the size is not
+  checked for equality. The found table entry is passed on — there is no second
+  lookup.
+- A miss → the reference order of `DeterminePacketTypeAndPadding` unchanged.
+  So the set of accepted packets is a superset of the previous one.
 
-Обратный риск — настоящий init/response присвоен как transport — требует
-одновременно попадания слова типа в `H4` и совпадения индекса с живым ключом:
-`(ширина H4 / 2³²) × (живых индексов / 2³²)`, при одиночном `h4` ≈ 2⁻⁶⁴, при самом
-широком — порядка 10⁻¹⁰; такой пакет не пройдёт AEAD, хендшейк повторится через
-`rekey_timeout`. Стоимости: один `indexTable.Lookup` (RLock) на handshake-датаграмму
-(редко); у transport-датаграмм lookup просто переехал раньше.
+The reverse risk — a real init/response claimed as transport — requires
+both the type word falling into `H4` and the index matching a live key:
+`(width of H4 / 2³²) × (live indexes / 2³²)`, with a single `h4` ≈ 2⁻⁶⁴, with the
+widest — on the order of 10⁻¹⁰; such a packet will not pass AEAD, the handshake will repeat after
+`rekey_timeout`. Costs: one `indexTable.Lookup` (RLock) per handshake datagram
+(rare); for transport datagrams the lookup has just moved earlier.
 
-## 4. Критерии приёмки — выполнено
+## 4. Acceptance criteria — done
 
 `device/awg_classify_index_first_lx_test.go` (`TestAWGDataPacketOfInitSizeNotClaimedByWideH1`):
-пара устройств, `s1=44`, `s4=0`, `h1=5-4294967295` (любое случайное слово типа — «init»),
-`h2/h3/h4 = 2/3/4`; после установления сессии 160-байтный IP-пакет даёт data-датаграмму
-ровно `44 + 148 = 192` байт (перехват провода пинит размер и тип 4 в открытом виде).
+a pair of devices, `s1=44`, `s4=0`, `h1=5-4294967295` (any random type word is an "init"),
+`h2/h3/h4 = 2/3/4`; after the session is established a 160-byte IP packet gives a data datagram
+of exactly `44 + 148 = 192` bytes (a wire tap pins the size and type 4 in the clear).
 
-| | Результат |
+| | Result |
 |---|---|
-| Референсный порядок (до правки) | RED — пакет не доставлен за 20 с в обе стороны |
-| С правкой | GREEN — доставлен A→B и B→A |
-| `go test ./device ./conn`, `-race` по AWG-тестам | зелёные; SPEC 080 e2e (AWG3 с трейлерами и шифром заголовка) не изменился |
+| Reference order (before the change) | RED — the packet was not delivered in 20 s in either direction |
+| With the change | GREEN — delivered A→B and B→A |
+| `go test ./device ./conn`, `-race` on the AWG tests | green; the SPEC 080 e2e (AWG3 with trailers and header cipher) did not change |
 
-## 5. Вне скоупа
+## 5. Out of scope
 
-- **Uplink** — приёмник сервера на референсе. Полная защита от комбинации
-  `random_trailers` × широкие `h1–h4` по-прежнему только конфигом; предупреждение в
-  доках остаётся, с пометкой, что наша сторона закрыта.
-- Cookie-reply-кандидат и handshake-кандидаты по-прежнему принимаются по слову типа
-  без проверки MAC1 на стадии классификации (порядок референса сохранён).
+- **Uplink** — the server's receiver on the reference. Full protection from the combination
+  `random_trailers` × wide `h1–h4` remains by config only; the warning in the
+  docs stays, with a note that our side is closed.
+- The cookie-reply candidate and the handshake candidates are still accepted by the type word
+  without a MAC1 check at the classification stage (the reference order is kept).
 
-## 6. Источники
+## 6. Sources
 
 - amneziawg-go `device/receive.go` `DeterminePacketTypeAndPadding` (HEAD `b5928ef`).
-- Разбор в [SPEC 080 §6](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md).
+- The analysis in [SPEC 080 §6](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md).

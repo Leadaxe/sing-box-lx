@@ -246,7 +246,7 @@ vless://c59eb5ed-…@199.232.244.214:443?type=xhttp&mode=packet-up&security=tls&
   у нас всё равно даст stream-one, не stream-up.
 - `spx` (spiderX), Xray browser-dialer — нет аналога.
 - **Версия HTTP (`alpn`).** `alpn` маппится в `tls.alpn` как есть; версию клиент выбирает по правилу Xray
-  ([SPEC 104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)): `alpn=h3` (один элемент) → HTTP/3 по QUIC/UDP,
+  ([SPEC 104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.ru.md)): `alpn=h3` (один элемент) → HTTP/3 по QUIC/UDP,
   работает в сборках с `with_quic` (все поставляемые); `alpn=http/1.1` → HTTP/1.1; иначе и при REALITY →
   HTTP/2. `fp` на HTTP/3 не применяется (предупреждение, узел грузится). Помечать `h3`-ноды
   неработающими больше не нужно.

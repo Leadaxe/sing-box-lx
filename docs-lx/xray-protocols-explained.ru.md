@@ -337,7 +337,7 @@ ClientHello», и соединение сохраняет исходное на�
 - **Стандартный клиент, uTLS и REALITY режутся одинаково.** В апстриме
   sing-box REALITY-клиент строит uTLS-соединение на голом сокете, и
   фрагментация на нём молча не действует, даже явная. В форке это исправлено
-  ([фрагментация для REALITY](../SPECS/TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md)).
+  ([фрагментация для REALITY](../SPECS/TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.ru.md)).
 - **Явное значение узла сильнее блока.** Узловые `fragment` /
   `record_fragment`, включая `"record_fragment": false`, действуют как в
   апстриме. Блок перекрывает их только с `"override": true`; как это сочетается
@@ -756,7 +756,7 @@ Vision нужно соединение, которое он умеет расп�
 - WebSocket, gRPC, HTTPUpgrade, XHTTP поверх TLS — нет. Между Vision и
   сырым слоем стоит транспорт, пробрасывать некуда. С такими узлами `flow`
   должен быть пуст;
-- VLESS `encryption` поверх любого транспорта — да ([Vision поверх VLESS encryption](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md)). Слой
+- VLESS `encryption` поверх любого транспорта — да ([Vision поверх VLESS encryption](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.ru.md)). Слой
   шифрования (`*encryption.CommonConn`) играет для Vision роль «TLS»: он
   зарегистрирован в том же реестре через `go:linkname`. Прямой проброс
   идёт в соединение под шифрованием. Так же устроен Xray: Vision поверх
@@ -857,7 +857,7 @@ stream-one
 ## 4.3 Версия HTTP выводится, а не задаётся
 
 Отдельного ключа нет; версия вычисляется из блока `tls` по правилу Xray
-(`decideHTTPVersion`, [версия HTTP как в Xray](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)):
+(`decideHTTPVersion`, [версия HTTP как в Xray](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.ru.md)):
 
 - без TLS — HTTP/1.1 по TCP;
 - REALITY — всегда HTTP/2; `alpn` без `h2` заменяется на `["h2"]` с
@@ -906,7 +906,7 @@ HTTP/3 иногда проходит там, где TCP душат, и наоб�
 
 ## 4.6 Расхождение с сервером проявляется тишиной, а не ошибкой
 
-Все случаи ниже — из полевых разборов ([префикс пути `stream-one`](../SPECS/TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.ru.md), [взаимная блокировка dial и download](../SPECS/TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.ru.md), [локальное закрытие — не отказ](../SPECS/TASKS/094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md), [версия HTTP как в Xray](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)). Общее у них
+Все случаи ниже — из полевых разборов ([префикс пути `stream-one`](../SPECS/TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.ru.md), [взаимная блокировка dial и download](../SPECS/TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.ru.md), [локальное закрытие — не отказ](../SPECS/TASKS/094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md), [версия HTTP как в Xray](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.ru.md)). Общее у них
 одно: HTTP-запрос проходит, ошибки нет, данных нет.
 
 - **Лишний сегмент пути в `stream-one`** — сервер отдаёт даунлинк другим
@@ -1475,9 +1475,9 @@ build-тегами. Обратный порт, платформы sing-box в Xr
 - Задачи с подробным разбором: [гибридный key share в REALITY](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083),
   [`key_share`](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089),
   [слой шифрования](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.ru.md),
-  [Vision поверх шифрования](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md),
+  [Vision поверх шифрования](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.ru.md),
   [`xmux`](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.ru.md),
-  [версия HTTP](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md).
+  [версия HTTP](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.ru.md).
 - Код: `common/tls/reality_client.go`, `common/tls/utls_client.go`,
   `transport/v2rayxhttp/`, `protocol/vless/encryption/`,
   `protocol/vless/lx_encryption.go`.

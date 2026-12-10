@@ -22,7 +22,7 @@
 > tools v3.1.20260812), с netlink-атрибутами для ядерного модуля и экспортом в
 > контейнере `amnezia-awg2` (`protocol_version: "3.1"`). Реальный AWG 3.x-сервер их
 > **требует** (`header_protection_key` — серверный). Реализовано в
-> [SPEC 080](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md); вывод про паритет AWG2
+> [SPEC 080](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.ru.md); вывод про паритет AWG2
 > (§2, §4–§5) и про `AdvancedSecurity` в силе.
 
 ## 1. Вопрос

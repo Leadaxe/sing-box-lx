@@ -1,71 +1,72 @@
 # SPEC: 079 — VPN_VOIP_PACKET_SNIFFERS
 
-**Фича:** [SNIFF](../../FEATURES/016-SNIFF/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [SNIFF](../../FEATURES/016-SNIFF/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — четыре новых сниффера: `openvpn`, `ike`, `tailscale`, `sip` |
-| Статус | D (done) — решение владельца 2026-09-05 («OpenVPN, IKEv2/IPsec, Tailscale, SIP — делаем; остальное нет»); код, юниты, `lx-build`, `check`, прогон всех четырёх через бинарь; на роутере не гонялось; в поле с `v1.14.0-lx.33` без жалоб, закрыта владельцем 2026-09-24 |
-| Ветка | `lx` |
-| Base | `3f1e8d710` (v1.14.0-lx.31) + незакоммиченный 078 |
-| Связанные | [078](../078-WIREGUARD_PACKET_SNIFFER/SPEC.md) (образец и порядок), [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md) (decoy `ip=sip` получит собственное имя) |
+| Type | F (feature) — four new sniffers: `openvpn`, `ike`, `tailscale`, `sip` |
+| Status | D (done) — owner's decision 2026-09-05 ("OpenVPN, IKEv2/IPsec, Tailscale, SIP — we do them; nothing else"); code, units, `lx-build`, `check`, a run of all four through the binary; not run on the router; in the field since `v1.14.0-lx.33` with no complaints, closed by the owner 2026-09-24 |
+| Branch | `lx` |
+| Base | `3f1e8d710` (v1.14.0-lx.31) + uncommitted 078 |
+| Related | [078](../078-WIREGUARD_PACKET_SNIFFER/SPEC.md) (model and order), [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md) (decoy `ip=sip` gets its own name) |
 
-**Touches:** `constant/protocol.go`, `route/route.go` (дефолтные packet- и
-stream-списки), `route/rule/rule_action.go` (имена) — под теми же маркерами
-`lx:begin sniff-*`; новые `common/sniff/{openvpn,ike,tailscale,sip}_lx.go` + тесты;
-строки в `docs/configuration/route/sniff{,.zh}.md`; общая страница
-`docs-lx/lx-sniff.md` / `.ru.md`. Промисы других фич не затронуты.
+**Touches:** `constant/protocol.go`, `route/route.go` (default packet and
+stream lists), `route/rule/rule_action.go` (names) — under the same markers
+`lx:begin sniff-*`; new `common/sniff/{openvpn,ike,tailscale,sip}_lx.go` + tests;
+rows in `docs/configuration/route/sniff{,.zh}.md`; shared page
+`docs-lx/lx-sniff.md` / `.ru.md`. Promises of other features are not affected.
 
 ## Why
 
-Апстримный набор снифферов закрывает web и торренты. Роутер на нашем ядре
-видит чужие туннели и звонки из LAN только как байты, а маршрутизировать их
-хочется по имени, а не по портам: VPN-клиенты сидят на произвольных портах,
-а bittorrent-правило стоит выше любого порта. 078 закрыл WireGuard; здесь —
-остальные протоколы, у которых **первый пакет клиента** имеет однозначную форму.
+The upstream set of sniffers covers web and torrents. A router on our core
+sees other people's tunnels and calls from the LAN only as bytes, but we want to route them by name,
+not by port: VPN clients sit on arbitrary ports,
+and the bittorrent rule stands above any port. 078 covered WireGuard; this task covers the
+other protocols whose **first client packet** has an unambiguous shape.
 
-Отобрано по критерию «форма детерминирована протоколом, а не эвристикой»:
+Selected by the criterion "the shape is determined by the protocol, not by a heuristic":
 
-| Имя | Сеть | Первый пакет клиента | Почему однозначно |
+| Name | Network | First client packet | Why it is unambiguous |
 |-----|------|----------------------|-------------------|
-| `openvpn` | UDP, TCP | `P_CONTROL_HARD_RESET_CLIENT_V2/V3` | opcode в старших 5 битах (`0x38`/`0x50`), session id 8 б; без tls-auth ровно 14 б с нулевым ack-массивом и packet-id 0; с tls-crypt — replay packet-id `1` и net-time; с tls-auth — HMAC известных длин, за ним packet-id `1`; TCP — то же за 2-байтной длиной |
-| `ike` | UDP | ISAKMP `IKE_SA_INIT` (v2) / `Identity Protection`, `Aggressive` (v1) | SPIr = 0, version `0x20`/`0x10`, exchange type 34 / 2 / 4, флаг Initiator, message id 0, поле length == размер пакета; на 4500 впереди 4-байтный non-ESP маркер |
-| `tailscale` | UDP | disco ping | магия `TS💬` (6 б), 32 б ключ, 24 б nonce, ≥16 б box → ≥ 78 б; сам туннель Tailscale = WireGuard, его ловит 078 |
-| `sip` | UDP, TCP | request-line | `METHOD sip:…​ SIP/2.0\r\n`, метод из RFC 3261/3262/3265/3428/3515/3903; host из Request-URI → `Domain` |
+| `openvpn` | UDP, TCP | `P_CONTROL_HARD_RESET_CLIENT_V2/V3` | opcode in the top 5 bits (`0x38`/`0x50`), session id 8 bytes; without tls-auth exactly 14 bytes with an empty ack array and packet-id 0; with tls-crypt — replay packet-id `1` and net-time; with tls-auth — an HMAC of known lengths, followed by packet-id `1`; TCP — the same behind a 2-byte length |
+| `ike` | UDP | ISAKMP `IKE_SA_INIT` (v2) / `Identity Protection`, `Aggressive` (v1) | SPIr = 0, version `0x20`/`0x10`, exchange type 34 / 2 / 4, Initiator flag, message id 0, length field == packet size; on 4500 a 4-byte non-ESP marker comes first |
+| `tailscale` | UDP | disco ping | magic `TS💬` (6 bytes), 32-byte key, 24-byte nonce, ≥16-byte box → ≥ 78 bytes; the Tailscale tunnel itself is WireGuard, caught by 078 |
+| `sip` | UDP, TCP | request line | `METHOD sip:… SIP/2.0\r\n`, the method from RFC 3261/3262/3265/3428/3515/3903; host from the Request-URI → `Domain` |
 
-Отвергнуто (решение владельца): RTP/RTCP (слабая форма), L2TP/PPTP (устарели),
-обфусцированные транспорты (это работа DPI против нас), KCP, VNC (первым говорит
-сервер).
+Rejected (owner's decision): RTP/RTCP (weak shape), L2TP/PPTP (obsolete),
+obfuscated transports (that is DPI work against us), KCP, VNC (the server speaks first).
 
-## Требования
+## Requirements
 
-- R1. Каждый сниффер — отдельный файл `*_lx.go`, апстримные файлы снифферов не
-  правятся (P2 фичи).
-- R2. Порядок в дефолтных списках: packet — после `WireGuard`, до `UTP`:
-  `OpenVPN, IKE, TailscaleDisco, SIP`; stream — после `RDP`: `SIP, OpenVPN`.
-  Ни один новый сниффер не должен перехватывать вектор из апстримных тестов
-  (`quic`, `stun`, `dns`, `utp`, `dtls`, `ntp`, `http`, `tls`, `ssh`, `rdp`) и
-  наоборот — проверяется тестами перекрёстно. Списки дефолтные и без опции:
-  `sniff` без `sniffer: [...]` у любого конфига даёт эти имена и `Domain` от
-  `sip` (FEATURE 016, «Отличие от апстрима по умолчанию»).
-- R3. `sip` ставит `Domain` = host из Request-URI (без `user@`, порта и
-  параметров) — так decoy `ip=sip` (009) и настоящий звонок маршрутизируются
-  доменными правилами одинаково.
-- R4. OpenVPN TCP-вариант — stream-сниффер: 2 байта длины, затем та же проверка;
-  недобор данных → `ErrNeedMoreData`.
-- R5. Все четыре имени доступны в `sniffer: [...]` и `protocol:` правил.
-- R6. Общая документация: страница `docs-lx/lx-sniff.md` + `.ru.md` — таблица всех
-  снифферов форка (078 + 079), что даёт каждый (`protocol`/`domain`/`client`),
-  дефолтный порядок, ограничение «первый пакет потока», пример правил для роутера.
+- R1. Each sniffer is a separate `*_lx.go` file; upstream sniffer files are not
+  edited (P2 of the feature).
+- R2. Order in the default lists: packet — after `WireGuard`, before `UTP`:
+  `OpenVPN, IKE, TailscaleDisco, SIP`; stream — after `RDP`: `SIP, OpenVPN`.
+  No new sniffer may intercept a vector from the upstream tests
+  (`quic`, `stun`, `dns`, `utp`, `dtls`, `ntp`, `http`, `tls`, `ssh`, `rdp`) and
+  vice versa — checked by cross-tests. The lists are defaults and have no option:
+  `sniff` without `sniffer: [...]` in any config yields these names and `Domain` from
+  `sip` (FEATURE 016, "Difference from upstream by default").
+- R3. `sip` sets `Domain` = host from the Request-URI (without `user@`, port and
+  parameters) — so the decoy `ip=sip` (009) and a real call are routed by
+  domain rules in the same way.
+- R4. The OpenVPN TCP variant is a stream sniffer: 2 bytes of length, then the same check;
+  too few bytes → `ErrNeedMoreData`.
+- R5. All four names are available in `sniffer: [...]` and in the `protocol:` of rules.
+- R6. Shared documentation: the page `docs-lx/lx-sniff.md` + `.ru.md` — a table of all
+  fork sniffers (078 + 079), what each provides (`protocol`/`domain`/`client`),
+  the default order, the "first packet of the flow" limitation, an example of router rules.
 
-## Критерии приёмки
+## Acceptance criteria
 
-- [x] Юниты: положительные векторы всех форм из таблицы (OpenVPN plain/tls-auth/
-  tls-crypt/TCP; IKEv2 на 500 и 4500, IKEv1 main/aggressive; disco; SIP INVITE/
-  REGISTER с доменом), отрицательные: чужие векторы + сдвиги размеров/полей.
-- [x] Перекрёстный тест: дефолтные списки на всех векторах дают ожидаемое имя.
+- [x] Units: positive vectors of all shapes from the table (OpenVPN plain/tls-auth/
+  tls-crypt/TCP; IKEv2 on 500 and 4500, IKEv1 main/aggressive; disco; SIP INVITE/
+  REGISTER with a domain), negative: foreign vectors + size/field shifts.
+- [x] Cross-test: the default lists on all vectors give the expected name.
 - [x] `go test ./common/sniff/ ./route/...` + `-race`; `go vet`; `lx-build`;
-  `sing-box check` с четырьмя именами в `sniffer` и `protocol`.
-- [x] Прогон через `direct`-inbound бинаря `lx-build`: синтетические, но валидные по форме пакеты всех четырёх протоколов → `sniffed packet protocol: openvpn|ike|tailscale|sip, domain: apteka.ru`, каждый попал в своё правило. Против реального OpenVPN/IKE-сервера не гонялось (нет стенда).
-- [x] Строки в апстримной доке sniff.md/.zh.md; страница `docs-lx/lx-sniff{,.ru}.md`;
-  ссылка из `docs-lx/lx-config.md`.
+  `sing-box check` with the four names in `sniffer` and `protocol`.
+- [x] A run through the `direct` inbound of the `lx-build` binary: synthetic but shape-valid packets of all four protocols → `sniffed packet protocol: openvpn|ike|tailscale|sip, domain: apteka.ru`, each hit its own rule. Not run against a real OpenVPN/IKE server (no stand).
+- [x] Rows in the upstream docs sniff.md/.zh.md; page `docs-lx/lx-sniff{,.ru}.md`;
+  link from `docs-lx/lx-config.md`.
