@@ -70,7 +70,9 @@ edited in one commit, and their headings match one to one. The English file open
 `> 🌐 Русская версия: **[NAME.ru.md](NAME.ru.md)**.`, the copy with
 `> 🌐 English version: **[NAME.md](NAME.md)**.`; links in the copy lead to `.ru.md` files where they
 exist. `HISTORY.md` and `IMPLEMENTATION_REPORT.md` are in Russian, one file without a copy (tasks
-139 and 158 keep the pairs they already have). Owner decision 2026-12-10.
+139 and 158 keep the pairs they already have). Owner decision 2026-12-10. After editing specs run
+`make -f Makefile.lx lx-docs-check`: it checks the pairs, header lines, headings and links; it is not in CI,
+the one who edits the specs runs it (AI PM decision 2026-12-10).
 
 ### SPEC.md structure — current state on top, NOT chronology
 
