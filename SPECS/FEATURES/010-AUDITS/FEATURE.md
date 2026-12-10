@@ -71,4 +71,5 @@ The register of findings with analysis is in the task's `SPEC.md`.
   cheaper to fix them in a batch than one by one on the next touch of a file.
 - **A related activity is the delta inventory** for
   [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md): a full pass over 314 files
-  against `upstream/testing` has not been done and is comparable in size to an audit.
+  against `upstream/testing` (at the time of collection; the base has since been `upstream/stable`)
+  has not been done and is comparable in size to an audit.

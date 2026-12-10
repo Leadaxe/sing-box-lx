@@ -37,16 +37,16 @@ a place in the default order in `route/route.go` and a by-name branch in
   by a sniffer placed in front, not by patching `bittorrent.go`: the file is byte for byte equal to
   upstream/stable, no conflicts on merge. Mutation: any line of ours in
   an upstream sniffer file.
+- **P3. Obfuscated AWG is deliberately not recognized.** Non-zero S1–S4 and
+  non-default H1–H4 break the shape, and that is their purpose; the sniffer must not
+  "guess". Witness: the unit test `TestSniffNotWireGuard` (shifted sizes,
+  foreign type).
 - **P4. The client's first packet decides.** The sniffer sees one datagram (or
   the first bytes of a stream) and must recognize the protocol from it; a shape that depends on
   heuristics (entropy, timings, "looks like") is not part of the feature. Witness:
   every sniffer holds at least one negative vector of a foreign protocol with
   the same first byte. Mutation: a sniffer that has no condition separating
   it from arbitrary data of the same length.
-- **P3. Obfuscated AWG is deliberately not recognized.** Non-zero S1–S4 and
-  non-default H1–H4 break the shape, and that is their purpose; the sniffer must not
-  "guess". Witness: the unit test `TestSniffNotWireGuard` (shifted sizes,
-  foreign type).
 
 ## Tasks
 

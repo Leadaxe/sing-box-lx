@@ -253,6 +253,8 @@ live connections.
   group: it checks its own members itself under its own mode.
   The exception is a forced check: a nested auto-group that it
   reached rechecks itself; one it did not reach is not touched.
+- **A selector is never expanded**: one request through its active item,
+  the unselected items are not checked.
 - **Forced checks of one group converge into one.** A request that
   arrives during such a check joins it; one that arrives less
   than 5 seconds after its end takes the ready result. There are no exceptions,
