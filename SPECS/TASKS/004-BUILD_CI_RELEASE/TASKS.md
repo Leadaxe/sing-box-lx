@@ -2,7 +2,7 @@
 
 > 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
-> **Superseded.** `with_tailscale` is in `LX_TAGS` since 2026-09-04 (lx.31) and in the Android AAR since lx.38; the lists below that drop it describe the first iteration. Current state: [SPEC.md](SPEC.md) §2.1. Upstream is synced by a manual `git merge upstream/stable`; the `lx-rebase.yml` auto-rebase described below is not the sync path ([SPEC.md](SPEC.md) §2.3).
+> **Superseded.** `with_tailscale` is in `LX_TAGS` since 2026-09-04 (lx.31) and in the Android AAR since lx.38; the lists below that drop it describe the first iteration. Current state: [SPEC.md](SPEC.md) §2.1. Upstream is synced by a manual `git merge upstream/stable`; the `lx-rebase.yml` auto-rebase described below was removed on 2026-12-10, drift is measured by the runbook ([SPEC.md](SPEC.md) §2.3).
 
 ## Build (desktop)
 - [x] `Makefile.lx`: `lx-build` (output `sing-box`), `LX_TAGS`, `LX_LDFLAGS`, version `-lx.N`

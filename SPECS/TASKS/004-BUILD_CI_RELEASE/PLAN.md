@@ -2,7 +2,7 @@
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-> **Superseded.** `with_tailscale` is in the desktop `LX_TAGS` since 2026-09-04 (lx.31), so "minus `tailscale`" below no longer holds. Current state: [SPEC.md](SPEC.md) §2.1. Upstream is synced by a manual `git merge upstream/stable`; the `lx-rebase.yml` auto-rebase described below is not the sync path ([SPEC.md](SPEC.md) §2.3).
+> **Superseded.** `with_tailscale` is in the desktop `LX_TAGS` since 2026-09-04 (lx.31), so "minus `tailscale`" below no longer holds. Current state: [SPEC.md](SPEC.md) §2.1. Upstream is synced by a manual `git merge upstream/stable`; the `lx-rebase.yml` auto-rebase described below was removed on 2026-12-10, drift is measured by the runbook ([SPEC.md](SPEC.md) §2.3).
 
 ## 1. Files
 

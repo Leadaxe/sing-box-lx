@@ -70,7 +70,9 @@ MASQUE, энергосбережение, VLESS-шифрование, DNS-гру
 `> 🌐 Русская версия: **[NAME.ru.md](NAME.ru.md)**.`, копия — строкой
 `> 🌐 English version: **[NAME.md](NAME.md)**.`; ссылки в копии ведут на `.ru.md`, где такие есть.
 `HISTORY.md` и `IMPLEMENTATION_REPORT.md` — на русском, одним файлом без копии (у задач 139 и 158
-остаются уже существующие пары). Решение владельца 2026-12-10.
+остаются уже существующие пары). Решение владельца 2026-12-10. После правки спек запускать
+`make -f Makefile.lx lx-docs-check`: она проверяет пары, строки шапки, заголовки и ссылки; в CI её нет,
+гоняет тот, кто правит спеки (решение AI PM 2026-12-10).
 
 ### Структура SPEC.md — актуальное состояние сверху, НЕ хронология
 
@@ -233,7 +235,7 @@ DoD-чеклистом и статусом `C`.
 | **001** | FORK_BOOTSTRAP | **C** | Remotes, ветка `lx`, `Makefile.lx`, версия `-lx` в ldflags, скелет CI, `lx-test/config`. [SPEC.md](TASKS/001-FORK_BOOTSTRAP/SPEC.ru.md) |
 | **002** | XHTTP_CLIENT_TRANSPORT | **C** | Клиентский XHTTP-транспорт против Xray: `packet-up` / `stream-one` / `auto`, obfs, размещение uplink-данных. Проверен на живых узлах 3x-ui и на четырёх реальных нодах подписки (v2). Дальнейшие правки транспорта — 011, 042, 043, 059, 061, 077. [SPEC.md](TASKS/002-XHTTP_CLIENT_TRANSPORT/SPEC.ru.md) |
 | **003** | AWG2_CLIENT_ENDPOINT | **C** | AmneziaWG 2.0 endpoint (`Jc`/`Jmin`/`Jmax`, `S1`–`S4`, `H1`–`H4`, `I1`–`I5`) на форк-сабмодуле Leadaxe/wireguard-go. Handshake, keepalive и трафик проверены живым AWG2-сервером. [SPEC.md](TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md) |
-| **004** | BUILD_CI_RELEASE | **C** | `Makefile.lx`, libbox-теги, CI (lint и build-check на push, кросс-сборка и AAR по dispatch), `lx-release.yml` (6 desktop-архивов + 2 AAR), поставка libcronet (dll в windows-архивах, CGO-статика на darwin), `lx-rebase.yml`. [SPEC.md](TASKS/004-BUILD_CI_RELEASE/SPEC.ru.md) |
+| **004** | BUILD_CI_RELEASE | **C** | `Makefile.lx`, libbox-теги, CI (lint и build-check на push, кросс-сборка и AAR по dispatch), `lx-release.yml` (6 desktop-архивов + 2 AAR), поставка libcronet (dll в windows-архивах, CGO-статика на darwin), `lx-rebase.yml` (удалён 2026-12-10). [SPEC.md](TASKS/004-BUILD_CI_RELEASE/SPEC.ru.md) |
 | **005** | AWG2_RANGED_MAGIC_HEADERS | **C** | Диапазонные `H1`–`H4` (`"N-M"`) из awg2-экспортов: `option.MagicHeader` принимает число или строку и отдаёт spec-строку в IpcSet. Проверено живым сервером с ranged-конфигом. [SPEC.md](TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md) |
 | **006** | LINUX_MUSL_STATIC_ROUTER_BUILDS | **C** | musl-статические сборки под роутеры (amd64, arm64, armv7, mipsle-softfloat) по образцу upstream build.yml, тег `with_musl`, naive сохранён. Только CI, без Go-кода. Чинит [#1](https://github.com/Leadaxe/sing-box-lx/issues/1) (`libdl.so.2` на AsusWRT armv7). [SPEC.md](TASKS/006-LINUX_MUSL_STATIC_ROUTER_BUILDS/SPEC.ru.md) |
 | **007** | AWG_OVER_WIREGUARD_DETOUR_GUARD | **C** | Guard от зависания AWG-over-WireGuard снят в lx.11 (2026-07-18): после re-graft на wireguard-go v0.0.5 с фиксами 025 и 026 связка поднимается и несёт трафик (e2e на Mac). Удалены оба guard'а и adapter-хуки, idle-suspend 020 сохранён. История — в SPEC. Was [#2](https://github.com/Leadaxe/sing-box-lx/issues/2). [SPEC.md](TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) |
