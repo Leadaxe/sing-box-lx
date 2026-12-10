@@ -1,46 +1,47 @@
 # SPEC: 136 — REFERENCE_MANAGER_START_MUX_LOCK
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (условие снятия)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (removal condition)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — апстримный `ReferenceManager` (`fd9a076d2` → `07130365d` → `813ddfa98`, в форке с lx.12) блокирует `Box.Start` на чужом мьютексе |
-| Статус | D (done) — 2026-10-19: `// lx:` блок в `route/reference.go`, юнит-тест красный до правки и зелёный после (в том числе `-race`), сборка под `LX_TAGS` проходит; на устройстве репортёра не прогонялось; закрыта владельцем 2026-11-14 |
-| Ветка | `lx` |
-| Build-tag | — (ядро `route`) |
-| Источник | [issue #49](https://github.com/Leadaxe/sing-box-lx/issues/49): Android (libbox), 55 outbound'ов + 6 endpoint'ов, 13 групп, два `vless` + ws + TLS + `multiplex`; дампы горутин раз в секунду на всём окне `Starting` |
-| Связано | [019](../019-URLTEST/HISTORY.md#task-019) · [109](../051-UPSTREAM_MERGES/HISTORY.md#sync-109) (CONSTRAINT о `References()` в [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)), [072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) (та же семья: один узел держит в заложниках жизненный цикл процесса) |
+| Type | B (bug) — the upstream `ReferenceManager` (`fd9a076d2` → `07130365d` → `813ddfa98`, in the fork since lx.12) blocks `Box.Start` on someone else's mutex |
+| Status | D (done) — 2026-10-19: a `// lx:` block in `route/reference.go`, the unit test red before the fix and green after (including `-race`), the build under `LX_TAGS` passes; not run on the reporter's device; closed by the owner 2026-11-14 |
+| Branch | `lx` |
+| Build tag | — (the `route` core) |
+| Source | [issue #49](https://github.com/Leadaxe/sing-box-lx/issues/49): Android (libbox), 55 outbounds + 6 endpoints, 13 groups, two `vless` + ws + TLS + `multiplex`; goroutine dumps once a second over the whole `Starting` window |
+| Related | [019](../019-URLTEST/HISTORY.md#task-019) · [109](../051-UPSTREAM_MERGES/HISTORY.md#sync-109) (the CONSTRAINT about `References()` in [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)), [072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) (the same family: one node holds the process lifecycle hostage) |
 
-`Box.Start` стоит 10–16 с на стадии `Started`: старт ядра ждёт, пока
-закончится (или отвалится по таймауту) один произвольный URL-тест через
-mux-outbound.
+`Box.Start` takes 10–16 s at the `Started` stage: the core's start waits until one
+arbitrary URL test through a mux outbound finishes (or times out).
 
-## 1. Причина
+## 1. Cause
 
-Две апстримные детали складываются в один замок:
+Two upstream details add up to one lock:
 
-1. `route/reference.go`, `ReferenceManager.Start` (стадия `Started`) **синхронно**
-   вызывает `m.update()`. Тот обходит все outbound'ы и каждому, на кого никто
-   не ссылается, даёт `SetKeepIdleConnections(false)`. У `vless`/`vmess`/`trojan`
-   с `multiplex` это уходит в sing-mux `Client.SetKeepIdleConnections` →
+1. `route/reference.go`, `ReferenceManager.Start` (the `Started` stage) calls `m.update()`
+   **synchronously**. It walks all outbounds and gives `SetKeepIdleConnections(false)` to each one
+   nobody references. For `vless`/`vmess`/`trojan`
+   with `multiplex` this goes into sing-mux `Client.SetKeepIdleConnections` →
    `Client.CloseIdleConnections` → `c.access.Lock()`.
-2. sing-mux `client.go`, `Client.offer` берёт `c.access` на **весь** `offerNew()`,
-   то есть на полный сетевой dial (TCP + TLS + WebSocket upgrade, таймаут
-   `TCPTimeout`). URL-тест групп стартует на `PostStart`, раньше `Started`, и
-   первая же проба через mux-outbound уводит `access` в сеть.
+2. sing-mux `client.go`, `Client.offer` takes `c.access` for the **whole** `offerNew()`,
+   that is, for a full network dial (TCP + TLS + WebSocket upgrade, the `TCPTimeout` timeout). The
+   groups' URL test starts at `PostStart`, before `Started`, and the very first probe through a
+   mux outbound takes `access` into the network.
 
-Итог: `Started` ждёт handshake удалённого узла. На Android туннель всё это время
-висит в `Starting`; остальные URL-тесты того же узла стоят в очереди за тем же
-замком (`offer`). Стек дампа — в issue #49, старт в одном и том же месте
-(`route/reference.go:94` → `sing-mux/client.go:322`) на каждом снимке.
+The result: `Started` waits for the handshake of a remote node. On Android the tunnel hangs in
+`Starting` all this time; the other URL tests of the same node stand in the queue behind the same
+lock (`offer`). The dump stack is in issue #49, the start is in the same place
+(`route/reference.go:94` → `sing-mux/client.go:322`) on every snapshot.
 
-Файл `route/reference.go` до этой задачи был чисто апстримным, без lx-маркеров.
+The file `route/reference.go` before this task was purely upstream, with no lx markers.
 
-## 2. Фикс
+## 2. Fix
 
-`route/reference.go`, `ReferenceManager.Start`, блок `// lx: SPEC 136`: первый
-`update()` снят со стартового пути и выполняется в той же горутине, что и
-`loop()`, перед ним:
+`route/reference.go`, `ReferenceManager.Start`, the `// lx: SPEC 136` block: the first
+`update()` is taken off the start path and runs in the same goroutine as
+`loop()`, before it:
 
 ```go
 go func() {
@@ -49,56 +50,56 @@ go func() {
 }()
 ```
 
-Что от этого не меняется:
+What does not change because of this:
 
-- **`update()` остаётся однопоточным.** `loop()` — единственный другой
-  вызывающий; теперь оба вызова идут последовательно в одной горутине, карты
-  `keepIdle` и `unreferencedTransports` по-прежнему принадлежат ей одной.
-- **Сигналы не теряются.** `subscriber` создаётся и подписывается на хуки
-  (`urltest.HistoryStorage`, `clashmode.Manager`) до запуска горутины; буфер
-  подписки — 1, `Emit` неблокирующий, так что событие, прилетевшее во время
-  первого `update()`, дождётся `loop()`.
-- **Публичный `ReferenceManager.CloseIdleConnections()`** (ручное закрытие
-  простаивающих соединений, `Box.CloseIdleConnections` ← libbox
-  `CloseConnections`) состояние менеджера **не читает**: он обходит менеджеры
-  outbound'ов и DNS-транспортов напрямую. Синхронизация не нужна.
-- Закрытие: `scope.Add(m.subscriber.Close)` закрывает `done`, `loop()` выходит.
-  Если на момент закрытия первый `update()` ещё стоит на чужом замке, горутина
-  доживёт до его отпускания и выйдет сама — раньше в этом месте стоял бы весь
-  `Box.Start`.
+- **`update()` stays single-threaded.** `loop()` is the only other
+  caller; now both calls go sequentially in one goroutine, the maps
+  `keepIdle` and `unreferencedTransports` still belong to it alone.
+- **Signals are not lost.** The `subscriber` is created and subscribed to the hooks
+  (`urltest.HistoryStorage`, `clashmode.Manager`) before the goroutine starts; the subscription
+  buffer is 1, `Emit` is non-blocking, so an event that arrives during the
+  first `update()` will wait for `loop()`.
+- **The public `ReferenceManager.CloseIdleConnections()`** (manual closing of idle
+  connections, `Box.CloseIdleConnections` ← libbox
+  `CloseConnections`) does **not read** the manager's state: it walks the outbound and DNS
+  transport managers directly. No synchronization is needed.
+- Closing: `scope.Add(m.subscriber.Close)` closes `done`, `loop()` exits.
+  If at the moment of closing the first `update()` is still standing on someone else's lock, the goroutine
+  will live until it is released and exit by itself — before, the whole
+  `Box.Start` would have stood at this place.
 
-Что меняется: простаивающие соединения неиспользуемых outbound'ов закрываются
-на мгновение позже возврата `Box.Start`, а не до него. Это оптимизация, у неё
-нет потребителей, которым нужна гарантия «к концу `Start` уже закрыто».
+What changes: idle connections of unused outbounds are closed
+a moment after `Box.Start` returns, not before it. This is an optimization, it has
+no consumers that need the guarantee "already closed by the end of `Start`".
 
-Корень — в sing-mux (`offer` под замком на время dial'а) — **не трогаем**:
-пятый форк-сабмодуль ради этого не заводим, апстриму не предлагаем (бан).
-Побочный эффект корня — очередь параллельных стримов за одним медленным
-dial'ом в рантайме — этой задачей не лечится.
+The root — in sing-mux (`offer` under a lock for the duration of a dial) — is **not touched**:
+a fifth fork submodule is not created for this, and we do not propose it to upstream (ban).
+A side effect of the root — a queue of parallel streams behind one slow
+dial at runtime — is not cured by this task.
 
-## 3. Условие снятия
+## 3. Removal condition
 
-Апстрим sing-box перестанет вызывать `update()` на стартовом пути
-`ReferenceManager.Start` (например, унесёт его в `loop()` сам) **или** sing-mux
-перестанет держать `Client.access` поверх `offerNew()` (резервирование слота под
-замком, dial без него). Любого из двух достаточно. При мерже: конфликт в
-`ReferenceManager.Start` = сверить с §2; бамп sing-mux = посмотреть `offer`.
+Upstream sing-box stops calling `update()` on the start path of
+`ReferenceManager.Start` (for example, moves it into `loop()` itself) **or** sing-mux
+stops holding `Client.access` over `offerNew()` (reserving a slot under the
+lock, dialing without it). Either of the two is enough. On a merge: a conflict in
+`ReferenceManager.Start` = check against §2; a sing-mux bump = look at `offer`.
 
-## 4. Проверка
+## 4. Verification
 
 - `route/reference_start_lx_test.go`, `TestReferenceManagerStart_doesNotWaitForKeepIdle`:
-  фейковый outbound, чей `SetKeepIdleConnections` блокируется на канале, в
-  контексте со стаб-менеджерами; `Start(Started)` обязан вернуться за секунду,
-  пока вызов ещё заблокирован, и сам вызов обязан прийти с `keep=false`.
-  До правки — красный (`Start(Started) blocked …`), после — зелёный, `-race`,
+  a fake outbound whose `SetKeepIdleConnections` blocks on a channel, in a
+  context with stub managers; `Start(Started)` must return within a second
+  while the call is still blocked, and the call itself must arrive with `keep=false`.
+  Before the fix — red (`Start(Started) blocked …`), after — green, `-race`,
   `-count=3`.
-- `go test ./route/...` под `LX_TAGS` — зелёный; `make -f Makefile.lx lx-build` —
-  проходит.
-- Живая: на конфиге репортёра (issue #49) `Starting → Started` без
-  многосекундной паузы; в дампе на старте нет `ReferenceManager.Start` под
-  `sync.Mutex.Lock` в `sing-mux.(*Client).CloseIdleConnections`. За репортёром.
+- `go test ./route/...` under `LX_TAGS` — green; `make -f Makefile.lx lx-build` —
+  passes.
+- Live: on the reporter's config (issue #49) `Starting → Started` without a
+  multi-second pause; in a dump at start there is no `ReferenceManager.Start` under
+  `sync.Mutex.Lock` in `sing-mux.(*Client).CloseIdleConnections`. Up to the reporter.
 
-## 5. Файлы
+## 5. Files
 
-- `route/reference.go` — `Start`: первый `update()` в горутине перед `loop()` (`// lx: SPEC 136`)
-- `route/reference_start_lx_test.go` — регресс-тест (новый)
+- `route/reference.go` — `Start`: the first `update()` in a goroutine before `loop()` (`// lx: SPEC 136`)
+- `route/reference_start_lx_test.go` — the regression test (new)

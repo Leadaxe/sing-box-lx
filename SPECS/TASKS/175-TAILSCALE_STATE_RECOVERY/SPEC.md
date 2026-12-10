@@ -1,89 +1,91 @@
 # SPEC: 175 — TAILSCALE_STATE_RECOVERY
 
-**Фича:** [004-HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [004-HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bugfix) — изменение поведения апстрима без опции |
-| Статус | I (implemented) — состав утвердил AI PM по разрешению владельца, 2026-12-07; в `lx`, ждёт релиза `v1.14.7-lx.50`. Проверено юнит-тестами `protocol/tailscale` и lx-ci. На живом узле tailnet и в лаунчере не прогонялось |
-| Ветка | `lx` |
-| Build-tag | `with_gvisor` (как весь `protocol/tailscale`); логика в `protocol/tailscale/start_failure_lx.go`, вставки `// lx: SPEC 175` в `endpoint.go`, `status.go`, `ping.go`, `certificate_provider.go` |
-| Источник | Лаунчер 2.4.8: повреждённый `tailscaled.state` роняет весь box; запрос AI PM 2026-12-07 |
+| Type | B (bugfix) — a change of upstream behavior without an option |
+| Status | I (implemented) — the scope was approved by the AI PM with the owner's permission, 2026-12-07; in `lx`, awaiting the `v1.14.7-lx.50` release. Verified by the unit tests of `protocol/tailscale` and lx-ci. Not run on a live tailnet node or in the launcher |
+| Branch | `lx` |
+| Build tag | `with_gvisor` (like all of `protocol/tailscale`); the logic is in `protocol/tailscale/start_failure_lx.go`, `// lx: SPEC 175` insertions in `endpoint.go`, `status.go`, `ping.go`, `certificate_provider.go` |
+| Source | Launcher 2.4.8: a corrupt `tailscaled.state` takes down the whole box; AI PM request 2026-12-07 |
 
-## 1. Проблема
+## 1. Problem
 
-Узел tailnet хранит ключ устройства и профиль в `<state_directory>/tailscaled.state`. Файл может испортиться: его обрезал сбой питания, его записал другой процесс, в него попал мусор.
+A tailnet node keeps the device key and profile in `<state_directory>/tailscaled.state`. The file can get corrupted: a power failure truncated it, another process wrote to it, garbage got into it.
 
-Апстрим читает файл в `tsnet.Server.Start` (`ipn/store`, `NewFileStore`). Если JSON не разбирается, `Start` возвращает ошибку, endpoint возвращает её из стадии старта, и box не запускается целиком. Пользователь теряет весь VPN из-за одного узла tailnet и не видит, что чинить: в логе только `invalid character …`.
+Upstream reads the file in `tsnet.Server.Start` (`ipn/store`, `NewFileStore`). If the JSON does not parse, `Start` returns an error, the endpoint returns it from the start stage, and the whole box does not start. The user loses the entire VPN because of one tailnet node and does not see what to fix: the log has only `invalid character …`.
 
-Так же весь box роняет любая другая ошибка старта tailscale-endpoint: каталог состояния нельзя создать, нет прав на системный TUN, координатор не принял ключ при старте.
+The whole box is taken down in the same way by any other start error of the tailscale endpoint: the state directory cannot be created, no permission for the system TUN, the coordinator did not accept the key at start.
 
-## 2. Решение
+## 2. Solution
 
-### 2.1. Битый файл состояния откладывается
+### 2.1. A corrupt state file is set aside
 
-На стадии Initialize, сразу после создания каталога, endpoint читает `tailscaled.state` и разбирает его так же, как `NewFileStore`: в `map[ipn.StateKey][]byte`. Проверка стоит раньше всего, что может запустить tsnet. Провайдер сертификатов `tailscale` поднимает tsnet уже на стадии Start, и поздняя проверка ничего бы не вылечила: tsnet запоминает первую ошибку.
+At the Initialize stage, right after creating the directory, the endpoint reads `tailscaled.state` and parses it the same way as `NewFileStore`: into `map[ipn.StateKey][]byte`. The check goes before everything that can start tsnet. The `tailscale` certificate provider brings tsnet up already at the Start stage, and a late check would cure nothing: tsnet remembers the first error.
 
-| Файл | Что делает ядро |
+| File | What the core does |
 |---|---|
-| нет файла, файл пустой | ничего: tsnet начнёт с чистого состояния сам |
-| файл не читается (права, ошибка ввода-вывода) | ничего: ошибку покажет tsnet. Ключ устройства не теряется из-за временной ошибки чтения |
-| разбирается | ничего |
-| не разбирается | переименовывает в `tailscaled.state.corrupt-<unix>`, пишет `WARN` |
-| `null` | то же: `NewFileStore` принимает его в пустую карту, и первая запись состояния роняет процесс |
-| запечатан TPM (ровно ключи `key`, `nonce`, `data`) | ничего: это не порча, файл переносит `ipn/store` |
+| no file, the file is empty | nothing: tsnet will start from a clean state itself |
+| the file cannot be read (permissions, I/O error) | nothing: tsnet will show the error. The device key is not lost because of a temporary read error |
+| parses | nothing |
+| does not parse | renames it to `tailscaled.state.corrupt-<unix>`, writes `WARN` |
+| `null` | the same: `NewFileStore` accepts it into an empty map, and the first state write crashes the process |
+| sealed by TPM (exactly the keys `key`, `nonce`, `data`) | nothing: this is not corruption, the file is carried by `ipn/store` |
 
-Если имя `.corrupt-<unix>` занято, к нему добавляется `-2`, `-3` и так далее. После переноса прежние отложенные копии (`tailscaled.state.corrupt-*`, только файлы) удаляются: остаётся одна, последняя, — решение владельца 2026-12-07. В прежних копиях ключи регистрации, которой уже нет. Копия, которую не удалось удалить, даёт `WARN` и остаётся; старт это не останавливает.
+If the name `.corrupt-<unix>` is taken, `-2`, `-3` and so on are appended to it. After the move the earlier set-aside copies (`tailscaled.state.corrupt-*`, files only) are deleted: one, the latest, remains — the owner's decision 2026-12-07. The earlier copies hold the keys of a registration that no longer exists. A copy that could not be deleted gives a `WARN` and stays; the start is not stopped by it.
 
-После переноса tsnet стартует без регистрации. Узел появится в tailnet заново, когда войдёт: по `auth_key` из конфига, если ключ ещё действует, иначе по ссылке входа. Строка `WARN`:
+After the move tsnet starts without a registration. The node will appear in the tailnet again when it logs in: by `auth_key` from the config, if the key is still valid, otherwise by the login link. The `WARN` line:
 
 ```
-the state in <dir>/tailscaled.state does not parse (<ошибка разбора>): moved to tailscaled.state.corrupt-<unix>; the node starts unregistered and needs a new login
+the state in <dir>/tailscaled.state does not parse (<parse error>): moved to tailscaled.state.corrupt-<unix>; the node starts unregistered and needs a new login
 ```
 
-Последняя отложенная копия остаётся в каталоге для разбора. Вместе с каталогом её удаляет лаунчер, когда удаляет узел.
+The latest set-aside copy stays in the directory for analysis. The launcher deletes it together with the directory when it deletes the node.
 
-### 2.2. Ошибка старта роняет только endpoint
+### 2.2. A start error takes down only the endpoint
 
-Любая ошибка любой стадии старта tailscale-endpoint ядру больше не возвращается:
+Any error of any start stage of the tailscale endpoint is no longer returned to the core:
 
-1. Endpoint пишет `ERROR`: на какой стадии и с какой ошибкой не стартовал, остальное работает.
-2. Закрывает свой scope: снимает то, что успел поставить, — системный TUN, хуки netns, сервер tsnet.
-3. Следующие стадии пропускает.
+1. The endpoint writes `ERROR`: at which stage and with which error it did not start, the rest works.
+2. It closes its scope: removes what it managed to set up — the system TUN, the netns hooks, the tsnet server.
+3. It skips the following stages.
 
-Endpoint остаётся не запущенным до следующего старта box. Как это видно снаружи:
+The endpoint stays not started until the next box start. How this looks from outside:
 
-| Вход | Ответ |
+| Input | Response |
 |---|---|
-| соединение и UDP через endpoint | ошибка `Tailscale failed to start: <ошибка>` (было `Tailscale is not ready yet`) |
-| `IdleState` (`GroupItem.endpointState` в `GetOutbounds`, `SetEndpointEnabled`) | `failed` |
-| поток статуса tailscale и `TailscaleStatus()` | один статус: `BackendState = "Failed"`, текст ошибки в `Health` |
-| ping, переключатель, вход, выход, exit node, отправка Taildrop | отказ, как у не запущенного endpoint'а |
+| a connection and UDP through the endpoint | the error `Tailscale failed to start: <error>` (was `Tailscale is not ready yet`) |
+| `IdleState` (`GroupItem.endpointState` in `GetOutbounds`, `SetEndpointEnabled`) | `failed` |
+| the tailscale status stream and `TailscaleStatus()` | one status: `BackendState = "Failed"`, the error text in `Health` |
+| ping, the switch, login, logout, exit node, sending Taildrop | refusal, as with a not started endpoint |
 
-Без этих проверок поток статуса обратился бы к серверу tsnet, который не запускался, и паника уронила бы весь процесс. Демон подписывается на статус каждого tailscale-endpoint'а сам.
+Without these checks the status stream would reach for a tsnet server that was never started, and a panic would take down the whole process. The daemon subscribes to the status of every tailscale endpoint by itself.
 
-Ошибка tsnet, которую получил провайдер сертификатов `tailscale` на своей стадии Start, относится к endpoint'у: сервер tsnet у них общий. Провайдер помечает endpoint отказавшим и сам стартует без клиента. `GetCertificate` отвечает `Tailscale is not ready yet`, как апстрим до старта.
+A tsnet error that the `tailscale` certificate provider got at its Start stage belongs to the endpoint: they share the tsnet server. The provider marks the endpoint as failed and starts without a client itself. `GetCertificate` answers `Tailscale is not ready yet`, like upstream before the start.
 
-Маршруты, DNS-сервер `tailscale` и группы, которые ссылаются на отказавший endpoint, получают ошибку соединения и работают дальше, как с любым мёртвым узлом.
+Routes, the `tailscale` DNS server and groups that refer to the failed endpoint get a connection error and carry on, as with any dead node.
 
-## 3. Границы
+## 3. Limits
 
-- Порча других файлов каталога (`tailscaled.log.conf`, кэш DERP) не обрабатывается: tsnet их пересоздаёт или ошибается сам, и это попадает в §2.2.
-- Ошибка, которая случилась у endpoint'а уже после старта, — не старт: её поведение не меняется.
-- Отказавший endpoint не перезапускается сам. Следующая попытка — следующий старт box (применение конфига, перезапуск).
-- Хранилища состояния с префиксом (`kube:`, `arn:`, `tpmseal:`) в sing-box не используются: `state_directory` — всегда путь к каталогу.
+- Corruption of other files of the directory (`tailscaled.log.conf`, the DERP cache) is not handled: tsnet recreates them or fails itself, and that falls under §2.2.
+- An error that happened to the endpoint after the start is not a start: its behavior does not change.
+- A failed endpoint does not restart itself. The next attempt is the next box start (applying a config, a restart).
+- State stores with a prefix (`kube:`, `arn:`, `tpmseal:`) are not used in sing-box: `state_directory` is always a path to a directory.
 
-## 4. Тесты
+## 4. Tests
 
 `protocol/tailscale/start_failure_lx_test.go`:
 
-- `TestStateParseMatchesStore_LX` — на десяти образцах (целый, `{}`, обрезанный, мусор, пробелы, массив, число вместо строки, плохой base64, `null`, запечатанный TPM) проверка признаёт битым ровно то, на чём падает настоящий `ipn/store.New`; `null` и TPM — оговорённые исключения.
-- `TestSetAsideCorruptState_LX` — битый файл перенесён с тем же содержимым, одна строка `WARN`, после переноса `ipn/store.New` в том же каталоге стартует; целый не тронут.
-- `TestSetAsideCorruptStateLeavesMissingAndEmpty_LX` — нет файла и пустой файл не трогаются.
-- `TestSetAsideCorruptStateKeepsLastCopy_LX` — занятое имя даёт `-3`, прежние копии удалены, другие файлы и каталог с похожим именем целы.
-- `TestStartSetsAsideCorruptState_LX` — стадия Initialize настоящего `Endpoint.Start` переносит битый файл.
-- `TestStartFailureFailsEndpointOnly_LX` — каталог состояния нельзя создать: ни одна из четырёх стадий не возвращает ошибку, scope закрыт, `IdleState` = `failed`, статус и поток статуса отдают `Failed` без паники, ping, соединение, UDP и переключатель отказывают.
+- `TestStateParseMatchesStore_LX` — on ten samples (intact, `{}`, truncated, garbage, whitespace, an array, a number instead of a string, bad base64, `null`, sealed by TPM) the check deems corrupt exactly what the real `ipn/store.New` fails on; `null` and TPM are the stated exceptions.
+- `TestSetAsideCorruptState_LX` — a corrupt file is moved with the same content, one `WARN` line, after the move `ipn/store.New` in the same directory starts; an intact one is not touched.
+- `TestSetAsideCorruptStateLeavesMissingAndEmpty_LX` — a missing file and an empty file are not touched.
+- `TestSetAsideCorruptStateKeepsLastCopy_LX` — a taken name gives `-3`, earlier copies are deleted, other files and a directory with a similar name are intact.
+- `TestStartSetsAsideCorruptState_LX` — the Initialize stage of the real `Endpoint.Start` moves a corrupt file.
+- `TestStartFailureFailsEndpointOnly_LX` — the state directory cannot be created: none of the four stages returns an error, the scope is closed, `IdleState` = `failed`, the status and the status stream give `Failed` without a panic, ping, a connection, UDP and the switch are refused.
 
-## 5. Цена мержа
+## 5. Merge cost
 
-Вставки в апстримные файлы: заголовок `Start` в `endpoint.go` (тело переименовано в `startStage`, апстримные правки тела мержатся без конфликта), по одной строке ошибки в `DialContext` и `listenPacketWithAddress`, два поля в структуре, по блоку в `status.go`, `ping.go`, `certificate_provider.go`. Снять, если апстрим сам начнёт переживать битое состояние и отказ endpoint'а.
+Insertions into upstream files: the `Start` header in `endpoint.go` (the body is renamed to `startStage`, upstream edits of the body merge without conflict), one error line each in `DialContext` and `listenPacketWithAddress`, two fields in the struct, a block each in `status.go`, `ping.go`, `certificate_provider.go`. Remove if upstream itself starts to survive a corrupt state and an endpoint failure.

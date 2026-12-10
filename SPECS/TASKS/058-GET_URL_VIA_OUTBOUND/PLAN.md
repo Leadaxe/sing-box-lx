@@ -1,57 +1,59 @@
 # PLAN 058 — GetURLViaOutbound
 
-Класс §3.6 «мост» по образцу SPEC 015/037: шов в `.proto` под `// lx:`-маркером,
-handler за `with_lx_command`, stub-двойник, обёртка в CommandClient. Донор
-механики — `URLTestOutbound` (сосед по файлу): резолв тега в двух менеджерах,
-отмена per-call ctx, Variant B.
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-## Файлы
+A §3.6 "bridge" class task modeled on SPEC 015/037: a seam in `.proto` under an `// lx:` marker,
+a handler behind `with_lx_command`, a stub twin, a wrapper in CommandClient. The donor
+of the mechanics is `URLTestOutbound` (the neighbor in the file): tag resolution in two managers,
+per-call ctx cancellation, Variant B.
 
-| Файл | Изменение | Зона |
+## Files
+
+| File | Change | Zone |
 |------|-----------|------|
-| `daemon/started_service.proto` | `rpc GetURLViaOutbound` + `message GetURLViaOutboundRequest/Response` + `HttpHeaderPair` внутри `lx:begin/end lx_command` | lx-шов в upstream-файле |
-| `daemon/started_service.pb.go`, `daemon/started_service_grpc.pb.go` | регенерация (`make -f Makefile.lx lx-proto` + `gofumpt`) | машинный вывод |
-| `daemon/started_service_command_lx.go` | handler `GetURLViaOutbound` рядом с `URLTestOutbound` | lx-only |
+| `daemon/started_service.proto` | `rpc GetURLViaOutbound` + `message GetURLViaOutboundRequest/Response` + `HttpHeaderPair` inside `lx:begin/end lx_command` | lx seam in an upstream file |
+| `daemon/started_service.pb.go`, `daemon/started_service_grpc.pb.go` | regeneration (`make -f Makefile.lx lx-proto` + `gofumpt`) | machine output |
+| `daemon/started_service_command_lx.go` | handler `GetURLViaOutbound` next to `URLTestOutbound` | lx-only |
 | `daemon/started_service_command_lx_stub.go` | stub `Unimplemented` | lx-only |
-| `daemon/started_service_geturl_lx_test.go` | **новый** — юниты handler'а (httptest-сервер + фиктивный dialer) | lx-only |
+| `daemon/started_service_geturl_lx_test.go` | **new** — handler units (httptest server + a fake dialer) | lx-only |
 | `experimental/libbox/command_client_command_lx.go` | `HTTPHeaders`, `GetURLResult`, `CommandClient.GetURLViaOutbound(...)` | lx-only |
 
-## Решения
+## Decisions
 
-- **Отдельный RPC, не флаг в `URLTestOutbound`.** Донор пишет результат
-  в `urlTestHistoryStorage` и меряет только время; фетч времени тела
-  в историю писать не должен (испортит показания задержек в UI). Общий
-  handler с `if wantBody` разошёлся бы по всем веткам — дешевле сосед.
-- **`body` = `bytes`, не `string`.** proto3-`string` обязан быть валидным
-  UTF-8; тело произвольного эндпоинта этого не гарантирует. На libbox-границе
-  конверсия в `string` — осознанная потеря (§5 SPEC).
-- **Клиент строится на вызов, не кешируется.** `DisableKeepAlives` +
-  `CloseIdleConnections` в defer: держать сокет через узел после ответа
-  диагностика не должна (на WG это ещё и удерживает туннель от засыпания —
-  ср. SPEC 020).
-- **certificate-store как у `libbox.NewHTTPClient`.** Системный пул x509
-  в mobile-процессе пуст → HTTPS без него не поднимется на Android.
-  Store создаётся на вызов и закрывается в defer: живёт миллисекунды,
-  инстанс-кеш не оправдан для ручного действия пользователя.
-  Ветка — `C.IsAndroid`, как в доноре `http.go`.
-- **Редиректы следуются штатным `http.Client`** (лимит 10). Каждый хоп идёт
-  через тот же `DialContext`, то есть через тот же узел — специальной
-  политики не нужно. Возвращается статус конечной точки.
-- **`remoteAddr` через `httptrace.GotConn`**, а не через резолвер: нужен
-  адрес фактического соединения изнутри туннеля, включая случай, когда
-  узел сам резолвил домен.
-- **Кламп в ядре, не в клиенте.** `0 → 256 KiB`, потолок `1 MiB`: клиент
-  не должен иметь возможности заказать неограниченное чтение в память
-  gomobile-процесса.
-- **`headers` — `repeated HttpHeaderPair`,** не `map<string,string>`:
-  на проводе map даёт недетерминированный порядок, а на libbox-границе
-  всё равно нужен билдер (мост не умеет коллекций кроме `[]byte`).
-- **`Host` из пары заголовков перекладывается в `request.Host`** — в Go
-  это отдельное поле, установка через `Header.Set` игнорируется.
-- Возврат libbox — объект с геттерами (SPEC 038), не голая строка.
+- **A separate RPC, not a flag in `URLTestOutbound`.** The donor writes its result
+  into `urlTestHistoryStorage` and measures only time; a fetch that includes the body time
+  must not be written into the history (it would spoil the latency readings in the UI). A shared
+  handler with `if wantBody` would diverge across all branches — a neighbor is cheaper.
+- **`body` = `bytes`, not `string`.** A proto3 `string` must be valid
+  UTF-8; the body of an arbitrary endpoint does not guarantee this. On the libbox boundary
+  the conversion to `string` is a deliberate loss (§5 of the SPEC).
+- **The client is built per call, not cached.** `DisableKeepAlives` +
+  `CloseIdleConnections` in defer: diagnostics must not hold a socket through the node after
+  the response (on WG it would also keep the tunnel from going to sleep —
+  cf. SPEC 020).
+- **The certificate store as in `libbox.NewHTTPClient`.** The system x509 pool
+  in a mobile process is empty → HTTPS will not come up on Android without it.
+  The store is created per call and closed in defer: it lives for milliseconds,
+  an instance cache is not justified for a manual user action.
+  The branch is `C.IsAndroid`, as in the donor `http.go`.
+- **Redirects are followed by the standard `http.Client`** (limit 10). Each hop goes
+  through the same `DialContext`, that is, through the same node — no special
+  policy is needed. The status of the final endpoint is returned.
+- **`remoteAddr` via `httptrace.GotConn`**, not via the resolver: the address of the actual
+  connection from inside the tunnel is needed, including the case when the
+  node resolved the domain itself.
+- **The clamp is in the core, not in the client.** `0 → 256 KiB`, ceiling `1 MiB`: the client
+  must not be able to order an unbounded read into the memory of the
+  gomobile process.
+- **`headers` — `repeated HttpHeaderPair`,** not `map<string,string>`:
+  on the wire a map gives a non-deterministic order, and on the libbox boundary
+  a builder is needed anyway (the bridge has no collections except `[]byte`).
+- **`Host` from the header pair is moved into `request.Host`** — in Go
+  it is a separate field, setting it via `Header.Set` is ignored.
+- The libbox return is an object with getters (SPEC 038), not a bare string.
 
-## Зона касания upstream
+## Upstream touch zone
 
-Единственный upstream-файл — `daemon/started_service.proto`, правка внутри
-существующего `lx:begin/end lx_command`-блока. Go-код целиком в lx-only
-файлах. Конфликтность при синке — нулевая сверх уже существующей.
+The only upstream file is `daemon/started_service.proto`, an edit inside the
+existing `lx:begin/end lx_command` block. The Go code is entirely in lx-only
+files. Conflict risk at sync is zero beyond what already exists.

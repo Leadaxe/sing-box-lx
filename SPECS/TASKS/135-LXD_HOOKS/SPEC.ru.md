@@ -1,8 +1,8 @@
 # SPEC: 135 — LXD_HOOKS
 
-> 🌐 English version: **[SPEC.md](SPEC.md)** — основная спека (решение владельца 2026-10-17); этот файл — вспомогательная русская копия, правятся вместе.
+> 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+**Фича:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.ru.md)
 
 | Поле | Значение |
 |------|----------|
@@ -11,7 +11,7 @@
 | Ветка | `lx` |
 | Build-tag | `with_lxd` (lx-файлы `lxd/hooks*.go`, вставки в `lxd/apply.go`, `lxd/daemon.go`, `lxd/daemonconfig.go`, `lxd/admin.go`; один `// lx:` аксессор в `protocol/tun/inbound.go` — §2.3) |
 | Источник | Обсуждение с владельцем 2026-10-17. Повод — issue #12: автоматика системного DNS на darwin откачена из ядра, политика «куда переводить DNS и как возвращать» должна жить у админа; `commands` (SPEC 128) для этого не годятся — их запускает клиент, а не событие |
-| Связано | [128](../128-LXD_COMMANDS/SPEC.md) (тот же `LXD_*`-механизм окружения, `markInheritableCloseOnExec`, каталог исхода рядом с логом), [056](../056-LXD_APPLY_ROLLBACK/SPEC.md) (границы `Apply`/`Rollback`/`Start`/`Stop`, на которые встают хуки), [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) (`checkRootOwnedChain` — гейт владения), [129](../129-LXD_UPDATE/SPEC.md) (гонка старого и нового демона под procd, §2.6 там — здесь §2.5), [127](../127-LXD_INFO_PLATFORM/SPEC.md) (факты платформы в окружении) |
+| Связано | [128](../128-LXD_COMMANDS/SPEC.ru.md) (тот же `LXD_*`-механизм окружения, `markInheritableCloseOnExec`, каталог исхода рядом с логом), [056](../056-LXD_APPLY_ROLLBACK/SPEC.ru.md) (границы `Apply`/`Rollback`/`Start`/`Stop`, на которые встают хуки), [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md) (`checkRootOwnedChain` — гейт владения), [129](../129-LXD_UPDATE/SPEC.ru.md) (гонка старого и нового демона под procd, §2.6 там — здесь §2.5), [127](../127-LXD_INFO_PLATFORM/SPEC.ru.md) (факты платформы в окружении) |
 
 Админ кладёт в `<state_dir>/hooks/` четыре скрипта — `pre_start`, `post_start`, `post_reload`,
 `post_stop` — и включает их в `daemon.json`. Демон вызывает их на границах жизни ядра **в своём

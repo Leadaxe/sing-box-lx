@@ -1,92 +1,94 @@
 # SPEC: 011 — XHTTP_STREAM_ONE_DOWNLINK
 
-**Фича:** [XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
-|------|----------|
-| Тип | B (bug) — баг в фиче 002 |
-| Статус | C (complete) |
+**Feature:** [XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
 
-Починить XHTTP-режим **`stream-one`** (сломан с момента 002) и привести **`mode=auto`** к поведению Xray, чтобы конфиги `vless + reality + xhttp + mode:auto` поднимались на нашем ядре «как есть».
+| Field | Value |
+|-------|-------|
+| Type | B (bug) — a bug in feature 002 |
+| Status | C (complete) |
 
-Build-tag: `with_xhttp`. Scope: **client-only**.
+Fix the XHTTP mode **`stream-one`** (broken since 002) and bring **`mode=auto`** to Xray's behavior, so that `vless + reality + xhttp + mode:auto` configs come up on our core "as is".
+
+Build tag: `with_xhttp`. Scope: **client-only**.
 
 ---
 
-## 1. Проблема / контекст
+## 1. Problem / context
 
-Жалоба (2026-06-21): простейший `vless + reality + xhttp`, `mode:auto`, `path:/` работает на стороннем ядре (Xray-логика), **не работает на нашем**. Это типовой конфиг из панелей/подписок.
+Complaint (2026-06-21): the simplest `vless + reality + xhttp`, `mode:auto`, `path:/` works on a third-party core (Xray logic) and **does not work on ours**. This is a typical config from panels/subscriptions.
 
-Две связанные первопричины (обе сверены построчно с исходниками Xray-core `transport/internet/splithttp` ветки `main` и подтверждены [issue #5635](https://github.com/XTLS/Xray-core/issues/5635), а также референс-портом hiddify):
+Two related root causes (both checked line by line against the Xray-core sources `transport/internet/splithttp`, branch `main`, and confirmed by [issue #5635](https://github.com/XTLS/Xray-core/issues/5635) and by the hiddify reference port):
 
-### 1.1 `stream-one` шлёт `sessionId` в пути — главный баг
+### 1.1 `stream-one` sends `sessionId` in the path — the main bug
 
-В Xray `stream-one` — это **один POST на голый путь без sessionId**; сервер (`hub.go`) роутит режим по наличию sessionId:
-- `sessionId == ""` → bidirectional **stream-one** ветка (один `httpServerConn`: `request.Body` = uplink, `ResponseWriter` = downlink);
+In Xray, `stream-one` is **one POST to the bare path without a sessionId**; the server (`hub.go`) routes the mode by the presence of a sessionId:
+- `sessionId == ""` → the bidirectional **stream-one** branch (one `httpServerConn`: `request.Body` = uplink, `ResponseWriter` = downlink);
 - `sessionId != ""` → stream-up / packet-up.
 
-Наш `dialStreamOne` ([transport/v2rayxhttp/conn.go:21](../../../transport/v2rayxhttp/conn.go)) строит URL как `c.requestURL(sessionID)` → `<path>/<sessionId>`. Сервер парсит **непустой** sessionId, уходит в stream-down ветку (ждёт парный stream-up POST, которого нет), и в response.Body летят **не VLESS-байты**. VLESS-парсер читает первый байт как версию → `unknown version` (часто `0x58='X'` из HTTP-обвязки). Зафиксировано как «known bug» ещё в [002 IMPLEMENTATION_REPORT](../002-XHTTP_CLIENT_TRANSPORT/IMPLEMENTATION_REPORT.md).
+Our `dialStreamOne` ([transport/v2rayxhttp/conn.go:21](../../../transport/v2rayxhttp/conn.go)) builds the URL as `c.requestURL(sessionID)` → `<path>/<sessionId>`. The server parses a **non-empty** sessionId, goes into the stream-down branch (waits for a paired stream-up POST that does not exist), and **non-VLESS bytes** arrive in response.Body. The VLESS parser reads the first byte as the version → `unknown version` (often `0x58='X'` from the HTTP framing). Recorded as a "known bug" back in the [002 IMPLEMENTATION_REPORT](../002-XHTTP_CLIENT_TRANSPORT/IMPLEMENTATION_REPORT.md).
 
-### 1.2 `mode=auto` всегда → packet-up
+### 1.2 `mode=auto` always → packet-up
 
-Xray (`dialer.go`): `auto` → packet-up по умолчанию, **но если REALITY → stream-one** (если ещё и `downloadSettings` → stream-up). Решает только наличие REALITY/downloadSettings, не h2/h3.
+Xray (`dialer.go`): `auto` → packet-up by default, **but if REALITY → stream-one** (and if there is also `downloadSettings` → stream-up). Only the presence of REALITY/downloadSettings decides, not h2/h3.
 
-Наш `DialContext` ([client.go:155](../../../transport/v2rayxhttp/client.go)) намеренно лепит `auto` к packet-up (т.к. stream-one был сломан). После фикса 1.1 `auto` должен резолвиться как Xray: **REALITY → stream-one**, иначе packet-up. Тогда конфиг из жалобы работает без правок пользователя.
-
----
-
-## 2. Цель
-
-`vless/vmess/trojan` outbound с `transport.type=xhttp`, `mode:stream-one` — поднимает рабочее соединение к Xray XHTTP-серверу (handshake + DNS + HTTPS + загрузка), в т.ч. поверх Reality. `mode:auto` при включённом Reality резолвится в `stream-one` (как Xray). `mode:packet-up`/`stream-up` — без регрессий.
+Our `DialContext` ([client.go:155](../../../transport/v2rayxhttp/client.go)) deliberately ties `auto` to packet-up (because stream-one was broken). After fix 1.1, `auto` must resolve as in Xray: **REALITY → stream-one**, otherwise packet-up. Then the config from the complaint works without changes by the user.
 
 ---
 
-## 3. Требования
+## 2. Goal
 
-### 3.1 Фикс `stream-one` (главное)
-- `stream-one` шлёт запрос на **голый нормализованный путь** (`<path>`), **без** `sessionId` в URL (и нигде — ни query, ни header). Метод — `POST` (как сейчас), тело — uplink-pipe, downlink — response.Body того же запроса (late-binding уже корректен — `streamConn.created`).
-- `requestURL()` при **пустом** наборе элементов обязан вернуть голый `<path>` **без** trailing-slash. Сейчас `requestURL()` с пустым elem даёт `<path>/` (ловушка `strings.Join([], "/")==""` → `c.path + "/"`), что отличается от Xray/hiddify (`<path>`).
-- `stream-up` и `packet-up` URL **не трогаем** — они законно используют sessionId (`conn.go:48,52,86,236`).
-
-### 3.2 `mode=auto` как Xray
-- `auto` + **Reality включён** → `stream-one`.
-- `auto` + Reality выключен → `packet-up` (текущая совместимая ветка; download-settings у нас нет — stream-up в auto не выбираем).
-- REALITY-признак определяется **в конструкторе** (`NewClient`), один раз, и сохраняется на `Client` (в `DialContext` tlsConfig вне области видимости).
-
-### 3.3 Изоляция REALITY-детекта (граница build-tag)
-- `*tls.RealityClientConfig`/`*tls.KTLSClientConfig` объявлены под `//go:build with_utls`, а пакет `v2rayxhttp` — под `with_xhttp`. **Запрещён прямой type-assert** на with_utls-типы из v2rayxhttp: это введёт жёсткую зависимость `with_xhttp → with_utls` и сломает сборку с `with_xhttp` без `with_utls` (нарушение §3.2 CONSTITUTION — фича за своим тегом).
-- Детект REALITY делать **без прямой ссылки на with_utls-тип**: по имени конкретного типа (`reflect`/`fmt %T`, сопоставление с суффиксом `RealityClientConfig`) либо иным способом, не вводящим импорт-связь между тегами. Способ фиксируется в PLAN.
-
-### 3.4 Что НЕ трогаем (доказано в разведке)
-- **ALPN.** Наш форсинг `["h2"]` → uTLS добавляет `http/1.1` → `["h2","http/1.1"]`. Xray `decideHTTPVersion` для списка длиной ≠1 → h2; reality всегда h2. Форсинг benign, а h2 для bidirectional stream-one **обязателен**. Оставляем как есть.
-- **Padding.** `x_padding` в query внутри `Referer` совпадает с Xray (client request direction). Не трогаем.
-- **Submodule, server/inbound** — вне scope.
+A `vless/vmess/trojan` outbound with `transport.type=xhttp`, `mode:stream-one` brings up a working connection to an Xray XHTTP server (handshake + DNS + HTTPS + download), including over Reality. `mode:auto` with Reality enabled resolves to `stream-one` (as in Xray). `mode:packet-up`/`stream-up` — no regressions.
 
 ---
 
-## 4. Критерии приёмки
+## 3. Requirements
 
-- `sing-box check -c` принимает `vless + reality + xhttp + mode:stream-one` и `mode:auto` (есть/будет тест-конфиг в `lx-test/config`).
-- **Лайв:** реальный Xray XHTTP-сервер (reality-нода) — `mode:stream-one` поднимает соединение (handshake + DNS + HTTPS-страница + загрузка); `mode:auto` на той же ноде даёт идентичный результат (резолвится в stream-one). packet-up/stream-up — без регрессий.
-- Сборка **с** `with_xhttp` **без** `with_utls` — компилируется (изоляция тега не нарушена).
-- Сборка без `with_xhttp` = поведение upstream (xhttp отвергается).
-- `go vet` (lx-теги) и `gofmt -l` по затронутым файлам — чисто. `go build ./...` без тегов — ок.
-- Ребейз-зона не расширяется: правки только в новых файлах пакета `v2rayxhttp` и (возможно) комментарий в `option/v2ray_xhttp.go`. Upstream-файлы — не трогаем.
+### 3.1 The `stream-one` fix (the main one)
+- `stream-one` sends the request to the **bare normalized path** (`<path>`), **without** `sessionId` in the URL (and nowhere else — neither query nor header). The method is `POST` (as now), the body is the uplink pipe, the downlink is the response.Body of the same request (late-binding is already correct — `streamConn.created`).
+- `requestURL()` with an **empty** set of elements must return the bare `<path>` **without** a trailing slash. Now `requestURL()` with empty elem gives `<path>/` (the trap `strings.Join([], "/")==""` → `c.path + "/"`), which differs from Xray/hiddify (`<path>`).
+- The `stream-up` and `packet-up` URLs **we do not touch** — they legitimately use sessionId (`conn.go:48,52,86,236`).
+
+### 3.2 `mode=auto` as in Xray
+- `auto` + **Reality enabled** → `stream-one`.
+- `auto` + Reality disabled → `packet-up` (the current compatible branch; we have no download-settings — we do not pick stream-up in auto).
+- The REALITY flag is determined **in the constructor** (`NewClient`), once, and stored on `Client` (in `DialContext` tlsConfig is out of scope).
+
+### 3.3 Isolation of REALITY detection (build-tag boundary)
+- `*tls.RealityClientConfig`/`*tls.KTLSClientConfig` are declared under `//go:build with_utls`, while the `v2rayxhttp` package is under `with_xhttp`. A **direct type assertion** on with_utls types from v2rayxhttp is **forbidden**: it would introduce a hard dependency `with_xhttp → with_utls` and break the build with `with_xhttp` without `with_utls` (a violation of CONSTITUTION §3.2 — a feature stays behind its own tag).
+- Do REALITY detection **without a direct reference to a with_utls type**: by the name of the concrete type (`reflect`/`fmt %T`, matching the suffix `RealityClientConfig`) or another way that does not introduce an import link between tags. The method is fixed in the PLAN.
+
+### 3.4 What we do NOT touch (proven in reconnaissance)
+- **ALPN.** Our forcing of `["h2"]` → uTLS adds `http/1.1` → `["h2","http/1.1"]`. Xray `decideHTTPVersion` for a list of length ≠1 → h2; reality is always h2. The forcing is benign, and h2 is **mandatory** for bidirectional stream-one. We leave it as is.
+- **Padding.** `x_padding` in the query inside `Referer` matches Xray (client request direction). We do not touch it.
+- **Submodule, server/inbound** — out of scope.
 
 ---
 
-## 5. Вне скоупа
+## 4. Acceptance criteria
 
-- XHTTP **server/inbound**, xmux/мультиплекс, `downloadSettings`/asymmetric transport.
-- Переключение HTTP-версии (h1/h3) и отказ от h2-only — our транспорт остаётся h2-only (для stream-one это и нужно).
-- Маппинг `type=xhttp` в лаунчере (`singbox-launcher`) — отдельный репозиторий.
-- ALPN-рефактор (benign, см. §3.4).
+- `sing-box check -c` accepts `vless + reality + xhttp + mode:stream-one` and `mode:auto` (a test config exists/will exist in `lx-test/config`).
+- **Live:** a real Xray XHTTP server (reality node) — `mode:stream-one` brings up the connection (handshake + DNS + HTTPS page + download); `mode:auto` on the same node gives an identical result (resolves to stream-one). packet-up/stream-up — no regressions.
+- A build **with** `with_xhttp` **without** `with_utls` — compiles (tag isolation is not violated).
+- A build without `with_xhttp` = upstream behavior (xhttp is rejected).
+- `go vet` (lx tags) and `gofmt -l` on the touched files — clean. `go build ./...` without tags — ok.
+- The rebase zone does not grow: changes only in new files of the `v2rayxhttp` package and (possibly) a comment in `option/v2ray_xhttp.go`. Upstream files — we do not touch.
 
 ---
 
-## 6. Ссылки
+## 5. Out of scope
 
-- [Xray-core splithttp dialer.go / client.go / hub.go](https://github.com/XTLS/Xray-core/tree/main/transport/internet/splithttp) — проводной контракт.
-- [Xray issue #5635](https://github.com/XTLS/Xray-core/issues/5635) — «auto+reality → unexpected response version; stream-one работает».
-- [XHTTP: Beyond REALITY (#4113)](https://github.com/XTLS/Xray-core/discussions/4113) — семантика auto.
-- [002 SPEC / IMPLEMENTATION_REPORT](../002-XHTTP_CLIENT_TRANSPORT/) — исходная фича и зафиксированный stream-one bug.
+- XHTTP **server/inbound**, xmux/multiplexing, `downloadSettings`/asymmetric transport.
+- Switching the HTTP version (h1/h3) and dropping h2-only — our transport stays h2-only (which is exactly what stream-one needs).
+- Mapping `type=xhttp` in the launcher (`singbox-launcher`) — a separate repository.
+- ALPN refactoring (benign, see §3.4).
+
+---
+
+## 6. References
+
+- [Xray-core splithttp dialer.go / client.go / hub.go](https://github.com/XTLS/Xray-core/tree/main/transport/internet/splithttp) — the wire contract.
+- [Xray issue #5635](https://github.com/XTLS/Xray-core/issues/5635) — "auto+reality → unexpected response version; stream-one works".
+- [XHTTP: Beyond REALITY (#4113)](https://github.com/XTLS/Xray-core/discussions/4113) — the semantics of auto.
+- [002 SPEC / IMPLEMENTATION_REPORT](../002-XHTTP_CLIENT_TRANSPORT/) — the original feature and the recorded stream-one bug.

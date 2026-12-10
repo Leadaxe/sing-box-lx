@@ -1,35 +1,37 @@
 # PLAN: 149 — TAILSCALE_LOGIN_TOGGLE
 
-Контракт — [SPEC.md](SPEC.md).
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-## Этап 1. Ядро
+Contract — [SPEC.md](SPEC.md).
+
+## Stage 1. The core
 
 1. `adapter/tailscale_login_lx.go`: `TailscaleLoginProvider { TailscaleLogin(ctx, authKey) error }`, `ErrTailscaleDisabled`, `ErrTailscaleLoggedIn`.
-2. `protocol/tailscale/toggle_lx.go`: `SetEnabled`/`Enabled` по SPEC §2 (под `toggleAccess`, `EditPrefs` с `WantRunningSet`), `IdleState` по §2, `TailscaleLogin` по §3 (под `toggleAccess`, `State()` → отказы, `Start` с `AuthKey`, `editPrefs`, `StartLoginInteractive` в `NeedsLogin`), `checkEnabled()` для дайлов.
-3. `protocol/tailscale/endpoint.go` (`// lx:`): поля `disabled atomic.Bool`, `toggleAccess sync.Mutex`; `checkEnabled()` в `DialContext` после проверки `started` и в начале `ListenPacketWithDestination` (до резолва домена); отказ в `Logout` выключенного.
+2. `protocol/tailscale/toggle_lx.go`: `SetEnabled`/`Enabled` per SPEC §2 (under `toggleAccess`, `EditPrefs` with `WantRunningSet`), `IdleState` per §2, `TailscaleLogin` per §3 (under `toggleAccess`, `State()` → refusals, `Start` with `AuthKey`, `editPrefs`, `StartLoginInteractive` in `NeedsLogin`), `checkEnabled()` for dials.
+3. `protocol/tailscale/endpoint.go` (`// lx:`): the fields `disabled atomic.Bool`, `toggleAccess sync.Mutex`; `checkEnabled()` in `DialContext` after the `started` check and at the start of `ListenPacketWithDestination` (before domain resolution); a refusal in `Logout` of a turned-off node.
 
-## Этап 2. RPC
+## Stage 2. RPC
 
-1. `daemon/started_service.proto`: `TailscaleLogin` и `TailscaleLoginRequest` в блоке `lx_command`.
-2. `make -f Makefile.lx lx-proto`; оставить только `daemon/started_service.pb.go` и `daemon/started_service_grpc.pb.go`, шум protogen и gofumpt по дереву и сабмодулям откатить.
-3. `daemon/started_service_tailscale_lx.go`: обработчик по SPEC §5 (`resolveTailscaleEndpoint`, `TailscaleLoginProvider`, коды по ошибкам); близнец в `_stub.go`.
+1. `daemon/started_service.proto`: `TailscaleLogin` and `TailscaleLoginRequest` in the `lx_command` block.
+2. `make -f Makefile.lx lx-proto`; keep only `daemon/started_service.pb.go` and `daemon/started_service_grpc.pb.go`, roll back the protogen noise and gofumpt over the tree and the submodules.
+3. `daemon/started_service_tailscale_lx.go`: the handler per SPEC §5 (`resolveTailscaleEndpoint`, `TailscaleLoginProvider`, codes by errors); the twin in `_stub.go`.
 4. `experimental/libbox/command_client_tailscale_lx.go`: `CommandClient.TailscaleLogin`.
 
-## Этап 3. Тесты и сборка
+## Stage 3. Tests and build
 
-- Юниты по SPEC §9.
-- `go test -ldflags "-checklinkname=0"` пакетов `protocol/tailscale`, `daemon`, `experimental/libbox` с `LX_TAGS`; `daemon` и без `with_lx_command`.
-- `go build ./...` без тегов; `make -f Makefile.lx lx-build`; AAR через `build_libbox` и javap `CommandClient`.
-- gofmt новых и тронутых файлов; пакеты в списке lx-ci.
+- Units per SPEC §9.
+- `go test -ldflags "-checklinkname=0"` of the packages `protocol/tailscale`, `daemon`, `experimental/libbox` with `LX_TAGS`; `daemon` also without `with_lx_command`.
+- `go build ./...` without tags; `make -f Makefile.lx lx-build`; the AAR through `build_libbox` and javap of `CommandClient`.
+- gofmt of new and touched files; the packages in the lx-ci list.
 
-## Этап 3a. Taildrop (SPEC §4)
+## Stage 3a. Taildrop (SPEC §4)
 
-1. `option/tailscale.go`: `DisableTaildrop`; `endpoint.go`: поле `taildropDisabled`.
-2. `taildrop.go`: отказ 403 в `handleTaildropRequest` после поиска endpoint'а; `senderIDs` парой к каждому изменению `senderNames`.
-3. `taildrop_send.go`: отказ первым в `SendTaildropFile`, `false` в `taildropTargets`.
-4. `senderID = 5` в `TaildropFile` (блок `lx_command`), регенерация как в этапе 2; `taildropError` → `FailedPrecondition`; перенос поля в daemon и libbox.
-5. Юниты по SPEC §9, `sing-box check` с ключом и с опечаткой в нём.
+1. `option/tailscale.go`: `DisableTaildrop`; `endpoint.go`: the field `taildropDisabled`.
+2. `taildrop.go`: the 403 refusal in `handleTaildropRequest` after the endpoint lookup; `senderIDs` paired with every change of `senderNames`.
+3. `taildrop_send.go`: the refusal first in `SendTaildropFile`, `false` in `taildropTargets`.
+4. `senderID = 5` in `TaildropFile` (the `lx_command` block), regeneration as in stage 2; `taildropError` → `FailedPrecondition`; carrying the field over in daemon and libbox.
+5. Units per SPEC §9, `sing-box check` with the key and with a typo in it.
 
-## Этап 4. Доки
+## Stage 4. Docs
 
-FEATURE 006 (вызов и строка задачи), Roadmap в `SPECS/README.md`, `lxd-grpc-api(.ru).md` (список RPC блока `lx_command`), `lx-config(.ru).md` (`disable_taildrop`), секция changelog при релизе.
+FEATURE 006 (the call and the task row), the Roadmap in `SPECS/README.md`, `lxd-grpc-api(.ru).md` (the list of RPCs of the `lx_command` block), `lx-config(.ru).md` (`disable_taildrop`), a changelog section at release.

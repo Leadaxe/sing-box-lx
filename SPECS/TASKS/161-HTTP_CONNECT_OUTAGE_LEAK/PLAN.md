@@ -1,35 +1,37 @@
-# План
+# Plan
 
-1. Зафиксировать красный интеграционный тест на исходном outbound и loopback-стенд
-   с официальным lx.33. Использовать только собственные процессы в cgroup.
-2. В `protocol/http/handshake_lx.go` обёртка нижележащего дайлера ставит сторож
-   закрытия уже установленного соединения. Состояние обмена передаётся значением
-   контекста. Завершение CONNECT снимает сторож на успехе и на ошибке, сохраняет
-   исходный `CachedConn` и освобождает ссылку на таймер. Атомарный переход
-   определяет, успел ли клиент завершить CONNECT до сторожа.
-   При истечении вернуть `CONNECT handshake timeout` с `os.ErrDeadlineExceeded`.
-3. Два помеченных места в `protocol/http/outbound.go`: блок перед литералом
-   конструктора, оборачивающий дайлер (апстримная строка `Dialer: detour` не
-   правится), и запуск `Client.DialContext` с состоянием сторожа. Сам клиент и зависимости
-   не меняются. Контекст нижележащей сессии не получает нового дедлайна.
-4. `protocol/http/handshake_lx_test.go`: интеграционный тест
-   `TestLxHTTPConnectOutage`, реальные TCP-сокеты и EOF со стороны прокси, и
-   `TestLxHTTPConnectWatchdogRace` — ответы прокси вокруг момента истечения.
-   В тесте временно сократить таймаут, проверить классификацию ошибок и контекст
-   `detour`. Добавить запуск пакета под `-race` в `.github/workflows/lx-ci.yml`.
-5. Обновить реестр `SPECS/FEATURES/004-HOTFIXES/FEATURE.md`, Roadmap в
-   `SPECS/README.md`, `docs-lx/lx-changelog.md` и документы этой задачи
-   (`SPEC.md`, `PLAN.md`, `TASKS.md`, `IMPLEMENTATION_REPORT.md`). Это полный
-   список изменяемых файлов; зависимости, сабмодули и лаунчер вне изменения.
-6. Номер задачи — следующий свободный в `SPECS/TASKS` на момент вливания; сейчас 161, в `lx` он не закреплён.
-7. В изолированном экспорте HEAD с закреплёнными gitlink выполнить только новый
-   тест по имени, сборку без тегов с `-checklinkname=0` и каноническую lx-сборку. Сравнить исходный и
-   исправленный бинарь на стенде с реальным HTTP-прокси и контролируемым
-   отказом. Не запускать полный набор тестов/vet.
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-Зона конфликта при синке: `protocol/http/outbound.go` — вставленный блок в
-конструкторе и одна заменённая строка в `DialContext`.
-Новые файлы и документация независимы от upstream. Версия и релиз не меняются.
-Публикация: отдельная ветка в fork, атомарные коммиты нового кода, upstream-швов
-и документации; draft PR в `Leadaxe/sing-box-lx:lx`. Отчёт и текст issue описывают
-сам дефект и воспроизведение, без персональных путей, адресов и исходных логов.
+1. Capture a red integration test on the original outbound and a loopback stand
+   with the official lx.33. Use only own processes in a cgroup.
+2. In `protocol/http/handshake_lx.go` a wrapper of the underlying dialer sets a watchdog
+   on closing the already established connection. The exchange state is passed as a context
+   value. Finishing CONNECT removes the watchdog on success and on error, keeps the
+   original `CachedConn` and releases the reference to the timer. An atomic transition
+   decides whether the client managed to finish CONNECT before the watchdog.
+   On expiry return `CONNECT handshake timeout` with `os.ErrDeadlineExceeded`.
+3. Two marked places in `protocol/http/outbound.go`: a block before the constructor
+   literal that wraps the dialer (the upstream line `Dialer: detour` is not
+   edited), and the start of `Client.DialContext` with the watchdog state. The client itself and the dependencies
+   do not change. The context of the underlying session gets no new deadline.
+4. `protocol/http/handshake_lx_test.go`: the integration test
+   `TestLxHTTPConnectOutage`, real TCP sockets and an EOF from the proxy side, and
+   `TestLxHTTPConnectWatchdogRace` — proxy responses around the moment of expiry.
+   In the test, shorten the timeout temporarily, check the error classification and the `detour`
+   context. Add running the package under `-race` to `.github/workflows/lx-ci.yml`.
+5. Update the register `SPECS/FEATURES/004-HOTFIXES/FEATURE.md`, the Roadmap in
+   `SPECS/README.md`, `docs-lx/lx-changelog.md` and the documents of this task
+   (`SPEC.md`, `PLAN.md`, `TASKS.md`, `IMPLEMENTATION_REPORT.md`). This is the full
+   list of changed files; dependencies, submodules and the launcher are outside the change.
+6. The task number is the next free one in `SPECS/TASKS` at the moment of merging; now 161, it is not fixed in `lx`.
+7. In an isolated export of HEAD with pinned gitlinks, run only the new
+   test by name, a build without tags with `-checklinkname=0` and the canonical lx build. Compare the original and
+   the fixed binary on a stand with a real HTTP proxy and a controlled
+   failure. Do not run the full test set/vet.
+
+Conflict zone on sync: `protocol/http/outbound.go` — the block inserted into the
+constructor and one replaced line in `DialContext`.
+The new files and the documentation are independent of upstream. The version and the release do not change.
+Publication: a separate branch in the fork, atomic commits of the new code, upstream seams
+and documentation; a draft PR to `Leadaxe/sing-box-lx:lx`. The report and the issue text describe
+the defect itself and the reproduction, without personal paths, addresses and original logs.

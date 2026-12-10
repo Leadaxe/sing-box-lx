@@ -1,60 +1,62 @@
 # SPEC: 172 — CLEAR_DNS_CACHE_RPC
 
-**Фича:** [006-OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [006-OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — очистка DNS-кэша ядра вызовом gRPC, без Clash API |
-| Статус | I (implemented) — утверждено 2026-12-02 (владелец, состав — через AI PM); в `lx`, ждёт релиза. Тесты пакетов `daemon` и `libbox` зелёные с тегом и без (тест заглушки без тега lx-ci не гоняет, прогнан локально); CLI проверен против локального демона. В лаунчере и L×Box не прогонялось |
-| Ветка | `lx` |
-| Build-tag | `with_lx_command`; без тега вызов отвечает `Unimplemented` |
-| Источник | [singbox-launcher#158](https://github.com/Leadaxe/singbox-launcher/issues/158), запрос 2026-12-02 |
-| Связано | [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md) (режим демона лаунчера), [013-DNS_GROUP](../../FEATURES/013-DNS_GROUP/FEATURE.md) |
+| Type | F (feature) — clearing the core's DNS cache with a gRPC call, without the Clash API |
+| Status | I (implemented) — approved 2026-12-02 (owner, the scope through the AI PM); in `lx`, awaiting release. The tests of the `daemon` and `libbox` packages are green with the tag and without it (the stub test without the tag is not run by lx-ci, it was run locally); the CLI was checked against a local daemon. Not run in the launcher and L×Box |
+| Branch | `lx` |
+| Build tag | `with_lx_command`; without the tag the call answers `Unimplemented` |
+| Source | [singbox-launcher#158](https://github.com/Leadaxe/singbox-launcher/issues/158), request of 2026-12-02 |
+| Related | [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md) (the launcher's daemon mode), [013-DNS_GROUP](../../FEATURES/013-DNS_GROUP/FEATURE.md) |
 
-## 1. Назначение
+## 1. Purpose
 
-В режиме демона лаунчер убирает `clash_api` из конфига, и его кнопке «Clear DNS cache» вызвать нечего: единственная ручка очистки кэша — `POST /cache/dns/flush` Clash API. Нужен тот же эффект вызовом gRPC, которым лаунчер и L×Box уже управляют ядром.
+In daemon mode the launcher removes `clash_api` from the config, and its "Clear DNS cache" button has nothing to call: the only cache-clearing knob is `POST /cache/dns/flush` of the Clash API. The same effect is needed through the gRPC call with which the launcher and L×Box already control the core.
 
-## 2. Вызов
+## 2. The call
 
-`rpc ClearDNSCache(google.protobuf.Empty) returns (google.protobuf.Empty)` в блоке `lx_command` файла `daemon/started_service.proto`.
+`rpc ClearDNSCache(google.protobuf.Empty) returns (google.protobuf.Empty)` in the `lx_command` block of the file `daemon/started_service.proto`.
 
-- Делает то же, что обработчик Clash API: вызывает `ClearCache()` DNS-роутера запущенного инстанса. Это очищает:
-  - кэш ответов ядра в памяти и постоянный кэш ответов в cache-файле, если он включён. DNS-группа своего кэша не держит: её ответы лежат в этом же кэше;
-  - кэш платформы (Android, Apple) и системный DNS-кэш ОС — последний сбрасывают tun-inbound'ы; без tun системный кэш не трогается, как и у Clash API;
-  - обратное отображение адрес → домен и кэш ECH-имён.
-- FakeIP не трогает: у Clash API это отдельная ручка `/cache/fakeip/flush`, в запросе её нет.
-- Сервис не запущен — `FailedPrecondition`, как у `SetEndpointEnabled`. В контексте инстанса нет DNS-роутера — `Unavailable`.
-- Режим attached (`Instance` без `*box.Box`): роутер берётся из контекста инстанса, как в остальных lx-вызовах.
-- Вызов синхронный, параметров и полей ответа нет. Новых сообщений в proto нет.
+- It does the same as the Clash API handler: it calls `ClearCache()` of the DNS router of the running instance. This clears:
+  - the core's in-memory response cache and the persistent response cache in the cache file, if enabled. The DNS group keeps no cache of its own: its responses are in this same cache;
+  - the platform cache (Android, Apple) and the OS system DNS cache — the latter is flushed by the tun inbounds; without tun the system cache is not touched, as with the Clash API;
+  - the reverse mapping address → domain and the ECH-name cache.
+- It does not touch FakeIP: in the Clash API that is a separate knob `/cache/fakeip/flush`, it is not in this request.
+- Service not running — `FailedPrecondition`, as with `SetEndpointEnabled`. No DNS router in the instance context — `Unavailable`.
+- Attached mode (`Instance` without `*box.Box`): the router is taken from the instance context, as in the other lx calls.
+- The call is synchronous, with no parameters and no response fields. There are no new messages in the proto.
 
-## 3. Клиенты
+## 3. Clients
 
 - libbox: `CommandClient.ClearDNSCache() error`.
 - CLI: `sing-box api dns clear-cache`.
-- Лаунчер синкает `daemonpb` и поднимает `SYNC_REV`; до синка старый лаунчер нового вызова не видит и работает как раньше.
+- The launcher syncs `daemonpb` and raises `SYNC_REV`; until the sync an old launcher does not see the new call and works as before.
 
-## 4. Где код
+## 4. Where the code is
 
-| Что | Где |
+| What | Where |
 |---|---|
-| строка в proto | `daemon/started_service.proto`, блок `lx:begin lx_command`; перегенерация `started_service.pb.go`, `started_service_grpc.pb.go` |
-| обработчик | новый `daemon/started_service_dnscache_lx.go` (`with_lx_command`) и близнец-заглушка `started_service_dnscache_lx_stub.go` |
-| libbox | новый `experimental/libbox/command_client_dnscache_lx.go` |
-| CLI | новый `cmd/sing-box/cmd_api_dns_lx.go` (`with_lx_command`) |
+| line in proto | `daemon/started_service.proto`, the `lx:begin lx_command` block; regeneration of `started_service.pb.go`, `started_service_grpc.pb.go` |
+| handler | new `daemon/started_service_dnscache_lx.go` (`with_lx_command`) and the twin stub `started_service_dnscache_lx_stub.go` |
+| libbox | new `experimental/libbox/command_client_dnscache_lx.go` |
+| CLI | new `cmd/sing-box/cmd_api_dns_lx.go` (`with_lx_command`) |
 
-Апстримные файлы: одна строка в proto и сгенерированный код.
+Upstream files: one line in the proto and generated code.
 
-## 5. Критерии
+## 5. Criteria
 
-1. Вызов доходит до `ClearCache()` DNS-роутера инстанса ровно один раз: тест с подставным роутером. Сама очистка — апстримный код, отдельно не тестируется.
-2. Без запущенного сервиса — `FailedPrecondition`.
-3. Сборка без `with_lx_command`: вызов отвечает `Unimplemented`, тест заглушки.
-4. libbox-метод передаёт вызов и ошибку; метод виден gomobile (сигнатура `() error`, в AAR — `clearDNSCache` у `CommandClient`).
-5. `sing-box api dns clear-cache` против живого демона завершается кодом 0.
+1. The call reaches `ClearCache()` of the instance's DNS router exactly once: a test with a fake router. The clearing itself is upstream code and is not tested separately.
+2. Without a running service — `FailedPrecondition`.
+3. A build without `with_lx_command`: the call answers `Unimplemented`, a stub test.
+4. The libbox method passes on the call and the error; the method is visible to gomobile (the signature `() error`, in the AAR — `clearDNSCache` on `CommandClient`).
+5. `sing-box api dns clear-cache` against a live daemon finishes with code 0.
 
-## 6. Чего нет
+## 6. What is not included
 
-- Очистки FakeIP.
-- Очистки кэша одного транспорта или одного домена.
-- Изменений в Clash API: его ручка работает как раньше.
+- Clearing FakeIP.
+- Clearing the cache of one transport or one domain.
+- Changes to the Clash API: its knob works as before.

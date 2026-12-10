@@ -1,75 +1,77 @@
 # SPEC: 088 — REALITY_FRAGMENT_BYPASS
 
-**Фича:** [REALITY](../../FEATURES/017-REALITY/FEATURE.md) · хотфикс в [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [REALITY](../../FEATURES/017-REALITY/FEATURE.md) · hotfix in [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — апстримный: `RealityClientConfig.ClientHandshake` строит `utls.UClient` на голом соединении, минуя обёртку `tlsfragment`, которую получают STD- и uTLS-клиенты; `fragment` / `record_fragment` на REALITY-узлах пишутся в конфиг и молча не действуют |
-| Статус | D (done, device-verified) — выпущено в `v1.14.1-lx.4`; полевой прогон репортёра LxBox #142 2026-09-18 (Android, мобильная сеть, серверные pcap): с `record_fragment` на сервер приходит целая TLS-запись 131 байт + начало следующей, с `fragment` — первые сегменты 133/164 байт; REALITY-рукопожатие проходит во всех режимах. ⚠️ Лечит ли фрагментация исходную жалобу — не доказано: причина зависаний оказалась состоянием сети, не формой ClientHello |
-| Ветка | `lx` |
-| Связанные | [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) — авто-`record_fragment` под `detour`, чей дефолт до 088 до REALITY не доходил; [083](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) — гибридный key share, из-за которого ClientHello вырос до двух TCP-сегментов; [089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089) — вторая половина ответа на ту же жалобу (`reality.key_share`); LxBox [#142](https://github.com/Leadaxe/LxBox/issues/142) (репортёр нашёл обход сам, по коду) |
+| Type | B (bug) — upstream: `RealityClientConfig.ClientHandshake` builds `utls.UClient` on the bare connection, bypassing the `tlsfragment` wrapper that the STD and uTLS clients get; `fragment` / `record_fragment` on REALITY nodes are written into the config and silently have no effect |
+| Status | D (done, device-verified) — released in `v1.14.1-lx.4`; field run by the LxBox #142 reporter 2026-09-18 (Android, mobile network, server-side pcap): with `record_fragment` the server receives a whole 131-byte TLS record + the start of the next one, with `fragment` — first segments of 133/164 bytes; the REALITY handshake passes in all modes. ⚠️ Whether fragmentation cures the original complaint is not proven: the cause of the hangs turned out to be the network state, not the shape of the ClientHello |
+| Branch | `lx` |
+| Related | [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) — auto-`record_fragment` under `detour`, whose default did not reach REALITY before 088; [083](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) — the hybrid key share, which grew the ClientHello to two TCP segments; [089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089) — the second half of the answer to the same complaint (`reality.key_share`); LxBox [#142](https://github.com/Leadaxe/LxBox/issues/142) (the reporter found the workaround himself, from the code) |
 
-**Touches:** `common/tls/utls_client.go` (helper `wrapClientConn`, `Client()` через него), `common/tls/reality_client.go` (`prepareClientHello` — обёртка перед `utls.UClient`; `ClientHandshake` = prepare + handshake), `common/tls/reality_client_lx_test.go` (стражи, общий файл с 089), реестр HOTFIXES, `SPECS/README.md`, [060 §3](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) (примечание), `docs-lx/lx-config.{ru.,}md` §9, `docs-lx/lx-changelog.md`.
+**Touches:** `common/tls/utls_client.go` (helper `wrapClientConn`, `Client()` goes through it), `common/tls/reality_client.go` (`prepareClientHello` — the wrapper before `utls.UClient`; `ClientHandshake` = prepare + handshake), `common/tls/reality_client_lx_test.go` (guard tests, a file shared with 089), the HOTFIXES register, `SPECS/README.md`, [060 §3](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) (a note), `docs-lx/lx-config.{ru.,}md` §9, `docs-lx/lx-changelog.md`.
 
 ## Why
 
-Три клиента в `common/tls` умеют оборачивать соединение в `tlsfragment` перед рукопожатием: STD (`std_client.go`), uTLS (`utls_client.go`) — и всё. REALITY-клиент собирает `utls.UConn` сам, чтобы подменить `SessionId` до отправки, и делает это на голом `conn`:
+Three clients in `common/tls` can wrap the connection in `tlsfragment` before the handshake: STD (`std_client.go`), uTLS (`utls_client.go`) — and that is all. The REALITY client builds `utls.UConn` itself, to replace `SessionId` before sending, and does so on the bare `conn`:
 
 ```go
-uConn := utls.UClient(conn, uConfig, e.uClient.id)   // reality_client.go, до 088
+uConn := utls.UClient(conn, uConfig, e.uClient.id)   // reality_client.go, before 088
 ```
 
-Поля `fragment` / `recordFragment` / `fragmentFallbackDelay` при этом лежат в `e.uClient` — заполнены из конфига и никем не прочитаны. Следствия:
+The fields `fragment` / `recordFragment` / `fragmentFallbackDelay` sit in `e.uClient` — filled from the config and read by nobody. The consequences:
 
-1. **Явные `"fragment": true` / `"record_fragment": true` на REALITY-узле не работают.** Конфиг принимается, ошибки нет, ClientHello уходит одной записью. Репортёр #142 проверил обе опции на живой сети и увидел в коде, почему они пусты.
-2. **Дефолт [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) до REALITY не доходил.** `applyDetourFragmentDefault` ставит `RecordFragment = true` до диспетчеризации по движкам (и в 060 записано «STD, uTLS и REALITY получают одинаковый дефолт»), но REALITY-путь флаг не применяет. То есть REALITY-узел за `detour` — самый частый случай «VLESS через плечо» — оставался с целым ClientHello, и порог «1488 проходит, 1502 исчезает» из 060 к нему применим в полный рост.
-3. **После [083](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) это стало заметнее.** Гибридный key share `X25519MLKEM768` добавляет 1216 байт: ClientHello `chrome` = 1720 байт, `firefox` = 1885, `safari` = 1533 (замер в тесте, без record-заголовка) — всегда два TCP-сегмента при MSS 1448. До 083 (и у апстрима сегодня) он был 594 байта и умещался в один.
+1. **An explicit `"fragment": true` / `"record_fragment": true` on a REALITY node does not work.** The config is accepted, there is no error, and the ClientHello goes out as one record. The #142 reporter tried both options on a live network and saw in the code why they are empty.
+2. **The [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) default did not reach REALITY.** `applyDetourFragmentDefault` sets `RecordFragment = true` before dispatching by engine (and 060 states "STD, uTLS and REALITY get the same default"), but the REALITY path does not apply the flag. So a REALITY node behind a `detour` — the most common "VLESS over a hop" case — kept a whole ClientHello, and the "1488 passes, 1502 vanishes" threshold from 060 applies to it in full.
+3. **After [083](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) this became more visible.** The hybrid key share `X25519MLKEM768` adds 1216 bytes: the `chrome` ClientHello = 1720 bytes, `firefox` = 1885, `safari` = 1533 (measured in a test, without the record header) — always two TCP segments at MSS 1448. Before 083 (and upstream today) it was 594 bytes and fit in one.
 
-`spoof` REALITY-путь не касается: он отвергается ещё в `newRealityClient` («spoof is unsupported in reality»), поэтому единственное, что теряется, — фрагментация.
+`spoof` does not touch the REALITY path: it is rejected earlier in `newRealityClient` ("spoof is unsupported in reality"), so the only thing lost is fragmentation.
 
-## Что делает фикс
+## What the fix does
 
-Одна точка вместо двух копий: `UTLSClientConfig.wrapClientConn(conn)` — обёртка `tlsfragment` по флагам плюс `applyTLSSpoof`. `UTLSClientConfig.Client()` вызывает её (поведение без изменений), `RealityClientConfig.prepareClientHello` вызывает её перед `utls.UClient`. Никаких новых опций: работают те, что уже в конфиге, и дефолт 060.
+One point instead of two copies: `UTLSClientConfig.wrapClientConn(conn)` — the `tlsfragment` wrapper by flags plus `applyTLSSpoof`. `UTLSClientConfig.Client()` calls it (behavior unchanged), `RealityClientConfig.prepareClientHello` calls it before `utls.UClient`. No new options: the ones already in the config work, plus the 060 default.
 
-Ради тестируемости `ClientHandshake` разделён: `prepareClientHello(conn)` собирает UConn, применяет политику key share ([089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089)) и запечатывает `SessionId` — ничего не отправляя; `ClientHandshake` = prepare + `HandshakeContext` + проверка `verified`. Логика рукопожатия и контракт `AuthKey` 083 не менялись.
+For testability `ClientHandshake` is split: `prepareClientHello(conn)` builds the UConn, applies the key share policy ([089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089)) and seals `SessionId` — sending nothing; `ClientHandshake` = prepare + `HandshakeContext` + the `verified` check. The handshake logic and the 083 `AuthKey` contract did not change.
 
-## Требования
+## Requirements
 
-- **R1.** При `fragment` или `record_fragment` REALITY-клиент пишет ClientHello через `tf.Conn`; без флагов — на голое соединение (лишней обёртки нет).
-- **R2.** Дефолт 060 (`DialedThroughDetour` → `record_fragment`) доходит до REALITY без отдельного кода: обёртка читает те же поля `uClient`, которые 060 уже заполняет.
-- **R3.** Стражи в `common/tls`: структурный (тип `UConn.NetConn()` по матрице флагов), проводной (первый пакет по `net.Pipe`: без флагов — ровно одна TLS-запись, с `record_fragment` — две и больше) и проводной для дефолта 060 (`NewClientWithOptions` с `DialedThroughDetour` и без флагов → REALITY-hello уходит несколькими записями; идея теста — Alex01d, [PR #23](https://github.com/Leadaxe/sing-box-lx/pull/23), пришедший с тем же фиксом за несколько часов до 088). Все должны падать, если мерж вернёт `utls.UClient(conn, …)` на голый conn.
-- **R4.** Существующие тесты `TestUTLSClient_Client_*` (гейт обёртки uTLS-клиента) зелёные — helper не изменил их поведение.
+- **R1.** With `fragment` or `record_fragment`, the REALITY client writes the ClientHello through `tf.Conn`; without flags — onto the bare connection (no extra wrapper).
+- **R2.** The 060 default (`DialedThroughDetour` → `record_fragment`) reaches REALITY without separate code: the wrapper reads the same `uClient` fields that 060 already fills.
+- **R3.** Guard tests in `common/tls`: structural (the type of `UConn.NetConn()` by the flag matrix), wire (the first packet over `net.Pipe`: without flags — exactly one TLS record, with `record_fragment` — two or more) and wire for the 060 default (`NewClientWithOptions` with `DialedThroughDetour` and no flags → the REALITY hello goes out in several records; the idea of the test is Alex01d's, [PR #23](https://github.com/Leadaxe/sing-box-lx/pull/23), which arrived with the same fix a few hours before 088). All of them must fail if a merge brings back `utls.UClient(conn, …)` on the bare conn.
+- **R4.** The existing `TestUTLSClient_Client_*` tests (the gate of the uTLS client wrapper) are green — the helper did not change their behavior.
 
-## Критерии приёмки
+## Acceptance criteria
 
-1. `go test -tags with_utls -ldflags "-checklinkname=0" ./common/tls/` зелёный, включая новые стражи. ✅ 2026-09-17
-2. Red-check: с убранным вызовом `wrapClientConn` в REALITY-пути оба стража 088 падают. ✅ (`TestLxRealityClientHelloGoesThroughFragmentConn` — три подтеста из четырёх, `TestLxRealityRecordFragmentSplitsFirstFlight`)
-3. `make -f Makefile.lx lx-build` полным `LX_TAGS`. ✅
-4. Полевой прогон на сети, где REALITY-хендшейк с гибридом теряется: `record_fragment` на узле — проходит или нет. ⏳ см. «Остаток»
+1. `go test -tags with_utls -ldflags "-checklinkname=0" ./common/tls/` is green, including the new guard tests. ✅ 2026-09-17
+2. Red check: with the `wrapClientConn` call removed from the REALITY path, both 088 guard tests fail. ✅ (`TestLxRealityClientHelloGoesThroughFragmentConn` — three subtests out of four, `TestLxRealityRecordFragmentSplitsFirstFlight`)
+3. `make -f Makefile.lx lx-build` with the full `LX_TAGS`. ✅
+4. A field run on a network where the REALITY handshake with the hybrid gets lost: `record_fragment` on the node — passes or not. ⏳ see "Remainder"
 
-## Реализация — 2026-09-17
+## Implementation — 2026-09-17
 
-Замер на `net.Pipe` (тест, `chrome`, SNI `www.example.com`):
+Measured on `net.Pipe` (a test, `chrome`, SNI `www.example.com`):
 
-| Режим | Первый Write на проводе | TLS-записей |
+| Mode | First Write on the wire | TLS records |
 |---|---|---|
-| без флагов | 1757 байт | 1 |
-| `record_fragment` | 1762 байт (+5 на второй заголовок) | 2 |
-| `fragment` | 1418 байт первым куском, остальное после паузы | packet-split, как у uTLS-клиента |
+| no flags | 1757 bytes | 1 |
+| `record_fragment` | 1762 bytes (+5 for the second header) | 2 |
+| `fragment` | 1418 bytes as the first piece, the rest after a pause | packet-split, as in the uTLS client |
 
-`tlsfragment` режет первую запись вокруг SNI (`IndexTLSServerName`), поэтому число записей = число меток SNI до публичного суффикса + 1; с одной меткой — две записи. Экстеншены Chrome перемешаны (`shuffle`), SNI может стоять в любом месте — парсер `tlsfragment` находит его по структуре, а не по смещению, поэтому перемешивание ему не мешает.
+`tlsfragment` cuts the first record around the SNI (`IndexTLSServerName`), so the number of records = the number of SNI labels before the public suffix + 1; with one label — two records. Chrome extensions are shuffled (`shuffle`) and the SNI can be anywhere — the `tlsfragment` parser finds it by structure, not by offset, so shuffling does not bother it.
 
-## Границы
+## Boundaries
 
-- Никаких новых ключей конфига. Что и когда фрагментировать — по-прежнему решают `fragment` / `record_fragment` и дефолт 060.
-- **Это не обещание обхода DPI.** Если middlebox не собирает сегменты и режет всё, чего не видит целиком, дробление сделает хуже; если он ищет группу или размер в первом сегменте — поможет. Различить может только прогон на конкретной сети (критерий 4). Для сети репортёра #142 ответ пока неизвестен: он тестировал опции, когда они ещё не действовали.
-- Серверная сторона REALITY не трогается.
+- No new config keys. What to fragment and when is still decided by `fragment` / `record_fragment` and the 060 default.
+- **This is not a promise of DPI bypass.** If a middlebox does not reassemble segments and cuts everything it cannot see whole, splitting will make things worse; if it looks for a group or a size in the first segment, it will help. Only a run on a specific network can tell (criterion 4). For the #142 reporter's network the answer is still unknown: he tested the options while they still had no effect.
+- The server side of REALITY is not touched.
 
-## Остаток
+## Remainder
 
-- Полевой прогон `record_fragment` на REALITY-узле в сети, где гибридный ClientHello теряется (репортёр #142, мобильный оператор). Сравнить с [089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089) `classical` на том же узле.
-- LxBox: TLS-настройки фрагментации у REALITY-узлов теперь действуют — если UI прятал их для REALITY как бесполезные, показать.
+- A field run of `record_fragment` on a REALITY node on a network where the hybrid ClientHello gets lost (the #142 reporter, a mobile operator). Compare with [089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089) `classical` on the same node.
+- LxBox: the TLS fragmentation settings of REALITY nodes now take effect — if the UI hid them for REALITY as useless, show them.
 
-## Условие снятия
+## Removal condition
 
-Апстрим проведёт `fragment` / `record_fragment` в `RealityClientConfig` сам (сейчас в `upstream/stable` обёртки там нет) — тогда наш helper и вызов в `prepareClientHello` снимаются в пользу апстримной формы. Проверять на каждом мерже: `utls.UClient(` в `reality_client.go` должен получать результат `wrapClientConn`, а не входной `conn`; страж `TestLxRealityClientHelloGoesThroughFragmentConn` падает в CI, если это не так.
+Upstream wires `fragment` / `record_fragment` into `RealityClientConfig` itself (today `upstream/stable` has no wrapper there) — then our helper and the call in `prepareClientHello` are dropped in favor of the upstream form. Check on every merge: `utls.UClient(` in `reality_client.go` must receive the result of `wrapClientConn`, not the input `conn`; the guard test `TestLxRealityClientHelloGoesThroughFragmentConn` fails in CI if it does not.

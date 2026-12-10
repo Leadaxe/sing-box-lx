@@ -1,6 +1,6 @@
 # SPEC: 150 — QUIC_DETOUR_OVERSIZE_DATAGRAM
 
-> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)** (auxiliary copy; this English file is primary — owner decision 2026-11-02).
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
 **Feature:** [009-MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) (origin and the main path); the hysteria2/tuic part is a held patch over upstream files and carries a row in the [004-HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) registry.
 

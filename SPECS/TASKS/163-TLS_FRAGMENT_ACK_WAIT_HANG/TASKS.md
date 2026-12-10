@@ -1,8 +1,10 @@
-# Задачи
+# Tasks
 
-- [x] Воспроизвести зависание тестом на darwin (красный до фикса).
-- [x] `Close` обрывает ожидание ACK до закрытия сокета.
-- [x] Бюджет 10 с на ожидание в первой записи.
-- [x] Тесты под `-race`, vet под linux/windows/darwin, сборка с `LX_TAGS`.
-- [x] Реестр FEATURE 004, Roadmap, changelog.
-- [ ] Стенд на Linux с фильтром, режущим пакеты с данными.
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
+
+- [x] Reproduce the hang with a test on darwin (red before the fix).
+- [x] `Close` breaks the ACK wait before closing the socket.
+- [x] A 10 s budget for the wait in the first write.
+- [x] Tests under `-race`, vet for linux/windows/darwin, a build with `LX_TAGS`.
+- [x] The FEATURE 004 register, Roadmap, changelog.
+- [ ] A Linux stand with a filter that cuts packets with data.

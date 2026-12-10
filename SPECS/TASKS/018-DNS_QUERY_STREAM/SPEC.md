@@ -1,118 +1,120 @@
-# SPEC 018 — DNS query stream (structured, live, via command-мультиплекс)
+# SPEC 018 — DNS query stream (structured, live, via the command multiplex)
 
-**Фича:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — наблюдаемость DNS через command-мультиплекс |
-| Статус | C (complete) — v2 (DNS-стрим в command-мультиплексе) реализован и отгружен |
-| Приоритет | Medium — профайлер LxBox: атрибуция DNS-запросов к приложению в реальном времени |
-| Файлы ядра | `common/dnstrack/*`, `dns/client.go`, `dns/client_log.go`, `daemon/started_service.proto`, `daemon/started_service_command_lx.go`, `experimental/libbox/*` |
-| История | [HISTORY.md](HISTORY.md) — v1 standalone-подписка → v2 мультиплекс; баг, отвергнутые пути |
-| Связанные | [[SPECS/TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION]] · [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] · [[SPECS/TASKS/016-CONNECTIONS_MAP_MUTEX]] · [[SPECS/TASKS/017-CONNECTION_DETOUR_CHAIN]] |
+| Type | F (feature) — DNS observability via the command multiplex |
+| Status | C (complete) — v2 (DNS stream in the command multiplex) implemented and shipped |
+| Priority | Medium — LxBox profiler: attribution of DNS queries to an app in real time |
+| Core files | `common/dnstrack/*`, `dns/client.go`, `dns/client_log.go`, `daemon/started_service.proto`, `daemon/started_service_command_lx.go`, `experimental/libbox/*` |
+| History | [HISTORY.md](HISTORY.md) — v1 standalone subscription → v2 multiplex; the bug, rejected paths |
+| Related | [[SPECS/TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION]] · [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] · [[SPECS/TASKS/016-CONNECTIONS_MAP_MUTEX]] · [[SPECS/TASKS/017-CONNECTION_DETOUR_CHAIN]] |
 
 ---
 
-## Что это
+## What it is
 
-Структурный live-поток DNS-резолвов с атрибуцией к процессу, симметричный
-connections-стриму. Каждый резолв (успех и провал) даёт событие с доменом, qtype, rcode,
-ttl, источником (cache/сеть), процессом-владельцем, DNS-сервером и, опционально,
-CNAME-цепочкой. Заменяет текстовый парсинг core-лога, где атрибуции к приложению нет.
+A structured live stream of DNS resolutions with attribution to a process, symmetric to the
+connections stream. Every resolution (success and failure) produces an event with the domain, qtype, rcode,
+ttl, source (cache/network), owner process, DNS server and, optionally, the
+CNAME chain. It replaces text parsing of the core log, which has no attribution to the app.
 
-**Транспорт: DNS — обычный член command-мультиплекса, устроен идентично
-`CommandConnections`.** Клиент подписывается через `addCommand(CommandDNS)`; стрим живёт на
-общем `c.ctx` `CommandClient` и авто-восстанавливается вместе со всеми стримами профайлера
-при реконнекте (`Connect()` перезапускает `dispatchCommands` по `options.commands`).
-Поднимается и опускается вместе с профайлер-клиентом — не отдельная сущность, не вечная
-горутина, независимого `Close()` нет (on-demand управляется на стороне клиента через
-refcount профайлера).
+**Transport: DNS is an ordinary member of the command multiplex, built identically to
+`CommandConnections`.** The client subscribes via `addCommand(CommandDNS)`; the stream lives on the
+shared `c.ctx` of `CommandClient` and is restored automatically together with all profiler streams
+on reconnect (`Connect()` restarts `dispatchCommands` over `options.commands`).
+It goes up and down together with the profiler client — it is not a separate entity, not an eternal
+goroutine, there is no independent `Close()` (on-demand control is on the client side
+via the profiler's refcount).
 
-## Архитектура
+## Architecture
 
-Два независимых слоя: **источник событий в ядре** (эмиссия) и **транспорт наружу**
-(мультиплекс). Границу держать чётко — источник не знает про транспорт.
+Two independent layers: the **event source in the core** (emission) and the **transport outward**
+(the multiplex). Keep the boundary clear — the source does not know about the transport.
 
-### Слой 1 — источник событий (`common/dnstrack`)
+### Layer 1 — event source (`common/dnstrack`)
 
 ```
 common/dnstrack/manager.go:
-  Manager{ eventSubscriber *observable.Subscriber[QueryEvent] }   // зеркало trafficcontrol
+  Manager{ eventSubscriber *observable.Subscriber[QueryEvent] }   // mirror of trafficcontrol
   NewManager() → Subscriber(256) + Observer(64)
   SubscribeEvents() / UnSubscribeEvents() / Emit(QueryEvent)
-  HasSubscribers() bool                                            // atomic счётчик подписок
+  HasSubscribers() bool                                            // atomic subscription counter
 
-box.go:  service.MustRegisterPtr(ctx, dnstrack.NewManager())       // читается PtrFromContext
+box.go:  service.MustRegisterPtr(ctx, dnstrack.NewManager())       // read via PtrFromContext
 
 dns/client_log.go:  emitQueryEvent / emitFailedQuery
   manager := service.PtrFromContext[dnstrack.Manager](ctx)
-  if manager == nil || !manager.HasSubscribers() { return }        // гейт ПЕРЕД построением
+  if manager == nil || !manager.HasSubscribers() { return }        // gate BEFORE building
   manager.Emit(QueryEvent{ domain, qtype, rcode, ttl, source, processInfo, answers, … })
 ```
 
-**`HasSubscribers`-гейт обязателен.** Без открытого профайлера DNS-горячий путь не строит
-ни событие, ни `answers`, ни теги — нулевая стоимость в обычном режиме. Гейт стоит в обеих
-эмит-функциях (успех и провал) — они за ОДНИМ условием, поэтому «нет подписчика» глушит и
-успех, и провал согласованно.
+**The `HasSubscribers` gate is mandatory.** Without an open profiler, the DNS hot path builds
+no event, no `answers`, no tags — zero cost in the normal mode. The gate sits in both
+emit functions (success and failure) — they are behind ONE condition, so "no subscriber" silences both
+success and failure consistently.
 
-**Эмит-точки** (`dns/client.go` `Exchange`): успех — из `log*Response` (`client_log.go`),
-провал — из `emitFailedQuery` перед `return nil, err` (timeout/loopback/rejected-cached/
-SERVFAIL). ProcessInfo берётся из `adapter.ContextFrom(ctx).ProcessInfo`.
+**Emit points** (`dns/client.go` `Exchange`): success — from `log*Response` (`client_log.go`),
+failure — from `emitFailedQuery` before `return nil, err` (timeout/loopback/rejected-cached/
+SERVFAIL). ProcessInfo is taken from `adapter.ContextFrom(ctx).ProcessInfo`.
 
-> **ProcessInfo на fast-path.** Hijack-нутый DNS (большинство UDP DNS на VPN) уходит в
-> `hijackDNSStream`/`hijackDNSPacket` (`route/dns.go`) ДО `matchRule`, где заполняется
-> `metadata.ProcessInfo`. Поэтому `r.searchProcessInfo(ctx, &metadata)` ОБЯЗАН вызываться
-> ПЕРЕД обоими fast-path hijack-вызовами (идемпотентен, кэширован по `{network,source,
-> destination}`), иначе событие доходит до эмита с `ProcessInfo==nil`.
+> **ProcessInfo on the fast path.** Hijacked DNS (most UDP DNS on a VPN) goes to
+> `hijackDNSStream`/`hijackDNSPacket` (`route/dns.go`) BEFORE `matchRule`, where
+> `metadata.ProcessInfo` is filled in. So `r.searchProcessInfo(ctx, &metadata)` MUST be called
+> BEFORE both fast-path hijack calls (idempotent, cached by `{network,source,
+> destination}`), otherwise the event reaches the emit with `ProcessInfo==nil`.
 
-### Слой 2 — транспорт (command-мультиплекс)
+### Layer 2 — transport (command multiplex)
 
-Серверный gRPC-стрим и proto — те же, что у любого `Subscribe*`. Клиент вызывает их из
-мультиплекса, а не отдельным методом.
+The server gRPC stream and proto are the same as for any `Subscribe*`. The client calls them from
+the multiplex, not through a separate method.
 
 ```
 proto (daemon/started_service.proto):
   rpc SubscribeDNSQueries(SubscribeDNSQueriesRequest) returns (stream DnsQueryEvent) {}
 
-server (daemon/started_service_command_lx.go, за with_lx_command):
+server (daemon/started_service_command_lx.go, behind with_lx_command):
   SubscribeDNSQueries: manager := PtrFromContext[dnstrack.Manager]; SubscribeEvents;
     defer UnSubscribeEvents; select-loop { event → server.Send }
 
 libbox client (experimental/libbox/):
-  command.go:            CommandDNS  (следующая в iota, как CommandConnections)
-  command_client.go:     case CommandDNS: go c.handleDNSStream()   // в общем ряду dispatchCommands
-                         CommandClientOptions.DNSIncludeAnswers     // поле, как StatusInterval
-                         CommandClientHandler.WriteDNSQuery(*DnsQuery)   // рядом с WriteConnectionEvents
-  handleDNSStream():     калька handleConnectionsStream — client.SubscribeDNSQueries(c.ctx, req),
+  command.go:            CommandDNS  (next in iota, like CommandConnections)
+  command_client.go:     case CommandDNS: go c.handleDNSStream()   // in the shared row of dispatchCommands
+                         CommandClientOptions.DNSIncludeAnswers     // a field, like StatusInterval
+                         CommandClientHandler.WriteDNSQuery(*DnsQuery)   // next to WriteConnectionEvents
+  handleDNSStream():     a copy of handleConnectionsStream — client.SubscribeDNSQueries(c.ctx, req),
                          for { Recv → WriteDNSQuery | err → Disconnected }
 
 LxBox (BoxCommandClient.kt):
   connectProfilerClient(): options.addCommand(CommandDNS); options.setDNSIncludeAnswers(true)
-  ProfilerHandler.writeDNSQuery(query): маппинг → dnsQueriesEmitter (как writeConnectionEvents)
+  ProfilerHandler.writeDNSQuery(query): mapping → dnsQueriesEmitter (like writeConnectionEvents)
 ```
 
-**Отличий от connections — ноль.** DNS-стрим устроен на всех уровнях так же:
-константа в общем iota, `case` в общем switch, метод в общем handler-интерфейсе, поле опций
-как `StatusInterval`. Реконнект бесплатный (общий `c.ctx` + `dispatchCommands`); отдельного
-`OnError`-пути нет — обрыв идёт через `Disconnected()`.
+**Differences from connections — zero.** The DNS stream is built the same way at all levels:
+a constant in the shared iota, a `case` in the shared switch, a method in the shared handler interface, an options field
+like `StatusInterval`. Reconnect is free (shared `c.ctx` + `dispatchCommands`); there is no separate
+`OnError` path — a drop goes through `Disconnected()`.
 
-## Контракт события
+## Event contract
 
 **`dnstrack.QueryEvent` (Go):**
 ```go
 type QueryEvent struct {
     Domain        string
     QueryType     uint16
-    Rcode         int32                     // dns.Rcode; -1 когда ответа нет (timeout)
+    Rcode         int32                     // dns.Rcode; -1 when there is no response (timeout)
     TTL           uint32
     Source        Source                    // exchanged/cached/optimistic/refreshed/rejected/failed
-    Failed        bool                      // true на timeout/loopback/rejected-cached/SERVFAIL-reject
-    Error         string                    // "timeout"/"loopback"/"rejected"/…; "" на успехе
+    Failed        bool                      // true on timeout/loopback/rejected-cached/SERVFAIL-reject
+    Error         string                    // "timeout"/"loopback"/"rejected"/…; "" on success
     ProcessInfo   *adapter.ConnectionOwner
-    Answers       []Answer                  // ВЕСЬ response.Answer; nil если includeAnswers=false
+    Answers       []Answer                  // the WHOLE response.Answer; nil if includeAnswers=false
     DNSServer     string                    // transport.Tag()
     DNSServerType string                    // transport.Type(): udp/tls/https/quic
-    Outbound      []string                  // detour-тег DNS-сервера; пусто на cached/optimistic
+    Outbound      []string                  // detour tag of the DNS server; empty on cached/optimistic
 }
 type Answer struct { Name string; Type uint16; RData string; TTL uint32 }
 ```
@@ -125,57 +127,57 @@ message DnsQueryEvent {
   string domain = 1; uint32 queryType = 2; int32 rcode = 3; uint32 ttl = 4;
   string source = 5; ProcessInfo processInfo = 6;
   bool failed = 7; string error = 8;
-  repeated DnsAnswer answers = 9;               // только при includeAnswers
+  repeated DnsAnswer answers = 9;               // only with includeAnswers
   string dnsServer = 10; string dnsServerType = 11; repeated string outbound = 12;
 }
 message DnsAnswer { string name = 1; uint32 type = 2; string rdata = 3; uint32 ttl = 4; }
 ```
 
-**Семантика полей:**
+**Field semantics:**
 
-- **`Rcode = -1` при `response == nil`** (timeout): sentinel «нет ответа», отличается от
-  `0`=NOERROR. proto `int32` (signed varint) — `-1` на проводе физически ≠ `65535`. Клиент
-  маппит `rcode == -1` → «нет ответа» ДО `.toUInt()`, иначе `-1` станет `4294967295`.
-- **`Source` + `Failed`.** `SourceFailed="failed"` на всех провальных путях (плюс
-  `Failed=true`). Успех — `exchanged`/`cached`/`optimistic`/`refreshed` (кэш vs сеть —
-  сигнал эффективности DNS).
-- **`Answers[]` — ВЕСЬ `response.Answer` в исходном порядке** (CNAME-hops И финальные
-  A/AAAA, НЕ отфильтрованные до IP). Профайлеру для `cnameChain` нужны промежуточные CNAME.
-  Едет только при `includeAnswers=true` (переменный размер — иначе пустой трафик).
-- **`DNSServer`/`DNSServerType`** = `transport.Tag()`/`Type()`, доступны на всех путях
-  (успех+провал). **`Outbound`** = detour-тег транспорта (`OutboundTag()` из
-  `DialerOptions.Detour`); ядро кладёт статический тег, СЕРВЕР разворачивает селектор в
-  активный узел через `Now()` при отдаче (как `Connection.Detour` SPEC 017). Пусто на
-  `cached`/`optimistic` (запрос не уходил).
+- **`Rcode = -1` when `response == nil`** (timeout): the sentinel "no response", distinct from
+  `0`=NOERROR. proto `int32` (signed varint) — `-1` on the wire is physically ≠ `65535`. The client
+  maps `rcode == -1` → "no response" BEFORE `.toUInt()`, otherwise `-1` becomes `4294967295`.
+- **`Source` + `Failed`.** `SourceFailed="failed"` on all failure paths (plus
+  `Failed=true`). Success — `exchanged`/`cached`/`optimistic`/`refreshed` (cache vs network is
+  a signal of DNS efficiency).
+- **`Answers[]` — the WHOLE `response.Answer` in the original order** (CNAME hops AND the final
+  A/AAAA, NOT filtered down to IPs). The profiler needs the intermediate CNAMEs for `cnameChain`.
+  Sent only with `includeAnswers=true` (variable size — otherwise empty traffic).
+- **`DNSServer`/`DNSServerType`** = `transport.Tag()`/`Type()`, available on all paths
+  (success+failure). **`Outbound`** = the detour tag of the transport (`OutboundTag()` from
+  `DialerOptions.Detour`); the core puts in a static tag, the SERVER unfolds the selector into the
+  active node via `Now()` when serving (like `Connection.Detour` in SPEC 017). Empty on
+  `cached`/`optimistic` (no query was sent).
 
-## Изоляция и merge-зона
+## Isolation and merge zone
 
-- **Ядро / сервер / proto — за `with_lx_command`**, как SPEC 014/015. `common/dnstrack` —
-  новый пакет. `.pb.go` — регенерируемый артефакт (см. §3.3 CONSTITUTION).
-- **Апстрим-контакт (3 точки, осознанная цена за однообразность)** — все в
-  `experimental/libbox/`, помечены `// lx:begin dns` / `// lx:end dns`:
-  1. `command.go` — `CommandDNS` следующей в iota-блоке;
+- **Core / server / proto — behind `with_lx_command`**, like SPEC 014/015. `common/dnstrack` is
+  a new package. `.pb.go` is a regenerated artifact (see §3.3 CONSTITUTION).
+- **Upstream contact (3 points, a deliberate price for uniformity)** — all in
+  `experimental/libbox/`, marked `// lx:begin dns` / `// lx:end dns`:
+  1. `command.go` — `CommandDNS` next in the iota block;
   2. `command_client.go` `dispatchCommands` — `case CommandDNS: go c.handleDNSStream()`;
-  3. `command_client.go` `CommandClientHandler` — метод `WriteDNSQuery(*DnsQuery)`;
-  плюс поле `DNSIncludeAnswers` в `CommandClientOptions` (холодная зона).
-- `handleDNSStream`, `DnsQuery`/`DnsAnswer`, `dnsQueryFromGRPC` — в lx-owned
-  `command_client_command_lx.go` (0 merge-риска).
-- Merge-конфликт при ре-графе — только когда апстрим сам добавляет команду (редко);
-  резолвится тривиально (наши строки съезжают ниже апстримовских, разные hunks).
+  3. `command_client.go` `CommandClientHandler` — the method `WriteDNSQuery(*DnsQuery)`;
+  plus the field `DNSIncludeAnswers` in `CommandClientOptions` (cold zone).
+- `handleDNSStream`, `DnsQuery`/`DnsAnswer`, `dnsQueryFromGRPC` — in the lx-owned
+  `command_client_command_lx.go` (0 merge risk).
+- A merge conflict on re-graft — only when upstream itself adds a command (rare);
+  it resolves trivially (our lines shift below the upstream ones, different hunks).
 
-## Критерии готовности
+## Acceptance criteria
 
-- Каждый резолв (успех: exchanged/cached/optimistic/refreshed; провал: timeout/SERVFAIL/
-  rejected/loopback) эмитит событие с `domain` + `processInfo`; провалы — `failed=true`
-  и/или ненулевой rcode + error.
-- `qtype/rcode/ttl/source/dnsServer` заполнены; `answers[]` за флагом `includeAnswers`.
-- ProcessInfo непуст на cached/optimistic путях, не только exchanged (тест cache-hit
-  отдельно — покрывает fast-path searchProcessInfo-фикс).
-- DNS-стрим — член мультиплекса: `addCommand(CommandDNS)` поднимает его вместе с
-  connections; при обрыве/фоне/Doze авто-восстанавливается через `Connect()` БЕЗ отдельного
-  reconnect-кода на клиенте; гаснет вместе с профайлер-клиентом.
-- Старое ядро без `with_lx_command` → `codes.Unimplemented`; proto additive; `go build ./...`
-  зелёная; `gofmt -l` чист на lx-файлах.
-- **Device-verify:** §180-поток оживает после ухода в фон и возврата, БЕЗ Kotlin
-  reconnect-хука (доказывает, что мультиплекс-реконнект переподнял DNS); события идут с
-  атрибуцией (`processInfo`, `answers[]` CNAME, `outbound`, `rcode`).
+- Every resolution (success: exchanged/cached/optimistic/refreshed; failure: timeout/SERVFAIL/
+  rejected/loopback) emits an event with `domain` + `processInfo`; failures carry `failed=true`
+  and/or a non-zero rcode + error.
+- `qtype/rcode/ttl/source/dnsServer` are filled in; `answers[]` behind the `includeAnswers` flag.
+- ProcessInfo is non-empty on the cached/optimistic paths, not only exchanged (a cache-hit
+  test separately — it covers the fast-path searchProcessInfo fix).
+- The DNS stream is a member of the multiplex: `addCommand(CommandDNS)` brings it up together with
+  connections; on a drop/background/Doze it is restored automatically via `Connect()` WITHOUT separate
+  reconnect code on the client; it goes down together with the profiler client.
+- An old core without `with_lx_command` → `codes.Unimplemented`; proto additive; `go build ./...`
+  is green; `gofmt -l` is clean on lx files.
+- **Device-verify:** the §180 stream comes alive after going to the background and back, WITHOUT a Kotlin
+  reconnect hook (proves that the multiplex reconnect brought DNS back up); events arrive with
+  attribution (`processInfo`, `answers[]` CNAME, `outbound`, `rcode`).

@@ -152,9 +152,9 @@ in the delta: new files → `// lx:` edits → `go.mod`/submodules → tag wirin
 
 - Issues, discussions and replies: Russian or English, whichever suits the author.
 - Code, comments, commits: English, in upstream sing-box style.
-- The fork's specs and documentation: Russian. Features for an outside audience (example:
-  TrustTunnel) are written in English with a Russian `.ru.md` copy next to them; both are
-  edited together.
+- The fork's specs (`SPECS/`) and documentation (`docs-lx/`): English, with a Russian `.ru.md`
+  copy next to each file; both are edited together. Task logs (`HISTORY.md`) and implementation
+  reports (`IMPLEMENTATION_REPORT.md`) are in Russian, one file without a copy.
 - How to write texts: the [L×Box editorial policy](https://github.com/Leadaxe/LxBox/blob/main/docs/EDITORIAL_POLICY.ru.md) (in Russian), shared by the app and the core.
 
 ## 7. What will not happen here

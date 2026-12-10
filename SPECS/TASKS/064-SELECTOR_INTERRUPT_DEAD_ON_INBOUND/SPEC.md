@@ -1,38 +1,40 @@
 # SPEC: 064 — SELECTOR_INTERRUPT_DEAD_ON_INBOUND
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — апстримный дефект, ровесник самой фичи interrupt (c320be75a, 2023-09-15, v1.10.0) |
-| Статус | D (done), **патч снят**: точка вызова в `selector.go` ушла с синком v1.14.4 (апстрим `03335338a` — группы разворачивает роутер и крепит соединение через `AttachConnection`), обёртка `SingPacketConn` удалена 2026-11-12. Ниже — разбор дефекта и решения, действовавшего до синка. История: v1 field-verified на `rc.7` (2026-08-13), затем вытеснен v2 (обёртка входящего, покрывает и вложенные группы); v2 отдельно не гонялся; в поле с `v1.14.0-lx.25-rc.7` без жалоб, закрыта владельцем 2026-09-24. ⚠️ v2 дала вложенным selector'ам второй порядок захвата замков `interrupt.Group` → ABBA-дедлок при переключении внутренней группы (issue #20, с `lx.25`); закрыт в примитиве — [084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) |
+| Type | B (bug) — an upstream defect, as old as the interrupt feature itself (c320be75a, 2023-09-15, v1.10.0) |
+| Status | D (done), **the patch is removed**: the call site in `selector.go` went away with the v1.14.4 sync (upstream `03335338a` — the router unfolds groups and attaches the connection through `AttachConnection`), the `SingPacketConn` wrapper was deleted 2026-11-12. Below is the analysis of the defect and of the solution that was in effect before the sync. History: v1 was field-verified on `rc.7` (2026-08-13), then superseded by v2 (a wrapper of the inbound, covers nested groups too); v2 was not run separately; in the field since `v1.14.0-lx.25-rc.7` without complaints, closed by the owner 2026-09-24. ⚠️ v2 gave nested selectors a second lock-acquisition order of `interrupt.Group` → an ABBA deadlock when switching an inner group (issue #20, since `lx.25`); closed in the primitive — [084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) |
 
-`interrupt_exist_connections` у `selector` не работает для пользовательского трафика. Переключение узла внутри группы не разрывает активные соединения — они продолжают жить на старом узле до собственного таймаута. Помогает только полный перезапуск ядра.
+`interrupt_exist_connections` of `selector` does not work for user traffic. Switching the node inside a group does not break the active connections — they keep living on the old node until their own timeout. Only a full restart of the core helps.
 
-Scope: **client + core**, все платформы. Build-tag: нет (базовый код групп).
+Scope: **client + core**, all platforms. Build tag: none (the base code of groups).
 
 ---
 
-## 1. Проблема
+## 1. Problem
 
-Жалоба (2026-08-13, десктопный лаунчер и LxBox): при смене узла внутри группы трафик продолжает идти через прежний узел. Чтобы переключение вступило в силу, приходится делать Stop/Start.
+The complaint (2026-08-13, the desktop launcher and LxBox): when the node is changed inside a group, traffic keeps going through the previous node. To make the switch take effect, one has to do Stop/Start.
 
-Опция `interrupt_exist_connections: true` при этом выставлена — и в шаблоне, и в доехавшем до ядра конфиге. То есть настройка была корректной, а поведения не давала.
+The option `interrupt_exist_connections: true` is set — both in the template and in the config that reached the core. So the setting was correct, but gave no behavior.
 
-### 1.1 Что должна делать опция
+### 1.1 What the option should do
 
-`Selector.SelectOutbound` при смене узла вызывает разрыв накопленных соединений группы:
+`Selector.SelectOutbound` on a node change calls the break of the group's accumulated connections:
 
 ```go
 // protocol/group/selector.go:142
 s.interruptGroup.Interrupt(s.interruptExternalConnections)
 ```
 
-`interrupt.Group` закрывает то, что лежит в его списке `connections` (`common/interrupt/group.go:39`). Флаг `interruptExternalConnections` решает лишь, трогать ли соединения, помеченные external — то есть пользовательские. При `true` должны рваться все.
+`interrupt.Group` closes what lies in its `connections` list (`common/interrupt/group.go:39`). The flag `interruptExternalConnections` only decides whether to touch connections marked external — that is, user ones. With `true` all of them must be broken.
 
-### 1.2 Корень: список, по которому идёт разрыв, всегда пуст
+### 1.2 Root cause: the list that the break goes through is always empty
 
-Пополняется список ровно в двух местах — и оба находятся в методах селектора как **диалера**:
+The list is filled in exactly two places — and both are in the selector's methods as a **dialer**:
 
 ```go
 // selector.go:154 (DialContext)
@@ -41,9 +43,9 @@ return s.interruptGroup.NewConn(conn, interrupt.IsExternalConnectionFromContext(
 return s.interruptGroup.NewPacketConn(conn, interrupt.IsExternalConnectionFromContext(ctx)), nil
 ```
 
-Других точек регистрации в кодовой базе нет (проверено grep по всему продакшн-коду: пакет `interrupt` не используется ни в `route/`, ни в `adapter/`, ни в `common/dialer/`).
+There are no other registration points in the code base (checked by grep over all production code: the `interrupt` package is not used in `route/`, `adapter/` or `common/dialer/`).
 
-Но трафик из inbound до `Selector.DialContext` не доходит. Роутер, выбрав аутбаунд, предпочитает интерфейс `ConnectionHandler`, если тот реализован:
+But traffic from an inbound does not reach `Selector.DialContext`. Having chosen an outbound, the router prefers the `ConnectionHandler` interface if it is implemented:
 
 ```go
 // route/route.go:175
@@ -54,7 +56,7 @@ if outboundHandler, isHandler := selectedOutbound.(adapter.ConnectionHandler); i
 }
 ```
 
-`*Selector` его реализует (`selector.go:28`), поэтому для селектора **всегда** берётся первая ветка → `Selector.NewConnection`. А там соединение передаётся дальше мимо самого селектора:
+`*Selector` implements it (`selector.go:28`), so for a selector the first branch is **always** taken → `Selector.NewConnection`. And there the connection is passed on bypassing the selector itself:
 
 ```go
 // selector.go:165-173
@@ -62,14 +64,14 @@ func (s *Selector) NewConnection(ctx context.Context, conn net.Conn, metadata ad
 	ctx = interrupt.ContextWithIsExternalConnection(ctx)
 	selected := s.selected.Load()
 	if outboundHandler, isHandler := selected.(adapter.ConnectionHandler); isHandler {
-		outboundHandler.NewConnection(ctx, conn, metadata, onClose)   // ветка A
+		outboundHandler.NewConnection(ctx, conn, metadata, onClose)   // branch A
 	} else {
-		s.connection.NewConnection(ctx, selected, conn, metadata, onClose)  // ветка B ← корень
+		s.connection.NewConnection(ctx, selected, conn, metadata, onClose)  // branch B ← the root
 	}
 }
 ```
 
-В ветке B первым аргументом-диалером уходит **`selected`**, а не `s`. `ConnectionManager` дёргает диал именно у переданного:
+In branch B the first argument, the dialer, is **`selected`**, not `s`. `ConnectionManager` calls dial on exactly the one passed:
 
 ```go
 // route/conn.go:95, 105
@@ -78,58 +80,58 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 	remoteConn, err = this.DialContext(ctx, N.NetworkTCP, metadata.Destination)
 ```
 
-`this == selected` → вызывается `DialContext` конечного узла, **минуя `Selector.DialContext`**. Сокет создан, но в `interruptGroup` селектора не попал.
+`this == selected` → `DialContext` of the final node is called, **bypassing `Selector.DialContext`**. The socket is created, but did not get into the selector's `interruptGroup`.
 
-Итог цепочки: список пуст → `Interrupt` обходит пустоту → ни одно соединение не рвётся. Опция мертва.
+The result of the chain: the list is empty → `Interrupt` walks over emptiness → not a single connection is broken. The option is dead.
 
-Симметрично для UDP: `route.go:309` → `Selector.NewPacketConnection` (`selector.go:181`) с той же передачей `selected`.
+Symmetrically for UDP: `route.go:309` → `Selector.NewPacketConnection` (`selector.go:181`) with the same passing of `selected`.
 
-### 1.3 Почему у `urltest` тот же механизм работает
+### 1.3 Why the same mechanism works in `urltest`
 
-Различие — одно слово. `URLTest.NewConnection` передаёт **себя**:
+The difference is one word. `URLTest.NewConnection` passes **itself**:
 
 ```go
 // protocol/group/urltest.go:320-323
 func (s *URLTest) NewConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
 	ctx = interrupt.ContextWithIsExternalConnection(ctx)
-	s.connection.NewConnection(ctx, s, conn, metadata, onClose)   // ← s, не selected
+	s.connection.NewConnection(ctx, s, conn, metadata, onClose)   // ← s, not selected
 }
 ```
 
-`this == s` → `URLTest.DialContext` → регистрация на `urltest.go:277` состоялась. Поэтому авто-переключение узла в urltest соединения рвёт, а ручное переключение в selector — нет.
+`this == s` → `URLTest.DialContext` → the registration at `urltest.go:277` took place. That is why an automatic node switch in urltest breaks connections, while a manual switch in a selector does not.
 
-Это же объясняет, почему дефект жил незамеченным: у групп с автовыбором наблюдаемое поведение корректное.
+This also explains why the defect lived unnoticed: for groups with automatic selection the observable behavior is correct.
 
-### 1.4 Почему это не заметили раньше
+### 1.4 Why it was not noticed earlier
 
-Опция появилась в `c320be75a` (2023-09-15, вошла в v1.10.0) и уже в том коммите содержала обход:
+The option appeared in `c320be75a` (2023-09-15, included in v1.10.0) and already in that commit contained the bypass:
 
 ```go
 +	ctx = interrupt.ContextWithIsExternalConnection(ctx)
  	return s.selected.NewConnection(ctx, conn, metadata)
 ```
 
-То есть регистрации в `interruptGroup` для inbound-пути не было **никогда**. Дефект присутствует и в актуальном `upstream/stable` — проверено сверкой (`git show upstream/stable:protocol/group/selector.go`), форк здесь от апстрима не отклонялся.
+That is, registration in `interruptGroup` for the inbound path **never existed**. The defect is present in the current `upstream/stable` too — checked by comparison (`git show upstream/stable:protocol/group/selector.go`), the fork did not deviate from upstream here.
 
-Маскирующие факторы:
-- без разрыва соединения всё равно постепенно переезжают (keep-alive истекает, приложение переподключается) — разница заметна только при внимательном наблюдении;
-- у `urltest` поведение корректное, а это самый ходовой тип группы;
-- клиенты компенсировали на своём уровне: LxBox реализовал разрыв через трекер соединений (`CloseConnection` → `connTracker.Close`, `common/trafficcontrol/tracker.go:180`), и симптом у пользователей был скрыт.
+Masking factors:
+- without a break the connections still gradually move over (keep-alive expires, the application reconnects) — the difference is noticeable only under close observation;
+- `urltest` behaves correctly, and it is the most common group type;
+- clients compensated at their own level: LxBox implemented the break through the connection tracker (`CloseConnection` → `connTracker.Close`, `common/trafficcontrol/tracker.go:180`), and the symptom was hidden from users.
 
-### 1.5 Что причиной **не** является
+### 1.5 What is **not** the cause
 
-Проверено и отброшено — зафиксировано, чтобы версии не возвращались:
+Checked and rejected — recorded so that the hypotheses do not return:
 
-- **Не отсутствие флага в конфиге.** `interrupt_exist_connections: true` присутствовал во всех группах, включая пришедшие из подписки.
-- **Не семантика `isExternal`.** Гипотеза «external-соединения не рвутся при `false`» верна по коду (`group.go:44`), но к делу не относится: список пуст при любом значении флага.
-- **Не трекер соединений.** Профайлер LxBox видит полную цепочку узлов, но берёт её из `trafficcontrol.Manager` — независимого списка, наполняемого роутером **до** передачи в аутбаунд (`route.go:172`). `Chain` там не записывается при проходе, а **вычисляется** обходом групп по `Now()` (`tracker.go:106-121`). Наличие узлов в профайлере не говорит ничего о содержимом `interruptGroup`.
-- **Не вложенность групп.** Воспроизводится на прямом селекторе над обычными узлами.
+- **Not a missing flag in the config.** `interrupt_exist_connections: true` was present in all groups, including those that came from a subscription.
+- **Not the semantics of `isExternal`.** The hypothesis "external connections are not broken with `false`" is right by the code (`group.go:44`), but is beside the point: the list is empty with any flag value.
+- **Not the connection tracker.** The LxBox profiler sees the full chain of nodes, but takes it from `trafficcontrol.Manager` — an independent list filled by the router **before** handing over to the outbound (`route.go:172`). `Chain` is not recorded there on the way through, it is **computed** by walking the groups by `Now()` (`tracker.go:106-121`). The presence of nodes in the profiler says nothing about the content of `interruptGroup`.
+- **Not group nesting.** It reproduces on a direct selector over ordinary nodes.
 
 ---
 
-## 2. Решение (v2 — обёртка входящего соединения)
+## 2. Solution (v2 — a wrapper of the inbound connection)
 
-Регистрировать в `interruptGroup` не исходящий сокет, а **входящее** соединение — до развилки веток:
+Register in `interruptGroup` not the outbound socket but the **inbound** connection — before the fork of the branches:
 
 ```go
 // Selector.NewConnection / NewPacketConnection
@@ -137,52 +139,52 @@ conn = s.interruptGroup.NewConn(conn, true)              // TCP
 conn = s.interruptGroup.NewSingPacketConn(conn, true)    // UDP (N.PacketConn)
 ```
 
-Разрыв входящей стороны валит копирующий цикл `ConnectionManager`, тот закрывает исходящий сокет — соединение умирает целиком. `isExternal=true` честен: входящий трафик — пользовательский по определению, при `interrupt_exist_connections: false` он переживает переключение, как задумано семантикой опции.
+Breaking the inbound side brings down the copy loop of `ConnectionManager`, which closes the outbound socket — the connection dies entirely. `isExternal=true` is accurate: inbound traffic is a user one by definition, with `interrupt_exist_connections: false` it survives the switch, as the semantics of the option intend.
 
-Для UDP-пути в `common/interrupt` была портирована обёртка `SingPacketConn` над `N.PacketConn` (штатный `NewPacketConn` принимает только `net.PacketConn`).
+For the UDP path a `SingPacketConn` wrapper over `N.PacketConn` was ported into `common/interrupt` (the standard `NewPacketConn` accepts only `net.PacketConn`).
 
-**Снято.** Апстрим закрыл дефект сам: `03335338a` (в `stable` с v1.14.4, в линии 1.15 — `6231b40d7`) убрал `Selector.NewConnection` и `NewPacketConnection`, группы разворачивает роутер и крепит входящее соединение к каждой группе цепочки через `AttachConnection`. Наша вставка в `selector.go` ушла с этим синком, файл `common/interrupt/sing_packet_conn_lx.go` удалён 2026-11-12 в обеих линиях. Стражи остаются: `protocol/group/interrupt_selector_lx_test.go` (разрыв живого сокета при `SelectOutbound`) и тесты [084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md).
+**Removed.** Upstream closed the defect itself: `03335338a` (in `stable` since v1.14.4, in the 1.15 line `6231b40d7`) removed `Selector.NewConnection` and `NewPacketConnection`, the router unfolds groups and attaches the inbound connection to each group of the chain through `AttachConnection`. Our insertion in `selector.go` went away with this sync, the file `common/interrupt/sing_packet_conn_lx.go` was deleted 2026-11-12 in both lines. The guards remain: `protocol/group/interrupt_selector_lx_test.go` (breaking a live socket on `SelectOutbound`) and the tests of [084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md).
 
-Подход взят из апстримного [PR #4285](https://github.com/SagerNet/sing-box/pull/4285) (xxspa). Сам PR в апстриме завис: его ветка отстала от `testing`, дифф раздут до +69922/−7087 в 300+ файлах, и месяц висит без реакции. Баг там же заведён дважды — [#4281](https://github.com/SagerNet/sing-box/issues/4281) (полный разбор с тем же корнем и минимальным репро) и [#2625](https://github.com/SagerNet/sing-box/issues/2625) (с 1.11.3). Контрибуция от нас невозможна.
+The approach is taken from upstream's [PR #4285](https://github.com/SagerNet/sing-box/pull/4285) (xxspa). The PR itself is stuck upstream: its branch is behind `testing`, the diff is bloated to +69922/−7087 in 300+ files, and it has hung for a month without a reaction. The bug was filed there twice — [#4281](https://github.com/SagerNet/sing-box/issues/4281) (a full analysis with the same root and a minimal repro) and [#2625](https://github.com/SagerNet/sing-box/issues/2625) (since 1.11.3). A contribution from us is impossible.
 
-### 2.1 История: v1 (`selected` → `s`) — вытеснен
+### 2.1 History: v1 (`selected` → `s`) — superseded
 
-Первый фикс (`bbbf186df`, ушёл в `rc.7`) передавал `s` вместо `selected` в ветке B, заводя исходящий сокет через `Selector.DialContext` с его регистрацией. Работал, но покрывал только ветку B: в ветке A (`selected` сам `ConnectionHandler` — вложенный `selector`/`urltest`, `protocol/dns`) соединение уходило хендлеру напрямую и регистрации не получало. Перевести ветку A на диал нельзя — `protocol/dns` не диалит вообще (`DialContext` → `os.ErrInvalid`, `dns/outbound.go:42`).
+The first fix (`bbbf186df`, went into `rc.7`) passed `s` instead of `selected` in branch B, bringing the outbound socket through `Selector.DialContext` with its registration. It worked, but covered only branch B: in branch A (`selected` is itself a `ConnectionHandler` — a nested `selector`/`urltest`, `protocol/dns`) the connection went to the handler directly and got no registration. Branch A cannot be switched to a dial — `protocol/dns` does not dial at all (`DialContext` → `os.ErrInvalid`, `dns/outbound.go:42`).
 
-v2 ставит обёртку до развилки и покрывает обе ветки, а ветку B возвращает к апстримной форме (`selected`) — меньше дрейф на мержах.
+v2 puts the wrapper before the fork and covers both branches, and returns branch B to the upstream form (`selected`) — less drift on merges.
 
-**Апстрим пришёл к v1 сам (2026-09-13, мерж `upstream/stable`).** Коммит `515a73e4e` «Fix selector not interrupting routed connections» передаёт в ветке B `s` вместо `selected` — ровно форма v1. Ветка A у апстрима по-прежнему без регистрации, поэтому обёртка v2 остаётся; на ветке B соединение теперь регистрируется дважды (входящее — нашей обёрткой, исходящее — апстримным `DialContext`), оба узла списка закрываются одним `Interrupt`, вреда нет. Тесты §3 зелёные на обеих формах. Форма ветки B = апстримная, наш маркер только на обёртке.
+**Upstream arrived at v1 itself (2026-09-13, merge of `upstream/stable`).** Commit `515a73e4e` "Fix selector not interrupting routed connections" passes `s` instead of `selected` in branch B — exactly the v1 form. Upstream's branch A is still without registration, so the v2 wrapper stays; on branch B the connection is now registered twice (the inbound by our wrapper, the outbound by upstream's `DialContext`), both list nodes are closed by one `Interrupt`, no harm. The tests of §3 are green on both forms. The form of branch B = upstream's, our marker is only on the wrapper.
 
 ---
 
-## 3. Верификация
+## 3. Verification
 
-Регрессионный тест: `protocol/group/interrupt_selector_lx_test.go`.
+The regression test: `protocol/group/interrupt_selector_lx_test.go`.
 
-Поднимается настоящий `Selector` над мок-узлами с настоящим `route.ConnectionManager` в контексте; `interrupt_exist_connections: true`.
+A real `Selector` is brought up over mock nodes with a real `route.ConnectionManager` in the context; `interrupt_exist_connections: true`.
 
-| Тест | Без фикса | v1 | v2 |
+| Test | Without the fix | v1 | v2 |
 |---|---|---|---|
-| `TestLxSelectorInterruptViaNewConnection` — соединение из inbound, ветка B, затем `SelectOutbound` | **FAIL** | PASS | PASS |
-| `TestLxSelectorInterruptHandlerBranch` — `selected` сам `ConnectionHandler` (ветка A) | FAIL | **FAIL** | PASS |
-| `TestLxSelectorInterruptViaDialContext` — селектор как диалер (путь был исправен всегда) | PASS | PASS | PASS |
-| `TestLxSelectorHandlerPathSanity` — контроль окружения | PASS | PASS | PASS |
+| `TestLxSelectorInterruptViaNewConnection` — a connection from an inbound, branch B, then `SelectOutbound` | **FAIL** | PASS | PASS |
+| `TestLxSelectorInterruptHandlerBranch` — `selected` is itself a `ConnectionHandler` (branch A) | FAIL | **FAIL** | PASS |
+| `TestLxSelectorInterruptViaDialContext` — the selector as a dialer (the path was always fine) | PASS | PASS | PASS |
+| `TestLxSelectorHandlerPathSanity` — an environment control | PASS | PASS | PASS |
 
-Red-check прогнан в обе стороны: handler-branch-тест на v1 падает, на v2 проходит — тест действительно различает подходы, а не проходит от любой правки.
+The red-check was run both ways: the handler-branch test fails on v1 and passes on v2 — the test really distinguishes the approaches and does not pass on any edit.
 
-### 3.1 Полевая проверка
+### 3.1 Field check
 
-- **v1, `v1.14.0-lx.25-rc.7`, 2026-08-13 — пройдена.** Переключение узла вступает в силу мгновенно, Stop/Start не нужен. Симптом устранён.
-- **v2 — открыта.** Механизм разрыва другой (рвётся входящая сторона, а не исходящий сокет); симптом тот же, но полевой прогон нужен заново на следующем rc.
+- **v1, `v1.14.0-lx.25-rc.7`, 2026-08-13 — passed.** Switching the node takes effect instantly, Stop/Start is not needed. The symptom is removed.
+- **v2 — open.** The break mechanism is different (the inbound side is broken, not the outbound socket); the symptom is the same, but a field run is needed again on the next rc.
 
-### 3.2 Открыто
+### 3.2 Open
 
-- **Полевая проверка v2** (см. выше).
-- **Побочный эффект v2 — закрыт.** Обёртка входящего у вложенных selector'ов вкладывается
-  в порядке `B(A(raw))`, а dial-сторона — `A(B(raw))`; примитив закрывал нижележащее под
-  замком группы, и два порядка дали ABBA-дедлок `Interrupt(B)` против `Close` DoH через
-  внешний `detour` (issue #20). Фикс в `common/interrupt` — [084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md);
-  сама обёртка не менялась.
-- **LxBox.** Ядро теперь рвёт соединения само, и клиентский обход через трекер
-  (`CloseConnection` → `connTracker.Close`) стал дублирующим. Снятие обхода — отдельная
-  задача на стороне клиента; до неё разрыв происходит с двух сторон.
+- **Field check of v2** (see above).
+- **A side effect of v2 — closed.** The inbound wrapper of nested selectors nests
+  in the order `B(A(raw))`, while the dial side is `A(B(raw))`; the primitive closed the underlying under
+  the group lock, and the two orders gave an ABBA deadlock of `Interrupt(B)` against `Close` of DoH through
+  an outer `detour` (issue #20). The fix is in `common/interrupt` — [084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md);
+  the wrapper itself did not change.
+- **LxBox.** The core now breaks connections itself, and the client bypass through the tracker
+  (`CloseConnection` → `connTracker.Close`) became duplicating. Removing the bypass is a separate
+  task on the client side; until then the break happens from both sides.

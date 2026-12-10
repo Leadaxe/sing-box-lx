@@ -1,621 +1,621 @@
-# SPEC 021 — MASQUE outbound (CONNECT-IP over HTTP/3 + HTTP/2), профиль Cloudflare WARP
+# SPEC 021 — MASQUE outbound (CONNECT-IP over HTTP/3 + HTTP/2), Cloudflare WARP profile
 
-**Фича:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — клиентский outbound CONNECT-IP |
-| Статус | C (complete) — h3/h2 работают на живом Cloudflare WARP (device-verified 2026-07-02, `warp=on` на обоих); все три lifecycle-режима device-verified. **Ф4 сделана 2026-08-12** (h2-TLS на общий `common/tls` + `fragment`/`record_fragment`), проверена на живом WARP через сломанное detour-плечо — см. [TEST_PLAN.md](TEST_PLAN.md) §Ф4. Авто-включение фрагментации при detour — [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) |
-| Ветка | `lx-spec021-masque` |
-| Тег типа | `masque` (`C.TypeMASQUE`) |
-| Build-tag | `with_quic` + `with_gvisor` (userspace-стек) |
+| Type | F (feature) — client-side CONNECT-IP outbound |
+| Status | C (complete) — h3/h2 work on live Cloudflare WARP (device-verified 2026-07-02, `warp=on` on both); all three lifecycle modes device-verified. **Phase 4 done 2026-08-12** (h2 TLS on the common `common/tls` + `fragment`/`record_fragment`), verified on live WARP through a broken detour leg — see [TEST_PLAN.md](TEST_PLAN.md) §Phase 4. Auto-enabling fragmentation on detour — [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) |
+| Branch | `lx-spec021-masque` |
+| Type tag | `masque` (`C.TypeMASQUE`) |
+| Build tag | `with_quic` + `with_gvisor` (userspace stack) |
 
-Пройден аудит-проход (24 находки): исправлены баги корректности (reconnect, blackhole
-на битом пакете, ICMP-снимок, h2-потолки), добавлен idle-suspend с самовосстановлением
-туннеля (stateless idle), убраны per-packet аллокации в горячем пути.
-
----
-
-## Зачем
-
-Нужен outbound, умеющий подключаться к **Cloudflare WARP по MASQUE**. MASQUE у Cloudflare — это
-**CONNECT-IP (RFC 9484)**, а НЕ CONNECT-UDP (RFC 9298): туннелируются целые IP-пакеты, не UDP-датаграммы.
-Сервер отдаёт нам поток IP-пакетов, поверх которого мы поднимаем userspace-стек (как WireGuard-endpoint)
-и раздаём приложениям через `DialContext`/`ListenPacket`.
-
-Референс — реализация mihomo (`transport/masque`, `adapter/outbound/masque.go`, ветка `Alpha`), которая
-в свою очередь порт от `Diniboy1123/usque` + `connect-ip-go`. **Портируем логику**, адаптируя импорты на
-наш форк (`sagernet/quic-go/http3`, наш `transport/wireguard` gVisor-стек), НЕ тянем чужой WARP-заточенный
-`connect-ip-go` в go.mod — вкапываем его в `transport/masque/` как lx-owned код.
-
-Это отвечает на давний запрос апстрима — [SagerNet/sing-box#4000](https://github.com/SagerNet/sing-box/issues/4000)
-(«MASQUE по образцу WireGuard endpoint»).
-
-## Не путать
-
-- НЕ RFC 9298 (CONNECT-UDP). Здесь **CONNECT-IP** (RFC 9484), IP-пакеты.
-- `transport/wireguard/masque_awg.go` — ЭТО ДРУГОЕ (SPEC 009, AWG-обфускация I1 «masquerade»).
-  Случайное совпадение имени. К этому спеку отношения не имеет.
+An audit pass was done (24 findings): correctness bugs fixed (reconnect, blackhole
+on a broken packet, ICMP snapshot, h2 ceilings), idle-suspend with tunnel self-recovery
+added (stateless idle), per-packet allocations removed from the hot path.
 
 ---
 
-## Дизайн-решения (закрыты с заказчиком)
+## Why
 
-1. **Один outbound `type: masque`**, режим переключается полем `profile`, а не отдельными протоколами
-   (паттерн `tuic.udp_relay_mode`). Значения: `cloudflare` (дефолт, цель) | `standard` (чистый RFC 9484, задел).
-2. **Транспорты в v1: `h3` И `h2` сразу.** `h3` = CONNECT-IP over QUIC (основной путь WARP);
-   `h2` = CONNECT-IP over HTTP/2 (для сетей, где режут QUIC/UDP). `h3-l4proxy` — НЕ в scope v1 (см. §Не в scope).
-3. **`connect-ip-go` вкопировать** в `transport/masque/` (lx-owned, ~500 строк), не внешней зависимостью.
-4. **Регистрация в WARP — вне ядра.** Клиент ПРИНИМАЕТ готовый ключевой материал из конфига
-   (`private_key`/`public_key`/`ip`/`ipv6`). Регистрацию устройства (генерация ECDSA, WARP API) делает
-   вызывающая сторона (Dart/LxBox). См. §Ключевой материал.
-5. **userspace-стек — переиспользуем наш `transport/wireguard.stackDevice`** (gVisor), НЕ тянем
-   `sing-wireguard` как mihomo. `stackDevice` уже даёт ровно нужный контракт (см. §Стек).
+We need an outbound that can connect to **Cloudflare WARP over MASQUE**. Cloudflare's MASQUE is
+**CONNECT-IP (RFC 9484)**, NOT CONNECT-UDP (RFC 9298): whole IP packets are tunneled, not UDP datagrams.
+The server gives us a stream of IP packets, on top of which we bring up a userspace stack (like the WireGuard endpoint)
+and hand it out to applications through `DialContext`/`ListenPacket`.
+
+The reference is the mihomo implementation (`transport/masque`, `adapter/outbound/masque.go`, branch `Alpha`), which
+in turn is a port of `Diniboy1123/usque` + `connect-ip-go`. We **port the logic**, adapting imports to
+our fork (`sagernet/quic-go/http3`, our `transport/wireguard` gVisor stack), and do NOT pull the foreign WARP-specific
+`connect-ip-go` into go.mod — we copy it into `transport/masque/` as lx-owned code.
+
+This answers a long-standing upstream request — [SagerNet/sing-box#4000](https://github.com/SagerNet/sing-box/issues/4000)
+("MASQUE modeled on the WireGuard endpoint").
+
+## Not to be confused with
+
+- NOT RFC 9298 (CONNECT-UDP). Here it is **CONNECT-IP** (RFC 9484), IP packets.
+- `transport/wireguard/masque_awg.go` is SOMETHING ELSE (SPEC 009, AWG obfuscation I1 "masquerade").
+  A coincidence of names. It has nothing to do with this spec.
 
 ---
 
-## Конфиг
+## Design decisions (closed with the client)
+
+1. **One outbound `type: masque`**, the mode is switched by the `profile` field, not by separate protocols
+   (the `tuic.udp_relay_mode` pattern). Values: `cloudflare` (default, the target) | `standard` (pure RFC 9484, groundwork).
+2. **Transports in v1: `h3` AND `h2` at once.** `h3` = CONNECT-IP over QUIC (the main WARP path);
+   `h2` = CONNECT-IP over HTTP/2 (for networks that cut QUIC/UDP). `h3-l4proxy` is NOT in v1 scope (see §Out of scope).
+3. **Copy `connect-ip-go`** into `transport/masque/` (lx-owned, ~500 lines), not as an external dependency.
+4. **WARP registration is outside the core.** The client ACCEPTS ready key material from the config
+   (`private_key`/`public_key`/`ip`/`ipv6`). Device registration (ECDSA generation, the WARP API) is done by the
+   caller (Dart/LxBox). See §Key material.
+5. **The userspace stack — we reuse our `transport/wireguard.stackDevice`** (gVisor), we do NOT pull
+   `sing-wireguard` as mihomo does. `stackDevice` already gives exactly the needed contract (see §Stack).
+
+---
+
+## Config
 
 ```jsonc
 {
   "type": "masque",
   "tag": "warp",
 
-  "server": "162.159.198.1",       // WARP endpoint IP (или host)
+  "server": "162.159.198.1",       // WARP endpoint IP (or host)
   "server_port": 443,
 
-  "profile": "cloudflare",         // "cloudflare" (дефолт) | "standard"
-  "network": "h3",                 // "h3" (дефолт) | "h2"
+  "profile": "cloudflare",         // "cloudflare" (default) | "standard"
+  "network": "h3",                 // "h3" (default) | "h2"
 
-  // --- ключевой материал (обязателен для cloudflare) ---
+  // --- key material (required for cloudflare) ---
   "private_key": "<base64>",       // x509 EC private key (DER), ParseECPrivateKey
-  "public_key":  "<base64>",       // PKIX public key (DER) endpoint'а, ParsePKIXPublicKey → *ecdsa.PublicKey
-  "ip":   "172.16.0.2/32",         // локальный IPv4 внутри туннеля (/32 если без маски)
+  "public_key":  "<base64>",       // PKIX public key (DER) of the endpoint, ParsePKIXPublicKey → *ecdsa.PublicKey
+  "ip":   "172.16.0.2/32",         // local IPv4 inside the tunnel (/32 if no mask)
   "ipv6": "2606:4700:110:...::/128",
 
-  // --- опционально ---
-  "uri": "https://cloudflareaccess.com",   // CONNECT-IP URI-шаблон; дефолт зависит от profile
-  "sni": "",                        // дефолт: www.cloudflare.com (см. §SNI эндпоинта режется DPI)
-  "mtu": 1280,                      // дефолт 1280 (на h2 макс. 16000)
-  "skip_cert_verify": false,        // отключить pinning на public_key (debug)
-  "idle_timeout": "5m",             // suspend туннеля после простоя; ""/0/отриц. = выкл (дефолт с lx.31), включает только положительное
-  "keep_alive_period": "30s",       // QUIC keepalive (h3); "" = 30s, отрицательное = выкл
+  // --- optional ---
+  "uri": "https://cloudflareaccess.com",   // CONNECT-IP URI template; the default depends on profile
+  "sni": "",                        // default: www.cloudflare.com (see §The endpoint SNI is cut by DPI)
+  "mtu": 1280,                      // default 1280 (max 16000 on h2)
+  "skip_cert_verify": false,        // disable pinning on public_key (debug)
+  "idle_timeout": "5m",             // suspend the tunnel after idle; ""/0/negative = off (default since lx.31), only a positive value enables it
+  "keep_alive_period": "30s",       // QUIC keepalive (h3); "" = 30s, negative = off
 
-  // --- фрагментация ClientHello (h2; см. §TLS-слой) ---
-  "record_fragment": false,          // резать TLS-запись ClientHello (лечит PMTU-дыру под detour)
-  "fragment": false,                 // packet-split по границам SNI (медленнее record_fragment)
-  "fragment_fallback_delay": ""      // пауза между кусками, когда ACK-сигнал недоступен
+  // --- ClientHello fragmentation (h2; see §TLS layer) ---
+  "record_fragment": false,          // split the TLS record of ClientHello (fixes the PMTU hole under detour)
+  "fragment": false,                 // packet-split on SNI boundaries (slower than record_fragment)
+  "fragment_fallback_delay": ""      // pause between pieces when the ACK signal is unavailable
 
-  // стандартные:
-  "network_list": ["tcp","udp"],    // L4-протоколы (НЕ транспорт — это `network`)
+  // standard options:
+  "network_list": ["tcp","udp"],    // L4 protocols (NOT the transport — that is `network`)
   ...DialerOptions
 }
 ```
 
-> ⚠️ **`network` ≠ tcp/udp.** У masque-outbound `network` выбирает **ТРАНСПОРТ** (`h3`/`h2`),
-> а список L4-протоколов — это `network_list`. Это обратно всем остальным outbound'ам,
-> где `network` = `["tcp","udp"]`. Ошибочный `"network": "tcp"` → fail-fast «invalid network».
+> ⚠️ **`network` ≠ tcp/udp.** For the masque outbound `network` selects the **TRANSPORT** (`h3`/`h2`),
+> and the list of L4 protocols is `network_list`. This is the reverse of all other outbounds,
+> where `network` = `["tcp","udp"]`. A mistaken `"network": "tcp"` → fail-fast "invalid network".
 >
-> Приведение к стандарту (вложенный `tls: {…}`, `transport` вместо `network`, алиасы на
-> старые имена) — [SPEC 062](../062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062). Схема здесь
-> описывает **текущее** состояние.
+> Bringing it to the standard (a nested `tls: {…}`, `transport` instead of `network`, aliases for the
+> old names) — [SPEC 062](../062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062). The schema here
+> describes the **current** state.
 
-### Поля
+### Fields
 
-| Поле | Тип | Дефолт | Профиль | Смысл |
+| Field | Type | Default | Profile | Meaning |
 |---|---|---|---|---|
-| `profile` | string | `cloudflare` | — | набор поведения (см. §Профили) |
-| `network` | string | `h3` | оба | **транспорт**: `h3` = QUIC, `h2` = HTTP/2 |
-| `private_key` | string(b64) | — | cloudflare (обяз.) | EC private key, DER → `x509.ParseECPrivateKey` |
-| `public_key` | string(b64) | — | cloudflare (обяз.) | endpoint PKIX pubkey, `x509.ParsePKIXPublicKey` |
-| `ip` | string(CIDR) | — | обяз. (хотя бы один из ip/ipv6) | локальный IPv4 туннеля |
-| `ipv6` | string(CIDR) | — | обяз. (хотя бы один) | локальный IPv6 туннеля |
-| `uri` | string | по профилю | оба | CONNECT-IP URI-шаблон |
-| `sni` | string | по профилю | оба | TLS SNI (для WARP != endpoint host) |
-| `mtu` | int | 1280 | оба | MTU userspace-стека (h2: ≤ 16000) |
-| `skip_cert_verify` | bool | false | cloudflare | отключить pubkey-pinning |
-| `idle_timeout` | duration | выкл | оба | suspend туннеля после простоя; включает только положительное; ""/0/отриц. = выкл (дефолт с lx.31, ранее 5m) |
-| `keep_alive_period` | duration | `30s` | h3 | QUIC keepalive; отриц. = выкл |
-| `network_list` | list | оба tcp+udp | оба | L4-протоколы через туннель |
-| `record_fragment` | bool | false | h2 | резать TLS-запись ClientHello — лечит PMTU-дыру под detour (§TLS-слой) |
-| `fragment` | bool | false | h2 | packet-split по границам SNI (нужен ACK-wait; медленнее) |
-| `fragment_fallback_delay` | duration | `C.TLSFragmentFallbackDelay` | h2 | пауза между кусками, когда ACK-сигнал недоступен (случай detour) |
+| `profile` | string | `cloudflare` | — | a set of behavior (see §Profiles) |
+| `network` | string | `h3` | both | **transport**: `h3` = QUIC, `h2` = HTTP/2 |
+| `private_key` | string(b64) | — | cloudflare (required) | EC private key, DER → `x509.ParseECPrivateKey` |
+| `public_key` | string(b64) | — | cloudflare (required) | endpoint PKIX pubkey, `x509.ParsePKIXPublicKey` |
+| `ip` | string(CIDR) | — | required (at least one of ip/ipv6) | local IPv4 of the tunnel |
+| `ipv6` | string(CIDR) | — | required (at least one) | local IPv6 of the tunnel |
+| `uri` | string | by profile | both | CONNECT-IP URI template |
+| `sni` | string | by profile | both | TLS SNI (for WARP != endpoint host) |
+| `mtu` | int | 1280 | both | MTU of the userspace stack (h2: ≤ 16000) |
+| `skip_cert_verify` | bool | false | cloudflare | disable pubkey pinning |
+| `idle_timeout` | duration | off | both | suspend the tunnel after idle; only a positive value enables it; ""/0/negative = off (default since lx.31, previously 5m) |
+| `keep_alive_period` | duration | `30s` | h3 | QUIC keepalive; negative = off |
+| `network_list` | list | both tcp+udp | both | L4 protocols through the tunnel |
+| `record_fragment` | bool | false | h2 | split the TLS record of ClientHello — fixes the PMTU hole under detour (§TLS layer) |
+| `fragment` | bool | false | h2 | packet-split on SNI boundaries (needs ACK-wait; slower) |
+| `fragment_fallback_delay` | duration | `C.TLSFragmentFallbackDelay` | h2 | pause between pieces when the ACK signal is unavailable (the detour case) |
 
-> Имена и семантика — как в `OutboundTLSOptions` (общий TLS-слой), чтобы masque не заводил
-> собственный диалект. Дефолт `false`; автоматическое включение под `detour` — предмет
-> [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md), общий для всех TLS-outbound'ов.
+> Names and semantics are as in `OutboundTLSOptions` (the common TLS layer), so that masque does not introduce
+> its own dialect. The default is `false`; automatic enabling under `detour` is the subject of
+> [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md), common to all TLS outbounds.
 
-**Валидация fail-fast при старте:**
-- `profile == cloudflare`: `private_key`, `public_key` обязательны и парсятся (иначе ошибка конфига).
-- Хотя бы одно из `ip`/`ipv6` задано и парсится в CIDR.
+**Fail-fast validation at start:**
+- `profile == cloudflare`: `private_key`, `public_key` are required and parse (otherwise a config error).
+- At least one of `ip`/`ipv6` is set and parses as a CIDR.
 - `network ∈ {h3, h2}`.
-- `network == h2` → `mtu ≤ 16000` (один IP-пакет = один HTTP/2 DATA-фрейм).
-- `network == h2` + `profile == standard` → пока ошибка «not implemented» (h2 в v1 только для cloudflare,
-  т.к. capsule-over-h2 завязан на cf-поведение; RFC-h2 — задел).
+- `network == h2` → `mtu ≤ 16000` (one IP packet = one HTTP/2 DATA frame).
+- `network == h2` + `profile == standard` → for now a "not implemented" error (h2 in v1 only for cloudflare,
+  because capsule-over-h2 is tied to cf behavior; RFC h2 is groundwork).
 
 ---
 
-## Профили (что переключает `profile`)
+## Profiles (what `profile` switches)
 
-Профиль влияет ТОЛЬКО на 4 точки; всё остальное (QUIC/http3, capsule/datagram, стек, насосы) — общее.
+The profile affects ONLY 4 points; everything else (QUIC/http3, capsule/datagram, stack, pumps) is common.
 
-| Точка | `cloudflare` | `standard` (RFC 9484) |
+| Point | `cloudflare` | `standard` (RFC 9484) |
 |---|---|---|
 | `:protocol` (Extended CONNECT) | `cf-connect-ip` | `connect-ip` |
-| Extended CONNECT settings | **игнорировать** отсутствие (`ignoreExtendedConnect=true`) — WARP их не шлёт (нарушает RFC) | требовать `EnableExtendedConnect` |
-| Доп. заголовки | h3: `User-Agent: ""`; h2: `cf-connect-proto: cf-connect-ip`, `pq-enabled: false` | нет |
-| TLS-проверка | pinning на `public_key` (ECDSA equal), `InsecureSkipVerify` + `VerifyConnection` | обычная цепочка по `sni` |
-| дефолт `uri` | `https://cloudflareaccess.com` | нет дефолта (обязателен) |
-| дефолт `sni` | `www.cloudflare.com` — **не** имя эндпоинта, оно режется по SNI (§SNI эндпоинта режется DPI) | = server host |
+| Extended CONNECT settings | **ignore** their absence (`ignoreExtendedConnect=true`) — WARP does not send them (violates the RFC) | require `EnableExtendedConnect` |
+| Extra headers | h3: `User-Agent: ""`; h2: `cf-connect-proto: cf-connect-ip`, `pq-enabled: false` | none |
+| TLS verification | pinning on `public_key` (ECDSA equal), `InsecureSkipVerify` + `VerifyConnection` | normal chain check by `sni` |
+| default `uri` | `https://cloudflareaccess.com` | no default (required) |
+| default `sni` | `www.cloudflare.com` — **not** the endpoint name, which is cut by SNI (§The endpoint SNI is cut by DPI) | = server host |
 
-В коде — одна структура `profile` с полями/функциями, выбирается в `NewOutbound` по `options.Profile`.
+In the code — one `profile` struct with fields/functions, chosen in `NewOutbound` by `options.Profile`.
 
 ---
 
-## TLS-слой (h2) и фрагментация ClientHello
+## TLS layer (h2) and ClientHello fragmentation
 
-### Почему отдельный раздел
+### Why a separate section
 
-MASQUE — **единственный** протокол форка, который ведёт TLS мимо `common/tls`: в
-[`connectH2`](../../../protocol/masque/outbound.go) стоит голый `crypto/tls.Client`, потому что
-профилю `cloudflare` нужен pinning по ECDSA-ключу endpoint'а, которого в общем слое нет.
-Побочный эффект: masque не получает НИЧЕГО из общего TLS-слоя — в том числе
-`fragment` / `record_fragment` (`common/tls/std_client.go` применяет их через `tf.NewConn`).
+MASQUE is the **only** protocol of the fork that runs TLS bypassing `common/tls`: in
+[`connectH2`](../../../protocol/masque/outbound.go) there is a bare `crypto/tls.Client`, because
+the `cloudflare` profile needs pinning on the endpoint's ECDSA key, which the common layer does not have.
+A side effect: masque gets NOTHING from the common TLS layer — including
+`fragment` / `record_fragment` (`common/tls/std_client.go` applies them through `tf.NewConn`).
 
-Это не косметика: без фрагментации связка `masque(h2) + detour` не поднимается на части
-VLESS-узлов (см. §PMTU black hole).
+This is not cosmetic: without fragmentation the `masque(h2) + detour` combination does not come up on some
+VLESS nodes (see §PMTU black hole).
 
-### PMTU black hole под detour (корневая причина)
+### PMTU black hole under detour (the root cause)
 
-Когда masque идёт через `detour`, нижнее плечо (VLESS/trojan/…) пересылает наш ClientHello
-**от своего имени**. Если PMTU на участке «detour-сервер → MASQUE-endpoint» ниже размера
-ClientHello, а ICMP `Fragmentation Needed` до нас не доходит — пакет теряется молча.
-Наружу это выглядит как `tls handshake: EOF` через 12–17 с; причина по сообщению не
-восстанавливается.
+When masque goes through `detour`, the lower leg (VLESS/trojan/…) forwards our ClientHello
+**on its own behalf**. If the PMTU on the "detour server → MASQUE endpoint" section is below the size of
+ClientHello, and the ICMP `Fragmentation Needed` does not reach us, the packet is lost silently.
+From outside this looks like `tls handshake: EOF` after 12–17 s; the cause cannot be
+recovered from the message.
 
-Измерено на живом WARP-endpoint через реальные VLESS-узлы:
+Measured on a live WARP endpoint through real VLESS nodes:
 
-| ClientHello | FI / SE узлы | GB / FR узлы |
+| ClientHello | FI / SE nodes | GB / FR nodes |
 |---|---|---|
 | 1488 B | OK | OK |
-| 1502 B и выше | **висит → EOF** | OK |
+| 1502 B and above | **hangs → EOF** | OK |
 
-Порог ≈1490 B — свойство **пути за чужим сервером**, не протокола и не SNI. Длина `sni`
-влияет лишь потому, что сдвигает размер ClientHello через порог.
+The threshold ≈1490 B is a property of **the path behind a foreign server**, not of the protocol or the SNI. The length of `sni`
+matters only because it shifts the ClientHello size across the threshold.
 
-**Ограничители, которые сюда НЕ достают** (проверено):
-- `mtu` masque-outbound — режет IP-пакеты **внутри** уже поднятого туннеля; ClientHello
-  происходит ДО существования туннеля.
-- `tun.mtu` — ограничивает вход из TUN; ClientHello рождается в outbound после роутинга и
-  через TUN не проходит.
-- route-action `tls_fragment` — применяется в `route/conn.go` к соединениям, идущим через
-  маршрутизатор; внутренний dial masque→detour туда не попадает.
+**Limiters that do NOT reach here** (checked):
+- `mtu` of the masque outbound — cuts IP packets **inside** an already established tunnel; ClientHello
+  happens BEFORE the tunnel exists.
+- `tun.mtu` — limits the input from TUN; ClientHello is born in the outbound after routing and
+  does not pass through TUN.
+- the route action `tls_fragment` — applied in `route/conn.go` to connections going through the
+  router; the internal masque→detour dial does not get there.
 
-Единственный работающий рычаг на нашей стороне — фрагментация первой TLS-записи.
+The only working lever on our side is fragmenting the first TLS record.
 
-### Что нужно (и чего НЕ нужно) фрагментировать
+### What needs (and does NOT need) fragmenting
 
-Фрагментация нужна **только на хендшейке**. После него masque не создаёт записей выше порога
-by design: `h2IpConn.WritePacket` вызывается tx-насосом по ОДНОМУ IP-пакету (каждый ≤ `mtu`,
-дефолт 1280) → один `WriteData` → одна TLS-запись ≈1300 B. Подтверждено сквозной загрузкой
-5 МБ через `masque + detour` (5000 пакетов, ни одного застревания).
+Fragmentation is needed **only on the handshake**. After it masque does not create records above the threshold
+by design: `h2IpConn.WritePacket` is called by the tx pump with ONE IP packet (each ≤ `mtu`,
+default 1280) → one `WriteData` → one TLS record ≈1300 B. Confirmed by an end-to-end 5 MB download
+through `masque + detour` (5000 packets, not a single stall).
 
-Поэтому поведение `tf.NewConn` — резать только первую запись с SNI — ровно то, что требуется;
-постоянного налога на трафик нет.
+So the behavior of `tf.NewConn` — cut only the first record with SNI — is exactly what is required;
+there is no permanent tax on traffic.
 
 ---
+## The endpoint SNI is cut by DPI (h3)
 
-## SNI эндпоинта режется DPI (h3)
+### The rule
 
-### Правило
+The name `consumer-masque.cloudflareclient.com` — the MASQUE endpoint's own name — is **cut
+by SNI**. Send it in ClientHello → QUIC, mTLS and SETTINGS pass, but nothing comes back
+for CONNECT-IP: 30 s of silence and an idle timeout. Any other name works.
 
-Имя `consumer-masque.cloudflareclient.com` — собственное имя MASQUE-эндпоинта — **режется
-по SNI**. Отправили его в ClientHello → QUIC, mTLS и SETTINGS проходят, а на CONNECT-IP
-не приходит ничего: 30 с тишины и idle-таймаут. Любое другое имя работает.
-
-Замерено 2026-08-12, порт 443, один и тот же endpoint и ключи:
+Measured 2026-08-12, port 443, the same endpoint and keys:
 
 | SNI | h3 |
 |---|---|
-| `yandex.ru`, `www.google.com`, `www.apple.com`, `cdn.jsdelivr.net`, `rutube.ru`, `www.cloudflare.com` | ✅ все `warp=on` |
+| `yandex.ru`, `www.google.com`, `www.apple.com`, `cdn.jsdelivr.net`, `rutube.ru`, `www.cloudflare.com` | ✅ all `warp=on` |
 | **`consumer-masque.cloudflareclient.com`** | ❌ **FAIL** |
 
-Порт роли не играет — матрица 2×2 (порты 443/500 × SNI `yandex.ru`/дефолт) даёт ровно две
-рабочие клетки, и обе с подменённым именем.
+The port plays no role — a 2×2 matrix (ports 443/500 × SNI `yandex.ru`/default) gives exactly two
+working cells, and both with a substituted name.
 
-**Воспроизведено на двух независимых аплинках** — домашний провайдер и мобильный оператор
-(другой AS, другой IP). На мобильном канале QUIC полностью исправен (google, cloudflare и
-сам WARP-эндпоинт отдают сертификаты, UDP 20/20 ко всем 4 MASQUE-IP) — и всё равно только
-это имя не проходит. Значит фильтр по имени, а не блокировка протокола, адреса или порта.
+**Reproduced on two independent uplinks** — a home ISP and a mobile operator
+(another AS, another IP). On the mobile channel QUIC is fully healthy (google, cloudflare and
+the WARP endpoint itself return certificates, UDP 20/20 to all 4 MASQUE IPs) — and still only
+this name does not pass. So it is a filter by name, not a block of the protocol, address or port.
 
-Эндпоинт при этом обслуживает туннель **под любым именем**: аутентификация идёт по
-pinning'у публичного ключа (§Профили), SNI в ней не участвует вовсе.
+The endpoint serves the tunnel **under any name**: authentication goes by
+public key pinning (§Profiles), SNI does not take part in it at all.
 
-### Почему это долго выглядело как «h3 сломан»
+### Why this long looked like "h3 is broken"
 
-`h2`-узлы в реальных конфигах обычно несут подменённый `sni` (LxBox ротирует пул), а
-`h3`-узлы поле часто опускали — и код подставлял `profile.DefaultSNI`, то есть ровно
-вырезаемое имя. Наружу это читалось как «h2 работает, h3 нет», хотя различие было
-не в транспорте, а в SNI.
+`h2` nodes in real configs usually carry a substituted `sni` (LxBox rotates a pool), while
+`h3` nodes often omitted the field — and the code substituted `profile.DefaultSNI`, that is exactly
+the name being cut. From outside this read as "h2 works, h3 does not", although the difference was
+not in the transport but in the SNI.
 
-### Что сделано
+### What was done
 
-`ProfileCloudflare().DefaultSNI` = **`CloudflareDefaultSNI` (`www.cloudflare.com`)**, а не
-имя эндпоинта. Обычное Cloudflare-имя: трафик выглядит как рядовой CDN-запрос, сторонних
-доменов не требуется. Константа `CloudflareConnectSNI` сохранена как справочная — она
-документирует настоящее имя эндпоинта и служит негативным эталоном в тесте.
+`ProfileCloudflare().DefaultSNI` = **`CloudflareDefaultSNI` (`www.cloudflare.com`)**, not
+the endpoint name. An ordinary Cloudflare name: the traffic looks like a regular CDN request, no third-party
+domains are required. The constant `CloudflareConnectSNI` is kept as a reference — it
+documents the real endpoint name and serves as a negative reference in a test.
 
-Проверено на живом WARP (4 прогона на вариант):
+Verified on live WARP (4 runs per variant):
 
-| конфиг | до правки | после |
+| config | before the fix | after |
 |---|---|---|
-| без `sni` (дефолт профиля) | ❌ FAIL | ✅ **4/4 `warp=on`** |
+| no `sni` (the profile default) | ❌ FAIL | ✅ **4/4 `warp=on`** |
 | `sni: www.cloudflare.com` | ✅ | ✅ 4/4 |
 | `sni: yandex.ru` | ✅ | ✅ 4/4 |
 
-Явный `sni` в конфиге по-прежнему сильнее дефолта — LxBox продолжает ротировать свой
+An explicit `sni` in the config is still stronger than the default — LxBox keeps rotating its
 `sni_pool`.
 
-### Диагностика: почему сообщение отдельное
+### Diagnostics: why the message is separate
 
-Дефолтная обёртка выдавала
+The default wrapper produced
 
 ```
 masque: dial connect-ip: read response: http3: parsing frame failed: timeout: no recent network activity
 ```
 
-— это читается как ошибка разбора фрейма, хотя фактическая находка в том, что **пир
-промолчал**. Поэтому idle-таймаут на этом шаге репортится своим текстом:
+— this reads as a frame parsing error, although the actual finding is that **the peer
+stayed silent**. So an idle timeout at this step is reported with its own text:
 
 ```
 masque: h3 tunnel to <endpoint> failed: masque: CONNECT-IP timed out: read response: http3: parsing frame failed: timeout: no recent network activity
 ```
 
-Решения (owner, 2026-08-12):
-- текст — `masque: CONNECT-IP timed out`, **без** пояснения в скобках (то, что QUIC уже
-  поднялся, следует из самого факта, что дошли до CONNECT-IP: иначе падение было бы
-  `dial quic: …`) и **без** подсказки про `network: h2` (ядру не место советовать конфиг —
-  это уровень LxBox);
-- исходная причина сохраняется через `E.Cause`;
-- ловится `errors.As` по `*quic.IdleTimeoutError`, **не подстрокой**. Соседний
-  `tls: access denied` матчится строкой вынужденно (TLS-алерт, типа нет — SPEC 022 #22);
-  здесь тип есть и экспортирован, и он доживает до места через обе обёртки
-  (`http3` c `%w` + `E.Cause`) — проверено тестом.
+Decisions (owner, 2026-08-12):
+- the text is `masque: CONNECT-IP timed out`, **without** an explanation in parentheses (that QUIC has
+  already come up follows from the very fact that we reached CONNECT-IP: otherwise the failure would be
+  `dial quic: …`) and **without** a hint about `network: h2` (the core is not the place to advise on config —
+  that is the LxBox level);
+- the original cause is kept through `E.Cause`;
+- caught by `errors.As` on `*quic.IdleTimeoutError`, **not by substring**. The neighboring
+  `tls: access denied` is matched by string out of necessity (a TLS alert, there is no type — SPEC 022 #22);
+  here the type exists and is exported, and it survives to the place through both wrappers
+  (`http3` with `%w` + `E.Cause`) — verified by a test.
 
-⚠️ `IdleTimeoutError` — это **любой** idle-таймаут соединения, не только «пир молчит на
-CONNECT-IP». Формулировка это выдерживает: соединение действительно истекло по простою на
-шаге CONNECT-IP.
+⚠️ `IdleTimeoutError` is **any** idle timeout of the connection, not only "the peer is silent on
+CONNECT-IP". The wording holds up: the connection really did expire from idleness at the
+CONNECT-IP step.
 
 ---
 
-## Файлы и точки интеграции (как реализовано)
+## Files and integration points (as implemented)
 
 ```
-constant/proxy.go        + TypeMASQUE = "masque" (рядом с TypeTUIC) + в displayName switch
-option/masque_lx.go         type MASQUEOutboundOptions (DialerOptions + ServerOptions + поля §Конфиг)
-include/quic.go          masque.RegisterOutbound в registerQUICOutbounds (with_quic) + импорт
-include/quic_stub.go     заглушка ErrQUICNotIncluded (без with_quic)
+constant/proxy.go        + TypeMASQUE = "masque" (next to TypeTUIC) + in the displayName switch
+option/masque_lx.go         type MASQUEOutboundOptions (DialerOptions + ServerOptions + the §Config fields)
+include/quic.go          masque.RegisterOutbound in registerQUICOutbounds (with_quic) + import
+include/quic_stub.go     ErrQUICNotIncluded stub (without with_quic)
 
 protocol/masque/
   outbound.go            adapter.Outbound: NewOutbound, ensureSession/teardownSession/idleWatcher,
                          pumpToTunnel/pumpFromTunnel, DialContext/ListenPacket/Close, resolve, RegisterOutbound,
-                         buildH2TLSClient (Ф4: h2-TLS через common/tls + перенос pinning)
-  outbound_test.go       parsePrefixes, EC-ключи
-  lifecycle_test.go      generation-guard, идемпотентность teardown, close-guard
-  h2_tls_client_lx_test.go  Ф4: pinning переживает общий слой, отвергает чужой ключ,
-                         skip_cert_verify снимает pinning, пустой SNI допустим
+                         buildH2TLSClient (Phase 4: h2 TLS through common/tls + pinning carried over)
+  outbound_test.go       parsePrefixes, EC keys
+  lifecycle_test.go      generation guard, teardown idempotence, close guard
+  h2_tls_client_lx_test.go  Phase 4: pinning survives the common layer, rejects a foreign key,
+                         skip_cert_verify removes pinning, an empty SNI is allowed
 
 transport/masque/
-  masque.go              ConnectTunnelH3 + IpConn интерфейс + dialCONNECTIP
-                         (+ разбор idle-таймаута → «CONNECT-IP timed out», см. §Молчащий endpoint)
-  idle_timeout_lx_test.go  errors.As сквозь http3+E.Cause; причина не теряется; чужая ошибка не перехвачена
+  masque.go              ConnectTunnelH3 + IpConn interface + dialCONNECTIP
+                         (+ idle timeout parsing → "CONNECT-IP timed out", see §Silent endpoint)
+  idle_timeout_lx_test.go  errors.As through http3+E.Cause; the cause is not lost; a foreign error is not intercepted
   request.go             buildConnectIPRequest + advertiseDefaultRoute
-  client_h2.go           ручной h2-фреймер: h2RawConn, h2IpConn, sendConnect, readLoop, receiveDatagram
-  profile.go             cloudflare/standard, PrepareTLSConfig (pubkey-pinning), generateClientCert
-  profile_test.go        профиль-матрица, TLS-pinning
-  client_h2_test.go      capsule-reassembly через границы DATA-фреймов
-  connectip/             вкопанный connect-ip-go (client subset) на sagernet/quic-go:
-    connectip.go         Conn (ReadPacket/WritePacket/AdvertiseRoute), горутины readFromStream/writeToStream
+  client_h2.go           manual h2 framer: h2RawConn, h2IpConn, sendConnect, readLoop, receiveDatagram
+  profile.go             cloudflare/standard, PrepareTLSConfig (pubkey pinning), generateClientCert
+  profile_test.go        profile matrix, TLS pinning
+  client_h2_test.go      capsule reassembly across DATA frame boundaries
+  connectip/             the copied connect-ip-go (client subset) on sagernet/quic-go:
+    connectip.go         Conn (ReadPacket/WritePacket/AdvertiseRoute), goroutines readFromStream/writeToStream
     capsule.go           address/route capsules; iprange.go; checksum.go; icmp.go; *_test.go
 ```
 
-Отличия от первоначального плана: НЕТ `client_h3.go` (h3 в `masque.go`), НЕТ `device.go`
-(переиспользуем `wireguard.NewDevice(System:false)` напрямую), НЕТ `const.go` (константы в profile.go),
-connectip — подпакет. h2 — ручной Framer (не http.Transport/h2c).
+Differences from the original plan: there is NO `client_h3.go` (h3 is in `masque.go`), NO `device.go`
+(we reuse `wireguard.NewDevice(System:false)` directly), NO `const.go` (constants are in profile.go),
+connectip is a subpackage. h2 is a manual Framer (not http.Transport/h2c).
 
-**Фабрика/registry не трогаем** — регистрация через `outbound.Register[MASQUEOutboundOptions]`.
+**We do not touch the factory/registry** — registration goes through `outbound.Register[MASQUEOutboundOptions]`.
 
-### adapter.Outbound (что реализуем)
+### adapter.Outbound (what we implement)
 
-`adapter/outbound.go:16` — интерфейс минимален: `Type/Tag/Network/Dependencies` + `N.Dialer`.
-Реально пишем:
-- `DialContext(ctx, network, dest) (net.Conn, error)` — TCP через userspace-стек
-- `ListenPacket(ctx, dest) (net.PacketConn, error)` — UDP через userspace-стек
-- `Network() []string` — из `network_list` (tcp/udp)
-- `Close()` — рвёт туннель, гасит стек
-- lazy `run(ctx)` — поднимает туннель+стек+насосы при первом дайле (как mihomo `run()` с sync.Once-паттерном)
-
----
-
-## Стек (userspace gVisor) — переиспользование
-
-Наш `transport/wireguard/device_stack.go` `stackDevice` (build `with_gvisor`) уже даёт ровно нужный контракт:
-- `newStackDevice(DeviceOptions{Address: prefixes, MTU})` — gVisor-стек с локальными IP
-- `Read(bufs, sizes, offset)` — вынимает исходящий IP-пакет (приложение → сеть) ⇒ пихаем в туннель
-- `Write(bufs, offset)` — вкидывает входящий IP-пакет (сеть → приложение)
-- `DialContext` / `ListenPacket` — наружу для adapter.Outbound
-- `Inet4Address()` / `Inet6Address()` — локальные IP
-
-WG-специфика (`SetDevice`, `Events`, wg `bind`) для MASQUE НЕ нужна — просто не вызываем.
-**Решение по переиспользованию (выбрать при имплементации):**
-- (A) вызвать `newStackDevice` напрямую из `protocol/masque` — но это внутренний символ пакета `wireguard`.
-  Тогда экспортировать конструктор (`NewStackDevice`) или вынести stackDevice в общий пакет.
-- (B) не трогать wireguard, сделать свой тонкий gVisor-стек в `protocol/masque/device.go` (копия ~200 строк).
-
-Рекомендация: **(A) экспортировать `NewStackDevice`** из `transport/wireguard` (минимальный diff, один
-источник gVisor-стека, меньше дублирования). Проверить, что экспорт не тянет лишних WG-зависимостей в сборку
-без WG. Fallback — (B).
+`adapter/outbound.go:16` — the interface is minimal: `Type/Tag/Network/Dependencies` + `N.Dialer`.
+What we actually write:
+- `DialContext(ctx, network, dest) (net.Conn, error)` — TCP through the userspace stack
+- `ListenPacket(ctx, dest) (net.PacketConn, error)` — UDP through the userspace stack
+- `Network() []string` — from `network_list` (tcp/udp)
+- `Close()` — tears down the tunnel, shuts down the stack
+- lazy `run(ctx)` — brings up the tunnel+stack+pumps on the first dial (like mihomo `run()` with a sync.Once pattern)
 
 ---
 
-## Жизненный цикл + поток данных (общее)
+## Stack (userspace gVisor) — reuse
 
-Туннель — это `*session` (device + ipConn + closer + ctx/cancel + счётчик активности).
-Живёт лениво и самовосстанавливается:
+Our `transport/wireguard/device_stack.go` `stackDevice` (build `with_gvisor`) already gives exactly the needed contract:
+- `newStackDevice(DeviceOptions{Address: prefixes, MTU})` — a gVisor stack with local IPs
+- `Read(bufs, sizes, offset)` — pulls out an outgoing IP packet (application → network) ⇒ we push it into the tunnel
+- `Write(bufs, offset)` — injects an incoming IP packet (network → application)
+- `DialContext` / `ListenPacket` — outward for adapter.Outbound
+- `Inet4Address()` / `Inet6Address()` — local IPs
+
+The WG specifics (`SetDevice`, `Events`, wg `bind`) are NOT needed for MASQUE — we simply do not call them.
+**Reuse decision (choose at implementation):**
+- (A) call `newStackDevice` directly from `protocol/masque` — but it is an internal symbol of the `wireguard` package.
+  Then export the constructor (`NewStackDevice`) or move stackDevice to a common package.
+- (B) do not touch wireguard, make our own thin gVisor stack in `protocol/masque/device.go` (a copy of ~200 lines).
+
+Recommendation: **(A) export `NewStackDevice`** from `transport/wireguard` (minimal diff, a single
+source of the gVisor stack, less duplication). Check that the export does not pull extra WG dependencies into a build
+without WG. Fallback — (B).
+
+---
+
+## Lifecycle + data flow (general)
+
+The tunnel is a `*session` (device + ipConn + closer + ctx/cancel + an activity counter).
+It lives lazily and recovers itself:
 
 ```
-NewOutbound: разобрать ключи/prefixes/profile; quicConfig{EnableDatagrams,InitialPacketSize:1242,KeepAlive}
-             idleTimeout (деф. 0 = выкл, с lx.31; ранее 5m); НИЧЕГО не поднимаем.
-ensureSession(ctx) (под runMu, lazy): если sess==nil →
+NewOutbound: parse keys/prefixes/profile; quicConfig{EnableDatagrams,InitialPacketSize:1242,KeepAlive}
+             idleTimeout (default 0 = off, since lx.31; previously 5m); bring NOTHING up.
+ensureSession(ctx) (under runMu, lazy): if sess==nil →
   1. device = wireguard.NewDevice(System:false → gVisor stackDevice, prefixes, mtu); device.Start()
   2. connectH3/connectH2 → (closer, ipConn)
   3. s = &session{...}; s.markActivity(now); o.sess = s
-  4. go pumpToTunnel(s), go pumpFromTunnel(s), go idleWatcher(s)  (если idleTimeout>0)
-насос TX: for { device.Read → markActivity → ipConn.WritePacket [→ icmp? → device.Write] }
-насос RX: for { ipConn.ReadPacket → добрать очередь (ReadQueuedPacket, до 64) → markActivity
-               → CoalescingWriter.Write(пачка) }   (см. §Оптимизация пути пакета)
-DialContext/ListenPacket: s = ensureSession(); резолв домена → s.device.DialContext/ListenPacket
-idleWatcher: тик; если простой ≥ idleTimeout → teardownSession(s)
-teardownSession(s) (sync.Once + generation-guard): cancel; ipConn.Close (разблокирует парный насос);
-  closer.Close; device.Close; если o.sess==s → o.sess=nil (следующий dial пере-поднимет)
-Close: o.closed=true; teardown текущей сессии
+  4. go pumpToTunnel(s), go pumpFromTunnel(s), go idleWatcher(s)  (if idleTimeout>0)
+TX pump: for { device.Read → markActivity → ipConn.WritePacket [→ icmp? → device.Write] }
+RX pump: for { ipConn.ReadPacket → drain the queue (ReadQueuedPacket, up to 64) → markActivity
+               → CoalescingWriter.Write(batch) }   (see §Packet path optimization)
+DialContext/ListenPacket: s = ensureSession(); resolve the domain → s.device.DialContext/ListenPacket
+idleWatcher: tick; if idle ≥ idleTimeout → teardownSession(s)
+teardownSession(s) (sync.Once + generation guard): cancel; ipConn.Close (unblocks the paired pump);
+  closer.Close; device.Close; if o.sess==s → o.sess=nil (the next dial brings it up again)
+Close: o.closed=true; teardown of the current session
 ```
 
-**Самовосстановление (C1):** любой выход насоса (обрыв WARP, GOAWAY, битый пакет) → `teardownSession`
-→ `o.sess=nil` → следующий `DialContext` пере-собирает туннель. **Idle-suspend (B1):** после простоя
-туннель сносится целиком (netstack + горутины + keepalive), поднимается заново по требованию —
-**только при положительном `idle_timeout`**; по умолчанию (с lx.31) выключен: пробуждение = полный
-QUIC-хендшейк + CONNECT-IP + новый gVisor-стек на первом запросе после тишины, на роутерах/десктопах
-это дороже ~6 МБ RSS и одного keepalive в 30 с. Туннель держит `keep_alive_period`.
-**Generation-guard (C1/C2):** teardown устаревшей сессии не трогает новую; `ipConn.Close` разблокирует
-парный насос, залипший в блокирующем read.
+**Self-recovery (C1):** any pump exit (a WARP drop, GOAWAY, a broken packet) → `teardownSession`
+→ `o.sess=nil` → the next `DialContext` rebuilds the tunnel. **Idle-suspend (B1):** after idle
+the tunnel is torn down entirely (netstack + goroutines + keepalive) and brought up again on demand —
+**only with a positive `idle_timeout`**; by default (since lx.31) it is off: a wake-up = a full
+QUIC handshake + CONNECT-IP + a new gVisor stack on the first request after silence, which on routers/desktops
+costs more than ~6 MB RSS and one keepalive per 30 s. The tunnel is held by `keep_alive_period`.
+**Generation guard (C1/C2):** the teardown of a stale session does not touch the new one; `ipConn.Close` unblocks
+the paired pump stuck in a blocking read.
 
 `ConnectTunnelH3`: `tr{EnableDatagrams, AdditionalSettings{0x276:1}, DisableCompression}` →
 `NewClientConn(quicConn)` → `OpenRequestStream` → `SendRequestHeader`
 (`:method CONNECT`, `:protocol cf-connect-ip`, `Capsule-Protocol: ?1`, `User-Agent:""`) →
 `ReadResponse` (2xx) → `connectip.NewProxiedConn` → `AdvertiseRoute(0.0.0.0/0, ::/0)`.
-При `ignoreExtendedConnect` НЕ падать, если `settings.EnableExtendedConnect==false`.
-`0x276` = legacy SETTINGS_H3_DATAGRAM_00, которого WARP требует (см. §Риски.4).
+With `ignoreExtendedConnect` do NOT fail if `settings.EnableExtendedConnect==false`.
+`0x276` = the legacy SETTINGS_H3_DATAGRAM_00, which WARP requires (see §Risks.4).
 
-`ConnectTunnelH2`: сами дайлим TCP+TLS(ALPN h2), затем **ручной фреймер** на `x/net/http2.Framer`+`hpack`
-(НЕ высокоуровневый Client — он блокирует extended CONNECT из-за отсутствия peer-SETTINGS): preface +
-свои SETTINGS + WINDOW_UPDATE → одна HEADERS-рамка **plain CONNECT** (`:method`+`:authority`+
-`cf-connect-proto:cf-connect-ip`+`capsule-protocol:?1`, БЕЗ `:protocol`) → DATA-фреймы несут capsule
-DATAGRAM (type 0 + varint len). `payloadLen` ограничен `maxCapsulePayload`. TTL/checksum-декремент —
-клиент. Тот же `IpConn` (ReadPacket/WritePacket).
+`ConnectTunnelH2`: we dial TCP+TLS (ALPN h2) ourselves, then a **manual framer** on `x/net/http2.Framer`+`hpack`
+(NOT the high-level Client — it blocks extended CONNECT because of the missing peer SETTINGS): preface +
+our SETTINGS + WINDOW_UPDATE → one HEADERS frame **plain CONNECT** (`:method`+`:authority`+
+`cf-connect-proto:cf-connect-ip`+`capsule-protocol:?1`, WITHOUT `:protocol`) → DATA frames carry the capsule
+DATAGRAM (type 0 + varint len). `payloadLen` is limited by `maxCapsulePayload`. The TTL/checksum decrement is done by the
+client. The same `IpConn` (ReadPacket/WritePacket).
 
 ---
 
-## Оптимизация пути пакета (h3)
+## Packet path optimization (h3)
 
-### Откуда цена
+### Where the cost comes from
 
-Туннель возит IP-пакеты, поэтому ядро Linux видит только поток UDP-датаграмм, а всё, что у TCP-прокси
-делает ядро, sing-box повторяет сам для каждого пакета в 1280 байт: системный вызов на чтение, QUIC,
-внутренний TCP-стек, подтверждение назад тем же путём. Профиль загрузки на NanoPi (4×A55, WARP h3,
-~46 Мбит/с): quic-go 35 %, gVisor 22 %, системные вызовы 20 %, планировщик 11 %, сборщик мусора 9 %,
-шифрование 3–6 %. Цена — около 260 мс процессора на мегабайт против ~45 мс у пути «TCP ядра → TCP ядра».
+The tunnel carries IP packets, so the Linux kernel sees only a stream of UDP datagrams, and everything that the kernel
+does for a TCP proxy, sing-box repeats itself for every 1280-byte packet: a read syscall, QUIC,
+the internal TCP stack, the acknowledgment back along the same path. The load profile on a NanoPi (4×A55, WARP h3,
+~46 Mbit/s): quic-go 35 %, gVisor 22 %, syscalls 20 %, scheduler 11 %, garbage collector 9 %,
+encryption 3–6 %. The cost is about 260 ms of CPU per megabyte versus ~45 ms for the "kernel TCP → kernel TCP" path.
 
-quic-go умеет читать сокет пачками, но только сокет, которым владеет сам. Сокет MASQUE от него спрятан
-за обёртками намеренно: quic-go выставил бы «не фрагментировать», а внешняя датаграмма туннеля должна
-оставаться фрагментируемой (FEATURE 009, HOTFIXES 028).
+quic-go can read a socket in batches, but only a socket it owns itself. The MASQUE socket is hidden from it
+behind wrappers on purpose: quic-go would set "do not fragment", while the outer datagram of the tunnel must
+stay fragmentable (FEATURE 009, HOTFIXES 028).
 
-### Что сделано
+### What was done
 
-Три звена приёма работают вместе; по отдельности первое и третье дают проценты.
+Three receive links work together; separately the first and the third give percents.
 
-| Звено | Где | Что делает |
+| Link | Where | What it does |
 |---|---|---|
-| Пачечное чтение сокета | `common/lxdatagram/batch*.go`, `BatchReads` в `connectH3Once` | Один `recvmmsg` наполняет до 32 буферов, `Read` отдаёт их quic-go по одному. Пока идёт поток (прошлое чтение вернуло больше одной датаграммы), перед следующим вызовом пауза 2 мс — за неё набирается ~25 датаграмм. Одиночный пакет не ждёт. |
-| Пачечная передача в стек | `pumpFromTunnel`, `connectip.Conn.ReadQueuedPacket` | После блокирующего `ReadPacket` насос добирает всё, что туннель уже принял (до 64), и отдаёт стеку разом. |
-| Склейка перед TCP | `transport/wireguard/device_stack_coalesce_lx.go`, `CoalescingWriter` | GRO из gVisor сливает подряд идущие сегменты одного соединения в один; TCP обрабатывает и подтверждает один кусок вместо десяти. |
+| Batched socket read | `common/lxdatagram/batch*.go`, `BatchReads` in `connectH3Once` | One `recvmmsg` fills up to 32 buffers, `Read` hands them to quic-go one by one. While a stream is going (the previous read returned more than one datagram), a 2 ms pause before the next call — ~25 datagrams accumulate during it. A single packet does not wait. |
+| Batched hand-off to the stack | `pumpFromTunnel`, `connectip.Conn.ReadQueuedPacket` | After the blocking `ReadPacket` the pump collects everything the tunnel has already received (up to 64) and gives it to the stack at once. |
+| Coalescing before TCP | `transport/wireguard/device_stack_coalesce_lx.go`, `CoalescingWriter` | GRO from gVisor merges consecutive segments of one connection into one; TCP processes and acknowledges one chunk instead of ten. |
 
-На отправке убран снимок заголовка каждого пакета (до 1280 байт выделения и копии): TTL/Hop Limit
-уменьшается в пакете на месте, а на редкой ветке «датаграмма не влезла» восстанавливается перед сборкой
-ICMP-ответа (`restoreHopCount`).
+On the send side the header snapshot of each packet was removed (up to 1280 bytes of allocation and a copy): TTL/Hop Limit
+is decremented in the packet in place, and on the rare "datagram did not fit" branch it is restored before building the
+ICMP reply (`restoreHopCount`).
 
-Границы:
+Boundaries:
 
-- Только сокет ядра на Linux/Android. Под `detour` и на других ОС `BatchReads` возвращает conn как есть.
-- Запрет фрагментации не появляется: сокетом по-прежнему владеет outbound.
-- Склейка включена только для MASQUE: это отдельный писатель, `stackDevice.Write` и путь WireGuard
-  остаются как в апстриме.
-- Путь h2 не затронут.
+- Only a kernel socket on Linux/Android. Under `detour` and on other OSes `BatchReads` returns the conn as is.
+- The ban on fragmentation does not appear: the socket is still owned by the outbound.
+- Coalescing is enabled only for MASQUE: it is a separate writer, `stackDevice.Write` and the WireGuard path
+  stay as in upstream.
+- The h2 path is not affected.
 
-Сброс склейки повторяется на всю ёмкость корзины: `gro.Flush` gVisor за вызов отпускает из корзины
-один пакет, и без повтора данные второго соединения той же корзины ждали бы следующей пачки.
+The coalescing flush is repeated for the whole capacity of the bucket: gVisor's `gro.Flush` releases one packet from the bucket
+per call, and without the repeat the data of the second connection of the same bucket would wait for the next batch.
 
-### Замер (NanoPi, WARP h3, загрузка 12 с, прототип с переключателями в одном бинаре)
+### Measurement (NanoPi, WARP h3, 12 s download, a prototype with switches in one binary)
 
-| Режим | мс CPU / МБ | Датаграмм за чтение | Скорость |
+| Mode | ms CPU / MB | Datagrams per read | Speed |
 |---|---|---|---|
-| Без оптимизаций | ~260 | 1 | 80–84 Мбит/с |
-| Пачечное чтение, пауза 0 | 253 | 3–4 | 82 |
-| Пачечное чтение, пауза 2 мс | ~205 | 25 | 80–84 |
-| + склейка, пауза 1 мс | ~195 | 15 | 75–84 |
-| + склейка, пауза 2 мс | ~160 | 25 | 84–85 |
+| No optimizations | ~260 | 1 | 80–84 Mbit/s |
+| Batched read, pause 0 | 253 | 3–4 | 82 |
+| Batched read, pause 2 ms | ~205 | 25 | 80–84 |
+| + coalescing, pause 1 ms | ~195 | 15 | 75–84 |
+| + coalescing, pause 2 ms | ~160 | 25 | 84–85 |
 
-Чистовой код, та же методика, чередование со сборкой без оптимизаций (прогоны на полной скорости):
+The final code, the same method, alternating with a build without optimizations (runs at full speed):
 
-| Сборка | Загрузка, мс CPU / МБ | Скорость | Отдача, мс CPU / МБ |
+| Build | Download, ms CPU / MB | Speed | Upload, ms CPU / MB |
 |---|---|---|---|
-| Без оптимизаций | 265–267 | 71–77 Мбит/с | 310–360 (30–35 Мбит/с) |
-| С оптимизациями | 153–169 | 63–80 Мбит/с | 350–380 (21–30 Мбит/с) |
+| No optimizations | 265–267 | 71–77 Mbit/s | 310–360 (30–35 Mbit/s) |
+| With optimizations | 153–169 | 63–80 Mbit/s | 350–380 (21–30 Mbit/s) |
 
-Итог — загрузка в 1,6 раза дешевле при той же скорости, отдача не изменилась (приёмная сторона на
-отдаче несёт только подтверждения). Сравнимы только прогоны на полной скорости: WARP с домашнего
-провайдера часть сессий отдаёт на 1–45 Мбит/с в любом режиме.
+The result — a download 1.6 times cheaper at the same speed, the upload did not change (on upload the receiving side
+carries only acknowledgments). Only runs at full speed are comparable: WARP from a home
+ISP serves some sessions at 1–45 Mbit/s in any mode.
 
-Что проверено и не помогло: увеличение буфера сокета до размеров quic-go (потерь на сокете нет),
-очередь входящих датаграмм quic-go на 128 штук (ни одного выброса), сборка 1.15 без gVisor (~220 мс/МБ,
+What was checked and did not help: increasing the socket buffer to quic-go's sizes (there are no losses on the socket),
+a quic-go incoming datagram queue of 128 (not a single drop), a 1.15 build without gVisor (~220 ms/MB,
 −15 %).
 
-### Не сделано
+### Not done
 
-- Замер на двухъядерном роутере.
-- Влияние паузы 2 мс на звонки и игры через тот же туннель.
-- Отправка пачками (`sendmmsg` из той же обёртки, с паузой и без) — на стенде выигрыша не показала,
-  в код не вошла. Крупные сегменты на отдаче (GSO gVisor) — одна сравнимая пара прогонов с выигрышем
-  около четверти, остальные на медленных сессиях; в код не вошло, нужен отдельный замер.
-- Копия пакета при передаче в gVisor (`buffer.MakeWithData`) и копия датаграммы в quic-go остаются:
-  API gVisor не принимает чужую память, вторая — в чужом коде.
+- A measurement on a dual-core router.
+- The effect of the 2 ms pause on calls and games through the same tunnel.
+- Batched sending (`sendmmsg` from the same wrapper, with and without a pause) — showed no gain on the stand,
+  did not go into the code. Large segments on upload (gVisor GSO) — one comparable pair of runs with a gain
+  of about a quarter, the rest on slow sessions; did not go into the code, needs a separate measurement.
+- The copy of a packet when handing it to gVisor (`buffer.MakeWithData`) and the copy of a datagram in quic-go remain:
+  the gVisor API does not accept foreign memory, the second is in foreign code.
+
+---
+## Key material (contract with Dart/LxBox)
+
+WARP registration is done by the caller (reproducible in Dart, the core is not needed):
+1. Generate an **ECDSA P-256** keypair.
+2. The WARP registration API (`api.cloudflareclient.com`) → the assigned `ip`/`ipv6`, the endpoint `public_key`.
+3. Serialize: `private_key` = base64(DER `x509.MarshalECPrivateKey`),
+   `public_key` = base64(DER `x509.MarshalPKIXPublicKey` of `*ecdsa.PublicKey`).
+
+The core only parses (`ParseECPrivateKey` / `ParsePKIXPublicKey`) and pins. **Match the byte format exactly** —
+a DER encoding mismatch = a parse error at start. Agree on a test vector with the Dart side (§Test plan).
 
 ---
 
-## Ключевой материал (контракт с Dart/LxBox)
+## Compatibility / build
 
-Регистрацию WARP делает вызывающая сторона (воспроизводимо на Dart, ядро не нужно):
-1. Сгенерировать **ECDSA P-256** keypair.
-2. WARP registration API (`api.cloudflareclient.com`) → назначенные `ip`/`ipv6`, endpoint `public_key`.
-3. Сериализовать: `private_key` = base64(DER `x509.MarshalECPrivateKey`),
-   `public_key` = base64(DER `x509.MarshalPKIXPublicKey` от `*ecdsa.PublicKey`).
-
-Ядро только парсит (`ParseECPrivateKey` / `ParsePKIXPublicKey`) и пинит. **Формат байт матчить точно** —
-несовпадение DER-кодировки = ошибка парсинга при старте. Тест-вектор согласовать с Dart-стороной (§Тест-план).
+- Only under `with_quic` + `with_gvisor`. Absent from minimal builds (like tuic/hysteria).
+- **LX_TAGS**: `masque` goes into builds that have `with_quic`+`with_gvisor` (desktop/CLI — yes; AAR — check,
+  gVisor is usually included since the WG endpoint requires it). Check against the [[desktop-keeps-clash-api-aar-drops]] tag logic.
+- go.mod: **no new external dependencies** (connect-ip-go is copied in). If h2 requires an http fork, that is the
+  only possible new dependency, to be decided separately (see §Risks).
 
 ---
 
-## Совместимость / сборка
+## Test plan
 
-- Только под `with_quic` + `with_gvisor`. В минимальных сборках отсутствует (как tuic/hysteria).
-- **LX_TAGS**: `masque` попадает в сборки, где есть `with_quic`+`with_gvisor` (desktop/CLI — да; AAR — проверить,
-  gVisor обычно включён т.к. WG-endpoint его требует). Свериться с [[desktop-keeps-clash-api-aar-drops]] логикой тегов.
-- go.mod: **новых внешних зависимостей нет** (connect-ip-go вкопан). Если h2 потребует http-форк — это
-  единственная возможная новая зависимость, решить отдельно (см. §Риски).
+Unit (no network):
+- `option/masque_test.go` — config parsing, defaults by profile, fail-fast validation (no keys → error;
+  a bad CIDR → error; `network` outside the set → error).
+- `transport/masque` — key parsing (a DER test vector agreed with Dart); capsule DATAGRAM
+  encode/decode (h2 path); TTL decrement + IPv4 checksum recomputation (known vectors).
+- the profile matrix: cloudflare vs standard give the right `:protocol` and set of headers.
 
----
+Integration (live, stand):
+- a real WARP endpoint + real key material (from a Dart registration):
+  - `network: h3` — TCP (curl ifconfig.me through the outbound → we see the WARP IP) + UDP (DNS/QUIC through the outbound).
+  - `network: h2` — the same, where h3 is cut.
+- a reachability matrix as in SPEC 020: dial succeeds, data flows both ways, Close is clean (no goroutine leak).
+- negative: a wrong `public_key` → login failed (the expected error `tls: access denied`); a wrong `ip` → no data.
 
-## Тест-план
-
-Юнит (без сети):
-- `option/masque_test.go` — парсинг конфига, дефолты по профилю, fail-fast валидация (нет ключей → ошибка;
-  плохой CIDR → ошибка; `network` вне множества → ошибка).
-- `transport/masque` — парсинг ключей (тест-вектор DER, согласованный с Dart); capsule DATAGRAM
-  encode/decode (h2 path); TTL-декремент + IPv4-checksum пересчёт (известные векторы).
-- профиль-матрица: cloudflare vs standard дают правильный `:protocol` и набор заголовков.
-
-Интеграция (live, стенд):
-- реальный WARP endpoint + реальный ключевой материал (из Dart-регистрации):
-  - `network: h3` — TCP (curl ifconfig.me через outbound → видим WARP-IP) + UDP (DNS/QUIC через outbound).
-  - `network: h2` — то же, там где h3 режется.
-- reachability-матрица как в SPEC 020: dial успех, данные ходят в обе стороны, Close чистый (нет goroutine-leak).
-- негатив: неверный `public_key` → login failed (ожидаемая ошибка `tls: access denied`); неверный `ip` → нет данных.
-
-Записать РЕЗУЛЬТАТЫ в `SPECS/TASKS/021-.../TEST_PLAN.md` §RESULTS с указанием endpoint/даты/сборки
-(конвенция форка — стендовые замеры в спеке).
+Record the RESULTS in `SPECS/TASKS/021-.../TEST_PLAN.md` §RESULTS with the endpoint/date/build
+(the fork's convention — stand measurements go in the spec).
 
 ---
 
-## Фазы
+## Phases
 
-- **Ф1 (h3, cloudflare):** constant + option + профили + client_h3 + connectip + stackDevice-reuse + outbound +
-  регистрация. Цель: живое TCP+UDP через WARP по QUIC. ← основная ценность.
-- **Ф2 (h2):** client_h2 + capsule-over-h2 (+ решение по http-форку). Цель: WARP там, где режут QUIC.
-- **Ф3 (standard/RFC, задел):** `connect-ip`/строгий Extended CONNECT/обычный TLS. НЕ вылизываем в v1.
-- **Ф4 (TLS-слой h2 на общий `common/tls`) — ✅ СДЕЛАНА 2026-08-12.** `connectH2` ходит через
-  `tls.ClientHandshake` вместо голого `crypto/tls.Client`; клиент собирается в
-  `buildH2TLSClient` (`protocol/masque/outbound.go`). Pinning остался masque-специфичным —
-  переносится на `STDConfig()` поверх собранного клиента, общий слой не тронут. h3 не задет
-  (`quic.DialEarly` требует `*crypto/tls.Config`). Появились поля `fragment`,
-  `record_fragment`, `fragment_fallback_delay`.
+- **Phase 1 (h3, cloudflare):** constant + option + profiles + client_h3 + connectip + stackDevice reuse + outbound +
+  registration. Goal: live TCP+UDP through WARP over QUIC. ← the main value.
+- **Phase 2 (h2):** client_h2 + capsule-over-h2 (+ the http fork decision). Goal: WARP where QUIC is cut.
+- **Phase 3 (standard/RFC, groundwork):** `connect-ip`/strict Extended CONNECT/ordinary TLS. NOT polished in v1.
+- **Phase 4 (h2 TLS layer on the common `common/tls`) — ✅ DONE 2026-08-12.** `connectH2` goes through
+  `tls.ClientHandshake` instead of the bare `crypto/tls.Client`; the client is built in
+  `buildH2TLSClient` (`protocol/masque/outbound.go`). Pinning stayed masque-specific —
+  it is carried over to `STDConfig()` on top of the built client, the common layer is not touched. h3 is not affected
+  (`quic.DialEarly` requires `*crypto/tls.Config`). The fields `fragment`,
+  `record_fragment`, `fragment_fallback_delay` appeared.
 
-> **Авто-включение фрагментации при `detour` — НЕ здесь.** Проблема (PMTU black hole, §TLS-слой)
-> общая для всех TLS-over-TCP outbound'ов, а не masque-специфичная: `VLESS detour VLESS` падает
-> так же. У остальных протоколов механизм уже есть (`fragment`/`record_fragment` в
-> `OutboundTLSOptions`) — вопрос только в дефолте, и менять его надо единообразно, в общем слое.
-> Вынесено в [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md).
-> Задача 021 закрывает лишь то, что masque **вообще не имел** этих полей.
-
----
-
-## Что НЕ в scope
-
-- **CONNECT-UDP (RFC 9298)** — здесь только CONNECT-IP. Отдельный спек, если понадобится generic UDP-прокси.
-- **h3-l4proxy** (mihomo `network: h3-l4proxy`, L4 CONNECT/TCP-стрим поверх, только TCP) — фаза позже.
-- **inbound / MASQUE-сервер** — только клиент-outbound.
-- **регистрация устройства в WARP** — вне ядра (Dart/LxBox).
-- **PQC** (`pq-enabled: true`) — cf-поле фиксируем в false.
-- **IP flow forwarding** (URI-шаблон с переменными host/port) — mihomo его тоже не поддерживает (`Varnames > 0` → ошибка).
+> **Auto-enabling fragmentation under `detour` is NOT here.** The problem (PMTU black hole, §TLS layer)
+> is common to all TLS-over-TCP outbounds, not masque-specific: `VLESS detour VLESS` fails
+> the same way. The other protocols already have the mechanism (`fragment`/`record_fragment` in
+> `OutboundTLSOptions`) — the question is only the default, and it must be changed uniformly, in the common layer.
+> Moved to [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md).
+> Task 021 closes only the fact that masque **had no** such fields at all.
 
 ---
 
-## Риски / открытые вопросы (итог)
+## What is NOT in scope
 
-1. **h2 extended-CONNECT gate — ✅ СНЯТ.** Оказалось не про h2c, а про то, что WARP не шлёт
-   SETTINGS `ENABLE_CONNECT_PROTOCOL`, и высокоуровневые h2-клиенты (stdlib и `x/net/http2`)
-   блокируют запрос. Решение — ручной фреймер на публичном `x/net/http2.Framer` + `hpack`
-   (обе уже в go.mod). БЕЗ http-форка. Плюс WARP h2 = **plain CONNECT** + `cf-connect-proto`,
-   а НЕ extended CONNECT с `:protocol`. См. TEST_PLAN §RESULTS.
-2. **Экспорт `NewStackDevice` — ✅ НЕ понадобился.** `transport/wireguard.NewDevice(System:false)`
-   уже экспортирован и даёт gVisor `stackDevice`. Ничего не экспортировали, WG-тесты не тронуты.
-3. **DER-формат ключей — ✅ СНЯТ.** Реальные WARP-ключи из ClashWARP-конфига (base64 DER
-   `ParseECPrivateKey`/`ParsePKIXPublicKey`) парсятся без изменений; формат Dart = наш формат.
-4. **Cloudflare non-RFC quirks могут дрейфовать** — открыто. Привязка к поведению mihomo Alpha
-   (референс). Зафиксированные quirks: `cf-connect-ip`, игнор Extended-CONNECT settings, h3-legacy
-   SETTINGS `0x276`, h2 plain-CONNECT + `cf-connect-proto`, pubkey-pinning вместо цепочки.
-5. **h3 под detour PMTU-дырой не задет** — h3 через detour отработал 4/4 на узле, где h2 висел:
-   QUIC сам держит `InitialPacketSize` 1242 и делает PLPMTUD. Фрагментация — h2-only.
-6. **Сломанное нижнее плечо бьёт не только по masque** — открыто. Связка `VLESS detour VLESS`
-   через тот же узел тоже падает (`EOF` на хендшейке верхнего REALITY). Замер не доведён —
-   у VLESS нет своего `mtu`, поэтому вопрос «хватает ли фрагментации только на хендшейке»
-   для него открыт. **Не в зоне SPEC 021**: если подтвердится, это отдельная задача про
-   TLS-фрагментацию у остальных outbound'ов (у них `fragment`/`record_fragment` уже есть в
-   `OutboundTLSOptions` — вопрос лишь в дефолте под detour).
+- **CONNECT-UDP (RFC 9298)** — only CONNECT-IP here. A separate spec if a generic UDP proxy is needed.
+- **h3-l4proxy** (mihomo `network: h3-l4proxy`, an L4 CONNECT/TCP stream on top, TCP only) — a later phase.
+- **inbound / MASQUE server** — only the client outbound.
+- **device registration in WARP** — outside the core (Dart/LxBox).
+- **PQC** (`pq-enabled: true`) — the cf field is fixed at false.
+- **IP flow forwarding** (a URI template with host/port variables) — mihomo does not support it either (`Varnames > 0` → error).
 
-## Результаты реализации (что реально легло)
+---
 
-Файлы:
-- `transport/masque/connectip/` — вкопанный connect-ip-go (connectip.go, capsule.go, iprange.go,
-  checksum.go, icmp.go) на `sagernet/quic-go`. Порт = смена импортов + `min` builtin (выкинут minmax.go),
-  без httpsfv/uritemplate (URI парсим `net/url`, capsule-header хардкод `?1`). Отброшены proxy/request/
-  client (серверная сторона + RFC-strict Dial). Компилируется без build-тегов.
-- `transport/masque/` — `profile.go` (cloudflare/standard + PrepareTLSConfig pinning + генерация client
-  cert), `masque.go` (ConnectTunnelH3 + IpConn), `request.go` (Extended CONNECT + advertiseDefaultRoute),
-  `client_h2.go` (capsule DATAGRAM поверх ручного HTTP/2 на `x/net/http2` Framer + hpack).
-- `protocol/masque/outbound.go` — adapter.Outbound: lazy run(), два насоса, DialContext/ListenPacket/Close.
+## Risks / open questions (summary)
+
+1. **h2 extended-CONNECT gate — ✅ REMOVED.** It turned out not to be about h2c, but about WARP not sending
+   the SETTINGS `ENABLE_CONNECT_PROTOCOL`, and high-level h2 clients (stdlib and `x/net/http2`)
+   block the request. The solution — a manual framer on the public `x/net/http2.Framer` + `hpack`
+   (both already in go.mod). WITHOUT an http fork. Plus WARP h2 = **plain CONNECT** + `cf-connect-proto`,
+   NOT an extended CONNECT with `:protocol`. See TEST_PLAN §RESULTS.
+2. **Exporting `NewStackDevice` — ✅ NOT needed.** `transport/wireguard.NewDevice(System:false)`
+   is already exported and gives a gVisor `stackDevice`. Nothing was exported, the WG tests are untouched.
+3. **DER key format — ✅ REMOVED.** Real WARP keys from a ClashWARP config (base64 DER
+   `ParseECPrivateKey`/`ParsePKIXPublicKey`) parse without changes; the Dart format = our format.
+4. **Cloudflare non-RFC quirks may drift** — open. Tied to the behavior of mihomo Alpha
+   (the reference). Recorded quirks: `cf-connect-ip`, ignoring the Extended CONNECT settings, h3-legacy
+   SETTINGS `0x276`, h2 plain CONNECT + `cf-connect-proto`, pubkey pinning instead of a chain.
+5. **h3 is not hit by the detour PMTU hole** — h3 through detour worked 4/4 on a node where h2 hung:
+   QUIC itself holds `InitialPacketSize` 1242 and does PLPMTUD. Fragmentation is h2-only.
+6. **A broken lower leg hits more than masque** — open. The `VLESS detour VLESS` combination
+   through the same node also fails (`EOF` on the handshake of the upper REALITY). The measurement was not finished —
+   VLESS has no `mtu` of its own, so the question "is fragmentation on the handshake alone enough"
+   is open for it. **Not in the SPEC 021 zone**: if confirmed, it is a separate task about
+   TLS fragmentation for the other outbounds (they already have `fragment`/`record_fragment` in
+   `OutboundTLSOptions` — the question is only the default under detour).
+
+## Implementation results (what actually landed)
+
+Files:
+- `transport/masque/connectip/` — the copied connect-ip-go (connectip.go, capsule.go, iprange.go,
+  checksum.go, icmp.go) on `sagernet/quic-go`. The port = changing imports + the `min` builtin (minmax.go thrown out),
+  without httpsfv/uritemplate (we parse the URI with `net/url`, the capsule header is hardcoded `?1`). The proxy/request/
+  client parts are dropped (the server side + RFC-strict Dial). Compiles without build tags.
+- `transport/masque/` — `profile.go` (cloudflare/standard + PrepareTLSConfig pinning + client
+  cert generation), `masque.go` (ConnectTunnelH3 + IpConn), `request.go` (Extended CONNECT + advertiseDefaultRoute),
+  `client_h2.go` (capsule DATAGRAM over a manual HTTP/2 on the `x/net/http2` Framer + hpack).
+- `protocol/masque/outbound.go` — adapter.Outbound: lazy run(), two pumps, DialContext/ListenPacket/Close.
 - `option/masque_lx.go`, `constant/proxy.go` (TypeMASQUE + displayName), `include/quic.go` (+quic_stub.go).
 
-Отклонения от плана спека:
-- **Экспорт `NewStackDevice` НЕ понадобился.** `transport/wireguard.NewDevice(DeviceOptions{Address,MTU})`
-  уже экспортирован и при `System:false` даёт gVisor `stackDevice` с Read/Write (raw IP) + DialContext/
-  ListenPacket + Start/Close. `SetDevice` — no-op для stackDevice, WG-device не нужен. Риск №2 снят.
-- **h2 БЕЗ http-форка.** Риск №1 снят, но не тем способом, что планировался: Extended CONNECT
-  (`:protocol`) не выражается ни через stdlib `net/http`, ни через `x/net/http2` `Transport`, поэтому
-  HTTP/2-соединение ведётся вручную — публичный `Framer` + `hpack` из `x/net/http2`; capsule DATAGRAM
-  (type 0) framing поверх `quicvarint`. НОВЫХ внешних зависимостей нет; `golang.org/x/net`
-  (icmp/ipv4/ipv6/http2) и `x/exp` уже в go.mod.
-- Без gvisor `NewDevice(System:false)` вернёт `ErrGVisorNotIncluded` при первом дайле (graceful, не паника).
+Deviations from the spec plan:
+- **Exporting `NewStackDevice` was NOT needed.** `transport/wireguard.NewDevice(DeviceOptions{Address,MTU})`
+  is already exported and with `System:false` gives a gVisor `stackDevice` with Read/Write (raw IP) + DialContext/
+  ListenPacket + Start/Close. `SetDevice` is a no-op for stackDevice, a WG device is not needed. Risk #2 removed.
+- **h2 WITHOUT an http fork.** Risk #1 was removed, but not the way that was planned: Extended CONNECT
+  (`:protocol`) cannot be expressed through either stdlib `net/http` or the `x/net/http2` `Transport`, so the
+  HTTP/2 connection is driven by hand — the public `Framer` + `hpack` from `x/net/http2`; capsule DATAGRAM
+  (type 0) framing on top of `quicvarint`. NO new external dependencies; `golang.org/x/net`
+  (icmp/ipv4/ipv6/http2) and `x/exp` are already in go.mod.
+- Without gvisor `NewDevice(System:false)` returns `ErrGVisorNotIncluded` on the first dial (graceful, not a panic).
 
-Проверки: `go build` (with_quic+with_gvisor+with_wireguard и stub-путь без quic), `go vet`, `gofmt -l`
-чисто. Юнит-тесты зелёные: profile-матрица, TLS-pinning, EC-ключи round-trip, capsule round-trip
-(route/address), IPv4-checksum (вектор 0xb861), parsePrefixes, decode `type:masque` через include-registry.
-Живой WARP подтверждён на устройстве (оба транспорта, h3 и h2) — см. шапку и [TEST_PLAN.md](TEST_PLAN.md) §RESULTS.
+Checks: `go build` (with_quic+with_gvisor+with_wireguard and the stub path without quic), `go vet`, `gofmt -l`
+clean. Unit tests are green: the profile matrix, TLS pinning, EC key round-trip, capsule round-trip
+(route/address), IPv4 checksum (vector 0xb861), parsePrefixes, decoding `type:masque` through the include registry.
+Live WARP confirmed on a device (both transports, h3 and h2) — see the header and [TEST_PLAN.md](TEST_PLAN.md) §RESULTS.
 
-## Референс
+## Reference
 
 - mihomo `Alpha`: `transport/masque/{masque.go,client_h2.go,l4proxy.go}`, `adapter/outbound/masque.go`
-  (порт от `Diniboy1123/usque` + `connect-ip-go`; изучены в разведке).
-- RFC 9484 (CONNECT-IP), RFC 9298 (CONNECT-UDP, для контраста), RFC 9297 (HTTP Datagrams).
-- Наш форк: `transport/wireguard/device_stack.go` (stackDevice), `sagernet/quic-go/http3`
+  (a port of `Diniboy1123/usque` + `connect-ip-go`; studied during reconnaissance).
+- RFC 9484 (CONNECT-IP), RFC 9298 (CONNECT-UDP, for contrast), RFC 9297 (HTTP Datagrams).
+- Our fork: `transport/wireguard/device_stack.go` (stackDevice), `sagernet/quic-go/http3`
   (OpenRequestStream/SendDatagram/capsule), `include/quic.go`.
-- Апстрим-запрос: SagerNet/sing-box#4000.
+- The upstream request: SagerNet/sing-box#4000.

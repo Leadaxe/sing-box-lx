@@ -1,25 +1,29 @@
 # SPEC: 053 — REALITY_MIN_CLIENT_VER
 
-**Фича:** [REALITY](../../FEATURES/017-REALITY/FEATURE.md) · хотфикс в [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [REALITY](../../FEATURES/017-REALITY/FEATURE.md) · a hotfix in [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — протухшая константа апстрима, жива в upstream на момент фикса |
-| Статус | D (done) — фикс в релизах с v1.14.0-lx.22-rc.1; полевой прогон 2026-09-13 на стенде [SPEC 083 §2](../083-REALITY_KEY_SHARE/HISTORY.md#task-083): Xray v26.7.11 с незаданным `minClientVer` — ходит, контрольная сборка с `1.8.1` — `hs.c.conn == conn: false` |
+| Type | B (bug) — a stale upstream constant, still alive in upstream at the time of the fix |
+| Status | D (done) — the fix is in releases since v1.14.0-lx.22-rc.1; a field run of 2026-09-13 on the stand of [SPEC 083 §2](../083-REALITY_KEY_SHARE/HISTORY.md#task-083): Xray v26.7.11 with `minClientVer` unset — works, a control build with `1.8.1` — `hs.c.conn == conn: false` |
 
-Xray-сервер начиная с v26.7.11 по умолчанию требует клиента версии ≥ 26.3.27.
-Апстримный sing-box объявляет в REALITY-рукопожатии зашитую с 2023 года версию
-`1.8.1` и потому **тихо** отбрасывается — без ошибки, подменой на камуфляжный сайт.
-Фикс — объявлять ровно требуемый минимум `26.3.27`.
+An Xray server since v26.7.11 by default requires a client of version ≥ 26.3.27.
+The upstream sing-box declares in the REALITY handshake the version `1.8.1`
+hard-coded since 2023 and therefore is **silently** dropped — without an error,
+by a switch to the decoy site. The fix is to declare exactly the required
+minimum `26.3.27`.
 
-Build-tag: нет (правка безусловна, внутри `with_utls`). Scope: **client-only**.
+Build tag: none (the change is unconditional, inside `with_utls`). Scope:
+**client-only**.
 
 ---
 
-## 1. Проблема
+## 1. Problem
 
-REALITY передаёт версию клиента в первых трёх байтах `SessionId` ClientHello.
-Апстримный sing-box пишет туда константу:
+REALITY carries the client version in the first three bytes of the ClientHello
+`SessionId`. The upstream sing-box writes a constant there:
 
 ```go
 hello.SessionId[0] = 1
@@ -27,14 +31,15 @@ hello.SessionId[1] = 8
 hello.SessionId[2] = 1
 ```
 
-Это версия sing-box 1.8.1, зашитая в [common/tls/reality_client.go](../../../common/tls/reality_client.go)
-коммитом `fe053e26b` (декабрь 2023) и с тех пор не обновлявшаяся: файл целиком
-апстримный, ни одной lx-правки в его истории нет.
+This is the version of sing-box 1.8.1, hard-coded in
+[common/tls/reality_client.go](../../../common/tls/reality_client.go) by the
+commit `fe053e26b` (December 2023) and not updated since: the file is entirely
+upstream, there is not one lx edit in its history.
 
-### 1.1 Что изменилось на стороне Xray
+### 1.1 What changed on the Xray side
 
-Коммит `af7eb68` (RPRX, 2026-07-11) в `infra/conf/transport_security.go` добавил
-дефолт для незаданного `minClientVer`:
+The commit `af7eb68` (RPRX, 2026-07-11) in `infra/conf/transport_security.go`
+added a default for an unset `minClientVer`:
 
 ```go
 } else {
@@ -42,18 +47,20 @@ hello.SessionId[2] = 1
 }
 ```
 
-Первый релиз с этим дефолтом — **v26.7.11** (v26.6.27 его ещё не несёт).
-Порог `26.3.27` — это последняя невыпущенная-как-prerelease версия Xray, то есть
-операторы обновлённых серверов получают отсечку **без явного действия с их стороны**.
+The first release with this default is **v26.7.11** (v26.6.27 does not carry it
+yet). The threshold `26.3.27` is the latest Xray version that was not released
+as a prerelease, so the operators of updated servers get the cutoff **without
+any action of their own**.
 
-До коммита незаданный `minClientVer` оставлял `config.MinClientVer == nil`, и первая
-же клауза сравнения делала проверку вакуумно-истинной — то есть проверки не было вовсе.
+Before the commit, an unset `minClientVer` left `config.MinClientVer == nil`, and
+the very first clause of the comparison made the check vacuously true — that is,
+there was no check at all.
 
-### 1.2 Механика сравнения
+### 1.2 The comparison mechanics
 
-Проверка в `XTLS/REALITY/tls.go` (функция `Server()`) — не побайтовая: три байта
-пакуются в одно целое хелпером `Value()` (`26<<16|3<<8|27` = 1704731) и сравниваются
-целиком:
+The check in `XTLS/REALITY/tls.go` (the function `Server()`) is not bytewise:
+the three bytes are packed into one integer by the helper `Value()`
+(`26<<16|3<<8|27` = 1704731) and compared as a whole:
 
 ```go
 if (config.MinClientVer == nil || Value(hs.c.ClientVer[:]...) >= Value(config.MinClientVer...)) &&
@@ -64,83 +71,94 @@ if (config.MinClientVer == nil || Value(hs.c.ClientVer[:]...) >= Value(config.Mi
 }
 ```
 
-Два следствия, важных для нас:
+Two consequences that matter to us:
 
-- сравнение **`>=`**, а не строгое `>`: клиент, объявляющий ровно `26.3.27`,
-  проходит. Объявлять больше требуемого незачем;
-- наш `1.8.1` = 67585 против порога 1704731 — мимо с огромным запасом.
+- the comparison is **`>=`**, not a strict `>`: a client that declares exactly
+  `26.3.27` passes. There is no reason to declare more than required;
+- our `1.8.1` = 67585 against the threshold 1704731 — a miss with a huge margin.
 
-### 1.3 Почему симптом выглядит не как отказ
+### 1.3 Why the symptom does not look like a refusal
 
-Версия — одно из четырёх AND-условий, и единственный их эффект это присваивание
-`hs.c.conn = conn`. При провале любого условия сервер не закрывает соединение,
-а прозрачно проксирует его на `config.Dest` — настоящий камуфляжный сайт с его
-настоящим сертификатом. Это сделано намеренно, чтобы пробер не мог отличить
-REALITY-сервер по форме отказа.
+The version is one of four AND conditions, and their only effect is the
+assignment `hs.c.conn = conn`. When any condition fails, the server does not
+close the connection but transparently proxies it to `config.Dest` — the real
+decoy site with its real certificate. This is done on purpose, so that a prober
+cannot tell a REALITY server by the shape of a refusal.
 
-Отсюда форма жалобы: рукопожатие «удаётся», ошибки нет, но трафик уходит
-на чужой сайт. На клиенте это видно только как `uConn.Verified == false`
-(в терминах апстрима — «received real certificate (potential MITM or redirection)»),
-и неотличимо от неверного shortId, разъехавшихся часов или чужого публичного ключа.
+Hence the shape of the complaint: the handshake "succeeds", there is no error,
+but the traffic goes to somebody else's site. On the client this is visible only
+as `uConn.Verified == false` (in upstream's terms — "received real certificate
+(potential MITM or redirection)"), and is indistinguishable from a wrong
+shortId, a drifted clock or a foreign public key.
 
-### 1.4 Зона поражения
+### 1.4 Blast radius
 
-Все REALITY-клиенты форка без исключения: `SessionId[0..2]` пишется в одном
-месте (`common/tls/reality_client.go`), общем для всех протоколов поверх REALITY
-(VLESS, trojan, vmess, XHTTP-поверх-REALITY). Внешнее условие — сервер Xray
-≥ v26.7.11 с незаданным `minClientVer`. Затронуты все клиенты экосистемы
-одинаково: mihomo закрыл это той же правкой (`wiktorbgu/mihomo-mikrotik@d8231b3`,
-sed по трём тем же строкам).
+All REALITY clients of the fork without exception: `SessionId[0..2]` is written
+in one place (`common/tls/reality_client.go`), shared by all protocols over
+REALITY (VLESS, trojan, vmess, XHTTP-over-REALITY). The external condition is an
+Xray server ≥ v26.7.11 with `minClientVer` unset. All clients of the ecosystem
+are affected equally: mihomo closed this with the same edit
+(`wiktorbgu/mihomo-mikrotik@d8231b3`, a sed over the same three lines).
 
-## 2. Доказательство
+## 2. Evidence
 
-- Line-cited контракт сервера: `XTLS/REALITY/tls.go` (`Value()` + четвёрка условий),
-  `Xray-core/infra/conf/transport_security.go` (дефолт из `af7eb68`).
-- Дефолт присутствует в теге `v26.7.11` и отсутствует в предыдущем `v26.6.27`.
-- Наш объявляемый `1.8.1` — прямым чтением файла; история файла подтверждает,
-  что константа апстримная и не обновлялась с 2023.
-- Полевой прогон — 2026-09-13, стенд SPEC 083 §2 (Xray v26.7.11 и v26.7.28 на
-  loopback): с `26.3.27` — HTTP 204 на всех отпечатках; контрольная сборка с
-  `1.8.1` — в логе сервера `hs.c.ClientVer: [1 8 1]`, `hs.c.conn == conn: false`,
-  на клиенте `reality verification failed`.
+- A line-cited server contract: `XTLS/REALITY/tls.go` (`Value()` + the four
+  conditions), `Xray-core/infra/conf/transport_security.go` (the default from
+  `af7eb68`).
+- The default is present in the tag `v26.7.11` and absent in the previous
+  `v26.6.27`.
+- Our declared `1.8.1` — by a direct read of the file; the file history confirms
+  that the constant is upstream's and has not been updated since 2023.
+- The field run — 2026-09-13, the SPEC 083 §2 stand (Xray v26.7.11 and v26.7.28
+  on loopback): with `26.3.27` — HTTP 204 on all fingerprints; a control build
+  with `1.8.1` — in the server log `hs.c.ClientVer: [1 8 1]`,
+  `hs.c.conn == conn: false`, on the client `reality verification failed`.
 
-## 3. Требования
+## 3. Requirements
 
-- REALITY-клиент объявляет версию `26, 3, 27` — ровно порог, не выше.
-- Правка безусловная: отдельной ручки в конфиг не вводим (см. Границы).
-- Совместимость со старыми серверами сохраняется: они либо не сверяют версию
-  вовсе (`minClientVer` не задан → nil), либо сверяют с порогом ниже нашего.
-- Минимальный дифф: три константы + маркер `// lx:` с причиной и ссылкой на
-  апстрим-коммит, чтобы правка не потерялась на мерже.
+- The REALITY client declares the version `26, 3, 27` — exactly the threshold,
+  not higher.
+- The change is unconditional: we do not introduce a separate knob into the
+  config (see Boundaries).
+- Compatibility with old servers is kept: they either do not check the version
+  at all (`minClientVer` is unset → nil), or check against a threshold lower than
+  ours.
+- A minimal diff: three constants + a `// lx:` marker with the reason and a link
+  to the upstream commit, so the edit is not lost on a merge.
 
-## 4. Критерии приёмки
+## 4. Acceptance criteria
 
-- Сборка `go build -tags with_utls ./common/tls/` зелёная.
-- `grep` по `SessionId\[0\]` даёт ровно одно место — правка не разъехалась по дереву.
-- Field: VLESS+REALITY-узел на сервере Xray ≥ v26.7.11 с незаданным `minClientVer`
-  ходит (до фикса — подмена на dest-сайт). ✅ 2026-09-13, стенд SPEC 083 §2.
+- The build `go build -tags with_utls ./common/tls/` is green.
+- `grep` for `SessionId\[0\]` gives exactly one place — the edit did not spread
+  across the tree.
+- Field: a VLESS+REALITY node on an Xray server ≥ v26.7.11 with `minClientVer`
+  unset works (before the fix — a switch to the dest site). ✅ 2026-09-13, the
+  SPEC 083 §2 stand.
 
-## 5. Границы
+## 5. Boundaries
 
-- Серверная сторона REALITY (`common/tls/reality_server.go`) вне scope: форк
-  client-focused, отсечка живёт на сервере и его настройками не управляем.
-- Ручку в конфиг (объявляемая версия) не вводим: значение диктуется чужим
-  порогом, а не пользовательским выбором, и осмысленных альтернатив у него нет.
-- Реальную версию форка сюда не подставляем: поле сравнивается с чужим порогом
-  как число, а не идентифицирует наш билд. Совпадение с версией Xray — свойство
-  протокола, а не подделка identity.
-- Обратной проверки (клиент → версия сервера) в REALITY не существует: полей
-  `ServerVer`/`MinServerVer` в `XTLS/REALITY` нет, объявленный `26.3.27` ничего
-  не ломает встречно.
+- The server side of REALITY (`common/tls/reality_server.go`) is out of scope:
+  the fork is client-focused, the cutoff lives on the server and we do not
+  control its settings.
+- We do not introduce a knob into the config (the declared version): the value is
+  dictated by somebody else's threshold, not by a user's choice, and has no
+  meaningful alternatives.
+- We do not substitute the real version of the fork here: the field is compared
+  with somebody else's threshold as a number, and does not identify our build.
+  The match with the Xray version is a property of the protocol, not a forgery of
+  identity.
+- There is no reverse check (client → server version) in REALITY: there are no
+  `ServerVer`/`MinServerVer` fields in `XTLS/REALITY`, the declared `26.3.27`
+  breaks nothing in the other direction.
 
-## 6. Условие снятия
+## 6. Removal condition
 
-Апстрим sing-box сам поднимет константу в `common/tls/reality_client.go`
-(или начнёт брать её из версии билда) — тогда наш патч снимается.
+Upstream sing-box itself raises the constant in `common/tls/reality_client.go`
+(or starts taking it from the build version) — then our patch is removed.
 
-**Проверять на каждом мерже апстрима**: файл апстримный и активно трогается
-(`kTLS`, `ECH`, `TLS spoof` — все от 世界), поэтому конфликт вероятен, а тихий
-откат правки встречным изменением — тем более. Дополнительный риск: порог на
-стороне Xray может подняться ещё раз, и тогда потребуется новый бамп трёх байт —
-автоматически это не отслеживается, сигналом будут жалобы вида «REALITY-узел
-не ходит, ошибки нет».
+**Check on every upstream merge**: the file is upstream's and is actively touched
+(`kTLS`, `ECH`, `TLS spoof` — all by 世界), so a conflict is likely, and a silent
+rollback of the edit by a counter change is even more so. An additional risk: the
+threshold on the Xray side may rise again, and then a new bump of the three bytes
+will be needed — it is not tracked automatically, the signal will be complaints
+of the form "the REALITY node does not work, there is no error".

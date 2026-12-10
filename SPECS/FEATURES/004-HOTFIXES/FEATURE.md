@@ -1,585 +1,585 @@
-# FEATURE 004 — HOTFIXES — что мы чиним за апстримом
+# FEATURE 004 — HOTFIXES — what we fix behind upstream
 
-| Поле | Значение |
+> 🌐 Русская версия: **[FEATURE.ru.md](FEATURE.ru.md)**.
+
+| Field | Value |
 |------|----------|
-| Тип | Процессная фича (постоянная работа форка) |
-| Build-tag | — (фиксы встроены в ядро) |
-| Состояние | Живой реестр |
+| Type | Process feature (ongoing work of the fork) |
+| Build tag | — (the fixes are built into the core) |
+| State | Live register |
 
-Форк не пишется с нуля — он дорабатывает продукт SagerNet. Часть работы
-поэтому не «добавить своё», а **починить чужое**: баги апстрима, которые
-бьют по нашим пользователям, чинятся у нас, потому что ждать апстрим дороже.
+The fork is not written from scratch — it builds on the SagerNet product. So part of
+the work is not "add our own" but **fix what belongs to someone else**: upstream bugs
+that hit our users are fixed here, because waiting for upstream costs more.
 
-Отсюда обязанность, которой нет у обычной фичи: каждый хотфикс — это патч
-поверх чужой базы, и у него должен быть **срок годности**. Пока апстрим
-не починил то же самое, мы держим фикс и платим за него на каждом мерже;
-как только починил — фикс надо снять, иначе он начнёт конфликтовать
-или тихо расходиться с новой логикой.
+This brings an obligation an ordinary feature does not have: every hotfix is a patch
+on top of someone else's base, and it must have a **shelf life**. While upstream
+has not fixed the same thing, we hold the fix and pay for it on every merge;
+as soon as it has, the fix must be removed, or it starts to conflict
+or quietly diverge from the new logic.
 
-Поэтому каждая запись несёт **условие снятия**. Реестр того, что уже снято
-и за чем следить, — [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md).
+So every entry carries a **removal condition**. The register of what has already been removed
+and what to watch is [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md).
 
 ## Promises
 
-<!-- backfill 2026-07-31 · утверждено владельцем 2026-08-01 -->
+<!-- backfill 2026-07-31 · approved by the owner 2026-08-01 -->
 
-- **P1. У каждого держащегося фикса есть условие снятия.** Запись реестра без
-  условия снятия — долг без срока: на каждом мерже апстрима мы платим за патч,
-  не зная, когда перестать. Держатель ожидания — сопровождающий форка.
-  Свидетель: тот случай, когда при бампе submodule или мерже апстрима по
-  строке реестра видно, что именно проверить и когда фикс снять (010 снят
-  ровно так). Мутация: новая запись «держим» без условия снятия.
-- **P2. Вложенные туннели через `detour` несут трафик.** Инкапсуляция
-  раздувает внешнюю датаграмму; без фикса она молча дропалась из-за DF.
-  Свидетель: тот случай, когда AWG-over-AWG через `detour` поднимается и
-  качает данные; тот случай, когда явный `"udp_fragment": false` возвращает
-  DF. Мутация: нижнее плечо туннельного outbound снова форсит DF по умолчанию.
-- **P3. Опечатка в `detour` видна на старте.** Нода с несуществующим
-  провайдером падает при запуске с внятной ошибкой, а не живёт «мёртвой,
-  в логах пусто». Свидетель: тот случай, когда конфиг с опечаткой в теге
-  отвергается на старте. Мутация: возврат ленивого резолва с кэшированием
-  промаха.
-- **P4. Остановка туннеля завершается быстро.** `box.Close()` при десятках
-  WG/AWG-нод — доли секунды, ничего не остаётся недозакрытым. Свидетель:
-  тот случай, когда профиль с ~20-30 пропингованными нодами останавливается
-  без 10-секундного зависания. Мутация: снятие quiesce-этапа или гейта
-  in-flight wake.
-- **P5. WG/AWG-узел с умершим путём чинит себя сам — и быстро.** Если
-  состояние потока на пути умерло (сон устройства → протухший NAT/DPI
-  5-tuple), узел сам пересоздаёт сокет и восстанавливается без реконнекта
-  пользователя: страховочно по give-up (~90 с), досрочно при доказуемо
-  мёртвой сессии (нет keypair / handshake старше 180 с → ~15 с) и мгновенно
-  по событийному нуджу потребителя (`RebindStaleEndpoints()` на пробуждении
-  устройства) *(v2, 2026-08-02 — расширено по полевому остатку, см.
-  HISTORY.md задачи 041)*; в здоровом/спящем состоянии любой триггер ничего
-  не стоит; пиновый `listen_port` не меняется (самолечение тогда ограничено).
-  Свидетель: тот случай, когда узел с мёртвым первым сокетом восстанавливается
-  после give-up сам; тот случай, когда второй give-up в окне не даёт второго
-  пересоздания; тот случай, когда после пробуждения устройства пинг узла
-  зелёный в первые секунды, а не на второй минуте. Мутация: rebind без смены
-  порта при непинованном `listen_port`; фоновый опрос/таймер вместо
-  событийных триггеров; нудж, будящий idle-спящие узлы.
+- **P1. Every fix we hold has a removal condition.** A register entry without a
+  removal condition is a debt without a due date: on every upstream merge we pay for the patch
+  without knowing when to stop. The holder of the expectation is the fork maintainer.
+  Witness: the case where, on a submodule bump or an upstream merge, the register
+  row shows exactly what to check and when to remove the fix (010 was removed
+  exactly this way). Mutation: a new "hold" entry without a removal condition.
+- **P2. Nested tunnels through `detour` carry traffic.** Encapsulation
+  inflates the outer datagram; without the fix it was silently dropped because of DF.
+  Witness: the case where AWG-over-AWG through `detour` comes up and
+  moves data; the case where an explicit `"udp_fragment": false` brings back
+  DF. Mutation: the lower leg of a tunnel outbound forces DF by default again.
+- **P3. A typo in `detour` is visible at startup.** A node with a nonexistent
+  provider fails at startup with a clear error instead of living "dead,
+  nothing in the logs". Witness: the case where a config with a typo in the tag
+  is rejected at startup. Mutation: a return to lazy resolution with
+  caching of the miss.
+- **P4. Stopping the tunnel finishes fast.** `box.Close()` with dozens of
+  WG/AWG nodes takes fractions of a second, nothing is left half-closed. Witness:
+  the case where a profile with ~20-30 pinged nodes stops
+  without a 10-second hang. Mutation: removing the quiesce stage or the
+  in-flight wake gate.
+- **P5. A WG/AWG node with a dead path repairs itself — and fast.** If the
+  flow state on the path has died (device sleep → stale NAT/DPI
+  5-tuple), the node recreates its socket itself and recovers without a user
+  reconnect: as a safety net on give-up (~90 s), early on a provably
+  dead session (no keypair / handshake older than 180 s → ~15 s) and instantly
+  on the consumer's event nudge (`RebindStaleEndpoints()` on device
+  wake-up) *(v2, 2026-08-02 — extended after a field remainder, see
+  HISTORY.md of task 041)*; in a healthy/sleeping state any trigger costs
+  nothing; a pinned `listen_port` does not change (self-repair is then limited).
+  Witness: the case where a node with a dead first socket recovers
+  after give-up on its own; the case where a second give-up within the window does not cause a second
+  recreation; the case where after device wake-up the node's ping
+  is green within the first seconds, not in the second minute. Mutation: rebind without a port
+  change when `listen_port` is not pinned; background polling/timer instead of
+  event triggers; a nudge that wakes idle-sleeping nodes.
 
-- **P6. Смерть acceptLoop system-стека не фатальна.** Если acceptLoop
-  умирает из-за чужого вмешательства в listener-fd (реальный кейс — reload:
-  `errno=EINVAL`, сокет разлушен shutdown'ом, а не закрыт), стек логирует
-  warn с errno, переоткрывает listener и продолжает принимать TCP — новый
-  TCP не остаётся навсегда с мгновенным RST при живом QUIC/UDP. Свидетель:
-  два живых восстановления, зафиксированных на устройстве. Мутация: тихий
-  выход из acceptLoop без relisten.
+- **P6. The death of the system stack's acceptLoop is not fatal.** If acceptLoop
+  dies because of outside interference with the listener fd (a real case — reload:
+  `errno=EINVAL`, the socket was un-listened by shutdown, not closed), the stack logs
+  a warn with the errno, reopens the listener and keeps accepting TCP — new
+  TCP does not stay with an instant RST forever while QUIC/UDP is alive. Witness:
+  two live recoveries recorded on a device. Mutation: a silent
+  exit from acceptLoop without relisten.
 
-- **P7. Узел с выключенным TLS — это plain-TCP, а не краш.** Trojan/VLESS-нода
-  с `"tls": {"enabled": false}` (легальный конфиг, типовой для публичных
-  подписок) дозванивается плоским TCP; она не может уронить процесс ядра —
-  ни на URL-тесте, ни на живом трафике. Свидетель: тот случай, когда конфиг
-  с plain-trojan нодой проходит `check`, а её дозвон не рождает TLS-рукопожатие;
-  red/green юниты обоих пакетов. Мутация: создание TLS-dialer без проверки,
-  что TLS-конфиг реально построен.
+- **P7. A node with TLS disabled is plain TCP, not a crash.** A Trojan/VLESS node
+  with `"tls": {"enabled": false}` (a legal config, typical for public
+  subscriptions) dials over plain TCP; it cannot bring down the core process —
+  neither on a URL test nor on live traffic. Witness: the case where a config
+  with a plain-trojan node passes `check`, and its dial does not produce a TLS handshake;
+  red/green units of both packages. Mutation: creating a TLS dialer without checking
+  that the TLS config was actually built.
 
-- **P8. RPC, пришедший до готовности сервиса, — no-op, а не краш.** Команда
-  управления ядром (сброс сети на смену интерфейса, опрос WiFi-состояния),
-  доставленная в окно между созданием box и завершением его старта, тихо
-  игнорируется; процесс не падает. Свидетель: тот случай, когда смена
-  WiFi↔LTE ровно в момент запуска туннеля не роняет приложение; red/green
-  юнит на `ResetNetwork` без пройденной стадии инициализации. Мутация: гейт
-  ранних RPC по наличию объекта (`Box() != nil`) вместо статуса готовности.
+- **P8. An RPC that arrives before the service is ready is a no-op, not a crash.** A core
+  control command (network reset on an interface change, WiFi-state polling)
+  delivered in the window between the creation of the box and the end of its startup is quietly
+  ignored; the process does not crash. Witness: the case where a
+  WiFi↔LTE switch exactly at the moment the tunnel starts does not crash the app; a red/green
+  unit on `ResetNetwork` without a completed initialization stage. Mutation: gating
+  early RPCs on object presence (`Box() != nil`) instead of a readiness status.
 
-- **P9. Неудачный TCP-дозвон не роняет процесс.** Соединение, не дошедшее до
-  established (узел молчит, RST, таймаут), отваливается по таймауту как
-  обычная ошибка — оно не может убить ядро вместе с туннелем, сколько бы
-  ретрансмитов SYN ни пришло следом. Свидетель: тот случай, когда поток
-  коннектов на «чёрную дыру» при включённом сниффинге переживается без
-  паники; red/green юнит в форке gvisor на endpoint с занулённым handshake
-  в состоянии `connecting`. Мутация: разыменование `ep.h` в
-  `handleConnecting` под гейтом, проверяющим только состояние endpoint'а.
+- **P9. A failed TCP dial does not bring down the process.** A connection that did not reach
+  established (the node is silent, RST, timeout) drops off on timeout like an
+  ordinary error — it cannot kill the core together with the tunnel, however many
+  SYN retransmits follow. Witness: the case where a stream of
+  connects to a "black hole" with sniffing enabled is survived without a
+  panic; a red/green unit in the gvisor fork on an endpoint with a zeroed handshake
+  in the `connecting` state. Mutation: dereferencing `ep.h` in
+  `handleConnecting` under a gate that checks only the endpoint state.
 
-- **P10. Провал bind одного адресного семейства не гасит второе.** WG/AWG-узел
-  на машине, где default-интерфейс не участвует в IPv6-стеке (типовой случай —
-  снятая галка «IP версии 6» на адаптере: `IPV6_UNICAST_IF` → WSAEINVAL),
-  живёт на IPv4: v6-сокет молча не открывается — как при EAFNOSUPPORT, —
-  вместо того чтобы провалить весь `Open`, закрыть уже открытый v4-сокет и
-  оставить устройство вообще без сокетов («address family not supported by
-  protocol» на каждой инициации). Порт выжившего сокета при деградации
-  сохраняется. Свидетель: юнит «v6-fail → v4 жив и носит пакеты» (кросс-
-  платформенный) и windows-юнит на WSAEINVAL (red на базе до фикса); тот
-  случай, когда на машине жалобы туннель поднимается без правки настроек
-  адаптера. Мутация: возврат фильтра деградации к одному EAFNOSUPPORT;
-  безусловный `v4conn.Close()` в ветках ошибок v6; потеря порта выжившего
-  сокета при деградации.
+- **P10. A bind failure of one address family does not take down the other.** A WG/AWG node
+  on a machine where the default interface does not take part in the IPv6 stack (a typical case —
+  the "IP version 6" checkbox cleared on the adapter: `IPV6_UNICAST_IF` → WSAEINVAL),
+  lives on IPv4: the v6 socket quietly does not open — as with EAFNOSUPPORT —
+  instead of failing the whole `Open`, closing the already opened v4 socket and
+  leaving the device with no sockets at all ("address family not supported by
+  protocol" on every initiation). The port of the surviving socket is
+  kept on degradation. Witness: the unit "v6 fails → v4 is alive and carries packets" (cross-
+  platform) and a windows unit on WSAEINVAL (red on the base before the fix); the
+  case where on the complainant's machine the tunnel comes up without changing the adapter
+  settings. Mutation: returning the degradation filter to EAFNOSUPPORT alone;
+  an unconditional `v4conn.Close()` in the v6 error branches; losing the port of the surviving
+  socket on degradation.
 
-- **P11. Остановка во время запуска не роняет процесс.** Демон намеренно
-  разрешает `CloseService` пока `instance.Start()` ещё идёт (стоп не должен
-  ждать медленный старт), поэтому `Box.Close` легален в любой точке
-  `Box.Start` — и WG/AWG-эндпоинт обязан это переживать: стадия старта,
-  накрытая закрытием, либо атомарно доделывается и тут же корректно
-  закрывается, либо чисто отказывает (`os.ErrClosed`), но не трогает
-  обнулённый tun-device. Двойной конкурентный `Box.Close` — чистый отказ,
-  не паника double-close. Свидетель: red/green юнит «Close, затем Start» на
-  nil-device харнесе (red = nil-паника в транспортном Start); смоук
-  `Box.Start` ∥ `Box.Close` с прогонкой закрытия по всей траектории старта
-  (без `-race`: детектор дополнительно видит три известные апстрим-гонки вне
-  WG — debugHTTPServer, монитор интерфейсов, Router — они вне обещания и
-  задокументированы в SPEC 072). Мутация: вызов транспортного `Start` вне
-  `resumeMu`; возврат select-then-close идемпотентности `Box.Close`.
+- **P11. Stopping during startup does not bring down the process.** The daemon deliberately
+  allows `CloseService` while `instance.Start()` is still running (a stop must not
+  wait for a slow start), so `Box.Close` is legal at any point of
+  `Box.Start` — and the WG/AWG endpoint must survive that: a start stage
+  overlapped by a close either completes atomically and is immediately closed correctly,
+  or cleanly refuses (`os.ErrClosed`), but does not touch the zeroed
+  tun device. A double concurrent `Box.Close` is a clean refusal,
+  not a double-close panic. Witness: a red/green unit "Close, then Start" on a
+  nil-device harness (red = nil panic in the transport Start); a smoke test
+  `Box.Start` ∥ `Box.Close` that sweeps the close across the whole start trajectory
+  (without `-race`: the detector additionally sees three known upstream races outside
+  WG — debugHTTPServer, the interface monitor, Router — they are outside the promise and
+  documented in SPEC 072). Mutation: calling the transport `Start` outside
+  `resumeMu`; returning the select-then-close idempotency of `Box.Close`.
 
-- **P12. Один мёртвый detour-узел не замораживает сетевую машинерию процесса.**
-  Дозвон WG-бинда через detour ограничен по времени (`C.TCPTimeout`; XHTTP-dial
-  сам паркуется, пока HTTP-слой не принял тело запроса — SPEC 077, прежде
-  сторож dial-контекста SPEC 050): полумёртвая нода стоит своему
-  эндпоинту ретрай-цикла в 15 с, а не вечного захвата `connAccess` со всей
-  очередью за ним (Send, Close, rebind). ПРОВАЛ поднятия стрима (ошибка
-  RoundTrip, не-200, мёртвый pooled-conn XMUX) до принятия тела валит сам
-  dial с причиной (SPEC 077), после — рвёт upload-пайп сам: заблокированный
-  Write выходит с причиной отказа, а не висит на пайпе, который никто не
-  прочтёт (дыра дампа 2026-08-17: сторож 050 снимался по `created`, а
-  `created` закрывается и при провале). После возврата из dial dial-контекст
-  на conn не влияет — контракт `net.Dialer`, на который опирается пул
-  DNS-транспорта (SPEC 077). Жизнь стрима не
-  привязана к dial-контексту: истёкший дедлайн дайла НЕ убивает живое
-  соединение (иначе — реконнект-цикл каждые 15 с), каждый upload-POST
-  packet-up ограничен собственным бюджетом, `Close` обрывает подвисшие
-  RoundTrip'ы. Реакция эндпоинта на pause-события (`Down`/`Up`) исполняется
-  вне замка pause-менеджера — подписчик, упёршийся в мьютексы устройства,
-  больше не останавливает доставку pause/wake/смены сети всему процессу;
-  всплеск событий сходится к последнему (latest-wins), закрытие инвалидирует
-  очередь. Свидетель: red/green юнит «дозвон в чёрную дыру возвращается в
-  пределах бюджета и отпускает `connAccess`» (red = вечное зависание);
-  red/green юниты raise-провалов и conn-жизни (`raise_failure_test.go`: провал
-  raise валит dial с причиной; conn переживает дедлайн дайла; пост ограничен;
-  Close рвёт pending RoundTrip) и dial-контракта (`dial_ctx_contract_test.go`:
-  отмена сразу после возврата не трогает conn; dial ждёт принятия тела;
-  полуживой узел — ошибка из dial в дедлайн; слот пула отдаётся ровно раз); юниты механики диспатча (не блокирует,
-  latest-wins, инвалидация штампом закрытия); полевые дампы 2026-08-12 и
-  2026-08-17 как эталоны симптома. Мутация: dial под `connAccess` без
-  дедлайна; error-ветка raise без разбития пайпа (только `setupReader`);
-  возврат запросов XHTTP на dial-контекст; возврат conn из XHTTP-dial до
-  принятия тела (сторож снаружи dial в любой форме — пул DNS отменяет
-  контекст раньше любого подъёма); безлимитный upload-POST; возврат
-  синхронного `Down`/`Up` в pause-колбэк.
+- **P12. One dead detour node does not freeze the process's network machinery.**
+  The dial of a WG bind through a detour is time-limited (`C.TCPTimeout`; the XHTTP dial
+  parks itself until the HTTP layer has accepted the request body — SPEC 077, formerly
+  the dial-context watchdog of SPEC 050): a half-dead node costs its
+  endpoint a 15 s retry cycle, not an eternal grab of `connAccess` with the whole
+  queue behind it (Send, Close, rebind). A FAILURE to bring a stream up (a
+  RoundTrip error, non-200, a dead pooled XMUX conn) before the body is accepted fails the dial itself with the cause (SPEC 077), afterwards — tears the upload pipe itself: a blocked
+  Write exits with the failure cause instead of hanging on a pipe nobody
+  will read (the hole of the 2026-08-17 dump: the 050 watchdog was released on `created`,
+  and `created` is also closed on failure). After the dial returns, the dial context
+  has no effect on the conn — the `net.Dialer` contract the DNS transport pool relies on
+  (SPEC 077). The life of a stream is not
+  tied to the dial context: an expired dial deadline does NOT kill a live
+  connection (otherwise — a reconnect cycle every 15 s), every packet-up upload POST
+  is limited by its own budget, `Close` aborts hanging
+  RoundTrips. The endpoint's reaction to pause events (`Down`/`Up`) runs
+  outside the pause manager's lock — a subscriber stuck on device mutexes
+  no longer stops delivery of pause/wake/network-change to the whole process;
+  a burst of events converges to the last one (latest-wins), closing invalidates
+  the queue. Witness: a red/green unit "a dial into a black hole returns
+  within the budget and releases `connAccess`" (red = hangs forever);
+  red/green units of raise failures and conn life (`raise_failure_test.go`: a raise
+  failure fails the dial with the cause; the conn survives the dial deadline; a post is limited;
+  Close tears a pending RoundTrip) and of the dial contract (`dial_ctx_contract_test.go`:
+  cancellation right after return does not touch the conn; the dial waits for the body to be accepted;
+  a half-alive node — an error from the dial at the deadline; a pool slot is handed back exactly once); units of the dispatch mechanics (does not block,
+  latest-wins, invalidation by the close stamp); field dumps of 2026-08-12 and
+  2026-08-17 as reference symptoms. Mutation: a dial under `connAccess` without
+  a deadline; the raise error branch without breaking the pipe (only `setupReader`);
+  returning XHTTP requests to the dial context; returning the conn from the XHTTP dial before
+  the body is accepted (a watchdog outside the dial in any form — the DNS pool cancels the
+  context before any bring-up); an unlimited upload POST; returning a
+  synchronous `Down`/`Up` to the pause callback.
 
-- **P13. Молчащий HTTP-прокси не удерживает CONNECT-запросы навсегда.** После
-  установки нижележащего соединения обмен CONNECT ограничен 15 с. При истечении
-  сокет освобождается и возвращается ошибка `CONNECT handshake timeout`; при
-  успехе ограничение снимается. Более ранняя отмена вызывающего сохраняется,
-  контекст нижележащей сессии не получает нового дедлайна. Свидетель: тот
-  случай, когда loopback-прокси молчит или присылает неполный ответ, а дозвон
-  завершается таймаутом и прокси видит закрытие сокета; тот случай, когда
-  туннель через `detour` передаёт данные после истечения порога; тот случай,
-  когда ответ приходит одновременно с истечением и вызывающий получает либо
-  рабочий туннель, либо таймаут. На стенде: три волны по 256 запросов, число
-  горутин и fd возвращается к исходному. Мутация: убрать ограничение CONNECT
-  либо оставить сторож на успешном соединении (SPEC 161). То же — для рукопожатия SOCKS, обмена
-  `httpupgrade` и TLS-рукопожатия ShadowTLS v3 на стандартном TLS: 15 с от установки TCP с
-  сервером узла или отмена вызывающего, ошибка `handshake timeout` с `os.ErrDeadlineExceeded`,
-  успешное соединение без сторожа. Свидетель: тесты на loopback-серверах с молчащим сервером,
-  отменой, более ранним дедлайном вызывающего и успешным туннелем после порога.
+- **P13. A silent HTTP proxy does not hold CONNECT requests forever.** After
+  the underlying connection is established, the CONNECT exchange is limited to 15 s. On expiry the
+  socket is released and the error `CONNECT handshake timeout` is returned; on
+  success the limit is lifted. An earlier cancellation by the caller is kept,
+  the context of the underlying session does not get a new deadline. Witness: the
+  case where a loopback proxy is silent or sends an incomplete reply, and the dial
+  ends with a timeout and the proxy sees the socket closed; the case where a
+  tunnel through `detour` passes data after the threshold has expired; the case
+  where the reply arrives at the same moment as the expiry and the caller gets either a
+  working tunnel or a timeout. On the stand: three waves of 256 requests, the number of
+  goroutines and fds returns to the initial value. Mutation: remove the CONNECT limit
+  or leave the watchdog on a successful connection (SPEC 161). The same goes for the SOCKS handshake, the `httpupgrade` exchange and the TLS handshake of ShadowTLS v3 on standard TLS: 15 s from the TCP setup with
+  the node's server or cancellation by the caller, a `handshake timeout` error with `os.ErrDeadlineExceeded`,
+  a successful connection without a watchdog. Witness: tests on loopback servers with a silent server,
+  cancellation, an earlier caller deadline and a successful tunnel after the threshold.
 
-**Не-обещания:** снятые и закрытые записи (010 — снят апстримом; 012 —
-не воспроизводится) гарантий не несут. Отправка issue апстриму не обещана —
-условия снятия пассивные, проверяются нами на мержах.
+**Non-promises:** removed and closed entries (010 — removed by upstream; 012 —
+does not reproduce) carry no guarantees. Filing an issue with upstream is not promised —
+the removal conditions are passive, checked by us on merges.
 
-## Реестр
+## Register
 
-| Задача | Симптом | Где патч | Условие снятия | Статус |
+| Task | Symptom | Where the patch is | Removal condition | Status |
 |---|---|---|---|---|
-| [010](../../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) | WG-endpoint без `detour` режет download на Android (0.44 Mbps) | submodule `conn/` | ✅ **выполнено** — upstream `24ea133` | **СНЯТ** |
-| [028](../../TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) | Вложенные туннели через `detour` не ходят | `protocol/masque/outbound.go`, endpoint | Апстрим сам выставит `UDPFragmentDefault` для туннельных outbound'ов | держим; на Linux/Android действует с синка 109 (до него флаг не снимал DF) |
-| [029](../../TASKS/029-ENDPOINT_DETOUR_START_ORDER/SPEC.md) | Endpoint с `detour` мёртв, если провайдер объявлен позже | `protocol/wireguard/endpoint.go` | ✅ причина устранена — upstream `f39ab0e9` (lx.15). Остаток: апстрим сам введёт ранний резолв detour с fail-fast | **частично снят** — держим только fail-fast |
-| [030](../../TASKS/030-FAST_BOX_SHUTDOWN/SPEC.md) | `box.Close()` виснет 10 с+ при ~30 узлах; зависший stop (issue #50) не оставляет улик | `box.go`, `route/reachability_common_lx.go`, `adapter/shutdown_quiesce_lx.go`, `protocol/wireguard/endpoint_quiesce_lx.go`, `transport/wireguard/endpoint_quiesce_lx.go`, `adapter/endpoint/manager_close_lx.go`; сторож закрытия — `common/lxclosewatch/`, `box_close_watchdog_lx.go` | Апстрим введёт свой quiesce-этап при остановке и свой дамп горутин при зависшем `Close` | держим; пре-пасс восстановлен 2026-10-23 явным обходом endpoint'ов (с lx.37 broadcast паузы его не делал — апстрим `6364d9a5f`); сторож закрытия добавлен 2026-10-23, в поле ещё не срабатывал |
-| [012](../../TASKS/012-TCP_DOWNLINK_STALL_ZOMBIE_CONNS/SPEC.md) | ↑517 ↓0, приложения «висят» | — (кода нет) | — | закрыт: не воспроизводится |
-| [039](../../TASKS/039-REPORT_ARCHIVE_ROTATION/SPEC.md) | Архивы отчётов растут без предела — 427 МБ / 575 папок за 19 дней | `experimental/libbox/report.go` + вызов в OOM- и crash-путях | Апстрим введёт свою ротацию архивов отчётов | держим |
-| [040](../../TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) | acceptLoop system-стека молча умирает от чужого close fd → весь новый TCP получает мгновенный RST до рестарта VPN (LxBox §047: «браузер мёртв, QUIC жив») | форк `submodules/sing-tun` (`stack_system.go`: warn с errno + relisten с повторами + счётчик; `EMFILE` и родственные — ожидание на том же listener'е) | Апстрим сделает acceptLoop устойчивым (или заменит механику system-стека) | держим |
-| [041](../../TASKS/041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) | WG/AWG-узлы после сна устройства навсегда в ERR (мёртвый 5-tuple), лечит только реконнект; v2 — лечение за ~90 с юзер читает как «протухли» | форк `submodules/wireguard-go` (`device/`: rebind по give-up + досрочный по стале-предикату) + маркер-блок `transport/wireguard/endpoint.go` + lx-файлы `protocol/wireguard/`, `experimental/libbox/` (нудж `RebindStaleEndpoints`) | Триггеры give-up/досрочный: апстрим введёт своё пересоздание bind по провалу цикла рукопожатий (следить за give-up веткой `device/timers.go` при бампах submodule). Нудж: апстрим даст собственный wake-API | держим |
-| [045](../../TASKS/045-TLS_DISABLED_NIL_DIALER_CRASH/SPEC.md) | Trojan/VLESS-нода с `"tls": {"enabled": false}` роняет весь процесс nil-паникой на первом дозвоне (вкл. URL-тест) | `protocol/trojan/outbound.go`, `protocol/vless/outbound.go` (`// lx: tls-disabled-dialer`) | Апстрим добавит nil-гейт при создании TLS-dialer (как у vmess) или сменит контракт `NewClientWithOptions`; проверять оба файла на мерже | **снят** синком [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): апстрим `ef408a1e1` вносит тот же nil-гейт байт-в-байт, `trojan/outbound.go` равен апстримному |
-| [046](../../TASKS/046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.md) | DNS-сервер с `detour` на мёртвый outbound останавливает ВЕСЬ форвардинг: hijack-DNS ставится синхронно из пакетного цикла стека, а постановка висит в `ConnPool.acquireShared` до DNS-таймаута на каждый уникальный запрос | `route/dns.go`, `route/router.go` (`// lx: dns-hijack-async`, semaphore 256 + go-wrap) | Апстрим сделает постановку exchange неблокирующей (следить за `Client.ExchangeAsync` / `ConnPool` при мержах) | держим |
-| [048](../../TASKS/048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) | TCP, не дошедший до established (узел молчит/RST/таймаут), роняет весь процесс nil-паникой: `performHandshake` зануляет `ep.h` и отпускает мьютекс до `Close()`, а гейт `handleConnecting` проверяет состояние, но не `h` | форк-сабмодуль `submodules/gvisor` ([Leadaxe/gvisor-lx](https://github.com/Leadaxe/gvisor-lx), `// lx:begin handshake-nil-guard`) | Апстрим добавит nil-guard в `handleConnecting` либо занулит `h` под тем же удержанием мьютекса, что и смена состояния; проверять при каждом бампе `sagernet/gvisor` — встречный бамп на мерже уводит `replace` и молча снимает патч | держим |
-| [047](../../TASKS/047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.md) | `ResetNetwork` по command-протоколу (смена WiFi↔LTE на старте туннеля) роняет весь процесс nil-паникой: гейт проверяет `Box() != nil`, а `Box` публикуется до `Start()` — поля `NetworkManager` ещё не присвоены | `route/network.go` (`// lx:begin early-rpc-guard`), `experimental/libbox/command_server.go` (4 гейта на `Ready()`), новый `daemon/started_service_ready_lx.go` | Апстрим введёт гейт готовности на ранних command-RPC либо перестанет публиковать `s.instance` до завершения `Start()`; проверять оба файла на мерже | держим |
-| [050](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) | URL-тест на полуживом узле `vless + xhttp + encryption` виснет навсегда и **переживает остановку ядра**: у XHTTP-conn нет дедлайнов (`Set*Deadline` → `os.ErrInvalid`), `encryption.Handshake` работает без ctx, а `URLTestGroup.Close()` не отменяет идущий прогон — зомби копятся с каждым перезапуском, держат весь массив outbound'ов (2806 узлов при 396–428 МБ) и группа перестаёт публиковать замеры («утерялся пинг») | `transport/v2rayxhttp/conn.go` (дедлайны; сторож ctx снят SPEC 077 — dial паркуется до принятия тела), `protocol/vless/lx_encryption.go` + одна строка `protocol/vless/outbound.go`, `protocol/group/urltest.go` (child-ctx + `cancel` в `Close`) — метка `// lx: 050` | Апстрим даст `net.Conn` с рабочими дедлайнами в потоковых HTTP-транспортах и отменяемый жизненный цикл urltest-прогона (`Close()` гасит идущий тест); проверять `urltest.go` и потребителей `NeedAdditionalReadDeadline` на мержах | держим — фикс в дереве, red/green проверен откатом; read-сторона `encryption`-хендшейка ограничена `guardHandshake` (критерий 2 SPEC 050), стенд `lx-test/zombie` зелёный — был красным на lx.36 и на выпущенном `v1.14.0-lx.39`; живой узел и device-прогон не делались, в поле без жалоб — закрыто владельцем 2026-09-24 |
-| [052](../../TASKS/052-NETSTACK_CONNECT_DEADLINE/SPEC.md) | TCP-дайлы через gVisor-netstack (WG/AWG+MASQUE, openvpn, openconnect, tailscale) — единственный класс путей дайла без таймаута: на тихой чёрной дыре (Wi-Fi зарезал UDP, мёртвый узел) каждый дайл молча висит ~127с SYN-бэкоффа gVisor (домены — до N×127с), группе не на что реагировать; полевой дамп — 16 дайлов, припаркованных в `DialTCPWithBind` | `transport/wireguard/connect_deadline_lx.go` (логика + обоснование) + 2-строчный шов в `device_stack_gonet.go`; тот же шов inline в `transport/openvpn/device_stack.go`, `transport/openconnect/device_stack.go`, `protocol/tailscale/endpoint.go` (везде маркер `// lx: SPEC 052`): одноразовый connect-дедлайн `C.TCPTimeout` (15s = бюджет проб), умирает с connect через `defer cancel()` | Апстрим ограничит netstack-connect сам (следить за `DialTCPWithBind`/gonet-вызовами при мержах) либо оживит `TCPSynRetriesOption` в gVisor (в текущем пине — мёртвая ручка) | держим — стенд: blackhole `2m7.065s`→`15.050s`, warm/wake не задеты |
-| [053](../../TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md) | REALITY-узлы на сервере Xray ≥ v26.7.11 **молча** уходят на камуфляжный сайт вместо туннеля: сервер там по умолчанию требует `minClientVer` ≥ 26.3.27, а апстрим объявляет зашитую с 2023 года версию `1.8.1`; отказ не даёт ошибки (проброс на `dest` — намеренно, чтобы пробер не отличил REALITY по форме отказа) | `common/tls/reality_client.go` (`// lx: SPEC 053`) — три байта `SessionId[0..2]` = `26, 3, 27` | Апстрим сам поднимет константу (или начнёт брать её из версии билда); файл апстримный и активно трогается (kTLS/ECH/TLS spoof) — проверять на каждом мерже, встречное изменение молча снимет правку | держим — field ✅ 2026-09-13 на стенде SPEC 083 (v26.7.11: `26.3.27` ходит, `1.8.1` отсекается) |
-| [083](../../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083) | REALITY-узлы на сервере Xray ≥ v26.9.8 **молча** уходят на камуфляжный сайт (`reality verification failed`): сервер (`XTLS/REALITY@8cdf7bf`) требует key_share `X25519MLKEM768` перед X25519, а апстрим сам вырезает гибрид из ClientHello (костыль под utls 1.7.2) | `common/tls/reality_client.go` (`// lx: SPEC 083`) — фильтр снят, `AuthKey` по `Ecdhe`, при nil — `MlkemEcdhe` | Апстрим уберёт фильтр сам (issue #4520); проверять на мерже, что **безусловный** фильтр не вернулся (после [089](../../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089) фильтр в файле есть — под `key_share: classical`; страж `TestLxRealityKeyShareDefaultKeepsHybrid`) и `HelloChrome_Auto` несёт гибрид перед X25519 | держим — DEVICE-VERIFIED на стенде (v26.9.9 ходит, v26.7.11/v26.7.28 без регрессии); не-chrome отпечатки гибрида в `metacubex/utls` не несут — `firefox` закрыт форком [086](../../TASKS/086-UTLS_FORK/HISTORY.md#task-086), `safari` — [087](../../TASKS/086-UTLS_FORK/HISTORY.md#task-087); `edge`/`ios`/`android`/`360`/`qq` — по решению владельца остаются, подмена в приложениях |
-| [084](../../TASKS/084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) | Переключение вложенного selector'а (Clash API / `SelectOutbound`) при живом соединении через внешнюю группу (DoH с `detour`) — ABBA-дедлок `interrupt.Group`: `Interrupt` внутренней группы держит свой замок и закрывает обёртку внешней, `Close` DoH держит внешний и ждёт внутренний; дальше каждый новый conn через группу виснет в `NewConn` — трафик мёртв до рестарта (issue #20, OpenWrt `lx.35`: 67 goroutine в `Mutex.Lock`). **Наш регресс** с `lx.25`: inbound-обёртка 064 v2 дала второй порядок захвата, у апстрима его нет | `common/interrupt/group.go`, `common/interrupt/conn.go` (`// lx: SPEC 084`) — под замком только снятие записи, нижележащий `Close` после `Unlock` | Апстрим сам вынесет `Close` из-под `access` либо уйдёт inbound-обёртка 064 v2; на каждом мерже проверять, что `Interrupt` и три `Close` не держат замок на время нижележащего `Close` | **снят** синком 109 (2026-09-28): апстрим принял тот же фикс (`0ed951aa0`), `group.go` и `conn.go` равны апстримным, нашего кода от 084 в них не осталось |
-| [085](../../TASKS/085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.md) | socks5-outbound: TCP ходит, UDP **молча** нет с серверами, отвечающими на UDP ASSOCIATE BND.ADDR `0.0.0.0`/`::` (типично для публичных прокси; отчёт Cultsonfire 2026-09-14, в Xray те же прокси работают). Клиент sing (`protocol/socks/client.go:161-167`, v0.9.0…v0.9.3, апстримный `dev` тоже) диалит релей по этому адресу как есть, а для Go неопределённый хост = локальная система — датаграммы уходят на `127.0.0.1`, ошибки нет | `protocol/socks/udp_associate_lx.go` (новый: `relayDialer` — обёртка dialer'а для `socks.NewClient`, перехватывает UDP-dial релея; кода sing не копируем, хендшейк остаётся в библиотеке) + `protocol/socks/outbound.go` (`lx:begin socks-udp-bind`, один шов в `NewOutbound`, +5 строк) — unspecified/пустой BND.ADDR → адрес сервера из конфига с портом из ответа (как Xray, `proxy/socks/client.go:97-100`); порт 0 — ошибка; только `version: 5` | Апстрим sing начнёт нормализовать `response.Bind` в `Client.DialContext` — страж `TestLxUpstreamSocksClientDialsUnspecifiedBind` упадёт на бампе sing; тогда снять шов, файл и тесты. **Следить** за контрактом: релей диалится через переданный dialer с сырым BND.ADDR (`client.go:162`) — если sing начнёт диалить мимо dialer'а, фикс отвалится молча; ловит `TestLxRelayDialerNormalisesBind`. На мерже `outbound.go` — шов на месте (`TestLxNewOutboundUDPThroughUnspecifiedBind`) | держим (`lx.39`, задача C) — red/green юнит (записывающий dialer, контракт с sing) + живой round-trip через настоящий `NewOutbound`, `-race`; на узлах репортёра: у выбранного BND `0.0.0.0` (фикс по адресу), но UDP-релей сервера мёртв для любого клиента — остаток жалобы серверный; TUN → socks UDP на AVD подтверждён STUN; через `detour` WARP MASQUE не проверено |
-| [086](../../TASKS/086-UTLS_FORK/HISTORY.md#task-086) | REALITY-узлы с `fp=firefox` на Xray ≥ v26.9.8 **молча** уходят на камуфляжный сайт (`reality verification failed`) и после 083: гибридный key_share `X25519MLKEM768` есть только в chrome-пресетах `metacubex/utls` v1.8.7, `HelloFirefox_Auto` там = Firefox 120 без гибрида; metacubex Firefox 148 не несёт (issues закрыты, внешние PR не принимает), апстрим sing-box сидит на той же библиотеке; провайдеры отдают `fp=firefox` прямо в ссылке (singbox-launcher#124) | четвёртый форк-сабмодуль `submodules/utls` = [Leadaxe/utls-lx](https://github.com/Leadaxe/utls-lx): metacubex/utls `v1.8.7` + два cherry-pick из refraction — `fc716b2` (пресет `HelloFirefox_148` + reuse одного X25519-ключа в гибридной и классической записях key share) и `ddebe39` (reuse через байт-маркеры); собственных правок библиотеки нет, единственный конфликт — блок import; `replace` в `go.mod` (`lx:begin utls-firefox148`), путь модуля прежний — linkname `badtls`/`ktls` резолвятся; страж `common/tls/utls_firefox148_lx_test.go` (`"firefox"` = Firefox 148; гибрид перед X25519 по разу у `chrome`/`firefox`; reuse + контракт `AuthKey` 083) | metacubex выпустит тег с Firefox 148 и reuse, либо апстрим sing-box переедет на библиотеку, где он есть, — снять `replace` и сабмодуль (`"firefox"` уже смотрит в `HelloFirefox_Auto`). До тех пор каждый бамп `metacubex/utls` в апстриме = переезд ветки `lx` форка на новый тег с теми же коммитами — с [087](../../TASKS/086-UTLS_FORK/HISTORY.md#task-087) их три (раннбук §1.1); страж-тест упадёт, если `replace` съедет на голый metacubex | держим — стенд на Mac 2026-09-16 (Xray v26.9.9: `fp=firefox` 204, ядро до фикса — `reality verification failed`; v26.7.28/v26.7.11 и `chrome` без регрессии; контроль с dest `www.cloudflare.com` — 204); оба AAR — dry run `lx-release` ✅; field ✅ узел репортёра singbox-launcher#124 через лаунчер (lx.1 — падал, lx.2 — 204); выпущено в v1.14.1-lx.2; остаток — AAR на AVD (LxBox после бампа) |
-| [087](../../TASKS/086-UTLS_FORK/HISTORY.md#task-087) | REALITY-узлы с `fp=safari` на Xray ≥ v26.9.8 **молча** уходят на камуфляжный сайт (`reality verification failed`) и после 086: в `metacubex/utls` v1.8.7 `HelloSafari_Auto = HelloSafari_16_0` — гибридного key_share `X25519MLKEM768` у него нет; отпечаток приходит из подписки, пользователь его не меняет | тот же форк-сабмодуль `submodules/utls` ([Leadaxe/utls-lx](https://github.com/Leadaxe/utls-lx)) — третий `cherry-pick -x` из refraction: `aa6edf4` «feat: add safari 26.3» (`HelloSafari_Auto = HelloSafari_26_3` + пресет, +110 строк); конфликтов не было, reuse ключа пресет не использует, собственных правок библиотеки по-прежнему нет; в ядре — только гитлинк, `replace` и маппинг `"safari"` не менялись; страж `common/tls/utls_firefox148_lx_test.go` расширен (`safari` = Safari 26.3; гибрид перед X25519 по разу у `chrome`/`firefox`/`safari`) | metacubex выпустит тег с Firefox 148 + reuse **и** Safari 26.3, либо апстрим sing-box переедет на библиотеку, где они есть, — снять `replace` и сабмодуль. До тех пор каждый бамп `metacubex/utls` в апстриме = переезд ветки `lx` форка на новый тег с теми же **тремя** коммитами (раннбук §1.1); страж-тест упадёт, если `replace` съедет на голый metacubex | держим — стенд на Mac 2026-09-16 (Xray v26.9.9: `fp=safari` 204 ×3, ядро lx.2 — `reality verification failed` ×3; v26.7.28/v26.7.11 — 204, `chrome`/`firefox` без регрессии); выпущено в v1.14.1-lx.3; остаток — AAR на AVD (LxBox после бампа) |
-| [088](../../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) | REALITY-узлы **молча** игнорируют `fragment` / `record_fragment`: `RealityClientConfig.ClientHandshake` строит `utls.UClient` на голом соединении, минуя обёртку `tlsfragment` uTLS-клиента; дефолт [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) до REALITY не доходил. После 083 ClientHello = 1720–1885 байт, два TCP-сегмента — на сети репортёра LxBox #142 теряется | `common/tls/utls_client.go` (`wrapClientConn`, `// lx: SPEC 088`), `common/tls/reality_client.go` (`prepareClientHello` — обёртка перед `utls.UClient`) | Апстрим проведёт фрагментацию в REALITY сам — снять helper в пользу его формы. Проверять на мерже: `utls.UClient(` в `reality_client.go` получает результат `wrapClientConn`, а не входной `conn`; страж `TestLxRealityClientHelloGoesThroughFragmentConn` | держим — стражи зелёные, red-check пройден, `lx-build` ✅ (2026-09-17); выпущено в v1.14.1-lx.4; полевой прогон на сети #142 впереди — фрагментация там может и не помочь |
-| [089](../../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089) | *(опция, противовес 083)* Нет способа вернуть классический REALITY ClientHello на одном узле: 083 сняла апстримный фильтр `X25519MLKEM768` целиком, а сети, где двухсегментное приветствие теряется, требуют выбора у узла; `fp=edge` даёт эффект как побочный | `option/tls.go` (`reality.key_share`), `constant/tls.go`, `common/tls/reality_client.go` (`// lx: SPEC 089`: `classical` = Build → фильтр → Build, `hybrid` = проверка шара) | Не хотфикс — снимать нечего. Сторожить: фильтр только под `case C.RealityKeyShareClassical`, безусловный уронит `TestLxRealityKeyShareDefaultKeepsHybrid`; появится апстримная опция того же смысла — переехать на её имя | держим — стражи зелёные, `lx-build` ✅ (2026-09-17); выпущено в v1.14.1-lx.4; остаток — проводка в LxBox/лаунчер, стенд по 083 §2 |
-| [090](../../TASKS/090-REALITY_SHORT_ID_OVERFLOW_PANIC/SPEC.md) | REALITY `short_id` длиннее 16 hex-символов роняет **весь процесс** паникой `index out of range [8] with length 8` вместо ошибки конфигурации — и в клиенте, и в сервере: `hex.Decode` пишет `len(src)/2` байт в `dst`, не сверяясь с его ёмкостью, поэтому запись уходит за границы `[8]byte` **внутри** `hex.Decode`, а стоящая следом апстримная проверка `decodedLen > 8` мёртвая (до неё управление не доходит). Код апстримный, ровесник REALITY (2023-02/03), в текущем `upstream/stable` дословно тот же. Нечётная длина и не-hex ловятся самим `hex.Decode` ошибкой — уязвима только длина | `common/tls/reality_client.go` + `common/tls/reality_server.go` (`// lx: SPEC 090`) — проверка `len(short_id) > 16` **до** `hex.Decode`, текст ошибки апстримный (`invalid short_id`, на сервере `invalid short_id[<i>]: <value>`); мёртвая проверка после декодирования снята | Апстрим добавит проверку длины до `hex.Decode` (или перейдёт на `hex.DecodeString` + `len`) в обоих файлах. Файлы апстримные и активно трогаются (kTLS/ECH/key_share) — проверять маркер `// lx: SPEC 090` на каждом мерже, встречное переписывание блока молча снимет патч | держим — red/green юниты в `common/tls/reality_client_lx_test.go` (`TestLxRealityShortIDTooLongRejected`, `TestLxRealityServerShortIDTooLongRejected`): до фикса оба роняли процесс тестов паникой в `hex.Decode`, после — 18 hex → `invalid short_id`, 16 hex/пусто → ок, `"abc"`/`"zz"` → `decode short_id`. Найдено DRIFT-инвентарём контракта LxBox на пине `v1.14.1-lx.4`; приложения (LxBox §343, лаунчер) такое значение отбрасывают сами, поэтому их пользователей не било |
-| [091](../../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) (§1) | `tuic.udp_relay_mode` с опечаткой молча означает `native`: в апстримном `switch` нет ветки `default`, поэтому `"qiuc"`, `"Native"`, `"udp"` и любое другое значение проходят как документированный дефолт, а пользователь, написавший `quic` с опечаткой, получает не тот режим UDP-релея и никакого сигнала об этом. Соседняя опция `congestion_control` при опечатке даёт ошибку `unknown congestion control algorithm: <value>` (из `sing-quic`) — поведение расходится внутри одного outbound'а. Документация апстрима знает ровно два значения. Код апстримный, `switch` без `default` там с появления tuic-outbound'а | `protocol/tuic/outbound.go` (`// lx: SPEC 091`) — ветка `default` с `unknown udp_relay_mode: <value> (expected native or quic)`; `""` по-прежнему = `native`, проверка конфликта с `udp_over_stream` осталась выше | Апстрим добавит `default` в `switch` (или валидацию значения в `option`). Файл апстримный — проверять маркер `// lx: SPEC 091` на каждом мерже: встречное переписывание блока молча вернёт тихий дефолт | держим — юниты `protocol/tuic/udp_relay_mode_lx_test.go` (`TestLxTUICUnknownUDPRelayModeRejected`, `TestLxTUICKnownUDPRelayModesAccepted`, `TestLxTUICUDPOverStreamConflictStillWinsOverTypo`), red-check пройден — до фикса `"qiuc"` конструировался без ошибки. Найдено DRIFT-инвентарём контракта лаунчера (DRIFT 131 §8.3) |
-| [092](../../TASKS/092-INIT_ERROR_NAMES_TAG/SPEC.md) | Отказ `box.New` на конфиге называет элемент **только индексом**: `initialize outbound[0]: invalid short_id`. Приложения-потребители (LxBox §455, лаунчер, `lxd apply`) показывают текст ядра дословно, а у пользователя в подписке сотня узлов с тегами, а не с номерами, — по индексу он не находит, какой именно узел чинить. При этом тип и тег в каждом из шести циклов инициализации **уже вычислены** рядом, для имени логгера (`outbound/vless[proxy-de-1]`), и ошибка просто их не использует. Код апстримный, форма ошибки не менялась с появления менеджеров | `box.go` (`// lx: SPEC 092`, шесть строк) — хвост ` <type>[<tag>]` перед двоеточием во всех шести индексированных циклах (DNS server, endpoint, inbound, service, outbound, certificate provider): `E.Cause(err, "initialize outbound[", i, "] ", outboundOptions.Type, "[", tag, "]")`. Апстримный префикс `initialize <kind>[<i>]` сохранён дословно — на него могут матчить существующие парсеры; ошибки внутри конструкторов не тронуты | Апстрим включит тип и/или тег в текст ошибок инициализации `box.New` (в любой форме — хвостом, префиксом, полем структуры). Файл апстримный и несёт швы других SPEC — проверять маркер `// lx: SPEC 092` на каждом мерже: встречное переписывание цикла молча вернёт голый индекс | держим — страж `lx-test/initerr/init_error_names_tag_lx_test.go` (`with_utls`): outbound `vless` с тегом → `initialize outbound[0] vless[proxy-de-1]: `, без тега → `outbound[0] vless[0]`, inbound `mixed` → `initialize inbound[0] mixed[in-local]: `; red-check пройден — до фикса все три давали голый индекс. Пожелание LxBox от 2026-09-18 после приёма lx.5 |
-| [093](../../TASKS/093-GRPC_SERVICE_NAME_CUSTOM_PATH/SPEC.md) | gRPC-транспорт не умеет **многосегментный** путь: `service_name: "a/b"` уходит на провод как `/a%2Fb/Tun`, и сервер Xray, у которого `serviceName` задан формой абсолютного пути (`"/a/b/Tun"` — документированная конвенция Xray, сравнение пути строгое), отвечает `v2ray-grpc: unexpected status: 404 Not Found`. Формы `/a/b/Tun` у нас не было вовсе: ведущий `/` просто экранировался вместе со всем именем. Заявка лаунчера #130 (2026-09-18), тот же класс жалоб разбирался 2026-09-03 | `transport/v2raygrpclite/client.go` + `transport/v2raygrpclite/server.go` + `transport/v2raygrpc/custom_name.go` (`// lx: SPEC 093`) — путь и имя стрима берутся из форк-нативного helper'а `common/grpcname` (дословный порт `getServiceName`/`getTunStreamName` Xray): ведущий `/` = custom path (посегментный `PathEscape`, последний сегмент = имя стрима, хвост `\|…` отброшен), без ведущего `/` — байт в байт прежнее поведение. Опции не добавлялись, валидации нет — форму задаёт содержимое `service_name`, как у Xray | Апстрим примет конвенцию custom path (или эквивалент — любой способ задать многосегментный путь) в `v2raygrpclite`. Файлы апстримные — проверять маркер `// lx: SPEC 093` на каждом мерже: встречное переписывание строки пути молча вернёт `%2F` и 404 против Xray. Helper `common/grpcname` — форк-нативный пакет, снятию не подлежит (после снятия патча просто останется неиспользуемым) | держим — стражи `transport/v2raygrpclite/service_name_lx_test.go` (h2-стенд «lite client → lite server» на loopback + путь на проводе), `common/grpcname/grpcname_test.go` (табличный юнит по §1.1 целиком) и `transport/v2raygrpc/custom_name_lx_test.go`; red-check пройден — до фикса `/a/b/Tun` давал «bad path». ⚠️ Против **живого Xray** не прогонялось (сверка по исходникам Xray/grpc-go, SPEC §1.0); выпущено в `v1.14.1-lx.8`, жалоб нет — закрыто владельцем 2026-09-24 |
-| [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) | TLS-outbound (VLESS/trojan/vmess/anytls/shadowtls/http/masque h2) через `detour` молча не поднимается на части релеев: `tls handshake: EOF` через 12–17 с или чужой ключ. Релей (Xray `sniffing.destOverride` без `routeOnly`) читает SNI из ClientHello и уводит соединение по этому имени; разрезанный на TLS-записи ClientHello сниффер не разбирает. Причина **вне ядра** — настройка чужого релея; route-action `tls_fragment` до внутреннего дайла не достаёт. До 2026-11-12 объяснялось PMTU-дырой — см. HISTORY задачи | `common/tls/client.go` (`// lx: SPEC 060`) — `record_fragment` включается по умолчанию, когда `DialedThroughDetour`; +1 поле в семи протокольных outbound'ах | Снимается вместе с реализацией [019-SNIFF_GUARD](../019-SNIFF_GUARD/FEATURE.md) (задача 060 переписана 2026-11-13): в новой модели дефолта нет, защита включается явно. До неё — файлы апстримные, проверять на каждом мерже. Явный `"record_fragment": false` — отказ от дефолта ([156](../../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md)). С [165](../../TASKS/073-CHAIN/HISTORY.md#task-165) пакетный разрез `fragment` узла на соединении без сокета ядра снимает фильтр `lx.detour.strip`; `record_fragment` он не трогает | держим до реализации 019 — матрица 38/38 на живых узлах |
-| [064](../../TASKS/064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) | `interrupt_exist_connections` у `selector` мёртв для пользовательского трафика: переключение узла внутри группы не рвёт активные соединения, старый узел доживает до своего таймаута, помогает только Stop/Start. У `urltest` бага нет. Дефект апстримный и ровесник самой фичи (`c320be75a`, 2023-09-15, v1.10.0); в апстриме заведён дважды (issues #4281, #2625), фикс-PR #4285 завис с раздутым диффом | Было: `protocol/group/selector.go` — обёртка входящего conn в `interruptGroup` (`NewConn`/`NewSingPacketConn`, подход PR #4285) и порт `SingPacketConn` в `common/interrupt`. Сейчас нашего кода нет | Выполнено: апстрим `03335338a` (v1.14.4) убрал `Selector.NewConnection`/`NewPacketConnection`, группы разворачивает роутер и крепит соединение через `AttachConnection` | снято — вставка ушла с синком v1.14.4, `SingPacketConn` удалён 2026-11-12; страж `interrupt_selector_lx_test.go` |
-| [069](../../TASKS/069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.md) | Windows: default-адаптер вне v6-стека (снятая галка «IP версии 6» — типовая корпоративная/«оптимизированная» машина) → `IPV6_UNICAST_IF` даёт WSAEINVAL на каждом bind, `Open` закрывает уже открытый v4-сокет, `BindUpdate` к этому моменту закрыл старый bind — устройство без сокетов, **все** WG/AWG-эндпоинты мертвы со старта («address family not supported by protocol»); ребинды SPEC 041 бьют в ту же стену | форк `submodules/wireguard-go` (`conn/bind_std.go` + `conn/lx_family_{default,windows}.go`, `// lx: SPEC 069`) | Апстрим научит `Open` переживать пофамильный провал bind шире EAFNOSUPPORT (или перестанет ронять соседний сокет); следить за обработкой ошибок вокруг `listenNet` в `conn/bind_std.go` при каждом бампе сабмодуля — переписывание блока молча снимет патч | держим — юниты зелёные (darwin `-race`), windows cross-build/vet чистые; на машине репортёра не гонялось, в поле с `lx.27-rc.1` без жалоб — закрыто владельцем 2026-09-24; синк [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166): апстрим `afd160a` закрыл затирание порта, наша подстановка снята; Windows-предикат и nil-guard держим |
-| [072](../../TASKS/072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) (поглотила 070 + 071) | Семья полевых отказов жизненного цикла WG-эндпоинта, три дампа: (1) стоп во время долгого старта ронял процесс SIGSEGV'ом (`CloseService` конкурентно с `Box.Start`, nil tun-device); (2) полумёртвый detour-узел (VLESS+XHTTP) замораживал сетевую машинерию процесса на десятки минут — dial без дедлайна в непрочитанном upload-пайпе под `connAccess`, pause-колбэки под замком `sing`; (3) на rc.2 с обоими фиксами — снова 38-мин фриз: error-ветки raise закрывали `created` (сторож 050 снимался), не разбивая пайп, а 15-с дедлайн дайла, ездивший на ctx запроса, рвал живые detour-conn'ы (реконнект-цикл, умножавший заходы в дыру); лечит только force-stop | `protocol/wireguard/endpoint.go` + `box.go` (`// lx: SPEC 070`: `Start` под `resumeMu` + гейт `closing`, CAS в `Close`), `transport/wireguard/client_bind.go` + `endpoint.go` (`// lx: SPEC 071`: дедлайн `C.TCPTimeout` на dial + async latest-wins pause-диспатч), `transport/v2rayxhttp/conn.go` (`// lx: SPEC 072`: `fail()` рвёт upload-пайп на провале raise; conn-scoped ctx запросов; per-post бюджет packet-up; `Close` рвёт pending RoundTrip) | Механизм 1: апстрим сериализует жизненный цикл (следить за локами вокруг `instance.Start()` в `daemon/started_service.go`). Механизм 2: апстрим ограничит dial в `connect()`; `sing` перестанет звать pause-колбэки под `d.access` (следить при бампах). Механизмы 3–4 — постоянный контракт форк-нативного пакета `v2rayxhttp`, снятия нет (инварианты пришпилены `raise_failure_test.go`) | держим — юниты red/green всех четырёх механизмов + `-race` сюиты зелёные; на профиле дампа не гонялось, в поле с `lx.27-rc.4` без жалоб — закрыто владельцем 2026-09-24; в окне start/close живут ещё 3 апстрим-гонки без крашей (см. SPEC 072) |
-| [111](../../TASKS/111-TAILSCALE_CONTROL_NOISE_443/SPEC.md) | Tailscale-узел за DPI после каждого старта ~15 мин без связи с координатором (консоль: offline; exit node живёт на старой карте через DERP): канал на порт 80 замерзает после `Upgrade`, tailscale шлёт запросы в тот же мёртвый сокет и уходит на 443 только когда ОС закроет сокет | `protocol/tailscale/control_https_lx.go` (новый файл): `TS_FORCE_NOISE_443=true`, если не задан явно | tailscale рвёт соединение по таймауту долгого опроса, или переходит на 443 сам, или sing-box даёт опцию транспорта координатора (проверять при бампе `sagernet/tailscale`) | держим — юнит зелёный; полевая проверка на роутере после выката |
-| [113](../../TASKS/113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) | `TS_DEBUG_ALWAYS_USE_DERP=true` + любой `Rebind()` magicsock: прежняя заглушка-сокет не закрывается, приёмная горутина wireguard-go виснет, `device.Close()` ждёт её вечно — lxd Stop/Apply не возвращаются | нет патча (понадобился бы форк `sagernet/tailscale` или lx-опция `force_derp` в endpoint'е) | апстрим tailscale закрывает прежний pconn в ветке `debugAlwaysDERP()` `bindSocket` (проверять при бампе `sagernet/tailscale`) | **не планируется** — переменную на стендах со штатным Stop/Apply не использовать |
-| [130](../../TASKS/130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md) | Windows 7: ядро с lx.14 не стартует — `watch registry key …Tcpip\Parameters\Interfaces: The parameter is incorrect` ([issue #38](https://github.com/Leadaxe/sing-box-lx/issues/38)): апстримный DNS-наблюдатель sing-tun `bca4bf0` регистрирует `RegNotifyChangeKeyValue` с `REG_NOTIFY_THREAD_AGNOSTIC` (Win8+) | форк `submodules/sing-tun` (`monitor_windows.go`: фоллбэк без флага + регистрация на прибитом потоке, `// lx: SPEC 130`) | Апстрим sing-tun перестанет требовать флаг либо сборки sing-box откажутся от Win7 | **снят** синком [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26, решение владельца): апстрим sing-tun `0f4b046` удалил наблюдатель реестра, `monitor_windows.go` форка равен апстримному, патчить нечего |
-| [136](../../TASKS/136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md) | `Box.Start` стоит 10–16 с на стадии `Started` ([issue #49](https://github.com/Leadaxe/sing-box-lx/issues/49)): апстримный `ReferenceManager.Start` синхронно вызывает `update()` → `SetKeepIdleConnections(false)` неиспользуемому mux-outbound'у → sing-mux `Client.CloseIdleConnections` → `c.access.Lock()`, а замок держит URL-тест с `PostStart` — `Client.offer` не отпускает `access` на весь `offerNew()` (сетевой dial); старт ядра ждёт чужой handshake | `route/reference.go` (`// lx: SPEC 136`: первый `update()` в горутине перед `loop()`, `update` остаётся однопоточным) | Апстрим перестанет вызывать `update()` на стартовом пути **или** sing-mux перестанет держать `access` поверх `offerNew()` | держим; юнит red/green + `-race`; на устройстве репортёра не прогонялось |
-| [139](../../TASKS/139-CONNECTION_TEST/SPEC.md) | Гонка данных на `selectedOutboundTCP/UDP` группы urltest: `performSelectionUpdate` пишет под `updateAccess`, а `Select`/`Now`/`References` читают без замка (апстрим); после SPEC 136 первый `update()` идёт в горутине, и `References` ловит гонку на старте — стенд SPEC 139 под `-race` красный на критерии 9 | `protocol/group/urltest.go` (`// lx: SPEC 139`: поля читаются через `selectedLx()`, пишутся через `setSelected*Lx()` под отдельным `selectedAccess sync.RWMutex` — читатели не ждут пробу под `updateAccess`), хелперы в `urltest_selected_lx.go` | Апстрим защитит чтения `selectedOutbound*` замком или атомиком | **снят** синком [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): апстрим `37fffa325` сделал `selectedOutboundTCP/UDP` атомиками, `selectedAccess` удалён, `selectedLx`/`setSelected*Lx` — обёртки над `Load`/`Store` |
-| [147](../../TASKS/147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md) | Старт после зависшей остановки падает с `initialize cache-file: timeout` ([issue #61](https://github.com/Leadaxe/sing-box-lx/issues/61)): апстримный `cachefile` держит `cache.db` до последнего шага `Scope.Close` (первый внутренний сервис — закрывается последним), bbolt держит `flock` на собственном открытом файловом описании, и второй `Open` в том же процессе конфликтует; зависший Box того же процесса (LxBox, следствие 146) держит файл навсегда, новый ждёт 10 с и падает, самолечение блокировку не лечит | `experimental/cachefile/release_lx.go` (новый: идемпотентный `Release()`, процессный реестр по пути, перехват перед `bbolt.Open`, засев метаданных FakeIP), вставки `// lx: SPEC 147` в `cache.go` (`releaseState`, `scope.Add(c.Release)`, флаг `released` в `view`/`batch`/`update`/`resetDB`) и `fakeip.go` (`FakeIPMetadata`/`FakeIPReset`); `box.go` не тронут | Апстрим перестанет держать `cache.db` до конца `Scope.Close` (освободит файл раньше компонентов или даст cachefile собственный перехват) **или** даст `bbolt.Open` путь без ожидания при блокировке из того же процесса; на мерже конфликт в `Start`/`start` cachefile — сверить SPEC §2 | держим; пять юнитов под `-race`, пакет в lx-ci; на устройстве не прогонялось; синк [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166): FakeIP-половина (досыл и засев метаданных) снята — апстрим `e13e6ce67` пишет метаданные синхронно и не стирает их при чтении; перехват `cache.db` держим |
-| [150](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) | `hysteria2`/`tuic` через потоковый `detour` (vless UDP/XUDP над ws, gRPC, XHTTP): quic-go читает датаграмму в буфер 1452 байта и закрывает транспорт на любой ошибке чтения, кроме временной и `EMSGSIZE`; сокет ядра датаграмму длиннее молча усекает, а читатели sing (`vless.PacketConn.Read`, `XUDPConn.ReadPacket`) отдают `io.ErrShortBuffer` — PMTUD-зонд сервера или датаграмма с заголовком обфускации сверх 1452 убивает сессию. Тот же дефект у нашего `masque` h3 замерен на стенде 2026-11-01 (двенадцать зондов WARP 1453–1462 байт); для hysteria2/tuic выведен из кода, живого сервера за релеем не было | `protocol/hysteria2/outbound.go`, `protocol/tuic/outbound.go` — по одной строке `Dialer: lxdatagram.Dialer(outboundDialer, logger)` (`// lx: SPEC 150`); логика в `common/lxdatagram` (сокет ядра проходит нетронутым, потоковый conn читается в буфер 65535 и усекается до буфера вызывающего) | Апстрим (sing-quic или quic-go) начнёт переживать `io.ErrShortBuffer` на detour-conn — либо `qtls.Dial`/`CreateTransport` обернут conn сами, либо `Transport.listen` перестанет закрываться на нём; на мерже сверять маркер в обоих `outbound.go` и чтение в `basicConnectedConn.ReadFrom` | держим; юниты `common/lxdatagram`, red/green на пути `masque`; `protocol/hysteria2` и `protocol/tuic` добавлены в lx-ci; живого сервера hysteria2/tuic за релеем не прогонялось |
-| [152](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) | Туннель (`masque`, `trusttunnel`, `hysteria2`, `tuic`) с `detour` на селектор остаётся на старом узле после смены выбора, пока жива сессия: подложка сессии дайлится в контексте первого пользовательского соединения, роутер пометил его внешним, и селектор без `interrupt_exist_connections` её не рвёт. Апстрим закрыл это у mux/anytls/ssh/snell (`ContextForMultiplexSession`), у hysteria2/tuic — нет; наши masque/trusttunnel повторяли паттерн. WG/AWG не затронуты (bind дайлит из своего контекста) | `common/dialer/session_lx.go` (`NewSessionDialerLx`), обёртка внутри `lxdatagram.Dialer` (шов hysteria2/tuic — строка SPEC 150, новых правок в апстримных файлах нет), конструкторы `protocol/masque` и `protocol/trusttunnel` | Апстрим применит `ContextForMultiplexSession` к подложке hysteria2/tuic — шов в `lxdatagram.Dialer` снять; masque/trusttunnel — наш код, остаётся | держим; юниты `common/dialer`, `common/lxdatagram`; живой стенд смены узла не прогонялся |
-| [157](../../TASKS/157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.md) | DNS-сервер `tcp` с `detour` через прокси теряет запросы пачками — в логе серии `dns: short read` до 190 в секунду ([issue #77](https://github.com/Leadaxe/sing-box-lx/issues/77)): потоковый DNS пишется в одно соединение из многих горутин без замка с обеих сторон туннеля, а прокси-соединения VLESS / sing-mux (и shadowsocks на клиенте) пишут заголовок протокола первым `Write` под голым `bool`. Клиент (`queryMultiplexer.exchangeAsync`) шлёт заголовок запроса дважды — поток рвётся молча (`EOF`); сервер (`HandleStreamDNSRequest`, ответы из `go writeStreamResponse`) шлёт заголовок ответа дважды — клиент читает длину 0, это и есть `short read` | `dns/transport/multiplexer.go` (`// lx: SPEC 157`: `writeAccess` в `multiplexConn`, `options.write` под ним); `protocol/dns/stream_write_lock_lx.go` (новый: `serialWriteConn`), обёртка перед циклом в `route/dns.go`, `protocol/dns/outbound.go`, `service/resolved/service.go` (`// lx: SPEC 157`) | Клиент: апстрим сериализует запись в `queryMultiplexer` сам или перестанет писать в одно соединение из нескольких горутин. Сервер: апстрим сериализует запись ответов в `HandleStreamDNSRequest` или sing-vmess / sing-mux сделают первый `Write` потокобезопасным. Стражи — `multiplexer_write_lock_lx_test.go`, `handle_write_lock_lx_test.go` (через настоящий `Outbound.NewConnection`), `route/dns_stream_write_lock_lx_test.go`, `service/resolved/stream_write_lock_lx_test.go` | **снят** синком [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): апстрим `3d071e6e4` сериализует запись и в мультиплексоре, и в ответах потокового DNS; `stream_write_lock_lx.go` удалён, четыре файла равны апстримным, стражи 157 оставлены и проходят на апстримном коде |
-| [158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) | WG/AWG-туннель под нагрузкой раздувает память процесса на десятки и сотни МБ: апстримный `wireguard-go` читает датаграмму и пакет из TUN в буфер 64 КБ, и этот буфер едет с пакетом через очередь шифрования или расшифровки и очередь пира; 1,4-КБ пакет в очереди держит 64 КБ, тысяча пакетов — 64 МБ в каждом направлении. Видно, когда канал быстрее процессора (роутеры, телефоны); отчёт KeenProxy — около 300 МБ на Keenetic при 300–400 Мбит/с ([wireguard-go-awg2-lx#5](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/5)). NanoPi: очередь в ~1000 пакетов — 66 МБ на приёме (117–130 МБ на настоящих сокетах) и 64 МБ на отправке | форк `submodules/wireguard-go` (`f1e73df`, [PR №6](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/6)): новый `device/lx_packet_sized.go` + помеченные вставки в `receive.go`, `send.go`, `pools.go`, `device.go` (+43 −13). На приёме сообщение копируется в 2-КБ буфер при чтении, слот остаётся у приёмной рутины; на отправке буфер чтения из TUN берётся по MTU. В ядре — `transport/wireguard/port_merge_lx.go`: метод `MergesWrites` обёртки устройства, чтобы TUN со склейкой получал полные буферы | Апстрим (`WireGuard/wireguard-go` или `sagernet/wireguard-go`) перестанет возить буфер `MaxMessageSize` с пакетом в очереди — в `RoutineReceiveIncoming` и `RoutineReadFromTUN` появится своё выделение по размеру; проверять на каждом мерже апстрима в форк | держим; выходит в lx.36. После правки очередь стоит 4 и 2 МБ; пик RSS между двумя экземплярами ядра на NanoPi ниже на 30–45 МБ при той же скорости; `-race` на darwin, полный набор `device`/`conn` на linux/arm64, живой прогон релиз-кандидата (10 циклов старт/стоп, SOCKS и TUN). На Linux с GSO на TUN-входе приём остаётся в слотах (защита склейки). Не проверено: Android-устройство, живой канал |
-| [160](../../TASKS/160-WG_DIRECT_SEND_COST/SPEC.md) | Отдача WG/AWG-туннеля без `detour` примерно на 22 % медленнее и на 29 % дороже по процессору на байт, чем того же туннеля через `detour` → `direct` (NanoPi: 120 против 154 Мбит/с). Слой сокета апстримного `wireguard-go` после каждой отправки и каждого чтения обнуляет все 128 заготовленных сообщений, хотя стек туннеля отдаёт по одному пакету: около 7 % процессора узла. Заодно: повтор отправки после отказа системы в UDP GSO отправлял первую датаграмму с хвостом из склеенных сегментов ([issue №81](https://github.com/Leadaxe/sing-box-lx/issues/81)) | форк `submodules/wireguard-go` (`34269a2`, [PR №7](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/7)): новый `conn/lx_messages.go` + три помеченные вставки в `conn/bind_std.go` — уборка идёт до первого нетронутого сообщения, чтение без склейки ядра — только в сообщения с буфером, при повторе список буферов сообщения заменяется. Второй причиной разрыва, неподключённым сокетом, занимается необязательный ключ `lx.wg.connected_socket` той же задачи (`012c2e9`) — это наша настройка, не исправление | Апстрим (`sagernet/wireguard-go`) перестанет обнулять всю заготовку при возврате — или слой сокета будет заменён другим; проверять на каждом мерже апстрима в форк | держим; выходит в lx.36. Готовая сборка на NanoPi против прежней: скачивание 103,1 → 118,9 Мбит/с, отдача 127,0 → 140,0, процессор клиента на байт −13 % и −8 %; полный набор `conn`/`device` на linux/arm64. Не проверено: настоящая сетевая карта, живой туннель на Windows и macOS |
-| [161](../../TASKS/161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) | HTTP outbound держит горутины и сокеты без предела, если прокси принял TCP и CONNECT и замолчал ([issue #74](https://github.com/Leadaxe/sing-box-lx/issues/74)): `ConnectionManager.NewConnection` дозванивается без дедлайна, а HTTP-клиент из `sing` прерывает ожидание ответа только по отмене контекста — закрытие клиентского соединения до него не доходит. Стенд на lx.33: 768 попыток → 780 горутин и 1546 fd, после восстановления прокси не освобождаются | `protocol/http/handshake_lx.go` (обёртка дайлера ставит сторож после нижележащего дозвона, 15 с) + два помеченных места в `protocol/http/outbound.go` (`// lx: SPEC 161`): блок перед литералом конструктора и одна заменённая строка в `DialContext` | Апстрим или `sagernet/sing` ограничит обмен CONNECT сам — закрывая сокет при отказе и не трогая время жизни успешного туннеля; на мерже сверять `Client.DialContext` в `sing/protocol/http` и оба маркера, перед снятием прогнать `handshake_lx_test.go` | **снят** синком [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26, решение владельца): `sing` `963f5b53e` ограничивает CONNECT сам (`HandshakeTimeout` = `C.TCPTimeout` после нижележащего дозвона, сокет закрывается по контексту); `handshake_lx.go` удалён, `outbound.go` равен апстримному. `TestLxHTTPConnectOutage` и `TestLxHTTPConnectWatchdogRace` стерегут апстримный механизм. **Возвращён** синком [171](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-171) (2026-12-01): апстрим v1.14.7 (`67e6c92cd`) убрал `HandshakeTimeout`, в `sing` его тоже нет; `handshake_lx.go` и оба маркера на месте — **держим**, выходит в lx.44. **На линии 1.15** форма другая: HTTP-outbound там на апстримном `transport/http`, обёртка над клиентом `sing` неприменима; апстрим в `1.15.0-alpha.18` убрал свои ограничения обмена CONNECT, вместо них шов `handshakeContextLx` (`transport/http/handshake_lx.go`, `C.TCPTimeout`) в трёх помеченных местах — `connectAndClose` и `roundTripHTTP2` в `client_h2.go`, `openTunnelHTTP1AndClose` в `tunnel_client.go`; стражи — `TestLXConnectHandshakeBounded` и `TestLXConnectHandshakeBoundLeavesTunnel` (CONNECT по HTTP/1). Снимать, когда апстрим вернёт ограничение сам |
-| [161](../../TASKS/161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md#рукопожатия-других-прокси-узлов) (расширение) | `socks`, `httpupgrade` (VLESS/VMess/Trojan) и `shadowtls` v3 на стандартном TLS держат открытие соединения без предела, если сервер узла принял TCP и замолчал: рукопожатие SOCKS и TLS ShadowTLS ждут на контексте без дедлайна, обмен upgrade идёт вовсе без дедлайна и контекста; уход клиента дозвон не отменяет. На стенде SPEC 138 — socks-сервер под `kill -STOP` | `common/lxhandshake/` (ограничение по контексту после TCP-дозвона и сторож на соединении, 15 с) + помеченные места `// lx: handshake-timeout`: обёртка дайлера и блоки в `DialContext`/`ListenPacket` `protocol/socks/outbound.go`, блок в `DialContext` `transport/v2rayhttpupgrade/client.go`, строка в `protocol/shadowtls/outbound.go` (+ `protocol/shadowtls/handshake_lx.go`) | По месту: SOCKS-клиент `sing` сам ограничит рукопожатие по времени; клиент `httpupgrade` сам ограничит обмен upgrade по времени и контексту; `sing-shadowtls` или вызов в `outbound.go` применит таймаут к `DefaultTLSHandshakeFunc`. На мерже сверять маркеры; перед снятием прогнать `*handshake*_lx_test.go` этого места | **снят** синком [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26, решение владельца): апстрим ограничил все три места сам (`8a1ddcebd` SOCKS, `27c872d81` httpupgrade, `c7f675a68` ShadowTLS); `common/lxhandshake/` и `protocol/shadowtls/handshake_lx.go` удалены, `socks`/`httpupgrade`/`shadowtls` равны апстримным по этим местам. Тесты socks и httpupgrade остались стражами апстримного механизма. SOCKS **возвращён** синком [171](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-171) (2026-12-01): апстрим v1.14.7 (`67e6c92cd`) убрал `SetHandshakeTimeout`; `common/lxhandshake` (`Context` + `Dialer`) и швы в `protocol/socks/outbound.go` на месте — **держим**, выходит в lx.44. httpupgrade и ShadowTLS v3 по-прежнему ограничивает апстрим, наших швов там нет |
-| [162](../../TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.md) | Режим прокси (`http`, `mixed`): обычный `http://`-запрос к молчащему сайту держит соединение через узел без предела, хотя клиент уже ушёл, — пока прокси ждёт ответа, сокет клиента никто не читает ([issue #84](https://github.com/Leadaxe/sing-box-lx/issues/84)). CONNECT, SOCKS, TUN, HTTP/2 и HTTP/3 не затронуты | линия 1.15: `transport/http/forward_watch_lx.go` + вставки `// lx: SPEC 162` в `transport/http/forward.go` и `server_h2.go`; на 1.14 патча нет | Апстрим сам начнёт следить за клиентом во время ожидания ответа в HTTP/1.x `serveForward` (как делает для HTTP/2 через контекст запроса); на мерже сверять `forward.go` | держим на `lx-1.15` (2026-11-26, тесты пакета на loopback под `-race`, red/green); на 1.14 не чиним — решение владельца 2026-11-25; HTTP/2 и HTTP/3 — как у апстрима |
-| [163](../../TASKS/163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.md) | Узел с `tls.fragment`: если сервер принял TCP, но не подтверждает данные, рукопожатие висит до закрытия box ([issue #85](https://github.com/Leadaxe/sing-box-lx/issues/85)). Ожидание ACK между кусками ClientHello слушает только контекст TLS-конфига, а закрытие соединения по таймауту рукопожатия ждёт, пока цикл ожидания отпустит дескриптор | `common/tlsfragment/conn_lx.go` (`Close` обрывает ожидание до закрытия сокета, бюджет 10 с на первую запись) + поле и вызов в `common/tlsfragment/conn.go` (`// lx: SPEC 163`) | Апстрим начнёт прерывать ожидание ACK по контексту рукопожатия или по закрытию соединения; на мерже сверять `conn.go` и `wait_*.go`, перед снятием прогнать `conn_ackwait*_lx_test.go` | держим — red/green тест на darwin под `-race`; Linux на стенде не проверен, в lx-ci тесты не бегут (нет macOS-джобы) |
-| [170](../../TASKS/170-STUN_NAT_TYPE_RTO_CAP/SPEC.md) | Определение типа NAT в STUN-тесте через холодный узел ждёт дольше таймаута клиента: интервал повтора `3 × задержка первого запроса` без верхней границы, а первый запрос включает рукопожатие прокси; два молчащих шага фильтрации — `14·RTO`, 33 с при задержке 0,8 с. RTO ограничен 1 с и после проверки mapping пересчитывается по наименьшей задержке; повторы не урезаны. | `common/stun/rto_lx.go` + вставки `// lx: SPEC 170` в `common/stun/stun.go` | апстрим ограничит RTO или станет считать его без рукопожатия |
-| [173](../../TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) | Linux с `auto_redirect`: после остановки sing-box `rp_filter` остаётся 0 на всех интерфейсах, `all` и `default` до перезагрузки — защита от подмены адреса выключена. Ненулевые значения запоминаются до обнуления и возвращаются при закрытии последнего auto-redirect, если ключ всё ещё 0; forwarding и `accept_ra` как у апстрима | форк `submodules/sing-tun` (`redirect_rpfilter_linux.go` + вставки `// lx:` в `redirect_linux.go`) | апстрим начнёт возвращать `rp_filter` при закрытии auto-redirect или перестанет его обнулять | держим; netns-стенд на ubuntu-раннере: lx.45 оставляет 0, с правкой значения исходные |
-| [175](../../TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md) | Tailscale-endpoint с испорченным `tailscaled.state` (обрезан, мусор, `null`) не даёт стартовать всему box: tsnet не разбирает файл, `Start` возвращает ошибку `json.Unmarshal`, и ядро останавливает всё. Так же весь box роняет любая другая ошибка старта tailscale-endpoint'а | `protocol/tailscale/start_failure_lx.go`; вставки в `endpoint.go`, `status.go`, `ping.go`, `certificate_provider.go` | Апстрим сам начнёт переживать битое состояние и отказ одного endpoint'а | держим с lx.50 |
-| [177](../../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md) | DNS-сервер типа `udp`: одна потерянная датаграмма подвешивает запрос на весь таймаут 10 с. Транспорт пишет запрос один раз, а повторный вопрос клиента ждёт за первым обменом и до сервера не доходит. Неотвеченный запрос повторяется через 1, 2 и 4 с по тому же соединению, побеждает первый ответ ([алгоритм](../../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/ALGORITHM.md)); `tcp`, `tls`, `https`, `h3`, `quic` не затронуты | `dns/transport/udp_retransmit_lx.go` + две вставки `// lx: SPEC 177` в `dns/transport/udp.go` | Апстрим сам начнёт повторять неотвеченный UDP-запрос | держим с lx.51; тесты правил под `-race`, пакет в lx-ci; стенд NanoPi 2026-12-08: без правки первый запрос после старта висит 10 с, с правкой отвечен за 1 с, шесть стартов из шести |
-| [054](../../TASKS/019-URLTEST/HISTORY.md#task-054) | *(изменение поведения без опции, решение владельца 2026-11-26; редакция 2026-12-07)* `fastest` (бывший least_test) без lx-опций, в том числе с `tolerance: false`, реагирует на ошибку открытия боевого соединения TCP и UDP. Ошибка запись узла не стирает и выбор сама не меняет; соединение один раз открывается через другой узел; открылось — первый узел получает штраф, выбор на второй не переходит; не открылось — штрафа нет, приложению первая ошибка; на узел идёт проверка вне очереди. С трёх штрафов узел плохой и выбирается, только если хороших нет; выбор уходит с него без `Interrupt`. Потолок 12, половинение за каждый `interval`, обнуление ручной перепроверкой, сменой сети, клапаном «все плохие» и перезапуском. Апстрим на той же ошибке, кроме закрытия, отмены и таймаута, стирает history листа и сразу переизбирает с `Interrupt`; второго дозвона в соединении у него нет | `protocol/group/urltest_penalty_lx.go`, `urltest_policy_lx.go` + помеченные места `// lx:` в `protocol/group/urltest.go` | Апстрим сам начнёт повторять несостоявшееся соединение через другой узел или перестанет стирать history по ошибке дозвона. На мерже сверять обработку ошибки в `URLTest.DialContext` / `ListenPacket` и переизбор в `performUpdateCheck` | держим; юниты `urltest_penalty_lx_test.go`; редакция 2026-12-07 в работе, выйдет в `v1.14.7-lx.49`; модель до неё — [HISTORY](../../TASKS/019-URLTEST/HISTORY.md#task-054-history) §4 |
-| [125](../../TASKS/019-URLTEST/HISTORY.md#task-125) | *(изменение поведения без опции, решение владельца 2026-11-26)* Тиковый прогон least_test пропускает узел, если его history моложе `interval`. History пишется после ответа пробы, поэтому на следующем тике узел ещё «свежий», и апстрим пробует узлы раз в 2×`interval`. У нас два изменения: порог свежести — время с конца прошлого тикового прогона (не больше `interval`), узлы пробуются каждый `interval`; тик, пришедший раньше `interval/2` после конца прошлого тикового прогона, пропускается целиком, и группа с прогоном длиннее `interval/2` пробует раз в 2×`interval`. Ручной тест и клапан SPEC 054 не затронуты | `protocol/group/urltest_tick_lx.go` + помеченные места `// lx: SPEC 125` в `protocol/group/urltest.go` (`urlTest`, `testNodes`) | Апстрим сам перестанет пропускать узлы, пробованные прошлым тиком: сменит порог `time.Since(history.Time) < interval` в `urlTestBatch.test` или отсчёт тикера. На мерже сверять это условие и цикл тикера в `urlTest`. Пауза `interval/2` у апстрима не имеет пары (там прогон длиннее `interval` сменяется следующим сразу); при снятии порога её судьбу решает владелец | держим; юниты `urltest_tick_lx_test.go` падали до правки; A/B в аудите 2026-11-26: тик раньше `interval/2` после прошлого апстрим прогоняет, мы пропускаем |
-| [168](../../TASKS/019-URLTEST/HISTORY.md#task-168) | *(изменение поведения без опции, решение владельца 2026-11-30)* Проверки `urltest` у конфига без lx-ключей идут по правилам общего слоя: селектор — член группы — проверяется одним запросом через активный пункт, а не раскрывается с проверкой всех пунктов; вложенная `urltest`-группа в плановом прогоне получает один запрос вместо запуска её собственного прогона; ошибка открытия UDP не стирает history узла и не перевыбирает сразу, а запускает проверку узла по TCP, не чаще раза в 60 с; принудительные прогоны одной группы сходятся в один (присоединение к идущему, результат моложе 5 с берётся без проб), и группа вне активного дерева маршрутизации пропускает прогон по смене сети. Редакция 2026-12-07 (решение владельца 2026-12-07): в `fastest` ошибка TCP-соединения не стирает history узла, у ошибки открытия есть вторая попытка (строка 054); выбранный узел пробуется первым; выбор срочно уходит с узла без history до конца прогона, с `Interrupt` по `interrupt_exist_connections`, и ответы прогона с этого момента пишутся сразу. Апстрим пробует узлы по порядку списка и выбирает только после конца прогона. Вторая редакция 2026-12-07 (`v1.14.8-lx.51`): список групп `GetGroups` и каждый кадр `SubscribeGroups` несут не больше 10 узлов на группу (сначала выбранный, затем узел для UDP, затем по порядку конфига) и не несут состояния проверки, штрафов и настроек; полный набор отдаёт новый `GetGroup(tag)`. Апстрим шлёт в кадре все узлы группы | `protocol/group/urltest_runs_lx.go`, `urltest_complaint_lx.go`, `urltest_policy_lx.go` + помеченные места `// lx: SPEC 168` в `protocol/group/urltest.go` (`urlTestBatch.test`, `CheckOutbounds`, `URLTest`, `ListenPacket`, `InterfaceUpdated`); список групп — `daemon/started_service_command_lx.go` + `// lx: SPEC 168 §6.1` в `SubscribeGroups` (`daemon/started_service.go`) | Апстрим сам перестанет раскрывать группы в пакетной пробе и стирать history по ошибке UDP, и начнёт сводить параллельные прогоны группы. На мерже сверять `urlTestBatch.test`, обработку ошибки в `URLTest.ListenPacket` и флаг `checking` в `URLTestGroup.urlTest` | держим; юниты `urltest_runs_lx_test.go`, `urltest_ordered_lx_test.go`; стенд на loopback с собранным ядром; на устройстве не прогонялось. Редакция 2026-12-07 в работе, выйдет в `v1.14.7-lx.49`. Список групп — юниты `daemon/started_service_group_lx_test.go` |
+| [010](../../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) | A WG endpoint without `detour` cuts download on Android (0.44 Mbps) | submodule `conn/` | ✅ **done** — upstream `24ea133` | **REMOVED** |
+| [028](../../TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) | Nested tunnels through `detour` do not work | `protocol/masque/outbound.go`, endpoint | Upstream itself sets `UDPFragmentDefault` for tunnel outbounds | holding; on Linux/Android in effect since sync 109 (before it the flag did not clear DF) |
+| [029](../../TASKS/029-ENDPOINT_DETOUR_START_ORDER/SPEC.md) | An endpoint with `detour` is dead if the provider is declared later | `protocol/wireguard/endpoint.go` | ✅ cause eliminated — upstream `f39ab0e9` (lx.15). Remainder: upstream itself introduces early detour resolution with fail-fast | **partly removed** — we hold only the fail-fast |
+| [030](../../TASKS/030-FAST_BOX_SHUTDOWN/SPEC.md) | `box.Close()` hangs 10 s+ with ~30 nodes; a hung stop (issue #50) leaves no evidence | `box.go`, `route/reachability_common_lx.go`, `adapter/shutdown_quiesce_lx.go`, `protocol/wireguard/endpoint_quiesce_lx.go`, `transport/wireguard/endpoint_quiesce_lx.go`, `adapter/endpoint/manager_close_lx.go`; close watchdog — `common/lxclosewatch/`, `box_close_watchdog_lx.go` | Upstream introduces its own quiesce stage on shutdown and its own goroutine dump on a hung `Close` | holding; the pre-pass was restored 2026-10-23 by an explicit walk over endpoints (since lx.37 the pause broadcast did not do it — upstream `6364d9a5f`); the close watchdog was added 2026-10-23, has not fired in the field yet |
+| [012](../../TASKS/012-TCP_DOWNLINK_STALL_ZOMBIE_CONNS/SPEC.md) | ↑517 ↓0, apps "hang" | — (no code) | — | closed: does not reproduce |
+| [039](../../TASKS/039-REPORT_ARCHIVE_ROTATION/SPEC.md) | Report archives grow without limit — 427 MB / 575 folders in 19 days | `experimental/libbox/report.go` + a call in the OOM and crash paths | Upstream introduces its own report archive rotation | holding |
+| [040](../../TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) | The acceptLoop of the system stack silently dies from someone else's close of the fd → all new TCP gets an instant RST until the VPN is restarted (LxBox §047: "browser dead, QUIC alive") | fork `submodules/sing-tun` (`stack_system.go`: warn with errno + relisten with retries + a counter; `EMFILE` and the like — wait on the same listener) | Upstream makes acceptLoop resilient (or replaces the system stack mechanics) | holding |
+| [041](../../TASKS/041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) | WG/AWG nodes after device sleep are in ERR forever (dead 5-tuple), only a reconnect heals them; v2 — healing in ~90 s is read by the user as "went stale" | fork `submodules/wireguard-go` (`device/`: rebind on give-up + early on a stale predicate) + marker block `transport/wireguard/endpoint.go` + lx files `protocol/wireguard/`, `experimental/libbox/` (the `RebindStaleEndpoints` nudge) | Give-up/early triggers: upstream introduces its own bind recreation on a failed handshake cycle (watch the give-up branch of `device/timers.go` on submodule bumps). Nudge: upstream provides its own wake API | holding |
+| [045](../../TASKS/045-TLS_DISABLED_NIL_DIALER_CRASH/SPEC.md) | A Trojan/VLESS node with `"tls": {"enabled": false}` brings down the whole process with a nil panic on the first dial (incl. a URL test) | `protocol/trojan/outbound.go`, `protocol/vless/outbound.go` (`// lx: tls-disabled-dialer`) | Upstream adds a nil gate when creating the TLS dialer (as vmess has) or changes the `NewClientWithOptions` contract; check both files on a merge | **removed** by sync [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): upstream `ef408a1e1` brings the same nil gate byte for byte, `trojan/outbound.go` equals the upstream one |
+| [046](../../TASKS/046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.md) | A DNS server with `detour` to a dead outbound stops ALL forwarding: hijack DNS is queued synchronously from the stack's packet loop, and the queueing hangs in `ConnPool.acquireShared` until the DNS timeout on every unique query | `route/dns.go`, `route/router.go` (`// lx: dns-hijack-async`, semaphore 256 + go-wrap) | Upstream makes exchange queueing non-blocking (watch `Client.ExchangeAsync` / `ConnPool` on merges) | holding |
+| [048](../../TASKS/048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) | TCP that did not reach established (node silent/RST/timeout) brings down the whole process with a nil panic: `performHandshake` zeroes `ep.h` and releases the mutex before `Close()`, and the `handleConnecting` gate checks the state but not `h` | fork submodule `submodules/gvisor` ([Leadaxe/gvisor-lx](https://github.com/Leadaxe/gvisor-lx), `// lx:begin handshake-nil-guard`) | Upstream adds a nil guard in `handleConnecting` or zeroes `h` under the same mutex hold as the state change; check on every `sagernet/gvisor` bump — a conflicting upstream bump on a merge moves the `replace` and silently removes the patch | holding |
+| [047](../../TASKS/047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.md) | `ResetNetwork` over the command protocol (a WiFi↔LTE switch at tunnel start) brings down the whole process with a nil panic: the gate checks `Box() != nil`, but `Box` is published before `Start()` — the `NetworkManager` fields are not assigned yet | `route/network.go` (`// lx:begin early-rpc-guard`), `experimental/libbox/command_server.go` (4 gates on `Ready()`), new `daemon/started_service_ready_lx.go` | Upstream introduces a readiness gate on early command RPCs or stops publishing `s.instance` until `Start()` completes; check both files on a merge | holding |
+| [050](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) | A URL test on a half-dead `vless + xhttp + encryption` node hangs forever and **survives the core stop**: the XHTTP conn has no deadlines (`Set*Deadline` → `os.ErrInvalid`), `encryption.Handshake` works without a ctx, and `URLTestGroup.Close()` does not cancel a running run — zombies pile up with every restart, hold the whole outbound array (2806 nodes at 396–428 MB) and the group stops publishing measurements ("the ping got lost") | `transport/v2rayxhttp/conn.go` (deadlines; the ctx watchdog was removed by SPEC 077 — the dial parks until the body is accepted), `protocol/vless/lx_encryption.go` + one line in `protocol/vless/outbound.go`, `protocol/group/urltest.go` (child ctx + `cancel` in `Close`) — marker `// lx: 050` | Upstream provides a `net.Conn` with working deadlines in streaming HTTP transports and a cancellable urltest run lifecycle (`Close()` stops a running test); check `urltest.go` and the consumers of `NeedAdditionalReadDeadline` on merges | holding — the fix is in the tree, red/green verified by reverting; the read side of the `encryption` handshake is limited by `guardHandshake` (criterion 2 of SPEC 050), the `lx-test/zombie` stand is green — it was red on lx.36 and on the released `v1.14.0-lx.39`; a live node and a device run were not done, no complaints in the field — closed by the owner 2026-09-24 |
+| [052](../../TASKS/052-NETSTACK_CONNECT_DEADLINE/SPEC.md) | TCP dials through the gVisor netstack (WG/AWG+MASQUE, openvpn, openconnect, tailscale) are the only class of dial paths without a timeout: on a quiet black hole (Wi-Fi cut UDP, a dead node) every dial silently hangs for the ~127 s of gVisor SYN backoff (domains — up to N×127 s), the group has nothing to react to; the field dump — 16 dials parked in `DialTCPWithBind` | `transport/wireguard/connect_deadline_lx.go` (logic + rationale) + a 2-line seam in `device_stack_gonet.go`; the same seam inline in `transport/openvpn/device_stack.go`, `transport/openconnect/device_stack.go`, `protocol/tailscale/endpoint.go` (marker `// lx: SPEC 052` everywhere): a one-shot connect deadline `C.TCPTimeout` (15s = the probe budget), dies with the connect through `defer cancel()` | Upstream limits the netstack connect itself (watch `DialTCPWithBind`/gonet calls on merges) or revives `TCPSynRetriesOption` in gVisor (in the current pin — a dead knob) | holding — stand: blackhole `2m7.065s`→`15.050s`, warm/wake not affected |
+| [053](../../TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md) | REALITY nodes on an Xray server ≥ v26.7.11 **silently** go to the decoy site instead of the tunnel: the server there requires `minClientVer` ≥ 26.3.27 by default, while upstream announces the version `1.8.1` hardcoded since 2023; the refusal gives no error (the pass-through to `dest` is deliberate, so a prober cannot tell REALITY by the shape of the refusal) | `common/tls/reality_client.go` (`// lx: SPEC 053`) — three bytes `SessionId[0..2]` = `26, 3, 27` | Upstream itself raises the constant (or starts taking it from the build version); the file is an upstream one and is touched actively (kTLS/ECH/TLS spoof) — check on every merge, a conflicting change silently removes the edit | holding — field ✅ 2026-09-13 on the SPEC 083 stand (v26.7.11: `26.3.27` passes, `1.8.1` is cut off) |
+| [083](../../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083) | REALITY nodes on an Xray server ≥ v26.9.8 **silently** go to the decoy site (`reality verification failed`): the server (`XTLS/REALITY@8cdf7bf`) requires the key_share `X25519MLKEM768` before X25519, while upstream itself cuts the hybrid out of the ClientHello (a crutch for utls 1.7.2) | `common/tls/reality_client.go` (`// lx: SPEC 083`) — the filter is removed, `AuthKey` by `Ecdhe`, on nil — `MlkemEcdhe` | Upstream removes the filter itself (issue #4520); check on a merge that the **unconditional** filter has not come back (after [089](../../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089) the filter is in the file — under `key_share: classical`; guard `TestLxRealityKeyShareDefaultKeepsHybrid`) and that `HelloChrome_Auto` carries the hybrid before X25519 | holding — DEVICE-VERIFIED on the stand (v26.9.9 passes, v26.7.11/v26.7.28 without regression); non-chrome fingerprints do not carry the hybrid in `metacubex/utls` — `firefox` is closed by the fork [086](../../TASKS/086-UTLS_FORK/HISTORY.md#task-086), `safari` — [087](../../TASKS/086-UTLS_FORK/HISTORY.md#task-087); `edge`/`ios`/`android`/`360`/`qq` — by the owner's decision stay, substituted in the apps |
+| [084](../../TASKS/084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) | Switching a nested selector (Clash API / `SelectOutbound`) with a live connection through an outer group (DoH with `detour`) — an ABBA deadlock of `interrupt.Group`: the inner group's `Interrupt` holds its lock and closes the outer's wrapper, the DoH `Close` holds the outer and waits for the inner; after that every new conn through the group hangs in `NewConn` — traffic is dead until restart (issue #20, OpenWrt `lx.35`: 67 goroutines in `Mutex.Lock`). **Our regression** since `lx.25`: the inbound wrapper 064 v2 gave a second lock order, upstream does not have it | `common/interrupt/group.go`, `common/interrupt/conn.go` (`// lx: SPEC 084`) — under the lock only the entry removal, the underlying `Close` after `Unlock` | Upstream itself moves `Close` out from under `access` or the inbound wrapper 064 v2 goes away; on every merge check that `Interrupt` and the three `Close` do not hold the lock for the duration of the underlying `Close` | **removed** by sync 109 (2026-09-28): upstream accepted the same fix (`0ed951aa0`), `group.go` and `conn.go` equal the upstream ones, none of our 084 code is left in them |
+| [085](../../TASKS/085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.md) | socks5 outbound: TCP works, UDP **silently** does not with servers that answer UDP ASSOCIATE with BND.ADDR `0.0.0.0`/`::` (typical for public proxies; Cultsonfire's report 2026-09-14, the same proxies work in Xray). The sing client (`protocol/socks/client.go:161-167`, v0.9.0…v0.9.3, upstream `dev` too) dials the relay at this address as is, and for Go an unspecified host = the local system — datagrams go to `127.0.0.1`, no error | `protocol/socks/udp_associate_lx.go` (new: `relayDialer` — a dialer wrapper for `socks.NewClient`, intercepts the relay's UDP dial; we do not copy sing code, the handshake stays in the library) + `protocol/socks/outbound.go` (`lx:begin socks-udp-bind`, one seam in `NewOutbound`, +5 lines) — an unspecified/empty BND.ADDR → the server address from the config with the port from the reply (as Xray, `proxy/socks/client.go:97-100`); port 0 — an error; only `version: 5` | Upstream sing starts normalizing `response.Bind` in `Client.DialContext` — the guard `TestLxUpstreamSocksClientDialsUnspecifiedBind` will fail on a sing bump; then remove the seam, the file and the tests. **Watch** the contract: the relay is dialed through the passed dialer with the raw BND.ADDR (`client.go:162`) — if sing starts dialing bypassing the dialer, the fix falls off silently; caught by `TestLxRelayDialerNormalisesBind`. On a merge of `outbound.go` — the seam is in place (`TestLxNewOutboundUDPThroughUnspecifiedBind`) | holding (`lx.39`, task C) — a red/green unit (a recording dialer, the contract with sing) + a live round trip through a real `NewOutbound`, `-race`; on the reporter's nodes: the chosen one has BND `0.0.0.0` (fixed by address), but the server's UDP relay is dead for any client — the remainder of the complaint is server-side; TUN → socks UDP on an AVD confirmed by STUN; through a `detour` WARP MASQUE not checked |
+| [086](../../TASKS/086-UTLS_FORK/HISTORY.md#task-086) | REALITY nodes with `fp=firefox` on Xray ≥ v26.9.8 **silently** go to the decoy site (`reality verification failed`) even after 083: the hybrid key_share `X25519MLKEM768` exists only in the chrome presets of `metacubex/utls` v1.8.7, `HelloFirefox_Auto` there = Firefox 120 without the hybrid; metacubex does not carry Firefox 148 (issues closed, external PRs not accepted), upstream sing-box sits on the same library; providers hand out `fp=firefox` right in the link (singbox-launcher#124) | the fourth fork submodule `submodules/utls` = [Leadaxe/utls-lx](https://github.com/Leadaxe/utls-lx): metacubex/utls `v1.8.7` + two cherry-picks from refraction — `fc716b2` (the `HelloFirefox_148` preset + reuse of one X25519 key in the hybrid and classical key share entries) and `ddebe39` (reuse through byte markers); no own library edits, the only conflict is the import block; a `replace` in `go.mod` (`lx:begin utls-firefox148`), the module path is unchanged — the `badtls`/`ktls` linknames resolve; guard `common/tls/utls_firefox148_lx_test.go` (`"firefox"` = Firefox 148; the hybrid before X25519 exactly once for `chrome`/`firefox`; reuse + the `AuthKey` contract 083) | metacubex releases a tag with Firefox 148 and reuse, or upstream sing-box moves to a library that has it — remove the `replace` and the submodule (`"firefox"` already points to `HelloFirefox_Auto`). Until then every bump of `metacubex/utls` in upstream = moving the fork's `lx` branch to the new tag with the same commits — since [087](../../TASKS/086-UTLS_FORK/HISTORY.md#task-087) there are three of them (runbook §1.1); the guard test fails if the `replace` slides to bare metacubex | holding — stand on the Mac 2026-09-16 (Xray v26.9.9: `fp=firefox` 204, the core before the fix — `reality verification failed`; v26.7.28/v26.7.11 and `chrome` without regression; the control with dest `www.cloudflare.com` — 204); both AARs — dry run `lx-release` ✅; field ✅ the node of the singbox-launcher#124 reporter through the launcher (lx.1 — failed, lx.2 — 204); released in v1.14.1-lx.2; remainder — the AAR on an AVD (LxBox after the bump) |
+| [087](../../TASKS/086-UTLS_FORK/HISTORY.md#task-087) | REALITY nodes with `fp=safari` on Xray ≥ v26.9.8 **silently** go to the decoy site (`reality verification failed`) even after 086: in `metacubex/utls` v1.8.7 `HelloSafari_Auto = HelloSafari_16_0` — it has no hybrid key_share `X25519MLKEM768`; the fingerprint comes from the subscription, the user does not change it | the same fork submodule `submodules/utls` ([Leadaxe/utls-lx](https://github.com/Leadaxe/utls-lx)) — the third `cherry-pick -x` from refraction: `aa6edf4` "feat: add safari 26.3" (`HelloSafari_Auto = HelloSafari_26_3` + the preset, +110 lines); no conflicts, the preset does not use key reuse, still no own library edits; in the core — only the gitlink, the `replace` and the `"safari"` mapping did not change; the guard `common/tls/utls_firefox148_lx_test.go` extended (`safari` = Safari 26.3; the hybrid before X25519 exactly once for `chrome`/`firefox`/`safari`) | metacubex releases a tag with Firefox 148 + reuse **and** Safari 26.3, or upstream sing-box moves to a library that has them — remove the `replace` and the submodule. Until then every bump of `metacubex/utls` in upstream = moving the fork's `lx` branch to the new tag with the same **three** commits (runbook §1.1); the guard test fails if the `replace` slides to bare metacubex | holding — stand on the Mac 2026-09-16 (Xray v26.9.9: `fp=safari` 204 ×3, the lx.2 core — `reality verification failed` ×3; v26.7.28/v26.7.11 — 204, `chrome`/`firefox` without regression); released in v1.14.1-lx.3; remainder — the AAR on an AVD (LxBox after the bump) |
+| [088](../../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) | REALITY nodes **silently** ignore `fragment` / `record_fragment`: `RealityClientConfig.ClientHandshake` builds `utls.UClient` on the bare connection, bypassing the `tlsfragment` wrapper of the uTLS client; the default of [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) did not reach REALITY. After 083 the ClientHello = 1720–1885 bytes, two TCP segments — on the LxBox #142 reporter's network it is lost | `common/tls/utls_client.go` (`wrapClientConn`, `// lx: SPEC 088`), `common/tls/reality_client.go` (`prepareClientHello` — a wrapper before `utls.UClient`) | Upstream routes fragmentation through REALITY itself — remove the helper in favor of its form. Check on a merge: `utls.UClient(` in `reality_client.go` receives the result of `wrapClientConn`, not the input `conn`; guard `TestLxRealityClientHelloGoesThroughFragmentConn` | holding — guards green, red-check passed, `lx-build` ✅ (2026-09-17); released in v1.14.1-lx.4; the field run on the #142 network is ahead — fragmentation there may not help |
+| [089](../../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089) | *(an option, the counterweight of 083)* There is no way to bring back the classical REALITY ClientHello on a single node: 083 removed the upstream filter of `X25519MLKEM768` entirely, while networks where the two-segment hello is lost require a per-node choice; `fp=edge` gives the effect as a side effect | `option/tls.go` (`reality.key_share`), `constant/tls.go`, `common/tls/reality_client.go` (`// lx: SPEC 089`: `classical` = Build → filter → Build, `hybrid` = a share check) | Not a hotfix — nothing to remove. Guard: the filter only under `case C.RealityKeyShareClassical`, an unconditional one will fail `TestLxRealityKeyShareDefaultKeepsHybrid`; if an upstream option of the same meaning appears — move to its name | holding — guards green, `lx-build` ✅ (2026-09-17); released in v1.14.1-lx.4; remainder — wiring in LxBox/the launcher, the stand per 083 §2 |
+| [090](../../TASKS/090-REALITY_SHORT_ID_OVERFLOW_PANIC/SPEC.md) | A REALITY `short_id` longer than 16 hex characters brings down the **whole process** with the panic `index out of range [8] with length 8` instead of a config error — in both the client and the server: `hex.Decode` writes `len(src)/2` bytes into `dst` without checking its capacity, so the write goes out of the `[8]byte` bounds **inside** `hex.Decode`, and the upstream check `decodedLen > 8` that follows is dead (control never reaches it). The code is upstream's, as old as REALITY (2023-02/03), and is verbatim the same in the current `upstream/stable`. An odd length and non-hex are caught by `hex.Decode` itself with an error — only the length is vulnerable | `common/tls/reality_client.go` + `common/tls/reality_server.go` (`// lx: SPEC 090`) — a `len(short_id) > 16` check **before** `hex.Decode`, the error text is upstream's (`invalid short_id`, on the server `invalid short_id[<i>]: <value>`); the dead check after decoding is removed | Upstream adds a length check before `hex.Decode` (or switches to `hex.DecodeString` + `len`) in both files. The files are upstream's and are touched actively (kTLS/ECH/key_share) — check the marker `// lx: SPEC 090` on every merge, a conflicting rewrite of the block will silently remove the patch | holding — red/green units in `common/tls/reality_client_lx_test.go` (`TestLxRealityShortIDTooLongRejected`, `TestLxRealityServerShortIDTooLongRejected`): before the fix both brought down the test process with a panic in `hex.Decode`, after — 18 hex → `invalid short_id`, 16 hex/empty → ok, `"abc"`/`"zz"` → `decode short_id`. Found by the DRIFT inventory of the LxBox contract on the pin `v1.14.1-lx.4`; the apps (LxBox §343, the launcher) discard such a value themselves, so their users were not hit |
+| [091](../../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) (§1) | A `tuic.udp_relay_mode` with a typo silently means `native`: the upstream `switch` has no `default` branch, so `"qiuc"`, `"Native"`, `"udp"` and any other value pass as the documented default, and a user who misspelled `quic` gets the wrong UDP relay mode and no signal about it. The neighbouring option `congestion_control` with a typo gives the error `unknown congestion control algorithm: <value>` (from `sing-quic`) — the behaviour diverges inside one outbound. The upstream documentation knows exactly two values. The code is upstream's, the `switch` without `default` has been there since the tuic outbound appeared | `protocol/tuic/outbound.go` (`// lx: SPEC 091`) — a `default` branch with `unknown udp_relay_mode: <value> (expected native or quic)`; `""` is still `native`, the conflict check with `udp_over_stream` stays above | Upstream adds a `default` to the `switch` (or value validation in `option`). The file is upstream's — check the marker `// lx: SPEC 091` on every merge: a conflicting rewrite of the block will silently bring the quiet default back | holding — units `protocol/tuic/udp_relay_mode_lx_test.go` (`TestLxTUICUnknownUDPRelayModeRejected`, `TestLxTUICKnownUDPRelayModesAccepted`, `TestLxTUICUDPOverStreamConflictStillWinsOverTypo`), red-check passed — before the fix `"qiuc"` was constructed without an error. Found by the DRIFT inventory of the launcher contract (DRIFT 131 §8.3) |
+| [092](../../TASKS/092-INIT_ERROR_NAMES_TAG/SPEC.md) | A `box.New` refusal on a config names the element **only by index**: `initialize outbound[0]: invalid short_id`. The consuming apps (LxBox §455, the launcher, `lxd apply`) show the core's text verbatim, and the user has a hundred nodes in a subscription, identified by tags, not numbers — by index they cannot find which node to fix. Meanwhile the type and tag in each of the six initialization loops are **already computed** nearby, for the logger name (`outbound/vless[proxy-de-1]`), and the error simply does not use them. The code is upstream's, the error form has not changed since the managers appeared | `box.go` (`// lx: SPEC 092`, six lines) — the tail ` <type>[<tag>]` before the colon in all six indexed loops (DNS server, endpoint, inbound, service, outbound, certificate provider): `E.Cause(err, "initialize outbound[", i, "] ", outboundOptions.Type, "[", tag, "]")`. The upstream prefix `initialize <kind>[<i>]` is kept verbatim — existing parsers may match on it; errors inside constructors are untouched | Upstream includes the type and/or tag in the `box.New` initialization error text (in any form — a tail, a prefix, a struct field). The file is upstream's and carries the seams of other SPECs — check the marker `// lx: SPEC 092` on every merge: a conflicting rewrite of the loop will silently bring back the bare index | holding — guard `lx-test/initerr/init_error_names_tag_lx_test.go` (`with_utls`): outbound `vless` with a tag → `initialize outbound[0] vless[proxy-de-1]: `, without a tag → `outbound[0] vless[0]`, inbound `mixed` → `initialize inbound[0] mixed[in-local]: `; red-check passed — before the fix all three gave the bare index. A wish from LxBox of 2026-09-18 after accepting lx.5 |
+| [093](../../TASKS/093-GRPC_SERVICE_NAME_CUSTOM_PATH/SPEC.md) | The gRPC transport cannot do a **multi-segment** path: `service_name: "a/b"` goes on the wire as `/a%2Fb/Tun`, and an Xray server whose `serviceName` is given in the absolute-path form (`"/a/b/Tun"` — the documented Xray convention, the path comparison is strict) answers `v2ray-grpc: unexpected status: 404 Not Found`. The form `/a/b/Tun` did not exist for us at all: the leading `/` was simply escaped together with the whole name. A launcher request #130 (2026-09-18), the same class of complaints was handled on 2026-09-03 | `transport/v2raygrpclite/client.go` + `transport/v2raygrpclite/server.go` + `transport/v2raygrpc/custom_name.go` (`// lx: SPEC 093`) — the path and the stream name are taken from the fork-native helper `common/grpcname` (a verbatim port of Xray's `getServiceName`/`getTunStreamName`): a leading `/` = custom path (per-segment `PathEscape`, the last segment = the stream name, the tail `\|…` dropped), without a leading `/` — byte for byte the old behaviour. No options were added, no validation — the form is set by the content of `service_name`, as in Xray | Upstream accepts the custom path convention (or an equivalent — any way to set a multi-segment path) in `v2raygrpclite`. The files are upstream's — check the marker `// lx: SPEC 093` on every merge: a conflicting rewrite of the path line will silently bring back `%2F` and 404 against Xray. The helper `common/grpcname` is a fork-native package, not subject to removal (after the patch is removed it will simply stay unused) | holding — guards `transport/v2raygrpclite/service_name_lx_test.go` (an h2 stand "lite client → lite server" on loopback + the path on the wire), `common/grpcname/grpcname_test.go` (a table unit over all of §1.1) and `transport/v2raygrpc/custom_name_lx_test.go`; red-check passed — before the fix `/a/b/Tun` gave "bad path". ⚠️ Not run against a **live Xray** (checked against the Xray/grpc-go sources, SPEC §1.0); released in `v1.14.1-lx.8`, no complaints — closed by the owner 2026-09-24 |
+| [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) | A TLS outbound (VLESS/trojan/vmess/anytls/shadowtls/http/masque h2) through `detour` silently does not come up on some relays: `tls handshake: EOF` after 12–17 s or a foreign key. The relay (Xray `sniffing.destOverride` without `routeOnly`) reads the SNI from the ClientHello and routes the connection by that name; a ClientHello cut into TLS records is not parsed by the sniffer. The cause is **outside the core** — the setup of someone else's relay; the route action `tls_fragment` does not reach the inner dial. Until 2026-11-12 it was explained by a PMTU hole — see the HISTORY of the task | `common/tls/client.go` (`// lx: SPEC 060`) — `record_fragment` is enabled by default when `DialedThroughDetour`; +1 field in seven protocol outbounds | Removed together with the implementation of [019-SNIFF_GUARD](../019-SNIFF_GUARD/FEATURE.md) (task 060 was rewritten 2026-11-13): in the new model there is no default, protection is enabled explicitly. Until then — the files are upstream's, check on every merge. An explicit `"record_fragment": false` — opting out of the default ([156](../../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md)). Since [165](../../TASKS/073-CHAIN/HISTORY.md#task-165) the node's packet-level `fragment` split on a connection without a kernel socket is removed by the filter `lx.detour.strip`; it does not touch `record_fragment` | holding until 019 is implemented — matrix 38/38 on live nodes |
+| [064](../../TASKS/064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) | `interrupt_exist_connections` of `selector` is dead for user traffic: switching a node inside the group does not break active connections, the old node lives until its timeout, only Stop/Start helps. `urltest` does not have the bug. The defect is upstream's and as old as the feature itself (`c320be75a`, 2023-09-15, v1.10.0); filed twice in upstream (issues #4281, #2625), the fix PR #4285 stalled with a bloated diff | Was: `protocol/group/selector.go` — a wrapper of the inbound conn in `interruptGroup` (`NewConn`/`NewSingPacketConn`, the approach of PR #4285) and a port of `SingPacketConn` in `common/interrupt`. Now there is no code of ours | Done: upstream `03335338a` (v1.14.4) removed `Selector.NewConnection`/`NewPacketConnection`, the router expands groups and attaches the connection through `AttachConnection` | removed — the insertion went away with the v1.14.4 sync, `SingPacketConn` deleted 2026-11-12; guard `interrupt_selector_lx_test.go` |
+| [069](../../TASKS/069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.md) | Windows: the default adapter is outside the v6 stack (the "IP version 6" checkbox cleared — a typical corporate/"optimized" machine) → `IPV6_UNICAST_IF` gives WSAEINVAL on every bind, `Open` closes the already opened v4 socket, `BindUpdate` has by then closed the old bind — a device without sockets, **all** WG/AWG endpoints dead from the start ("address family not supported by protocol"); the SPEC 041 rebinds hit the same wall | fork `submodules/wireguard-go` (`conn/bind_std.go` + `conn/lx_family_{default,windows}.go`, `// lx: SPEC 069`) | Upstream teaches `Open` to survive a per-family bind failure wider than EAFNOSUPPORT (or stops dropping the neighbouring socket); watch the error handling around `listenNet` in `conn/bind_std.go` on every submodule bump — a rewrite of the block will silently remove the patch | holding — units green (darwin `-race`), windows cross-build/vet clean; not run on the reporter's machine, in the field since `lx.27-rc.1` without complaints — closed by the owner 2026-09-24; sync [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166): upstream `afd160a` closed the port overwrite, our substitution is removed; the Windows predicate and the nil guard are held |
+| [072](../../TASKS/072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) (absorbed 070 + 071) | A family of field failures in the WG endpoint lifecycle, three dumps: (1) a stop during a long start brought down the process with SIGSEGV (`CloseService` concurrent with `Box.Start`, nil tun device); (2) a half-dead detour node (VLESS+XHTTP) froze the process's network machinery for tens of minutes — a dial without a deadline in an unread upload pipe under `connAccess`, pause callbacks under a `sing` lock; (3) on rc.2 with both fixes — a 38-minute freeze again: the raise error branches closed `created` (the 050 watchdog was released) without breaking the pipe, and the 15 s dial deadline, riding on the request ctx, tore live detour conns (a reconnect cycle that multiplied entries into the hole); only a force-stop heals it | `protocol/wireguard/endpoint.go` + `box.go` (`// lx: SPEC 070`: `Start` under `resumeMu` + a `closing` gate, CAS in `Close`), `transport/wireguard/client_bind.go` + `endpoint.go` (`// lx: SPEC 071`: a `C.TCPTimeout` deadline on the dial + async latest-wins pause dispatch), `transport/v2rayxhttp/conn.go` (`// lx: SPEC 072`: `fail()` tears the upload pipe on a raise failure; conn-scoped request ctx; a per-post packet-up budget; `Close` tears a pending RoundTrip) | Mechanism 1: upstream serializes the lifecycle (watch the locks around `instance.Start()` in `daemon/started_service.go`). Mechanism 2: upstream limits the dial in `connect()`; `sing` stops calling pause callbacks under `d.access` (watch on bumps). Mechanisms 3–4 — a permanent contract of the fork-native package `v2rayxhttp`, no removal (the invariants are pinned by `raise_failure_test.go`) | holding — red/green units of all four mechanisms + `-race` suites green; not run on the dump's profile, in the field since `lx.27-rc.4` without complaints — closed by the owner 2026-09-24; 3 more upstream races without crashes live in the start/close window (see SPEC 072) |
+| [111](../../TASKS/111-TAILSCALE_CONTROL_NOISE_443/SPEC.md) | A Tailscale node behind DPI is without contact with the coordinator for ~15 min after every start (console: offline; the exit node lives on the old map through DERP): the channel to port 80 freezes after `Upgrade`, tailscale sends requests into the same dead socket and switches to 443 only when the OS closes the socket | `protocol/tailscale/control_https_lx.go` (new file): `TS_FORCE_NOISE_443=true`, if not set explicitly | tailscale breaks the connection on a long-poll timeout, or switches to 443 itself, or sing-box provides a coordinator transport option (check on a `sagernet/tailscale` bump) | holding — unit green; a field check on a router after rollout |
+| [113](../../TASKS/113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) | `TS_DEBUG_ALWAYS_USE_DERP=true` + any magicsock `Rebind()`: the previous stub socket is not closed, the wireguard-go receive goroutine hangs, `device.Close()` waits for it forever — lxd Stop/Apply do not return | no patch (it would need a fork of `sagernet/tailscale` or an lx option `force_derp` in the endpoint) | tailscale upstream closes the previous pconn in the `debugAlwaysDERP()` branch of `bindSocket` (check on a `sagernet/tailscale` bump) | **not planned** — do not use the variable on stands with a regular Stop/Apply |
+| [130](../../TASKS/130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md) | Windows 7: the core since lx.14 does not start — `watch registry key …Tcpip\Parameters\Interfaces: The parameter is incorrect` ([issue #38](https://github.com/Leadaxe/sing-box-lx/issues/38)): the upstream DNS watcher of sing-tun `bca4bf0` registers `RegNotifyChangeKeyValue` with `REG_NOTIFY_THREAD_AGNOSTIC` (Win8+) | fork `submodules/sing-tun` (`monitor_windows.go`: a fallback without the flag + registration on a pinned thread, `// lx: SPEC 130`) | Upstream sing-tun stops requiring the flag or sing-box builds drop Win7 | **removed** by sync [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26, the owner's decision): upstream sing-tun `0f4b046` deleted the registry watcher, the fork's `monitor_windows.go` equals the upstream one, nothing to patch |
+| [136](../../TASKS/136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md) | `Box.Start` takes 10–16 s at the `Started` stage ([issue #49](https://github.com/Leadaxe/sing-box-lx/issues/49)): the upstream `ReferenceManager.Start` synchronously calls `update()` → `SetKeepIdleConnections(false)` on an unused mux outbound → sing-mux `Client.CloseIdleConnections` → `c.access.Lock()`, and the lock is held by a URL test from `PostStart` — `Client.offer` does not release `access` for the whole `offerNew()` (a network dial); the core start waits for someone else's handshake | `route/reference.go` (`// lx: SPEC 136`: the first `update()` in a goroutine before `loop()`, `update` stays single-threaded) | Upstream stops calling `update()` on the start path **or** sing-mux stops holding `access` over `offerNew()` | holding; a red/green unit + `-race`; not run on the reporter's device |
+| [139](../../TASKS/139-CONNECTION_TEST/SPEC.md) | A data race on the `selectedOutboundTCP/UDP` of a urltest group: `performSelectionUpdate` writes under `updateAccess`, while `Select`/`Now`/`References` read without a lock (upstream); after SPEC 136 the first `update()` runs in a goroutine, and `References` hits the race at start — the SPEC 139 stand under `-race` is red on criterion 9 | `protocol/group/urltest.go` (`// lx: SPEC 139`: the fields are read through `selectedLx()`, written through `setSelected*Lx()` under a separate `selectedAccess sync.RWMutex` — readers do not wait for a probe under `updateAccess`), helpers in `urltest_selected_lx.go` | Upstream protects the `selectedOutbound*` reads with a lock or an atomic | **removed** by sync [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): upstream `37fffa325` made `selectedOutboundTCP/UDP` atomics, `selectedAccess` deleted, `selectedLx`/`setSelected*Lx` are wrappers over `Load`/`Store` |
+| [147](../../TASKS/147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md) | A start after a hung stop fails with `initialize cache-file: timeout` ([issue #61](https://github.com/Leadaxe/sing-box-lx/issues/61)): the upstream `cachefile` holds `cache.db` until the last step of `Scope.Close` (the first internal service — closed last), bbolt holds a `flock` on its own open file description, and a second `Open` in the same process conflicts; a hung Box of the same process (LxBox, a consequence of 146) holds the file forever, the new one waits 10 s and fails, self-repair does not cure the lock | `experimental/cachefile/release_lx.go` (new: an idempotent `Release()`, a process registry by path, interception before `bbolt.Open`, seeding of the FakeIP metadata), `// lx: SPEC 147` insertions in `cache.go` (`releaseState`, `scope.Add(c.Release)`, a `released` flag in `view`/`batch`/`update`/`resetDB`) and `fakeip.go` (`FakeIPMetadata`/`FakeIPReset`); `box.go` untouched | Upstream stops holding `cache.db` until the end of `Scope.Close` (releases the file before the components or gives cachefile its own takeover) **or** gives `bbolt.Open` a path without waiting on a lock from the same process; on a merge a conflict in cachefile `Start`/`start` — check against SPEC §2 | holding; five units under `-race`, the package is in lx-ci; not run on a device; sync [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166): the FakeIP half (flushing and seeding of the metadata) is removed — upstream `e13e6ce67` writes the metadata synchronously and does not erase it on read; the `cache.db` takeover is held |
+| [150](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) | `hysteria2`/`tuic` through a streaming `detour` (vless UDP/XUDP over ws, gRPC, XHTTP): quic-go reads a datagram into a 1452-byte buffer and closes the transport on any read error other than a temporary one and `EMSGSIZE`; a kernel socket silently truncates a longer datagram, while the sing readers (`vless.PacketConn.Read`, `XUDPConn.ReadPacket`) return `io.ErrShortBuffer` — a server PMTUD probe or a datagram with an obfuscation header beyond 1452 kills the session. The same defect in our `masque` h3 was measured on a stand 2026-11-01 (twelve WARP probes of 1453–1462 bytes); for hysteria2/tuic derived from the code, there was no live server behind a relay | `protocol/hysteria2/outbound.go`, `protocol/tuic/outbound.go` — one line each `Dialer: lxdatagram.Dialer(outboundDialer, logger)` (`// lx: SPEC 150`); the logic is in `common/lxdatagram` (a kernel socket passes through untouched, a streaming conn is read into a 65535 buffer and truncated to the caller's buffer) | Upstream (sing-quic or quic-go) starts surviving `io.ErrShortBuffer` on a detour conn — either `qtls.Dial`/`CreateTransport` wrap the conn themselves, or `Transport.listen` stops closing on it; on a merge check the marker in both `outbound.go` and the read in `basicConnectedConn.ReadFrom` | holding; units `common/lxdatagram`, red/green on the `masque` path; `protocol/hysteria2` and `protocol/tuic` added to lx-ci; not run against a live hysteria2/tuic server behind a relay |
+| [152](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) | A tunnel (`masque`, `trusttunnel`, `hysteria2`, `tuic`) with a `detour` to a selector stays on the old node after the selection changes, while the session is alive: the session's underlay is dialed in the context of the first user connection, the router marked it external, and a selector without `interrupt_exist_connections` does not break it. Upstream closed this for mux/anytls/ssh/snell (`ContextForMultiplexSession`), for hysteria2/tuic — not; our masque/trusttunnel repeated the pattern. WG/AWG are not affected (the bind dials from its own context) | `common/dialer/session_lx.go` (`NewSessionDialerLx`), a wrapper inside `lxdatagram.Dialer` (the hysteria2/tuic seam is the SPEC 150 line, no new edits in upstream files), the constructors of `protocol/masque` and `protocol/trusttunnel` | Upstream applies `ContextForMultiplexSession` to the hysteria2/tuic underlay — remove the seam in `lxdatagram.Dialer`; masque/trusttunnel — our code, stays | holding; units `common/dialer`, `common/lxdatagram`; a live stand for a node change was not run |
+| [157](../../TASKS/157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.md) | A `tcp` DNS server with a `detour` through a proxy loses queries in bursts — in the log series of `dns: short read` up to 190 per second ([issue #77](https://github.com/Leadaxe/sing-box-lx/issues/77)): streaming DNS is written into one connection from many goroutines without a lock on both sides of the tunnel, and the VLESS / sing-mux proxy connections (and shadowsocks on the client) write the protocol header in the first `Write` under a bare `bool`. The client (`queryMultiplexer.exchangeAsync`) sends the request header twice — the stream breaks silently (`EOF`); the server (`HandleStreamDNSRequest`, replies from `go writeStreamResponse`) sends the reply header twice — the client reads length 0, which is the `short read` | `dns/transport/multiplexer.go` (`// lx: SPEC 157`: `writeAccess` in `multiplexConn`, `options.write` under it); `protocol/dns/stream_write_lock_lx.go` (new: `serialWriteConn`), a wrapper before the loop in `route/dns.go`, `protocol/dns/outbound.go`, `service/resolved/service.go` (`// lx: SPEC 157`) | Client: upstream serializes the write in `queryMultiplexer` itself or stops writing into one connection from several goroutines. Server: upstream serializes the reply write in `HandleStreamDNSRequest` or sing-vmess / sing-mux make the first `Write` thread-safe. Guards — `multiplexer_write_lock_lx_test.go`, `handle_write_lock_lx_test.go` (through a real `Outbound.NewConnection`), `route/dns_stream_write_lock_lx_test.go`, `service/resolved/stream_write_lock_lx_test.go` | **removed** by sync [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): upstream `3d071e6e4` serializes the write both in the multiplexer and in the streaming DNS replies; `stream_write_lock_lx.go` deleted, four files equal the upstream ones, the 157 guards are kept and pass on the upstream code |
+| [158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) | A WG/AWG tunnel under load inflates the process memory by tens and hundreds of MB: the upstream `wireguard-go` reads a datagram and a packet from the TUN into a 64 KB buffer, and this buffer travels with the packet through the encryption or decryption queue and the peer queue; a 1.4 KB packet in the queue holds 64 KB, a thousand packets — 64 MB in each direction. Visible when the channel is faster than the CPU (routers, phones); the KeenProxy report — about 300 MB on a Keenetic at 300–400 Mbit/s ([wireguard-go-awg2-lx#5](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/5)). NanoPi: a queue of ~1000 packets — 66 MB on receive (117–130 MB on real sockets) and 64 MB on send | fork `submodules/wireguard-go` (`f1e73df`, [PR #6](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/6)): a new `device/lx_packet_sized.go` + marked insertions in `receive.go`, `send.go`, `pools.go`, `device.go` (+43 −13). On receive the message is copied into a 2 KB buffer on read, the slot stays with the receive routine; on send the TUN read buffer is taken by MTU. In the core — `transport/wireguard/port_merge_lx.go`: the `MergesWrites` method of the device wrapper, so a TUN with coalescing gets full buffers | Upstream (`WireGuard/wireguard-go` or `sagernet/wireguard-go`) stops carrying a `MaxMessageSize` buffer with a packet in queues — its own size-based allocation appears in `RoutineReceiveIncoming` and `RoutineReadFromTUN`; check on every upstream merge into the fork | holding; ships in lx.36. After the fix the queue costs 4 and 2 MB; the peak RSS between two instances of the core on a NanoPi is lower by 30–45 MB at the same speed; `-race` on darwin, the full `device`/`conn` suite on linux/arm64, a live run of the release candidate (10 start/stop cycles, SOCKS and TUN). On Linux with GSO on the TUN input the receive stays in slots (coalescing protection). Not checked: an Android device, a live channel |
+| [160](../../TASKS/160-WG_DIRECT_SEND_COST/SPEC.md) | The upload of a WG/AWG tunnel without `detour` is about 22 % slower and 29 % more expensive in CPU per byte than the same tunnel through `detour` → `direct` (NanoPi: 120 vs 154 Mbit/s). The socket layer of the upstream `wireguard-go` after every send and every read zeroes all 128 prepared messages, although the tunnel stack hands over one packet at a time: about 7 % of the node's CPU. Also: a send retry after the system refused UDP GSO sent the first datagram with a tail of coalesced segments ([issue #81](https://github.com/Leadaxe/sing-box-lx/issues/81)) | fork `submodules/wireguard-go` (`34269a2`, [PR #7](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/7)): a new `conn/lx_messages.go` + three marked insertions in `conn/bind_std.go` — the cleanup goes up to the first untouched message, a read without kernel coalescing — only into messages with a buffer, on a retry the message's buffer list is replaced. The second cause of the break, an unconnected socket, is handled by the optional key `lx.wg.connected_socket` of the same task (`012c2e9`) — that is our setting, not a fix | Upstream (`sagernet/wireguard-go`) stops zeroing the whole stock on return — or the socket layer is replaced by another; check on every upstream merge into the fork | holding; ships in lx.36. The finished build on a NanoPi against the previous one: download 103.1 → 118.9 Mbit/s, upload 127.0 → 140.0, client CPU per byte −13 % and −8 %; the full `conn`/`device` suite on linux/arm64. Not checked: a real network card, a live tunnel on Windows and macOS |
+| [161](../../TASKS/161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) | The HTTP outbound holds goroutines and sockets without limit if the proxy accepted TCP and CONNECT and went silent ([issue #74](https://github.com/Leadaxe/sing-box-lx/issues/74)): `ConnectionManager.NewConnection` dials without a deadline, and the HTTP client from `sing` aborts waiting for the reply only on context cancellation — closing the client connection does not reach it. Stand on lx.33: 768 attempts → 780 goroutines and 1546 fds, not released after the proxy recovers | `protocol/http/handshake_lx.go` (a dialer wrapper puts a watchdog after the underlying dial, 15 s) + two marked places in `protocol/http/outbound.go` (`// lx: SPEC 161`): a block before the constructor literal and one replaced line in `DialContext` | Upstream or `sagernet/sing` limits the CONNECT exchange itself — closing the socket on failure and not touching the lifetime of a successful tunnel; on a merge check `Client.DialContext` in `sing/protocol/http` and both markers, before removal run `handshake_lx_test.go` | **removed** by sync [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26, the owner's decision): `sing` `963f5b53e` limits CONNECT itself (`HandshakeTimeout` = `C.TCPTimeout` after the underlying dial, the socket is closed by the context); `handshake_lx.go` deleted, `outbound.go` equals the upstream one. `TestLxHTTPConnectOutage` and `TestLxHTTPConnectWatchdogRace` guard the upstream mechanism. **Brought back** by sync [171](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-171) (2026-12-01): upstream v1.14.7 (`67e6c92cd`) removed `HandshakeTimeout`, it is not in `sing` either; `handshake_lx.go` and both markers are in place — **holding**, ships in lx.44. **On the 1.15 line** the form is different: the HTTP outbound there is on the upstream `transport/http`, a wrapper over the `sing` client does not apply; upstream in `1.15.0-alpha.18` removed its own limits on the CONNECT exchange, instead there is the seam `handshakeContextLx` (`transport/http/handshake_lx.go`, `C.TCPTimeout`) in three marked places — `connectAndClose` and `roundTripHTTP2` in `client_h2.go`, `openTunnelHTTP1AndClose` in `tunnel_client.go`; guards — `TestLXConnectHandshakeBounded` and `TestLXConnectHandshakeBoundLeavesTunnel` (CONNECT over HTTP/1). Remove when upstream brings the limit back itself |
+| [161](../../TASKS/161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md#handshakes-of-other-proxy-nodes) (extension) | `socks`, `httpupgrade` (VLESS/VMess/Trojan) and `shadowtls` v3 on standard TLS hold the connection open without limit if the node's server accepted TCP and went silent: the SOCKS handshake and the ShadowTLS TLS wait on a context without a deadline, the upgrade exchange runs with no deadline and no context at all; the client leaving does not cancel the dial. On the SPEC 138 stand — a socks server under `kill -STOP` | `common/lxhandshake/` (a context limit after the TCP dial and a watchdog on the connection, 15 s) + marked places `// lx: handshake-timeout`: a dialer wrapper and blocks in `DialContext`/`ListenPacket` of `protocol/socks/outbound.go`, a block in `DialContext` of `transport/v2rayhttpupgrade/client.go`, a line in `protocol/shadowtls/outbound.go` (+ `protocol/shadowtls/handshake_lx.go`) | Per place: the `sing` SOCKS client limits the handshake by time itself; the `httpupgrade` client limits the upgrade exchange by time and context itself; `sing-shadowtls` or the call in `outbound.go` applies a timeout to `DefaultTLSHandshakeFunc`. On a merge check the markers; before removal run the `*handshake*_lx_test.go` of that place | **removed** by sync [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26, the owner's decision): upstream limited all three places itself (`8a1ddcebd` SOCKS, `27c872d81` httpupgrade, `c7f675a68` ShadowTLS); `common/lxhandshake/` and `protocol/shadowtls/handshake_lx.go` deleted, `socks`/`httpupgrade`/`shadowtls` equal the upstream ones in these places. The socks and httpupgrade tests stayed as guards of the upstream mechanism. SOCKS **brought back** by sync [171](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-171) (2026-12-01): upstream v1.14.7 (`67e6c92cd`) removed `SetHandshakeTimeout`; `common/lxhandshake` (`Context` + `Dialer`) and the seams in `protocol/socks/outbound.go` are in place — **holding**, ships in lx.44. httpupgrade and ShadowTLS v3 are still limited by upstream, we have no seams there |
+| [162](../../TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.md) | Proxy mode (`http`, `mixed`): a plain `http://` request to a silent site holds the connection through the node without limit even though the client has already left — while the proxy waits for the reply, nobody reads the client's socket ([issue #84](https://github.com/Leadaxe/sing-box-lx/issues/84)). CONNECT, SOCKS, TUN, HTTP/2 and HTTP/3 are not affected | the 1.15 line: `transport/http/forward_watch_lx.go` + `// lx: SPEC 162` insertions in `transport/http/forward.go` and `server_h2.go`; on 1.14 there is no patch | Upstream itself starts watching the client while waiting for the reply in the HTTP/1.x `serveForward` (as it does for HTTP/2 through the request context); on a merge check `forward.go` | holding on `lx-1.15` (2026-11-26, the package tests on loopback under `-race`, red/green); on 1.14 we do not fix — the owner's decision 2026-11-25; HTTP/2 and HTTP/3 — as in upstream |
+| [163](../../TASKS/163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.md) | A node with `tls.fragment`: if the server accepts TCP but does not acknowledge the data, the handshake hangs until the box is closed ([issue #85](https://github.com/Leadaxe/sing-box-lx/issues/85)). The ACK wait between ClientHello pieces listens only to the TLS config context, and closing the connection on the handshake timeout waits until the wait loop releases the descriptor | `common/tlsfragment/conn_lx.go` (`Close` aborts the wait before closing the socket, 10 s budget for the first write) + a field and a call in `common/tlsfragment/conn.go` (`// lx: SPEC 163`) | Upstream starts interrupting the ACK wait on the handshake context or on connection close; on merge check `conn.go` and `wait_*.go`, before removal run `conn_ackwait*_lx_test.go` | kept — red/green test on darwin under `-race`; Linux not checked on a stand, tests do not run in lx-ci (no macOS job) |
+| [170](../../TASKS/170-STUN_NAT_TYPE_RTO_CAP/SPEC.md) | NAT type detection in the STUN test through a cold node waits longer than the client timeout: the retransmit interval is `3 × the delay of the first request` with no upper bound, and the first request includes the proxy handshake; two silent filtering steps cost `14·RTO`, 33 s at a 0.8 s delay. RTO is capped at 1 s and recomputed from the smallest delay after the mapping check; retransmits are not cut. | `common/stun/rto_lx.go` + `// lx: SPEC 170` insertions in `common/stun/stun.go` | upstream caps RTO or starts computing it without the handshake |
+| [173](../../TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) | Linux with `auto_redirect`: after sing-box stops, `rp_filter` stays 0 on all interfaces, `all` and `default` until reboot — address spoofing protection is off. Non-zero values are remembered before zeroing and restored when the last auto-redirect closes, if the key is still 0; a change, a restore and "nothing to remember" are written to the log; forwarding and `accept_ra` are as in upstream | fork `submodules/sing-tun` (`redirect_rpfilter_linux.go` + `// lx:` insertions in `redirect_linux.go`) | upstream starts restoring `rp_filter` when auto-redirect closes or stops zeroing it | kept; netns stand on an ubuntu runner: lx.45 leaves 0, with the fix the original values |
+| [175](../../TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md) | A Tailscale endpoint with a corrupted `tailscaled.state` (truncated, garbage, `null`) does not let the whole box start: tsnet cannot parse the file, `Start` returns a `json.Unmarshal` error, and the core stops everything. Any other start error of a tailscale endpoint takes the whole box down in the same way | `protocol/tailscale/start_failure_lx.go`; insertions in `endpoint.go`, `status.go`, `ping.go`, `certificate_provider.go` | Upstream starts surviving a broken state and the failure of a single endpoint on its own | kept since lx.50 |
+| [177](../../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md) | DNS server of type `udp`: one lost datagram hangs the query for the whole 10 s timeout. The transport writes the query once, and the client's repeated question waits behind the first exchange and never reaches the server. An unanswered query is repeated after 1, 2 and 4 s over the same connection, the first answer wins ([algorithm](../../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/ALGORITHM.md)); `tcp`, `tls`, `https`, `h3`, `quic` are not affected | `dns/transport/udp_retransmit_lx.go` + two `// lx: SPEC 177` insertions in `dns/transport/udp.go` | Upstream starts repeating an unanswered UDP query on its own | kept since lx.51; rule tests under `-race`, the package is in lx-ci; NanoPi stand 2026-12-08: without the fix the first query after start hangs for 10 s, with the fix it is answered in 1 s, six starts out of six |
+| [054](../../TASKS/019-URLTEST/HISTORY.md#task-054) | *(behavior change without an option, owner's decision 2026-11-26; revised 2026-12-07)* `fastest` (formerly least_test) without lx options, including with `tolerance: false`, reacts to a dial error of a live TCP and UDP connection. The error does not erase the node's record and does not change the selection by itself; the connection is opened once through another node; if it opens, the first node gets a penalty and the selection does not move to the second; if it does not open, there is no penalty and the application gets the first error; the node gets an out-of-queue check. After three penalties the node is bad and is selected only if there are no good ones; the selection leaves it without `Interrupt`. Cap 12, halving on every `interval`, reset by a manual recheck, a network change, the "all bad" valve and a restart. On the same error, except close, cancel and timeout, upstream erases the leaf's history and immediately reselects with `Interrupt`; it has no second dial within the connection | `protocol/group/urltest_penalty_lx.go`, `urltest_policy_lx.go` + marked `// lx:` places in `protocol/group/urltest.go` | Upstream starts repeating a failed connection through another node on its own, or stops erasing history on a dial error. On merge check the error handling in `URLTest.DialContext` / `ListenPacket` and the reselection in `performUpdateCheck` | kept; units `urltest_penalty_lx_test.go`; the 2026-12-07 revision is in progress, it will ship in `v1.14.7-lx.49`; the model before it — [HISTORY](../../TASKS/019-URLTEST/HISTORY.md#task-054-history) §4 |
+| [125](../../TASKS/019-URLTEST/HISTORY.md#task-125) | *(behavior change without an option, owner's decision 2026-11-26)* The tick run of least_test skips a node if its history is younger than `interval`. History is written after the probe answer, so on the next tick the node is still "fresh", and upstream probes nodes once per 2×`interval`. We have two changes: the freshness threshold is the time since the end of the previous tick run (at most `interval`), nodes are probed every `interval`; a tick that arrives earlier than `interval/2` after the end of the previous tick run is skipped entirely, and a group whose run is longer than `interval/2` probes once per 2×`interval`. The manual test and the SPEC 054 valve are not affected | `protocol/group/urltest_tick_lx.go` + marked `// lx: SPEC 125` places in `protocol/group/urltest.go` (`urlTest`, `testNodes`) | Upstream stops skipping nodes probed by the previous tick on its own: changes the `time.Since(history.Time) < interval` threshold in `urlTestBatch.test` or the ticker countdown. On merge check this condition and the ticker loop in `urlTest`. The `interval/2` pause has no counterpart upstream (there a run longer than `interval` is replaced by the next one immediately); when the threshold is removed, its fate is decided by the owner | kept; units `urltest_tick_lx_test.go` failed before the fix; A/B in the 2026-11-26 audit: a tick earlier than `interval/2` after the previous one is run by upstream, skipped by us |
+| [168](../../TASKS/019-URLTEST/HISTORY.md#task-168) | *(behavior change without an option, owner's decision 2026-11-30)* `urltest` checks of a config without lx keys follow the rules of the common layer: a selector that is a group member is checked with a single request through the active item, instead of being expanded and having all its items checked; a nested `urltest` group gets one request in a scheduled run instead of starting its own run; a UDP dial error does not erase the node's history and does not reselect immediately, but starts a TCP check of the node, no more than once per 60 s; forced runs of one group converge into one (joining the running one, a result younger than 5 s is taken without probes), and a group outside the active routing tree skips the run on a network change. Revision 2026-12-07 (owner's decision 2026-12-07): in `fastest` a TCP connection error does not erase the node's history, a dial error gets a second attempt (row 054); the selected node is probed first; the selection urgently leaves a node without history before the end of the run, with `Interrupt` per `interrupt_exist_connections`, and the run's answers are written immediately from that moment. Upstream probes nodes in list order and selects only after the end of the run. Second revision 2026-12-07 (`v1.14.8-lx.51`): the group list `GetGroups` and every `SubscribeGroups` frame carry at most 10 nodes per group (the selected one first, then the node for UDP, then in config order) and carry no check state, penalties or settings; the full set is returned by the new `GetGroup(tag)`. Upstream sends all nodes of the group in a frame | `protocol/group/urltest_runs_lx.go`, `urltest_complaint_lx.go`, `urltest_policy_lx.go` + marked `// lx: SPEC 168` places in `protocol/group/urltest.go` (`urlTestBatch.test`, `CheckOutbounds`, `URLTest`, `ListenPacket`, `InterfaceUpdated`); group list — `daemon/started_service_command_lx.go` + `// lx: SPEC 168 §6.1` in `SubscribeGroups` (`daemon/started_service.go`) | Upstream stops expanding groups in the batch probe and erasing history on a UDP error on its own, and starts merging parallel runs of a group. On merge check `urlTestBatch.test`, the error handling in `URLTest.ListenPacket` and the `checking` flag in `URLTestGroup.urlTest` | kept; units `urltest_runs_lx_test.go`, `urltest_ordered_lx_test.go`; loopback stand with a built core; not run on a device. The 2026-12-07 revision is in progress, it will ship in `v1.14.7-lx.49`. Group list — units `daemon/started_service_group_lx_test.go` |
 
-## Разбор записей
+## Entry breakdown
 
-**010 — GRO split-brain.** UDP_GRO включался, а приёмный путь был
-linux-only, из-за чего Android получал склеенные пакеты и не разбирал их.
-Наш фикс — гейт за `!android`. При миграции на wireguard-go v0.0.3 апстрим
-сделал то же самое (`24ea133 «conn: harmonize GOOS checks…»`), наш патч
-удалён. Но остался **след**: GRO на Android теперь полностью рабочий и
-требует большого `MaxSegmentSize` как топлива — см. запись CONSTRAINT
-в [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md).
+**010 — GRO split-brain.** UDP_GRO was enabled while the receive path was
+linux-only, so Android received coalesced packets and did not split them.
+Our fix is a gate behind `!android`. During the migration to wireguard-go v0.0.3 upstream
+did the same thing (`24ea133 «conn: harmonize GOOS checks…»`), and our patch
+was removed. But a **trace** remained: GRO on Android now fully works and
+needs a large `MaxSegmentSize` as fuel — see the CONSTRAINT entry
+in [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md).
 
-**028 — DF во вложенных туннелях.** Нижний UDP-сокет открывается через
-`common/dialer`, который по умолчанию ставит DF. При вложении внешняя
-датаграмма штатно великовата (инкапсуляция +32 WG, +`s4` AWG на каждый пакет) —
-с DF она молча дропается вместо фрагментации. Direct-узлы через тот же detour
-работали, потому что их датаграммы мелкие. Фикс: endpoint и masque ставят
-`UDPFragmentDefault=true` (opt-out, как у direct/hysteria2/tuic); явный
-`"udp_fragment": false` возвращает DF.
+**028 — DF in nested tunnels.** The lower UDP socket is opened through
+`common/dialer`, which sets DF by default. With nesting, the outer
+datagram is normally too large (encapsulation +32 for WG, +`s4` for AWG on every packet) —
+with DF it is silently dropped instead of being fragmented. Direct nodes through the same detour
+worked because their datagrams are small. The fix: endpoint and masque set
+`UDPFragmentDefault=true` (opt-out, like direct/hysteria2/tuic); an explicit
+`"udp_fragment": false` brings DF back.
 
-**029 — порядок старта.** Ядро упорядочивает старт по зависимостям, и `detour`
-в этих зависимостях участвует: провайдер гарантированно стартует раньше
-потребителя независимо от порядка в конфиге. Ломалось не упорядочивание —
-резолв **обходил** его, утекая в фазу создания, которая идёт до старта. Провайдер,
-объявленный в конфиге позже, на тот момент ещё не был зарегистрирован, промах
-кэшировался навсегда, и эндпоинт молча не пропускал ни байта; перестановка строк
-в конфиге «чинила» его случайно.
+**029 — start order.** The core orders the start by dependencies, and `detour`
+takes part in these dependencies: a provider is guaranteed to start before the
+consumer regardless of the order in the config. What broke was not the ordering —
+the resolve **bypassed** it, leaking into the creation phase, which runs before start. A provider
+declared later in the config was not yet registered at that moment, the miss was
+cached forever, and the endpoint silently passed not a single byte; reordering the lines
+in the config "fixed" it by accident.
 
-Причина устранена **апстримом** (`f39ab0e9`, приехал с мержем в lx.15): преждевременный
-резолв из фазы создания убран, проба перенесена в старт. Наша половина фикса,
-делавшая то же самое, при мерже растворилась — держать её больше незачем.
+The cause was removed **by upstream** (`f39ab0e9`, arrived with the merge in lx.15): the premature
+resolve from the creation phase is gone, the probe moved to start. Our half of the fix,
+which did the same thing, dissolved in the merge — there is no reason to keep it any more.
 
-Держим только вторую половину: **ранний резолв detour на старте вместо ленивого
-при первом дайле**. Это не исправление бага, а защита от тихого отказа — при
-опечатке в теге `detour` (или удалённом провайдере) конфиг падает на старте
-с внятной ошибкой, тогда как ленивый резолв закэшировал бы промах навсегда
-и дал бы ровно тот же симптом «нода мёртвая, в логах пусто», с отладки которого
-началась вся задача. Условие снятия: апстрим введёт такой же ранний резолв
-с fail-fast сам.
+We keep only the second half: **an early detour resolve at start instead of a lazy one
+at the first dial**. This is not a bug fix but a protection against a silent failure — with
+a typo in the `detour` tag (or a removed provider) the config fails at start
+with a clear error, whereas a lazy resolve would cache the miss forever
+and give exactly the same symptom, "the node is dead, the logs are empty", whose debugging
+started the whole task. Removal condition: upstream introduces the same early resolve
+with fail-fast on its own.
 
-**030 — медленная остановка.** `box.Close` рвал endpoints, пока idle/urltest-тик
-ещё слал wake-пинги; каждый `Endpoint.Close()` блокировался на `resumeMu`,
-дожидаясь полного device-rebuild с хендшейком (~0.5–5 с), и это суммировалось
-последовательно. Фикс из четырёх шагов; drain намеренно **не трогаем** —
-иначе use-after-free в gVisor netstack. Пре-пасс (закрытие сокетов вперёд)
-с 2026-10-23 — явный обход endpoint'ов через `adapter.ShutdownQuiescer`, а не
-broadcast `DevicePause()`: апстрим снял реакцию WG на паузу устройства
-(CONSTRAINT в [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md)). Поверх прохода
-закрытия с 2026-10-23 стоит сторож (issue #50): если endpoint'ы или весь
-`Box.Close` не вернулись за 20 с, ядро один раз пишет в лог на `Warn` полный
-дамп горутин кусками ≤ 3 КиБ (под logcat) и теги endpoint'ов, ещё не
-вернувших `Close`, — и ждёт дальше. Закрытие не прерывается; это сбор
-доказательства, не фикс.
+**030 — slow shutdown.** `box.Close` tore down endpoints while the idle/urltest tick
+was still sending wake pings; each `Endpoint.Close()` blocked on `resumeMu`,
+waiting for a full device rebuild with a handshake (~0.5–5 s), and this added up
+sequentially. A four-step fix; drain is deliberately **not touched** —
+otherwise a use-after-free in the gVisor netstack. The pre-pass (closing sockets ahead)
+since 2026-10-23 is an explicit walk over endpoints through `adapter.ShutdownQuiescer`, not
+a broadcast `DevicePause()`: upstream removed the WG reaction to the device pause
+(CONSTRAINT in [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md)). On top of the close
+pass, since 2026-10-23, there is a watchdog (issue #50): if the endpoints or the whole
+`Box.Close` have not returned within 20 s, the core writes once to the log at `Warn` a full
+goroutine dump in chunks of ≤ 3 KiB (for logcat) and the tags of the endpoints that have not
+yet returned from `Close` — and keeps waiting. The close is not interrupted; this is gathering
+evidence, not a fix.
 
-**012 — зонтик, а не баг.** Симптом наблюдался на разных узлах, включая WG,
-то есть за ним стояло несколько причин. WG-долю закрыл 010. Для не-WG
-(VLESS/reality) отдельного фикса нет — симптом не воспроизводится, и закрывать
-его выдуманным объяснением мы не стали. Артефакт: зонд `LX_CONN_TRACE`
-(в бою не прогонялся; сам зонд глушил `ReadWaiter` и маскировал баг —
-перед живым прогоном сделать прозрачным).
+**012 — an umbrella, not a bug.** The symptom was observed on different nodes, including WG,
+so several causes stood behind it. The WG share was closed by 010. For non-WG
+(VLESS/reality) there is no separate fix — the symptom does not reproduce, and we did not
+close it with an invented explanation. Artifact: the `LX_CONN_TRACE` probe
+(not run in production; the probe itself muted `ReadWaiter` and masked the bug —
+make it transparent before a live run).
 
-**039 — архивы отчётов без ротации.** Апстрим пишет каждый OOM/crash-отчёт в новую
-папку и не удаляет старые никогда: удаление подразумевается на стороне клиента, а тот
-чистит только выгруженное. Отчёт тяжёлый (два pprof-профиля + копия конфига, ~750 КБ),
-поэтому регулярный сбой превращается в сотни МБ — на устройстве нашлось 575 папок и
-427 МБ, накопленных за 19 дней, пик 94 отчёта в сутки. Фикс — подрезка архива перед
-записью нового отчёта, по количеству и по объёму, общая для обоих путей. Тонкость:
-порядок удаления только по mtime — суффиксы коллизий (`-1..-1000`) ломают
-лексикографический порядок имён, и сортировка по имени удаляла бы не те папки.
-Накопленное фикс не подчищает сам: ротация срабатывает лишь при следующем отчёте.
+**039 — report archives without rotation.** Upstream writes every OOM/crash report into a new
+folder and never deletes the old ones: deletion is left to the client side, and the client
+cleans up only what has been uploaded. A report is heavy (two pprof profiles + a config copy, ~750 KB),
+so a regular failure turns into hundreds of MB — on a device we found 575 folders and
+427 MB accumulated over 19 days, a peak of 94 reports per day. The fix is pruning the archive before
+writing a new report, by count and by size, shared by both paths. A subtlety: the
+deletion order is by mtime only — collision suffixes (`-1..-1000`) break the
+lexicographic order of names, and sorting by name would delete the wrong folders.
+The fix does not clean up what has accumulated by itself: rotation fires only on the next report.
 
-**040 — смерть acceptLoop system-стека.** system-стек sing-tun принимает весь
-TCP одним listener'ом; когда его fd разлушивает чужой код (триггер — reload
-VPN; `errno=EINVAL` в живых логах показывает, что сокет именно разлушен
-shutdown'ом, а не закрыт — fdsan виновника поэтому не ловит), acceptLoop
-молча завершался, и весь новый TCP получал мгновенный RST до рестарта VPN
-при живом QUIC/UDP — симптом «браузер мёртв, Telegram/YouTube живы» (LxBox
-§047). Фикс в форке `submodules/sing-tun`: warn с errno + relisten + счётчик
-восстановлений. Девайс-верифицирован: два живых восстановления в поле.
-Нехватка дескрипторов (`EMFILE` и родственные ошибки) смертью listener'а не
-считается: петля ждёт с паузой 5 мс → 1 с на том же listener'е, а неудачный
-relisten повторяется, пока стек жив. Повод — роутер lex 2026-12-01: процесс
-упёрся в `nofile`, петля вышла, TCP через tun лежал 9 часов при живом UDP
+**040 — death of the system stack's acceptLoop.** The sing-tun system stack accepts all
+TCP with one listener; when its fd is un-listened by foreign code (the trigger is a VPN
+reload; `errno=EINVAL` in live logs shows that the socket was un-listened by
+shutdown, not closed — which is why fdsan does not catch the culprit), acceptLoop
+silently exited, and all new TCP got an instant RST until the VPN restarted,
+while QUIC/UDP stayed alive — the symptom "the browser is dead, Telegram/YouTube are alive" (LxBox
+§047). The fix is in the fork `submodules/sing-tun`: warn with errno + relisten + a counter of
+recoveries. Device-verified: two live recoveries in the field.
+Descriptor exhaustion (`EMFILE` and related errors) is not
+counted as listener death: the loop waits with a 5 ms → 1 s pause on the same listener, and a failed
+relisten is repeated while the stack is alive. The reason is the lex router, 2026-12-01: the process
+hit `nofile`, the loop exited, TCP through tun was down for 9 hours while UDP was alive
 ([HISTORY](../../TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/HISTORY.md)).
 
-**041 — мёртвый 5-tuple после сна.** За время сна per-flow-состояние на пути
-(NAT-маппинг и/или классификация DPI) умирает, а `wireguard-go` после провала
-цикла рукопожатий (90 с ретраев, ветка give-up) навсегда продолжает ретраить
-в тот же сокет — тот же исходящий порт, тот же мёртвый 5-tuple. Ручной
-реконнект «лечил» ровно сменой ephemeral-порта. Фикс — пассивное
-самовосстановление: событие give-up (существующий таймерный путь, срабатывает
-только под спросом трафика) один раз переоткрывает bind — со свежим портом,
-если `listen_port` не пинован, — и сразу повторяет рукопожатие; masquerade-
-приманка `i1` уходит с первой же инициацией нового 5-tuple. В здоровом,
-спящем и закрытом состоянии цена нулевая: ни таймеров, ни горутин; на
-down-девайсе rebind вырождается в no-op (совместимость со сном SPEC 020 —
-из state machine девайса).
+**041 — dead 5-tuple after sleep.** During sleep the per-flow state on the path
+(NAT mapping and/or DPI classification) dies, and `wireguard-go`, after the handshake
+cycle fails (90 s of retries, the give-up branch), keeps retrying forever
+into the same socket — the same source port, the same dead 5-tuple. A manual
+reconnect "cured" it exactly by changing the ephemeral port. The fix is passive
+self-recovery: the give-up event (the existing timer path, fires
+only under traffic demand) reopens the bind once — with a fresh port
+if `listen_port` is not pinned — and immediately repeats the handshake; the masquerade
+decoy `i1` goes out with the very first initiation of the new 5-tuple. In a healthy,
+sleeping and closed state the cost is zero: no timers, no goroutines; on a
+down device the rebind degenerates into a no-op (compatibility with SPEC 020 sleep —
+from the device state machine).
 
-**045 — nil TLS-dialer при выключенном TLS.** Апстримный ECH-коммит
-(`1f0308054`) заменил дозвонную проверку `tlsConfig != nil` на
-`tlsDialer != nil`, а dialer стал создаваться в конструкторе под гейтом
-`options.TLS != nil` — без учёта того, что для `enabled: false` конструктор
-конфига по контракту возвращает `(nil, nil)`. Итог: живой dialer с nil-конфигом,
-SIGSEGV на первом рукопожатии, гибнет весь процесс (паника в горутине ядра).
-Уязвимы trojan и vless; vmess апстрим сам защитил тем же гейтом, который мы
-и распространили. Стреляет только при удавшемся TCP-коннекте — поэтому
-нода-мина из подписки может месяцами молчать (ТСПУ дропает её TCP) и выстрелить,
-когда путь внезапно проходим. Диагностирован по крашбандлу 4PDA: порт в кадре
-стека совпал с единственной `enabled:false`-нодой конфига. На момент фикса баг
-жив в upstream `testing`.
+**045 — nil TLS dialer with TLS disabled.** The upstream ECH commit
+(`1f0308054`) replaced the dial-time check `tlsConfig != nil` with
+`tlsDialer != nil`, and the dialer began to be created in the constructor under the gate
+`options.TLS != nil` — without taking into account that for `enabled: false` the config
+constructor by contract returns `(nil, nil)`. The result: a live dialer with a nil config,
+SIGSEGV on the first handshake, the whole process dies (a panic in a core goroutine).
+Trojan and vless are vulnerable; vmess was protected by upstream itself with the same gate, which we
+then spread. It fires only when the TCP connect succeeds — so
+a mine node from a subscription can stay silent for months (TSPU drops its TCP) and fire
+when the path suddenly becomes passable. Diagnosed from a 4PDA crash bundle: the port in the stack
+frame matched the only `enabled:false` node of the config. At the time of the fix the bug
+is alive in upstream `testing`.
 
-**046 — DNS-hijack морозил пакетный цикл.** Обе ветки tun-стека зовут
-DNS-hijack **синхронно из пакетного цикла** (system — из `ForwardDispatcher`,
-gvisor — из UDP-forwarder'а), а дальше цепочка синхронна до самого
-`ConnPool.acquireShared`, который ждёт завершения dial. Метод `ExchangeAsync`
-вопреки имени блокирует вызывающего: асинхронна доставка ответа, а не
-постановка запроса. Поэтому один DNS-сервер с `detour` на молча дропаемую
-ноду останавливал **весь** форвардинг туннеля — гасли чужие DNS, ICMP и новые
-соединения любых протоколов, при полностью чистых логах (входящие
-`inbound DNS packet` идут, ответных `dns: exchanged` нет). Фонового потока
-ru-запросов от Android-приложений (каждые ~5 с при 10-секундном таймауте)
-хватало, чтобы цикл стоял почти непрерывно; волны «оживает на 4–5 минут и
-снова умирает» — это отпускающие dial-таймауты. Фикс — увести exchange
-в горутину под семафором (256, `TryAcquire` без блокировки: переполнение
-дропает запрос, а UDP-клиент ретрайнет). Баг не стеко-специфичен —
-воспроизведён на обоих стеках. Вторичный эффект, удлиняющий видимый отказ:
-netd после серии таймаутов метит DNS-сервер VPN unresponsive и ещё минуты
-отвечает «unknown host» уже после оживания ядра.
+**046 — DNS hijack froze the packet loop.** Both branches of the tun stack call
+DNS hijack **synchronously from the packet loop** (system — from `ForwardDispatcher`,
+gvisor — from the UDP forwarder), and then the chain is synchronous all the way down to
+`ConnPool.acquireShared`, which waits for the dial to finish. The `ExchangeAsync` method,
+despite its name, blocks the caller: the delivery of the answer is asynchronous, not the
+submission of the query. So a single DNS server with a `detour` to a silently dropped
+node stopped **all** tunnel forwarding — other people's DNS, ICMP and new
+connections of any protocols went dark, with completely clean logs (incoming
+`inbound DNS packet` lines are there, no answering `dns: exchanged`). The background stream of
+ru queries from Android apps (every ~5 s with a 10-second timeout)
+was enough to keep the loop stopped almost continuously; the waves of "comes alive for 4–5 minutes and
+dies again" are the dial timeouts being released. The fix is to move the exchange
+into a goroutine under a semaphore (256, `TryAcquire` without blocking: an overflow
+drops the query, and the UDP client retries). The bug is not stack-specific —
+it was reproduced on both stacks. A secondary effect that lengthens the visible failure:
+after a series of timeouts netd marks the VPN's DNS server unresponsive and for minutes more
+answers "unknown host", even after the core has come alive.
 
-**047 — RPC обгоняет старт box.** `NetworkManager.router` присваивается
-единственный раз, на стадии `StartStateInitialize`, а `Box` публикуется
-раньше — до `Start()`. Гейт ранних command-RPC проверял `Box() != nil`, то
-есть факт создания, а не готовности: `ResetNetwork`, прилетевший в это окно
-(смена WiFi↔LTE ровно на старте туннеля), разыменовывал nil-поле и убивал
-весь процесс. Фикс — гейтить по статусу сервиса (`ServiceStatus_STARTED`),
-как это уже делали `URLTest` и все наши lx-RPC, плюс ранний nil-guard в самом
-`ResetNetwork` на случай другого пути входа. Окно узкое и открывается только
-под внешним событием, поэтому баг выглядел как случайный краш на старте.
+**047 — an RPC overtakes the box start.** `NetworkManager.router` is assigned
+exactly once, at the `StartStateInitialize` stage, while `Box` is published
+earlier — before `Start()`. The gate for early command RPCs checked `Box() != nil`, that
+is, the fact of creation, not readiness: a `ResetNetwork` that arrived in this window
+(a WiFi↔LTE switch exactly at tunnel start) dereferenced a nil field and killed
+the whole process. The fix is to gate on the service status (`ServiceStatus_STARTED`),
+as `URLTest` and all our lx RPCs already did, plus an early nil guard in
+`ResetNetwork` itself for another entry path. The window is narrow and opens only
+under an external event, so the bug looked like a random crash at start.
 
-**048 — гонка nil-хендшейка в gvisor.** `performHandshake` в ветке провала
-зануляет `ep.h`, отпускает мьютекс и лишь потом идёт в `Close()`; состояние
-endpoint'а в этом окне ещё `SynSent`/`SynRecv`, поэтому гейт
-`handleConnecting` — он проверяет состояние, но не `h` — пропускает пришедший
-сегмент на `ep.h.processSegments()`. Триггер бытовой: недостижимый узел
-(молчит или шлёт RST) при живых ретрансмитах SYN. Баг апстримный, но наш путь
-**расширяет окно** — lazy-режим sing-tun дёргает `CreateEndpoint` отложенно,
-из сниффера, то есть уже из роутинг-пайплайна. Защита на нашей стороне
-невозможна: паника рождается во внутренней горутине gvisor, `recover()` в
-чужой горутине не работает, а окно целиком лежит между двумя точками внутри
-зависимости — наша единственная точка входа к тому моменту уже за ним. Отсюда
-третий форк-сабмодуль, взятый **снапшотом пина без истории**: вся тяжесть
-апстрима оказалась в истории (1.45 ГБ против 7.3 МБ рабочего дерева). Тест
-едет вместе с патчем — если при переносе на новый пин guard потеряется, будет
-красный, а не тишина.
+**048 — nil handshake race in gvisor.** In the failure branch `performHandshake`
+sets `ep.h` to nil, releases the mutex and only then goes to `Close()`; the
+endpoint state in this window is still `SynSent`/`SynRecv`, so the gate
+`handleConnecting` — it checks the state, but not `h` — lets an arriving
+segment through to `ep.h.processSegments()`. The trigger is mundane: an unreachable node
+(silent or sending RST) with live SYN retransmits. The bug is upstream's, but our path
+**widens the window** — the sing-tun lazy mode calls `CreateEndpoint` deferred,
+from the sniffer, that is, already from the routing pipeline. A defense on our side
+is impossible: the panic is born in an internal gvisor goroutine, `recover()` in
+someone else's goroutine does not work, and the window lies entirely between two points inside
+the dependency — our single entry point is already past it by then. Hence
+the third fork submodule, taken as a **snapshot of the pin without history**: all the weight of
+upstream turned out to be in the history (1.45 GB against 7.3 MB of working tree). The test
+travels together with the patch — if the guard is lost when moving to a new pin, it will be
+red, not silent.
 
-**050 — зомби-прогон urltest.** Три дефекта, смертельных только вместе:
-у XHTTP-conn нет дедлайнов (`Set*Deadline` → `os.ErrInvalid`, а `Write` идёт
-в `io.Pipe`, который никто не читает, пока `RoundTrip` из соседней горутины
-не поднял поток); `encryption.Handshake` работает с голым `net.Conn` без ctx
-и вызывается уже после создания conn, так что отмена до него не доходит;
-`URLTestGroup.Close()` гасит только ticker и не отменяет идущий прогон.
-Ключевое здесь — что третий дефект **нельзя чинить в одиночку**:
-`batch.Wait()` это чистый `wg.Wait()`, отмену ctx он не слушает вовсе,
-поэтому разбудить задачу способны только дедлайны и сторож ctx на диале.
-Итог в поле: прогоны переживают полную остановку ядра, копятся поколениями
-с каждым перезапуском, держат массив outbound'ов от прежней подписки
-(2806 узлов при 592 в конфиге) и не публикуют замеры — пользователь читает
-это как «утерялся пинг», а лечит только ребилд конфига.
+**050 — urltest zombie run.** Three defects, deadly only together:
+the XHTTP conn has no deadlines (`Set*Deadline` → `os.ErrInvalid`, and `Write` goes
+into an `io.Pipe` that nobody reads until `RoundTrip` from a neighboring goroutine
+has raised the stream); `encryption.Handshake` works with a bare `net.Conn` without ctx
+and is called after the conn is already created, so cancellation does not reach it;
+`URLTestGroup.Close()` stops only the ticker and does not cancel a running run.
+What matters here is that the third defect **cannot be fixed alone**:
+`batch.Wait()` is a plain `wg.Wait()`, it does not listen to ctx cancellation at all,
+so only deadlines and a ctx watchdog on the dial can wake the task.
+The result in the field: runs outlive a full stop of the core, pile up in generations
+with every restart, hold the outbound array from the previous subscription
+(2806 nodes with 592 in the config) and do not publish measurements — the user reads
+this as "the ping got lost", and only a config rebuild cures it.
 
-**053 — протухшая версия клиента REALITY.** Редкий для реестра случай: чужой код
-не сломан, в нём протухла константа. REALITY возит версию клиента в первых трёх
-байтах `SessionId`, апстрим зашил туда `1.8.1` в 2023-м и с тех пор не трогал,
-а Xray коммитом `af7eb68` (v26.7.11) включил отсечку `minClientVer` **по умолчанию** —
-раньше незаданное поле означало «не проверять вовсе». Порог там `26.3.27`,
-сравнение целочисленное (`Value()` пакует три байта в одно число), так что наш
-`1.8.1` мимо с запасом.
+**053 — stale REALITY client version.** A rare case for the register: foreign code
+is not broken, a constant in it went stale. REALITY carries the client version in the first three
+bytes of `SessionId`, upstream hardcoded `1.8.1` there in 2023 and has not touched it since,
+while Xray, in commit `af7eb68` (v26.7.11), turned on the `minClientVer` cutoff **by default** —
+before that an unset field meant "do not check at all". The threshold there is `26.3.27`,
+the comparison is an integer one (`Value()` packs three bytes into one number), so our
+`1.8.1` misses by a wide margin.
 
-Диагностическая ловушка здесь важнее самой правки: отказ по версии — одно из
-четырёх AND-условий, и при провале сервер не рвёт соединение, а прозрачно
-проксирует его на камуфляжный `dest` с настоящим сертификатом. Так задумано —
-иначе пробер отличал бы REALITY-сервер по форме отказа. Для пользователя это
-«узел не работает, но ошибки нет», для нас — симптом, неотличимый от неверного
-shortId, чужого публичного ключа или разъехавшихся часов. Отсюда правило: жалобу
-такого вида на REALITY-узле сверять с версией сервера **до** того, как искать
-причину у себя.
+The diagnostic trap here matters more than the fix itself: a version rejection is one of
+four AND conditions, and on failure the server does not drop the connection but transparently
+proxies it to the decoy `dest` with a real certificate. This is by design —
+otherwise a prober could tell a REALITY server by the shape of the rejection. For the user this is
+"the node does not work, but there is no error", for us — a symptom indistinguishable from a wrong
+shortId, someone else's public key or drifted clocks. Hence the rule: a complaint
+of this kind on a REALITY node is checked against the server version **before** looking
+for the cause on our side.
 
-Условие снятия здесь пассивное вдвойне. Апстрим однажды поднимет константу сам —
-но файл `common/tls/reality_client.go` он активно правит (kTLS, ECH, TLS spoof),
-поэтому встречное изменение способно откатить наши три байта молча. И порог
-на стороне Xray может подняться снова: автоматически это не отслеживается,
-сигналом будут те же беспричинно-мёртвые узлы.
+The removal condition here is doubly passive. Upstream will one day raise the constant itself —
+but it actively edits the file `common/tls/reality_client.go` (kTLS, ECH, TLS spoof),
+so a counter-change can silently roll back our three bytes. And the threshold
+on the Xray side may rise again: this is not tracked automatically, the signal
+will be the same nodes that are dead for no reason.
 
-**083 — ClientHello без постквантового шара.** Продолжение 053 через два месяца:
-Xray снова ужесточил вход, и снова тихо. Коммит `8cdf7bf` (v26.9.8) требует в
-приветствии key_share `X25519MLKEM768` **перед** необязательным X25519 и без него
-проксирует соединение на `dest` — та же неотличимая подмена. Ирония в том, что
-utls-спека Chrome этот шар несёт, а отрезает его наш собственный код: апстрим
-sing-box в мае 2025-го вырезал гибрид из ClientHello, потому что utls 1.7.2 не
-различала ключ гибрида и чистого X25519 при расчёте `AuthKey`. С utls 1.8 ключи
-лежат в раздельных полях (`Ecdhe` / `MlkemEcdhe`), костыль давно был мёртвым
-грузом — и стал причиной отказа. Снятие фильтра плюс fallback на `MlkemEcdhe`
-повторяет выбор сервера один в один.
+**083 — ClientHello without a post-quantum share.** A continuation of 053 two months later:
+Xray tightened the entry again, and again quietly. Commit `8cdf7bf` (v26.9.8) requires in
+the hello a key_share `X25519MLKEM768` **before** the optional X25519 and without it
+proxies the connection to `dest` — the same indistinguishable substitution. The irony is that
+the Chrome utls spec carries this share, and it is our own code that cuts it off: upstream sing-box
+in May 2025 cut the hybrid out of the ClientHello because utls 1.7.2 did not
+distinguish the hybrid key from the pure X25519 one when computing `AuthKey`. Since utls 1.8 the keys
+sit in separate fields (`Ecdhe` / `MlkemEcdhe`), the crutch had long been dead
+weight — and became the cause of a rejection. Removing the filter plus a fallback to `MlkemEcdhe`
+repeats the server's choice one to one.
 
-Урок реестра: костыль под конкретную версию зависимости должен уходить вместе
-с ней, иначе он переживёт свою причину и однажды сам станет багом. И второй,
-уже знакомый: тихие отсечки REALITY надо ловить стендом, а не догадкой —
-поэтому 053 закрыта здесь же, тем же прогоном.
+A register lesson: a crutch for a specific version of a dependency should leave together
+with it, otherwise it outlives its cause and one day becomes a bug itself. And a second,
+already familiar one: silent REALITY cutoffs must be caught by a stand, not by a guess —
+that is why 053 was closed right here, by the same run.
 
-**084 — ABBA-дедлок вложенных групп.** Редкая для реестра запись: сломали мы
-сами. Обёртка входящего соединения из 064 v2 нужна была, чтобы
-`interrupt_exist_connections` доставал до трафика из inbound, но она же дала
-вложенным selector'ам второй порядок вложенности обёрток: входящее закрывается
-изнутри наружу, исходящее через `detour` — снаружи внутрь. Пока `interrupt.Group`
-держал свой мьютекс на время чужого `Close`, двух порядков хватало на классический
-ABBA: `Interrupt` внутренней группы (переключение по Clash API) стоит на замке
-внешней, `Close` DoH-соединения — на замке внутренней, а следом на тех же замках
-виснет регистрация каждого нового соединения — «трафик мёртв до рестарта».
-Апстриму его «Close под замком» ничего не стоит: вложенности inbound-стороны у
-него нет, и порядок один. Нам он стал ценой за 064. Фикс снят с симптома на
-инвариант: примитив не держит замок на время чужого `Close` — и порядок обёрток
-перестаёт иметь значение вовсе.
+**084 — ABBA deadlock of nested groups.** A rare entry for the register: we broke it
+ourselves. The inbound connection wrapper from 064 v2 was needed so that
+`interrupt_exist_connections` could reach inbound traffic, but it also gave
+nested selectors a second order of wrapper nesting: the inbound is closed
+from inside out, the outbound through `detour` — from outside in. While `interrupt.Group`
+held its mutex for the duration of someone else's `Close`, two orders were enough for a
+classic ABBA: `Interrupt` of the inner group (a switch via the Clash API) stands on the lock of the
+outer one, `Close` of a DoH connection — on the lock of the inner one, and then the registration
+of every new connection hangs on the same locks — "traffic is dead until restart".
+For upstream its "Close under the lock" costs nothing: it has no inbound-side nesting,
+and the order is single. For us it became the price of 064. The fix went from the symptom to an
+invariant: the primitive does not hold a lock for the duration of someone else's `Close` — and the wrapper
+order stops mattering altogether.
 
-Урок реестра: чужой примитив, безопасный в чужой топологии, надо перечитывать
-при каждом расширении топологии — обёртка поверх обёртки меняет порядок замков,
-даже если в самом примитиве не тронута ни одна строка. И второй: репортёр принёс
-готовый диагноз с дампами — стенд построен по его стекам один в один, красный до
-фикса и зелёный после.
+A register lesson: a foreign primitive that is safe in a foreign topology must be reread
+at every extension of the topology — a wrapper over a wrapper changes the lock order,
+even if not a single line in the primitive itself is touched. And a second one: the reporter brought
+a ready diagnosis with dumps — the stand was built from his stacks one to one, red before
+the fix and green after.
 
-**085 — релей, которого нет.** Запись про чужой код, который формально
-следует RFC и именно поэтому не работает с половиной реальных серверов. RFC
-1928 велит серверу назвать в ответе на UDP ASSOCIATE адрес релея, и клиент sing
-ему верит буквально: диалит UDP ровно туда, куда сказали. Но серверы за NAT и
-публичные прокси массово отвечают `0.0.0.0` — «тот же хост, к которому ты
-подключился», — а Go по документации шлёт такое на локальную систему. Итог
-тихий: хендшейк успешен, сокет «подключён», `WriteTo` доволен, ответ не
-приходит никогда, в логе пусто. Снаружи это «TCP ходит, UDP нет», и первое
-подозрение падает на `detour`, MASQUE, что угодно, только не на пять строк в
-библиотеке. Xray эту развилку прошёл давно и подставляет адрес прокси.
+**085 — a relay that does not exist.** An entry about foreign code that formally
+follows the RFC and for that very reason does not work with half of the real servers. RFC
+1928 tells the server to name the relay address in the UDP ASSOCIATE reply, and the sing client
+believes it literally: it dials UDP exactly where it was told. But servers behind NAT and
+public proxies massively answer `0.0.0.0` — "the same host you connected to" —
+while Go, by its documentation, sends such a packet to the local system. The result is
+silent: the handshake succeeds, the socket is "connected", `WriteTo` is happy, the reply
+never arrives, the log is empty. From the outside it is "TCP works, UDP does not", and the first
+suspicion falls on `detour`, MASQUE, anything but five lines in
+a library. Xray passed this fork long ago and substitutes the proxy address.
 
-Решение повторяет Xray, но с одной поправкой к очевидному: адрес берётся из
-конфига, а не из `RemoteAddr()` управляющего соединения — под `detour` тот
-адрес принадлежит плечу, а не SOCKS-серверу. И с одной добавкой: порт 0 в
-ответе — ошибка, а не адрес. Форк sing ради этого не заводится, и код sing не
-копируется: правило живёт в обёртке dialer'а, которую библиотека получает в
-`socks.NewClient`, — хендшейк остаётся в sing и меняется вместе с ним, а нам
-достаётся ровно один UDP-dial релея. Первый вариант фикса был копией ветки
-клиента и отвергнут владельцем сразу: апстрим правит хендшейк, копия разошлась
-бы молча. За чем следить — за контрактом «релей диалится через переданный
-dialer с сырым BND.ADDR»: тест на это стоит рядом со стражем.
+The solution repeats Xray, but with one correction to the obvious: the address is taken from the
+config, not from `RemoteAddr()` of the control connection — under `detour` that
+address belongs to the hop, not to the SOCKS server. And with one addition: port 0 in the
+reply is an error, not an address. A sing fork is not created for this, and sing code is not
+copied: the rule lives in the dialer wrapper that the library receives in
+`socks.NewClient` — the handshake stays in sing and changes together with it, and we
+get exactly one UDP dial of the relay. The first variant of the fix was a copy of the client
+branch and was rejected by the owner at once: upstream edits the handshake, the copy would
+diverge silently. What to watch is the contract "the relay is dialed through the passed
+dialer with the raw BND.ADDR": the test for it stands next to the guard.
 
-Урок реестра — про точность диагноза. Механизм был доказан по первоисточникам
-(код sing, документация Go, код Xray, эксперимент), а привязка к отчёту — нет,
-и релиз ушёл раньше, чем сняли BND.ADDR с узлов репортёра. Проверка после
-релиза разложила жалобу на два слоя: выбранный у него узел действительно
-отвечает `0.0.0.0` — фикс по адресу, — но UDP-релей того же сервера не отвечает
-никому, в том числе по адресу, который подставляет Xray. `urltest` выбирает узел
-по TCP и такой узел охотно делает активным. Отсюда правило: хендшейк с сервером
-репортёра стоит пяти минут и снимается до тега, а не после. Второй урок — страж
-на апстрим: тест, который фиксирует чужой дефект и падает, когда его починят,
-превращает условие снятия из строки в реестре в сигнал на бампе зависимости.
+The register lesson is about diagnostic precision. The mechanism was proven from primary sources
+(sing code, Go documentation, Xray code, an experiment), but the link to the report was not,
+and the release went out before BND.ADDR was taken from the reporter's nodes. A check after
+the release split the complaint into two layers: the node he selected really
+answers `0.0.0.0` — a fix by address — but the UDP relay of the same server answers
+nobody, including at the address that Xray substitutes. `urltest` selects a node
+by TCP and gladly makes such a node active. Hence the rule: a handshake with the reporter's
+server is worth five minutes and is taken before the tag, not after. The second lesson is a guard
+against upstream: a test that pins down a foreign defect and fails when it is fixed
+turns the removal condition from a line in the register into a signal at a dependency bump.
 
-**060 — ClientHello, который читает чужой релей.** Единственная запись реестра,
-где сломан не код — ни наш, ни апстрима, — а **чужой сервер на пути**. Когда
-TLS-outbound ходит через `detour`, релей с Xray-сниффингом (`destOverride` без
-`routeOnly`) читает SNI из нашего приветствия и уводит соединение по этому имени.
-Для цели, у которой SNI — маскировка (WARP с чужим именем, REALITY), это
-соединение не туда: наружу `tls handshake: EOF` через 12–17 с, то есть как
-мёртвый узел, или чужой ключ. Та же связка через другой релей работает — сниффинг
-настраивается на каждом сервере отдельно.
+**060 — a ClientHello read by a foreign relay.** The only register entry
+where what is broken is neither our code nor upstream's, but **a foreign server on the path**. When
+a TLS outbound goes through `detour`, a relay with Xray sniffing (`destOverride` without
+`routeOnly`) reads the SNI from our hello and steers the connection by that name.
+For a target whose SNI is a disguise (WARP with a foreign name, REALITY), this is the
+connection going the wrong way: outward `tls handshake: EOF` after 12–17 s, that is, like
+a dead node, or a foreign key. The same chain through another relay works — sniffing
+is configured on each server separately.
 
-Задачу закрыли в августе с другим объяснением — PMTU-дырой за релеем, — и лечение
-оказалось верным при неверной причине: разрез ClientHello на TLS-записи ломает и
-разбор сниффером. Механизм разобрали позже на стенде SPEC 150 (собственный Xray
-владельца) и сверили по коду Xray: его TLS-сниффер читает только первую TLS-запись,
-а у разрезанного ClientHello она обрывается посреди расширений и признаётся «не
-ClientHello» сразу. Решение не изменилось: резать по умолчанию именно под `detour`, одной
-точкой в общем слое; режется только хендшейк, постоянного налога на трафик нет.
+The task was closed in August with a different explanation — a PMTU hole behind the relay —
+and the cure turned out to be right for the wrong reason: splitting the ClientHello into TLS records also breaks
+the sniffer's parsing. The mechanism was worked out later on the SPEC 150 stand (the owner's own Xray)
+and checked against the Xray code: its TLS sniffer reads only the first TLS record,
+and in a split ClientHello it breaks off in the middle of the extensions and is recognized as "not a
+ClientHello" at once. The decision did not change: split by default exactly under `detour`, with a single
+point in the common layer; only the handshake is split, there is no permanent tax on traffic.
 
-С 2026-11-13 это больше не хотфикс. Сниффер может стоять и в локальной сети (роутер
-с VPN), а разрез мешает сетям, где DPI считает его сигнатурой (LxBox#215), поэтому
-защита стала отдельной фичей [019-SNIFF_GUARD](../019-SNIFF_GUARD/FEATURE.md): вместе
-с QUIC-приманкой, включается явно и сама учится, на каких путях она нужна. Запись
-снимается, когда фича будет реализована.
+Since 2026-11-13 this is no longer a hotfix. A sniffer can also stand in a local network (a router
+with a VPN), and the split interferes with networks where DPI treats it as a signature (LxBox#215), so
+the protection became a separate feature, [019-SNIFF_GUARD](../019-SNIFF_GUARD/FEATURE.md): together
+with a QUIC decoy, enabled explicitly and learning by itself on which paths it is needed. The entry
+is removed when the feature is implemented.
 
-**086 — отпечаток, у которого не было шара.** Продолжение 083 через три дня, и уже
-не про наш код. 083 сняла фильтр, который вырезал гибрид из ClientHello, — но вырезать
-можно только то, что есть, а в `metacubex/utls` гибридный key share несут одни
-chrome-пресеты; `firefox` там — Firefox 120 без него, и сервер отсекает его так же
-тихо. Ждать библиотеку нечего: metacubex внешних PR не принимает, а апстрим sing-box
-сидит на ней же. У Xray `fp=firefox` работает потому, что у него другая ветка utls —
-первоисточник refraction, где Firefox 148 есть; нам первоисточник закрыт: на
-metacubex-ветке стоят REALITY-сервер и linkname-экспорты `badtls`/`ktls`. Отсюда
-четвёртый форк-сабмодуль: metacubex как база, два коммита refraction поверх.
-Переносится не только декларативный пресет, но и reuse одного X25519-ключа между
-гибридной и классической записями — это логика внутри `ApplyPreset`, в нашем слое её
-не собрать, а без неё приветствие не совпадёт с настоящим Firefox.
+**086 — a fingerprint that had no share.** A continuation of 083 three days later, and already
+not about our code. 083 removed the filter that cut the hybrid out of the ClientHello — but one can only cut
+what exists, and in `metacubex/utls` the hybrid key share is carried only by the chrome
+presets; `firefox` there is Firefox 120 without it, and the server rejects it just as
+silently. There is nothing to wait for from the library: metacubex accepts no outside PRs, and upstream sing-box
+sits on the same one. In Xray `fp=firefox` works because it has a different utls branch —
+the refraction original, where Firefox 148 exists; the original is closed to us: the REALITY server and the
+`badtls`/`ktls` linkname exports sit on the metacubex branch. Hence the
+fourth fork submodule: metacubex as the base, two refraction commits on top.
+What is carried over is not only the declarative preset but also the reuse of one X25519 key between
+the hybrid and the classic records — this is logic inside `ApplyPreset`, it cannot be built in our
+layer, and without it the hello will not match a real Firefox.
 
-Урок реестра: граница чужого фикса может проходить по зависимости, а не по коду, —
-тогда патч не «правка», а переезд на другую ветку библиотеки, и его цена —
-сопровождение ещё одного форка на каждом мерже. И второй, из самой 083: «мертво by
-design, паритет с Xray» оказалось неверным выводом — паритета не было, у Xray просто
-другая utls; сверять надо библиотеки, а не выводы о них.
+A register lesson: the boundary of a foreign fix may run along a dependency, not along code —
+then the patch is not an "edit" but a move to another branch of the library, and its cost is
+maintaining one more fork on every merge. And a second one, from 083 itself: "dead by
+design, parity with Xray" turned out to be a wrong conclusion — there was no parity, Xray simply has a
+different utls; one must compare libraries, not conclusions about them.
 
-**087 — та же дыра, второй отпечаток.** Через день после 086 выяснилось, что её граница
-(«только Firefox 148») держалась не на решении, а на том, что дальше никто не смотрел: `safari` в
-`metacubex/utls` — Safari 16.0, гибрида нет, сервер отсекает его тем же молчанием. Форк уже стоял,
-метод сверки уже был написан, поэтому весь фикс — один `cherry-pick -x` и две строки в страже.
-Заодно закрылся и вопрос «а остальные?»: у refraction гибридный шар несут ровно три пресета —
-Chrome 131/133, Firefox 148 и Safari 26.3, а `edge`/`ios`/`android`/`360`/`qq` там застряли на
-Edge 106, iOS 14, 360 11.0, QQ 11.1 и Android 11 OkHttp. Xray-core сидит на тех же пресетах, значит
-по этим именам мы с ним в равном положении, и решение владельца — не тащить в ядро то, чего нет и у
-первоисточника: подмену делают приложения (LxBox §281, лаунчер).
+**087 — the same hole, a second fingerprint.** A day after 086 it turned out that its boundary
+("only Firefox 148") rested not on a decision but on the fact that nobody looked further: `safari` in
+`metacubex/utls` is Safari 16.0, no hybrid, and the server rejects it with the same silence. The fork was already
+in place, the comparison method was already written, so the whole fix is one `cherry-pick -x` and two lines in the guard.
+The question "what about the rest?" was closed along the way too: in refraction exactly three presets carry the hybrid share —
+Chrome 131/133, Firefox 148 and Safari 26.3, while `edge`/`ios`/`android`/`360`/`qq` there are stuck on
+Edge 106, iOS 14, 360 11.0, QQ 11.1 and Android 11 OkHttp. Xray-core sits on the same presets, so
+under these names we are on equal footing with it, and the owner's decision is not to drag into the core what the
+original does not have either: the substitution is done by the apps (LxBox §281, the launcher).
 
-Урок реестра: когда патч оказывается дешёвым (чужой коммит, чужая проверка, наш гитлинк), граница
-записи стоит ровно столько, сколько стоит её перепроверить. 086 закрылась на «только firefox»,
-потому что цена входа была высокой — но после того как форк заведён, эта цена больше не
-аргумент, и остаток границы надо разбирать сразу, а не ждать второй жалобы. И обратное: граница,
-которая совпала с границей первоисточника, — уже не долг, а факт; её можно закрыть решением, а не
-задачей.
+A register lesson: when a patch turns out to be cheap (a foreign commit, a foreign check, our gitlink), the boundary
+of an entry costs exactly as much as it costs to recheck it. 086 closed on "only firefox"
+because the entry price was high — but once the fork is set up, that price is no longer an
+argument, and the rest of the boundary must be worked through at once, not wait for a second complaint. And the converse: a boundary
+that coincided with the boundary of the original is no longer a debt but a fact; it can be closed by a decision, not by a
+task.
 
-**088/089 — обратная сторона 083.** Через день после 087 пришла жалоба с другого конца: 083 сделала
-приветствие принимаемым новыми серверами — и вдвое длиннее, из одного TCP-сегмента оно стало двумя,
-и на одном мобильном операторе такие сегменты не доходят (Xray-клиент там же не проходит, XTLS#6256
-закрыт «not planned»). Ядро не может выбрать за пользователя между «сервер отвергнет» и «сеть потеряет»,
-поэтому 089 отдаёт выбор узлу (`reality.key_share`), возвращая апстримный фильтр под флагом. Разбор
-жалобы заодно вскрыл 088: единственная защита от потери длинного ClientHello — фрагментация — до REALITY
-никогда не доходила, потому что апстрим строит его UConn мимо обёртки; 060 записала «REALITY получает тот
-же дефолт», проверив helper, а не путь.
+**088/089 — the flip side of 083.** A day after 087 a complaint came from the other end: 083 made
+the hello acceptable to new servers — and twice as long; from one TCP segment it became two,
+and on one mobile operator such segments do not arrive (an Xray client does not get through there either, XTLS#6256
+closed "not planned"). The core cannot choose for the user between "the server will reject" and "the network will lose",
+so 089 hands the choice to the node (`reality.key_share`), bringing back the upstream filter under a flag. Analysis of the
+complaint also uncovered 088: the only protection against losing a long ClientHello — fragmentation — never
+reached REALITY, because upstream builds its UConn bypassing the wrapper; 060 recorded "REALITY gets the same
+default", having checked the helper, not the path.
 
-Урок реестра: фикс, меняющий размер первого пакета, надо сразу проверять на другом конце — там, где
-пакет режут, а не только там, где его принимают. И второй: «одна точка для всех движков» верна ровно
-до того движка, который берёт данные из этой точки, но применяет их сам; страж должен смотреть на
-провод, а не на поле структуры.
+A register lesson: a fix that changes the size of the first packet must at once be checked at the other end — where the
+packet is cut, and not only where it is accepted. And a second one: "one point for all engines" is right exactly
+up to the engine that takes data from this point but applies it itself; the guard must look at
+the wire, not at a struct field.
 
-## Особенности сопровождения
+## Maintenance notes
 
-- **Апстрим-issue мы не заводили.** По 028/029/030/039/040/041/045 наверх ничего
-  не отправлялось — значит условие снятия у них пассивное («апстрим
-  однажды сам»), и проверять его нужно нам на каждом мерже. Если политику
-  менять, отправка issue сделает срок снятия предсказуемым.
-- **Фиксы в submodule — отдельный случай.** 010 жил в `wireguard-go`,
-  041 живёт там же, 040 — в форке `sing-tun`; там снятие происходит
-  не мержем апстрима, а бампом версии submodule — и заметить его сложнее
-  (а встречный upstream-bump гитлинка на мерже нельзя принимать вслепую,
-  иначе фикс молча откатится).
-- **Field-подтверждение — часть работы.** Стенд воспроизводит механизм, а
-  не условия, поэтому хотфикс считается закрытым либо прогоном на устройстве
-  (040 — живыми восстановлениями), либо решением владельца по факту
-  эксплуатации: 028/029/030/041 давно в релизах, а хвост задач `I`/`O`
-  закрыт так 2026-09-24.
+- **We have not filed upstream issues.** For 028/029/030/039/040/041/045 nothing
+  was sent upstream — which means their removal condition is passive ("upstream
+  one day on its own"), and we have to check it ourselves on every merge. If the policy
+  changes, filing an issue would make the removal date predictable.
+- **Fixes in a submodule are a separate case.** 010 lived in `wireguard-go`,
+  041 lives there too, 040 is in the `sing-tun` fork; there the removal happens
+  not by an upstream merge but by a submodule version bump — and it is harder to notice
+  (and an upstream gitlink bump coming the other way must not be accepted blindly on a merge,
+  or the fix will silently roll back).
+- **Field confirmation is part of the work.** A stand reproduces the mechanism, not
+  the conditions, so a hotfix is considered closed either by a run on a device
+  (040 — by live recoveries), or by an owner's decision based on the fact of
+  operation: 028/029/030/041 have long been in releases, and the tail of tasks `I`/`O`
+  was closed this way on 2026-09-24.

@@ -1,169 +1,171 @@
-# SPEC 164 — тестовый outbound `impair`: ухудшение линии в самом бинарнике
+# SPEC 164 — test outbound `impair`: degrading the line inside the binary itself
 
-**Фича:** [IMPAIR](../../FEATURES/020-IMPAIR/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [IMPAIR](../../FEATURES/020-IMPAIR/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — клиентский outbound для испытаний |
-| Статус | I (implemented) — код, юниты модели и интеграционные тесты на loopback в дереве и зелёные; полевой проверки в этой сборке нет |
-| Ветка | `lx-spec164-impair` |
+| Type | F (feature) — client outbound for testing |
+| Status | I (implemented) — code, model units and integration tests on loopback are in the tree and green; there is no field check in this build |
+| Branch | `lx-spec164-impair` |
 | Issue | [issue #86](https://github.com/Leadaxe/sing-box-lx/issues/86) |
-| Build-tag | `with_lx_impair`; входит в `LX_TAGS` и в AAR (решение владельца 2026-11-25) |
-| Связанные | [[SPECS/TASKS/073-CHAIN]] (образец проводки outbound за тегом) · [[SPECS/TASKS/019-URLTEST]], [[SPECS/TASKS/019-URLTEST]] (то, что испытывают под ухудшенной линией) |
+| Build tag | `with_lx_impair`; part of `LX_TAGS` and of the AAR (owner's decision 2026-11-25) |
+| Related | [[SPECS/TASKS/073-CHAIN]] (a model of wiring an outbound behind a tag) · [[SPECS/TASKS/019-URLTEST]], [[SPECS/TASKS/019-URLTEST]] (what is being tested under a degraded line) |
 
 ## 0. TL;DR
 
-Новый outbound `"type": "impair"`. Он соединяется, как `direct` или через свой `detour`, и намеренно
-ухудшает все соединения через него в обе стороны: узкое место с очередью, задержка и разброс,
-случайные и серийные потери, скачки скорости, остановки, обрывы по расписанию и по команде на лету,
-отдельные подлинии для части соединений (по сайту, порту, каждому N-му), именованные профили линии.
-Без root и netem. Как портить, говорит один объект `link_params`, одинаковый везде. Датаграммы теряются, потоки
-задерживаются (потеря превращается в остановку потока, как повторная передача в TCP). В релизных
-сборках есть, без `type: impair` в конфиге ничего не делает. Пользовательская документация — [docs-lx/lx-impair.ru.md](../../../docs-lx/lx-impair.ru.md).
+A new outbound `"type": "impair"`. It connects like `direct` or through its own `detour`, and deliberately
+degrades all connections through it in both directions: a bottleneck with a queue, delay and jitter,
+random and bursty loss, rate jumps, stalls, outages by schedule and on command at runtime,
+separate sublines for some of the connections (by site, port, every N-th), named line profiles.
+No root and no netem. How to degrade is defined by a single `link_params` object, the same everywhere. Datagrams are lost,
+streams are delayed (a loss turns into a stream stall, like a retransmission in TCP). It is
+present in release builds and does nothing without `type: impair` in the config. User documentation — [docs-lx/lx-impair.md](../../../docs-lx/lx-impair.md).
 
-## 1. Проблема
+## 1. Problem
 
-Логику выбора и смены узлов (`urltest` в режимах `round_robin` и `failover`, штрафы `least_test`,
-самовосстановление пула), цепочки и транспорты нужно проверять под плохой линией. Настоящая дорога до
-тестовых серверов обычно быстрее и ровнее нужного, а netem требует root и модуля ядра: на телефоне
-его нет, на роутере потребителя — не всегда. Повторить один и тот же сценарий ухудшения (скачки,
-потери сериями, обрыв на 55-й секунде) на netem вручную трудно.
+The logic of selecting and switching nodes (`urltest` in the `round_robin` and `failover` modes, the `least_test` penalties,
+self-healing of the pool), chains and transports has to be tested under a bad line. The real road to
+the test servers is usually faster and smoother than needed, and netem requires root and a kernel module: a phone
+does not have it, and a consumer router does not always. Repeating the same degradation scenario (jumps,
+bursty loss, an outage at the 55th second) by hand with netem is hard.
 
-## 2. Требования
+## 2. Requirements
 
-**Схема.** Как портить линию, говорит один объект `link_params`, одинаковый в пяти местах: у
-outbound'а, в подлинии, в записи расписания, в команде `SetImpair` и в профиле. Вне `link_params` у
-outbound'а только ключи дозвона `direct` (`detour`, `connect_timeout`, …), `seed`, `start`,
-`sublinks`, `schedule`, `schedule_repeat`; параметр линии вне `link_params` — ошибка загрузки.
+**Schema.** How to degrade the line is defined by a single `link_params` object, the same in five places: on the
+outbound, in a subline, in a schedule entry, in the `SetImpair` command and in a profile. Outside `link_params` the
+outbound has only the `direct` dial keys (`detour`, `connect_timeout`, …), `seed`, `start`,
+`sublinks`, `schedule`, `schedule_repeat`; a line parameter outside `link_params` is a load error.
 
-1. `link_params`: ключи линии `rate`, `queue`, `delay`, `jitter`, `reorder`, `loss`, `loss_burst`,
-   `stream_stall`, `vary`, `outage` на верхнем уровне действуют на обе стороны; `up` и `down` с теми
-   же ключами — на одну; `stall` — случайные остановки всей линии; `reset`; `profile`. Таблица
-   ключей и диапазонов — пользовательская документация.
-2. `profile` — шаблон: линия возвращается к умолчаниям, на неё ложится шаблон, остальные ключи того
-   же `link_params` его подстраивают. Смена профиля сбрасывает всё, что задал прежний, включая
-   `stall` и `outage`. Без `profile` меняются только названные ключи. Шаблоны: встроенные `dsl`,
-   `lte-walk`, `wifi-lossy` и свои в корневом `lx.impair_profiles` (`{"имя": {"link_params":
-   {...}}}`), общие для всех `impair` конфига. Профиль может опираться на другой (глубина до 8,
-   петля — ошибка); своё имя перекрывает встроенное; `reset` в профиле — ошибка. Все свои профили
-   проверяются при загрузке, даже неиспользуемые.
-3. `reset` разрешён только в записи расписания, в `SetImpair` и в подлинии, и только если в том же
-   `link_params` начинается обрыв (`outage: true` или профиль с ним). На линии outbound'а он рвёт все
-   соединения через него, в подлинии — сразу отклоняет её соединения.
-4. Выключение — значением `false`: `"vary": false`, `"stall": false`, `"sublinks": false` в записи и
-   `SetImpair`. Пустые `[]` и `{}` запрещены с подсказкой про `false`: декодер конфига sing-box
-   перепаковывает outbound'ы и выбрасывает пустые массивы и объекты, так что в файле они молча
-   пропали бы, а через API дошли бы. `match` — хотя бы одно поле.
+1. `link_params`: the line keys `rate`, `queue`, `delay`, `jitter`, `reorder`, `loss`, `loss_burst`,
+   `stream_stall`, `vary`, `outage` at the top level apply to both directions; `up` and `down` with the same
+   keys apply to one direction; `stall` — random stalls of the whole line; `reset`; `profile`. The table of
+   keys and ranges is in the user documentation.
+2. `profile` is a template: the line returns to the defaults, the template is applied on top of it, and the other keys of the same
+   `link_params` adjust it. Changing the profile resets everything the previous one set, including
+   `stall` and `outage`. Without `profile` only the named keys change. Templates: the built-in `dsl`,
+   `lte-walk`, `wifi-lossy` and custom ones in the root `lx.impair_profiles` (`{"name": {"link_params":
+   {...}}}`), shared by all `impair` outbounds of the config. A profile can build on another (depth up to 8,
+   a loop is an error); a custom name overrides a built-in one; `reset` in a profile is an error. All custom profiles
+   are validated at load, even unused ones.
+3. `reset` is allowed only in a schedule entry, in `SetImpair` and in a subline, and only if an outage begins in the same
+   `link_params` (`outage: true` or a profile with it). On the outbound's line it breaks all connections through
+   it; in a subline it immediately rejects its connections.
+4. Switching off is done with the value `false`: `"vary": false`, `"stall": false`, `"sublinks": false` in an entry and
+   in `SetImpair`. Empty `[]` and `{}` are forbidden, with a hint about `false`: the sing-box config decoder
+   repacks the outbounds and drops empty arrays and objects, so in a file they would silently
+   disappear, while through the API they would arrive. `match` needs at least one field.
 
-**Линии.**
+**Lines.**
 
-5. Линия — одно узкое место на направление, общее для всех соединений через неё. Каждое соединение
-   проходит линию outbound'а.
-6. `sublinks` — список `{"match": {...}, "link_params": {...}}`, оба ключа обязательны. Подлиния —
-   вторая ступень, а не замена: подошедшее соединение проходит линию outbound'а, затем свою
-   подлинию со своим узким местом и счётчиками; её `link_params` считаются от нейтральных значений.
-   Обрыв линии outbound'а останавливает и соединения подлиний. Подлиния выбирается при открытии
-   соединения, первая подошедшая; открытые соединения при замене списка остаются на прежней.
-7. `match`: `domain`, `domain_suffix`, `ip_cidr`, `port`, `network` (`tcp`, `udp`), `every` (каждое
-   N-е из подошедших по остальным полям), `share` (доля, от `seed`). Поля через «и», значения одного
-   поля через «или». Домен берётся из назначения или, если роутер уже разрешил его в адрес, из
-   метаданных маршрута. Под прокси `impair` видит только сервер прокси, поэтому выбор по сайтам
-   работает, когда `impair` стоит над узлом (членом группы с `detour` на узел). Счётчик `every` и
-   генератор `share` свои у каждой подлинии и начинаются заново при замене списка.
-8. Датаграммы: отброс при полной очереди, по `loss` (серии по модели Гилберта), во время обрыва;
-   разброс задержки переставляет их только при `reorder: true`.
-9. Потоки: данные не теряются и не переставляются; полная очередь и обрыв на любой ступени
-   задерживают запись и чтение; `loss` даёт остановку соединения на `stream_stall` в среднем каждые
-   1448/`loss` байт. `Close` возвращается сразу, чтение и запись после него отказывают, а записанное
-   до него (`Write`, `CloseWrite`) в фоне доставляется в носитель не дольше 5 с (`flushLimit`), потом
-   носитель закрывается; что не успело — теряется. Обрыв с `reset` и закрытие outbound'а рвут
-   соединение сразу. Датаграммы, не ушедшие к `Close`, теряются.
-10. Дозвон ждёт, пока оборвана отправка (`up` или вся линия, на любой ступени) или идёт остановка
-    `stall`, но не дольше `connect_timeout` outbound'а (по умолчанию `C.TCPConnectTimeout`, 5 с), и
-    отказывает по тайм-ауту. Обрыв только на приём открытию не мешает: соединение открывается и
-    ничего не получает. Обрыв с `reset` отклоняет дозвон сразу. Сброс и отказ отдают ECONNRESET с
-    причиной: `link reset by schedule at …`, `by impair set`, `by sublink […]`.
+5. A line is one bottleneck per direction, shared by all connections through it. Every connection
+   passes through the outbound's line.
+6. `sublinks` is a list of `{"match": {...}, "link_params": {...}}`, both keys are required. A subline is a
+   second stage, not a replacement: a matching connection passes through the outbound's line, then through its own
+   subline with its own bottleneck and counters; its `link_params` are computed from neutral values.
+   An outage of the outbound's line also stops the subline connections. A subline is chosen when the
+   connection opens, the first one that matches; already open connections stay on the old one when the list is replaced.
+7. `match`: `domain`, `domain_suffix`, `ip_cidr`, `port`, `network` (`tcp`, `udp`), `every` (every
+   N-th of those matching by the other fields), `share` (a fraction, from `seed`). Fields are combined with "and", values of one
+   field with "or". The domain is taken from the destination or, if the router has already resolved it to an address, from the
+   route metadata. Under a proxy `impair` sees only the proxy server, so selection by site
+   works when `impair` sits above a node (a group member with a `detour` to the node). The `every` counter and
+   the `share` generator are separate for each subline and start over when the list is replaced.
+8. Datagrams: dropped when the queue is full, by `loss` (bursts by the Gilbert model), during an outage;
+   delay jitter reorders them only with `reorder: true`.
+9. Streams: data is neither lost nor reordered; a full queue and an outage at any stage delay
+   writing and reading; `loss` causes a connection stall of `stream_stall` on average every
+   1448/`loss` bytes. `Close` returns immediately, reads and writes after it fail, and what was written
+   before it (`Write`, `CloseWrite`) is delivered to the carrier in the background for no longer than 5 s (`flushLimit`), then the
+   carrier is closed; what did not make it is lost. An outage with `reset` and closing the outbound break
+   the connection immediately. Datagrams that have not left by `Close` are lost.
+10. Dial waits while sending is cut (`up` or the whole line, at any stage) or a `stall` is in progress,
+    but no longer than the outbound's `connect_timeout` (by default `C.TCPConnectTimeout`, 5 s), and
+    fails on timeout. An outage on receive only does not prevent opening: the connection opens and
+    receives nothing. An outage with `reset` rejects the dial immediately. A reset and a rejection return ECONNRESET with a
+    reason: `link reset by schedule at …`, `by impair set`, `by sublink […]`.
 
-**Время.**
+**Time.**
 
-11. `schedule` — записи `{"at": ..., "link_params": {...}}`, `{"at": ..., "sublinks": [...]}` или
-    обе части сразу; `sublinks` в записи заменяет весь список. `at` по возрастанию, от 0 до 168 ч.
-    `start`: `process` (от создания outbound'а) или `first_use` (от первого трафика: нового
-    соединения или порции данных в любую сторону по уже открытому, смотря что раньше).
-12. `schedule_repeat` — длина круга: после неё расписание начинается заново; все `at` меньше неё.
-13. Цикл событий применяет записи расписания и границы `stall` линии outbound'а вовремя, есть трафик
-    или нет; обрыв с `reset` случается в свой момент.
+11. `schedule` — entries `{"at": ..., "link_params": {...}}`, `{"at": ..., "sublinks": [...]}` or
+    both parts at once; `sublinks` in an entry replaces the whole list. `at` ascending, from 0 to 168 h.
+    `start`: `process` (from the creation of the outbound) or `first_use` (from the first traffic: a new
+    connection or a piece of data in either direction on an already open one, whichever is earlier).
+12. `schedule_repeat` is the length of a cycle: after it the schedule starts over; all `at` are less than it.
+13. The event loop applies schedule entries and the `stall` boundaries of the outbound's line on time, whether there
+    is traffic or not; an outage with `reset` happens at its own moment.
 
-**Управление и наблюдаемость.**
+**Control and observability.**
 
-14. Три команды `StartedService` (`with_lx_command`) по тегу, ответ — состояние в JSON
-    (`ImpairStatus.json`): `SetImpair` — запись без `at`, применяется сейчас поверх идущего
-    расписания; `ScheduleImpair` — линия и подлинии возвращаются к конфигу, генераторы случайности
-    запускаются заново от `seed` (тот же сценарий на том же трафике даёт то же), затем новый список
-    идёт от вызова (`now`) или от первого трафика (`first_use`), с повтором по `repeat`; пустой
-    список только возвращает к конфигу; `GetImpairStatus`. Запросы — JSON в схеме конфига,
-    проверяются теми же правилами, неверный отклоняется целиком. Без `with_lx_impair` команды
-    отвечают `InvalidArgument`, без `with_lx_command` — `Unimplemented`. CLI — `sing-box api impair
-    set|schedule|status`. В libbox — методы `CommandClient` `SetImpair`, `ScheduleImpair`,
-    `GetImpairStatus`, ответ — объект `ImpairStatus` с JSON в поле `Content` (не голая строка:
+14. Three `StartedService` commands (`with_lx_command`) by tag, the response is the state as JSON
+    (`ImpairStatus.json`): `SetImpair` — an entry without `at`, applied now on top of the running
+    schedule; `ScheduleImpair` — the line and sublines return to the config, the randomness generators
+    restart from `seed` (the same scenario on the same traffic gives the same result), then the new list
+    runs from the call (`now`) or from the first traffic (`first_use`), repeating by `repeat`; an empty
+    list only returns to the config; `GetImpairStatus`. Requests are JSON in the config schema,
+    validated by the same rules, an invalid one is rejected as a whole. Without `with_lx_impair` the commands
+    answer `InvalidArgument`, without `with_lx_command` — `Unimplemented`. CLI — `sing-box api impair
+    set|schedule|status`. In libbox — the `CommandClient` methods `SetImpair`, `ScheduleImpair`,
+    `GetImpairStatus`, the response is an `ImpairStatus` object with JSON in the `Content` field (not a bare string:
     SPEC 037).
-15. Статус: шаблон (`profile`, нет ключа — нет шаблона) и состояние линии outbound'а (`link_params`: `up`, `down`, `stall`),
-    её счётчики, каждая подлиния с `match`, числом взятых соединений, своим состоянием и
-    счётчиками, положение расписания (записей, применено, длина и номер круга, ждёт ли трафика,
-    сколько прошло, когда следующая).
-16. Лог: WARN при старте с описанием линии; INFO на каждую запись расписания и команду; DEBUG на
-    начало и конец `stall`; `vary` не пишется; INFO со счётчиками при остановке.
-17. `Close` outbound'а регистрируется в scope на стадии Initialize: остановка ядра, в том числе
-    перезапуск внутри процесса (Android, лаунчер, SIGHUP), останавливает цикл событий, помпы
-    датаграмм и соединения; счётчики пишутся один раз.
+15. Status: the template (`profile`, no key — no template) and the state of the outbound's line (`link_params`: `up`, `down`, `stall`),
+    its counters, each subline with its `match`, the number of connections taken, its own state and
+    counters, the position in the schedule (entries, applied, length and number of the cycle, whether it waits for traffic,
+    how much has passed, when the next one is).
+16. Log: WARN at start with a description of the line; INFO for every schedule entry and command; DEBUG on the
+    start and end of a `stall`; `vary` is not logged; INFO with the counters on stop.
+17. The outbound's `Close` is registered in the scope at the Initialize stage: stopping the core, including a
+    restart inside the process (Android, the launcher, SIGHUP), stops the event loop, the datagram pumps
+    and the connections; the counters are written once.
 
-**Сборка.**
+**Build.**
 
-18. Тег `with_lx_impair` входит в `LX_TAGS` и в AAR; без `type: impair` в конфиге outbound ничего
-    не делает. Сборка без тега отвергает `type: impair` ошибкой «rebuild with -tags with_lx_impair».
-19. Горячий путь без выделений памяти на порцию данных и без таймера на пакет.
+18. The `with_lx_impair` tag is part of `LX_TAGS` and of the AAR; without `type: impair` in the config the outbound does
+    nothing. A build without the tag rejects `type: impair` with the error "rebuild with -tags with_lx_impair".
+19. The hot path has no memory allocations per chunk of data and no timer per packet.
 
-## 3. Критерии новой фичи (CONSTITUTION §3.1)
+## 3. New-feature criteria (CONSTITUTION §3.1)
 
-- **(а1) Нужна.** Запрос владельца: испытательный инструмент для стендов балансировки, failover,
-  цепочек и транспортов на живых серверах, в том числе с телефона и роутера, где netem без root и модуля ядра не поставить.
-- **(а2) Апстрим этого не даёт.** В sing-box нет outbound, ухудшающего линию; апстрим испытательных
-  инструментов такого рода в поставку не включает.
-- **(а3) Дешевле альтернатив.** Альтернатива — netem с root и модулем ядра на клиенте или на
-  отдельной машине на пути: на телефоне недоступен и не воспроизводит сценарий по `seed`. Цена у себя — новый
-  пакет и одна вставка в апстримный файл (§4).
-- **(б) Изоляция.** Новый пакет, новые файлы `*_lx.go`, проводка через `include/*_stub.go` за тегом.
-- **(в) Spec Kit.** [FEATURE 020](../../FEATURES/020-IMPAIR/FEATURE.md) → эта задача.
+- **(a1) Needed.** The owner's request: a testing tool for the stands of load balancing, failover,
+  chains and transports on live servers, including from a phone and a router, where netem cannot be installed without root and a kernel module.
+- **(a2) Upstream does not provide it.** sing-box has no outbound that degrades the line; upstream does not include
+  testing tools of this kind in its delivery.
+- **(a3) Cheaper than the alternatives.** The alternative is netem with root and a kernel module on the client or on
+  a separate machine on the path: unavailable on a phone and does not reproduce a scenario by `seed`. The cost to us is a new
+  package and one insertion into an upstream file (§4).
+- **(b) Isolation.** A new package, new `*_lx.go` files, wiring through `include/*_stub.go` behind the tag.
+- **(c) Spec Kit.** [FEATURE 020](../../FEATURES/020-IMPAIR/FEATURE.md) → this task.
 
-## 4. Цена мержа
+## 4. Merge cost
 
-| Апстримный файл | Правка | Маркер |
+| Upstream file | Edit | Marker |
 |---|---|---|
-| `include/registry.go` | 3 строки: вызов `registerImpairOutbound(registry)` в `OutboundRegistry()` рядом со вставкой `chain` | `lx:begin impair` |
-| `cmd/internal/build_libbox/main.go` | 1 строка: `with_lx_impair` в `sharedTags` AAR | `lx:begin impair` |
-| `daemon/started_service.proto` (+ `*.pb.go`) | 3 RPC и 4 сообщения внутри существующего блока | `lx:begin lx_command` |
+| `include/registry.go` | 3 lines: a call to `registerImpairOutbound(registry)` in `OutboundRegistry()` next to the `chain` insertion | `lx:begin impair` |
+| `cmd/internal/build_libbox/main.go` | 1 line: `with_lx_impair` in the AAR's `sharedTags` | `lx:begin impair` |
+| `daemon/started_service.proto` (+ `*.pb.go`) | 3 RPCs and 4 messages inside the existing block | `lx:begin lx_command` |
 
-Остальное — новые файлы: пакет `protocol/impair/`, `option/impair_lx.go`, `constant/impair_lx.go`,
+Everything else is new files: the package `protocol/impair/`, `option/impair_lx.go`, `constant/impair_lx.go`,
 `include/lx_impair.go`, `include/lx_impair_stub.go`, `daemon/started_service_impair_lx{,_stub}.go`,
-`cmd/sing-box/cmd_api_impair_lx.go`, плюс поле `impair_profiles` в lx-файле `option/lx.go`. `go.mod` не меняется: новых зависимостей нет.
-`constant/proxy.go` (`ProxyDisplayName`) не трогается: Clash API показывает `impair` как «Unknown»,
-для испытательного outbound этого достаточно.
+`cmd/sing-box/cmd_api_impair_lx.go`, plus the `impair_profiles` field in the lx file `option/lx.go`. `go.mod` does not change: there are no new dependencies.
+`constant/proxy.go` (`ProxyDisplayName`) is not touched: the Clash API shows `impair` as "Unknown",
+which is enough for a testing outbound.
 
-## 5. Критерии приёмки
+## 5. Acceptance criteria
 
-1. `go build ./...` без тегов — ок; `type: impair` отвергается ошибкой про тег.
-2. `go build -tags with_lx_impair ./...` — ок; `sing-box check` принимает конфиг с `impair`
-   (оба положения, `schedule`, `profile`) и отвергает неверную единицу с понятной ошибкой.
-3. `go vet` и `go test -race` пакета `protocol/impair` зелёные без тега (юниты модели: профили и
-   их смена, подлинии второй ступенью, `every`/`share`, `schedule_repeat`, отказ `[]`/`{}`) и с тегом
-   (плюс интеграционные тесты на loopback: скорость UDP и TCP, задержка, потери, обрыв, `reset`,
-   тайм-аут дозвона в обрыве, `Close` в scope, цепочка `impair → impair`, общее узкое место,
-   управление на лету, конфиг v2 через `box.New` с `lx.impair_profiles`, подлинией по порту и
-   `false`). Мост команд в `daemon` — на фейке.
-4. В апстримных файлах — только вставка из §4 за маркером, отдельным коммитом.
+1. `go build ./...` without tags — OK; `type: impair` is rejected with an error about the tag.
+2. `go build -tags with_lx_impair ./...` — OK; `sing-box check` accepts a config with `impair`
+   (both positions, `schedule`, `profile`) and rejects a wrong unit with a clear error.
+3. `go vet` and `go test -race` of the `protocol/impair` package are green without the tag (model units: profiles and
+   their change, sublines as a second stage, `every`/`share`, `schedule_repeat`, rejection of `[]`/`{}`) and with the tag
+   (plus integration tests on loopback: UDP and TCP rate, delay, loss, outage, `reset`,
+   dial timeout during an outage, `Close` in the scope, the chain `impair → impair`, the shared bottleneck,
+   runtime control, config v2 through `box.New` with `lx.impair_profiles`, a subline by port and
+   `false`). The command bridge in `daemon` — on a fake.
+4. In upstream files — only the insertion from §4 behind the marker, in a separate commit.
 
-## 6. Условие снятия
+## 6. Removal condition
 
-Апстрим получает outbound с тем же назначением, или фича перестаёт быть нужна стендам. Тогда пакет,
-файлы `*_lx.go`, пара `include`, вставки в `include/registry.go` и `cmd/internal/build_libbox/main.go` и тег в
-`LX_TAGS` удаляются целиком.
+Upstream gets an outbound with the same purpose, or the feature is no longer needed by the stands. Then the package,
+the `*_lx.go` files, the `include` pair, the insertions into `include/registry.go` and `cmd/internal/build_libbox/main.go` and the tag in
+`LX_TAGS` are removed entirely.

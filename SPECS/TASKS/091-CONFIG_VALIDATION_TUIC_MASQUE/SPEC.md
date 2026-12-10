@@ -1,25 +1,27 @@
 # SPEC: 091 — CONFIG_VALIDATION_TUIC_MASQUE
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (§1, апстримный файл) ·
-[MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) (§2, форк-нативный пакет)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (§1, an upstream file) ·
+[MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) (§2, a fork-native package)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — две дыры валидации конфига, найдены DRIFT-инвентарём контракта лаунчера (DRIFT 131 §8.3) |
-| Статус | C (complete) — юниты red/green; выпущено в `v1.14.1-lx.6`, тексты ошибок сверены на бинарнике из релиза. Открытый вопрос владельца (не блокирует закрытие): смягчать ли tuic-часть до WARN |
+| Type | B (bug) — two config validation holes, found by the DRIFT inventory of the launcher contract (DRIFT 131 §8.3) |
+| Status | C (complete) — red/green units; released in `v1.14.1-lx.6`, error texts checked on the binary from the release. An open owner question (does not block closing): whether to soften the tuic part to a WARN |
 
-Две мелкие заявки агента лаунчера от 2026-09-18, обе про то, что ядро молча или
-невнятно реагирует на неверный конфиг. Общий принцип (как у SPEC 089 для
-`reality.key_share`): опечатка отвергается **при загрузке**, текстом, который
-пользователь может прочитать и исправить; тихих дефолтов «на всякий случай» нет.
+Two small requests from the launcher agent of 2026-09-18, both about the core reacting
+silently or unclearly to a wrong config. The general principle (as in SPEC 089 for
+`reality.key_share`): a typo is rejected **at load time**, with text the
+user can read and fix; there are no quiet "just in case" defaults.
 
-Build-tag: нет. Scope: клиент (outbound'ы `tuic` и `masque`).
+Build tag: none. Scope: client (the `tuic` and `masque` outbounds).
 
 ---
 
-## 1. `tuic.udp_relay_mode`: мусорное значение молча становится `native`
+## 1. `tuic.udp_relay_mode`: a garbage value silently becomes `native`
 
-### 1.1 Проблема
+### 1.1 Problem
 
 `protocol/tuic/outbound.go`, `NewOutbound`:
 
@@ -31,84 +33,84 @@ case "quic":
 }
 ```
 
-Ветки `default` нет: `"Native"`, `"qiuc"`, `"udp"` и любая другая опечатка тихо
-означают `native`. Соседняя опция `congestion_control` при опечатке даёт ошибку
-`unknown congestion control algorithm: <value>` (из `sing-quic`) — поведение
-разъезжается внутри одного outbound'а. Документация апстрима перечисляет ровно два
-значения, `native` и `quic`, третьего нет.
+There is no `default` branch: `"Native"`, `"qiuc"`, `"udp"` and any other typo quietly
+mean `native`. The neighboring option `congestion_control` gives, on a typo, the error
+`unknown congestion control algorithm: <value>` (from `sing-quic`) — behavior
+diverges inside one outbound. The upstream documentation lists exactly two
+values, `native` and `quic`, there is no third.
 
-Код апстримный; `switch` без `default` там с появления tuic-outbound'а.
+The code is upstream; the `switch` has had no `default` since the tuic outbound appeared.
 
-### 1.2 Требования
+### 1.2 Requirements
 
-1. `default` в `switch`: любое значение, кроме `""`, `"native"`, `"quic"` →
+1. A `default` in the `switch`: any value other than `""`, `"native"`, `"quic"` →
    `E.New("unknown udp_relay_mode: ", options.UDPRelayMode, " (expected native or quic)")`.
-2. `""` по-прежнему = `native` (документированный дефолт) — не трогать.
-3. Проверка конфликта `udp_over_stream` + `udp_relay_mode` остаётся как есть и
-   стоит **до** нового `default` (порядок не менять: конфликт двух заданных
-   опций важнее опечатки в одной).
-4. Маркер `// lx: SPEC 091` на правке; файл апстримный.
+2. `""` is still `native` (the documented default) — do not touch.
+3. The `udp_over_stream` + `udp_relay_mode` conflict check stays as it is and
+   goes **before** the new `default` (do not change the order: a conflict of two set
+   options matters more than a typo in one).
+4. The marker `// lx: SPEC 091` on the change; the file is upstream.
 
-### 1.3 Критерии приёмки
+### 1.3 Acceptance criteria
 
-- Юнит `protocol/tuic`: `udp_relay_mode: "qiuc"` → ошибка с текстом
-  `unknown udp_relay_mode`; `"native"`, `"quic"`, `""` → конструктор проходит эту
-  проверку (ошибка, если есть, — не про `udp_relay_mode`; допустимо проверять
-  через `sing-box check` на минимальном конфиге, см. `lx-test/config/`).
-- `sing-box check` на конфиге с опечаткой → exit ≠ 0 и этот текст.
+- A `protocol/tuic` unit: `udp_relay_mode: "qiuc"` → an error with the text
+  `unknown udp_relay_mode`; `"native"`, `"quic"`, `""` → the constructor passes this
+  check (an error, if any, is not about `udp_relay_mode`; it is acceptable to check
+  through `sing-box check` on a minimal config, see `lx-test/config/`).
+- `sing-box check` on a config with the typo → exit ≠ 0 and this text.
 
-### 1.4 Условие снятия (реестр HOTFIXES)
+### 1.4 Removal condition (HOTFIXES register)
 
-Апстрим добавит `default` (или валидацию в `option`) для `udp_relay_mode`. Файл
-апстримный — проверять маркер на каждом мерже.
+Upstream adds a `default` (or validation in `option`) for `udp_relay_mode`. The file
+is upstream — check the marker on every merge.
 
-## 2. `masque`: `profile: "standard"` без `uri` — два разных фатала
+## 2. `masque`: `profile: "standard"` without `uri` — two different fatal errors
 
-### 2.1 Проблема
+### 2.1 Problem
 
-`protocol/masque/outbound.go`, `NewOutbound`: `resolveVHTTP` вызывается **раньше**
-проверки `uri`. Пользователь, забывший `uri` на `standard`, видит разный текст в
-зависимости от `vhttp`:
+`protocol/masque/outbound.go`, `NewOutbound`: `resolveVHTTP` is called **before**
+the `uri` check. A user who forgot `uri` on `standard` sees a different text
+depending on `vhttp`:
 
-| `vhttp` | Текст ошибки | Про что она на самом деле |
+| `vhttp` | Error text | What it is really about |
 |---|---|---|
-| `h2` | `masque: vhttp h2 is not implemented for the standard profile` | про h2, не про `uri` |
-| `h3` / `auto` / не задано | `masque: uri is required for the standard profile` | про `uri` |
+| `h2` | `masque: vhttp h2 is not implemented for the standard profile` | about h2, not `uri` |
+| `h3` / `auto` / unset | `masque: uri is required for the standard profile` | about `uri` |
 
-Первый текст уводит пользователя чинить `vhttp`, хотя после этого он упрётся во
-второй. Обе ошибки верные сами по себе, проблема в порядке и в том, что текст про `uri` не
-говорит, **что** туда писать.
+The first text sends the user to fix `vhttp`, although after that they will run into the
+second one. Both errors are correct on their own; the problem is the order and that the text about `uri` does not
+say **what** to write there.
 
-Код форк-нативный (`protocol/masque` — наш пакет, SPEC 021/062/074).
+The code is fork-native (`protocol/masque` is our package, SPEC 021/062/074).
 
-### 2.2 Требования
+### 2.2 Requirements
 
-1. Проверка `uri` переносится **выше** `resolveVHTTP` (сразу после
-   `resolveLegacyOptions`, потому что legacy-поля могут заполнять `uri`). Ошибка
-   про h2 на `standard` остаётся, но теперь до неё доходят только конфиги, у
-   которых `uri` есть.
-2. Текст ошибки про `uri` расширяется до самодостаточного:
+1. The `uri` check moves **above** `resolveVHTTP` (right after
+   `resolveLegacyOptions`, because legacy fields may fill `uri`). The error
+   about h2 on `standard` stays, but now only configs that
+   have `uri` reach it.
+2. The error text about `uri` is expanded to be self-sufficient:
    `masque: uri is required for the standard profile — set it to the server's CONNECT-IP request URI, e.g. https://<host>/.well-known/masque/ip/*/*/`.
-   ⚠️ Плейсхолдеров вида `{target_host}` в ядре **нет**: `uri` уходит в
-   Extended CONNECT как есть (`transport/masque` ничего не подставляет), поэтому в
-   примере — форма полного туннеля RFC 9484 со `*`. Первый черновик этой SPEC
-   обещал подстановку — исправлено при реализации.
-3. `cloudflare`-профиль (`uri` по умолчанию из профиля) не меняется.
-4. Маркер `// lx: SPEC 091` на перестановке.
+   ⚠️ There are **no** `{target_host}`-style placeholders in the core: `uri` goes into
+   Extended CONNECT as is (`transport/masque` substitutes nothing), so the
+   example is the RFC 9484 full-tunnel form with `*`. The first draft of this SPEC
+   promised substitution — corrected during implementation.
+3. The `cloudflare` profile (the default `uri` comes from the profile) does not change.
+4. The marker `// lx: SPEC 091` on the reordering.
 
-### 2.3 Критерии приёмки
+### 2.3 Acceptance criteria
 
-- Юнит `protocol/masque` (рядом с `auto_vhttp_lx_test.go`): `standard` без `uri`
-  при `vhttp` ∈ {`h2`, `h3`, `auto`, `""`} даёт **один и тот же** текст про `uri`;
-  `standard` + `uri` + `vhttp: h2` даёт прежнюю ошибку про h2; `cloudflare` без
-  `uri` проходит проверку.
-- `docs-lx/lx-config.md` и `.ru.md` §4 MASQUE (плюс список ошибок валидации в `protocols-transports*.md` §3.9): у `uri` на `standard` — одна фраза,
-  что без него outbound не поднимется и какой шаблон ожидается (если такой фразы
-  ещё нет; если есть — не дублировать).
+- A `protocol/masque` unit (next to `auto_vhttp_lx_test.go`): `standard` without `uri`
+  with `vhttp` ∈ {`h2`, `h3`, `auto`, `""`} gives **the same** text about `uri`;
+  `standard` + `uri` + `vhttp: h2` gives the old h2 error; `cloudflare` without
+  `uri` passes the check.
+- `docs-lx/lx-config.md` and `.ru.md` §4 MASQUE (plus the list of validation errors in `protocols-transports*.md` §3.9): for `uri` on `standard` — one phrase
+  saying that without it the outbound will not come up and which template is expected (if there is no such phrase
+  yet; if there is — do not duplicate).
 
-## 3. Границы
+## 3. Boundaries
 
-- Никаких новых ключей и смены дефолтов.
-- Провод tuic/masque не меняется.
-- Сабмодули не затрагиваются.
-- В лаунчере/LxBox свои гарды на оба поля остаются (UX-защита до текста ядра).
+- No new keys and no default changes.
+- The tuic/masque wire does not change.
+- Submodules are not affected.
+- The launcher/LxBox keep their own guards on both fields (UX protection ahead of the core's text).

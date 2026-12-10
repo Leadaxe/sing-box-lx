@@ -1,6 +1,6 @@
 # HISTORY — SPEC 139: connection test
 
-> 🌐 Русская версия: **[HISTORY.ru.md](HISTORY.ru.md)**
+> 🌐 Русская версия: **[HISTORY.ru.md](HISTORY.ru.md)**.
 
 How [SPEC 139](SPEC.md) changed and what was rejected. The current state is
 in SPEC.md.

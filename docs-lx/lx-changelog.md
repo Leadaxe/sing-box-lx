@@ -32,16 +32,18 @@ required for stable tags); this changelog section is the fallback used for pre-r
 
 Второй пререлиз линии 1.15 с ветки `lx-1.15` (SPEC 155), под выпуск L×Box на ядре 1.15. База —
 `upstream/testing` `bbfdc9d5c` (sing-box `v1.15.0-alpha.18`), у апстрима это альфа; из `lx` влито
-всё по `v1.14.8-lx.52`. Ветка `lx` и линия `v1.14.x-lx.N` не затронуты. Форк-сабмодули:
-`wireguard-go` (`79944c3`) и `sing-tun` (`49887af`) на ветках `lx-1.15` — коммиты, которых требует
+всё по `v1.14.8-lx.52` и невыпущенное `lx.53` (`112fa6d3a`). Ветка `lx` и линия `v1.14.x-lx.N` не
+затронуты. Форк-сабмодули: `wireguard-go` (`79944c3`) и `sing-tun` (`7e38043`) на ветках `lx-1.15` —
+коммиты, которых требует
 `go.mod`, плюс наша дельта; `utls` тот же, что в `lx.52`. Go 1.26.11 — как в `go.mod` апстрима; свои
 сборки `testing` апстрим делает Go 1.27.4, минор нашего пина поднимается после прогона AAR на
 устройстве (SPEC 049). `pion/dtls` v3.1.13 и `pion/transport` v5 — наши, как на `lx`; NDK r28c.
 
-- ⚠️ **Что не вошло и что не проверено.** Коммиты `lx` после `lx.52` (журналирование возврата
-  `rp_filter`, перевод спек на английский) придут следующим rc. Ограничение обмена CONNECT
-  (SPEC 161) на пути h2 и у туннеля `masque-client` тестом не покрыто. На устройстве, живой сети и
-  NanoPi этот срез не запускался.
+- ⚠️ **Что не проверено.** Ограничение обмена CONNECT (SPEC 161) на пути h2 и у туннеля
+  `masque-client` тестом не покрыто. На устройстве, живой сети и NanoPi этот срез не запускался.
+- 🔀 **Влито невыпущенное `lx.53`** (2026-12-10): `auto_redirect` пишет в лог, что он обнулил в
+  `rp_filter` и что вернул (SPEC 173, форк `sing-tun`); спеки на английском с русской копией
+  `.ru.md`.
 - 🔀 **Влит `lx` до `v1.14.8-lx.52`** (2026-12-09): всё, что вышло на линии
   1.14 с `lx.37-rc.3`, — секции ниже. Режимы `urltest` (`fastest`, `balancer`, `failover`) и новая
   модель штрафов `fastest`, счётчики правил в `GetRules`, STUN-тест через роутер со стадиями,
@@ -181,11 +183,17 @@ required for stable tags); this changelog section is the fallback used for pre-r
   OpenWrt arm64 — WARP MASQUE h3/h2, WG и AWG через `detour` на `masque-client`, hysteria2,
   vmess+ws+tls.
 
+#### v1.14.8-lx.53
+
+Не выпущен; тег — по слову владельца.
+
+- 🆕 **`auto_redirect`: смена `rp_filter` пишется в лог** ([SPEC 173](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) §Контракт п. 5, решение владельца 2026-12-09). Linux. Перед записью `0` — `auto_redirect: setting rp_filter to 0 (was: all=1, default=1, eth0=2)`; при штатной остановке — `auto_redirect: rp_filter restored (…)`, ключи, изменённые кем-то за время работы, названы в той же строке; если при старте во всех ключах уже `0` — `auto_redirect: rp_filter is already 0 everywhere, nothing to restore on stop` (след прошлого запуска, убитого до возврата). Отклонённая запись при возврате раньше молчала, теперь `warn`. Значения и порядок возврата не менялись; возврат после аварийной остановки не делается. Проверено тестами форка sing-tun с подставным каталогом вместо `/proc`; с настоящим `auto_redirect` строки вживую не снимались.
+
 #### v1.14.8-lx.52
 
 - 🐛 **`last_check_time` в удержании** ([SPEC 019](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/019-URLTEST/HISTORY.md#hold-last-check-2026-12-08) §6.2). Группа `fastest` с `tolerance: false`, пока удерживаемый узел отвечает, пробует раз в интервал только его; поле при этом стояло, и клиент показывал группу спящей. Теперь плановая проверка удерживаемого узла тоже сдвигает поле. Остальные режимы без изменений.
 - 🆕 **`sing-box lxd update` на macOS** ([SPEC 129](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/129-LXD_UPDATE/SPEC.md) §2.8, решение владельца 2026-12-09). Тот же поток, что на Linux: ассет по `Platform` (`darwin-arm64`, `darwin-amd64`, legacy), сумма из `SHA256SUMS`, `version` и `check`, подмена через `.old`/`rename`, рестарт `launchctl kickstart -k`, откат, если служба не `running` или ядро не `started`. До скачивания проверяется, что задание launchd загружено и его plist исполняет именно этот файл (служба работает из копии, [SPEC 100](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/100-LXD_ROOT_OWNED_BINARY/SPEC.md)); root — `system/…`, без root — `gui/<uid>/…`. Сайдкар копии переписывается под новый файл, при откате возвращается. Режима малого места нет. `--service=install` и `install-user` дописывают `"commands": {"update": "<бинарь службы> lxd update"}`, если команды `update` в `daemon.json` нет. `sing-box version` печатает `Update:` и на macOS. Для клиента: после обновления `--service=status` из более старого бинаря отвечает MISMATCH. Живой прогон на Mac, область пользователя, через `POST /admin/commands/update`: обновление за 13 с, обновление при остановленном ядре, откат при несостоявшемся старте ядра. Системная область: служба лаунчера обновилась командой, запущенной через лаунчер, при остановленном ядре; сайдкар переписан, `--service=status` из ядра лаунчера — OK. Откат в системной области и системная служба с поднятым TUN вживую не проверены. Linux на NanoPi (procd) — без регресса.
-- 🐛 **Балансер: заполнение пула при прогоне** ([SPEC 019](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/019-URLTEST/HISTORY.md#balancer-fill-batch-2026-12-09) §2, [ALGORITHM_BALANCER](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.md#5-действия) §5). History пачки проб пишется в её конце, и узел, ответивший и занявший мёртвый слот, до конца пачки выглядел мёртвым: следующий ответивший той же пачки забирал его слот, а сам узел возвращался в пул только итоговой раскладкой (на эмуляторе — через 29 с, пул в это время на двух слотах из трёх). Теперь слот узла, ответившего в идущей пачке, не отдаётся. Итоговая раскладка и выбор слота для соединения без изменений.
+- 🐛 **Балансер: заполнение пула при прогоне** ([SPEC 019](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/019-URLTEST/HISTORY.md#balancer-fill-batch-2026-12-09) §2, [ALGORITHM_BALANCER](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.md#5-actions) §5). History пачки проб пишется в её конце, и узел, ответивший и занявший мёртвый слот, до конца пачки выглядел мёртвым: следующий ответивший той же пачки забирал его слот, а сам узел возвращался в пул только итоговой раскладкой (на эмуляторе — через 29 с, пул в это время на двух слотах из трёх). Теперь слот узла, ответившего в идущей пачке, не отдаётся. Итоговая раскладка и выбор слота для соединения без изменений.
 
 #### v1.14.8-lx.51
 

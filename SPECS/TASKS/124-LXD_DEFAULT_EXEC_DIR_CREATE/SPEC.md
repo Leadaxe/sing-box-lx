@@ -1,63 +1,64 @@
 # SPEC: 124 — LXD_DEFAULT_EXEC_DIR_CREATE
 
-**Фича:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — `lxd --service=install`/`copy` не работают на чистой macOS |
-| Статус | D (done) — 2026-10-10: код, табличный тест без root ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); живой прогон на чистом маке — впереди; закрыта владельцем 2026-11-14 |
-| Ветка | `lx` |
-| Build-tag | `with_lxd` (lx-файл `lxd/service_darwin.go`) |
-| Источник | Полевой отказ: MacBook Pro 2016 (Intel), macOS 12.7.6, ядро `1.14.3-lx.14` |
-| Связано | [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) (root-owned копия, §2.3 — пункт «дефолтный каталог не создаётся» заменён этой SPEC) |
+| Type | B (bug) — `lxd --service=install`/`copy` do not work on a clean macOS |
+| Status | D (done) — 2026-10-10: code, a table test without root ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); a live run on a clean Mac is ahead; closed by the owner 2026-11-14 |
+| Branch | `lx` |
+| Build tag | `with_lxd` (the lx file `lxd/service_darwin.go`) |
+| Source | A field failure: MacBook Pro 2016 (Intel), macOS 12.7.6, core `1.14.3-lx.14` |
+| Related | [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) (the root-owned copy, §2.3 — the item "the default directory is not created" is replaced by this SPEC) |
 
-`install` и `copy` создают отсутствующий `/Library/PrivilegedHelperTools` `root:wheel 0755`,
-если отсутствует только он, а `/Library` проходит проверку root-owned цепочки.
+`install` and `copy` create the missing `/Library/PrivilegedHelperTools` `root:wheel 0755`
+if only it is missing and `/Library` passes the root-owned chain check.
 
-## 1. Проблема
+## 1. The problem
 
-`sudo sing-box lxd --service=install` на чистой macOS:
+`sudo sing-box lxd --service=install` on a clean macOS:
 
 ```
 FATAL exec dir /Library/PrivilegedHelperTools does not exist; it is part of macOS —
 recreate it root:wheel 0755 (sudo mkdir -m 0755 /Library/PrivilegedHelperTools) or pass --exec-dir
 ```
 
-macOS не создаёт `/Library/PrivilegedHelperTools` при установке системы — его создаёт
-SMJobBless при первой установке чьего-то root-помощника. На маке, где ни одна программа
-помощника не ставила, каталога нет. 100 считал его частью системы и запрещал создавать.
-Так же падают `--service=copy` (копия для TUN в classic-режиме лаунчера), кнопка Install в
-лаунчере и `install-macos.sh` — все зовут ядро; лаунчер строит команду верно.
+macOS does not create `/Library/PrivilegedHelperTools` when the system is installed — it is created by
+SMJobBless on the first install of someone's root helper. On a Mac where no helper program
+has been installed, the directory does not exist. 100 considered it part of the system and forbade creating it.
+`--service=copy` (the copy for TUN in the launcher's classic mode), the Install button in
+the launcher and `install-macos.sh` fail the same way — they all call the core; the launcher builds the command correctly.
 
-## 2. Поведение
+## 2. Behavior
 
-Решение владельца 2026-10-10: запрет снять. `sudo mkdir -m 0755` в `/Library` даёт то же,
-что создал бы SMJobBless; безопасность не меняется, ручной шаг на каждом чистом маке
-требовать нельзя.
+The owner's decision of 2026-10-10: lift the ban. `sudo mkdir -m 0755` in `/Library` gives the same
+as SMJobBless would create; security does not change, and a manual step cannot be required on every clean Mac.
 
-1. **install, copy** с дефолтным каталогом: если отсутствует только последний компонент, а
-   родитель `/Library` существует и проходит инвариант 100 §2.2 по всей цепочке от `/`, —
-   каталог создаётся тем же путём, что для `--exec-dir` (`ensureRootOwnedDir`, `dirCreate`):
-   `os.Mkdir`, явный chown `0:0`, chmod `0755`, затем `checkRootOwnedChain` по итоговому
-   пути. Печатается `lxd: created /Library/PrivilegedHelperTools (root:wheel 0755)`.
-2. **Только последний компонент.** Нет `/Library` — отказ
+1. **install, copy** with the default directory: if only the last component is missing, and
+   the parent `/Library` exists and passes the invariant 100 §2.2 along the whole chain from `/`, the
+   directory is created the same way as for `--exec-dir` (`ensureRootOwnedDir`, `dirCreate`):
+   `os.Mkdir`, an explicit chown `0:0`, chmod `0755`, then `checkRootOwnedChain` on the final
+   path. It prints `lxd: created /Library/PrivilegedHelperTools (root:wheel 0755)`.
+2. **Only the last component.** No `/Library` — a refusal
    `exec dir …: its parent /Library does not exist; it is part of macOS — the system is damaged; pass --exec-dir`.
-   `/Library` не проходит инвариант — отказ с нарушением, как раньше. Ничего не создаётся.
-3. **Существующий каталог** проверяется как раньше: не root, запись для group/other,
-   симлинк, не каталог — отказ. Права не переписываются. Sticky-бит (`1755` у SMJobBless)
-   допустим; создаётся `0755` без него.
-4. **`--dry-run`** (`planCopy`, `planExecCopy` из `printPlan`) для отсутствующего дефолта
-   печатает `lxd: would create /Library/PrivilegedHelperTools (root:wheel 0755)` вместо отказа.
-5. **status, uninstall** каталог не создают и не проверяют на отсутствие: status —
-   `NOT INSTALLED`, uninstall — нечего удалять, без ошибки.
-6. **`--exec-dir`** — без изменений (создаются все недостающие компоненты).
+   `/Library` does not pass the invariant — a refusal with the violation, as before. Nothing is created.
+3. **An existing directory** is checked as before: not root, write for group/other,
+   a symlink, not a directory — a refusal. Permissions are not rewritten. The sticky bit (`1755` from SMJobBless)
+   is allowed; `0755` without it is created.
+4. **`--dry-run`** (`planCopy`, `planExecCopy` from `printPlan`) for a missing default
+   prints `lxd: would create /Library/PrivilegedHelperTools (root:wheel 0755)` instead of a refusal.
+5. **status, uninstall** do not create the directory and do not check it for absence: status is
+   `NOT INSTALLED`, uninstall has nothing to remove, no error.
+6. **`--exec-dir`** — unchanged (all missing components are created).
 
-## 3. Критерии приёмки
+## 3. Acceptance criteria
 
-- Табличный тест `serviceEnv` без root (как 100 §2.7): отсутствующий дефолт → создаётся при
-  install и copy (`0755`, строка `created`); dry-run copy и install — `would create`, каталога
-  нет; status/uninstall — без ошибки, каталога нет; нет родителя — отказ, родитель не создан;
-  небезопасный родитель — отказ до создания; существующий чужой каталог и симлинк — отказ,
-  в том числе в dry-run.
-- Существующие тесты 100 зелёные.
-- Апстримных файлов ноль.
+- A `serviceEnv` table test without root (like 100 §2.7): a missing default → created on
+  install and copy (`0755`, the `created` line); dry-run copy and install — `would create`, no
+  directory; status/uninstall — no error, no directory; no parent — a refusal, the parent is not created;
+  an unsafe parent — a refusal before creation; an existing foreign directory and a symlink — a refusal,
+  in dry-run too.
+- The existing tests of 100 are green.
+- Zero upstream files.

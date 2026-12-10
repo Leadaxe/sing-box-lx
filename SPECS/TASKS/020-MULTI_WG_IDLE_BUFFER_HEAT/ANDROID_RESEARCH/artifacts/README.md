@@ -1,5 +1,8 @@
 # Artifacts — Android idle-suspend run
 
+> 🌐 Русская версия: **[README.ru.md](README.ru.md)**.
+
+
 Raw evidence for [`../RESULTS.md`](../RESULTS.md). Credential-free: the full core log
 (which also carried the user's DNS lookups and per-app connection lines) was filtered
 down to just the `lx idle:` transitions; goroutine/heap dumps contain only stack

@@ -1,148 +1,175 @@
 # SPEC: 152 — TUNNEL_SESSION_INTERNAL_UNDERLAY
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (апстримная асимметрия с mux, держим патч); затронуты [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) и [TRUSTTUNNEL](../../FEATURES/018-TRUSTTUNNEL/FEATURE.md).
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (an upstream asymmetry with mux, we keep the patch); touches [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) and [TRUSTTUNNEL](../../FEATURES/018-TRUSTTUNNEL/FEATURE.md).
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — туннель с `detour` на селектор остаётся на старом узле после смены выбора, пока жива его сессия |
-| Статус | D (done) — 2026-11-03: помощник, четыре шва, юниты; на стенде и устройстве не прогонялось; закрыта владельцем 2026-11-14 |
-| Ветка | `lx` |
-| Build-tag | — (`common/dialer`, `common/lxdatagram`, `protocol/masque` собираются всегда; шов hysteria2/tuic — строка SPEC 150 под апстримным `with_quic`; trusttunnel под `with_trusttunnel`) |
-| Источник | Разбор владельца по жалобе LxBox 2026-11-03: «после смены узла в Направлении туннель надо перезапускать руками» |
-| Связано | [146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md), [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md), [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) (тот же шов `lxdatagram.Dialer` у hysteria2/tuic), [084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) (interrupt-группа селектора), [133](../133-TRUSTTUNNEL_OUTBOUND/SPEC.md) (сессия TrustTunnel), [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) (сессия MASQUE) |
+| Type | B (bug) — a tunnel with a `detour` to a selector stays on the old node after the selection changes, while its session is alive |
+| Status | D (done) — 2026-11-03: the helper, four seams, units; not run on a stand or a device; closed by the owner 2026-11-14 |
+| Branch | `lx` |
+| Build tag | — (`common/dialer`, `common/lxdatagram`, `protocol/masque` are always built; the hysteria2/tuic seam is a SPEC 150 line under the upstream `with_quic`; trusttunnel under `with_trusttunnel`) |
+| Source | The owner's analysis of an LxBox complaint 2026-11-03: "after changing the node in Direction the tunnel has to be restarted by hand" |
+| Related | [146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md), [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md), [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) (the same `lxdatagram.Dialer` seam at hysteria2/tuic), [084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) (the selector's interrupt group), [133](../133-TRUSTTUNNEL_OUTBOUND/SPEC.md) (the TrustTunnel session), [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) (the MASQUE session) |
 
 ## 0. TL;DR
 
-Селектор при смене узла закрывает сокеты, открытые через него, но «внешние» —
-пришедшие от пользователя через роутер — только при `interrupt_exist_connections: true`
-(`common/interrupt/group.go`, `protocol/group/selector.go`). Туннельные outbound'ы
-`masque`, `trusttunnel`, `hysteria2`, `tuic` поднимают одну сессию в контексте
-**первого пользовательского соединения**, которому она понадобилась, и обслуживают через
-неё все следующие. Роутер помечает этот контекст внешним (`route/route.go`), поэтому
-подложка сессии регистрировалась в группе селектора как внешняя и без галки переживала
-смену узла: туннель жил через старый узел, пока сессия не умирала сама.
+When the node changes, the selector closes the sockets opened through it, but
+the "external" ones — those that came from the user through the router — only
+with `interrupt_exist_connections: true` (`common/interrupt/group.go`,
+`protocol/group/selector.go`). The tunnel outbounds `masque`, `trusttunnel`,
+`hysteria2`, `tuic` bring up one session in the context of the **first user
+connection** that needed it, and serve all the following ones through it. The
+router marks this context as external (`route/route.go`), so the session
+underlay was registered in the selector group as external and without the
+checkbox survived the node change: the tunnel lived through the old node
+until the session died by itself.
 
-Апстрим ту же ошибку у своих мультиплексных клиентов (mux, anytls, ssh, snell,
-gRPC/HTTP-транспорты) закрыл через `adapter.ContextForMultiplexSession`: подложка сессии
-дайлится во внутреннем контексте. На hysteria2 и tuic это не перенесено, а наши masque и
-trusttunnel повторили апстримный паттерн. WireGuard/AWG этой проблемы не имели: bind
-дайлит из собственного `bindCtx`, флага внешнего соединения там нет, сокет рвётся всегда.
+Upstream closed the same bug for its multiplexing clients (mux, anytls, ssh,
+snell, gRPC/HTTP transports) through `adapter.ContextForMultiplexSession`:
+the session underlay is dialed in an internal context. On hysteria2 and tuic
+this was not carried over, and our masque and trusttunnel repeated the
+upstream pattern. WireGuard/AWG did not have this problem: the bind dials
+from its own `bindCtx`, there is no external-connection flag there, the
+socket is always cut.
 
-Фикс: та же пометка для подложки сессии всех четырёх протоколов. Теперь при смене узла
-селектор рвёт подложку независимо от галки, сессия умирает, следующий дайл поднимает её
-через новый узел. Соединения внутри старой сессии рвутся — как и у mux, иначе их не
-перевести.
+The fix: the same mark for the session underlay of all four protocols. Now
+on a node change the selector cuts the underlay regardless of the checkbox,
+the session dies, the next dial brings it up through the new node.
+Connections inside the old session are cut — as with mux, otherwise they
+cannot be moved.
 
-## 1. Механизм
+## 1. Mechanism
 
-| Протокол | Где дайлится подложка | Контекст до фикса |
+| Protocol | Where the underlay is dialed | Context before the fix |
 |---|---|---|
-| `masque` | `ensureSession(ctx)` → `connectH3WithBudget`/`connectH2` → `o.dialer.DialContext(ctx, …)` | пользовательский, внешний |
-| `trusttunnel` | `getSession(ctx)` → `connectQUIC`/`connectHTTP2` → `c.dialer.DialContext(ctx, …)` | пользовательский, внешний |
-| `hysteria2` | sing-quic `offerNew(ctx)` → `c.dialer.ListenPacket(ctx, …)` | пользовательский, внешний |
-| `tuic` | sing-quic `offerNew(ctx)` → `c.dialer.ListenPacket(ctx, …)` | пользовательский, внешний |
-| `wireguard`/AWG endpoint | `ClientBind.connect` из `bindCtx` | внутренний — проблемы нет |
+| `masque` | `ensureSession(ctx)` → `connectH3WithBudget`/`connectH2` → `o.dialer.DialContext(ctx, …)` | the user's, external |
+| `trusttunnel` | `getSession(ctx)` → `connectQUIC`/`connectHTTP2` → `c.dialer.DialContext(ctx, …)` | the user's, external |
+| `hysteria2` | sing-quic `offerNew(ctx)` → `c.dialer.ListenPacket(ctx, …)` | the user's, external |
+| `tuic` | sing-quic `offerNew(ctx)` → `c.dialer.ListenPacket(ctx, …)` | the user's, external |
+| `wireguard`/AWG endpoint | `ClientBind.connect` from `bindCtx` | internal — no problem |
 
-`Selector.DialContext`/`ListenPacket` регистрируют conn с флагом
-`interrupt.IsExternalConnectionFromContext(ctx)`; `Interrupt(interruptExternalConnections)`
-закрывает внешние только при включённой галке. Внутренние — всегда.
+`Selector.DialContext`/`ListenPacket` register the conn with the flag
+`interrupt.IsExternalConnectionFromContext(ctx)`;
+`Interrupt(interruptExternalConnections)` closes the external ones only when
+the checkbox is on. The internal ones — always.
 
-## 2. Решение
+## 2. Decision
 
-Один помощник `dialer.NewSessionDialerLx(N.Dialer)` (`common/dialer/session_lx.go`):
-оборачивает `DialContext` и `ListenPacket`, применяя `adapter.ContextForMultiplexSession`
-— ровно то, что апстрим делает для mux (флаг внешнего соединения снят, тег DNS-транспорта
-сброшен, `InboundContext` новый с одним `Outbound`). Четыре шва:
+One helper `dialer.NewSessionDialerLx(N.Dialer)`
+(`common/dialer/session_lx.go`): it wraps `DialContext` and `ListenPacket`,
+applying `adapter.ContextForMultiplexSession` — exactly what upstream does
+for mux (the external-connection flag is cleared, the DNS transport tag is
+reset, `InboundContext` is new with a single `Outbound`). Four seams:
 
-| Файл | Шов |
+| File | Seam |
 |---|---|
-| `common/lxdatagram/truncate.go` | `Dialer(...)` оборачивает входной дайлер помощником — hysteria2 и tuic получают фикс через свою строку SPEC 150, новых правок в апстримных `outbound.go` нет |
-| `protocol/masque/outbound.go` | `dialer: dialer.NewSessionDialerLx(outboundDialer)` в конструкторе |
-| `protocol/trusttunnel/outbound.go` | `Dialer: dialer.NewSessionDialerLx(outboundDialer)` в опциях клиента |
+| `common/lxdatagram/truncate.go` | `Dialer(...)` wraps the input dialer with the helper — hysteria2 and tuic get the fix through their SPEC 150 line, there are no new edits in the upstream `outbound.go` |
+| `protocol/masque/outbound.go` | `dialer: dialer.NewSessionDialerLx(outboundDialer)` in the constructor |
+| `protocol/trusttunnel/outbound.go` | `Dialer: dialer.NewSessionDialerLx(outboundDialer)` in the client options |
 
-Остальные дайлы этих outbound'ов (DNS-резолв назначения через `dnsRouter`, стримы
-внутри сессии) контекст пользователя сохраняют — обёрнут только дайлер подложки.
+The other dials of these outbounds (the DNS resolution of the destination
+through `dnsRouter`, the streams inside the session) keep the user's context
+— only the underlay dialer is wrapped.
 
-## 3. Проверка
+## 3. Verification
 
-- `common/dialer`: `TestSessionDialerMarksUnderlayInternal` — после обёртки флаг снят
-  на обоих методах, метаданные свежие, `Upstream()` отдаёт исходный дайлер.
-- `common/lxdatagram`: `TestDialerMarksSessionUnderlayInternal` — шов hysteria2/tuic.
-- Пакеты `protocol/masque`, `protocol/trusttunnel`, `transport/trusttunnel` под `-race`
-  зелёные; сборка под `with_quic,with_trusttunnel`.
-- Не прогнано: живой стенд «masque/trusttunnel за селектором из двух узлов без галки,
-  смена узла → в логе сессия закрыта и поднята через новый». Ожидаемый лог masque:
-  `masque: tunnel died: … closed` сразу после переключения, затем `establishing … tunnel`.
+- `common/dialer`: `TestSessionDialerMarksUnderlayInternal` — after wrapping
+  the flag is cleared on both methods, the metadata is fresh, `Upstream()`
+  returns the original dialer.
+- `common/lxdatagram`: `TestDialerMarksSessionUnderlayInternal` — the
+  hysteria2/tuic seam.
+- The packages `protocol/masque`, `protocol/trusttunnel`,
+  `transport/trusttunnel` under `-race` are green; the build under
+  `with_quic,with_trusttunnel`.
+- Not run: a live stand "masque/trusttunnel behind a selector of two nodes
+  without the checkbox, a node change → in the log the session is closed and
+  brought up through the new one". The expected masque log: `masque: tunnel
+  died: … closed` right after the switch, then `establishing … tunnel`.
 
-## 4. Исследование — открытые пункты задачи
+## 4. Research — open items of the task
 
-Три остатка разбора 2026-11-03. Фикс §2 их не закрывает. **Решение владельца
-2026-11-03: по всем трём не делаем** — ни кода, ни отдельных задач; пункты остаются здесь
-как запись того, что установлено, и как условия, при которых решение пересматривается.
+Three leftovers of the 2026-11-03 analysis. The §2 fix does not close them.
+**The owner's decision 2026-11-03: we do none of the three** — no code and no
+separate tasks; the items stay here as a record of what was established and
+as the conditions under which the decision is reconsidered.
 
-### 4.1. Гонка «выбор до дайла, регистрация после» в селекторе
+### 4.1. The race "selection before the dial, registration after" in the selector
 
-**Установлено по коду.** `Selector.DialContext`/`ListenPacket` (апстрим,
-`protocol/group/selector.go`) читают `s.selected` до дайла, а регистрируют conn в
-interrupt-группе после него. `SelectOutbound`, пришедший в окно дайла, вызывает
-`Interrupt` до регистрации — этот conn никто не закрывает, туннель поднимается через
-старый узел. Окно = длительность дайла: у WG/AWG до `C.TCPTimeout`
-(`clientBindDialTimeout`), у masque/trusttunnel — дайл подложки плюс хендшейк. Окно
-реально именно тогда, когда переключают: старый узел полуживой, дайл через него долгий.
-То же в `urltest.go` и `chain.go` (тот же паттерн регистрации).
+**Established from the code.** `Selector.DialContext`/`ListenPacket`
+(upstream, `protocol/group/selector.go`) read `s.selected` before the dial,
+and register the conn in the interrupt group after it. A `SelectOutbound`
+that arrives in the dial window calls `Interrupt` before the registration —
+nobody closes this conn, the tunnel comes up through the old node. The window
+= the dial duration: for WG/AWG up to `C.TCPTimeout`
+(`clientBindDialTimeout`), for masque/trusttunnel — the underlay dial plus
+the handshake. The window is real exactly when switching happens: the old
+node is half-alive, the dial through it is long. The same in `urltest.go` and
+`chain.go` (the same registration pattern).
 
-**Что проверить.** Воспроизводится ли в поле: смена узла во время подъёма туннеля через
-полуживой узел, затем проверка `RealTag`/трассы SPEC 139, через какой узел живёт сессия.
+**What to check.** Whether it reproduces in the field: a node change during
+the tunnel coming up through a half-alive node, then a check of `RealTag`/the
+SPEC 139 trace for which node the session lives through.
 
-**Варианты, если воспроизводится.** (а) После дайла сверить `s.selected.Load()` с
-выбранным до дайла и закрыть conn при расхождении — одна проверка в двух методах,
-апстримный файл, `// lx:` блок; тот же блок в `urltest.go` и `chain.go`. (б) Регистрация
-до дайла — ломает контракт interrupt-группы (закрытие nil-conn), не вариант. (в) Не
-трогать: после §2 такой туннель умрёт при отказе старого узла и переподнимется через
-новый. **Решение: (в), не делаем.** Пересмотр — только по воспроизводимому полевому
-случаю с трассой SPEC 139, где сессия после смены узла живёт через старый.
+**Options if it reproduces.** (a) After the dial compare `s.selected.Load()`
+with the one selected before the dial and close the conn on a mismatch — one
+check in two methods, an upstream file, an `// lx:` block; the same block in
+`urltest.go` and `chain.go`. (b) Registration before the dial — breaks the
+contract of the interrupt group (closing a nil conn), not an option. (c) Do
+not touch: after §2 such a tunnel will die when the old node fails and come
+up again through the new one. **Decision: (c), we do not do it.**
+Reconsideration — only on a reproducible field case with a SPEC 139 trace
+where the session after a node change lives through the old one.
 
-### 4.2. Tailscale: прямой путь мимо `detour`
+### 4.2. Tailscale: the direct path bypassing `detour`
 
-**Установлено по коду.** Через дайлер endpoint'а (и значит через `detour`) идут только
-control-соединение и DERP (TCP). Прямой UDP-путь magicsock слушает через
-`net.ListenConfig` в `listenPacket` (`protocol/tailscale/endpoint.go`, хук
-`netns.SetListenPacketFunc`) — `detour` на него не влияет по архитектуре. DERP и control
-переподключаются сами (`derphttp`, `controlclient`), ручной перезапуск им не нужен.
+**Established from the code.** Only the control connection and DERP (TCP) go
+through the endpoint's dialer (and so through `detour`). The magicsock direct
+UDP path listens through `net.ListenConfig` in `listenPacket`
+(`protocol/tailscale/endpoint.go`, the hook `netns.SetListenPacketFunc`) —
+`detour` does not affect it by architecture. DERP and control reconnect by
+themselves (`derphttp`, `controlclient`), they need no manual restart.
 
-**Что проверить.** Что именно ожидает пользователь от `detour` у Tailscale: если
-«весь трафик узла через Направление», то ожидание не выполняется никогда, и это надо
-проговорить в документации endpoint'а (границы FEATURE), а не чинить. Если только
-control/DERP — после смены узла они переедут сами, проверить на живом tailnet по логам
-`derphttp`.
+**What to check.** What exactly the user expects from `detour` on Tailscale:
+if "all node traffic through Direction", the expectation is never met, and
+this must be stated in the endpoint documentation (the FEATURE boundaries),
+not fixed. If only control/DERP — after a node change they will move by
+themselves, check on a live tailnet from the `derphttp` logs.
 
-**Решение: не делаем.** Прямой путь мимо `detour` — свойство Tailscale, править нечего;
-проверка на tailnet не планируется, пока нет жалобы именно на control/DERP после смены
-узла.
+**Decision: we do not do it.** The direct path bypassing `detour` is a
+property of Tailscale, there is nothing to fix; a check on a tailnet is not
+planned until there is a complaint specifically about control/DERP after a
+node change.
 
-### 4.3. Поведение QUIC-туннелей и AWG на обрыве подложки
+### 4.3. Behavior of QUIC tunnels and AWG on an underlay break
 
-**Установлено по коду и библиотекам.** Обёртка interrupt закрывает нижележащий conn;
-quic-go `Transport.listen` получает ошибку чтения, закрывает транспорт и все его
-соединения — до idle-таймаута ждать не придётся (masque h3, trusttunnel h3, hysteria2,
-tuic). WG/AWG: смена адреса источника после переподъёма сокета — штатный роуминг ядра
-WireGuard, endpoint пира обновляется по любому валидному аутентифицированному пакету,
-новое рукопожатие не требуется, магические заголовки AWG на это не влияют.
+**Established from the code and the libraries.** The interrupt wrapper
+closes the underlying conn; quic-go `Transport.listen` gets a read error,
+closes the transport and all its connections — there is no need to wait for
+the idle timeout (masque h3, trusttunnel h3, hysteria2, tuic). WG/AWG: a
+change of the source address after the socket is raised again is normal
+roaming of the WireGuard kernel, the peer's endpoint is updated by any valid
+authenticated packet, a new handshake is not required, the AWG magic headers
+do not affect this.
 
-**Что проверить.** Стенд §3 (два узла, смена без галки) с замером времени от
-переключения до первого ответа через новый узел: для QUIC-туннелей ожидание — секунды,
-не `idle_timeout`; для AWG — что жёсткий сервер (AWG 1.5+/3.x с `I1`–`I5`) принимает
-пакет с нового адреса без повторного `I1`.
+**What to check.** The §3 stand (two nodes, a change without the checkbox)
+with a measurement of the time from the switch to the first response through
+the new node: for QUIC tunnels the expectation is seconds, not
+`idle_timeout`; for AWG — that a strict server (AWG 1.5+/3.x with
+`I1`–`I5`) accepts a packet from the new address without a repeated `I1`.
 
-**Решение: не делаем.** Стенд не ставим; поведение следует из кода quic-go и ядра
-WireGuard. Пересмотр — по полевому отчёту, где после смены узла QUIC-туннель молчит
-до `idle_timeout` или AWG не поднимается без ручного перезапуска.
+**Decision: we do not do it.** We do not set up a stand; the behavior follows
+from the quic-go code and the WireGuard kernel. Reconsideration — on a field
+report where after a node change a QUIC tunnel is silent until `idle_timeout`
+or AWG does not come up without a manual restart.
 
-## 5. Условие снятия
+## 5. Removal condition
 
-Апстрим применит `ContextForMultiplexSession` (или эквивалент) к подложке hysteria2 и
-tuic — тогда шов в `lxdatagram.Dialer` становится двойной пометкой (безвредной) и
-снимается; masque и trusttunnel — наш код, их шов остаётся. На мерже сверять
-`protocol/hysteria2/outbound.go`, `protocol/tuic/outbound.go` и сам
-`adapter.ContextForMultiplexSession`: если его семантика изменится (например, перестанет
-снимать флаг внешнего соединения), помощник должен снимать флаг сам.
+Upstream applies `ContextForMultiplexSession` (or an equivalent) to the
+underlay of hysteria2 and tuic — then the seam in `lxdatagram.Dialer` becomes
+a double mark (harmless) and is removed; masque and trusttunnel are our code,
+their seam stays. On merge check `protocol/hysteria2/outbound.go`,
+`protocol/tuic/outbound.go` and `adapter.ContextForMultiplexSession` itself:
+if its semantics change (for example, it stops clearing the
+external-connection flag), the helper must clear the flag itself.

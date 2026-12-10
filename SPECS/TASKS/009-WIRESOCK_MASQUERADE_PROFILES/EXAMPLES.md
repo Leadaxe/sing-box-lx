@@ -1,47 +1,49 @@
-# EXAMPLES — WireSock-style маскировка `id` / `ip` / `ib`
+# EXAMPLES — WireSock-style masquerade `id` / `ip` / `ib`
 
-Практический how-to по полям маскировки фичи 009. Это сахар над AmneziaWG `i1`:
-вместо ручной CPS-строки `i1=<b 0x...>` пишешь домен/протокол/браузер, а движок
-сам собирает пакет-приманку нужного протокола и шлёт его как `i1` перед handshake.
+> 🌐 Русская версия: **[EXAMPLES.ru.md](EXAMPLES.ru.md)**.
 
-> Требуется сборка с `with_awg`. Без тега любой `id`/`ip`/`ib` отвергается:
+A practical how-to for the masquerade fields of feature 009. This is sugar over AmneziaWG `i1`:
+instead of a hand-written CPS string `i1=<b 0x...>` you write a domain/protocol/browser, and the
+engine builds a decoy packet of the chosen protocol and sends it as `i1` before the handshake.
+
+> Requires a build with `with_awg`. Without the tag, any `id`/`ip`/`ib` is rejected:
 > `AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg`.
 
 ---
 
-## 1. Три поля
+## 1. Three fields
 
-| Поле | Имя | Значения | Обязательно |
-|------|-----|----------|-------------|
-| `id` | домен | LDH-хост (`www.google.com`, `ozon.ru`, `_dmarc.example.com`) | **обязателен только для `quic`** (SNI); опционален для `dns` (QNAME или псевдо-домен), `sip` (host или псевдо-host) и `stun` (игнорируется) |
-| `ip` | протокол | `quic` \| `dns` \| `stun` \| `sip` | да |
-| `ib` | браузер | `chrome` \| `firefox` \| `curl`; `chrome-full` — экспериментальный, не для клиентов | нет (только при `ip=quic`) |
+| Field | Name | Values | Required |
+|-------|------|--------|----------|
+| `id` | domain | LDH host (`www.google.com`, `ozon.ru`, `_dmarc.example.com`) | **required only for `quic`** (SNI); optional for `dns` (QNAME or pseudo-domain), `sip` (host or pseudo-host) and `stun` (ignored) |
+| `ip` | protocol | `quic` \| `dns` \| `stun` \| `sip` | yes |
+| `ib` | browser | `chrome` \| `firefox` \| `curl`; `chrome-full` is experimental, not for clients | no (only with `ip=quic`) |
 
-Минимум: `ip` всегда; плюс `id` — для `quic`. Для `dns`/`sip`/`stun` хватает одного `ip`
-(`id` опционален: для `sip` без него генерируется псевдо-host, для `stun` он не идёт в пакет).
-Если `id` задан — он всегда валидируется (LDH).
+Minimum: `ip` always; plus `id` for `quic`. For `dns`/`sip`/`stun`, `ip` alone is enough
+(`id` is optional: for `sip` a pseudo-host is generated without it, for `stun` it does not go into the packet).
+If `id` is set, it is always validated (LDH).
 
-### Куда `id` реально попадает на провод
+### Where `id` actually ends up on the wire
 
-| `ip` | пакет-приманка | `id` виден цензору? |
-|------|----------------|---------------------|
-| `dns` | EDNS OPT query (QR=0), `id` = **QNAME** | **да**, открытым текстом |
-| `sip` | SIP INVITE request, `id` = **host** в URI (или псевдо-host) | **да** (если задан), открытым текстом |
-| `quic` | фрагментированный QUIC Initial, `id` = **SNI** в ClientHello | **да** — цензор выводит ключи из DCID и читает SNI (если соберёт фрагменты по порядку) |
-| `stun` | STUN Binding Success Response | **нет** — в STUN нет поля под домен |
+| `ip` | decoy packet | `id` visible to the censor? |
+|------|--------------|-----------------------------|
+| `dns` | EDNS OPT query (QR=0), `id` = **QNAME** | **yes**, in clear text |
+| `sip` | SIP INVITE request, `id` = **host** in the URI (or a pseudo-host) | **yes** (if set), in clear text |
+| `quic` | fragmented QUIC Initial, `id` = **SNI** in the ClientHello | **yes** — the censor derives the keys from the DCID and reads the SNI (if it reassembles the fragments in order) |
+| `stun` | STUN Binding Success Response | **no** — STUN has no field for a domain |
 
-**Вывод:** `ip=dns`/`ip=sip`/`ip=quic` несут домен на провод (`id` как QNAME /
-SIP-host / SNI соответственно). `stun` даёт приманку без домена (маскировка по
-*форме* протокола, а не по имени хоста).
+**Conclusion:** `ip=dns`/`ip=sip`/`ip=quic` carry the domain onto the wire (`id` as QNAME /
+SIP host / SNI respectively). `stun` gives a decoy without a domain (masquerade by the
+*shape* of the protocol, not by the host name).
 
 ---
 
-## 2. Примеры по профилям
+## 2. Examples by profile
 
-Во всех примерах опущены `log`/`outbounds`/`route` — оставлены только поля
-endpoint'а. Подставь свои `private_key` / `peers` / `address`.
+All examples omit `log`/`outbounds`/`route` — only the endpoint fields are kept.
+Substitute your own `private_key` / `peers` / `address`.
 
-### 2.1 QUIC (под Cloudflare WARP)
+### 2.1 QUIC (for Cloudflare WARP)
 
 ```jsonc
 {
@@ -66,22 +68,22 @@ endpoint'а. Подставь свои `private_key` / `peers` / `address`.
 }
 ```
 
-Генерирует **QUIC Initial** (RFC 9001) с целым ClientHello, где `id` (`www.google.com`) —
-это **SNI**. `ib` задаёт отпечаток и раскладку: `chrome` — Chrome 155 без PQ key_share,
-один пакет 1250 байт, ClientHello порезан на 2–11 CRYPTO-фреймов с PING и PADDING
-вразброс, как у `QuicChaosProtector` в Chrome; `chrome-full` — Chrome 155 с
-`X25519MLKEM768`, один Initial ~2 КБ больше MTU (IP-фрагментация); `firefox` / `curl` /
-пусто — один CRYPTO-фрейм плюс PADDING. Генератор — `quic_initial_awg.go`,
+Generates a **QUIC Initial** (RFC 9001) with a whole ClientHello, where `id` (`www.google.com`) is
+the **SNI**. `ib` sets the fingerprint and the layout: `chrome` is Chrome 155 without a PQ key_share,
+one 1250-byte packet, with the ClientHello cut into 2–11 CRYPTO frames with PING and PADDING
+scattered between them, like `QuicChaosProtector` in Chrome; `chrome-full` is Chrome 155 with
+`X25519MLKEM768`, one Initial about 2 KB over the MTU (IP fragmentation); `firefox` / `curl` /
+empty — one CRYPTO frame plus PADDING. The generator is `quic_initial_awg.go`,
 `quic_clienthello_awg.go`, `quic_clienthello_utls_awg.go`, `quic_crypto_awg.go`.
 
-`id` для `quic` **обязателен** (он становится SNI в ClientHello). Минимальный
-вариант — `"id": "<домен>", "ip": "quic"` (плюс опциональный `"ib"`):
+`id` is **required** for `quic` (it becomes the SNI in the ClientHello). The minimal
+form is `"id": "<domain>", "ip": "quic"` (plus the optional `"ib"`):
 
 ```jsonc
 { /* ...endpoint... */ "jc": 4, "jmin": 40, "jmax": 70, "id": "www.google.com", "ip": "quic", "ib": "chrome" }
 ```
 
-### 2.2 DNS (домен виден на проводе)
+### 2.2 DNS (the domain is visible on the wire)
 
 ```jsonc
 {
@@ -101,15 +103,15 @@ endpoint'а. Подставь свои `private_key` / `peers` / `address`.
 }
 ```
 
-Генерирует клиентский DNS **query** (~43 байта): DNS-заголовок (QR=0, RD=1), вопрос с
-QNAME = `www.google.com` и QTYPE HTTPS (тип 65), OPT RR (TYPE 41, UDP-size 1232) без опций —
-форма запроса stub-резолвера. Парсится как один валидный DNS-запрос без хвоста. **`id` тут —
-QNAME, виден цензору.**
+Generates a client DNS **query** (~43 bytes): a DNS header (QR=0, RD=1), a question with
+QNAME = `www.google.com` and QTYPE HTTPS (type 65), an OPT RR (TYPE 41, UDP size 1232) with no options —
+the shape of a stub-resolver query. It parses as one valid DNS query with no trailing bytes. **`id` here is
+the QNAME, visible to the censor.**
 
-> **Не подтверждён на WARP-DPI.** На тестовом LTE/WARP DPI `ip=dns` — Timeout (как `stun`):
-> DPI режет DNS/STUN к WARP-edge `:2408` как класс протокола (raw DNS живёт на :53, а не на
-> дата-центровом IP). Для WARP используй `ip=quic`. `ip=dns` оставлен для других провайдеров,
-> чей DPI проверяет только корректность пакета.
+> **Not confirmed against WARP DPI.** On the test LTE/WARP DPI, `ip=dns` is a Timeout (like `stun`):
+> the DPI cuts DNS/STUN to the WARP edge `:2408` as a protocol class (raw DNS lives on :53, not on
+> a data-center IP). For WARP use `ip=quic`. `ip=dns` is kept for other providers
+> whose DPI only checks that the packet is well-formed.
 
 ### 2.3 STUN
 
@@ -128,11 +130,11 @@ QNAME, виден цензору.**
 }
 ```
 
-Генерирует STUN Binding Success Response (52 байта): type `0x0101`, magic cookie
-`0x2112A442`, случайный transaction ID, XOR-MAPPED-ADDRESS + SOFTWARE. **`id`
-валидируется, но в STUN-пакет не попадает** (поля под домен нет).
+Generates a STUN Binding Success Response (52 bytes): type `0x0101`, magic cookie
+`0x2112A442`, a random transaction ID, XOR-MAPPED-ADDRESS + SOFTWARE. **`id`
+is validated but does not go into the STUN packet** (there is no field for a domain).
 
-### 2.4 SIP (домен виден на проводе)
+### 2.4 SIP (the domain is visible on the wire)
 
 ```jsonc
 {
@@ -149,98 +151,98 @@ QNAME, виден цензору.**
 }
 ```
 
-Генерирует первый пакет SIP-звонка: **i1 — полный INVITE**
+Generates the first packet of a SIP call: **i1 is a full INVITE**
 (`INVITE sip:<user>@pbx.example.com SIP/2.0`, Via(branch)/To/From(tag)/Call-ID/CSeq:N INVITE/
-Max-Forwards:70/Contact, `Content-Length: 0`, без SDP), одна валидная датаграмма; `i2` пуст
-(`100 Trying` — ответ сервера, клиент его не шлёт). Имена пользователей — произносимые
-псевдо-строки (не захардкожены, не RFC-маяк alice/bob).
-**`id` — host в URI, виден цензору.** `id` для sip **опционален**: без него генерируется
-правдоподобный псевдо-host.
+Max-Forwards:70/Contact, `Content-Length: 0`, no SDP), one valid datagram; `i2` is empty
+(`100 Trying` is the server's reply, the client does not send it). User names are pronounceable
+pseudo-strings (not hardcoded, not the RFC beacon alice/bob).
+**`id` is the host in the URI, visible to the censor.** `id` for sip is **optional**: without it a
+plausible pseudo-host is generated.
 
-> **Нужен `junk`.** Профиль рассчитан на `jc/jmin/jmax > 0` (в примере выше заданы) — SIP-декои
-> уходят вместе с junk-пакетами в одном пред-handshake-залпе.
+> **Needs `junk`.** The profile is designed for `jc/jmin/jmax > 0` (set in the example above) — SIP decoys
+> go out together with the junk packets in one pre-handshake burst.
 >
-> **Статус на WARP-DPI: не работает** (LTE, 09.10.2026, один INVITE, свой WARP-ключ на узел) —
-> как и `dns`. К WARP проходит только `ip=quic`; `sip`/`dns` — для серверов, отвечающих на такой
+> **Status against WARP DPI: does not work** (LTE, 2026-10-09, one INVITE, own WARP key per node) —
+> like `dns`. Only `ip=quic` gets through to WARP; `sip`/`dns` are for servers that answer such a
 > decoy (WireSock `amneziawg-proxy`).
 
 ---
 
-## 3. Что выбрать
+## 3. What to choose
 
-- **Коннект к WARP под реальным DPI** → `ip=quic`, `id=<популярный домен>`,
-  `ib=chrome`. Один QUIC Initial с Chrome-155-ClientHello и `id` как SNI; device-verified
-  против реального LTE-DPI (09.10.2026, rc.1-форма). `ib=chrome-full` — **экспериментальный**, в клиентах не реализуется: то же с ML-KEM key_share
-  ценой IP-фрагментации; на LTE не проходит.
-- **Нужно, чтобы DPI увидел «разрешённый» домен** → `ip=quic`/`ip=dns`/`ip=sip` с
-  региональным популярным `id` (SNI / QNAME / SIP-host).
-- **STUN** — нишево (выглядит как ответ STUN-сервера); домен не несёт.
+- **Connecting to WARP under a real DPI** → `ip=quic`, `id=<popular domain>`,
+  `ib=chrome`. One QUIC Initial with a Chrome 155 ClientHello and `id` as the SNI; device-verified
+  against a real LTE DPI (2026-10-09, rc.1 form). `ib=chrome-full` is **experimental** and is not implemented in clients: the same with an ML-KEM key_share
+  at the cost of IP fragmentation; it does not pass on LTE.
+- **You need the DPI to see an "allowed" domain** → `ip=quic`/`ip=dns`/`ip=sip` with a
+  regionally popular `id` (SNI / QNAME / SIP host).
+- **STUN** is a niche option (looks like a STUN server reply); it carries no domain.
 
 ---
 
-## 4. Проверка
+## 4. Checking
 
 ```sh
-# сборка со всеми нужными тегами
+# build with all the needed tags
 go build -tags "with_wireguard with_gvisor with_awg" -o ./sing-box ./cmd/sing-box
 
-# проверка конфига
-./sing-box check -c config.json      # пусто = ок
+# check the config
+./sing-box check -c config.json      # empty = ok
 ```
 
-Соответствие `awg.conf` (WireSock/awg-quick): поля `id`/`ip`/`ib` — это аналог
-`I1` из `[Interface]`, только в декларативной форме. Нельзя задавать `i1` и
-`id`/`ip`/`ib` одновременно.
+Mapping to `awg.conf` (WireSock/awg-quick): the `id`/`ip`/`ib` fields are the analog of
+`I1` from `[Interface]`, only in declarative form. You cannot set `i1` and
+`id`/`ip`/`ib` at the same time.
 
 ---
 
-## 5. Частые ошибки (дословные сообщения)
+## 5. Common errors (verbatim messages)
 
-| Конфиг | Ошибка |
-|--------|--------|
-| `i1` **и** `id`/`ip`/`ib` вместе | `amneziawg: id/ip/ib masquerade conflicts with an explicit i1; use one or the other` |
-| `id` есть, `ip` нет | `amneziawg: ip (masquerade protocol) is required when id/ib is set; one of quic\|dns\|stun\|sip` |
-| `ip` не из набора | `amneziawg: unknown masquerade protocol "ftp"; one of quic\|dns\|stun\|sip` |
-| `ip=quic` без `id` | `amneziawg: id (masquerade domain) is required for ip=quic (it becomes the ClientHello SNI)` |
-| `ip=dns` без `id` | **не ошибка** — генерится псевдо-домен (QNAME) |
-| `ip=sip` без `id` | **не ошибка** — `id` опционален, генерируется псевдо-host |
-| `ip=stun` без `id` | **не ошибка** — `id` опционален, decoy без домена |
-| домен с `\r\n`/`;`/`@`/пробелом | `amneziawg: invalid masquerade domain "...": illegal character (only a-z A-Z 0-9 - _ allowed)` |
-| `ib` не из набора | `amneziawg: unknown masquerade browser "safari"; one of chrome\|chrome-full\|firefox\|curl` |
-| `ib` с `ip≠quic` | `amneziawg: ib (browser) is only meaningful with ip=quic, got ip="dns"` |
-| без `with_awg` | `AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg` |
+| Config | Error |
+|--------|-------|
+| `i1` **and** `id`/`ip`/`ib` together | `amneziawg: id/ip/ib masquerade conflicts with an explicit i1; use one or the other` |
+| `id` is set, `ip` is not | `amneziawg: ip (masquerade protocol) is required when id/ib is set; one of quic\|dns\|stun\|sip` |
+| `ip` is not in the set | `amneziawg: unknown masquerade protocol "ftp"; one of quic\|dns\|stun\|sip` |
+| `ip=quic` without `id` | `amneziawg: id (masquerade domain) is required for ip=quic (it becomes the ClientHello SNI)` |
+| `ip=dns` without `id` | **not an error** — a pseudo-domain (QNAME) is generated |
+| `ip=sip` without `id` | **not an error** — `id` is optional, a pseudo-host is generated |
+| `ip=stun` without `id` | **not an error** — `id` is optional, a decoy without a domain |
+| a domain with `\r\n`/`;`/`@`/space | `amneziawg: invalid masquerade domain "...": illegal character (only a-z A-Z 0-9 - _ allowed)` |
+| `ib` is not in the set | `amneziawg: unknown masquerade browser "safari"; one of chrome\|chrome-full\|firefox\|curl` |
+| `ib` with `ip≠quic` | `amneziawg: ib (browser) is only meaningful with ip=quic, got ip="dns"` |
+| without `with_awg` | `AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg` |
 
-Домен проходит **строгую LDH-валидацию** (как SNI у WireSock): метки из
-`a-z A-Z 0-9 - _`, ≤63 байта, без дефиса по краям; всё имя ≤253, без точки в начале;
-одна точка в конце допускается. Это security-граница — домен идёт в текст SIP и в
-DNS QNAME, поэтому control-байты и метасимволы отвергаются (защита от инъекции).
+The domain goes through **strict LDH validation** (like SNI in WireSock): labels from
+`a-z A-Z 0-9 - _`, ≤63 bytes, no hyphen at the edges; the whole name ≤253, no leading dot;
+one trailing dot is allowed. This is a security boundary — the domain goes into SIP text and into
+the DNS QNAME, so control bytes and metacharacters are rejected (injection protection).
 
 ---
 
-## 6. Ограничения
+## 6. Limitations
 
-- Это **decoy перед handshake**, не полноценная протокол-сессия. Один пакет нужной
-  формы, дальше — обычный AWG-трафик.
-- **`id` должен роутиться туда же, куда WG-endpoint.** Любой домен-роутинг на пути (наше же ядро
-  на роутере со сниффером QUIC, LxBox/лаунчер с правилами по домену) классифицирует UDP-поток по
-  первому пакету — то есть по SNI decoy — и уводит весь 5-tuple вместе с WG-хендшейком на маршрут
-  этого домена. Проверено 09.10.2026: за роутером с правилом «`.ru` через ру-провайдера» decoy с
-  `wartune.mail.ru`/`mail.com`/Amazon ломал туннель к WARP, с `login.microsoftonline.com` —
-  работал, чистый WG — работал. Это свойство маршрутизации, не decoy.
-- **QUIC раскрывает SNI**: `id` идёт на провод как SNI в ClientHello. `stun` домен не
-  несёт (см. §1). Проход держится на самом валидном Initial впереди потока с целым
-  ClientHello, не на сокрытии SNI и не на порядке фреймов (полевые прогоны §617/§618).
-- **`ib` задаёт отпечаток и раскладку** (с тегом `with_utls`): `chrome`/`chrome-full` —
-  Chrome 155 JA3/JA4 и chaos-раскладка фреймов, `firefox` — Firefox 148 (по захвату 149) и плоская,
-  `curl`/пусто — generic ClientHello и плоская.
-- Байт-в-байт replay именно WireSock-трафика **не** делается: энтропия наша
-  (криптослучайная `<r>`, для QUIC — свежие DCID/random/x25519 на вызов), а не
-  payload-seeded PRNG (это standalone I1, а не серверный S1–S4 padding).
-- Полевая проверка: `ip=quic` (фрагментированный Initial) **device-proven против
-  реального LTE-DPI**. Для `dns`/`stun`/`sip` систематическая полевая A/B-проверка
-  против конкретного DPI не проводилась — подтверждены приём движком, структурная
-  валидность и `sing-box check`.
+- This is a **decoy before the handshake**, not a full protocol session. One packet of the right
+  shape, then ordinary AWG traffic.
+- **`id` must route to the same place as the WG endpoint.** Any domain routing on the path (our own core
+  on a router with a QUIC sniffer, LxBox/the launcher with domain rules) classifies a UDP flow by its
+  first packet — that is, by the decoy SNI — and sends the whole 5-tuple, WG handshake included, to the route
+  of that domain. Checked on 2026-10-09: behind a router with the rule "`.ru` via a Russian provider", a decoy with
+  `wartune.mail.ru`/`mail.com`/Amazon broke the tunnel to WARP, with `login.microsoftonline.com` it
+  worked, and plain WG worked. This is a routing property, not a decoy one.
+- **QUIC reveals the SNI**: `id` goes onto the wire as the SNI in the ClientHello. `stun` does not
+  carry a domain (see §1). Passing relies on a valid Initial with a whole ClientHello at the head of the flow,
+  not on hiding the SNI and not on frame order (field runs §617/§618).
+- **`ib` sets the fingerprint and the layout** (with the `with_utls` tag): `chrome`/`chrome-full` —
+  Chrome 155 JA3/JA4 and a chaos frame layout, `firefox` — Firefox 148 (from a capture of 149) and a flat layout,
+  `curl`/empty — a generic ClientHello and a flat layout.
+- A byte-for-byte replay of WireSock traffic is **not** done: the entropy is ours
+  (cryptographically random `<r>`, for QUIC fresh DCID/random/x25519 per call), not
+  a payload-seeded PRNG (this is a standalone I1, not the server S1–S4 padding).
+- Field check: `ip=quic` (fragmented Initial) is **device-proven against a
+  real LTE DPI**. For `dns`/`stun`/`sip`, no systematic field A/B check
+  against a specific DPI was done — what is confirmed is acceptance by the engine, structural
+  validity and `sing-box check`.
 
-См. также: [SPEC.md](SPEC.md),
+See also: [SPEC.md](SPEC.md),
 [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md),
-краткая версия — `docs-lx/lx-config.md` (секция «Masquerade id/ip/ib»).
+the short version is in `docs-lx/lx-config.md` (section "Masquerade id/ip/ib").

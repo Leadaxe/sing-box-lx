@@ -1,54 +1,56 @@
 # PLAN: 134 — TRUSTTUNNEL_INBOUND
 
-**Фича:** [018-TRUSTTUNNEL](../../FEATURES/018-TRUSTTUNNEL/FEATURE.md) · контракт — [SPEC.md](SPEC.md) · клиентская половина и общий план фичи — [133](../133-TRUSTTUNNEL_OUTBOUND/PLAN.md)
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-> Тег `with_trusttunnel` в `LX_TAGS` (`Makefile.lx`) с 2026-10-16, общим шагом с задачей 133
-> (решение владельца): inbound есть в desktop- и роутерных бинарях; HTTP/3-половина дополнительно требует `with_quic` (он в
-> наборе). Решения владельца по §7 этим не закрыты.
+**Feature:** [018-TRUSTTUNNEL](../../FEATURES/018-TRUSTTUNNEL/FEATURE.md) · contract — [SPEC.md](SPEC.md) · client half and the feature's overall plan — [133](../133-TRUSTTUNNEL_OUTBOUND/PLAN.md)
 
-## Этапы
+> The `with_trusttunnel` tag is in `LX_TAGS` (`Makefile.lx`) since 2026-10-16, in one step with task 133
+> (the owner's decision): the inbound is in desktop and router binaries; the HTTP/3 half additionally requires `with_quic` (it is in the
+> set). The owner's decisions on §7 are not closed by this.
 
-Те же, что в [PLAN 133](../133-TRUSTTUNNEL_OUTBOUND/PLAN.md): (1) ядро `transport/trusttunnel/`
-— здесь его серверная половина, (2) адаптер sing-box, (3) стенд и документация.
+## Stages
 
-## Файлы
+The same as in [PLAN 133](../133-TRUSTTUNNEL_OUTBOUND/PLAN.md): (1) the core `transport/trusttunnel/`
+— here its server half, (2) the sing-box adapter, (3) the stand and documentation.
 
-| Файл | Этап | Что меняется |
-|------|------|--------------|
-| `transport/trusttunnel/service.go` | 1 | `Service`, `ServiceOptions`, `Handler`, `Metadata`, `UpdateUsers` (таблица в `atomic.Pointer`). `ServeTCP(listener, tlsConfig)`: своя accept-петля → TLS-рукопожатие (15 с) → ALPN обязан быть `h2`, иначе соединение закрывается → `http2.Server.ServeConn` (`MaxConcurrentStreams` 1000, `IdleTimeout` 600 с); HTTP/1.1 не обслуживается. `ServeHTTP`: не-CONNECT → 404 с пустым телом и без `proxy-authenticate`; неверный `proxy-authorization` → 407 + `proxy-authenticate: Basic realm=Authorization Required`; `_check` → 200; `_icmp` → 404; authority без порта или с портом 0 → 400; `host:port` → `ServerConn` и `Handler.NewConnection`, стрим ждёт закрытия conn. `ServerConn`: 200 откладывается до первого `Read`/`Write`, `Fail(err)` до ответа → 502 + `X-Warning` (`302 - Connection timed out` на дедлайн, `301 - Remote host is unreachable` на `EHOSTUNREACH`/`ENETUNREACH`, иначе `300 - Connection failed for some reason`), `Close` до ответа → 502/300; запись после выхода хендлера исключена мьютексом и флагом. `Close` закрывает слушатели и все сессии |
-| `transport/trusttunnel/service_udp.go` | 1 | `_udp2` → 200 сразу, цикл кадров; потоки по 4-кортежу кадра, новый кортеж → `udpFlow` (`N.PacketConn`) и `Handler.NewPacketConnection` в своей горутине; нулевой источник → `Metadata.Source` = адрес сессии; ответ кадрируется с отправителем как источником и исходным адресом клиента как назначением, под мьютексом записи стрима + flush; очередь 64 датаграммы на поток, сверх — дроп; `app_name` проверяется по длине и отбрасывается; конец стрима закрывает все потоки; битый кадр закрывает стрим с записью в лог |
-| `transport/trusttunnel/service_quic.go`, `service_quic_stub.go` | 1 | Под `with_quic`: `qtls.ConfigureHTTP3`, ALPN `h3`, `qtls.ListenEarly` (`MaxIncomingStreams` 4096, `Allow0RTT: false`, `MaxIdleTimeout` 600 с, `DisablePathManager`), `http3.Server` (`IdleTimeout` 600 с, congestion control в `ConnContext`), тот же `ServeHTTP`. Заглушка: `ErrQUICNotIncluded` |
-| `transport/trusttunnel/service_test.go`, `service_quic_test.go` | 1 | Общий end-to-end с задачей 133 (список — в [TASKS 133](../133-TRUSTTUNNEL_OUTBOUND/TASKS.md) п. 6) плюс серверное: 404 без `proxy-authenticate` на GET, клиент без `h2` в ALPN не получает HTTP/1.1, 1000 одновременных стримов на H2 и 4096 на H3 |
-| `option/trusttunnel.go` | 2 | `TrustTunnelInboundOptions`: `ListenOptions`, `users`, `network`, `quic_congestion_control`, `InboundTLSOptionsContainer` (общий файл с 133) |
-| `protocol/trusttunnel/inbound.go` | 2 | Валидация §3 (пустой `users` или пустое поле в записи, `icmp` в `network`, `tls.enabled: false` → `C.ErrTLSRequired`, неизвестный congestion control); `Start(StartStateStart, scope)`: TLS-конфиг, `tcp` → `ServeTCP` на TCP-слушателе, `udp` → `ServeQUIC` на UDP-слушателе (`udp` без `with_quic`: ошибка старта, если он один, предупреждение, если оба); `Handler` → `RouteConnectionEx` с `onClose(err)` → `ServerConn.Fail(err)`, `RoutePacketConnectionEx`; `metadata`: `Inbound`, `InboundType`, `User`, `Source`, `Destination`, `OriginDestination` = адрес слушателя; `Close` через scope |
-| `protocol/trusttunnel/inbound_quic.go` | 2 | По SPEC R1 — хук под `with_quic`. Ядро уже гейтит HTTP/3 своим `with_quic` и отдаёт `ErrQUICNotIncluded`, поэтому файл может не понадобиться; решается на этапе 2 по тому, как адаптеру удобнее узнать о H3 до открытия UDP-слушателя |
-| `include/*`, `constant/proxy.go` | 2 | Общие с 133, уже посчитаны в SPEC 133 §5 |
-| `docs-lx/protocols-transports.md`, `.ru.md` | 3 | Раздел inbound рядом с outbound: конфиг §3, три предела для оператора (нет `client_random`-правил, нет подписки, не-туннельные пути → 404), route-правило `ip_is_private` с `"action": "reject"` как замена `allow_private_network_connections` |
-| `lx-test/trusttunnel/` | 3 | Официальный клиент (`stand.sh client-up`) через наш inbound: H2, H3, `upstream_protocol: auto` против H2-only, ICMP у клиента включён; R4 при `sniff`; `curl https://host/` → 404 |
+## Files
 
-## Решения реализации
+| File | Stage | What changes |
+|------|-------|--------------|
+| `transport/trusttunnel/service.go` | 1 | `Service`, `ServiceOptions`, `Handler`, `Metadata`, `UpdateUsers` (the table in an `atomic.Pointer`). `ServeTCP(listener, tlsConfig)`: its own accept loop → TLS handshake (15 s) → ALPN must be `h2`, otherwise the connection is closed → `http2.Server.ServeConn` (`MaxConcurrentStreams` 1000, `IdleTimeout` 600 s); HTTP/1.1 is not served. `ServeHTTP`: a non-CONNECT → 404 with an empty body and no `proxy-authenticate`; a wrong `proxy-authorization` → 407 + `proxy-authenticate: Basic realm=Authorization Required`; `_check` → 200; `_icmp` → 404; an authority without a port or with port 0 → 400; `host:port` → `ServerConn` and `Handler.NewConnection`, the stream waits for the conn to close. `ServerConn`: the 200 is deferred until the first `Read`/`Write`, `Fail(err)` before the response → 502 + `X-Warning` (`302 - Connection timed out` on a deadline, `301 - Remote host is unreachable` on `EHOSTUNREACH`/`ENETUNREACH`, otherwise `300 - Connection failed for some reason`), `Close` before the response → 502/300; a write after the handler returns is excluded by a mutex and a flag. `Close` closes the listeners and all sessions |
+| `transport/trusttunnel/service_udp.go` | 1 | `_udp2` → 200 at once, a frame loop; flows by the frame's 4-tuple, a new tuple → `udpFlow` (`N.PacketConn`) and `Handler.NewPacketConnection` in its own goroutine; a zero source → `Metadata.Source` = the session's address; the reply is framed with the sender as the source and the client's original address as the destination, under the stream's write mutex + flush; a queue of 64 datagrams per flow, beyond that — a drop; `app_name` is checked by length and discarded; the end of the stream closes all flows; a broken frame closes the stream with a log entry |
+| `transport/trusttunnel/service_quic.go`, `service_quic_stub.go` | 1 | Under `with_quic`: `qtls.ConfigureHTTP3`, ALPN `h3`, `qtls.ListenEarly` (`MaxIncomingStreams` 4096, `Allow0RTT: false`, `MaxIdleTimeout` 600 s, `DisablePathManager`), `http3.Server` (`IdleTimeout` 600 s, congestion control in `ConnContext`), the same `ServeHTTP`. The stub: `ErrQUICNotIncluded` |
+| `transport/trusttunnel/service_test.go`, `service_quic_test.go` | 1 | The end-to-end common with task 133 (the list is in [TASKS 133](../133-TRUSTTUNNEL_OUTBOUND/TASKS.md) item 6) plus server-side: 404 without `proxy-authenticate` on GET, a client without `h2` in ALPN does not get HTTP/1.1, 1000 simultaneous streams on H2 and 4096 on H3 |
+| `option/trusttunnel.go` | 2 | `TrustTunnelInboundOptions`: `ListenOptions`, `users`, `network`, `quic_congestion_control`, `InboundTLSOptionsContainer` (a file shared with 133) |
+| `protocol/trusttunnel/inbound.go` | 2 | The §3 validation (an empty `users` or an empty field in an entry, `icmp` in `network`, `tls.enabled: false` → `C.ErrTLSRequired`, an unknown congestion control); `Start(StartStateStart, scope)`: the TLS config, `tcp` → `ServeTCP` on a TCP listener, `udp` → `ServeQUIC` on a UDP listener (`udp` without `with_quic`: a start error if it is the only one, a warning if both); `Handler` → `RouteConnectionEx` with `onClose(err)` → `ServerConn.Fail(err)`, `RoutePacketConnectionEx`; `metadata`: `Inbound`, `InboundType`, `User`, `Source`, `Destination`, `OriginDestination` = the listener's address; `Close` through the scope |
+| `protocol/trusttunnel/inbound_quic.go` | 2 | Per SPEC R1 — a hook under `with_quic`. The core already gates HTTP/3 by its own `with_quic` and returns `ErrQUICNotIncluded`, so the file may not be needed; decided at stage 2 by how it is more convenient for the adapter to learn about H3 before opening the UDP listener |
+| `include/*`, `constant/proxy.go` | 2 | Shared with 133, already counted in SPEC 133 §5 |
+| `docs-lx/protocols-transports.md`, `.ru.md` | 3 | The inbound section next to the outbound: the §3 config, three limits for the operator (no `client_random` rules, no subscription, non-tunnel paths → 404), the route rule `ip_is_private` with `"action": "reject"` as a replacement for `allow_private_network_connections` |
+| `lx-test/trusttunnel/` | 3 | The official client (`stand.sh client-up`) through our inbound: H2, H3, `upstream_protocol: auto` against H2-only, the client's ICMP on; R4 with `sniff`; `curl https://host/` → 404 |
 
-- **Своя accept-петля вместо `http.Server` + `http2.ConfigureServer`.** `aTLS.NewListener` отдаёт
-  `*aTLS.LazyConn`, не `*tls.Conn`, поэтому `TLSNextProto` у `http.Server` не срабатывает никогда
-  (`naive` обходит это через `h2c`). Петля проверяет ALPN после рукопожатия и передаёт соединение
-  `http2.Server.ServeConn` — HTTP/1.1 не обслуживается по построению.
-- **API сервиса — `ServeTCP` / `ServeQUIC` / `Close`**, а не `Start(tcpListener, packetConn,
-  tlsConfig)` из SPEC R9: каждый транспорт блокируется в своём `Serve*`, как `http.Server.Serve`, и
-  адаптер запускает только нужные по `network`. Слушатели открывает и закрывает адаптер.
-- **Отложенный 200 и `Close`.** Если роутер закрыл conn, не прочитав ничего, клиент получает
-  502/300, а не 200 с пустым телом (умолчание HTTP-сервера при выходе хендлера без ответа).
-- **`Metadata.Source`** берётся из `RemoteAddr` запроса; `X-Forwarded-For` не учитывается — его
-  подставляет клиент.
+## Implementation decisions
 
-## Что не меняется
+- **Its own accept loop instead of `http.Server` + `http2.ConfigureServer`.** `aTLS.NewListener` gives
+  `*aTLS.LazyConn`, not `*tls.Conn`, so `TLSNextProto` of `http.Server` never fires
+  (`naive` works around this via `h2c`). The loop checks ALPN after the handshake and hands the connection
+  to `http2.Server.ServeConn` — HTTP/1.1 is not served by construction.
+- **The service API is `ServeTCP` / `ServeQUIC` / `Close`**, not `Start(tcpListener, packetConn,
+  tlsConfig)` from SPEC R9: each transport blocks in its own `Serve*`, like `http.Server.Serve`, and
+  the adapter starts only the needed ones by `network`. The listeners are opened and closed by the adapter.
+- **A deferred 200 and `Close`.** If the router closed the conn without reading anything, the client gets
+  502/300, not a 200 with an empty body (the HTTP server's default when a handler returns without a response).
+- **`Metadata.Source`** is taken from the request's `RemoteAddr`; `X-Forwarded-For` is not taken into account — it is
+  supplied by the client.
 
-- `include/quic.go`, `include/quic_stub.go`, `protocol/naive/*` — `naive` остаётся образцом.
-- `go.mod`, `go.sum`. `Makefile.lx` (`LX_TAGS`) — одна правка, общая с 133 (2026-10-16).
+## What does not change
 
-## Проверка
+- `include/quic.go`, `include/quic_stub.go`, `protocol/naive/*` — `naive` stays the model.
+- `go.mod`, `go.sum`. `Makefile.lx` (`LX_TAGS`) — one edit, shared with 133 (2026-10-16).
 
-- Этап 1 — общая с 133 (см. [PLAN 133](../133-TRUSTTUNNEL_OUTBOUND/PLAN.md) «Проверка»).
-- Этап 2: сборки без тега, с `with_trusttunnel` без `with_quic` (только H2), с обоими; AAR;
-  `go vet` под всеми наборами; `sing-box check` на конфиге §3 и на ошибках валидации.
-- Этап 3: §6 SPEC — официальный клиент и наш outbound через inbound, R4 на закрытом порту
-  (`X-Warning 300`) и при `sniff`, R7, idle 600 с, route rules на `inbound: tt-in`.
+## Verification
+
+- Stage 1 — shared with 133 (see [PLAN 133](../133-TRUSTTUNNEL_OUTBOUND/PLAN.md) "Verification").
+- Stage 2: builds without the tag, with `with_trusttunnel` without `with_quic` (H2 only), with both; the AAR;
+  `go vet` under all sets; `sing-box check` on the §3 config and on validation errors.
+- Stage 3: SPEC §6 — the official client and our outbound through the inbound, R4 on a closed port
+  (`X-Warning 300`) and with `sniff`, R7, idle 600 s, route rules on `inbound: tt-in`.

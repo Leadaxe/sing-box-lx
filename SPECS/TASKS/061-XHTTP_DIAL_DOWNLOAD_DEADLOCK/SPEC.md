@@ -1,101 +1,103 @@
 # SPEC: 061 — XHTTP_DIAL_DOWNLOAD_DEADLOCK
 
-**Фича:** [XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — баг в фиче 002, в клиентском дайле с самого её появления ([002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.md)) |
-| Статус | D (done) — корень воспроизведён на проводе и устранён, регрессионный тест зелёный; на устройстве не гонялось, в поле с `v1.14.0-lx.30` без жалоб, закрыта владельцем 2026-09-24 |
+| Type | B (bug) — a bug in feature 002, in the client dial since its introduction ([002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.md)) |
+| Status | D (done) — the root cause was reproduced on the wire and removed, the regression test is green; not run on a device, in the field since `v1.14.0-lx.30` without complaints, closed by the owner 2026-09-24 |
 
-Не ждать ответ на download-запрос внутри дайла. `packet-up` и `stream-up` должны отдавать соединение вызывающему сразу, иначе клиент и сервер ждут друг друга: сервер придерживает нисходящий поток до первого uplink-пакета, а мы придерживали первый uplink до нисходящего потока.
+Do not wait for the response to the download request inside the dial. `packet-up` and `stream-up` must hand the connection to the caller at once, otherwise the client and the server wait for each other: the server holds the downlink until the first uplink packet, and we held the first uplink until the downlink.
 
-Build-tag: `with_xhttp`. Scope: **client-only**.
+Build tag: `with_xhttp`. Scope: **client-only**.
 
 ---
 
-## 1. Проблема
+## 1. Problem
 
-Жалоба (2026-08-11): узел VLESS+XHTTP за CDN VK не поднимается на нашем ядре. Тот же конфиг на том же устройстве работает в NekoBox+ (тест 100 мс) и в v2rayN на десктопе.
+The complaint (2026-08-11): a VLESS+XHTTP node behind the VK CDN does not come up on our core. The same config on the same device works in NekoBox+ (100 ms test) and in v2rayN on the desktop.
 
-Наблюдаемое в LxBox: пинг узла `-1`, в логе ядра —
+Observed in LxBox: the node ping is `-1`, the core log says —
 
 ```
 open connection to … using outbound/vless[⚡ xhttp for CDN VK]:
 v2ray-xhttp: unexpected download status: 504 Gateway Timeout
 ```
 
-Путь трафика у пользователя: **CDN VK → nginx → Xray (3x-ui)**. Конфиг узла: `mode=packet-up`, `path=/upload/`, сессия в заголовке `X-Upload-Token`, seq в query `chunk_id`, паддинг `tokenish` в `queryInHeader`, `uplink_http_method=GET`, ALPN `h2,http/1.1`, uTLS `firefox`.
+The user's traffic path: **VK CDN → nginx → Xray (3x-ui)**. The node config: `mode=packet-up`, `path=/upload/`, the session in the `X-Upload-Token` header, seq in the `chunk_id` query, `tokenish` padding in `queryInHeader`, `uplink_http_method=GET`, ALPN `h2,http/1.1`, uTLS `firefox`.
 
-### 1.1 Корень: встречное ожидание в дайле
+### 1.1 Root cause: a mutual wait in the dial
 
-В `packet-up` сессия состоит из двух половин: download — GET, чей ответ и есть нисходящий поток; upload — отдельные запросы, по одному на запись.
+In `packet-up` a session consists of two halves: download — a GET whose response is the downlink; upload — separate requests, one per write.
 
-Xray не отвечает на download-GET сразу: пока в сессию не пришёл первый uplink-пакет, слать вниз нечего, и ответ удерживается открытым.
+Xray does not answer the download GET at once: until the first uplink packet arrives in the session there is nothing to send down, and the response is held open.
 
-Наш `dialPacketUp` делал зеркально противоположное — вызывал `RoundTrip` на download **синхронно** и проверял `StatusCode`, прежде чем вернуть `net.Conn` наверх:
+Our `dialPacketUp` did the exact opposite — it called `RoundTrip` for the download **synchronously** and checked `StatusCode` before returning the `net.Conn` upward:
 
 ```go
-downResp, err := c.transport.RoundTrip(downReq)   // ждём ответ...
+downResp, err := c.transport.RoundTrip(downReq)   // wait for the response...
 if downResp.StatusCode != http.StatusOK { … }
-return &packetConn{reader: downResp.Body, …}, nil // ...и только теперь можно писать
+return &packetConn{reader: downResp.Body, …}, nil // ...and only now can we write
 ```
 
-Первый uplink не мог уйти, пока не пришёл download-ответ; download-ответ не мог прийти, пока не ушёл первый uplink. Обе стороны стояли. `dialStreamUp` имел ту же форму и ту же болезнь.
+The first uplink could not leave until the download response arrived; the download response could not arrive until the first uplink left. Both sides stood still. `dialStreamUp` had the same shape and the same disease.
 
-### 1.2 Откуда `504`, а не зависание
+### 1.2 Where `504` comes from, rather than a hang
 
-Сам дедлок молчалив — он бы висел до таймаута. `504 Gateway Timeout` дорисовывал обратный прокси перед Xray: зависший запрос упирался в его upstream-таймаут. Поэтому симптом выглядел как отказ сервера, хотя сервер был исправен.
+The deadlock itself is silent — it would hang until a timeout. `504 Gateway Timeout` was added by the reverse proxy in front of Xray: the stuck request ran into its upstream timeout. So the symptom looked like a server refusal, although the server was fine.
 
-Следствие для диагностики: **на прямом соединении с Xray, без прокси, баг проявляется иначе** — не `504`, а зависание до таймаута URLTest. Это объясняет, почему класс жалоб привязался именно к конфигурациям за CDN/nginx.
+A consequence for diagnostics: **on a direct connection to Xray, without a proxy, the bug shows up differently** — not `504` but a hang until the URLTest timeout. This explains why the class of complaints got tied to configurations behind a CDN/nginx.
 
-### 1.3 Почему у эталонного клиента работает
+### 1.3 Why the reference client works
 
-`sing-box-extended` (ядро NekoBox+) возвращает управление из `OpenStream` сразу после установки соединения — по `httptrace.GotConn`, — а HTTP-ответ разбирает асинхронно в горутине; читатель блокируется на `WaitReadCloser` до появления тела. Первый uplink уходит немедленно, сервер разблокируется, нисходящий поток открывается.
+`sing-box-extended` (the NekoBox+ core) returns control from `OpenStream` right after the connection is established — by `httptrace.GotConn` — and parses the HTTP response asynchronously in a goroutine; the reader blocks on `WaitReadCloser` until the body appears. The first uplink leaves immediately, the server unblocks, the downlink opens.
 
-Разошлась только последовательность дайла. Сверка конфигурации транспорта нашего ядра (`/config/running` через Debug API LxBox) с бинарным профилем узла в NekoBox+ дала совпадение всех полей: путь, режим, размещения сессии и seq, параметры паддинга, метод uplink, диапазоны, ALPN, отпечаток.
+Only the dial sequence differed. A comparison of our core's transport configuration (`/config/running` through the LxBox Debug API) with the binary profile of the node in NekoBox+ matched in all fields: path, mode, session and seq placement, padding parameters, uplink method, ranges, ALPN, fingerprint.
 
-### 1.4 Что причиной **не** является
+### 1.4 What is **not** the cause
 
-Проверено и отброшено по ходу разбора — зафиксировано, чтобы версии не возвращались:
+Checked and rejected during the analysis — recorded so that the hypotheses do not return:
 
-- **ALPN.** Сервер согласует `h2` при оффере `h2,http/1.1`. Наш транспорт всегда HTTP/2, и здесь это совпало с реальностью. (Отдельный риск сохраняется — см. §5.)
-- **uTLS-отпечаток `firefox`.** Проходит. Ранние RST на пробах были rate-limit'ом CDN на IP тестовой машины: после паузы тот же отпечаток соединяется, а без паузы отбиваются и `chrome`, и остальные.
-- **`xmux`.** В форке не реализован и в конфиг ядра не попадает, но на дайл не влияет: у эталонного клиента мультиплексор живёт **над** транспортом. Совместимость с `xmux` — отдельная задача [059](../059-XHTTP_XMUX/SPEC.md).
-- **Конфигурация nginx у пользователя.** Ручные пробы `/upload/` дают `405` на POST и `400` на GET, но это нормальная реакция на запрос, не похожий на настоящую xhttp-сессию, а не признак неработающего `proxy_pass`.
+- **ALPN.** The server negotiates `h2` when `h2,http/1.1` is offered. Our transport is always HTTP/2, and here this matched reality. (A separate risk remains — see §5.)
+- **The uTLS `firefox` fingerprint.** It passes. The early RSTs on the probes were a CDN rate limit on the IP of the test machine: after a pause the same fingerprint connects, and without a pause `chrome` and the others are rejected too.
+- **`xmux`.** It is not implemented in the fork and does not reach the core config, but it does not affect the dial: in the reference client the multiplexer lives **above** the transport. Compatibility with `xmux` is a separate task [059](../059-XHTTP_XMUX/SPEC.md).
+- **The user's nginx configuration.** Manual probes of `/upload/` give `405` on POST and `400` on GET, but this is a normal reaction to a request that does not look like a real xhttp session, not a sign of a non-working `proxy_pass`.
 
 ---
 
-## 2. Доказательство
+## 2. Evidence
 
-Стенд: h2c-сервер, воспроизводящий контракт Xray — ответ на download удерживается до первого uplink того же сеанса; в роли upstream-таймаута прокси — `504` по истечении ожидания.
+The stand: an h2c server that reproduces the Xray contract — the response to the download is held until the first uplink of the same session; the role of the proxy's upstream timeout is played by `504` after the wait expires.
 
-| Режим | До фикса | После фикса |
+| Mode | Before the fix | After the fix |
 |---|---|---|
-| `packet-up` | дайл не возвращается, затем `504` | conn отдан сразу; после первой записи приходит нисходящий поток |
-| `stream-up` | то же | то же |
+| `packet-up` | the dial does not return, then `504` | conn is handed over at once; after the first write the downlink arrives |
+| `stream-up` | same | same |
 
-Красно-зелёный переход воспроизводим: `transport/v2rayxhttp/dial_deadlock_test.go`, оба режима, с `-race`.
+The red/green transition is reproducible: `transport/v2rayxhttp/dial_deadlock_test.go`, both modes, with `-race`.
 
-Полевое подтверждение до фикса: на устройстве пользователя узел даёт `-1` и `504` в логе ядра, тогда как NekoBox+ на том же конфиге и в той же сети — 100 мс.
+Field confirmation before the fix: on the user's device the node gives `-1` and `504` in the core log, while NekoBox+ on the same config and in the same network gives 100 ms.
 
 ---
 
-## 3. Требования
+## 3. Requirements
 
-- Дайл `packet-up` и `stream-up` возвращает `net.Conn` **не дожидаясь** ответа на download-запрос; `RoundTrip` выполняется в горутине.
-- Reader соединения связывается поздно: до его появления `Read` ждёт, а не обращается к `nil`. Ошибка download доставляется тому же `Read` вместо тела.
-- `Close` до появления ответа не трогает несвязанное тело и не роняет клиент; повторный `Close` не закрывает тело дважды.
-- Read-дедлайн в `packetConn` — рабочий (прежде `os.ErrInvalid`): при несвязанном reader закрывать нечего, и только дедлайн способен освободить залипший `Read`.
-- `stream-one` не затрагивается: там тело запроса и так стримится, а ответ уже разбирался асинхронно.
+- The `packet-up` and `stream-up` dial returns a `net.Conn` **without waiting** for the response to the download request; `RoundTrip` runs in a goroutine.
+- The connection's reader is bound late: until it appears, `Read` waits instead of touching `nil`. The download error is delivered to the same `Read` instead of the body.
+- `Close` before the response appears does not touch the unbound body and does not drop the client; a repeated `Close` does not close the body twice.
+- The read deadline in `packetConn` works (before, it was `os.ErrInvalid`): with an unbound reader there is nothing to close, and only a deadline can release a stuck `Read`.
+- `stream-one` is not affected: there the request body is streamed anyway, and the response was already parsed asynchronously.
 
-## 4. Критерии приёмки
+## 4. Acceptance criteria
 
-- Регрессионный тест против сервера, удерживающего download до первого uplink: дайл завершается, запись проходит, нисходящий поток приходит — в обоих режимах.
-- Тесты пакета зелёные с `-race`.
-- **Полевая проверка (открыта):** узел за CDN VK в LxBox с новым AAR — туннель, URL-тест, реальный трафик.
+- A regression test against a server that holds the download until the first uplink: the dial completes, the write goes through, the downlink arrives — in both modes.
+- The package tests are green with `-race`.
+- **Field check (open):** a node behind the VK CDN in LxBox with a new AAR — tunnel, URL test, real traffic.
 
-## 5. Границы
+## 5. Boundaries
 
-- Только клиент; серверная сторона XHTTP в форке не реализуется.
-- `xmux` не реализуется здесь — задача [059](../059-XHTTP_XMUX/SPEC.md).
-- **Известное ограничение, вне этой задачи:** транспорт всегда `http2.Transport`, тогда как ALPN уходит на провод из конфига. Если сервер выберет `http/1.1`, дозвона не будет. На этом узле не проявляется — сервер отвечает `h2`.
+- Client only; the server side of XHTTP is not implemented in the fork.
+- `xmux` is not implemented here — task [059](../059-XHTTP_XMUX/SPEC.md).
+- **A known limitation, outside this task:** the transport is always `http2.Transport`, while ALPN goes on the wire from the config. If the server picks `http/1.1`, there will be no dial. It does not show up on this node — the server answers `h2`.

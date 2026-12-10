@@ -1,82 +1,84 @@
 # PLAN: 104 — XHTTP_HTTP_VERSION_PARITY
 
-Контракт — [SPEC.md](SPEC.md). Порядок работ задан владельцем: **спека → доки → вся реализация → тесты и стенд**. Тесты с реализацией не перемежаются.
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-## Этап 1. Спека
+The contract is [SPEC.md](SPEC.md). The order of work was set by the owner: **spec → docs → the whole implementation → tests and stand**. Tests are not interleaved with the implementation.
 
-`SPEC.md`, этот план, `TASKS.md`; строка 104 в таблице «Задачи фичи» FEATURE 002.
+## Stage 1. Spec
 
-## Этап 2. Доки (до кода)
+`SPEC.md`, this plan, `TASKS.md`; row 104 in the "Tasks of the feature" table of FEATURE 002.
 
-| Файл | Что меняется |
+## Stage 2. Docs (before code)
+
+| File | What changes |
 |------|--------------|
-| `SPECS/FEATURES/002-XHTTP/FEATURE.md` | Новый подраздел «Версия HTTP» в «Контролируемых параметрах»: таблица §5.1 SPEC (входы — `tls.alpn`, REALITY, наличие TLS; новых ключей нет). В «Режимах»: `auto` на HTTP/1.1 и HTTP/3 → `packet-up`. В «Сборке»: HTTP/3 требует `with_quic`, без него конфиг с `alpn: ["h3"]` отвергается. В «Правилах и гарантиях»: отпечаток uTLS на HTTP/3 не применяется (предупреждение), REALITY всегда HTTP/2, без TLS — HTTP/1.1 (было h2c), HTTP/3 ходит по UDP через тот же detour. В «Границах»: `downloadSettings`, `quicParams`, ECH на HTTP/3. `h_keep_alive_period` в таблице `xmux`: действует на HTTP/2 и HTTP/3, дефолты по версиям |
-| `docs-lx/protocols-transports.md`, `.ru.md` | §1: новый подраздел «HTTP version» с той же таблицей и предупреждениями; строка в «Troubleshooting» (узел с `alpn: ["h3"]` не поднимается → detour без UDP / UDP режется по пути); пример VLESS + XHTTP + TLS `alpn: ["h3"]`; `h_keep_alive_period` в §1.7 |
-| `SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/URL_PARSING.md` | §6: пункт «HTTP/3» переписывается — `alpn=h3` маппится как есть и работает (сборка с `with_quic`); `alpn=http/1.1` даёт HTTP/1.1 |
-| `SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/PARAM_MAP.md` | строка `alpn` (из `tlsSettings`/`extra`) → `tls.alpn`, с правилом выбора версии и ссылкой на SPEC 104 |
-| `SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/IMPLEMENTATION_REPORT.md` | «Остаточные пробелы» п. 2 → ссылка «закрыто SPEC 104» |
+| `SPECS/FEATURES/002-XHTTP/FEATURE.md` | A new subsection "HTTP version" in "Controlled parameters": the table of SPEC §5.1 (inputs — `tls.alpn`, REALITY, presence of TLS; no new keys). In "Modes": `auto` on HTTP/1.1 and HTTP/3 → `packet-up`. In "Build": HTTP/3 needs `with_quic`, without it a config with `alpn: ["h3"]` is rejected. In "Rules and guarantees": the uTLS fingerprint is not applied on HTTP/3 (a warning), REALITY is always HTTP/2, without TLS — HTTP/1.1 (was h2c), HTTP/3 goes over UDP through the same detour. In "Boundaries": `downloadSettings`, `quicParams`, ECH on HTTP/3. `h_keep_alive_period` in the `xmux` table: applies to HTTP/2 and HTTP/3, defaults by version |
+| `docs-lx/protocols-transports.md`, `.ru.md` | §1: a new subsection "HTTP version" with the same table and warnings; a row in "Troubleshooting" (a node with `alpn: ["h3"]` does not come up → the detour has no UDP / UDP is cut on the path); an example of VLESS + XHTTP + TLS `alpn: ["h3"]`; `h_keep_alive_period` in §1.7 |
+| `SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/URL_PARSING.md` | §6: the "HTTP/3" item is rewritten — `alpn=h3` is mapped as is and works (build with `with_quic`); `alpn=http/1.1` gives HTTP/1.1 |
+| `SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/PARAM_MAP.md` | the `alpn` row (from `tlsSettings`/`extra`) → `tls.alpn`, with the version selection rule and a link to SPEC 104 |
+| `SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/IMPLEMENTATION_REPORT.md` | "Remaining gaps" item 2 → a link "closed by SPEC 104" |
 
-## Этап 3. Реализация
+## Stage 3. Implementation
 
-### Файлы
+### Files
 
-| Файл | Тег | Содержимое |
-|------|-----|-----------|
-| `transport/v2rayxhttp/http_version.go` | — | `httpVersion` (`1.1`/`2`/`3`); `decideHTTPVersion(tlsConfig tls.Config, reality bool) httpVersion` по §3.1 SPEC (REALITY — существующий `tlsConfigIsReality`); проверка ALPN REALITY-узла (§4 п. 11) |
-| `transport/v2rayxhttp/client.go` | — | в `NewClient`: выбор версии; ветки `newTransport` для 1.1/2/3 вместо единственной h2-ветки; при REALITY/HTTP/2 — прежняя логика `SetNextProtos(h2)` при пустом ALPN; debug-строка версии; предупреждения §6 SPEC. Схема `http`/`https` в URL — как сейчас (HTTP/3 всегда `https`) |
-| `transport/v2rayxhttp/http1.go` | — | `http1XmuxConn`: `*http.Transport` (`ForceAttemptHTTP2: false`, `TLSNextProto` пустая карта, `IdleConnTimeout` 300 с; `DialContext` → `N.Dialer` TCP без TLS, `DialTLSContext` → `tls.NewDialer`); `Close()` → `CloseIdleConnections` + флаг; `IsClosed()` — флаг |
-| `transport/v2rayxhttp/conn.go` | — | `request.Close = true` на download-GET и запросах с потоковым телом, когда транспорт HTTP/1.1 (признак — поле в `Client`); замена шести вызовов `badh2.HideStreamError` на пакетную `hideTransportError` (сначала `badh2`, затем HTTP/3-хук) |
-| `transport/v2rayxhttp/http3.go` | `with_xhttp && with_quic` | `http3XmuxConn` (`*http3.Transport`, последний `*quic.Conn` под `atomic.Pointer`; `IsClosed()` = закрыт нами или `Context().Done()`); `newHTTP3Transport(ctx, dialer, serverAddr, tlsConfig, keepAlive, logger) (func() xmuxConn, error)`: std-конфиг через помощник `common/tls` (§4 п. 4), подгонка под `ChromeParrot` (§4 п. 5), `quic.Config` по §4 п. 7–8, `Dial` = `dialer.DialContext(ctx, "udp", serverAddr)` + `quic.DialEarlyConn` + закрытие UDP по `Context()`; ошибка UDP-dial оборачивается `HTTP/3 needs UDP to the server`; ECH → ошибка dial; `hideQUICError(err)` по §7 SPEC |
-| `transport/v2rayxhttp/http3_stub.go` | `!with_xhttp \|\| !with_quic` | `newHTTP3Transport` → ошибка `requires the with_quic build tag`; `hideQUICError` = identity |
-| `common/tls/utls_client_std_lx.go` | `with_utls` | `func (c *UTLSClientConfig) lxSTDConfig() (*STDConfig, error)` — перенос полей `*utls.Config` → `*tls.Config` (список в §4 п. 4 SPEC), `disable_sni` → `VerifyConnection` через `verifyConnection` |
-| `common/tls/std_config_quic_lx.go` | — | `func STDConfigForQUIC(config Config) (std *STDConfig, fromUTLS bool, err error)`: `STDConfig()`; при ошибке — снять `*KTLSClientConfig`, `*ECHClientConfig` → ошибка `ECH is not supported over HTTP/3`, тип с `lxSTDConfig()` → конвертация и `fromUTLS = true`; иначе исходная ошибка. Вход клонируется, исходный конфиг не меняется |
+| File | Tag | Contents |
+|------|-----|----------|
+| `transport/v2rayxhttp/http_version.go` | — | `httpVersion` (`1.1`/`2`/`3`); `decideHTTPVersion(tlsConfig tls.Config, reality bool) httpVersion` per SPEC §3.1 (REALITY — the existing `tlsConfigIsReality`); the ALPN check of a REALITY node (§4 item 11) |
+| `transport/v2rayxhttp/client.go` | — | in `NewClient`: version selection; `newTransport` branches for 1.1/2/3 instead of the single h2 branch; for REALITY/HTTP/2 — the old `SetNextProtos(h2)` logic when ALPN is empty; a debug line with the version; the warnings of SPEC §6. The `http`/`https` scheme in the URL — as now (HTTP/3 is always `https`) |
+| `transport/v2rayxhttp/http1.go` | — | `http1XmuxConn`: `*http.Transport` (`ForceAttemptHTTP2: false`, empty `TLSNextProto` map, `IdleConnTimeout` 300 s; `DialContext` → `N.Dialer` TCP without TLS, `DialTLSContext` → `tls.NewDialer`); `Close()` → `CloseIdleConnections` + a flag; `IsClosed()` — the flag |
+| `transport/v2rayxhttp/conn.go` | — | `request.Close = true` on the download GET and on requests with a streaming body, when the transport is HTTP/1.1 (the marker is a field in `Client`); replacing six calls of `badh2.HideStreamError` with the package-level `hideTransportError` (`badh2` first, then the HTTP/3 hook) |
+| `transport/v2rayxhttp/http3.go` | `with_xhttp && with_quic` | `http3XmuxConn` (`*http3.Transport`, the last `*quic.Conn` under `atomic.Pointer`; `IsClosed()` = closed by us or `Context().Done()`); `newHTTP3Transport(ctx, dialer, serverAddr, tlsConfig, keepAlive, logger) (func() xmuxConn, error)`: the std config through a `common/tls` helper (§4 item 4), fitting to `ChromeParrot` (§4 item 5), `quic.Config` per §4 items 7–8, `Dial` = `dialer.DialContext(ctx, "udp", serverAddr)` + `quic.DialEarlyConn` + closing UDP by `Context()`; a UDP dial error is wrapped with `HTTP/3 needs UDP to the server`; ECH → a dial error; `hideQUICError(err)` per SPEC §7 |
+| `transport/v2rayxhttp/http3_stub.go` | `!with_xhttp \|\| !with_quic` | `newHTTP3Transport` → the error `requires the with_quic build tag`; `hideQUICError` = identity |
+| `common/tls/utls_client_std_lx.go` | `with_utls` | `func (c *UTLSClientConfig) lxSTDConfig() (*STDConfig, error)` — carrying the fields `*utls.Config` → `*tls.Config` (the list is in SPEC §4 item 4), `disable_sni` → `VerifyConnection` through `verifyConnection` |
+| `common/tls/std_config_quic_lx.go` | — | `func STDConfigForQUIC(config Config) (std *STDConfig, fromUTLS bool, err error)`: `STDConfig()`; on error — unwrap `*KTLSClientConfig`, `*ECHClientConfig` → the error `ECH is not supported over HTTP/3`, a type with `lxSTDConfig()` → conversion and `fromUTLS = true`; otherwise the original error. The input is cloned, the source config does not change |
 
-### Порядок внутри этапа
+### Order inside the stage
 
-1. `common/tls`: два lx-файла (новые файлы в апстримном пакете, апстримные файлы не трогаются).
+1. `common/tls`: two lx files (new files in the upstream package, upstream files are not touched).
 2. `http_version.go`, `http1.go`, `http3.go` + `http3_stub.go`.
-3. `client.go` — проводка версий, предупреждения; `conn.go` — `request.Close` для HTTP/1.1 и `hideTransportError`.
-4. Сборка пакета: `go build -tags with_xhttp,with_quic,with_utls ./transport/v2rayxhttp/ ./common/tls/` и без тегов `go build ./transport/v2rayxhttp/` (заглушка компилируется).
+3. `client.go` — wiring the versions, warnings; `conn.go` — `request.Close` for HTTP/1.1 and `hideTransportError`.
+4. Building the package: `go build -tags with_xhttp,with_quic,with_utls ./transport/v2rayxhttp/ ./common/tls/` and without tags `go build ./transport/v2rayxhttp/` (the stub compiles).
 
-### Места, требующие внимания
+### Places that need attention
 
-- **Один `http3.Transport` на ресурс пула.** `http3.Transport` держит по одному клиенту на хост; хост в URL всегда `serverAddr`, поэтому ресурс = одно QUIC-соединение, как `http2.Transport` = одно TCP-соединение. После смерти соединения `http3.Transport` сам передиалит на следующем запросе; `IsClosed()` по `Context()` выводит такой ресурс из пула раньше.
-- **Контекст dial.** `http3.Transport.getClient` передаёт в `Dial` контекст первого запроса — у нас это conn-scoped контекст (SPEC 072/077) без дедлайна. Рукопожатие ограничено `HandshakeIdleTimeout` quic-go; отмена conn'а, открывшего соединение, прерывает только рукопожатие, готовое QUIC-соединение от неё не зависит (`context.WithoutCancel` в quic-go).
-- **HTTP/1.1 без правки `conn.go`-логики.** Все режимы уже работают через `http.RoundTripper`; отличие одно — `request.Close` на долгих запросах.
-- **Предупреждения один раз** — в `NewClient`, логгер `xhttp` из `log.Factory` контекста (как события `xmux`).
+- **One `http3.Transport` per pool resource.** `http3.Transport` keeps one client per host; the host in the URL is always `serverAddr`, so a resource = one QUIC connection, just as `http2.Transport` = one TCP connection. After the connection dies, `http3.Transport` re-dials on the next request by itself; `IsClosed()` by `Context()` takes such a resource out of the pool earlier.
+- **Dial context.** `http3.Transport.getClient` passes the context of the first request into `Dial` — for us that is the conn-scoped context (SPEC 072/077) without a deadline. The handshake is bounded by quic-go's `HandshakeIdleTimeout`; cancelling the conn that opened the connection interrupts only the handshake, a ready QUIC connection does not depend on it (`context.WithoutCancel` in quic-go).
+- **HTTP/1.1 without changing the `conn.go` logic.** All modes already work through `http.RoundTripper`; there is one difference — `request.Close` on long requests.
+- **Warnings once** — in `NewClient`, the `xhttp` logger from the context's `log.Factory` (like the `xmux` events).
 
-## Зона касания upstream
+## Upstream touch zone
 
-Апстримные файлы не правятся. Новые lx-файлы в апстримном пакете `common/tls` (`utls_client_std_lx.go`, `std_config_quic_lx.go`) зависят от неэкспортируемых полей `UTLSClientConfig` и функции `verifyConnection` — при их изменении на мерже конфликт проявится ошибкой компиляции, а новое поле проверки сертификата — только тестом §11 п. 2 SPEC (см. SPEC §9). `go.mod` не меняется: `github.com/sagernet/quic-go` и `http3` уже прямые зависимости.
+Upstream files are not edited. The new lx files in the upstream package `common/tls` (`utls_client_std_lx.go`, `std_config_quic_lx.go`) depend on unexported fields of `UTLSClientConfig` and on the function `verifyConnection` — if they change, on merge the conflict shows as a compile error, and a new certificate-check field shows only through the test of §11 item 2 of the SPEC (see SPEC §9). `go.mod` does not change: `github.com/sagernet/quic-go` and `http3` are already direct dependencies.
 
-## Этап 4. Тесты и стенд
+## Stage 4. Tests and stand
 
-Только тесты пакета `transport/v2rayxhttp` и один живой стенд. Полные прогоны, матрицы тегов и линтеры не запускаются.
+Only the tests of the `transport/v2rayxhttp` package and one live stand. Full runs, tag matrices and linters are not run.
 
-### Юнит-тесты (в `transport/v2rayxhttp/`)
+### Unit tests (in `transport/v2rayxhttp/`)
 
-| Файл | Тег | Проверяет (SPEC §11) |
-|------|-----|----------------------|
-| `http_version_test.go` | — | п. 1: таблица §5.1 |
-| `http1_test.go` | — | п. 5: `httptest` HTTP/1.1, `Connection: close` на GET/stream, keep-alive на upload-POST |
-| `http3_test.go` | `with_xhttp && with_quic` | п. 3: `IsClosed()`, `KeepAlivePeriod`; п. 4: классификация и сокрытие ошибок quic-go/http3 |
-| `std_config_quic_test.go` | `with_xhttp && with_quic && with_utls` | п. 2: конвертация uTLS → std (конфиг собирается `tls.NewClient` с `utls`), проверка сертификата своим/чужим ключом, `disable_sni`, ECH |
+| File | Tag | Checks (SPEC §11) |
+|------|-----|-------------------|
+| `http_version_test.go` | — | item 1: the table of §5.1 |
+| `http1_test.go` | — | item 5: `httptest` HTTP/1.1, `Connection: close` on GET/stream, keep-alive on the upload POST |
+| `http3_test.go` | `with_xhttp && with_quic` | item 3: `IsClosed()`, `KeepAlivePeriod`; item 4: classifying and hiding quic-go/http3 errors |
+| `std_config_quic_test.go` | `with_xhttp && with_quic && with_utls` | item 2: the uTLS → std conversion (the config is built by `tls.NewClient` with `utls`), certificate check with our own/a foreign key, `disable_sni`, ECH |
 
-Команда:
+Command:
 
 ```sh
 go test -tags with_xhttp,with_quic,with_utls -ldflags "-checklinkname=0" ./transport/v2rayxhttp/
 ```
 
-### Живой стенд (SPEC §11 п. 7)
+### Live stand (SPEC §11 item 7)
 
-Каталог `lx-test/xhttp_h3/` (не собирается `go test`, как соседние стенды): конфиг Xray (VLESS-inbound `xhttp`, `security: tls`, `alpn: ["h3"]`, самоподписанный сертификат, `127.0.0.1:<порт>` UDP), конфиг ядра — конфиг репортёра #25 с адресом loopback, `utls.fingerprint: "chrome"`, `certificate_public_key_sha256` от стендового сертификата, `mixed`-inbound. Сертификат и хеш ключа генерируются скриптом стенда. Бинарь ядра — `make -f Makefile.lx lx-build`; Xray — релизный бинарь. Прогон: по одному на `packet-up`, `stream-up`, `stream-one` — `curl` через `mixed` к HTTP-серверу на loopback, в логе ядра `HTTP version 3`, у Xray — соединение по QUIC.
+The directory `lx-test/xhttp_h3/` (not built by `go test`, like the neighboring stands): an Xray config (VLESS inbound `xhttp`, `security: tls`, `alpn: ["h3"]`, a self-signed certificate, `127.0.0.1:<port>` UDP), a core config — the config of reporter #25 with a loopback address, `utls.fingerprint: "chrome"`, `certificate_public_key_sha256` of the stand certificate, a `mixed` inbound. The certificate and the key hash are generated by the stand script. The core binary is `make -f Makefile.lx lx-build`; Xray is a release binary. The run: one each for `packet-up`, `stream-up`, `stream-one` — `curl` through `mixed` to an HTTP server on loopback, the core log shows `HTTP version 3`, Xray shows a QUIC connection.
 
-Прогон на Android через LxBox — за владельцем, вне приёмки.
+A run on Android through LxBox is the owner's, outside acceptance.
 
-## Риски
+## Risks
 
-- **`ChromeParrot` и проверка сертификата.** quic-go конвертирует std-конфиг в uTLS сам (`utlsConfigFromStd`) и отвергает непереносимые поля. Всё, что проверяет сертификат, должно быть в `VerifyPeerCertificate`/`RootCAs`/`InsecureSkipVerify`; `disable_sni` (`VerifyConnection`) идёт без `ChromeParrot`.
-- **Без TLS — HTTP/1.1 вместо h2c** (SPEC §10 п. 4): провод меняется, сервер Xray принимает обе формы; h2c-ветка в `client.go` удаляется.
-- **`http3.Transport` повторяет запрос** один раз при `errConnUnusable`/`H3_REQUEST_REJECTED` (`doRoundTripOpt`); тела-пайпы без `GetBody` повтор не проходят и возвращают ошибку — поведение как у h2 для потоковых тел.
-- **Лимит сокетов.** `max_concurrency: 1` (дефолт `xmux`) на HTTP/3 = отдельный UDP-сокет и QUIC-соединение на поток, как у Xray; на HTTP/1.1 — TCP-соединение на запрос, тоже как у Xray.
+- **`ChromeParrot` and the certificate check.** quic-go converts the std config to uTLS itself (`utlsConfigFromStd`) and rejects fields that do not carry over. Everything that checks the certificate must be in `VerifyPeerCertificate`/`RootCAs`/`InsecureSkipVerify`; `disable_sni` (`VerifyConnection`) goes without `ChromeParrot`.
+- **Without TLS — HTTP/1.1 instead of h2c** (SPEC §10 item 4): the wire format changes, the Xray server accepts both forms; the h2c branch in `client.go` is removed.
+- **`http3.Transport` retries a request** once on `errConnUnusable`/`H3_REQUEST_REJECTED` (`doRoundTripOpt`); pipe bodies without `GetBody` do not pass a retry and return an error — the behavior is like h2 for streaming bodies.
+- **Socket limit.** `max_concurrency: 1` (the `xmux` default) on HTTP/3 = a separate UDP socket and QUIC connection per stream, as in Xray; on HTTP/1.1 — a TCP connection per request, also as in Xray.

@@ -1,80 +1,82 @@
 # SPEC: 065 — LXD_OBSERVABILITY_PLANE
 
-**Фича:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — третья полезная нагрузка admin-плоскости: диагностика самого демона (лог, метрики, профили) |
-| Статус | C (complete) — в дереве, юниты зелёные (`go test -tags with_lxd ./lxd/ ./daemon/`), бинарник `make -f Makefile.lx lx-build` собран, живой прогон на macOS проведён: все девять маршрутов, `go tool pprof` открывает и heap, и CPU-профиль с символизацией |
-| Ветка | `lx` |
+| Type | F (feature) — the third payload of the admin plane: diagnostics of the daemon itself (log, metrics, profiles) |
+| Status | C (complete) — in the tree, unit tests green (`go test -tags with_lxd ./lxd/ ./daemon/`), the binary built with `make -f Makefile.lx lx-build`, live run on macOS done: all nine routes, `go tool pprof` opens both the heap and the CPU profile with symbolization |
+| Branch | `lx` |
 | Base | `0fca919b5` |
-| Связанные | [SPEC 056](../056-LXD_APPLY_ROLLBACK/SPEC.md) (admin-плоскость), [SPEC 057](../057-LXD_MTLS_SERVICE/SPEC.md) (mTLS-пин), [SPEC 063](../063-LXD_RESOURCE_STORE/SPEC.md) (паттерн регистрации маршрутов), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) |
+| Related | [SPEC 056](../056-LXD_APPLY_ROLLBACK/SPEC.md) (admin plane), [SPEC 057](../057-LXD_MTLS_SERVICE/SPEC.md) (mTLS pin), [SPEC 063](../063-LXD_RESOURCE_STORE/SPEC.md) (route registration pattern), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) |
 
-**Touches:** пакет `lxd/` — новые файлы `debugplane.go` (метрики + pprof),
-`logtail.go` (хвост лога) + маршруты в [lxd/admin.go](../../../lxd/admin.go).
-Читает `logRotator.path` из [lxd/logrotate.go](../../../lxd/logrotate.go) и
-`trafficManager`/`startedAt` через `controller.service`. Апстримные файлы —
-не трогаются.
+**Touches:** the `lxd/` package — new files `debugplane.go` (metrics + pprof),
+`logtail.go` (log tail) + routes in [lxd/admin.go](../../../lxd/admin.go).
+Reads `logRotator.path` from [lxd/logrotate.go](../../../lxd/logrotate.go) and
+`trafficManager`/`startedAt` through `controller.service`. Upstream files are
+not touched.
 
 ## Why
 
-Демон существует ради того, чтобы управление жило, когда data-plane лежит. Но
-сегодня, когда лежит **сам демон** (течёт память, встал в дедлок, ест CPU),
-диагностировать его снаружи нечем.
+The daemon exists so that management stays alive when the data plane is down. But
+today, when **the daemon itself** is down (leaking memory, stuck in a deadlock, eating CPU),
+there is nothing to diagnose it with from outside.
 
-**Лог демона недостижим по сети.** `SubscribeLog` по gRPC отдаёт логи **ядра** —
-то, что прошло через `PlatformLogWriter` инстанса
-([daemon/instance.go:128](../../../daemon/instance.go)). А `log.Info("lxd: …")`,
-ошибки бутстрапа и паники идут в глобальный логгер, то есть в `lxd.log` через
-dup2 stdout/stderr. По сети их не достать: `GET /admin/info` отдаёт лишь
-`log_path` ([lxd/admin.go:320](../../../lxd/admin.go)) — путь к файлу на
-удалённом хосте, для лаунчера бесполезный. Именно в худшем сценарии — ядра нет,
-`SubscribeLog` пуст, причина в `lxd.log` — канала нет.
+**The daemon log is unreachable over the network.** `SubscribeLog` over gRPC returns the logs of **the core** —
+what passed through the instance's `PlatformLogWriter`
+([daemon/instance.go:128](../../../daemon/instance.go)). But `log.Info("lxd: …")`,
+bootstrap errors and panics go to the global logger, that is, into `lxd.log` through
+dup2 of stdout/stderr. They cannot be fetched over the network: `GET /admin/info` returns only
+`log_path` ([lxd/admin.go:320](../../../lxd/admin.go)) — a path to a file on the
+remote host, useless for the launcher. In the worst scenario — no core,
+`SubscribeLog` empty, the cause in `lxd.log` — there is no channel.
 
-**Профилировать можно только через дыру.** Единственный путь сегодня — вписать
-`experimental.debug.listen` в конфиг ядра и поднять **второй порт без всякой
-аутентификации** ([debug_http.go](../../../debug_http.go)). На сервере, смотрящем
-в сеть, это неприемлемо.
+**Profiling is possible only through a hole.** The only way today is to write
+`experimental.debug.listen` into the core config and raise a **second port with no authentication
+at all** ([debug_http.go](../../../debug_http.go)). On a server facing the
+network this is unacceptable.
 
-**Трафик и соединения не видны без gRPC.** Числа есть в `readStatus()`
-([daemon/started_service.go:473](../../../daemon/started_service.go)), но только
-через gRPC-стрим. Клиенту, которому нужен разовый снимок, приходится
-подписываться на поток.
+**Traffic and connections are not visible without gRPC.** The numbers exist in `readStatus()`
+([daemon/started_service.go:473](../../../daemon/started_service.go)), but only
+through a gRPC stream. A client that needs a one-off snapshot has to
+subscribe to the stream.
 
 ## Design
 
-Всё живёт на **существующем mTLS-порту**, в основном `mux`
-([lxd/admin.go:27](../../../lxd/admin.go)) — рядом с `/admin/resources`, под тем
-же пином клиентского сертификата. Отдельного debug-listener'а нет по построению:
-ручки нужны именно **удалённо** (лаунчер снимает профиль с сервера), а второй
-незащищённый порт — ровно та дыра, которую фича закрывает.
+Everything lives on the **existing mTLS port**, in the main `mux`
+([lxd/admin.go:27](../../../lxd/admin.go)) — next to `/admin/resources`, under the
+same client certificate pin. There is no separate debug listener by construction:
+the knobs are needed precisely **remotely** (the launcher takes a profile from the server),
+and a second unprotected port is exactly the hole this feature closes.
 
-Клиентский сертификат = полный доступ к профилям. Осознанный размен: тот же серт
-уже позволяет `POST /admin/apply` с произвольным конфигом, то есть исполнять код
-в контексте демона. Профиль — строго меньшая привилегия.
+Client certificate = full access to profiles. A deliberate trade-off: the same cert
+already allows `POST /admin/apply` with an arbitrary config, that is, running code
+in the daemon's context. A profile is strictly a smaller privilege.
 
-Все ручки профилируют **процесс демона целиком**. Разделить «память ядра» и
-«память демона» они не могут — ядро живёт внутри того же процесса, у Go нет
-per-subsystem учёта.
+All knobs profile **the whole daemon process**. They cannot separate "core memory" from
+"daemon memory" — the core lives inside the same process, and Go has no
+per-subsystem accounting.
 
-### Эндпоинты
+### Endpoints
 
-| Эндпоинт | Семантика |
+| Endpoint | Semantics |
 |---|---|
-| `GET /admin/memory` | снимок памяти процесса: heap, goroutines, RSS |
-| `GET /admin/stats` | uptime **ядра**, трафик total, активные соединения |
-| `GET /admin/logs?tail=N` | хвост `lxd.log` (лог демона) |
-| `GET /admin/pprof` | список профилей со счётчиками и статусом |
-| `GET /admin/pprof/{name}` | снимок: `heap`\|`allocs`\|`goroutine`\|`threadcreate`\|`block`\|`mutex` |
-| `GET /admin/pprof/profile?seconds=N` | CPU-профиль, держит соединение N секунд |
-| `GET /admin/pprof/trace?seconds=N` | runtime trace, держит соединение N секунд |
-| `POST /admin/pprof/block?rate=N` | вкл/выкл block-профилирования (0 = выкл) |
-| `POST /admin/pprof/mutex?fraction=N` | вкл/выкл mutex-профилирования (0 = выкл) |
+| `GET /admin/memory` | process memory snapshot: heap, goroutines, RSS |
+| `GET /admin/stats` | **core** uptime, total traffic, active connections |
+| `GET /admin/logs?tail=N` | tail of `lxd.log` (the daemon log) |
+| `GET /admin/pprof` | list of profiles with counters and status |
+| `GET /admin/pprof/{name}` | snapshot: `heap`\|`allocs`\|`goroutine`\|`threadcreate`\|`block`\|`mutex` |
+| `GET /admin/pprof/profile?seconds=N` | CPU profile, holds the connection for N seconds |
+| `GET /admin/pprof/trace?seconds=N` | runtime trace, holds the connection for N seconds |
+| `POST /admin/pprof/block?rate=N` | enable/disable block profiling (0 = off) |
+| `POST /admin/pprof/mutex?fraction=N` | enable/disable mutex profiling (0 = off) |
 
 ### `GET /admin/memory`
 
-Дешёвый снимок, пригодный для периодического опроса — график в лаунчере, детект
-утечки, ответ на «почему демон съел 800 МБ».
+A cheap snapshot suitable for periodic polling — a graph in the launcher, leak
+detection, an answer to "why did the daemon eat 800 MB".
 
 ```json
 {
@@ -91,43 +93,43 @@ per-subsystem учёта.
 }
 ```
 
-**Числа — в байтах, не отформатированные строки.** Расхождение с
-[debug_http.go:36](../../../debug_http.go), где `byteformats.FormatMemoryBytes`
-даёт `"40.0 MiB"`, — намеренное: там ручка для оператора в браузере, здесь
-потребитель — программа, строящая график. Парсить `"40.0 MiB"` обратно — работа
-на ровном месте плюс потеря точности.
+**Numbers are in bytes, not formatted strings.** The divergence from
+[debug_http.go:36](../../../debug_http.go), where `byteformats.FormatMemoryBytes`
+gives `"40.0 MiB"`, is intentional: that knob is for an operator in a browser, here
+the consumer is a program building a graph. Parsing `"40.0 MiB"` back is pointless
+work plus a loss of precision.
 
-**Единица — в имени поля.** Раз числа сырые, суффикс `_bytes` снимает вопрос
-«байты или мегабайты» на месте, без чтения доков; поля без суффикса (`goroutines`,
-`num_gc`) единицы не имеют, а `gc_pause_total_ns` несёт свою. Тот же принцип, что
-у `_seconds`/`_ns` в остальных ответах admin-плоскости.
+**The unit is in the field name.** Since the numbers are raw, the `_bytes` suffix removes the question
+"bytes or megabytes" on the spot, without reading the docs; fields without a suffix (`goroutines`,
+`num_gc`) have no unit, and `gc_pause_total_ns` carries its own. The same principle as
+`_seconds`/`_ns` in the other responses of the admin plane.
 
-Источники: `runtime.MemStats` (heap/stack/sys/gc), `runtime.NumGoroutine()`,
-`memory.Inuse()` из `sing/common/memory` (та же формула
-`Stack+Heap+Idle-Released`, что у OOM-киллера libbox).
+Sources: `runtime.MemStats` (heap/stack/sys/gc), `runtime.NumGoroutine()`,
+`memory.Inuse()` from `sing/common/memory` (the same formula
+`Stack+Heap+Idle-Released` as the libbox OOM killer).
 
-**Ловушка RSS — два разных числа.** `rusageMaxRSS()`
-([debug_unix.go:10](../../../debug_unix.go)) отдаёт `ru_maxrss` — **пик за жизнь
-процесса**, монотонно неубывающий. Сегодня это поле называется `"rss"`, и
-читатель почти наверняка понимает его неверно. Для графика оно негодно: утечка
-визуально неотличима от разового всплеска. Поэтому отдаём оба, под точными
-именами:
+**The RSS pitfall — two different numbers.** `rusageMaxRSS()`
+([debug_unix.go:10](../../../debug_unix.go)) returns `ru_maxrss` — **the peak over the
+process lifetime**, monotonically non-decreasing. Today this field is called `"rss"`, and
+a reader almost certainly understands it wrongly. It is useless for a graph: a leak
+is visually indistinguishable from a one-off spike. So we return both, under exact
+names:
 
-- `rss_peak_bytes` — `Getrusage(RUSAGE_SELF).Maxrss`, как сейчас;
-- `rss_current_bytes` — **текущий** RSS: на linux `/proc/self/statm`, второе поле ×
-  `os.Getpagesize()` (чистое чтение файла, без cgo). На darwin точный
-  `task_info` требует cgo, а `lxd` сейчас чистый Go — отдаём `-1`
-  (не поддержано); сервера всё равно Linux, darwin у нас dev-хост. Windows —
-  `-1`, как и весь остальной lxd-стаб.
+- `rss_peak_bytes` — `Getrusage(RUSAGE_SELF).Maxrss`, as now;
+- `rss_current_bytes` — the **current** RSS: on linux `/proc/self/statm`, the second field ×
+  `os.Getpagesize()` (a plain file read, no cgo). On darwin an exact
+  `task_info` needs cgo, and `lxd` is pure Go for now — we return `-1`
+  (not supported); servers are Linux anyway, darwin is our dev host. Windows is
+  `-1`, like the whole rest of the lxd stub.
 
-**Троттлинг.** `runtime.ReadMemStats` делает stop-the-world (десятки микросекунд
-на здоровом процессе, но не бесплатно), `NumGoroutine` берёт блокировку
-планировщика. Результат кешируется на 200 мс — тот же порядок, что
+**Throttling.** `runtime.ReadMemStats` does a stop-the-world (tens of microseconds
+on a healthy process, but not free), `NumGoroutine` takes the scheduler lock.
+The result is cached for 200 ms — the same order as
 `minSubscribeInterval`
-([daemon/started_service.go:431](../../../daemon/started_service.go)), где мы уже
-ловили клиента, спалившего ядро CPU кривым интервалом (наносекунды vs
-миллисекунды, фикс `fca1d367e`). Защита от повторения того же класса бага,
-клиенту невидима.
+([daemon/started_service.go:431](../../../daemon/started_service.go)), where we already
+caught a client burning a CPU core with a bad interval (nanoseconds vs
+milliseconds, fix `fca1d367e`). Protection against a repeat of the same class of bug,
+invisible to the client.
 
 ### `GET /admin/stats`
 
@@ -140,78 +142,78 @@ per-subsystem учёта.
 }
 ```
 
-Источники — те же, что у `readStatus()`
+The sources are the same as in `readStatus()`
 ([daemon/started_service.go:473](../../../daemon/started_service.go)):
 `trafficManager.Total()`, `trafficManager.ConnectionsLen()`,
 `StartedService.startedAt`.
 
-**Uptime здесь — ядра, не демона.** Uptime демона уже отдаёт
+**The uptime here is the core's, not the daemon's.** The daemon uptime is already returned by
 `GET /admin/info` (`uptime_seconds`).
 
-**Когда ядра нет — все поля `null`, ответ 200.** Ручка про демон и обязана
-работать всегда: в `idle` и в `fatal` она сама и есть источник ответа «ядра
-нет». 503 на всю ручку сделал бы её бесполезной ровно тогда, когда клиент хочет
-понять состояние.
+**When there is no core — all fields are `null`, the response is 200.** The knob is about the daemon and must
+work always: in `idle` and in `fatal` it is itself the source of the answer "there is
+no core". A 503 for the whole knob would make it useless exactly when the client wants to
+understand the state.
 
-Скорость (rate) **не отдаём** — только накопленные total. Rate клиент считает
-сам из двух опросов, если он ему нужен; хранить в демоне счётчик скорости ради
-этого незачем.
+We **do not return** the rate — only accumulated totals. The client computes the rate
+itself from two polls if it needs it; keeping a rate counter in the daemon for
+that is pointless.
 
 ### `GET /admin/logs?tail=N`
 
-Снимок хвоста файла `lxd.log` — то, чего нет в `SubscribeLog`. Работает всегда,
-даже когда ядра нет вовсе; win7-клиент забирает обычным stdlib-HTTP (grpc-go там
-недоступен — см. [ограничения лаунчера](../../../SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md)).
+A snapshot of the tail of the `lxd.log` file — what `SubscribeLog` does not have. Works always,
+even when there is no core at all; a win7 client fetches it with plain stdlib HTTP (grpc-go is
+unavailable there — see [launcher constraints](../../../SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md)).
 
-- `tail=N` — последние N строк, дефолт 200, потолок 5000.
-- Путь берётся из того же `DefaultLogPath(stateDir)`, что отдаёт
-  `/admin/info.log_path`; клиент путь не собирает.
-- Файла нет (лог в терминал, dev-режим) → 404 с внятным текстом, не 500.
-- Ротированный `lxd.log.1` дочитывается, когда в текущем меньше N строк.
+- `tail=N` — the last N lines, default 200, ceiling 5000.
+- The path is taken from the same `DefaultLogPath(stateDir)` that
+  `/admin/info.log_path` returns; the client does not build the path.
+- No file (log goes to a terminal, dev mode) → 404 with a clear text, not 500.
+- The rotated `lxd.log.1` is read on when the current one has fewer than N lines.
 - `Content-Type: text/plain`.
 
-Живой `tail -f` по REST (SSE/chunked) — **вне объёма**: разовый снимок плюс
-живой gRPC `SubscribeLog` покрывают сценарии, а стриминг требует своей
-дисциплины таймаутов на сервере, у которого `IdleTimeout: 120s`.
+A live `tail -f` over REST (SSE/chunked) is **out of scope**: a one-off snapshot plus
+the live gRPC `SubscribeLog` cover the scenarios, and streaming needs its own
+timeout discipline on a server with `IdleTimeout: 120s`.
 
 ### `GET /admin/pprof/*`
 
-Семантику маршрутов задаёт одно различие: профили Go делятся на два
-класса.
+The semantics of the routes are set by one distinction: Go profiles fall into two
+classes.
 
-**Снимки** — `heap`, `allocs`, `goroutine`, `threadcreate`. Рантайм ведёт их
-непрерывно с самого старта процесса, без включения (heap-сэмплирование —
-`MemProfileRate`, одна проба на 512 КБ, всегда). `GET` **ничего не запускает**,
-он сериализует накопленное и отдаёт за миллисекунды. Профиль, снятый через час
-работы, покрывает весь этот час.
+**Snapshots** — `heap`, `allocs`, `goroutine`, `threadcreate`. The runtime keeps them
+continuously from the very start of the process, with no enabling (heap sampling is
+`MemProfileRate`, one sample per 512 KB, always on). `GET` **starts nothing**,
+it serializes what has been accumulated and returns it within milliseconds. A profile taken after an hour
+of running covers that whole hour.
 
-**Записи за интервал** — `profile` (CPU) и `trace`. Здесь `GET` действительно
-запускает запись, держит соединение `seconds` секунд, потом отдаёт. Данные до
-момента запроса не покрываются вообще.
+**Recordings over an interval** — `profile` (CPU) and `trace`. Here `GET` really
+starts a recording, holds the connection for `seconds` seconds, then returns. Data from before
+the moment of the request is not covered at all.
 
-**Особый случай** — `block` и `mutex`: устроены как снимки, но копятся только при
-включённом rate, а по умолчанию он нулевой (проверено на этом бинаре:
-`pprof.Profiles()` → `block count=0`, `mutex count=0`). В отличие от
-heap-сэмплирования, встроенного в аллокатор почти бесплатно, учёт блокировок
-берёт метку времени на каждой операции с примитивом синхронизации — на горячем
-пути заметно.
+**A special case** — `block` and `mutex`: built like snapshots, but they accumulate only when
+a rate is enabled, and by default it is zero (checked on this binary:
+`pprof.Profiles()` → `block count=0`, `mutex count=0`). Unlike
+heap sampling, which is built into the allocator almost for free, lock accounting
+takes a timestamp on every operation with a synchronization primitive — noticeable on the hot
+path.
 
-Отсюда — фонового налога от самих ручек нет: `heap`/`goroutine` читают то, что
-рантайм пишет и так, а дорогие `block`/`mutex` выключены, пока их явно не
-включили.
+Hence there is no background tax from the knobs themselves: `heap`/`goroutine` read what the
+runtime writes anyway, and the expensive `block`/`mutex` are off until they are explicitly
+enabled.
 
-**Whitelist имён, а не `pprof.Index`.** Стандартный `net/http/pprof` отдаёт
-HTML-страницу и обслуживает `/debug/pprof/*` рефлексивно
-([debug_http.go:54](../../../debug_http.go)). Нам нужен API для программы:
-неизвестное имя → `404 {"error": "no such profile"}`, а не индекс-страница.
+**A whitelist of names, not `pprof.Index`.** The standard `net/http/pprof` returns
+an HTML page and serves `/debug/pprof/*` reflectively
+([debug_http.go:54](../../../debug_http.go)). We need an API for a program:
+an unknown name → `404 {"error": "no such profile"}`, not an index page.
 
-**`/symbol` и `/cmdline` не переносим.** `cmdline` выдаёт полную командную строку
-демона, `symbol` — резолвер адресов; оба не нужны для `go tool pprof` над
-скачанным файлом (символизация происходит на машине разработчика, где лежит
-бинарь с DWARF) и оба — лишняя поверхность.
+**`/symbol` and `/cmdline` are not carried over.** `cmdline` exposes the full command line
+of the daemon, `symbol` is an address resolver; neither is needed for `go tool pprof` over
+a downloaded file (symbolization happens on the developer's machine, where the
+binary with DWARF lies) and both are extra surface.
 
-**Формат.** Сырой вывод `p.WriteTo(writer, 0)` — gzip'нутый protobuf, ровно то,
-что ест `go tool pprof`:
+**Format.** The raw output of `p.WriteTo(writer, 0)` — gzipped protobuf, exactly
+what `go tool pprof` consumes:
 
 ```
 Content-Type: application/octet-stream
@@ -219,41 +221,41 @@ Content-Disposition: attachment; filename="heap-20260813T141530Z.pb.gz"
 X-Content-Type-Options: nosniff
 ```
 
-`debug=1` → человекочитаемый текст (`text/plain`); `debug=2` для `goroutine` →
-полный дамп стеков, тот самый, что печатается при панике. Последнее — самая
-полезная ручка при «демон завис».
+`debug=1` → human-readable text (`text/plain`); `debug=2` for `goroutine` →
+a full stack dump, the same one printed on panic. The latter is the most
+useful knob for "the daemon hung".
 
-**CPU-профиль: три ограничения.**
+**CPU profile: three limits.**
 
-1. **Потолок `seconds`** — дефолт 30, максимум 120, больше → 400. Причина не в
-   CPU (сэмплирование стоит единицы процентов), а в удержании соединения: у
-   HTTP-сервера lxd `IdleTimeout: 120s`
-   ([lxd/daemon.go:64](../../../lxd/daemon.go)), и профиль длиннее упрётся в
-   собственный таймаут инфраструктуры. Потолок делает отказ внятным вместо
-   загадочного обрыва.
-2. **Взаимное исключение** — `runtime.StartCPUProfile` возвращает ошибку, если
-   запись уже идёт. Второй параллельный запрос → `409` с текстом «CPU profile
-   already running». Реализуется `atomic.Bool`, не мьютексом: ждать 30 секунд в
-   очереди хуже, чем сразу получить внятный отказ. То же для `trace`.
-3. **`WriteTimeout` не ставить.** Сейчас `http.Server`
-   ([lxd/daemon.go:141](../../../lxd/daemon.go)) его не выставляет, так что
-   проблемы нет — но это надо зафиксировать комментарием в коде: первый же
-   добавленный `WriteTimeout` молча оборвёт долгие профили. Урок из
-   [SPEC 050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) — дедлайны в
-   этом коде ведут себя не так, как кажется.
+1. **A ceiling on `seconds`** — default 30, maximum 120, more → 400. The reason is not
+   CPU (sampling costs a few percent), but holding the connection: the lxd
+   HTTP server has `IdleTimeout: 120s`
+   ([lxd/daemon.go:64](../../../lxd/daemon.go)), and a longer profile would run into
+   the infrastructure's own timeout. The ceiling makes the refusal clear instead of a
+   mysterious disconnect.
+2. **Mutual exclusion** — `runtime.StartCPUProfile` returns an error if a recording
+   is already running. A second parallel request → `409` with the text "CPU profile
+   already running". Implemented with `atomic.Bool`, not a mutex: waiting 30 seconds in
+   a queue is worse than getting a clear refusal at once. The same for `trace`.
+3. **Do not set `WriteTimeout`.** Right now the `http.Server`
+   ([lxd/daemon.go:141](../../../lxd/daemon.go)) does not set it, so there is
+   no problem — but this must be recorded in a code comment: the first added
+   `WriteTimeout` would silently cut long profiles. A lesson from
+   [SPEC 050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) — deadlines in
+   this code behave differently from what they seem to.
 
-**Включение block/mutex.** Два разных вызова с разной семантикой:
-`runtime.SetBlockProfileRate(rate)` — rate в **наносекундах** (сэмплировать
-блокировку такой средней длительности; `10000` ≈ рабочий выбор, `1` = каждое
-событие, очень дорого); `runtime.SetMutexProfileFraction(n)` — записывать `1/n`
-событий конкуренции. `0` выключает оба; для mutex `0` при этом **не сбрасывает**
-уже накопленное.
+**Enabling block/mutex.** Two different calls with different semantics:
+`runtime.SetBlockProfileRate(rate)` — rate in **nanoseconds** (sample a block
+of this average duration; `10000` ≈ a working choice, `1` = every
+event, very expensive); `runtime.SetMutexProfileFraction(n)` — record `1/n`
+of contention events. `0` turns both off; for mutex `0` does **not reset** what
+has already been accumulated.
 
-Только `POST` — это изменение состояния процесса. Состояние **не переживает
-рестарт демона**: никакой записи в `daemon.json`, включил → поработал → снял →
-выключил.
+`POST` only — this changes the process state. The state **does not survive a
+daemon restart**: no write to `daemon.json`; enable → work → take the profile →
+disable.
 
-**`GET /admin/pprof` — список со статусом**, чтобы клиент не гадал, почему пусто:
+**`GET /admin/pprof` — a list with status**, so the client does not guess why it is empty:
 
 ```json
 {
@@ -269,93 +271,93 @@ X-Content-Type-Options: nosniff
 }
 ```
 
-`enabled: false` — прямой ответ на «почему пусто» без похода в документацию;
-`cpu_profile_running` избавляет от попытки получить 409.
+`enabled: false` — a direct answer to "why is it empty" without going to the documentation;
+`cpu_profile_running` saves an attempt that would get a 409.
 
-### Клиентский цикл
+### Client cycle
 
 ```
-«демон ест CPU»        → GET  /admin/pprof/profile?seconds=30
-«демон завис»          → GET  /admin/pprof/goroutine?debug=2
-«память растёт»        → GET  /admin/memory  (график)
-                       → GET  /admin/pprof/heap  (дважды, сравнить)
-«подозрение на lock»   → POST /admin/pprof/mutex?fraction=100
-                         … под нагрузкой …
+"daemon eats CPU"      → GET  /admin/pprof/profile?seconds=30
+"daemon hung"          → GET  /admin/pprof/goroutine?debug=2
+"memory grows"         → GET  /admin/memory  (graph)
+                       → GET  /admin/pprof/heap  (twice, compare)
+"suspected lock"       → POST /admin/pprof/mutex?fraction=100
+                         … under load …
                        → GET  /admin/pprof/mutex
                        → POST /admin/pprof/mutex?fraction=0
-«что случилось»        → GET  /admin/logs?tail=500
+"what happened"        → GET  /admin/logs?tail=500
 ```
 
 ## Out of scope
 
-- **Отдельный флаг `debug` в daemon.json.** Обсуждался (профили раскрывают имена
-  функций и стеки), отклонён владельцем: ручки за mTLS-пином, а тот же серт уже
-  даёт `apply` произвольного конфига — то есть больше.
-- **Живой стриминг лога по REST** (SSE/chunked) — снимок + gRPC `SubscribeLog`
-  покрывают сценарии.
-- **Слияние лога демона в `SubscribeLog`** — обсуждалось как способ дать единую
-  живую ленту (демон + ядро); отдельная задача, требует хука в `log.Factory`.
-- **Rate трафика** — клиент считает из двух опросов.
-- **`connections_out`** (`connectionManager.Count()`), разбивка соединений по
-  outbound, задержки urltest — доступны даром, но не запрошены.
-- **`/symbol`, `/cmdline`** — см. Design.
-- **Разделение памяти «ядро vs демон»** — невозможно, один процесс.
-- `/admin/memory` **не заменяет** OOM-репорты libbox
-  ([experimental/libbox/report.go](../../../experimental/libbox/report.go)): там
-  снапшот снимается автоматически в момент, когда опрашивать снаружи уже поздно.
-  Разные механизмы, оба нужны.
+- **A separate `debug` flag in daemon.json.** Discussed (profiles reveal function names
+  and stacks), rejected by the owner: the knobs are behind the mTLS pin, and the same cert already
+  gives `apply` of an arbitrary config — that is, more.
+- **Live log streaming over REST** (SSE/chunked) — a snapshot + gRPC `SubscribeLog`
+  cover the scenarios.
+- **Merging the daemon log into `SubscribeLog`** — discussed as a way to give a single
+  live feed (daemon + core); a separate task, needs a hook in `log.Factory`.
+- **Traffic rate** — the client computes it from two polls.
+- **`connections_out`** (`connectionManager.Count()`), breakdown of connections by
+  outbound, urltest latencies — available for free, but not requested.
+- **`/symbol`, `/cmdline`** — see Design.
+- **Splitting memory into "core vs daemon"** — impossible, one process.
+- `/admin/memory` **does not replace** the libbox OOM reports
+  ([experimental/libbox/report.go](../../../experimental/libbox/report.go)): there the
+  snapshot is taken automatically at the moment when polling from outside is already too late.
+  Different mechanisms, both are needed.
 
 ## Acceptance
 
-- [x] `GET /admin/memory` → 200 с числами в байтах; повторный запрос внутри
-  200 мс отдаёт кеш (не вызывает `ReadMemStats` повторно).
+- [x] `GET /admin/memory` → 200 with numbers in bytes; a repeated request within
+  200 ms returns the cache (does not call `ReadMemStats` again).
   (`TestMemoryEndpointReportsRawBytes`, `TestMemoryCacheThrottles`,
-  `TestMemoryCacheNilSafe`; живьём — все десять полей на работающем демоне)
-- [x] `rss_current_bytes` на linux читается из `/proc/self/statm`; на
-  darwin/windows = `-1`; оба числа описывают один процесс.
-  (`TestMemoryRSSFieldsHonest`; **живьём на macOS**: `rss_current_bytes: -1`,
-  `rss_peak_bytes: 30511104` — расхождение по платформе подтверждено)
-  ⚠️ Инвариант «peak ≥ current» **неверен**: числа берутся из разных источников
-  неатомарно (`ru_maxrss` обновляется лениво, `/proc/self/statm` мгновенный), и
-  на растущем процессе current обгоняет peak на несколько страниц. Первая
-  версия теста это утверждала и упала в CI на linux (`peak 121065472 <
-  current 121446400`); на macOS не ловилось, потому что там current = `-1`.
-- [x] `GET /admin/stats` при живом ядре → трафик ненулевой после прогона;
-  `core_uptime_seconds` растёт. (`TestStatsWithLiveCore`; **живьём**: после
-  запроса через mixed-inbound `uplink_total: 74`, `downlink_total: 874`)
-- [x] `GET /admin/stats` без ядра → **200**, все поля `null` (не 503, не 500).
+  `TestMemoryCacheNilSafe`; live — all ten fields on a running daemon)
+- [x] `rss_current_bytes` on linux is read from `/proc/self/statm`; on
+  darwin/windows = `-1`; both numbers describe one process.
+  (`TestMemoryRSSFieldsHonest`; **live on macOS**: `rss_current_bytes: -1`,
+  `rss_peak_bytes: 30511104` — the per-platform divergence is confirmed)
+  ⚠️ The invariant "peak ≥ current" **is wrong**: the numbers come from different sources
+  non-atomically (`ru_maxrss` is updated lazily, `/proc/self/statm` is instant), and
+  on a growing process current overtakes peak by a few pages. The first
+  version of the test asserted it and failed in CI on linux (`peak 121065472 <
+  current 121446400`); on macOS it was not caught, because there current = `-1`.
+- [x] `GET /admin/stats` with a live core → traffic non-zero after a run;
+  `core_uptime_seconds` grows. (`TestStatsWithLiveCore`; **live**: after
+  a request through the mixed inbound `uplink_total: 74`, `downlink_total: 874`)
+- [x] `GET /admin/stats` without a core → **200**, all fields `null` (not 503, not 500).
   (`TestStatsWithoutCoreIsNullNot503`, `TestStatsWithPlainReloaderReportsNoCore`;
-  **живьём**: после `POST /admin/stop` все четыре поля `null`, `/admin/memory`
-  продолжает отвечать)
-- [x] `GET /admin/logs?tail=N` отдаёт последние N строк; `tail` клампится;
-  файла нет → 404, не 500; при коротком текущем логе дочитывает `lxd.log.1`.
+  **live**: after `POST /admin/stop` all four fields are `null`, `/admin/memory`
+  keeps answering)
+- [x] `GET /admin/logs?tail=N` returns the last N lines; `tail` is clamped;
+  no file → 404, not 500; when the current log is short it reads on into `lxd.log.1`.
   (`TestLogTailReturnsLastLines`, `TestLogTailReadsRotatedGeneration`,
-  `TestLogEndpointMissingFileIs404`, `TestLogTailClamp`; **живьём** под nohup
-  видны строки демона `lxd: core started from seed`, которых нет в gRPC-потоке)
-- [x] `GET /admin/pprof` перечисляет 6 профилей; `block`/`mutex` имеют
-  `enabled:false` до включения и `true` после `POST`.
-  (`TestProfileListReportsEnabledState`, `TestBlockAndMutexToggle`; **живьём**:
-  `block` после `rate=1000` набрал `count=15` при нуле до включения)
-- [x] `GET /admin/pprof/heap` отдаёт валидный pb.gz — **живьём**: `go tool pprof
-  -top` открыл файл с символизацией (`runtime.allocm`, `observable.NewSubscriber`).
-  (`TestProfileSnapshotServesGzip` — проверка gzip-магии и заголовков)
-- [x] `GET /admin/pprof/goroutine?debug=2` отдаёт `text/plain` со стеками.
-  (`TestProfileGoroutineDebugIsText`; живьём — дамп с именами функций)
-- [x] `GET /admin/pprof/nosuch` → 404 JSON, **не** индекс-страница pprof;
-  `cmdline`/`symbol` тоже 404. (`TestProfileUnknownNameIs404JSON`,
-  `TestProfileNotWhitelistedIsRejected`; подтверждено живьём)
-- [x] `GET /admin/pprof/profile?seconds=N` отдаёт профиль; `seconds=999` → 400;
-  два параллельных запроса → второй 409. (`TestCPUProfileSecondsBounds`,
-  `TestCPUProfileConcurrentIs409`; **живьём**: запись 3.05 с, параллельный
-  запрос 409, `cpu_profile_running:true` во время записи)
-- [x] `POST /admin/pprof/block?rate=…` включает, `rate=0` выключает; мусор → 400.
+  `TestLogEndpointMissingFileIs404`, `TestLogTailClamp`; **live** under nohup
+  the daemon lines `lxd: core started from seed` are visible, which are not in the gRPC stream)
+- [x] `GET /admin/pprof` lists 6 profiles; `block`/`mutex` have
+  `enabled:false` before enabling and `true` after `POST`.
+  (`TestProfileListReportsEnabledState`, `TestBlockAndMutexToggle`; **live**:
+  `block` after `rate=1000` reached `count=15` with zero before enabling)
+- [x] `GET /admin/pprof/heap` returns a valid pb.gz — **live**: `go tool pprof
+  -top` opened the file with symbolization (`runtime.allocm`, `observable.NewSubscriber`).
+  (`TestProfileSnapshotServesGzip` — checks the gzip magic and headers)
+- [x] `GET /admin/pprof/goroutine?debug=2` returns `text/plain` with stacks.
+  (`TestProfileGoroutineDebugIsText`; live — a dump with function names)
+- [x] `GET /admin/pprof/nosuch` → 404 JSON, **not** the pprof index page;
+  `cmdline`/`symbol` are 404 too. (`TestProfileUnknownNameIs404JSON`,
+  `TestProfileNotWhitelistedIsRejected`; confirmed live)
+- [x] `GET /admin/pprof/profile?seconds=N` returns a profile; `seconds=999` → 400;
+  two parallel requests → the second gets 409. (`TestCPUProfileSecondsBounds`,
+  `TestCPUProfileConcurrentIs409`; **live**: a recording of 3.05 s, a parallel
+  request 409, `cpu_profile_running:true` during the recording)
+- [x] `POST /admin/pprof/block?rate=…` enables, `rate=0` disables; garbage → 400.
   (`TestBlockAndMutexToggle`, `TestBlockRateRejectsGarbage`)
-- [x] Все маршруты требуют доверенный клиентский серт (без него → 401) и **не**
-  на операторском loopback-only пути — доверенный клиент достаёт их с
-  не-loopback адреса. (`TestObservabilityRoutesArePinned`,
+- [x] All routes require a trusted client cert (without it → 401) and are **not**
+  on the operator's loopback-only path — a trusted client reaches them from a
+  non-loopback address. (`TestObservabilityRoutesArePinned`,
   `TestObservabilityRoutesReachableRemotely`)
-- [x] Юниты зелёные: `go test -tags with_lxd ./lxd/ ./daemon/`; сборка
-  без тега (`go build ./lxd/`) не ломается; `gofmt` чист.
-- [x] Сборка `make -f Makefile.lx lx-build`; живой прогон на macOS проведён.
-- [x] Полевая проверка под настоящей службой (`--service=install`) с ротацией
-  лога и mTLS-клиентом — не проводилась; служба в поле с `v1.14.0-lx.25-rc.9` без жалоб, снята владельцем 2026-09-24
+- [x] Unit tests green: `go test -tags with_lxd ./lxd/ ./daemon/`; the build
+  without the tag (`go build ./lxd/`) does not break; `gofmt` clean.
+- [x] Build `make -f Makefile.lx lx-build`; live run on macOS done.
+- [x] A field check under a real service (`--service=install`) with log
+  rotation and an mTLS client — not done; the service has been in the field with `v1.14.0-lx.25-rc.9` without complaints, removed by the owner 2026-09-24

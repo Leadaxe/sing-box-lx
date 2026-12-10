@@ -1,14 +1,16 @@
 # TASKS 170
 
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
+
 [SPEC](SPEC.md) · [PLAN](PLAN.md)
 
-- [x] Разбор проверки L×Box сверен с кодом `common/stun/stun.go` (совпадает с `upstream/stable`)
-- [x] Подход согласован с владельцем 2026-12-01: потолок 1 с и тёплая задержка, повторы не урезаются
+- [x] The analysis of the L×Box check was verified against the code of `common/stun/stun.go` (it matches `upstream/stable`)
+- [x] The approach was agreed with the owner 2026-12-01: a cap of 1 s and warm latency, retries are not cut
 - [x] `common/stun/rto_lx.go`: `maxRTOLx`, `clampRTOLx`
-- [x] `common/stun/stun.go`: вставки `// lx: SPEC 170` в `Run` и `detectNATMapping`
-- [x] `rto_lx_test.go`: `TestClampRTO_LX`, `TestNATTypeSlowFirstRequest_LX` (красный на апстримном коде: 17,3 с)
-- [x] `common/stun` добавлен в шаг тестов `lx-ci` (раньше пакет в CI не тестировался)
-- [x] STUN-тесты демона (явный тег и путь через роутер) зелёные с `-race`
-- [x] Реестр [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md), строка в дорожной карте
-- [x] Релиз `v1.14.6-lx.43`
-- [ ] Живой прогон по критерию 3 SPEC: L×Box на эмуляторе на пине `v1.14.6-lx.43`
+- [x] `common/stun/stun.go`: `// lx: SPEC 170` insertions in `Run` and `detectNATMapping`
+- [x] `rto_lx_test.go`: `TestClampRTO_LX`, `TestNATTypeSlowFirstRequest_LX` (red on the upstream code: 17.3 s)
+- [x] `common/stun` added to the `lx-ci` test step (the package was not tested in CI before)
+- [x] The daemon's STUN tests (an explicit tag and the path through the router) are green with `-race`
+- [x] The [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) register, a row in the roadmap
+- [x] Release `v1.14.6-lx.43`
+- [ ] A live run for criterion 3 of the SPEC: L×Box on the emulator on the pin `v1.14.6-lx.43`

@@ -1,16 +1,18 @@
-# Задачи
+# Tasks
 
-- [x] Воспроизвести отсутствие утечки при немедленном 503 и утечку при молчащем CONNECT.
-- [x] Добавить один регрессионный интеграционный тест и подтвердить красный результат.
-- [x] Ограничить только CONNECT, сохранив контекст нижележащей сессии и буфер ответа.
-- [x] Подтвердить зелёный результат теста, сборки и повторного стенда.
-- [x] Обновить реестр, Roadmap, changelog и IMPLEMENTATION_REPORT.
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
-- [x] Возвращать однозначную ошибку таймаута, отличимую от отмены и 503.
-- [x] Сократить регрессионный тест и добавить пакет HTTP в lx-ci.
-- [x] Перенести задачу на 158 после слияния #78, затем на 161: номера 158–160 заняты в `lx`.
-- [x] Проверить на реальном HTTP-прокси с контролируемым отказом.
-- [x] Тест на гонку сторожа с успешным ответом; вставка в конструктор без правки апстримной строки.
+- [x] Reproduce the absence of a leak on an immediate 503 and the leak on a silent CONNECT.
+- [x] Add one regression integration test and confirm the red result.
+- [x] Limit only CONNECT, keeping the context of the underlying session and the response buffer.
+- [x] Confirm the green result of the test, the build and the repeated stand.
+- [x] Update the register, Roadmap, changelog and IMPLEMENTATION_REPORT.
 
-Данных с установки исходного пользовательского инцидента нет; задача не
-утверждает, что строки 503 сами по себе вызывают утечку.
+- [x] Return an unambiguous timeout error, distinguishable from cancellation and 503.
+- [x] Shorten the regression test and add the HTTP package to lx-ci.
+- [x] Move the task to 158 after merging #78, then to 161: numbers 158–160 are taken in `lx`.
+- [x] Check on a real HTTP proxy with a controlled failure.
+- [x] A test for the watchdog race with a successful response; an insertion into the constructor without editing the upstream line.
+
+There is no data from the original user incident's installation; the task does not
+claim that 503 lines by themselves cause the leak.

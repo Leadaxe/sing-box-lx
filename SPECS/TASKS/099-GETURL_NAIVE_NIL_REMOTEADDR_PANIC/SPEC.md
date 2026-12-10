@@ -1,48 +1,50 @@
 # SPEC: 099 — GETURL_NAIVE_NIL_REMOTEADDR_PANIC
 
-**Фича:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — наш дефект в lx-обработчике `GetURLViaOutbound` (SPEC 058) |
-| Статус | D (done) — страж red/green в `daemon/started_service_geturl_lx_test.go`, пакет `daemon` под `-race` с `with_lx_command` и без; выпущено в `v1.14.1-lx.10`; подтверждение репортёра (§3 п.3) впереди; закрыта владельцем 2026-11-14 |
-| Ветка | `lx` |
-| База | `2ca066c8a` |
-| Связано | [058](../058-GET_URL_VIA_OUTBOUND/SPEC.md) (пробник; контракт поля `remoteAddr`), [096](../096-NAIVE_ENGINE_POOL/SPEC.md) (naive; §5 поправлена о darwin) |
+| Type | B (bug) — our defect in the lx handler `GetURLViaOutbound` (SPEC 058) |
+| Status | D (done) — red/green guard in `daemon/started_service_geturl_lx_test.go`, package `daemon` under `-race` with and without `with_lx_command`; released in `v1.14.1-lx.10`; the reporter's confirmation (§3 item 3) is still ahead; closed by the owner 2026-11-14 |
+| Branch | `lx` |
+| Base | `2ca066c8a` |
+| Related | [058](../058-GET_URL_VIA_OUTBOUND/SPEC.md) (the probe; contract of the `remoteAddr` field), [096](../096-NAIVE_ENGINE_POOL/SPEC.md) (naive; §5 corrected about darwin) |
 
-Заявка: 4PDA, Sm00keR, Huawei P50 Pro, LxBox 2.25.2 на ядре lx.9; передана стороной приложений 2026-09-24. Соединение через naive-узел живёт сутками, запуск Диагностики этого узла роняет приложение мгновенно, лимит памяти на результат не влияет.
+Report: 4PDA, Sm00keR, Huawei P50 Pro, LxBox 2.25.2 on core lx.9; passed on by the application side on 2026-09-24. A connection through a naive node lives for days, running Diagnostics for this node kills the app instantly, the memory limit for the result has no effect.
 
 ---
 
-## 1. Дефект
+## 1. The defect
 
-При живом туннеле Диагностика идёт не в отдельную пробную сессию, а в RPC `GetURLViaOutbound` живого ядра (разведка стороны приложений). Обработчик снимает адрес установленного соединения в трассе `httptrace.GotConn`:
+With a live tunnel, Diagnostics does not go into a separate probe session but into the RPC `GetURLViaOutbound` of the live core (investigation by the application side). The handler takes the address of the established connection in the `httptrace.GotConn` trace:
 
 ```go
 remoteAddr = info.Conn.RemoteAddr().String()
 ```
 
-Conn naive-узла — `naiveConn` из `cronet-go`, встраивающий `BidirectionalConn`; у него и `LocalAddr()`, и `RemoteAddr()` возвращают `nil`: Cronet адрес сокета стрима наружу не отдаёт. `String()` на nil-интерфейсе — паника `nil pointer dereference`. gRPC-сервер `daemon` паники не перехватывает, непойманная паника в Go завершает процесс целиком. Это объясняет все признаки заявки: мгновенно, без Java-исключения, независимо от памяти и только у naive — у остальных outbound'ов conn несёт адрес (TCP-сокет, `Socksaddr` обёрток, адрес netstack у WG и MASQUE).
+The Conn of a naive node is `naiveConn` from `cronet-go`, embedding `BidirectionalConn`; both its `LocalAddr()` and `RemoteAddr()` return `nil`: Cronet does not expose the stream's socket address. `String()` on a nil interface is a `nil pointer dereference` panic. The `daemon` gRPC server does not recover panics, and an uncaught panic in Go ends the whole process. This explains all the signs of the report: instant, no Java exception, independent of memory and only on naive — in the other outbounds the conn carries an address (a TCP socket, the `Socksaddr` of wrappers, the netstack address in WG and MASQUE).
 
-`URLTestOutbound`, донор обработчика, адрес не снимает — поэтому urltest того же узла проходит, а трафик через него живёт.
+`URLTestOutbound`, the donor of the handler, does not take the address — so the urltest of the same node passes, and traffic through it lives.
 
-Платформа роли не играет: тот же код исполняется в `lxd` и на desktop; юнит воспроизводит падение без Cronet, conn'ом с nil-адресами.
+The platform plays no role: the same code runs in `lxd` and on desktop; a unit test reproduces the crash without Cronet, with a conn with nil addresses.
 
-**Отклонённая гипотеза** (разведка стороны приложений): `certificate.NewStore` на каждый запрос и переполнение таблицы локальных JNI-ссылок в `common/certificate/system_android.c`. По коду: ссылки цикла (`alias`, `certificate`, `encoded`) удаляются на каждой итерации; в ветках `continue` ссылка уже NULL (JNI возвращает NULL, когда бросает исключение); шесть внешних ссылок освобождает `DetachCurrentThread` в конце вызова; апстримный `libbox.NewHTTPClient` строит такой же store на каждый клиент, и приложения им пользуются без падений. JNI-путь не трогается.
+**The rejected hypothesis** (investigation by the application side): `certificate.NewStore` on every request and an overflow of the local JNI reference table in `common/certificate/system_android.c`. By the code: the loop references (`alias`, `certificate`, `encoded`) are deleted on every iteration; in the `continue` branches the reference is already NULL (JNI returns NULL when it throws an exception); six outer references are freed by `DetachCurrentThread` at the end of the call; the upstream `libbox.NewHTTPClient` builds the same store for every client, and applications use it without crashes. The JNI path is not touched.
 
-## 2. Решение
+## 2. The solution
 
-Одна проверка в `GotConn`: `info.Conn == nil` → выход; `addr := info.Conn.RemoteAddr()`, `String()` только при `addr != nil`. Nil-адрес даёт пустое поле `remoteAddr` — состояние, которое контракт SPEC 058 §2.2 уже допускает для пробы без соединения. Провод, proto и опции не меняются; статус, тело и `elapsedMs` для naive теперь доезжают.
+One check in `GotConn`: `info.Conn == nil` → exit; `addr := info.Conn.RemoteAddr()`, `String()` only when `addr != nil`. A nil address gives an empty `remoteAddr` field — a state that the SPEC 058 §2.2 contract already allows for a probe without a connection. The wire, proto and options do not change; the status, body and `elapsedMs` now arrive for naive.
 
-Не делается: подмена адреса в `protocol/naive` (апстримный файл; адрес назначения не является «адресом соединения», который обещает поле) и обёртка над `cronet-go`.
+Not done: substituting the address in `protocol/naive` (an upstream file; the destination address is not the "connection address" the field promises) and a wrapper over `cronet-go`.
 
-## 3. Критерии приёмки
+## 3. Acceptance criteria
 
-1. `TestGetURLViaOutbound_NilRemoteAddrIsNotPanic_LX`: conn с nil `RemoteAddr`/`LocalAddr` → HTTP 200 с телом, `RemoteAddr == ""`, ровно один дайл через узел; паника внутри обработчика = провал теста. Red-check: до правки `runtime error: invalid memory address or nil pointer dereference`. Выполнено.
-2. `go test -race ./daemon/` с `with_lx_command` и без; `go vet`; gofmt. Выполнено.
-3. Репортёр на ядре lx.10 (через LxBox после бампа пина): Диагностика naive-узла при живом туннеле отдаёт результат; пустое поле адреса — штатно. После этого статус D.
+1. `TestGetURLViaOutbound_NilRemoteAddrIsNotPanic_LX`: a conn with nil `RemoteAddr`/`LocalAddr` → HTTP 200 with a body, `RemoteAddr == ""`, exactly one dial through the node; a panic inside the handler = test failure. Red check: before the fix `runtime error: invalid memory address or nil pointer dereference`. Done.
+2. `go test -race ./daemon/` with and without `with_lx_command`; `go vet`; gofmt. Done.
+3. The reporter on core lx.10 (through LxBox after the pin bump): Diagnostics of a naive node with a live tunnel returns a result; an empty address field is normal. After that, status D.
 
-## 4. За чем следить
+## 4. What to watch
 
-- `cronet-go`: если `BidirectionalConn` начнёт отдавать адрес, поле заполнится само, проверка остаётся.
-- Любой новый потребитель `RemoteAddr()`/`LocalAddr()` conn'а outbound'а в lx-коде обязан допускать nil; naive — известный случай, апстримный `net.Conn` такого не запрещает.
+- `cronet-go`: if `BidirectionalConn` starts returning an address, the field fills itself, the check stays.
+- Any new consumer of `RemoteAddr()`/`LocalAddr()` of an outbound's conn in lx code must allow nil; naive is the known case, the upstream `net.Conn` does not forbid it.

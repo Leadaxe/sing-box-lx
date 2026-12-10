@@ -28,9 +28,9 @@ sing-box поддерживает этот набор не полностью и
 [lx-config.ru.md](lx-config.ru.md) (обзор по фичам) и
 [protocols-transports.ru.md](protocols-transports.ru.md) (справочник
 параметров). Текущее состояние каждой области — в спеках фич:
-[REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md),
-[XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md),
-[VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md).
+[REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md),
+[XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.ru.md),
+[VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md).
 
 Для кого: разработчик ядра или клиента, который впервые открывает
 `common/tls/reality_client.go`, `transport/v2rayxhttp/` или
@@ -204,7 +204,7 @@ Chrome от Firefox, а Go-программу — от любого браузе
 выбирает пресет.
 
 > ⚠️ Ядро не подменяет отпечаток молча ни при каких условиях: что
-> попросили, то и ушло (правило фичи [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md)).
+> попросили, то и ушло (правило фичи [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md)).
 > Узел с пресетом без гибридного key share на новом Xray-сервере умирает у нас
 > так же, как у самого Xray-клиента, и это не дефект ядра ([§1.3](#13-браузеры-шлют-гибридный-key-share), [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт)).
 
@@ -317,7 +317,7 @@ ClientHello», и соединение сохраняет исходное на�
 > списке ниже.
 
 В `sing-box-lx` защиту настраивает корневой блок `lx.sniff_guard`
-([фича `sniff_guard`](../SPECS/FEATURES/019-SNIFF_GUARD/FEATURE.md)). Обзор — в
+([фича `sniff_guard`](../SPECS/FEATURES/019-SNIFF_GUARD/FEATURE.ru.md)). Обзор — в
 [lx-config §9](lx-config.ru.md#9-clienthello-под-detour--без-дефолта)
 и [lx-block.ru.md](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni).
 Минимальный блок:
@@ -337,7 +337,7 @@ ClientHello», и соединение сохраняет исходное на�
 - **Стандартный клиент, uTLS и REALITY режутся одинаково.** В апстриме
   sing-box REALITY-клиент строит uTLS-соединение на голом сокете, и
   фрагментация на нём молча не действует, даже явная. В форке это исправлено
-  ([фрагментация для REALITY](../SPECS/TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md)).
+  ([фрагментация для REALITY](../SPECS/TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.ru.md)).
 - **Явное значение узла сильнее блока.** Узловые `fragment` /
   `record_fragment`, включая `"record_fragment": false`, действуют как в
   апстриме. Блок перекрывает их только с `"override": true`; как это сочетается
@@ -347,9 +347,9 @@ ClientHello», и соединение сохраняет исходное на�
 - **`h3`/QUIC** не несёт TLS поверх TCP. Его защищает секция `quic` того же
   блока: байт-приманка перед первым Initial.
 - **Цепочки.** Узел на позиции
-  [`chain`](../SPECS/FEATURES/015-CHAIN/FEATURE.md) дозванивается через хоп
+  [`chain`](../SPECS/FEATURES/015-CHAIN/FEATURE.ru.md) дозванивается через хоп
   ниже как через свой `detour`.
-  [MASQUE](../SPECS/FEATURES/009-MASQUE_WARP/FEATURE.md) по `h2` через
+  [MASQUE](../SPECS/FEATURES/009-MASQUE_WARP/FEATURE.ru.md) по `h2` через
   detour идёт тем же путём.
 
 Поможет ли фрагментация в сети, которая теряет большой гибридный первый
@@ -571,7 +571,7 @@ ClientHello ──► сервер REALITY
 > какое приветствие он считает своим. Апстрим sing-box за этим не успевает,
 > и узлы из подписок молча уходят на сайт-прикрытие.
 
-[Фича REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) держит клиентскую
+[Фича REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) держит клиентскую
 сторону совместимой:
 
 - **Гибридный key share обязателен для Xray ≥ v26.9.8** ([гибридный key share в REALITY](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083)).
@@ -701,12 +701,12 @@ REALITY есть в sing-box с 1.3 (2023), и апстрим его не отв
   открыт.
 - Предыдущую отсечку того же рода, по версии клиента (`minClientVer`),
   форк закрыл тем же путём: полевой разбор и патч в форке
-  ([минимальная версия клиента REALITY](../SPECS/TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md)).
+  ([минимальная версия клиента REALITY](../SPECS/TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.ru.md)).
 
 > 🔀 Поэтому REALITY в форке — не новая фича, а догоняющее сопровождение.
 > Каждый раз, когда Xray ужесточает сервер, узлы в ванильном sing-box
 > молча перестают подключаться, и чинится это здесь, в
-> [фиче REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md).
+> [фиче REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md).
 
 ---
 
@@ -756,7 +756,7 @@ Vision нужно соединение, которое он умеет расп�
 - WebSocket, gRPC, HTTPUpgrade, XHTTP поверх TLS — нет. Между Vision и
   сырым слоем стоит транспорт, пробрасывать некуда. С такими узлами `flow`
   должен быть пуст;
-- VLESS `encryption` поверх любого транспорта — да ([Vision поверх VLESS encryption](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md)). Слой
+- VLESS `encryption` поверх любого транспорта — да ([Vision поверх VLESS encryption](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.ru.md)). Слой
   шифрования (`*encryption.CommonConn`) играет для Vision роль «TLS»: он
   зарегистрирован в том же реестре через `go:linkname`. Прямой проброс
   идёт в соединение под шифрованием. Так же устроен Xray: Vision поверх
@@ -819,7 +819,7 @@ CDN пропускает без вопросов.
 
 > ⚠️ Контракт транспорта задаёт Xray: наш клиент работает против Xray-сервера.
 > Расхождение даже в мелочи ломает соединение молча: запрос проходит,
-> данные не идут (фича [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md)). Реализация — `transport/v2rayxhttp/`.
+> данные не идут (фича [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.ru.md)). Реализация — `transport/v2rayxhttp/`.
 
 ## 4.2 Аплинк и даунлинк идут разными HTTP-запросами
 
@@ -857,7 +857,7 @@ stream-one
 ## 4.3 Версия HTTP выводится, а не задаётся
 
 Отдельного ключа нет; версия вычисляется из блока `tls` по правилу Xray
-(`decideHTTPVersion`, [версия HTTP как в Xray](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)):
+(`decideHTTPVersion`, [версия HTTP как в Xray](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.ru.md)):
 
 - без TLS — HTTP/1.1 по TCP;
 - REALITY — всегда HTTP/2; `alpn` без `h2` заменяется на `["h2"]` с
@@ -901,12 +901,12 @@ HTTP/3 иногда проходит там, где TCP душат, и наоб�
 
 Лимит переиспользования у нас считается в запросах, а не в потоках.
 В `packet-up` один поток порождает десятки POST-ов, и счёт по потокам
-занижал бы износ соединения в разы ([XHTTP `xmux`](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.md)). При серии отказов пул
+занижал бы износ соединения в разы ([XHTTP `xmux`](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.ru.md)). При серии отказов пул
 размыкается (breaker), чтобы не слать мёртвому серверу сотни запросов.
 
 ## 4.6 Расхождение с сервером проявляется тишиной, а не ошибкой
 
-Все случаи ниже — из полевых разборов ([префикс пути `stream-one`](../SPECS/TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md), [взаимная блокировка dial и download](../SPECS/TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.md), [локальное закрытие — не отказ](../SPECS/TASKS/094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md), [версия HTTP как в Xray](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)). Общее у них
+Все случаи ниже — из полевых разборов ([префикс пути `stream-one`](../SPECS/TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.ru.md), [взаимная блокировка dial и download](../SPECS/TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.ru.md), [локальное закрытие — не отказ](../SPECS/TASKS/094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md), [версия HTTP как в Xray](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.ru.md)). Общее у них
 одно: HTTP-запрос проходит, ошибки нет, данных нет.
 
 - **Лишний сегмент пути в `stream-one`** — сервер отдаёт даунлинк другим
@@ -931,7 +931,7 @@ HTTP/3 иногда проходит там, где TCP душат, и наоб�
 |---------|-------------------|
 | Сервер отвечает `400` на каждый запрос | отсутствует/короткий `x_padding` — сервер требует длину; проверь `x_padding_bytes` и что режим совпадает с сервером |
 | Сервер отвечает `404` | несовпадение префикса `path`: в полевом отказе `stream-one` корнем был срезанный завершающий слэш; подтверди точный `path`, который ждёт сервер |
-| `stream-one` dial висит до таймаута, без ошибки | прокси/CDN забуферизовал ответ, потому что не было gRPC content-type. Оставь `no_grpc_header` выключенным ([gRPC content-type в `stream-one`](../SPECS/TASKS/042-XHTTP_STREAM_GRPC_CONTENT_TYPE/SPEC.md)). Если сервер, наоборот, отвергает gRPC-тип — включи |
+| `stream-one` dial висит до таймаута, без ошибки | прокси/CDN забуферизовал ответ, потому что не было gRPC content-type. Оставь `no_grpc_header` выключенным ([gRPC content-type в `stream-one`](../SPECS/TASKS/042-XHTTP_STREAM_GRPC_CONTENT_TYPE/SPEC.ru.md)). Если сервер, наоборот, отвергает gRPC-тип — включи |
 | Работает с перебоями, ломается через время | рассинхрон версий Xray клиент/сервер: формат XHTTP на проводе меняется быстро; выровняй версии |
 | Сервер с `alpn: ["h3"]` не поднимается, dial по таймауту или с ошибкой `HTTP/3 needs UDP to the server` | HTTP/3 идёт по UDP: цепочка `detour` должна пропускать UDP, а путь — не резать QUIC. Если сервер слушает и TCP, убери `h3` из `tls.alpn`, чтобы пойти по HTTP/2 |
 | Upload-payload отвергается | `uplink_data_placement: header`/`cookie` вне `packet-up`, или `uplink_http_method: GET` вне `packet-up`. Обе ошибки возникают при загрузке, поэтому видны на старте, а не в рантайме |
@@ -1052,8 +1052,8 @@ XHTTP — единственный из протоколов этого доку
 
 - Запрос на транспорт [SagerNet/sing-box#3550](https://github.com/SagerNet/sing-box/issues/3550)
   удалён мейнтейнером: API отвечает `410 This issue was deleted`.
-  На него как на отказ ссылаются [CONSTITUTION](../SPECS/CONSTITUTION.md)
-  форка и [спека клиентского транспорта XHTTP](../SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/SPEC_v1.md).
+  На него как на отказ ссылаются [CONSTITUTION](../SPECS/CONSTITUTION.ru.md)
+  форка и [спека клиентского транспорта XHTTP](../SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/SPEC_v1.ru.md).
 - Готовые реализации приносили дважды, обе закрыты без ревью.
   [PR #3879](https://github.com/SagerNet/sing-box/pull/3879) (kindestone,
   XHTTP + KCP + mieru, 92 файла) закрыт 2026-03-09 через две минуты после
@@ -1150,7 +1150,7 @@ tls: может быть, а может и не быть
 > обычный VLESS. Транспорт поднимается (WS отвечает `101`, gRPC шлёт
 > SETTINGS), после чего пир закрывает соединение без единой строки в логе.
 > В клиентах на ванильном sing-box такие узлы не работают; в форке слой
-> добавлен ([клиент VLESS Encryption](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md)).
+> добавлен ([клиент VLESS Encryption](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.ru.md)).
 
 Позиция апстрима та же, что по XHTTP ([§4.8](#48-апстрим-отказался-от-xhttp)).
 Запрос [SagerNet/sing-box#4179](https://github.com/SagerNet/sing-box/issues/4179)
@@ -1405,7 +1405,7 @@ build-тегами. Обратный порт, платформы sing-box в Xr
 файлов с пометкой `// lx`, за build-тегами. Сборка без тегов — апстрим
 байт в байт. Каждый релиз `upstream/stable` вливается в течение дней.
 У хотфиксов апстримных багов есть условие снятия (реестр
-[хотфиксов](../SPECS/FEATURES/004-HOTFIXES/FEATURE.md)). Там, где
+[хотфиксов](../SPECS/FEATURES/004-HOTFIXES/FEATURE.ru.md)). Там, где
 апстримная зависимость не даёт нужного, она заменяется форк-сабмодулем.
 Для этого документа это `utls-lx` ([§1.2](#12-utls-собирает-clienthello-по-пресету-браузера)).
 
@@ -1415,14 +1415,14 @@ build-тегами. Обратный порт, платформы sing-box в Xr
 
 | Что | Ванильный sing-box | sing-box-lx | Где |
 |---|---|---|---|
-| **XHTTP** | Транспорта нет: только `ws`, `grpc`, `httpupgrade`, `http`, `quic`. Узел с `xhttp` не загружается | Нативный транспорт `xhttp` за `with_xhttp`: все режимы, версия HTTP по правилу Xray, `xmux`, паддинг, размещение сессии | [§4](#4-xhttp), [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md) |
-| **REALITY: гибридный key share** | Вырезает `X25519MLKEM768` из приветствия (обход для старого uTLS, [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520)). Против Xray ≥ v26.9.8 каждый узел уходит на сайт-прикрытие | Шлёт то, что несёт пресет; `AuthKey` по тому ключу, который выберет сервер | [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **REALITY: версия клиента** | Устаревшая константа; сервер с `minClientVer` отсекает | Минимум, который требует сервер | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **REALITY: `key_share`** | Поля нет | `classical` / `hybrid` по узлу — для сетей, теряющих двухсегментное приветствие | [§1.3](#13-браузеры-шлют-гибридный-key-share), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **REALITY: фрагментация** | `fragment` / `record_fragment` обходят REALITY стороной | Действуют и на REALITY; защиту от релея, перенаправляющего по SNI, настраивает `lx.sniff_guard` | [§1.4](#14-фрагментация-разрезает-sni-на-куски), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **Отпечатки uTLS** | `metacubex/utls`: гибридный шар только у `chrome` | Форк `utls-lx`: плюс `firefox` (Firefox 148) и `safari` (Safari 26.3) с гибридом и `chrome_155` (Chrome 155) по явному имени | [§1.2](#12-utls-собирает-clienthello-по-пресету-браузера), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **Vision** | Есть (`sing-vmess`), только поверх TLS/REALITY на голом TCP | То же, плюс поверх VLESS `encryption` на любом транспорте | [§3.3](#33-vision-работает-поверх-голого-tcp-или-vless-encryption), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
-| **VLESS `encryption`** | Нет; поле отвергается как неизвестное, узлы с ним не работают во всей экосистеме sing-box | Клиентская половина `mlkem768x25519plus`: все виды, `0rtt`/`1rtt`, паддинг | [§5](#5-vless-encryption-постквантовый-слой), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
+| **XHTTP** | Транспорта нет: только `ws`, `grpc`, `httpupgrade`, `http`, `quic`. Узел с `xhttp` не загружается | Нативный транспорт `xhttp` за `with_xhttp`: все режимы, версия HTTP по правилу Xray, `xmux`, паддинг, размещение сессии | [§4](#4-xhttp), [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.ru.md) |
+| **REALITY: гибридный key share** | Вырезает `X25519MLKEM768` из приветствия (обход для старого uTLS, [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520)). Против Xray ≥ v26.9.8 каждый узел уходит на сайт-прикрытие | Шлёт то, что несёт пресет; `AuthKey` по тому ключу, который выберет сервер | [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **REALITY: версия клиента** | Устаревшая константа; сервер с `minClientVer` отсекает | Минимум, который требует сервер | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **REALITY: `key_share`** | Поля нет | `classical` / `hybrid` по узлу — для сетей, теряющих двухсегментное приветствие | [§1.3](#13-браузеры-шлют-гибридный-key-share), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **REALITY: фрагментация** | `fragment` / `record_fragment` обходят REALITY стороной | Действуют и на REALITY; защиту от релея, перенаправляющего по SNI, настраивает `lx.sniff_guard` | [§1.4](#14-фрагментация-разрезает-sni-на-куски), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **Отпечатки uTLS** | `metacubex/utls`: гибридный шар только у `chrome` | Форк `utls-lx`: плюс `firefox` (Firefox 148) и `safari` (Safari 26.3) с гибридом и `chrome_155` (Chrome 155) по явному имени | [§1.2](#12-utls-собирает-clienthello-по-пресету-браузера), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **Vision** | Есть (`sing-vmess`), только поверх TLS/REALITY на голом TCP | То же, плюс поверх VLESS `encryption` на любом транспорте | [§3.3](#33-vision-работает-поверх-голого-tcp-или-vless-encryption), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md) |
+| **VLESS `encryption`** | Нет; поле отвергается как неизвестное, узлы с ним не работают во всей экосистеме sing-box | Клиентская половина `mlkem768x25519plus`: все виды, `0rtt`/`1rtt`, паддинг | [§5](#5-vless-encryption-постквантовый-слой), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md) |
 | **VLESS `decryption`** (сервер) | Нет | Нет, намеренно: форк клиентский | [§5.3](#53-слой-лежит-между-vless-и-транспортом) |
 | **ML-DSA-65 в REALITY**, `spiderX` | Нет | Нет, вне фичи | [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт) |
 | **XHTTP `downloadSettings`** | Нет транспорта | Нет поля: даунлинк идёт тем же путём, что аплинк | [§4.2](#42-аплинк-и-даунлинк-идут-разными-http-запросами) |
@@ -1469,15 +1469,15 @@ build-тегами. Обратный порт, платформы sing-box в Xr
   `encryption`, [§7](lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello) REALITY `key_share`, [§9](lx-config.ru.md#9-clienthello-под-detour--без-дефолта) ClientHello под `detour`, [lx-block.ru.md](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni) `lx.sniff_guard`.
 - **[protocols-transports.ru.md](protocols-transports.ru.md)** — [§1](protocols-transports.ru.md#1-xhttp-транспорт)
   XHTTP: каждое поле, дефолт, ошибка.
-- Спеки фич: [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md),
-  [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md),
-  [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md).
+- Спеки фич: [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md),
+  [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.ru.md),
+  [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md).
 - Задачи с подробным разбором: [гибридный key share в REALITY](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083),
   [`key_share`](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089),
-  [слой шифрования](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md),
-  [Vision поверх шифрования](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md),
-  [`xmux`](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.md),
-  [версия HTTP](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.md).
+  [слой шифрования](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.ru.md),
+  [Vision поверх шифрования](../SPECS/TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.ru.md),
+  [`xmux`](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.ru.md),
+  [версия HTTP](../SPECS/TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.ru.md).
 - Код: `common/tls/reality_client.go`, `common/tls/utls_client.go`,
   `transport/v2rayxhttp/`, `protocol/vless/encryption/`,
   `protocol/vless/lx_encryption.go`.

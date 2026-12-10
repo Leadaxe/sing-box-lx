@@ -1,47 +1,49 @@
 # PLAN: 003 — AWG2_CLIENT_ENDPOINT
 
-## 1. Архитектура
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-AmneziaWG = WireGuard-девайс с расширенным конфигом. В sing-box девайс создаётся в `transport/wireguard` поверх `github.com/sagernet/wireguard-go`. Стратегия: **подменить модуль на `amneziawg-go`** (API-совместим с wireguard-go) и **под `with_awg`** прокидывать AWG-поля в строку конфигурации девайса; endpoint остаётся типом `wireguard`.
+## 1. Architecture
 
-## 2. Зависимость
+AmneziaWG is a WireGuard device with an extended config. In sing-box the device is created in `transport/wireguard` on top of `github.com/sagernet/wireguard-go`. Strategy: **replace the module with `amneziawg-go`** (API-compatible with wireguard-go) and **under `with_awg`** pass the AWG fields into the device configuration string; the endpoint stays the `wireguard` type.
 
-- Submodule: `submodules/amneziawg-go` → `amnezia-vpn/amneziawg-go` (pin commit).
-- `patches/` — для локальных фиксов поверх amneziawg-go (применяются скриптом сборки; пусто, если не нужны).
+## 2. Dependency
+
+- Submodule: `submodules/amneziawg-go` → `amnezia-vpn/amneziawg-go` (pin the commit).
+- `patches/` — for local fixes on top of amneziawg-go (applied by the build script; empty if not needed).
 - `go.mod` `// lx:` replace `github.com/sagernet/wireguard-go => ./submodules/amneziawg-go`.
 
-> Проверить: совпадает ли публичный API amneziawg-go (пакеты `device`, `conn`, `tun`) с тем, что импортирует `transport/wireguard`. Если расходится — минимальные `patches/` или адаптерный слой в новом файле.
+> Check: does the public API of amneziawg-go (packages `device`, `conn`, `tun`) match what `transport/wireguard` imports. If it differs — minimal `patches/` or an adapter layer in a new file.
 
-## 3. Изменяемые / новые файлы
+## 3. Changed / new files
 
-| Файл | Тип | Изменения |
+| File | Type | Changes |
 |------|-----|-----------|
 | `.gitmodules`, `submodules/amneziawg-go` | **new** | Submodule, pinned commit |
-| `patches/*.patch` | **new** | (опц.) патчи поверх amneziawg-go |
+| `patches/*.patch` | **new** | (optional) patches on top of amneziawg-go |
 | `go.mod` / `go.sum` | `// lx:` | `replace` wireguard-go → submodule |
-| `option/wireguard_awg.go` | **new** | Под-структура/поля `Jc,Jmin,Jmax,S1,S2,H1..H4,I1..I5` + парс/валидация |
-| `option/…wireguard endpoint options` | `// lx:` | встроить AWG-поля в `WireGuardEndpointOptions` (минимум строк) |
-| `transport/wireguard/device_awg.go` | **new** (`//go:build with_awg`) | Формирование AWG-строки конфига девайса |
-| `transport/wireguard/device_stub_awg.go` | **new** (`//go:build !with_awg`) | Ошибка «awg not built», если AWG-поля заданы |
-| `protocol/wireguard/endpoint.go` | `// lx:` | Прокинуть AWG-опции в создание девайса (1 ветка под флагом) |
-| `include/awg.go` / правка `include/wireguard.go` | new/`// lx:` | Проводка под тегом (если нужно) |
-| `lx-test/config/awg2_*.json` | **new** | Конфиги для `sing-box check` |
+| `option/wireguard_awg.go` | **new** | Sub-struct/fields `Jc,Jmin,Jmax,S1,S2,H1..H4,I1..I5` + parsing/validation |
+| `option/…wireguard endpoint options` | `// lx:` | embed the AWG fields in `WireGuardEndpointOptions` (as few lines as possible) |
+| `transport/wireguard/device_awg.go` | **new** (`//go:build with_awg`) | Building the AWG device config string |
+| `transport/wireguard/device_stub_awg.go` | **new** (`//go:build !with_awg`) | Error "awg not built" if AWG fields are set |
+| `protocol/wireguard/endpoint.go` | `// lx:` | Pass the AWG options into device creation (1 branch under the flag) |
+| `include/awg.go` / edit of `include/wireguard.go` | new/`// lx:` | Wiring under the tag (if needed) |
+| `lx-test/config/awg2_*.json` | **new** | Configs for `sing-box check` |
 
-## 4. Зона касания upstream (для ребейза)
+## 4. Upstream touch zone (for rebase)
 
-`go.mod`/`go.sum`, файл опций wireguard-endpoint, `protocol/wireguard/endpoint.go`, `transport/wireguard/*` (минимально). Девайс-логика и опции AWG — в **новых** файлах под тегом → основной конфликт только в `go.mod` и одной ветке endpoint.
+`go.mod`/`go.sum`, the wireguard-endpoint options file, `protocol/wireguard/endpoint.go`, `transport/wireguard/*` (minimally). The AWG device logic and options are in **new** files under the tag → the only main conflicts are in `go.mod` and one endpoint branch.
 
-## 5. Порядок работ
+## 5. Order of work
 
-1. Submodule + `go.mod` replace; собрать обычный WG (без `with_awg`) — поведение upstream.
-2. Сверить API amneziawg-go vs `transport/wireguard`; при необходимости `patches/`.
-3. Опции AWG (`wireguard_awg.go` + `// lx:` поля).
-4. `device_awg.go` (формат `jc=/h1=/i1=…`) под `with_awg`; stub без тега.
-5. Прокидка в endpoint; конфиги; `check`; ручной коннект к AWG2-серверу.
+1. Submodule + `go.mod` replace; build plain WG (without `with_awg`) — upstream behavior.
+2. Compare the amneziawg-go API with `transport/wireguard`; add `patches/` if needed.
+3. AWG options (`wireguard_awg.go` + `// lx:` fields).
+4. `device_awg.go` (the `jc=/h1=/i1=…` format) under `with_awg`; a stub without the tag.
+5. Pass-through into the endpoint; configs; `check`; a manual connection to an AWG2 server.
 
-## 6. Риски
+## 6. Risks
 
-- **API-дрейф** amneziawg-go относительно версии wireguard-go, на которую завязан upstream (`v0.0.2-beta.1.0.20260224…`). Возможен лаг — фиксировать совместимый коммит сабмодуля, не «latest».
-- **Регистр I1–I5** (uppercase) — silent ignore при ошибке; валидировать.
-- Взаимодействие junk/CPS с `persistent_keepalive` и MTU — проверять на реальном сервере.
-- Доменный `server` + FakeIP: может потребоваться override резолва (референс hoaxisr) — добавлять только при подтверждённой необходимости.
+- **API drift** of amneziawg-go relative to the wireguard-go version upstream depends on (`v0.0.2-beta.1.0.20260224…`). A lag is possible — pin a compatible submodule commit, not "latest".
+- **Case of I1–I5** (uppercase) — silently ignored on error; validate.
+- Interaction of junk/CPS with `persistent_keepalive` and MTU — check on a real server.
+- A domain `server` + FakeIP: a resolve override may be needed (reference: hoaxisr) — add only when the need is confirmed.

@@ -1,26 +1,30 @@
 # PLAN: 050 — URLTEST_ZOMBIE_RUN_SURVIVES_RESTART
 
-## Порядок фиксов задан зависимостью, а не удобством
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-`batch.Wait()` — это чистый `wg.Wait()`
-(`sing@v0.8.12.../common/batch/batch.go:76`): он **не слушает отмену ctx**.
-Отмена контекста, который `batch.New` возвращает, доходит только до тех задач,
-которые сами её проверяют.
+## The order of fixes is set by dependency, not by convenience
 
-Отсюда вывод, определяющий весь план: **уровень 3 в одиночку проблему не решает.**
-Даже отменяя ctx группы в `Close()`, мы не разблокируем `Wait()`, пока сами
-задачи не научатся завершаться по отмене. А задача завершится по отмене, только
-если её разбудит уровень 1 или 2. Поэтому 1 и 2 — обязательные, 3 — то, что
-делает результат наблюдаемым и закрывает диагностический критерий.
+`batch.Wait()` is a plain `wg.Wait()`
+(`sing@v0.8.12.../common/batch/batch.go:76`): it **does not listen to ctx
+cancellation**. The cancellation of the context that `batch.New` returns
+reaches only the tasks that check it themselves.
 
-## Уровень 1 — дедлайны на XHTTP-conn (корень)
+The conclusion that defines the whole plan: **level 3 alone does not solve the
+problem.** Even if we cancel the group ctx in `Close()`, we do not unblock
+`Wait()` until the tasks themselves learn to finish on cancellation. And a task
+finishes on cancellation only if level 1 or 2 wakes it. So 1 and 2 are
+mandatory, 3 is what makes the result observable and closes the diagnostic
+criterion.
 
-`transport/v2rayxhttp/conn.go`. Сейчас `streamConn` и `splitConn` возвращают
-`os.ErrInvalid` на все три `Set*Deadline`. Заменяем на рабочую реализацию.
+## Level 1 — deadlines on the XHTTP conn (the root)
 
-Механика: `io.Pipe` не умеет дедлайны, но `PipeWriter.CloseWithError(err)`
-мгновенно разблокирует висящий `Write` этой ошибкой. Значит дедлайн = таймер,
-который по истечении вызывает `CloseWithError(os.ErrDeadlineExceeded)`.
+`transport/v2rayxhttp/conn.go`. Currently `streamConn` and `splitConn` return
+`os.ErrInvalid` on all three `Set*Deadline`. We replace that with a working
+implementation.
+
+Mechanics: `io.Pipe` has no deadlines, but `PipeWriter.CloseWithError(err)`
+instantly unblocks a hanging `Write` with that error. So a deadline is a timer
+that on expiry calls `CloseWithError(os.ErrDeadlineExceeded)`.
 
 ```go
 type deadlinePipe struct {
@@ -29,8 +33,8 @@ type deadlinePipe struct {
 	timer  *time.Timer
 }
 
-// setWriteDeadline (пере)взводит таймер: истёкший дедлайн рвёт висящий Write
-// ошибкой os.ErrDeadlineExceeded, нулевое время снимает дедлайн.
+// setWriteDeadline (re)arms the timer: an expired deadline breaks a hanging Write
+// with os.ErrDeadlineExceeded, a zero time clears the deadline.
 func (d *deadlinePipe) setWriteDeadline(t time.Time) error {
 	d.access.Lock()
 	defer d.access.Unlock()
@@ -53,37 +57,39 @@ func (d *deadlinePipe) setWriteDeadline(t time.Time) error {
 }
 ```
 
-Read-сторона: у `streamConn` чтение упирается в `<-c.created` и затем в
-`reader.Read`; у `splitConn` — сразу в `reader.Read`. Оба — тела HTTP-ответа,
-их прерывает `reader.Close()`. `SetReadDeadline` реализуем тем же таймером,
-закрывающим reader (для `streamConn` — с учётом того, что reader может быть
-ещё не привязан: тогда закрываем после `created`, либо взводим флаг, который
-`Read` проверит).
+The read side: in `streamConn` a read runs into `<-c.created` and then into
+`reader.Read`; in `splitConn` straight into `reader.Read`. Both are HTTP
+response bodies, interrupted by `reader.Close()`. We implement
+`SetReadDeadline` with the same timer closing the reader (for `streamConn` —
+taking into account that the reader may not be bound yet: then we close after
+`created`, or set a flag that `Read` will check).
 
-`SetDeadline` = оба. Таймеры гасятся в `Close`, чтобы не течь.
+`SetDeadline` = both. The timers are stopped in `Close` so they do not leak.
 
-**Почему не «просто убрать `NeedAdditionalReadDeadline`»:** этот метод сообщает
-верхним слоям, что conn дедлайнов не поддерживает и нужна внешняя обёртка. После
-R1 его следует пересмотреть, но это отдельное решение — на этапе реализации
-проверить, кто его читает, и не менять поведение вслепую.
+**Why not "just remove `NeedAdditionalReadDeadline`":** this method tells the
+upper layers that the conn does not support deadlines and an external wrapper is
+needed. After R1 it should be reconsidered, but that is a separate decision — at
+the implementation stage check who reads it, and do not change the behavior
+blindly.
 
-`packetConn` (packet-up) уже отменяем — он держит `c.ctx` и проверяет его в
-`sendPacket`; там правок не требуется, только сверить, что `Set*Deadline` не
-мешают (сейчас у него дедлайнов нет — добавить по тому же образцу для
-единообразия, если это не потянет лишнего).
+`packetConn` (packet-up) is already cancellable — it holds `c.ctx` and checks it
+in `sendPacket`; no changes are needed there, only verify that `Set*Deadline` do
+not interfere (it has no deadlines now — add them on the same pattern for
+uniformity, if that does not pull in too much).
 
-## Уровень 2 — отмена ctx на диале рвёт хендшейк
+## Level 2 — ctx cancellation on dial breaks the handshake
 
-Две точки, обе наши.
+Two points, both ours.
 
-**2a. `transport/v2rayxhttp/conn.go` — сторож ctx в `dialStreamOne`/`dialStreamUp`.**
-Conn отдаётся наверх до того, как `RoundTrip` реально поднял поток. Пока conn не
-стал рабочим, отмена ctx диала должна закрывать pipe:
+**2a. `transport/v2rayxhttp/conn.go` — a ctx guard in `dialStreamOne`/`dialStreamUp`.**
+The conn is handed up before `RoundTrip` has actually brought the stream up.
+Until the conn becomes working, cancellation of the dial ctx must close the
+pipe:
 
 ```go
-// lx: 050 — conn отдан до готовности RoundTrip; пока поток не поднялся,
-// отмена диал-контекста обязана освобождать висящий Write (иначе хендшейк
-// поверх этого conn не прерывается ничем).
+// lx: 050 — the conn is handed up before RoundTrip is ready; until the stream
+// is up, cancelling the dial context must free a hanging Write (otherwise a
+// handshake over this conn cannot be interrupted by anything).
 go func() {
 	select {
 	case <-ctx.Done():
@@ -93,21 +99,22 @@ go func() {
 }()
 ```
 
-Сторож обязан завершаться по `conn.created` — иначе он переживёт диал и будет
-рвать уже рабочее пользовательское соединение при отмене диал-контекста
-(это и есть требование R4).
+The guard must finish on `conn.created` — otherwise it outlives the dial and
+will break an already working user connection when the dial context is
+cancelled (this is requirement R4).
 
-**2b. `protocol/vless/lx_encryption.go` — дедлайн вокруг `Handshake`.**
-`ClientInstance.Handshake` не принимает ctx (провод SPEC 032 не трогаем), но
-теперь conn под ним умеет дедлайны — значит хендшейк можно ограничить снаружи:
+**2b. `protocol/vless/lx_encryption.go` — a deadline around `Handshake`.**
+`ClientInstance.Handshake` does not take a ctx (we do not touch the SPEC 032
+wire), but the conn under it now supports deadlines — so the handshake can be
+bounded from outside:
 
 ```go
 func (h *vlessDialer) wrapEncryption(ctx context.Context, conn net.Conn) (net.Conn, error) {
 	if h.encryption == nil {
 		return conn, nil
 	}
-	// lx: 050 — Handshake работает с голым net.Conn и внутри пишет в conn без
-	// проверки ctx; ограничиваем его дедлайном conn'а и снимаем дедлайн после.
+	// lx: 050 — Handshake works with a bare net.Conn and writes to the conn inside
+	// without checking ctx; we bound it by the conn deadline and clear the deadline after.
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 		defer conn.SetDeadline(time.Time{})
@@ -116,63 +123,67 @@ func (h *vlessDialer) wrapEncryption(ctx context.Context, conn net.Conn) (net.Co
 }
 ```
 
-Сигнатура `wrapEncryption` получает `ctx` — вызов в
-`protocol/vless/outbound.go:190` правится на одну строку (файл upstream-owned,
-касание минимальное, как и задумано разделением SPEC 032).
+The signature of `wrapEncryption` gets `ctx` — the call in
+`protocol/vless/outbound.go:190` is changed by one line (the file is
+upstream-owned, the touch is minimal, as intended by the SPEC 032 split).
 
-## Уровень 3 — `Close()` группы отменяет прогон
+## Level 3 — the group's `Close()` cancels the run
 
 `protocol/group/urltest.go`.
 
-1. `URLTestGroup` получает собственный child-ctx и его `cancel`:
-   в `NewURLTestGroup` — `ctx, cancel := context.WithCancel(ctx)`, поля
+1. `URLTestGroup` gets its own child ctx and its `cancel`: in
+   `NewURLTestGroup` — `ctx, cancel := context.WithCancel(ctx)`, fields
    `ctx`/`cancel`.
-2. `Close()` вызывает `g.cancel()` (под тем же `g.access`, где уже гасится
-   ticker). Отмена доходит до задач `testNodes` через `testCtx`, а те — до
-   висящего `Write` через уровни 1–2.
-3. `testNodes`: batch создаётся на `ctx`-аргументе, а `testCtx` — от `g.ctx`.
-   Рассогласование убирается: `testCtx` строится от того же ctx, что и batch
-   (`context.WithTimeout(ctx, C.TCPTimeout)` — ctx, возвращённый `batch.New`).
-   Тогда и первая ошибка в batch, и отмена группы гасят остальные задачи.
-4. Проверить `PostStart`: `go g.CheckOutbounds(false)` остаётся, но теперь
-   отменяем — принудительная регистрация горутины в WaitGroup не нужна, если
-   критерий приёмки №3 выполняется отменой. Если на стенде окажется, что не
-   выполняется, — добавить `sync.WaitGroup` и ждать её в `Close` с потолком.
+2. `Close()` calls `g.cancel()` (under the same `g.access` where the ticker is
+   already stopped). The cancellation reaches the `testNodes` tasks through
+   `testCtx`, and they reach the hanging `Write` through levels 1–2.
+3. `testNodes`: the batch is created on the `ctx` argument, while `testCtx` is
+   from `g.ctx`. The mismatch is removed: `testCtx` is built from the same ctx
+   as the batch (`context.WithTimeout(ctx, C.TCPTimeout)` — the ctx returned by
+   `batch.New`). Then both the first error in the batch and the group
+   cancellation stop the remaining tasks.
+4. Check `PostStart`: `go g.CheckOutbounds(false)` stays, but is now
+   cancellable — forced registration of the goroutine in a WaitGroup is not
+   needed if acceptance criterion No. 3 is met by cancellation. If on the stand
+   it turns out not to be met, add a `sync.WaitGroup` and wait on it in `Close`
+   with a ceiling.
 
-## Изменяемые файлы
+## Files changed
 
-| Файл | Зона | Что |
+| File | Zone | What |
 |---|---|---|
-| `transport/v2rayxhttp/conn.go` | наш (фича 002) | Дедлайны `streamConn`/`splitConn`, сторож ctx в `dialStreamOne`/`dialStreamUp` |
-| `protocol/vless/lx_encryption.go` | наш (фича 012) | `wrapEncryption(ctx, conn)` + дедлайн на хендшейк |
-| `protocol/vless/outbound.go` | upstream | Одна строка вызова `wrapEncryption` |
-| `protocol/group/urltest.go` | upstream (фича 007) | child-ctx + `cancel` в `Close`, согласование `testCtx` с batch-ctx |
-| `transport/v2rayxhttp/*_test.go` | наш | Стенд-репро: сервер принимает TCP и не читает тело |
-| `protocol/group/urltest_*_test.go` | наш | Регрессия: после `Close()` горутины прогона уходят |
+| `transport/v2rayxhttp/conn.go` | ours (feature 002) | Deadlines of `streamConn`/`splitConn`, a ctx guard in `dialStreamOne`/`dialStreamUp` |
+| `protocol/vless/lx_encryption.go` | ours (feature 012) | `wrapEncryption(ctx, conn)` + a handshake deadline |
+| `protocol/vless/outbound.go` | upstream | One line of the `wrapEncryption` call |
+| `protocol/group/urltest.go` | upstream (feature 007) | child ctx + `cancel` in `Close`, aligning `testCtx` with the batch ctx |
+| `transport/v2rayxhttp/*_test.go` | ours | Stand repro: the server accepts TCP and does not read the body |
+| `protocol/group/urltest_*_test.go` | ours | Regression: after `Close()` the run goroutines exit |
 
-Зона касания upstream — минимальная: одна строка в `outbound.go` и локальные
-правки жизненного цикла в `urltest.go`. Оба места помечаются `// lx: 050`.
+The upstream touch zone is minimal: one line in `outbound.go` and local
+lifecycle edits in `urltest.go`. Both places are marked `// lx: 050`.
 
-## Стенд
+## Stand
 
-Узлы пользователя не нужны и недоступны. Репро строится локально:
+The user's nodes are not needed and not available. The repro is built locally:
 
-- `net.Listener`, который принимает TCP-соединение и **не читает** из него
-  ничего (для TLS-варианта — принимает и молчит после ClientHello);
-- узел `vless + xhttp (stream-one) + encryption` на этот listener;
-- red: `urltest.URLTest` не возвращается, горутина живёт после `box.Close()`;
-- green: возврат ошибкой в пределах таймаута, `runtime.NumGoroutine` возвращается
-  к базовому уровню.
+- a `net.Listener` that accepts a TCP connection and **reads nothing** from it
+  (for the TLS variant — accepts and stays silent after ClientHello);
+- a `vless + xhttp (stream-one) + encryption` node on that listener;
+- red: `urltest.URLTest` does not return, the goroutine lives after
+  `box.Close()`;
+- green: it returns with an error within the timeout, `runtime.NumGoroutine`
+  returns to the baseline.
 
-Тот же стенд закрывает критерий №2 (отмена ctx в фазе хендшейка) и №5 (память).
+The same stand closes criterion No. 2 (ctx cancellation in the handshake phase)
+and No. 5 (memory).
 
-## Риски
+## Risks
 
-- **Ложные разрывы живых соединений** (R4). Основной риск — сторож ctx в 2a,
-  переживший диал. Митигация: выход сторожа по `conn.created`, плюс тест на
-  живом локальном XHTTP-сервере, что отмена диал-контекста после успешного
-  диала не рвёт поток.
-- **`NeedAdditionalReadDeadline`.** Менять его значение без разбора потребителей
-  нельзя — вынесено в отдельный шаг с проверкой вызовов.
-- **Гонка таймера и `Close`.** Таймеры дедлайнов обязаны гаситься в `Close` под
-  тем же мьютексом; проверяется `-race`.
+- **False breaks of live connections** (R4). The main risk is the ctx guard in
+  2a outliving the dial. Mitigation: the guard exits on `conn.created`, plus a
+  test on a live local XHTTP server that cancelling the dial context after a
+  successful dial does not break the stream.
+- **`NeedAdditionalReadDeadline`.** Its value cannot be changed without
+  reviewing the consumers — moved into a separate step with a check of calls.
+- **A race between a timer and `Close`.** The deadline timers must be stopped in
+  `Close` under the same mutex; checked with `-race`.

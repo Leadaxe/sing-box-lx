@@ -1,182 +1,197 @@
 # SPEC: 141 — XHTTP_PACKET_UP_PIPELINE
 
-**Фича:** [002-XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [002-XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — `packet-up` ждал ответ каждого upload-POST до следующей записи и не склеивал мелкие записи: скорость аплинка одного потока = размер записи / RTT |
-| Статус | D (done) — 2026-10-29: конвейер в новом файле `transport/v2rayxhttp/packetup.go` (наш пакет, апстримных файлов ноль); тесты на стабе, на живом h2c и на живом HTTP/3, `-race` зелёный; фикстура репортёра: 100 мс задержки ответа — 1615 мс → 4 мс на 512 КиБ. Живой Xray 26.3.27 (`mode: auto`, REALITY) с роутера на lx.25 2026-10-30: аплинк `packet-up` 17–38 Мбит/с с роутера; прямой A/B с macOS на том же сервере — lx.24 0,54–0,59 МБ/с, lx.25 3,7–4,6 МБ/с (×7–8), `stream-one` 5,0–5,5 (§3); на устройстве (AAR) не прогонялось; закрыта владельцем 2026-11-14 |
-| Ветка | `lx` |
-| Build-tag | `with_xhttp` |
-| Источник | [issue #58](https://github.com/Leadaxe/sing-box-lx/issues/58) (Alex01d, 2026-10-25): контролируемое воспроизведение на loopback h2-стенде с задержкой ответа 0/50/100 мс — 9,9 / 814 / 1615 мс на 16 × 32 КиБ против 5 мс у `stream-one`; архив с фикстурой в issue |
-| Связано | [002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.md) (режим, темп), [059](../059-XHTTP_XMUX/SPEC.md) (учёт POST'ов в `h_max_request_times`), [072](../072-WG_DETOUR_LIFECYCLE/SPEC.md) (бонд одного POST, conn-контекст), [076](../076-XHTTP_XMUX_BREAKER/SPEC.md) (брейкер, `GetBody`), [094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md) (наш Close нейтрален), [104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.md) (HTTP/1.1 keep-alive) |
+| Type | B (bug) — `packet-up` waited for the response of every upload POST before the next write and did not coalesce small writes: the uplink speed of one stream = write size / RTT |
+| Status | D (done) — 2026-10-29: the pipeline lives in the new file `transport/v2rayxhttp/packetup.go` (our package, zero upstream files); tests on a stub, on live h2c and on live HTTP/3, `-race` green; reporter's fixture: 100 ms response delay — 1615 ms → 4 ms per 512 KiB. Live Xray 26.3.27 (`mode: auto`, REALITY) from the router on lx.25 2026-10-30: `packet-up` uplink 17–38 Mbit/s from the router; direct A/B from macOS on the same server — lx.24 0.54–0.59 MB/s, lx.25 3.7–4.6 MB/s (×7–8), `stream-one` 5.0–5.5 (§3); not run on a device (AAR); closed by the owner 2026-11-14 |
+| Branch | `lx` |
+| Build tag | `with_xhttp` |
+| Source | [issue #58](https://github.com/Leadaxe/sing-box-lx/issues/58) (Alex01d, 2026-10-25): controlled reproduction on a loopback h2 stand with a response delay of 0/50/100 ms — 9.9 / 814 / 1615 ms for 16 × 32 KiB versus 5 ms for `stream-one`; the archive with the fixture is in the issue |
+| Related | [002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.md) (mode, pacing), [059](../059-XHTTP_XMUX/SPEC.md) (counting POSTs in `h_max_request_times`), [072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) (bound of one POST, conn context), [076](../076-XHTTP_XMUX_BREAKER/SPEC.md) (breaker, `GetBody`), [094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md) (our Close is neutral), [104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.md) (HTTP/1.1 keep-alive) |
 
-## 1. Симптом
+## 1. Symptom
 
-В `packet-up` (и в `auto` без REALITY — он разворачивается в `packet-up`, то
-есть у большинства узлов за CDN) один логический поток выгружал одну запись
-за один круговой путь к серверу. `Write` превращался в POST, `sendPacket`
-ждал заголовки ответа и дочитывал тело, и только потом верхний слой мог
-записать следующий кусок. Настройка `sc_max_each_post_bytes` ничего не меняла:
-запись в 1 байт и запись в 1 МБ одинаково становились одним POST.
+In `packet-up` (and in `auto` without REALITY — it expands to `packet-up`,
+that is, for most nodes behind a CDN) one logical stream uploaded one write
+per round trip to the server. `Write` turned into a POST, `sendPacket`
+waited for the response headers and read the body to the end, and only then
+could the upper layer write the next chunk. The `sc_max_each_post_bytes`
+setting changed nothing: a 1-byte write and a 1 MB write both became exactly
+one POST.
 
-Цена: при записях 32 КиБ и RTT 100 мс — около 2,6 Мбит/с на поток при любом
-канале; для датаграмм поверх VLESS/XHTTP (WG-цепочка) запись — один пакет
-~1,4 КиБ, потолок на порядок ниже. Код с первого коммита XHTTP (`d1b434fce`).
+The cost: with 32 KiB writes and an RTT of 100 ms — about 2.6 Mbit/s per
+stream on any link; for datagrams over VLESS/XHTTP (a WG chain) a write is
+one packet of ~1.4 KiB, and the ceiling is an order of magnitude lower. The
+code has been like this since the first XHTTP commit (`d1b434fce`).
 
-Xray (`transport/internet/splithttp/dialer.go`, `1b1647cd`) делает иначе:
-записи копятся в ограниченном pipe размером `sc_max_each_post_bytes`,
-следующий POST стартует после `httptrace.WroteRequest` предыдущего (тело
-ушло на провод), ответы собираются в фоне. Сервер складывает пакеты по `seq`
-через `uploadQueue` с окном `sc_max_buffered_posts` (дефолт 30), так что
-параллельные POST'ы одной сессии ему штатны.
+Xray (`transport/internet/splithttp/dialer.go`, `1b1647cd`) does it
+differently: writes accumulate in a bounded pipe of size
+`sc_max_each_post_bytes`, the next POST starts after `httptrace.WroteRequest`
+of the previous one (the body is on the wire), and responses are collected in
+the background. The server stacks packets by `seq` through `uploadQueue` with
+a window of `sc_max_buffered_posts` (default 30), so parallel POSTs of one
+session are normal for it.
 
-## 2. Устройство
+## 2. Design
 
-`packetConn` переехал из `conn.go` в `packetup.go` целиком; аплинк — конвейер
-из трёх частей.
+`packetConn` moved from `conn.go` to `packetup.go` as a whole; the uplink is
+a pipeline of three parts.
 
-**Буфер записей.** `Write` дописывает в `pending` (не длиннее `maxPost` —
-розыгрыш `sc_max_each_post_bytes` один раз на conn, как у Xray) и
-возвращается. Полный буфер блокирует вызывающего до тех пор, пока цикл не
-заберёт его (обратное давление); запись больше буфера уходит кусками по мере
-опустошения. Мёртвый conn (закрыт, сбой, умер контекст) будит ожидающего и
-отвечает ошибкой.
+**Write buffer.** `Write` appends to `pending` (no longer than `maxPost` —
+`sc_max_each_post_bytes` is drawn once per conn, as in Xray) and returns. A
+full buffer blocks the caller until the loop takes it (back pressure); a
+write larger than the buffer goes out in pieces as the buffer empties. A
+dead conn (closed, failed, context dead) wakes the waiter and answers with
+an error.
 
-**Цикл `uploadLoop`.** Забирает весь `pending` одним куском, присваивает
-`seq`, выдерживает `sc_min_posts_interval_ms` (`nextPostDelay`, без
-изменений), берёт слот in-flight и запускает `post` в горутине. К следующему
-куску переходит, когда тело запроса записано (`WroteRequest` — порядок на
-проводе равен порядку `seq`) или POST завершился, что раньше. Пока цикл ждёт
-или выдерживает паузу, новые записи копятся в буфере — это и есть склейка.
+**The `uploadLoop` loop.** Takes the whole `pending` in one piece, assigns
+`seq`, holds `sc_min_posts_interval_ms` (`nextPostDelay`, unchanged), takes
+an in-flight slot and starts `post` in a goroutine. It moves to the next
+piece when the request body is written (`WroteRequest` — the order on the
+wire equals the order of `seq`) or the POST has finished, whichever is
+earlier. While the loop waits or holds the pause, new writes accumulate in
+the buffer — this is the coalescing.
 
-**`post`.** Один POST = один ограниченный HTTP-обмен на conn-контексте
-(SPEC 072): `newRequest` + `applyUplinkData` (размещения, `GetBody` для
-повтора после GOAWAY — SPEC 076), `xmux.roundTrip` (учёт в
-`h_max_request_times`, брейкер — SPEC 059/076), проверка 200, дренаж,
+**`post`.** One POST = one bounded HTTP exchange on the conn context
+(SPEC 072): `newRequest` + `applyUplinkData` (placements, `GetBody` for a
+retry after GOAWAY — SPEC 076), `xmux.roundTrip` (counting in
+`h_max_request_times`, breaker — SPEC 059/076), the 200 check, drain,
 `noteSuccess`.
 
-Границы:
+Bounds:
 
-| Что | Значение | Зачем |
+| What | Value | Why |
 |-----|----------|-------|
-| `packetUpMaxInflight` | 16 | потолок POST'ов с незавершённым ответом: столько же удерживаемых payload'ов (для `GetBody`) и запас до серверного окна 30 |
-| HTTP/1.1 | 1 слот, цикл ждёт ответ | net/http не умеет pipelining — второй параллельный POST открыл бы второе соединение, а SPEC 104 держит upload-POST'ы на одном keep-alive; склейка действует |
-| таймаут POST | `packetUpPostTimeout` (5 с) + `len / packetUpMinRate` (16 КиБ/с) | склеенный POST — до `sc_max_each_post_bytes`; плоский 5-секундный бонд валил бы здоровый медленный аплинк на полном посте. Заклинившее соединение стоит одного ограниченного POST, пропорционально тому, что в него вложено |
+| `packetUpMaxInflight` | 16 | ceiling of POSTs with an unfinished response: that many retained payloads (for `GetBody`) and headroom up to the server window of 30 |
+| HTTP/1.1 | 1 slot, the loop waits for the response | net/http cannot pipeline — a second parallel POST would open a second connection, while SPEC 104 keeps upload POSTs on one keep-alive; coalescing still works |
+| POST timeout | `packetUpPostTimeout` (5 s) + `len / packetUpMinRate` (16 KiB/s) | a coalesced POST is up to `sc_max_each_post_bytes`; a flat 5-second bound would kill a healthy slow uplink on a full POST. A stuck connection costs one bounded POST, proportional to what is loaded into it |
 
-**Сбой POST** (ошибка транспорта, не-200, таймаут) — `abort`: потерянный
-пакет оставляет дыру в серверной очереди, дальше ничего не доставляется,
-поэтому поток умирает сразу. Ошибка липкая: следующий `Write` возвращает её;
-даунлинк закрывается под гейтом локального закрытия (брейкер считает один
-отказ, который уже записал `roundTrip`, а не второй за закрытое нами тело), и
-`Read` возвращает ту же причину (`uploadCause`), а не `context canceled`
-от закрытого даунлинка. После нашего `Close` всё нейтрально (SPEC 094).
+**POST failure** (transport error, non-200, timeout) — `abort`: a lost
+packet leaves a hole in the server queue, nothing further is delivered, so
+the stream dies at once. The error is sticky: the next `Write` returns it;
+the downlink is closed under the local-close gate (the breaker counts one
+failure, which `roundTrip` has already recorded, not a second one for a body
+we closed ourselves), and `Read` returns the same cause (`uploadCause`)
+instead of `context canceled` from the closed downlink. After our `Close`
+everything is neutral (SPEC 094).
 
-**Освобождение пула.** `Close` и `fail` отменяют conn-контекст и ждут выхода
-цикла и всех горутин POST (`releaseWhenIdle`), потом отдают соединение —
-`release` никогда не обгоняет запрос на этом соединении. Ожидание ограничено:
-POST'ы на отменённом контексте возвращаются сразу, таймаут поста — потолок.
+**Pool release.** `Close` and `fail` cancel the conn context and wait for
+the loop and all POST goroutines to exit (`releaseWhenIdle`), then hand the
+connection back — `release` never overtakes a request on that connection.
+The wait is bounded: POSTs on a cancelled context return at once, the POST
+timeout is the ceiling.
 
-Не меняется: размещения session/seq/данных, паддинг, `GET`-метод аплинка,
-дедлайн чтения (SPEC 050), `SetWriteDeadline` остаётся `ErrInvalid`
-(записи ложатся в буфер, за ним ограниченные POST'ы), conn-контекст и его
-независимость от dial-контекста (SPEC 072/077).
+Unchanged: the session/seq/data placements, padding, the `GET` uplink method,
+the read deadline (SPEC 050), `SetWriteDeadline` stays `ErrInvalid` (writes
+land in the buffer, followed by bounded POSTs), the conn context and its
+independence from the dial context (SPEC 072/077).
 
-## 3. Проверка
+## 3. Verification
 
-`packetup_test.go` (стаб-транспорт, который дренирует тело, сам вызывает
-`WroteRequest` и придерживает ответ по `seq`):
+`packetup_test.go` (a stub transport that drains the body, calls
+`WroteRequest` itself and holds the response by `seq`):
 
-- `TestPacketUpNextPostBeforePreviousResponse` — проверка, которую просит
-  issue: ответ POST 0 удержан после потребления тела, POST 1 приходит до его
-  освобождения.
-- `TestPacketUpBatchesSmallWrites` — 20 записей при паузе 200 мс → меньше
-  20 POST'ов, байты целиком и по порядку.
-- `TestPacketUpLargeWriteSplit` — 3500 байт при `sc_max_each_post_bytes:
-  1000` → куски не больше 1000, ничего не потеряно.
-- `TestPacketUpInflightBound` — потолок 2: третий POST не уходит, пока не
-  отпущен один из удержанных ответов.
-- `TestPacketUpFailedPostFailsStream` — 502 на `seq` 1: `Write` и `Read`
-  возвращают `unexpected upload status`.
-- `TestPacketUpCloseWithHeldResponses` — `Close` с удержанным ответом не
-  блокируется, `openUsage` = 0, `Write` после — `net.ErrClosed`.
-- `TestPacketUpLiveH2Pipelined` — фикстура issue над настоящим x/net h2c:
-  16 × 32 КиБ при задержке ответа 50 мс — быстрее половины 16 × 50 мс,
-  множество `seq` без дыр и дублей.
-- `TestHTTP3PacketUpPipelined` (`packetup_http3_test.go`, `with_quic`) — то
-  же над quic-go: `WroteRequest` там срабатывает, конвейер работает.
+- `TestPacketUpNextPostBeforePreviousResponse` — the check the issue asks
+  for: the response of POST 0 is held after the body is consumed, POST 1
+  arrives before it is released.
+- `TestPacketUpBatchesSmallWrites` — 20 writes with a 200 ms pause → fewer
+  than 20 POSTs, bytes complete and in order.
+- `TestPacketUpLargeWriteSplit` — 3500 bytes with `sc_max_each_post_bytes:
+  1000` → pieces of at most 1000, nothing lost.
+- `TestPacketUpInflightBound` — ceiling 2: the third POST does not go out
+  until one of the held responses is released.
+- `TestPacketUpFailedPostFailsStream` — 502 on `seq` 1: `Write` and `Read`
+  return `unexpected upload status`.
+- `TestPacketUpCloseWithHeldResponses` — `Close` with a held response does
+  not block, `openUsage` = 0, `Write` after it — `net.ErrClosed`.
+- `TestPacketUpLiveH2Pipelined` — the issue fixture over a real x/net h2c:
+  16 × 32 KiB with a 50 ms response delay — faster than half of 16 × 50 ms,
+  the set of `seq` without holes and duplicates.
+- `TestHTTP3PacketUpPipelined` (`packetup_http3_test.go`, `with_quic`) — the
+  same over quic-go: `WroteRequest` fires there, the pipeline works.
 
-Переведены на склейку: `TestHTTP1PacketUp`,
-`TestPacketUpUploadsCountAgainstRequestLimit` (ждут посадки POST перед
-следующей записью), `TestPacketUpPostBounded` (первый `Write` ложится в
-буфер; таймаут поста ронит поток, следующие `Write` и `Read` отдают
-`DeadlineExceeded`).
+Switched to coalescing: `TestHTTP1PacketUp`,
+`TestPacketUpUploadsCountAgainstRequestLimit` (wait for the POST to land
+before the next write), `TestPacketUpPostBounded` (the first `Write` lands
+in the buffer; the POST timeout kills the stream, the following `Write` and
+`Read` return `DeadlineExceeded`).
 
-Пакет под `with_xhttp` и `with_xhttp,with_quic` зелёный, `-race` по
-`PacketUp|HTTP1` × 3 чистый; сборка под полным `LX_TAGS` и без тегов проходит.
+The package under `with_xhttp` and `with_xhttp,with_quic` is green, `-race`
+on `PacketUp|HTTP1` × 3 is clean; the build under the full `LX_TAGS` and
+without tags passes.
 
-Фикстура репортёра (`run.py` из issue, Go 1.26.10, darwin/arm64) на
-починенном дереве:
+The reporter's fixture (`run.py` from the issue, Go 1.26.10, darwin/arm64)
+on the fixed tree:
 
-| Задержка ответа | было (issue) | стало | POST'ов |
+| Response delay | was (issue) | now | POSTs |
 |---|---:|---:|---:|
-| 0 мс | 9,9 мс | 7,4 мс | 1 |
-| 50 мс | 814 мс | 4,3 мс | 1 |
-| 100 мс | 1615 мс | 4,1 мс | 1 |
+| 0 ms | 9.9 ms | 7.4 ms | 1 |
+| 50 ms | 814 ms | 4.3 ms | 1 |
+| 100 ms | 1615 ms | 4.1 ms | 1 |
 
-16 записей по 32 КиБ ушли одним POST — буфер в 1 МБ вместил всё, пока цикл
-поднимал первый.
+16 writes of 32 KiB went out in one POST — the 1 MB buffer held everything
+while the loop was raising the first one.
 
-Не прогнано: живой Xray-сервер (переупорядочивание `uploadQueue` и
-`sc_max_buffered_posts` на той стороне — по коду `hub.go`/`upload_queue.go`,
-`Push` при полной очереди блокирует хендлер, ошибки нет), устройство.
+Not run: a live Xray server (reordering of `uploadQueue` and
+`sc_max_buffered_posts` on that side — per the code of `hub.go`/
+`upload_queue.go`, `Push` on a full queue blocks the handler, no error), a
+device.
 
-Полевой поиск 2026-10-30 (`v1.14.4-lx.25`, роутер владельца через API
-лаунчера): единственный `packet-up`-узел в его наборе — Liberty
-«Германия-БС-6» (CDN-фронт, аплинк в заголовках GET: `uplink_data_placement:
-header`, `uplink_http_method: GET`) — отвечает `504 Gateway Timeout` на
-download-GET и на upload одинаково на lx.22, lx.24 и lx.25 (standalone на
-macOS) и с роутера через WARP MASQUE: origin за фронтом не отвечает, к клиенту
-не относится. `stream-one`-сервер Xray (Турция-БС-3) копию с `mode: packet-up` отверг
-`400` — это проверка [142 §1](../142-XHTTP_CLIENT_AUDIT/SPEC.md), не конвейера.
+Field search 2026-10-30 (`v1.14.4-lx.25`, the owner's router through the
+launcher API): the only `packet-up` node in his set is Liberty
+`Германия-БС-6` (a CDN front, uplink in GET headers: `uplink_data_placement:
+header`, `uplink_http_method: GET`) — it answers `504 Gateway Timeout` to
+the download GET and to the upload alike on lx.22, lx.24 and lx.25
+(standalone on macOS) and from the router through WARP MASQUE: the origin
+behind the front does not answer, this is not a client matter. The Xray
+`stream-one` server (`Турция-БС-3`) rejected a copy with `mode: packet-up`
+with `400` — this is the check of [142 §1](../142-XHTTP_CLIENT_AUDIT/SPEC.md),
+not of the pipeline.
 
-Живой замер 2026-10-30 — Xray 26.3.27 владельца (`xhttpSettings.mode: auto`,
-REALITY, маска `gateway.icloud.com`) с роутера на `v1.14.4-lx.25`,
-`StartNetworkQualityTest` демона (Apple networkQuality, бит/с) через копии
-одного узла в разных режимах, холостая задержка 140–270 мс:
+Live measurement 2026-10-30 — the owner's Xray 26.3.27
+(`xhttpSettings.mode: auto`, REALITY, mask `gateway.icloud.com`) from the
+router on `v1.14.4-lx.25`, the daemon's `StartNetworkQualityTest` (Apple
+networkQuality, bit/s) through copies of one node in different modes, idle
+latency 140–270 ms:
 
-| Путь | Аплинк | Даунлинк |
+| Path | Uplink | Downlink |
 |---|---:|---:|
-| XHTTP `packet-up`, прогон 1 | 37,7 Мбит/с | 57,0 Мбит/с |
-| XHTTP `packet-up`, прогон 2 | 16,9 Мбит/с | 71,9 Мбит/с |
-| XHTTP `stream-one` | 24,6 Мбит/с | 76,7 Мбит/с |
-| VLESS Vision (тот же сервер, база канала) | 75,6 Мбит/с | 88,0 Мбит/с |
+| XHTTP `packet-up`, run 1 | 37.7 Mbit/s | 57.0 Mbit/s |
+| XHTTP `packet-up`, run 2 | 16.9 Mbit/s | 71.9 Mbit/s |
+| XHTTP `stream-one` | 24.6 Mbit/s | 76.7 Mbit/s |
+| VLESS Vision (same server, link baseline) | 75.6 Mbit/s | 88.0 Mbit/s |
 
-Потолок старого кода на этом пути — одна запись за RTT: 16–32 КиБ за 200 мс,
-0,7–1,3 Мбит/с; конвейер даёт в 13–30 раз больше и того же порядка, что
-`stream-one`. Разброс между прогонами — канал (Vision в том же окне тоже
-плавал), не транспорт. Сервер принял склеенные и перекрывающиеся POST'ы без ошибок в логе ядра.
+The ceiling of the old code on this path is one write per RTT: 16–32 KiB per
+200 ms, 0.7–1.3 Mbit/s; the pipeline gives 13–30 times more, of the same
+order as `stream-one`. The spread between runs is the link (Vision in the
+same window also fluctuated), not the transport. The server accepted
+coalesced and overlapping POSTs with no errors in the core log.
 
-Прямой A/B с macOS (тот же сервер, путь Mac → роутер → WARP MASQUE → Brume по
-временному правилу роутера; standalone-ядро из релизных darwin-arm64 архивов,
-socks на loopback, `curl` POST 8 МиБ на `speed.cloudflare.com/__up` через
-узел, выход 31.184.97.44, RTT ≈ 200 мс):
+A direct A/B from macOS (the same server, path Mac → router → WARP MASQUE →
+Brume by a temporary router rule; a standalone core from the release
+darwin-arm64 archives, socks on loopback, `curl` POST of 8 MiB to
+`speed.cloudflare.com/__up` through the node, exit 31.184.97.44, RTT ≈ 200
+ms):
 
-| Ядро, режим | Аплоад 8 МиБ | Скорость |
+| Core, mode | Upload of 8 MiB | Speed |
 |---|---:|---:|
-| lx.24, `packet-up` (×4) | 14,3–15,6 с | 0,54–0,59 МБ/с |
-| lx.25, `packet-up` (×4) | 1,8–2,2 с | 3,7–4,6 МБ/с |
-| lx.25, `stream-one` (×2) | 1,5–1,7 с | 5,0–5,5 МБ/с |
+| lx.24, `packet-up` (×4) | 14.3–15.6 s | 0.54–0.59 MB/s |
+| lx.25, `packet-up` (×4) | 1.8–2.2 s | 3.7–4.6 MB/s |
+| lx.25, `stream-one` (×2) | 1.5–1.7 s | 5.0–5.5 MB/s |
 
-Конвейер даёт в 7–8 раз больше старого кода на том же пути и в пределах
-20 % от `stream-one`. Устройство (AAR) не прогонялось.
+The pipeline gives 7–8 times more than the old code on the same path and
+comes within 20 % of `stream-one`. A device (AAR) was not run.
 
-## 4. Границы
+## 4. Boundaries
 
-- `packetUpMaxInflight` — константа пакета, не ключ конфига: у Xray потолка на
-  клиенте нет вовсе, а серверное окно 30 — ключ сервера.
-- Ротация соединения внутри долгого `packet-up`-потока по
-  `h_max_request_times`/`h_max_reusable_secs` (у Xray — перед каждым POST) не
-  делается, как и раньше: все POST'ы потока идут через хэндл дайла.
-- Сырой pipelining HTTP/1.1 без чтения ответов (как у Xray на h1) не делается;
-  на HTTP/1.1 выигрыш — только склейка.
+- `packetUpMaxInflight` is a package constant, not a config key: Xray has no
+  client-side ceiling at all, and the server window of 30 is a server key.
+- Rotating the connection inside a long `packet-up` stream by
+  `h_max_request_times`/`h_max_reusable_secs` (in Xray — before every POST)
+  is not done, as before: all POSTs of the stream go through the dial handle.
+- Raw HTTP/1.1 pipelining without reading responses (as in Xray on h1) is
+  not done; on HTTP/1.1 the only gain is coalescing.

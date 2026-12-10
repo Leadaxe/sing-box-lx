@@ -1,279 +1,289 @@
-# SPEC 077 — XHTTP: контракт dial-контекста после возврата из `DialContext`
+# SPEC 077 — XHTTP: the dial context contract after `DialContext` returns
 
-**Фича:** [XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
-|------|----------|
-| Тип | B (bugfix) — клиентский транспорт, fork-native пакет `transport/v2rayxhttp` |
-| Статус | D (done) — код + юниты red/green 2026-09-02; на стенде лаунчера не гонялось, в поле с `v1.14.0-lx.30` (LxBox 2.22.0, лаунчер 1.5.4) без жалоб, закрыта владельцем 2026-09-24 |
-| Ветка | `lx` |
-| База | `ff40cf98c` (v1.14.0-lx.29 + 3) |
-| Связанные | [[SPECS/TASKS/072-WG_DETOUR_LIFECYCLE_FREEZE]] (механизм 4 — форма ограничения подъёма стрима; переписан под эту задачу, старая форма в его HISTORY) · [[SPECS/TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART]] (происхождение снятого сторожа; дедлайны R1 живы, R2 сменил форму) · [[SPECS/TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK]] (инвариант «дайл не ждёт download-ответ» — сохранён дословно) · [[SPECS/TASKS/059-XHTTP_XMUX]] (пул, через который идёт подъём; учёт слота) · [[SPECS/TASKS/076-XHTTP_XMUX_BREAKER]] (брекер; ожидание backoff теперь тоже внутри dial) |
+**Feature:** [XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
 
-Маркер в коде: `// lx: SPEC 077` (`transport/v2rayxhttp/conn.go`,
-`client.go`; комментарий-пара в `transport/wireguard/client_bind.go`).
+| Field | Value |
+|-------|-------|
+| Type | B (bugfix) — client transport, the fork-native package `transport/v2rayxhttp` |
+| Status | D (done) — code + red/green unit tests 2026-09-02; not run on the launcher stand, in the field with `v1.14.0-lx.30` (LxBox 2.22.0, launcher 1.5.4) without complaints, closed by the owner 2026-09-24 |
+| Branch | `lx` |
+| Base | `ff40cf98c` (v1.14.0-lx.29 + 3) |
+| Related | [[SPECS/TASKS/072-WG_DETOUR_LIFECYCLE_FREEZE]] (mechanism 4 — the form of the stream raise limit; rewritten for this task, the old form is in its HISTORY) · [[SPECS/TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART]] (the origin of the removed guard; the R1 deadlines are alive, R2 changed form) · [[SPECS/TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK]] (the invariant "the dial does not wait for the download response" — kept verbatim) · [[SPECS/TASKS/059-XHTTP_XMUX]] (the pool through which the raise goes; slot accounting) · [[SPECS/TASKS/076-XHTTP_XMUX_BREAKER]] (the breaker; the backoff wait is now also inside the dial) |
 
-## 1. Проблема
+Marker in the code: `// lx: SPEC 077` (`transport/v2rayxhttp/conn.go`,
+`client.go`; a comment pair in `transport/wireguard/client_bind.go`).
 
-Полевой случай (macOS, лаунчер в daemon-режиме, ядро `1.14.0-lx.29`,
-2026-09-02). Конфиг штатный: `dns.final = google_udp` (UDP 8.8.8.8:53) с
-`detour: proxy-out`, активный узел proxy-out — `vless + reality + xhttp`
-в режиме `stream-one`. Симптомы:
+## 1. Problem
 
-- URL-тест любого `masque`- и `wireguard`-узла по доменному URL красный:
+The field case (macOS, the launcher in daemon mode, core `1.14.0-lx.29`,
+2026-09-02). The config is standard: `dns.final = google_udp` (UDP 8.8.8.8:53)
+with `detour: proxy-out`, the active node of proxy-out is `vless + reality + xhttp`
+in `stream-one` mode. Symptoms:
+
+- The URL test of any `masque` and `wireguard` node by a domain URL is red:
   `lookup www.gstatic.com: (exchange6: write request: context canceled |
-  exchange4: context canceled)`. Тот же узел по IP-URL зелёный (23 мс,
-  `warp=on`) — туннель исправен, не резолвится имя.
-- Системный DNS через TUN (hijack-dns → тот же `google_udp`) не отвечает
-  на некэшированные имена: `dig` — таймаут, поток `SubscribeDNSQueries`
-  показывает `source: failed, error: write request: context canceled,
-  dnsServer: google_udp`. Кэш `mDNSResponder` прикрывает известные имена,
-  поэтому браузер выглядит живым.
-- Не регрессия: `lx.27`, `lx.28-rc.4`, `lx.29` ведут себя одинаково. По
-  коду — **никогда не работало**: до SPEC 072 запрос XHTTP ездил прямо на
-  dial-контексте, и та же отмена убивала стрим целиком. Незамеченным это
-  жило, потому что лаунчер по умолчанию резолвит через DoH, а `auto` +
-  REALITY выбирает именно `stream-one` — то есть дефект бьёт дефолтный
-  конфиг, как только `dns.final` становится `udp`/`tcp`/`tls` с detour.
+  exchange4: context canceled)`. The same node by an IP URL is green (23 ms,
+  `warp=on`) — the tunnel is fine, the name does not resolve.
+- System DNS through TUN (hijack-dns → the same `google_udp`) does not answer
+  uncached names: `dig` — timeout, the `SubscribeDNSQueries` stream shows
+  `source: failed, error: write request: context canceled,
+  dnsServer: google_udp`. The `mDNSResponder` cache covers known names, so the
+  browser looks alive.
+- Not a regression: `lx.27`, `lx.28-rc.4`, `lx.29` behave the same. By the
+  code it **never worked**: before SPEC 072 the XHTTP request travelled
+  directly on the dial context, and the same cancel killed the whole stream. It
+  went unnoticed because the launcher resolves through DoH by default, and `auto` +
+  REALITY picks exactly `stream-one` — that is, the defect hits the default
+  config as soon as `dns.final` becomes `udp`/`tcp`/`tls` with a detour.
 
-Независимое полевое подтверждение — [LxBox #100](https://github.com/Leadaxe/LxBox/issues/100)
-(подано 2026-09-02, до выхода lx.30): Android `lx.28-rc.1` и macOS `lx.27`,
-`tcp`-DNS `127.0.0.1:5353` с detour на `vless+reality+xhttp mode=auto`;
-83 `dns: exchange` / 0 `dns: exchanged`. Серверный tcpdump на `lo`: Xray
-шлёт запрос в Unbound, сразу FIN, через ~125 мс на готовый ответ отвечает
-RST — это отменённый нами upload-body (EOF → half-close бэкенда) и
-сброшенный h2-стрим (ответу некуда лечь). Смена только клиентского режима
-на `packet-up` чинила DNS. Ответ и регрессионный тест — в §5.
+An independent field confirmation — [LxBox #100](https://github.com/Leadaxe/LxBox/issues/100)
+(filed 2026-09-02, before lx.30 came out): Android `lx.28-rc.1` and macOS `lx.27`,
+`tcp` DNS `127.0.0.1:5353` with a detour to `vless+reality+xhttp mode=auto`;
+83 `dns: exchange` / 0 `dns: exchanged`. A server tcpdump on `lo`: Xray sends
+the request to Unbound, then FIN at once, and after ~125 ms answers the ready
+reply with RST — this is the upload body cancelled by us (EOF → half-close of
+the backend) and the reset h2 stream (the reply has nowhere to go). Switching
+only the client mode to `packet-up` fixed DNS. The answer and the regression
+test are in §5.
 
-Изоляция на стенде (одно и то же XHTTP-плечо):
+Isolation on the stand (the same XHTTP leg):
 
-| DNS-сервер через XHTTP `stream-one` | Результат |
+| DNS server through XHTTP `stream-one` | Result |
 |---|---|
-| `udp` | падает с первого запроса |
-| `tcp` | первый запрос проходит (probe reuse идёт мимо пула — `exchangeSingle`), второй и далее падают |
-| `https` (DoH) | работает — свой HTTP-клиент, пула нет |
-| сырой UDP через socks5 UDP-associate (не DNS-транспорт) | работает — настоящий NXDOMAIN от 8.8.8.8 |
+| `udp` | fails from the first request |
+| `tcp` | the first request passes (probe reuse goes past the pool — `exchangeSingle`), the second and later fail |
+| `https` (DoH) | works — its own HTTP client, no pool |
+| raw UDP through socks5 UDP-associate (not a DNS transport) | works — a real NXDOMAIN from 8.8.8.8 |
 
-То есть XHTTP как транспорт исправен, UDP через него ходит. Ломалась
-связка двух штатных механизмов:
+That is, XHTTP as a transport is fine, UDP goes through it. What broke was the
+combination of two standard mechanisms:
 
-1. **Пул DNS-транспорта** ([dns/transport/conn_pool.go](../../../dns/transport/conn_pool.go),
-   `dialAndInstall`, upstream): диалит с контекстом, производным от
-   контекста первого запроса, и **сразу после возврата `dial`** зовёт
-   `dialCancel(nil)` — соединение общее на всех (`ConnPoolSingle`) и не
-   может жить контекстом случайного первого запроса; дальше им владеет
-   `sharedCtx` пула. Это буквальный контракт `net.Dialer`: после
-   успешного возврата `DialContext` отмена контекста на соединение не
-   влияет. Все транспорты ядра, кроме нашего, на это рассчитывали.
-2. **XHTTP `stream-one`/`stream-up`** (было: `dialStreamOne`/`dialStreamUp`,
-   сторож `watchDialContext` — SPEC 050, переставлен в SPEC 072 механизм 4):
-   `DialContext` возвращал conn **до** подъёма HTTP-стрима и продолжал
-   слушать dial-контекст до `created` (пришёл download-ответ). Отмена до
-   этого момента рвала upload-pipe с `ctx.Err()` и отменяла `connCtx`. В
-   `stream-one` download-ответ приходит только после первой записи, так
-   что «до `created`» на практике означало «всегда после возврата».
+1. **The DNS transport pool** ([dns/transport/conn_pool.go](../../../dns/transport/conn_pool.go),
+   `dialAndInstall`, upstream): dials with a context derived from the context of
+   the first request, and **right after `dial` returns** calls
+   `dialCancel(nil)` — the connection is shared by all (`ConnPoolSingle`) and
+   cannot live by the context of a random first request; after that it is owned
+   by the pool's `sharedCtx`. This is the literal `net.Dialer` contract: after a
+   successful return of `DialContext`, cancelling the context does not affect
+   the connection. All transports of the core except ours relied on it.
+2. **XHTTP `stream-one`/`stream-up`** (it was: `dialStreamOne`/`dialStreamUp`,
+   the guard `watchDialContext` — SPEC 050, moved in SPEC 072 mechanism 4):
+   `DialContext` returned the conn **before** the HTTP stream was raised and
+   kept listening to the dial context until `created` (the download response
+   arrived). A cancel before that moment tore the upload pipe with `ctx.Err()`
+   and cancelled `connCtx`. In `stream-one` the download response comes only
+   after the first write, so "before `created`" meant in practice "always after
+   the return".
 
-Итог: пул отменял контекст через микросекунды после возврата, сторож
-трактовал это как «клиент передумал», первая же запись DNS-запроса
-получала `context canceled`, retry пула повторял то же самое.
-Первопричина в проводе не видна: ошибка — наш собственный `ctx.Err()`.
+The outcome: the pool cancelled the context microseconds after the return, the
+guard treated this as "the client changed its mind", the very first write of
+the DNS request got `context canceled`, and the pool's retry repeated the same
+thing. The root cause is not visible on the wire: the error is our own
+`ctx.Err()`.
 
-Сторож ставился под реальный случай (SPEC 072, hole C): WG-bind диалит
-detour под `WithTimeout(15 s)` и синхронно пишет VLESS-заголовок в pipe,
-который никто не читает, пока `RoundTrip` не поднял стрим на
-полуживом узле; без сторожа запись держала `connAccess` 38 минут. Этот
-случай обязан остаться закрытым — и остался, см. §2.
+The guard was installed for a real case (SPEC 072, hole C): the WG bind dials
+the detour under `WithTimeout(15 s)` and synchronously writes the VLESS header
+into a pipe that nobody reads until `RoundTrip` has raised the stream on a
+half-alive node; without the guard the write held `connAccess` for 38 minutes.
+This case must stay closed — and it did, see §2.
 
-## 2. Контракт
+## 2. Contract
 
-Конфиг не меняется. Меняется одно обещание транспорта, и оно приводится
-к общему для Go:
+The config does not change. One promise of the transport changes, and it is
+brought to the one common for Go:
 
-**`DialContext` возвращает conn только с поднятым upload-стримом.**
-«Поднят» = HTTP-слой принял тело запроса (вызвал `Read` на pipe:
-pooled-соединение установлено, стрим открыт, записи будут вычитываться).
-Download-ответ при этом **не** ждётся — инвариант SPEC 061 сохранён
-дословно (`TestDialDoesNotBlockOnDownloadResponse` зелёный без правок).
+**`DialContext` returns the conn only with the upload stream raised.**
+"Raised" = the HTTP layer accepted the request body (called `Read` on the pipe:
+the pooled connection is established, the stream is open, writes will be read
+out). The download response is **not** awaited — the SPEC 061 invariant is kept
+verbatim (`TestDialDoesNotBlockOnDownloadResponse` is green without edits).
 
-**После возврата dial-контекст на conn не влияет.** Ни отмена, ни
-дедлайн. Жизнь conn ограничивают только `Close`, `fail` (SPEC 072
-механизм 3), дедлайны записи/чтения (SPEC 050 R1) и `connCtx`.
+**After the return the dial context does not affect the conn.** Neither a
+cancel nor a deadline. The life of the conn is limited only by `Close`, `fail`
+(SPEC 072 mechanism 3), the write/read deadlines (SPEC 050 R1) and `connCtx`.
 
-**Пока `DialContext` не вернулся, dial-контекст ограничивает всё
-ожидание** — backoff брекера (076), TCP+TLS(+REALITY) до узла, слот стрима
-в пуле, отправку заголовков. Конец dial-контекста до подъёма — ошибка
-контекста из `DialContext`, pipe разорван, `connCtx` отменён (висящий
-`RoundTrip` умирает, не утекает), слот пула возвращён. Провал подъёма до
-принятия тела (ошибка `RoundTrip`, не-200) — ошибка **с причиной** из
-`DialContext`, а не `context canceled`.
+**While `DialContext` has not returned, the dial context limits the whole
+wait** — the breaker's backoff (076), TCP+TLS(+REALITY) to the node, the stream
+slot in the pool, sending the headers. The end of the dial context before the
+raise is a context error from `DialContext`, the pipe is torn, `connCtx` is
+cancelled (a hanging `RoundTrip` dies, does not leak), the pool slot is
+returned. A failure of the raise before the body is accepted (a `RoundTrip`
+error, non-200) is an error **with a cause** from `DialContext`, not
+`context canceled`.
 
-**Что это закрывает и что нет.** Случай 072-C по записи дампа
-(g275: pooled-соединение уронило `RoundTrip`, не приняв тело) закрывается
-штатно: ошибка из dial, запись не блокируется. Полуживой узел на холодном
-пуле (TCP/TLS-хендшейк не отвечает, слот не даётся) — ошибка из dial по
-дедлайну вызывающего. **Не закрывается этим контрактом** тёплый h2-conn к
-молча умершему пиру: заголовки уходят в буфер ядра, http2 вызывает `Read`
-тела, dial успешен мгновенно, а смерть видна лишь по отсутствию ответа.
-До 077 такой узел рубил 15-секундный dial-дедлайн WG-bind через сторож;
-после 077 его ловят `ReadIdleTimeout` (`xmux.h_keep_alive_period`; 0 по
-умолчанию = пингов нет), give-up SPEC 041 или read-deadline вызывающего.
-Это сознательная цена (см. §4): общая для всех транспортов Go, а сторож
-снаружи dial в любой форме ломает пул.
+**What this closes and what it does not.** Case 072-C by the dump record
+(g275: the pooled connection dropped `RoundTrip` without accepting the body) is
+closed in the standard way: an error from the dial, the write does not block. A
+half-alive node on a cold pool (the TCP/TLS handshake does not answer, the slot
+is not given) is an error from the dial at the caller's deadline. **Not closed
+by this contract** is a warm h2 conn to a silently dead peer: the headers go to
+the kernel buffer, http2 calls `Read` on the body, the dial succeeds instantly,
+and the death is visible only by the absence of a response. Before 077 such a
+node was cut by the 15-second dial deadline of the WG bind through the guard;
+after 077 it is caught by `ReadIdleTimeout` (`xmux.h_keep_alive_period`; 0 by
+default = no pings), the SPEC 041 give-up or the caller's read deadline. This
+is a deliberate price (see §4): common to all Go transports, and a guard
+outside the dial in any form breaks the pool.
 
-Следствие для потребителей: `stream-one`/`stream-up` больше не
-«мгновенный» dial — на холодном пуле он включает хендшейк, как у
-`ws`/`grpc`/`httpupgrade`. Для WG-bind суммарное время до первого байта
-не меняется: раньше та же пауза сидела в первой записи.
+A consequence for consumers: `stream-one`/`stream-up` is no longer an
+"instant" dial — on a cold pool it includes the handshake, like
+`ws`/`grpc`/`httpupgrade`. For the WG bind the total time to the first byte does
+not change: the same pause used to sit in the first write.
 
-## 3. Реализация
+## 3. Implementation
 
-Только `transport/v2rayxhttp/conn.go`, `client.go` и тесты пакета;
-комментарий-пара в `transport/wireguard/client_bind.go` (код bind не
-менялся). Upstream-файлы не тронуты.
+Only `transport/v2rayxhttp/conn.go`, `client.go` and the package tests; a
+comment pair in `transport/wireguard/client_bind.go` (the bind code did not
+change). Upstream files are not touched.
 
-- **Приёмный reader `adoptedBody`** — обёртка над `*io.PipeReader`,
-  передаваемая в `newRequest`: первый **вызов** `Read` закрывает канал
-  `adopted` ровно один раз (`sync.Once`). `io.Pipe` сохранён — семантика
-  записи, `writeDeadline` (050) и `CloseWithError` из `fail` (072) не
-  менялись.
-- **`awaitRaise`** — общее ожидание для `dialStreamOne`/`dialStreamUp`:
-  `adopted` → conn; `created` → conn или ошибка `readerErr` (ответ или
-  провал пришёл раньше принятия тела; статус проверяется существующим
-  кодом); `uploadFailed` (только stream-up: провал upload-`RoundTrip` до
-  принятия тела) → ошибка; `ctx.Done()` → ошибка контекста, **с повторной
-  неблокирующей проверкой `adopted`/`created`** — подъём, совпавший с
-  отменой, побеждает, иначе вызывающий передиалит тот же узел.
-- **`abortRaise`** — уборка на ошибочном выходе из dial: `CloseWithError`
-  на читающей половине pipe (причина, не голый `ErrClosedPipe` — правило
-  050), `connCancel()`, `release.release()`. `created` не трогается —
-  им владеет только горутина `RoundTrip`, двойного `close` нет; все три
-  шага идемпотентны, потому что на пути провала `fail()` уже сделал их.
-- **Единый хэндл релиза слота xmux.** `DialContext` создаёт
-  `newXmuxRelease` один раз и передаёт в `dialMode` → `dial*`; conn'ы
-  получают его же. Ловушка, которой не было в исходной постановке:
-  `fail()` уже релизит слот, а `DialContext` на ошибке `dialMode` делал
-  `addOpenUsage(-1)` ещё раз — до 077 dial не мог упасть после создания
-  conn, теперь может, и счётчик уехал бы в минус (retired-соединение
-  никогда не закрылось бы). Once-хэндл на весь dial закрывает это
-  (`TestStreamDialSlotReleasedOnceOnRaiseFailure`).
-- **Сторож снят.** `watchDialContext` и оба вызова удалены, `stopGuard`
-  в горутинах `RoundTrip` — тоже. `fail` и `Close` — единственные точки
-  отмены `connCtx` после возврата.
-- **`dialPacketUp` не меняется** (кроме сигнатуры под хэндл релиза): pipe
-  нет, посты идут на своём `postCtx` от `connCtx`; DNS через `packet-up`
-  работал и раньше.
-- **Тесты.** `deadline_test.go`: сценарий «отмена dial-контекста до
-  подъёма» переписан под контракт (`TestStreamOneDialCancelBeforeRaiseFailsDial`:
-  ошибка `context.Canceled` из dial, слот возвращён), write-deadline-тест
-  переведён на транспорт «принял тело и замолчал» (`stallingTransport` —
-  пост-077 форма полуживого узла для R1). `raise_failure_test.go`: четыре
-  теста провала raise переписаны на «валит dial с причиной»
-  (`...DialFailsOn...`), не подогнаны. Новый `dial_ctx_contract_test.go`
-  — четыре теста контракта (§5). `dial_deadlock_test.go` не тронут.
-- **Документация владельца механизма (§3.2 конституции).** SPEC 072
-  §«Механизм 4», Related и Verification переписаны под актуальное
-  состояние; старая форма и обоснование смены — `072/HISTORY.md`. SPEC 050
-  R2 — пометка о смене формы. HOTFIXES P12 и строки реестра 050/072,
-  FEATURE 002, Roadmap — обновлены.
+- **The adopting reader `adoptedBody`** — a wrapper over `*io.PipeReader`,
+  passed into `newRequest`: the first **call** of `Read` closes the channel
+  `adopted` exactly once (`sync.Once`). `io.Pipe` is kept — the write
+  semantics, `writeDeadline` (050) and `CloseWithError` from `fail` (072) did
+  not change.
+- **`awaitRaise`** — the common wait for `dialStreamOne`/`dialStreamUp`:
+  `adopted` → conn; `created` → conn or the error `readerErr` (the response or
+  the failure came before the body was accepted; the status is checked by the
+  existing code); `uploadFailed` (stream-up only: the upload `RoundTrip` failed
+  before the body was accepted) → an error; `ctx.Done()` → a context error,
+  **with a repeated non-blocking check of `adopted`/`created`** — a raise that
+  coincided with the cancel wins, otherwise the caller would redial the same
+  node.
+- **`abortRaise`** — the cleanup on the error exit from the dial:
+  `CloseWithError` on the reading half of the pipe (a cause, not a bare
+  `ErrClosedPipe` — the 050 rule), `connCancel()`, `release.release()`.
+  `created` is not touched — it is owned only by the `RoundTrip` goroutine, so
+  there is no double `close`; all three steps are idempotent, because on the
+  failure path `fail()` has already done them.
+- **A single xmux slot release handle.** `DialContext` creates
+  `newXmuxRelease` once and passes it into `dialMode` → `dial*`; the conns get
+  the same one. A pitfall that was not in the original statement: `fail()`
+  already releases the slot, and `DialContext` on a `dialMode` error did
+  `addOpenUsage(-1)` once more — before 077 a dial could not fail after the
+  conn was created, now it can, and the counter would go negative (a retired
+  connection would never be closed). A once-handle for the whole dial closes
+  this (`TestStreamDialSlotReleasedOnceOnRaiseFailure`).
+- **The guard is removed.** `watchDialContext` and both calls are deleted, and
+  so is `stopGuard` in the `RoundTrip` goroutines. `fail` and `Close` are the
+  only points that cancel `connCtx` after the return.
+- **`dialPacketUp` does not change** (except the signature for the release
+  handle): there is no pipe, the posts go on their own `postCtx` from
+  `connCtx`; DNS through `packet-up` worked before too.
+- **Tests.** `deadline_test.go`: the scenario "cancel of the dial context
+  before the raise" is rewritten for the contract
+  (`TestStreamOneDialCancelBeforeRaiseFailsDial`: a `context.Canceled` error
+  from the dial, the slot is returned), the write-deadline test is moved to a
+  transport "accepted the body and went silent" (`stallingTransport` — the
+  post-077 form of a half-alive node for R1). `raise_failure_test.go`: the four
+  raise-failure tests are rewritten to "fails the dial with a cause"
+  (`...DialFailsOn...`), not adjusted. The new `dial_ctx_contract_test.go` —
+  four contract tests (§5). `dial_deadlock_test.go` is untouched.
+- **Documentation of the mechanism's owner (§3.2 of the constitution).** SPEC
+  072 §"Mechanism 4", Related and Verification are rewritten to the current
+  state; the old form and the reasoning for the change are in `072/HISTORY.md`.
+  SPEC 050 R2 — a note about the change of form. HOTFIXES P12 and the register
+  rows 050/072, FEATURE 002, the Roadmap — updated.
 
-Ловушки:
+Pitfalls:
 
-- Принятие тела фиксировать по **вызову** `Read`, не по возврату:
-  первый `Read` HTTP-слоя блокируется на pipe до первой записи
-  вызывающего — ждать его возврата значит вернуть дедлок 061 в новой
-  форме.
-- В пакете единственный транспорт — `http2.Transport` (h2c и h2 поверх
-  TLS; h1/h3 здесь нет). x/net http2 вызывает `Read` тела сразу после
-  отправки заголовков, до ответа (`clientStream.writeRequest` →
-  `writeRequestBody`), и только `Expect: 100-continue` отложил бы это —
-  мы его не ставим. Если транспорт ждёт свободный стрим
-  (`awaitOpenSlotForStreamLocked`, `xmux.max_concurrency`), ожидание
-  законно ограничено dial-контекстом.
-- Пул `xmux` (059): `getContext(ctx)` уже ждёт backoff брекера (076) на
-  dial-контексте — это ожидание теперь тоже «внутри dial», ничего
-  дополнительно не нужно.
-- `created` до `adopted` — не ошибка: conn отдаётся, статус ответа
-  обрабатывается существующим кодом (stream-up: download-GET ответил
-  раньше, чем http2 добрался до тела POST).
-- Тестовые заглушки, отвечающие 200 без чтения тела, отдают conn через
-  `created`; заглушка, которая молчит и не читает, паркует dial навсегда —
-  в тестах такой dial запускается в горутине с бюджетом (`dialUnderTest`).
+- Fix the acceptance of the body by the **call** of `Read`, not by its return:
+  the first `Read` of the HTTP layer blocks on the pipe until the caller's
+  first write — waiting for its return means bringing the 061 deadlock back in a
+  new form.
+- The only transport in the package is `http2.Transport` (h2c and h2 over TLS;
+  there is no h1/h3 here). x/net http2 calls `Read` on the body right after
+  sending the headers, before the response (`clientStream.writeRequest` →
+  `writeRequestBody`), and only `Expect: 100-continue` would delay this — we do
+  not set it. If the transport waits for a free stream
+  (`awaitOpenSlotForStreamLocked`, `xmux.max_concurrency`), the wait is
+  legitimately limited by the dial context.
+- The `xmux` pool (059): `getContext(ctx)` already waits for the breaker's
+  backoff (076) on the dial context — this wait is now also "inside the dial",
+  nothing extra is needed.
+- `created` before `adopted` is not an error: the conn is handed out, the
+  response status is handled by the existing code (stream-up: the download GET
+  answered before http2 got to the body of the POST).
+- Test stubs that answer 200 without reading the body hand out the conn through
+  `created`; a stub that is silent and does not read parks the dial forever —
+  in tests such a dial is run in a goroutine with a budget (`dialUnderTest`).
 
-## 4. Сознательно не сделано
+## 4. Deliberately not done
 
-- **Пул DNS-транспорта не трогается.** Апстримный код, контракт
-  соблюдает; правка там — merge-долг ради нашего дефекта.
-- **Никакого различения причин отмены** (`Canceled` vs
-  `DeadlineExceeded`, cause): пул отменяет через `dialCancel(nil)`,
-  WG-bind — дедлайном или смертью поколения; по причине не разделить,
-  и контракт `net.Dialer` этого не требует.
-- **Никакого «сторож только при записи в полёте» / отложенного дедлайна
-  после отмены.** Оставляет окно между возвратом и первой записью,
-  удваивает бюджет WG-bind до 30 с и — главное — пул отменяет контекст
-  раньше любого подъёма, так что сторож снаружи dial в любой форме
-  ломает его. Ожидание внутри dial закрывает всё одним правилом.
-- **Никакого «raise-таймаута» после принятия тела** (adopted → `created`
-  за `C.TCPTimeout`, иначе `fail`). Закрыл бы тёплый мёртвый conn из §2,
-  но это новый механизм со своей ловушкой (протоколы, где клиент долго
-  молчит после dial, получили бы ложный обрыв) — решение владельца, не
-  часть этого контракта. Штатный рычаг уже есть: `xmux.h_keep_alive_period`
-  (h2-пинг `ReadIdleTimeout`).
-- **Обход на стороне потребителя** (лаунчер: `dns.final` → DoH,
-  `domain_resolver` у masque/wg, IP-URL для теста) — паллиатив, маскирует
-  класс: любой пул поверх `stream-one`/`stream-up` остаётся сломанным.
-  Лаунчерная задача отдельно, здесь не заменяет фикс.
+- **The DNS transport pool is not touched.** Upstream code, it honours the
+  contract; an edit there is a merge debt for the sake of our defect.
+- **No telling the cancel causes apart** (`Canceled` vs
+  `DeadlineExceeded`, cause): the pool cancels through `dialCancel(nil)`, the
+  WG bind — by a deadline or by the death of a generation; they cannot be
+  separated by the cause, and the `net.Dialer` contract does not require it.
+- **No "guard only while a write is in flight" / a delayed deadline after the
+  cancel.** It leaves a window between the return and the first write, doubles
+  the WG bind budget to 30 s and — most important — the pool cancels the
+  context before any raise, so a guard outside the dial in any form breaks it.
+  A wait inside the dial closes everything with one rule.
+- **No "raise timeout" after the body is accepted** (adopted → `created` within
+  `C.TCPTimeout`, otherwise `fail`). It would close the warm dead conn from §2,
+  but it is a new mechanism with its own pitfall (protocols where the client is
+  silent for a long time after the dial would get a false drop) — the owner's
+  decision, not part of this contract. The standard lever already exists:
+  `xmux.h_keep_alive_period` (the h2 ping `ReadIdleTimeout`).
+- **A workaround on the consumer side** (the launcher: `dns.final` → DoH,
+  `domain_resolver` at masque/wg, an IP URL for the test) — a palliative, it
+  masks the class: any pool on top of `stream-one`/`stream-up` stays broken. The
+  launcher task is separate, it does not replace the fix here.
 
-## 5. Верификация
+## 5. Verification
 
-Юнит, red/green (красный прогон снят на базе `ff40cf98c` с теми же
-тестами, 2026-09-02):
+Unit tests, red/green (the red run was taken on the base `ff40cf98c` with the
+same tests, 2026-09-02):
 
-- `TestStreamDialCancelAfterReturnKeepsConnAlive` (stream-one, stream-up;
-  живой h2c echo-сервер, `WithCancelCause` + `cancel(nil)` сразу после
-  возврата — форма пула) — red: «Write after the dial context was
-  cancelled: context canceled»; green.
-- `TestStreamDialWaitsForAdoption` (оба режима; транспорт принимает тело
-  через 100 мс, download-GET отвечает только после принятия — порядок
-  Xray/061) — red: «DialContext returned before the upload body was
-  adopted»; green.
-- `TestStreamDialHalfAliveNodeFailsWithinDeadline` (оба режима; `RoundTrip`
-  висит до смерти контекста, тело не читает; dial под `WithTimeout(300ms)`)
-  — red: «DialContext succeeded on a raise that failed»; green: ошибка
-  `context.DeadlineExceeded` в бюджете, оба pending `RoundTrip` (GET+POST
-  в stream-up) отменены, `openUsage` пула = 0.
-- `TestStreamDialSlotReleasedOnceOnRaiseFailure` (три провальных dial
-  подряд) — red: «DialContext succeeded on a raise that failed»; green:
-  `openUsage` ровно 0 (не отрицательный — ловушка double-release).
-- `TestStreamOneShortExchangesAfterDialCancel` (форма LxBox #100, добавлен
-  2026-09-05: DNS-подобный h2c-сервер отвечает 76 байтами через 2 мс после
-  того, как дочитал 60-байтный запрос; 100 dial'ов по одному обмену и один
-  dial на 100 обменов, `cancel(nil)` сразу после возврата) — red на базе
-  `f05fc7063^`: «exchange 0: write: context canceled» в обоих подтестах;
-  green: 100/100.
-- Переписанные: `TestStreamOneDialCancelBeforeRaiseFailsDial`,
+- `TestStreamDialCancelAfterReturnKeepsConnAlive` (stream-one, stream-up; a
+  live h2c echo server, `WithCancelCause` + `cancel(nil)` right after the
+  return — the form of the pool) — red: "Write after the dial context was
+  cancelled: context canceled"; green.
+- `TestStreamDialWaitsForAdoption` (both modes; the transport accepts the body
+  after 100 ms, the download GET answers only after acceptance — the order of
+  Xray/061) — red: "DialContext returned before the upload body was
+  adopted"; green.
+- `TestStreamDialHalfAliveNodeFailsWithinDeadline` (both modes; `RoundTrip`
+  hangs until the context dies, does not read the body; the dial under
+  `WithTimeout(300ms)`) — red: "DialContext succeeded on a raise that failed";
+  green: a `context.DeadlineExceeded` error within the budget, both pending
+  `RoundTrip`s (GET+POST in stream-up) cancelled, the pool's `openUsage` = 0.
+- `TestStreamDialSlotReleasedOnceOnRaiseFailure` (three failing dials in a
+  row) — red: "DialContext succeeded on a raise that failed"; green:
+  `openUsage` exactly 0 (not negative — the double-release pitfall).
+- `TestStreamOneShortExchangesAfterDialCancel` (the form of LxBox #100, added
+  2026-09-05: a DNS-like h2c server answers with 76 bytes 2 ms after it has read
+  the 60-byte request; 100 dials of one exchange each and one dial for 100
+  exchanges, `cancel(nil)` right after the return) — red on the base
+  `f05fc7063^`: "exchange 0: write: context canceled" in both subtests; green:
+  100/100.
+- Rewritten: `TestStreamOneDialCancelBeforeRaiseFailsDial`,
   `TestStreamOneDialFailsOnRoundTripError` / `...OnBadStatus`,
-  `TestStreamUpDialFailsOnDownloadError` / `...OnUploadError` — зелёные;
-  061: `TestDialDoesNotBlockOnDownloadResponse` зелёный **без правок**;
-  072: `TestStreamOneConnSurvivesDialContextExpiry`, packet-up-тесты —
-  зелёные без правок.
-- Сюиты: `go test ./transport/v2rayxhttp/ -race`,
+  `TestStreamUpDialFailsOnDownloadError` / `...OnUploadError` — green;
+  061: `TestDialDoesNotBlockOnDownloadResponse` is green **without edits**;
+  072: `TestStreamOneConnSurvivesDialContextExpiry`, the packet-up tests —
+  green without edits.
+- Suites: `go test ./transport/v2rayxhttp/ -race`,
   `go test ./transport/wireguard/ -race -tags with_gvisor`,
-  `go test ./protocol/wireguard/ ./dns/transport/ -race` — зелёные;
-  `go build` потребителей под полным `LX_TAGS` — ок; `gofmt`/`go vet`
-  чистые.
+  `go test ./protocol/wireguard/ ./dns/transport/ -race` — green;
+  `go build` of the consumers under the full `LX_TAGS` — ok; `gofmt`/`go vet`
+  are clean.
 
-Поле (macOS-стенд лаунчера, тот же конфиг) — **остаток**:
+Field (the launcher's macOS stand, the same config) — **the remainder**:
 
-- `URLTestOutbound` masque-узла по доменному URL → задержка, не ошибка.
-- `dig` случайного поддомена через TUN при `dns.final = google_udp` с
-  detour на XHTTP-узел → ответ; `SubscribeDNSQueries` без `failed`.
-- `tcp`-DNS через тот же узел: три запроса подряд — все NOERROR (второй
-  и третий идут через пул).
-- WG-узел через XHTTP-detour: реконнект-цикла нет, время до первого
-  байта прежнее.
+- `URLTestOutbound` of a masque node by a domain URL → a latency, not an error.
+- `dig` of a random subdomain through TUN with `dns.final = google_udp` with a
+  detour to an XHTTP node → an answer; `SubscribeDNSQueries` without `failed`.
+- `tcp` DNS through the same node: three requests in a row — all NOERROR (the
+  second and third go through the pool).
+- A WG node through an XHTTP detour: no reconnect cycle, the time to the first
+  byte is the same.
 
-## 6. Условия снятия
+## 6. Removal conditions
 
-Нет: `transport/v2rayxhttp` существует только в форке, контракт
-`net.Dialer` для его dial — постоянное обещание пакета (как механизмы
-3–4 SPEC 072). Инварианты пришпилены `dial_ctx_contract_test.go`.
+None: `transport/v2rayxhttp` exists only in the fork, the `net.Dialer`
+contract for its dial is a permanent promise of the package (like mechanisms
+3–4 of SPEC 072). The invariants are pinned by `dial_ctx_contract_test.go`.

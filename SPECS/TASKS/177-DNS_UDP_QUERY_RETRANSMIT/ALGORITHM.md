@@ -1,179 +1,180 @@
-# ALGORITHM: 177 — повтор неотвеченного UDP-запроса DNS
+# ALGORITHM: 177 — retransmission of an unanswered UDP DNS query
 
-Правила, по которым UDP-транспорт DNS повторно отправляет запрос, на который
-не пришёл ответ. Утверждены владельцем 2026-12-08. Контекст и обоснование —
-[SPEC.ru.md](SPEC.ru.md) ([English](SPEC.md)).
+> 🌐 Русская версия: **[ALGORITHM.ru.md](ALGORITHM.ru.md)**.
 
-## 1. Модель
+The rules by which the UDP DNS transport sends a query again when no reply
+has arrived. Approved by the owner on 2026-12-08. Context and rationale —
+[SPEC.md](SPEC.md) ([Russian](SPEC.ru.md)).
 
-Транспорт видит:
+## 1. Model
 
-- момент, когда он отправил запрос;
-- ответы, пришедшие по общему соединению, и к какой отправке каждый относится;
-- дедлайн и отмену запроса со стороны вызывающего;
-- ошибки соединения: отказ дозвона, ошибку записи, закрытие и ошибку чтения.
+The transport sees:
 
-Транспорт не видит:
+- the moment it sent the query;
+- the replies that arrived over the shared connection, and which send each one belongs to;
+- the caller's deadline and cancellation of the query;
+- connection errors: a dial failure, a write error, a close and a read error.
 
-- потерялась датаграмма или ещё в пути;
-- что именно потерялось — запрос или ответ;
-- жив ли сервер;
-- обычное время отклика сервера: статистики он не ведёт.
+The transport does not see:
 
-## 2. Аксиомы
+- whether a datagram was lost or is still on its way;
+- what exactly was lost — the query or the reply;
+- whether the server is alive;
+- the server's usual response time: it keeps no statistics.
 
-- A1. UDP-датаграмма может пропасть в любую сторону без всякого сигнала.
-- A2. Повторный запрос безвреден: DNS-запрос ничего не меняет на сервере,
-  лишний ответ отбрасывается.
-- A3. Дедлайн вызывающего — граница: после него по запросу не делается ничего.
-- A4. Ответ на любую отправку вопроса — годный ответ на вопрос
+## 2. Axioms
+
+- A1. A UDP datagram may vanish in either direction without any signal.
+- A2. A repeated query is harmless: a DNS query changes nothing on the server,
+  and an extra reply is discarded.
+- A3. The caller's deadline is a boundary: after it nothing is done for the query.
+- A4. A reply to any send of the question is a valid reply to the question
   (RFC 1035 §7.3).
-- A5. Пока сервер отвечает быстрее интервала, запрос должен выглядеть на
-  проводе так же, как у апстрима.
+- A5. While the server answers faster than the interval, the query must look
+  the same on the wire as upstream's.
 
-## 3. Параметры
+## 3. Parameters
 
-| Параметр | Значение |
+| Parameter | Value |
 |---|---|
-| `I` — интервал до первого повтора | 1 с |
-| множитель интервала | 2 |
-| `N` — потолок повторов на запрос | 3 |
-| дедлайн запроса | не меняется: `C.DNSTimeout` (10 с) или заданный вызывающим |
+| `I` — the interval before the first retransmission | 1 s |
+| the interval multiplier | 2 |
+| `N` — the cap on retransmissions per query | 3 |
+| the query deadline | unchanged: `C.DNSTimeout` (10 s) or the one set by the caller |
 
-Отсюда моменты отправок: 0, 1, 3, 7 с.
+So the send moments are: 0, 1, 3, 7 s.
 
-## 4. Правила
+## 4. Rules
 
-| № | Признак | Действие |
+| No. | Condition | Action |
 |---|---|---|
-| R1 | Пришёл запрос | Отправить одну датаграмму по общему соединению транспорта, как у апстрима. Завести таймер на `I` |
-| R2 | Сработал таймер, запрос не завершён | Отправить тот же вопрос ещё раз по общему соединению транспорта — новым обменом, со своим идентификатором на проводе. Предыдущие отправки остаются ждать ответа |
-| R3 | Сделан повтор номер `k` | При `k < N` завести таймер на интервал вдвое больше предыдущего. При `k = N` таймеров больше не заводить |
-| R4 | Пришёл ответ на любую отправку | Запрос завершён этим ответом. Таймер остановить, остальные отправки отменить. Вызывающий получает ответ один раз |
-| R5 | Первая отправка кончилась ошибкой: ошибка соединения, дедлайн, отмена | Запрос завершён этой ошибкой. Таймер остановить, остальные отправки отменить |
-| R6 | Повтор не удалось отправить, а соединение цело: нет свободного идентификатора, запрос уже отменён | Ошибку отбросить. Запрос продолжает ждать остальные отправки; следующий таймер, если он заведён, остаётся |
-| R7 | Победивший ответ усечён (TC) | Перезапросить по TCP, как у апстрима. Повторы на TCP-обмен не распространяются |
-| R8 | Запрос пришёл из теста соединения с `fresh=true` ([SPEC 139](../139-CONNECTION_TEST/SPEC.md)) | Путь апстрима без повторов: тест меряет одно соединение |
+| R1 | A query arrives | Send one datagram over the transport's shared connection, as upstream does. Start a timer for `I` |
+| R2 | The timer fired, the query is not finished | Send the same question once more over the transport's shared connection — as a new exchange, with its own identifier on the wire. The previous sends stay waiting for a reply |
+| R3 | Retransmission number `k` is made | If `k < N`, start a timer for an interval twice the previous one. If `k = N`, start no more timers |
+| R4 | A reply to any send arrives | The query is finished by this reply. Stop the timer, cancel the other sends. The caller gets the reply once |
+| R5 | The first send ended with an error: a connection error, the deadline, a cancellation | The query is finished by this error. Stop the timer, cancel the other sends |
+| R6 | A retransmission could not be sent, but the connection is intact: no free identifier, the query is already cancelled | Discard the error. The query keeps waiting for the other sends; the next timer, if one is started, stays |
+| R7 | The winning reply is truncated (TC) | Re-query over TCP, as upstream does. Retransmissions do not extend to the TCP exchange |
+| R8 | The query came from a connection test with `fresh=true` ([SPEC 139](../139-CONNECTION_TEST/SPEC.md)) | The upstream path without retransmissions: the test measures one connection |
 
-Ошибка записи повтора в сокет под R6 не попадает. Мультиплексор апстрима на
-ошибку записи выбрасывает соединение, и все запросы на нём, включая первую
-отправку, получают ошибку соединения. Запрос завершается по R5 в этот момент.
-Мультиплексор не меняется, поэтому так и остаётся (трасса T9, тест
-`TestLxUDPRetransmitT9WriteErrorEndsQuery`).
+A write error of a retransmission into the socket does not fall under R6. On a
+write error upstream's multiplexer drops the connection, and all queries on it,
+including the first send, get a connection error. The query finishes by R5 at
+that moment. The multiplexer is not changed, so this stays as it is (trace T9,
+test `TestLxUDPRetransmitT9WriteErrorEndsQuery`).
 
-## 5. Инварианты
+## 5. Invariants
 
-- I1. Вызывающий получает результат один раз: один ответ либо одну ошибку.
-- I2. После завершения запроса таймеров нет и новые датаграммы по нему не
-  уходят.
-- I3. На запрос уходит не больше `1 + N` = 4 датаграмм, все до дедлайна.
-- I4. Если ответ пришёл раньше `I`, на проводе одна датаграмма (A5).
-- I5. Пока соединение цело, ошибку вызывающий получает ту же и в тот же
-  момент, что у апстрима: повтор не порождает ошибку и не отодвигает её
-  (R5, R6). Исключение одно: повтор, который не записался в сокет, обнаруживает
-  мёртвое соединение раньше дедлайна, и запрос кончается ошибкой соединения
-  сразу, а не ждёт до дедлайна (T9).
-- I6. Состояние живёт в пределах одного запроса. Общих счётчиков, статистики
-  и памяти между запросами нет.
-- I7. Склейка одинаковых вопросов в DNS-клиенте не меняется: ждущие получают
-  тот же ответ в тот же момент, что и первый спросивший.
+- I1. The caller gets a result once: one reply or one error.
+- I2. After the query is finished there are no timers and no new datagrams go
+  out for it.
+- I3. No more than `1 + N` = 4 datagrams go out per query, all before the deadline.
+- I4. If the reply arrived before `I`, there is one datagram on the wire (A5).
+- I5. While the connection is intact, the caller gets the same error at the same
+  moment as with upstream: a retransmission produces no error and does not delay
+  one (R5, R6). There is one exception: a retransmission that failed to write
+  into the socket detects a dead connection before the deadline, and the query
+  ends with a connection error at once, not waiting for the deadline (T9).
+- I6. State lives within one query. There are no shared counters, statistics
+  or memory between queries.
+- I7. The merging of identical questions in the DNS client does not change:
+  waiters get the same reply at the same moment as the first asker.
 
-## 6. Трассы
+## 6. Traces
 
-Время в миллисекундах от прихода запроса. «→» — датаграмма ушла, «←» — ответ
-пришёл.
+Time is in milliseconds from the arrival of the query. "→" — a datagram went
+out, "←" — a reply arrived.
 
-**T1. Потерь нет** (R1, R4, I4).
-`0 →`, `12 ←` — завершён на 12. Датаграмм: 1.
+**T1. No losses** (R1, R4, I4).
+`0 →`, `12 ←` — finished at 12. Datagrams: 1.
 
-**T2. Потерян запрос** (R2, R4).
-`0 →` (пропал), `1000 →`, `1012 ←` — завершён на 1012. Датаграмм: 2.
+**T2. The query is lost** (R2, R4).
+`0 →` (lost), `1000 →`, `1012 ←` — finished at 1012. Datagrams: 2.
 
-**T3. Потерян ответ.** Для транспорта неотличимо от T2, ход тот же.
+**T3. The reply is lost.** Indistinguishable from T2 for the transport, same course.
 
-**T4. Сервер отвечает за 1,5 с** (R4, A4).
-`0 →`, `1000 →`, `1500 ←` на первую отправку — завершён на 1500. Ответ на
-вторую приходит на 2500 и отбрасывается: такой отправки уже нет.
+**T4. The server answers in 1.5 s** (R4, A4).
+`0 →`, `1000 →`, `1500 ←` to the first send — finished at 1500. The reply to
+the second arrives at 2500 and is discarded: that send no longer exists.
 
-**T5. Сервер молчит** (R3, R5, I3, I5).
-`0 →`, `1000 →`, `3000 →`, `7000 →`, на 10000 дедлайн — ошибка дедлайна, как у
-апстрима. Датаграмм: 4.
+**T5. The server is silent** (R3, R5, I3, I5).
+`0 →`, `1000 →`, `3000 →`, `7000 →`, at 10000 the deadline — a deadline error,
+as with upstream. Datagrams: 4.
 
-**T6. Потеряны две подряд** (R3).
-`0 →` (пропал), `1000 →` (пропал), `3000 →`, `3012 ←` — завершён на 3012.
+**T6. Two in a row are lost** (R3).
+`0 →` (lost), `1000 →` (lost), `3000 →`, `3012 ←` — finished at 3012.
 
-**T7. Пара A и AAAA на старте, один запрос теряется на пути** (стенд из SPEC).
-A: `0 →` (пропал). AAAA: `0 →`, `3 ←`. A: `1000 →`, `1003 ←`. Клиент повторил
-A на 300 и ждал за первым запросом (I7) — получает ответ на 1003.
+**T7. An A and AAAA pair at startup, one query is lost on the way** (the stand from SPEC).
+A: `0 →` (lost). AAAA: `0 →`, `3 ←`. A: `1000 →`, `1003 ←`. The client repeated
+A at 300 and waited behind the first query (I7) — gets the reply at 1003.
 
-**T8. Соединение отказало на 200 мс** (R5): чтение вернуло ошибку, например
-ICMP «порт недоступен». Первая отправка получает ошибку соединения — запрос
-завершён ею на 200. Повторов нет.
+**T8. The connection fails at 200 ms** (R5): a read returned an error, for example
+ICMP "port unreachable". The first send gets a connection error — the query is
+finished by it at 200. No retransmissions.
 
-**T9. Повтор не записался в сокет** (R5, I5).
-`0 →`, на 1000 запись повтора вернула ошибку, например сеть пропала.
-Мультиплексор выбрасывает соединение, первая отправка получает ошибку
-соединения — запрос завершён ею на 1000. У апстрима тот же запрос ждал бы до
-10000. Повторный вопрос клиента пойдёт уже по новому соединению.
+**T9. A retransmission failed to write into the socket** (R5, I5).
+`0 →`, at 1000 the write of the retransmission returned an error, for example the network went away.
+The multiplexer drops the connection, the first send gets a connection error —
+the query is finished by it at 1000. With upstream the same query would wait until
+10000. The client's repeated question will go over a new connection.
 
-**T9а. Повтор не отправлен, соединение цело** (R6).
-`0 →`, на 1000 у мультиплексора нет свободного идентификатора — повтор
-отброшен, таймер на 3000 заведён. `1400 ←` на первую отправку — завершён на
+**T9a. A retransmission was not sent, the connection is intact** (R6).
+`0 →`, at 1000 the multiplexer has no free identifier — the retransmission is
+discarded, a timer for 3000 is started. `1400 ←` to the first send — finished at
 1400.
 
-**T10. Вызывающий отменил на 500** (R5, I2).
-`0 →`, на 500 отмена — первая отправка получает ошибку отмены, запрос
-завершён, таймер остановлен. Датаграмм: 1.
+**T10. The caller cancelled at 500** (R5, I2).
+`0 →`, at 500 a cancellation — the first send gets a cancellation error, the query is
+finished, the timer is stopped. Datagrams: 1.
 
-**T11. Короткий дедлайн 2 с** (I3).
-`0 →`, `1000 →`, на 2000 дедлайн. Таймер на 3000 остановлен. Датаграмм: 2.
+**T11. A short deadline of 2 s** (I3).
+`0 →`, `1000 →`, at 2000 the deadline. The timer for 3000 is stopped. Datagrams: 2.
 
-**T12. Усечённый ответ после потери** (R7).
-`0 →` (пропал), `1000 →`, `1010 ←` с TC — дальше обмен по TCP, его результат
-получает вызывающий.
+**T12. A truncated reply after a loss** (R7).
+`0 →` (lost), `1000 →`, `1010 ←` with TC — the exchange goes on over TCP, its result is
+what the caller gets.
 
-**T13. Тест соединения с `fresh=true`** (R8).
-`0 →` по соединению теста; ответа нет — ошибка по дедлайну теста. Датаграмм: 1.
+**T13. A connection test with `fresh=true`** (R8).
+`0 →` over the test's connection; no reply — an error at the test's deadline. Datagrams: 1.
 
-Правила проверены трассами друг против друга. Пересечение R4 и R5 — ответ на
-повтор и ошибка первой отправки в один момент — решает I1: завершает то, что
-случилось первым, второе отбрасывается.
+The rules were checked against each other with the traces. The intersection of R4 and R5 —
+a reply to a retransmission and an error of the first send at the same moment — is
+decided by I1: whatever happened first finishes the query, the second is discarded.
 
-## 7. Тесты правил
+## 7. Rule tests
 
-У каждого правила тест с его номером в имени.
+Every rule has a test with its number in the name.
 
-| Правило | Тест |
+| Rule | Test |
 |---|---|
 | R1 | `TestLxUDPRetransmitR1OneDatagramWhenAnswered` |
 | R2 | `TestLxUDPRetransmitR2ResendsAfterInterval` |
 | R3 | `TestLxUDPRetransmitR3BackoffAndLimit` |
 | R4 | `TestLxUDPRetransmitR4AnyAnswerWins` |
 | R5 | `TestLxUDPRetransmitR5FirstAttemptErrorEnds` |
-| R6 | `TestLxUDPRetransmitR6RetransmitErrorDropped` (идентификаторы исчерпаны) |
+| R6 | `TestLxUDPRetransmitR6RetransmitErrorDropped` (identifiers exhausted) |
 | T9 | `TestLxUDPRetransmitT9WriteErrorEndsQuery` |
 | R7 | `TestLxUDPRetransmitR7TruncatedGoesTCP` |
 | R8 | `TestLxUDPRetransmitR8FreshDoesNotRetransmit` |
 
-Интервал в тестах сокращается, чтобы T5 и T6 не занимали секунды. Тест R8
-собирается только с тегом `with_lx_command`: флаг `fresh=true` живёт в трассе
-теста соединения, а без тега трассы нет и R8 не срабатывает никогда.
+In the tests the interval is shortened so that T5 and T6 do not take seconds. The R8 test
+is built only with the tag `with_lx_command`: the `fresh=true` flag lives in the trace of the
+connection test, and without the tag there is no trace and R8 never fires.
 
-## 8. Что проверить в коде
+## 8. What to check in the code
 
-- Отправка с уже отменённым контекстом не пишет в сокет (I2): проверка
-  контекста стоит перед записью, под замком записи.
-- Каждая отправка получает свой идентификатор и освобождает его при отмене;
-  счётчик запросов в полёте на соединении возвращается к исходному (I2, I3).
-- Отмена повторов после ответа приходит как отмена, а не как дедлайн: на
-  дедлайн мультиплексор выбрасывает соединение, на отмену — нет. Победивший
-  ответ не должен стоить соединения остальным запросам.
-- Вызов завершения из двух мест — ответа и таймера — не даёт двойного вызова
-  вызывающего (I1) и не держит замок во время вызова.
-- Сработавший, но ещё не отправивший таймер после завершения ничего не шлёт
-  (I2).
-- Синхронный и асинхронный входы транспорта идут через одну обёртку.
-- Повтор берёт то же общее соединение, а не открывает новое.
-- Ошибка записи повтора завершает запрос ошибкой соединения, а не теряется и
-  не вешает его (T9).
-- Константы интервала и потолка совпадают с разделом 3.
+- A send with an already cancelled context does not write into the socket (I2):
+  the context check stands before the write, under the write lock.
+- Every send gets its own identifier and releases it on cancellation; the counter
+  of in-flight queries on the connection returns to its initial value (I2, I3).
+- Cancelling the retransmissions after a reply arrives as a cancellation, not as a
+  deadline: on a deadline the multiplexer drops the connection, on a cancellation it
+  does not. The winning reply must not cost the other queries their connection.
+- Calling completion from two places — the reply and the timer — does not call the
+  caller twice (I1) and does not hold a lock during the call.
+- A timer that fired but has not sent yet sends nothing after completion (I2).
+- The synchronous and the asynchronous entry of the transport go through one wrapper.
+- A retransmission takes the same shared connection and does not open a new one.
+- A write error of a retransmission finishes the query with a connection error, and
+  is neither lost nor hangs it (T9).
+- The constants of the interval and the cap match section 3.

@@ -1,77 +1,79 @@
 # IMPLEMENTATION_PROMPT — sing-box-lx
 
-Правила реализации задач. Применять вместе с **CONSTITUTION.md** и SPEC/PLAN/TASKS конкретной задачи.
+> 🌐 Русская версия: **[IMPLEMENTATION_PROMPT.ru.md](IMPLEMENTATION_PROMPT.ru.md)**.
+
+Rules for implementing tasks. Apply them together with **CONSTITUTION.md** and the SPEC/PLAN/TASKS of the specific task.
 
 ---
 
-## 1. Философия
+## 1. Philosophy
 
-Ты строишь не «ещё один sing-box», а **дельту над upstream**. Хорошая дельта — та, которую через месяц можно за 10 минут переставить на новый тег. Поэтому: меньше тронутых upstream-строк > красивая абстракция; новый файл > правка существующего; build-tag > безусловный код.
+You are not building "yet another sing-box". You are building a **delta over upstream**. A good delta is one that can be moved onto a new tag in 10 minutes a month from now. So: fewer touched upstream lines > a nice abstraction; a new file > an edit to an existing one; a build tag > unconditional code.
 
 ---
 
 ## 2. Definition of Done
 
-Задача закрыта, когда:
+A task is closed when:
 
-1. **Сборка без тегов** = поведение upstream:
-   `go build ./...` — ок, фичи отсутствуют.
-2. **Сборка с тегами** включает фичи:
-   `make -f Makefile.lx lx-build` — единственный источник истины по набору тегов
-   (`make -f Makefile.lx lx-print-tags`) и обязательному `-checklinkname=0` в ldflags.
-   ⚠️ Полный набор (с `badlinkname`) линкуется только на **go1.24.x** (см. `go.mod`);
-   на go1.25-хосте проверять сборку набором тегов минус `badlinkname`/`with_naive_outbound`.
-3. `go vet ./...` и `go test ./...` зелёные (для затронутых пакетов как минимум).
-4. `./sing-box check -c <тест-конфиг>` принимает конфиг с новой фичей (xhttp-транспорт / awg-endpoint).
-5. Все правки upstream-файлов обёрнуты `// lx:begin <feat>` / `// lx:end <feat>` и лежат в отдельных коммитах.
-6. **TASKS.md** отражает факт (`[x]`), заполнен **IMPLEMENTATION_REPORT.md**.
-7. Статус задачи (шапка SPEC.md + Roadmap в SPECS/README.md) выставлен в **C** при приёмке.
+1. **A build without tags** = upstream behavior:
+   `go build ./...` — OK, the features are absent.
+2. **A build with tags** includes the features:
+   `make -f Makefile.lx lx-build` — the single source of truth for the tag set
+   (`make -f Makefile.lx lx-print-tags`) and for the mandatory `-checklinkname=0` in ldflags.
+   ⚠️ The full set (with `badlinkname`) links on the toolchain pinned in `go.version`, but only with `-checklinkname=0`
+   (`lx-build` passes it); a plain `go build -tags ...` without it fails to link.
+3. `go vet ./...` and `go test ./...` are green (at least for the affected packages).
+4. `./sing-box check -c <test-config>` accepts a config with the new feature (xhttp transport / awg endpoint).
+5. All edits to upstream files are wrapped in `// lx:begin <feat>` / `// lx:end <feat>` and live in separate commits.
+6. **TASKS.md** reflects the facts (`[x]`), and **IMPLEMENTATION_REPORT.md** is filled in.
+7. The task status (SPEC.md header + Roadmap in SPECS/README.md) is set to **C** at acceptance.
 
 ---
 
-## 3. Git-дисциплина
+## 3. Git discipline
 
-### 3.1 Ветки
-- `lx` — рабочая и релизная ветка (default). Синхронизация с upstream — ручной **merge** `upstream/stable` (см. §3.3); `lx` никогда не форс-пушится.
-- Фичевые ветки от `lx`: `lx-specNNN-<кратко>` (примеры из истории: `lx-spec020-idle-suspend`, `lx-spec022-audit-fixes`, `lx-xhttp-streamone`) — вливаются в `lx` обычным способом.
+### 3.1 Branches
+- `lx` — the working and release branch (default). Sync with upstream is a manual **merge** of `upstream/stable` (see §3.3); `lx` is never force-pushed.
+- Feature branches from `lx`: `lx-specNNN-<short>` (examples from history: `lx-spec020-idle-suspend`, `lx-spec022-audit-fixes`, `lx-xhttp-streamone`) — merged into `lx` the usual way.
 
-### 3.2 Коммиты
-- Формат: `lx(<feat>): <что>` — напр. `lx(xhttp): add v2rayxhttp client package`, `lx(awg): extend wireguard endpoint with junk/header opts`.
-- **Атомарность по зонам:** правки upstream-файлов (диспетчер, опции, константы, go.mod) — **отдельными** коммитами от нового кода. Так при ребейз-конфликте видно ровно, что и где.
-- Порядок коммитов в дельте (от «нулевого конфликта» к «точкам касания»):
-  1. новые пакеты/файлы;
-  2. `// lx:` правки upstream-файлов;
+### 3.2 Commits
+- Format: `lx(<feat>): <what>` — e.g. `lx(xhttp): add v2rayxhttp client package`, `lx(awg): extend wireguard endpoint with junk/header opts`.
+- **Atomic by zone:** edits to upstream files (dispatcher, options, constants, go.mod) go in **separate** commits from new code. That way, in a merge conflict, it is clear exactly what changed and where.
+- Commit order in the delta (from "zero conflict" to "touch points"):
+  1. new packages/files;
+  2. `// lx:` edits to upstream files;
   3. `go.mod`/`go.sum`/submodule;
-  4. build-tag проводка (`include/*`), CI.
+  4. build-tag wiring (`include/*`), CI.
 
-### 3.3 Ритуал синка с upstream и релиза
-Полный актуальный ритуал — **[docs-lx/lx-release-runbook.md](../docs-lx/lx-release-runbook.md)**. Скелет:
+### 3.3 The upstream sync and release ritual
+The full current ritual is in **[docs-lx/lx-release-runbook.md](../docs-lx/lx-release-runbook.md)**. Outline:
 ```sh
 git fetch upstream
-git merge-base lx upstream/stable    # дрейфа нет, если == tip upstream/stable
+git merge-base lx upstream/stable    # no drift if == tip of upstream/stable
 git checkout lx
-git merge upstream/stable            # ручной merge; НЕ rebase, НЕ force-push
-# конфликты ожидаемы ТОЛЬКО в // lx: зонах upstream-файлов, go.mod и гитлинках сабмодулей
-# пересобрать (make -f Makefile.lx lx-build), gofmt lx-файлов, lx-check; прогнать DoD
-# записать синк: запись в HISTORY.md и новое состояние в SPEC.md задачи 051 (номер под синк не заводить)
-git push origin lx                   # ветку ДО тега
-git tag v<X.Y.Z>-lx.<N> && git push origin v<X.Y.Z>-lx.<N>   # тег из СУПЕРПРОЕКТА, не из каталога сабмодуля
+git merge upstream/stable            # manual merge; NOT rebase, NOT force-push
+# conflicts are expected ONLY in // lx: zones of upstream files, go.mod and submodule gitlinks
+# rebuild (make -f Makefile.lx lx-build), gofmt the lx files, lx-check; run the DoD
+# record the sync: an entry in HISTORY.md and a new state in SPEC.md of task 051 (do not create a number for a sync)
+git push origin lx                   # the branch BEFORE the tag
+git tag v<X.Y.Z>-lx.<N> && git push origin v<X.Y.Z>-lx.<N>   # tag from the SUPERPROJECT, not from the submodule directory
 ```
-Каждый синк — запись в [SPEC 051 UPSTREAM_MERGES](TASKS/051-UPSTREAM_MERGES/SPEC.md), не новая задача; как оформлять — §1 этой спеки и раннбук §3. Если merge дал конфликт вне `// lx:` зоны — значит изоляция нарушена, это дефект дельты, а не upstream. Секция `#### v<X.Y.Z>-lx.<N>` в `docs-lx/lx-changelog.md` должна существовать **до** пуша тега — из неё `lx-release.yml` собирает релиз-ноты.
+Every sync is an entry in [SPEC 051 UPSTREAM_MERGES](TASKS/051-UPSTREAM_MERGES/SPEC.md), not a new task; how to write it up — §1 of that spec and runbook §3. If a merge conflicts outside a `// lx:` zone, isolation was broken: that is a defect of the delta, not of upstream. The section `#### v<X.Y.Z>-lx.<N>` in `docs-lx/lx-changelog.md` must exist **before** the tag is pushed — `lx-release.yml` builds the release notes from it.
 
 ---
 
-## 4. Консоль и осторожность
+## 4. Console and caution
 
-- Не запускать интерактивные git-флаги (`-i`).
-- Ветку `lx` не форс-пушить; `--force-with-lease` — только на фичевых ветках.
-- **Все форк-сабмодули** (`submodules/wireguard-go` = Leadaxe/wireguard-go-awg2-lx, `submodules/sing-tun` = Leadaxe/sing-tun-lx, `submodules/gvisor` = Leadaxe/gvisor-lx, `submodules/utls` = Leadaxe/utls-lx) обновлять осознанно: фиксировать конкретный коммит, встречные upstream-бампы гитлинков на мерже не принимать вслепую. Коммит сабмодуля пушить **до** суперпроекта (иначе CI падает «not our ref»).
+- Do not run interactive git flags (`-i`).
+- Do not force-push the `lx` branch; `--force-with-lease` only on feature branches.
+- Update **all fork submodules** (`submodules/wireguard-go` = Leadaxe/wireguard-go-awg2-lx, `submodules/sing-tun` = Leadaxe/sing-tun-lx, `submodules/gvisor` = Leadaxe/gvisor-lx, `submodules/utls` = Leadaxe/utls-lx) deliberately: pin a specific commit, and do not accept incoming upstream bumps of the gitlinks blindly on a merge. Push the submodule commit **before** the superproject (otherwise CI fails with "not our ref").
 
 ---
 
-## 5. Контракт выхода (что вернуть после реализации)
+## 5. Output contract (what to return after implementation)
 
-1. Список изменённых/новых файлов с разбивкой **new pkg / `// lx:` upstream / deps / wiring**.
-2. Команды сборки (с тегами) и результат DoD-чеклиста.
-3. Точная зона возможных конфликтов при следующем ребейзе (какие upstream-файлы тронуты).
-4. Что осталось вне скоупа (server-сторона и т.п.).
+1. A list of changed/new files split into **new pkg / `// lx:` upstream / deps / wiring**.
+2. Build commands (with tags) and the result of the DoD checklist.
+3. The exact zone of possible conflicts at the next merge (which upstream files were touched).
+4. What stays out of scope (the server side, etc.).

@@ -1,99 +1,101 @@
 # PLAN — 041-WG_HANDSHAKE_GIVEUP_REBIND
 
-## Подход
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-Весь механизм — в форке `wireguard-go` (submodule, local-path replace):
-одно действие `selfHealRebind(trigger, peers...)` и три триггера над общим
-состоянием `giveUpRebind{enabled,freshPort,last}` девайса. Ядро конфигурирует
-его одной строкой и пробрасывает нудж через libbox.
+## Approach
 
-1. **Общее действие.** Отдельная горутина (не держим ни таймерный колбэк, ни
-   вызывающего нуджа): при `freshPort` обнулить `device.net.port`, затем
-   штатный `device.BindUpdate()` — он закрывает старый bind (recv-воркеры
-   выходят) и на **up**-девайсе открывает новый; на down/закрытом девайсе
-   реоткрытия нет by design (гарантия совместимости со сном SPEC 020 —
-   бесплатно, из state machine девайса). После успешного rebind — немедленный
-   `SendHandshakeInitiation(false)` каждому переданному пиру. Дебаунс — CAS по
-   `last`, окно `RekeyAttemptTime` (90 с), **общий на все триггеры**: досрочный
-   rebind гасит штатный give-up-rebind той же серии.
-2. **Триггер give-up (v1).** `device/timers.go`, ветка
-   «attempts > MaxTimerHandshakes» в `expiredRetransmitHandshake` →
+The whole mechanism lives in the `wireguard-go` fork (submodule, local-path replace):
+one action `selfHealRebind(trigger, peers...)` and three triggers over the shared
+device state `giveUpRebind{enabled,freshPort,last}`. The core configures
+it with one line and passes the nudge through libbox.
+
+1. **Shared action.** A separate goroutine (we hold neither the timer callback nor
+   the nudge caller): with `freshPort`, zero `device.net.port`, then
+   the regular `device.BindUpdate()` — it closes the old bind (the recv workers
+   exit) and on an **up** device opens a new one; on a down/closed device
+   there is no reopen by design (compatibility with SPEC 020 sleep is guaranteed
+   for free, from the device state machine). After a successful rebind — an immediate
+   `SendHandshakeInitiation(false)` to every peer passed in. Debounce — a CAS on
+   `last`, a `RekeyAttemptTime` window (90 s), **shared by all triggers**: an early
+   rebind suppresses the regular give-up rebind of the same series.
+2. **Give-up trigger (v1).** `device/timers.go`, the branch
+   "attempts > MaxTimerHandshakes" in `expiredRetransmitHandshake` →
    `handleHandshakeGiveUp(peer)` → `selfHealRebind("giveup", peer)`.
-3. **Триггер early (v2).** Retry-ветка того же таймера →
-   `maybeEarlyGiveUpRebind(peer)`: неотвеченных инициаций ≥ 3
-   (`earlyGiveUpMinAttempts`) **и** `sessionProvablyDead(peer)` →
-   `selfHealRebind("early", peer)`. Цикл ретраев продолжается штатно.
-4. **Стале-предикат.** `sessionProvablyDead`: нет текущего keypair **либо**
-   `lastHandshakeNano` старше `RejectAfterTime` (180 с — ключи невалидны,
-   терять нечего). Живая сессия с временной потерей пакетов предикат не
-   проходит — retry-ветка для неё байт-в-байт апстримная.
-5. **Триггер nudge (v2).** Публичный `Device.RebindIfSessionStale() bool`:
-   гейты enabled+isUp, обход пиров под RLock, стухшим —
-   `selfHealRebind("nudge", stale...)`. Проброс в ядре:
-   `transport/wireguard.Endpoint.RebindIfSessionStale()` (nil-safe при
-   teardown) → `protocol/wireguard.Endpoint.RebindStale()` (гейты сна под
-   `resumeMu`: `closing`/`!started` отсекают idle-asleep, torn-down,
-   остановленный и закрытый endpoint) → `adapter.StaleRebindable` →
-   `libbox CommandServer.RebindStaleEndpoints()` (зеркало `ResetNetwork`,
-   прямой gomobile-метод без `.proto`; обход endpoint'ов в одной горутине на
-   вызов — gomobile-поток освобождается сразу).
-6. **Ядро-конфигурация.** `transport/wireguard/endpoint.go`, после
+3. **Early trigger (v2).** The retry branch of the same timer →
+   `maybeEarlyGiveUpRebind(peer)`: unanswered initiations ≥ 3
+   (`earlyGiveUpMinAttempts`) **and** `sessionProvablyDead(peer)` →
+   `selfHealRebind("early", peer)`. The retry loop continues as usual.
+4. **Stale predicate.** `sessionProvablyDead`: no current keypair **or**
+   `lastHandshakeNano` older than `RejectAfterTime` (180 s — the keys are invalid,
+   nothing to lose). A live session with temporary packet loss does not
+   pass the predicate — for it the retry branch is byte-for-byte upstream.
+5. **Nudge trigger (v2).** The public `Device.RebindIfSessionStale() bool`:
+   gates enabled+isUp, a walk over the peers under RLock, for the stale ones —
+   `selfHealRebind("nudge", stale...)`. Forwarding in the core:
+   `transport/wireguard.Endpoint.RebindIfSessionStale()` (nil-safe on
+   teardown) → `protocol/wireguard.Endpoint.RebindStale()` (sleep gates under
+   `resumeMu`: `closing`/`!started` cut off an idle-asleep, torn-down,
+   stopped and closed endpoint) → `adapter.StaleRebindable` →
+   `libbox CommandServer.RebindStaleEndpoints()` (a mirror of `ResetNetwork`,
+   a direct gomobile method without `.proto`; the endpoint walk runs in one goroutine per
+   call — the gomobile thread is released at once).
+6. **Core configuration.** `transport/wireguard/endpoint.go`, after
    `device.NewDevice`: `wgDevice.SetGiveUpRebind(true, e.options.ListenPort == 0)`
-   — свежий порт только когда пользователь не пинил `listen_port`.
+   — a fresh port only when the user did not pin `listen_port`.
 
-## Решения
+## Decisions
 
-- **Активный watchdog (тикер живости)** — отвергнут владельцем: фоновая цена
-  (таймеры/горутины/трафик в здоровом состоянии). Give-up/retry дают сигнал
-  бесплатно и только под спросом трафика; нудж событийный и оплачивается
-  вызывающим.
-- **App-side лестница (LxBox §088) вместо ядрового нуджа** — отклонена
-  повторно: kernel-вариант покрывает не-Android сборки, работает при убитом
-  UI-процессе и не требует gate-проб; §088 остаётся замороженным, нудж
-  реализует только его entry-событие.
-- **Хук-колбэк из ядра (`onHandshakeGiveUp func()`)** — отвергнут: ядру
-  нечего решать в момент события, а колбэк тащит через границу submodule
-  замыкание с контекстом жизненного цикла. Флаги проще и переживают бамп
-  submodule дешевле.
-- **Rebind в `InterfaceUpdated`/wake безусловно** — отвергнут: событие смены
-  сети при «проснулись в той же Wi-Fi» не приходит вовсе, а безусловный
-  wake-rebind срабатывал бы и без провала (цена на каждый выход из сна).
-  Нудж лечит только по доказательству (стале-предикат), give-up — по
-  доказанному провалу; ложных срабатываний нет.
-- **Смена порта безусловно (игнорировать `listen_port`)** — отвергнут:
-  пиновый порт — осознанный выбор пользователя (NAT-проброс и т.п.).
-  Ограничение задокументировано.
-- **Правка `BindUpdate` на «всегда порт 0»** — отвергнут: сломала бы
-  апстрим-семантику стабильного listen-порта для остальных вызовов.
-- **Порог early = 3 неотвеченных инициации** — компромисс: LTE-яма в 1-2
-  ретрая не тревожит сокет (и всё равно отсечена предикатом), а окно ERR
-  сжимается до ~15-20 с.
-- **Нудж через RPC (`.proto`)** — не нужен: прямой gomobile-метод на
-  `CommandServer`, как upstream `ResetNetwork()`; ни аргументов, ни
-  возвращаемых значений (см. [[gomobile-string-return-packed-frame-kill]] —
-  без string-возвратов).
-- **Дефолт `enabled=true` в девайсе** (ядро лишь уточняет `freshPort`) —
-  осознанно: red/green-тесты поведения компилируются и на базовом коммите,
-  а единственный потребитель форка — мы.
+- **An active watchdog (a liveness ticker)** — rejected by the owner: a background cost
+  (timers/goroutines/traffic in a healthy state). Give-up/retry give the signal
+  for free and only under traffic demand; the nudge is event-driven and paid for
+  by the caller.
+- **An app-side ladder (LxBox §088) instead of a core nudge** — rejected
+  again: the kernel variant covers non-Android builds, works with a killed
+  UI process and needs no gate probes; §088 stays frozen, and the nudge
+  implements only its entry event.
+- **A hook callback from the core (`onHandshakeGiveUp func()`)** — rejected: the core
+  has nothing to decide at the moment of the event, and a callback drags a closure with the lifecycle
+  context across the submodule boundary. Flags are simpler and survive a submodule
+  bump more cheaply.
+- **Rebind in `InterfaceUpdated`/wake unconditionally** — rejected: the network-change
+  event does not arrive at all on "woke up on the same Wi-Fi", and an unconditional
+  wake rebind would fire even without a failure (a cost on every wake from sleep).
+  The nudge heals only on evidence (the stale predicate), give-up — on a
+  proven failure; there are no false positives.
+- **Changing the port unconditionally (ignoring `listen_port`)** — rejected:
+  a pinned port is a deliberate user choice (NAT port forwarding, etc.).
+  The limitation is documented.
+- **Changing `BindUpdate` to "always port 0"** — rejected: it would break the
+  upstream semantics of a stable listen port for the other calls.
+- **The early threshold = 3 unanswered initiations** — a compromise: an LTE hole of 1-2
+  retries does not disturb the socket (and is cut off by the predicate anyway), while the
+  ERR window shrinks to ~15-20 s.
+- **The nudge via RPC (`.proto`)** — not needed: a direct gomobile method on
+  `CommandServer`, like upstream `ResetNetwork()`; no arguments and no
+  return values (see [[gomobile-string-return-packed-frame-kill]] —
+  no string returns).
+- **The default `enabled=true` in the device** (the core only refines `freshPort`) —
+  deliberate: the red/green behaviour tests compile on the base commit too,
+  and the fork's only consumer is us.
 
-## Зона касания
+## Touch area
 
-| Файл | Что меняется |
+| File | What changes |
 |---|---|
-| `submodules/wireguard-go/device/lx_giveup_rebind.go` | **новый lx-файл — весь механизм**: `SetGiveUpRebind`, `handleHandshakeGiveUp`, `maybeEarlyGiveUpRebind`, `sessionProvablyDead`, `RebindIfSessionStale`, `selfHealRebind` |
-| `submodules/wireguard-go/device/device.go` | поле `giveUpRebind{enabled,freshPort,last}` + дефолт `enabled=true` в `NewDevice` (v1; v2 вынес методы в lx-файл) |
-| `submodules/wireguard-go/device/timers.go` | give-up ветка: вызов `handleHandshakeGiveUp` (v1); retry-ветка: lx-блок `maybeEarlyGiveUpRebind` (v2) |
+| `submodules/wireguard-go/device/lx_giveup_rebind.go` | **new lx file — the whole mechanism**: `SetGiveUpRebind`, `handleHandshakeGiveUp`, `maybeEarlyGiveUpRebind`, `sessionProvablyDead`, `RebindIfSessionStale`, `selfHealRebind` |
+| `submodules/wireguard-go/device/device.go` | the field `giveUpRebind{enabled,freshPort,last}` + the default `enabled=true` in `NewDevice` (v1; v2 moved the methods into the lx file) |
+| `submodules/wireguard-go/device/timers.go` | give-up branch: a call to `handleHandshakeGiveUp` (v1); retry branch: the lx block `maybeEarlyGiveUpRebind` (v2) |
 | `submodules/wireguard-go/device/lx_giveup_selfheal_test.go` | v1 red/green harness (`gateBind`) + e2e give-up |
-| `submodules/wireguard-go/device/lx_giveup_rebind_test.go` | v1 юниты: fresh/pinned порт, дебаунс, disabled=апстрим-паритет |
-| `submodules/wireguard-go/device/lx_early_rebind_test.go` | v2 red/green e2e досрочного триггера (без нового API — компилируется на v1-базе) |
-| `submodules/wireguard-go/device/lx_stale_rebind_test.go` | v2 юниты: нудж (stale/healthy/expired/down/pinned), общий дебаунс, порог попыток, fresh-сессия = апстрим, гонки нуджа с Close/suspend |
-| `transport/wireguard/endpoint.go` | v1: строка `SetGiveUpRebind` после `NewDevice`; v2: метод-проброс `RebindIfSessionStale` (nil-safe) |
-| `adapter/endpoint_rebind_lx.go` | **новый**: интерфейс `StaleRebindable` |
-| `protocol/wireguard/endpoint_rebind_lx.go` | **новый**: `RebindStale()` с гейтами сна |
-| `protocol/wireguard/endpoint_rebind_lx_test.go` | **новый**: гейты сна нуджа на харнесе SPEC 020 |
-| `experimental/libbox/command_server_rebind_lx.go` | **новый**: `CommandServer.RebindStaleEndpoints()` |
+| `submodules/wireguard-go/device/lx_giveup_rebind_test.go` | v1 units: fresh/pinned port, debounce, disabled = upstream parity |
+| `submodules/wireguard-go/device/lx_early_rebind_test.go` | v2 red/green e2e of the early trigger (no new API — compiles on the v1 base) |
+| `submodules/wireguard-go/device/lx_stale_rebind_test.go` | v2 units: nudge (stale/healthy/expired/down/pinned), shared debounce, attempt threshold, fresh session = upstream, nudge races with Close/suspend |
+| `transport/wireguard/endpoint.go` | v1: the `SetGiveUpRebind` line after `NewDevice`; v2: the forwarding method `RebindIfSessionStale` (nil-safe) |
+| `adapter/endpoint_rebind_lx.go` | **new**: the `StaleRebindable` interface |
+| `protocol/wireguard/endpoint_rebind_lx.go` | **new**: `RebindStale()` with sleep gates |
+| `protocol/wireguard/endpoint_rebind_lx_test.go` | **new**: nudge sleep gates on the SPEC 020 harness |
+| `experimental/libbox/command_server_rebind_lx.go` | **new**: `CommandServer.RebindStaleEndpoints()` |
 
-Цена мержа: две точки в чужих файлах submodule (стиль `// lx:` как у
-AWG-графта), одна строка + один метод в уже lx-модифицированном
-`transport/wireguard/endpoint.go`; остальное — отдельные lx-файлы (0 строк в
-общих файлах). Условие снятия — в SPEC.
+Merge cost: two points in foreign submodule files (the `// lx:` style like the
+AWG graft), one line + one method in the already lx-modified
+`transport/wireguard/endpoint.go`; the rest are separate lx files (0 lines in
+shared files). The removal condition is in the SPEC.

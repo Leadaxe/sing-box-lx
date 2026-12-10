@@ -1,153 +1,155 @@
-# SPEC 159 — замена набора правил, на который ссылается конфиг
+# SPEC 159 — replacing a rule set that the config references
 
-**Фича:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — гуард B2 из [SPEC 063](../063-LXD_RESOURCE_STORE/SPEC.md) не давал обновить набор правил на машине, пока её конфиг на него ссылается |
-| Статус | I (implemented) — код, юниты и живой прогон на macOS 2026-11-23; на Linux/OpenWrt не проверено |
-| Источник | Роутер владельца, демон 1.14.4-lx.35, 2026-11-23: лаунчер (его SPEC 185) при Deploy заливает обновлённые `.srs`, демон отвечает 409. Решения владельца 2026-11-23: чинить в демоне; проверка + замена; прежнюю копию держать, пока новая не запустится хоть раз; занятым не-наборам оставить 409 |
-| Build-tag | `with_lxd` |
+| Type | B (bug) — guard B2 of [SPEC 063](../063-LXD_RESOURCE_STORE/SPEC.md) did not allow updating a rule set on a machine while its config references it |
+| Status | I (implemented) — code, units and a live run on macOS 2026-11-23; not checked on Linux/OpenWrt |
+| Source | The owner's router, daemon 1.14.4-lx.35, 2026-11-23: on Deploy the launcher (its SPEC 185) uploads updated `.srs`, the daemon answers 409. Owner's decisions 2026-11-23: fix it in the daemon; check + replace; keep the previous copy until the new one has started at least once; leave 409 for busy non-rule-sets |
+| Build tag | `with_lxd` |
 
-## 1. Проблема
+## 1. Problem
 
-`PUT /admin/resources/{name}` отбивался 409, если `/resources/<name>` встречается в активном
-конфиге или в last-good. Остановка ядра не помогает: last-good на диске продолжает ссылаться
-на файл. Обновлённый набор правил не доезжал до машины никогда.
+`PUT /admin/resources/{name}` was rejected with 409 if `/resources/<name>` appears in the active
+config or in last-good. Stopping the core does not help: last-good on disk keeps referencing
+the file. An updated rule set never reached the machine.
 
-Гуард берёг одно: конфиг, на который демон может откатиться, должен подняться. Новый набор
-под прежним именем этому не мешает, пока ядро способно его загрузить.
+The guard protected one thing: a config the daemon can roll back to must come up. A new rule set
+under the same name does not interfere with that as long as the core can load it.
 
-## 2. Решение
+## 2. Solution
 
-### 2.1. Ответы `PUT` для занятого имени
+### 2.1. `PUT` answers for a busy name
 
-| Имя | Что произошло | Ответ |
+| Name | What happened | Answer |
 |---|---|---|
-| `.srs` / `.json` | байты те же, что на диске | **200**, ничего не меняется |
-| `.srs` / `.json` | не загружается ядром (проверка до подмены) | **422**, файл прежний |
-| `.srs` / `.json` | работающее ядро перечитало новый набор | **200**, `"replace": "confirmed"` |
-| `.srs` / `.json` | работающее ядро не приняло набор за 10 с | **422**, файл возвращён прежний |
-| `.srs` / `.json` | подтвердить некому | **200**, `"replace": "pending"` |
-| другое расширение | — | **409**, как в SPEC 063 |
+| `.srs` / `.json` | the same bytes as on disk | **200**, nothing changes |
+| `.srs` / `.json` | the core cannot load it (check before the swap) | **422**, the file is as before |
+| `.srs` / `.json` | the running core re-read the new rule set | **200**, `"replace": "confirmed"` |
+| `.srs` / `.json` | the running core did not accept the rule set within 10 s | **422**, the file is returned to the previous one |
+| `.srs` / `.json` | there is nobody to confirm | **200**, `"replace": "pending"` |
+| another extension | — | **409**, as in SPEC 063 |
 
-`DELETE` занятого имени — 409, как раньше. Свободное имя пишется без проверки и без копии,
-как раньше: конфиг, который начнёт на него ссылаться, проверит `apply`.
+`DELETE` of a busy name — 409, as before. A free name is written without a check and without a copy,
+as before: a config that starts to reference it will be checked by `apply`.
 
-### 2.2. Проверка до подмены
+### 2.2. Check before the swap
 
-`checkRuleSetContent` (`lxd/resource_check.go`) проходит тот же путь, что
-`LocalRuleSet.reloadFile`: декодирование (`srs.Read` для `.srs`, `PlainRuleSetCompat` для
-`.json`), `Upgrade()`, сборка каждого правила через `rule.NewHeadlessRule`. Формат — по
-расширению, как у ядра без явного `format`. Набор с правилом, которое не строится (плохое
-регулярное выражение), на диск не попадает.
+`checkRuleSetContent` (`lxd/resource_check.go`) follows the same path as
+`LocalRuleSet.reloadFile`: decoding (`srs.Read` for `.srs`, `PlainRuleSetCompat` for
+`.json`), `Upgrade()`, building each rule through `rule.NewHeadlessRule`. The format is by
+extension, like the core without an explicit `format`. A rule set with a rule that does not build (a bad
+regular expression) does not reach the disk.
 
-Проверка не знает одного: примет ли набор конкретный конфиг. DNS-роутер отвергает некоторые
-наборы для некоторых правил и при старте, и при перечитывании на ходу. Это решает только
-ядро — отсюда прежняя копия.
+The check does not know one thing: whether a specific config will accept the rule set. The DNS router rejects some
+rule sets for some rules, both at start and on a live re-read. Only
+the core decides this — hence the previous copy.
 
-### 2.3. Прежняя копия
+### 2.3. The previous copy
 
-Перед подменой текущие байты откладываются в `resources/.prev-<name>` (скрыт из списка,
-через REST недостижим). Копия живёт, пока ядро не подтвердило новый набор, и хранит всегда
-последнюю подтверждённую версию: повторная заливка неподтверждённого набора её не затирает.
+Before the swap the current bytes are set aside in `resources/.prev-<name>` (hidden from the list,
+unreachable through REST). The copy lives until the core confirms the new rule set, and always holds
+the last confirmed version: re-uploading an unconfirmed rule set does not overwrite it.
 
-**Ядро работает, грузит этот файл и следит за ним.** Демон находит в активном конфиге наборы
-`type: local` с этим путём, подписывается на их обновление (`RegisterCallback`) и после
-подмены ждёт. Ядро перечитывает файл само (`fswatch` → `reloadFile`); успешная перезагрузка
-вызывает подписчиков.
+**The core is running, loads this file and watches it.** The daemon finds in the active config the rule sets
+of `type: local` with this path, subscribes to their updates (`RegisterCallback`) and after
+the swap waits. The core re-reads the file itself (`fswatch` → `reloadFile`); a successful reload
+calls the subscribers.
 
-Следит ядро не за каждым набором. С апстрима 1.14.8 наблюдатель за файлами один на все
-локальные наборы (`RuleSetUpdater`), и при старте он берёт только те, на которые ссылается
-хотя бы одно правило: правило маршрута, DNS-правило, `route_address_set` или
-`route_exclude_address_set` у TUN. Набор, объявленный в конфиге без единой ссылки, ядро не
-перечитывает, а его содержимое после старта выбрасывает. Демон спрашивает об этом сам набор
-(`ReloadsOnChangeLx` в `route/rule/rule_set_local_lx.go`) и ждёт только тех, за кем ядро
-следит.
-Все наборы отозвались — копия удаляется, `confirmed`. За 10 с не отозвались — прежние байты
-возвращаются на место, 422; причина отказа ядра — в его логе (`reload rule-set <tag>: …`).
+The core does not watch every rule set. Since upstream 1.14.8 there is one file watcher for all
+local rule sets (`RuleSetUpdater`), and at start it takes only those that at least one rule references:
+a route rule, a DNS rule, `route_address_set` or
+`route_exclude_address_set` of the TUN. A rule set declared in the config without a single reference is not
+re-read by the core, and its content is thrown away after start. The daemon asks the rule set itself about this
+(`ReloadsOnChangeLx` in `route/rule/rule_set_local_lx.go`) and waits only for those the core
+watches.
+All rule sets responded — the copy is deleted, `confirmed`. Not responded in 10 s — the previous bytes
+are put back in place, 422; the reason for the core's refusal is in its log (`reload rule-set <tag>: …`).
 
-**Подтвердить некому** — ядро остановлено, либо на файл ссылается только last-good, либо
-путь в конфиге записан не так, как его отдаёт демон, либо набор объявлен, но ни одно правило
-его не использует. Копия ждёт (`pending`):
+**There is nobody to confirm** — the core is stopped, or the file is referenced only by last-good, or
+the path in the config is written differently from how the daemon reports it, or the rule set is declared but no rule
+uses it. The copy waits (`pending`):
 
-- первый удавшийся старт ядра (`apply`, `start`/`rollback`, загрузка демона) удаляет все
-  копии — что бы ни лежало на диске, ядро с этим поднялось;
-- первый неудавшийся старт возвращает все копии на место до следующей попытки:
-  - `apply` → откат на last-good идёт уже по прежним байтам. Откат выполняется и тогда, когда
-    применяемый конфиг совпадает с last-good, а различались только ресурсы (раньше — fatal);
-  - `start`/`rollback` и загрузка демона → одна повторная попытка по прежним байтам.
+- the first successful core start (`apply`, `start`/`rollback`, daemon load) deletes all
+  copies — whatever lies on disk, the core came up with it;
+- the first failed start puts all copies back in place before the next attempt:
+  - `apply` → the rollback to last-good already goes on the previous bytes. The rollback is performed even when
+    the config being applied matches last-good and only the resources differed (before — fatal);
+  - `start`/`rollback` and daemon load → one retry on the previous bytes.
 
-Копии переживают перезапуск демона: загрузка идёт по той же схеме.
+The copies survive a daemon restart: loading follows the same scheme.
 
-### 2.4. Решения
+### 2.4. Decisions
 
-- **Подтверждение через подписку, не через правку апстрима.** `RegisterCallback` — штатный
-  интерфейс `adapter.RuleSet`. Апстримные файлы `route/rule` не тронуты; рядом лежит один
-  наш файл `rule_set_local_lx.go` с методом, который отвечает, следит ли ядро за набором.
-- **Таймаут → отказ, а не «pending».** Если ядро не приняло набор на ходу, с ним не поднимется
-  и следующий старт; отказ на `PUT` задевает один набор, а не весь `apply`. Цена: на машине,
-  где слежение за файлом не завелось (`watch rule-set file` в логе ядра), замена на ходу
-  отвечает 422 — там набор меняется при остановленном ядре.
-- **Неудавшийся старт возвращает все копии разом,** не разбираясь, какой набор виноват:
-  неподтверждённое не должно участвовать в откате. Потерянное обновление клиент увидит по
-  sha256 в списке и зальёт снова.
-- **Блокировка.** Проверка, подмена и ожидание идут под `applyAccess`: `apply` не вклинится
-  между подменой и подтверждением. Тело запроса читается до захвата.
+- **Confirmation through a subscription, not through patching upstream.** `RegisterCallback` is a regular
+  interface of `adapter.RuleSet`. The upstream `route/rule` files are untouched; next to them lies one
+  file of ours, `rule_set_local_lx.go`, with a method that answers whether the core watches the rule set.
+- **Timeout → refusal, not "pending".** If the core did not accept the rule set on the fly, the next start will not
+  come up with it either; a refusal on `PUT` affects one rule set, not the whole `apply`. The cost: on a machine
+  where file watching did not start (`watch rule-set file` in the core log), a replace on the fly
+  answers 422 — there the rule set is changed while the core is stopped.
+- **A failed start puts all copies back at once,** without working out which rule set is to blame:
+  the unconfirmed must not take part in the rollback. A lost update will be seen by the client by the
+  sha256 in the list and uploaded again.
+- **Locking.** The check, the swap and the wait go under `applyAccess`: `apply` does not wedge in
+  between the swap and the confirmation. The request body is read before the lock is taken.
 
-### 2.5. Windows-пути в проверке занятости
+### 2.5. Windows paths in the busy check
 
-`resourceReferenced` искал в тексте конфига `/resources/<name>`. Конфиг с родными
-Windows-путями содержит `\\resources\\<name>` (обратный слэш, экранированный в JSON), и имя
-считалось свободным: гуард SPEC 063 на Windows не срабатывал, а замена шла мимо проверки и
-прежней копии. Теперь разделители перед сравнением приводятся к `/` (`referencesResource`).
-Найдено задачей `test-windows` в lx-ci.
+`resourceReferenced` looked in the config text for `/resources/<name>`. A config with native
+Windows paths contains `\\resources\\<name>` (a backslash escaped in JSON), and the name
+was considered free: the SPEC 063 guard did not fire on Windows, and the replace went past the check and
+the previous copy. Now the separators are normalized to `/` before the comparison (`referencesResource`).
+Found by the `test-windows` job in lx-ci.
 
-## 3. Клиент (лаунчер)
+## 3. Client (launcher)
 
-Признак возможностей не вводится. `PUT` как раньше:
+No capability flag is introduced. `PUT` as before:
 
-- 200 — набор на машине; `replace: confirmed` — ядро уже работает по нему, `pending` — вступит
-  в силу со стартом ядра, поле отсутствует — имя свободно или байты те же;
-- 409 — демон до этой задачи либо файл не набор правил: набор остаётся прежней версии;
-- 422 — набор не годится (текст в `error`): показать пользователю, считать необновлённым.
+- 200 — the rule set is on the machine; `replace: confirmed` — the core already works on it, `pending` — takes
+  effect at the core start, the field is absent — the name is free or the bytes are the same;
+- 409 — a daemon from before this task, or the file is not a rule set: the rule set stays at the previous version;
+- 422 — the rule set is not fit (text in `error`): show it to the user, consider it not updated.
 
-Запрос может длиться до 10 с.
+A request can take up to 10 s.
 
-## 4. Проверка
+## 4. Verification
 
-- `lxd/resource_check_test.go` — таблица `checkRuleSetContent`, замена под активным конфигом
-  и под last-good, битый набор (422, байты прежние), свободное имя без проверки.
+- `lxd/resource_check_test.go` — the `checkRuleSetContent` table, a replace under the active config
+  and under last-good, a broken rule set (422, bytes as before), a free name without a check.
 - `lxd/resource_replace_test.go`:
-  - `TestReplaceConfirmedByRunningCore` / `TestReplaceRefusedByRunningCore` — настоящий
-    `rule.LocalRuleSet` со ссылкой правила и апстримным `RuleSetUpdater`, который следит за
-    файлом: принятый набор матчит новые домены, отвергнутый (валидатор DNS-правил) возвращён
-    на диск, в памяти прежние правила;
-  - `TestReplaceUnreferencedSetIsPending` — тот же набор без ссылки: ответ `pending` сразу,
-    без ожидания, на диске новые байты, прежняя копия лежит;
+  - `TestReplaceConfirmedByRunningCore` / `TestReplaceRefusedByRunningCore` — a real
+    `rule.LocalRuleSet` with a rule reference and upstream's `RuleSetUpdater`, which watches
+    the file: an accepted rule set matches the new domains, a rejected one (the DNS rule validator) is put back
+    on disk, in memory the previous rules;
+  - `TestReplaceUnreferencedSetIsPending` — the same rule set without a reference: the answer is `pending` at once,
+    without waiting, the new bytes are on disk, the previous copy lies there;
   - `TestPendingReplaceConfirmedByStart`, `TestPendingReplaceRevertedByFailedStart`,
-    `TestApplyRevertsPendingReplaceAndFallsBack`, `TestBootRevertsPendingReplace` — судьба
-    копии на каждом пути старта;
+    `TestApplyRevertsPendingReplaceAndFallsBack`, `TestBootRevertsPendingReplace` — the fate of
+    the copy on each start path;
   - `TestResourceStoreKeepsOldestPrevious`, `TestCheckRuleSetContentBuildsRules`,
     `TestReplaceSameBytesIsNoop`.
-- `lxd/resources_test.go`: занятый `geoip.db` — 409, не меняется;
-  `TestResourceReferencedByWindowsPath` — путь с `\\` и с `/`.
-- `go test -race -tags with_lxd ./lxd/` ✅; сборка `cmd/sing-box` под `LX_TAGS` ✅.
-- Живой прогон на macOS 2026-11-23 (бинарь из `lx` под `LX_TAGS`, отдельный `lxd` на
-  loopback: mixed-вход, `direct`, два локальных набора — в правиле маршрута и в DNS-правиле):
-  - годный набор при работающем ядре → `confirmed` за 0,11 с, запрос через прокси сразу идёт
-    по новым правилам, копии нет;
-  - набор с `ip_cidr` под DNS-правило (проверку демона проходит) → ядро пишет
-    `reload rule-set d: Legacy Address Filter Fields in DNS rules is deprecated…`, 422 через
-    10 с, на диске прежние байты, ядро работает;
-  - ядро остановлено → `pending`, `.prev-a.srs` лежит; `start` → копия удалена, правила новые;
-  - `pending` + `apply` конфига, не стартующего из-за занятого порта → `rolled_back: true`,
-    прежние байты на месте, last-good поднялся по ним.
-- `GOOS=windows go vet -tags with_lxd ./lxd/` ✅; сами тесты на Windows идут только в lx-ci.
-- Не проверено: OpenWrt и роутер владельца. После синка с апстримом 1.14.8 (общий наблюдатель) тесты зелёные в lx-ci на Linux и Windows; на macOS они не гонялись, и живой прогон от 2026-11-23 не повторялся.
+- `lxd/resources_test.go`: a busy `geoip.db` — 409, does not change;
+  `TestResourceReferencedByWindowsPath` — a path with `\\` and with `/`.
+- `go test -race -tags with_lxd ./lxd/` ✅; a `cmd/sing-box` build under `LX_TAGS` ✅.
+- Live run on macOS 2026-11-23 (a binary from `lx` under `LX_TAGS`, a separate `lxd` on
+  loopback: a mixed inbound, `direct`, two local rule sets — in a route rule and in a DNS rule):
+  - a good rule set with the core running → `confirmed` in 0.11 s, a request through the proxy at once goes
+    by the new rules, no copy;
+  - a rule set with `ip_cidr` under a DNS rule (passes the daemon's check) → the core writes
+    `reload rule-set d: Legacy Address Filter Fields in DNS rules is deprecated…`, 422 after
+    10 s, the previous bytes on disk, the core works;
+  - the core stopped → `pending`, `.prev-a.srs` lies there; `start` → the copy is deleted, the rules are new;
+  - `pending` + `apply` of a config that does not start because of a busy port → `rolled_back: true`,
+    the previous bytes are in place, last-good came up on them.
+- `GOOS=windows go vet -tags with_lxd ./lxd/` ✅; the tests themselves run on Windows only in lx-ci.
+- Not checked: OpenWrt and the owner's router. After the sync with upstream 1.14.8 (the shared watcher) the tests are green in lx-ci on Linux and Windows; on macOS they were not run, and the live run of 2026-11-23 was not repeated.
 
-## 5. Не в scope
+## 5. Out of scope
 
-- Версионирование ресурсов (B3 из SPEC 063): копия одна и живёт только до подтверждения.
-- Замена занятых файлов других типов.
-- Обрезанный хвост `.srs`, до которого декодер не дочитывает: ядро такой файл читает.
+- Versioning of resources (B3 of SPEC 063): there is one copy and it lives only until confirmation.
+- Replacing busy files of other types.
+- A truncated tail of `.srs` that the decoder does not read to the end: the core reads such a file.

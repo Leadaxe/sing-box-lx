@@ -1,24 +1,26 @@
 # SPEC: 045 — TLS_DISABLED_NIL_DIALER_CRASH
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — регрессия апстрима, жива в upstream `testing` на момент фикса |
-| Статус | C (complete) — корень доказан крашдампом с устройства + red/green юнитами; отгружен в `v1.14.0-lx.19-rc.3`. **Патч снят синком [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26):** апстрим `ef408a1e1` вносит тот же nil-гейт, `trojan/outbound.go` и гейт в `vless/outbound.go` — апстримные |
+| Type | B (bug) — an upstream regression, alive in upstream `testing` at the time of the fix |
+| Status | C (complete) — the root proven by a crash dump from the device + red/green units; shipped in `v1.14.0-lx.19-rc.3`. **The patch was removed by sync [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26):** upstream `ef408a1e1` brings the same nil gate, `trojan/outbound.go` and the gate in `vless/outbound.go` are upstream's |
 
-Trojan- или VLESS-нода с `"tls": {"enabled": false}` роняет **весь процесс** ядра
-nil-pointer паникой при первом же дозвоне (включая URL-тест). Фикс — не создавать
-TLS-dialer, когда TLS выключен: plain-TCP путь и так существует рядом.
+A Trojan or VLESS node with `"tls": {"enabled": false}` brings down the **whole core process**
+with a nil-pointer panic on the very first dial (including a URL test). The fix is not to create the
+TLS dialer when TLS is off: the plain-TCP path exists right next to it anyway.
 
-Build-tag: нет (фикс безусловный, поведение = задуманное апстримом). Scope: **client-only**.
+Build tag: none (the fix is unconditional, the behaviour = what upstream intended). Scope: **client-only**.
 
 ---
 
-## 1. Проблема
+## 1. Problem
 
-Жалоба (4PDA, 2026-08-02): краш при URL-тесте. Крашбандл с устройства
-(ядро `1.14.0-lx.18`):
+The complaint (4PDA, 2026-08-02): a crash on a URL test. The crash bundle from the device
+(core `1.14.0-lx.18`):
 
 ```
 panic: runtime error: invalid memory address or nil pointer dereference
@@ -30,65 +32,65 @@ sing-box/protocol/trojan.(*trojanDialer).DialContext(...)
 sing-box/common/urltest.urlTest(...)
 ```
 
-Порт назначения в кадре dialContext (`0xa1b1` = 41393) указал на единственную
-ноду конфига с непустым tls-блоком и `enabled: false` — plain-trojan из публичной
-подписки. Такой узел — легальный конфиг: trojan без TLS ядро принимает
-(`check` зелёный), нода выглядит живой до первого дозвона.
+The destination port in the dialContext frame (`0xa1b1` = 41393) pointed to the only
+node of the config with a non-empty tls block and `enabled: false` — a plain trojan from a public
+subscription. Such a node is a legal config: the core accepts trojan without TLS
+(`check` is green), the node looks alive until the first dial.
 
-### 1.1 Корень: регрессия апстрима в ECH-коммите
+### 1.1 Root: an upstream regression in the ECH commit
 
-Апстримный коммит `1f0308054` «Add support for ech retry configs» перестроил
-дозвон с TLS:
+The upstream commit `1f0308054` "Add support for ech retry configs" rebuilt the
+dial with TLS:
 
-- **было:** plain-дозвон, затем `if h.tlsConfig != nil { ClientHandshake(...) }` —
-  nil-конфиг легально означал «без TLS»;
-- **стало:** в конструкторе под гейтом `options.TLS != nil` создаётся
-  `tlsDialer = tls.NewDialer(dialer, tlsConfig)`, а дозвон выбирает ветку по
+- **was:** a plain dial, then `if h.tlsConfig != nil { ClientHandshake(...) }` —
+  a nil config legally meant "no TLS";
+- **became:** in the constructor, under the gate `options.TLS != nil`, a
+  `tlsDialer = tls.NewDialer(dialer, tlsConfig)` is created, and the dial chooses the branch by
   `h.tlsDialer != nil`.
 
-При этом `tls.NewClientWithOptions` для `enabled: false` возвращает `(nil, nil)` —
-это контракт, на который опираются другие вызыватели. Итог: живой dialer с nil-конфигом
-внутри → `aTLS.ClientHandshake(ctx, conn, nil)` → SIGSEGV. Паника рождается в
-горутине ядра (gRPC-хендлер URL-теста) — гибнет весь процесс, VPN падает.
+At the same time `tls.NewClientWithOptions` for `enabled: false` returns `(nil, nil)` —
+a contract that other callers rely on. The result: a live dialer with a nil config
+inside → `aTLS.ClientHandshake(ctx, conn, nil)` → SIGSEGV. The panic is born in a
+core goroutine (the gRPC handler of the URL test) — the whole process dies, the VPN goes down.
 
-### 1.2 Зона поражения
+### 1.2 The affected area
 
-| Протокол | Гейт при создании dialer | Уязвим |
+| Protocol | The gate when creating the dialer | Vulnerable |
 |---|---|---|
-| trojan | `options.TLS != nil` — без проверки конфига | **да** |
-| vless | `options.TLS != nil` — без проверки конфига | **да** |
-| vmess | `if outbound.tlsConfig != nil` | нет |
-| anytls | `tls.enabled` обязателен (`ErrTLSRequired`) | нет |
+| trojan | `options.TLS != nil` — without checking the config | **yes** |
+| vless | `options.TLS != nil` — without checking the config | **yes** |
+| vmess | `if outbound.tlsConfig != nil` | no |
+| anytls | `tls.enabled` is required (`ErrTLSRequired`) | no |
 
-Условие срабатывания: TCP-коннект до сервера **удался** (паника — на этапе
-рукопожатия). Отсюда полевой паттерн жалобы: нода-мина месяцами лежит в подписке
-незамеченной, пока ТСПУ дропает её TCP, и стреляет, когда путь внезапно проходим —
-у автора жалобы LxBox работал в обход туннеля другого VPN-клиента, и коннект
-до ноды пробился.
+The firing condition: the TCP connect to the server **succeeded** (the panic is at the
+handshake stage). Hence the complaint's field pattern: a mine node lies in a subscription for months
+unnoticed, while the TSPU drops its TCP, and goes off when the path suddenly becomes passable —
+for the complaint's author LxBox worked bypassing the tunnel of another VPN client, and the connect
+to the node got through.
 
-## 2. Доказательство
+## 2. Evidence
 
-- Крашдамп с устройства: nil-конфиг третьим аргументом `ClientHandshake`,
-  порт кадра = порт единственной `enabled:false`-ноды конфига.
-- Red/green юниты: на коде до фикса `TestNewOutboundTLSDisabledNoDialer`
-  падает в обоих пакетах (trojan, vless), после фикса — зелёный.
+- The crash dump from the device: a nil config as the third argument of `ClientHandshake`,
+  the frame's port = the port of the only `enabled:false` node of the config.
+- Red/green units: on the code before the fix `TestNewOutboundTLSDisabledNoDialer`
+  fails in both packages (trojan, vless), after the fix — green.
 
-## 3. Требования
+## 3. Requirements
 
-- `"tls": {"enabled": false}` (и отсутствие tls-блока) у trojan/vless дают
-  plain-TCP дозвон — как до ECH-коммита апстрима, без паники.
-- `"tls": {"enabled": true}` продолжает давать TLS-dialer (ECH-retry-путь
-  апстрима не трогаем).
-- Минимальный дифф: тот же гейт, что апстрим сам держит в vmess.
+- `"tls": {"enabled": false}` (and the absence of a tls block) for trojan/vless give
+  a plain-TCP dial — as before the upstream ECH commit, without a panic.
+- `"tls": {"enabled": true}` keeps giving a TLS dialer (we do not touch upstream's
+  ECH retry path).
+- A minimal diff: the same gate that upstream itself keeps in vmess.
 
-## 4. Критерии приёмки
+## 4. Acceptance criteria
 
-- Юниты: `tlsDialer == nil` при выключенном TLS, `!= nil` при включённом — оба пакета.
-- `sing-box check` принимает конфиг с plain-trojan/plain-vless нодами.
-- URL-тест ноды `65.109.219.124:41393` из жалобы не роняет процесс (field, после AAR).
+- Units: `tlsDialer == nil` with TLS off, `!= nil` with TLS on — both packages.
+- `sing-box check` accepts a config with plain-trojan/plain-vless nodes.
+- A URL test of the node `65.109.219.124:41393` from the complaint does not bring down the process (field, after the AAR).
 
-## 5. Границы
+## 5. Boundaries
 
-- Серверная сторона (inbound) вне scope форка — не трогаем.
-- Контракт `NewClientWithOptions → (nil, nil)` не меняем: на нём другие вызыватели.
-- Транспортный путь (`v2ray.NewClientTransport` с nil tlsConfig) корректен и не менялся.
+- The server side (inbound) is outside the fork's scope — not touched.
+- We do not change the contract `NewClientWithOptions → (nil, nil)`: other callers rely on it.
+- The transport path (`v2ray.NewClientTransport` with a nil tlsConfig) is correct and was not changed.

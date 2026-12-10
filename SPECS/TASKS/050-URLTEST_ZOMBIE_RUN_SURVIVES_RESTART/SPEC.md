@@ -1,68 +1,72 @@
 # SPEC: 050 — URLTEST_ZOMBIE_RUN_SURVIVES_RESTART
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — неотменяемая блокировка в связке XHTTP-транспорта, VLESS-encryption и urltest-прогона |
-| Статус | D (done) — все уровни в дереве, включая отменяемость `encryption`-хендшейка (критерий 2, `guardHandshake`); стенд `lx-test/zombie` зелёный, red/green проверен откатом фикса, `-race` чистый; критерии 3–5 (живой XHTTP-узел, device-верификация по `dumpStacks()`) не гонялись; уровни в поле с `v1.14.0-lx.20-rc.4`, `guardHandshake` — с `v1.14.1-lx.2`, жалоб нет; закрыта владельцем 2026-09-24 |
-| Ветка | `lx` |
+| Type | B (bug) — an uncancellable block in the combination of the XHTTP transport, VLESS encryption and the urltest run |
+| Status | D (done) — all levels are in the tree, including cancellability of the `encryption` handshake (criterion 2, `guardHandshake`); the `lx-test/zombie` stand is green, red/green checked by reverting the fix, `-race` clean; criteria 3–5 (a live XHTTP node, device verification by `dumpStacks()`) were not run; the levels have been in the field since `v1.14.0-lx.20-rc.4`, `guardHandshake` since `v1.14.1-lx.2`, no complaints; closed by the owner 2026-09-24 |
+| Branch | `lx` |
 | Base | `137890db7` (v1.14.0-lx.20-rc.3) |
-| Связанные | Полевой дамп LxBox 2026-08-04 (Android arm64, ядро `1.14.0-lx.17-rc.3`, подписка на 2806 узлов); код фичей [002 XHTTP](../../FEATURES/002-XHTTP/FEATURE.md), [007 URLTEST_BALANCE](../../FEATURES/007-URLTEST_BALANCE/FEATURE.md), [012 VLESS_ENCRYPTION](../../FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
+| Related | The LxBox field dump of 2026-08-04 (Android arm64, core `1.14.0-lx.17-rc.3`, a subscription of 2806 nodes); the code of features [002 XHTTP](../../FEATURES/002-XHTTP/FEATURE.md), [007 URLTEST_BALANCE](../../FEATURES/007-URLTEST_BALANCE/FEATURE.md), [012 VLESS_ENCRYPTION](../../FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
 
-**Touches:** реестр HOTFIXES (новая строка). Промисы фич 002/007/012 не меняются — их поведение на живых узлах остаётся прежним, добавляется только отменяемость.
+**Touches:** the HOTFIXES register (a new row). The promises of features 002/007/012 do not change — their behavior on live nodes stays as it was, only cancellability is added.
 
 ## Why
 
-**URL-тест, застрявший на полуживом узле `vless + xhttp + encryption`, не
-завершается никогда и переживает полную остановку ядра.** Остановленное ядро
-продолжает держать горутины прогона и весь массив outbound'ов, по которому шёл
-тест; каждый следующий запуск добавляет новое поколение зомби.
+**A URL test stuck on a half-alive `vless + xhttp + encryption` node never
+finishes and survives a full stop of the core.** The stopped core keeps holding
+the run goroutines and the whole array of outbounds the test was going over;
+each next start adds a new generation of zombies.
 
-### Фактура
+### Facts
 
-Дамп с устройства (Android arm64, ядро `1.14.0-lx.17-rc.3`), снят через 40 с
-после успешного полного цикла Stop → Start:
+A dump from a device (Android arm64, core `1.14.0-lx.17-rc.3`), taken 40 s after
+a successful full Stop → Start cycle:
 
-- живы **два групповых прогона от прошлых сессий** — `URLTestGroup.testNodes`,
-  заблокированные на `batch.Wait()` возрастом **100 и 43 минуты**, каждый по
-  2806 узлов. В конфиге на момент дампа 592 узла: этих списков в текущей
-  сессии нет, они остались от прежней подписки;
-- их удерживают **6 горутин на одном и том же стеке** — `io.(*pipe).write` ←
-  `v2rayxhttp.(*streamConn).Write` ← `vless/encryption.(*ClientInstance).Handshake`
-  ← `vless.(*vlessDialer).DialContext` ← `urltest.URLTest`. Возраст 25–98 минут.
-  Две из них запущены одиночным `URLTestOutbound` (RPC), четыре — групповым
-  `testNodes.func1`;
-- три поколения зомби (≈100 мин / ≈43 мин / текущее) — накопление с каждым
-  перезапуском, не разовая аномалия;
-- в том же дампе 5 OOM-снимков: memory 396–428 МБ, heap inuse 153–168 МБ,
+- **two group runs from past sessions** are alive — `URLTestGroup.testNodes`,
+  blocked on `batch.Wait()` aged **100 and 43 minutes**, each over 2806 nodes.
+  The config at the time of the dump had 592 nodes: these lists are not in the
+  current session, they are left over from the previous subscription;
+- they are held by **6 goroutines on one and the same stack** —
+  `io.(*pipe).write` ← `v2rayxhttp.(*streamConn).Write` ←
+  `vless/encryption.(*ClientInstance).Handshake` ←
+  `vless.(*vlessDialer).DialContext` ← `urltest.URLTest`. Age 25–98 minutes.
+  Two of them were started by a single `URLTestOutbound` (RPC), four by the
+  group `testNodes.func1`;
+- three generations of zombies (≈100 min / ≈43 min / current) — accumulation
+  with each restart, not a one-time anomaly;
+- the same dump has 5 OOM snapshots: memory 396–428 MB, heap inuse 153–168 MB,
   goroutines 285–397;
-- пользователь сообщает «утерялся пинг» — группа, чей `batch.Wait()` не
-  возвращается, результаты замеров не публикует;
-- перезапуск VPN (полный Stop → Started в логе клиента) зомби **не убрал**;
-  помог только ребилд конфига.
+- the user reports "the ping was lost" — a group whose `batch.Wait()` does not
+  return does not publish the measurement results;
+- restarting the VPN (a full Stop → Started in the client log) **did not remove**
+  the zombies; only a config rebuild helped.
 
-Все шесть зависших хендшейков — на узлах VLESS с транспортом `xhttp` и слоем
-`encryption` (`mlkem768x25519plus`). Группа: `type: urltest`, `interval: 3m`,
-`balancer.pool_tolerance > 0` — то есть путь `balancePoolTolerant`, тестирующий
-**все** члены группы.
+All six hung handshakes are on VLESS nodes with the `xhttp` transport and the
+`encryption` layer (`mlkem768x25519plus`). The group: `type: urltest`,
+`interval: 3m`, `balancer.pool_tolerance > 0` — that is, the
+`balancePoolTolerant` path, which tests **all** members of the group.
 
-## Механизм
+## Mechanism
 
-Три независимых дефекта, наложившись, дают наблюдаемую картину. Каждый из них
-сам по себе не смертелен — смертельна их комбинация.
+Three independent defects, overlapping, give the observed picture. None of them
+is fatal alone — their combination is.
 
-### Уровень 1 — заблокированный `Write` физически неотменяем
+### Level 1 — a blocked `Write` is physically uncancellable
 
-`dialStreamOne` возвращает conn **немедленно**, а `RoundTrip` уходит в отдельную
-горутину ([`transport/v2rayxhttp/conn.go:51`](../../../transport/v2rayxhttp/conn.go)).
-Тело запроса — это `io.Pipe`: запись в него разблокируется, только когда
-`RoundTrip` начнёт читать тело (то есть когда TCP/TLS/h2-хендшейк прошёл и
-сервер начал читать), либо когда pipe закроют.
+`dialStreamOne` returns the conn **immediately**, and `RoundTrip` goes into a
+separate goroutine ([`transport/v2rayxhttp/conn.go:51`](../../../transport/v2rayxhttp/conn.go)).
+The request body is an `io.Pipe`: a write into it unblocks only when
+`RoundTrip` starts reading the body (that is, when the TCP/TLS/h2 handshake has
+passed and the server has started reading), or when the pipe is closed.
 
-Если узел полуживой — TCP принят, но h2 не поднялся, или сервер не читает тело —
-`RoundTrip` висит, из pipe никто не читает, `streamConn.Write` блокируется
-навсегда. И прервать эту блокировку нечем:
+If the node is half-alive — TCP accepted but h2 did not come up, or the server
+does not read the body — `RoundTrip` hangs, nobody reads from the pipe,
+`streamConn.Write` blocks forever. And there is nothing to interrupt this
+block:
 
 ```go
 func (c *streamConn) SetDeadline(t time.Time) error      { return os.ErrInvalid }
@@ -70,148 +74,157 @@ func (c *streamConn) SetWriteDeadline(t time.Time) error { return os.ErrInvalid 
 ```
 [`transport/v2rayxhttp/conn.go:186`](../../../transport/v2rayxhttp/conn.go)
 
-У conn нет дедлайнов вообще. Тот же паттерн у `splitConn` (stream-up).
+The conn has no deadlines at all. `splitConn` (stream-up) has the same pattern.
 
-### Уровень 2 — ctx не доходит до места блокировки
+### Level 2 — ctx does not reach the place of the block
 
-Выше по стеку — `ClientInstance.Handshake(conn)`
+Higher up the stack is `ClientInstance.Handshake(conn)`
 ([`protocol/vless/encryption/client.go`](../../../protocol/vless/encryption/client.go)):
-чистый `net.Conn`-API **без `context.Context`**, внутри — цикл фрагментированного
-паддинга с `conn.Write(clientHello[:l])` и `time.Sleep` между фрагментами. Ctx
-туда не передаётся и не проверяется.
+a pure `net.Conn` API **without `context.Context`**, inside — a loop of
+fragmented padding with `conn.Write(clientHello[:l])` and `time.Sleep` between
+fragments. Ctx is neither passed there nor checked.
 
-Вызывается он из `vlessDialer.DialContext` через `wrapEncryption(conn)`
+It is called from `vlessDialer.DialContext` through `wrapEncryption(conn)`
 ([`protocol/vless/lx_encryption.go:25`](../../../protocol/vless/lx_encryption.go)) —
-уже **после** того, как conn создан. Поэтому `testCtx` с `C.TCPTimeout`
-([`protocol/group/urltest.go:599`](../../../protocol/group/urltest.go)) ограничивает
-только фазу диала: к моменту хендшейка отмена ctx не влияет ни на что, потому что
-никто не закрывает conn по `ctx.Done()`.
+already **after** the conn is created. So `testCtx` with `C.TCPTimeout`
+([`protocol/group/urltest.go:599`](../../../protocol/group/urltest.go)) bounds
+only the dial phase: by the time of the handshake, ctx cancellation affects
+nothing, because nobody closes the conn on `ctx.Done()`.
 
-Отсюда важное следствие: **одиночный `URLTestOutbound` тоже виснет навсегда**,
-хотя его ctx безупречен — per-call gRPC-контекст с явным таймаутом
+An important consequence follows: **a single `URLTestOutbound` also hangs
+forever**, although its ctx is impeccable — a per-call gRPC context with an
+explicit timeout
 ([`daemon/started_service_command_lx.go:68`](../../../daemon/started_service_command_lx.go),
-это сознательное решение SPEC 015 §3.6). Отменять просто некому.
+a deliberate decision of SPEC 015 §3.6). There is simply nobody to cancel.
 
-### Уровень 3 — `Close()` группы не трогает идущий прогон
+### Level 3 — the group's `Close()` does not touch a run in progress
 
 `URLTestGroup.Close()` ([`protocol/group/urltest.go:409`](../../../protocol/group/urltest.go))
-делает ровно три вещи: гасит ticker, снимает pause-callback, закрывает `g.close`.
-Он **не отменяет `g.ctx`** и никак не связан с горутинами идущего прогона.
-Канал `g.close` читает только `loopCheck` — цикл тикера; прогон, уже идущий
-внутри `CheckOutbounds` → `balancePoolTolerant` → `testNodes`, про этот канал
-не знает.
+does exactly three things: stops the ticker, removes the pause callback, closes
+`g.close`. It does **not cancel `g.ctx`** and is not tied in any way to the
+goroutines of a run in progress. The channel `g.close` is read only by
+`loopCheck` — the ticker loop; a run already going inside `CheckOutbounds` →
+`balancePoolTolerant` → `testNodes` knows nothing about this channel.
 
-Сама горутина прогона порождена в `PostStart` как `go g.CheckOutbounds(false)` —
-без WaitGroup, без регистрации, без возможности дождаться или прервать.
-`testNodes` висит на `b.Wait()`, который ждёт **все** задачи batch: одна вечная
-задача = вечный `Wait`. При `batch.WithConcurrencyNum(10)` шесть зомби из десяти
-слотов означают, что прогон по 2806 узлам не продвинется в принципе.
+The run goroutine itself is spawned in `PostStart` as `go g.CheckOutbounds(false)`
+— with no WaitGroup, no registration, no way to wait for it or interrupt it.
+`testNodes` hangs on `b.Wait()`, which waits for **all** tasks of the batch: one
+eternal task = an eternal `Wait`. With `batch.WithConcurrencyNum(10)`, six
+zombies out of ten slots mean that a run over 2806 nodes cannot advance at all.
 
-Мелочь того же места: batch создаётся на `ctx` (аргумент функции), а задачи
-внутри используют `g.ctx` — рассогласование, вторичное по отношению к главному
-дефекту, но чинится тем же изменением.
+A minor point of the same place: the batch is created on `ctx` (the function
+argument), while the tasks inside use `g.ctx` — a mismatch, secondary to the
+main defect, but fixed by the same change.
 
-### Как складывается наблюдаемая картина
+### How the observed picture forms
 
-| Наблюдение | Уровень |
+| Observation | Level |
 |---|---|
-| Горутины висят 25–98 минут | 1 — блокировку нечем прервать |
-| Одиночный RPC-тест виснет вопреки корректному ctx | 2 — отмена не доходит |
-| «Утерялся пинг» у группы | 3 — `testNodes` не возвращает результат до `Wait` |
-| 396–428 МБ / зомби держат 2806 outbound'ов | 3 — прогон не отпускает ссылки |
-| Перезапуск ядра не лечит, лечит только ребилд конфига | 3 — `Close()` прогон не отменяет |
-| Три поколения зомби | 3 — каждый Start плодит новое, старое не умирает |
+| Goroutines hang for 25–98 minutes | 1 — there is nothing to interrupt the block |
+| A single RPC test hangs despite a correct ctx | 2 — cancellation does not reach |
+| "The ping was lost" in a group | 3 — `testNodes` does not return the result until `Wait` |
+| 396–428 MB / zombies hold 2806 outbounds | 3 — the run does not release references |
+| Restarting the core does not help, only a config rebuild does | 3 — `Close()` does not cancel the run |
+| Three generations of zombies | 3 — each Start breeds a new one, the old does not die |
 
-## Требования
+## Requirements
 
-**R1. У XHTTP-conn работают дедлайны.** `streamConn` и `splitConn` реализуют
-`SetDeadline`/`SetWriteDeadline`/`SetReadDeadline` вместо `os.ErrInvalid`:
-истёкший дедлайн прерывает висящий `Write` (и `Read`) ошибкой, а не держит
-горутину. Это корневое требование — без него никакой слой выше не способен
-ограничить блокировку.
+**R1. XHTTP conn deadlines work.** `streamConn` and `splitConn` implement
+`SetDeadline`/`SetWriteDeadline`/`SetReadDeadline` instead of `os.ErrInvalid`:
+an expired deadline interrupts a hanging `Write` (and `Read`) with an error
+instead of holding the goroutine. This is the root requirement — without it no
+layer above can bound the block.
 
-**R2. Отмена диал-контекста рвёт повисший хендшейк.** Пока `dialStreamOne` /
-`dialStreamUp` не отдали рабочий conn наверх, отмена ctx диала закрывает pipe и
-освобождает горутину. Хендшейк `encryption`, идущий поверх такого conn, при
-отмене завершается ошибкой.
+**R2. Cancelling the dial context breaks a hanging handshake.** Until
+`dialStreamOne` / `dialStreamUp` have handed a working conn up, cancellation of
+the dial ctx closes the pipe and frees the goroutine. An `encryption` handshake
+going on top of such a conn finishes with an error on cancellation.
 
-*Форма механизма изменена [SPEC 077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.md)
-(2026-09-02):* сторож `watchDialContext` снят. `DialContext` сам не
-возвращается, пока HTTP-слой не принял тело запроса, и отмена ctx диала до
-этого завершает **сам dial** ошибкой контекста (pipe разорван, conn наверх не
-отдаётся, слот пула возвращён) — хендшейку просто не на чем повиснуть. После
-возврата dial-контекст на conn не влияет (контракт `net.Dialer`); повисший
-после подъёма хендшейк ограничивают дедлайны R1.
+*The form of the mechanism was changed by [SPEC 077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.md)
+(2026-09-02):* the `watchDialContext` guard is removed. `DialContext` itself
+does not return until the HTTP layer has accepted the request body, and
+cancellation of the dial ctx before that finishes **the dial itself** with a
+context error (the pipe is torn down, the conn is not handed up, the pool slot
+is returned) — the handshake simply has nothing to hang on. After the return,
+the dial context does not affect the conn (the `net.Dialer` contract); a
+handshake that hangs after the stream is up is bounded by the R1 deadlines.
 
-**R3. `Close()` группы отменяет идущий прогон.** После `URLTestGroup.Close()`
-горутины `testNodes` этой группы завершаются; они не остаются в дампе стеков
-следующей сессии и не удерживают массив outbound'ов.
+**R3. The group's `Close()` cancels a run in progress.** After
+`URLTestGroup.Close()` the `testNodes` goroutines of this group finish; they do
+not remain in the stack dump of the next session and do not hold the array of
+outbounds.
 
-**R4. Живые узлы не деградируют.** Дедлайны и отмена не срабатывают на
-нормальных узлах: успешный `stream-one` / `stream-up` / `packet-up` работает как
-раньше, долгие фоновые соединения не рвутся по дедлайну диала.
+**R4. Live nodes do not degrade.** Deadlines and cancellation do not fire on
+normal nodes: a successful `stream-one` / `stream-up` / `packet-up` works as
+before, long background connections are not broken by the dial deadline.
 
-## Критерии приёмки
+## Acceptance criteria
 
-1. **Стенд-репро (red/green).** Фиктивный XHTTP-сервер, который принимает TCP,
-   но не читает тело запроса. До фикса: `urltest.URLTest` по такому узлу висит
-   бесконечно, горутина остаётся после закрытия box. После: тест завершается
-   ошибкой в пределах таймаута, горутина уходит. Узлы пользователя для этого
-   не нужны.
-2. **Отмена по ctx — ЗАКРЫТ.** Отмена контекста, переданного в `URLTest`, прерывает тест,
-   застрявший в фазе `encryption`-хендшейка, — а не только в фазе диала.
-   Реализация: `guardHandshake` в [`protocol/vless/lx_encryption.go`](../../../protocol/vless/lx_encryption.go)
-   ограничивает READ-сторону хендшейка dial-контекстом. Закрытие conn — единственный
-   рычаг, достающий до припаркованного `io.ReadFull`, поэтому guard владеет conn до
-   возврата хендшейка; заявка атомарна в обе стороны, так что хендшейк, успевший в
-   момент смерти контекста, сохраняет свой conn, а сработавший первым guard не отдаёт
-   наверх conn, который лишь выглядит здоровым. Guard останавливается до выхода из
-   `wrapEncryption` — граница SPEC 077 §2 (пулящие потребители отменяют dial-контекст
-   сразу по возврату диала) держится. Тесты: `protocol/vless/lx_encryption_guard_test.go`;
-   стенд `lx-test/zombie` (`TestURLTestZombieDoesNotSurviveRestart`), красный на lx.36
-   и на выпущенном `v1.14.0-lx.39`, теперь зелёный.
-3. **Диагностический критерий с поля** (сформулирован владельцем дампа): после
-   цикла Stop → Start в `dumpStacks()` **не остаётся горутин
-   `URLTestGroup.testNodes` от предыдущей сессии**. Сейчас их две, возрастом
-   100 и 43 минуты.
-4. **Регрессия на живом узле.** `go test ./...` зелёный; XHTTP-узел
-   (`stream-one` с REALITY, `packet-up`) проходит URL-тест и держит трафик как
-   до фикса.
-5. **Память.** На стенде с зависшими узлами RSS после Stop возвращается к
-   базовому уровню — массив outbound'ов освобождается.
+1. **Stand repro (red/green).** A fake XHTTP server that accepts TCP but does
+   not read the request body. Before the fix: `urltest.URLTest` on such a node
+   hangs indefinitely, the goroutine remains after the box is closed. After: the
+   test finishes with an error within the timeout, the goroutine exits. The
+   user's nodes are not needed for this.
+2. **Cancellation by ctx — CLOSED.** Cancelling the context passed to `URLTest`
+   interrupts a test stuck in the `encryption` handshake phase — not only in the
+   dial phase. Implementation: `guardHandshake` in
+   [`protocol/vless/lx_encryption.go`](../../../protocol/vless/lx_encryption.go)
+   bounds the READ side of the handshake by the dial context. Closing the conn
+   is the only lever that reaches a parked `io.ReadFull`, so the guard owns the
+   conn until the handshake returns; the claim is atomic in both directions, so
+   a handshake that made it at the moment the context died keeps its conn, and a
+   guard that fired first does not hand up a conn that merely looks healthy. The
+   guard stops before exiting `wrapEncryption` — the SPEC 077 §2 boundary
+   (pooling consumers cancel the dial context right on the return of the dial)
+   holds. Tests: `protocol/vless/lx_encryption_guard_test.go`; the
+   `lx-test/zombie` stand (`TestURLTestZombieDoesNotSurviveRestart`), red on
+   lx.36 and on the released `v1.14.0-lx.39`, now green.
+3. **The diagnostic criterion from the field** (formulated by the owner of the
+   dump): after a Stop → Start cycle `dumpStacks()` **has no
+   `URLTestGroup.testNodes` goroutines left from the previous session**. Now
+   there are two, aged 100 and 43 minutes.
+4. **Regression on a live node.** `go test ./...` is green; an XHTTP node
+   (`stream-one` with REALITY, `packet-up`) passes a URL test and holds traffic
+   as before the fix.
+5. **Memory.** On a stand with hung nodes, RSS after Stop returns to the
+   baseline — the array of outbounds is freed.
 
-## Пост-релизные находки в зоне дедлайнов (2026-08-24, полевой разбор SPEC 074)
+## Post-release findings in the deadline zone (2026-08-24, field analysis of SPEC 074)
 
-QUIC-хендшейк поверх xhttp-хопа, которому эндпоинт не отвечает, вскрыл два слоя
-в `readDeadline` (`transport/v2rayxhttp/conn.go`) — оба видимы только когда
-истечение дедлайна совпадает с активным закрытием со стороны потребителя
-(quic-go зовёт `SetReadDeadline` из `Transport.Close` на своём dial-пути):
+A QUIC handshake over an xhttp hop whose endpoint does not answer revealed two
+layers in `readDeadline` (`transport/v2rayxhttp/conn.go`) — both visible only
+when the deadline expiry coincides with an active close from the consumer side
+(quic-go calls `SetReadDeadline` from `Transport.Close` on its dial path):
 
-1. **Дедлок «колбэк под замком» — ИСПРАВЛЕН.** `expireLocked` вызывал
-   `onExpire` (закрытие h2-тела) под удерживаемым `access`-мьютексом; закрытие
-   блокировалось, и на замке вставали `stop()` и `set()` других потребителей —
-   дамп горутин показал три горутины во взаимном ожидании, хендшейк висел
-   20–90 с вместо бюджета. Фикс: `expireLocked` лишь помечает и отдаёт флаг,
-   колбэк выполняется вне замка (`runOnExpire`). Прогон `-race` чистый.
+1. **A "callback under a lock" deadlock — FIXED.** `expireLocked` called
+   `onExpire` (closing the h2 body) while holding the `access` mutex; the close
+   blocked, and `stop()` and `set()` of other consumers stood on the lock — the
+   goroutine dump showed three goroutines in mutual waiting, the handshake hung
+   for 20–90 s instead of its budget. The fix: `expireLocked` only marks and
+   returns a flag, the callback runs outside the lock (`runOnExpire`). The
+   `-race` run is clean.
 
-2. **`transportResponseBody.Close` блокируется сам по себе — ОТКРЫТО.**
-   `x/net/http2` завершает `Close` ожиданием `<-cs.donec`, который не закроется,
-   пока не выйдет write-цикл request-body — а в stream-one это наш бесконечный
-   upload-пайп с заблокированным Read (в апстриме рядом настоящий
-   `TODO: Acquiring this mutex can block indefinitely`). По доктрине этого SPEC
-   «рвать пайп с читающей половины» правильное направление — на expiry рвать
-   соединение/writer, а не вежливо закрывать тело; требует аккуратного прохода
-   по инвариантам R1–R3, впопыхах не делается. Потребитель (MASQUE `auto`,
-   SPEC 074) от этого зависания отвязан архитектурно — решение здесь перестало
-   быть блокером и делается в свой темп.
+2. **`transportResponseBody.Close` blocks on its own — OPEN.** `x/net/http2`
+   finishes `Close` by waiting on `<-cs.donec`, which does not close until the
+   write loop of the request body exits — and in stream-one that is our
+   endless upload pipe with a blocked Read (upstream has a real
+   `TODO: Acquiring this mutex can block indefinitely` nearby). By the doctrine
+   of this SPEC, "break the pipe from the reading half" is the right direction —
+   on expiry break the connection/writer instead of politely closing the body;
+   it requires a careful pass over the R1–R3 invariants, not done in a hurry.
+   The consumer (MASQUE `auto`, SPEC 074) is decoupled from this hang
+   architecturally — the decision here has stopped being a blocker and is done
+   at its own pace.
 
-## Границы
+## Boundaries
 
-- **Не меняем error-модель `URLTestOutbound`** (Variant B, SPEC 015 §3.6):
-  таймаут остаётся полем `error` в ответе, не транспортной gRPC-ошибкой.
-- **Не трогаем протокол `encryption`** — провод SPEC 032 остаётся байт-в-байт;
-  добавляется только внешняя отменяемость поверх него.
-- **Не меняем семантику `pool_tolerance`** и вообще логику выбора узлов
-  (фича 007): чинится живучесть прогона, не его алгоритм.
-- **Не вводим глобальный дедлайн на все соединения XHTTP** — дедлайн ставится
-  на фазу теста/диала, длинные пользовательские соединения не ограничиваем.
+- **We do not change the error model of `URLTestOutbound`** (Variant B,
+  SPEC 015 §3.6): the timeout stays the `error` field in the response, not a
+  transport gRPC error.
+- **We do not touch the `encryption` protocol** — the SPEC 032 wire stays
+  byte for byte; only external cancellability is added on top of it.
+- **We do not change the semantics of `pool_tolerance`** and in general the node
+  selection logic (feature 007): the survivability of the run is fixed, not its
+  algorithm.
+- **We do not introduce a global deadline on all XHTTP connections** — the
+  deadline is set on the test/dial phase, long user connections are not limited.

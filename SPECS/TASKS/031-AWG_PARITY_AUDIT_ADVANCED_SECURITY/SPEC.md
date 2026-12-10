@@ -1,106 +1,108 @@
-# SPEC 031 — Сверка паритета AWG и параметр AdvancedSecurity
+# SPEC 031 — AWG parity audit and the AdvancedSecurity parameter
 
-**Фича:** [AWG](../../FEATURES/003-AWG/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [AWG](../../FEATURES/003-AWG/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | Q (question/исследование) |
-| Статус | **C** (complete) — реализовывать нечего, см. §5 |
-| Подмодуль | `submodules/wireguard-go` (HEAD `d892107`, база sagernet + LX-прививка AWG) |
-| Связанные | [[SPECS/TASKS/003-AWG2_CLIENT_ENDPOINT]] · [[SPECS/TASKS/005-AWG2_RANGED_MAGIC_HEADERS]] · [[SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION]] · [[SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES]] · [[SPECS/TASKS/021-MASQUE_CONNECT_IP_OUTBOUND]] · [[SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN]] · [[SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR]] |
+| Type | Q (question/research) |
+| Status | **C** (complete) — nothing to implement, see §5 |
+| Submodule | `submodules/wireguard-go` (HEAD `d892107`, sagernet base + the LX AWG graft) |
+| Related | [[SPECS/TASKS/003-AWG2_CLIENT_ENDPOINT]] · [[SPECS/TASKS/005-AWG2_RANGED_MAGIC_HEADERS]] · [[SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION]] · [[SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES]] · [[SPECS/TASKS/021-MASQUE_CONNECT_IP_OUTBOUND]] · [[SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN]] · [[SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR]] |
 
-> **Папка переименована** из `031-AWG2_TIMED_JUNK_J_ITIME` (номер `031` — прежний
-> якорь). Исходное содержание — фича «timed junk J1–J3/Itime» — **отозвано**: таких
-> параметров в AmneziaWG не существует, см. §3 и [HISTORY.md](HISTORY.md).
+> **The folder was renamed** from `031-AWG2_TIMED_JUNK_J_ITIME` (the number `031` is the
+> former anchor). The original content — the "timed junk J1–J3/Itime" feature — was **withdrawn**: such
+> parameters do not exist in AmneziaWG, see §3 and [HISTORY.md](HISTORY.md).
 
-> ⚠️ **§3 (абзац про «advanced-ключи ветки master») и §3.1 устарели с 2026-08.**
-> На момент сверки (2026-07) эти ключи были неизданной разработкой; затем Amnezia
-> выпустила их как **AmneziaWG 3.0** (amneziawg-go v3.0.0, tools v3.0.20260730)
-> и **3.1** (`random_trailers`, `disable_cookies`; amneziawg-go v3.1.20260812+,
-> tools v3.1.20260812), с netlink-атрибутами для ядерного модуля и экспортом в
-> контейнере `amnezia-awg2` (`protocol_version: "3.1"`). Реальный AWG 3.x-сервер их
-> **требует** (`header_protection_key` — серверный). Реализовано в
-> [SPEC 080](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md); вывод про паритет AWG2
-> (§2, §4–§5) и про `AdvancedSecurity` в силе.
+> ⚠️ **§3 (the paragraph about the "advanced keys of the master branch") and §3.1 have been stale since 2026-08.**
+> At the time of the audit (2026-07) these keys were unreleased development; later
+> Amnezia released them as **AmneziaWG 3.0** (amneziawg-go v3.0.0, tools v3.0.20260730)
+> and **3.1** (`random_trailers`, `disable_cookies`; amneziawg-go v3.1.20260812+,
+> tools v3.1.20260812), with netlink attributes for the kernel module and an export in the
+> `amnezia-awg2` container (`protocol_version: "3.1"`). A real AWG 3.x server
+> **requires** them (`header_protection_key` is a server-side key). Implemented in
+> [SPEC 080](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md); the conclusion about AWG2 parity
+> (§2, §4–§5) and about `AdvancedSecurity` stands.
 
-## 1. Вопрос
+## 1. The question
 
-«Мы все фишки AWG реализовали или не все?» — требовался ответ, проверяемый по
-первоисточнику, а не по памяти.
+"Have we implemented all the AWG features or not?" — the answer had to be verifiable against
+the primary source, not from memory.
 
-## 2. Ответ: паритет по обфускации полный — 16 из 16
+## 2. The answer: obfuscation parity is complete — 16 of 16
 
-У AmneziaWG **нет нормативной спецификации** (нет RFC, нет whitepaper — в отличие
-от WireGuard). Протокол задан реализациями, поэтому «истина» = пересечение
-официальных реализаций. Сверка по трём независимым источникам:
+AmneziaWG has **no normative specification** (no RFC, no whitepaper — unlike
+WireGuard). The protocol is defined by implementations, so "the truth" = the intersection
+of the official implementations. Checked against three independent sources:
 
-| Источник | Роль | Набор параметров обфускации |
+| Source | Role | Set of obfuscation parameters |
 |---|---|---|
-| `amneziawg-tools` `src/config.c` | что пользователь пишет в `.conf` (ближайшее к спеке конфига) | `Jc Jmin Jmax` · `S1–S4` · `H1–H4` · `I1–I5` · `AdvancedSecurity` |
-| `amneziawg-linux-kernel-module` `src/uapi/wireguard.h` | netlink-контракт | `WGDEVICE_A_{JC,JMIN,JMAX,S1..S4,H1..H4,I1..I5}` · `WGPEER_A_ADVANCED_SECURITY` |
-| **наш форк** (3 слоя: `option/` → `device_awg.go` → `device/uapi.go`) | — | `jc jmin jmax` · `s1–s4` · `h1–h4` · `i1–i5` |
+| `amneziawg-tools` `src/config.c` | what the user writes in `.conf` (closest to a config spec) | `Jc Jmin Jmax` · `S1–S4` · `H1–H4` · `I1–I5` · `AdvancedSecurity` |
+| `amneziawg-linux-kernel-module` `src/uapi/wireguard.h` | the netlink contract | `WGDEVICE_A_{JC,JMIN,JMAX,S1..S4,H1..H4,I1..I5}` · `WGPEER_A_ADVANCED_SECURITY` |
+| **our fork** (3 layers: `option/` → `device_awg.go` → `device/uapi.go`) | — | `jc jmin jmax` · `s1–s4` · `h1–h4` · `i1–i5` |
 
-**Вывод: все 16 параметров обфускации AWG у нас реализованы**, сквозной цепочкой
-конфиг → UAPI → устройство. CPS-мини-язык `I1–I5` совпадает 1:1 — те же 8 тегов
-(`b, d, ds, dz, r, rc, rd, t`), сверено с `obfBuilders` апстрима.
+**Conclusion: all 16 AWG obfuscation parameters are implemented in our tree**, end to end:
+config → UAPI → device. The `I1–I5` CPS mini-language matches 1:1 — the same 8 tags
+(`b, d, ds, dz, r, rc, rd, t`), checked against upstream's `obfBuilders`.
 
-Формально в наборе есть ещё `AdvancedSecurity`, но это **серверное** поле,
-неприменимое к клиенту (§5) — по клиентской части паритет **полный**.
+Formally the set also has `AdvancedSecurity`, but that is a **server-side** field,
+not applicable to a client (§5) — on the client side parity is **complete**.
 
-**Интроспекция тоже полная.** Get-путь `device/uapi.go` отдаёт все 16 параметров,
-включая `i1..i5` — они эмитятся циклом `sendf("i%d=%s", …)` (`uapi.go:144-148`), а не
-отдельными `sendf("i1=…")`, поэтому при аудите грепом по литералам их легко
-не заметить. Проверено живым прогоном `IpcSet` → `IpcGet`, а не грепом:
-`device/lx_ipcget_awg_test.go` (`TestIpcGetReportsAWGParams`) — пинит все 16 ключей
-в выводе и отсутствие незаданных слотов (`i2`/`i4`).
+**Introspection is complete too.** The get path of `device/uapi.go` returns all 16 parameters,
+including `i1..i5` — they are emitted by the loop `sendf("i%d=%s", …)` (`uapi.go:144-148`), not by
+separate `sendf("i1=…")` calls, so an audit by grepping for literals can easily
+miss them. Checked by a live `IpcSet` → `IpcGet` run, not by grep:
+`device/lx_ipcget_awg_test.go` (`TestIpcGetReportsAWGParams`) — pins all 16 keys
+in the output and the absence of unset slots (`i2`/`i4`).
 
-## 3. Чего в AWG НЕТ (отозванные гипотезы)
+## 3. What AWG does NOT have (withdrawn hypotheses)
 
-Фиксируется, чтобы не переоткрывать.
+Recorded so it is not rediscovered.
 
-**`J1`, `J2`, `J3`, `Itime` — не существуют.** Ни в `amneziawg-go`, ни в
-`amneziawg-tools`, ни в ядерном модуле. Исходная версия этой спеки описывала их
-как «поздний слой advanced security» — это была ошибка памяти, не подтверждённая
-кодом.
+**`J1`, `J2`, `J3`, `Itime` — do not exist.** Not in `amneziawg-go`, not in
+`amneziawg-tools`, not in the kernel module. The original version of this spec described them
+as "a late layer of advanced security" — that was a memory error, not confirmed
+by code.
 
-**«Advanced»-ключи из ветки `master` `amneziawg-go`** —
+**The "advanced" keys from the `master` branch of `amneziawg-go`** —
 `header_protection_key`, `content_padding_addition`, `rekey_after_time`,
 `rekey_timeout`, `reject_after_time`, `keepalive_timeout`,
-`max_handshake_attempts` — **не часть AWG**:
+`max_handshake_attempts` — are **not part of AWG**:
 
-- `amneziawg-tools` их не отправляет (проверено `config.c`/`set.c`/`setconf.c` —
-  ни одного упоминания) ⇒ пользователь не может их задать, в `.conf` их нет;
-- ядерный модуль их не знает (нет netlink-атрибутов).
+- `amneziawg-tools` does not send them (checked in `config.c`/`set.c`/`setconf.c` —
+  not a single mention) ⇒ the user cannot set them, they are not in `.conf`;
+- the kernel module does not know them (no netlink attributes).
 
-Это неreleased разработка Go-ветки. Реальный AWG-сервер их не потребует — иначе он
-был бы несовместим с официальным клиентом и с ядерным модулем. **Методический
-вывод: `master` одной реализации ≠ протокол.** Сверять — по `amneziawg-tools`
-(пользовательский набор) с кросс-проверкой ядерным модулем.
+This is unreleased development of the Go branch. A real AWG server will not require them — otherwise it
+would be incompatible with the official client and with the kernel module. **The methodical
+conclusion: the `master` of one implementation ≠ the protocol.** Check against `amneziawg-tools`
+(the user-facing set) with a cross-check against the kernel module.
 
-Часть этих ключей (`rekey_after_time`, `keepalive_timeout`,
-`max_handshake_attempts`) — вообще локальные тайминги WireGuard, вынесенные в
-настройку: они не согласуются с пиром и на совместимость не влияют.
+Some of these keys (`rekey_after_time`, `keepalive_timeout`,
+`max_handshake_attempts`) are simply local WireGuard timings turned into
+settings: they are not negotiated with the peer and do not affect compatibility.
 
-### 3.1 `content_padding_addition` и `header_protection_key` — разбор по существу
+### 3.1 `content_padding_addition` and `header_protection_key` — a review on the merits
 
-Два ключа из списка выше периодически всплывают как «фичи AWG 3.0, которых у нас
-нет», поэтому разбираются отдельно и по существу — сверх формального довода
-«их нет в `amneziawg-tools` и в ядерном модуле».
+Two keys from the list above keep coming up as "AWG 3.0 features we do not
+have", so they are reviewed separately and on the merits — beyond the formal argument
+"they are not in `amneziawg-tools` and not in the kernel module".
 
-**Оба симметричны, оба требуют сервер с той же настройкой.** `content_padding_addition`
-меняет длину payload до `Seal`, `header_protection_key` XOR-ит (ChaCha20)
-`header[0:16]` transport-пакета, закрывая type + receiver index + counter. Приёмник,
-который их не знает, не разберёт пакет. Следствия:
+**Both are symmetric, both require a server with the same setting.** `content_padding_addition`
+changes the payload length before `Seal`, `header_protection_key` XORs (ChaCha20)
+`header[0:16]` of the transport packet, covering type + receiver index + counter. A receiver
+that does not know them cannot parse the packet. Consequences:
 
-- **На WARP неприменимы в принципе** — там сервер Cloudflare, обычный plain
+- **On WARP they are not applicable in principle** — the server there is Cloudflare, plain
   WireGuard ([[SPECS/TASKS/021-MASQUE_CONNECT_IP_OUTBOUND]]);
-- **на официальных AWG-серверах тоже** — выпущенные реализации этих ключей не знают
-  (см. выше). Работали бы только в паре «наш клиент + наш сервер на ветке `master`»,
-  а серверная сторона вне scope форка (§5.3).
+- **on the official AWG servers neither** — the released implementations do not know these keys
+  (see above). They would work only in the pair "our client + our server on the `master` branch",
+  and the server side is out of the fork's scope (§5.3).
 
-**Отдельно про `content_padding_addition`: он не закрывает решётку по 16 на
-bulk-трафике** — и это верно уже для нашего базового выравнивания, безотносительно
-добавки. `calculatePaddingSize` (`device/send.go:607`) клампится по MTU:
+**Separately about `content_padding_addition`: it does not close the multiple-of-16 grid on
+bulk traffic** — and this is true already for our base alignment, regardless of the
+addition. `calculatePaddingSize` (`device/send.go:607`) is clamped by MTU:
 
 ```go
 paddedSize := ((lastUnit + PaddingMultiple - 1) & ^(PaddingMultiple - 1))
@@ -108,34 +110,34 @@ if paddedSize > mtu { paddedSize = mtu }
 return paddedSize - lastUnit
 ```
 
-На full-MTU пакете `lastUnit == mtu`, `paddedSize` клампится до `mtu`, добавка = 0.
-То есть на bulk-трафике, где пакеты и так упираются в MTU, дополнять нечем:
-параметр вырождается в ноль и закрывал бы решётку только на мелких пакетах.
-**Даже при портировании это не полное решение** — что снимает и последний
-практический аргумент «за».
+On a full-MTU packet `lastUnit == mtu`, `paddedSize` is clamped to `mtu`, the addition = 0.
+That is, on bulk traffic, where packets hit the MTU anyway, there is nothing to pad with:
+the parameter degenerates to zero and would close the grid only on small packets.
+**Even if ported, it is not a complete solution** — which removes the last
+practical argument "for".
 
-**Вывод: портировать нечего и не к чему подключаться.** Если когда-нибудь появится
-наш собственный сервер на ветке `master` — это будет парная фича «сервер+клиент под
-нашим контролем» по §3.1 конституции, а не закрытие зазора в паритете с AWG.
+**Conclusion: there is nothing to port and nothing to hook up to.** If our own
+server on the `master` branch ever appears, it will be a paired "server+client under
+our control" feature under §3.1 of the constitution, not the closing of a parity gap with AWG.
 
-## 4. Практический ответ про совместимость
+## 4. The practical answer about compatibility
 
-К **любому серверу на официальном AmneziaWG** (Go-реализация или ядерный модуль,
-выпущенные версии) наш клиент подключается: полный набор обфускации на месте.
+Our client connects to **any server on official AmneziaWG** (the Go implementation or the kernel
+module, released versions): the full obfuscation set is in place.
 
-Оговорка, не связанная с набором: всё это работает под тегом сборки `with_awg`;
-без него UAPI подмодуля отвергнет `jc/i1/…` как неизвестные ключи
+A caveat unrelated to the set: all of this works under the `with_awg` build tag;
+without it the submodule's UAPI rejects `jc/i1/…` as unknown keys
 (`transport/wireguard/device_awg.go:34`).
 
-## 5. `AdvancedSecurity` — серверное поле, вне scope клиента
+## 5. `AdvancedSecurity` — a server-side field, out of the client's scope
 
-Единственный параметр официальных реализаций, которого у нас нет. **Реализовывать
-нечего:** вопреки названию, это не переключатель обфускации, а серверная сущность.
+The only parameter of the official implementations that we do not have. **There is
+nothing to implement:** despite the name, it is not an obfuscation switch but a server-side entity.
 
-### 5.1 Device-level — не задаётся пользователем вообще
+### 5.1 Device level — not set by the user at all
 
-`wg->advanced_security` выводится автоматически: установка **любого**
-junk-параметра по netlink ставит его в `true` (`netlink.c:780+`, 10+ одинаковых мест):
+`wg->advanced_security` is derived automatically: setting **any**
+junk parameter over netlink sets it to `true` (`netlink.c:780+`, 10+ identical places):
 
 ```c
 if (info->attrs[WGDEVICE_A_JC]) {
@@ -144,15 +146,15 @@ if (info->attrs[WGDEVICE_A_JC]) {
 }
 ```
 
-В `false` не выставляется **нигде**; отдельного device-атрибута для него нет.
-Смысл ровно один: «на этом устройстве заданы AWG-параметры». У нас этот факт и так
-известен по наличию параметров в конфиге, и на нём же держится
-[[SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION]] (у нас валидация безусловная — строже,
-чем гейт `device.c:562`, который в модуле пропускает проверки при выключенном флаге).
+It is set to `false` **nowhere**; there is no separate device attribute for it.
+It has exactly one meaning: "AWG parameters are set on this device". For us this fact is
+known anyway from the presence of the parameters in the config, and
+[[SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION]] rests on it (our validation is unconditional — stricter
+than the `device.c:562` gate, which in the module skips the checks when the flag is off).
 
-### 5.2 Peer-level — про ВХОДЯЩИЕ соединения, роль сервера
+### 5.2 Peer level — about INCOMING connections, the server role
 
-Вычисляется при разборе **приходящего** handshake initiation (`noise.c:601`):
+It is computed when parsing an **incoming** handshake initiation (`noise.c:601`):
 
 ```c
 bool advanced_security = wg->advanced_security &&
@@ -161,60 +163,60 @@ bool advanced_security = wg->advanced_security &&
 peer->advanced_security = advanced_security;          // noise.c:633
 ```
 
-`mh_validate` проверяет magic header **пришедшего** пакета. То есть это запись факта
-«данный пир прислал нам обфусцированный хендшейк» — так сервер различает AWG- и
-обычных WG-клиентов на одном интерфейсе; значение уходит в
-`wg_genl_mcast_peer_unknown(...)` (уведомление о неизвестном пире).
+`mh_validate` checks the magic header of the **incoming** packet. That is, it records the fact
+"this peer sent us an obfuscated handshake" — this is how a server tells AWG clients from
+plain WG clients on one interface; the value goes to
+`wg_genl_mcast_peer_unknown(...)` (the unknown-peer notification).
 
-В `.conf` (`[Peer] AdvancedSecurity = true`) поле нужно **серверу**, чтобы заранее
-пометить конкретного клиента как AWG. Показательно и расположение секций:
-все 16 параметров обфускации — в `[Interface]`, а `AdvancedSecurity` —
-единственный в `[Peer]` (`config.c:587`, ветка `ctx->is_peer_section`).
+In `.conf` (`[Peer] AdvancedSecurity = true`) the field is needed by the **server**, to mark a
+specific client as AWG in advance. The placement of the sections is also telling:
+all 16 obfuscation parameters are in `[Interface]`, while `AdvancedSecurity` is
+the only one in `[Peer]` (`config.c:587`, the `ctx->is_peer_section` branch).
 
-### 5.3 Почему клиенту это не нужно
+### 5.3 Why the client does not need it
 
-- На **send-пути отсутствует** — в `send.c`/`receive.c` не встречается вообще.
-  Наша отправка от него не зависит ни в каком варианте.
-- В клиентском конфиге `[Peer]` описывает **сервер**; клиент не разбирает входящие
-  initiation в этой роли и не рассылает уведомления о неизвестных пирах.
-- Форк client-focused ([[fork-is-client-focused]]) — серверная сторона вне scope.
+- On the **send path it is absent** — it does not occur in `send.c`/`receive.c` at all.
+  Our sending does not depend on it in any variant.
+- In a client config `[Peer]` describes the **server**; the client does not parse incoming
+  initiations in this role and does not send unknown-peer notifications.
+- The fork is client-focused ([[fork-is-client-focused]]) — the server side is out of scope.
 
-**Вывод:** это не зазор в паритете. Клиентская часть AWG у нас полная.
+**Conclusion:** this is not a parity gap. The client side of AWG is complete in our tree.
 
-## 6. Критерии приёмки
+## 6. Acceptance criteria
 
-Задача исследовательская — критерий один: ответ получен и обоснован ссылками на
-код трёх реализаций (§2–§5). Выполнено, кода менять не требуется.
+The task is research — there is one criterion: the answer is obtained and substantiated with references to
+the code of three implementations (§2–§5). Done, no code change is required.
 
-Побочный результат, закреплённый тестом: `device/lx_ipcget_awg_test.go`
-(`TestIpcGetReportsAWGParams`) — round-trip `IpcSet` → `IpcGet` по всем 16 ключам.
+A side result pinned by a test: `device/lx_ipcget_awg_test.go`
+(`TestIpcGetReportsAWGParams`) — an `IpcSet` → `IpcGet` round trip over all 16 keys.
 
-## 7. Открытые вопросы
+## 7. Open questions
 
-Нет. Оба прежних вопроса закрыты кодом, живой стенд не потребовался:
+None. Both earlier questions were closed by code, a live stand was not needed:
 
-- ~~Нужен ли `AdvancedSecurity` практически?~~ — нет: серверное поле, §5.
-- ~~Есть ли аналог флага в выпущенных `amneziawg-go`?~~ — вопрос снят вместе с
-  предыдущим; в UAPI ветки `master` его нет, а клиенту он не нужен в принципе.
-- ~~Расхождение get-пути (`i1..i5` не отдаются нашим UAPI)~~ — **закрыто, расхождения
-  не было**: параметры отдаются циклом `i%d=`, подтверждено живым round-trip-тестом
-  (см. §2). Ложная находка от грепа по литералам `sendf("i1=`.
-- ~~«Всё, что может официальный AWG-сервер, мы можем?»~~ — **да, по клиентской части**:
-  16/16 обфускации (§2), 17-й `AdvancedSecurity` — серверный и на send-путь не влияет
-  (§5). Не умеем мы только *быть* AWG-сервером (различать входящих AWG-клиентов,
-  рассылать уведомления о неизвестных пирах) — это вне scope форка.
-- ~~`content_padding_addition` / `header_protection_key` из v3.0.0 — портировать?~~ —
-  **нет**, §3.1: оба симметричны (мертвы и на WARP, и на выпущенных AWG-серверах), а
-  padding вдобавок вырождается в ноль на bulk-трафике из-за клампа по MTU.
+- ~~Is `AdvancedSecurity` needed in practice?~~ — no: a server-side field, §5.
+- ~~Is there an analogue of the flag in the released `amneziawg-go`?~~ — the question was dropped together with
+  the previous one; it is not in the UAPI of the `master` branch, and the client does not need it in principle.
+- ~~A get-path divergence (`i1..i5` are not returned by our UAPI)~~ — **closed, there was no
+  divergence**: the parameters are returned by the loop `i%d=`, confirmed by a live round-trip test
+  (see §2). A false finding from grepping for the literals `sendf("i1=`.
+- ~~"Everything the official AWG server can do, can we do?"~~ — **yes, on the client side**:
+  16/16 obfuscation (§2), the 17th `AdvancedSecurity` is server-side and does not affect the send path
+  (§5). What we cannot do is *be* an AWG server (tell incoming AWG clients apart,
+  send unknown-peer notifications) — that is out of the fork's scope.
+- ~~`content_padding_addition` / `header_protection_key` from v3.0.0 — port them?~~ —
+  **no**, §3.1: both are symmetric (dead both on WARP and on released AWG servers), and
+  the padding also degenerates to zero on bulk traffic because of the MTU clamp.
 
-## 8. Источники
+## 8. Sources
 
-Все проверены загрузкой исходников (не по документации и не по памяти):
+All checked by downloading the sources (not from documentation and not from memory):
 
-- `amnezia-vpn/amneziawg-tools` — `src/config.c` (`key_match` — набор `.conf`),
+- `amnezia-vpn/amneziawg-tools` — `src/config.c` (`key_match` — the `.conf` set),
   `src/set.c`, `src/setconf.c`
 - `amnezia-vpn/amneziawg-linux-kernel-module` — `src/uapi/wireguard.h`,
   `src/netlink.c`, `src/device.c:562`, `src/noise.c:601-633`, `src/send.c`, `src/receive.c`
-- `amnezia-vpn/amneziawg-go` — `device/uapi.go` (ветка `master`; см. оговорку §3)
-- наш форк — `option/wireguard_awg.go`, `transport/wireguard/device_awg.go`,
+- `amnezia-vpn/amneziawg-go` — `device/uapi.go` (the `master` branch; see the caveat in §3)
+- our fork — `option/wireguard_awg.go`, `transport/wireguard/device_awg.go`,
   `submodules/wireguard-go/device/{uapi.go,obf.go,obf_*.go,device.go,send.go}`

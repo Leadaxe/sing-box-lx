@@ -1,78 +1,80 @@
 # SPEC: 094 — XHTTP_LOCAL_CLOSE_NOT_FAILURE
 
-**Фича:** [XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — два дефекта на границе xhttp-conn, оба наши (форк-нативный пакет `transport/v2rayxhttp`) |
-| Статус | D (done) — обе правки в дереве, стражи в `breaker_test.go` red/green, пакет под `-race`, vet и тесты как в CI, стенды `lx-test` зелёные, `lx-build` + `check`; живой A/B-стенд 2026-09-24 (§3.4): ERROR-строки 13/13/15 → 0/0/0 при тех же соединениях и всех curl 200; полевое подтверждение репортёра (§3.5) впереди; закрыта владельцем 2026-11-14 |
-| Ветка | `lx` |
-| База | `4ca8e8974` (v1.14.1-lx.8) |
-| Связано | [076](../076-XHTTP_XMUX_BREAKER/SPEC.md) (брейкер, в котором дефект 1), [082](../082-H2_STREAM_ERROR_TYPE_LEAK/SPEC.md) (образец для дефекта 2: h2-специфику не выпускать из conn), [077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.md) (conn-scoped контекст запросов), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) (массовый `Close()` через `interrupt_exist_connections`) |
+| Type | B (bug) — two defects at the xhttp-conn boundary, both ours (the fork-native package `transport/v2rayxhttp`) |
+| Status | D (done) — both changes are in the tree, the guard tests in `breaker_test.go` red/green, the package under `-race`, vet and tests as in CI, the `lx-test` stands green, `lx-build` + `check`; a live A/B stand 2026-09-24 (§3.4): ERROR lines 13/13/15 → 0/0/0 with the same connections and all curl 200; the reporter's field confirmation (§3.5) is still ahead; closed by the owner 2026-11-14 |
+| Branch | `lx` |
+| Base | `4ca8e8974` (v1.14.1-lx.8) |
+| Related | [076](../076-XHTTP_XMUX_BREAKER/SPEC.md) (the breaker, which holds defect 1), [082](../082-H2_STREAM_ERROR_TYPE_LEAK/SPEC.md) (the model for defect 2: do not let h2 specifics out of the conn), [077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.md) (the conn-scoped request context), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) (mass `Close()` through `interrupt_exist_connections`) |
 
-Заявка: [LxBox #148](https://github.com/Leadaxe/LxBox/issues/148) (theyusa, 2026-09-19, ядро lx.4): «XHTTP-узлы под urltest в selector'е с `interrupt_exist_connections: true` циклически вытесняются, лог полон `connection download closed: http2: response body closed`, WS на том же сервере чист». Разведка стороны приложений 2026-09-24 (стенд на Mac с двумя живыми `vless+xhttp+reality`, юнит-проба брейкера) сняла подозрения с LxBox и `lx_idle_suspend` и нашла два дефекта в ядре. Между lx.4 и lx.8 `transport/v2rayxhttp` не менялся, поэтому апгрейд сам по себе жалобу не закрывает.
-
----
-
-## 1. Дефекты
-
-### 1.1 Брейкер считает нашу же отмену сбоем стрима
-
-`xmuxClient.roundTrip` (`transport/v2rayxhttp/xmux.go`) отмечает `noteFailure()` на **любую** ошибку `RoundTrip`. Запросы `stream-up` (download GET и upload POST) и upload-POST `packet-up` живут на conn-scoped контексте (SPEC 077); `Close()` conn'а ставит `localClosed`, закрывает reader и в конце вызывает `cancel()`. Ещё живой `RoundTrip` возвращает `context.Canceled`, и брейкер записывает его как сбой. Три таких отмены подряд — `evictCause = "failing"`: здоровое пуловое соединение вытесняется, у менеджера взводится backoff на открытие нового.
-
-`localClosed` защищает только путь чтения тела (`connBreaker.noteRead`); `roundTrip` о нём не знает. Массовый `Close()` в поле даёт `interrupt_exist_connections: true` у selector'а и urltest: каждая смена выбора закрывает пачку conn'ов (SPEC 064). У репортёра шесть вариантов одного сервера под urltest с почти равной задержкой, поэтому выбор флапает и отмены идут сериями.
-
-У Xray брейкера нет вовсе: причина `failing` и backoff — наш механизм (SPEC 076), значит и дефект наш.
-
-### 1.2 Наш `Body.Close()` виден релею как ошибка
-
-`streamConn.Read` / `splitConn.Read` / `packetConn.Read` отдают ошибку чтения тела наружу как есть (после `HideStreamError`). Когда тело закрыли мы (`Close()` conn'а, истёкший read-deadline), заблокированный `Read` просыпается с `http2: response body closed` (h2, `errClosedResponseBody`) или `http: read on closed response body` (h1). `E.IsClosedOrCanceled` из sing этих sentinel'ов не знает, и апстримный релей (`route/conn.go`) пишет `connection download closed: …` на **ERROR**. На живом узле каждый успешный запрос (HTTP 204, 6 из 6 на стенде) даёт одну такую строку при нуле вытеснений. У WS тело закрывается путём, который релей распознаёт, поэтому по логу «XHTTP сломан, WS чист» — это и есть источник впечатления репортёра.
+The request: [LxBox #148](https://github.com/Leadaxe/LxBox/issues/148) (theyusa, 2026-09-19, core lx.4): "XHTTP nodes under urltest in a selector with `interrupt_exist_connections: true` are cyclically pushed out, the log is full of `connection download closed: http2: response body closed`, WS on the same server is clean". The app side's reconnaissance of 2026-09-24 (a stand on a Mac with two live `vless+xhttp+reality` nodes, a unit probe of the breaker) cleared LxBox and `lx_idle_suspend` of suspicion and found two defects in the core. `transport/v2rayxhttp` did not change between lx.4 and lx.8, so the upgrade alone does not close the complaint.
 
 ---
 
-## 2. Решение
+## 1. Defects
 
-### 2.1 Предикат брейкера
+### 1.1 The breaker counts our own cancellation as a stream failure
 
-В `xmuxClient.roundTrip` ошибка `errors.Is(err, context.Canceled)` не считается сбоем стрима. Ошибка этого вида по построению рождается только у нас: conn-scoped `cancel()` из `Close()` или отмена вызывающего. Сервер, CDN и DPI дают `http2.StreamError`, `ECONNRESET`, `io.EOF`, GOAWAY-ошибки — они остаются сбоями. `context.DeadlineExceeded` тоже остаётся сбоем: `RoundTrip`, не получивший заголовков до дедлайна на пуловом h2-соединении, и есть то, что брейкер ловит (полуживой пир, SPEC 076).
+`xmuxClient.roundTrip` (`transport/v2rayxhttp/xmux.go`) calls `noteFailure()` on **any** `RoundTrip` error. The `stream-up` requests (download GET and upload POST) and the `packet-up` upload POST live on a conn-scoped context (SPEC 077); the conn's `Close()` sets `localClosed`, closes the reader and at the end calls `cancel()`. A still-live `RoundTrip` returns `context.Canceled`, and the breaker records it as a failure. Three such cancellations in a row — `evictCause = "failing"`: a healthy pooled connection is evicted, and the manager gets a backoff for opening a new one.
 
-Не делается: протаскивание `localClosed` в `roundTrip`. Это четыре call-site ради того же результата, и такая проверка ошибочно считала бы сбоем отмену вызывающего, которая к здоровью пулового соединения не относится.
+`localClosed` protects only the body read path (`connBreaker.noteRead`); `roundTrip` does not know about it. In the field a mass `Close()` comes from `interrupt_exist_connections: true` on the selector and urltest: each change of selection closes a batch of conns (SPEC 064). The reporter has six variants of one server under urltest with almost equal latency, so the selection flaps and cancellations come in series.
 
-Форма ошибки проверена: `x/net/http2` при `ctx.Done()` возвращает `cancelRequest(cs, ctx.Err())`, то есть `context.Canceled` доходит без обёртки; h1 (`net/http`) и h3 (`quic-go/http3`) отдают `ctx.Err()` по тому же контракту.
+Xray has no breaker at all: the `failing` cause and the backoff are our mechanism (SPEC 076), so the defect is ours too.
 
-### 2.2 Закрытое нами тело = `net.ErrClosed`
+### 1.2 Our `Body.Close()` is visible to the relay as an error
 
-В трёх `Read` после `noteRead` (брейкер классифицирует сырую ошибку, порядок из SPEC 082 сохраняется) ошибка проходит через `connBreaker.outboundErr`: если `err != nil && localClosed`, наружу уходит `net.ErrClosed`, а когда тело закрыл истёкший read-deadline — `os.ErrDeadlineExceeded` (таймаут обязан остаться `net.Error` с `Timeout() == true`, SPEC 050; `readDeadline.dead` закрывается только при истечении, `stop()` его не трогает, поэтому это различимо). `io.EOF` не подменяется и под гейтом: чистое завершение сервера в гонке с нашим `Close()` остаётся чистым завершением. Гейт по `localClosed`, а не по тексту sentinel'а: `errClosedResponseBody` и `errReadOnClosedResBody` не экспортированы, а флаг уже ставится **до** закрытия reader'а именно ради этой гонки. Удалённая ошибка (`StreamError`) под гейт не попадает: при ней `localClosed` не взведён.
-
-Правка на границе conn, не в `route/conn.go`: файл апстримный, новый шов ради классификации чужого sentinel'а противоречит §2 конституции, а прецедент SPEC 082 уже держит h2-специфику внутри пакета. Заодно закрываются варианты `dl=h1`/`dl=h3`, до которых правка релея не дотянулась бы единообразно.
-
-`v2rayhttp` и `v2raygrpclite` читают тела теми же путями; у них тот же симптом возможен, но заявки нет — вне объёма, отмечено в FEATURE 002 как «за чем следить».
-
-### 2.3 Границы
-
-- `option/` не меняется: ни новых ключей, ни дефолтов; провод не меняется.
-- Брейкер, backoff и остальные причины вытеснения (SPEC 059/076) не меняются.
-- `lx_idle_suspend` к XHTTP не применяется и не трогается.
-- Текст сообщения LxBox «re-syncing tunnel (heartbeat/streams were paused)» — сторона приложения, решение владельца.
+`streamConn.Read` / `splitConn.Read` / `packetConn.Read` pass the body read error out as is (after `HideStreamError`). When the body was closed by us (the conn's `Close()`, an expired read deadline), a blocked `Read` wakes up with `http2: response body closed` (h2, `errClosedResponseBody`) or `http: read on closed response body` (h1). `E.IsClosedOrCanceled` from sing does not know these sentinels, and the upstream relay (`route/conn.go`) writes `connection download closed: …` at **ERROR**. On a live node each successful request (HTTP 204, 6 out of 6 on the stand) gives one such line with zero evictions. With WS the body is closed by a path the relay recognizes, so from the log "XHTTP is broken, WS is clean" — this is the source of the reporter's impression.
 
 ---
 
-## 3. Критерии приёмки
+## 2. Solution
 
-1. `breaker_test.go`: три `roundTrip` с `context.Canceled` подряд не меняют `evictCause()` и не взводят backoff; тот же сценарий с `context.DeadlineExceeded` и с удалённой ошибкой (`ECONNRESET`, `http2.StreamError`) по-прежнему даёт `failing` (red-check: без правки первый тест красный).
-2. Юнит на `Read` каждого из трёх conn'ов: reader, чей `Read` после `Close()` возвращает `errors.New("http2: response body closed")`, наружу даёт `net.ErrClosed`; после истёкшего read-deadline — `os.ErrDeadlineExceeded`; без `Close()` та же ошибка проходит как есть; `io.EOF` (с `Close()` и без) и `StreamError` не подменяются.
-3. `go test -race ./transport/v2rayxhttp/...` и `lx-test` зелёные; `make -f Makefile.lx lx-build`; CI под всеми наборами тегов.
-4. Стенд из разведки (два живых `vless+xhttp+reality` под urltest в selector'е, `interrupt_exist_connections: true`): переключения селектора на живом стриме — ноль строк ERROR `connection download closed` при успешных запросах и ноль `evicted … cause=failing` без реальных сбоев. **Выполнено 2026-09-24** (стенд стороны приложений, скрипт и конфиги ядра, шесть прогонов подряд на одних узлах: `auto` и `stream-up` с четырьмя переключениями selector'а на живом 60-МБ download и шестью переключениями с запросами; `flap` — четыре outbound под urltest с `interval: 10s`, `tolerance: 50`, шесть тиков):
+### 2.1 The breaker predicate
 
-   | Прогон | curl | ERROR `response body closed` | `cause=failing` | `opened connection` |
+In `xmuxClient.roundTrip` an error with `errors.Is(err, context.Canceled)` is not counted as a stream failure. An error of this kind is, by construction, born only on our side: the conn-scoped `cancel()` from `Close()` or a cancellation by the caller. A server, a CDN and DPI give `http2.StreamError`, `ECONNRESET`, `io.EOF`, GOAWAY errors — these stay failures. `context.DeadlineExceeded` also stays a failure: a `RoundTrip` that got no headers before the deadline on a pooled h2 connection is exactly what the breaker catches (a half-alive peer, SPEC 076).
+
+Not done: threading `localClosed` into `roundTrip`. That is four call sites for the same result, and such a check would wrongly count as a failure a cancellation by the caller, which has nothing to do with the health of the pooled connection.
+
+The error shape was checked: `x/net/http2` on `ctx.Done()` returns `cancelRequest(cs, ctx.Err())`, so `context.Canceled` arrives unwrapped; h1 (`net/http`) and h3 (`quic-go/http3`) return `ctx.Err()` under the same contract.
+
+### 2.2 A body closed by us = `net.ErrClosed`
+
+In the three `Read` methods after `noteRead` (the breaker classifies the raw error, the order from SPEC 082 is kept) the error goes through `connBreaker.outboundErr`: if `err != nil && localClosed`, `net.ErrClosed` goes out, and when the body was closed by an expired read deadline — `os.ErrDeadlineExceeded` (a timeout must stay a `net.Error` with `Timeout() == true`, SPEC 050; `readDeadline.dead` is closed only on expiry, `stop()` does not touch it, so this is distinguishable). `io.EOF` is not replaced, even under the gate: a clean server finish racing with our `Close()` stays a clean finish. The gate is on `localClosed`, not on the sentinel text: `errClosedResponseBody` and `errReadOnClosedResBody` are not exported, and the flag is already set **before** the reader is closed precisely because of this race. A remote error (`StreamError`) does not fall under the gate: `localClosed` is not set for it.
+
+The change is at the conn boundary, not in `route/conn.go`: that file is upstream, a new seam to classify someone else's sentinel contradicts §2 of the constitution, and the SPEC 082 precedent already keeps the h2 specifics inside the package. It also closes the variants `dl=h1`/`dl=h3`, which a relay change could not reach uniformly.
+
+`v2rayhttp` and `v2raygrpclite` read bodies through the same paths; the same symptom is possible there, but there is no request — out of scope, noted in FEATURE 002 as "what to watch".
+
+### 2.3 Boundaries
+
+- `option/` does not change: no new keys, no defaults; the wire does not change.
+- The breaker, the backoff and the other eviction causes (SPEC 059/076) do not change.
+- `lx_idle_suspend` does not apply to XHTTP and is not touched.
+- The LxBox message text "re-syncing tunnel (heartbeat/streams were paused)" is on the app side, the owner's decision.
+
+---
+
+## 3. Acceptance criteria
+
+1. `breaker_test.go`: three `roundTrip` calls with `context.Canceled` in a row do not change `evictCause()` and do not set a backoff; the same scenario with `context.DeadlineExceeded` and with a remote error (`ECONNRESET`, `http2.StreamError`) still gives `failing` (red check: without the change the first test is red).
+2. A unit on the `Read` of each of the three conns: a reader whose `Read` after `Close()` returns `errors.New("http2: response body closed")` gives `net.ErrClosed` outward; after an expired read deadline — `os.ErrDeadlineExceeded`; without `Close()` the same error passes as is; `io.EOF` (with and without `Close()`) and `StreamError` are not replaced.
+3. `go test -race ./transport/v2rayxhttp/...` and `lx-test` are green; `make -f Makefile.lx lx-build`; CI under all tag sets.
+4. The stand from the reconnaissance (two live `vless+xhttp+reality` under urltest in a selector, `interrupt_exist_connections: true`): selector switches on a live stream — zero ERROR lines `connection download closed` on successful requests and zero `evicted … cause=failing` without real failures. **Done 2026-09-24** (the app side's stand, the script and the core configs, six runs in a row on the same nodes: `auto` and `stream-up` with four selector switches on a live 60 MB download and six switches with requests; `flap` — four outbounds under urltest with `interval: 10s`, `tolerance: 50`, six ticks):
+
+   | Run | curl | ERROR `response body closed` | `cause=failing` | `opened connection` |
    |---|---|---|---|---|
-   | lx.8 auto / stream-up / flap | все 200 | 13 / 13 / 15 | 0 / 0 / 0 | 2 / 2 / 4 |
-   | HEAD auto / stream-up / flap | все 200 | 0 / 0 / 0 | 0 / 0 / 0 | 2 / 2 / 4 |
+   | lx.8 auto / stream-up / flap | all 200 | 13 / 13 / 15 | 0 / 0 / 0 | 2 / 2 / 4 |
+   | HEAD auto / stream-up / flap | all 200 | 0 / 0 / 0 | 0 / 0 / 0 | 2 / 2 / 4 |
 
-   У ядра с фиксом ноль строк ERROR любого вида; закрытия прерванных потоков ушли на trace. Регрессии нет: те же соединения, все запросы 200, переключения selector'а на живом download приняты. Дефект 1.1 на этих узлах вживую не проявился ни у базы, ни у фикса (`failing` = 0): сервер отвечает быстро, и upload-POST не застаётся `Close()` в полёте; его доказательство остаётся за юнитом `TestRoundTripLocalCancelIsNeutral` (red-check). Логи (маскированные) — в стенде стороны приложений, `issue148/ab_report.md`.
-5. Полевое подтверждение репортёра #148 на ядре с фиксом (через LxBox после бампа пина) — статус D.
+   The core with the fix has zero ERROR lines of any kind; the closures of interrupted streams went to trace. No regression: the same connections, all requests 200, the selector switches on a live download were accepted. Defect 1.1 did not show up live on these nodes either in the base or in the fix (`failing` = 0): the server answers fast, and the upload POST is not caught by `Close()` in flight; its proof stays with the unit `TestRoundTripLocalCancelIsNeutral` (red check). The logs (masked) are in the app side's stand, `issue148/ab_report.md`.
+5. The field confirmation by the #148 reporter on the core with the fix (through LxBox after the pin bump) — status D.
 
-## 4. За чем следить
+## 4. What to watch
 
-- `golang.org/x/net/http2` и `net/http`: возврат `ctx.Err()` из `RoundTrip` без обёртки — на каждом бампе прогонять `breaker_test.go`; если библиотека начнёт оборачивать, предикат перейти на `errors.Is` по цепочке (он и так `errors.Is`) — ломается только при замене sentinel'а.
-- `common/interrupt` и SPEC 064: массовый `Close()` остаётся штатным путём; новый способ закрытия conn'а мимо `Close()` (например, прямой `reader.Close()`) обойдёт `localClosed` и вернёт дефект 1.2.
+- `golang.org/x/net/http2` and `net/http`: returning `ctx.Err()` from `RoundTrip` unwrapped — run `breaker_test.go` on every bump; if a library starts wrapping, the predicate moves to `errors.Is` along the chain (it is `errors.Is` already) — it breaks only if the sentinel is replaced.
+- `common/interrupt` and SPEC 064: a mass `Close()` stays the normal path; a new way of closing a conn bypassing `Close()` (for example a direct `reader.Close()`) will bypass `localClosed` and bring defect 1.2 back.

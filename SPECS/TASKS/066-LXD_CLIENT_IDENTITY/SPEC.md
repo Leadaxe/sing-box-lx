@@ -1,57 +1,58 @@
 # SPEC: 066 — LXD_CLIENT_IDENTITY
 
-**Фича:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — справочник «IP → устройство» для сетевого инспектора: соединение подписывается именем клиента и сегментом сети, а не голым адресом |
-| Статус | D (done) — **DEVICE-VERIFIED**: полевой прогон на живом OpenWrt-роутере (MT7981) подтверждён владельцем 2026-08-13, включая ubus/SSID и `/proc/net/arp`. Юниты зелёные, живой прогон на macOS (лизы + метки). Не проверены в поле только проводные клиенты (`bridge fdb`, `port`) — их на стенде владельца нет, закрыты юнит-тестами |
-| Ветка | `lx` |
+| Type | F (feature) — an "IP → device" directory for the network inspector: a connection is labelled with the client name and the network segment, not a bare address |
+| Status | D (done) — **DEVICE-VERIFIED**: the field run on a live OpenWrt router (MT7981) was confirmed by the owner 2026-08-13, including ubus/SSID and `/proc/net/arp`. Unit tests green, live run on macOS (leases + labels). Only wired clients (`bridge fdb`, `port`) were not checked in the field — the owner's stand has none, they are covered by unit tests |
+| Branch | `lx` |
 | Base | `35fb01454` |
-| Связанные | [SPEC 065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md) (плоскость наблюдаемости — тот же mux, тот же пин, тот же паттерн кеша), [SPEC 063](../063-LXD_RESOURCE_STORE/SPEC.md) (атомарная запись, санитизация ключей), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) |
+| Related | [SPEC 065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md) (the observability plane — the same mux, the same pin, the same cache pattern), [SPEC 063](../063-LXD_RESOURCE_STORE/SPEC.md) (atomic write, key sanitization), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) |
 
-**Touches:** только пакет `lxd/` — новые файлы `clientinfo.go` (сборка карты,
-кеш, метки), `clientinfo_linux.go` + `clientinfo_stub.go` (платформенные
-провайдеры: ARP, bridge, ubus) и маршруты в
+**Touches:** only the `lxd/` package — new files `clientinfo.go` (building the map,
+cache, labels), `clientinfo_linux.go` + `clientinfo_stub.go` (platform
+providers: ARP, bridge, ubus) and routes in
 [lxd/admin.go](../../../lxd/admin.go).
-Единственное заимствование из ядра — вызов **`route.ReloadLeaseFiles`**
+The only borrowing from the core is a call to **`route.ReloadLeaseFiles`**
 ([route/neighbor_resolver_lease.go:39](../../../route/neighbor_resolver_lease.go))
-как библиотечной функции. **Ядро не правится**: ни `route/`, ни `adapter/`,
-ни proto, ни `InboundContext`.
+as a library function. **The core is not edited**: not `route/`, not `adapter/`,
+not proto, not `InboundContext`.
 
 ## Why
 
-Инспектор соединений показывает `Client: 192.168.20.238:50558`. Для одного
-устройства это читается, для домашней сети из пятнадцати — нет: чтобы понять,
-кто именно качает 4.9 МБ с `81.27.242.141`, оператор держит карту адресов в
-голове или лезет в веб-морду роутера.
+The connection inspector shows `Client: 192.168.20.238:50558`. For one
+device this is readable, for a home network of fifteen it is not: to understand
+who exactly is downloading 4.9 MB from `81.27.242.141`, the operator keeps the address map
+in their head or goes to the router's web UI.
 
-`processInfo` тут не работает по построению: он ищет процесс в **локальной**
-таблице сокетов, а соединение Wi-Fi-клиента открыл чужой хост — процесса на
-машине с ядром нет. Для трафика из сети нужен другой источник имени.
+`processInfo` does not work here by construction: it looks for the process in the **local**
+socket table, but a Wi-Fi client's connection was opened by another host — there is no process
+on the machine with the core. For traffic from the network another source of the name is needed.
 
-Демон крутится **на самом роутере** (решение владельца), а роутер — та сторона,
-которая имена и раздаёт: DHCP-сервер знает `IP → MAC → hostname` (устройство
-представилось в DHCP option 12), а hostapd знает, через какой SSID клиент
-подключён. Обе таблицы лежат на том же хосте. Остаётся отдать их наружу.
+The daemon runs **on the router itself** (the owner's decision), and the router is the side
+that hands out the names: the DHCP server knows `IP → MAC → hostname` (the device
+introduced itself in DHCP option 12), and hostapd knows which SSID the client
+is connected through. Both tables lie on the same host. What remains is to give them out.
 
 ## Design
 
-### Граница: обвязка, а не ядро
+### The boundary: wiring, not the core
 
-Ядро не трогается вовсе — решение владельца. Технически можно было бы вывести
-в proto уже посчитанные `SourceMACAddress`/`SourceHostname`
-([route.go:537-553](../../../route/route.go)) и научить neighbor-резолвер не
-выбрасывать ifindex, но это правки в апстримных файлах горячего пути, ради
-данных, которые справочник отдаёт снаружи.
+The core is not touched at all — the owner's decision. Technically one could have exposed in
+proto the already computed `SourceMACAddress`/`SourceHostname`
+([route.go:537-553](../../../route/route.go)) and taught the neighbor resolver not to
+drop the ifindex, but those are edits in upstream hot-path files, for
+data that the directory serves from outside.
 
-Цена решения — **у клиента со статическим IP не будет `name`**: DHCP-имя берётся
-из лизов, а его там нет. Всё остальное достаётся снаружи: `mac` и `iface` — из
-`/proc/net/arp`, `port` — из `bridge fdb`, `ssid` — из ubus. То есть такой
-клиент опознаётся по MAC и сегменту, а человеческое имя ему даёт ручная метка
-оператора.
+The price of the decision — **a client with a static IP will have no `name`**: the DHCP name is taken
+from the leases, and it is not there. Everything else is obtained from outside: `mac` and `iface` from
+`/proc/net/arp`, `port` from `bridge fdb`, `ssid` from ubus. That is, such a
+client is identified by MAC and segment, and the operator's manual label gives it a human name.
 
-### Эндпоинт
+### Endpoint
 
 ```
 GET /admin/clients-info
@@ -74,7 +75,7 @@ GET /admin/clients-info
       "source": "lease+arp+bridge"
     },
     "192.168.20.77": {
-      "name": "Телевизор", "mac": "", "ssid": "", "iface": "", "port": "",
+      "name": "TV", "mac": "", "ssid": "", "iface": "", "port": "",
       "source": "label"
     }
   },
@@ -83,52 +84,52 @@ GET /admin/clients-info
 }
 ```
 
-**Справочник, а не поле в событии.** Имя не летит в каждом соединении: это
-горячий путь, а имя меняется раз в часы. UI тянет карту раз в минуту, кеширует
-и подставляет сам по `source`-адресу соединения. `SubscribeConnections` не
-трогается.
+**A directory, not a field in the event.** The name does not fly in every connection: this
+is the hot path, and the name changes once in hours. The UI pulls the map once a minute, caches it
+and substitutes it itself by the connection's `source` address. `SubscribeConnections` is
+not touched.
 
-**Поля.** `name` и `mac` — от кого и чьё устройство. `iface` — интерфейс
-подключения (`phy0-ap1` у Wi-Fi, `br-lan` у проводного): для роутера с
-VLAN/гостевой сетью это ответ на «из какого сегмента пришёл». `ssid` — только
-для Wi-Fi. `port` — физический порт моста (`lan2`) для проводного клиента:
-`iface` говорит «в каком сегменте», `port` — «в какую розетку воткнут».
+**Fields.** `name` and `mac` — whose device it is. `iface` — the connection
+interface (`phy0-ap1` for Wi-Fi, `br-lan` for wired): for a router with
+VLAN/guest network this is the answer to "which segment did it come from". `ssid` — only
+for Wi-Fi. `port` — the physical bridge port (`lan2`) for a wired client:
+`iface` says "in which segment", `port` — "which socket it is plugged into".
 
-**`source` — обязательное поле.** Оператор должен видеть, какой источник
-сработал: когда устройство «переименовалось» или потеряло имя, вопрос всегда
-один. Пример: клиент был `iPhone-Vasya` из лизов, лиз истёк — с
-`source: "label"` видно, что осталась только ручная метка, а DHCP-запись
-протухла. Плюс это подсказка, что чинить: пусто `ssid` при `source: "lease"` —
-значит ubus не ответил либо интерфейс не Wi-Fi.
+**`source` is a mandatory field.** The operator must see which source
+worked: when a device "was renamed" or lost its name, the question is always
+the same. Example: the client was `iPhone-Vasya` from the leases, the lease expired — with
+`source: "label"` it is visible that only the manual label remains and the DHCP entry
+has gone stale. It is also a hint of what to fix: an empty `ssid` with `source: "lease"`
+means ubus did not answer or the interface is not Wi-Fi.
 
-**Пустое поле — валидное состояние, а не ошибка.** Пустая строка = «этот
-источник о клиенте ничего не сказал».
+**An empty field is a valid state, not an error.** An empty string = "this
+source said nothing about the client".
 
-### Провайдеры: контракт один, реализации платформенные
+### Providers: one contract, platform implementations
 
-Форма ответа платформо-независима; меняется только то, чем поля заполнены.
+The response shape is platform-independent; only what fills the fields changes.
 
-| Провайдер | Платформа | Даёт | Механизм |
+| Provider | Platform | Provides | Mechanism |
 |---|---|---|---|
-| lease | любая | `name`, `mac` | `route.ReloadLeaseFiles` — готовая функция |
-| arp | linux | `mac`, `iface` (мост) | чтение `/proc/net/arp` |
-| bridge | linux | `port` (физический порт) | `bridge fdb show`, внешний процесс |
-| wireless | linux (OpenWrt) | `ssid`, `iface` (AP) | `ubus call`, внешний процесс |
-| label | любая | `name` | файл в state-dir |
+| lease | any | `name`, `mac` | `route.ReloadLeaseFiles` — a ready function |
+| arp | linux | `mac`, `iface` (bridge) | reading `/proc/net/arp` |
+| bridge | linux | `port` (physical port) | `bridge fdb show`, an external process |
+| wireless | linux (OpenWrt) | `ssid`, `iface` (AP) | `ubus call`, an external process |
+| label | any | `name` | a file in state-dir |
 
-Порядок вызова = приоритет: `lease` → `arp` → `bridge` → `wireless` → `label`.
-`wireless` идёт после `arp` намеренно: для Wi-Fi-клиента ARP даёт мост
-(`br-lan`), а ubus уточняет до конкретного AP-интерфейса (`phy0-ap1`) — более
-точный источник перезаписывает менее точный.
+Call order = priority: `lease` → `arp` → `bridge` → `wireless` → `label`.
+`wireless` comes after `arp` on purpose: for a Wi-Fi client ARP gives the bridge
+(`br-lan`), and ubus refines it to the concrete AP interface (`phy0-ap1`) — the more
+precise source overwrites the less precise one.
 
-Конфликт `mac` между лизом и ARP разрешается в пользу ARP: лиз мог не истечь
-после того, как устройство сменило MAC, а таблица соседей отражает того, кто
-отвечает на этот IP сейчас. На рандомизированных MAC случай не гипотетический.
+A `mac` conflict between lease and ARP is resolved in favor of ARP: a lease may not have expired
+after the device changed its MAC, while the neighbor table reflects who
+answers on this IP now. With randomized MACs the case is not hypothetical.
 
-**Оформление — тот же паттерн, что уже принят в `lxd/`**: одноимённые
-package-private функции + build-теги, **без интерфейса** (интерфейсы в этом
-пакете заведены под тестируемость — `reloader`, `statsSource`, — а не под
-платформу). То есть буквально как `currentRSS()` / `peakRSS()` из SPEC 065:
+**Form — the same pattern already accepted in `lxd/`**: same-named
+package-private functions + build tags, **no interface** (interfaces in this
+package exist for testability — `reloader`, `statsSource` — not for the platform).
+That is, literally like `currentRSS()` / `peakRSS()` from SPEC 065:
 
 ```go
 // clientinfo_linux.go   //go:build with_lxd && linux
@@ -142,199 +143,198 @@ func enrichBridge(_ map[string]*clientEntry) bool   { return false }
 func enrichWireless(_ map[string]*clientEntry) bool { return false }
 ```
 
-Возврат `bool` = «источник отработал» — попадает в `sources` ответа. Стаб
-возвращает `false` молча: вне Linux этих таблиц нет, и это состояние, а не сбой
-(тот же принцип, что `rssUnsupported`, — «значения нет», а не «платформа не
-та»). `false` возвращает и Linux-реализация, когда источник недоступен на этом
-хосте (нет `/proc/net/arp`, нет бинаря `bridge`/`ubus`) — одна ветка у клиента
-покрывает оба случая, ровно как у `currentRSS()`.
+The `bool` return = "the source worked" — it goes into `sources` of the response. The stub
+returns `false` silently: outside Linux these tables do not exist, and this is a state, not a failure
+(the same principle as `rssUnsupported` — "there is no value", not "wrong
+platform"). The Linux implementation also returns `false` when the source is unavailable on this
+host (no `/proc/net/arp`, no `bridge`/`ubus` binary) — one branch on the client
+covers both cases, exactly as with `currentRSS()`.
 
-Слияние — по образцу `ReloadLeaseFiles`: карта передаётся провайдерам как
-**аккумулятор**, каждый дописывает свои поля, отсутствующий источник молча
-пропускается. Приоритет задан порядком вызова, метки идут последними и
-перекрывают всё.
+Merging follows the model of `ReloadLeaseFiles`: the map is passed to the providers as an
+**accumulator**, each appends its own fields, a missing source is silently
+skipped. Priority is set by the call order, labels go last and
+override everything.
 
-### ARP-провайдер: `/proc/net/arp`
+### ARP provider: `/proc/net/arp`
 
-Тот же класс операции, что чтение лизов — файл, не процесс:
+The same class of operation as reading leases — a file, not a process:
 
 ```
 IP address     HW type  Flags  HW address         Mask  Device
 192.168.20.51  0x1      0x2    dc:a6:32:de:ad:be  *     br-lan
 ```
 
-Даёт `IP → MAC + iface`. Колонка `Device` — мост (`br-lan`), а не физический
-порт; для «из какого сегмента пришёл» этого достаточно, порт уточняет
-bridge-провайдер.
+Gives `IP → MAC + iface`. The `Device` column is the bridge (`br-lan`), not the physical
+port; for "which segment did it come from" this is enough, the port is refined by the
+bridge provider.
 
-**Побочно чинит дыру со статическими IP.** Клиент, которого нет в лизах, здесь
-появится: получит `mac` и `iface`, а `mac` — это ключ к метке оператора. То
-есть устройство со статикой перестаёт быть голым адресом, хотя `name` из DHCP
-у него по-прежнему нет.
+**As a side effect it fixes the hole with static IPs.** A client missing from the leases will
+appear here: it gets `mac` and `iface`, and `mac` is the key to the operator's label. That
+is, a device with a static IP stops being a bare address, although it still has no `name` from DHCP.
 
-Ограничение объективное: ARP-запись живёт, пока идёт трафик, и только для соседей в
-одном L2-сегменте. Устройство молчит несколько минут — запись протухает, и
-клиент выпадает из этого источника (оставаясь в lease/label).
+The limitation is objective: an ARP entry lives while traffic flows, and only for neighbors in
+the same L2 segment. A device silent for a few minutes — the entry goes stale, and the
+client drops out of this source (remaining in lease/label).
 
-Фильтруем по `Flags`: `0x0` — неполная запись (ARP-запрос без ответа), MAC там
-`00:00:00:00:00:00`. В карту такие не идут.
+We filter by `Flags`: `0x0` is an incomplete entry (an ARP request with no answer), the MAC there
+is `00:00:00:00:00:00`. Such entries do not go into the map.
 
-### Bridge-провайдер: `bridge fdb show`
+### Bridge provider: `bridge fdb show`
 
-Уточняет `MAC → физический порт` для проводных клиентов:
+Refines `MAC → physical port` for wired clients:
 
 ```
 dc:a6:32:de:ad:be dev lan2 master br-lan
 ```
 
-Внешний процесс, та же дисциплина, что у ubus (см. ниже): `LookPath`, таймаут,
-отсутствие бинаря = провайдер вернул `false`, а не ошибку.
+An external process, the same discipline as ubus (see below): `LookPath`, timeout,
+a missing binary = the provider returned `false`, not an error.
 
-Записи с флагами `permanent`/`self` пропускаем — это адреса самого моста, не
-клиентов. Порт пишется в отдельное поле `port`, а `iface` от ARP не
-перезаписывается: это разные уровни (сегмент vs розетка), и оба полезны.
+Entries with the `permanent`/`self` flags are skipped — these are addresses of the bridge itself, not
+of clients. The port is written to a separate `port` field, and `iface` from ARP is not
+overwritten: these are different levels (segment vs socket), and both are useful.
 
-Для Wi-Fi-клиента fdb покажет AP-интерфейс (`phy0-ap1`) — то же, что даст
-ubus, но менее информативно, поэтому `wireless` идёт последним и уточняет.
+For a Wi-Fi client fdb will show the AP interface (`phy0-ap1`) — the same as ubus
+gives, but less informative, so `wireless` goes last and refines.
 
-### Wireless-провайдер: ubus
+### Wireless provider: ubus
 
-Полевой замер владельца на живом роутере (10 запусков уложились в интервал
-меньше разрешения таймера busybox) снял вопрос стоимости: на частоте раз в
-минуту накладные расходы неизмеримы. Из трёх опробованных источников выбран
-**ubus**, и не по скорости, а по составу данных:
+The owner's field measurement on a live router (10 runs fit into an interval
+smaller than the busybox timer resolution) removed the cost question: at a rate of once a
+minute the overhead is unmeasurable. Of the three sources tried, **ubus** was chosen,
+and not for speed but for the composition of the data:
 
 ```
-ubus list                          → перечень объектов hostapd.*  (интерфейсы не хардкодим)
+ubus list                          → the list of hostapd.* objects  (we do not hardcode interfaces)
 ubus call hostapd.phy0-ap1 get_status  → {"ssid": "LexVPN2G"}
 ubus call hostapd.phy0-ap1 get_clients → {"clients": {"be:ab:bd:ec:70:40": {...}}}
 ```
 
-Два вызова на интерфейс дают готовую связку `MAC → {ssid, iface}`;
-`iw station dump` не нужен. Отвергнуты: `iwinfo` (даёт только SSID, за
-клиентами всё равно идти в другое место, и это разбор текста вместо JSON) и
-UCI `/etc/config/wireless` (секция называется `wireless.vpn_2g`, а интерфейс —
-`phy0-ap1`; связь возникает при старте hostapd и в файле её нет, плюс UCI
-показывает желаемое, а не поднятое).
+Two calls per interface give a ready `MAC → {ssid, iface}` link;
+`iw station dump` is not needed. Rejected: `iwinfo` (gives only the SSID, clients
+still have to be fetched elsewhere, and it is text parsing instead of JSON) and
+UCI `/etc/config/wireless` (the section is called `wireless.vpn_2g`, and the interface is
+`phy0-ap1`; the link appears when hostapd starts and is not in the file, plus UCI
+shows what is desired, not what is up).
 
-**Через `ubus call`, а не через сокет напрямую.** Бинарный ubus-протокол
-потребовал бы своей реализации или новой зависимости ради двух вызовов раз в
-минуту. `ubus call` отдаёт JSON — разбирается штатным `encoding/json`. Демон
-уже умеет `exec` тем же паттерном: валидация конфига идёт через
-`exec.CommandContext` с таймаутом ([lxd/apply.go:44-73](../../../lxd/apply.go)).
-Если однажды упрёмся в производительность или отсутствие бинаря — замена
-источника локальна, формат ответа не изменится.
+**Through `ubus call`, not through the socket directly.** The binary ubus protocol
+would need its own implementation or a new dependency for two calls once a
+minute. `ubus call` returns JSON — parsed by the standard `encoding/json`. The daemon
+already can `exec` with the same pattern: config validation goes through
+`exec.CommandContext` with a timeout ([lxd/apply.go:44-73](../../../lxd/apply.go)).
+If we ever hit a performance problem or a missing binary, replacing the
+source is local, the response format will not change.
 
-Дисциплина вызова — по образцу `execSelfCheck`: `exec.CommandContext` с
-таймаутом (2 с на вызов), отсутствие бинаря через `exec.LookPath` (нет `ubus` —
-провайдер возвращает `false`, не ошибку), разбор ошибки `CombinedOutput` +
+The call discipline follows `execSelfCheck`: `exec.CommandContext` with a
+timeout (2 s per call), a missing binary through `exec.LookPath` (no `ubus` —
+the provider returns `false`, not an error), error parsing of `CombinedOutput` +
 `strings.TrimSpace`.
 
-### Метки оператора
+### Operator labels
 
-Файл `<state_dir>/client-labels.json`:
+The file `<state_dir>/client-labels.json`:
 
 ```json
-{"192.168.20.77": "Телевизор", "be:ab:bd:ec:70:40": "Рабочий ноут"}
+{"192.168.20.77": "TV", "be:ab:bd:ec:70:40": "Work laptop"}
 ```
 
-Ключ — IP **или** MAC. MAC устойчивее: устройство переедет на другой адрес и
-метка переедет с ним; при совпадении обоих выигрывает MAC.
+The key is an IP **or** a MAC. A MAC is more stable: the device moves to another address and
+the label moves with it; when both match, the MAC wins.
 
-⚠️ **Оговорка про MAC-рандомизацию.** iOS и Android по умолчанию подставляют
-приватный MAC на каждую сеть и меняют его при перезабытии/перепривязке — на
-стенде владельца все клиенты именно такие (`be:ab:…`, `6a:b8:…`, `ae:c4:…`).
-Метка по MAC для таких устройств отвяжется ровно тогда, когда оператор этого
-не ждёт. Для них надёжнее метка по IP при фиксированной DHCP-резервации.
+⚠️ **A caveat about MAC randomization.** iOS and Android by default use a
+private MAC per network and change it on forget/re-join — on the owner's
+stand all clients are exactly like that (`be:ab:…`, `6a:b8:…`, `ae:c4:…`).
+A label by MAC for such devices detaches exactly when the operator does not
+expect it. For them a label by IP with a fixed DHCP reservation is more reliable.
 
 ```
-PUT    /admin/clients-info/labels/{key}   тело = {"name": "..."}
+PUT    /admin/clients-info/labels/{key}   body = {"name": "..."}
 DELETE /admin/clients-info/labels/{key}
 ```
 
-Запись атомарна (tmp + fsync + rename, как `resourceStore.writeAtomic`).
-Ключ обязан парситься как IP или MAC, иначе 400 — в путь файла он не попадает
-никогда, но мусорные ключи засоряют карту.
+The write is atomic (tmp + fsync + rename, like `resourceStore.writeAtomic`).
+The key must parse as an IP or a MAC, otherwise 400 — it never gets into the file path,
+but garbage keys clutter the map.
 
-### Пути лизов и кеш
+### Lease paths and cache
 
-Дефолт — тот же список, что у апстрима (`defaultLeaseFiles`,
+The default is the same list as upstream's (`defaultLeaseFiles`,
 [route/neighbor_resolver_linux.go:23](../../../route/neighbor_resolver_linux.go)):
-`/tmp/dhcp.leases` (OpenWrt, первым), `/var/lib/dhcp/dhcpd.leases`,
+`/tmp/dhcp.leases` (OpenWrt, first), `/var/lib/dhcp/dhcpd.leases`,
 `/var/lib/dhcpd/dhcpd.leases`, `/var/lib/kea/kea-leases4.csv`,
-`/var/lib/kea/kea-leases6.csv`. Берутся существующие и непустые. Формат
-определяется по имени файла внутри `parseLeaseFile`; неизвестный суффикс —
+`/var/lib/kea/kea-leases6.csv`. Existing non-empty ones are taken. The format
+is determined by the file name inside `parseLeaseFile`; an unknown suffix is
 dnsmasq/odhcpd.
 
-Переопределение — в `daemon.json`, рядом с `log_max_size_mb` (единственный
-источник настроек демона, флагов у команды нет по построению):
+The override is in `daemon.json`, next to `log_max_size_mb` (the only
+source of daemon settings, the command has no flags by construction):
 
 ```json
 {"dhcp_lease_files": ["/etc/custom/leases"]}
 ```
 
-**Кеш 60 секунд.** Лизы читаются с диска, ubus запускает процесс — обе операции
-дешёвые, но не бесплатные, а клиент может опрашивать часто. Тот же приём, что
-у `/admin/memory` в SPEC 065, только TTL длиннее: данные меняются раз в часы.
-`fswatch` не заводим — карта строится по запросу, а не держится постоянно.
+**A 60-second cache.** Leases are read from disk, ubus starts a process — both operations
+are cheap but not free, and a client may poll often. The same technique as
+`/admin/memory` in SPEC 065, only the TTL is longer: the data changes once in hours.
+We do not add `fswatch` — the map is built on request, not kept permanently.
 
 ## Out of scope
 
-- **Правки ядра** — вывод `SourceMACAddress`/`SourceHostname` в proto,
-  сохранение ifindex в neighbor-резолвере, `IP_PKTINFO` на listener'е. Решение
-  владельца: всё на уровне внешней обвязки.
-- **neighbor-резолвер ядра** как источник — потребовал бы правок
-  `route/neighbor_resolver_*`. Его практическая польза (MAC для статических IP)
-  закрыта ARP-провайдером, читающим ту же таблицу из `/proc/net/arp` снаружи.
-- **Вендор по OUI** — таблица весит мегабайты и требует обновления; MAC
-  отдаётся сырым, резолв вендора остаётся клиенту.
-- **mDNS / reverse DNS** — второй сетевой опрос со своими таймаутами ради
-  случая, который на роутере закрыт лизами.
-- **Сигнал/RSSI из `get_clients`** — живёт секундами, а карта кешируется на
-  минуту: цифра будет несвежей и вводящей в заблуждение. Для «кто откуда
-  пришёл» не нужен.
-- **Накопительный учёт трафика по клиенту** — отдельная задача: нужны
-  счётчики, переживающие закрытие соединений, и решение о хранении/обнулении.
-  Здесь только идентификация.
-- **Windows** — стаб (`ssid`/`iface` пусты). lxd на Windows и так заглушка:
-  служба не реализована, ротация лога тоже.
+- **Core edits** — exposing `SourceMACAddress`/`SourceHostname` in proto,
+  keeping the ifindex in the neighbor resolver, `IP_PKTINFO` on the listener. The owner's
+  decision: everything at the level of external wiring.
+- **The core's neighbor resolver** as a source — it would require edits to
+  `route/neighbor_resolver_*`. Its practical use (a MAC for static IPs)
+  is covered by the ARP provider, which reads the same table from `/proc/net/arp` from outside.
+- **Vendor by OUI** — the table weighs megabytes and needs updating; the MAC
+  is given raw, vendor resolution is left to the client.
+- **mDNS / reverse DNS** — a second network poll with its own timeouts for a
+  case that on a router is covered by leases.
+- **Signal/RSSI from `get_clients`** — lives seconds, while the map is cached for a
+  minute: the number would be stale and misleading. Not needed for "who
+  came from where".
+- **Cumulative traffic accounting per client** — a separate task: it needs
+  counters that survive connection closing, and a decision on storing/resetting.
+  Here only identification.
+- **Windows** — a stub (`ssid`/`iface` empty). lxd on Windows is a stub anyway:
+  the service is not implemented, nor is log rotation.
 
 ## Acceptance
 
-- [x] `GET /admin/clients-info` на OpenWrt с непустым `/tmp/dhcp.leases`
-  возвращает записи с `name`, `mac`, `source: "lease"`; имена совпадают с
+- [x] `GET /admin/clients-info` on OpenWrt with a non-empty `/tmp/dhcp.leases`
+  returns entries with `name`, `mac`, `source: "lease"`; the names match
   `cat /tmp/dhcp.leases`.
-- [x] Wi-Fi-клиент получает `ssid` и `iface: "phy0-ap1"`; SSID совпадает с
-  `ubus call hostapd.<iface> get_status`. Приоритет соблюдён: `iface` от ubus
-  перезаписал мост, который дал ARP.
-- [x] ARP-провайдер: клиент, активно ходящий в сеть, получает `mac` и `iface`;
-  значения совпадают со строкой из `cat /proc/net/arp`. Записи с `Flags 0x0`
-  (неполные, MAC `00:00:00:00:00:00`) в карту не попадают.
-- [x] Клиента нет в лизах (статический IP) → `name` пуст, но `mac`/`iface` из
-  ARP заполнены; ручная метка по этому MAC даёт ему имя.
-- [x] Bridge-провайдер: проводной клиент получает `port` (`lan2`), совпадающий
-  с `bridge fdb show`; записи `permanent`/`self` (адреса самого моста)
-  отфильтрованы. **Полевая проверка невозможна на стенде владельца — проводных
-  клиентов нет; закрывается юнит-тестом на подставном выводе.**
-- [x] Проводной клиент: `ssid` пуст, остальные поля заполнены — пустое поле не
-  ломает ответ и не мешает другим источникам. **Там же: без полевой проверки.**
-- [x] Нет `ubus`/`bridge` в системе (`LookPath` не нашёл) → ручка отвечает 200
-  с тем, что дали остальные источники; отсутствующий не значится в `sources`;
-  в лог не сыплется ошибка.
-- [x] Нет файлов лизов → пустой `clients`, пустой `sources`, статус **200**
-  (не 404, не 500) — демон может стоять и не на роутере.
-- [x] Ручная метка перекрывает имя из лиза; метка по MAC переживает смену IP
-  устройством; при совпадении IP- и MAC-метки выигрывает MAC.
-- [x] `PUT`/`DELETE` меток пишут атомарно; мусорный ключ (не IP и не MAC) →
-  400, файл не тронут.
-- [x] Повторный запрос внутри 60 с не перечитывает файлы и не запускает `ubus`
-  (кеш) — проверяется через тестовый seam, а не по времени.
-- [x] Истёкшие лизы в карту не попадают (тест на подставном файле с прошедшим
-  `expiry` — отрабатывает апстримный парсер).
-- [x] Маршруты за mTLS-пином (без сертификата → 401) и **не** на операторском
-  loopback-only пути — как вся плоскость наблюдаемости.
-- [x] Ядро не поднято (`idle`/`fatal`) → ручка продолжает отвечать: она не
-  зависит от инстанса вовсе.
-- [x] Сборка без тега `with_lxd` и на не-Linux (стабы `enrichARP`,
-  `enrichBridge`, `enrichWireless`) не ломается; `gofmt` чист; юниты зелёные.
-- [x] Полевая проверка на живом OpenWrt-роутере с реальными Wi-Fi-клиентами.
+- [x] A Wi-Fi client gets `ssid` and `iface: "phy0-ap1"`; the SSID matches
+  `ubus call hostapd.<iface> get_status`. Priority is respected: `iface` from ubus
+  overwrote the bridge given by ARP.
+- [x] ARP provider: a client actively using the network gets `mac` and `iface`;
+  the values match the line from `cat /proc/net/arp`. Entries with `Flags 0x0`
+  (incomplete, MAC `00:00:00:00:00:00`) do not get into the map.
+- [x] A client missing from the leases (static IP) → `name` is empty, but `mac`/`iface` from
+  ARP are filled; a manual label by this MAC gives it a name.
+- [x] Bridge provider: a wired client gets `port` (`lan2`) matching
+  `bridge fdb show`; `permanent`/`self` entries (addresses of the bridge itself)
+  are filtered out. **A field check is impossible on the owner's stand — there are no wired
+  clients; covered by a unit test on fake output.**
+- [x] A wired client: `ssid` is empty, the other fields are filled — an empty field does not
+  break the response and does not hinder other sources. **Same: no field check.**
+- [x] No `ubus`/`bridge` in the system (`LookPath` found nothing) → the knob answers 200
+  with what the other sources gave; the missing one is not listed in `sources`;
+  no error spam in the log.
+- [x] No lease files → empty `clients`, empty `sources`, status **200**
+  (not 404, not 500) — the daemon may run not on a router.
+- [x] A manual label overrides the name from the lease; a label by MAC survives a change of the
+  device's IP; when an IP label and a MAC label match, the MAC wins.
+- [x] `PUT`/`DELETE` of labels write atomically; a garbage key (neither IP nor MAC) →
+  400, the file is untouched.
+- [x] A repeated request within 60 s does not re-read files and does not start `ubus`
+  (cache) — checked through a test seam, not by time.
+- [x] Expired leases do not get into the map (a test on a fake file with a past
+  `expiry` — the upstream parser does the work).
+- [x] The routes are behind the mTLS pin (without a certificate → 401) and **not** on the operator's
+  loopback-only path — like the whole observability plane.
+- [x] The core is not up (`idle`/`fatal`) → the knob keeps answering: it does not
+  depend on the instance at all.
+- [x] The build without the `with_lxd` tag and on non-Linux (stubs `enrichARP`,
+  `enrichBridge`, `enrichWireless`) does not break; `gofmt` clean; unit tests green.
+- [x] A field check on a live OpenWrt router with real Wi-Fi clients.

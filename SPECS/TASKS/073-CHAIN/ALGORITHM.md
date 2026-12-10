@@ -1,420 +1,422 @@
-# ALGORITHM: 073 — цепочка как перезапись `detour`, общий `lx.detour`
+# ALGORITHM: 073 — a chain as a `detour` rewrite, the common `lx.detour`
 
-**Фича:** [015-CHAIN](../../FEATURES/015-CHAIN/FEATURE.md) · контракт — [SPEC.md](SPEC.md) · составлен в задаче [165](HISTORY.md#task-165)
+> 🌐 Русская версия: **[ALGORITHM.ru.md](ALGORITHM.ru.md)**.
 
-Источник истины для задачи. Код пишется по правилам ниже, у каждого правила есть тест
-с его номером в имени. Находка стенда или ревью сначала правит этот документ.
+**Feature:** [015-CHAIN](../../FEATURES/015-CHAIN/FEATURE.md) · the contract is [SPEC.md](SPEC.md) · written in task [165](HISTORY.md#task-165)
 
-## 1. Модель
+The source of truth for the task. The code is written by the rules below, every rule has a test
+with its number in the name. A finding of a stand or a review first edits this document.
 
-Ядро видит:
+## 1. Model
 
-- конфиг: исходящие, endpoint'ы, группы, цепочки, блок `lx`;
-- во время работы: что выбрала каждая группа сейчас, какие позиции цепочек выключены,
-  чем оказалось соединение после дозвона через `detour` — настоящим сокетом ядра или
-  потоком внутри туннеля.
+The core sees:
 
-Ядро не видит:
+- the config: outbounds, endpoints, groups, chains, the `lx` block;
+- at run time: what each group has chosen now, which chain positions are switched off,
+  what the connection turned out to be after dialing through `detour` — a real core socket or
+  a stream inside a tunnel.
 
-- есть ли DPI между нижним хопом и сервером узла;
-- сколько сессий на одну учётку допускает сервер.
+The core does not see:
 
-## 2. Аксиомы
+- whether there is DPI between the lower hop and the node's server;
+- how many sessions per account the server allows.
 
-- **А1.** У WireGuard-ключа на сервере одна сессия. Два экземпляра узла с одним ключом
-  на двух путях мешают друг другу. Для других stateful-протоколов это может быть так же.
-- **А2.** `detour` узла резолвится один раз и не меняется до перезагрузки конфига
-  (dialer запоминает цель; WG резолвит при старте).
-- **А3.** Порядок запуска исходящих строится только по общему списку исходящих.
-  Тег, которого там нет, — «зависимость не найдена».
-- **А4.** Группа проверяет своих членов теми экземплярами, что лежат в общем списке.
+## 2. Axioms
 
-## 3. Определения
+- **А1.** A WireGuard key has one session on the server. Two instances of a node with the same key
+  on two paths interfere with each other. For other stateful protocols it may be the same.
+- **А2.** A node's `detour` is resolved once and does not change until the config is reloaded
+  (the dialer remembers the target; WG resolves at start).
+- **А3.** The start order of outbounds is built only from the common list of outbounds.
+  A tag that is not there is "dependency not found".
+- **А4.** A group probes its members with the instances that lie in the common list.
 
-- **Позиция** цепочки `i` — элемент `outbounds[i]`: узел, endpoint или группа.
-- **Достижимые узлы позиции** — сама позиция, если это узел, или все листья группы
-  любой вложенности, кроме `direct` и `block`.
-- **Перехват** — запись «узел N получает `detour` = хоп `<C>#<i−1>`, по позиции `i`
-  цепочки `C`».
-- **Хоп** `<C>#<i>` — внутренний исходящий типа `chain-hop` с полями `chain`, `position`,
-  `outbound` (тег позиции `i`) и, для `i ≥ 1`, `below` (хоп `<C>#<i−1>`).
+## 3. Definitions
 
-## 4. Правила
+- **Position** `i` of a chain — the element `outbounds[i]`: a node, an endpoint or a group.
+- **Reachable nodes of a position** — the position itself if it is a node, or all leaves of a group
+  of any nesting, except `direct` and `block`.
+- **Interception** — the entry "node N gets `detour` = hop `<C>#<i−1>`, by position `i`
+  of chain `C`".
+- **Hop** `<C>#<i>` — an internal outbound of type `chain-hop` with the fields `chain`, `position`,
+  `outbound` (the tag of position `i`) and, for `i ≥ 1`, `below` (hop `<C>#<i−1>`).
 
-### 4.1 Перезапись при загрузке
+## 4. Rules
 
-Выполняется в lx-предобработке опций до создания узлов, раньше выравнивания MTU и
-сборки `sniff_guard`.
+### 4.1 Rewrite at load
 
-- **П1. Хопы.** Для каждой цепочки `C` с позициями `0..n−1` в общий список исходящих
-  добавляются хопы `<C>#0 … <C>#n−1`. Тег хопа, занятый пользователем, — ошибка.
-- **П2. Перехват.** Для каждой позиции `i ≥ 1` каждый достижимый узел получает
-  `detour = <C>#<i−1>`. Прежний `detour` узла (включая отсутствие) перекрывается и
-  пишется в `changes` с `by = {type: chain, chain: C, position: i}`.
-- **П3. Позиция 0** не перехватывается: её узлы идут своими путями.
-- **П4. Группы не перехватываются.** Меняются только листья; группа остаётся одной и
-  проверяет те же экземпляры, что несут трафик.
-- **П5. `rewrite`.** Для перехваченного узла применяется `rewrite` цепочки по его типу.
-  Каждое изменённое поле — запись `changes` с `by = {type: chain_rewrite, chain,
-  position, node_type}`. Поле записи — путь через точку до листа (`tls.server_name`);
-  удалённое патчем `null` поле — запись без `to`.
-- **П6. Вход цепочки.** Исходящий `C` дозванивается через хоп `<C>#<n−1>`.
-- **П7. Удалённые ключи цепочки.** `idle_timeout`, `strip_evasion`, `strip` в конфиге
-  цепочки — ошибка при старте с текстом, что их заменило (как у удалённых
-  `awg_masquerade` и `quic_sniff_decoy`).
+Executed in the lx preprocessing of options before nodes are created, before MTU alignment and
+before the `sniff_guard` assembly.
 
-### 4.2 Конфликты (ошибки при старте)
+- **П1. Hops.** For each chain `C` with positions `0..n−1`, hops `<C>#0 … <C>#n−1` are added
+  to the common list of outbounds. A hop tag taken by the user is an error.
+- **П2. Interception.** For each position `i ≥ 1`, each reachable node gets
+  `detour = <C>#<i−1>`. The node's previous `detour` (including its absence) is overridden and
+  written to `changes` with `by = {type: chain, chain: C, position: i}`.
+- **П3. Position 0** is not intercepted: its nodes go by their own paths.
+- **П4. Groups are not intercepted.** Only leaves change; the group stays one and
+  probes the same instances that carry traffic.
+- **П5. `rewrite`.** For an intercepted node the chain's `rewrite` by its type is applied.
+  Each changed field is a `changes` entry with `by = {type: chain_rewrite, chain,
+  position, node_type}`. The entry's field is a dotted path to the leaf (`tls.server_name`);
+  a field removed by a `null` patch is an entry without `to`.
+- **П6. The chain's entry.** The outbound `C` dials through hop `<C>#<n−1>`.
+- **П7. Removed chain keys.** `idle_timeout`, `strip_evasion`, `strip` in a chain's config
+  are an error at start with a text saying what replaced them (like the removed
+  `awg_masquerade` and `quic_sniff_decoy`).
 
-- **К1. Колец нет; ядро ловит только конфликт перезаписи.** Решение владельца 2026-11-26,
-  заменяет прежние К1, К2, К6 и их варианты.
-  - **Кольцо** — узел или группа, которые после перезаписи замыкают `detour` на себя:
-    `[A, Dir{A, X}]`, `[Dir{A}, A]`, `[Dir1{A, X}, B, Dir2{A, Y}]`, `[A, N]` с
-    собственным `detour: N` у `A`. Своего анализа колец ядро не делает: это обычный цикл
-    `detour`, и его ловит апстримная проверка порядка запуска (`circular outbound
-    dependency`, `adapter/outbound/manager.go`, топосорт по `Dependencies()` — `detour` и
-    все члены групп любой вложенности). В ошибке — теги узлов и хопов `<цепочка>#<i>`.
-    Перезапись кольцо не маскирует: узел, достижимый на позиции 0, на позиции выше
-    перехватывается как любой другой.
-  - **Конфликт перезаписи** — то, чего апстрим не увидит, потому что одному узлу или группе
-    нужны два разных пути: узел или группа достижимы в двух цепочках, если хотя бы одно
-    место — позиция ≥ 1 (вход одной цепочки и позиция другой тоже), или на двух позициях
-    ≥ 1 одной цепочки. Общий вход двух цепочек (`[A, B]` и `[A, C]`, Направление на входе
-    двух цепочек) — не конфликт: позиция 0 не перехватывается, у узла один свой путь и нет
-    управляющего. *Решение владельца 2026-11-26 («у узла один управляющий»; общий вход
-    двух цепочек — не конфликт).*
-    тег, поставленный в `outbounds` цепочки дважды (`[A, B, A]`, `[Dir, A, Dir]`).
-    Достижимость — по всем членам групп любой вложенности, выбор групп не учитывается;
-    `direct` и `block` путей не имеют и не считаются. Ошибка короткая и техническая: какой
-    тег и каким двум местам (цепочка, позиция) он нужен.
-  - Понятные пользователю объяснения и сборка цепочек без колец и конфликтов — задача
-    клиентов.
-- **К3.** Тип `chain-hop` во входном конфиге.
-- **К4.** Цикл: группа на позиции содержит саму цепочку или цепочку, которая её
-  перехватывает. Вложенная цепочка допустима только на позиции 0.
-- **К5.** Узел на позиции ≥ 1 не может работать через `detour` (решение владельца
-  2026-11-26: ошибка загрузки, ключи молча не снимаются, как делали звенья):
-  - тип без полей дозвона;
-  - фиксированный локальный порт: WireGuard/AWG `listen_port` (апстрим тоже отвергает его
-    с `detour`, ошибка перезаписи раньше и называет цепочку), Tailscale `listen_port` и
-    `relay_server_port`, OpenConnect `dtls_local_port`. У MASQUE, hysteria, hysteria2,
-    tuic, TrustTunnel и OpenVPN-клиента локального порта в конфиге нет;
-  Ошибка называет цепочку, позицию, узел и поля.
-- **К5а.** `rewrite` цепочки не проверяется на поля соединения: что под `detour` не
-  действует, показывает Д1 для любого узла.
+### 4.2 Conflicts (errors at start)
 
-### 4.3 Хоп во время работы
+- **К1. No rings; the core catches only a rewrite conflict.** The owner's decision 2026-11-26,
+  replaces the former К1, К2, К6 and their variants.
+  - **A ring** — a node or group that after the rewrite closes `detour` on itself:
+    `[A, Dir{A, X}]`, `[Dir{A}, A]`, `[Dir1{A, X}, B, Dir2{A, Y}]`, `[A, N]` with
+    `A`'s own `detour: N`. The core does no ring analysis of its own: it is an ordinary `detour`
+    cycle, and the upstream start-order check catches it (`circular outbound
+    dependency`, `adapter/outbound/manager.go`, a toposort by `Dependencies()` — `detour` and
+    all members of groups of any nesting). The error has the tags of nodes and hops `<chain>#<i>`.
+    The rewrite does not mask a ring: a node reachable at position 0 is intercepted at a higher
+    position like any other.
+  - **A rewrite conflict** — what upstream will not see, because one node or group
+    needs two different paths: a node or group is reachable in two chains if at least one
+    place is a position ≥ 1 (the entry of one chain and a position of another too), or at two positions
+    ≥ 1 of one chain. A common entry of two chains (`[A, B]` and `[A, C]`, Direction at the entry
+    of two chains) is not a conflict: position 0 is not intercepted, the node has one path of its own and no
+    controller. *The owner's decision 2026-11-26 ("a node has one controller"; a common entry of two
+    chains is not a conflict).*
+    a tag put in a chain's `outbounds` twice (`[A, B, A]`, `[Dir, A, Dir]`).
+    Reachability is by all members of groups of any nesting, the groups' choice is not taken into account;
+    `direct` and `block` have no paths and are not counted. The error is short and technical: which
+    tag and to which two places (chain, position) it is needed.
+  - User-readable explanations and assembling chains without rings and conflicts are the
+    clients' task.
+- **К3.** The `chain-hop` type in the input config.
+- **К4.** A cycle: a group on a position contains the chain itself or a chain that
+  intercepts it. A nested chain is allowed only on position 0.
+- **К5.** A node on a position ≥ 1 cannot work through `detour` (the owner's decision
+  2026-11-26: a load error, keys are not silently removed, as links did):
+  - a type without dial fields;
+  - a fixed local port: WireGuard/AWG `listen_port` (upstream also rejects it
+    with `detour`, the rewrite error is earlier and names the chain), Tailscale `listen_port` and
+    `relay_server_port`, OpenConnect `dtls_local_port`. MASQUE, hysteria, hysteria2,
+    tuic, TrustTunnel and the OpenVPN client have no local port in the config;
+  The error names the chain, the position, the node and the fields.
+- **К5а.** The chain's `rewrite` is not checked for connection fields: what has no effect under
+  `detour` is shown by Д1 for any node.
 
-- **Х1.** Хоп `i`, позиция включена, на позиции узел — дозвон через этот узел.
-- **Х2.** Хоп `i`, позиция включена, на позиции группа — дозвон через группу; группа
-  выбирает по своей логике, выбранный член идёт своим `detour` (= хоп `i−1`).
-- **Х3.** Выбран `direct` (позиция — `direct` или группа выбрала `direct`), `i ≥ 1` —
-  дозвон через хоп `i−1`.
-- **Х4.** Позиция `i ≥ 1` выключена — дозвон через хоп `i−1`.
-- **Х5.** Позиция 0 выключена — дозвон в сеть напрямую, обычным dialer'ом ядра.
-- **Х6.** `block` — отказ.
-- **Х7.** Группа, дозваниваясь через выбранного члена, отмечает носителя соединения,
-  как сейчас; удаление подмены узла эту отметку не трогает. Хоп носителем не бывает:
-  отметка пропускает `chain-hop`, хоп с узлом на позиции отмечает этот узел.
-- **Х8. Как хоп выполняет Х3 для группы.** Выбор группы делается на каждом соединении
-  (round_robin, sticky, ретрай failover), поэтому проверка выбора в хопе до дозвона
-  неверна. Хоп позиции `i ≥ 1` кладёт в контекст дозвона «`direct` = хоп `i−1`», точки
-  выбора в группах, где сегодня стоит отметка носителя, подменяют выбранный `direct`
-  этим хопом. Хоп 0 метку стирает, хоп выше перезаписывает своей. Других подмен нет:
-  выбранный узел идёт сам, своим `detour`. `direct` внутри цепочки значит «на этом
-  уровне без дополнительного прыжка», а не «мимо цепочки». Решение владельца 2026-11-26.
+### 4.3 A hop at run time
+
+- **Х1.** Hop `i`, the position is switched on, the position is a node — a dial through this node.
+- **Х2.** Hop `i`, the position is switched on, the position is a group — a dial through the group; the group
+  chooses by its own logic, the chosen member goes by its own `detour` (= hop `i−1`).
+- **Х3.** `direct` is chosen (the position is `direct` or the group chose `direct`), `i ≥ 1` —
+  a dial through hop `i−1`.
+- **Х4.** Position `i ≥ 1` is switched off — a dial through hop `i−1`.
+- **Х5.** Position 0 is switched off — a dial into the network directly, by the core's ordinary dialer.
+- **Х6.** `block` — a refusal.
+- **Х7.** A group, dialing through the chosen member, marks the connection's carrier,
+  as now; removing the node substitution does not touch this mark. A hop is never a carrier:
+  the mark skips `chain-hop`, a hop with a node on the position marks this node.
+- **Х8. How a hop performs Х3 for a group.** A group's choice is made on every connection
+  (round_robin, sticky, a failover retry), so checking the choice in the hop before the dial
+  is wrong. The hop of position `i ≥ 1` puts "`direct` = hop `i−1`" into the dial context, the
+  choice points in groups where the carrier mark stands today replace the chosen `direct`
+  with this hop. Hop 0 erases the mark, a higher hop overwrites it with its own. There are no other substitutions:
+  the chosen node goes by itself, by its own `detour`. `direct` inside a chain means "at this
+  level without an extra jump", not "bypassing the chain". The owner's decision 2026-11-26.
 
 ### 4.4 `lx.detour.strip`
 
-Фильтр не даёт узлу применить свой механизм, когда под соединением нет настоящего сокета
-ядра. В каталоге четыре фильтра, у каждого измеримая цена в туннеле и нет пользы на
-участке от релея до сервера:
+A filter does not let a node apply its mechanism when there is no real core socket under the
+connection. The catalogue has four filters, each has a measurable price in the tunnel and no use
+on the stretch from the relay to the server:
 
-- `tls.fragment` — разрез ClientHello на пакеты. Без сокета ядра не может дождаться
-  подтверждения кусков и спит `fragment_fallback_delay` (500 мс по умолчанию) между
-  ними: 0,5–1,5 с на рукопожатие;
-- `tls.spoof` — поддельный ClientHello сырым TCP-пакетом. Через ws, grpc, xhttp,
-  httpupgrade, mux, QUIC, WireGuard роняет каждое рукопожатие; через vless/trojan поверх
-  TLS вбрасывает обманку в поток релея;
-- `tls.kernel` — kTLS (`kernel_tx`, `kernel_rx`). Роняет каждое рукопожатие;
-- `tls.engine` — движок `apple` (системный TLS macOS/iOS). Требует сокет и роняет
-  каждое рукопожатие.
+- `tls.fragment` — a ClientHello split into packets. Without a core socket it cannot wait for
+  the acknowledgement of the pieces and sleeps `fragment_fallback_delay` (500 ms by default) between
+  them: 0.5–1.5 s per handshake;
+- `tls.spoof` — a fake ClientHello by a raw TCP packet. Through ws, grpc, xhttp,
+  httpupgrade, mux, QUIC, WireGuard it fails every handshake; through vless/trojan over
+  TLS it throws a decoy into the relay's stream;
+- `tls.kernel` — kTLS (`kernel_tx`, `kernel_rx`). Fails every handshake;
+- `tls.engine` — the `apple` engine (the system TLS of macOS/iOS). Needs a socket and fails
+  every handshake.
 
-uTLS, padding мультиплексора и padding XHTTP в каталог не входят: за туннелем их видят
-релей и сеть от релея до сервера, а цены, которую снятие убирало бы, у них нет.
+uTLS, the multiplexer padding and the XHTTP padding are not in the catalogue: behind the tunnel they are seen by the
+relay and the network from the relay to the server, and they have no price that removal would take away.
 
-- **С1.** Узел без `detour` или из `except_outbounds` — фильтры не применяются.
-- **С2.** Решение принимается на каждом рукопожатии. Соединение от `detour` — настоящий
-  сокет ядра (проверка та же, что у SPEC 150/151/153, включая группу с выбранным
-  `direct`) — механизмы узла работают как в конфиге. Поток внутри туннеля — включённые
-  фильтры действуют:
-  - `tls.fragment` — разрез из конфига узла не делается (`fragment`,
-    `fragment_fallback_delay`); `record_fragment` не трогается;
-  - `tls.spoof` — ни обёртки, ни сырого пакета;
-  - `tls.kernel` — kTLS не включается, TLS остаётся в пространстве пользователя;
-  - `tls.engine` — `apple` заменяется на `go` для этого рукопожатия; отпечаток меняется
-    на отпечаток Go.
-- **С3. Решение `sniff_guard` сильнее фильтра.** Если `sniff_guard` сам формирует это
-  рукопожатие (подозревает сниффящий релей на пути), применяется его форма. Фильтр
-  снимает только разрез, который пришёл из конфига узла, и не отменяет защиту, которую
-  добавил guard. Разрез, снятый фильтром на этом рукопожатии, для guard'а — не выбор
-  узла: если узел не задал `record_fragment` явно, guard вправе формировать ClientHello
-  сам. Иначе снятие оставило бы ClientHello голым на сниффящем релее.
-- **С4.** Опции узла не меняются, в `changes` фильтры не попадают. Снятое видно в
-  наблюдаемости соединения и одной строкой в логе: узел, фильтр, причина.
-- **С5.** Выключенный фильтр или `"detour": false` — поведение апстрима: механизм
-  пробуется на соединении без сокета ядра и, кроме разреза, падает.
+- **С1.** A node without `detour` or from `except_outbounds` — filters do not apply.
+- **С2.** The decision is made at every handshake. A connection from `detour` is a real
+  core socket (the check is the same as in SPEC 150/151/153, including a group with `direct`
+  chosen) — the node's mechanisms work as in the config. A stream inside a tunnel — the enabled
+  filters act:
+  - `tls.fragment` — the split from the node's config is not done (`fragment`,
+    `fragment_fallback_delay`); `record_fragment` is not touched;
+  - `tls.spoof` — neither a wrapper nor a raw packet;
+  - `tls.kernel` — kTLS is not enabled, TLS stays in user space;
+  - `tls.engine` — `apple` is replaced by `go` for this handshake; the fingerprint changes
+    to the Go fingerprint.
+- **С3. The `sniff_guard` decision is stronger than a filter.** If `sniff_guard` itself shapes this
+  handshake (suspects a sniffing relay on the path), its shape is applied. A filter
+  removes only the split that came from the node's config and does not cancel the protection that
+  the guard added. A split removed by a filter at this handshake is, for the guard, not the node's
+  choice: if the node did not set `record_fragment` explicitly, the guard may shape the ClientHello
+  itself. Otherwise the removal would leave the ClientHello bare on a sniffing relay.
+- **С4.** The node's options do not change, filters do not get into `changes`. What was removed is visible in the
+  connection's observability and in one line in the log: the node, the filter, the reason.
+- **С5.** A switched-off filter or `"detour": false` — the upstream behaviour: the mechanism
+  is tried on a connection without a core socket and, except the split, fails.
 
-### 4.4б Что `detour` не применяет
+### 4.4б What `detour` does not apply
 
-Апстрим при заданном `detour` строит dialer хопа и не строит dialer узла
-(`common/dialer/dialer.go`, `NewWithOptions`: при `Detour != ""` — `NewDetour`, без
-`NewDefault`). Поля сокета читает только `NewDefault` (`common/dialer/default.go`), поэтому под
-`detour` они молча не действуют. `lx.detour` это поведение не меняет, а делает видимым.
+With `detour` set, upstream builds the hop's dialer and does not build the node's dialer
+(`common/dialer/dialer.go`, `NewWithOptions`: with `Detour != ""` — `NewDetour`, without
+`NewDefault`). The socket fields are read only by `NewDefault` (`common/dialer/default.go`), so under
+`detour` they silently have no effect. `lx.detour` does not change this behaviour, it makes it visible.
 
-- **Д1.** У любого узла с `detour` (своим или от цепочки) поля `bind_interface`,
+- **Д1.** On any node with `detour` (its own or from a chain) the fields `bind_interface`,
   `inet4_bind_address`, `inet6_bind_address`, `bind_address_no_port`, `protect_path`,
   `routing_mark`, `reuse_addr`, `netns`, `connect_timeout`, `tcp_fast_open`,
   `tcp_multi_path`, `disable_tcp_keep_alive`, `tcp_keep_alive`, `tcp_keep_alive_interval`,
   `udp_fragment`, `network_strategy`, `network_type`, `fallback_network_type`,
-  `fallback_delay` убираются из представления итогового конфига (`effective` в
-  `GetEffectiveConfig` / `GetOutboundConfig`); опции, которые уходят в апстримный код, не
-  меняются, поведение целиком за апстримом. Каждое поле — запись `changes`
-  `{field, from, by: {type: lx.detour, reason}}` без `to`. `fallback_delay` формально уходит в
-  резолвер, но с `detour` параллельного дозвона нет и значение не используется.
-- **Д2.** Применяются под `detour` и не трогаются: `domain_resolver`, устаревший
-  `domain_strategy` (через тот же резолвер).
-- **Д3.** Где апстрим не молчит, поле остаётся как есть: anytls `tcp_fast_open` (ошибка
-  загрузки всегда, `protocol/anytls/outbound.go`), openconnect `disable_tcp_keep_alive`,
-  `tcp_keep_alive`, `tcp_keep_alive_interval` (протокол применяет их сам,
+  `fallback_delay` are removed from the representation of the final config (`effective` in
+  `GetEffectiveConfig` / `GetOutboundConfig`); the options that go into upstream code do not
+  change, the behaviour is wholly upstream's. Each field is a `changes` entry
+  `{field, from, by: {type: lx.detour, reason}}` without `to`. `fallback_delay` formally goes to
+  the resolver, but with `detour` there is no parallel dial and the value is not used.
+- **Д2.** Applied under `detour` and not touched: `domain_resolver`, the deprecated
+  `domain_strategy` (through the same resolver).
+- **Д3.** Where upstream is not silent, the field stays as is: anytls `tcp_fast_open` (a load
+  error always, `protocol/anytls/outbound.go`), openconnect `disable_tcp_keep_alive`,
+  `tcp_keep_alive`, `tcp_keep_alive_interval` (the protocol applies them itself,
   `protocol/openconnect/client.go`), impair `connect_timeout` (`protocol/impair/outbound.go`).
-- **Д4.** Ни ключа, ни выключателя: `"detour": false` и `except_outbounds` на Д1 не влияют,
-  поле не заработало бы ни при каких настройках. Предупреждений в лог нет, рантайм не
-  меняется. Решение владельца 2026-11-26.
-- **Д5.** Список Д1 сверяется с `common/dialer` на каждом мерже апстрима
-  (`docs-lx/lx-release-runbook.md` §3). Устаревший список ошибается только в показе:
-  поведение остаётся за апстримом.
+- **Д4.** No key and no switch: `"detour": false` and `except_outbounds` do not affect Д1,
+  the field would not work under any settings. There are no warnings in the log, the runtime does not
+  change. The owner's decision 2026-11-26.
+- **Д5.** The Д1 list is checked against `common/dialer` at every upstream merge
+  (`docs-lx/lx-release-runbook.md` §3). An outdated list errs only in display:
+  the behaviour stays upstream's.
 
 ### 4.5 `lx.detour.mtu_align`
 
-- **М1.** Правило выравнивания — как в SPEC 120/144, без изменений.
-- **М2.** Хоп для выравнивания — путь с ёмкостью
-  `min(ёмкость позиции i, ёмкость хопа i−1)`: позиция может быть выключена или выбрать
-  `direct` (Х3, Х4), и узел над хопом должен работать в любом из этих состояний.
-  Для хопа 0 — ёмкость позиции 0 и прямой сети.
-- **М3.** Узел из `except_outbounds` не выравнивается.
-- **М4.** Каждое изменённое поле — запись `changes` с `by = {type: mtu_align, mode,
-  below, overhead, reason}`; `reason` совпадает со строкой лога. QUIC-узел меняет два
-  поля — `initial_packet_size` и `disable_path_mtu_discovery`, это две записи.
+- **М1.** The alignment rule is as in SPEC 120/144, unchanged.
+- **М2.** The hop for alignment is a path with the capacity
+  `min(capacity of position i, capacity of hop i−1)`: a position may be switched off or choose
+  `direct` (Х3, Х4), and a node above a hop must work in any of these states.
+  For hop 0 — the capacity of position 0 and of the direct network.
+- **М3.** A node from `except_outbounds` is not aligned.
+- **М4.** Each changed field is a `changes` entry with `by = {type: mtu_align, mode,
+  below, overhead, reason}`; `reason` matches the log line. A QUIC node changes two
+  fields — `initial_packet_size` and `disable_path_mtu_discovery`, these are two entries.
 
-### 4.6 Разбор `lx.detour`
+### 4.6 Parsing `lx.detour`
 
-- **Р1.** Ключа нет — то же, что `true` (значение по умолчанию).
-- **Р2.** `true` → `mtu_align: clamp`, `strip` = каталог ядра.
-- **Р3.** `false` → `mtu_align: off`, `strip` выключен — поведение апстрима.
-- **Р4.** Объект → каждый подключ по своим правилам; нет `mtu_align` → `clamp`; нет
-  `strip` → каталог ядра.
-- **Р5.** `strip`: `true` → каталог ядра; `false` → выключен; объект → только
-  `filters`; нет `filters` → каталог ядра.
-- **Р6.** `filters`: `true` → каталог ядра; `false` → ничего; объект → полное
-  перетирание: не указанный фильтр выключен.
-- **Р7.** Каталог ядра: `tls.fragment`, `tls.spoof`, `tls.kernel`, `tls.engine` — все
-  включены.
-- **Р8.** Ошибки при старте: неизвестный ключ на любом уровне; неизвестный тег в
-  `except_outbounds`; `lx.mtu_align` — с текстом, куда ключ переехал. Ключи прежнего
-  каталога цепочки (`tls.utls`, `multiplex.padding`, `xhttp.padding`) в `filters` —
-  неизвестные ключи.
-- **Р9.** В итоговом конфиге `lx.detour` записан развёрнутым: все подключи и все
-  фильтры явно.
+- **Р1.** No key — the same as `true` (the default value).
+- **Р2.** `true` → `mtu_align: clamp`, `strip` = the core catalogue.
+- **Р3.** `false` → `mtu_align: off`, `strip` off — the upstream behaviour.
+- **Р4.** An object → each subkey by its own rules; no `mtu_align` → `clamp`; no
+  `strip` → the core catalogue.
+- **Р5.** `strip`: `true` → the core catalogue; `false` → off; an object → only
+  `filters`; no `filters` → the core catalogue.
+- **Р6.** `filters`: `true` → the core catalogue; `false` → nothing; an object → a full
+  overwrite: a filter not named is off.
+- **Р7.** The core catalogue: `tls.fragment`, `tls.spoof`, `tls.kernel`, `tls.engine` — all
+  on.
+- **Р8.** Errors at start: an unknown key at any level; an unknown tag in
+  `except_outbounds`; `lx.mtu_align` — with a text saying where the key moved. The keys of the former
+  chain catalogue (`tls.utls`, `multiplex.padding`, `xhttp.padding`) in `filters` are
+  unknown keys.
+- **Р9.** In the final config `lx.detour` is written expanded: all subkeys and all
+  filters explicitly.
 
-### 4.7 Ручки конфига
+### 4.7 Config knobs
 
-- **Н1.** `GetRunningConfig` — снимок до предобработки, как сейчас.
-- **Н2.** `GetEffectiveConfig` — снимок после всей предобработки, в той же каноничной
-  форме.
-- **Н3.** `GetOutboundConfig(tag)` — `original` (узел из Н1), `effective` (из Н2),
-  `changes` в порядке применения: П2 → П5 → Д1 → М4. Одно поле, изменённое дважды, — две
-  записи, `from` второй равно `to` первой. Снимок Н1 сохраняет комментарии конфига
-  (`//`, `/* */`, `#`), поэтому узел из него берётся тем же разбором, каким ядро читает
-  конфиг. Если снимок всё же не разобрался, `original` нет, `effective` и `changes` есть.
-- **Н4.** У хопа есть только `effective`.
-- **Н5.** Неизвестный тег — ошибка «не найдено».
-- **Н6.** Ручки есть в демоне и в `libbox`. `GetChainCloneConfig` удаляется везде.
+- **Н1.** `GetRunningConfig` — a snapshot before preprocessing, as now.
+- **Н2.** `GetEffectiveConfig` — a snapshot after all preprocessing, in the same canonical
+  form.
+- **Н3.** `GetOutboundConfig(tag)` — `original` (the node from Н1), `effective` (from Н2),
+  `changes` in the order of application: П2 → П5 → Д1 → М4. One field changed twice is two
+  entries, the `from` of the second equals the `to` of the first. The Н1 snapshot keeps the config's comments
+  (`//`, `/* */`, `#`), so the node is taken from it by the same parsing by which the core reads the
+  config. If the snapshot still did not parse, there is no `original`, `effective` and `changes` are present.
+- **Н4.** A hop has only `effective`.
+- **Н5.** An unknown tag is a "not found" error.
+- **Н6.** The knobs are in the daemon and in `libbox`. `GetChainCloneConfig` is removed everywhere.
 
-## 5. Инварианты
+## 5. Invariants
 
-- **И1.** У каждого узла один экземпляр и один `detour` на всё время работы box'а.
-- **И2.** Узел перехвачен не более одной цепочкой и на одной позиции.
-- **И3.** Группа на позиции ≥ 1 проверяет своих членов тем путём, которым идёт трафик.
-- **И4.** `changes`, применённые к `original`, дают `effective` — для каждого узла.
-- **И5.** `"detour": false` — поведение под `detour` как в апстриме. Без ключа —
-  выравнивание MTU как сегодня, а фильтры `strip` действуют на любой узел с `detour`,
-  не только на бывшие звенья цепочек.
-- **И6.** В апстримных файлах удаляются lx-вставки звеньев: обход WG-звеньев в роутере,
-  память опций и внутренние исходящие в менеджерах. Остаются короткие вставки: хук выбора в
-  селекторе (носитель соединения и Х8, тот же вызов, что был) и по одной строке на фильтры
-  `tls.spoof`, `tls.kernel`, `tls.engine` (§7.14). Других новых вставок нет.
-- **И7.** Фильтр `strip` никогда не отменяет форму рукопожатия, выбранную `sniff_guard`.
+- **И1.** Every node has one instance and one `detour` for the whole run of the box.
+- **И2.** A node is intercepted by at most one chain and at one position.
+- **И3.** A group on a position ≥ 1 probes its members by the path the traffic takes.
+- **И4.** `changes` applied to `original` give `effective` — for every node.
+- **И5.** `"detour": false` — the behaviour under `detour` as in upstream. Without the key —
+  MTU alignment as today, and the `strip` filters act on any node with `detour`,
+  not only on former chain links.
+- **И6.** In upstream files the lx insertions of links are removed: the WG links walk in the router,
+  the options memory and the internal outbounds in the managers. Short insertions stay: the choice
+  hook in the selector (the connection carrier and Х8, the same call as it was) and one line each for the filters
+  `tls.spoof`, `tls.kernel`, `tls.engine` (§7.14). There are no other new insertions.
+- **И7.** A `strip` filter never cancels the handshake shape chosen by `sniff_guard`.
 
-## 6. Сценарии
+## 6. Scenarios
 
-**Т1. LxBox#233.** `c-proton = [o-direct, o-proton]`, `o-proton` — urltest из WG-узлов
-с `detour: o-ru`. П1 добавляет `c-proton#0`, `c-proton#1`. П2: каждый член `o-proton`
-получает `detour = c-proton#0`, в `changes` — `o-ru → c-proton#0`. Проверки группы
-идут через `o-direct` (И3). Мёртвый по этому пути узел краснеет и уходит из пула. Сессия
-WG одна (И1).
+**Т1. LxBox#233.** `c-proton = [o-direct, o-proton]`, `o-proton` is a urltest of WG nodes
+with `detour: o-ru`. П1 adds `c-proton#0`, `c-proton#1`. П2: each member of `o-proton`
+gets `detour = c-proton#0`, in `changes` — `o-ru → c-proton#0`. The group's probes
+go through `o-direct` (И3). A node dead by this path turns red and leaves the pool. There is one WG
+session (И1).
 
-**Т2. Селектор с `direct` на позиции 1.** `[A, S, C]`, `S` выбирает `direct`. Узел `C`
-идёт через хоп 1 → Х3 → хоп 0 → `A`. Мимо `A` трафик не уходит.
+**Т2. A selector with `direct` on position 1.** `[A, S, C]`, `S` chooses `direct`. The node `C`
+goes through hop 1 → Х3 → hop 0 → `A`. Traffic does not bypass `A`.
 
-**Т3. Выключенная позиция.** `[A, B, C]`, позиция 1 выключена. `C` → хоп 1 → Х4 →
-хоп 0 → `A`. MTU узла `C` выровнен по М2 и подходит для обоих путей.
+**Т3. A switched-off position.** `[A, B, C]`, position 1 is switched off. `C` → hop 1 → Х4 →
+hop 0 → `A`. The MTU of node `C` is aligned by М2 and fits both paths.
 
-**Т4. Группа в двух цепочках.** `X = [A, g]`, `Y = [B, g]`, `g` — группа из vless. К1:
-ошибка с именами `g`, `X`, `Y` и позиций.
+**Т4. A group in two chains.** `X = [A, g]`, `Y = [B, g]`, `g` is a group of vless. К1:
+an error with the names `g`, `X`, `Y` and the positions.
 
-**Т5. Узел вне цепочек.** Маршрут ведёт прямо на перехваченный узел `N`. Соединение
-идёт через хоп цепочки. Не ошибка: путь у `N` один.
+**Т5. A node outside chains.** A route leads straight to the intercepted node `N`. The connection
+goes through the chain's hop. Not an error: `N` has one path.
 
-**Т6. strip через селектор.** Узел `N` (TLS с `fragment`) с `detour: S`,
-`S` = [`direct`, `wg-relay`]. `S` выбрал `direct` → рукопожатие с разрезом (С2).
-`S` переключился на `wg-relay` → следующее рукопожатие без разреза, без пауз по 500 мс.
+**Т6. strip through a selector.** A node `N` (TLS with `fragment`) with `detour: S`,
+`S` = [`direct`, `wg-relay`]. `S` chose `direct` → a handshake with the split (С2).
+`S` switched to `wg-relay` → the next handshake without the split, without 500 ms pauses.
 
-**Т6а. guard и фильтр.** Узел `N` с `detour: wg-relay`, `sniff_guard` пометил релей
-как сниффящий и формирует рукопожатие сам. Применяется форма guard'а (С3), фильтр её не
-отменяет (И7). Пометка снята — следующее рукопожатие по С2, без разреза.
+**Т6а. guard and filter.** A node `N` with `detour: wg-relay`, `sniff_guard` marked the relay
+as sniffing and shapes the handshake itself. The guard's shape is applied (С3), the filter does not
+cancel it (И7). The mark is removed — the next handshake by С2, without the split.
 
-**Т6б. spoof через ws.** Узел `N` с `tls.spoof` и транспортом ws, `detour: wg-relay`.
-Под ws нет сокета ядра — С2, рукопожатие без обманки, в логе строка. Тот же узел с
-`detour: S`, `S` выбрал `direct` — сокет ядра, обманка уходит.
+**Т6б. spoof through ws.** A node `N` with `tls.spoof` and the ws transport, `detour: wg-relay`.
+There is no core socket under ws — С2, a handshake without a decoy, a line in the log. The same node with
+`detour: S`, `S` chose `direct` — a core socket, the decoy goes out.
 
-**Т6в. kTLS на роутере.** Узел с `kernel_tx: true` за WG-релеем — С2, TLS без kTLS,
-рукопожатие проходит. С `"detour": false` — поведение апстрима, рукопожатие падает (С5).
+**Т6в. kTLS on a router.** A node with `kernel_tx: true` behind a WG relay — С2, TLS without kTLS,
+the handshake passes. With `"detour": false` — the upstream behaviour, the handshake fails (С5).
 
-**Т6г. apple за туннелем.** Узел с `tls.engine: apple` на macOS, `detour: wg-relay` — С2,
-рукопожатие движком `go`, в логе строка. `"filters": {"tls": {"fragment": true}}` —
-`engine` не указан, рукопожатие падает с ошибкой апстрима (Р6, С5).
+**Т6г. apple behind a tunnel.** A node with `tls.engine: apple` on macOS, `detour: wg-relay` — С2,
+a handshake by the `go` engine, a line in the log. `"filters": {"tls": {"fragment": true}}` —
+`engine` is not named, the handshake fails with the upstream error (Р6, С5).
 
-**Т7. Исключение.** `foreign-node` в `except_outbounds`: ни один фильтр не применяется
-(С1), MTU не выравнивается (М3).
+**Т7. An exception.** `foreign-node` in `except_outbounds`: no filter is applied
+(С1), the MTU is not aligned (М3).
 
-**Т11. Узел на входе и на позиции.** `X = [N, B]`, `Y = [A, N]`. У `N` два места — К1,
-ошибка с именами `X`, `Y`, `N`.
+**Т11. A node at the entry and at a position.** `X = [N, B]`, `Y = [A, N]`. `N` has two places — К1,
+an error with the names `X`, `Y`, `N`.
 
-**Т12. Выключенный вход.** `[A, B]`, позиция 0 выключена. Узел `B` → хоп 0 → Х5 →
-прямой dialer ядра. Фильтр видит настоящий сокет ядра и разрез оставляет (С2).
+**Т12. A switched-off entry.** `[A, B]`, position 0 is switched off. The node `B` → hop 0 → Х5 →
+the core's direct dialer. The filter sees a real core socket and leaves the split (С2).
 
-**Т13. Носитель соединения.** `c-proton = [o-direct, o-proton]`, группа выбрала
-`NL-FREE#114`. В наблюдаемости соединения путь: `c-proton → o-proton → NL-FREE#114 →
-c-proton#0 → o-direct` (Х7). Тот же путь, что показывался при копиях.
+**Т13. The connection carrier.** `c-proton = [o-direct, o-proton]`, the group chose
+`NL-FREE#114`. In the connection's observability the path is: `c-proton → o-proton → NL-FREE#114 →
+c-proton#0 → o-direct` (Х7). The same path that was shown with copies.
 
-**Т14. rewrite и выравнивание.** У цепочки `rewrite: {wireguard: {mtu: 1200}}`, ниже
-WG-туннель. Узел получает две записи `changes` по полю `mtu`: `1420 → 1200` от
-`chain_rewrite` и `1200 → 1120` от `mtu_align`; `from` второй равно `to` первой (Н3, И4).
-Цифры условные.
+**Т14. rewrite and alignment.** A chain has `rewrite: {wireguard: {mtu: 1200}}`, below it
+a WG tunnel. The node gets two `changes` entries for the `mtu` field: `1420 → 1200` from
+`chain_rewrite` and `1200 → 1120` from `mtu_align`; the `from` of the second equals the `to` of the first (Н3, И4).
+The numbers are illustrative.
 
-**Т15. Цикл через перехват.** `[A, N]`, у `A` собственный `detour: N`. `N` перехвачен с
-`detour = <C>#0`, хоп 0 ведёт в `A`, `A` ведёт в `N` — кольцо (К1): апстримная ошибка
-`circular outbound dependency` с тегами `A`, `N`, `C#0`.
+**Т15. A cycle through interception.** `[A, N]`, `A` has its own `detour: N`. `N` is intercepted with
+`detour = <C>#0`, hop 0 leads to `A`, `A` leads to `N` — a ring (К1): the upstream error
+`circular outbound dependency` with the tags `A`, `N`, `C#0`.
 
-**Т8. Объект `filters` без ключей.** `"strip": {"filters": {}}` — ничего не снимается
+**Т8. A `filters` object without keys.** `"strip": {"filters": {}}` — nothing is removed
 (Р6).
 
-**Т9. Ручка хопа.** `GetOutboundConfig("c-proton#0")` — только `effective` с
-`type: chain-hop`, `outbound: o-direct`, без `below` (Н4).
+**Т9. A hop knob.** `GetOutboundConfig("c-proton#0")` — only `effective` with
+`type: chain-hop`, `outbound: o-direct`, without `below` (Н4).
 
-**Т10. Старый ключ.** Конфиг с `lx.mtu_align: "fill"` — ошибка «переехал в
-`lx.detour.mtu_align`» (Р8).
+**Т10. An old key.** A config with `lx.mtu_align: "fill"` — the error "moved to
+`lx.detour.mtu_align`" (Р8).
 
-**Т16. DNS узла позиции.** Узел позиции 1 резолвит свой сервер через DNS-сервер с
-`detour: dns-sel`, `dns-sel` выбрал `direct`. Запрос уходит напрямую: метка Х8 живёт только
-до выбора узла группой (хук выбора возвращает контекст без метки), хоп с узлом на позиции
-её стирает. Ревью 2026-11-26.
+**Т16. The DNS of a position's node.** The node of position 1 resolves its server through a DNS server
+with `detour: dns-sel`, `dns-sel` chose `direct`. The request goes directly: the Х8 mark lives only
+until the group chooses a node (the choice hook returns the context without the mark), a hop with a node on the position
+erases it. Review 2026-11-26.
 
-### 6.1 Ограничения
+### 6.1 Limits
 
-- **Л1. Проба `direct` в группе на позиции ≥ 1.** urltest меряет член `direct` прямым
-  путём: проба группы идёт мимо хука выбора и без метки Х8, а трафик при выбранном
-  `direct` идёт через хоп ниже. Группа может выбрать `direct` по задержке, которой у
-  реального пути нет. Свести пробу к пути трафика можно только вставкой в апстримный код
-  проб; не делаем.
-- **Л2. Цикл через DNS.** Если `detour` DNS-сервера ведёт в перехваченный узел, а узел
-  нижней позиции резолвит свой сервер через этот DNS, во время работы получается петля.
-  Проверка порядка запуска её не видит: граф `detour` из опций DNS-серверов не содержит. Раньше оригинал узла
-  шёл своим путём, и петли не было.
-- **Л3. Группа на позиции ≥ 1 — вся в цепочке.** Маршрут прямо на такую группу (правило,
-  `final`, другая группа) тоже идёт путём цепочки (Т5). При загрузке — одна строка Warn со
-  списком таких групп.
+- **Л1. A `direct` probe in a group on a position ≥ 1.** urltest measures the `direct` member by the direct
+  path: the group's probe goes past the choice hook and without the Х8 mark, while traffic with
+  `direct` chosen goes through the hop below. The group may choose `direct` by a latency that the
+  real path does not have. The probe can be brought to the traffic path only by an insertion into the upstream code of
+  probes; we do not do it.
+- **Л2. A loop through DNS.** If the `detour` of a DNS server leads to an intercepted node, and the node of a
+  lower position resolves its server through this DNS, a loop appears at run time.
+  The start-order check does not see it: the `detour` graph from the DNS servers' options does not contain it. Before, the node's original
+  went by its own path, and there was no loop.
+- **Л3. A group on a position ≥ 1 is entirely in the chain.** A route straight to such a group (a rule,
+  `final`, another group) also goes by the chain's path (Т5). At load — one Warn line with a
+  list of such groups.
 
-## 7. Что проверить в коде
+## 7. What to check in the code
 
-1. Порядок шагов предобработки: перезапись цепочек → выравнивание MTU → сборка
-   `sniff_guard` (он строит носителей по графу `detour` из опций и должен видеть хопы).
-2. Выравнивание MTU умеет тип `chain-hop` по М2.
-3. Регистрация `chain-hop` в реестре и запрет в пользовательском конфиге (К3) не
-   конфликтуют: хопы добавляются после разбора входного конфига.
-4. Порядок запуска: узел → хоп ниже → позиция; WG-endpoint резолвит `detour` при старте
-   (SPEC 029) и видит запущенный хоп.
-5. Пять точек подмены узла в группах: подмена уходит, отметка носителя (Х7) остаётся.
-6. Роутер: отдельный обход звеньев цепочек для смены сети и доступности уходит;
-   перехваченные WG-узлы — обычные endpoint'ы в общем обходе.
-7. Хранилище выключенных позиций (SPEC 075) работает с хопами без звеньев.
-8. Разрез ClientHello (С2) встраивается в тот же путь, которым `sniff_guard` формирует
-   рукопожатие: решение едет вместе с соединением, вставок в апстримный TLS-слой нет.
-   Проверка «настоящий сокет ядра» доступна в этой точке для потоковых соединений.
-10. Статус цепочки для UI: поля звеньев (состояние, соединения, MTU, снятое) уходят;
-    по позициям остаются выбранный узел, выключение и счётчики ошибок.
-11. Каноничная запись итогового конфига совпадает по форме с `GetRunningConfig`, чтобы
-    разница `original` / `effective` состояла только из `changes`.
-12. Шаг перезаписи живёт за `with_lx_chain`: общая lx-предобработка зовёт его через
-    include-файл, как сейчас регистрируется сам тип `chain`. Без тега в сборке нет ни
-    перезаписи, ни типа `chain-hop`.
-13. Итоговый конфиг берётся из box после предобработки: демон сейчас снимает
-    `GetRunningConfig` до создания box, поэтому `GetEffectiveConfig` и
-    `GetOutboundConfig` читают снимок, который box сохраняет сам. Так же в `libbox`.
-14. Фильтры `tls.spoof`, `tls.kernel`, `tls.engine` — по одной lx-строке: в применении
-    spoof и в выборе движка `apple` (`common/tls/client.go`, файл уже с lx-вставками) и в
-    рукопожатии kTLS (`common/tls/ktls.go`). Решение о сокете ядра едет на conn от того же
-    шва, где `sniff_guard` формирует рукопожатие. Рукопожатие, переданное движку `go`,
-    спрашивает guard один раз — на внешнем шве; внутренний вызов идёт без попытки guard'а.
-15. Счётчики трафика для отчёта об энергопотреблении оборачивают сокет на прямом пути.
-    По чтению кода обёртка не прозрачна для поиска TCP-сокета в разрезе ClientHello, и
-    тогда разрез спит по 500 мс и без туннеля. Не воспроизведено; проверить, и если так —
-    это отдельный баг, не эта задача. Проверка С2 обязана обходить эти счётчики.
-16. Связи, которые не меняются (SPEC §2.4): сетевые опции узла при `detour` не
-    применяются апстримом; QUIC над туннелем закрыт выравниванием MTU и усечением
-    датаграмм (задачи 120/144/150); `sniff_guard` решает по пути. Тесты перезаписи
-    проверяют, что хопы попадают в оба графа — выравнивания и носителей guard'а.
+1. The order of preprocessing steps: chain rewrite → MTU alignment → the `sniff_guard`
+   assembly (it builds carriers by the `detour` graph from the options and must see the hops).
+2. MTU alignment handles the `chain-hop` type by М2.
+3. The registration of `chain-hop` in the registry and its prohibition in the user config (К3) do not
+   conflict: hops are added after the input config is parsed.
+4. The start order: node → the hop below → position; the WG endpoint resolves `detour` at start
+   (SPEC 029) and sees the started hop.
+5. Five node substitution points in groups: the substitution goes away, the carrier mark (Х7) stays.
+6. The router: a separate walk of chain links for a network change and reachability goes away;
+   intercepted WG nodes are ordinary endpoints in the common walk.
+7. The switched-off positions store (SPEC 075) works with hops without links.
+8. The ClientHello split (С2) is built into the same path by which `sniff_guard` shapes the
+   handshake: the decision travels with the connection, no insertions into the upstream TLS layer.
+   The check "a real core socket" is available at this point for stream connections.
+10. The chain status for UI: the link fields (state, connections, MTU, removed) go away;
+    per position what stays is the chosen node, the switch-off and the error counters.
+11. The canonical record of the final config matches `GetRunningConfig` in form, so that the
+    difference `original` / `effective` consists only of `changes`.
+12. The rewrite step lives behind `with_lx_chain`: the common lx preprocessing calls it through an
+    include file, as the `chain` type itself is registered now. Without the tag the build has neither
+    the rewrite nor the `chain-hop` type.
+13. The final config is taken from the box after preprocessing: the daemon now takes
+    `GetRunningConfig` before the box is created, so `GetEffectiveConfig` and
+    `GetOutboundConfig` read the snapshot that the box saves itself. The same in `libbox`.
+14. The filters `tls.spoof`, `tls.kernel`, `tls.engine` — one lx line each: in the application of
+    spoof and in the choice of the `apple` engine (`common/tls/client.go`, a file that already has lx insertions) and in the
+    kTLS handshake (`common/tls/ktls.go`). The decision about a core socket travels on the conn from the same
+    seam where `sniff_guard` shapes the handshake. A handshake handed to the `go` engine
+    asks the guard once — at the outer seam; the inner call goes without a guard attempt.
+15. The traffic counters for the power consumption report wrap the socket on the direct path.
+    By reading the code, the wrapper is not transparent for finding the TCP socket in the ClientHello split, and
+    then the split sleeps 500 ms even without a tunnel. Not reproduced; check, and if so —
+    it is a separate bug, not this task. The С2 check must bypass these counters.
+16. The links that do not change (SPEC §2.4): the node's network options under `detour` are not
+    applied by upstream; QUIC over a tunnel is closed by MTU alignment and datagram
+    truncation (tasks 120/144/150); `sniff_guard` decides by the path. The rewrite tests
+    check that hops get into both graphs — of alignment and of the guard's carriers.
 
-## 8. Решения владельца
+## 8. The owner's decisions
 
-Приняты 2026-11-25/26:
+Made 2026-11-25/26:
 
-- цепочка перехватывает `detour` любого узла на позиции ≥ 1, собственный `detour`
-  перекрывается без ошибки;
-- двое не могут перехватить один узел — ошибка при старте;
-- хоп — обычный исходящий в конфиге, внутренний тип, клиенты фильтруют по типу;
-- `strip` и `mtu_align` — внутри `lx.detour`, один `except_outbounds` на уровне
-  `lx.detour`; `filters` вложенные; объект — полное перетирание;
-- значение по умолчанию — `"detour": true`: выравнивание MTU и весь каталог `strip`;
-  `false` — всё выключено, поведение апстрима;
-- ручки `GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`; в ответе
-  `original`, `effective`, `changes`; `by` — объект с `type`;
-- `GetChainCloneConfig` удаляется целиком;
-- новая задача вместо правок по старым, со ссылками из старых.
-- `idle_timeout`, `strip_evasion`, `strip` цепочки — ошибка загрузки с объяснением (П7);
-  клиентам изменения доносятся issue на бамп пина после релиза (SPEC §5);
-- решение `sniff_guard` сильнее фильтра `strip` (С3, И7);
-- каталог `strip`: `tls.fragment`, `tls.spoof`, `tls.kernel`, `tls.engine`; отдельного
-  ключа для механизмов, которым нужен сокет ядра, нет — это те же фильтры; uTLS и оба
-  padding убраны: за туннелем их видят релей и сеть до сервера;
-- `direct` в группе на позиции ≥ 1 — хоп ниже через метку в контексте дозвона (Х8); от
-  метки цепочки остаётся только это;
-- К5: фиксированный локальный порт узла на позиции ≥ 1 — ошибка загрузки; поля соединения,
-  которые апстрим под `detour` тихо игнорирует, — свойство `detour`, видимое в `changes`
-  у любого узла (Д1–Д4), не ошибка и не правило цепочки;
-- статус цепочки — унарный по тегу, как статусы endpoint'ов: позиции, выбранный узел на
-  каждой, выключение, счётчики ошибок; общий список `GetChains` уходит.
+- a chain intercepts the `detour` of any node on a position ≥ 1, the node's own `detour` is
+  overridden without an error;
+- two cannot intercept one node — an error at start;
+- a hop is an ordinary outbound in the config, an internal type, clients filter by type;
+- `strip` and `mtu_align` are inside `lx.detour`, one `except_outbounds` at the level of
+  `lx.detour`; `filters` are nested; an object is a full overwrite;
+- the default value is `"detour": true`: MTU alignment and the whole `strip` catalogue;
+  `false` — everything off, the upstream behaviour;
+- the knobs `GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`; the answer has
+  `original`, `effective`, `changes`; `by` is an object with `type`;
+- `GetChainCloneConfig` is removed entirely;
+- a new task instead of edits to the old ones, with links from the old ones.
+- the chain's `idle_timeout`, `strip_evasion`, `strip` — a load error with an explanation (П7);
+  the changes are conveyed to clients by an issue on the pin bump after the release (SPEC §5);
+- the `sniff_guard` decision is stronger than the `strip` filter (С3, И7);
+- the `strip` catalogue: `tls.fragment`, `tls.spoof`, `tls.kernel`, `tls.engine`; there is no separate
+  key for mechanisms that need a core socket — they are the same filters; uTLS and both
+  paddings are removed: behind the tunnel they are seen by the relay and the network to the server;
+- `direct` in a group on a position ≥ 1 — the hop below through a mark in the dial context (Х8); of
+  the chain mark only this remains;
+- К5: a fixed local port of a node on a position ≥ 1 is a load error; connection fields
+  that upstream quietly ignores under `detour` are a property of `detour`, visible in `changes`
+  on any node (Д1–Д4), not an error and not a chain rule;
+- the chain status is unary by tag, like endpoint statuses: positions, the chosen node on
+  each, the switch-off, error counters; the common list `GetChains` goes away.
 
-## 9. Константы
+## 9. Constants
 
-Новых нет. Режимы `mtu_align` прежние; каталог `strip` — `tls.fragment`, `tls.spoof`, `tls.kernel`, `tls.engine`.
+None new. The `mtu_align` modes are as before; the `strip` catalogue — `tls.fragment`, `tls.spoof`, `tls.kernel`, `tls.engine`.

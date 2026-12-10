@@ -1,70 +1,72 @@
 # SPEC: 006 — LINUX_MUSL_STATIC_ROUTER_BUILDS
 
-**Фича:** [BUILD_CI_CD](../../FEATURES/001-BUILD_CI_CD/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
-|------|----------|
-| Тип | F (feature) |
-| Статус | C (complete) |
+**Feature:** [BUILD_CI_CD](../../FEATURES/001-BUILD_CI_CD/FEATURE.md)
 
-Публиковать **статические musl-бинари** `sing-box` под роутерные Linux-арки, **сохраняя NaïveProxy-outbound**. Закрывает [issue #1](https://github.com/Leadaxe/sing-box-lx/issues/1): нужен `linux-armv7`, и текущий `linux-arm64` не запускается на AsusWRT Merlin (`libdl.so.2: cannot open shared object file`).
+| Field | Value |
+|-------|-------|
+| Type | F (feature) |
+| Status | C (complete) |
+
+Publish **static musl binaries** of `sing-box` for router Linux arches, **keeping the NaïveProxy outbound**. Closes [issue #1](https://github.com/Leadaxe/sing-box-lx/issues/1): `linux-armv7` is needed, and the current `linux-arm64` does not run on AsusWRT Merlin (`libdl.so.2: cannot open shared object file`).
 
 ---
 
-## 1. Проблема / контекст
+## 1. Problem / context
 
-- Лаунчер-аудитория ставит ядро на роутеры (AsusWRT Merlin, OpenWrt, Keenetic) — это **musl**-окружения.
-- Текущие релизные `linux-amd64/arm64` собраны в режиме `with_purego` (`CGO_ENABLED=0`). `purego` через `//go:cgo_import_dynamic … "libdl.so.2"` делает бинарь **динамическим** и вешает зависимость от `libdl.so.2`. На glibc-десктопе ок, на musl — загрузчик падает до старта. Проверено эмпирически: `file` → `dynamically linked`, `strings | grep libdl.so.2` → 1 совпадение.
-- `linux-armv7` в релизе **отсутствует** вовсе.
-- **NaïveProxy-outbound — штатная upstream-фича** (`release/DEFAULT_BUILD_TAGS` содержит `with_naive_outbound`; `protocol/naive/outbound.go` — upstream-код без `lx:`-маркеров). По CONSTITUTION (upstream + ровно 2 фичи, из upstream ничего не выкусываем) её **нельзя** дропать ради статики.
+- The launcher audience installs the core on routers (AsusWRT Merlin, OpenWrt, Keenetic) — these are **musl** environments.
+- The current release `linux-amd64/arm64` are built in `with_purego` mode (`CGO_ENABLED=0`). Through `//go:cgo_import_dynamic … "libdl.so.2"`, `purego` makes the binary **dynamic** and adds a dependency on `libdl.so.2`. On a glibc desktop that is fine; on musl the loader fails before start. Checked empirically: `file` → `dynamically linked`, `strings | grep libdl.so.2` → 1 match.
+- `linux-armv7` is **missing** from the release altogether.
+- **The NaïveProxy outbound is a standard upstream feature** (`release/DEFAULT_BUILD_TAGS` contains `with_naive_outbound`; `protocol/naive/outbound.go` is upstream code without `lx:` markers). Under the CONSTITUTION (upstream + exactly 2 features, we cut nothing out of upstream) it **must not** be dropped for the sake of static linking.
 
-## 2. Цель
+## 2. Goal
 
-Релиз публикует статические, самодостаточные (без `libdl`) musl-бинари под 4 роутерные арки, **с работающим naive**:
+The release publishes static, self-contained (no `libdl`) musl binaries for 4 router arches, **with working naive**:
 
-| Арка | Параметры | Покрытие |
-|------|-----------|----------|
-| `linux-amd64` | musl | x86 софт-роутеры, контейнеры, универсальный |
-| `linux-arm64` | musl | современные роутеры (ASUS AX/AXE, GL.iNet, Xiaomi), arm64-роутер автора |
-| `linux-armv7` | musl, `GOARM=7` | ASUS на старых SoC — прямой запрос issue |
-| `linux-mipsle` | musl, `GOMIPS=softfloat` | классика OpenWrt (MediaTek/Atheros) |
+| Arch | Parameters | Coverage |
+|------|------------|----------|
+| `linux-amd64` | musl | x86 soft routers, containers, universal |
+| `linux-arm64` | musl | modern routers (ASUS AX/AXE, GL.iNet, Xiaomi), the author's arm64 router |
+| `linux-armv7` | musl, `GOARM=7` | ASUS on older SoCs — a direct request in the issue |
+| `linux-mipsle` | musl, `GOMIPS=softfloat` | classic OpenWrt (MediaTek/Atheros) |
 
-Без `with_awg`/`with_xhttp` поведение не меняется — это чисто сборочная задача (CI), **Go-кода нет**.
+Without `with_awg`/`with_xhttp` behavior does not change — this is a pure build task (CI), **no Go code**.
 
-## 3. Требования
+## 3. Requirements
 
-### 3.1 Механизм — по подобию upstream `build.yml`
-- Сборка musl-варианта повторяет upstream: clone `cronet-go` по pin `.github/CRONET_GO_VERSION` (уже совпадает с `go.mod`: `2faf34666c2c`), regenerate Debian keyring, download Chromium **musl** toolchain через `go run ./cmd/build-naive --target=linux/<arch> --libc=musl download-toolchain`, выставить env (`… env >> $GITHUB_ENV`), затем `CGO_ENABLED=1 go build` с тегом `with_musl` — `libcronet.a` линкуется статически.
-- **zig не используется** — официальный путь cronet-go (Chromium toolchain) надёжнее и совпадает с upstream.
+### 3.1 Mechanism — modeled on upstream `build.yml`
+- The musl variant build repeats upstream: clone `cronet-go` at the pin `.github/CRONET_GO_VERSION` (already matches `go.mod`: `2faf34666c2c`), regenerate the Debian keyring, download the Chromium **musl** toolchain via `go run ./cmd/build-naive --target=linux/<arch> --libc=musl download-toolchain`, set the env (`… env >> $GITHUB_ENV`), then `CGO_ENABLED=1 go build` with the tag `with_musl` — `libcronet.a` is linked statically.
+- **zig is not used** — the official cronet-go path (the Chromium toolchain) is more reliable and matches upstream.
 
-### 3.2 Теги
-- Брать `LX_TAGS` (Makefile.lx, single source of truth), заменить `with_purego` → `with_musl`. `with_naive_outbound` **остаётся**. Остальные фичи (`with_xhttp,with_awg,…`) без изменений.
+### 3.2 Tags
+- Take `LX_TAGS` (Makefile.lx, the single source of truth), replace `with_purego` → `with_musl`. `with_naive_outbound` **stays**. The other features (`with_xhttp,with_awg,…`) are unchanged.
 
-### 3.3 Нейминг артефактов
-- По upstream-схеме арочных суффиксов: `armv7` (= `arm` + `v` + `GOARM`), `mipsle-softfloat` (= arch + `GOMIPS`).
-- **Без суффикса `-musl`**: upstream добавляет его, т.к. собирает и glibc, и musl на арку; у нас на Linux единственный вариант — musl, поэтому суффикс избыточен и сломал бы ожидание скриптов (`linux-arm64`/`linux-armv7`).
-- Итог: `sing-box-<ver>-linux-amd64.tar.gz`, `…-linux-arm64.tar.gz`, `…-linux-armv7.tar.gz`, `…-linux-mipsle-softfloat.tar.gz`.
+### 3.3 Artifact naming
+- By the upstream scheme of arch suffixes: `armv7` (= `arm` + `v` + `GOARM`), `mipsle-softfloat` (= arch + `GOMIPS`).
+- **No `-musl` suffix**: upstream adds it because it builds both glibc and musl per arch; for us musl is the only variant on Linux, so the suffix is redundant and would break script expectations (`linux-arm64`/`linux-armv7`).
+- Result: `sing-box-<ver>-linux-amd64.tar.gz`, `…-linux-arm64.tar.gz`, `…-linux-armv7.tar.gz`, `…-linux-mipsle-softfloat.tar.gz`.
 
-### 3.4 Не-Linux платформы — без изменений
-- darwin amd64/arm64, windows amd64/arm64 — текущий `with_purego` путь (libdl чисто Linux-glibc, проблемы нет).
-- Win7-386 — без naive (нет cronet под windows/386 — отдельная физическая причина, не линковка).
-- Android AAR — отдельный job, без изменений.
+### 3.4 Non-Linux platforms — unchanged
+- darwin amd64/arm64, windows amd64/arm64 — the current `with_purego` path (libdl is purely a Linux-glibc matter, no problem there).
+- Win7-386 — without naive (there is no cronet for windows/386 — a separate physical reason, not linking).
+- Android AAR — a separate job, unchanged.
 
-## 4. Критерии приёмки
+## 4. Acceptance criteria
 
-- Релизные `linux-{amd64,arm64,armv7,mipsle}` — `file` → **statically linked**, `strings | grep libdl.so.2` → **0**.
-- naive присутствует (тег `with_naive_outbound` в сборке; по возможности — функциональная проверка).
-- armv7/mipsle запускаются на реальном/эмулированном musl-роутере (`sing-box version` без ошибки загрузчика).
-- darwin/windows/win7/android-ассеты не изменились по составу.
-- **Верификация — через CI** (`workflow_dispatch`): Chromium musl-toolchain (гигабайты) недоступен локально на macOS, поэтому локальной сборки musl нет — приёмка по прогону workflow.
+- Release `linux-{amd64,arm64,armv7,mipsle}` — `file` → **statically linked**, `strings | grep libdl.so.2` → **0**.
+- naive is present (the tag `with_naive_outbound` in the build; a functional check if possible).
+- armv7/mipsle run on a real/emulated musl router (`sing-box version` without a loader error).
+- darwin/windows/win7/android assets did not change in composition.
+- **Verification — via CI** (`workflow_dispatch`): the Chromium musl toolchain (gigabytes) is not available locally on macOS, so there is no local musl build — acceptance is by the workflow run.
 
-## 5. Вне скоупа
+## 5. Out of scope
 
-- Экзотические арки (`386`, `riscv64`, `loong64`, `mips64le`) — добавляются точечно строкой матрицы по запросу; cronet-musl под `mips64le` вообще нет.
-- DEB/RPM/Pacman/OpenWrt-пакеты (upstream их делает) — нам не нужны, публикуем `.tar.gz`.
-- naive на Win7 — физически невозможен (нет `cronet-go/lib/windows_386`).
+- Exotic arches (`386`, `riscv64`, `loong64`, `mips64le`) — added case by case as a matrix row on request; there is no cronet-musl for `mips64le` at all.
+- DEB/RPM/Pacman/OpenWrt packages (upstream makes them) — we do not need them, we publish `.tar.gz`.
+- naive on Win7 — physically impossible (there is no `cronet-go/lib/windows_386`).
 
-## 6. Ссылки
+## 6. Links
 
 - [issue #1](https://github.com/Leadaxe/sing-box-lx/issues/1)
-- upstream `.github/workflows/build.yml` (v1.13.13) — референс musl-pipeline.
+- upstream `.github/workflows/build.yml` (v1.13.13) — the reference musl pipeline.

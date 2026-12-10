@@ -1,6 +1,6 @@
 # SPEC 139 — StartConnectionTest: active connection test with a stage trace
 
-> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)** (a Russian copy for reference; this English file is primary).
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
 **Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
 

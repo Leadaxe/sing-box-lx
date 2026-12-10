@@ -1,104 +1,106 @@
 # SPEC: 108 — MASQUE_UNBOUNDED_WAITS
 
-**Фича:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — три ожидания без предела в masque-outbound: узел зависает без ошибки |
-| Статус | D (done) — 2026-09-28: код и юнит-тесты в дереве, выпуск в v1.14.2-lx.7; на живом WARP не прогонялось; закрыта владельцем 2026-11-14 |
-| Ветка | `lx` |
-| Источник | Находки N3, N5, N6 исследования [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) |
-| Связано | [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) (`vhttp: auto`), [022](../022-LX_DEEP_AUDIT/SPEC.md) (тот же класс: CONNECT на h2 без контекста) |
+| Type | B (bug) — three unbounded waits in the masque outbound: the node hangs with no error |
+| Status | D (done) — 2026-09-28: code and unit tests in the tree, released in v1.14.2-lx.7; not run against live WARP; closed by the owner 2026-11-14 |
+| Branch | `lx` |
+| Source | Findings N3, N5, N6 of research [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) |
+| Related | [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) (`vhttp: auto`), [022](../022-LX_DEEP_AUDIT/SPEC.md) (the same class: CONNECT on h2 without a context) |
 
-## 1. Поведение
+## 1. Behavior
 
-| Ситуация | Поведение |
+| Situation | Behavior |
 |---|---|
-| `vhttp: auto`, запомнен h2, h2 перестал подниматься | Память сбрасывается, в той же попытке пробуется h3. h3 поднялся — запоминается h3. Оба отказали — ошибка несёт обе причины, следующий dial начинает с h3 |
-| То же, dial отменён вызывающим | h3 не пробуется, память сохраняется: отмена не вердикт о ноге |
-| `vhttp: h2` задан явно | h3 не пробуется никогда |
-| Закрытие h2-туннеля при зависшей записи | `Close()` возвращается сразу: сокет закрывается, зависшая запись получает ошибку |
-| Закрытие h2-туннеля без зависшей записи | Перед закрытием уходит `RST_STREAM`, запись ограничена одной секундой |
-| Сервер принял QUIC-соединение и не ответил на CONNECT-IP | Ожидание ответа обрывается по контексту dial; в `auto` брошенная h3-нога завершается вместе со своим соединением |
-| Ответ на CONNECT-IP получен, позже контекст dial отменён | Туннель не затрагивается |
+| `vhttp: auto`, h2 remembered, h2 stopped coming up | The memory is reset, h3 is tried in the same attempt. If h3 comes up, h3 is remembered. If both fail, the error carries both causes, and the next dial starts with h3 |
+| The same, the dial is canceled by the caller | h3 is not tried, the memory is kept: a cancellation is not a verdict on the leg |
+| `vhttp: h2` set explicitly | h3 is never tried |
+| Closing an h2 tunnel with a stuck write | `Close()` returns at once: the socket is closed, the stuck write gets an error |
+| Closing an h2 tunnel with no stuck write | `RST_STREAM` is sent before closing, the write is limited to one second |
+| The server accepted the QUIC connection and did not answer CONNECT-IP | The wait for the answer is aborted by the dial context; in `auto` the abandoned h3 leg ends together with its connection |
+| The CONNECT-IP answer was received, the dial context is canceled later | The tunnel is unaffected |
 
-## 2. Дефекты
+## 2. Defects
 
-### 2.1 Победа h2 в `auto` была необратимой
+### 2.1 An h2 win in `auto` was irreversible
 
-`auto` запоминает ногу, на которой поднялся туннель, чтобы таймаут h3 платился один
-раз. Ветка запомненного h2 при отказе возвращала ошибку и не трогала память: после
-смены сети на такую, где TCP закрыт, а UDP открыт, узел отказывал на каждом dial до
-рестарта процесса. Обратная ситуация (запомнен h3, он отказал) работала: общий путь
-`auto` идёт h3 → h2.
+`auto` remembers the leg on which the tunnel came up, so that the h3 timeout is paid once.
+The branch for a remembered h2 returned an error on failure and did not touch the memory: after
+a network change to one where TCP is closed and UDP is open, the node failed every dial until
+the process restarted. The reverse situation (h3 remembered, it failed) worked: the common `auto`
+path goes h3 → h2.
 
-Исправление: отказ запомненного h2 не при отмене вызывающим сбрасывает память и
-передаёт управление общему пути `auto`, который в этой попытке h2 повторно не
-пробует. Настенный таймер фолбэка при этом выключен — падать уже некуда, и медленный
-h3 ждут до ответа или до отмены dial; собственный бюджет хендшейка ноги действует.
+Fix: a failure of the remembered h2 not caused by a caller cancellation resets the memory and
+hands control to the common `auto` path, which does not retry h2 in this attempt.
+The wall-clock fallback timer is switched off here — there is nowhere left to fall to, and a slow
+h3 is waited for until it answers or the dial is canceled; the leg's own handshake budget stays in force.
 
-### 2.2 `Close()` на h2 ждал писателя
+### 2.2 `Close()` on h2 waited for the writer
 
-Запись пакета держит мьютекс записи на всё время `Write`, у которого нет дедлайна.
-`Close()` брал тот же мьютекс, чтобы послать `RST_STREAM`, и только потом закрывал
-сокет. На пути, который перестал принимать данные, `Close()` вставал в очередь за
-зависшей записью до таймаута TCP в ядре; за ним стояли разбор сеанса и
-`Outbound.Close()`, а dial'ы получали мёртвый сеанс.
+A packet write holds the write mutex for the whole `Write`, which has no deadline.
+`Close()` took the same mutex to send `RST_STREAM`, and only then closed the
+socket. On a path that stopped accepting data, `Close()` queued behind the
+stuck write until the kernel's TCP timeout; behind it stood the session teardown and
+`Outbound.Close()`, and dials got a dead session.
 
-Исправление: `Close()` ставит дедлайн записи и берёт мьютекс только если он свободен
-(`TryLock`). `RST_STREAM` на соединении с единственным потоком — вежливость: занятый
-мьютекс означает, что запись идёт, и её освобождает закрытие сокета.
+Fix: `Close()` sets a write deadline and takes the mutex only if it is free
+(`TryLock`). `RST_STREAM` on a connection with a single stream is a courtesy: a busy
+mutex means a write is in progress, and closing the socket releases it.
 
-### 2.3 `ReadResponse` на h3 без контекста
+### 2.3 `ReadResponse` on h3 without a context
 
-`http3.RequestStream.ReadResponse` контекст не принимает. Если эндпоинт завершил
-хендшейк QUIC, отвечает на keepalive и молчит на CONNECT, ожидание длилось, пока живо
-соединение. При `vhttp: h3` это держало мьютекс сборки туннеля — все dial узла ждали.
-В `auto` фолбэк срабатывал по таймеру, но брошенная h3-нога оставалась висеть вместе
-с QUIC-соединением.
+`http3.RequestStream.ReadResponse` does not take a context. If the endpoint completed
+the QUIC handshake, answers keepalive and stays silent on CONNECT, the wait lasted as long as the
+connection was alive. With `vhttp: h3` this held the tunnel assembly mutex — all dials of the node waited.
+In `auto` the fallback fired on the timer, but the abandoned h3 leg stayed hanging together
+with its QUIC connection.
 
-Исправление: на время чтения ответа к контексту привязана отмена потока (`CancelRead`
-и `CancelWrite`); после получения ответа привязка снимается.
+Fix: while the response is being read, stream cancellation (`CancelRead`
+and `CancelWrite`) is bound to the context; once the response is received the binding is removed.
 
-## 3. Зона касания
+## 3. Touch zone
 
-| Файл | Что |
+| File | What |
 |---|---|
-| `protocol/masque/outbound.go` | `connect`: ветка запомненного h2, выключение таймера, `forgetNetwork`; внутри блока `lx:begin masque-auto` |
-| `transport/masque/client_h2.go` | `Close`, константа `h2CloseGrace` |
-| `transport/masque/masque.go` | `readResponse`, интерфейс `responseStream` |
-| `protocol/masque/auto_h2_recover_lx_test.go` | новый, 5 тестов |
-| `transport/masque/hang_lx_test.go` | новый, 4 теста |
+| `protocol/masque/outbound.go` | `connect`: the remembered-h2 branch, timer switch-off, `forgetNetwork`; inside the `lx:begin masque-auto` block |
+| `transport/masque/client_h2.go` | `Close`, the `h2CloseGrace` constant |
+| `transport/masque/masque.go` | `readResponse`, the `responseStream` interface |
+| `protocol/masque/auto_h2_recover_lx_test.go` | new, 5 tests |
+| `transport/masque/hang_lx_test.go` | new, 4 tests |
 
-Файлы апстрима не тронуты: все три — наши. При переходе на 1.15 задача уходит вместе
-с транспортом, если выбран вариант A из [107 §8](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md);
-поведение из §1 при этом надо сохранить — у апстримного клиента молчание после
-CONNECT фолбэк не запускает.
+Upstream files are untouched: all three are ours. On the move to 1.15 the task goes away together
+with the transport if option A from [107 §8](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) is chosen;
+the behavior from §1 must then be kept — in the upstream client silence after
+CONNECT does not start the fallback.
 
-## 4. Границы
+## 4. Boundaries
 
-- Запись пакета на h2 по-прежнему без дедлайна: зависшая запись освобождается
-  закрытием туннеля, а не сама. Обнаружение мёртвого пути на h2 (PING, read-deadline,
-  учёт окна) — находка N4, не здесь.
-- `CloseWithError` для QUIC-соединения — находка N8, не здесь.
-- Смена сети как событие не обрабатывается (N11): сброс памяти `auto` происходит по
-  факту отказа ноги.
+- A packet write on h2 is still without a deadline: a stuck write is released by
+  closing the tunnel, not on its own. Detecting a dead path on h2 (PING, read deadline,
+  window accounting) is finding N4, not here.
+- `CloseWithError` for the QUIC connection is finding N8, not here.
+- A network change as an event is not handled (N11): the `auto` memory is reset when
+  a leg fails.
 
-## 5. Критерии приёмки
+## 5. Acceptance criteria
 
-| # | Критерий | Проверка | Результат |
+| # | Criterion | Check | Result |
 |---|---|---|---|
-| 1 | Отказ запомненного h2 ведёт к попытке h3 в том же dial, порядок `h2,h3`, каждая нога один раз | `TestAutoRememberedH2FailureTriesH3` | зелёный; на коде до исправления красный |
-| 2 | При отказе обеих ног ошибка несёт обе причины, память сброшена | `TestAutoRememberedH2FailureForgetsOnTotalFailure` | зелёный; до исправления красный |
-| 3 | Медленный h3 после отказа h2 не обрывается таймером фолбэка | `TestAutoRememberedH2FailureWaitsForSlowH3` | зелёный; до исправления красный |
-| 4 | Отмена dial не запускает h3 и не сбрасывает память | `TestAutoRememberedH2KeptOnCallerCancellation` | зелёный |
-| 5 | Явный `h2` не превращается в h3 | `TestFixedH2NeverTriesH3` | зелёный |
-| 6 | `Close()` возвращается при зависшей записи, запись получает ошибку | `TestH2CloseDoesNotWaitForStuckWriter` | зелёный |
-| 7 | Без зависшей записи пиру уходит `RST_STREAM` | `TestH2CloseSendsResetWhenIdle` | зелёный |
-| 8 | Чтение ответа обрывается по контексту с его ошибкой | `TestReadResponseHonoursContext` | зелёный |
-| 9 | Отмена контекста после ответа поток не трогает | `TestReadResponseReleasesStreamOnSuccess` | зелёный |
-| 10 | Существующие тесты `protocol/masque`, `transport/masque` | `go test` с `with_quic,with_gvisor`, в том числе `-race` на новых | зелёные |
-| 11 | Живой WARP: туннель поднимается на h3 и h2, смена сети с запомненным h2 | прогон через лаунчер или LxBox | не проводился |
+| 1 | A failure of the remembered h2 leads to an h3 attempt in the same dial, order `h2,h3`, each leg once | `TestAutoRememberedH2FailureTriesH3` | green; red on the code before the fix |
+| 2 | When both legs fail the error carries both causes, the memory is reset | `TestAutoRememberedH2FailureForgetsOnTotalFailure` | green; red before the fix |
+| 3 | A slow h3 after an h2 failure is not cut off by the fallback timer | `TestAutoRememberedH2FailureWaitsForSlowH3` | green; red before the fix |
+| 4 | A dial cancellation does not start h3 and does not reset the memory | `TestAutoRememberedH2KeptOnCallerCancellation` | green |
+| 5 | An explicit `h2` does not turn into h3 | `TestFixedH2NeverTriesH3` | green |
+| 6 | `Close()` returns with a stuck write, the write gets an error | `TestH2CloseDoesNotWaitForStuckWriter` | green |
+| 7 | With no stuck write `RST_STREAM` goes to the peer | `TestH2CloseSendsResetWhenIdle` | green |
+| 8 | Reading the response is aborted by the context with its error | `TestReadResponseHonoursContext` | green |
+| 9 | Canceling the context after the response does not touch the stream | `TestReadResponseReleasesStreamOnSuccess` | green |
+| 10 | Existing tests of `protocol/masque`, `transport/masque` | `go test` with `with_quic,with_gvisor`, including `-race` on the new ones | green |
+| 11 | Live WARP: the tunnel comes up on h3 and h2, a network change with h2 remembered | a run through the launcher or LxBox | not done |
 
-Red-проверка критериев 6–9 на коде до исправления не проводилась: тесты ссылаются на
-новые символы и на старом коде не собираются.
+A red check of criteria 6–9 on the code before the fix was not done: the tests reference
+new symbols and do not build on the old code.

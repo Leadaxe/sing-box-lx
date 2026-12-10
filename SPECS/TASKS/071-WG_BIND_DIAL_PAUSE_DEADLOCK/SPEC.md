@@ -1,17 +1,19 @@
-# SPEC: 071 — WG_BIND_DIAL_PAUSE_DEADLOCK → поглощена задачей 072
+# SPEC: 071 — WG_BIND_DIAL_PAUSE_DEADLOCK → absorbed by task 072
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-Эта задача слита в [072-WG_DETOUR_LIFECYCLE_FREEZE](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) —
-единого владельца семьи полевых отказов жизненного цикла WG-эндпоинта
-(решение владельца 2026-08-18, см. [HISTORY](../072-WG_DETOUR_LIFECYCLE_FREEZE/HISTORY.md)).
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
 
-Оба механизма живы и не менялись: ограниченный dial в `ClientBind.connect()`
-(`transport/wireguard/client_bind.go`) и отвязанный latest-wins диспатч
-pause-событий (`transport/wireguard/endpoint.go`), маркеры `// lx: SPEC 071`
-сохранены. Полевой дамп 2026-08-17 показал две дыры, из-за которых ограничение
-dial не спасало (снятие сторожа SPEC 050 по провалу raise без разбития пайпа;
-15-секундный дедлайн, рвущий живой стрим через ctx запроса) — они закрыты
-механизмами 3–4 задачи 072. Актуальное состояние, верификация и условия
-снятия — в SPEC.md задачи 072. Полный исходный текст — в git-истории этого
-файла.
+This task is merged into [072-WG_DETOUR_LIFECYCLE_FREEZE](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md),
+the single owner of the family of field failures in the WG endpoint lifecycle
+(owner's decision 2026-08-18, see [HISTORY](../072-WG_DETOUR_LIFECYCLE_FREEZE/HISTORY.md)).
+
+Both mechanisms are alive and unchanged: the bounded dial in `ClientBind.connect()`
+(`transport/wireguard/client_bind.go`) and the detached latest-wins dispatch
+of pause events (`transport/wireguard/endpoint.go`); the `// lx: SPEC 071` markers
+are kept. The field dump of 2026-08-17 showed two holes that made the dial
+bound ineffective (the SPEC 050 watchdog being removed when the raise failed, without breaking the pipe;
+a 15-second deadline cutting a live stream through the request ctx) — they are closed
+by mechanisms 3–4 of task 072. Current state, verification and removal
+conditions are in SPEC.md of task 072. The full original text is in the git history of this
+file.

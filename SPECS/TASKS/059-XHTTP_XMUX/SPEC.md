@@ -1,63 +1,65 @@
-# SPEC 059 — XHTTP XMUX: переиспользование HTTP-соединений
+# SPEC 059 — XHTTP XMUX: reuse of HTTP connections
 
-**Фича:** [XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [XHTTP](../../FEATURES/002-XHTTP/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — клиентский транспорт (CONSTITUTION §3.6) |
-| Статус | D (done) — код + тесты + сборка; против живого Xray-сервера (§7.8) не прогонялось; в поле с `v1.14.0-lx.25-rc.3` без жалоб, закрыта владельцем 2026-09-24 |
-| Ветка | `lx` |
-| Связанные | [[SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT]] (базовый транспорт, `PARAM_MAP.md` — построчная сверка полей) · [[SPECS/TASKS/050-URLTEST_CANCELLABLE]] (дедлайны XHTTP-conn, `Close()` рвёт пайп) |
+| Type | F (feature) — client transport (CONSTITUTION §3.6) |
+| Status | D (done) — code + tests + build; not run against a live Xray server (§7.8); in the field since `v1.14.0-lx.25-rc.3` without complaints, closed by the owner 2026-09-24 |
+| Branch | `lx` |
+| Related | [[SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT]] (the base transport, `PARAM_MAP.md` — a line-by-line check of fields) · [[SPECS/TASKS/050-URLTEST_CANCELLABLE]] (XHTTP conn deadlines, `Close()` breaks the pipe) |
 
-## 1. Проблема
+## 1. Problem
 
-Сегодня каждый XHTTP-dial открывает **новое HTTP-соединение** к серверу.
-Один `*http.Transport` на клиента переиспользует keep-alive соединения по
-своей внутренней политике, но XHTTP этим не управляет и серверу об этом
-не сообщает. Отсюда две группы последствий.
+Today every XHTTP dial opens a **new HTTP connection** to the server.
+One `*http.Transport` per client reuses keep-alive connections by
+its own internal policy, but XHTTP does not control this and does not tell the server
+about it. Two groups of consequences follow.
 
-**Совместимость (главная цель).** Xray-сервер видит клиента без XMUX как
-трафик с иным сетевым почерком, чем эталонный Xray-клиент: другое число
-TCP/TLS-соединений на сессию, другое распределение запросов по ним, нет
-принудительной ротации. Конфиги, приходящие к пользователям из подписок,
-содержат секцию `xmux` — сейчас мы её **молча игнорируем**: поля нет в
-`V2RayXHTTPOptions`, `badjson` его отбрасывает. Пользователь получает
-транспорт, ведущий себя не так, как задумал владелец сервера.
+**Compatibility (the main goal).** An Xray server sees a client without XMUX as
+traffic with a different network handwriting than the reference Xray client: a different number of
+TCP/TLS connections per session, a different distribution of requests across them, no
+forced rotation. Configs that reach users from subscriptions
+contain an `xmux` section — right now we **silently ignore** it: the field is not in
+`V2RayXHTTPOptions`, `badjson` drops it. The user gets
+a transport that behaves not as the server owner intended.
 
-**Оптимизация (вторая цель).** Без переиспользования каждый новый поток
-платит полный TCP+TLS(+REALITY) хендшейк. На мобильной сети это десятки
-–сотни мс на открытие и лишний расход батареи; при активном сёрфинге
-(много коротких соединений) накладные расходы доминируют над полезным
-трафиком.
+**Optimization (the second goal).** Without reuse every new stream
+pays a full TCP+TLS(+REALITY) handshake. On a mobile network this is tens
+to hundreds of ms per open and extra battery use; during active browsing
+(many short connections) the overhead dominates the useful
+traffic.
 
-Историческая справка: issue #4 был закрыт как «XMUX not planned» —
-решение принималось в рамке «нет воспроизводимого детекта, значит не
-нужно». Настоящая задача открыта с **другой** целью: не противодействие
-детекту, а совместимость с Xray-серверами и экономия хендшейков.
+Historical note: issue #4 was closed as "XMUX not planned" —
+the decision was made within the frame "there is no reproducible detection, so it is not
+needed". The present task is opened with a **different** goal: not countering
+detection, but compatibility with Xray servers and saving handshakes.
 
-## 2. Референс
+## 2. Reference
 
-Эталон — **shtorm-7/sing-box-extended**, тег `v1.13.18-extended-2.6.4`:
+The reference is **shtorm-7/sing-box-extended**, tag `v1.13.18-extended-2.6.4`:
 
 - [`transport/v2rayxhttp/mux.go`](https://github.com/shtorm-7/sing-box-extended/blob/v1.13.18-extended-2.6.4/transport/v2rayxhttp/mux.go)
-  — `XmuxClient` / `XmuxManager` целиком (146 строк);
+  — `XmuxClient` / `XmuxManager` in full (146 lines);
 - [`transport/v2rayxhttp/client.go`](https://github.com/shtorm-7/sing-box-extended/blob/v1.13.18-extended-2.6.4/transport/v2rayxhttp/client.go)
-  — точки вызова (`getHTTPClient`, `AddOpenUsage(±1)`);
+  — the call points (`getHTTPClient`, `AddOpenUsage(±1)`);
 - [`option/v2ray_transport.go`](https://github.com/shtorm-7/sing-box-extended/blob/v1.13.18-extended-2.6.4/option/v2ray_transport.go)
-  — `V2RayXHTTPXmuxOptions`, дефолты (стр. 312–322), `GetNormalized*` (стр. 503–521).
+  — `V2RayXHTTPXmuxOptions`, defaults (lines 312–322), `GetNormalized*` (lines 503–521).
 
-Первоисточник семантики — Xray-core,
+The primary source of the semantics is Xray-core,
 [`transport/internet/splithttp/config.go`](https://github.com/XTLS/Xray-core/blob/main/transport/internet/splithttp/config.go)
 (`XmuxConfig`: `maxConcurrency`, `maxConnections`, `cMaxReuseTimes`,
-`hMaxRequestTimes`, `hMaxReusableSecs` — все `RangeConfig`).
+`hMaxRequestTimes`, `hMaxReusableSecs` — all `RangeConfig`).
 
-Локальный слепок референса на момент написания спеки лежит рядом:
-[`REFERENCE_mux.go.txt`](REFERENCE_mux.go.txt) (расширение `.txt`, чтобы
-файл не попадал в сборку). При расхождении первоисточник — ссылки выше.
+A local snapshot of the reference at the time of writing the spec lies next to it:
+[`REFERENCE_mux.go.txt`](REFERENCE_mux.go.txt) (the `.txt` extension, so that the
+file does not get into the build). On a discrepancy the primary source is the links above.
 
-## 3. Контракт
+## 3. Contract
 
-Новое поле в `V2RayXHTTPOptions` ([option/v2ray_xhttp.go](../../../option/v2ray_xhttp.go)):
+A new field in `V2RayXHTTPOptions` ([option/v2ray_xhttp.go](../../../option/v2ray_xhttp.go)):
 
 ```go
 // Xmux configures HTTP connection reuse. Nil selects Xray-compatible
@@ -70,191 +72,191 @@ type V2RayXHTTPXmuxOptions struct {
     CMaxReuseTimes   string `json:"c_max_reuse_times,omitempty"`  // "min-max"
     HMaxRequestTimes string `json:"h_max_request_times,omitempty"`// "min-max"
     HMaxReusableSecs string `json:"h_max_reusable_secs,omitempty"`// "min-max"
-    HKeepAlivePeriod int64  `json:"h_keep_alive_period,omitempty"`// секунды, НЕ range
+    HKeepAlivePeriod int64  `json:"h_keep_alive_period,omitempty"`// seconds, NOT a range
 }
 ```
 
-⚠️ `h_keep_alive_period` — единственное не-range поле (в референсе тоже
-`int64` без `GetNormalized*`-геттера). Задаёт `ReadIdleTimeout` HTTP/2-транспорта:
-`0` → дефолт (Chrome-подобный), отрицательное → keep-alive выключен.
+⚠️ `h_keep_alive_period` is the only non-range field (in the reference it is also
+an `int64` without a `GetNormalized*` getter). It sets the `ReadIdleTimeout` of the HTTP/2 transport:
+`0` → the default (Chrome-like), negative → keep-alive off.
 
-**Форма диапазонов — строка `"min-max"`**, как у всех прочих range-полей
-нашего XHTTP (`x_padding_bytes`, `sc_*`); см.
-[[SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT]] и память
-`xhttp-range-fields-string-form`. Референс использует
-`badoption.Range[int]` (форма `[min,max]`), Xray — `RangeConfig`;
-обе принимают и одиночное число. **Решение:** принимаем строковую форму
-как основную и дополнительно — JSON-массив `[min,max]` и голое число,
-чтобы конфиги из подписок (написанные под extended/Xray) не падали.
-Это расширение приёма, а не расхождение семантики.
+**The form of ranges is the string `"min-max"`**, like all the other range fields
+of our XHTTP (`x_padding_bytes`, `sc_*`); see
+[[SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT]] and the memory
+`xhttp-range-fields-string-form`. The reference uses
+`badoption.Range[int]` (the form `[min,max]`), Xray uses `RangeConfig`;
+both also accept a single number. **Decision:** we accept the string form
+as the main one and in addition a JSON array `[min,max]` and a bare number,
+so that configs from subscriptions (written for extended/Xray) do not fail.
+This is a widening of what is accepted, not a divergence of semantics.
 
-### Семантика полей
+### Field semantics
 
-| Поле | Значение | Дефолт (когда `xmux` отсутствует) |
+| Field | Meaning | Default (when `xmux` is absent) |
 |------|----------|-----------------------------------|
-| `max_concurrency` | сколько одновременно открытых потоков допускает **одно** HTTP-соединение | `0` (не ограничено) |
-| `max_connections` | сколько соединений держать в пуле; при недоборе всегда открывается новое | `3-3` |
-| `c_max_reuse_times` | сколько раз соединение может быть **выдано** под новый поток | `0` (без лимита) |
-| `h_max_request_times` | сколько HTTP-запросов проходит через соединение до вывода из пула | `600-900` |
-| `h_max_reusable_secs` | срок жизни соединения в пуле, секунды | `1800-3000` |
+| `max_concurrency` | how many simultaneously open streams **one** HTTP connection allows | `0` (unlimited) |
+| `max_connections` | how many connections to keep in the pool; when under the target a new one is always opened | `3-3` |
+| `c_max_reuse_times` | how many times a connection can be **handed out** for a new stream | `0` (no limit) |
+| `h_max_request_times` | how many HTTP requests pass through a connection before it is removed from the pool | `600-900` |
+| `h_max_reusable_secs` | the lifetime of a connection in the pool, seconds | `1800-3000` |
 
-Дефолты применяются при **отсутствии секции `xmux` — и при полностью пустой
-секции** (все поля — пустые строки, `h_keep_alive_period` = 0): это правило
-«всё или ничего» Xray-core (`infra/conf/transport_method.go`,
-`if c.Xmux == (XmuxConfig{})` — там `Xmux` поле-значение, и пустой объект
-неотличим от отсутствующего; подписки часто шлют полный объект с пустыми
-строками — issue #14). Секция **хотя бы с одним заполненным полем** дефолтов
-не получает вовсе: незаданные поля остаются нулями (= без лимита), как у
-Xray-клиента с тем же конфигом. ⚠️ У sing-box-extended пустая-но-присутствующая
-секция даёт нули (nil-гейт на указателе); при расхождении следуем Xray-core —
-он первоисточник семантики (§2).
+Defaults are applied when the `xmux` section is **absent — and also when the
+section is completely empty** (all fields are empty strings, `h_keep_alive_period` = 0): this is the
+"all or nothing" rule of Xray-core (`infra/conf/transport_method.go`,
+`if c.Xmux == (XmuxConfig{})` — there `Xmux` is a value field, and an empty object
+is indistinguishable from an absent one; subscriptions often send a full object with empty
+strings — issue #14). A section **with at least one field filled** gets
+no defaults at all: unset fields stay zeros (= no limit), like an
+Xray client with the same config. ⚠️ In sing-box-extended an empty-but-present
+section gives zeros (a nil gate on the pointer); on a divergence we follow Xray-core —
+it is the primary source of the semantics (§2).
 
-Значения дефолтов — текущие Xray-core (`infra/conf/transport_method.go`,
-коммит [`18e2839`](https://github.com/XTLS/Xray-core/commit/18e283909ca253d4220136eccca0a27006ea709f),
-обсуждение [XTLS/Xray-core#6376](https://github.com/XTLS/Xray-core/issues/6376)):
-пул из трёх соединений вместо соединения на каждый поток. Пачку параллельных
-TLS-соединений к одному серверу режет ТСПУ; три — число, которое по полевым
-отчётам проходит и на мобильном, и на проводном интернете. Прежний дефолт
-`max_concurrency 1-1` пришёл из sing-box-extended 2.6.4 и устарел (issue #32).
-При смене дефолтов в Xray сверять эту таблицу.
+The default values are the current Xray-core ones (`infra/conf/transport_method.go`,
+commit [`18e2839`](https://github.com/XTLS/Xray-core/commit/18e283909ca253d4220136eccca0a27006ea709f),
+discussion [XTLS/Xray-core#6376](https://github.com/XTLS/Xray-core/issues/6376)):
+a pool of three connections instead of a connection per stream. A batch of parallel
+TLS connections to one server is cut by TSPU; three is a number that, per field
+reports, passes on both mobile and wired internet. The previous default
+`max_concurrency 1-1` came from sing-box-extended 2.6.4 and is outdated (issue #32).
+When the defaults change in Xray, check this table.
 
-⚠️ Каждый диапазон **разыгрывается один раз** (`rand()`): для менеджера —
-при создании (`max_concurrency`, `max_connections`), для соединения — в
-момент его появления (`c_max_reuse_times`, `h_max_request_times`,
-`h_max_reusable_secs`). Не перевыбирается на каждый запрос.
+⚠️ Each range is **drawn once** (`rand()`): for the manager —
+at creation (`max_concurrency`, `max_connections`), for a connection — at
+the moment it appears (`c_max_reuse_times`, `h_max_request_times`,
+`h_max_reusable_secs`). It is not redrawn for each request.
 
-### Валидация
+### Validation
 
-`max_connections` и `max_concurrency` **взаимоисключающие**: если оба
-заданы с ненулевым верхом — ошибка конфигурации (текст референса:
+`max_connections` and `max_concurrency` are **mutually exclusive**: if both
+are set with a non-zero upper bound — a configuration error (the reference text:
 `max_connections cannot be specified together with max_concurrency`).
-Проверка — в `normalizeXmux` (`transport/v2rayxhttp/xmux.go`), вызывается из
-`NewClient` рядом с `normalizeMeta`. Проверено на живом ядре:
-`sing-box check` отвергает такой конфиг с этим текстом.
+The check is in `normalizeXmux` (`transport/v2rayxhttp/xmux.go`), called from
+`NewClient` next to `normalizeMeta`. Verified on a live core:
+`sing-box check` rejects such a config with this text.
 
-## 4. Механизм
+## 4. Mechanism
 
-Модель референса переносится один в один; отличия — только в типах
-(`intRange` вместо `badoption.Range[int]`) и в том, что у нас клиент
-client-only (см. §6).
+The reference model is carried over one to one; the differences are only in types
+(`intRange` instead of `badoption.Range[int]`) and in that our client
+is client-only (see §6).
 
-**`xmuxClient`** — одно HTTP-соединение плюс его счётчики:
-`openUsage` (сколько потоков сейчас на нём живёт), `leftUsage` (сколько
-раз ещё можно выдать), `leftRequests` (атомарный остаток HTTP-запросов),
-`unreusableAt` (дедлайн). Закрытие отложенное: `Close()` при
-`openUsage > 0` только помечает `closed`, реальный `XmuxConn.Close()`
-происходит, когда последний поток отпустит соединение (`AddOpenUsage(-1)`).
-Это критично — иначе ротация рвёт живые потоки пользователя.
+**`xmuxClient`** — one HTTP connection plus its counters:
+`openUsage` (how many streams live on it now), `leftUsage` (how many
+more times it can be handed out), `leftRequests` (an atomic remainder of HTTP requests),
+`unreusableAt` (the deadline). Closing is deferred: `Close()` with
+`openUsage > 0` only marks `closed`, the real `XmuxConn.Close()`
+happens when the last stream releases the connection (`AddOpenUsage(-1)`).
+This is critical — otherwise rotation breaks the user's live streams.
 
-**`xmuxManager`** — пул под мьютексом. `getXmuxClient()`:
+**`xmuxManager`** — a pool under a mutex. `getXmuxClient()`:
 
-1. **вытеснение** — из пула убираются соединения, у которых:
-   закрыт транспорт (`IsClosed()`), исчерпан `leftUsage`, исчерпан
-   `leftRequests`, или наступил `unreusableAt`. Вытесненные закрываются
-   (отложенно, см. выше);
-2. пул пуст → новое соединение;
-3. `max_connections > 0` и в пуле меньше — новое соединение;
-4. иначе среди пула отбираются те, у кого `openUsage < max_concurrency`
-   (при `max_concurrency == 0` — все);
-5. если таких нет → новое соединение;
-6. иначе — случайный выбор одного из кандидатов, декремент `leftUsage`.
-   ⚠️ Реализовано через наш `randIntn` (`math/rand`), а не `crypto/rand`
-   референса: выбор соединения из пула не является секретом, а пакет уже
-   использует `math/rand` для session-id и паддинга — держим один источник.
+1. **eviction** — connections are removed from the pool that have:
+   a closed transport (`IsClosed()`), an exhausted `leftUsage`, an exhausted
+   `leftRequests`, or whose `unreusableAt` has come. Evicted ones are closed
+   (deferred, see above);
+2. the pool is empty → a new connection;
+3. `max_connections > 0` and the pool has fewer — a new connection;
+4. otherwise from the pool those are selected that have `openUsage < max_concurrency`
+   (when `max_concurrency == 0` — all);
+5. if there are none → a new connection;
+6. otherwise — a random choice of one of the candidates, decrement of `leftUsage`.
+   ⚠️ Implemented through our `randIntn` (`math/rand`), not the reference's
+   `crypto/rand`: choosing a connection from the pool is not a secret, and the package already
+   uses `math/rand` for session-id and padding — we keep one source.
 
-**Точки интеграции в нашем клиенте**
+**Integration points in our client**
 ([transport/v2rayxhttp/client.go](../../../transport/v2rayxhttp/client.go)):
-`Client` получает `xmuxManager`; в `DialContext` соединение берётся из
-менеджера, счётчик поднимается `AddOpenUsage(+1)`, а в `Close()` conn'а —
-опускается `AddOpenUsage(-1)`. Декремент обязан быть **идемпотентным**
-(`sync.Once` на conn), иначе двойной `Close()` — а он у нас возможен, см.
-[[SPECS/TASKS/050-URLTEST_CANCELLABLE]] — уведёт счётчик в минус и
-соединение никогда не закроется.
+`Client` gets an `xmuxManager`; in `DialContext` the connection is taken from
+the manager, the counter is raised with `AddOpenUsage(+1)`, and in the conn's `Close()` it is
+lowered with `AddOpenUsage(-1)`. The decrement must be **idempotent**
+(`sync.Once` per conn), otherwise a double `Close()` — and it is possible for us, see
+[[SPECS/TASKS/050-URLTEST_CANCELLABLE]] — would take the counter negative and the
+connection would never close.
 
-`leftRequests` декрементируется на **каждый HTTP-запрос**, а не на
-каждый поток: в packet-up режиме один поток порождает много POST'ов
-(по одному на `Write`). Это тонкий момент — счётчик обязан жить в слое,
-через который проходят все запросы (`newRequest`/`RoundTrip`), иначе
-`h_max_request_times` не соблюдается и сервер увидит соединение, живущее
-дольше договорённого.
+`leftRequests` is decremented on **every HTTP request**, not on
+every stream: in packet-up mode one stream produces many POSTs
+(one per `Write`). This is a subtle point — the counter must live in the layer
+through which all requests pass (`newRequest`/`RoundTrip`), otherwise
+`h_max_request_times` is not honored and the server will see a connection living
+longer than agreed.
 
-## 5. Взаимодействие с существующим кодом
+## 5. Interaction with existing code
 
-**Дедлайны и отмена ([[SPECS/TASKS/050-URLTEST_CANCELLABLE]]).** Сейчас
-`Close()` XHTTP-conn'а рвёт пайп и освобождает dial. С XMUX добавляется
-второй смысл: отпустить соединение в пул. Порядок обязан быть таким:
-сначала завершить свой поток, потом `AddOpenUsage(-1)`. Тест на двойной
-`Close()` — обязателен.
+**Deadlines and cancellation ([[SPECS/TASKS/050-URLTEST_CANCELLABLE]]).** Right now
+the XHTTP conn's `Close()` breaks the pipe and frees the dial. With XMUX a
+second meaning is added: release the connection into the pool. The order must be:
+first finish its own stream, then `AddOpenUsage(-1)`. A test for a double
+`Close()` is mandatory.
 
-**Асинхронный download (`ead099674`).** `dialPacketUp`/`dialStreamUp`
-теперь отдают conn до получения response-заголовков; download-`RoundTrip`
-живёт в горутине. Счётчик `openUsage` обязан подниматься **до** запуска
-горутины и опускаться только когда закрылись обе половины — иначе
-соединение вернётся в пул, пока по нему ещё читают.
+**Asynchronous download (`ead099674`).** `dialPacketUp`/`dialStreamUp`
+now return the conn before the response headers are received; the download `RoundTrip`
+lives in a goroutine. The `openUsage` counter must be raised **before** the goroutine starts
+and lowered only when both halves have closed — otherwise the
+connection returns to the pool while it is still being read.
 
-**REALITY.** При `mode: auto` + REALITY выбирается stream-one
-(см. `reality_detect.go`). XMUX ортогонален выбору режима, но
-переиспользование REALITY-соединения — самый ценный случай по
-оптимизации (хендшейк дороже обычного TLS).
+**REALITY.** With `mode: auto` + REALITY stream-one is chosen
+(see `reality_detect.go`). XMUX is orthogonal to the mode choice, but
+reusing a REALITY connection is the most valuable case for
+optimization (the handshake is more expensive than a plain TLS one).
 
-## 6. Границы
+## 6. Boundaries
 
-- **Client-only.** Форк клиентский (память `fork-is-client-focused`),
-  серверная часть XMUX не реализуется. Поля, влияющие только на сервер,
-  не вводятся.
-- **`download`-секция референса** (отдельный транспорт/detour для
-  скачивания со своим `xmux`) **вне объёма**: у нас нет `Download`-опций
-  в `V2RayXHTTPOptions`. Второй менеджер (`xmuxManager2`) не нужен.
-  Если `download` появится — расширять отдельной задачей.
-- **`h_keep_alive_period`** — в референсе **есть**
-  (`option/v2ray_transport.go:500`, `int64`, секунды; без `GetNormalized*`-геттера,
-  читается напрямую в `createHTTPClient`). Задаёт `http2.Transport.ReadIdleTimeout`
-  (h2) или `quic.Config.KeepAlivePeriod` (h3); `0` → дефолт «как у Chrome»,
-  отрицательное → выключить. **Вводим** — это часть почерка соединения, ради
-  которого задача и делается. h3 у нас нет (см. ниже), поэтому применяется
-  только к h2.
+- **Client-only.** The fork is client-focused (memory `fork-is-client-focused`),
+  the server side of XMUX is not implemented. Fields that affect only the server
+  are not introduced.
+- **The reference's `download` section** (a separate transport/detour for
+  downloading with its own `xmux`) is **out of scope**: we have no `Download` options
+  in `V2RayXHTTPOptions`. A second manager (`xmuxManager2`) is not needed.
+  If `download` appears — extend in a separate task.
+- **`h_keep_alive_period`** — the reference **has it**
+  (`option/v2ray_transport.go:500`, `int64`, seconds; without a `GetNormalized*` getter,
+  read directly in `createHTTPClient`). It sets `http2.Transport.ReadIdleTimeout`
+  (h2) or `quic.Config.KeepAlivePeriod` (h3); `0` → the default "like Chrome",
+  negative → turn off. **We introduce it** — it is part of the connection's handwriting,
+  for which the task is being done. We have no h3 (see below), so it applies
+  only to h2.
 
-## 7. Критерии приёмки
+## 7. Acceptance criteria
 
-1. Конфиг с секцией `xmux` (в любой из трёх форм записи диапазона)
-   принимается без ошибок; конфиг без неё получает Xray-дефолты
+1. A config with an `xmux` section (in any of the three forms of writing a range)
+   is accepted without errors; a config without it gets the Xray defaults
    (`max_connections 3-3`, `h_max_request_times 600-900`,
    `h_max_reusable_secs 1800-3000`).
-2. `max_connections` вместе с `max_concurrency` → ошибка конфигурации.
-3. Юнит-тесты на `xmuxManager`: вытеснение по каждому из четырёх
-   критериев; открытие нового при пустом пуле / недоборе
-   `max_connections` / заполненном `max_concurrency`; декремент
-   `leftUsage`; отложенное закрытие при `openUsage > 0`.
-4. Тест на идемпотентность: двойной `Close()` conn'а уменьшает
-   `openUsage` ровно на 1.
-5. Тест на `h_max_request_times` в packet-up: N POST'ов по одному потоку
-   выводят соединение из пула.
-6. `debug`-лог: открытие нового соединения и каждое вытеснение с
-   указанием причины (`closed` / `reuse` / `requests` / `expired`) —
-   это замена метрикам, см. §8.2.
-7. `go test ./transport/v2rayxhttp/...` зелёный; `gofmt` чист;
-   сборка под lx-тегами проходит.
-8. **Полевая проверка на живом Xray-сервере** — обязательна до перевода
-   статуса в C: сессия поднимается, переживает ротацию по
-   `h_max_request_times`, не рвёт активные потоки при вытеснении.
+2. `max_connections` together with `max_concurrency` → a configuration error.
+3. Unit tests on `xmuxManager`: eviction by each of the four
+   criteria; opening a new one on an empty pool / under-target
+   `max_connections` / a full `max_concurrency`; the decrement of
+   `leftUsage`; deferred closing when `openUsage > 0`.
+4. An idempotence test: a double `Close()` of the conn decreases
+   `openUsage` by exactly 1.
+5. A test for `h_max_request_times` in packet-up: N POSTs on one stream
+   take the connection out of the pool.
+6. A `debug` log: opening a new connection and each eviction with
+   the reason (`closed` / `reuse` / `requests` / `expired`) —
+   this replaces metrics, see §8.2.
+7. `go test ./transport/v2rayxhttp/...` is green; `gofmt` is clean;
+   the build under lx tags passes.
+8. **A field check against a live Xray server** is mandatory before moving the
+   status to C: the session comes up, survives rotation by
+   `h_max_request_times`, does not break active streams on eviction.
 
-## 8. Открытые вопросы
+## 8. Open questions
 
-1. **Дефолты при отсутствии `xmux`.** Референс включает XMUX всегда.
-   Для нас это меняет поведение существующих конфигов (сейчас пул
-   не ограничен ничем, кроме `http.Transport`). Принять поведение
-   референса (совместимость) — или включать XMUX только при явной
-   секции (консервативность)? Спека написана под **первый** вариант,
-   как более совместимый; решение за владельцем.
-2. ~~**Метрики в observability.**~~ **Решено 2026-08-11: не делать в этой
-   задаче.** Состояние пула детерминировано конфигом (в отличие от urltest
-   и DNS, где наблюдаемость появилась из-за зависимости от сети), а
-   реальный вопрос отладки — «переиспользовалось ли соединение» — читается
-   по времени открытия потоков, а не по числу соединений в пуле. Цена шва
-   (proto → регенерация `pb.go` через `lx-proto` → поддержка в LxBox и
-   лаунчере) несоразмерна. **Вместо этого:** `debug`-лог в самом
-   транспорте — строка при открытии нового соединения и при вытеснении с
-   причиной (`closed` / `reuse` / `requests` / `expired`). Этого хватает
-   для полевой проверки §7. Метрики — отдельной задачей в
-   [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md), если
-   полевой прогон покажет, что нужен взгляд снаружи ядра.
+1. **Defaults when `xmux` is absent.** The reference enables XMUX always.
+   For us this changes the behavior of existing configs (right now the pool
+   is limited by nothing except `http.Transport`). Accept the reference
+   behavior (compatibility) — or enable XMUX only with an explicit
+   section (conservatism)? The spec is written for the **first** option,
+   as the more compatible one; the decision is the owner's.
+2. ~~**Metrics in observability.**~~ **Decided 2026-08-11: not to do in this
+   task.** The state of the pool is determined by the config (unlike urltest
+   and DNS, where observability appeared because of dependence on the network), and
+   the real debugging question — "was the connection reused" — is read
+   from the opening time of streams, not from the number of connections in the pool. The price of the seam
+   (proto → regenerating `pb.go` through `lx-proto` → support in LxBox and
+   the launcher) is out of proportion. **Instead:** a `debug` log in the
+   transport itself — a line when a new connection is opened and on eviction with
+   the reason (`closed` / `reuse` / `requests` / `expired`). This is enough
+   for the field check §7. Metrics — as a separate task in
+   [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md), if
+   a field run shows that a view from outside the core is needed.

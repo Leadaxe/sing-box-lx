@@ -1,10 +1,12 @@
 # TASKS: 121 — MASQUE_AUTO_MEMORY_TTL
 
-**Фича:** [009-MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) · план — [PLAN.md](PLAN.md)
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
-- [x] 1. SPEC/PLAN/TASKS; строка 121 в Roadmap и FEATURE 009
-- [x] 2. `outbound.go`: окно по лестнице 1 с → 10 с → 30 с → 5 мин → 10 мин, сброс на чтении, возврат на первую ступень победой h3
-- [x] 3. `auto_memory_lx_test.go`; существующие тесты 074/108 зелёные
-- [x] 4. SPEC 074 (правило памяти), FEATURE 009 (границы), lx-config §4, protocols-transports §3.7, changelog
-- [x] 5. GL: 16 подъёмов в `auto` против живого WARP — после отказа h3 следующий подъём снова h3
-- [x] 6. IMPLEMENTATION_REPORT.md; статус I
+**Feature:** [009-MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) · plan — [PLAN.md](PLAN.md)
+
+- [x] 1. SPEC/PLAN/TASKS; row 121 in the Roadmap and FEATURE 009
+- [x] 2. `outbound.go`: a window by the ladder 1 s → 10 s → 30 s → 5 min → 10 min, reset on read, return to the first rung on an h3 win
+- [x] 3. `auto_memory_lx_test.go`; the existing tests 074/108 are green
+- [x] 4. SPEC 074 (the memory rule), FEATURE 009 (limits), lx-config §4, protocols-transports §3.7, changelog
+- [x] 5. GL: 16 bring-ups in `auto` against live WARP — after an h3 failure the next bring-up is h3 again
+- [x] 6. IMPLEMENTATION_REPORT.md; status I

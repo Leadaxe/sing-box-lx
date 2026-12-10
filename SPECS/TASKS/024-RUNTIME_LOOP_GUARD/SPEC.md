@@ -1,304 +1,304 @@
-# SPEC 024 — Guard от runtime-колец в detour/selector-цепочках
+# SPEC 024 — Guard against runtime loops in detour/selector chains
 
-**Фича:** [RESEARCH](../../FEATURES/011-RESEARCH/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-> **Design record, не задание на реализацию.** Ядро sing-box-lx по этой спеке
-> **не трогаем**. Документ фиксирует: (1) как ядро реально ведёт себя при кольце в
-> графе outbound'ов, (2) полную событийную модель ядерного guard'а, которую мы
-> проработали, (3) доказательство (адверсарской проверкой), что даже корректный
-> ядерный guard **негерметичен** без покрытия ещё 6+ путей мутации, и (4) итоговое
-> решение — защита на уровне UI (LxBox).
+**Feature:** [RESEARCH](../../FEATURES/011-RESEARCH/FEATURE.md)
+
+> **A design record, not an implementation task.** We **do not touch** the sing-box-lx core
+> for this spec. The document records: (1) how the core actually behaves when the outbound
+> graph has a loop, (2) the full event model of a core guard that we worked out, (3) proof
+> (by adversarial review) that even a correct core guard is **not watertight** without
+> covering 6+ more mutation paths, and (4) the final decision — protection at the UI level
+> (LxBox).
 >
-> Статус: **DEFERRED** (в ядре отложено, решение владельца 2026-07-06).
-> Защита реализуется на уровне UI: LxBox валидирует выбор до вызова
-> `SelectOutbound` через `CommandClient`.
-> Целевая база: lx-1.14.
-> Связанные памятки: [[spec024-loop-guard-app-level]],
+> Status: **DEFERRED** (deferred in the core, owner's decision 2026-07-06).
+> The protection is implemented at the UI level: LxBox validates the selection before calling
+> `SelectOutbound` through `CommandClient`.
+> Target base: lx-1.14.
+> Related notes: [[spec024-loop-guard-app-level]],
 > [[lx-commandclient-extensions-spec014]], [[lx-spec017-connection-detour]],
 > [[spec020-idle-tick-misses-endpoints]], [[badjson-empty-slice-collapses-to-nil]].
 
-| Поле | Значение |
+| Field | Value |
 |---|---|
-| Тип | F (feature) — защитный guard |
-| Статус | **DEFERRED** — дизайн проработан и верифицирован, в ядре не реализуется; защита уходит на UI |
-| Ветка | *(нет — код в ядро не пишется)* |
-| Файлы | *(нет — ядро не трогаем; при возврате в ядро зона касания перечислена в §8)* |
-| Связано | SPEC 014 (CommandClient), SPEC 017 (Connection.Detour), SPEC 019 (urltest balancer), SPEC 020 (idle-suspend reachability) |
+| Type | F (feature) — protective guard |
+| Status | **DEFERRED** — the design is worked out and verified, not implemented in the core; the protection moves to the UI |
+| Branch | *(none — no code is written in the core)* |
+| Files | *(none — the core is not touched; if it returns to the core, the touch zone is listed in §8)* |
+| Related | SPEC 014 (CommandClient), SPEC 017 (Connection.Detour), SPEC 019 (urltest balancer), SPEC 020 (idle-suspend reachability) |
 
 ---
 
-## 1. Проблема
+## 1. Problem
 
-Ядро трактует outbound'ы как ориентированный граф; рёбра берёт из
-`Dependencies() []string` (`adapter/outbound.go:20`). Обычный outbound → его
-`detour` (одно ребро), selector → **все** свои члены (`options.Outbounds`,
+The core treats outbounds as a directed graph; edges come from
+`Dependencies() []string` (`adapter/outbound.go:20`). A regular outbound → its
+`detour` (one edge), a selector → **all** its members (`options.Outbounds`,
 `protocol/group/selector.go:50`).
 
-**Статическое кольцо ловится на старте.** `startOutbounds`
-(`adapter/outbound/manager.go:96`) делает топосортировку по Кану: узел стартует
-только когда все его `Dependencies()` запущены. Если проход не продвинулся —
-`lintOutbound` (`adapter/outbound/manager.go:147`) идёт по незапущенным
-зависимостям и на повторном теге в пути возвращает:
+**A static loop is caught at startup.** `startOutbounds`
+(`adapter/outbound/manager.go:96`) does a Kahn topological sort: a node starts
+only when all its `Dependencies()` are started. If a pass makes no progress,
+`lintOutbound` (`adapter/outbound/manager.go:147`) walks the not-yet-started
+dependencies and returns, on a repeated tag in the path:
 
 ```
 circular outbound dependency: sel1 -> sel2 -> sel1   (manager.go:153)
 ```
 
-`box.Start()` → ошибка, инстанс не поднимается. Это покрывает и статический
-`detour`, и кольцо со звеном-selector (selector объявляет всех членов
-зависимостями, цикл виден независимо от `default`).
+`box.Start()` → error, the instance does not come up. This covers both a static
+`detour` and a loop with a selector link (a selector declares all members as
+dependencies, so the cycle is visible regardless of `default`).
 
-**Рантайм-кольцо НЕ ловится нигде.** `SelectOutbound`
-(`protocol/group/selector.go:125`) применяет выбор безусловно — перед
-`s.selected.Store(detour)` нет ни проверки достижимости самого себя, ни счётчика
-хопов. Старторный детект в рантайме повторно не гоняется. Сценарий:
+**A runtime loop is NOT caught anywhere.** `SelectOutbound`
+(`protocol/group/selector.go:125`) applies the selection unconditionally — before
+`s.selected.Store(detour)` there is neither a check that it reaches itself nor a hop
+counter. The startup detection is not run again at runtime. The scenario:
 
-1. валидный (ацикличный) старт;
-2. через Clash API / `CommandClient` селекторы переключаются так, что активные
-   рёбра замыкаются (`sel1.Now → vpn(detour=sel2)`, `sel2.Now → sel1`);
-3. следующий dial: `DialContext → DialContext → …` без терминатора;
-4. **`fatal error: stack overflow`** — Go runtime-фатал, **не ловится
-   `recover()`**, роняет весь процесс (всё ядро, не одно соединение).
+1. a valid (acyclic) start;
+2. through the Clash API / `CommandClient` the selectors are switched so that the active
+   edges close up (`sel1.Now → vpn(detour=sel2)`, `sel2.Now → sel1`);
+3. the next dial: `DialContext → DialContext → …` with no terminator;
+4. **`fatal error: stack overflow`** — a Go runtime fatal, **not caught by
+   `recover()`**, kills the whole process (the entire core, not one connection).
 
-`Selector.DialContext` (`protocol/group/selector.go:161`) просто форвардит в
-выбранный узел без ограничения глубины. Единственный `visited`-guard в форке —
-в трекере detour-chain (SPEC 017, `common/trafficcontrol/tracker.go:122`) — это
-метаданные, не dial-путь; петлю в dial он не предотвращает.
+`Selector.DialContext` (`protocol/group/selector.go:161`) just forwards to the
+selected node with no depth limit. The only `visited` guard in the fork is in the
+detour-chain tracker (SPEC 017, `common/trafficcontrol/tracker.go:122`) — it is
+metadata, not the dial path; it does not prevent a loop in dial.
 
-## 2. Что реализуем (модель) — и почему в ядре отложено
+## 2. What we implement (the model) — and why it is deferred in the core
 
-**Модель (событийный guard).** Инвариант: активный граф маршрутизации ацикличен.
-Активное ребро — то, по которому реально пойдёт dial *сейчас*: selector → `Now()`,
-urltest(round_robin) → `ActiveTags()` (весь пул), urltest(legacy) →
-`selectedOutboundTCP/UDP`, обычный outbound → статический `detour`.
+**The model (an event guard).** Invariant: the active routing graph is acyclic.
+An active edge is the one the dial will actually follow *right now*: selector → `Now()`,
+urltest(round_robin) → `ActiveTags()` (the whole pool), urltest(legacy) →
+`selectedOutboundTCP/UDP`, a regular outbound → its static `detour`.
 
-Лемма: цикл не появляется «сам» — его достраивает **одно** событие мутации
-(замыкающее ребро). Если каждое событие перед коммитом проверяет «не достигаю ли
-я сам себя вниз по активным рёбрам» (`reachesDown(candidate, selfTag)`) —
-замыкающее ребро не коммитится никогда. Обход **вниз** от кандидата; обход вверх
-(`ConsumersOf`) избыточен — замыкатель ловит петлю раньше жертвы. Dial-путь не
-трогается вовсе.
+Lemma: a cycle does not appear "by itself" — it is completed by **one** mutation event
+(the closing edge). If every event checks before the commit "do I reach myself down the
+active edges" (`reachesDown(candidate, selfTag)`), the closing edge is never committed.
+The walk goes **down** from the candidate; walking up (`ConsumersOf`) is redundant — the
+closer catches the loop earlier than the victim. The dial path is not touched at all.
 
-**Почему отложено (решение владельца 2026-07-06).** Адверсарская проверка (§6)
-показала: даже корректный ядерный guard **негерметичен** без значительной
-дополнительной работы — он покрывает прямые записи полей выбора, но **пропускает**
-endpoint-manager, `Remove`, clash-mode, history-side-channels, и — критично —
-доказуемо ломается на расхождении pointer-графа (по которому идёт dial) и
-tag-графа (который обходит guard) после рантайм-`Create`. Закрыть всё это в ядре =
-широкая дельта к upstream (переписать selector/urltest на tag-resolve, guard в
-двух менеджерах, generation-aware DetourDialer, конвертация полей в атомики) при
-том, что в практике LxBox кольцо создаёт только выбор, который инициирует само
-приложение. Поэтому защита ставится там, где создаётся ребро — в UI.
+**Why deferred (owner's decision 2026-07-06).** The adversarial review (§6) showed that
+even a correct core guard is **not watertight** without significant extra work: it covers
+direct writes to the selection fields but **misses** the endpoint manager, `Remove`,
+clash-mode, history side channels, and — critically — provably breaks on the divergence
+between the pointer graph (which dial follows) and the tag graph (which the guard walks)
+after a runtime `Create`. Closing all of this in the core = a wide delta against upstream
+(rewrite selector/urltest to tag-resolve, a guard in two managers, a generation-aware
+DetourDialer, converting fields to atomics), while in LxBox practice a loop is created
+only by a selection that the app itself initiates. So the protection goes where the
+edge is created — in the UI.
 
-## 3. Как ядро ведёт себя сегодня (справочная база)
+## 3. How the core behaves today (reference baseline)
 
-| Фаза | Триггер | Защита в ядре | Поведение |
+| Phase | Trigger | Protection in the core | Behavior |
 |---|---|---|---|
-| Старт | Статическое кольцо `detour` | ✅ топосорт | `box.Start()` → `circular outbound dependency`, старт отклонён |
-| Старт | Кольцо со звеном-`selector` | ✅ (selector = все члены в `Dependencies()`) | То же |
-| Рантайм-dial | Ацикличный detour | ⚪ не нужна | Штатно, рекурсия конечна |
-| Рантайм-API | Кольцо через `SelectOutbound` после старта | ❌ **нет** | Валидный старт → dial → `fatal stack overflow`, падение процесса |
+| Startup | Static `detour` loop | ✅ topological sort | `box.Start()` → `circular outbound dependency`, the start is rejected |
+| Startup | Loop with a `selector` link | ✅ (selector = all members in `Dependencies()`) | Same |
+| Runtime dial | Acyclic detour | ⚪ not needed | Normal, the recursion is finite |
+| Runtime API | Loop via `SelectOutbound` after start | ❌ **none** | Valid start → dial → `fatal stack overflow`, the process crashes |
 
-## 4. Событийная модель E1–E5 (ядерный дизайн, для справки)
+## 4. The E1–E5 event model (the core design, for reference)
 
-`reachesDown(from, targetTag)` — DFS по активным рёбрам от `from`, теги
-резолвятся live через `OutboundManager.Outbound()`, с `visited`-множеством;
-возвращает true, если встречен `targetTag`. Диспетчеризация — как в
-`walkReachable` (`route/reachability_lx.go:115`): интерфейс `ActiveTags()` →
-`adapter.OutboundGroup` (`Now()`) → `Dependencies()`. Порядок важен: urltest
-реализует `OutboundGroup` тоже, и падение группы в `Dependencies()` дало бы
-ложные срабатывания на ромбах.
+`reachesDown(from, targetTag)` — a DFS over active edges from `from`, tags are
+resolved live through `OutboundManager.Outbound()`, with a `visited` set;
+returns true if `targetTag` is met. The dispatch is the same as in
+`walkReachable` (`route/reachability_lx.go:115`): the `ActiveTags()` interface →
+`adapter.OutboundGroup` (`Now()`) → `Dependencies()`. The order matters: urltest
+implements `OutboundGroup` too, and falling through to `Dependencies()` for a group
+would give false positives on diamonds.
 
-| # | Событие | Коммит ребра | Guard | Реакция на петлю |
+| # | Event | Edge commit | Guard | Reaction to a loop |
 |---|---|---|---|---|
-| E1 | `Selector.SelectOutbound(X)` | `s.selected.Store` (`selector.go:143`) | `reachesDown(X, self)` до Store | `return false` + **warn в лог** |
-| E2 | `Selector.Start` cache-restore | `s.selected.Store` (`selector.go:93`, в обход E1) | тот же чек перед Store | откат на `default`/`tags[0]` + warn |
-| E3 | urltest health-check → `setSlots` | `setSlots` (`urltest_balance_lx.go:146`) | из плана-occupancy выкинуть петлевые теги (I/O — вне лока) | тег не входит в пул + warn (с анти-спам dedup) |
-| E4 | urltest legacy `performUpdateCheck` | `selectedOutboundTCP/UDP` (`urltest.go:552/558`) | тот же чек перед присваиванием | оставить прежний + warn |
-| E5 | `Manager.Create` (в т.ч. replace) | статическое ребро, никого не зовёт | `lintOutbound`-стиль: `reachesDown(dep, newTag)` по каждой зависимости | `Create` → error, нода не добавляется |
+| E1 | `Selector.SelectOutbound(X)` | `s.selected.Store` (`selector.go:143`) | `reachesDown(X, self)` before Store | `return false` + **warn in the log** |
+| E2 | `Selector.Start` cache restore | `s.selected.Store` (`selector.go:93`, bypassing E1) | the same check before Store | roll back to `default`/`tags[0]` + warn |
+| E3 | urltest health check → `setSlots` | `setSlots` (`urltest_balance_lx.go:146`) | drop the loop tags from the occupancy plan (I/O stays outside the lock) | the tag does not enter the pool + warn (with anti-spam dedup) |
+| E4 | urltest legacy `performUpdateCheck` | `selectedOutboundTCP/UDP` (`urltest.go:552/558`) | the same check before the assignment | keep the previous one + warn |
+| E5 | `Manager.Create` (including replace) | a static edge, calls nobody | `lintOutbound` style: `reachesDown(dep, newTag)` for each dependency | `Create` → error, the node is not added |
 
-**«Ошибки выбора кидаем в лог»** (требование владельца): на отклонённом E1/E2/E4
-пишем `warn` и оставляем прежнее валидное состояние; на E3 петлевой тег молча не
-входит в пул с warn-дедупом (health-check периодичен, иначе спам каждый тик); на
-E5 — error из `Create` (внешний вызывающий видит его как HTTP 400 / gRPC
+**"Selection errors go to the log"** (an owner requirement): on a rejected E1/E2/E4 we
+write `warn` and keep the previous valid state; on E3 a loop tag silently stays out of the
+pool with a warn dedup (the health check is periodic, otherwise it would spam every tick);
+on E5 — an error from `Create` (an external caller sees it as HTTP 400 / gRPC
 InvalidArgument).
 
-## 5. Гонка и её решение (topologyMu) — верифицировано
+## 5. The race and its solution (topologyMu) — verified
 
-**Гонка (TOCTOU).** Два события в разных группах проверяют каждый свой снимок,
-оба видят «ацикличино», оба коммитят, вместе замыкают. Пример: параллельно
-`sel1.Select(vpnA→sel2)` и `sel2.Select(vpnB→sel1)` — обе проверки проходят, оба
-Store, кольцо.
+**The race (TOCTOU).** Two events in different groups each check their own snapshot,
+both see "acyclic", both commit, and together they close a loop. Example: in parallel
+`sel1.Select(vpnA→sel2)` and `sel2.Select(vpnB→sel1)` — both checks pass, both
+Store, a loop.
 
-**Решение.** Один мьютекс топологии `topologyMu` на Manager, удерживаемый через
-всю пару **[walk + commit]** каждого события E1–E5. Коммиты линеаризуются; walk
-события k видит коммит k-1. Индукция: граф ацикличен до коммита k → walk k видит
-истинный активный граф → замыкающее ребро всегда детектится. Dial-путь
-`topologyMu` **не берёт никогда** → ноль на соединениях.
+**The solution.** One topology mutex `topologyMu` on the Manager, held across the whole
+pair **[walk + commit]** of each event E1–E5. Commits are linearized; the walk of
+event k sees the commit of k-1. Induction: the graph is acyclic before commit k → walk k
+sees the true active graph → the closing edge is always detected. The dial path
+**never** takes `topologyMu` → zero cost on connections.
 
-**Отвергнутые альтернативы:** оптимистичный (generation + откат) — между коммитом
-и откатом кольцо реально существует, dial в окне падает; per-group локи — кольцо
-межгрупповое, локальные локи не линеаризуют кросс-групповые коммиты.
+**Rejected alternatives:** optimistic (generation + rollback) — between the commit
+and the rollback the loop really exists, a dial in the window crashes; per-group locks —
+the loop is cross-group, local locks do not linearize cross-group commits.
 
-**Deadlock-вердикт: HOLDS** (адверсарий не смог построить инверсию) при трёх
-условиях, подтверждённых лок-инвентарём:
-1. Порядок `topologyMu` внешний, `{m.access, b.access, g.access, endpointMgr,
-   resumeMu}` — внутренние листья; ни из-под одного внутреннего лока не достижим
-   `topologyMu`.
-2. `onChange` после `setSlots` остаётся lock-free (сейчас — атомик-стор,
-   `urltest_balance_lx.go:152-157`); никогда не должен звать route-локи.
-3. Сетевой I/O URL-тестов остаётся **вне** `topologyMu`: под локом только
-   [фильтр плана + `setSlots`]. `balancePoolFirstLive`
-   (`urltest.go:691`) — единственное место, требующее разбиения на фазы (I/O
-   `:604/:647` перемешан с построением плана); переиспользовать чистый планировщик
+**Deadlock verdict: HOLDS** (the adversary could not build an inversion) under four
+conditions confirmed by the lock inventory:
+1. The order is `topologyMu` outer, `{m.access, b.access, g.access, endpointMgr,
+   resumeMu}` inner leaves; `topologyMu` is not reachable from under any inner lock.
+2. `onChange` after `setSlots` stays lock-free (currently an atomic store,
+   `urltest_balance_lx.go:152-157`); it must never call route locks.
+3. The network I/O of URL tests stays **outside** `topologyMu`: under the lock only
+   [the plan filter + `setSlots`]. `balancePoolFirstLive`
+   (`urltest.go:691`) is the only place that needs to be split into phases (the I/O
+   `:604/:647` is interleaved with building the plan); reuse the pure planner
    `planFirstLivePool` (`urltest_balance_lx.go:245`).
-4. Существующую инверсию починить: PostStart держит `g.access` через
-   `seedPool→setSlots` (`urltest.go:360-366`) — `topologyMu` брать в PostStart
-   **до** `g.access`, не на слое `setSlots`.
+4. Fix the existing inversion: PostStart holds `g.access` through
+   `seedPool→setSlots` (`urltest.go:360-366`) — take `topologyMu` in PostStart
+   **before** `g.access`, not at the `setSlots` layer.
 
-Посткоммит-побочки (`cacheFile.StoreSelected` — bbolt disk write `selector.go:148`;
-`Interrupt`; `NotifyUpdated`) вынести **после** релиза `topologyMu`.
+Post-commit side effects (`cacheFile.StoreSelected` — a bbolt disk write `selector.go:148`;
+`Interrupt`; `NotifyUpdated`) are moved **after** releasing `topologyMu`.
 
-## 6. Почему даже полный ядерный guard негерметичен (адверсарский вердикт: BREAKS)
+## 6. Why even the full core guard is not watertight (adversarial verdict: BREAKS)
 
-Три атакующих агента (deadlock / TOCTOU / false-positives). **False-positives:
-HOLDS** — ни одна легитимная конфигурация не отклоняется ложно (ромбы, shared
-chains, over-approximation пула — все корректны; ловушка реализации: `reachesDown`
-живёт в `adapter/outbound`, не может type-assert-ить `*group.Selector` из-за
-import cycle → только интерфейс-диспетчеризация). **Deadlock: HOLDS** при фиксах
-§5. Но **TOCTOU: BREAKS** по двум независимым осям:
+Three attacking agents (deadlock / TOCTOU / false positives). **False positives:
+HOLDS** — no legitimate configuration is rejected falsely (diamonds, shared
+chains, over-approximation of the pool are all correct; an implementation trap: `reachesDown`
+lives in `adapter/outbound`, so it cannot type-assert `*group.Selector` because of an
+import cycle → interface dispatch only). **Deadlock: HOLDS** with the fixes of
+§5. But **TOCTOU: BREAKS** along two independent axes:
 
-**(A) Дыра покрытия — множество E1–E5 НЕ полно.** Вне набора (verified):
+**(A) A coverage hole — the set E1–E5 is NOT complete.** Outside the set (verified):
 1. **endpoint Manager.Create/Remove** (`adapter/endpoint/manager.go:120/97`) —
-   WG/AWG-эндпоинты hot-replace'ятся с теми же replace-семантиками, несут
-   `Dependencies()`, `Outbound()` проваливается в `m.endpoint.Get`
-   (`manager.go:208`) → эндпоинты равноправные узлы графа, но E5 их не покрывает.
-   **Критично:** round_robin-пул резолвит теги live per-dial → кольцо через
-   эндпоинт исполнится без staleness. Фикс: E5 дословно на endpoint-manager +
-   регистрация endpoint-deps в `dependByTag`.
-2. **outbound Manager.Remove** — переназначает `m.defaultOutbound` на
-   `outbounds[0]` (`manager.go:249-254`) до проверки `dependByTag`; отклонённый
-   Remove всё равно размапливает тег → walk под-аппроксимирует. Фикс: проверять
-   `dependByTag` первым, мутировать после.
-3. **clash-mode switch** (`clashapi/server.go:218`) — меняет rule→outbound ребро
-   (роутеры не узлы цикла, риск низкий).
-4. **URL-test history side-channels** (`clashapi/proxies.go`, dial-error deletes
-   `urltest.go:243/269`) — в cold-start окне (пул пуст, `selectedOutbound*` nil)
-   эффективное ребро пересчитывается per-dial из history **без события Store**.
-   Фикс: моделировать группу с nil/пустым committed-ребром как имеющую активные
-   рёбра ко **всем** членам (безопасная над-аппроксимация в cold-окне).
+   WG/AWG endpoints are hot-replaced with the same replace semantics, carry
+   `Dependencies()`, and `Outbound()` falls through to `m.endpoint.Get`
+   (`manager.go:208`) → endpoints are equal nodes of the graph, but E5 does not cover them.
+   **Critical:** the round_robin pool resolves tags live per dial → a loop through an
+   endpoint would execute with no staleness. Fix: E5 verbatim on the endpoint manager +
+   registering the endpoint deps in `dependByTag`.
+2. **outbound Manager.Remove** — reassigns `m.defaultOutbound` to
+   `outbounds[0]` (`manager.go:249-254`) before checking `dependByTag`; a rejected
+   Remove still unmaps the tag → the walk under-approximates. Fix: check
+   `dependByTag` first, mutate after.
+3. **clash-mode switch** (`clashapi/server.go:218`) — changes a rule→outbound edge
+   (routers are not cycle nodes, low risk).
+4. **URL-test history side channels** (`clashapi/proxies.go`, dial-error deletes
+   `urltest.go:243/269`) — in the cold-start window (the pool is empty, `selectedOutbound*` is nil)
+   the effective edge is recomputed per dial from history **with no Store event**.
+   Fix: model a group with a nil/empty committed edge as having active
+   edges to **all** members (a safe over-approximation in the cold window).
 
-**(B) Дыра soundness — pointer-граф ≠ tag-граф.** Race-claim доказывает
-ацикличность **tag**-графа, но dial идёт по **pointer**-графу
-(`selector.selected` / замороженные urltest-слайсы / `sync.Once` DetourDialer'ы),
-который расходится с tag-графом после любого `Create`-replace. Verified staleness
-(§ниже): после replace три держателя устаревают —
-(1) `DetourDialer` (`common/dialer/detour.go:52-77`) резолвит тег один раз лениво
-и кэширует указатель И ошибку навсегда;
-(2) `Selector` (`selector.go:77-84`) снапшотит членов в `s.outbounds` на Start,
-`SelectOutbound`/`DialContext` используют только кэш;
-(3) urltest legacy замораживает `[]adapter.Outbound` на Start (`urltest.go:82-91`),
-причём `testNodes` (`:518`) health-чекает **новый** объект по live-тегу, пока
-трафик идёт в **старый** указатель.
+**(B) A soundness hole — pointer graph ≠ tag graph.** The race claim proves
+the acyclicity of the **tag** graph, but the dial follows the **pointer** graph
+(`selector.selected` / frozen urltest slices / `sync.Once` DetourDialers),
+which diverges from the tag graph after any `Create` replace. Verified staleness
+(§ below): after a replace three holders go stale —
+(1) `DetourDialer` (`common/dialer/detour.go:52-77`) resolves the tag once, lazily,
+and caches the pointer AND the error forever;
+(2) `Selector` (`selector.go:77-84`) snapshots the members into `s.outbounds` at Start,
+`SelectOutbound`/`DialContext` use only the cache;
+(3) urltest legacy freezes `[]adapter.Outbound` at Start (`urltest.go:82-91`),
+and `testNodes` (`:518`) health-checks the **new** object by the live tag while
+traffic goes to the **old** pointer.
 
-Адверсарий даёт конкретную двух-`Create` последовательность, где все E1–E5
-проходят, live tag-граф провабельно ацикличен, а первый dial через selector
-рекурсирует в stack overflow. **Индукция «walk видит текущий граф» ложна как
-заявлено** — верна только для tag-рёбер. Фикс: сделать dial-граф = tag-графу
-(selector/urltest legacy хранят **теги**, резолвят per-dial — паттерн уже доказан
-балансировщиком SPEC 019 `urltest.go:195-201`, стоимость — один map-lookup на
-соединение) + generation-aware DetourDialer.
+The adversary gives a concrete two-`Create` sequence in which all of E1–E5
+pass, the live tag graph is provably acyclic, and the first dial through a selector
+recurses into a stack overflow. **The induction "the walk sees the current graph" is false
+as stated** — it holds only for tag edges. Fix: make the dial graph = the tag graph
+(selector/urltest legacy store **tags** and resolve per dial — a pattern already proven
+by the SPEC 019 balancer `urltest.go:195-201`, the cost is one map lookup per
+connection) + a generation-aware DetourDialer.
 
-**Единственная смягчающая деталь:** оба критических сценария требуют рантайм-вызова
-`Manager.Create`, которого в дереве сейчас нет ни одного. Но само существование E5
-показывает, что рантайм-`Create` — в модели угроз дизайна, значит guard обязан
-работать и там, а там он ломается.
+**The only mitigating detail:** both critical scenarios require a runtime call of
+`Manager.Create`, of which there is none in the tree right now. But the very existence of E5
+shows that a runtime `Create` is in the design's threat model, so the guard must
+work there too, and there it breaks.
 
-## 7. Решение — защита на уровне UI (LxBox)
+## 7. Decision — protection at the UI level (LxBox)
 
-Ребро создаёт выбор; выборы в LxBox инициирует приложение. Значит валидация
-ставится в приложении **до** вызова `SelectOutbound` через `CommandClient`:
+An edge is created by a selection; selections in LxBox are initiated by the app. So the
+validation goes in the app **before** calling `SelectOutbound` through `CommandClient`:
 
-- перед применением выбора LxBox строит активный граф из уже отдаваемых ядром
-  данных (`GetGroups`/`GetOutbounds` — SPEC 014; `Connection.Detour` — SPEC 017) и
-  проверяет `reachesDown(candidate, selfTag)`;
-- при петле — не вызывает `SelectOutbound`, показывает пользователю, что выбор
-  создаёт кольцо;
-- ядро остаётся минимальной дельтой к upstream.
+- before applying a selection, LxBox builds the active graph from the data the core already
+  serves (`GetGroups`/`GetOutbounds` — SPEC 014; `Connection.Detour` — SPEC 017) and
+  checks `reachesDown(candidate, selfTag)`;
+- on a loop it does not call `SelectOutbound` and shows the user that the selection
+  creates a loop;
+- the core stays a minimal delta against upstream.
 
-**Residual-риски UI-подхода (сознательно приняты):**
-1. **urltest auto-switch** — health-check меняет пул внутри ядра, приложение не в
-   петле. В практике не замыкает кольцо: замыкающее ребро — это *выбор члена*,
-   ведущего назад, а auto-switch выбирает по задержке среди уже
-   сконфигурированных членов; если конфиг ацикличен статически (гарантирует
-   старторный `lintOutbound`), auto-switch новых обратных рёбер не создаёт.
-2. **cache-restore при изменённом между запусками конфиге** — ядро восстанавливает
-   выбор из кеша (`selector.go:93`) без чека; если конфиг менялся, выбор мог стать
-   петлёй. Смягчение: LxBox чистит/валидирует сохранённый выбор при загрузке
-   профиля.
-3. **Прямой Clash REST в обход LxBox** (внешний дашборд по `with_clash_api` на
-   desktop — см. [[desktop-keeps-clash-api-aar-drops]]) — UI-guard не покрывает;
-   на этом пути защиты нет, ядро упадёт. Приемлемо: desktop-сценарий,
-   пользователь-эксперт.
+**Residual risks of the UI approach (deliberately accepted):**
+1. **urltest auto-switch** — the health check changes the pool inside the core, the app is
+   not in the loop. In practice it does not close a loop: the closing edge is the *selection of a member*
+   that leads back, while auto-switch selects by latency among already
+   configured members; if the config is statically acyclic (guaranteed by the startup
+   `lintOutbound`), auto-switch creates no new back edges.
+2. **cache restore when the config changed between launches** — the core restores the
+   selection from the cache (`selector.go:93`) with no check; if the config changed, the selection could have become
+   a loop. Mitigation: LxBox clears/validates the saved selection when loading
+   the profile.
+3. **Direct Clash REST bypassing LxBox** (an external dashboard via `with_clash_api` on
+   desktop — see [[desktop-keeps-clash-api-aar-drops]]) — the UI guard does not cover it;
+   on this path there is no protection, the core will crash. Acceptable: a desktop scenario,
+   an expert user.
 
-## 8. Зона касания upstream, ЕСЛИ guard вернётся в ядро
+## 8. The upstream touch zone, IF the guard returns to the core
 
-Оценка для будущего решения (сейчас не применяется):
+An estimate for a future decision (not applied now):
 
-- **Новые (lx-owned):** `adapter/outbound/loop_guard_lx.go` (`reachesDown` +
-  `topologyMu`-обёртки), `protocol/group/loop_guard_lx.go` (врезки E1–E4).
-- **Изменённые upstream (под `lx:begin/lx:end`):** `adapter/outbound/manager.go`
-  (E5 + `topologyMu` + Remove-reorder), `adapter/endpoint/manager.go` (E5 на
-  эндпоинтах), `protocol/group/selector.go` (E1/E2 + tag-resolve),
-  `protocol/group/urltest.go` (E3/E4 + фазовый сплит `balancePoolFirstLive` +
-  поля `selectedOutbound*` → `TypedValue`), `common/dialer/detour.go`
+- **New (lx-owned):** `adapter/outbound/loop_guard_lx.go` (`reachesDown` +
+  `topologyMu` wrappers), `protocol/group/loop_guard_lx.go` (the E1–E4 hooks).
+- **Changed upstream (under `lx:begin/lx:end`):** `adapter/outbound/manager.go`
+  (E5 + `topologyMu` + the Remove reorder), `adapter/endpoint/manager.go` (E5 on
+  endpoints), `protocol/group/selector.go` (E1/E2 + tag-resolve),
+  `protocol/group/urltest.go` (E3/E4 + the phase split of `balancePoolFirstLive` +
+  the `selectedOutbound*` fields → `TypedValue`), `common/dialer/detour.go`
   (generation-aware invalidation).
-- **Build-tag:** `with_lx_runtime_loop_guard` + `*_stub_lx.go` (per CONSTITUTION
-  §3.2), т.к. добавляется компилируемая машинерия.
+- **Build tag:** `with_lx_runtime_loop_guard` + `*_stub_lx.go` (per CONSTITUTION
+  §3.2), because compilable machinery is added.
 
-Это ~6 upstream-файлов и переписывание dial-резолва в двух группах — что и есть
-причина отложить в пользу UI.
+That is ~6 upstream files and a rewrite of the dial resolve in two groups — which is
+the reason to defer in favor of the UI.
 
-## 9. Принятые решения (журнал)
+## 9. Decisions made (log)
 
-1. **Guard вниз, не вверх.** `reachesDown(candidate, self)` в точке мутации; обход
-   вверх через `ConsumersOf` — **отвергнут** как избыточный (замыкатель ловит
-   петлю раньше жертвы).
-2. **`topologyMu` линеаризует [walk+commit], не оптимистичный откат.** Откат
-   отвергнут: в окне коммит↔откат кольцо реально, dial падает.
-3. **Dial-путь не трогаем.** Проверка только в событиях смены ребра, не на
-   соединении → ноль оверхеда на dial. Подтверждено лок-инвентарём (dial берёт
-   только атомик/`b.access`/один `m.access.RLock`).
-4. **Ядерная реализация ОТЛОЖЕНА, защита на UI** (2026-07-06, владелец). Причина:
-   адверсарский вердикт BREAKS для ядерного guard'а без покрытия endpoint-manager,
-   Remove, history-side-channels и без устранения pointer/tag-расхождения —
-   широкая дельта к upstream; в LxBox кольцо создаёт только app-инициированный
-   выбор.
-5. **E5 static-only asymmetry.** Ядерный E5 проверял бы только активный граф;
-   `Create` со статическим-только циклом (через невыбранного члена) прошёл бы в
-   рантайме, но упал бы `lintOutbound` при следующем рестарте. Приемлемо
-   задокументировать (в UI-подходе неактуально).
+1. **The guard goes down, not up.** `reachesDown(candidate, self)` at the mutation point; a walk
+   up through `ConsumersOf` is **rejected** as redundant (the closer catches the
+   loop earlier than the victim).
+2. **`topologyMu` linearizes [walk+commit], no optimistic rollback.** Rollback
+   is rejected: in the commit↔rollback window the loop is real, the dial crashes.
+3. **The dial path is not touched.** The check only in edge-change events, not on the
+   connection → zero overhead on dial. Confirmed by the lock inventory (dial takes
+   only an atomic/`b.access`/one `m.access.RLock`).
+4. **The core implementation is DEFERRED, the protection goes to the UI** (2026-07-06, owner). Reason:
+   the adversarial verdict BREAKS for a core guard without covering the endpoint manager,
+   Remove, history side channels and without removing the pointer/tag divergence —
+   a wide delta against upstream; in LxBox a loop is created only by an app-initiated
+   selection.
+5. **E5 static-only asymmetry.** The core E5 would check only the active graph;
+   a `Create` with a static-only cycle (through a non-selected member) would pass at
+   runtime but fail `lintOutbound` at the next restart. Acceptable to
+   document (irrelevant in the UI approach).
 
-## 10. Что НЕ в scope / отложено
+## 10. What is NOT in scope / deferred
 
-- Реализация в ядре — **отложена** (этот документ; при возврате — §8 как
-  стартовая точка, §5–6 как список обязательных фиксов).
-- Покрытие прямого Clash REST в обход LxBox — вне scope UI-подхода (§7 риск 3).
-- generation-aware DetourDialer, tag-resolve в selector/urltest legacy — нужны
-  только для ядерного пути, здесь не делаются.
+- The implementation in the core is **deferred** (this document; on return — §8 as
+  the starting point, §5–6 as the list of mandatory fixes).
+- Coverage of direct Clash REST bypassing LxBox — out of scope of the UI approach (§7 risk 3).
+- The generation-aware DetourDialer, tag-resolve in selector/urltest legacy — needed
+  only for the core path, not done here.
 
-## 11. Верификация (проведена на этапе дизайна)
+## 11. Verification (done at the design stage)
 
-Не юнит-тесты (кода нет) — а адверсарская проверка дизайна (workflow из 7 агентов,
-verified против дерева на коммите `8dc7e2ff`):
+Not unit tests (there is no code) but an adversarial review of the design (a 7-agent workflow,
+verified against the tree at commit `8dc7e2ff`):
 
-- **Факты:** staleness (3 stale-держателя после replace), лок-инвентарь (плоский
-  набор листовых локов, единственная инверсия — PostStart/`g.access`), полнота
-  точек мутации (E1–E5 **не** полно: +endpoint-mgr, +Remove, +clash-mode,
-  +history), конвенции доков.
-- **Атаки:** deadlock → **HOLDS** (при фиксах §5); false-positives → **HOLDS**
-  (ложных отклонений нет); TOCTOU → **BREAKS** (дыра покрытия + pointer/tag
+- **Facts:** staleness (3 stale holders after a replace), the lock inventory (a flat
+  set of leaf locks, the only inversion is PostStart/`g.access`), completeness of the
+  mutation points (E1–E5 is **not** complete: +endpoint manager, +Remove, +clash-mode,
+  +history), doc conventions.
+- **Attacks:** deadlock → **HOLDS** (with the fixes of §5); false positives → **HOLDS**
+  (no false rejections); TOCTOU → **BREAKS** (a coverage hole + pointer/tag
   soundness).
 
-Итог верификации и есть обоснование решения §9.4: ядерный guard требует существенно
-больше, чем «чек в `SelectOutbound`».
+The result of the verification is the rationale for decision §9.4: a core guard requires substantially
+more than "a check in `SelectOutbound`".

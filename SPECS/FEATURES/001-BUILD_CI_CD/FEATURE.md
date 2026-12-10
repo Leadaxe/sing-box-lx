@@ -1,133 +1,136 @@
-# FEATURE 001 — BUILD_CI_CD — сборка, пайплайны, релиз
+# FEATURE 001 — BUILD_CI_CD — build, pipelines, release
 
-| Поле | Значение |
+> 🌐 Русская версия: **[FEATURE.ru.md](FEATURE.ru.md)**.
+
+| Field | Value |
 |------|----------|
-| Тип | Процессная фича (инфраструктура форка) |
-| Слой | `Makefile.lx`, `.github/workflows/lx-*.yml` |
-| Состояние | ✅ Работает; релизы выходят |
+| Type | Process feature (fork infrastructure) |
+| Layer | `Makefile.lx`, `.github/workflows/lx-*.yml` |
+| State | ✅ Works; releases ship |
 
-Чем форк собирается и как выпускается. Отдельная фича, потому что у форка
-инфраструктура своя: свой набор build-тегов, свои таргеты (роутеры на musl),
-свой релизный пайплайн и свои источники зависимостей.
+What the fork is built with and how it is released. A separate feature, because the fork has
+its own infrastructure: its own set of build tags, its own targets (routers on musl),
+its own release pipeline and its own dependency sources.
 
-## Как устроено сейчас
+## How it works now
 
-**Принцип: нулевой дифф против upstream-инфраструктуры.** Всё наше живёт
-в отдельных файлах — `Makefile.lx` рядом с `Makefile`, `lx-*.yml` рядом
-с апстрим-workflow. Это условие дешёвых мержей.
+**Principle: zero diff against upstream infrastructure.** Everything of ours lives
+in separate files — `Makefile.lx` next to `Makefile`, `lx-*.yml` next to
+the upstream workflows. This is the condition for cheap merges.
 
-### Build-теги
+### Build tags
 
-`LX_TAGS` (`make -f Makefile.lx lx-print-tags` — источник правды) — набор
-тегов апстрима по умолчанию плюс `with_naive_outbound` с `with_purego` и наши
-фичи:
+`LX_TAGS` (`make -f Makefile.lx lx-print-tags` is the source of truth) is the
+upstream default tag set plus `with_naive_outbound` with `with_purego` and our
+features:
 
 ```
 with_quic, with_dhcp, with_wireguard, with_utls, with_clash_api,
 with_naive_outbound, with_purego, badlinkname, tfogo_checklinkname0,
 with_xhttp, with_awg, with_lx_command, with_lxd, with_openvpn,
 with_openconnect, with_lx_chain, with_tailscale, with_trusttunnel,
-with_acme, with_ccm, with_ocm, with_cloudflared, with_usbip
+with_acme, with_ccm, with_ocm, with_cloudflared, with_usbip,
+with_lx_impair
 ```
 
-С апстрима 1.15 тега `with_gvisor` нет: все туннели (WireGuard/AWG, Tailscale,
-OpenVPN, OpenConnect) работают на собственном TCP/IP-стеке sing-tun (`tun.Go`),
-форк-сабмодуль `submodules/gvisor` ([048](../../TASKS/048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md))
-снят. Форк-сабмодулей три: `wireguard-go`, `sing-tun`, `utls`.
+Since upstream 1.15 there is no `with_gvisor` tag: all tunnels (WireGuard/AWG, Tailscale,
+OpenVPN, OpenConnect) run on sing-tun's own TCP/IP stack (`tun.Go`),
+the fork submodule `submodules/gvisor` ([048](../../TASKS/048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md))
+is removed. There are three fork submodules: `wireguard-go`, `sing-tun`, `utls`.
 
-⚠️ **Два набора тегов расходятся намеренно.** `with_clash_api` остаётся
-в desktop/CLI (внешние дашборды ходят по Clash REST) и убирается **только
-из AAR**; так же из AAR убран `with_usbip` (серверный USB/IP, в клиентских
-конфигах не встречается) — см. [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md).
+⚠️ **The two tag sets differ on purpose.** `with_clash_api` stays
+in desktop/CLI (external dashboards use the Clash REST API) and is removed **only
+from the AAR**; `with_usbip` is removed from the AAR as well (server-side USB/IP, it does not occur in client
+configs) — see [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md).
 
-⚠️ `with_purego` и `badlinkname` требуют `-checklinkname=0` в `LX_LDFLAGS`,
-иначе линковка падает.
+⚠️ `with_purego` and `badlinkname` require `-checklinkname=0` in `LX_LDFLAGS`,
+otherwise linking fails.
 
-### Версия Go
+### Go version
 
-⚠️ **Версия тулчейна — в `go.version` в корне** (`go1.25.12`), это единственный
-источник правды: её читают все шаги `setup-go` в `lx-*.yml`
-(см. [049](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.md)). Снаружи её же
-читает F-Droid, собирая AAR из исходников.
+⚠️ **The toolchain version is in `go.version` at the root** (`go1.26.11`); it is the single
+source of truth: all `setup-go` steps in `lx-*.yml` read it
+(see [049](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.md)). Outside, F-Droid reads
+the same file when building the AAR from source.
 
-⚠️ **Не брать версию из `go.mod`** — там `1.24.7`, языковой floor, а не тулчейн.
-Сборка AAR на Go 1.24 убивает все quic-go-аутбаунды на вендорских
-Android-ядрах — см. [044](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md).
+⚠️ **Do not take the version from `go.mod`** — it has `1.26.0`, the language floor, not the toolchain.
+Building the AAR on Go 1.24 kills all quic-go outbounds on vendor
+Android kernels — see [044](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md).
 
-⚠️ **`setup_go_for_windows7.sh` живёт своей жизнью.** Это upstream-файл (версию
-в нём бампает upstream), а патчи MetaCubeX существуют только для ветки
-`release-branch.go1.25` — следовать общему пину он не может. Сейчас значения
-совпадают; **при бампе `go.version` сверять `VERSION=` в скрипте вручную.**
+⚠️ **`setup_go_for_windows7.sh` lives its own life.** It is an upstream file (upstream bumps the version
+in it), and the MetaCubeX patches exist only for the branch
+`release-branch.go1.26` — it cannot follow the common pin. Right now the values
+match; **when bumping `go.version`, check `VERSION=` in the script by hand.**
 
-ℹ️ Полный lx-набор тегов собирается на **go1.25**. Прежнее ограничение
-«`badlinkname` требует Go 1.24.x» снято: после upstream-перегейта `badtls`
-на `go1.25 && badlinkname` линковка проходит (на go1.24 `badtls` теперь
-заглушка, а AAR на go1.24 запрещён вовсе).
+ℹ️ The full lx tag set is built on the pinned toolchain from `go.version`. The earlier restriction
+"`badlinkname` requires Go 1.24.x" is lifted: after upstream re-gated `badtls`
+to `go1.25 && badlinkname`, linking passes (on go1.24 `badtls` is now
+a stub, and an AAR on go1.24 is forbidden altogether).
 
-### Таргеты
+### Targets
 
-| Платформа | Особенность |
+| Platform | Notes |
 |-----------|-------------|
-| Desktop ×6 | Обычные кросс-сборки |
-| Linux musl ×6 | amd64 / arm64 / armv7 / mipsle-softfloat / 386 (`GO386=sse2`) / riscv64 — **статика** для роутеров (AsusWRT, OpenWrt, Keenetic), без зависимости от `libdl.so.2`, NaïveProxy сохранён |
-| UPX-копии ×2 | `linux-arm64.upx.tar.gz`, `linux-mipsle-softfloat.upx.tar.gz` на каждом теге, rc тоже — для роутеров с маленьким overlay без USB. Необязательный шаг musl-ноги: UPX 5.2.1 по sha256, smoke `version` под qemu-user, сбой → `::warning::`, релиз не блокируется. `lxd update` сохраняет сжатый вариант (SPEC 129) |
-| AAR ×2 | Android-библиотека для LxBox |
-| Windows | Несёт `libcronet.dll` (purego); извлечение запинено по `go.mod` |
+| Desktop ×6 | Ordinary cross-builds |
+| Linux musl ×6 | amd64 / arm64 / armv7 / mipsle-softfloat / 386 (`GO386=sse2`) / riscv64 — **static** for routers (AsusWRT, OpenWrt, Keenetic), with no dependency on `libdl.so.2`, NaïveProxy kept |
+| UPX copies ×2 | `linux-arm64.upx.tar.gz`, `linux-mipsle-softfloat.upx.tar.gz` on every tag, rc too — for routers with a small overlay and no USB. An optional step of the musl leg: UPX 5.2.1 by sha256, a `version` smoke test under qemu-user, a failure gives `::warning::` and does not block the release. `lxd update` keeps the compressed variant (SPEC 129) |
+| AAR ×2 | The Android library for LxBox |
+| Windows | Carries `libcronet.dll` (purego); the extraction is pinned by `go.mod` |
 
-⚠️ **`naive` на darwin мёртв без CGO-джобы**: darwin-dylib для cronet
-не существует, поэтому macOS-сборка идёт на macos-раннере со статикой CGO.
+⚠️ **`naive` on darwin is dead without a CGO job**: there is no darwin dylib for cronet,
+so the macOS build runs on a macOS runner with static CGO.
 
-### Пайплайны
+### Pipelines
 
-| Workflow | Что делает |
+| Workflow | What it does |
 |----------|------------|
-| `lx-ci.yml` | Дешёвый гейт на каждый push в `lx` и любую ветку `lx-*` (включая релизную линию и экспериментальные): lint + build-check. Doc-only коммиты пропускаются (`paths-ignore` включает `SPECS/**`) |
-| `lx-build.yml` | Артефакты по требованию, в том числе Apple xcframework |
-| `lx-release.yml` | Релиз по тегу: cross ×6 + musl ×6 (+2 UPX-копии) + AAR |
-| `lx-musl-toolchain-mirror.yml` | Producer: заливает Chromium musl-тулчейн в release-ассет |
-| `lx-rebase.yml` | Авто-ребейз на стабильные теги апстрима (исключает alpha/beta/rc). ⚠️ На 1.14-линии фактически спит: синк идёт ручным merge до появления стабильного `v1.14.0` |
+| `lx-ci.yml` | A cheap gate on every push to `lx` and any `lx-*` branch (including the release line and experimental ones): lint + build check. Doc-only commits are skipped (`paths-ignore` includes `SPECS/**`) |
+| `lx-build.yml` | Artifacts on demand, including the Apple xcframework |
+| `lx-release.yml` | Release by tag: cross ×6 + musl ×6 (+2 UPX copies) + AAR |
+| `lx-musl-toolchain-mirror.yml` | Producer: uploads the Chromium musl toolchain into a release asset |
+| `lx-rebase.yml` | Auto-rebase onto stable upstream tags (excludes alpha/beta/rc). ⚠️ It is not the sync path: the sync is a manual merge of `upstream/stable` (see the [release runbook](../../../docs-lx/lx-release-runbook.md)) |
 
-**Зеркало тулчейна** — не удобство, а необходимость: `snapshot.debian.org`
-периодически отдаёт 503 и блокирует релиз, а `actions/cache` промахивается
-из-за ref-scoping тегов. Порядок источников: `actions/cache` → наше зеркало →
-`snapshot.debian.org`. При бампе `CRONET_GO_VERSION` producer нужно запускать
-вручную, иначе релиз упадёт.
+**The toolchain mirror** is not a convenience but a necessity: `snapshot.debian.org`
+periodically returns 503 and blocks the release, and `actions/cache` misses
+because of ref scoping of tags. Source order: `actions/cache` → our mirror →
+`snapshot.debian.org`. When bumping `CRONET_GO_VERSION` the producer must be run
+by hand, otherwise the release fails.
 
-### Релиз
+### Release
 
-⚠️ **Источник release notes — `docs-lx/releases/v<версия>.md`**, если файл есть:
-билингвальный текст в формате LxBox (шаблон — `docs-lx/releases/TEMPLATE.md`),
-**обязателен для stable-тегов**. Фолбэк для пререлизов —
-секция `#### v<tag-without-v>` из `docs-lx/lx-changelog.md`; заголовок должен
-быть ровно такой, иначе notes выйдут пустыми **автоматически**.
+⚠️ **The source of release notes is `docs-lx/releases/v<version>.md`**, if the file exists:
+a bilingual text in the LxBox format (template — `docs-lx/releases/TEMPLATE.md`),
+**mandatory for stable tags**. The fallback for prereleases is
+the section `#### v<tag-without-v>` from `docs-lx/lx-changelog.md`; the heading must be exactly
+that, otherwise the notes come out empty **automatically**.
 
-⚠️ **Каркас нот генерируется по коммитам — сверять полноту перед тегом.**
-На `v1.14.0-lx.20-rc.3` файл собрался до появления SPEC 049, и раздел про неё
-пришлось дописывать руками.
+⚠️ **The notes skeleton is generated from commits — check it is complete before tagging.**
+On `v1.14.0-lx.20-rc.3` the file was assembled before SPEC 049 appeared, and the section about it
+had to be added by hand.
 
-⚠️ **Ветку пушить раньше тега** (иначе релиз выйдет с тегом впереди ветки).
-Push через `gh auth token` во встроенном URL — обычный `git push origin`
-падает на запросе имени пользователя.
+⚠️ **Push the branch before the tag** (otherwise the release comes out with the tag ahead of the branch).
+Push through `gh auth token` in an embedded URL — a plain `git push origin`
+fails on the username prompt.
 
-## Задачи фичи
+## Tasks of the feature
 
-| Задача | Роль | Статус |
+| Task | Role | Status |
 |--------|------|--------|
-| [001 — FORK_BOOTSTRAP](../../TASKS/001-FORK_BOOTSTRAP/SPEC.md) | Remotes, ветка, `Makefile.lx`, версия `-lx`, скелет CI | C |
-| [004 — BUILD_CI_RELEASE](../../TASKS/004-BUILD_CI_RELEASE/SPEC.md) | Теги, дешёвый CI, релизный пайплайн, поставка libcronet, авто-ребейз | C |
-| [006 — LINUX_MUSL_STATIC_ROUTER_BUILDS](../../TASKS/006-LINUX_MUSL_STATIC_ROUTER_BUILDS/SPEC.md) | Статические musl-сборки под роутеры (4 арки) | C |
-| [023 — MUSL_TOOLCHAIN_MIRROR](../../TASKS/023-MUSL_TOOLCHAIN_MIRROR/SPEC.md) | Durable-зеркало Chromium musl-тулчейна | C |
-| [044 — ANDROID_AAR_GO124_QUIC_DEAD](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md) | AAR на go1.24 убивал quic-go-аутбаунды (hysteria2, tuic, masque-h3) на части Android-ядер — явный пин Go ≥ 1.25 в AAR-джобах, go1.24 для AAR запрещён | C |
-| [049 — GO_TOOLCHAIN_PIN_FILE](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.md) | `go.version` — единый источник версии Go-тулчейна для CI и F-Droid | C |
-| [067 — LXD_BUILD_TAG_SPLIT](../../TASKS/067-LXD_BUILD_TAG_SPLIT/SPEC.md) | Разделение build-тегов: демон lxd за собственным `with_lxd`, командные RPC остаются за `with_lx_command` (основная фича — [LXD_DAEMON](../014-LXD_DAEMON/FEATURE.md)) | C |
+| [001 — FORK_BOOTSTRAP](../../TASKS/001-FORK_BOOTSTRAP/SPEC.md) | Remotes, branch, `Makefile.lx`, the `-lx` version, CI skeleton | C |
+| [004 — BUILD_CI_RELEASE](../../TASKS/004-BUILD_CI_RELEASE/SPEC.md) | Tags, cheap CI, release pipeline, libcronet delivery, auto-rebase | C |
+| [006 — LINUX_MUSL_STATIC_ROUTER_BUILDS](../../TASKS/006-LINUX_MUSL_STATIC_ROUTER_BUILDS/SPEC.md) | Static musl builds for routers (4 architectures) | C |
+| [023 — MUSL_TOOLCHAIN_MIRROR](../../TASKS/023-MUSL_TOOLCHAIN_MIRROR/SPEC.md) | A durable mirror of the Chromium musl toolchain | C |
+| [044 — ANDROID_AAR_GO124_QUIC_DEAD](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md) | An AAR on go1.24 killed quic-go outbounds (hysteria2, tuic, masque-h3) on some Android kernels — an explicit Go ≥ 1.25 pin in the AAR jobs, go1.24 is forbidden for the AAR | C |
+| [049 — GO_TOOLCHAIN_PIN_FILE](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.md) | `go.version` — the single source of the Go toolchain version for CI and F-Droid | C |
+| [067 — LXD_BUILD_TAG_SPLIT](../../TASKS/067-LXD_BUILD_TAG_SPLIT/SPEC.md) | Split of build tags: the lxd daemon behind its own `with_lxd`, command RPCs stay behind `with_lx_command` (the main feature is [LXD_DAEMON](../014-LXD_DAEMON/FEATURE.md)) | C |
 
-Полный runbook релиза — [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.md).
+The full release runbook is [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.md).
 
-## Особенности сопровождения
+## Maintenance notes
 
-- **`gofmt -l` перед коммитом** по lx-файлам: линтер CI это проверяет,
-  а `go vet` — нет (однажды уехало красным в релиз).
-- **Проверять дрейф апстрима до тега**, а не после —
-  см. [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md).
-- **Релиз ядра — задача этого репозитория.** LxBox потребляет через
-  `libbox.version` и собственных релизов ядра не выпускает.
+- **`gofmt -l` before committing** on lx files: the CI linter checks this,
+  and `go vet` does not (once it went red into a release).
+- **Check upstream drift before the tag**, not after —
+  see [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md).
+- **The core release is a task of this repository.** LxBox consumes it through
+  `libbox.version` and does not ship core releases of its own.

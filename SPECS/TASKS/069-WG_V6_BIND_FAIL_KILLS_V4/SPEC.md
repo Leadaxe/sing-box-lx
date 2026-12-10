@@ -1,5 +1,8 @@
 # SPEC: 069 — WG_V6_BIND_FAIL_KILLS_V4
 
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
+
+
 **Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
 **Touches:** P10 — this task owns the promise (a per-family bind failure must not kill the sibling family); P1 — the registry entry carries the removal condition. Adjacent [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) is not modified, but every one of its rebind triggers goes through the same `Open` path this task fixes.
 
@@ -20,7 +23,7 @@ predicate), tests `conn/lx_family_test.go`,
 
 ## Problem (field report, 2026-08-14)
 
-A Windows client (десктоп launcher, core `1.14.0-lx.25-rc.1`) reports that
+A Windows client (desktop launcher, core `1.14.0-lx.25-rc.1`) reports that
 **every** WireGuard/AmneziaWG endpoint is dead from the moment the core
 starts. Log signature, always this pair, one per endpoint:
 

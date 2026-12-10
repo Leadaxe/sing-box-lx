@@ -1,6 +1,6 @@
 # PLAN 139 — StartConnectionTest
 
-> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)** (a Russian copy for reference; this English file is primary).
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
 A §3.6 "bridge" (a seam in `.proto` under `// lx:`, a handler behind
 `with_lx_command`, a stub twin, a wrapper in `CommandClient`) plus a

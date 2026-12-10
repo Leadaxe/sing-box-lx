@@ -18,7 +18,7 @@ upstream вперёд, и по умолчанию возьми его измен
   в `lx`, а при конфликтах предлагает «Discard commits» — сброс `lx` к апстриму.
 - Наша рабочая ветка — `lx`, она же default на GitHub. Upstream интегрируется ручным
   `git merge upstream/stable`, не rebase; см. `wg-1.14-migration` в памяти и
-  [BUILD_CI_CD](../SPECS/FEATURES/001-BUILD_CI_CD/FEATURE.md).
+  [BUILD_CI_CD](../SPECS/FEATURES/001-BUILD_CI_CD/FEATURE.ru.md).
   `lx-rebase.yml` из той же фичи описывает старый авто-rebase на стабильные upstream-теги. Он
   никогда не форс-пушит `lx`, только открывает PR или issue.
 - `lx-1.14` — историческая ветка миграции на 1.14. Миграция завершена, ветка слита в `lx`
@@ -395,7 +395,7 @@ make -f Makefile.lx lx-check     # собрать lx-бинарь + check мин
 Если мерж принёс заметные upstream-изменения, добавь строку про upstream-базу в changelog-секцию
 релиза, как в `b8ff5c78`: «rc.6 также несёт upstream alpha.35 merge».
 
-Каждый мерж записывается в [SPEC 051 UPSTREAM_MERGES](../SPECS/TASKS/051-UPSTREAM_MERGES/SPEC.md), в той
+Каждый мерж записывается в [SPEC 051 UPSTREAM_MERGES](../SPECS/TASKS/051-UPSTREAM_MERGES/SPEC.ru.md), в той
 же ветке, что и мерж. Новый номер задачи под синк не заводится. Запись — сверху в её `HISTORY.md`,
 с якорем `<a id="sync-YYYY-MM-DD"></a>` (дата коммита мержа), плюс строка в оглавлении; разделы — как
 у прошлых записей (что принёс апстрим, сабмодули, конфликты ядра, аудит автослияния, принятые

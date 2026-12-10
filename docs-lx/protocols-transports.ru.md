@@ -562,7 +562,7 @@ open-source-референса WireSock, но вместо серверного 
   `dns`/`stun`/`sip` подтверждены приём движком, структурная валидность и
   `sing-box check`; полевой A/B не проводился.
 
-📖 [Подробные примеры](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) —
+📖 [Подробные примеры](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.ru.md) —
 полные конфиги по каждому профилю (включая Cloudflare WARP), генерируемый CPS для
 каждого и дословные ошибки валидации.
 
@@ -789,7 +789,7 @@ AmneziaWG делит параметры на серверные и клиент�
 - Всё это байт-совместимо с amneziawg-go v3.1 (коммит `b5928ef`, 2026-08-28): та же
   раскладка nonce/keystream, тот же порядок классификации, те же правила
   паддинга/хвостов. Проверено против живого сервера `protocol_version 3.1` —
-  [защита заголовка и тайминги AWG3](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md).
+  [защита заголовка и тайминги AWG3](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.ru.md).
 
 ---
 

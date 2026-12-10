@@ -1,5 +1,8 @@
 # A/B result — idle-suspend OFF → ON, real user config
 
+> 🌐 Русская версия: **[AB-RESULT.ru.md](AB-RESULT.ru.md)**.
+
+
 The before/after on a **real production LxBox setup** (not synthetic): 11
 WireGuard/AmneziaWG endpoints, only ~1 carrying traffic, the rest idle. Captured on
 2026-07-01 on a physical CPH2411 (Android 15, arm64), core `1.14.0-lx.1-rc.18`,

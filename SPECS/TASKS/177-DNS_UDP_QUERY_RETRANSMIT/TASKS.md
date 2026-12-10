@@ -1,17 +1,19 @@
-# Задачи
+# Tasks
 
-- [x] Воспроизвести зависание тестом: сервер молчит на одну датаграмму
-      (красный на `lx` без исправления и на `upstream/stable`).
-- [x] Стражи: пара одновременных запросов на свежем соединении не теряется.
-- [x] Найти, где пропадает датаграмма на стенде (пробник на NanoPi).
-- [x] ALGORITHM.md, утверждение владельца (2026-12-08).
-- [x] Обёртка и две вставки `// lx: SPEC 177` в ветке.
-- [x] Интервал и потолок — переменные пакета; вставки помечены `// lx: SPEC 177`.
-- [x] Тесты правил R1–R8 и трассы T9 с номером в имени, под `-race`.
-- [x] `./dns/...` зелёный, vet под linux/windows/darwin; сборка linux/arm64
-      с `LX_TAGS` без `with_naive_outbound` и `with_purego`.
-- [x] Прогон на NanoPi с `udp 1.1.1.1`: потерянный запрос первой пары после
-      холодного старта отвечен за секунду, шесть стартов из шести.
-- [x] Реестр FEATURE 004 (статус «держим»), Roadmap.
-- [ ] Сборка с полным `LX_TAGS` и тесты пакета в lx-ci — после push.
-- [x] Changelog и релизные ноты — `v1.14.8-lx.51` (решение владельца 2026-12-08).
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
+
+- [x] Reproduce the hang with a test: the server stays silent on one datagram
+      (red on `lx` without the fix and on `upstream/stable`).
+- [x] Guards: a pair of simultaneous queries on a fresh connection is not lost.
+- [x] Find where the datagram vanishes on the stand (a probe on NanoPi).
+- [x] ALGORITHM.md, the owner's approval (2026-12-08).
+- [x] The wrapper and two `// lx: SPEC 177` insertions in the branch.
+- [x] The interval and the cap are package variables; the insertions are marked `// lx: SPEC 177`.
+- [x] Tests of the rules R1–R8 and of trace T9 with the number in the name, under `-race`.
+- [x] `./dns/...` green, vet under linux/windows/darwin; a linux/arm64 build
+      with `LX_TAGS` without `with_naive_outbound` and `with_purego`.
+- [x] A run on NanoPi with `udp 1.1.1.1`: the lost query of the first pair after a
+      cold start is answered within a second, six starts out of six.
+- [x] The register of FEATURE 004 (status "keep"), the Roadmap.
+- [ ] A build with the full `LX_TAGS` and the package tests in lx-ci — after push.
+- [x] The changelog and release notes — `v1.14.8-lx.51` (the owner's decision 2026-12-08).

@@ -1,85 +1,87 @@
 # SPEC: 004 — BUILD_CI_RELEASE
 
-**Фича:** [BUILD_CI_CD](../../FEATURES/001-BUILD_CI_CD/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
-|------|----------|
-| Тип | F (feature) |
-| Статус | C (complete) |
+**Feature:** [BUILD_CI_CD](../../FEATURES/001-BUILD_CI_CD/FEATURE.md)
 
-Собрать воспроизводимый конвейер сборки/CI/релизов `sing-box-lx`: кросс-платформенные бинари `sing-box` **и Android `libbox.aar`** с клиентским feature-set (полный upstream минус серверные/AI-теги) + lx-фичами (`with_xhttp`/`with_awg`), версия `-lx.N`, и **авто-ребейз на новый upstream-тег**.
+| Field | Value |
+|-------|-------|
+| Type | F (feature) |
+| Status | C (complete) |
 
-> **Процедура выпуска → [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.md).**
-> Главное правило: **перед любым тегом проверить дрейф upstream и обычно смержить его себе, и только
-> потом резать релиз/пререлиз.** На ветке `lx-1.14` авто-ребейз на стабильный тег (ниже) заменён
-> ручным `git merge upstream/testing` — пока upstream на `v1.14.*-alpha`, стабильного тега нет, а
-> rc-линия `vX-lx.1-rc.N` сама является форматом поставки.
+Build a reproducible build/CI/release pipeline for `sing-box-lx`: cross-platform `sing-box` binaries **and the Android `libbox.aar`** with the client feature set (full upstream minus server/AI tags) + lx features (`with_xhttp`/`with_awg`), version `-lx.N`, and **auto-rebase onto a new upstream tag**.
+
+> **Release procedure → [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.md).**
+> The main rule: **before any tag, check upstream drift and usually merge it, and only
+> then cut a release/prerelease.** On the `lx-1.14` branch the auto-rebase onto a stable tag (below) is replaced
+> by a manual `git merge upstream/testing` — while upstream is on `v1.14.*-alpha` there is no stable tag, and the
+> rc line `vX-lx.1-rc.N` is itself the delivery format.
 
 ---
 
-## 1. Проблема / контекст
+## 1. Problem / context
 
-Реальная стоимость downstream'а — не первичная разработка, а N ребейзов в год и регулярные сборки на 3 платформы. Нужен конвейер, который ловит «фичи поломались об новый upstream» раньше пользователя и выпускает drop-in бинарь для лаунчера.
+The real cost of a downstream is not the initial development but N rebases a year and regular builds for 3 platforms. We need a pipeline that catches "the features broke on the new upstream" before the user does and ships a drop-in binary for the launcher.
 
-## 2. Требования
+## 2. Requirements
 
-### 2.1 Сборка
-- **Desktop-бинарь `sing-box`** (drop-in для лаунчера): цель `make -f Makefile.lx lx-build`, output `sing-box`.
-- **Набор `LX_TAGS`** — upstream feature-set (`release/DEFAULT_BUILD_TAGS`) **минус нерелевантные клиенту**: `with_ccm`/`with_ocm` (прокси Claude Code / OpenAI Codex — серверные AI-сервисы), `with_acme` (серверный выпуск TLS-сертов). Итог = `gvisor/quic/dhcp/wireguard/utls/clash_api/naive_outbound + badlinkname/tfogo_checklinkname0` **+ `with_purego`** (CGO-free кросс-сборка `with_naive_outbound` через prebuilt cronet; библиотека грузится в рантайме → архив обязан её нести, см. §2.4) **+ `with_xhttp,with_awg`** **+ `with_tailscale`** (с 2026-09-04, решение владельца: tailscale-endpoint/DNS-транспорт/DERP в desktop- **и** роутерных бинарях; чистый Go, собирается `CGO_ENABLED=0` на всех целях включая mips/mipsle softfloat; цена — только размер, ~+13 МБ darwin / ~+16 МБ mips; в AAR по-прежнему НЕ входит — `lx:no-tailscale` в `build_libbox`). `Makefile.lx` — единственный источник истины (`make -f Makefile.lx lx-print-tags`).
-- **`LX_LDFLAGS` обязан содержать `-checklinkname=0`** — иначе `badlinkname`/`tfogo_checklinkname0` ломают линк (`common/badtls` использует `go:linkname` в `crypto/tls`, который Go 1.24 блокирует). Зеркалит upstream `build_libbox`.
-- **Android `libbox.aar`**: `make lib_install && make lib_android` (gomobile, NDK r28 + OpenJDK 17). `with_xhttp`/`with_awg` зашиты в `cmd/internal/build_libbox` (lx:-блок) → попадают в `libbox.aar` (SDK 23) и `libbox-legacy.aar` (SDK 21). Набор тегов AAR = upstream mobile-set, **включая `with_tailscale` + `ts_omit_*`** (с lx.38, D-103 контракта LxBox; до того тег снимался как самая тяжёлая либа в APK; правка обёрнута `// lx:no-tailscale`) + наши две фичи (NDK/CGO-сборка, `with_purego` не нужен).
-- Версия `vX.Y.Z-lx.N` через ldflags (из 001); для AAR — через `git describe` внутри `build_libbox`.
+### 2.1 Build
+- **Desktop binary `sing-box`** (drop-in for the launcher): target `make -f Makefile.lx lx-build`, output `sing-box`.
+- **The `LX_TAGS` set** — the upstream feature set (`release/DEFAULT_BUILD_TAGS`) **minus tags irrelevant to a client**: `with_ccm`/`with_ocm` (proxies for Claude Code / OpenAI Codex — server-side AI services), `with_acme` (server-side TLS certificate issuance). Result = `gvisor/quic/dhcp/wireguard/utls/clash_api/naive_outbound + badlinkname/tfogo_checklinkname0` **+ `with_purego`** (CGO-free cross-build of `with_naive_outbound` via prebuilt cronet; the library is loaded at runtime → the archive must carry it, see §2.4) **+ `with_xhttp,with_awg`** **+ `with_tailscale`** (since 2026-09-04, owner's decision: the tailscale endpoint/DNS transport/DERP in desktop **and** router binaries; pure Go, builds with `CGO_ENABLED=0` on all targets including mips/mipsle softfloat; the cost is size only, ~+13 MB darwin / ~+16 MB mips; it is still NOT in the AAR — `lx:no-tailscale` in `build_libbox`). `Makefile.lx` is the single source of truth (`make -f Makefile.lx lx-print-tags`).
+- **`LX_LDFLAGS` must contain `-checklinkname=0`** — otherwise `badlinkname`/`tfogo_checklinkname0` break the link (`common/badtls` uses `go:linkname` into `crypto/tls`, which Go 1.24 blocks). It mirrors upstream `build_libbox`.
+- **Android `libbox.aar`**: `make lib_install && make lib_android` (gomobile, NDK r28 + OpenJDK 17). `with_xhttp`/`with_awg` are wired into `cmd/internal/build_libbox` (`lx:` block) → included in `libbox.aar` (SDK 23) and `libbox-legacy.aar` (SDK 21). The AAR tag set = upstream mobile set, **including `with_tailscale` + `ts_omit_*`** (since lx.38, D-103 of the LxBox contract; before that the tag was removed as the heaviest library in the APK; the edit is wrapped in `// lx:no-tailscale`) + our two features (NDK/CGO build, `with_purego` not needed).
+- Version `vX.Y.Z-lx.N` via ldflags (from 001); for the AAR — via `git describe` inside `build_libbox`.
 
-### 2.2 CI-матрица
-- **Политика триггеров (стоимость per-commit ↓).** Doc-only коммиты (`**.md`/`docs/**`/`SPECS/**`/LICENSE) **не запускают CI** (`paths-ignore`). На каждый push/PR — **только дешёвые** job'ы `lint` + `build-check`. Тяжёлые `cross` (6 таргетов) и `android` (gomobile AAR) — **только вручную, на `workflow_dispatch`** (`gh workflow run lx-ci.yml --ref lx` или кнопка Actions → Run workflow); на push их нет. Полную кросс-сборку + обе AAR на каждый релиз-тег и так гарантирует `lx-release.yml`. Серия быстрых пушей отменяет устаревшие прогоны (`concurrency: cancel-in-progress`).
-- **`lint`** (push/PR): `go vet` по lx-пакетам с полными тегами + `gofmt` только по lx-файлам (`v2rayxhttp|_xhttp|_awg`, не по всему дереву upstream).
-- **`build-check`** (push/PR): один нативный build `with_xhttp,with_awg` + `sing-box check` XHTTP/AWG-конфигов (должны пройти); затем tagless baseline-бинарь → `check minimal.json` (проходит) + negative-check (XHTTP/AWG2-конфиги без тегов отвергаются).
-- **`cross`** (dispatch): `{linux, darwin, windows} × {amd64, arm64}`, full `LX_TAGS`, CGO=0 — проверка, что полный набор + `with_purego` кросс-собирается везде.
-- **`android`** (dispatch): `make lib_android` (NDK r28 + JDK17 + gomobile) — libbox AAR собирается с lx-фичами.
-- Все job'ы — с submodule (`submodules: recursive`) и `fetch-depth: 0` (для `-lx` версии через `git describe`).
+### 2.2 CI matrix
+- **Trigger policy (cost per commit ↓).** Doc-only commits (`**.md`/`docs/**`/`SPECS/**`/LICENSE) **do not start CI** (`paths-ignore`). Every push/PR runs **only the cheap** jobs `lint` + `build-check`. The heavy `cross` (6 targets) and `android` (gomobile AAR) run **only manually, on `workflow_dispatch`** (`gh workflow run lx-ci.yml --ref lx` or the Actions → Run workflow button); they are not on push. A full cross-build plus both AARs on every release tag is guaranteed by `lx-release.yml` anyway. A series of quick pushes cancels stale runs (`concurrency: cancel-in-progress`).
+- **`lint`** (push/PR): `go vet` over lx packages with full tags + `gofmt` only over lx files (`v2rayxhttp|_xhttp|_awg`, not the whole upstream tree).
+- **`build-check`** (push/PR): one native build with `with_xhttp,with_awg` + `sing-box check` of the XHTTP/AWG configs (must pass); then a tagless baseline binary → `check minimal.json` (passes) + negative check (XHTTP/AWG2 configs without tags are rejected).
+- **`cross`** (dispatch): `{linux, darwin, windows} × {amd64, arm64}`, full `LX_TAGS`, CGO=0 — checks that the full set + `with_purego` cross-builds everywhere.
+- **`android`** (dispatch): `make lib_android` (NDK r28 + JDK17 + gomobile) — the libbox AAR builds with the lx features.
+- All jobs run with submodules (`submodules: recursive`) and `fetch-depth: 0` (for the `-lx` version via `git describe`).
 
-### 2.3 Авто-ребейз на upstream-тег
-- Workflow по расписанию/`workflow_dispatch`:
-  1. `git fetch upstream --tags`, определить новейший стабильный тег `> текущей базы`.
-  2. Попытка `git rebase <tag>` ветки `lx` в CI.
-  3. Успех + сборка/`check` зелёные → пуш ветки `lx-rebase/<tag>` и **PR**; конфликт → **issue** с диффом `// lx:` зон.
-- Никогда не пушить силой в `lx` автоматически — только через PR с ревью.
+### 2.3 Auto-rebase onto an upstream tag
+- A scheduled/`workflow_dispatch` workflow:
+  1. `git fetch upstream --tags`, find the newest stable tag `> the current base`.
+  2. Try `git rebase <tag>` of the `lx` branch in CI.
+  3. Success + green build/`check` → push the branch `lx-rebase/<tag>` and a **PR**; conflict → an **issue** with the diff of `// lx:` zones.
+- Never force-push to `lx` automatically — only through a PR with review.
 
-### 2.4 Релизы
-- Тег `vX.Y.Z-lx.N` → артефакты: desktop-архивы (`sing-box` × 6 платформ) **+ `libbox-<ver>.aar` и `libbox-legacy-<ver>.aar`**, общий `SHA256SUMS`.
-- Release notes собираются в `lx-release.yml` из шапки (версия + upstream-база через `git describe`), контентного блока и служебного хвоста:
-  - контент: `docs-lx/releases/v<version>.md` — рукописные билингвальные ноты в формате LxBox (TL;DR EN+RU, `<details>`-блоки 🇬🇧/🇷🇺 с секциями 🆕/🔧/🐛/🧰; шаблон `docs-lx/releases/TEMPLATE.md`), **обязателен для stable-тега** (иначе `::warning::`); фолбэк для пререлизов — `#### v<version>`-секция `docs-lx/lx-changelog.md`. Оба источника сплайсятся `sed r` (не через heredoc — инъекция из текста доков);
-  - хвост: свёрнутые `<details>` — «📦 Binaries» (платформенные заметки), «🤖 Android AAR», «🏷️ Standing features & build tags» (полный `LX_TAGS` через `lx-print-tags`) — и футер «Previous release» (предыдущий `v*-lx*`-тег по `creatordate`).
+### 2.4 Releases
+- Tag `vX.Y.Z-lx.N` → artifacts: desktop archives (`sing-box` × 6 platforms) **+ `libbox-<ver>.aar` and `libbox-legacy-<ver>.aar`**, a common `SHA256SUMS`.
+- Release notes are assembled in `lx-release.yml` from a header (version + upstream base via `git describe`), a content block and a service tail:
+  - content: `docs-lx/releases/v<version>.md` — hand-written bilingual notes in the LxBox format (TL;DR EN+RU, `<details>` blocks 🇬🇧/🇷🇺 with sections 🆕/🔧/🐛/🧰; template `docs-lx/releases/TEMPLATE.md`), **required for a stable tag** (otherwise `::warning::`); fallback for prereleases — the `#### v<version>` section of `docs-lx/lx-changelog.md`. Both sources are spliced with `sed r` (not through a heredoc — injection from the docs text);
+  - tail: collapsed `<details>` — "📦 Binaries" (platform notes), "🤖 Android AAR", "🏷️ Standing features & build tags" (the full `LX_TAGS` via `lx-print-tags`) — and the "Previous release" footer (the previous `v*-lx*` tag by `creatordate`).
 
-**Поставка libcronet (NaïveProxy / `with_purego`).** Purego-бинарь не содержит cronet: лоадер cronet-go ищет `libcronet.dll`/`.so`/`.dylib` в **каталоге исполняемого файла** (затем PATH / `LD_LIBRARY_PATH` / системные пути), а `cronet.NaiveClient` дёргает `checkLibrary()` при создании outbound'а — без библиотеки конфиг с `naive` падает **на старте** («cronet: library not found»). Отсюда контракт упаковки по таргетам:
+**Shipping libcronet (NaïveProxy / `with_purego`).** A purego binary does not contain cronet: the cronet-go loader looks for `libcronet.dll`/`.so`/`.dylib` in the **executable's directory** (then PATH / `LD_LIBRARY_PATH` / system paths), and `cronet.NaiveClient` calls `checkLibrary()` when the outbound is created — without the library a config with `naive` fails **at startup** ("cronet: library not found"). Hence the packaging contract per target:
 
-| Таргет | naive | Библиотека в архиве |
-|--------|-------|---------------------|
-| windows amd64/arm64 | ✅ purego | **`libcronet.dll` рядом с `sing-box.exe`** (шаг «Extract libcronet.dll») |
-| darwin amd64/arm64 | ✅ статика (CGO) | не нужна — job `build_darwin` на `macos-latest`, `CGO_ENABLED=1`, теги **без** `with_purego` → `libcronet.a` вшита (upstream `build_darwin` parity; amd64 кросс-собирается CGO на том же arm64-раннере). Purego-вариант для darwin невозможен: dylib **не существует в природе** — lib-модули `cronet-go/lib/darwin_*` несут только статическую `libcronet.a`, upstream-ный `extract-lib` явно отказывает darwin |
-| windows-386 win7 / linux-mips | ❌ тег снят | не нужна |
-| linux musl ×4 (SPEC 006) | ✅ статика | не нужна — `with_musl`, `libcronet.a` вшита |
+| Target | naive | Library in the archive |
+|--------|-------|------------------------|
+| windows amd64/arm64 | ✅ purego | **`libcronet.dll` next to `sing-box.exe`** (the "Extract libcronet.dll" step) |
+| darwin amd64/arm64 | ✅ static (CGO) | not needed — job `build_darwin` on `macos-latest`, `CGO_ENABLED=1`, tags **without** `with_purego` → `libcronet.a` is linked in (upstream `build_darwin` parity; amd64 is cross-built with CGO on the same arm64 runner). A purego variant for darwin is impossible: the dylib **does not exist** — the `cronet-go/lib/darwin_*` lib modules carry only the static `libcronet.a`, and upstream's `extract-lib` explicitly refuses darwin |
+| windows-386 win7 / linux-mips | ❌ tag removed | not needed |
+| linux musl ×4 (SPEC 006) | ✅ static | not needed — `with_musl`, `libcronet.a` is linked in |
 
-- **Механизм извлечения — из lib-модуля, запиненного в go.mod**, а не upstream-ный `build-naive extract-lib`: `go mod download -json github.com/sagernet/cronet-go/lib/windows_<arch>@$(go list -m -f '{{.Version}}' …)` → `cp libcronet.dll`. Даёт ровно ту пару «purego-биндинги ↔ библиотека», которую резолвит go.mod, с верификацией go.sum, без клона cronet-go. (`extract-lib` резолвит *latest* коммит ветки `go` cronet-go — version-skew против биндингов — и требует клон + `GOSUMDB=off`; от `.github/CRONET_GO_VERSION` наш механизм не зависит, дрейф этого файла безвреден.)
-- Тот же контракт в on-demand `lx-build.yml` job `binary` (linux/amd64 glibc purego): артефакт несёт `libcronet.so` рядом с бинарём.
-- **Минимальная версия macOS — 13.0.** Нога `build_darwin` задаёт `MACOSX_DEPLOYMENT_TARGET=13.0`. Без переменной clang брал таргет из SDK раннера, и бинарь получал `minos` по версии SDK (26.0 в lx.44). 13.0 — порог статической `libcronet.a`: все её объектные файлы собраны под 13.0, ниже таргет ставить нельзя. Порог двигается вместе с бампом `cronet-go`: проверять `otool -l libcronet.a`. Verify-шаг сверяет `minos` бинаря через `otool`.
-- Verify-шаг `build_darwin` гоняет `sing-box check` с naive-конфигом на раннере (arm64 нативно, amd64 через Rosetta) — это ровно та точка (`box.New` → конструктор naive-outbound), где purego-сборка без библиотеки падала.
-- **Legacy-сборка для Intel-маков на macOS 10.13–12** — ассет `sing-box-<ver>-darwin-amd64-legacy-macos-10.13.tar.gz`, как нога `legacy_osx` апстрима. Патченый Go апстрима (`.github/setup_go_for_macos1013.sh`: стоковый Go той же версии, что в `go.version`, плюс три реверта из SagerNet/go; тулчейн не пересобирается), `CGO_ENABLED=1`, `MACOSX_DEPLOYMENT_TARGET=10.13`. Теги — `LX_TAGS` минус `with_naive_outbound` и `with_purego`; остальное собирается. Собирается дополнительными шагами в ноге `build_darwin` amd64, а не третьей ногой: раннер macOS в дефиците, а `release` ждёт все ноги. Таргет продублирован в `CGO_CFLAGS`/`CGO_LDFLAGS`, потому что `MACOSX_DEPLOYMENT_TARGET` не входит в ключ кэша сборки Go, и без этого шаг взял бы cgo-объекты основной сборки под 13.0. Verify: `minos 10.13`, в тегах нет naive, `version` и `check` на конфиге с vless+uTLS (на раннере, через Rosetta). Имя ассета вшивается в бинарь при линковке (`-X …/lxd.releasePlatformOverride=darwin-amd64-legacy-macos-10.13`): по `goos/goarch` паспорт платформы назвал бы `darwin-amd64`, и клиент, обновляя ядро по паспорту, скачал бы обычный архив под macOS 13. Verify ищет эту строку в бинаре. arm64 legacy не делаем. Версия Go в скрипте апстрима должна совпадать с `go.version`; патчи привязаны к ветке Go 1.26, при переходе на 1.27 скрипт меняется вместе с апстримом.
+- **The extraction mechanism is from the lib module pinned in go.mod**, not upstream's `build-naive extract-lib`: `go mod download -json github.com/sagernet/cronet-go/lib/windows_<arch>@$(go list -m -f '{{.Version}}' …)` → `cp libcronet.dll`. It gives exactly the "purego bindings ↔ library" pair that go.mod resolves, with go.sum verification, without cloning cronet-go. (`extract-lib` resolves the *latest* commit of the cronet-go `go` branch — version skew against the bindings — and requires a clone + `GOSUMDB=off`; our mechanism does not depend on `.github/CRONET_GO_VERSION`, so drift of that file is harmless.)
+- The same contract applies in the on-demand `lx-build.yml` job `binary` (linux/amd64 glibc purego): the artifact carries `libcronet.so` next to the binary.
+- **The minimum macOS version is 13.0.** The `build_darwin` leg sets `MACOSX_DEPLOYMENT_TARGET=13.0`. Without the variable clang took the target from the runner's SDK, and the binary got a `minos` equal to the SDK version (26.0 in lx.44). 13.0 is the threshold of the static `libcronet.a`: all its object files are built for 13.0, so the target cannot be set lower. The threshold moves together with the `cronet-go` bump: check `otool -l libcronet.a`. The verify step compares the binary's `minos` via `otool`.
+- The `build_darwin` verify step runs `sing-box check` with a naive config on the runner (arm64 natively, amd64 via Rosetta) — exactly the point (`box.New` → the naive outbound constructor) where a purego build without the library used to fail.
+- **Legacy build for Intel Macs on macOS 10.13–12** — the asset `sing-box-<ver>-darwin-amd64-legacy-macos-10.13.tar.gz`, like upstream's `legacy_osx` leg. Upstream's patched Go (`.github/setup_go_for_macos1013.sh`: stock Go of the same version as in `go.version`, plus three reverts from SagerNet/go; the toolchain is not rebuilt), `CGO_ENABLED=1`, `MACOSX_DEPLOYMENT_TARGET=10.13`. Tags — `LX_TAGS` minus `with_naive_outbound` and `with_purego`; everything else builds. It is built by additional steps in the amd64 `build_darwin` leg, not by a third leg: the macOS runner is scarce, and `release` waits for all legs. The target is duplicated in `CGO_CFLAGS`/`CGO_LDFLAGS` because `MACOSX_DEPLOYMENT_TARGET` is not part of the Go build cache key, and without this the step would have picked up the cgo objects of the main build for 13.0. Verify: `minos 10.13`, no naive in the tags, `version` and `check` on a config with vless+uTLS (on the runner, via Rosetta). The asset name is baked into the binary at link time (`-X …/lxd.releasePlatformOverride=darwin-amd64-legacy-macos-10.13`): by `goos/goarch` the platform passport would be named `darwin-amd64`, and a client updating the core by the passport would download the regular archive for macOS 13. Verify looks for this string in the binary. We do not build an arm64 legacy. The Go version in the upstream script must match `go.version`; the patches are tied to the Go 1.26 branch, and on a move to 1.27 the script changes together with upstream.
 
-## 3. Критерии приёмки
+## 3. Acceptance criteria
 
-- CI зелёный: на push/PR — дешёвые `lint` + `build-check`; полная матрица (`cross` ×6 с полным `LX_TAGS` + `android` AAR) — вручную на `workflow_dispatch`. Doc-only коммиты CI не триггерят; релиз-тег собирает всё через `lx-release.yml`.
-- Артефакты собираются, бинарь называется `sing-box`, `version` → `-lx.N`.
-- **Windows-архивы (amd64/arm64) содержат `libcronet.dll` рядом с `sing-box.exe`**; конфиг с `naive`-outbound на распакованном архиве стартует без «cronet: library not found». **Darwin-бинари несут naive статикой** (CGO, ничего рядом класть не нужно) — verify-шаг джобы гоняет naive-`check` на раннере. On-demand артефакт `lx-build.yml`/`binary` несёт `libcronet.so`.
-- **libbox AAR собирается в CI (job `android`) и публикуется в Release**; `Libbox.version()` → `-lx.N`; конфиг с AWG/XHTTP не падает с «support not built».
-- Авто-ребейз workflow отрабатывает на `workflow_dispatch` (демо на текущем теге → «уже актуально» или PR).
+- CI is green: on push/PR — the cheap `lint` + `build-check`; the full matrix (`cross` ×6 with the full `LX_TAGS` + `android` AAR) — manually on `workflow_dispatch`. Doc-only commits do not trigger CI; a release tag builds everything via `lx-release.yml`.
+- Artifacts build, the binary is named `sing-box`, `version` → `-lx.N`.
+- **Windows archives (amd64/arm64) contain `libcronet.dll` next to `sing-box.exe`**; a config with a `naive` outbound on the unpacked archive starts without "cronet: library not found". **Darwin binaries carry naive statically** (CGO, nothing to put next to them) — the job's verify step runs the naive `check` on the runner. The on-demand artifact of `lx-build.yml`/`binary` carries `libcronet.so`.
+- **The libbox AAR is built in CI (job `android`) and published in the Release**; `Libbox.version()` → `-lx.N`; a config with AWG/XHTTP does not fail with "support not built".
+- The auto-rebase workflow runs on `workflow_dispatch` (a demo on the current tag → "already up to date" or a PR).
 
-## 4. Вне скоупа
+## 4. Out of scope
 
-- Подпись кода/нотаризация; публикация AAR в Maven/jitpack (отдаём только GitHub Release asset).
-- Интеграция AAR в приложение-потребитель (LxBox) — задача на стороне приложения.
-- Полностью автоматический мёрж ребейза (всегда ревью).
+- Code signing/notarization; publishing the AAR to Maven/jitpack (we ship only a GitHub Release asset).
+- Integrating the AAR into the consumer app (LxBox) — a task on the app side.
+- Fully automatic merge of the rebase (always reviewed).
 
-## 5. Ссылки
+## 5. Links
 
 - [Build from source — sing-box](https://sing-box.sagernet.org/installation/build-from-source/)

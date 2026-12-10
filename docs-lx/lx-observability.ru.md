@@ -1,12 +1,12 @@
 # sing-box-lx — наблюдаемость: расширения CommandClient
 
-> EN: [lx-observability.md](lx-observability.md) · Фича: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md)
+> EN: [lx-observability.md](lx-observability.md) · Фича: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md)
 
 Это дополнения клиентского API, а не конфига: методы на `CommandClient` libbox (нативный
 gRPC-канал управления). Все они за тегом `with_lx_command`, их вызывает LxBox. В конфиг-файл
 sing-box они ничего не добавляют: методы появляются в сборке с тегом, а вызывает их клиент. Без
 тега методов нет, и демон обслуживает только апстримный набор команд. Разбор — в [фиче
-OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md).
+OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md).
 
 Методы, которые форк добавляет в `CommandClient`:
 
@@ -23,7 +23,7 @@ OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md).
   DNS-сервер финала): туда считаются соединения и запросы, не совпавшие ни с одним правилом.
   Правило, решившее судьбу потока на раннем матчинге TUN, считается один раз, в том числе
   с очередью `auto_redirect`; проверки соединения не считаются
-  ([счётчики срабатываний правил](../SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)).
+  ([счётчики срабатываний правил](../SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.ru.md)).
 - **`GetGroups()`** — отдаёт снимок outbound-групп; те же данные пушит поток групп. Группа
   `fastest`, у которой узел для UDP отличается от выбранного, отдаёт его в `SelectedUDP`; иначе
   поле пусто. С lx.51 список лёгкий: не более 10 узлов на группу (сначала выбранные, дальше
@@ -42,7 +42,7 @@ OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md).
   [lx-energy.ru.md §12](lx-energy.ru.md#12-ручной-переключатель-выключает-endpoint-без-правки-конфига)).
   Tailscale-endpoint отдаёт `up` / `down` / `disabled` и `failed`, если его старт не удался
   и box работает без него; в его статусе тогда `BackendState` `Failed` и текст ошибки в
-  `Health` ([восстановление состояния Tailscale](../SPECS/TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md)).
+  `Health` ([восстановление состояния Tailscale](../SPECS/TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.ru.md)).
 - **`GetPool(groupTag)`** — отдаёт текущий пул ротации `balancer` группы `urltest`, слот
   за слотом ([lx-urltest.ru.md](lx-urltest.ru.md)). По каждому слоту ещё отдаёт
   `Quarantined`, `Connections` и `ConfirmedFailures`.

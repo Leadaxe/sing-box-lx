@@ -1,5 +1,8 @@
 # SPEC: 072 — WG_DETOUR_LIFECYCLE_FREEZE
 
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
+
+
 **Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
 **Touches:** P11 + P12 — this task owns both promises (stopping a starting service must not crash the process; one dead detour node must not freeze the process's network machinery); P1 — the registry entry carries the removal conditions.
 

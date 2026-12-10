@@ -1,83 +1,85 @@
 # SPEC: 096 — NAIVE_ENGINE_POOL
 
-**Фича:** [ENERGY](../../FEATURES/008-ENERGY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-> **Черновик.** Написан по просьбе владельца 2026-09-24 до замера; все цифры по памяти — оценка по составу движка, не измерение. Замер (§4) отложен до появления живого naive-сервера. Решение по вариантам §3 — за владельцем.
+**Feature:** [ENERGY](../../FEATURES/008-ENERGY/FEATURE.md)
 
-| Поле | Значение |
+> **Draft.** Written at the owner's request on 2026-09-24 before any measurement; all numbers are from memory — an estimate from the engine's composition, not a measurement. The measurement (§4) is postponed until a live naive server is available. The decision among the options of §3 is the owner's.
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — ресурсная оптимизация naive-outbound'ов: движки Cronet по требованию и без дублей |
-| Статус | W (wait) — отложена владельцем 2026-09-24: сначала прогон и релиз lx.10, затем замер §4 при появлении живого naive-сервера; кода нет |
-| Ветка | `lx` |
-| Связано | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (тот же класс: ресурс на узел, который живёт без пользы; уровни сна и пробуждение по дайлу), [031](../031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md) §методика («грep не доказывает — проверять прогоном»), память `naive-purego-needs-libcronet-shipped` (на darwin локальная сборка naive не поднимает) |
+| Type | F (feature) — a resource optimization of naive outbounds: Cronet engines on demand and without duplicates |
+| Status | W (wait) — postponed by the owner 2026-09-24: first the run and release of lx.10, then the §4 measurement when a live naive server appears; there is no code |
+| Branch | `lx` |
+| Related | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (the same class: a resource per node that lives without use; sleep levels and wake-up on dial), [031](../031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md) §methodology ("grep does not prove — verify by a run"), the memory note `naive-purego-needs-libcronet-shipped` (on darwin a local naive build does not come up) |
 
 ---
 
-## 1. Как устроено сейчас
+## 1. How it works now
 
-Апстримный `protocol/naive/outbound.go` на каждый naive-outbound создаёт `cronet.NaiveClient`, а `Start(StartStateStart)` зовёт `client.Start()`: поднимается движок Cronet — инициализированный сетевой стек Chromium (сетевой поток, `URLRequestContext`, резолвер с кешем, пулы сокетов, кеши TLS/H2/QUIC-сессий). При `insecure_concurrency: N` движков на узел N (по одному на пул соединений), кроме iOS: там `singleEngine`, один движок и N пулов, разведённых заголовком `-network-isolation-key` на каждом стриме.
+The upstream `protocol/naive/outbound.go` creates a `cronet.NaiveClient` for each naive outbound, and `Start(StartStateStart)` calls `client.Start()`: a Cronet engine comes up — an initialized Chromium network stack (a network thread, `URLRequestContext`, a resolver with a cache, socket pools, TLS/H2/QUIC session caches). With `insecure_concurrency: N` there are N engines per node (one per connection pool), except on iOS: there it is `singleEngine`, one engine and N pools, separated by the header `-network-isolation-key` on each stream.
 
-Что привязано к движку на старте (cronet-go `startEngine`): dialer TCP/UDP (колбэки в наш sing-box-dialer с `detour`), DNS-override на локальный сокет, который обслуживает наш резолвер, пакет доверенных CA, включение QUIC и congestion control, окна QUIC/HTTP2, лимиты пула сокетов. Что живёт на стриме: URL сервера, `-connect-authority` (цель), `proxy-authorization`, `-force-quic`, `Padding`, `-network-isolation-key`. То есть сам сервер naive в движок **не** зашит: один движок может обслуживать разные серверы.
+What is bound to the engine at start (cronet-go `startEngine`): the TCP/UDP dialer (callbacks into our sing-box dialer with `detour`), a DNS override to a local socket served by our resolver, the trusted CA bundle, enabling QUIC and congestion control, the QUIC/HTTP2 windows, the socket pool limits. What lives on a stream: the server URL, `-connect-authority` (the target), `proxy-authorization`, `-force-quic`, `Padding`, `-network-isolation-key`. So the naive server itself is **not** baked into the engine: one engine can serve different servers.
 
-`DialEarly` умеет ждать `started`: дайл до `Start()` не падает, а блокируется до старта. Это делает ленивый старт возможным без правок cronet-go.
+`DialEarly` can wait for `started`: a dial before `Start()` does not fail but blocks until the start. This makes a lazy start possible without changes to cronet-go.
 
-Оценка стоимости (§4 — замер): 2–5 МБ кучи на движок в покое, 3–8 МБ под трафиком; код `libcronet` один на процесс. Для сравнения замеренная цена WG/AWG-endpoint'а — 17.5 МБ (стартовые батчи, SPEC 020 / профиль LxBox 519).
+The cost estimate (§4 — measurement): 2–5 MB of heap per engine at rest, 3–8 MB under traffic; the `libcronet` code is one per process. For comparison, the measured price of a WG/AWG endpoint is 17.5 MB (start batches, SPEC 020 / LxBox profile 519).
 
-## 2. Проблема
+## 2. Problem
 
-1. Подписка из K naive-узлов поднимает K движков на старте ядра независимо от того, пойдёт ли через них трафик; при `insecure_concurrency: N` — K×N движков на Android и десктопе.
-2. Старт ядра платит инициализацию всех движков последовательно (та же сумма, что у WG-endpoint'ов).
-3. В probe-сессии LxBox (лимит 150 МБ) naive-узлы складываются с WG-пулами.
+1. A subscription of K naive nodes brings up K engines at core start whether or not traffic goes through them; with `insecure_concurrency: N` — K×N engines on Android and desktop.
+2. Core start pays for the initialization of all engines sequentially (the same sum as with WG endpoints).
+3. In an LxBox probe session (a 150 MB limit) naive nodes add up with the WG pools.
 
-По оценке выигрыш — десятки мегабайт на десятке узлов, не сотни; это и есть повод сначала измерить (§4), потом делать.
+By estimate the gain is tens of megabytes on a dozen nodes, not hundreds; that is the reason to measure first (§4) and build second.
 
-## 3. Варианты
+## 3. Options
 
-### A. Единый движок на узел на всех платформах (iOS-приём)
+### A. A single engine per node on all platforms (the iOS approach)
 
-`cronet.NaiveClientOptions.TestForceSingleEngine = true` в нашем `NewOutbound`. Один движок и N изолированных пулов вместо N движков. Правка — одна строка в апстримном файле (маркер `// lx: SPEC 096`) или lx-файл с обёрткой конструктора. Выигрыш только у узлов с `insecure_concurrency > 1`; цена — общий сетевой поток на N пулов (у апстрима на iOS так и живёт). Риск: имя опции говорит «Test…», апстрим может её переименовать — страж-тест на компиляцию.
+`cronet.NaiveClientOptions.TestForceSingleEngine = true` in our `NewOutbound`. One engine and N isolated pools instead of N engines. The change is one line in the upstream file (the marker `// lx: SPEC 096`) or an lx file with a wrapper of the constructor. The gain is only for nodes with `insecure_concurrency > 1`; the price is a shared network thread for N pools (upstream lives like this on iOS). Risk: the option name says "Test…", upstream may rename it — a guard test on compilation.
 
-### B. Ленивый старт движка при первом дайле
+### B. Lazy engine start on the first dial
 
-`Start(StartStateStart)` не зовёт `client.Start()`; `DialContext`/`ListenPacket` делают это под `sync.Once` (или по CAS), ошибка старта возвращается дайлу и сбрасывает `Once`, чтобы следующий дайл повторил. `Close()` останавливает клиента и в незапущенном состоянии (проверить, что `NaiveClient.Close` из `clientStateCreated` корректен; по коду `Start` из закрытого состояния отвечает `net.ErrClosed`).
+`Start(StartStateStart)` does not call `client.Start()`; `DialContext`/`ListenPacket` do it under `sync.Once` (or by CAS), a start error is returned to the dial and resets the `Once` so that the next dial repeats. `Close()` stops the client in the unstarted state too (check that `NaiveClient.Close` from `clientStateCreated` is correct; by the code `Start` from a closed state answers `net.ErrClosed`).
 
-Даёт: неиспользуемые узлы не стоят ничего, старт ядра не платит за движки. Не даёт: узлы, которые пробует urltest, всё равно получают движок; после первого дайла движок живёт до остановки ядра. Цена: первый запрос через свежий узел ждёт инициализацию движка (сотни миллисекунд); первый замер urltest у такого узла длиннее. Наблюдаемость: `GetOutbounds`/статус узла должен отличать «движок не поднят» от ошибки — состояние, не сбой (по образцу `empty-observability-field-is-state-not-bug`).
+It gives: unused nodes cost nothing, core start does not pay for engines. It does not give: nodes that urltest probes still get an engine; after the first dial the engine lives until the core stops. The price: the first request through a fresh node waits for the engine initialization (hundreds of milliseconds); the first urltest measurement of such a node is longer. Observability: `GetOutbounds`/the node status must tell "engine not up" from an error — a state, not a failure (on the model of `empty-observability-field-is-state-not-bug`).
 
-Правка — только `protocol/naive/outbound.go` (апстримный файл, маркеры) и, при желании, lx-файл с обёрткой; cronet-go не трогается.
+The change is only `protocol/naive/outbound.go` (an upstream file, markers) and, if wanted, an lx file with a wrapper; cronet-go is not touched.
 
-### C. Усыпление движка по простою (уровень 3 SPEC 020 для naive)
+### C. Engine sleep on idle (level 3 of SPEC 020 for naive)
 
-Тик idle-suspend (`route/reachability_lx.go`) видит только `adapter.IdleSuspendable` endpoint'ы. Расширение: naive-outbound реализует тот же интерфейс, по простою зовёт `client.Close()` (Shutdown/Destroy движка) и пересоздаёт клиент при следующем дайле. Полный аналог уровня 3 для WG: цена — пересоздание движка при пробуждении, поверх B. Требует, чтобы `NaiveClient` можно было создать заново из тех же опций — конструктор чистый, можно хранить `NaiveClientOptions`. Тик сегодня итерирует `Endpoints()`, для outbound'ов нужен второй список — это правка lx-кода тика, без апстрима.
+The idle-suspend tick (`route/reachability_lx.go`) sees only `adapter.IdleSuspendable` endpoints. The extension: the naive outbound implements the same interface, on idle calls `client.Close()` (Shutdown/Destroy of the engine) and recreates the client on the next dial. A full analogue of level 3 for WG: the price is recreating the engine on wake-up, on top of B. It requires that a `NaiveClient` can be created anew from the same options — the constructor is pure, `NaiveClientOptions` can be stored. The tick today iterates `Endpoints()`, outbounds need a second list — this is a change of the lx tick code, without upstream.
 
-Делать только если замер покажет, что движок в покое дорог; иначе B достаточно.
+Do it only if the measurement shows that an engine at rest is expensive; otherwise B is enough.
 
-### D. Общий движок на группу узлов (форк cronet-go)
+### D. A shared engine per group of nodes (a cronet-go fork)
 
-`NaiveClient` владеет движками и внешний не принимает; апстрим-контрибуции закрыты; копировать клиент нельзя (правило владельца) — значит пятый форк-сабмодуль `cronet-go-lx` (чистые Go-биндинги, `libcronet` пересобирать не нужно). В нём:
-- «профиль движка» = хеш параметров уровня движка (CA-bundle, QUIC/CC/окна, H2-окна, лимиты пула); узлы с одинаковым профилем делят один движок;
-- dialer-колбэк движка — диспетчер по адресу назначения (host:port сервера) к dialer'у владеющего outbound'а (его `detour`); резолвер — диспетчер по имени сервера к DNS-опциям узла;
-- пулы узлов разводятся `-network-isolation-key` (приём iOS);
-- CA объединяются в один bundle на профиль — корень узла A становится доверенным для узла B (назвать в доке);
-- неразводимый случай: два узла с одним host:port сервера и разными `detour` — им отдельные движки (fallback на профиль «свой движок»).
+`NaiveClient` owns its engines and accepts none from outside; upstream contributions are closed; copying the client is not allowed (the owner's rule) — so a fifth fork submodule `cronet-go-lx` (pure Go bindings, `libcronet` does not need rebuilding). In it:
+- an "engine profile" = a hash of engine-level parameters (the CA bundle, QUIC/CC/windows, H2 windows, pool limits); nodes with the same profile share one engine;
+- the engine's dialer callback is a dispatcher by destination address (the server's host:port) to the dialer of the owning outbound (its `detour`); the resolver is a dispatcher by server name to the node's DNS options;
+- the nodes' pools are separated by `-network-isolation-key` (the iOS approach);
+- CAs are merged into one bundle per profile — the root of node A becomes trusted for node B (state this in the docs);
+- the case that cannot be separated: two nodes with the same server host:port and different `detour` — they get separate engines (a fallback to the "own engine" profile).
 
-Выигрыш — (K−1) движков на профиль; по оценке десятки мегабайт на десяток узлов. Цена — форк, диспетчеры, новый класс гонок при закрытии узла (движок жив, пока жив хоть один узел профиля), правка `.gitmodules`/CI. **Не делать без замера, который покажет, что A+B недостаточно.**
+The gain is (K−1) engines per profile; by estimate tens of megabytes on a dozen nodes. The price is a fork, dispatchers, a new class of races when a node closes (the engine lives while at least one node of the profile lives), a change to `.gitmodules`/CI. **Do not do this without a measurement showing that A+B is not enough.**
 
-## 4. Замер (условие для решения)
+## 4. Measurement (the condition for a decision)
 
-Отложен владельцем 2026-09-24 до появления живого naive-сервера (на машине и у стороны приложений его нет; фикстуры LxBox — заглушки). Методика: эмулятор, один AAR, `adb shell dumpsys meminfo <пакет>` (Native Heap PSS и TOTAL PSS — память Cronet нативная, pprof ядра её не видит), контроль без naive; три конфига на одном узле — (1) один узел, (2) тот же с `insecure_concurrency: 4`, (3) четыре узла; по два замера — после старта и после минуты трафика. (2)−(1) = цена трёх движков одного узла, (3)−(1) = цена трёх узлов.
+Postponed by the owner 2026-09-24 until a live naive server appears (the machine and the app side have none; the LxBox fixtures are stubs). The method: an emulator, one AAR, `adb shell dumpsys meminfo <package>` (Native Heap PSS and TOTAL PSS — Cronet memory is native, the core's pprof does not see it), a control without naive; three configs on one node — (1) one node, (2) the same with `insecure_concurrency: 4`, (3) four nodes; two measurements each — after start and after a minute of traffic. (2)−(1) = the price of three engines of one node, (3)−(1) = the price of three nodes.
 
-Пороги для решения (предложение): движок < 3 МБ в покое — делать только B; 3–8 МБ — A+B; > 8 МБ или probe-сессии упираются в лимит — обсуждать C и D.
+Thresholds for the decision (a proposal): an engine < 3 MB at rest — do only B; 3–8 MB — A+B; > 8 MB or probe sessions hit the limit — discuss C and D.
 
-## 5. Границы
+## 5. Boundaries
 
-- Провод naive не меняется ни в одном варианте: те же CONNECT-стримы, заголовки, padding.
-- Новых ключей конфига в A/B нет; C переиспользует `lx.wg.idle.suspend`; D — без ключей (профиль вычисляется).
-- Сервер (inbound naive) не затрагивается.
-- Локально на darwin naive поднимается только CGO-сборкой (теги без `with_purego`; `libcronet.a` из модкеша `cronet-go/lib/darwin_*`), purego-сборке на darwin библиотеки нет. Замер памяти всё равно на эмуляторе: цель — Android.
+- The naive wire does not change in any option: the same CONNECT streams, headers, padding.
+- A/B add no new config keys; C reuses `lx.wg.idle.suspend`; D has no keys (the profile is computed).
+- The server (the naive inbound) is not affected.
+- Locally on darwin naive comes up only with a CGO build (tags without `with_purego`; `libcronet.a` from the module cache `cronet-go/lib/darwin_*`); a purego build has no library on darwin. The memory measurement is on the emulator anyway: the target is Android.
 
-## 6. Критерии приёмки (для варианта, который утвердит владелец)
+## 6. Acceptance criteria (for the option the owner approves)
 
-1. Замер §4 до и после: память в покое и под трафиком, старт ядра с K naive-узлами.
-2. Юниты: ленивый старт стартует движок ровно один раз при параллельных дайлах; ошибка старта отдаётся дайлу и не залипает; `Close` до первого дайла не паникует и не течёт.
-3. Прогон на эмуляторе: naive-узел под urltest в selector'е, переключения, стоп/старт ×3, `insecure_concurrency: 4` (для A).
-4. Наблюдаемость: узел без поднятого движка виден как состояние, не как ошибка.
+1. The §4 measurement before and after: memory at rest and under traffic, core start with K naive nodes.
+2. Units: the lazy start starts the engine exactly once under parallel dials; a start error is given to the dial and does not stick; `Close` before the first dial neither panics nor leaks.
+3. A run on the emulator: a naive node under urltest in a selector, switches, stop/start ×3, `insecure_concurrency: 4` (for A).
+4. Observability: a node without a running engine is visible as a state, not as an error.

@@ -1,26 +1,28 @@
 # SPEC: 090 — REALITY_SHORT_ID_OVERFLOW_PANIC
 
-**Фича:** [REALITY](../../FEATURES/017-REALITY/FEATURE.md) · [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (условие снятия)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [REALITY](../../FEATURES/017-REALITY/FEATURE.md) · [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (removal condition)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — дефект апстрима, ровесник REALITY (2023), жив в upstream `stable` на момент фикса |
-| Статус | C (complete) — воспроизведён голым `hex.Decode`, закрыт red/green юнитами; выпущено в `v1.14.1-lx.5`, `sing-box check` на бинарнике из релиза даёт `invalid short_id` |
+| Type | B (bug) — an upstream defect as old as REALITY (2023), alive in upstream `stable` at the time of the fix |
+| Status | C (complete) — reproduced with a bare `hex.Decode`, closed with red/green units; released in `v1.14.1-lx.5`, `sing-box check` on the binary from the release gives `invalid short_id` |
 
-REALITY `short_id` длиннее 16 hex-символов роняет **весь процесс** паникой
-`index out of range [8] with length 8` вместо ошибки конфигурации. Одна и та же
-строка в клиентском и серверном конструкторе. Фикс — проверять длину строки **до**
-декодирования; всё остальное без изменений.
+A REALITY `short_id` longer than 16 hex characters kills the **whole process** with the panic
+`index out of range [8] with length 8` instead of a configuration error. The same
+line is in the client and the server constructor. The fix is to check the string length **before**
+decoding; everything else stays unchanged.
 
-Build-tag: нет (оба файла и так под `with_utls`). Scope: клиент **и** сервер
-(inbound REALITY — второй приоритет форка по конституции, правка та же строка).
+Build tag: none (both files are already under `with_utls`). Scope: client **and** server
+(the REALITY inbound is the fork's second priority by the constitution, the change is the same line).
 
 ---
 
-## 1. Проблема
+## 1. Problem
 
-Найдено DRIFT-инвентарём контракта LxBox/лаунчер на пине `v1.14.1-lx.4`
-(TASKS_LXBOX §24.4 г), передано сессией LxBox 2026-09-18.
+Found by the DRIFT inventory of the LxBox/launcher contract at the pin `v1.14.1-lx.4`
+(TASKS_LXBOX §24.4 g), passed on by the LxBox session 2026-09-18.
 
 `common/tls/reality_client.go`, `NewRealityClient`:
 
@@ -31,79 +33,79 @@ if err != nil { return nil, E.Cause(err, "decode short_id") }
 if decodedLen > 8 { return nil, E.New("invalid short_id") }
 ```
 
-`encoding/hex.Decode` пишет `len(src)/2` байт в `dst`, не сверяясь с его ёмкостью.
-При `len(src) > 16` запись выходит за границы `[8]byte` — паника индекса **внутри**
-`hex.Decode`, до того как управление вернётся к проверке `decodedLen > 8`. Проверка
-мёртвая: `decodedLen` не может быть больше 8, потому что при 9-м байте процесс уже
-упал.
+`encoding/hex.Decode` writes `len(src)/2` bytes into `dst` without checking its capacity.
+With `len(src) > 16` the write goes out of bounds of `[8]byte` — an index panic **inside**
+`hex.Decode`, before control returns to the `decodedLen > 8` check. The check is
+dead: `decodedLen` cannot be greater than 8, because at the 9th byte the process has already
+crashed.
 
-Тот же паттерн в `common/tls/reality_server.go`, `NewRealityServer`, в цикле по
+The same pattern is in `common/tls/reality_server.go`, `NewRealityServer`, in the loop over
 `tls.reality.short_id[]`.
 
-Нечётная длина (`"abc"`) `hex.Decode` ловит сам (`ErrLength`) — ошибкой, не паникой.
-Не-hex символы — тоже ошибкой (`InvalidByteError`). Уязвима только длина > 16.
+An odd length (`"abc"`) is caught by `hex.Decode` itself (`ErrLength`) — as an error, not a panic.
+Non-hex characters also give an error (`InvalidByteError`). Only a length > 16 is vulnerable.
 
-### 1.1 Происхождение
+### 1.1 Origin
 
-Обе строки — апстрим (blame `70cf681ff2`, `fbc94b9e3e`, 2023-02/03, автор 世界),
-наших правок в этом месте нет. В текущем `upstream/stable` код дословно тот же.
-Апстрим-контрибуция для форка закрыта — чиним у себя по правилу реестра HOTFIXES.
+Both lines are upstream (blame `70cf681ff2`, `fbc94b9e3e`, 2023-02/03, author 世界),
+there are no changes of ours in this place. In the current `upstream/stable` the code is the same word for word.
+An upstream contribution is closed for the fork — we fix it ourselves under the HOTFIXES register rule.
 
-### 1.2 Зона поражения
+### 1.2 Blast radius
 
-| Точка | Путь | Результат до фикса |
+| Point | Path | Result before the fix |
 |---|---|---|
-| `sing-box check -c …` | `NewRealityClient` при сборке outbound'а | паника, exit ≠ 0 без внятной ошибки |
-| `sing-box run` / libbox `Start` / `lxd apply` | то же | паника **всего процесса** (VPN падает, а не «узел с ошибкой») |
-| inbound `vless` + `tls.reality` на сервере / роутере | `NewRealityServer` | паника при старте |
+| `sing-box check -c …` | `NewRealityClient` when building the outbound | panic, exit ≠ 0 without a clear error |
+| `sing-box run` / libbox `Start` / `lxd apply` | same | panic of the **whole process** (the VPN crashes instead of "a node with an error") |
+| inbound `vless` + `tls.reality` on a server / router | `NewRealityServer` | panic at start |
 
-Клиенты (LxBox §343, лаунчер) отбрасывают такое значение у себя, поэтому
-пользователей приложений не бьёт. Бьёт: голое ядро с рукописным конфигом,
-подписки с мусорным `sid=` при отключённом клиентском гарде, серверные конфиги.
+The clients (LxBox §343, the launcher) discard such a value on their side, so
+app users are not hit. Hit are: the bare core with a hand-written config,
+subscriptions with a garbage `sid=` when the client guard is off, server configs.
 
-## 2. Доказательство
+## 2. Evidence
 
-- Голый Go (go1.26.8): `hex.Decode` в `[8]byte` от 18 hex-символов →
+- Bare Go (go1.26.8): `hex.Decode` into `[8]byte` from 18 hex characters →
   `runtime error: index out of range [8] with length 8`.
-- Red/green юниты (`common/tls/reality_client_lx_test.go`, `with_utls`): до фикса
-  тест на 18-символьный `short_id` роняет процесс тестов паникой, после — получает
-  ошибку с текстом `invalid short_id`. Серверная сторона — тем же тестом на
+- Red/green units (`common/tls/reality_client_lx_test.go`, `with_utls`): before the fix
+  the test with an 18-character `short_id` kills the test process with a panic, after — it gets
+  an error with the text `invalid short_id`. The server side — the same test on
   `NewRealityServer`.
 
-## 3. Требования
+## 3. Requirements
 
-1. Клиент: `len(options.Reality.ShortID) > 16` → `E.New("invalid short_id")`
-   **до** `hex.Decode`. Проверка `decodedLen > 8` после декодирования снимается как
-   мёртвая (либо остаётся — но тест обязан доказывать, что до неё дело не доходит).
-2. Сервер: та же проверка на каждый элемент `short_id[]`, с тем же текстом ошибки,
-   что рядом (`invalid short_id[<i>]: <value>`).
-3. Маркер `// lx: SPEC 090` на обеих правках — файлы апстримные, при мерже
-   встречное переписывание блока молча снимет патч.
-4. Легальные значения не меняются: пустая строка (= нулевой short_id), 1…16 hex,
-   чётная длина. Нечётная и не-hex — ошибка `decode short_id`, как раньше.
-5. Текст ошибки не менять: `invalid short_id` — на него могут ориентироваться
-   клиентские гарды (LxBox §343).
+1. Client: `len(options.Reality.ShortID) > 16` → `E.New("invalid short_id")`
+   **before** `hex.Decode`. The `decodedLen > 8` check after decoding is removed as
+   dead (or stays — but the test must prove that execution never reaches it).
+2. Server: the same check on every element of `short_id[]`, with the same error text
+   as next to it (`invalid short_id[<i>]: <value>`).
+3. The marker `// lx: SPEC 090` on both changes — the files are upstream, and on a merge
+   a counter rewrite of the block would silently remove the patch.
+4. Legal values do not change: an empty string (= a zero short_id), 1…16 hex,
+   an even length. An odd length and non-hex are the error `decode short_id`, as before.
+5. Do not change the error text: `invalid short_id` — client guards may rely on it
+   (LxBox §343).
 
-## 4. Критерии приёмки
+## 4. Acceptance criteria
 
-- Юниты `with_utls`: 18 hex → ошибка `invalid short_id` (клиент и сервер);
-  16 hex → ок; пустая строка → ок; `"abc"` → ошибка decode (не паника);
-  `"zz"` → ошибка decode.
-- `sing-box check` на конфиге с `short_id: "0123456789abcdef01"` завершается
-  ошибкой конфигурации с этим текстом, exit ≠ 0, без стека паники.
-- Стенд `lx-test/` не нужен: дефект чисто локальный, без сети.
+- `with_utls` units: 18 hex → error `invalid short_id` (client and server);
+  16 hex → ok; empty string → ok; `"abc"` → decode error (not a panic);
+  `"zz"` → decode error.
+- `sing-box check` on a config with `short_id: "0123456789abcdef01"` ends with
+  a configuration error with this text, exit ≠ 0, no panic stack.
+- The `lx-test/` stand is not needed: the defect is purely local, with no network.
 
-## 5. Границы
+## 5. Boundaries
 
-- Провод REALITY не меняется: `short_id` по-прежнему копируется в `SessionId[8:]`.
-- Валидатор опций (`option.OutboundRealityOptions`) не трогаем — ошибка остаётся
-  на уровне конструктора TLS, как и остальные ошибки REALITY (`invalid public_key`,
+- The REALITY wire does not change: `short_id` is still copied into `SessionId[8:]`.
+- The options validator (`option.OutboundRealityOptions`) is not touched — the error stays
+  at the TLS constructor level, like the other REALITY errors (`invalid public_key`,
   `unknown reality key_share`).
-- Сабмодуль `utls` не затрагивается.
+- The `utls` submodule is not affected.
 
-## 6. Условие снятия
+## 6. Removal condition
 
-Апстрим добавит проверку длины `short_id` до `hex.Decode` (или перейдёт на
-`hex.DecodeString` + проверку `len`) в `reality_client.go` и `reality_server.go`.
-Следить при каждом мерже `upstream/stable`: маркер `// lx: SPEC 090` в обоих файлах,
-страж-тесты в `reality_client_lx_test.go`.
+Upstream adds a `short_id` length check before `hex.Decode` (or moves to
+`hex.DecodeString` + a `len` check) in `reality_client.go` and `reality_server.go`.
+Watch on every `upstream/stable` merge: the marker `// lx: SPEC 090` in both files,
+the guard tests in `reality_client_lx_test.go`.

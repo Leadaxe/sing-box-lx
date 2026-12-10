@@ -1,133 +1,135 @@
 # SPEC: 101 — WG_HANDSHAKE_GSO_RETRY_LOG_NOISE
 
-**Фича:** [AWG](../../FEATURES/003-AWG/FEATURE.md) (форк-сабмодуль `submodules/wireguard-go`, общий для WG и AWG)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-Задача про UDP GSO на хендшейк-путях форка. Как к этому пришли — в [HISTORY.md](HISTORY.md).
+**Feature:** [AWG](../../FEATURES/003-AWG/FEATURE.md) (fork submodule `submodules/wireguard-go`, shared by WG and AWG)
 
-| Поле | Значение |
+A task about UDP GSO on the fork's handshake paths. How we got here is in [HISTORY.md](HISTORY.md).
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug). Часть 1 — шум лога: успешная переотправка хендшейка без UDP GSO печаталась как ERROR. Часть 2 — пачка перед инициацией уходила в UDP GSO с размером сегмента 1–3 байта и вешала сетевую карту |
-| Статус | **Часть 1 — D (done)**: сабмодуль `d0568ce`, выпущена в `v1.14.1-lx.13`, закрыта владельцем 2026-11-14. **Часть 2 — I (implemented)**, 2026-11-24: сабмодуль `dc21fea`, выходит в `v1.14.4-lx.36`. Проверена тестами форка и прогоном на NanoPi (RK3568, `rk_gmac-dwmac`, Linux 6.1). Не проверено: телефон, где ядро отвергает такой GSO (§4) |
-| Ветка | `lx`; сабмодуль `submodules/wireguard-go`, ветка `lx-awg2-v007` |
-| Связано | [issue #82](https://github.com/Leadaxe/sing-box-lx/issues/82) (часть 2), [issue #81](https://github.com/Leadaxe/sing-box-lx/issues/81) и [160](../160-WG_DIRECT_SEND_COST/SPEC.ru.md) (повтор отправки после отказа GSO), [153](../153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) (состав пачки и её фильтр), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (хендшейк-пути форка), [094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md) (тот же класс, что часть 1), LxBox #95 |
+| Type | B (bug). Part 1 — log noise: a successful handshake resend without UDP GSO was printed as ERROR. Part 2 — the batch before the initiation went into UDP GSO with a segment size of 1–3 bytes and hung the network card |
+| Status | **Part 1 — D (done)**: submodule `d0568ce`, released in `v1.14.1-lx.13`, closed by the owner 2026-11-14. **Part 2 — I (implemented)**, 2026-11-24: submodule `dc21fea`, ships in `v1.14.4-lx.36`. Verified by the fork's tests and a run on the NanoPi (RK3568, `rk_gmac-dwmac`, Linux 6.1). Not verified: a phone where the kernel rejects such GSO (§4) |
+| Branch | `lx`; submodule `submodules/wireguard-go`, branch `lx-awg2-v007` |
+| Related | [issue #82](https://github.com/Leadaxe/sing-box-lx/issues/82) (part 2), [issue #81](https://github.com/Leadaxe/sing-box-lx/issues/81) and [160](../160-WG_DIRECT_SEND_COST/SPEC.md) (resending after a GSO refusal), [153](../153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) (batch composition and its filter), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (the fork's handshake paths), [094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md) (the same class as part 1), LxBox #95 |
 
-## 1. Как bind обращается с GSO
+## 1. How the bind handles GSO
 
-`conn/bind_std.go`, Linux и Android, endpoint без `detour`:
+`conn/bind_std.go`, Linux and Android, an endpoint without `detour`:
 
-- `coalesceMessages` склеивает идущие подряд датаграммы одного вызова `Send` в одно UDP GSO
-  сообщение, пока каждая следующая не длиннее первой. Размер сегмента — длина первой. Вызов с
-  одной датаграммой сегментацию не запрашивает.
-- Если ядро отвергло GSO (`errShouldDisableUDPGSO`), bind выключает offload для этого семейства
-  адресов, переотправляет тот же батч без GSO и возвращает `ErrUDPGSODisabled{onLaddr, RetryErr}`.
-  `RetryErr` — ошибка повторной отправки, `nil`, когда она прошла. Обёртка сообщает «offload
-  выключен», а не «пакет не ушёл».
+- `coalesceMessages` merges consecutive datagrams of one `Send` call into one UDP GSO
+  message, as long as each next one is not longer than the first. The segment size is the length of the first. A call with
+  one datagram does not request segmentation.
+- If the kernel rejected GSO (`errShouldDisableUDPGSO`), the bind turns offload off for this address
+  family, resends the same batch without GSO and returns `ErrUDPGSODisabled{onLaddr, RetryErr}`.
+  `RetryErr` is the resend error, `nil` when it succeeded. The wrapper says "offload
+  turned off", not "the packet was not sent".
 
-Нижней границы размера сегмента в ядре Linux нет, её ставит драйвер сетевой карты, если ставит.
+The Linux kernel has no lower bound on the segment size; it is set by the network card driver, if at all.
 
-## 2. Часть 1: успешная переотправка — Verbose, не ERROR
+## 2. Part 1: a successful resend — Verbose, not ERROR
 
-Три пути отправки разворачивают обёртку одним хелпером `unwrapGSODisabled`
-(`device/lx_gso_unwrap.go`): текст обёртки пишется на Verbose, дальше идёт только `RetryErr`.
-`Errorf` остаётся для ненулевого остатка.
+Three send paths unwrap the wrapper with one helper `unwrapGSODisabled`
+(`device/lx_gso_unwrap.go`): the wrapper text is written at Verbose, then only `RetryErr` goes on.
+`Errorf` stays for a non-zero remainder.
 
-| Путь | Где |
+| Path | Where |
 |---|---|
 | data, `RoutineSequentialSender` | `device/send.go` |
-| `SendHandshakeInitiation` | через `sendHandshakeDatagrams` (§3) |
+| `SendHandshakeInitiation` | through `sendHandshakeDatagrams` (§3) |
 | `SendHandshakeResponse` | `device/send.go` |
 
-Возврат обоих хендшейк-методов вызывающие игнорируют, так что часть 1 меняет только лог.
+Callers ignore the return value of both handshake methods, so part 1 changes only the log.
 
-Страж: `device/lx_gso_handshake_log_test.go` — поддельный bind возвращает обёртку с
-`RetryErr == nil` и с `io.ErrClosedPipe`; в первом случае инициация и ответ пишут Verbose, во
-втором ERROR.
+Guard: `device/lx_gso_handshake_log_test.go` — a fake bind returns the wrapper with
+`RetryErr == nil` and with `io.ErrClosedPipe`; in the first case the initiation and the response write Verbose, in
+the second ERROR.
 
-## 3. Часть 2: пачка перед инициацией уходит по одной датаграмме на вызов bind
+## 3. Part 2: the batch before the initiation goes one datagram per bind call
 
-### 3.1. Дефект
+### 3.1. The defect
 
-Перед инициацией форк собирает пачку маскировки: декои на рукопожатие, `i1`–`i5`, `Jc`
-junk-датаграмм — и саму инициацию. Всё это отдавалось bind одним вызовом `Send`. Junk бывает
-длиной от одного байта (в профилях Proton `Jc = 3`, `Jmin = 1`, `Jmax = 3`), и склейка из §1
-превращала его в запрос на сегментацию с размером сегмента 1–3 байта.
+Before an initiation the fork assembles the masquerade batch: handshake decoys, `i1`–`i5`, `Jc`
+junk datagrams — and the initiation itself. All of this was given to the bind in one `Send` call. Junk can be
+as short as one byte (in Proton profiles `Jc = 3`, `Jmin = 1`, `Jmax = 3`), and the merge from §1
+turned it into a segmentation request with a segment size of 1–3 bytes.
 
-Что происходит дальше, зависит от сетевой карты:
+What happens next depends on the network card:
 
-- **Аппаратная сегментация UDP без нижней границы в драйвере** (`stmmac` до серии правок TSO
-  2026 года; Synopsys DWMAC требует MSS не меньше 64 байт). Карта перестаёт передавать. Сброс
-  делает watchdog передачи, когда заполнится очередь из 512 дескрипторов: на простаивающей плате
-  между зависанием и сбросом прошло больше минуты. Всё это время у машины нет исходящего
-  трафика; внутри sing-box видно только `network: missing default interface` после сброса.
-- **Карта без TX checksum offload.** Ядро отвергает отправку, bind выключает UDP GSO для сокета
-  насовсем, включая data-путь (§4).
+- **Hardware UDP segmentation with no lower bound in the driver** (`stmmac` before the 2026
+  series of TSO fixes; Synopsys DWMAC requires an MSS of at least 64 bytes). The card stops transmitting. The reset
+  is done by the transmit watchdog when the queue of 512 descriptors fills up: on an idle board
+  more than a minute passed between the hang and the reset. All this time the machine has no outgoing
+  traffic; inside sing-box only `network: missing default interface` is visible after the reset.
+- **A card without TX checksum offload.** The kernel rejects the send, the bind turns UDP GSO off for the socket
+  for good, including the data path (§4).
 
-Обычный WireGuard дефекта не имеет: инициация уходит одна, data-пакеты не короче 64 байт,
-keepalive в 32 байта с другим keepalive в один вызов не попадает.
+Plain WireGuard does not have the defect: the initiation goes alone, data packets are not shorter than 64 bytes,
+a 32-byte keepalive does not get into one call with another keepalive.
 
-### 3.2. Решение
+### 3.2. The solution
 
-`sendHandshakeDatagrams` (`device/lx_handshake_uncoalesced.go`) отправляет каждую датаграмму
-пачки и инициацию отдельным вызовом bind. Вставка в `SendHandshakeInitiation` — одна строка с
-маркером `// lx: SPEC 101`. `coalesceMessages` и data-путь не тронуты: пачка — несколько
-датаграмм на рукопожатие, склейка там ничего не экономит.
+`sendHandshakeDatagrams` (`device/lx_handshake_uncoalesced.go`) sends each datagram of the batch
+and the initiation in a separate bind call. The insertion in `SendHandshakeInitiation` is one line with
+the marker `// lx: SPEC 101`. `coalesceMessages` and the data path are untouched: the batch is several
+datagrams per handshake, merging saves nothing there.
 
-Состав пачки, порядок и байты на проводе прежние.
+The batch composition, order and bytes on the wire are as before.
 
-### 3.3. Что изменилось в поведении
+### 3.3. What changed in behaviour
 
-- Блокировка устройства берётся на каждую датаграмму, а не на всю пачку. Если между ними
-  произойдёт rebind или смена адреса пира, часть пачки уйдёт со старого сокета, инициация — с
-  нового. Рукопожатие от этого не страдает.
-- При нескольких адресах-кандидатах пира датаграммы чередуются между адресами; порядок для
-  каждого адреса прежний.
-- Первая неудачная отправка обрывает пачку, как и при одном вызове.
-- Счётчик активности bind (`SetIOActivityFuncs`, отчёт о питании) раньше видел пачку как одну
-  отправку размером с первую датаграмму, теперь считает каждую.
-- `ClientBind` (endpoint с `detour`) и раньше писал датаграммы по одной; для него разницы нет.
+- The device lock is taken per datagram, not for the whole batch. If a rebind or a change of the peer's
+  address happens between them, part of the batch goes from the old socket, the initiation — from the
+  new one. The handshake does not suffer from this.
+- With several candidate peer addresses the datagrams alternate between addresses; the order for
+  each address is as before.
+- The first failed send breaks off the batch, as with a single call.
+- The bind's activity counter (`SetIOActivityFuncs`, the power report) used to see the batch as one
+  send the size of the first datagram, now it counts each one.
+- `ClientBind` (an endpoint with `detour`) already wrote datagrams one at a time; for it there is no difference.
 
-### 3.4. Стражи
+### 3.4. Guards
 
-- `device/lx_handshake_uncoalesced_test.go` — bind, записывающий размер каждого вызова `Send`:
-  при `jc=3, jmin=1, jmax=3` и `i1` инициация приходит пятью вызовами по одной датаграмме в
-  порядке `i1`, три junk, инициация. На коде до правки — один вызов с пятью датаграммами.
-- `conn/lx_gso_single_test.go` — то, на что решение опирается: пачка одним вызовом даёт сегмент
-  в 2 байта, те же датаграммы по одной сегментацию не запрашивают.
+- `device/lx_handshake_uncoalesced_test.go` — a bind that records the size of every `Send` call:
+  with `jc=3, jmin=1, jmax=3` and `i1` the initiation arrives in five calls of one datagram each, in
+  the order `i1`, three junk, initiation. On the code before the fix — one call with five datagrams.
+- `conn/lx_gso_single_test.go` — what the solution relies on: a batch in one call gives a segment
+  of 2 bytes, the same datagrams one at a time do not request segmentation.
 
-### 3.5. Проверка на плате
+### 3.5. Check on the board
 
-NanoPi (RK3568, `rk_gmac-dwmac`, Linux 6.1), `tx-udp-segmentation on`, endpoint без `detour` на
-недоступный пир, три инициации за прогон. После каждого прогона проверялся аплинк (`ping`).
+NanoPi (RK3568, `rk_gmac-dwmac`, Linux 6.1), `tx-udp-segmentation on`, an endpoint without `detour` to an
+unreachable peer, three initiations per run. After each run the uplink was checked (`ping`).
 
-| бинарь | конфиг | прогонов | аплинк после прогона |
+| binary | config | runs | uplink after the run |
 |---|---|---|---|
-| с правкой | junk `jc 3 / jmin 1 / jmax 3` | 9 | жив во всех |
-| с правкой | без junk | 1 | жив |
-| до правки | без junk | 1 | жив |
-| до правки | junk `jc 3 / jmin 1 / jmax 3` | 2 | завис в обоих |
+| with the fix | junk `jc 3 / jmin 1 / jmax 3` | 9 | alive in all |
+| with the fix | no junk | 1 | alive |
+| before the fix | no junk | 1 | alive |
+| before the fix | junk `jc 3 / jmin 1 / jmax 3` | 2 | hung in both |
 
-На машине с ядром до правки дефект обходится командой `ethtool -K eth0 tx-udp-segmentation off`.
+On a machine with the pre-fix core the defect is worked around with the command `ethtool -K eth0 tx-udp-segmentation off`.
 
-## 4. Не проверено
+## 4. Not verified
 
-Часть 1 началась со строки `failed to send handshake initiation: disabled UDP GSO` в логах
-телефонов на Proton AWG. Вероятная причина та же склеенная пачка: ядро отвергает такой GSO, и
-bind выключает его для сокета насовсем. Если это так, часть 2 сохраняет GSO для data-пути на
-таких устройствах. На телефоне это не проверялось.
+Part 1 started with the line `failed to send handshake initiation: disabled UDP GSO` in the logs of
+phones on Proton AWG. The likely cause is the same merged batch: the kernel rejects such GSO, and
+the bind turns it off for the socket for good. If so, part 2 keeps GSO for the data path on
+such devices. This was not verified on a phone.
 
-## 5. Границы
+## 5. Boundaries
 
-- Только сабмодуль и гитлинк в суперпроекте; ядро не трогается.
-- Нижняя граница размера сегмента в `coalesceMessages` (не начинать GSO-батч короче 64 байт) не
-  вводится: она меняет общий путь отправки, а порог у каждого драйвера свой.
-- Апстрим wireguard-go несёт дефект части 1; контрибуция невозможна (бан). Дефект части 2 —
-  свойство прививки AWG к `sagernet/wireguard-go`: в `amneziawg-go` bind склеивает копированием
-  в свободную ёмкость первого буфера, а junk-буферы выделены по размеру.
+- Only the submodule and the gitlink in the superproject; the core is not touched.
+- A lower bound on the segment size in `coalesceMessages` (do not start a GSO batch shorter than 64 bytes) is not
+  introduced: it changes the shared send path, and every driver has its own threshold.
+- Upstream wireguard-go carries the defect of part 1; a contribution is impossible (ban). The defect of part 2 is
+  a property of grafting AWG onto `sagernet/wireguard-go`: in `amneziawg-go` the bind merges by copying
+  into the spare capacity of the first buffer, and the junk buffers are allocated by size.
 
-## 6. Критерии приёмки
+## 6. Acceptance criteria
 
-1. Стражи §2 и §3.4 красные до правок и зелёные после.
-2. `go test ./device/ ./conn/` сабмодуля; сборка ядра с `LX_TAGS` под linux/arm64; тесты
+1. The guards of §2 and §3.4 are red before the fixes and green after.
+2. `go test ./device/ ./conn/` of the submodule; a core build with `LX_TAGS` under linux/arm64; the tests of
    `transport/wireguard`.
-3. Плата с аппаратной сегментацией UDP не теряет аплинк на junk-пачке (§3.5).
-4. Гитлинк сабмодуля обновлён, сабмодуль запушен раньше суперпроекта.
+3. A board with hardware UDP segmentation does not lose the uplink on a junk batch (§3.5).
+4. The submodule gitlink is updated, the submodule is pushed before the superproject.

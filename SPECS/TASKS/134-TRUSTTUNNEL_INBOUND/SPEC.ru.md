@@ -13,7 +13,7 @@
 | Обсуждение | [Leadaxe/sing-box-lx#46](https://github.com/Leadaxe/sing-box-lx/issues/46) |
 | Источник | Владелец 2026-10-15: серверная сторона пишется сразу, а не по запросу (SPEC 133 §7 В6) |
 | Зависит от | [133](../133-TRUSTTUNNEL_OUTBOUND/SPEC.ru.md) — пакет-ядро протокола `transport/trusttunnel/`, файл опций, регистрация, константа; эта задача добавляет в тот же пакет серверную половину и адаптер `inbound.go` |
-| Связанные | [CHAIN](../../FEATURES/015-CHAIN/FEATURE.md) · [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md) (условие снятия) · апстримный `protocol/naive` (образец в дереве) |
+| Связанные | [CHAIN](../../FEATURES/015-CHAIN/FEATURE.ru.md) · [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.ru.md) (условие снятия) · апстримный `protocol/naive` (образец в дереве) |
 
 ## 0. TL;DR
 

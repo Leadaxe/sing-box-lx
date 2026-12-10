@@ -1,140 +1,154 @@
-# SPEC 074 — MASQUE `vhttp: auto` — h3 с автопадением на h2
+# SPEC 074 — MASQUE `vhttp: auto` — h3 with automatic fallback to h2
 
-**Фича:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
-|------|----------|
-| Тип | F (feature) — клиентский outbound (CONSTITUTION §3.1: запрос владельца по итогам полевого разбора 2026-08-24) |
-| Статус | D (done) — код + юниты (`-race`, red/green) + живой стенд 2026-08-24: глухой h3 через xhttp-хоп → h2 established за 3.3 с (было 40–90 с зависания); быстрая h3-ошибка → h2 немедленно. **v2 (2026-08-24, решение владельца): `auto` — дефолт `vhttp`** (пустое поле = auto; повод — стабильные deadline'ы MASQUE за VLESS-tcp-хопом цепочки на старом дефолте h3). На `standard` дефолт тихо вырождается в h3; Warn — только при явном `auto`. Резолв выделен в `resolveVHTTP` (юниты на дефолт/гейты). В поле с `v1.14.0-lx.27-rc.6` без жалоб, закрыта владельцем 2026-09-24 |
-| Ветка | `lx` |
-| Build-tag | — (внутри `masque`, гейта не требует) |
-| Связанные | [[SPECS/TASKS/021-MASQUE_CONNECT_IP]] (базовый outbound, h2/h3) · [[SPECS/TASKS/062-MASQUE_CONFIG_SCHEMA]] (поле `vhttp`) · [[SPECS/TASKS/073-CHAIN]] (полевой случай: MASQUE третьим хопом цепочки) |
+**Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
+
+| Field | Value |
+|-------|-------|
+| Type | F (feature) — client outbound (CONSTITUTION §3.1: the owner's request after the field analysis of 2026-08-24) |
+| Status | D (done) — code + unit tests (`-race`, red/green) + live stand 2026-08-24: a dead h3 through an xhttp hop → h2 established in 3.3 s (was a 40–90 s hang); a fast h3 error → h2 immediately. **v2 (2026-08-24, owner's decision): `auto` is the default `vhttp`** (an empty field = auto; the reason was stable MASQUE deadlines behind a VLESS-tcp hop of a chain on the old h3 default). On `standard` the default quietly degrades to h3; a Warn only for an explicit `auto`. The resolution is extracted into `resolveVHTTP` (unit tests for the default/gates). In the field with `v1.14.0-lx.27-rc.6` without complaints, closed by the owner 2026-09-24 |
+| Branch | `lx` |
+| Build tag | — (inside `masque`, needs no gate) |
+| Related | [[SPECS/TASKS/021-MASQUE_CONNECT_IP]] (the base outbound, h2/h3) · [[SPECS/TASKS/062-MASQUE_CONFIG_SCHEMA]] (the `vhttp` field) · [[SPECS/TASKS/073-CHAIN]] (the field case: MASQUE as the third hop of a chain) |
 
 ## 0. TL;DR
 
-`vhttp` принимает третье значение — `auto`: h3-нога стартует в своей горутине, и
-если за 3 с не вернулась — стартует h2, **не дожидаясь возврата h3**. Победивший
-режим запоминается (таймаут платит только первый туннель процесса), поздний успех
-проигравшей ноги закрывается в фоне. Фиксированные `h3`/`h2` — ровно как раньше.
+`vhttp` accepts a third value — `auto`: the h3 leg starts in its own goroutine,
+and if it has not returned in 3 s, h2 starts **without waiting for h3 to
+return**. The winning mode is remembered (only the first tunnel of the process
+pays the timeout), and a late success of the losing leg is closed in the
+background. Fixed `h3`/`h2` work exactly as before.
 
-Главное решение — **отвязанный fallback**: вызывающий никогда не ждёт возврата
-ноги. Полевой прогон показал, что застрявшая h3 может сидеть в чужом cleanup-коде
-минутами (quic-go `Transport.Close` → блокирующийся `transportResponseBody.Close`
-из `x/net/http2`, см. находки в [[SPECS/TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART]]),
-и «заставить ногу быстро вернуться» — борьба с кодом, который мы не контролируем.
-Решение по таймеру, а не по возврату, закрывает весь класс: и найденные
-зависания, и будущие.
+The main decision is a **detached fallback**: the caller never waits for a leg
+to return. The field run showed that a stuck h3 can sit in someone else's
+cleanup code for minutes (quic-go `Transport.Close` → a blocking
+`transportResponseBody.Close` from `x/net/http2`, see the findings in
+[[SPECS/TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART]]), and "making the leg
+return quickly" means fighting code we do not control. A decision by timer, not
+by return, closes the whole class: both the hangs found and future ones.
 
-## 1. Проблема (полевой разбор 2026-08-24)
+## 1. Problem (field analysis 2026-08-24)
 
-MASQUE-выход к Cloudflare WARP **молча не поднимался** через часть промежуточных
-узлов. Стенд на живых узлах (три способа выхода, шесть замеров) показал:
+A MASQUE exit to Cloudflare WARP **silently failed to come up** through some of
+the intermediate nodes. A stand on live nodes (three ways out, six measurements)
+showed:
 
-| Проба | через vless/TCP (Финляндия) | через vless/xhttp (Швейцария) |
+| Probe | through vless/TCP (Finland) | through vless/xhttp (Switzerland) |
 |---|---|---|
-| UDP DNS → 1.1.1.1:53 | ✅ 0.09 с | ✅ 0.28 с |
-| QUIC → www.google.com:443 | ✅ хендшейк 253 мс | ✅ хендшейк 695 мс |
-| QUIC → WARP `162.159.198.2` | отвечает (CRYPTO_ERROR за 125 мс) | ❌ тишина 30 с |
-| QUIC → WARP `.198.1` / `.197.2` | — | ❌ тишина |
+| UDP DNS → 1.1.1.1:53 | ✅ 0.09 s | ✅ 0.28 s |
+| QUIC → www.google.com:443 | ✅ handshake 253 ms | ✅ handshake 695 ms |
+| QUIC → WARP `162.159.198.2` | answers (CRYPTO_ERROR in 125 ms) | ❌ silence 30 s |
+| QUIC → WARP `.198.1` / `.197.2` | — | ❌ silence |
 
-**Вывод:** UDP и QUIC через оба узла ходят (Google отвечает), а Cloudflare
-**игнорирует QUIC с выходного IP** части хостеров. Отказа при этом нет — есть
-тишина: хендшейк висит до дедлайна вызывающего (десятки секунд), и наружу это
-выглядит как «MASQUE не работает», без единой строки, объясняющей почему.
+**Conclusion:** UDP and QUIC go through both nodes (Google answers), but
+Cloudflare **ignores QUIC from the exit IP** of some hosters. There is no
+refusal — there is silence: the handshake hangs until the caller's deadline
+(tens of seconds), and from the outside this looks like "MASQUE does not work",
+without a single line explaining why.
 
-Ручной обход — переставить узел на `vhttp: h2` — работает всегда (TCP:443
-Cloudflare принимает отовсюду; замер той же цепочки на h2: 205 мс), но требует
-знать про дыру и держать два узла-близнеца.
+The manual workaround — switch the node to `vhttp: h2` — always works (Cloudflare
+accepts TCP:443 from everywhere; a measurement of the same chain on h2: 205 ms),
+but it requires knowing about the hole and keeping two twin nodes.
 
-## 2. Контракт
+## 2. Contract
 
 ```json
 { "type": "masque", "tag": "warp", "profile": "cloudflare", "vhttp": "auto", … }
 ```
 
-| Значение `vhttp` | Поведение |
+| Value of `vhttp` | Behaviour |
 |---|---|
-| `h3` | только QUIC — пин на одну ногу |
-| `h2` | только TCP — как раньше |
-| **`auto`** (дефолт с v2) | h3 в отдельной горутине; через 3 с (или по её ранней ошибке) — h2; победитель запоминается; поздний успех ноги закрывается |
+| `h3` | QUIC only — a pin to one leg |
+| `h2` | TCP only — as before |
+| **`auto`** (default since v2) | h3 in a separate goroutine; after 3 s (or on its early error) — h2; the winner is remembered; a late success of the leg is closed |
 
-Правила:
+Rules:
 
-- **Отвязка, а не потолок.** Решение о fallback принимает wall-clock-таймер в
-  `connect()`; нога дополнительно несёт бюджет на сам QUIC-хендшейк (не на
-  UDP-сокет — тот может легально долго подниматься через detour/цепочку), и там,
-  где контексты уважаются, возвращает чистую ошибку раньше таймера → h2 стартует
-  немедленно. Дедлайн вызывающего не трогается.
-- **Застрявшая нога не держит дозвон.** Если h3 не вернулась к таймеру, она
-  бросается: её единственный результат дочитывает фоновая горутина, поздний
-  успех закрывается. Цена — до одной зомби-горутины на процесс на клинически
-  застрявшем пути (память режима не даёт ходить в h3 повторно); это горутина,
-  которая точно так же висела бы и без `auto`.
-- **h2 упал, а брошенная h3 ещё жива** — её результат ждётся (лучшего
-  предложить нечего): медленный-но-живой путь спасает дозвон и запоминает h3.
-- **Отмена вызывающим — не вердикт h3.** Если `ctx` умер снаружи, fallback не
-  делается и ничего не запоминается: пользователь просто отменил дозвон.
-- **Память по процессу, h2 — с окном.** Победивший режим запоминается (atomic) и
-  пробуется первым в следующих туннелях; после `Close`/рестарта — заново с h3.
-  h3 помнится без ограничения; h2 — на окно по лестнице 1 с → 10 с → 30 с → 5 мин → 10 мин, по
-  истечении которого h3 пробуется снова, а победа h3 возвращает на первую ступень
-  ([121](../121-MASQUE_AUTO_MEMORY_TTL/SPEC.md)). Отказ запомненного h2
-  сбрасывает память и в той же попытке пробует h3
+- **A detachment, not a ceiling.** The fallback decision is made by a wall-clock
+  timer in `connect()`; the leg additionally carries a budget for the QUIC
+  handshake itself (not for the UDP socket — that may legitimately take long to
+  come up through a detour/chain), and where contexts are respected it returns a
+  clean error earlier than the timer → h2 starts immediately. The caller's
+  deadline is not touched.
+- **A stuck leg does not hold the dial.** If h3 has not returned by the timer,
+  it is abandoned: a background goroutine reads its only result, and a late
+  success is closed. The cost is up to one zombie goroutine per process on a
+  clinically stuck path (the mode memory does not let h3 be tried again); it is
+  a goroutine that would hang exactly the same without `auto`.
+- **h2 failed while the abandoned h3 is still alive** — its result is awaited
+  (there is nothing better to offer): a slow-but-alive path saves the dial and
+  remembers h3.
+- **Cancellation by the caller is not a verdict on h3.** If `ctx` died from
+  outside, no fallback is made and nothing is remembered: the user simply
+  cancelled the dial.
+- **Memory per process, h2 with a window.** The winning mode is remembered
+  (atomic) and tried first in the following tunnels; after `Close`/restart —
+  h3 again from the start. h3 is remembered without a limit; h2 — for a window
+  on the ladder 1 s → 10 s → 30 s → 5 min → 10 min, after which h3 is tried
+  again, and a win of h3 returns to the first step
+  ([121](../121-MASQUE_AUTO_MEMORY_TTL/SPEC.md)). A failure of the remembered
+  h2 resets the memory and tries h3 in the same attempt
   ([108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md)).
-- **Обе ошибки в отчёте.** Если упали обе ноги, ошибка несёт и h3, и h2 — иначе
-  «h2 failed» скрывает, почему ушли с h3.
-- **`standard`-профиль:** h2 там не реализован, поэтому `auto` вырождается в h3
-  с предупреждением в лог (а не в ошибку старта).
-- **Потолок MTU h2 (`maxH2MTU`) применяется и к `auto`** — иначе fallback был бы
-  заведомо нерабочим; проверка на старте, как для явного h2.
-- **TLS:** для `auto` готовятся оба клиента (ALPN `h3` и `h2`), поэтому переход
-  стоит один дозвон, а не пересборку outbound'а. Предупреждение «фрагментация
-  игнорируется на h3» для `auto` не выдаётся — h2-нога её использует.
+- **Both errors in the report.** If both legs failed, the error carries both h3
+  and h2 — otherwise "h2 failed" hides why we left h3.
+- **`standard` profile:** h2 is not implemented there, so `auto` degrades to h3
+  with a warning in the log (not a start error).
+- **The h2 MTU ceiling (`maxH2MTU`) applies to `auto` too** — otherwise the
+  fallback would be known to be unworkable; the check is at start, as for an
+  explicit h2.
+- **TLS:** for `auto` both clients are prepared (ALPN `h3` and `h2`), so the
+  switch costs one dial, not a rebuild of the outbound. The warning "fragmentation
+  is ignored on h3" is not issued for `auto` — the h2 leg uses it.
 
-## 3. Почему таймаут 3 с
+## 3. Why a 3 s timeout
 
-Из полевых замеров: рабочий h3-хендшейк укладывается в 250–700 мс даже через два
-прокси-хопа, а отфильтрованный путь не отвечает вовсе. 3 с уверенно отделяют
-«медленно, но работает» от «никогда», не отнимая h3 у медленных, но живых путей.
-Константа `autoH3Timeout` в коде; юнит держит её в диапазоне 1–10 с.
+From field measurements: a working h3 handshake fits in 250–700 ms even through
+two proxy hops, while a filtered path does not answer at all. 3 s reliably
+separates "slow but works" from "never", without taking h3 away from slow but
+alive paths. The constant `autoH3Timeout` is in the code; a unit test keeps it
+in the range 1–10 s.
 
-## 4. Критерии приёмки
+## 4. Acceptance criteria
 
-1. h3 застряла НАВСЕГДА (игнорирует ctx и бюджет — как quic-go в чужом cleanup)
-   → дозвон уходит в h2 за ~бюджет, не дольше. ✅ `TestAutoFallsBackWhenH3StuckForever`
-2. Висящий-но-отзывчивый h3 → h2 по таймеру/бюджету; бюджет не тратится на
-   подъём UDP-сокета через detour. ✅ `TestAutoFallsBackWhenH3Hangs`,
+1. h3 is stuck FOREVER (ignores ctx and budget — like quic-go in someone else's
+   cleanup) → the dial goes to h2 within ~the budget, no longer. ✅ `TestAutoFallsBackWhenH3StuckForever`
+2. A hanging-but-responsive h3 → h2 by timer/budget; the budget is not spent on
+   bringing up a UDP socket through a detour. ✅ `TestAutoFallsBackWhenH3Hangs`,
    `TestAutoBudgetCoversHandshakeNotSocketDial`
-3. Рабочий h3 → h2 не дозванивается вовсе. ✅ `TestAutoKeepsH3WhenItWorks`
-4. Поздний успех брошенной h3 закрывается, не течёт. ✅ `TestAutoLateH3WinnerIsClosed`
-5. h2 упал, поздняя h3 добежала → используется и запоминается.
+3. A working h3 → h2 is not dialled at all. ✅ `TestAutoKeepsH3WhenItWorks`
+4. A late success of the abandoned h3 is closed, does not leak. ✅ `TestAutoLateH3WinnerIsClosed`
+5. h2 failed, a late h3 arrived → it is used and remembered.
    ✅ `TestAutoH2FailureWaitsForLateH3`
-6. Отмена вызывающим → ошибка, без fallback и записи в память.
+6. Cancellation by the caller → an error, without fallback and without a write to memory.
    ✅ `TestAutoDoesNotFallBackOnCallerCancellation`
-7. Обе ноги упали → в ошибке обе причины. ✅ `TestAutoReportsBothLegsOnTotalFailure`
-8. Фиксированный `vhttp` → прежнее поведение. ✅ `TestFixedNetworkNeverFallsBack`
-9. После fallback следующий дозвон стартует сразу с h2. ✅ `TestRememberedLegIsTriedFirst`
-10. Память потокобезопасна (`-race`). ✅ `TestRememberNetworkIsRaceFree`
-11. Неизвестное `vhttp` отвергается с перечислением трёх вариантов; `mtu` >
-    `maxH2MTU` при `auto` — ошибка старта.
-12. Живой стенд: глухой h3 через xhttp-хоп → «h3 handshake exceeded 3s …
-    abandoned» и «h2 tunnel established» на 3.30 с; быстрая пин-ошибка h3 →
-    h2 немедленно. ✅ прогон 2026-08-24.
+7. Both legs failed → both causes in the error. ✅ `TestAutoReportsBothLegsOnTotalFailure`
+8. A fixed `vhttp` → the previous behaviour. ✅ `TestFixedNetworkNeverFallsBack`
+9. After a fallback the next dial starts with h2 right away. ✅ `TestRememberedLegIsTriedFirst`
+10. The memory is thread-safe (`-race`). ✅ `TestRememberNetworkIsRaceFree`
+11. An unknown `vhttp` is rejected with a list of the three variants; `mtu` >
+    `maxH2MTU` with `auto` is a start error.
+12. Live stand: a dead h3 through an xhttp hop → "h3 handshake exceeded 3s …
+    abandoned" and "h2 tunnel established" at 3.30 s; a fast pinned h3 error →
+    h2 immediately. ✅ run of 2026-08-24.
 
-## 5. Намеренно не делаем
+## 5. Deliberately not done
 
-- **Happy-eyeballs (одновременный старт обеих ног).** Удваивает хендшейки в
-  каждом дозвоне ради единиц секунд один раз за процесс. Отвязанный fallback
-  даёт ту же устойчивость без гонки: h2 стартует только когда h3 не уложилась.
-- **Персистентная память режима между запусками** — состояние сети меняется;
-  повторная проба h3 на старте стоит 3 с однократно.
-- **Автовыбор эндпоинта/перерегистрация WARP** — это про пиннинг ключа и anycast,
-  отдельная тема (см. §1: через другой выход CF отдаёт другой ключ).
+- **Happy eyeballs (starting both legs at once).** It doubles the handshakes in
+  every dial for the sake of a few seconds once per process. The detached
+  fallback gives the same resilience without a race: h2 starts only when h3 did
+  not make it in time.
+- **Persistent mode memory between launches** — the state of the network
+  changes; a repeated h3 probe at start costs 3 s once.
+- **Auto-choice of an endpoint/re-registration of WARP** — this is about key
+  pinning and anycast, a separate topic (see §1: through another exit CF gives
+  another key).
 
-## 6. Ребейз-цена
+## 6. Rebase cost
 
-Наши же файлы фич: `protocol/masque/outbound.go` (константа, поля, ветка
-конструктора, `connect` с отвязанным fallback; маркер `lx:begin masque-auto`),
-`option/masque_lx.go` (описание + `enum`), новый тест `auto_vhttp_lx_test.go`.
-Попутный фикс дедлока — `transport/v2rayxhttp/conn.go` (зона SPEC 050, реестр
-находок там).
+Our own feature files: `protocol/masque/outbound.go` (the constant, the fields,
+the constructor branch, `connect` with the detached fallback; marker
+`lx:begin masque-auto`), `option/masque_lx.go` (description + `enum`), the new
+test `auto_vhttp_lx_test.go`. The deadlock fix made along the way —
+`transport/v2rayxhttp/conn.go` (the zone of SPEC 050, the register of findings
+is there).

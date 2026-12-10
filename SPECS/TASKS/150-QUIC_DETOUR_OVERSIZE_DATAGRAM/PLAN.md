@@ -1,41 +1,43 @@
 # PLAN: 150 — QUIC_DETOUR_OVERSIZE_DATAGRAM
 
-Контракт — [SPEC.md](SPEC.md) (EN, основной) / [SPEC.ru.md](SPEC.ru.md).
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-## Этап 1. Хелпер
+Contract — [SPEC.md](SPEC.md) (EN, primary) / [SPEC.ru.md](SPEC.ru.md).
 
-1. `common/lxdatagram/truncate.go`: `TruncateReads(conn, logger)` по SPEC §2.1 — проверка
-   `N.UnwrapReader(conn).(syscall.Conn)` → сокет ядра проходит как есть; иначе `truncConn`
-   с буфером 65535 под мьютексом, `Read` копирует `min(n, len(p))`, хвост выбрасывается, первое
-   усечение — один раз на debug; `Upstream()`, `ReaderReplaceable() == false`.
-   `Dialer(dialer, logger)` — обёртка `N.Dialer`: `DialContext` для `udp` → `TruncateReads`,
-   остальное насквозь.
-2. `common/lxdatagram/truncate_test.go` по SPEC §3: усечение и границы датаграмм, проход сокета
-   ядра, `Dialer` только для `udp`, порядок с `deadline.NewConn` в обе стороны, прозрачность
-   `NeedAdditionalReadDeadline`.
+## Stage 1. The helper
 
-## Этап 2. Швы
+1. `common/lxdatagram/truncate.go`: `TruncateReads(conn, logger)` per SPEC §2.1 — the check
+   `N.UnwrapReader(conn).(syscall.Conn)` → a kernel socket passes as is; otherwise `truncConn`
+   with a 65535 buffer under a mutex, `Read` copies `min(n, len(p))`, the tail is dropped, the first
+   truncation — once at debug; `Upstream()`, `ReaderReplaceable() == false`.
+   `Dialer(dialer, logger)` — a wrapper of `N.Dialer`: `DialContext` for `udp` → `TruncateReads`,
+   the rest passes through.
+2. `common/lxdatagram/truncate_test.go` per SPEC §3: truncation and datagram boundaries, passing of a
+   kernel socket, `Dialer` only for `udp`, the order with `deadline.NewConn` both ways, transparency
+   of `NeedAdditionalReadDeadline`.
 
-1. `protocol/masque/outbound.go`, `connectH3WithBudget`: `rawConn` стартует с
-   `lxdatagram.TruncateReads(udpConn, o.logger)`, дальше проверка SPEC 146 как была (одна строка
+## Stage 2. Seams
+
+1. `protocol/masque/outbound.go`, `connectH3WithBudget`: `rawConn` starts with
+   `lxdatagram.TruncateReads(udpConn, o.logger)`, then the SPEC 146 check as it was (one line
    `// lx: SPEC 150`).
-2. `protocol/hysteria2/outbound.go`: `Dialer: lxdatagram.Dialer(outboundDialer, logger)` в
+2. `protocol/hysteria2/outbound.go`: `Dialer: lxdatagram.Dialer(outboundDialer, logger)` in
    `hysteria2.NewClient`.
-3. `protocol/tuic/outbound.go`: то же в `tuic.NewClient`.
-4. `protocol/masque/oversize_datagram_lx_test.go`: red/green на `connectH3WithBudget` с
-   кадрирующим фальшивым detour-conn (SPEC §3).
+3. `protocol/tuic/outbound.go`: the same in `tuic.NewClient`.
+4. `protocol/masque/oversize_datagram_lx_test.go`: red/green on `connectH3WithBudget` with a
+   framing fake detour conn (SPEC §3).
 
-## Этап 3. Сборка и проверка
+## Stage 3. Build and verification
 
-- `go test -race -ldflags "-checklinkname=0"` с тегами lx-ci: `common/lxdatagram`,
-  `protocol/masque/...`, `protocol/hysteria2`, `protocol/tuic`; red-check — тест masque на дереве
-  без шва §2.1.
-- `go build` с `LX_TAGS`; gofmt новых и тронутых файлов; `go vet` пакетов.
-- `.github/workflows/lx-ci.yml`: три пакета в список.
-- Живой прогон на Mac: финальная сборка, MASQUE h3 через релеи §1.1 с UDP (стенд в scratchpad `bl/`).
+- `go test -race -ldflags "-checklinkname=0"` with the lx-ci tags: `common/lxdatagram`,
+  `protocol/masque/...`, `protocol/hysteria2`, `protocol/tuic`; red check — the masque test on a tree
+  without the §2.1 seam.
+- `go build` with `LX_TAGS`; gofmt of new and touched files; `go vet` of the packages.
+- `.github/workflows/lx-ci.yml`: three packages into the list.
+- A live run on a Mac: the final build, MASQUE h3 through the §1.1 relays with UDP (the stand in the scratchpad `bl/`).
 
-## Этап 4. Доки
+## Stage 4. Docs
 
-FEATURE 009 (строка задачи, пункт в «Особенности сопровождения»), FEATURE 004 (строка реестра для
-hysteria2/tuic с условием снятия), индекс фич, Roadmap в `SPECS/README.md`; секция changelog — при
-релизе.
+FEATURE 009 (the task row, an item in "Maintenance specifics"), FEATURE 004 (a register row for
+hysteria2/tuic with a removal condition), the feature index, the Roadmap in `SPECS/README.md`; the changelog section — at
+release.

@@ -1,141 +1,143 @@
-# FEATURE 020 — IMPAIR — тестовый outbound, который ухудшает линию
+# FEATURE 020 — IMPAIR — a test outbound that degrades the line
 
-| Поле | Значение |
+> 🌐 Русская версия: **[FEATURE.ru.md](FEATURE.ru.md)**.
+
+| Field | Value |
 |------|----------|
-| Тип | Продуктовая фича, испытательный инструмент |
-| Build-tag | `with_lx_impair`; входит в `LX_TAGS` и в AAR (решение владельца 2026-11-25) |
-| Состояние | I — реализовано в задаче [164](../../TASKS/164-IMPAIR_OUTBOUND/SPEC.md): юнит-тесты модели и интеграционные тесты на loopback пройдены, полевых прогонов в этой сборке нет |
+| Type | Product feature, testing tool |
+| Build tag | `with_lx_impair`; part of `LX_TAGS` and of the AAR (owner's decision 2026-11-25) |
+| State | I — implemented in task [164](../../TASKS/164-IMPAIR_OUTBOUND/SPEC.md): unit tests of the model and integration tests on loopback pass, no field runs in this build |
 
-Пользовательская документация: [docs-lx/lx-impair.ru.md](../../../docs-lx/lx-impair.ru.md)
+User documentation: [docs-lx/lx-impair.md](../../../docs-lx/lx-impair.md)
 ([EN](../../../docs-lx/lx-impair.md)).
 
-## Назначение
+## Purpose
 
-Балансировку, failover, `urltest`, цепочки и транспорты нужно проверять под плохой линией: узкой,
-неровной, с потерями и обрывами. Настоящая сеть до серверов обычно быстрее и ровнее, чем линия, на
-которой эти механизмы должны работать. Проверка через netem требует root и модуля ядра: на телефоне
-её не сделать, на роутере потребителя — не всегда.
+Load balancing, failover, `urltest`, chains and transports have to be tested under a bad line: narrow,
+uneven, with losses and drops. A real network to the servers is usually faster and smoother than the line
+these mechanisms are meant to work on. Testing through netem needs root and a kernel module: on a phone
+it cannot be done, on a consumer router not always.
 
-Фича даёт outbound `impair`. Он соединяется, как `direct` или через свой `detour`, и намеренно
-ухудшает все соединения, открытые через него, в обе стороны, с одного конца, без привилегий. Его
-ставят под прокси-узел (он ухудшает дорогу до сервера прокси) или над любым outbound (он ухудшает то,
-что идёт через этот outbound).
+The feature provides the `impair` outbound. It connects like `direct` or through its own `detour`, and deliberately
+degrades all connections opened through it, in both directions, from one end, without privileges. It
+is placed under a proxy node (it degrades the road to the proxy server) or over any outbound (it degrades what
+goes through that outbound).
 
-## Контролируемые параметры
+## Controlled parameters
 
-Как портить линию, говорит один объект `link_params`. Он одинаковый в пяти местах: у outbound'а
-(его линия), в подлинии, в записи расписания, в команде `impair set` и в профиле
-`lx.impair_profiles`. Полный справочник с диапазонами — в пользовательской документации.
+How to spoil the line is set by a single `link_params` object. It is the same in five places: on the outbound
+(its line), in a sublink, in a schedule entry, in the `impair set` command and in a
+`lx.impair_profiles` profile. The full reference with ranges is in the user documentation.
 
-| Ключ `link_params` | Что задаёт | По умолчанию |
+| `link_params` key | What it sets | Default |
 |---|---|---|
-| `profile` | шаблон: линия возвращается к умолчаниям и берёт его, остальные ключи его тюнят | нет |
-| `rate` | скорость узкого места, `bit`/`kbit`/`mbit`/`gbit` или `unlimited` | без ограничения |
-| `queue` | глубина очереди: время на текущей скорости или размер в байтах | 50 мс |
-| `delay`, `jitter` | добавочная задержка в одну сторону и её равномерный разброс | 0 |
-| `reorder` | датаграммам можно обгонять друг друга из-за разброса | нет |
-| `loss`, `loss_burst` | доля потерь и средняя длина серии потерь | 0, 1 |
-| `stream_stall` | на сколько поток останавливается при потере | max(200 мс, 2·delay + 4·jitter) |
-| `vary` | скачки скорости из [min, max] с периодом `every`; `false` — выключить | нет |
-| `outage` | обрыв | нет |
-| `up`, `down` | те же ключи линии для одной стороны | — |
-| `stall` | случайные остановки всей линии; `false` — выключить | нет |
-| `reset` | при начале обрыва разорвать соединения (только в записи, `set`, подлинии) | нет |
+| `profile` | a template: the line returns to defaults and takes it, the other keys tune it | none |
+| `rate` | bottleneck speed, `bit`/`kbit`/`mbit`/`gbit` or `unlimited` | no limit |
+| `queue` | queue depth: time at the current speed or size in bytes | 50 ms |
+| `delay`, `jitter` | extra one-way delay and its uniform spread | 0 |
+| `reorder` | datagrams may overtake each other because of the spread | no |
+| `loss`, `loss_burst` | loss share and average length of a loss run | 0, 1 |
+| `stream_stall` | how long a stream stops on a loss | max(200 ms, 2·delay + 4·jitter) |
+| `vary` | speed jumps from [min, max] with period `every`; `false` — turn off | none |
+| `outage` | a drop | none |
+| `up`, `down` | the same line keys for one direction | — |
+| `stall` | random stops of the whole line; `false` — turn off | none |
+| `reset` | break the connections when a drop begins (only in an entry, `set`, a sublink) | none |
 
-| Ключ outbound'а | Что задаёт | По умолчанию |
+| Outbound key | What it sets | Default |
 |---|---|---|
-| ключи соединения `direct` (`detour`, `bind_interface`, `routing_mark`, `connect_timeout`, …) | через что и как соединяться | как у `direct` |
-| `link_params` | линия outbound'а | без ухудшения |
-| `sublinks` | подлинии `{match, link_params}` для части соединений | нет |
-| `schedule` | записи `{at, link_params}` и/или `{at, sublinks}` | нет |
-| `schedule_repeat` | длина круга, после которой расписание начинается заново | один проход |
-| `start` | от чего отсчитывается расписание: старт процесса или первый трафик | старт процесса |
-| `seed` | зерно случайности для воспроизводимых прогонов | случайное |
-| `lx.impair_profiles` (корень конфига) | свои шаблоны линии, общие для всех `impair` | нет |
-| build-tag `with_lx_impair` | есть ли тип `impair` в сборке | есть в `LX_TAGS` и AAR |
+| `direct` connection keys (`detour`, `bind_interface`, `routing_mark`, `connect_timeout`, …) | what to connect through and how | as in `direct` |
+| `link_params` | the outbound's line | no degradation |
+| `sublinks` | sublinks `{match, link_params}` for a part of the connections | none |
+| `schedule` | entries `{at, link_params}` and/or `{at, sublinks}` | none |
+| `schedule_repeat` | the length of the cycle after which the schedule starts over | one pass |
+| `start` | what the schedule is counted from: process start or first traffic | process start |
+| `seed` | random seed for reproducible runs | random |
+| `lx.impair_profiles` (config root) | custom line templates shared by all `impair` | none |
+| build tag `with_lx_impair` | whether the `impair` type is in the build | present in `LX_TAGS` and the AAR |
 
-## Входы
+## Inputs
 
-- Конфиг outbound.
-- Соединения и UDP-сокеты, которые через него открывают маршрутизация, группы или другие outbound.
-- Время: скачки скорости, остановки и расписание идут от часов процесса.
-- Команды `SetImpair`, `ScheduleImpair`, `GetImpairStatus` через `StartedService`.
+- The outbound config.
+- Connections and UDP sockets that routing, groups or other outbounds open through it.
+- Time: speed jumps, stalls and the schedule run on the process clock.
+- The commands `SetImpair`, `ScheduleImpair`, `GetImpairStatus` through `StartedService`.
 
-## Выходы
+## Outputs
 
-- Соединения к назначению через свой `detour` или напрямую, с ухудшенной доставкой в обе стороны.
-- Предупреждение в лог при старте: что линия ухудшается намеренно и с какими параметрами.
-- События линии в лог в момент, когда они происходят: записи расписания (обрыв, `reset`, смена
-  параметров) — INFO, начало и конец `stall` — DEBUG; скачки `vary` не пишутся.
-- Счётчики по направлениям в лог при закрытии: порции, байты, отбросы по очереди, по потерям, по
-  обрыву, остановки потоков.
-- Ошибки проверки конфига с указанием ключа и допустимого диапазона.
-- Управление на лету через `StartedService`: `SetImpair` (изменить линию или подлинии сейчас),
-  `ScheduleImpair` (новое расписание от конфига, с `now` или `first_use` и повтором),
-  `GetImpairStatus` (шаблон, состояние и счётчики линии и каждой подлинии, положение расписания);
-  CLI `sing-box api impair set|schedule|status`, доступно через сервис `api`, `lxd` и libbox.
+- Connections to the destination through its own `detour` or directly, with degraded delivery in both directions.
+- A warning in the log at start: that the line is degraded on purpose and with which parameters.
+- Line events in the log at the moment they happen: schedule entries (a drop, `reset`, a change of
+  parameters) — INFO, the start and end of a `stall` — DEBUG; `vary` jumps are not written.
+- Per-direction counters in the log on close: portions, bytes, drops by queue, by loss, by
+  outage, stream stalls.
+- Config validation errors naming the key and the allowed range.
+- Live control through `StartedService`: `SetImpair` (change the line or sublinks now),
+  `ScheduleImpair` (a new schedule counted from the config, with `now` or `first_use` and a repeat),
+  `GetImpairStatus` (template, state and counters of the line and of each sublink, schedule position);
+  CLI `sing-box api impair set|schedule|status`, available through the `api` service, `lxd` and libbox.
 
 ## Data flow
 
-1. При создании outbound ключи проверяются, профили разворачиваются в параметры линии outbound'а и
-   подлиний; свои профили проверяются все, даже неиспользуемые.
-2. При открытии соединения выбирается подлиния: первая, чей `match` подошёл и чьи `every`/`share`
-   её выбрали. Домен берётся из назначения или из метаданных маршрута.
-3. Дозвон ждёт, пока оборвана отправка на линии outbound'а или подлинии, но не дольше
-   `connect_timeout`, и отказывает по тайм-ауту; обрыв с `reset` отклоняет сразу; обрыв только на
-   приём открытию не мешает.
-4. Каждая порция данных (датаграмма или кусок потока до 4 КБ) проходит узкое место линии
-   outbound'а своего направления, затем, если есть, узкое место подлинии: время передачи на текущей
-   скорости, затем задержка с разбросом, на каждой ступени.
-5. Датаграммы при полной очереди, по потерям и в обрыв отбрасываются; потоки при тех же событиях
-   задерживаются: потеря превращается в остановку потока, как при повторной передаче в TCP.
-6. Цикл событий применяет записи расписания и границы остановок вовремя, без ожидания трафика;
-   команды применяются сразу.
+1. When the outbound is created, the keys are validated, profiles are expanded into the parameters of the outbound's line and
+   of the sublinks; custom profiles are all validated, even unused ones.
+2. When a connection is opened, a sublink is chosen: the first one whose `match` fits and whose `every`/`share`
+   selected it. The domain is taken from the destination or from the route metadata.
+3. The dial waits while sending is cut on the line of the outbound or of the sublink, but not longer than
+   `connect_timeout`, and fails on timeout; a drop with `reset` rejects immediately; a drop on
+   receive only does not hinder opening.
+4. Each portion of data (a datagram or a stream chunk up to 4 KB) passes the bottleneck of the outbound's line
+   for its direction, then, if there is one, the sublink's bottleneck: transmission time at the current
+   speed, then delay with spread, at each stage.
+5. Datagrams are dropped when the queue is full, on loss and in an outage; streams on the same
+   events are delayed: a loss turns into a stream stall, as with TCP retransmission.
+6. The event loop applies schedule entries and stall boundaries on time, without waiting for traffic;
+   commands are applied immediately.
 
-## Правила и гарантии
+## Rules and guarantees
 
-- Без тега `with_lx_impair` тип `impair` отвергается при чтении конфига с понятной ошибкой;
-  остальное ядро ведёт себя как апстрим байт в байт.
-- Узкое место одно на линию и на направление: соединения через один `impair` делят его, как
-  делят настоящую линию; соединения подлинии делят ещё и узкое место подлинии.
-- Подлиния — вторая ступень после линии outbound'а, а не замена: обрыв линии outbound'а
-  останавливает и её соединения, `reset` подлинии отклоняет только её соединения.
-- Смена профиля сбрасывает всё, что задал прежний, включая остановки и обрыв.
-- `[]` и `{}` запрещены: выключение пишется значением `false`, потому что декодер конфига выбрасывает
-  пустые значения.
-- Поток не теряет данных и не меняет их порядок, в том числе при закрытии: `Close` возвращается
-  сразу, а записанное до него в фоне проходит очередь и задержку и уходит в носитель, не дольше 5 с;
-  что не успело — теряется. Сразу рвут соединение обрыв с `reset` по расписанию и закрытие самого outbound.
-- Датаграммы теряются и переставляются только по
-  ключам `loss` и `reorder`.
-- Одинаковый `seed` при одинаковом конфиге и одинаковом порядке событий даёт одинаковые потери,
-  скачки, остановки и выбор по `share`; `ScheduleImpair` запускает генераторы заново.
-- Ошибочный ключ, неверная единица, вышедшее за диапазон значение, расписание не по порядку и запись,
-  которая ничего не меняет, — ошибка проверки конфига.
-- Горячий путь не выделяет память на порцию данных и не заводит таймер на пакет.
+- Without the `with_lx_impair` tag the `impair` type is rejected when the config is read, with a clear error;
+  the rest of the core behaves exactly as upstream, byte for byte.
+- There is one bottleneck per line and per direction: connections through one `impair` share it, as
+  they share a real line; sublink connections also share the sublink's bottleneck.
+- A sublink is a second stage after the outbound's line, not a replacement: a drop of the outbound's line
+  stops its connections too, a sublink `reset` rejects only its own connections.
+- Changing the profile resets everything the previous one set, including stalls and outages.
+- `[]` and `{}` are forbidden: turning off is written as the value `false`, because the config decoder drops
+  empty values.
+- A stream does not lose data or change its order, including on close: `Close` returns
+  immediately, and what was written before it passes the queue and delay in the background and goes into the carrier, for no more than 5 s;
+  what did not make it is lost. Connections are broken immediately by a scheduled outage with `reset` and by closing the outbound itself.
+- Datagrams are lost and reordered only by the
+  keys `loss` and `reorder`.
+- The same `seed` with the same config and the same order of events gives the same losses,
+  jumps, stalls and `share` choices; `ScheduleImpair` restarts the generators.
+- A wrong key, a wrong unit, an out-of-range value, an out-of-order schedule and an entry
+  that changes nothing are config validation errors.
+- The hot path does not allocate memory per portion of data and does not create a timer per packet.
 
-## Границы
+## Limits
 
-- Это инструмент для испытаний. Он есть в релизных бинарях и в AAR (около 150 КБ), чтобы ухудшить
-  линию можно было на любом установленном ядре, но ничего не делает, пока в конфиге нет `type: impair`.
-- Приём ухудшается после настоящей сети: настоящая линия этот трафик всё равно провезла, её загрузка
-  и очередь не меняются. Отправитель на другом конце видит RTT настоящей сети.
-- Inbound-стороны нет: ухудшается только то, что этот конец отправляет и получает через outbound.
-- Скорость считается по полезной нагрузке соединения-носителя, без заголовков IP, UDP и TCP.
-- `loss_burst` и `reorder` на потоки не действуют.
+- This is a testing tool. It is in release binaries and in the AAR (about 150 KB), so that the
+  line can be degraded on any installed core, but it does nothing until the config has `type: impair`.
+- Receive is degraded after the real network: the real line carried this traffic anyway, its load
+  and queue do not change. The sender at the other end sees the RTT of the real network.
+- There is no inbound side: only what this end sends and receives through the outbound is degraded.
+- Speed is counted by the payload of the carrier connection, without IP, UDP and TCP headers.
+- `loss_burst` and `reorder` do not act on streams.
 
-## Задачи фичи
+## Feature tasks
 
-| Задача | Что сделала |
+| Task | What it did |
 |---|---|
-| [164-IMPAIR_OUTBOUND](../../TASKS/164-IMPAIR_OUTBOUND/SPEC.md) | outbound целиком: модель линии, датаграммы, потоки, расписание, профили, проводка тега |
+| [164-IMPAIR_OUTBOUND](../../TASKS/164-IMPAIR_OUTBOUND/SPEC.md) | the whole outbound: line model, datagrams, streams, schedule, profiles, tag wiring |
 
-## Особенности сопровождения
+## Maintenance notes
 
-- Касание апстрима — одна вставка регистрации в общем списке outbound за маркером. На мерже она
-  переносится руками рядом с соседней вставкой `chain`.
-- Интеграционные тесты поднимают полный экземпляр sing-box через общий реестр, поэтому они собираются
-  только с тегом и живут во внешнем тестовом пакете: иначе реестр и пакет outbound импортировали бы
-  друг друга.
-- Тесты скорости работают на настоящих часах и сокетах loopback; на сильно загруженной машине они
-  могут промахнуться мимо допуска.
+- The touch on upstream is one registration insert in the shared outbound list behind a marker. On a merge it
+  is carried over by hand next to the neighboring `chain` insert.
+- The integration tests bring up a full sing-box instance through the shared registry, so they build
+  only with the tag and live in an external test package: otherwise the registry and the outbound package would import
+  each other.
+- The speed tests run on real clocks and loopback sockets; on a heavily loaded machine they
+  can miss the tolerance.

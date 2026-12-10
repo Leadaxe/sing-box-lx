@@ -1,111 +1,113 @@
-# 010 — Задание команде ядра: probe v2 (вывод не в stderr, а в core-log)
+# 010 — Task for the core team: probe v2 (output to the core log, not stderr)
 
-**Кому:** команда `sing-box-lx` (правка submodule `wireguard-go` + `transport/wireguard/endpoint.go`).
-**От кого:** прогон probe v1 на реальном устройстве (LxBox, 2026-06-21).
-**Зачем:** probe v1 на тест-телефоне **немой** — не из-за бага в логике, а из-за
-канала вывода. Нужна v2 с выводом в канал, который на Android реально виден.
+> 🌐 Русская версия: **[PROBE-V2-TASK.ru.md](PROBE-V2-TASK.ru.md)**.
+
+**To:** the `sing-box-lx` team (an edit of the `wireguard-go` submodule + `transport/wireguard/endpoint.go`).
+**From:** a run of probe v1 on a real device (LxBox, 2026-06-21).
+**Why:** probe v1 on the test phone is **silent** — not because of a bug in the logic, but
+because of the output channel. We need v2 with output to a channel that is actually visible on Android.
 
 ---
 
-## ⚠️ ОБНОВЛЕНИЕ 2026-06-21 (после прогона v2): нужна v2.1 — `Errorf`, не `Verbosef`
+## ⚠️ UPDATE 2026-06-21 (after the v2 run): v2.1 is needed — `Errorf`, not `Verbosef`
 
-Probe **v2** (`endpoint.go:260-264`, `logger.Verbosef("LX-GRO-PROBE …")`) прогнан на
-том же CPH2411/Android 15 — и **снова немой**. Причина установлена на железе и
-финальна:
+Probe **v2** (`endpoint.go:260-264`, `logger.Verbosef("LX-GRO-PROBE …")`) was run on
+the same CPH2411/Android 15 — and is **silent again**. The cause was established on hardware
+and is final:
 
-**На Android уровень DEBUG не доходит до platform-forwarding вообще.** Факты прогона:
+**On Android the DEBUG level does not reach platform forwarding at all.** Facts of the run:
 - `endpoint.go:228-229` `Verbosef` → `e.options.Logger.**Debug**(strings.ToLower(...))`.
-- Поднял `log.level` конфига до `debug` (`PUT /config`, подтверждено
-  `{"level":"debug"}`, ядро переподняло endpoint) → в LxBox core-log
-  (`GET /logs?source=core`, 500 записей) **ноль записей уровня `debug`** — только
-  `info`/`error`. Т.е. весь DEBUG-класс отсекается в libbox-тракте до наблюдателя,
-  несмотря на то что `log/observable.go:140-141` выглядит как безусловный
-  `platformWriter.WriteMessage` (в реальной .aar-сборке debug всё равно не проходит).
-- Контроль: `endpoint/wireguard[…]: outbound connection` (это **INFO**) — доходит
-  пачками; `error`-записи — доходят. Значит канал core-log жив, не проходит именно
-  **уровень**.
-- Дополнительно: формат прогоняется через `strings.ToLower` (`endpoint.go:229`) →
-  строка пришла бы как `lx-gro-probe …` (нижний регистр) — учесть при поиске, но это
-  вторично: при DEBUG её всё равно нет.
+- I raised the config `log.level` to `debug` (`PUT /config`, confirmed by
+  `{"level":"debug"}`, the core brought the endpoint up again) → in the LxBox core log
+  (`GET /logs?source=core`, 500 records) there are **zero `debug` records** — only
+  `info`/`error`. That is, the whole DEBUG class is cut off in the libbox path before the observer,
+  although `log/observable.go:140-141` looks like an unconditional
+  `platformWriter.WriteMessage` (in the real .aar build debug does not pass anyway).
+- Control: `endpoint/wireguard[…]: outbound connection` (this is **INFO**) arrives
+  in batches; `error` records arrive. So the core-log channel is alive, and it is exactly the
+  **level** that does not pass.
+- Additionally: the format goes through `strings.ToLower` (`endpoint.go:229`) → the
+  line would arrive as `lx-gro-probe …` (lower case) — keep that in mind when searching, but this is
+  secondary: at DEBUG it is absent anyway.
 
-**Что сделать (v2.1) — минимальная правка `endpoint.go`:** поднять уровень
-probe-строки с `Verbosef` (Debug) на **`Errorf`** (Error) — Error на Android
-**подтверждённо доходит** до core-log. Т.е. строки 262-263:
+**What to do (v2.1) — a minimal edit of `endpoint.go`:** raise the level of the
+probe line from `Verbosef` (Debug) to **`Errorf`** (Error) — Error on Android
+**is confirmed to reach** the core log. That is, lines 262-263:
 
 ```go
-// было:
+// before:
 logger.Verbosef("LX-GRO-PROBE: GOOS=%s txOffload4=%v rxOffload4=%v txOffload6=%v rxOffload6=%v dispatch=%s",
     goos, tx4, rx4, tx6, rx6, dispatch)
-// стало (v2.1):
+// after (v2.1):
 logger.Errorf("LX-GRO-PROBE: GOOS=%s txOffload4=%v rxOffload4=%v txOffload6=%v rxOffload6=%v dispatch=%s",
     goos, tx4, rx4, tx6, rx6, dispatch)
 ```
 
-`Errorf` → `e.options.Logger.Error` (`endpoint.go:231-232`). NB: там тоже
-`strings.ToLower` — итоговая строка будет `lx-gro-probe: goos=…`; снимать по
-`q=gro-probe` (lowercase). Это диагностический probe, временный — Error-уровень для
-него приемлем (на проде строки нет).
+`Errorf` → `e.options.Logger.Error` (`endpoint.go:231-232`). NB: there is also
+`strings.ToLower` there — the resulting line will be `lx-gro-probe: goos=…`; take it with
+`q=gro-probe` (lowercase). This is a diagnostic probe, temporary — the Error level is acceptable for
+it (the line is not there in production).
 
-**Что НЕ нужно (проверено впустую на стороне LxBox):**
-- Поднимать `log.level` конфига — DEBUG всё равно не проходит на Android.
-- Bypass trace/DEBUG-фильтра в `BoxService.writeDebugMessage` (LxBox Kotlin) — строка
-  до него не доходит, отсекается раньше уровнем.
+**What is NOT needed (checked in vain on the LxBox side):**
+- Raising the config `log.level` — DEBUG does not pass on Android anyway.
+- Bypassing the trace/DEBUG filter in `BoxService.writeDebugMessage` (LxBox Kotlin) — the line
+  does not reach it, it is cut off earlier by the level.
 
-Канал (core-log) и место лога (после `IpcSet`, каст `*conn.StdNetBind`) из v2 —
-**правильные, не трогать**. Меняется ровно одно: `Verbosef` → `Errorf`.
+The channel (core log) and the place of the log (after `IpcSet`, a cast of `*conn.StdNetBind`) from v2 are
+**correct, do not touch**. Exactly one thing changes: `Verbosef` → `Errorf`.
 
 ---
 
-## Что произошло на устройстве (факты прогона)
+## What happened on the device (facts of the run)
 
-Probe v1 (`gro-probe.patch`, ветка submodule `gro-probe-010` @ `21423f6`) собран,
-вложен в LxBox, установлен и прогнан:
+Probe v1 (`gro-probe.patch`, submodule branch `gro-probe-010` @ `21423f6`) was built,
+embedded into LxBox, installed and run:
 
-| Параметр | Значение |
+| Parameter | Value |
 |---|---|
-| Устройство | OnePlus **CPH2411**, **Android 15** (SDK 35), arm64-v8a, ColorOS |
-| Сборка | release-APK с probe-`.aar` (`libbox-gro-probe-010.aar`, sha `4006811a…`), vc 2714 |
-| Профиль | WARP-endpoint **без `detour`** (`🔥⛈️ WARP (AWG 1.5)`, peer `162.159.192.6:854`, single-peer → `isConnect=true`) |
-| Что подтверждено | **`StdNetBind.Open` вызывался** — endpoint поднялся, был handshake и трафик (`down_total` доходил до 5.8 МБ; core-log: `endpoint/wireguard[🔥⛈️ WARP (AWG 1.5)]: outbound connection to …`) |
-| Что НЕ получилось | **probe-строка `LX-GRO-PROBE` не появилась нигде** — ни в logcat, ни в `stderr.log`, ни в core/app-логах |
+| Device | OnePlus **CPH2411**, **Android 15** (SDK 35), arm64-v8a, ColorOS |
+| Build | release APK with the probe `.aar` (`libbox-gro-probe-010.aar`, sha `4006811a…`), vc 2714 |
+| Profile | WARP endpoint **without `detour`** (`🔥⛈️ WARP (AWG 1.5)`, peer `162.159.192.6:854`, single-peer → `isConnect=true`) |
+| What is confirmed | **`StdNetBind.Open` was called** — the endpoint came up, there was a handshake and traffic (`down_total` reached 5.8 MB; core log: `endpoint/wireguard[🔥⛈️ WARP (AWG 1.5)]: outbound connection to …`) |
+| What did NOT work | **the `LX-GRO-PROBE` probe line did not appear anywhere** — not in logcat, not in `stderr.log`, not in the core/app logs |
 
-Маркер в бинаре есть (проверено: `strings libbox.so | grep LX-GRO-PROBE` = 2 в
-arm64). То есть код probe в сборке, путь исполнялся — **молчит именно вывод**.
+The marker is in the binary (checked: `strings libbox.so | grep LX-GRO-PROBE` = 2 in
+arm64). So the probe code is in the build, the path was executed — **the output itself is silent**.
 
 ---
 
-## Корень немоты: Go-stderr на этом Android уходит в `/dev/null`
+## Root of the silence: Go stderr on this Android goes to `/dev/null`
 
-Probe v1 пишет через `fmt.Fprintf(os.Stderr, …)`. На стороне LxBox stderr ловится
-через `Libbox.redirectStderr(File(filesDir, "stderr.log"))` (best-effort,
-`BoxApplication.initializeLibbox`). На **CPH2411/ColorOS/Android 15** этот редирект
-по факту **не наполняет файл**:
+Probe v1 writes through `fmt.Fprintf(os.Stderr, …)`. On the LxBox side, stderr is caught
+through `Libbox.redirectStderr(File(filesDir, "stderr.log"))` (best-effort,
+`BoxApplication.initializeLibbox`). On **CPH2411/ColorOS/Android 15** this redirect
+in fact **does not fill the file**:
 
-- `stderr.log` **отсутствует/пуст** — Debug API `GET /files/local?name=stderr.log`
-  стабильно отдаёт `not_found` (читает `getApplicationDocumentsDirectory()/stderr.log`
-  = тот же `filesDir`, куда пишет redirectStderr — путь верный, файла просто нет).
-- В logcat probe тоже нет (Android по умолчанию направляет stdout/stderr приложения
-  в `/dev/null`; `setprop log.redirect-stdio true` — **запрещён** non-root adb на
+- `stderr.log` is **missing/empty** — the Debug API `GET /files/local?name=stderr.log`
+  consistently returns `not_found` (it reads `getApplicationDocumentsDirectory()/stderr.log`
+  = the same `filesDir` that redirectStderr writes to — the path is right, the file is simply not there).
+- The probe is not in logcat either (Android by default sends an app's stdout/stderr
+  to `/dev/null`; `setprop log.redirect-stdio true` is **forbidden** to non-root adb on
   ColorOS, `Failed to set property … See dmesg`).
-- `run-as` — **запрещён** (release-APK не debuggable → sandbox недоступен).
-- Warn `redirectStderr failed` в logcat **нет** → редирект не падает явно, но и не
-  работает (dup2 на закрытый fd 2 — типовое поведение Android-приложения; молча
+- `run-as` is **forbidden** (a release APK is not debuggable → the sandbox is unavailable).
+- There is **no** `redirectStderr failed` warning in logcat → the redirect does not fail loudly, but does
+  not work either (dup2 onto a closed fd 2 is typical Android app behavior; a silent
   no-op).
 
-Вывод: **канал stderr на реальном целевом устройстве для probe непригоден.**
-Инструкция из `PROBE.md` («`adb logcat | grep LX-GRO-PROBE`») исходила из допущения
-«stderr → logcat», которое на этом OEM неверно.
+Conclusion: **the stderr channel on the real target device is unsuitable for the probe.**
+The instruction from `PROBE.md` ("`adb logcat | grep LX-GRO-PROBE`") assumed
+"stderr → logcat", which is wrong on this OEM.
 
 ---
 
-## Что РАБОТАЕТ как канал: sing-box core-log (PlatformInterface)
+## What WORKS as a channel: the sing-box core log (PlatformInterface)
 
-Единственный канал из ядра, который на устройстве **подтверждённо доходит** до
-наблюдателя — штатный лог sing-box. Он виден через LxBox Debug API
-`GET /logs?source=core` (живые записи `endpoint/wireguard[…]: outbound connection`,
-`router: …` и т.п. снимались в реальном времени).
+The only channel out of the core that **is confirmed to reach** the observer on the device
+is the regular sing-box log. It is visible through the LxBox Debug API
+`GET /logs?source=core` (live records `endpoint/wireguard[…]: outbound connection`,
+`router: …` and the like were taken in real time).
 
-В `wireguard-go` этот канал уже подключён рядом с bind'ом
+In `wireguard-go` this channel is already wired next to the bind
 (`transport/wireguard/endpoint.go`):
 
 ```go
@@ -121,86 +123,86 @@ logger := &device.Logger{
 wgDevice := device.NewDevice(e.options.Context, deviceInput, bind, logger, e.options.Workers)
 ```
 
-`device.Logger.Verbosef/Errorf` → `options.Logger.Debug/Error` → **core-log → виден
-в `/logs?source=core`.** Это целевой канал для probe v2.
+`device.Logger.Verbosef/Errorf` → `options.Logger.Debug/Error` → **core log → visible
+in `/logs?source=core`.** This is the target channel for probe v2.
 
 ---
 
-## Задание: probe v2
+## Task: probe v2
 
-Цель та же, что v1 (см. `SPEC.md` шаг 0): **снять `txOffload`/`rxOffload`/`dispatch`
-для WG-endpoint-сокета на android**. Меняется только транспорт вывода.
+The goal is the same as v1 (see `SPEC.md` step 0): **take `txOffload`/`rxOffload`/`dispatch`
+for the WG endpoint socket on android**. Only the output transport changes.
 
-**Требование:** probe-строка должна уходить в `device.Logger` (→ core-log), НЕ в
+**Requirement:** the probe line must go to `device.Logger` (→ core log), NOT to
 `os.Stderr`.
 
-Сложность: `StdNetBind` создаётся в `endpoint.go` (развилка ~200-215) **раньше**, чем
-`device.Logger` (~227), и логгер в bind не передаётся — поэтому v1 и взял `os.Stderr`
-(в `Open` логгера нет под рукой). Варианты, на выбор команды ядра (любой допустим):
+The difficulty: `StdNetBind` is created in `endpoint.go` (the fork ~200-215) **earlier** than
+`device.Logger` (~227), and the logger is not passed into the bind — that is why v1 took `os.Stderr`
+(there is no logger at hand in `Open`). Options, the core team's choice (either is acceptable):
 
-1. **Логировать на стороне `endpoint.go` после `bind.Open`/после `NewDevice`.**
-   `StdNetBind` уже хранит `ipv4TxOffload/ipv4RxOffload/ipv6TxOffload/ipv6RxOffload`
-   как поля (см. v1-патч — они проставляются в `Open`). Добавить геттер на bind
-   (напр. `OffloadState() (tx4, rx4, tx6, rx6 bool)`) и сразу после поднятия device
-   вызвать `logger.Verbosef("LX-GRO-PROBE: GOOS=%s tx=%v rx=%v dispatch=%s", …)`.
-   Чисто, не тащит logger внутрь conn-пакета.
+1. **Log on the `endpoint.go` side after `bind.Open`/after `NewDevice`.**
+   `StdNetBind` already keeps `ipv4TxOffload/ipv4RxOffload/ipv6TxOffload/ipv6RxOffload`
+   as fields (see the v1 patch — they are set in `Open`). Add a getter on the bind
+   (e.g. `OffloadState() (tx4, rx4, tx6, rx6 bool)`) and right after the device is up
+   call `logger.Verbosef("LX-GRO-PROBE: GOOS=%s tx=%v rx=%v dispatch=%s", …)`.
+   Clean, does not pull the logger into the conn package.
 
-2. **Пробросить лёгкий лог-хук в `StdNetBind`.** Поле-функция
-   `OnProbe func(string)` на bind, выставляемое из `endpoint.go` до `Open`; внутри
-   `Open` дёргать его вместо `fmt.Fprintf(os.Stderr, …)`. Хук замыкается на
+2. **Pass a light log hook into `StdNetBind`.** A function field
+   `OnProbe func(string)` on the bind, set from `endpoint.go` before `Open`; inside
+   `Open` call it instead of `fmt.Fprintf(os.Stderr, …)`. The hook closes over
    `e.options.Logger.Debug`.
 
-Формат строки оставить как в v1 (по строке на v4/v6 сокет), маркер `LX-GRO-PROBE`,
-поля `GOOS / txOffload / rxOffload / dispatch`. `dispatch` — `single` на android,
-`split` на linux (логика `groProbeDispatch()` из v1 переносится без изменений).
+Keep the line format as in v1 (one line per v4/v6 socket), marker `LX-GRO-PROBE`,
+fields `GOOS / txOffload / rxOffload / dispatch`. `dispatch` is `single` on android,
+`split` on linux (the `groProbeDispatch()` logic from v1 is carried over unchanged).
 
-**Уровень:** через `Verbosef` (→ `options.Logger.Debug`). На устройстве снимем
-`GET /logs?source=core` — debug-уровень в core-log проходит (проверено: INFO/router
-видны; LxBox core-log не режет debug на этом канале при включённом core_logs).
+**Level:** through `Verbosef` (→ `options.Logger.Debug`). On the device we will take
+`GET /logs?source=core` — the debug level passes in the core log (checked: INFO/router
+are visible; the LxBox core log does not cut debug on this channel when core_logs is on).
 
-> NB на стороне LxBox: чтобы debug-строки точно дошли, на устройстве включим
-> `core_logs_enabled=true` (App Settings → Diagnostics) перед прогоном — это наша
-> зона, отдельного действия от ядра не требует.
+> NB on the LxBox side: so that the debug lines definitely arrive, on the device we will turn on
+> `core_logs_enabled=true` (App Settings → Diagnostics) before the run — this is our
+> zone, it needs no separate action from the core.
 
-**Не трогать:** саму offload-логику (`controlfns_linux.go` / `features_linux.go` /
-`bind_std.go` dispatch). Это по-прежнему **только замер**, не фикс. Фикс (гейт
-`UDP_GRO` за `!android`) — отдельным шагом после того, как v2 даст
-`rxOffload`-факт.
+**Do not touch:** the offload logic itself (`controlfns_linux.go` / `features_linux.go` /
+`bind_std.go` dispatch). This is still **only a measurement**, not a fix. The fix (gate
+`UDP_GRO` behind `!android`) is a separate step after v2 gives the
+`rxOffload` fact.
 
 ---
 
-## Сборка и передача (как с v1)
+## Build and handover (as with v1)
 
 ```bash
-# в submodule wireguard-go: ветка gro-probe-010, новый commit поверх 21423f6
-# в main repo: ветка lx-gro-probe-010 бампит pin submodule
+# in the wireguard-go submodule: branch gro-probe-010, a new commit on top of 21423f6
+# in the main repo: branch lx-gro-probe-010 bumps the submodule pin
 gh workflow run lx-build.yml -f target=android-aar -f branch=lx-gro-probe-010
 gh run download <run-id> -D dist/lx-gro-probe-010
 ```
 
-Отдать обновлённый `libbox-gro-probe-010.aar` (+ обновить sha в `PROBE.md`). LxBox-сторона
-готова: APK-обвязка, профиль WARP-без-detour, прогон-плейбук уже отлажены — повторный
-прогон = вложить новый `.aar`, пересобрать release-APK, поднять WARP-endpoint, снять
+Hand over the updated `libbox-gro-probe-010.aar` (+ update the sha in `PROBE.md`). The LxBox side
+is ready: the APK wiring, the WARP-without-detour profile and the run playbook are already debugged — a repeat
+run = embed the new `.aar`, rebuild the release APK, bring up the WARP endpoint, take
 `GET /logs?source=core | grep LX-GRO-PROBE`.
 
 ---
 
-## Как читать результат (без изменений к SPEC.md)
+## How to read the result (no changes to SPEC.md)
 
-| core-log строка | Вывод | Дальше |
+| core-log line | Conclusion | Next |
 |---|---|---|
-| `rxOffload=true` (+ `dispatch=single`) | GRO взведён, не разбирается — **корень №1 подтверждён** | фикс: гейт `UDP_GRO` за `!android` |
-| `rxOffload=false` | GRO не активируется — **корень №1 мёртв** | кандидат №2 (тихий хэндовер, `monitor.go`) |
+| `rxOffload=true` (+ `dispatch=single`) | GRO is set, not parsed — **root no. 1 confirmed** | fix: gate `UDP_GRO` behind `!android` |
+| `rxOffload=false` | GRO does not activate — **root no. 1 is dead** | candidate no. 2 (a silent handover, `monitor.go`) |
 
 ---
 
-## Статус LxBox-стороны (готово, переиспользуемо)
+## Status of the LxBox side (ready, reusable)
 
-- Probe-`.aar` кладётся в `app/android/app/libs/libbox.aar` (бэкап реального ядра
-  `v1.13.13-lx.12` в `/tmp/libbox-real-lx12.aar.bak`). **Восстановить перед релизом.**
-- Сборка: `flutter build apk --release --split-per-abi --target-platform android-arm64`
-  **напрямую** (НЕ через `build-local-apk.sh` — его `fetch-libbox.sh` затрёт probe).
-  Подпись `CN=BoxVPN` → встаёт `adb install -r` поверх без uninstall; vc 2714 > 2702.
-- Прогон через Debug API (token, порт — в LxBox `project_dev_endpoints`):
+- The probe `.aar` goes into `app/android/app/libs/libbox.aar` (a backup of the real core
+  `v1.13.13-lx.12` in `/tmp/libbox-real-lx12.aar.bak`). **Restore it before the release.**
+- Build: `flutter build apk --release --split-per-abi --target-platform android-arm64`
+  **directly** (NOT through `build-local-apk.sh` — its `fetch-libbox.sh` would wipe out the probe).
+  The signature `CN=BoxVPN` → `adb install -r` goes on top without an uninstall; vc 2714 > 2702.
+- The run through the Debug API (token, port — in LxBox `project_dev_endpoints`):
   `POST /action/start-vpn` → `POST /action/switch-node?tag=<WARP urlenc>` →
-  трафик → `GET /logs?source=core&q=LX-GRO-PROBE`.
+  traffic → `GET /logs?source=core&q=LX-GRO-PROBE`.

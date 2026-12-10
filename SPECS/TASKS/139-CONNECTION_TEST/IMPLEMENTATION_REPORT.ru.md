@@ -1,6 +1,6 @@
 # IMPLEMENTATION REPORT 139 — StartConnectionTest, релизы 1 и 2
 
-> 🌐 English version: **[IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)** — основной отчёт; этот файл — русская копия для ознакомления.
+> 🌐 English version: **[IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)**.
 
 **Статус:** I (implemented) — релиз 1 по §9 SPEC лежит в `lx` (2026-10-27,
 `a0ec238b8` … `cdf9a297a`), релиз 2 — 2026-10-28 (`980c9145d` …
@@ -22,7 +22,7 @@
 | CLI | `cmd/sing-box/cmd_api_connection_test_lx.go` | `sing-box api connection-test <url>` с флагом на каждое поле запроса, дерево по `parent` |
 | Стенд | `lx-test/conntest/` | критерии приёмки релиза 1 (ниже) |
 | CI | `.github/workflows/lx-ci.yml` | один шаг `-race` по всем затронутым пакетам и стенду |
-| Хотфикс | `protocol/group/urltest.go` + `urltest_selected_lx.go` | `selectedOutboundTCP/UDP` под `selectedAccess`: гонка данных между `performSelectionUpdate` и `Select`/`Now`/`References`, вскрытая асинхронным update SPEC 136; внесена в [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) |
+| Хотфикс | `protocol/group/urltest.go` + `urltest_selected_lx.go` | `selectedOutboundTCP/UDP` под `selectedAccess`: гонка данных между `performSelectionUpdate` и `Select`/`Now`/`References`, вскрытая асинхронным update SPEC 136; внесена в [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md) |
 
 ## Приёмка (стенд `lx-test/conntest`, `-race`)
 
@@ -309,7 +309,7 @@ make -f Makefile.lx lx-check                                                    
   `udp`; через явный узел стадий нет; правило `reject` даёт ошибку
   `rejected` и упавшую стадию `route`. Этот же прогон нашёл таймаут
   определения типа NAT через холодный узел, исправлен в
-  [SPEC 170](../170-STUN_NAT_TYPE_RTO_CAP/SPEC.md).
+  [SPEC 170](../170-STUN_NAT_TYPE_RTO_CAP/SPEC.ru.md).
 
 **Не проверено.** Вывод стадий `sing-box api stun` против живого демона.
 Критерий 15 проверен на группе с узлами-заглушками, не насквозь через роутер

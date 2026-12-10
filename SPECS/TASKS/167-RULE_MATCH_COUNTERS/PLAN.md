@@ -1,73 +1,75 @@
-# PLAN 167 — счётчики срабатываний правил
+# PLAN 167 — rule hit counters
 
-**Фича:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md) · [SPEC](SPEC.md)
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-## Устройство
+**Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md) · [SPEC](SPEC.md)
 
-Счётчики — массив `[]atomic.Uint64` на роутере, параллельный списку правил: индекс счётчика равен
-индексу правила в `route.rules` / `dns.rules`. Массив выделяется один раз в `Initialize` и дальше
-не меняется, поэтому читать и писать его можно без блокировок. Объекты правил не трогаются:
-`route/rule` апстримный, а DNS-правила пересоздаются на `Start`.
+## Design
 
-| Где | Что |
+The counters are an array `[]atomic.Uint64` on the router, parallel to the list of rules: the counter index equals the
+rule index in `route.rules` / `dns.rules`. The array is allocated once in `Initialize` and does not
+change afterwards, so it can be read and written without locks. Rule objects are not touched:
+`route/rule` is upstream, and the DNS rules are recreated on `Start`.
+
+| Where | What |
 |-----|-----|
-| `route/rule_hits_lx.go` (`with_lx_command`) | `initRuleHits`, `countRuleHit` (основной матчинг, пропуск трассы SPEC 139), `countPreMatchHit` (вердикт раннего матчинга), `RuleHits` |
-| `route/rule_hits_stub_lx.go` | пустые хуки, `RuleHits` = nil |
-| `dns/rule_hits_lx.go` (`with_lx_command`) | `initRuleHits` по `rawRules`, `ruleMatched` = `traceDNSRule` + счёт, `RuleHits` |
-| `dns/rule_hits_stub_lx.go` | `ruleMatched` только зовёт `traceDNSRule` |
-| `daemon/started_service_command_lx.go` | `GetRules` заполняет `Index`/`MatchCount`/`Upload`/`Download` и добавляет запись финала в конец каждого списка; счётчики берутся утверждением типа на `RuleHits()` |
-| `experimental/libbox/command_client_command_lx.go` | поля `Index int32`, `MatchCount int64` (в gomobile нет беззнаковых), `Upload`, `Download int64` |
-| `common/trafficcontrol/rule_traffic_lx.go` (`with_lx_command`) | суммы байтов закрытых соединений по правилу (`add` в `leave`), снимок `RuleTrafficLx` = закрытые + открытые |
-| `common/trafficcontrol/rule_traffic_stub_lx.go` | пустой `add` |
-| `protocol/tun/queue_router_lx.go` (`with_lx_command`) | обёртка роутера для очереди `auto_redirect`: ставит `PreMatchQueueLx` и передаёт `PreMatch` дальше |
-| `protocol/tun/queue_router_stub_lx.go` | без тега очередь судит через сам роутер |
+| `route/rule_hits_lx.go` (`with_lx_command`) | `initRuleHits`, `countRuleHit` (main matching, skipping the SPEC 139 trace), `countPreMatchHit` (the verdict of early matching), `RuleHits` |
+| `route/rule_hits_stub_lx.go` | empty hooks, `RuleHits` = nil |
+| `dns/rule_hits_lx.go` (`with_lx_command`) | `initRuleHits` over `rawRules`, `ruleMatched` = `traceDNSRule` + counting, `RuleHits` |
+| `dns/rule_hits_stub_lx.go` | `ruleMatched` only calls `traceDNSRule` |
+| `daemon/started_service_command_lx.go` | `GetRules` fills `Index`/`MatchCount`/`Upload`/`Download` and appends a final record to the end of each list; the counters are taken by a type assertion on `RuleHits()` |
+| `experimental/libbox/command_client_command_lx.go` | fields `Index int32`, `MatchCount int64` (gomobile has no unsigned types), `Upload`, `Download int64` |
+| `common/trafficcontrol/rule_traffic_lx.go` (`with_lx_command`) | per-rule sums of bytes of closed connections (`add` in `leave`), the snapshot `RuleTrafficLx` = closed + open |
+| `common/trafficcontrol/rule_traffic_stub_lx.go` | empty `add` |
+| `protocol/tun/queue_router_lx.go` (`with_lx_command`) | a router wrapper for the `auto_redirect` queue: sets `PreMatchQueueLx` and passes `PreMatch` on |
+| `protocol/tun/queue_router_stub_lx.go` | without the tag the queue judges through the router itself |
 
-Финал — ячейка счётчика сразу после правил: `len(route.rules)` и `len(dns.rules)`. Так же
-адресуется в `GetRules` (`Index` финала = число правил).
+The final is the counter cell right after the rules: `len(route.rules)` and `len(dns.rules)`. It is
+addressed the same way in `GetRules` (the `Index` of the final = the number of rules).
 
-## Вставки в апстримные файлы
+## Insertions into upstream files
 
-- `route/router.go`: поле `ruleHits` в конце `Router`; `r.initRuleHits()` после цикла правил в
+- `route/router.go`: the field `ruleHits` at the end of `Router`; `r.initRuleHits()` after the rules loop in
   `Initialize`.
 - `route/route.go`:
-  - `matchRule`: `r.countRuleHit(ctx, currentRuleIndex)` сразу после совпадения;
-  - `PreMatch`: именованный результат `lxResult`, `defer` со счётом вердикта, индекс
-    совпавшего правила `lxRuleIndex` в цикле и индекс финала `len(r.rules)` перед финальным
-    `preMatchFlow`; `defer` передаёт `&metadata`, из которой счёт читает флаг очереди и сеть. `defer`
-    открытый (open-coded), замыкание не уходит в кучу — проверено `-gcflags=-m`;
-  - `RouteConnection` и `RoutePacketConnection`: счёт финала там, где выбирается outbound по
-    умолчанию.
-- `dns/router.go`: импорт `sync/atomic`, поле `ruleHits`, `r.initRuleHits()` в `Initialize`; две
-  строки `traceDNSRule(...) // lx: SPEC 139` заменены на `r.ruleMatched(...)`: legacy-цикл и
-  `logRuleMatch`, через который идут проход по правилам и armed-правила гонки; счёт финала в конце
-  `matchDNS` (legacy) и рядом с трассой финала прохода по правилам.
-- `adapter/inbound.go`: поле `PreMatchQueueLx` в `InboundContext`.
-- `protocol/tun/inbound.go`: тело `JudgeFlow` вынесено в `judgeFlowLx` с роутером параметром;
-  `autoRedirectHandler.JudgeFlow` судит через `queueRouterLx(t.router)`.
-- `common/trafficcontrol/manager.go`: поле `ruleTrafficLx` в `Manager`, вызов `add` в `leave` под
-  `closedConnectionsAccess`, после проверки, что соединение ещё не ушло.
-- `daemon/started_service.proto`: поля `index = 5`, `matchCount = 6`, `upload = 7`, `download = 8`
-  в `message Rule`;
-  `started_service.pb.go` перегенерирован `make -f Makefile.lx lx-proto`.
+  - `matchRule`: `r.countRuleHit(ctx, currentRuleIndex)` right after a match;
+  - `PreMatch`: the named result `lxResult`, a `defer` that counts the verdict, the index of the
+    matched rule `lxRuleIndex` in the loop and the final index `len(r.rules)` before the final
+    `preMatchFlow`; the `defer` passes `&metadata`, from which the counting reads the queue flag and the network. The `defer` is
+    open-coded, the closure does not escape to the heap — checked with `-gcflags=-m`;
+  - `RouteConnection` and `RoutePacketConnection`: counting the final where the default
+    outbound is chosen.
+- `dns/router.go`: the `sync/atomic` import, the field `ruleHits`, `r.initRuleHits()` in `Initialize`; two
+  lines `traceDNSRule(...) // lx: SPEC 139` replaced with `r.ruleMatched(...)`: the legacy loop and
+  `logRuleMatch`, through which the rules pass and the armed rules of the race go; counting the final at the end of
+  `matchDNS` (legacy) and next to the trace of the final of the rules pass.
+- `adapter/inbound.go`: the field `PreMatchQueueLx` in `InboundContext`.
+- `protocol/tun/inbound.go`: the body of `JudgeFlow` is moved to `judgeFlowLx` with the router as a parameter;
+  `autoRedirectHandler.JudgeFlow` judges through `queueRouterLx(t.router)`.
+- `common/trafficcontrol/manager.go`: the field `ruleTrafficLx` in `Manager`, a call to `add` in `leave` under
+  `closedConnectionsAccess`, after a check that the connection has not left yet.
+- `daemon/started_service.proto`: the fields `index = 5`, `matchCount = 6`, `upload = 7`, `download = 8`
+  in `message Rule`;
+  `started_service.pb.go` regenerated by `make -f Makefile.lx lx-proto`.
 
-## Почему так
+## Why this way
 
-- **Расширение `GetRules`, а не новый вызов.** LxBox уже читает `GetRules`, правило и его счётчик
-  приходят одним снимком и не могут разойтись. Новый RPC добавил бы строку в `service` и
-  отдельный тип ради тех же данных.
-- **Счёт только под `with_lx_command`.** Без тега читать счётчики нечем, поэтому сборка без
-  тегов не платит даже атомарный инкремент.
-- **Вердикт раннего матчинга через `defer`.** У `PreMatch` десяток точек выхода; считать в каждой —
-  десяток вставок. Именованный результат и один `defer` дают четыре строки, и новые точки выхода
-  апстрима учитываются сами.
-- **Трафик из трекера соединений, а не свои счётчики.** Байты каждого соединения трекер ядра уже
-  считает на пакет; свои обёртки удвоили бы эту цену. Суммы по правилу складываются при закрытии под
-  тем же замком, под которым трекер переносит соединение в закрытые, поэтому снимок не видит одно
-  соединение дважды и не теряет его между «открыто» и «закрыто». Правило берётся по идентичности
-  объекта: трекер хранит тот же `adapter.Rule`, что и `Router.Rules()`.
-- **Флаг очереди в `InboundContext`, а не правка форка sing-tun.** Очередь `auto_redirect` зовёт
-  `JudgeFlow` обработчика sing-box (`autoRedirectHandler`), отдельного от обработчика TUN, поэтому
-  метка ставится на нашей стороне: обёртка роутера с переопределённым `PreMatch`. Форк sing-tun
-  не трогается. Цена — одна аллокация 16 байт на первый пакет потока в очереди: обёртка уходит
-  в `adapter.JudgeFlow` интерфейсом (`-gcflags=-m`). `PreMatch` и без того переносит `metadata` в
-  кучу на каждый вызов, поэтому держать обёртку в поле `Inbound` ради одной аллокации не стали.
+- **Extending `GetRules` instead of a new call.** LxBox already reads `GetRules`, so the rule and its counter
+  arrive in one snapshot and cannot diverge. A new RPC would add a line to `service` and
+  a separate type for the same data.
+- **Counting only under `with_lx_command`.** Without the tag there is nothing to read the counters with, so a build without
+  tags does not pay even an atomic increment.
+- **The verdict of early matching through `defer`.** `PreMatch` has about ten exit points; counting at each one is
+  ten insertions. A named result and one `defer` give four lines, and new upstream exit points
+  are accounted for automatically.
+- **Traffic from the connection tracker, not our own counters.** The core's tracker already counts the bytes of each connection
+  per packet; our own wrappers would double that cost. The per-rule sums are added up on close under
+  the same lock under which the tracker moves the connection to the closed ones, so the snapshot does not see one
+  connection twice and does not lose it between "open" and "closed". The rule is taken by the identity of the
+  object: the tracker stores the same `adapter.Rule` as `Router.Rules()`.
+- **The queue flag in `InboundContext`, not an edit of the sing-tun fork.** The `auto_redirect` queue calls the
+  `JudgeFlow` of the sing-box handler (`autoRedirectHandler`), separate from the TUN handler, so the
+  mark is set on our side: a router wrapper with an overridden `PreMatch`. The sing-tun fork
+  is not touched. The cost is one 16-byte allocation per first packet of a flow in the queue: the wrapper goes
+  into `adapter.JudgeFlow` as an interface (`-gcflags=-m`). `PreMatch` moves `metadata` to the
+  heap on every call anyway, so we did not keep the wrapper in the `Inbound` field for the sake of one allocation.

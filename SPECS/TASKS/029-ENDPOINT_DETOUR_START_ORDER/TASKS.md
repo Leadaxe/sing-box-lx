@@ -1,11 +1,13 @@
 # TASKS: 029 — ENDPOINT_DETOUR_START_ORDER
 
-- [x] Локализация: stack-trace repro → резолв в конструкторе через egress-каст
-- [x] Фикс A: обернуть `common.Cast[dialer.UDPListener]` в `if options.Detour == ""`
-- [x] Фикс B: `dialer.InitializeDetour(w.outboundDialer)` в `Start(StartStateStart)`
-- [x] Red/green стенд: `test/wireguard_detour_order_lx_test.go` (потребитель раньше провайдера)
-- [x] Регресс: SPEC 020 юниты + SPEC 028 стенд
-- [x] gofmt/vet/build lx-теги
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
+
+- [x] Localization: a stack-trace repro → the resolve in the constructor via the egress cast
+- [x] Fix A: wrap `common.Cast[dialer.UDPListener]` in `if options.Detour == ""`
+- [x] Fix B: `dialer.InitializeDetour(w.outboundDialer)` in `Start(StartStateStart)`
+- [x] A red/green stand: `test/wireguard_detour_order_lx_test.go` (consumer before provider)
+- [x] Regression: the SPEC 020 units + the SPEC 028 stand
+- [x] gofmt/vet/build lx tags
 - [x] Changelog `#### v1.14.0-lx.12-rc.2`
-- [x] SPECS/README.md: строка 029
-- [x] Field-тест на устройстве (сломанный порядок + AWG-over-AWG) — не проводился; в поле с `v1.14.0-lx.13` без жалоб, снят владельцем 2026-09-24
+- [x] SPECS/README.md: the 029 row
+- [x] A field test on the device (the broken order + AWG-over-AWG) — was not run; in the field with `v1.14.0-lx.13` with no complaints, dropped by the owner 2026-09-24

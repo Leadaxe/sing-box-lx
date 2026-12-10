@@ -1,247 +1,248 @@
-# FEATURE 006 — OBSERVABILITY — канал управления и наблюдения для UI
+# FEATURE 006 — OBSERVABILITY — the control and observation channel for the UI
 
-| Поле | Значение |
+> 🌐 Русская версия: **[FEATURE.ru.md](FEATURE.ru.md)**.
+
+| Field | Value |
 |------|----------|
-| Тип | Продуктовая фича (контракт с клиентским приложением) |
-| Build-tag | `with_lx_command` |
-| Потребитель | **LxBox** (Android-клиент) |
-| Состояние | ✅ Работает на устройстве |
+| Type | Product feature (a contract with the client application) |
+| Build tag | `with_lx_command` |
+| Consumer | **LxBox** (the Android client) |
+| State | ✅ Works on a device |
 
-## Назначение
+## Purpose
 
-Приложению нужно показывать живое состояние ядра — узлы, правила, соединения,
-DNS-запросы — и управлять им. Штатный канал для этого (REST-интерфейс
-в стиле Clash) требует открытого HTTP-порта и не даёт потокового обновления.
+The application needs to show the live state of the core — nodes, rules, connections,
+DNS queries — and to control it. The standard channel for this (a REST interface
+in the Clash style) requires an open HTTP port and gives no streaming updates.
 
-Фича переводит управление на протокол libbox, встроенный в саму библиотеку,
-и расширяет его тем, чего в нём не было: адресный опрос узлов, выдача
-групп и правил, состав пула балансировки, цепочка проксирования соединения
-и живой поток DNS-запросов.
+The feature moves control to the libbox protocol, built into the library itself,
+and extends it with what it lacked: targeted node probing, delivery of
+groups and rules, the composition of the load-balancing pool, the proxying chain of a connection
+and a live stream of DNS queries.
 
-## Контролируемые параметры
+## Controlled parameters
 
-Конфиг-ключей у фичи нет: контракт — это набор вызовов и полей протокола.
+The feature has no config keys: the contract is a set of calls and protocol fields.
 
-### Сборка
+### Build
 
-| Ручка | Значение |
+| Knob | Value |
 |-------|----------|
-| `with_lx_command` | Включает расширения протокола. Без тега доступен только базовый набор вызовов |
-| `with_clash_api` | REST-интерфейс. ⚠️ **Выключается только в мобильной библиотеке.** Сборки для десктопа и CLI обязаны его сохранять — ими управляют внешние панели |
+| `with_lx_command` | Enables the protocol extensions. Without the tag only the base set of calls is available |
+| `with_clash_api` | The REST interface. ⚠️ **Turned off only in the mobile library.** Desktop and CLI builds must keep it — external panels control them |
 
-### Параметры встраивания (`SetupOptions`)
+### Embedding parameters (`SetupOptions`)
 
-| Поле | Тип | Дефолт | Смысл |
+| Field | Type | Default | Meaning |
 |------|-----|--------|-------|
-| `OomMemoryLimitHeap` | bool | `false` | Лимит памяти oom-killer сравнивается с памятью Go-рантайма, а не с RSS процесса; слежение за свободной памятью системы при этом не выключается. Для ядра, встроенного в чужой процесс (LxBox на Android) ([148](../../TASKS/148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md)) |
+| `OomMemoryLimitHeap` | bool | `false` | The oom-killer memory limit is compared with the Go runtime memory, not with the process RSS; watching the free memory of the system is not turned off. For a core embedded in someone else's process (LxBox on Android) ([148](../../TASKS/148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md)) |
 
-### Вызовы
+### Calls
 
-| Вызов | Что возвращает |
+| Call | What it returns |
 |-------|----------------|
-| `URLTestOutbound` | Замер задержки **конкретного узла** (не всей группы), отменяемый |
-| `GetGroups` · `GetOutbounds` | Группы и узлы для экранов выбора; у `urltest`-группы — режим и, в `fastest`, узел для UDP, когда он не совпадает с выбранным; порог `tolerance`, удержание `hold`, период `interval_seconds`, состояние проверки (`check_running`, `check_forced`, `check_urgent`, `last_check_time`) и у каждого узла `fastest`-группы штрафы `penalties` с учётом половинения ([168](../../TASKS/019-URLTEST/HISTORY.md#6-наблюдаемость-и-лог)); у WG/AWG-узла — состояние устройства (`endpointState`, `idleSinceSeconds`), пиров здесь нет |
-| `GetWireGuardStatus` | Статус одного WG/AWG-узла по тегу: состояние устройства и по каждому пиру последний хендшейк, адрес, трафик ([114](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114-consumers)) |
-| `GetTailscaleStatus` | Статус одного Tailscale-узла по тегу — тот же снимок, что в потоке, но свежий: путь к каждому пиру (direct / peer relay / DERP), хендшейк, предупреждения бэкенда ([115](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/CONSUMERS.md)) |
-| `GetRules` | Правила маршрутизации и DNS; у каждого — позиция в своём списке конфига, число срабатываний с момента старта ядра (нули включительно) и трафик соединений, которым правило выбрало маршрут; в конце каждого списка — запись финала ([167](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)) |
-| `GetPool` | Занятые слоты пула — см. [URLTEST_BALANCE](../007-URLTEST_BALANCE/FEATURE.md) |
-| `GetDNSGroups` | Состояние DNS-групп: режим, победитель, рейтинг, down-участники — см. [DNS_GROUP](../013-DNS_GROUP/FEATURE.md) |
-| `GetRunningConfig` | Канонический JSON конфига, из которого реально построено работающее ядро (post-override снапшот старта). Источник правды при рассинхроне профиль↔ядро; JSON отдельного узла приложение вырезает из него по тегу |
-| `GetURLViaOutbound` | HTTP GET по произвольному URL **через конкретный узел** (outbound или endpoint) с возвратом тела ответа — диагностический пробник: exit-IP, гео, `warp=` и любой другой текстовый эндпоинт. Отдаёт и заголовки ответа, и цепочку пройденных редиректов с заголовками каждого шага — видно, кто ответил и кто куда отправил ([058](../../TASKS/058-GET_URL_VIA_OUTBOUND/SPEC.md) §2.4) |
-| `SubscribeDNSQueries` | Подписка на поток DNS-запросов |
-| `GetChains` | Состояние каждого outbound'а `chain`: позиции, разрешённый узел, звено (состояние, соединения, MTU, что снято/переписано), счётчики — см. [CHAIN](../015-CHAIN/FEATURE.md) |
-| `SetEndpointEnabled` | Ручное включение и выключение WG/AWG- и Tailscale-узла; в ответе состояние узла после вызова — см. [ENERGY](../008-ENERGY/FEATURE.md). Выключенный Tailscale-узел уходит из tailnet с сохранением личности, дайлы через него сразу отвергаются; reload поднимает его включённым ([149](../../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md)) |
-| `TailscaleLogin` | Вход Tailscale-узла с новым auth key (пустой ключ — интерактивный вход с AuthURL в статусе) без перезапуска ядра. Залогиненный или выключенный узел — отказ; отвергнутый ключ виден в состоянии бэкенда и предупреждениях статуса, как при старте ([149](../../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md)) |
-| `ClearDNSCache` | Очистка DNS-кэша запущенного ядра без Clash API: то же, что `/cache/dns/flush`; FakeIP не трогает. libbox `ClearDNSCache()`, CLI `sing-box api dns clear-cache` ([SPEC 172](../../TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.md)) |
-| `StartConnectionTest` | Активная проверка соединения **от имени источника** (пакет, процесс, адрес устройства, inbound) через весь пайплайн ядра: DNS приложения → правило → группа → узел → его detour'ы → туннель → HTTP. Поток стадий с вложенностью (резолв адреса узла — потомок dial узла, DNS-сервер этого резолва — потомок резолва), итог с корневой причиной и выводами кодами. Глубина выбирается: только DNS, до выбора маршрута без соединений, до поднятого туннеля, до HTTP-ответа. Через роутер или напрямую через узел. В итоге — статус, тело и заголовки того же ответа; по редиректу не идёт ([139](../../TASKS/139-CONNECTION_TEST/SPEC.md)) Апстримный `StartSTUNTest` с пустым тегом идёт тем же путём через роутер и отдаёт те же стадии (SPEC 139 §3.5). |
+| `URLTestOutbound` | A latency measurement of **a specific node** (not the whole group), cancellable |
+| `GetGroups` · `GetOutbounds` | Groups and nodes for the selection screens; for a `urltest` group — the mode and, in `fastest`, the node for UDP when it does not match the selected one; the `tolerance` threshold, the `hold` retention, the `interval_seconds` period, the check state (`check_running`, `check_forced`, `check_urgent`, `last_check_time`) and, for every node of a `fastest` group, the `penalties` with halving taken into account ([168](../../TASKS/019-URLTEST/HISTORY.md#6-наблюдаемость-и-лог)); for a WG/AWG node — the device state (`endpointState`, `idleSinceSeconds`), no peers here |
+| `GetWireGuardStatus` | The status of one WG/AWG node by tag: the device state and, for every peer, the last handshake, address, traffic ([114](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114-consumers)) |
+| `GetTailscaleStatus` | The status of one Tailscale node by tag — the same snapshot as in the stream, but fresh: the path to every peer (direct / peer relay / DERP), the handshake, backend warnings ([115](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/CONSUMERS.md)) |
+| `GetRules` | Routing and DNS rules; for each — the position in its config list, the number of hits since the core started (zeros included) and the traffic of the connections for which the rule chose the route; at the end of each list — the final record ([167](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)) |
+| `GetPool` | The occupied pool slots — see [URLTEST_BALANCE](../007-URLTEST_BALANCE/FEATURE.md) |
+| `GetDNSGroups` | The state of DNS groups: mode, winner, rating, down members — see [DNS_GROUP](../013-DNS_GROUP/FEATURE.md) |
+| `GetRunningConfig` | The canonical JSON of the config from which the running core was actually built (the post-override start snapshot). The source of truth when the profile and the core are out of sync; the application cuts the JSON of a single node out of it by tag |
+| `GetURLViaOutbound` | An HTTP GET of an arbitrary URL **through a specific node** (outbound or endpoint) returning the response body — a diagnostic probe: exit IP, geo, `warp=` and any other text endpoint. It returns both the response headers and the chain of redirects passed with the headers of each step — you can see who answered and who sent where ([058](../../TASKS/058-GET_URL_VIA_OUTBOUND/SPEC.md) §2.4) |
+| `SubscribeDNSQueries` | A subscription to the stream of DNS queries |
+| `GetChains` | The state of every `chain` outbound: positions, the resolved node, the hop (state, connections, MTU, what was removed/rewritten), counters — see [CHAIN](../015-CHAIN/FEATURE.md) |
+| `SetEndpointEnabled` | Manual enabling and disabling of a WG/AWG and Tailscale node; the response carries the node state after the call — see [ENERGY](../008-ENERGY/FEATURE.md). A disabled Tailscale node leaves the tailnet keeping its identity, dials through it are rejected at once; a reload brings it up enabled ([149](../../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md)) |
+| `TailscaleLogin` | Login of a Tailscale node with a new auth key (an empty key — an interactive login with an AuthURL in the status) without restarting the core. A logged-in or disabled node — a refusal; a rejected key is visible in the backend state and the status warnings, as at start ([149](../../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md)) |
+| `ClearDNSCache` | Clearing the DNS cache of the running core without the Clash API: the same as `/cache/dns/flush`; it does not touch FakeIP. libbox `ClearDNSCache()`, CLI `sing-box api dns clear-cache` ([SPEC 172](../../TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.md)) |
+| `StartConnectionTest` | An active connection check **on behalf of a source** (a package, a process, a device address, an inbound) through the whole pipeline of the core: the application's DNS → rule → group → node → its detours → tunnel → HTTP. A stream of stages with nesting (resolving the node's address is a child of the node's dial, the DNS server of this resolve is a child of the resolve), a result with the root cause and conclusions as codes. The depth is selectable: DNS only, up to route selection with no connections, up to a raised tunnel, up to the HTTP response. Through the router or directly through a node. The result carries the status, body and headers of the same response; it does not follow a redirect ([139](../../TASKS/139-CONNECTION_TEST/SPEC.md)) The upstream `StartSTUNTest` with an empty tag goes the same way through the router and returns the same stages (SPEC 139 §3.5). |
 
-### Поля пира WG/AWG (`GetWireGuardStatus`)
+### WG/AWG peer fields (`GetWireGuardStatus`)
 
-| Поле | Смысл |
+| Field | Meaning |
 |------|-------|
-| Ключ | Публичный ключ пира — его идентификатор; имён у пиров нет |
-| Адрес | **Последний известный** адрес пира; на сервере выучен из хендшейка. Остаётся после ухода пира — признаком связи не является |
-| Время хендшейка | `0` — не было ни разу. Вердикт «на связи» ядро не выносит: порог выводит приложение |
-| Пустой список | Устройства нет (не собрано, разобрано, собирается) — причина в `endpointState` того же ответа |
+| Key | The peer's public key — its identifier; peers have no names |
+| Address | The peer's **last known** address; on a server it is learned from the handshake. It stays after the peer leaves — it is not a sign of connectivity |
+| Handshake time | `0` — never happened. The core does not issue the verdict "connected": the application derives the threshold |
+| Empty list | There is no device (not built, taken down, being built) — the reason is in the `endpointState` of the same response |
 
-Принцип: **у каждого типа endpoint'а свой унарный запрос статуса**, `GetOutbounds` остаётся списком узлов (решение владельца 2026-10-07).
+The principle: **every endpoint type has its own unary status request**, `GetOutbounds` stays a list of nodes (owner's decision 2026-10-07).
 
-### Поля пира Tailscale (`GetTailscaleStatus`, поток)
+### Tailscale peer fields (`GetTailscaleStatus`, stream)
 
-| Поле | Смысл |
+| Field | Meaning |
 |------|-------|
-| Путь | Вердикт ядра по выбору magicsock: direct → peer relay → DERP (узел хоть раз слал пиру) → нет. `direct` у idle-пира — нормально: путь выбран, трафика нет |
-| Адрес, relay, DERP-регион | Детали пути; домашний регион отдаётся при любом пути, пуст пока неизвестен |
-| Хендшейк | `0` — не было |
-| Предупреждения (`health`) | Что мешает бэкенду: нет DERP, exit-node offline и т.п.; пусто = здоров |
-| Свежесть | В запросе — на момент вызова; в потоке — на момент последнего события. Смена пути событием не является, тика в потоке нет |
+| Path | The core's verdict on the magicsock choice: direct → peer relay → DERP (the node has sent to the peer at least once) → none. `direct` on an idle peer is normal: the path is chosen, there is no traffic |
+| Address, relay, DERP region | The path details; the home region is given on any path, empty while unknown |
+| Handshake | `0` — never happened |
+| Warnings (`health`) | What bothers the backend: no DERP, exit node offline and so on; empty = healthy |
+| Freshness | In a request — as of the call; in the stream — as of the last event. A path change is not an event, there is no tick in the stream |
 
-### Поля соединения
+### Connection fields
 
-| Поле | Смысл |
+| Field | Meaning |
 |------|-------|
-| `detourList` | Хвост проксирования финального узла — **отдельным полем**; основная цепочка его намеренно не включает |
+| `detourList` | The proxying tail of the final node — **as a separate field**; the main chain intentionally does not include it |
 
-### Записи потока DNS
+### DNS stream records
 
-| Поле | Смысл |
+| Field | Meaning |
 |------|-------|
-| Домен, тип запроса | Что спрашивали |
-| Код ответа | Результат резолва; **`-1` означает «ответа не было вовсе»** (таймаут, сетевая ошибка) — это отдельное значение, а не общий код ошибки |
-| Признак сбоя и его причина | Единственный надёжный способ отличить неудачу: часть сбоев (например SERVFAIL) приходит с **реальным** кодом ответа, а не с `-1` |
-| Цепочка ответов | Полный путь через промежуточные имена (CNAME) |
-| Процесс-инициатор | Кто спросил |
-| Сервер и его тип | Куда ушёл запрос; для группы — **фактически ответивший участник** (лист при вложенности), кеш-попадание и полный сбой несут тег группы |
-| Узел | Через что ушёл; **пустое значение = напрямую** |
-| Путь групп | Изнутри наружу; **пусто = запрос шёл мимо группы** — см. [DNS_GROUP](../013-DNS_GROUP/FEATURE.md) |
-| Хронология проб | Опрошенные участники группы по порядку: исход (`answered`/`timeout`/`network_error`/`servfail`) и rtt; снимок на момент записи — опоздавшие ответы гонки не входят |
-| Признак гонщика | Этот запрос запустил гонку группы |
+| Domain, query type | What was asked |
+| Response code | The result of the resolve; **`-1` means "there was no response at all"** (a timeout, a network error) — a separate value, not a generic error code |
+| The failure flag and its cause | The only reliable way to tell a failure: some failures (for example SERVFAIL) come with a **real** response code, not with `-1` |
+| Answer chain | The full path through intermediate names (CNAME) |
+| The initiating process | Who asked |
+| The server and its type | Where the query went; for a group — **the member that actually answered** (the leaf when nested), a cache hit and a total failure carry the group tag |
+| Node | What it went through; **an empty value = directly** |
+| Group path | From inside out; **empty = the query went past a group** — see [DNS_GROUP](../013-DNS_GROUP/FEATURE.md) |
+| Probe timeline | The group members asked, in order: the outcome (`answered`/`timeout`/`network_error`/`servfail`) and rtt; a snapshot as of the moment of the record — late answers of the race are not included |
+| The racer flag | This query started the group's race |
 
-## Входы
+## Inputs
 
-- **Запросы от приложения** — вызовы и подписки выше.
-- **События ядра** — установка и закрытие соединений, DNS-запросы,
-  результаты замеров.
+- **Requests from the application** — the calls and subscriptions above.
+- **Core events** — connection setup and close, DNS queries,
+  measurement results.
 
-## Выходы
+## Outputs
 
-- **Ответы на вызовы** и **потоки событий** в приложение.
-- **Состояние соединений** с цепочкой проксирования.
-- **Статус ядра** раз в секунду: RSS процесса и отдельно память Go-рантайма
-  (`MemoryRuntime`) — чтобы приложение в общем процессе отличало своё от чужого.
+- **Responses to calls** and **event streams** to the application.
+- **The state of connections** with the proxying chain.
+- **The core status** once a second: the process RSS and, separately, the Go runtime memory
+  (`MemoryRuntime`) — so that an application in a shared process can tell its own from someone else's.
 
 ## Data flow
 
 ```
-приложение ──вызов/подписка──► ядро
+app ──call/subscription──► core
                                  │
-     события ядра (соединения, DNS, замеры)
+     core events (connections, DNS, measurements)
                                  │
-приложение ◄──ответ / поток──────┘
+app ◄──response / stream──────┘
 ```
 
-Обмен идёт по одному мультиплексированному каналу — отдельного сетевого
-порта фича не открывает.
+The exchange goes over one multiplexed channel — the feature does not open
+a separate network port.
 
-## Правила и гарантии
+## Rules and guarantees
 
-- **Пустое поле — это состояние, а не отсутствие данных.** Пустой узел
-  в записи DNS означает «запрос ушёл напрямую» и является нормальным
-  значением. Прежде чем искать поломку в ядре или подозревать рассинхрон
-  версий библиотеки, сверься с семантикой поля.
-- **Ошибки DNS попадают в поток наравне с успехами** — по признаку сбоя,
-  а не по коду ответа: `-1` означает лишь «ответа не было», тогда как
-  отклонённый ответ несёт свой настоящий код. Отсутствие записи означает,
-  что запроса не было, а не что он не удался.
-- **Замер отдельного узла отменяем**: клиент, закрывший запрос,
-  останавливает и сам замер. То же верно для HTTP-пробника.
-- **Для пробника ответ сервера — всегда результат, а не ошибка.** Любой
-  HTTP-статус (403, 500, редирект-цепочка, упёршаяся в лимит) возвращается
-  клиенту как данные; ошибкой считается только несостоявшийся обмен:
-  тег не найден, dial/TLS не удался, таймаут.
-- **Тело пробы ограничено.** Ядро отсекает тело по запрошенному лимиту
-  с явным признаком обрезки; у лимита есть дефолт и жёсткий потолок —
-  заказать неограниченную загрузку в память нельзя.
-- **Проба — реальный трафик через реальный узел** (на лимитных узлах —
-  расход, на спящих WG — пробуждение). Вызывается только по явному
-  действию пользователя; фоновые периодические обходы узлов пробником
-  запрещены на стороне клиента.
-- **Счётчик правила — факт совпадения, не вывод.** Правило считается, когда совпало при
-  маршрутизации соединения или DNS-запроса, включая нетерминальные действия (`sniff`,
-  `resolve`). Поток, решённый ранним матчингом TUN, засчитывается один раз решающему
-  правилу. Проверка соединения счётчики не трогает. Счёт начинается заново с каждым стартом
-  ядра, включая перезагрузку конфига. Мёртвое и перекрытое правило ядро не различает —
-  оба дают ноль, вывод делает приложение.
-- **Цепочка проксирования и её хвост разделены** намеренно — приложение
-  собирает отображение само.
-- **Проверка соединения идёт боевым путём.** Через роутер она входит
-  как обычное входящее соединение с метаданными источника: правила,
-  sniff, выбор групп и detour'ы — те же, что у настоящего трафика.
-  Трасса показывает фактический путь, а не ожидаемый.
-- **Пропуск не маскируется под успех.** Стадия, не выполненная из-за
-  кэша, живого соединения или поднятого туннеля, помечена как
-  переиспользованная с возрастом; шаг, успех которого протокол не
-  подтверждает, помечен как неподтверждённый, его подтверждает только
-  следующая стадия.
-- **Корень — самый глубокий сбой,** остановивший пайплайн; он может
-  лежать вне маршрута (DNS-сервер адреса узла ходит через мёртвый
-  узел). Выводы — кодами, текст пишет приложение; словари стадий
-  и выводов открыты, неизвестный вид приложение рисует как есть.
-- **Проверка не меняет состояние ядра:** выбор selector'а, историю
-  urltest, штрафы, закрепления, кэш DNS (при проверке «с нуля»). Свои
-  соединения она закрывает по концу и в боевые пулы не отдаёт.
+- **An empty field is a state, not an absence of data.** An empty node
+  in a DNS record means "the query went directly" and is a normal
+  value. Before looking for a breakage in the core or suspecting a library
+  version mismatch, check the semantics of the field.
+- **DNS errors get into the stream on a par with successes** — by the failure
+  flag, not by the response code: `-1` means only "there was no response", while
+  a rejected response carries its real code. The absence of a record means
+  that there was no query, not that it failed.
+- **A measurement of an individual node is cancellable**: a client that closed the request
+  stops the measurement itself too. The same holds for the HTTP probe.
+- **For the probe, the server's response is always a result, not an error.** Any
+  HTTP status (403, 500, a redirect chain that hit the limit) is returned
+  to the client as data; only a failed exchange is an error:
+  the tag not found, dial/TLS failed, a timeout.
+- **The probe body is bounded.** The core cuts the body at the requested limit
+  with an explicit truncation flag; the limit has a default and a hard ceiling —
+  you cannot order an unbounded load into memory.
+- **A probe is real traffic through a real node** (on limited nodes — a
+  cost, on sleeping WG — a wake-up). It is called only by an explicit
+  user action; background periodic sweeps of nodes with the probe
+  are forbidden on the client side.
+- **A rule counter is a fact of a match, not a conclusion.** A rule is counted when it matched during
+  routing of a connection or a DNS query, including non-terminal actions (`sniff`,
+  `resolve`). A flow decided by early TUN matching is credited once to the deciding
+  rule. A connection check does not touch the counters. The count starts anew with every start of the
+  core, including a config reload. The core does not tell a dead rule from a shadowed one —
+  both give zero, the application draws the conclusion.
+- **The proxying chain and its tail are separated** on purpose — the application
+  builds the display itself.
+- **The connection check goes by the combat path.** Through the router it enters
+  as an ordinary incoming connection with the source metadata: rules,
+  sniff, group selection and detours are the same as for real traffic.
+  The trace shows the actual path, not the expected one.
+- **A skip is not disguised as a success.** A stage not run because of
+  a cache, a live connection or a raised tunnel is marked as
+  reused with an age; a step whose success the protocol does not
+  confirm is marked as unconfirmed, and only the next stage confirms it.
+- **The root is the deepest failure** that stopped the pipeline; it may
+  lie outside the route (the DNS server of the node's address goes through a dead
+  node). Conclusions are codes, the text is written by the application; the dictionaries of stages
+  and conclusions are open, an unknown kind the application draws as is.
+- **The check does not change the core state:** the selector's choice, the urltest
+  history, penalties, pins, the DNS cache (on a check "from scratch"). It
+  closes its own connections at the end and does not hand them to the live pools.
 
-## Границы
+## Boundaries
 
-- **Перехваченные DNS-запросы не попадают в учёт соединений** — они
-  обрабатываются раньше точки учёта соединений. В DNS-поток они попадают
-  и составляют его основную массу (на мобильном VPN — большинство запросов):
-  процесс-инициатор определяется до перехвата специально ради этого.
-- **Фича не хранит историю.** Поток отдаёт события с момента подписки;
-  накопление — задача приложения.
-- **Переподключение подписки — обязанность клиента.** Ядро не восстанавливает
-  оборванные подписки самостоятельно.
-- **Пробник — только GET.** Произвольные методы и тела запросов намеренно
-  не экспортируются: это диагностический инструмент, а не HTTP-клиент
-  общего назначения; расширение поверхности — отдельное решение, не
-  «доделка» этого вызова.
-- **Ядро не интерпретирует тело пробы.** Парсинг форматов внешних сервисов
-  (`cdn-cgi/trace`, гео-JSON) — сторона приложения; смена формата чужого
-  сервиса не является багом ядра и не требует его релиза.
-- **Пробник узла не отвечает на вопрос «через что я хожу сейчас».**
-  На него отвечает проверка соединения от имени источника; пробник
-  говорит только о свойствах отдельного узла.
-- **Проверка соединения — не ретроспектива.** Прошлые отказы, включая
-  соединения, отклонённые до учёта, она не разбирает. Поведение
-  приложения (свой DNS, ECH, собственный ClientHello) не воспроизводит:
-  она повторяет правила для источника, а не его сетевое поведение.
-  Конфиг не правит и правок не предлагает.
+- **Intercepted DNS queries do not enter connection accounting** — they are
+  handled before the connection accounting point. They do enter the DNS stream
+  and make up the bulk of it (on a mobile VPN — most queries):
+  the initiating process is determined before interception specifically for this.
+- **The feature does not store history.** The stream gives events from the moment of subscription;
+  accumulation is the application's job.
+- **Reconnecting a subscription is the client's duty.** The core does not restore
+  broken subscriptions on its own.
+- **The probe is GET only.** Arbitrary methods and request bodies are intentionally
+  not exported: it is a diagnostic tool, not a general-purpose
+  HTTP client; extending the surface is a separate decision, not
+  a "finishing touch" of this call.
+- **The core does not interpret the probe body.** Parsing the formats of external services
+  (`cdn-cgi/trace`, geo JSON) is the application's side; a change of someone else's service format
+  is not a core bug and does not require its release.
+- **The node probe does not answer the question "what am I going through now".**
+  That is answered by the connection check on behalf of a source; the probe
+  speaks only about the properties of a single node.
+- **The connection check is not a retrospective.** It does not analyze past failures, including
+  connections rejected before accounting. It does not reproduce the application's behavior
+  (its own DNS, ECH, its own ClientHello):
+  it replays the rules for a source, not its network behavior.
+  It does not edit the config and proposes no edits.
 
-## Задачи фичи
+## Tasks of the feature
 
-| Задача | Роль | Статус |
+| Task | Role | Status |
 |--------|------|--------|
-| [014 — CLASH_API_TO_COMMANDCLIENT_MIGRATION](../../TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.md) | Смена канала управления; разделение наборов сборки | C |
-| [015 — COMMAND_PROTOCOL_RPC_EXTENSIONS](../../TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) | Вызовы: замер узла, правила, группы, узлы | C |
-| [016 — CONNECTIONS_MAP_MUTEX](../../TASKS/016-CONNECTIONS_MAP_MUTEX/SPEC.md) | Устойчивость учёта соединений при параллельном доступе | C |
-| [017 — CONNECTION_DETOUR_CHAIN](../../TASKS/017-CONNECTION_DETOUR_CHAIN/SPEC.md) | Хвост проксирования отдельным полем | C |
-| [018 — DNS_QUERY_STREAM](../../TASKS/018-DNS_QUERY_STREAM/SPEC.md) | Поток DNS-запросов с атрибуцией | C |
-| [035 — DNS_GROUP_OBSERVABILITY](../../TASKS/035-DNS_GROUP_OBSERVABILITY/SPEC.md) | Трасса проб группы в потоке + `GetDNSGroups` (двойная роль с [DNS_GROUP](../013-DNS_GROUP/FEATURE.md)) | C |
-| [037 — RUNNING_CONFIG_RPC](../../TASKS/037-RUNNING_CONFIG_RPC/SPEC.md) | Снапшот работающего конфига как источник правды при рассинхроне профиль↔ядро | C |
-| [038 — GOMOBILE_STRING_RETURN_FRAME_KILL](../../TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md) | Форма возврата снапшота: голая строка через мост убивала ядро на Android | C |
-| [058 — GET_URL_VIA_OUTBOUND](../../TASKS/058-GET_URL_VIA_OUTBOUND/SPEC.md) | HTTP-пробник узла: GET через тег с возвратом тела ответа | D |
-| [099 — GETURL_NAIVE_NIL_REMOTEADDR_PANIC](../../TASKS/099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.md) | Пробник ронял процесс на naive-узле: conn cronet-go без адреса, `RemoteAddr().String()` на nil | I |
-| [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/SPEC.md) | Сводная задача (2026-12-08): статус WG/AWG-пиров и сессии пира; строки 114 и 145 ниже — её записи в HISTORY.md | D |
-| [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114) | `GetWireGuardStatus(tag)`: состояние устройства и каждого пира WG/AWG; CLI `api peers`; сценарии — [CONSUMERS.md](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114-consumers) | I |
-| [145 — WG_PEER_SESSION_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-145) | Статус пира WG/AWG по сессиям: после включения, пробуждения или паузы сети хендшейк прошлой сессии не отдаётся; `sessionRxBytes`/`sessionTxBytes` рядом с итогом устройства | I |
-| [148 — OOM_KILLER_RUNTIME_MEMORY](../../TASKS/148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md) | Лимит oom-killer по памяти Go-рантайма (режим `runtime_limit` по флагу `SetupOptions`), память рантайма в `Status` рядом с RSS; закрывает [#62](https://github.com/Leadaxe/sing-box-lx/issues/62) | D |
-| [115 — TAILSCALE_PEER_PATH_STATUS](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.md) | `GetTailscaleStatus(tag)`: путь к каждому пиру Tailscale (direct / peer relay / DERP), хендшейк, `health`; CLI `api tailscale peers`; сценарии — [CONSUMERS.md](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/CONSUMERS.md) | I |
-| [149 — TAILSCALE_LOGIN_TOGGLE](../../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) | `TailscaleLogin(tag, authKey)` без перезапуска ядра и выключение/включение Tailscale-узла через `SetEndpointEnabled`: `WantRunning`, отказ дайлов, не сохраняется; ключ `disable_taildrop` и `senderID` у полученного файла Taildrop (§4) | D (§4 — I) |
-| [172 — CLEAR_DNS_CACHE_RPC](../../TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.md) | `ClearDNSCache`: очистка DNS-кэша вызовом gRPC для ядра без `clash_api` (лаунчер в режиме демона) | I — в `lx`, ждёт релиза |
-| [174 — RULE_SET_INSPECT](../../TASKS/174-RULE_SET_INSPECT/SPEC.md) | libbox `InspectRuleSet`: сводка набора правил для окна просмотра в L×Box — счётчики, дерево с обрезанными списками, вердикт «плоский или составной»; память не выше обычной загрузки набора |
-| [139 — CONNECTION_TEST](../../TASKS/139-CONNECTION_TEST/SPEC.md) | `StartConnectionTest`: активная проверка соединения через весь пайплайн от имени источника, поток стадий с вложенностью, корневая причина; релиз 1 — стадии, корень, глубины; релиз 2 — все выводы §6 с уровнями, `fresh` на вложенных уровнях DNS (кэш и пул), вердикт REALITY, `wake`/`wg_handshake`, `quic`/`auth` MASQUE и TrustTunnel, `reuse=uncontrolled`, состояние fakeip; восстановленный шаг не становится корнем | I |
-| [167 — RULE_MATCH_COUNTERS](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md) | Счётчики срабатываний route- и DNS-правил и финала в `GetRules`: индекс в своём списке конфига, число совпадений с момента старта ядра, трафик по правилу маршрутизации | I |
+| [014 — CLASH_API_TO_COMMANDCLIENT_MIGRATION](../../TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.md) | Changing the control channel; splitting the build sets | C |
+| [015 — COMMAND_PROTOCOL_RPC_EXTENSIONS](../../TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) | The calls: node measurement, rules, groups, nodes | C |
+| [016 — CONNECTIONS_MAP_MUTEX](../../TASKS/016-CONNECTIONS_MAP_MUTEX/SPEC.md) | Robustness of connection accounting under parallel access | C |
+| [017 — CONNECTION_DETOUR_CHAIN](../../TASKS/017-CONNECTION_DETOUR_CHAIN/SPEC.md) | The proxying tail as a separate field | C |
+| [018 — DNS_QUERY_STREAM](../../TASKS/018-DNS_QUERY_STREAM/SPEC.md) | A stream of DNS queries with attribution | C |
+| [035 — DNS_GROUP_OBSERVABILITY](../../TASKS/035-DNS_GROUP_OBSERVABILITY/SPEC.md) | The trace of group probes in the stream + `GetDNSGroups` (a double role with [DNS_GROUP](../013-DNS_GROUP/FEATURE.md)) | C |
+| [037 — RUNNING_CONFIG_RPC](../../TASKS/037-RUNNING_CONFIG_RPC/SPEC.md) | A snapshot of the running config as the source of truth when the profile and the core are out of sync | C |
+| [038 — GOMOBILE_STRING_RETURN_FRAME_KILL](../../TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md) | The return form of the snapshot: a bare string across the bridge killed the core on Android | C |
+| [058 — GET_URL_VIA_OUTBOUND](../../TASKS/058-GET_URL_VIA_OUTBOUND/SPEC.md) | The node HTTP probe: a GET through a tag returning the response body | D |
+| [099 — GETURL_NAIVE_NIL_REMOTEADDR_PANIC](../../TASKS/099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.md) | The probe killed the process on a naive node: a cronet-go conn with no address, `RemoteAddr().String()` on nil | I |
+| [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/SPEC.md) | A consolidated task (2026-12-08): the status of WG/AWG peers and the peer session; rows 114 and 145 below are its records in HISTORY.md | D |
+| [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114) | `GetWireGuardStatus(tag)`: the state of the device and of every WG/AWG peer; CLI `api peers`; scenarios — [CONSUMERS.md](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114-consumers) | I |
+| [145 — WG_PEER_SESSION_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-145) | The WG/AWG peer status by sessions: after enabling, wake-up or a network pause the handshake of the previous session is not given; `sessionRxBytes`/`sessionTxBytes` next to the device total | I |
+| [148 — OOM_KILLER_RUNTIME_MEMORY](../../TASKS/148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md) | The oom-killer limit by Go runtime memory (the `runtime_limit` mode by the `SetupOptions` flag), runtime memory in `Status` next to RSS; closes [#62](https://github.com/Leadaxe/sing-box-lx/issues/62) | D |
+| [115 — TAILSCALE_PEER_PATH_STATUS](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.md) | `GetTailscaleStatus(tag)`: the path to every Tailscale peer (direct / peer relay / DERP), handshake, `health`; CLI `api tailscale peers`; scenarios — [CONSUMERS.md](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/CONSUMERS.md) | I |
+| [149 — TAILSCALE_LOGIN_TOGGLE](../../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) | `TailscaleLogin(tag, authKey)` without restarting the core, and disabling/enabling a Tailscale node via `SetEndpointEnabled`: `WantRunning`, dials refused, not persisted; the `disable_taildrop` key and `senderID` on a received Taildrop file (§4) | D (§4 — I) |
+| [172 — CLEAR_DNS_CACHE_RPC](../../TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.md) | `ClearDNSCache`: clearing the DNS cache by a gRPC call for a core without `clash_api` (the launcher in daemon mode) | I — in `lx`, shipped in v1.14.7-lx.45 |
+| [174 — RULE_SET_INSPECT](../../TASKS/174-RULE_SET_INSPECT/SPEC.md) | libbox `InspectRuleSet`: a summary of a rule set for the viewer window in L×Box — counters, a tree with truncated lists, the verdict "flat or composite"; memory no higher than an ordinary load of the set | I — in `lx`, shipped in v1.14.7-lx.47 |
+| [139 — CONNECTION_TEST](../../TASKS/139-CONNECTION_TEST/SPEC.md) | `StartConnectionTest`: an active connection check through the whole pipeline on behalf of a source, a stream of stages with nesting, the root cause; release 1 — stages, root, depths; release 2 — all conclusions of §6 with levels, `fresh` on nested DNS levels (cache and pool), the REALITY verdict, `wake`/`wg_handshake`, MASQUE and TrustTunnel `quic`/`auth`, `reuse=uncontrolled`, the fakeip state; a recovered step does not become the root | I |
+| [167 — RULE_MATCH_COUNTERS](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md) | Hit counters of route and DNS rules and the final in `GetRules`: the index in its config list, the number of matches since the core started, traffic by the routing rule | I |
 
-## Особенности сопровождения
+## Maintenance notes
 
-- **Conn узла может не иметь адреса.** `RemoteAddr()` и `LocalAddr()` у conn'а
-  naive-узла (cronet-go) возвращают nil. Потребитель адреса в lx-обработчике
-  проверяет nil до `String()`; иначе падает весь процесс (SPEC 099).
-- **Лимит памяти имеет два смысла.** Для процесса под внешним ограничением
-  (iOS NE, cgroup) мера — RSS, как в апстриме; для ядра в чужом процессе —
-  память рантайма по явному флагу. Автоматика по платформе отвергнута (SPEC 148).
-- **Два набора сборки расходятся намеренно.** Мобильная библиотека
-  и десктоп имеют разный состав; правка «для единообразия» ломает
-  внешние панели — это уже происходило.
-- **Часть жалоб «ядро молчит» — клиентские.** Замолкающий поток однажды
-  оказался отсутствием переподключения на стороне приложения при полностью
-  исправном ядре.
-- **Регенерация протокола тянет посторонние правки** — в коммит должно
-  попадать только относящееся к задаче.
-- **Вызов не возвращает текст или байты напрямую.** Значение отдаётся
-  объектом с геттером, даже когда наружу нужен ровно один документ.
-  Прямой возврат текста разрушает мобильный процесс при каждом вызове —
-  не в редком случае, а всегда; проверено полем и генерацией моста
+- **A node's conn may have no address.** `RemoteAddr()` and `LocalAddr()` of the conn
+  of a naive node (cronet-go) return nil. The consumer of the address in an lx handler
+  checks nil before `String()`; otherwise the whole process crashes (SPEC 099).
+- **The memory limit has two meanings.** For a process under an external restriction
+  (iOS NE, cgroup) the measure is RSS, as in upstream; for a core in someone else's process —
+  the runtime memory by an explicit flag. Automation by platform was rejected (SPEC 148).
+- **The two build sets differ on purpose.** The mobile library
+  and desktop have a different composition; an edit "for uniformity" breaks
+  external panels — this has happened already.
+- **Some complaints of "the core is silent" are client-side.** A stream that went silent once
+  turned out to be a missing reconnect on the application side with a fully
+  working core.
+- **Protocol regeneration drags in foreign edits** — only what belongs to the task
+  should go into the commit.
+- **A call does not return text or bytes directly.** The value is given
+  as an object with a getter, even when exactly one document is needed outside.
+  A direct return of text destroys the mobile process on every call —
+  not in a rare case but always; verified in the field and by the bridge generation
   ([038](../../TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md)).
-  Сборка и тесты этого не ловят: дефект возникает только в мобильной
-  библиотеке на устройстве.
+  The build and tests do not catch this: the defect appears only in the mobile
+  library on a device.

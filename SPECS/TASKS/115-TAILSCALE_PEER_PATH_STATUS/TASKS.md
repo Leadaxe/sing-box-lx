@@ -1,13 +1,15 @@
 # TASKS: 115 — TAILSCALE_PEER_PATH_STATUS
 
-- [x] 1. Контракт с лаунчером: поля, enum, унарный вызов, без тика — согласован и утверждён владельцем 2026-10-07
-- [x] 2. proto: `GetTailscaleStatus`, `TailscaleStatusRequest`, `TailscalePeer` 18–22, `TailscaleEndpointStatus.health`, enum `TailscalePeerPath`; регенерация
-- [x] 3. `adapter`: константы пути, `TailscaleStatusProvider`, поля в `lx:`-блоках
-- [x] 4. `protocol/tailscale`: общий сборщик, `TailscaleStatus()`, `fillTailscalePeerPath`, `Health`
-- [x] 5. daemon: обработчик + заглушка + маппинг enum; поля в конвертере потока
-- [x] 6. libbox: `GetTailscaleStatus`, поля `TailscalePeer`, `Health()`
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
+
+- [x] 1. Contract with the launcher: fields, enum, unary call, no tick — agreed and approved by the owner 2026-10-07
+- [x] 2. proto: `GetTailscaleStatus`, `TailscaleStatusRequest`, `TailscalePeer` 18–22, `TailscaleEndpointStatus.health`, the `TailscalePeerPath` enum; regeneration
+- [x] 3. `adapter`: path constants, `TailscaleStatusProvider`, fields in `lx:` blocks
+- [x] 4. `protocol/tailscale`: common collector, `TailscaleStatus()`, `fillTailscalePeerPath`, `Health`
+- [x] 5. daemon: handler + stub + enum mapping; fields in the stream converter
+- [x] 6. libbox: `GetTailscaleStatus`, `TailscalePeer` fields, `Health()`
 - [x] 7. CLI `sing-box api tailscale peers`
-- [x] 8. Тесты: `protocol/tailscale`, `daemon`, `experimental/libbox` с `-race` и `LX_TAGS`; `go build ./...` без тегов
-- [x] 9. SPEC, PLAN, TASKS, CONSUMERS, отчёт; FEATURE 006; Roadmap; `lxd-grpc-api(.ru).md`; changelog
-- [ ] 10. Живой прогон на tailnet через лаунчер после rc.2 → D
-- [ ] 11. Следующая спека: `Connection.tailscalePeerID` через `PeerForIP` (после ресинка daemonpb у лаунчера)
+- [x] 8. Tests: `protocol/tailscale`, `daemon`, `experimental/libbox` with `-race` and `LX_TAGS`; `go build ./...` without tags
+- [x] 9. SPEC, PLAN, TASKS, CONSUMERS, report; FEATURE 006; Roadmap; `lxd-grpc-api(.ru).md`; changelog
+- [ ] 10. Live run on a tailnet through the launcher after rc.2 → D
+- [ ] 11. Next spec: `Connection.tailscalePeerID` via `PeerForIP` (after the launcher resyncs daemonpb)

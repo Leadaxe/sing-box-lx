@@ -1,135 +1,137 @@
-# SPEC 033 — DNS-группа: тип `group`, TTL-модель, режимы
+# SPEC 033 — DNS group: the `group` type, the TTL model, modes
 
-**Фича:** [DNS_GROUP](../../FEATURES/013-DNS_GROUP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [DNS_GROUP](../../FEATURES/013-DNS_GROUP/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) |
-| Статус | C (complete) |
-| Ветка | `lx-1.14` |
-| Связанные | [[SPECS/TASKS/035-DNS_GROUP_OBSERVABILITY]] |
+| Type | F (feature) |
+| Status | C (complete) |
+| Branch | `lx-1.14` |
+| Related | [[SPECS/TASKS/035-DNS_GROUP_OBSERVABILITY]] |
 
-Задача — весь механизм выбора группы (v1 делила его на 033 failover +
-034 race; в v2 режимы — грани одного механизма, задача 034 слита сюда
-по §3.2; хронология и причины — [HISTORY.md](HISTORY.md)).
+The task is the whole group selection mechanism (v1 split it into 033 failover +
+034 race; in v2 the modes are facets of one mechanism, task 034 is merged here
+per §3.2; the chronology and reasons are in [HISTORY.md](HISTORY.md)).
 
-## 1. Контракт
+## 1. Contract
 
-Полный поведенческий контракт — [FEATURE.md](../../FEATURES/013-DNS_GROUP/FEATURE.md)
-(модель двух TTL-записей, три режима, единый поток, восстановление,
-границы). Здесь — размещение в коде и решения реализации.
+The full behavioural contract is [FEATURE.md](../../FEATURES/013-DNS_GROUP/FEATURE.md)
+(the two-TTL-record model, three modes, a single flow, recovery,
+boundaries). Here: the placement in code and the implementation decisions.
 
-## 2. Архитектура реализации
+## 2. Implementation architecture
 
-Пакет `dns/transport/group`, регистрация/зависимости/валидации состава —
-как в v1 (реестр, `Dependencies()` = участники, резолв в
-`Start(StartStateStart)`, отказ `fakeip`/`hosts` в `servers`; `hosts` подключается
-ключом `hosts` — [SPEC 143](../143-DNS_GROUP_HOSTS_OVERLAY/SPEC.md), циклы ловит менеджер).
+The package `dns/transport/group`, registration/dependencies/composition validations —
+as in v1 (the registry, `Dependencies()` = the participants, resolve in
+`Start(StartStateStart)`, `fakeip`/`hosts` refused in `servers`; `hosts` is attached
+by the `hosts` key — [SPEC 143](../143-DNS_GROUP_HOSTS_OVERLAY/SPEC.md), the manager catches cycles).
 
-### Модель данных
+### Data model
 
 ```go
-type memberRecord struct {           // на участника, под общим мьютексом
-    errors   []time.Time             // живые ошибки (лениво отсекаются по error_ttl)
-    wins     []time.Time             // живые победы (лениво по win_ttl); только fastest
-    lastRTT  time.Duration           // последняя успешная проба (для наблюдаемости)
+type memberRecord struct {           // per participant, under the shared mutex
+    errors   []time.Time             // live errors (lazily trimmed by error_ttl)
+    wins     []time.Time             // live wins (lazily by win_ttl); fastest only
+    lastRTT  time.Duration           // the last successful probe (for observability)
 }
 ```
 
-- Срезы отсекаются лениво при чтении; рост ограничен (кап на длину —
-  счёт выше капа не различим и не нужен).
-- «Успех стирает ошибки» / «ошибка стирает победы» — операции над этими
-  же срезами.
-- `Reset()` (смена сети) очищает записи, текущего и флаг выборов.
+- The slices are trimmed lazily on read; growth is bounded (a cap on the length —
+  a count above the cap is indistinguishable and not needed).
+- "Success erases errors" / "an error erases wins" are operations on these
+  same slices.
+- `Reset()` (a network change) clears the records, the current one and the elections flag.
 
-### Выбор цели
+### Target selection
 
-- Гейт до выбора: пустой `members` (⇔ `Start` ещё не вызван — конструктор
-  отвергает пустой список, `Start` падает на отсутствующем участнике) →
-  `Exchange` отвечает ошибкой «group[…]: not started», не паникой.
-  Запрос может легально прийти до `Start`: `box.preStart` стартует
-  endpoints (вместе с outbounds) раньше DNS-транспортов, и ранний дайл
-  (WG-bind через detour-цепь с доменным узлом) резолвится через группу.
-- Снапшот под мьютексом: чистые (0 живых ошибок), счёт побед, текущий.
-- `stable`: текущий чистый → он; иначе случайный чистый → становится
-  текущим (лог info).
-- `fastest`: среди чистых max живых побед; ничья → липкость, потом
-  случайность; побед нет ни у кого → выборы (см. веер); конкуренты
-  при `electionRunning` → случайный чистый.
-- `parallel`: цели нет — сразу веер по чистым.
-- Чистых нет: наименее грязный (min живых ошибок; ничья — самая давняя
-  последняя ошибка; полная ничья — случайно), одна попытка, **без веера**;
-  результат помечается в трассе как «режим выживания».
-- Инвариант выживания: наименее-грязный перебирает **все** `members`, а не
-  подмножество «чистых» — грязность ранжирует, но не исключает из пула,
-  поэтому кандидат при непустых `members` есть всегда (случайный выбор не
-  получит нулевой аргумент, даже когда все detour'ы ещё не подняты).
+- A gate before selection: an empty `members` (⇔ `Start` has not been called yet — the constructor
+  rejects an empty list, `Start` fails on a missing participant) →
+  `Exchange` answers with the error "group[…]: not started", not a panic.
+  A request can legally arrive before `Start`: `box.preStart` starts
+  the endpoints (together with outbounds) before the DNS transports, and an early dial
+  (a WG bind through a detour chain with a domain node) resolves through the group.
+- A snapshot under the mutex: the clean ones (0 live errors), the win count, the current one.
+- `stable`: the current one is clean → it; otherwise a random clean one → becomes
+  the current one (info log).
+- `fastest`: among the clean ones, the max of live wins; a tie → stickiness, then
+  randomness; nobody has wins → elections (see the fan); competitors
+  while `electionRunning` → a random clean one.
+- `parallel`: there is no target — straight to the fan over the clean ones.
+- No clean ones: the least dirty (min live errors; a tie — the oldest
+  last error; a full tie — random), one attempt, **no fan**;
+  the result is marked in the trace as "survival mode".
+- The survival invariant: the least dirty one iterates over **all** `members`, not a
+  subset of the "clean" ones — dirtiness ranks but does not exclude from the pool,
+  so there is always a candidate when `members` is non-empty (a random choice does not
+  get a zero argument even when all the detours are not up yet).
 
-### Бюджет и веер
+### Budget and fan
 
-- Бюджет запроса = `ctx.Deadline()` (клиент всегда ставит; фолбэк
-  `C.DNSTimeout`). Одиночная цель получает под-дедлайн = **половина
-  остатка**; вееру гарантирован остаток.
-- Веер: по чистым минус сбойнувшая цель, **под ctx запроса** (без
-  детача — «опоздавший» = после первого успеха, до дедлайна). Первый
-  успех → ответ + победа (кроме `parallel`); опоздавшие ответы
-  отбрасываются, но стирают ошибки своего сервера.
-- Guard: сбой участника веера при `ctx.Err() != nil` ошибкой **не
-  записывается** (травится только цель). Сбой самой цели пишется всегда —
-  её под-дедлайн соблюдался.
-- Выборы `fastest` — тот же веер (по всем чистым), под CAS-флагом
+- The request budget = `ctx.Deadline()` (the client always sets it; fallback
+  `C.DNSTimeout`). A single target gets a sub-deadline = **half of the
+  remainder**; the fan is guaranteed the remainder.
+- The fan: over the clean ones minus the failed target, **under the request ctx** (without
+  detaching — a "latecomer" = after the first success, before the deadline). The first
+  success → the answer + a win (except `parallel`); late answers are
+  discarded but erase their server's errors.
+- Guard: a failure of a fan member while `ctx.Err() != nil` is **not
+  recorded** as an error (only the target is penalised). A failure of the target itself is always recorded —
+  its sub-deadline was respected.
+- `fastest` elections — the same fan (over all the clean ones), under the CAS flag
   `electionRunning`.
 
-### Конфиг
+### Config
 
 `option.GroupDNSServerOptions{Servers, Mode, ErrorTTL, WinTTL}` —
-поля `interval`/`down_time` **удаляются** (старый конфиг падает на
-unknown field: потребителей нет, совместимость не поддерживается);
-`mode: failover|race` → ошибка «unknown mode». Валидации v1 (непустой
-`servers`, дубликаты, самовключение) остаются.
+the fields `interval`/`down_time` are **removed** (an old config fails on an
+unknown field: there are no consumers, compatibility is not maintained);
+`mode: failover|race` → the error "unknown mode". The v1 validations (non-empty
+`servers`, duplicates, self-inclusion) stay.
 
-Поле `servers` несёт тег `reference:"dns_server"` — апстрим ввёл генерацию
-JSON-схемы (`Add JSON schema support`, мерж 2026-07-30) и по этому тегу
-связывает поле со списком тегов DNS-серверов. Прецедент — `dns.final` в том же
-файле. Без тега схема отдавала бы `servers` простым списком строк: на рантайм
-это не влияет, но подсказки в редакторах конфига теряются.
+The `servers` field carries the tag `reference:"dns_server"` — upstream introduced JSON-schema
+generation (`Add JSON schema support`, merged 2026-07-30) and by this tag
+links the field to the list of DNS server tags. The precedent is `dns.final` in the same
+file. Without the tag the schema would give `servers` as a plain list of strings: this does not
+affect the runtime, but hints in config editors are lost.
 
-## 3. Зона касания upstream
+## 3. Upstream touch zone
 
-Не меняется против v1: `constant/dns.go`, `option/dns.go`,
-`include/registry.go` — те же три маркированных шва (в option меняется
-состав полей структуры внутри существующего блока).
+Unchanged against v1: `constant/dns.go`, `option/dns.go`,
+`include/registry.go` — the same three marked seams (in option the
+set of struct fields changes inside the existing block).
 
-## 4. Критерии приёмки
+## 4. Acceptance criteria
 
-- Юниты (фейки, `-race`):
-  - stable: липкость на здоровой сети (текущий не меняется); сбой
-    текущего → случайные перевыборы среди чистых; выздоровевший
-    экс-текущий трафика не возвращает;
-  - fastest: холодный старт = выборы-веер; повтор до истечения `win_ttl`
-    идёт победителю; истечение → новые выборы; ошибка победителя стирает
-    его победы (флап-бэка нет); ничья побед → липкость;
-    single-flight: конкурентный бёрст → ровно один веер;
-  - parallel: каждый запрос веером по чистым, побед нет; чистых нет →
-    одна попытка;
-  - единый поток: сбой цели → веер по чистым без цели; первый успех =
-    ответ; все сбойнули → ошибка; чистых после сбоя нет → ошибка без
-    веера;
-  - бюджет: цель-blackhole получает ≤ половины остатка, веер успевает
-    ответить в оставшемся; guard — при исчерпанном бюджете участники
-    веера не получают ошибок;
-  - записи: успех стирает ошибки, ошибка стирает победы, TTL истекают,
-    Reset — амнистия;
-  - выживание: все грязные → наименее грязный, одна попытка; успех
-    в выживании очищает сервер и возвращает штатный путь;
-  - NXDOMAIN/пустой — валидный ответ и победа в веере;
-  - вложенная группа — один участник/один исход для внешней.
-- Живой `box.New`: конфиг v2 принимается; `mode: failover` и
-  `down_time` отвергаются; трасса гонки (см. 035) на медленном участнике.
-- DoD: build ± теги, vet, gofmt, `sing-box check` со всеми тремя
-  режимами.
+- Units (fakes, `-race`):
+  - stable: stickiness on a healthy network (the current one does not change); a failure of
+    the current one → random re-elections among the clean ones; a recovered
+    ex-current does not get the traffic back;
+  - fastest: a cold start = an elections fan; a repeat before `win_ttl` expires
+    goes to the winner; expiry → new elections; an error of the winner erases
+    its wins (no flap-back); a tie of wins → stickiness;
+    single-flight: a concurrent burst → exactly one fan;
+  - parallel: every request through a fan over the clean ones, no wins; no clean
+    ones → one attempt;
+  - the single flow: a target failure → a fan over the clean ones without the target; the first success =
+    the answer; all failed → an error; no clean ones after the failure → an error without
+    a fan;
+  - budget: a blackhole target gets ≤ half of the remainder, the fan manages to
+    answer in what is left; guard — with an exhausted budget the fan members
+    get no errors;
+  - records: success erases errors, an error erases wins, TTLs expire,
+    Reset is an amnesty;
+  - survival: all dirty → the least dirty one, one attempt; a success
+    in survival clears the server and returns the normal path;
+  - NXDOMAIN/empty is a valid answer and a win in the fan;
+  - a nested group — one participant/one outcome for the outer one.
+- A live `box.New`: a v2 config is accepted; `mode: failover` and
+  `down_time` are rejected; the race trace (see 035) on a slow participant.
+- DoD: build ± tags, vet, gofmt, `sing-box check` with all three
+  modes.
 
-## 5. Вне скоупа
+## 5. Out of scope
 
-Hedged-веер по порогу; режим per-query-ротации; приоритет порядком
-списка; фильтрация «быстрых лжецов».
+A hedged fan by threshold; a per-query rotation mode; priority by list
+order; filtering of "fast liars".

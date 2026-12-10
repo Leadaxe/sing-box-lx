@@ -1,55 +1,59 @@
 # SPEC: 128 — LXD_COMMANDS
 
-**Фича:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — заранее объявленные админом команды, которые клиент запускает по имени |
-| Статус | D (done) — 2026-10-12: код и тесты ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); дизайн утверждён 2026-10-11, раунд вопросов закрыт 2026-10-12 (гейт однородный, исход рядом с логом); живая проверка на роутере — вместе со 127/129 до тега; 2026-10-13: живой `update` lx.17 → lx.18 на RouteRich откатился — потомок наследовал fd TUN, добавлен `FD_CLOEXEC` перед порождением (§2.3), живая проверка — на следующем update после ручного перехода; закрыта владельцем 2026-11-14 |
-| Ветка | `lx` |
-| Build-tag | `with_lxd` (lx-файлы `lxd/commands*.go`, `lxd/admin.go`, `lxd/daemonconfig.go`) |
-| Источник | Лаунчер, SPEC 161 (окно Service): обслуживание машины — обновить ядро, перезапустить — требует SSH; хочется кнопки. Обсуждение с владельцем 2026-10-11 |
-| Связано | [127](../127-LXD_INFO_PLATFORM/SPEC.md) (`platform`, `init_system`, `service` — окружение команд), [129](../129-LXD_UPDATE/SPEC.md) (`sing-box lxd update` — штатная команда `update`), [057](../057-LXD_MTLS_SERVICE/SPEC.md) (гейт операторских маршрутов), [066](../066-LXD_CLIENT_IDENTITY/SPEC.md) (имена клиентов для аудита), [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) (граница «клиент не исполняет код») |
+| Type | F (feature) — commands declared in advance by the admin, which a client runs by name |
+| Status | D (done) — 2026-10-12: code and tests ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); design approved 2026-10-11, question round closed 2026-10-12 (uniform gate, outcome next to the log); live check on the router — together with 127/129 before the tag; 2026-10-13: a live `update` lx.17 → lx.18 on RouteRich rolled back — the child inherited the TUN fd, `FD_CLOEXEC` added before spawning (§2.3), live check — on the next update after a manual transition; closed by the owner 2026-11-14 |
+| Branch | `lx` |
+| Build tag | `with_lxd` (lx files `lxd/commands*.go`, `lxd/admin.go`, `lxd/daemonconfig.go`) |
+| Source | The launcher, SPEC 161 (Service window): maintaining the machine — updating the core, restarting — requires SSH; a button is wanted. Discussion with the owner 2026-10-11 |
+| Related | [127](../127-LXD_INFO_PLATFORM/SPEC.md) (`platform`, `init_system`, `service` — the commands' environment), [129](../129-LXD_UPDATE/SPEC.md) (`sing-box lxd update` — the standard `update` command), [057](../057-LXD_MTLS_SERVICE/SPEC.md) (the operator-route gate), [066](../066-LXD_CLIENT_IDENTITY/SPEC.md) (client names for the audit), [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) (the "client does not execute code" boundary) |
 
-Админ при установке перечисляет в `daemon.json` именованные команды — `"commands":
-{"update": "/usr/bin/sing-box lxd update"}`. Клиент (лаунчер) видит список с текстом команд
-и их последним результатом и запускает команду **по имени** — ничего своего он передать не
-может. Команда выполняется под пользователем демона (root) отдельным detached-процессом,
-вывод и код выхода сохраняются в state-dir и переживают рестарт демона. Нет ключа — нет
-ручки. Модель — `sudoers` с `Cmnd_Alias … NOPASSWD`: тот, у кого есть root на хосте,
-перечисляет, что именно разрешено сетевому клиенту.
+At install time the admin lists named commands in `daemon.json` — `"commands":
+{"update": "/usr/bin/sing-box lxd update"}`. The client (the launcher) sees the list with the
+command text and its last result, and runs a command **by name** — it cannot pass anything of
+its own. The command runs as the daemon's user (root) in a separate detached process; the
+output and exit code are saved in the state dir and survive a daemon restart. No key — no
+knob. The model is `sudoers` with `Cmnd_Alias … NOPASSWD`: whoever has root on the host lists
+exactly what a network client is allowed to do.
 
-## 1. Проблема
+## 1. Problem
 
-Демон под root управляет сетевой конфигурацией, читает логи и ресурсы, но не исполняет код —
-это граница SPEC 100: служба запускается только из root-owned копии, чтобы никто, кто может
-подменить файл или держит клиентский сертификат, не получил root. Из-за этого всё, что
-исполняет код на машине — обновить ядро, перезапустить службу, — лаунчер делает по SSH
-ключами оператора, и окно Service на половину состоит из подсказок «сделайте руками».
+The daemon runs as root, manages the network configuration, reads logs and resources, but does
+not execute code — this is the SPEC 100 boundary: the service starts only from a root-owned
+copy, so that nobody who can replace the file or holds a client certificate gets root. Because
+of this, everything that executes code on the machine — updating the core, restarting the
+service — the launcher does over SSH with the operator's keys, and the Service window is half
+made of "do it by hand" hints.
 
-Отвергнуто:
+Rejected:
 
-- **«Загрузи бинарь/скрипт и выполни»** — ломает границу 100: украденный клиентский
-  сертификат или скомпрометированный лаунчер = root-шелл на роутере.
-- **То же за флагом `daemon.json`** (`allow_exec`) — opt-in не меняет сути: пока включён,
-  mTLS-канал равен root, а выключить его можно только тем SSH, который он должен был заменить.
-- **Аргументы от клиента к команде** (версия, URL) — инъекция; с первым же аргументом
-  модель «админ перечислил, что можно» рушится. Вариативность живёт в тексте команды: две
-  команды `update` и `update-rc` вместо одной с параметром.
-- **Подписанное самообновление как единственный путь** — не отвергнуто, но это другая
-  задача ([129](../129-LXD_UPDATE/SPEC.md)); обобщённая ручка нужна и для перезапуска,
-  `reboot`, `logread` и прочего, что админ сочтёт нужным.
-- **Отдельный, более строгий гейт для `commands`** (только сертификат при `tls:true`, только
-  loopback при `tls:false`) — решение владельца 2026-10-12: барьер однороден, без исключений
-  по маршрутам. Если настроен mTLS — он везде, если Bearer — везде; `apply` под root делает не
-  меньше.
-- **Исход команд во flash** (`<state_dir>` на OpenWrt — overlay): каждый запуск писал бы лог во
-  flash. Файлы — рядом с логом демона (на роутере tmpfs); «последний исход с момента загрузки»
-  для кнопки достаточно.
+- **"Upload a binary/script and run it"** — breaks the 100 boundary: a stolen client
+  certificate or a compromised launcher = a root shell on the router.
+- **The same behind a `daemon.json` flag** (`allow_exec`) — an opt-in does not change the
+  point: while it is on, the mTLS channel equals root, and it can be turned off only by the
+  very SSH it was meant to replace.
+- **Arguments from the client to the command** (version, URL) — injection; with the first
+  argument the "admin listed what is allowed" model collapses. Variability lives in the command
+  text: two commands `update` and `update-rc` instead of one with a parameter.
+- **Signed self-update as the only path** — not rejected, but it is a different task
+  ([129](../129-LXD_UPDATE/SPEC.md)); a general knob is also needed for restart, `reboot`,
+  `logread` and anything else the admin finds necessary.
+- **A separate, stricter gate for `commands`** (certificate only with `tls:true`, loopback only
+  with `tls:false`) — the owner's decision 2026-10-12: the barrier is uniform, with no
+  per-route exceptions. If mTLS is configured, it is everywhere; if Bearer, everywhere;
+  `apply` under root does no less.
+- **Command outcome in flash** (`<state_dir>` on OpenWrt is the overlay): every run would write
+  a log to flash. The files live next to the daemon log (tmpfs on the router); "the last
+  outcome since boot" is enough for a button.
 
-## 2. Поведение
+## 2. Behavior
 
-### 2.1 Ключ `daemon.json`
+### 2.1 The `daemon.json` key
 
 ```jsonc
 "commands": {
@@ -59,125 +63,134 @@
 }
 ```
 
-| Правило | Значение |
+| Rule | Value |
 |---|---|
-| Имя | `^[a-z0-9][a-z0-9_-]{0,31}$` — безопасно в URL и имени файла; иначе демон не стартует с ошибкой, называющей имя |
-| Текст | непустая строка; исполняется `/bin/sh -c "<текст>"` как есть, без подстановок |
-| Отсутствие ключа / пустой объект | маршрутов `/admin/commands*` нет вовсе (как `/admin/resources` без стора) |
-| Старый демон | верхний уровень `daemon.json` читается `json.Unmarshal` без `DisallowUnknownFields` — демон до 128 ключ молча игнорирует и стартует; клиент видит отсутствие ручки по `404` |
-| Платформы | unix (linux, darwin) одним кодом; Windows — ключ принимается с предупреждением в лог, маршрутов нет (`/bin/sh`, `setsid` — unix). Первая цель и живая проверка — Linux/OpenWrt |
+| Name | `^[a-z0-9][a-z0-9_-]{0,31}$` — safe in a URL and a file name; otherwise the daemon does not start, with an error naming the name |
+| Text | a non-empty string; executed as `/bin/sh -c "<text>"` as is, without substitutions |
+| Key missing / empty object | no `/admin/commands*` routes at all (like `/admin/resources` without a store) |
+| Old daemon | the top level of `daemon.json` is read by `json.Unmarshal` without `DisallowUnknownFields` — a pre-128 daemon silently ignores the key and starts; the client sees the missing knob as `404` |
+| Platforms | unix (linux, darwin) with one code; Windows — the key is accepted with a warning in the log, no routes (`/bin/sh`, `setsid` are unix). The first target and live check — Linux/OpenWrt |
 
-Смена набора команд = правка файла + рестарт службы, как у всех ключей.
+Changing the set of commands = editing the file + restarting the service, like every key.
 
-### 2.2 REST (операторские маршруты, гейт ровно как у `/admin/apply` — решение владельца, см. §1)
+### 2.2 REST (operator routes, the gate exactly as for `/admin/apply` — the owner's decision, see §1)
 
-| Маршрут | Ответ |
+| Route | Response |
 |---|---|
-| `GET /admin/commands` | `{"commands": [<command>, …]}` — по именам, отсортированы |
-| `POST /admin/commands/{name}` | `202` + `<command>` в состоянии `running`; `404` — имени нет в конфиге; `409` + `<command>` — уже выполняется; `400 "commands take no input"` — непустое тело: контракт «клиент ничего не передаёт» проверяется кодом, не документацией |
-| `GET /admin/commands/{name}` | `<command>` с хвостом лога; `404` — имени нет |
+| `GET /admin/commands` | `{"commands": [<command>, …]}` — by name, sorted |
+| `POST /admin/commands/{name}` | `202` + `<command>` in state `running`; `404` — the name is not in the config; `409` + `<command>` — already running; `400 "commands take no input"` — a non-empty body: the "client passes nothing" contract is checked by code, not by documentation |
+| `GET /admin/commands/{name}` | `<command>` with the log tail; `404` — the name is not there |
 
 `<command>`:
 
 ```jsonc
 {
   "name": "update",
-  "command": "/usr/bin/sing-box lxd update",   // текст — клиент показывает его до клика
+  "command": "/usr/bin/sing-box lxd update",   // the text — the client shows it before the click
   "state": "idle" | "running" | "done" | "lost",
-  "started_at": "2026-10-11T18:02:11Z",         // "" если не запускалась
-  "finished_at": "2026-10-11T18:02:40Z",        // "" пока running / lost
-  "exit_code": 0,                                // null пока нет
-  "client": "launcher",                          // имя клиента по сертификату; "operator" при Bearer
-  "log": "update: installed 1.14.3-lx.15 …"      // хвост ≤ 64 КиБ; только в GET по имени
+  "started_at": "2026-10-11T18:02:11Z",         // "" if it never ran
+  "finished_at": "2026-10-11T18:02:40Z",        // "" while running / lost
+  "exit_code": 0,                                // null until there is one
+  "client": "launcher",                          // the client name from the certificate; "operator" with Bearer
+  "log": "update: installed 1.14.3-lx.15 …"      // tail ≤ 64 KiB; only in GET by name
 }
 ```
 
-Текст команды отдаётся клиенту намеренно: клиент — аутентифицированный оператор, и
-лаунчер показывает, что именно выполнится и чем кончилось в прошлый раз.
+The command text is given to the client on purpose: the client is an authenticated operator,
+and the launcher shows exactly what will run and how it ended last time.
 
-### 2.3 Исполнение
+### 2.3 Execution
 
-- **Detached.** Демон порождает `/bin/sh -c 'exec >"$LXD_CMD_LOG" 2>&1; /bin/sh -c "$LXD_CMD";
-  echo $? >"$LXD_CMD_EXIT"'` с `Setsid`, stdin `/dev/null`, cwd `/`. Процесс в своей сессии:
-  рестарт службы (а `update` именно это и делает) убивает демон, но не команду. Код выхода
-  пишет обёртка, а не демон, — поэтому результат есть и когда демона уже нет.
-- **Дескрипторы не наследуются.** Перед порождением демон проходит по своим открытым fd
-  (`/proc/self/fd`; без `/proc` — перебор до soft-лимита, не выше 65536) и ставит `FD_CLOEXEC`
-  всем выше stderr, у кого его нет (`markInheritableCloseOnExec`, `commands_unix.go`; тот же
-  вызов перед `check` в `apply.go`). Go открывает всё с `CLOEXEC`, sing-tun — нет: fd
-  `/dev/net/tun` и netlink-сокет монитора без флага, и потомок получал копию TUN. Ядро держит
-  интерфейс, пока открыта последняя копия: detached `lxd update` держал `lxd-tun0` через
-  рестарт службы, новое ядро получало `EBUSY` дольше своего ретрая (129 §2.6), уходило в
-  `fatal` и откатывалось (RouteRich, lx.17 → lx.18, 2026-10-13). Флаг меняет поведение только
-  на `exec` в потомке, в самом демоне ничего не закрывается. Правка в lxd, а не в форке
-  sing-tun: до fd добирается только `commands`, апстрим долгоживущих потомков не порождает.
-  Переход с lx.17/lx.18 (демон без фикса) на версию с ним через `commands` невозможен —
-  один раз `stop` ядра → `update` → `start` из лаунчера, либо `lxd update` по SSH.
-- **Файлы** в `<dirname(log_file)>/commands/` — рядом с логом демона (на роутере `/tmp`, tmpfs:
-  без износа flash); при запуске без `log_file` (терминал) — `<state_dir>/commands/`. Новых
-  маршрутов под них нет: лог отдаётся только внутри `<command>` в `GET` по имени.
-  `<name>.json` (демон пишет **до** запуска: `started_at`, `pid`, `client`), `<name>.log` (вывод),
-  `<name>.exit` (код выхода; `finished_at` = его mtime).
-  Состояние выводится из файлов, не из памяти: `.json` без `.exit` и живой `pid` → `running`;
-  `.json` без `.exit` и мёртвый `pid` → `lost` (демон или команду убили до завершения);
-  `.exit` есть → `done`. Новый `POST` перезаписывает все три.
-- **Окружение** — окружение демона плюс: `LXD_PLATFORM`, `LXD_VERSION`, `LXD_INIT_SYSTEM`
-  (из 127), `LXD_STATE_DIR`, `LXD_BIN` (путь работающего бинаря с раскрытыми симлинками),
-  `LXD_CLIENT` (кто запустил — то же имя, что в аудите; `operator` при Bearer);
-  `PATH`, если пуст, — `/usr/sbin:/usr/bin:/sbin:/bin` (под procd окружение минимальное).
-  Значения — от демона, не из запроса; команда получает факты о хосте, не вход клиента.
-- **Один экземпляр на имя**; разные имена параллельно. Таймаут — ответственность админа
-  (`timeout 600 …`); демон команд не убивает, в том числе при своём Close (они detached).
-- **Лог** пишется командой напрямую в файл, без буферов демона; `GET` отдаёт хвост 64 КиБ.
-  Каталог `commands/` чистится от файлов имён, которых больше нет в конфиге, при старте.
-- **Релиз** — вместе со 127 и 129 одним тегом (решение владельца): лаунчеру для окна Service
-  без SSH нужны все три.
+- **Detached.** The daemon spawns `/bin/sh -c 'exec >"$LXD_CMD_LOG" 2>&1; /bin/sh -c "$LXD_CMD";
+  echo $? >"$LXD_CMD_EXIT"'` with `Setsid`, stdin `/dev/null`, cwd `/`. The process is in its
+  own session: a service restart (and `update` does exactly that) kills the daemon but not the
+  command. The exit code is written by the wrapper, not by the daemon — so the result exists
+  even when the daemon is gone.
+- **Descriptors are not inherited.** Before spawning, the daemon walks its open fds
+  (`/proc/self/fd`; without `/proc` — iterating up to the soft limit, no higher than 65536) and
+  sets `FD_CLOEXEC` on every one above stderr that lacks it (`markInheritableCloseOnExec`,
+  `commands_unix.go`; the same call before `check` in `apply.go`). Go opens everything with
+  `CLOEXEC`, sing-tun does not: the `/dev/net/tun` fd and the monitor's netlink socket have no
+  flag, and the child got a copy of the TUN. The kernel keeps the interface while the last copy
+  is open: a detached `lxd update` held `lxd-tun0` through the service restart, the new core got
+  `EBUSY` for longer than its retry (129 §2.6), went to `fatal` and rolled back (RouteRich,
+  lx.17 → lx.18, 2026-10-13). The flag changes behavior only on `exec` in the child; nothing is
+  closed in the daemon itself. The fix is in lxd, not in the sing-tun fork: only `commands`
+  reaches the fds, upstream does not spawn long-lived children. A transition from lx.17/lx.18
+  (a daemon without the fix) to a version with it through `commands` is impossible — one time
+  `stop` the core → `update` → `start` from the launcher, or `lxd update` over SSH.
+- **Files** in `<dirname(log_file)>/commands/` — next to the daemon log (`/tmp` on the router,
+  tmpfs: no flash wear); when started without `log_file` (a terminal) — `<state_dir>/commands/`.
+  There are no new routes for them: the log is given only inside `<command>` in `GET` by name.
+  `<name>.json` (the daemon writes it **before** the start: `started_at`, `pid`, `client`),
+  `<name>.log` (the output), `<name>.exit` (the exit code; `finished_at` = its mtime).
+  The state is derived from the files, not from memory: `.json` without `.exit` and a live
+  `pid` → `running`; `.json` without `.exit` and a dead `pid` → `lost` (the daemon or the
+  command was killed before finishing); `.exit` exists → `done`. A new `POST` overwrites all three.
+- **Environment** — the daemon's environment plus: `LXD_PLATFORM`, `LXD_VERSION`,
+  `LXD_INIT_SYSTEM` (from 127), `LXD_STATE_DIR`, `LXD_BIN` (the path of the running binary with
+  symlinks resolved), `LXD_CLIENT` (who started it — the same name as in the audit; `operator`
+  with Bearer); `PATH`, if empty, is `/usr/sbin:/usr/bin:/sbin:/bin` (under procd the
+  environment is minimal). The values come from the daemon, not from the request; the command
+  gets facts about the host, not the client's input.
+- **One instance per name**; different names in parallel. The timeout is the admin's
+  responsibility (`timeout 600 …`); the daemon does not kill commands, including on its own
+  Close (they are detached).
+- **The log** is written by the command directly to the file, without daemon buffers; `GET`
+  gives a 64 KiB tail. The `commands/` directory is cleaned of files whose names are no longer
+  in the config, at start.
+- **Release** — together with 127 and 129 under one tag (the owner's decision): the launcher
+  needs all three for the Service window without SSH.
 
-### 2.4 Аудит
+### 2.4 Audit
 
-Каждый `POST` — строка Info в лог демона: `lxd: command update started by launcher (pid 4242)`;
-завершение демон не отслеживает (его может не быть), но `GET` после рестарта показывает исход.
+Each `POST` is an Info line in the daemon log: `lxd: command update started by launcher (pid 4242)`;
+the daemon does not track completion (it may not exist by then), but `GET` after a restart
+shows the outcome.
 
-### 2.5 Документация и changelog
+### 2.5 Documentation and changelog
 
-- `docs-lx/lxd-daemon.md` и `.ru.md`: ключ `commands` в таблице §3 с правилами 2.1 и
-  предупреждением «каждая команда — root; без проверки источника `wget http://…` = root для
-  MITM» и указанием на штатную `lxd update`; три маршрута в §10; абзац в §8 (OpenWrt) про
-  `commands.update`, которую пишет инсталлятор.
-- `scripts-lx/openwrt/lxd-openwrt-setup.sh` (и `-ru`): пишет `"commands": {"update":
-  "/usr/bin/sing-box lxd update"}` — после 129.
-- `docs-lx/lx-changelog.md`: пункт со ссылкой на SPEC; `SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md`:
-  строка про 128 и абзац в разделе безопасности (граница 100 сохраняется: клиент выбирает
-  из перечисленного админом).
+- `docs-lx/lxd-daemon.md` and `.ru.md`: the `commands` key in the §3 table with the rules of
+  2.1 and the warning "every command is root; `wget http://…` without checking the source =
+  root for a MITM" and a pointer to the standard `lxd update`; three routes in §10; a paragraph
+  in §8 (OpenWrt) about `commands.update`, which the installer writes.
+- `scripts-lx/openwrt/lxd-openwrt-setup.sh` (and `-ru`): writes `"commands": {"update":
+  "/usr/bin/sing-box lxd update"}` — after 129.
+- `docs-lx/lx-changelog.md`: an item with a link to the SPEC; `SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md`:
+  a line about 128 and a paragraph in the security section (the 100 boundary holds: the client
+  chooses from what the admin listed).
 
-### 2.6 Чего не делать
+### 2.6 What not to do
 
-- Никаких параметров, тела запроса, подстановок `{…}` в текст команды.
-- Не убивать команды (`DELETE`) — detached-процесс с правами root останавливает админ.
-- Не хранить историю запусков — только последний исход.
-- Апстримных файлов не трогать.
+- No parameters, request body, or `{…}` substitutions in the command text.
+- Do not kill commands (`DELETE`) — the admin stops a root detached process.
+- Do not keep a run history — only the last outcome.
+- Do not touch upstream files.
 
-## 3. Критерии приёмки
+## 3. Acceptance criteria
 
-- Табличный тест валидации имён и текста (`daemonconfig_test.go`): допустимые имена, `A`,
-  `-x`, 33 символа, пустой текст — демон не стартует с ошибкой, называющей имя.
-- Тест исполнения на фейковой команде (`sh -c 'echo hi; exit 3'`): `POST` → `202 running`,
-  `.json` до запуска; затем `GET` → `done`, `exit_code: 3`, `log` = `hi\n`; второй `POST` во
-  время `sleep` → `409`; после «перезапуска» контроллера над тем же state-dir состояние
-  читается из файлов; `.json` без `.exit` с мёртвым pid → `lost`.
-- Тест: команда переживает `Close()` контроллера (detached), `.exit` появляется после.
-- Тест маршрутов: без ключа — `404` на все три; имя не из конфига — `404`; непустое тело —
-  `400`; `client` = имя по сертификату; гейт — тот же тест-набор, что у `/admin/apply`.
-- Окружение: тест проверяет `LXD_PLATFORM`, `LXD_STATE_DIR`, `LXD_BIN`, `LXD_CLIENT` и дефолтный
-  `PATH` через `env`-команду; каталог исхода — рядом с `log_file`, без него — в state-dir.
-- Существующие тесты 057/066/103 зелёные; `go vet` по lx-файлам чистый на darwin/linux/windows.
-- Ручная проверка владельцем после тега: на роутере `"commands": {"echo": "echo $LXD_PLATFORM"}`
-  → `POST` → `GET` показывает `linux-arm64`, `exit_code: 0`.
+- A table test of name and text validation (`daemonconfig_test.go`): valid names, `A`, `-x`,
+  33 characters, empty text — the daemon does not start, with an error naming the name.
+- An execution test on a fake command (`sh -c 'echo hi; exit 3'`): `POST` → `202 running`,
+  `.json` before the start; then `GET` → `done`, `exit_code: 3`, `log` = `hi\n`; a second `POST`
+  during `sleep` → `409`; after a "restart" of the controller over the same state dir the state
+  is read from the files; `.json` without `.exit` with a dead pid → `lost`.
+- A test: the command survives the controller's `Close()` (detached), `.exit` appears after.
+- A routes test: without the key — `404` on all three; a name not from the config — `404`; a
+  non-empty body — `400`; `client` = the name from the certificate; the gate — the same test
+  suite as for `/admin/apply`.
+- Environment: a test checks `LXD_PLATFORM`, `LXD_STATE_DIR`, `LXD_BIN`, `LXD_CLIENT` and the
+  default `PATH` through an `env` command; the outcome directory is next to `log_file`, without
+  it — in the state dir.
+- The existing 057/066/103 tests are green; `go vet` over the lx files is clean on darwin/linux/windows.
+- Manual check by the owner after the tag: on the router `"commands": {"echo": "echo $LXD_PLATFORM"}`
+  → `POST` → `GET` shows `linux-arm64`, `exit_code: 0`.
 
-## 4. Потребитель (для справки, в объём ядра не входит)
+## 4. Consumer (for reference, not in the core's scope)
 
-Лаунчер, окно Service: `GET /admin/commands` → список кнопок с текстом команды и прошлым
-исходом; `404` → раздел скрыт с подсказкой «добавьте `commands` в daemon.json»; нет `update`
-в списке — кнопка Update неактивна с той же подсказкой. После `POST` — опрос `GET` раз в
-секунду; обрыв соединения при `update` — ожидаем, переподключение и сверка `version` в
-`/admin/info`. Коллекция рецептов (готовые `commands` под procd/systemd) — на стороне лаунчера.
+The launcher, Service window: `GET /admin/commands` → a list of buttons with the command text
+and the previous outcome; `404` → the section is hidden with the hint "add `commands` to
+daemon.json"; no `update` in the list — the Update button is inactive with the same hint. After
+`POST` — poll `GET` once a second; a dropped connection during `update` is expected, reconnect
+and check `version` in `/admin/info`. The collection of recipes (ready-made `commands` for
+procd/systemd) is on the launcher's side.

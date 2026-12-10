@@ -1,41 +1,43 @@
 # PLAN: 001 — FORK_BOOTSTRAP
 
-## 1. Канонический набор build-тегов lx
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-Единый источник истины (использовать в Makefile, CI, DoD):
+## 1. The canonical set of lx build tags
+
+The single source of truth (use it in the Makefile, CI, DoD):
 
 ```
 with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_xhttp,with_awg
 ```
 
-Хранить в `Makefile` (переменная `LX_TAGS`) и продублировать в `SPECS/CONSTITUTION.md` при изменениях.
+Keep it in the `Makefile` (variable `LX_TAGS`) and duplicate it in `SPECS/CONSTITUTION.md` when it changes.
 
-> **Обновлено в §004:** набор расширен до полного upstream feature-set (`release/DEFAULT_BUILD_TAGS`) + `with_purego` + наши две фичи, с обязательным `-checklinkname=0` в `LX_LDFLAGS`. Актуальный источник истины — `Makefile.lx` (`make -f Makefile.lx lx-print-tags`) и `SPECS/TASKS/004`.
+> **Updated in §004:** the set was extended to the full upstream feature set (`release/DEFAULT_BUILD_TAGS`) + `with_purego` + our two features, with a mandatory `-checklinkname=0` in `LX_LDFLAGS`. The current source of truth is `Makefile.lx` (`make -f Makefile.lx lx-print-tags`) and `SPECS/TASKS/004`.
 
-## 2. Изменяемые / новые файлы
+## 2. Changed / new files
 
-| Файл | Тип | Изменения |
+| File | Type | Changes |
 |------|-----|-----------|
-| `Makefile` | new (или дополнение) | Цель `lx-build`: `go build -tags "$(LX_TAGS)" -ldflags "$(LX_LDFLAGS)" -o sing-box ./cmd/sing-box`; переменные `LX_TAGS`, `VERSION=…-lx.$(LX_BUILD)` |
-| `.github/workflows/lx-ci.yml` | new | Скелет: checkout → setup-go → `make lx-build` → `go vet` → `./sing-box check -c lx-test/config/xhttp_smoke.json` (заглушка появится в 002) |
-| `lx-test/config/*.json` | new | Sample-конфиги для `sing-box check` (минимальный валидный, без фич — для 001) |
-| `SPECS/TASKS/001-.../IMPLEMENTATION_REPORT.md` | new | Отчёт |
+| `Makefile` | new (or addition) | Target `lx-build`: `go build -tags "$(LX_TAGS)" -ldflags "$(LX_LDFLAGS)" -o sing-box ./cmd/sing-box`; variables `LX_TAGS`, `VERSION=…-lx.$(LX_BUILD)` |
+| `.github/workflows/lx-ci.yml` | new | Skeleton: checkout → setup-go → `make lx-build` → `go vet` → `./sing-box check -c lx-test/config/xhttp_smoke.json` (the stub appears in 002) |
+| `lx-test/config/*.json` | new | Sample configs for `sing-box check` (a minimal valid one, without features — for 001) |
+| `SPECS/TASKS/001-.../IMPLEMENTATION_REPORT.md` | new | The report |
 
-> Версия: upstream хранит строку версии в `constant/version.go` (или собирается через ldflags в `cmd/sing-box`). Проверить фактический механизм и **задавать `-lx` суффикс через `-ldflags -X`**, не правя `constant/version.go` напрямую (иначе лишний `// lx:` дифф на каждый ребейз). Если upstream не поддерживает ldflags-override — тогда минимальная `// lx:` правка в `constant/version.go`.
+> Version: upstream keeps the version string in `constant/version.go` (or it is set via ldflags in `cmd/sing-box`). Check the actual mechanism and **set the `-lx` suffix via `-ldflags -X`**, without editing `constant/version.go` directly (otherwise there is an extra `// lx:` diff on every rebase). If upstream does not support an ldflags override, make a minimal `// lx:` edit in `constant/version.go`.
 
-## 3. Зона касания upstream
+## 3. Upstream touch zone
 
-- В идеале **ноль** правок upstream-файлов (всё через новые файлы + ldflags).
-- Допустимый минимум: одна `// lx:` строка в `constant/version.go`, если ldflags-override невозможен.
+- Ideally **zero** edits to upstream files (everything via new files + ldflags).
+- Acceptable minimum: one `// lx:` line in `constant/version.go`, if an ldflags override is impossible.
 
-## 4. Порядок работ
+## 4. Order of work
 
-1. Проверить механизм версии upstream (`constant/version.go`, `cmd/sing-box`).
-2. `Makefile` с `LX_TAGS`/`LX_LDFLAGS`/`lx-build`.
-3. Sample-конфиг + CI-скелет.
-4. Прогнать DoD, заполнить отчёт.
+1. Check the upstream version mechanism (`constant/version.go`, `cmd/sing-box`).
+2. `Makefile` with `LX_TAGS`/`LX_LDFLAGS`/`lx-build`.
+3. Sample config + CI skeleton.
+4. Run the DoD, fill in the report.
 
-## 5. Риски
+## 5. Risks
 
-- Версионный механизм upstream может не принимать ldflags-override — fallback на `// lx:` правку.
-- `with_xhttp`/`with_awg` как несуществующие теги не ломают сборку (Go игнорирует неизвестные build-теги) — но файлов с этими тегами пока нет, это нормально.
+- The upstream version mechanism may not accept an ldflags override — fall back to a `// lx:` edit.
+- `with_xhttp`/`with_awg` as nonexistent tags do not break the build (Go ignores unknown build tags) — but there are no files with these tags yet, and that is fine.

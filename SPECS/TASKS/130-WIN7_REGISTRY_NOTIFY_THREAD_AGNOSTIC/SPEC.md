@@ -1,57 +1,59 @@
 # SPEC: 130 — WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (условие снятия)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (removal condition)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — дефект апстрима sing-tun `bca4bf0`, пришёл с синком v1.14.3 (lx.14) |
-| Статус | D (done) — патч в форке `submodules/sing-tun`, кросс-сборка windows/386 и amd64; проверка на Win7 — за репортёром [issue #38](https://github.com/Leadaxe/sing-box-lx/issues/38); закрыта владельцем 2026-11-14. **Патч снят синком [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26, решение владельца):** апстрим sing-tun `0f4b046` удалил наблюдатель реестра вместе с отслеживанием DNS-серверов, `monitor_windows.go` форка равен апстримному |
+| Type | B (bug) — an upstream sing-tun defect `bca4bf0`, came with the v1.14.3 sync (lx.14) |
+| Status | D (done) — a patch in the fork `submodules/sing-tun`, cross-build windows/386 and amd64; the check on Win7 is up to the reporter of [issue #38](https://github.com/Leadaxe/sing-box-lx/issues/38); closed by the owner 2026-11-14. **The patch was removed by sync [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26, the owner's decision):** upstream sing-tun `0f4b046` deleted the registry watcher together with DNS server tracking, the fork's `monitor_windows.go` equals upstream's |
 
-Сборка `windows-7` с `v1.14.3-lx.14` и `lx.15` не стартует на Windows 7:
+The `windows-7` build with `v1.14.3-lx.14` and `lx.15` does not start on Windows 7:
 
 ```
 FATAL start service: initialize network: watch registry key
 SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces: The parameter is incorrect.
 ```
 
-## 1. Причина
+## 1. Cause
 
-Апстрим sing-tun `bca4bf0` («Detect DNS server changes in default interface
-monitor») добавил в `monitor_windows.go` наблюдатель за ключами
-`Tcpip{,6}\Parameters\Interfaces` через `RegNotifyChangeKeyValue` с фильтром
-`REG_NOTIFY_THREAD_AGNOSTIC`. Флаг появился в Windows 8; Windows 7 отвечает на
-него `ERROR_INVALID_PARAMETER`. Ошибка регистрации фатальна для
-`NetworkUpdateMonitor.Start` → ядро не запускается вообще.
+Upstream sing-tun `bca4bf0` ("Detect DNS server changes in default interface
+monitor") added to `monitor_windows.go` a watcher on the keys
+`Tcpip{,6}\Parameters\Interfaces` via `RegNotifyChangeKeyValue` with the filter
+`REG_NOTIFY_THREAD_AGNOSTIC`. The flag appeared in Windows 8; Windows 7 answers it with
+`ERROR_INVALID_PARAMETER`. The registration error is fatal for
+`NetworkUpdateMonitor.Start` → the core does not start at all.
 
-Апстрим держит этот код и в `dev` на 2026-10-12. Win7 — штатная цель нашего
-релиза (`lx-release.yml`, нога `windows-7` на пропатченном Go).
+Upstream keeps this code in `dev` too as of 2026-10-12. Win7 is a regular target of our
+release (`lx-release.yml`, the `windows-7` leg on a patched Go).
 
-## 2. Фикс
+## 2. Fix
 
-`submodules/sing-tun/monitor_windows.go`, блоки `// lx: SPEC 130`:
+`submodules/sing-tun/monitor_windows.go`, the `// lx: SPEC 130` blocks:
 
-1. Регистрация пробует фильтр с `REG_NOTIFY_THREAD_AGNOSTIC`; на
-   `ERROR_INVALID_PARAMETER` снимает флаг и повторяет. Решение запоминается
-   в наблюдателе — дальше перерегистрация идёт уже без флага.
-2. Без флага уведомление отменяется, когда умирает поток-регистратор. Поэтому
-   все регистрации (первичные и перерегистрация после события) выполняются в
-   горутине цикла, прибитой `runtime.LockOSThread()` на всё время жизни
-   наблюдателя; ошибка первичной регистрации возвращается вызывающему через
-   канал, как и раньше — `watch registry key <path>: …`.
+1. The registration tries the filter with `REG_NOTIFY_THREAD_AGNOSTIC`; on
+   `ERROR_INVALID_PARAMETER` it drops the flag and retries. The decision is remembered
+   in the watcher — later re-registrations go without the flag.
+2. Without the flag the notification is canceled when the registering thread dies. So
+   all registrations (the initial ones and the re-registration after an event) are done in
+   the loop's goroutine, pinned by `runtime.LockOSThread()` for the whole lifetime of
+   the watcher; an initial registration error is returned to the caller through a
+   channel, as before — `watch registry key <path>: …`.
 
-На Windows 8+ флаг принимается с первой попытки — поведение апстрима не
-меняется (кроме того, что регистрация происходит на выделенном потоке).
+On Windows 8+ the flag is accepted on the first try — the upstream behavior does not
+change (except that the registration happens on a dedicated thread).
 
-## 3. Условие снятия
+## 3. Removal condition
 
-Апстрим sing-tun перестанет требовать `REG_NOTIFY_THREAD_AGNOSTIC` (фоллбэк
-или отказ от флага) либо откажется от поддержки Windows 7 в сборках sing-box
-вместе с нами. При мерже сабмодуля: конфликт в `monitor_windows.go` = сверить
-регистрацию с этим разделом.
+Upstream sing-tun stops requiring `REG_NOTIFY_THREAD_AGNOSTIC` (a fallback
+or dropping the flag) or drops Windows 7 support in sing-box builds
+together with us. On a submodule merge: a conflict in `monitor_windows.go` = check the
+registration against this section.
 
-## 4. Проверка
+## 4. Verification
 
-- `GOOS=windows GOARCH=386 go vet .` и `GOOS=windows GOARCH=amd64 go build ./...`
-  в сабмодуле — зелёные.
-- Живая: сборка `windows-7` следующего тега на машине репортёра стартует,
-  в логе нет `watch registry key`.
+- `GOOS=windows GOARCH=386 go vet .` and `GOOS=windows GOARCH=amd64 go build ./...`
+  in the submodule — green.
+- Live: the `windows-7` build of the next tag on the reporter's machine starts,
+  with no `watch registry key` in the log.

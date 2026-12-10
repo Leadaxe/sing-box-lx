@@ -1,46 +1,48 @@
-# SPEC 035 — DNS-группа: наблюдаемость (атрибуция, трасса, state-RPC, лог)
+# SPEC 035 — DNS group: observability (attribution, trace, state RPC, log)
 
-**Фича:** [DNS_GROUP](../../FEATURES/013-DNS_GROUP/FEATURE.md) · смежная [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [DNS_GROUP](../../FEATURES/013-DNS_GROUP/FEATURE.md) · adjacent [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) |
-| Статус | C (complete) |
-| Ветка | `lx-1.14` |
-| Связанные | [[SPECS/TASKS/018-DNS_QUERY_STREAM]] · [[SPECS/TASKS/033-DNS_GROUP_SERVER]] · [[SPECS/TASKS/019-URLTEST]] (образец GetPool) |
+| Type | F (feature) |
+| Status | C (complete) |
+| Branch | `lx-1.14` |
+| Related | [[SPECS/TASKS/018-DNS_QUERY_STREAM]] · [[SPECS/TASKS/033-DNS_GROUP_SERVER]] · [[SPECS/TASKS/019-URLTEST]] (the GetPool model) |
 
-Смены архитектуры — в [HISTORY.md](HISTORY.md). Прото свободно
-перекраивается: v2-поля (racer/winner/ranking и т.д.) не были в релизном
-теге, потребителей нет.
+Architecture changes are in [HISTORY.md](HISTORY.md). The proto can be freely
+reshaped: the v2 fields (racer/winner/ranking, etc.) were not in a release
+tag, there are no consumers.
 
-## 1. Проблема
+## 1. Problem
 
-Поток `SubscribeDNSQueries` атрибутирует запись тегом транспорта, с которым
-вызван обмен, — для группы это тег группы. UI LxBox нужны: фактически
-ответивший участник, хронология проб (кто опрошен, с каким исходом, был ли
-веер, был ли режим выживания) и живое состояние группы (чистота, ошибки,
-победы, текущая цель).
+The `SubscribeDNSQueries` stream attributes a record to the tag of the transport the
+exchange was called with — for a group this is the group tag. The LxBox UI needs: the participant that
+actually answered, the chronology of probes (who was asked, with what outcome, whether there was
+a fan, whether there was survival mode) and the live state of the group (cleanness, errors,
+wins, the current target).
 
-## 2. Механизм: трасса запроса в контексте
+## 2. Mechanism: the request trace in the context
 
-Без изменений против v2: мутабельный холдер в operation-ctx
-(`common/dnstrack`), вешается клиентом только для типа `group` и только при
-живой подписке; `effective` — write-once (лист при вложенности);
-`group_path` — prepend (изнутри наружу); `attempts` — append по мере
-разрешения проб; эмит читает снимок под мьютексом, поздние записи безвредно
-теряются. Новое: флаги `fanned` (в запросе был веер) и `survival` (ответ
-получен «наименее грязным» при полном отсутствии чистых).
+Unchanged against v2: a mutable holder in the operation ctx
+(`common/dnstrack`), attached by the client only for the `group` type and only with
+a live subscription; `effective` is write-once (the leaf when nested);
+`group_path` is a prepend (inside out); `attempts` is an append as probes
+resolve; the emit reads a snapshot under the mutex, late writes are lost
+harmlessly. New: the flags `fanned` (the request had a fan) and `survival` (the answer was
+received from the "least dirty" one when there were no clean ones at all).
 
-## 3. Контракт потока
+## 3. The stream contract
 
 ```proto
 message DnsQueryEvent {
-  // …1–12 без изменений…
-  repeated string dnsGroupPath = 13;      // путь групп ИЗНУТРИ НАРУЖУ; пусто = мимо группы
-  repeated DnsGroupAttempt attempts = 14; // хронология проб этого запроса
-  bool fanned = 15;                       // в запросе был веер (спасение/выборы/parallel)
-  bool survival = 16;                     // режим выживания: чистых не было,
-                                          // одна попытка к наименее грязному
+  // …1–12 unchanged…
+  repeated string dnsGroupPath = 13;      // the group path INSIDE OUT; empty = bypassed a group
+  repeated DnsGroupAttempt attempts = 14; // the chronology of this request's probes
+  bool fanned = 15;                       // the request had a fan (rescue/elections/parallel)
+  bool survival = 16;                     // survival mode: there were no clean ones,
+                                          // one attempt to the least dirty one
 }
 message DnsGroupAttempt {
   string server = 1;
@@ -50,32 +52,32 @@ message DnsGroupAttempt {
 }
 ```
 
-### Семантика (контракт для LxBox)
+### Semantics (the contract for LxBox)
 
-| Сценарий | `dnsServer` | `attempts` | `fanned` | `survival` |
+| Scenario | `dnsServer` | `attempts` | `fanned` | `survival` |
 |----------|-------------|------------|----------|-----------|
-| штатный одиночный (цель ответила) | цель | одна запись | false | false |
-| сбой цели → веер спас | победитель веера | цель (сбой) + участники веера на момент ответа | true | false |
-| выборы `fastest` / любой запрос `parallel` | победитель веера | участники веера на момент ответа | true | false |
-| выживание (чистых нет) | ответивший наименее грязный | одна запись | false | true |
-| полный сбой (`emitFailedQuery`) | **тег группы** | все сделанные пробы | по факту | по факту |
-| кеш-попадание | **тег группы** | пусто | false | false |
+| normal single (the target answered) | the target | one record | false | false |
+| target failure → the fan rescued | the fan winner | the target (failure) + the fan members at the moment of the answer | true | false |
+| `fastest` elections / any `parallel` request | the fan winner | the fan members at the moment of the answer | true | false |
+| survival (no clean ones) | the least dirty one that answered | one record | false | true |
+| full failure (`emitFailedQuery`) | **the group tag** | all probes made | as it happened | as it happened |
+| cache hit | **the group tag** | empty | false | false |
 
-- Опоздавшие живые ответы веера в `attempts` события не попадают (их не
-  существовало на момент эмита); полная картина — в state-RPC.
-- Заброшенные пробы веера (сбой при уже завершённом контексте запроса —
-  ответ отдан и клиент отменил операцию, либо бюджет умер) — не исход:
-  не попадают ни в здоровье, ни в трассу.
-- Вложенные группы: только листовые пробы; `dnsGroupPath` изнутри наружу.
-  Если веер затронул **несколько** вложенных групп (группы-сиблинги как
-  участники), путь — множество затронутых групп в порядке входа; ветка
-  фактического ответа определяется по `dnsServer` (write-once лист),
-  а не по пути.
+- Late live answers of the fan do not get into the event's `attempts` (they did not
+  exist at the moment of the emit); the full picture is in the state RPC.
+- Abandoned fan probes (a failure when the request context has already finished —
+  the answer was given and the client cancelled the operation, or the budget died) are not an outcome:
+  they get neither into health nor into the trace.
+- Nested groups: only leaf probes; `dnsGroupPath` inside out.
+  If the fan touched **several** nested groups (sibling groups as
+  participants), the path is the set of touched groups in the order of entry; the branch of the
+  actual answer is determined by `dnsServer` (the write-once leaf),
+  not by the path.
 
-## 4. State-RPC `GetDNSGroups`
+## 4. The state RPC `GetDNSGroups`
 
-За `with_lx_command` (§3.6: handler + stub `Unimplemented`, шов в
-существующей `lx_command`-зоне). Схема v3 (замена v2-полей — см. шапку):
+Behind `with_lx_command` (§3.6: a handler + an `Unimplemented` stub, a seam in the
+existing `lx_command` zone). The v3 schema (replacing the v2 fields — see the header):
 
 ```proto
 rpc GetDNSGroups(google.protobuf.Empty) returns (DnsGroupList) {}
@@ -83,46 +85,46 @@ rpc GetDNSGroups(google.protobuf.Empty) returns (DnsGroupList) {}
 message DnsGroupMember {
   string tag = 1;
   string serverType = 2;
-  bool clean = 3;              // ноль живых ошибок
-  uint32 liveErrors = 4;       // счёт живых ошибок
-  int64 lastErrorAgeMs = 5;    // возраст последней живой ошибки; -1 = нет
-  uint32 liveWins = 6;         // счёт живых побед (fastest)
-  bool current = 7;            // текущая цель группы
-  uint32 lastRttMs = 8;        // последняя успешная проба; 0 = не мерялся
+  bool clean = 3;              // zero live errors
+  uint32 liveErrors = 4;       // the count of live errors
+  int64 lastErrorAgeMs = 5;    // the age of the last live error; -1 = none
+  uint32 liveWins = 6;         // the count of live wins (fastest)
+  bool current = 7;            // the group's current target
+  uint32 lastRttMs = 8;        // the last successful probe; 0 = not measured
 }
 message DnsGroupState {
   string tag = 1;
   string mode = 2;             // stable | fastest | parallel
-  string current = 3;          // текущая цель; "" = ещё не выбиралась / parallel
+  string current = 3;          // the current target; "" = not selected yet / parallel
   repeated DnsGroupMember members = 6;
 }
 message DnsGroupList { repeated DnsGroupState groups = 1; }
 ```
 
-Снимок по всем группам разом; UI по нему считает «когда очистится»
-(возраст + известный ему `error_ttl` из конфига) и видит выживание
-(все `clean=false`).
+A snapshot over all groups at once; the UI uses it to compute "when it clears"
+(the age + the `error_ttl` it knows from the config) and to see survival
+(all `clean=false`).
 
-## 5. Лог решений
+## 5. Decision log
 
-| Событие | Уровень |
+| Event | Level |
 |---------|---------|
-| Запись ошибки участнику (причина) | debug |
-| Веер (состав) и его победитель | debug |
-| Смена текущей цели | **info** |
-| Все сбойнули / вход в выживание | **warn** |
+| Recording an error to a participant (the reason) | debug |
+| The fan (its composition) and its winner | debug |
+| A change of the current target | **info** |
+| All failed / entering survival | **warn** |
 
-## 6. Критерии приёмки
+## 6. Acceptance criteria
 
-- Юниты: каждая строка таблицы §3 (включая survival и негонщика-конкурента
-  выборов); вложенная группа (лист + путь); write-once; кеш; полный сбой.
-- `GetDNSGroups`: чистые/грязные счёты и возраст, победы, `current`,
-  `clean`; stub без тега → `Unimplemented`.
-- Живой `box.New` с медленным участником: опоздавший ответ не в снимке
-  трассы события.
-- Прото: только lx-зона; регенерация pinned-тулчейном; build ± теги.
+- Units: every row of the §3 table (including survival and a non-racer competitor
+  of the elections); a nested group (leaf + path); write-once; cache; full failure.
+- `GetDNSGroups`: the clean/dirty counts and age, wins, `current`,
+  `clean`; a stub without the tag → `Unimplemented`.
+- A live `box.New` with a slow participant: a late answer is not in the event's
+  trace snapshot.
+- Proto: only the lx zone; regeneration with the pinned toolchain; build ± tags.
 
-## 7. Вне скоупа
+## 7. Out of scope
 
-Push-подписка на состояние групп; выдача `error_ttl`/`win_ttl` через RPC
-(UI знает их из конфига).
+A push subscription to group state; exposing `error_ttl`/`win_ttl` through the RPC
+(the UI knows them from the config).

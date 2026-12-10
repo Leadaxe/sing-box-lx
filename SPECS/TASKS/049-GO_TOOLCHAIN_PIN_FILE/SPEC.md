@@ -1,65 +1,68 @@
 # SPEC: 049 — GO_TOOLCHAIN_PIN_FILE
 
-**Фича:** [BUILD_CI_CD](../../FEATURES/001-BUILD_CI_CD/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [BUILD_CI_CD](../../FEATURES/001-BUILD_CI_CD/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | T (task) — инфраструктура сборки, кода форка не касается |
-| Статус | C (complete) — в `v1.14.0-lx.20-rc.3`, см. [IMPLEMENTATION_REPORT](IMPLEMENTATION_REPORT.md) |
-| Повод | Публикация LxBox в F-Droid ([fdroiddata!44731](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/44731)): их сборщик компилирует ядро из исходников и должен откуда-то узнать версию тулчейна |
+| Type | T (task) — build infrastructure, does not touch fork code |
+| Status | C (complete) — in `v1.14.0-lx.20-rc.3`, see [IMPLEMENTATION_REPORT](IMPLEMENTATION_REPORT.md) |
+| Reason | Publishing LxBox to F-Droid ([fdroiddata!44731](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/44731)): their builder compiles the core from source and has to learn the toolchain version from somewhere |
 
-Версия Go-тулчейна записана одним значением в `go.version` в корне
-репозитория; его читают все шаги `setup-go` в наших `lx-*.yml` и внешние
-сборщики (F-Droid). `go.mod` для этого не годится — там `1.24.7`, языковой
-floor, и сборка на нём воспроизводит
-[SPEC 044](../044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md) (мёртвые
-quic-go-аутбаунды на вендорских Android-ядрах).
+The Go toolchain version is recorded as a single value in `go.version` at the
+repository root; every `setup-go` step in our `lx-*.yml` and external builders
+(F-Droid) read it. `go.mod` is not suitable for this — it holds `1.24.7`, the
+language floor, and building on it reproduces
+[SPEC 044](../044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md) (dead quic-go outbounds
+on vendor Android kernels).
 
-До этой задачи единого значения не было: версия была размазана по нашим
-workflow пятью спеллингами, а два файла брали её из `go.mod`. Подробности —
-в [IMPLEMENTATION_REPORT](IMPLEMENTATION_REPORT.md).
+Before this task there was no single value: the version was spread across our
+workflows in five spellings, and two files took it from `go.mod`. Details are
+in the [IMPLEMENTATION_REPORT](IMPLEMENTATION_REPORT.md).
 
 ---
 
-## 1. Зачем
+## 1. Why
 
-**Внешний потребитель.** F-Droid собирает `libbox.aar` сам, из исходников,
-в своей песочнице. Мейнтейнер ([licaon-kter](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/44731))
-требует, чтобы версии тулчейнов не дублировались в их метаданных, а
-вычитывались из исходного репозитория:
+**External consumer.** F-Droid builds `libbox.aar` itself, from source, in its
+sandbox. The maintainer ([licaon-kter](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/44731))
+requires that toolchain versions are not duplicated in their metadata but read
+from the source repository:
 
 > we pin these to `@stable` here, then in `prebuild:` we do grep/sed/whatever
 > to extract exact version from your sourcode… because you should pin these
 > libs versions in YOUR source code anyway
 
-Сейчас вычитывать нечего: `go.mod` даёт `1.24.7` — ровно ту версию, на
-которой SPEC 044 доказал отказ hysteria2/tuic/masque-h3 на CPH2411.
+Right now there is nothing to read: `go.mod` gives `1.24.7` — exactly the
+version on which SPEC 044 proved the failure of hysteria2/tuic/masque-h3 on
+CPH2411.
 
-**Внутренняя причина.** Пин в семи местах с четырьмя разными спеллингами
-переживёт не всякую правку CI. `1.25.x` и `^1.25.4` вдобавок плавающие:
-воспроизвести вчерашнюю сборку по коммиту нельзя.
+**Internal reason.** A pin in seven places with four different spellings will
+not survive every CI edit. `1.25.x` and `^1.25.4` are also floating: yesterday's
+build cannot be reproduced from a commit.
 
-## 2. Что сделать
+## 2. What to do
 
-### 2.1. Файл
+### 2.1. The file
 
-`go.version` в корне репозитория, одна строка:
+`go.version` at the repository root, one line:
 
 ```
 go1.25.12
 ```
 
-Формат — как у тегов `golang/go` (`go1.25.12`, с префиксом `go`), чтобы
-значение годилось и для `git checkout` в клоне тулчейна, и для
-`actions/setup-go` после отрезания префикса.
+The format is that of the `golang/go` tags (`go1.25.12`, with the `go` prefix),
+so the value works both for `git checkout` in a toolchain clone and for
+`actions/setup-go` after the prefix is cut off.
 
-Почему 1.25.12: старший патч ветки 1.25 на момент написания; именно он
-стоит в `build.yml`, `linux.yml`, `docker.yml`.
+Why 1.25.12: the latest patch of the 1.25 branch at the time of writing; it is
+the one in `build.yml`, `linux.yml`, `docker.yml`.
 
-### 2.2. CI читает файл
+### 2.2. CI reads the file
 
-Во всех джобах, где сейчас `go-version:` задан литералом, заменить на чтение
-из файла. Шаблон:
+In all jobs where `go-version:` is currently a literal, replace it with a read
+from the file. Template:
 
 ```yaml
 - name: Go version pin
@@ -71,34 +74,33 @@ go1.25.12
     go-version: ${{ steps.go_pin.outputs.version }}
 ```
 
-Затронутые файлы (по `grep -rn "go-version:" .github/workflows/`):
-`build.yml`, `linux.yml`, `docker.yml`, `lint.yml` и остальные с
-литеральным пином.
+Affected files (by `grep -rn "go-version:" .github/workflows/`): `build.yml`,
+`linux.yml`, `docker.yml`, `lint.yml` and the others with a literal pin.
 
-⚠️ **`go-version-file: go.mod` не использовать** — это и есть регрессия
-SPEC 044.
+⚠️ **Do not use `go-version-file: go.mod`** — that is exactly the SPEC 044
+regression.
 
-### 2.3. Что НЕ трогать
+### 2.3. What NOT to touch
 
-- `go.mod` остаётся `go 1.24.7` — это языковой floor, а не тулчейн.
-  Поднимать его — отдельное решение с оглядкой на upstream-parity.
-- Матричные джобы с `${{ matrix.go }}` — там версия задаётся осознанно.
-- `badlinkname` и его требование Go 1.24.x
-  ([FEATURE 001](../../FEATURES/001-BUILD_CI_CD/FEATURE.md)) — ограничение
-  desktop-сборки, к Android-AAR не относится: в AAR этот тег идёт с
-  `-checklinkname=0`, и SPEC 044 device-verified именно на 1.25.
+- `go.mod` stays `go 1.24.7` — it is the language floor, not the toolchain.
+  Raising it is a separate decision with an eye on upstream parity.
+- Matrix jobs with `${{ matrix.go }}` — there the version is set deliberately.
+- `badlinkname` and its Go 1.24.x requirement
+  ([FEATURE 001](../../FEATURES/001-BUILD_CI_CD/FEATURE.md)) — a limit of the
+  desktop build, not related to the Android AAR: in the AAR this tag goes with
+  `-checklinkname=0`, and SPEC 044 is device-verified on 1.25 exactly.
 
-## 3. Как проверить
+## 3. How to verify
 
 1. `cat go.version` → `go1.25.12`.
-2. В логе любого CI-джоба, ставящего Go, — версия `1.25.12`, а не `1.24.x`.
-3. `grep -rn "go-version:" .github/workflows/` — литеральных пинов не
-   осталось (кроме матричных).
-4. Смена значения в `go.version` меняет версию во всех джобах разом.
+2. In the log of any CI job that installs Go — version `1.25.12`, not `1.24.x`.
+3. `grep -rn "go-version:" .github/workflows/` — no literal pins left (except
+   matrix ones).
+4. Changing the value in `go.version` changes the version in all jobs at once.
 
-## 4. Кто это потребляет снаружи
+## 4. Who consumes this externally
 
-После среза тега метаданные F-Droid будут делать примерно так:
+After a tag is cut, the F-Droid metadata will do roughly this:
 
 ```yaml
 - export GO_VERSION=$(tr -d '[:space:]' < go.version)
@@ -106,13 +108,13 @@ SPEC 044.
 - git -C $$go$$ checkout -q $GO_VERSION
 ```
 
-То есть значение обязано совпадать с именем тега в `golang/go` — отсюда
-префикс `go` в формате.
+That is, the value must match the tag name in `golang/go` — hence the `go`
+prefix in the format.
 
 ## 5. Definition of Done
 
-- [x] `go.version` в корне, содержимое `go1.25.12`
-- [x] Все не-матричные `go-version:` в workflows читают этот файл
-- [x] `go.mod` не изменён
-- [x] CI зелёный, в логе setup-go видна 1.25.12
-- [x] Значение попадает в следующий релизный тег (нужно LxBox для F-Droid)
+- [x] `go.version` at the root, contents `go1.25.12`
+- [x] All non-matrix `go-version:` in workflows read this file
+- [x] `go.mod` is unchanged
+- [x] CI is green, 1.25.12 is visible in the setup-go log
+- [x] The value lands in the next release tag (LxBox needs it for F-Droid)

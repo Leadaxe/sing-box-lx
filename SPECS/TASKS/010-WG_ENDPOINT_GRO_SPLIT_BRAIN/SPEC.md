@@ -1,24 +1,26 @@
-# 010 — WG-endpoint без `detour` режет download на Android (GRO split-brain)
+# 010 — A WG endpoint without `detour` cuts download on Android (GRO split-brain)
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) · [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
-|------|----------|
-| Тип | B (bug) — расследование |
-| Статус | **C (closed)** — корень подтверждён на железе (probe v2.1: `rxoffload=true`+`dispatch=single`), фикс верифицирован (download 0.44→20.7 Mbps, вровень с контрольной нодой), вмержен в `lx` (submodule `fb8d8d8`). Кандидат №2 не понадобился. **Обновление 1.14:** наш патч БОЛЬШЕ НЕ НУЖЕН — при миграции на v0.0.3 (re-graft submodule) фикс стал upstream-родным: коммит upstream `24ea133 «conn: harmonize GOOS checks between "linux" and "android"»` добавил `\|\| runtime.GOOS == "android"` в gейты приёмного пути `conn/bind_std.go` (строки 206/215/267/323/458). Наш §010-guard при миграции DROPPED (memory `wg-1.14-migration-is-submodule-rebase`). **Следствие:** GRO на Android теперь полностью рабочий (включается в `controlfns_linux.go:104` без android-guard + разбирается upstream-кодом) → большой `MaxSegmentSize=65535` (`device/queueconstants_android.go`) ему нужен как топливо. ⚠️ Откат `MaxSegmentSize→2200` ради экономии памяти задушит GRO-производительность download (то самое, что §010 чинил). Память от multi-WG нагрева лечить числом устройств, НЕ размером буфера. |
-| Зона | ядро `sing-box-lx` + submodule `wireguard-go` (`conn/`) |
+**Features:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) · [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)
 
----
-
-## Симптом
-
-WireGuard-**endpoint** на Android без `detour`: download почти мёртв при живом
-upload. Тот же конфиг с `"detour": "direct"` на endpoint'е — download нормальный.
-Асимметрия (download убит, upload жив) указывает на дефект **только на приёме (RX)**.
+| Field | Value |
+|-------|-------|
+| Type | B (bug) — investigation |
+| Status | **C (closed)** — the root is confirmed on hardware (probe v2.1: `rxoffload=true`+`dispatch=single`), the fix is verified (download 0.44→20.7 Mbps, on par with the control node), merged into `lx` (submodule `fb8d8d8`). Candidate no. 2 was not needed. **1.14 update:** our patch is NO LONGER NEEDED — on migration to v0.0.3 (re-graft of the submodule) the fix became upstream-native: upstream commit `24ea133 "conn: harmonize GOOS checks between "linux" and "android""` added `\|\| runtime.GOOS == "android"` to the gates of the receive path in `conn/bind_std.go` (lines 206/215/267/323/458). Our §010 guard was DROPPED on migration (memory `wg-1.14-migration-is-submodule-rebase`). **Consequence:** GRO on Android is now fully working (it is enabled in `controlfns_linux.go:104` without an android guard + parsed by upstream code) → the large `MaxSegmentSize=65535` (`device/queueconstants_android.go`) is needed by it as fuel. ⚠️ Rolling `MaxSegmentSize→2200` back to save memory would choke the GRO download performance (the very thing §010 fixed). Memory from multi-WG heating should be treated by the number of devices, NOT by the buffer size. |
+| Zone | the `sing-box-lx` core + the `wireguard-go` submodule (`conn/`) |
 
 ---
 
-## Развилка путей — что определяет всё
+## Symptom
+
+A WireGuard **endpoint** on Android without `detour`: download is almost dead while
+upload is alive. The same config with `"detour": "direct"` on the endpoint — download is normal.
+The asymmetry (download killed, upload alive) points to a defect **on receive (RX) only**.
+
+---
+
+## The fork of paths — what decides everything
 
 `transport/wireguard/endpoint.go:200-215`:
 
@@ -31,161 +33,160 @@ if isWgListener {
 }
 ```
 
-- `WireGuardListener` (`common/dialer/wireguard.go`) реализует **только**
+- `WireGuardListener` (`common/dialer/wireguard.go`) is implemented **only** by
   `DefaultDialer` (`common/dialer/default.go:374`).
-- `common.Cast` рекурсивна по `Upstream()` (`sing/common/upstream.go:13`).
-- **No-detour:** dialer оборачивает `DefaultDialer` → каст успешен → **`StdNetBind`**
-  (путь wireguard-go **с** UDP-offload GSO/GRO).
-- **Detour:** dialer = `DetourDialer`; его `Upstream()` (`detour.go:82`) возвращает
-  резолвнутый `direct *Outbound`, который **не** реализует `WireGuardControl()`/
-  `Upstream()` → каст проваливается → **`ClientBind`** (через `direct`, **без**
-  offload, пакет-в-пакет).
+- `common.Cast` is recursive over `Upstream()` (`sing/common/upstream.go:13`).
+- **No-detour:** the dialer wraps `DefaultDialer` → the cast succeeds → **`StdNetBind`**
+  (the wireguard-go path **with** UDP offload GSO/GRO).
+- **Detour:** the dialer = `DetourDialer`; its `Upstream()` (`detour.go:82`) returns the
+  resolved `direct *Outbound`, which does **not** implement `WireGuardControl()`/
+  `Upstream()` → the cast fails → **`ClientBind`** (through `direct`, **without**
+  offload, packet by packet).
 
-`detour: direct` **физически меняет реализацию UDP-bind**, а не «добавляет ума тому
-же сокету». Единственная функциональная разница на приёме между `StdNetBind` и
-`ClientBind` — **GSO/GRO offload**.
-
----
-
-## Корень — build-tag / runtime-GOOS split-brain в `StdNetBind` на Android
-
-На Android `runtime.GOOS == "android"`, **не** `"linux"`. Отсюда расщепление:
-
-1. **GRO потенциально включается (`rxOffload` зависит от ядра).** Файлы
-   `conn/*_linux.go` (`controlfns_linux.go`, `features_linux.go`) компилируются под
-   android — имя `*_linux.go` относит их к linux-семейству, **куда входит и
-   android**. В `controlfns_linux.go` android-guard'ы (`runtime.GOOS != "android"`,
-   строки 40, 47) уже есть, но **только вокруг `IP_PKTINFO`/`IPV6_PKTINFO`** —
-   `setsockopt(IPPROTO_UDP, UDP_GRO, 1)` (`controlfns_linux.go:64`) выполняется
-   **без** android-guard'а. Затем `supportsUDPOffload` (`features_linux.go:32-36`)
-   читает `UDP_GRO` назад: `rxOffload = (opt == 1)`. Взведётся ли `rxOffload` —
-   **рантайм-вопрос к ядру android**, а не гарантия кода: если ядро отдаёт
-   `opt == 1`, `rxOffload` ставится `true` и ядро начинает коалесить входящие UDP в
-   GRO-«суперпакет». Уже существующие PKTINFO-guard'ы в этом же файле — прямое
-   свидетельство, что хрупкость android здесь точечно правилась; на `UDP_GRO` этот
-   guard пока не распространён.
-
-2. **GRO не разбирается.** Весь приёмный диспетчер в `conn/bind_std.go` гейтится на
-   `runtime.GOOS == "linux"` (строки 212, 221, 272, 328, 463) → на android **ложно**.
-   `receiveIP` идёт в else-ветку (`bind_std.go:289`) — одиночный `ReadMsgUDP`,
-   `numMsgs=1`; `splitCoalescedMessages` **никогда не вызывается**. Настоящий парсер
-   `getGSOSize` (`control_linux.go`) имеет тег `//go:build linux && !android` → на
-   android берётся stub из `control_default.go`.
-
-3. **Данные рушатся.** Склеенный GRO-блоб (несколько WG-транспорт-пакетов в одном
-   recv, до ~64 КБ) трактуется как **один** пакет: `device/receive.go` читает только
-   первый заголовок, хвост ломает AEAD → пакет дропается → **download деградирует**.
-
-`ClientBind` (detour-путь) не вызывает `controlFns`/`supportsUDPOffload`, читает по
-одной датаграмме (`BatchSize()=1`) — offload-машинерии нет вообще, поэтому путь
-иммунен. Это и объясняет «`detour: direct` лечит».
-
-**Детерминирована только мёртвая RX-ветка разбора** (split-путь на android никогда
-не зовёт `splitCoalescedMessages`). А вот **активация** offload — нет: `rxOffload`
-взводится, лишь если ядро android вернуло `UDP_GRO == 1` (см. п.1), и даже при
-взведённом `rxOffload` баг **проявляется**, только когда ядро коалесит в моменте —
-нужен плотный входящий поток (download). На редком трафике ядро отдаёт по пакету —
-склейки нет — работает. Поэтому «баг в коде» = неразбираемый GRO **при условии**, что
-GRO вообще включился; первое детерминировано, второе — рантайм-зависимо и требует
-repro (или прямого замера `rxOffload`, см. шаг 0).
+`detour: direct` **physically changes the implementation of the UDP bind**, it does not "add smarts to
+the same socket". The only functional difference on receive between `StdNetBind` and
+`ClientBind` is **GSO/GRO offload**.
 
 ---
 
-## Опровергнутые гипотезы (по коду — не повторять)
+## Root — a build-tag / runtime-GOOS split-brain in `StdNetBind` on Android
 
-| # | Гипотеза | Почему отвергнута |
-|---|----------|-------------------|
-| 1 | MTU / фрагментация | Симптом асимметричный (RX-only); при MTU резало бы симметрично. |
-| 2 | У no-detour нет network-strategy / умного выбора интерфейса | Endpoint и direct зовут **один** конструктор `dialer.NewWithOptions → NewDefault`; `networkStrategy` гейтится только на `AutoDetectInterface`/`platformInterface`/`!disableDefaultBind` — одинаково для обоих. На Android оба привязаны к интерфейсу через `ProtectFunc == AutoDetectInterfaceFunc` (`route/network.go:340,368`). Разница не в выборе интерфейса. |
-| 3 | Флаг `DirectOutbound` влияет на dialer | `DirectOutbound` — write-only поле; в `NewDefault` не передаётся и нигде не читается. |
-| 4 | «Голый `ListenPacket` без стратегии» (`client_bind.go:89`) — корень | Эта ветка — multi-peer / без явного endpoint. Single-peer + валидный endpoint даёт `isConnect=true` (`endpoint.go:208`) → `DialContext`, не `ListenPacket`. А на no-detour `ClientBind` вообще не используется. |
+On Android `runtime.GOOS == "android"`, **not** `"linux"`. Hence the split:
 
----
+1. **GRO is potentially enabled (`rxOffload` depends on the kernel).** The files
+   `conn/*_linux.go` (`controlfns_linux.go`, `features_linux.go`) are compiled for
+   android — the name `*_linux.go` assigns them to the linux family, **which includes
+   android**. In `controlfns_linux.go` the android guards (`runtime.GOOS != "android"`,
+   lines 40, 47) already exist, but **only around `IP_PKTINFO`/`IPV6_PKTINFO`** —
+   `setsockopt(IPPROTO_UDP, UDP_GRO, 1)` (`controlfns_linux.go:64`) runs
+   **without** an android guard. Then `supportsUDPOffload` (`features_linux.go:32-36`)
+   reads `UDP_GRO` back: `rxOffload = (opt == 1)`. Whether `rxOffload` is set is a
+   **runtime question to the android kernel**, not a guarantee of the code: if the kernel returns
+   `opt == 1`, `rxOffload` is set to `true` and the kernel starts coalescing incoming UDP into a
+   GRO "superpacket". The PKTINFO guards that already exist in this same file are direct
+   evidence that android fragility was fixed here point by point; this guard has not yet been extended to `UDP_GRO`.
 
-## Открытый второй кандидат (если фикс GRO не лечит полностью)
+2. **GRO is not parsed.** The whole receive dispatcher in `conn/bind_std.go` is gated on
+   `runtime.GOOS == "linux"` (lines 212, 221, 272, 328, 463) → on android it is **false**.
+   `receiveIP` goes into the else branch (`bind_std.go:289`) — a single `ReadMsgUDP`,
+   `numMsgs=1`; `splitCoalescedMessages` is **never called**. The real parser
+   `getGSOSize` (`control_linux.go`) has the tag `//go:build linux && !android` → on
+   android the stub from `control_default.go` is taken.
 
-**Тихий хэндовер / смена IP без смены интерфейса.** Re-bind сокета на смене сети идёт
-через `onPauseUpdated` → `device.Up()` → `BindUpdate()`. Но событие `NetworkWake`
-эмитится только из `notifyInterfaceUpdate`, а мобильный монитор
-(`experimental/libbox/monitor.go:95-98`) дедуплицирует по **Name+Index, игнорируя
-Addresses**. Смена source-IP на том же интерфейсе → событие подавляется → сокет не
-переоткрывается. Не путь `StdNetBind`-vs-`ClientBind`, но самостоятельный сетевой
-кандидат — держать открытым.
+3. **The data is destroyed.** A glued GRO blob (several WG transport packets in one
+   recv, up to ~64 KB) is treated as **one** packet: `device/receive.go` reads only the
+   first header, the tail breaks the AEAD → the packet is dropped → **download degrades**.
 
-> Замечание против самой GRO-версии, которое надо снять repro: если баг чисто в
-> GOOS-логике, он должен бить download и на стабильной сети, не только на сотовой.
-> Если на стабильной сети download жив — либо GRO коалесит по-разному на разных
-> интерфейсах, либо GRO не единственная причина (тогда вес смещается к кандидату №2).
+`ClientBind` (the detour path) does not call `controlFns`/`supportsUDPOffload`, reads
+one datagram at a time (`BatchSize()=1`) — there is no offload machinery at all, so the path
+is immune. This explains why "`detour: direct` cures it".
 
----
-
-## План проверки (эксперимент, не релиз)
-
-Один дискриминирующий замер, изолирующий именно RX:
-
-0. **(Бесплатно, без сборки ядра) Сначала снять факт `rxOffload`.** Залогировать
-   фактический возврат `supportsUDPOffload(conn)` → `(txOffload, rxOffload)` на
-   целевом Android. Это дискриминирует всю GRO-гипотезу до любого патча:
-   - `rxOffload == false` → GRO на этом ядре не активируется, корень №1 **мёртв** без
-     repro; вес немедленно уходит на кандидат №2 (тихий хэндовер).
-   - `rxOffload == true` → GRO взведён, переходим к шагу 1 (изолировать именно RX).
-
-1. Запатчить `conn/controlfns_linux.go`: пропускать `setsockopt(UDP_GRO)` при
-   `runtime.GOOS == "android"` (TX/GSO **не трогать**, чтобы `txOffload` оставался
-   `true` и эксперимент проверял только RX). Тогда `rxOffload` читается `false` и
-   приём идёт обычным путём.
-2. Собрать ядро и воспроизвести no-detour WG-endpoint на **любом** Android
-   (эмулятор/устройство — баг детерминирован в коде, оператор не нужен), снять
-   download под плотным потоком.
-3. Желательно — пакетная проверка: реально ли `recvmsg` отдаёт >MTU датаграммы на
-   этом сокете (подтверждает, что GRO коалесит).
-
-Исходы:
-- download починился при живом upload → корень = GRO-на-android **подтверждён**, и
-  минимальный фикс найден тем же шагом;
-- не починился → переходим к кандидату №2 (тихий хэндовер).
+**Only the dead RX parsing branch is deterministic** (the split path on android never
+calls `splitCoalescedMessages`). The **activation** of offload is not: `rxOffload`
+is set only if the android kernel returned `UDP_GRO == 1` (see item 1), and even with
+`rxOffload` set, the bug **shows up** only when the kernel coalesces at that moment —
+a dense incoming flow (download) is needed. On sparse traffic the kernel delivers one packet at a time —
+no gluing — and it works. So the "bug in the code" is unparsed GRO **provided that**
+GRO got enabled at all; the first is deterministic, the second is runtime-dependent and needs
+a repro (or a direct measurement of `rxOffload`, see step 0).
 
 ---
 
-## Решение
+## Refuted hypotheses (by the code — do not repeat)
 
-Пока **нет** — это таска-расследование. Код в ядро/submodule — только после repro.
-
-**Кандидат на фикс (когда подтверждён):** гейтить `UDP_GRO`-setsockopt
-(`controlfns_linux.go`) и/или чтение `rxOffload` (`features_linux.go`) за `!android`,
-чтобы `StdNetBind` на android не объявлял offload, который не умеет разбирать. Это
-откатывает android на «без offload» — поведение, идентичное рабочему detour-пути.
-
-> NB: фикс «добавить RX self-disable в linux-ветку» был бы **no-op** — эта ветка на
-> android мёртвый код. Корень = split-brain GOOS, а не отсутствие fallback.
+| # | Hypothesis | Why it was rejected |
+|---|------------|---------------------|
+| 1 | MTU / fragmentation | The symptom is asymmetric (RX-only); with MTU it would cut symmetrically. |
+| 2 | No-detour has no network strategy / smart interface choice | The endpoint and direct call the **same** constructor `dialer.NewWithOptions → NewDefault`; `networkStrategy` is gated only on `AutoDetectInterface`/`platformInterface`/`!disableDefaultBind` — the same for both. On Android both are bound to the interface through `ProtectFunc == AutoDetectInterfaceFunc` (`route/network.go:340,368`). The difference is not in the interface choice. |
+| 3 | The `DirectOutbound` flag affects the dialer | `DirectOutbound` is a write-only field; it is not passed to `NewDefault` and is not read anywhere. |
+| 4 | A "bare `ListenPacket` without a strategy" (`client_bind.go:89`) is the root | That branch is multi-peer / without an explicit endpoint. Single-peer + a valid endpoint gives `isConnect=true` (`endpoint.go:208`) → `DialContext`, not `ListenPacket`. And on no-detour `ClientBind` is not used at all. |
 
 ---
 
-## Acceptance (для будущего фикса)
+## Open second candidate (if the GRO fix does not cure it fully)
 
-- [x] No-detour WG-endpoint на Android даёт download, сопоставимый с `detour: direct`.
-- [x] Фикс не ломает offload/производительность на «настоящем» Linux (не-android) —
-      гейт за `!android`, а не глобальное отключение.
-- [x] Регресс: plain WG **и** AmneziaWG endpoint; single-peer (`isConnect`) и
-      multi-peer (`ListenPacket`) пути.
-- [x] Юнит/интеграционный тест на coalesced-receive (сейчас отсутствует — поэтому
-      дефект и проскочил) — не нужен: патч снят при миграции на 1.14, фикс стал апстрим-родным
+**A silent handover / an IP change without an interface change.** The re-bind of the socket on a network change goes
+through `onPauseUpdated` → `device.Up()` → `BindUpdate()`. But the `NetworkWake` event
+is emitted only from `notifyInterfaceUpdate`, and the mobile monitor
+(`experimental/libbox/monitor.go:95-98`) deduplicates by **Name+Index, ignoring
+Addresses**. A change of source IP on the same interface → the event is suppressed → the socket is not
+reopened. Not the `StdNetBind`-vs-`ClientBind` path, but a standalone network
+candidate — keep it open.
+
+> A remark against the GRO version itself, to be removed by a repro: if the bug is purely in the
+> GOOS logic, it must hit download on a stable network too, not only on cellular.
+> If download is alive on a stable network — either GRO coalesces differently on different
+> interfaces, or GRO is not the only cause (then the weight shifts to candidate no. 2).
 
 ---
 
-## Источники (проверено по живому коду)
+## Verification plan (an experiment, not a release)
 
-- `transport/wireguard/endpoint.go:200-215` — развилка StdNetBind vs ClientBind.
+One discriminating measurement that isolates exactly RX:
+
+0. **(Free, no core build) First take the `rxOffload` fact.** Log the
+   actual return of `supportsUDPOffload(conn)` → `(txOffload, rxOffload)` on the
+   target Android. This discriminates the whole GRO hypothesis before any patch:
+   - `rxOffload == false` → GRO does not activate on this kernel, root no. 1 is **dead** without a
+     repro; the weight immediately goes to candidate no. 2 (a silent handover).
+   - `rxOffload == true` → GRO is set, go to step 1 (isolate exactly RX).
+
+1. Patch `conn/controlfns_linux.go`: skip `setsockopt(UDP_GRO)` when
+   `runtime.GOOS == "android"` (**do not touch** TX/GSO, so that `txOffload` stays
+   `true` and the experiment tests only RX). Then `rxOffload` reads `false` and
+   receive goes the ordinary way.
+2. Build the core and reproduce a no-detour WG endpoint on **any** Android
+   (emulator/device — the bug is deterministic in the code, no operator needed), take
+   download under a dense flow.
+3. Preferably a packet-level check: does `recvmsg` really return datagrams >MTU on
+   this socket (confirms that GRO coalesces).
+
+Outcomes:
+- download got fixed while upload is alive → root = GRO-on-android **confirmed**, and the
+  minimal fix was found in the same step;
+- not fixed → go to candidate no. 2 (a silent handover).
+
+---
+
+## Decision
+
+For now **none** — this is an investigation task. Code into the core/submodule only after a repro.
+
+**Fix candidate (when confirmed):** gate the `UDP_GRO` setsockopt
+(`controlfns_linux.go`) and/or the read of `rxOffload` (`features_linux.go`) behind `!android`,
+so that `StdNetBind` on android does not declare an offload it cannot parse. This
+rolls android back to "no offload" — behavior identical to the working detour path.
+
+> NB: a fix "add an RX self-disable to the linux branch" would be a **no-op** — that branch on
+> android is dead code. The root = the GOOS split-brain, not the absence of a fallback.
+
+---
+
+## Acceptance (for the future fix)
+
+- [x] A no-detour WG endpoint on Android gives download comparable to `detour: direct`.
+- [x] The fix does not break offload/performance on "real" Linux (non-android) —
+      the gate is behind `!android`, not a global disable.
+- [x] Regression: plain WG **and** an AmneziaWG endpoint; single-peer (`isConnect`) and
+      multi-peer (`ListenPacket`) paths.
+- [x] A unit/integration test for coalesced receive (absent now — which is why the
+      defect slipped through) — not needed: the patch was dropped on migration to 1.14, the fix became upstream-native
+
+---
+
+## Sources (checked against live code)
+
+- `transport/wireguard/endpoint.go:200-215` — the StdNetBind vs ClientBind fork.
 - `common/dialer/wireguard.go`, `default.go:374` — `WireGuardListener` / `WireGuardControl`.
 - `common/dialer/detour.go:82` — `DetourDialer.Upstream()` → direct.
-- `sing/common/upstream.go:13` — `common.Cast` рекурсия по `Upstream()`.
-- `transport/wireguard/client_bind.go:53-99` — `isConnect` Dial vs Listen, кэш `c.conn`.
-- `conn/controlfns_linux.go:40,47` — PKTINFO под `runtime.GOOS != "android"` guard;
-  `controlfns_linux.go:64` — `setsockopt(UDP_GRO,1)` **без** android-guard'а.
-- `conn/features_linux.go:32-36` — `supportsUDPOffload` читает `UDP_GRO` назад,
-  `rxOffload = (opt == 1)` (рантайм-зависимо от ядра).
-- `conn/bind_std.go:212,221,272,328,463` — диспетчер offload под `runtime.GOOS=="linux"`.
-- `conn/control_linux.go` (`linux && !android`) vs `control_default.go` (stub на android).
-- `device/receive.go` — coalesced-блоб трактуется как один пакет.
-- `route/network.go:340,368` — `ProtectFunc == AutoDetectInterfaceFunc` на android.
-- `experimental/libbox/monitor.go:95-98` — моб. монитор дедупит по Name+Index.
+- `sing/common/upstream.go:13` — `common.Cast` recursion over `Upstream()`.
+- `transport/wireguard/client_bind.go:53-99` — `isConnect` Dial vs Listen, the `c.conn` cache.
+- `conn/controlfns_linux.go:40,47` — PKTINFO under the `runtime.GOOS != "android"` guard;
+  `controlfns_linux.go:64` — `setsockopt(UDP_GRO,1)` **without** an android guard.
+- `conn/features_linux.go:32-36` — `supportsUDPOffload` reads `UDP_GRO` back,
+  `rxOffload = (opt == 1)` (runtime-dependent on the kernel).
+- `conn/bind_std.go:212,221,272,328,463` — the offload dispatcher under `runtime.GOOS=="linux"`.
+- `conn/control_linux.go` (`linux && !android`) vs `control_default.go` (the stub on android).
+- `device/receive.go` — a coalesced blob is treated as one packet.
+- `route/network.go:340,368` — `ProtectFunc == AutoDetectInterfaceFunc` on android.
+- `experimental/libbox/monitor.go:95-98` — the mobile monitor dedups by Name+Index.

@@ -1,51 +1,53 @@
 # SPEC: 001 — FORK_BOOTSTRAP
 
-**Фича:** [BUILD_CI_CD](../../FEATURES/001-BUILD_CI_CD/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [BUILD_CI_CD](../../FEATURES/001-BUILD_CI_CD/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) |
-| Статус | C (complete) |
+| Type | F (feature) |
+| Status | C (complete) |
 
-Заложить скелет downstream'а `sing-box-lx`: remotes, рабочая ветка, build-теги, версия с `-lx`, конвенция маркеров `// lx:` и шаблон гейтинга. После задачи репозиторий — корректный «upstream + ноль фич», готовый принимать XHTTP (002) и AWG (003).
+Lay down the skeleton of the `sing-box-lx` downstream: remotes, the working branch, build tags, a version with `-lx`, the `// lx:` marker convention and the gating template. After the task the repository is a correct "upstream + zero features", ready to accept XHTTP (002) and AWG (003).
 
 ---
 
-## 1. Проблема / контекст
+## 1. Problem / context
 
-`Leadaxe/sing-box-lx` — форк-зеркало upstream (родословная `SagerNet/sing-box` сохранена). Нужна повторяемая инфраструктура downstream'а, при которой каждое будущее изменение изолировано и ребейзопригодно (см. CONSTITUTION § 3).
+`Leadaxe/sing-box-lx` is a fork mirror of upstream (the `SagerNet/sing-box` lineage is preserved). A repeatable downstream infrastructure is needed, in which every future change is isolated and rebase-friendly (see CONSTITUTION § 3).
 
-## 2. Требования
+## 2. Requirements
 
 ### 2.1 Git
-- `origin = Leadaxe/sing-box-lx`, `upstream = SagerNet/sing-box`. **(сделано)**
-- Ветка `lx` базируется на стабильном теге `v1.13.13`. **(сделано)**
-- Default branch на GitHub = `lx`; шумные зеркальные ветки (`dependabot/*`, `dev-*`, `copilot/*`) — вне внимания (можно удалить с origin, не обязательно).
+- `origin = Leadaxe/sing-box-lx`, `upstream = SagerNet/sing-box`. **(done)**
+- The `lx` branch is based on the stable tag `v1.13.13`. **(done)**
+- Default branch on GitHub = `lx`; noisy mirror branches (`dependabot/*`, `dev-*`, `copilot/*`) are out of attention (they may be deleted from origin, not required).
 
-### 2.2 Build-теги
-- Ввести **`with_xhttp`** и **`with_awg`** как опознаваемые теги проекта (фактический код — в 002/003). Зафиксировать **канонический набор тегов сборки lx** в одном месте (см. PLAN), переиспользуемый в DoD и CI.
-- Инвариант: без `with_xhttp`/`with_awg` бинарь ведёт себя как upstream.
+### 2.2 Build tags
+- Introduce **`with_xhttp`** and **`with_awg`** as recognized project tags (the actual code is in 002/003). Fix the **canonical set of lx build tags** in one place (see PLAN), reused in the DoD and CI.
+- Invariant: without `with_xhttp`/`with_awg` the binary behaves like upstream.
 
-### 2.3 Версия
-- `sing-box version` должен печатать суффикс **`-lx.N`** (напр. `1.13.13-lx.1`).
-- Суффикс задаётся при сборке (ldflags), не хардкодом в исходниках upstream (минимальный дифф).
+### 2.3 Version
+- `sing-box version` must print the suffix **`-lx.N`** (e.g. `1.13.13-lx.1`).
+- The suffix is set at build time (ldflags), not hardcoded in upstream sources (minimal diff).
 
-### 2.4 Конвенции
-- Документировать и применять маркеры правок upstream-файлов: `// lx:begin <feat>` … `// lx:end <feat>`.
-- Принять шаблон гейтинга `include/<feat>.go` (+ `<feat>_stub.go`), как у upstream `include/wireguard.go`.
+### 2.4 Conventions
+- Document and apply the markers for edits to upstream files: `// lx:begin <feat>` … `// lx:end <feat>`.
+- Adopt the gating template `include/<feat>.go` (+ `<feat>_stub.go`), like upstream `include/wireguard.go`.
 
-### 2.5 CI-скелет
-- Минимальный workflow: сборка `lx` с каноническим набором тегов под linux/amd64 + `go vet` + `sing-box check` на sample-конфиге. (Полная матрица и авто-ребейз — в 004.)
+### 2.5 CI skeleton
+- A minimal workflow: build `lx` with the canonical tag set on linux/amd64 + `go vet` + `sing-box check` on a sample config. (The full matrix and auto-rebase are in 004.)
 
-## 3. Критерии приёмки
+## 3. Acceptance criteria
 
-- `go build ./...` (без тегов) — ок.
-- `go build -tags "<канон lx>" ./cmd/sing-box` — ок (теги пока no-op).
-- Собранный бинарь: `./sing-box version` содержит `-lx.`.
-- Имя выходного файла — `sing-box`.
-- CI-скелет зелёный на push в `lx`.
+- `go build ./...` (without tags) — OK.
+- `go build -tags "<lx canon>" ./cmd/sing-box` — OK (the tags are no-op for now).
+- The built binary: `./sing-box version` contains `-lx.`.
+- The output file name is `sing-box`.
+- The CI skeleton is green on push to `lx`.
 
-## 4. Вне скоупа
+## 4. Out of scope
 
-- Любой код XHTTP/AWG (это 002/003).
-- Полная CI-матрица, релизы, авто-ребейз (это 004).
+- Any XHTTP/AWG code (that is 002/003).
+- The full CI matrix, releases, auto-rebase (that is 004).

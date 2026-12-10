@@ -12,7 +12,7 @@
 | Build-tag | `with_trusttunnel` |
 | Обсуждение | [Leadaxe/sing-box-lx#46](https://github.com/Leadaxe/sing-box-lx/issues/46) |
 | Источник | PR [Leadaxe/sing-box-lx#45](https://github.com/Leadaxe/sing-box-lx/pull/45) (закрыт: три протокола без задачи, сборка ломалась); владелец 2026-10-15: начать с TrustTunnel |
-| Связанные | [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) (свой H2/H3-клиентский код, паттерн `idle_timeout`) · [ENERGY](../../FEATURES/008-ENERGY/FEATURE.md) (никакого трафика в простое) · [CHAIN](../../FEATURES/015-CHAIN/FEATURE.md) (узел как звено) · [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md) (условие снятия) |
+| Связанные | [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md) (свой H2/H3-клиентский код, паттерн `idle_timeout`) · [ENERGY](../../FEATURES/008-ENERGY/FEATURE.ru.md) (никакого трафика в простое) · [CHAIN](../../FEATURES/015-CHAIN/FEATURE.ru.md) (узел как звено) · [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.ru.md) (условие снятия) |
 
 ## 0. TL;DR
 

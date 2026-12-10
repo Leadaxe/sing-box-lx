@@ -1,737 +1,775 @@
-# ALGORITHM: 019 — режимы `urltest`: общий слой проверок и политики режимов
+# ALGORITHM: 019 — `urltest` modes: the shared check layer and the mode policies
 
-**Фича:** [007-URLTEST_BALANCE](../../FEATURES/007-URLTEST_BALANCE/FEATURE.md) · контракт — [SPEC.md](SPEC.md) · составлен в задаче [168](HISTORY.md#task-168); «ALGORITHM 138» в тексте — [ALGORITHM_BALANCER.md](ALGORITHM_BALANCER.md)
+> 🌐 Русская версия: **[ALGORITHM.ru.md](ALGORITHM.ru.md)**.
 
-Формальное описание: что группа наблюдает, что из этого вправе вывести и что делает. Реализация
-сюда не входит. Документ — основание для проверки кода: каждое действие кода должно быть
-применением одного правила из §4–§5.
+**Feature:** [007-URLTEST_BALANCE](../../FEATURES/007-URLTEST_BALANCE/FEATURE.md) · contract — [SPEC.md](SPEC.md) · written in task [168](HISTORY.md#task-168); "ALGORITHM 138" in the text means [ALGORITHM_BALANCER.md](ALGORITHM_BALANCER.md)
 
-**Статус: реализован, принят владельцем в целом 2026-11-30.** Решения владельца от 2026-11-29
-и 2026-11-30 собраны в §9 и внесены в правила. То, что добавлено при составлении, собрано в
-§10: владелец прочитал раздел и принял его в целом; пункт П1 он пересмотрел, итог — правила F6
-и F8. Дальнейшая находка стенда или ревью правит сначала этот документ, потом код.
+A formal description: what the group observes, what it may conclude from that, and what it does. The
+implementation is not part of it. The document is the basis for checking the code: every action of
+the code must be an application of one rule from §4–§5.
 
-**Редакция 2026-12-07: принята владельцем 2026-12-07, реализована, выпущена в `v1.14.7-lx.49`.** Добавленное при составлении —
-в конце §10 (П7–П14), владелец его принял. Редакция меняет `fastest` и удержание:
-ошибка соединения больше не стирает запись, у любой ошибки открытия есть вторая попытка, штрафы
-копятся и тают по времени, выбор срочно уходит с члена без записи, не дожидаясь конца прогона
-(§5.1, §5.2; решения — §9; прежнее состояние — [HISTORY.md](HISTORY.md#task-168-history)). В общем слое изменены
-C4, G1, U1 и добавлены А6, N3, W4. Правила `failover` и балансера не изменены: в §5.3 и §5.4
-дописано только, почему срочное переключение и штрафы им не нужны.
+**Status: implemented, accepted by the owner as a whole on 2026-11-30.** The owner's decisions of
+2026-11-29 and 2026-11-30 are collected in §9 and put into the rules. What was added during writing
+is collected in §10: the owner read the section and accepted it as a whole; he reconsidered item П1,
+and the result is rules F6 and F8. Any further finding from a stand or a review edits this document
+first, then the code.
 
-Балансер (`mode: balancer`) описан в [ALGORITHM задачи 138](ALGORITHM_BALANCER.md)
-и этим документом не меняется. К нему относятся только правила общего слоя §4.2–§4.4 и §4.6.
+**Revision of 2026-12-07: accepted by the owner on 2026-12-07, implemented, released in `v1.14.7-lx.49`.** What was added during
+writing is at the end of §10 (П7–П14), and the owner accepted it. The revision changes `fastest` and
+hold: a connection error no longer erases the record, every open error has a second attempt,
+penalties build up and melt with time, and the selection urgently leaves a member with no record
+without waiting for the end of the run (§5.1, §5.2; decisions — §9; the former state —
+[HISTORY.md](HISTORY.md#task-168-history)). In the shared layer C4, G1, U1 are changed and А6, N3, W4
+are added. The rules of `failover` and the balancer are not changed: §5.3 and §5.4 only add why the
+urgent switch and penalties are not needed there.
 
-## 1. Модель
+The balancer (`mode: balancer`) is described in the [ALGORITHM of task 138](ALGORITHM_BALANCER.md)
+and is not changed by this document. Only the shared-layer rules §4.2–§4.4 and §4.6 apply to it.
 
-Группа `urltest` — упорядоченный список членов `M = [m1 … mk]` в порядке ключа `outbounds`.
-Член — узел (outbound, endpoint) либо группа (`urltest`, `selector`).
+## 1. Model
 
-Что у группы есть:
+A `urltest` group is an ordered list of members `M = [m1 … mk]` in the order of the `outbounds` key.
+A member is a node (outbound, endpoint) or a group (`urltest`, `selector`).
 
-- **Запись задержки** `rec(m)`. Хранилище записей одно на ядро. Ключ записи — лист члена: сам
-  узел, а для члена-группы — узел, до которого она разворачивается по своему текущему выбору.
-  Записи пишут все группы ядра и ручной тест clash-API.
-- **Живость**: `alive(m) ⇔ rec(m)` существует. Другого признака живости у группы нет.
-- **Проба** `P(m)`: HTTP-запрос по TCP к адресу `url` группы через `m`, таймаут `T` = 15 с.
-  Ответ пишет `rec(m)`, отказ или молчание её стирают.
-- **Заявленные сети** `net(m) ⊆ {tcp, udp}` — по типу узла. Группа заявляет обе.
-- **Исход боевого соединения** через выбранного члена: открылось или ошибка открытия.
-- **Штраф** `p(m)` — целое от 0 до `P_max` = 12, только в `fastest` и удержании. Счётчик свой у
-  каждой группы и числится за листом члена. Член с `p(m) ≥ P_bad` = 3 — *плохой*, остальные —
-  *хорошие*. Штраф говорит о качестве члена, а не о его живости (S7).
+What the group has:
 
-Чего группа не видит:
+- **A delay record** `rec(m)`. There is one record store per core. The record key is the leaf of the
+  member: the node itself, and for a member-group the node it expands to by its current selection.
+  All groups of the core and the manual clash-API test write records.
+- **Liveness**: `alive(m) ⇔ rec(m)` exists. The group has no other sign of liveness.
+- **A probe** `P(m)`: an HTTP request over TCP to the group's `url` through `m`, timeout `T` = 15 s.
+  An answer writes `rec(m)`, a refusal or silence erases it.
+- **Declared networks** `net(m) ⊆ {tcp, udp}` — by node type. A group declares both.
+- **The outcome of a live connection** through the selected member: it opened or an open error.
+- **A penalty** `p(m)` — an integer from 0 to `P_max` = 12, only in `fastest` and hold. Each group
+  has its own counter, kept against the member's leaf. A member with `p(m) ≥ P_bad` = 3 is *bad*, the
+  rest are *good*. A penalty speaks of the quality of a member, not of its liveness (S7).
 
-- ходит ли через узел UDP: проба одна, и она по TCP;
-- причину ошибки боевого соединения: узел, назначение или своя сеть;
-- состояние члена, которого она не пробовала: «неизвестен» и «мёртв» по записи не различаются.
+What the group does not see:
 
-Обозначения: `T` = 15 с — таймаут пробы; `δ` = 2 с — пауза перед подтверждающей пробой;
-`ω` = 5 с — сколько текущий член может молчать до начала лесенки и сколько молчащий член
-лесенки удерживает первенство; `σ` = 1 с — шаг лесенки;
-`R` = 5 с — срок годности результата принудительного прогона; `G_udp` = 60 с и `G_tcp` = 15 с —
-наименьший промежуток между пробами одного узла по жалобам; `P_bad` = 3 — число штрафов, с
-которого член плохой; `P_max` = 12 — потолок штрафов; `G_valve` = 2 мин — наименьший промежуток
-между прогонами клапана S11; `cur` — выбранный член; `pos(m)` — место члена в списке, «выше»
-значит меньший номер.
+- whether UDP passes through a node: there is one probe, and it is over TCP;
+- the cause of a live connection error: the node, the destination or its own network;
+- the state of a member it did not probe: "unknown" and "dead" are not told apart by the record.
 
-## 2. Наблюдения
+Notation: `T` = 15 s — the probe timeout; `δ` = 2 s — the pause before a confirming probe;
+`ω` = 5 s — how long the current member may stay silent before the ladder starts, and how long a
+silent ladder member holds the lead; `σ` = 1 s — the ladder step;
+`R` = 5 s — the validity period of a forced run's result; `G_udp` = 60 s and `G_tcp` = 15 s — the
+least interval between probes of one node on complaints; `P_bad` = 3 — the number of penalties from
+which a member is bad; `P_max` = 12 — the penalty ceiling; `G_valve` = 2 min — the least interval
+between runs of the S11 valve; `cur` — the selected member; `pos(m)` — the member's place in the
+list, "above" means a smaller number.
 
-| Наблюдение | Откуда | Что даёт |
+## 2. Observations
+
+| Observation | Source | What it gives |
 |------------|--------|----------|
-| ответ пробы | прогон группы, жалоба | `rec(m)` записана: член жив на момент ответа |
-| отказ или молчание пробы | то же | `rec(m)` стёрта: член мёртв для группы |
-| чужая запись | другая группа, clash-API | то же знание, что своя проба (А4) |
-| ошибка открытия TCP | боевое соединение | вторая попытка и жалоба; в `fastest` ещё штраф, если вторая попытка удалась (S5, F8) |
-| ошибка открытия UDP | боевое соединение | жалоба (U1) либо ничего (U2); в `fastest` ещё вторая попытка и штраф (S6) |
-| исход второй попытки | боевое соединение | открылось через другого члена — первый работает плохо; не открылось — о членах ничего не известно (А6) |
-| сигнал смены сети | платформа | принудительный прогон (N1) |
+| a probe answer | group run, complaint | `rec(m)` is written: the member is alive at the moment of the answer |
+| a probe refusal or silence | same | `rec(m)` is erased: the member is dead for the group |
+| someone else's record | another group, clash-API | the same knowledge as the group's own probe (А4) |
+| a TCP open error | live connection | a second attempt and a complaint; in `fastest` also a penalty if the second attempt succeeded (S5, F8) |
+| a UDP open error | live connection | a complaint (U1) or nothing (U2); in `fastest` also a second attempt and a penalty (S6) |
+| the outcome of the second attempt | live connection | it opened through another member — the first one works badly; it did not open — nothing is known about the members (А6) |
+| a network change signal | platform | a forced run (N1) |
 
-## 3. Аксиомы
+## 3. Axioms
 
-- **А1. Живость узла — ответ на пробу по TCP на адрес группы.** Как у апстрима. Узел, не
-  пропускающий адрес пробы, для группы мёртв, даже если другой трафик через него ходит.
-- **А2. Ошибка UDP о живости узла ничего не доказывает.** Проверки UDP нет, поэтому по UDP группа
-  может только попросить проверку по TCP.
-- **А3. Ошибка боевого TCP-соединения неоднозначна**: мёртв узел, недоступно назначение или
-  упала своя сеть. Одна ошибка — признак, а не вывод
+- **А1. Node liveness is an answer to a TCP probe to the group's address.** As in upstream. A node
+  that does not pass the probe address is dead for the group, even if other traffic goes through it.
+- **А2. A UDP error proves nothing about node liveness.** There is no UDP check, so for UDP the group
+  can only ask for a TCP check.
+- **А3. A live TCP connection open error is ambiguous**: the node is dead, the destination is
+  unreachable, or its own network went down. One error is a sign, not a conclusion
   ([SPEC 054](HISTORY.md#task-054)).
-- **А4. Запись общая.** Запись, сделанная другой группой, — допустимое знание о живости члена.
-  Запись, сделанная замером приложения по своей цели, таким знанием не является (W1).
-- **А5. В `failover` порядок списка — воля пользователя.** Член ниже по списку не должен получать
-  ни трафика, ни проб, пока жив член выше, кроме случаев, перечисленных в §7.
-- **А6. Вторая попытка различает виновного.** Соединение не открылось через одного члена и
-  открылось через другого — признак того, что первый работает плохо: это штраф. Не открылось
-  через обоих — виновато назначение или своя сеть, о членах это ничего не говорит. Ни тот, ни
-  другой исход не делает члена мёртвым: мёртвым его объявляет только проба (А1).
+- **А4. The record is shared.** A record made by another group is acceptable knowledge about the
+  member's liveness. A record made by an app measurement against its own target is not such knowledge
+  (W1).
+- **А5. In `failover` the list order is the user's will.** A member lower in the list must get
+  neither traffic nor probes while a member above it is alive, except the cases listed in §7.
+- **А6. The second attempt tells the guilty one.** A connection did not open through one member and
+  opened through another — a sign that the first one works badly: that is a penalty. It did not open
+  through either — the destination or its own network is at fault, which says nothing about the
+  members. Neither outcome makes a member dead: only a probe declares it dead (А1).
 
-## 4. Общий слой
+## 4. Shared layer
 
-Правила этого раздела одинаковы для всех режимов. Политика режима (§5) отвечает только на три
-вопроса: кого пробовать в прогоне, кого выбрать, что делать с ошибкой боевого соединения.
+The rules of this section are the same for all modes. The mode policy (§5) answers only three
+questions: whom to probe in a run, whom to select, what to do with a live connection error.
 
-### 4.1 Прогоны
+### 4.1 Runs
 
-- **C1. Два вида прогона.** *Плановый* запускает таймер группы каждый `interval`.
-  *Принудительный* запускают: перепроверка группы из API демона или clash-API, сигнал смены сети
-  (N1), аварийный клапан штрафов ([SPEC 054](HISTORY.md#task-054)), каскад от
-  родительской группы (G2).
-- **C2. Плановый прогон** пробует членов, которых назвала политика. Член со свежей записью не
-  пробуется и считается ответившим; свежесть и пауза между прогонами — по
-  [SPEC 125](HISTORY.md#task-125): запись свежая, если сделана после конца прошлого
-  планового прогона, и прогон, пришедший раньше чем через `interval/2` после конца прошлого,
-  пропускается.
-- **C3. Принудительный прогон** пробует членов, которых назвала политика, в порядке, который она
-  задала. Свежесть записей и пауза C2 на него не действуют.
-- **C4. Внеплановый прогон по жалобе** (U1, S5, F9) идёт без паузы C2 и без учёта свежести
-  записей. В `failover` и удержании он пробует тех же членов, что плановый прогон режима; в
-  `fastest` — только членов, на которых пришла жалоба. Жалоба на члена второй попытки (S5)
-  добавляет его к пробуемым и в удержании. Жалоба, пришедшая во время любого прогона группы,
-  ничего не запускает.
+- **C1. Two kinds of run.** A *scheduled* run is started by the group timer every `interval`.
+  A *forced* run is started by: a recheck of the group from the daemon API or the clash API, a
+  network change signal (N1), the penalty emergency valve ([SPEC 054](HISTORY.md#task-054)), a
+  cascade from a parent group (G2).
+- **C2. A scheduled run** probes the members the policy named. A member with a fresh record is not
+  probed and counts as answered; freshness and the pause between runs are per
+  [SPEC 125](HISTORY.md#task-125): a record is fresh if it was made after the end of the previous
+  scheduled run, and a run that comes sooner than `interval/2` after the end of the previous one is
+  skipped.
+- **C3. A forced run** probes the members the policy named, in the order it set. The freshness of
+  records and the pause of C2 do not apply to it.
+- **C4. An unscheduled run on a complaint** (U1, S5, F9) goes without the pause of C2 and without
+  regard to record freshness. In `failover` and hold it probes the same members as the mode's
+  scheduled run; in `fastest` — only the members the complaint came against. A complaint against the
+  second-attempt member (S5) adds it to the probed ones in hold too. A complaint that comes during
+  any run of the group starts nothing.
 
-### 4.2 Член-группа
+### 4.2 Member group
 
-- **G1. Плановый прогон и прогон по жалобе: один запрос через группу.** Член-группа пробуется как
-  узел: `P(m)` — одно соединение через неё. Внутрь группы родитель не идёт и её прогон не
-  запускает. Для самой вложенной группы этот запрос — обычное соединение:
-  - она отмечает активность, то есть её таймер запускается, если стоял, и продлевается;
-  - узел выбирает её политика;
-  - её реакция на ошибку соединения — по её режиму. В `fastest` и удержании это жалоба; второй
-    попытки и штрафа запрос не получает (W4): он измеряет узел, который группа выбрала, а не
-    группу с подстраховкой. В `failover` — жалоба и повтор F8, как для любого трафика;
-  - ответ пишется в запись того листа, на который группа разворачивается после запроса: за это
-    время она могла сменить выбор, а `failover` — ответить через другого члена своим повтором;
-  - отказ стирает запись того листа, на который группа разворачивалась до запроса: группа,
-    которая на ошибке сама стёрла запись и перевыбрала узел, после запроса указывает уже на
-    узел, через который запрос не шёл.
+- **G1. A scheduled run and a complaint run: one request through the group.** A member-group is
+  probed like a node: `P(m)` is one connection through it. The parent does not go inside the group and
+  does not start its run. For the nested group itself this request is an ordinary connection:
+  - it marks activity, that is, its timer is started if it was stopped, and extended;
+  - the node is chosen by its policy;
+  - its reaction to a connection error is per its mode. In `fastest` and hold it is a complaint;
+    the request gets no second attempt and no penalty (W4): it measures the node the group selected,
+    not the group with a safety net. In `failover` — a complaint and the retry F8, as for any
+    traffic;
+  - the answer is written to the record of the leaf the group expands to after the request: in that
+    time it could have changed the selection, and `failover` could have answered through another
+    member with its own retry;
+  - a refusal erases the record of the leaf the group expanded to before the request: a group that
+    erased the record itself on the error and reselected the node points after the request to a node
+    the request did not go through.
 
-  Так же, одним запросом, пробуется член-группа в подтверждающей пробе F4 и на лесенке F6, если
-  прогон не принудительный.
-- **G2. Принудительный прогон: каскад только в авто-группу, до которой дошла политика.** Если
-  политика родителя назвала члена — авто-группу, та выполняет собственный принудительный прогон
-  по своей политике (с учётом R1–R3), после него родитель читает запись её текущего листа. Член,
-  которого политика родителя не назвала, не трогается.
-- **G3. Селектор не раскрывается никогда.** Член-селектор в любом прогоне пробуется одним запросом
-  через его активный пункт. Невыбранные пункты не пробуются.
-- **G4. Перепроверка самого селектора из API** (вызов «проверить группу» для селектора, демон и
-  clash-API) пробует все его пункты, как сейчас. Пункт, который сам группа, пробуется по G2 или G3.
+  A member-group is probed the same way, by one request, in the confirming probe F4 and on the ladder
+  F6 if the run is not forced.
+- **G2. A forced run: a cascade only into the auto group the policy reached.** If the parent's policy
+  named a member that is an auto group, it performs its own forced run by its own policy (subject to
+  R1–R3), after which the parent reads the record of its current leaf. A member the parent's policy
+  did not name is not touched.
+- **G3. A selector is never expanded.** A member-selector is probed in any run by one request through
+  its active item. Unselected items are not probed.
+- **G4. A recheck of the selector itself from the API** (a "check the group" call for a selector,
+  the daemon and the clash API) probes all its items, as now. An item that is itself a group is probed
+  per G2 or G3.
 
-### 4.3 Защита от шторма
+### 4.3 Storm protection
 
-На группу в полёте не больше одного прогона.
+No more than one run in flight per group.
 
-- **R1. Присоединение.** Запрос принудительного прогона, пришедший, пока идёт принудительный
-  прогон этой группы, нового не запускает: он ждёт конца идущего и берёт его результат.
-- **R2. Очередь за плановым.** Запрос принудительного прогона, пришедший, пока идёт плановый или
-  внеплановый, ждёт его конца и затем запускает принудительный.
-- **R3. Готовый результат.** Запрос принудительного прогона, пришедший меньше чем через `R` = 5 с
-  после конца прошлого принудительного прогона этой группы, проб не делает и берёт его результат.
-  Исключений по источнику нет: перепроверка из приложения подчиняется тому же правилу.
-- **R4. Плановый тик**, пришедший во время любого прогона, пропускается.
-- **R5. Ожидание ограничено** контекстом запроса и закрытием группы: закрытие ядра ждущих
-  отпускает.
+- **R1. Joining.** A forced run request that comes while a forced run of this group is in progress
+  does not start a new one: it waits for the end of the running one and takes its result.
+- **R2. A queue behind a scheduled one.** A forced run request that comes while a scheduled or an
+  unscheduled one is in progress waits for its end and then starts a forced run.
+- **R3. A ready result.** A forced run request that comes less than `R` = 5 s after the end of the
+  previous forced run of this group makes no probes and takes its result. There is no exception by
+  source: a recheck from the app obeys the same rule.
+- **R4. A scheduled tick** that comes during any run is skipped.
+- **R5. The wait is bounded** by the request context and the closing of the group: closing the core
+  releases the waiting ones.
 
-### 4.4 Смена сети
+### 4.4 Network change
 
-- **N1.** По сигналу смены сети каждая авто-группа выполняет принудительный прогон по своей
-  политике. Запросы от нескольких родителей и прямой сигнал сходятся в один прогон по R1–R3.
-- **N2 (предложение П2, §10).** Авто-группа, недостижимая из активного дерева маршрутизации,
-  прогон по сигналу смены сети пропускает — тем же условием, которым она пропускает плановые
-  прогоны ([FEATURE 008](../../FEATURES/008-ENERGY/FEATURE.md)). Условие действует, только когда
-  включено усыпление узлов.
-- **N3.** Сигнал смены сети обнуляет штрафы группы (S7) — и тогда, когда прогон пропущен по N2:
-  штрафы набраны в прежней сети.
+- **N1.** On a network change signal every auto group performs a forced run by its own policy.
+  Requests from several parents and the direct signal converge into one run per R1–R3.
+- **N2 (proposal П2, §10).** An auto group unreachable from the active routing tree skips the run on
+  a network change signal — by the same condition by which it skips scheduled runs
+  ([FEATURE 008](../../FEATURES/008-ENERGY/FEATURE.md)). The condition applies only when node idle
+  suspend is on.
+- **N3.** A network change signal zeroes the group's penalties (S7) — also when the run is skipped
+  per N2: the penalties were collected in the previous network.
 
-### 4.5 Ошибка UDP
+### 4.5 UDP error
 
-Действует в `fastest` и `failover`. Балансер сохраняет своё поведение
+Applies in `fastest` and `failover`. The balancer keeps its behaviour
 ([ALGORITHM 138](ALGORITHM_BALANCER.md), UDP).
 
-- **U1. Жалоба.** Ошибка открытия UDP (пакетного или с подключением) через члена, заявившего `udp`, запись не стирает и выбор
-  сама не меняет. Она запускает внеплановый прогон (C4), в котором этот член пробуется по TCP. Не
-  ответил — член мёртв, дальше решает политика. Ответил — член жив. В `failover` приложение
-  получает свою ошибку; в `fastest` соединение получает вторую попытку (S6).
-- **U2. Узел без UDP жалобой не считается.** UDP через члена, не заявившего `udp`, не
-  открывается и ничего не запускает. Поток, пришедший через роутер, отбивает сам роутер, как у
-  апстрима, строкой `ERROR` «UDP is not supported by outbound»; вызов мимо роутера отбивает
-  группа, не обращаясь к узлу, строкой `INFO`.
-- **U3. Ограничители.** По жалобам на UDP один член пробуется не чаще раза в `G_udp` = 60 с, и
-  пока его проба в полёте, новая не начинается.
+- **U1. A complaint.** A UDP open error (packet or connected) through a member that declared `udp`
+  does not erase the record and does not change the selection by itself. It starts an unscheduled run
+  (C4) in which this member is probed over TCP. Did not answer — the member is dead, the policy
+  decides further. Answered — the member is alive. In `failover` the application gets its own error;
+  in `fastest` the connection gets a second attempt (S6).
+- **U2. A node without UDP is not counted as a complaint.** UDP through a member that did not declare
+  `udp` does not open and starts nothing. A flow that came through the router is rejected by the
+  router itself, as in upstream, with an `ERROR` line "UDP is not supported by outbound"; a call
+  bypassing the router is rejected by the group without addressing the node, with an `INFO` line.
+- **U3. Limiters.** On UDP complaints one member is probed no more than once per `G_udp` = 60 s, and
+  while its probe is in flight a new one does not start.
 
-### 4.6 Замер из приложения
+### 4.6 Measurement from the app
 
-- **W1.** Замер одного пункта из API демона (`URLTestOutbound`) в хранилище записей не пишет и
-  записей не стирает. Результат уходит только в ответ вызова.
-- **W2.** Замер через группу остаётся обычным соединением через неё (G1, кроме записи): группа
-  отмечает активность и выбирает узел. Балансер такой замер из самовосстановления исключает, как
-  сейчас.
-- **W3.** Замер одного пункта в clash-API — код апстрима, он по-прежнему пишет в хранилище.
-- **W4.** Замер задержки через группу в `fastest` или удержании — проба родителя (G1), замер
-  приложения (W2) — второй попытки не получает и штрафов не даёт; жалобу даёт. Балансер такой
-  замер из самовосстановления исключает; `failover` повторяет его по F8 (П7, §10). Тест соединения
-  ([SPEC 139](../139-CONNECTION_TEST/SPEC.md)) вторую попытку получает, но штрафов, жалоб и
-  смены выбора не вызывает, как и раньше.
+- **W1.** A measurement of one item from the daemon API (`URLTestOutbound`) does not write to the
+  record store and does not erase records. The result goes only into the reply to the call.
+- **W2.** A measurement through a group stays an ordinary connection through it (G1, except the
+  record): the group marks activity and selects a node. The balancer excludes such a measurement from
+  self-healing, as now.
+- **W3.** A measurement of one item in the clash API is upstream code, it still writes to the store.
+- **W4.** A delay measurement through a group in `fastest` or hold — the parent's probe (G1), an app
+  measurement (W2) — gets no second attempt and gives no penalties; it gives a complaint. The balancer
+  excludes such a measurement from self-healing; `failover` retries it per F8 (П7, §10). The
+  connection test ([SPEC 139](../139-CONNECTION_TEST/SPEC.md)) gets a second attempt but causes no
+  penalties, complaints or selection changes, as before.
 
-## 5. Политики режимов
+## 5. Mode policies
 
 ### 5.1 `fastest`
 
-Выбор апстрима — самый быстрый из живых — плюс своя реакция на ошибки боевых соединений
-([SPEC 054](HISTORY.md#task-054)). Три понятия разведены: *смерть* — член
-не ответил на пробу; *штраф* — член жив, но соединения через него не открываются; *жалоба* —
-просьба проверить члена вне очереди.
+The upstream selection — the fastest of the live ones — plus its own reaction to live connection
+errors ([SPEC 054](HISTORY.md#task-054)). Three notions are kept apart: *death* — the member did not
+answer a probe; *penalty* — the member is alive but connections through it do not open; *complaint* —
+a request to check the member out of turn.
 
-- **S1. Плановый прогон** — все члены. Первыми пробуются выбранные члены (выбор TCP, затем выбор
-  UDP, если он другой), остальные идут в порядке списка.
-- **S2. Выбор.** Члены с записью делятся на хороших и плохих (`p(m) ≥ P_bad`). Выбор — самый
-  быстрый из хороших. Текущий выбор, если он жив и хороший, сменяется, только когда новый
-  быстрее его больше чем на `tolerance`. Хороших нет — выбирается плохой с наименьшим числом
-  штрафов, при равенстве более быстрый. До первой записи — первый член списка, заявивший сеть.
-  Этот выбор делается в конце каждого прогона по всем членам: он окончательный для прогона.
-- **S3. Принудительный прогон** — все члены в порядке S1, затем выбор по S2.
-- **S4. Два выбора.** Для TCP и для UDP выбор ведётся отдельно; для UDP участвуют только члены,
-  заявившие `udp`. Обычно это один член. Счётчик штрафов у члена один на обе сети.
-- **S5. Ошибка открытия соединения.** Соединение, которое не открылось через члена `m` по любой
-  причине, кроме ухода клиента:
-  - запись `m` не стирает и выбор само не меняет;
-  - один раз открывается через другого члена `m′` — первого по порядку S2 среди остальных
-    членов с записью, заявивших сеть (без `tolerance`). Нет ни одного — второй попытки нет;
-  - открылось через `m′` → приложение работает через `m′`, `m` получает штраф (S7). Выбор на
-    `m′` не переходит;
-  - не открылось через `m′` или второй попытки не было → штрафа нет никому, приложению уходит
-    первая ошибка;
-  - во всех случаях на `m` идёт жалоба: `m` пробуется вне очереди (C4), не чаще раза в
-    `G_tcp` = 15 с. Не ответил — запись стёрта, выбор по S2. Ответил — `m` жив, штраф остаётся;
-  - не открылось и через `m′` → жалоба идёт на обоих, и они пробуются одним внеплановым
-    прогоном, каждый со своим сроком `G_tcp`. Так член второй попытки, умерший со старой
-    записью, теряет её и перестаёт быть кандидатом: иначе вторые попытки шли бы через него снова
-    и снова, а `m` не получал бы штрафов.
+- **S1. A scheduled run** — all members. The selected members are probed first (the TCP selection,
+  then the UDP selection if it is different), the rest go in list order.
+- **S2. Selection.** Members with a record are divided into good and bad (`p(m) ≥ P_bad`). The
+  selection is the fastest of the good ones. The current selection, if it is alive and good, is
+  replaced only when the new one is faster than it by more than `tolerance`. No good ones — the bad
+  one with the fewest penalties is selected, at a tie the faster one. Before the first record — the
+  first member of the list that declared the network. This selection is made at the end of every run
+  over all members: it is final for the run.
+- **S3. A forced run** — all members in the order of S1, then the selection per S2.
+- **S4. Two selections.** For TCP and for UDP the selection is kept separately; only members that
+  declared `udp` take part for UDP. Usually it is one member. The penalty counter is one per member for
+  both networks.
+- **S5. A connection open error.** A connection that did not open through member `m` for any reason
+  except the client leaving:
+  - does not erase the record of `m` and does not change the selection by itself;
+  - is opened once through another member `m′` — the first in the order of S2 among the other members
+    with a record that declared the network (without `tolerance`). If there is none — there is no
+    second attempt;
+  - opened through `m′` → the application works through `m′`, `m` gets a penalty (S7). The selection
+    does not move to `m′`;
+  - did not open through `m′` or there was no second attempt → no penalty to anyone, the application
+    gets the first error;
+  - in all cases a complaint goes against `m`: `m` is probed out of turn (C4), no more than once per
+    `G_tcp` = 15 s. Did not answer — the record is erased, selection per S2. Answered — `m` is alive,
+    the penalty stays;
+  - did not open through `m′` either → the complaint goes against both, and they are probed by one
+    unscheduled run, each with its own `G_tcp` term. This way the second-attempt member that died
+    with an old record loses it and stops being a candidate: otherwise second attempts would go
+    through it again and again, and `m` would get no penalties.
 
-  Деления ошибок на «путь мёртв» и «ответ сайта» нет: виновного называет вторая попытка (А6).
-  Уход клиента — ни попытки, ни штрафа, ни жалобы.
-- **S6. UDP.** Ошибка открытия UDP через члена, заявившего `udp`, идёт по S5: вторая попытка
-  через члена, заявившего `udp`, штраф при её успехе, жалоба. Проба по жалобе — по TCP, не чаще
-  раза в `G_udp` = 60 с (U1, U3). Член, не заявивший `udp`, — по U2.
-- **S7. Штрафы.**
-  - `p(m)` растёт на 1 по S5 и не растёт выше `P_max` = 12.
-  - За каждый полный `interval`, прошедший с последнего штрафа члена, счётчик делится пополам с
-    округлением вниз: 12 → 6 → 3 → 1 → 0. Новый штраф начинает отсчёт заново. Член остаётся
-    плохим не меньше одного `interval` после последнего штрафа, с потолком штрафов — три.
-  - Ответ на пробу и открывшиеся соединения счётчик не меняют: они говорят о живости.
-  - Обнуляют все счётчики группы: начало ручной перепроверки этой группы или её родителя (из
-    API демона или clash-API), сигнал смены сети (N3), собственный клапан группы (S11),
-    перезапуск ядра и применение конфига. Принудительный прогон, пришедший каскадом от клапана
-    родителя (G2), штрафы не трогает.
-  - Время считается по монотонным часам, без таймера: деление выполняется при обращении.
-- **S8. Уход по штрафам.** Выбранный член стал плохим → выбор этой сети сразу переходит по S2.
-  Соединения при этом не рвутся: член жив. Назад он возвращается обычным выбором S2 в конце
-  прогона, когда штрафы растаяли.
-- **S9. Срочное переключение.** Действует в прогоне по всем членам (S1, S3). Сеть в срочном
-  состоянии, пока у её выбранного члена нет записи: выбора ещё нет (холодный старт), его проба в
-  этом прогоне не ответила, либо запись стёрта раньше. В срочном состоянии выбор сети переходит
-  на самого быстрого из членов, ответивших в этом прогоне и заявивших сеть, хорошие раньше
-  плохих; пока не ответил никто — на первого, кто ответит. Член со свежей записью, которого
-  плановый прогон не пробовал (C2), считается ответившим. Переход — обычная смена выбора:
-  соединения рвутся или остаются по `interrupt_exist_connections`, на холодном старте тоже
-  (трафик до этого шёл через первого члена списка). Пока у выбранного члена запись есть, выбор
-  до конца прогона по скорости не меняется; в конце — S2.
-- **S10. Ранние записи.** Запись выбранного члена, не ответившего на пробу, стирается сразу, не
-  в конце прогона. При первом срочном состоянии в прогоне ответы, накопленные к этому моменту,
-  пишутся в хранилище сразу, и дальше каждый ответ пишется по мере прихода. В прогоне без срочного состояния записи пишутся одной пачкой в конце, как у апстрима.
-- **S11. Клапан.** Все члены с записью плохие → штрафы группы обнуляются и идёт принудительный
-  прогон (S3), не чаще раза в `G_valve` = 2 мин от конца прошлого такого прогона.
+  There is no division of errors into "the path is dead" and "the site's answer": the second attempt
+  names the guilty one (А6). A client leaving — no attempt, no penalty, no complaint.
+- **S6. UDP.** A UDP open error through a member that declared `udp` goes per S5: a second attempt
+  through a member that declared `udp`, a penalty if it succeeds, a complaint. The complaint probe is
+  over TCP, no more than once per `G_udp` = 60 s (U1, U3). A member that did not declare `udp` — per
+  U2.
+- **S7. Penalties.**
+  - `p(m)` grows by 1 per S5 and does not grow above `P_max` = 12.
+  - For every full `interval` that has passed since the member's last penalty, the counter is halved,
+    rounded down: 12 → 6 → 3 → 1 → 0. A new penalty starts the count again. A member stays bad for no
+    less than one `interval` after the last penalty, with the penalty ceiling — three.
+  - A probe answer and opened connections do not change the counter: they speak of liveness.
+  - All counters of the group are zeroed by: the start of a manual recheck of this group or its parent
+    (from the daemon API or the clash API), a network change signal (N3), the group's own valve (S11),
+    a core restart and a config apply. A forced run that came by a cascade from the parent's valve
+    (G2) does not touch penalties.
+  - Time is counted by a monotonic clock, without a timer: the halving is done on access.
+- **S8. Leaving by penalties.** The selected member became bad → the selection of this network
+  immediately moves per S2. Connections are not broken: the member is alive. It returns by the
+  ordinary selection S2 at the end of a run, when the penalties have melted.
+- **S9. The urgent switch.** Works in a run over all members (S1, S3). A network is in the urgent
+  state while its selected member has no record: there is no selection yet (cold start), its probe in
+  this run did not answer, or the record was erased earlier. In the urgent state the selection of the
+  network moves to the fastest of the members that answered in this run and declared the network, good
+  ones before bad ones; until anyone has answered — to the first one that answers. A member with a
+  fresh record that the scheduled run did not probe (C2) counts as answered. The move is an ordinary
+  selection change: connections are broken or kept per `interrupt_exist_connections`, on a cold start
+  too (the traffic before that went through the first member of the list). While the selected member
+  has a record, the selection does not change by speed until the end of the run; at the end — S2.
+- **S10. Early records.** The record of a selected member that did not answer a probe is erased
+  immediately, not at the end of the run. At the first urgent state in a run, the answers collected
+  by that moment are written to the store at once, and after that each answer is written as it
+  arrives. In a run without the urgent state the records are written in one batch at the end, as in upstream.
+- **S11. The valve.** All members with a record are bad → the group's penalties are zeroed and a
+  forced run (S3) goes, no more than once per `G_valve` = 2 min from the end of the previous such run.
 
-### 5.2 Удержание: `fastest` с `tolerance: false`
+### 5.2 Hold: `fastest` with `tolerance: false`
 
-- **H1. Выбор** — самый быстрый из живых хороших на момент выбора, без `tolerance`; хороших нет
-  — как в S2. До первой записи — первый член списка, заявивший сеть. Два выбора, как в S4.
-- **H2. Плановый прогон** — только удерживаемые члены (выбор TCP и, если отличается, выбор UDP).
-- **H3. Удерживаемый не ответил.** В том же прогоне пробуются остальные члены; сеть, чей член не
-  ответил, срочно переходит по S9 и S10, а в конце прогона — на самого быстрого из живых
-  хороших. Сеть, чей член ответил, его сохраняет.
-- **H4. По скорости группа не уходит.** Член, который отвечает и не стал плохим, удерживается,
-  как бы медленно он ни отвечал. Возврата на бывшего лучшего нет.
-- **H5. Принудительный прогон** — все члены в порядке S1, со срочным переключением S9–S10,
-  затем выбор самого быстрого.
-- **H6. Ошибки соединений и штрафы** — как S5–S7 и S11.
-- **H7. Уход по штрафам.** Удерживаемый член стал плохим → выбор этой сети сразу переходит на
-  самого быстрого из живых хороших, без обрыва соединений (S8). Записи остальных членов в
-  удержании могут быть старше `interval` (H2), поэтому новый удерживаемый сразу пробуется, если
-  прогон группы не идёт; не ответил — H3.
+- **H1. Selection** — the fastest of the live good ones at the moment of selection, without
+  `tolerance`; no good ones — as in S2. Before the first record — the first member of the list that
+  declared the network. Two selections, as in S4.
+- **H2. A scheduled run** — only the held members (the TCP selection and, if different, the UDP
+  selection).
+- **H3. A held member did not answer.** In the same run the other members are probed; the network
+  whose member did not answer moves urgently per S9 and S10, and at the end of the run — to the
+  fastest of the live good ones. A network whose member answered keeps it.
+- **H4. The group does not leave by speed.** A member that answers and has not become bad is held,
+  however slowly it answers. There is no return to the former best.
+- **H5. A forced run** — all members in the order of S1, with the urgent switch S9–S10, then the
+  selection of the fastest one.
+- **H6. Connection errors and penalties** — as S5–S7 and S11.
+- **H7. Leaving by penalties.** The held member became bad → the selection of this network
+  immediately moves to the fastest of the live good ones, without breaking connections (S8). The
+  records of the other members in hold may be older than `interval` (H2), so the new held member is
+  probed at once if no group run is in progress; did not answer — H3.
 
 ### 5.3 `failover`
 
-Один выбранный член `cur` на обе сети. Штрафы и клапан (S7, S8, S11) в этом режиме не
-действуют: порядок списка задал пользователь (А5), и член не опускается за ошибки. Вторая
-попытка и жалоба — F8 и F9. Срочное переключение S9 режиму не нужно: прогон пробует только `cur`
-и членов выше, а замену молчащему `cur` ищет лесенка F6, сколько бы членов ни было в группе.
+One selected member `cur` for both networks. Penalties and the valve (S7, S8, S11) do not apply in
+this mode: the list order was set by the user (А5), and a member is not demoted for errors. The second
+attempt and the complaint are F8 and F9. The urgent switch S9 is not needed by this mode: a run
+probes only `cur` and the members above it, and the replacement for a silent `cur` is looked for by
+the ladder F6, however many members the group has.
 
-- **F1. Старт.** До конца первого прогона `cur = m1`.
-- **F2. Кого пробовать.** В плановом, внеплановом и принудительном прогоне пробуются `cur` и все
-  члены выше него, одновременно. Члены ниже `cur` получают пробы только на лесенке F6.
-- **F3. Спокойное состояние.** `cur` ответил, выше не ответил никто → ничего не меняется.
-- **F4. Возврат наверх.** `cur` ответил, и выше есть ответившие. Через `δ` = 2 с все ответившие
-  верхние пробуются ещё раз, свежесть записи при этом не учитывается. `cur` становится самый
-  верхний из ответивших оба раза. Никто не ответил дважды → ничего не меняется.
-- **F5. Проба `cur` ждётся до её конца.** `cur` признаётся мёртвым, только когда его проба
-  кончилась отказом или вышел её таймаут `T`. Ответ `cur`, пришедший в любой момент до этого,
-  оставляет его выбранным (F3, F4), что бы ни нашла к этому времени лесенка; её пробы тогда
-  отменяются.
-- **F6. Лесенка: поиск замены, пока `cur` молчит.**
-  - Старт. Через `ω` = 5 с молчания `cur` пробуется следующий по списку член ниже него. Если
-    `cur` отказал раньше, лесенка стартует сразу.
-  - Шаг. Каждые `σ` = 1 с без ответа, либо сразу, когда отказал самый нижний из пробуемых,
-    пробуется ещё один член ниже; начатые пробы продолжаются.
-  - Стоп. Член, который ответил (на лесенке или выше `cur`), останавливает спуск: ниже него
-    никто не пробуется.
-  - Выбор. Когда `cur` признан мёртвым, `cur` становится самый верхний из ответивших — выше
-    прежнего `cur` или ниже. Молчащий член выше ответившего удерживает первенство `ω` = 5 с от
-    начала своей пробы: пока этот срок не вышел, группа ждёт его ответа.
-  - Конец. После выбора оставшиеся пробы отменяются. Отменённая проба ничего не записывает:
-    член не становится ни живым, ни мёртвым.
-  - У группы идёт не больше одной лесенки: лесенка — часть прогона, а прогон у группы один (R1–R4).
-- **F7. Не ответил никто.** Все члены опрошены, все пробы кончились без ответа → `cur = m1`.
-  Следующий прогон снова пройдёт F2 и F6 по всему списку.
-- **F8. Ошибка открытия соединения через `cur`** — жалоба (F9). Запись `cur` не стирается, выбор
-  не меняется. TCP-соединение, которое не открылось по любой причине, кроме ухода клиента, один
-  раз открывается через другого члена: через замену, которую уже нашла идущая лесенка, а если
-  её нет — через следующего по списку. Не открылось и там — приложению уходит первая ошибка.
-  UDP не повторяется. Отмена клиентом жалобой не считается и повтора не даёт. Соединение,
-  выбранное до смены `cur` и отказавшее после неё, жалобой на новый `cur` не считается и
-  повторяется через новый `cur`.
-- **F9. Жалоба.** Жалоба на `cur` запускает внеплановый прогон (C4, шаги F2–F7). По жалобам на
-  TCP один член пробуется не чаще раза в `G_tcp` = 15 с, и пока его проба в полёте, новая не
-  начинается. Жалобы на UDP — по U1–U3.
-- **F10. Смена выбора** в F4–F7 делается сразу; старые соединения рвутся или остаются по
-  `interrupt_exist_connections`, как при смене выбора у апстрима.
-- **F11. UDP.** UDP идёт через `cur`. Если `cur` не заявил `udp`, открытие UDP возвращает ошибку
-  (U2), группа не переключается.
+- **F1. Start.** Until the end of the first run `cur = m1`.
+- **F2. Whom to probe.** In a scheduled, unscheduled and forced run `cur` and all members above it
+  are probed, simultaneously. Members below `cur` get probes only on the ladder F6.
+- **F3. The calm state.** `cur` answered, nobody above answered → nothing changes.
+- **F4. Return upwards.** `cur` answered, and some above it answered. After `δ` = 2 s all answered
+  upper members are probed once more, record freshness not taken into account. `cur` becomes the
+  topmost of those that answered both times. Nobody answered twice → nothing changes.
+- **F5. The probe of `cur` is waited out to its end.** `cur` is declared dead only when its probe
+  ended in a refusal or its timeout `T` ran out. An answer of `cur` that comes at any moment before
+  that leaves it selected (F3, F4), whatever the ladder has found by then; its probes are then
+  cancelled.
+- **F6. The ladder: a search for a replacement while `cur` is silent.**
+  - Start. After `ω` = 5 s of silence of `cur`, the next member of the list below it is probed. If
+    `cur` refused earlier, the ladder starts at once.
+  - Step. Every `σ` = 1 s without an answer, or at once when the lowest of the probed ones refused,
+    one more member below is probed; the probes already started continue.
+  - Stop. A member that answered (on the ladder or above `cur`) stops the descent: nobody below it is
+    probed.
+  - Selection. When `cur` is declared dead, `cur` becomes the topmost of those that answered — above
+    the former `cur` or below. A silent member above an answered one holds the lead for `ω` = 5 s
+    from the start of its probe: until that time is out, the group waits for its answer.
+  - End. After the selection the remaining probes are cancelled. A cancelled probe writes nothing:
+    the member becomes neither live nor dead.
+  - A group has no more than one ladder going: the ladder is part of a run, and a group has one run
+    (R1–R4).
+- **F7. Nobody answered.** All members were asked, all probes ended without an answer → `cur = m1`.
+  The next run will again go through F2 and F6 over the whole list.
+- **F8. A connection open error through `cur`** — a complaint (F9). The record of `cur` is not
+  erased, the selection does not change. A TCP connection that did not open for any reason except the
+  client leaving is opened once through another member: through the replacement the running ladder
+  has already found, and if there is none — through the next one in the list. It did not open there
+  either — the application gets the first error. UDP is not retried. A cancellation by the client is
+  not counted as a complaint and gives no retry. A connection selected before `cur` changed and
+  refused after it is not counted as a complaint against the new `cur` and is retried through the new
+  `cur`.
+- **F9. A complaint.** A complaint against `cur` starts an unscheduled run (C4, steps F2–F7). On TCP
+  complaints one member is probed no more than once per `G_tcp` = 15 s, and while its probe is in
+  flight a new one does not start. UDP complaints — per U1–U3.
+- **F10. A selection change** in F4–F7 is made at once; old connections are broken or kept per
+  `interrupt_exist_connections`, as with a selection change in upstream.
+- **F11. UDP.** UDP goes through `cur`. If `cur` did not declare `udp`, opening UDP returns an error
+  (U2), the group does not switch.
 
 ### 5.4 `balancer`
 
-Политика — [ALGORITHM 138](ALGORITHM_BALANCER.md) и
-[SPEC 019](HISTORY.md#task-019), без изменений. Из общего слоя на балансер
-действуют G1–G4, R1–R5, N1–N2, W1–W3. Штрафов S7 у балансера нет. Срочное переключение S9 ему
-не нужно: ответивший узел занимает пустой слот пула прямо во время прогона
-([SPEC 019](HISTORY.md#task-019)), а соединение, которое не открылось, повторяется
-через следующий живой слот.
+The policy is [ALGORITHM 138](ALGORITHM_BALANCER.md) and [SPEC 019](HISTORY.md#task-019), unchanged.
+Of the shared layer, G1–G4, R1–R5, N1–N2, W1–W3 apply to the balancer. The balancer has no penalties
+S7. The urgent switch S9 is not needed by it: a node that answered takes an empty pool slot right
+during the run ([SPEC 019](HISTORY.md#task-019)), and a connection that did not open is retried
+through the next live slot.
 
-## 6. Что обязано выполняться
+## 6. What must hold
 
-- **I1.** В `failover` в любой момент выбран один член, и он один для TCP и UDP.
-- **I2.** В `failover` член ниже `cur` получает от группы пробу только на лесенке F6 и трафик
-  только в повторе F8. Выбор группы на него переходит только по F6. Исключения, которые группа
-  не контролирует, — в §7.
-- **I3.** В `failover` переход на члена выше при живом `cur` требует двух ответов с промежутком не
-  меньше `δ`.
-- **I3а.** В `failover` выбор уходит с `cur`, только когда его собственная проба кончилась без
-  ответа.
-- **I4.** На группу в полёте не больше одного прогона; принудительных — не больше одного за `R`.
-- **I5.** Ошибка UDP не меняет запись и сама не меняет выбор — ни в одном режиме, кроме
-  балансера, где действует [ALGORITHM 138](ALGORITHM_BALANCER.md). В
-  `fastest` она может дать штраф (S6), и выбор тогда меняют штрафы (S8).
-- **I6.** Родитель не запускает прогон вложенной группы, кроме каскада G2.
-- **I7.** Замер приложения (W1) не меняет живость ни одного члена.
-- **I8.** В `fastest` и удержании запись члена стирает только проба: его собственная, проба
-  другой группы или clash-API (А4). Ошибка боевого соединения запись не стирает.
-- **I9.** В `fastest` и удержании одно соединение получает не больше одной второй попытки от
-  одной группы, и удачная вторая попытка выбор не переносит.
-- **I10.** Штраф получает только член, через которого соединение не открылось, и только когда
-  оно открылось через другого. `0 ≤ p(m) ≤ P_max`.
-- **I11.** Пока у выбранного члена есть запись и он хороший, выбор сети внутри прогона не
-  меняется. Смена по скорости бывает только в конце прогона по всем членам (в удержании — только
-  в конце принудительного прогона и прогона со срочным переключением).
-- **I12.** В прогоне по всем членам сеть не остаётся на члене без записи дольше, чем до первого
-  ответа члена, заявившего эту сеть.
-- **I13.** Смена выбора из-за штрафов соединений не рвёт; смена из-за смерти члена и
-  окончательный выбор прогона рвут их по `interrupt_exist_connections`.
+- **I1.** In `failover` at any moment one member is selected, and it is one for TCP and UDP.
+- **I2.** In `failover` a member below `cur` gets a probe from the group only on the ladder F6 and
+  traffic only in the retry F8. The group's selection moves to it only per F6. Exceptions that the
+  group does not control are in §7.
+- **I3.** In `failover` a move to a member above while `cur` is alive requires two answers with a gap
+  of no less than `δ`.
+- **I3а.** In `failover` the selection leaves `cur` only when its own probe ended without an answer.
+- **I4.** No more than one run in flight per group; no more than one forced run per `R`.
+- **I5.** A UDP error changes neither the record nor, by itself, the selection — in any mode except
+  the balancer, where [ALGORITHM 138](ALGORITHM_BALANCER.md) applies. In `fastest` it may give a
+  penalty (S6), and the selection is then changed by the penalties (S8).
+- **I6.** A parent does not start the run of a nested group, except the cascade G2.
+- **I7.** An app measurement (W1) does not change the liveness of any member.
+- **I8.** In `fastest` and hold a member's record is erased only by a probe: its own, a probe of
+  another group or of the clash API (А4). A live connection error does not erase the record.
+- **I9.** In `fastest` and hold one connection gets no more than one second attempt from one group,
+  and a successful second attempt does not move the selection.
+- **I10.** A penalty is given only to the member through which the connection did not open, and only
+  when it opened through another. `0 ≤ p(m) ≤ P_max`.
+- **I11.** While the selected member has a record and is good, the selection of the network does not
+  change inside a run. A change by speed happens only at the end of a run over all members (in hold —
+  only at the end of a forced run and of a run with the urgent switch).
+- **I12.** In a run over all members a network does not stay on a member with no record longer than
+  until the first answer of a member that declared this network.
+- **I13.** A selection change because of connection penalties does not break connections; a change
+  because of a member's death and the final selection of a run break them per
+  `interrupt_exist_connections`.
 
-Цена в цифрах:
+The cost in numbers:
 
-- плановый прогон `failover` в спокойном состоянии: `pos(cur)` проб на `interval`;
-- возврат наверх: ещё не больше `pos(cur) − 1` проб и `δ` = 2 с;
-- переключение с отказавшего `cur`: члены, отвечающие отказом, проходятся за доли секунды;
-  молчащий `cur` ждётся `T` = 15 с, замена к этому моменту найдена лесенкой, сколько бы молчащих
-  членов ни стояло между ними (три молчащих и живой четвёртый — около 15 с); если `cur` отказал
-  сразу, а ниже молчат `n` членов подряд — около `ω + n − 1` секунд;
-- лесенка: не больше одной новой пробы в `σ` = 1 с и одной лесенки на группу;
-- жалобы: не больше одной пробы члена за 15 с (TCP) и за 60 с (UDP);
-- `fastest`, большая группа: выбор уходит с мёртвого члена за время его пробы — сразу при отказе,
-  `T` = 15 с при молчании, — а на холодном старте за время первого ответа, сколько бы членов ни
-  было в группе. Длина всего прогона — около `N/10 ×` средняя длительность пробы — на это больше
-  не влияет;
-- `fastest`, член умер между прогонами и молчит: при трёх и более соединениях выбор уходит
-  штрафами к концу их таймаута (около 15 с); при одном-двух — пробой по жалобе, около 30 с;
-- обрывов соединений за один прогон — до двух на сеть: при срочном переключении и при
-  окончательном выборе, если он отличается от срочного больше чем на `tolerance`;
-- плохой член возвращается в хорошие не раньше чем через один `interval` после последнего
-  штрафа (3–5 штрафов) и не позже чем через три (12 штрафов).
+- a scheduled `failover` run in the calm state: `pos(cur)` probes per `interval`;
+- return upwards: no more than `pos(cur) − 1` more probes and `δ` = 2 s;
+- switching away from a refusing `cur`: members that answer with a refusal are passed in fractions of
+  a second; a silent `cur` is waited out for `T` = 15 s, the replacement is found by the ladder by
+  that moment, however many silent members stand between them (three silent and a live fourth — about
+  15 s); if `cur` refused at once and `n` members below it are silent in a row — about `ω + n − 1`
+  seconds;
+- the ladder: no more than one new probe per `σ` = 1 s and one ladder per group;
+- complaints: no more than one probe of a member per 15 s (TCP) and per 60 s (UDP);
+- `fastest`, a large group: the selection leaves a dead member in the time of its probe — at once on a
+  refusal, `T` = 15 s on silence — and on a cold start in the time of the first answer, however many
+  members the group has. The length of the whole run — about `N/10 ×` the average probe duration — no
+  longer affects this;
+- `fastest`, a member died between runs and is silent: with three or more connections the selection
+  leaves by penalties by the end of their timeout (about 15 s); with one or two — by a complaint
+  probe, about 30 s;
+- connection breaks per run — up to two per network: at the urgent switch and at the final selection,
+  if it differs from the urgent one by more than `tolerance`;
+- a bad member returns to the good ones no sooner than one `interval` after the last penalty (3–5
+  penalties) and no later than three (12 penalties).
 
-## 7. Ограничения
+## 7. Limits
 
-- **L1. Узел отвечает на пробу, но рвёт боевые соединения.** В `fastest` такой член копит
-  штрафы и уходит вниз (S7, S8, L9). В `failover` такой `cur`
-  удерживается: жалоба запускает пробу, проба отвечает. Соединения, которые не открылись,
-  уходят повтором F8 через следующего по списку; причина неотличима от недоступного назначения
-  (А3). Недоступность сайта, которая видна не при открытии, а позже (поток закрыт без данных),
-  группа не видит и не повторяет.
-- **L1а. Молчащий `cur` меняется за `T`.** Пока его проба не кончилась, группа остаётся на нём;
-  соединения в это время спасает повтор F8, после `ω` + нескольких `σ` — через найденную замену.
-- **L1б. Члены ниже получают единичные соединения и пробы при живом `cur`.** Повтор F8 отправляет
-  сорвавшееся соединение следующему по списку; `cur`, молчащий дольше `ω`, запускает пробу
-  следующего. Резерв в конце списка это задевает, только когда все члены выше него молчат или
-  когда `cur` стоит прямо перед ним.
-- **L2. Узел с живым TCP и мёртвым UDP** не обнаруживается ни в одном режиме (А2).
-- **L3. `failover` и узел без UDP.** Пока `cur` не заявляет `udp`, UDP через группу не работает.
-- **L4. Члены ниже `cur` не всегда нетронуты.** Их могут пробовать: другая группа, где они тоже
-  члены; собственный таймер вложенной группы, пока он не остановился по `idle_timeout`; сигнал
-  смены сети для вложенной авто-группы, если N2 не принято или усыпление выключено; замеры
-  приложения.
-- **L5. Запрос через вложенный балансер** пишет запись под узлом его последнего выбора, а это
-  может быть не тот узел, через который прошёл запрос. Провал стирает запись этого узла для всех
-  групп. Поведение существующее, такое же, как у замера через балансер.
-- **L6. Принудительный прогон `failover` не обновляет задержки членов ниже первого ответившего.**
-- **L7. Медленный, но живой член лесенки может проиграть.** Член, который отвечает на пробу
-  дольше `ω` = 5 с, теряет первенство перед ответившим ниже него. Группа вернётся на него
-  обычным возвратом F4, если на следующих прогонах он ответит дважды.
-- **L8. Чужая запись в `failover`.** Свежая запись члена выше, сделанная другой группой, считается
-  первым ответом в F4; второй ответ всегда собственная проба.
-- **L9. Сайт не открывается только через выбранного члена `fastest`.** Каждое такое соединение
-  ждёт свою ошибку (до `T`) и уходит второй попыткой, пока член не наберёт три штрафа. Через
-  `interval` у него остаётся один штраф, он может вернуться, и хватает двух новых ошибок, чтобы
-  выбор ушёл снова: цена — два задержанных соединения на период (сценарий 29).
-- **L10. Пачка соединений к одному назначению** даёт столько штрафов, сколько в ней соединений:
-  страница с шестью соединениями к недоступному через члена хосту делает его плохим за секунду
-  и на два периода, пачка из двенадцати — на три. Различения по назначениям нет.
-- **L11. Молчащий мёртвый член при редком трафике.** Одно-два соединения штрафами выбор не
-  уводят; его уводит проба по жалобе, около 30 с от первого соединения. До редакции 2026-12-07
-  выбор уходил после первой удачной запасной попытки, около 15 с.
-- **L12. Вложенные группы умножают попытки.** Вторая попытка у каждой группы своя: соединение
-  через `fastest`-родителя с членом-`fastest`-группой может открываться до четырёх раз.
-- **L13. Упала своя сеть.** Соединения не открываются ни через кого, штрафов нет (А6). Пробы по
-  жалобам раз в `G_tcp` снимают выбранных членов по одному, пока не придёт сигнал смены сети
-  или плановый прогон.
-- **L14. Штраф числится за листом.** Член-группа, сменившая свой выбор, штрафы прежнего листа за
-  собой не несёт; узел, входящий в две группы, имеет в каждой свой счётчик.
-- **L15. Обрыв дважды за прогон.** Срочный выбор — первый ответивший, а не лучший; окончательный
-  выбор может уйти с него и оборвать соединения, открытые за время прогона.
+- **L1. A node answers the probe but breaks live connections.** In `fastest` such a member collects
+  penalties and goes down (S7, S8, L9). In `failover` such a `cur` is held: a complaint starts a
+  probe, the probe answers. Connections that did not open go by the retry F8 through the next one in
+  the list; the cause is indistinguishable from an unreachable destination (А3). A site's
+  unreachability that shows not at open but later (the stream closed without data) is not seen by the
+  group and is not retried.
+- **L1а. A silent `cur` is replaced in `T`.** Until its probe has ended, the group stays on it;
+  connections at that time are saved by the retry F8, after `ω` + a few `σ` — through the found
+  replacement.
+- **L1б. Members below get single connections and probes while `cur` is alive.** The retry F8 sends a
+  failed connection to the next one in the list; a `cur` silent for longer than `ω` starts a probe of
+  the next one. The reserve at the end of the list is touched by this only when all members above it
+  are silent or when `cur` stands right before it.
+- **L2. A node with live TCP and dead UDP** is not detected in any mode (А2).
+- **L3. `failover` and a node without UDP.** While `cur` does not declare `udp`, UDP through the
+  group does not work.
+- **L4. Members below `cur` are not always untouched.** They may be probed by: another group where
+  they are also members; the nested group's own timer until it stopped by `idle_timeout`; a network
+  change signal for a nested auto group, if N2 is not accepted or idle suspend is off; app
+  measurements.
+- **L5. A request through a nested balancer** writes the record under the node of its last selection,
+  and that may not be the node the request went through. A failure erases this node's record for all
+  groups. The behaviour is existing, the same as for a measurement through a balancer.
+- **L6. A forced `failover` run does not refresh the delays of members below the first one that
+  answered.**
+- **L7. A slow but live ladder member may lose.** A member that answers a probe in more than
+  `ω` = 5 s loses the lead to an answered member below it. The group will return to it by the ordinary
+  return F4, if on the following runs it answers twice.
+- **L8. Someone else's record in `failover`.** A fresh record of a member above, made by another
+  group, counts as the first answer in F4; the second answer is always the group's own probe.
+- **L9. A site does not open only through the selected `fastest` member.** Every such connection
+  waits for its own error (up to `T`) and goes by a second attempt until the member collects three
+  penalties. After `interval` it has one penalty left, it may return, and two new errors are enough
+  for the selection to leave again: the cost is two delayed connections per period (scenario 29).
+- **L10. A burst of connections to one destination** gives as many penalties as it has connections: a
+  page with six connections to a host unreachable through the member makes it bad in a second and for
+  two periods, a burst of twelve — for three. There is no distinction by destinations.
+- **L11. A silent dead member under rare traffic.** One or two connections do not take the selection
+  away by penalties; it is taken away by the complaint probe, about 30 s from the first connection.
+  Before the revision of 2026-12-07 the selection left after the first successful spare attempt, about
+  15 s.
+- **L12. Nested groups multiply attempts.** Each group has its own second attempt: a connection
+  through a `fastest` parent with a `fastest`-group member may open up to four times.
+- **L13. Its own network went down.** Connections do not open through anyone, there are no penalties
+  (А6). Complaint probes once per `G_tcp` remove the selected members one by one until a network
+  change signal or a scheduled run comes.
+- **L14. A penalty is kept against the leaf.** A member-group that changed its selection does not
+  carry the penalties of the former leaf; a node that is in two groups has its own counter in each.
+- **L15. A break twice per run.** The urgent selection is the first that answered, not the best; the
+  final selection may leave it and break the connections opened during the run.
 
-## 8. Проверка по сценариям
+## 8. Check by scenarios
 
-Список `[A, B, C]`, `interval` = 3 мин, если не сказано иное. «✓» — проба ответила, «✗» — нет.
+The list `[A, B, C]`, `interval` = 3 min unless said otherwise. "✓" — the probe answered, "✗" — it did
+not.
 
-1. **Трафик до первого прогона (F1).** Старт, соединение приходит до конца первого прогона →
-   идёт через `A`.
-2. **Спокойное состояние (F2, F3).** `cur = A`. Тик: проба `A` ✓. `B`, `C` не пробуются.
-3. **Отказ основного, резерв жив (F6).** `cur = A`. Тик: `A` ✗ (отказ) → лесенка сразу: `B` ✓ →
-   `cur = B`. `C` не пробуется.
-4. **Основной и второй отвечают отказом (F6).** `cur = A`. Тик: `A` ✗ → `B` ✗ → сразу `C` ✓ →
-   `cur = C`. Доли секунды.
-4а. **Три молчащих, четвёртый жив (F5, F6).** `[A, B, C, D, E]`, `cur = A`. 0 с — проба `A`; 5 с —
-   проба `B`; 6 с — `C`; 7 с — `D` ✓, спуск остановлен, `E` не пробуется. 15 с — у `A` вышел
-   таймаут; `B` и `C` молчат дольше 5 с → `cur = D`. Пробы `B` и `C` отменены, их записи не
-   тронуты.
-4б. **Текущий отказал сразу, второй молчит (F6, первенство).** `cur = A`. 0 с — `A` ✗, проба `B`;
-   1 с — проба `C` ✓; `B` молчит. 5 с — первенство `B` вышло → `cur = C`.
-4в. **Медленный второй успевает (F6, первенство).** `cur = A`. 0 с — `A` ✗, проба `B`; 1 с — `C` ✓;
-   2 с — `B` ✓ → `cur = B`: он выше и ответил в свой срок.
-4г. **Медленный текущий остаётся (F5).** `cur = A`, `A` отвечает за 8 с. 5 с — проба `B` ✓. 8 с —
-   `A` ✓ → `cur = A`, проба лесенки отброшена.
-5. **Возврат наверх (F4).** `cur = C`. Тик: `C` ✓, `A` ✗, `B` ✓. Через 2 с: `B` ✓ → `cur = B`.
-   Следующий тик: `B` ✓, `A` ✓; через 2 с `A` ✓ → `cur = A`.
-6. **Разовый ответ верхнего (F4).** `cur = B`. Тик: `B` ✓, `A` ✓. Через 2 с: `A` ✗ → `cur = B`.
-7. **Текущий умер, верхний ожил (F6, выбор).** `cur = B`. Тик: `B` ✗, `A` ✓ → `cur = A` без второй
-   пробы.
-8. **Все мертвы, затем ожил нижний, верхний нет (F7, F6).** `cur = A`. Тик 1: `A` ✗, `B` ✗,
-   `C` ✗ → `cur = A`. Тик 2: `A` ✗, `B` ✗, `C` ✓ → `cur = C`.
-9. **Отказ боевого соединения, узел мёртв (F8, F9).** `cur = A`, сервер `A` остановлен.
-   Соединение через `A` получает отказ → оно же открывается через `B` и работает; жалоба →
-   прогон: `A` ✗, лесенка `B` ✓ → `cur = B`.
-10. **Отказ боевого соединения, виновато назначение (F8, F9, L1).** `cur = A`, сайт недоступен
-    отовсюду. Соединение через `A` — таймаут → повтор через `B` — таймаут → приложению ошибка.
-    Жалоба → прогон: `A` ✓ → `cur = A`. Следующая жалоба на `A` раньше чем через 15 с пробы не
-    запускает.
-11. **Сайт не открывается только через основной (F8, L1).** `cur = A`. Соединение к сайту через
-    `A` не открывается → повтор через `B` открывается, приложение работает. Проба `A` ✓ →
-    `cur = A`: остальной трафик идёт через `A`.
-12. **Ошибка рукопожатия (F8, F9).** `cur = A`, ошибка рукопожатия → повтор через `B`; жалоба →
-    прогон: `A` ✓ → ничего; `A` ✗ → лесенка.
-12а. **Повтор через найденную замену (F8).** Сценарий 4а, 9-я секунда: `D` уже ответил. Новое
-    соединение через `A` не открывается → повтор идёт через `D`, а не через молчащий `B`.
-13. **UDP на текущем узле без UDP (F11, U2).** `cur = A`, `A` не заявляет `udp`. Открытие UDP →
-    ошибка приложению (роутер, строка `ERROR`), проб нет, `cur = A`, член ниже UDP не получает.
-14. **UDP-ошибка на узле с UDP (U1, U3).** `cur = A`. Открытие UDP → ошибка; прогон: `A` ✓ →
-    ничего. Вторая ошибка через 20 с пробы не запускает.
-15. **Резерв — вложенная группа, смена сети (N1, N2, G2).** `[A, G]`, `G = [G1, G2]` в `fastest`,
-    `cur = A`. Сигнал смены сети. Родитель: `A` ✓ → `G` не назван, каскада нет. Сама `G`: с N2 и
-    включённым усыплением недостижима → прогон пропущен; без N2 → пробует `G1`, `G2` (L4).
-16. **Каскад до вложенной группы (G2).** `[A, G]`, `cur = A`. Принудительный прогон: `A` ✗ →
-    обход доходит до `G` → собственный принудительный прогон `G` → родитель читает запись её
-    листа: есть → `cur = G`.
-17. **Два родителя одной группы (R1, R3).** `P1 = [G, X]`, `P2 = [G, Y]`, обе в `fastest`. Сигнал
-    смены сети: прямой прогон `G` начался; каскады от `P1` и `P2` присоединяются (R1) либо берут
-    готовый результат (R3). `G` пробует своих членов один раз.
-18. **Селектор в списке (G3).** `[S, B]`, `S` — селектор с пунктами `S1…S9`, активен `S3`. Любой
-    прогон: один запрос через `S` (идёт через `S3`). Остальные пункты не пробуются.
-19. **Вложенная авто-группа в плановом прогоне (G1).** `fastest`-родитель `[G, X]`. Тик: один
-    запрос через `G` и проба `X`. Прогон `G` родитель не запускает; запрос продлил активность `G`,
-    её таймер проверяет её членов по её политике.
-20. **Перепроверка из приложения сразу после смены сети (R3).** Прогон по сигналу кончился 3 с
-    назад. Перепроверка из приложения проб не делает и получает тот же результат.
-21. **Удержание без ухода по скорости (H4).** `fastest`, `tolerance: false`, удерживается `A`
-    (900 мс), у `B` запись 100 мс. Тик: `A` ✓ → выбор `A`.
-22. **Замер приложения не трогает группу (W1, I7).** Приложение меряет `A` по своей цели с
-    таймаутом 1 с, замер не успел. `rec(A)` на месте, выбор всех групп прежний.
-23. **`fastest`, ошибка UDP (S6).** Выбор UDP — `B`. Открытие UDP через `B` → ошибка → вторая
-    попытка через `C`: открылось → `p(B)` = 1. Проба по жалобе: `B` ✗ → запись стёрта, выбор UDP
-    переходит по S2; `B` ✓ → выбор прежний.
+1. **Traffic before the first run (F1).** Start, a connection comes before the end of the first run →
+   goes through `A`.
+2. **The calm state (F2, F3).** `cur = A`. Tick: probe of `A` ✓. `B`, `C` are not probed.
+3. **The main one refuses, the reserve is alive (F6).** `cur = A`. Tick: `A` ✗ (refusal) → the ladder
+   at once: `B` ✓ → `cur = B`. `C` is not probed.
+4. **The main and the second answer with a refusal (F6).** `cur = A`. Tick: `A` ✗ → `B` ✗ → at once
+   `C` ✓ → `cur = C`. Fractions of a second.
+4а. **Three silent, the fourth alive (F5, F6).** `[A, B, C, D, E]`, `cur = A`. 0 s — probe of `A`;
+   5 s — probe of `B`; 6 s — `C`; 7 s — `D` ✓, the descent is stopped, `E` is not probed. 15 s — the
+   timeout of `A` ran out; `B` and `C` are silent for longer than 5 s → `cur = D`. The probes of `B`
+   and `C` are cancelled, their records are untouched.
+4б. **The current one refused at once, the second is silent (F6, lead).** `cur = A`. 0 s — `A` ✗,
+   probe of `B`; 1 s — probe of `C` ✓; `B` is silent. 5 s — the lead of `B` ran out → `cur = C`.
+4в. **A slow second makes it in time (F6, lead).** `cur = A`. 0 s — `A` ✗, probe of `B`; 1 s — `C` ✓;
+   2 s — `B` ✓ → `cur = B`: it is above and answered in its term.
+4г. **A slow current one stays (F5).** `cur = A`, `A` answers in 8 s. 5 s — probe of `B` ✓. 8 s — `A`
+   ✓ → `cur = A`, the ladder probe is dropped.
+5. **Return upwards (F4).** `cur = C`. Tick: `C` ✓, `A` ✗, `B` ✓. After 2 s: `B` ✓ → `cur = B`. The
+   next tick: `B` ✓, `A` ✓; after 2 s `A` ✓ → `cur = A`.
+6. **A one-off answer from above (F4).** `cur = B`. Tick: `B` ✓, `A` ✓. After 2 s: `A` ✗ → `cur = B`.
+7. **The current one died, the upper one came alive (F6, selection).** `cur = B`. Tick: `B` ✗, `A` ✓ →
+   `cur = A` without a second probe.
+8. **All dead, then a lower one came alive, the upper one did not (F7, F6).** `cur = A`. Tick 1: `A`
+   ✗, `B` ✗, `C` ✗ → `cur = A`. Tick 2: `A` ✗, `B` ✗, `C` ✓ → `cur = C`.
+9. **A live connection refusal, the node is dead (F8, F9).** `cur = A`, the server of `A` is stopped.
+   A connection through `A` gets a refusal → it opens through `B` and works; the complaint → a run:
+   `A` ✗, ladder `B` ✓ → `cur = B`.
+10. **A live connection refusal, the destination is at fault (F8, F9, L1).** `cur = A`, the site is
+    unreachable from everywhere. A connection through `A` — timeout → a retry through `B` — timeout →
+    an error to the application. The complaint → a run: `A` ✓ → `cur = A`. The next complaint
+    against `A` sooner than 15 s starts no probe.
+11. **A site does not open only through the main one (F8, L1).** `cur = A`. A connection to the site
+    through `A` does not open → a retry through `B` opens, the application works. Probe of `A` ✓ →
+    `cur = A`: the rest of the traffic goes through `A`.
+12. **A handshake error (F8, F9).** `cur = A`, a handshake error → a retry through `B`; the complaint
+    → a run: `A` ✓ → nothing; `A` ✗ → the ladder.
+12а. **A retry through the found replacement (F8).** Scenario 4а, second 9: `D` has already answered.
+    A new connection through `A` does not open → the retry goes through `D`, not through the silent
+    `B`.
+13. **UDP on a current node without UDP (F11, U2).** `cur = A`, `A` does not declare `udp`. Opening
+    UDP → an error to the application (the router, an `ERROR` line), no probes, `cur = A`, a member
+    below gets no UDP.
+14. **A UDP error on a node with UDP (U1, U3).** `cur = A`. Opening UDP → an error; a run: `A` ✓ →
+    nothing. A second error after 20 s starts no probe.
+15. **The reserve is a nested group, a network change (N1, N2, G2).** `[A, G]`, `G = [G1, G2]` in
+    `fastest`, `cur = A`. A network change signal. The parent: `A` ✓ → `G` is not named, no cascade.
+    `G` itself: with N2 and idle suspend on it is unreachable → the run is skipped; without N2 → it
+    probes `G1`, `G2` (L4).
+16. **A cascade to a nested group (G2).** `[A, G]`, `cur = A`. A forced run: `A` ✗ → the walk reaches
+    `G` → the own forced run of `G` → the parent reads the record of its leaf: it is there → `cur = G`.
+17. **Two parents of one group (R1, R3).** `P1 = [G, X]`, `P2 = [G, Y]`, both in `fastest`. A network
+    change signal: the direct run of `G` started; the cascades from `P1` and `P2` join (R1) or take
+    the ready result (R3). `G` probes its members once.
+18. **A selector in the list (G3).** `[S, B]`, `S` is a selector with items `S1…S9`, `S3` is active.
+    Any run: one request through `S` (it goes through `S3`). The other items are not probed.
+19. **A nested auto group in a scheduled run (G1).** A `fastest` parent `[G, X]`. Tick: one request
+    through `G` and a probe of `X`. The parent does not start the run of `G`; the request extended
+    the activity of `G`, its timer checks its members by its policy.
+20. **A recheck from the app right after a network change (R3).** The run on the signal ended 3 s ago.
+    A recheck from the app makes no probes and gets the same result.
+21. **Hold without leaving by speed (H4).** `fastest`, `tolerance: false`, `A` is held (900 ms), `B`
+    has a record of 100 ms. Tick: `A` ✓ → the selection is `A`.
+22. **An app measurement does not touch the group (W1, I7).** The app measures `A` against its own
+    target with a 1 s timeout, the measurement did not make it. `rec(A)` is in place, the selection of
+    all groups is as before.
+23. **`fastest`, a UDP error (S6).** The UDP selection is `B`. Opening UDP through `B` → an error → a
+    second attempt through `C`: it opened → `p(B)` = 1. The complaint probe: `B` ✗ → the record is
+    erased, the UDP selection moves per S2; `B` ✓ → the selection is as before.
 
-Сценарии редакции 2026-12-07, `fastest`, `tolerance` = 50 мс. «`A` ✗ → `B` ✓» для соединения
-значит: не открылось через `A`, вторая попытка через `B` открылась.
+Scenarios of the revision of 2026-12-07, `fastest`, `tolerance` = 50 ms. "`A` ✗ → `B` ✓" for a
+connection means: it did not open through `A`, the second attempt through `B` opened.
 
-24. **Холодный старт большой группы (S9, S10).** 983 члена, `m1` мёртв и молчит. 0 с — первый
-    прогон; выбора нет, обе сети в срочном состоянии, трафик идёт на `m1` (S2). 0,3 с — первым
-    отвечает `m7` → выбор TCP и UDP = `m7`, соединения оборваны; дальше ответы пишутся сразу.
-    15 с — `m1` ✗. Конец прогона через несколько минут: `m412` (80 мс) быстрее `m7` (300 мс)
-    больше чем на `tolerance` → выбор `m412`.
-25. **Выбранный в середине списка отказал (S1, S9).** `cur = m500`, его сервер остановлен. Тик:
-    `m500` пробуется первым, ✗ → запись стёрта сразу, срочное состояние. Первым отвечает `m3` →
-    `cur = m3`. Конец прогона → S2.
-26. **Выбранный молчит, другие уже ответили (S9).** `cur = A`, `A` молчит. К 15-й секунде
-    ответили `B` (200 мс) и `C` (90 мс). 15 с — `A` ✗ → `cur = C`: самый быстрый из ответивших.
-27. **Срочный выбор перестал работать до конца прогона (S5, S8, S10).** Продолжение сценария 24,
-    прогон идёт. Соединения: `m7` ✗ → вторая попытка через самого быстрого из уже ответивших ✓ →
-    `p(m7)` растёт. Три штрафа → выбор по S2 среди членов с записью, без обрыва. Жалоба на `m7`
-    во время прогона ничего не запускает (C4).
-28. **Ручная проверка во время идущего прогона (R1, R2, S9).** Идёт прогон сценария 24.
-    Перепроверка из приложения присоединяется к принудительному прогону (R1) либо ждёт конца
-    планового (R2). Выбор к этому времени уже ушёл с `m1` по S9; запрос получает результат в
-    конце прогона.
-29. **Сайт не открывается только через выбранного (S5, S7, S8, L9).** `cur = A`, WireGuard;
-    Telegram через `A` кончается таймаутом. Соединение 1: `A` ✗ → `B` ✓, `p(A)` = 1; жалоба:
-    `A` ✓. Соединения 2 и 3 так же → `p(A)` = 3 → выбор `B`, соединения не рвутся. Через
-    `interval` `p(A)` = 1; в конце следующего прогона `A` быстрее `B` больше чем на `tolerance` →
-    выбор `A`. Ещё две ошибки → снова `B`.
-30. **Сайт недоступен отовсюду (S5, А6).** `cur = A`. Соединение: `A` ✗ → `B` ✗ → приложению
-    первая ошибка. Штрафов нет. Жалоба: `A` ✓ → ничего не меняется.
-31. **Упала своя сеть (S5, L13, N1, N3).** Все соединения ✗ → ✗, штрафов нет. Жалоба: `A` ✗ →
-    запись стёрта, выбор `B` по его записи; через 15 с то же с `B`. Сигнал смены сети →
-    принудительный прогон, штрафы обнулены (N3).
-32. **Шесть соединений одной страницы (S7, L10).** `cur = A`; шесть одновременных соединений к
-    одному хосту, все `A` ✗ → `B` ✓ → `p(A)` = 6, выбор `B`. Через `interval` `p(A)` = 3: всё ещё
-    плохой. Через два — 1: хороший.
-33. **Узел остановлен между прогонами (S5).** `cur = A`, сервер `A` отказывает сразу. Соединение:
-    `A` ✗ → `B` ✓, `p(A)` = 1. Жалоба: `A` ✗ → запись стёрта, выбор `B`. Доли секунды.
-34. **Узел умер и молчит (S5, S8, L11).** `cur = A`. 0 с — три соединения через `A`. 15 с — три
-    таймаута, вторые попытки через `B` ✓ → `p(A)` = 3 → выбор `B`. Проба по жалобе кончается на
-    30-й секунде: `A` ✗ → запись стёрта. С одним соединением: `p(A)` = 1, выбор уходит на 30-й
-    секунде, пробой.
-35. **Удержание, уход по штрафам (H7).** `tolerance: false`, удерживается `A`. `p(A)` дошло до 3
-    → выбор `C`, самый быстрый хороший по записям; `C` сразу пробуется: ✓ → удерживается `C`;
-    ✗ → пробуются остальные (H3).
-36. **Все члены плохие (S11).** `[A, B]`, `p(A)` = 3, затем `p(B)` = 3 → принудительный прогон,
-    штрафы обнулены, выбор по скорости. Следующий прогон клапана — не раньше чем через 2 мин.
-37. **Проба родителя через вложенную `fastest`-группу (G1, W4).** `P = [G, X]`, у `G` выбран `A`.
-    Запрос `P` через `G`: `A` ✗ → второй попытки нет; `P` стирает запись `A`, `G` получает жалобу
-    на `A` и пробует его сама.
-38. **Член второй попытки мёртв, а запись у него старая (S5).** Удержание, удерживается `A`,
-    Telegram через `A` не открывается; у `B` запись недельной давности, `B` мёртв. Соединение 1:
-    `A` ✗ → `B` ✗ → приложению ошибка, штрафов нет; жалоба на обоих: `A` ✓, `B` ✗ → запись `B`
-    стёрта. Соединение 2: `A` ✗ → `C` ✓ → `p(A)` = 1.
+24. **A cold start of a large group (S9, S10).** 983 members, `m1` is dead and silent. 0 s — the first
+    run; there is no selection, both networks are in the urgent state, traffic goes to `m1` (S2).
+    0.3 s — `m7` answers first → the TCP and UDP selection = `m7`, connections are broken; after
+    that the answers are written at once. 15 s — `m1` ✗. The end of the run in a few minutes: `m412`
+    (80 ms) is faster than `m7` (300 ms) by more than `tolerance` → the selection is `m412`.
+25. **A selected member in the middle of the list refused (S1, S9).** `cur = m500`, its server is
+    stopped. Tick: `m500` is probed first, ✗ → the record is erased at once, the urgent state. `m3`
+    answers first → `cur = m3`. The end of the run → S2.
+26. **The selected one is silent, others have already answered (S9).** `cur = A`, `A` is silent. By
+    the 15th second `B` (200 ms) and `C` (90 ms) answered. 15 s — `A` ✗ → `cur = C`: the fastest of
+    those that answered.
+27. **The urgent selection stopped working before the end of the run (S5, S8, S10).** A continuation
+    of scenario 24, the run goes on. Connections: `m7` ✗ → a second attempt through the fastest of
+    those already answered ✓ → `p(m7)` grows. Three penalties → the selection per S2 among members
+    with a record, without a break. A complaint against `m7` during the run starts nothing (C4).
+28. **A manual check during a run in progress (R1, R2, S9).** The run of scenario 24 is going. A
+    recheck from the app joins the forced run (R1) or waits for the end of the scheduled one (R2). The
+    selection has already left `m1` per S9 by this time; the request gets the result at the end of
+    the run.
+29. **A site does not open only through the selected one (S5, S7, S8, L9).** `cur = A`, WireGuard;
+    Telegram through `A` ends in a timeout. Connection 1: `A` ✗ → `B` ✓, `p(A)` = 1; the complaint:
+    `A` ✓. Connections 2 and 3 the same → `p(A)` = 3 → the selection is `B`, connections are not
+    broken. After `interval` `p(A)` = 1; at the end of the next run `A` is faster than `B` by more
+    than `tolerance` → the selection is `A`. Two more errors → `B` again.
+30. **A site is unreachable from everywhere (S5, А6).** `cur = A`. A connection: `A` ✗ → `B` ✗ → the
+    application gets the first error. No penalties. The complaint: `A` ✓ → nothing changes.
+31. **Its own network went down (S5, L13, N1, N3).** All connections ✗ → ✗, no penalties. The
+    complaint: `A` ✗ → the record is erased, the selection is `B` by its record; 15 s later the same
+    with `B`. A network change signal → a forced run, penalties zeroed (N3).
+32. **Six connections of one page (S7, L10).** `cur = A`; six simultaneous connections to one host,
+    all `A` ✗ → `B` ✓ → `p(A)` = 6, the selection is `B`. After `interval` `p(A)` = 3: still bad.
+    After two — 1: good.
+33. **A node stopped between runs (S5).** `cur = A`, the server of `A` refuses at once. A connection:
+    `A` ✗ → `B` ✓, `p(A)` = 1. The complaint: `A` ✗ → the record is erased, the selection is `B`.
+    Fractions of a second.
+34. **A node died and is silent (S5, S8, L11).** `cur = A`. 0 s — three connections through `A`. 15 s
+    — three timeouts, second attempts through `B` ✓ → `p(A)` = 3 → the selection is `B`. The
+    complaint probe ends at the 30th second: `A` ✗ → the record is erased. With one connection:
+    `p(A)` = 1, the selection leaves at the 30th second, by the probe.
+35. **Hold, leaving by penalties (H7).** `tolerance: false`, `A` is held. `p(A)` reached 3 → the
+    selection is `C`, the fastest good one by records; `C` is probed at once: ✓ → `C` is held;
+    ✗ → the others are probed (H3).
+36. **All members are bad (S11).** `[A, B]`, `p(A)` = 3, then `p(B)` = 3 → a forced run, penalties
+    zeroed, selection by speed. The next valve run — no sooner than 2 min later.
+37. **A parent's probe through a nested `fastest` group (G1, W4).** `P = [G, X]`, `G` has `A`
+    selected. A request of `P` through `G`: `A` ✗ → there is no second attempt; `P` erases the record
+    of `A`, `G` gets a complaint against `A` and probes it itself.
+38. **The second-attempt member is dead, and its record is old (S5).** Hold, `A` is held, Telegram
+    through `A` does not open; `B` has a record a week old, `B` is dead. Connection 1: `A` ✗ → `B` ✗
+    → an error to the application, no penalties; the complaint against both: `A` ✓, `B` ✗ → the
+    record of `B` is erased. Connection 2: `A` ✗ → `C` ✓ → `p(A)` = 1.
 
-## 9. Решения владельца
+## 9. Owner's decisions
 
 2026-11-29:
 
-- три режима `fastest`, `balancer`, `failover`; прежний `failover` становится `fastest` с
-  `tolerance: false`; `tolerance: true` — ошибка, без ключа — 50 мс;
-- новый `failover` — по порядку списка, отдельная политика, не балансер с пулом в один узел;
-- `failover` пробует текущего и всех выше; ниже — нет;
-- возврат наверх: ответ, через 2 с второй, оба успешны — переключение сразу;
-- рвать ли соединения — `interrupt_exist_connections`;
-- переход на новые имена одним релизом ядра, L×Box и лаунчера; `least_test` и `round_robin`
-  временно принимаются с предупреждением; прежний `failover` меняет смысл;
-- общий слой и политики; места, где выбирается лучший узел, идут через политику.
+- three modes `fastest`, `balancer`, `failover`; the former `failover` becomes `fastest` with
+  `tolerance: false`; `tolerance: true` is an error, with no key — 50 ms;
+- the new `failover` is by list order, a separate policy, not a balancer with a pool of one node;
+- `failover` probes the current one and all above; below — no;
+- return upwards: an answer, after 2 s a second one, both successful — a switch at once;
+- whether to break connections — `interrupt_exist_connections`;
+- the move to the new names in one release of the core, L×Box and the launcher; `least_test` and
+  `round_robin` are temporarily accepted with a warning; the former `failover` changes meaning;
+- the shared layer and the policies; the places where the best node is chosen go through the policy.
 
 2026-11-30:
 
-- отказ текущего в `failover`: идти вниз по списку до первого живого (F6);
-- любая проверка в `failover` идёт сверху и до резерва не доходит, пока выше кто-то отвечает
-  (F2, F6, принудительный прогон тоже);
-- уход с медленного, но живого узла убирается (H4);
-- в `failover` один узел на TCP и UDP (I1, F11);
-- балансер по UDP остаётся как сейчас; проверку UDP (STUN) в этом заходе не делаем;
-- ошибка UDP — жалоба, а не приговор, во всех режимах: запись не стирается, запускается проверка
-  по TCP (U1); узел без UDP жалобой не считается; не чаще раза в минуту на узел (U2, U3);
-- замер из приложения в хранилище записей не пишет (W1);
-- селектор не раскрывается никогда (G3); плановая проверка члена-группы — один запрос через неё
-  (G1); каскад принудительной проверки — только в члены, до которых дошла политика (G2);
-- защита от шторма: присоединиться или взять результат не старше 5 с, без исключения для
-  перепроверки из приложения (R1, R3);
-- в `failover` соединение, которое не открылось, один раз повторяется через другого члена;
-  выбор группы меняет только проверка (F8);
-- текущий член ждётся до конца его пробы; через 5 с его молчания стартует лесенка с шагом 1 с,
-  она готовит замену и текущего не отменяет; первенство молчащего члена лесенки — те же 5 с;
-  одна лесенка на группу за раз (F5, F6);
-- UDP через узел без UDP: ошибку роутера уровня `ERROR` оставить как у апстрима (U2);
-- в статусе `fastest`-группы показывать узел для UDP, когда он отличается;
-- лог: `WARN` при старте про узел без UDP в `failover`-группе.
+- on a refusal of the current one in `failover`: go down the list to the first live one (F6);
+- any check in `failover` goes from the top and does not reach the reserve while anyone above
+  answers (F2, F6, the forced run too);
+- leaving a slow but live node is removed (H4);
+- in `failover` one node for TCP and UDP (I1, F11);
+- the balancer over UDP stays as now; a UDP check (STUN) is not done in this pass;
+- a UDP error is a complaint, not a verdict, in all modes: the record is not erased, a TCP check is
+  started (U1); a node without UDP is not counted as a complaint; no more than once a minute per
+  node (U2, U3);
+- an app measurement does not write to the record store (W1);
+- a selector is never expanded (G3); a scheduled check of a member-group is one request through it
+  (G1); the cascade of a forced check goes only into the members the policy reached (G2);
+- storm protection: join, or take a result no older than 5 s, with no exception for a recheck from
+  the app (R1, R3);
+- in `failover` a connection that did not open is retried once through another member; the group's
+  selection is changed only by a check (F8);
+- the current member is waited out to the end of its probe; after 5 s of its silence the ladder
+  starts with a 1 s step, it prepares a replacement and does not cancel the current one; the lead of
+  a silent ladder member is the same 5 s; one ladder per group at a time (F5, F6);
+- UDP through a node without UDP: leave the router's `ERROR`-level error as in upstream (U2);
+- in the status of a `fastest` group show the node for UDP when it differs;
+- log: a `WARN` at start about a node without UDP in a `failover` group.
 
-2026-12-07, редакция `fastest` и удержания:
+2026-12-07, the revision of `fastest` and hold:
 
-- ошибка соединения, а не пробы, запись не стирает (I8);
-- у ошибки открытия, по TCP и по UDP, есть вторая попытка (S5, S6);
-- самый быстрый член, который копит ошибки, уходит вниз (S7, S8);
-- удачная вторая попытка даёт штраф первому члену; не удалась — штрафа нет никому; выбор она не
-  переносит; деления на «путь мёртв» и «ответ сайта» нет (S5, А6);
-- три штрафа — член плохой и выбирается, только если хороших нет; выбор уходит с него сразу и
-  без обрыва соединений (S2, S8);
-- штрафы делятся пополам за каждый `interval`, потолок 12: плохим член остаётся три периода;
-  ответ на пробу и удачные соединения их не снимают; обнуляют ручная перепроверка, смена сети,
-  собственный клапан и перезапуск (S7, N3). Решение [SPEC 054](HISTORY.md#task-054) от
-  2026-08-07 «никаких сбросов по времени» этим отменено;
-- счётчик штрафов свой у каждой группы (L14);
-- выбранный член пробуется первым (S1);
-- срочное переключение на самого быстрого из ответивших, с обрывом соединений по настройке, на
-  холодном старте тоже; до конца прогона группа с живого выбора не уходит (S9);
-- со срочного переключения ответы прогона пишутся в хранилище сразу (S10);
-- окончательный выбор — в конце прогона, по скорости и `tolerance` (S2); в удержании после
-  срочного переключения — самый быстрый (H3);
-- правила балансера и `failover` не меняются (§5.3, §5.4);
-- в статусе групп — штрафы членов, `tolerance`, удержание, `interval`, состояние прогона
+- a connection error, as opposed to a probe error, does not erase the record (I8);
+- an open error, over TCP and over UDP, has a second attempt (S5, S6);
+- the fastest member that collects errors goes down (S7, S8);
+- a successful second attempt gives a penalty to the first member; a failed one — no penalty to
+  anyone; it does not move the selection; there is no division into "the path is dead" and "the
+  site's answer" (S5, А6);
+- three penalties — the member is bad and is selected only if there are no good ones; the selection
+  leaves it at once and without breaking connections (S2, S8);
+- penalties are halved for every `interval`, the ceiling is 12: a member stays bad for three periods;
+  a probe answer and successful connections do not remove them; they are zeroed by a manual recheck,
+  a network change, the own valve and a restart (S7, N3). The decision of [SPEC 054](HISTORY.md#task-054)
+  of 2026-08-07 "no resets by time" is cancelled by this;
+- the penalty counter is each group's own (L14);
+- the selected member is probed first (S1);
+- an urgent switch to the fastest of those that answered, with breaking connections per the setting,
+  on a cold start too; until the end of the run the group does not leave a live selection (S9);
+- from the urgent switch the answers of the run are written to the store at once (S10);
+- the final selection is at the end of the run, by speed and `tolerance` (S2); in hold after the
+  urgent switch — the fastest one (H3);
+- the rules of the balancer and `failover` do not change (§5.3, §5.4);
+- the group status carries member penalties, `tolerance`, hold, `interval`, the run state
   ([SPEC.md](HISTORY.md#task-168)).
 
-## 10. Предложено при составлении
+## 10. Proposed during writing
 
-Владелец прочитал раздел 2026-11-30 и принял его в целом. П1 он пересмотрел в тот же день.
+The owner read the section on 2026-11-30 and accepted it as a whole. He reconsidered П1 the same day.
 
-- **П1. Ошибка соединения в `failover` (F8, F9).** Решено владельцем: ошибка — жалоба и проба
-  текущего узла, выбор группы меняет только проба; несостоявшееся TCP-соединение один раз
-  повторяется через другого члена. Штрафы и клапан
-  [SPEC 054](HISTORY.md#task-054) в `failover` не используются: там удачный
-  повтор сразу переносит выбор, и один недоступный сайт уводил бы весь трафик на резерв.
-  Рассматривался и отвергнут вариант совсем без повтора: резерв тогда не получает ни одного
-  соединения при живом основном, но соединения момента смерти узла теряются.
-- **П2. Смена сети и недостижимая группа (N2).** По умолчанию: авто-группа, недостижимая из
-  активного дерева, прогон по сигналу смены сети пропускает. Без этого резервная вложенная группа
-  при каждой смене сети проверяет своих членов мимо плана родителя (сценарий 15).
-- **П3. Промежуток между пробами по жалобам на TCP** `G_tcp` = 15 с (F9). Для UDP владелец назвал
-  60 с; для TCP жалоба сильнее (у ошибки есть причина на пути до узла), поэтому промежуток короче.
-- **П4. Никто не ответил → `cur = m1` (F7).** Трафик в это время идёт на первый член списка, как
-  на холодном старте.
-- **П5. Очередь за плановым (R2).** Принудительный прогон не присоединяется к плановому, а ждёт
-  его конца: плановый прогон удержания и `failover` пробует меньше членов, чем принудительный.
-- **П6. `tolerance` вне `fastest`.** Число — предупреждение при старте, как сейчас; `false` в
-  `balancer` и `failover` — тоже предупреждение, значение не используется.
+- **П1. A connection error in `failover` (F8, F9).** Decided by the owner: an error is a complaint
+  and a probe of the current node, the group's selection is changed only by a probe; a TCP connection
+  that did not take place is retried once through another member. The penalties and the valve of
+  [SPEC 054](HISTORY.md#task-054) are not used in `failover`: there a successful retry moves the
+  selection at once, and one unreachable site would take all the traffic to the reserve. An option
+  with no retry at all was considered and rejected: then the reserve gets not a single connection
+  while the main one is alive, but the connections of the moment of the node's death are lost.
+- **П2. A network change and an unreachable group (N2).** By default: an auto group unreachable from
+  the active tree skips the run on a network change signal. Without this, a backup nested group
+  checks its members at every network change bypassing the parent's plan (scenario 15).
+- **П3. The interval between probes on TCP complaints** `G_tcp` = 15 s (F9). For UDP the owner named
+  60 s; for TCP a complaint is stronger (the error has a cause on the path to the node), so the
+  interval is shorter.
+- **П4. Nobody answered → `cur = m1` (F7).** Traffic at that time goes to the first member of the
+  list, as on a cold start.
+- **П5. A queue behind a scheduled run (R2).** A forced run does not join a scheduled one but waits
+  for its end: a scheduled run of hold and `failover` probes fewer members than a forced one.
+- **П6. `tolerance` outside `fastest`.** A number — a warning at start, as now; `false` in
+  `balancer` and `failover` — also a warning, the value is not used.
 
-Добавлено при составлении редакции 2026-12-07, при сверке с общим слоем и другими режимами:
+Added during the writing of the revision of 2026-12-07, when checking against the shared layer and
+the other modes:
 
-- **П7. Замер задержки через `fastest`-группу — без второй попытки (W4, G1).** Иначе родитель
-  пишет задержку запасного узла в запись выбранного, который не ответил. В `failover` замер
-  по-прежнему повторяется по F8, и эта неточность записи там остаётся: распространять ли правило
-  на `failover` — вопрос владельцу.
-- **П7а. Двойной провал — жалоба на обоих членов (S5, C4).** Без неё мёртвый член со старой
-  записью оставался бы кандидатом второй попытки: провал соединения запись больше не стирает.
-- **П8. Жалоба в `fastest` пробует одного члена (C4).** Так код работал и раньше; текст C4
-  требовал пробовать всех членов, как в плановом прогоне.
-- **П9. Смена сети обнуляет штрафы и у группы, пропустившей прогон (N3).**
-- **П10. Удержание: новый удерживаемый после ухода по штрафам сразу пробуется (H7).** В
-  удержании плановый прогон пробует только удерживаемых, записи остальных могут быть старыми.
-- **П11. Свежая запись считается ответом в срочном переключении (S9).** Плановый прогон не
-  пробует члена со свежей записью (C2), и без этого он не мог бы стать срочным выбором.
-- **П12. UDP в `failover` остаётся без второй попытки (F8).** В `fastest` она теперь есть (S6);
-  расхождение оставлено до решения владельца.
-- **П13. Отсчёт половинения — от последнего штрафа члена (S7).** При отсчёте от первого штрафа
-  член, набравший третий штраф под конец периода, был бы плохим секунды.
-- **П14. Что обнуляет штрафы (S7).** Ручная перепроверка группы или её родителя, смена сети,
-  собственный клапан, перезапуск. Клапан родителя штрафы вложенной группы не трогает: беда
-  родителя не повод прощать её узлы. Владелец назвал смену сети и перезапуск, остальное принял
+- **П7. A delay measurement through a `fastest` group — without a second attempt (W4, G1).**
+  Otherwise the parent writes the delay of a spare node into the record of the selected one that did
+  not answer. In `failover` the measurement is still retried per F8, and this record inaccuracy stays
+  there: whether to extend the rule to `failover` is a question for the owner.
+- **П7а. A double failure — a complaint against both members (S5, C4).** Without it a dead member
+  with an old record would stay a second-attempt candidate: a connection failure no longer erases the
+  record.
+- **П8. A complaint in `fastest` probes one member (C4).** The code worked this way before; the text
+  of C4 required probing all members, as in a scheduled run.
+- **П9. A network change zeroes penalties in a group that skipped the run too (N3).**
+- **П10. Hold: a new held member after leaving by penalties is probed at once (H7).** In hold a
+  scheduled run probes only the held members, the records of the others may be old.
+- **П11. A fresh record counts as an answer in the urgent switch (S9).** A scheduled run does not
+  probe a member with a fresh record (C2), and without this it could not become the urgent selection.
+- **П12. UDP in `failover` stays without a second attempt (F8).** In `fastest` it is there now (S6);
+  the divergence is left until the owner decides.
+- **П13. The halving count is from the member's last penalty (S7).** With a count from the first
+  penalty, a member that got a third penalty near the end of a period would be bad for seconds.
+- **П14. What zeroes penalties (S7).** A manual recheck of the group or its parent, a network change,
+  the own valve, a restart. The parent's valve does not touch the penalties of a nested group: the
+  parent's trouble is no reason to forgive its nodes. The owner named a network change and a restart,
+  and accepted the rest on 2026-12-07.
+- **П15. `failover` is left as it is** in both divergences (П7, П12): the owner's decision of
   2026-12-07.
-- **П15. `failover` оставлен как есть** в обоих расхождениях (П7, П12): решение владельца
-  2026-12-07.
 
-## 11. Что проверить в коде
+## 11. What to check in the code
 
-1. У каждой группы одна политика, и ветвлений по режиму вне неё нет: плановый прогон,
-   принудительный прогон, выбор после прогона, выбор для соединения, ошибка TCP, ошибка UDP.
-2. Пакетная проба: член-авто-группа — запрос через неё (G1) или её принудительный прогон (G2),
-   по виду прогона; член-селектор — всегда запрос через него (G3).
-3. Запись результата пробы члена-группы идёт под её листом на момент записи (G1, L5).
-4. Принудительный запрос к группе с идущим принудительным прогоном ждёт и не запускает второй
-   (R1); результат моложе 5 с берётся без проб (R3); плановый не подменяет принудительный (R2).
-5. Ожидающие отпускаются закрытием группы (R5).
-6. `failover`: выбор один на обе сети (I1); список проб прогона — `cur` и выше (F2);
-   подтверждение через 2 с без учёта свежести (F4).
-7. `failover`: ошибка соединения не стирает запись и не меняет выбор; повтор — один, через
-   найденную лесенкой замену, иначе через следующего по списку, для любой ошибки открытия TCP,
-   кроме ухода клиента (F8); лимит жалоб (F9).
-7а. Лесенка: старт через `ω` молчания `cur` или сразу по его отказу; шаг `σ`; ответивший член
-   останавливает спуск; выбор — после конца пробы `cur`, самый верхний ответивший с учётом
-   первенства `ω`; ответ `cur` отменяет лесенку; отменённые пробы ничего не пишут (F5, F6).
-8. Ошибка UDP в `fastest` и `failover` не стирает запись (U1); узел без UDP не запускает пробу и
-   пишет `INFO` (U2); лимит 60 с (U3).
-9. Удержание: ветки ухода по скорости нет (H4).
-10. `URLTestOutbound` не вызывает ни запись, ни стирание в хранилище (W1).
-11. Сигнал смены сети у недостижимой группы прогон не запускает (N2, если П2 принято).
-12. У каждого правила §4–§5 есть тест, в имени которого стоит номер правила.
-13. `fastest` и удержание: ни одна ошибка боевого соединения не вызывает стирание записи — ни
-    первая попытка, ни вторая (I8).
-14. Вторая попытка: одна, для любой ошибки открытия TCP и UDP, кроме ухода клиента; кандидат — по
-    порядку S2 без `tolerance`; её успех выбор не переносит (S5, S6, I9).
-15. Штраф: только при удачной второй попытке; потолок 12; половинение по монотонным часам от
-    последнего штрафа члена; ответ на пробу и удачное соединение счётчик не трогают; обнуление —
-    ручная перепроверка группы или родителя, сигнал смены сети, свой клапан; каскад от клапана
-    родителя не обнуляет (S7, N3).
-16. Классификации ошибок по типу узла в `fastest` нет (S5).
-17. Порядок проб: выбранные первыми (S1).
-18. Срочное переключение: три входа в срочное состояние; самый быстрый из ответивших, хорошие
-    раньше плохих; обрыв соединений, в том числе на холодном старте; при живом выборе смены до
-    конца прогона нет (S9, I11, I12).
-19. Ранние записи: стирание не ответившего выбранного сразу; при входе в срочное состояние
-    накопленные ответы пишутся сразу, дальше — по мере прихода; без срочного состояния — одна
-    пачка в конце (S10).
-19а. Двойной провал: жалоба на обоих членов, один внеплановый прогон на двоих (S5, C4).
-20. Удержание: окончательный выбор после срочного переключения — самый быстрый; уход по штрафам
-    с немедленной пробой нового удерживаемого (H3, H7).
-21. Замер задержки через `fastest`-группу не получает второй попытки и не даёт штрафа (W4).
-22. Статус группы отдаёт штрафы с учётом половинения, `tolerance`, удержание, `interval` и
-    состояние прогона.
+1. Each group has one policy, and there is no branching by mode outside it: a scheduled run, a forced
+   run, the selection after a run, the selection for a connection, a TCP error, a UDP error.
+2. A batch probe: a member that is an auto group — a request through it (G1) or its forced run (G2),
+   by the kind of run; a member that is a selector — always a request through it (G3).
+3. The record of a member-group probe result goes under its leaf at the moment of writing (G1, L5).
+4. A forced request to a group with a forced run in progress waits and does not start a second one
+   (R1); a result younger than 5 s is taken without probes (R3); a scheduled run does not replace a
+   forced one (R2).
+5. The waiting ones are released by closing the group (R5).
+6. `failover`: one selection for both networks (I1); the list of run probes is `cur` and above (F2);
+   the confirmation after 2 s without regard to freshness (F4).
+7. `failover`: a connection error does not erase the record and does not change the selection; the
+   retry is one, through the replacement found by the ladder, otherwise through the next one in the
+   list, for any TCP open error except the client leaving (F8); the complaint limit (F9).
+7а. The ladder: start after `ω` of silence of `cur` or at once on its refusal; step `σ`; an answered
+   member stops the descent; the selection is after the end of the probe of `cur`, the topmost
+   answered one with the lead `ω` taken into account; an answer of `cur` cancels the ladder; cancelled
+   probes write nothing (F5, F6).
+8. A UDP error in `fastest` and `failover` does not erase the record (U1); a node without UDP starts
+   no probe and writes `INFO` (U2); the 60 s limit (U3).
+9. Hold: there is no branch of leaving by speed (H4).
+10. `URLTestOutbound` causes neither a write nor an erase in the store (W1).
+11. A network change signal does not start a run in an unreachable group (N2, if П2 is accepted).
+12. Every rule of §4–§5 has a test with the rule number in its name.
+13. `fastest` and hold: no live connection error causes erasing a record — neither the first attempt
+    nor the second (I8).
+14. The second attempt: one, for any TCP and UDP open error except the client leaving; the candidate
+    is by the order of S2 without `tolerance`; its success does not move the selection (S5, S6, I9).
+15. A penalty: only on a successful second attempt; the ceiling is 12; halving by a monotonic clock
+    from the member's last penalty; a probe answer and a successful connection do not touch the
+    counter; zeroing — a manual recheck of the group or the parent, a network change signal, its own
+    valve; a cascade from the parent's valve does not zero it (S7, N3).
+16. There is no classification of errors by node type in `fastest` (S5).
+17. The order of probes: the selected ones first (S1).
+18. The urgent switch: three entries into the urgent state; the fastest of those that answered, good
+    ones before bad ones; breaking connections, on a cold start too; with a live selection there is
+    no change until the end of the run (S9, I11, I12).
+19. Early records: erasing the selected one that did not answer at once; on entering the urgent state
+    the accumulated answers are written at once, after that as they arrive; without the urgent state
+    — one batch at the end (S10).
+19а. A double failure: a complaint against both members, one unscheduled run for the two (S5, C4).
+20. Hold: the final selection after the urgent switch is the fastest one; leaving by penalties with
+    an immediate probe of the new held member (H3, H7).
+21. A delay measurement through a `fastest` group gets no second attempt and gives no penalty (W4).
+22. The group status carries penalties with halving applied, `tolerance`, hold, `interval` and the
+    run state.
 
-## 12. Константы
+## 12. Constants
 
-| Имя | Значение | Правило |
+| Name | Value | Rule |
 |-----|----------|---------|
-| `T` | 15 с | таймаут пробы (как у апстрима) |
-| `δ` | 2 с | F4 |
-| `ω` | 5 с | F6: старт лесенки и первенство |
-| `σ` | 1 с | F6: шаг лесенки |
-| `R` | 5 с | R3 |
-| `G_udp` | 60 с | U3 |
-| `G_tcp` | 15 с | F9 |
-| пауза между плановыми прогонами | `interval/2` | C2, [SPEC 125](HISTORY.md#task-125) |
-| одновременных проб в прогоне | 10 | как у апстрима |
-| `P_bad` | 3 | S2, S7: с этого числа штрафов член плохой |
-| `P_max` | 12 | S7: потолок штрафов |
-| период половинения штрафов | `interval` | S7 |
-| `G_valve` | 2 мин | S11 |
+| `T` | 15 s | probe timeout (as in upstream) |
+| `δ` | 2 s | F4 |
+| `ω` | 5 s | F6: ladder start and the lead |
+| `σ` | 1 s | F6: ladder step |
+| `R` | 5 s | R3 |
+| `G_udp` | 60 s | U3 |
+| `G_tcp` | 15 s | F9 |
+| pause between scheduled runs | `interval/2` | C2, [SPEC 125](HISTORY.md#task-125) |
+| simultaneous probes in a run | 10 | as in upstream |
+| `P_bad` | 3 | S2, S7: from this number of penalties a member is bad |
+| `P_max` | 12 | S7: the penalty ceiling |
+| penalty halving period | `interval` | S7 |
+| `G_valve` | 2 min | S11 |

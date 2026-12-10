@@ -1,28 +1,32 @@
 # SPEC: 048 — GVISOR_HANDSHAKE_NIL_CRASH
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — гонка в gvisor, корень доказан крашдампом с устройства и воспроизведён прогоном |
-| Статус | C (complete) — корень доказан крашдампом и воспроизведён прогоном; guard в форк-сабмодуле, red/green постоянный. Остаток: стенд и field. **Линия 1.15 (SPEC 155): gVisor снят апстримом вместе с сабмодулем; класс дефекта в `tun.Go` проверен по коду 2026-11-05 — отсутствует: движок (`goEngine`) обрабатывает входящие сегменты на одной горутине (`postMessage`/`run`), состояние хендшейка — поля `GoConn` (`handshakeImage`, `handshakeDeadline`), не отдельный объект, который можно занулить; `GoConn.Close` только постит сообщение движку; `inputSynSent` защищён проверкой `conn.dead \|\| conn.state != goTCPSynSent`. Переносить нечего** |
+| Type | B (bug) — a race in gvisor, root cause proven by a crash dump from a device and reproduced by a run |
+| Status | C (complete) — root cause proven by a crash dump and reproduced by a run; the guard is in the fork submodule, a permanent red/green test. Remaining: stand and field. **Line 1.15 (SPEC 155): gVisor is removed by upstream together with the submodule; the defect class in `tun.Go` was checked in code on 2026-11-05 — absent: the engine (`goEngine`) handles incoming segments on a single goroutine (`postMessage`/`run`), the handshake state is fields of `GoConn` (`handshakeImage`, `handshakeDeadline`), not a separate object that could be zeroed; `GoConn.Close` only posts a message to the engine; `inputSynSent` is protected by the check `conn.dead \|\| conn.state != goTCPSynSent`. Nothing to port** |
 
-TCP-соединение, не дошедшее до established, роняет **весь процесс** nil-pointer
-паникой: `handleConnecting` вызывает `ep.h.processSegments()` на endpoint'е,
-у которого `h` уже занулён закрывающей стороной. Гейт метода проверяет только
-состояние endpoint'а, а состояние в этот момент ещё `connecting`.
+A TCP connection that has not reached established crashes the **whole process**
+with a nil-pointer panic: `handleConnecting` calls `ep.h.processSegments()` on
+an endpoint whose `h` was already zeroed by the closing side. The method gate
+checks only the endpoint state, and the state at this moment is still
+`connecting`.
 
-Фикс — nil-guard на `ep.h` в `handleConnecting`, по образцу уже стоящей там
-проверки состояния. Патч в gvisor, то есть третий форк-сабмодуль.
+The fix is a nil guard on `ep.h` in `handleConnecting`, modeled on the state
+check already there. The patch goes into gvisor, that is, the third fork
+submodule.
 
-Build-tag: нет (фикс безусловный). Scope: **client-only**.
+Build tag: none (the fix is unconditional). Scope: **client-only**.
 
 ---
 
-## 1. Проблема
+## 1. Problem
 
-Жалоба (Telegram, 2026-08-03): падение ядра. Крашбандл с устройства,
-ядро `1.14.0-lx.19-rc.3`, `go1.26.5, android/arm64`:
+Report (Telegram, 2026-08-03): a core crash. Crash bundle from a device, core
+`1.14.0-lx.19-rc.3`, `go1.26.5, android/arm64`:
 
 ```
 panic: runtime error: invalid memory address or nil pointer dereference
@@ -31,19 +35,19 @@ panic: runtime error: invalid memory address or nil pointer dereference
 goroutine 287 [running]:
 tcp.(*handshake).processSegments(0x0)          ← receiver == nil
     gvisor/pkg/tcpip/transport/tcp/connect.go:534
-tcp.handleConnecting(0x6d7422c708)             ← endpoint НЕ nil
+tcp.handleConnecting(0x6d7422c708)             ← endpoint is NOT nil
     gvisor/pkg/tcpip/transport/tcp/dispatcher.go:152
 tcp.(*processor).start(0x6e8db4dbd8, 0x0?)
     gvisor/pkg/tcpip/transport/tcp/dispatcher.go:314
 ```
 
-Receiver у `processSegments` нулевой, аргумент `handleConnecting` — нет. То есть
-`ep != nil`, но `ep.h == nil`; паника — на разыменовании `h.ep.segmentQueue`
-(`connect.go:534`).
+The receiver of `processSegments` is nil, the argument of `handleConnecting`
+is not. That is, `ep != nil`, but `ep.h == nil`; the panic is on the
+dereference of `h.ep.segmentQueue` (`connect.go:534`).
 
-### 1.1 Корень: окно между `ep.h = nil` и захватом мьютекса в `Close`
+### 1.1 Root cause: the window between `ep.h = nil` and the mutex acquisition in `Close`
 
-`listenContext.performHandshake`, ветка неудачного рукопожатия
+`listenContext.performHandshake`, the failed-handshake branch
 (`accept.go:317-323`):
 
 ```go
@@ -51,31 +55,33 @@ ep.mu.Lock()
 if !ep.EndpointState().connected() {
     ep.stack.Stats().TCP.FailedConnectionAttempts.Increment()
     ep.stats.FailedConnectionAttempts.Increment()
-    ep.h = nil        // ← handshake занулён
-    ep.mu.Unlock()    // ← мьютекс отпущен
-    ep.Close()        // ← Close берёт LockUser заново
+    ep.h = nil        // ← handshake zeroed
+    ep.mu.Unlock()    // ← mutex released
+    ep.Close()        // ← Close takes LockUser again
 ```
 
-Между `ep.mu.Unlock()` и захватом мьютекса внутри `Close()` endpoint остаётся в
-`StateSynSent`/`StateSynRecv`, то есть `EndpointState().connecting() == true`.
-В это окно приходит очередной сегмент по тому же соединению, dispatcher будит
-`handleConnecting` — тот проходит свой гейт (`dispatcher.go:150`):
+Between `ep.mu.Unlock()` and the mutex acquisition inside `Close()` the
+endpoint stays in `StateSynSent`/`StateSynRecv`, that is,
+`EndpointState().connecting() == true`. In this window the next segment of the
+same connection arrives, the dispatcher wakes `handleConnecting` — and it
+passes its gate (`dispatcher.go:150`):
 
 ```go
 if !ep.EndpointState().connecting() {
     ep.mu.Unlock()
     return
 }
-if err := ep.h.processSegments(); err != nil {   // ← h уже nil
+if err := ep.h.processSegments(); err != nil {   // ← h is already nil
 ```
 
-Гейт проверяет **состояние**, но не проверяет, что `h` ещё жив. Оба условия
-раньше совпадали; после того как зануление `h` было вынесено перед `Close()`,
-совпадать перестали.
+The gate checks the **state** but does not check that `h` is still alive. Both
+conditions used to coincide; after the zeroing of `h` was moved ahead of
+`Close()`, they stopped coinciding.
 
-### 1.2 Обе стороны гонки видны в одном дампе
+### 1.2 Both sides of the race are visible in one dump
 
-Горутина 103038 держит **тот же** endpoint `0x6d7422c708`, что и паникующая:
+Goroutine 103038 holds the **same** endpoint `0x6d7422c708` as the panicking
+one:
 
 ```
 goroutine 103038 [sync.Mutex.Lock]:
@@ -92,230 +98,245 @@ protocol/tun.(*Inbound).NewConnectionEx(...)   protocol/tun/inbound.go:564
 created by sing-tun.(*TCPForwarder).Forward    stack_gvisor_tcp.go:95
 ```
 
-Адрес endpoint'а совпадает с аргументом `handleConnecting` в паникующей
-горутине 287 — то есть закрывающая сторона стоит ровно на `accept.go:323`
-(`ep.Close()`, строка сразу за `ep.h = nil`), пока dispatcher обрабатывает
-сегмент того же соединения. Гонка не реконструирована, а снята целиком.
+The endpoint address matches the argument of `handleConnecting` in the
+panicking goroutine 287 — that is, the closing side stands exactly on
+`accept.go:323` (`ep.Close()`, the line right after `ep.h = nil`) while the
+dispatcher handles a segment of the same connection. The race is not
+reconstructed but captured whole.
 
-### 1.3 Почему стреляет именно у нас
+### 1.3 Why it fires for us specifically
 
-Баг апстримный и от нашей дельты не зависит, но наш путь расширяет окно:
+The bug is upstream and does not depend on our delta, but our path widens the
+window:
 
-- **Lazy-режим sing-tun.** `CreateEndpoint` вызывается не в момент SYN, а
-  отложенно — из `gLazyConn.SetReadDeadline` (`stack_gvisor_lazy.go:137`),
-  то есть уже из роутинг-пайплайна. `performHandshake` блокируется на
-  `<-notifyCh` в горутине сниффера, а не в стековой.
-- **Сниффинг.** `actionSniff` → `PeekStream` дёргает рукопожатие ради
-  дедлайна чтения; путь до `Close()` длиннее на весь стек роутера.
-- **Условие срабатывания** — TCP, не доходящий до established (сервер молчит,
-  RST, таймаут) при продолжающихся ретрансмитах SYN. Дальше — тайминг.
+- **The sing-tun lazy mode.** `CreateEndpoint` is called not at the moment of
+  SYN but deferred — from `gLazyConn.SetReadDeadline`
+  (`stack_gvisor_lazy.go:137`), that is, already from the routing pipeline.
+  `performHandshake` blocks on `<-notifyCh` in the sniffer goroutine, not in
+  the stack one.
+- **Sniffing.** `actionSniff` → `PeekStream` pulls the handshake for the sake of
+  the read deadline; the path to `Close()` is longer by the whole router stack.
+- **The trigger condition** is TCP that does not reach established (the server
+  is silent, RST, timeout) while SYN retransmits continue. After that it is
+  timing.
 
-Обстановка в момент краша по остальному дампу: 336 горутин, 156 в
-`chan receive`, активные `LocalDNSTransport.Exchange` и `URLTestGroup.loopCheck`
-— шли проверки/переподключения, то есть неудачных дозвонов было много.
+The circumstances at the moment of the crash, from the rest of the dump: 336
+goroutines, 156 in `chan receive`, active `LocalDNSTransport.Exchange` and
+`URLTestGroup.loopCheck` — checks/reconnects were running, that is, there were
+many failed dials.
 
-### 1.4 Зона поражения
+### 1.4 Blast radius
 
-`ep.h` разыменовывается в `dispatcher.go` пять раз:
+`ep.h` is dereferenced in `dispatcher.go` five times:
 
-| Строка | Контекст | Под гейтом состояния |
+| Line | Context | Under the state gate |
 |---|---|---|
-| 105 | `ep.h.listenEP` (`deliverAccepted`) | вызывается из `handleConnecting` после `processSegments` |
-| 129 | `ep.h.listenEP.waiterQueue.Notify` | то же |
-| 152 | `ep.h.processSegments()` | **краш здесь** |
-| 155 | `lEP := ep.h.listenEP` | ветка ошибки того же вызова |
-| 165 | `ep.h.listenEP != nil` | после успешного `processSegments` |
+| 105 | `ep.h.listenEP` (`deliverAccepted`) | called from `handleConnecting` after `processSegments` |
+| 129 | `ep.h.listenEP.waiterQueue.Notify` | the same |
+| 152 | `ep.h.processSegments()` | **the crash is here** |
+| 155 | `lEP := ep.h.listenEP` | the error branch of the same call |
+| 165 | `ep.h.listenEP != nil` | after a successful `processSegments` |
 
-Все пять — внутри одного `handleConnecting`, поэтому единственный ранний guard
-закрывает их разом; отдельные проверки на каждую строку не нужны.
+All five are inside one `handleConnecting`, so a single early guard closes them
+all at once; separate checks on each line are not needed.
 
-## 2. Доказательство
+## 2. Evidence
 
-- Крашдамп с устройства (`1.14.0-lx.19-rc.3`): `processSegments` с нулевым
-  receiver'ом при ненулевом endpoint'е.
-- В том же дампе горутина 103038 стоит на `accept.go:323` с тем же адресом
-  endpoint'а — обе стороны гонки одновременно.
-- Источник зануления единственный: `grep -n "\.h = " pkg/tcpip/transport/tcp/*.go`
-  → `accept.go:321`, `accept.go:346`, `connect.go:175`. Первое — ветка провала
-  (без синхронного закрытия окна), второе — успех (после него состояние уже
-  `connected`, гейт `connecting()` не пускает), третье — создание.
-- Гейт `handleConnecting` (`dispatcher.go:150`) проверяет только состояние;
-  проверки `ep.h != nil` в файле нет.
+- The crash dump from a device (`1.14.0-lx.19-rc.3`): `processSegments` with a
+  nil receiver and a non-nil endpoint.
+- In the same dump goroutine 103038 stands on `accept.go:323` with the same
+  endpoint address — both sides of the race at the same time.
+- The source of the zeroing is single: `grep -n "\.h = " pkg/tcpip/transport/tcp/*.go`
+  → `accept.go:321`, `accept.go:346`, `connect.go:175`. The first is the failure
+  branch (without synchronously closing the window), the second is success
+  (after it the state is already `connected`, the `connecting()` gate does not
+  let it in), the third is creation.
+- The `handleConnecting` gate (`dispatcher.go:150`) checks only the state; there
+  is no `ep.h != nil` check in the file.
 
-### 2.1 Воспроизведение прогоном
+### 2.1 Reproduction by a run
 
-Механизм не только вычитан из дампа, но и воспроизведён на самой зависимости
-(`sagernet/gvisor v0.0.0-20250811.0-sing-box-mod.1`, пин нашего `go.mod`).
-Тест ставит endpoint ровно в состояние окна — `StateSynRecv` при `ep.h == nil`,
-то есть то, что оставляет за собой `performHandshake` между `ep.mu.Unlock()`
-и сменой состояния внутри `Close()` — и зовёт `handleConnecting`, как это
-делает `processor.start` по пришедшему сегменту:
+The mechanism is not only read off the dump but reproduced on the dependency
+itself (`sagernet/gvisor v0.0.0-20250811.0-sing-box-mod.1`, the pin of our
+`go.mod`). The test puts the endpoint exactly into the window state —
+`StateSynRecv` with `ep.h == nil`, that is, what `performHandshake` leaves
+behind between `ep.mu.Unlock()` and the state change inside `Close()` — and
+calls `handleConnecting` the way `processor.start` does on an arrived segment:
 
 ```go
 ep := &Endpoint{}
 ep.state.Store(uint32(StateSynRecv))
 ep.h = nil
-// предпосылка: EndpointState().connecting() == true
+// precondition: EndpointState().connecting() == true
 handleConnecting(ep)
 ```
 
-Подпорок нет: состояние проходит штатный гейт `connecting()`, управление само
-доходит до разыменования. Полученный стек совпадает с крашдампом с устройства
-построчно:
+There are no props: the state passes the regular `connecting()` gate, control
+reaches the dereference by itself. The resulting stack matches the crash dump
+from the device line by line:
 
 ```
 tcp.(*handshake).processSegments(0x0)      ← nil receiver
     connect.go:534
-tcp.handleConnecting(0xc0000b9c08)         ← endpoint не nil
+tcp.handleConnecting(0xc0000b9c08)         ← endpoint is not nil
     dispatcher.go:152
 ```
 
-С guard'ом из §3 (вставка сразу за существующей проверкой состояния) тест
-зелёный, `pkg/tcpip/...` собирается, новых замечаний `go vet` нет — оба
-имеющихся (`fdbased` под build-constraints на darwin, unkeyed fields в
-`sack_scoreboard.go`) преэкзистующие, сверено на нетронутой копии.
+With the guard from §3 (inserted right after the existing state check) the test
+is green, `pkg/tcpip/...` builds, `go vet` has no new findings — both existing
+ones (`fdbased` under build constraints on darwin, unkeyed fields in
+`sack_scoreboard.go`) are pre-existing, checked against an untouched copy.
 
-Прогон подтвердил и вывод таблицы 1.4: один ранний guard закрывает все пять
-разыменований, отдельные проверки на каждую строку не нужны.
+The run also confirmed the conclusion of table 1.4: one early guard closes all
+five dereferences, separate checks on each line are not needed.
 
-## 3. Требования
+## 3. Requirements
 
-- Сегмент, пришедший на endpoint с уже занулённым `h`, — тихий no-op под
-  разблокированным мьютексом, не паника.
-- Guard стоит **до** первого разыменования `ep.h` в `handleConnecting` и
-  закрывает все пять точек из таблицы 1.4.
-- Поведение при живом `h` не меняется: рукопожатие обрабатывается как сейчас.
-- Патч оформлен как форк-сабмодуль gvisor по схеме `wireguard-go`/`sing-tun`
-  (§3.4 конституции): `replace` в `go.mod`, дельта — один файл, встречный
-  upstream-бамп зависимости на мерже не принимается вслепую.
-- Форк ведётся **снапшотом пина, без истории** (см. §6): полная история
-  `SagerNet/gvisor` — 1.45 ГБ, она не нужна ни для дельты, ни для переноса,
-  а в CI клонируется на каждой джобе.
+- A segment that arrived at an endpoint with an already zeroed `h` is a silent
+  no-op with the mutex unlocked, not a panic.
+- The guard stands **before** the first dereference of `ep.h` in
+  `handleConnecting` and closes all five points from table 1.4.
+- Behavior with a live `h` does not change: the handshake is processed as now.
+- The patch is set up as a gvisor fork submodule on the `wireguard-go`/`sing-tun`
+  scheme (§3.4 of the constitution): a `replace` in `go.mod`, the delta is one
+  file, a counter upstream bump of the dependency on a merge is not accepted
+  blindly.
+- The fork is kept as a **snapshot of the pin, without history** (see §6): the
+  full history of `SagerNet/gvisor` is 1.45 GB, it is needed neither for the
+  delta nor for porting, and in CI it is cloned on every job.
 
-## 4. Критерии приёмки
+## 4. Acceptance criteria
 
-- ✅ Юнит: `handleConnecting` на endpoint'е с `h == nil` и состоянием
-  `StateSynRecv` не паникует. Red/green пройден (§2.1); тест живёт в форке
-  постоянно — `handshake_nil_guard_lx_test.go`, рядом с guard'ом.
-- ✅ Guard отпускает `ep.mu`: тест проверяет `TryLock` после возврата, иначе
-  фикс превратил бы панику в дедлок с закрывающей стороной, стоящей на
-  `LockUser` внутри `Close()`.
-- ✅ Сборка суперпроекта с полным набором тегов и патчем в пути сборки;
-  `route`/`daemon`/`libbox` зелёные; `go mod verify` чист, `tidy` идемпотентен.
-- Гоночный тест под `-race`: forwarder + поток TCP-коннектов на молчащий
-  адрес, параллельно закрытие — чисто.
-- Стенд: нода-«чёрная дыра» (принимает SYN, не отвечает) + поток коротких
-  TCP-коннектов через TUN со включённым сниффингом; до фикса — паника,
-  после — соединения штатно отваливаются по таймауту. Схема стенда — как в
+- ✅ Unit test: `handleConnecting` on an endpoint with `h == nil` and state
+  `StateSynRecv` does not panic. Red/green passed (§2.1); the test lives in the
+  fork permanently — `handshake_nil_guard_lx_test.go`, next to the guard.
+- ✅ The guard releases `ep.mu`: the test checks `TryLock` after the return,
+  otherwise the fix would turn the panic into a deadlock with the closing side
+  standing on `LockUser` inside `Close()`.
+- ✅ A build of the superproject with the full tag set and the patch in the
+  build path; `route`/`daemon`/`libbox` green; `go mod verify` clean, `tidy`
+  idempotent.
+- Race test under `-race`: a forwarder plus a stream of TCP connects to a
+  silent address, closing in parallel — clean.
+- Stand: a "black hole" node (accepts SYN, does not answer) plus a stream of
+  short TCP connects through TUN with sniffing on; before the fix — a panic,
+  after — connections drop normally by timeout. The stand scheme is as in
   [046](../046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.md).
-- Field: подтверждение от заявителя на сборке с фиксом.
+- Field: confirmation from the reporter on a build with the fix.
 
-## 5. Границы
+## 5. Boundaries
 
-- Причина недостижимости узла (DPI silent-drop, мёртвая нода) вне scope:
-  ядро обязано переживать любой неудачный дозвон без паники.
-- Lazy-режим sing-tun и порядок сниффинга не меняем — они лишь расширяют окно,
-  а не создают баг. Отключение lazy окно сузит, но не закроет.
-- Issue апстриму не обещан — политика фичи 004 (пассивные условия снятия).
-  Адресат — **google/gvisor**, а не SagerNet. `go.mod` тянет
-  `github.com/sagernet/gvisor`, но это чистый ре-пакеджинг: `rename-module.sh`
-  переименовывает `gvisor.dev/gvisor`, `remove-unused.sh` вырезает лишнее,
-  правок кода нет (копирайт в файлах — `The gVisor Authors`, Apache 2.0).
-  Гонка проверена прямо в `google/gvisor@master`: `dispatcher.go:148-155` и
-  `accept.go:320-326` — обе стороны на месте, построчно как у нас.
-  Условие снятия: апстрим добавляет nil-guard в `handleConnecting` либо
-  закрывает окно на стороне `performHandshake` (зануление `h` под тем же
-  удержанием мьютекса, что и перевод состояния).
-- Подключение gvisor как сабмодуля — новая инфраструктурная работа (сейчас
-  зависимость тянется модулем напрямую); цена ребейза оценивается в PLAN.
+- The cause of the node being unreachable (DPI silent drop, a dead node) is out
+  of scope: the core must survive any failed dial without a panic.
+- We do not change the sing-tun lazy mode and the sniffing order — they only
+  widen the window, they do not create the bug. Turning lazy off would narrow
+  the window but not close it.
+- An issue to upstream is not promised — the policy of feature 004 (passive
+  removal conditions). The addressee is **google/gvisor**, not SagerNet.
+  `go.mod` pulls `github.com/sagernet/gvisor`, but that is pure repackaging:
+  `rename-module.sh` renames `gvisor.dev/gvisor`, `remove-unused.sh` cuts out
+  the unneeded, there are no code changes (the copyright in the files is
+  `The gVisor Authors`, Apache 2.0). The race is checked directly in
+  `google/gvisor@master`: `dispatcher.go:148-155` and `accept.go:320-326` — both
+  sides are in place, line by line as in ours.
+  Removal condition: upstream adds a nil guard in `handleConnecting` or closes
+  the window on the `performHandshake` side (zeroing `h` under the same mutex
+  hold as the state change).
+- Connecting gvisor as a submodule is new infrastructure work (the dependency is
+  currently pulled by the module directly); the cost of a rebase is estimated in
+  PLAN.
 
-## 6. Форма форка и перенос патча
+## 6. Fork shape and patch porting
 
-Зависимость `github.com/sagernet/gvisor` — уже форк SagerNet поверх Google
-gvisor, и весит 1.45 ГБ против нескольких мегабайт у наших нынешних
-сабмодулей. Полный форк утяжелил бы каждый CI-клон, поэтому форк ведётся
-**снапшотом**: репозиторий [Leadaxe/gvisor-lx](https://github.com/Leadaxe/gvisor-lx)
-(публичный, ветка `lx`) содержит содержимое пина одним коммитом без истории,
-поверх — наш патч отдельным коммитом.
+The dependency `github.com/sagernet/gvisor` is already a SagerNet fork on top of
+Google gvisor, and weighs 1.45 GB against a few megabytes for our current
+submodules. A full fork would make every CI clone heavier, so the fork is kept
+as a **snapshot**: the repository [Leadaxe/gvisor-lx](https://github.com/Leadaxe/gvisor-lx)
+(public, branch `lx`) holds the contents of the pin in one commit without
+history, with our patch on top as a separate commit.
 
-Вся тяжесть апстрима оказалась в истории, а не в дереве: рабочая копия пина —
-**7.3 МБ / 712 файлов**, `.git` снапшота — 4.1 МБ, то есть порядок наших
-существующих сабмодулей. Дельта патча — 12 строк guard'а + 45 строк теста.
+All the weight of upstream turned out to be in the history, not in the tree: the
+working copy of the pin is **7.3 MB / 712 files**, the snapshot's `.git` is
+4.1 MB, that is, the order of our existing submodules. The patch delta is
+12 lines of guard + 45 lines of test.
 
-Инварианты снапшота:
+Snapshot invariants:
 
-- **`module github.com/sagernet/gvisor` в `go.mod` не переименовывается** —
-  иначе `replace` не сработает и все импорты придётся править.
-- **Коммит пина отделён от коммита патча.** Дельта всегда читается одним
-  `git show` и переносится копированием, а не разбором истории.
-- **Тест едет вместе с guard'ом** (§2.1) — если при переносе патч потеряется,
-  тест покраснеет, а не промолчит.
+- **`module github.com/sagernet/gvisor` in `go.mod` is not renamed** —
+  otherwise the `replace` would not work and all imports would have to be
+  fixed.
+- **The pin commit is separate from the patch commit.** The delta is always read
+  with one `git show` and ported by copying, not by parsing history.
+- **The test travels with the guard** (§2.1) — if the patch is lost in porting,
+  the test turns red instead of staying silent.
 
-### 6.1 Перенос на новый пин апстрима
+### 6.1 Porting to a new upstream pin
 
-Когда апстрим поднимет `sagernet/gvisor` в своём `go.mod`:
+When upstream raises `sagernet/gvisor` in its `go.mod`:
 
-1. Влить содержимое нового пина в форк новым снапшот-коммитом.
-2. Наложить патч (одна вставка в одну функцию) поверх.
-3. Прогнать перенесённый red/green: красный до guard'а, зелёный после.
-4. Сдвинуть гитлинк в суперпроекте.
+1. Merge the contents of the new pin into the fork as a new snapshot commit.
+2. Apply the patch (one insertion in one function) on top.
+3. Run the ported red/green: red before the guard, green after.
+4. Move the gitlink in the superproject.
 
-Главный риск — не «патч не наложится», а **тихий откат**: встречный
-upstream-бамп зависимости на мерже уводит `replace` с нашего форка, и патча
-молча не станет (собирается, тесты пакета зелёные, краш возвращается в поле).
-Ровно это §3.4 конституции и запрещает принимать вслепую; третий сабмодуль
-попадает в тот же список наравне с `wireguard-go`/`sing-tun`.
+The main risk is not "the patch will not apply" but a **silent rollback**: a
+counter upstream bump of the dependency on a merge moves the `replace` away from
+our fork, and the patch silently disappears (it builds, the package tests are
+green, the crash returns in the field). This is exactly what §3.4 of the
+constitution forbids accepting blindly; the third submodule goes into the same
+list as `wireguard-go`/`sing-tun`.
 
-### 6.2 Порядок публикации
+### 6.2 Publication order
 
-**Ветка сабмодуля пушится ДО гитлинка в суперпроекте.** Суперпроект хранит
-только SHA; если коммит есть лишь локально, чекаут в CI падает с
-`upload-pack: not our ref` — и падают все джобы разом, при внешне исправном
-суперпроекте. Чинится пушем ветки сабмодуля и `gh run rerun`, а не
-перевыпуском коммитов.
+**The submodule branch is pushed BEFORE the gitlink in the superproject.** The
+superproject stores only a SHA; if the commit exists only locally, the checkout
+in CI fails with `upload-pack: not our ref` — and all jobs fail at once, with an
+apparently healthy superproject. It is fixed by pushing the submodule branch and
+`gh run rerun`, not by reissuing commits.
 
-Смежная грабля того же класса: **релизный тег режется из суперпроекта**, не из
-каталога сабмодуля — иначе тег уедет в репозиторий gvisor и релизный workflow
-молча не стартует. Проверка: `git rev-parse <tag>^{}` совпадает с HEAD
-суперпроекта.
+An adjacent pitfall of the same class: **the release tag is cut from the
+superproject**, not from the submodule directory — otherwise the tag goes to the
+gvisor repository and the release workflow silently does not start. Check:
+`git rev-parse <tag>^{}` matches the superproject HEAD.
 
-### 6.3 Токен не вшивается в URL сабмодуля
+### 6.3 The token is not embedded in the submodule URL
 
-Голый HTTPS к GitHub в этой среде периодически рвётся (`Recv failure:
-Connection reset by peer`), и напрашивается обход — подставить токен прямо в
-URL (`https://x-access-token:$(gh auth token)@github.com/...`). **Так делать
-не нужно:** один такой вызов оставляет живой токен плейнтекстом в трёх местах
-сразу, и два из них неочевидны.
+Bare HTTPS to GitHub in this environment periodically breaks (`Recv failure:
+Connection reset by peer`), and a workaround suggests itself — put the token
+right into the URL (`https://x-access-token:$(gh auth token)@github.com/...`).
+**This should not be done:** one such call leaves a live token in plain text in
+three places at once, and two of them are not obvious.
 
-| Файл | Как попадает |
+| File | How it gets there |
 |---|---|
-| `.gitmodules` | `git submodule add` пишет туда использованный URL — **а файл коммитится** и уезжает в публичный репозиторий |
-| `.git/config` | запись о сабмодуле в суперпроекте |
-| `.git/modules/submodules/<name>/config` | git копирует URL во вложенный конфиг сабмодуля |
+| `.gitmodules` | `git submodule add` writes the used URL there — **and the file is committed** and goes to the public repository |
+| `.git/config` | the submodule record in the superproject |
+| `.git/modules/submodules/<name>/config` | git copies the URL into the submodule's nested config |
 
-Первый — прямая утечка секрета в историю. Второй и третий не версионируются, но
-токен остаётся на диске в открытом виде и подставляется в каждый fetch/push.
-Третий особенно легко пропустить: сабмодули лежат на уровень глубже, чем
-`.git/modules/*/config`, поэтому скан по этому шаблону их не видит.
+The first is a direct leak of a secret into history. The second and third are
+not versioned, but the token stays on disk in the open and is substituted into
+every fetch/push. The third is especially easy to miss: the submodules sit one
+level deeper than `.git/modules/*/config`, so a scan with that pattern does not
+see them.
 
-**Правильно** — настроить доступ один раз, вне URL: credential helper
-(`gh auth setup-git`) или SSH-remote. Тогда `git submodule add` получает
-чистый `https://github.com/...`, и вычищать потом нечего.
+**The right way** is to set up access once, outside the URL: a credential helper
+(`gh auth setup-git`) or an SSH remote. Then `git submodule add` gets a clean
+`https://github.com/...`, and there is nothing to clean afterwards.
 
-Если inline-токен всё же был использован, вычистить **все три** места:
+If an inline token was used anyway, clean **all three** places:
 
 ```bash
 git config -f .gitmodules submodule.submodules/<name>.url https://github.com/<owner>/<repo>
-git add .gitmodules   # submodule add успевает застейджить грязную версию раньше правки
+git add .gitmodules   # submodule add manages to stage the dirty version before the fix
 git config submodule.submodules/<name>.url https://github.com/<owner>/<repo>.git
 git -C submodules/<name> remote set-url origin https://github.com/<owner>/<repo>.git
 ```
 
-Проверка (шаблон покрывает оба уровня `modules`):
+Check (the pattern covers both levels of `modules`):
 
 ```bash
 grep -n "x-access-token\|gho_\|ghp_" .git/config .git/modules/*/config .git/modules/submodules/*/config
 ```
 
-Засветившийся токен считается скомпрометированным и отзывается на стороне
-GitHub — чистка файлов этого не заменяет.
+A token that was exposed is considered compromised and is revoked on the GitHub
+side — cleaning the files does not replace this.

@@ -1,190 +1,192 @@
 # SPEC: 028 — NESTED_TUNNEL_UDP_FRAGMENT
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — вложенные туннели (AWG/WG/MASQUE через `detour`) не ходят на устройстве; direct-ноды через тот же detour работают |
-| Статус | C — фикс реализован, стенд зелёный (юнит DF-флага + e2e AWG-over-AWG); остался field-тест на устройстве |
-| Владелец конфигурации | Поведение `udp_fragment` **по умолчанию** для `wireguard`-endpoint и `masque`-outbound (протокольный default, само поле — upstream). Взаимодействие «вложенный туннель ↔ detour ↔ MTU» — эта спека |
-| Связано | Начало линии «размер пакета на отправке против туннеля ниже»: → [073](../073-CHAIN/HISTORY.md#task-073) §3.5 (MTU звеньев `chain`) → [120](../120-MTU_ALIGN/HISTORY.md#task-120) (`lx.mtu_align` под обычным `detour`, issue #37) → [144](../120-MTU_ALIGN/HISTORY.md#task-144) (границы ёмкости, пол 1280, `s4`). Не та линия: [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) — приём, один оверсайз-пакет через потоковый `detour` закрывал QUIC-транспорт; здесь и далее читатели (ядро ОС, netstack) усекают молча |
+| Type | B (bug) — nested tunnels (AWG/WG/MASQUE through `detour`) do not work on the device; direct nodes through the same detour work |
+| Status | C — the fix is implemented, the stand is green (a unit test of the DF flag + e2e AWG-over-AWG); the field test on the device remains |
+| Configuration owner | The **default** behavior of `udp_fragment` for the `wireguard` endpoint and the `masque` outbound (a protocol default, the field itself is upstream). The interaction "nested tunnel ↔ detour ↔ MTU" is this spec |
+| Related | The start of the line "packet size on send against the tunnel below": → [073](../073-CHAIN/HISTORY.md#task-073) §3.5 (MTU of `chain` hops) → [120](../120-MTU_ALIGN/HISTORY.md#task-120) (`lx.mtu_align` under a plain `detour`, issue #37) → [144](../120-MTU_ALIGN/HISTORY.md#task-144) (capacity bounds, the 1280 floor, `s4`). Not that line: [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) — receive, a single oversize packet through a stream `detour` closed the QUIC transport; here and below the readers (the OS kernel, netstack) truncate silently |
 
 ## 0. TL;DR
 
-Нижнее (реальное) UDP-«плечо» любой detour-цепочки открывается через
-`common/dialer` — а он **по умолчанию запрещает IP-фрагментацию**
-([default.go:179-182](../../../common/dialer/default.go): нет
-`UDPFragmentDefault` → `control.DisableUDPFragment()`, т.е.
-`IP_MTU_DISCOVER=IP_PMTUDISC_DO` на linux/android, `IP_DONTFRAG` на darwin).
-Upstream протоколы, которые заведомо шлют крупные датаграммы
-(direct/hysteria/hysteria2/tuic), от этого **отказываются**
-(`options.UDPFragmentDefault = true`), а `wireguard`-endpoint и
-`masque`-outbound — не отказывались.
+The lower (real) UDP "leg" of any detour chain is opened through
+`common/dialer` — and by default it **forbids IP fragmentation**
+([default.go:179-182](../../../common/dialer/default.go): no
+`UDPFragmentDefault` → `control.DisableUDPFragment()`, i.e.
+`IP_MTU_DISCOVER=IP_PMTUDISC_DO` on linux/android, `IP_DONTFRAG` on darwin).
+The upstream protocols that knowingly send large datagrams
+(direct/hysteria/hysteria2/tuic) **opt out** of this
+(`options.UDPFragmentDefault = true`), while the `wireguard` endpoint and the
+`masque` outbound did not.
 
-Для плоского WG это незаметно: датаграмма ≤ MTU+60 обычно влезает в путь. Для
-**вложенных туннелей** оверсайз внешней датаграммы — норма (см. математику §2):
-инкапсуляция добавляет +60…+120 байт к уже полноразмерному внутреннему пакету.
-С DF такая датаграмма **молча умирает** (локальный `EMSGSIZE: message too
-long` либо DF-дроп на маршруте с зарезанным ICMP) — внутренний туннель
-«не встаёт» или встаёт и не несёт данные.
+For flat WG this is unnoticeable: a datagram ≤ MTU+60 usually fits the path. For
+**nested tunnels** an oversize outer datagram is the norm (see the math in §2):
+encapsulation adds +60…+120 bytes to an already full-size inner packet.
+With DF such a datagram **dies silently** (a local `EMSGSIZE: message too
+long` or a DF drop on a route with ICMP cut off) — the inner tunnel
+"does not come up", or comes up and carries no data.
 
-**Фикс:** `wireguard`-endpoint и `masque`-outbound ставят
-`UDPFragmentDefault = true` — внешний сокет остаётся способным фрагментировать
-(поведение самого wireguard-go, который DF никогда не форсировал). Явный
-`"udp_fragment": false` в конфиге по-прежнему возвращает DF. Остальные
-протоколы не затронуты.
+**The fix:** the `wireguard` endpoint and the `masque` outbound set
+`UDPFragmentDefault = true` — the outer socket stays able to fragment
+(the behavior of wireguard-go itself, which never forced DF). An explicit
+`"udp_fragment": false` in the config still restores DF. The other
+protocols are not affected.
 
-Результат: **masque/awg/wg смешиваются в detour в любых комбинациях** — любое
-промежуточное плечо (gVisor-стек detour-эндпоинта) фрагментирует оверсайз само
-(§4, доказано стендом), а нижнее плечо теперь фрагментирует на уровне ОС.
+The result: **masque/awg/wg mix in a detour in any combination** — any
+intermediate leg (the gVisor stack of the detour endpoint) fragments an oversize by itself
+(§4, proven by a stand), and the lower leg now fragments at the OS level.
 
 ---
 
-## 1. Симптом (устройство)
+## 1. The symptom (device)
 
-Конфиг: `awg2-home` (`type: wireguard` + AWG, `mtu: 1280`, `s4: 60`),
-MASQUE-ноды `mtu 1280`, вложенные AWG-ноды.
+Config: `awg2-home` (`type: wireguard` + AWG, `mtu: 1280`, `s4: 60`),
+MASQUE nodes `mtu 1280`, nested AWG nodes.
 
-| Конфигурация | Результат |
+| Configuration | Result |
 |---|---|
-| MASQUE / AWG напрямую (без detour) | ✅ работает |
-| MASQUE (h3/h2) через `detour: awg2-home` | ❌ не встаёт |
-| AWG через `detour: awg2-home` (AWG-in-AWG) | ❌ не встаёт / не несёт данные |
-| direct-нода через тот же detour | ✅ работает (мелкие датаграммы) |
+| MASQUE / AWG directly (no detour) | ✅ works |
+| MASQUE (h3/h2) through `detour: awg2-home` | ❌ does not come up |
+| AWG through `detour: awg2-home` (AWG-in-AWG) | ❌ does not come up / carries no data |
+| a direct node through the same detour | ✅ works (small datagrams) |
 
-Документированный локальный вариант того же класса (без detour): AWG с
-завышенным `mtu` при `s4>0` — handshake проходит, данные нет:
-`failed to send data packets: … sendmsg: message too long` (см.
-[lx-config.md §MTU](../../../docs-lx/lx-config.md)). Это тот же DF: с
-`IP_PMTUDISC_DO` ядро отвергает датаграмму крупнее MTU вместо фрагментации.
+A documented local variant of the same class (no detour): AWG with an
+overstated `mtu` and `s4>0` — the handshake passes, data does not:
+`failed to send data packets: … sendmsg: message too long` (see
+[lx-config.md §MTU](../../../docs-lx/lx-config.md)). This is the same DF: with
+`IP_PMTUDISC_DO` the kernel rejects a datagram larger than the MTU instead of fragmenting.
 
-## 2. Математика пакетов
+## 2. The packet math
 
-Оверхед на инкапсуляцию: WG data = 16 (header) + 16 (poly1305) с паддингом до
-16; AWG добавляет `s4` junk-байт на **каждый** data-пакет; IPv4/UDP = 28.
+The encapsulation overhead: WG data = 16 (header) + 16 (poly1305) with padding up to
+16; AWG adds `s4` junk bytes to **every** data packet; IPv4/UDP = 28.
 
-Вложение с одинаковым MTU (типовой пользовательский конфиг, 1280/1280):
+Nesting with the same MTU (a typical user config, 1280/1280):
 
 ```
-внутренний IP-пакет 1280
-→ AWG data: pad(1280)=1280 +32 +s4(60) = 1372  (UDP-payload в detour-стек)
-→ 1372 > 1280−28=1252 → gVisor-стек detour ФРАГМЕНТИРУЕТ на 2 IP-пакета ≤1280
-→ каждый фрагмент шифруется внешним туннелем: ≤1280+32(+s4_outer)+28 на провод
+inner IP packet 1280
+→ AWG data: pad(1280)=1280 +32 +s4(60) = 1372  (UDP payload into the detour stack)
+→ 1372 > 1280−28=1252 → the detour gVisor stack FRAGMENTS it into 2 IP packets ≤1280
+→ each fragment is encrypted by the outer tunnel: ≤1280+32(+s4_outer)+28 on the wire
 ```
 
-Нижнее плечо без вложения, но с s4: `1420+32+60+28 = 1540 > 1500` — DF-дроп
-даже на чистом Ethernet. С `mtu 1280`: `1280+32+60+28 = 1400` — влезает в
-1500, но **не влезает** в типичные мобильные/PPPoE/CGNAT-пути с path-MTU
-меньше 1400. QUIC Initial внутреннего MASQUE (1242+28=1270 ≤ 1280) едет
-целиком и даёт внешнюю датаграмму ровно 1400 → на «коротком» пути дропается
-каждый handshake-пакет → `dial quic: timeout`.
+The lower leg without nesting, but with s4: `1420+32+60+28 = 1540 > 1500` — a DF drop
+even on plain Ethernet. With `mtu 1280`: `1280+32+60+28 = 1400` — it fits
+1500, but does **not fit** typical mobile/PPPoE/CGNAT paths with a path MTU
+below 1400. The QUIC Initial of the inner MASQUE (1242+28=1270 ≤ 1280) goes
+whole and gives an outer datagram of exactly 1400 → on a "short" path every
+handshake packet is dropped → `dial quic: timeout`.
 
-## 3. Первопричина и фикс
+## 3. Root cause and fix
 
-Цепочка: `NewEndpoint` → `dialer.NewWithOptions(options.DialerOptions)` →
-без `UDPFragmentDefault` в [default.go:173-182](../../../common/dialer/default.go)
-оба контрола (dialer **и** listener) получают `DisableUDPFragment()`. Флаг
-доезжает до обоих реальных бинд-путей endpoint'а:
+The chain: `NewEndpoint` → `dialer.NewWithOptions(options.DialerOptions)` →
+without `UDPFragmentDefault` in [default.go:173-182](../../../common/dialer/default.go)
+both controls (the dialer **and** the listener) get `DisableUDPFragment()`. The flag
+reaches both real bind paths of the endpoint:
 
-- **StdNetBind** (без detour): `UDPListenerControl()` отдаёт listener-контролы
+- **StdNetBind** (no detour): `UDPListenerControl()` returns the listener controls
   ([transport/wireguard/endpoint.go:276-286](../../../transport/wireguard/endpoint.go));
-- **ClientBind** (fallback-путь с реальным сокетом): `DialContext`/`ListenPacket`
-  дайлера.
+- **ClientBind** (the fallback path with a real socket): `DialContext`/`ListenPacket`
+  of the dialer.
 
-Фикс (по образцу hysteria2/tuic/direct):
+The fix (modeled on hysteria2/tuic/direct):
 
-| Файл | Что |
+| File | What |
 |---|---|
-| [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go) | `options.UDPFragmentDefault = true` в начале `NewEndpoint` + `UDPFragmentDefault: true` в per-interface `CreateDialer` (system-режим) |
-| [protocol/masque/outbound.go](../../../protocol/masque/outbound.go) | `options.UDPFragmentDefault = true` перед созданием дайлера (QUIC-паритет с hysteria2/tuic; ceiling пакета 1452 > коротких path-MTU) |
+| [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go) | `options.UDPFragmentDefault = true` at the start of `NewEndpoint` + `UDPFragmentDefault: true` in the per-interface `CreateDialer` (system mode) |
+| [protocol/masque/outbound.go](../../../protocol/masque/outbound.go) | `options.UDPFragmentDefault = true` before the dialer is created (QUIC parity with hysteria2/tuic; the packet ceiling 1452 > short path MTUs) |
 
-Семантика: **default, не принуждение** — явный `"udp_fragment": false|true`
-пользователя всегда сильнее (`UDPFragment *bool` имеет приоритет).
+Semantics: **a default, not enforcement** — the user's explicit `"udp_fragment": false|true`
+is always stronger (`UDPFragment *bool` takes priority).
 
-Detour-плечи фикс не трогает: там нет реального сокета (gVisor `gonet`-коннекты,
-socket-контролы не применяются), а фрагментацию оверсайза gVisor уже делает сам.
+The fix does not touch the detour legs: they have no real socket (gVisor `gonet` connections,
+socket controls are not applied), and gVisor already fragments an oversize itself.
 
-## 4. Что доказано стендами
+## 4. What the stands proved
 
-### 4.1 Юнит: DF-флаг на реальном сокете
+### 4.1 Unit: the DF flag on a real socket
 
 [common/dialer/udp_fragment_lx_test.go](../../../common/dialer/udp_fragment_lx_test.go)
-(+ пер-OS `getsockopt`-хелперы darwin/linux) — оба пути (`DialContext` и
+(+ per-OS `getsockopt` helpers darwin/linux) — both paths (`DialContext` and
 `UDPListenerControl`+`ListenConfig`):
 
-- дефолт без опций → DF **установлен** (пин upstream-поведения);
-- `UDPFragmentDefault=true` (то, что теперь ставят endpoint/masque) → DF **снят**;
-- явный `udp_fragment` бьёт протокольный default в обе стороны.
+- the default with no options → DF **set** (a pin of the upstream behavior);
+- `UDPFragmentDefault=true` (what the endpoint/masque now set) → DF **cleared**;
+- an explicit `udp_fragment` beats the protocol default in both directions.
 
-### 4.2 e2e: AWG внутри AWG через detour
+### 4.2 e2e: AWG inside AWG through a detour
 
 [test/wireguard_detour_lx_test.go](../../../test/wireguard_detour_lx_test.go) —
-два in-process box-инстанса на loopback: socks → **awg-inner** (jc/s1/s2/s4=60/
-h1..h4) → `detour` → **awg-outer** (свои jc/s1/s2/h1..h4) → реальный UDP-сокет →
-сервер-box (оба endpoint'а в listen-режиме, hairpin-роутинг до эхо-сервера).
-TCP+UDP ping-pong и large-data в обе стороны:
+two in-process box instances on loopback: socks → **awg-inner** (jc/s1/s2/s4=60/
+h1..h4) → `detour` → **awg-outer** (its own jc/s1/s2/h1..h4) → a real UDP socket →
+the server box (both endpoints in listen mode, hairpin routing to the echo server).
+TCP+UDP ping-pong and large-data in both directions:
 
-| Режим | outer/inner MTU | Путь внутренней датаграммы | Результат |
+| Mode | outer/inner MTU | The path of the inner datagram | Result |
 |---|---|---|---|
-| fits | 1420/1280 | 1372 ≤ 1392 — целиком | ✅ PASS |
-| fragments | 1280/1280 | 1372 > 1252 — IP-фрагментация на detour-стеке + сборка на той стороне, в обе стороны | ✅ PASS |
+| fits | 1420/1280 | 1372 ≤ 1392 — whole | ✅ PASS |
+| fragments | 1280/1280 | 1372 > 1252 — IP fragmentation on the detour stack + reassembly on the other side, in both directions | ✅ PASS |
 
-Требует `replace github.com/sagernet/wireguard-go => ../submodules/wireguard-go`
-в `test/go.mod` (replace главного модуля не наследуется тест-модулем; без него
-AWG-ключи падают с `invalid UAPI device key: jc`).
+It requires `replace github.com/sagernet/wireguard-go => ../submodules/wireguard-go`
+in `test/go.mod` (the main module's replace is not inherited by the test module; without it
+the AWG keys fail with `invalid UAPI device key: jc`).
 
-### 4.3 Наследованная loopback-матрица (расследование июль 2026)
+### 4.3 The inherited loopback matrix (investigation of July 2026)
 
-Проверенные факты предыдущего расследования, на которые опирается эта спека:
+Verified facts of the previous investigation that this spec relies on:
 
-- **gVisor-стек detour'а фрагментирует оверсайз-UDP, не дропает**: для локально
-  сгенерированного UDP `ErrMessageTooLong` требует DF **и**
-  `IsForwardedPacket`; локальный пакет без DF → `handleFragments`. Порог при
+- **The gVisor stack of the detour fragments an oversize UDP, it does not drop it**: for a locally
+  generated UDP `ErrMessageTooLong` requires DF **and**
+  `IsForwardedPacket`; a local packet without DF → `handleFragments`. The threshold at
   MTU 1280: payload ≥ 1253.
-- **MASQUE-over-WG-detour на loopback зелёный при всех MTU** {1420, 1280,
-  1000}, включая фрагментацию Initial при mtu=1000 → in-process код
-  MASQUE/detour исправен. Loopback **принципиально не воспроизводит** сам баг:
-  MTU lo = 16384, нижнее плечо там никогда не оверсайз — поэтому отказ
-  наблюдался только на реальном пути.
-- Стендовая ловушка: inner-dst на loopback дропается gVisor'ом WG-сервера как
-  martian — в стендах inner-адреса не-loopback.
+- **MASQUE-over-WG-detour on loopback is green at all MTUs** {1420, 1280,
+  1000}, including Initial fragmentation at mtu=1000 → the in-process
+  MASQUE/detour code is sound. Loopback **fundamentally does not reproduce** the bug itself:
+  the MTU of lo = 16384, the lower leg is never oversize there — so the failure
+  was observed only on a real path.
+- A stand pitfall: an inner-dst on loopback is dropped as a martian by the gVisor of the WG server — in
+  the stands the inner addresses are non-loopback.
 
-## 5. Residual (наблюдать в field)
+## 5. Residual (watch in the field)
 
-- **quic-go DPLPMTUD через detour**: форк объявляет `supportsDF=true` для conn
-  без `SyscallConn` (detour отдаёт именно такой), MASQUE не задаёт
-  `DisablePathMTUDiscovery` → после handshake зонды растут до 1452. Со снятым
-  DF на нижнем плече оверсайз-зонд теперь фрагментируется и «проходит» —
-  оценка MTU может завышаться, трафик едет фрагментированным (работает, но
-  субоптимально). Если field покажет деградацию — отдельной задачей
-  detour-aware `DisablePathMTUDiscovery` (проект был в бэкапе расследования).
-- **Перф фрагментации**: 2 датаграммы на пакет на нижнем плече — цена
-  работоспособности при неоптимальных MTU. Рекомендация пользователям прежняя:
-  внутренний `mtu ≤ внешний − 60 − s4_внутр` убирает фрагментацию вовсе
-  (см. [lx-config.md §MTU](../../../docs-lx/lx-config.md)).
+- **quic-go DPLPMTUD through a detour**: the fork declares `supportsDF=true` for a conn
+  without `SyscallConn` (a detour provides exactly that), MASQUE does not set
+  `DisablePathMTUDiscovery` → after the handshake the probes grow up to 1452. With DF removed
+  on the lower leg an oversize probe is now fragmented and "passes" —
+  the MTU estimate may be overstated, traffic goes fragmented (works, but
+  suboptimally). If the field shows a degradation — a detour-aware `DisablePathMTUDiscovery`
+  as a separate task (the draft was in the investigation backup).
+- **Fragmentation performance**: 2 datagrams per packet on the lower leg — the price
+  of working at suboptimal MTUs. The recommendation to users stays the same:
+  inner `mtu ≤ outer − 60 − s4_inner` removes fragmentation altogether
+  (see [lx-config.md §MTU](../../../docs-lx/lx-config.md)).
 
-## 6. Field-план (CPH2411)
+## 6. Field plan (CPH2411)
 
-Debug API :9269 (`adb forward tcp:9269 tcp:9269`, Bearer-токен у пользователя).
-До фикса: MASQUE/AWG через `detour: awg2-home` — `dial quic: timeout` /
-туннель без данных; после: сессии встают и несут трафик. Локальный маркер
-старого поведения в логе ядра — `sendmsg: message too long` (исчезает).
-Проверить обе комбинации: MASQUE-over-AWG и AWG-over-AWG, плюс регресс
-плоских нод через тот же detour.
+The debug API :9269 (`adb forward tcp:9269 tcp:9269`, the Bearer token is with the user).
+Before the fix: MASQUE/AWG through `detour: awg2-home` — `dial quic: timeout` /
+a tunnel with no data; after: sessions come up and carry traffic. The local marker
+of the old behavior in the core log is `sendmsg: message too long` (disappears).
+Check both combinations: MASQUE-over-AWG and AWG-over-AWG, plus a regression of
+flat nodes through the same detour.
 
-## 7. Инварианты
+## 7. Invariants
 
-- Явный `udp_fragment` из конфига всегда сильнее протокольного default.
-- Прочие протоколы: дефолты не изменены (hy2/tuic/direct и так true, остальные
+- An explicit `udp_fragment` from the config is always stronger than the protocol default.
+- The other protocols: the defaults are unchanged (hy2/tuic/direct are already true, the others
   false).
-- Detour-плечи (gVisor) не затронуты; s4-junk не ослаблен; MTU-эвристики AWG
-  (default 1280 при `s4>0`, startup-warning) не изменены.
-- MASQUE direct: QUIC сам держит датаграммы ≤1452 — снятие DF меняет только
-  судьбу пакетов на путях с MTU < ~1480 (раньше дроп, теперь фрагментация).
+- The detour legs (gVisor) are not affected; the s4 junk is not weakened; the AWG MTU heuristics
+  (default 1280 at `s4>0`, the startup warning) are unchanged.
+- MASQUE direct: QUIC itself keeps datagrams ≤1452 — removing DF changes only
+  the fate of packets on paths with an MTU < ~1480 (before a drop, now fragmentation).
 
-## 8. Ссылки
+## 8. References
 
-- [SPEC 007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) — снятый guard AWG-over-WG (без него вложение вообще не стартовало)
-- [SPEC 021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) — MASQUE-outbound (владелец masque-конфига)
-- [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) / [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) — предыдущие слои AWG-datapath
-- [docs-lx/lx-config.md §MTU](../../../docs-lx/lx-config.md) — бюджет MTU и рекомендация 1280
+- [SPEC 007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) — the removed AWG-over-WG guard (without that removal nesting did not start at all)
+- [SPEC 021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) — the MASQUE outbound (the owner of the masque config)
+- [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) / [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) — the previous layers of the AWG datapath
+- [docs-lx/lx-config.md §MTU](../../../docs-lx/lx-config.md) — the MTU budget and the 1280 recommendation

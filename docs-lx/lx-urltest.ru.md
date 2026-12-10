@@ -1,6 +1,6 @@
 # sing-box-lx — режимы выбора узла в urltest
 
-> EN: [lx-urltest.md](lx-urltest.md) · Фича: [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md)
+> EN: [lx-urltest.md](lx-urltest.md) · Фича: [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.ru.md)
 
 Upstream `urltest` всегда выбирает узел с наименьшей задержкой. sing-box-lx добавляет удержание
 одного узла, пул для распределения соединений и резерв по порядку списка:
@@ -208,7 +208,7 @@ Clash API, а также проверка после смены сети про�
   попытки, ни штрафа.
 - **Узел, у которого TCP работает, а UDP нет, не обнаруживается**: проверка только по TCP.
 
-Все правила и константы — в [ALGORITHM.md §5.1–§5.2 и §7](../SPECS/TASKS/019-URLTEST/ALGORITHM.md#51-fastest).
+Все правила и константы — в [ALGORITHM.md §5.1–§5.2 и §7](../SPECS/TASKS/019-URLTEST/ALGORITHM.ru.md#51-fastest).
 
 ## 3. balancer — пул со sticky-привязкой
 
@@ -350,7 +350,7 @@ Clash API, а также проверка после смены сети про�
 через `GetPoolState` ([§8](lx-observability.ru.md)). Список соединений
 показывает узел, через который соединение пошло, в том числе после повтора. Все правила — в
 [спеке пропуска мёртвого слота в round-robin](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138), точные определения и константы —
-в [ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.md).
+в [ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.ru.md).
 
 ### Пример — urltest с balancer
 
@@ -550,4 +550,4 @@ Clash API, а также проверка после смены сети иду�
 Правило, по которому группа уходила с удерживаемого узла, отвечавшего вдвое медленнее остальных,
 снято: узел, который отвечает, считается живым. Все правила — в
 [спеке политик режимов группы](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-168), точные определения и константы — в
-[ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM.md).
+[ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM.ru.md).

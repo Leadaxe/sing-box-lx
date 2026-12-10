@@ -1,37 +1,39 @@
 # SPEC: 106 — WG_ENDPOINT_TOGGLE
 
-**Фича:** [008-ENERGY](../../FEATURES/008-ENERGY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [008-ENERGY](../../FEATURES/008-ENERGY/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — ручное включение и выключение WG/AWG-endpoint'а по gRPC |
-| Статус | D (done) — выпущено в `v1.14.2-lx.4`; юниты зелёные, живого прогона через лаунчер нет; закрыта владельцем 2026-11-14 |
-| Ветка | `lx` |
-| Build-tag | ядро — без тега (методы без вызова ведут себя как апстрим); RPC — `with_lx_command` |
-| Связано | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (уровни сна, `resumeOnDial`), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) (`IdleState`, бюджет сборок), [075](../073-CHAIN/HISTORY.md#task-075) (образец RPC-переключателя) |
+| Type | F (feature) — manual enable and disable of a WG/AWG endpoint over gRPC |
+| Status | D (done) — released in `v1.14.2-lx.4`; unit tests green, no live run through the launcher; closed by the owner 2026-11-14 |
+| Branch | `lx` |
+| Build tag | core — no tag (the methods behave like upstream when not called); RPC — `with_lx_command` |
+| Related | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (sleep levels, `resumeOnDial`), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) (`IdleState`, build budget), [075](../073-CHAIN/HISTORY.md#task-075) (model for an RPC toggle) |
 
-## 1. Назначение
+## 1. Purpose
 
-Клиент (лаунчер через `lxd`) выключает WG/AWG-узел без правки конфига и перезагрузки ядра: устройство опускается, дайлы через узел отвергаются, пока узел не включат обратно. Решение владельца, дизайн зафиксирован.
+A client (the launcher through `lxd`) disables a WG/AWG node without editing the config or restarting the core: the device is brought down, and dials through the node are rejected until the node is enabled again. The owner's decision; the design is fixed.
 
-## 2. Семантика
+## 2. Semantics
 
-Выключение переиспользует сон SPEC 020: бодрый узел усыпляется так же, как это делает тик простоя, а флаг `disabled` не даёт дайлу его разбудить.
+Disabling reuses the sleep of SPEC 020: an awake node is put to sleep the same way the idle tick does it, and the `disabled` flag keeps a dial from waking it.
 
-| Состояние до | `SetEnabled(false)` | `SetEnabled(true)` |
+| State before | `SetEnabled(false)` | `SetEnabled(true)` |
 |---|---|---|
-| `up` | `started=false`, `idleAsleep=true`, `sleepSince=now`, `Suspend()` (device.Down, установленные потоки рвутся), `budget.Notify()` | — (no-op) |
-| `asleep` | только флаг | флаг снят; `Resume()` сразу; успех → `up` |
-| `torn_down` / `never_built` | только флаг | флаг снят; устройство соберёт следующий дайл через бюджет |
-| `down` (закрывается) | `os.ErrClosed` | `os.ErrClosed` |
-| уже в целевом состоянии | no-op | no-op |
+| `up` | `started=false`, `idleAsleep=true`, `sleepSince=now`, `Suspend()` (device.Down, established streams are cut), `budget.Notify()` | — (no-op) |
+| `asleep` | flag only | flag cleared; `Resume()` immediately; on success → `up` |
+| `torn_down` / `never_built` | flag only | flag cleared; the next dial builds the device through the budget |
+| `down` (closing) | `os.ErrClosed` | `os.ErrClosed` |
+| already in the target state | no-op | no-op |
 
-- Ошибка `Resume()` при включении возвращается; флаг уже снят, узел остаётся спящим, следующий дайл повторит пробуждение (та же логика, что в `resumeOnDial`).
-- Все переходы под `resumeMu`. Выключение, пришедшее во время пересборки с ожиданием бюджета, ждёт её конца (до 15 с).
-- Дайл по выключенному узлу (`DialContext`, `ListenPacket`, L3-форвард `WritePackets`) получает `WireGuard endpoint is disabled`; прежняя ошибка `WireGuard is not ready yet` остаётся для остальных отказов.
-- Тик простоя: `SuspendIfIdle` выходит сразу, `TeardownIfSlept` работает — выключенный узел спит и может быть освобождён полностью. Бюджет (`lx.wg.idle.build_max`) может выбрать выключенный узел с собранным устройством жертвой, как любой спящий.
-- `IdleState()` отдаёт `disabled` поверх любого уровня сна; приоритет выше только у `building` и `down` при закрытии.
-- **Не сохраняется.** Новый бокс (reload, `/admin/apply`) создаёт все endpoint'ы включёнными.
+- A `Resume()` error on enable is returned; the flag is already cleared, the node stays asleep, and the next dial repeats the wake-up (the same logic as in `resumeOnDial`).
+- All transitions run under `resumeMu`. A disable that arrives during a rebuild waiting for the budget waits for it to finish (up to 15 s).
+- A dial through a disabled node (`DialContext`, `ListenPacket`, the L3 forward `WritePackets`) gets `WireGuard endpoint is disabled`; the former `WireGuard is not ready yet` error stays for all other refusals.
+- Idle tick: `SuspendIfIdle` exits at once, `TeardownIfSlept` works — a disabled node sleeps and can be released completely. The budget (`lx.wg.idle.build_max`) may pick a disabled node with a built device as a victim, like any sleeping one.
+- `IdleState()` reports `disabled` over any sleep level; only `building` and `down` on close have a higher priority.
+- **Not persisted.** A new box (reload, `/admin/apply`) creates all endpoints enabled.
 
 ## 3. RPC
 
@@ -43,49 +45,49 @@ message SetEndpointEnabledRequest {
   bool enabled = 2;
 }
 message SetEndpointEnabledResponse {
-  string state = 1; // GroupItem.endpointState после вызова
+  string state = 1; // GroupItem.endpointState after the call
 }
 ```
 
-| Код | Когда |
+| Code | When |
 |---|---|
-| `FailedPrecondition` | сервис не в `STARTED`; endpoint закрывается |
-| `NotFound` | нет endpoint'а с таким тегом |
-| `InvalidArgument` | endpoint не WG/AWG (не реализует `adapter.EndpointToggle`) |
-| `Unavailable` | включение: `Resume()` не поднял устройство; узел включён, но спит |
-| `Unimplemented` | сборка без `with_lx_command` |
+| `FailedPrecondition` | the service is not in `STARTED`; the endpoint is closing |
+| `NotFound` | no endpoint with this tag |
+| `InvalidArgument` | the endpoint is not WG/AWG (does not implement `adapter.EndpointToggle`) |
+| `Unavailable` | enable: `Resume()` did not bring the device up; the node is enabled but asleep |
+| `Unimplemented` | a build without `with_lx_command` |
 
-`GetOutbounds` отдаёт новое состояние в `GroupItem.endpointState` без изменений в обработчике.
+`GetOutbounds` returns the new state in `GroupItem.endpointState` with no changes in the handler.
 
-## 4. Карта реализации
+## 4. Implementation map
 
-| Файл | Что |
+| File | What |
 |---|---|
 | `adapter/idle_suspend_lx.go` | `EndpointToggle`, `EndpointStateDisabled = "disabled"` |
 | `protocol/wireguard/endpoint_toggle_lx.go` | `SetEnabled`, `Enabled`, `notReadyError` |
-| `protocol/wireguard/endpoint.go` | `// lx:` поле `disabled`; ранний выход в `SuspendIfIdle`; две проверки в `resumeOnDial` (до и под `resumeMu`); пять мест отказа дайла → `w.notReadyError()` |
-| `protocol/wireguard/endpoint_lazy_lx.go` | ветка `disabled` в `IdleState()` |
-| `transport/wireguard/endpoint_suspended_lx.go` | `Suspended()` — для тестов протокольного слоя |
-| `daemon/started_service.proto` + регенерация `*.pb.go` | RPC и два сообщения в блоке `lx_command`; комментарий `GroupItem.endpointState` |
-| `daemon/started_service_endpoint_lx.go` / `_stub.go` | обработчик и близнец `Unimplemented` |
-| `experimental/libbox/command_client_endpoint_lx.go` | `CommandClient.SetEndpointEnabled(tag, enabled)` → `*EndpointToggleResult{State}` для LxBox; без тега, как `command_client_chain_lx.go` |
+| `protocol/wireguard/endpoint.go` | `// lx:` field `disabled`; early exit in `SuspendIfIdle`; two checks in `resumeOnDial` (before and under `resumeMu`); five dial refusal sites → `w.notReadyError()` |
+| `protocol/wireguard/endpoint_lazy_lx.go` | the `disabled` branch in `IdleState()` |
+| `transport/wireguard/endpoint_suspended_lx.go` | `Suspended()` — for tests of the protocol layer |
+| `daemon/started_service.proto` + regenerated `*.pb.go` | the RPC and two messages in the `lx_command` block; the `GroupItem.endpointState` comment |
+| `daemon/started_service_endpoint_lx.go` / `_stub.go` | the handler and the `Unimplemented` twin |
+| `experimental/libbox/command_client_endpoint_lx.go` | `CommandClient.SetEndpointEnabled(tag, enabled)` → `*EndpointToggleResult{State}` for LxBox; no tag, like `command_client_chain_lx.go` |
 
-Апстримные файлы: `protocol/wireguard/endpoint.go` (строки в наших `// lx:` зонах), `daemon/started_service.proto` (блок `lx_command`), регенерируемые `daemon/*.pb.go`. `cmd/internal/build_libbox/main.go` не тронут: `with_lx_command` уже в `sharedTags`.
+Upstream files: `protocol/wireguard/endpoint.go` (lines inside our `// lx:` zones), `daemon/started_service.proto` (the `lx_command` block), the regenerated `daemon/*.pb.go`. `cmd/internal/build_libbox/main.go` is untouched: `with_lx_command` is already in `sharedTags`.
 
-## 5. Границы
+## 5. Boundaries
 
-- Обработчик общий для `lxd` и libbox. LxBox вызывает `CommandClient.SetEndpointEnabled`; ответ — объект, не голая строка (SPEC 037). Клиентский файл без тега: против сборки без `with_lx_command` метод получает `Unimplemented` от сервера.
-- Без `with_lx_idle_suspend` (десктоп) тика нет: выключенный узел остаётся в Down с собранным устройством, пока его не включат или не закроют.
-- Выключенный узел для групп = мёртвый узел (решение владельца 2026-09-26): urltest уводит трафик штрафом и failover-дайлом SPEC 054, selector с выбранным выключенным узлом отдаёт ошибку на каждом дайле, пока выбор не сменят или узел не включат. Ядро не предупреждает и не переключает; клиент при желании проверяет `GetGroups` сам.
+- The handler is shared by `lxd` and libbox. LxBox calls `CommandClient.SetEndpointEnabled`; the reply is an object, not a bare string (SPEC 037). The client file has no tag: against a build without `with_lx_command` the method gets `Unimplemented` from the server.
+- Without `with_lx_idle_suspend` (desktop) there is no tick: a disabled node stays Down with a built device until it is enabled or closed.
+- For groups a disabled node is a dead node (owner's decision 2026-09-26): urltest steers traffic away with a penalty and the failover dial of SPEC 054; a selector with a disabled node selected returns an error on every dial until the selection is changed or the node is enabled. The core neither warns nor switches; the client checks `GetGroups` itself if it wants to.
 
-## 6. За чем следить на мерже
+## 6. What to watch on merge
 
-- `protocol/wireguard/endpoint.go`: сигнатура и тело `resumeOnDial`, пять возвратов `notReadyError()` в `WritePackets`/`DialContext`/`ListenPacketWithDestination` (у апстрима там `E.New("WireGuard is not ready yet")` при `!w.started.Load()`), начало `SuspendIfIdle`. Если апстрим поменяет форму отказа — перенести вызов `notReadyError()`.
-- `transport/wireguard/endpoint.go`: `Suspend`/`Resume` — безусловные методы; поле `suspended`, которое читает `Suspended()`.
-- `daemon/started_service.proto`: блок `lx_command` переносится руками, `*.pb.go` — только регенерацией.
+- `protocol/wireguard/endpoint.go`: the signature and body of `resumeOnDial`, the five `notReadyError()` returns in `WritePackets`/`DialContext`/`ListenPacketWithDestination` (upstream has `E.New("WireGuard is not ready yet")` there on `!w.started.Load()`), the start of `SuspendIfIdle`. If upstream changes the shape of the refusal, move the `notReadyError()` call.
+- `transport/wireguard/endpoint.go`: `Suspend`/`Resume` are unconditional methods; the `suspended` field read by `Suspended()`.
+- `daemon/started_service.proto`: the `lx_command` block is carried over by hand, `*.pb.go` only by regeneration.
 
-## 7. Тесты
+## 7. Tests
 
-- `protocol/wireguard/endpoint_toggle_lx_test.go`: выключение бодрого (Suspend, `disabled`, отказ дайла/listen/L3 с новой ошибкой, тик не трогает), спящего и разобранного; включение (Resume, `up`); ошибка Resume (узел спит, следующий дайл будит); идемпотентность; `SetEnabled` после `Close`; `TeardownIfSlept` по выключенному; включение разобранного и `never_built` без сборки, сборка следующим дайлом; жертва бюджета.
-- `daemon/started_service_endpoint_lx_test.go`: коды `NotFound`/`InvalidArgument`/`FailedPrecondition`/`Unavailable`, `state` в ответе; `_stub_lx_test.go`: `Unimplemented`.
-- `experimental/libbox/command_client_endpoint_lx_test.go`: запрос и `State` через подменённый `StartedServiceClient`, gRPC-код ошибки доходит до вызывающего; форма `EndpointToggleResult` (только экспортируемые скаляры). Страж SPEC 037 `TestCommandClientNoPointerBearingCValueReturns` покрывает новый метод.
+- `protocol/wireguard/endpoint_toggle_lx_test.go`: disable of an awake node (Suspend, `disabled`, dial/listen/L3 refusal with the new error, the tick leaves it alone), of a sleeping and of a torn-down one; enable (Resume, `up`); a Resume error (the node sleeps, the next dial wakes it); idempotence; `SetEnabled` after `Close`; `TeardownIfSlept` on a disabled node; enable of a torn-down and a `never_built` node without a build, build on the next dial; budget victim.
+- `daemon/started_service_endpoint_lx_test.go`: the codes `NotFound`/`InvalidArgument`/`FailedPrecondition`/`Unavailable`, `state` in the reply; `_stub_lx_test.go`: `Unimplemented`.
+- `experimental/libbox/command_client_endpoint_lx_test.go`: the request and `State` through a substituted `StartedServiceClient`, the gRPC error code reaches the caller; the shape of `EndpointToggleResult` (exported scalars only). The SPEC 037 guard `TestCommandClientNoPointerBearingCValueReturns` covers the new method.

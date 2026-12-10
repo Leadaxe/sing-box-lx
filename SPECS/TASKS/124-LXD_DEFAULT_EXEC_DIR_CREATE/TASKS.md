@@ -1,10 +1,12 @@
 # TASKS: 124 — LXD_DEFAULT_EXEC_DIR_CREATE
 
-**Фича:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md) · план — [PLAN.md](PLAN.md)
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
-- [x] 1. SPEC/PLAN/TASKS; строка 124 в Roadmap и FEATURE 014
-- [x] 2. `checkExecDir(leafOnly)`: создание последнего компонента дефолта в install/copy, `would create` в dry-run
-- [x] 3. `TestServiceDefaultExecDirCreated`; тесты 100 зелёные
-- [x] 4. usage `--exec-dir`, lxd-daemon EN/RU, SPEC 100 (пометка о замене), changelog
-- [x] 5. IMPLEMENTATION_REPORT.md; статус I
-- [ ] 6. Живой прогон `sudo sing-box lxd --service=install` на чистом маке (без `/Library/PrivilegedHelperTools`)
+**Feature:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md) · plan — [PLAN.md](PLAN.md)
+
+- [x] 1. SPEC/PLAN/TASKS; row 124 in the Roadmap and FEATURE 014
+- [x] 2. `checkExecDir(leafOnly)`: creating the last component of the default in install/copy, `would create` in dry-run
+- [x] 3. `TestServiceDefaultExecDirCreated`; the tests of 100 are green
+- [x] 4. the `--exec-dir` usage, lxd-daemon EN/RU, SPEC 100 (a note about the replacement), changelog
+- [x] 5. IMPLEMENTATION_REPORT.md; status I
+- [ ] 6. A live run of `sudo sing-box lxd --service=install` on a clean Mac (without `/Library/PrivilegedHelperTools`)

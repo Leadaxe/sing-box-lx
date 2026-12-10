@@ -1,8 +1,8 @@
 # SPEC: 160 — WG_DIRECT_SEND_COST
 
-> 🌐 Основная версия — английская: **[SPEC.md](SPEC.md)** (решение владельца 2026-11-23); эта русская копия правится вместе с ней.
+> 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md)
 
 | Поле | Значение |
 |------|----------|
@@ -11,7 +11,7 @@
 | Ветка | `lx`; форк `Leadaxe/wireguard-go-awg2-lx`, ветка `lx-awg2-v007` |
 | Build-tag | — (действует в любой сборке) |
 | Источник | Замер [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) §6.1: отдача туннеля без `detour` примерно на 22 % медленнее (120 против 154 Мбит/с) и на 29 % дороже по процессору на байт, чем того же туннеля через `detour` → `direct`. Разбор 2026-11-23, сырые данные — `.work/spec158/send-cost-findings.md` и `.work/spec158/sendcost/` |
-| Связано | [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) (буферы WireGuard; её вторая часть, настройки буферов, правит ту же строку чтения), [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (раскладка `lx.wg`), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (самовосстановление с новым сокетом) |
+| Связано | [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) (буферы WireGuard; её вторая часть, настройки буферов, правит ту же строку чтения), [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) (раскладка `lx.wg`), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) (самовосстановление с новым сокетом) |
 
 ## 0. На пальцах
 

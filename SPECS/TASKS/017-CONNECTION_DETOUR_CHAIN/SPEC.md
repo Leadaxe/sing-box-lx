@@ -1,34 +1,36 @@
-# SPEC 017 — Connection: detour-хвост outbound'а отдельным полем `detourList`
+# SPEC 017 — Connection: the outbound's detour tail as a separate `detourList` field
 
-**Фича:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — расширение connection-метаданных |
-| Статус | C (complete) — реализовано и отгружено |
-| Приоритет | Medium — UI: показать реальный физический путь пакета |
-| Файлы ядра | `common/trafficcontrol/tracker.go`, `daemon/started_service.go`, `daemon/started_service.proto`, `experimental/libbox/command_types.go` |
-| Связанные | [[SPECS/TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION]] · [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] · [[SPECS/TASKS/016-CONNECTIONS_MAP_MUTEX]] |
+| Type | F (feature) — extension of connection metadata |
+| Status | C (complete) — implemented and shipped |
+| Priority | Medium — UI: show the real physical path of the packet |
+| Core files | `common/trafficcontrol/tracker.go`, `daemon/started_service.go`, `daemon/started_service.proto`, `experimental/libbox/command_types.go` |
+| Related | [[SPECS/TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION]] · [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] · [[SPECS/TASKS/016-CONNECTIONS_MAP_MUTEX]] |
 
-## Задача
+## Task
 
-`chain` соединения отдаёт цепочку **маршрутизации** (`selector → … → выбранный
-outbound`), но НЕ разворачивает `detour`-хвост самого outbound. Реальный путь
-пакета:
+The `chain` of a connection gives the **routing** chain (`selector → … → chosen
+outbound`), but does NOT unfold the `detour` tail of the outbound itself. The real path
+of the packet:
 
 ```
-правило → vpn-1(selector) → [BL]-3(node) → WARP(detour) → интернет
-          └──────── chain отдаёт досюда ────────┘ └─ НЕ в chain ─┘
+rule → vpn-1(selector) → [BL]-3(node) → WARP(detour) → internet
+       └──────── chain gives up to here ────────┘ └─ NOT in chain ─┘
 ```
 
-Для UI нужен полный физический путь. Это надо вывести клиенту (LxBox), не ломая
-существующую семантику `chain` и Clash-API.
+The UI needs the full physical path. It has to be exposed to the client (LxBox) without breaking the
+existing semantics of `chain` and the Clash API.
 
-## Корень: это дизайн upstream, не баг
+## Root cause: this is upstream's design, not a bug
 
-Цикл сборки цепочки в `newTrackerMetadata` (`common/trafficcontrol/tracker.go:84-97`)
-разворачивает цепочку **только через `OutboundGroup`** и обрывается на первом
-не-группе:
+The chain-building loop in `newTrackerMetadata` (`common/trafficcontrol/tracker.go:84-97`)
+unfolds the chain **only through `OutboundGroup`** and stops at the first
+non-group:
 
 ```go
 for {
@@ -38,27 +40,27 @@ for {
     outbound = detour.Tag()
     outboundType = detour.Type()
     outboundGroup, isGroup := detour.(adapter.OutboundGroup)
-    if !isGroup { break }          // ← финальный outbound; detour НЕ читается
+    if !isGroup { break }          // ← final outbound; detour is NOT read
     next = outboundGroup.Now()
 }
 ```
 
-`Now()`/`All()` — методы интерфейса `OutboundGroup` (`adapter/experimental.go:127-131`),
-их нет у обычного outbound. На `isGroup == false` цикл упирается в стену: следующий
-шаг брать нечем. `break` — маркер выхода за пределы группового интерфейса, а не
-«данные есть, но опущены».
+`Now()`/`All()` are methods of the `OutboundGroup` interface (`adapter/experimental.go:127-131`);
+a plain outbound does not have them. On `isGroup == false` the loop hits a wall: there is nothing
+to take the next step with. `break` marks the exit beyond the group interface, not
+"the data exists but is omitted".
 
-`chain` по дизайну отвечает на вопрос «как роутинг выбрал финальный outbound»
-(динамика групп, Clash-контракт), а `detour` обычного outbound — деталь транспорта
-(`common/dialer/detour.go:19-21`: поле `DetourDialer`, резолвится лениво при первом
-`Dial`). Это две разные оси; upstream намеренно их не смешивает. Поэтому detour-хвост
-не «забыли» — он вне модели `chain`.
+By design, `chain` answers the question "how routing chose the final outbound"
+(group dynamics, the Clash contract), while the `detour` of a plain outbound is a transport detail
+(`common/dialer/detour.go:19-21`: the field `DetourDialer`, resolved lazily on the first
+`Dial`). These are two different axes; upstream deliberately does not mix them. So the detour tail
+was not "forgotten" — it is outside the `chain` model.
 
-## Данные в ядре уже есть
+## The data is already in the core
 
-На каждом `Outbound` есть `Dependencies() []string` (`adapter/outbound.go:20`). Для
-обычного outbound с `detour` оно возвращает **ровно `[detour-tag]`** — это видно по
-конструктору `NewAdapterWithDialerOptions` (`adapter/outbound/adapter.go:23-29`):
+Every `Outbound` has `Dependencies() []string` (`adapter/outbound.go:20`). For a
+plain outbound with a `detour` it returns **exactly `[detour-tag]`** — this is visible in the
+constructor `NewAdapterWithDialerOptions` (`adapter/outbound/adapter.go:23-29`):
 
 ```go
 var dependencies []string
@@ -67,88 +69,88 @@ if dialOptions.Detour != "" {
 }
 ```
 
-Семантика по типам узла (проверено по всем `protocol/*/outbound.go`):
+Semantics by node type (checked against all `protocol/*/outbound.go`):
 
-| Узел | конструктор | `Dependencies()` |
+| Node | constructor | `Dependencies()` |
 |---|---|---|
-| обычный outbound (vless/trojan/ss/wg/…) | `NewAdapterWithDialerOptions` | `[detour]` или пусто |
-| группа (selector/urltest) | `NewAdapter(…, options.Outbounds)` | **члены группы**, не detour |
-| block / dns | `NewAdapter(…, nil)` | пусто |
+| plain outbound (vless/trojan/ss/wg/…) | `NewAdapterWithDialerOptions` | `[detour]` or empty |
+| group (selector/urltest) | `NewAdapter(…, options.Outbounds)` | **group members**, not the detour |
+| block / dns | `NewAdapter(…, nil)` | empty |
 
-Вывод: `Dependencies()[0]` для **не-группы** = именно detour (ноль/один элемент,
-составных транспортов нет). Для группы по `Dependencies()` ходить нельзя — там члены;
-группа резолвится через `Now()`.
+Conclusion: `Dependencies()[0]` for a **non-group** is exactly the detour (zero/one element,
+there are no composite transports). For a group, you cannot walk `Dependencies()` — it holds the members;
+a group is resolved through `Now()`.
 
-`Dependencies()` уже используется ядром для топологического старта
-(`adapter/outbound/manager.go:107-113`), детектора циклов (`:148-153`) и AWG-detour
-guard (`protocol/group/awg_selector_guard.go:51`) — это надёжный внутренний граф
-detour-рёбер. Но наружу (chain/GetGroups/GetOutbounds) detour-связь не выведена.
+`Dependencies()` is already used by the core for topological start
+(`adapter/outbound/manager.go:107-113`), the cycle detector (`:148-153`) and the AWG-detour
+guard (`protocol/group/awg_selector_guard.go:51`) — this is a reliable internal graph
+of detour edges. But the detour link is not exposed outward (chain/GetGroups/GetOutbounds).
 
-## Почему резолв обязан быть в ядре, а не в LxBox
+## Why the resolution must be in the core, not in LxBox
 
-`detour` может вести **в группу**: `[BL]-3 --detour--> some-selector --Now()--> WARP`.
-Активный узел такого хвоста — рантайм-`Now()` группы, который переключается. Чтобы
-собрать путь на клиенте, LxBox склеивал бы три источника (`chain` соединения +
-`Dependencies` из GetOutbounds + `Now()` из GetGroups), а между этими вызовами группа
-может переключиться → клиент покажет путь, которого не было (distributed-state
+A `detour` can lead **into a group**: `[BL]-3 --detour--> some-selector --Now()--> WARP`.
+The active node of such a tail is the runtime `Now()` of the group, which switches. To
+assemble the path on the client, LxBox would have to glue three sources (the connection's `chain` +
+`Dependencies` from GetOutbounds + `Now()` from GetGroups), and between these calls the group
+may switch → the client would show a path that never existed (distributed-state
 reassembly).
 
-`newTrackerMetadata` держит **согласованный снимок**: `Now()` всех групп берётся в один
-момент создания трекера. Поэтому detour-хвост резолвится там же, атомарно. Стоимость —
-разовая (при создании соединения), не на каждый тик подписки.
+`newTrackerMetadata` holds a **consistent snapshot**: `Now()` of all groups is taken at one
+moment, when the tracker is created. So the detour tail is resolved there, atomically. The cost is
+one-time (at connection creation), not on every subscription tick.
 
-## Решение: отдельное поле `Detour`, `Chain` нетронут
+## Decision: a separate `Detour` field, `Chain` untouched
 
-`Chain` остаётся байт-в-байт upstream (маршрут: группы + финальный outbound).
-Новое поле `Detour []string` несёт транспортный хвост финального outbound, развёрнутый
-тем же правилом, что и основной цикл (группа → `Now()`, иначе → detour), со сторожем
-от циклов.
+`Chain` stays byte-for-byte upstream (the route: groups + the final outbound).
+The new field `Detour []string` carries the transport tail of the final outbound, unfolded
+by the same rule as the main loop (group → `Now()`, otherwise → detour), with a guard
+against cycles.
 
 ```
-Chain  = ["[BL]-3", "vpn-2", "vpn-1"]   // маршрут — нетронут (N селекторов + node)
-Detour = ["WARP"]                        // транспортный хвост — отдельная ось
+Chain  = ["[BL]-3", "vpn-2", "vpn-1"]   // route — untouched (N selectors + node)
+Detour = ["WARP"]                        // transport tail — a separate axis
 ```
 
-`Detour` — массив: detour может быть цепочкой (`node → WARP → …`) и/или содержать
-группу с её активным узлом. На практике 1, реже 2 звена.
+`Detour` is an array: a detour can be a chain (`node → WARP → …`) and/or contain
+a group with its active node. In practice 1, rarely 2 hops.
 
-### Точки правки
+### Edit points
 
-1. **`common/trafficcontrol/tracker.go`** — поле `Detour []string` в `TrackerMetadata`;
-   в `newTrackerMetadata` после выхода из upstream-цикла развернуть detour-хвост
-   финального outbound (lx-блок, `chain`/`outbound`/`outboundType` не трогаем).
+1. **`common/trafficcontrol/tracker.go`** — the field `Detour []string` in `TrackerMetadata`;
+   in `newTrackerMetadata`, after leaving the upstream loop, unfold the detour tail
+   of the final outbound (an lx block; `chain`/`outbound`/`outboundType` are not touched).
 
-2. **`daemon/started_service.proto`** — `repeated string detourList = 23;` в
-   `message Connection` (additive, после `processInfo = 22`); реген `make proto`.
+2. **`daemon/started_service.proto`** — `repeated string detourList = 23;` in
+   `message Connection` (additive, after `processInfo = 22`); regenerate with `make proto`.
 
-3. **`daemon/started_service.go`** — `DetourList: metadata.Detour` в `connectionToProto`
-   (рядом с `ChainList: metadata.Chain`, ~`:964`).
+3. **`daemon/started_service.go`** — `DetourList: metadata.Detour` in `connectionToProto`
+   (next to `ChainList: metadata.Chain`, ~`:964`).
 
-4. **`experimental/libbox/command_types.go`** — поле `detourList []string` в `Connection`,
-   геттер `Detour() StringIterator`, маппинг из gRPC `conn.DetourList`.
+4. **`experimental/libbox/command_types.go`** — the field `detourList []string` in `Connection`,
+   the getter `Detour() StringIterator`, the mapping from gRPC `conn.DetourList`.
 
-5. **LxBox** — читать `connection.Detour()` (отдельно от `Chain()`). Клиент ничего не
-   склеивает.
+5. **LxBox** — read `connection.Detour()` (separately from `Chain()`). The client glues
+   nothing.
 
-Clash-API (`experimental/clashapi/connections.go`) и upstream-цикл — **не трогаем**.
+The Clash API (`experimental/clashapi/connections.go`) and the upstream loop are **not touched**.
 
-### Канал
+### Channel
 
-`Detour` едет в горячем потоке `SubscribeConnections` (тик ~1с,
-`daemon/started_service.go:709`) рядом с `ChainList`. Но: резолв считается один раз при
-создании соединения (читается из готового `TrackerMetadata` на тик), а по проводу это
-+1 короткий список тегов (обычно 1 элемент) на соединение. Второго канала/подписки не
-требует — в отличие от варианта «`Dependencies` в GetOutbounds + живой граф групп».
+`Detour` travels in the hot stream `SubscribeConnections` (tick ~1s,
+`daemon/started_service.go:709`) next to `ChainList`. But: the resolution is computed once at
+connection creation (read from the ready `TrackerMetadata` on each tick), and on the wire it is
++1 short list of tags (usually 1 element) per connection. It needs no second channel/subscription —
+unlike the variant "`Dependencies` in GetOutbounds + a live group graph".
 
-## Алгоритм detour-walk (эскиз)
+## Detour-walk algorithm (sketch)
 
-После upstream-цикла `detour` указывает на финальный не-групповой outbound:
+After the upstream loop, `detour` points to the final non-group outbound:
 
 ```go
-// lx: развернуть detour-хвост финального outbound отдельным полем
+// lx: unfold the detour tail of the final outbound into a separate field
 var detourChain []string
-cur := detour                       // финальный outbound из upstream-цикла
-seen := map[string]bool{next: true} // next = тег финального outbound
+cur := detour                       // final outbound from the upstream loop
+seen := map[string]bool{next: true} // next = tag of the final outbound
 for {
     deps := cur.Dependencies()
     if len(deps) == 0 || seen[deps[0]] { break }
@@ -156,7 +158,7 @@ for {
     if !ok { break }
     detourChain = append(detourChain, deps[0])
     seen[deps[0]] = true
-    // detour может вести в группу — спуститься к активному узлу
+    // a detour can lead into a group — descend to the active node
     if g, isGroup := step.(adapter.OutboundGroup); isGroup {
         now := g.Now()
         if now == "" || seen[now] { break }
@@ -169,27 +171,27 @@ for {
     }
     cur = step
 }
-// Detour: detourChain   // порядок node→наружу
+// Detour: detourChain   // order node→outward
 ```
 
-**Порядок элементов (зафиксировано в реализации):** `Detour` идёт от финального
-outbound наружу (`["WARP", …]`), `Chain` после `common.Reverse` идёт от финального
-outbound к правилу (`["[BL]-3", "vpn-2", "vpn-1"]`). Оба начинаются с финального
-outbound-узла: `Chain[0]` = `[BL]-3`, `Detour[0]` = его непосредственный detour `WARP`.
-Полный физический путь от ноды наружу для LxBox = `Chain[0]` ⊕ `Detour`. `Chain` сам
-по себе не реверсится под `Detour` — семантика `Chain` остаётся upstream.
+**Order of elements (fixed in the implementation):** `Detour` goes from the final
+outbound outward (`["WARP", …]`), `Chain` after `common.Reverse` goes from the final
+outbound to the rule (`["[BL]-3", "vpn-2", "vpn-1"]`). Both start with the final
+outbound node: `Chain[0]` = `[BL]-3`, `Detour[0]` = its immediate detour `WARP`.
+The full physical path from the node outward for LxBox = `Chain[0]` ⊕ `Detour`. `Chain` itself
+is not reversed to match `Detour` — the semantics of `Chain` stay upstream.
 
-## Критерии готовности
+## Acceptance criteria
 
-- `Chain` идентичен upstream (Clash-API `/connections` и gRPC `ChainList` не изменились).
-- `Detour` содержит detour-хвост: для `node → WARP` = `["WARP"]`; для detour-в-группу —
-  тег группы + её активный `Now()`.
-- detour-цикл (теоретический `a→b→a`) не зацикливает (seen-guard).
-- `block`/`dns`/без-detour outbound → `Detour` пустой.
-- proto additive: старые клиенты, не знающие поля 23, продолжают работать.
-- gofmt чист на всех тронутых lx-файлах.
+- `Chain` is identical to upstream (Clash API `/connections` and gRPC `ChainList` did not change).
+- `Detour` contains the detour tail: for `node → WARP` = `["WARP"]`; for a detour into a group —
+  the group tag + its active `Now()`.
+- A detour cycle (theoretical `a→b→a`) does not loop (seen-guard).
+- `block`/`dns`/no-detour outbound → `Detour` is empty.
+- proto additive: old clients that do not know field 23 keep working.
+- gofmt is clean on all touched lx files.
 
-## Референс клиентской стороны
+## Client-side reference
 
-LxBox: добавить чтение `connection.Detour()` в connection-модель и отрисовку
-полного пути рядом с `chains`.
+LxBox: add reading of `connection.Detour()` to the connection model and render the
+full path next to `chains`.

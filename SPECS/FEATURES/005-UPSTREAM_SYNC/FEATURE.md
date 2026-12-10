@@ -1,120 +1,121 @@
-# FEATURE 005 — UPSTREAM_SYNC — синхронизация с апстримом
+# FEATURE 005 — UPSTREAM_SYNC — synchronization with upstream
 
-| Поле | Значение |
+> 🌐 Русская версия: **[FEATURE.ru.md](FEATURE.ru.md)**.
+
+| Field | Value |
 |------|----------|
-| Тип | Процессная фича (постоянная работа форка) |
-| Апстрим | [SagerNet/sing-box](https://github.com/SagerNet/sing-box), ветка `stable` (`testing` — следующая минорная линия в альфе, дрейф по ней не меряется) |
-| Наша ветка | `lx` (релизная; `lx-1.14` — архивный якорь миграции) |
-| Состояние | Живой watchlist; синки — одна задача [051](../../TASKS/051-UPSTREAM_MERGES/SPEC.md) |
+| Type | Process feature (the fork's permanent work) |
+| Upstream | [SagerNet/sing-box](https://github.com/SagerNet/sing-box), branch `stable` (`testing` is the next minor line in alpha, drift is not measured against it) |
+| Our branch | `lx` (release; `lx-1.14` is the archived migration anchor) |
+| State | A live watchlist; syncs are one task, [051](../../TASKS/051-UPSTREAM_MERGES/SPEC.md) |
 
-Форк живёт поверх чужой базы, и база движется. Эта фича — про то, чтобы
-движение апстрима не ломало нас тихо.
+The fork lives on top of someone else's base, and the base moves. This feature is about making sure
+upstream's movement does not break us quietly.
 
-Наивная модель («мержим, разрешаем конфликты, поехали») ловит только один
-класс проблем — текстовые конфликты. Опаснее второй класс: апстрим **сменил
-логику под нашим патчем**, патч по-прежнему накладывается чисто, тесты зелёные,
-а поведение уже не то, что задумывалось. Такое не находится мержем — только
-явным watchlist'ом.
+The naive model ("merge, resolve conflicts, go") catches only one
+class of problems — text conflicts. The second class is more dangerous: upstream **changed
+the logic under our patch**, the patch still applies cleanly, the tests are green,
+and the behavior is no longer what was intended. A merge does not find this — only
+an explicit watchlist does.
 
-## Четыре исхода
+## Four outcomes
 
-Для каждой нашей дельты возможны четыре реакции на изменение апстрима:
+For each of our deltas there are four possible reactions to an upstream change:
 
-| Исход | Что случилось | Что делаем |
+| Outcome | What happened | What we do |
 |-------|---------------|------------|
-| **DROP** | Апстрим починил то же самое | Удаляем наш патч |
-| **REWORK** | Сменил логику под патчем — накладывается, но семантика другая | Переписываем под новую базу |
-| **HOLD** | Не тронул | Держим как есть |
-| **CONSTRAINT** | Его изменение накладывает ограничение на нас | Не код, а правило: «не делать X» |
+| **DROP** | Upstream fixed the same thing | We delete our patch |
+| **REWORK** | It changed the logic under the patch — it applies, but the semantics differ | We rewrite for the new base |
+| **HOLD** | It did not touch it | We keep it as is |
+| **CONSTRAINT** | Its change puts a restriction on us | Not code but a rule: "do not do X" |
 
-`CONSTRAINT` — самый неочевидный и самый опасный: он не виден ни в диффе,
-ни в тестах, и нарушается через полгода тем, кто не знает предыстории.
+`CONSTRAINT` is the least obvious and the most dangerous: it is visible neither in the diff
+nor in tests, and it gets violated half a year later by someone who does not know the history.
 
 ## Watchlist
 
-| Наше | Что держим | Триггер (за чем следить) | Исход | Действие |
+| Ours | What we keep | Trigger (what to watch) | Outcome | Action |
 |---|---|---|---|---|
-| [010](../../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) | — (патч снят) | `conn/bind_std.go` receive-гейты; `device/queueconstants_android.go` | **CONSTRAINT** | **Не откатывать `MaxSegmentSize` 65535 → 2200**: GRO на Android теперь родной и требует большого буфера. Память от multi-WG лечить числом устройств ([ENERGY](../008-ENERGY/FEATURE.md)), не размером буфера |
-| [013](../../TASKS/013-PACKAGE_NAME_REGEX_RULE_ITEM/SPEC.md) | Только тест | `NewPackageNameRegexItem` / `Match` | **DROP** + тест | Impl растворился в базе 1.14 (стал нативным upstream). Тест держим намеренно: апстрим своего не поставляет, это единственное покрытие |
-| [029](../../TASKS/029-ENDPOINT_DETOUR_START_ORDER/SPEC.md) | Фикс порядка старта | `startOutbounds`, `DetourDialer.Upstream()` | **HOLD** | Если апстрим унесёт резолв detour под топосорт-барьер → DROP |
-| [028](../../TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) | `UDPFragmentDefault` у endpoint/masque | `common/dialer` DF-умолчания | **HOLD** | Синк 109: флаг стал ставить опцию явно (`IP_PMTUDISC_DONT`), на Linux/Android фикс начал действовать только с него; у своих QUIC-протоколов апстрим флаг убрал, у `masque` h3 он оставлен. Если апстрим сам пометит туннельные outbound'ы → DROP |
-| [084](../../TASKS/084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) | — (патч снят) | `common/interrupt/group.go`, `conn.go` | **DROP** | Апстрим вынес `Close` из-под мьютекса (`0ed951aa0`), файлы равны апстримным. Стражи 084 остаются: вернёт апстрим закрытие под замок — упадут на мерже |
-| [157](../../TASKS/157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.md) · [045](../../TASKS/045-TLS_DISABLED_NIL_DIALER_CRASH/SPEC.md) | — (патчи сняты) | `dns/transport/multiplexer.go`, `protocol/dns/handle.go`; `protocol/{trojan,vless}/outbound.go` | **DROP** | Синк [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166): апстрим `3d071e6e4` сериализует запись DNS с обеих сторон, `ef408a1e1` вносит nil-гейт TLS-dialer. Стражи 157 остаются: вернёт апстрим запись без замка — упадут на мерже |
-| [064](../../TASKS/064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) | — (патч снят) | `protocol/group/selector.go`, `common/interrupt` | **DROP** | Апстрим `03335338a` (v1.14.4) убрал `Selector.NewConnection`/`NewPacketConnection` и крепит соединение через `AttachConnection`; вставка ушла с синком, `SingPacketConn` удалён 2026-11-12. Страж — `interrupt_selector_lx_test.go` |
-| [019](../../TASKS/019-URLTEST/HISTORY.md#task-019) · [109](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-109) | Пул `round_robin` в `References()` | `route/reference.go`, `URLTest.References`, `adapter.Referrer` | **CONSTRAINT** | Апстрим считает используемым только то, что названо в `References()`/`Dependencies()`; остальным закрывает простаивающие соединения. Любая наша сущность, которая диалит узлы не из этого списка (пул, цепочка, группа DNS), обязана их называть |
-| [030](../../TASKS/030-FAST_BOX_SHUTDOWN/SPEC.md) | `QuiesceForShutdown` (роутер → обход `EndpointManager` → `QuiesceForShutdown` WG-endpoint'а) | `box.Close`, `Endpoint.Close`, `resumeMu`, `adapter.ShutdownQuiescer` | **HOLD** | Апстрим введёт свой quiesce-этап → REWORK (не DROP: наш параллельный close останется полезен) |
-| [030](../../TASKS/030-FAST_BOX_SHUTDOWN/SPEC.md) · [020](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) | — (правило) | `transport/wireguard/endpoint.go` `onPauseUpdated` / `applyPauseEvent` | **CONSTRAINT** | Апстрим `6364d9a5f` («Fix WireGuard endpoint stopping on device sleep», у нас с v1.14.0-lx.37) **снял реакцию WG-устройства на `EventDevicePaused`/`EventDeviceWake`**: WG живёт через сон устройства, и SPEC 020 на это рассчитывает. Правило: **ничего не вешать на broadcast `DevicePause()`** как на способ погасить WG-устройство — пре-пасс SPEC 030 полтора месяца был мёртв именно так (lx.37 … v1.14.3-lx.22), не замеченный ни одним тестом. Закрытие сокетов перед остановкой — только явным `QuiesceForShutdown`; `DevicePause()` в `Router.QuiesceForShutdown` остаётся лишь ради остановки pause-тикеров (urltest) |
-| [020](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) | idle-suspend | Сигнатуры `Endpoint`, `outbound.Manager`, `EndpointManager` | **HOLD** | Смена интерфейсов = ребейз-риск; тик обходит `Endpoints()`, регресс-тест стережёт щель |
-| [019](../../TASKS/019-URLTEST/HISTORY.md#task-019) | Пул и sticky в urltest | `protocol/group/urltest.go`, `metadata.Domain`, `NewURLTestGroup` | **HOLD** | Мерж 2026-07-30 апстрим urltest трогал (`history` → `*urltest.HistoryStorage`, `InterfaceUpdated`), но НЕ дошёл до выбора узла — наш пул/sticky накладываются как есть. Полноценный REWORK всё ещё впереди |
-| [014](../../TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.md) · [019](../../TASKS/019-URLTEST/HISTORY.md#task-019) | — (правило) | `NewURLTestGroup`, `box.go` регистрация `urltest.HistoryStorage` | **CONSTRAINT** | Апстрим сделал history-хранилище **обязательным**: нет в ctx → группа падает с `missing URL test history storage` (раньше молча создавалась). Нас это не ломает — `box.go:182` безусловно кладёт хранилище в ctx, если его там нет, независимо от `with_clash_api`; **проверено вживую**: конфиг с `round_robin`-группой проходит `check` на AAR-наборе тегов без `with_clash_api`. Правило на будущее: **не убирать эту регистрацию из `box.go`** и не полагаться на ClashServer как её источник — в AAR его нет |
-| [014](../../TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.md) | Два набора build-тегов | `release/DEFAULT_BUILD_TAGS` | **CONSTRAINT** | `with_clash_api` выключается **только в AAR**; desktop/CLI обязан его сохранять (внешние дашборды) |
-| [025](../../TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) · [026](../../TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) | Фиксы в submodule | Тег `wireguard-go` (сейчас `v0.0.4-8-g7d15f33`) | **HOLD** | Снятие происходит бампом submodule, не мержем ядра — проверять отдельно |
-| [040](../../TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) | Форк-сабмодуль `sing-tun` + `replace` | Апстримные коммиты `Update sing-tun` (бамп `go.mod`) | **HOLD** | ⚠️ **Апстримный бамп брать нельзя вслепую — он может быть СТАРШЕ нашей базы.** Синк 2026-08-01: `Update sing-tun` (`c8f7676`) вёл на ревизию 27.07, наш форк основан на 29.07 (`2d9b8aed5fe2`) — взятие откатило бы sing-tun назад и снесло `replace`. Правило: сверять дату/ревизию бампа с нашей базой; брать только если апстрим **новее**, и тогда перебазировать патч сабмодуля |
-| [136](../../TASKS/136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md) | Первый `update()` вне стартового пути `ReferenceManager.Start` | `route/reference.go` (`Start`, `loop`); sing-mux `client.go` (`offer`, `CloseIdleConnections`) — бамп `go.mod` | **HOLD** | Апстрим унесёт первый `update()` из `Start` сам → DROP. sing-mux перестанет держать `access` поверх `offerNew()` → DROP (патч станет безвредным, но лишним). Конфликт в `Start` на мерже = `update` остаётся однопоточным, `loop` — единственный второй вызывающий |
-| [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) | — (правило) | `TransportManager.Initialize`, `outbound.Manager.Initialize`, `adapter.Referrer` | **CONSTRAINT** | С `9e0a6a393`/`4d6bcb1a5` сортировка зависимостей и проверка ссылок — в `Initialize`, `Start` запускает только отсортированное. Правило: стенды и любой код, собирающий менеджеры вручную, зовут `Initialize` после создания всех узлов и проверяют её ошибку (Go молча позволяет её выбросить). Новый lx-узел, который диалит других, называет их в `References()` новой сигнатуры `(outbounds, dnsServers)` |
+| [010](../../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) | — (patch removed) | `conn/bind_std.go` receive gates; `device/queueconstants_android.go` | **CONSTRAINT** | **Do not roll `MaxSegmentSize` back from 65535 to 2200**: GRO on Android is now native and needs a large buffer. Treat memory from multi-WG by the number of devices ([ENERGY](../008-ENERGY/FEATURE.md)), not by buffer size |
+| [013](../../TASKS/013-PACKAGE_NAME_REGEX_RULE_ITEM/SPEC.md) | The test only | `NewPackageNameRegexItem` / `Match` | **DROP** + test | The impl dissolved into the 1.14 base (became native upstream). We keep the test on purpose: upstream does not ship its own, this is the only coverage |
+| [029](../../TASKS/029-ENDPOINT_DETOUR_START_ORDER/SPEC.md) | The start-order fix | `startOutbounds`, `DetourDialer.Upstream()` | **HOLD** | If upstream moves detour resolution under the toposort barrier → DROP |
+| [028](../../TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) | `UDPFragmentDefault` on endpoint/masque | `common/dialer` DF defaults | **HOLD** | Sync 109: the flag began to set the option explicitly (`IP_PMTUDISC_DONT`), on Linux/Android the fix started to work only with it; upstream removed the flag from its own QUIC protocols, and kept it for `masque` h3. If upstream itself marks tunnel outbounds → DROP |
+| [084](../../TASKS/084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) | — (patch removed) | `common/interrupt/group.go`, `conn.go` | **DROP** | Upstream moved `Close` out from under the mutex (`0ed951aa0`), the files equal upstream's. The 084 guards remain: if upstream returns the close under the lock, they fail on merge |
+| [157](../../TASKS/157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.md) · [045](../../TASKS/045-TLS_DISABLED_NIL_DIALER_CRASH/SPEC.md) | — (patches removed) | `dns/transport/multiplexer.go`, `protocol/dns/handle.go`; `protocol/{trojan,vless}/outbound.go` | **DROP** | Sync [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166): upstream `3d071e6e4` serializes the DNS write on both sides, `ef408a1e1` brings in the nil gate of the TLS dialer. The 157 guards remain: if upstream returns a write without a lock, they fail on merge |
+| [064](../../TASKS/064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) | — (patch removed) | `protocol/group/selector.go`, `common/interrupt` | **DROP** | Upstream `03335338a` (v1.14.4) removed `Selector.NewConnection`/`NewPacketConnection` and attaches the connection through `AttachConnection`; the insertion went away with the sync, `SingPacketConn` was deleted 2026-11-12. The guard is `interrupt_selector_lx_test.go` |
+| [019](../../TASKS/019-URLTEST/HISTORY.md#task-019) · [109](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-109) | The `round_robin` pool in `References()` | `route/reference.go`, `URLTest.References`, `adapter.Referrer` | **CONSTRAINT** | Upstream considers used only what is named in `References()`/`Dependencies()`; it closes idle connections for the rest. Any entity of ours that dials nodes not from this list (a pool, a chain, a DNS group) must name them |
+| [030](../../TASKS/030-FAST_BOX_SHUTDOWN/SPEC.md) | `QuiesceForShutdown` (router → a walk over `EndpointManager` → the WG endpoint's `QuiesceForShutdown`) | `box.Close`, `Endpoint.Close`, `resumeMu`, `adapter.ShutdownQuiescer` | **HOLD** | If upstream introduces its own quiesce stage → REWORK (not DROP: our parallel close stays useful) |
+| [030](../../TASKS/030-FAST_BOX_SHUTDOWN/SPEC.md) · [020](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) | — (a rule) | `transport/wireguard/endpoint.go` `onPauseUpdated` / `applyPauseEvent` | **CONSTRAINT** | Upstream `6364d9a5f` ("Fix WireGuard endpoint stopping on device sleep", ours since v1.14.0-lx.37) **removed the WG device's reaction to `EventDevicePaused`/`EventDeviceWake`**: WG lives through device sleep, and SPEC 020 relies on this. The rule: **hang nothing on the broadcast `DevicePause()`** as a way to quiet a WG device — the SPEC 030 pre-pass was dead for a month and a half exactly this way (lx.37 … v1.14.3-lx.22), unnoticed by any test. Closing sockets before stopping — only by an explicit `QuiesceForShutdown`; `DevicePause()` in `Router.QuiesceForShutdown` stays only to stop the pause tickers (urltest) |
+| [020](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) | idle-suspend | The signatures of `Endpoint`, `outbound.Manager`, `EndpointManager` | **HOLD** | An interface change = a rebase risk; the tick walks `Endpoints()`, a regression test guards the gap |
+| [019](../../TASKS/019-URLTEST/HISTORY.md#task-019) | The pool and sticky in urltest | `protocol/group/urltest.go`, `metadata.Domain`, `NewURLTestGroup` | **HOLD** | The merge of 2026-07-30 touched upstream urltest (`history` → `*urltest.HistoryStorage`, `InterfaceUpdated`), but did NOT reach node selection — our pool/sticky apply as is. A full REWORK is still ahead |
+| [014](../../TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.md) · [019](../../TASKS/019-URLTEST/HISTORY.md#task-019) | — (a rule) | `NewURLTestGroup`, the `box.go` registration of `urltest.HistoryStorage` | **CONSTRAINT** | Upstream made the history storage **mandatory**: if it is not in ctx, the group fails with `missing URL test history storage` (before, it was silently created). This does not break us — `box.go:182` unconditionally puts the storage into ctx if it is not there, regardless of `with_clash_api`; **checked live**: a config with a `round_robin` group passes `check` on the AAR tag set without `with_clash_api`. A rule for the future: **do not remove this registration from `box.go`** and do not rely on ClashServer as its source — there is none in the AAR |
+| [014](../../TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.md) | Two sets of build tags | `release/DEFAULT_BUILD_TAGS` | **CONSTRAINT** | `with_clash_api` is turned off **only in the AAR**; desktop/CLI must keep it (external dashboards) |
+| [025](../../TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) · [026](../../TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) | Fixes in the submodule | The `wireguard-go` tag (the gitlink now pins `ab64027`) | **HOLD** | Removal happens by a submodule bump, not by a core merge — check separately |
+| [040](../../TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) | The `sing-tun` fork submodule + `replace` | Upstream commits `Update sing-tun` (a `go.mod` bump) | **HOLD** | ⚠️ **An upstream bump cannot be taken blindly — it may be OLDER than our base.** The sync of 2026-08-01: `Update sing-tun` (`c8f7676`) led to the revision of 27.07, our fork is based on 29.07 (`2d9b8aed5fe2`) — taking it would have rolled sing-tun back and wiped out the `replace`. The rule: compare the date/revision of the bump with our base; take it only if upstream is **newer**, and then rebase the submodule patch |
+| [136](../../TASKS/136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md) | The first `update()` outside the start path of `ReferenceManager.Start` | `route/reference.go` (`Start`, `loop`); sing-mux `client.go` (`offer`, `CloseIdleConnections`) — a `go.mod` bump | **HOLD** | If upstream moves the first `update()` out of `Start` itself → DROP. If sing-mux stops holding `access` over `offerNew()` → DROP (the patch becomes harmless but superfluous). A conflict in `Start` on merge = `update` stays single-threaded, `loop` is the only second caller |
+| [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) | — (a rule) | `TransportManager.Initialize`, `outbound.Manager.Initialize`, `adapter.Referrer` | **CONSTRAINT** | Since `9e0a6a393`/`4d6bcb1a5` dependency sorting and the reference check are in `Initialize`, `Start` runs only the sorted result. The rule: stands and any code that assembles managers by hand call `Initialize` after creating all nodes and check its error (Go silently lets you drop it). A new lx node that dials others names them in `References()` of the new signature `(outbounds, dnsServers)` |
 
-## Ритуал мержа
+## The merge ritual
 
-1. **Проверить дрейф** апстрима перед любым релизным тегом — и обычно
-   смержить до сборки, а не после.
-2. ⚠️ **Апстрим переписывает историю force-push'ем** (летом 2026 так
-   переписывался `testing`, тогда наша база). Счётчик
-   `git rev-list` врёт — но и `<merge>^2` тоже: после переписывания истории второй
-   родитель указывает на мёртвую ветку. Единственный надёжный признак «дрейфа нет» —
-   `merge-base == tip upstream/stable`. Если merge-base уехала, сверяй **по темам
-   коммитов** (`git log --format=%s`), а не по хешам: после force-push у уже влитых
-   коммитов другие хеши, и git показывает их как новые. Сработавший приём:
-   `comm -23 <(темы upstream) <(темы наши)` — что осталось, то и есть реально
-   новое. Так на мерже 2026-07-30 из «210 коммитов впереди» реально новыми
-   оказались 5; их взяли `cherry-pick`, а не вторым мержем (второй мерж заново
-   поднял бы 49 уже разрешённых конфликтов).
-3. Пройти watchlist: по каждому триггеру проверить, не сменился ли исход.
-4. Собрать, `gofmt -l` по lx-файлам, `lx-check` — и только затем тег.
-5. Submodule `wireguard-go`: после `make lx-proto` он может остаться `-dirty`
-   из-за `gofumpt` — вернуть `git checkout -- .` внутри submodule.
-6. **Записать синк в [051](../../TASKS/051-UPSTREAM_MERGES/SPEC.md)**: запись в
-   `HISTORY.md` сверху (якорь `sync-YYYY-MM-DD`, разделы как у прошлых записей)
-   и SPEC.md под новое состояние — база, хвост синка, изменения поведения,
-   хотфиксы, зона конфликтов. Новый номер задачи под синк не заводится.
+1. **Check upstream drift** before any release tag — and usually
+   merge before the build, not after.
+2. ⚠️ **Upstream rewrites history by force-push** (in summer 2026 `testing` was rewritten
+   this way, then our base). The `git rev-list` counter lies — and so does `<merge>^2`: after a history rewrite the second
+   parent points to a dead branch. The only reliable sign of "no drift" is
+   `merge-base == tip upstream/stable`. If the merge-base moved away, compare **by commit
+   subjects** (`git log --format=%s`), not by hashes: after a force-push already merged
+   commits have other hashes, and git shows them as new. A technique that worked:
+   `comm -23 <(upstream subjects) <(our subjects)` — what is left is what is really
+   new. This is how on the merge of 2026-07-30 out of "210 commits ahead" only 5 turned out
+   to be really new; they were taken by `cherry-pick`, not by a second merge (a second merge would have
+   brought back 49 already resolved conflicts).
+3. Walk the watchlist: for each trigger check whether the outcome changed.
+4. Build, `gofmt -l` on the lx files, `lx-check` — and only then the tag.
+5. The `wireguard-go` submodule: after `make lx-proto` it may stay `-dirty`
+   because of `gofumpt` — restore with `git checkout -- .` inside the submodule.
+6. **Record the sync in [051](../../TASKS/051-UPSTREAM_MERGES/SPEC.md)**: an entry in
+   `HISTORY.md` at the top (anchor `sync-YYYY-MM-DD`, sections as in previous entries)
+   and SPEC.md for the new state — the base, the sync tail, behavior changes,
+   hotfixes, the conflict zone. A new task number is not created for a sync.
 
-Подробный runbook — [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.md).
+The detailed runbook is [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.md).
 
-## Задачи фичи
+## Tasks of the feature
 
-| Задача | Роль | Статус |
+| Task | Role | Status |
 |--------|------|--------|
-| [051 — UPSTREAM_MERGES](../../TASKS/051-UPSTREAM_MERGES/SPEC.md) | Все мержи `upstream/stable` в `lx`: в SPEC.md — текущая база, хвост последнего синка, действующие изменения поведения, хотфиксы, зона конфликтов; каждый мерж — запись в HISTORY.md | O |
-| [013 — PACKAGE_NAME_REGEX_RULE_ITEM](../../TASKS/013-PACKAGE_NAME_REGEX_RULE_ITEM/SPEC.md) | Точечный бэкпорт апстрим-фичи; impl растворился, остался тест | C |
-| [155 — UPSTREAM_MIGRATION_1_15](../../TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.md) | Перевод базы на линию 1.15 (`upstream/testing`, alpha.13): ветка `lx-1.15`, пробный мерж 18 конфликтов; gVisor снят апстримом, стек `tun.Go`, группы переписаны; решения владельца открыты | O |
+| [051 — UPSTREAM_MERGES](../../TASKS/051-UPSTREAM_MERGES/SPEC.md) | All merges of `upstream/stable` into `lx`: in SPEC.md — the current base, the tail of the last sync, the behavior changes in force, hotfixes, the conflict zone; each merge is an entry in HISTORY.md | O |
+| [013 — PACKAGE_NAME_REGEX_RULE_ITEM](../../TASKS/013-PACKAGE_NAME_REGEX_RULE_ITEM/SPEC.md) | A targeted backport of an upstream feature; the impl dissolved, the test remained | C |
+| [155 — UPSTREAM_MIGRATION_1_15](../../TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.md) | Moving the base to the 1.15 line (`upstream/testing`, alpha.13): branch `lx-1.15`, a trial merge with 18 conflicts; gVisor removed by upstream, the `tun.Go` stack, groups rewritten; the owner's decisions are open | O |
 
-До 2026-12-08 каждый крупный синк был своей задачей. Их тексты — записи
-HISTORY.md задачи 051. Каталогов 095–171 нет, номера заняты строками
-Roadmap; номер 177 отдан другой задаче:
+Until 2026-12-08 every large sync was a task of its own. Their texts are entries
+of the HISTORY.md of task 051. There are no directories 095–171, the numbers are taken by rows
+of the Roadmap; number 177 was given to another task:
 
-| Запись | Что принёс синк |
-|--------|-----------------|
-| [051 — UPSTREAM_MERGE_235](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-051) | Накопленный дрейф 235 коммитов: влит (`f56680e0d`, 65 конфликтных файлов), форк-сабмодули перепривиты на полную апстрим-ленту (`a4da5d10f`, rc.6) |
-| [095 — UPSTREAM_SYNC_1_14_1_PLUS_34](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-095) | v1.14.1 + 34 коммита `upstream/stable`; re-graft `wireguard-go` на v0.0.7 (`lx-awg2-v007`) и merge пина `sing-tun` 3e03774a; апстрим закрыл SPEC 082 в двух файлах и гонку из 047; выпущено в v1.14.1-lx.10 |
-| [102 — UPSTREAM_SYNC_1_14_2](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-102) | v1.14.2 (7 коммитов): `sing-tun` форк слит с пином ddaa4ca25e3b первым, `service/resolved` — форма апстрима (дельты форка нет), швы `route/network.go` целы; `upstream.version` 1.14.2 |
-| [109 — UPSTREAM_SYNC_1_14_2_PLUS_15](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-109) | v1.14.2 + 15 коммитов без тега: учёт ссылок и закрытие простаивающих соединений, power-отчёты, `Fix UDP fragmentation`, пауза в libbox; сабмодули без изменений; хотфикс 084 снят, пул `round_robin` добавлен в `References()` |
-| [117 — UPSTREAM_SYNC_SCOPED_LIFECYCLE](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-117) | v1.14.2 + 23 без тега: жизненный цикл компонентов на `adapter.Scope` (`Start(stage, scope)`, очистка через `scope.Add`, без `Close`/`Remove` у менеджеров); параллельное закрытие endpoint'ов (030) перенесено на per-endpoint scope; chain и masque переведены на `Lifecycle`, иначе молча не стартовали бы и не закрывались |
-| [140 — UPSTREAM_SYNC_1_14_4](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-140) | v1.14.4 (66 коммитов): роутер сам разворачивает группы (`OutboundChain`, `Selected`, `AttachConnection`, без `Now()`) — urltest оставлен на своём `DialContext` обрезкой цепочки (`resolveOutboundLx`), регистрация SPEC 064 снята в пользу апстримной; форки `wireguard-go` (сон в возрасте ключей) и `sing-tun` (апстрим закрыл Windows 7, SPEC 130 упрощён); Go 1.26.10 |
-| [154 — UPSTREAM_SYNC_1_14_4_PLUS_9](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-154) | v1.14.4 + 9 коммитов без тега: DNS-транспорт не держит пакетный цикл TUN при установке соединения, упаковка запроса копирует сообщение; gVisor-стеки OpenVPN/OpenConnect закрывают UDP при смене адресов (единственный конфликт — наш таймаут SPEC 052 наложен поверх); форк `sing-tun` на `620991c`; cronet/naiveproxy бамп |
-| [166 — UPSTREAM_SYNC_1_14_4_PLUS_146](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) | v1.14.4 + 146: urltest апстрима атомарный, история пишется пачкой, ошибка дозвона стирает лист и переселектит (наши хуки перенесены, замок SPEC 139 снят); сортировка и проверка ссылок — в `Initialize`; апстрим закрыл 157, 045, рукопожатие socks и FakeIP-половину 147; форки `wireguard-go` и `sing-tun` слиты первыми |
-| [169 — UPSTREAM_SYNC_1_14_6_PLUS_6](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-169) | v1.14.6 + 6 (18 коммитов): исправления потокового DNS, сброса сети, auto-redirect, naive; конфликты только в `go.mod`/`go.sum`, швы SPEC 168/139/047 слились без правок; форк `sing-tun` на `7247a83`; Go 1.26.11, `upstream.version` 1.14.6 |
-| [177 — UPSTREAM_SYNC_1_14_8_PLUS_5](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-177) | v1.14.8 + 5 (17 коммитов): Taildrop принимает файлы через корень каталога, TLS-фрагментация режет второй ClientHello после HelloRetryRequest (шов SPEC 163 перенесён), сниффинг UDP/QUIC ограничен, обход клиентской аутентификации TLS inbound закрыт, распаковка ZIP внешнего UI; форк `sing-tun` на `35c4fa5` (конфликт в `stack_system.go`, SPEC 040 на месте) |
-| [171 — UPSTREAM_SYNC_1_14_7](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-171) | v1.14.7 (18 коммитов): асинхронный fallback REALITY, EDNS0 keepalive в DNS, снят перехват DNS по порту в TUN, метки auto-redirect `0x2023…`; апстрим убрал таймауты рукопожатия SOCKS/HTTP — SPEC 161 возвращён; форк `sing-tun` на `dcdf1d3` |
+| Entry | What the sync brought |
+|-----------|-----------------|
+| [051 — UPSTREAM_MERGE_235](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-051) | The accumulated drift of 235 commits: merged (`f56680e0d`, 65 conflicting files), the fork submodules re-grafted onto the full upstream line (`a4da5d10f`, rc.6) |
+| [095 — UPSTREAM_SYNC_1_14_1_PLUS_34](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-095) | v1.14.1 + 34 commits of `upstream/stable`; a re-graft of `wireguard-go` onto v0.0.7 (`lx-awg2-v007`) and a merge of the `sing-tun` pin 3e03774a; upstream closed SPEC 082 in two files and the race from 047; shipped in v1.14.1-lx.10 |
+| [102 — UPSTREAM_SYNC_1_14_2](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-102) | v1.14.2 (7 commits): the `sing-tun` fork merged first with the pin ddaa4ca25e3b, `service/resolved` is the upstream form (the fork has no delta), the `route/network.go` seams intact; `upstream.version` 1.14.2 |
+| [109 — UPSTREAM_SYNC_1_14_2_PLUS_15](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-109) | v1.14.2 + 15 commits without a tag: reference accounting and closing of idle connections, power reports, `Fix UDP fragmentation`, a pause in libbox; submodules unchanged; hotfix 084 removed, the `round_robin` pool added to `References()` |
+| [117 — UPSTREAM_SYNC_SCOPED_LIFECYCLE](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-117) | v1.14.2 + 23 without a tag: the component lifecycle on `adapter.Scope` (`Start(stage, scope)`, cleanup via `scope.Add`, no `Close`/`Remove` on managers); the parallel close of endpoints (030) moved to a per-endpoint scope; chain and masque moved to `Lifecycle`, otherwise they would have silently not started and not closed |
+| [140 — UPSTREAM_SYNC_1_14_4](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-140) | v1.14.4 (66 commits): the router itself unfolds groups (`OutboundChain`, `Selected`, `AttachConnection`, no `Now()`) — urltest is left on its own `DialContext` by trimming the chain (`resolveOutboundLx`), the SPEC 064 registration removed in favor of upstream's; the forks `wireguard-go` (sleep in key age) and `sing-tun` (upstream closed Windows 7, SPEC 130 simplified); Go 1.26.10 |
+| [154 — UPSTREAM_SYNC_1_14_4_PLUS_9](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-154) | v1.14.4 + 9 commits without a tag: the DNS transport does not hold the TUN packet loop while a connection is being set up, request packing copies the message; the gVisor stacks of OpenVPN/OpenConnect close UDP on address change (the only conflict — our SPEC 052 timeout applied on top); the `sing-tun` fork at `620991c`; a cronet/naiveproxy bump |
+| [166 — UPSTREAM_SYNC_1_14_4_PLUS_146](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) | v1.14.4 + 146: upstream's urltest is atomic, history is written in a batch, a dial error wipes the leaf and reselects (our hooks carried over, the SPEC 139 lock removed); sorting and the reference check are in `Initialize`; upstream closed 157, 045, the socks handshake and the FakeIP half of 147; the forks `wireguard-go` and `sing-tun` merged first |
+| [169 — UPSTREAM_SYNC_1_14_6_PLUS_6](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-169) | v1.14.6 + 6 (18 commits): fixes of streaming DNS, network reset, auto-redirect, naive; conflicts only in `go.mod`/`go.sum`, the SPEC 168/139/047 seams merged without edits; the `sing-tun` fork at `7247a83`; Go 1.26.11, `upstream.version` 1.14.6 |
+| [177 — UPSTREAM_SYNC_1_14_8_PLUS_5](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-177) | v1.14.8 + 5 (17 commits): Taildrop accepts files through the directory root, TLS fragmentation splits the second ClientHello after a HelloRetryRequest (the SPEC 163 seam carried over), UDP/QUIC sniffing limited, a bypass of client authentication on the TLS inbound closed, unpacking of the external UI ZIP; the `sing-tun` fork at `35c4fa5` (a conflict in `stack_system.go`, SPEC 040 in place) |
+| [171 — UPSTREAM_SYNC_1_14_7](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-171) | v1.14.7 (18 commits): asynchronous REALITY fallback, EDNS0 keepalive in DNS, DNS hijack by port in TUN removed, auto-redirect marks `0x2023…`; upstream removed the SOCKS/HTTP handshake timeouts — SPEC 161 restored; the `sing-tun` fork at `dcdf1d3` |
 
-Записи watchlist ссылаются на задачи других фич — это нормально: у задачи
-может быть две роли (что чинили и за чем следить).
+Watchlist entries refer to tasks of other features — this is normal: a task
+may have two roles (what was fixed and what to watch).
 
-## Особенности сопровождения
+## Maintenance notes
 
-- **Наполнение реестра — от известного.** Watchlist собран из того, что уже
-  зафиксировано в спеках. Полная инвентаризация дельты (314 файлов против
-  `upstream/testing` на момент сбора) не проводилась — это отдельная работа масштаба
-  аудита ([AUDITS](../010-AUDITS/FEATURE.md)).
-- **Инвариант сильнее ревью.** Где можно, страж семантики — дешёвый тест
-  (как в 013), а не «посмотреть глазами при мерже».
-- **Полная миграция версии — не рядовой мерж.** Переход 1.13 → 1.14 стоил
-  переграфта submodule; такие переходы планируются отдельно.
+- **The register is filled from what is known.** The watchlist is assembled from what is already
+  recorded in specs. A full inventory of the delta (314 files against
+  `upstream/testing` at collection time) was not done — it is separate work on the scale
+  of an audit ([AUDITS](../010-AUDITS/FEATURE.md)).
+- **An invariant is stronger than review.** Where possible the guard of semantics is a cheap test
+  (as in 013), not "look at it with your eyes on merge".
+- **A full version migration is not an ordinary merge.** The move 1.13 → 1.14 cost
+  a re-graft of the submodule; such moves are planned separately.

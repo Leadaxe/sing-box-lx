@@ -1,0 +1,322 @@
+# SPEC: 155 — UPSTREAM_MIGRATION_1_15
+
+> 🌐 English version: **[SPEC.md](SPEC.md)**.
+
+**Фича:** [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.ru.md)
+
+| Поле | Значение |
+|------|----------|
+| Тип | R (sync) — перевод базы форка с линии 1.14 (`upstream/stable`) на линию 1.15 (`upstream/testing`) |
+| Статус | I (implemented) — 2026-11-05: `lx-1.15` содержит `upstream/testing` (alpha.13 + 2), дальше ветка синкается срез за срезом (текущий — строкой ниже, ход — §5a); сборка и тесты зелёные, живой прогон на NanoPi, пререлиз `v1.15.0-lx.1-rc.1`; в `lx` не вливается до беты апстрима (§5); остаются хвосты §5a и прогон на Android |
+| Ветка | `lx-1.15` от `lx` = `ec4b85566` (v1.14.4-lx.31), worktree `../sing-box-lx-1.15` с собственными копиями четырёх форк-сабмодулей (без симлинков) |
+| Срез апстрима | `upstream/testing` = `bbfdc9d5c` (2026-12-07, `1.15.0-alpha.18`), седьмой синк; первый проход шёл по `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). Ветка перезаливается force-push'ем: хеши в §2–§4 верны для среза первого прохода |
+| Связано | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md), [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) (MASQUE), [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.ru.md) (патч gvisor), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.ru.md) (снимается), [117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117) (scope уже у нас), память: миграция 1.14 шла в ветке `lx-1.14` |
+
+Решение владельца 2026-11-05: «сделаем ветку 1.15 и начнём в ней готовиться». Апстрим на alpha.13,
+беты нет; работа идёт в отдельной ветке и в `lx` не вливается до решения о релизной линии.
+
+## 1. Что приносит 1.15
+
+`upstream/stable..upstream/testing` = 44 коммита, 366 файлов, +20,8k/−6,0k. По весу для нас:
+
+| Коммит | Суть | Что задевает у нас |
+|---|---|---|
+| `2a32d0a5d` Add go TUN stack, `3c5862c6b` Remove dependency on gVisor | Собственный TCP/IP-стек в `sing-tun` (`tun.Go`); gVisor убран из WG, Tailscale, OpenVPN, OpenConnect; тег `with_gvisor` исчез; опция TUN `stack` устарела (удаление в 1.17) | `LX_TAGS`, `lx-ci.yml`, `build_libbox`, форк-сабмодуль `gvisor` (патч 048), ~30 файлов `protocol/tailscale` с constraint `with_gvisor`, 28 lx-файлов в `transport/wireguard` поверх переписанного стека, `masque`-outbound на gVisor-стеке |
+| `3ddbc0450` Add MASQUE support, `c14e9c15f` Rewrite HTTP proxy protocol | Endpoint'ы `masque-client`/`masque-server`, общий `transport/http`, CONNECT-UDP | Общие пакеты `protocol/masque`, `transport/masque` с нашим outbound; по символам пакетов столкновений нет (проверено по объявлениям верхнего уровня) — собирается рядом. Перевод на их транспорт — [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) |
+| `6231b40d7` Fix outbound group resolution and interruption for nested groups | `Selector.NewConnection`/`NewPacketConnection` удалены, `AttachConnection`, `flow_tracker` (позже заменён `adapter/host.go` в `1a55e9ed2`) | Хотфикс 064 и `SingPacketConn` снимаются; наша дельта `protocol/group` (019/054/020/073) ложится на переписанный `RealTag`/`Selected(network)` |
+| `298e7af3e` Add tailcat support | Tailcat inbound/outbound, DERP `verify_client_*` | Пакет `protocol/tailscale` — наши 8 lx-файлов (status, toggle, control_https, headroom) |
+| `b7eb47b30`, `7350365e7`, `32479aa1b`, `acc4693f7` auto-redirect на Android, bridge | — | Напрямую не задевает; меняет `route/`, `protocol/tun` |
+| `bb2f9f454` Rework forward NAT, `a9077d3f7` backpressure, `1a55e9ed2` host flows, `9f1cd1ef7` close UDP on address change | Инфраструктура endpoint'ов: `UpstreamPort`, `WaitWriteInboundBuffers`, `adapter/host.go` | `protocol/wireguard/endpoint.go`, наши 020/097/106/112 |
+| `da47aa948` certificate SHA-256 pinning, `b52cbde10` dns_server_address, `4ddc0dafe` Prefixable, `1ad040e34` schema validation | Опции и схема | `option/tls.go`, `option/wireguard.go` (конфликт), `sing-box schema` (SPEC 030 lx-типы) |
+| `20fd7be5c` anytls в свою библиотеку, `d541b8cb8` | Зависимость `sing-anytls` | `protocol/anytls/outbound.go` (lx-маркер) |
+
+Остальное (process search, cache file, mmap rule-sets, systemd, Xcode, docs) — без нашей дельты.
+
+Старые 1.15-коммиты из прежних разборов (`Close idle connections`, `power report`, `Start(stage, scope)`,
+`Fix UDP fragmentation`, `Fix interrupt group`) уже у нас через stable (109, 117, 140, 154).
+
+## 2. Зависимости и сабмодули
+
+Пины `testing` отличаются от наших на минуты — это те же снапшоты, снятые для другой ветки:
+
+| Модуль | Наш пин (stable) | `testing` | Разница |
+|---|---|---|---|
+| `wireguard-go` | `e4d85ef2ed38` | `fdf0ad046586` | +2 коммита (`device: Add blocking per-peer packet injection`, `Apply pre-shared keys to lazily created peers`); нет в форке `lx-awg2-v007` (17 наших поверх merge-base) → merge в форк |
+| `sing-tun` | `620991cbdec9` | `7ac0256fa09d` | +8 коммитов (routed port, forward NAT, blocking inbound write, flow judge без блокировки); нет в форке (13 наших) → merge в форк |
+| `gvisor` | `20260727.0-sing-box-mod.1` | тот же, только `// indirect` | решение §5.1 |
+| `utls` | v1.8.7 | v1.8.7 | без изменений |
+| `quic-go` | mod.12 | mod.12 | без изменений |
+| `tailscale` | `79c1732442a9` | `670967df7dbf` | не сабмодуль; в форке sagernet переписан netstack под `tun.Go` |
+| `sing` | `5dc452e537bf` | `03a6cce64bf7` | рядом |
+| `go.mod` `go` | 1.26.0 | **1.25.5** | у `testing` ниже, чем у `stable` — брать нашу; тулчейн 1.26.10 совпадает |
+
+Теги `testing` по умолчанию: `with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_ccm,with_ocm,with_cloudflared,with_usbip,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0` — без `with_gvisor`, с новыми `with_acme`, `with_ccm`, `with_ocm`, `with_cloudflared`.
+
+## 3. Пробный мерж (2026-11-05, `--no-commit`, откачен)
+
+348 файлов, +20,1k/−4,7k. **18 конфликтов**: 15 по содержимому, 3 modify/delete.
+
+| Файл | Хунков / строк | Ожидаемое разрешение |
+|---|---|---|
+| `transport/wireguard/endpoint.go` | 8 / 221 | Самый дорогой: наши 020/041/072/097/106/112 поверх `tun.Go`-стека и `UpstreamPort`/host flows. Руками, с чтением обеих сторон |
+| `experimental/cachefile/cache.go` | 3 / 74 | Наш `// lx` (147 перехват cache.db) против буферизованной записи апстрима |
+| `cmd/internal/build_libbox/main.go` | 1 / 67 | Наш набор тегов против удаления `with_gvisor` и новых тегов |
+| `route/reference.go` | 1 / 34 | Наш `poolReferences` (109) против `OnDemand`/host |
+| `option/wireguard.go` | 2 / 32 | Наши AWG-поля против `Prefixable`/валидации |
+| `dns/transport/fakeip/store.go` | 1 / 31 | lx-маркер против буферизации |
+| `protocol/tailscale/endpoint.go` | 3 / 31 | Наши status/toggle против tailcat и снятия gVisor |
+| `experimental/deprecated/constants.go` | 1 / 27 | Наши deprecated-записи рядом с `stack` |
+| `protocol/wireguard/endpoint.go` | 3 / 23 | 020/106 против `UpstreamPort`, scope |
+| `protocol/http/outbound.go` | 1 / 20 | lx-маркер против переписанного HTTP-прокси |
+| `experimental/cachefile/fakeip.go` | 1 / 19 | как `store.go` |
+| `option/tailscale.go` | 1 / 8 | наши ключи против tailcat |
+| `service/oomkiller/service.go` | 1 / 6 | |
+| `transport/v2raygrpclite/server.go` | 1 / 5 | |
+| `go.sum` | — | сторона апстрима + `go mod tidy`, `replace` на месте |
+| `transport/wireguard/device_stack_gonet.go` | modify/delete | удалён апстримом; наша правка — один маркер; удалить, перенести смысл в новый стек |
+| `transport/openvpn/device_stack.go`, `transport/openconnect/device_stack.go` | modify/delete | то же |
+
+Автослияние прошло ещё в 24 файлах с нашими маркерами (`common/dialer/default.go`, `route/route.go`,
+`route/network.go`, `daemon/*`, `protocol/tun/inbound.go`, `transport/wireguard/port.go` …) — проверять
+сборкой и сверкой «+/−»-строк по методу 109 §3 п. 3, конфликтов там не будет.
+
+Сборка после разрешения конфликтов **не пройдёт** без работ §4: `with_gvisor`-файлы, стек `masque`,
+`SingPacketConn`.
+
+## 4. Работы (порядок)
+
+1. **Сабмодули первыми** (раннбук §1): merge `fdf0ad046586` в `wireguard-go` (`lx-awg2-v007`), merge
+   `7ac0256fa09d` в `sing-tun` (`lx`), сверить дельту форков (AWG, 040), запушить до ядра.
+2. **Мерж** `upstream/testing` в `lx-1.15`, 18 конфликтов по §3. `go.mod`: `go 1.26.0` наш.
+3. **gVisor**: убрать `with_gvisor` из `LX_TAGS`, `lx-ci.yml`, `build_libbox`; снять constraint
+   `with_gvisor` с наших файлов в `protocol/tailscale` и `lx-test`; `include/*_stub.go`. Судьба
+   сабмодуля — §5.1.
+4. **WireGuard-стек**: перенести 28 lx-файлов `transport/wireguard` на `tun.Go` — что из 020/041/072/097
+   (lazy build, suspend, quiesce, connect deadline, peer session) опирается на gVisor-типы, выяснится
+   сборкой. SPEC 020 замеры памяти повторить (были на gVisor).
+5. **Группы**: снять 064 и `SingPacketConn` (тест 084 остаётся как страж), переложить 019/054/020/073
+   на `Selected(network)`/`RealTag(detour, network)`.
+6. **MASQUE**: WARP-слой по [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) поверх апстримного
+   `masque-client`; наш outbound `masque` (`protocol/masque/outbound.go`, `transport/masque/{masque,client_h2,profile,request}.go`,
+   `connectip/`) живёт рядом с ним в тех же пакетах (решение 5.4). На 1.15 outbound работает на
+   апстримном универсальном стековом устройстве `transport/device` через адаптер
+   `protocol/masque/device_lx.go`: стековое устройство WireGuard 1.15 отдаёт пакеты только своим пирам.
+7. **Теги LxBox/лаунчера**: пин `kCoreBuildTagsPin` без `with_gvisor` — задача в их репозиториях.
+8. Сборка без тегов, с `LX_TAGS`, тесты затронутых пакетов, стенды `lx-test`, `lx-check`; кросс под
+   android/linux/windows; dry run `lx-release.yml`.
+9. Пока апстрим в альфе — пререлизы `-alpha.N`/`-rc.N` с ветки `lx-1.15`; промоут в `lx` — решение §5.3.
+
+## 5. Решения владельца (2026-11-05)
+
+| # | Вопрос | Решение |
+|---|---|---|
+| 5.1 | Форк-сабмодуль `gvisor` (патч 048) | **Снимаем вместе с `with_gvisor`** — идём за апстримом. Дефект 048 (`handleConnecting` на занулённом `h`) проверить в `tun.Go` **по коду**, без стенда; результат — строкой в 048 |
+| 5.2 | Релизная линия | **Только пререлизы с `lx-1.15`; в `lx` не вливаем.** `lx` остаётся на stable 1.14.x |
+| 5.3 | Момент промоута | **Не раньше беты 1.15** |
+| 5.4 | MASQUE | **Апстримный `masque-client` с нашим тонким слоем — [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md), и рядом наш outbound `masque`** (2026-11-26: «добавь наш masque, чтобы он был рядом с masque-client»; оба типа доступны, `lx.masque.idle_timeout` снова действует для `masque`). Перед швами перепроверить, не появилось ли у апстрима своё под WARP (на `9f1cd1ef7` — нет: токен константой, `ADDRESS_REQUEST` безусловный, профилей нет) |
+| 5.5 | Новые теги апстрима `with_acme`, `with_ccm`, `with_ocm`, `with_cloudflared`, `with_usbip` | **Брать в `LX_TAGS`** |
+| 5.6 | `go.mod` `go` директива | **Свежая (наша 1.26.0)**, не 1.25.5 из `testing` |
+| 5.7 | Порядок | Сначала отказ от gVisor (§4.3), потом остальное — иначе сборка не проходит |
+
+## 5a. Ход работ
+
+- 2026-11-05: §4.1 выполнен. Форки: `wireguard-go` ветка `lx-1.15` = `c1d6138` (merge `fdf0ad046586`; конфликт `device/send.go` — AWG-раскладка `outboundLayout` перенесена внутрь апстримного `newInputElement`, `InputPacket` у апстрима удалён, четыре lx-теста переведены на хелпер над `InputPackets`); `sing-tun` ветка `lx-1.15` = `02095c3` (merge `7ac0256fa09d`, 32 коммита; конфликт `stack_system.go` — поля 040 и апстримные `dispatchStage`/`processAccess` вместе). Тесты device/conn/tun и selfheal зелёные; `TestGoKernel*` в sing-tun падают «operation not permitted» и на чистом пине — нужен TUN, не регресс. Обе ветки запушены в форк-remote'ы; гитлинки в `lx-1.15` обновлены.
+
+- 2026-11-05 (ночь): §4.2–4.6 выполнены первым проходом, merge-коммит в `lx-1.15` (сообщение коммита —
+  полный перечень). Сборка без тегов, с `LX_TAGS` (+`with_lx_idle_suspend`), кросс linux/amd64,
+  linux/arm64, android/arm64; `lx-check` на 9 конфигах; тесты всех пакетов и стенды `lx-test`
+  (chain, conntest, initerr, startclose, zombie) зелёные. Снято: 071 (свой штамп очерёдности
+  pause-событий — апстрим применяет событие в горутине `go updateNetworkPause()` сам), 048 (gVisor
+  ушёл; проверка `tun.Go` по коду — в SPEC 048). Хотфикс 064 этой миграцией не снимался: его точка
+  вызова в `selector.go` ушла ещё с синком v1.14.4 (группы разворачивает роутер), а неиспользуемая
+  обёртка `SingPacketConn` удалена 2026-11-12 в обеих линиях. Открытые хвосты первого прохода:
+  - `Endpoint.ActiveTCPFlows()` возвращает 0 — у `tun.Go` нет счётчика established-потоков;
+    idle-тик SPEC 020 работает по дельте байтов. Вариант: lx-файл в форке sing-tun со счётчиком
+    по движкам.
+  - ~~`on_demand` и `lx.wg.idle_suspend` — два механизма усыпления на одном устройстве~~ — закрыто
+    2026-11-12: достижимость SPEC 020 берётся из апстримного `ReferenceManager`, свой обход и точки
+    инвалидации в группах удалены; апстримные `on_demand` и пробуждение из транспорта идут через
+    наш учёт состояний, ключи сочетаются (SPEC 020, слои 1–2). На устройстве не проверялось.
+  - `lx.masque.idle_timeout`: с 2026-11-13 был ошибкой загрузки, с 2026-11-26 снова действует —
+    для вернувшегося outbound `masque`; у `masque-client` таймера простоя нет (SPEC 110 §12).
+  - В `TestDevicePauseLeavesSocketOpen` первый bind порта в загруженном прогоне превышал 2 с —
+    окно ожидания расширено до 10 с; причина не исследована.
+  - AAR: `with_usbip` по-прежнему не включён (решение 5.5 касалось `LX_TAGS`).
+  - [SPEC 162](../162-HTTP_FORWARD_CLIENT_GONE/SPEC.ru.md): уход клиента при обычном `http://`-запросе
+    через `http`/`mixed` — чинится на этой линии в `transport/http` (на 1.14 не чиним, 2026-11-25).
+
+- 2026-11-05 (утро): MASQUE переведён на апстримный `masque-client` с WARP-слоем
+  ([110 §12](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md)); старый тип `masque` отдаёт
+  поясняющую ошибку. Живой прогон на NanoPi (arm64, OpenWrt): WARP MASQUE h3/h2, WG и AWG через
+  `detour` на `masque-client`, hysteria2 и vmess+ws+tls из публичной подписки — трафик идёт.
+  Прогон нашёл дефект порта: ленивый WG-endpoint не получал `Initialize` и падал на первом dial —
+  исправлено, тест проходит все стадии старта. Контрольные замеры на ядре 1.14 на том же хосте:
+  прямой WG к WARP (UDP 2408) не проходит на обоих ядрах — сеть стенда; 93 vless-узла публичного
+  списка мертвы на обоих ядрах. Не проверено вживую: Tailscale, OpenVPN, OpenConnect (нет стенда),
+  idle-suspend (в сценарии узел был достижим и не усыплялся), TUN-inbound, Android.
+
+- 2026-11-05: пререлиз **`v1.15.0-lx.1-rc.1`** срезан с `lx-1.15` (`52e257f44`) после зелёного dry run
+  `lx-release.yml` (13 сборок, включая AAR и Win7). Нумерация `lx.N` у линии 1.15 своя, чтобы не
+  занимать номера линии 1.14 — решение исполнителя, владелец может переименовать. Полигон для
+  приёмки: NanoPi, `/root/lx15-test` (`README.txt`, `./run.sh <сценарий>`).
+
+- 2026-11-12: после пререлиза. Профиль `cloudflare` не спускается на HTTP/1.1 (110, Ш8; перебор
+  16 форм запроса на h1 туннеля не дал). В `lx-1.15` влит `lx` до `v1.14.4-lx.33`: объектный
+  `lx.quic_sniff_decoy`, снятый `lx.awg_masquerade`, carrier-записи (SPEC 060, 153). Конфликты —
+  доки и удалённый `protocol/masque/outbound.go`; его шов приманки заменён обёрткой
+  `lxdatagram.Dialer` на UDP-диалере `masque-client`, она же вернула усечение датаграмм SPEC 150,
+  которого у `masque-client` в rc.1 не было. Тип в `outbound_type` на этой линии —
+  `masque-client`. Доки (`README`, `lx-config` §4) переписаны под SPEC 110: в rc.1 они ещё
+  называли WARP-слой несделанным. NanoPi: h3, h2, WG/AWG через `masque-client`, ленивый WG,
+  hysteria2 из подписки — трафик идёт; `version: 1` с профилем отклоняется на старте.
+  Хвосты первого прохода выше открыты.
+- **2026-11-12, повторный синк после force-push `testing`** (`9f1cd1ef7` → `a13dbe1f7`). Ветка
+  переписана: merge-base с ней откатился до `stable` `8eb4395a3`, прямой `git merge` сводил бы 85
+  коммитов с их же прежними версиями. Сделано трёхсторонним слиянием с явной базой — прежним срезом
+  (`git merge-tree --merge-base=9f1cd1ef7`), коммит записан мержем с вторым родителем `a13dbe1f7`;
+  теперь merge-base == tip. Содержательная разница срезов — 29 файлов (+338/−146): зона
+  link-local адресов в `common/dialer`, `common/listener`, DNS-роутер, `direct`, tailscale/tailcat,
+  порядок закрытия auto-redirect, бампы `sing`, `sing-quic`, `quic-go` mod.13, `sing-tun` и др.
+  Конфликтов два: `common/dialer/default.go` (апстримный блок зоны рядом со швом SPEC 139 — оставлены
+  оба) и `go.sum`. Проверка на молчаливые потери: у каждого из 29 файлов разница с апстримом после
+  мержа совпадает с нашей дельтой до него. Форк `sing-tun` влит тем же приёмом (`dev` тоже
+  перезалит, база `7ac0256`, цель `79ed0653fdc6`): один конфликт в полях `System` — наши атомарные
+  порты SPEC 040 плюс апстримное `identification`. Сборка darwin, linux arm64/mipsle, windows,
+  android; тесты затронутых пакетов зелёные (`TestDevicePauseLeavesSocketOpen` один раз упал в
+  общем прогоне на занятом UDP-порту, отдельно проходит). На NanoPi этот срез не гонялся.
+- **2026-11-15, влит `lx` до `v1.14.4-lx.35` и третий синк с `testing`** (`a13dbe1f7` → `3dd8aa48d`,
+  ветку снова перезалили, база явная). `lx.sniff_guard` (SPEC 060) заменил `lx.quic_sniff_decoy`:
+  `masque-client` — узел охраны (h3 — `lxdatagram.Dialer` по тегу узла, h2 — открытие туннеля внутри
+  `Node.Dial`), обёртка над outbound'ами получила вариант для HTTP-outbound'а 1.15. Сабмодули:
+  `wireguard-go` — влит `lx-awg2-v007` (SPEC 041 по выбору, AWG 3.x без аллокаций), `sing-tun` — пин
+  `testing` `40bd6cff5647` (тоже перезалит, база `79ed065`), `utls` — `v1.9.0-alpha.1`, как у `lx`.
+  Синк `testing` после мержа `lx` изменил только 5 файлов доков: апстримные правки срезом уже пришли
+  через `stable`. Проверка дельты по файлам — ни один не отдалился от апстрима. Сборка с тегами и без,
+  кросс linux arm64/mipsle, windows, android; тесты затронутых пакетов зелёные, кроме сетевых
+  `tlsfragment` (живой 1.1.1.1) и известного `TestQuiesceForShutdown*`.
+- **2026-11-23, влит `lx` до `v1.14.4-lx.36` и четвёртый синк с `testing`** (`3dd8aa48d` → `039d829d2`,
+  ветку снова перезалили). Из `lx`: SPEC 157 (замок записи DNS), 158 (буферы очереди WireGuard по
+  размеру пакета — через форк; новый стенд-тест форка переведён на хелпер `InputPackets`, апстрим
+  1.15 убрал `InputPacket`), 159 (`lxd`), синк `stable` от 2026-11-23. Мерж `lx` сам по себе не
+  собирается: бэкпорты `stable` (резолвер для ECH, DNS-хук auto-redirect в `sing-tun`) написаны под
+  API 1.14; их форма 1.15 пришла следующим мержем `testing`, после него сборка и тесты зелёные.
+  Конфликты синка: ECH-запрос (наш `withoutSniffGuardLx` поверх апстримных query options),
+  HTTP-outbound и `masque-client` (резолвер домена в `NewClientWithTLS`). Дельта по файлам: дальше от
+  апстрима стал только `service/resolved/service.go` — это шов SPEC 157. `sing-tun` форк — пин
+  `4486c14ba472` (перезалит, база `40bd6cf`).
+
+- **2026-11-26, влит `lx` до `v1.14.4-lx.37-rc.2` и пятый синк с `testing`** (`039d829d2` →
+  `bce809172`, снова перезалит). Из `lx`: SPEC 138, 163, 164 (`with_lx_impair` в `LX_TAGS` и AAR), 165,
+  атомарный selector, исправления аудита, синк `stable` SPEC 166 (хотфиксы 161/130/157/045 сняты, как на
+  `lx`). Правило разрешения: апстримный файл без дельты `lx` остаётся версией 1.15 (все 64 коммита
+  `stable` из синка 166 по заголовкам есть в `testing`), его правки приносит мерж `testing`. Ловушка:
+  швы, появившиеся внутри разрешения мержа `stable` (не отдельным коммитом), это правило по авторству
+  не видит — так потерялся случай SPEC 148 в `resetDue`; найден точной сверкой дельты по файлам
+  (`stable..lx` против `testing..lx-1.15`) и возвращён. Защита issue #75 переложена на атомарное
+  устройство 1.15, gVisor-файлы `device_stack_close_lx.go`/`device_stack_coalesce_lx.go` сняты.
+  По решению владельца вернулся outbound `masque` (решение 5.4); `mtu_align`, `sniff_guard` и
+  `copyAlignable` SPEC 165 знают оба типа. Сабмодули: `wireguard-go` — влит `lx-awg2` `5e0ba64`
+  (пин `testing` `57cdac3` у апстрима уже не найти: `dev` перезалит 11-26; по содержимому это
+  `afd160a` плюс два коммита, которые у нас уже есть — предположение); `sing-tun` — пин `testing`
+  `2e93ae4`, из нашего остался только SPEC 040 (SPEC 130 снят: апстрим убрал наблюдатель реестра).
+  Сборка с тегами и без, кросс linux amd64/arm64 и windows, AAR через gomobile; vet; тесты затронутых
+  пакетов и `lx-check`. `masque`: юнит-тест адаптера (UDP в обе стороны, Close во время Read, -race),
+  `sing-box check` с `masque` и `masque-client` в одном конфиге; вживую не проверено — петля на
+  127.0.0.1 к апстримному `masque-server` не пропускает трафик к адресам той же машины и у
+  `masque-client` тоже. `testing` после среза ушёл вперёд (`3e6a65787`: Go 1.26, tailscale v1.106.1,
+  quic-go v0.66, новые пины форков) — следующий синк.
+
+- **2026-11-26, шестой синк с `testing` (`bce809172` → `3e6a65787`) и `lx` до `v1.14.4-lx.37-rc.3`.**
+  `testing` требует `go 1.26.11` (`go.version` go1.26.11; нога Windows 7 в релизе — Go 1.27.4 по
+  скрипту апстрима), quic-go 0.66, tailscale 1.106.1, sing-tun `24464fe` и новый `wireguard-go`
+  `5825d80`: апстрим перестроил датаплейн (slab `packetBuf`, малые буферы, очереди, PQ), ядро зовёт
+  новый `conn.ReceiveFunc(slab, []ReceivedPacket)`. Форк `lx-1.15` слит с ним по решениям владельца
+  от 2026-11-26 (SPEC 158/160): AWG-раскладка — свой буфер на пакет при S4 или хвостах 3.x;
+  `send_by_mtu` по умолчанию `false`, `true` — чтение в свой буфер; новый `receive_copy`
+  (по умолчанию `memory`); `read_datagram_count` принимается с предупреждением и ничего не делает;
+  уборка сообщений SPEC 160 и обнуление reserved — апстримные. Формат на проводе AWG не задет: бит
+  повтора ставится только гибридным рукопожатиям, приём AWG читает тип по 32 битам. Проверено:
+  тесты форка (в т.ч. пачка TUN в общем slab'е под S4 = 100 и хвостами, красный при мутации), стенд
+  старый↔новый на 127.0.0.1 — WG, AWG 2.x с H-заголовками за 2³¹, AWG 3.x, 20 МБ в обе стороны
+  (reserved на таком стенде не проверяется ни на одном ядре), lx-ci, AAR и APK LxBox. Не
+  проверено: живой AWG/WARP, замер `send_by_mtu` на NanoPi. Тем же пушем — SPEC 162 (issue #84).
+- **2026-12-09, влит `lx` до `v1.14.8-lx.52` + 2 (`555240438`) и седьмой синк с `testing`**
+  (`3e6a65787` → `bbfdc9d5c`, `1.15.0-alpha.18`; ветку снова перезалили, база явная; 126 файлов,
+  +3691/−1842). Из `lx` пришло всё с `lx.37-rc.3` по `lx.52`: режимы `urltest`
+  ([019](../019-URLTEST/SPEC.ru.md)) с редакцией `fastest`, счётчики правил
+  ([167](../167-RULE_MATCH_COUNTERS/SPEC.ru.md)), STUN через роутер и потолок RTO (139 §3.5,
+  [170](../170-STUN_NAT_TYPE_RTO_CAP/SPEC.ru.md)), инспектор rule-set
+  ([174](../174-RULE_SET_INSPECT/SPEC.ru.md)), `ClearDNSCache`, лёгкий `GetGroups` и `GetGroup`, `lxd`
+  (состояние Tailscale, автоуборка, `update` — [129](../129-LXD_UPDATE/SPEC.ru.md)), повтор DNS по UDP,
+  синки `stable` до `v1.14.8` + 5. Порядок прежний: форки, мерж `lx`, синк `testing`; мерж `lx` сам по
+  себе не собирается (бэкпорты `stable` под API 1.14), собирается после синка.
+  - Форки. `wireguard-go` `lx-1.15` = `79944c3`: приманки и junk AWG без байтов reserved
+    ([026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md)) переложены на многосокетный путь отправки 1.15 —
+    `SendVerbatim` рядом с апстримным `SendTo`; пин апстрима прежний (`5825d80`). `sing-tun`
+    `lx-1.15` = `49887af`: пин `testing` `decb0699c650` (перезалит, база `24464fe`; конфликт в полях
+    `System` — наши атомарные поля SPEC 040 и апстримное `udpDelivered`), сверху исчерпание
+    дескрипторов (040) и возврат `rp_filter` ([173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md)).
+  - Правило разрешения. Апстримный файл без дельты `lx` остаётся версией 1.15; с дельтой, которая в
+    диапазоне не менялась, — тоже; с изменившейся — 3-way от «чистой базы» (файл `stable`, слитый с
+    базой мержа).
+  - SPEC 161 в форме 1.15. Апстрим в `alpha.18` убрал свои ограничения обмена CONNECT, как раньше в
+    `stable` (`67e6c92cd`). Обёртка `protocol/http/handshake_lx.go` линии 1.14 стоит над клиентом из
+    `sing`, которого HTTP-outbound 1.15 не использует, поэтому не взята. Вместо неё
+    `transport/http/handshake_lx.go` (`handshakeContextLx`, `C.TCPTimeout`) в трёх местах, где
+    ограничение стояло у апстрима: `connectAndClose`, `roundTripHTTP2`, `openTunnelHTTP1AndClose`.
+    Вставки стоят на местах снятых строк апстрима: разница срезов по `client_h2.go` и
+    `tunnel_client.go` — только эти три удаления, код, который отвязывает контекст рукопожатия от
+    установленного соединения, не менялся. Стражи для CONNECT по HTTP/1:
+    `TestLXConnectHandshakeBounded` (молчащий прокси; красный без ограничения) и
+    `TestLXConnectHandshakeBoundLeavesTunnel` (туннель работает после срока; красный, если
+    соединение остаётся привязано к контексту). h2 и туннель `masque-client` своего теста не имеют.
+    SOCKS — швы `lxhandshake`, как на `lx`.
+  - Переложено под API 1.15: шов счётчиков SPEC 167 в `protocol/tun/inbound.go` (на
+    `adapter.JudgeFlow`); обход IP-наборов инспектора SPEC 174 на `ipset.Set` (`Ranges4`/`Ranges6`);
+    `trusttunnel` на новый API `sing-quic`; `daemon/started_service*.pb.go` перегенерированы
+    (апстримный `TailscaleReauthenticate`). `protocol/tailscale/start_failure_lx.go`
+    ([175](../175-TAILSCALE_STATE_RECOVERY/SPEC.ru.md)) пришёл под тегом `with_gvisor`, которого на
+    этой линии нет, и в сборку не попадал — переведён на `with_tailscale`. `pion/dtls`
+    3.1.13 выше апстримного пина сохранён.
+  - Два теста из `lx` подогнаны под поведение линии. Снимок `FormatConfig`: умолчание
+    `send_by_mtu` здесь `false`, канонизация убирает его, а не `true`. Счётчик оборотов пула fakeip
+    (SPEC 139): апстрим в `alpha.18` переписал хранилище — адреса резервируются на несколько выдач
+    вперёд, и старые записи этих адресов стираются уже при резервации, так что домен теряет адрес
+    раньше, чем до него дойдёт указатель пула. Счётчик считает оборот по-прежнему, в момент, когда
+    указатель возвращается к началу диапазона.
+  - Отличие от 1.14 для потребителя: инспектор rule-set печатает одиночный адрес без маски
+    (`1.2.3.4`, на 1.14 — `1.2.3.4/32`), как сам апстрим на этой линии.
+  - Сверка дельты (`stable..lx` против `testing..lx-1.15`, numstat по файлам): из 134 апстримных
+    файлов с нашей дельтой 125 изменились на обеих линиях одинаково, 9 объяснены — генерация
+    `*.pb.go`, `go.mod`/`go.sum` (и в `test/`), другая форма SPEC 161.
+  - Проверено: сборка всех пакетов с `LX_TAGS` (+`with_lx_idle_suspend`) и без тегов, `go vet` с
+    тестами, gofmt lx-файлов; тесты `common/srs`, `protocol/group`, `common/lxhandshake`,
+    `protocol/socks`, `protocol/http`, `transport/http`, selfheal-тесты `sing-tun`, тест SPEC 026
+    форка (красный при мутации); `lx-ci` на ветке зелёный целиком
+    ([48190706562](https://github.com/Leadaxe/sing-box-lx/actions/runs/48190706562)). Loopback-стенд на 127.0.0.1: бинарь линии как прокси через свои
+    `http`- и `socks`-узлы, данные идут по туннелю после 18 с простоя (дольше срока рукопожатия).
+  - Для L×Box. AAR: `lx-build` [48188822671](https://github.com/Leadaxe/sing-box-lx/actions/runs/48188822671)
+    с коммита `fd6f819ae` (дальше в ветке — только тесты и доки), артефакт
+    `android-aar-lx-1.15-sync-20261209`, sha256 `libbox.aar` =
+    `2cc4209b68086bd236d4c6d483e37b422a22c01ab04848e7bc306f5fad485faa`. Java-поверхность против AAR
+    `v1.14.7-lx.49` из рабочей копии L×Box: ни один класс или метод не убран и не изменён; Go-сторона
+    `experimental/libbox` против `lx` (`lx.52`) отличается только добавлениями; приложению
+    обязательны два новых метода `PlatformInterface` (`usePlatformAutoRedirect`,
+    `createAutoRedirect`), остальное — добавления. `sing-box check` бинарём линии принимает конфиги
+    генератора L×Box develop: golden `avd_v0` и `rich_v0` (без локальных rule-set'ов фикстуры), блоки
+    `lx.detour.mtu_align`, `lx.sniff_guard`, `lx.masque`, outbound `masque`, режимы `urltest`.
+    Предупреждения: `stack` у TUN устарел (`gvisor` и `mixed` без `with_gvisor` молча становятся
+    собственным стеком `sing-tun`), `read_datagram_count` ничего не делает.
+  - Не проверено: живая сеть, NanoPi, устройство; сборка APK с этим AAR; h2-путь CONNECT и туннель
+    под молчащим прокси. `TestQuiesceForShutdownClosesSocket` на macOS падает на предусловии
+    (порт) — то же отмечено в записи от 2026-11-15, на прежнем срезе заново не сверялось; в CI на
+    Linux проходит.
+
+## 6. Критерии приёмки
+
+1. `lx-1.15` содержит `upstream/testing` целиком (merge-base == tip), форк-сабмодули на пинах `testing`
+   плюс наша дельта.
+2. Сборка без тегов и с `LX_TAGS` (без `with_gvisor`), тесты затронутых пакетов, стенды, `lx-check`.
+3. Дельта каждого автослитого lx-файла совпадает до/после (метод 109).
+4. Прогон на устройстве: WG/AWG, idle-suspend, masque, Tailscale — на новом стеке.
+5. Пререлиз с ветки собран `lx-release.yml`.

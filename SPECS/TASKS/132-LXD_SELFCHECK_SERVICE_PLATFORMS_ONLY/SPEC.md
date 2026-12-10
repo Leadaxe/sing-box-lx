@@ -1,51 +1,53 @@
 # SPEC: 132 — LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY
 
-**Фича:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md) (сужение самопроверки [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) §2.8 / [103](../103-LXD_WINDOWS_SERVICE/SPEC.md) §2.11)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md) (narrowing of the self-check of [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) §2.8 / [103](../103-LXD_WINDOWS_SERVICE/SPEC.md) §2.11)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — ложный WARN с неисполнимым советом на Linux ([issue #40](https://github.com/Leadaxe/sing-box-lx/issues/40)) |
-| Статус | D (done) — 2026-10-14, решение владельца того же дня; закрыта владельцем 2026-11-14 |
+| Type | B (bug) — a false WARN with an unexecutable advice on Linux ([issue #40](https://github.com/Leadaxe/sing-box-lx/issues/40)) |
+| Status | D (done) — 2026-10-14, the owner's decision the same day; closed by the owner 2026-11-14 |
 
-## 1. Дефект
+## 1. Defect
 
-`sing-box run` под root на Linux печатал при каждом старте:
+`sing-box run` as root on Linux printed at every start:
 
 ```
 WARN lxd: running as root from /tmp/mnt/opkg_flash/entware/root/sing-box/sing-box (uid 0, mode 0775): /: owned by uid 0, mode 0777, must be root-owned and not group/world-writable — not the launchd service (ppid 4480, XPC_SERVICE_NAME ""), starting anyway; the service would refuse this binary: run `sing-box lxd --service=install` to reinstall from a root-owned copy (or --service=copy)
 ```
 
-(Asus Merlin + Entware, lx.16; в lx.20 то же.) На Linux каждое утверждение строки ложно: launchd нет;
-службы, которая «откажет», нет — строгая ветка требует метку launchd и недостижима; `--service=install`
-только печатает рецепт, `--service=copy` — «macOS only». На Merlin `/` = `0777`, инвариант не проходит
-никакой путь — WARN неустраним.
+(Asus Merlin + Entware, lx.16; the same in lx.20.) On Linux every statement of the line is false: there is no launchd;
+there is no service that "would refuse" — the strict branch requires a launchd label and is unreachable; `--service=install`
+only prints a recipe, `--service=copy` is "macOS only". On Merlin `/` = `0777`, no path
+passes the invariant — the WARN cannot be eliminated.
 
-## 2. Решение владельца
+## 2. The owner's decision
 
-Самопроверка нужна там, где служба ставится **самим ядром** и исполняет файл по пути, который
-выбрал установщик: macOS (LaunchDaemon, копия в `/Library/PrivilegedHelperTools`) и Windows (служба SCM
-от `LocalSystem`, защищённая копия в `<ProgramFiles>\sing-box-lxd`). Строго только они; на остальных
-платформах (Linux, включая OpenWrt, и прочие unix) проверки нет совсем — ни отказа, ни WARN.
+The self-check is needed where the service is installed **by the core itself** and executes a file at a path
+chosen by the installer: macOS (LaunchDaemon, a copy in `/Library/PrivilegedHelperTools`) and Windows (an SCM service
+under `LocalSystem`, a protected copy in `<ProgramFiles>\sing-box-lxd`). Strictly only those; on the other
+platforms (Linux, including OpenWrt, and other unix) there is no check at all — neither a refusal nor a WARN.
 
-Обоснование: на Linux `--service` — печать рецепта (SPEC 057), путь в unit выбирает оператор; ошибки
-установщика, ради которой существует отказ §2.8, нет, а WARN без исполнимого совета не защищает.
+Rationale: on Linux `--service` prints a recipe (SPEC 057), the path in the unit is chosen by the operator; there is no
+installer error for the sake of which the §2.8 refusal exists, and a WARN without an executable advice protects nothing.
 
-## 3. Реализация
+## 3. Implementation
 
-- `platformSelfCheckEnv` для macOS — `lxd/selfcheck_darwin.go` (`with_lxd && darwin`), перенос из
-  `execsafe_unix.go` без изменений.
-- `lxd/selfcheck_other.go` (`with_lxd && !darwin && !windows`) — пустое окружение: не привилегирован →
-  `evaluateSelfCheck` молчит. Заменяет прежнюю заглушку в `execsafe_other.go`.
-- `lstatOwner` и инвариант (`checkRootOwnedChain`, `unixSelfCheckEnv`) остаются на всём unix: ими
-  пользуются копия и status на darwin, а табличный `TestInvariantSelfCheck` гоняет решение на Linux CI.
-- `lxd --allow-unsafe-exec` вне macOS/Windows ни на что не влияет (отказывать нечему).
-- Тест `TestSelfCheckOffOutsideServicePlatforms` (`selfcheck_other_test.go`): под root и с
-  `allowUnsafe` — ни INFO, ни WARN, ни ошибки.
+- `platformSelfCheckEnv` for macOS — `lxd/selfcheck_darwin.go` (`with_lxd && darwin`), moved from
+  `execsafe_unix.go` unchanged.
+- `lxd/selfcheck_other.go` (`with_lxd && !darwin && !windows`) — an empty environment: not privileged →
+  `evaluateSelfCheck` stays silent. Replaces the former stub in `execsafe_other.go`.
+- `lstatOwner` and the invariant (`checkRootOwnedChain`, `unixSelfCheckEnv`) stay on all unix: they
+  are used by the copy and status on darwin, and the table `TestInvariantSelfCheck` runs the decision on Linux CI.
+- `lxd --allow-unsafe-exec` outside macOS/Windows affects nothing (there is nothing to refuse).
+- The test `TestSelfCheckOffOutsideServicePlatforms` (`selfcheck_other_test.go`): as root and with
+  `allowUnsafe` — no INFO, no WARN, no error.
 
-Ноль апстримных файлов.
+Zero upstream files.
 
-## 4. Проверка
+## 4. Verification
 
-- `go vet` пакетов `lxd` и `cmd/sing-box` под `LX_TAGS` для linux, darwin, windows; тесты
-  `SelfCheck|Invariant` на darwin; тест-бинарь `lxd` компилируется под linux/arm64.
-- Живая проверка на Merlin — за репортёром issue #40 (строки в логе запуска нет).
+- `go vet` of the packages `lxd` and `cmd/sing-box` under `LX_TAGS` for linux, darwin, windows; the tests
+  `SelfCheck|Invariant` on darwin; the `lxd` test binary compiles for linux/arm64.
+- A live check on Merlin is up to the reporter of issue #40 (no such line in the startup log).

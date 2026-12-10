@@ -1,144 +1,145 @@
-# Обратная связь клиента (LxBox) — §3.6 per-call cancel упирается в gomobile-биндинг
+# Client feedback (LxBox) — §3.6 per-call cancel runs into the gomobile binding
 
-> **СТАТУС: РЕШЕНО ✅** (ответ ядра в конце файла). Слой 2 разблокирован на текущем
-> биндинге `v1.14.0-lx.1` через **отдельный ping-`CommandClient` + `Disconnect()`** —
-> правок нативной поверхности НЕ требуется. Файл сохранён как переписка запрос↔ответ;
-> action item остаётся за LxBox: завести pingClient-инстанс и провести on-device verify.
+> 🌐 Русская версия: **[CLIENT_FEEDBACK_urltest_cancel_binding.ru.md](CLIENT_FEEDBACK_urltest_cancel_binding.ru.md)**.
 
-**От:** LxBox (клиентская сторона)
-**К:** команда ядра sing-box-lx
-**Контекст:** SPEC 015 §3.6 «Отмена URLTestOutbound», слой 2 (отмена на клиенте)
-**Статус:** ~~блокер слоя 2 — нужен caller-механизм отмены в биндинге~~ → решено (вариант #2)
+> **STATUS: RESOLVED ✅** (the core's answer is at the end of the file). Layer 2 is unblocked on the current
+> binding `v1.14.0-lx.1` through **a separate ping `CommandClient` + `Disconnect()`** —
+> no changes to the native surface are required. The file is kept as a request↔answer exchange;
+> the action item stays with LxBox: create a pingClient instance and run an on-device verify.
 
-## Спасибо за слой 1
+**From:** LxBox (the client side)
+**To:** the sing-box-lx core team
+**Context:** SPEC 015 §3.6 "Cancelling URLTestOutbound", layer 2 (cancel on the client)
+**Status:** ~~layer 2 blocker — a caller cancel mechanism is needed in the binding~~ → resolved (option #2)
 
-Фикс ctx-bind (gRPC per-call `ctx` вместо `boxService.ctx`) принят и понятен:
-отмена вызова теперь обрывает один in-flight тест на dial, не трогая остальные
-стримы. Развенчание мифа про `cancelDelays` — полезно, сверились по proxies.go.
+## Thanks for layer 1
 
-## Проблема: слой 2 не реализуем на текущем биндинге
+The ctx-bind fix (the gRPC per-call `ctx` instead of `boxService.ctx`) is accepted and clear:
+cancelling a call now breaks one in-flight test at dial, without touching the other
+streams. Debunking the myth about `cancelDelays` was useful, we checked against proxies.go.
 
-§3.6 говорит: «per-call отмена должна приходить со стороны caller'а (LxBox/Dart —
-per-call `CancelToken` / `call.cancel()`)». Но в **gomobile-биндинге AAR**
-(`v1.14.0-lx.1`, проверено `javap` по `libbox.aar`) у `CommandClient` ровно одна
-сигнатура теста, **без какого-либо cancel-параметра/handle**:
+## The problem: layer 2 cannot be implemented on the current binding
+
+§3.6 says: "per-call cancel must come from the caller's side (LxBox/Dart —
+a per-call `CancelToken` / `call.cancel()`)". But in the **gomobile binding of the AAR**
+(`v1.14.0-lx.1`, checked with `javap` on `libbox.aar`) `CommandClient` has exactly one
+test signature, **without any cancel parameter/handle**:
 
 ```
 public native URLTestOutboundResult urlTestOutbound(String tag, String link, int timeoutMs) throws Exception
 ```
 
-Других перегрузок нет; класса `CancelToken`/per-call-context в `io.nekohasekai.libbox`
-нет (есть только `ExchangeContext` — для другого). Единственный рычаг отмены,
-доступный caller'у — `client.disconnect()`, который рвёт **весь** CommandClient
-(и все его подписки-стримы).
+There are no other overloads; there is no `CancelToken`/per-call-context class in `io.nekohasekai.libbox`
+(only `ExchangeContext` — for something else). The only cancel lever
+available to the caller is `client.disconnect()`, which tears down the **whole** CommandClient
+(and all its subscription streams).
 
-То есть «per-call `call.cancel()`» из §3.6 **на стороне клиента вызвать нечем** —
-gomobile-обёртка не экспонирует отмену отдельного вызова. Слой 1 (per-call ctx)
-готов в ядре, но «дёрнуть» этот ctx со стороны Java/Kotlin/Dart нельзя.
+That is, the "per-call `call.cancel()`" of §3.6 **has nothing to be called with on the client side** —
+the gomobile wrapper does not expose cancelling a single call. Layer 1 (per-call ctx)
+is ready in the core, but this ctx cannot be "pulled" from the Java/Kotlin/Dart side.
 
-## Что это значит для нас прямо сейчас
+## What this means for us right now
 
-Наша текущая масс-отмена — **epoch-гейт**: при отмене бампаем счётчик, воркеры
-перестают применять результаты. Но `urlTestOutbound` — **синхронный блокирующий**
-gomobile-вызов; in-flight dial в ядре **продолжается до своего таймаута**
-(до ~10 «зомби»-тестов при concurrency=10). UI реагирует мгновенно, ядро — нет.
-Это ровно тот разрыв, что слой 1 призван закрыть, но мы не можем его задействовать.
+Our current mass cancel is an **epoch gate**: on cancel we bump a counter, workers
+stop applying results. But `urlTestOutbound` is a **synchronous blocking**
+gomobile call; the in-flight dial in the core **continues until its timeout**
+(up to ~10 "zombie" tests at concurrency=10). The UI reacts instantly, the core does not.
+This is exactly the gap that layer 1 is meant to close, but we cannot use it.
 
-## Запрос к ядру — экспонировать отмену в биндинге
+## Request to the core — expose cancellation in the binding
 
-Любой из вариантов разблокирует слой 2 (в порядке нашего предпочтения):
+Any of the options unblocks layer 2 (in our order of preference):
 
-1. **Cancellable per-call handle.** `urlTestOutbound` возвращает/принимает
-   объект с `cancel()` (или отдельный метод `cancelURLTest(callID)`), который
-   на Go-стороне отменяет per-call `ctx` именно этого вызова. Самый точный —
-   per-node cancel без сноса клиента.
+1. **A cancellable per-call handle.** `urlTestOutbound` returns/accepts
+   an object with `cancel()` (or a separate method `cancelURLTest(callID)`) that
+   on the Go side cancels the per-call `ctx` of exactly this call. The most precise —
+   per-node cancel without tearing down the client.
 
-2. **Отдельный «one-shot» CommandClient под ping.** Поддержать дешёвый
-   short-lived client (или гарантировать, что `disconnect()` на ОТДЕЛЬНОМ
-   ping-client рвёт только его вызовы, не общий `c.ctx`). Тогда клиент держит
-   pingClient ≠ statusClient/screenClient/profilerClient, и `disconnect()` его
-   = массовая отмена всех ping-dial без вреда другим стримам. Работает без
-   per-call гранулярности, но снимает «зомби». **Это наш fallback, если #1
-   дорог** — мы можем поднять отдельный ping-client сами, нужна лишь гарантия,
-   что его `disconnect()` доходит до per-call `ctx` тестов (а не виснет на
-   уже-ушедшем в Go dial).
+2. **A separate "one-shot" CommandClient for ping.** Support a cheap
+   short-lived client (or guarantee that `disconnect()` on a SEPARATE
+   ping client tears down only its calls, not the shared `c.ctx`). Then the client keeps
+   pingClient ≠ statusClient/screenClient/profilerClient, and `disconnect()` of it
+   = a mass cancel of all ping dials without harming other streams. It works without
+   per-call granularity, but removes the "zombies". **This is our fallback if #1
+   is expensive** — we can bring up a separate ping client ourselves, we only need a guarantee
+   that its `disconnect()` reaches the per-call `ctx` of the tests (and does not hang on a
+   dial that has already gone into Go).
 
-3. **`CancelToken`-параметр** у `urlTestOutbound` (gomobile-совместимый тип),
-   который Go оборачивает в дочерний `ctx`. Симметрично Clash `r.Context()`.
+3. **A `CancelToken` parameter** of `urlTestOutbound` (a gomobile-compatible type)
+   that Go wraps into a child `ctx`. Symmetric to Clash `r.Context()`.
 
-Вопрос к ядру: **рвёт ли `CommandClient.disconnect()` уже-ушедшие в dial
-per-call тесты** (через отмену их `ctx`), или dial доживает до timeout
-независимо от disconnect? От этого зависит, годится ли вариант #2 без правок
-ядра. Если `disconnect()` корректно отменяет per-call ctx — мы реализуем #2
-сами (отдельный ping-client), и доработка биндинга не нужна.
+A question to the core: **does `CommandClient.disconnect()` break the per-call tests
+that have already gone into dial** (by cancelling their `ctx`), or does the dial live on until timeout
+regardless of disconnect? Whether option #2 is suitable without core changes depends on this. If `disconnect()` correctly cancels the per-call ctx — we implement #2
+ourselves (a separate ping client), and no binding change is needed.
 
-## Сводка
+## Summary
 
-- Слой 1 (ctx-bind) ✅ — спасибо.
-- Слой 2 (client-side cancel) ⛔ — заблокирован: gomobile-биндинг не даёт
-  caller'у отменить вызов кроме `disconnect()` всего клиента.
-- Нужно от ядра: либо per-call cancel-handle (#1/#3), либо подтверждение, что
-  `disconnect()` отдельного ping-client отменяет per-call ctx тестов (#2 — тогда
-  делаем сами).
+- Layer 1 (ctx-bind) ✅ — thanks.
+- Layer 2 (client-side cancel) ⛔ — blocked: the gomobile binding does not let
+  the caller cancel a call other than by `disconnect()` of the whole client.
+- Needed from the core: either a per-call cancel handle (#1/#3), or a confirmation that
+  `disconnect()` of a separate ping client cancels the per-call ctx of the tests (#2 — then
+  we do it ourselves).
 
-Референс клиента: `app/lib/controllers/home_controller/ping_orchestration.dart`
-(`runMassUrltest`, epoch-гейт), `BoxCommandClient.kt:265` (`urlTestOutbound`
-синхронный), `cc_channel.dart:177` (`ccUrlTestOutbound` через MethodChannel).
+Client reference: `app/lib/controllers/home_controller/ping_orchestration.dart`
+(`runMassUrltest`, the epoch gate), `BoxCommandClient.kt:265` (`urlTestOutbound`
+is synchronous), `cc_channel.dart:177` (`ccUrlTestOutbound` through MethodChannel).
 
 ---
 
-# Ответ ядра — вариант #2 работает БЕЗ правок биндинга
+# The core's answer — option #2 works WITHOUT binding changes
 
-**От:** команда ядра sing-box-lx
-**К:** LxBox
-**Дата проверки:** против `experimental/libbox/command_client.go` + `common/urltest/urltest.go` (HEAD ветки lx-1.14)
-**Итог:** ваш блокер снимается вариантом #2 — отдельный ping-`CommandClient` + его `Disconnect()`. Правка биндинга (#1/#3) НЕ нужна для устранения «зомби». Разбор ниже.
+**From:** the sing-box-lx core team
+**To:** LxBox
+**Date checked:** against `experimental/libbox/command_client.go` + `common/urltest/urltest.go` (HEAD of the branch lx-1.14)
+**Result:** your blocker is removed by option #2 — a separate ping `CommandClient` + its `Disconnect()`. A binding change (#1/#3) is NOT needed to eliminate the "zombies". The analysis is below.
 
-## Прямой ответ на главный вопрос
+## A direct answer to the main question
 
-> «Рвёт ли `CommandClient.disconnect()` уже-ушедшие в dial per-call тесты?»
+> "Does `CommandClient.disconnect()` break the per-call tests that have already gone into dial?"
 
-**Да.** Цепочка проверена по коду:
+**Yes.** The chain is checked in the code:
 
-1. `Disconnect()` ([command_client.go:295](../../../experimental/libbox/command_client.go)) делает ДВЕ вещи: `c.cancel()` (отменяет общий `c.ctx`) **и** `c.grpcConn.Close()`.
-2. После слоя 1 серверный хэндлер привязал тест к gRPC **per-call** `ctx` (`testCtx := ctx`, [started_service_command_lx.go](../../../daemon/started_service_command_lx.go)). Обрыв клиентского вызова/транспорта → gRPC-Go рантайм отменяет серверный stream-ctx этого вызова (стандартный `grpc.NewServer`, никакой обёртки, отвязывающей ctx, нет — [daemon/server.go:16](../../../daemon/server.go), [command_server.go:164](../../../experimental/libbox/command_server.go)).
-3. Этот ctx течёт в `urltest.URLTest(testCtx, …)` → в **оба** ctx-aware этапа: `detour.DialContext(ctx, …)` (TCP/proxy connect+handshake) и `client.Do(req.WithContext(ctx))` (HTTP HEAD) — [urltest.go:99,127](../../../common/urltest/urltest.go). Отмена ctx обрывает уже-ушедший dial, не дожидаясь `C.TCPTimeout`.
+1. `Disconnect()` ([command_client.go:295](../../../experimental/libbox/command_client.go)) does TWO things: `c.cancel()` (cancels the shared `c.ctx`) **and** `c.grpcConn.Close()`.
+2. After layer 1 the server handler bound the test to the gRPC **per-call** `ctx` (`testCtx := ctx`, [started_service_command_lx.go](../../../daemon/started_service_command_lx.go)). A break of the client call/transport → the gRPC-Go runtime cancels the server stream ctx of that call (a standard `grpc.NewServer`, there is no wrapper that detaches the ctx — [daemon/server.go:16](../../../daemon/server.go), [command_server.go:164](../../../experimental/libbox/command_server.go)).
+3. This ctx flows into `urltest.URLTest(testCtx, …)` → into **both** ctx-aware stages: `detour.DialContext(ctx, …)` (TCP/proxy connect+handshake) and `client.Do(req.WithContext(ctx))` (HTTP HEAD) — [urltest.go:99,127](../../../common/urltest/urltest.go). Cancelling the ctx breaks a dial that has already gone out, without waiting for `C.TCPTimeout`.
 
-Итог: dial **НЕ** доживает до timeout независимо от disconnect — он падает по отмене ctx. «Зомби» закрываются.
+Result: the dial does **NOT** live on until timeout regardless of disconnect — it fails on ctx cancellation. The "zombies" are closed.
 
-## Но: рвите ОТДЕЛЬНЫЙ ping-client, не общий
+## But: tear down a SEPARATE ping client, not the shared one
 
-Нюанс, который надо учесть. `Disconnect()` через `c.cancel()` отменяет **общий** `c.ctx` ([command_client.go:32-33](../../../experimental/libbox/command_client.go)) — один на ВСЕ вызовы этого инстанса. Если дёрнуть `Disconnect()` на вашем основном client'е, оборвутся и Connections/Groups/Status-стримы. Поэтому:
+A nuance to take into account. `Disconnect()` through `c.cancel()` cancels the **shared** `c.ctx` ([command_client.go:32-33](../../../experimental/libbox/command_client.go)) — one for ALL calls of this instance. If you pull `Disconnect()` on your main client, the Connections/Groups/Status streams break too. Therefore:
 
-**Держите ОТДЕЛЬНЫЙ `CommandClient`-инстанс под масс-пинг.** Каждый `NewCommandClient` ([command_client.go](../../../experimental/libbox/command_client.go)) поднимает СВОЙ `c.ctx`/`c.cancel` и СВОЙ `grpcConn` (`Connect()`/`ConnectWithFD` — [:239](../../../experimental/libbox/command_client.go), [:266](../../../experimental/libbox/command_client.go)). Значит:
+**Keep a SEPARATE `CommandClient` instance for mass ping.** Each `NewCommandClient` ([command_client.go](../../../experimental/libbox/command_client.go)) brings up its OWN `c.ctx`/`c.cancel` and its OWN `grpcConn` (`Connect()`/`ConnectWithFD` — [:239](../../../experimental/libbox/command_client.go), [:266](../../../experimental/libbox/command_client.go)). So:
 
 - `pingClient ≠ statusClient/screenClient/profilerClient`;
-- `pingClient.disconnect()` отменяет только per-call ctx ping-тестов, рвёт только ping-conn;
-- остальные стримы целы.
+- `pingClient.disconnect()` cancels only the per-call ctx of the ping tests, tears down only the ping conn;
+- the other streams stay intact.
 
-Это **ровно ваш fallback #2**, и он реализуем на текущем `v1.14.0-lx.1`-биндинге как есть: `urlTestOutbound` уже экспонирован, `disconnect()` уже экспонирован. Новой нативной поверхности не требуется.
+This is **exactly your fallback #2**, and it is implementable on the current `v1.14.0-lx.1` binding as is: `urlTestOutbound` is already exposed, `disconnect()` is already exposed. No new native surface is required.
 
-## Почему epoch-гейт сам по себе не закрывал зомби (и почему теперь закроет)
+## Why the epoch gate alone did not close the zombies (and why it now will)
 
-Ваш epoch-гейт гасит **применение** результатов на стороне UI, но `urlTestOutbound` — синхронный блокирующий gomobile-вызов, и до слоя 1 серверный тест был привязан к `boxService.ctx` (жил, пока жив сервис) — отменить его было нечем, кроме сноса всего client'а. Теперь, при отдельном ping-client: epoch-бамп (мгновенный UI) **+** `pingClient.disconnect()` (рвёт серверные dial'ы) = и UI, и ядро реагируют. Воркер-пул после disconnect просто получит ошибки на оставшихся вызовах — их и так гасит epoch-гейт.
+Your epoch gate suppresses the **application** of results on the UI side, but `urlTestOutbound` is a synchronous blocking gomobile call, and before layer 1 the server test was bound to `boxService.ctx` (it lived while the service lived) — there was nothing to cancel it with except tearing down the whole client. Now, with a separate ping client: the epoch bump (an instant UI) **+** `pingClient.disconnect()` (breaks the server dials) = both the UI and the core react. After the disconnect the worker pool simply gets errors on the remaining calls — and the epoch gate suppresses those anyway.
 
-Практически: при «отмене» зовите `pingClient.disconnect()` и поднимайте свежий `pingClient` под следующий прогон (либо реконнект того же). Стоимость — один short-lived conn на прогон масс-пинга, дёшево.
+In practice: on "cancel" call `pingClient.disconnect()` and bring up a fresh `pingClient` for the next run (or reconnect the same one). The cost is one short-lived conn per mass-ping run, cheap.
 
-## Про варианты #1 / #3 (per-call handle / CancelToken)
+## About options #1 / #3 (a per-call handle / CancelToken)
 
-Не отвергаем, но считаем **избыточными** для вашей задачи:
+We do not reject them, but consider them **excessive** for your task:
 
-- #1/#3 дают гранулярность «отменить ОДИН узел из батча, оставив остальные». Для масс-отмены («отменить весь прогон») это не нужно — disconnect ping-client'а гасит весь батч разом.
-- Цена #1/#3 — новый stateful слой в gomobile-поверхности (handle-реестр / `CancelToken`-тип, биндинг, версионирование AAR). Это та самая «новая подсистема», которую SPEC 015 §3.6 просит не плодить.
-- Если позже появится UX «перепинговать только этот узел с отменой» — вернёмся к #1. Пока YAGNI.
+- #1/#3 give the granularity "cancel ONE node of the batch, leaving the rest". For a mass cancel ("cancel the whole run") this is not needed — a disconnect of the ping client kills the whole batch at once.
+- The price of #1/#3 is a new stateful layer in the gomobile surface (a handle registry / a `CancelToken` type, the binding, AAR versioning). This is the very "new subsystem" that SPEC 015 §3.6 asks not to breed.
+- If a UX "re-ping only this node with cancel" appears later — we will come back to #1. For now YAGNI.
 
-## Что нужно от вас для подтверждения
+## What we need from you for confirmation
 
-Проверьте на устройстве сценарий: запустить масс-пинг (concurrency=10) на медленных/недоступных узлах → нажать «отмена» → убедиться, что (а) серверные dial'ы рвутся в пределах ~момента, не висят до `C.TCPTimeout`; (б) Connections/Groups-стримы основного client'а не мигают/не пересоздаются. Если (а) не подтвердится — пришлите лог, копнём транспортный слой конкретного outbound (теоретически отдельный outbound мог бы игнорировать ctx в своём dial — но `urltest.URLTest` зовёт его правильно).
+Check the scenario on a device: start a mass ping (concurrency=10) on slow/unreachable nodes → press "cancel" → make sure that (a) the server dials break within about a moment, and do not hang until `C.TCPTimeout`; (b) the Connections/Groups streams of the main client do not blink/are not recreated. If (a) is not confirmed — send the log, we will dig into the transport layer of the specific outbound (in theory a separate outbound could ignore the ctx in its dial — but `urltest.URLTest` calls it correctly).
 
-## Сводка ответа
+## Summary of the answer
 
-- Вопрос #2 (disconnect рвёт per-call ctx тестов) — **ДА**, проверено по коду. Реализуйте #2 сами.
-- Условие: **отдельный** ping-`CommandClient`-инстанс (свой `c.ctx`/`c.cancel`/conn — уже так устроено), чтобы disconnect не задел другие стримы.
-- Правки биндинга (#1/#3) — не требуются; держим #1 в запасе под будущий per-node UX.
-- Слой 2 разблокирован на текущем биндинге. ✅
+- Question #2 (does disconnect break the per-call ctx of the tests) — **YES**, checked in the code. Implement #2 yourselves.
+- The condition: a **separate** ping `CommandClient` instance (its own `c.ctx`/`c.cancel`/conn — it is already built this way), so that disconnect does not affect the other streams.
+- Binding changes (#1/#3) — not required; we keep #1 in reserve for a future per-node UX.
+- Layer 2 is unblocked on the current binding. ✅

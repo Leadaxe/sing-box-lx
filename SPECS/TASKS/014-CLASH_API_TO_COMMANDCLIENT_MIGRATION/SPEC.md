@@ -1,121 +1,123 @@
 # SPEC: 014 — CLASH_API_TO_COMMANDCLIENT_MIGRATION
 
-**Фича:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
-|------|----------|
-| Тип | F (feature) — смена канала управления ядром (client-side) |
-| Статус | C (complete) — `with_clash_api` drop из AAR в `v1.14.0-lx.1-rc.1`; box.go-фикс в `rc.3`; десктоп-регрессия исправлена в `rc.17` (§3.4) |
+**Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
 
-**Переезд управления ядром с Clash API на нативный libbox CommandClient — на Android.** LxBox перестаёт использовать Clash REST API и переходит на нативный gRPC-канал `StartedService` (поверх unix-сокета). Из **AAR-сборки** убирается `with_clash_api` — отпадает HTTP-сервер Clash и связанный attack surface. **Десктоп/CLI сохраняют `with_clash_api`** (внешние дашборды ходят по Clash REST API; нативного CommandClient-канала у CLI нет) — см. §3.4.
+| Field | Value |
+|-------|-------|
+| Type | F (feature) — a change of the core control channel (client-side) |
+| Status | C (complete) — `with_clash_api` dropped from the AAR in `v1.14.0-lx.1-rc.1`; the box.go fix in `rc.3`; the desktop regression fixed in `rc.17` (§3.4) |
 
-Этот SPEC фиксирует **сам переезд и его последствия**. Доработки command-протокола, понадобившиеся, чтобы CommandClient заменил Clash API по функциональности (per-node delay, таблица правил, pull-снапшоты групп, фикс потери групп), вынесены в отдельный **[SPEC 015 — COMMAND_PROTOCOL_RPC_EXTENSIONS](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md)**.
+**Moving core control from the Clash API to the native libbox CommandClient — on Android.** LxBox stops using the Clash REST API and moves to the native gRPC channel `StartedService` (over a unix socket). `with_clash_api` is removed from the **AAR build** — the Clash HTTP server and the related attack surface go away. **Desktop/CLI keep `with_clash_api`** (external dashboards use the Clash REST API; the CLI has no native CommandClient channel) — see §3.4.
 
-Scope: **client/command-сторона only** (§3.1 client-only).
+This SPEC records **the move itself and its consequences**. The command-protocol changes needed for CommandClient to replace the Clash API in functionality (per-node delay, the rules table, pull snapshots of groups, a fix for lost groups) are moved to a separate **[SPEC 015 — COMMAND_PROTOCOL_RPC_EXTENSIONS](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md)**.
 
----
-
-## 1. Проблема / контекст
-
-Графические клиенты sing-box исторически управляли ядром через два канала: Clash REST API (`experimental.clash_api`, под build-tag `with_clash_api`) и нативный libbox **CommandClient**. Clash API — это слой совместимости со сторонними дашбордами; для **своего** клиента на устройстве разработчики предполагают именно CommandClient (gRPC поверх локального unix-сокета).
-
-LxBox переходит на CommandClient как единственный канал управления, потому что:
-- это нативный, более богатый интерфейс (closed-connections история, per-event дельты соединений, ProcessInfo раздельными полями, NQ/STUN/Tailscale-инструменты) — то, что Clash REST не покрывает;
-- Clash API — это лишний HTTP-сервер в процессе и открытый локальный порт (attack surface), не нужный, когда клиент ходит по нативному каналу;
-- убрав `with_clash_api`, мы уменьшаем дифф и размер AAR.
+Scope: **client/command side only** (§3.1 client-only).
 
 ---
 
-## 2. Цель
+## 1. Problem / context
 
-LxBox (Android) управляет ядром **только** через CommandClient; `with_clash_api` не входит в **AAR-сборку**. Конфиг, ссылающийся на `experimental.clash_api`, fail-fast с понятной ошибкой (а не молчаливо деградирует). Функциональный паритет с Clash API по нужным UI возможностям достигается доработками CommandClient — см. [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md).
+Graphical sing-box clients historically controlled the core through two channels: the Clash REST API (`experimental.clash_api`, under the build tag `with_clash_api`) and the native libbox **CommandClient**. The Clash API is a compatibility layer for third-party dashboards; for a device's **own** client the developers intend precisely CommandClient (gRPC over a local unix socket).
 
-> **Важно (исправлено):** дроп `with_clash_api` относится **только к Android AAR**. Десктоп/CLI-бинари (mac/windows/linux) управляются внешними дашбордами (yacd/MetaCubeXD) **именно через Clash REST API** — нативного CommandClient-канала вне gomobile/libbox у них нет. Поэтому `with_clash_api` **остаётся** в десктоп `LX_TAGS`. Изначально (rc.1) тег был ошибочно убран и из десктоп-набора тоже — см. §3.4.
+LxBox moves to CommandClient as the only control channel, because:
+- it is a native, richer interface (closed-connections history, per-event connection deltas, ProcessInfo in separate fields, NQ/STUN/Tailscale tools) — what Clash REST does not cover;
+- the Clash API is an extra HTTP server in the process and an open local port (attack surface), not needed when the client uses the native channel;
+- by removing `with_clash_api` we reduce the diff and the AAR size.
 
 ---
 
-## 3. Требования
+## 2. Goal
 
-### 3.1 Дроп `with_clash_api` — **только Android AAR**
-- Убрать `with_clash_api` из `sharedTags` ([cmd/internal/build_libbox/main.go](../../../cmd/internal/build_libbox/main.go), `// lx:`-блок). **Десктоп `LX_TAGS` (`Makefile.lx`) тег сохраняет** — см. §3.4.
-- Без тега (в AAR) подключается `include/clashapi_stub.go` — конфиг с `experimental.clash_api` получает `clash api is not included in this build, rebuild with -tags with_clash_api` (fail-fast, **не** молчаливый отказ).
-- lx-конфиги на Android `clash_api` не используют — управление идёт через CommandClient.
-- Сделано в `v1.14.0-lx.1-rc.1` (commit `57b5b5e5`) — но изначально ошибочно срезано и с десктопа, исправлено в §3.4.
+LxBox (Android) controls the core **only** through CommandClient; `with_clash_api` is not part of the **AAR build**. A config that refers to `experimental.clash_api` fails fast with a clear error (rather than silently degrading). Functional parity with the Clash API for the needed UI capabilities is reached by extending CommandClient — see [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md).
 
-### 3.2 Доработки CommandClient → SPEC 015
-Нативный CommandClient беднее Clash API по ряду возможностей, нужных UI (per-node delay-тест, таблица правил, pull-снапшоты групп/узлов, баг потери одно-узловых групп). Все эти доработки — **в [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md)** (класс §3.6, build-tag `with_lx_command`). `URLTestOutbound` и `GetRules` уже зашиплены (rc.2); `GetGroups`/`GetOutbounds` + фикс `len<2` — target rc.4. Здесь они только упоминаются как часть полного перехода; тех-спека — в 015.
+> **Important (corrected):** dropping `with_clash_api` applies **only to the Android AAR**. Desktop/CLI binaries (mac/windows/linux) are controlled by external dashboards (yacd/MetaCubeXD) **precisely through the Clash REST API** — they have no native CommandClient channel outside gomobile/libbox. Therefore `with_clash_api` **stays** in the desktop `LX_TAGS`. Originally (rc.1) the tag was mistakenly removed from the desktop set too — see §3.4.
 
-### 3.3 Follow-on фикс — Android start fatal от `with_clash_api`-дропа (rc.3)
-Удаление `with_clash_api` (§3.1) сделало **любой старт на Android фатальным**:
-`create clash-server: clash api is not included in this build` — **даже без**
-`clash_api` в конфиге. Корень в апстрим-`box.go`: `PlatformLogWriter != nil`
-(всегда на Android/libbox) форсил `needClashAPI = true` (Clash-сервер исторически
-был единственным наблюдателем логов/трафика), а `needClashAPI` ведёт к
-`NewClashServer()`. Десктоп не затронут (`PlatformLogWriter == nil`).
+---
 
-**Фикс (`box.go`, `// lx:` шов, commit `029acd11`, пререлиз `v1.14.0-lx.1-rc.3`):**
-расщепить заботы — `PlatformLogWriter` взводит новый `needObservable`
-(`= needClashAPI || needAPIService || PlatformLogWriter != nil`) для Observable
-log factory + traffic/connection-tracker; **только** явный `experimental.clash_api`
-по-прежнему взводит `needClashAPI` → `NewClashServer`. daemon уже nil-safe к
-отсутствию `clashServer` → Clash-mode деградирует мягко. Проверено: стартует без
-`clash_api`; всё ещё fail-fast с ним. **Device-verified** на реальном устройстве
-(Android-старт работает на настоящем rc.3).
+## 3. Requirements
 
-**WATCH — апстрим issue [SagerNet/sing-box#4240](https://github.com/SagerNet/sing-box/issues/4240)**
-(подан как чистый upstream-репро, форк НЕ упомянут). Когда апстрим починит —
-**снять наш `// lx:` шов в `box.go`** на следующем ребейзе.
+### 3.1 Dropping `with_clash_api` — **Android AAR only**
+- Remove `with_clash_api` from `sharedTags` ([cmd/internal/build_libbox/main.go](../../../cmd/internal/build_libbox/main.go), the `// lx:` block). **The desktop `LX_TAGS` (`Makefile.lx`) keeps the tag** — see §3.4.
+- Without the tag (in the AAR) `include/clashapi_stub.go` is linked in — a config with `experimental.clash_api` gets `clash api is not included in this build, rebuild with -tags with_clash_api` (fail-fast, **not** a silent refusal).
+- lx configs on Android do not use `clash_api` — control goes through CommandClient.
+- Done in `v1.14.0-lx.1-rc.1` (commit `57b5b5e5`) — but originally it was mistakenly cut from desktop too, fixed in §3.4.
 
-> ⚠️ **#4240 УДАЛЁН** (по состоянию на 2026-06-26 GitHub API отдаёт `HTTP 410
-> "This issue was deleted"`). Удаление ≠ fix и ≠ closed/not-planned — это НЕ
-> сигнал «можно снимать шов». Issue-ссылка как критерий снятия больше
-> непроверяема. **Новый критерий снятия шва:** сверять не статус issue, а сам
-> upstream-код — починили ли `PlatformLogWriter`-путь, который форсил
-> Clash-сервер (Android-старт без `with_clash_api`). До подтверждения в коде —
-> живём на своём `// lx:` фиксе. (Аккаунт НЕ забанен: #3858/#3806 closed как
-> `completed`, #4093 + PR #4094 живут; удаление #4240 — отдельная история, не
-> бан.)
+### 3.2 CommandClient changes → SPEC 015
+The native CommandClient is poorer than the Clash API in a number of capabilities the UI needs (a per-node delay test, the rules table, pull snapshots of groups/nodes, the bug of losing single-node groups). All these changes are **in [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md)** (class §3.6, build tag `with_lx_command`). `URLTestOutbound` and `GetRules` are already shipped (rc.2); `GetGroups`/`GetOutbounds` + the `len<2` fix — target rc.4. Here they are only mentioned as part of the full move; the technical spec is in 015.
 
-### 3.4 Фикс — `with_clash_api` ошибочно срезан и с десктопа (rc.17)
+### 3.3 Follow-on fix — Android start fatal from the `with_clash_api` drop (rc.3)
+Removing `with_clash_api` (§3.1) made **any start on Android fatal**:
+`create clash-server: clash api is not included in this build` — **even without**
+`clash_api` in the config. The root is in the upstream `box.go`: `PlatformLogWriter != nil`
+(always on Android/libbox) forced `needClashAPI = true` (the Clash server was historically
+the only observer of logs/traffic), and `needClashAPI` leads
+to `NewClashServer()`. Desktop is not affected (`PlatformLogWriter == nil`).
 
-§3.1 в rc.1 убрал `with_clash_api` из **обоих** наборов тегов: и из `sharedTags`
-AAR, и из десктоп `LX_TAGS` (`Makefile.lx`). Для AAR это верно (LxBox ходит по
-CommandClient). **Для десктопа — ошибка:** mac/windows/linux-бинарь запускается как
-CLI и управляется внешними дашбордами (yacd, MetaCubeXD, clash-dashboard)
-**исключительно через Clash REST API** — нативного CommandClient-канала вне
-gomobile/libbox у CLI нет. Без `with_clash_api` десктоп-юзер остался **без способа
-управлять ядром**: конфиг с `experimental.clash_api` падает fail-fast.
+**The fix (`box.go`, the `// lx:` seam, commit `029acd11`, prerelease `v1.14.0-lx.1-rc.3`):**
+split the concerns — `PlatformLogWriter` raises a new `needObservable`
+(`= needClashAPI || needAPIService || PlatformLogWriter != nil`) for the Observable
+log factory + traffic/connection tracker; **only** an explicit `experimental.clash_api`
+still raises `needClashAPI` → `NewClashServer`. The daemon is already nil-safe to
+the absence of `clashServer` → Clash mode degrades softly. Checked: it starts without
+`clash_api`; it still fails fast with it. **Device-verified** on a real device
+(the Android start works on a real rc.3).
 
-Все релизные desktop/linux-musl сборки берут теги из
+**WATCH — upstream issue [SagerNet/sing-box#4240](https://github.com/SagerNet/sing-box/issues/4240)**
+(filed as a clean upstream repro, the fork NOT mentioned). When upstream fixes it —
+**remove our `// lx:` seam in `box.go`** on the next rebase.
+
+> ⚠️ **#4240 was DELETED** (as of 2026-06-26 the GitHub API returns `HTTP 410
+> "This issue was deleted"`). Deletion ≠ fix and ≠ closed/not-planned — it is NOT
+> a signal "the seam can be removed". The issue link as a removal criterion is no longer
+> verifiable. **The new criterion for removing the seam:** check not the status of the issue, but the upstream
+> code itself — whether the `PlatformLogWriter` path that forced the
+> Clash server was fixed (the Android start without `with_clash_api`). Until confirmed in the code —
+> we live on our own `// lx:` fix. (The account is NOT banned: #3858/#3806 closed as
+> `completed`, #4093 + PR #4094 are alive; the deletion of #4240 is a separate story, not
+> a ban.)
+
+### 3.4 Fix — `with_clash_api` was mistakenly cut from desktop too (rc.17)
+
+§3.1 in rc.1 removed `with_clash_api` from **both** tag sets: from the AAR `sharedTags`
+and from the desktop `LX_TAGS` (`Makefile.lx`). For the AAR this is correct (LxBox uses
+CommandClient). **For desktop it is a mistake:** a mac/windows/linux binary runs as
+a CLI and is controlled by external dashboards (yacd, MetaCubeXD, clash-dashboard)
+**exclusively through the Clash REST API** — the CLI has no native CommandClient channel outside
+gomobile/libbox. Without `with_clash_api` the desktop user was left **with no way to
+control the core**: a config with `experimental.clash_api` fails fast.
+
+All release desktop/linux-musl builds take their tags from
 `make -f Makefile.lx -s lx-print-tags` ([lx-release.yml](../../../.github/workflows/lx-release.yml)),
-поэтому баг ушёл во все desktop-артефакты rc.1…rc.16 молча (CI-проверка
-`lx-ci.yml BASE_TAGS` clash_api держала, так что компиляция была зелёной — баг
-не виден в CI, только в релизном артефакте).
+so the bug went silently into all desktop artifacts rc.1…rc.16 (the CI check
+`lx-ci.yml BASE_TAGS` held clash_api, so compilation was green — the bug
+is not visible in CI, only in the release artifact).
 
-**Фикс:** вернуть `with_clash_api` в десктоп `LX_TAGS` (`Makefile.lx`). AAR-набор
-(`build_libbox`) **не трогаем** — там дроп остаётся в силе. Так два набора тегов
-расходятся **по дизайну**: desktop = с Clash API, AAR = без. Десктоп-сборки снова
-управляются через Clash REST API из коробки.
-
----
-
-## 4. Критерии приёмки
-
-1. (✅ rc.1) Сборка без `with_clash_api`: компилируется; конфиг с `experimental.clash_api` → fail-fast с понятной ошибкой; lx-конфиги стартуют.
-2. (✅ rc.3) Android стартует на сборке без `with_clash_api` (`PlatformLogWriter` не форсит Clash-сервер); десктоп не затронут; device-verified.
-3. Функциональный паритет с Clash по нужным UI возможностям — критерии в [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md).
-4. Тронутые файлы переезда: `cmd/internal/build_libbox/main.go` (`// lx:`, дроп тега), `Makefile.lx` (LX_TAGS), `box.go` (`// lx:` шов §3.3).
+**The fix:** return `with_clash_api` to the desktop `LX_TAGS` (`Makefile.lx`). The AAR set
+(`build_libbox`) **we do not touch** — the drop stays in force there. So the two tag sets
+diverge **by design**: desktop = with the Clash API, AAR = without. Desktop builds are again
+controlled through the Clash REST API out of the box.
 
 ---
 
-## 5. Вне скоупа
-- Тех-спека RPC-доработок CommandClient — в [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md).
-- Возврат `with_clash_api` ради delay-тестов (гибрид) — отклонён: паритет достигается нативно (SPEC 015).
+## 4. Acceptance criteria
+
+1. (✅ rc.1) A build without `with_clash_api`: compiles; a config with `experimental.clash_api` → fail-fast with a clear error; lx configs start.
+2. (✅ rc.3) Android starts on a build without `with_clash_api` (`PlatformLogWriter` does not force the Clash server); desktop is not affected; device-verified.
+3. Functional parity with Clash for the needed UI capabilities — the criteria are in [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md).
+4. Files touched by the move: `cmd/internal/build_libbox/main.go` (`// lx:`, the tag drop), `Makefile.lx` (LX_TAGS), `box.go` (the `// lx:` seam §3.3).
 
 ---
 
-## 6. Ссылки
-- [SPEC 015 — COMMAND_PROTOCOL_RPC_EXTENSIONS](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) — доработки CommandClient до уровня Clash-паритета.
-- CONSTITUTION §3.5 (дистрибуция, `with_lx_command` в AAR), §3.6 (класс command-расширений).
-- `include/clashapi_stub.go` (fail-fast при отсутствии тега); `box.go` (needClashAPI/needObservable).
-- Память: `lx-commandclient-extensions-spec014`.
+## 5. Out of scope
+- The technical spec of the CommandClient RPC changes — in [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md).
+- Returning `with_clash_api` for the sake of delay tests (a hybrid) — rejected: parity is reached natively (SPEC 015).
+
+---
+
+## 6. References
+- [SPEC 015 — COMMAND_PROTOCOL_RPC_EXTENSIONS](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) — the CommandClient changes up to Clash parity.
+- CONSTITUTION §3.5 (distribution, `with_lx_command` in the AAR), §3.6 (the class of command extensions).
+- `include/clashapi_stub.go` (fail-fast when the tag is absent); `box.go` (needClashAPI/needObservable).
+- Memory: `lx-commandclient-extensions-spec014`.

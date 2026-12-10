@@ -1,65 +1,67 @@
 # SPEC: 149 — TAILSCALE_LOGIN_TOGGLE
 
-**Фича:** [006-OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [006-OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — вход Tailscale-узла с новым ключом и его выключение/включение без перезапуска ядра; выключатель Taildrop узла и отправитель входящего файла |
-| Статус | D (done, device-verified) — пререлиз `v1.14.4-lx.30-rc.1` 2026-11-02; LxBox на arm64 AVD (Android 14) против login.tailscale.com: Logout → `TailscaleLogin` → Running ≈2 с без reload; узел с отвергнутым ключом → `TailscaleLogin` с действующим → Running ≈2 с; выключение → `disabled`/Stopped, включение → `up`/Running. §4 (Taildrop, 2026-11-02) — I (implemented), юниты; на устройстве не проверен |
-| Ветка | `lx` |
-| Build-tag | ядро — без тега (методы без вызова ведут себя как апстрим); RPC — `with_lx_command` |
-| Связано | [106](../106-WG_ENDPOINT_TOGGLE/SPEC.md) (переключатель WG/AWG, тот же RPC), [115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.md) (статус Tailscale-узла) |
+| Type | F (feature) — logging a Tailscale node in with a new key and turning it off/on without restarting the core; the node's Taildrop switch and the sender of an incoming file |
+| Status | D (done, device-verified) — prerelease `v1.14.4-lx.30-rc.1` 2026-11-02; LxBox on an arm64 AVD (Android 14) against login.tailscale.com: Logout → `TailscaleLogin` → Running ≈2 s without reload; a node with a rejected key → `TailscaleLogin` with a valid one → Running ≈2 s; turning off → `disabled`/Stopped, turning on → `up`/Running. §4 (Taildrop, 2026-11-02) — I (implemented), units; not checked on a device |
+| Branch | `lx` |
+| Build tag | the core — no tag (methods without a call behave as upstream); the RPC — `with_lx_command` |
+| Related | [106](../106-WG_ENDPOINT_TOGGLE/SPEC.md) (the WG/AWG switch, the same RPC), [115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.md) (Tailscale node status) |
 
-## 1. Назначение
+## 1. Purpose
 
-Запрос LxBox 2026-11-02, решение владельца 2026-11-02. Узел на телефоне владельца выпал из tailnet: control отверг ключ («invalid key: API key does not exist»), узел висит в `NeedsLogin`. Сменить ключ сейчас можно только записью `auth_key` в конфиг и перезапуском сервиса, а это рвёт весь трафик. Нужны две ручки:
+A request from LxBox 2026-11-02, the owner's decision 2026-11-02. The node on the owner's phone dropped out of the tailnet: control rejected the key ("invalid key: API key does not exist"), the node hangs in `NeedsLogin`. Today the key can be changed only by writing `auth_key` into the config and restarting the service, and that cuts all traffic. Two knobs are needed:
 
-1. **Вход** с переданным auth key, без перезапуска box. Пустой ключ = интерактивный вход (AuthURL в статусе).
-2. **Выключение/включение** узла, как у WG/AWG в SPEC 106: узел уходит из tailnet с сохранением личности, дайлы через него отвергаются, остальной box работает. Выключение и включение подряд = «перезапустить один залипший узел».
+1. **Login** with a passed auth key, without restarting the box. An empty key = interactive login (AuthURL in the status).
+2. **Turning off/on** the node, like WG/AWG in SPEC 106: the node leaves the tailnet keeping its identity, dials through it are rejected, the rest of the box works. Turning off and on in a row = "restart one stuck node".
 
-Второй запрос LxBox, решение владельца 2026-11-02 — §4:
+A second LxBox request, the owner's decision 2026-11-02 — §4:
 
-3. **Выключатель Taildrop** узла. Сейчас узел принимает файлы от своих устройств всегда, если file sharing включён в админке; клиент не может отказаться от файла, только удалить его после приёма.
-4. **Отправитель входящего файла.** Разрешения на служебные файлы у LxBox и лаунчера привязаны к устройству-отправителю, а имя пира можно сменить; нужен stable node ID.
+3. **A Taildrop switch** of the node. Now the node always accepts files from its own devices if file sharing is on in the admin console; the client cannot refuse a file, only delete it after it is received.
+4. **The sender of an incoming file.** The permissions for service files in LxBox and the launcher are bound to the sender device, while a peer name can be changed; a stable node ID is needed.
 
-## 2. Выключение и включение
+## 2. Turning off and on
 
-Переиспользует `adapter.EndpointToggle` и RPC `SetEndpointEnabled` из SPEC 106; новых вызовов нет.
+Reuses `adapter.EndpointToggle` and the `SetEndpointEnabled` RPC from SPEC 106; there are no new calls.
 
-| Состояние до | `SetEnabled(false)` | `SetEnabled(true)` |
+| State before | `SetEnabled(false)` | `SetEnabled(true)` |
 |---|---|---|
-| запущен, включён | флаг `disabled`, затем `EditPrefs(WantRunning=false)` | no-op |
-| запущен, выключен | no-op | `EditPrefs(WantRunning=true)`, затем флаг снят |
-| не запущен / закрывается | `os.ErrClosed` | `os.ErrClosed` |
+| running, on | the `disabled` flag, then `EditPrefs(WantRunning=false)` | no-op |
+| running, off | no-op | `EditPrefs(WantRunning=true)`, then the flag is cleared |
+| not running / closing | `os.ErrClosed` | `os.ErrClosed` |
 
-- `WantRunning=false` переводит бэкенд в `Stopped`: соединение с control и пиры magicsock закрыты, в админке узел offline. Ключи и state в `state_directory` не трогаются. Включение — обычное переподключение без повторной авторизации, пока ключ узла не истёк.
-- Флаг ставится **до** `EditPrefs` при выключении и снимается **после** при включении: на всём переходе дайлы получают отказ. Ошибка `EditPrefs` возвращается; флаг остаётся выключенным в обоих случаях (узел не работает — и дайлы не ждут).
-- Дайл по выключенному узлу (`DialContext`, `ListenPacket`) сразу получает `Tailscale endpoint is disabled`. Без этой проверки дайл ушёл бы в gVisor без пиров и ждал бы до `C.TCPTimeout` (TCP) или молча терялся (UDP). Проверка стоит до резолва домена: выключенный узел не делает DNS.
-- DNS-транспорт `tailscale`: запросы к резолверам tailnet идут дайлом через endpoint и отвергаются той же проверкой. Ответы MagicDNS из последней карты сети отдаются как прежде, дайл на полученный адрес отвергается.
-- Установленные потоки не рвутся: после `Stopped` они стоят и либо оживают после включения (те же адреса, ретрансмиты TCP), либо умирают по своим таймаутам. Входящее (пиры к нам, exit node, приём Taildrop) при `Stopped` не работает.
-- `IdleState()`: `disabled` у выключенного, `up` у запущенного включённого, `down` у незапущенного. Реальное состояние бэкенда (`NeedsLogin`, `Running`, `Stopped`) — в `GetTailscaleStatus` (SPEC 115).
-- **Не сохраняется.** `EditPrefs` пишет `WantRunning=false` в state, но tsnet при каждом старте передаёт `UpdatePrefs` с `WantRunning=true`, и сохранённое перекрывается; флаг отказа живёт только в памяти. Reload и перезапуск сервиса поднимают узел включённым, как в SPEC 106.
-- Для групп выключенный узел = мёртвый узел, как в SPEC 106 §5.
+- `WantRunning=false` moves the backend to `Stopped`: the connection to control and the magicsock peers are closed, in the admin console the node is offline. The keys and state in `state_directory` are not touched. Turning on is an ordinary reconnect without re-authorization, as long as the node key has not expired.
+- The flag is set **before** `EditPrefs` when turning off and cleared **after** when turning on: during the whole transition dials get a refusal. The `EditPrefs` error is returned; the flag stays off in both cases (the node does not work — and dials do not wait).
+- A dial through a turned-off node (`DialContext`, `ListenPacket`) at once gets `Tailscale endpoint is disabled`. Without this check the dial would go into gVisor without peers and wait up to `C.TCPTimeout` (TCP) or be silently lost (UDP). The check stands before domain resolution: a turned-off node does no DNS.
+- The `tailscale` DNS transport: queries to the tailnet resolvers go as a dial through the endpoint and are rejected by the same check. MagicDNS answers from the last network map are given as before, a dial to the obtained address is rejected.
+- Established streams are not cut: after `Stopped` they stand and either come alive after turning on (the same addresses, TCP retransmits) or die by their own timeouts. Incoming traffic (peers to us, exit node, Taildrop receiving) does not work at `Stopped`.
+- `IdleState()`: `disabled` for a turned-off node, `up` for a running turned-on one, `down` for a not running one. The real backend state (`NeedsLogin`, `Running`, `Stopped`) is in `GetTailscaleStatus` (SPEC 115).
+- **Not persisted.** `EditPrefs` writes `WantRunning=false` into the state, but at every start tsnet passes `UpdatePrefs` with `WantRunning=true`, and the saved value is overridden; the refusal flag lives only in memory. A reload and a service restart bring the node up turned on, as in SPEC 106.
+- For groups a turned-off node = a dead node, as in SPEC 106 §5.
 
-## 3. Вход
+## 3. Login
 
-`Login(ctx, authKey)` повторяет путь `tsnet.Server.start`, не пересоздавая `tsnet.Server`:
+`Login(ctx, authKey)` repeats the path of `tsnet.Server.start` without recreating `tsnet.Server`:
 
-1. `localBackend.Start(ipn.Options{UpdatePrefs: prefs, AuthKey: authKey})` с тем же набором prefs, что собирают tsnet при старте и апстримный `Logout` (`Hostname`, `WantRunning=true`, `ControlURL`, `AdvertiseTags`), затем `editPrefs` endpoint'а (маршруты, exit node, SSH, relay).
-2. Если после этого бэкенд в `NeedsLogin` — `StartLoginInteractive`. С ключом control регистрирует узел по ключу; без ключа появляется AuthURL, как при старте без `auth_key`.
+1. `localBackend.Start(ipn.Options{UpdatePrefs: prefs, AuthKey: authKey})` with the same prefs set that tsnet assembles at start and the upstream `Logout` (`Hostname`, `WantRunning=true`, `ControlURL`, `AdvertiseTags`), then the endpoint's `editPrefs` (routes, exit node, SSH, relay).
+2. If after that the backend is in `NeedsLogin` — `StartLoginInteractive`. With a key control registers the node by the key; without a key an AuthURL appears, as at a start without `auth_key`.
 
-| Условие | Результат |
+| Condition | Result |
 |---|---|
-| бэкенд `Running` или `Starting` | отказ `Tailscale is already logged in, log out first`; ключ не применяется |
-| узел выключен (§2) | отказ `Tailscale endpoint is disabled` |
-| endpoint не запущен | `os.ErrClosed` |
-| иначе (`NeedsLogin`, `NeedsMachineAuth`, `NoState`) | вход по §3.1–2 |
+| the backend is `Running` or `Starting` | refusal `Tailscale is already logged in, log out first`; the key is not applied |
+| the node is turned off (§2) | refusal `Tailscale endpoint is disabled` |
+| the endpoint is not running | `os.ErrClosed` |
+| otherwise (`NeedsLogin`, `NeedsMachineAuth`, `NoState`) | login per §3.1–2 |
 
-- Отказ для залогиненного узла — потому что tsnet применяет ключ только вне `Running` («Ignoring authkey»): молчаливый Logout внутри стёр бы личность узла без явного действия. Смена ключа у живого узла = `TailscaleLogout`, затем `TailscaleLogin`.
-- Ошибка регистрации (неверный или истёкший ключ) приходит асинхронно, как при старте: в состоянии бэкенда и `health` статуса. Вызов возвращает ошибку только если не удалось запустить бэкенд.
-- После входа личность живёт в `state_directory`; при следующем старте `auth_key` из конфига игнорируется, пока узел залогинен. Клиенту стоит записать новый ключ и в конфиг — на случай потери state.
-- Ключ не пишется в лог и не возвращается ни в каком ответе. `KeyAuth` статуса (SPEC 115) по-прежнему отражает только конфиг.
-- Апстримный `Logout` выключенного узла отвергается той же ошибкой: он перезапускает бэкенд с `WantRunning=true` и включил бы узел в обход флага.
+- The refusal for a logged-in node is because tsnet applies the key only outside `Running` ("Ignoring authkey"): a silent Logout inside would erase the node identity without an explicit action. Changing the key of a live node = `TailscaleLogout`, then `TailscaleLogin`.
+- A registration error (a wrong or expired key) arrives asynchronously, as at start: in the backend state and the `health` of the status. The call returns an error only if the backend could not be started.
+- After login the identity lives in `state_directory`; at the next start the `auth_key` from the config is ignored while the node is logged in. The client should write the new key into the config too — in case the state is lost.
+- The key is not written to the log and is not returned in any response. `KeyAuth` of the status (SPEC 115) still reflects only the config.
+- The upstream `Logout` of a turned-off node is rejected with the same error: it restarts the backend with `WantRunning=true` and would turn the node on bypassing the flag.
 
 ## 4. Taildrop
 
@@ -69,22 +71,22 @@
 { "type": "tailscale", "tag": "ts", "disable_taildrop": true }
 ```
 
-Поле отсутствует или `false` — как апстрим. `true`:
+The field is absent or `false` — as upstream. `true`:
 
-| Путь | Результат |
+| Path | Result |
 |---|---|
-| peer API `/v0/put/` (PUT файла и GET докачки) | 403 `Taildrop is disabled on this node`; у отправителя — ошибка с этим текстом |
-| `SendTaildropFiles` с этого узла | `FailedPrecondition` `Taildrop is disabled on this node`, до проверки состояния узла |
-| статус узла (`GetTailscaleStatus`, поток статуса) | `canShareFiles = false`, у всех пиров `canReceiveFiles = false` |
-| файлы, уже лежащие в `taildrop_directory` | остаются во входящих; открытие и удаление работают |
+| peer API `/v0/put/` (PUT of a file and the GET of resuming) | 403 `Taildrop is disabled on this node`; the sender gets an error with this text |
+| `SendTaildropFiles` from this node | `FailedPrecondition` `Taildrop is disabled on this node`, before checking the node state |
+| node status (`GetTailscaleStatus`, the status stream) | `canShareFiles = false`, for all peers `canReceiveFiles = false` |
+| files already lying in `taildrop_directory` | stay in the inbox; opening and deleting work |
 
-- Проверка стоит перед апстримными проверками прав: при выключенном Taildrop узел не смотрит ни права пира, ни capability админки.
-- Другие устройства tailnet по-прежнему видят узел получателем: это решает control (`CapabilityFileSharing`, `PeerCapabilityFileSharingTarget`), а не узел. Отказ отправитель узнаёт ответом 403.
-- Ключ конфига: меняется reload'ом, переключения на лету нет.
+- The check stands before the upstream permission checks: with Taildrop turned off the node looks neither at the peer's permissions nor at the admin console capability.
+- The other devices of the tailnet still see the node as a recipient: this is decided by control (`CapabilityFileSharing`, `PeerCapabilityFileSharingTarget`), not by the node. The sender learns of the refusal from the 403 response.
+- A config key: changed by reload, no switching on the fly.
 
-### 4.2 `senderID` у полученного файла
+### 4.2 `senderID` of a received file
 
-`TaildropFile` (адаптер, proto, libbox) получает `senderID` — stable node ID отправителя, тот же, что у `TaildropReceivingFile.senderID` во время приёма.
+`TaildropFile` (adapter, proto, libbox) gets `senderID` — the stable node ID of the sender, the same as `TaildropReceivingFile.senderID` during receiving.
 
 ```proto
 message TaildropFile {
@@ -93,8 +95,8 @@ message TaildropFile {
 }
 ```
 
-- Хранится в памяти рядом с `senderName` и с ним же чистится (удаление файла, файл пропал с диска). После перезапуска ядра у файлов, лежавших на диске, пустые оба поля.
-- libbox: `TaildropFile.SenderID` (`getSenderID()` в javap).
+- Stored in memory next to `senderName` and cleared together with it (file deletion, the file vanished from disk). After the core restarts, for files lying on disk both fields are empty.
+- libbox: `TaildropFile.SenderID` (`getSenderID()` in javap).
 
 ## 5. RPC
 
@@ -107,55 +109,55 @@ message TailscaleLoginRequest {
 }
 ```
 
-| Код | Когда |
+| Code | When |
 |---|---|
-| `FailedPrecondition` | сервис не в `STARTED`; endpoint не запущен; узел выключен; узел уже залогинен |
-| `NotFound` | нет endpoint'а с таким тегом |
-| `InvalidArgument` | endpoint не Tailscale |
-| `Unavailable` | бэкенд не запустился или не начал вход |
-| `Unimplemented` | сборка без `with_lx_command` |
+| `FailedPrecondition` | the service is not in `STARTED`; the endpoint is not running; the node is turned off; the node is already logged in |
+| `NotFound` | there is no endpoint with this tag |
+| `InvalidArgument` | the endpoint is not Tailscale |
+| `Unavailable` | the backend did not start or did not begin the login |
+| `Unimplemented` | a build without `with_lx_command` |
 
-`SetEndpointEnabled` с тегом Tailscale-узла работает без изменений в обработчике; в ответе `state` по §2. `GetOutbounds` отдаёт тот же `endpointState` у Tailscale-узлов (раньше поле было пустым).
+`SetEndpointEnabled` with the tag of a Tailscale node works with no changes in the handler; in the response `state` is per §2. `GetOutbounds` gives the same `endpointState` for Tailscale nodes (the field used to be empty).
 
-libbox для LxBox: `CommandClient.TailscaleLogin(endpointTag, authKey string) error` → в javap `public native void tailscaleLogin(java.lang.String, java.lang.String) throws java.lang.Exception`. Выключение — существующий `setEndpointEnabled`.
+libbox for LxBox: `CommandClient.TailscaleLogin(endpointTag, authKey string) error` → in javap `public native void tailscaleLogin(java.lang.String, java.lang.String) throws java.lang.Exception`. Turning off is the existing `setEndpointEnabled`.
 
-## 6. Карта реализации
+## 6. Implementation map
 
-| Файл | Что |
+| File | What |
 |---|---|
-| `adapter/tailscale_login_lx.go` | `TailscaleLoginProvider`, ошибки `ErrTailscaleDisabled`, `ErrTailscaleLoggedIn` |
+| `adapter/tailscale_login_lx.go` | `TailscaleLoginProvider`, the errors `ErrTailscaleDisabled`, `ErrTailscaleLoggedIn` |
 | `protocol/tailscale/toggle_lx.go` | `SetEnabled`, `Enabled`, `IdleState`, `TailscaleLogin`, `checkEnabled` |
-| `protocol/tailscale/endpoint.go` | `// lx:` поля `disabled`, `toggleAccess`; проверка в `DialContext` и `ListenPacketWithDestination`; проверка в `Logout` |
-| `daemon/started_service.proto` + регенерация `*.pb.go` | RPC и сообщение в блоке `lx_command` |
-| `daemon/started_service_tailscale_lx.go` / `_stub.go` | обработчик `TailscaleLogin` и близнец `Unimplemented` |
+| `protocol/tailscale/endpoint.go` | `// lx:` fields `disabled`, `toggleAccess`; the check in `DialContext` and `ListenPacketWithDestination`; the check in `Logout` |
+| `daemon/started_service.proto` + regeneration of `*.pb.go` | the RPC and message in the `lx_command` block |
+| `daemon/started_service_tailscale_lx.go` / `_stub.go` | the `TailscaleLogin` handler and the `Unimplemented` twin |
 | `experimental/libbox/command_client_tailscale_lx.go` | `CommandClient.TailscaleLogin` |
-| `option/tailscale.go` | `// lx:` поле `DisableTaildrop` |
-| `protocol/tailscale/endpoint.go` | `// lx:` поле `taildropDisabled` из опции |
-| `protocol/tailscale/taildrop.go` | `// lx:` отказ 403 в `handleTaildropRequest`; карта `senderIDs` рядом с `senderNames` |
-| `protocol/tailscale/taildrop_send.go` | `// lx:` отказ в `SendTaildropFile`, `false` в `taildropTargets` |
-| `adapter/tailscale.go`, `adapter/tailscale_login_lx.go` | `// lx:` поле `TaildropFile.SenderID`; ошибка `ErrTaildropDisabled` |
-| `daemon/started_service.proto`, `started_service_taildrop.go` | `senderID = 5` в блоке `lx_command`; `ErrTaildropDisabled` → `FailedPrecondition`, перенос `SenderID` |
-| `experimental/libbox/command_types_taildrop.go` | `// lx:` поле `TaildropFile.SenderID` |
+| `option/tailscale.go` | `// lx:` field `DisableTaildrop` |
+| `protocol/tailscale/endpoint.go` | `// lx:` field `taildropDisabled` from the option |
+| `protocol/tailscale/taildrop.go` | `// lx:` the 403 refusal in `handleTaildropRequest`; the `senderIDs` map next to `senderNames` |
+| `protocol/tailscale/taildrop_send.go` | `// lx:` the refusal in `SendTaildropFile`, `false` in `taildropTargets` |
+| `adapter/tailscale.go`, `adapter/tailscale_login_lx.go` | `// lx:` field `TaildropFile.SenderID`; the error `ErrTaildropDisabled` |
+| `daemon/started_service.proto`, `started_service_taildrop.go` | `senderID = 5` in the `lx_command` block; `ErrTaildropDisabled` → `FailedPrecondition`, carrying `SenderID` over |
+| `experimental/libbox/command_types_taildrop.go` | `// lx:` field `TaildropFile.SenderID` |
 
-## 7. Границы
+## 7. Boundaries
 
-- CLI-команды нет: управление — из LxBox и через `lxd` (тот же обработчик).
-- Ядро не следит за ключом и не меняет его само; когда звать вход — решает клиент по `GetTailscaleStatus`.
-- Режим `system_interface` (системный TUN Tailscale): выключение опускает бэкенд так же; трафик ОС в интерфейс без пиров никуда не уходит.
+- There is no CLI command: management is from LxBox and through `lxd` (the same handler).
+- The core does not watch the key and does not change it itself; when to call login is decided by the client from `GetTailscaleStatus`.
+- The `system_interface` mode (the Tailscale system TUN): turning off brings the backend down in the same way; OS traffic into an interface without peers goes nowhere.
 
-## 8. За чем следить на мерже
+## 8. What to watch on merge
 
-- `protocol/tailscale/endpoint.go`: проверки в `DialContext` (сразу после `started`) и в начале `ListenPacketWithDestination`; `Logout` — порядок `Start` → `editPrefs` → `StartLoginInteractive`, его повторяет `TailscaleLogin`.
-- `tsnet.Server.start` в `sagernet/tailscale`: состав prefs и `UpdatePrefs` с `WantRunning=true` при старте — на нём держится «не сохраняется» §2.
-- `daemon/started_service.proto`: блок `lx_command` переносится руками, `*.pb.go` — только регенерацией.
-- `TaildropFile` в proto — апстримное сообщение: если апстрим займёт номер 5, наш `senderID` уходит на следующий свободный, клиенты пересобираются.
-- `protocol/tailscale/taildrop.go`: каждое изменение `senderNames` сопровождается тем же для `senderIDs`; новая апстримная ветка, чистящая `senderNames`, без пары оставит лишнюю запись в памяти.
+- `protocol/tailscale/endpoint.go`: the checks in `DialContext` (right after `started`) and at the start of `ListenPacketWithDestination`; `Logout` — the order `Start` → `editPrefs` → `StartLoginInteractive`, which `TailscaleLogin` repeats.
+- `tsnet.Server.start` in `sagernet/tailscale`: the prefs set and `UpdatePrefs` with `WantRunning=true` at start — "not persisted" of §2 rests on it.
+- `daemon/started_service.proto`: the `lx_command` block is carried over by hand, `*.pb.go` — only by regeneration.
+- `TaildropFile` in the proto is an upstream message: if upstream takes number 5, our `senderID` moves to the next free one, the clients are rebuilt.
+- `protocol/tailscale/taildrop.go`: every change of `senderNames` is accompanied by the same for `senderIDs`; a new upstream branch that clears `senderNames` without a pair will leave an extra entry in memory.
 
-## 9. Тесты
+## 9. Tests
 
-- `protocol/tailscale/toggle_lx_test.go`: отказ дайла и listen у выключенного до резолва домена; `IdleState` по трём состояниям; `SetEnabled` и `TailscaleLogin` у незапущенного → `os.ErrClosed`; вход у выключенного → `ErrTailscaleDisabled`; `Logout` выключенного отвергается.
-- `daemon/started_service_tailscale_lx_test.go`: коды `TailscaleLogin` — `FailedPrecondition` (сервис не запущен, `ErrTailscaleDisabled`, `ErrTailscaleLoggedIn`, `os.ErrClosed`), `NotFound`, `InvalidArgument`, `Unavailable`; ключ доходит до endpoint'а; `_stub_lx_test.go`: `Unimplemented`.
-- `experimental/libbox`: запрос через подменённый `StartedServiceClient`, gRPC-код доходит до вызывающего.
-- `protocol/tailscale/taildrop_lx_test.go`: 403 на PUT и GET peer API при `disable_taildrop`; отказ `SendTaildropFile` и `canShareFiles = false` у запущенного и незапущенного; `SenderID` во входящих, очистка при удалении, пустой после перезапуска менеджера.
-- `daemon/started_service_taildrop_lx_test.go`: `ErrTaildropDisabled` → `FailedPrecondition`; `SenderID` в proto.
-- Вход по ключу и `WantRunning` против живого control юнитами не покрываются: нужен tailnet или Headscale. Taildrop между двумя узлами — тоже.
+- `protocol/tailscale/toggle_lx_test.go`: a refusal of dial and listen for a turned-off node before domain resolution; `IdleState` by the three states; `SetEnabled` and `TailscaleLogin` on a not running node → `os.ErrClosed`; login on a turned-off node → `ErrTailscaleDisabled`; `Logout` of a turned-off node is rejected.
+- `daemon/started_service_tailscale_lx_test.go`: the `TailscaleLogin` codes — `FailedPrecondition` (the service is not running, `ErrTailscaleDisabled`, `ErrTailscaleLoggedIn`, `os.ErrClosed`), `NotFound`, `InvalidArgument`, `Unavailable`; the key reaches the endpoint; `_stub_lx_test.go`: `Unimplemented`.
+- `experimental/libbox`: a request through a replaced `StartedServiceClient`, the gRPC code reaches the caller.
+- `protocol/tailscale/taildrop_lx_test.go`: 403 on PUT and GET of the peer API with `disable_taildrop`; a refusal of `SendTaildropFile` and `canShareFiles = false` on a running and a not running node; `SenderID` in the inbox, cleared on deletion, empty after the manager restarts.
+- `daemon/started_service_taildrop_lx_test.go`: `ErrTaildropDisabled` → `FailedPrecondition`; `SenderID` in the proto.
+- Login by key and `WantRunning` against a live control are not covered by units: a tailnet or Headscale is needed. Taildrop between two nodes — also.

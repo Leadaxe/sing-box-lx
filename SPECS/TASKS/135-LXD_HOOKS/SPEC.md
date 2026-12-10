@@ -1,6 +1,6 @@
 # SPEC: 135 — LXD_HOOKS
 
-> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)** (auxiliary copy; this English file is primary — owner decision 2026-10-17).
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
 **Feature:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
 

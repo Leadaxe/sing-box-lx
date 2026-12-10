@@ -1,38 +1,40 @@
 # TASKS — 007-B-AWG_OVER_WIREGUARD_DETOUR_GUARD
 
-> ⛔️ **ИСТОРИЧЕСКИЙ ДОКУМЕНТ.** Guard **удалён из ядра 2026-07-18** (см.
-> [SPEC.md](SPEC.md)). Чек-лист ниже относится к реализации, которой больше нет.
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
-## Итерация 1 — ленивый dialer-guard (lx.8) — ОТКАЧЕНА
-- [x] guard в `common/dialer/detour.go` `init()` + проброс через `dialer.Options`
-- [x] **Удалено** (не сработало на устройстве; `common/dialer/{detour,dialer}.go` → upstream)
+> ⛔️ **HISTORICAL DOCUMENT.** The guard was **removed from the core on 2026-07-18** (see
+> [SPEC.md](SPEC.md)). The checklist below refers to an implementation that no longer exists.
 
-## Итерация 2 — Start-guard (lx.9) — field-verified
-- [x] `protocol/wireguard/endpoint.go`: поля `awgActive`/`detour`/`awgChainBlocked`,
-      `awgDetourChainReachesWireGuard` (транзитивный обход detour, стоп на группе),
-      вариант B в `Start` (device не поднимается, `started=false`, лог, `return nil`)
-- [x] `awg_start_guard_test.go`: direct/транзитив/нет-WG/селектор-пропуск/цикл/unknown
-- [x] Текст ошибки — «amneziawg over wireguard is not supported» (архитектура, не платформа)
+## Iteration 1 — lazy dialer guard (lx.8) — ROLLED BACK
+- [x] guard in `common/dialer/detour.go` `init()` + passing through `dialer.Options`
+- [x] **Removed** (did not work on the device; `common/dialer/{detour,dialer}.go` → upstream)
 
-## Итерация 3 — selector-guard (рантайм-переключение)
-- [x] `adapter/outbound.go`: `OutboundManager.ConsumersOf` + маркер `AmneziaWGSuspendable`
-- [x] `adapter/outbound/manager.go`: реализация `ConsumersOf` (reverse-deps под RLock)
-- [x] `protocol/wireguard/endpoint.go`: `IsAmneziaWG()` + `SuspendAmneziaWG()` (CAS+лог)
-- [x] `transport/wireguard/endpoint.go`: `Suspend()` (device.Down, идемпотентно)
-- [x] `protocol/group/selector.go`: гашение **до** `Store` (Swap→Load+Store)
+## Iteration 2 — Start guard (lx.9) — field-verified
+- [x] `protocol/wireguard/endpoint.go`: fields `awgActive`/`detour`/`awgChainBlocked`,
+      `awgDetourChainReachesWireGuard` (transitive detour walk, stops at a group),
+      variant B in `Start` (the device does not come up, `started=false`, a log line, `return nil`)
+- [x] `awg_start_guard_test.go`: direct/transitive/no-WG/selector skip/cycle/unknown
+- [x] Error text — "amneziawg over wireguard is not supported" (architecture, not platform)
+
+## Iteration 3 — selector guard (runtime switching)
+- [x] `adapter/outbound.go`: `OutboundManager.ConsumersOf` + marker `AmneziaWGSuspendable`
+- [x] `adapter/outbound/manager.go`: `ConsumersOf` implementation (reverse deps under RLock)
+- [x] `protocol/wireguard/endpoint.go`: `IsAmneziaWG()` + `SuspendAmneziaWG()` (CAS + log)
+- [x] `transport/wireguard/endpoint.go`: `Suspend()` (device.Down, idempotent)
+- [x] `protocol/group/selector.go`: suspension **before** `Store` (Swap→Load+Store)
 - [x] `protocol/group/awg_selector_guard.go`: `chainReachesWireGuard` + `suspendAmneziaWGConsumers`
-- [x] `awg_selector_guard_test.go`: прямой/транзитивный AWG suspend, не-AWG не трогается, не-WG → no-op
+- [x] `awg_selector_guard_test.go`: direct/transitive AWG suspend, non-AWG is left alone, non-WG → no-op
 
-## Приёмка (DoD)
-- [x] `go build ./...` без тегов — ок
-- [x] `go build -tags "...,with_awg" ./cmd/sing-box` — ок
-- [x] `go test ./protocol/wireguard/... ./protocol/group/...` — зелёные
-- [x] `gofmt -l` изменённых lx-файлов — пусто
-- [x] `go vet` затронутых пакетов — чисто
-- [x] **Field-verified** Start-guard на Android lx.9; selector-guard — юнит-тестами
+## Acceptance (DoD)
+- [x] `go build ./...` without tags — ok
+- [x] `go build -tags "...,with_awg" ./cmd/sing-box` — ok
+- [x] `go test ./protocol/wireguard/... ./protocol/group/...` — green
+- [x] `gofmt -l` of the changed lx files — empty
+- [x] `go vet` of the affected packages — clean
+- [x] **Field-verified** Start guard on Android lx.9; selector guard — by unit tests
 
-## Закрытие
+## Closing
 - [x] IMPLEMENTATION_REPORT.md, SPEC, DoD
-- [x] `SPECS/README.md` roadmap-строка 007
-- [x] GH issue #2: комментарии со ссылками на коммиты + закрыт
-- [x] Статус → `C` (шапка SPEC.md + Roadmap)
+- [x] `SPECS/README.md` roadmap row 007
+- [x] GH issue #2: comments with commit links + closed
+- [x] Status → `C` (SPEC.md header + Roadmap)

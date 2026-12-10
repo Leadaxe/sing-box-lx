@@ -1,34 +1,36 @@
 # PLAN 037 — GetRunningConfig
 
-Класс §3.6 «мост» по образцу SPEC 015: шов в `.proto` под `// lx:`-маркером,
-handler за `with_lx_command`, stub-двойник, обёртка в CommandClient.
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-## Файлы
+Class §3.6 "bridge" on the model of SPEC 015: a seam in the `.proto` under a `// lx:` marker,
+a handler behind `with_lx_command`, a stub twin, a wrapper in CommandClient.
 
-| Файл | Изменение | Зона |
+## Files
+
+| File | Change | Zone |
 |------|-----------|------|
-| `daemon/started_service.proto` | `rpc GetRunningConfig` + `message RunningConfig` внутри `lx:begin/end lx_command` | lx-шов в upstream-файле |
-| `daemon/started_service.pb.go`, `daemon/started_service_grpc.pb.go` | регенерация (`go run ./cmd/internal/protogen` + `gofumpt`) | машинный вывод |
-| `daemon/instance.go` | поле `Instance.runningConfig` + вызов `captureRunningConfig(options)` в `newInstance` (две строки с `// lx: SPEC 037`) | lx-шов в upstream-файле |
-| `daemon/instance_command_lx.go` | **новый** — `captureRunningConfig`: канонический marshal post-override options (энкодер `FormatConfig`) | lx-only |
-| `daemon/instance_command_lx_stub.go` | **новый** — `captureRunningConfig` → `""` без тега | lx-only |
-| `daemon/started_service_command_lx.go` | handler `GetRunningConfig` (RLock, FailedPrecondition/Unavailable) | lx-only |
-| `daemon/started_service_command_lx_stub.go` | stub `Unimplemented` | lx-only |
-| `experimental/libbox/command_client_command_lx.go` | `CommandClient.GetRunningConfig() (string, error)` — строка через gomobile без итератора | lx-only |
-| `daemon/instance_command_lx_test.go`, `daemon/instance_command_lx_stub_test.go` | **новые** — юниты обоих вариантов сборки | lx-only |
+| `daemon/started_service.proto` | `rpc GetRunningConfig` + `message RunningConfig` inside `lx:begin/end lx_command` | an lx seam in an upstream file |
+| `daemon/started_service.pb.go`, `daemon/started_service_grpc.pb.go` | regeneration (`go run ./cmd/internal/protogen` + `gofumpt`) | machine output |
+| `daemon/instance.go` | the field `Instance.runningConfig` + a call `captureRunningConfig(options)` in `newInstance` (two lines with `// lx: SPEC 037`) | an lx seam in an upstream file |
+| `daemon/instance_command_lx.go` | **new** — `captureRunningConfig`: a canonical marshal of the post-override options (the `FormatConfig` encoder) | lx-only |
+| `daemon/instance_command_lx_stub.go` | **new** — `captureRunningConfig` → `""` without the tag | lx-only |
+| `daemon/started_service_command_lx.go` | the `GetRunningConfig` handler (RLock, FailedPrecondition/Unavailable) | lx-only |
+| `daemon/started_service_command_lx_stub.go` | the `Unimplemented` stub | lx-only |
+| `experimental/libbox/command_client_command_lx.go` | `CommandClient.GetRunningConfig() (string, error)` — a string through gomobile without an iterator | lx-only |
+| `daemon/instance_command_lx_test.go`, `daemon/instance_command_lx_stub_test.go` | **new** — units of both build variants | lx-only |
 
-## Решения
+## Decisions
 
-- Захват на старте, не на запросе: ноль работы и ноль вопросов конкурентности
-  в handler'е; память — одна строка размера конфига на инстанс, только под тегом.
-- Точка захвата — после мутаций options (`OverrideOptions`, OOM-killer),
-  до `box.New`: снапшот = ровно то, что запущено.
-- Attached-путь (`service/api` → `NewAttachedService`) options не имеет —
-  снапшот пуст, RPC отвечает `Unavailable`. Прокидывать options через
-  box-контекст ради этого пути — правка upstream `box.go`, дифф не
-  оправдан (потребитель — daemon-путь LxBox).
-- Per-tag RPC (`GetOutboundConfig(tag)`) отвергнут: выводится на клиенте из
-  полного документа; добавим только если полный конфиг окажется неудобен.
-- `json` полем в `GroupItem` отвергнуто: сообщение общее со стримами
-  `SubscribeGroups`/`SubscribeOutbounds` — либо пустое поле с грязной
-  семантикой, либо раздувание каждого push.
+- Capture at start, not on request: zero work and zero concurrency questions
+  in the handler; memory is one string of config size per instance, only under the tag.
+- The capture point is after the mutations of options (`OverrideOptions`, the OOM killer),
+  before `box.New`: the snapshot = exactly what is running.
+- The attached path (`service/api` → `NewAttachedService`) has no options —
+  the snapshot is empty, the RPC answers `Unavailable`. Passing options through the
+  box context for this path is an edit of upstream `box.go`, the diff is not
+  justified (the consumer is the LxBox daemon path).
+- A per-tag RPC (`GetOutboundConfig(tag)`) was rejected: it is derived on the client from the
+  full document; we will add it only if the full config turns out to be inconvenient.
+- A `json` field in `GroupItem` was rejected: the message is shared with the streams
+  `SubscribeGroups`/`SubscribeOutbounds` — either an empty field with muddy
+  semantics, or bloating every push.

@@ -1,6 +1,6 @@
 # sing-box-lx — снифферы протоколов для трафика из LAN
 
-> EN: [lx-sniff.md](lx-sniff.md) · Фича: [SNIFF](../SPECS/FEATURES/016-SNIFF/FEATURE.md)
+> EN: [lx-sniff.md](lx-sniff.md) · Фича: [SNIFF](../SPECS/FEATURES/016-SNIFF/FEATURE.ru.md)
 
 Ядро сниффит первый пакет каждого соединения, вошедшего через `tun` (или любой
 inbound с действием `sniff` в правилах), и вешает на него имя протокола, по
@@ -32,7 +32,7 @@ VPN-туннели и звонки.
 
 Все имена работают в обоих местах: в списке `sniffer` действия `sniff` и в
 матчере `protocol` правила маршрутизации. Подробности по каждому снифферу — в
-[фиче SNIFF](../SPECS/FEATURES/016-SNIFF/FEATURE.md).
+[фиче SNIFF](../SPECS/FEATURES/016-SNIFF/FEATURE.ru.md).
 
 ## Снифферы форка стоят перед bittorrent
 

@@ -1,85 +1,87 @@
 # SPEC: 176 — LXD_TAILSCALE_STATE_GC
 
-**Фича:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — демон владеет каталогами состояния Tailscale: сам даёт путь, сам убирает |
-| Статус | Список и удаление по имени — I (implemented), вышли в `v1.14.7-lx.50`. Редакция 2026-12-07 (подстановка пути, автоуборка, `touch`, удаление по тегу) утверждена владельцем, реализована (I), релиз `v1.14.8-lx.51` |
-| Ветка | `lx` |
-| Build-tag | `with_lxd`; пакет `lxd/` |
-| Источник | Лаунчер 2.4.8: каталоги состояния tailscale в режиме демона создаёт пользователь демона (root, SYSTEM), и лаунчер не может их удалить; запрос AI PM 2026-12-07; решения владельца 2026-12-07 ([HISTORY](HISTORY.md)) |
+| Type | F (feature) — the daemon owns the Tailscale state directories: it provides the path and it cleans up |
+| Status | List and deletion by name — I (implemented), shipped in `v1.14.7-lx.50`. The 2026-12-07 revision (path substitution, automatic cleanup, `touch`, deletion by tag) is approved by the owner and implemented (I), release `v1.14.8-lx.51` |
+| Branch | `lx` |
+| Build tag | `with_lxd`; package `lxd/` |
+| Source | Launcher 2.4.8: in daemon mode the tailscale state directories are created by the daemon's user (root, SYSTEM), and the launcher cannot delete them; AI PM request 2026-12-07; owner's decisions 2026-12-07 ([HISTORY](HISTORY.md)) |
 
-Правила автоуборки с инвариантами и трассами — в [ALGORITHM.md](ALGORITHM.md).
+The cleanup rules with invariants and traces are in [ALGORITHM.md](ALGORITHM.md).
 
-## 1. Проблема
+## 1. Problem
 
-Под демоном ядро работает от root (SYSTEM), и каталоги состояния узлов Tailscale принадлежат ему. Отсюда три беды:
+Under the daemon the core runs as root (SYSTEM), and the state directories of Tailscale nodes belong to it. Three problems follow:
 
-- лаунчер не может удалить каталог узла, который удалил: каталоги мёртвых узлов копятся вместе с ключами устройств;
-- путь каталога пишет клиент. На macOS лаунчер писал путь в свою папку данных, и root писал в каталог пользователя;
-- узел без `state_directory` садится в общий каталог `tailscale`, и второй такой узел перетирает ключи первого.
+- the launcher cannot delete the directory of a node that the user deleted: the directories of dead nodes pile up together with device keys;
+- the directory path is written by the client. On macOS the launcher wrote the path into its own data folder, and root wrote into the user's directory;
+- a node without `state_directory` lands in the shared `tailscale` directory, and a second such node overwrites the keys of the first.
 
-## 2. Зона демона
+## 2. The daemon zone
 
-Состояние Tailscale под демоном лежит только в `<state_dir>/tailscale/<имя>`: один каталог на узел, ровно один сегмент под корнем. `state_dir` — каталог демона из `GET /admin/info`. Вне этой зоны демон ничего не создаёт и не удаляет.
+Under the daemon, Tailscale state lies only in `<state_dir>/tailscale/<name>`: one directory per node, exactly one segment under the root. `state_dir` is the daemon's directory from `GET /admin/info`. Outside this zone the daemon creates and deletes nothing.
 
-В classic-режиме (ядро без демона) ничего не меняется: путь задаёт конфиг, как у апстрима.
+In classic mode (the core without the daemon) nothing changes: the path is set by the config, as in upstream.
 
-## 3. Подстановка пути
+## 3. Path substitution
 
-### 3.1 Когда
+### 3.1 When
 
-Демон хранит и отдаёт ровно тот текст конфига, который прислал клиент: `active_sha256`, `last_good_sha256`, выгрузка конфига и last-good на диске считаются по нему. Лаунчер сверяет `active_sha256` со своим конфигом, и эта проверка не должна ломаться.
+The daemon stores and serves exactly the config text that the client sent: `active_sha256`, `last_good_sha256`, and the dump of the config and of last-good on disk are computed from it. The launcher compares `active_sha256` with its own config, and this check must not break.
 
-Путь подставляется в копию, которая уходит ядру, каждый раз:
+The path is substituted into the copy that goes to the core, every time:
 
-- при проверке конфига перед применением;
-- при старте и перезагрузке ядра;
-- при откате на last-good;
-- при старте демона после перезагрузки машины.
+- when the config is checked before applying;
+- when the core starts and reloads;
+- on rollback to last-good;
+- when the daemon starts after the machine reboots.
 
-Подстановка — чистая функция от текста конфига и `state_dir`: тот же конфиг даёт тот же результат, хранить ничего не нужно. Этой же функцией пользуются проверка занятости (§5), автоуборка (§6) и факты для хуков: все они смотрят на то, что получит ядро, а не на присланный текст.
+Substitution is a pure function of the config text and `state_dir`: the same config gives the same result, nothing has to be stored. The same function is used by the busyness check (§5), by cleanup (§6) and by the facts for hooks: all of them look at what the core will receive, not at the text that was sent.
 
-### 3.2 Что
+### 3.2 What
 
-У каждого endpoint'а `type: tailscale`:
+For every endpoint with `type: tailscale`:
 
-| Ключ | Остаётся как есть | Заменяется |
+| Key | Stays as is | Is replaced |
 |---|---|---|
-| `state_directory` | путь — ровно `<state_dir>/tailscale/<один сегмент>` (после раскрытия переменных окружения; относительный путь берётся от рабочего каталога демона, как его берёт ядро) | пусто; сам корень `tailscale`; глубже одного сегмента; вне зоны → `<state_dir>/tailscale/<имя из тега>` |
-| `taildrop_directory` | путь внутри итогового каталога состояния узла, не сам этот каталог | пусто, сам каталог или вне его → `<каталог состояния>/taildrop` |
+| `state_directory` | a path that is exactly `<state_dir>/tailscale/<one segment>` (after expanding environment variables; a relative path is taken from the daemon's working directory, the way the core takes it) | empty; the `tailscale` root itself; deeper than one segment; outside the zone → `<state_dir>/tailscale/<name from the tag>` |
+| `taildrop_directory` | a path inside the node's final state directory, not that directory itself | empty, the directory itself, or outside it → `<state directory>/taildrop` |
 
-- Подставляются абсолютные пути. Рабочий каталог демона — `state_dir` только у службы Windows; под launchd, systemd и procd это `/`, и относительный путь ушёл бы туда.
-- Правятся только эти два ключа в исходном JSON endpoint'а. Остальное содержимое конфига проходит без разбора в структуры опций: неизвестные ядру поля и пустые списки не теряются.
-- Конфиг, в котором подставлять нечего, уходит ядру байт в байт.
-- Сравнение путей на macOS и Windows — без учёта регистра.
-- Конфиг, который не разбирается, уходит ядру как есть: причину отказа называет ядро.
-- Два endpoint'а одного конфига с одним итоговым каталогом состояния — конфиг отклоняется (`422`), ядро не трогается.
+- Absolute paths are substituted. The daemon's working directory is `state_dir` only for the Windows service; under launchd, systemd and procd it is `/`, and a relative path would end up there.
+- Only these two keys are edited in the endpoint's source JSON. The rest of the config passes through without being parsed into option structures: fields unknown to the core and empty lists are not lost.
+- A config in which there is nothing to substitute goes to the core byte for byte.
+- Paths are compared without regard to case on macOS and Windows.
+- A config that cannot be parsed goes to the core as is: the core names the reason for the refusal.
+- Two endpoints of one config with the same final state directory — the config is rejected (`422`), the core is not touched.
 
-Следствие для клиентов: лаунчер под демоном не пишет ни `state_directory`, ни `taildrop_directory`. Пути, которые он писал раньше (`<state_dir>/tailscale/<тег>`), лежат в зоне и остаются как есть: узлы на роутерах и Windows повторного входа не просят.
+Consequence for clients: under the daemon the launcher writes neither `state_directory` nor `taildrop_directory`. The paths it wrote earlier (`<state_dir>/tailscale/<tag>`) lie in the zone and stay as they are: nodes on routers and Windows do not ask for a new sign-in.
 
-Повторный вход в tailnet нужен один раз:
+A new sign-in to the tailnet is needed once:
 
-- узлу, чей путь был вне зоны (локальный демон на macOS, явный путь пользователя);
-- узлу без пути, чьё состояние лежало прямо в корне `tailscale`;
-- узлу, у которого сменился тег, если его путь подставляет демон.
+- for a node whose path was outside the zone (a local daemon on macOS, an explicit user path);
+- for a node without a path whose state lay directly in the `tailscale` root;
+- for a node whose tag changed, if its path is substituted by the daemon.
 
-### 3.3 Имя из тега
+### 3.3 Name from the tag
 
-`<очищенный тег>-<хеш>`:
+`<cleaned tag>-<hash>`:
 
-- очищенный тег — символы тега из набора `A-Z a-z 0-9 . _ -`, остальные выброшены; ведущие точки сняты; не длиннее 40 символов;
-- хеш — первые 8 шестнадцатеричных символов SHA-256 от исходного тега (UTF-8), строчными;
-- от тега не осталось ни одного символа — имя состоит из одного хеша, без дефиса.
+- the cleaned tag — the tag's characters from the set `A-Z a-z 0-9 . _ -`, the others dropped; leading dots removed; no longer than 40 characters;
+- the hash — the first 8 hexadecimal characters of SHA-256 of the original tag (UTF-8), lowercase;
+- if no characters of the tag are left — the name consists of the hash alone, without a hyphen.
 
-Примеры: `ts-home` → `ts-home-867eda84`; `🇩🇪 Берлин` → `b16ebff1`.
+Examples: `ts-home` → `ts-home-867eda84`; `🇩🇪 Берлин` → `b16ebff1`.
 
-Правило имени — часть контракта и не меняется: смена правила означала бы повторный вход всех узлов.
+The name rule is part of the contract and does not change: changing the rule would mean a new sign-in for all nodes.
 
-## 4. Маршруты
+## 4. Routes
 
-Та же плоскость и тот же допуск, что у ресурсов (SPEC 063): клиентский сертификат по mTLS, в режиме разработки — секрет. Клиент везде называет узел тегом или каталог именем; пути он не передаёт никогда.
+The same plane and the same access as for the resources (SPEC 063): a client certificate over mTLS, in development mode — a secret. The client always names a node by its tag or a directory by its name; it never passes paths.
 
 ### `GET /admin/tailscale-state`
 
@@ -94,28 +96,28 @@
 }
 ```
 
-- Перечисляются только каталоги: файлы и симлинки в корне не показываются.
-- `used_by` — теги endpoint'ов активного и last-good конфига, чей каталог состояния — этот (§5).
-- `tags` — теги, под которыми демон видел этот каталог в применённых конфигах (§6); пусто, если не видел.
-- `expires_in_seconds` — через сколько времени работы демона каталог уберёт автоуборка; у занятого каталога поля нет, у каталога, который демон ещё не видел в проходе, тоже.
-- Корня нет — `200` с пустым списком.
+- Only directories are listed: files and symlinks in the root are not shown.
+- `used_by` — the tags of the endpoints of the active and last-good config whose state directory is this one (§5).
+- `tags` — the tags under which the daemon saw this directory in applied configs (§6); empty if it did not.
+- `expires_in_seconds` — after how much daemon running time cleanup will remove the directory; a busy directory has no such field, nor does a directory the daemon has not yet seen in a pass.
+- No root — `200` with an empty list.
 
-### `DELETE /admin/tailscale-state/{name}` и `DELETE /admin/tailscale-state?tag=<тег>`
+### `DELETE /admin/tailscale-state/{name}` and `DELETE /admin/tailscale-state?tag=<tag>`
 
-Удаление одного каталога сразу: по имени или по тегу узла. По тегу демон находит каталог сам: сначала по своей записи «тег → каталог» (§6), без записи — по имени из тега (§3.3).
+Deleting one directory immediately: by name or by the node's tag. By tag the daemon finds the directory itself: first by its own "tag → directory" record (§6), with no record — by the name from the tag (§3.3).
 
-| Ответ | Когда |
+| Reply | When |
 |---|---|
-| `200 {"removed": true, "name": "<имя>"}` | каталог удалён со всем содержимым |
-| `400` | имя не один сегмент: пустое, `.`, `..`, со `/`, `\`, NUL, на Windows с `:`; путь — файл или симлинк; нет ни имени, ни `tag` (или `tag` пустой) |
-| `404` | нет такого каталога, нет корня, по тегу ничего не нашлось |
-| `409 {"error", "used_by"}` | каталог занят (§5) |
-| `500` | корень не каталог или не прошёл проверку (§7), конфиг не читается, ошибка удаления |
-| `503` | демон останавливается или не знает свой `state_dir` |
+| `200 {"removed": true, "name": "<name>"}` | the directory is deleted with all its contents |
+| `400` | the name is not one segment: empty, `.`, `..`, containing `/`, `\`, NUL, on Windows containing `:`; the path is a file or a symlink; neither a name nor `tag` (or `tag` is empty) |
+| `404` | no such directory, no root, nothing found by tag |
+| `409 {"error", "used_by"}` | the directory is busy (§5) |
+| `500` | the root is not a directory or failed the check (§7), the config cannot be read, a deletion error |
+| `503` | the daemon is shutting down or does not know its `state_dir` |
 
 ### `POST /admin/tailscale-state/touch`
 
-Клиент называет узлы, которые он помнит, хотя их нет в конфиге (выключенные). Срок автоуборки их каталогов начинается заново.
+The client names the nodes it remembers although they are not in the config (disabled ones). The cleanup period of their directories starts anew.
 
 ```json
 {"tags": ["ts-home", "ts-office"]}
@@ -125,67 +127,67 @@
 {"touched": {"ts-home": "ts-home-867eda84"}, "missing": ["ts-office"]}
 ```
 
-- Каталог ищется как при удалении по тегу.
-- `missing` — теги, для которых каталога нет: хранить нечего, это не ошибка.
-- Занятому каталогу `touch` ничего не меняет: срок у него не идёт.
+- The directory is looked up as in deletion by tag.
+- `missing` — tags for which there is no directory: there is nothing to keep, this is not an error.
+- For a busy directory `touch` changes nothing: its period does not run.
 
-Удаление, `touch` и автоуборка идут под тем же замком, что применение конфига.
+Deletion, `touch` and cleanup run under the same lock as config apply.
 
-## 5. Занятость
+## 5. Busyness
 
-Каталог занят, если он — каталог состояния tailscale-endpoint'а из активного или last-good конфига после подстановки (§3). Last-good учитывается, потому что откат вернёт его endpoint'ы.
+A directory is busy if it is the state directory of a tailscale endpoint from the active or last-good config after substitution (§3). Last-good is counted because a rollback would bring its endpoints back.
 
-- Конфиг, который не разбирается (комментарии разбираются), даёт `500` вместо удаления, а автоуборка пропускает проход: нечитаемый конфиг не значит «не занят».
-- Остановленное ядро занятости не снимает: last-good остаётся.
+- A config that cannot be parsed (comments are parsed) gives `500` instead of deletion, and cleanup skips the pass: an unreadable config does not mean "not busy".
+- A stopped core does not clear busyness: last-good remains.
 
-## 6. Автоуборка
+## 6. Automatic cleanup
 
-Каталог под корнем, который не занят дольше срока, демон удаляет сам. Подробные правила — в [ALGORITHM.md](ALGORITHM.md), здесь итог.
+The daemon itself deletes a directory under the root that has not been busy for longer than the period. The detailed rules are in [ALGORITHM.md](ALGORITHM.md), the summary is here.
 
-- **Срок** — 7 суток, ключ `tailscale_state_retention_days` в `daemon.json`; 0 или нет ключа — 7; отрицательное значение — демон не стартует.
-- **Чем меряется** — временем работы демона, а не часами машины: демон копит свой счётчик секунд работы и хранит его на диске. Роутер без часов после перезагрузки показывает произвольное время, и по часам машины можно было бы снести всё разом. Пока демон не работает, срок не идёт.
-- **Записи** — файл `tailscale_gc.json` в `state_dir`: счётчик, а для каждого каталога — теги, под которыми демон его видел, и отметка счётчика, с которой каталог не занят.
-- **Когда срок начинается** — когда каталог перестал быть занятым (применён конфиг без его узла), при `touch`, а для каталога без записи — в момент, когда демон увидел его впервые. В проходе, где каталог увиден впервые, он не удаляется никогда.
-- **Проход** — при старте демона и раз в час.
-- Файлы и симлинки в самом корне (в том числе состояние, оставшееся от узлов без пути) автоуборка не трогает.
+- **Period** — 7 days, the key `tailscale_state_retention_days` in `daemon.json`; 0 or no key — 7; a negative value — the daemon does not start.
+- **What it is measured by** — the daemon's running time, not the machine clock: the daemon accumulates its own counter of running seconds and keeps it on disk. A router without a clock shows an arbitrary time after a reboot, and by the machine clock everything could be wiped at once. While the daemon is not running, the period does not run.
+- **Records** — the file `tailscale_gc.json` in `state_dir`: the counter, and for every directory — the tags under which the daemon saw it and the counter mark from which the directory has not been busy.
+- **When the period starts** — when the directory stopped being busy (a config without its node was applied), on `touch`, and for a directory without a record — at the moment the daemon first saw it. In the pass where a directory is first seen, it is never deleted.
+- **A pass** — at daemon start and once an hour.
+- Files and symlinks in the root itself (including state left by nodes without a path) are not touched by cleanup.
 
-Цена срока: выключенный узел, который клиент не продлевал `touch` дольше недели работы демона, войдёт в tailnet заново, а без действующего многоразового ключа — вручную, и появится там новым устройством.
+The price of the period: a disabled node that the client has not extended with `touch` for more than a week of daemon running time will sign in to the tailnet again, and without a valid reusable key — manually, and it will appear there as a new device.
 
-## 6а. Срок входящих Taildrop
+## 6a. Retention of incoming Taildrop
 
-Принятые файлы Taildrop лежат в папке входящих узла, внутри его каталога состояния (§3.2), и принадлежат root. Клиент показывает их и скачивает через API ядра (`SubscribeTaildropInbox`, `DownloadTaildropFile`), удаляет — `DeleteTaildropFile`. Скачивание файл не удаляет, поэтому входящие, которые никто не удалил, копились бы на диске машины с демоном.
+Received Taildrop files lie in the node's inbox folder, inside its state directory (§3.2), and belong to root. The client shows and downloads them through the core's API (`SubscribeTaildropInbox`, `DownloadTaildropFile`) and deletes them with `DeleteTaildropFile`. Downloading does not delete the file, so an inbox that nobody deletes from would pile up on the disk of the machine with the daemon.
 
-Демон удаляет принятый файл, который пролежал во входящих дольше срока. Правила — в [ALGORITHM.md](ALGORITHM.md) §4а, здесь итог.
+The daemon deletes a received file that has lain in the inbox for longer than the period. The rules are in [ALGORITHM.md](ALGORITHM.md) §4a, the summary is here.
 
-- **Срок** — 7 суток, ключ `taildrop_retention_days` в `daemon.json`; 0 или нет ключа — 7; отрицательное значение — демон не стартует. Решение владельца 2026-12-07: срок и настройка у демона; значение по умолчанию взято то же, что у каталогов.
-- **Чем меряется** — тем же счётчиком времени работы демона, что срок каталогов (§6): от прохода, в котором демон увидел файл впервые. Скачивал ли клиент файл, демон не знает и не учитывает.
-- **Что удаляется** — обычные файлы прямо в папке входящих узла из активного или last-good конфига. Недокачанные и помеченные ядром на удаление файлы (`*.partial`, `*.deleted`) не трогаются: их убирает само ядро. Симлинки и вложенные каталоги не трогаются.
-- **Как удаляется** — у работающего узла через ядро, тем же путём, что `DeleteTaildropFile`: входящие у подписчиков обновляются. У узла, который сейчас не работает, — прямо с диска, без следования симлинкам.
-- Входящие узла, которого нет в конфиге, уходят вместе с его каталогом (§6).
+- **Period** — 7 days, the key `taildrop_retention_days` in `daemon.json`; 0 or no key — 7; a negative value — the daemon does not start. The owner's decision of 2026-12-07: the period and the setting belong to the daemon; the default value is the same as for directories.
+- **What it is measured by** — the same daemon running-time counter as the directory period (§6): from the pass in which the daemon first saw the file. Whether the client downloaded the file, the daemon does not know and does not take into account.
+- **What is deleted** — regular files directly in the inbox folder of a node from the active or last-good config. Partially downloaded files and files marked for deletion by the core (`*.partial`, `*.deleted`) are not touched: the core removes them itself. Symlinks and nested directories are not touched.
+- **How it is deleted** — for a running node through the core, by the same path as `DeleteTaildropFile`: the inboxes of subscribers are updated. For a node that is not running now — directly from disk, without following symlinks.
+- The inbox of a node that is not in the config goes away together with its directory (§6).
 
-## 7. Удаление без следования симлинкам
+## 7. Deletion without following symlinks
 
-Корень открывается как `os.Root` и проверяется: ни один компонент пути не симлинк, кроме симлинков, которыми владеет root (`/var` → `/private/var` на macOS; на Windows любой симлинк отклоняется), и открытый каталог — тот же, что сейчас называет путь (`os.SameFile`). `Lstat` имени и `RemoveAll` идут внутри открытого каталога: симлинк внутри удаляемого дерева удаляется сам, его цель остаётся.
+The root is opened as an `os.Root` and checked: no path component is a symlink, except symlinks owned by root (`/var` → `/private/var` on macOS; on Windows any symlink is rejected), and the opened directory is the same one the path names now (`os.SameFile`). `Lstat` of the name and `RemoveAll` run inside the opened directory: a symlink inside the tree being deleted is deleted itself, its target stays.
 
-## 8. Чем не стал
+## 8. What it did not become
 
-- **Дополнительные корни из `daemon.json` (`tailscale_state_roots`)** — были написаны для папки данных лаунчера на macOS и вычищены до релиза: root не должен ни писать, ни удалять в каталоге пользователя. Вместо этого состояние переезжает в зону демона (§3).
-- **Демон подсказывает путь, клиент пишет сам** — правило имени жило бы в двух программах, а старые клиенты и конфиги, написанные руками, остались бы без защиты.
-- **Подстановка при сохранении конфига** — `active_sha256` разошёлся бы с конфигом клиента.
-- **RPC «оставить этот набор, остальное удалить»** — ошибка в наборе снесла бы чужие ключи разом. `touch` только продлевает, удаление — по одному каталогу.
-- **Срок по часам машины или по датам файлов** — см. §6.
-- **Выдача Taildrop демоном в папку пользователя** (событие от ядра, пользователь и папка в `daemon.json`, смена владельца) — файл до пользователя уже доходит через API ядра: клиент скачивает его и сохраняет сам, от своего имени. Демону осталось только не копить входящие (§6а).
-- **Срок 1 сутки и 30 суток** — сутки стоят входа узлу, выключенному на выходные; 30 суток держат ключи мёртвых узлов месяц. Владелец выбрал неделю.
+- **Additional roots from `daemon.json` (`tailscale_state_roots`)** — were written for the launcher's data folder on macOS and removed before release: root must neither write nor delete in a user's directory. Instead the state moves into the daemon zone (§3).
+- **The daemon suggests the path, the client writes it itself** — the name rule would live in two programs, and old clients and hand-written configs would stay unprotected.
+- **Substitution when the config is saved** — `active_sha256` would diverge from the client's config.
+- **An RPC "keep this set, delete the rest"** — a mistake in the set would wipe other people's keys at once. `touch` only extends, deletion is one directory at a time.
+- **A period by the machine clock or by file dates** — see §6.
+- **Taildrop delivery by the daemon into the user's folder** (an event from the core, the user and folder in `daemon.json`, a change of owner) — the file already reaches the user through the core's API: the client downloads it and saves it itself, as itself. All that is left for the daemon is not to pile up the inbox (§6a).
+- **A period of 1 day and of 30 days** — a day costs a node that was switched off for the weekend a sign-in; 30 days keep the keys of dead nodes for a month. The owner chose a week.
 
-## 9. Тесты
+## 9. Tests
 
-`lxd/`: юнит-тесты на Linux, macOS, Windows в lx-ci.
+`lxd/`: unit tests on Linux, macOS, Windows in lx-ci.
 
-- **Подстановка**: пустой путь, корень, путь глубже сегмента, путь вне зоны, абсолютный путь в зоне, относительный в зоне, переменная окружения; `taildrop_directory` внутри и вне каталога узла; конфиг без tailscale-endpoint'ов и конфиг, где менять нечего, — байт в байт; неизвестные поля и пустые списки endpoint'а целы; конфиг с комментариями; два узла с одним каталогом — отказ.
-- **Имя из тега**: набор символов, ведущие точки, длина, тег без допустимых символов, таблица закреплённых пар «тег → имя» (в ней оба примера из §3.3).
-- **Хранится присланное**: после применения `active_sha256` и выгрузка конфига — по исходному тексту, ядро получило текст с подставленными путями; то же при откате и при старте демона с last-good.
-- **Занятость**: узел без пути занят в своём вычисленном каталоге (`in_use`, `409` на удаление), а не в корне.
-- **Автоуборка**: трассы из [ALGORITHM.md](ALGORITHM.md) §5 — каждая отдельным тестом.
-- **Срок входящих**: трассы [ALGORITHM.md](ALGORITHM.md) §6а — каждая отдельным тестом; `*.partial`, `*.deleted`, симлинк и вложенный каталог целы.
-- **Тег → каталог**: `touch` и удаление по тегу находят каталог с именем, которое написал клиент (не из тега), по записи демона; без записи — по вычисленному имени.
-- **Маршруты lx.50**: список, удаление по имени, отказы по именам `..`, `.`, `../outside`, абсолютному пути, NUL; файл и симлинк — `400`; подмена пути корня и симлинк пользователя в пути корня — отказ. Тесты на симлинки на Windows пропускаются.
+- **Substitution**: an empty path, the root, a path deeper than one segment, a path outside the zone, an absolute path in the zone, a relative one in the zone, an environment variable; `taildrop_directory` inside and outside the node's directory; a config without tailscale endpoints and a config where there is nothing to change — byte for byte; unknown fields and empty lists of the endpoint are intact; a config with comments; two nodes with one directory — a refusal.
+- **Name from the tag**: the character set, leading dots, length, a tag with no valid characters, a table of pinned "tag → name" pairs (it holds both examples from §3.3).
+- **What was sent is what is stored**: after apply, `active_sha256` and the config dump are by the original text, the core received the text with the substituted paths; the same on rollback and on daemon start with last-good.
+- **Busyness**: a node without a path is busy in its computed directory (`in_use`, `409` on deletion), not in the root.
+- **Cleanup**: the traces from [ALGORITHM.md](ALGORITHM.md) §5 — each as a separate test.
+- **Inbox retention**: the traces of [ALGORITHM.md](ALGORITHM.md) §6a — each as a separate test; `*.partial`, `*.deleted`, a symlink and a nested directory are intact.
+- **Tag → directory**: `touch` and deletion by tag find a directory with the name the client wrote (not from the tag), by the daemon's record; with no record — by the computed name.
+- **lx.50 routes**: list, deletion by name, refusals for the names `..`, `.`, `../outside`, an absolute path, NUL; a file and a symlink — `400`; a substituted root path and a user's symlink in the root path — a refusal. Symlink tests are skipped on Windows.

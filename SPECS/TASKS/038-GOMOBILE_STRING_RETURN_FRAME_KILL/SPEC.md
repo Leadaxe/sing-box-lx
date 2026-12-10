@@ -1,33 +1,35 @@
 # SPEC: 038 — GOMOBILE_STRING_RETURN_FRAME_KILL
 
-**Фича:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) |
-| Статус | C (complete) |
-| Ветка | `lx` |
-| Связанные | [[SPECS/TASKS/037-RUNNING_CONFIG_RPC]] (внёс дефект) · [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] (образец возвратов) |
+| Type | B (bug) |
+| Status | C (complete) |
+| Branch | `lx` |
+| Related | [[SPECS/TASKS/037-RUNNING_CONFIG_RPC]] (introduced the defect) · [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] (the model of returns) |
 
-Экспортированный метод `CommandClient`, возвращающий **голый `string`**, убивает
-процесс ядра на android/arm64 при каждом вызове: `fatal error: bulkBarrierPreWrite:
-unaligned arguments`. Это не паника — это `throw`, туннель падает без шанса
-восстановиться. Единственным таким методом был `GetRunningConfig` (задача 037),
-поэтому фича «снапшот работающего конфига» была неработоспособна на Android
-в `v1.14.0-lx.16-rc.3` и в stable `v1.14.0-lx.16`.
+An exported `CommandClient` method that returns a **bare `string`** kills the
+core process on android/arm64 on every call: `fatal error: bulkBarrierPreWrite:
+unaligned arguments`. This is not a panic — it is a `throw`, the tunnel goes down with no chance of
+recovery. The only such method was `GetRunningConfig` (task 037),
+so the "snapshot of the running config" feature was inoperable on Android
+in `v1.14.0-lx.16-rc.3` and in the stable `v1.14.0-lx.16`.
 
-Фикс: метод возвращает объект `*RunningConfig` с геттером `Content()` вместо строки.
-Отгружен в `v1.14.0-lx.17-rc.1`, затем в stable-линии; libbox API изменён, клиенты
-(LxBox, лаунчер) на нём живут.
+The fix: the method returns an object `*RunningConfig` with a getter `Content()` instead of a string.
+Shipped in `v1.14.0-lx.17-rc.1`, then in the stable line; the libbox API changed, the clients
+(LxBox, the launcher) live on it.
 
-## 1. Механизм
+## 1. Mechanism
 
-Разбор верифицирован генерацией биндинга (`go tool cgo`), а не рассуждением.
+The analysis was verified by generating the binding (`go tool cgo`), not by reasoning.
 
-1. Go-строку нельзя отдать в Java как есть. gomobile кодирует её в C-структуру
-   `nstring{void *chars; jsize len}` (`bind/java/seq_android.h`) — **структура несёт
-   указатель**.
-2. cgo строит для callback'а совмещённый фрейм «аргументы + результаты» и помечает его
+1. A Go string cannot be handed to Java as is. gomobile encodes it into the C struct
+   `nstring{void *chars; jsize len}` (`bind/java/seq_android.h`) — **the struct carries
+   a pointer**.
+2. cgo builds a combined "arguments + results" frame for the callback and marks it
    `__attribute__((__packed__))`:
 
    ```c
@@ -39,9 +41,9 @@ unaligned arguments`. Это не паника — это `throw`, туннел�
    } __attribute__((__packed__)) _cgo_argtype;
    ```
 
-   `packed` сбрасывает требование выравнивания структуры до 1 байта, поэтому C-локаль
-   `_cgo_a` перестаёт быть 8-выровненной и на arm64 ложится по 4.
-3. Go-сторона обёртки пишет результат в этот фрейм:
+   `packed` drops the struct's alignment requirement to 1 byte, so the C local
+   `_cgo_a` stops being 8-aligned and on arm64 lands at 4.
+3. The Go side of the wrapper writes the result into this frame:
 
    ```go
    func _cgoexp_..._GetRunningConfig(a *struct{ p0 _Ctype_int32_t; r0 _Ctype_nstring; r1 _Ctype_int32_t }) {
@@ -50,34 +52,34 @@ unaligned arguments`. Это не паника — это `throw`, туннел�
    }
    ```
 
-   Так как `r0` несёт указатель, присваивание компилируется в `runtime.wbMove` →
-   `runtime.bulkBarrierPreWrite`, а тот требует 8-выравнивания:
+   Since `r0` carries a pointer, the assignment compiles to `runtime.wbMove` →
+   `runtime.bulkBarrierPreWrite`, which requires 8-alignment:
    `if (dst|src|size)&(goarch.PtrSize-1) != 0 { throw(...) }`.
-4. `dst = a + 8`, а `a ≡ 4 (mod 8)` → `throw`. Процесс умирает.
+4. `dst = a + 8`, and `a ≡ 4 (mod 8)` → `throw`. The process dies.
 
-## 2. Почему падал ровно этот метод
+## 2. Why exactly this method crashed
 
-Тип возврата определяет, есть ли во фрейме указатель:
+The return type decides whether there is a pointer in the frame:
 
-| Возврат Go | Слот результата в C-фрейме | Указатель во фрейме | Write barrier | Итог |
+| Go return | The result slot in the C frame | A pointer in the frame | Write barrier | Outcome |
 |---|---|---|---|---|
-| `(string, error)` | `nstring` (+`__pad0[4]`) | да | `wbMove` | **kill** |
-| `[]byte` | `nbyteslice` (+`__pad0[4]`) | да | `wbMove` | **kill** |
-| `(*T, error)`, итератор | `int32` refnum | нет | нет | ок |
-| `(int64, error)` | `int64` (+`__pad0[4]`) | нет | нет | ок |
-| `(int32, error)` | `int32` | нет | нет | ок |
+| `(string, error)` | `nstring` (+`__pad0[4]`) | yes | `wbMove` | **kill** |
+| `[]byte` | `nbyteslice` (+`__pad0[4]`) | yes | `wbMove` | **kill** |
+| `(*T, error)`, an iterator | an `int32` refnum | no | no | ok |
+| `(int64, error)` | `int64` (+`__pad0[4]`) | no | no | ok |
+| `(int32, error)` | `int32` | no | no | ok |
 
-`GetRunningConfig` был единственным экспортированным методом `CommandClient` с голым
-`string`; остальные отдают refnum'ы, итераторы или скаляры — отсюда «падает только он».
+`GetRunningConfig` was the only exported `CommandClient` method with a bare
+`string`; the others return refnums, iterators or scalars — hence "only it crashes".
 
-⚠️ Строки в **полях** структур (`Rule.Type/Payload/Action`, `PoolSlot.Tag`) безопасны:
-gomobile отдаёт объект по refnum, а строку — отдельным геттером. Ломается именно
-**возврат метода**, а не наличие строки в контракте.
+⚠️ Strings in the **fields** of structs (`Rule.Type/Payload/Action`, `PoolSlot.Tag`) are safe:
+gomobile hands the object over by refnum, and the string through a separate getter. What breaks is the
+**method return**, not the presence of a string in the contract.
 
-⚠️ `[]byte` дефект **не лечит**: `nbyteslice{void *ptr; jsize len}` — та же форма
-с указателем и тем же packed-фреймом. Вариант отвергнут (проверен генерацией).
+⚠️ `[]byte` does **not cure** the defect: `nbyteslice{void *ptr; jsize len}` is the same shape
+with a pointer and the same packed frame. The variant was rejected (checked by generation).
 
-## 3. Фикс
+## 3. The fix
 
 `experimental/libbox/command_client_command_lx.go`:
 
@@ -89,18 +91,18 @@ func (c *RunningConfig) Content() string { return c.content }
 func (c *CommandClient) GetRunningConfig() (*RunningConfig, error)
 ```
 
-Фрейм становится `{int32 p0; int32 r0; int32 r1}` — без паддинга, без указателя;
-`_cgoCheckResult` для него не генерируется вовсе, барьера нет.
+The frame becomes `{int32 p0; int32 r0; int32 r1}` — no padding, no pointer;
+`_cgoCheckResult` is not generated for it at all, there is no barrier.
 
-Форма совпадает с той, что уже используют `Rule`/`PoolSlot`/итераторы, то есть фикс
-возвращает метод на проверенный путь, а не изобретает новый.
+The shape matches what `Rule`/`PoolSlot`/the iterators already use, so the fix
+puts the method back on a proven path rather than inventing a new one.
 
-**Ломающее изменение libbox API.** Клиент читает документ как `.Content()`.
-Прото- и серверная часть (`daemon/`) не менялись: дефект чисто в биндинге libbox.
+**A breaking libbox API change.** The client reads the document as `.Content()`.
+The proto and server parts (`daemon/`) did not change: the defect is purely in the libbox binding.
 
-## 4. Диагностика: чему в трейсе нельзя верить
+## 4. Diagnostics: what in the trace cannot be trusted
 
-Трейс краша обманчив, и это стоит держать в голове для будущих разборов:
+The crash trace is misleading, and this is worth keeping in mind for future analyses:
 
 ```
 runtime.bulkBarrierPreWrite(0x0?, 0x0?, 0xb400007a8e518000?, 0x12162?)
@@ -108,41 +110,41 @@ runtime.wbMove(0xb400007a8e518000?, 0x12162?, 0x4000b7be38?)
 _cgoexp_..._CommandClient_GetRunningConfig(0x7ac83f7db4)
 ```
 
-- **Все аргументы напечатаны с `?`** — по `runtime/traceback.go` это значит «слот
-  помечен мёртвым, значение недостоверно». `wbMove` — крошечная `nosplit`-функция,
-  которая вообще не спиллит регистры, так что печатается содержимое чужих кадров.
-  Читать `wbMove(typ, dst, src)` по позициям здесь **нельзя**.
-- `0xb400007a8e518000` (одинаков во всех крашах) — не `*_type`, а поле `chars`:
-  указатель в scudo-куче от `C.malloc` внутри `encodeString`.
-- `0x12162`/`0x118f4` — не `dst`, а поле `len` (`nchars*2`): оба чётные, оба меньше
-  `4*len(s)`. Меняются вместе с размером конфига.
-- **Настоящая улика — аргумент `_cgoexp_`:** во всех четырёх крашах он `≡ 4 (mod 8)`.
-  Систематический сдвиг, а не порча памяти.
-- **Вторая улика:** под кадром `_cgoexp_` нет кадра самого Go-метода — упало **до**
-  вызова. Для сравнения, в том же логе у `GetGroups` кадры
-  `main.proxylibbox_...` → `libbox.(*CommandClient).GetGroups` присутствуют.
+- **All arguments are printed with `?`** — per `runtime/traceback.go` this means "the slot
+  is marked dead, the value is unreliable". `wbMove` is a tiny `nosplit` function
+  that does not spill registers at all, so the contents of other frames are printed.
+  `wbMove(typ, dst, src)` **cannot** be read by position here.
+- `0xb400007a8e518000` (the same in all crashes) is not a `*_type` but the `chars` field:
+  a pointer into the scudo heap from `C.malloc` inside `encodeString`.
+- `0x12162`/`0x118f4` are not `dst` but the `len` field (`nchars*2`): both even, both less than
+  `4*len(s)`. They change together with the config size.
+- **The real evidence is the `_cgoexp_` argument:** in all four crashes it is `≡ 4 (mod 8)`.
+  A systematic shift, not memory corruption.
+- **The second piece of evidence:** below the `_cgoexp_` frame there is no frame of the Go method itself — it crashed **before**
+  the call. For comparison, in the same log `GetGroups` has the frames
+  `main.proxylibbox_...` → `libbox.(*CommandClient).GetGroups` present.
 
-Размер конфига (27 КБ) роли не играет: дефект чисто в выравнивании фрейма и
-воспроизводится на строке любой длины.
+The config size (27 KB) plays no role: the defect is purely in the frame alignment and
+reproduces on a string of any length.
 
-## 5. Критерии приёмки
+## 5. Acceptance criteria
 
-- [x] Ни один экспортированный метод `CommandClient` не возвращает `string` или `[]byte`.
-- [x] `GetRunningConfig` отдаёт документ через объект с геттером.
-- [x] Регрессионный тест покрывает **всю поверхность** `CommandClient` (reflection),
-      а не один метод: дефект — свойство типа возврата, любой новый метод с такой
-      формой = тот же баг.
-- [x] Тест доказанно краснеет на старой сигнатуре (проверено откатом).
-- [x] `go build ./...`, `go build -tags with_lx_command ./...`, `gofmt -l`, тесты
-      `experimental/libbox` и `daemon` — зелёные.
-- [x] Device-verify на android/arm64 после выпуска AAR (обязателен для observability-фич,
-      см. runbook §4) — отдельно не проводился: LxBox живёт на этом API с `v1.14.0-lx.17`; снят владельцем 2026-09-24
+- [x] No exported `CommandClient` method returns `string` or `[]byte`.
+- [x] `GetRunningConfig` returns the document through an object with a getter.
+- [x] A regression test covers the **whole surface** of `CommandClient` (reflection),
+      not one method: the defect is a property of the return type, any new method with such
+      a shape = the same bug.
+- [x] The test demonstrably goes red on the old signature (checked by a rollback).
+- [x] `go build ./...`, `go build -tags with_lx_command ./...`, `gofmt -l`, the tests of
+      `experimental/libbox` and `daemon` — green.
+- [x] Device-verify on android/arm64 after the AAR release (mandatory for observability features,
+      see runbook §4) — not run separately: LxBox has lived on this API since `v1.14.0-lx.17`; dropped by the owner 2026-09-24
 
-## 6. Затронутые файлы
+## 6. Touched files
 
-| Файл | Изменение |
+| File | Change |
 |---|---|
-| `experimental/libbox/command_client_command_lx.go` | `RunningConfig` + `Content()`; сигнатура `GetRunningConfig` |
-| `experimental/libbox/command_client_cgo_frame_lx_test.go` | новый: whole-surface guard + тест геттера |
+| `experimental/libbox/command_client_command_lx.go` | `RunningConfig` + `Content()`; the `GetRunningConfig` signature |
+| `experimental/libbox/command_client_cgo_frame_lx_test.go` | new: a whole-surface guard + a getter test |
 
-`daemon/*` и `.proto` не тронуты.
+`daemon/*` and `.proto` are untouched.

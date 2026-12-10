@@ -1,6 +1,6 @@
 # sing-box-lx — тестовый outbound `impair`: управляемо плохая линия внутри ядра
 
-> EN: [lx-impair.md](lx-impair.md) · Фича: [IMPAIR](../SPECS/FEATURES/020-IMPAIR/FEATURE.md)
+> EN: [lx-impair.md](lx-impair.md) · Фича: [IMPAIR](../SPECS/FEATURES/020-IMPAIR/FEATURE.ru.md)
 
 `impair` — outbound **для испытаний**. Соединяется он как `direct` или через свой `detour`. Всё, что
 через него проходит, он намеренно ухудшает: узкое место с очередью, добавочная задержка и её разброс,

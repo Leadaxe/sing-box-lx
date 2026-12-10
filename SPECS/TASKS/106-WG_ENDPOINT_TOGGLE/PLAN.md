@@ -1,30 +1,32 @@
 # PLAN: 106 — WG_ENDPOINT_TOGGLE
 
-Контракт — [SPEC.md](SPEC.md).
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-## Этап 1. Ядро
+Contract — [SPEC.md](SPEC.md).
 
-1. `adapter/idle_suspend_lx.go`: интерфейс `EndpointToggle`, константа `EndpointStateDisabled`.
-2. `protocol/wireguard/endpoint_toggle_lx.go`: `SetEnabled`/`Enabled` по таблице SPEC §2, ошибки `errEndpointDisabled`/`errEndpointNotReady`, `notReadyError()`.
-3. `protocol/wireguard/endpoint.go` (`// lx:`): поле `disabled` в блоке idle-suspend; ранний выход в `SuspendIfIdle`; проверка в `resumeOnDial` сразу после `stampActivity` и повторно под `resumeMu` (дайл, прошедший первую проверку до выключения, не должен разбудить узел); пять отказов дайла через `notReadyError()`.
-4. `protocol/wireguard/endpoint_lazy_lx.go`: `disabled` в `IdleState()` после `building` и `closing`.
+## Stage 1. Core
+
+1. `adapter/idle_suspend_lx.go`: the `EndpointToggle` interface, the `EndpointStateDisabled` constant.
+2. `protocol/wireguard/endpoint_toggle_lx.go`: `SetEnabled`/`Enabled` per the SPEC §2 table, the `errEndpointDisabled`/`errEndpointNotReady` errors, `notReadyError()`.
+3. `protocol/wireguard/endpoint.go` (`// lx:`): the `disabled` field in the idle-suspend block; an early exit in `SuspendIfIdle`; a check in `resumeOnDial` right after `stampActivity` and again under `resumeMu` (a dial that passed the first check before the disable must not wake the node); the five dial refusals go through `notReadyError()`.
+4. `protocol/wireguard/endpoint_lazy_lx.go`: `disabled` in `IdleState()` after `building` and `closing`.
 5. `transport/wireguard/endpoint_suspended_lx.go`: `Suspended()`.
 
-Бюджет (`TeardownForBudget`) не меняется: выключенный узел с собранным устройством уже `idleAsleep && !started && !torndown`, то есть кандидат.
+The budget (`TeardownForBudget`) does not change: a disabled node with a built device is already `idleAsleep && !started && !torndown`, that is, a candidate.
 
-## Этап 2. RPC
+## Stage 2. RPC
 
-1. `daemon/started_service.proto`: RPC и сообщения в блоке `lx_command`, комментарий `GroupItem.endpointState`.
-2. `make -f Makefile.lx lx-proto`; из изменений оставить только `daemon/started_service.pb.go` и `daemon/started_service_grpc.pb.go`, остальное (gofumpt по дереву и сабмодулям) откатить.
-3. `daemon/started_service_endpoint_lx.go` по образцу `started_service_chain_lx.go`: `endpointManager.Get(tag)`, коды по SPEC §3, `state` из `IdleStateReporter`. Близнец `_stub.go` с `Unimplemented`.
+1. `daemon/started_service.proto`: the RPC and messages in the `lx_command` block, the `GroupItem.endpointState` comment.
+2. `make -f Makefile.lx lx-proto`; keep only `daemon/started_service.pb.go` and `daemon/started_service_grpc.pb.go` from the changes, revert the rest (gofumpt across the tree and submodules).
+3. `daemon/started_service_endpoint_lx.go` modeled on `started_service_chain_lx.go`: `endpointManager.Get(tag)`, codes per SPEC §3, `state` from `IdleStateReporter`. A `_stub.go` twin with `Unimplemented`.
 
-## Этап 3. Тесты и сборка
+## Stage 3. Tests and build
 
-- Юниты по SPEC §7.
-- `go test -ldflags "-checklinkname=0"` пакетов `protocol/wireguard`, `transport/wireguard`, `daemon`, `adapter`, `route` с тегами `LX_TAGS` + `with_lx_idle_suspend`, с `LX_TAGS` и без тегов; `-race` для `protocol/wireguard`, `transport/wireguard`.
-- `go build ./...` без тегов; `LX_TAGS` без `with_lx_command`; `LX_TAGS` + `with_lx_idle_suspend`; `make -f Makefile.lx lx-check`.
-- gofmt новых и тронутых файлов.
+- Unit tests per SPEC §7.
+- `go test -ldflags "-checklinkname=0"` of the `protocol/wireguard`, `transport/wireguard`, `daemon`, `adapter`, `route` packages with the tags `LX_TAGS` + `with_lx_idle_suspend`, with `LX_TAGS`, and with no tags; `-race` for `protocol/wireguard`, `transport/wireguard`.
+- `go build ./...` with no tags; `LX_TAGS` without `with_lx_command`; `LX_TAGS` + `with_lx_idle_suspend`; `make -f Makefile.lx lx-check`.
+- gofmt of new and touched files.
 
-## Этап 4. Доки
+## Stage 4. Docs
 
-FEATURE 008 (состояние, RPC, строка задачи), индекс FEATURES (номер задачи), FEATURE 006 (вызов), `lx-energy(.ru).md` (состояние, раздел о переключателе), `lx-config(.ru).md` §8 (состояние), `lxd-grpc-api(.ru).md` (список RPC блока `lx_command`), Roadmap в `SPECS/README.md`, секция changelog.
+FEATURE 008 (state, RPC, task row), the FEATURES index (task number), FEATURE 006 (the call), `lx-energy(.ru).md` (state, the section on the toggle), `lx-config(.ru).md` §8 (state), `lxd-grpc-api(.ru).md` (the list of `lx_command` block RPCs), the Roadmap in `SPECS/README.md`, the changelog section.

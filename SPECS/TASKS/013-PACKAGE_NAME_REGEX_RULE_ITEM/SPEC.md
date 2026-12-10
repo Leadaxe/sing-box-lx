@@ -1,75 +1,77 @@
 # SPEC: 013 — PACKAGE_NAME_REGEX_RULE_ITEM
 
-**Фича:** [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
-|------|----------|
-| Тип | F (feature) — бэкпорт апстрим-фичи |
-| Статус | C (complete) |
+**Feature:** [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)
 
-Добавить rule-item **`package_name_regex`** (route / DNS / headless) — матчинг имени Android-пакета по регулярному выражению. Точечный бэкпорт апстрим-фичи 1.14 на стабильную базу 1.13.13 **без** полной миграции на 1.14.
+| Field | Value |
+|-------|-------|
+| Type | F (feature) — a backport of an upstream feature |
+| Status | C (complete) |
 
-Scope: **все платформы** (фича активна там, где заполняется `ProcessInfo.AndroidPackageNames`, т.е. Android). Build-tag: нет — встроена в ядро роутинга.
+Add the rule item **`package_name_regex`** (route / DNS / headless) — matching an Android package name by a regular expression. A targeted backport of an upstream 1.14 feature onto the stable base 1.13.13 **without** a full migration to 1.14.
 
-> **Обновление (2026-07-02, база 1.14.0-alpha.35, аудит SPEC 022 #19):** после миграции базы на 1.14 сам impl (`route/rule/rule_item_package_name_regex.go` + поле `option.RawDefaultRule.PackageNameRegex`) стал **нативным upstream** — бэкпорт-дельта по коду больше не нужна и растворилась в базе. НО LX-тест `route/rule/rule_item_package_name_regex_test.go` **сохраняется намеренно**: upstream своего теста для этого item не поставляет (проверено на базе и на `upstream/testing`), так что это единственное покрытие фичи. Тест изолирован в своём `_test.go`, тестирует стабильный публичный API (`NewPackageNameRegexItem`/`Match`) и ребейз-конфликтов не несёт.
+Scope: **all platforms** (the feature is active wherever `ProcessInfo.AndroidPackageNames` is filled, i.e. Android). Build tag: none — it is built into the routing core.
 
----
-
-## 1. Проблема / контекст
-
-Запрос (2026-06-23): нужен `package_name_regex` в проекте. У апстрима поле существует **только с sing-box 1.14.0** (commit [`941ce58b`](https://github.com/SagerNet/sing-box/commit/941ce58b) «Add `package_name_regex` route, DNS and headless rule item»), в ветке 1.13.x его нет. На нашей базе уже есть `package_name` (точное совпадение, map-lookup) — но не regex-вариант.
-
-Полная миграция 1.13.13→1.14 оценена отдельным feasibility-разбором как ~1,5–2 дня работы с главным риском в ребейзе AmneziaWG-подмодуля `wireguard-go` (база 506b763 → v0.0.3, ветки diverged 52/51, ручная переинсерция §010 android-GRO fix). Сама же фича `package_name_regex` — изолированный add в `route/rule`, **не трогает** ни один awg/xhttp/selector/build-tag файл и **не гейтится** новым build-тегом. Поэтому выбран точечный бэкпорт, а полная миграция отложена до выхода **v1.14.0 stable** (её штатно подхватит существующий `lx-rebase.yml`, который по дизайну исключает alpha/beta/rc).
-
-Апстрим-коммит `941ce58b` дополнительно содержит хунк про `C.RuleSetVersion5` в `option/rule_set.go` — это часть отдельного rule-set v5 (1.14), **не относится** к фиче и **не переносится** (на нашей базе `RuleSetVersionCurrent = RuleSetVersion4`).
+> **Update (2026-07-02, base 1.14.0-alpha.35, audit SPEC 022 #19):** after the base migration to 1.14 the impl itself (`route/rule/rule_item_package_name_regex.go` + the field `option.RawDefaultRule.PackageNameRegex`) became **native upstream** — the backport delta in code is no longer needed and dissolved into the base. BUT the LX test `route/rule/rule_item_package_name_regex_test.go` is **kept deliberately**: upstream ships no test of its own for this item (checked on the base and on `upstream/testing`), so this is the only coverage of the feature. The test is isolated in its own `_test.go`, tests the stable public API (`NewPackageNameRegexItem`/`Match`) and carries no rebase conflicts.
 
 ---
 
-## 2. Цель
+## 1. Problem / context
 
-Правило роутинга / DNS-правило / headless-правило (rule-set) с полем `package_name_regex: ["^com\\.termux.*", ...]` матчит соединение, если хотя бы одно из имён пакетов в `metadata.ProcessInfo.AndroidPackageNames` удовлетворяет хотя бы одному из выражений. Семантика и сообщения об ошибках — идентичны апстрим-1.14.
+Request (2026-06-23): `package_name_regex` is needed in the project. In upstream the field exists **only since sing-box 1.14.0** (commit [`941ce58b`](https://github.com/SagerNet/sing-box/commit/941ce58b) "Add `package_name_regex` route, DNS and headless rule item"), it is not in the 1.13.x branch. Our base already has `package_name` (an exact match, a map lookup) — but not the regex variant.
 
----
+A full migration 1.13.13→1.14 was estimated by a separate feasibility analysis at about 1.5–2 days of work, with the main risk in rebasing the AmneziaWG submodule `wireguard-go` (base 506b763 → v0.0.3, branches diverged 52/51, manual re-insertion of the §010 android-GRO fix). The `package_name_regex` feature itself is an isolated add in `route/rule`, **does not touch** a single awg/xhttp/selector/build-tag file and is **not gated** by a new build tag. Therefore a targeted backport was chosen, and the full migration was postponed until the release of **v1.14.0 stable** (the existing `lx-rebase.yml` will pick it up as a matter of course; by design it excludes alpha/beta/rc).
 
-## 3. Требования
-
-### 3.1 Новый rule-item
-- Файл `route/rule/rule_item_package_name_regex.go` — дословно апстрим-версия из `941ce58b`: `PackageNameRegexItem` с `[]*regexp.Regexp`, конструктор `NewPackageNameRegexItem([]string) (*PackageNameRegexItem, error)` (компиляция через `regexp.Compile`, ошибка `parse expression <i>`), `Match` по `AndroidPackageNames`, человекочитаемый `String()` (усечение до 3 выражений в описании).
-
-### 3.2 Option-поля
-- `PackageNameRegex badoption.Listable[string]` с тегом `json:"package_name_regex,omitempty"` — сразу после `PackageName` в трёх структурах: `option.RawDefaultRule` ([option/rule.go](../../../option/rule.go)), `option.RawDefaultDNSRule` ([option/rule_dns.go](../../../option/rule_dns.go)), `option.DefaultHeadlessRule` ([option/rule_set.go](../../../option/rule_set.go)). Выравнивание struct-тегов — под существующий столбец каждого файла (gofmt-чисто).
-
-### 3.3 Регистрация item в правилах
-- В `NewDefaultRule` ([route/rule/rule_default.go](../../../route/rule/rule_default.go)), `NewDefaultDNSRule` ([route/rule/rule_dns.go](../../../route/rule/rule_dns.go)), `NewDefaultHeadlessRule` ([route/rule/rule_headless.go](../../../route/rule/rule_headless.go)) — блок `if len(options.PackageNameRegex) > 0 { ... }` сразу после `PackageName`-блока, с проброской ошибки `E.Cause(err, "package_name_regex")`. Все три конструктора уже возвращают `error` на нашей базе — сигнатуры не меняются.
-
-### 3.4 Cond-функции
-- `isProcessRule` / `isProcessDNSRule` ([route/rule_conds.go](../../../route/rule_conds.go)) и `isProcessHeadlessRule` ([route/rule/rule_set.go](../../../route/rule/rule_set.go)) — добавить `|| len(rule.PackageNameRegex) > 0`, чтобы правило с одним лишь `package_name_regex` корректно классифицировалось как process-rule.
-
-### 3.5 Что НЕ трогаем
-- Хунк `RuleSetVersion5` из апстрим-коммита (см. §1) — **не переносим**.
-- Документацию апстрима (`docs/`) бэкпортить не обязательно; референс — официальная страница route/rule.
+The upstream commit `941ce58b` additionally contains a hunk about `C.RuleSetVersion5` in `option/rule_set.go` — it is part of the separate rule-set v5 (1.14), **does not belong** to the feature and **is not carried over** (on our base `RuleSetVersionCurrent = RuleSetVersion4`).
 
 ---
 
-## 4. Критерии приёмки
+## 2. Goal
 
-- `go build ./...` без тегов и сборка с lx-тегами (`with_gvisor with_quic with_wireguard with_utls with_clash_api with_xhttp with_awg`) — ок. ✅
-- `go vet ./route/... ./option/...` и `gofmt -l` по затронутым файлам — чисто. ✅
-- Юнит-тест `route/rule/rule_item_package_name_regex_test.go` зелёный: матч префикса/якоря `$`, матч одного из нескольких пакетов, no-match, nil `ProcessInfo` (без паники), ошибка на невалидном выражении. ✅
-- Ребейз-зона: фича — это новый файл + точечные правки в 6 файлах роутинга/опций; коллизий с awg/xhttp/selector/CI-кластерами нет (подтверждено feasibility-разбором).
+A routing rule / DNS rule / headless rule (rule-set) with the field `package_name_regex: ["^com\\.termux.*", ...]` matches a connection if at least one of the package names in `metadata.ProcessInfo.AndroidPackageNames` satisfies at least one of the expressions. The semantics and the error messages are identical to upstream 1.14.
 
 ---
 
-## 5. Вне скоупа
+## 3. Requirements
 
-- Полная миграция на 1.14 (отложена до v1.14.0 stable; отдельный feasibility-отчёт).
-- Прочие 1.14-матчеры (`source_mac_address`, `source_hostname`, `preferred_by`, DNS response-matching), DNS-экшены `evaluate`/`respond`, rule-set v5, `tls_spoof`.
-- Заполнение `AndroidPackageNames` на не-Android платформах (определяется upstream-логикой process-resolver).
+### 3.1 The new rule item
+- The file `route/rule/rule_item_package_name_regex.go` — verbatim the upstream version from `941ce58b`: `PackageNameRegexItem` with `[]*regexp.Regexp`, the constructor `NewPackageNameRegexItem([]string) (*PackageNameRegexItem, error)` (compilation through `regexp.Compile`, the error `parse expression <i>`), `Match` over `AndroidPackageNames`, a human-readable `String()` (truncation to 3 expressions in the description).
+
+### 3.2 Option fields
+- `PackageNameRegex badoption.Listable[string]` with the tag `json:"package_name_regex,omitempty"` — right after `PackageName` in three structs: `option.RawDefaultRule` ([option/rule.go](../../../option/rule.go)), `option.RawDefaultDNSRule` ([option/rule_dns.go](../../../option/rule_dns.go)), `option.DefaultHeadlessRule` ([option/rule_set.go](../../../option/rule_set.go)). The alignment of struct tags follows the existing column of each file (gofmt-clean).
+
+### 3.3 Registering the item in rules
+- In `NewDefaultRule` ([route/rule/rule_default.go](../../../route/rule/rule_default.go)), `NewDefaultDNSRule` ([route/rule/rule_dns.go](../../../route/rule/rule_dns.go)), `NewDefaultHeadlessRule` ([route/rule/rule_headless.go](../../../route/rule/rule_headless.go)) — a block `if len(options.PackageNameRegex) > 0 { ... }` right after the `PackageName` block, passing the error through as `E.Cause(err, "package_name_regex")`. All three constructors already return `error` on our base — the signatures do not change.
+
+### 3.4 Cond functions
+- `isProcessRule` / `isProcessDNSRule` ([route/rule_conds.go](../../../route/rule_conds.go)) and `isProcessHeadlessRule` ([route/rule/rule_set.go](../../../route/rule/rule_set.go)) — add `|| len(rule.PackageNameRegex) > 0`, so that a rule with only `package_name_regex` is classified correctly as a process rule.
+
+### 3.5 What we do NOT touch
+- The `RuleSetVersion5` hunk of the upstream commit (see §1) — **we do not carry it over**.
+- Backporting the upstream documentation (`docs/`) is not required; the reference is the official route/rule page.
 
 ---
 
-## 6. Ссылки
+## 4. Acceptance criteria
 
-- [Upstream commit 941ce58b](https://github.com/SagerNet/sing-box/commit/941ce58b) — исходная апстрим-фича (route/DNS/headless + docs + rule-set v5 хунк).
-- [Документация route/rule#package_name_regex](https://sing-box.sagernet.org/configuration/route/rule/#package_name_regex) — «Match android package name using regular expression», since 1.14.0.
-- Feasibility-разбор миграции 1.13.13→1.14 (этой сессии) — обоснование точечного бэкпорта вместо полного перехода.
+- `go build ./...` without tags and a build with the lx tags (`with_gvisor with_quic with_wireguard with_utls with_clash_api with_xhttp with_awg`) — ok. ✅
+- `go vet ./route/... ./option/...` and `gofmt -l` on the touched files — clean. ✅
+- The unit test `route/rule/rule_item_package_name_regex_test.go` is green: a prefix/`$`-anchor match, a match of one of several packages, no-match, nil `ProcessInfo` (no panic), an error on an invalid expression. ✅
+- Rebase zone: the feature is a new file + targeted changes in 6 routing/option files; there are no collisions with the awg/xhttp/selector/CI clusters (confirmed by the feasibility analysis).
+
+---
+
+## 5. Out of scope
+
+- A full migration to 1.14 (postponed until v1.14.0 stable; a separate feasibility report).
+- Other 1.14 matchers (`source_mac_address`, `source_hostname`, `preferred_by`, DNS response matching), the DNS actions `evaluate`/`respond`, rule-set v5, `tls_spoof`.
+- Filling `AndroidPackageNames` on non-Android platforms (determined by the upstream process-resolver logic).
+
+---
+
+## 6. References
+
+- [Upstream commit 941ce58b](https://github.com/SagerNet/sing-box/commit/941ce58b) — the original upstream feature (route/DNS/headless + docs + the rule-set v5 hunk).
+- [Documentation route/rule#package_name_regex](https://sing-box.sagernet.org/configuration/route/rule/#package_name_regex) — "Match android package name using regular expression", since 1.14.0.
+- The feasibility analysis of the 1.13.13→1.14 migration (of this session) — the rationale for a targeted backport instead of a full switch.

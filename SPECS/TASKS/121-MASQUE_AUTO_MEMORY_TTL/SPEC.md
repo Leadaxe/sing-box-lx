@@ -1,66 +1,68 @@
 # SPEC: 121 — MASQUE_AUTO_MEMORY_TTL
 
-**Фича:** [009-MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [009-MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — `vhttp: auto` после одного быстрого отказа h3 парковал узел на h2 до рестарта или отказа h2 |
-| Статус | D (done) — 2026-10-09: код, юниты, прогон на живом WARP с GL ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); закрыта владельцем 2026-11-14 |
-| Ветка | `lx` |
-| Build-tag | нет (lx-файл `protocol/masque/outbound.go`) |
-| Источник | Наблюдение на стенде [120](../120-MTU_ALIGN/HISTORY.md#task-120-implementation-report): ~25 % подъёмов h3-туннеля к WARP падают сразу с `PROTOCOL_VIOLATION (remote)`, повтор проходит |
-| Связано | [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) (память режима), [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) (сброс памяти при отказе h2) |
+| Type | B (bug) — `vhttp: auto` after a single fast h3 failure parked the node on h2 until a restart or an h2 failure |
+| Status | D (done) — 2026-10-09: code, units, a run against live WARP from GL ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); closed by the owner 2026-11-14 |
+| Branch | `lx` |
+| Build tag | none (the lx file `protocol/masque/outbound.go`) |
+| Source | An observation on the stand of [120](../120-MTU_ALIGN/HISTORY.md#task-120-implementation-report): ~25 % of h3 tunnel bring-ups to WARP fail at once with `PROTOCOL_VIOLATION (remote)`, a retry passes |
+| Related | [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) (mode memory), [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) (memory reset on an h2 failure) |
 
-Память h2 в `auto` — окно по лестнице: первая победа h2 помнится 1 с (на деле — «следующий
-подъём снова пробует h3»), каждая следующая победа h2 берёт следующую ступень — 10 с, 30 с,
-5 мин, 10 мин (верхняя повторяется), победа h3 возвращает на первую. Быстрый отказ h3 и тишина идут по одному правилу.
+The h2 memory in `auto` is a window by a ladder: the first h2 win is remembered for 1 s (in effect — "the
+next bring-up tries h3 again"), every following h2 win takes the next rung — 10 s, 30 s, 5 min,
+10 min (the top one repeats), an h3 win returns to the first. A fast h3 failure and silence follow one rule.
 
-## 1. Проблема
+## 1. The problem
 
-Память режима из 074 придумана под один отказ — эндпоинт или TCP-only-хоп перед ним **молча
-глотает QUIC**: ошибки нет, есть 3 с тишины, и платить их на каждом подъёме незачем. 108
-добавил обратный ход только при отказе самого h2.
+The mode memory from 074 was designed for one failure — an endpoint or a TCP-only hop in front of it
+**silently swallows QUIC**: there is no error, there are 3 s of silence, and there is no point paying them on
+every bring-up. 108 added the way back only for a failure of h2 itself.
 
-На живом WARP есть другой класс: сервер принимает QUIC, отвечает SETTINGS и закрывает
-соединение на CONNECT-IP с `PROTOCOL_VIOLATION` без причины — за ~70 мс, сериями по 2–3 подъёма,
-затем снова работает (стенд GL, 2026-10-09: 3 из 12 подъёмов, не зависит от `InitialPacketSize`).
-Для `auto` это выглядело как «h3 упал → h2 победил → запомнить h2»: один такой сбой уводил узел
-на TCP до рестарта процесса или до отказа h2 — молча, при живом h3.
+Live WARP has another class: the server accepts QUIC, answers SETTINGS and closes the connection on
+CONNECT-IP with `PROTOCOL_VIOLATION` without a reason — in ~70 ms, in series of 2–3 bring-ups,
+then works again (GL stand, 2026-10-09: 3 of 12 bring-ups, independent of `InitialPacketSize`).
+For `auto` this looked like "h3 failed → h2 won → remember h2": one such glitch moved the node
+to TCP until the process restarted or h2 failed — silently, with h3 alive.
 
-## 2. Поведение
+## 2. Behavior
 
-| Событие | Память | Окно |
+| Event | Memory | Window |
 |---|---|---|
-| h2 победил (h3 молчал 3 с **или** отказал быстро — `PROTOCOL_VIOLATION`, `connection refused`, …) | h2 до истечения окна | текущая ступень: 1 с → 10 с → 30 с → 5 мин → 10 мин (ступень за каждую победу h2, верхняя повторяется) |
-| Подъём по запомненному h2 | та же запись | окно **не продлевается**: отсчёт от фолбэка, h3 пробуется не чаще раза за окно |
-| Окно истекло | сбрасывается на чтении, Info «remembered h2 expired after …; trying h3 first again» | следующий подъём — h3 → h2; если h2 снова победил, следующая ступень |
-| h3 победил (сразу или поздно, после отказа h2) | h3 без окна | лестница возвращается на первую ступень: следующая победа h2 снова получит 1 с |
-| Отказ запомненного h2 | сбрасывается немедленно (108) | ступень не трогается |
-| Отмена вызывающим | ничего (074) | — |
+| h2 won (h3 was silent for 3 s **or** failed fast — `PROTOCOL_VIOLATION`, `connection refused`, …) | h2 until the window expires | the current rung: 1 s → 10 s → 30 s → 5 min → 10 min (a rung per h2 win, the top one repeats) |
+| A bring-up from remembered h2 | the same record | the window is **not extended**: counted from the fallback, h3 is tried no more than once per window |
+| The window expired | reset on read, Info "remembered h2 expired after …; trying h3 first again" | the next bring-up is h3 → h2; if h2 won again, the next rung |
+| h3 won (at once or late, after an h2 failure) | h3 without a window | the ladder returns to the first rung: the next h2 win gets 1 s again |
+| Failure of remembered h2 | reset immediately (108) | the rung is not touched |
+| Cancellation by the caller | nothing (074) | — |
 
-Что это даёт: один случайный отказ h3 стоит ровно один туннель на h2 — следующий подъём
-снова на h3. Канал, где h3 закрыт постоянно, за 4 подъёма сходится к пробе h3 раз в 10 мин (цена пробы —
-3 с тишины на том подъёме). Ступеней мало намеренно: при молчащем h3 каждая ступень короче
-периода пересоздания туннеля стоит одну 3-секундную пробу (при `idle_timeout: 5m` — 4 пробы
-за ~20 мин, при ×2 с 0.1 с было бы 12 за час). С выключенным `idle_timeout` (дефолт) подъём туннеля —
-редкое событие, и в обоих случаях расход незаметен.
+What this gives: one random h3 failure costs exactly one tunnel on h2 — the next bring-up
+is on h3 again. A channel where h3 is closed permanently converges in 4 bring-ups to an h3 probe once per 10 min (the cost of a probe is
+3 s of silence on that bring-up). The rungs are few on purpose: with silent h3, every rung shorter than
+the tunnel recreation period costs one 3-second probe (with `idle_timeout: 5m` — 4 probes
+in ~20 min; with ×2 starting from 0.1 s it would be 12 per hour). With `idle_timeout` off (the default) a tunnel bring-up is
+a rare event, and in both cases the cost is unnoticeable.
 
-## 3. Требования
+## 3. Requirements
 
-1. Победа h2 записывается с окном по лестнице `autoH2MemoryLadder` = 1 с, 10 с, 30 с, 5 мин,
-   10 мин: первая победа — первая ступень, каждая следующая — следующая, верхняя повторяется;
-   по истечении память сбрасывается на чтении, следующий подъём начинает с h3.
-2. Подъём по запомненному h2 окно не продлевает.
-3. Победа h3 помнится без окна и возвращает лестницу на первую ступень.
-4. Отказ запомненного h2 (108), отмена вызывающим (074) и остальное поведение `auto` не
-   меняются. Outbound без проводки лестницы (юниты) помнит h2 без окна, как до 121.
+1. An h2 win is recorded with a window by the ladder `autoH2MemoryLadder` = 1 s, 10 s, 30 s, 5 min,
+   10 min: the first win — the first rung, each following one — the next rung, the top one repeats;
+   on expiry the memory is reset on read, and the next bring-up starts with h3.
+2. A bring-up from remembered h2 does not extend the window.
+3. An h3 win is remembered without a window and returns the ladder to the first rung.
+4. A failure of remembered h2 (108), cancellation by the caller (074) and the rest of the `auto` behavior do not
+   change. An outbound without ladder wiring (units) remembers h2 without a window, as before 121.
 
-## 4. Границы
+## 4. Limits
 
-- **Повтор h3 на быстрый отказ в той же попытке** (вместо ухода на h2) не делается здесь:
-  отдельное решение после исследования причины.
-- **Ступень не персистентна** между процессами и сбрасывается `Close()`.
-- **Причина `PROTOCOL_VIOLATION`** не исследуется: гипотезы — разные бэкенды за anycast
-  `162.159.198.2`, 0-RTT (`quic.DialEarly`), наша h3-специфика (`0x276`, пустой `User-Agent`).
-  Программа опытов — в [IMPLEMENTATION_REPORT 120](../120-MTU_ALIGN/HISTORY.md#task-120-implementation-report).
-- Режим `vhttp: h3` (пин) не затрагивается: быстрый отказ там остаётся ошибкой dial'а.
+- **Retrying h3 on a fast failure** in the same attempt (instead of moving to h2) is not done here:
+  a separate decision after investigating the cause.
+- **The rung is not persistent** between processes and is reset by `Close()`.
+- **The cause of `PROTOCOL_VIOLATION`** is not investigated: the hypotheses are different backends behind the anycast
+  `162.159.198.2`, 0-RTT (`quic.DialEarly`), our h3 specifics (`0x276`, an empty `User-Agent`).
+  The experiment program is in [IMPLEMENTATION_REPORT 120](../120-MTU_ALIGN/HISTORY.md#task-120-implementation-report).
+- The `vhttp: h3` mode (a pin) is not affected: a fast failure there stays a dial error.

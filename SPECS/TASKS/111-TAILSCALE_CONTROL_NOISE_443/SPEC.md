@@ -1,102 +1,104 @@
 # SPEC: 111 — TAILSCALE_CONTROL_NOISE_443
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B — поведение апстрима (tailscale) ломается на сетях с DPI, чиним у себя |
-| Статус | C (complete) — фикс в дереве, юнит пройден; полевая проверка на роутере — после выката |
-| Ветка | `lx` |
+| Type | B — upstream (tailscale) behavior breaks on networks with DPI, we fix it on our side |
+| Status | C (complete) — the fix is in the tree, the unit test passes; field check on the router — after rollout |
+| Branch | `lx` |
 | Base | `1f08c056c` (v1.14.2-lx.8) |
-| Связанные | Полевой разбор 2026-09-29, роутер RouteRich (OpenWrt), `tailscale` endpoint с `advertise_exit_node` |
+| Related | Field analysis 2026-09-29, RouteRich router (OpenWrt), a `tailscale` endpoint with `advertise_exit_node` |
 
-**Touches:** реестр HOTFIXES (новая строка). Апстримные файлы не тронуты: один новый файл
-`protocol/tailscale/control_https_lx.go` (+ тест).
+**Touches:** the HOTFIXES register (a new row). Upstream files are untouched: one new file
+`protocol/tailscale/control_https_lx.go` (+ a test).
 
 ## Why
 
-Tailscale-клиент открывает канал к координатору (`controlplane.tailscale.com`) сначала по голому
-HTTP на **порт 80** и переводит соединение на Noise заголовком `Upgrade`. Порт 443 (Noise внутри
-TLS) — только запасной: он пробуется, если 80 не ответил быстро, или если предыдущее соединение
-было недавно (`controlhttp.Dialer.forceNoise443`, эвристика против tailscale/tailscale#13597).
+The Tailscale client opens a channel to the coordinator (`controlplane.tailscale.com`) first over plain
+HTTP on **port 80** and switches the connection to Noise with an `Upgrade` header. Port 443 (Noise inside
+TLS) is only a fallback: it is tried if 80 did not answer quickly, or if the previous connection
+was recent (`controlhttp.Dialer.forceNoise443`, a heuristic against tailscale/tailscale#13597).
 
-На сети с DPI, который замораживает поток на порту 80 после смены протокола, получается тупик:
+On a network with DPI that freezes the flow on port 80 after the protocol switch, this ends in a dead end:
 
-1. Соединение на 80 устанавливается мгновенно, регистрация и первая карта сети проходят.
-2. Дальше поток замерзает: исходящие данные не подтверждаются, входящие не приходят, но сокет не
-   закрыт.
-3. Сторож долгого опроса (120 с) отменяет **запрос**, а не соединение; следующий запрос уходит в тот
-   же мёртвый сокет. До новой попытки соединения, а значит и до перехода на 443, дело не доходит.
-4. Восстановление наступает, только когда ядро ОС закрывает сокет по исчерпанию перепосылок
-   (`tcp_retries2`, ~15 минут); после этого tailscale открывает канал на 443.
+1. The connection on 80 is established instantly, registration and the first network map go through.
+2. Then the flow freezes: outgoing data is not acknowledged, incoming data does not arrive, but the socket is
+   not closed.
+3. The long-poll watchdog (120 s) cancels the **request**, not the connection; the next request goes into the
+   same dead socket. A new connection attempt, and with it the switch to 443, never happens.
+4. Recovery comes only when the OS kernel closes the socket after retransmissions run out
+   (`tcp_retries2`, ~15 minutes); after that tailscale opens the channel on 443.
 
-Каждый перезапуск ядра (deploy конфига, рестарт службы) повторяет цикл: узел ~15 минут не
-синхронизируется с координатором. Трафик через exit node при этом идёт по старой карте сети через
-DERP, консоль Tailscale показывает узел отключённым.
+Every core restart (config deploy, service restart) repeats the cycle: the node does not sync with the
+coordinator for ~15 minutes. Meanwhile traffic through the exit node goes by the old network map
+via DERP, and the Tailscale console shows the node as disconnected.
 
-### Полевые факты (2026-09-29)
+### Field facts (2026-09-29)
 
-- Лог endpoint'а: `control: map response long-poll timed out!` ровно через 120 с после последней
-  карты, повторно через каждые 120 с; `PollNetMap: Post "https://controlplane.tailscale.com/machine/map": context canceled`;
-  новых `creating new noise client` нет. Повторилось после двух перезапусков подряд.
-- Сокет на роутере: `93.100.173.230:36090 → 192.200.0.107:80 ESTABLISHED`, `Send-Q 5186`,
-  `Recv-Q 0`; в `/proc/net/tcp` — таймер перепосылки активен, `retr 0x0A`.
-- Спустя время канал восстановился сам — на `192.200.0.113:443`.
-- Трафик роутера в сторону координатора идёт напрямую (у endpoint'а нет `detour`), мимо
-  `route.rules`: к правке маршрутизации лаунчера (issue #139) не относится.
+- Endpoint log: `control: map response long-poll timed out!` exactly 120 s after the last
+  map, repeated every 120 s; `PollNetMap: Post "https://controlplane.tailscale.com/machine/map": context canceled`;
+  no new `creating new noise client`. Repeated after two restarts in a row.
+- Socket on the router: `93.100.173.230:36090 → 192.200.0.107:80 ESTABLISHED`, `Send-Q 5186`,
+  `Recv-Q 0`; in `/proc/net/tcp` the retransmit timer is active, `retr 0x0A`.
+- After a while the channel recovered on its own — on `192.200.0.113:443`.
+- The router's traffic toward the coordinator goes directly (the endpoint has no `detour`), bypassing
+  `route.rules`: unrelated to the launcher's routing fix (issue #139).
 
-### Почему не конфигом
+### Why not a config
 
-- В опциях endpoint'а (`option/tailscale.go`) рычага для порта нет.
-- `control_url` с явным `:443` не помогает: `ts2021.NewClient` ставит пустой `httpPort`, но
-  `controlhttp.Dialer.dialHostOpt` строит адрес через `strDef(a.HTTPPort, "80")` и всё равно
-  пробует 80 первым. К тому же пользователь официального Tailscale этот URL не знает — в формах
-  лаунчера и LxBox есть только ключ.
-- `detour` на endpoint'е работает, но гоняет координатор и DERP через VPN без необходимости и
-  требует от пользователя диагноза.
+- There is no knob for the port in the endpoint options (`option/tailscale.go`).
+- `control_url` with an explicit `:443` does not help: `ts2021.NewClient` sets an empty `httpPort`, but
+  `controlhttp.Dialer.dialHostOpt` builds the address via `strDef(a.HTTPPort, "80")` and still
+  tries 80 first. Besides, a user of official Tailscale does not know this URL — the launcher and LxBox
+  forms have only the key.
+- `detour` on the endpoint works, but needlessly routes the coordinator and DERP through the VPN and
+  requires the user to make a diagnosis.
 
 ## What
 
-Ядро lx по умолчанию ходит к координатору Tailscale только по Noise поверх HTTPS (443) —
-штатным рычагом tailscale `TS_FORCE_NOISE_443`.
+By default the lx core talks to the Tailscale coordinator only over Noise on top of HTTPS (443) —
+with tailscale's own knob `TS_FORCE_NOISE_443`.
 
-- Если переменная окружения `TS_FORCE_NOISE_443` не задана, при инициализации пакета
-  `protocol/tailscale` выставляется `envknob.Setenv("TS_FORCE_NOISE_443", "true")`.
-  `envknob.Setenv` обновляет и уже зарегистрированное значение, которое читает `controlhttp`.
-- Явно заданная переменная (в том числе `false`) не переписывается — ручка отключения остаётся у
-  пользователя.
-- Действует на весь процесс, на все tailscale-endpoint'ы. Прямой UDP между узлами, DERP и
-  маршрутизация не меняются — только транспорт канала к координатору.
+- If the environment variable `TS_FORCE_NOISE_443` is not set, `protocol/tailscale` calls
+  `envknob.Setenv("TS_FORCE_NOISE_443", "true")` on package init.
+  `envknob.Setenv` also updates the already registered value that `controlhttp` reads.
+- An explicitly set variable (including `false`) is not overwritten — the knob to turn it off stays with
+  the user.
+- It applies to the whole process, to all tailscale endpoints. Direct UDP between nodes, DERP and
+  routing do not change — only the transport of the channel to the coordinator.
 
-**Цена.** Канал к координатору шифруется дважды (Noise внутри TLS); авторы tailscale оценивают
-затраты как крошечные, трафик там служебный. Первый дайл больше не ждёт гонки 80/443.
+**Cost.** The channel to the coordinator is encrypted twice (Noise inside TLS); the tailscale authors estimate
+the cost as tiny, the traffic there is service traffic. The first dial no longer waits for the 80/443 race.
 
-**Инвариант §3.2.** Поведение по умолчанию меняется без build-tag — это хотфикс по §3.1
-(воспроизведён в поле, есть тест и условие снятия), как остальные записи реестра HOTFIXES.
+**Invariant §3.2.** The default behavior changes without a build tag — this is a hotfix per §3.1
+(reproduced in the field, has a test and a removal condition), like the other HOTFIXES register entries.
 
-## Тест
+## Test
 
 `protocol/tailscale/control_https_lx_test.go` — `TestForceNoise443Default`:
-после инициализации пакета зарегистрированный `TS_FORCE_NOISE_443` (тот же указатель, что читает
-`controlhttp`) равен `true`; явное `false` не переписывается; незаданная переменная получает `true`.
+after the package init the registered `TS_FORCE_NOISE_443` (the same pointer `controlhttp` reads)
+equals `true`; an explicit `false` is not overwritten; an unset variable gets `true`.
 
 ```
 go test -tags with_gvisor,with_tailscale -ldflags=-checklinkname=0 ./protocol/tailscale -run TestForceNoise443Default -count=1
 ```
 
-Полевая проверка: после выката на роутер `netstat -tnp` показывает канал sing-box к
-`controlplane.tailscale.com` на `:443` сразу после старта, консоль Tailscale держит «Connected»
-дольше 2 минут после рестарта.
+Field check: after rollout to the router, `netstat -tnp` shows the sing-box channel to
+`controlplane.tailscale.com` on `:443` right after start, and the Tailscale console keeps "Connected"
+for more than 2 minutes after a restart.
 
-## Условие снятия
+## Removal condition
 
-Любое из:
+Any of:
 
-- tailscale при таймауте долгого опроса закрывает соединение и дайлит заново (тогда эвристика
-  «недавний дайл → 443» срабатывает за ~2 минуты, а не за ~15);
-- tailscale переходит на 443 по умолчанию или `control_url` с явным `https://…:443` перестаёт
-  пробовать порт 80;
-- sing-box даёт опцию endpoint'а для транспорта канала к координатору.
+- on a long-poll timeout tailscale closes the connection and dials again (then the heuristic
+  "recent dial → 443" fires in ~2 minutes, not ~15);
+- tailscale switches to 443 by default, or `control_url` with an explicit `https://…:443` stops
+  trying port 80;
+- sing-box provides an endpoint option for the transport of the channel to the coordinator.
 
-Проверять при бампе `github.com/sagernet/tailscale` (`control/controlhttp/client.go`,
+Check on a bump of `github.com/sagernet/tailscale` (`control/controlhttp/client.go`,
 `control/controlclient/direct.go`).

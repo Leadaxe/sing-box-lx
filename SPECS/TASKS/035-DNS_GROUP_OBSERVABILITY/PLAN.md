@@ -1,48 +1,50 @@
-# PLAN 035 — наблюдаемость DNS-группы
+# PLAN 035 — DNS group observability
 
-## Файлы
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
+
+## Files
 
 ### lx-owned
 
-| Файл | Правка |
+| File | Edit |
 |------|--------|
-| `common/dnstrack/query_trace.go` | Холдер `QueryTrace`: write-once effective, `groupPath` (prepend), `attempts`, `racer`; `WithQueryTraceIfTracking` (гейт по HasSubscribers); снимок под мьютексом |
+| `common/dnstrack/query_trace.go` | The `QueryTrace` holder: write-once effective, `groupPath` (prepend), `attempts`, `racer`; `WithQueryTraceIfTracking` (gated by HasSubscribers); a snapshot under the mutex |
 | `common/dnstrack/manager.go` | `QueryEvent` += `GroupPath`, `Attempts`, `Racer` |
-| `dns/client_log.go` | Эмиты читают снимок трассы, подменяют effective |
-| `dns/transport/group/group.go` | `memberState{lastFail, consecFails, lastRTT}`; `probeMember`/`finishProbe` — rtt + классификация исхода + RecordAttempt; `PushGroup` на входе Exchange; `GroupState()`; warn на исчерпание |
-| `dns/transport/group/race.go` | Коллектор пишет attempts; `MarkRacer`; лог итога гонки/смены победителя |
-| `daemon/started_service_command_lx.go` | Handler `GetDNSGroups` (образец GetPool; type-assertion `dnsGroupStateProvider`), маппинг трассы в `dnsQueryEventToProto` |
+| `dns/client_log.go` | The emits read the trace snapshot and substitute effective |
+| `dns/transport/group/group.go` | `memberState{lastFail, consecFails, lastRTT}`; `probeMember`/`finishProbe` — rtt + outcome classification + RecordAttempt; `PushGroup` at the entry of Exchange; `GroupState()`; a warn on exhaustion |
+| `dns/transport/group/race.go` | The collector writes attempts; `MarkRacer`; a log of the race outcome / winner change |
+| `daemon/started_service_command_lx.go` | The `GetDNSGroups` handler (the model of GetPool; a type assertion `dnsGroupStateProvider`), mapping the trace into `dnsQueryEventToProto` |
 | `daemon/started_service_command_lx_stub.go` | `GetDNSGroups` → `Unimplemented` |
-| `experimental/libbox/command_client_command_lx.go` | `DnsGroup`/`DnsGroupMember` + итераторы; `DnsQuery.GroupPath()/Attempts()/Racer` |
-| Тесты | `dns/transport/group/observability_test.go`, `dns/client_log_effective_lx_test.go`, `daemon/started_service_dnsgroup_stub_lx_test.go` (`!with_lx_command`), `test/dns_group_trace_lx_test.go` (живой, PlatformLogWriter включает observable-режим) |
+| `experimental/libbox/command_client_command_lx.go` | `DnsGroup`/`DnsGroupMember` + iterators; `DnsQuery.GroupPath()/Attempts()/Racer` |
+| Tests | `dns/transport/group/observability_test.go`, `dns/client_log_effective_lx_test.go`, `daemon/started_service_dnsgroup_stub_lx_test.go` (`!with_lx_command`), `test/dns_group_trace_lx_test.go` (live, PlatformLogWriter turns on the observable mode) |
 
-### Upstream-шов (существующие маркированные зоны)
+### Upstream seam (the existing marked zones)
 
-| Файл | Правка |
+| File | Edit |
 |------|--------|
-| `daemon/started_service.proto` | Внутри `lx:begin lx_command`: поля 13–15 `DnsQueryEvent`, `DnsGroupAttempt`, RPC `GetDNSGroups` + 3 message |
-| `daemon/started_service*.pb.go` | Регенерация `make -f Makefile.lx lx-proto` (артефакт) |
-| `dns/client.go` | Та же 3-строчная зона: `WithQueryTraceIfTracking` |
+| `daemon/started_service.proto` | Inside `lx:begin lx_command`: fields 13–15 of `DnsQueryEvent`, `DnsGroupAttempt`, the RPC `GetDNSGroups` + 3 messages |
+| `daemon/started_service*.pb.go` | Regeneration `make -f Makefile.lx lx-proto` (an artefact) |
+| `dns/client.go` | The same 3-line zone: `WithQueryTraceIfTracking` |
 
-⚠️ После `lx-proto`: `git checkout -- .` внутри `submodules/wireguard-go`
-(gofumpt пачкает сабмодуль) и откат не-нашего шума регенерации.
+⚠️ After `lx-proto`: `git checkout -- .` inside `submodules/wireguard-go`
+(gofumpt dirties the submodule) and a rollback of the non-ours regeneration noise.
 
-## Решения
+## Decisions
 
-- Исход пробы: `DeadlineExceeded` → `timeout`; SERVFAIL (ответом или
-  `RcodeError`) → `servfail`; прочие err → `network_error`; успех
-  (вкл. NXDOMAIN/пустой) → `answered`.
-- Проба участника-группы в `attempts` не пишется (листья расскажут).
-- `PushGroup` — prepend: итоговый порядок «изнутри наружу» без разворота.
-- Гонка: коллектор держит ctx гонщика (values живут после отмены), пишет
-  attempts по мере прихода; поздние — за снимком эмита, теряются штатно.
-- `downRemainingMs` считается на момент снимка RPC.
-- Снимок копирует срезы — фоновый коллектор не мутирует отданное событие.
+- The probe outcome: `DeadlineExceeded` → `timeout`; SERVFAIL (as an answer or
+  `RcodeError`) → `servfail`; other err → `network_error`; success
+  (incl. NXDOMAIN/empty) → `answered`.
+- A probe of a group participant is not written into `attempts` (the leaves will tell).
+- `PushGroup` is a prepend: the final order "inside out" without a reversal.
+- The race: the collector holds the racer's ctx (the values live after cancellation), writes
+  attempts as they arrive; late ones fall behind the emit snapshot and are lost as designed.
+- `downRemainingMs` is computed at the moment of the RPC snapshot.
+- The snapshot copies the slices — the background collector does not mutate the event already handed out.
 
-## Грабли
+## Pitfalls
 
-- gomobile: только итераторы и скаляры в экспортируемых типах.
-- Словарь исходов — один, в dnstrack; daemon пробрасывает строки verbatim.
-- `observable.Observer.UnSubscribe` закрывает done-канал, а не канал
-  подписки — потребитель обязан селектить оба (см. память
+- gomobile: only iterators and scalars in exported types.
+- There is one outcome vocabulary, in dnstrack; the daemon passes the strings verbatim.
+- `observable.Observer.UnSubscribe` closes the done channel, not the subscription
+  channel — the consumer must select on both (see the memory
   `observable-unsubscribe-range-hang`).

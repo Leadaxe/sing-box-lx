@@ -1,12 +1,14 @@
 # TASKS: 106 — WG_ENDPOINT_TOGGLE
 
-Порядок — по [PLAN.md](PLAN.md).
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
+
+Order — per [PLAN.md](PLAN.md).
 
 - [x] 1. SPEC/PLAN/TASKS
-- [x] 2. Ядро: `EndpointToggle`, `SetEnabled`/`Enabled`, `disabled` в `resumeOnDial`/`SuspendIfIdle`/`IdleState`, `notReadyError()` в пяти местах
-- [x] 3. RPC: `.proto`, регенерация `pb.go` (шум protogen и gofumpt откачен), обработчик и заглушка
-- [x] 4. Юниты `protocol/wireguard` и `daemon` (обе сборки)
-- [x] 5. Сборки и тесты по PLAN этапу 3; gofmt
-- [x] 6. Доки и changelog
-- [ ] 7. Живой прогон через лаунчер (`lxd`): выключение активного узла, отказ дайла, включение, `GetOutbounds`
-- [x] 8. Обёртка в `experimental/libbox` для LxBox: `CommandClient.SetEndpointEnabled` → `EndpointToggleResult`, юниты
+- [x] 2. Core: `EndpointToggle`, `SetEnabled`/`Enabled`, `disabled` in `resumeOnDial`/`SuspendIfIdle`/`IdleState`, `notReadyError()` in five places
+- [x] 3. RPC: `.proto`, `pb.go` regeneration (protogen noise and gofumpt reverted), handler and stub
+- [x] 4. Unit tests for `protocol/wireguard` and `daemon` (both builds)
+- [x] 5. Builds and tests per PLAN stage 3; gofmt
+- [x] 6. Docs and changelog
+- [ ] 7. Live run through the launcher (`lxd`): disable an active node, dial refusal, enable, `GetOutbounds`
+- [x] 8. Wrapper in `experimental/libbox` for LxBox: `CommandClient.SetEndpointEnabled` → `EndpointToggleResult`, unit tests

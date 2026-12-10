@@ -1,25 +1,27 @@
 # PLAN: 121 — MASQUE_AUTO_MEMORY_TTL
 
-**Фича:** [009-MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) · контракт — [SPEC.md](SPEC.md)
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-## Файлы
+**Feature:** [009-MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) · contract — [SPEC.md](SPEC.md)
 
-| Файл | Что меняется |
+## Files
+
+| File | What changes |
 |------|--------------|
-| `protocol/masque/outbound.go` | `autoMemory{network, window, expires}` вместо `*string`; лестница `autoH2MemoryLadder` (1 с, 10 с, 30 с, 5 мин, 10 мин), поле `autoH2Ladder`, ступень `autoH2Rung` (atomic); `effectiveNetwork()` сбрасывает просроченную память на чтении с Info; `rememberNetwork("h2")` берёт текущую ступень и взводит следующую, `rememberNetwork("h3")` возвращает на первую; Info при победе h2 называет окно |
-| `protocol/masque/auto_memory_lx_test.go` | Критерии §3 SPEC: первая победа h2 — короткое окно и h3 на следующем подъёме; ступени до верхней; подъём по памяти окно не продлевает; победа h3 возвращает на первую; без проводки — без окна; лестница |
-| `SPECS/TASKS/074-MASQUE_VHTTP_AUTO/SPEC.md` | Правило «Память по процессу» → окно по лестнице (ссылка на 121) |
-| `SPECS/FEATURES/009-MASQUE_WARP/FEATURE.md` | Пункт «Границы» про `auto`; строка 121 |
-| `docs-lx/lx-config.*` §4, `docs-lx/protocols-transports.*` §3.7 | Фраза «победивший режим запоминается» → окно по лестнице |
-| `docs-lx/lx-changelog.md`, `SPECS/README.md` | Пункт в секции `v1.14.3-lx.14`; строка 121 |
+| `protocol/masque/outbound.go` | `autoMemory{network, window, expires}` instead of `*string`; the ladder `autoH2MemoryLadder` (1 s, 10 s, 30 s, 5 min, 10 min), the field `autoH2Ladder`, the rung `autoH2Rung` (atomic); `effectiveNetwork()` drops expired memory on read with an Info line; `rememberNetwork("h2")` takes the current rung and arms the next one, `rememberNetwork("h3")` returns to the first; the Info line on an h2 win names the window |
+| `protocol/masque/auto_memory_lx_test.go` | The §3 criteria of the SPEC: the first h2 win — a short window and h3 on the next bring-up; rungs up to the top; a bring-up from memory does not extend the window; an h3 win returns to the first; without wiring — no window; the ladder |
+| `SPECS/TASKS/074-MASQUE_VHTTP_AUTO/SPEC.md` | The rule "Memory per process" → a window by the ladder (a reference to 121) |
+| `SPECS/FEATURES/009-MASQUE_WARP/FEATURE.md` | The "Limits" item about `auto`; row 121 |
+| `docs-lx/lx-config.*` §4, `docs-lx/protocols-transports.*` §3.7 | The phrase "the winning mode is remembered" → a window by the ladder |
+| `docs-lx/lx-changelog.md`, `SPECS/README.md` | An item in the section `v1.14.3-lx.14`; row 121 |
 
-## Что не меняется
+## What does not change
 
-- `connect()`: порядок ног, wall-clock-таймер, drain поздней h3, отчёт обеих ошибок (074), сброс памяти при отказе h2 (108).
-- `vhttp: h3` / `h2` явные — без памяти, как раньше.
-- Апстримных файлов ноль.
+- `connect()`: the order of legs, the wall-clock timer, the drain of a late h3, the report of both errors (074), the memory reset on an h2 failure (108).
+- Explicit `vhttp: h3` / `h2` — no memory, as before.
+- Zero upstream files.
 
-## Проверка
+## Verification
 
 - `gofmt`, `go vet`, `go test -ldflags=-checklinkname=0 -tags with_quic,with_gvisor,with_utls ./protocol/masque/...`.
-- GL: `vhttp: auto`, `idle_timeout: 3s`, 16 подъёмов подряд против живого WARP — после `PROTOCOL_VIOLATION` следующий подъём снова идёт по h3.
+- GL: `vhttp: auto`, `idle_timeout: 3s`, 16 bring-ups in a row against live WARP — after a `PROTOCOL_VIOLATION` the next bring-up goes over h3 again.

@@ -11,7 +11,7 @@
 
 sing-box-lx — **тонкий downstream** апстрима [SagerNet/sing-box](https://github.com/SagerNet/sing-box):
 апстрим плюс небольшой, заранее согласованный набор фич, и ничего больше. Полный
-индекс — [SPECS/FEATURES/](SPECS/FEATURES/README.md).
+индекс — [SPECS/FEATURES/](SPECS/FEATURES/README.ru.md).
 
 Главная ценность проекта — **согласованность с апстримом**. Каждое изменение
 оценивается по тому, насколько дёшево оно переживёт следующий мерж `upstream/stable`.
@@ -26,7 +26,7 @@ sing-box-lx — **тонкий downstream** апстрима [SagerNet/sing-box]
 - **Управляемость.** Набор фич ограничен, каждая описана как чёрный ящик в своей
   `FEATURE.md`, каждая правка апстримного файла помечена и переносится на мерже руками.
 
-Неизменяемые принципы — в [SPECS/CONSTITUTION.md](SPECS/CONSTITUTION.md). Этот документ
+Неизменяемые принципы — в [SPECS/CONSTITUTION.md](SPECS/CONSTITUTION.ru.md). Этот документ
 их не заменяет, а пересказывает для внешнего участника.
 
 ## 2. Путь фичи: от идеи до релиза
@@ -43,12 +43,12 @@ issue → спека (FEATURE + TASKS) → стенд → код → приём�
 2. **Спека.** `SPECS/FEATURES/NNN-NAME/FEATURE.md` пишется до кода и описывает фичу как
    чёрный ящик: назначение, параметры, входы, выходы, data flow, гарантии, границы.
    Затем скоуп режется на задачи `SPECS/TASKS/NNN-NAME` со `SPEC.md → PLAN.md → TASKS.md`.
-   Методология — [SPECS/README.md](SPECS/README.md).
+   Методология — [SPECS/README.md](SPECS/README.ru.md).
 3. **Стенд.** Воспроизводимый контур в `lx-test/<name>` против официальной реализации
    протокола: сценарии проверки, негативные случаи, критерии приёмки. Стенд описывается
    до кода, потому что он и есть определение «работает».
 4. **Код.** По правилам раздела 4 ниже.
-5. **Приёмка.** Стенд пройден, DoD из [SPECS/IMPLEMENTATION_PROMPT.md](SPECS/IMPLEMENTATION_PROMPT.md)
+5. **Приёмка.** Стенд пройден, DoD из [SPECS/IMPLEMENTATION_PROMPT.md](SPECS/IMPLEMENTATION_PROMPT.ru.md)
    выполнен, `IMPLEMENTATION_REPORT.md` заполнен, статус задачи выставлен.
 
 Эталон того, как это выглядит целиком, — TrustTunnel:
@@ -57,7 +57,7 @@ issue → спека (FEATURE + TASKS) → стенд → код → приём�
 задачи [133](SPECS/TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.ru.md) и
 [134](SPECS/TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.ru.md),
 стенд [lx-test/trusttunnel](lx-test/trusttunnel/README.md),
-разбор протокола [docs-lx/trusttunnel-protocols-explained.md](docs-lx/trusttunnel-protocols-explained.md).
+разбор протокола [docs-lx/trusttunnel-protocols-explained.md](docs-lx/trusttunnel-protocols-explained.ru.md).
 
 ## 3. С чего начать
 
@@ -86,7 +86,7 @@ PR без согласованного issue закрывается, незав�
 Откройте issue по шаблону bug report с конфигом, версией и логом. Если баг в
 апстримном коде, патч у себя допустим только при воспроизведении в реальной практике
 (устройство, роутер, стенд с живым сервером), если сценарий признан реальным, с тестом и
-**условием снятия**: событием в апстриме, после которого патч убирается. Реестр — [HOTFIXES](SPECS/FEATURES/004-HOTFIXES/FEATURE.md).
+**условием снятия**: событием в апстриме, после которого патч убирается. Реестр — [HOTFIXES](SPECS/FEATURES/004-HOTFIXES/FEATURE.ru.md).
 
 ### Хочу помочь с приёмкой
 
@@ -96,7 +96,7 @@ PR без согласованного issue закрывается, незав�
 
 ## 4. Правила кода
 
-Коротко; подробности и исключения — в [CONSTITUTION §3.2–3.3](SPECS/CONSTITUTION.md).
+Коротко; подробности и исключения — в [CONSTITUTION §3.2–3.3](SPECS/CONSTITUTION.ru.md).
 
 - **Всё новое — в новых файлах и пакетах.** Апстримные файлы не расширяются, к ним
   добавляются соседи: `*_lx.go` или свой пакет.
@@ -149,8 +149,9 @@ PR рассматривается, если:
 
 - Issue, обсуждения и ответы: русский или английский, как удобно автору.
 - Код, комментарии, коммиты: английский, в стиле апстрима sing-box.
-- Спеки и документация форка: русский. Фичи для внешней аудитории (пример: TrustTunnel)
-  пишутся по-английски с русской копией `.ru.md` рядом; обе правятся вместе.
+- Спеки (`SPECS/`) и документация форка (`docs-lx/`): английский, русская копия `.ru.md`
+  рядом с каждым файлом; обе правятся вместе. Журналы задач (`HISTORY.md`) и отчёты о реализации
+  (`IMPLEMENTATION_REPORT.md`) — на русском, одним файлом без копии.
 - Как писать тексты: [редакционная политика L×Box](https://github.com/Leadaxe/LxBox/blob/main/docs/EDITORIAL_POLICY.ru.md), общая для приложения и ядра.
 
 ## 7. Чего здесь не будет
