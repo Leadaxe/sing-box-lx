@@ -434,24 +434,13 @@ func TakeOverLog(options Options) (release func()) {
 	if options.LogFile == "" || !logRotationSupported || stdoutIsTerminal() {
 		return nil
 	}
-	path := options.LogFile
-	_, problem := checkLogFile(path, true)
-	taken := daemonLogTaken{checked: true, configured: path, problem: problem}
-	if problem != nil {
-		path = ""
-		taken.off = gateOffText[gateDaemonLog]
-		if fallback := fallbackLogPath(options); fallback != "" && !sameDirectory(fallback, options.LogFile) {
-			if _, fallbackProblem := checkLogFile(fallback, true); fallbackProblem == nil {
-				path = fallback
-				taken.off = "the daemon writes its log to " + fallback
-			}
-		}
-		if path == "" {
-			log.Warn(gateWarning(gateDaemonLog, options.LogFile, problem, taken.off))
-		}
+	taken := chooseDaemonLog(options.LogFile, fallbackLogPath(options))
+	problem := taken.problem
+	if problem != nil && taken.path == "" {
+		log.Warn(gateWarning(gateDaemonLog, options.LogFile, problem, taken.off))
 	}
-	taken.path = path
 	setDaemonLogTaken(taken)
+	path := taken.path
 	if path == "" {
 		return nil
 	}

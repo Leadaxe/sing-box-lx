@@ -375,3 +375,23 @@ func (g *pathGate) recordQuiet(key string, path string, problem *pathProblem, of
 	}
 	g.problems[key] = pathGateEntry{key: key, path: path, problem: problem.text, off: offText}
 }
+
+// chooseDaemonLog decides which file the daemon takes over (SPEC 183 §4.2):
+// daemon.log.file when it passes §2.3 (created when missing), else the
+// fallback of the systems without a system log ("" elsewhere), else none.
+func chooseDaemonLog(configured string, fallback string) daemonLogTaken {
+	_, problem := checkLogFile(configured, true)
+	taken := daemonLogTaken{checked: true, configured: configured, path: configured, problem: problem}
+	if problem == nil {
+		return taken
+	}
+	taken.path = ""
+	taken.off = gateOffText[gateDaemonLog]
+	if fallback != "" && !sameDirectory(fallback, configured) {
+		if _, fallbackProblem := checkLogFile(fallback, true); fallbackProblem == nil {
+			taken.path = fallback
+			taken.off = "the daemon writes its log to " + fallback
+		}
+	}
+	return taken
+}

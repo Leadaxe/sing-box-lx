@@ -236,7 +236,13 @@ func (t trustFS) walk(path string, rule trustRule) (walkResult, *pathProblem) {
 				return walkResult{}, &pathProblem{kind: problemReparse, path: next, text: next + " is a reparse point"}
 			}
 			if !rule.anyOwner && !rule.accepts(info.uid) {
-				return walkResult{}, &pathProblem{kind: problemLink, path: next, owner: rule.ownerName, text: next + " is a symbolic link owned by " + userLabel(info.uid)}
+				kind := problemLink
+				if rule.file && len(pending) == 0 {
+					// A link in the place of the file: removed, not replaced
+					// by a folder (SPEC 183 §3.1).
+					kind = problemNotRegular
+				}
+				return walkResult{}, &pathProblem{kind: kind, path: next, owner: rule.ownerName, text: next + " is a symbolic link owned by " + userLabel(info.uid)}
 			}
 			links++
 			if links > trustMaxLinks {

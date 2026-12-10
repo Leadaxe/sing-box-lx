@@ -119,6 +119,10 @@ func TestTrustCoreDirUntrusted(t *testing.T) {
 	}
 	folder := untrustedFolder(t)
 	control.infoCoreDir = filepath.Join(folder, "core")
+	// The process did not enter core.dir at start (EnterCoreDir).
+	start := resolvedTempDir(t)
+	t.Chdir(start)
+	control.coreDirPending = true
 	server := httptest.NewServer(control.adminHandler(""))
 	defer server.Close()
 	calls := len(service.calls)
@@ -150,6 +154,9 @@ func TestTrustCoreDirUntrusted(t *testing.T) {
 	if _, err := os.Lstat(control.infoCoreDir); err == nil {
 		t.Fatal("created in an untrusted folder")
 	}
+	if working, _ := os.Getwd(); working != start {
+		t.Fatal("entered an untrusted core.dir: ", working)
+	}
 	if problems := pathProblems(t, server); len(problems) != 1 || problems[0].(map[string]any)["key"] != "core.dir" {
 		t.Fatalf("%v", problems)
 	}
@@ -161,6 +168,9 @@ func TestTrustCoreDirUntrusted(t *testing.T) {
 	}
 	if info, err := os.Stat(control.infoCoreDir); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("core.dir not created 0700: %v", err)
+	}
+	if working, _ := os.Getwd(); working != control.infoCoreDir || control.coreDirPending {
+		t.Fatal("core.dir not entered after the fix: ", working)
 	}
 	if problems := pathProblems(t, server); len(problems) != 0 {
 		t.Fatalf("%v", problems)
@@ -437,6 +447,42 @@ func TestTrustDaemonLog(t *testing.T) {
 	fixFolder(t, good)
 }
 
+// Which file the daemon takes over: daemon.log.file, the default file of
+// macOS and Windows, or none (SPEC 183 §4.2).
+func TestTrustDaemonLogChoice(t *testing.T) {
+	bad := filepath.Join(untrustedFolder(t), "lxd.log")
+	fallback := filepath.Join(resolvedTempDir(t), "support", "lxd.log")
+	taken := chooseDaemonLog(bad, "")
+	if taken.path != "" || taken.problem == nil || taken.off != "the daemon writes no log file, its lines go to the system log" {
+		t.Fatalf("%+v", taken)
+	}
+	taken = chooseDaemonLog(bad, fallback)
+	if taken.path != fallback || taken.off != "the daemon writes its log to "+fallback {
+		t.Fatalf("%+v", taken)
+	}
+	if info, err := os.Lstat(fallback); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatal("the default file not created 0600: ", err)
+	}
+	if want := "lxd: daemon.log.file " + bad + ": " + filepath.Dir(bad) + " is "; !strings.HasPrefix(gateWarning(gateDaemonLog, bad, taken.problem, taken.off), want) {
+		t.Fatal(gateWarning(gateDaemonLog, bad, taken.problem, taken.off))
+	}
+	good := filepath.Join(resolvedTempDir(t), "lxd.log")
+	if taken = chooseDaemonLog(good, fallback); taken.path != good || taken.problem != nil {
+		t.Fatalf("%+v", taken)
+	}
+	// What Run makes of it: no file, log_path "", the entry of path_problems.
+	setDaemonLogTaken(chooseDaemonLog(bad, ""))
+	daemonLog := takeDaemonLogTaken()
+	gate := &pathGate{}
+	gate.recordQuiet(gateDaemonLog, daemonLog.configured, daemonLog.problem, daemonLog.off)
+	if list := gate.list(); daemonLog.path != "" || len(list) != 1 || list[0]["key"] != "daemon.log.file" {
+		t.Fatalf("%+v %v", daemonLog, list)
+	}
+	if takeDaemonLogTaken().checked {
+		t.Fatal("read twice")
+	}
+}
+
 // A FIFO in dhcp_lease_files is skipped, without blocking.
 func TestTrustLeaseFIFO(t *testing.T) {
 	fifo := filepath.Join(t.TempDir(), "leases")
@@ -493,7 +539,8 @@ func TestTrustOtherOwnerRoot(t *testing.T) {
 	if err := os.Lchown(link, 4242, 4242); err != nil {
 		t.Fatal(err)
 	}
-	if _, problem = checkLogFile(link, true); problem == nil || problem.text != link+" is a symbolic link owned by uid 4242" {
+	if _, problem = checkLogFile(link, true); problem == nil || problem.text != link+" is a symbolic link owned by uid 4242" ||
+		problem.advice("set log.output elsewhere") != "Remove "+link+" or set log.output elsewhere" {
 		t.Fatalf("%v", problem)
 	}
 }
