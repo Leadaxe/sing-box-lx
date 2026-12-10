@@ -178,6 +178,7 @@ and host telemetry. Build tag: `with_lxd`.
 - [159 replacing a rule set the config uses](../TASKS/159-LXD_RESOURCE_REPLACE/SPEC.md) — the daemon refused to replace a rule set the running config refers to; `PUT` now replaces it, with a load check and the old copy kept until the core accepts the new one.
 - [176 Tailscale state cleanup](../TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) — the daemon owns the Tailscale state directories under `<state_dir>/tailscale` and removes unused ones after 7 days.
 - [180 daemon.json sections](../TASKS/180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) — `daemon.json` by sections with automatic conversion, the core's own working directory, configurable resources and Tailscale directories, the core's log file bounded.
+- [182 core close deadline](../TASKS/182-LXD_CORE_CLOSE_DEADLINE/SPEC.md) — a close of the core that does not return ends the daemon after the watchdog's report, at the latest 31 s; the init system restarts it with the last good config.
 
 ### [015 CHAIN](015-CHAIN/FEATURE.md)
 

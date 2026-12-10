@@ -15,6 +15,7 @@ macOS and Windows, and the setup approaches on Linux.
 - [5. Clients authenticate by certificate, the operator by secret](#5-clients-authenticate-by-certificate-the-operator-by-secret)
 - [6. Logs](#6-logs)
 - [6a. Hooks: the daemon runs the admin's scripts when the core changes state](#6a-hooks-the-daemon-runs-the-admins-scripts-when-the-core-changes-state)
+- [6b. A core that does not close ends the daemon](#6b-a-core-that-does-not-close-ends-the-daemon)
 - [7. macOS — automatic installation](#7-macos--automatic-installation)
   - [7.1. The root-owned copy of the binary](#71-the-root-owned-copy-of-the-binary)
 - [7a. Windows — automatic installation](#7a-windows--automatic-installation)
@@ -423,6 +424,60 @@ DNS=$(printf '%s' "$LXD_TUN_ADDRESS" | cut -d, -f1 | cut -d/ -f1)
 `GET /admin/status` carries a `hooks` object with the last outcome per event
 (`ok` / `failed` / `timeout` / `skipped` / `never`, `reason`, `exit_code`,
 `finished_at`, `detail`), so a client can show a label next to the core state.
+
+## 6b. A core that does not close ends the daemon
+
+The daemon closes a core on every apply, stop, rollback, start and service
+stop. A close that does not return would hold every later request and keep
+the tunnel down until somebody restarts the service. So the daemon bounds it
+([core close deadline](../SPECS/TASKS/182-LXD_CORE_CLOSE_DEADLINE/SPEC.md)).
+
+When a close of the core has not returned, the daemon waits until the close
+watchdog has written what has not closed and a goroutine dump (about 20 s
+after the close began), at the latest 30 s, and then:
+
+1. writes one line to its own log, past the `log` section of the config, so
+   it is there even with `"disabled": true`:
+
+   ```
+   lxd: the core did not close within 21s (apply), exiting; the service restarts lxd
+   ```
+
+   The duration is the real wait; the operation is one of `apply` (a reload
+   by SIGHUP included), `stop`, `rollback`, `start`, `shutdown`, `boot`;
+2. leaves `core_close_timeout.json` in the state directory;
+3. exits with code 1, at the latest a second after the first two steps
+   began, whether they finished or not. The request that waited gets no
+   answer: the connection breaks.
+
+The init system starts the daemon again (procd after 5 s, systemd after 2 s,
+launchd within 10 s, the Windows service after 5 s; run by hand, nobody
+does). The boot runs as after any crash: the recovery `post_stop` hook,
+then the last good config. After an interrupted apply the new config is not
+applied and `interrupted_apply` is `true` until the next successful apply;
+after a stop the core stays stopped.
+
+If the core that did not close had failed to start, and the boot would
+start the same config with the same version of the daemon, the daemon does
+not start it by itself: it would fail and hang the same way, and the daemon
+would restart in a loop. The status is then `fatal`, `last_error` gives the
+reason, and an apply of a config or `POST /admin/start` is accepted. Another
+version of the daemon (after `lxd update`) tries the config again.
+
+`GET /admin/status` carries the reason from the restart until the next
+successful apply, start or rollback, which also remove the record:
+
+```json
+"core_close_timeout": {"operation": "apply", "at": "2026-12-10T12:28:31Z", "waited_seconds": 21}
+```
+
+A cause that repeats on every apply costs up to a minute without the tunnel
+on each apply, and the new config is never applied. On OpenWrt the service
+templates restart the daemon without a limit (`procd_set_param respawn 3600
+5 0`, see [8.3](#83-openwrt--procd-routers)). A router installed before
+keeps a bare `respawn`, which gives up after the fifth such exit within an
+hour and leaves the service down until a manual start; `lxd update` does not
+rewrite the service file, so rerun the installer or edit the line by hand.
 
 ## 7. macOS — automatic installation
 
@@ -1015,7 +1070,8 @@ USE_PROCD=1
 start_service() {
     procd_open_instance
     procd_set_param command /root/sing-box lxd --state-dir /etc/sing-box-lxd/state
-    procd_set_param respawn
+    # 0 = no retry limit: by default procd stops after 5 quick restarts, and a daemon that exits on the core close deadline must always come back
+    procd_set_param respawn 3600 5 0
     procd_set_param limits nofile="1000000 1000000"
     procd_set_param stdout 1
     procd_set_param stderr 1
@@ -1365,7 +1421,7 @@ Error map:
 | `POST /admin/rollback` | roll back to last-good (404 — nothing recorded) |
 | `POST /admin/start` · `POST /admin/stop` | core lifecycle apart from the config (stop is remembered) |
 | `GET /admin/config` | the active config |
-| `GET /admin/status` | `idle\|started\|fatal`, active/last-good sha, `last_error`, `interrupted_apply`, `hooks` (`enabled` and the last outcome per event: `state` `ok\|failed\|timeout\|skipped\|never`, `reason`, `exit_code`, `finished_at`, `detail`; hooks are described in [6a](#6a-hooks-the-daemon-runs-the-admins-scripts-when-the-core-changes-state)) |
+| `GET /admin/status` | `idle\|started\|fatal`, active/last-good sha, `last_error`, `interrupted_apply`, `hooks` (`enabled` and the last outcome per event: `state` `ok\|failed\|timeout\|skipped\|never`, `reason`, `exit_code`, `finished_at`, `detail`; hooks are described in [6a](#6a-hooks-the-daemon-runs-the-admins-scripts-when-the-core-changes-state)); `core_close_timeout` (`operation`, `at`, `waited_seconds`) when the previous process ended because the core did not close, see [6b](#6b-a-core-that-does-not-close-ends-the-daemon); `interrupted_apply` stays `true` until the next successful apply |
 | `GET /admin/info` | identity card: version, state_dir, listen, tls, fingerprint, pid, uptime, log_path, `executable` and `executable_sha256` — the running binary. Compare cores by hash, not by path; the hash is computed once at start and reads `""` for the first moments. The platform card: `goos`, `goarch`; `platform` — the release asset for this binary's platform, that is, what to download for this machine (`linux-armv7`, `linux-mipsle-softfloat`); `init_system` — what runs the host: `procd` / `systemd` / `openrc` / `launchd` / `scm`, `""` when none is recognised; `service` — `true` when this process runs under it as a service; `packed` — `true` when the running binary is a UPX-packed copy: download the `<platform>.upx.tar.gz` asset for it, as `lxd update` does |
 | `POST /admin/enroll` | client registration with a one-time code |
 | `GET /admin/resources` · `PUT`/`GET`/`DELETE /admin/resources/{name}` | the files a config refers to (`.srs`, geo bases): list with sha256, upload, fetch, remove. While the active or last-good config references the name, `DELETE` answers 409. `PUT` then replaces only a rule-set (`.srs`/`.json`) the core can load: 422 if it cannot or the running core refuses it; 409 for any other file. The previous copy is kept until a core has reloaded or started with the new one (`"replace": "confirmed"` / `"pending"` in the answer) and comes back if a start fails. A rule-set that no rule of the running config uses is replaced at once with `pending`: the running core does not watch its file, and the next start confirms it |
