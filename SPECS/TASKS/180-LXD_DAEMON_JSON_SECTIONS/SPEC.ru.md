@@ -113,7 +113,10 @@
 2. Проверки ниже идут по очищенным путям; на macOS и Windows без учёта регистра, как в [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md) §3.2. Симлинки не раскрываются.
 3. Отсутствующая папка создаётся с `0700` и родителями. Путь, который существует и не является папкой или который не создать, — отказ старта.
 4. Процесс переходит в `<core_dir>` (§4). Не удалось — отказ старта.
-5. На unix часть `<taildrop_dir>`, которую демон создаёт в `<temp>` (`sing-box-lxd`, `taildrop`), создаётся с `0700`; если она уже есть, это должна быть папка, не симлинк, владелец — пользователь демона. Иначе отказ старта: `lxd: tailscale.taildrop_dir <path> is not a directory of the daemon's user`. В `/tmp` пишет любой пользователь, и подложенная туда папка не должна получать файлы root.
+5. На unix часть `<taildrop_dir>`, которую демон создаёт в `<temp>` (`sing-box-lxd`, `taildrop`), создаётся с `0700`; если она уже есть, это должна быть папка, не симлинк, владелец — пользователь демона. Иначе отказ старта. В `/tmp` пишет любой пользователь, и подложенная туда папка не должна получать файлы root. Отказ называет элемент пути, что с ним не так и что сделать:
+   - `lxd: tailscale.taildrop_dir: /tmp/sing-box-lxd is a symlink to /home/alice/x; the daemon does not write through it. Remove /tmp/sing-box-lxd or set tailscale.taildrop_dir in daemon.json`
+   - `lxd: tailscale.taildrop_dir: /tmp/sing-box-lxd belongs to uid 501 (alice), the daemon runs as uid 0 (root). Remove /tmp/sing-box-lxd or set tailscale.taildrop_dir in daemon.json`
+   - `lxd: tailscale.taildrop_dir: /tmp/sing-box-lxd is a file, not a directory. Remove it or set tailscale.taildrop_dir in daemon.json`
 
 | Проверка | Отказ (старт не идёт, текст — в журнал демона и в stderr) |
 |---|---|
@@ -170,7 +173,7 @@
 | `taildrop_directory` = любой другой путь, включая саму папку состояния узла | как есть | `WARN` |
 
 - **Имя узла** — имя его папки в `<tailscale_dir>`: очищенный тег с хешем у узла без `state_directory`, сегмент у пути в зоне. У явного `state_directory` вне зоны — последний элемент этого пути; если он не годится как сегмент (176 §3.3) — имя из тега. Пример: `state_directory` `…/tailscale/Tailscale_LexNet` → `taildrop_directory` `/tmp/sing-box-lxd/taildrop/Tailscale_LexNet`.
-- Два endpoint'а с одной итоговой папкой Taildrop — отказ конфигу (`422`), как для папок состояния. Сейчас код проверяет только папки состояния.
+- Два endpoint'а с одной итоговой папкой Taildrop — отказ конфигу (`422`), как для папок состояния.
 
 - Тексты предупреждений, по строке на endpoint и ключ:
   - `WARN lxd: tailscale "<tag>": state_directory <path> is outside <tailscale_dir>; kept as set`
@@ -198,7 +201,8 @@
 | Ключи, неизвестные демону | Остаются со своими значениями на верхнем уровне переписанного файла |
 
 - Старые ключи читаются и дальше — для перевода; их удаление — отдельная задача, не раньше чем через два релиза.
-- Старый демон на переведённом файле не поддерживается (решение владельца): старый бинарь секций не знает.
+- Откат `lxd update` ([129](../129-LXD_UPDATE/SPEC.ru.md)) возвращает настройки вместе с бинарём (решение владельца): перед перезапуском обновлятор копирует `daemon.json` в `daemon.json.update`, при откате кладёт копию на место до запуска старого бинаря; при успехе копия удаляется. Так же в режиме нехватки места. Строка: `lxd update: daemon.json restored from before the update`.
+- Ручной запуск старого демона на переведённом файле не поддерживается (решение владельца): старый бинарь секций не знает.
 
 ### 7.3 Файл `.bak`
 

@@ -113,7 +113,10 @@ At start, after `daemon.json` is read and before the control listener comes up:
 2. The checks below run on the cleaned paths; on macOS and Windows case is ignored, as in [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) §3.2. Symlinks are not resolved.
 3. A missing directory is created with `0700` and its parents. A path that exists and is not a directory, or that cannot be created, refuses the start.
 4. The process enters `<core_dir>` (§4). Failure refuses the start.
-5. On unix, the part of `<taildrop_dir>` the daemon creates under `<temp>` (`sing-box-lxd`, `taildrop`) is created with `0700`; if it exists, it must be a directory, not a symlink, owned by the daemon's user. Otherwise the start is refused: `lxd: tailscale.taildrop_dir <path> is not a directory of the daemon's user`. `/tmp` is writable by every user, and a directory planted there must not receive root's files.
+5. On unix, the part of `<taildrop_dir>` the daemon creates under `<temp>` (`sing-box-lxd`, `taildrop`) is created with `0700`; if it exists, it must be a directory, not a symlink, owned by the daemon's user. Otherwise the start is refused. `/tmp` is writable by every user, and a directory planted there must not receive root's files. The refusal names the component, what is wrong with it and what to do:
+   - `lxd: tailscale.taildrop_dir: /tmp/sing-box-lxd is a symlink to /home/alice/x; the daemon does not write through it. Remove /tmp/sing-box-lxd or set tailscale.taildrop_dir in daemon.json`
+   - `lxd: tailscale.taildrop_dir: /tmp/sing-box-lxd belongs to uid 501 (alice), the daemon runs as uid 0 (root). Remove /tmp/sing-box-lxd or set tailscale.taildrop_dir in daemon.json`
+   - `lxd: tailscale.taildrop_dir: /tmp/sing-box-lxd is a file, not a directory. Remove it or set tailscale.taildrop_dir in daemon.json`
 
 | Check | Refusal (the start fails, the text goes to the daemon's log and stderr) |
 |---|---|
@@ -170,7 +173,7 @@ The rules of [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) with the zone `<tailsc
 | `taildrop_directory` = any other path, the node's state directory itself included | as is | `WARN` |
 
 - **The node name** is the name of its folder in `<tailscale_dir>`: the cleaned tag with the hash for a node without `state_directory`, the segment for a path in the zone. For an explicit `state_directory` outside the zone it is the last element of that path; if that is not a valid segment (176 §3.3), the name from the tag. Example: `state_directory` `…/tailscale/Tailscale_LexNet` → `taildrop_directory` `/tmp/sing-box-lxd/taildrop/Tailscale_LexNet`.
-- Two endpoints with the same resulting Taildrop folder — the config is rejected (`422`), as for state directories. The current code checks only the state directories.
+- Two endpoints with the same resulting Taildrop folder — the config is rejected (`422`), as for state directories.
 
 - The warning texts, one line per endpoint and key:
   - `WARN lxd: tailscale "<tag>": state_directory <path> is outside <tailscale_dir>; kept as set`
@@ -198,7 +201,8 @@ At every start of the daemon (`sing-box lxd` without `--service`), right after t
 | Keys unknown to the daemon | Kept with their values at the top level of the rewritten file |
 
 - Old keys keep being read for the conversion; their removal is a later task, not before two releases.
-- Running an old daemon on a converted file is not supported (owner's decision): the old binary does not know the sections.
+- A rollback of `lxd update` ([129](../129-LXD_UPDATE/SPEC.md)) brings back the settings together with the binary (owner's decision): before the restart the updater copies `daemon.json` to `daemon.json.update`, and on a rollback it puts the copy back before starting the old binary; on success the copy is removed. The same in the low-space mode. Line: `lxd update: daemon.json restored from before the update`.
+- Running an old daemon on a converted file by hand is not supported (owner's decision): the old binary does not know the sections.
 
 ### 7.3 The `.bak` file
 
