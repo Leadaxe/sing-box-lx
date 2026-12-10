@@ -27,7 +27,7 @@
 
 Референс — реализация mihomo (`transport/masque`, `adapter/outbound/masque.go`, ветка `Alpha`), которая
 в свою очередь порт от `Diniboy1123/usque` + `connect-ip-go`. **Портируем логику**, адаптируя импорты на
-наш форк (`sagernet/quic-go/http3`, наш `transport/wireguard` gVisor-стек), НЕ тянем чужой WARP-заточенный
+наш форк (`sagernet/quic-go/http3`, наш userspace-стек — см. §Стек), НЕ тянем чужой WARP-заточенный
 `connect-ip-go` в go.mod — вкапываем его в `transport/masque/` как lx-owned код.
 
 Это отвечает на давний запрос апстрима — [SagerNet/sing-box#4000](https://github.com/SagerNet/sing-box/issues/4000)
@@ -51,8 +51,8 @@
 4. **Регистрация в WARP — вне ядра.** Клиент ПРИНИМАЕТ готовый ключевой материал из конфига
    (`private_key`/`public_key`/`ip`/`ipv6`). Регистрацию устройства (генерация ECDSA, WARP API) делает
    вызывающая сторона (Dart/LxBox). См. §Ключевой материал.
-5. **userspace-стек — переиспользуем наш `transport/wireguard.stackDevice`** (gVisor), НЕ тянем
-   `sing-wireguard` как mihomo. `stackDevice` уже даёт ровно нужный контракт (см. §Стек).
+5. **userspace-стек — переиспользуем готовое stack-устройство ядра** (на линии 1.15 апстримный
+   `transport/device`, на 1.14 `transport/wireguard.stackDevice`), НЕ тянем `sing-wireguard` как mihomo (см. §Стек).
 
 ---
 
@@ -322,7 +322,7 @@ transport/masque/
 ```
 
 Отличия от первоначального плана: НЕТ `client_h3.go` (h3 в `masque.go`), НЕТ `device.go`
-(переиспользуем `wireguard.NewDevice(System:false)` напрямую), НЕТ `const.go` (константы в profile.go),
+(на линии 1.14 напрямую переиспользуется `wireguard.NewDevice(System:false)`; на 1.15 — `protocol/masque/device_lx.go`, §Стек), НЕТ `const.go` (константы в profile.go),
 connectip — подпакет. h2 — ручной Framer (не http.Transport/h2c).
 
 **Фабрика/registry не трогаем** — регистрация через `outbound.Register[MASQUEOutboundOptions]`.
@@ -339,26 +339,27 @@ connectip — подпакет. h2 — ручной Framer (не http.Transport/
 
 ---
 
-## Стек (userspace gVisor) — переиспользование
+## Стек (userspace) — переиспользование
 
-На линии 1.15 outbound работает на общем stack-устройстве апстрима `transport/device` (том же, что у `masque-client`) в обёртке `protocol/masque/device_lx.go` (`tunnelDevice`): stack-устройство WireGuard 1.15 отдаёт каждый пакет своим WireGuard-пирам и свой туннель нести не может. Остальное в этом разделе — линия 1.14.
+Outbound работает на общем stack-устройстве апстрима `transport/device` (`device.New` без `System`
+даёт стек `tun.Go` из sing-tun; то же устройство у `masque-client`) в обёртке
+`protocol/masque/device_lx.go` (`tunnelDevice`):
+- `newTunnelDevice(wireguard.DeviceOptions{Address: prefixes, MTU})` — стек с локальными IP;
+  `wireguard.DeviceOptions` — лишь структура опций, которую outbound уже заполняет
+- `Read(bufs, sizes, offset)` — до 64 исходящих IP-пакетов (приложение → сеть) ⇒ пихаем в туннель.
+  Стек отдаёт их через `SetPacketWriter`; писатель блокируется, пока насос отстаёт, и стек
+  притормаживает, а не теряет пакеты
+- `Write(bufs, offset)` — вкидывает входящие IP-пакеты (`WriteInboundBuffers`, сеть → приложение)
+- `DialContext` / `ListenPacket` — от `device.Device`, наружу для adapter.Outbound
+- `Inet4Address()` / `Inet6Address()` — локальные IP (`PortAddresses`)
 
-Наш `transport/wireguard/device_stack.go` `stackDevice` (build `with_gvisor`) уже даёт ровно нужный контракт:
-- `newStackDevice(DeviceOptions{Address: prefixes, MTU})` — gVisor-стек с локальными IP
-- `Read(bufs, sizes, offset)` — вынимает исходящий IP-пакет (приложение → сеть) ⇒ пихаем в туннель
-- `Write(bufs, offset)` — вкидывает входящий IP-пакет (сеть → приложение)
-- `DialContext` / `ListenPacket` — наружу для adapter.Outbound
-- `Inet4Address()` / `Inet6Address()` — локальные IP
+Почему не stack-устройство WireGuard: на линии 1.15 оно отдаёт каждый пакет стека своим
+WireGuard-пирам и из `Read` не возвращает ни одного, так что свой туннель нести не может. `Read`
+сохраняет форму WireGuard-устройства 1.14, под которую написан насос.
 
-WG-специфика (`SetDevice`, `Events`, wg `bind`) для MASQUE НЕ нужна — просто не вызываем.
-**Решение по переиспользованию (выбрать при имплементации):**
-- (A) вызвать `newStackDevice` напрямую из `protocol/masque` — но это внутренний символ пакета `wireguard`.
-  Тогда экспортировать конструктор (`NewStackDevice`) или вынести stackDevice в общий пакет.
-- (B) не трогать wireguard, сделать свой тонкий gVisor-стек в `protocol/masque/device.go` (копия ~200 строк).
-
-Рекомендация: **(A) экспортировать `NewStackDevice`** из `transport/wireguard` (минимальный diff, один
-источник gVisor-стека, меньше дублирования). Проверить, что экспорт не тянет лишних WG-зависимостей в сборку
-без WG. Fallback — (B).
+На линии 1.14 outbound звал `transport/wireguard.NewDevice(System:false)` напрямую: он экспортирован и
+даёт gVisor `stackDevice` (build `with_gvisor`). Развилка, оставленная спекой открытой, — экспортировать
+`NewStackDevice` или скопировать тонкий стек в `protocol/masque/device.go`, — не понадобилась.
 
 ---
 
@@ -371,7 +372,7 @@ WG-специфика (`SetDevice`, `Events`, wg `bind`) для MASQUE НЕ ну
 NewOutbound: разобрать ключи/prefixes/profile; quicConfig{EnableDatagrams,InitialPacketSize:1242,KeepAlive}
              idleTimeout (деф. 0 = выкл, с lx.31; ранее 5m); НИЧЕГО не поднимаем.
 ensureSession(ctx) (под runMu, lazy): если sess==nil →
-  1. device = wireguard.NewDevice(System:false → gVisor stackDevice, prefixes, mtu); device.Start()
+  1. device = newTunnelDevice(prefixes, mtu) (§Стек); device.Start()
   2. connectH3/connectH2 → (closer, ipConn)
   3. s = &session{...}; s.markActivity(now); o.sess = s
   4. go pumpToTunnel(s), go pumpFromTunnel(s), go idleWatcher(s)  (если idleTimeout>0)
@@ -389,7 +390,7 @@ Close: o.closed=true; teardown текущей сессии
 → `o.sess=nil` → следующий `DialContext` пере-собирает туннель. **Idle-suspend (B1):** после простоя
 туннель сносится целиком (netstack + горутины + keepalive), поднимается заново по требованию —
 **только при положительном `idle_timeout`**; по умолчанию (с lx.31) выключен: пробуждение = полный
-QUIC-хендшейк + CONNECT-IP + новый gVisor-стек на первом запросе после тишины, на роутерах/десктопах
+QUIC-хендшейк + CONNECT-IP + новый userspace-стек на первом запросе после тишины, на роутерах/десктопах
 это дороже ~6 МБ RSS и одного keepalive в 30 с. Туннель держит `keep_alive_period`.
 **Generation-guard (C1/C2):** teardown устаревшей сессии не трогает новую; `ipConn.Close` разблокирует
 парный насос, залипший в блокирующем read.
@@ -442,11 +443,11 @@ ICMP-ответа (`restoreHopCount`).
 
 - Только сокет ядра на Linux/Android. Под `detour` и на других ОС `BatchReads` возвращает conn как есть.
 - Запрет фрагментации не появляется: сокетом по-прежнему владеет outbound.
-- Склейка включена только для MASQUE: это отдельный писатель, `stackDevice.Write` и путь WireGuard
+- Склейка (линия 1.14) включена только для MASQUE: это отдельный писатель, `stackDevice.Write` и путь WireGuard
   остаются как в апстриме.
 - Путь h2 не затронут.
 
-Сброс склейки повторяется на всю ёмкость корзины: `gro.Flush` gVisor за вызов отпускает из корзины
+На линии 1.14 сброс склейки повторяется на всю ёмкость корзины: `gro.Flush` gVisor за вызов отпускает из корзины
 один пакет, и без повтора данные второго соединения той же корзины ждали бы следующей пачки.
 
 ### Замер (NanoPi, WARP h3, загрузка 12 с, прототип с переключателями в одном бинаре)
@@ -571,6 +572,7 @@ ICMP-ответа (`restoreHopCount`).
    а НЕ extended CONNECT с `:protocol`. См. TEST_PLAN §RESULTS.
 2. **Экспорт `NewStackDevice` — ✅ НЕ понадобился.** `transport/wireguard.NewDevice(System:false)`
    уже экспортирован и даёт gVisor `stackDevice`. Ничего не экспортировали, WG-тесты не тронуты.
+   (Линия 1.14; на 1.15 стек — `transport/device`, см. §Стек.)
 3. **DER-формат ключей — ✅ СНЯТ.** Реальные WARP-ключи из ClashWARP-конфига (base64 DER
    `ParseECPrivateKey`/`ParsePKIXPublicKey`) парсятся без изменений; формат Dart = наш формат.
 4. **Cloudflare non-RFC quirks могут дрейфовать** — открыто. Привязка к поведению mihomo Alpha
@@ -602,12 +604,13 @@ ICMP-ответа (`restoreHopCount`).
 - **Экспорт `NewStackDevice` НЕ понадобился.** `transport/wireguard.NewDevice(DeviceOptions{Address,MTU})`
   уже экспортирован и при `System:false` даёт gVisor `stackDevice` с Read/Write (raw IP) + DialContext/
   ListenPacket + Start/Close. `SetDevice` — no-op для stackDevice, WG-device не нужен. Риск №2 снят.
+  Это линия 1.14; на 1.15 стек — `transport/device` в `protocol/masque/device_lx.go` (§Стек).
 - **h2 БЕЗ http-форка.** Риск №1 снят, но не тем способом, что планировался: Extended CONNECT
   (`:protocol`) не выражается ни через stdlib `net/http`, ни через `x/net/http2` `Transport`, поэтому
   HTTP/2-соединение ведётся вручную — публичный `Framer` + `hpack` из `x/net/http2`; capsule DATAGRAM
   (type 0) framing поверх `quicvarint`. НОВЫХ внешних зависимостей нет; `golang.org/x/net`
   (icmp/ipv4/ipv6/http2) и `x/exp` уже в go.mod.
-- Без gvisor `NewDevice(System:false)` вернёт `ErrGVisorNotIncluded` при первом дайле (graceful, не паника).
+- На линии 1.14 без gvisor `NewDevice(System:false)` вернёт `ErrGVisorNotIncluded` при первом дайле (graceful, не паника).
 
 Проверки: `go build` (with_quic+with_gvisor+with_wireguard и stub-путь без quic), `go vet`, `gofmt -l`
 чисто. Юнит-тесты зелёные: profile-матрица, TLS-pinning, EC-ключи round-trip, capsule round-trip
@@ -619,6 +622,6 @@ ICMP-ответа (`restoreHopCount`).
 - mihomo `Alpha`: `transport/masque/{masque.go,client_h2.go,l4proxy.go}`, `adapter/outbound/masque.go`
   (порт от `Diniboy1123/usque` + `connect-ip-go`; изучены в разведке).
 - RFC 9484 (CONNECT-IP), RFC 9298 (CONNECT-UDP, для контраста), RFC 9297 (HTTP Datagrams).
-- Наш форк: `transport/wireguard/device_stack.go` (stackDevice), `sagernet/quic-go/http3`
+- Наш форк: `protocol/masque/device_lx.go` поверх `transport/device` (на линии 1.14 `transport/wireguard/device_stack.go`), `sagernet/quic-go/http3`
   (OpenRequestStream/SendDatagram/capsule), `include/quic.go`.
 - Апстрим-запрос: SagerNet/sing-box#4000.
