@@ -78,7 +78,8 @@ The field is absent or `false` — as upstream. `true`:
 | peer API `/v0/put/` (PUT of a file and the GET of resuming) | 403 `Taildrop is disabled on this node`; the sender gets an error with this text |
 | `SendTaildropFiles` from this node | `FailedPrecondition` `Taildrop is disabled on this node`, before checking the node state |
 | node status (`GetTailscaleStatus`, the status stream) | `canShareFiles = false`, for all peers `canReceiveFiles = false` |
-| files already lying in `taildrop_directory` | stay in the inbox; opening and deleting work |
+| the Taildrop folder | from [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §5.4 (lx.53): not created at start and not walked for old partial files; a file or a link in its place does not fail the node |
+| files already lying in `taildrop_directory` | stay on disk untouched; from [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §5.4 (lx.53) the inbox is empty and opening and deleting answer `Taildrop is disabled on this node`; the files show again once the flag is removed |
 
 - The check stands before the upstream permission checks: with Taildrop turned off the node looks neither at the peer's permissions nor at the admin console capability.
 - The other devices of the tailnet still see the node as a recipient: this is decided by control (`CapabilityFileSharing`, `PeerCapabilityFileSharingTarget`), not by the node. The sender learns of the refusal from the 403 response.
