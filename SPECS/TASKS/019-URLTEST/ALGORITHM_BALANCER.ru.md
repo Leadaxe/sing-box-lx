@@ -99,13 +99,15 @@ X = (n, target, a, w, b, res)
 
 | Класс | unix, android, darwin | Windows (`syscall.Errno` числом) | строки |
 |-------|-----------------------|----------------------------------|--------|
-| `LOCAL` | `ENETUNREACH`, `EHOSTUNREACH`, `ENETDOWN`, `EHOSTDOWN`, `EADDRNOTAVAIL` | 10051, 10065, 10050, 10064, 10049 (`WSAENETUNREACH`, `WSAEHOSTUNREACH`, `WSAENETDOWN`, `WSAEHOSTDOWN`, `WSAEADDRNOTAVAIL`) | `tun.ErrNoRoute` («no route to internet», нет маршрута по умолчанию при `auto_detect_interface`); «no available network interface» (параллельный dialer без интерфейса); gVisor: «network is unreachable», «no route to host», «host is down», «machine is not on the network», «bad local address» |
-| активный отказ | `ECONNREFUSED`, `ECONNRESET` | 10061, 10054 (`WSAECONNREFUSED`, `WSAECONNRESET`) | gVisor: «connection was refused», «connection reset by peer» |
-| таймаут открытия | ошибка с `Timeout()`, истёкший срок контекста или дедлайна | 10060 (`WSAETIMEDOUT`) | gVisor: «operation timed out» |
+| `LOCAL` | `ENETUNREACH`, `EHOSTUNREACH`, `ENETDOWN`, `EHOSTDOWN`, `EADDRNOTAVAIL` | 10051, 10065, 10050, 10064, 10049 (`WSAENETUNREACH`, `WSAEHOSTUNREACH`, `WSAENETDOWN`, `WSAEHOSTDOWN`, `WSAEADDRNOTAVAIL`) | `tun.ErrNoRoute` («no route to internet», нет маршрута по умолчанию при `auto_detect_interface`); «no available network interface» (параллельный dialer без интерфейса); тексты errno: «network is unreachable», «no route to host», «host is down», «machine is not on the network» |
+| активный отказ | `ECONNREFUSED`, `ECONNRESET` | 10061, 10054 (`WSAECONNREFUSED`, `WSAECONNRESET`) | текст errno: «connection reset by peer» |
+| таймаут открытия | ошибка с `Timeout()`, истёкший срок контекста или дедлайна | 10060 (`WSAETIMEDOUT`) | текст errno (darwin): «operation timed out» |
 
-Строки gVisor приходят от стека WireGuard и AWG линии 1.14: он отдаёт ошибку `tcpip` текстом
-(`errors.New(err.String())`), а не кодом. На линии 1.15 этот стек — `tun.Go` из sing-tun: он отдаёт
-коды `syscall` (`ECONNREFUSED`, `ETIMEDOUT`), обёрнутые текстом, и их ловят столбцы кодов. Активный отказ — явный `REFUSE_DST` только у листа,
+Строки — тексты errno, пришедшие без кода. На линии 1.14 так отдавал ошибки `tcpip` gVisor-стек WireGuard и AWG
+(`errors.New(err.String())`). На линии 1.15 этот стек — `tun.Go` из sing-tun: он отдаёт коды `syscall`
+(`ECONNREFUSED`, `ETIMEDOUT`), обёрнутые текстом, и их ловят столбцы кодов; тексты только gVisor — «connection was
+refused» и «bad local address» — в сборке 1.15 взяться неоткуда, они убраны. Тексты errno остаются: они совпадают с
+текстом кода и ещё могут прийти текстом. Активный отказ — явный `REFUSE_DST` только у листа,
 который сам ходит до `d` (§2, таблица), у остальных — `FAIL_NODE`. Остальные ошибки открытия —
 `FAIL_NODE` с активным отказом.
 

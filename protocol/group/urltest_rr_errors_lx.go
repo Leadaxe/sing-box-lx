@@ -9,10 +9,11 @@ package group
 //     (10051 WSAENETUNREACH, ...), and Errno.Is there matches none of the
 //     syscall.E* names, which on Windows are invented values. The numbers never
 //     occur on unix (errno stays below 200), so one list serves every platform;
-//   - texts, compared whole with a link that wraps nothing: the gVisor stack of
-//     WireGuard and AWG (transport/wireguard/device_stack_gonet.go) hands out a
-//     tcpip error as errors.New(err.String()); the default dialer without an
-//     interface; tun.ErrNoRoute by identity.
+//   - texts, compared whole with a link that wraps nothing: the errno texts a
+//     tcpip error carried as errors.New(err.String()) on the 1.14 line (the
+//     tun.Go stack of 1.15 wraps the syscall.Errno itself, caught above; the
+//     texts stay for an errno that reaches us only as its text); the default
+//     dialer without an interface; tun.ErrNoRoute by identity.
 
 import (
 	"context"
@@ -31,11 +32,12 @@ var rrLocalErrnos = [...]syscall.Errno{
 	10051, 10065, 10050, 10064, 10049, // WSAENETUNREACH, WSAEHOSTUNREACH, WSAENETDOWN, WSAEHOSTDOWN, WSAEADDRNOTAVAIL
 }
 
-// rrLocalTexts are LOCAL as text: gVisor's ErrNetworkUnreachable,
-// ErrHostUnreachable, ErrHostDown, ErrNoNet and ErrBadLocalAddress, and the
-// default dialer that finds no interface (common/dialer).
+// rrLocalTexts are LOCAL as text: the texts of ENETUNREACH, EHOSTUNREACH,
+// EHOSTDOWN and ENONET (gVisor's ErrNetworkUnreachable, ErrHostUnreachable,
+// ErrHostDown and ErrNoNet read the same), and the default dialer that finds
+// no interface (common/dialer).
 var rrLocalTexts = [...]string{
-	"network is unreachable", "no route to host", "host is down", "machine is not on the network", "bad local address",
+	"network is unreachable", "no route to host", "host is down", "machine is not on the network",
 	"no available network interface",
 }
 
@@ -45,15 +47,16 @@ var rrRefusalErrnos = [...]syscall.Errno{
 	10061, 10054, // WSAECONNREFUSED, WSAECONNRESET
 }
 
-// rrRefusalTexts are an active refusal as text: gVisor's ErrConnectionRefused and
-// ErrConnectionReset.
-var rrRefusalTexts = [...]string{"connection was refused", "connection reset by peer"}
+// rrRefusalTexts are an active refusal as text: the text of ECONNRESET (gVisor's
+// ErrConnectionReset reads the same).
+var rrRefusalTexts = [...]string{"connection reset by peer"}
 
 // rrTimeoutErrno is WSAETIMEDOUT: Errno.Timeout on Windows knows only its own
 // invented ETIMEDOUT.
 const rrTimeoutErrno syscall.Errno = 10060
 
-// rrTimeoutText is gVisor's ErrTimeout as text.
+// rrTimeoutText is the darwin text of ETIMEDOUT (gVisor's ErrTimeout reads the
+// same).
 const rrTimeoutText = "operation timed out"
 
 // rrLocalError reports LOCAL (§2).

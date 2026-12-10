@@ -969,15 +969,22 @@ func TestRRCov_outcomeClassesByPlatform(t *testing.T) {
 	opError := func(err error) error {
 		return &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", err)}
 	}
-	gvisor := func(text string) error {
+	// An errno that reaches us only as its text (on the 1.14 line the gVisor
+	// stack handed out its tcpip errors this way).
+	asText := func(text string) error {
 		return &net.OpError{Op: "connect", Net: "tcp", Err: E.New(text)}
+	}
+	// The tun.Go stack of 1.15 wraps the errno itself.
+	tunGo := func(errno syscall.Errno, text string) error {
+		return &net.OpError{Op: "dial", Net: "tcp", Err: E.Cause(errno, text)}
 	}
 	local := []error{
 		opError(syscall.ENETUNREACH), opError(syscall.EHOSTUNREACH), opError(syscall.ENETDOWN), opError(syscall.EHOSTDOWN), opError(syscall.EADDRNOTAVAIL),
 		opError(syscall.Errno(10051)), opError(syscall.Errno(10065)), opError(syscall.Errno(10050)), opError(syscall.Errno(10064)), opError(syscall.Errno(10049)),
 		E.Cause(tun.ErrNoRoute, "bind"), E.Extend(tun.ErrNoRoute, "no route in default table 254"),
 		E.Cause(E.New("no available network interface"), "dial tcp"),
-		gvisor("network is unreachable"), gvisor("no route to host"), gvisor("host is down"), gvisor("machine is not on the network"), gvisor("bad local address"),
+		asText("network is unreachable"), asText("no route to host"), asText("host is down"), asText("machine is not on the network"),
+		tunGo(syscall.ENETUNREACH, "go: connect"), tunGo(syscall.EHOSTUNREACH, "go: connect"),
 		E.Errors(E.New("dial a"), opError(syscall.Errno(10051))),
 	}
 	for _, err := range local {
@@ -987,20 +994,20 @@ func TestRRCov_outcomeClassesByPlatform(t *testing.T) {
 	}
 	refusal := []error{
 		opError(syscall.ECONNREFUSED), opError(syscall.ECONNRESET), opError(syscall.Errno(10061)), opError(syscall.Errno(10054)),
-		gvisor("connection was refused"), gvisor("connection reset by peer"),
+		asText("connection reset by peer"), tunGo(syscall.ECONNREFUSED, "go: connection refused"), tunGo(syscall.ECONNRESET, "go: connection reset by peer"),
 	}
 	for _, err := range refusal {
 		if !rrActiveRefusal(err) || rrLocalError(err) {
 			t.Fatalf("an active refusal: %v", err)
 		}
 	}
-	for _, err := range []error{opError(syscall.ETIMEDOUT), opError(syscall.Errno(10060)), gvisor("operation timed out"), context.DeadlineExceeded} {
+	for _, err := range []error{opError(syscall.ETIMEDOUT), opError(syscall.Errno(10060)), asText("operation timed out"), tunGo(syscall.ETIMEDOUT, "go: connect timeout"), context.DeadlineExceeded} {
 		if !rrSilence(err) {
 			t.Fatalf("a timeout: %v", err)
 		}
 	}
 	for _, err := range []error{
-		E.New("socks5: network is unreachable"), E.New("network is unreachable through the proxy"), gvisor("connection aborted"), E.New("EOF"),
+		E.New("socks5: network is unreachable"), E.New("network is unreachable through the proxy"), asText("connection aborted"), E.New("EOF"),
 	} {
 		if rrLocalError(err) || rrActiveRefusal(err) || rrSilence(err) {
 			t.Fatalf("not a class of its own: %v", err)
@@ -1011,11 +1018,11 @@ func TestRRCov_outcomeClassesByPlatform(t *testing.T) {
 	proxy := &cycleNode{tag: "p"}
 	manager := &fakeManager{byTag: map[string]adapter.Outbound{"m": site, "p": proxy}}
 	s := &URLTest{outbound: manager, group: &URLTestGroup{ctx: context.Background(), outbound: manager}, lxURLTest: lxURLTest{balancer: &balancer{}}}
-	if s.rrOutcome(site, opError(syscall.Errno(10061))) != rrRefused || s.rrOutcome(site, gvisor("connection was refused")) != rrRefused {
-		t.Fatal("a refusal of a leaf that goes to the site itself: explicit REFUSE_DST, also on Windows and from gVisor")
+	if s.rrOutcome(site, opError(syscall.Errno(10061))) != rrRefused || s.rrOutcome(site, tunGo(syscall.ECONNREFUSED, "go: connection refused")) != rrRefused {
+		t.Fatal("a refusal of a leaf that goes to the site itself: explicit REFUSE_DST, also on Windows and from tun.Go")
 	}
-	if s.rrOutcome(proxy, opError(syscall.Errno(10061))) != rrFailActive || s.rrOutcome(site, gvisor("no route to host")) != rrLocal ||
-		s.rrOutcome(proxy, gvisor("operation timed out")) != rrFailTimeout {
+	if s.rrOutcome(proxy, opError(syscall.Errno(10061))) != rrFailActive || s.rrOutcome(site, asText("no route to host")) != rrLocal ||
+		s.rrOutcome(proxy, asText("operation timed out")) != rrFailTimeout {
 		t.Fatal("a proxy's refusal is FAIL_NODE; LOCAL and the timeout by text")
 	}
 }

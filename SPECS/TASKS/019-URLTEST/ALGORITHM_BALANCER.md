@@ -106,13 +106,15 @@ strings are compared in full with the text of the link that has no nested error.
 
 | Class | unix, android, darwin | Windows (`syscall.Errno` as a number) | strings |
 |-------|-----------------------|----------------------------------|--------|
-| `LOCAL` | `ENETUNREACH`, `EHOSTUNREACH`, `ENETDOWN`, `EHOSTDOWN`, `EADDRNOTAVAIL` | 10051, 10065, 10050, 10064, 10049 (`WSAENETUNREACH`, `WSAEHOSTUNREACH`, `WSAENETDOWN`, `WSAEHOSTDOWN`, `WSAEADDRNOTAVAIL`) | `tun.ErrNoRoute` ("no route to internet", no default route with `auto_detect_interface`); "no available network interface" (a parallel dialer without an interface); gVisor: "network is unreachable", "no route to host", "host is down", "machine is not on the network", "bad local address" |
-| active refusal | `ECONNREFUSED`, `ECONNRESET` | 10061, 10054 (`WSAECONNREFUSED`, `WSAECONNRESET`) | gVisor: "connection was refused", "connection reset by peer" |
-| open timeout | an error with `Timeout()`, an expired context or deadline | 10060 (`WSAETIMEDOUT`) | gVisor: "operation timed out" |
+| `LOCAL` | `ENETUNREACH`, `EHOSTUNREACH`, `ENETDOWN`, `EHOSTDOWN`, `EADDRNOTAVAIL` | 10051, 10065, 10050, 10064, 10049 (`WSAENETUNREACH`, `WSAEHOSTUNREACH`, `WSAENETDOWN`, `WSAEHOSTDOWN`, `WSAEADDRNOTAVAIL`) | `tun.ErrNoRoute` ("no route to internet", no default route with `auto_detect_interface`); "no available network interface" (a parallel dialer without an interface); errno texts: "network is unreachable", "no route to host", "host is down", "machine is not on the network" |
+| active refusal | `ECONNREFUSED`, `ECONNRESET` | 10061, 10054 (`WSAECONNREFUSED`, `WSAECONNRESET`) | errno text: "connection reset by peer" |
+| open timeout | an error with `Timeout()`, an expired context or deadline | 10060 (`WSAETIMEDOUT`) | errno text (darwin): "operation timed out" |
 
-The gVisor strings come from the WireGuard and AWG stack of the 1.14 line: it returns the `tcpip` error as text
-(`errors.New(err.String())`), not as a code. On the 1.15 line that stack is `tun.Go` of sing-tun: it returns
-`syscall` codes (`ECONNREFUSED`, `ETIMEDOUT`) wrapped in a text, and the code columns catch them. An active refusal is an explicit `REFUSE_DST` only at a
+The strings are errno texts that reach us without the code. On the 1.14 line the WireGuard and AWG gVisor stack
+returned its `tcpip` errors that way (`errors.New(err.String())`). On the 1.15 line that stack is `tun.Go` of
+sing-tun: it returns `syscall` codes (`ECONNREFUSED`, `ETIMEDOUT`) wrapped in a text, and the code columns catch
+them; the gVisor-only texts "connection was refused" and "bad local address" have no source in the 1.15 build and
+were removed. The errno texts stay: they equal the text of the code and can still come as a text. An active refusal is an explicit `REFUSE_DST` only at a
 leaf that itself goes to `d` (§2, table); at the others it is `FAIL_NODE`. The other open errors are
 `FAIL_NODE` with an active refusal.
 
