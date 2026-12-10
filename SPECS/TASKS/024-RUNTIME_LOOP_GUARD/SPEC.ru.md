@@ -71,7 +71,7 @@ circular outbound dependency: sel1 -> sel2 -> sel1   (manager.go:153)
 
 **Модель (событийный guard).** Инвариант: активный граф маршрутизации ацикличен.
 Активное ребро — то, по которому реально пойдёт dial *сейчас*: selector → `Now()`,
-urltest(round_robin) → `ActiveTags()` (весь пул), urltest(legacy) →
+urltest(round_robin) → `ActiveTags()` (весь пул; на линии 1.15 `poolReferences` в `References()`), urltest(legacy) →
 `selectedOutboundTCP/UDP`, обычный outbound → статический `detour`.
 
 Лемма: цикл не появляется «сам» — его достраивает **одно** событие мутации
@@ -109,7 +109,8 @@ tag-графа (который обходит guard) после рантайм-`
 `walkReachable` (`route/reachability_lx.go:115`): интерфейс `ActiveTags()` →
 `adapter.OutboundGroup` (`Now()`) → `Dependencies()`. Порядок важен: urltest
 реализует `OutboundGroup` тоже, и падение группы в `Dependencies()` дало бы
-ложные срабатывания на ромбах.
+ложные срабатывания на ромбах. На линии 1.15 `walkReachable` нет: множество достижимых
+считает апстримный `ReferenceManager`, публикация — в `route/reference_lx.go`.
 
 | # | Событие | Коммит ребра | Guard | Реакция на петлю |
 |---|---|---|---|---|

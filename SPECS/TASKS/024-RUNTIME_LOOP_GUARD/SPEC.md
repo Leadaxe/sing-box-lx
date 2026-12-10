@@ -71,7 +71,7 @@ metadata, not the dial path; it does not prevent a loop in dial.
 
 **The model (an event guard).** Invariant: the active routing graph is acyclic.
 An active edge is the one the dial will actually follow *right now*: selector → `Now()`,
-urltest(round_robin) → `ActiveTags()` (the whole pool), urltest(legacy) →
+urltest(round_robin) → `ActiveTags()` (the whole pool; on the 1.15 line `poolReferences` in `References()`), urltest(legacy) →
 `selectedOutboundTCP/UDP`, a regular outbound → its static `detour`.
 
 Lemma: a cycle does not appear "by itself" — it is completed by **one** mutation event
@@ -108,7 +108,8 @@ returns true if `targetTag` is met. The dispatch is the same as in
 `walkReachable` (`route/reachability_lx.go:115`): the `ActiveTags()` interface →
 `adapter.OutboundGroup` (`Now()`) → `Dependencies()`. The order matters: urltest
 implements `OutboundGroup` too, and falling through to `Dependencies()` for a group
-would give false positives on diamonds.
+would give false positives on diamonds. On the 1.15 line `walkReachable` is gone: the reachable set
+is computed by upstream's `ReferenceManager` and published in `route/reference_lx.go`.
 
 | # | Event | Edge commit | Guard | Reaction to a loop |
 |---|---|---|---|---|

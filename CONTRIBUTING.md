@@ -119,7 +119,7 @@ In short; details and exceptions are in [CONSTITUTION §3.2–3.3](SPECS/CONSTIT
   Such edits go in **separate atomic commits**, apart from the new code.
 - **A protocol is a package of its own, not a wrapper over someone else's library.** The
   protocol logic must be readable and testable here. A dependency is acceptable only if it
-  is already in upstream or is one of the project's four fork submodules.
+  is already in upstream or is one of the project's three fork submodules.
 - **Lifecycle per the upstream contract:** `Start(stage, scope)`, no connections started in
   the constructor; `Close` releases everything `Start` opened.
 - **Server responses and errors are surfaced** with the code and the cause, not swallowed.

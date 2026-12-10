@@ -127,7 +127,8 @@ where the session after a node change lives through the old one.
 **Established from the code.** Only the control connection and DERP (TCP) go
 through the endpoint's dialer (and so through `detour`). The magicsock direct
 UDP path listens through `net.ListenConfig` in `listenPacket`
-(`protocol/tailscale/endpoint.go`, the hook `netns.SetListenPacketFunc`) —
+(`protocol/tailscale/endpoint.go`, the hook `netns.SetListenPacketFunc`; on the 1.15 line
+`systemBinding.listenPacket` in `protocol/tailscale/system_binding.go`, the `ListenPacket` of `netmon.Hooks`) —
 `detour` does not affect it by architecture. DERP and control reconnect by
 themselves (`derphttp`, `controlclient`), they need no manual restart.
 

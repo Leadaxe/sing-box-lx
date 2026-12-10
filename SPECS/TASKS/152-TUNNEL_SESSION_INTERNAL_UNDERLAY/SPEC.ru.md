@@ -109,7 +109,8 @@ interrupt-группе после него. `SelectOutbound`, пришедший
 **Установлено по коду.** Через дайлер endpoint'а (и значит через `detour`) идут только
 control-соединение и DERP (TCP). Прямой UDP-путь magicsock слушает через
 `net.ListenConfig` в `listenPacket` (`protocol/tailscale/endpoint.go`, хук
-`netns.SetListenPacketFunc`) — `detour` на него не влияет по архитектуре. DERP и control
+`netns.SetListenPacketFunc`; на линии 1.15 `systemBinding.listenPacket` в
+`protocol/tailscale/system_binding.go`, `ListenPacket` из `netmon.Hooks`) — `detour` на него не влияет по архитектуре. DERP и control
 переподключаются сами (`derphttp`, `controlclient`), ручной перезапуск им не нужен.
 
 **Что проверить.** Что именно ожидает пользователь от `detour` у Tailscale: если

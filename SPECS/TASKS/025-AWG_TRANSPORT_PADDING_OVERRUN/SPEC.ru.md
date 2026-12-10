@@ -52,7 +52,10 @@ for i := len(elem.packet) - 1; i >= 0; i-- {
 `panic: runtime error: index out of range [123] with length 76` → `SIGABRT`
 всего процесса. Детерминированно, на первом пакете данных. Базовый путь
 (`NewOutboundElement`, `send.go:69`) берёт `MaxMessageSize` — там места хватает;
-уязвимы только injection-пути.
+уязвимы только injection-пути. На линии 1.15 апстрим убрал `InputPacket` и перестроил
+буферы; оставшийся injection-путь `InputPackets` (`newInputElement`) и остальные пути отправки
+размечают буфер через `outboundLayout`/`placeOutbound` (`device/lx_buffers.go` форка), с местом
+под `s4` и хвост.
 
 ### 1.2 Двойной учёт rx (коррупция статистики)
 

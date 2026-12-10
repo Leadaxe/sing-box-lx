@@ -52,7 +52,10 @@ After encryption `elem.packet` starts at `elem.buffer[0]`, so the shift by
 `panic: runtime error: index out of range [123] with length 76` → `SIGABRT`
 of the whole process. Deterministic, on the first data packet. The base path
 (`NewOutboundElement`, `send.go:69`) takes `MaxMessageSize` — there is enough room there;
-only the injection paths are vulnerable.
+only the injection paths are vulnerable. On the 1.15 line upstream removed `InputPacket` and
+rebuilt the buffers; the remaining injection path `InputPackets` (`newInputElement`) and the other send
+paths size the buffer through `outboundLayout`/`placeOutbound` (`device/lx_buffers.go` of the fork),
+with room for `s4` and the tail.
 
 ### 1.2 Double rx accounting (statistics corruption)
 

@@ -72,7 +72,8 @@ if isWgListener {
    `receiveIP` идёт в else-ветку (`bind_std.go:289`) — одиночный `ReadMsgUDP`,
    `numMsgs=1`; `splitCoalescedMessages` **никогда не вызывается**. Настоящий парсер
    `getGSOSize` (`control_linux.go`) имеет тег `//go:build linux && !android` → на
-   android берётся stub из `control_default.go`.
+   android берётся stub из `control_default.go`. На линии 1.15 GRO-пакет разбирает
+   апстримный `fillReceivedPackets` (`conn/bind_std.go`).
 
 3. **Данные рушатся.** Склеенный GRO-блоб (несколько WG-транспорт-пакетов в одном
    recv, до ~64 КБ) трактуется как **один** пакет: `device/receive.go` читает только

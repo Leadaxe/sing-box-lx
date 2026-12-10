@@ -5,7 +5,7 @@
 | Field | Value |
 |-------|-------|
 | Type | Product feature |
-| Build tag | — it has none of its own, but the upstream tags `with_quic` (+`with_gvisor`) are required: without them the `masque` type in a config is rejected with the error "QUIC is not built" |
+| Build tag | — it has none of its own, but the upstream tag `with_quic` is required: without it the `masque` type in a config is rejected with the error "QUIC is not included in this build" |
 | State | ✅ Implemented |
 
 ## Purpose

@@ -9,7 +9,7 @@
 | Тип | B (bugfix) — изменение поведения апстрима без опции |
 | Статус | I (implemented) — состав утвердил AI PM по разрешению владельца, 2026-12-07; в `lx`, ждёт релиза `v1.14.7-lx.50`. Проверено юнит-тестами `protocol/tailscale` и lx-ci. На живом узле tailnet и в лаунчере не прогонялось |
 | Ветка | `lx` |
-| Build-tag | `with_gvisor` (как весь `protocol/tailscale`); логика в `protocol/tailscale/start_failure_lx.go`, вставки `// lx: SPEC 175` в `endpoint.go`, `status.go`, `ping.go`, `certificate_provider.go` |
+| Build-tag | `with_tailscale` (как весь `protocol/tailscale`; на линии 1.14 `with_gvisor`); логика в `protocol/tailscale/start_failure_lx.go`, вставки `// lx: SPEC 175` в `endpoint.go`, `status.go`, `ping.go`, `certificate_provider.go` |
 | Источник | Лаунчер 2.4.8: повреждённый `tailscaled.state` роняет весь box; запрос AI PM 2026-12-07 |
 
 ## 1. Проблема

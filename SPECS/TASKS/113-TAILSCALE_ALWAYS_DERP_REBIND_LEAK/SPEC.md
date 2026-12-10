@@ -80,7 +80,8 @@ a patch check on every `sagernet/tailscale` bump.
 
 **B. An endpoint option instead of the variable.** An lx field `force_derp` in
 `TailscaleEndpointOptions`: when set, `Endpoint.listenPacket` (`protocol/tailscale/endpoint.go:386`,
-the `netns.SetListenPacketFunc` hook) returns an error instead of a socket. `bindSocket` binds no
+the `netns.SetListenPacketFunc` hook; on the 1.15 line `systemBinding.listenPacket` in
+`protocol/tailscale/system_binding.go`, the `ListenPacket` of `netmon.Hooks`) returns an error instead of a socket. `bindSocket` binds no
 port and takes the tail branch "failed to bind any ports", where the previous socket was already
 closed by the loop — no leak. Without UDP there is no STUN and no own endpoints; the node talks
 through DERP. No fork, but: the hook is installed only in the branch without a platform interface

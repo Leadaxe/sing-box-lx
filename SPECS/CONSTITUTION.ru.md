@@ -125,7 +125,7 @@
 - `origin` = `Leadaxe/sing-box-lx`, `upstream` = `SagerNet/sing-box`; теги тянем из `upstream`.
 - **Форк-сабмодули — часть дельты:** `submodules/wireguard-go`
   ([Leadaxe/wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx)),
-  `submodules/sing-tun` (Leadaxe/sing-tun-lx), `submodules/gvisor` (Leadaxe/gvisor-lx),
+  `submodules/sing-tun` (Leadaxe/sing-tun-lx),
   `submodules/utls` (Leadaxe/utls-lx) — подключены `replace` в `go.mod`. Дрейф сабмодулей закрывается
   **до** мержа ядра; встречный апстримный бамп этих зависимостей не принимается вслепую — он молча
   откатил бы наши патчи.

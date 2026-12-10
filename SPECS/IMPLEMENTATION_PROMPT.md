@@ -67,7 +67,7 @@ Every sync is an entry in [SPEC 051 UPSTREAM_MERGES](TASKS/051-UPSTREAM_MERGES/S
 
 - Do not run interactive git flags (`-i`).
 - Do not force-push the `lx` branch; `--force-with-lease` only on feature branches.
-- Update **all fork submodules** (`submodules/wireguard-go` = Leadaxe/wireguard-go-awg2-lx, `submodules/sing-tun` = Leadaxe/sing-tun-lx, `submodules/gvisor` = Leadaxe/gvisor-lx, `submodules/utls` = Leadaxe/utls-lx) deliberately: pin a specific commit, and do not accept incoming upstream bumps of the gitlinks blindly on a merge. Push the submodule commit **before** the superproject (otherwise CI fails with "not our ref").
+- Update **all fork submodules** (`submodules/wireguard-go` = Leadaxe/wireguard-go-awg2-lx, `submodules/sing-tun` = Leadaxe/sing-tun-lx, `submodules/utls` = Leadaxe/utls-lx) deliberately: pin a specific commit, and do not accept incoming upstream bumps of the gitlinks blindly on a merge. Push the submodule commit **before** the superproject (otherwise CI fails with "not our ref").
 
 ---
 

@@ -80,7 +80,8 @@ Upstream `tailscale/tailscale` main на 2026-10-06 содержит тот же
 
 **B. Опция endpoint'а вместо переменной.** lx-поле `force_derp` в `TailscaleEndpointOptions`:
 при нём `Endpoint.listenPacket` (`protocol/tailscale/endpoint.go:386`, крючок
-`netns.SetListenPacketFunc`) возвращает ошибку вместо сокета. `bindSocket` не биндит ни один
+`netns.SetListenPacketFunc`; на линии 1.15 `systemBinding.listenPacket` в
+`protocol/tailscale/system_binding.go`, `ListenPacket` из `netmon.Hooks`) возвращает ошибку вместо сокета. `bindSocket` не биндит ни один
 порт и уходит в хвостовую ветку «failed to bind any ports», где прежний сокет уже закрыт циклом
 — утечки нет. Без UDP нет STUN и своих endpoint'ов, узел общается через DERP. Без форка, но:
 крючок стоит только в ветке без platform-интерфейса (десктоп, lxd; на Android и Apple не

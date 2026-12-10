@@ -10,7 +10,7 @@
 | Status | C (complete) — h3/h2 work on live Cloudflare WARP (device-verified 2026-07-02, `warp=on` on both); all three lifecycle modes device-verified. **Phase 4 done 2026-08-12** (h2 TLS on the common `common/tls` + `fragment`/`record_fragment`), verified on live WARP through a broken detour leg — see [TEST_PLAN.md](TEST_PLAN.md) §Phase 4. Auto-enabling fragmentation on detour — [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) |
 | Branch | `lx-spec021-masque` |
 | Type tag | `masque` (`C.TypeMASQUE`) |
-| Build tag | `with_quic` + `with_gvisor` (userspace stack) |
+| Build tag | `with_quic` (the userspace stack needs no tag of its own on the 1.15 line) |
 
 An audit pass was done (24 findings): correctness bugs fixed (reconnect, blackhole
 on a broken packet, ICMP snapshot, h2 ceilings), idle-suspend with tunnel self-recovery
@@ -340,6 +340,8 @@ What we actually write:
 
 ## Stack (userspace gVisor) — reuse
 
+On the 1.15 line the outbound runs on upstream's generic stack device `transport/device` (the one `masque-client` uses), wrapped in `protocol/masque/device_lx.go` (`tunnelDevice`): the 1.15 WireGuard stack device sends every packet to its WireGuard peers and cannot carry a tunnel of its own. The rest of this section is the 1.14 line.
+
 Our `transport/wireguard/device_stack.go` `stackDevice` (build `with_gvisor`) already gives exactly the needed contract:
 - `newStackDevice(DeviceOptions{Address: prefixes, MTU})` — a gVisor stack with local IPs
 - `Read(bufs, sizes, offset)` — pulls out an outgoing IP packet (application → network) ⇒ we push it into the tunnel
@@ -429,7 +431,7 @@ Three receive links work together; separately the first and the third give perce
 |---|---|---|
 | Batched socket read | `common/lxdatagram/batch*.go`, `BatchReads` in `connectH3Once` | One `recvmmsg` fills up to 32 buffers, `Read` hands them to quic-go one by one. While a stream is going (the previous read returned more than one datagram), a 2 ms pause before the next call — ~25 datagrams accumulate during it. A single packet does not wait. |
 | Batched hand-off to the stack | `pumpFromTunnel`, `connectip.Conn.ReadQueuedPacket` | After the blocking `ReadPacket` the pump collects everything the tunnel has already received (up to 64) and gives it to the stack at once. |
-| Coalescing before TCP | `transport/wireguard/device_stack_coalesce_lx.go`, `CoalescingWriter` | GRO from gVisor merges consecutive segments of one connection into one; TCP processes and acknowledges one chunk instead of ten. |
+| Coalescing before TCP | `transport/wireguard/device_stack_coalesce_lx.go`, `CoalescingWriter` | GRO from gVisor merges consecutive segments of one connection into one; TCP processes and acknowledges one chunk instead of ten. On the 1.15 line there is no such step: the stack has no GRO entry point, `device_stack_coalesce_stub_lx.go` keeps an empty `CoalescingWriter`, and the pump writes batches to the device directly. |
 
 On the send side the header snapshot of each packet was removed (up to 1280 bytes of allocation and a copy): TTL/Hop Limit
 is decremented in the packet in place, and on the rare "datagram did not fit" branch it is restored before building the
@@ -497,9 +499,8 @@ a DER encoding mismatch = a parse error at start. Agree on a test vector with th
 
 ## Compatibility / build
 
-- Only under `with_quic` + `with_gvisor`. Absent from minimal builds (like tuic/hysteria).
-- **LX_TAGS**: `masque` goes into builds that have `with_quic`+`with_gvisor` (desktop/CLI — yes; AAR — check,
-  gVisor is usually included since the WG endpoint requires it). Check against the [[desktop-keeps-clash-api-aar-drops]] tag logic.
+- Only under `with_quic` (on the 1.15 line there is no `with_gvisor`). Absent from minimal builds (like tuic/hysteria).
+- **LX_TAGS**: `masque` goes into builds that have `with_quic` (desktop/CLI and the AAR). Check against the [[desktop-keeps-clash-api-aar-drops]] tag logic.
 - go.mod: **no new external dependencies** (connect-ip-go is copied in). If h2 requires an http fork, that is the
   only possible new dependency, to be decided separately (see §Risks).
 

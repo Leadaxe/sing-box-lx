@@ -50,6 +50,13 @@ separately.
 
 ## Implementation
 
+On the 1.15 line the HTTP outbound does not use the `sing` client, and the form is different:
+`transport/http/handshake_lx.go` (`handshakeContextLx`, the threshold `handshakeTimeoutLx` = `C.TCPTimeout`)
+bounds the exchange by a context in the three places where upstream had its limit — `connectAndClose`,
+`roundTripHTTP2` (`client_h2.go`) and `openTunnelHTTP1AndClose` (`tunnel_client.go`); the guards are
+`TestLXConnectHandshakeBounded` and `TestLXConnectHandshakeBoundLeavesTunnel` in
+`transport/http/handshake_lx_test.go`. The rest of this section and the acceptance below are the 1.14 line.
+
 The logic is in `protocol/http/handshake_lx.go`. In the upstream
 `protocol/http/outbound.go` there are two marked places (`// lx: SPEC 161`):
 
@@ -103,12 +110,12 @@ there is no config key, tests shorten it.
 
 | Protocol | What is bounded | By what | Where |
 |----------|----------------|-----|-----|
-| `http` | the CONNECT request and response | its own watchdog, 15 s (above) | `protocol/http/handshake_lx.go`, two places in `protocol/http/outbound.go` |
+| `http` | the CONNECT request and response | on the 1.15 line a context limit, 15 s (above) | `transport/http/handshake_lx.go`, three places in `transport/http/client_h2.go` and `tunnel_client.go` |
 | `socks` | the SOCKS handshake in `DialContext` and `ListenPacket` (UDP ASSOCIATE) | `lxhandshake.Context` + `NewDialer`: 15 s from establishing TCP with the server, the caller's cancellation | `protocol/socks/outbound.go`: the dialer wrapper in the constructor, blocks in `DialContext` and `ListenPacket` |
 | `httpupgrade` (transport of VLESS, VMess, Trojan) | the upgrade request and reading the response | upstream, `C.TCPTimeout` in `DialContext` | no edits of ours |
 | `shadowtls` v3 on standard TLS | the TLS handshake | upstream, the TLS config's handshake timeout | no edits of ours |
 
-`protocol/http/handshake_lx.go` also turns a destination refusal into a SPEC 138 error
+`protocol/http/destination_refused_lx.go` turns a destination refusal into a SPEC 138 error
 (`lxDestinationRefused`).
 
 **Not touched:**
@@ -129,7 +136,7 @@ server — a timeout with `os.ErrDeadlineExceeded` and a closed socket; the call
 return; an earlier caller deadline wins; a successful exchange keeps the tunnel and the bytes
 that came with the response after the threshold expires; a dialer without the `lxhandshake` context is transparent.
 Tests: `common/lxhandshake/handshake_test.go`, `protocol/socks/handshake_timeout_lx_test.go`,
-`protocol/http/handshake_lx_test.go`; the guard test of the upstream httpupgrade limit —
+`transport/http/handshake_lx_test.go`; the guard test of the upstream httpupgrade limit —
 `transport/v2rayhttpupgrade/handshake_timeout_lx_test.go`;
 lx-ci runs these packages under `-race`. The marker in upstream files is `// lx: SPEC 161`.
 
@@ -151,8 +158,8 @@ Each place is removed separately, when the `sagernet/sing` in use or upstream si
 bounds this exchange itself, closing the socket on refusal and keeping the lifetime of a successful connection.
 Before removing, run the regression tests of that place.
 
-- **HTTP CONNECT** — both marked places in `protocol/http/outbound.go` and
-  `protocol/http/handshake_lx.go`; plus the Squid stand.
+- **HTTP CONNECT** — the three marked places in `transport/http/client_h2.go` and `tunnel_client.go` and
+  `transport/http/handshake_lx.go`; plus the Squid stand.
 - **SOCKS** — when the `sing` SOCKS client bounds the handshake in time itself: the blocks
   `// lx: SPEC 161` in `protocol/socks/outbound.go` and `common/lxhandshake`.
 

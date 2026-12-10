@@ -71,7 +71,8 @@ On Android `runtime.GOOS == "android"`, **not** `"linux"`. Hence the split:
    `receiveIP` goes into the else branch (`bind_std.go:289`) — a single `ReadMsgUDP`,
    `numMsgs=1`; `splitCoalescedMessages` is **never called**. The real parser
    `getGSOSize` (`control_linux.go`) has the tag `//go:build linux && !android` → on
-   android the stub from `control_default.go` is taken.
+   android the stub from `control_default.go` is taken. On the 1.15 line the GRO split is done
+   by upstream's `fillReceivedPackets` (`conn/bind_std.go`).
 
 3. **The data is destroyed.** A glued GRO blob (several WG transport packets in one
    recv, up to ~64 KB) is treated as **one** packet: `device/receive.go` reads only the

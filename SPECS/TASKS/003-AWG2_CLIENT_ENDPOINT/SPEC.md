@@ -8,7 +8,7 @@
 |------|----------|
 | Type | F (feature) |
 | Status | C (complete) — functional, verified against a live AWG2 server |
-| Build tag | `with_awg` (obfuscation) on top of `with_gvisor` (stack) |
+| Build tag | `with_awg` (obfuscation); the stack needs no tag of its own (on the 1.15 line it is `tun.Go` from sing-tun; on the 1.14 line `with_gvisor`) |
 
 A client **AmneziaWG 2.0** endpoint: a regular sing-box WireGuard endpoint plus DPI obfuscation (junk packets, magic headers, size padding, CPS packets `I1–I5`). Without the `with_awg` tag it is plain upstream WireGuard; AWG fields in the config produce an explicit "not built" error.
 

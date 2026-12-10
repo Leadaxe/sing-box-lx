@@ -69,7 +69,7 @@
 - Артефакты собираются, бинарь называется `sing-box`, `version` → `-lx.N`.
 - **Windows-архивы (amd64/arm64) содержат `libcronet.dll` рядом с `sing-box.exe`**; конфиг с `naive`-outbound на распакованном архиве стартует без «cronet: library not found». **Darwin-бинари несут naive статикой** (CGO, ничего рядом класть не нужно) — verify-шаг джобы гоняет naive-`check` на раннере. On-demand артефакт `lx-build.yml`/`binary` несёт `libcronet.so`.
 - **libbox AAR собирается в CI (job `android`) и публикуется в Release**; `Libbox.version()` → `-lx.N`; конфиг с AWG/XHTTP не падает с «support not built».
-- После синка с upstream дрейф нулевой: merge-base `lx` и `upstream/stable` совпадает с вершиной `upstream/stable`, а `go list -m` резолвит четыре форк-сабмодуля в `./submodules/*` (ранбук §2 и §3).
+- После синка с upstream дрейф нулевой: merge-base `lx` и `upstream/stable` совпадает с вершиной `upstream/stable`, а `go list -m` резолвит три форк-сабмодуля в `./submodules/*` (ранбук §2 и §3).
 
 ## 4. Вне скоупа
 

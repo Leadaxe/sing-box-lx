@@ -76,6 +76,8 @@ Reserved-байты трогаются только в WARP-режиме (reserv
 ## 3. Требования
 
 ### 3.1 Гейт по наличию reserved
+На линии 1.15 гейт апстримный: обнуление на приёме проверяет reserved эндпоинта-источника (`reservedForEndpoint`, в `ClientBind` ещё глобальный `reserved`), `hasReserved()` нет; §3.1–3.3 описывают линию 1.14, §3.4 действует на обеих.
+
 - Обнулять байты 1–3 на приёме **только** когда сконфигурирован ненулевой
   reserved (`hasReserved()`): глобальный (`ClientBind.reserved`) или любой
   per-endpoint (`reservedForEndpoint`).
@@ -116,7 +118,7 @@ Reserved-байты трогаются только в WARP-режиме (reserv
   (`device/awg_stdnetbind_reserved_lx_test.go`,
   `transport/wireguard/awg_detour_clientbind_lx_test.go`.)
 - `hasReserved()`-гейт запиннен юнит-тестами (`conn/reserved_gate_lx_test.go`,
-  `transport/wireguard/client_bind_reserved_lx_test.go`).
+  `transport/wireguard/client_bind_reserved_lx_test.go`) — на линии 1.14; на 1.15 гейт апстримный, обоих тестов нет.
 - WARP: при заданном reserved обнуление/штамп работают как раньше.
 - §3.4: устройство с reserved, `i1` в виде длинного заголовка QUIC и `Jc`, сервер — обычный UDP-сокет. `i1` доходит байт в байт, мусор без reserved, инициация начинается с типа 1 и reserved. Через `StdNetBind` (`device/lx_reserved_verbatim_test.go`) и через `ClientBind` (`transport/wireguard/client_bind_verbatim_lx_test.go`). Без правки оба теста падают: на проводе `c0a1b2c3…` вместо `c0000000…`.
 - Все GOOS (linux/darwin/windows) собираются; форк `go test ./device ./conn` и

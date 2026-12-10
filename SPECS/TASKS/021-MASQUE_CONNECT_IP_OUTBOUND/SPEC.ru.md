@@ -10,7 +10,7 @@
 | Статус | C (complete) — h3/h2 работают на живом Cloudflare WARP (device-verified 2026-07-02, `warp=on` на обоих); все три lifecycle-режима device-verified. **Ф4 сделана 2026-08-12** (h2-TLS на общий `common/tls` + `fragment`/`record_fragment`), проверена на живом WARP через сломанное detour-плечо — см. [TEST_PLAN.md](TEST_PLAN.ru.md) §Ф4. Авто-включение фрагментации при detour — [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) |
 | Ветка | `lx-spec021-masque` |
 | Тег типа | `masque` (`C.TypeMASQUE`) |
-| Build-tag | `with_quic` + `with_gvisor` (userspace-стек) |
+| Build-tag | `with_quic` (userspace-стеку на линии 1.15 своего тега не нужно) |
 
 Пройден аудит-проход (24 находки): исправлены баги корректности (reconnect, blackhole
 на битом пакете, ICMP-снимок, h2-потолки), добавлен idle-suspend с самовосстановлением
@@ -341,6 +341,8 @@ connectip — подпакет. h2 — ручной Framer (не http.Transport/
 
 ## Стек (userspace gVisor) — переиспользование
 
+На линии 1.15 outbound работает на общем stack-устройстве апстрима `transport/device` (том же, что у `masque-client`) в обёртке `protocol/masque/device_lx.go` (`tunnelDevice`): stack-устройство WireGuard 1.15 отдаёт каждый пакет своим WireGuard-пирам и свой туннель нести не может. Остальное в этом разделе — линия 1.14.
+
 Наш `transport/wireguard/device_stack.go` `stackDevice` (build `with_gvisor`) уже даёт ровно нужный контракт:
 - `newStackDevice(DeviceOptions{Address: prefixes, MTU})` — gVisor-стек с локальными IP
 - `Read(bufs, sizes, offset)` — вынимает исходящий IP-пакет (приложение → сеть) ⇒ пихаем в туннель
@@ -430,7 +432,7 @@ quic-go умеет читать сокет пачками, но только с�
 |---|---|---|
 | Пачечное чтение сокета | `common/lxdatagram/batch*.go`, `BatchReads` в `connectH3Once` | Один `recvmmsg` наполняет до 32 буферов, `Read` отдаёт их quic-go по одному. Пока идёт поток (прошлое чтение вернуло больше одной датаграммы), перед следующим вызовом пауза 2 мс — за неё набирается ~25 датаграмм. Одиночный пакет не ждёт. |
 | Пачечная передача в стек | `pumpFromTunnel`, `connectip.Conn.ReadQueuedPacket` | После блокирующего `ReadPacket` насос добирает всё, что туннель уже принял (до 64), и отдаёт стеку разом. |
-| Склейка перед TCP | `transport/wireguard/device_stack_coalesce_lx.go`, `CoalescingWriter` | GRO из gVisor сливает подряд идущие сегменты одного соединения в один; TCP обрабатывает и подтверждает один кусок вместо десяти. |
+| Склейка перед TCP | `transport/wireguard/device_stack_coalesce_lx.go`, `CoalescingWriter` | GRO из gVisor сливает подряд идущие сегменты одного соединения в один; TCP обрабатывает и подтверждает один кусок вместо десяти. На линии 1.15 этого шага нет: у стека нет входа GRO, `device_stack_coalesce_stub_lx.go` держит пустой `CoalescingWriter`, насос пишет пачки в устройство напрямую. |
 
 На отправке убран снимок заголовка каждого пакета (до 1280 байт выделения и копии): TTL/Hop Limit
 уменьшается в пакете на месте, а на редкой ветке «датаграмма не влезла» восстанавливается перед сборкой
@@ -499,9 +501,8 @@ ICMP-ответа (`restoreHopCount`).
 
 ## Совместимость / сборка
 
-- Только под `with_quic` + `with_gvisor`. В минимальных сборках отсутствует (как tuic/hysteria).
-- **LX_TAGS**: `masque` попадает в сборки, где есть `with_quic`+`with_gvisor` (desktop/CLI — да; AAR — проверить,
-  gVisor обычно включён т.к. WG-endpoint его требует). Свериться с [[desktop-keeps-clash-api-aar-drops]] логикой тегов.
+- Только под `with_quic` (на линии 1.15 `with_gvisor` нет). В минимальных сборках отсутствует (как tuic/hysteria).
+- **LX_TAGS**: `masque` попадает в сборки, где есть `with_quic` (desktop/CLI и AAR). Свериться с [[desktop-keeps-clash-api-aar-drops]] логикой тегов.
 - go.mod: **новых внешних зависимостей нет** (connect-ip-go вкопан). Если h2 потребует http-форк — это
   единственная возможная новая зависимость, решить отдельно (см. §Риски).
 

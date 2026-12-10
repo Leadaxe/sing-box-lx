@@ -50,6 +50,13 @@ HTTP-прокси принимает TCP и CONNECT, но не отвечает.
 
 ## Реализация
 
+На линии 1.15 HTTP-outbound не использует клиент `sing`, и форма другая:
+`transport/http/handshake_lx.go` (`handshakeContextLx`, порог `handshakeTimeoutLx` = `C.TCPTimeout`)
+ограничивает обмен контекстом в трёх местах, где у апстрима был свой предел, — `connectAndClose`,
+`roundTripHTTP2` (`client_h2.go`) и `openTunnelHTTP1AndClose` (`tunnel_client.go`); стражи —
+`TestLXConnectHandshakeBounded` и `TestLXConnectHandshakeBoundLeavesTunnel` в
+`transport/http/handshake_lx_test.go`. Остальное в этом разделе и приёмка ниже — линия 1.14.
+
 Логика — в `protocol/http/handshake_lx.go`. В апстримном
 `protocol/http/outbound.go` два помеченных места (`// lx: SPEC 161`):
 
@@ -103,12 +110,12 @@ SPEC 054 это «путь мёртв». Порог — переменная п�
 
 | Протокол | Что ограничено | Чем | Где |
 |----------|----------------|-----|-----|
-| `http` | запрос и ответ CONNECT | свой сторож, 15 с (выше) | `protocol/http/handshake_lx.go`, два места в `protocol/http/outbound.go` |
+| `http` | запрос и ответ CONNECT | на линии 1.15 предел контекстом, 15 с (выше) | `transport/http/handshake_lx.go`, три места в `transport/http/client_h2.go` и `tunnel_client.go` |
 | `socks` | рукопожатие SOCKS в `DialContext` и `ListenPacket` (UDP ASSOCIATE) | `lxhandshake.Context` + `NewDialer`: 15 с от установки TCP с сервером, отмена вызывающего | `protocol/socks/outbound.go`: обёртка дайлера в конструкторе, блоки в `DialContext` и `ListenPacket` |
 | `httpupgrade` (транспорт VLESS, VMess, Trojan) | запрос upgrade и чтение ответа | апстрим, `C.TCPTimeout` в `DialContext` | наших правок нет |
 | `shadowtls` v3 на стандартном TLS | TLS-рукопожатие | апстрим, таймаут рукопожатия TLS-конфига | наших правок нет |
 
-`protocol/http/handshake_lx.go` заодно переводит отказ назначения в ошибку SPEC 138
+`protocol/http/destination_refused_lx.go` переводит отказ назначения в ошибку SPEC 138
 (`lxDestinationRefused`).
 
 **Не тронуто:**
@@ -129,7 +136,7 @@ SPEC 054 это «путь мёртв». Порог — переменная п�
 возврат; более ранний дедлайн вызывающего побеждает; успешный обмен сохраняет туннель и байты,
 пришедшие вместе с ответом, после истечения порога; дайлер без контекста `lxhandshake` прозрачен.
 Тесты: `common/lxhandshake/handshake_test.go`, `protocol/socks/handshake_timeout_lx_test.go`,
-`protocol/http/handshake_lx_test.go`; страж апстримного предела httpupgrade —
+`transport/http/handshake_lx_test.go`; страж апстримного предела httpupgrade —
 `transport/v2rayhttpupgrade/handshake_timeout_lx_test.go`;
 lx-ci гоняет эти пакеты под `-race`. Маркер в апстримных файлах — `// lx: SPEC 161`.
 
@@ -151,8 +158,8 @@ sing-box (`kill -STOP` сервера узла), по тому же правил
 ограничит этот обмен сам, закрывая сокет при отказе и сохраняя время жизни успешного соединения.
 Перед удалением прогнать регрессионные тесты этого места.
 
-- **HTTP CONNECT** — оба помеченных места в `protocol/http/outbound.go` и
-  `protocol/http/handshake_lx.go`; плюс стенд со Squid.
+- **HTTP CONNECT** — три помеченных места в `transport/http/client_h2.go` и `tunnel_client.go` и
+  `transport/http/handshake_lx.go`; плюс стенд со Squid.
 - **SOCKS** — когда SOCKS-клиент `sing` сам ограничит рукопожатие по времени: блоки
   `// lx: SPEC 161` в `protocol/socks/outbound.go` и `common/lxhandshake`.
 

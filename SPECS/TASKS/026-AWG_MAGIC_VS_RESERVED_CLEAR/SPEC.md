@@ -76,6 +76,8 @@ WARP behavior does not change; plain WG is not affected.
 ## 3. Requirements
 
 ### 3.1 A gate on the presence of reserved
+On the 1.15 line the gate is upstream's own: the receive-clear checks the reserved of the source endpoint (`reservedForEndpoint`, in `ClientBind` also the global `reserved`), there is no `hasReserved()`; §3.1–3.3 describe the 1.14 line, §3.4 holds on both.
+
 - Zero bytes 1–3 on receive **only** when a non-zero reserved is configured
   (`hasReserved()`): the global one (`ClientBind.reserved`) or any
   per-endpoint one (`reservedForEndpoint`).
@@ -116,7 +118,7 @@ Six places in the fork + one in the core, all under `hasReserved()`:
   (`device/awg_stdnetbind_reserved_lx_test.go`,
   `transport/wireguard/awg_detour_clientbind_lx_test.go`.)
 - The `hasReserved()` gate is pinned by unit tests (`conn/reserved_gate_lx_test.go`,
-  `transport/wireguard/client_bind_reserved_lx_test.go`).
+  `transport/wireguard/client_bind_reserved_lx_test.go`) — on the 1.14 line; on 1.15 the gate is upstream's and both tests are gone.
 - WARP: with reserved set, the zeroing/stamp work as before.
 - §3.4: a device with reserved, `i1` in the form of a QUIC long header, and `Jc`; the server is a plain UDP socket. `i1` arrives byte for byte, the junk has no reserved, the initiation starts with type 1 and reserved. Through `StdNetBind` (`device/lx_reserved_verbatim_test.go`) and through `ClientBind` (`transport/wireguard/client_bind_verbatim_lx_test.go`). Without the fix both tests fail: on the wire `c0a1b2c3…` instead of `c0000000…`.
 - All GOOS (linux/darwin/windows) build; the fork `go test ./device ./conn` and

@@ -9,7 +9,7 @@
 | Type | F (feature) — the status of a Tailscale endpoint on request via `GetTailscaleStatus`, with the path to each peer (direct / peer relay / DERP) and backend warnings |
 | Status | D (done) — contract agreed with the launcher and approved by the owner 2026-10-07; units green; the live Tailscale run is on the launcher side after rc.2; closed by the owner 2026-11-14 |
 | Branch | `lx` |
-| Build tag | the core (`protocol/tailscale`) — `with_gvisor`/`with_tailscale`, like the endpoint itself; RPC and CLI — `with_lx_command` |
+| Build tag | the core (`protocol/tailscale`) — `with_tailscale`, like the endpoint itself (on the 1.14 line also `with_gvisor`); RPC and CLI — `with_lx_command` |
 | Related | [114](../114-WG_PEER_STATUS/HISTORY.md#task-114) (the same pattern for WG/AWG), [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) (the direct path did not work — now this is visible without `trace`), [113](../113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) |
 | For consumers | [CONSUMERS.md](CONSUMERS.md) |
 
