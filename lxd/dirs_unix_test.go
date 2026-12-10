@@ -16,11 +16,6 @@ func TestDaemonDirsPermissions(t *testing.T) {
 	old := syscall.Umask(0)
 	t.Cleanup(func() { syscall.Umask(old) })
 	stateDir, temp := prepareDirsTest(t)
-	// The test's own folder, 0777 under umask 0, would not be trusted
-	// (SPEC 183 §2.1).
-	if err := os.Chmod(filepath.Dir(stateDir), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	options := Options{StateDir: stateDir}
 	if err := PrepareDaemonDirs(&options, DaemonConfig{CoreDir: "a/b/core"}); err != nil {
 		t.Fatal(err)

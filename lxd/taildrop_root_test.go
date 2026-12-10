@@ -187,7 +187,10 @@ func TestTaildropRootClaimForeign(t *testing.T) {
 	t.Run("aside name taken", func(t *testing.T) {
 		stateDir, temp := stickyTemp(t)
 		own := filepath.Join(temp, "sing-box-lxd")
-		if err := os.Mkdir(own, 0o777); err != nil {
+		if err := os.Mkdir(own, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(own, 0o777); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Chown(own, testOtherUID, testOtherUID); err != nil {

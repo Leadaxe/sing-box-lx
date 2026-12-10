@@ -21,6 +21,11 @@ func prepareDirsTest(t *testing.T) (stateDir string, temp string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// t.TempDir is 0777 less the umask; a test under umask 0 would get a
+	// folder writable by others, which the daemon does not trust (SPEC 183).
+	if err = os.Chmod(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	stateDir = filepath.Join(base, "state")
 	temp = filepath.Join(base, "temp")
 	if err = os.Mkdir(temp, 0o700); err != nil {
