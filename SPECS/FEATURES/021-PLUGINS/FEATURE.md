@@ -451,5 +451,4 @@ Accepted in the draft without a separate discussion (2026-11-26); to be reviewed
 6. **The protocol version is `major.minor`**, compatibility by `major`, capabilities by intersection.
 7. **The inbound listener keys are the core's standard listener keys** + a `tls` block when the
    plugin allows it.
-8. **The language is Russian.** The English version with a Russian copy comes together with the publication of the SDK for external
-   plugin authors.
+8. **The language is English, with a Russian copy**, like the rest of `SPECS/` (owner decision 2026-12-10).
