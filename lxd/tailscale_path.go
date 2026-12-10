@@ -2,12 +2,14 @@
 
 package lxd
 
-// The daemon sets the Tailscale state path (SPEC 176 §3): every node keeps its
-// state in one directory directly under <state_dir>/tailscale, whatever the
-// client wrote. The path is set in the copy of the config the core gets, never
-// in the stored text: active_sha256, last-good and the config download stay
-// the client's bytes, and the launcher compares active_sha256 with its own
-// config.
+// The daemon sets the Tailscale paths (SPEC 176 §3, SPEC 180 §6): a node
+// without a state directory gets one directly under the zone (tailscale.dir),
+// a node without a Taildrop directory gets <taildrop_dir>/<name from the
+// tag>. A path the config sets is the user's and is kept, with a warning when
+// it lies outside the zone. The paths are set in the copy of the config the
+// core gets, never in the stored text: active_sha256, last-good and the
+// config download stay the client's bytes, and the launcher compares
+// active_sha256 with its own config.
 //
 // Only the two keys of a Tailscale endpoint are edited, in place, in the
 // original text: the rest of the config (comments, unknown fields, empty
@@ -24,6 +26,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/sagernet/sing-box/log"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/json"
 )
@@ -34,7 +37,9 @@ const tailscaleNodeNameMax = 40
 // tailscaleNode is one Tailscale endpoint of a config as the core runs it.
 type tailscaleNode struct {
 	tag string
-	// name is the state directory's segment under <state_dir>/tailscale.
+	// name is the state directory's segment under the zone; empty for a
+	// state directory the config sets outside the zone, which the
+	// collection does not see.
 	name string
 	// stateDir and taildropDir are absolute.
 	stateDir    string
@@ -42,13 +47,26 @@ type tailscaleNode struct {
 }
 
 // tailscaleStateConflict: two endpoints of one config resolve to the same
-// state directory. A verdict on the config (422), not an I/O error.
+// state or Taildrop directory. A verdict on the config (422), not an I/O
+// error.
 type tailscaleStateConflict struct {
 	first, second, directory string
+	// kind names the directory: "state" or "Taildrop".
+	kind string
 }
 
 func (e *tailscaleStateConflict) Error() string {
-	return "tailscale endpoints " + e.first + " and " + e.second + " share the state directory " + e.directory
+	return "tailscale endpoints " + e.first + " and " + e.second + " share the " + e.kind + " directory " + e.directory
+}
+
+// tailscalePaths are the directories the path rules work with, absolute.
+type tailscalePaths struct {
+	// zone is tailscale.dir; taildrop is tailscale.taildrop_dir.
+	zone     string
+	taildrop string
+	// workDir is the directory a relative path of the config resolves
+	// against: the process's working directory, core.dir.
+	workDir string
 }
 
 // tailscaleNodeName is the directory name the daemon gives a node (SPEC 176
@@ -80,60 +98,84 @@ func tailscaleNodeName(tag string) string {
 	return clean.String() + "-" + hash
 }
 
-// tailscaleCoreConfig returns the text the core gets for content and the
-// Tailscale nodes in it. stateDir is the daemon's absolute state directory,
-// workDir the directory a relative path of the config resolves against (the
-// process's working directory: the core makes such a path absolute). A config
-// with nothing to change is returned as the same string. Empty stateDir (no
-// zone known) changes nothing.
-func tailscaleCoreConfig(content string, stateDir string, workDir string) (string, []tailscaleNode, error) {
-	if stateDir == "" || strings.TrimSpace(content) == "" {
-		return content, nil, nil
+// tailscaleCoreConfig returns the text the core gets for content, the
+// Tailscale nodes in it and the warnings about the paths kept outside the
+// zone, one per endpoint and key (SPEC 180 §6). A config with nothing to
+// change is returned as the same string. An empty zone (no directory known)
+// changes nothing.
+func tailscaleCoreConfig(content string, paths tailscalePaths) (string, []tailscaleNode, []string, error) {
+	if paths.zone == "" || strings.TrimSpace(content) == "" {
+		return content, nil, nil, nil
 	}
-	if workDir == "" {
-		workDir = stateDir
+	if paths.workDir == "" {
+		paths.workDir = paths.zone
 	}
-	root := filepath.Join(stateDir, tailscaleStateRootName)
 	blanked, err := blankJSONComments([]byte(content))
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	endpoints, err := findTailscaleEndpoints(blanked)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	var (
-		nodes []tailscaleNode
-		edits []textEdit
+		nodes    []tailscaleNode
+		edits    []textEdit
+		warnings []string
 	)
 	for _, endpoint := range endpoints {
 		node := tailscaleNode{tag: endpoint.tag}
-		stateDirectory := expandConfigPath(endpoint.stateDirectory.value, workDir)
-		if stateDirectory != "" && sameDirectory(filepath.Dir(stateDirectory), root) && validStateSegment(filepath.Base(stateDirectory)) {
-			node.name, node.stateDir = filepath.Base(stateDirectory), stateDirectory
-		} else {
+		stateDirectory := expandConfigPath(endpoint.stateDirectory.value, paths.workDir)
+		switch {
+		case stateDirectory == "":
 			node.name = tailscaleNodeName(endpoint.tag)
-			node.stateDir = filepath.Join(root, node.name)
+			node.stateDir = filepath.Join(paths.zone, node.name)
 			edits = append(edits, endpoint.stateDirectory.set("state_directory", node.stateDir, endpoint.start))
+		case sameDirectory(filepath.Dir(stateDirectory), paths.zone) && validStateSegment(filepath.Base(stateDirectory)):
+			node.name, node.stateDir = filepath.Base(stateDirectory), stateDirectory
+		default:
+			node.stateDir = stateDirectory
+			warnings = append(warnings, "lxd: tailscale \""+endpoint.tag+"\": state_directory "+stateDirectory+" is outside "+paths.zone+"; kept as set")
 		}
-		taildropDirectory := expandConfigPath(endpoint.taildropDirectory.value, workDir)
-		if taildropDirectory != "" && pathWithin(taildropDirectory, node.stateDir) && !sameDirectory(taildropDirectory, node.stateDir) {
-			node.taildropDir = taildropDirectory
-		} else {
-			node.taildropDir = filepath.Join(node.stateDir, "taildrop")
+		taildropDirectory := expandConfigPath(endpoint.taildropDirectory.value, paths.workDir)
+		switch {
+		case taildropDirectory == "":
+			node.taildropDir = filepath.Join(paths.taildrop, tailscaleNodeName(endpoint.tag))
 			edits = append(edits, endpoint.taildropDirectory.set("taildrop_directory", node.taildropDir, endpoint.start))
+		default:
+			node.taildropDir = taildropDirectory
+			inTaildrop := paths.taildrop != "" && pathWithin(taildropDirectory, paths.taildrop) && !sameDirectory(taildropDirectory, paths.taildrop)
+			inNode := pathWithin(taildropDirectory, node.stateDir) && !sameDirectory(taildropDirectory, node.stateDir)
+			if !inTaildrop && !inNode {
+				warnings = append(warnings, "lxd: tailscale \""+endpoint.tag+"\": taildrop_directory "+taildropDirectory+" is outside "+paths.taildrop+" and "+node.stateDir+"; kept as set")
+			}
 		}
 		for _, other := range nodes {
 			if sameDirectory(other.stateDir, node.stateDir) {
-				return "", nil, &tailscaleStateConflict{first: other.tag, second: node.tag, directory: node.stateDir}
+				return "", nil, nil, &tailscaleStateConflict{first: other.tag, second: node.tag, directory: node.stateDir, kind: "state"}
+			}
+			if sameDirectory(other.taildropDir, node.taildropDir) {
+				return "", nil, nil, &tailscaleStateConflict{first: other.tag, second: node.tag, directory: node.taildropDir, kind: "Taildrop"}
 			}
 		}
 		nodes = append(nodes, node)
 	}
 	if len(edits) == 0 {
-		return content, nodes, nil
+		return content, nodes, warnings, nil
 	}
-	return applyTextEdits(content, edits), nodes, nil
+	return applyTextEdits(content, edits), nodes, warnings, nil
+}
+
+// tailscalePaths are the controller's directories for the path rules.
+func (c *controller) tailscalePaths() tailscalePaths {
+	return tailscalePaths{zone: c.infoTailscaleDir, taildrop: c.infoTaildropDir, workDir: c.workDir}
+}
+
+// tailscaleNodesOf is the nodes of content, without the warnings: the
+// busyness checks, the collection and the listing do not repeat them.
+func (c *controller) tailscaleNodesOf(content string) ([]tailscaleNode, error) {
+	_, nodes, _, err := tailscaleCoreConfig(content, c.tailscalePaths())
+	return nodes, err
 }
 
 // expandConfigPath resolves a directory the way the Tailscale endpoint does
@@ -415,7 +457,10 @@ func blankJSONComments(content []byte) ([]byte, error) {
 // accepted, keys matched as the core matches them), so it fails only on a
 // config the core rejects as well.
 func (c *controller) coreContent(content string) (string, error) {
-	coreContent, _, err := tailscaleCoreConfig(content, c.infoStateDir, c.workDir)
+	coreContent, _, warnings, err := tailscaleCoreConfig(content, c.tailscalePaths())
+	for _, warning := range warnings {
+		log.Warn(warning)
+	}
 	if err != nil {
 		var conflict *tailscaleStateConflict
 		if errors.As(err, &conflict) {
@@ -424,4 +469,36 @@ func (c *controller) coreContent(content string) (string, error) {
 		return content, nil
 	}
 	return coreContent, nil
+}
+
+// startContent is coreContent for a core about to start (rollback, boot):
+// the nodes' directories are prepared first.
+func (c *controller) startContent(content string) (string, error) {
+	coreContent, err := c.coreContent(content)
+	if err != nil {
+		return "", err
+	}
+	c.prepareNodeDirs(content)
+	return coreContent, nil
+}
+
+// prepareNodeDirs creates the nodes' state and Taildrop directories with
+// 0700 before the core starts (apply, rollback, boot; not the check), so
+// their mode does not depend on the umask the core inherits (SPEC 180 §7.4).
+// A directory that cannot be created is the core's to report.
+func (c *controller) prepareNodeDirs(content string) {
+	nodes, err := c.tailscaleNodesOf(content)
+	if err != nil {
+		return
+	}
+	for _, node := range nodes {
+		for _, directory := range []string{node.stateDir, node.taildropDir} {
+			if directory == "" {
+				continue
+			}
+			if mkdirErr := mkdirPrivate(directory); mkdirErr != nil {
+				log.Warn("lxd: tailscale \"", node.tag, "\": create ", directory, ": ", mkdirErr)
+			}
+		}
+	}
 }

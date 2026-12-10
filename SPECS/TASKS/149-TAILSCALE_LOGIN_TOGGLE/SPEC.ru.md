@@ -78,7 +78,8 @@
 | peer API `/v0/put/` (PUT файла и GET докачки) | 403 `Taildrop is disabled on this node`; у отправителя — ошибка с этим текстом |
 | `SendTaildropFiles` с этого узла | `FailedPrecondition` `Taildrop is disabled on this node`, до проверки состояния узла |
 | статус узла (`GetTailscaleStatus`, поток статуса) | `canShareFiles = false`, у всех пиров `canReceiveFiles = false` |
-| файлы, уже лежащие в `taildrop_directory` | остаются во входящих; открытие и удаление работают |
+| папка Taildrop | с [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) §5.4 (lx.53): не создаётся на старте и не обходится в поисках старых недокачанных файлов; файл или ссылка на её месте не роняют узел |
+| файлы, уже лежащие в `taildrop_directory` | остаются на диске нетронутыми; с [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) §5.4 (lx.53) входящие пусты, открытие и удаление отвечают `Taildrop is disabled on this node`; файлы снова видны, когда флаг снят |
 
 - Проверка стоит перед апстримными проверками прав: при выключенном Taildrop узел не смотрит ни права пира, ни capability админки.
 - Другие устройства tailnet по-прежнему видят узел получателем: это решает control (`CapabilityFileSharing`, `PeerCapabilityFileSharingTarget`), а не узел. Отказ отправитель узнаёт ответом 403.

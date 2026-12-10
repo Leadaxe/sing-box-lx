@@ -27,7 +27,19 @@ type gcTest struct {
 	control *controller
 	service *fakeReloader
 	root    string
+	// drop is tailscale.taildrop_dir.
+	drop    string
 	elapsed time.Duration
+}
+
+// useTailscaleDirs gives control the default directories of stateDir:
+// the zone <state>/tailscale and the Taildrop root <state>/taildrop.
+func useTailscaleDirs(control *controller, stateDir string) {
+	control.infoStateDir = stateDir
+	control.infoTailscaleDir = filepath.Join(stateDir, tailscaleStateRootName)
+	control.infoTaildropDir = filepath.Join(stateDir, defaultTaildropDirName)
+	// A relative path of a config resolves from here, as from core.dir.
+	control.workDir = stateDir
 }
 
 func newGCTest(t *testing.T) *gcTest {
@@ -38,8 +50,9 @@ func newGCTest(t *testing.T) *gcTest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	test.control.infoStateDir = stateDir
-	test.root = filepath.Join(stateDir, "tailscale")
+	useTailscaleDirs(test.control, stateDir)
+	test.root = test.control.infoTailscaleDir
+	test.drop = test.control.infoTaildropDir
 	test.restart()
 	return test
 }
@@ -81,6 +94,11 @@ func (g *gcTest) apply(endpoints ...map[string]any) {
 
 func (g *gcTest) record(name string) *tailscaleGCRecord {
 	return g.control.tailscaleGC.records[foldPath(name)]
+}
+
+// inboxRecord is the Taildrop record of the inbox <drop>/<name>.
+func (g *gcTest) inboxRecord(name string) map[string]int64 {
+	return g.control.tailscaleGC.inboxes[foldPath(name)]
 }
 
 func (g *gcTest) touch(server string, tags ...string) tailscaleTouchResponse {

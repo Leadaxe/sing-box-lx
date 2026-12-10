@@ -37,7 +37,7 @@ func (c *taildropCore) DeleteTaildropFile(ctx context.Context, endpointTag strin
 func newTaildropTest(t *testing.T) (*gcTest, *taildropCore, string) {
 	t.Helper()
 	g := newGCTest(t)
-	inbox := filepath.Join(g.root, tailscaleNodeName("a"), "taildrop")
+	inbox := filepath.Join(g.drop, tailscaleNodeName("a"))
 	core := &taildropCore{fakeReloader: fakeReloader{failFor: map[string]error{}}, inbox: inbox}
 	g.control.service = core
 	g.apply(tsNode("a"))
@@ -64,7 +64,7 @@ func TestTaildropFileNobodyRemoved(t *testing.T) {
 	g, core, inbox := newTaildropTest(t)
 	writeTaildropFile(t, inbox, "a.pdf")
 	g.pass()
-	if record := g.record(tailscaleNodeName("a")); record.Files["a.pdf"] != 0 {
+	if record := g.inboxRecord(tailscaleNodeName("a")); record["a.pdf"] != 0 {
 		t.Fatalf("F1: %+v", record)
 	}
 	g.elapsed = 6 * gcDay
@@ -80,7 +80,7 @@ func TestTaildropFileNobodyRemoved(t *testing.T) {
 	if len(core.deleted) != 1 || core.deleted[0] != "a/a.pdf" {
 		t.Fatalf("not removed through the core: %v", core.deleted)
 	}
-	if record := g.record(tailscaleNodeName("a")); record.Files != nil {
+	if record := g.inboxRecord(tailscaleNodeName("a")); record != nil {
 		t.Fatalf("record kept: %+v", record)
 	}
 }
@@ -95,7 +95,7 @@ func TestTaildropFileClientDeleted(t *testing.T) {
 	}
 	g.elapsed = time.Hour
 	g.pass()
-	if record := g.record(tailscaleNodeName("a")); record.Files != nil {
+	if record := g.inboxRecord(tailscaleNodeName("a")); record != nil {
 		t.Fatalf("F3: %+v", record)
 	}
 }
@@ -112,7 +112,7 @@ func TestTaildropFileJustReceived(t *testing.T) {
 	if !fileExists(filepath.Join(inbox, "new.pdf")) {
 		t.Fatal("removed in the pass that first saw it")
 	}
-	if record := g.record(tailscaleNodeName("a")); record.Files["new.pdf"] != int64((30*gcDay+time.Minute)/time.Second) {
+	if record := g.inboxRecord(tailscaleNodeName("a")); record["new.pdf"] != int64((30*gcDay+time.Minute)/time.Second) {
 		t.Fatalf("F1: %+v", record)
 	}
 }
@@ -131,7 +131,7 @@ func TestTaildropFilePartial(t *testing.T) {
 			t.Fatalf("F4: %s removed", name)
 		}
 	}
-	if record := g.record(tailscaleNodeName("a")); record.Files != nil {
+	if record := g.inboxRecord(tailscaleNodeName("a")); record != nil {
 		t.Fatalf("F4: records %+v", record)
 	}
 }
@@ -240,7 +240,7 @@ func TestTaildropFileForeignEntries(t *testing.T) {
 	if symlinks && !fileExists(filepath.Join(inbox, "link")) {
 		t.Fatal("F4: symlink removed")
 	}
-	if record := g.record(tailscaleNodeName("a")); record.Files != nil {
+	if record := g.inboxRecord(tailscaleNodeName("a")); record != nil {
 		t.Fatalf("F4: records %+v", record)
 	}
 }

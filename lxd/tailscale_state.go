@@ -63,12 +63,13 @@ type tailscaleStateUse struct {
 	tag  string
 }
 
-// tailscaleStateRoot is <state_dir>/tailscale.
+// tailscaleStateRoot is the zone: tailscale.dir, <state_dir>/tailscale by
+// default (SPEC 180 §3).
 func (c *controller) tailscaleStateRoot() (string, error) {
-	if c.infoStateDir == "" {
-		return "", E.New("the daemon has no state directory")
+	if c.infoTailscaleDir == "" {
+		return "", E.New("the daemon has no Tailscale directory")
 	}
-	return filepath.Join(c.infoStateDir, tailscaleStateRootName), nil
+	return c.infoTailscaleDir, nil
 }
 
 // handleTailscaleStateList: GET /admin/tailscale-state. A missing root is an
@@ -250,7 +251,8 @@ func (c *controller) removeTailscaleState(writer http.ResponseWriter, rootPath s
 		return
 	}
 	if gc := c.tailscaleGC; gc != nil {
-		if _, recorded := gc.records[foldPath(name)]; recorded {
+		if record, recorded := gc.records[foldPath(name)]; recorded {
+			c.removeTaildropFolders(record.Tags, uses)
 			delete(gc.records, foldPath(name))
 			gc.save()
 		}
@@ -351,7 +353,7 @@ func (c *controller) tailscaleStateNodes() ([]tailscaleNode, error) {
 	c.stateAccess.Lock()
 	active := c.activeContent
 	c.stateAccess.Unlock()
-	_, nodes, err := tailscaleCoreConfig(active, c.infoStateDir, c.workDir)
+	nodes, err := c.tailscaleNodesOf(active)
 	if err != nil {
 		return nil, E.Cause(err, "read the active config")
 	}
@@ -360,7 +362,7 @@ func (c *controller) tailscaleStateNodes() ([]tailscaleNode, error) {
 		return nil, E.Cause(err, "read last-good for the in-use check")
 	}
 	if loaded {
-		_, lastGoodNodes, err := tailscaleCoreConfig(lastGood, c.infoStateDir, c.workDir)
+		lastGoodNodes, err := c.tailscaleNodesOf(lastGood)
 		if err != nil {
 			return nil, E.Cause(err, "read the last-good config")
 		}

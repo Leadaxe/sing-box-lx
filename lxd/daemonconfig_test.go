@@ -27,6 +27,7 @@ func TestDaemonConfigRoundTrip(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("load after save: found=%v err=%v", found, err)
 	}
+	loaded.Original = nil
 	if !reflect.DeepEqual(loaded, saved) {
 		t.Fatalf("round-trip mismatch: %+v != %+v", loaded, saved)
 	}

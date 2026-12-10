@@ -43,15 +43,16 @@ type tailscaleGCRecord struct {
 	// IdleSince is the counter value from which the directory is not in use;
 	// absent = in use or not evaluated yet.
 	IdleSince *int64 `json:"idle_since,omitempty"`
-	// Files are the received Taildrop files in the node's inbox: name → T of
-	// the pass that first saw the file (ALGORITHM §4а).
-	Files map[string]int64 `json:"files,omitempty"`
 }
 
 type tailscaleGCState struct {
 	// T is the daemon's running seconds over its whole life.
 	T           int64                         `json:"t"`
 	Directories map[string]*tailscaleGCRecord `json:"directories"`
+	// Inboxes are the received Taildrop files: the inbox's path under
+	// taildrop_dir → file name → T of the pass that first saw the file
+	// (ALGORITHM §4а).
+	Inboxes map[string]map[string]int64 `json:"taildrop_inboxes,omitempty"`
 }
 
 type tailscaleGC struct {
@@ -65,6 +66,8 @@ type tailscaleGC struct {
 	// records are keyed by foldPath(name): one directory, however a config
 	// spells its case on macOS and Windows.
 	records map[string]*tailscaleGCRecord
+	// inboxes are keyed by foldPath of the inbox's path under taildrop_dir.
+	inboxes map[string]map[string]int64
 }
 
 // tailscaleStateRetention turns daemon.json's tailscale_state_retention_days
@@ -91,6 +94,7 @@ func newTailscaleGC(stateStore *store, retentionDays int, taildropRetentionDays 
 		taildropRetention: tailscaleStateRetention(taildropRetentionDays),
 		elapsed:           elapsed,
 		records:           map[string]*tailscaleGCRecord{},
+		inboxes:           map[string]map[string]int64{},
 	}
 	content, found, err := readOptional(gc.path())
 	if err == nil && found {
@@ -104,6 +108,11 @@ func newTailscaleGC(stateStore *store, retentionDays int, taildropRetentionDays 
 			for name, record := range state.Directories {
 				if record != nil {
 					gc.records[foldPath(name)] = record
+				}
+			}
+			for name, files := range state.Inboxes {
+				if len(files) > 0 {
+					gc.inboxes[foldPath(name)] = files
 				}
 			}
 		}
@@ -126,7 +135,7 @@ func (gc *tailscaleGC) now() int64 {
 // save writes the records and the counter. A failure is logged: collection
 // must never stop the daemon.
 func (gc *tailscaleGC) save() {
-	encoded, err := json.MarshalIndent(tailscaleGCState{T: gc.now(), Directories: gc.records}, "", "  ")
+	encoded, err := json.MarshalIndent(tailscaleGCState{T: gc.now(), Directories: gc.records, Inboxes: gc.inboxes}, "", "  ")
 	if err == nil {
 		err = gc.store.writeAtomic(gc.path(), append(encoded, '\n'))
 	}
@@ -192,6 +201,10 @@ func (c *controller) tailscaleStateInUse() (map[string][]string, error) {
 	}
 	inUse := make(map[string][]string, len(nodes))
 	for _, node := range nodes {
+		if node.name == "" {
+			// A state directory outside the zone: not the collection's.
+			continue
+		}
 		key := foldPath(node.name)
 		if !slices.Contains(inUse[key], node.tag) {
 			inUse[key] = append(inUse[key], node.tag)
@@ -268,7 +281,7 @@ func (c *controller) openTailscaleStateZone() (*os.Root, error) {
 // applyAccess.
 func (c *controller) tailscaleGCPass() {
 	gc := c.tailscaleGC
-	if gc == nil || c.infoStateDir == "" {
+	if gc == nil || c.infoTailscaleDir == "" {
 		return
 	}
 	// The counter is saved whatever the pass does (I4).
@@ -276,6 +289,13 @@ func (c *controller) tailscaleGCPass() {
 	inUse, err := c.tailscaleStateInUse()
 	if err != nil {
 		// G8: an unreadable config is not "nothing in use".
+		log.Warn(E.Cause(err, "lxd: Tailscale state collection skipped"))
+		return
+	}
+	// A node whose path the config sets is not keyed by name: one at the zone
+	// itself or deeper keeps busy every directory it overlaps (SPEC 180 §6).
+	uses, err := c.tailscaleStateUses()
+	if err != nil {
 		log.Warn(E.Cause(err, "lxd: Tailscale state collection skipped"))
 		return
 	}
@@ -303,6 +323,9 @@ func (c *controller) tailscaleGCPass() {
 		if _, used := inUse[key]; used {
 			continue
 		}
+		if len(tailscaleStateUsedBy(filepath.Join(c.infoTailscaleDir, directories[key]), uses)) > 0 {
+			continue
+		}
 		record := gc.records[key]
 		switch {
 		case record == nil:
@@ -310,14 +333,15 @@ func (c *controller) tailscaleGCPass() {
 			gc.records[key] = &tailscaleGCRecord{IdleSince: &now}
 		case record.IdleSince == nil:
 			record.IdleSince = &now
-		case now-*record.IdleSince >= gc.retention:
-			// G3.
+		case now-*record.IdleSince >= gc.retention && !c.tailscaleGCOff:
+			// G3; tailscale.state_gc: false deletes nothing here.
 			name := directories[key]
 			if err = root.RemoveAll(name); err != nil {
 				log.Warn(E.Cause(err, "lxd: remove unused Tailscale state ", name))
 				continue
 			}
 			log.Info("lxd: removed unused Tailscale state ", name, " (tags: ", strings.Join(record.Tags, ", "), ")")
+			c.removeTaildropFolders(record.Tags, uses)
 			delete(gc.records, key)
 		}
 	}
@@ -330,7 +354,39 @@ func (c *controller) tailscaleGCPass() {
 		}
 	}
 	// F1–F5: the inboxes of the nodes, after the directory rules.
-	c.tailscaleTaildropPass(root)
+	c.tailscaleTaildropPass()
+}
+
+// removeTaildropFolders deletes <taildrop_dir>/<name from the tag> of every
+// tag of a removed state directory (176 ALGORITHM G3, G6), unless a node of
+// the active or last-good config uses the folder.
+func (c *controller) removeTaildropFolders(tags []string, uses []tailscaleStateUse) {
+	if c.infoTaildropDir == "" || len(tags) == 0 {
+		return
+	}
+	root, err := openTailscaleStateRoot(c.infoTaildropDir)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			log.Warn(E.Cause(err, "lxd: Taildrop folders not removed"))
+		}
+		return
+	}
+	defer root.Close()
+	for _, tag := range tags {
+		name := tailscaleNodeName(tag)
+		if len(tailscaleStateUsedBy(filepath.Join(c.infoTaildropDir, name), uses)) > 0 {
+			continue
+		}
+		info, err := root.Lstat(name)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		if err = root.RemoveAll(name); err != nil {
+			log.Warn(E.Cause(err, "lxd: remove the Taildrop folder ", name))
+			continue
+		}
+		log.Info("lxd: removed the Taildrop folder ", name, " of ", tag)
+	}
 }
 
 // runTailscaleGC runs a pass on every tick until ctx ends or the daemon

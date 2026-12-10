@@ -51,20 +51,21 @@ func (s observableService) DeleteTaildropFile(ctx context.Context, endpointTag s
 
 // taildropInbox is one node's inbox as the pass sees it.
 type taildropInbox struct {
-	key  string // the node's directory record
+	key  string // foldPath of the inbox's path under taildrop_dir
 	tag  string
 	path string // absolute
 	// throughCore: the core runs this node now (active config, core up).
 	throughCore bool
 }
 
-// tailscaleTaildropInboxes lists the inboxes of the nodes of the active and
-// last-good config, the active one first for a directory both name.
+// tailscaleTaildropInboxes lists the inboxes under taildrop_dir of the nodes
+// of the active and last-good config, the active one first for an inbox both
+// name. An inbox the config sets elsewhere is not the daemon's (SPEC 180 §6).
 func (c *controller) tailscaleTaildropInboxes() ([]taildropInbox, error) {
 	c.stateAccess.Lock()
 	active, running := c.activeContent, c.running
 	c.stateAccess.Unlock()
-	_, activeNodes, err := tailscaleCoreConfig(active, c.infoStateDir, c.workDir)
+	activeNodes, err := c.tailscaleNodesOf(active)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +76,11 @@ func (c *controller) tailscaleTaildropInboxes() ([]taildropInbox, error) {
 	var inboxes []taildropInbox
 	seen := map[string]bool{}
 	for index, node := range append(activeNodes, nodes...) {
-		key := foldPath(node.name)
+		relative, inside := taildropRelative(c.infoTaildropDir, node.taildropDir)
+		if !inside {
+			continue
+		}
+		key := foldPath(relative)
 		if seen[key] {
 			continue
 		}
@@ -90,39 +95,63 @@ func (c *controller) tailscaleTaildropInboxes() ([]taildropInbox, error) {
 	return inboxes, nil
 }
 
-// tailscaleTaildropPass applies F1–F5 to every inbox. root is the opened
-// zone, nil when it does not exist. Caller holds applyAccess; the pass's
-// config checks (G8) already passed.
-func (c *controller) tailscaleTaildropPass(root *os.Root) {
+// taildropRelative is path relative to the Taildrop root, when it lies
+// strictly inside it.
+func taildropRelative(root string, path string) (string, bool) {
+	if root == "" || path == "" {
+		return "", false
+	}
+	relative, err := filepath.Rel(foldPath(filepath.Clean(root)), foldPath(filepath.Clean(path)))
+	if err != nil || relative == "." || !filepath.IsLocal(relative) {
+		return "", false
+	}
+	return relative, true
+}
+
+// tailscaleTaildropPass applies F1–F5 to every inbox under taildrop_dir.
+// Caller holds applyAccess; the pass's config checks (G8) already passed.
+func (c *controller) tailscaleTaildropPass() {
 	gc := c.tailscaleGC
 	inboxes, err := c.tailscaleTaildropInboxes()
 	if err != nil {
 		log.Warn(E.Cause(err, "lxd: Taildrop inbox term skipped"))
 		return
 	}
-	now := gc.now()
-	for _, inbox := range inboxes {
-		record := gc.records[inbox.key]
-		if record == nil {
-			// noteConfigs keeps a record for every node in use.
-			continue
+	var root *os.Root
+	if c.infoTaildropDir != "" {
+		root, err = openTailscaleStateRoot(c.infoTaildropDir)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				log.Warn(E.Cause(err, "lxd: Taildrop inbox term skipped"))
+			}
+			root = nil
 		}
+	}
+	if root != nil {
+		defer root.Close()
+	}
+	now := gc.now()
+	live := map[string]bool{}
+	for _, inbox := range inboxes {
+		live[inbox.key] = true
 		files, opened := openTaildropInbox(root, inbox.path)
 		if opened == nil {
 			// No inbox (yet): nothing received, nothing to keep (F3).
-			record.Files = nil
+			delete(gc.inboxes, inbox.key)
 			continue
+		}
+		record := gc.inboxes[inbox.key]
+		if record == nil {
+			record = map[string]int64{}
+			gc.inboxes[inbox.key] = record
 		}
 		seen := map[string]bool{}
 		for _, name := range files {
 			seen[name] = true
-			firstSeen, recorded := record.Files[name]
+			firstSeen, recorded := record[name]
 			if !recorded {
 				// F1: the term starts now, never removed in this pass.
-				if record.Files == nil {
-					record.Files = map[string]int64{}
-				}
-				record.Files[name] = now
+				record[name] = now
 				continue
 			}
 			if now-firstSeen < gc.taildropRetention {
@@ -134,17 +163,23 @@ func (c *controller) tailscaleTaildropPass(root *os.Root) {
 				continue
 			}
 			log.Info("lxd: removed Taildrop file ", name, " of ", inbox.tag, " past its term")
-			delete(record.Files, name)
+			delete(record, name)
 		}
 		opened.Close()
-		for name := range record.Files {
+		for name := range record {
 			if !seen[name] {
 				// F3: the client deleted it, or the core did.
-				delete(record.Files, name)
+				delete(record, name)
 			}
 		}
-		if len(record.Files) == 0 {
-			record.Files = nil
+		if len(record) == 0 {
+			delete(gc.inboxes, inbox.key)
+		}
+	}
+	for key := range gc.inboxes {
+		if !live[key] {
+			// The node left both configs: its inbox goes with its directory.
+			delete(gc.inboxes, key)
 		}
 	}
 }

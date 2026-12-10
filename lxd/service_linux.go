@@ -325,7 +325,8 @@ USE_PROCD=1
 start_service() {
     procd_open_instance
     procd_set_param command %s
-    procd_set_param respawn
+    # 0 = no retry limit: by default procd stops after 5 quick restarts, and a daemon that exits on the core close deadline must always come back
+    procd_set_param respawn 3600 5 0
     procd_set_param limits nofile="%d %d"
     procd_set_param stdout 1
     procd_set_param stderr 1

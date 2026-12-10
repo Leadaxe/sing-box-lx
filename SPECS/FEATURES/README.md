@@ -8,7 +8,7 @@ on top of all the tasks that built it; the tasks live in [../TASKS/](../TASKS/).
 The fork extends a SagerNet product, so the features here come in two kinds: **product**
 features (what the user sees in the config) and **process** features (permanent work the fork
 cannot live without: fixing upstream bugs, syncing with upstream, building, checking itself,
-researching).
+researching, keeping root safe).
 
 Under each feature: what it is, its build tag, and every task that built it, one line each.
 A task links to its `SPEC.md`. A task merged into a consolidated task links to its record in
@@ -177,6 +177,8 @@ and host telemetry. Build tag: `with_lxd`.
 - [135 hooks](../TASKS/135-LXD_HOOKS/SPEC.md) — admin scripts at the points of the core's life (`pre_start`, `post_start`, `post_reload`, `post_stop`) with facts about the core in the environment.
 - [159 replacing a rule set the config uses](../TASKS/159-LXD_RESOURCE_REPLACE/SPEC.md) — the daemon refused to replace a rule set the running config refers to; `PUT` now replaces it, with a load check and the old copy kept until the core accepts the new one.
 - [176 Tailscale state cleanup](../TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) — the daemon owns the Tailscale state directories under `<state_dir>/tailscale` and removes unused ones after 7 days.
+- [180 daemon.json sections](../TASKS/180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) — `daemon.json` by sections with automatic conversion, the core's own working directory, configurable resources and Tailscale directories, the core's log file bounded.
+- [182 core close deadline](../TASKS/182-LXD_CORE_CLOSE_DEADLINE/SPEC.md) — a close of the core that does not return ends the daemon after the watchdog's report, at the latest 31 s; the init system restarts it with the last good config.
 
 ### [015 CHAIN](015-CHAIN/FEATURE.md)
 
@@ -373,6 +375,15 @@ Research and design work; a negative result is a result too.
 - [024 runtime loop guard](../TASKS/024-RUNTIME_LOOP_GUARD/SPEC.md) — deferred: a detour and selector ring assembled at runtime crashes the process, and a guard in the core is not airtight, so the protection moved to the app.
 - [027 uTLS over QUIC](../TASKS/027-UTLS_OVER_QUIC/SPEC.md) — `tls.utls` over hysteria2 and tuic is blocked in three dependencies; postponed until they support it.
 - [107 MASQUE against upstream 1.15](../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) — a comparison of our `masque` with the upstream one, with a register of defects of both and the ways to move to 1.15.
+
+### [022 SECURITY](022-SECURITY/FEATURE.md)
+
+The rules for everything the daemon does as root: whom we defend against, what root may run,
+where it may write and delete, and what comes from outside.
+
+- [100 root-owned binary](../TASKS/100-LXD_ROOT_OWNED_BINARY/SPEC.md) — root runs only a file that is root's along the whole path; the service runs a root-owned copy.
+- [181 owner of Taildrop files](../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md) — a file from a tailnet peer is not root's; the folders stay root's, and a folder that cannot be used turns Taildrop off.
+- [183 foreign folders](../TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) — root writes and deletes only in a trusted folder; without one the function is skipped with a `WARN`.
 
 ## Template of a product feature
 

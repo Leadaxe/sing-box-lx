@@ -332,6 +332,22 @@ The build after resolving the conflicts **will not pass** without the work of §
     the quiesce tests (see the entry of 2026-12-09) was the test's own port probe: it bound the port while the
     device was binding it; the probe no longer binds.
   - Not checked: a device, a live tailnet.
+- **2026-12-11, `lx` merged up to `4773043b9` (`v1.14.8-lx.52` + 92, the unreleased `lx.53`)**, one merge of
+  `lx`, no `testing` sync; the gitlinks of the fork submodules did not move.
+  - The `lxd` work of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) (`daemon.json` by sections, the core's own
+    directory, the old flat form converted by the daemon, `lxd update` keeping `daemon.json` for a rollback,
+    node directories `0700`) and [182](../182-LXD_CORE_CLOSE_DEADLINE/SPEC.md)
+    (the close deadline of the core, procd `respawn 3600 5 0`) came in as on `lx`: the touched `lxd/` files did not
+    differ on this line, and the Tailscale options they rely on (`state_directory`, `taildrop_directory`) resolve
+    the same way here. [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) and [183](../183-LXD_FOREIGN_DIRS/SPEC.md),
+    FEATURE 022 SECURITY — documents only.
+  - The one upstream-file insertion of 182, `defer s.observeCloseLx()()` as the first statement of `Box.Close`,
+    sits in the same place: `Box.Close` of 1.15 has the same shape, and `Start` and `PreStart` call `s.Close()` on
+    a failed start. The `BoxClose` tests run in `lx-ci` through the root package filter; without the line the
+    tests of a plain close and of the close in a failed start are red.
+  - The comment change of `close_netstack_lx.go` (178) is not taken: the file is not on this line; the 178 spec
+    keeps its 1.15 paragraph next to the new text of `lx`.
+  - Not checked: a router, procd, a live tailnet.
 
 ## 6. Acceptance criteria
 
