@@ -21,7 +21,7 @@ The owner of a folder can replace any entry in it, also between the daemon's che
 
 - The core's log `/srv/logs/core.log`, `/srv/logs` belongs to `alice`. Alice replaces `core.log` with a link to `/etc/shadow`; the rotation copies `/etc/shadow` to `core.log.1` in her folder and truncates it to zero (`os.Open` and `os.Truncate` by name, `logrotate.go:210-240`).
 - The same link before the core starts: the core opens `log.output` itself, as root, with `O_CREATE|O_APPEND` and follows the link (`log/observable.go:79`); log lines are appended to `/etc/passwd`.
-- `core.dir` of `alice`: she puts `cache.db → /etc/shadow`; the core opens `cache.db` as root and bbolt writes into `/etc/shadow`.
+- `core.dir` of `alice`: she puts `cache.db` as a link to a path of her choice; the core opens `cache.db` by name with `O_RDWR|O_CREATE` as root and follows the link (`experimental/cachefile/cache.go:178`): root creates the target file anywhere, and bbolt writes a database into it when it is empty.
 
 The hooks already have the answer: the root-owned chain is checked before every run, and a hook that fails is not run (`lxd/hooks.go:289`, [135](../135-LXD_HOOKS/SPEC.md)). The owner's principle (2026-12-11): **without the needed access to a folder, the function is skipped**, with a `WARN` that names the path, the owner and the reason. Taildrop is solved the same way in [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md).
 
@@ -71,6 +71,8 @@ There are no uids. The daemon checks what it can see without reading ACLs: every
 | macOS LaunchDaemon (root) | `/Library/Application Support/sing-box-lxd/…` | `/Library` root `0755`, `Application Support` root:admin `0755`: trusted |
 | macOS `install-user` | `~/Library/Application Support/sing-box-lxd/…` | `/Users` root, the home and below the user's: trusted |
 | Console run as a user | `./lxd-state/…` from the start directory | trusted unless the start directory is group-writable (umask `002`, `0775`): then `core.dir` fails, §10 question 1 |
+| `sudo sing-box lxd` from a user's folder (TUN needs root) | `./lxd-state/…` under `/home/alice` | `/home/alice` belongs to `alice`, the daemon runs as root: `core.dir` fails, the core does not start (§6, §10 question 5) |
+| `--state-dir` on a router's USB disk (`vfat`, `exfat`, `ntfs`) | owners and modes come from the mount options (`uid`, `gid`, `umask`/`dmask`), not from the disk | mounted as root with `umask=022` (`0755`): trusted; with `umask=000` (`0777`): fails, and `chmod` does nothing there: the operator changes the mount options |
 | Windows service | `<ProgramData>\sing-box-lxd\…` | no reparse point: trusted |
 | Core's log `/tmp/sing-box.log` on a router | `/tmp` sticky `1777`, root's | trusted when the file is root's with one link, or missing (§2.3) |
 
@@ -122,7 +124,7 @@ A request that needs a function that is off gets `503 Service Unavailable`, body
 
 **Why the daemon, not a refusal of the config.** The core opens the file itself, as root, following a link (`log/observable.go:79`, upstream code). The daemon cannot change how the core opens it, only which path the core gets. The price: on OpenWrt the system log (`logread`) is a small buffer in memory, and the core's lines push out older ones.
 
-**When.** Every time the core's copy is made: the check before an apply, the apply, a start, a rollback, the boot (all through `coreContent`, `lxd/tailscale_path.go:459`: `apply.go:279`, and `startContent`, `tailscale_path.go:476`, for `apply.go:470`, `apply.go:520`, `daemon.go:503`). A missing file is created here (§2.3), before the core starts. The `WARN` is written once per apply. And before every rotation (`corelog.go:95`, once a minute): a file that fails is not rotated, with the same `WARN` once.
+**When.** Every time the core's copy is made: the check before an apply, the apply, a start, a rollback, the boot (all through `coreContent`, `lxd/tailscale_path.go:459`: `apply.go:279`, and `startContent`, `tailscale_path.go:476`, for `apply.go:470`, `apply.go:520`, `daemon.go:503`). A missing file is created only right before the core starts, next to `prepareNodeDirs` (`apply.go:312`, `startContent` at `tailscale_path.go:481`), not in the check: a rejected config leaves no empty file behind. A file that fails at that moment (another user created it between the check and the creation) is removed from the core's copy the same way. The `WARN` is written once per apply. And before every rotation (`corelog.go:95`, once a minute): a file that fails is not rotated, with the same `WARN` once.
 
 **Where in the code.**
 - `coreContent` (`tailscale_path.go:459`): the check and the edit of `log.output`; it must work also when the config has no Tailscale endpoint (`tailscaleCoreConfig` returns early on an empty zone, `tailscale_path.go:107`).
@@ -140,7 +142,7 @@ A request that needs a function that is off gets `503 Service Unavailable`, body
 |---|---|
 | OpenWrt (procd `stdout 1`, `stderr 1`) | `logread` |
 | systemd | the journal |
-| macOS launchd | `StandardOutPath` of the plist: the default `lxd.log` in the support folder, written into the plist at install (`service_darwin.go:49`, `:60`), not `daemon.log.file`; that folder is root's (or the user's for `install-user`) |
+| macOS launchd | the default log file, see below |
 | Windows service | the SCM gives no standard output: see below |
 | console | the terminal (the log is not taken over in a terminal anyway, `daemon.go:389`) |
 
@@ -148,7 +150,7 @@ A request that needs a function that is off gets `503 Service Unavailable`, body
 
 `/admin/info` serves `log_path: ""` and `/admin/logs` answers `404`, as for a run without a log file (`apply.go:131`).
 
-**Windows.** The rule there is the reparse-point check (§2.4). The service has no standard output, so lines without the file would be lost. On Windows only, a failing `daemon.log.file` falls back to the default `<ProgramData>\sing-box-lxd\logs\lxd.log` (protected by [103](../103-LXD_WINDOWS_SERVICE/SPEC.md)), and the `WARN` says so: `…; the daemon writes its log to C:\ProgramData\sing-box-lxd\logs\lxd.log. …` (§10, question 2).
+**macOS and Windows.** Neither has a system log for the service's output. On macOS launchd keeps writing the standard output into `StandardOutPath` of the plist — the default `lxd.log` in the support folder, written into the plist at install (`service_darwin.go:49`, `:60`), not `daemon.log.file` — and nothing rotates it: it grows without a limit. The Windows service has no standard output at all (on Windows the rule is the reparse-point check, §2.4), so lines without the file would be lost. On these two systems a failing `daemon.log.file` therefore falls back to the default log file — macOS: the `StandardOutPath` of the plist, in the root's support folder (the user's for `install-user`); Windows: `<ProgramData>\sing-box-lxd\logs\lxd.log`, protected by [103](../103-LXD_WINDOWS_SERVICE/SPEC.md) — which the daemon takes over and rotates as usual, and the `WARN` says so: `…; the daemon writes its log to /Library/Application Support/sing-box-lxd/lxd.log. …` (§10, question 2). `log_path` then names that file.
 
 **When.** At start, in `TakeOverLog` (`daemon.go:388`) before `logRotator.Start` (`logrotate.go:100`). And before every rotation and re-open (`checkOnce`, `logrotate.go:150`, once a minute). After the start the standard output is the file itself (`dup2`); the descriptor the service manager gave is gone. A folder that fails later (root changed its owner or mode) therefore cannot send the lines back to the system log: the daemon keeps writing into the descriptor it already holds — the file it opened while the folder was trusted — and stops rotating and re-opening it, with the `WARN` once.
 
@@ -163,13 +165,13 @@ A request that needs a function that is off gets `503 Service Unavailable`, body
 
 - the automatic deletion (176 G3, `tailscale_gc.go:339`) is off, as with `tailscale.state_gc: false` ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §6): the counter, the records and `touch` work, a directory that expired is deleted after the folder is fixed, on the next pass;
 - the deletion on request (`DELETE` by name or tag, `tailscale_state.go:142`, `:159`, `:204`) answers `503` (§3.3);
-- the daemon does not create the nodes' directories in the zone before the core starts (`prepareNodeDirs`, `tailscale_path.go:488`); the core creates them itself, as outside the daemon. The daemon's `mkdirPrivate` (`dirs.go:128`) runs `Chmod` by name after `Mkdir` (`dirs.go:145-148`): in a zone of another user the new directory can be replaced by a link between the two, and root changes the mode of the link's target to `0700` (`/etc`).
+- the daemon does not create the nodes' directories in the zone before the core starts (`prepareNodeDirs`, `tailscale_path.go:489`); the core creates them itself, as outside the daemon, so their mode depends on the umask the core inherits, which [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §7.4 wanted to avoid (§10, question 7). The daemon's `mkdirPrivate` (`dirs.go:128`) runs `Chmod` by name after `Mkdir` (`dirs.go:145-148`): in a zone of another user the new directory can be replaced by a link between the two, and root changes the mode of the link's target to `0700` (`/etc`).
 
 The nodes work: the core keeps its state in the zone. An explicit zone is the operator's choice ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §6, decided earlier).
 
 `WARN lxd: tailscale.dir /srv/ts: /srv belongs to uid 1000 (alice), mode 0755; unused Tailscale state is not cleaned up. Give /srv to root (chown root /srv) or set another tailscale.dir`
 
-**What the skip adds.** The deletion goes through `os.Root` with links refused (`openTailscaleStateRoot`, `tailscale_state.go:286`) and cannot leave the zone today. The skip keeps to the principle (root does not act in another user's folder) and closes the `Chmod` of `prepareNodeDirs` above, which is the real hole here.
+**What the skip adds.** The deletion goes through `os.Root` with links refused (`openTailscaleStateRoot`, `tailscale_state.go:286`) and cannot leave the zone today. The skip keeps to the principle (root does not act in another user's folder) and closes the `Chmod` of `prepareNodeDirs` above for the nodes in the zone, which is the real hole here. An explicit `state_directory` outside the zone ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §6, kept as set) goes through the same `mkdirPrivate`, and the trust of `tailscale.dir` does not cover it; that stays open in this task.
 
 **When.** At start (`PrepareDaemonDirs`, `dirs.go:56`) and before every pass (`tailscaleGCPass`, `tailscale_gc.go:282`, hourly), every deletion on request (`removeTailscaleState`, `tailscale_state.go:204`) and every `prepareNodeDirs`. A few `Lstat` each.
 
@@ -198,7 +200,7 @@ This replaces the line of [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §2 "a u
 **What.** With `core.dir` not trusted, the daemon starts and the control channel works, but the core does not start:
 
 - nothing is created in the folder, the process does not enter it (`enterCoreDir`, `cmd/sing-box/cmd_lxd_lx.go:333-343`, `Chdir` at `:341`) and stays in its start directory; the daemon opens nothing by a relative path ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §4);
-- the controller's `workDir` is `core.dir` itself, not `os.Getwd()` (`daemon.go:164`, `:184`): the Tailscale path rules and §4.1 compute paths as for a working core;
+- the controller's `workDir` is `core.dir` itself, not `os.Getwd()` (`daemon.go:167`, `:184`): the Tailscale path rules and §4.1 compute paths as for a working core;
 - every start of the core answers with the reason: `POST /admin/apply`, `/admin/start`, `/admin/rollback` — `503` (§3.3), with `"applied": false` or `"started": false`; nothing is staged, last-good does not change; a `SIGHUP` reload (`daemon.go:606`) writes the reason to the log;
 - the boot (`bootstrap`, `daemon.go:467`) does not start the core and records the reason as the core's error (`setFatal`): `/admin/status` shows it, `/admin/info.path_problems` too;
 - no hook runs: the check comes before `pre_start` (`daemon.go:496`) and, in `Apply`, before the stage;
@@ -208,7 +210,7 @@ This replaces the line of [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §2 "a u
 
 **Without a restart.** The check runs again before every start of the core: `Apply` (`apply.go:270`, before `coreContent` at `:279`), `Rollback` (`apply.go:470`), `Start` (`apply.go:520`), `bootstrap` (`daemon.go:467`, before the hook). Once the operator fixed the folder, the next apply or start passes: the daemon creates what is missing (§2.2), enters `core.dir` (`os.Chdir`, before the core starts) and starts the core. A folder that fails while the core runs (root changed it) refuses the next start; the running core keeps running.
 
-This replaces the refusal of the start of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 for this case. The refusals of 180 stay where the daemon cannot work at all: the state directory cannot be created, two directories overlap, a path is a file, `Chdir` into a trusted `core.dir` fails.
+This replaces the refusal of the start of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 for this case. The owner named the state directory as the case that keeps the refusal. The other refusals of 180 §3.2 for `core.dir` — a path that is a file, a folder that cannot be created, `Chdir` failing in a trusted folder, two directories overlapping — stay refusals in this draft; whether they too become "the core does not start" is §10, question 6.
 
 ### 4.7 What stays
 
@@ -235,7 +237,7 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 
 - A folder of another user in `daemon.json` or in `log.output` no longer refuses the start or gets root's writes: its function is off, with a `WARN` and an entry in `/admin/info.path_problems`.
 - A config whose `log.output` points into such a folder logs into the daemon's log: on OpenWrt into `logread`.
-- Nothing changes for the defaults (§2.5).
+- Nothing changes for the service defaults (§2.5). It does change for an existing installation whose state directory lies in another user's folder (`sudo sing-box lxd` from a home folder) or on a disk mounted writable for everyone: the three default folders lie under the state directory, so the core no longer starts there. `lxd update` to lx.53 on such a machine sees a `fatal` core and rolls back to the old binary ([129](../129-LXD_UPDATE/SPEC.md)), which starts its core as before (§7; §10, question 5).
 - How it reaches users: release lx.53, together with [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) and [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md); no released version has the configurable folders yet.
 
 ## 7. Edge cases
@@ -248,6 +250,7 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 - **A daemon that does not run as root** with a folder of its own user: trusted. A folder of root: trusted. A folder of a third user: the function is off.
 - **`tailscale.dir` not trusted and `tailscale.state_gc: false`**: one `WARN` of §4.3, nothing else changes.
 - **Several functions off at once**: one `WARN` and one entry of `path_problems` each.
+- **`lxd update` over an untrusted `core.dir`**: the new daemon is up, its core is `fatal` with the reason, `lxd update` rolls back ([129](../129-LXD_UPDATE/SPEC.md), `lxd/update.go:739`); the old binary has no `core.dir` and starts its core. The rollback message carries the `WARN` text, so the operator sees what to fix.
 
 ## 8. Tests
 
@@ -255,7 +258,7 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 
 - **The walk (table, no root)**: root's and the daemon user's folders pass; another user's folder; group-writable and other-writable; sticky above with ours below — passes, sticky as the folder itself — fails, sticky above with another user's below — fails; a link of root followed (macOS `/tmp`), a link of another user refused, a chain of links, 41 links refused; a missing tail created, `EEXIST` re-checked; the `WARN` text of each case.
 - **The core's log (root)**: `log.output` in a folder of another user with `core.log → <test file>` — the core's copy has no `output`, the target is untouched after an apply and after a rotation, the core's line appears in the daemon's output; a file directly in a sticky folder: missing — created `0600` by the daemon before the core, a hard link to a root's file and a link put there by another user — refused; a FIFO — refused without blocking; a config without Tailscale endpoints gets the edit too; `active_sha256` unchanged; the folder changed by root after the apply — the next rotation is skipped with the `WARN` once.
-- **The daemon's log (root)**: a folder of another user — no file, no redirect, `log_path` empty, `/admin/logs` `404`, the `WARN` on standard error; the folder turning bad after the start — writing goes on into the held descriptor, no rotation, one `WARN`.
+- **The daemon's log (root)**: a folder of another user — no file, no redirect, `log_path` empty, `/admin/logs` `404`, the `WARN` on standard error; the folder turning bad after the start — writing goes on into the held descriptor, no rotation, one `WARN`; macOS — the default file of the plist taken over and rotated, `log_path` names it.
 - **Tailscale (root)**: an expired directory in a zone of another user — not deleted, deleted on the first pass after the fix; `DELETE` by name and by tag — `503` with the text; `prepareNodeDirs` creates nothing in the zone.
 - **Resources (root)**: every route of `admin.go:44-49` — `503` with the text; `confirmReplacedResources`, `revertReplacedResources` touch nothing; the core starts with a rule set already in the folder; after the fix the routes work without a restart.
 - **`taildrop_owner`**: a missing user — `disable_taildrop: true` for every node in the core's copy, the `WARN`; a number — taken without a lookup.
@@ -283,6 +286,11 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 ## 10. Questions
 
 1. **A console run with umask `002`** (§2.5): the start directory `0775` makes `core.dir` fail for a daemon run as a user; the `WARN` tells to `chmod go-w`. Recommendation: keep the rule as the owner gave it (root or the daemon's user, no write for others) for every daemon; a console run is a developer's.
-2. **The daemon's log on Windows** (§4.2): the service has no standard output; the draft falls back to the default log file there. Recommendation: keep the fallback; the alternative loses every line of the service.
+2. **The daemon's log on macOS and Windows** (§4.2): the owner said "only the system log", but the Windows service has no standard output and launchd's file on macOS is never rotated; the draft falls back to the default log file there, taken over and rotated. Recommendation: keep the fallback; the alternative loses every line on Windows and grows a file without a limit on macOS.
 3. **The reading routes of resources** (§4.4): the owner said "upload and deletion are off"; the draft turns off the reading too, because reading follows a link and returns the bytes. Recommendation: keep.
 4. **The state directory** (§4.7): it holds `daemon.json`, the keys and `hooks/`; today it is created but its owner is not checked. Recommendation: a refusal of the start when it fails §2.1, in a task of its own after lx.53.
+5. **Existing installations** in another user's folder or on a world-writable disk (§2.5, §6): after lx.53 the core does not start, and `lxd update` rolls back. Recommendation: accept; the `WARN` names the fix, and the rollback keeps the machine working until the operator moves the state directory or fixes the owner.
+6. **The other refusals of 180 for `core.dir`** (a file in its place, cannot be created, `Chdir` failing, overlaps): the owner named only the state directory. Recommendation: keep them refusals for overlaps (a wrong `daemon.json`), turn the other three into "the core does not start" like §4.6, so the control channel stays up.
+7. **Deletion on request and node folders in an untrusted zone** (§4.3): the draft answers `503` to `DELETE` by name or tag and does not create the nodes' folders (their mode then follows the core's umask). Recommendation: keep both; they follow the owner's principle.
+8. **No `nobody` on the system** (§4.5): the draft treats it as "not found", Taildrop off; asked of AI PM on 2026-12-11, no answer yet. Recommendation: Taildrop off, with `"65534"` as the explicit way.
+9. **One walk shared with [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md)** (§2.2, §9): an obligation on the other task's code. Recommendation: whichever task is coded first writes the helper, the second uses it.
