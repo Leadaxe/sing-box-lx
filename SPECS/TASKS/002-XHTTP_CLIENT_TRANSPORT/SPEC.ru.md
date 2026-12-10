@@ -222,7 +222,7 @@ v2rayNG (ядро Xray) работал. На сервере nginx `location /upl
 - любой режим + `session_placement: path` → `appendPathSegment("/upload/", sid)` =
   `/upload/sid` (как раньше, `appendPathSegment` терпим к обоим вариантам слэша);
 - stream-one (пустой sessionId) → путь тримится до `/upload` → контракт Xray
-  bare-path соблюдён, регрессии в [011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.md) нет.
+  bare-path соблюдён, регрессии в [011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.ru.md) нет.
 
 **Тесты.** `TestTrailingSlashPreservedOffPath` (`url_test.go`) фиксирует: session-в-header
 + `/upload/` сохраняет слэш на download и upload, а stream-one тримит до голого пути;

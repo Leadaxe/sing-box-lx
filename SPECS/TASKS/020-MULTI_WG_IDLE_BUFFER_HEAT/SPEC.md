@@ -1,455 +1,457 @@
-# SPEC 020 — Idle-suspend простаивающих WireGuard/AmneziaWG эндпоинтов
+# SPEC 020 — Idle-suspend of idle WireGuard/AmneziaWG endpoints
 
-**Фича:** [ENERGY](../../FEATURES/008-ENERGY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [ENERGY](../../FEATURES/008-ENERGY/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) |
-| Статус | C (complete) — проверено вживую (desktop + Android device) и юнит-тестами |
-| Тег сборки | `with_lx_idle_suspend` (mobile-only, в AAR; НЕ в desktop/CLI) |
-| Фича-флаг | `lx.wg.idle.suspend: "<duration>"` (отсутствует/`0` = выключена); до SPEC 098 ключи жили в `route` как `lx_idle_*` (алиасы удалены 2026-11-02), затем плоскими в `lx.wg` (до 2026-11-23, [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) §2.1) — имена `lx_idle_*` ниже исторические: `lx_idle_suspend` = `lx.wg.idle.suspend`, `lx_idle_suspend_reachable` = `lx.wg.idle.suspend_reachable`, `lx_idle_teardown` = `lx.wg.idle.teardown` |
+| Type | F (feature) |
+| Status | C (complete) — verified live (desktop + Android device) and by unit tests |
+| Build tag | `with_lx_idle_suspend` (mobile-only, in the AAR; NOT in desktop/CLI) |
+| Feature flag | `lx.wg.idle.suspend: "<duration>"` (absent/`0` = off); before SPEC 098 the keys lived in `route` as `lx_idle_*` (aliases removed 2026-11-02), then flat in `lx.wg` (until 2026-11-23, [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) §2.1) — the `lx_idle_*` names below are historical: `lx_idle_suspend` = `lx.wg.idle.suspend`, `lx_idle_suspend_reachable` = `lx.wg.idle.suspend_reachable`, `lx_idle_teardown` = `lx.wg.idle.teardown` |
 
-Фича `lx_idle_suspend` выборочно **гасит** (`device.Down()`) WG/AWG-эндпоинт, который одновременно **недостижим** из активного дерева маршрутизации и **простаивает** дольше порога. Пробуждение — лениво, на следующем дайле через эндпоинт (`device.Up()`). Опциональный второй порог `lx_idle_suspend_reachable` гасит и **достижимые** эндпоинты после более длинного окна простоя (см. «Конфигурация»).
+The `lx_idle_suspend` feature selectively **shuts down** (`device.Down()`) a WG/AWG endpoint that is both **unreachable** from the active routing tree and **idle** for longer than a threshold. Wake-up is lazy, on the next dial through the endpoint (`device.Up()`). An optional second threshold `lx_idle_suspend_reachable` also shuts down **reachable** endpoints after a longer idle window (see "Configuration").
 
-Первопричина нагрева и heap A/B — в [RESEARCH.md](RESEARCH.md). Хронология (найденный баг, отвергнутые альтернативы, эволюция путей) — в [HISTORY.md](HISTORY.md).
+The root cause of the heating and the heap A/B are in [RESEARCH.md](RESEARCH.md). The chronology (the bug found, the rejected alternatives, the evolution of the paths) is in [HISTORY.md](HISTORY.md).
 
 ---
 
-## Что это
+## What this is
 
-На Android ядро греется и пинит CPU: **каждый** живой WG/AWG-эндпоинт работает 24/7 независимо от трафика. При N эндпоинтах все N держат:
-- **recv-воркеры** со своими `bufsArrs` (`make([]*[65535]byte, BatchSize)`) — при `BatchSize=128` это ~8 МБ/воркер, 2 воркера/устройство. **Главный держатель GC-scan нагрева** (доказано heap A/B, [RESEARCH.md](RESEARCH.md)).
-- **per-peer таймеры** (keepalive, handshake-retransmit) + для AWG junk-machinery — будят радио, жгут CPU/батарею на простое.
-- **gvisor `stack.Stack`** netstack на каждый эндпоинт.
+On Android the core heats up and pins the CPU: **every** live WG/AWG endpoint runs 24/7 regardless of traffic. With N endpoints, all N hold:
+- **recv workers** with their `bufsArrs` (`make([]*[65535]byte, BatchSize)`) — at `BatchSize=128` this is ~8 MB/worker, 2 workers/device. **The main holder of the GC-scan heating** (proven by the heap A/B, [RESEARCH.md](RESEARCH.md)).
+- **per-peer timers** (keepalive, handshake retransmit) + the junk machinery for AWG — they wake the radio and burn CPU/battery while idle.
+- a **gvisor `stack.Stack`** netstack per endpoint.
 
-До фичи не было понятия «этот эндпоинт сейчас недостижим из активного маршрута» — только глобальная пауза (экран off, гасит ВСЕ), полный `Close()` и AWG-detour-guard. Выборочного засыпания простаивающих нод не было.
+Before the feature there was no notion of "this endpoint is currently unreachable from the active route" — only the global pause (screen off, shuts down ALL), a full `Close()` and the AWG detour guard. There was no selective sleep of idle nodes.
 
-## Архитектура
+## Architecture
 
-Три части: (1) **модель достижимости** — кто сейчас достижим; (2) **кэш + инвалидация** — считаем редко; (3) **сторона эндпоинта** — учёт простоя, Down/Up.
+Three parts: (1) the **reachability model** — who is reachable right now; (2) the **cache + invalidation** — we compute rarely; (3) the **endpoint side** — idle accounting, Down/Up.
 
-### Слой 1 — модель достижимости (reachability)
+### Layer 1 — the reachability model
 
-Эндпоинт **достижим**, если трафик может прямо сейчас на него попасть. Динамический обход активного дерева (НЕ статический `ConsumersOf`/`dependByTag`, который перечисляет ВСЕ члены селектора — нам нужен *активный* выбор).
+An endpoint is **reachable** if traffic can reach it right now. A dynamic walk of the active tree (NOT the static `ConsumersOf`/`dependByTag`, which lists ALL members of a selector — we need the *active* choice).
 
-**Сиды** (точки входа):
+**Seeds** (entry points):
 - **final**: `outboundManager.Default()`.
-- **Правила**: каждый outbound-тег из действия правила (`route`/`bypass`) в `router.Rules()`. Действия reject/sniff/dns/resolve/hijack-dns сида не дают.
-- **DNS-detour'ы**: `OutboundTag()` каждого DNS-транспорта (`dnsTransportManager.Transports()`). DNS-сервер дайлится на каждой резолюции — его detour достижим по определению; без сида DNS-only-WG эндпоинт флапал бы Down/Up вокруг каждой паузы, добавляя handshake к первому DNS-запросу каждой сессии.
+- **Rules**: every outbound tag from a rule action (`route`/`bypass`) in `router.Rules()`. The reject/sniff/dns/resolve/hijack-dns actions give no seed.
+- **DNS detours**: the `OutboundTag()` of every DNS transport (`dnsTransportManager.Transports()`). A DNS server is dialed on every resolution — its detour is reachable by definition; without a seed a DNS-only WG endpoint would flap Down/Up around every pause, adding a handshake to the first DNS query of every session.
 
-**Обход вниз** от каждого сида (visited-set = дедуп + защита от циклов):
+**Walk down** from each seed (visited set = dedup + cycle protection):
 
-| Тип узла | Достижимые дети |
+| Node type | Reachable children |
 |---|---|
-| selector | **только** `Now()` (текущий выбор), НЕ `All()` |
-| urltest round_robin | **весь** текущий пул — `ActiveTags()` |
+| selector | **only** `Now()` (the current choice), NOT `All()` |
+| urltest round_robin | the **whole** current pool — `ActiveTags()` |
 | urltest legacy (least_test) | `Now()` |
-| обычный outbound | его `Dependencies()` (detour-цепочка) |
+| ordinary outbound | its `Dependencies()` (the detour chain) |
 
-Обход транзитивный (selector→urltest→эндпоинты и т.д.). Реализация: `reachableSet`/`walkReachable` в [`route/reachability_lx.go`](../../../route/reachability_lx.go) — чистые функции, развязанные с `*Router` через `resolve`-замыкание (юнит-тестируемы со стабами).
+The walk is transitive (selector→urltest→endpoints, etc.). Implementation: `reachableSet`/`walkReachable` in [`route/reachability_lx.go`](../../../route/reachability_lx.go) — pure functions decoupled from `*Router` through a `resolve` closure (unit-testable with stubs).
 
-**Семантика urltest — «дайл будит, idle-тик усыпляет».** Health-check probe идёт через `DialContext` узла — то есть обычный дайл. Тот же ленивый `Up()`-на-дайле, что обслуживает трафик, будит спящий узел под probe. Узел в пуле probe'ится каждый `interval` → не простаивает → не усыпляется; выбывший из пула перестаёт probe'иться → простоит > порога → усыпляется тиком. Probe сам узел обратно не гасит — это работа тика по таймауту.
+**urltest semantics — "a dial wakes, the idle tick puts to sleep".** A health-check probe goes through the node's `DialContext` — that is, an ordinary dial. The same lazy `Up()`-on-dial that serves traffic wakes a sleeping node for a probe. A node in the pool is probed every `interval` → it is not idle → it is not suspended; a node that dropped out of the pool is no longer probed → it will sit idle > threshold → the tick suspends it. A probe does not put the node back to sleep by itself — that is the tick's job, by timeout.
 
-**Гейтинг проб по достижимости группы.** Обратная связь тоже стоит: после ухода селектора с urltest-группы её тикер продолжал бы пробы до `idle_timeout` (дефолт 30m = 10 циклов по N узлов), каждым probe будя усыплённых членов (handshake) впустую. Поэтому `loopCheck` перед пробой спрашивает `adapter.ReachabilityReporter` (Router, из ctx): **недостижимая группа пропускает цикл проб** (тикер жив, `idle_timeout` его добьёт; вернувшийся трафик через `Touch` — или возвращение достижимости — немедленно возобновляет пробы). С выключенной фичей (`lx_idle_suspend: 0`) или без build-тега reporter отвечает `true` для всего — гейт не вмешивается, поведение бит-в-бит апстримное. Цена согласована: history недостижимой группы стареет, первый выбор после возвращения идёт по устаревшей истории — ровно как сегодня после `idle_timeout`.
+**Gating probes by group reachability.** The feedback loop has a cost too: after the selector moves away from a urltest group, its ticker would keep probing until `idle_timeout` (default 30m = 10 cycles over N nodes), each probe waking the sleeping members (a handshake) for nothing. So `loopCheck` asks `adapter.ReachabilityReporter` (the Router, from ctx) before a probe: **an unreachable group skips the probe cycle** (the ticker is alive, `idle_timeout` will finish it; returning traffic via `Touch` — or the return of reachability — resumes probes immediately). With the feature off (`lx_idle_suspend: 0`) or without the build tag the reporter answers `true` for everything — the gate does not interfere, the behavior is bit-for-bit upstream. The cost is agreed: the history of an unreachable group goes stale, and the first selection after the return is made from stale history — exactly as today after `idle_timeout`.
 
-**Инвалидация первого выбора.** `performUpdateCheck` инвалидирует reach-кэш при **любой** смене выбранного узла, включая переход nil→первый выбор (раньше первый выбор кэш не инвалидировал: кэш, посчитанный на cold-start fallback-узле, зависал устаревшим до следующего auto-switch — не тот узел держался живым, а реальный усыплялся).
+**Invalidation of the first selection.** `performUpdateCheck` invalidates the reach cache on **any** change of the selected node, including the nil→first selection transition (previously the first selection did not invalidate the cache: a cache computed on the cold-start fallback node hung stale until the next auto-switch — the wrong node was kept alive, and the real one was put to sleep).
 
-### Слой 2 — кэш достижимости и инвалидация (event-driven)
+### Layer 2 — the reachability cache and invalidation (event-driven)
 
-Полный обход на каждый тик — расточительство (бьёт по цели экономии). Набор достижимых кэшируется, пересчитывается **только когда активное дерево изменилось**:
-- `r.reachDirty atomic.Bool` — «грязно» (стартует `true`).
-- `r.reachCache map[string]bool` под `r.reachMu sync.RWMutex`.
-- `InvalidateReachability()` (реализует `adapter.ReachabilityInvalidator`) ставит флаг. Обход НЕ под локом кэша (зовёт группы с их локами → риск лок-ордер дедлока): считаем вне лока, публикуем под локом.
+A full walk on every tick is wasteful (it hits the very goal of saving). The reachable set is cached and recomputed **only when the active tree has changed**:
+- `r.reachDirty atomic.Bool` — "dirty" (starts as `true`).
+- `r.reachCache map[string]bool` under `r.reachMu sync.RWMutex`.
+- `InvalidateReachability()` (implements `adapter.ReachabilityInvalidator`) sets the flag. The walk is NOT under the cache lock (it calls groups with their locks → a lock-order deadlock risk): we compute outside the lock and publish under the lock.
 
-Точки инвалидации (через `service.FromContext[ReachabilityInvalidator]`, чтобы `protocol/group` не импортировал `route`):
+Invalidation points (via `service.FromContext[ReachabilityInvalidator]`, so that `protocol/group` does not import `route`):
 
-| Точка | Файл |
+| Point | File |
 |---|---|
-| `Selector.SelectOutbound` — сразу после апстримного атомарного `Swap`, только при реальной смене выбора | `protocol/group/selector.go` |
+| `Selector.SelectOutbound` — right after the upstream atomic `Swap`, only on a real change of the choice | `protocol/group/selector.go` |
 | urltest legacy auto-switch | `protocol/group/urltest.go` |
-| перестроение пула `balancer.onChange` | `protocol/group/urltest_balance_lx.go` |
-| перезагрузка конфига/роутера | пересоздание Router |
+| rebuild of the pool `balancer.onChange` | `protocol/group/urltest_balance_lx.go` |
+| config/router reload | the Router is recreated |
 
-Между событиями тик читает кэш и делает одно сравнение простоя на эндпоинт — без обхода.
+Between events the tick reads the cache and makes one idle comparison per endpoint — no walk.
 
-### Слой 3 — сторона эндпоинта (учёт простоя, Down/Up)
+### Layer 3 — the endpoint side (idle accounting, Down/Up)
 
-Состояние в [`protocol/wireguard/endpoint.go`](../../../protocol/wireguard/endpoint.go) (`lx:begin/lx:end idle-suspend`):
-- `lastActivity atomic.Int64` (unix-nanos) — штампуется в PostStart (базовая отметка) и на каждом входе в дайл.
-- `IdleSince() time.Duration`, `idleAsleep atomic.Bool` (true пока усыплён по простою — **отличается** от `started`: guard-suspend ставит `started=false` БЕЗ `idleAsleep`), `resumeMu sync.Mutex` (сериализует «усыпить» тика против «разбудить» дайла и против `Close`).
-- `listenMode bool` — эндпоинт с `listen_port` (входящие пиры) **никогда не усыпляется**: у него нет дайл-пути, который бы его разбудил.
-- `lastTransferSum uint64` — rx+tx устройства, увиденные предыдущим решением тика (только под `resumeMu`).
+State in [`protocol/wireguard/endpoint.go`](../../../protocol/wireguard/endpoint.go) (`lx:begin/lx:end idle-suspend`):
+- `lastActivity atomic.Int64` (unix-nanos) — stamped in PostStart (the base mark) and on every entry into a dial.
+- `IdleSince() time.Duration`, `idleAsleep atomic.Bool` (true while asleep due to idleness — **differs** from `started`: a guard-suspend sets `started=false` WITHOUT `idleAsleep`), `resumeMu sync.Mutex` (serializes the tick's "put to sleep" against a dial's "wake" and against `Close`).
+- `listenMode bool` — an endpoint with `listen_port` (incoming peers) is **never suspended**: it has no dial path that would wake it.
+- `lastTransferSum uint64` — the rx+tx of the device seen by the previous tick decision (only under `resumeMu`).
 
-**`SuspendIfIdle(reachable, threshold, reachableThreshold)`** — решение тика (целиком под `resumeMu`):
+**`SuspendIfIdle(reachable, threshold, reachableThreshold)`** — the tick's decision (entirely under `resumeMu`):
 ```
-если listenMode: выход                          // нет пути пробуждения
+if listenMode: exit                             // no wake-up path
 eff = threshold
-если reachable:
-    если reachableThreshold <= 0: выход         // достижимые по умолчанию не трогаем
-    eff = reachableThreshold                    // opt-in длинное окно
-если IdleSince() < eff: выход
-если !started.Load(): выход                     // уже down (guard / awg-chain / закрыт)
-если endpoint.ActiveTCPFlows() > 0: выход       // живые TCP-потоки в gVisor-стеке (без stamp)
-delta = endpoint.TransferTotals() - lastTransferSum   // rx+tx из IpcGet, только для кандидатов
+if reachable:
+    if reachableThreshold <= 0: exit            // reachable ones are left alone by default
+    eff = reachableThreshold                    // opt-in long window
+if IdleSince() < eff: exit
+if !started.Load(): exit                        // already down (guard / awg-chain / closed)
+if endpoint.ActiveTCPFlows() > 0: exit          // live TCP flows in the gVisor stack (no stamp)
+delta = endpoint.TransferTotals() - lastTransferSum   // rx+tx from IpcGet, candidates only
 lastTransferSum += delta
-если delta >= 4096:                             // настоящий (не-TCP) трафик established-потоков
-    stampActivity(); выход
-если idleAsleep.CAS(false→true):
+if delta >= 4096:                               // real (non-TCP) traffic of established flows
+    stampActivity(); exit
+if idleAsleep.CAS(false→true):
     started.Store(false)
     endpoint.Suspend()                          // device.Down()
     log INFO "lx idle: suspend <tag>"           // edge-triggered
 ```
 
-**Live-traffic-гейты** закрывают blackhole: активность считалась только по дайлам, а данные established-соединения идут app→conn→netstack→device, не входя в протокольный Endpoint — эндпоинт с живой закачкой, выпавший из активного дерева (селектор ушёл, пул перестроился), гасился посреди передачи, ломая обещание `interrupt_exist_connections=false`. Два гейта, оба вне hot-path (только для кандидатов на suspend):
-1. **`ActiveTCPFlows()`** — gauge `TCP.CurrentEstablished` gVisor-стека устройства: точный признак живых TCP-потоков (закачки, push-сокеты), **иммунный к WG keepalive/rekey**. Без stamp'а — как только последний поток закрылся, эндпоинт снова idle. Для system-interface устройства (нет стека) gauge = 0.
-2. **Порог по дельте счётчиков** (`delta >= 4096` байт между решениями) — для не-TCP-трафика (QUIC/UDP-потоки). Именно **порог**, не «счётчики сдвинулись»: keepalive (32 Б/интервал) и периодический rekey (~240 Б/~2 мин) двигают rx/tx постоянно — голая проверка «изменилось» никогда бы не усыпила пир с `persistent_keepalive`, похоронив главную экономию (глушение keepalive-таймеров). Шум остаётся сильно ниже порога; живой поток пробивает его мгновенно. Согласованная цена: **молчащий** QUIC-поток (редкие ping'и) порога не наберёт и будет усыплён — QUIC переустанавливается/мигрирует, кейс принят.
+**The live-traffic gates** close a blackhole: activity used to be counted only by dials, while the data of an established connection goes app→conn→netstack→device without entering the protocol Endpoint — an endpoint with a live download that fell out of the active tree (the selector moved away, the pool was rebuilt) was shut down in the middle of the transfer, breaking the promise of `interrupt_exist_connections=false`. Two gates, both outside the hot path (only for suspend candidates):
+1. **`ActiveTCPFlows()`** — the `TCP.CurrentEstablished` gauge of the device's gVisor stack: an exact sign of live TCP flows (downloads, push sockets), **immune to WG keepalive/rekey**. Without a stamp — as soon as the last flow closes, the endpoint is idle again. For a device with a system interface (no stack) the gauge = 0.
+2. **A threshold on the counter delta** (`delta >= 4096` bytes between decisions) — for non-TCP traffic (QUIC/UDP flows). A **threshold** specifically, not "the counters moved": keepalive (32 B/interval) and periodic rekey (~240 B/~2 min) move rx/tx constantly — a bare "changed" check would never put a peer with `persistent_keepalive` to sleep, burying the main saving (silencing the keepalive timers). The noise stays far below the threshold; a live flow breaks through it instantly. The agreed cost: a **silent** QUIC flow (rare pings) will not reach the threshold and will be put to sleep — QUIC re-establishes/migrates, the case is accepted.
 
-**`resumeOnDial()`** — в начале каждого дайла:
+**`resumeOnDial()`** — at the start of every dial:
 ```
-stampActivity()                          // всегда, закрывает гонку с тиком
-если !idleAsleep: вернуть started        // быстрый путь
-под resumeMu:
-    если endpoint.Resume() вернул ошибку: // device.Up() не поднял bind
+stampActivity()                          // always, closes the race with the tick
+if !idleAsleep: return started           // fast path
+under resumeMu:
+    if endpoint.Resume() returned an error: // device.Up() did not bring the bind up
         log ERROR "lx idle: wake <tag> failed"
-        вернуть false                     // флаги НЕ трогаем → следующий дайл повторит
+        return false                      // flags NOT touched → the next dial retries
     started.Store(true); idleAsleep.Store(false)
-    log INFO "lx idle: wake <tag> by=dial"; вернуть true
+    log INFO "lx idle: wake <tag> by=dial"; return true
 ```
 
-**Ошибка `Resume()` обязана оставлять флаги сна нетронутыми.** `device.Up()` первым шагом делает `BindUpdate`, поэтому падает всегда, когда UDP-сокет не открывается (смена сети в момент пробуждения, protect-колбэк отказал в fd). wireguard-go при этом откатывается в `deviceStateDown` — устройство лежит, bind закрыт, пиры остановлены. Если бы слой выше выставил `started=true`, эндпоинт остался бы помечен живым над мёртвым устройством **навсегда**: быстрый путь возвращает `started` и `Up()` больше не зовётся, `BindUpdate` из `InterfaceUpdated` на down-устройстве только закрывает сокет, а хендшейк-таймеры, на которых держится самолечение SPEC 041, остановлены вместе с пирами. Весь трафик через такой эндпоинт молча уходит в никуда, дайлы висят до таймаута gVisor (~127 с), лечится только рестартом. Сохранение `idleAsleep=true` превращает это в обычный retry: следующий дайл снова пробует `Up()`, и как только bind поднимется — эндпоинт оживает сам. Ветка `torndown` рядом устроена так же (см. §13.4).
+**A `Resume()` error must leave the sleep flags untouched.** `device.Up()` does `BindUpdate` as its first step, so it always fails when the UDP socket cannot be opened (a network change at the moment of wake-up, the protect callback refused the fd). wireguard-go then rolls back to `deviceStateDown` — the device is down, the bind is closed, the peers are stopped. If the layer above had set `started=true`, the endpoint would remain marked alive over a dead device **forever**: the fast path returns `started` and `Up()` is no longer called, `BindUpdate` from `InterfaceUpdated` on a down device only closes the socket, and the handshake timers on which the self-healing of SPEC 041 rests are stopped together with the peers. All traffic through such an endpoint silently goes nowhere, dials hang until the gVisor timeout (~127 s), and only a restart cures it. Keeping `idleAsleep=true` turns this into an ordinary retry: the next dial tries `Up()` again, and as soon as the bind comes up the endpoint revives by itself. The neighboring `torndown` branch is built the same way (see §13.4).
 
-Для domain-назначений `DialContext`/`ListenPacket` сначала резолвят через `dnsRouter` и только потом зовут `resumeOnDial` — неудачный DNS-lookup не платит Up+handshake зря (DNS-detour через сам эндпоинт безопасен: он re-enter'ит `DialContext` уже с IP и будит его сам).
+For domain destinations `DialContext`/`ListenPacket` first resolve through `dnsRouter` and only then call `resumeOnDial` — a failed DNS lookup does not pay for Up+handshake in vain (a DNS detour through the endpoint itself is safe: it re-enters `DialContext` already with an IP and wakes it by itself).
 
-`Close()` эндпоинта берёт `resumeMu` и гасит оба флага до `endpoint.Close()`: box закрывает endpoints **раньше**, чем Router останавливает тик, — без мьютекса решение тика гонялось бы с teardown'ом (`Suspend` по закрытому device).
+An endpoint's `Close()` takes `resumeMu` and clears both flags before `endpoint.Close()`: the box closes endpoints **earlier** than the Router stops the tick — without the mutex the tick's decision would race with the teardown (`Suspend` on a closed device).
 
-Логирование **edge-triggered** — строка только внутри успешного CAS. Пара suspend↔wake в логе = сигнал флапа.
+Logging is **edge-triggered** — a line only inside a successful CAS. A suspend↔wake pair in the log is a flap signal.
 
-## Полная модель работы — состояния, гейты, таймлайны
+## The full model of operation — states, gates, timelines
 
-> Развёрнутый гайд с рецептами конфигурации (RU/EN) — [docs-lx/lx-energy.ru.md](../../../docs-lx/lx-energy.ru.md) / [lx-energy.md](../../../docs-lx/lx-energy.md). Здесь — каноническая модель для разработчика ядра.
+> A detailed guide with configuration recipes (RU/EN) — [docs-lx/lx-energy.ru.md](../../../docs-lx/lx-energy.ru.md) / [lx-energy.md](../../../docs-lx/lx-energy.md). Here is the canonical model for the core developer.
 
-### Состояния эндпоинта
+### Endpoint states
 
-У WG/AWG-эндпоинта два флага (`started`, `idleAsleep`) и четыре достижимых состояния:
+A WG/AWG endpoint has two flags (`started`, `idleAsleep`) and four reachable states:
 
 ```mermaid
 stateDiagram-v2
     direction LR
-    AWAKE: AWAKE (started=true, idleAsleep=false) — device Up, воркеры живы
-    IDLE_ASLEEP: IDLE-ASLEEP (started=false, idleAsleep=true) — device Down по простою
-    IDLE_TORNDOWN: IDLE-TORNDOWN (idleAsleep=true, torndown=true) — device Closed, netstack освобождён
+    AWAKE: AWAKE (started=true, idleAsleep=false) — device Up, workers alive
+    IDLE_ASLEEP: IDLE-ASLEEP (started=false, idleAsleep=true) — device Down due to idleness
+    IDLE_TORNDOWN: IDLE-TORNDOWN (idleAsleep=true, torndown=true) — device Closed, netstack freed
     GUARD_DOWN: GUARD-DOWN (started=false, idleAsleep=false) — AWG-guard / awg-chain-blocked
     CLOSED: CLOSED (started=false, idleAsleep=false)
 
     [*] --> AWAKE: PostStart (stampActivity)
-    AWAKE --> IDLE_ASLEEP: тик - SuspendIfIdle (все гейты пройдены)
-    IDLE_ASLEEP --> IDLE_TORNDOWN: тик - спит дольше lx_idle_teardown (Close)
-    IDLE_ASLEEP --> AWAKE: дайл - resumeOnDial (device.Up, +1 RTT handshake)
-    IDLE_ASLEEP --> IDLE_ASLEEP: дайл - device.Up упал (bind) - флаги held, дайл не проходит
-    IDLE_TORNDOWN --> AWAKE: дайл - rebuild (новый Endpoint + Start, ~0.5-1 с)
-    AWAKE --> GUARD_DOWN: SuspendAmneziaWG (guard, чистит idleAsleep)
+    AWAKE --> IDLE_ASLEEP: tick - SuspendIfIdle (all gates passed)
+    IDLE_ASLEEP --> IDLE_TORNDOWN: tick - asleep longer than lx_idle_teardown (Close)
+    IDLE_ASLEEP --> AWAKE: dial - resumeOnDial (device.Up, +1 RTT handshake)
+    IDLE_ASLEEP --> IDLE_ASLEEP: dial - device.Up failed (bind) - flags held, the dial does not pass
+    IDLE_TORNDOWN --> AWAKE: dial - rebuild (new Endpoint + Start, ~0.5-1 s)
+    AWAKE --> GUARD_DOWN: SuspendAmneziaWG (guard, clears idleAsleep)
     IDLE_ASLEEP --> GUARD_DOWN: SuspendAmneziaWG
-    GUARD_DOWN --> [*]: только Close (guard one-way, by design)
-    AWAKE --> CLOSED: Close (под resumeMu)
+    GUARD_DOWN --> [*]: Close only (guard one-way, by design)
+    AWAKE --> CLOSED: Close (under resumeMu)
     IDLE_ASLEEP --> CLOSED: Close
-    IDLE_TORNDOWN --> CLOSED: Close (идемпотентен, device уже nil)
+    IDLE_TORNDOWN --> CLOSED: Close (idempotent, device is already nil)
 ```
 
-Инварианты переходов:
-- **IDLE-ASLEEP → AWAKE** делает ТОЛЬКО настоящий дайл. Pause/wake экрана и смена сети видят транспортный флаг `suspended` и эндпоинт не поднимают; guard-состояние не воскрешается ничем.
-- **Переход в AWAKE совершается только при УСПЕШНОМ `device.Up()`.** Упавший `Up()` (bind не открылся) оставляет эндпоинт в IDLE-ASLEEP, а дайл получает «недоступен»; повторяет следующий дайл. Пометить эндпоинт живым над устройством в `deviceStateDown` — необратимо: назад его не вернёт ни один механизм (ни `InterfaceUpdated`, ни самолечение SPEC 041), только рестарт.
-- **GUARD-DOWN терминально** до Close — `resumeOnDial` возвращает `started` (false) на быстрый путь, тик выходит на `!started`.
-- Все переходы, трогающие device (`Suspend`/`Resume`/`Close`), сериализованы `resumeMu`.
+Transition invariants:
+- **IDLE-ASLEEP → AWAKE** is done ONLY by a real dial. Screen pause/wake and a network change see the transport flag `suspended` and do not bring the endpoint up; the guard state is not resurrected by anything.
+- **The transition to AWAKE happens only on a SUCCESSFUL `device.Up()`.** A failed `Up()` (the bind did not open) leaves the endpoint in IDLE-ASLEEP, and the dial gets "unavailable"; the next dial retries. Marking an endpoint alive over a device in `deviceStateDown` is irreversible: no mechanism (neither `InterfaceUpdated` nor the self-healing of SPEC 041) will bring it back, only a restart.
+- **GUARD-DOWN is terminal** until Close — `resumeOnDial` returns `started` (false) on the fast path, the tick exits on `!started`.
+- All transitions that touch the device (`Suspend`/`Resume`/`Close`) are serialized by `resumeMu`.
 
-### Решение тика — цепочка гейтов `SuspendIfIdle`
+### The tick's decision — the `SuspendIfIdle` gate chain
 
 ```mermaid
 flowchart TD
-    T[тик: каждые max её порога/2, 5s\npause-aware] --> R{"reachable[tag]?\n(кэш достижимости)"}
-    R -- нет --> W1[окно = lx_idle_suspend]
-    R -- да --> RT{lx_idle_suspend_reachable > 0?}
-    RT -- нет --> OUT1([выход: достижимый не гасится])
-    RT -- да --> W2[окно = lx_idle_suspend_reachable]
-    W1 --> LM{listen_port-эндпоинт?}
+    T[tick: every max of its threshold/2, 5s\npause-aware] --> R{"reachable[tag]?\n(reachability cache)"}
+    R -- no --> W1[window = lx_idle_suspend]
+    R -- yes --> RT{lx_idle_suspend_reachable > 0?}
+    RT -- no --> OUT1([exit: a reachable one is not shut down])
+    RT -- yes --> W2[window = lx_idle_suspend_reachable]
+    W1 --> LM{listen_port endpoint?}
     W2 --> LM
-    LM -- да --> OUT2([выход: некому будить])
-    LM -- нет --> IDLE{"IdleSince() >= окна?\n(часы = последний дайл)"}
-    IDLE -- нет --> OUT3([выход: рано])
-    IDLE -- да --> ST{started?}
-    ST -- нет --> OUT4([выход: уже down - guard/closed])
-    ST -- да --> TCP{"ActiveTCPFlows() > 0?\n(gVisor CurrentEstablished)"}
-    TCP -- да --> OUT5([выход: живые TCP-потоки])
-    TCP -- нет --> DELTA{"delta rx+tx >= 4096 Б\nс прошлого решения?"}
-    DELTA -- да --> STAMP[stampActivity - сброс часов] --> OUT6([выход: живой UDP/QUIC-трафик])
-    DELTA -- нет --> CAS["idleAsleep.CAS(false→true)\nstarted=false\ndevice.Down()"]
-    CAS --> LOG[лог: lx idle suspend]
+    LM -- yes --> OUT2([exit: nobody to wake it])
+    LM -- no --> IDLE{"IdleSince() >= window?\n(clock = last dial)"}
+    IDLE -- no --> OUT3([exit: too early])
+    IDLE -- yes --> ST{started?}
+    ST -- no --> OUT4([exit: already down - guard/closed])
+    ST -- yes --> TCP{"ActiveTCPFlows() > 0?\n(gVisor CurrentEstablished)"}
+    TCP -- yes --> OUT5([exit: live TCP flows])
+    TCP -- no --> DELTA{"delta rx+tx >= 4096 B\nsince the last decision?"}
+    DELTA -- yes --> STAMP[stampActivity - reset the clock] --> OUT6([exit: live UDP/QUIC traffic])
+    DELTA -- no --> CAS["idleAsleep.CAS(false→true)\nstarted=false\ndevice.Down()"]
+    CAS --> LOG[log: lx idle suspend]
 ```
 
-Пояснения к гейтам:
-- Порядок дёшево→дорого: map-lookup и атомики до `IpcGet`/stats. Гейты 5–6 (TCP/delta) выполняются только для реальных кандидатов на suspend — вне hot-path.
-- **TCP-гейт без stamp'а**: закрылся последний поток — эндпоинт снова кандидат уже на следующем тике.
-- **Порог 4096 Б** отделяет живой поток от keepalive/rekey-шума (32 Б/интервал + ~240 Б/~2 мин): пир с `persistent_keepalive` ЗАСЫПАЕТ (глушение его таймеров — цель фичи), молчащий QUIC-поток — согласованная жертва.
+Notes on the gates:
+- The order is cheap→expensive: a map lookup and atomics before `IpcGet`/stats. Gates 5–6 (TCP/delta) are executed only for real suspend candidates — outside the hot path.
+- **The TCP gate without a stamp**: when the last flow closes, the endpoint is a candidate again already on the next tick.
+- **The 4096 B threshold** separates a live flow from keepalive/rekey noise (32 B/interval + ~240 B/~2 min): a peer with `persistent_keepalive` FALLS ASLEEP (silencing its timers is the goal of the feature), a silent QUIC flow is the agreed sacrifice.
 
-### Ночной таймлайн (канонический сценарий)
+### The night timeline (the canonical scenario)
 
-Конфиг: round_robin pool=3, `interval=15m`, `idle_timeout=30m`, `lx_idle_suspend=30s`, `lx_idle_suspend_reachable=30m`.
+Config: round_robin pool=3, `interval=15m`, `idle_timeout=30m`, `lx_idle_suspend=30s`, `lx_idle_suspend_reachable=30m`.
 
 ```
-T=0        последний пользовательский дайл (Touch обновил lastActive группы)
-T=0..30m   ХВОСТ ПРОБ: тикер группы жив (Since(lastActive) <= idle_timeout),
-           пробы в T=15m, T=30m дайлят членов пула -> их IdleSince сбрасывается
-T~45m      тик loopCheck: Since(lastActive)=45m > 30m -> ТИКЕР ГАСНЕТ (проб больше нет)
-T~60m      IdleSince членов пула (от последней пробы T=30m) > reachable(30m)
-           -> тик гасит все 3 узла: воркеры выходят, таймеры молчат, радио спит
-...ночь... полная тишина: ни проб, ни keepalive, ни recv-воркеров
-УТРО       первый дайл: pick -> слот -> resumeOnDial будит ОДИН узел (+1 RTT);
-           Touch заводит тикер; loopCheck делает НЕМЕДЛЕННЫЙ дотест (lastActive стар)
-           -> пул/выбор обновлены свежими замерами за секунды
+T=0        the last user dial (Touch updated the group's lastActive)
+T=0..30m   PROBE TAIL: the group ticker is alive (Since(lastActive) <= idle_timeout),
+           the probes at T=15m, T=30m dial the pool members -> their IdleSince is reset
+T~45m      loopCheck tick: Since(lastActive)=45m > 30m -> THE TICKER GOES OUT (no more probes)
+T~60m      IdleSince of the pool members (from the last probe at T=30m) > reachable(30m)
+           -> the tick shuts down all 3 nodes: workers exit, timers are silent, the radio sleeps
+...night... complete silence: no probes, no keepalive, no recv workers
+MORNING    the first dial: pick -> slot -> resumeOnDial wakes ONE node (+1 RTT);
+           Touch starts the ticker; loopCheck does an IMMEDIATE re-test (lastActive is old)
+           -> the pool/selection is refreshed with fresh measurements within seconds
 ```
 
-Гарантия отсутствия гонки «проба будит засыпающего»: пробы молкнут в `T = idle_timeout`, сон достижимых наступает не раньше `T = последняя проба + reachable`; при `reachable >= idle_timeout` будильника к моменту сна физически не существует. Жёсткая валидация — только `reachable >= lx_idle_suspend`; `>= idle_timeout` — рекомендация конфигу (нарушение = 1–2 цикла флапа в хвосте, не поломка).
+The guarantee that there is no "a probe wakes a falling-asleep node" race: probes go silent at `T = idle_timeout`, the sleep of reachable nodes comes no earlier than `T = last probe + reachable`; with `reachable >= idle_timeout` there is physically no alarm clock left by the time of sleep. The hard validation is only `reachable >= lx_idle_suspend`; `>= idle_timeout` is a recommendation to the config (a violation = 1–2 flap cycles in the tail, not a breakage).
 
-### Кто кого будит и глушит — сводная матрица
+### Who wakes and who silences whom — the summary matrix
 
-| Событие | Спящий (idle) эндпоинт | Guard-down AWG | Тикер проб группы |
+| Event | Sleeping (idle) endpoint | Guard-down AWG | The group's probe ticker |
 |---|---|---|---|
-| Дайл трафика через эндпоинт | **будит** (`resumeOnDial`) | не будит («not ready») | `Touch` заводит/держит |
-| Проба urltest (это дайл) | **будит** — потому пробы гейтятся | не будит | — |
-| Screen on / смена сети (pause-wake) | не будит (флаг `suspended`) | не будит | pause-registered: возобновляется |
-| `idle_timeout` группы | — | — | **гасит насовсем** (до Touch) |
-| Группа недостижима (гейт SPEC 020) | — | — | циклы **пропускаются** (тикер жив) |
-| `passive_check`: выбранный жив | — | — | циклы **пропускаются** |
-| Ручной тест (force) | будит всех, кого пробует | не будит | — |
+| A traffic dial through the endpoint | **wakes** (`resumeOnDial`) | does not wake ("not ready") | `Touch` starts/keeps |
+| A urltest probe (it is a dial) | **wakes** — that is why probes are gated | does not wake | — |
+| Screen on / network change (pause-wake) | does not wake (the `suspended` flag) | does not wake | pause-registered: resumes |
+| the group's `idle_timeout` | — | — | **shuts it down for good** (until Touch) |
+| The group is unreachable (the SPEC 020 gate) | — | — | cycles are **skipped** (the ticker is alive) |
+| `passive_check`: the selected node is alive | — | — | cycles are **skipped** |
+| A manual test (force) | wakes everyone it probes | does not wake | — |
 
-## Механизм Down/Up
+## The Down/Up mechanism
 
-`device.Down()→Up()` — **полный реконнект**, не переключение таймера (source-verified против сабмодуля).
+`device.Down()→Up()` is a **full reconnect**, not a timer toggle (source-verified against the submodule).
 
-`Down()` (`downLocked`): зануляет крипто-ключи + handshake (`peer.Stop()`→`ZeroAndFlushAll()`), закрывает UDP-сокет (`BindClose`+барьер `stopping.Wait()` до выхода recv-воркеров), сносит `2·N+1` горутин. recv-воркер выходит только по `net.ErrClosed` → «recv-воркеры → 0» = **детерминированное доказательство**, что сокет закрыт и `bufsArrs` освобождены.
+`Down()` (`downLocked`): zeroes the crypto keys + handshake (`peer.Stop()`→`ZeroAndFlushAll()`), closes the UDP socket (`BindClose` + the `stopping.Wait()` barrier until the recv workers exit), tears down `2·N+1` goroutines. A recv worker exits only on `net.ErrClosed` → "recv workers → 0" = **deterministic proof** that the socket is closed and `bufsArrs` are freed.
 
-`Up()` синхронный, не-сетевой (поднимает bind + *инициирует* handshake). Цену платит **первый пакет** — ждёт ~1 RTT, пока WG доделает handshake (плюс на AWG вся I1-обфускация + junk). Идентично холодному дайлу.
+`Up()` is synchronous and non-network (it brings up the bind + *initiates* a handshake). The **first packet** pays the price — it waits ~1 RTT while WG finishes the handshake (plus, on AWG, all the I1 obfuscation + junk). Identical to a cold dial.
 
-**Что переживает цикл** (это `changeState`, не `Close`): объекты Device/Peer, ClientBind, буферные пулы, очереди шифрования + воркеры, порт. **`Down()` НЕ освобождает gvisor netstack** (~5.9 МБ/устройство) — Tier B, не реализовано (см. § «Отложено»).
+**What survives the cycle** (this is `changeState`, not `Close`): the Device/Peer objects, ClientBind, the buffer pools, the encryption queues + workers, the port. **`Down()` does NOT free the gvisor netstack** (~5.9 MB/device) — Tier B, not implemented (see § "Deferred").
 
-Компромисс: спящая нода держит **ноль** recv-памяти ценой одного handshake на пробуждении. На близком сервере это +14–21 мс (≈ 1 handshake, ≈ 3 RTT); на межконтинентальном (RTT ~150 мс) — разовый ~+450 мс на первый пакет (только латентность, throughput не страдает). Keys-safe путь без handshake (`BindUpdate`) отложен.
+The trade-off: a sleeping node holds **zero** recv memory at the cost of one handshake on wake-up. On a near server that is +14–21 ms (≈ 1 handshake, ≈ 3 RTT); on an intercontinental one (RTT ~150 ms) — a one-time ~+450 ms on the first packet (latency only, throughput does not suffer). The keys-safe path without a handshake (`BindUpdate`) is deferred.
 
-## Совместимость с wireguard-go v0.0.5
+## Compatibility with wireguard-go v0.0.5
 
-Idle-suspend опирается на стабильный device-API вендоренной базы (см. [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md)). На текущей базе v0.0.5:
-- **`Down()`/`Up()`/`BindUpdate()` присутствуют** ([device.go:237/241/507](../../../submodules/wireguard-go/device/device.go)) — механизм работает без изменений.
-- **`bufsArrs`** по-прежнему recv-worker аллокация из фиксированного `messageBuffers`-пула ([receive.go:89](../../../submodules/wireguard-go/device/receive.go)); `Down()` освобождает её выходом воркеров. Held-держатель, ради которого фича сделана, не сдвинулся.
-- **`SetSinglePeerMode`** (Darwin-only оптимизация из v0.0.5, ломает роуминг пира) sing-box **не вызывает** — не пересекается с Suspend/Resume.
+Idle-suspend relies on the stable device API of the vendored base (see [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md)). On the current base v0.0.5:
+- **`Down()`/`Up()`/`BindUpdate()` are present** ([device.go:237/241/507](../../../submodules/wireguard-go/device/device.go)) — the mechanism works unchanged.
+- **`bufsArrs`** is still a recv-worker allocation from the fixed `messageBuffers` pool ([receive.go:89](../../../submodules/wireguard-go/device/receive.go)); `Down()` frees it by the workers' exit. The held holder, for which the feature was made, did not move.
+- **`SetSinglePeerMode`** (a Darwin-only optimization from v0.0.5, breaks peer roaming) is **not called** by sing-box — it does not intersect with Suspend/Resume.
 
-## Конфигурация
+## Configuration
 
 ```jsonc
 "lx": {
   "wg": {
     "idle": {
-      "suspend": "30s",                 // порог простоя НЕдостижимых; "0"/отсутствует = фича выключена
-      "suspend_reachable": "5m",        // опционально: порог простоя ДОСТИЖИМЫХ; "0"/отсутствует = достижимые не усыпляются
-      "teardown": "5m"                  // опционально: сколько СПАТЬ до полного сноса (Close);
-                                        //   дефолт = suspend_reachable; "0" = сноса нет
+      "suspend": "30s",                 // idle threshold of UNreachable ones; "0"/absent = the feature is off
+      "suspend_reachable": "5m",        // optional: idle threshold of REACHABLE ones; "0"/absent = reachable ones are not suspended
+      "teardown": "5m"                  // optional: how long to SLEEP before a full teardown (Close);
+                                        //   default = suspend_reachable; "0" = no teardown
     }
   }
 }
 ```
 
-- Поля `option.LXWGIdleOptions.Suspend` / `SuspendReachable badoption.Duration` / `Teardown *badoption.Duration` в [`option/lx.go`](../../../option/lx.go) (SPEC 098).
-- **`lx_idle_teardown`** — третий уровень (снос netstack), см. §«Третий уровень». Отсчёт от засыпания; дефолт = `lx_idle_suspend_reachable`; требует включённого `lx_idle_suspend`. Поле — указатель (`*badoption.Duration`), потому что явный `"0"` (сноса нет) обязан отличаться от отсутствия (наследовать окно достижимых): у значимого типа оба схлопываются в один ноль, и kill-switch перестаёт существовать. Предусловия (`требует lx_idle_suspend`, отказ в сборке без тега) проверяются по факту присутствия поля, а не по величине окна, — иначе явный `"0"` проскакивал бы мимо них.
-- **`lx_idle_suspend_reachable`** — ответ на «пул round_robin жив 24/7 при нулевом трафике»: достижимый эндпоинт (член пула, выбранный узел, final), простоявший дольше этого окна, тоже гасится и лениво будится следующим дайлом (~1 handshake RTT на первый пакет — потому окно ДОЛЖНО быть заметно больше основного порога: цена wake платится на каждом «холодном» заходе). Валидация: требует `lx_idle_suspend`; должен быть `>= lx_idle_suspend`; **рекомендация** — `>= idle_timeout` всех urltest-групп над эндпоинтами (пробы уже заглохли к моменту сна, иначе probe-флап; с `passive_check` у группы, SPEC 019, требование мягче — пробы при живом трафике и так не ходят). Live-traffic-гейты защищают живые соединения через достижимый эндпоинт от гашения.
-- **Build-тег `with_lx_idle_suspend` (mobile-only).** Тик компилируется только с тегом; добавлен в mobile AAR ([`cmd/internal/build_libbox`](../../../cmd/internal/build_libbox/main.go)), НЕ в desktop `LX_TAGS` (фича рассчитана на телефон с десятком простаивающих узлов; постоянные буферы работающего туннеля на любой платформе уменьшает `lx.wg.buffers.read_datagram_count`, [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) §9). Бинарь без тега, получивший конфиг с `lx_idle_suspend`, **падает при старте** с явной ошибкой (`rebuild with -tags with_lx_idle_suspend`) — никакого молчаливого no-op. Гейт — `startIdleSuspend` ([`route/reachability_lx.go`](../../../route/reachability_lx.go) / stub [`route/idle_suspend_stub_lx.go`](../../../route/idle_suspend_stub_lx.go)). Hot-path дайла (`resumeOnDial`) НЕ расщепляется (без тега `idleAsleep` никогда не true).
-- **По умолчанию (отсутствует/`0`) — выключено** (kill-switch): тик не запускается, нулевой оверхед. Ортогонально build-тегу.
-- Период тика: `max(порог / idleTickDivisor, idleTickFloor)` = `max(XX/2, 5s)` (константы в [`route/reachability_lx.go`](../../../route/reachability_lx.go)). Период считается от **основного** порога; reachable-порог ловится с тем же шагом (опоздание пол-тика на многоминутном окне несущественно).
-- **Тик pause-aware**: тикер регистрируется в `pause.Manager` (`pause.RegisterTicker`, как тикер urltest) — при паузе устройства (screen off / нет сети) тик молчит; pause-callbacks и так гасят все WG-устройства, тикать сквозь паузу нечего. Стоп-канал передаётся в горутину тика **параметром** (Close закрывает и nil-ит поле; перечитывание поля из лупа было гонкой: nil-канал блокирует навсегда — утечка горутины и тикера).
+- The fields `option.LXWGIdleOptions.Suspend` / `SuspendReachable badoption.Duration` / `Teardown *badoption.Duration` in [`option/lx.go`](../../../option/lx.go) (SPEC 098).
+- **`lx_idle_teardown`** — the third level (netstack teardown), see §"Third level". The count starts from falling asleep; default = `lx_idle_suspend_reachable`; requires `lx_idle_suspend` to be enabled. The field is a pointer (`*badoption.Duration`), because an explicit `"0"` (no teardown) must differ from absence (inherit the reachable window): with a value type both collapse into one zero, and the kill-switch ceases to exist. The preconditions (`requires lx_idle_suspend`, refusal in a build without the tag) are checked by the presence of the field, not by the size of the window — otherwise an explicit `"0"` would slip past them.
+- **`lx_idle_suspend_reachable`** — the answer to "the round_robin pool is alive 24/7 at zero traffic": a reachable endpoint (a pool member, the selected node, final) that has been idle longer than this window is also shut down and lazily woken by the next dial (~1 handshake RTT on the first packet — so the window MUST be noticeably larger than the main threshold: the wake cost is paid on every "cold" visit). Validation: requires `lx_idle_suspend`; must be `>= lx_idle_suspend`; the **recommendation** is `>= idle_timeout` of all urltest groups above the endpoint (the probes have already died by the time of sleep, otherwise a probe flap; with the group's `passive_check`, SPEC 019, the requirement is softer — probes do not run during live traffic anyway). The live-traffic gates protect live connections through a reachable endpoint from being shut down.
+- **Build tag `with_lx_idle_suspend` (mobile-only).** The tick is compiled only with the tag; it is added to the mobile AAR ([`cmd/internal/build_libbox`](../../../cmd/internal/build_libbox/main.go)), NOT to the desktop `LX_TAGS` (the feature is meant for a phone with a dozen idle nodes; the permanent buffers of a running tunnel on any platform are reduced by `lx.wg.buffers.read_datagram_count`, [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) §9). A binary without the tag that receives a config with `lx_idle_suspend` **fails at start** with an explicit error (`rebuild with -tags with_lx_idle_suspend`) — no silent no-op. The gate is `startIdleSuspend` ([`route/reachability_lx.go`](../../../route/reachability_lx.go) / the stub [`route/idle_suspend_stub_lx.go`](../../../route/idle_suspend_stub_lx.go)). The dial hot path (`resumeOnDial`) is NOT split (without the tag `idleAsleep` is never true).
+- **By default (absent/`0`) — off** (kill-switch): the tick does not start, zero overhead. Orthogonal to the build tag.
+- The tick period: `max(threshold / idleTickDivisor, idleTickFloor)` = `max(XX/2, 5s)` (constants in [`route/reachability_lx.go`](../../../route/reachability_lx.go)). The period is counted from the **main** threshold; the reachable threshold is caught with the same step (a half-tick delay on a multi-minute window does not matter).
+- **The tick is pause-aware**: the ticker is registered in `pause.Manager` (`pause.RegisterTicker`, like the urltest ticker) — when the device is paused (screen off / no network) the tick is silent; the pause callbacks already shut down all WG devices, there is nothing to tick through a pause. The stop channel is passed to the tick goroutine **as a parameter** (Close closes it and nils the field; rereading the field from the loop was a race: a nil channel blocks forever — a goroutine and ticker leak).
 
-| `lx_idle_suspend` | период тика |
+| `lx_idle_suspend` | tick period |
 |---|---|
 | `30s` | 15s |
 | `60s` | 30s |
 | `8s` | 5s (floor) |
-| `0` | тик не запущен |
+| `0` | the tick is not started |
 
-## Инвариант: взаимодействие с pause.Manager (screen off / смена сети)
+## Invariant: interaction with pause.Manager (screen off / network change)
 
-Апстримный `onPauseUpdated` транспортного эндпоинта делает `device.Down()` на паузе и `device.Up()` на wake. Безусловный `Up()` **воскрешал** suspended-устройства за спиной state-machine: протокольные флаги оставались `started=false` (+`idleAsleep=true` для idle-кейса), `SuspendIfIdle` навсегда выходил на `!started`, а недостижимый эндпоинт не получает дайлов — один цикл screen-off/on или wifi↔cellular **необратимо** (до рестарта) отменял всю экономию по всем спящим эндпоинтам. Для guard-suspended AWG это ещё и re-handshake в WG-цепь мимо guard'а (SPEC 007 §3.3(d)).
+The upstream `onPauseUpdated` of the transport endpoint does `device.Down()` on pause and `device.Up()` on wake. An unconditional `Up()` **resurrected** suspended devices behind the state machine's back: the protocol flags stayed `started=false` (+`idleAsleep=true` for the idle case), `SuspendIfIdle` exited forever on `!started`, and an unreachable endpoint gets no dials — a single screen-off/on or wifi↔cellular cycle **irreversibly** (until a restart) cancelled all the saving on all sleeping endpoints. For a guard-suspended AWG it was also a re-handshake into the WG chain past the guard (SPEC 007 §3.3(d)).
 
-Фикс: транспортный `Endpoint` держит `suspended atomic.Bool` (ставится `Suspend()`, снимается `Resume()`); `onPauseUpdated` на `DeviceWake`/`NetworkWake` **пропускает** suspended-устройство. Кто усыпил — тот и будит: idle-suspend через `resumeOnDial`, guard — никогда.
+The fix: the transport `Endpoint` holds `suspended atomic.Bool` (set by `Suspend()`, cleared by `Resume()`); `onPauseUpdated` on `DeviceWake`/`NetworkWake` **skips** a suspended device. Whoever put it to sleep wakes it: idle-suspend through `resumeOnDial`, the guard — never.
 
-## Инвариант: взаимодействие с AWG-detour-guard
+## Invariant: interaction with the AWG detour guard
 
-AWG-detour-guard ([awg-detour-guard-must-be-at-start]) гасит `device.Down()` AWG-эндпоинт, чья detour-цепочка достигает WG-узла (AWG-over-WG вешает ядро Android). Он ставит `started=false` БЕЗ `idleAsleep`. idle-suspend это уважает **без отдельного флага**:
-- `SuspendIfIdle` рано выходит на `!started` → guard-усыплённый эндпоинт тик не трогает.
-- `resumeOnDial` идёт ПОСЛЕ существующего `!started`-гейта дайла (который уже обрывает дайл) → guard-усыплённый эндпоинт idle-логикой не воскрешается. AWG-over-WG hang остаётся предотвращённым.
+The AWG detour guard ([awg-detour-guard-must-be-at-start]) shuts down with `device.Down()` an AWG endpoint whose detour chain reaches a WG node (AWG-over-WG hangs Android's core). It sets `started=false` WITHOUT `idleAsleep`. idle-suspend respects this **without a separate flag**:
+- `SuspendIfIdle` exits early on `!started` → the tick does not touch a guard-suspended endpoint.
+- `resumeOnDial` comes AFTER the existing `!started` dial gate (which already aborts the dial) → a guard-suspended endpoint is not resurrected by the idle logic. The AWG-over-WG hang stays prevented.
 
-Проверено юнит-тестами `TestSuspendIfIdle_guardSuspendedNotTouched`, `TestResumeOnDial_guardSuspendedNotWoken` и вживую.
+Verified by the unit tests `TestSuspendIfIdle_guardSuspendedNotTouched`, `TestResumeOnDial_guardSuspendedNotWoken` and live.
 
-## Файлы
+## Files
 
-Новые (lx-owned):
-- [`route/reachability_lx.go`](../../../route/reachability_lx.go) — `//go:build with_lx_idle_suspend` — walk, кэш, idle-тик (pause-registered), `suspendIdleEndpoints`, `startIdleSuspend`/`stopIdleSuspend`, `OutboundReachable`.
-- [`route/idle_suspend_stub_lx.go`](../../../route/idle_suspend_stub_lx.go) — `//go:build !with_lx_idle_suspend` — заглушки (ошибка если опция задана; `OutboundReachable`→true).
-- [`route/reachability_common_lx.go`](../../../route/reachability_common_lx.go) — без тега: только `InvalidateReachability`.
-- [`protocol/group/reachability_lx.go`](../../../protocol/group/reachability_lx.go) — хук `invalidateReachability(ctx)`.
+New (lx-owned):
+- [`route/reachability_lx.go`](../../../route/reachability_lx.go) — `//go:build with_lx_idle_suspend` — the walk, the cache, the idle tick (pause-registered), `suspendIdleEndpoints`, `startIdleSuspend`/`stopIdleSuspend`, `OutboundReachable`.
+- [`route/idle_suspend_stub_lx.go`](../../../route/idle_suspend_stub_lx.go) — `//go:build !with_lx_idle_suspend` — stubs (an error if the option is set; `OutboundReachable`→true).
+- [`route/reachability_common_lx.go`](../../../route/reachability_common_lx.go) — no tag: only `InvalidateReachability`.
+- [`protocol/group/reachability_lx.go`](../../../protocol/group/reachability_lx.go) — the `invalidateReachability(ctx)` hook.
 
-Изменённые:
+Changed:
 - [`option/route.go`](../../../option/route.go) — `LXIdleSuspend`, `LXIdleSuspendReachable`.
-- [`route/router.go`](../../../route/router.go) — состояние тика (+pause-callback), `endpoint adapter.EndpointManager` (из ctx), PostStart→`startIdleSuspend()`, стоп в Close.
-- [`box.go`](../../../box.go) — регистрация Router как `ReachabilityInvalidator` и `ReachabilityReporter`.
-- [`cmd/internal/build_libbox/main.go`](../../../cmd/internal/build_libbox/main.go) — тег в `sharedTags` (mobile).
-- [`adapter/outbound.go`](../../../adapter/outbound.go) — интерфейсы `IdleSuspendable` (3-арг `SuspendIfIdle`), `ReachabilityInvalidator`, `ReachabilityReporter`.
-- [`protocol/wireguard/endpoint.go`](../../../protocol/wireguard/endpoint.go) — состояние (+`listenMode`, `lastTransferSum`) + `SuspendIfIdle`/`resumeOnDial`, DNS-lookup до wake, `Close` под `resumeMu`, вставка `resumeOnDial` в гейты дайла (без тега — дёшево).
-- [`transport/wireguard/endpoint.go`](../../../transport/wireguard/endpoint.go) — `suspended`-флаг (pause-wake гейт), `TransferTotals()`, `ActiveTCPFlows()`.
-- [`transport/wireguard/device_stack.go`](../../../transport/wireguard/device_stack.go) — `CurrentEstablished()` (gauge gVisor-стека).
-- `protocol/group/selector.go`, `urltest.go`, `urltest_balance_lx.go` — точки инвалидации (включая первый выбор), probe-гейт по `ReachabilityReporter`.
+- [`route/router.go`](../../../route/router.go) — the tick state (+pause callback), `endpoint adapter.EndpointManager` (from ctx), PostStart→`startIdleSuspend()`, stop in Close.
+- [`box.go`](../../../box.go) — registration of the Router as `ReachabilityInvalidator` and `ReachabilityReporter`.
+- [`cmd/internal/build_libbox/main.go`](../../../cmd/internal/build_libbox/main.go) — the tag in `sharedTags` (mobile).
+- [`adapter/outbound.go`](../../../adapter/outbound.go) — the interfaces `IdleSuspendable` (3-arg `SuspendIfIdle`), `ReachabilityInvalidator`, `ReachabilityReporter`.
+- [`protocol/wireguard/endpoint.go`](../../../protocol/wireguard/endpoint.go) — the state (+`listenMode`, `lastTransferSum`) + `SuspendIfIdle`/`resumeOnDial`, DNS lookup before wake, `Close` under `resumeMu`, the `resumeOnDial` insertion into the dial gates (without the tag — cheap).
+- [`transport/wireguard/endpoint.go`](../../../transport/wireguard/endpoint.go) — the `suspended` flag (the pause-wake gate), `TransferTotals()`, `ActiveTCPFlows()`.
+- [`transport/wireguard/device_stack.go`](../../../transport/wireguard/device_stack.go) — `CurrentEstablished()` (the gVisor stack gauge).
+- `protocol/group/selector.go`, `urltest.go`, `urltest_balance_lx.go` — invalidation points (including the first selection), the probe gate by `ReachabilityReporter`.
 
-## Проверено
+## Verified
 
-- **Юнит-тесты**: обход (final/detour/selector-Now/urltest-пул/циклы/дедуп/вложенные/DNS-detour-сиды), кэш (recompute-only-when-dirty, lock-free invalidate), интеграционный шов тика (перебор обоих менеджеров), сторона эндпоинта (idle/threshold/CAS-идемпотентность/guard-инвариант/дайл-против-тика гонка/reachable-порог/listenMode/transfer-гейт), pause-wake гейт транспорта, `OutboundReachable` (feature-off→true, чтение кэша), первый-выбор-инвалидация, живой health-check пула (`balancePoolFirstLive`: replace-in-slot, dead-keeps-slot, полный пул не пробует вне пула). Adversarially: слом walk (`Now()`→`All()`) роняет дедуп/dormant; слом тика (только `Outbounds()`) роняет both-managers.
-- **Live desktop** (реальные ноды): suspend недостижимых, wake by dial/probe, switch селектора (старый уснул, новый проснулся), матрица достижимости на production-конфиге, guard-инвариант, no-flap, kill-switch. Ресурсы A/B (8 нод усыплены): recv-воркеры 16→0, RSS −31%.
-- **Android device** (CPH2411, Android 15): heap A/B на целевой платформе — `bufsArrs` (`PopulatePools.func3`) **223.93→89.89 МБ (−60%, −134 МБ)**, recv-воркеры 18→2. ~8.4 МБ/воркер, совпадает с оценкой `BatchSize=128` из RESEARCH.md. Артефакты — [ANDROID_RESEARCH](ANDROID_RESEARCH/README.md).
-- **Device-verified (2026-07-15, CPH2411, LxBox v2.15.4 + ядро rc.2)**: владелец подтвердил вживую работу прежнего поведения и ревизии (suspend/wake/probe-семантика, `lx_idle_suspend_reachable` на дефолте клиента 5m, passive_check). Промоут rc.2 → стабильный v1.14.0-lx.5.
-- **Уровень 3 (`lx_idle_teardown`, v1.14.0-lx.7)** — юнит-тесты: окно от засыпания (не от дайла), 0=выкл, awake/guard не сносятся, guard чистит teardown-состояние, шов тика (оба решения + порог), дефолт-резолвер порога; transport: РЕАЛЬНЫЙ цикл teardown→rebuild на живом gVisor-стеке (+ повторный цикл), PortAddresses на снесённом (кэш, без nil-паники), перенос L3 return-path через rebuild, откат частичного rebuild, идемпотентный Close, ошибка дайла вместо паники.
-- **Device-verified уровня 3 (2026-07-15, CPH2411, rc.2)**: цикл suspend(43s)→teardown(slept=5m19s)→rebuild(by=dial) на 3 эндпоинтах, включая AWG с junk; горутины Device 0 после сноса и все вернулись (+2 recv-воркера) после пересборки; нода жива сквозь новый netstack (161–252 мс). Тайминги совпали с моделью. Промоут rc.2 → стабильный v1.14.0-lx.7. Детали и **поправка по RAM** (глобальный пул `buf` держит 63% кучи и переживает Close by design — выигрыш teardown = netstack, заметен при многих нодах) — [TEST_PLAN §L3 RESULT](TEST_PLAN_idle_suspend.md).
+- **Unit tests**: the walk (final/detour/selector-Now/urltest pool/cycles/dedup/nested/DNS-detour seeds), the cache (recompute-only-when-dirty, lock-free invalidate), the tick's integration seam (iterating both managers), the endpoint side (idle/threshold/CAS idempotence/guard invariant/dial-versus-tick race/reachable threshold/listenMode/transfer gate), the transport's pause-wake gate, `OutboundReachable` (feature-off→true, cache read), first-selection invalidation, the pool's live health check (`balancePoolFirstLive`: replace-in-slot, dead-keeps-slot, a full pool does not probe outside the pool). Adversarially: breaking the walk (`Now()`→`All()`) fails dedup/dormant; breaking the tick (only `Outbounds()`) fails both-managers.
+- **Live desktop** (real nodes): suspend of unreachable ones, wake by dial/probe, selector switch (the old one fell asleep, the new one woke up), the reachability matrix on the production config, the guard invariant, no-flap, kill-switch. Resource A/B (8 nodes suspended): recv workers 16→0, RSS −31%.
+- **Android device** (CPH2411, Android 15): a heap A/B on the target platform — `bufsArrs` (`PopulatePools.func3`) **223.93→89.89 MB (−60%, −134 MB)**, recv workers 18→2. ~8.4 MB/worker, matches the `BatchSize=128` estimate from RESEARCH.md. Artifacts — [ANDROID_RESEARCH](ANDROID_RESEARCH/README.md).
+- **Device-verified (2026-07-15, CPH2411, LxBox v2.15.4 + core rc.2)**: the owner confirmed live the work of the previous behavior and of the revision (suspend/wake/probe semantics, `lx_idle_suspend_reachable` at the client default 5m, passive_check). Promotion of rc.2 → stable v1.14.0-lx.5.
+- **Level 3 (`lx_idle_teardown`, v1.14.0-lx.7)** — unit tests: the window from falling asleep (not from a dial), 0=off, awake/guard are not torn down, the guard clears the teardown state, the tick seam (both decisions + the threshold), the default threshold resolver; transport: a REAL teardown→rebuild cycle on a live gVisor stack (+ a repeated cycle), PortAddresses on a torn-down one (cache, no nil panic), carry-over of the L3 return path through rebuild, rollback of a partial rebuild, idempotent Close, a dial error instead of a panic.
+- **Level 3 device-verified (2026-07-15, CPH2411, rc.2)**: the cycle suspend(43s)→teardown(slept=5m19s)→rebuild(by=dial) on 3 endpoints, including AWG with junk; the Device goroutines are 0 after teardown and all came back (+2 recv workers) after the rebuild; the node is alive through the new netstack (161–252 ms). The timings matched the model. Promotion of rc.2 → stable v1.14.0-lx.7. Details and the **RAM correction** (the global `buf` pool holds 63% of the heap and survives Close by design — the teardown gain = the netstack, noticeable with many nodes) — [TEST_PLAN §L3 RESULT](TEST_PLAN_idle_suspend.md).
 
-Детали прогонов — [TEST_PLAN](TEST_PLAN_idle_suspend.md).
+The details of the runs — [TEST_PLAN](TEST_PLAN_idle_suspend.md).
 
-## Третий уровень — `lx_idle_teardown` (снос netstack, Tier B)
+## Third level — `lx_idle_teardown` (netstack teardown, Tier B)
 
-`Down()` — заморозка: recv-воркеры и их буферы освобождены, таймеры молчат, но **gvisor `stack.Stack` (~5.9 МБ/устройство) остаётся жить** вместе с объектами Device/Peer. Третий порог добивает и его.
+`Down()` is a freeze: the recv workers and their buffers are freed, the timers are silent, but the **gvisor `stack.Stack` (~5.9 MB/device) stays alive** together with the Device/Peer objects. The third threshold finishes it off too.
 
-### Отсчёт и дефолт
+### The count and the default
 
-`lx_idle_teardown` отсчитывается **от момента засыпания** (перехода в IDLE-ASLEEP), а НЕ от последнего дайла — так порог не зависит от того, каким из двух окон нода уснула, и означает ровно «сколько она уже спит».
+`lx_idle_teardown` is counted **from the moment of falling asleep** (the transition to IDLE-ASLEEP), NOT from the last dial — so the threshold does not depend on which of the two windows the node fell asleep by, and means exactly "how long it has already been asleep".
 
-Три различимых состояния:
+Three distinguishable states:
 
-| Значение | Смысл |
+| Value | Meaning |
 |----------|-------|
-| отсутствует | наследует `lx_idle_suspend_reachable` (а если и тот не задан — сноса нет) |
-| `"0"` | **снос выключен**: ноды остаются просто усыплёнными, пробуждение стоит ~1 RTT вместо пересборки |
-| `"5m"` | снос после 5 минут сна |
+| absent | inherits `lx_idle_suspend_reachable` (and if that is not set either — there is no teardown) |
+| `"0"` | **teardown is off**: nodes stay merely suspended, waking costs ~1 RTT instead of a rebuild |
+| `"5m"` | teardown after 5 minutes of sleep |
 
-Пример на клиентских дефолтах (`30s` / `5m` / teardown по умолчанию `5m`): недостижимая нода засыпает через 30 с простоя, ещё через 5 мин сна — сносится. Достижимая: 5 мин простоя → сон → +5 мин → снос.
+An example on the client defaults (`30s` / `5m` / teardown by default `5m`): an unreachable node falls asleep after 30 s of idleness, after another 5 min of sleep — it is torn down. A reachable one: 5 min idle → sleep → +5 min → teardown.
 
-### Что происходит при сносе
+### What happens on teardown
 
-`Teardown` = `device.Down()` (если ещё не) + `device.Close()` + освобождение объекта: `stack.Close()` + `Abort()` cleanup-эндпоинтов + `stack.Wait()`. Уходит netstack, Device, Peer'ы, bind, очереди шифрования — на спящую-снесённую ноду не остаётся **ничего**, кроме конфига в памяти.
+`Teardown` = `device.Down()` (if not already) + `device.Close()` + releasing the object: `stack.Close()` + `Abort()` of the cleanup endpoints + `stack.Wait()`. The netstack, the Device, the Peers, the bind, the encryption queues all go — **nothing** is left of a sleeping-torn-down node except the config in memory.
 
-**Объект одноразовый.** `stackDevice.Close` использует `closeOnce` и закрывает каналы `done`/`events` ([device_stack.go](../../../transport/wireguard/device_stack.go)) — повторный `Start` на нём невозможен. Поэтому пробуждение = **rebuild**: создать новый `wireguard.Endpoint` из сохранённых `EndpointOptions` и пройти обе стадии `Start` (включая резолв peer-домена). Отсюда требование: `protocol/wireguard.Endpoint` **хранит свои `wireguard.EndpointOptions`** (сегодня они живут только внутри `NewEndpoint`).
+**The object is one-shot.** `stackDevice.Close` uses `closeOnce` and closes the `done`/`events` channels ([device_stack.go](../../../transport/wireguard/device_stack.go)) — a repeated `Start` on it is impossible. So wake-up = **rebuild**: create a new `wireguard.Endpoint` from the saved `EndpointOptions` and go through both `Start` stages (including the resolve of the peer domain). Hence the requirement: `protocol/wireguard.Endpoint` **keeps its `wireguard.EndpointOptions`** (today they live only inside `NewEndpoint`).
 
-### Цена и почему она принята
+### The cost and why it was accepted
 
-| | Down (уровни 1–2) | Teardown (уровень 3) |
+| | Down (levels 1–2) | Teardown (level 3) |
 |---|---|---|
-| Освобождается | recv-воркеры + буферы, таймеры | **всё**, включая netstack (~5.9 МБ/нода) |
-| Пробуждение | `Up()` + handshake ≈ **+1 RTT** | rebuild device+netstack + резолв + handshake ≈ **0.5–1 с** |
-| In-flight соединения | приостановлены (гейты не дают уснуть при живом трафике) | **рвутся** (но гейты те же — при живом трафике сноса не будет) |
+| Freed | recv workers + buffers, timers | **everything**, including the netstack (~5.9 MB/node) |
+| Wake-up | `Up()` + handshake ≈ **+1 RTT** | rebuild device+netstack + resolve + handshake ≈ **0.5–1 s** |
+| In-flight connections | paused (the gates do not let it sleep during live traffic) | **broken** (but the gates are the same — with live traffic there will be no teardown) |
 
-Решение владельца (2026-07-15): 0.5–1 с на первый запрос после ≥5 мин сна пользователь не замечает; порванное соединение приложение поднимет заново; фича mobile-only, десктопа/роутера не касается. Выигрыш — не только RAM, но и **отдаление от потолка `SetMemoryLimit`** (§271): чем меньше живой кучи держат неиспользуемые ноды, тем реже GC-циклы у активных.
+The owner's decision (2026-07-15): the user does not notice 0.5–1 s on the first request after ≥5 min of sleep; a broken connection will be re-established by the app; the feature is mobile-only, it does not touch desktop/router. The gain is not only RAM but also **moving away from the `SetMemoryLimit` ceiling** (§271): the less live heap the unused nodes hold, the rarer the GC cycles of the active ones.
 
-**Масштаб выигрыша (замерено на устройстве, [TEST_PLAN §L3 RESULT](TEST_PLAN_idle_suspend.md)).** Уровень 3 освобождает ровно своё: netstack + объекты Device + горутины (проверено — все Device-горутины уходят в 0). Но **глобальный пул `sing/common/buf`** (`GetOutboundBuffer → buf.Get`, [pools.go:113](../../../submodules/wireguard-go/device/pools.go)) общий на процесс и переживает `Close` by design — на тестовом конфиге он держал 63% кучи (23.4 МБ), поэтому heap до/после сноса 3 нод почти не двинулся (36.7→36.3 МБ). Вывод: **основную RAM даёт уровень 1** (recv-буферы, −134 МБ при 8 нодах), уровень 3 добирает netstack (~5.9 МБ/нода) и заметен при МНОГИХ нодах. Не ждать от него чуда на конфиге из трёх эндпоинтов.
+**The scale of the gain (measured on the device, [TEST_PLAN §L3 RESULT](TEST_PLAN_idle_suspend.md)).** Level 3 frees exactly its own: the netstack + the Device objects + goroutines (verified — all Device goroutines go to 0). But the **global `sing/common/buf` pool** (`GetOutboundBuffer → buf.Get`, [pools.go:113](../../../submodules/wireguard-go/device/pools.go)) is shared by the process and survives `Close` by design — on the test config it held 63% of the heap (23.4 MB), so the heap before/after the teardown of 3 nodes barely moved (36.7→36.3 MB). Conclusion: **the main RAM comes from level 1** (recv buffers, −134 MB with 8 nodes), level 3 picks up the netstack (~5.9 MB/node) and is noticeable with MANY nodes. Do not expect miracles from it on a config of three endpoints.
 
-### Гейты и инварианты (те же, что у suspend, плюс два)
+### Gates and invariants (the same as for suspend, plus two)
 
-Решение о сносе принимается в том же тике и под тем же `resumeMu`, после всех гейтов suspend'а:
+The teardown decision is made in the same tick and under the same `resumeMu`, after all the suspend gates:
 
 ```
-если lx_idle_teardown <= 0: выход
-если !idleAsleep || torndown: выход        // сносим только УЖЕ спящих, один раз
-если SleepSince() < lx_idle_teardown: выход
-если torndown.CAS(false→true):
-    endpoint.Teardown()                    // Close: netstack освобождён
+if lx_idle_teardown <= 0: exit
+if !idleAsleep || torndown: exit           // we tear down only ALREADY sleeping ones, once
+if SleepSince() < lx_idle_teardown: exit
+if torndown.CAS(false→true):
+    endpoint.Teardown()                    // Close: the netstack is freed
     log INFO "lx idle: teardown <tag> slept=<...>"
 ```
 
-Отдельный live-traffic-гейт здесь **не нужен** (и его нет в коде): узел с живыми потоками не проходит TCP/delta-гейты suspend'а и потому не бывает `idleAsleep`; проснуться, не сняв `idleAsleep` под `resumeMu`, невозможно — значит `idleAsleep=true` в момент решения уже гарантирует отсутствие трафика.
+A separate live-traffic gate is **not needed here** (and there is none in the code): a node with live flows does not pass the suspend TCP/delta gates and therefore is never `idleAsleep`; it is impossible to wake up without clearing `idleAsleep` under `resumeMu` — so `idleAsleep=true` at the moment of the decision already guarantees the absence of traffic.
 
-- **`torndown` — отдельный флаг**, не переиспользует `idleAsleep`: снесённая нода остаётся `idleAsleep=true` (она всё ещё «спит по простою»), но требует rebuild вместо `Up()`. Три состояния сна различимы: AWAKE / IDLE-ASLEEP / IDLE-TORNDOWN.
-- **Guard-суспенд неприкосновенен.** `!started` гейт стоит раньше (см. §SuspendIfIdle), поэтому guard-опущенный AWG не сносится — иначе rebuild на дайле воскресил бы AWG-over-WG.
-- **listen-mode не сносится** — как и не усыпляется (нет пути пробуждения).
-- **pause-wake не воскрешает**: транспортный флаг `suspended` остаётся выставленным, а device вообще nil — `onPauseUpdated` не должен на нём падать (nil-guard обязателен).
-- **`Close()` эндпоинта** (teardown box'а) поверх уже снесённой ноды — идемпотентен (device уже nil).
+- **`torndown` is a separate flag**, it does not reuse `idleAsleep`: a torn-down node stays `idleAsleep=true` (it is still "asleep due to idleness"), but needs a rebuild instead of `Up()`. The three sleep states are distinguishable: AWAKE / IDLE-ASLEEP / IDLE-TORNDOWN.
+- **A guard suspend is untouchable.** The `!started` gate comes earlier (see §SuspendIfIdle), so a guard-downed AWG is not torn down — otherwise a rebuild on a dial would resurrect AWG-over-WG.
+- **A listen-mode endpoint is not torn down** — just as it is not suspended (no wake-up path).
+- **pause-wake does not resurrect**: the transport flag `suspended` stays set, and the device is nil altogether — `onPauseUpdated` must not crash on it (a nil guard is mandatory).
+- **An endpoint's `Close()`** (the box's teardown) over an already torn-down node is idempotent (the device is already nil).
 
-### Пробуждение (rebuild-on-dial)
+### Wake-up (rebuild-on-dial)
 
-`resumeOnDial` получает третью ветку ПЕРЕД обычным `Resume()`:
+`resumeOnDial` gets a third branch BEFORE the ordinary `Resume()`:
 
 ```
-под resumeMu:
-    если torndown:
-        endpoint = wireguard.NewEndpoint(сохранённые options)   // новый объект
-        endpoint.Start(false); endpoint.Start(true)             // резолв + поднятие
+under resumeMu:
+    if torndown:
+        endpoint = wireguard.NewEndpoint(saved options)         // a new object
+        endpoint.Start(false); endpoint.Start(true)             // resolve + bring up
         torndown=false; idleAsleep=false; started=true
         log INFO "lx idle: rebuild <tag> by=dial"
-        вернуть true
-    иначе если idleAsleep: ... (существующий Resume-путь)
+        return true
+    else if idleAsleep: ... (the existing Resume path)
 ```
 
-Обе ветки обращаются с ошибкой одинаково: логируют, возвращают `false` и **не трогают флаги**, оставляя эндпоинт в том состоянии сна, из которого он не смог выйти. Разница только в откате — torndown-ветке нужен явный `Teardown()` (см. ниже), Resume-ветке нет: провалившийся `Up()` wireguard-go сам откатывает в `deviceStateDown`.
+Both branches treat an error the same way: they log, return `false` and **do not touch the flags**, leaving the endpoint in the sleep state it could not leave. The only difference is the rollback — the torndown branch needs an explicit `Teardown()` (see below), the Resume branch does not: a failed `Up()` is rolled back to `deviceStateDown` by wireguard-go itself.
 
-Rebuild синхронный и держит `resumeMu` — параллельные дайлы ждут один rebuild, а не запускают N. Ошибка любого шага (rebuild/Start/PostStart, например резолв peer-домена) → лог + **откат `Teardown()`** обратно в чисто-снесённое состояние + `false` («WireGuard is not ready yet»); флаги не сбрасываются, следующий дайл повторяет с нуля. Откат обязателен: у tun-девайса events-канал с буфером 1 (одно `EventUp` уже отправлено) — повторный `Start` поверх полусобранного девайса завис бы на этом канале под `resumeMu`, повесив все дайлы. Транспорт дополнительно: `PortAddresses()` отдаёт кэш (L3-слой может спросить у снесённого — nil-паника недопустима), а `Rebuild()` переносит привязанный L3 return-path в новый wrapper (sing-tun про наш цикл не знает и второй раз не attach'ится).
+The rebuild is synchronous and holds `resumeMu` — parallel dials wait for one rebuild instead of starting N. An error of any step (rebuild/Start/PostStart, for example the resolve of a peer domain) → a log + **a `Teardown()` rollback** back to the cleanly-torn-down state + `false` ("WireGuard is not ready yet"); the flags are not reset, the next dial repeats from scratch. The rollback is mandatory: a tun device has an events channel with a buffer of 1 (one `EventUp` has already been sent) — a repeated `Start` over a half-built device would hang on this channel under `resumeMu`, hanging all dials. The transport additionally: `PortAddresses()` returns the cache (the L3 layer may ask a torn-down one — a nil panic is unacceptable), and `Rebuild()` carries the attached L3 return path over to the new wrapper (sing-tun does not know about our cycle and does not attach a second time).
 
-## Отложено (сознательно)
+## Deferred (deliberately)
 
-- **A/B-замер батареи** (абсолютный срез снят, парного прогона нет) — см. §«Замер батареи» ниже.
+- **An A/B battery measurement** (an absolute reading is taken, there is no paired run) — see §"Battery measurement" below.
 
-## Замер батареи (batterystats)
+## Battery measurement (batterystats)
 
-Процедура, baseline и границы применимости. Раздел заменяет прежний пункт «Отложено: замер батареи» — абсолютный срез на целевом устройстве **снят**, парный A/B (фича off/on) остаётся.
+The procedure, the baseline and the limits of applicability. The section replaces the former item "Deferred: battery measurement" — an absolute reading on the target device is **taken**, the paired A/B (feature off/on) remains.
 
-### Процедура
+### Procedure
 
 ```bash
 D=<serial|ip:port>
-# uid приложения: в batterystats он пишется u0aXXX, где XXX = uid − 10000
-adb -s $D shell "pm list packages -U | grep <package>"    # напр. uid:10574 → u0a574
+# the app's uid: batterystats writes it as u0aXXX, where XXX = uid − 10000
+adb -s $D shell "pm list packages -U | grep <package>"    # e.g. uid:10574 → u0a574
 
-adb -s $D shell dumpsys batterystats --reset              # обнулить перед окном
-# ... наблюдаемое окно (VPN поднят, телефон в обычном использовании) ...
-adb -s $D shell dumpsys batterystats | grep "UID u0aXXX:"  # оценка mAh
-adb -s $D shell dumpsys batterystats | grep -A 22 "^  u0aXXX:"  # радио/wifi/wakelock детально
+adb -s $D shell dumpsys batterystats --reset              # zero before the window
+# ... the observed window (VPN up, the phone in normal use) ...
+adb -s $D shell dumpsys batterystats | grep "UID u0aXXX:"  # the mAh estimate
+adb -s $D shell dumpsys batterystats | grep -A 22 "^  u0aXXX:"  # radio/wifi/wakelock in detail
 ```
 
-⚠️ **Обязательное условие**: телефон **не на зарядке** — на кабеле Android статистику не копит (`dumpsys battery` → `AC/USB powered: false`). Это первое, что надо проверить, иначе цифры пустые или врут.
+⚠️ **A mandatory condition**: the phone is **not charging** — on a cable Android does not accumulate statistics (`dumpsys battery` → `AC/USB powered: false`). This is the first thing to check, otherwise the numbers are empty or lie.
 
-### Как читать (важно)
+### How to read (important)
 
-`UID u0aXXX: <всего>` включает **screen** — подсветку экрана, пока открыт UI приложения. К стоимости ядра это отношения не имеет. Реальная цена фонового VPN — поле **`fgs:`** (foreground-service). Ключевые индикаторы механизма сна: **`wakelock`** (тик и таймеры), `Mobile radio AP wakeups` / `WiFi AP wakeups` (пробуждения радио), `WiFi Sleep time %`.
+`UID u0aXXX: <total>` includes **screen** — the screen backlight while the app's UI is open. It has nothing to do with the cost of the core. The real price of a background VPN is the **`fgs:`** field (foreground service). The key indicators of the sleep mechanism: **`wakelock`** (the tick and the timers), `Mobile radio AP wakeups` / `WiFi AP wakeups` (radio wake-ups), `WiFi Sleep time %`.
 
-### Baseline (2026-07-15, CPH2411, LxBox v2.15.7 + ядро v1.14.0-lx.7, дефолты 30s/5m/teardown 5m, 3 WG/AWG-эндпоинта)
+### Baseline (2026-07-15, CPH2411, LxBox v2.15.7 + core v1.14.0-lx.7, defaults 30s/5m/teardown 5m, 3 WG/AWG endpoints)
 
-Окно ~3ч45м аптайма VPN, обычное использование, не на зарядке:
+A window of ~3h45m of VPN uptime, normal use, not charging:
 
 ```
 UID u0a574: 74.8 mAh  fg: 4.82  bg: 0.00749  fgs: 17.2  cached: 0.00403
-  screen=50.6 (10m экрана)      ← НЕ расход ядра
-  cpu=16.4 (из них fgs=10.5)
-  mobile_radio=4.48 (24m активного радио, 19 AP wakeups)
+  screen=50.6 (10m of screen)      ← NOT the core's consumption
+  cpu=16.4 (of which fgs=10.5)
+  mobile_radio=4.48 (24m of active radio, 19 AP wakeups)
   wifi=3.31 (WiFi Sleep time 3h44m = 99.5%)
-  wakelock=0.000765 (290 мс за 4 часа)
+  wakelock=0.000765 (290 ms over 4 hours)
 ```
 
-Трактовка: фоновый VPN-сервис ≈ **17.2 mAh / 3ч45м ≈ 4.6 mAh/час ≈ 0.13%/час** от батареи 3432 mAh (≈3%/сутки). **`wakelock` 290 мс за 4 часа** — прямое подтверждение, что тик pause-aware и таймеры спящих нод заглушены; `bg ≈ 0.007 mAh` — фоновой работы вне сервиса практически нет.
+Interpretation: the background VPN service ≈ **17.2 mAh / 3h45m ≈ 4.6 mAh/hour ≈ 0.13%/hour** of a 3432 mAh battery (≈3%/day). **`wakelock` 290 ms over 4 hours** — a direct confirmation that the tick is pause-aware and the timers of sleeping nodes are silenced; `bg ≈ 0.007 mAh` — there is practically no background work outside the service.
 
-### Чего этот замер НЕ доказывает
+### What this measurement does NOT prove
 
-Это **абсолютный срез, а не A/B**: он показывает, что расход мал, но не измеряет вклад самой фичи. Для дельты нужен парный прогон в идентичных условиях, по 8+ часов каждый, с `--reset` перед каждым: без `lx.wg.idle.suspend` (kill-switch) против включённой лесенки. Сравнивать `fgs:` и `wakelock`, не полное значение (в него влезает экран).
+This is an **absolute reading, not an A/B**: it shows that the consumption is small, but does not measure the contribution of the feature itself. For a delta, a paired run in identical conditions is needed, 8+ hours each, with `--reset` before each: without `lx.wg.idle.suspend` (the kill-switch) against the enabled ladder. Compare `fgs:` and `wakelock`, not the full value (the screen gets into it).
 
-## ОТВЕРГНУТО: путь A (keys-safe / reduced-bind wake)
+## REJECTED: path A (keys-safe / reduced-bind wake)
 
-**Решение 2026-07-15 (владелец): закрыт, не «отложен».** Идея: `Device.BindUpdate()` пересобирает сокеты на ЖИВОМ устройстве, НЕ трогая ключи (source-verified: [device.go:507](../../../submodules/wireguard-go/device/device.go) — `closeBindLocked` + `bind.Open`, крипто-состояние не участвует, в конце чистится кэш source-адресов). Значит спящую ноду можно держать с урезанным bind и будить БЕЗ handshake — сессия цела, «+1 RTT» исчезает, а достижимые ноды можно было бы усыплять агрессивно (секунды вместо минут).
+**The decision of 2026-07-15 (the owner): closed, not "deferred".** The idea: `Device.BindUpdate()` rebuilds the sockets on a LIVE device WITHOUT touching the keys (source-verified: [device.go:507](../../../submodules/wireguard-go/device/device.go) — `closeBindLocked` + `bind.Open`, the crypto state does not take part, the source address cache is cleaned at the end). So a sleeping node could be kept with a reduced bind and woken WITHOUT a handshake — the session is intact, the "+1 RTT" disappears, and reachable nodes could be put to sleep aggressively (seconds instead of minutes).
 
-**Почему закрыт — три независимых довода, каждый достаточен:**
+**Why it is closed — three independent arguments, each sufficient:**
 
-1. **Rekey-окно убивает выигрыш при наших порогах.** Сессия WireGuard живёт `RekeyAfterTime = 120s`, после `RejectAfterTime = 180s` невалидна ([device/constants.go:17,22](../../../submodules/wireguard-go/device/constants.go)). Клиентский дефолт reachable-порога — **5 минут**, недостижимых — 30 секунд + реальные паузы трафика. То есть к моменту пробуждения сессия почти всегда мертва и handshake происходит В ЛЮБОМ случае: путь A не экономит ничего, но платит ~0.5 МБ на спящую ноду (bind жив) вместо нуля у пути B. **Чистый проигрыш.**
-2. **Смена сети (Wi-Fi ↔ LTE) — норма на mobile, и она бьёт в точку продажи.** Ключи переживают смену интерфейса, но сервер помнит СТАРЫЙ endpoint пира. В лучшем случае roaming спасает: первый дата-пакет с нового адреса расшифровывается, сервер обновляет endpoint — wake без handshake состоялся. В худшем — за время сна протух NAT/CGNAT-маппинг, ответ не приходит, и вместо «+1 RTT» получаем **таймаут + retransmit**, то есть хуже обычного handshake. Для AWG добавляется непроверенный путь: junk/I1-обфускация завязана на handshake-фазу, переезд со старой сессией в проде не валидировался.
-3. **Три ловушки реализации** (две обожгли нас в эксперименте «GRO off + batch 8», см. [HISTORY](HISTORY.md)): `Device.BatchSize()` = `max(bind, tun)` → резать надо СОГЛАСОВАННО bind и TUN, иначе `msgsPool` из 8 буферов получает срез `[:128]` → **паника при старте**; GRO при batch<128 обязан быть off; всё это — синхронные правки трёх слоёв сабмодуля. Продолжение идеи малой пачки, уже как настройки конфига, — [SPEC 158, часть 2](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md).
+1. **The rekey window kills the gain at our thresholds.** A WireGuard session lives `RekeyAfterTime = 120s`, after `RejectAfterTime = 180s` it is invalid ([device/constants.go:17,22](../../../submodules/wireguard-go/device/constants.go)). The client default of the reachable threshold is **5 minutes**, of unreachable ones — 30 seconds + real traffic pauses. That is, by the time of wake-up the session is almost always dead and the handshake happens IN ANY CASE: path A saves nothing, but pays ~0.5 MB per sleeping node (the bind is alive) instead of zero for path B. **A pure loss.**
+2. **A network change (Wi-Fi ↔ LTE) is the norm on mobile, and it hits the selling point.** The keys survive an interface change, but the server remembers the OLD endpoint of the peer. At best, roaming saves it: the first data packet from the new address is decrypted, the server updates the endpoint — a wake without a handshake took place. At worst — the NAT/CGNAT mapping went stale during the sleep, no reply comes, and instead of "+1 RTT" we get **a timeout + retransmit**, i.e. worse than an ordinary handshake. For AWG there is also an unverified path: the junk/I1 obfuscation is tied to the handshake phase, moving with an old session has not been validated in production.
+3. **Three implementation traps** (two burned us in the "GRO off + batch 8" experiment, see [HISTORY](HISTORY.md)): `Device.BatchSize()` = `max(bind, tun)` → the cut must be made CONSISTENTLY in the bind and the TUN, otherwise the `msgsPool` of 8 buffers gets a `[:128]` slice → **a panic at start**; GRO at batch<128 must be off; all of this is synchronous edits of three layers of the submodule. The continuation of the small-batch idea, now as a config setting — [SPEC 158, part 2](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md).
 
-**Что должно измениться, чтобы вернуть вопрос:** пороги сна станут заметно короче `RekeyAfterTime` (агрессивная дремота ~30s), и появится жалоба на латентность первого пакета. Тогда путь A — уже не оптимизация RAM, а UX-фича, и потребует ОБЯЗАТЕЛЬНО: (а) проверку возраста сессии (моложе 120s → keys-safe wake, иначе сразу handshake), (б) fallback по таймауту на протухший NAT-маппинг. Это +2 состояния к машине сна — цена, оправданная только измеренной жалобой. См. [wg-bindupdate-keys-safe].
+**What has to change to bring the question back:** the sleep thresholds become noticeably shorter than `RekeyAfterTime` (aggressive dozing ~30s), and a complaint about first-packet latency appears. Then path A is no longer a RAM optimization but a UX feature, and will REQUIRE: (a) a session age check (younger than 120s → keys-safe wake, otherwise a handshake at once), (b) a timeout fallback for a stale NAT mapping. That is +2 states in the sleep machine — a cost justified only by a measured complaint. See [wg-bindupdate-keys-safe].
 
-## Известные согласованные издержки (документировано, не баги)
+## Known agreed costs (documented, not bugs)
 
-- **Legacy least_test probe-флап.** Активная least_test-группа пробует ВСЕХ членов каждый `interval` (апстрим-семантика, не трогаем); каждый probe будит усыплённого недостижимого члена (handshake), тик усыпляет обратно через ~порог. При N членах = N handshake'ов за interval, пока группа активна. Экономия recv-буферов между пробами остаётся; радио-цена растёт с N и частотой. Смягчения конфигом: **`passive_check: true`** (SPEC 019 — пока выбранный узел пассивно жив, циклы проб пропускаются целиком: probe-флап при здоровом трафике исчезает), `interval` 15m вместо дефолтных 3m для WG-групп на mobile (см. ТЗ LxBox), либо пул-режим (`round_robin`, пробует только пул).
-- **`pool_tolerance > 0` пробует всех.** Отбор «лучших по delay» обязан мерить всех кандидатов каждый interval → будит всех спящих вне пула. Это цена самого режима; на mobile предпочитать `pool_tolerance: 0` (first-live) или длинный `interval`.
-- **MASQUE + пробы.** MASQUE-outbound самоуправляет своим idle (stateless idle 5m, SPEC 021) и не участвует в тике SPEC 020; urltest-проба каждые `interval < 5m` не даёт его туннелю уснуть. На mobile ставить `interval` группы > masque idle_timeout.
+- **The legacy least_test probe flap.** An active least_test group probes ALL members every `interval` (upstream semantics, we do not touch it); each probe wakes a sleeping unreachable member (a handshake), the tick puts it back to sleep after ~the threshold. With N members = N handshakes per interval while the group is active. The saving of recv buffers between probes remains; the radio cost grows with N and the frequency. Config mitigations: **`passive_check: true`** (SPEC 019 — while the selected node is passively alive, probe cycles are skipped entirely: the probe flap under healthy traffic disappears), `interval` 15m instead of the default 3m for WG groups on mobile (see the LxBox brief), or the pool mode (`round_robin`, probes only the pool).
+- **`pool_tolerance > 0` probes everyone.** Picking the "best by delay" must measure all candidates every interval → it wakes all sleeping ones outside the pool. This is the price of the mode itself; on mobile prefer `pool_tolerance: 0` (first-live) or a long `interval`.
+- **MASQUE + probes.** The MASQUE outbound manages its own idle itself (stateless idle 5m, SPEC 021) and does not take part in the SPEC 020 tick; a urltest probe every `interval < 5m` does not let its tunnel fall asleep. On mobile set the group's `interval` > masque idle_timeout.

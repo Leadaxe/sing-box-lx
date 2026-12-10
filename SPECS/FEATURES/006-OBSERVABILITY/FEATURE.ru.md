@@ -203,11 +203,11 @@ DNS-запросы — и управлять им. Штатный канал д�
 
 | Задача | Роль | Статус |
 |--------|------|--------|
-| [014 — CLASH_API_TO_COMMANDCLIENT_MIGRATION](../../TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.md) | Смена канала управления; разделение наборов сборки | C |
-| [015 — COMMAND_PROTOCOL_RPC_EXTENSIONS](../../TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) | Вызовы: замер узла, правила, группы, узлы | C |
-| [016 — CONNECTIONS_MAP_MUTEX](../../TASKS/016-CONNECTIONS_MAP_MUTEX/SPEC.md) | Устойчивость учёта соединений при параллельном доступе | C |
-| [017 — CONNECTION_DETOUR_CHAIN](../../TASKS/017-CONNECTION_DETOUR_CHAIN/SPEC.md) | Хвост проксирования отдельным полем | C |
-| [018 — DNS_QUERY_STREAM](../../TASKS/018-DNS_QUERY_STREAM/SPEC.md) | Поток DNS-запросов с атрибуцией | C |
+| [014 — CLASH_API_TO_COMMANDCLIENT_MIGRATION](../../TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.ru.md) | Смена канала управления; разделение наборов сборки | C |
+| [015 — COMMAND_PROTOCOL_RPC_EXTENSIONS](../../TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.ru.md) | Вызовы: замер узла, правила, группы, узлы | C |
+| [016 — CONNECTIONS_MAP_MUTEX](../../TASKS/016-CONNECTIONS_MAP_MUTEX/SPEC.ru.md) | Устойчивость учёта соединений при параллельном доступе | C |
+| [017 — CONNECTION_DETOUR_CHAIN](../../TASKS/017-CONNECTION_DETOUR_CHAIN/SPEC.ru.md) | Хвост проксирования отдельным полем | C |
+| [018 — DNS_QUERY_STREAM](../../TASKS/018-DNS_QUERY_STREAM/SPEC.ru.md) | Поток DNS-запросов с атрибуцией | C |
 | [035 — DNS_GROUP_OBSERVABILITY](../../TASKS/035-DNS_GROUP_OBSERVABILITY/SPEC.md) | Трасса проб группы в потоке + `GetDNSGroups` (двойная роль с [DNS_GROUP](../013-DNS_GROUP/FEATURE.ru.md)) | C |
 | [037 — RUNNING_CONFIG_RPC](../../TASKS/037-RUNNING_CONFIG_RPC/SPEC.md) | Снапшот работающего конфига как источник правды при рассинхроне профиль↔ядро | C |
 | [038 — GOMOBILE_STRING_RETURN_FRAME_KILL](../../TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md) | Форма возврата снапшота: голая строка через мост убивала ядро на Android | C |

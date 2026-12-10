@@ -1,201 +1,203 @@
-# 012 — TCP download застревает в ядре: зомби-соединения ↑517 ↓0 (WhatsApp/Telegram «висят»)
+# 012 — TCP download gets stuck in the core: zombie connections ↑517 ↓0 (WhatsApp/Telegram "hang")
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) · [RESEARCH](../../FEATURES/011-RESEARCH/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
-|------|----------|
-| Тип | B (bug) — расследование |
-| Статус | **C (closed) — НЕ удалось воспроизвести на lx.14.** Симптом наблюдался на РАЗНЫХ нодах, включая WG → это зонтик над «↓0»-сталлом, не один баг. WG-долю закрыл фикс **§010 GRO** (вошёл в lx.14, доказан). Для не-WG нод (VLESS/reality) §010 не применим, отдельного код-фикса нет — там симптом сейчас не воспроизводится без подтверждённого объяснения. См. раздел «Закрытие 22.06» ниже. |
-| Зона | ядро `sing-box-lx` — `route/conn.go` (`connectionCopy`, общий relay); фикс WG-доли — submodule `wireguard-go` (GRO, §010, UDP/WG-only) |
-| Связь | WG-доля симптома = [010-WG_ENDPOINT_GRO_SPLIT_BRAIN](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) (closed, фикс в lx.14). §010 это UDP/WG-only → НЕ объясняет не-WG (VLESS) случаи; «виснет и на VLESS» строго не подтверждено (см. «Закрытие») |
-| Артефакты | [PROBE.md](PROBE.md) — зонд (env-гейт `LX_CONN_TRACE`, не прогнан в боевом режиме); [instrumentation.patch](instrumentation.patch) — диф зонда; [RUN-PLAN.md](RUN-PLAN.md) — процедура прогона (на случай повторного появления) |
+**Features:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) · [RESEARCH](../../FEATURES/011-RESEARCH/FEATURE.md)
 
----
-
-## Симптом
-
-Жалоба: WhatsApp/Telegram «висят» — чаты/медиа не грузятся. В клиенте (LxBox
-Conns) у приложения одно TCP-соединение, оно **зомби**: `↑517/629 ↓0` — ClientHello
-ушёл, download=0, висит десятки–сотни секунд. Ручной разрыв → приложение
-переоткрывает → новое соединение часто **снова зомби**.
-
-**Строгая корреляция (подтверждена пользователем + непрерывным 1-Hz поллингом
-`/connections`): зомби-↓0 ↔ зависание приложения.** Когда приложение висит — у него
-ровно одно соединение, и оно ↓0; рабочих рядом нет. Приложение заперто на этом
-сокете (TCP для него «установлен», keepalive ходят), ждёт прикладной ответ.
-
-Воспроизведено на CPH2411 (Android 15) 21–22.06.2026, WhatsApp и Telegram.
+| Field | Value |
+|-------|-------|
+| Type | B (bug) — investigation |
+| Status | **C (closed) — could NOT be reproduced on lx.14.** The symptom was seen on DIFFERENT nodes, including WG → it is an umbrella over the "↓0" stall, not one bug. The WG share was closed by the **§010 GRO** fix (shipped in lx.14, proven). For non-WG nodes (VLESS/reality) §010 is not applicable, there is no separate code fix — there the symptom currently does not reproduce, without a confirmed explanation. See the section "Closing 22.06" below. |
+| Area | the `sing-box-lx` core — `route/conn.go` (`connectionCopy`, the common relay); the fix of the WG share — the submodule `wireguard-go` (GRO, §010, UDP/WG-only) |
+| Related | The WG share of the symptom = [010-WG_ENDPOINT_GRO_SPLIT_BRAIN](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) (closed, fix in lx.14). §010 is UDP/WG-only → does NOT explain the non-WG (VLESS) cases; "it hangs on VLESS too" is not strictly confirmed (see "Closing") |
+| Artifacts | [PROBE.md](PROBE.md) — the probe (env gate `LX_CONN_TRACE`, not run in production mode); [instrumentation.patch](instrumentation.patch) — the probe diff; [RUN-PLAN.md](RUN-PLAN.md) — the run procedure (in case it shows up again) |
 
 ---
 
-## Доказательство — синхронный двойной tcpdump (tun0 + wlan0, единые часы телефона), от SYN
+## Symptom
 
-Зомби `63.181.55.136:443` (WhatsApp edge), sport 51514, выход = VLESS-нода
-Нидерланды (`154.83.159.64:8443`):
+Complaint: WhatsApp/Telegram "hang" — chats/media do not load. In the client (LxBox
+Conns) the application has one TCP connection, and it is a **zombie**: `↑517/629 ↓0` — the ClientHello
+went out, download=0, it hangs for tens to hundreds of seconds. A manual break → the application
+reopens → the new connection is often **a zombie again**.
 
-| Время (телефон) | iface | Событие |
+**Strict correlation (confirmed by the user + continuous 1-Hz polling
+of `/connections`): zombie ↓0 ↔ application hang.** When the application hangs, it has
+exactly one connection, and it is ↓0; there are no working ones next to it. The application is locked
+on this socket (for it TCP is "established", keepalives go through), waiting for an application-level reply.
+
+Reproduced on the CPH2411 (Android 15) 21–22.06.2026, WhatsApp and Telegram.
+
+---
+
+## Evidence — a synchronized double tcpdump (tun0 + wlan0, a single phone clock), from the SYN
+
+The zombie `63.181.55.136:443` (WhatsApp edge), sport 51514, exit = the VLESS node
+Netherlands (`154.83.159.64:8443`):
+
+| Time (phone) | iface | Event |
 |---|---|---|
-| 318.124 | tun0 | app→ядро **SYN** |
-| 318.129 | tun0 | ядро→app **SYN-ACK** (4 мс — установка inbound OK) |
-| 318.155 | tun0 | app→ядро **ClientHello 517B**, ядро `ack 518` (принял) |
-| **318.165** | **wlan0** | ядро открывает **upstream** к серверу выхода: SYN (**+10 мс** после ClientHello) |
-| 318.204 | wlan0 | ядро→сервер **666B** (зашифрованный ClientHello) |
-| **318.243** | **wlan0** | **сервер выхода ОТВЕЧАЕТ 777B** (download физически пришёл в ядро, +40 мс) |
-| 318.246 | wlan0 | ядро→сервер ещё 1104B |
-| ∞ | tun0 | **приложению — НИЧЕГО, ↓0** |
+| 318.124 | tun0 | app→core **SYN** |
+| 318.129 | tun0 | core→app **SYN-ACK** (4 ms — inbound setup OK) |
+| 318.155 | tun0 | app→core **ClientHello 517B**, the core `ack 518` (accepted) |
+| **318.165** | **wlan0** | the core opens the **upstream** to the exit server: SYN (**+10 ms** after the ClientHello) |
+| 318.204 | wlan0 | core→server **666B** (the encrypted ClientHello) |
+| **318.243** | **wlan0** | **the exit server REPLIES 777B** (download physically arrived in the core, +40 ms) |
+| 318.246 | wlan0 | core→server another 1104B |
+| ∞ | tun0 | **to the application — NOTHING, ↓0** |
 
-**Вывод:** каждое звено работает, кроме последнего. ClientHello доставлен наружу за
-10 мс, сервер выхода ответил 777B за 40 мс — но эти данные **не дошли от
-upstream-recv до tun-сокета приложения**. Download застрял **внутри ядра**, на
-направлении `remoteConn → conn`.
+**Conclusion:** every link works except the last one. The ClientHello was delivered outward in
+10 ms, the exit server replied 777B in 40 ms — but this data **did not get from
+upstream-recv to the application's tun socket**. Download got stuck **inside the core**, on the
+direction `remoteConn → conn`.
 
-**Застревание временное:** часть зомби «отвисает» сама (данные доезжают с большим
-лагом, наблюдали ↓0→↓2820), часть приложение бросает и переоткрывает.
+**The stuck is temporary:** some zombies "unstick" by themselves (the data arrives with a large
+lag, we observed ↓0→↓2820), some the application abandons and reopens.
 
 ---
 
-## Подозреваемое место
+## Suspected place
 
 `route/conn.go`:
-- `NewConnection` (стр. ~94): после успешного dial (`TCPConnectTimeout=5s`
-  покрывает ТОЛЬКО установку) запускаются 2 copy-горутины (стр. 140-141).
-- `connectionCopy` (стр. 262): `bufio.CopyWithIncreateBuffer(destination, source, …)`
-  (sing v0.8.10) — голый Read→Write **без read-deadline**.
-- В `route/*.go` **нет TCP idle/response-timeout** (есть только `UDPTimeout=5min`).
-  → соединение без прогресса download ядро не закрывает и не переподнимает.
+- `NewConnection` (line ~94): after a successful dial (`TCPConnectTimeout=5s`
+  covers ONLY the establishment) 2 copy goroutines are started (lines 140-141).
+- `connectionCopy` (line 262): `bufio.CopyWithIncreateBuffer(destination, source, …)`
+  (sing v0.8.10) — a bare Read→Write **without a read deadline**.
+- In `route/*.go` there is **no TCP idle/response timeout** (only `UDPTimeout=5min`).
+  → the core neither closes nor re-raises a connection without download progress.
 
-Download-горутина (`source=remoteConn`, `destination=conn` — gVisor tun-сокет):
-данные из upstream получены (видно на wlan0), но в tun-сокет приложения не
-записаны/не флашатся вовремя. Гипотезы для проверки: (а) буферизация/нефлаш
-download в tun-стек; (б) голодание download-горутины (общий мьютекс gVisor-стека,
-пока активна upload-сторона); (в) batch/coalesce-правка форка на RX.
-
----
-
-## Что НЕ причина (отметено измерениями на железе, не догадками)
-
-- **НЕ MSS/MTU** — MSS зажат gVisor до 1240, ClientHello доходит целым (сервер ACKает).
-- **НЕ протокол выхода** — виснет на VLESS(reality+xtls-vision) И на WARP(AWG 1.5)
-  одинаково (пользователь: «на любом протоколе»).
-- **НЕ сервер/эдж** — сервер выхода отвечает 777B; эджи меняются (54.179/63.181/54.116) — симптом тот же.
-- **НЕ конкретная нода** — Италия/Нидерланды/Германия; соседние conns через ту же ноду качают.
-- **НЕ серверный RST** — наблюдавшийся RST-шторм был артефактом `DELETE /connections` (close all), ложный след.
-- **НЕ переключение ноды** — пользователь подтвердил «не на переключение» (хотя `PUT /proxies/<selector>` — удобный быстрый триггер для репро).
-- **НЕ §010 GRO split-brain** — тот closed/верифицирован, чисто WG-AEAD на download; здесь виснет и на VLESS (нет WG/GRO/AEAD).
+The download goroutine (`source=remoteConn`, `destination=conn` — the gVisor tun socket):
+the data from upstream was received (visible on wlan0), but was not written/not flushed
+into the application's tun socket in time. Hypotheses to check: (a) buffering/no flush of
+download into the tun stack; (b) starvation of the download goroutine (a shared gVisor stack mutex
+while the upload side is active); (c) a batch/coalesce change of the fork on RX.
 
 ---
 
-## Оговорки о строгости (НЕ выдавать за абсолют)
+## What is NOT the cause (ruled out by measurements on hardware, not by guesses)
 
-1. wlan0 зашифрован → 777B связаны с зомби **по времени** (upstream-SYN +10 мс после
-   ClientHello), не по содержимому. Корреляция сильная, но косвенная.
-2. core-log изнутри НЕ подтвердил: ядро на текущем уровне per-conn события не пишет
-   (1 строка за прогон; на CPH2411 stderr→/dev/null, вывод только через `/logs?source=core`).
-3. «Застревание именно в `connectionCopy`» = вывод из pcap + чтения кода, НЕ из лога ядра.
-4. **Зонд `lx-trace` логирует двумя формами.** `final` — в хвосте `connectionCopy`
-   (после возврата `CopyWithIncreateBuffer`); для висящего зомби copy не возвращается
-   → `final` выйдет только при отвисании/разрыве. Чтобы видеть stuck В МОМЕНТ зависания,
-   зонд печатает периодический `tick#k` (раз в период `LX_CONN_TRACE`, дефолт 5s) с
-   текущими `read`/`write`, пока copy жив. На развилку `read=0` vs `read>0,write=0` обе
-   формы отвечают одинаково. Детали — [PROBE.md](PROBE.md), оговорки №3 и раздел «Гейт».
+- **NOT MSS/MTU** — MSS is clamped by gVisor to 1240, the ClientHello arrives whole (the server ACKs).
+- **NOT the exit protocol** — it hangs on VLESS(reality+xtls-vision) AND on WARP(AWG 1.5)
+  equally (the user: "on any protocol").
+- **NOT the server/edge** — the exit server replies 777B; the edges change (54.179/63.181/54.116) — the symptom is the same.
+- **NOT a specific node** — Italy/Netherlands/Germany; neighboring conns through the same node download fine.
+- **NOT a server RST** — the observed RST storm was an artifact of `DELETE /connections` (close all), a false lead.
+- **NOT a node switch** — the user confirmed "not on switching" (although `PUT /proxies/<selector>` is a convenient quick trigger for a repro).
+- **NOT the §010 GRO split-brain** — that one is closed/verified, purely WG-AEAD on download; here it hangs on VLESS too (no WG/GRO/AEAD).
 
 ---
 
-## Уточнения 22.06.2026 (при подготовке зонда — отменяют прежние гипотезы)
+## Caveats on rigor (do NOT present as absolute)
 
-Три факта, установленные при подготовке инструментовки. Каждый снимает ложный след,
-которого в первой редакции SPEC не было:
-
-1. **`route/conn.go:262` из первого анализа указывал не туда.** Стр. 262 в одной из
-   рабочих ревизий — это `canceler.NewPacketConn` (UDP-таймаут), НЕ download-копирование.
-   Реальная download-горутина запускается строкой `go m.connectionCopy(ctx, remoteConn,
-   conn, true, …)`, а сам цикл — `CopyWithIncreateBuffer` внутри `connectionCopy`.
-   Зонд ставится именно туда. Номера строк в SPEC ориентировочны — дерево сдвигалось
-   (см. п. 3); опора — на имена функций, не на номера.
-
-2. **`run_core.log` оказался НЕ логом ядра.** 47-байтовый `run_core.log` от прогона
-   содержал `/bin/bash: line 37: timeout: command not found` — лаунчер пытался
-   запустить ядро через `timeout`, которого нет на macOS, и ядро через эту обёртку не
-   стартовало. То есть «1 строка за прогон» (оговорка о строгости №2) — частично
-   артефакт сломанного лаунчера, а не только скудность per-conn логов. **Лога ядра
-   именно того прогона у нас нет вообще** — вывод про застревание держится на pcap +
-   чтении кода, как и оговорено.
-
-3. **На устройстве работало РЕЛИЗНОЕ ядро без lx-изменений.** В ходе сессии в рабочем
-   дереве жил несвязанный прототип `LX_TCP_RESPONSE_TIMEOUT` (`conn_response_timeout_lx.go`
-   + диф `conn.go`), который оборачивал `remoteConn` на download-пути. Это породило
-   гипотезу «наш first-byte timeout рвёт relay». **Гипотеза снята:** на телефоне крутилось
-   последнее релизное ядро, прототипа в нём не было; к моменту написания зонда прототип
-   из дерева убран, дерево чистое релизное. Зонд `LX_CONN_TRACE` ставится поверх чистого
-   релиза — без постороннего прототипа в цепочке.
+1. wlan0 is encrypted → the 777B are tied to the zombie **by time** (the upstream SYN is +10 ms after the
+   ClientHello), not by content. The correlation is strong, but indirect.
+2. The core log did NOT confirm it from inside: at the current level the core does not write per-conn events
+   (1 line per run; on the CPH2411 stderr→/dev/null, output only through `/logs?source=core`).
+3. "The stuck is exactly in `connectionCopy`" = a conclusion from the pcap + reading the code, NOT from the core log.
+4. **The `lx-trace` probe logs in two forms.** `final` — at the tail of `connectionCopy`
+   (after `CopyWithIncreateBuffer` returns); for a hanging zombie copy does not return
+   → `final` comes out only on unsticking/a break. To see the stuck AT THE MOMENT of the hang,
+   the probe prints a periodic `tick#k` (once per `LX_CONN_TRACE` period, default 5s) with
+   the current `read`/`write` while copy is alive. On the fork `read=0` vs `read>0,write=0` both
+   forms answer the same. Details — [PROBE.md](PROBE.md), caveat no. 3 and the section "Gate and overhead".
 
 ---
 
-## Закрытие 22.06.2026 — не воспроизводится на lx.14
+## Clarifications 22.06.2026 (made while preparing the probe — they cancel the earlier hypotheses)
 
-**Факты (не догадки):**
+Three facts established while preparing the instrumentation. Each removes a false lead
+that was not in the first edition of the SPEC:
 
-| Дата | Ядро | Фикс §010 (GRO) |
+1. **`route/conn.go:262` from the first analysis pointed to the wrong place.** Line 262 in one of
+   the working revisions is `canceler.NewPacketConn` (the UDP timeout), NOT the download copying.
+   The real download goroutine is started by the line `go m.connectionCopy(ctx, remoteConn,
+   conn, true, …)`, and the loop itself is `CopyWithIncreateBuffer` inside `connectionCopy`.
+   The probe is placed exactly there. The line numbers in the SPEC are approximate — the tree shifted
+   (see item 3); rely on function names, not on numbers.
+
+2. **`run_core.log` turned out NOT to be the core log.** The 47-byte `run_core.log` from the run
+   contained `/bin/bash: line 37: timeout: command not found` — the launcher tried to
+   start the core through `timeout`, which does not exist on macOS, and the core did not
+   start through this wrapper. That is, "1 line per run" (caveat on rigor no. 2) is partly
+   an artifact of a broken launcher, and not only of the scarcity of per-conn logs. **We have no core log
+   of exactly that run at all** — the conclusion about the stuck rests on the pcap + reading
+   the code, as stipulated.
+
+3. **The device was running the RELEASE core without lx changes.** During the session an unrelated
+   prototype `LX_TCP_RESPONSE_TIMEOUT` lived in the working tree (`conn_response_timeout_lx.go`
+   + a `conn.go` diff), which wrapped `remoteConn` on the download path. This gave rise to the hypothesis
+   "our first-byte timeout breaks the relay". **The hypothesis is withdrawn:** the phone was running
+   the latest release core, the prototype was not in it; by the time the probe was written the prototype
+   had been removed from the tree, the tree is a clean release. The `LX_CONN_TRACE` probe is placed on top of the clean
+   release — without a foreign prototype in the chain.
+
+---
+
+## Closing 22.06.2026 — does not reproduce on lx.14
+
+**Facts (not guesses):**
+
+| Date | Core | The §010 fix (GRO) |
 |---|---|---|
-| 16–17.06 | lx.10/lx.11 (app v2.3.3-dev.9) | нет |
-| 18–19.06 | lx.12 / lx.13 | нет |
-| 21.06 вечер | **lx.14** (`4d4027e4`, submodule wireguard-go `27290b6d`→`6513629`) | **да** |
-| 22.06 | lx.14 (+ зонд на отдельной ветке) | да |
+| 16–17.06 | lx.10/lx.11 (app v2.3.3-dev.9) | no |
+| 18–19.06 | lx.12 / lx.13 | no |
+| 21.06 evening | **lx.14** (`4d4027e4`, submodule wireguard-go `27290b6d`→`6513629`) | **yes** |
+| 22.06 | lx.14 (+ the probe on a separate branch) | yes |
 
-- Текущее ядро на устройстве = `sing-box 1.13.13-lx.14` (подтверждено через clash_api `/version`).
-- Baseline §012 ловился 21–22.06; app стоит с 17.06 → baseline **вероятно был на до-lx.14 ядре**
-  (фикс §010 вышел только вечером 21-го).
-- На **той же ноде** (VLESS Нидерланды `154.83.159.64:8443`) **и той же сети** на lx.14 баг
-  download-сталла **не воспроизводится** — подтверждено пользователем, в т.ч. под `LX_CONN_TRACE=0`
-  (зонд выкл, код = чистый релиз lx.14; env задан через Android `wrap.<pkg>`-prop, проверено
-  в `/proc/<pid>/environ`).
+- The current core on the device = `sing-box 1.13.13-lx.14` (confirmed through clash_api `/version`).
+- The §012 baseline was caught 21–22.06; the app has stood since 17.06 → the baseline was **probably on a pre-lx.14 core**
+  (the §010 fix came out only on the evening of the 21st).
+- On the **same node** (VLESS Netherlands `154.83.159.64:8443`) **and the same network** on lx.14 the download-stall
+  bug **does not reproduce** — confirmed by the user, including under `LX_CONN_TRACE=0`
+  (probe off, code = the clean release lx.14; the env was set through the Android `wrap.<pkg>` prop, checked
+  in `/proc/<pid>/environ`).
 
-**Симптом был на разных нодах, включая WG (подтверждено пользователем).**
-Значит «↑/↓0 download-сталл» — это ЗОНТИК над симптомом, под который попало как минимум два
-разных корня на разных транспортах, а НЕ один баг. Это меняет разбор причин:
+**The symptom was on different nodes, including WG (confirmed by the user).**
+So the "↑/↓0 download stall" is an UMBRELLA over a symptom, under which at least two
+different roots on different transports fell, and NOT one bug. This changes the cause analysis:
 
-**Что менялось lx.12 → lx.14 в download-пути, по транспортам:**
-1. **WG-ноды (WARP/AWG, UDP):** **§010 GRO split-brain (`4d4027e4`)** — прямой фикс, доказан на
-   железе (§010 closed). Бамп submodule `wireguard-go`. Закрывает WG-долю симптома.
-2. **VLESS+xhttp+reality (TCP):** **§011 stream-one downlink (`f2654e6a`)** — менял
-   `v2rayxhttp/{client,conn}.go` + `reality_detect.go`. Кандидат, ЕСЛИ нода идёт через xhttp.
-3. **VLESS+reality напрямую (xtls-vision, TCP):** **НИ ОДНО изменение lx.12→lx.14 не влияет** —
-   §010 это UDP/WG-only (submodule `wireguard-go`, импортируется только `transport/wireguard/`);
-   §011 это xhttp-only; `route/conn.go` (общий relay) и `sing` (copy) в окне НЕ менялись. Для этой
-   доли симптома **код-объяснения нет** — либо это был тот же визуальный «↓0», который по
-   зашифрованному pcap не отличили от WG-случая, либо внешний фактор.
+**What changed lx.12 → lx.14 in the download path, by transport:**
+1. **WG nodes (WARP/AWG, UDP):** **§010 GRO split-brain (`4d4027e4`)** — the direct fix, proven on
+   hardware (§010 closed). The bump of the submodule `wireguard-go`. It closes the WG share of the symptom.
+2. **VLESS+xhttp+reality (TCP):** **§011 stream-one downlink (`f2654e6a`)** — changed
+   `v2rayxhttp/{client,conn}.go` + `reality_detect.go`. A candidate IF the node goes through xhttp.
+3. **VLESS+reality directly (xtls-vision, TCP):** **NONE of the lx.12→lx.14 changes affects it** —
+   §010 is UDP/WG-only (the submodule `wireguard-go`, imported only by `transport/wireguard/`);
+   §011 is xhttp-only; `route/conn.go` (the common relay) and `sing` (copy) were NOT changed in the window. For this
+   share of the symptom there is **no code explanation** — either it was the same visual "↓0" that the
+   encrypted pcap did not tell apart from the WG case, or an external factor.
 
-§009 AWG masquerade (QUIC/SIP/STUN Initial) — handshake-маскировка, к relay download нерелевантно.
+§009 AWG masquerade (QUIC/SIP/STUN Initial) is handshake masquerading, irrelevant to the relay download.
 
-**Оговорки (почему «вероятно», а не «точно»):**
-- §010 чинит ТОЛЬКО WG-долю. Для не-WG нод (VLESS/reality) §010 физически не применим (UDP/WG-only,
-  проверено по импортам submodule). «Виснет и на VLESS» опиралось на корреляцию по времени
-  (wlan0 зашифрован, core-log молчал о направлении) — **не строго подтверждено**; возможно, на
-  VLESS был отдельный корень или визуальный артефакт того же «↓0».
-- Контр-доказательство (прогнать baseline на до-lx.14 ядре на той же ноде → вернётся ли баг)
-  **не выполнялось**. Поэтому статус — «не удалось воспроизвести», а не «корень доказан».
-- Баг был перемежающимся (часть зомби отвисала сама ↓0→↓2820) — отрицательный результат на одной
-  сессии не гарантирует, что причина устранена навсегда, особенно для не-WG нод.
+**Caveats (why "probably", not "exactly"):**
+- §010 fixes ONLY the WG share. For non-WG nodes (VLESS/reality) §010 is physically not applicable (UDP/WG-only,
+  checked by the submodule's imports). "It hangs on VLESS too" relied on a correlation by time
+  (wlan0 is encrypted, the core log was silent about the direction) — **not strictly confirmed**; possibly
+  on VLESS there was a separate root or a visual artifact of the same "↓0".
+- The counter-proof (run the baseline on a pre-lx.14 core on the same node → will the bug return)
+  **was not performed**. Therefore the status is "could not reproduce", not "root proven".
+- The bug was intermittent (some zombies unstuck by themselves ↓0→↓2820) — a negative result in one
+  session does not guarantee that the cause is eliminated forever, especially for non-WG nodes.
 
-**Если баг вернётся** — зонд готов: ветка `lx-conn-trace-probe` (коммит `b6d8c40a`,
-**оставлена на `origin` намеренно как история — не удалять**), активация через `wrap.<pkg>`
-`LX_CONN_TRACE=…` (RUN-PLAN.md). ВАЖНО до боевого прогона: текущая обёртка зонда глушит
-`ReadWaiter`/`copyDirect` на reality-download (не реализует `ReaderReplaceable`/`SyscallConn`) →
-может **замаскировать** баг этого класса. Переделать на transparent перед использованием.
+**If the bug returns** — the probe is ready: the branch `lx-conn-trace-probe` (commit `b6d8c40a`,
+**left on `origin` deliberately as history — do not delete**), activation through `wrap.<pkg>`
+`LX_CONN_TRACE=…` (RUN-PLAN.md). IMPORTANT before a production run: the current probe wrapper mutes
+`ReadWaiter`/`copyDirect` on the reality download (it does not implement `ReaderReplaceable`/`SyscallConn`) →
+it may **mask** a bug of this class. Redo it as transparent before using it.
 
 ---
 
-## Критерии приёмки (не достигнуты — закрыто как не-репро, фикс не в этом расследовании)
+## Acceptance criteria (not reached — closed as no-repro, the fix is not in this investigation)
 
-1. ✅ ~~Инструментировать `connectionCopy`~~ — зонд написан, собирается, корректность перехвата
-   разобрана. Боевой прогон НЕ состоялся: баг исчез до прогона зонда.
-2. ~~Прочитать снимок зонда~~ — неактуально, нечего читать (нет репро).
-3. ~~Подтвердить точку застревания~~ — не подтверждена изнутри ядра.
-4. ~~Фикс в `route/conn.go`~~ — не потребовался; симптом устранён фиксом §010 в lx.14 (вероятно).
-5. ✅ Верификация на железе: на lx.14 на той же ноде/сети «висяков» нет.
+1. ✅ ~~Instrument `connectionCopy`~~ — the probe is written, it builds, the correctness of the interception
+   is analyzed. A production run did NOT take place: the bug disappeared before the probe run.
+2. ~~Read the probe snapshot~~ — no longer relevant, nothing to read (no repro).
+3. ~~Confirm the point of the stuck~~ — not confirmed from inside the core.
+4. ~~A fix in `route/conn.go`~~ — was not needed; the symptom was eliminated by the §010 fix in lx.14 (probably).
+5. ✅ Verification on hardware: on lx.14 on the same node/network there are no "hangs".
 
-## Метод диагностики (что сработало)
+## Diagnostic method (what worked)
 
-Синхронный двойной tcpdump `tun0`+`wlan0` ОДНОЙ командой (единые часы) от момента
-SYN + 1-Hz поллинг `/connections`. Точечные несинхронные срезы вводят в заблуждение
-(рассинхрон по времени — источник многих ложных выводов в ходе расследования).
+A synchronized double tcpdump `tun0`+`wlan0` with ONE command (a single clock) from the moment of the
+SYN + 1-Hz polling of `/connections`. Spot unsynchronized slices mislead
+(a time skew was the source of many false conclusions during the investigation).

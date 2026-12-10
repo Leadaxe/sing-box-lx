@@ -1,14 +1,16 @@
 # SPEC 021 — TEST PLAN + RESULTS
 
-## Стенд
+> 🌐 Русская версия: **[TEST_PLAN.ru.md](TEST_PLAN.ru.md)**.
 
-- Бинарь: `go build -tags "with_quic with_gvisor with_wireguard with_utls with_clash_api"`
-- Конфиг: sing-box JSON, mixed-inbound (SOCKS/HTTP) → masque-outbound (final route)
-- Ключевой материал: реальная WARP-регистрация (ECDSA P-256 priv/pub, ip/ipv6) из
-  ClashWARP-конфига (Dart-сторона). Сервер `162.159.198.2:443`, SNI `4pda.to` (domain-fronting).
-- Профиль: `cloudflare`.
+## Stand
 
-Пример h3-конфига outbound:
+- Binary: `go build -tags "with_quic with_gvisor with_wireguard with_utls with_clash_api"`
+- Config: sing-box JSON, mixed inbound (SOCKS/HTTP) → masque outbound (final route)
+- Key material: a real WARP registration (ECDSA P-256 priv/pub, ip/ipv6) from a
+  ClashWARP config (Dart side). Server `162.159.198.2:443`, SNI `4pda.to` (domain fronting).
+- Profile: `cloudflare`.
+
+Example h3 outbound config:
 ```json
 {
   "type": "masque", "tag": "warp",
@@ -19,27 +21,27 @@
   "network_list": ["tcp","udp"]
 }
 ```
-Нужен `dns` блок в конфиге (например udp 1.1.1.1) — стек L3 не резолвит домены, outbound
-резолвит через DNSRouter перед dial.
+A `dns` block is required in the config (for example udp 1.1.1.1) — the L3 stack does not resolve domains, the outbound
+resolves them through DNSRouter before dial.
 
-## Команды
+## Commands
 
 ```bash
-# запуск
+# run
 ./sing-box run -c masque-h3.json
 
-# TCP + проверка что вышли через WARP
+# TCP + check that we exited through WARP
 curl -s -x socks5h://127.0.0.1:12345 https://www.cloudflare.com/cdn-cgi/trace
-# ожидаем warp=on, ip=<cloudflare edge>
+# expect warp=on, ip=<cloudflare edge>
 ```
 
 ---
 
 ## RESULTS
 
-Дата: 2026-07-02. Сборка: ветка `lx-spec021-masque` @ (после фикса резолва доменов).
+Date: 2026-07-02. Build: branch `lx-spec021-masque` @ (after the domain resolution fix).
 
-### ✅ h3 (CONNECT-IP over QUIC) — РАБОТАЕТ
+### ✅ h3 (CONNECT-IP over QUIC) — WORKS
 
 ```
 $ curl -s -x socks5h://127.0.0.1:12345 https://www.cloudflare.com/cdn-cgi/trace
@@ -51,15 +53,15 @@ tls=TLSv1.3
 http=http/2
 ```
 
-- `warp=on` — Cloudflare подтверждает вход через WARP MASQUE-туннель.
-- Внешний IP = Cloudflare edge (не локальный), выход FRA/DE.
-- Подтверждено: QUIC dial → Extended CONNECT `cf-connect-ip` → CONNECT-IP tunnel →
-  gVisor stackDevice → трафик приложения.
-- DNS-резолв через туннель-конфиг работает; переиспользование туннеля на повторных
-  запросах работает; соединения закрываются чисто (`connection upload/download finished`,
-  без goroutine-leak в логе).
+- `warp=on` — Cloudflare confirms the entry through the WARP MASQUE tunnel.
+- The external IP = a Cloudflare edge (not local), exit FRA/DE.
+- Confirmed: QUIC dial → Extended CONNECT `cf-connect-ip` → CONNECT-IP tunnel →
+  gVisor stackDevice → application traffic.
+- DNS resolution through the tunnel config works; tunnel reuse on repeated
+  requests works; connections close cleanly (`connection upload/download finished`,
+  no goroutine leak in the log).
 
-### ✅ h2 (CONNECT-IP over HTTP/2) — РАБОТАЕТ
+### ✅ h2 (CONNECT-IP over HTTP/2) — WORKS
 
 ```
 $ curl -s -x socks5h://127.0.0.1:12346 https://www.cloudflare.com/cdn-cgi/trace
@@ -69,142 +71,142 @@ colo=FRA
 http=http/2
 ```
 
-- `warp=on` через HTTP/2-туннель; переиспользование туннеля на второй хост работает;
-  ошибок PROTOCOL_ERROR/reset в сессии нет.
+- `warp=on` through the HTTP/2 tunnel; tunnel reuse for a second host works;
+  there are no PROTOCOL_ERROR/reset errors in the session.
 
-**Путь к рабочему h2 (две итерации отладки на живом сервере):**
+**Path to a working h2 (two debugging iterations on a live server):**
 
-1. Первая попытка — stdlib `http.Client.Do(CONNECT)` → **400**: classic tunnel-CONNECT
-   семантика, не то, что ждёт WARP.
-2. Вторая — extended CONNECT через `x/net/http2.ClientConn.RoundTrip` (с `:protocol`) →
-   **`extended connect not supported by peer`**: WARP не шлёт SETTINGS
-   `ENABLE_CONNECT_PROTOCOL`, и библиотека блокирует запрос превентивно (тот же RFC-обход,
-   что WARP делает на h3). Риск №1 подтверждён на живом сервере.
-3. Финал — **ручной h2-фреймер** на публичном `x/net/http2.Framer` + `hpack` (обе уже в
-   зависимостях): свой preface + SETTINGS + WINDOW_UPDATE, HEADERS, DATA-фреймы для capsule.
-   Это обходит peer-settings gate. И ещё одна поправка после `stream reset: PROTOCOL_ERROR`:
-   WARP h2 — это **plain CONNECT** (`:method` + `:authority`) + заголовок `cf-connect-proto`,
-   а НЕ extended CONNECT с `:protocol`/`:scheme`/`:path`. С plain CONNECT — `warp=on`.
+1. First attempt — stdlib `http.Client.Do(CONNECT)` → **400**: classic tunnel-CONNECT
+   semantics, not what WARP expects.
+2. Second — extended CONNECT through `x/net/http2.ClientConn.RoundTrip` (with `:protocol`) →
+   **`extended connect not supported by peer`**: WARP does not send the SETTINGS
+   `ENABLE_CONNECT_PROTOCOL`, and the library blocks the request preemptively (the same RFC workaround
+   that WARP does on h3). Risk #1 confirmed on a live server.
+3. Final — a **manual h2 framer** on the public `x/net/http2.Framer` + `hpack` (both already in the
+   dependencies): own preface + SETTINGS + WINDOW_UPDATE, HEADERS, DATA frames for the capsule.
+   This bypasses the peer-settings gate. And one more fix after `stream reset: PROTOCOL_ERROR`:
+   WARP h2 is a **plain CONNECT** (`:method` + `:authority`) + the `cf-connect-proto` header,
+   NOT an extended CONNECT with `:protocol`/`:scheme`/`:path`. With plain CONNECT — `warp=on`.
 
-**Итог по риску №1:** снят без http-форка и без вкапывания x/net/http2 — хватило публичного
-Framer/hpack (~250 строк в client_h2.go). Новых внешних зависимостей нет.
-
----
-
-## Итог
-
-**Главная цель — подключение к Cloudflare WARP по MASQUE — достигнута на обоих транспортах
-(h3 и h2), device-verified.** Все юнит-тесты зелёные (включая h2 capsule-reassembly через
-границы DATA-фреймов); риск №3 (формат ключей) снят — реальные WARP-ключи парсятся без
-изменений; риск №1 (h2) снят ручным фреймером.
+**Outcome for risk #1:** removed without an http fork and without digging into x/net/http2 — the public
+Framer/hpack was enough (~250 lines in client_h2.go). No new external dependencies.
 
 ---
 
-## RESULTS — аудит-проход (idle/reconnect/оптимизации), 2026-07-02
+## Summary
 
-Многоагентный аудит (24 подтверждённых находки) → исправления по волнам. Стенд: `idle_timeout: "10s"`.
+**The main goal — connecting to Cloudflare WARP over MASQUE — is reached on both transports
+(h3 and h2), device-verified.** All unit tests are green (including h2 capsule reassembly across
+DATA frame boundaries); risk #3 (key format) is removed — real WARP keys parse without
+changes; risk #1 (h2) is removed by the manual framer.
 
-**Lifecycle device-verified на живом WARP (h3 и h2):**
+---
 
-| Проверка | h3 | h2 |
+## RESULTS — audit pass (idle/reconnect/optimizations), 2026-07-02
+
+A multi-agent audit (24 confirmed findings) → fixes in waves. Stand: `idle_timeout: "10s"`.
+
+**Lifecycle device-verified on live WARP (h3 and h2):**
+
+| Check | h3 | h2 |
 |---|---|---|
 | dial (warp=on) | ✅ edge IP, warp=on | ✅ warp=on, http/2 |
 | idle-suspend | ✅ `idle-suspend tunnel after 12.24s` | ✅ `after 12.27s` |
-| reconnect после suspend | ✅ warp=on (новый edge) | ✅ warp=on |
-| no-flap (повторный suspend) | ✅ 2 цикла подряд | ✅ |
-| ошибки в логе (PROTOCOL_ERROR / masque:) | нет | нет |
+| reconnect after suspend | ✅ warp=on (new edge) | ✅ warp=on |
+| no-flap (repeated suspend) | ✅ 2 cycles in a row | ✅ |
+| errors in the log (PROTOCOL_ERROR / masque:) | none | none |
 
-**Исправленные баги корректности:**
-- **C1 reconnect** (был HIGH): упавший/suspended туннель не пересоздавался (`running` залипал).
-  Переписан на `*session` + generation-guard; `o.sess=nil` при teardown → следующий dial поднимает заново.
-- **A1 blackhole**: битый/пустой inbound datagram (unparseable varint) рвал весь туннель — теперь drop-and-continue.
-- **C2 leak**: `ipConn.Close()` в teardown разблокирует парный насос, залипший в блокирующем read.
-- **A3 ICMP**: снимок заголовка ДО мутации TTL/checksum.
-- **A4/A5/B5 h2**: `maxCapsulePayload` (65535) против peer-controlled `payloadLen` (overflow/OOM);
-  fail-fast `mtu ≤ 16000` на h2; recvCh 64→8; окно 1 GiB → 8 MiB (реальный backpressure).
+**Correctness bugs fixed:**
+- **C1 reconnect** (was HIGH): a failed/suspended tunnel was not recreated (`running` stuck).
+  Rewritten on `*session` + a generation guard; `o.sess=nil` on teardown → the next dial brings it up again.
+- **A1 blackhole**: a broken/empty inbound datagram (unparseable varint) tore down the whole tunnel — now drop-and-continue.
+- **C2 leak**: `ipConn.Close()` in teardown unblocks the paired pump stuck in a blocking read.
+- **A3 ICMP**: snapshot of the header BEFORE the TTL/checksum mutation.
+- **A4/A5/B5 h2**: `maxCapsulePayload` (65535) against a peer-controlled `payloadLen` (overflow/OOM);
+  fail-fast `mtu ≤ 16000` on h2; recvCh 64→8; window 1 GiB → 8 MiB (real backpressure).
 
-**Оптимизации idle/ресурсов:**
-- **B1 idle-suspend**: после `idle_timeout` (деф. 5m) сносится netstack + 4-6 горутин + keepalive; поднимается по требованию.
-- **B3/B2 аллокации**: reusable scratch для исходящего datagram (h3 + h2) вместо make-на-пакет
-  (безопасно — quic-go/http2 копируют срез до возврата, писатель — единственная tx-горутина).
-- **B4**: `idle_timeout` / `keep_alive_period` вынесены в конфиг.
+**Idle/resource optimizations:**
+- **B1 idle-suspend**: after `idle_timeout` (default 5m) the netstack + 4-6 goroutines + keepalive are torn down; brought up on demand.
+- **B3/B2 allocations**: a reusable scratch for the outgoing datagram (h3 + h2) instead of make-per-packet
+  (safe — quic-go/http2 copy the slice before returning, the writer is the only tx goroutine).
+- **B4**: `idle_timeout` / `keep_alive_period` moved into the config.
 
-**Документация (группа D):** убран фантомный `cwnd` (ломал strict-decode), мёртвый `congestion_control`;
-предупреждение про `network`=транспорт vs `network_list`=L4; актуализированы секции «Файлы»/«Поток данных»/
-«Риски»; добавлен package-doc.
+**Documentation (group D):** removed the phantom `cwnd` (it broke strict-decode) and the dead `congestion_control`;
+a warning about `network`=transport vs `network_list`=L4; the "Files"/"Data flow"/
+"Risks" sections brought up to date; a package doc added.
 
-**Верификация:** `go build` (with_quic+with_gvisor+with_wireguard и stub), `go vet`, `gofmt -l`, `go test -race`
-— всё зелёно. Юнит-тесты жизненного цикла (generation-guard, идемпотентный teardown, close-guard) под -race.
+**Verification:** `go build` (with_quic+with_gvisor+with_wireguard and stub), `go vet`, `gofmt -l`, `go test -race`
+— all green. Lifecycle unit tests (generation guard, idempotent teardown, close guard) under -race.
 
 ---
 
-## Ф4 — TLS-слой h2 на общий `common/tls` (план + baseline)
+## Phase 4 — TLS layer of h2 on the common `common/tls` (plan + baseline)
 
-> Baseline ниже снят до реализации и служит также точкой отсчёта для
-> [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) (авто-фрагментация при detour).
+> The baseline below was taken before the implementation and also serves as the reference point for
+> [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) (auto-fragmentation on detour).
 
-### Baseline (снят 2026-08-12, до реализации)
+### Baseline (taken 2026-08-12, before the implementation)
 
-Стенд: локальный `sing-box run` с раздельными mixed-инбаундами (по одному на плечо),
-нижние плечи с `bind_interface: en0` в обход боевого TUN. Endpoint — реальный WARP
-`162.159.199.118:8443`, `network: h2`, `sni: www.google.com` (конфиг из LxBox-генератора).
+Stand: a local `sing-box run` with separate mixed inbounds (one per leg),
+the lower legs with `bind_interface: en0`, bypassing the production TUN. The endpoint is a real WARP
+`162.159.199.118:8443`, `network: h2`, `sni: www.google.com` (config from the LxBox generator).
 
-| плечо | результат |
+| leg | result |
 |---|---|
-| VLESS сам по себе | ✅ `ip=66.234.150.226` |
-| masque h2 напрямую (en0) | ✅ `warp=on` |
-| masque h2 **через detour(VLESS-FI)** | ❌ `tls handshake: EOF` за 17 с |
-| masque h3 через detour | ✅ `warp=on`, 4/4 |
+| VLESS on its own | ✅ `ip=66.234.150.226` |
+| masque h2 directly (en0) | ✅ `warp=on` |
+| masque h2 **through detour (VLESS-FI)** | ❌ `tls handshake: EOF` after 17 s |
+| masque h3 through detour | ✅ `warp=on`, 4/4 |
 
-Порог по размеру ClientHello через сломанное плечо: 1488 B — OK, 1502 B и выше — виснет.
-На узлах GB/FR те же размеры проходят. Голым `curl`/Go-клиентом воспроизводится без ядра
-⇒ причина вне sing-box (PMTU black hole за detour-сервером).
+Threshold by ClientHello size through the broken leg: 1488 B — OK, 1502 B and above — hangs.
+On the GB/FR nodes the same sizes pass. Reproduced with a bare `curl`/Go client without the core
+⇒ the cause is outside sing-box (a PMTU black hole behind the detour server).
 
-Фрагментация штатным `tf.NewConn` через то же сломанное плечо:
+Fragmentation with the standard `tf.NewConn` through the same broken leg:
 
-| режим | результат |
+| mode | result |
 |---|---|
-| без фрагментации | ❌ FAIL, 12 с |
-| `fragment` (packet-split) | ✅ OK, 0.6 с |
-| `record_fragment` | ✅ **OK, 0.1 с** |
-| оба | ✅ OK, 0.6 с |
+| no fragmentation | ❌ FAIL, 12 s |
+| `fragment` (packet-split) | ✅ OK, 0.6 s |
+| `record_fragment` | ✅ **OK, 0.1 s** |
+| both | ✅ OK, 0.6 s |
 
-Post-handshake: сквозная загрузка 5 МБ через `masque + detour` (здоровое GB-плечо) —
-`http=200`, 1.0 с. Записи туннеля ≈1300 B (по одному IP-пакету на `WriteData`),
-порога не достигают ⇒ фрагментация нужна только на хендшейке.
+Post-handshake: an end-to-end 5 MB download through `masque + detour` (a healthy GB leg) —
+`http=200`, 1.0 s. Tunnel records are ≈1300 B (one IP packet per `WriteData`),
+they do not reach the threshold ⇒ fragmentation is needed only on the handshake.
 
-### Что проверить ПОСЛЕ реализации Ф4
+### What to check AFTER implementing Phase 4
 
-1. **Регресс прямого пути**: masque h2 и h3 БЕЗ detour — `warp=on`, как в baseline.
-2. **Фрагментация доступна и работает**: masque h2 + `detour` на заведомо сломанный узел
-   (FI/SE) с `record_fragment: true` — туннель поднимается, `warp=on`, хендшейк < 1 с.
-   Без флага — по-прежнему падает (это ожидаемо до SPEC 060).
-3. **Pinning не сломан**: подмена `public_key` → внятная ошибка pinning, а не успешный
-   коннект; `skip_cert_verify: true` по-прежнему отключает pinning.
-4. **Наследство общего слоя**: `sni` пустой/непустой, `skip_cert_verify`;
-   h3-путь не задет (он на своём `quic-go` TLS).
-5. **Сквозной трафик**: 5 МБ через detour-туннель, сравнить со строкой baseline.
-6. **`go test -race`** по `protocol/masque` + `transport/masque`, `gofmt -l`, `go vet`.
+1. **Direct path regression**: masque h2 and h3 WITHOUT detour — `warp=on`, as in the baseline.
+2. **Fragmentation is available and works**: masque h2 + `detour` to a known-broken node
+   (FI/SE) with `record_fragment: true` — the tunnel comes up, `warp=on`, handshake < 1 s.
+   Without the flag it still fails (expected until SPEC 060).
+3. **Pinning is not broken**: a substituted `public_key` → a clear pinning error, not a successful
+   connect; `skip_cert_verify: true` still disables pinning.
+4. **Inheritance of the common layer**: `sni` empty/non-empty, `skip_cert_verify`;
+   the h3 path is not affected (it uses its own `quic-go` TLS).
+5. **End-to-end traffic**: 5 MB through the detour tunnel, compare with the baseline row.
+6. **`go test -race`** over `protocol/masque` + `transport/masque`, `gofmt -l`, `go vet`.
 
-> Замеры на живых узлах воспроизводимы только при наличии сломанного плеча: PMTU-дыра —
-> свойство конкретного хостера. На момент baseline ломались FI/SE, работали GB/FR.
+> Measurements on live nodes can be reproduced only when a broken leg exists: a PMTU hole is
+> a property of a particular hosting provider. At the time of the baseline FI/SE were broken, GB/FR worked.
 
-### RESULTS — Ф4 (2026-08-12)
+### RESULTS — Phase 4 (2026-08-12)
 
-Живой Cloudflare WARP `162.159.199.118:8443`, `network: h2`, `sni: www.google.com`.
-Нижнее плечо — VLESS-узел FI с подтверждённой PMTU-дырой (порог ≈1490 B).
+Live Cloudflare WARP `162.159.199.118:8443`, `network: h2`, `sni: www.google.com`.
+The lower leg is a VLESS FI node with a confirmed PMTU hole (threshold ≈1490 B).
 
-| сценарий | было (baseline) | стало |
+| scenario | was (baseline) | now |
 |---|---|---|
-| h2 напрямую (регресс) | ✅ `warp=on` | ✅ `warp=on`, 0.4 с |
-| h2 + detour, без флагов | ❌ EOF 17 с | ❌ FAIL 15.2 с — **ожидаемо**: дефолт не меняли (SPEC 060) |
-| h2 + detour + `record_fragment` | — (поля не было) | ✅ **`warp=on`, 0.3 с** |
-| 5 МБ через detour + `record_fragment` | — | ✅ `http=200`, 0.97 с (= здоровое плечо) |
-| pinning на подменённый `public_key` | — | ✅ `masque: remote endpoint has a different public key than pinned` |
+| h2 directly (regression) | ✅ `warp=on` | ✅ `warp=on`, 0.4 s |
+| h2 + detour, no flags | ❌ EOF 17 s | ❌ FAIL 15.2 s — **expected**: the default was not changed (SPEC 060) |
+| h2 + detour + `record_fragment` | — (no such field) | ✅ **`warp=on`, 0.3 s** |
+| 5 MB through detour + `record_fragment` | — | ✅ `http=200`, 0.97 s (= healthy leg) |
+| pinning on a substituted `public_key` | — | ✅ `masque: remote endpoint has a different public key than pinned` |
 
-Ключевое: перевод на общий TLS-слой **не ослабил pinning** — проверено и юнит-тестом
-(`h2_tls_client_lx_test.go`), и живым коннектом с валидным, но чужим P-256 ключом.
+Main point: moving to the common TLS layer **did not weaken pinning** — verified both by a unit test
+(`h2_tls_client_lx_test.go`) and by a live connect with a valid but foreign P-256 key.
 
-Сборка/статика: `make -f Makefile.lx lx-build`, сборка без `with_quic` (stub-путь),
-`go vet`, `gofmt -l` — чисто. `go test -race` по `protocol/masque`, `transport/masque`,
-`transport/masque/connectip`, `option` — зелено.
+Build/static checks: `make -f Makefile.lx lx-build`, a build without `with_quic` (stub path),
+`go vet`, `gofmt -l` — clean. `go test -race` over `protocol/masque`, `transport/masque`,
+`transport/masque/connectip`, `option` — green.

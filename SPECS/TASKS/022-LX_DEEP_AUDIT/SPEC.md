@@ -1,250 +1,251 @@
-# SPEC 022 — Глубокий аудит LX-дельты форка
+# SPEC 022 — Deep audit of the fork's LX delta
 
-**Фича:** [AUDITS](../../FEATURES/010-AUDITS/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [AUDITS](../../FEATURES/010-AUDITS/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | Q (question/исследование) |
-| Статус | C (complete — все действимые находки исправлены; ветка `lx-spec022-audit-fixes`) |
+| Type | Q (question/research) |
+| Status | C (complete — all actionable findings fixed; branch `lx-spec022-audit-fixes`) |
 
-> **Ремедиация (2026-07-02, ветка `lx-spec022-audit-fixes`).** Исправлены и
-> проверены (сборка с тегами и без, `go vet -unsafeptr=false`, тесты затронутых
-> пакетов, race-тесты для #2/#7): **P0** #1 · **P1** #2 · **P2** #3, #4, #5, #6,
+> **Remediation (2026-07-02, branch `lx-spec022-audit-fixes`).** Fixed and
+> verified (build with and without tags, `go vet -unsafeptr=false`, tests of the affected
+> packages, race tests for #2/#7): **P0** #1 · **P1** #2 · **P2** #3, #4, #5, #6,
 > #7, #8, #22 · **P3** #9, #10, #11, #13, #14, #15, #16, #20, #21, #23, #24, #25,
-> #26, #27. **#19** — тест SPEC 013 сохранён как единственное покрытие (upstream
-> своего не поставляет), SPEC 013 обновлён. **Сознательно НЕ трогали** (по
-> правилам форка, см. рекомендацию ниже): **#12** и **#17** (санкционированные
-> компромиссы), **#18** (тег-гейтинг раздул бы ребейз upstream-производного
-> файла). Итог: 24 из 27 находок исправлены, 3 пропущены осознанно.
+> #26, #27. **#19** — the SPEC 013 test is kept as the only coverage (upstream
+> ships none of its own), SPEC 013 updated. **Deliberately NOT touched** (by the
+> fork's rules, see the recommendation below): **#12** and **#17** (sanctioned
+> trade-offs), **#18** (tag gating would bloat the rebase of an upstream-derived
+> file). Result: 24 of 27 findings fixed, 3 skipped deliberately.
 
-**Суть.** Полный аудит всего LX-кода форка (дельта над upstream-базой
-`b3c1634d` = `v1.14.0-alpha.35`) по десяти осям: ошибки логики, точки
-оптимизации, мёртвый код, устаревшие решения, невынесенные повторы,
-нарушения слоёв, неточности, избыточные/неверные комментарии, пробелы в
-документации, влияние на энергопотребление/стабильность.
+**Summary.** A full audit of all LX code of the fork (the delta over the upstream base
+`b3c1634d` = `v1.14.0-alpha.35`) along ten axes: logic errors,
+optimization points, dead code, outdated decisions, unextracted repetition,
+layer violations, inaccuracies, redundant/wrong comments, documentation gaps,
+impact on power consumption/stability.
 
-**Метод.** Многоагентный аудит: LX-корпус (~70 файлов, ~14.5k добавленных
-строк) разбит на 11 доменов; каждый домен прошёл глубокий аудит (high-effort),
-затем **каждая** находка — адверсариальную верификацию (скептик читает реальный
-код, пытается опровергнуть, пересматривает severity). Топ-находки (high/medium)
-перепроверены вручную по первоисточнику. Оценка велась **сквозь принципы
-`CONSTITUTION.md`**: «тонкий дифф > красивая абстракция», build-tag-изоляция,
-client-only — поэтому предложения «вынести в общий слой» намеренно НЕ считались
-дефектами, если они расширяют зону ребейз-конфликта с upstream.
+**Method.** A multi-agent audit: the LX corpus (~70 files, ~14.5k added
+lines) was split into 11 domains; each domain went through a deep audit (high-effort),
+then **each** finding went through adversarial verification (a skeptic reads the real
+code, tries to refute it, reconsiders severity). The top findings (high/medium)
+were rechecked by hand against the primary source. The assessment was made **through the principles
+of `CONSTITUTION.md`**: "thin diff > nice abstraction", build-tag isolation,
+client-only — so proposals to "move into a common layer" were deliberately NOT counted
+as defects if they widen the rebase conflict zone with upstream.
 
-**Итог.** 32 находки → верификация → **27 подтверждено** (24 CONFIRMED, 3
-PLAUSIBLE), **5 опровергнуто**. Из 27: **1 high**, **1 medium**, **6 low**,
-**19 nit**. Критических нет. Форк здоров: маркеры `lx:` сбалансированы, gofmt
-чист, изоляция за build-tag соблюдена, энергетически-критичные узлы
-(idle-suspend loop, sticky-балансер, dnstrack observable) — корректны.
+**Result.** 32 findings → verification → **27 confirmed** (24 CONFIRMED, 3
+PLAUSIBLE), **5 refuted**. Of the 27: **1 high**, **1 medium**, **6 low**,
+**19 nit**. No critical ones. The fork is healthy: `lx:` markers are balanced, gofmt
+is clean, build-tag isolation is respected, the energy-critical nodes
+(idle-suspend loop, sticky balancer, dnstrack observable) are correct.
 
-Ниже — полный реестр. `Verdict`: CONFIRMED (воспроизводимо) / PLAUSIBLE
-(фактически верно, но узкий/неадверсариальный триггер). Severity —
-**после** верификации.
+Below is the full register. `Verdict`: CONFIRMED (reproducible) / PLAUSIBLE
+(factually correct, but a narrow/non-adversarial trigger). Severity is
+**after** verification.
 
 ---
 
-## Сводка по severity
+## Summary by severity
 
-| Severity | Кол-во | Находки |
+| Severity | Count | Findings |
 |----------|--------|---------|
-| **high** | 1 | #1 (masque h2 CONNECT висит навечно) |
-| **medium** | 1 | #2 (idle-suspend воскрешает guard-suspended AWG) |
+| **high** | 1 | #1 (masque h2 CONNECT hangs forever) |
+| **medium** | 1 | #2 (idle-suspend resurrects a guard-suspended AWG) |
 | **low** | 6 | #3 #4 #5 #6 #7 #8 |
 | **nit** | 19 | #9 … #27 |
 
-### По осям
+### By axis
 
-логика — 4 (#1 #2 #6 #7) · неточность — 5 (#3 #5 #8 #16 #22) · документация — 1
-(#4) · комментарий — 7 (#9 #10 #13 #15 #21 #24 #25 #26) · мёртвый код — 2 (#23
-#27) · оптимизация — 3 (#12 #18 #20) · энергия/стабильность — 1 (#17) · слои — 1
-(#11) · устаревшее — 1 (#19)
-
----
-
-## P0 — исправить (влияет на стабильность в проде)
-
-### #1 · HIGH · логика · `transport/masque/client_h2.go:158` · SPEC 021 (MASQUE)
-
-**h2 CONNECT read-loop игнорирует ctx — может навечно заклинить весь outbound.**
-
-`ConnectTunnelH2(ctx, …)` получает dial-ctx, но использует его только для
-`url.Parse`. Дальше `sendConnect()` крутит `for { c.framer.ReadFrame() }`
-(строки 158–192) на «сыром» TLS-conn **без read-deadline и без проводки
-ctx**. `connectH2` (`protocol/masque/outbound.go:365`) проводит ctx только в
-`tlsConn.HandshakeContext`; после хендшейка чтение блокируется бессрочно.
-
-- **Сценарий провала:** `network=h2`-нода за middlebox, который завершает
-  TCP+TLS, но никогда не отдаёт `:status` HEADERS (или WARP-столл). Dial с
-  дедлайном (urltest-проба или любой `DialContext` с таймаутом) истекает, но
-  горутина остаётся припаркованной в `ReadFrame`. Установка туннеля
-  сериализована под `o.runMu`; **`Close()` (`outbound.go:477`) виснет на том же
-  `runMu`** → заклиненный masque-outbound нельзя ни переиспользовать, ни
-  корректно снести. Отказ **перманентный**, не транзиентный. (Класс «зомби-conn»
-  из SPEC 012.)
-- **Фикс (тонкий, внутри LX-файла):** перед read-loop в `ConnectTunnelH2`
-  выставить дедлайн из ctx — `if d, ok := ctx.Deadline(); ok {
-  tlsConn.SetReadDeadline(d) }` (и снять после успеха), либо watcher-горутина,
-  закрывающая `tlsConn` по `<-ctx.Done()`. Upstream не трогается.
+logic — 4 (#1 #2 #6 #7) · inaccuracy — 5 (#3 #5 #8 #16 #22) · documentation — 1
+(#4) · comment — 7 (#9 #10 #13 #15 #21 #24 #25 #26) · dead code — 2 (#23
+#27) · optimization — 3 (#12 #18 #20) · power/stability — 1 (#17) · layers — 1
+(#11) · outdated — 1 (#19)
 
 ---
 
-## P1 — исправить (корректность/безопасность состояния)
+## P0 — fix (affects stability in production)
 
-### #2 · MEDIUM · логика · `protocol/wireguard/endpoint.go:307` · SPEC 020
+### #1 · HIGH · logic · `transport/masque/client_h2.go:158` · SPEC 021 (MASQUE)
 
-**Idle-suspended AWG-эндпоинт может быть воскрешён dial'ом после guard-suspend —
-обходит защиту от AmneziaWG-over-WireGuard hang.**
+**The h2 CONNECT read loop ignores ctx — it can wedge the whole outbound forever.**
 
-Две сосуществующие фичи делят состояние `started`/`idleAsleep`. Idle-suspend
-(SPEC 020) ставит `idleAsleep=true, started=false`. AWG-guard
-(`SuspendAmneziaWG`, стр. 247) ставит `started=false`, **не трогая
-`idleAsleep`**, и полагается на «`started==false` держит эндпоинт выключенным
-навсегда» (весь смысл: AWG-over-WG вешает ядро Android). Но `resumeOnDial`
-(стр. 307) отличает idle- от guard-suspend **только** по `idleAsleep`.
+`ConnectTunnelH2(ctx, …)` receives the dial ctx but uses it only for
+`url.Parse`. Then `sendConnect()` spins `for { c.framer.ReadFrame() }`
+(lines 158–192) on a "raw" TLS conn **with no read deadline and no ctx
+wiring**. `connectH2` (`protocol/masque/outbound.go:365`) wires ctx only into
+`tlsConn.HandshakeContext`; after the handshake the read blocks indefinitely.
 
-- **Сценарий провала (AAR, оба тега):** AWG-эндпоинт E недостижим+простаивает →
-  idle-suspend (`idleAsleep=true`). Затем селектор в detour-цепочке E
-  переключается на WireGuard-члена → guard зовёт `E.SuspendAmneziaWG()` (CAS на
-  `started` — no-op, `idleAsleep` не тронут). Приходит dial по сохранившемуся
-  пути → `resumeOnDial` видит `idleAsleep==true` → `Resume()`, поднимает E,
-  возвращает `true` → **AWG-over-WG hang-риск ядра Android** — ровно то, что
-  guard призван исключить. Триггер узкий (нужен порядок idle→guard + выживший
-  путь dial), но не адверсариальный. Ср. `[[awg-detour-guard-must-be-at-start]]`.
-- **Фикс:** сделать `SuspendAmneziaWG` авторитетным «stay-down» — пусть он
-  **также** сбрасывает `idleAsleep=false` (тогда `resumeOnDial` пойдёт по
-  fast-path `!idleAsleep` → вернёт `w.started.Load()==false`, не воскресит).
-  Правка внутри уже помеченного `// lx:begin awg` блока.
+- **Failure scenario:** an `network=h2` node behind a middlebox that terminates
+  TCP+TLS but never returns the `:status` HEADERS (or a WARP stall). A dial with
+  a deadline (a urltest probe or any `DialContext` with a timeout) expires, but
+  the goroutine stays parked in `ReadFrame`. Tunnel setup is
+  serialized under `o.runMu`; **`Close()` (`outbound.go:477`) hangs on the same
+  `runMu`** → a wedged masque outbound can be neither reused nor
+  torn down cleanly. The failure is **permanent**, not transient. (The "zombie conn"
+  class from SPEC 012.)
+- **Fix (thin, inside an LX file):** before the read loop in `ConnectTunnelH2`
+  set a deadline from ctx — `if d, ok := ctx.Deadline(); ok {
+  tlsConn.SetReadDeadline(d) }` (and clear it after success), or a watcher goroutine
+  that closes `tlsConn` on `<-ctx.Done()`. Upstream is not touched.
 
 ---
 
-## P2 — low (узкие/косметические баги, наблюдаемость, документация)
+## P1 — fix (state correctness/safety)
 
-### #3 · LOW · неточность · `dns/client.go:396` · SPEC 018
-Свежий (не stale) cache-hit в `questionCache` (стр. 383–400) возвращает адреса
-на стр. 399, **не** вызывая `logCachedResponse`/`emitQueryEvent` — эмитит только
-optimistic-ветка (стр. 394). Путь `Client.Lookup → lookupToExchange →
-questionCache` (internal-резолв доменов из `route.go:811`). SPEC 018 требует
-«каждый успешный резолв (exchanged/**cached**/optimistic/refreshed) эмитит
-`DnsQueryEvent`». Профайлер не увидит эти резолвы (в отличие от Exchange-пути,
-где cached эмитится на стр. 204). **Фикс:** добавить
-`logCachedResponse(c.logger, ctx, transport, response, ttl)` в свежую ветку
-перед стр. 396 — целиком внутри LX-логики.
+### #2 · MEDIUM · logic · `protocol/wireguard/endpoint.go:307` · SPEC 020
 
-### #4 · LOW · документация · `docs-lx/lx-config.md:370` · SPEC 009
-Доки (`lx-config.md:370-371`, `lx-config.ru.md:365-367`) описывают `ip=sip` как
-INVITE «с SDP-offer + `m=audio`». Генератор `masqueSIPInviteCPS`
-(`sip_invite_awg.go:98-115`) шлёт INVITE с `Content-Type: application/sdp` +
-`Content-Length: 0` и **без тела**. Ср. `[[sip-decoy-device-result]]` (i2=100
-Trying). **Фикс:** переписать пункт ip=sip: i1 = body-less INVITE
-(`Content-Length: 0`), i2 = `100 Trying` того же диалога; убрать «SDP
-offer»/`m=audio`. Только доки.
+**An idle-suspended AWG endpoint can be resurrected by a dial after a guard-suspend —
+this bypasses the protection against the AmneziaWG-over-WireGuard hang.**
 
-### #5 · LOW · неточность · `protocol/group/urltest.go:163` · SPEC 019
-`Pool()` (источник RPC `GetPool`) читает историю по неверному ключу:
-`LoadURLTestHistory(tag)`, где `tag = detour.Tag()` (из `poolTags()`), тогда как
-везде в балансере история хранится/читается по `RealTag(detour)` (`testNodes`
-стр. 523; `seedPool`/`rebuildPool`/`Select` стр. 415/717/769). Для **вложенной
-группы** в `outbounds` (селектор/urltest) слот покажет `Delay=0` (живой узел —
-как мёртвый) в UI. Роутинг/liveness/sticky не задеты (они резолвят по
-`detour.Tag()`). **Фикс:** в `Pool()` тоже читать по `RealTag`. Внутри
+Two coexisting features share the `started`/`idleAsleep` state. Idle-suspend
+(SPEC 020) sets `idleAsleep=true, started=false`. The AWG guard
+(`SuspendAmneziaWG`, line 247) sets `started=false`, **without touching
+`idleAsleep`**, and relies on "`started==false` keeps the endpoint off
+forever" (the whole point: AWG-over-WG hangs the Android kernel). But
+`resumeOnDial` (line 307) tells idle- from guard-suspend **only** by `idleAsleep`.
+
+- **Failure scenario (AAR, both tags):** AWG endpoint E is unreachable+idle →
+  idle-suspend (`idleAsleep=true`). Then the selector in E's detour chain
+  switches to a WireGuard member → the guard calls `E.SuspendAmneziaWG()` (a CAS on
+  `started` — a no-op, `idleAsleep` untouched). A dial arrives over a surviving
+  path → `resumeOnDial` sees `idleAsleep==true` → `Resume()`, brings E up,
+  returns `true` → **an AWG-over-WG hang risk for the Android kernel** — exactly what the
+  guard is meant to exclude. The trigger is narrow (needs the order idle→guard + a surviving
+  dial path), but not adversarial. Cf. `[[awg-detour-guard-must-be-at-start]]`.
+- **Fix:** make `SuspendAmneziaWG` the authoritative "stay-down" — let it
+  **also** reset `idleAsleep=false` (then `resumeOnDial` takes the
+  fast path `!idleAsleep` → returns `w.started.Load()==false`, does not resurrect).
+  The edit is inside the already marked `// lx:begin awg` block.
+
+---
+
+## P2 — low (narrow/cosmetic bugs, observability, documentation)
+
+### #3 · LOW · inaccuracy · `dns/client.go:396` · SPEC 018
+A fresh (not stale) cache hit in `questionCache` (lines 383–400) returns the addresses
+on line 399 **without** calling `logCachedResponse`/`emitQueryEvent` — only the
+optimistic branch emits (line 394). The path is `Client.Lookup → lookupToExchange →
+questionCache` (internal resolution of domains from `route.go:811`). SPEC 018 requires
+"every successful resolve (exchanged/**cached**/optimistic/refreshed) emits a
+`DnsQueryEvent`". The profiler will not see these resolves (unlike the Exchange path,
+where cached is emitted on line 204). **Fix:** add
+`logCachedResponse(c.logger, ctx, transport, response, ttl)` to the fresh branch
+before line 396 — entirely inside LX logic.
+
+### #4 · LOW · documentation · `docs-lx/lx-config.md:370` · SPEC 009
+The docs (`lx-config.md:370-371`, `lx-config.ru.md:365-367`) describe `ip=sip` as an
+INVITE "with an SDP offer + `m=audio`". The generator `masqueSIPInviteCPS`
+(`sip_invite_awg.go:98-115`) sends an INVITE with `Content-Type: application/sdp` +
+`Content-Length: 0` and **no body**. Cf. `[[sip-decoy-device-result]]` (i2=100
+Trying). **Fix:** rewrite the ip=sip item: i1 = a body-less INVITE
+(`Content-Length: 0`), i2 = `100 Trying` of the same dialog; remove "SDP
+offer"/`m=audio`. Docs only.
+
+### #5 · LOW · inaccuracy · `protocol/group/urltest.go:163` · SPEC 019
+`Pool()` (the source of the `GetPool` RPC) reads history by the wrong key:
+`LoadURLTestHistory(tag)`, where `tag = detour.Tag()` (from `poolTags()`), whereas
+everywhere else in the balancer history is stored/read by `RealTag(detour)` (`testNodes`
+line 523; `seedPool`/`rebuildPool`/`Select` lines 415/717/769). For a **nested
+group** in `outbounds` (selector/urltest) the slot will show `Delay=0` (a live node
+as dead) in the UI. Routing/liveness/sticky are not affected (they resolve by
+`detour.Tag()`). **Fix:** read by `RealTag` in `Pool()` too. Inside
 `urltest.go`.
 
-### #6 · LOW · логика · `transport/masque/connectip/connectip.go:425` · SPEC 021
-Пересчёт IPv4-checksum после TTL-декремента считает только первые 20 байт
-(`b[:ipv4.HeaderLen]`), а `checksum.go` покрывает фиксированные 20. При IP-опциях
-(IHL>5) checksum должна покрывать весь заголовок → битая сумма → peer дропает
-пакет. Унаследовано из upstream connect-ip-go. **Крайне редкий** (стеки опции не
-эмитят). **Фикс (опционально):** считать по `b[:IHL*4]`, либо оставить с
-комментарием об ограничении.
+### #6 · LOW · logic · `transport/masque/connectip/connectip.go:425` · SPEC 021
+The IPv4 checksum recomputation after the TTL decrement counts only the first 20 bytes
+(`b[:ipv4.HeaderLen]`), and `checksum.go` covers a fixed 20. With IP options
+(IHL>5) the checksum must cover the whole header → a bad sum → the peer drops the
+packet. Inherited from upstream connect-ip-go. **Extremely rare** (stacks do not
+emit options). **Fix (optional):** compute over `b[:IHL*4]`, or leave it with a
+comment about the limitation.
 
-### #7 · LOW · логика · `transport/v2rayxhttp/conn.go:141` · SPEC 002/011
-`streamConn.Read` читает `c.reader` (стр. 141) без синхронизации, тогда как
-горутина `setupReader` пишет его (стр. 135) до `close(c.created)`. Fast-path `if
-c.reader == nil` обходит happens-before барьер `<-c.created`. По модели памяти Go
-— гонка данных; `go test -race` пометит. Практический отказ маловероятен (reader
-пишется один раз, обычный исход — прочитать stale-nil и корректно уйти в
-`<-c.created`). **Фикс:** убрать fast-path, всегда блокироваться на
-`<-c.created` (fast-path не даёт выигрыша — reader поздне-связан). Внутри
-LX-файла.
+### #7 · LOW · logic · `transport/v2rayxhttp/conn.go:141` · SPEC 002/011
+`streamConn.Read` reads `c.reader` (line 141) without synchronization, while the
+`setupReader` goroutine writes it (line 135) before `close(c.created)`. The fast path `if
+c.reader == nil` bypasses the happens-before barrier `<-c.created`. By the Go memory
+model this is a data race; `go test -race` will flag it. A practical failure is unlikely (reader
+is written once, the usual outcome is to read a stale nil and correctly go to
+`<-c.created`). **Fix:** remove the fast path, always block on
+`<-c.created` (the fast path gives no gain — reader is bound late). Inside an
+LX file.
 
-### #8 · LOW · неточность · `transport/wireguard/endpoint.go:117` · SPEC 003/005/008
-`awgJunk := max(s3, s4)` для расчёта MTU/junk-overhead, но по вендоренному
+### #8 · LOW · inaccuracy · `transport/wireguard/endpoint.go:117` · SPEC 003/005/008
+`awgJunk := max(s3, s4)` for the MTU/junk overhead calculation, but in the vendored
 amneziawg-go `s3 → cookie padding`, `s4 → transport padding` (`uapi.go:374/385`)
-— **s3 к транспортным/data-пакетам не применяется**. Комментарий (стр. 114-116)
-неверно утверждает «s3/s4 prepend junk to every transport message». При
-атипичном `s3>s4` (напр. `s3=200, s4=0`) без явного `mtu` код молча роняет MTU
-до 1280 и шлёт ложное предупреждение против бюджета, урезанного на 200 байт.
-Канонически s3==s4, так что вред узкий и безопасный. **Фикс:** считать overhead
-только из `s4`; переформулировать комментарий/warning; поправить
-`lx-config.md:407`. Внутри `// lx:begin awg`.
+— **s3 does not apply to transport/data packets**. The comment (lines 114-116)
+wrongly claims "s3/s4 prepend junk to every transport message". With an
+atypical `s3>s4` (e.g. `s3=200, s4=0`) and no explicit `mtu` the code silently drops the MTU
+to 1280 and emits a false warning against a budget cut by 200 bytes.
+Canonically s3==s4, so the harm is narrow and safe. **Fix:** compute the overhead
+from `s4` only; reword the comment/warning; correct
+`lx-config.md:407`. Inside `// lx:begin awg`.
 
 ---
 
-## P3 — nit (гигиена: комментарии, мёртвый код, микро-оптимизации, маркеры)
+## P3 — nit (hygiene: comments, dead code, micro-optimizations, markers)
 
-| # | Ось | Файл:стр | Суть | Фикс |
+| # | Axis | File:line | Point | Fix |
 |---|-----|----------|------|------|
-| **9** | комментарий | `daemon/started_service_command_lx.go:139` | Комментарий `GetGroups` врёт: «unary read convention, **like GetRules**» — а `GetRules` (стр. 101–104) возвращает `os.ErrInvalid`, не `status.Error`. Разные конвенции ошибок. | Убрать «like GetRules», сослаться на `GetOutbounds`/`GetPool`. |
-| **10** | комментарий | `daemon/started_service_command_lx.go:186` | «Only urltest groups **in round_robin mode** implement it» — неточно: `Pool()` объявлен на `*group.URLTest` безусловно; assertion проходит для любой urltest-группы (least_test → `Pool()` вернёт nil). | «Every urltest group implements this; least_test returns nil → empty pool». |
-| **11** | слои | `dns/client.go:262` | 5 вызовов `log*Response` получили новый позиционный аргумент `transport` (стр. 200/204/262/394/525) **без** `// lx:`-маркеров, хотя соседние `emitFailedQuery` помечены `// lx: SPEC 018`. Голая правка upstream-файла (§4). Тихого выпадения нет (параметр обязателен → компилятор поймает), но ребейз-конфликт не подсветит происхождение. | Пометить изменённые строки inline `// lx: SPEC 018`. |
-| **12** | оптимизация | `dns/client_log.go:40` | `answersFromMessage(response)` строится для **каждого** события при активном подписчике, даже если `includeAnswers=false` (фильтр — на стороне сервера). Аллокации строк на каждый резолв. Санкционированный SPEC-компромисс (несколько подписчиков с разными флагами). | Оставить; при желании — агрегированный счётчик `includeAnswers`-подписок. |
-| **13** | комментарий | `option/route.go:31` | Закрывающий маркер `// lx:end` **без имени фичи** — асимметрично `// lx:begin idle-suspend` (стр. 24) и всем прочим блокам. | `// lx:end idle-suspend`. |
-| **14** | неточность | `option/route.go:31` | (та же строка) — **единственный** голый `// lx:end` в репо (46 других именованы). Ломает repo-wide конвенцию именованных маркеров (§4). | То же: `// lx:end idle-suspend`. |
-| **15** | комментарий | `option/route.go:25` | Остаточный плейсхолдер `(XX)` в doc-комментарии `LXIdleSuspend` — «idle threshold **(XX)** for SPEC 020». | Убрать `(XX)` или заменить на unit/дефолт/ссылку. |
-| **16** | неточность | `option/v2ray_xhttp.go:130` | Комментарий `sc_stream_up_server_secs`: «Ignored by the client (**it discards those bytes**)» — такой логики нет: `splitConn.Read` (`conn.go:197`) отдаёт тело в VLESS без фильтрации. Ложная уверенность, что клиент чистит keepalive-padding. | «client sets no server keepalive; does not strip injected padding — verify against target». |
-| **17** | энергия/стабильность | `protocol/group/urltest_balance_lx.go:146` | `setSlots` безусловно зовёт `onChange()` (инвалидация reachability-кэша) на **каждом** health-check, даже если состав пула не изменился. Инертно без `with_lx_idle_suspend`; под тегом — лишняя рекомпутация reachability. PLAUSIBLE. | Сравнивать новый список тегов со `slots` под локом, звать `onChange` только при реальном изменении. |
-| **18** | оптимизация | `protocol/wireguard/endpoint.go:307` | `resumeOnDial` делает безусловный atomic-store `stampActivity()` на **каждом** dial, даже в сборках без `with_lx_idle_suspend` (тик гейтится, stamp — нет). Тривиальный overhead + мёртвая работа. PLAUSIBLE. Санкционированный minimal-diff. | Не заводить фикс (тег-гейтинг 5 call-site'ов раздует ребейз-зону upstream-производного файла). |
-| **19** | устаревшее | `route/rule/rule_item_package_name_regex_test.go:11` | SPEC 013 бэкпортил `package_name_regex` на базу 1.13.13; текущая база `v1.14.0-alpha.35` уже несёт фичу нативно (`rule_item_package_name_regex.go` — unchanged upstream; `option/rule.go:94` — нативно). Тест стал устаревшим артефактом. НЕ нарушение (изолирован в своём `_test.go`). | Пометить SPEC 013 «superseded-by-upstream» ИЛИ удалить тест. Без срочности. |
-| **20** | оптимизация | `transport/masque/connectip/connectip.go:355` | `ipVersion(data)` вычисляется дважды в замыкании `ContainsFunc` по `localRoutes` (per-route, per-packet), хотя версия уже известна из `switch` (стр. 315, `v`). | Захватить `v` из switch, использовать в замыкании. |
-| **21** | комментарий | `transport/masque/connectip/icmp.go:45` | Магическое `1232` (= `minMTU 1280 − 40 − 8`, RFC 4443) для усечения IPv6 ICMP payload — без пояснения; соседняя IPv4-ветка использует осмысленное `ipv4.HeaderLen+8`. PLAUSIBLE. | Добавить однострочный комментарий `1232 = 1280−40−8 (RFC 4443)`. |
-| **22** | неточность | `transport/masque/masque.go:50` | Детект login-fail по **точному** строковому равенству `err.Error() == "CRYPTO_ERROR 0x131 (remote): tls: access denied"`. Bump quic-go, меняющий формат строки → дружелюбная подсказка о TLS-key/cert молча отваливается (функциональность цела). | `strings.Contains(err.Error(), "access denied")` (+ опц. `"0x131"`). Внутри LX-файла. |
-| **23** | мёртвый код | `transport/v2rayxhttp/client.go:64` | Поле `Client.noGRPCHeader` (стр. 64) заполняется из опции (стр. 172), но **нигде не читается** — клиент gRPC-заголовки вообще не эмитит (`meta.go:347` ставит только `Content-Type: application/octet-stream`), омитить нечего. Поле помечено forward-compat, но лежит в основной таблице доки, а не в bucket «Accepted but IGNORED». | Убрать поле+присваивание; перенести `no_grpc_header` в блок IGNORED `lx-config.md:252`. |
-| **24** | комментарий | `transport/v2rayxhttp/meta.go:152` | Битая склейка редакций: «…would create a cycle **is not a concern here**, but…». Смысл искажён (цикла импорта и не было бы; реальная причина — тестируемость). | Переписать в одно предложение про тестируемость `normalizeMeta` без пакета `option`. |
-| **25** | комментарий | `transport/v2rayxhttp/meta.go:289` | Doc-комментарий `applyMeta` обещает «returns the possibly-updated URL path», но функция ничего не возвращает (путь пишется в `request.URL.Path`, стр. 324). Остаток прежнего API. | Убрать фразу про возврат пути. |
-| **26** | комментарий | `transport/wireguard/device_awg.go:19` | Пример формата в doc-блоке обрывается на `…s1=<n>\ns2=<n>…` — s3/s4 отсутствуют, хотя тело эмитит их (стр. 97-98). | Дописать `\ns3=<n>\ns4=<n>` после s2. |
-| **27** | мёртвый код | `transport/wireguard/stun_request_awg.go:77` | `ufrag := make([]byte, 9)` заполняется 9 crypto/rand-байтами, но `stunICEUsername` читает только `seed[0..7]` — байт 8 не читается (безопасная over-allocation, не off-by-one). | `make([]byte, 8)`. |
+| **9** | comment | `daemon/started_service_command_lx.go:139` | The `GetGroups` comment lies: "unary read convention, **like GetRules**" — but `GetRules` (lines 101–104) returns `os.ErrInvalid`, not `status.Error`. Different error conventions. | Remove "like GetRules", refer to `GetOutbounds`/`GetPool`. |
+| **10** | comment | `daemon/started_service_command_lx.go:186` | "Only urltest groups **in round_robin mode** implement it" — inaccurate: `Pool()` is declared on `*group.URLTest` unconditionally; the assertion passes for any urltest group (least_test → `Pool()` returns nil). | "Every urltest group implements this; least_test returns nil → empty pool". |
+| **11** | layers | `dns/client.go:262` | 5 calls of `log*Response` got a new positional argument `transport` (lines 200/204/262/394/525) **without** `// lx:` markers, although the neighboring `emitFailedQuery` ones are marked `// lx: SPEC 018`. A bare edit of an upstream file (§4). Nothing drops silently (the parameter is mandatory → the compiler catches it), but a rebase conflict will not show the origin. | Mark the changed lines inline `// lx: SPEC 018`. |
+| **12** | optimization | `dns/client_log.go:40` | `answersFromMessage(response)` is built for **every** event when a subscriber is active, even if `includeAnswers=false` (the filter is on the server side). String allocations on every resolve. A sanctioned SPEC trade-off (several subscribers with different flags). | Keep; if desired — an aggregated counter of `includeAnswers` subscriptions. |
+| **13** | comment | `option/route.go:31` | The closing marker `// lx:end` **without a feature name** — asymmetric to `// lx:begin idle-suspend` (line 24) and all other blocks. | `// lx:end idle-suspend`. |
+| **14** | inaccuracy | `option/route.go:31` | (the same line) — the **only** bare `// lx:end` in the repo (46 others are named). Breaks the repo-wide named-marker convention (§4). | The same: `// lx:end idle-suspend`. |
+| **15** | comment | `option/route.go:25` | A leftover placeholder `(XX)` in the doc comment of `LXIdleSuspend` — "idle threshold **(XX)** for SPEC 020". | Remove `(XX)` or replace with the unit/default/reference. |
+| **16** | inaccuracy | `option/v2ray_xhttp.go:130` | The `sc_stream_up_server_secs` comment: "Ignored by the client (**it discards those bytes**)" — there is no such logic: `splitConn.Read` (`conn.go:197`) passes the body to VLESS without filtering. False confidence that the client cleans keepalive padding. | "client sets no server keepalive; does not strip injected padding — verify against target". |
+| **17** | power/stability | `protocol/group/urltest_balance_lx.go:146` | `setSlots` unconditionally calls `onChange()` (invalidating the reachability cache) on **every** health check, even if the pool composition did not change. Inert without `with_lx_idle_suspend`; under the tag — an extra reachability recompute. PLAUSIBLE. | Compare the new tag list with `slots` under the lock, call `onChange` only on a real change. |
+| **18** | optimization | `protocol/wireguard/endpoint.go:307` | `resumeOnDial` does an unconditional atomic store `stampActivity()` on **every** dial, even in builds without `with_lx_idle_suspend` (the tick is gated, the stamp is not). Trivial overhead + dead work. PLAUSIBLE. A sanctioned minimal diff. | Do not introduce a fix (tag-gating 5 call sites would bloat the rebase zone of an upstream-derived file). |
+| **19** | outdated | `route/rule/rule_item_package_name_regex_test.go:11` | SPEC 013 backported `package_name_regex` onto the 1.13.13 base; the current base `v1.14.0-alpha.35` already carries the feature natively (`rule_item_package_name_regex.go` — unchanged upstream; `option/rule.go:94` — native). The test became an outdated artifact. NOT a violation (isolated in its own `_test.go`). | Mark SPEC 013 "superseded-by-upstream" OR delete the test. Not urgent. |
+| **20** | optimization | `transport/masque/connectip/connectip.go:355` | `ipVersion(data)` is computed twice in the `ContainsFunc` closure over `localRoutes` (per-route, per-packet), although the version is already known from the `switch` (line 315, `v`). | Capture `v` from the switch, use it in the closure. |
+| **21** | comment | `transport/masque/connectip/icmp.go:45` | The magic `1232` (= `minMTU 1280 − 40 − 8`, RFC 4443) for truncating the IPv6 ICMP payload — with no explanation; the neighboring IPv4 branch uses the meaningful `ipv4.HeaderLen+8`. PLAUSIBLE. | Add a one-line comment `1232 = 1280−40−8 (RFC 4443)`. |
+| **22** | inaccuracy | `transport/masque/masque.go:50` | Login-fail detection by **exact** string equality `err.Error() == "CRYPTO_ERROR 0x131 (remote): tls: access denied"`. A quic-go bump that changes the string format → the friendly hint about the TLS key/cert silently drops off (functionality intact). | `strings.Contains(err.Error(), "access denied")` (+ optionally `"0x131"`). Inside an LX file. |
+| **23** | dead code | `transport/v2rayxhttp/client.go:64` | The field `Client.noGRPCHeader` (line 64) is filled from the option (line 172) but **never read** — the client emits no gRPC headers at all (`meta.go:347` sets only `Content-Type: application/octet-stream`), there is nothing to omit. The field is marked forward-compat, but sits in the main docs table, not in the "Accepted but IGNORED" bucket. | Remove the field+assignment; move `no_grpc_header` to the IGNORED block of `lx-config.md:252`. |
+| **24** | comment | `transport/v2rayxhttp/meta.go:152` | A broken join of revisions: "…would create a cycle **is not a concern here**, but…". The meaning is distorted (there would be no import cycle; the real reason is testability). | Rewrite as one sentence about testability of `normalizeMeta` without the `option` package. |
+| **25** | comment | `transport/v2rayxhttp/meta.go:289` | The doc comment of `applyMeta` promises "returns the possibly-updated URL path", but the function returns nothing (the path is written to `request.URL.Path`, line 324). A leftover of the former API. | Remove the phrase about returning the path. |
+| **26** | comment | `transport/wireguard/device_awg.go:19` | The format example in the doc block breaks off at `…s1=<n>\ns2=<n>…` — s3/s4 are missing, although the body emits them (lines 97-98). | Append `\ns3=<n>\ns4=<n>` after s2. |
+| **27** | dead code | `transport/wireguard/stun_request_awg.go:77` | `ufrag := make([]byte, 9)` is filled with 9 crypto/rand bytes, but `stunICEUsername` reads only `seed[0..7]` — byte 8 is not read (a safe over-allocation, not an off-by-one). | `make([]byte, 8)`. |
 
 ---
+## Refuted by verification (5 — NOT defects)
 
-## Опровергнуто верификацией (5 — НЕ дефекты)
+Recorded so they are not rediscovered:
 
-Зафиксировано, чтобы не переоткрывать:
-
-| Файл:стр | Заявлено | Почему REFUTED |
+| File:line | Claimed | Why REFUTED |
 |----------|----------|----------------|
-| `connectip.go:309` | allow-list входящих расходится между h3/h2 | `localRoutes` пишется ровно в одном месте (`AdvertiseRoute`, стр. 145), вызываемом только из `advertiseDefaultRoute` — расхождение недостижимо. |
-| `client_h2.go:356` | `receiveDatagram` reslice без reclaim → рост backing-массива ∝ throughput | Неверная семантика Go: `append` в forward-sliced slice реаллоцирует при исчерпании cap; монотонного роста нет. |
-| `conn.go:257` | конкурентные `Write` доставляют POST-ы с seq не по порядку | Порядок гарантирован конструкцией (seq присваивается под тем же локом, что и отправка). |
-| `connectip.go:257` | ошибка записи не отменяет чтение → `readFromStream` залипает | Механизм закрытия (CancelRead+Close в `Close()`) разблокирует чтение; сценарий не воспроизводится. |
-| `dnstrack/manager.go:139` | счётчик подписчиков декрементируется безусловно, инкремент — под `err==nil` | Единственный вызывающий использует канонический паттерн `if err != nil { return }` до `defer UnSubscribe` — рассинхрон недостижим. |
+| `connectip.go:309` | the inbound allow-list differs between h3/h2 | `localRoutes` is written in exactly one place (`AdvertiseRoute`, line 145), called only from `advertiseDefaultRoute` — the divergence is unreachable. |
+| `client_h2.go:356` | `receiveDatagram` reslice without reclaim → backing array grows ∝ throughput | Wrong Go semantics: `append` on a forward-sliced slice reallocates when cap is exhausted; there is no monotonic growth. |
+| `conn.go:257` | concurrent `Write` delivers POSTs with seq out of order | Order is guaranteed by construction (seq is assigned under the same lock as the send). |
+| `connectip.go:257` | a write error does not cancel the read → `readFromStream` sticks | The closing mechanism (CancelRead+Close in `Close()`) unblocks the read; the scenario does not reproduce. |
+| `dnstrack/manager.go:139` | the subscriber counter is decremented unconditionally, the increment is under `err==nil` | The only caller uses the canonical pattern `if err != nil { return }` before `defer UnSubscribe` — a desync is unreachable. |
 
 ---
 
-## Что аудит подтвердил как здоровое (baseline)
+## What the audit confirmed as healthy (baseline)
 
-Независимая проверка (вне агентов) + верификация подтвердили:
-`gofmt -l` чист на всех LX-файлах · маркеры `// lx:begin/end` **сбалансированы**
-во всех upstream-файлах (единственная асимметрия — #13/#14, косметика) · изоляция
-за build-tag соблюдена (`with_xhttp`/`with_awg`/`with_lx_command`/`with_lx_idle_suspend`/`with_utls`) ·
-proto-шов §3.6 за маркерами · LX-`panic()` только в AWG-генераторах и защитимы
-(сбой `crypto/rand`/инварианты, зеркалят stdlib/qtls) · idle-suspend loop
-энергетически аккуратен (гейт за тегом+`idleSuspend>0`, floor 5s, кэш-lookup) ·
-sticky-балансер: lock-дисциплина корректна (`resolve`/`onChange` вне лока) ·
-dnstrack: observable-паттерн upstream, atomic-гейт подписчиков, drop-oldest,
-без утечек горутин/каналов.
+An independent check (outside the agents) + verification confirmed:
+`gofmt -l` is clean on all LX files · the `// lx:begin/end` markers are **balanced**
+in all upstream files (the only asymmetry is #13/#14, cosmetic) · build-tag
+isolation is respected (`with_xhttp`/`with_awg`/`with_lx_command`/`with_lx_idle_suspend`/`with_utls`) ·
+the proto seam §3.6 is behind markers · LX `panic()` only in the AWG generators and defensible
+(a `crypto/rand` failure/invariants, mirror stdlib/qtls) · the idle-suspend loop
+is power-careful (gate behind the tag+`idleSuspend>0`, floor 5s, cache lookup) ·
+sticky balancer: lock discipline is correct (`resolve`/`onChange` outside the lock) ·
+dnstrack: the upstream observable pattern, an atomic subscriber gate, drop-oldest,
+no goroutine/channel leaks.
 
 ---
 
-## Рекомендация по приоритизации
+## Prioritization recommendation
 
-1. **#1** (P0) — единственная находка с продовым импактом (перманентное зависание
-   masque-outbound). Внести до следующего rc.
-2. **#2** (P1) — узкий триггер, но последствие = hang ядра Android; фикс
-   тривиален (1 строка в `SuspendAmneziaWG`).
-3. **#3–#8** (P2) — по возможности; #4 (доки sip) и #8 (доки+логика s3/s4) — самые
-   заметные пользователю.
-4. **#9–#27** (P3) — гигиена; собрать в один «lx(audit): docs/comment/dead-code
-   cleanup»-коммит. Исключения: **#18** — НЕ трогать (раздует ребейз);
-   **#12/#17** — оставить (санкционированные компромиссы). **#13/#14** —
-   обязательны (маркерная конвенция §4, дёшево).
+1. **#1** (P0) — the only finding with a production impact (a permanent hang of the
+   masque outbound). Land before the next rc.
+2. **#2** (P1) — a narrow trigger, but the consequence = an Android kernel hang; the fix is
+   trivial (1 line in `SuspendAmneziaWG`).
+3. **#3–#8** (P2) — when possible; #4 (sip docs) and #8 (docs+logic s3/s4) are the most
+   visible to the user.
+4. **#9–#27** (P3) — hygiene; collect into one "lx(audit): docs/comment/dead-code
+   cleanup" commit. Exceptions: **#18** — do NOT touch (it would bloat the rebase);
+   **#12/#17** — keep (sanctioned trade-offs). **#13/#14** —
+   mandatory (marker convention §4, cheap).

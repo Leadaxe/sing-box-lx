@@ -421,14 +421,14 @@ Applies in `fastest`, including with `tolerance: false`. The rules are
   switch and on the final selection. If your own network went down — there are no penalties,
   complaints take the selected nodes off one by one. Nested groups multiply the second
   attempts: each group has its own. The full list —
-  [the algorithm of task 168 §7](../../TASKS/019-URLTEST/ALGORITHM.md#7-ограничения), L9–L15.
+  [the algorithm of task 168 §7](../../TASKS/019-URLTEST/ALGORITHM.md#7-limits), L9–L15.
 - **`failover` does not tell a dead node from an unreachable site.** A node
   that answers a check but breaks live connections stays
   current.
 - **Members below the current one in `failover` may receive probes not from the group**:
   from another group where they are also members, from the own timer of a nested
   group and from app measurements. The full list of limitations is in
-  [the algorithm of task 168](../../TASKS/019-URLTEST/ALGORITHM.md#7-ограничения).
+  [the algorithm of task 168](../../TASKS/019-URLTEST/ALGORITHM.md#7-limits).
 
 ## Tasks of the feature
 

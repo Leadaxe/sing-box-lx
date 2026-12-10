@@ -1,47 +1,49 @@
-# PLAN 023 — Durable-зеркало musl-тулчейна
+# PLAN 023 — Durable mirror of the musl toolchain
 
-## 1. Архитектура: три источника, строгий приоритет
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-На каждую арку в `build_linux_musl`:
+## 1. Architecture: three sources, strict priority
+
+For each architecture in `build_linux_musl`:
 
 ```
-1. actions/cache@v4   (тёплый; ref-scoped, вытесняется)   ── попадание → download-toolchain = no-op
-2. lx release-mirror  (musl-toolchain-cache/<cronet>)      ── попадание → распаковали, download-toolchain = no-op
-3. snapshot.debian.org (download-toolchain, retry×5)       ── последний fallback (как сегодня)
+1. actions/cache@v4   (warm; ref-scoped, evicted)          ── hit → download-toolchain = no-op
+2. lx release-mirror  (musl-toolchain-cache/<cronet>)      ── hit → unpacked, download-toolchain = no-op
+3. snapshot.debian.org (download-toolchain, retry×5)       ── last fallback (as today)
 ```
 
-Падение только если промахнулись **все три**. Шаги 1 и 3 уже есть; SPEC добавляет шаг 2 между ними и **producer** для наполнения зеркала.
+It fails only if **all three** missed. Steps 1 and 3 already exist; the SPEC adds step 2 between them and a **producer** to fill the mirror.
 
-## 2. Что кешируется (роли директорий под `~/cronet-go/naiveproxy/src/`)
+## 2. What is cached (roles of the directories under `~/cronet-go/naiveproxy/src/`)
 
-| Директория | Роль | Зависит от арки? |
+| Directory | Role | Depends on the architecture? |
 |------------|------|------------------|
-| `third_party/llvm-build/` | clang (host-arch toolchain) | нет (SHARED) |
-| `gn/out/` | gn binary | нет (SHARED) |
-| `chrome/build/pgo_profiles/` | PGO-профили | нет (SHARED) |
-| `out/sysroot-build/` | Debian sysroot | **да (PER-ARCH)** |
+| `third_party/llvm-build/` | clang (host-arch toolchain) | no (SHARED) |
+| `gn/out/` | gn binary | no (SHARED) |
+| `chrome/build/pgo_profiles/` | PGO profiles | no (SHARED) |
+| `out/sysroot-build/` | Debian sysroot | **yes (PER-ARCH)** |
 
-**Решение по упаковке:** один tar на арку, корень `naiveproxy/src`, содержит все 4 директории. clang дублируется на 4 арки — расточительно по storage, но storage бесплатен, а restore тривиален (`tar -C naiveproxy/src -xf`). Сжатие **zstd** (clang жмётся ~3-4×); ожидаемый размер ассета ~0.5–0.9 ГБ — под лимитом GitHub 2 ГБ/файл. Если вырастет за лимит — разбить на `shared` + per-arch `sysroot` (fallback-план, §4).
+**Packaging decision:** one tar per architecture, root `naiveproxy/src`, containing all 4 directories. clang is duplicated across the 4 architectures — wasteful in storage, but storage is free and restore is trivial (`tar -C naiveproxy/src -xf`). Compression is **zstd** (clang compresses ~3-4×); the expected asset size is ~0.5–0.9 GB — under the GitHub limit of 2 GB per file. If it grows past the limit — split into `shared` + per-arch `sysroot` (fallback plan, §4).
 
-## 3. Producer — `.github/workflows/lx-musl-toolchain-mirror.yml` (новый)
+## 3. Producer — `.github/workflows/lx-musl-toolchain-mirror.yml` (new)
 
-- Триггер: `workflow_dispatch` (запускается **вручную при бампе `CRONET_GO_VERSION`**).
-- Матрица арок = та же, что в release (amd64/arm64/armv7/mipsle).
-- Шаги (переиспользуют логику release-джобы 1:1, чтобы дерево совпадало):
+- Trigger: `workflow_dispatch` (run **by hand on a `CRONET_GO_VERSION` bump**).
+- Architecture matrix = the same as in the release (amd64/arm64/armv7/mipsle).
+- Steps (reuse the release job logic 1:1 so the trees match):
   1. checkout, setup-go.
   2. Clone cronet-go (pin `CRONET_GO_VERSION`).
-  3. Regenerate Debian keyring (retry — как в release).
-  4. `download-toolchain` (retry — как в release; это единственная точка, где producer зависит от snapshot.debian.org, разово).
+  3. Regenerate the Debian keyring (retry — as in the release).
+  4. `download-toolchain` (retry — as in the release; this is the only point where the producer depends on snapshot.debian.org, once).
   5. `tar --zstd -C ~/cronet-go/naiveproxy/src -cf toolchain-<arch>-<cronet>.tar.zst third_party/llvm-build gn/out chrome/build/pgo_profiles out/sysroot-build`.
-  6. Убедиться, что релиз `musl-toolchain-cache` существует (`gh release create musl-toolchain-cache --prerelease --notes … || true`), затем `gh release upload musl-toolchain-cache <asset> --clobber`.
-- `permissions: contents: write` (нужно для upload).
-- Concurrency: последовательная заливка не требуется (`--clobber` идемпотентен per-asset-name).
+  6. Make sure the `musl-toolchain-cache` release exists (`gh release create musl-toolchain-cache --prerelease --notes … || true`), then `gh release upload musl-toolchain-cache <asset> --clobber`.
+- `permissions: contents: write` (needed for the upload).
+- Concurrency: sequential upload is not required (`--clobber` is idempotent per asset name).
 
-**Имя ассета:** `toolchain-<arch>-<CRONET_GO_VERSION>.tar.zst` — версия в имени → бамп cronet автоматически даёт новый ассет, старый не перетирается (можно чистить вручную).
+**Asset name:** `toolchain-<arch>-<CRONET_GO_VERSION>.tar.zst` — the version in the name → a cronet bump automatically gives a new asset, the old one is not overwritten (can be cleaned by hand).
 
-## 4. Restore-шов в `lx-release.yml` (правка lx-owned)
+## 4. Restore seam in `lx-release.yml` (lx-owned edit)
 
-Новый шаг **между** `Cache Chromium toolchain` (actions/cache) и `Download Chromium musl toolchain`:
+A new step **between** `Cache Chromium toolchain` (actions/cache) and `Download Chromium musl toolchain`:
 
 ```yaml
 - name: Restore musl toolchain from lx mirror (fallback for snapshot.debian.org)
@@ -65,22 +67,22 @@
     fi
 ```
 
-- `gh` и `GITHUB_TOKEN` дают read-доступ к релизам того же репо — токена достаточно, секретов не нужно.
-- Существующий `Download Chromium musl toolchain` **не меняется** (остаётся fallback): если restore заполнил дерево, `build-naive download-toolchain` увидит всё на месте и не пойдёт в сеть; если mirror промахнулся — тянет с snapshot как сегодня.
+- `gh` and `GITHUB_TOKEN` give read access to the releases of the same repo — the token is enough, no secrets are needed.
+- The existing `Download Chromium musl toolchain` is **unchanged** (it stays as the fallback): if restore filled the tree, `build-naive download-toolchain` sees everything in place and does not go to the network; if the mirror missed — it pulls from snapshot as today.
 
-## 5. Порядок «курица-яйцо»
+## 5. Chicken-and-egg order
 
-1. Слить SPEC-правки (restore-шаг + producer workflow).
-2. Один раз запустить producer **при живом snapshot.debian.org** → зеркало заполнено.
-3. С этого момента любой release restore'ит из зеркала на cache-miss; snapshot.debian.org больше не блокирует релизы (только как 3-й fallback).
+1. Merge the SPEC edits (restore step + producer workflow).
+2. Run the producer once **while snapshot.debian.org is up** → the mirror is filled.
+3. From then on every release restores from the mirror on a cache miss; snapshot.debian.org no longer blocks releases (only as the 3rd fallback).
 
 ## 6. DoD
 
-- `actionlint`/синтаксис workflow валиден (проверить локально `actionlint` если есть, иначе YAML-parse).
-- Producer собрал и залил 4 ассета в `musl-toolchain-cache`.
-- Тестовый release-прогон на cache-miss восстановился из зеркала (в логе `restored toolchain from lx mirror`), snapshot.debian.org не дёргался.
-- IMPLEMENTATION_REPORT.md заполнен; статус SPEC → C; Roadmap обновлён.
+- `actionlint`/workflow syntax is valid (check locally with `actionlint` if available, otherwise a YAML parse).
+- The producer built and uploaded 4 assets to `musl-toolchain-cache`.
+- A test release run on a cache miss restored from the mirror (the log shows `restored toolchain from lx mirror`), snapshot.debian.org was not hit.
+- IMPLEMENTATION_REPORT.md is filled in; SPEC status → C; Roadmap updated.
 
-## 7. Зона ребейза
+## 7. Rebase zone
 
-Нулевая. Обе workflow lx-owned, upstream их не содержит и не трогает.
+None. Both workflows are lx-owned; upstream does not contain or touch them.

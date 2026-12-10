@@ -172,10 +172,10 @@ initiation. Классификатор, который считает состо
 magic-слова в пакете. Отсюда класс пограничных случаев, пойманных в
 форке. При малых `s1`–`s4` (0–3 байта) magic-слово попадает на позиции,
 которые в других путях заняты служебными байтами, и его легко затереть
-([magic-слово и reserved-байты](../SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md)).
+([magic-слово и reserved-байты](../SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md)).
 `s4` сдвигал пакет вправо в буфере, выделенном без запаса под паддинг, и
 первый же пакет данных ронял процесс
-([выход паддинга транспорта AWG за буфер](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md)).
+([выход паддинга транспорта AWG за буфер](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md)).
 
 > ⚠️ Обфускация симметрична: любое расхождение параметра с сервером даёт
 > один и тот же симптом — «нода не встаёт», без диагностики. Особый случай —
@@ -364,7 +364,7 @@ PPPoE, мобильные сети и вложенные туннели.
   при старте. Проверка считает против консервативных 1492 (PPPoE), поэтому
   может сработать на несколько байт ниже Ethernet-потолка. Туннель всё равно
   поднимается: предупреждение рекомендательное.
-- Внешний сокет не форсит DF ([фрагментация UDP во вложенных туннелях](../SPECS/TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md)):
+- Внешний сокет не форсит DF ([фрагментация UDP во вложенных туннелях](../SPECS/TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.ru.md)):
   негабаритная датаграмма IP-фрагментируется, а не дропается. На этом
   работают вложенные туннели: AWG через `detour` поверх другого WG или
   MASQUE, где внешняя датаграмма негабаритна рутинно. Явный
@@ -430,7 +430,7 @@ Tailscale, который сидит на том же форке
 - `jmin > jmax` — ошибка конфига, а не паника генератора на первом
   хендшейке ([проверка junk-параметров](../SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md));
 - длины CPS ограничены: без границ отрицательная длина даёт выход за
-  slice, огромная — OOM ([выход паддинга транспорта AWG за буфер](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md));
+  slice, огромная — OOM ([выход паддинга транспорта AWG за буфер](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md));
 - диапазон `h` на всю ширину `uint32` — переполнение и паника генератора;
 - пересечение диапазонов `h1`–`h4` — `headers must not overlap`;
 - `header_protection_key` при любом `s1`–`s4` < 12 — отказ с именем поля,
@@ -697,9 +697,9 @@ AWG — одна из двух транспортных фич, с которы�
   [диапазонные `h`](../SPECS/TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md),
   [проверка junk-параметров](../SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md),
   [сахар маскировки](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md),
-  [выход паддинга за буфер](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md),
-  [magic-слово и reserved-байты](../SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md),
-  [DF и вложенные туннели](../SPECS/TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md),
+  [выход паддинга за буфер](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md),
+  [magic-слово и reserved-байты](../SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md),
+  [DF и вложенные туннели](../SPECS/TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.ru.md),
   [аудит паритета](../SPECS/TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md),
   [защита заголовка AWG3](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md),
   [классификация приёма](../SPECS/TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md),

@@ -1,46 +1,48 @@
-# SPEC 016 — Connections: гонка map (нет мьютекса в ApplyEvents/Filter/Iterator)
+# SPEC 016 — Connections: map race (no mutex in ApplyEvents/Filter/Iterator)
 
-**Фича:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — долг ядра: data race → fatal |
-| Статус | C (complete) — `sync.Mutex` добавлен в `Connections`, race-тест зелёный под `-race` |
-| Приоритет | High — приводил к `fatal error` и abort всего процесса при ≥2 подписчиках `CommandConnections` |
-| Файл | `experimental/libbox/command_types.go` |
-| Связанные | [[SPECS/TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION]] · [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] |
+| Type | B (bug) — core debt: data race → fatal |
+| Status | C (complete) — `sync.Mutex` added to `Connections`, the race test is green under `-race` |
+| Priority | High — caused a `fatal error` and an abort of the whole process with ≥2 `CommandConnections` subscribers |
+| File | `experimental/libbox/command_types.go` |
+| Related | [[SPECS/TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION]] · [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] |
 
-Клиентский обход LxBox §170 (per-client аккумуляторы) остаётся штатной схемой для
-потребителей разной скорости/фильтра; мьютекс — страховка корректности класса и защита
-от третьего потребителя, не повод откатывать клиентскую схему.
+The LxBox §170 client workaround (per-client accumulators) stays the standard scheme for
+consumers of different speed/filter; the mutex is a safety net for the correctness of the whole
+class and a guard against a third consumer, not a reason to roll back the client scheme.
 
-## Реализация (Fixed)
+## Implementation (Fixed)
 
-`Connections` получил `access sync.Mutex`. Под локом — все публичные методы, трогающие
-`connectionMap`/`input`/`filtered`: `ApplyEvents`, `FilterState`, `SortByDate/Traffic/TrafficTotal`,
-`Iterator`. Тонкости, заложенные в фикс:
+`Connections` got `access sync.Mutex`. All public methods that touch
+`connectionMap`/`input`/`filtered` run under the lock: `ApplyEvents`, `FilterState`, `SortByDate/Traffic/TrafficTotal`,
+`Iterator`. Details built into the fix:
 
-- **Нереентрантность.** `ApplyEvents` внутри звал `FilterState` (строка 174). `sync.Mutex`
-  не реентрантный → прямой лок в обоих методах = deadlock. Поэтому `FilterState` разделён
-  на публичный (берёт лок) и приватный `filterState` (тело без лока); `ApplyEvents` зовёт
-  приватный под уже взятым локом. Поле `filterState int32` переименовано в `filterStateValue`
-  (имя `filterState` занято приватным методом — поле и метод в одном namespace типа).
-- **`evictClosedConnections`** оставлен без собственного лока: он приватный и вызывается
-  только из `ApplyEvents`, который лок уже держит.
-- **`Iterator` отдаёт КОПИЮ** `filtered` (`append([]Connection(nil), c.filtered...)`):
-  gomobile-потребитель обходит итератор уже вне Go-вызова (лок отпущен), поэтому снимок, а
-  не живой срез, который параллельный `ApplyEvents`/`SortBy` перезаписывает.
+- **Non-reentrancy.** `ApplyEvents` called `FilterState` inside (line 174). `sync.Mutex`
+  is not reentrant → taking the lock directly in both methods = deadlock. So `FilterState` is split
+  into a public one (takes the lock) and a private `filterState` (the body without the lock); `ApplyEvents` calls
+  the private one under the already-held lock. The field `filterState int32` is renamed to `filterStateValue`
+  (the name `filterState` is taken by the private method — a field and a method share one namespace of the type).
+- **`evictClosedConnections`** is left without its own lock: it is private and is called
+  only from `ApplyEvents`, which already holds the lock.
+- **`Iterator` returns a COPY** of `filtered` (`append([]Connection(nil), c.filtered...)`):
+  the gomobile consumer walks the iterator already outside the Go call (the lock is released), so it gets a snapshot,
+  not the live slice that a parallel `ApplyEvents`/`SortBy` overwrites.
 
-Верификация: `experimental/libbox/command_types_race_test.go` —
-`go test -race -run TestConnectionsConcurrentAccess` зелёный (writer `ApplyEvents` ∥ 3
-readers `Iterator`/`FilterState`/`SortByDate` на одном `*Connections`, 2000 раундов).
-`go build ./...` и `-tags with_lx_command` зелёные, `gofmt` чистый.
+Verification: `experimental/libbox/command_types_race_test.go` —
+`go test -race -run TestConnectionsConcurrentAccess` is green (writer `ApplyEvents` ∥ 3
+readers `Iterator`/`FilterState`/`SortByDate` on one `*Connections`, 2000 rounds).
+`go build ./...` and `-tags with_lx_command` are green, `gofmt` is clean.
 
-## Симптом
+## Symptom
 
-При двух одновременных подписчиках на `CommandConnections` (например клиент с
-открытым Stats-экраном + клиент-профайлер, оба слушают connections-стрим)
-процесс падает:
+With two simultaneous subscribers to `CommandConnections` (for example a client with
+the Stats screen open + a profiler client, both listening to the connections stream)
+the process crashes:
 
 ```
 fatal error: concurrent map iteration and map write
@@ -50,16 +52,16 @@ libbox.(*Connections).ApplyEvents(...)
 ... WriteConnectionEvents → handleConnectionsStream
 ```
 
-→ `SIGABRT`, весь процесс умирает (на хост-приложении — Android-процесс целиком).
+→ `SIGABRT`, the whole process dies (on the host app — the whole Android process).
 
-## Корень
+## Root cause
 
-`Connections` (command_types.go:115) держит разделяемое изменяемое состояние
-**без какой-либо синхронизации**:
+`Connections` (command_types.go:115) holds shared mutable state
+**without any synchronization**:
 
 ```go
 type Connections struct {
-    connectionMap map[string]*Connection  // ← map, читается+пишется
+    connectionMap map[string]*Connection  // ← map, read+written
     input         []Connection
     filtered      []Connection
     filterState   int32
@@ -67,48 +69,48 @@ type Connections struct {
 }
 ```
 
-Методы, читающие/пишущие это состояние, вызываются из РАЗНЫХ горутин (по одной
-на gRPC-подписчика `handleConnectionsStream`), но не защищены:
+The methods that read/write this state are called from DIFFERENT goroutines (one
+per gRPC subscriber of `handleConnectionsStream`), but are not protected:
 
-| Метод | Строки | Доступ к connectionMap/input/filtered |
+| Method | Lines | Access to connectionMap/input/filtered |
 |---|---|---|
-| `ApplyEvents` | 129-179 | пишет map (142/157), пересоздаёт (134), удаляет, **итерирует map** (170) |
-| `evictClosedConnections` | 181-190 | итерирует + delete map (182/187) |
-| `FilterState` | 192-212 | читает input, пишет filtered |
-| `SortByDate/Traffic/TrafficTotal` | 214-252 | сортирует filtered in-place |
-| `Iterator` | 254+ | читает filtered |
+| `ApplyEvents` | 129-179 | writes the map (142/157), recreates it (134), deletes, **iterates the map** (170) |
+| `evictClosedConnections` | 181-190 | iterates + deletes from the map (182/187) |
+| `FilterState` | 192-212 | reads input, writes filtered |
+| `SortByDate/Traffic/TrafficTotal` | 214-252 | sorts filtered in place |
+| `Iterator` | 254+ | reads filtered |
 
-Когда подписчик A в `ApplyEvents` итерирует `connectionMap` (range на :170),
-а подписчик B одновременно пишет в ту же map (:142) — Go-runtime детектит
-`concurrent map iteration and map write` и делает `fatal error` (неперехватываемо,
-не `recover()`-able).
+When subscriber A iterates `connectionMap` in `ApplyEvents` (range at :170),
+and subscriber B writes to the same map at the same time (:142), the Go runtime detects
+`concurrent map iteration and map write` and raises a `fatal error` (not catchable,
+not `recover()`-able).
 
-Каждый CommandClient-подписчик ядра получает свой `WriteConnectionEvents`-колбэк
-→ если фасад/хост шарит один `*Connections` между подписчиками, гонка
-неизбежна при ≥2 активных потребителях.
+Every core CommandClient subscriber gets its own `WriteConnectionEvents` callback
+→ if the facade/host shares one `*Connections` between subscribers, the race
+is unavoidable with ≥2 active consumers.
 
-## Почему всплыло сейчас
+## Why it surfaced now
 
-До CommandClient-миграции connections-стрим в реальных хостах слушал максимум
-один потребитель. С появлением второго (LxBox §168 поднял profilerClient
-параллельно screenClient) гонка стала воспроизводимой за ~20с под трафиком
+Before the CommandClient migration, real hosts had at most one consumer
+listening to the connections stream. When a second one appeared (LxBox §168 started profilerClient
+in parallel with screenClient), the race became reproducible in ~20s under traffic
 (device CPH2411/Android15).
 
-## Клиентский обход (уже сделан, НЕ заменяет фикс ядра)
+## Client workaround (already done, does NOT replace the core fix)
 
-LxBox §170 развёл аккумулятор по-клиентно: отдельный `*Connections` на каждого
-подписчика (`screenAccumulator` + `profilerAccumulator` в `BoxCommandClient.kt`)
-→ две независимые map, горутины не пересекаются. Это убирает краш для ДВУХ
-известных потребителей, но:
-- не чинит сам класс гонки в ядре;
-- третий потребитель `CommandConnections` (или любой хост, шарящий один
-  `*Connections`) вернёт `fatal error`;
-- дублирует состояние (каждый клиент держит свою копию connectionMap).
+LxBox §170 split the accumulator per client: a separate `*Connections` for each
+subscriber (`screenAccumulator` + `profilerAccumulator` in `BoxCommandClient.kt`)
+→ two independent maps, the goroutines do not intersect. This removes the crash for the TWO
+known consumers, but:
+- it does not fix the race class itself in the core;
+- a third `CommandConnections` consumer (or any host that shares one
+  `*Connections`) brings back the `fatal error`;
+- it duplicates state (each client holds its own copy of connectionMap).
 
-## Предлагаемый фикс ядра
+## Proposed core fix
 
-Добавить `sync.Mutex` (или `RWMutex`) в `Connections` и обернуть им все методы,
-трогающие `connectionMap`/`input`/`filtered`/`filterState`:
+Add a `sync.Mutex` (or `RWMutex`) to `Connections` and wrap in it all methods
+that touch `connectionMap`/`input`/`filtered`/`filterState`:
 
 ```go
 type Connections struct {
@@ -123,27 +125,27 @@ type Connections struct {
 func (c *Connections) ApplyEvents(events *ConnectionEvents) {
     c.access.Lock()
     defer c.access.Unlock()
-    // ... существующее тело ...
+    // ... the existing body ...
 }
-// аналогично: evictClosedConnections (или звать под уже взятым локом из
-// ApplyEvents — оно приватное), FilterState, SortBy*, Iterator-snapshot.
+// likewise: evictClosedConnections (or call it under the already-held lock from
+// ApplyEvents — it is private), FilterState, SortBy*, Iterator snapshot.
 ```
 
-Тонкость: `Iterator()` отдаёт наружу срез `filtered` — под локом сделать
-**копию** для итератора, чтобы потребитель не держал лок во время обхода и не
-читал срез, мутируемый параллельным `ApplyEvents`.
+Detail: `Iterator()` hands the `filtered` slice outward — under the lock make a
+**copy** for the iterator, so that the consumer does not hold the lock during the walk and does not
+read a slice mutated by a parallel `ApplyEvents`.
 
-После фикса ядра клиентский обход §170 можно упростить обратно к одному
-shared-аккумулятору (необязательно — текущий per-client тоже корректен).
+After the core fix, the §170 client workaround can be simplified back to one
+shared accumulator (optional — the current per-client one is correct too).
 
-## Проверка
+## Verification
 
-- Race-detector: `go test -race` с двумя горутинами, гоняющими `ApplyEvents`
-  и `Iterator()` на одном `*Connections`.
-- Интеграция: два CommandClient-подписчика `CommandConnections` под трафиком
-  >60с — нет `fatal error: concurrent map`.
+- Race detector: `go test -race` with two goroutines running `ApplyEvents`
+  and `Iterator()` on one `*Connections`.
+- Integration: two CommandClient subscribers of `CommandConnections` under traffic
+  for >60s — no `fatal error: concurrent map`.
 
-## Референс клиентской стороны
+## Client-side reference
 
 LxBox: `docs/spec/tasks/170-connections-accumulator-per-client-race.md`,
 `BoxCommandClient.kt` (screenAccumulator/profilerAccumulator).

@@ -154,7 +154,7 @@ outbound'ов, где исходящая датаграмма помечаетс
 
 | Задача | Роль | Статус |
 |--------|------|--------|
-| [021 — MASQUE_CONNECT_IP_OUTBOUND](../../TASKS/021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) | Outbound целиком: профили, транспорты, туннель | C |
+| [021 — MASQUE_CONNECT_IP_OUTBOUND](../../TASKS/021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md) | Outbound целиком: профили, транспорты, туннель | C |
 | [062 — MASQUE_CONFIG_SCHEMA](../../TASKS/062-MASQUE_CONFIG_SCHEMA/SPEC.md) | Сводная задача (2026-12-08): схема конфига masque; записи 062 и [131](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-131) — в её HISTORY.md | C |
 | [062 — MASQUE_CONFIG_SCHEMA_MIGRATION](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) | Конфиг к общему стандарту: `vhttp` вместо `network` (алиас `network` снят в lx.18), штатный блок TLS вместо плоских ключей — те пока на алиасах с предупреждением | C |
 | [074 — MASQUE_VHTTP_AUTO](../../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.md) | `vhttp: auto` — дефолт: глухой h3 через xhttp-хоп → откат на h2 за секунды (отвязанный fallback по таймеру 3 с, победивший режим запоминается) | D |
@@ -173,7 +173,7 @@ outbound'ов, где исходящая датаграмма помечаетс
 Полная таблица параметров — `CONFIG.md` в задаче 021; таблица соответствия
 старых и новых ключей — в конфиг-справочнике ([docs-lx/lx-config.ru.md §4](../../../docs-lx/lx-config.ru.md)).
 
-Смежное: [028](../../TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) — туннель
+Смежное: [028](../../TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.ru.md) — туннель
 не работал внутри другого туннеля, см. [HOTFIXES](../004-HOTFIXES/FEATURE.md).
 
 ## Документация

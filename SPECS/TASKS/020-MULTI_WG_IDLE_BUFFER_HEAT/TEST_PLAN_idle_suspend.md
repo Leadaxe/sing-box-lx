@@ -1,5 +1,7 @@
 # SPEC 020 — Idle-suspend live test plan (Down/Up model)
 
+> 🌐 Русская версия: **[TEST_PLAN_idle_suspend.ru.md](TEST_PLAN_idle_suspend.ru.md)**.
+
 Branch: `lx-spec020-idle-suspend`. This validates the **shipped** idle-suspend
 (commits `c55cf11e` core, `ace08f7a` event cache, `239c0515` tests). Goal: on a
 real run, confirm an idle + unreachable WG/AWG endpoint is brought `Down`
@@ -383,99 +385,99 @@ RESEARCH.md device gap is closed on Android, not just desktop.
 
 ---
 
-## §NEW — live-план ревизии 2026-07-15 (НЕ прогнан)
+## §NEW — live plan of the 2026-07-15 revision (NOT run)
 
-Юнит-тесты зелёные (`go test -race` route/, protocol/wireguard/, protocol/group/,
-transport/wireguard/ с тегами и без); на устройстве проверить:
+The unit tests are green (`go test -race` route/, protocol/wireguard/, protocol/group/,
+transport/wireguard/ with and without tags); to check on the device:
 
-1. **Pause-wake не воскрешает.** Усыпить N недостижимых нод (лог `lx idle: suspend`),
-   выключить/включить экран (или wifi↔cellular). Ожидание: НЕТ повторных suspend-строк
-   (устройства не поднимались), recv-воркеры остаются 0 (goroutine profile), дайл через
-   ноду по-прежнему будит (`lx idle: wake ... by=dial`).
-2. **Transfer-гейт.** Начать долгую закачку через WG-ноду в round_robin-пуле, добиться
-   вытеснения ноды из пула (или переключить селектор прочь). Ожидание: закачка живёт,
-   нода НЕ гасится, пока идут байты; после завершения закачки — suspend через порог.
-3. **Probe-гейт.** Селектор уходит с urltest-группы. Ожидание: в логе НЕТ probe-циклов
-   группы после ухода (до idle_timeout тикер жив, но пробы пропущены); члены группы
-   засыпают один раз и не флапают. Возврат селектора → пробы возобновляются немедленно.
-4. **`lx_idle_suspend_reachable: "30m"`.** Ночной фон без трафика: члены пула гаснут
-   через ~30m (лог), первый утренний дайл будит (+1 handshake), никакого probe-флапа
-   (idle_timeout глушит пробы раньше).
-5. **AWG guard на рестарте.** Селектор [vless, wg] + AWG detour→селектор: выбрать wg,
-   перезапустить приложение. Ожидание: AWG-нода НЕ стартует (лог «will not start»),
-   ядро живо, kernel hang отсутствует. Выбрать vless → рестарт → AWG работает.
-6. **DNS-detour сид.** dns.server с detour на WG-ноду, трафик мимо неё: нода НЕ гаснет
-   (или гаснет только по reachable-порогу), DNS-запросы без периодических +RTT спайков.
-7. **Keepalive-иммунность гейтов.** Недостижимая WG-нода с `persistent_keepalive: 25`:
-   засыпает через порог как обычно (keepalive/rekey-шум не держит её живой) — до
-   ревизии transfer-гейта голая проверка «счётчики сдвинулись» не дала бы ей уснуть
-   никогда. Отдельно: живая TCP-закачка через вытесненный узел (established>0) —
-   узел НЕ гаснет до закрытия потока, независимо от объёма.
-8. **`passive_check: true` (SPEC 019).** Активный браузинг через least_test-группу:
-   в логе НЕТ periodic probe-циклов (выбранный узел пассивно подтверждён), спящие
-   члены не будятся; убить выбранный узел → пробы возобновляются в ближайший тик
-   после лапса сигнала (< interval), группа переключается.
+1. **Pause-wake does not resurrect.** Suspend N unreachable nodes (log `lx idle: suspend`),
+   turn the screen off/on (or switch wifi↔cellular). Expected: NO repeated suspend lines
+   (the devices were not brought up), the recv workers stay at 0 (goroutine profile), a dial through
+   the node still wakes it (`lx idle: wake ... by=dial`).
+2. **Transfer gate.** Start a long download through a WG node in a round_robin pool, get
+   the node evicted from the pool (or switch the selector away). Expected: the download lives,
+   the node is NOT shut down while bytes are flowing; after the download finishes — suspend after the threshold.
+3. **Probe gate.** The selector moves away from a urltest group. Expected: the log shows NO probe cycles
+   of the group after the move (until idle_timeout the ticker is alive, but probes are skipped); the group's members
+   fall asleep once and do not flap. The selector returns → probes resume immediately.
+4. **`lx_idle_suspend_reachable: "30m"`.** Overnight background with no traffic: the pool members shut down
+   after ~30m (log), the first morning dial wakes them (+1 handshake), no probe flapping
+   (idle_timeout silences the probes earlier).
+5. **AWG guard on restart.** Selector [vless, wg] + AWG detour→selector: select wg,
+   restart the app. Expected: the AWG node does NOT start (log "will not start"),
+   the core is alive, no kernel hang. Select vless → restart → AWG works.
+6. **DNS-detour seed.** A dns.server with a detour to a WG node, traffic bypassing it: the node is NOT shut down
+   (or is shut down only by the reachable threshold), DNS queries without periodic +RTT spikes.
+7. **Keepalive immunity of the gates.** An unreachable WG node with `persistent_keepalive: 25`:
+   it falls asleep after the threshold as usual (keepalive/rekey noise does not keep it alive) — before the
+   transfer-gate revision a bare "the counters moved" check would never have let it sleep.
+   Separately: a live TCP download through the evicted node (established>0) —
+   the node is NOT shut down until the stream closes, regardless of volume.
+8. **`passive_check: true` (SPEC 019).** Active browsing through a least_test group:
+   the log shows NO periodic probe cycles (the selected node is confirmed passively), sleeping
+   members are not woken; kill the selected node → probes resume on the nearest tick
+   after the signal lapses (< interval), the group switches.
 
-**§NEW RESULT (2026-07-15):** live-прогон выполнен владельцем на CPH2411
-(LxBox v2.15.4, ядро v1.14.0-lx.4-rc.2, дефолты клиента: 30s/5m/passive on) —
-«всё работает, и прошлое, и текущее». rc.2 промоутнут в стабильный v1.14.0-lx.5.
+**§NEW RESULT (2026-07-15):** the live run was done by the owner on CPH2411
+(LxBox v2.15.4, core v1.14.0-lx.4-rc.2, client defaults: 30s/5m/passive on) —
+"everything works, both the past and the current". rc.2 was promoted to the stable v1.14.0-lx.5.
 
-## §L3 — live-план третьего уровня (lx_idle_teardown), НЕ прогнан
+## §L3 — live plan of the third level (lx_idle_teardown), NOT run
 
-Юнит-покрытие есть (teardown-окно от засыпания, guard-инвариант, цикл
-teardown→rebuild на ЖИВОМ gVisor-стеке, идемпотентный Close, шов тика). На
-устройстве проверить:
+There is unit coverage (the teardown window from falling asleep, the guard invariant, the cycle
+teardown→rebuild on a LIVE gVisor stack, idempotent Close, the tick seam). To check on the
+device:
 
-1. **Снос происходит.** Дефолты (30s/5m/teardown=5m): недостижимая нода
-   засыпает (`lx idle: suspend`), через ~5 мин сна — `lx idle: teardown <tag>
-   slept=5m`. Heap-профиль: netstack ноды (`stack.Stack`) исчез, RSS ниже, чем
-   после одного лишь suspend.
-2. **Rebuild на дайле.** Дайл через снесённую ноду → `lx idle: rebuild <tag>
-   by=dial`, соединение проходит; задержка первого запроса ~0.5–1 с (владелец
-   принял). Второй дайл — уже быстрый.
-3. **Цикл повторяем.** suspend → teardown → rebuild → suspend → teardown: нет
-   утечки горутин/памяти (goroutine profile между циклами ровный).
-4. **AWG-guard сильнее.** Guard-опущенный AWG не сносится и не ребилдится
-   дайлом (лог guard'а, «not ready» на дайле).
-5. **Screen off/on поверх снесённой ноды** — без паник (device=nil), нода
-   остаётся снесённой.
-6. **Резолв при rebuild.** Нода с доменным peer'ом: снос → смена сети → дайл →
-   rebuild резолвит домен заново и поднимается (или чисто фейлит с логом, а
-   следующий дайл повторяет).
+1. **Teardown happens.** Defaults (30s/5m/teardown=5m): an unreachable node
+   falls asleep (`lx idle: suspend`), after ~5 min of sleep — `lx idle: teardown <tag>
+   slept=5m`. Heap profile: the node's netstack (`stack.Stack`) is gone, RSS is lower than
+   after suspend alone.
+2. **Rebuild on dial.** A dial through the torn-down node → `lx idle: rebuild <tag>
+   by=dial`, the connection passes; the first request's latency is ~0.5–1 s (the owner
+   accepted it). The second dial is already fast.
+3. **The cycle is repeatable.** suspend → teardown → rebuild → suspend → teardown: no
+   goroutine/memory leak (the goroutine profile is flat between cycles).
+4. **The AWG guard is stronger.** A guard-downed AWG is neither torn down nor rebuilt
+   by a dial (guard log, "not ready" on the dial).
+5. **Screen off/on over a torn-down node** — no panics (device=nil), the node
+   stays torn down.
+6. **Resolve on rebuild.** A node with a domain peer: teardown → network change → dial →
+   rebuild resolves the domain again and comes up (or fails cleanly with a log, and
+   the next dial retries).
 
-**§L3 RESULT (2026-07-15, CPH2411, ядро v1.14.0-lx.7-rc.2, LxBox 2.15.6-dev.4,
-конфиг: 3 WG/AWG-эндпоинта, дефолты 30s/5m/teardown=5m):** полный цикл
-подтверждён владельцем и приборно.
+**§L3 RESULT (2026-07-15, CPH2411, core v1.14.0-lx.7-rc.2, LxBox 2.15.6-dev.4,
+config: 3 WG/AWG endpoints, defaults 30s/5m/teardown=5m):** the full cycle
+was confirmed by the owner and by instruments.
 
-Лог (тайминги совпали с моделью до секунды — порог + период тика 15с):
+Log (the timings matched the model to the second — threshold + tick period 15s):
 ```
 INFO[0075] lx idle: suspend  🏠 home / awg2-home / WARP(AWG 1.5)  idle=43s
 INFO[0270] lx idle: teardown 🏠 home / awg2-home / WARP(AWG 1.5)  slept=5m19s
 INFO[0585] outbound connection to ya.ru:443
-INFO[0585] lx idle: rebuild  🏠 home  by=dial          ← rebuild ВНУТРИ дайла
-INFO[0592] lx idle: rebuild  WARP (AWG 1.5) by=dial    ← AWG с junk тоже
+INFO[0585] lx idle: rebuild  🏠 home  by=dial          ← rebuild INSIDE the dial
+INFO[0592] lx idle: rebuild  WARP (AWG 1.5) by=dial    ← AWG with junk too
 ```
 
-Профиль горутин (`/diag/pprof?profile=goroutine`) — объективное доказательство
-всех трёх стадий:
+The goroutine profile (`/diag/pprof?profile=goroutine`) is objective proof of
+all three stages:
 
-| Device-горутины | до suspend | после suspend | после teardown | после rebuild |
+| Device goroutines | before suspend | after suspend | after teardown | after rebuild |
 |---|---|---|---|---|
-| `RoutineReceiveIncoming` (recv-воркеры) | есть | **0** | 0 | **2 (вернулись)** |
-| Decryption/Encryption/Handshake/ReadFromTUN/TUNEventReader | есть | есть | **0** | **все вернулись** |
+| `RoutineReceiveIncoming` (recv workers) | present | **0** | 0 | **2 (came back)** |
+| Decryption/Encryption/Handshake/ReadFromTUN/TUNEventReader | present | present | **0** | **all came back** |
 
-Живость после пересборки: URL-тест сквозь новый netstack — `🏠 home` 161 мс,
-`awg2-home` 211 мс, `WARP (AWG 1.5)` 252 мс.
+Liveness after the rebuild: a URL test through the new netstack — `🏠 home` 161 ms,
+`awg2-home` 211 ms, `WARP (AWG 1.5)` 252 ms.
 
-⚠️ **Поправка к ожиданиям по RAM (важно).** Heap до/после teardown:
-36.7 → 36.3 МБ — дельты практически нет. Причина не в фиче: 63% кучи (23.4 МБ)
-держит `GetOutboundBuffer → buf.Get` — **глобальный пул `sing/common/buf`**
-(`submodules/wireguard-go/device/pools.go:113`), общий на процесс; он переживает
-и `Down`, и `Close` **by design** и системе память не возвращает. При 3 нодах
-netstack'и малы на его фоне. Основной выигрыш даёт уровень 1 (recv-буферы,
-измеренные −134 МБ при 8 нодах), teardown добирает netstack — заметно при
-многих нодах. Настоящий следующий рычаг по RAM — `PreallocatedBuffersPerPool`,
-а не уровни сна.
+⚠️ **A correction to the RAM expectations (important).** Heap before/after teardown:
+36.7 → 36.3 MB — practically no delta. The reason is not the feature: 63% of the heap (23.4 MB)
+is held by `GetOutboundBuffer → buf.Get` — **the global `sing/common/buf` pool**
+(`submodules/wireguard-go/device/pools.go:113`), shared by the process; it survives both
+`Down` and `Close` **by design** and does not give memory back to the system. With 3 nodes
+the netstacks are small against its background. The main gain comes from level 1 (recv buffers,
+measured at −134 MB with 8 nodes); teardown picks up the netstack — noticeable with
+many nodes. The real next RAM lever is `PreallocatedBuffersPerPool`,
+not the sleep levels.
 
-НЕ прогнано: screen off/on поверх снесённой ноды, резолв домена при rebuild со
-сменой сети, повторяемость цикла N раз.
+NOT run: screen off/on over a torn-down node, domain resolve on rebuild with a
+network change, repeatability of the cycle N times.

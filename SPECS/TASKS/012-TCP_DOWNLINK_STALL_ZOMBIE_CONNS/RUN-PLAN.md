@@ -1,86 +1,88 @@
-# 012 — RUN-PLAN: прогон зонда `LX_CONN_TRACE` на устройстве
+# 012 — RUN-PLAN: running the `LX_CONN_TRACE` probe on a device
 
-План для **нашей** стороны (LxBox/диагностика) после того, как команда ядра отдаст
-lx-ядро, собранное с зондом из [PROBE.md](PROBE.md). Цель прогона — снять развилку:
-`read=0` (дефект выше copy, в proxy-расшифровке) vs `read>0, write=0` (застряла
-запись в gVisor tun) vs `read>0, write>0` (двигалось, смотреть err/лаг).
+> 🌐 Русская версия: **[RUN-PLAN.ru.md](RUN-PLAN.ru.md)**.
 
-## Предусловия
+A plan for **our** side (LxBox/diagnostics) after the core team hands over an
+lx core built with the probe from [PROBE.md](PROBE.md). The goal of the run is to resolve the fork:
+`read=0` (a defect above copy, in the proxy decryption) vs `read>0, write=0` (the write
+into gVisor tun is stuck) vs `read>0, write>0` (it moved, look at err/lag).
 
-- ✅ **Тестовая сборка готова (22.06.2026):** APK с зондом собран —
-  `app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` (29.3 МБ).
-  Зонд подтверждён в `lib/arm64-v8a/libbox.so` (строки `LX_CONN_TRACE`,
-  `conn_trace_lx.go`). AAR-зонд подменён в `app/android/app/libs/libbox.aar`
-  (sha `221c0e35…`), version-метка сбита на `lx-conn-trace-probe`, собрано в обход
-  `fetch-libbox.sh` (иначе перекачал бы релиз). **Бэкап релиза:**
+## Preconditions
+
+- ✅ **The test build is ready (22.06.2026):** the APK with the probe is built —
+  `app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` (29.3 MB).
+  The probe is confirmed in `lib/arm64-v8a/libbox.so` (strings `LX_CONN_TRACE`,
+  `conn_trace_lx.go`). The AAR probe is swapped into `app/android/app/libs/libbox.aar`
+  (sha `221c0e35…`), the version label is reset to `lx-conn-trace-probe`, built bypassing
+  `fetch-libbox.sh` (otherwise it would re-download the release). **Release backup:**
   `/tmp/libbox-release-backup.aar` (sha `c50786a6…`, =`v1.13.13-lx.14`) +
-  `/tmp/.libbox.version.backup` — для отката после прогона.
-- ⚠️ **Доставка env `LX_CONN_TRACE=1` в процесс ядра — НЕ решена кодом.** `Libbox` API
-  не имеет `Setenv`; `os.Getenv` в Go читает env процесса. Кандидат для рут-устройства:
-  Android wrap-property — `adb shell su -c 'setprop wrap.com.leadaxe.lxbox "LX_CONN_TRACE=1 "'`
-  затем перезапуск приложения (Zygote стартует процесс с этой env). **Проверить на
-  железе, что зонд активировался** (в core-логе при висящем зомби должны пойти
-  `lx-trace download tick#k`). Если wrap-prop не сработает — запросить у команды ядра
-  правку Kotlin (`os.Setenv`/JNI перед `Libbox.setup`) или чтение флага из конфига.
-- CPH2411: USB нестабилен при 100% заряда; wifi-adb IP плавает (.181/.219) — сверять,
-  `ensure-wifi-adb.sh`. На момент готовности APK устройство было отключено — переткнуть кабель.
-- Debug API жив: `adb forward tcp:9269 tcp:9269`, token из памяти `project_dev_endpoints`.
+  `/tmp/.libbox.version.backup` — for rolling back after the run.
+- ⚠️ **Delivering env `LX_CONN_TRACE=1` into the core process is NOT solved in code.** The `Libbox` API
+  has no `Setenv`; `os.Getenv` in Go reads the process env. A candidate for a rooted device:
+  the Android wrap property — `adb shell su -c 'setprop wrap.com.leadaxe.lxbox "LX_CONN_TRACE=1 "'`
+  then restart the application (Zygote starts the process with this env). **Check on
+  hardware that the probe activated** (in the core log, with a hanging zombie, lines
+  `lx-trace download tick#k` must appear). If the wrap property does not work — ask the core team
+  for a Kotlin change (`os.Setenv`/JNI before `Libbox.setup`) or reading the flag from the config.
+- CPH2411: USB is unstable at 100% charge; the wifi-adb IP floats (.181/.219) — check,
+  `ensure-wifi-adb.sh`. At the moment the APK was ready the device was disconnected — replug the cable.
+- The Debug API is alive: `adb forward tcp:9269 tcp:9269`, the token from the memory `project_dev_endpoints`.
 
-## Установка сборки
+## Installing the build
 
 ```
 adb install -r app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-adb shell am start -n com.leadaxe.lxbox/.MainActivity   # стартануть, чтобы Debug API слушал
+adb shell am start -n com.leadaxe.lxbox/.MainActivity   # start it so that the Debug API listens
 ```
-versionCode авто-согласован (§125, vc=2xxx) → встанет поверх релиза без downgrade.
+versionCode is auto-aligned (§125, vc=2xxx) → it installs over the release without a downgrade.
 
-## Шаги
+## Steps
 
-1. **Поднять стрим core-лога В ФАЙЛ заранее** (не через `timeout` — на macOS его нет,
-   это сломало прошлый прогон, см. SPEC уточнение №2):
+1. **Bring up the core log stream INTO A FILE beforehand** (not through `timeout` — it does not exist on macOS,
+   this broke the previous run, see SPEC clarification no. 2):
    ```
    curl -s -N -H "Authorization: Bearer $TOKEN" "http://localhost:9269/logs?source=core" \
      | tee /tmp/lx_trace_run.log
    ```
-   (фоном; перенаправление в файл, без `timeout`-обёртки.)
+   (in the background; redirect to a file, without a `timeout` wrapper.)
 
-2. **Параллельно — синхронный двойной pcap** (как в успешном прогоне): tun0 (WhatsApp-эджи
-   :443) + wlan0 (порт сервера выхода), ОДНОЙ adb-командой (единые часы), от момента SYN.
+2. **In parallel — a synchronized double pcap** (as in the successful run): tun0 (WhatsApp edge
+   :443) + wlan0 (the exit server port), with ONE adb command (a single clock), from the moment of the SYN.
 
-3. **Спровоцировать зомби** (пользователь — живой WhatsApp/Telegram; либо быстрый
-   триггер `PUT /proxies/<selector>` сменой ноды, помня что в проде баг «не на переключение»).
+3. **Provoke a zombie** (the user — live WhatsApp/Telegram; or a quick
+   trigger `PUT /proxies/<selector>` by switching the node, remembering that in production the bug is "not on switching").
 
-4. **Поймать зомби** 1-Hz поллингом `/connections` — зафиксировать `destinationIP` + `sourcePort`.
+4. **Catch the zombie** with 1-Hz polling of `/connections` — record `destinationIP` + `sourcePort`.
 
-5. **Снять лог зонда.** Зонд логирует ДВЕ формы (PROBE №3 + раздел «Гейт»):
-   - `lx-trace download tick#k: read=… write=…` — периодически (дефолт 5s), **пока зомби
-     висит**. Для висящего зомби это и есть прямой снимок: серия `tick#1 write=0`,
-     `tick#2 write=0`… показывает застревание в реальном времени, разрывать НЕ нужно.
-   - `lx-trace download final: read=… write=… err=…` — один раз, при отвисании
-     (↓0→↓2820) или разрыве (`DELETE /connections/<id>`).
-   Искать в `/tmp/lx_trace_run.log` строки `lx-trace download` для нужного conn (сверить
-   с `destinationIP`/`sourcePort` из шага 4).
+5. **Take the probe log.** The probe logs TWO forms (PROBE no. 3 + the section "Gate and overhead"):
+   - `lx-trace download tick#k: read=… write=…` — periodically (default 5s), **while the zombie
+     hangs**. For a hanging zombie this is the direct snapshot: a series `tick#1 write=0`,
+     `tick#2 write=0`… shows the stuck in real time, there is NO need to break it.
+   - `lx-trace download final: read=… write=… err=…` — once, on unsticking
+     (↓0→↓2820) or on a break (`DELETE /connections/<id>`).
+   Look in `/tmp/lx_trace_run.log` for the lines `lx-trace download` for the needed conn (match
+   with `destinationIP`/`sourcePort` from step 4).
 
-6. **Сопоставить** найденную строку с pcap-потоком по времени/объёму (тот же conn).
+6. **Match** the found line with the pcap flow by time/volume (the same conn).
 
-## Чтение результата (развилка)
+## Reading the result (the fork)
 
-| Снимок | Вывод | Следующий шаг расследования |
+| Snapshot | Conclusion | Next investigation step |
 |---|---|---|
-| `read=0 write=0` | proxy (reality/vless) не отдал plaintext, хотя pcap видел зашифрованные 777B | копать **выше** `connectionCopy`: расшифровка/фрейминг vless/reality на download |
-| `read>0 write=0` | байты прочитаны из upstream, не записаны в tun | подтверждение гипотезы SPEC; копать запись в gVisor tun-сокет (флаш/блокировка) |
-| `read>0 write>0` | copy двигался | смотреть `err`/`timeout`; причина в завершении/лаге, не в чистом stuck |
+| `read=0 write=0` | the proxy (reality/vless) did not hand out plaintext, although the pcap saw the encrypted 777B | dig **above** `connectionCopy`: vless/reality decryption/framing on download |
+| `read>0 write=0` | bytes were read from upstream, not written into tun | confirmation of the SPEC hypothesis; dig the write into the gVisor tun socket (flush/blocking) |
+| `read>0 write>0` | copy was moving | look at `err`/`timeout`; the cause is in the completion/lag, not a pure stuck |
 
-## Период тика
+## Tick period
 
-Тик уже встроен. Период задаётся значением `LX_CONN_TRACE`: `1`/`true` → 5s (дефолт);
-`3s`/`1s`/`500ms` → этот период. Для висящего зомби 5s достаточно; если нужен более
-плотный снимок прогресса — поставить `LX_CONN_TRACE=1s`. Помнить: чем чаще тик, тем
-больше строк в core-логе.
+The tick is already built in. The period is set by the value of `LX_CONN_TRACE`: `1`/`true` → 5s (default);
+`3s`/`1s`/`500ms` → that period. For a hanging zombie 5s is enough; if a denser
+snapshot of progress is needed — set `LX_CONN_TRACE=1s`. Remember: the more frequent the tick, the
+more lines in the core log.
 
-## Не забыть
+## Do not forget
 
-- `LX_CONN_TRACE` — только на время диагностики (теряется zero-copy splice, half-close
-  деградирует в Close). После прогона — выключить / поставить релизное ядро обратно.
-- Метод, который сработал и который НЕ менять: синхронный tun0+wlan0 ОДНОЙ командой
-  (единые часы) + 1-Hz поллинг. Точечные несинхронные срезы врут (рассинхрон по времени).
+- `LX_CONN_TRACE` — only for the duration of diagnostics (zero-copy splice is lost, half-close
+  degrades into Close). After the run — turn it off / put the release core back.
+- The method that worked and that must NOT be changed: synchronized tun0+wlan0 with ONE command
+  (a single clock) + 1-Hz polling. Spot unsynchronized slices lie (a time skew).

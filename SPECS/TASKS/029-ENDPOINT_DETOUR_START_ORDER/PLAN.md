@@ -1,37 +1,39 @@
 # PLAN: 029 — ENDPOINT_DETOUR_START_ORDER
 
-## Фазы
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-### Фаза 0 — Локализация (ЗАВЕРШЕНА)
-- [x] Telemetry устройства (:9269): `awg2-home` (detour→`wg-parnas`) мёртв при
-      порядке «потребитель раньше провайдера»; смена порядка чинит.
-- [x] Источник ошибки: только `DetourDialer.init` (`common/dialer/detour.go`),
-      кэш через `sync.Once` навсегда.
-- [x] Инструментированный stack-trace repro: резолв triggered
-      `common.Cast[dialer.UDPListener]` в `NewEndpoint` (фаза Create), до
-      сборки графа.
-- [x] Подтверждено: топосорт `startOutbounds` упорядочивает старт по
-      `Dependencies()` (detour = зависимость), endpoints в него влиты — но
-      резолв утекал в Create, до барьера.
+## Phases
 
-### Фаза 1 — Фикс (ЗАВЕРШЕНА)
-- [x] A: каст egress-anchor обёрнут в `if options.Detour == ""` (убрать
-      преждевременный резолв). Верифицировано: egress-pool неприменим к detour,
-      `UDPListener` только у `DefaultDialer`, bind пере-выводится в транспорте.
-- [x] B: `dialer.InitializeDetour(w.outboundDialer)` в
-      `Start(StartStateStart)` после `endpoint.Start(false)` — за
-      топосорт-барьером. Стадия Start (не Started) — самая ранняя безопасная.
+### Phase 0 — Localization (COMPLETE)
+- [x] Device telemetry (:9269): `awg2-home` (detour→`wg-parnas`) is dead with the
+      order "consumer before provider"; changing the order fixes it.
+- [x] The source of the error: only `DetourDialer.init` (`common/dialer/detour.go`),
+      cached forever via `sync.Once`.
+- [x] An instrumented stack-trace repro: the resolve was triggered by
+      `common.Cast[dialer.UDPListener]` in `NewEndpoint` (the Create phase), before the
+      graph was assembled.
+- [x] Confirmed: the `startOutbounds` topological sort orders the start by
+      `Dependencies()` (detour = a dependency), endpoints are merged into it — but
+      the resolve leaked into Create, before the barrier.
 
-### Фаза 2 — Верификация (ЗАВЕРШЕНА, кроме field)
-- [x] Red/green e2e: `test/wireguard_detour_order_lx_test.go` (потребитель
-      раньше провайдера). RED без фикса (FAIL ~92с), GREEN с фиксом (~2.8с).
-- [x] Регресс: SPEC 020 idle-suspend юниты PASS; SPEC 028 AWG-over-AWG PASS.
-- [x] gofmt/vet/build с lx-тегами чисто.
-- [x] **Field-тест на устройстве** (SPEC §6): сломанный порядок +
-      AWG-over-AWG через `awg2-home` — не проводился; в поле с `v1.14.0-lx.13` без жалоб, снят владельцем 2026-09-24
+### Phase 1 — Fix (COMPLETE)
+- [x] A: the egress-anchor cast is wrapped in `if options.Detour == ""` (removing the
+      premature resolve). Verified: the egress pool is not applicable to a detour,
+      `UDPListener` exists only on `DefaultDialer`, the bind is re-derived in the transport.
+- [x] B: `dialer.InitializeDetour(w.outboundDialer)` in
+      `Start(StartStateStart)` after `endpoint.Start(false)` — behind the
+      topological-sort barrier. The Start stage (not Started) is the earliest safe one.
 
-## Риски
-- Фикс трогает `Endpoint.Start` — общий для SPEC 020 wake-пути; проверено, что
-  `InitializeDetour` durable через suspend/resume (dialer один на процесс).
-- `StartStateStart` полагается на топосорт-порядок endpoints — верифицировано
-  на исходниках (`startOutbounds` + `Dependencies()` = detour).
+### Phase 2 — Verification (COMPLETE, except field)
+- [x] A red/green e2e: `test/wireguard_detour_order_lx_test.go` (consumer
+      before provider). RED without the fix (FAIL ~92s), GREEN with the fix (~2.8s).
+- [x] Regression: the SPEC 020 idle-suspend units PASS; SPEC 028 AWG-over-AWG PASS.
+- [x] gofmt/vet/build with the lx tags are clean.
+- [x] **A field test on the device** (SPEC §6): the broken order +
+      AWG-over-AWG through `awg2-home` — was not run; in the field with `v1.14.0-lx.13` with no complaints, dropped by the owner 2026-09-24
+
+## Risks
+- The fix touches `Endpoint.Start` — shared with the SPEC 020 wake path; verified that
+  `InitializeDetour` is durable through suspend/resume (one dialer per process).
+- `StartStateStart` relies on the topological-sort order of endpoints — verified
+  in the sources (`startOutbounds` + `Dependencies()` = detour).

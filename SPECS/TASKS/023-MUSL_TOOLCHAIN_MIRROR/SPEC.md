@@ -1,55 +1,57 @@
-# SPEC 023 — Durable-зеркало Chromium musl-тулчейна для релиз-сборок
+# SPEC 023 — Durable mirror of the Chromium musl toolchain for release builds
 
-**Фича:** [BUILD_CI_CD](../../FEATURES/001-BUILD_CI_CD/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [BUILD_CI_CD](../../FEATURES/001-BUILD_CI_CD/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature — CI/build инфраструктура) |
-| Статус | C (complete — зеркало заполнено, restore проверен; см. IMPLEMENTATION_REPORT) |
+| Type | F (feature — CI/build infrastructure) |
+| Status | C (complete — mirror filled, restore verified; see IMPLEMENTATION_REPORT) |
 
-**Файлы:** `.github/workflows/lx-musl-toolchain-mirror.yml` (новый), `.github/workflows/lx-release.yml` (шов restore), `.github/CRONET_GO_VERSION` (существует). Зона касания upstream: **нулевая** — обе workflow целиком lx-owned (в upstream отсутствуют), маркеры `// lx:` не нужны.
+**Files:** `.github/workflows/lx-musl-toolchain-mirror.yml` (new), `.github/workflows/lx-release.yml` (restore seam), `.github/CRONET_GO_VERSION` (exists). Upstream touch zone: **none** — both workflows are entirely lx-owned (absent from upstream), `// lx:` markers are not needed.
 
 ---
 
-## 1. Проблема
+## 1. Problem
 
-Джоба `build_linux_musl` в `lx-release.yml` собирает статические musl-бинари для роутеров (OpenWrt/Merlin/Keenetic) с NaïveProxy. Для этого она **строит Chromium-sysroot с нуля**: `go run ./cmd/build-naive … download-toolchain` тянет десятки `.deb` (gcc-10, libstdc++, libtsan, libubsan, …) с **закреплённого снапшота** `snapshot.debian.org/…/20250129T203412Z/…` плюс clang.
+The `build_linux_musl` job in `lx-release.yml` builds static musl binaries with NaïveProxy for routers (OpenWrt/Merlin/Keenetic). To do that it **builds the Chromium sysroot from scratch**: `go run ./cmd/build-naive … download-toolchain` pulls dozens of `.deb` packages (gcc-10, libstdc++, libtsan, libubsan, …) from a **pinned snapshot** `snapshot.debian.org/…/20250129T203412Z/…`, plus clang.
 
-`snapshot.debian.org` **периодически отдаёт `503 "No healthy backends" / "All backends failed"`** — не мгновенный blip, а окна недоступности в минуты-десятки минут. Существующий step-level retry (5 попыток, backoff) их не переживает, когда зеркало легло целиком.
+`snapshot.debian.org` **periodically returns `503 "No healthy backends" / "All backends failed"`** — not an instant blip but unavailability windows of minutes to tens of minutes. The existing step-level retry (5 attempts, backoff) does not survive them when the whole mirror is down.
 
-**Наблюдение (2026-07-02, релиз `v1.14.0-lx.2-rc.1`):** прогон падал **дважды подряд** на скачивании тулчейна; во втором прогоне 3 из 4 арок скачались, а `mipsle-softfloat` снова упал на 503. Публикация релиза гейтится на успех **всех** сборок → релиз не выходит, хотя код и остальные арки готовы.
+**Observation (2026-07-02, release `v1.14.0-lx.2-rc.1`):** the run failed **twice in a row** while downloading the toolchain; in the second run 3 of the 4 architectures downloaded and `mipsle-softfloat` failed again on a 503. Publishing the release is gated on the success of **all** builds → the release does not ship, although the code and the other architectures are ready.
 
-### 1.1 Почему `actions/cache` не спасает
+### 1.1 Why `actions/cache` does not help
 
-Уже стоит `actions/cache@v4` (ключ `chromium-toolchain-musl-<arch>-<hash(CRONET_GO_VERSION)>`). Он закрывает **тёплый** случай, но промахивается в двух реальных ситуациях:
+`actions/cache@v4` is already in place (key `chromium-toolchain-musl-<arch>-<hash(CRONET_GO_VERSION)>`). It covers the **warm** case, but misses in two real situations:
 
-1. **Ref-scoping кеша GitHub Actions.** Кеш виден только своей ветке + default-ветке. Сборка **тега** `v1.14.0-lx.1` (утром) НЕ делится кешем со сборкой **тега** `v1.14.0-lx.2-rc.1` — поэтому cache-miss, хотя `CRONET_GO_VERSION` не менялся. Это и случилось.
-2. **Вытеснение** (7 дней без обращения / лимит 10 ГБ на репо).
+1. **Ref scoping of the GitHub Actions cache.** The cache is visible only to its own branch plus the default branch. A build of **tag** `v1.14.0-lx.1` (in the morning) does NOT share its cache with a build of **tag** `v1.14.0-lx.2-rc.1` — hence the cache miss although `CRONET_GO_VERSION` did not change. This is what happened.
+2. **Eviction** (7 days without access / 10 GB limit per repo).
 
-На cache-miss **единственный** источник — `snapshot.debian.org`. Когда он лежит — сборка невозможна.
+On a cache miss the **only** source is `snapshot.debian.org`. When it is down, the build is impossible.
 
-## 2. Цель
+## 2. Goal
 
-Свой **durable-источник** собранного тулчейна, не зависящий ни от ref-scoping кеша Actions, ни от аптайма `snapshot.debian.org`:
+Our own **durable source** of the built toolchain, independent of both the ref scoping of the Actions cache and the uptime of `snapshot.debian.org`:
 
-- собранный тулчейн (clang + gn + pgo + per-arch sysroot) складывается **release-ассетом** в наш репозиторий (тег-релиз `musl-toolchain-cache`), ключ — версия cronet-go;
-- `lx-release.yml` на cache-miss **сначала** тянет наш ассет, и только если и он отсутствует — падает в `snapshot.debian.org` (как сегодня);
-- ассеты **не в git-истории** → репозиторий не раздувается; release-storage бесплатен.
+- the built toolchain (clang + gn + pgo + per-arch sysroot) is stored as a **release asset** in our repository (tag release `musl-toolchain-cache`), keyed by the cronet-go version;
+- on a cache miss `lx-release.yml` **first** pulls our asset, and only if that is missing too does it fall back to `snapshot.debian.org` (as today);
+- the assets are **not in git history** → the repository does not bloat; release storage is free.
 
-## 3. Критерии приёмки
+## 3. Acceptance criteria
 
-1. Новый manual workflow (`workflow_dispatch`) собирает тулчейн для всех 4 арок (amd64/arm64/armv7/mipsle) и заливает ассеты в релиз `musl-toolchain-cache`, ключ — `<cronet-version>`.
-2. В `lx-release.yml` перед шагом `Download Chromium musl toolchain` добавлен restore-шаг: если `actions/cache` промахнулся, тянем ассет из `musl-toolchain-cache` и распаковываем в дерево `naiveproxy/src`; при попадании последующий `download-toolchain` — no-op (всё уже на месте).
-3. Порядок источников: **actions/cache → наш release-mirror → snapshot.debian.org**. Ни один источник не обязателен по отдельности; падение возможно только если промахнулись **все три**.
-4. Никаких правок upstream-файлов; обе workflow — lx-owned. `download-toolchain`-шаг с ретраем остаётся как последний fallback (не удаляется).
-5. Ассет не превышает лимит GitHub 2 ГБ на файл (zstd-сжатие; при риске превышения — разбить shared/ per-arch, см. PLAN §4).
+1. A new manual workflow (`workflow_dispatch`) builds the toolchain for all 4 architectures (amd64/arm64/armv7/mipsle) and uploads the assets to the `musl-toolchain-cache` release, keyed by `<cronet-version>`.
+2. In `lx-release.yml`, before the `Download Chromium musl toolchain` step, a restore step is added: if `actions/cache` missed, we pull the asset from `musl-toolchain-cache` and unpack it into the `naiveproxy/src` tree; on a hit the following `download-toolchain` is a no-op (everything is already in place).
+3. Source order: **actions/cache → our release mirror → snapshot.debian.org**. No single source is mandatory; failure is possible only if **all three** missed.
+4. No edits to upstream files; both workflows are lx-owned. The `download-toolchain` step with retry stays as the last fallback (it is not removed).
+5. The asset does not exceed the GitHub limit of 2 GB per file (zstd compression; if there is a risk of exceeding it — split into shared / per-arch, see PLAN §4).
 
-## 4. Вне скоупа
+## 4. Out of scope
 
-- Устранение самой зависимости от `snapshot.debian.org` при **первом** заполнении зеркала (курица-яйцо: чтобы собрать ассет, producer один раз всё же качает с snapshot — но при живом snapshot это делается разово и больше не повторяется на каждой сборке).
-- Готовые musl-`libcronet.a` из чужих источников — их нет: cronet-go публикует только динамические glibc `.so` (проверено: `libcronet-linux-*.so`), не наш статический musl-таргет.
-- Автоматический ре-триггер producer при бампе `CRONET_GO_VERSION` — producer запускается вручную при бампе (задокументировано в PLAN).
+- Removing the dependency on `snapshot.debian.org` for the **first** fill of the mirror (chicken and egg: to build the asset the producer still downloads from snapshot once — but while snapshot is up this is done once and is not repeated on every build).
+- Ready-made musl `libcronet.a` from other sources — there are none: cronet-go publishes only dynamic glibc `.so` files (checked: `libcronet-linux-*.so`), not our static musl target.
+- Automatic re-trigger of the producer on a `CRONET_GO_VERSION` bump — the producer is run by hand on a bump (documented in PLAN).
 
-## 5. Замечание о немедленном релизе
+## 5. Note on the immediate release
 
-`v1.14.0-lx.2-rc.1` заблокирован не кодом, а окном недоступности `snapshot.debian.org`. Пока зеркало не заполнено, релиз доводится ре-раном упавшей джобы при живом snapshot. После заполнения зеркала (этот SPEC) такие окна перестают блокировать релизы.
+`v1.14.0-lx.2-rc.1` is blocked not by code but by an unavailability window of `snapshot.debian.org`. Until the mirror is filled, the release is finished by re-running the failed job while snapshot is up. After the mirror is filled (this SPEC), such windows stop blocking releases.
