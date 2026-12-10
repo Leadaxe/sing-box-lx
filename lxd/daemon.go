@@ -314,16 +314,50 @@ func Run(ctx context.Context, options Options) error {
 	// for it — the launcher then fails to connect with no hint why. Listeners
 	// already open are closed before returning, so the ports are free for the
 	// retry after the operator fixes the file.
-	var listeners []net.Listener
-	for _, address := range options.Listen.Addresses() {
-		listener, listenErr := net.Listen("tcp", address)
-		if listenErr != nil {
-			for _, opened := range listeners {
-				_ = opened.Close()
+	//
+	// Signals are registered before the bind: under a service manager a
+	// control address that does not exist yet, or a port still held, is
+	// waited for up to an hour (SPEC 183 §4.10), and a stop must end that.
+	osSignals := make(chan os.Signal, 4)
+	signal.Notify(osSignals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(osSignals)
+	listenStop := make(chan struct{})
+	listenDone := make(chan struct{})
+	go func() {
+		defer close(listenDone)
+		for {
+			select {
+			case <-listenStop:
+				return
+			case <-ctx.Done():
+				close(listenStop)
+				return
+			case received := <-osSignals:
+				if received != syscall.SIGHUP {
+					close(listenStop)
+					return
+				}
 			}
-			startedService.Close()
-			return E.Cause(listenErr, "listen control channel at ", address)
 		}
+	}()
+	rawListeners, listenErr := listenWaiting(options.Listen.Addresses(), !stdoutIsTerminal(), listenStop)
+	select {
+	case <-listenDone:
+	default:
+		close(listenStop)
+		<-listenDone
+	}
+	if errors.Is(listenErr, ErrStartStopped) {
+		startedService.Close()
+		log.Info("lxd: stopped while waiting for the control address")
+		return nil
+	}
+	if listenErr != nil {
+		startedService.Close()
+		return listenErr
+	}
+	var listeners []net.Listener
+	for _, listener := range rawListeners {
 		if options.TLS {
 			listener = tls.NewListener(listener, tlsConfig(serverIdentity))
 		}
@@ -335,13 +369,10 @@ func Run(ctx context.Context, options Options) error {
 		return E.New("listen control channel: no address configured")
 	}
 
-	// Signals are registered before bootstrap: the first core start can be
-	// slow (TUN, binds), and a SIGTERM arriving during it must lead to a clean
-	// teardown, not the runtime default kill. Buffer > 1 so a SIGTERM arriving
-	// during a long SIGHUP apply is not lost.
-	osSignals := make(chan os.Signal, 4)
-	signal.Notify(osSignals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(osSignals)
+	// The signals registered above stay through bootstrap: the first core
+	// start can be slow (TUN, binds), and a SIGTERM arriving during it must
+	// lead to a clean teardown, not the runtime default kill. Buffer > 1 so
+	// a SIGTERM arriving during a long SIGHUP apply is not lost.
 
 	// applyAccess is taken BEFORE the listener starts serving, so the first
 	// REST apply cannot race bootstrap.

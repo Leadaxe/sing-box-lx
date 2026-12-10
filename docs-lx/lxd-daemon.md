@@ -277,8 +277,27 @@ Windows `<ProgramData>\sing-box-lxd`, a user's own home for a user service.
 They fail for `sudo sing-box lxd` started from another user's folder, a start
 directory with mode `0775` (umask `002`) and a USB disk mounted writable for
 everyone (`umask=000`; there `chmod` does nothing, change the mount options).
-The state directory itself is not checked
+The state directory (`--state-dir`) follows the same rule, but there the
+daemon does not start at all, as it keeps `daemon.json` and the keys there:
+
+```
+ERROR lxd: state directory /home/alice/lxd-state: /home/alice belongs to uid 1000 (alice), mode 0755. Give /home/alice to root (chown root /home/alice) or start with another --state-dir; checking again every minute, exiting after an hour
+```
+
+Started from a terminal, the daemon exits with this text at once. Under a
+service manager (procd, systemd, launchd, the Windows service) it does not
+exit: it checks again every minute and starts by itself once the folder is
+fixed, and exits after an hour. The same waiting applies to the other start
+errors a restart cannot fix: a `daemon.json` that cannot be read, overlapping
+folders, a launchd copy not owned by root. A control address that does not
+exist yet at boot (`api.listen` on an interface that comes up later), or a
+port still held, is tried every 2 s, with one `WARN`, up to an hour. A stop of
+the service ends either waiting at once
 ([Folders another user can write](../SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.md)).
+
+A daemon that does not run as root checks its Taildrop folders by the same
+rule, the whole chain above included; a folder that fails turns Taildrop off
+on its node with a `WARN`.
 
 ### 3.1. listen: one address or several
 
@@ -591,11 +610,15 @@ successful apply, start or rollback, which also remove the record:
 
 A cause that repeats on every apply costs up to a minute without the tunnel
 on each apply, and the new config is never applied. On OpenWrt the service
-templates restart the daemon without a limit (`procd_set_param respawn 3600
-5 0`, see [8.3](#83-openwrt--procd-routers)). A router installed before
-keeps a bare `respawn`, which gives up after the fifth such exit within an
-hour and leaves the service down until a manual start; `lxd update` does not
-rewrite the service file, so rerun the installer or edit the line by hand.
+templates restart the daemon after such an exit (`procd_set_param respawn 600
+5 10`, see [8.3](#83-openwrt--procd-routers)): only ten exits in a row within
+10 minutes of the start stop the service, systemd likewise
+(`StartLimitIntervalSec=600`, `StartLimitBurst=10`). A start error that
+persists, or a control address that does not exist yet, keeps the daemon
+waiting up to an hour instead of exiting, so it does not use up the tries
+([Folders another user can write](../SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) §4.9–§4.11).
+A router installed before keeps its old line; `lxd update` does not rewrite
+the service file, so rerun the installer or edit the line by hand.
 
 ## 7. macOS — automatic installation
 
@@ -1133,6 +1156,8 @@ Operator commands (`client add`) still run only on the host itself.
 Description=sing-box-lx daemon
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=10
 
 [Service]
 ExecStart=/usr/local/bin/sing-box lxd --state-dir /var/lib/sing-box-lxd/state
@@ -1188,8 +1213,8 @@ USE_PROCD=1
 start_service() {
     procd_open_instance
     procd_set_param command /root/sing-box lxd --state-dir /etc/sing-box-lxd/state
-    # 0 = no retry limit: by default procd stops after 5 quick restarts, and a daemon that exits on the core close deadline must always come back
-    procd_set_param respawn 3600 5 0
+    # an exit within 600 s of the start counts; 10 such exits in a row stop the service (SPEC 183 §4.11); errors that persist wait inside the daemon
+    procd_set_param respawn 600 5 10
     procd_set_param limits nofile="1000000 1000000"
     procd_set_param stdout 1
     procd_set_param stderr 1

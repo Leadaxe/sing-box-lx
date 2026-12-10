@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -139,7 +140,7 @@ func (c *controller) tailscaleTaildropPass() {
 	live := map[string]bool{}
 	for _, inbox := range inboxes {
 		live[inbox.key] = true
-		if c.taildrop.rootShaped() && checkTaildropFolder(inbox.path, c.taildrop.owner) != nil {
+		if c.taildropFolderOff(inbox.path) {
 			continue
 		}
 		files, opened := openTaildropInbox(root, inbox.path)
@@ -263,4 +264,17 @@ func openTaildropInbox(root *os.Root, path string) ([]string, *os.Root) {
 	}
 	sort.Strings(files)
 	return files, inbox
+}
+
+// taildropFolderOff: a Taildrop folder that fails its check is not touched
+// by the retention (SPEC 181 §4.2 under root, §6 under another user).
+func (c *controller) taildropFolderOff(path string) bool {
+	if c.taildrop.rootShaped() {
+		return checkTaildropFolder(path, c.taildrop.owner) != nil
+	}
+	if runtime.GOOS == "windows" {
+		return false
+	}
+	_, problem := trustedDir(path, daemonTrustRule())
+	return problem != nil
 }

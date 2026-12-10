@@ -273,8 +273,29 @@ Windows `<ProgramData>\sing-box-lxd`, домашняя папка пользов
 пользовательской службы. Не проходят: `sudo sing-box lxd`, запущенный из папки
 другого пользователя, стартовый каталог с правами `0775` (umask `002`) и
 USB-диск, смонтированный с записью для всех (`umask=000`; там `chmod` ничего не
-меняет, правьте опции монтирования). Сам state-каталог не проверяется
+меняет, правьте опции монтирования).
+
+State-каталог (`--state-dir`) проверяется по тому же правилу, но там демон не
+стартует вовсе: в нём лежат `daemon.json` и ключи.
+
+```
+ERROR lxd: state directory /home/alice/lxd-state: /home/alice belongs to uid 1000 (alice), mode 0755. Give /home/alice to root (chown root /home/alice) or start with another --state-dir; checking again every minute, exiting after an hour
+```
+
+Запущенный из терминала демон сразу выходит с этим текстом. Под менеджером
+служб (procd, systemd, launchd, служба Windows) он не выходит: раз в минуту
+проверяет заново, сам стартует, как только папку поправили, и выходит через
+час. Так же ждут остальные ошибки старта, которые перезапуск не исправит:
+`daemon.json`, который не читается, пересечение папок, копия для launchd не
+под root. Адрес канала управления, которого при загрузке ещё нет (`api.listen`
+на интерфейсе, который поднимается позже), или ещё занятый порт демон пробует
+раз в 2 с, с одним `WARN`, до часа. Остановка службы сразу заканчивает любое
+ожидание
 ([Папки, куда может писать другой пользователь](../SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.ru.md)).
+
+Демон не от root проверяет свои папки Taildrop по тому же правилу, вместе со
+всей цепочкой выше; непрошедшая папка выключает Taildrop на своём узле с
+`WARN`.
 
 ### 3.1. listen: один адрес или несколько
 
@@ -584,12 +605,15 @@ launchd в пределах 10 с, служба Windows через 5 с; зап�
 
 Причина, которая повторяется на каждом применении, стоит каждому
 применению до минуты без туннеля, а новый конфиг так и не применяется. На
-OpenWrt шаблоны службы перезапускают демон без предела
-(`procd_set_param respawn 3600 5 0`, см. [8.3](#83-openwrt--procd-роутеры)).
-На роутере, установленном раньше, остаётся голый `respawn`: после пятого
-такого выхода за час procd службу больше не поднимает, и она лежит до
-ручного запуска. `lxd update` файл службы не переписывает — перезапустите
-установщик или поправьте строку руками.
+OpenWrt шаблоны службы перезапускают демон после такого выхода
+(`procd_set_param respawn 600 5 10`, см. [8.3](#83-openwrt--procd-роутеры)):
+службу останавливают только десять выходов подряд в первые 10 минут после
+старта, systemd так же (`StartLimitIntervalSec=600`, `StartLimitBurst=10`).
+Постоянная ошибка старта или ещё не существующий адрес канала управления
+держат демон в ожидании до часа вместо выхода, поэтому попыток не тратят
+([Папки, куда может писать другой пользователь](../SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.ru.md) §4.9–§4.11).
+На роутере, установленном раньше, остаётся старая строка; `lxd update` файл
+службы не переписывает — перезапустите установщик или поправьте строку руками.
 
 ## 7. macOS — автоматическая установка
 
@@ -1117,6 +1141,8 @@ chmod 600 /var/lib/sing-box-lxd/state/daemon.json
 Description=sing-box-lx daemon
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=10
 
 [Service]
 ExecStart=/usr/local/bin/sing-box lxd --state-dir /var/lib/sing-box-lxd/state
@@ -1172,8 +1198,8 @@ USE_PROCD=1
 start_service() {
     procd_open_instance
     procd_set_param command /root/sing-box lxd --state-dir /etc/sing-box-lxd/state
-    # 0 = no retry limit: by default procd stops after 5 quick restarts, and a daemon that exits on the core close deadline must always come back
-    procd_set_param respawn 3600 5 0
+    # an exit within 600 s of the start counts; 10 such exits in a row stop the service (SPEC 183 §4.11); errors that persist wait inside the daemon
+    procd_set_param respawn 600 5 10
     procd_set_param limits nofile="1000000 1000000"
     procd_set_param stdout 1
     procd_set_param stderr 1

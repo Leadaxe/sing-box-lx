@@ -56,8 +56,8 @@ type daemonDirectory struct {
 // §4.1-§4.2). The state dir must be absolute.
 func PrepareDaemonDirs(options *Options, config DaemonConfig) error {
 	stateDir := options.StateDir
-	if err := mkdirPrivate(stateDir); err != nil {
-		return E.Cause(err, "lxd: create the state directory ", stateDir)
+	if err := CheckStateDir(stateDir); err != nil {
+		return err
 	}
 	directories := []daemonDirectory{
 		{"core.dir", resolveDaemonDir(stateDir, config.CoreDir, filepath.Join(stateDir, defaultCoreDirName))},

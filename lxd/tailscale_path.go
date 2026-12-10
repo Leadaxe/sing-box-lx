@@ -610,12 +610,21 @@ func (c *controller) startContentLogged(content string, logWarnings bool) (strin
 }
 
 // checkTaildropFolder checks a connection's taildrop_directory on the disk:
-// SPEC 181 §4.2 under a root daemon on unix, the check of SPEC 180 §3.2
-// step 5 otherwise (§6). The result is the node's WARN, "" when it passes.
+// SPEC 181 §4.2 under a root daemon on unix, the rule of SPEC 183 §2.1 for
+// the folder and the chain above under a daemon of another user on unix,
+// the check of SPEC 180 §3.2 step 5 on Windows (§6). The result is the
+// node's WARN, "" when it passes.
 func (c *controller) checkTaildropFolder(tag string, path string) string {
 	if c.taildrop.rootShaped() {
 		if problem := checkTaildropFolder(path, c.taildrop.owner); problem != nil {
 			return taildropNodeWarning(tag, path, problem, c.taildrop.owner)
+		}
+		return ""
+	}
+	if runtime.GOOS != "windows" {
+		if _, problem := trustedDir(path, daemonTrustRule()); problem != nil {
+			return "lxd: tailscale " + strconv.Quote(tag) + ": taildrop_directory " + path + ": " + problem.text +
+				"; Taildrop is off on this node (no receiving, no sending). " + problem.advice("set another taildrop_directory")
 		}
 		return ""
 	}
@@ -655,6 +664,12 @@ func (c *controller) prepareNodeDirs(content string) {
 		}
 		if c.taildrop.rootShaped() {
 			_, _ = prepareTaildropFolder(node.taildropDir, c.taildrop.owner)
+			continue
+		}
+		if runtime.GOOS != "windows" {
+			// SPEC 181 §6: created by the walk of SPEC 183 §2.1; a folder
+			// that fails it is not created, the check reports it.
+			_, _ = makeTrustedDir(node.taildropDir, daemonTrustRule(), 0o700, -1, -1)
 			continue
 		}
 		if mkdirErr := mkdirPrivate(node.taildropDir); mkdirErr != nil {

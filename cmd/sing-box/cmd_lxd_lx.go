@@ -4,12 +4,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/sagernet/sing-box/log"
@@ -293,21 +296,48 @@ func lxdMain(cmd *cobra.Command) error {
 			return lxdServiceBody(cmd)
 		})
 	}
-	// A root launchd service must execute a root-owned copy (SPEC 100):
-	// refused here, before anything binds or boots, with the path, owner
-	// and mode in the message that launchd writes to lxd.log.
-	if err := lxd.CheckServiceExecutable(lxdAllowUnsafe, true); err != nil {
-		return err
+	// A start error a restart cannot fix waits under a service manager,
+	// checked again every minute, up to an hour (SPEC 183 §4.9); a stop
+	// ends the waiting at once.
+	waitCtx, stopWaiting := signal.NotifyContext(globalCtx, os.Interrupt, syscall.SIGTERM)
+	var daemonOptions lxd.Options
+	err := lxd.WaitStart(waitCtx, func() error {
+		var prepareErr error
+		daemonOptions, prepareErr = prepareLxd(cmd)
+		return prepareErr
+	})
+	stopWaiting()
+	if errors.Is(err, lxd.ErrStartStopped) {
+		return nil
 	}
-	daemonOptions, err := lxdDaemonOptions(cmd)
 	if err != nil {
 		return err
 	}
+	return lxd.Run(globalCtx, daemonOptions)
+}
+
+// prepareLxd is the start checks that a restart does not change: the state
+// directory (SPEC 183 §4.8), daemon.json, the daemon's directories and the
+// entry into core.dir.
+func prepareLxd(cmd *cobra.Command) (lxd.Options, error) {
+	// A root launchd service must execute a root-owned copy (SPEC 100):
+	// refused before anything binds or boots, with the path, owner and mode
+	// in the message that launchd writes to lxd.log.
+	if err := lxd.CheckServiceExecutable(lxdAllowUnsafe, true); err != nil {
+		return lxd.Options{}, err
+	}
+	if err := lxd.CheckStateDir(absPathOr(lxdStateDir)); err != nil {
+		return lxd.Options{}, err
+	}
+	daemonOptions, err := lxdDaemonOptions(cmd)
+	if err != nil {
+		return lxd.Options{}, err
+	}
 	daemonOptions = absDaemonPaths(daemonOptions)
 	if err = enterCoreDir(&daemonOptions); err != nil {
-		return err
+		return lxd.Options{}, err
 	}
-	return lxd.Run(globalCtx, daemonOptions)
+	return daemonOptions, nil
 }
 
 // absDaemonPaths makes the daemon's own paths absolute against the working
@@ -349,31 +379,53 @@ func enterCoreDir(options *lxd.Options) error {
 // working directory moved into core.dir like on every other system —
 // relative paths of the config resolve there, not in System32 (SPEC 180 §4).
 func lxdServiceBody(cmd *cobra.Command) (lxd.ServiceBody, error) {
-	daemonOptions, err := lxdDaemonOptions(cmd)
-	if err != nil {
-		return nil, err
-	}
-	daemonOptions = absDaemonPaths(daemonOptions)
-	release := lxd.TakeOverLog(daemonOptions)
-	daemonOptions.LogTakenOver = true
-	fail := func(err error) (lxd.ServiceBody, error) {
-		if release != nil {
-			release()
-		}
-		return nil, err
-	}
-	if err = lxd.CheckServiceExecutable(lxdAllowUnsafe, true); err != nil {
-		return fail(err)
-	}
-	if pinCronetLibrary != nil {
-		pinCronetLibrary()
-	}
-	if err = enterCoreDir(&daemonOptions); err != nil {
-		return fail(err)
-	}
+	// The start checks run inside the body, after the service reported
+	// Running: a start error a restart cannot fix waits there, checked again
+	// every minute, up to an hour (SPEC 183 §4.9), and the SCM's Stop ends
+	// the waiting. The log is taken over as soon as daemon.json is read, so
+	// the refusal lands in lxd.log.
 	return func(ctx context.Context) error {
-		if release != nil {
-			defer release()
+		var (
+			release       func()
+			pinned        bool
+			daemonOptions lxd.Options
+		)
+		defer func() {
+			if release != nil {
+				release()
+			}
+		}()
+		err := lxd.WaitStart(ctx, func() error {
+			options, err := lxdDaemonOptions(cmd)
+			if err != nil {
+				return err
+			}
+			options = absDaemonPaths(options)
+			if release == nil {
+				release = lxd.TakeOverLog(options)
+			}
+			options.LogTakenOver = true
+			if err = lxd.CheckServiceExecutable(lxdAllowUnsafe, true); err != nil {
+				return err
+			}
+			if err = lxd.CheckStateDir(options.StateDir); err != nil {
+				return err
+			}
+			if pinCronetLibrary != nil && !pinned {
+				pinCronetLibrary()
+				pinned = true
+			}
+			if err = enterCoreDir(&options); err != nil {
+				return err
+			}
+			daemonOptions = options
+			return nil
+		})
+		if errors.Is(err, lxd.ErrStartStopped) {
+			return nil
+		}
+		if err != nil {
+			return err
 		}
 		// The SCM handler's ctx only carries the stop: the core needs the
 		// service registry of globalCtx, like the console path in lxdMain.

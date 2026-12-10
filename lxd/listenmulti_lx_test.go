@@ -127,8 +127,12 @@ func TestRunServesEveryConfiguredAddress(t *testing.T) {
 // A partial bind must be fatal: if one configured address cannot come up, the
 // daemon must fail loudly rather than serve on the subset that worked — the
 // operator asked for both, and a half-bound daemon is unreachable exactly
-// where they expected it.
+// where they expected it. Under a service manager a port in use is waited
+// for first (SPEC 183 §4.10); the test shortens that wait.
 func TestRunFailsWhenOneAddressIsTaken(t *testing.T) {
+	savedInterval, savedLimit := listenRetryInterval, listenRetryLimit
+	listenRetryInterval, listenRetryLimit = 10*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { listenRetryInterval, listenRetryLimit = savedInterval, savedLimit })
 	t.Chdir(t.TempDir())
 	second := secondLoopback(t)
 	port := freePort(t, "127.0.0.1", second)
