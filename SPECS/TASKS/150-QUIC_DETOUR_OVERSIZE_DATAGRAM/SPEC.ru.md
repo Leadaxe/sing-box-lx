@@ -1,6 +1,6 @@
 # SPEC: 150 — QUIC_DETOUR_OVERSIZE_DATAGRAM
 
-> 🌐 English version: **[SPEC.md](SPEC.md)** (основной файл — английский, эта копия вспомогательная; решение владельца 2026-11-02).
+> 🌐 English version: **[SPEC.md](SPEC.md)**.
 
 **Фича:** [009-MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) (источник и главный путь); часть про hysteria2/tuic — патч поверх апстримных файлов, строка в реестре [004-HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md).
 

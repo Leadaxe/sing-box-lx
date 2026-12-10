@@ -1,6 +1,6 @@
 # SPEC 139 — StartConnectionTest: активная проверка соединения с трассой стадий
 
-> 🌐 English version: **[SPEC.md](SPEC.md)** — основная спека; этот файл — русская копия для ознакомления.
+> 🌐 English version: **[SPEC.md](SPEC.md)**.
 
 **Фича:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
 

@@ -1,6 +1,6 @@
 # IMPLEMENTATION REPORT 139 — StartConnectionTest, релизы 1 и 2
 
-> 🌐 English version: **[IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)** — основной отчёт; этот файл — русская копия для ознакомления.
+> 🌐 English version: **[IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)**.
 
 **Статус:** I (implemented) — релиз 1 по §9 SPEC лежит в `lx` (2026-10-27,
 `a0ec238b8` … `cdf9a297a`), релиз 2 — 2026-10-28 (`980c9145d` …

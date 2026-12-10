@@ -1,6 +1,6 @@
 # TASKS 139 — StartConnectionTest
 
-> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)** (a Russian copy for reference; this English file is primary).
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
 Two releases (SPEC §9). Release 1 closes #59;
 release 2 is scoped from its field experience.

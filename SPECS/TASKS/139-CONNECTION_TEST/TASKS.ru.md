@@ -1,6 +1,6 @@
 # TASKS 139 — StartConnectionTest
 
-> 🌐 English version: **[TASKS.md](TASKS.md)** — основной чеклист; этот файл — русская копия для ознакомления.
+> 🌐 English version: **[TASKS.md](TASKS.md)**.
 
 Два релиза (SPEC §9). Релиз 1 закрывает #59;
 состав релиза 2 определяется по его полевому опыту.

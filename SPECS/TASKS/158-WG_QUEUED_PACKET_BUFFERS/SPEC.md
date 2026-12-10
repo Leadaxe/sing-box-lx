@@ -1,6 +1,6 @@
 # SPEC: 158 — WG_QUEUED_PACKET_BUFFERS
 
-> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)** (auxiliary copy; this English file is primary — owner decision 2026-11-23).
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
 **Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
 **Touches:** P1 — entry 158 in the registry carries the removal condition. The other promises are not affected. Adjacent [ENERGY](../../FEATURES/008-ENERGY/FEATURE.md): the permanent buffers of the receive routines, described by [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), are not changed by part 1; their number is set by the part 2 setting (§9), and ENERGY's Boundaries section points to `read_datagram_count`.

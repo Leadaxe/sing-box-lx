@@ -1,6 +1,6 @@
 # SPEC: 135 — LXD_HOOKS
 
-> 🌐 English version: **[SPEC.md](SPEC.md)** — основная спека (решение владельца 2026-10-17); этот файл — вспомогательная русская копия, правятся вместе.
+> 🌐 English version: **[SPEC.md](SPEC.md)**.
 
 **Фича:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
 

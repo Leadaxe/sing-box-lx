@@ -1,6 +1,6 @@
 # SPEC: 160 — WG_DIRECT_SEND_COST
 
-> 🌐 Основная версия — английская: **[SPEC.md](SPEC.md)** (решение владельца 2026-11-23); эта русская копия правится вместе с ней.
+> 🌐 English version: **[SPEC.md](SPEC.md)**.
 
 **Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
 

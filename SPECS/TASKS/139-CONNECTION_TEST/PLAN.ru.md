@@ -1,6 +1,6 @@
 # PLAN 139 — StartConnectionTest
 
-> 🌐 English version: **[PLAN.md](PLAN.md)** — основной план; этот файл — русская копия для ознакомления.
+> 🌐 English version: **[PLAN.md](PLAN.md)**.
 
 Класс §3.6 «мост» (шов в `.proto` под `// lx:`, handler за `with_lx_command`,
 stub-двойник, обёртка в `CommandClient`) плюс **трасса**: держатель стадий

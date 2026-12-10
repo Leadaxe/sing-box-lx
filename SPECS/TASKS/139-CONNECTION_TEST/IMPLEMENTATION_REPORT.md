@@ -1,6 +1,6 @@
 # IMPLEMENTATION REPORT 139 — StartConnectionTest, releases 1 and 2
 
-> 🌐 Русская версия: **[IMPLEMENTATION_REPORT.ru.md](IMPLEMENTATION_REPORT.ru.md)** (a Russian copy for reference; this English file is primary).
+> 🌐 Русская версия: **[IMPLEMENTATION_REPORT.ru.md](IMPLEMENTATION_REPORT.ru.md)**.
 
 **Status:** I (implemented) — release 1 of SPEC §9 is on `lx` (2026-10-27,
 `a0ec238b8` … `cdf9a297a`), release 2 on 2026-10-28 (`980c9145d` …

@@ -1,6 +1,6 @@
 # SPEC: 158 — WG_QUEUED_PACKET_BUFFERS
 
-> 🌐 Основная версия — английская: **[SPEC.md](SPEC.md)** (решение владельца 2026-11-23); эта русская копия правится вместе с ней.
+> 🌐 English version: **[SPEC.md](SPEC.md)**.
 
 **Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
 **Touches:** P1 — запись 158 в реестре несёт условие снятия. Остальные promises не затронуты. Смежная [ENERGY](../../FEATURES/008-ENERGY/FEATURE.md): постоянные буферы приёмных рутин, которые описывает [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), первая часть не меняет; их число задаёт настройка второй части (§9), на `read_datagram_count` ссылается раздел «Границы» ENERGY.

@@ -1,6 +1,6 @@
 # HISTORY: 158 — WG_QUEUED_PACKET_BUFFERS
 
-> 🌐 Русская версия: **[HISTORY.ru.md](HISTORY.ru.md)** (auxiliary copy; this English file is primary). Both are edited together.
+> 🌐 Русская версия: **[HISTORY.ru.md](HISTORY.ru.md)**.
 
 How the current solution was reached. The current state is in [SPEC.md](SPEC.md).
 
