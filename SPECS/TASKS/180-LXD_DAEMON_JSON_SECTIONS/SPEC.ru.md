@@ -111,11 +111,11 @@
 
 1. Четыре пути становятся полными (§3.1) и очищаются.
 2. Проверки ниже идут по очищенным путям; на macOS и Windows без учёта регистра, как в [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md) §3.2. Симлинки не раскрываются; [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) §4.4 это меняет: проверки идут по развёрнутым путям.
-3. Отсутствующая папка создаётся с родителями; на каждую созданную папку демон ставит `0700` (§7.4). Путь, который существует и не является папкой или который не создать, — отказ старта.
+3. Отсутствующая папка создаётся с родителями; на каждую созданную папку демон ставит `0700` (§7.4); папки Taildrop получают владельцев и права из [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) §3. Путь, который существует и не является папкой или который не создать, — отказ старта.
 4. Процесс переходит в `<core_dir>` (§4). Не удалось — отказ старта.
 5. `<taildrop_dir>` проверяется: сама папка и, для умолчания, каждый элемент, который демон создаёт в `<temp>` (`sing-box-lxd`, `taildrop`), должны быть папкой, не симлинком (на Windows — не точкой повторной обработки), а на unix — принадлежать пользователю демона. В `/tmp` пишет любой пользователь, и подложенная туда папка не должна получать файлы root. [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) §4.2 заменяет часть про владельца: каждая папка выше `taildrop_dir` должна принадлежать root и писаться только root либо принадлежать root и иметь sticky-бит, а сама `taildrop_dir` принадлежит `tailscale.taildrop_owner`. Проверка не прошла — отказа нет: Taildrop уходит в `<state_dir>/taildrop` (та же раскладка, §6), одна строка называет причину:
    - `WARN lxd: tailscale.taildrop_dir: /tmp/sing-box-lxd is a symlink to /home/alice/x; Taildrop goes to <state_dir>/taildrop. Remove /tmp/sing-box-lxd or set tailscale.taildrop_dir in daemon.json`
-   - `WARN lxd: tailscale.taildrop_dir: /tmp/sing-box-lxd belongs to uid 501, the daemon runs as uid 0; Taildrop goes to <state_dir>/taildrop. Remove /tmp/sing-box-lxd or set tailscale.taildrop_dir in daemon.json`
+   - `WARN lxd: tailscale.taildrop_dir /tmp/sing-box-lxd/taildrop: /tmp/sing-box-lxd belongs to uid 501 (alice), mode 0755; every directory above the Taildrop folder must be root's and writable only by root, or root's with the sticky bit. Taildrop goes to <state_dir>/taildrop. Give /tmp/sing-box-lxd to root (chown root /tmp/sing-box-lxd) or set another tailscale.taildrop_dir` (the text of [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) §4.2)
    - `WARN lxd: tailscale.taildrop_dir: /tmp/sing-box-lxd is not a directory; Taildrop goes to <state_dir>/taildrop. Remove it or set tailscale.taildrop_dir in daemon.json`
    То же — для `tailscale.taildrop_dir`, заданного оператором. `/admin/info` отдаёт папку, которая используется на деле.
 
@@ -170,7 +170,8 @@
 | `state_directory` = `<tailscale_dir>/<один сегмент>` | как есть | — |
 | `state_directory` = любой другой путь: вне зоны, сама зона, глубже сегмента | как есть | `WARN` |
 | `taildrop_directory` не задан | `<taildrop_dir>/<имя узла>` | — |
-| `taildrop_directory` внутри `<taildrop_dir>` или строго внутри папки состояния узла | как есть | — |
+| `taildrop_directory` прямо в `<taildrop_dir>` (один сегмент) или строго внутри папки состояния узла | как есть | — |
+| `taildrop_directory` глубже внутри `<taildrop_dir>` | как есть; Taildrop узла не работает ([181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) §4.3) | `WARN` |
 | `taildrop_directory` = сама папка состояния узла или путь, её содержащий, либо путь среди папок демона ([181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) §4.3) | отказ (`422`) | — |
 | `taildrop_directory` = любой другой путь | как есть | `WARN` |
 
@@ -213,7 +214,7 @@
 
 ### 7.4 Права на то, что создаёт демон
 
-Всё, что создаёт демон, получает минимальные права без исполнения, поставленные явно, без расчёта на umask: папки `0700` (`core.dir`, `resources.dir`, `tailscale.dir`, `taildrop_dir` и её части, папки узлов), файлы `0600` (`daemon.json`, `daemon.json.bak`, обрезанные копии обоих журналов), ни одного бита `x` на файлах. С [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) §3 `taildrop_dir`, папки Taildrop узлов и принятые файлы принадлежат `tailscale.taildrop_owner`, а не root. На Windows файлы и папки получают ACL остальных файлов демона: защищённой папки данных из [103](../103-LXD_WINDOWS_SERVICE/SPEC.ru.md), наследуемый от `<ProgramData>\sing-box-lxd`; `<taildrop_dir>` в `C:\Windows\SystemTemp` наследует ACL этой папки — только SYSTEM.
+Всё, что создаёт демон, получает минимальные права без исполнения, поставленные явно, без расчёта на umask: папки `0700` (`core.dir`, `resources.dir`, `tailscale.dir`, `taildrop_dir` и её части, папки узлов), файлы `0600` (`daemon.json`, `daemon.json.bak`, обрезанные копии обоих журналов), ни одного бита `x` на файлах. С [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) §3 `taildrop_dir`, папки Taildrop узлов и принятые файлы принадлежат `tailscale.taildrop_owner`, а не root, с правами из того раздела: `<temp>/sing-box-lxd` — `0755`, когда владелец задан явно, `0750`/`0640` с группой. На Windows файлы и папки получают ACL остальных файлов демона: защищённой папки данных из [103](../103-LXD_WINDOWS_SERVICE/SPEC.ru.md), наследуемый от `<ProgramData>\sing-box-lxd`; `<taildrop_dir>` в `C:\Windows\SystemTemp` наследует ACL этой папки — только SYSTEM.
 
 ## 8. Граничные случаи
 

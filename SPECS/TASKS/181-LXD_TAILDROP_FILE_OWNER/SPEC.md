@@ -9,7 +9,7 @@
 | Type | F (feature) — files received over Taildrop under the daemon are not root's: their own owner, `0600`, opened only inside the Taildrop folders and never through a link |
 | Status | D (draft) — owner's decisions and review fixes of 2026-12-10 ([HISTORY](HISTORY.md)); to be shown to the owner, no code |
 | Branch | `lx` |
-| Build tag | `with_lxd` (the daemon); the shared helper `common/lxtaildrop` has no tag; `protocol/tailscale/taildrop.go` (`with_tailscale`) calls it from `// lx:` lines |
+| Build tag | `with_lxd` (the daemon and its file manager); the shared helper `common/lxtaildrop` has no tag; `protocol/tailscale/taildrop.go` (`with_tailscale`) calls it from six `// lx:` lines |
 | Related | [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) (`tailscale.taildrop_dir`, the start checks, the fallback, §6 paths), [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) (the Taildrop term, cleanup of node folders), [135](../135-LXD_HOOKS/SPEC.md) (the hooks' owner gate), [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) §4 (the sender of a file) |
 
 ## 1. Threat
@@ -33,7 +33,7 @@ A new key in `daemon.json` ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §2):
 | `"user"` | that user, its primary group |
 | `"user:group"` | that user and that group |
 
-- A name or a number is accepted for either part.
+- A name or a number is accepted for either part. A number is taken as is, without a lookup (a build with `CGO_ENABLED=0` on macOS sees only `/etc/passwd`, not the directory service); a name is looked up, and a failed lookup is a user that does not exist.
 - `root`, uid `0`, or a user that does not exist → `nobody` and one `WARN`, the daemon starts:
   - `WARN lxd: tailscale.taildrop_owner "root": received files must not belong to root; they belong to nobody`
   - `WARN lxd: tailscale.taildrop_owner "alice": no such user; received files belong to nobody`
@@ -71,6 +71,8 @@ A new key in `daemon.json` ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §2):
 A violation refuses the start: `lxd: daemon.json: tailscale.taildrop_dir <path> must not contain <key> <path>: received files would land among the daemon's own` / `… must not lie inside <key> <path>: …`. The key name in the text is the one that met the violation; the directory of the executable is named `the directory of sing-box`.
 
 ### 4.2 The folders above
+
+The rule applies to a daemon that runs as root on unix. A daemon that does not run as root (§2) keeps the check of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 step 5: the folder and the daemon's own components under `<temp>` are directories, not links, owned by the daemon's user. On Windows §4.2 does not apply either: the check of 180 §3.2 step 5 (not a reparse point, not a file) stays, and the folder inherits the ACL of its parent (180 §7.4).
 
 Every directory above the checked folder, from `/` down, after links are resolved (§4.4), must be one of:
 
@@ -125,71 +127,76 @@ So a folder in a user's home does not work: a user owns their home and could rep
 
 ### 4.4 Resolved paths
 
-- Every check of §4.1–§4.3 and every overlap check of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 runs on paths with links resolved: the longest existing prefix of the path is resolved (`filepath.EvalSymlinks`), the missing rest is appended. On macOS `/tmp` is `/private/tmp`, and the checks see `/private/tmp`.
-- A link met on the way is followed only when it belongs to root (on unix; the rule `trustedSymlink` of `lxd/tailscale_state_unix.go`, as for the Tailscale zone). A link of another user fails the check like a directory of another user: in a sticky `/tmp` anyone can put `/tmp/sing-box-lxd → /etc`, and after resolution the chain `/`, `/etc` would pass §4.2. For `taildrop_dir` — the fallback and a `WARN` naming the link and its owner; for a connection's folder — Taildrop of the node off with a `WARN`. Windows: a reparse point on the way fails the check.
+- Every check of §4.1–§4.3 and every overlap check of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 runs on paths with links resolved. The daemon resolves them itself, component by component from `/`, with `Lstat` on each: a directory is kept, a link is read and its target is walked the same way (a relative target from the link's directory, an absolute one from `/`), at most 40 links per path; the first missing component ends the walk, and the rest of the path is appended. `filepath.EvalSymlinks` is not used: it follows every link without showing who owns it. On macOS `/tmp` is `/private/tmp`, and the checks see `/private/tmp`.
+- Every link met on the way, the links inside a link's target included, is followed only when it belongs to root (on unix; the rule `trustedSymlink` of `lxd/tailscale_state_unix.go`, as for the Tailscale zone). A link of another user fails the check like a directory of another user: in a sticky `/tmp` anyone can put `/tmp/sing-box-lxd → /etc`, and after resolution the chain `/`, `/etc` would pass §4.2. For `taildrop_dir` — the fallback and a `WARN` naming the link and its owner; for a connection's folder — Taildrop of the node off with a `WARN`. Windows: a reparse point on the way fails the check.
 - After the start checks the daemon uses only the resolved `taildrop_dir` (and the other three directories): it goes into the core's config for nodes without `taildrop_directory`, into `/admin/info`, into the comparisons with a connection's `taildrop_directory`, and into §5.
 - A connection's `taildrop_directory` stays in the core's config as set (180 §6); the daemon resolves it for the checks and registers the resolved parent for §5.1.
 - Case is ignored on macOS and Windows, as in [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) §3.2.
 
 ## 5. Opening a folder and a file
 
-One helper, package `common/lxtaildrop` (new, no build tag), does every opening of a Taildrop folder and of a file in it, for the core and for the daemon. No other code opens them by name.
+The rules live in one helper, package `common/lxtaildrop` (new, no build tag). The daemon reaches the core's openings of folders through a file manager of its own; the openings of files go to the helper from `// lx:` lines in `taildrop.go`.
 
 ### 5.1 A folder
 
-Under the daemon (a policy is set, §5.3):
+The daemon registers every Taildrop folder of the config it starts (§5.3), the ones whose Taildrop is off included. For a registered folder:
 
-1. The folder must be registered by the daemon: it passed §4.1–§4.3 on this apply. The path the core has (`m.directory`, made absolute against the process's working directory) is looked up; an unregistered folder → `taildrop: <path> is not a Taildrop folder approved by the daemon`.
-2. The parent is opened by its resolved path (`os.OpenRoot`) and checked to be the entry itself: `Lstat` of the path is a directory, not a link, and the same file (`os.SameFile`: device and inode) as the opened root's `"."`.
-3. When the caller creates (the receive): `Mkdir(<name>, 0o700)` from the opened parent. Success = created now; `EEXIST` = existed.
-4. The folder is opened from the parent (`Root.OpenRoot(<name>)`) and checked the same way: `Lstat` of the name from the parent, taken after the open, is a directory, not a link, and the same file as the opened folder's `"."`. `os.Root` follows a link that stays inside the root, so a folder replaced by a link to another node's folder is refused here.
-5. Created now → `fchown` to `taildrop_owner` and `fchmod` by the descriptor of the folder. Existed → it must belong to `taildrop_owner`; a folder of root or of anyone else is refused (except the root's folders of §6, given away first).
-6. The result is a `*filemanager.Root` around the opened folder, so the callers in `taildrop.go` keep their signatures.
+1. The parent is opened by its resolved path (`os.OpenRoot`) and checked to be the entry itself: `Lstat` of the path is a directory, not a link, and the same file (`os.SameFile`: device and inode) as the opened root's `"."`.
+2. When the caller creates (`MkdirAll`): `Mkdir(<name>, 0o700)` from the opened parent. Success = created now; `EEXIST` = existed.
+3. The folder is opened from the parent (`Root.OpenRoot(<name>)`) and checked the same way: `Lstat` of the name from the parent, taken after the open, is a directory, not a link, and the same file as the opened folder's `"."`. `os.Root` follows a link that stays inside the root, so a folder replaced by a link to another node's folder is refused here.
+4. Created now → `fstat` first: the folder belongs to the daemon's uid (it is the one just made, not one put in its place); then `fchown` to `taildrop_owner` and `fchmod` by the descriptor. Existed → it must belong to `taildrop_owner`; a folder of root or of anyone else is refused (except the root's folders of §6, given away first).
+5. The result is a `*filemanager.Root` around the opened folder (`&filemanager.Root{Root: folder}`), so the callers in `taildrop.go` keep their types.
 
-A refused folder: a receive fails (the peer gets an error status from the core's `handlePeerRequest`, as for any write error), the inbox is empty, an open or a deletion through the API returns the error. The daemon logs the reason once per apply (§4.2, §4.3).
+A folder whose Taildrop is off (§4.2, §4.3) or refused here: `MkdirAll` returns no error, so the endpoint starts (`protocol/tailscale/endpoint.go:289` would otherwise fail the start of the whole core); every opening returns `taildrop: <path>: Taildrop of this node is off: <reason>`. A receive fails (the peer gets an error status from the core's `handlePeerRequest`, as for any write error), the inbox is empty, an open or a deletion through the API returns the error. The daemon logs the reason once per apply (§4.2, §4.3).
 
-Outside the daemon (libbox, the CLI) no policy is set: the folder is created and opened as upstream does (`filemanager.MkdirAll`, `filemanager.OpenRoot`), which keeps libbox's base path and the `SUDO_UID` owner of `cmd/sing-box`.
+A path that is not registered is not a Taildrop folder (the node's state directory, the cache file, a rule set): the daemon's file manager passes it to the manager it wraps, unchanged.
+
+Outside the daemon (libbox, the CLI) the daemon's file manager is not there: folders are created and opened as upstream does, with libbox's base path and the `SUDO_UID` owner of `cmd/sing-box`.
 
 ### 5.2 A file
 
-Every file is opened from an opened folder, and right after the open, by the descriptor:
+Under the daemon every file is opened from a folder of §5.1, and right after the open, by the descriptor:
 
 - a regular file, one link (`nlink == 1`), and the same file as `Lstat` of the name taken after the open (a link in place of the file, even to a file of the same folder, is refused);
-- under the daemon: owned by `taildrop_owner`. A file of root is not trusted: only §6 handles those, before the core starts;
-- a file that fails is closed untouched: no truncate, no write, no read, and the operation fails.
+- owned by `taildrop_owner`. A file of root is not trusted: only §6 handles those, before the core starts;
+- a file that fails is closed untouched: no truncate, no write, no read.
 
 The opens:
 
 | Operation | How |
 |---|---|
-| a new partial file | `O_CREATE\|O_EXCL\|O_RDWR`, mode `0o600` at creation (no window before `fchmod`); `O_EXCL` does not follow a link at the name. Under the daemon then `fchown` to `taildrop_owner`, and `fchmod 0640` with a group |
-| a partial file that exists (resume) | `O_RDWR\|O_NONBLOCK`, without `O_CREATE`; the checks above |
+| the partial file of a receive | first `O_CREATE\|O_EXCL\|O_RDWR`, mode `0o600` at creation (no window before `fchmod`); `O_EXCL` does not follow a link at the name. Created → `fchown` to `taildrop_owner`, `fchmod 0640` with a group. `EEXIST` → the existing one, `O_RDWR\|O_NONBLOCK` without `O_CREATE`, and the checks above. An existing one that fails is removed as an entry (`Root.Remove`, which does not follow a link) and created anew with `O_EXCL`; a second failure fails the receive |
 | a deletion marker (Windows only in practice) | `O_CREATE\|O_EXCL\|O_WRONLY`, `0o600`; `EEXIST` = the marker is already there |
 | reading: the launcher's download, the checksums for the peer, the comparison of a received file with a partial one | `O_RDONLY\|O_NONBLOCK`, so a FIFO does not block the open; the checks above |
 
+- **New or existing partial** is chosen by `EEXIST`, not by the sender's offset. The offset only says where the sender resumes: an offset beyond the size of the file the core keeps (a new one has `0`) fails as upstream does (`offset out of range`), and the sender starts over.
+- **A refused final file in the comparison.** When the partial is renamed and a file with the final name exists, the core compares the two; a refusal to open the existing one means "not identical", and the core takes the next name (`nextFileName`) instead of failing the receive.
+- **The deletion timers** (`cancelDelete` at `taildrop.go:419`, `scheduleDelete` on every failure) need no change: a removed and re-created partial is the same name, and the timer of a failed receive removes it as before.
 - `os.Root` stops symbolic links, not hard ones: `nlink == 1` stops a hard link to a file elsewhere on the same file system (read through the API or truncated on resume). `/tmp` on OpenWrt is a separate `tmpfs`, but `taildrop_dir` may be set elsewhere.
 - Owner and mode are set by the descriptor (`File.Chown`, `File.Chmod`), never by name: `Root.Chown` and `Root.Chmod` by name are racy (Go's documentation of `os.Root`).
 - Rename partial → final (`Root.Rename`) and removals (`Root.Remove`, `RemoveAll`) act on the entry and do not follow a link; they stay as they are.
-- Windows: no owner and no link count in `os.FileInfo`; the checks there are "a regular file, not a reparse point".
+- Windows: the key has no effect; no owner and no link count in `os.FileInfo`.
+
+Outside the daemon the file helpers make exactly the upstream call.
 
 ### 5.3 The core and the daemon
 
-- **The policy.** The daemon sets it in-process before the core starts and on every apply, rollback and start with last-good: `taildrop_owner` (uid, gid, whether a group is set) and the registered folders (§5.1). The core reads it through `common/lxtaildrop`; nothing in `protocol/tailscale` knows the daemon.
-- **`protocol/tailscale/taildrop.go`** — every place that opens the folder or a file goes to the helper, each a one-line `// lx:` replacement of the call (line numbers of the current `lx`):
+- **The daemon's file manager.** The daemon puts a `filemanager.Manager` of its own (the interface of `github.com/sagernet/sing/service/filemanager`) into the context it gives the core (`daemon.ServiceOptions.Context`, `lxd/daemon.go:161`). Every instance of the core inherits it (`daemon/instance.go` builds the core's context from it). It wraps the manager already in that context (the `SUDO_UID` one of `cmd/sing-box/cmd.go:53`, or none): `OpenRoot` and `MkdirAll` of a registered folder follow §5.1, every other call and every other path go to the wrapped manager. It holds `taildrop_owner` and the registered folders; the daemon updates them before the core starts and on every apply, rollback and start with last-good.
+- **What it covers without a change of an upstream file:** `filemanager.OpenRoot(m.ctx, m.directory)` at `taildrop.go` 177 `readDirectory`, 186 `start`, 292 `deleteExpired`, 455 `putFile`, 809 `openFile`, 835 `deleteFile`, 991 `writePartialChecksums`; `filemanager.MkdirAll` at `taildrop.go:450` and `protocol/tailscale/endpoint.go:289`. `m.directory` is already absolute there (`endpoint.go:203–204`).
+- **What it cannot cover**: a file manager hands out a `*filemanager.Root`, and the core's file calls go to that root's methods, which the daemon cannot replace. These stay `// lx:` lines in `protocol/tailscale/taildrop.go`, each a one-line replacement of the call by the helper (line numbers of the current `lx`):
 
 | Line | Today | Becomes |
 |---|---|---|
-| 177 `readDirectory`, 186 `start`, 292 `deleteExpired`, 809 `openFile`, 835 `deleteFile`, 991 `writePartialChecksums` | `filemanager.OpenRoot(m.ctx, m.directory)` | open the folder, no create |
-| 450 + 455 `putFile` | `filemanager.MkdirAll(…, 0o700)` + `filemanager.OpenRoot(…)` | open the folder, create |
-| 461 `putFile` | `root.OpenFile(partialName, O_CREATE\|O_RDWR, 0o666)` | the partial file |
+| 461 `putFile` | `root.OpenFile(partialName, O_CREATE\|O_RDWR, 0o666)` | the partial file (§5.2) |
 | 864 `deleteFile` | `root.OpenFile(… taildropDeletedSuffix, O_CREATE\|O_WRONLY, 0o666)` | the marker |
 | 598 `fileChecksum`, 818 `openFile`, 993 `writePartialChecksums` | `root.Open(name)` | reading |
+| 563 `renamePartial` | `return "", E.Cause(compareErr, …)` | a refusal of the helper = not identical, the next name |
 
-  That is 12 places, not one: the core opens the folder anew in each operation. Each is one line, the call's arguments do not change, and the helper keeps the upstream behaviour when no policy is set — a merge of `upstream/stable` that touches these lines resolves by re-applying the same call.
+  Six lines. Without the daemon the helper makes the upstream call; a merge of `upstream/stable` that touches these lines resolves by re-applying the same call.
 - **The daemon's own operations** inside Taildrop folders go through the same helper:
-  - the creation of node folders before the core starts (`prepareNodeDirs`, `lxd/tailscale_path.go:497`; today `mkdirPrivate`, which works by name: `Stat`, `Mkdir`, `Chmod`) — opening with create from the parent;
+  - the creation of node folders before the core starts (`prepareNodeDirs`, `lxd/tailscale_path.go:497`; today `mkdirPrivate`, which works by name: `Stat`, `Mkdir`, `Chmod`) — §5.1 with create;
   - the Taildrop term (`openTaildropInbox`, `removeTaildropFile`) — opening the node's folder; through the core the deletion goes to `deleteFile` and its opening;
-  - the removal of a node's folder with its state directory (`removeTaildropFolders`, `RemoveAll` from the root on `taildrop_dir`) — `taildrop_dir` opened as in §5.1 step 2;
+  - the removal of a node's folder with its state directory (`removeTaildropFolders`, `RemoveAll` from the root on `taildrop_dir`) — `taildrop_dir` opened as in §5.1 step 1;
   - §6.
   The daemon's state directories (`<tailscale_dir>`, its own files) are root's and keep their own code.
 
@@ -209,9 +216,8 @@ On every start of the daemon, before the core starts, the daemon gives the root'
 
 ## 7. What changes against upstream
 
-- Received files, partial files and markers are created with `0600` instead of `0666` (minus the umask) — always, with or without the daemon.
-- A file is used only as the entry itself: regular, one link, not a link; a read does not block on a FIFO — always.
-- Under the daemon: files and folders belong to `taildrop_owner` instead of root; the folder is opened from its parent and only when the daemon approved it.
+- Under the daemon: received files, partial files and markers are created with `0600` instead of `0666` (minus the umask) and belong to `taildrop_owner` instead of root; a file is used only as the entry itself (regular, one link, not a link), a read does not block on a FIFO; the folder is opened from its parent as the entry itself.
+- Outside the daemon (libbox, the CLI) nothing changes: the six `// lx:` lines make the upstream calls.
 - Why: §1. How it reaches users: release lx.53, together with [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md); files received by earlier versions in the old default `<node state directory>/taildrop` get the new owner on the first start (§6).
 
 ## 8. Edge cases
@@ -222,6 +228,7 @@ On every start of the daemon, before the core starts, the daemon gives the root'
 - **A connection folder inside the node's state directory** works, but `taildrop_owner` cannot reach it: `<tailscale_dir>` is root's `0700`.
 - **`hooks.unsafe_skip_owner_check: true`** turns the hooks' gate off; received files still cannot reach `<state_dir>/hooks` (§4.1, §4.3).
 - **Received files on another file system** than the rest: nothing changes; `nlink == 1` holds there too.
+- **A file system without owners** (`vfat`, `exfat`, `ntfs` on a USB disk): every file shows the owner of the mount, and `fchown` fails or does nothing. The daemon sees it on the folder it creates or opens (after `fchown` the folder does not belong to `taildrop_owner`): for `taildrop_dir` — the fallback, for a connection's folder — Taildrop of the node off, with `WARN lxd: tailscale.taildrop_dir <path>: the file system does not keep owners (vfat); received files cannot belong to nobody. Mount it with uid=<uid>,gid=<gid> of taildrop_owner, or set another tailscale.taildrop_dir`. Mounted with that `uid=`, every file is the owner's and Taildrop works there.
 - **A FIFO, a socket or a device** in a Taildrop folder: not listed in the inbox (upstream lists regular files only), refused on any open.
 - **No user `nobody`** on the system (minimal images): uid and gid `65534` are used, with a `WARN`.
 - **The fallback `<state_dir>/taildrop` fails §4.2 itself** (a `<state_dir>` under a user's directory): there is no further fallback; Taildrop is off with a `WARN`, the daemon starts.
@@ -251,13 +258,20 @@ On every start of the daemon, before the core starts, the daemon gives the root'
 - **§6**: root files `0644` in `<taildrop_dir>/<node>` and in `<node state directory>/taildrop` — after a start the new owner and mode, one `INFO` line; a second start changes nothing and writes no line; a link, a FIFO, a file with two links, a nested folder — untouched; a root file in an explicit folder (`taildrop_directory` elsewhere) and in a node folder of a node with an explicit `taildrop_directory` — untouched; a root file written between two starts (a rollback) — given away on the next start; a root's `taildrop_dir` — not taken over, the fallback with its `WARN`.
 - **The hooks' gate** rejects a received file put into `<state_dir>/hooks`.
 - **The Taildrop term** with the node's folder replaced by a link after the file was seen — the deletion does not leave the folder.
-- **Without the daemon**: no policy — the folder is opened as upstream, files are `0600`, a link and a hard link are still refused.
+- **Without the daemon**: no file manager of the daemon — the folder and the files are opened exactly as upstream.
+- **The daemon's file manager**: a path that is not registered goes to the wrapped manager unchanged (libbox's base path, the `SUDO_UID` owner); a folder whose Taildrop is off — `MkdirAll` succeeds, the endpoint starts, every opening fails with the reason.
+- **A resend**: a partial file that fails the checks (a link, two links, a FIFO) — removed as an entry and created anew, the receive works; a link in place of the final name at the comparison — the next name, the receive works.
+- **Links in the path (§4.4)**: a link of another user inside the target of a root's link — refused; more than 40 links — refused.
+- **A file system without owners**: a `vfat` image mounted without `uid=` — the fallback with its `WARN`; with `uid=` of the owner — works.
+- **A folder created now** whose `fstat` shows another owner than the daemon — not given away, refused.
+- **`taildrop_owner` as a number** — taken without a lookup.
 - **Windows**: a set key gives its `WARN`; files are written as before; a reparse point in place of a file is refused.
 
 ## 10. Files
 
-- `common/lxtaildrop/` (new): the policy, the opening of a folder (§5.1) and of a file (§5.2); `_unix.go` and `_windows.go` for the owner, the link count and the checks.
-- `protocol/tailscale/taildrop.go`: the 12 one-line `// lx:` replacements of §5.3.
+- `common/lxtaildrop/` (new): the owner and modes, the opening of a folder (§5.1) and of a file (§5.2); `_unix.go` and `_windows.go` for the owner, the link count and the checks.
+- `lxd/taildrop_fs.go` (new): the daemon's file manager (§5.3), put into the core's context in `lxd/daemon.go`.
+- `protocol/tailscale/taildrop.go`: the six one-line `// lx:` replacements of §5.3.
 - `lxd/taildrop_owner.go` (new, `+_unix.go`, `_other.go`): the key, §4.2, §6.
 - `lxd/dirs.go`: the overlap checks on resolved paths (§4.1, §4.4), the owner of `taildrop_dir`, the mode of `<temp>/sing-box-lxd`.
 - `lxd/tailscale_path.go`: the `422` of §4.3, the registration of folders, `prepareNodeDirs` through the helper.

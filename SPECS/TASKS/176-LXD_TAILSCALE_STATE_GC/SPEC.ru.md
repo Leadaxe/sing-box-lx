@@ -53,7 +53,8 @@
 | `state_directory` = `<tailscale_dir>/<один сегмент>` | как есть | — |
 | `state_directory` = любой другой путь: вне зоны, сама зона, глубже сегмента | как есть | `WARN` |
 | `taildrop_directory` не задан | `<taildrop_dir>/<имя узла>` ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.ru.md) §6) | — |
-| `taildrop_directory` внутри `<taildrop_dir>` или строго внутри каталога состояния узла | как есть | — |
+| `taildrop_directory` прямо в `<taildrop_dir>` (один сегмент) или строго внутри каталога состояния узла | как есть | — |
+| `taildrop_directory` глубже внутри `<taildrop_dir>` | как есть; Taildrop узла не работает ([181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) §4.3) | `WARN` |
 | `taildrop_directory` = сам каталог состояния узла или путь, его содержащий, либо путь среди папок демона ([181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) §4.3) | отказ (`422`) | — |
 | `taildrop_directory` = любой другой путь | как есть | `WARN` |
 

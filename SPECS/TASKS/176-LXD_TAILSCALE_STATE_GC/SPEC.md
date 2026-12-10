@@ -53,7 +53,8 @@ For every endpoint with `type: tailscale`:
 | `state_directory` = `<tailscale_dir>/<one segment>` | as is | — |
 | `state_directory` = any other path: outside the zone, the zone itself, deeper than one segment | as is | `WARN` |
 | `taildrop_directory` not set | `<taildrop_dir>/<node name>` ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §6) | — |
-| `taildrop_directory` inside `<taildrop_dir>` or strictly inside the node's state directory | as is | — |
+| `taildrop_directory` directly in `<taildrop_dir>` (one segment) or strictly inside the node's state directory | as is | — |
+| `taildrop_directory` deeper inside `<taildrop_dir>` | as is; Taildrop of the node off ([181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §4.3) | `WARN` |
 | `taildrop_directory` = the node's state directory itself or a path containing it, or a path among the daemon's directories ([181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §4.3) | rejected (`422`) | — |
 | `taildrop_directory` = any other path | as is | `WARN` |
 
