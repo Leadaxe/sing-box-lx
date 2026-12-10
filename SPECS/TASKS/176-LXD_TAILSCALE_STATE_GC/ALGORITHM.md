@@ -1,123 +1,125 @@
-# ALGORITHM: 176 — автоуборка каталогов состояния Tailscale
+# ALGORITHM: 176 — automatic cleanup of Tailscale state directories
 
-Правила, по которым демон lxd сам удаляет каталоги под `<state_dir>/tailscale`. Утверждены владельцем 2026-12-07 в обсуждении ([HISTORY](HISTORY.md)); счёт времени работой демона — уточнение исполнения того же решения («считать по записям демона, не по часам машины»).
+> 🌐 Русская версия: **[ALGORITHM.ru.md](ALGORITHM.ru.md)**.
 
-## 1. Модель
+The rules by which the lxd daemon deletes directories under `<state_dir>/tailscale` on its own. Approved by the owner on 2026-12-07 in the discussion ([HISTORY](HISTORY.md)); counting time by the daemon's own running time is a clarification of how the same decision is carried out ("count by the daemon's records, not by the machine clock").
 
-Демон видит:
+## 1. Model
 
-- каталоги, лежащие сейчас прямо под корнем `<state_dir>/tailscale`;
-- активный и last-good конфиг, а из них после подстановки пути (SPEC §3) — каталог состояния каждого tailscale-узла и его тег;
-- вызовы клиента `touch(теги)` и удаление по имени или тегу;
-- свой счётчик `T` — секунды, которые демон проработал за всё время, и свои записи на диске.
+The daemon sees:
 
-Демон не видит:
+- the directories that lie directly under the root `<state_dir>/tailscale` right now;
+- the active and the last-good config, and from them, after path substitution (SPEC §3), the state directory of every tailscale node and its tag;
+- the client's `touch(tags)` calls and deletion by name or by tag;
+- its own counter `T` — the seconds the daemon has been running over its whole lifetime — and its own records on disk.
 
-- узлы, которые клиент хранит выключенными: их нет в конфиге;
-- жив ли узел в tailnet и действует ли его ключ;
-- верное время: на роутере без часов оно после перезагрузки произвольное.
+The daemon does not see:
 
-## 2. Аксиомы
+- nodes that the client keeps disabled: they are not in the config;
+- whether a node is alive in the tailnet and whether its key is still valid;
+- the correct time: on a router without a clock it is arbitrary after a reboot.
 
-- A1. Каталог занятого узла удалять нельзя никогда: в нём ключи работающего устройства.
-- A2. Потеря каталога выключенного узла стоит повторного входа, иногда ручного. Лишняя неделя хранения каталога мёртвого узла не стоит ничего.
-- A3. Часы машины могут прыгнуть в любую сторону на любую величину.
-- A4. Демон может быть убит без штатной остановки.
+## 2. Axioms
 
-Из A2: каждое сомнение решается в пользу «не удалять».
+- A1. A directory of a busy node must never be deleted: it holds the keys of a working device.
+- A2. Losing the directory of a disabled node costs a new sign-in, sometimes a manual one. One extra week of keeping the directory of a dead node costs nothing.
+- A3. The machine clock may jump in any direction by any amount.
+- A4. The daemon may be killed without a clean shutdown.
 
-## 3. Записи
+From A2: every doubt is resolved in favor of "do not delete".
 
-Файл `tailscale_gc.json` в `state_dir`, пишется атомарно:
+## 3. Records
 
-- `T` — счётчик секунд работы демона;
-- для каталога `имя`: `tags` — теги, под которыми он был каталогом состояния в применённом конфиге; `idle_since` — значение `T`, с которого каталог не занят (нет поля — занят или ещё не оценён).
+The file `tailscale_gc.json` in `state_dir`, written atomically:
 
-`T` растёт только пока демон работает, по монотонным часам процесса. На диск записи сохраняются: раз в час, при штатной остановке и при каждом изменении `tags` или `idle_since`.
+- `T` — the counter of the daemon's running seconds;
+- for a directory `name`: `tags` — the tags under which it was the state directory in the applied config; `idle_since` — the value of `T` from which the directory has not been busy (no field — busy or not evaluated yet).
 
-## 4. Правила
+`T` grows only while the daemon is running, by the process's monotonic clock. The records are saved to disk: once an hour, on a clean shutdown, and on every change of `tags` or `idle_since`.
 
-Срок `R` — `tailscale_state_retention_days` в секундах, по умолчанию 7 суток.
+## 4. Rules
 
-| № | Признак | Действие |
+The retention period `R` is `tailscale_state_retention_days` in seconds, 7 days by default.
+
+| No. | Condition | Action |
 |---|---|---|
-| G1 | Применён конфиг (в том числе откат и старт демона с last-good) | Для каждого tailscale-узла активного и last-good конфига: записать тег в `tags` его каталога, снять `idle_since`. Каждому каталогу с записью, который теперь не занят и не имеет `idle_since`: `idle_since = T` |
-| G2 | Проход находит под корнем незанятый каталог без записи | Завести запись с `idle_since = T`. В этом проходе не удалять |
-| G3 | Проход находит незанятый каталог с `T − idle_since ≥ R` | Удалить каталог (SPEC §7), удалить запись, строка `INFO` с именем и тегами |
-| G4 | `touch(тег)`, каталог найден и не занят | `idle_since = T` |
-| G5 | `touch(тег)`, каталог занят или не найден | Ничего; не найден — тег в `missing` |
-| G6 | Удаление по имени или тегу, каталог не занят | Удалить каталог и запись |
-| G7 | Запись незанятого каталога есть, каталога под корнем нет | Удалить запись. Запись занятого каталога остаётся: ядро создаёт каталог при старте узла, а теги из записи нужны поиску по тегу |
-| G8 | Активный или last-good конфиг не читается или не разбирается | Проход пропустить целиком; удаление по запросу — `500` |
-| G9 | Файл записей не читается или испорчен | Начать с пустых записей и `T = 0`: все каталоги пойдут по G2 |
+| G1 | A config is applied (including a rollback and a daemon start with last-good) | For every tailscale node of the active and last-good config: write its tag into `tags` of its directory, clear `idle_since`. For every directory with a record that is now not busy and has no `idle_since`: `idle_since = T` |
+| G2 | A pass finds a non-busy directory under the root without a record | Create a record with `idle_since = T`. Do not delete in this pass |
+| G3 | A pass finds a non-busy directory with `T − idle_since ≥ R` | Delete the directory (SPEC §7), delete the record, an `INFO` line with the name and tags |
+| G4 | `touch(tag)`, the directory is found and is not busy | `idle_since = T` |
+| G5 | `touch(tag)`, the directory is busy or not found | Nothing; if not found — the tag goes into `missing` |
+| G6 | Deletion by name or tag, the directory is not busy | Delete the directory and the record |
+| G7 | A record of a non-busy directory exists, the directory is not under the root | Delete the record. The record of a busy directory stays: the core creates the directory when the node starts, and the tags from the record are needed for lookup by tag |
+| G8 | The active or last-good config cannot be read or parsed | Skip the whole pass; deletion on request — `500` |
+| G9 | The records file cannot be read or is corrupted | Start with empty records and `T = 0`: all directories go through G2 |
 
-Поиск каталога по тегу (G4–G6): запись, в `tags` которой есть тег; если таких несколько — та, что занята сейчас, иначе с наибольшим `idle_since`; записи нет — каталог с именем из тега (SPEC §3.3), если он существует.
+Looking up a directory by tag (G4–G6): the record whose `tags` contain the tag; if there are several — the one that is busy now, otherwise the one with the largest `idle_since`; if there is no record — the directory named after the tag (SPEC §3.3), if it exists.
 
-Проход: при старте демона после восстановления ядра и затем раз в час. Проход начинается с G1 по текущим активному и last-good конфигам: занятый каталог получает запись с тегами и без `idle_since`, даже если применение до этого не дошло до записи на диск. Проход, `touch`, удаление и применение конфига не идут одновременно: общий замок применения.
+A pass: at daemon start after the core is restored and then once an hour. A pass begins with G1 over the current active and last-good configs: a busy directory gets a record with tags and without `idle_since`, even if the apply did not get as far as writing to disk before. A pass, `touch`, deletion and config apply do not run concurrently: they share the apply lock.
 
-## 4а. Правила: входящие Taildrop
+## 4a. Rules: incoming Taildrop
 
-Решение владельца 2026-12-07: принятые файлы, которые никто не удалил из входящих, демон убирает сам по сроку из своего конфига.
+The owner's decision of 2026-12-07: received files that nobody has deleted from the inbox are removed by the daemon itself after a period from its own config.
 
-Демон видит обычные файлы в папке входящих каждого узла активного и last-good конфига (после подстановки пути). Он не видит, скачал ли клиент файл и нужен ли он ещё.
+The daemon sees the regular files in the inbox folder of every node of the active and last-good config (after path substitution). It does not see whether the client has downloaded a file and whether it is still needed.
 
-Срок `RT` — `taildrop_retention_days` в секундах, по умолчанию 7 суток. Запись: в `tailscale_gc.json` у каталога узла — `files`: имя файла → значение `T`, при котором проход увидел файл впервые.
+The retention period `RT` is `taildrop_retention_days` in seconds, 7 days by default. The record: in `tailscale_gc.json`, in the node's directory entry — `files`: file name → the value of `T` at which a pass first saw the file.
 
-| № | Признак | Действие |
+| No. | Condition | Action |
 |---|---|---|
-| F1 | Проход находит во входящих обычный файл без записи | Записать `first_seen = T`. В этом проходе не удалять |
-| F2 | Проход находит файл с `T − first_seen ≥ RT` | Удалить файл и запись, строка `INFO` с узлом и именем |
-| F3 | Запись есть, файла нет | Удалить запись |
-| F4 | Имя кончается на `.partial` или `.deleted`; это симлинк или каталог | Не трогать, записи не заводить |
-| F5 | Конфиг не читается (G8) или файл записей испорчен (G9) | Как для каталогов: проход пропущен; с пустых записей все файлы идут по F1 |
+| F1 | A pass finds a regular file in the inbox without a record | Write `first_seen = T`. Do not delete in this pass |
+| F2 | A pass finds a file with `T − first_seen ≥ RT` | Delete the file and the record, an `INFO` line with the node and the name |
+| F3 | A record exists, the file does not | Delete the record |
+| F4 | The name ends in `.partial` or `.deleted`; it is a symlink or a directory | Do not touch, do not create a record |
+| F5 | The config cannot be read (G8) or the records file is corrupted (G9) | As for directories: the pass is skipped; from empty records all files go through F1 |
 
-Удаление в F2: если ядро запущено и узел есть в активном конфиге — через ядро, тем же вызовом, что обслуживает `DeleteTaildropFile`; иначе с диска через открытый `os.Root` папки узла. Отказ ядра удалить (файла уже нет, узел остановлен) или файл, который после ответа ядра всё ещё на месте, — удаление с диска.
+Deletion in F2: if the core is running and the node is in the active config — through the core, with the same call that serves `DeleteTaildropFile`; otherwise from disk through the opened `os.Root` of the node's folder. If the core refuses to delete (the file is already gone, the node is stopped), or the file is still in place after the core's reply — deletion from disk.
 
-Файл с тем же именем, принятый заново после удаления, — новый файл: записи нет, срок с начала (F1).
+A file with the same name that is received again after deletion is a new file: there is no record, the period starts from the beginning (F1).
 
-## 5. Инварианты
+## 5. Invariants
 
-- I1. Занятый каталог не удаляется ни проходом, ни запросом (A1). Занятость считается по конфигу после подстановки пути.
-- I2. Каталог удаляется проходом не раньше чем через `R` секунд работы демона после того, как он перестал быть занятым, был продлён или был увиден впервые.
-- I3. Прыжок часов машины не влияет ни на один срок: в правилах нет времени суток (A3).
-- I4. После убийства демона (A4) счётчик отстаёт не больше чем на час: сроки могут только удлиниться.
-- I5. Потеря файла записей не удаляет ничего раньше чем через `R` (G9, G2).
-- I6. Автоуборка удаляет только каталоги ровно на один сегмент ниже корня; файлы и симлинки корня не трогает.
-- I7. Принятый файл удаляется проходом не раньше чем через `RT` секунд работы демона после прохода, который увидел его впервые; недокачанные файлы, симлинки и каталоги во входящих не удаляются.
+- I1. A busy directory is deleted neither by a pass nor by a request (A1). Busyness is computed from the config after path substitution.
+- I2. A pass deletes a directory no earlier than `R` seconds of daemon running time after it stopped being busy, was extended, or was first seen.
+- I3. A jump of the machine clock affects no period: the rules contain no time of day (A3).
+- I4. After the daemon is killed (A4), the counter lags by at most an hour: periods can only get longer.
+- I5. Losing the records file deletes nothing earlier than after `R` (G9, G2).
+- I6. Automatic cleanup deletes only directories exactly one segment below the root; it does not touch files and symlinks of the root.
+- I7. A received file is deleted by a pass no earlier than `RT` seconds of daemon running time after the pass that first saw it; partially downloaded files, symlinks and directories in the inbox are not deleted.
 
-## 6. Трассы
+## 6. Traces
 
-1. **Удалённый узел.** Узел `a` в конфиге, каталог `a-…` занят. Применён конфиг без `a`, last-good тоже без него → G1: `idle_since = T`. Через 6 суток работы проход ничего не делает; через 7 → G3: каталог удалён.
-2. **Узел остался в last-good.** Применён конфиг без `a`, но применение не удалось и откатилось: `a` в активном. Каталог занят, `idle_since` нет. Срок не идёт.
-3. **Выключенный узел, клиент продлевает.** `a` выключен (нет в конфиге), `idle_since = T0`. Клиент раз в сутки шлёт `touch(["a"])` → G4. Каталог живёт сколько угодно.
-4. **Выключенный узел, клиент пропал.** `touch` нет 7 суток работы демона → G3. При включении узел входит заново.
-5. **Ноутбук выключен на месяц.** Демон не работал, `T` стоял. После включения срок продолжается с того же места: каталог не удалён.
-6. **Роутер без часов.** После перезагрузки дата 1970 года, через минуту NTP ставит верную. `T` от этого не меняется (I3), ни один каталог не удалён.
-7. **Каталог от старого клиента.** Под корнем лежит `x7k2p9`, записи нет → G2: срок с этого прохода. Если узел с этим путём есть в конфиге → G1: `tags = ["old"]`, занят.
-8. **Тег → каталог не из тега.** Узел `old` с путём `tailscale/x7k2p9` покинул конфиг. `touch(["old"])` находит `x7k2p9` по записи → G4. Удаление по тегу `old` → G6 удаляет `x7k2p9`.
-9. **Узел вернулся.** `a` выключен, через 3 суток включён: G1 снимает `idle_since`. Каталог тот же, вход не нужен.
-10. **Испорченные записи.** `tailscale_gc.json` обрезан → G9. Все каталоги получают срок заново, занятые остаются занятыми.
-11. **Нечитаемый конфиг.** last-good на диске не разбирается → G8: проход пропущен, ничего не удалено.
-12. **Убийство демона.** Демон убит через 50 минут после сохранения. `T` на диске отстаёт на 50 минут: каталог проживёт на 50 минут дольше (I4).
+1. **A removed node.** Node `a` is in the config, the directory `a-…` is busy. A config without `a` is applied, last-good is also without it → G1: `idle_since = T`. After 6 days of running the pass does nothing; after 7 → G3: the directory is deleted.
+2. **The node stayed in last-good.** A config without `a` is applied, but the apply failed and was rolled back: `a` is in the active config. The directory is busy, there is no `idle_since`. The period does not run.
+3. **A disabled node, the client extends it.** `a` is disabled (not in the config), `idle_since = T0`. Once a day the client sends `touch(["a"])` → G4. The directory lives as long as needed.
+4. **A disabled node, the client is gone.** No `touch` for 7 days of daemon running time → G3. When the node is enabled, it signs in anew.
+5. **A laptop is switched off for a month.** The daemon did not run, `T` stood still. After switching on, the period continues from the same place: the directory is not deleted.
+6. **A router without a clock.** After a reboot the date is 1970, a minute later NTP sets the correct one. `T` does not change from this (I3), no directory is deleted.
+7. **A directory from an old client.** `x7k2p9` lies under the root, there is no record → G2: the period runs from this pass. If a node with this path is in the config → G1: `tags = ["old"]`, busy.
+8. **A tag → a directory not named from the tag.** Node `old` with the path `tailscale/x7k2p9` left the config. `touch(["old"])` finds `x7k2p9` by the record → G4. Deletion by the tag `old` → G6 deletes `x7k2p9`.
+9. **The node came back.** `a` is disabled, enabled after 3 days: G1 clears `idle_since`. The directory is the same, no sign-in is needed.
+10. **Corrupted records.** `tailscale_gc.json` is truncated → G9. All directories get their period anew, busy ones stay busy.
+11. **An unreadable config.** The last-good on disk cannot be parsed → G8: the pass is skipped, nothing is deleted.
+12. **The daemon is killed.** The daemon is killed 50 minutes after saving. `T` on disk lags by 50 minutes: the directory will live 50 minutes longer (I4).
 
-## 6а. Трассы: входящие Taildrop
+## 6a. Traces: incoming Taildrop
 
-1. **Файл никто не удалил.** Узел принял `a.pdf`. Проход: F1. Через 6 суток работы демона файл на месте; через 7 → F2: удалён.
-2. **Клиент удалил сам.** Клиент вызвал `DeleteTaildropFile`. Следующий проход: F3, записи нет.
-3. **Файл только что принят.** Файл появился за минуту до прохода: F1, в этом проходе не удалён.
-4. **Докачка.** Во входящих лежит `big.iso.<id>.partial` две недели: F4, цел.
-5. **Тот же файл заново.** `a.pdf` удалён по F2, через день принят снова: F1, живёт полный срок.
-6. **Демон не работал.** Ноутбук выключен на месяц: `T` стоял, файл не удалён.
-7. **Узел остановлен.** Ядро остановлено, узел в last-good: срок идёт, F2 удаляет с диска.
-8. **Чужое во входящих.** Во входящих лежат симлинк на `/etc/passwd` и каталог: F4, целы, цель симлинка цела.
+1. **Nobody deleted the file.** The node received `a.pdf`. A pass: F1. After 6 days of daemon running the file is in place; after 7 → F2: deleted.
+2. **The client deleted it itself.** The client called `DeleteTaildropFile`. The next pass: F3, there is no record.
+3. **The file was just received.** The file appeared a minute before the pass: F1, not deleted in this pass.
+4. **A resumed download.** `big.iso.<id>.partial` has lain in the inbox for two weeks: F4, intact.
+5. **The same file again.** `a.pdf` was deleted by F2, received again a day later: F1, it lives the full period.
+6. **The daemon did not run.** A laptop switched off for a month: `T` stood still, the file is not deleted.
+7. **The node is stopped.** The core is stopped, the node is in last-good: the period runs, F2 deletes from disk.
+8. **Foreign items in the inbox.** The inbox holds a symlink to `/etc/passwd` and a directory: F4, intact, the symlink target is intact.
 
-## 7. Что проверить в коде
+## 7. What to check in the code
 
-- Занятость и G1 берут каталоги из конфига после подстановки пути, а не из присланного текста: узел без `state_directory` занят в вычисленном каталоге.
-- В G3 сравнение идёт по `T`, в коде автоуборки нет `time.Now()` в значении времени суток.
-- G2 и G3 не срабатывают для одного каталога в одном проходе.
-- Удаление в G3 и G6 идёт через тот же открытый `os.Root`, что удаление lx.50.
-- Проход держит замок применения и освобождает его при любом исходе.
-- F2 не удаляет файл в том же проходе, где F1 завёл запись; имена `.partial` и `.deleted` — те же, что у констант ядра (`taildropPartialSuffix`, `taildropDeletedSuffix` в `protocol/tailscale/taildrop.go`); константы не экспортированы, поэтому в `lxd/` они повторены с комментарием об источнике.
-- Удаление через ядро не держит замок применения дольше одного вызова и не вызывается, когда ядро остановлено.
-- Запись файла атомарна (временный файл и переименование), ошибка записи не останавливает демон.
+- Busyness and G1 take directories from the config after path substitution, not from the submitted text: a node without `state_directory` is busy in the computed directory.
+- In G3 the comparison goes by `T`, and the cleanup code has no `time.Now()` used as a time-of-day value.
+- G2 and G3 do not fire for one directory in one pass.
+- Deletion in G3 and G6 goes through the same opened `os.Root` as the lx.50 deletion.
+- A pass holds the apply lock and releases it on every outcome.
+- F2 does not delete a file in the same pass in which F1 created the record; the names `.partial` and `.deleted` are the same as the core's constants (`taildropPartialSuffix`, `taildropDeletedSuffix` in `protocol/tailscale/taildrop.go`); the constants are not exported, so in `lxd/` they are repeated with a comment naming the source.
+- Deletion through the core does not hold the apply lock longer than one call and is not called when the core is stopped.
+- The file write is atomic (a temporary file and a rename), a write error does not stop the daemon.

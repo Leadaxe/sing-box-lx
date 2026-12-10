@@ -1,36 +1,38 @@
-# Путь пира Tailscale: руководство для потребителей
+# Tailscale peer path: guide for consumers
 
-**Задача:** [SPEC 115](SPEC.md) · **Фича:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[CONSUMERS.ru.md](CONSUMERS.ru.md)**.
 
-## 1. Где брать
+**Task:** [SPEC 115](SPEC.md) · **Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
 
-| Канал | Вызов | Что читать |
+## 1. Where to get it
+
+| Channel | Call | What to read |
 |---|---|---|
-| gRPC | `GetTailscaleStatus(TailscaleStatusRequest{endpointTag})` → `TailscaleEndpointStatus` | у каждого `TailscalePeer` (в `userGroups[].peers[]`, `exitNode`): `path`, `endpoint`, `peerRelay`, `derpRegionCode`, `lastHandshake`; у статуса — `health[]` |
-| libbox | `CommandClient.GetTailscaleStatus(endpointTag)` → `*TailscaleEndpointStatus` | `TailscalePeer.Path` (строка), `Endpoint`, `PeerRelay`, `DERPRegionCode`, `LastHandshake`; `Health()` |
-| CLI | `sing-box api tailscale peers [--endpoint тег]` | таблица `PEER IP ONLINE PATH VIA HANDSHAKE RX TX` + строка `Health` |
+| gRPC | `GetTailscaleStatus(TailscaleStatusRequest{endpointTag})` → `TailscaleEndpointStatus` | on each `TailscalePeer` (in `userGroups[].peers[]`, `exitNode`): `path`, `endpoint`, `peerRelay`, `derpRegionCode`, `lastHandshake`; on the status — `health[]` |
+| libbox | `CommandClient.GetTailscaleStatus(endpointTag)` → `*TailscaleEndpointStatus` | `TailscalePeer.Path` (string), `Endpoint`, `PeerRelay`, `DERPRegionCode`, `LastHandshake`; `Health()` |
+| CLI | `sing-box api tailscale peers [--endpoint tag]` | the table `PEER IP ONLINE PATH VIA HANDSHAKE RX TX` plus a `Health` line |
 
-Список устройств для вкладки Network по-прежнему даёт поток `SubscribeTailscaleStatus`: те же поля там есть, но это снимок на момент последнего события — путь мог смениться после. Вкладка диагностики узла опрашивает `GetTailscaleStatus`, пока открыта; ориентир — раз в 2–5 с, в фоне не опрашивать.
+The device list for the Network tab still comes from the `SubscribeTailscaleStatus` stream: the same fields are there, but it is a snapshot as of the last event, and the path may have changed since. The node diagnostics tab polls `GetTailscaleStatus` while it is open; as a guide, once every 2–5 s, no background polling.
 
-## 2. Что показывать
+## 2. What to show
 
-| `path` | Строка | Откуда детали |
+| `path` | Line | Where the details come from |
 |---|---|---|
-| `DIRECT` | `direct 1.2.3.4:41641` | `endpoint`; домашний регион в `derpRegionCode` — справочно («home fra») |
+| `DIRECT` | `direct 1.2.3.4:41641` | `endpoint`; the home region in `derpRegionCode` is for reference ("home fra") |
 | `PEER_RELAY` | `peer relay` | `peerRelay` |
 | `DERP` | `relay fra` | `derpRegionCode` |
-| `NONE` | пусто | узел ни разу не слал пиру |
+| `NONE` | empty | the node has never sent to the peer |
 
-`DIRECT` у idle-пира — нормально: путь выбран, трафика нет. Точку активности рисуйте по `active`, как раньше. `lastHandshake` показывайте возрастом (`now − lastHandshake`), давность снимка на это не влияет; `0` — «хендшейка не было».
+`DIRECT` on an idle peer is normal: the path is chosen, there is no traffic. Draw the activity dot by `active`, as before. Show `lastHandshake` as an age (`now − lastHandshake`); the age of the snapshot does not affect it; `0` means "no handshake yet".
 
-**Exit-node работает?** `exitNode.online` — виден control-plane; `exitNode.path != NONE` и свежий `lastHandshake` — с ним есть туннель; `health` — что мешает (нет DERP, exit-node offline и т.п.).
+**Is the exit node working?** `exitNode.online` — what the control plane sees; `exitNode.path != NONE` and a fresh `lastHandshake` — there is a tunnel to it; `health` — what is in the way (no DERP, exit node offline, and so on).
 
-## 3. Ошибки
+## 3. Errors
 
-`NotFound` — тега нет; `InvalidArgument` — не Tailscale; `FailedPrecondition` — сервис или endpoint не запущен; `Unimplemented` — ядро без `with_lx_command` или старше lx.12-rc.2 (показывайте то, что даёт поток, без пути).
+`NotFound` — no such tag; `InvalidArgument` — not Tailscale; `FailedPrecondition` — the service or the endpoint is not running; `Unimplemented` — a core without `with_lx_command` or older than lx.12-rc.2 (show what the stream gives, without a path).
 
-## 4. Чего нет
+## 4. What is not there
 
-- Тика в потоке; смена пути событием не является.
-- Привязки соединения к пиру — следующая спека (`Connection.tailscalePeerID`).
-- Вердиктов «быстро/медленно», истории переключений, счётчиков по путям.
+- A tick in the stream; a path change is not an event.
+- Binding a connection to a peer — the next spec (`Connection.tailscalePeerID`).
+- Verdicts "fast/slow", a history of switches, per-path counters.

@@ -1,27 +1,29 @@
 # SPEC: 115 — TAILSCALE_PEER_PATH_STATUS
 
-**Фича:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — статус Tailscale-endpoint'а по запросу `GetTailscaleStatus` с путём к каждому пиру (direct / peer relay / DERP) и предупреждениями бэкенда |
-| Статус | D (done) — контракт согласован с лаунчером и утверждён владельцем 2026-10-07; юниты зелёные; живой Tailscale-прогон — на стороне лаунчера после rc.2; закрыта владельцем 2026-11-14 |
-| Ветка | `lx` |
-| Build-tag | ядро (`protocol/tailscale`) — `with_gvisor`/`with_tailscale`, как сам endpoint; RPC и CLI — `with_lx_command` |
-| Связано | [114](../114-WG_PEER_STATUS/HISTORY.md#task-114) (тот же паттерн для WG/AWG), [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) (прямой путь не работал — теперь это видно без `trace`), [113](../113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) |
-| Потребителям | [CONSUMERS.md](CONSUMERS.md) |
+| Type | F (feature) — the status of a Tailscale endpoint on request via `GetTailscaleStatus`, with the path to each peer (direct / peer relay / DERP) and backend warnings |
+| Status | D (done) — contract agreed with the launcher and approved by the owner 2026-10-07; units green; the live Tailscale run is on the launcher side after rc.2; closed by the owner 2026-11-14 |
+| Branch | `lx` |
+| Build tag | the core (`protocol/tailscale`) — `with_gvisor`/`with_tailscale`, like the endpoint itself; RPC and CLI — `with_lx_command` |
+| Related | [114](../114-WG_PEER_STATUS/HISTORY.md#task-114) (the same pattern for WG/AWG), [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) (the direct path did not work — now this is visible without `trace`), [113](../113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) |
+| For consumers | [CONSUMERS.md](CONSUMERS.md) |
 
-## 1. Назначение
+## 1. Purpose
 
-Tailscale-узел «неуправляем»: magicsock сам выбирает, как слать пакеты каждому пиру — прямым UDP, через peer relay или через DERP, и переключает путь на каждый пакет. Ядро знало этот выбор (`ipnstate.PeerStatus.CurAddr` / `PeerRelay` / `Relay`), но наружу не отдавало: в `TailscalePeer` были только `online` и `active`, а путь можно было узнать лишь поштучным `StartTailscalePing`. Исправность exit-node была видна только как «выбран и подключён к control-plane».
+A Tailscale node is "unmanaged": magicsock itself chooses how to send packets to each peer — direct UDP, through a peer relay or through DERP — and switches the path on every packet. The core knew this choice (`ipnstate.PeerStatus.CurAddr` / `PeerRelay` / `Relay`) but did not expose it: `TailscalePeer` had only `online` and `active`, and the path could be learned only with a one-by-one `StartTailscalePing`. The health of an exit node was visible only as "selected and connected to the control plane".
 
-Теперь:
+Now:
 
-- в `TailscalePeer` — вердикт пути и его детали: прямой адрес, relay, домашний DERP-регион, время хендшейка;
-- в `TailscaleEndpointStatus` — предупреждения бэкенда (`health`);
-- унарный `GetTailscaleStatus(endpointTag)` даёт свежий снимок по запросу — для вкладки диагностики узла. Поток `SubscribeTailscaleStatus` остаётся событийным, без тика (решение владельца: «не засорять подписчиков»).
+- `TailscalePeer` has the path verdict and its details: the direct address, relay, home DERP region, handshake time;
+- `TailscaleEndpointStatus` has backend warnings (`health`);
+- the unary `GetTailscaleStatus(endpointTag)` gives a fresh snapshot on request — for the node diagnostics tab. The `SubscribeTailscaleStatus` stream stays event-driven, with no tick (owner's decision: "do not clutter the subscribers").
 
-## 2. Контракт
+## 2. Contract
 
 ### 2.1 Proto
 
@@ -32,89 +34,89 @@ message TailscaleStatusRequest { string endpointTag = 1; }
 
 message TailscaleEndpointStatus {
   ...
-  repeated string health = 16;       // предупреждения бэкенда; пусто = здоров
+  repeated string health = 16;       // backend warnings; empty = healthy
 }
 
 message TailscalePeer {
   ...
   TailscalePeerPath path = 18;
-  string endpoint = 19;              // ip:port прямого пути; иначе пусто
-  string peerRelay = 20;             // ip:port:vni peer relay; иначе пусто
-  string derpRegionCode = 21;        // домашний DERP пира; есть и при DIRECT; пусто, пока регион неизвестен
-  int64 lastHandshake = 22;          // Unix-секунды последнего хендшейка WireGuard; 0 = не было
+  string endpoint = 19;              // ip:port of the direct path; otherwise empty
+  string peerRelay = 20;             // ip:port:vni of the peer relay; otherwise empty
+  string derpRegionCode = 21;        // the peer's home DERP; present with DIRECT too; empty while the region is unknown
+  int64 lastHandshake = 22;          // Unix seconds of the last WireGuard handshake; 0 = none
 }
 
 enum TailscalePeerPath {
-  TAILSCALE_PEER_PATH_NONE = 0;        // узел ни разу не слал пиру; путь не выбран
+  TAILSCALE_PEER_PATH_NONE = 0;        // the node never sent to the peer; no path chosen
   TAILSCALE_PEER_PATH_DIRECT = 1;
   TAILSCALE_PEER_PATH_PEER_RELAY = 2;
   TAILSCALE_PEER_PATH_DERP = 3;
 }
 ```
 
-Поля в апстримных сообщениях — в `lx:`-блоках; RPC, запрос и enum — в `lx:`-блоках сервиса и хвоста proto. Имена `endpoint` / `peerRelay` / `derpRegionCode` совпадают с `TailscalePingResponse`, чтобы по пиру и по пингу читалось одно и то же.
+Fields in upstream messages are in `lx:` blocks; the RPC, the request and the enum are in the `lx:` blocks of the service and the proto tail. The names `endpoint` / `peerRelay` / `derpRegionCode` match `TailscalePingResponse`, so that a peer and a ping read the same way.
 
-### 2.2 Вердикт `path`
+### 2.2 The `path` verdict
 
-Считает ядро, потому что приоритет — правило magicsock, а не потребителя. Источник — `ipnstate.PeerStatus`, который magicsock заполняет из `addrForSendLocked` («куда бы послал сейчас»):
+Computed by the core, because the priority is a magicsock rule, not the consumer's. The source is `ipnstate.PeerStatus`, which magicsock fills from `addrForSendLocked` ("where it would send now"):
 
-| Условие | `path` |
+| Condition | `path` |
 |---|---|
-| `CurAddr` непустой | `DIRECT` — даже у idle-пира: путь выбран, трафика может не быть |
-| иначе `PeerRelay` непустой | `PEER_RELAY` |
-| иначе `LastWrite` ненулевой (узел хоть раз слал пиру) | `DERP` |
-| иначе | `NONE` |
+| `CurAddr` is non-empty | `DIRECT` — even for an idle peer: the path is chosen, there may be no traffic |
+| otherwise `PeerRelay` is non-empty | `PEER_RELAY` |
+| otherwise `LastWrite` is non-zero (the node sent to the peer at least once) | `DERP` |
+| otherwise | `NONE` |
 
-`active` (поле 8) в вердикт не входит: это отдельный флаг «писали пиру в последние секунды». `derpRegionCode` берётся из `Relay` — домашний DERP пира известен и до трафика, поэтому отдаётся при любом пути.
+`active` (field 8) is not part of the verdict: it is a separate flag "the peer was written to in the last seconds". `derpRegionCode` is taken from `Relay` — the peer's home DERP is known before any traffic, so it is returned with any path.
 
-### 2.3 Свежесть
+### 2.3 Freshness
 
-| Канал | Что в полях пути |
+| Channel | What is in the path fields |
 |---|---|
-| `GetTailscaleStatus` | Свежий `LocalBackend.Status()` на каждый вызов. Правда на момент запроса |
-| `SubscribeTailscaleStatus` | Снимок на момент последнего события IPN-шины (пир появился/ушёл, exit-node, prefs). Смена пути событием **не является**, тика нет — поля могут отставать до следующего события |
+| `GetTailscaleStatus` | A fresh `LocalBackend.Status()` on every call. The truth at the moment of the request |
+| `SubscribeTailscaleStatus` | A snapshot as of the last IPN bus event (a peer appeared/left, exit node, prefs). A path change is **not** an event, there is no tick — the fields may lag until the next event |
 
-Дешёвого сигнала о смене пути в форке tailscale нет: magicsock публикует в eventbus только `HomeDERPChanged` (про себя), смена `bestAddr` пира — только лог; `Status()` «только пиры» у `LocalBackend` нет. Форк — go.mod-зависимость, не сабмодуль, хук добавить нельзя. Потому опрос по запросу, частоту задаёт вкладка.
+The tailscale fork has no cheap signal for a path change: magicsock publishes only `HomeDERPChanged` to the eventbus (about itself), a change of a peer's `bestAddr` is only a log line; `LocalBackend` has no "peers only" `Status()`. The fork is a go.mod dependency, not a submodule, so a hook cannot be added. Hence polling on request, with the frequency set by the tab.
 
-### 2.4 Ошибки
+### 2.4 Errors
 
-| Код | Когда |
+| Code | When |
 |---|---|
-| `NotFound` | Тега нет среди endpoint'ов |
-| `InvalidArgument` | Endpoint не Tailscale |
-| `FailedPrecondition` | Сервис не запущен; endpoint ещё не стартовал (`Status()` до `Start` невозможен) |
-| `Unimplemented` | Сборка без `with_lx_command` или ядро старше lx.12-rc.2 |
+| `NotFound` | The tag is not among the endpoints |
+| `InvalidArgument` | The endpoint is not Tailscale |
+| `FailedPrecondition` | The service is not running; the endpoint has not started yet (`Status()` before `Start` is impossible) |
+| `Unimplemented` | A build without `with_lx_command` or a core older than lx.12-rc.2 |
 
-Ответ — **полный** `TailscaleEndpointStatus` с `self`, `exitNode`, `userGroups`, тем же конвертером, что в потоке: диагностике не нужно склеивать два источника.
+The response is a **full** `TailscaleEndpointStatus` with `self`, `exitNode`, `userGroups`, through the same converter as in the stream: diagnostics does not need to stitch two sources together.
 
 ### 2.5 CLI
 
-`sing-box api tailscale peers [--endpoint тег]` (тег `with_lx_command`) — таблица `PEER IP ONLINE PATH VIA HANDSHAKE RX TX`; `VIA` — адрес прямого пути (с домашним регионом в скобках), relay или код DERP-региона. Ниже — строка `Health`, если предупреждения есть. Endpoint выбирается как у остальных подкоманд `tailscale`.
+`sing-box api tailscale peers [--endpoint tag]` (tag `with_lx_command`) — the table `PEER IP ONLINE PATH VIA HANDSHAKE RX TX`; `VIA` is the direct path address (with the home region in parentheses), the relay or the DERP region code. Below it is a `Health` line, if there are warnings. The endpoint is chosen as in the other `tailscale` subcommands.
 
 ### 2.6 libbox
 
-`CommandClient.GetTailscaleStatus(endpointTag) (*TailscaleEndpointStatus, error)`. У `TailscalePeer` — `Path` строкой (`"direct"` / `"peer_relay"` / `"derp"` / `""`), `Endpoint`, `PeerRelay`, `DERPRegionCode`, `LastHandshake`; у `TailscaleEndpointStatus` — `Health() StringIterator`. Те же поля заполняются и в объектах потока.
+`CommandClient.GetTailscaleStatus(endpointTag) (*TailscaleEndpointStatus, error)`. `TailscalePeer` has `Path` as a string (`"direct"` / `"peer_relay"` / `"derp"` / `""`), `Endpoint`, `PeerRelay`, `DERPRegionCode`, `LastHandshake`; `TailscaleEndpointStatus` has `Health() StringIterator`. The same fields are filled in the stream objects too.
 
-## 3. Реализация
+## 3. Implementation
 
-- `adapter/tailscale_status_lx.go`: константы `TailscalePeerPath*` и интерфейс `TailscaleStatusProvider`; поля в `adapter/tailscale.go` — `lx:`-блоки.
-- `protocol/tailscale/status_lx.go`: `TailscaleStatus()` (ошибка до старта), общий сборщик `collectTailscaleStatus` для потока и запроса, `fillTailscalePeerPath` — вердикт. В `status.go` — три `lx:`-строки: вызов сборщика, вызов `fillTailscalePeerPath`, `Health`.
-- `daemon/started_service_tailscale_lx.go`: обработчик (`resolveTailscaleEndpoint` даёт `NotFound`/`InvalidArgument`); `_stub.go` — `Unimplemented`; `daemon/tailscale_path_lx.go` — маппинг в enum без тега (его зовёт апстримный конвертер потока). В `started_service.go` — `lx:`-блок в `tailscalePeerToProto` и строка `Health`.
-- libbox: `command_client_tailscale_lx.go` (вызов, маппинг enum → строка), `lx:`-блоки в `command_types_tailscale.go`.
+- `adapter/tailscale_status_lx.go`: the `TailscalePeerPath*` constants and the `TailscaleStatusProvider` interface; fields in `adapter/tailscale.go` are `lx:` blocks.
+- `protocol/tailscale/status_lx.go`: `TailscaleStatus()` (an error before start), the common collector `collectTailscaleStatus` for the stream and the request, `fillTailscalePeerPath` — the verdict. In `status.go` — three `lx:` lines: the collector call, the `fillTailscalePeerPath` call, `Health`.
+- `daemon/started_service_tailscale_lx.go`: the handler (`resolveTailscaleEndpoint` gives `NotFound`/`InvalidArgument`); `_stub.go` — `Unimplemented`; `daemon/tailscale_path_lx.go` — the enum mapping without a tag (called by the upstream stream converter). In `started_service.go` — an `lx:` block in `tailscalePeerToProto` and the `Health` line.
+- libbox: `command_client_tailscale_lx.go` (the call, enum → string mapping), `lx:` blocks in `command_types_tailscale.go`.
 - CLI: `cmd/sing-box/cmd_api_tailscale_peers_lx.go`.
 
-Стоимость запроса: `LocalBackend.Status()` = обход peerMap под локом magicsock + UAPI-дамп wireguard-go по всем пирам. Для десятков пиров незаметно; выполняется только по запросу.
+Cost of a request: `LocalBackend.Status()` = a walk over the peerMap under the magicsock lock + a wireguard-go UAPI dump over all peers. Unnoticeable for dozens of peers; runs only on request.
 
-## 4. Границы
+## 4. Limits
 
-- Тик и `NotifyPeerWireGuardState` в поток — нет (решение владельца).
-- `Connection.tailscalePeerID` (к какому пиру идёт соединение, через `PeerForIP`) — **следующая спека**, после ресинка daemonpb у лаунчера.
-- Вердикты «быстро/медленно», история переключений, счётчики по путям, имя пира в соединении — уровень потребителя.
-- Пин конкретного endpoint'а на пир у Tailscale нет и без правки форка не появится.
+- A tick and `NotifyPeerWireGuardState` in the stream — no (owner's decision).
+- `Connection.tailscalePeerID` (which peer a connection goes to, via `PeerForIP`) — **the next spec**, after the launcher resyncs daemonpb.
+- Verdicts "fast/slow", a history of switches, per-path counters, a peer name in a connection — the consumer's level.
+- Tailscale has no pinning of a specific endpoint to a peer, and it will not appear without changing the fork.
 
-## 5. Критерии приёмки
+## 5. Acceptance criteria
 
-1. Юнит вердикта над `ipnstate.PeerStatus`: direct (в т.ч. idle), peer relay, DERP, none, регион неизвестен; `Health` проходит через конвертер.
-2. daemon: полный статус с путём/регионом/хендшейком у `exitNode` и пиров; `NotFound` / `InvalidArgument` / `FailedPrecondition`.
-3. libbox-клиент: проброс тега, строки пути, `Health()`.
-4. Живой прогон на tailnet (лаунчер после rc.2): пир с прямым путём показывает `direct ip:port`, пир за DERP — `derp <регион>`; после `TS_DEBUG_NEVER_DIRECT_UDP` все `derp`.
+1. A verdict unit over `ipnstate.PeerStatus`: direct (including idle), peer relay, DERP, none, region unknown; `Health` passes through the converter.
+2. daemon: a full status with the path/region/handshake for `exitNode` and peers; `NotFound` / `InvalidArgument` / `FailedPrecondition`.
+3. libbox client: tag passing, path strings, `Health()`.
+4. A live run on a tailnet (launcher after rc.2): a peer with a direct path shows `direct ip:port`, a peer behind DERP shows `derp <region>`; after `TS_DEBUG_NEVER_DIRECT_UDP` all show `derp`.

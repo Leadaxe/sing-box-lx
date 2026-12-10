@@ -1,33 +1,35 @@
-# TASKS 164 — тестовый outbound `impair`
+# TASKS 164 — test outbound `impair`
 
-**Фича:** [IMPAIR](../../FEATURES/020-IMPAIR/FEATURE.md) · [SPEC](SPEC.md) · [PLAN](PLAN.md)
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
-## Этап 1 — код
+**Feature:** [IMPAIR](../../FEATURES/020-IMPAIR/FEATURE.md) · [SPEC](SPEC.md) · [PLAN](PLAN.md)
 
-- [x] `constant/impair_lx.go`, `option/impair_lx.go`: тип и схема JSON
-- [x] пакет `protocol/impair/`: модель, доставка датаграмм, потоки, общее узкое место, адаптер, `RegisterOutbound`
-- [x] `include/lx_impair.go` / `include/lx_impair_stub.go` под `with_lx_impair`
-- [x] вставка в `include/registry.go` за `// lx:begin impair`
+## Stage 1 — code
 
-## Этап 2 — тесты
+- [x] `constant/impair_lx.go`, `option/impair_lx.go`: the type and the JSON schema
+- [x] package `protocol/impair/`: model, datagram delivery, streams, shared bottleneck, adapter, `RegisterOutbound`
+- [x] `include/lx_impair.go` / `include/lx_impair_stub.go` under `with_lx_impair`
+- [x] insertion into `include/registry.go` behind `// lx:begin impair`
 
-- [x] юниты модели и бенчмарки без тега
-- [x] интеграционные тесты во внешнем пакете под тегом, счётчики через `export_test.go`
-- [x] `go vet` с тегом и без
+## Stage 2 — tests
 
-## Этап 3 — DoD
+- [x] model units and benchmarks without the tag
+- [x] integration tests in an external package under the tag, counters through `export_test.go`
+- [x] `go vet` with and without the tag
 
-- [x] `go build ./...` без тегов; `type: impair` отвергается ошибкой про тег
-- [x] `go build -tags with_lx_impair ./...`; `sing-box check` на конфиге с `impair`
-- [x] ошибка проверки на неверной единице
-- [x] правка апстримного файла отдельным коммитом за маркером
+## Stage 3 — DoD
 
-## Этап 4 — документация
+- [x] `go build ./...` without tags; `type: impair` is rejected with an error about the tag
+- [x] `go build -tags with_lx_impair ./...`; `sing-box check` on a config with `impair`
+- [x] validation error on a wrong unit
+- [x] the upstream file edit in a separate commit behind the marker
 
-- [x] `docs-lx/lx-impair.md` и `lx-impair.ru.md`
-- [x] FEATURE 020, строка в `SPECS/FEATURES/README.md`, строка в Roadmap `SPECS/README.md`
-- [x] раздел в `README.md` / `README.ru.md`, ссылка в `docs-lx/lx-config{,.ru}.md`, запись в `lx-changelog.md`
+## Stage 4 — documentation
 
-## Не сделано
+- [x] `docs-lx/lx-impair.md` and `lx-impair.ru.md`
+- [x] FEATURE 020, a row in `SPECS/FEATURES/README.md`, a row in the Roadmap of `SPECS/README.md`
+- [x] a section in `README.md` / `README.ru.md`, a link in `docs-lx/lx-config{,.ru}.md`, an entry in `lx-changelog.md`
 
-- [ ] полевой прогон сборки с тегом на роутере
+## Not done
+
+- [ ] field run of the tagged build on a router

@@ -32,9 +32,9 @@ Build-tag: `with_xhttp`.
 - [082 утечка типа `http2.StreamError`](../TASKS/082-H2_STREAM_ERROR_TYPE_LEAK/SPEC.ru.md) — транспортные соединения отдавали наверх `http2.StreamError`, HTTP/2-клиент принимал её за ошибку своего стрима и крутил цикл чтения на 100 % CPU до перезапуска.
 - [094 своё закрытие — не сбой](../TASKS/094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md) — предохранитель `xmux` считал сбоем наш же `Close()` и вытеснял здоровые соединения, а лог забивался ошибками.
 - [104 паритет версий HTTP](../TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.ru.md) — версия HTTP выбирается по правилу Xray по `tls.alpn`: HTTP/3 поверх QUIC для `["h3"]`, HTTP/1.1 для `["http/1.1"]` и без TLS, HTTP/2 под REALITY.
-- [119 query в `path`](../TASKS/119-XHTTP_PATH_QUERY/SPEC.md) — `?query` в `path` отделяется, как у Xray, и релеи на Cloudflare Worker получают свои параметры вместо 502.
-- [141 конвейер packet-up](../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.md) — `packet-up` больше не ждёт ответа на каждый upload-POST перед следующей записью и склеивает мелкие записи, как Xray.
-- [142 аудит клиента](../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md) — инспекция клиента против Xray, которая нашла и починила шесть расхождений.
+- [119 query в `path`](../TASKS/119-XHTTP_PATH_QUERY/SPEC.ru.md) — `?query` в `path` отделяется, как у Xray, и релеи на Cloudflare Worker получают свои параметры вместо 502.
+- [141 конвейер packet-up](../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.ru.md) — `packet-up` больше не ждёт ответа на каждый upload-POST перед следующей записью и склеивает мелкие записи, как Xray.
+- [142 аудит клиента](../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.ru.md) — инспекция клиента против Xray, которая нашла и починила шесть расхождений.
 
 ### [003 AWG](003-AWG/FEATURE.ru.md)
 
@@ -54,7 +54,7 @@ AmneziaWG 2.0 и 3.x: WireGuard-endpoint, чьи пакеты не похожи 
 - [081 сначала receiver index](../TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.ru.md) — пакет данных с нашим живым receiver index классифицируется как transport раньше кандидатов в хендшейк, и пакеты совпадающих размеров больше не теряются.
 - [101 шум в логе при повторе без GSO](../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.ru.md) — пути хендшейка больше не пишут пугающий ERROR, когда bind уже переотправил пакет без GSO.
 - [112 запас в буфере для прямого пути Tailscale](../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) — графт AWG убрал 8 байт запаса, которые нужны Tailscale на прямом UDP-пути: пиры были видны, но недостижимы; запас возвращён.
-- [153 маскировка AWG через detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) — AWG-endpoint с `ip=quic` через `detour` на VLESS у Xray не поднимался: QUIC-сниффер Xray уводил всю ассоциацию на SNI приманки.
+- [153 маскировка AWG через detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) — AWG-endpoint с `ip=quic` через `detour` на VLESS у Xray не поднимался: QUIC-сниффер Xray уводил всю ассоциацию на SNI приманки.
 
 ### [006 OBSERVABILITY](006-OBSERVABILITY/FEATURE.ru.md)
 
@@ -72,15 +72,15 @@ endpoint'ов и счётчики срабатываний правил. Build-t
 - [038 string-возврат gomobile убивает ядро](../TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.ru.md) — метод libbox с голым `string` в возврате ронял ядро на android/arm64; такие возвраты теперь объекты, и reflection-страж стережёт весь `CommandClient`.
 - [058 GetURLViaOutbound](../TASKS/058-GET_URL_VIA_OUTBOUND/SPEC.ru.md) — HTTP GET через outbound или endpoint по тегу с телом ответа: exit-IP, гео, проверка WARP.
 - [099 паника на nil-адресе naive в GetURL](../TASKS/099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.ru.md) — пробник ронял приложение на naive-узле, чьё соединение отдаёт nil вместо адреса; поле теперь остаётся пустым.
-- [114 статус пиров WireGuard](../TASKS/114-WG_PEER_STATUS/SPEC.md) — сводная задача: `GetWireGuardStatus(tag)` с состоянием пиров WG и AWG и их сессий.
+- [114 статус пиров WireGuard](../TASKS/114-WG_PEER_STATUS/SPEC.ru.md) — сводная задача: `GetWireGuardStatus(tag)` с состоянием пиров WG и AWG и их сессий.
   - [145 статус сессии пира](../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-145) — после тумблера, пробуждения или паузы сети карточка пира показывала хендшейк уничтоженной сессии.
-- [115 путь к пиру Tailscale](../TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.md) — `GetTailscaleStatus(tag)` показывает путь, который Tailscale выбрал к каждому пиру: напрямую, peer relay, DERP или никакой.
+- [115 путь к пиру Tailscale](../TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.ru.md) — `GetTailscaleStatus(tag)` показывает путь, который Tailscale выбрал к каждому пиру: напрямую, peer relay, DERP или никакой.
 - [139 StartConnectionTest](../TASKS/139-CONNECTION_TEST/SPEC.ru.md) — активная проверка соединения: настоящий запрос через весь конвейер ядра от имени источника, с трассой стадий и корневой причиной отказа.
-- [148 OOM-killer по памяти рантайма](../TASKS/148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md) — в LxBox ядро делит процесс с приложением, а лимит памяти сравнивался с RSS всего процесса; флаг теперь заставляет мерить память самого ядра.
-- [149 вход Tailscale](../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) — `TailscaleLogin(tag, authKey)` повторяет вход на живом узле, и выпавший узел получает новый ключ без перезапуска сервиса.
-- [167 счётчики срабатываний правил](../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md) — ядро считает совпадения каждой записи `route.rules` и `dns.rules`, а для правил маршрутизации — их трафик, для вкладки Rules в LxBox.
-- [172 RPC ClearDNSCache](../TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.md) — RPC очистки DNS-кэша в режиме демона, где у лаунчера нет `clash_api`.
-- [174 просмотр набора правил](../TASKS/174-RULE_SET_INSPECT/SPEC.md) — `InspectRuleSet` в libbox отдаёт счётчики по видам условий и обрезанное дерево набора правил для окна просмотра, не загружая его в память второй раз.
+- [148 OOM-killer по памяти рантайма](../TASKS/148-OOM_KILLER_RUNTIME_MEMORY/SPEC.ru.md) — в LxBox ядро делит процесс с приложением, а лимит памяти сравнивался с RSS всего процесса; флаг теперь заставляет мерить память самого ядра.
+- [149 вход Tailscale](../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.ru.md) — `TailscaleLogin(tag, authKey)` повторяет вход на живом узле, и выпавший узел получает новый ключ без перезапуска сервиса.
+- [167 счётчики срабатываний правил](../TASKS/167-RULE_MATCH_COUNTERS/SPEC.ru.md) — ядро считает совпадения каждой записи `route.rules` и `dns.rules`, а для правил маршрутизации — их трафик, для вкладки Rules в LxBox.
+- [172 RPC ClearDNSCache](../TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.ru.md) — RPC очистки DNS-кэша в режиме демона, где у лаунчера нет `clash_api`.
+- [174 просмотр набора правил](../TASKS/174-RULE_SET_INSPECT/SPEC.ru.md) — `InspectRuleSet` в libbox отдаёт счётчики по видам условий и обрезанное дерево набора правил для окна просмотра, не загружая его в память второй раз.
 
 ### [007 URLTEST_BALANCE](007-URLTEST_BALANCE/FEATURE.ru.md)
 
@@ -123,12 +123,12 @@ Outbound `masque`: туннель CONNECT-IP ([RFC 9484](https://www.rfc-editor.
 - [107 сравнение с апстримом 1.15](../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md) — исследование: апстрим 1.15 добавил `masque-client` и `masque-server` по тем же путям; его клиент не работает с WARP без трёх швов.
 - [108 ожидания без предела](../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) — починены три зависания без ошибки: запомненный h2 не возвращался к h3, закрытие зависшего h2-туннеля ждало таймаута TCP, ответ на CONNECT-IP по h3 ждали без контекста дайла.
 - [110 MASQUE на апстримном транспорте](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) — на линии 1.15 MASQUE работает на апстримном endpoint `masque-client` с ключами форка `profile` и `address`.
-- [121 окно памяти h2 в `auto`](../TASKS/121-MASQUE_AUTO_MEMORY_TTL/SPEC.md) — один случайный сбой h3 больше не привязывает узел к h2 до рестарта: память h2 — окно времени, которое растёт ступенями.
-- [137 утечка drainH3](../TASKS/137-MASQUE_DRAINH3_LEAK/SPEC.md) — каждый apply в `lxd` оставлял старый box живым, и через несколько дней демон на роутере съедал оба ядра процессора без трафика.
-- [146 зависание Close на дедлайне detour](../TASKS/146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) — `Box.Close` висел за h3-дайлом через `detour`, чьё соединение отвергало дедлайны чтения.
+- [121 окно памяти h2 в `auto`](../TASKS/121-MASQUE_AUTO_MEMORY_TTL/SPEC.ru.md) — один случайный сбой h3 больше не привязывает узел к h2 до рестарта: память h2 — окно времени, которое растёт ступенями.
+- [137 утечка drainH3](../TASKS/137-MASQUE_DRAINH3_LEAK/SPEC.ru.md) — каждый apply в `lxd` оставлял старый box живым, и через несколько дней демон на роутере съедал оба ядра процессора без трафика.
+- [146 зависание Close на дедлайне detour](../TASKS/146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.ru.md) — `Box.Close` висел за h3-дайлом через `detour`, чьё соединение отвергало дедлайны чтения.
 - [150 крупная QUIC-датаграмма через detour](../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) — зонды path MTU от WARP больше пути через релей за секунды убивали h3 через релеи `[BL]`; крупные датаграммы теперь усекаются, как это делает ядро ОС.
-- [152 внутренняя подложка сессий туннеля](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) — сессии `masque`, `trusttunnel`, `hysteria2` и `tuic` больше не принадлежат первому пользовательскому соединению, и смена узла в их `detour` больше не требует ручного перезапуска.
-- [153 маскировка AWG через detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) — тот же QUIC-сниффинг Xray, что ломал AWG `ip=quic` через VLESS-`detour`; см. AWG.
+- [152 внутренняя подложка сессий туннеля](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.ru.md) — сессии `masque`, `trusttunnel`, `hysteria2` и `tuic` больше не принадлежат первому пользовательскому соединению, и смена узла в их `detour` больше не требует ручного перезапуска.
+- [153 маскировка AWG через detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) — тот же QUIC-сниффинг Xray, что ломал AWG `ip=quic` через VLESS-`detour`; см. AWG.
 
 ### [012 VLESS_ENCRYPTION](012-VLESS_ENCRYPTION/FEATURE.ru.md)
 
@@ -148,7 +148,7 @@ Outbound `masque`: туннель CONNECT-IP ([RFC 9484](https://www.rfc-editor.
 
 - [033 DNS-сервер типа group](../TASKS/033-DNS_GROUP_SERVER/SPEC.ru.md) — тип DNS-сервера `group`: TTL-записи ошибок и побед, веер по чистым серверам, анти-шторм и single-flight выборов.
 - [035 наблюдаемость DNS-группы](../TASKS/035-DNS_GROUP_OBSERVABILITY/SPEC.ru.md) — трасса и состояние группы: `fanned`, `survival` и state-RPC.
-- [143 оверлей hosts](../TASKS/143-DNS_GROUP_HOSTS_OVERLAY/SPEC.md) — локальные имена из `hosts` доходят и до адресов серверов outbound и endpoint, которые резолвятся через `domain_resolver` мимо DNS-правил.
+- [143 оверлей hosts](../TASKS/143-DNS_GROUP_HOSTS_OVERLAY/SPEC.ru.md) — локальные имена из `hosts` доходят и до адресов серверов outbound и endpoint, которые резолвятся через `domain_resolver` мимо DNS-правил.
 
 ### [014 LXD_DAEMON](014-LXD_DAEMON/FEATURE.ru.md)
 
@@ -167,14 +167,14 @@ Build-tag: `with_lxd`.
 - [068 телеметрия хоста](../TASKS/068-LXD_HOST_TELEMETRY/SPEC.ru.md) — `GET /admin/host`: процессор, память, термозоны, диски, дескрипторы и счётчики интерфейсов.
 - [100 бинарь во владении root](../TASKS/100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md) — служба на macOS исполняла бинарь от root по пути, доступному пользователю на запись; теперь она исполняет копию во владении root.
 - [103 служба Windows](../TASKS/103-LXD_WINDOWS_SERVICE/SPEC.ru.md) — `lxd` как служба Windows, которая исполняет защищённую копию в Program Files.
-- [124 создание каталога исполнения](../TASKS/124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.md) — на чистой macOS нет `/Library/PrivilegedHelperTools`, и установка службы падала; install и copy теперь создают его сами.
-- [127 платформа в `/admin/info`](../TASKS/127-LXD_INFO_PLATFORM/SPEC.md) — демон сообщает ОС, архитектуру, релизный ассет и init-систему, и лаунчер больше не спрашивает пользователя.
-- [128 именованные команды](../TASKS/128-LXD_COMMANDS/SPEC.md) — админ перечисляет именованные команды в `daemon.json`, клиент запускает их по имени без аргументов, и машину можно обслуживать без SSH.
-- [129 `lxd update`](../TASKS/129-LXD_UPDATE/SPEC.md) — `sing-box lxd update` обновляет ядро на Linux из последнего релиза: сумма, проверка нового бинаря и откат.
-- [132 самопроверка только там, где службу ставит ядро](../TASKS/132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY/SPEC.md) — самопроверка при старте идёт только на macOS и Windows; на Linux она давала ложное предупреждение.
+- [124 создание каталога исполнения](../TASKS/124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.ru.md) — на чистой macOS нет `/Library/PrivilegedHelperTools`, и установка службы падала; install и copy теперь создают его сами.
+- [127 платформа в `/admin/info`](../TASKS/127-LXD_INFO_PLATFORM/SPEC.ru.md) — демон сообщает ОС, архитектуру, релизный ассет и init-систему, и лаунчер больше не спрашивает пользователя.
+- [128 именованные команды](../TASKS/128-LXD_COMMANDS/SPEC.ru.md) — админ перечисляет именованные команды в `daemon.json`, клиент запускает их по имени без аргументов, и машину можно обслуживать без SSH.
+- [129 `lxd update`](../TASKS/129-LXD_UPDATE/SPEC.ru.md) — `sing-box lxd update` обновляет ядро на Linux из последнего релиза: сумма, проверка нового бинаря и откат.
+- [132 самопроверка только там, где службу ставит ядро](../TASKS/132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY/SPEC.ru.md) — самопроверка при старте идёт только на macOS и Windows; на Linux она давала ложное предупреждение.
 - [135 хуки](../TASKS/135-LXD_HOOKS/SPEC.ru.md) — скрипты админа на границах жизни ядра (`pre_start`, `post_start`, `post_reload`, `post_stop`) с фактами о ядре в окружении.
-- [159 замена набора правил, который использует конфиг](../TASKS/159-LXD_RESOURCE_REPLACE/SPEC.md) — демон отказывался заменять набор правил, на который ссылается работающий конфиг; `PUT` теперь заменяет его с проверкой загрузкой и прежней копией до подтверждения ядром.
-- [176 уборка состояния Tailscale](../TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) — демон владеет каталогами состояния Tailscale под `<state_dir>/tailscale` и убирает незанятые через 7 суток.
+- [159 замена набора правил, который использует конфиг](../TASKS/159-LXD_RESOURCE_REPLACE/SPEC.ru.md) — демон отказывался заменять набор правил, на который ссылается работающий конфиг; `PUT` теперь заменяет его с проверкой загрузкой и прежней копией до подтверждения ядром.
+- [176 уборка состояния Tailscale](../TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md) — демон владеет каталогами состояния Tailscale под `<state_dir>/tailscale` и убирает незанятые через 7 суток.
 
 ### [015 CHAIN](015-CHAIN/FEATURE.ru.md)
 
@@ -186,7 +186,7 @@ Build-tag: `with_lxd`.
 - [073 CHAIN](../TASKS/073-CHAIN/SPEC.ru.md) — сводная задача области: `chain` как перезапись `detour`, блок `lx.detour`, выключение позиций, ручки итогового конфига и формальный [ALGORITHM.md](../TASKS/073-CHAIN/ALGORITHM.ru.md).
   - [075 выключатель позиций](../TASKS/073-CHAIN/HISTORY.md#task-075) — позиции цепочки выключаются и включаются на ходу через `SetChainPositionEnabled`.
   - [165 перезапись detour](../TASKS/073-CHAIN/HISTORY.md#task-165) — копия WireGuard-узла внутри цепочки не проходила хендшейк под тем же ключом, и цепочка теперь перехватывает `detour` исходных узлов вместо копий.
-- [120 выравнивание MTU](../TASKS/120-MTU_ALIGN/SPEC.md) — сводная задача: выравнивание MTU туннеля по пути `detour` (теперь `lx.detour.mtu_align`).
+- [120 выравнивание MTU](../TASKS/120-MTU_ALIGN/SPEC.ru.md) — сводная задача: выравнивание MTU туннеля по пути `detour` (теперь `lx.detour.mtu_align`).
   - [144 граница потоковых протоколов](../TASKS/120-MTU_ALIGN/HISTORY.md#task-144) — выравнивание зажимало туннель ниже 1280 через ограничение, которого на пути нет, и внутри туннеля пропадал IPv6.
 
 ### [016 SNIFF](016-SNIFF/FEATURE.ru.md)
@@ -225,7 +225,7 @@ Build-tag нет.
 
 - [133 outbound `trusttunnel`](../TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.ru.md) — TCP как `CONNECT host:port` и UDP как `CONNECT _udp2`, поверх HTTP/2 с TLS или HTTP/3 поверх QUIC.
 - [134 inbound `trusttunnel`](../TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.ru.md) — серверная половина: принимает сессии официальных клиентов и нашего outbound, Basic auth по `users[]`.
-- [152 внутренняя подложка сессий туннеля](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) — сессия `trusttunnel` больше не принадлежит первому пользовательскому соединению, и смена узла в её `detour` действует без перезапуска.
+- [152 внутренняя подложка сессий туннеля](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.ru.md) — сессия `trusttunnel` больше не принадлежит первому пользовательскому соединению, и смена узла в её `detour` действует без перезапуска.
 
 ### [019 SNIFF_GUARD](019-SNIFF_GUARD/FEATURE.ru.md)
 
@@ -237,8 +237,8 @@ Build-tag нет.
 - [060 `lx.sniff_guard`](../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) — блок защиты: выключен по умолчанию, метка пути по тегу релея и протоколу, переходы по паре исходов; прежний разрез ClientHello по умолчанию под `detour` — в её HISTORY.
 - [088 REALITY мимо фрагментации](../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.ru.md) — REALITY не участвовал в разрезе ClientHello, пока uTLS и REALITY не стали делить одну обёртку соединения.
 - [150 крупная QUIC-датаграмма через detour](../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) — стенд этой задачи отделил QUIC-сниффинг Xray на релеях от нашего собственного дефекта.
-- [153 маскировка AWG через detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) — QUIC-приманка AWG `ip=quic` уводила всю ассоциацию на свой SNI за сниффером Xray.
-- [156 явный `record_fragment: false`](../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md) — явный `"record_fragment": false` был неотличим от отсутствия ключа и не выключал разрез по умолчанию под `detour`; теперь выключает.
+- [153 маскировка AWG через detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) — QUIC-приманка AWG `ip=quic` уводила всю ассоциацию на свой SNI за сниффером Xray.
+- [156 явный `record_fragment: false`](../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.ru.md) — явный `"record_fragment": false` был неотличим от отсутствия ключа и не выключал разрез по умолчанию под `detour`; теперь выключает.
 
 ### [020 IMPAIR](020-IMPAIR/FEATURE.ru.md)
 
@@ -247,7 +247,7 @@ Build-tag нет.
 расписанию. Есть в релизных сборках и AAR, без `type: impair` в конфиге ничего не делает.
 Build-tag: `with_lx_impair`.
 
-- [164 outbound `impair`](../TASKS/164-IMPAIR_OUTBOUND/SPEC.md) — соединяется как `direct` или через `detour` и ухудшает свои соединения в обе стороны, с профилями и `seed` для повторяемых прогонов.
+- [164 outbound `impair`](../TASKS/164-IMPAIR_OUTBOUND/SPEC.ru.md) — соединяется как `direct` или через `detour` и ухудшает свои соединения в обе стороны, с профилями и `seed` для повторяемых прогонов.
 
 ### [021 PLUGINS](021-PLUGINS/FEATURE.ru.md)
 
@@ -310,24 +310,24 @@ Build-tag: `with_lx_impair`.
 - [092 ошибка инициализации называет тег](../TASKS/092-INIT_ERROR_NAMES_TAG/SPEC.ru.md) — ошибка инициализации называет элемент типом и тегом, например `initialize outbound[0] vless[proxy-de-1]`.
 - [093 свой путь gRPC в `service_name`](../TASKS/093-GRPC_SERVICE_NAME_CUSTOM_PATH/SPEC.ru.md) — `service_name` с ведущим `/` читается как свой путь, как у Xray.
 - [111 управление Tailscale через порт 443](../TASKS/111-TAILSCALE_CONTROL_NOISE_443/SPEC.ru.md) — за DPI узел Tailscale после каждого старта ~15 минут не видел координатора; ядро теперь по умолчанию ставит Noise поверх HTTPS.
-- [113 утечка при rebind в режиме always-DERP](../TASKS/113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) — не планируется: с `TS_DEBUG_ALWAYS_USE_DERP=true` любой rebind вешает `device.Close()`.
+- [113 утечка при rebind в режиме always-DERP](../TASKS/113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.ru.md) — не планируется: с `TS_DEBUG_ALWAYS_USE_DERP=true` любой rebind вешает `device.Close()`.
 - [125 пропуск тика проверок](../TASKS/019-URLTEST/HISTORY.md#task-125) — изменение поведения апстрима без опции: апстрим проверял узлы раз в два интервала, мы — каждый.
-- [130 уведомления реестра на Windows 7](../TASKS/130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md) — сборка `windows-7` не стартовала: апстримный sing-tun ставил флаг реестра, появившийся в Windows 8; патч в нашем форке sing-tun.
-- [136 замок на старте ReferenceManager](../TASKS/136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md) — `Box.Start` стоял 10–16 с на стадии Started в ожидании замка, который держал URL-тест.
+- [130 уведомления реестра на Windows 7](../TASKS/130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.ru.md) — сборка `windows-7` не стартовала: апстримный sing-tun ставил флаг реестра, появившийся в Windows 8; патч в нашем форке sing-tun.
+- [136 замок на старте ReferenceManager](../TASKS/136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.ru.md) — `Box.Start` стоял 10–16 с на стадии Started в ожидании замка, который держал URL-тест.
 - [139 StartConnectionTest](../TASKS/139-CONNECTION_TEST/SPEC.ru.md) — гонка данных на выбранном outbound апстримной группы `urltest`, пойманная стендом этой задачи под `-race`.
-- [147 освобождение и перехват cache-file](../TASKS/147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md) — после зависшей остановки следующий старт падал с `initialize cache-file: timeout`: старый box всё ещё держал `cache.db`.
+- [147 освобождение и перехват cache-file](../TASKS/147-CACHEFILE_RELEASE_TAKEOVER/SPEC.ru.md) — после зависшей остановки следующий старт падал с `initialize cache-file: timeout`: старый box всё ещё держал `cache.db`.
 - [150 крупная QUIC-датаграмма через detour](../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) — крупные QUIC-датаграммы через `detour` рвали соединение вместо усечения.
-- [152 внутренняя подложка сессий туннеля](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) — апстримные сессии `hysteria2` и `tuic` тоже принадлежали первому пользовательскому соединению.
-- [157 замок записи в DNS-мультиплексоре](../TASKS/157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.md) — DNS-сервер `tcp` с `detour` терял запросы пачками: много горутин писали в одно соединение без замка.
+- [152 внутренняя подложка сессий туннеля](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.ru.md) — апстримные сессии `hysteria2` и `tuic` тоже принадлежали первому пользовательскому соединению.
+- [157 замок записи в DNS-мультиплексоре](../TASKS/157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.ru.md) — DNS-сервер `tcp` с `detour` терял запросы пачками: много горутин писали в одно соединение без замка.
 - [158 буферы пакетов в очереди WG](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) — апстримный wireguard-go возил с каждым пакетом в очереди буфер на 64 КБ, и очередь в тысячу пакетов стоила 64 МБ в каждом направлении.
 - [160 цена отправки WG на прямом пути](../TASKS/160-WG_DIRECT_SEND_COST/SPEC.ru.md) — туннель WireGuard без `detour` был примерно на 22 % медленнее и на 29 % дороже по процессору на байт, чем через `detour` на `direct`.
-- [161 утечка при молчании прокси на CONNECT](../TASKS/161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) — HTTP-outbound держал горутины и сокеты без предела, если прокси принял CONNECT и замолчал.
-- [162 HTTP-форвардинг после ухода клиента](../TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.md) — в ожидании: в режиме прокси обычный `http://`-запрос к молчащему сайту держит соединение и после ухода клиента.
+- [161 утечка при молчании прокси на CONNECT](../TASKS/161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.ru.md) — HTTP-outbound держал горутины и сокеты без предела, если прокси принял CONNECT и замолчал.
+- [162 HTTP-форвардинг после ухода клиента](../TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.ru.md) — в ожидании: в режиме прокси обычный `http://`-запрос к молчащему сайту держит соединение и после ухода клиента.
 - [163 зависание ожидания ACK при `tls.fragment`](../TASKS/163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.ru.md) — с `tls.fragment` узел, который принял TCP и не подтверждает данные, висел до закрытия box.
 - [168 политики режимов](../TASKS/019-URLTEST/HISTORY.md#task-168) — изменение поведения апстрима без опции: проверки конфига без lx-ключей идут по правилам общего слоя проверок.
-- [170 потолок повторов STUN](../TASKS/170-STUN_NAT_TYPE_RTO_CAP/SPEC.md) — определение типа NAT через узел ждало дольше таймаута клиента: у интервала повтора не было потолка.
-- [173 возврат rp_filter после auto_redirect](../TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) — `auto_redirect` выключал `rp_filter` на всех интерфейсах и не возвращал; значения теперь сохраняются и восстанавливаются.
-- [175 восстановление состояния Tailscale](../TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md) — битый `tailscaled.state` больше не роняет box, а любая другая ошибка старта роняет только этот endpoint.
+- [170 потолок повторов STUN](../TASKS/170-STUN_NAT_TYPE_RTO_CAP/SPEC.ru.md) — определение типа NAT через узел ждало дольше таймаута клиента: у интервала повтора не было потолка.
+- [173 возврат rp_filter после auto_redirect](../TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md) — `auto_redirect` выключал `rp_filter` на всех интерфейсах и не возвращал; значения теперь сохраняются и восстанавливаются.
+- [175 восстановление состояния Tailscale](../TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.ru.md) — битый `tailscaled.state` больше не роняет box, а любая другая ошибка старта роняет только этот endpoint.
 - [177 повтор DNS-запроса по UDP](../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.ru.md) — DNS-сервер `udp` слал запрос один раз и ждал до дедлайна; теперь неотвеченный запрос повторяется через 1, 2 и 4 с, и одна потерянная датаграмма больше не стоит 10 с.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.ru.md)
@@ -349,7 +349,7 @@ Watchlist нашей дельты против апстрима (**DROP / REWORK
 - [010 GRO split-brain у WG-endpoint](../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md) — запись watchlist: наш патч снят, когда апстрим починил баг.
 - [013 элемент правила `package_name_regex`](../TASKS/013-PACKAGE_NAME_REGEX_RULE_ITEM/SPEC.ru.md) — бэкпорт апстримного элемента правила 1.14 на базу 1.13.13; после перехода на 1.14 от него остался только тест — запись watchlist.
 - [110 MASQUE на апстримном транспорте](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) — на линии 1.15 наш MASQUE переезжает на апстримный endpoint, и его швы отслеживаются здесь.
-- [155 переход на апстрим 1.15](../TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.md) — база переезжает на линию 1.15 в отдельной ветке `lx-1.15`, только пререлизы до беты апстрима.
+- [155 переход на апстрим 1.15](../TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md) — база переезжает на линию 1.15 в отдельной ветке `lx-1.15`, только пререлизы до беты апстрима.
 
 ### [010 AUDITS](010-AUDITS/FEATURE.ru.md)
 

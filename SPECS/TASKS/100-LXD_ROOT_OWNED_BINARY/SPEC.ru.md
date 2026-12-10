@@ -11,7 +11,7 @@
 | Ветка | `spec100-lxd-root-owned-binary` (от `lx`) |
 | База | `4146bc8ce` |
 | Релиз | `v1.14.1-lx.11`; имя файла копии `sing-box-lxd` — `v1.14.1-lx.12` |
-| Связано | [124](../124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.md) (дефолтный каталог создаётся, заменяет пункт §2.3), [057](../057-LXD_MTLS_SERVICE/SPEC.ru.md) (служба `--service`), [065](../065-LXD_OBSERVABILITY_PLANE/SPEC.ru.md) (`/admin/info`); лаунчер: SPEC 137 (classic TUN на macOS через `--service=copy`) |
+| Связано | [124](../124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.ru.md) (дефолтный каталог создаётся, заменяет пункт §2.3), [057](../057-LXD_MTLS_SERVICE/SPEC.ru.md) (служба `--service`), [065](../065-LXD_OBSERVABILITY_PLANE/SPEC.ru.md) (`/admin/info`); лаунчер: SPEC 137 (classic TUN на macOS через `--service=copy`) |
 
 Решение владельца 2026-09-24, нормы согласованы с сессией-владельцем ядра.
 
@@ -56,7 +56,7 @@
 `--exec-dir <dir>` — каталог, куда кладутся оба файла с теми же именами; дефолт —
 `/Library/PrivilegedHelperTools`. Инвариант (2.2) проверяется по цепочке от `/` до
 каталога и на самом файле. ~~Дефолтный каталог принадлежит macOS и не создаётся: его
-отсутствие — ошибка с причиной.~~ Заменено [124](../124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.md):
+отсутствие — ошибка с причиной.~~ Заменено [124](../124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.ru.md):
 на чистой macOS каталога нет до первого SMJobBless, install и copy создают его последний
 компонент `root:wheel 0755`. Каталог из `--exec-dir` при отсутствии создаётся
 (недостающие компоненты `root:wheel 0755`).
@@ -125,7 +125,7 @@ real file or directory owned by root`). Предикат платформенн�
    Если бинарь не менялся и сайдкар уже говорит то же самое (sha, label, plist_path) —
    ничего не пишется, `lxd: already up to date <sha256>`.
    Сайдкар переписывает и `lxd update` после подмены копии
-   ([SPEC 129 §2.8](../129-LXD_UPDATE/SPEC.md)): `sha256`, `version`, `installed_at` нового
+   ([SPEC 129 §2.8](../129-LXD_UPDATE/SPEC.ru.md)): `sha256`, `version`, `installed_at` нового
    файла, `source` — URL ассета; `label` и `plist_path` прежние. При откате возвращается
    прежний.
 
@@ -208,7 +208,7 @@ state, pid, загруженная программа); вердикт блок�
 ### 2.8 Самопроверка при старте
 
 Только macOS (на Windows — своя, SPEC 103 §2.11; на остальных платформах проверки нет —
-[132](../132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY/SPEC.md)). Ядро, запущенное под root (euid 0) командой `lxd` или `run`, проверяет собственный
+[132](../132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY/SPEC.ru.md)). Ядро, запущенное под root (euid 0) командой `lxd` или `run`, проверяет собственный
 бинарь (`EvalSymlinks(os.Executable())`) инвариантом 2.2.
 
 | Контекст | Нарушение инварианта |
@@ -275,7 +275,7 @@ root-owned copy`. launchd пишет его в `lxd.log` (StandardErrorPath) п�
 - Linux: служба печатает рецепт, бинарь в unit выбирает оператор; `--exec-dir`
   игнорируется с пометкой, `copy` и `status` — «macOS only». Самопроверки на Linux нет
   (ни отказа, ни `WARN`): она только для платформ, где службу ставит само ядро, —
-  macOS и Windows ([132](../132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY/SPEC.md)).
+  macOS и Windows ([132](../132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY/SPEC.ru.md)).
 - Одновременные `copy`/`install` с **разными** бинарями: каждый бинарь и сайдкар встаёт
   атомарно, но последний `rename` бинаря и последний `rename` сайдкара могут принадлежать
   разным вызовам — status покажет `MISMATCH` (файл ≠ сайдкар), повтор команды чинит.

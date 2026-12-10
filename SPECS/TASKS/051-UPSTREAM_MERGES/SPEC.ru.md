@@ -9,7 +9,7 @@
 | Тип | R (sync) — постоянная задача: все мержи `upstream/stable` в `lx`. Каждый мерж — запись в [HISTORY.md](HISTORY.md) |
 | Статус | O — живая; закрывается только вместе с форком |
 | База | `upstream/stable` = `8c1ccdcbf` (v1.14.8 + 5, 2026-12-07), мерж `474f5c2f3`, дрейф 0 на момент мержа |
-| Связано | [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.ru.md) (watchlist DROP / REWORK / HOLD / CONSTRAINT), [раннбук](../../../docs-lx/lx-release-runbook.ru.md) (ритуал), [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md) (реестр хотфиксов), [155](../155-UPSTREAM_MIGRATION_1_15/SPEC.md) (переход на линию 1.15 — отдельно) |
+| Связано | [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.ru.md) (watchlist DROP / REWORK / HOLD / CONSTRAINT), [раннбук](../../../docs-lx/lx-release-runbook.ru.md) (ритуал), [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md) (реестр хотфиксов), [155](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md) (переход на линию 1.15 — отдельно) |
 
 С 2026-12-08 синки не получают своих номеров; все они ведутся здесь, под номером первой задачи синка (решение владельца). До этого крупный мерж был отдельной задачей: 051, 095, 102, 109, 117, 140, 154, 166, 169, 171, 177. Их тексты целиком лежат в [HISTORY.md](HISTORY.md): собственный текст 051 (мерж 235 коммитов `upstream/testing`) — запись [051](HISTORY.md#sync-051); каталогов 095–171 больше нет, их номера заняты строками Roadmap в [SPECS/README.md](../../README.md) (решение владельца 2026-12-08); номер 177 отдан другой задаче. Каталог переименован из `051-UPSTREAM_MERGE_235` в `051-UPSTREAM_MERGES` (владелец 2026-12-08).
 
@@ -18,7 +18,7 @@
 - **Мерж — запись в HISTORY.md, сверху.** Заголовок `## YYYY-MM-DD — v<X.Y.Z> + N`, перед ним якорь `<a id="sync-YYYY-MM-DD"></a>` (дата коммита мержа). Строка в оглавлении HISTORY.md — тоже сверху. Разделы записи — по образцу последних синков: что принёс апстрим (таблица коммитов), сабмодули, конфликты ядра, автослияние, принятые изменения поведения, зависимости, хотфиксы FEATURE 004, проверки, прогон по раннбуку §1.4, что осталось.
 - **SPEC.md переписывается под новое состояние** тем же коммитом: база (§2), последний синк и его хвост (§3), действующие изменения поведения (§4), хотфиксы (§5), зона конфликтов (§6). Что перестало быть текущим, остаётся только в истории.
 - **Ограничения, которые переживают синки** (исходы DROP / REWORK / HOLD / CONSTRAINT), ведутся в watchlist [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.ru.md); запись синка ссылается на строку watchlist, а не копирует её.
-- **Отдельная задача** нужна только переходу на новую минорную линию апстрима (как [155](../155-UPSTREAM_MIGRATION_1_15/SPEC.md)) или работе, которую синк вызвал, но которая живёт дольше него (хотфикс, переделка фичи). Изменение старого поведения из-за синка правится в задаче-владельце этого поведения.
+- **Отдельная задача** нужна только переходу на новую минорную линию апстрима (как [155](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md)) или работе, которую синк вызвал, но которая живёт дольше него (хотфикс, переделка фичи). Изменение старого поведения из-за синка правится в задаче-владельце этого поведения.
 - Ссылки снаружи (changelog, заметки к релизам, issue) ведут на запись: `https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-YYYY-MM-DD`.
 
 ## 2. Текущая база
@@ -35,7 +35,7 @@
 
 | Сабмодуль | Гитлинк | Что держим поверх апстрима (в том числе) |
 |---|---|---|
-| `sing-tun` | `907a5bc` — мерж апстримного пина `35c4fa5` | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md) самолечение accept-цикла, [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) возврат `rp_filter` |
+| `sing-tun` | `907a5bc` — мерж апстримного пина `35c4fa5` | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md) самолечение accept-цикла, [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md) возврат `rp_filter` |
 | `wireguard-go` | `ab64027` | AWG, [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) |
 | `gvisor` | `117243a` | [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.ru.md) |
 | `utls` | `5b1d579` | [086](../086-UTLS_FORK/HISTORY.md#task-086), [087](../086-UTLS_FORK/HISTORY.md#task-087), [118](../086-UTLS_FORK/HISTORY.md#task-118), [122](../086-UTLS_FORK/HISTORY.md#task-122) |
@@ -57,7 +57,7 @@ v1.14.8 + 5 (17 коммитов, мерж `474f5c2f3`, 2026-12-07) — запи
 - **Сниффинг UDP/QUIC** ждёт не больше 16 буферов и один общий срок (1.14.8; [177 §5](HISTORY.md#sync-177)).
 - **TLS inbound:** `client_certificate_public_key_sha256` без `client_certificate` требует сертификат клиента, оба ключа вместе — ошибка конфига (1.14.8; [177 §5](HISTORY.md#sync-177)).
 - **Taildrop:** папка приёма с правами `0700`, симлинк наружу не выводит (1.14.8; [177 §5](HISTORY.md#sync-177)).
-- **Локальные rule-set'ы:** за набором, на который не ссылается правило, ядро не следит; замена такого набора в lxd отвечает `pending` ([SPEC 159](../159-LXD_RESOURCE_REPLACE/SPEC.md) §2.3; [177 §5](HISTORY.md#sync-177)).
+- **Локальные rule-set'ы:** за набором, на который не ссылается правило, ядро не следит; замена такого набора в lxd отвечает `pending` ([SPEC 159](../159-LXD_RESOURCE_REPLACE/SPEC.ru.md) §2.3; [177 §5](HISTORY.md#sync-177)).
 - **auto-redirect:** DNS на адрес из `route_address` перехватывается; метки по умолчанию `0x2023`/`0x2024`/`0x2025` (1.14.7–1.14.8; [171 §5](HISTORY.md#sync-171), [177 §5](HISTORY.md#sync-177)).
 - **Клиент удалённого API** не запрашивает gRPC service config (1.14.8; [177 §5](HISTORY.md#sync-177)).
 - **REALITY:** при провале верификации ошибка сразу, маскировочный запрос к dest — в фоне ([171 §5](HISTORY.md#sync-171)).
@@ -78,12 +78,12 @@ v1.14.8 + 5 (17 коммитов, мерж `474f5c2f3`, 2026-12-07) — запи
 | Хотфикс | Состояние |
 |---|---|
 | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md) | держим: апстрим добавил в `stack_system.go` поле `udpDelivered`, accept-цикл не трогал |
-| [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) | держим: возврата `rp_filter` у апстрима нет |
+| [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md) | держим: возврата `rp_filter` у апстрима нет |
 | [163](../163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.ru.md) | держим: шов перенесён в `writeClientHello` |
-| [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) | держим: снят синком 166, возвращён синком 171 — апстрим убрал ограничение рукопожатия SOCKS/HTTP ([171 §7](HISTORY.md#sync-171)) |
-| [029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.ru.md), [046](../046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.ru.md), [047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.ru.md), [050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.ru.md), [054](../019-URLTEST/HISTORY.md#task-054), [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md), [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.ru.md), [088](../088-REALITY_FRAGMENT_BYPASS/SPEC.ru.md), [125](../019-URLTEST/HISTORY.md#task-125), [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md), [099](../099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.ru.md), [136](../136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md), [162](../162-HTTP_FORWARD_CLIENT_GONE/SPEC.md), [175](../175-TAILSCALE_STATE_RECOVERY/SPEC.md) | держим, апстрим их зон в последних синках не закрыл |
-| [069](../069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.md), [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md) | держим частично: у 069 — Windows-предикат (половину про порт закрыл апстрим в форке), у 147 — перехват `cache.db` |
-| [045](../045-TLS_DISABLED_NIL_DIALER_CRASH/SPEC.ru.md), [157](../157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.md), [130](../130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md), гонка выбора из [139](../139-CONNECTION_TEST/SPEC.ru.md), FakeIP-половина [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md) | сняты синком 166 ([166 §7](HISTORY.md#sync-166)) |
+| [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.ru.md) | держим: снят синком 166, возвращён синком 171 — апстрим убрал ограничение рукопожатия SOCKS/HTTP ([171 §7](HISTORY.md#sync-171)) |
+| [029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.ru.md), [046](../046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.ru.md), [047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.ru.md), [050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.ru.md), [054](../019-URLTEST/HISTORY.md#task-054), [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md), [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.ru.md), [088](../088-REALITY_FRAGMENT_BYPASS/SPEC.ru.md), [125](../019-URLTEST/HISTORY.md#task-125), [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md), [099](../099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.ru.md), [136](../136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.ru.md), [162](../162-HTTP_FORWARD_CLIENT_GONE/SPEC.ru.md), [175](../175-TAILSCALE_STATE_RECOVERY/SPEC.ru.md) | держим, апстрим их зон в последних синках не закрыл |
+| [069](../069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.md), [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.ru.md) | держим частично: у 069 — Windows-предикат (половину про порт закрыл апстрим в форке), у 147 — перехват `cache.db` |
+| [045](../045-TLS_DISABLED_NIL_DIALER_CRASH/SPEC.ru.md), [157](../157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.ru.md), [130](../130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.ru.md), гонка выбора из [139](../139-CONNECTION_TEST/SPEC.ru.md), FakeIP-половина [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.ru.md) | сняты синком 166 ([166 §7](HISTORY.md#sync-166)) |
 | [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.ru.md) | снят синком 140 |
 | [084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.ru.md) | снят синком 109, стражи остаются |
 

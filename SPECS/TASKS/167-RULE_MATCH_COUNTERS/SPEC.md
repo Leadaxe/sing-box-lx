@@ -1,206 +1,208 @@
-# SPEC 167 — счётчики срабатываний правил маршрутизации и DNS
+# SPEC 167 — hit counters of routing and DNS rules
 
-**Фича:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — расширение вызова `GetRules` |
-| Статус | I (implemented) — код и тесты в дереве; на устройстве не прогонялось, экрана в LxBox ещё нет; отгружено в `v1.14.4-lx.39` |
-| Build-tag | `with_lx_command` (без тега счётчиков нет, поле приходит нулём) |
-| Потребитель | LxBox, вкладка Rules: число срабатываний у каждого правила и фильтр «ни разу не сработали» |
-| Связанные | [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) (`GetRules`) · [SPEC 139](../139-CONNECTION_TEST/SPEC.md) (проверка соединения не считается) |
+| Type | F (feature) — an extension of the `GetRules` call |
+| Status | I (implemented) — code and tests are in the tree; not run on a device, there is no screen in LxBox yet; shipped in `v1.14.4-lx.39` |
+| Build tag | `with_lx_command` (without the tag there are no counters, the field arrives as zero) |
+| Consumer | LxBox, the Rules tab: the number of hits for each rule and the filter "never matched" |
+| Related | [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) (`GetRules`) · [SPEC 139](../139-CONNECTION_TEST/SPEC.md) (the connection check is not counted) |
 
 ## 0. TL;DR
 
-Ядро считает, сколько раз сработало каждое правило `route.rules` и `dns.rules` и финал каждого
-списка с момента старта сервиса, а для правил маршрутизации — ещё и трафик соединений, которым
-правило выбрало маршрут. Счёт идёт всегда, клиент к командному каналу может быть не подключён.
-Приложение читает счётчики тем же `GetRules`, что и таблицу правил: у каждой записи появились
-`index` (позиция в своём списке конфига), `matchCount`, `upload` и `download`, а в конце каждого
-списка — запись финала. Нулевые счётчики отдаются наравне с остальными, из них приложение строит
-фильтр мёртвых и перекрытых правил. Цена на горячем пути — один атомарный инкремент на
-срабатывание правила, без аллокаций и блокировок; трафик на пакет ничего не добавляет.
+The core counts how many times each rule of `route.rules` and `dns.rules` and the final of each
+list has matched since the service started, and for routing rules also the traffic of the connections for which the
+rule chose the route. Counting runs always; a client does not have to be connected to the command channel.
+The app reads the counters with the same `GetRules` as the rules table: every record has gained
+`index` (the position in its own config list), `matchCount`, `upload` and `download`, and at the end of each
+list there is a final record. Zero counters are returned like the others; the app builds from them
+a filter of dead and shadowed rules. The cost on the hot path is one atomic increment per
+rule hit, with no allocations and no locks; traffic adds nothing per packet.
 
-## 1. Проблема
+## 1. Problem
 
-Пользователь копит правила годами: списки сайтов, процессы, rule-set'ы. Часть из них не срабатывает
-никогда: сайт переехал, rule-set опустел или правило выше перехватывает тот же трафик. Увидеть это
-сейчас можно только в отладочном логе. Считать в приложении нельзя: приложение видит соединения,
-пока открыт экран, и не видит DNS-правил вовсе. Счётчик должен жить в ядре, рядом с матчингом.
+A user accumulates rules for years: site lists, processes, rule sets. Some of them never match:
+the site moved, the rule set became empty, or a rule above intercepts the same traffic. Right
+now this can only be seen in the debug log. Counting in the app is not possible: the app sees connections
+only while a screen is open, and does not see DNS rules at all. The counter must live in the core, next to the matching.
 
-## 2. Что считается
+## 2. What is counted
 
-Правила счёта пронумерованы, тесты носят их номера.
+The counting rules are numbered, and the tests carry their numbers.
 
-- **П1. Срабатывание** — правило верхнего уровня совпало (`Match` вернул истину) при маршрутизации
-  соединения. Считаются и нетерминальные действия: `sniff`, `resolve`, `route-options` — они тоже
-  «сработали». Правило с `invert` считается, когда совпало с учётом инверсии.
-- **П2. Только верхний уровень.** Вложенные правила `logical` и правила внутри rule-set своих
-  счётчиков не имеют: счётчик есть у записи `route.rules[i]` / `dns.rules[i]`, а не у её частей.
-- **П3. Ранний матчинг TUN** (решение по первому пакету потока до TCP/UDP-стека). Засчитывается
-  одно правило (или финал), вынесшее вердикт, и только если вердикт завершает поток до стека:
-  reject, drop, hijack-dns, а flow и bypass — только когда у узла есть порт для пакетов (WG/AWG,
-  Tailscale, OpenVPN-endpoint, `direct` для ICMP). Flow или bypass без порта TUN превращает
-  в обычный приём: поток идёт в стек и считается основным матчингом, как и поток без вердикта. Так
-  каждое соединение считается один раз. Нетерминальные правила, совпавшие при раннем матчинге перед
-  вердиктом (например `sniff` перед `hijack-dns`), для этого потока не считаются. Без П3 правило
-  `hijack-dns` показывало бы ноль и там, где оно работает: DNS-пакеты, которые inbound не забрал сам
-  (§6), перехватываются по вердикту раннего матчинга и до основного не доходят.
-- **П3а. Очередь `auto_redirect` (Linux, nfqueue).** Здесь первый пакет потока судится дважды:
-  сначала в очереди ядра ОС, затем, если ядро ОС отправило пакет в TUN, ещё раз в TUN. В очереди
-  засчитываются только вердикты, после которых поток в TUN не попадает: drop, reject для TCP (ядро
-  ОС отвечает RST) и bypass (поток уходит мимо TUN). Остальные вердикты очереди — flow, hijack-dns,
-  reject для UDP, поток без вердикта — не считаются: пакет идёт в TUN, и его считает П3 или основной
-  матчинг. TCP без вердикта уходит в redirect-сервер и считается основным матчингом. Проверено
-  стендом на NanoPi (nfqueue включён): каждый вердикт посчитан один раз, кроме drop (§6).
-- **П4. DNS-правило** считается при совпадении во всех трёх путях DNS-роутера: legacy-режим,
-  проход по правилам, отложенное (armed) правило гонки — в момент совпадения, а не взвода. Повторная
-  проверка того же правила после приостановки прохода не считается второй раз. A и AAAA одного имени —
-  два запроса и два срабатывания. В legacy-режиме DNS-правил правило считается при совпадении
-  условий запроса, до проверки адресов ответа: правило с адресным фильтром (`ip_cidr`,
-  `ip_is_private` по ответу), чей ответ всякий раз отвергается, нуля не покажет.
-- **П5. Проверка соединения не считается.** Соединения и DNS-запросы `StartConnectionTest`
-  (SPEC 139) счётчики не трогают: проверка не меняет состояние ядра, а одна проверка мёртвого правила
-  иначе сделала бы его «живым».
-- **П6. Сброс.** Счётчики живут в роутерах работающего ядра и обнуляются при каждом старте ядра,
-  включая перезагрузку конфига (новое ядро — новые роутеры). Между стартами счёт монотонен.
-- **П7. Финал.** Соединение или DNS-запрос, для которого не совпало ни одно правило с решением
-  о маршруте, уходит в финал (`route.final`, `dns.final`, а без них — первый outbound или DNS-сервер).
-  Финал считается как ещё одно правило в конце своего списка, по тем же П3, П3а, П5. В legacy-режиме
-  DNS-правил финал считается на каждом проходе списка до конца, в том числе после отвергнутого по
-  адресам ответа.
-- **П8. Трафик.** У правил маршрутизации и финала `route` — байты соединений, которым правило
-  выбрало маршрут: `upload` от клиента к удалённой стороне, `download` обратно, полезная нагрузка без
-  накладных расходов туннеля, как в общем счётчике трафика в статусе. Байты достаются одному правилу
-  на соединение — тому, на котором остановился матчинг (`route`, `bypass` и т. п.), или финалу;
-  `sniff`, `resolve`, `route-options` трафика не получают. Сумма = закрытые соединения +
-  текущие байты открытых на момент запроса. Соединения, оборванные ранним вердиктом (reject, drop,
-  hijack-dns), трафика не дают; потоки flow (WG/AWG и т. п.) дают. У DNS-записей трафика нет, поля
-  нулевые. Источник — трекер соединений ядра; в демоне libbox он работает всегда.
+- **П1. Hit** — a top-level rule matched (`Match` returned true) while routing a
+  connection. Non-terminal actions are counted too: `sniff`, `resolve`, `route-options` also
+  "hit". A rule with `invert` is counted when it matched with the inversion taken into account.
+- **П2. Top level only.** Nested `logical` rules and rules inside a rule set have no counters of their own: the counter belongs to the record
+  `route.rules[i]` / `dns.rules[i]`, not to its parts.
+- **П3. TUN early matching** (the decision on the first packet of a flow, before the TCP/UDP stack). One rule
+  (or the final) that issued the verdict is counted, and only if the verdict ends the flow before the stack:
+  reject, drop, hijack-dns, while flow and bypass only when the node has a port for packets (WG/AWG,
+  Tailscale, OpenVPN endpoint, `direct` for ICMP). Flow or bypass without a TUN port is turned
+  into a normal accept: the flow goes into the stack and is counted by the main matching, like a flow without a verdict. This way
+  every connection is counted once. Non-terminal rules that matched during early matching before
+  the verdict (for example `sniff` before `hijack-dns`) are not counted for this flow. Without П3 the rule
+  `hijack-dns` would show zero even where it works: DNS packets that the inbound did not take itself
+  (§6) are intercepted by the verdict of early matching and never reach the main one.
+- **П3а. The `auto_redirect` queue (Linux, nfqueue).** Here the first packet of a flow is judged twice:
+  first in the kernel queue, then, if the kernel sent the packet to the TUN, once more in the TUN. In the queue
+  only the verdicts after which the flow does not reach the TUN are counted: drop, reject for TCP (the kernel
+  answers with RST) and bypass (the flow goes around the TUN). The other queue verdicts — flow, hijack-dns,
+  reject for UDP, a flow without a verdict — are not counted: the packet goes to the TUN and is counted by П3 or the main
+  matching. TCP without a verdict goes to the redirect server and is counted by the main matching. Verified by
+  a stand on NanoPi (nfqueue enabled): each verdict is counted once, except drop (§6).
+- **П4. A DNS rule** is counted on a match in all three paths of the DNS router: legacy mode,
+  the rules pass, the deferred (armed) rule of the race — at the moment of the match, not of arming. A repeated
+  check of the same rule after the pass is suspended is not counted a second time. A and AAAA of one name are
+  two queries and two hits. In the legacy DNS rules mode a rule is counted when
+  the query conditions match, before the response addresses are checked: a rule with an address filter (`ip_cidr`,
+  `ip_is_private` on the response) whose response is rejected every time will not show zero.
+- **П5. The connection check is not counted.** Connections and DNS queries of `StartConnectionTest`
+  (SPEC 139) do not touch the counters: the check does not change the core's state, and a single check of a dead rule
+  would otherwise make it "alive".
+- **П6. Reset.** The counters live in the routers of the running core and are zeroed at every core start,
+  including a config reload (a new core means new routers). Between starts the count is monotonic.
+- **П7. The final.** A connection or DNS query for which no rule with a routing decision matched
+  goes to the final (`route.final`, `dns.final`, and without them the first outbound or DNS server).
+  The final is counted as one more rule at the end of its list, by the same П3, П3а, П5. In the legacy DNS rules
+  mode the final is counted on every pass of the list to the end, including after a response rejected
+  by addresses.
+- **П8. Traffic.** For routing rules and the final of `route` — the bytes of the connections for which the rule
+  chose the route: `upload` from the client to the remote side, `download` back, payload without
+  tunnel overhead, as in the general traffic counter in the status. The bytes go to one rule
+  per connection — the one where matching stopped (`route`, `bypass`, etc.) — or to the final;
+  `sniff`, `resolve`, `route-options` get no traffic. The sum = closed connections +
+  the current bytes of open ones at the moment of the request. Connections cut off by an early verdict (reject, drop,
+  hijack-dns) give no traffic; flow streams (WG/AWG, etc.) do. DNS records have no traffic, the fields
+  are zero. The source is the core's connection tracker; in the libbox daemon it always runs.
 
-`ALGORITHM.md` не нужен: счётчик пассивен и решений не принимает (SPECS/README §3а).
+`ALGORITHM.md` is not needed: the counter is passive and makes no decisions (SPECS/README §3a).
 
-## 3. Контракт для приложения
+## 3. Contract for the app
 
-### 3.1 Вызов
+### 3.1 The call
 
-`CommandClient.GetRules()` → итератор `Rule`. Сначала все правила `route.rules` по порядку
-(`IsDNS = false`) и запись финала `route`, затем все `dns.rules` (`IsDNS = true`) и запись финала
-DNS. Новые поля:
+`CommandClient.GetRules()` → an iterator of `Rule`. First all rules of `route.rules` in order
+(`IsDNS = false`) and the `route` final record, then all `dns.rules` (`IsDNS = true`) and the DNS final
+record. New fields:
 
-| Поле | Тип (Java) | Смысл |
+| Field | Type (Java) | Meaning |
 |------|------------|-------|
-| `Index` | `int` | Позиция правила в своём списке итогового конфига: `route.rules[Index]` или `dns.rules[Index]`; у финала — длина списка |
-| `MatchCount` | `long` | Срабатываний с последнего старта ядра (П1–П7). `0` — не сработало ни разу |
-| `Upload` | `long` | Байт от клиента по соединениям правила (П8); у DNS-записей `0` |
-| `Download` | `long` | Байт к клиенту по соединениям правила (П8); у DNS-записей `0` |
+| `Index` | `int` | The position of the rule in its own list of the final config: `route.rules[Index]` or `dns.rules[Index]`; for the final — the length of the list |
+| `MatchCount` | `long` | Hits since the last core start (П1–П7). `0` — never matched |
+| `Upload` | `long` | Bytes from the client over the rule's connections (П8); `0` for DNS records |
+| `Download` | `long` | Bytes to the client over the rule's connections (П8); `0` for DNS records |
 
-Запись финала: `Type = "final"`, `Payload` — тег outbound финала (`route`) или DNS-сервера
-финала (DNS), `Action = "route"`. Других записей с типом `final` нет: у правил `Type` —
-`default` или `logical`. Приложение, показывающее `GetRules` построчно, должно отличать записи
-финала по типу, иначе покажет их как два лишних правила.
+The final record: `Type = "final"`, `Payload` — the tag of the final outbound (`route`) or of the final
+DNS server (DNS), `Action = "route"`. There are no other records with the type `final`: for rules `Type` is
+`default` or `logical`. An app that shows `GetRules` line by line must tell the final
+records apart by type, otherwise it will show them as two extra rules.
 
-Поля `Type`, `Payload`, `Action` у правил не менялись. Ядро без `with_lx_command` отвечает на `GetRules`
-`Unimplemented`, как и раньше; старое ядро с тегом отдаёт `Index = 0` и `MatchCount = 0` во всех
-записях и не отдаёт финала — приложение отличает его по версии ядра, а не по нулям.
+The fields `Type`, `Payload`, `Action` of the rules did not change. A core without `with_lx_command` answers `GetRules` with
+`Unimplemented`, as before; an old core with the tag returns `Index = 0` and `MatchCount = 0` in all
+records and returns no final — the app tells it apart by the core version, not by zeros.
 
-### 3.2 Сопоставление индекса со своим правилом
+### 3.2 Mapping an index to its own rule
 
-Конфиг собирает приложение, поэтому карту «индекс → своё правило» оно строит само при генерации:
-`route.rules[i]` в отданном ядру JSON — это i-я запись, которую положил генератор (служебные
-`sniff`/`hijack-dns`/`private → direct` и правила пользователя вперемешку). Ядро порядок не
-меняет: lx-предобработка конфига (цепочки, `lx.detour`, MTU) правил маршрутизации и DNS не
-вставляет, не удаляет и не переставляет. Источник правды при сомнении — `GetEffectiveConfig`: его
-`route.rules[Index]` и есть посчитанное правило.
+The config is assembled by the app, so it builds the map "index → its own rule" itself during generation:
+`route.rules[i]` in the JSON given to the core is the i-th record that the generator put there (service
+`sniff`/`hijack-dns`/`private → direct` and user rules mixed together). The core does not
+change the order: the lx preprocessing of the config (chains, `lx.detour`, MTU) does not insert, delete or
+reorder routing and DNS rules. The source of truth in case of doubt is `GetEffectiveConfig`: its
+`route.rules[Index]` is the rule that was counted.
 
-Защита от рассинхрона (профиль поменяли, ядро ещё на старом конфиге): приложение сверяет число
-записей правил (без записи `final` в конце каждого списка) и `Type`/`Action` записи с ожидаемыми;
-при расхождении счётчики не показывает, а ждёт перезапуска.
+Protection against desynchronization (the profile was changed, the core is still on the old config): the app checks the number
+of rule records (without the `final` record at the end of each list) and the `Type`/`Action` of the record against the expected ones;
+on a mismatch it does not show the counters and waits for a restart.
 
-### 3.3 Как читать
+### 3.3 How to read
 
-- Опрос по открытию экрана и, пока экран открыт, раз в несколько секунд. Вызов дешёвый: снимок
-  массива счётчиков, без блокировок на пути трафика. Потока нет — счётчики не событие.
-- «Ни разу не сработали» = `MatchCount == 0` у записей правил; финал в такой фильтр не входит. Мёртвое и перекрытое правило ядро не различает:
-  перекрытие — вывод приложения (правило выше совпадает с тем же трафиком), ядро даёт только факт
-  нуля.
-- Свежесть нуля зависит от времени работы ядра: ноль через минуту после старта ничего не значит.
-  Время старта приложение знает само; после перезагрузки конфига счёт начался заново (П6).
+- Poll when the screen opens and, while the screen is open, once every few seconds. The call is cheap: a snapshot
+  of the counter array, no locks on the traffic path. There is no stream — counters are not an event.
+- "Never matched" = `MatchCount == 0` for rule records; the final is not part of that filter. The core does not tell a dead rule from a shadowed one:
+  shadowing is the app's conclusion (a rule above matches the same traffic), the core gives only the fact
+  of zero.
+- How fresh a zero is depends on the core's uptime: a zero a minute after the start means nothing.
+  The app knows the start time itself; after a config reload the count started over (П6).
 
-## 4. Цена
+## 4. Cost
 
-**Горячий путь.** На каждое совпадение правила — одна проверка границы и `atomic.Uint64.Add` по
-индексу в массиве, выделенном один раз при инициализации роутера. Блокировок и аллокаций нет.
-Платится на соединение (и на DNS-запрос), не на пакет: правила матчатся один раз при установке
-соединения. Для П5 на совпадение добавляется поиск значения в `context` (тот же, что SPEC 139 уже
-делает в DNS-пути для трассы). Бенчмарк — в [IMPLEMENTATION_REPORT](IMPLEMENTATION_REPORT.md).
+**Hot path.** For each rule match — one bounds check and `atomic.Uint64.Add` by
+index into an array allocated once when the router is initialized. There are no locks or allocations.
+It is paid per connection (and per DNS query), not per packet: rules are matched once when a
+connection is established. For П5 a lookup of a value in `context` is added on a match (the same one that SPEC 139 already
+does in the DNS path for the trace). The benchmark is in [IMPLEMENTATION_REPORT](IMPLEMENTATION_REPORT.md).
 
-Счётчики соседних правил лежат в одной кэш-линии; при тысячах соединений в секунду на многих ядрах
-это давало бы ложное разделение, на частотах установки соединений клиента разницы нет.
+The counters of neighboring rules lie in one cache line; at thousands of connections per second on many cores
+this would cause false sharing, but at the client's connection rates there is no difference.
 
-**Трафик (П8)** на пакет ничего не добавляет: байты каждого соединения трекер ядра считает и без
-SPEC 167. Добавлено сложение байтов в сумму правила при закрытии соединения — поиск в карте под
-замком, который закрытие и так берёт, — и проход по открытым соединениям при `GetRules`, такой же,
-как при каждом опросе статуса.
+**Traffic (П8)** adds nothing per packet: the core's tracker counts the bytes of each connection without
+SPEC 167 anyway. What is added is adding the bytes to the rule's sum when a connection closes — a map lookup under
+the lock that closing takes anyway — and a pass over open connections on `GetRules`, the same
+as on every status poll.
 
-**Очередь (П3а)** — одна проверка флага в отложенном счёте раннего матчинга.
+**The queue (П3а)** is one flag check in the deferred counting of early matching.
 
-Без `with_lx_command` счёт не ведётся вовсе: функции-хуки пустые, поведение и цена апстрима.
+Without `with_lx_command` no counting is done at all: the hook functions are empty, the behavior and cost are upstream's.
 
-**Мерж (§3.6 п.8, §3.1 а3).** Тронутые общие файлы:
+**Merge (§3.6 item 8, §3.1 a3).** The shared files touched:
 
-| Файл | Что |
+| File | What |
 |------|-----|
-| `daemon/started_service.proto` | два поля в `message Rule` (внутри lx-блока сообщения) + регенерация `*.pb.go` |
-| `route/router.go` | поле `ruleHits` в `Router`, вызов инициализации в `Initialize` — 2 строки |
-| `route/route.go` | строка в `matchRule`; в `PreMatch` — именованный результат, `defer` и две строки индекса; счёт финала в двух путях маршрутизации |
-| `dns/router.go` | поле `ruleHits` в `Router`, инициализация в `Initialize`; две существующие строки `traceDNSRule` (`// lx: SPEC 139`) заменены вызовом обёртки; счёт финала в двух местах |
-| `adapter/inbound.go` | флаг `PreMatchQueueLx` в `InboundContext` (П3а) |
-| `protocol/tun/inbound.go` | обработчик `auto_redirect` судит через обёртку роутера, ставящую флаг очереди |
-| `common/trafficcontrol/manager.go` | вызов сложения байтов в сумму правила при закрытии соединения |
+| `daemon/started_service.proto` | two fields in `message Rule` (inside the lx block of the message) + regeneration of `*.pb.go` |
+| `route/router.go` | the field `ruleHits` in `Router`, the initialization call in `Initialize` — 2 lines |
+| `route/route.go` | a line in `matchRule`; in `PreMatch` — a named result, a `defer` and two index lines; counting the final in two routing paths |
+| `dns/router.go` | the field `ruleHits` in `Router`, initialization in `Initialize`; two existing `traceDNSRule` lines (`// lx: SPEC 139`) replaced with a wrapper call; counting the final in two places |
+| `adapter/inbound.go` | the flag `PreMatchQueueLx` in `InboundContext` (П3а) |
+| `protocol/tun/inbound.go` | the `auto_redirect` handler judges through a router wrapper that sets the queue flag |
+| `common/trafficcontrol/manager.go` | a call that adds bytes to the rule's sum when a connection closes |
 
-Остальное — новые файлы `route/rule_hits_lx.go` + `rule_hits_stub_lx.go`, то же в `dns/`,
-`common/trafficcontrol/rule_traffic_lx.go` и `protocol/tun/queue_router_lx.go` со stub-парами, правка
-lx-файлов `daemon/started_service_command_lx.go` и `experimental/libbox/command_client_command_lx.go`
-с `command_types` libbox.
+Everything else is new files `route/rule_hits_lx.go` + `rule_hits_stub_lx.go`, the same in `dns/`,
+`common/trafficcontrol/rule_traffic_lx.go` and `protocol/tun/queue_router_lx.go` with stub pairs, edits to the
+lx files `daemon/started_service_command_lx.go` and `experimental/libbox/command_client_command_lx.go`
+with the libbox `command_types`.
 
-## 5. Критерии приёмки
+## 5. Acceptance criteria
 
-1. Правило, совпавшее N раз в основном матчинге, отдаёт N; не совпавшее — 0 (П1). Соединения
-   без совпавшего правила считаются записью финала (П7).
-2. Вердикт раннего матчинга TUN считается один раз за решающее правило; поток без вердикта
-   считается только основным матчингом (П3).
-3. DNS-правило считается в проходе по правилам и в legacy-режиме (П4).
-4. Соединение и DNS-запрос с трассой проверки соединения не считаются (П5).
-5. `GetRules` отдаёт `index`, `matchCount`, `upload`, `download` у route- и DNS-записей, нули
-   включены, и запись финала в конце каждого списка.
-6. Сборка без `with_lx_command`: роутеры не считают, `GetRules` — `Unimplemented`.
-7. Инкремент без аллокаций (бенчмарк `-benchmem`).
-8. Байты соединения достаются правилу, выбравшему маршрут, или финалу; закрытые соединения
-   в сумме остаются (П8).
-9. В очереди `auto_redirect` засчитываются drop, reject для TCP и bypass; flow, hijack-dns, reject
-   для UDP — нет (П3а).
+1. A rule that matched N times in the main matching returns N; one that did not match — 0 (П1). Connections
+   with no matching rule are counted by the final record (П7).
+2. The verdict of TUN early matching is counted once for the deciding rule; a flow without a verdict
+   is counted only by the main matching (П3).
+3. A DNS rule is counted in the rules pass and in legacy mode (П4).
+4. A connection and a DNS query with a connection-check trace are not counted (П5).
+5. `GetRules` returns `index`, `matchCount`, `upload`, `download` for route and DNS records, zeros
+   included, and a final record at the end of each list.
+6. A build without `with_lx_command`: the routers do not count, `GetRules` — `Unimplemented`.
+7. The increment has no allocations (benchmark `-benchmem`).
+8. The bytes of a connection go to the rule that chose the route, or to the final; closed connections
+   stay in the sum (П8).
+9. In the `auto_redirect` queue drop, reject for TCP and bypass are counted; flow, hijack-dns, reject
+   for UDP are not (П3а).
 
-## 6. Границы
+## 6. Limits
 
-- Нет разбивки по исходу (reject против route): нужна — отдельное решение.
-- Нет истории и временного ряда: только сумма с последнего старта.
-- Нет сброса по команде: сбрасывает только перезапуск ядра.
-- Перекрытие правил ядро не вычисляет.
-- **DNS, перехваченный самим TUN-inbound, правило `hijack-dns` не проходит.** С `auto_route`
-  inbound TUN по умолчанию (`dns_mode: hijack`) сам забирает DNS на адрес DNS туннеля, а
-  с `auto_redirect` — весь UDP/TCP порт 53, до роутера. Такие запросы правило `hijack-dns` не
-  видит, и его счётчик может стоять на нуле при работающем DNS. Нулём это правило не «мёртвое»:
-  приложению не стоит предлагать удалять служебные правила по фильтру нулей. DNS-запросы при этом
-  считаются DNS-правилами и DNS-финалом (П4, П7).
-- **drop в очереди `auto_redirect` считает каждую попытку.** Очередь не помнит вердикт
-  отброшенного пакета: повтор SYN и каждая следующая UDP-датаграмма того же потока судятся
-  и считаются заново (стенд: два TCP-соединения с таймаутом 2 с дали 4). В TUN без очереди вердикт
-  drop запоминается и поток считается один раз.
-- Трафик открытого соединения, дописанный после его закрытия (последние байты в полёте), в сумму
-  правила не попадает.
-- Трафик по DNS-правилам не считается: DNS-запрос — не соединение трекера.
+- There is no breakdown by outcome (reject versus route): if needed, a separate decision.
+- There is no history or time series: only the sum since the last start.
+- There is no reset on command: only a core restart resets.
+- The core does not compute rule shadowing.
+- **DNS intercepted by the TUN inbound itself does not pass the `hijack-dns` rule.** With `auto_route`
+  the TUN inbound by default (`dns_mode: hijack`) takes DNS itself at the tunnel's DNS address, and
+  with `auto_redirect` — all UDP/TCP port 53, before the router. The `hijack-dns` rule does not
+  see such queries, and its counter may stay at zero while DNS works. Zero does not make this rule "dead":
+  the app should not suggest deleting service rules by the zeros filter. DNS queries are still
+  counted by DNS rules and the DNS final (П4, П7).
+- **Drop in the `auto_redirect` queue counts every attempt.** The queue does not remember the verdict of
+  a dropped packet: a SYN retry and each next UDP datagram of the same flow are judged
+  and counted again (stand: two TCP connections with a 2 s timeout gave 4). In the TUN without the queue the drop
+  verdict is remembered and the flow is counted once.
+- The traffic of an open connection written after its close (the last bytes in flight) does not get into the
+  rule's sum.
+- Traffic is not counted for DNS rules: a DNS query is not a tracker connection.
 
-## 7. Условие снятия
+## 7. Removal condition
 
-Апстрим отдаёт счётчики срабатываний правил в протоколе libbox — переходим на его поле.
+Upstream gives rule hit counters in the libbox protocol — we switch to its field.

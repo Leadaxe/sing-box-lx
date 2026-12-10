@@ -1,29 +1,31 @@
 # PLAN: 119 — XHTTP_PATH_QUERY
 
-**Фича:** [002-XHTTP](../../FEATURES/002-XHTTP/FEATURE.md) · контракт — [SPEC.md](SPEC.md)
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-## Файлы
+**Feature:** [002-XHTTP](../../FEATURES/002-XHTTP/FEATURE.md) · contract — [SPEC.md](SPEC.md)
 
-| Файл | Что меняется |
+## Files
+
+| File | What changes |
 |------|--------------|
-| `transport/v2rayxhttp/client.go` | Поле `Client.query`. В `NewClient` `options.Path` делится `strings.Cut(…, "?")`: путь нормализуется как раньше (ведущий `/`), остаток — в `query`. `baseURL()` ставит `u.RawQuery = c.query` после `URLSetPath` |
-| `transport/v2rayxhttp/url_query_test.go` | Критерии §5 SPEC; клиент строится через `NewClient`, паддинг выключен (`x_padding_bytes: "0"`), кроме теста паддинга в query |
-| `SPECS/FEATURES/002-XHTTP/FEATURE.md` | Строка `path` в таблице параметров, правило в «Правилах и гарантиях», строка 119 в «Задачах фичи» |
-| `SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/URL_PARSING.md` | Совет парсерам «срезать `?…`» заменён на «передавать `path` целиком» |
-| `SPECS/README.md` | Строка 119 в Roadmap |
+| `transport/v2rayxhttp/client.go` | The `Client.query` field. In `NewClient` `options.Path` is split with `strings.Cut(…, "?")`: the path is normalized as before (leading `/`), the rest goes to `query`. `baseURL()` sets `u.RawQuery = c.query` after `URLSetPath` |
+| `transport/v2rayxhttp/url_query_test.go` | The §5 criteria of the SPEC; the client is built through `NewClient`, padding is off (`x_padding_bytes: "0"`), except for the padding-in-query test |
+| `SPECS/FEATURES/002-XHTTP/FEATURE.md` | A `path` row in the parameter table, a rule in "Rules and guarantees", a row 119 in "Feature tasks" |
+| `SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/URL_PARSING.md` | The advice to parsers "cut off `?…`" replaced by "pass `path` whole" |
+| `SPECS/README.md` | A row 119 in the Roadmap |
 
-## Что не меняется
+## What does not change
 
-- `applyMeta` (`meta.go`) и `applyXPadding` (`xpadding.go`): размещения в query идут через `setQuery` (`URL.Query()` → `Set` → `Encode()`), который уже сохраняет существующие параметры. Паддинг в заголовке строит URL из пути — как у Xray.
-- Нормализация пути `barePathForStreamOne` / `appendPathSegment` работает с путём без query и не трогается.
-- Все запросы (`stream-one`, `stream-up`, `packet-up` upload/download) и все версии HTTP (`http1.go`, `http3.go`, HTTP/2) берут URL из `newRequest` → `baseURL`; отдельной сборки URL нет.
+- `applyMeta` (`meta.go`) and `applyXPadding` (`xpadding.go`): the query placements go through `setQuery` (`URL.Query()` → `Set` → `Encode()`), which already keeps existing parameters. Padding in the header builds the URL from the path — as in Xray.
+- The path normalization `barePathForStreamOne` / `appendPathSegment` works with a path without a query and is not touched.
+- All requests (`stream-one`, `stream-up`, `packet-up` upload/download) and all HTTP versions (`http1.go`, `http3.go`, HTTP/2) take the URL from `newRequest` → `baseURL`; there is no separate URL building.
 
-## Зона касания upstream
+## Upstream touch zone
 
-Ноль апстримных файлов, `go.mod` не меняется.
+Zero upstream files, `go.mod` does not change.
 
-## Проверка
+## Verification
 
-- `gofmt -l` на тронутых файлах.
-- `go vet` и `go test` пакета `./transport/v2rayxhttp/...` с тегами `with_xhttp,with_utls,with_quic`, `-ldflags=-checklinkname=0`, тулчейн из `go.version`.
-- `make -f Makefile.lx lx-build` и `sing-box check` конфига с `path: "/?proxyip=…"`.
+- `gofmt -l` on the touched files.
+- `go vet` and `go test` of the package `./transport/v2rayxhttp/...` with the tags `with_xhttp,with_utls,with_quic`, `-ldflags=-checklinkname=0`, the toolchain from `go.version`.
+- `make -f Makefile.lx lx-build` and `sing-box check` of a config with `path: "/?proxyip=…"`.

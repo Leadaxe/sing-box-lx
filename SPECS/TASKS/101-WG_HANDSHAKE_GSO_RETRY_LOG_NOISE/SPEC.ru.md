@@ -11,7 +11,7 @@
 | Тип | B (bug). Часть 1 — шум лога: успешная переотправка хендшейка без UDP GSO печаталась как ERROR. Часть 2 — пачка перед инициацией уходила в UDP GSO с размером сегмента 1–3 байта и вешала сетевую карту |
 | Статус | **Часть 1 — D (done)**: сабмодуль `d0568ce`, выпущена в `v1.14.1-lx.13`, закрыта владельцем 2026-11-14. **Часть 2 — I (implemented)**, 2026-11-24: сабмодуль `dc21fea`, выходит в `v1.14.4-lx.36`. Проверена тестами форка и прогоном на NanoPi (RK3568, `rk_gmac-dwmac`, Linux 6.1). Не проверено: телефон, где ядро отвергает такой GSO (§4) |
 | Ветка | `lx`; сабмодуль `submodules/wireguard-go`, ветка `lx-awg2-v007` |
-| Связано | [issue #82](https://github.com/Leadaxe/sing-box-lx/issues/82) (часть 2), [issue #81](https://github.com/Leadaxe/sing-box-lx/issues/81) и [160](../160-WG_DIRECT_SEND_COST/SPEC.ru.md) (повтор отправки после отказа GSO), [153](../153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) (состав пачки и её фильтр), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) (хендшейк-пути форка), [094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md) (тот же класс, что часть 1), LxBox #95 |
+| Связано | [issue #82](https://github.com/Leadaxe/sing-box-lx/issues/82) (часть 2), [issue #81](https://github.com/Leadaxe/sing-box-lx/issues/81) и [160](../160-WG_DIRECT_SEND_COST/SPEC.ru.md) (повтор отправки после отказа GSO), [153](../153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) (состав пачки и её фильтр), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) (хендшейк-пути форка), [094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md) (тот же класс, что часть 1), LxBox #95 |
 
 ## 1. Как bind обращается с GSO
 

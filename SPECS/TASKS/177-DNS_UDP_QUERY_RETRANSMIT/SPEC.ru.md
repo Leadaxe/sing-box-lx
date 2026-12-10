@@ -9,7 +9,7 @@
 | Тип | B (bug) — апстримный: одна потерянная UDP-датаграмма подвешивает DNS-запрос на весь таймаут 10 с |
 | Статус | I (implemented) — тесты правил под `-race`; проверено на стенде NanoPi против настоящей потери (2026-12-08), см. [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md) |
 | Источник | прогоны на NanoPi после синков: [синк v1.14.7, §10](../051-UPSTREAM_MERGES/HISTORY.md#sync-171), [синк v1.14.8 + 5, §10](../051-UPSTREAM_MERGES/HISTORY.md#sync-177) |
-| Логика | правила — в [ALGORITHM.md](ALGORITHM.md), он источник истины; этот файл их пересказывает |
+| Логика | правила — в [ALGORITHM.md](ALGORITHM.ru.md), он источник истины; этот файл их пересказывает |
 
 ## Проблема
 
@@ -181,7 +181,7 @@ sing-box, повторил то, что делает ядро, — свежий 
 
 ## Приёмка
 
-1. У каждого правила [ALGORITHM.md](ALGORITHM.md) есть тест с номером правила
+1. У каждого правила [ALGORITHM.md](ALGORITHM.ru.md) есть тест с номером правила
    в имени; все зелёные под `-race`.
 2. `TestLxUDPLostDatagramOfFirstPair` и
    `TestLxDNSClientRetryAfterLostDatagram` красные без исправления и на

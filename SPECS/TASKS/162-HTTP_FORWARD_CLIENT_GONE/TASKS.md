@@ -1,20 +1,22 @@
-# Задачи
+# Tasks
 
-Подготовка (2026-11-25):
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
-- [x] Разобрать дефект на 1.14 и 1.15, затронутые пути.
-- [x] Сравнить варианты для 1.14 (сторож, форк `sing`) — [HISTORY.md](HISTORY.md).
-- [x] Решение владельца: на 1.14 не чиним, на 1.15 — в `transport/http`.
-- [x] Алгоритм и размещение проверены на Fable.
+Preparation (2026-11-25):
 
-Реализация (после перехода на 1.15, ветка `lx-1.15`):
+- [x] Analyze the defect on 1.14 and 1.15, the affected paths.
+- [x] Compare the options for 1.14 (watchdog, a `sing` fork) — [HISTORY.md](HISTORY.md).
+- [x] Owner's decision: do not fix on 1.14, on 1.15 — in `transport/http`.
+- [x] The algorithm and placement were checked on Fable.
 
-- [ ] Сверить номера строк `forward.go`, `server_h2.go` с текущим `upstream/testing`.
-- [ ] Тест «GET к молчащему узлу» — подтвердить красный.
-- [ ] `transport/http/forward_watch_lx.go` и вставки `// lx: SPEC 162`.
-- [ ] Остальные тесты из PLAN под `-race`; пакет в lx-ci.
-- [ ] Решить с владельцем: жёсткий разрыв трубы и в HTTP/2 / HTTP/3.
-- [ ] Стенд на loopback: `mixed` + `direct` + молчащий сервер.
-- [ ] Сборка с `LX_TAGS` и без тегов.
-- [ ] Реестр HOTFIXES, Roadmap, changelog, IMPLEMENTATION_REPORT.
-- [ ] Ответ в issue #84 со ссылкой на коммит.
+Implementation (after the move to 1.15, branch `lx-1.15`):
+
+- [ ] Check the line numbers of `forward.go`, `server_h2.go` against the current `upstream/testing`.
+- [ ] The test "GET to a silent node" — confirm red.
+- [ ] `transport/http/forward_watch_lx.go` and the `// lx: SPEC 162` insertions.
+- [ ] The remaining tests from PLAN under `-race`; the package in lx-ci.
+- [ ] Decide with the owner: a hard break of the pipe in HTTP/2 / HTTP/3 as well.
+- [ ] A loopback stand: `mixed` + `direct` + a silent server.
+- [ ] A build with `LX_TAGS` and without tags.
+- [ ] The HOTFIXES register, Roadmap, changelog, IMPLEMENTATION_REPORT.
+- [ ] A reply in issue #84 with a link to the commit.

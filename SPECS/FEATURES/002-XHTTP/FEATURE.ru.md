@@ -6,7 +6,7 @@
 |------|----------|
 | Тип | Продуктовая фича |
 | Build-tag | `with_xhttp` |
-| Состояние | ✅ live-validated против Xray; `stream-one`/`auto`+REALITY девайс-верифицированы (`v1.14.0-lx.17`). ⚠️ `packet-up`/`stream-up` за обратным прокси залипали на дайле — устранено задачей [061](../../TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.ru.md) — в поле с `v1.14.0-lx.30` без жалоб. Аплинк `packet-up` с 2026-10-29 работает пайплайном ([141](../../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.md), issue #58) — 2026-10-30 проверен против живого Xray 26.3.27 (`mode: auto`, REALITY) с роутера на lx.25: A/B на одном сервере с macOS — lx.24 0,55 МБ/с, lx.25 3,7–4,6 МБ/с (×7–8), в пределах 20 % от `stream-one`; на устройстве (AAR) ещё нет. Из инспекции [142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md) в поле подтверждены §1 (живой Xray `stream-one` отвечает 400 на `packet-up`, поток закрыт за <0,5 с) и §4 |
+| Состояние | ✅ live-validated против Xray; `stream-one`/`auto`+REALITY девайс-верифицированы (`v1.14.0-lx.17`). ⚠️ `packet-up`/`stream-up` за обратным прокси залипали на дайле — устранено задачей [061](../../TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.ru.md) — в поле с `v1.14.0-lx.30` без жалоб. Аплинк `packet-up` с 2026-10-29 работает пайплайном ([141](../../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.ru.md), issue #58) — 2026-10-30 проверен против живого Xray 26.3.27 (`mode: auto`, REALITY) с роутера на lx.25: A/B на одном сервере с macOS — lx.24 0,55 МБ/с, lx.25 3,7–4,6 МБ/с (×7–8), в пределах 20 % от `stream-one`; на устройстве (AAR) ещё нет. Из инспекции [142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.ru.md) в поле подтверждены §1 (живой Xray `stream-one` отвечает 400 на `packet-up`, поток закрыт за <0,5 с) и §4 |
 
 ## Назначение
 
@@ -29,7 +29,7 @@
 | `mode` | `auto` · `packet-up` · `stream-up` · `stream-one` | `auto` | Как разнесены аплинк и даунлинк |
 | `host` | строка | TLS SNI или адрес сервера | Значение заголовка Host |
 | `path` | строка | пусто | Префикс пути запроса; может нести `?query` — он уходит в query запроса как есть |
-| `headers` | карта | пусто | Дополнительные заголовки на каждом запросе. Без `User-Agent` (или с `User-Agent: chrome`) подставляется набор Chrome fetch() как у Xray — UA, client hints, `Sec-Fetch-*`, `Priority`, `Cache-Control`/`Pragma`, `Accept`; заданные пользователем заголовки не перезаписываются; `User-Agent: golang` оставляет дефолт net/http; другой UA — как задан ([142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md)) |
+| `headers` | карта | пусто | Дополнительные заголовки на каждом запросе. Без `User-Agent` (или с `User-Agent: chrome`) подставляется набор Chrome fetch() как у Xray — UA, client hints, `Sec-Fetch-*`, `Priority`, `Cache-Control`/`Pragma`, `Accept`; заданные пользователем заголовки не перезаписываются; `User-Agent: golang` оставляет дефолт net/http; другой UA — как задан ([142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.ru.md)) |
 
 **Режимы:**
 
@@ -98,7 +98,7 @@ upload-POST'ы `packet-up` переиспользуют соединения.
 | `sc_max_each_post_bytes` | `"min-max"` | `1000000-1000000` | Размер буфера склейки записей и верхняя граница одного POST (розыгрыш один раз на поток) |
 | `sc_min_posts_interval_ms` | `"min-max"` | `30-30` | Минимальная пауза между POST (антивсплеск); записи за время паузы склеиваются в следующий POST |
 
-Аплинк `packet-up` — пайплайн ([141](../../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.md)):
+Аплинк `packet-up` — пайплайн ([141](../../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.ru.md)):
 записи копятся в буфере, цикл отправки забирает буфер целиком и переходит к
 следующему POST, как только тело предыдущего записано на провод
 (`httptrace.WroteRequest`), не дожидаясь ответа; ответы собираются в фоне,
@@ -199,12 +199,12 @@ XTLS/Xray-core#6376), секция хотя бы с одним полем бер
 - **Ответ upload-запроса `stream-up` решает судьбу аплинка**, как ответ
   GET — даунлинка: не-200 или конец ответа рвут upload-пайп, и `Write`
   возвращает причину вместо ожидания дедлайна. Сервер Xray держит этот ответ
-  открытым всю жизнь сессии ([142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md) §1).
+  открытым всю жизнь сессии ([142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.ru.md) §1).
 - **Слэш в конце базового пути — по правилу Xray `GetNormalizedPath`:**
   добавляется, когда session или seq размещены в пути (сервер сверяет префикс
   `<path>/`), иначе путь идёт как в конфиге — слэш включая (обратный прокси
   с `location /upload/` отвечает 301 на голый `/upload`). Сам путь буквальный:
-  `%` в нём не экранирование ([142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md) §2, §6).
+  `%` в нём не экранирование ([142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.ru.md) §2, §6).
 - **Перенос нагрузки в заголовке или куке допустим только в `packet-up`** —
   вне его конфиг отвергается с ошибкой.
 - **Метод `GET` вне `packet-up` не отвергается, а заменяется на `POST`
@@ -248,7 +248,7 @@ XTLS/Xray-core#6376), секция хотя бы с одним полем бер
   по умолчанию, контроль перегрузки — Cubic, у Xray BBR), ECH на HTTP/3
   (узел грузится, dial отвечает ошибкой), сырые pipelined upload-POST'ы
   HTTP/1.1 без чтения ответов (на HTTP/1.1 POST'ы `packet-up` идут по одному,
-  выигрыш пайплайна [141](../../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.md) там — только склейка записей).
+  выигрыш пайплайна [141](../../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.ru.md) там — только склейка записей).
 - **Служебный паддинг, вставляемый сервером в `stream-up`, не вычищается** —
   если целевой сервер его шлёт, поведение нужно проверять отдельно.
 
@@ -268,9 +268,9 @@ XTLS/Xray-core#6376), секция хотя бы с одним полем бер
 | [082 — H2_STREAM_ERROR_TYPE_LEAK](../../TASKS/082-H2_STREAM_ERROR_TYPE_LEAK/SPEC.ru.md) | Утечка типа `http2.StreamError` из conn'ов XHTTP / v2rayhttp / gRPC-lite — корень CPU-шторма issue #14 (спин `readLoop` x/net у потребителя conn'а); ошибка скрывается `common/badh2.HideStreamError` | D |
 | [094 — XHTTP_LOCAL_CLOSE_NOT_FAILURE](../../TASKS/094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md) | Наш же `Close()` не считается сбоем: `context.Canceled` нейтрален для брейкера xmux (вытеснение `failing` и backoff от шторма `interrupt_exist_connections`), закрытое нами тело отдаёт релею `net.ErrClosed`/`os.ErrDeadlineExceeded` вместо `http2: response body closed` на ERROR (LxBox #148; живой A/B 2026-09-24: 13/13/15 ERROR → 0/0/0). За чем следить: `v2rayhttp`/`v2raygrpclite` читают тела теми же путями, тот же симптом в логе возможен и там | I |
 | [104 — XHTTP_HTTP_VERSION_PARITY](../../TASKS/104-XHTTP_HTTP_VERSION_PARITY/SPEC.ru.md) | Выбор версии HTTP по правилам Xray (`decideHTTPVersion`): `tls.alpn` `["h3"]` → HTTP/3 по QUIC (issue #25), `["http/1.1"]` и без TLS → HTTP/1.1 (раньше h2c), REALITY → HTTP/2; отпечаток uTLS на HTTP/3 не применяется | I |
-| [119 — XHTTP_PATH_QUERY](../../TASKS/119-XHTTP_PATH_QUERY/SPEC.md) | `?query` в `path` уходит в query запроса, а не кодируется в путь — паритет с Xray; Cloudflare-релей не получал `proxyip` (issue #36) | I |
-| [141 — XHTTP_PACKET_UP_PIPELINE](../../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.md) | Конвейер аплинка `packet-up`: склейка записей в буфере `sc_max_each_post_bytes`, следующий POST после записи тела предыдущего, ответы в фоне (≤ 16 в ожидании), сбой POST роняет поток — паритет с Xray; раньше один поток выгружал одну запись за RTT (issue #58) | I |
-| [142 — XHTTP_CLIENT_AUDIT](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md) | Инспекция против Xray `1b1647cd`: отказ/конец upload-POST `stream-up` рвёт пайп; слэш базового пути по `GetNormalizedPath` для всех режимов; h2 `IdleConnTimeout` 300 с и пинги 45 с по умолчанию; заголовки Chrome fetch() без UA, без `Content-Type` на POST; буквальный `path` | I |
+| [119 — XHTTP_PATH_QUERY](../../TASKS/119-XHTTP_PATH_QUERY/SPEC.ru.md) | `?query` в `path` уходит в query запроса, а не кодируется в путь — паритет с Xray; Cloudflare-релей не получал `proxyip` (issue #36) | I |
+| [141 — XHTTP_PACKET_UP_PIPELINE](../../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.ru.md) | Конвейер аплинка `packet-up`: склейка записей в буфере `sc_max_each_post_bytes`, следующий POST после записи тела предыдущего, ответы в фоне (≤ 16 в ожидании), сбой POST роняет поток — паритет с Xray; раньше один поток выгружал одну запись за RTT (issue #58) | I |
+| [142 — XHTTP_CLIENT_AUDIT](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.ru.md) | Инспекция против Xray `1b1647cd`: отказ/конец upload-POST `stream-up` рвёт пайп; слэш базового пути по `GetNormalizedPath` для всех режимов; h2 `IdleConnTimeout` 300 с и пинги 45 с по умолчанию; заголовки Chrome fetch() без UA, без `Content-Type` на POST; буквальный `path` | I |
 
 Соответствие параметров Xray — `PARAM_MAP.md` в задаче 002;
 разбор ссылок — там же `URL_PARSING.md`.

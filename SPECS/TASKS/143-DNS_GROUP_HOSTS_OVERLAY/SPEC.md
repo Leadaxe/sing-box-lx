@@ -1,96 +1,119 @@
 # SPEC: 143 — DNS_GROUP_HOSTS_OVERLAY
 
-**Фича:** [013-DNS_GROUP](../../FEATURES/013-DNS_GROUP/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [013-DNS_GROUP](../../FEATURES/013-DNS_GROUP/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | F (feature) — ключ `hosts` у группы DNS: локальные имена отвечаются до выбора сетевого сервера |
-| Статус | D (done) — 2026-10-30, юниты `dns/transport/group` с `-race` (без тегов и с `with_lx_command`), `go vet`, `gofmt`, `go build ./...`, `sing-box check` конфига §3 — зелёные; [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); закрыта владельцем 2026-11-14 |
-| Ветка | `lx` |
-| Build-tag | — (пакет `dns/transport/group`, lx-блок `option/dns.go`; как и сама группа — всегда в сборке) |
-| Источник | Issue [#60](https://github.com/Leadaxe/sing-box-lx/issues/60) (владелец); повод — LxBox#185: свой WireGuard-сервер и WARP с IPv4 + IPv6 под одним локальным именем, семейство выбирает `strategy` |
-| Связано | [033](../033-DNS_GROUP_SERVER/SPEC.md) (механизм группы — не меняется), [035](../035-DNS_GROUP_OBSERVABILITY/SPEC.md) (трасса, `GetDNSGroups`), [139](../139-CONNECTION_TEST/SPEC.md) (стадия `dns_member`) |
+| Type | F (feature) — the `hosts` key of a DNS group: local names are answered before a network server is selected |
+| Status | D (done) — 2026-10-30, `dns/transport/group` units with `-race` (without tags and with `with_lx_command`), `go vet`, `gofmt`, `go build ./...`, `sing-box check` of the §3 config — green; [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); closed by the owner 2026-11-14 |
+| Branch | `lx` |
+| Build tag | — (package `dns/transport/group`, the lx block of `option/dns.go`; like the group itself — always in the build) |
+| Source | Issue [#60](https://github.com/Leadaxe/sing-box-lx/issues/60) (the owner); the occasion — LxBox#185: its own WireGuard server and WARP with IPv4 + IPv6 under one local name, the family chosen by `strategy` |
+| Related | [033](../033-DNS_GROUP_SERVER/SPEC.md) (the group mechanism — unchanged), [035](../035-DNS_GROUP_OBSERVABILITY/SPEC.md) (trace, `GetDNSGroups`), [139](../139-CONNECTION_TEST/SPEC.md) (the `dns_member` stage) |
 
-Группа получает необязательный ключ `hosts`: список серверов типа `hosts`, которые
-опрашиваются **до** выбора цели. Имя из их списка отвечается локально, сетевые участники
-не трогаются. Имя не из списка идёт сетевым участникам по режиму группы без изменений.
-Группа без ключа ведёт себя как сейчас.
+A group gets an optional `hosts` key: a list of servers of type `hosts` that
+are queried **before** a target is selected. A name from their list is
+answered locally, the network members are not touched. A name not from the
+list goes to the network members by the group mode, unchanged. A group
+without the key behaves as it does now.
 
-## 1. Проблема
+## 1. Problem
 
-Адреса серверов outbound и endpoint резолвятся через `domain_resolver` (у узла или
-`route.default_domain_resolver`). Этот путь идёт в транспорт напрямую, минуя DNS-правила
-(`Router.Lookup`, ветка `options.Transport != nil`, [dns/router.go](../../../dns/router.go)),
-поэтому ни `predefined`-действие, ни правило `server: hosts` до адреса сервера не доходят.
+The addresses of outbound and endpoint servers are resolved through
+`domain_resolver` (of the node or `route.default_domain_resolver`). This
+path goes straight to the transport, bypassing the DNS rules
+(`Router.Lookup`, the `options.Transport != nil` branch,
+[dns/router.go](../../../dns/router.go)), so neither a `predefined` action
+nor a `server: hosts` rule reaches the server address.
 
-Сам `hosts` резолвером по умолчанию быть не может: на любое имя не из списка он отвечает
-NXDOMAIN ([hosts.go](../../../dns/transport/hosts/hosts.go)), и все остальные узлы перестают
-резолвиться. Поставить `hosts` на `domain_resolver` одного узла можно уже сегодня, но это
-не покрывает подписки и общий резолвер по умолчанию.
+`hosts` itself cannot be the default resolver: for any name not in the list
+it answers NXDOMAIN ([hosts.go](../../../dns/transport/hosts/hosts.go)), and
+all other nodes stop resolving. Putting `hosts` on the `domain_resolver` of
+one node is possible already today, but it does not cover subscriptions and
+the common default resolver.
 
-Группа `hosts` + сетевой сервер сегодня не собирается: `Start` отвергает `hosts` в `servers`.
-Снять запрет нельзя: NXDOMAIN для группы — валидный ответ (`isFailure`), и `hosts` выиграл бы
-любую гонку `parallel`, копил бы победы в `fastest`, а в `stable` не уступал бы никому.
-Любое имя вне списка ломалось бы.
+A group of `hosts` + a network server does not assemble today: `Start`
+rejects `hosts` in `servers`. The ban cannot be lifted: NXDOMAIN is a valid
+answer for a group (`isFailure`), and `hosts` would win any `parallel` race,
+would collect wins in `fastest`, and in `stable` would yield to no one. Any
+name outside the list would break.
 
-## 2. Поведение
+## 2. Behavior
 
-### 2.1 Слой `hosts`
+### 2.1 The `hosts` layer
 
-1. **Порядок.** В `Exchange` группы, после `PushGroup` и до `selectTarget`, участники `hosts`
-   перебираются в порядке ключа. Первое попадание отвечает на запрос. Ни один из них не
-   попадает в выбор цели, веер и режим выживания.
-2. **Попадание** — выполняются все три условия:
+1. **Order.** In the group's `Exchange`, after `PushGroup` and before
+   `selectTarget`, the `hosts` members are iterated in the order of the key.
+   The first hit answers the request. None of them enters target selection,
+   the fan-out and the survival mode.
+2. **A hit** — all three conditions hold:
    - `Qtype` ∈ {A, AAAA};
-   - участник знает имя: `adapter.DNSTransportWithPreferredDomain.PreferredDomain(name)`
-     для `mDNS.CanonicalName(question.Name)` (так же проверяет rule-item `preferred_by`);
-   - `Exchange` участника вернул ответ без ошибки с `Rcode == NOERROR`.
-   Ответ отдаётся как есть. Это включает **пустой NOERROR**, когда для имени есть адреса
-   только другого семейства (`FixedResponse` фильтрует по `Qtype`): запись только с IPv4
-   на запрос AAAA даёт пустой ответ, и запрос в сеть **не уходит**. Следствие: `strategy:
-   ipv6_only` на имени только с IPv4 даёт `empty result` и отказ dial — так же ведёт себя
-   `/etc/hosts` в ОС; документируется, не чинится.
-3. **Промах** — не выполнено любое условие попадания (имя не известно, другой `Qtype`,
-   участник ответил не NOERROR или ошибкой: гонка с перечитыванием файла после
-   положительного `PreferredDomain`). Проверяется следующий участник `hosts`; когда они
-   кончились, запрос уходит сетевым участникам по режиму группы с тем же сообщением —
-   путь SPEC 033 не меняется ни в одном режиме.
-4. **Здоровье.** Участники `hosts` не получают записей ERROR и WIN, не входят в множество
-   чистых, не участвуют в веере и выживании, не становятся `current`, не попадают
-   в `GroupState().Members`. `Reset` их не касается (сбрасывать нечего).
-5. **Кеш** — без изменений: ответ попадания кешируется над группой под её тегом с TTL ответа
-   `hosts` (`C.DefaultDNSTTL`), как сегодня кешируется ответ `hosts` через правило.
+   - the member knows the name:
+     `adapter.DNSTransportWithPreferredDomain.PreferredDomain(name)` for
+     `mDNS.CanonicalName(question.Name)` (the `preferred_by` rule item checks
+     it the same way);
+   - the member's `Exchange` returned a response without an error with
+     `Rcode == NOERROR`.
+   The response is returned as is. This includes an **empty NOERROR** when the
+   name has addresses of the other family only (`FixedResponse` filters by
+   `Qtype`): a record with IPv4 only gives an empty response to an AAAA
+   query, and the query does **not go** to the network. Consequence:
+   `strategy: ipv6_only` on a name with IPv4 only gives `empty result` and a
+   dial failure — `/etc/hosts` in the OS behaves the same way; documented,
+   not fixed.
+3. **A miss** — any hit condition is not met (the name is not known, another
+   `Qtype`, the member answered non-NOERROR or with an error: a race with a
+   file reread after a positive `PreferredDomain`). The next `hosts` member is
+   checked; when they run out, the request goes to the network members by the
+   group mode with the same message — the SPEC 033 path does not change in any
+   mode.
+4. **Health.** The `hosts` members get no ERROR and WIN records, are not in
+   the set of clean ones, do not take part in the fan-out and survival, do
+   not become `current`, do not appear in `GroupState().Members`. `Reset`
+   does not touch them (there is nothing to reset).
+5. **Cache** — unchanged: the hit response is cached above the group under
+   its tag with the TTL of the `hosts` response (`C.DefaultDNSTTL`), as the
+   `hosts` response is cached today through a rule.
 
-### 2.2 Состав и валидация
+### 2.2 Composition and validation
 
-6. **`servers`** — обязательный и непустой, как сейчас: группа без сетевых участников
-   не стартует (существующая проверка конструктора). `hosts` и `fakeip` в `servers`
-   по-прежнему отвергаются на старте; текст ошибки для `hosts` подсказывает ключ `hosts`.
-7. **`hosts`** — необязательный список тегов. Каждый тег: существует в менеджере; тип
-   строго `hosts` (любой другой, включая `fakeip`, `udp`, `group` — ошибка старта);
-   без дубликатов; не равен тегу группы; не входит в `servers` той же группы.
-   Пустой список (`[]`, badjson схлопывает в nil) равен отсутствию ключа.
-8. **Зависимости.** Теги `hosts` входят в `Dependencies()` группы вместе с `servers`:
-   менеджер стартует их раньше группы и ловит циклы тем же механизмом.
-9. **Вложенность.** Внутренняя группа со своим ключом `hosts` для внешней — обычный
-   участник: её слой работает внутри её `Exchange`, внешняя об этом не знает.
+6. **`servers`** — required and non-empty, as now: a group without network
+   members does not start (the existing constructor check). `hosts` and
+   `fakeip` in `servers` are still rejected at start; the error text for
+   `hosts` points to the `hosts` key.
+7. **`hosts`** — an optional list of tags. Each tag: exists in the manager;
+   the type is strictly `hosts` (any other, including `fakeip`, `udp`,
+   `group` — a start error); no duplicates; not equal to the group's tag; not
+   in the `servers` of the same group. An empty list (`[]`, badjson collapses
+   it to nil) equals the absence of the key.
+8. **Dependencies.** The `hosts` tags enter the group's `Dependencies()`
+   together with `servers`: the manager starts them before the group and
+   catches cycles by the same mechanism.
+9. **Nesting.** An inner group with its own `hosts` key is an ordinary member
+   for the outer one: its layer works inside its `Exchange`, the outer one
+   does not know about it.
 
-### 2.3 Наблюдаемость (SPEC 035, SPEC 139)
+### 2.3 Observability (SPEC 035, SPEC 139)
 
-10. **Попадание:** фактически ответивший сервер (`SetEffectiveServer`) — тег и тип
-    участника `hosts`; в трассу пишется одна проба `answered` с его тегом, типом `hosts`
-    и rtt; стадия `dns_member` теста соединения (SPEC 139) записывается по факту
-    попадания — открыта и закрыта сразу после обмена (стадия видна с момента открытия,
-    а промах стадий не оставляет; обмен локальный, дочерних стадий у него нет), subject —
-    тег участника, `type: hosts`; лог debug «hosts hit via <tag>».
-11. **Промах:** ничего — ни пробы, ни стадии, ни записи здоровья; `fanned` / `survival`
-    не трогаются. Трасса промаха байт в байт равна трассе той же группы без ключа `hosts`.
-12. **`GetDNSGroups`:** снапшот не меняется, участники `hosts` в `Members` не входят.
-    Прото не трогается.
+10. **A hit:** the actually answering server (`SetEffectiveServer`) — the tag
+    and type of the `hosts` member; the trace gets one `answered` probe with
+    its tag, type `hosts` and rtt; the `dns_member` stage of the connection
+    test (SPEC 139) is recorded by the fact of the hit — opened and closed
+    right after the exchange (a stage is visible from the moment of opening,
+    and a miss leaves no stages; the exchange is local and has no child
+    stages), the subject — the member's tag, `type: hosts`; a debug log
+    "hosts hit via <tag>".
+11. **A miss:** nothing — no probe, no stage, no health record; `fanned` /
+    `survival` are not touched. The trace of a miss is byte for byte equal to
+    the trace of the same group without the `hosts` key.
+12. **`GetDNSGroups`:** the snapshot does not change, the `hosts` members are
+    not in `Members`. The proto is not touched.
 
-## 3. Конфиг
+## 3. Config
 
-Поле в lx-блоке `option.GroupDNSServerOptions`:
+A field in the lx block of `option.GroupDNSServerOptions`:
 
 ```go
 Hosts badoption.Listable[string] `json:"hosts,omitempty" reference:"dns_server"`
@@ -115,49 +138,60 @@ Hosts badoption.Listable[string] `json:"hosts,omitempty" reference:"dns_server"`
 }
 ```
 
-`wg.home` в адресе endpoint'а получает оба адреса из `local`, `strategy` выбирает
-семейство; любое другое имя идёт в `google`/`cloudflare` по режиму `stable`.
+`wg.home` in an endpoint address gets both addresses from `local`, `strategy`
+chooses the family; any other name goes to `google`/`cloudflare` by the
+`stable` mode.
 
-## 4. Совместимость
+## 4. Compatibility
 
-- Конфиг без ключа `hosts` — поведение группы прежнее во всех режимах, трасса та же.
-- Конфиг с `hosts` в `servers` падал на старте и падает; ошибка называет ключ `hosts`.
-- Upstream типа `group` не имеет; апстримные файлы не меняются (`option/dns.go` — внутри
-  существующего lx-блока).
-- LxBox: валидатор и контракт конфига получают новое необязательное поле группы; запрет
-  `hosts` в `servers` остаётся. Вне скоупа ядра.
+- A config without the `hosts` key — the group behaves as before in all
+  modes, the trace is the same.
+- A config with `hosts` in `servers` failed at start and still fails; the
+  error names the `hosts` key.
+- Upstream has no `group` type; upstream files are not changed
+  (`option/dns.go` — inside the existing lx block).
+- LxBox: the validator and the config contract get a new optional group
+  field; the ban on `hosts` in `servers` stays. Outside the core scope.
 
-## 5. Критерии приёмки
+## 5. Acceptance criteria
 
-Юниты `dns/transport/group` (`-race`, `-ldflags=-checklinkname=0`):
+Units of `dns/transport/group` (`-race`, `-ldflags=-checklinkname=0`):
 
-- попадание A: ответ из `hosts`, сетевые участники не вызывались — в `stable`, `fastest`,
-  `parallel`;
-- запись только с IPv4, запрос AAAA: NOERROR без ответов, сеть не вызывалась;
-- промах: результат и число вызовов сетевых участников равны группе без ключа `hosts` —
-  в трёх режимах, включая веер `parallel` и режим выживания;
-- имя из списка, `Qtype` TXT → сеть;
-- два участника `hosts`: отвечает первый по порядку ключа, знающий имя;
-- `PreferredDomain` true, `Exchange` вернул NXDOMAIN → промах, сеть вызвана;
-- здоровье: после серии попаданий и промахов у участников `hosts` нет записей,
-  `GroupState().Members` их не содержит, `Current` не их тег;
-- трасса: на попадании `effective` = тег `hosts` и ровно одна проба `answered` типа
-  `hosts`; на промахе пробы только сетевых; стадия `dns_member` SPEC 139 есть на попадании
-  и отсутствует на промахе;
-- хотя бы один тест против **реального** транспорта `hosts` (`predefined`, без файлов)
-  через менеджер — закрепляет контракт NOERROR/NXDOMAIN и `PreferredDomain`;
-- валидация: тег `hosts` не найден; тип не `hosts` (`fakeudp`, `fakeip`); дубликат
-  в `hosts`; тег и в `hosts`, и в `servers`; тег равен группе; `hosts` без `servers` —
-  существующая ошибка; `hosts` в `servers` — ошибка с подсказкой.
+- an A hit: the response is from `hosts`, the network members were not
+  called — in `stable`, `fastest`, `parallel`;
+- a record with IPv4 only, an AAAA query: NOERROR without answers, the
+  network not called;
+- a miss: the result and the number of calls of the network members are equal
+  to a group without the `hosts` key — in three modes, including the
+  `parallel` fan-out and the survival mode;
+- a name from the list, `Qtype` TXT → the network;
+- two `hosts` members: the first by the order of the key that knows the name
+  answers;
+- `PreferredDomain` true, `Exchange` returned NXDOMAIN → a miss, the network
+  is called;
+- health: after a series of hits and misses the `hosts` members have no
+  records, `GroupState().Members` does not contain them, `Current` is not
+  their tag;
+- trace: on a hit `effective` = the `hosts` tag and exactly one `answered`
+  probe of type `hosts`; on a miss the probes are only the network ones; the
+  `dns_member` stage of SPEC 139 is present on a hit and absent on a miss;
+- at least one test against the **real** `hosts` transport (`predefined`,
+  without files) through the manager — pins the NOERROR/NXDOMAIN contract and
+  `PreferredDomain`;
+- validation: the `hosts` tag not found; the type is not `hosts` (`fakeudp`,
+  `fakeip`); a duplicate in `hosts`; a tag in both `hosts` and `servers`; a
+  tag equal to the group; `hosts` without `servers` — the existing error;
+  `hosts` in `servers` — an error with a hint.
 
-DoD: `go vet` и `gofmt` по затронутым пакетам, `go build ./...`, `sing-box check`
-с конфигом §3 принимается.
+DoD: `go vet` and `gofmt` on the affected packages, `go build ./...`,
+`sing-box check` accepts the §3 config.
 
-## 6. Вне скоупа
+## 6. Out of scope
 
-- LxBox: валидатор, контракт, форма `hosts` в редакторе DNS.
-- Слой для других локальных типов с `PreferredDomain` (`local`, `mdns`, `resolved`):
-  механизм к ним применим, но решения нет — ключ принимает только `hosts`.
-- Сетевой фолбэк для семейства, которого нет в записи (`A`-only + AAAA → сеть):
-  противоречит семантике hosts ОС, не делается.
-- Изменения прото `GetDNSGroups`.
+- LxBox: the validator, the contract, the `hosts` form in the DNS editor.
+- A layer for other local types with `PreferredDomain` (`local`, `mdns`,
+  `resolved`): the mechanism is applicable to them, but there is no decision —
+  the key accepts only `hosts`.
+- A network fallback for a family that is missing in the record (`A`-only +
+  AAAA → network): contradicts the semantics of the OS hosts, not done.
+- Changes to the `GetDNSGroups` proto.

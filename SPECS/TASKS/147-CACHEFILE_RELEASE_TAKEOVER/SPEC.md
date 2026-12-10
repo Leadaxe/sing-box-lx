@@ -1,117 +1,144 @@
 # SPEC: 147 — CACHEFILE_RELEASE_TAKEOVER
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (условие снятия)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (removal condition)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — апстримный `cachefile` держит `cache.db` до последнего шага `Scope.Close`; зависший Box того же процесса ломает следующий старт |
-| Статус | D (done) — 2026-11-01: код и юниты в дереве (пять тестов, два из них красные без хуков); на устройстве не прогонялось; закрыта владельцем 2026-11-14. Синк [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): FakeIP-половина снята — апстрим `e13e6ce67` пишет метаданные синхронно при резервировании и не стирает их при чтении, поэтому `Release` только закрывает файл и снимает регистрацию, засева метаданных и тестa на `FakeIPSaveMetadataAsync` нет; перехват `cache.db` внутри процесса держим |
-| Ветка | `lx` |
-| Build-tag | — (ядро `experimental/cachefile`, собирается всегда) |
-| Источник | [issue #61](https://github.com/Leadaxe/sing-box-lx/issues/61): LxBox на Android, `Failed to start service: start or reload service: initialize cache-file: timeout`; пользователям помогали force-stop и «сброс DNS-кэша» (удаление файла) |
-| Связано | [146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) (само зависание закрытия, найденное по дампу того же дня), [#50](https://github.com/Leadaxe/sing-box-lx/issues/50), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md) (сторож закрытия), LxBox §703 (страховка приложения: удалить файл и повторить старт один раз) |
+| Type | B (bug) — the upstream `cachefile` holds `cache.db` until the last step of `Scope.Close`; a hung Box of the same process breaks the next start |
+| Status | D (done) — 2026-11-01: code and units are in the tree (five tests, two of them red without the hooks); not run on a device; closed by the owner 2026-11-14. Sync [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): the FakeIP half is removed — upstream `e13e6ce67` writes the metadata synchronously at reservation and does not erase it on read, so `Release` only closes the file and removes the registration, there is no metadata seeding and no test for `FakeIPSaveMetadataAsync`; we keep the in-process takeover of `cache.db` |
+| Branch | `lx` |
+| Build tag | — (the `experimental/cachefile` core, always built) |
+| Source | [issue #61](https://github.com/Leadaxe/sing-box-lx/issues/61): LxBox on Android, `Failed to start service: start or reload service: initialize cache-file: timeout`; users were helped by force-stop and "reset DNS cache" (deleting the file) |
+| Related | [146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) (the close hang itself, found from the dump of the same day), [#50](https://github.com/Leadaxe/sing-box-lx/issues/50), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md) (the close watchdog), LxBox §703 (the app's safety net: delete the file and retry the start once) |
 
-Второй слой к 146: что бы ни зависло в закрытии старого Box, новый Box того же процесса должен
-стартовать, не теряя кеш.
+The second layer to 146: whatever hangs in the close of the old Box, the new
+Box of the same process must start without losing the cache.
 
-## 1. Причина
+## 1. Cause
 
-- `cachefile.start()` открывает bbolt с `Timeout: 1s`, десять попыток; на `ErrTimeout` просто
-  повторяет и после десятой возвращает `timeout`. Самолечение реагирует только на
-  `ErrInvalid`/`ErrChecksum`/`ErrVersionMismatch`, блокировку не лечит.
-- bbolt держит `flock` на собственном открытом файловом описании, поэтому второй `Open` того же
-  файла **в том же процессе** конфликтует (проверено на пине; `bolt_android.go` форка — тот же
-  `flock` с запасным `F_OFD_SETLK`, семантика та же).
-- `cache-file` — первый внутренний сервис (`box.go`, `preStart`), а `Scope.Close` идёт в обратном
-  порядке регистрации: его cleanup бежит после `service`, `inbound`, `endpoint`, `outbound`, …,
-  `network`. Зависание в любом из них держит файл навсегда.
-- LxBox работает в одном процессе: ограниченная остановка (§668: 2 с у force-stop, 20 с у штатной)
-  бросает зависший Box, следующий Start создаёт новый `CommandServer`, и его Box ждёт файл 10 с.
-  Порты inbound к этому моменту свободны, `cache.db` — единственный монопольный ресурс за зависанием.
-- Снаружи приложение этого не чинит: дескриптор у Go, снятие `flock` через `/proc/self/fd`
-  оставило бы два bbolt на одном файле (зависший продолжит писать, когда отвиснет: таймер
-  метаданных FakeIP, rule-set, RDRC). Удаление файла работает, но теряет выдачи FakeIP, выбор в
-  группах и кеш удалённых rule-set.
+- `cachefile.start()` opens bbolt with `Timeout: 1s`, ten attempts; on
+  `ErrTimeout` it just retries and after the tenth returns `timeout`.
+  Self-healing reacts only to `ErrInvalid`/`ErrChecksum`/`ErrVersionMismatch`,
+  it does not cure a lock.
+- bbolt holds a `flock` on its own open file description, so a second `Open`
+  of the same file **in the same process** conflicts (checked on the pin;
+  `bolt_android.go` of the fork — the same `flock` with a fallback
+  `F_OFD_SETLK`, the semantics are the same).
+- `cache-file` is the first internal service (`box.go`, `preStart`), and
+  `Scope.Close` goes in the reverse order of registration: its cleanup runs
+  after `service`, `inbound`, `endpoint`, `outbound`, …, `network`. A hang in
+  any of them holds the file forever.
+- LxBox works in one process: a bounded stop (§668: 2 s on force-stop, 20 s
+  on a normal one) abandons the hung Box, the next Start creates a new
+  `CommandServer`, and its Box waits for the file for 10 s. The inbound ports
+  are free by this moment, `cache.db` is the only exclusive resource behind
+  the hang.
+- From outside the app cannot fix this: the descriptor belongs to Go,
+  releasing the `flock` through `/proc/self/fd` would leave two bbolts on one
+  file (the hung one will continue to write when it unhangs: the FakeIP
+  metadata timer, rule-set, RDRC). Deleting the file works, but loses FakeIP
+  allocations, the selection in groups and the cache of remote rule-sets.
 
-Провальный `Box.Start` файл не держит: `Start` при ошибке сам зовёт `Close`.
+A failed `Box.Start` does not hold the file: on an error `Start` itself calls
+`Close`.
 
-## 2. Фикс
+## 2. The fix
 
-Владение файлом остаётся внутри пакета `experimental/cachefile`; `box.go` не меняется.
+The ownership of the file stays inside the `experimental/cachefile` package;
+`box.go` does not change.
 
 ### 2.1 `CacheFile.Release()`
 
-Новый файл `release_lx.go`. Идемпотентный `Release()`: останавливает таймер отложенных
-метаданных FakeIP и синхронно записывает их, если есть; под `dbAccess` ставит флаг `released`
-и забирает указатель на базу; снимает регистрацию (§2.3); закрывает bbolt **вне** `dbAccess`
-(`db.Close()` ждёт транзакцию в полёте, `view`/`batch`/`update` берут `dbAccess` только ради
-указателя). Флаг ставится после записи метаданных, иначе запись упёрлась бы в собственный
-`os.ErrClosed`; идемпотентность держит отдельный мьютекс.
+A new file `release_lx.go`. An idempotent `Release()`: stops the timer of the
+deferred FakeIP metadata and writes it synchronously, if there is any; under
+`dbAccess` sets the flag `released` and takes the pointer to the database;
+removes the registration (§2.3); closes bbolt **outside** `dbAccess`
+(`db.Close()` waits for a transaction in flight, `view`/`batch`/`update` take
+`dbAccess` only for the pointer). The flag is set after the metadata write,
+otherwise the write would run into its own `os.ErrClosed`; idempotency is
+held by a separate mutex.
 
-После флага `view`/`batch`/`update` возвращают `os.ErrClosed` (отфильтровывается `Scope.Close`,
-без шума в логе), `resetDB` ничего не делает — иначе восстановленная паника переоткрыла бы и
-снова залочила файл. Сам bbolt после `Close` безопасен (транзакции — `ErrDatabaseNotOpen`,
-второй `Close` — no-op); флаг защищает именно от `resetDB`.
+After the flag, `view`/`batch`/`update` return `os.ErrClosed` (filtered out by
+`Scope.Close`, no noise in the log), `resetDB` does nothing — otherwise a
+recovered panic would reopen and lock the file again. bbolt itself is safe
+after `Close` (transactions — `ErrDatabaseNotOpen`, a second `Close` — a
+no-op); the flag protects specifically against `resetDB`.
 
-### 2.2 Метаданные FakeIP переживают перехват
+### 2.2 FakeIP metadata survives the takeover
 
-`FakeIPMetadata()` на старте не читает ключ, а читает и **удаляет** его; обратно его пишет
-`Store.Close` fakeip-хранилища во время `scope.Close` старого Box — до него зависший Box не
-доходит, а у перехваченного экземпляра запись уже вернёт `ErrClosed`. Без ответной меры сессия
-без единой выдачи теряла бы указатель, и следующий старт делал бы `FakeIPReset` всем выдачам.
+`FakeIPMetadata()` at start does not read the key but reads and **deletes**
+it; it is written back by `Store.Close` of the fakeip store during the
+`scope.Close` of the old Box — the hung Box does not reach it, and for the
+taken-over instance the write would already return `ErrClosed`. Without a
+countermeasure a session without a single allocation would lose the pointer,
+and the next start would do `FakeIPReset` for all allocations.
 
-Поэтому `FakeIPMetadata()` кладёт прочитанное в отложенные `saveMetadata` (только если там
-пусто, чтобы не затереть более свежее), а `FakeIPReset()` их обнуляет. `Release()` всегда
-дописывает указатель обратно. Ответная запись `Store.Close` на штатном пути остаётся, значения
-совпадают: после каждой выдачи хранилище шлёт полное текущее состояние.
+So `FakeIPMetadata()` puts what it read into the deferred `saveMetadata` (only
+if it is empty there, so as not to overwrite something fresher), and
+`FakeIPReset()` zeroes them. `Release()` always writes the pointer back. The
+reply write of `Store.Close` on the normal path stays, the values coincide:
+after every allocation the store sends the full current state.
 
-### 2.3 Реестр по пути и перехват на старте
+### 2.3 A registry by path and a takeover at start
 
-Процессный реестр открытых экземпляров по `c.path` (уже абсолютный после `filemanager.BasePath`).
-`start()` перед циклом `bbolt.Open` зовёт `Release()` у всех чужих экземпляров с тем же путём
-(Warn `cache-file: taking over <path> from a previous instance still holding it`), регистрирует
-себя после успешного открытия. Cleanup в `Start` теперь `c.Release` вместо голого `db.Close()`:
-штатное закрытие тоже снимает регистрацию и сбрасывает метаданные, реестр не копит мёртвые
-экземпляры. Цикл ожидания остаётся как защита от чужого процесса.
+A process registry of open instances by `c.path` (already absolute after
+`filemanager.BasePath`). `start()` before the `bbolt.Open` loop calls
+`Release()` on all foreign instances with the same path (Warn `cache-file:
+taking over <path> from a previous instance still holding it`), and registers
+itself after a successful open. The cleanup in `Start` is now `c.Release`
+instead of a bare `db.Close()`: a normal close also removes the registration
+and flushes the metadata, the registry does not accumulate dead instances.
+The wait loop stays as protection against a foreign process.
 
-Если два Box живут одновременно (VPN и проба LxBox по ошибке), старший просто теряет кеш:
-записи — `ErrClosed`, чтения — пустые значения, как `Load*` и так ведут себя при ошибке; файл
-он испортить не может. Это совпадает с правилом приложения «VPN важнее пробной сессии».
+If two Boxes live at the same time (the VPN and an LxBox probe by mistake),
+the older one simply loses the cache: writes — `ErrClosed`, reads — empty
+values, as `Load*` behave on an error anyway; it cannot corrupt the file.
+This matches the app's rule "the VPN matters more than a probe session".
 
-### 2.4 Что отвергнуто
+### 2.4 What was rejected
 
-`Release()` первым шагом `Box.Close` (пункт 2 issue): реестр закрывает внутрипроцессный случай
-целиком, межпроцессный не лечит ни один из шагов, а ранний `Release` ломал бы ответную запись
-метаданных fakeip-хранилища при каждом штатном стопе на всех платформах.
+`Release()` as the first step of `Box.Close` (item 2 of the issue): the
+registry closes the in-process case entirely, the cross-process one is not
+cured by any of the steps, and an early `Release` would break the reply write
+of the fakeip store's metadata at every normal stop on all platforms.
 
-## 3. Условие снятия
+## 3. Removal condition
 
-Апстрим перестанет держать `cache.db` до конца `Scope.Close` (освободит файл раньше компонентов
-или даст cachefile собственный перехват) **или** даст `bbolt.Open` путь без ожидания при
-блокировке из того же процесса. При мерже: конфликт в `Start`/`start` cachefile = сверить §2.
+Upstream stops holding `cache.db` until the end of `Scope.Close` (releases
+the file before the components or gives cachefile its own takeover) **or**
+gives `bbolt.Open` a path without waiting on a lock from the same process. On
+merge: a conflict in `Start`/`start` of cachefile = check against §2.
 
-## 4. Проверка
+## 4. Verification
 
 - `experimental/cachefile/release_lx_test.go`:
-  - `TestTakeoverFromUnreleasedInstance` — A открыт и не закрыт; B на том же пути стартует без
-    ожидания (< 900 мс против 10 с), `StoreSelected` у A — `os.ErrClosed`, B читает данные A,
-    `checkDatabase` чистый. Без `takeOverPath` — красный через 9,8 с.
-  - `TestReleaseFlushesPendingFakeIPMetadata` — отложенные метаданные в файле после `Release()`.
-  - `TestFakeIPMetadataSurvivesSessionWithoutAllocations` — сессия без выдач → следующий
-    экземпляр читает тот же указатель; после `FakeIPReset` — nil. Без засева — красный.
-  - `TestReleaseIdempotentAndResetDBNoop` — двойной `Release()`, `ErrClosed` на трёх путях,
-    `resetDB` после release не переоткрывает файл (свежий `bbolt.Open` на путь проходит).
-  - `TestNormalCloseUnregisters` — `scope.Close()` снимает регистрацию.
-- `go test -race ./experimental/cachefile/` — зелёный; пакет добавлен в lx-ci (шаг
-  «wireguard endpoint, route, close watchdog, startclose stands»), раньше его тесты нигде не бежали.
-- Устройство (LxBox): проба → стоп с закрытием дольше 3 с → сразу старт VPN → без
-  `initialize cache-file: timeout`, выбор в группах сохранён. За владельцем; после lx.28
-  страховка §703 в приложении должна перестать срабатывать.
+  - `TestTakeoverFromUnreleasedInstance` — A is open and not closed; B on the
+    same path starts without waiting (< 900 ms against 10 s), `StoreSelected`
+    of A is `os.ErrClosed`, B reads A's data, `checkDatabase` is clean.
+    Without `takeOverPath` — red after 9.8 s.
+  - `TestReleaseFlushesPendingFakeIPMetadata` — the deferred metadata is in
+    the file after `Release()`.
+  - `TestFakeIPMetadataSurvivesSessionWithoutAllocations` — a session without
+    allocations → the next instance reads the same pointer; after
+    `FakeIPReset` — nil. Without the seeding — red.
+  - `TestReleaseIdempotentAndResetDBNoop` — a double `Release()`, `ErrClosed`
+    on three paths, `resetDB` after release does not reopen the file (a fresh
+    `bbolt.Open` on the path passes).
+  - `TestNormalCloseUnregisters` — `scope.Close()` removes the registration.
+- `go test -race ./experimental/cachefile/` — green; the package is added to
+  lx-ci (the step "wireguard endpoint, route, close watchdog, startclose
+  stands"), before that its tests ran nowhere.
+- Device (LxBox): a probe → a stop with a close longer than 3 s → an
+  immediate VPN start → no `initialize cache-file: timeout`, the selection in
+  groups is preserved. Left to the owner; after lx.28 the §703 safety net in
+  the app should stop firing.
 
-## 5. Файлы
+## 5. Files
 
-- `experimental/cachefile/release_lx.go` — реестр, `takeOverPath`, `Release`, засев метаданных (новый)
-- `experimental/cachefile/cache.go` — поле `releaseState`, `scope.Add(c.Release)`, `takeOverPath`/`registerCacheFile` в `start`, флаг в `view`/`batch`/`update`/`resetDB` (`// lx: SPEC 147`)
-- `experimental/cachefile/fakeip.go` — засев в `FakeIPMetadata`, сброс в `FakeIPReset` (`// lx: SPEC 147`)
-- `experimental/cachefile/release_lx_test.go` — пять тестов (новый)
-- `.github/workflows/lx-ci.yml` — пакет в списке race-прогона
+- `experimental/cachefile/release_lx.go` — the registry, `takeOverPath`, `Release`, the metadata seeding (new)
+- `experimental/cachefile/cache.go` — the `releaseState` field, `scope.Add(c.Release)`, `takeOverPath`/`registerCacheFile` in `start`, the flag in `view`/`batch`/`update`/`resetDB` (`// lx: SPEC 147`)
+- `experimental/cachefile/fakeip.go` — the seeding in `FakeIPMetadata`, the reset in `FakeIPReset` (`// lx: SPEC 147`)
+- `experimental/cachefile/release_lx_test.go` — five tests (new)
+- `.github/workflows/lx-ci.yml` — the package in the list of the race run

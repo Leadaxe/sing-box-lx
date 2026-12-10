@@ -1,42 +1,44 @@
-# TASKS 167 — счётчики срабатываний правил
+# TASKS 167 — rule hit counters
 
-**Фича:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md) · [SPEC](SPEC.md) · [PLAN](PLAN.md)
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
-## Этап 1 — код
+**Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md) · [SPEC](SPEC.md) · [PLAN](PLAN.md)
+
+## Stage 1 — code
 
 - [x] `route/rule_hits_lx.go`, `route/rule_hits_stub_lx.go`
 - [x] `dns/rule_hits_lx.go`, `dns/rule_hits_stub_lx.go`
-- [x] вставки `// lx: SPEC 167` в `route/router.go`, `route/route.go`, `dns/router.go`
-- [x] поля `index`/`matchCount` в `.proto`, регенерация `make -f Makefile.lx lx-proto`, шум gofumpt откачен
-- [x] `GetRules` в daemon, поля `Rule` в libbox
+- [x] `// lx: SPEC 167` insertions in `route/router.go`, `route/route.go`, `dns/router.go`
+- [x] the `index`/`matchCount` fields in `.proto`, regeneration with `make -f Makefile.lx lx-proto`, gofumpt noise reverted
+- [x] `GetRules` in daemon, the `Rule` fields in libbox
 
-## Этап 2 — тесты
+## Stage 2 — tests
 
-- [x] daemon на живом боксе: П1, П3, П4 (legacy), П5, П7 + индексы в `GetRules`
-- [x] dns: П4 на проходе по правилам и armed-правилах гонки, П5
-- [x] route: 0 аллокаций, бенчмарк; stub-сборка не считает
-- [x] мутации: выключенный инкремент и снятая проверка трассы роняют тесты
-- [x] `./route/` в шаге lx-ci с `with_lx_command`
+- [x] daemon on a live box: П1, П3, П4 (legacy), П5, П7 + indexes in `GetRules`
+- [x] dns: П4 on the rules pass and the armed rules of the race, П5
+- [x] route: 0 allocations, benchmark; the stub build does not count
+- [x] mutations: a disabled increment and a removed trace check make the tests fail
+- [x] `./route/` in the lx-ci step with `with_lx_command`
 
-## Этап 3 — DoD
+## Stage 3 — DoD
 
-- [x] сборка без тегов и с `with_lx_command`
-- [x] `go test -race` затронутых пакетов под тегами lx-ci
-- [x] правки апстримных файлов отдельным коммитом за маркерами
-- [x] CI `lx-ci` зелёный на push (`239b2aeb9`)
+- [x] build without tags and with `with_lx_command`
+- [x] `go test -race` of the affected packages under the lx-ci tags
+- [x] upstream file edits in a separate commit behind markers
+- [x] CI `lx-ci` green on push (`239b2aeb9`)
 
-## Этап 5 — финал, трафик, очередь (решение владельца 2026-11-29)
+## Stage 5 — final, traffic, queue (owner's decision 2026-11-29)
 
-- [x] финал в конце каждого списка: счёт в route (основной матчинг, П3) и DNS (legacy, проход), запись `final` в `GetRules`
-- [x] трафик по правилу: суммы в трекере соединений, `upload`/`download` в `.proto` и libbox
-- [x] очередь `auto_redirect` (П3а): флаг `PreMatchQueueLx`, обёртка роутера в `protocol/tun`
-- [x] тесты: П7 (финал route и DNS, legacy и проход), П3а (таблица и живой бокс), П8 (живые и закрытые соединения), обёртка очереди; мутации роняют каждый
-- [x] `./protocol/tun/` в шаге lx-ci с `with_lx_command`
-- [x] стенд очереди `auto_redirect` на NanoPi: вердикты считаются один раз; найдены границы drop и DNS-перехвата inbound (SPEC §6)
-- [x] бенчмарк на NanoPi (Cortex-A55): срабатывание 142 нс, закрытие соединения 165 нс, 0 аллокаций
+- [x] the final at the end of each list: counting in route (main matching, П3) and DNS (legacy, rules pass), the `final` record in `GetRules`
+- [x] per-rule traffic: sums in the connection tracker, `upload`/`download` in `.proto` and libbox
+- [x] the `auto_redirect` queue (П3а): the `PreMatchQueueLx` flag, the router wrapper in `protocol/tun`
+- [x] tests: П7 (final of route and DNS, legacy and rules pass), П3а (table and live box), П8 (live and closed connections), the queue wrapper; mutations break each of them
+- [x] `./protocol/tun/` in the lx-ci step with `with_lx_command`
+- [x] stand of the `auto_redirect` queue on NanoPi: verdicts are counted once; the limits of drop and of the inbound's DNS interception were found (SPEC §6)
+- [x] benchmark on NanoPi (Cortex-A55): hit 142 ns, connection close 165 ns, 0 allocations
 
-## Этап 4 — документация
+## Stage 4 — documentation
 
 - [x] FEATURE 006, `SPECS/FEATURES/README.md`, Roadmap `SPECS/README.md`
 - [x] `docs-lx/lx-observability{,.ru}.md`, `docs-lx/lx-config{,.ru}.md`
-- [ ] экран Rules в LxBox — отдельная задача приложения; релиз ядра — `v1.14.4-lx.39`, пин — в приложении
+- [ ] the Rules screen in LxBox is a separate app task; the core release is `v1.14.4-lx.39`, the pin is in the app

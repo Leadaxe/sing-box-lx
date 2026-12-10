@@ -1,66 +1,68 @@
-# PLAN 170 — потолок RTO в определении типа NAT
+# PLAN 170 — an RTO cap in NAT type detection
+
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
 [SPEC](SPEC.md)
 
-## Как устроен апстримный код
+## How the upstream code works
 
 `common/stun/stun.go`, `Run`:
 
-1. **Binding.** Один запрос серверу, `rto = defaultRTO` (500 мс). Из ответа —
-   внешний адрес, задержка и `OTHER-ADDRESS`. Без `OTHER-ADDRESS` тест на
-   этом заканчивается (`NATTypeSupported = false`).
-2. `rto = max(minRTO, 3*latency)` — одно значение на весь остаток теста.
-3. **Mapping** (`detectNATMapping`): запрос на альтернативный адрес и
-   основной порт; если внешний адрес другой — ещё запрос на альтернативный
-   адрес и порт.
-4. **Filtering** (`detectNATFiltering`): `CHANGE-REQUEST` адрес+порт; без
-   ответа — `CHANGE-REQUEST` порт; без ответа — `address and port dependent`.
+1. **Binding.** One request to the server, `rto = defaultRTO` (500 ms). From the response —
+   the external address, the latency and `OTHER-ADDRESS`. Without `OTHER-ADDRESS` the test
+   ends here (`NATTypeSupported = false`).
+2. `rto = max(minRTO, 3*latency)` — one value for the whole rest of the test.
+3. **Mapping** (`detectNATMapping`): a request to the alternate address and
+   the main port; if the external address is different — one more request to the alternate
+   address and port.
+4. **Filtering** (`detectNATFiltering`): `CHANGE-REQUEST` address+port; with no
+   response — `CHANGE-REQUEST` port; with no response — `address and port dependent`.
 
-`roundTrip` шлёт запрос и ждёт `rto`; по таймауту повторяет до
-`maxRetransmit = 2` раз, каждый раз удваивая ожидание: `rto + 2·rto + 4·rto`.
-Задержка считается от последней отправки.
+`roundTrip` sends a request and waits `rto`; on timeout it retries up to
+`maxRetransmit = 2` times, doubling the wait each time: `rto + 2·rto + 4·rto`.
+The latency is counted from the last send.
 
-## Правка
+## The change
 
-| Место | Что |
+| Place | What |
 |-------|-----|
-| `common/stun/rto_lx.go` (новый) | `maxRTOLx = 1 с`; `clampRTOLx(latency) = min(maxRTOLx, max(minRTO, 3*latency))` |
-| `stun.go`, `Run`, шаг 2 | `rto = clampRTOLx(latency)` вместо `max(minRTO, 3*latency)` |
-| `stun.go`, `Run`, перед mapping | `warmLatency := latency`; указатель передаётся в `detectNATMapping` |
-| `stun.go`, `Run`, после mapping | `rto = clampRTOLx(warmLatency)` — по нему ждёт фильтрация |
-| `stun.go`, `detectNATMapping` | новый параметр `warmLatency *time.Duration`; после каждого успешного запроса `*warmLatency = min(*warmLatency, latencyN)` |
+| `common/stun/rto_lx.go` (new) | `maxRTOLx = 1 s`; `clampRTOLx(latency) = min(maxRTOLx, max(minRTO, 3*latency))` |
+| `stun.go`, `Run`, step 2 | `rto = clampRTOLx(latency)` instead of `max(minRTO, 3*latency)` |
+| `stun.go`, `Run`, before mapping | `warmLatency := latency`; the pointer is passed to `detectNATMapping` |
+| `stun.go`, `Run`, after mapping | `rto = clampRTOLx(warmLatency)` — filtering waits by it |
+| `stun.go`, `detectNATMapping` | a new parameter `warmLatency *time.Duration`; after each successful request `*warmLatency = min(*warmLatency, latencyN)` |
 
-Запросы mapping ждут по RTO первого запроса (с потолком): тёплой задержки
-до них ещё нет. Если запрос mapping не получил ответа, `warmLatency` остаётся
-задержкой первого запроса, и работает только потолок.
+The mapping requests wait by the RTO of the first request (with the cap): there is no warm latency
+before them yet. If a mapping request got no response, `warmLatency` stays
+the latency of the first request, and only the cap works.
 
-## Почему так
+## Why this way
 
-- **Потолок 1 с.** RFC 5389 §7.2.1 задаёт начальный RTO 500 мс. Ответ
-  медленнее RTO не теряется: `roundTrip` принимает его до конца шага, то
-  есть в пределах 7 с от первой отправки.
-- **Тёплая задержка.** Запросы mapping идут по соединению, которое первый
-  запрос уже поднял: в них нет рукопожатия прокси. Отдельный замерочный
-  запрос не нужен.
-- **Повторы не урезаны.** Отсутствие ответа в фильтрации — это вывод о типе
-  NAT. Один повтор вместо двух превращал бы потерю пакета в более строгий
-  тип.
-- **Задержка в результате не меняется.** Клиенты показывают её как есть;
-  менять смысл поля — отдельное решение.
+- **A cap of 1 s.** RFC 5389 §7.2.1 sets the initial RTO to 500 ms. A response
+  slower than the RTO is not lost: `roundTrip` accepts it until the end of the step, that
+  is within 7 s of the first send.
+- **Warm latency.** The mapping requests go over the connection that the first
+  request has already brought up: they have no proxy handshake. A separate measuring
+  request is not needed.
+- **Retries are not cut.** The absence of a response in filtering is a conclusion about the NAT
+  type. One retry instead of two would turn a packet loss into a stricter
+  type.
+- **The latency in the result does not change.** Clients show it as is;
+  changing the meaning of the field is a separate decision.
 
-## Зона касания upstream
+## Upstream touch zone
 
-`common/stun/stun.go`: 13 изменённых строк, все с `// lx: SPEC 170`
-(4 в `Run`, сигнатура и 4 строки в `detectNATMapping`). Зависимостей,
-build-тегов, proto и ключей конфига нет. Конфликт на мерже возможен, если
-апстрим изменит расчёт RTO или сигнатуру `detectNATMapping`; тогда см.
-«Условие снятия» в SPEC.
+`common/stun/stun.go`: 13 changed lines, all with `// lx: SPEC 170`
+(4 in `Run`, the signature and 4 lines in `detectNATMapping`). There are no dependencies,
+build tags, proto or config keys. A merge conflict is possible if
+upstream changes the RTO calculation or the signature of `detectNATMapping`; then see
+"Removal condition" in the SPEC.
 
-## Время теста при закрытом NAT
+## Test time with a closed NAT
 
-| Случай | RTO фильтрации | Фильтрация (14·RTO) | Весь тест |
+| Case | Filtering RTO | Filtering (14·RTO) | Whole test |
 |--------|----------------|---------------------|-----------|
-| апстрим, первая задержка 0,8 с | 2,4 с | 33,6 с | ≈ 35 с |
-| правка, тёплая задержка 0,2 с | 0,6 с | 8,4 с | ≈ 10 с |
-| правка, тёплой задержки нет (работает потолок) | 1 с | 14 с | ≈ 16 с |
-| правка, тёплая задержка ≤ 83 мс | 250 мс | 3,5 с | ≈ 4–5 с |
+| upstream, first latency 0.8 s | 2.4 s | 33.6 s | ≈ 35 s |
+| the change, warm latency 0.2 s | 0.6 s | 8.4 s | ≈ 10 s |
+| the change, no warm latency (the cap works) | 1 s | 14 s | ≈ 16 s |
+| the change, warm latency ≤ 83 ms | 250 ms | 3.5 s | ≈ 4–5 s |

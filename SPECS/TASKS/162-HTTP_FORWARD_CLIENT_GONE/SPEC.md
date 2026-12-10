@@ -1,94 +1,95 @@
 # SPEC: 162 — HTTP_FORWARD_CLIENT_GONE
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+
+| Field | Value |
 |------|----------|
-| Тип | B (bug) — HTTP-прокси не замечает ухода клиента, пока ждёт ответа сайта на обычный `http://`-запрос; соединение через узел висит без предела |
-| Статус | W (wait) — решение владельца 2026-11-25: на линии 1.14 не чиним, реализация — после перехода на 1.15 |
-| Ветка | `lx-1.15` (реализация); на линии 1.14 кода нет |
-| История | [HISTORY.md](HISTORY.md) — варианты для 1.14 и почему отложено |
-| Источник | [issue #84](https://github.com/Leadaxe/sing-box-lx/issues/84). Линия 1.15 разобрана по `upstream/testing` на `6c65b2e63` (2026-11-24); `testing` перезаливают, номера строк ниже — на этот коммит |
+| Type | B (bug) — the HTTP proxy does not notice the client leaving while it waits for the site's response to a plain `http://` request; the connection through the node hangs without a limit |
+| Status | W (wait) — owner's decision 2026-11-25: not fixed on the 1.14 line, the implementation is after the move to 1.15 |
+| Branch | `lx-1.15` (implementation); there is no code on the 1.14 line |
+| History | [HISTORY.md](HISTORY.md) — the options for 1.14 and why it was postponed |
+| Source | [issue #84](https://github.com/Leadaxe/sing-box-lx/issues/84). The 1.15 line was analyzed on `upstream/testing` at `6c65b2e63` (2026-11-24); `testing` is refilled, the line numbers below are for this commit |
 
-## Проблема
+## Problem
 
-Режим прокси: вход `http` или `mixed`, не TUN. Приложение просит прокси
-скачать страницу по адресу `http://` без шифрования. Прокси открывает
-соединение к сайту через узел, отправляет запрос и ждёт заголовки ответа.
-Сайт молчит, приложение устаёт ждать и закрывает соединение. Прокси этого не
-видит: пока он ждёт сайт, сокет приложения никто не читает, а ожидание ничем
-не ограничено. Соединение через узел висит, пока сайт не ответит или пока его
-не оборвёт сеть.
+Proxy mode: an `http` or `mixed` inbound, not a TUN. An application asks the proxy
+to download a page at an unencrypted `http://` address. The proxy opens
+a connection to the site through the node, sends the request and waits for the response headers.
+The site is silent, the application gets tired of waiting and closes the connection. The proxy does not
+see this: while it waits for the site, nobody reads the application's socket, and the wait is not bounded
+by anything. The connection through the node hangs until the site answers or the network
+cuts it.
 
-Вместе с зависшим узлом такие соединения копятся. В `round_robin` их снимает
-вердикт «узел мёртв» (SPEC 138), в остальных режимах они остаются.
+Together with a hung node such connections pile up. In `round_robin` they are removed by the
+"node is dead" verdict (SPEC 138), in the other modes they stay.
 
-`https://` идёт через CONNECT, SOCKS — своим путём: в обоих случаях соединение
-отдаётся роутеру целиком, и уход клиента виден сразу. TUN-вход не затронут.
+`https://` goes through CONNECT, SOCKS — its own way: in both cases the connection
+is handed to the router whole, and the client leaving is seen at once. The TUN inbound is not affected.
 
-## Где дефект
+## Where the defect is
 
-**Линия 1.14.** Сервер HTTP-прокси живёт в библиотеке `sing`
-(`protocol/http/handshake.go`, `handleHTTPConnection`): `http.Client.Do` ждёт
-ответ на контексте, который при закрытии клиента никто не отменяет. Чинить
-можно только обходным путём или форком `sing`; решено не чинить
+**The 1.14 line.** The HTTP proxy server lives in the `sing` library
+(`protocol/http/handshake.go`, `handleHTTPConnection`): `http.Client.Do` waits for
+the response on a context that nobody cancels when the client closes. It can be fixed
+only by a workaround or by a `sing` fork; it was decided not to fix
 ([HISTORY.md](HISTORY.md)).
 
-**Линия 1.15.** Апстрим переписал HTTP-прокси (`147556532` «Rewrite HTTP proxy
-protocol»): входы `http` и `mixed` вызывают сервер из `transport/http` самого
-sing-box. Дефект переехал вместе с кодом, но теперь правится в файлах
-sing-box помеченными вставками, без форка `sing`.
+**The 1.15 line.** Upstream rewrote the HTTP proxy (`147556532` "Rewrite HTTP proxy
+protocol"): the `http` and `mixed` inbounds call the server from sing-box's own `transport/http`. The defect moved together with the code, but is now fixed
+in sing-box files with marked insertions, without a `sing` fork.
 
-| Путь на 1.15 | Затронут | Почему |
+| Path on 1.15 | Affected | Why |
 |---|---|---|
-| HTTP/1.x, обычный запрос | **да** | `upstream.readResponse` ждёт без дедлайна (`forward.go:104`), `c.conn` в это время не читается. Пока передаётся тело, обрыв клиента ловит запись запроса (`forward.go:94-96`); без тела или после него — ничего |
-| HTTP/1.x, Upgrade до ответа 101 | **да** | то же ожидание; после 101 клиента читает `CopyConn` (`forward.go:226`) |
-| HTTP/2, HTTP/3 | нет | апстрим закрывает соединение к узлу при отмене запроса (`server_h2.go:192-194`; HTTP/3 идёт через тот же обработчик) |
-| CONNECT | нет | соединение отдаётся роутеру (`server_conn.go:109`) |
-| `mixed` | как HTTP/1.x | тот же `ServeConnection`, отдельной правки не нужно |
+| HTTP/1.x, a plain request | **yes** | `upstream.readResponse` waits without a deadline (`forward.go:104`), `c.conn` is not read meanwhile. While the body is being sent, a client drop is caught by the request write (`forward.go:94-96`); without a body or after it — nothing |
+| HTTP/1.x, Upgrade before the 101 response | **yes** | the same wait; after 101 the client is read by `CopyConn` (`forward.go:226`) |
+| HTTP/2, HTTP/3 | no | upstream closes the connection to the node when the request is cancelled (`server_h2.go:192-194`; HTTP/3 goes through the same handler) |
+| CONNECT | no | the connection is handed to the router (`server_conn.go:109`) |
+| `mixed` | as HTTP/1.x | the same `ServeConnection`, no separate fix is needed |
 
-Общий для всех путей остаток: закрытие соединения к узлу закрывает только
-сторону сервера прокси во внутренней трубе. Копия в роутере получает чистый
-конец потока и делает лишь `CloseWrite` (`route/conn.go:318-320`); сайт, который
-на это не реагирует, держит соединение дальше. Для настоящего разрыва нужно
-закрыть оба конца трубы.
+A remainder common to all paths: closing the connection to the node closes only
+the proxy server's side of the internal pipe. The copy in the router gets a clean
+end of stream and does only `CloseWrite` (`route/conn.go:318-320`); a site that
+does not react to this keeps the connection going. For a real break both ends of the
+pipe must be closed.
 
-## Контракт
+## Contract
 
-- Обычный HTTP/1.x-запрос (с телом и без, включая Upgrade до 101): если
-  клиент закрыл соединение или прислал сброс, пока прокси ждёт ответа узла,
-  соединение к узлу закрывается с обеих сторон трубы за доли секунды.
-- Ответ 502 в закрытый сокет не пишется. Уход клиента — штатное событие:
-  в логе debug, не ERROR.
-- Клиент, который после запроса прислал следующий (pipelining), считается
-  живым: его байты не теряются и обслуживаются по порядку.
-- Keep-alive не меняется: следующий запрос на том же соединении читается как
-  прежде.
-- Соединение, которое не умеет дедлайны чтения, обслуживается как у апстрима,
-  без слежения.
-- HTTP/2, HTTP/3, CONNECT, SOCKS и TUN ведут себя как у апстрима.
-- Новых ключей конфига, build-тегов и зависимостей нет.
+- A plain HTTP/1.x request (with and without a body, including Upgrade before 101): if the
+  client closed the connection or sent a reset while the proxy waits for the node's response,
+  the connection to the node is closed on both sides of the pipe within a fraction of a second.
+- A 502 response is not written into a closed socket. The client leaving is a normal event:
+  logged at debug, not ERROR.
+- A client that sent the next request after the first one (pipelining) is considered
+  alive: its bytes are not lost and are served in order.
+- Keep-alive does not change: the next request on the same connection is read as
+  before.
+- A connection that cannot do read deadlines is served as upstream does,
+  without watching.
+- HTTP/2, HTTP/3, CONNECT, SOCKS and TUN behave as upstream does.
+- No new config keys, build tags or dependencies.
 
-## Границы
+## Limits
 
-- **Линия 1.14 — не чиним** (решение владельца 2026-11-25).
-- **Закрыта только запись.** Клиент, закрывший запись после запроса и
-  ждущий ответа, получит обрыв. Сервер `net/http` в Go ведёт себя так же.
-- **Pipelining после первого байта.** Как только пришёл следующий запрос,
-  слежение для текущего снимается.
-- **Клиент пропал без FIN и RST** (обрыв сети) — не виден, как и у `net/http`.
-- **Мягкое закрытие в остальных вызовах `closeUpstream`** — вне задачи.
-- **CONNECT-UDP и туннели `transport/http`** не разбирались.
-- Таймаут простоя не вводится: он ломает long-poll.
+- **The 1.14 line — not fixed** (owner's decision 2026-11-25).
+- **Only the write is closed.** A client that closed its write side after the request and
+  waits for the response will get a break. The Go `net/http` server behaves the same.
+- **Pipelining after the first byte.** As soon as the next request has come,
+  watching for the current one is removed.
+- **A client that vanished without FIN and RST** (a network break) is not seen, as with `net/http`.
+- **A soft close in the other `closeUpstream` calls** — out of the task.
+- **CONNECT-UDP and the tunnels of `transport/http`** were not analyzed.
+- No idle timeout is introduced: it breaks long-poll.
 
-## Приёмка
+## Acceptance
 
-1. Тесты пакета `transport/http` на loopback TCP под `-race`: GET к молчащему
-   узлу, клиент закрылся → обе стороны трубы закрыты, 502 не записан;
-   keep-alive из двух запросов; pipelining без потери второго запроса; POST
-   1 МБ с закрытием клиента после тела; Upgrade с закрытием до 101; клиент по
-   TLS; соединение без дедлайнов. Пакет добавлен в lx-ci.
-2. Red/green: без вставок тест «GET к молчащему узлу» красный.
-3. Стенд на loopback: `mixed` + `direct`, сервер принимает соединение и
-   молчит, `curl -x … --max-time 2` → соединение к серверу закрыто.
-4. Сборка с `LX_TAGS` и без тегов на `lx-1.15`.
+1. Tests of the `transport/http` package on loopback TCP under `-race`: GET to a silent
+   node, the client closed → both sides of the pipe are closed, no 502 written;
+   keep-alive of two requests; pipelining without losing the second request; POST
+   of 1 MB with the client closing after the body; Upgrade with closing before 101; a client over
+   TLS; a connection without deadlines. The package is added to lx-ci.
+2. Red/green: without the insertions the test "GET to a silent node" is red.
+3. A loopback stand: `mixed` + `direct`, the server accepts a connection and
+   stays silent, `curl -x … --max-time 2` → the connection to the server is closed.
+4. A build with `LX_TAGS` and without tags on `lx-1.15`.

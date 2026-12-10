@@ -135,7 +135,7 @@ JSON-ключи sing-box — **snake_case**. Источник в URL — camelCa
 
 1. **`path` с query-хвостом.** Реальные ноды дают `path=/GaMeOpTiMiZeR?ed=2048` или `path=/?proxyip=…`.
    Часть после `?` — query запроса: ядро делит `path` по первому `?` и отправляет хвост как query,
-   как Xray ([SPEC 119](../119-XHTTP_PATH_QUERY/SPEC.md)). Парсер передаёт `path` **целиком**, не срезая
+   как Xray ([SPEC 119](../119-XHTTP_PATH_QUERY/SPEC.ru.md)). Парсер передаёт `path` **целиком**, не срезая
    хвост: релеи (Cloudflare Worker и т. п.) читают из него свои параметры, без них узел не работает.
 2. **`extra` — это JSON, не query.** Сначала `urldecode`, потом `JSON.parse`. Не пытаться парсить как `&k=v`.
 3. **Числа vs строки в `extra`.** `scMaxEachPostBytes`/`scMinPostsIntervalMs` приходят числами →

@@ -124,7 +124,7 @@ MTU и граф носителей `sniff_guard`. Во время работы �
 | [073 — CHAIN](../../TASKS/073-CHAIN/SPEC.ru.md) | Сводная задача (2026-12-08): область цепочек, текущее состояние и [ALGORITHM.md](../../TASKS/073-CHAIN/ALGORITHM.ru.md); строки 073, 075, 165 ниже — её записи в HISTORY.md |
 | [073](../../TASKS/073-CHAIN/HISTORY.md#task-073) | Первая модель: рантайм-звенья по позициям; заменена задачей 165, см. её HISTORY |
 | [075](../../TASKS/073-CHAIN/HISTORY.md#task-075) | Вкл/выкл любой позиции на лету, сохранение в cache-file, разрыв по модели selector'а |
-| [120 — MTU_ALIGN](../../TASKS/120-MTU_ALIGN/SPEC.md) | Сводная задача (2026-12-08): выравнивание MTU по пути; строки 120 и 144 ниже — её записи в HISTORY.md |
+| [120 — MTU_ALIGN](../../TASKS/120-MTU_ALIGN/SPEC.ru.md) | Сводная задача (2026-12-08): выравнивание MTU по пути; строки 120 и 144 ниже — её записи в HISTORY.md |
 | [120](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) | Выравнивание MTU под `detour` (теперь `lx.detour.mtu_align`) |
 | [144](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-144) | Ёмкость наверх несут только IP-туннели и группы; пол IPv6 1280; `s4` AWG |
 | [165](../../TASKS/073-CHAIN/HISTORY.md#task-165) | Цепочка как перезапись `detour`, `lx.detour` (mtu_align + фильтры strip), `GetEffectiveConfig` / `GetOutboundConfig` |

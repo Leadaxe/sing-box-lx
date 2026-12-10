@@ -655,4 +655,4 @@ Build-тег `with_lx_impair` есть в десктопных `LX_TAGS` и в A
 
 После убийства процесса или падения `sysctl net.ipv4.conf.all.rp_filter` показывает `0`. Следующий старт находит одни нули и ничего не запоминает, поэтому и его штатная остановка значения не вернёт. В логе этого старта остаётся строка `rp_filter is already 0 everywhere, nothing to restore on stop`: по ней видно, что значения были нулевыми ещё до запуска. Они возвращаются перезагрузкой или командой `sysctl -w net.ipv4.conf.<имя>.rp_filter=<значение>` для каждого ключа, со значением, которое было на машине до запуска.
 
-Исправление, прогоны приёмки и условие снятия — [возврат rp_filter после auto_redirect](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md).
+Исправление, прогоны приёмки и условие снятия — [возврат rp_filter после auto_redirect](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md).

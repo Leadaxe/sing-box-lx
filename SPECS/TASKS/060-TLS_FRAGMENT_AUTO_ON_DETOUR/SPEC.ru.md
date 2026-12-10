@@ -35,7 +35,7 @@
 снятый дефолт с готовым блоком на замену; `docs-lx/lx-config.md` / `.ru.md` §13 переписывается
 под `lx.sniff_guard`; бамп ядра в LxBox и в лаунчере идёт вместе с их генераторами конфига.
 
-Остаются: узловой `record_fragment` как `*bool` ([156](../156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md));
+Остаются: узловой `record_fragment` как `*bool` ([156](../156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.ru.md));
 запись о носителе дайла (тип и тег ближайшего не-группового outbound'а) и проверка «под conn
 сокет ядра» — на них держится определение пути; QUIC-швы masque, hysteria2/tuic, trusttunnel,
 XHTTP и AmneziaWG — меняется только источник решения; окно 30 с, которым шов hysteria2/tuic
