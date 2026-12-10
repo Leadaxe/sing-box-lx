@@ -1,0 +1,41 @@
+# HISTORY — SPEC 052 NETSTACK_CONNECT_DEADLINE
+
+Хронология. Актуальное состояние — в [SPEC.md](SPEC.md).
+
+---
+
+## Устройство на линии 1.14 и перенос на 1.15 (записано 2026-12-10)
+
+На линии 1.14 все стековые пути работали на gVisor. Шов стоял в
+`DialTCPWithBind` файла `transport/wireguard/device_stack_gonet.go` (его же
+стековый девайс делили per-conn-дайлы MASQUE). openvpn, openconnect и tailscale
+звали сабмодульный `gonet.DialTCPWithBind`, и им тот же одноразовый шов
+`context.WithTimeout(ctx, C.TCPTimeout)` был вставлен inline: в
+`transport/openvpn/device_stack.go`, `transport/openconnect/device_stack.go` и
+`protocol/tailscale/endpoint.go`. Безопасность inline-швов проверяли по пину
+gVisor: `gonet.TCPConn` ctx не удерживает (поля
+`{deadlineTimer, wq, ep, readMu, read}`).
+
+Граница без фикса — SYN-бэкофф gVisor: 6 ретрансмитов,
+1+2+4+8+16+32+64 = ~127 с до `ErrTimeout`, на стенде `2m7.065s`. Ручка
+`TCPSynRetriesOption` в нашем пине gVisor была мёртвой: значение хранилось, но
+не читалось. Юнит-тест, кроме бюджета, гонял blackhole-connect на
+channel-эндпоинте gVisor: SYN в никуда рубился ctx за ~0.3 с с
+`context.DeadlineExceeded`. Стендовые цифры в SPEC (`2m7.065s` → `15.050s`) —
+с этой линии.
+
+Апстрим 1.15 убрал gVisor (коммиты `2a32d0a5d`, `3c5862c6b`) и перевёл
+WireGuard, Tailscale, OpenVPN и OpenConnect на стек `tun.Go` из sing-tun. Файлы
+`device_stack_gonet.go` и стековые файлы openvpn/openconnect удалены; план
+переноса ([SPEC 155](../155-UPSTREAM_MIGRATION_1_15/SPEC.md) §3) требовал
+перенести смысл шва на новый стек. Что получилось:
+
+- WireGuard/AWG: шов переехал в `transport/wireguard/device_stack.go`
+  (`connectContextLx` перед `w.stack.DialTCP`).
+- Tailscale: inline-шов остался в `protocol/tailscale/endpoint.go`.
+- Аутбаунд `masque`: теперь работает на общем стековом девайсе
+  `transport/device`; шов поставлен в обёртку `tunnelDevice.DialContext`
+  (`protocol/masque/device_lx.go`, коммит `73feb6bdb`).
+- openvpn и openconnect: дайлят через `transport/device/stack.go` без шва;
+  на 2026-12-10 в дереве `lx-1.15` они не покрыты.
+- Blackhole-тест ушёл вместе с gVisor; в тесте остался только бюджет.

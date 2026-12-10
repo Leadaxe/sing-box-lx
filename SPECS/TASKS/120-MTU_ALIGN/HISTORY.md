@@ -65,7 +65,7 @@ lx: mtu_align: 🔗 Warp chain mtu 1280 → 1220 clamped (detour 🏠 Home serve
    Home server сам берёт MSS по его 1280 и режет поток на сегменты; на той стороне поток
    собирается обратно. Пакет любого размера доходит целиком.
 3. gvisor не поднимает IPv6 на канале с MTU меньше 1280 (`calculateNetworkMTU` →
-   `ErrInvalidEndpointState`, [ipv6.go](../../../submodules/gvisor/pkg/tcpip/network/ipv6/ipv6.go)).
+   `ErrInvalidEndpointState`, `submodules/gvisor/pkg/tcpip/network/ipv6/ipv6.go`).
    IPv6-соединения внутри «🔗 Warp chain» висят без ошибки, IPv4 работает.
 4. `prefer_ipv6` отдаёт домену AAAA первым, WG-endpoint диалит адреса по очереди
    (`N.DialSerial`), первая IPv6-попытка съедает весь таймаут URLTest. Приложения в TUN
