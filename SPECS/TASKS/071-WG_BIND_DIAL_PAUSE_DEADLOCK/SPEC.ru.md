@@ -4,7 +4,7 @@
 
 **Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md)
 
-Эта задача слита в [072-WG_DETOUR_LIFECYCLE_FREEZE](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) —
+Эта задача слита в [072-WG_DETOUR_LIFECYCLE_FREEZE](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.ru.md) —
 единого владельца семьи полевых отказов жизненного цикла WG-эндпоинта
 (решение владельца 2026-08-18, см. [HISTORY](../072-WG_DETOUR_LIFECYCLE_FREEZE/HISTORY.md)).
 

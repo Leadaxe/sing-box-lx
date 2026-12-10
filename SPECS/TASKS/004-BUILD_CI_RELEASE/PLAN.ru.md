@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[PLAN.md](PLAN.md)**.
 
-> **Устарело.** `with_tailscale` входит в desktop-`LX_TAGS` с 2026-09-04 (lx.31), поэтому «минус `tailscale`» ниже уже неверно. Актуальное состояние — [SPEC.ru.md](SPEC.ru.md) §2.1.
+> **Устарело.** `with_tailscale` входит в desktop-`LX_TAGS` с 2026-09-04 (lx.31), поэтому «минус `tailscale`» ниже уже неверно. Актуальное состояние — [SPEC.ru.md](SPEC.ru.md) §2.1. Синк с upstream — ручной `git merge upstream/stable`; авто-ребейз `lx-rebase.yml`, описанный ниже, путём синка не является ([SPEC.ru.md](SPEC.ru.md) §2.3).
 
 ## 1. Файлы
 

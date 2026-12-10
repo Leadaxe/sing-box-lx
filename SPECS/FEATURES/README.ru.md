@@ -294,10 +294,10 @@ Build-tag: `with_lx_impair`.
 - [054 штраф и вторая попытка в `fastest`](../TASKS/019-URLTEST/HISTORY.md#task-054) — изменение поведения апстрима без опции: `fastest` реагирует на ошибки открытия боевых соединений TCP и UDP.
 - [060 `lx.sniff_guard`](../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) — TLS-outbound'ы через `detour` молча не поднимались на части релеев, которые читают SNI и уводят соединение по этому имени; причина — настройка релея, защита — наша.
 - [064 interrupt у selector не работал для входящего трафика](../TASKS/064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.ru.md) — `interrupt_exist_connections` у `selector` не действовал на пользовательский трафик, апстримный дефект с 2023 года.
-- [069 провал IPv6-бинда убивает IPv4](../TASKS/069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.md) — на Windows провал IPv6-бинда валил IPv4-сокет, а с ним все WG- и AWG-endpoint'ы.
+- [069 провал IPv6-бинда убивает IPv4](../TASKS/069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.ru.md) — на Windows провал IPv6-бинда валил IPv4-сокет, а с ним все WG- и AWG-endpoint'ы.
 - [070 гонка Start и Close в WG](../TASKS/070-WG_START_CLOSE_RACE_CRASH/SPEC.ru.md) — поглощена задачей 072; механизм жив.
 - [071 взаимная блокировка dial бинда и паузы в WG](../TASKS/071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.ru.md) — поглощена задачей 072; механизмы живы.
-- [072 замерзание жизненного цикла WG с detour](../TASKS/072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) — семья полевых отказов WG-endpoint'а с `detour`, закрыта четырьмя механизмами.
+- [072 замерзание жизненного цикла WG с detour](../TASKS/072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.ru.md) — семья полевых отказов WG-endpoint'а с `detour`, закрыта четырьмя механизмами.
 - [083 key share REALITY](../TASKS/083-REALITY_KEY_SHARE/SPEC.ru.md) — REALITY-узлы на Xray v26.9.8 и новее молча уходили на камуфляжный сайт, потому что апстрим вырезал гибридный key share из ClientHello.
 - [084 ABBA-дедлок interrupt.Group](../TASKS/084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.ru.md) — переключение вложенного selector'а глушило трафик до рестарта; дедлок внесла наша 064.
 - [085 SOCKS5 UDP ASSOCIATE с неуказанным адресом](../TASKS/085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.ru.md) — UDP через socks5-outbound уходил в localhost, когда сервер отвечал `0.0.0.0`; теперь берётся адрес сервера из конфига.
