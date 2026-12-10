@@ -76,24 +76,19 @@ Reserved-байты трогаются только в WARP-режиме (reserv
 ## 3. Требования
 
 ### 3.1 Гейт по наличию reserved
-На линии 1.15 гейт апстримный: обнуление на приёме проверяет reserved эндпоинта-источника (`reservedForEndpoint`, в `ClientBind` ещё глобальный `reserved`), `hasReserved()` нет; §3.1–3.3 описывают линию 1.14, §3.4 действует на обеих.
-
-- Обнулять байты 1–3 на приёме **только** когда сконфигурирован ненулевой
-  reserved (`hasReserved()`): глобальный (`ClientBind.reserved`) или любой
-  per-endpoint (`reservedForEndpoint`).
+- Обнулять байты 1–3 на приёме **только** у датаграммы, чей эндпоинт-источник имеет ненулевой
+  reserved. Bind держит карту `reservedForEndpoint`; `transport/wireguard/endpoint.go`
+  заполняет её только для peer с ненулевым reserved. `ClientBind` вдобавок берёт свой
+  `reserved`, если источника в карте нет (у detour-bind один сервер).
+- Гейт апстримный (и в форке, и в ядре); наша дельта здесь — только §3.4. На линии 1.14 гейт
+  был нашим, глобальный `hasReserved()`, — см. [HISTORY.md](HISTORY.md).
 - На отправке штамп ставится только при заданном reserved и только на сообщения WireGuard — §3.4.
 
 ### 3.2 Все receive-clear
-Шесть мест в форке + одно в ядре, все под `hasReserved()`:
-- `submodules/wireguard-go/conn/bind_std.go` `receiveIP` (linux/android batch);
-- `submodules/wireguard-go/conn/bind_std.go` egress-приём (ветка
-  `egressProvider != nil` в receive-fn из `Open`) — путь egress-anchoring из
-  upstream endpoint-listen рефактора; upstream штампует reserved там безусловно,
-  гейт `hasReserved()` наложен при re-graft на базу `6f5e8b1947ae`. Для
-  WARP-over-egress гейт всё равно срабатывает (bind заводится на `isUDPListener`
-  пути, где `SetReservedForEndpoint` вызывается для каждого peer);
-- `conn/msgx_darwin.go` `receiveSingle` + `makeReceiveMsgX` (darwin msgx —
-  активный путь на darwin, `supportsMsgX=true`);
+Три места в форке + одно в ядре, все с гейтом по эндпоинту-источнику:
+- `submodules/wireguard-go/conn/bind_std.go` — одна обёртка в `Open` над всеми receive-функциями:
+  посокетными (`receiveIP` на linux/android, `makeReceiveMsgX` на darwin) и
+  egress-приёмом (`egressProvider != nil`);
 - `conn/bind_windows.go` `receiveIPv4` + `receiveIPv6`;
 - `transport/wireguard/client_bind.go` `receive` (detour-путь, ядро).
 
@@ -107,9 +102,10 @@ Reserved-байты трогаются только в WARP-режиме (reserv
 - Известное ограничение: reserved вместе с паддингом `S1..S4` или заголовками `H1..H4`. Bind штампует байты 1–3 датаграммы и не знает, где в ней сообщение: при паддинге штамп попадает в паддинг, при `H1..H4` он затёр бы три байта magic-заголовка. Чтобы ставить reserved в заголовок сообщения после паддинга, штамп надо перенести из bind в устройство, которое знает раскладку, и решить, что он значит рядом с magic-заголовком; это перестройка механизма, а не точечная правка. WARP, единственный потребитель reserved, ни паддинг, ни `H1..H4` не использует.
 
 ### 3.3 Изоляция
-- Форк: правки в `conn/` под маркером `// lx:`, новый метод `hasReserved()` на
-  `StdNetBind` и `WinRingBind`. Правка сабмодуля — осознанный шаг (CONSTITUTION §4).
-- Ядро: `ClientBind` — lx-файл целиком, добавлен `hasReserved()`.
+- Гейт на приёме — апстримный код, нашего там нет.
+- §3.4 — наше: в форке `conn.VerbatimSender` и его реализации под маркером `// lx:`
+  (правка сабмодуля — осознанный шаг, CONSTITUTION §4); в ядре блок `// lx: SPEC 026`
+  в `transport/wireguard/client_bind.go`.
 
 ## 4. Критерии приёмки
 
@@ -126,23 +122,18 @@ Reserved-байты трогаются только в WARP-режиме (reserv
 
 ## 5. Вне скоупа
 
-- Гонка `c.conn` в `ClientBind.connect()` (fast-path чтение без `connAccess`) —
-  пре-существующий upstream-баг кэширования соединения, всплыл под `-race` на
-  e2e-тесте этого фикса. К reserved отношения не имеет, но **исправлен заодно**
-  (тот же файл, тот же релиз `lx.9`): поле `conn` стало `atomic.Pointer[wireConn]`,
-  логика double-checked-locking не тронута. `go test -race` чист.
-- Per-source-endpoint гейт на receive: сейчас `hasReserved()` глобальный (любой
-  reserved в бинде). Смешанный WARP+AWG в одном бинде нереалистичен (AWG —
-  device-global поле, reserved — per-peer; режимы взаимоисключающие), поэтому
-  глобального гейта достаточно. Если per-peer микс когда-нибудь станет реальным —
-  ключевать receive-гейт по адресу источника, как уже делает send.
+- Гонка `c.conn` в `ClientBind.connect()` (fast-path чтение без `connAccess`) всплыла под `-race`
+  на e2e-тесте этого фикса. На линии 1.15 апстримный `ClientBind` уже держит `conn` в
+  `atomic.Pointer[wireConn]`; нашего там не осталось.
+- Смешанный WARP+AWG в одном бинде: гейт на приёме ключуется по эндпоинту-источнику, поэтому
+  AWG-peer без reserved рядом с WARP-peer сохраняет свой magic.
 
 ## 6. Ссылки
 
 - `submodules/wireguard-go/device/receive.go` `DeterminePacketTypeAndPadding`
   (magic = `Uint32(packet[padding:])`), `magic-header.go` `Validate`
-- `submodules/wireguard-go/conn/{bind_std,msgx_darwin,bind_windows}.go`
-  (receive-clear + `hasReserved`)
+- `submodules/wireguard-go/conn/{bind_std,bind_windows}.go`
+  (receive-clear по `reservedForEndpoint`, `VerbatimSender`)
 - `transport/wireguard/client_bind.go` (detour-bind, receive+send гейты)
 - [issue #8](https://github.com/Leadaxe/sing-box-lx/issues/8) — где найден (корень
   того тикета иной: path-MTU)

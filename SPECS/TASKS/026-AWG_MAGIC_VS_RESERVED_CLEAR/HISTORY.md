@@ -41,3 +41,22 @@
 
 **Чего прогоны не покрывают.** Перехвата пакетов на платах не было (нет `tcpdump`): то, что lx.47 портит декой, а lx.48 нет, известно из тестов на сокете, а не из этой проверки. Одна сеть, один вечер.
 
+## Линия 1.15: гейт на приёме апстримный (2026-12-11)
+
+На 1.15 апстрим сам обнуляет байты 1–3 только у датаграмм от эндпоинта с ненулевым reserved
+(`reservedForEndpoint`, у `ClientBind` ещё свой `reserved`), и поле `conn` у `ClientBind` у него
+уже `atomic.Pointer[wireConn]`. Нашего в задаче на 1.15 осталось только §3.4. SPEC.md §3.1–3.3 и §5
+переписаны под 1.15; форма линии 1.14, которую они описывали до этого, — ниже.
+
+- Гейт — глобальный `hasReserved()` у `StdNetBind`, `WinRingBind` и `ClientBind`: обнулять, если задан
+  любой ненулевой reserved (глобальный `ClientBind.reserved` или любой в `reservedForEndpoint`).
+- Мест обнуления семь, все под `hasReserved()`: в форке `bind_std.go` `receiveIP` и egress-приём
+  (ветка `egressProvider != nil`; апстрим штамповал там безусловно, гейт наложен при re-graft на
+  базу `6f5e8b1947ae`), `msgx_darwin.go` `receiveSingle` и `makeReceiveMsgX`, `bind_windows.go`
+  `receiveIPv4` и `receiveIPv6`; в ядре `client_bind.go` `receive`.
+- Изоляция: в форке правки `conn/` под `// lx:` и метод `hasReserved()`; `ClientBind` в ядре —
+  lx-файл целиком.
+- Стражи гейта — `conn/reserved_gate_lx_test.go` и `transport/wireguard/client_bind_reserved_lx_test.go`.
+- Гонку `c.conn` в `ClientBind.connect()` исправили заодно в `lx.9`: `conn` стал
+  `atomic.Pointer[wireConn]`.
+- Гейт по эндпоинту-источнику не делали: смешанный WARP+AWG в одном бинде сочли нереалистичным.

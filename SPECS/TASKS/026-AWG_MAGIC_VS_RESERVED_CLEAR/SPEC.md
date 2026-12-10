@@ -76,24 +76,19 @@ WARP behavior does not change; plain WG is not affected.
 ## 3. Requirements
 
 ### 3.1 A gate on the presence of reserved
-On the 1.15 line the gate is upstream's own: the receive-clear checks the reserved of the source endpoint (`reservedForEndpoint`, in `ClientBind` also the global `reserved`), there is no `hasReserved()`; §3.1–3.3 describe the 1.14 line, §3.4 holds on both.
-
-- Zero bytes 1–3 on receive **only** when a non-zero reserved is configured
-  (`hasReserved()`): the global one (`ClientBind.reserved`) or any
-  per-endpoint one (`reservedForEndpoint`).
+- Zero bytes 1–3 on receive **only** for a datagram whose source endpoint has a non-zero
+  reserved. The bind keeps a map `reservedForEndpoint`; `transport/wireguard/endpoint.go`
+  fills it only for peers with a non-zero reserved. `ClientBind` also falls back to its own
+  `reserved` (the detour bind has one server).
+- The gate is upstream's (in the fork and in the core); our delta here is §3.4 only. On the
+  1.14 line the gate was ours, a global `hasReserved()` — see [HISTORY.md](HISTORY.md).
 - On send the stamp is set only when reserved is set and only on WireGuard messages — §3.4.
 
 ### 3.2 All receive-clears
-Six places in the fork + one in the core, all under `hasReserved()`:
-- `submodules/wireguard-go/conn/bind_std.go` `receiveIP` (linux/android batch);
-- `submodules/wireguard-go/conn/bind_std.go` egress receive (the branch
-  `egressProvider != nil` in the receive-fn from `Open`) — the egress-anchoring path from the
-  upstream endpoint-listen refactor; upstream stamps reserved there unconditionally,
-  the `hasReserved()` gate was added at the re-graft onto the base `6f5e8b1947ae`. For
-  WARP-over-egress the gate still fires (the bind is created on the `isUDPListener`
-  path, where `SetReservedForEndpoint` is called for each peer);
-- `conn/msgx_darwin.go` `receiveSingle` + `makeReceiveMsgX` (darwin msgx —
-  the active path on darwin, `supportsMsgX=true`);
+Three places in the fork + one in the core, all gated by the source endpoint:
+- `submodules/wireguard-go/conn/bind_std.go` — one wrapper in `Open` over every receive
+  function: the per-socket ones (`receiveIP` on linux/android, `makeReceiveMsgX` on darwin) and
+  the egress receive (`egressProvider != nil`);
 - `conn/bind_windows.go` `receiveIPv4` + `receiveIPv6`;
 - `transport/wireguard/client_bind.go` `receive` (the detour path, the core).
 
@@ -107,9 +102,10 @@ Six places in the fork + one in the core, all under `hasReserved()`:
 - Known limitation: reserved together with `S1..S4` padding or `H1..H4` headers. The bind stamps bytes 1–3 of the datagram and does not know where the message is in it: with padding the stamp lands in the padding, with `H1..H4` it would overwrite three bytes of the magic header. To put reserved into the message header after the padding, the stamp has to move from the bind into the device, which knows the layout, and it has to be decided what the stamp means next to a magic header; that is a rework of the mechanism, not a point fix. WARP, the only consumer of reserved, uses neither padding nor `H1..H4`.
 
 ### 3.3 Isolation
-- The fork: the changes in `conn/` under the `// lx:` marker, a new method `hasReserved()` on
-  `StdNetBind` and `WinRingBind`. Changing the submodule is a deliberate step (CONSTITUTION §4).
-- The core: `ClientBind` — an lx file entirely, `hasReserved()` added.
+- The receive gate is upstream code, nothing of ours.
+- §3.4 is ours: in the fork `conn.VerbatimSender` and its implementations under the `// lx:` marker
+  (changing the submodule is a deliberate step, CONSTITUTION §4); in the core a `// lx: SPEC 026`
+  block in `transport/wireguard/client_bind.go`.
 
 ## 4. Acceptance criteria
 
@@ -126,23 +122,18 @@ Six places in the fork + one in the core, all under `hasReserved()`:
 
 ## 5. Out of scope
 
-- The `c.conn` race in `ClientBind.connect()` (a fast-path read without `connAccess`) —
-  a pre-existing upstream connection-caching bug, it surfaced under `-race` in the
-  e2e test of this fix. It has nothing to do with reserved, but it was **fixed along the way**
-  (the same file, the same release `lx.9`): the `conn` field became `atomic.Pointer[wireConn]`,
-  the double-checked-locking logic is untouched. `go test -race` is clean.
-- A per-source-endpoint gate on receive: for now `hasReserved()` is global (any
-  reserved in the bind). A mixed WARP+AWG in one bind is unrealistic (AWG is a
-  device-global field, reserved is per-peer; the modes are mutually exclusive), so
-  the global gate is enough. If a per-peer mix ever becomes real —
-  key the receive gate by the source address, as send already does.
+- The `c.conn` race in `ClientBind.connect()` (a fast-path read without `connAccess`) surfaced under
+  `-race` in the e2e test of this fix. On the 1.15 line upstream's `ClientBind` already keeps `conn` in an
+  `atomic.Pointer[wireConn]`; nothing of ours is left there.
+- A mixed WARP+AWG in one bind: the receive gate is keyed by the source endpoint, so an AWG peer without
+  reserved next to a WARP peer keeps its magic.
 
 ## 6. References
 
 - `submodules/wireguard-go/device/receive.go` `DeterminePacketTypeAndPadding`
   (magic = `Uint32(packet[padding:])`), `magic-header.go` `Validate`
-- `submodules/wireguard-go/conn/{bind_std,msgx_darwin,bind_windows}.go`
-  (receive-clear + `hasReserved`)
+- `submodules/wireguard-go/conn/{bind_std,bind_windows}.go`
+  (receive-clear by `reservedForEndpoint`, `VerbatimSender`)
 - `transport/wireguard/client_bind.go` (the detour bind, receive+send gates)
 - [issue #8](https://github.com/Leadaxe/sing-box-lx/issues/8) — where it was found (the root
   of that ticket is different: path MTU)
