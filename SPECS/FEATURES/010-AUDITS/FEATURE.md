@@ -12,7 +12,7 @@ reviewer: upstream does not look at it, and users see only the symptoms.
 An audit is a way to find defects in it before a device finds them.
 
 Difference from [RESEARCH](../011-RESEARCH/FEATURE.md): research answers
-a **question** ("can we do X"); an audit is a continuous review of **what is already
+a **question** ("can we do X"); an audit is an exhaustive review of **what is already
 written** along several axes, with a register of findings and mandatory remediation.
 
 ## Method
@@ -50,7 +50,7 @@ The two most expensive findings:
   on Android (see [ENERGY](../008-ENERGY/FEATURE.md)).
 
 Both are at the junction of features, that is, exactly where an ordinary review of a single task
-does not see them. This is the main argument for a continuous audit.
+does not see them. This is the main argument for an exhaustive audit.
 
 Remediation went in a separate branch `lx-spec022-audit-fixes`.
 

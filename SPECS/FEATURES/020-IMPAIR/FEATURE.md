@@ -9,12 +9,12 @@
 | State | I — implemented in task [164](../../TASKS/164-IMPAIR_OUTBOUND/SPEC.md): unit tests of the model and integration tests on loopback pass, no field runs in this build |
 
 User documentation: [docs-lx/lx-impair.md](../../../docs-lx/lx-impair.md)
-([EN](../../../docs-lx/lx-impair.md)).
+(RU: [lx-impair.ru.md](../../../docs-lx/lx-impair.ru.md)).
 
 ## Purpose
 
 Load balancing, failover, `urltest`, chains and transports have to be tested under a bad line: narrow,
-uneven, with losses and drops. A real network to the servers is usually faster and smoother than the line
+uneven, with losses and outages. A real network to the servers is usually faster and smoother than the line
 these mechanisms are meant to work on. Testing through netem needs root and a kernel module: on a phone
 it cannot be done, on a consumer router not always.
 
@@ -39,10 +39,10 @@ How to spoil the line is set by a single `link_params` object. It is the same in
 | `loss`, `loss_burst` | loss share and average length of a loss run | 0, 1 |
 | `stream_stall` | how long a stream stops on a loss | max(200 ms, 2·delay + 4·jitter) |
 | `vary` | speed jumps from [min, max] with period `every`; `false` — turn off | none |
-| `outage` | a drop | none |
+| `outage` | an outage | none |
 | `up`, `down` | the same line keys for one direction | — |
 | `stall` | random stops of the whole line; `false` — turn off | none |
-| `reset` | break the connections when a drop begins (only in an entry, `set`, a sublink) | none |
+| `reset` | break the connections when an outage begins (only in an entry, `set`, a sublink) | none |
 
 | Outbound key | What it sets | Default |
 |---|---|---|
@@ -67,13 +67,13 @@ How to spoil the line is set by a single `link_params` object. It is the same in
 
 - Connections to the destination through its own `detour` or directly, with degraded delivery in both directions.
 - A warning in the log at start: that the line is degraded on purpose and with which parameters.
-- Line events in the log at the moment they happen: schedule entries (a drop, `reset`, a change of
+- Line events in the log at the moment they happen: schedule entries (an outage, `reset`, a change of
   parameters) — INFO, the start and end of a `stall` — DEBUG; `vary` jumps are not written.
 - Per-direction counters in the log on close: portions, bytes, drops by queue, by loss, by
   outage, stream stalls.
 - Config validation errors naming the key and the allowed range.
 - Live control through `StartedService`: `SetImpair` (change the line or sublinks now),
-  `ScheduleImpair` (a new schedule counted from the config, with `now` or `first_use` and a repeat),
+  `ScheduleImpair` (a new schedule starting from the config state, with `now` or `first_use` and a repeat),
   `GetImpairStatus` (template, state and counters of the line and of each sublink, schedule position);
   CLI `sing-box api impair set|schedule|status`, available through the `api` service, `lxd` and libbox.
 
@@ -84,7 +84,7 @@ How to spoil the line is set by a single `link_params` object. It is the same in
 2. When a connection is opened, a sublink is chosen: the first one whose `match` fits and whose `every`/`share`
    selected it. The domain is taken from the destination or from the route metadata.
 3. The dial waits while sending is cut on the line of the outbound or of the sublink, but not longer than
-   `connect_timeout`, and fails on timeout; a drop with `reset` rejects immediately; a drop on
+   `connect_timeout`, and fails on timeout; an outage with `reset` rejects immediately; an outage on
    receive only does not hinder opening.
 4. Each portion of data (a datagram or a stream chunk up to 4 KB) passes the bottleneck of the outbound's line
    for its direction, then, if there is one, the sublink's bottleneck: transmission time at the current
@@ -100,8 +100,8 @@ How to spoil the line is set by a single `link_params` object. It is the same in
   the rest of the core behaves exactly as upstream, byte for byte.
 - There is one bottleneck per line and per direction: connections through one `impair` share it, as
   they share a real line; sublink connections also share the sublink's bottleneck.
-- A sublink is a second stage after the outbound's line, not a replacement: a drop of the outbound's line
-  stops its connections too, a sublink `reset` rejects only its own connections.
+- A sublink is a second stage after the outbound's line, not a replacement: an outage of the outbound's line
+  stops the sublink's connections too, a sublink `reset` rejects only its own connections.
 - Changing the profile resets everything the previous one set, including stalls and outages.
 - `[]` and `{}` are forbidden: turning off is written as the value `false`, because the config decoder drops
   empty values.
