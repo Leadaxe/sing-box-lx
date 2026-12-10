@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.ru.md)
+**Фича:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.ru.md) · [SECURITY](../../FEATURES/022-SECURITY/FEATURE.ru.md)
 
 | Поле | Значение |
 |------|----------|
