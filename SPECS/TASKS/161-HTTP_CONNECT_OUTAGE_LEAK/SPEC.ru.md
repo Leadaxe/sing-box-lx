@@ -73,7 +73,12 @@ HTTP-прокси принимает TCP и CONNECT, но не отвечает.
 `TestLXConnectHandshakeBounded` — прокси читает запрос и не отвечает; дозвон возвращает
 ошибку в пределах порога. `TestLXConnectHandshakeBoundLeavesTunnel` — прокси отвечает 200 и шлёт эхо;
 туннель передаёт данные и через три порога. `client_h3_lx_test.go` (тег `with_quic`) — те же два случая по HTTP/3 против `http3.Server` из `quic-go`
-на loopback. lx-ci гоняет `./transport/http/` под `-race`.
+на loopback. `handshake_outage_lx_test.go` — случаи, которые покрывала линия 1.14: ответ, оборванный в заголовке,
+кончается на пределе с `context.DeadlineExceeded`; 503 возвращается сразу со своим статусом; отмена
+и более ранний дедлайн вызывающего побеждают; байты, пришедшие вместе с 200, переживают предел; ответы
+ровно на истечении дают рабочий туннель или дедлайн, но не закрытый туннель; при неудаче сокет к прокси
+закрыт. По HTTP/2 (`net/http` с TLS на loopback): молчащий прокси кончается на пределе, поток отменён,
+туннель переживает предел. lx-ci гоняет `./transport/http/` под `-race` с `with_quic`.
 
 ## Рукопожатия других прокси-узлов
 
@@ -121,7 +126,7 @@ SPEC 054 это «путь мёртв». Порог — переменная п�
 возврат; более ранний дедлайн вызывающего побеждает; успешный обмен сохраняет туннель и байты,
 пришедшие вместе с ответом, после истечения порога; дайлер без контекста `lxhandshake` прозрачен.
 Тесты: `common/lxhandshake/handshake_test.go`, `protocol/socks/handshake_timeout_lx_test.go`,
-`transport/http/handshake_lx_test.go` (для `http` — только предел и туннель после него, §Приёмка); страж апстримного предела httpupgrade —
+`transport/http/handshake_lx_test.go`, `handshake_outage_lx_test.go`, `client_h3_lx_test.go` (§Приёмка); страж апстримного предела httpupgrade —
 `transport/v2rayhttpupgrade/handshake_timeout_lx_test.go`;
 lx-ci гоняет эти пакеты под `-race`. Маркер в апстримных файлах — `// lx: SPEC 161`.
 

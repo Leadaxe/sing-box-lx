@@ -73,7 +73,13 @@ client in `protocol/http`), see [HISTORY.md](HISTORY.md).
 `TestLXConnectHandshakeBounded` — a proxy that reads the request and never answers; the dial returns an
 error within the bound. `TestLXConnectHandshakeBoundLeavesTunnel` — a proxy that answers 200 and echoes;
 the tunnel still carries data three thresholds later. `client_h3_lx_test.go` (tag `with_quic`) — the same two cases over HTTP/3 against a `quic-go`
-`http3.Server` on loopback. lx-ci runs `./transport/http/` under `-race`.
+`http3.Server` on loopback. `handshake_outage_lx_test.go` — the cases the 1.14 line covered: a response cut
+in the header ends at the bound with `context.DeadlineExceeded`; a 503 comes back at once with its status;
+the caller's cancellation and an earlier caller deadline win; bytes that came with the 200 survive the bound;
+answers right at the expiry give a working tunnel or the deadline, never a closed tunnel; on a failure
+the socket to the proxy is closed. Over HTTP/2 (`net/http` with TLS on loopback): a silent proxy ends at
+the bound and the stream is cancelled, a tunnel outlives the bound. lx-ci runs `./transport/http/` under `-race`
+with `with_quic`.
 
 ## Handshakes of other proxy nodes
 
@@ -121,7 +127,7 @@ server — a timeout with `os.ErrDeadlineExceeded` and a closed socket; the call
 return; an earlier caller deadline wins; a successful exchange keeps the tunnel and the bytes
 that came with the response after the threshold expires; a dialer without the `lxhandshake` context is transparent.
 Tests: `common/lxhandshake/handshake_test.go`, `protocol/socks/handshake_timeout_lx_test.go`,
-`transport/http/handshake_lx_test.go` (for `http` only the bound and the tunnel after it, §Acceptance); the guard test of the upstream httpupgrade limit —
+`transport/http/handshake_lx_test.go`, `handshake_outage_lx_test.go`, `client_h3_lx_test.go` (§Acceptance); the guard test of the upstream httpupgrade limit —
 `transport/v2rayhttpupgrade/handshake_timeout_lx_test.go`;
 lx-ci runs these packages under `-race`. The marker in upstream files is `// lx: SPEC 161`.
 
