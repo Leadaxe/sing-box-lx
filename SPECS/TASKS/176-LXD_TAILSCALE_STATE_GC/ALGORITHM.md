@@ -2,13 +2,13 @@
 
 > 🌐 Русская версия: **[ALGORITHM.ru.md](ALGORITHM.ru.md)**.
 
-The rules by which the lxd daemon deletes directories under `<state_dir>/tailscale` on its own. Approved by the owner on 2026-12-07 in the discussion ([HISTORY](HISTORY.md)); counting time by the daemon's own running time is a clarification of how the same decision is carried out ("count by the daemon's records, not by the machine clock").
+The rules by which the lxd daemon deletes directories under `<tailscale_dir>` on its own (`tailscale.dir` of `daemon.json`, `<state_dir>/tailscale` by default; [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3). Approved by the owner on 2026-12-07 in the discussion ([HISTORY](HISTORY.md)); counting time by the daemon's own running time is a clarification of how the same decision is carried out ("count by the daemon's records, not by the machine clock").
 
 ## 1. Model
 
 The daemon sees:
 
-- the directories that lie directly under the root `<state_dir>/tailscale` right now;
+- the directories that lie directly under the root `<tailscale_dir>` right now;
 - the active and the last-good config, and from them, after path substitution (SPEC §3), the state directory of every tailscale node and its tag;
 - the client's `touch(tags)` calls and deletion by name or by tag;
 - its own counter `T` — the seconds the daemon has been running over its whole lifetime — and its own records on disk.
@@ -39,13 +39,13 @@ The file `tailscale_gc.json` in `state_dir`, written atomically:
 
 ## 4. Rules
 
-The retention period `R` is `tailscale_state_retention_days` in seconds, 7 days by default.
+The retention period `R` is `tailscale.state_retention_days` in seconds, 7 days by default.
 
 | No. | Condition | Action |
 |---|---|---|
 | G1 | A config is applied (including a rollback and a daemon start with last-good) | For every tailscale node of the active and last-good config: write its tag into `tags` of its directory, clear `idle_since`. For every directory with a record that is now not busy and has no `idle_since`: `idle_since = T` |
 | G2 | A pass finds a non-busy directory under the root without a record | Create a record with `idle_since = T`. Do not delete in this pass |
-| G3 | A pass finds a non-busy directory with `T − idle_since ≥ R` | Delete the directory (SPEC §7), delete the record, an `INFO` line with the name and tags |
+| G3 | A pass finds a non-busy directory with `T − idle_since ≥ R`, and `tailscale.state_gc` is not `false` | Delete the directory (SPEC §7), delete the record, an `INFO` line with the name and tags. With `state_gc: false` — nothing; the record stays |
 | G4 | `touch(tag)`, the directory is found and is not busy | `idle_since = T` |
 | G5 | `touch(tag)`, the directory is busy or not found | Nothing; if not found — the tag goes into `missing` |
 | G6 | Deletion by name or tag, the directory is not busy | Delete the directory and the record |
@@ -61,9 +61,9 @@ A pass: at daemon start after the core is restored and then once an hour. A pass
 
 The owner's decision of 2026-12-07: received files that nobody has deleted from the inbox are removed by the daemon itself after a period from its own config.
 
-The daemon sees the regular files in the inbox folder of every node of the active and last-good config (after path substitution). It does not see whether the client has downloaded a file and whether it is still needed.
+The daemon sees the regular files in the inbox folder of every node of the active and last-good config (after path substitution) whose state directory is in the zone and whose inbox lies strictly inside that directory. Other inboxes are not looked at (SPEC §3.2, §6a). It does not see whether the client has downloaded a file and whether it is still needed.
 
-The retention period `RT` is `taildrop_retention_days` in seconds, 7 days by default. The record: in `tailscale_gc.json`, in the node's directory entry — `files`: file name → the value of `T` at which a pass first saw the file.
+The retention period `RT` is `tailscale.taildrop_retention_days` in seconds, 7 days by default. The record: in `tailscale_gc.json`, in the node's directory entry — `files`: file name → the value of `T` at which a pass first saw the file.
 
 | No. | Condition | Action |
 |---|---|---|

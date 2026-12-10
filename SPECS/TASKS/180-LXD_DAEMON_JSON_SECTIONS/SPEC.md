@@ -1,0 +1,218 @@
+# SPEC: 180 — LXD_DAEMON_JSON_SECTIONS
+
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
+
+**Feature:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+
+| Field | Value |
+|------|----------|
+| Type | F (feature) — `daemon.json` grouped by sections, the core's own working directory, the daemon's directories set in `daemon.json`, the core's log file bounded, the old `daemon.json` converted by the daemon itself |
+| Status | A (approved) — owner's decisions 2026-12-10 ([HISTORY](HISTORY.md)); not implemented |
+| Branch | `lx` |
+| Build tag | `with_lxd`; package `lxd/`, `cmd/sing-box/cmd_lxd_lx.go` |
+| Source | Router lex, 2026-12-10: the core under procd took a relative `tailscale` from `/` and the Tailscale sign-in broke; the fix "the daemon works from `state_dir`" mixed the core's files with the daemon's own |
+| Related | [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) (Tailscale zone, cleanup: the zone becomes `tailscale.dir`, explicit paths are kept), [063](../063-LXD_RESOURCE_STORE/SPEC.md) (resources directory), [135](../135-LXD_HOOKS/SPEC.md) (hooks) |
+
+## 1. Problem
+
+- `daemon.json` is a flat list of keys of different owners: the control channel, the daemon's log, Tailscale cleanup, the client directory. A new key has no obvious place, and a reader cannot tell what a key belongs to.
+- The core resolves a relative path of its config (`cache_file` with its default `cache.db`, `log.output`, a local rule set, a Tailscale `state_directory`) against the process's working directory. Under procd, systemd and launchd that directory is `/`; the core writes into the root of the disk.
+- Making the daemon work from `state_dir` fixes the root but puts the core's files next to `daemon.json`, the keys and the trusted clients.
+- The directories of resources and of Tailscale state are fixed under `state_dir`. On a router with a small flash the operator cannot move them to another disk.
+- When the core's config writes its log into a file, the file grows without a limit.
+
+## 2. The new `daemon.json`
+
+```json
+{
+  "api": {
+    "listen": {"address": ["192.168.1.1", "127.0.0.1"], "port": 19091},
+    "tls": true,
+    "secret": "…"
+  },
+  "daemon": {
+    "log": {"file": "/tmp/lxd.log", "max_size_mb": 1, "max_backups": 1, "max_age_hours": 24}
+  },
+  "core": {
+    "dir": "core",
+    "log": {"max_size_mb": 1, "max_backups": 1, "max_age_hours": 24}
+  },
+  "resources": {"dir": "resources"},
+  "tailscale": {
+    "dir": "tailscale",
+    "state_gc": true,
+    "state_retention_days": 7,
+    "taildrop_retention_days": 7
+  },
+  "clients": {"dhcp_lease_files": ["/tmp/dhcp.leases"]},
+  "commands": {"update": "/usr/bin/sing-box lxd update"},
+  "hooks": {"enabled": false, "timeout_seconds": 15, "unsafe_skip_owner_check": false}
+}
+```
+
+A section is named after the owner of its settings. Every key is optional; a missing key or section takes its default.
+
+| Key | Meaning | Default | Old key |
+|---|---|---|---|
+| `api.listen` | control channel address: `"host:port"` or `{"address": [...], "port": N}` | `127.0.0.1:9091` without the file; `--service=install` picks a free port | `listen` |
+| `api.tls` | mTLS control channel with enrollment | `false` | `tls` |
+| `api.secret` | Bearer secret of the operator routes | none; `--service=install` generates it | `secret` |
+| `daemon.log.file` | the daemon's own log | as today: `<parent of state_dir>/lxd.log`, Windows `<ProgramData>\sing-box-lxd\logs\lxd.log` | `log_file` |
+| `daemon.log.max_size_mb` | rotation by size, MB | `1` | `log_max_size_mb` |
+| `daemon.log.max_backups` | rotated copies kept | `1` | `log_max_backups` |
+| `daemon.log.max_age_hours` | rotation by age, hours | `24` | `log_max_age_hours` |
+| `core.dir` | the core's working directory (§3) | `core` | — |
+| `core.log.max_size_mb` | the bound of the core's log file (§5), MB | `1` | — |
+| `core.log.max_backups` | rotated copies of the core's log file | `1` | — |
+| `core.log.max_age_hours` | rotation by age of the core's log file, hours | `24` | — |
+| `resources.dir` | the resources directory ([063](../063-LXD_RESOURCE_STORE/SPEC.md)) | `resources` | — |
+| `tailscale.dir` | the Tailscale zone ([176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) §2) | `tailscale` | — |
+| `tailscale.state_gc` | automatic cleanup of unused state directories (§6) | `true` | — |
+| `tailscale.state_retention_days` | retention of an unused state directory, days of daemon running time | `7` | `tailscale_state_retention_days` |
+| `tailscale.taildrop_retention_days` | retention of a received Taildrop file | `7` | `taildrop_retention_days` |
+| `clients.dhcp_lease_files` | where the client directory looks for DHCP leases | the platform list | `dhcp_lease_files` |
+| `commands` | named root commands ([128](../128-LXD_COMMANDS/SPEC.md)) | none | `commands` (same place) |
+| `hooks` | lifecycle scripts ([135](../135-LXD_HOOKS/SPEC.md)) | off | `hooks` (same place) |
+
+- The value rules of the old keys stay: `0` or no key for a limit or a retention means the default, a negative retention refuses the start, `listen` keeps both forms, `commands` and `hooks` are checked as before.
+- A relative `daemon.log.file` is taken from `state_dir`, like the directories (§3.1). The old `log_file` was taken from the directory the daemon was started in; the migration makes it absolute (§7.2).
+- `commands` and `hooks` keep their keys and their place: a file that has only them is already in the new form.
+
+## 3. Directories
+
+### 3.1 Paths
+
+| Directory | Key | Default | Holds |
+|---|---|---|---|
+| `<state_dir>` | `--state-dir` | as today | `daemon.json`, last-good, keys, trusted clients, records of cleanup, `hooks/` |
+| `<core_dir>` | `core.dir` | `<state_dir>/core` | whatever the core's config writes by a relative path: `cache.db`, a log file, a local rule set |
+| `<resources_dir>` | `resources.dir` | `<state_dir>/resources` | resources uploaded by the client |
+| `<tailscale_dir>` | `tailscale.dir` | `<state_dir>/tailscale` | the Tailscale zone: one directory per node |
+
+- An absolute path is taken as is. A relative path is taken from `<state_dir>`, never from the directory the daemon was started in. Environment variables are not expanded.
+- `GET /admin/info` serves `core_dir`, `resources_dir`, `tailscale_dir` next to `state_dir`, absolute, after the start checks.
+- A change takes effect after the daemon restarts.
+
+### 3.2 Start checks
+
+At start, after `daemon.json` is read and before the control listener comes up:
+
+1. The three paths are made absolute (§3.1) and cleaned.
+2. The checks below run on the cleaned paths; on macOS and Windows case is ignored, as in [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) §3.2. Symlinks are not resolved.
+3. A missing directory is created with `0700` and its parents. A path that exists and is not a directory, or that cannot be created, refuses the start.
+4. The process enters `<core_dir>` (§4). Failure refuses the start.
+
+| Check | Refusal (the start fails, the text goes to the daemon's log and stderr) |
+|---|---|
+| a directory equals `<state_dir>` or contains it | `lxd: daemon.json: core.dir <path> must not be the state directory or contain it` |
+| two of the three are equal or one lies inside another | `lxd: daemon.json: core.dir <path> and tailscale.dir <path> must not be the same directory or lie inside each other` |
+| a directory lies inside `<state_dir>/hooks` | `lxd: daemon.json: resources.dir <path> must not lie inside <state_dir>/hooks` |
+| a directory cannot be created | `lxd: create core.dir <path>: <cause>` |
+| a path exists and is not a directory | `lxd: core.dir <path> is not a directory` |
+| the process cannot enter `<core_dir>` | `lxd: enter core.dir <path>: <cause>` |
+
+The key name in the text is the one that failed. Lying inside `<state_dir>` is allowed: all three defaults do. The reasons: Tailscale cleanup deletes subdirectories of `<tailscale_dir>`, the resource store owns its whole directory, and the hooks directory is root-gated.
+
+### 3.3 Changing a directory on a working machine
+
+Nothing is moved by the daemon.
+
+- `tailscale.dir`: the state of the nodes stays in the old directory; the nodes sign in again. If the default directory `<state_dir>/tailscale` holds node directories and another one is configured, the start writes one line: `WARN lxd: <state_dir>/tailscale holds Tailscale state of <n> nodes, tailscale.dir is <path>; the state is not moved`. Cleanup does not look at the old directory.
+- `resources.dir`: the old directory stays; the resources list is empty, and the client uploads its rule sets again. Configs that name the old path keep it.
+- `core.dir`: the old `cache.db` stays; once, the selection in groups and the rule-set cache are reset.
+
+## 4. The working directory of the process
+
+The process works from `<core_dir>` on every system and in every mode: console, procd, systemd, launchd, the Windows service.
+
+- The daemon itself opens nothing by a relative path: its own paths come from the absolute `<state_dir>` and from `daemon.json`; `--state-dir`, `-c` and the log are made absolute against the start directory before the process leaves it.
+- Named commands and hooks run from `/` (they set it themselves); they exist only on unix. On Windows they are not run at all, nothing to set.
+- The Tailscale path rules ([176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) §3.2) take a relative path of the config from `<core_dir>`, the way the core takes it.
+- The daemon neither checks nor changes the other paths of the core's config (`cache_file.path`, `log.output`, rule sets, certificates): an absolute path goes where the user pointed, a relative one lands in `<core_dir>`. The daemon adds no `log.output`: without it the core's lines go to the daemon's log.
+
+## 5. The core's log file
+
+If the active config sets `log.output` to a file (not empty, `stderr`, `stdout`), the daemon bounds that file by `core.log` with the copy-and-truncate rotation it already uses for its own log on Windows ([103](../103-LXD_WINDOWS_SERVICE/SPEC.md) §2.12):
+
+- the path is the core's: `log.output` of the active config, a relative one from `<core_dir>`; `daemon.json` sets only the limits;
+- the core opens the file with `O_APPEND` (`log/observable.go`), so after the truncate it writes at the new end; lines written between the copy and the truncate may be lost, as for the daemon's own log;
+- by size: when the file exceeds `max_size_mb`; by age: every `max_age_hours` from the daemon's start; copies `<file>.1` … `<file>.<max_backups>`;
+- the daemon holds no descriptor of the file between rotations and rotates only while the core is running with this config; the path follows the config on every apply;
+- the file is rotated only if it is a regular file (`Lstat`, not a symlink, not a device or a pipe); otherwise one line per apply: `WARN lxd: core log <path> is not a regular file; not rotated`;
+- if the path is the daemon's own log, the daemon's rotation owns it and the core limits are not applied: `WARN lxd: core log <path> is the daemon's log; rotated by daemon.log`.
+
+The default 1 MB / 1 copy / 24 h changes the behavior for a config whose log file used to grow without a limit; that is intended.
+
+## 6. Tailscale
+
+The rules of [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) with the zone `<tailscale_dir>`:
+
+| In the config | The core gets | Log |
+|---|---|---|
+| `state_directory` not set | `<tailscale_dir>/<name from the tag>` | — |
+| `state_directory` = `<tailscale_dir>/<one segment>` | as is | — |
+| `state_directory` = any other path: outside the zone, the zone itself, deeper than one segment | as is | `WARN` |
+| `taildrop_directory` not set | `<node directory>/taildrop` | — |
+| `taildrop_directory` strictly inside the node's state directory | as is | — |
+| `taildrop_directory` = any other path, the node's state directory itself included | as is | `WARN` |
+
+- The warning texts, one line per endpoint and key:
+  - `WARN lxd: tailscale "<tag>": state_directory <path> is outside <tailscale_dir>; kept as set`
+  - `WARN lxd: tailscale "<tag>": taildrop_directory <path> is outside <node directory>; kept as set`
+- They are written on the check before an apply, on an apply, on a rollback and on the daemon's start with last-good; the busyness checks, the hourly pass and the listing do not write them.
+- Two endpoints with the same resulting state directory — the config is rejected (`422`), as before.
+- `tailscale.state_gc: false` turns off only the automatic deletion of directories (176 ALGORITHM G3). The counter, the records, `touch`, deletion on the client's request and the Taildrop retention work as before.
+
+## 7. Migration of `daemon.json`
+
+### 7.1 When
+
+At every start of the daemon (`sing-box lxd` without `--service`), right after the file is read. The commands that only read the file (`client add/list/remove`, the status probe of `lxd update`) understand both forms and do not write it. `--service=install` writes only the new form; on an existing old file it converts it by the same rules.
+
+### 7.2 Rules
+
+| Case | Action |
+|---|---|
+| The file has none of the old keys of §2 | Nothing written |
+| The file has old keys | Each goes to its place in the sections; a relative `log_file` becomes absolute against the start directory; the previous file is kept as `daemon.json.bak` (`0600`, replaced if it exists); the new file is written atomically (`0600`); one line `INFO lxd: daemon.json converted to sections (listen → api.listen, log_file → daemon.log.file, …); the previous file is daemon.json.bak` |
+| A key is set both the old way and in its section | The section wins; per dropped key: `WARN lxd: daemon.json: <old key> dropped, <new key> is set` |
+| The new file or the `.bak` cannot be written | The daemon starts with the converted settings: `WARN lxd: daemon.json: converted in memory only: <cause>`; no refusal; the next start tries again |
+| Keys unknown to the daemon | Kept with their values at the top level of the rewritten file |
+
+- Old keys keep being read for the conversion; their removal is a later task, not before two releases.
+- Running an old daemon on a converted file is not supported (owner's decision): the old binary does not know the sections.
+
+### 7.3 The `.bak` file
+
+`daemon.json.bak` holds the secret and has the mode of `daemon.json`. It is a copy for the operator; the daemon never reads it.
+
+## 8. Edge cases
+
+- **Windows, the first start after the update**: the core used to work from `<state_dir>`; `cache.db` stays there, the core starts a new one in `<core_dir>`. The selection in groups and the rule-set cache are reset once.
+- **Unix, the first start**: `cache.db`, `Taildrop`, `tailscale` left in `/` by older versions are not moved or deleted.
+- **A relative `state_directory` like `tailscale/<name>`**: it is taken from `<core_dir>`, lands outside the zone, is kept with a `WARN`; the node's state is in a new place, the node signs in again.
+- **An explicit `state_directory` outside the zone** that versions lx.51–lx.52 replaced with `<tailscale_dir>/<name from the tag>`: the core gets the path from the config again; the node signs in again unless its old directory still has the state.
+- **`daemon.log.file` relative**: taken from `<state_dir>`.
+- **`core.dir` on tmpfs**: `cache.db` is lost on every reboot; that is the operator's choice.
+- **The core's log file on tmpfs** and `daemon.log.file` the same file: §5, the daemon's limits win.
+- **The core stopped by the operator**: the core's log file is not rotated; directories are still created and checked.
+- **An empty `"dir": ""`**: the default.
+
+## 9. Tests
+
+`lxd/` and `cmd/sing-box/` with `with_lxd`; Linux, macOS, Windows in lx-ci.
+
+- **Reading**: the new form, the old form, both at once (the section wins, a `WARN` per key), `listen` in both forms inside `api`, defaults for missing keys and sections, negative retentions refused.
+- **Migration**: the rewritten file has only sections; the `.bak` equals the previous file and has `0600`; unknown keys are kept; a relative `log_file` became absolute; a file in the new form is not touched (same bytes, same mtime); a read-only directory — the start goes on with a `WARN`.
+- **Directories**: defaults; absolute and relative paths; a missing directory is created; a file in the place of a directory, `core.dir` = `<state_dir>`, `tailscale.dir` containing `<state_dir>`, `resources.dir` inside `tailscale.dir`, equal paths, `resources.dir` inside `hooks` — each refused with its text; case on macOS and Windows.
+- **Working directory**: after the start it is `<core_dir>`; a relative `cache.db` lands there; `--state-dir`, `-c`, the log keep their paths from the start directory.
+- **`/admin/info`**: the three new fields, absolute.
+- **Tailscale**: the table of §6 row by row, the warning texts, no warning in the busyness check; `state_gc: false` deletes no directory and still deletes an expired Taildrop file.
+- **Core log**: a file over the size bound is copied and truncated, the core keeps writing at the new end; a symlink and a FIFO are not touched; the daemon's own log is not rotated twice; Windows — the truncate of a file the core holds.
+
+## 10. What it did not become
+
+- **The core inside `<state_dir>`**: the core's files mixed with the daemon's own (keys, trusted clients).
+- **Flat keys with prefixes (`core_dir`, `tailscale_dir`)**: the list grows and the owner of a key is still not visible.
+- **The daemon replacing explicit Tailscale paths outside the zone**: an explicit path is the user's decision; the daemon warns instead.
+- **Keeping old daemons working on a converted file**: the users of lxd move forward with the core.

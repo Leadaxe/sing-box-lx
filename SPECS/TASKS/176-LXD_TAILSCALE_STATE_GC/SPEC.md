@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — the daemon owns the Tailscale state directories: it provides the path and it cleans up |
-| Status | List and deletion by name — I (implemented), shipped in `v1.14.7-lx.50`. The 2026-12-07 revision (path substitution, automatic cleanup, `touch`, deletion by tag) is approved by the owner and implemented (I), release `v1.14.8-lx.51` |
+| Status | List and deletion by name — I (implemented), shipped in `v1.14.7-lx.50`. The 2026-12-07 revision (path substitution, automatic cleanup, `touch`, deletion by tag) is approved by the owner and implemented (I), release `v1.14.8-lx.51`. The 2026-12-10 revision (the zone is `tailscale.dir`, explicit paths are kept with a warning, `tailscale.state_gc`, relative paths from the core's directory; [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md)) is approved by the owner, not implemented |
 | Branch | `lx` |
 | Build tag | `with_lxd`; package `lxd/` |
 | Source | Launcher 2.4.8: in daemon mode the tailscale state directories are created by the daemon's user (root, SYSTEM), and the launcher cannot delete them; AI PM request 2026-12-07; owner's decisions 2026-12-07 ([HISTORY](HISTORY.md)) |
@@ -24,7 +24,7 @@ Under the daemon the core runs as root (SYSTEM), and the state directories of Ta
 
 ## 2. The daemon zone
 
-Under the daemon, Tailscale state lies only in `<state_dir>/tailscale/<name>`: one directory per node, exactly one segment under the root. `state_dir` is the daemon's directory from `GET /admin/info`. Outside this zone the daemon creates and deletes nothing.
+The daemon zone is `<tailscale_dir>`: the key `tailscale.dir` of `daemon.json`, `<state_dir>/tailscale` by default, served as `tailscale_dir` by `GET /admin/info` ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3). A node's state lies in `<tailscale_dir>/<name>`: one directory per node, exactly one segment under the root. Outside this zone the daemon creates and deletes nothing; a path the config sets outside the zone is the user's and is kept (§3.2).
 
 In classic mode (the core without the daemon) nothing changes: the path is set by the config, as in upstream.
 
@@ -41,18 +41,24 @@ The path is substituted into the copy that goes to the core, every time:
 - on rollback to last-good;
 - when the daemon starts after the machine reboots.
 
-Substitution is a pure function of the config text and `state_dir`: the same config gives the same result, nothing has to be stored. The same function is used by the busyness check (§5), by cleanup (§6) and by the facts for hooks: all of them look at what the core will receive, not at the text that was sent.
+Substitution is a pure function of the config text, `<tailscale_dir>` and `<core_dir>`: the same config gives the same result, nothing has to be stored. The same function is used by the busyness check (§5), by cleanup (§6) and by the facts for hooks: all of them look at what the core will receive, not at the text that was sent.
 
 ### 3.2 What
 
 For every endpoint with `type: tailscale`:
 
-| Key | Stays as is | Is replaced |
+| In the config | The core gets | Log |
 |---|---|---|
-| `state_directory` | a path that is exactly `<state_dir>/tailscale/<one segment>` (after expanding environment variables; a relative path is taken from the daemon's working directory, the way the core takes it) | empty; the `tailscale` root itself; deeper than one segment; outside the zone → `<state_dir>/tailscale/<name from the tag>` |
-| `taildrop_directory` | a path inside the node's final state directory, not that directory itself | empty, the directory itself, or outside it → `<state directory>/taildrop` |
+| `state_directory` not set | `<tailscale_dir>/<name from the tag>` | — |
+| `state_directory` = `<tailscale_dir>/<one segment>` | as is | — |
+| `state_directory` = any other path: outside the zone, the zone itself, deeper than one segment | as is | `WARN` |
+| `taildrop_directory` not set | `<node directory>/taildrop` | — |
+| `taildrop_directory` strictly inside the node's state directory | as is | — |
+| `taildrop_directory` = any other path, the node's state directory itself included | as is | `WARN` |
 
-- Absolute paths are substituted. The daemon works from `state_dir` on every system: the CLI enters it before the daemon starts, under the console, procd, systemd, launchd and the Windows service alike. A relative path of the config is therefore taken from `state_dir`; files an older daemon left in `/` are not moved.
+- A path is compared after expanding environment variables; a relative one is taken from `<core_dir>`, the process's working directory ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §4), the way the core takes it. Substituted paths are absolute.
+- The warnings, one line per endpoint and key: `WARN lxd: tailscale "<tag>": state_directory <path> is outside <tailscale_dir>; kept as set` and `WARN lxd: tailscale "<tag>": taildrop_directory <path> is outside <node directory>; kept as set`. They are written on the check before an apply, on an apply, on a rollback and on the daemon's start with last-good; the busyness check, cleanup and the listing do not write them.
+- A node whose state directory is outside the zone has no record and no name in the zone: cleanup, `touch` and deletion by tag do not see it.
 - Only these two keys are edited in the endpoint's source JSON. The rest of the config passes through without being parsed into option structures: fields unknown to the core and empty lists are not lost.
 - A config in which there is nothing to substitute goes to the core byte for byte.
 - Paths are compared without regard to case on macOS and Windows.
@@ -63,7 +69,8 @@ Consequence for clients: under the daemon the launcher writes neither `state_dir
 
 A new sign-in to the tailnet is needed once:
 
-- for a node whose path was outside the zone (a local daemon on macOS, an explicit user path);
+- for a node with an explicit path outside the zone that the daemon replaced before: the core gets the configured path again;
+- for a node with a relative path: it is taken from `<core_dir>` now;
 - for a node without a path whose state lay directly in the `tailscale` root;
 - for a node whose tag changed, if its path is substituted by the daemon.
 
@@ -144,7 +151,8 @@ A directory is busy if it is the state directory of a tailscale endpoint from th
 
 The daemon itself deletes a directory under the root that has not been busy for longer than the period. The detailed rules are in [ALGORITHM.md](ALGORITHM.md), the summary is here.
 
-- **Period** — 7 days, the key `tailscale_state_retention_days` in `daemon.json`; 0 or no key — 7; a negative value — the daemon does not start.
+- **Switch** — `tailscale.state_gc` in `daemon.json`, on by default; `false` turns off only the deletion of directories by a pass (ALGORITHM G3). The counter, the records, `touch`, deletion on request and the Taildrop retention (§6a) keep working.
+- **Period** — 7 days, the key `tailscale.state_retention_days` in `daemon.json`; 0 or no key — 7; a negative value — the daemon does not start.
 - **What it is measured by** — the daemon's running time, not the machine clock: the daemon accumulates its own counter of running seconds and keeps it on disk. A router without a clock shows an arbitrary time after a reboot, and by the machine clock everything could be wiped at once. While the daemon is not running, the period does not run.
 - **Records** — the file `tailscale_gc.json` in `state_dir`: the counter, and for every directory — the tags under which the daemon saw it and the counter mark from which the directory has not been busy.
 - **When the period starts** — when the directory stopped being busy (a config without its node was applied), on `touch`, and for a directory without a record — at the moment the daemon first saw it. In the pass where a directory is first seen, it is never deleted.
@@ -159,9 +167,9 @@ Received Taildrop files lie in the node's inbox folder, inside its state directo
 
 The daemon deletes a received file that has lain in the inbox for longer than the period. The rules are in [ALGORITHM.md](ALGORITHM.md) §4a, the summary is here.
 
-- **Period** — 7 days, the key `taildrop_retention_days` in `daemon.json`; 0 or no key — 7; a negative value — the daemon does not start. The owner's decision of 2026-12-07: the period and the setting belong to the daemon; the default value is the same as for directories.
+- **Period** — 7 days, the key `tailscale.taildrop_retention_days` in `daemon.json`; 0 or no key — 7; a negative value — the daemon does not start. The owner's decision of 2026-12-07: the period and the setting belong to the daemon; the default value is the same as for directories.
 - **What it is measured by** — the same daemon running-time counter as the directory period (§6): from the pass in which the daemon first saw the file. Whether the client downloaded the file, the daemon does not know and does not take into account.
-- **What is deleted** — regular files directly in the inbox folder of a node from the active or last-good config. Partially downloaded files and files marked for deletion by the core (`*.partial`, `*.deleted`) are not touched: the core removes them itself. Symlinks and nested directories are not touched.
+- **What is deleted** — regular files directly in the inbox folder of a node from the active or last-good config, if the node's state directory is in the zone and its inbox lies strictly inside it. An inbox set elsewhere (§3.2), the node's state directory itself included, is not touched. Partially downloaded files and files marked for deletion by the core (`*.partial`, `*.deleted`) are not touched: the core removes them itself. Symlinks and nested directories are not touched.
 - **How it is deleted** — for a running node through the core, by the same path as `DeleteTaildropFile`: the inboxes of subscribers are updated. For a node that is not running now — directly from disk, without following symlinks.
 - The inbox of a node that is not in the config goes away together with its directory (§6).
 
@@ -177,6 +185,7 @@ The root is opened as an `os.Root` and checked: no path component is a symlink, 
 - **An RPC "keep this set, delete the rest"** — a mistake in the set would wipe other people's keys at once. `touch` only extends, deletion is one directory at a time.
 - **A period by the machine clock or by file dates** — see §6.
 - **Taildrop delivery by the daemon into the user's folder** (an event from the core, the user and folder in `daemon.json`, a change of owner) — the file already reaches the user through the core's API: the client downloads it and saves it itself, as itself. All that is left for the daemon is not to pile up the inbox (§6a).
+- **Replacing an explicit path outside the zone** (the lx.51 revision) — an explicit path is the user's decision; the daemon warns instead ([HISTORY](HISTORY.md)).
 - **A period of 1 day and of 30 days** — a day costs a node that was switched off for the weekend a sign-in; 30 days keep the keys of dead nodes for a month. The owner chose a week.
 
 ## 9. Tests
@@ -191,4 +200,4 @@ The root is opened as an `os.Root` and checked: no path component is a symlink, 
 - **Inbox retention**: the traces of [ALGORITHM.md](ALGORITHM.md) §6a — each as a separate test; `*.partial`, `*.deleted`, a symlink and a nested directory are intact.
 - **Tag → directory**: `touch` and deletion by tag find a directory with the name the client wrote (not from the tag), by the daemon's record; with no record — by the computed name.
 - **lx.50 routes**: list, deletion by name, refusals for the names `..`, `.`, `../outside`, an absolute path, NUL; a file and a symlink — `400`; a substituted root path and a user's symlink in the root path — a refusal. Symlink tests are skipped on Windows.
-- **Working directory**: `cmd/sing-box`: after the start the working directory is the state dir, a relative `cache.db` lands in it, the log and the `-c` seed keep their paths from the starting directory; a file in place of the state dir — a refusal to start.
+- **Explicit paths**: the table of §3.2 row by row with the warning texts; no warning from the busyness check; a relative path taken from `<core_dir>`; an inbox equal to the node's directory is not touched by the retention; `state_gc: false` deletes no directory.
