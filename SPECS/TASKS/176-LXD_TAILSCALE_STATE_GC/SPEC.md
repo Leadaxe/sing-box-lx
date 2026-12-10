@@ -52,12 +52,13 @@ For every endpoint with `type: tailscale`:
 | `state_directory` not set | `<tailscale_dir>/<name from the tag>` | — |
 | `state_directory` = `<tailscale_dir>/<one segment>` | as is | — |
 | `state_directory` = any other path: outside the zone, the zone itself, deeper than one segment | as is | `WARN` |
-| `taildrop_directory` not set | `<node directory>/taildrop` | — |
-| `taildrop_directory` strictly inside the node's state directory | as is | — |
+| `taildrop_directory` not set | `<taildrop_dir>/<node name>` ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §6) | — |
+| `taildrop_directory` inside `<taildrop_dir>` or strictly inside the node's state directory | as is | — |
 | `taildrop_directory` = any other path, the node's state directory itself included | as is | `WARN` |
 
 - A path is compared after expanding environment variables; a relative one is taken from `<core_dir>`, the process's working directory ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §4), the way the core takes it. Substituted paths are absolute.
-- The warnings, one line per endpoint and key: `WARN lxd: tailscale "<tag>": state_directory <path> is outside <tailscale_dir>; kept as set` and `WARN lxd: tailscale "<tag>": taildrop_directory <path> is outside <node directory>; kept as set`. They are written on the check before an apply, on an apply, on a rollback and on the daemon's start with last-good; the busyness check, cleanup and the listing do not write them.
+- The warnings, one line per endpoint and key: `WARN lxd: tailscale "<tag>": state_directory <path> is outside <tailscale_dir>; kept as set` and `WARN lxd: tailscale "<tag>": taildrop_directory <path> is outside <taildrop_dir> and <node directory>; kept as set`. They are written on the check before an apply, on an apply, on a rollback and on the daemon's start with last-good; the busyness check, cleanup and the listing do not write them.
+- `<taildrop_dir>` is `tailscale.taildrop_dir` of `daemon.json`, by default `<temp>/sing-box-lxd/taildrop` in the system temporary directory ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.1); the node name is the name of its folder in the zone, for an explicit path outside the zone — the last element of that path. Two endpoints with the same resulting Taildrop folder — `422`, as for state directories.
 - A node whose state directory is outside the zone has no record and no name in the zone: cleanup, `touch` and deletion by tag do not see it.
 - Only these two keys are edited in the endpoint's source JSON. The rest of the config passes through without being parsed into option structures: fields unknown to the core and empty lists are not lost.
 - A config in which there is nothing to substitute goes to the core byte for byte.
@@ -163,15 +164,15 @@ The price of the period: a disabled node that the client has not extended with `
 
 ## 6a. Retention of incoming Taildrop
 
-Received Taildrop files lie in the node's inbox folder, inside its state directory (§3.2), and belong to root. The client shows and downloads them through the core's API (`SubscribeTaildropInbox`, `DownloadTaildropFile`) and deletes them with `DeleteTaildropFile`. Downloading does not delete the file, so an inbox that nobody deletes from would pile up on the disk of the machine with the daemon.
+Received Taildrop files lie in the node's inbox folder `<taildrop_dir>/<node name>` (§3.2) and belong to root. The folder is in the system temporary directory: files nobody downloaded are lost on reboot. The client shows and downloads them through the core's API (`SubscribeTaildropInbox`, `DownloadTaildropFile`) and deletes them with `DeleteTaildropFile`. Downloading does not delete the file, so an inbox that nobody deletes from would pile up on the disk of the machine with the daemon.
 
 The daemon deletes a received file that has lain in the inbox for longer than the period. The rules are in [ALGORITHM.md](ALGORITHM.md) §4a, the summary is here.
 
 - **Period** — 7 days, the key `tailscale.taildrop_retention_days` in `daemon.json`; 0 or no key — 7; a negative value — the daemon does not start. The owner's decision of 2026-12-07: the period and the setting belong to the daemon; the default value is the same as for directories.
 - **What it is measured by** — the same daemon running-time counter as the directory period (§6): from the pass in which the daemon first saw the file. Whether the client downloaded the file, the daemon does not know and does not take into account.
-- **What is deleted** — regular files directly in the inbox folder of a node from the active or last-good config, if the node's state directory is in the zone and its inbox lies strictly inside it. An inbox set elsewhere (§3.2), the node's state directory itself included, is not touched. Partially downloaded files and files marked for deletion by the core (`*.partial`, `*.deleted`) are not touched: the core removes them itself. Symlinks and nested directories are not touched.
+- **What is deleted** — regular files directly in the inbox folder of a node from the active or last-good config, if that folder lies in `<taildrop_dir>`. An inbox set elsewhere (§3.2), inside the node's state directory included, is not touched. Partially downloaded files and files marked for deletion by the core (`*.partial`, `*.deleted`) are not touched: the core removes them itself. Symlinks and nested directories are not touched.
 - **How it is deleted** — for a running node through the core, by the same path as `DeleteTaildropFile`: the inboxes of subscribers are updated. For a node that is not running now — directly from disk, without following symlinks.
-- The inbox of a node that is not in the config goes away together with its directory (§6).
+- The inbox `<taildrop_dir>/<node name>` of a node that is not in the config is deleted together with its state directory (§6, deletion on request).
 
 ## 7. Deletion without following symlinks
 
@@ -200,4 +201,4 @@ The root is opened as an `os.Root` and checked: no path component is a symlink, 
 - **Inbox retention**: the traces of [ALGORITHM.md](ALGORITHM.md) §6a — each as a separate test; `*.partial`, `*.deleted`, a symlink and a nested directory are intact.
 - **Tag → directory**: `touch` and deletion by tag find a directory with the name the client wrote (not from the tag), by the daemon's record; with no record — by the computed name.
 - **lx.50 routes**: list, deletion by name, refusals for the names `..`, `.`, `../outside`, an absolute path, NUL; a file and a symlink — `400`; a substituted root path and a user's symlink in the root path — a refusal. Symlink tests are skipped on Windows.
-- **Explicit paths**: the table of §3.2 row by row with the warning texts; no warning from the busyness check; a relative path taken from `<core_dir>`; an inbox equal to the node's directory is not touched by the retention; `state_gc: false` deletes no directory.
+- **Explicit paths**: the table of §3.2 row by row with the warning texts; no warning from the busyness check; a relative path taken from `<core_dir>`; an inbox outside `<taildrop_dir>` is not touched by the retention; two endpoints with one Taildrop folder — `422`; cleanup of a directory removes its Taildrop folder; `state_gc: false` deletes no directory.

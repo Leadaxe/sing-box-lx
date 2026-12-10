@@ -35,11 +35,12 @@
   },
   "core": {
     "dir": "core",
-    "log": {"max_size_mb": 1, "max_backups": 1, "max_age_hours": 24}
+    "log": {"max_size_mb": 3, "max_backups": 1, "max_age_hours": 24}
   },
   "resources": {"dir": "resources"},
   "tailscale": {
     "dir": "tailscale",
+    "taildrop_dir": "/tmp/sing-box-lxd/taildrop",
     "state_gc": true,
     "state_retention_days": 7,
     "taildrop_retention_days": 7
@@ -62,11 +63,12 @@ A section is named after the owner of its settings. Every key is optional; a mis
 | `daemon.log.max_backups` | rotated copies kept | `1` | `log_max_backups` |
 | `daemon.log.max_age_hours` | rotation by age, hours | `24` | `log_max_age_hours` |
 | `core.dir` | the core's working directory (§3) | `core` | — |
-| `core.log.max_size_mb` | the bound of the core's log file (§5), MB | `1` | — |
+| `core.log.max_size_mb` | the bound of the core's log file (§5), MB | `3` | — |
 | `core.log.max_backups` | rotated copies of the core's log file | `1` | — |
 | `core.log.max_age_hours` | rotation by age of the core's log file, hours | `24` | — |
 | `resources.dir` | the resources directory ([063](../063-LXD_RESOURCE_STORE/SPEC.md)) | `resources` | — |
 | `tailscale.dir` | the Tailscale zone ([176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) §2) | `tailscale` | — |
+| `tailscale.taildrop_dir` | received Taildrop files, one folder per node (§6) | `<temp>/sing-box-lxd/taildrop` (§3.1) | — |
 | `tailscale.state_gc` | automatic cleanup of unused state directories (§6) | `true` | — |
 | `tailscale.state_retention_days` | retention of an unused state directory, days of daemon running time | `7` | `tailscale_state_retention_days` |
 | `tailscale.taildrop_retention_days` | retention of a received Taildrop file | `7` | `taildrop_retention_days` |
@@ -88,30 +90,41 @@ A section is named after the owner of its settings. Every key is optional; a mis
 | `<core_dir>` | `core.dir` | `<state_dir>/core` | whatever the core's config writes by a relative path: `cache.db`, a log file, a local rule set |
 | `<resources_dir>` | `resources.dir` | `<state_dir>/resources` | resources uploaded by the client |
 | `<tailscale_dir>` | `tailscale.dir` | `<state_dir>/tailscale` | the Tailscale zone: one directory per node |
+| `<taildrop_dir>` | `tailscale.taildrop_dir` | `<temp>/sing-box-lxd/taildrop` | received Taildrop files: one folder per node |
+
+`<temp>` is the system temporary directory of the daemon's process (Go `os.TempDir()`):
+
+| System | `<temp>` |
+|---|---|
+| OpenWrt, Linux (procd, systemd, console) | `$TMPDIR`, otherwise `/tmp` |
+| macOS, system service (LaunchDaemon) | `/tmp` (no `TMPDIR` under launchd) |
+| macOS, user service (`install-user`) | the user's `$TMPDIR`, `/var/folders/…/T` |
+| Windows service (SYSTEM) | `C:\Windows\SystemTemp` (`GetTempPath2W`, readable only by SYSTEM); without that call (Windows 7, older Windows 10) — `C:\Windows\Temp` |
 
 - An absolute path is taken as is. A relative path is taken from `<state_dir>`, never from the directory the daemon was started in. Environment variables are not expanded.
-- `GET /admin/info` serves `core_dir`, `resources_dir`, `tailscale_dir` next to `state_dir`, absolute, after the start checks.
+- `GET /admin/info` serves `core_dir`, `resources_dir`, `tailscale_dir`, `taildrop_dir` next to `state_dir`, absolute, after the start checks.
 - A change takes effect after the daemon restarts.
 
 ### 3.2 Start checks
 
 At start, after `daemon.json` is read and before the control listener comes up:
 
-1. The three paths are made absolute (§3.1) and cleaned.
+1. The four paths are made absolute (§3.1) and cleaned.
 2. The checks below run on the cleaned paths; on macOS and Windows case is ignored, as in [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) §3.2. Symlinks are not resolved.
 3. A missing directory is created with `0700` and its parents. A path that exists and is not a directory, or that cannot be created, refuses the start.
 4. The process enters `<core_dir>` (§4). Failure refuses the start.
+5. On unix, the part of `<taildrop_dir>` the daemon creates under `<temp>` (`sing-box-lxd`, `taildrop`) is created with `0700`; if it exists, it must be a directory, not a symlink, owned by the daemon's user. Otherwise the start is refused: `lxd: tailscale.taildrop_dir <path> is not a directory of the daemon's user`. `/tmp` is writable by every user, and a directory planted there must not receive root's files.
 
 | Check | Refusal (the start fails, the text goes to the daemon's log and stderr) |
 |---|---|
 | a directory equals `<state_dir>` or contains it | `lxd: daemon.json: core.dir <path> must not be the state directory or contain it` |
-| two of the three are equal or one lies inside another | `lxd: daemon.json: core.dir <path> and tailscale.dir <path> must not be the same directory or lie inside each other` |
+| two of the four are equal or one lies inside another | `lxd: daemon.json: core.dir <path> and tailscale.dir <path> must not be the same directory or lie inside each other` |
 | a directory lies inside `<state_dir>/hooks` | `lxd: daemon.json: resources.dir <path> must not lie inside <state_dir>/hooks` |
 | a directory cannot be created | `lxd: create core.dir <path>: <cause>` |
 | a path exists and is not a directory | `lxd: core.dir <path> is not a directory` |
 | the process cannot enter `<core_dir>` | `lxd: enter core.dir <path>: <cause>` |
 
-The key name in the text is the one that failed. Lying inside `<state_dir>` is allowed: all three defaults do. The reasons: Tailscale cleanup deletes subdirectories of `<tailscale_dir>`, the resource store owns its whole directory, and the hooks directory is root-gated.
+The key name in the text is the one that failed. Lying inside `<state_dir>` is allowed: three of the defaults do. The reasons: Tailscale cleanup deletes subdirectories of `<tailscale_dir>`, the resource store owns its whole directory, and the hooks directory is root-gated.
 
 ### 3.3 Changing a directory on a working machine
 
@@ -134,14 +147,14 @@ The process works from `<core_dir>` on every system and in every mode: console, 
 
 If the active config sets `log.output` to a file (not empty, `stderr`, `stdout`), the daemon bounds that file by `core.log` with the copy-and-truncate rotation it already uses for its own log on Windows ([103](../103-LXD_WINDOWS_SERVICE/SPEC.md) §2.12):
 
-- the path is the core's: `log.output` of the active config, a relative one from `<core_dir>`; `daemon.json` sets only the limits;
+- the path is the core's: `log.output` of the copy of the config the core receives, a relative one from `<core_dir>`; `daemon.json` sets only the limits;
 - the core opens the file with `O_APPEND` (`log/observable.go`), so after the truncate it writes at the new end; lines written between the copy and the truncate may be lost, as for the daemon's own log;
 - by size: when the file exceeds `max_size_mb`; by age: every `max_age_hours` from the daemon's start; copies `<file>.1` … `<file>.<max_backups>`;
 - the daemon holds no descriptor of the file between rotations and rotates only while the core is running with this config; the path follows the config on every apply;
 - the file is rotated only if it is a regular file (`Lstat`, not a symlink, not a device or a pipe); otherwise one line per apply: `WARN lxd: core log <path> is not a regular file; not rotated`;
 - if the path is the daemon's own log, the daemon's rotation owns it and the core limits are not applied: `WARN lxd: core log <path> is the daemon's log; rotated by daemon.log`.
 
-The default 1 MB / 1 copy / 24 h changes the behavior for a config whose log file used to grow without a limit; that is intended.
+The default 3 MB / 1 copy / 24 h changes the behavior for a config whose log file used to grow without a limit; that is intended.
 
 ## 6. Tailscale
 
@@ -152,15 +165,20 @@ The rules of [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) with the zone `<tailsc
 | `state_directory` not set | `<tailscale_dir>/<name from the tag>` | — |
 | `state_directory` = `<tailscale_dir>/<one segment>` | as is | — |
 | `state_directory` = any other path: outside the zone, the zone itself, deeper than one segment | as is | `WARN` |
-| `taildrop_directory` not set | `<node directory>/taildrop` | — |
-| `taildrop_directory` strictly inside the node's state directory | as is | — |
+| `taildrop_directory` not set | `<taildrop_dir>/<node name>` | — |
+| `taildrop_directory` inside `<taildrop_dir>` or strictly inside the node's state directory | as is | — |
 | `taildrop_directory` = any other path, the node's state directory itself included | as is | `WARN` |
+
+- **The node name** is the name of its folder in `<tailscale_dir>`: the cleaned tag with the hash for a node without `state_directory`, the segment for a path in the zone. For an explicit `state_directory` outside the zone it is the last element of that path; if that is not a valid segment (176 §3.3), the name from the tag. Example: `state_directory` `…/tailscale/Tailscale_LexNet` → `taildrop_directory` `/tmp/sing-box-lxd/taildrop/Tailscale_LexNet`.
+- Two endpoints with the same resulting Taildrop folder — the config is rejected (`422`), as for state directories. The current code checks only the state directories.
 
 - The warning texts, one line per endpoint and key:
   - `WARN lxd: tailscale "<tag>": state_directory <path> is outside <tailscale_dir>; kept as set`
-  - `WARN lxd: tailscale "<tag>": taildrop_directory <path> is outside <node directory>; kept as set`
+  - `WARN lxd: tailscale "<tag>": taildrop_directory <path> is outside <taildrop_dir> and <node directory>; kept as set`
 - They are written on the check before an apply, on an apply, on a rollback and on the daemon's start with last-good; the busyness checks, the hourly pass and the listing do not write them.
 - Two endpoints with the same resulting state directory — the config is rejected (`422`), as before.
+- **Retention of received files** (`tailscale.taildrop_retention_days`) looks only into `<taildrop_dir>`: a node's inbox there is retained, an inbox set elsewhere is not touched.
+- **Cleanup of a state directory** (176 G3, deletion on request) also deletes the node's folder `<taildrop_dir>/<node name>`.
 - `tailscale.state_gc: false` turns off only the automatic deletion of directories (176 ALGORITHM G3). The counter, the records, `touch`, deletion on the client's request and the Taildrop retention work as before.
 
 ## 7. Migration of `daemon.json`
@@ -196,7 +214,10 @@ At every start of the daemon (`sing-box lxd` without `--service`), right after t
 - **`core.dir` on tmpfs**: `cache.db` is lost on every reboot; that is the operator's choice.
 - **The core's log file on tmpfs** and `daemon.log.file` the same file: §5, the daemon's limits win.
 - **The core stopped by the operator**: the core's log file is not rotated; directories are still created and checked.
-- **An empty `"dir": ""`**: the default.
+- **Taildrop in the temporary directory**: received files that nobody downloaded are lost on reboot; macOS also cleans `/tmp` on its own. A file the client has downloaded is already with the user.
+- **Files received before the update** stay in `<node directory>/taildrop`; retention no longer looks there, they go away with the node's directory.
+- **Taildrop on a user service on macOS**: the folder is in the user's `$TMPDIR`, not in `/tmp`.
+- **An empty `"dir": ""` or `"taildrop_dir": ""`**: the default.
 
 ## 9. Tests
 
@@ -204,10 +225,10 @@ At every start of the daemon (`sing-box lxd` without `--service`), right after t
 
 - **Reading**: the new form, the old form, both at once (the section wins, a `WARN` per key), `listen` in both forms inside `api`, defaults for missing keys and sections, negative retentions refused.
 - **Migration**: the rewritten file has only sections; the `.bak` equals the previous file and has `0600`; unknown keys are kept; a relative `log_file` became absolute; a file in the new form is not touched (same bytes, same mtime); a read-only directory — the start goes on with a `WARN`.
-- **Directories**: defaults; absolute and relative paths; a missing directory is created; a file in the place of a directory, `core.dir` = `<state_dir>`, `tailscale.dir` containing `<state_dir>`, `resources.dir` inside `tailscale.dir`, equal paths, `resources.dir` inside `hooks` — each refused with its text; case on macOS and Windows.
+- **Directories**: defaults, `<temp>` per system; `taildrop_dir` is a symlink or owned by another user — refused; absolute and relative paths; a missing directory is created; a file in the place of a directory, `core.dir` = `<state_dir>`, `tailscale.dir` containing `<state_dir>`, `resources.dir` inside `tailscale.dir`, equal paths, `resources.dir` inside `hooks` — each refused with its text; case on macOS and Windows.
 - **Working directory**: after the start it is `<core_dir>`; a relative `cache.db` lands there; `--state-dir`, `-c`, the log keep their paths from the start directory.
-- **`/admin/info`**: the three new fields, absolute.
-- **Tailscale**: the table of §6 row by row, the warning texts, no warning in the busyness check; `state_gc: false` deletes no directory and still deletes an expired Taildrop file.
+- **`/admin/info`**: the four new fields, absolute.
+- **Tailscale**: the table of §6 row by row, the node name for each kind of `state_directory`, two endpoints with one Taildrop folder — `422`, the warning texts, no warning in the busyness check; retention only in `<taildrop_dir>`; cleanup of a state directory removes its Taildrop folder; `state_gc: false` deletes no directory and still deletes an expired Taildrop file.
 - **Core log**: a file over the size bound is copied and truncated, the core keeps writing at the new end; a symlink and a FIFO are not touched; the daemon's own log is not rotated twice; Windows — the truncate of a file the core holds.
 
 ## 10. What it did not become

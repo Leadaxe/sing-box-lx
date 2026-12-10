@@ -45,10 +45,10 @@ The retention period `R` is `tailscale.state_retention_days` in seconds, 7 days 
 |---|---|---|
 | G1 | A config is applied (including a rollback and a daemon start with last-good) | For every tailscale node of the active and last-good config: write its tag into `tags` of its directory, clear `idle_since`. For every directory with a record that is now not busy and has no `idle_since`: `idle_since = T` |
 | G2 | A pass finds a non-busy directory under the root without a record | Create a record with `idle_since = T`. Do not delete in this pass |
-| G3 | A pass finds a non-busy directory with `T − idle_since ≥ R`, and `tailscale.state_gc` is not `false` | Delete the directory (SPEC §7), delete the record, an `INFO` line with the name and tags. With `state_gc: false` — nothing; the record stays |
+| G3 | A pass finds a non-busy directory with `T − idle_since ≥ R`, and `tailscale.state_gc` is not `false` | Delete the directory and its Taildrop folder `<taildrop_dir>/<name>` (SPEC §7), delete the record, an `INFO` line with the name and tags. With `state_gc: false` — nothing; the record stays |
 | G4 | `touch(tag)`, the directory is found and is not busy | `idle_since = T` |
 | G5 | `touch(tag)`, the directory is busy or not found | Nothing; if not found — the tag goes into `missing` |
-| G6 | Deletion by name or tag, the directory is not busy | Delete the directory and the record |
+| G6 | Deletion by name or tag, the directory is not busy | Delete the directory, its Taildrop folder `<taildrop_dir>/<name>` and the record |
 | G7 | A record of a non-busy directory exists, the directory is not under the root | Delete the record. The record of a busy directory stays: the core creates the directory when the node starts, and the tags from the record are needed for lookup by tag |
 | G8 | The active or last-good config cannot be read or parsed | Skip the whole pass; deletion on request — `500` |
 | G9 | The records file cannot be read or is corrupted | Start with empty records and `T = 0`: all directories go through G2 |
@@ -61,7 +61,7 @@ A pass: at daemon start after the core is restored and then once an hour. A pass
 
 The owner's decision of 2026-12-07: received files that nobody has deleted from the inbox are removed by the daemon itself after a period from its own config.
 
-The daemon sees the regular files in the inbox folder of every node of the active and last-good config (after path substitution) whose state directory is in the zone and whose inbox lies strictly inside that directory. Other inboxes are not looked at (SPEC §3.2, §6a). It does not see whether the client has downloaded a file and whether it is still needed.
+The daemon sees the regular files in the inbox folder of every node of the active and last-good config (after path substitution) whose inbox lies in `<taildrop_dir>` (`tailscale.taildrop_dir`). Other inboxes are not looked at (SPEC §3.2, §6a). It does not see whether the client has downloaded a file and whether it is still needed.
 
 The retention period `RT` is `tailscale.taildrop_retention_days` in seconds, 7 days by default. The record: in `tailscale_gc.json`, in the node's directory entry — `files`: file name → the value of `T` at which a pass first saw the file.
 
