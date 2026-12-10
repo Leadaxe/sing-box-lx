@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — the daemon owns the Tailscale state directories: it provides the path and it cleans up |
-| Status | List and deletion by name — I (implemented), shipped in `v1.14.7-lx.50`. The 2026-12-07 revision (path substitution, automatic cleanup, `touch`, deletion by tag) is approved by the owner and implemented (I), release `v1.14.8-lx.51`. The 2026-12-10 revision (the zone is `tailscale.dir`, explicit paths are kept with a warning, `tailscale.state_gc`, relative paths from the core's directory; [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md)) is approved by the owner, not implemented |
+| Status | List and deletion by name — I (implemented), shipped in `v1.14.7-lx.50`. The 2026-12-07 revision (path substitution, automatic cleanup, `touch`, deletion by tag) is approved by the owner and implemented (I), release `v1.14.8-lx.51`. The 2026-12-10 revision (the zone is `tailscale.dir`, explicit paths are kept with a warning, `tailscale.state_gc`, relative paths from the core's directory; [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md)) is approved by the owner and implemented (I), not released |
 | Branch | `lx` |
 | Build tag | `with_lxd`; package `lxd/` |
 | Source | Launcher 2.4.8: in daemon mode the tailscale state directories are created by the daemon's user (root, SYSTEM), and the launcher cannot delete them; AI PM request 2026-12-07; owner's decisions 2026-12-07 ([HISTORY](HISTORY.md)) |
