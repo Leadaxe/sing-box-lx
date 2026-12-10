@@ -499,7 +499,7 @@ func bootstrap(ctx context.Context, control *controller, stateStore *store, opti
 		return
 	}
 	// The core gets the config with the Tailscale paths set (SPEC 176 §3).
-	coreConfig, err := control.coreContent(bootConfig)
+	coreConfig, err := control.startContent(bootConfig)
 	if err == nil {
 		err = startRetryingBusy(ctx, control.service, coreConfig, bootBusyRetrySleep)
 		if err != nil && control.revertReplacedResources() > 0 {

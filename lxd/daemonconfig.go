@@ -298,12 +298,12 @@ func (c DaemonConfig) MarshalJSON() ([]byte, error) {
 	var buffer bytes.Buffer
 	buffer.WriteByte('{')
 	first := true
-	write := func(key string, value any) error {
+	write := func(key string, value any, skipEmpty bool) error {
 		encoded, err := json.Marshal(value)
 		if err != nil {
 			return err
 		}
-		if string(encoded) == "{}" || string(encoded) == "null" {
+		if skipEmpty && (string(encoded) == "{}" || string(encoded) == "null") {
 			return nil
 		}
 		if !first {
@@ -364,7 +364,7 @@ func (c DaemonConfig) MarshalJSON() ([]byte, error) {
 		}{"hooks", c.Hooks})
 	}
 	for _, step := range steps {
-		if err := write(step.key, step.value); err != nil {
+		if err := write(step.key, step.value, true); err != nil {
 			return nil, err
 		}
 	}
@@ -374,7 +374,8 @@ func (c DaemonConfig) MarshalJSON() ([]byte, error) {
 	}
 	sort.Strings(extraKeys)
 	for _, key := range extraKeys {
-		if err := write(key, c.Extra[key]); err != nil {
+		// An unknown key is kept as it was, whatever its value.
+		if err := write(key, c.Extra[key], false); err != nil {
 			return nil, err
 		}
 	}

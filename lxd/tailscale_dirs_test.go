@@ -107,3 +107,24 @@ func TestTailscaleWarningsOnlyOnApply(t *testing.T) {
 		t.Fatalf("%+v %v", nodes, err)
 	}
 }
+
+// Deletion on the client's request removes the node's Taildrop folder too.
+func TestTailscaleDeleteRemovesTaildropFolder(t *testing.T) {
+	g := newGCTest(t)
+	name := tailscaleNodeName("a")
+	g.apply(tsNode("a"))
+	g.mkdir(name)
+	g.pass()
+	g.apply()
+	folder := filepath.Join(g.drop, name)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	server := resourceServer(t, g.control).URL
+	if status, body := deleteTailscaleState(t, server, name); status != 200 {
+		t.Fatalf("%d %v", status, body)
+	}
+	if g.exists(name) || fileExists(folder) {
+		t.Fatalf("state %v, Taildrop folder %v", g.exists(name), fileExists(folder))
+	}
+}

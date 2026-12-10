@@ -283,6 +283,7 @@ func (c *controller) Apply(ctx context.Context, content string) applyResult {
 			return applyResult{Outcome: applyFailed, Err: err}
 		}
 	}
+	c.prepareNodeDirs(content)
 	if err = c.service.StartOrReloadService(ctx, coreContent, nil); err == nil {
 		c.confirmReplacedResources()
 		_ = c.store.SetWasRunning(true)
@@ -334,7 +335,7 @@ func (c *controller) Apply(ctx context.Context, content string) applyResult {
 // startCore starts or reloads the core with content, the Tailscale paths
 // set (SPEC 176 §3).
 func (c *controller) startCore(ctx context.Context, content string) error {
-	coreContent, err := c.coreContent(content)
+	coreContent, err := c.startContent(content)
 	if err != nil {
 		return err
 	}

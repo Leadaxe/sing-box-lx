@@ -44,7 +44,8 @@ func TestDaemonConfigSections(t *testing.T) {
   "tailscale": {"dir": "ts", "taildrop_dir": "/srv/drop", "state_gc": false, "state_retention_days": 8, "taildrop_retention_days": 9},
   "clients": {"dhcp_lease_files": []},
   "commands": {"hi": "echo hi"},
-  "lx_future": {"x": 1}
+  "lx_future": {"x": 1},
+  "lx_empty": {}
 }`)
 	config := loadDaemonJSON(t, dir)
 	if config.Converted() || !config.TLS || config.Secret != "s" || config.Listen.Advertise() == "" ||
@@ -62,6 +63,9 @@ func TestDaemonConfigSections(t *testing.T) {
 		t.Fatal(err)
 	}
 	again := loadDaemonJSON(t, dir)
+	if string(again.Extra["lx_empty"]) != `{}` {
+		t.Fatalf("an empty unknown key lost: %q", again.Extra["lx_empty"])
+	}
 	config.Original, again.Original = nil, nil
 	encodedA, _ := json.Marshal(config)
 	encodedB, _ := json.Marshal(again)

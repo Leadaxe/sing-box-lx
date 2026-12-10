@@ -470,3 +470,35 @@ func (c *controller) coreContent(content string) (string, error) {
 	}
 	return coreContent, nil
 }
+
+// startContent is coreContent for a core about to start (rollback, boot):
+// the nodes' directories are prepared first.
+func (c *controller) startContent(content string) (string, error) {
+	coreContent, err := c.coreContent(content)
+	if err != nil {
+		return "", err
+	}
+	c.prepareNodeDirs(content)
+	return coreContent, nil
+}
+
+// prepareNodeDirs creates the nodes' state and Taildrop directories with
+// 0700 before the core starts (apply, rollback, boot; not the check), so
+// their mode does not depend on the umask the core inherits (SPEC 180 §7.4).
+// A directory that cannot be created is the core's to report.
+func (c *controller) prepareNodeDirs(content string) {
+	nodes, err := c.tailscaleNodesOf(content)
+	if err != nil {
+		return
+	}
+	for _, node := range nodes {
+		for _, directory := range []string{node.stateDir, node.taildropDir} {
+			if directory == "" {
+				continue
+			}
+			if mkdirErr := mkdirPrivate(directory); mkdirErr != nil {
+				log.Warn("lxd: tailscale \"", node.tag, "\": create ", directory, ": ", mkdirErr)
+			}
+		}
+	}
+}

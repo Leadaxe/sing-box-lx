@@ -104,7 +104,7 @@ func TestDaemonDirsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := Options{StateDir: stateDir}
-	if err := PrepareDaemonDirs(&options, DaemonConfig{}); err == nil || !strings.Contains(err.Error(), "lxd: create core.dir "+filepath.Join(stateDir, "core")) {
+	if err := PrepareDaemonDirs(&options, DaemonConfig{}); err == nil || err.Error() != "lxd: core.dir "+filepath.Join(stateDir, "core")+" is not a directory" {
 		t.Fatalf("%v", err)
 	}
 	_ = temp

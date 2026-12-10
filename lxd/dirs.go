@@ -68,6 +68,9 @@ func PrepareDaemonDirs(options *Options, config DaemonConfig) error {
 		return err
 	}
 	for _, directory := range directories[:3] {
+		if info, err := os.Stat(directory.path); err == nil && !info.IsDir() {
+			return E.New("lxd: ", directory.key, " ", directory.path, " is not a directory")
+		}
 		if err := mkdirPrivate(directory.path); err != nil {
 			return E.Cause(err, "lxd: create ", directory.key, " ", directory.path)
 		}

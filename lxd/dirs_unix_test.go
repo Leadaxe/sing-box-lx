@@ -71,3 +71,31 @@ func TestDaemonDirsPermissions(t *testing.T) {
 	rotator.shiftBackups()
 	assertMode(t, daemonLog+".1", 0o600)
 }
+
+// The nodes' directories are created 0700 before the core starts.
+func TestTailscaleNodeDirsPermissions(t *testing.T) {
+	old := syscall.Umask(0)
+	t.Cleanup(func() { syscall.Umask(old) })
+	g := newGCTest(t)
+	g.apply(tsNode("a"))
+	for _, path := range []string{filepath.Join(g.root, tailscaleNodeName("a")), filepath.Join(g.drop, tailscaleNodeName("a"))} {
+		assertMode(t, path, 0o700)
+	}
+}
+
+// A FIFO named by log.output is not touched.
+func TestCoreLogLeavesFIFO(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fifo.log")
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rotator := newCoreLogRotator("", 1, 0, 0)
+	rotator.follow(path)
+	rotator.checkOnce()
+	if fileExists(path+".1") || rotator.path != "" {
+		t.Fatal("a FIFO followed")
+	}
+	if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeNamedPipe == 0 {
+		t.Fatalf("%v %v", info, err)
+	}
+}
