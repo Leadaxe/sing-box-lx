@@ -110,10 +110,10 @@ A section is named after the owner of its settings. Every key is optional; a mis
 At start, after `daemon.json` is read and before the control listener comes up:
 
 1. The four paths are made absolute (§3.1) and cleaned.
-2. The checks below run on the cleaned paths; on macOS and Windows case is ignored, as in [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) §3.2. Symlinks are not resolved.
+2. The checks below run on the cleaned paths; on macOS and Windows case is ignored, as in [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) §3.2. Symlinks are not resolved; [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §4.4 changes this: the checks run on resolved paths.
 3. A missing directory is created with its parents; the daemon sets `0700` on every directory it creates (§7.4). A path that exists and is not a directory, or that cannot be created, refuses the start.
 4. The process enters `<core_dir>` (§4). Failure refuses the start.
-5. `<taildrop_dir>` is checked: the directory itself and, for the default, every component the daemon creates under `<temp>` (`sing-box-lxd`, `taildrop`) must be a directory, not a symlink (on Windows, not a reparse point), and on unix owned by the daemon's user. `/tmp` is writable by every user, and a directory planted there must not receive root's files. A failed check does not refuse the start: Taildrop goes to `<state_dir>/taildrop` (same layout, §6), one line names the cause:
+5. `<taildrop_dir>` is checked: the directory itself and, for the default, every component the daemon creates under `<temp>` (`sing-box-lxd`, `taildrop`) must be a directory, not a symlink (on Windows, not a reparse point), and on unix owned by the daemon's user. `/tmp` is writable by every user, and a directory planted there must not receive root's files. [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §4.2 replaces the owner part: every directory above `taildrop_dir` must be root's and writable only by root, or root's with the sticky bit, and `taildrop_dir` itself belongs to `tailscale.taildrop_owner`. A failed check does not refuse the start: Taildrop goes to `<state_dir>/taildrop` (same layout, §6), one line names the cause:
    - `WARN lxd: tailscale.taildrop_dir: /tmp/sing-box-lxd is a symlink to /home/alice/x; Taildrop goes to <state_dir>/taildrop. Remove /tmp/sing-box-lxd or set tailscale.taildrop_dir in daemon.json`
    - `WARN lxd: tailscale.taildrop_dir: /tmp/sing-box-lxd belongs to uid 501, the daemon runs as uid 0; Taildrop goes to <state_dir>/taildrop. Remove /tmp/sing-box-lxd or set tailscale.taildrop_dir in daemon.json`
    - `WARN lxd: tailscale.taildrop_dir: /tmp/sing-box-lxd is not a directory; Taildrop goes to <state_dir>/taildrop. Remove it or set tailscale.taildrop_dir in daemon.json`
@@ -171,7 +171,8 @@ The rules of [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) with the zone `<tailsc
 | `state_directory` = any other path: outside the zone, the zone itself, deeper than one segment | as is | `WARN` |
 | `taildrop_directory` not set | `<taildrop_dir>/<node name>` | — |
 | `taildrop_directory` inside `<taildrop_dir>` or strictly inside the node's state directory | as is | — |
-| `taildrop_directory` = any other path, the node's state directory itself included | as is | `WARN` |
+| `taildrop_directory` = the node's state directory itself or a path containing it, or a path among the daemon's directories ([181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §4.3) | rejected (`422`) | — |
+| `taildrop_directory` = any other path | as is | `WARN` |
 
 - **The node name** in `<taildrop_dir>` is always the name from the tag (`<cleaned tag>-<hash>`, 176 §3.3), whatever `state_directory` is set to. Example: `state_directory` `…/tailscale/Tailscale_LexNet`, no `taildrop_directory` → `<taildrop_dir>/TailscaleLexNet-<hash>`. Cleanup of the node's Taildrop folder uses the same name.
 - Two endpoints with the same resulting Taildrop folder — the config is rejected (`422`), as for state directories.
@@ -212,7 +213,7 @@ From this version on, `lxd update` also keeps the file itself: before restarting
 
 ### 7.4 Permissions of what the daemon creates
 
-Everything the daemon creates gets the least rights and no execution, set explicitly, not left to the umask: directories `0700` (`core.dir`, `resources.dir`, `tailscale.dir`, `taildrop_dir` and its parts, the nodes' directories), files `0600` (`daemon.json`, `daemon.json.bak`, the rotated copies of both logs), no `x` bit on any file. On Windows the files and directories get the ACL of the daemon's other files: the protected data directory of [103](../103-LXD_WINDOWS_SERVICE/SPEC.md), inherited from `<ProgramData>\sing-box-lxd`; `<taildrop_dir>` under `C:\Windows\SystemTemp` inherits that directory's SYSTEM-only ACL.
+Everything the daemon creates gets the least rights and no execution, set explicitly, not left to the umask: directories `0700` (`core.dir`, `resources.dir`, `tailscale.dir`, `taildrop_dir` and its parts, the nodes' directories), files `0600` (`daemon.json`, `daemon.json.bak`, the rotated copies of both logs), no `x` bit on any file. From [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §3 on, `taildrop_dir`, the nodes' Taildrop folders and the received files belong to `tailscale.taildrop_owner` instead of root. On Windows the files and directories get the ACL of the daemon's other files: the protected data directory of [103](../103-LXD_WINDOWS_SERVICE/SPEC.md), inherited from `<ProgramData>\sing-box-lxd`; `<taildrop_dir>` under `C:\Windows\SystemTemp` inherits that directory's SYSTEM-only ACL.
 
 ## 8. Edge cases
 

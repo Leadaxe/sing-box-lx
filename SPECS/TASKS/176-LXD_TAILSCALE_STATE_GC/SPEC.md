@@ -54,7 +54,8 @@ For every endpoint with `type: tailscale`:
 | `state_directory` = any other path: outside the zone, the zone itself, deeper than one segment | as is | `WARN` |
 | `taildrop_directory` not set | `<taildrop_dir>/<node name>` ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §6) | — |
 | `taildrop_directory` inside `<taildrop_dir>` or strictly inside the node's state directory | as is | — |
-| `taildrop_directory` = any other path, the node's state directory itself included | as is | `WARN` |
+| `taildrop_directory` = the node's state directory itself or a path containing it, or a path among the daemon's directories ([181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §4.3) | rejected (`422`) | — |
+| `taildrop_directory` = any other path | as is | `WARN` |
 
 - A path is compared after expanding environment variables; a relative one is taken from `<core_dir>`, the process's working directory ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §4), the way the core takes it. Substituted paths are absolute.
 - The warnings, one line per endpoint and key: `WARN lxd: tailscale "<tag>": state_directory <path> is outside <tailscale_dir>; kept as set` and `WARN lxd: tailscale "<tag>": taildrop_directory <path> is outside <taildrop_dir> and <node directory>; kept as set`. They are written on the check before an apply, on an apply, on a rollback and on the daemon's start with last-good; the busyness check, cleanup and the listing do not write them.
@@ -164,7 +165,7 @@ The price of the period: a disabled node that the client has not extended with `
 
 ## 6a. Retention of incoming Taildrop
 
-Received Taildrop files lie in the node's inbox folder `<taildrop_dir>/<node name>` (§3.2) and belong to root. The folder is in the system temporary directory: files nobody downloaded are lost on reboot. The client shows and downloads them through the core's API (`SubscribeTaildropInbox`, `DownloadTaildropFile`) and deletes them with `DeleteTaildropFile`. Downloading does not delete the file, so an inbox that nobody deletes from would pile up on the disk of the machine with the daemon.
+Received Taildrop files lie in the node's inbox folder `<taildrop_dir>/<node name>` (§3.2) and belong to `tailscale.taildrop_owner` ([181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §3), not to root. The folder is in the system temporary directory: files nobody downloaded are lost on reboot. The client shows and downloads them through the core's API (`SubscribeTaildropInbox`, `DownloadTaildropFile`) and deletes them with `DeleteTaildropFile`. Downloading does not delete the file, so an inbox that nobody deletes from would pile up on the disk of the machine with the daemon.
 
 The daemon deletes a received file that has lain in the inbox for longer than the period. The rules are in [ALGORITHM.md](ALGORITHM.md) §4a, the summary is here.
 
