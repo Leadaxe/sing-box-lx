@@ -329,6 +329,7 @@ Build-tag: `with_lx_impair`.
 - [173 возврат rp_filter после auto_redirect](../TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md) — `auto_redirect` выключал `rp_filter` на всех интерфейсах и не возвращал; значения теперь сохраняются и восстанавливаются.
 - [175 восстановление состояния Tailscale](../TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.ru.md) — битый `tailscaled.state` больше не роняет box, а любая другая ошибка старта роняет только этот endpoint.
 - [177 повтор DNS-запроса по UDP](../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.ru.md) — DNS-сервер `udp` слал запрос один раз и ждал до дедлайна; теперь неотвеченный запрос повторяется через 1, 2 и 4 с, и одна потерянная датаграмма больше не стоит 10 с.
+- [178 зависание закрытия Tailscale на полной очереди netstack](../TASKS/178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.ru.md) — закрытие endpoint'а `tailscale` висло, когда RST при закрытии не помещались в очередь netstack, и применение конфига не возвращалось; теперь очередь закрывается до закрытия.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.ru.md)
 

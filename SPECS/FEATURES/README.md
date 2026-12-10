@@ -335,6 +335,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [173 rp_filter restore after auto_redirect](../TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) — `auto_redirect` turned `rp_filter` off on every interface and never restored it; the values are now saved and restored.
 - [175 Tailscale state recovery](../TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md) — a broken `tailscaled.state` no longer brings down the box, and any other start error takes down only that endpoint.
 - [177 DNS UDP query retransmit](../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md) — a `udp` DNS server sent a query once and waited for the deadline; it now repeats an unanswered query after 1, 2 and 4 s, so one lost datagram no longer costs 10 s.
+- [178 Tailscale close behind a full netstack queue](../TASKS/178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md) — closing a `tailscale` endpoint hung when the RSTs of the close did not fit the netstack queue, and a config apply never returned; the queue is now closed before the close.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.md)
 
