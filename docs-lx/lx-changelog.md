@@ -34,7 +34,7 @@ required for stable tags); this changelog section is the fallback used for pre-r
 
 Второй пререлиз линии 1.15 с ветки `lx-1.15` (SPEC 155), под выпуск L×Box на ядре 1.15. База —
 `upstream/testing` `bbfdc9d5c` (sing-box `v1.15.0-alpha.18`), у апстрима это альфа; из `lx` влито
-всё по `v1.14.8-lx.52` и невыпущенное `lx.53` (`fb6683d0b`). Ветка `lx` и линия `v1.14.x-lx.N` не
+всё по `v1.14.8-lx.52` и невыпущенное `lx.53` (`e5501c16f`). Ветка `lx` и линия `v1.14.x-lx.N` не
 затронуты. Форк-сабмодули: `wireguard-go` (`fd44b0d`) и `sing-tun` (`7e38043`) на ветках `lx-1.15` —
 коммиты, которых требует
 `go.mod`, плюс наша дельта; `utls` тот же, что в `lx.52`. Go 1.26.11 — как в `go.mod` апстрима; свои
