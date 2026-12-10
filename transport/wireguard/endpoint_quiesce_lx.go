@@ -19,6 +19,12 @@ package wireguard
 // arrives late finds nothing to bring down. Close then runs Down itself, so
 // nothing depends on the quiesce having landed first — it only makes the close
 // pass cheaper when it has.
+//
+// The box is closing from this call on, so the pause handler no longer brings
+// the device Up on a network wake (quiescedLx): the count is bumped before the
+// goroutine starts, so a wake event applied after the quiesce — queued before
+// it or arriving later — leaves the released socket closed. (On the 1.14 line
+// the pauseSeq stamp invalidated only the events queued before the quiesce.)
 func (e *Endpoint) QuiesceForShutdown() {
 	e.quiesceCount.Add(1)
 	go func() {
@@ -28,6 +34,11 @@ func (e *Endpoint) QuiesceForShutdown() {
 			wgDevice.Down()
 		}
 	}()
+}
+
+// quiescedLx reports whether the shutdown pre-pass has been requested.
+func (e *Endpoint) quiescedLx() bool {
+	return e.quiesceCount.Load() > 0
 }
 
 // QuiesceCountForTest exposes how many pre-passes were requested so the

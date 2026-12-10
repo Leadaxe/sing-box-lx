@@ -121,6 +121,25 @@ func TestQuiesceForShutdownClosesSocket(t *testing.T) {
 	}
 }
 
+// A network wake after the pre-pass must not bring the device back Up: the box
+// is closing, and an Up would reopen the socket the pre-pass has just released.
+// (On the 1.14 line the pauseSeq stamp stopped only an event queued before the
+// quiesce; this one arrives after it.)
+func TestNetworkWakeAfterQuiesceKeepsSocketClosed(t *testing.T) {
+	e, manager, port := newQuiesceTestEndpoint(t)
+	e.QuiesceForShutdown()
+	if !waitUDPPort(port, false, 2*time.Second) {
+		t.Fatalf("precondition: QuiesceForShutdown releases port %d", port)
+	}
+	manager.NetworkPause()
+	waitNetworkPaused(t, e, true)
+	manager.NetworkWake()
+	waitNetworkPaused(t, e, false) // the handler has run, its Up included
+	if udpPortHeld(port) {
+		t.Fatalf("a network wake after QuiesceForShutdown reopened the WireGuard socket on port %d", port)
+	}
+}
+
 // Close after the pre-pass still runs the full teardown, and a pre-pass queued
 // behind the state mutex finds no device once Close has released it.
 func TestQuiesceForShutdownThenCloseIsClean(t *testing.T) {
