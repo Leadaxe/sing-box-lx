@@ -717,7 +717,7 @@ func (c *controller) handleStatus(writer http.ResponseWriter, request *http.Requ
 	if lastGood, loaded, _ := c.store.LoadLastGood(); loaded {
 		lastGoodSHA = contentSHA(lastGood)
 	}
-	writeJSON(writer, http.StatusOK, map[string]any{
+	response := map[string]any{
 		"status":            status,
 		"active_sha256":     c.activeSHA,
 		"last_good_sha256":  lastGoodSHA,
@@ -725,5 +725,11 @@ func (c *controller) handleStatus(writer http.ResponseWriter, request *http.Requ
 		"interrupted_apply": c.interruptedApply,
 		// lx: lifecycle hooks (SPEC 135) — the last outcome per event.
 		"hooks": c.hooks.statusView(),
-	})
+	}
+	// The previous process exited on the core close deadline; present until
+	// a successful apply, start or rollback (SPEC 182).
+	if view := c.coreCloseTimeoutView(); view != nil {
+		response["core_close_timeout"] = view
+	}
+	writeJSON(writer, http.StatusOK, response)
 }

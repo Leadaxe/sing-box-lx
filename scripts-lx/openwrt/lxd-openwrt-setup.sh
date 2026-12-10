@@ -700,7 +700,8 @@ start_service() {
     # instead of letting it grow until the kernel OOM-killer hangs the box.
     # Computed at install time as RAM/3, clamped to 64..512 MiB; edit freely.
     procd_set_param env GOMEMLIMIT=${GOMEMLIMIT} GOGC=50
-    procd_set_param respawn
+    # 0 = no retry limit: by default procd stops after 5 quick restarts, and a daemon that exits on the core close deadline must always come back
+    procd_set_param respawn 3600 5 0
     procd_set_param stdout 1
     procd_set_param stderr 1
     # Stop budget: the post_stop hook ($STATE_DIR/hooks/post_stop, SPEC 135) runs

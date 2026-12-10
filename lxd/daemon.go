@@ -200,6 +200,9 @@ func Run(ctx context.Context, options Options) error {
 	control.advertiseAddr = options.Listen.Advertise()
 	control.coreLog = newCoreLogRotator(options.LogFile, options.CoreLogMaxSizeMB, options.CoreLogMaxBackups, options.CoreLogMaxAgeHours)
 	control.tailscaleGC = newTailscaleGC(stateStore, options.TailscaleStateRetentionDays, options.TaildropRetentionDays, nil)
+	// Every close of the core from here on is bounded (SPEC 182).
+	control.closeDeadline = newCloseDeadline(stateStore)
+	defer control.closeDeadline.install()()
 	if len(options.Commands) > 0 {
 		if commandsSupported {
 			control.commands, err = newCommandRunner(options.Commands, commandOutcomeDir(options.LogFile, absStateDir),
@@ -446,7 +449,7 @@ func (w *sentTracker) Unwrap() http.ResponseWriter {
 // applyAccess.
 func shutdown(control *controller, startedService *daemon.StartedService, httpServer *http.Server, grpcServer interface{ Stop() }) {
 	previous, wasRunning := control.liveFacts()
-	_ = startedService.CloseService()
+	_ = control.closeDeadline.during(closeOperationShutdown, true, "", startedService.CloseService)
 	control.tailscaleGCSave()
 	if wasRunning {
 		control.hooks.postStop(hookOrigin{reason: hookReasonShutdown}, previous, "")
@@ -475,6 +478,7 @@ func bootstrap(ctx context.Context, control *controller, stateStore *store, opti
 		control.stateAccess.Unlock()
 		stateStore.ClearPending()
 	}
+	control.loadCoreCloseTimeout()
 
 	bootConfig, source := resolveBootConfig(stateStore, options)
 	if bootConfig == "" {
@@ -492,6 +496,12 @@ func bootstrap(ctx context.Context, control *controller, stateStore *store, opti
 		log.Info("lxd: config loaded from ", source, " but the recorded run-state is stopped — core not started (use --run or POST /admin/start)")
 		return
 	}
+	if err := control.coreCloseTimeoutBlocksBoot(bootConfig); err != nil {
+		// The same config would fail and hang the same way: no restart loop.
+		control.setFatal(err)
+		log.Error("lxd: ", err)
+		return
+	}
 	origin := hookOrigin{reason: hookReasonBoot}
 	if err := control.hooks.preStart(origin, configFacts(bootConfig, nil)); err != nil {
 		// Fail-closed: the gate said no, the core does not start.
@@ -501,12 +511,13 @@ func bootstrap(ctx context.Context, control *controller, stateStore *store, opti
 	}
 	// The core gets the config with the Tailscale paths set (SPEC 176 §3).
 	coreConfig, err := control.startContent(bootConfig)
+	bootService := labelledService{control: control, operation: closeOperationBoot, content: bootConfig}
 	if err == nil {
-		err = startRetryingBusy(ctx, control.service, coreConfig, bootBusyRetrySleep)
+		err = startRetryingBusy(ctx, bootService, coreConfig, bootBusyRetrySleep)
 		if err != nil && control.revertReplacedResources() > 0 {
 			// SPEC 159: the boot config did not come up over a rule-set no core
 			// had confirmed; once more over the previous bytes.
-			err = startRetryingBusy(ctx, control.service, coreConfig, bootBusyRetrySleep)
+			err = startRetryingBusy(ctx, bootService, coreConfig, bootBusyRetrySleep)
 		}
 	}
 	if err != nil {

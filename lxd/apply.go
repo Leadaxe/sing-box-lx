@@ -180,6 +180,11 @@ type controller struct {
 	running          bool
 	lastError        string
 	interruptedApply bool
+	// The record of the last exit on the core close deadline (under
+	// stateAccess), and the deadline itself; a nil deadline arms none (unit
+	// tests of the pipeline). SPEC 182.
+	coreCloseTimeout *coreCloseTimeout
+	closeDeadline    *closeDeadline
 }
 
 func contentSHA(content string) string {
@@ -310,8 +315,14 @@ func (c *controller) Apply(ctx context.Context, content string) applyResult {
 		}
 	}
 	c.prepareNodeDirs(content)
-	if err = c.service.StartOrReloadService(ctx, coreContent, nil); err == nil {
+	if err = c.startService(ctx, closeOperationApply, wasRunning, content, coreContent); err == nil {
 		c.confirmReplacedResources()
+		c.clearCoreCloseTimeout()
+		// The interrupted apply is history once an apply went through
+		// (SPEC 182 rule 11); a start or a rollback does not reset it.
+		c.stateAccess.Lock()
+		c.interruptedApply = false
+		c.stateAccess.Unlock()
 		_ = c.store.SetWasRunning(true)
 		result := applyResult{Outcome: applyApplied}
 		if saveErr := c.store.SaveLastGood(content); saveErr != nil {
@@ -343,7 +354,8 @@ func (c *controller) Apply(ctx context.Context, content string) applyResult {
 		c.announceFatal(previous, wasRunning, content, applyErr)
 		return applyResult{Outcome: applyFailed, Err: applyErr}
 	}
-	if rollbackErr := c.startCore(ctx, lastGood); rollbackErr != nil {
+	// The failed start has left no core running.
+	if rollbackErr := c.startCore(ctx, closeOperationApply, false, lastGood); rollbackErr != nil {
 		c.setFatal(rollbackErr)
 		combined := E.Cause(applyErr, "rollback also failed: "+rollbackErr.Error())
 		c.announceFatal(previous, wasRunning, lastGood, combined)
@@ -359,13 +371,14 @@ func (c *controller) Apply(ctx context.Context, content string) applyResult {
 }
 
 // startCore starts or reloads the core with content, the Tailscale paths
-// set (SPEC 176 §3).
-func (c *controller) startCore(ctx context.Context, content string) error {
+// set (SPEC 176 §3). operation and coreLive label its closes for the
+// deadline (see startService).
+func (c *controller) startCore(ctx context.Context, operation string, coreLive bool, content string) error {
 	coreContent, err := c.startContent(content)
 	if err != nil {
 		return err
 	}
-	return c.service.StartOrReloadService(ctx, coreContent, nil)
+	return c.startService(ctx, operation, coreLive, content, coreContent)
 }
 
 // tunNames is the live box's answer to "what are the tun interfaces called";
@@ -468,6 +481,11 @@ func referencesResource(content string, name string) bool {
 // Rollback re-applies last-good directly, skipping validation: it is the
 // emergency path and its content already passed the pipeline once.
 func (c *controller) Rollback(ctx context.Context) (applyResult, bool) {
+	return c.rollbackAs(ctx, closeOperationRollback)
+}
+
+// rollbackAs is Rollback with the operation the close deadline names.
+func (c *controller) rollbackAs(ctx context.Context, operation string) (applyResult, bool) {
 	c.applyAccess.Lock()
 	defer c.applyAccess.Unlock()
 	if c.closed {
@@ -495,11 +513,11 @@ func (c *controller) Rollback(ctx context.Context) (applyResult, bool) {
 			return applyResult{Outcome: applyFailed, Err: err}, true
 		}
 	}
-	err := c.startCore(ctx, lastGood)
+	err := c.startCore(ctx, operation, wasRunning, lastGood)
 	if err != nil && c.revertReplacedResources() > 0 {
 		// SPEC 159: last-good did not come up over an unconfirmed rule-set;
 		// once more over the bytes it is known to start with.
-		err = c.startCore(ctx, lastGood)
+		err = c.startCore(ctx, operation, false, lastGood)
 	}
 	if err != nil {
 		c.setFatal(err)
@@ -507,6 +525,7 @@ func (c *controller) Rollback(ctx context.Context) (applyResult, bool) {
 		return applyResult{Outcome: applyFailed, Err: err}, true
 	}
 	c.confirmReplacedResources()
+	c.clearCoreCloseTimeout()
 	_ = c.store.SetWasRunning(true)
 	c.setActive(lastGood, "")
 	c.announceSwap(origin, previous, wasRunning, "")
@@ -518,7 +537,7 @@ func (c *controller) Rollback(ctx context.Context) (applyResult, bool) {
 // independently of which config is loaded. Returns false when there is no
 // last-good to start from.
 func (c *controller) Start(ctx context.Context) (applyResult, bool) {
-	return c.Rollback(ctx)
+	return c.rollbackAs(ctx, closeOperationStart)
 }
 
 // Stop tears the core instance down while the daemon, its control channel and
@@ -537,7 +556,7 @@ func (c *controller) stopFrom(origin hookOrigin) error {
 	}
 	previous, wasRunning := c.liveFacts()
 	_ = c.store.SetWasRunning(false)
-	if err := c.service.CloseService(); err != nil {
+	if err := (labelledService{control: c, operation: closeOperationStop}).CloseService(); err != nil {
 		return err
 	}
 	c.stateAccess.Lock()
