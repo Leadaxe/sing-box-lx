@@ -85,7 +85,7 @@ func TestProcdRecipeContents(t *testing.T) {
 		docsURL + "#83-openwrt--procd-routers",            // ссылка на нужный раздел
 		"NOTHING was installed",                           // принцип виден оператору
 		"USE_PROCD=1",                                     // рецепт именно procd
-		"procd_set_param respawn",                         // служба переживает падение
+		"procd_set_param respawn 3600 5 0",                // служба переживает падение, без предела повторов (SPEC 182)
 		`procd_set_param limits nofile="1000000 1000000"`, // потолок дескрипторов (lex 2026-12-01)
 		"/etc/init.d/sing-box-lxd enable",                 // команды включения
 		"$(openssl rand -hex 32)",                         // секрет генерится на месте — openssl, busybox без xxd
