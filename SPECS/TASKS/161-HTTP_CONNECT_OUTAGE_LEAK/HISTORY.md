@@ -60,3 +60,22 @@ ShadowTLS дают таймаут и с двумя механизмами; вл�
 Попутно: при снятии в синке 166 HTTP-outbound потерял и перевод отказа назначения SPEC 138 — его
 вызывал только `handshake_lx.go`. С возвратом файла он вернулся.
 
+## 5. Линия 1.15: предел контекстом в `transport/http` (2026-12-09)
+
+На 1.15 HTTP-outbound не ходит через клиент `sing`: CONNECT делает `transport/http`. Апстрим до
+1.15.0-alpha.18 сам ограничивал обмен в трёх местах и снял предел вместе с SOCKS-ным (`67e6c92cd`).
+При мерже alpha.18 (`9a65820a1`) предел вернулся нашим `transport/http/handshake_lx.go`
+(`handshakeContextLx`) в тех же трёх местах; стражи — `TestLXConnectHandshakeBounded` и
+`TestLXConnectHandshakeBoundLeavesTunnel`.
+
+Форма линии 1.14, которую до 2026-12-11 описывал SPEC.md как текущую. Логика — в
+`protocol/http/handshake_lx.go`, два помеченных места в `protocol/http/outbound.go`: в конструкторе
+нижележащий дайлер оборачивается в `httpHandshakeDialerLx` (апстримная строка `Dialer: detour` не
+правится), в `DialContext` вместо `h.client.DialContext` зовётся `dialHTTPWithHandshakeTimeoutLx`.
+Та кладёт состояние попытки в значение контекста; обёртка дайлера дозванивается с исходным контекстом и
+после возврата ставит таймер, закрывающий соединение. Исход решает один атомарный переход между сторожем
+и завершением CONNECT: вызывающий получает либо туннель, который сторож уже не закроет, либо таймаут без
+соединения. Истечение возвращает `CONNECT handshake timeout` с `os.ErrDeadlineExceeded`. Порог —
+`httpConnectHandshakeTimeoutLx`. Тесты — `TestLxHTTPConnectOutage` (зависший CONNECT, неполный ответ,
+ранняя отмена и дедлайн, 503, освобождение сокета, `detour` после бюджета) и
+`TestLxHTTPConnectWatchdogRace` (ответы вокруг истечения сторожа) в `protocol/http/handshake_lx_test.go`.

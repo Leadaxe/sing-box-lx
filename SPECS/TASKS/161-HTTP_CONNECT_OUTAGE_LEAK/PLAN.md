@@ -2,6 +2,8 @@
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
+This is the plan of the 1.14 line. On the 1.15 line the bound is a context in `transport/http`, see [SPEC.md](SPEC.md#implementation).
+
 1. Capture a red integration test on the original outbound and a loopback stand
    with the official lx.33. Use only own processes in a cgroup.
 2. In `protocol/http/handshake_lx.go` a wrapper of the underlying dialer sets a watchdog

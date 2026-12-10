@@ -33,62 +33,39 @@ separately.
 
 ## Contract
 
-- The wait for HTTP CONNECT after the underlying connection is established is bounded by
-  `constant.TCPTimeout` (15 s), including writing the request and reading an incomplete response.
-- An earlier cancellation/deadline of the caller still interrupts the request.
-- Watchdog expiry returns `CONNECT handshake timeout` with
-  `os.ErrDeadlineExceeded`. Proxy responses and caller errors keep their cause.
-- On refusal or timeout the socket is closed; on success the watchdog is removed.
-- The outcome of an attempt is decided by one atomic transition between the watchdog and the finish of
-  CONNECT. The caller gets either a tunnel that the watchdog will no longer close,
-  or a timeout without a connection; if the response came when the watchdog was already closing
-  the socket, the connection is not returned.
-- The new timeout is not passed to `detour` and does not change the lifetime of a successful
-  transport, the original context and the `connect_timeout` of the underlying dialer.
-- HTTP headers, authorization and the tunnel bytes already read are preserved.
+- The CONNECT exchange with the proxy, once the connection to it is open, is bounded by
+  `constant.TCPTimeout` (15 s): writing the request and reading the response, over HTTP/1.1
+  (CONNECT and the upgrade tunnel) and over HTTP/2.
+- An earlier cancellation or deadline of the caller still interrupts the exchange.
+- Expiry returns the context error (`context.DeadlineExceeded`, `Timeout() == true`).
+  Proxy responses and other errors keep their cause.
+- On refusal or timeout the connection to the proxy is closed.
+- The bound covers the exchange only. It does not reach the dial of the proxy connection, `detour`
+  or an established tunnel: the handshake context is cancelled on return, and an HTTP/2 stream lives
+  on its own context.
 - No new JSON fields, build tags, dependencies or UI changes.
 
 ## Implementation
 
-On the 1.15 line the HTTP outbound does not use the `sing` client, and the form is different:
-`transport/http/handshake_lx.go` (`handshakeContextLx`, the threshold `handshakeTimeoutLx` = `C.TCPTimeout`)
-bounds the exchange by a context in the three places where upstream had its limit — `connectAndClose`,
-`roundTripHTTP2` (`client_h2.go`) and `openTunnelHTTP1AndClose` (`tunnel_client.go`); the guards are
-`TestLXConnectHandshakeBounded` and `TestLXConnectHandshakeBoundLeavesTunnel` in
-`transport/http/handshake_lx_test.go`. The rest of this section and the acceptance below are the 1.14 line.
+The logic is in `transport/http/handshake_lx.go`: `handshakeContextLx` derives a context with the
+timeout `handshakeTimeoutLx` (`C.TCPTimeout` by default; there is no config key, tests shorten it).
+Upstream bounded the exchange itself until 1.15.0-alpha.18 and dropped the bound together with the SOCKS
+one (`67e6c92cd`). Our call stands in the same three places, each a one-line `// lx: SPEC 161` insertion:
 
-The logic is in `protocol/http/handshake_lx.go`. In the upstream
-`protocol/http/outbound.go` there are two marked places (`// lx: SPEC 161`):
+- `connectAndClose` (`client_h2.go`) — HTTP/1.1 CONNECT;
+- `roundTripHTTP2` (`client_h2.go`) — HTTP/2 CONNECT, both for a plain dial and for a tunnel;
+- `openTunnelHTTP1AndClose` (`tunnel_client.go`) — the HTTP/1.1 upgrade tunnel.
 
-- in the constructor — a block before the `Outbound` literal that wraps the
-  underlying dialer in `httpHandshakeDialerLx`; the upstream line
-  `Dialer: detour` is not edited;
-- in `DialContext` — a call to `dialHTTPWithHandshakeTimeoutLx` instead of a direct
-  `h.client.DialContext`.
-
-`dialHTTPWithHandshakeTimeoutLx` puts the attempt state into a context value
-and calls the HTTP client from `sing`. The client calls the dialer wrapper; it dials
-with the underlying dialer and the original context and only after it returns sets
-the timer that closes the connection. When the client has returned, the function marks the
-attempt finished, stops the timer and zeroes the reference to it: `detour`
-may hold the dial context for the whole lifetime of the session, and the socket must not
-be kept alive through it. A wrapper called without state in the context
-returns the connection as upstream does, without a watchdog.
-
-The threshold is the package variable `httpConnectHandshakeTimeoutLx`, `constant.TCPTimeout` by default;
-there is no config key, tests shorten it.
+Each place already closes the connection when its context ends and returns `ctx.Err()`; the insertion only
+gives that context a deadline. On the 1.14 line the form was different (a watchdog around the `sing` HTTP
+client in `protocol/http`), see [HISTORY.md](HISTORY.md).
 
 ## Acceptance
 
-`TestLxHTTPConnectOutage` on real loopback TCP checks a hung CONNECT,
-an incomplete response, an early cancellation and deadline, 503, socket release and a successful
-connection through `detour` after the handshake budget.
-`TestLxHTTPConnectWatchdogRace` answers parallel CONNECTs within
-a few milliseconds around the watchdog expiry and checks the outcome of each
-attempt against the contract above. lx-ci runs the package under `-race`. A stand with a real HTTP proxy compares the accumulation of goroutines and fd under a
-controlled failure and checks traffic recovery.
-Builds are done with the submodules pinned in HEAD, without user
-changes to their working copies. A live VPN and the bundle binary are not touched.
+`transport/http/handshake_lx_test.go` on loopback TCP, HTTP/1.1, with the threshold shortened to 300 ms:
+`TestLXConnectHandshakeBounded` — a proxy that reads the request and never answers; the dial returns an
+error within the bound. `TestLXConnectHandshakeBoundLeavesTunnel` — a proxy that answers 200 and echoes;
+the tunnel still carries data three thresholds later. lx-ci runs `./transport/http/` under `-race`.
 
 ## Handshakes of other proxy nodes
 
