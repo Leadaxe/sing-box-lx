@@ -1,4 +1,4 @@
-# SPEC: 182 — LXD_FOREIGN_DIRS
+# SPEC: 183 — LXD_FOREIGN_DIRS
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 

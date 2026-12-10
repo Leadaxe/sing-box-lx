@@ -77,7 +77,7 @@ A section is named after the owner of its settings. Every key is optional; a mis
 | `hooks` | lifecycle scripts ([135](../135-LXD_HOOKS/SPEC.md)) | off | `hooks` (same place) |
 
 - The value rules of the old keys stay: `0` or no key for a limit or a retention means the default, a negative retention refuses the start, `listen` keeps both forms, `commands` and `hooks` are checked as before.
-- A relative `daemon.log.file` is taken from `state_dir`, like the directories (§3.1). The old `log_file` was taken from the directory the daemon was started in; the migration makes it absolute (§7.2). A `daemon.log.file` in a folder another user can write, or one that is not a regular file, is not written: [182](../182-LXD_FOREIGN_DIRS/SPEC.md) §4.2.
+- A relative `daemon.log.file` is taken from `state_dir`, like the directories (§3.1). The old `log_file` was taken from the directory the daemon was started in; the migration makes it absolute (§7.2). A `daemon.log.file` in a folder another user can write, or one that is not a regular file, is not written: [183](../183-LXD_FOREIGN_DIRS/SPEC.md) §4.2.
 - `commands` and `hooks` keep their keys and their place: a file that has only them is already in the new form.
 
 ## 3. Directories
@@ -130,7 +130,7 @@ At start, after `daemon.json` is read and before the control listener comes up:
 
 The key name in the text is the one that failed. Lying inside `<state_dir>` is allowed: three of the defaults do. The reasons: Tailscale cleanup deletes subdirectories of `<tailscale_dir>`, the resource store owns its whole directory, and the hooks directory is root-gated.
 
-[182](../182-LXD_FOREIGN_DIRS/SPEC.md) changes this for a folder another user can write (§2 there): `core.dir`, `resources.dir` and `tailscale.dir` in such a folder do not refuse the start and get nothing created in them; only the function of that directory is off, with a `WARN`. For `core.dir` the process does not enter it (step 4) and the core does not start while the control channel works ([182](../182-LXD_FOREIGN_DIRS/SPEC.md) §4.6). For `core.dir` the rows "cannot be created", "is not a directory" and "cannot enter" become the same "the core does not start" ([182](../182-LXD_FOREIGN_DIRS/SPEC.md) §4.6); the overlaps stay refusals of the start.
+[183](../183-LXD_FOREIGN_DIRS/SPEC.md) changes this for a folder another user can write (§2 there): `core.dir`, `resources.dir` and `tailscale.dir` in such a folder do not refuse the start and get nothing created in them; only the function of that directory is off, with a `WARN`. For `core.dir` the process does not enter it (step 4) and the core does not start while the control channel works ([183](../183-LXD_FOREIGN_DIRS/SPEC.md) §4.6). For `core.dir` the rows "cannot be created", "is not a directory" and "cannot enter" become the same "the core does not start" ([183](../183-LXD_FOREIGN_DIRS/SPEC.md) §4.6); the overlaps stay refusals of the start.
 
 ### 3.3 Changing a directory on a working machine
 
@@ -147,7 +147,7 @@ The process works from `<core_dir>` on every system and in every mode: console, 
 - The daemon itself opens nothing by a relative path: its own paths come from the absolute `<state_dir>` and from `daemon.json`; `--state-dir`, `-c` and the log are made absolute against the start directory before the process leaves it.
 - Named commands and hooks run from `/` (they set it themselves); they exist only on unix. On Windows they are not run at all, nothing to set.
 - The Tailscale path rules ([176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) §3.2) take a relative path of the config from `<core_dir>`, the way the core takes it.
-- The daemon neither checks nor changes the other paths of the core's config (`cache_file.path`, `log.output`, rule sets, certificates): an absolute path goes where the user pointed, a relative one lands in `<core_dir>`. The daemon adds no `log.output`: without it the core's lines go to the daemon's log. [182](../182-LXD_FOREIGN_DIRS/SPEC.md) §4.1 changes this for `log.output`: a file in a folder another user can write is removed from the core's copy, and the core's lines go to the daemon's log.
+- The daemon neither checks nor changes the other paths of the core's config (`cache_file.path`, `log.output`, rule sets, certificates): an absolute path goes where the user pointed, a relative one lands in `<core_dir>`. The daemon adds no `log.output`: without it the core's lines go to the daemon's log. [183](../183-LXD_FOREIGN_DIRS/SPEC.md) §4.1 changes this for `log.output`: a file in a folder another user can write is removed from the core's copy, and the core's lines go to the daemon's log.
 
 ## 5. The core's log file
 
@@ -158,7 +158,7 @@ If the active config sets `log.output` to a file (not empty, `stderr`, `stdout`)
 - by size: when the file exceeds `max_size_mb`; by age: every `max_age_hours` from the daemon's start; copies `<file>.1` … `<file>.<max_backups>`;
 - the daemon holds no descriptor of the file between rotations and rotates only while the core is running with this config; the path follows the config on every apply;
 - the file is rotated only if it is a regular file (`Lstat`, not a symlink, not a device or a pipe); otherwise one line per apply: `WARN lxd: core log <path> is not a regular file; not rotated`;
-- [182](../182-LXD_FOREIGN_DIRS/SPEC.md) §4.1 replaces the check above: the folder and the file pass its rule before the core gets the config and before every rotation; a file that fails is not given to the core at all, and the rotation opens the file once without following a link and truncates it by its descriptor;
+- [183](../183-LXD_FOREIGN_DIRS/SPEC.md) §4.1 replaces the check above: the folder and the file pass its rule before the core gets the config and before every rotation; a file that fails is not given to the core at all, and the rotation opens the file once without following a link and truncates it by its descriptor;
 - if the path is the daemon's own log, the daemon's rotation owns it and the core limits are not applied: `WARN lxd: core log <path> is the daemon's log; rotated by daemon.log`.
 
 The default 3 MB / 1 copy / 24 h changes the behavior for a config whose log file used to grow without a limit; that is intended.
