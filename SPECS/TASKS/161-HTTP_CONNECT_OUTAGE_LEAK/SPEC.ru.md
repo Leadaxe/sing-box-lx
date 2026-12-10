@@ -57,10 +57,10 @@ HTTP-прокси принимает TCP и CONNECT, но не отвечает.
 - `connectAndClose` (`client_h2.go`) — CONNECT по HTTP/1.1;
 - `roundTripHTTP2` (`client_h2.go`) — CONNECT по HTTP/2, и для обычного дозвона, и для туннеля;
 - `openTunnelHTTP1AndClose` (`tunnel_client.go`) — upgrade-туннель по HTTP/1.1;
-- `http3ClientImpl.DialContext` (`client_h3.go`) — CONNECT по HTTP/3 у outbound `http` с `version: 3`;
-  предел начинается до того, как взято QUIC-соединение, у которого свой предел рукопожатия.
+- `openStream` (`client_h3.go`) — CONNECT по HTTP/3 у outbound `http` с `version: 3`, через
+  `handshakeContextH3Lx`; предел начинается, когда QUIC-соединение и поток запроса уже есть.
 
-Открытие туннеля по HTTP/3 (`OpenTunnel`, `masque-client`) здесь не ограничено: профиль WARP ограничивает
+Открытие туннеля по HTTP/3 (`OpenTunnel`, `masque-client`, extended CONNECT) здесь не ограничено: профиль WARP ограничивает
 его `HTTP3ConnectBudget` (3 с), прочие профили ждут ответа, как сейчас апстрим.
 
 Каждое место уже закрывает соединение, когда его контекст кончается, и возвращает `ctx.Err()`; вставка
@@ -73,11 +73,11 @@ HTTP-прокси принимает TCP и CONNECT, но не отвечает.
 `TestLXConnectHandshakeBounded` — прокси читает запрос и не отвечает; дозвон возвращает
 ошибку в пределах порога. `TestLXConnectHandshakeBoundLeavesTunnel` — прокси отвечает 200 и шлёт эхо;
 туннель передаёт данные и через три порога. `client_h3_lx_test.go` (тег `with_quic`) — те же два случая по HTTP/3 против `http3.Server` из `quic-go`
-на loopback. `handshake_outage_lx_test.go` — случаи, которые покрывала линия 1.14: ответ, оборванный в заголовке,
+на loopback, и дозвон QUIC-сессии не получает нашего дедлайна. `handshake_outage_lx_test.go` — случаи, которые покрывала линия 1.14: ответ, оборванный в заголовке,
 кончается на пределе с `context.DeadlineExceeded`; 503 возвращается сразу со своим статусом; отмена
 и более ранний дедлайн вызывающего побеждают; байты, пришедшие вместе с 200, переживают предел; ответы
 ровно на истечении дают рабочий туннель или дедлайн, но не закрытый туннель; при неудаче сокет к прокси
-закрыт. По HTTP/2 (`net/http` с TLS на loopback): молчащий прокси кончается на пределе, поток отменён,
+закрыт; дозвон до прокси не получает нашего дедлайна. По HTTP/2 (`net/http` с TLS на loopback): молчащий прокси кончается на пределе, поток отменён,
 туннель переживает предел. lx-ci гоняет `./transport/http/` под `-race` с `with_quic`.
 
 ## Рукопожатия других прокси-узлов

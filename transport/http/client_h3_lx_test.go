@@ -18,6 +18,7 @@ import (
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 )
 
 // lx: SPEC 161 — CONNECT over HTTP/3. The QUIC handshake has a bound of its
@@ -25,6 +26,10 @@ import (
 // the handshake and never answers parked DialContext for ever.
 
 func startHTTP3ConnectProxy(t *testing.T, handler http.HandlerFunc) http3Client {
+	return startHTTP3ConnectProxyVia(t, handler, nil)
+}
+
+func startHTTP3ConnectProxyVia(t *testing.T, handler http.HandlerFunc, dialer N.Dialer) http3Client {
 	t.Helper()
 	// httptest only lends its certificate.
 	certSource := httptest.NewTLSServer(http.NotFoundHandler())
@@ -56,6 +61,7 @@ func startHTTP3ConnectProxy(t *testing.T, handler http.HandlerFunc) http3Client 
 	client, err := newHTTP3Client(ClientOptions{
 		Server:    M.ParseSocksaddr(address),
 		TLSConfig: tlsConfig,
+		RawDialer: dialer,
 	}, "", &atomic.Bool{})
 	if err != nil {
 		t.Fatal(err)
@@ -141,5 +147,28 @@ func TestLXConnectHandshakeBoundLeavesTunnelHTTP3(t *testing.T) {
 	}
 	if string(echo) != string(payload) {
 		t.Fatalf("echo mismatch: %q", echo)
+	}
+}
+
+// The bound starts once the QUIC connection is there: the dial of the shared
+// session (a detour) gets no deadline of ours.
+func TestLXConnectHandshakeBoundSparesDialHTTP3(t *testing.T) {
+	old := handshakeTimeoutLx
+	handshakeTimeoutLx = 300 * time.Millisecond
+	t.Cleanup(func() { handshakeTimeoutLx = old })
+
+	dialer := &deadlineRecordingDialer{Dialer: N.SystemDialer}
+	client := startHTTP3ConnectProxyVia(t, func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusOK)
+		writer.(http.Flusher).Flush()
+		<-request.Context().Done()
+	}, dialer)
+	conn, err := client.DialContext(context.Background(), M.ParseSocksaddrHostPort("example.com", 443))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	if dialer.dials.Load() == 0 || dialer.sawDeadline.Load() {
+		t.Fatalf("dials %d, a deadline on the dial context: %v", dialer.dials.Load(), dialer.sawDeadline.Load())
 	}
 }

@@ -17,10 +17,23 @@ import (
 // places); it dropped the bounds together with the SOCKS one ("remove
 // SOCKS/HTTP handshake timeouts", stable 67e6c92cd). handshakeContextLx stands
 // in four: HTTP/1.1 and HTTP/2 CONNECT, the HTTP/1.1 tunnel and HTTP/3
-// CONNECT. The bound covers the exchange only: an HTTP/2 or HTTP/3 stream
-// lives on its own context, and the connection to the proxy outlives it.
+// CONNECT. The bound covers the exchange only: it starts once the connection
+// to the proxy is there, and an HTTP/2 or HTTP/3 stream lives on its own
+// context.
 var handshakeTimeoutLx = C.TCPTimeout
 
 func handshakeContextLx(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, handshakeTimeoutLx)
+}
+
+// handshakeContextH3Lx is the bound of an HTTP/3 CONNECT, taken once the QUIC
+// connection and the request stream are there. A tunnel open (extended
+// CONNECT, masque-client) keeps the caller's context: the WARP profile bounds
+// it with HTTP3ConnectBudget, and a bound here would end it as a plain
+// deadline instead of ErrHTTP3Unavailable.
+func handshakeContextH3Lx(ctx context.Context, extendedConnect bool) (context.Context, context.CancelFunc) {
+	if extendedConnect {
+		return ctx, func() {}
+	}
+	return handshakeContextLx(ctx)
 }

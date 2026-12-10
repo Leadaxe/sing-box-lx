@@ -415,3 +415,45 @@ func TestLXConnectHandshakeBoundLeavesTunnelHTTP2(t *testing.T) {
 		t.Fatalf("echo mismatch: %q", echo)
 	}
 }
+
+// deadlineRecordingDialer records whether the context of each dial to the
+// proxy carries a deadline.
+type deadlineRecordingDialer struct {
+	N.Dialer
+	sawDeadline atomic.Bool
+	dials       atomic.Int32
+}
+
+func (d *deadlineRecordingDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	d.dials.Add(1)
+	if _, hasDeadline := ctx.Deadline(); hasDeadline {
+		d.sawDeadline.Store(true)
+	}
+	return d.Dialer.DialContext(ctx, network, destination)
+}
+
+// The bound covers the exchange only: the dial to the proxy (a detour) gets
+// the caller's context without a deadline of ours.
+func TestLXConnectHandshakeBoundSparesDial(t *testing.T) {
+	shortenHandshakeBound(t, 300*time.Millisecond)
+	server, requested, _ := startOutageProxy(t, func(conn net.Conn, reader *std_bufio.Reader) error {
+		if _, err := io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+			return err
+		}
+		_, err := io.Copy(conn, reader)
+		return err
+	})
+	dialer := &deadlineRecordingDialer{Dialer: N.SystemDialer}
+	client, err := NewClient(ClientOptions{Server: server, Version: 1, Dialer: dialer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := awaitOutage(t, requested, dialOutage(context.Background(), client), 5*time.Second)
+	if response.err != nil {
+		t.Fatal(response.err)
+	}
+	response.conn.Close()
+	if dialer.dials.Load() == 0 || dialer.sawDeadline.Load() {
+		t.Fatalf("dials %d, a deadline on the dial context: %v", dialer.dials.Load(), dialer.sawDeadline.Load())
+	}
+}

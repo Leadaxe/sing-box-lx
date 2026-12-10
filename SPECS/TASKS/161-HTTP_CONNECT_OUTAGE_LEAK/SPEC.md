@@ -57,10 +57,10 @@ stands in four, each a one-line `// lx: SPEC 161` insertion:
 - `connectAndClose` (`client_h2.go`) — HTTP/1.1 CONNECT;
 - `roundTripHTTP2` (`client_h2.go`) — HTTP/2 CONNECT, both for a plain dial and for a tunnel;
 - `openTunnelHTTP1AndClose` (`tunnel_client.go`) — the HTTP/1.1 upgrade tunnel;
-- `http3ClientImpl.DialContext` (`client_h3.go`) — HTTP/3 CONNECT of the `http` outbound with `version: 3`;
-  the bound starts before the QUIC connection is taken, which has a handshake bound of its own.
+- `openStream` (`client_h3.go`) — HTTP/3 CONNECT of the `http` outbound with `version: 3`, through
+  `handshakeContextH3Lx`; the bound starts once the QUIC connection and the request stream are there.
 
-The HTTP/3 tunnel open (`OpenTunnel`, `masque-client`) is not bounded here: the WARP profile bounds it
+The HTTP/3 tunnel open (`OpenTunnel`, `masque-client`, extended CONNECT) is not bounded here: the WARP profile bounds it
 with `HTTP3ConnectBudget` (3 s), other profiles wait for the response as upstream does now.
 
 Each place already closes the connection when its context ends and returns `ctx.Err()`; the insertion only
@@ -73,11 +73,11 @@ client in `protocol/http`), see [HISTORY.md](HISTORY.md).
 `TestLXConnectHandshakeBounded` — a proxy that reads the request and never answers; the dial returns an
 error within the bound. `TestLXConnectHandshakeBoundLeavesTunnel` — a proxy that answers 200 and echoes;
 the tunnel still carries data three thresholds later. `client_h3_lx_test.go` (tag `with_quic`) — the same two cases over HTTP/3 against a `quic-go`
-`http3.Server` on loopback. `handshake_outage_lx_test.go` — the cases the 1.14 line covered: a response cut
+`http3.Server` on loopback, and the dial of the QUIC session gets no deadline of ours. `handshake_outage_lx_test.go` — the cases the 1.14 line covered: a response cut
 in the header ends at the bound with `context.DeadlineExceeded`; a 503 comes back at once with its status;
 the caller's cancellation and an earlier caller deadline win; bytes that came with the 200 survive the bound;
 answers right at the expiry give a working tunnel or the deadline, never a closed tunnel; on a failure
-the socket to the proxy is closed. Over HTTP/2 (`net/http` with TLS on loopback): a silent proxy ends at
+the socket to the proxy is closed; the dial to the proxy gets no deadline of ours. Over HTTP/2 (`net/http` with TLS on loopback): a silent proxy ends at
 the bound and the stream is cancelled, a tunnel outlives the bound. lx-ci runs `./transport/http/` under `-race`
 with `with_quic`.
 
