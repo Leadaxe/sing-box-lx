@@ -4,7 +4,7 @@
 
 Project principles. If this document conflicts with any SPEC/PLAN/FEATURE, this document wins.
 Architectural landmarks and implementation references live elsewhere, in [README.md → "Landmarks
-and references"](README.md#ориентиры-и-референсы).
+and references"](README.md#landmarks-and-references).
 
 ---
 

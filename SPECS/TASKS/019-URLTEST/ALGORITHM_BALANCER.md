@@ -1,1087 +1,1167 @@
-# ALGORITHM: 019 — балансер: самовосстановление пула `round_robin`
+# ALGORITHM: 019 — balancer: self-healing of the `round_robin` pool
 
-**Фича:** [007-URLTEST_BALANCE](../../FEATURES/007-URLTEST_BALANCE/FEATURE.md) · контракт — [SPEC.md](SPEC.md) · составлен в задаче [138](HISTORY.md#task-138); общий слой проверок — [ALGORITHM.md](ALGORITHM.md)
+> 🌐 Русская версия: **[ALGORITHM_BALANCER.ru.md](ALGORITHM_BALANCER.ru.md)**.
 
-Формальное описание алгоритма: что группа наблюдает, что из этого вправе вывести и что делает.
-Реализация сюда не входит. Документ — основание для проверки кода: каждое действие кода должно
-быть применением одного правила из §4, каждое правило — следовать из аксиом §3.
+**Feature:** [007-URLTEST_BALANCE](../../FEATURES/007-URLTEST_BALANCE/FEATURE.md) · contract — [SPEC.md](SPEC.md) · written in task [138](HISTORY.md#task-138); shared layer of checks — [ALGORITHM.md](ALGORITHM.md)
 
-Статус: утверждён владельцем вместе с ответами на вопросы сверки кода (V1–V11, 2026-11-25), ответы
-внесены в правила. Перечень расхождений с прежним кодом — §8. Решения владельца, внесённые в правила: мягкие
-признаки по одному не дают выводов (A0); уход клиента — `CANCEL`, молчание назначения меряется порогом
-группы `T_site`; повтор по мягкому признаку остаётся; слот оценивается целиком, как маршрут (П);
-ключ сдвигается по второму мягкому признаку при доказанно живом узле между попытками (K2); явный
-отказ и `LOCAL` на подключении к узлу запускают пробу жизни; обход слота — сразу только по
-медленному признаку (S1, S2); заморозку включает только сигнал платформы (N3), опрос кандидатов
-ограничен `k` пачками на проверку; молчание, неявный отказ и отказ `detour` идут в счёт узла (Q1);
-ключ с пометкой K5 сохраняет повтор по `FAIL_NODE`; кандидат встаёт в слот только по ответу своей пробы
-(§5); в заморозке повтор открытия работает, а выводов и записи состояния группы нет (N0, 2026-11-25).
-Решения раунда 9 (R1–R8, §9) внесены в правила: вычеркнутый узел покидает слот сразу, пустой слот
-запускает только поиск замены, не проверку пула (§4.2, §5); единая нарастающая пауза раундов
-(W, §4.6); решающая проба и общий на ядро потолок проб в полёте (§4.7, L3); второе вычёркивание — карантин
-(Q4); `code=1` SOCKS и уход клиента (§2); повтор только во внешней rr-группе (§5).
-Решения ревью 9 (2026-11-25, §9) внесены в правила: живая history кандидата (§5), повтор при
-вложенном `urltest`-члене (§5), флаг прогона только на запись слота (§5), раунд без проб (W1),
-исключение собственной первой пробы из U3 (§4.7), прогон и вычеркнутый узел (§5).
-Решения по стенду 10 и стенду `impair` (2026-11-25, §9) внесены в правила: прогон без ответа ничего
-не меняет (§5), прогон не ставит в слот узел, вычеркнутый во время этого прогона, и раскладка
-отдаёт дыру следующему живому (§5), молчащий узел в стартовом пуле — ограничение (§6), живой
-медленный узел, вычеркнутый по D1, — ограничение (§6).
-Решения по стенду `impair` v2 (2026-11-26, §9): жизнь узла определяет адрес пробы, как у апстрима
-(§1, сценарий 22); одна остановка узла — несколько признаков Q2 (§6).
+A formal description of the algorithm: what the group observes, what it may infer from that, and
+what it does. The implementation is out of scope. The document is the basis for checking the code:
+every action of the code must be an application of one rule from §4, and every rule must follow
+from the axioms of §3.
 
-## 1. Скрытое состояние мира
+Status: approved by the owner together with the answers to the code-check questions (V1–V11,
+2026-11-25); the answers are folded into the rules. The list of differences from the earlier code is
+in §8. Owner decisions folded into the rules: soft signs alone give no conclusions (A0); a client
+leaving is `CANCEL`, and silence of the destination is measured by the group threshold `T_site`;
+the retry on a soft sign stays; a slot is judged as a whole, as a route (`П`); the key is shifted on
+the second soft sign when the node is proven alive between the attempts (K2); an explicit refusal
+and `LOCAL` on connecting to a node start a liveness probe; a slot bypass starts at once only on a
+slow sign (S1, S2); only a platform signal turns on the freeze (N3), and candidate polling is
+limited to `k` batches per check; silence, an implicit refusal and a `detour` refusal count toward
+the node (Q1); a key marked K5 keeps the retry on `FAIL_NODE`; a candidate enters a slot only on
+the answer to its own probe (§5); during the freeze the open retry works, but there are no
+conclusions and no writes to the group state (N0, 2026-11-25).
+The decisions of round 9 (R1–R8, §9) are folded into the rules: a struck-off node leaves the slot at
+once, and an empty slot starts only a replacement search, not a pool check (§4.2, §5); a single
+growing round pause (W, §4.6); a decisive probe and a per-core cap on probes in flight (§4.7, L3);
+the second strike-off is a quarantine (Q4); SOCKS `code=1` and a client leaving (§2); a retry only
+in the outer rr group (§5).
+The decisions of review 9 (2026-11-25, §9) are folded into the rules: the live history of a
+candidate (§5), the retry with a nested `urltest` member (§5), the run flag only for writing a slot
+(§5), a round without probes (W1), the exclusion of the node's own first probe from U3 (§4.7), a
+run and a struck-off node (§5).
+The decisions from stand 10 and the `impair` stand (2026-11-25, §9) are folded into the rules: a run
+without an answer changes nothing (§5), a run does not put into a slot a node struck off during that
+same run, and the layout hands the hole to the next live node (§5), a silent node in the starting
+pool is a limitation (§6), a live slow node struck off by D1 is a limitation (§6).
+The decisions from the `impair` v2 stand (2026-11-26, §9): the liveness of a node is determined by
+the probe address, as upstream does (§1, scenario 22); one node stop gives several Q2 signs (§6).
 
-Группа его не видит и восстанавливает по наблюдениям.
+## 1. Hidden state of the world
 
-- `Net(t) ∈ {up, down}` — своя сеть устройства.
-- `Node(n, t) ∈ {alive, dead}` — узел `n` обслуживает соединения. Узел — весь маршрут слота:
-  сервер, его `detour`, транспортная сессия (принцип П, §3). Зависший узел (принимает
-  соединение и молчит) — `dead`. Жизнь узла группа судит по адресу пробы (`url` группы), как
-  апстримный urltest: узел, не пропускающий адрес пробы — отказом или молчанием, — для группы
-  мёртв, даже если через него ходит другой трафик; `ANSWER` трафика только откладывает D1
-  (сценарий 22, решение владельца 2026-11-26).
-- `Path(n, t) ≡ Net(t) = up ∧ Node(n, t) = alive` — путь через узел работает.
-- `Site(d, n) ∈ {ok, refuse, silent}` — как назначение `d` отвечает через узел `n`.
-- `Flaky(n) ∈ [0, 1]` — доля соединений, которые живой узел `n` не обслужил, а другой узел пула
-  обслужил.
+The group does not see it and reconstructs it from observations.
 
-Обозначения: `P` — узлы пула, `C` — узлы группы вне пула, `T` = 15 с — таймаут пробы,
-`H` = 5 с — порог ожидания, `ρ` = 1 с — начальный таймаут повторной передачи транспорта,
-`k` = 2 — предел пачек кандидатов на одну проверку, `c` — курсор по `C` (позиция, с которой
-следующий раунд продолжает опрос кандидатов; идёт по кругу), `U` = 16 — потолок проб
-самовосстановления в полёте на экземпляр ядра (§4.7), `g` — ступень паузы раундов группы (§4.6),
-`key(c)` — sticky-ключ соединения с адресатом (нет ключа — K1, K2, K5 не применяются, а Q1 считает
-каждый признак без ограничения «раз на ключ»).
+- `Net(t) ∈ {up, down}` — the device's own network.
+- `Node(n, t) ∈ {alive, dead}` — node `n` serves connections. The node is the whole route of the
+  slot: the server, its `detour`, the transport session (principle `П`, §3). A hung node (accepts a
+  connection and stays silent) is `dead`. The group judges the liveness of a node by the probe
+  address (the group's `url`), like the upstream urltest: a node that does not pass the probe
+  address — by refusal or by silence — is dead for the group, even if other traffic goes through
+  it; `ANSWER` of traffic only postpones D1 (scenario 22, owner's decision 2026-11-26).
+- `Path(n, t) ≡ Net(t) = up ∧ Node(n, t) = alive` — the path through the node works.
+- `Site(d, n) ∈ {ok, refuse, silent}` — how destination `d` responds through node `n`.
+- `Flaky(n) ∈ [0, 1]` — the share of connections that live node `n` did not serve and another node
+  of the pool did.
 
-## 2. Наблюдения
+Notation: `P` — pool nodes, `C` — group nodes outside the pool, `T` = 15 s — probe timeout,
+`H` = 5 s — wait threshold, `ρ` = 1 s — initial transport retransmission timeout,
+`k` = 2 — limit of candidate batches per check, `c` — cursor over `C` (the position from which the
+next round continues polling candidates; goes in a circle), `U` = 16 — cap of self-healing probes
+in flight per core instance (§4.7), `g` — step of the group's round pause (§4.6),
+`key(c)` — the sticky key of a connection to a destination (no key — K1, K2, K5 do not apply, and
+Q1 counts every sign without the "once per key" limit).
 
-Единственный источник знаний — **обмен**: запрос через узел и его исход.
+## 2. Observations
+
+The only source of knowledge is an **exchange**: a request through a node and its outcome.
 
 ```
 X = (n, target, a, w, b, res)
-  n       узел
-  target  URL пробы | назначение d
-  a       момент начала (выбор узла)
-  w       момент первой отправки клиента (для пробы w = a)
-  b       момент исхода
+  n       node
+  target  probe URL | destination d
+  a       start moment (node selection)
+  w       moment of the client's first send (for a probe w = a)
+  b       outcome moment
   res     ∈ {ANSWER, REFUSE_DST, FAIL_NODE, SILENT, LOCAL, CANCEL}
 ```
 
-Моменты `a`, `w`, `b`, границы раундов и пауз, `E` — метки одних часов, и две разные метки
-никогда не равны: часы правил строго растут (`rrNow`), ничью двух событий разводит порядок, в
-котором они случились. Правила со сравнениями `≤`, `≥`, `<` написаны под такие часы. Монотонные
-часы Go на Windows стоят до 15,6 мс, и без этого два события одного тика сравнялись бы — выбор
-до раунда выглядел бы выбором в раунде ([#89](https://github.com/Leadaxe/sing-box-lx/issues/89)).
-С историей, которую пишет остальной sing-box, метка сравнивается с тем же исходом, что давала
-ничья: история, записанная позже в том же тике, не новее метки. Начало прогона, которое ищет историю
-вложенной группы «не раньше себя», берётся обычным `time.Now`.
+The moments `a`, `w`, `b`, the boundaries of rounds and pauses, `E` are stamps of one clock, and two
+different stamps are never equal: the rules' clock strictly grows (`rrNow`), and a tie between two
+events is broken by the order in which they happened. The rules with the comparisons `≤`, `≥`, `<`
+are written for such a clock. The Go monotonic clock on Windows ticks up to 15.6 ms, and without
+this two events of one tick would compare equal — a selection before a round would look like a
+selection in the round ([#89](https://github.com/Leadaxe/sing-box-lx/issues/89)).
+With the history that the rest of sing-box writes, a stamp is compared with the same outcome that a
+tie gave: history written later in the same tick is not newer than the stamp. The start of a run
+that looks for the history of a nested group "no earlier than itself" is taken with the ordinary
+`time.Now`.
 
-Исходы обмена «соединение приложения через `n` к `d`»:
+Outcomes of the exchange "an application connection through `n` to `d`":
 
-| res | Вид | Что наблюдается |
-|-----|-----|-----------------|
-| `ANSWER` | жёсткий | пришёл первый байт от `d` |
-| `REFUSE_DST` явный | жёсткий | ответ протокола листа `n` с отказом по назначению (код SOCKS, кроме `code=1`; статус HTTP CONNECT), выставленный **самим листом**; либо отказ в подключении или сброс от `d` на открытии у листа, который сам ходит до `d` (`direct`, endpoint, MASQUE) |
-| `REFUSE_DST` неявный | мягкий | соединение открыто, клиент отправил данные и свою сторону не закрывал, удалённая сторона закрыла этот поток без единого байта и без кода; обрыв транспортной сессии узла (таймаут простоя QUIC, обрыв mux-сессии) у открытого соединения наблюдается так же |
-| `FAIL_NODE` | мягкий | открытие не удалось: активный отказ (отказ в подключении, сброс, EOF, ошибка рукопожатия, ошибка транспортной сессии узла) либо таймаут открытия; отказ промежуточного `detour`, в том числе с кодом; ответ SOCKS `code=1` (general failure) — отказ узла, не назначения |
-| `SILENT` | мягкий | открыто, клиент отправил в `w`, соединение ещё ждёт, первого байта нет дольше `T_site`, и путь через `n` подтверждён в первой половине ожидания: в момент осмотра `t` выполнено `t − w ≥ T_site` и `Live` (§3) |
-| `LOCAL` | — | ошибка без ответа удалённой стороны по этому обмену: нет маршрута, сеть или узел сети недоступны (в том числе по ICMP), интерфейс выключен, ошибка привязки адреса |
-| `CANCEL` | мягкий | клиент отменил открытие или ушёл без байта — в любой момент, раньше или позже `T_site`; чтение со стороны клиента кончилось (EOF, закрытие входящей стороны) до первого байта от узла; соединение закрыла сама группа (вердикт D1, прерывание группы, закрытие группы) |
+| res | Kind | What is observed |
+|-----|------|------------------|
+| `ANSWER` | hard | the first byte from `d` arrived |
+| `REFUSE_DST` explicit | hard | a reply of the protocol of leaf `n` refusing by destination (a SOCKS code other than `code=1`; an HTTP CONNECT status), issued **by the leaf itself**; or a refusal to connect or a reset from `d` on open at a leaf that itself goes to `d` (`direct`, endpoint, MASQUE) |
+| `REFUSE_DST` implicit | soft | the connection is open, the client sent data and did not close its side, the remote side closed this stream without a single byte and without a code; a break of the node's transport session (QUIC idle timeout, mux session break) on an open connection is observed the same way |
+| `FAIL_NODE` | soft | the open failed: an active refusal (connection refused, reset, EOF, handshake error, node transport session error) or an open timeout; a refusal by an intermediate `detour`, including one with a code; a SOCKS `code=1` (general failure) reply — a refusal by the node, not by the destination |
+| `SILENT` | soft | open, the client sent at `w`, the connection is still waiting, there is no first byte for longer than `T_site`, and the path through `n` is confirmed in the first half of the wait: at the inspection moment `t`, `t − w ≥ T_site` and `Live` (§3) hold |
+| `LOCAL` | — | an error without a reply from the remote side for this exchange: no route, network or network node unreachable (including by ICMP), interface down, address bind error |
+| `CANCEL` | soft | the client cancelled the open or left without a byte — at any moment, earlier or later than `T_site`; reading on the client side ended (EOF, closing of the incoming side) before the first byte from the node; the connection was closed by the group itself (verdict D1, group abort, group close) |
 
-Исходы обмена «проба через `n`»: `ANSWER` · `FAIL_NODE` (активный отказ) · `SILENT` (`b − a = T`) · `LOCAL`.
-Исход пробы сам по себе — тоже мягкий признак; жёстким он становится в сравнении с контролем (D1).
+Outcomes of the exchange "a probe through `n`": `ANSWER` · `FAIL_NODE` (active refusal) · `SILENT` (`b − a = T`) · `LOCAL`.
+The outcome of a probe is itself a soft sign; it becomes hard in comparison with the control (D1).
 
-**Распознавание по платформам.** Ошибка открытия относится к классу по любому звену своей цепочки
-обёрток; строки сравниваются целиком с текстом звена, у которого нет вложенной ошибки.
+**Recognition by platform.** An open error belongs to a class by any link of its chain of wrappers;
+strings are compared in full with the text of the link that has no nested error.
 
-| Класс | unix, android, darwin | Windows (`syscall.Errno` числом) | строки |
+| Class | unix, android, darwin | Windows (`syscall.Errno` as a number) | strings |
 |-------|-----------------------|----------------------------------|--------|
-| `LOCAL` | `ENETUNREACH`, `EHOSTUNREACH`, `ENETDOWN`, `EHOSTDOWN`, `EADDRNOTAVAIL` | 10051, 10065, 10050, 10064, 10049 (`WSAENETUNREACH`, `WSAEHOSTUNREACH`, `WSAENETDOWN`, `WSAEHOSTDOWN`, `WSAEADDRNOTAVAIL`) | `tun.ErrNoRoute` («no route to internet», нет маршрута по умолчанию при `auto_detect_interface`); «no available network interface» (параллельный dialer без интерфейса); gVisor: «network is unreachable», «no route to host», «host is down», «machine is not on the network», «bad local address» |
-| активный отказ | `ECONNREFUSED`, `ECONNRESET` | 10061, 10054 (`WSAECONNREFUSED`, `WSAECONNRESET`) | gVisor: «connection was refused», «connection reset by peer» |
-| таймаут открытия | ошибка с `Timeout()`, истёкший срок контекста или дедлайна | 10060 (`WSAETIMEDOUT`) | gVisor: «operation timed out» |
+| `LOCAL` | `ENETUNREACH`, `EHOSTUNREACH`, `ENETDOWN`, `EHOSTDOWN`, `EADDRNOTAVAIL` | 10051, 10065, 10050, 10064, 10049 (`WSAENETUNREACH`, `WSAEHOSTUNREACH`, `WSAENETDOWN`, `WSAEHOSTDOWN`, `WSAEADDRNOTAVAIL`) | `tun.ErrNoRoute` ("no route to internet", no default route with `auto_detect_interface`); "no available network interface" (a parallel dialer without an interface); gVisor: "network is unreachable", "no route to host", "host is down", "machine is not on the network", "bad local address" |
+| active refusal | `ECONNREFUSED`, `ECONNRESET` | 10061, 10054 (`WSAECONNREFUSED`, `WSAECONNRESET`) | gVisor: "connection was refused", "connection reset by peer" |
+| open timeout | an error with `Timeout()`, an expired context or deadline | 10060 (`WSAETIMEDOUT`) | gVisor: "operation timed out" |
 
-Строки gVisor приходят от стека WireGuard и AWG: он отдаёт ошибку `tcpip` текстом
-(`errors.New(err.String())`), а не кодом. Активный отказ — явный `REFUSE_DST` только у листа,
-который сам ходит до `d` (§2, таблица), у остальных — `FAIL_NODE`. Остальные ошибки открытия —
-`FAIL_NODE` с активным отказом.
+The gVisor strings come from the WireGuard and AWG stack: it returns the `tcpip` error as text
+(`errors.New(err.String())`), not as a code. An active refusal is an explicit `REFUSE_DST` only at a
+leaf that itself goes to `d` (§2, table); at the others it is `FAIL_NODE`. The other open errors are
+`FAIL_NODE` with an active refusal.
 
-**Уход клиента ничего не доказывает.** Клиент вправе ждать сколько хочет и рвать соединение когда
-хочет. `SILENT` определяется только порогом группы `T_site` и только пока соединение ждёт; ушедший
-раньше клиент даёт `CANCEL`, из которого ничего не выводится и который никуда не считается.
-Клиент, закрывший свою сторону до первого байта от узла, — тоже `CANCEL`: такой обмен выходит из
-учёта `SILENT`, счёта Q1, памяти K2 и обхода слота (S2). Законное полузакрытие (клиент дописал
-запрос и ждёт ответа) при этом теряет мягкий признак — безопасная сторона.
-`LOCAL` получает повтор (§5) и выводов не даёт: причина может быть в своей сети, в чужом
-маршрутизаторе по дороге к `d`, в самом узле, и по ошибке они не различаются. `LOCAL` на открытии к
-адресу прокси-узла (не у листа, который сам ходит до `d`) ещё запускает пробу жизни узла (S1):
-выключенный сервер у многих хостеров отвечает быстрой ошибкой «узел недоступен», а не тишиной, а
-провайдер при блокировке адреса подставляет «сеть недоступна».
+**A client leaving proves nothing.** The client may wait as long as it wants and break the
+connection when it wants. `SILENT` is defined only by the group threshold `T_site` and only while
+the connection waits; a client that left earlier gives `CANCEL`, from which nothing is inferred and
+which is counted nowhere.
+A client that closed its side before the first byte from the node is also `CANCEL`: such an exchange
+drops out of the `SILENT` accounting, the Q1 count, the K2 memory and the slot bypass (S2). A
+legitimate half-close (the client finished writing the request and waits for the reply) loses the
+soft sign this way — the safe side.
+`LOCAL` gets a retry (§5) and gives no conclusions: the cause may be in the own network, in someone
+else's router on the way to `d`, in the node itself, and the error does not tell them apart. `LOCAL`
+on opening to the address of a proxy node (not at a leaf that itself goes to `d`) also starts a
+liveness probe of the node (S1): a switched-off server at many hosters answers with a fast "node
+unreachable" error rather than silence, and a provider substitutes "network unreachable" when it
+blocks an address.
 
-`T_site = T` = 15 с. Основания: правило половины (§3) при пробе жизни, начатой на `H`, требует
-`T_site ≥ 2·(H + D) + ρ` — 11,6 с при ответе пробы за 0,3 с и 15 с при ответе за 2 с; за 15 с узел
-делает три повторные передачи SYN к сайту (1, 3, 7 с); новой константы не появляется. Меньшее
-значение (10 с) оставляет пробе жизни меньше 2 с на ответ и на медленной сети `SILENT` не
-наступает вовсе.
+`T_site = T` = 15 s. Grounds: the half rule (§3) with a liveness probe started at `H` requires
+`T_site ≥ 2·(H + D) + ρ` — 11.6 s with a probe answer in 0.3 s and 15 s with an answer in 2 s; in
+15 s the node makes three SYN retransmissions to the site (1, 3, 7 s); no new constant appears. A
+smaller value (10 s) leaves the liveness probe less than 2 s to answer, and on a slow network
+`SILENT` never occurs.
 
-**Моменты применения.** Таймеров на соединение нет. Возраст ожидания и условие `SILENT` читаются
-при осмотре слота на выборе узла и при ответе пробы. Пока группа никого не выбирает и проб нет,
-ничего не выводится; зависшее соединение при этом ждёт своего клиента.
+**Moments of application.** There are no per-connection timers. The age of the wait and the
+`SILENT` condition are read when a slot is inspected at node selection and when a probe answers.
+While the group selects no one and there are no probes, nothing is inferred; a hung connection
+meanwhile waits for its client.
 
-`SILENT`, после которого по тому же обмену пришёл `ANSWER`, отменяется: его счёт снимается (Q1),
-сдвиг, опиравшийся на него, возвращается (K2).
+A `SILENT` followed by an `ANSWER` on the same exchange is cancelled: its count is removed (Q1), and
+the shift that relied on it is returned (K2).
 
-Момент доказательства. `ANSWER` пробы пришёл в момент `b`. Первый байт соединения приложения
-мог ждать в буфере (ядро, mux, QUIC), поэтому момент его доказательства — где-то на `[a, b]`.
+Moment of proof. The `ANSWER` of a probe arrived at moment `b`. The first byte of an application
+connection could have waited in a buffer (kernel, mux, QUIC), so the moment of its proof is
+somewhere on `[a, b]`.
 
-## 3. Аксиомы
+## 3. Axioms
 
-- **A0 (мягкие признаки).** `SILENT`, `FAIL_NODE`, `CANCEL` и неявный `REFUSE_DST` на трафике
-  приложения ничего не различают: каждый мог дать перерыв сети, мёртвый узел, молчащий сайт или
-  узел, клиент, который рвёт соединения. Единичный мягкий признак не даёт ни одного вывода о
-  `Net`, `Node`, `Site`, `Flaky`. Он вправе вызвать только безвредное: повтор открытия через другой
-  слот, пробу, приращение счётчика, временный обход слота (§4.3), запись в память K2. Вывод из
-  мягких признаков возможен тремя путями и никаким четвёртым:
-  - **статистика** — доля признаков узла против медианы пула (Q2);
-  - **управляемое сравнение** — собственная проба узла против контроля в том же окне (D1);
-  - **повтор наблюдения при доказанно живом узле между попытками** (K2) — третий путь, принят
-    владельцем. Два мягких признака одного ключа на одном узле, между началами которых узел дал
-    `ANSWER` другому, а этому ключу — нет. Единичный признак совместим с любой причиной A0.
-    Повтор исключает общую причину обоих признаков — перерыв сети или смерть узла: каждая
-    понадобилась бы дважды, с доказанным путём между ними. Остаются `Site(d, n) ≠ ok` либо два
-    независимых сбоя подряд у одного ключа (на узле с `Flaky = p` — вероятность `≈ p²`). Это
-    сравнение без контроля в одном окне: вывод вероятностный, его единственное действие — сдвиг
-    ключа, вывода о `Node` и `Flaky` из него нет.
+- **A0 (soft signs).** `SILENT`, `FAIL_NODE`, `CANCEL` and an implicit `REFUSE_DST` on application
+  traffic distinguish nothing: each could be caused by a network break, a dead node, a silent site
+  or node, or a client that breaks connections. A single soft sign gives not one conclusion about
+  `Net`, `Node`, `Site`, `Flaky`. It may cause only the harmless: a retry of the open through
+  another slot, a probe, a counter increment, a temporary slot bypass (§4.3), a write to the K2
+  memory. A conclusion from soft signs is possible in three ways and no fourth:
+  - **statistics** — the share of a node's signs against the pool median (Q2);
+  - **controlled comparison** — the node's own probe against a control in the same window (D1);
+  - **repeating the observation while the node is proven alive between the attempts** (K2) — the
+    third way, accepted by the owner. Two soft signs of one key on one node, between whose starts the
+    node gave `ANSWER` to another key and not to this one. A single sign is compatible with any
+    cause of A0. The repeat excludes a common cause of both signs — a network break or the death of
+    the node: each would be needed twice, with a proven path between them. What remains is
+    `Site(d, n) ≠ ok` or two independent failures in a row for one key (on a node with `Flaky = p` —
+    probability `≈ p²`). This is a comparison without a control in one window: the conclusion is
+    probabilistic, its only action is shifting the key, and there is no conclusion about `Node` and
+    `Flaky` from it.
 
-  Жёсткие наблюдения — `ANSWER`, явный `REFUSE_DST`, проба в сравнении с контролем — дают вывод сами.
-- **П (слот — маршрут).** Слот оценивается целиком, как маршрут, без детализации внутрь. Группа
-  не выясняет, какое звено цепочки — сам узел, его `detour`, транспортная сессия — дало отказ:
-  если через слот падает заметная доля соединений, слот плох и заменяется. Различается одно: к
-  чему относится явный отказ — к назначению `d` (`REFUSE_DST`, сдвиг ключа) или к следующему звену
-  маршрута (`FAIL_NODE`), потому что от этого зависит действие, а не вина.
-- **A1 (ответ доказывает путь).** `res(X) = ANSWER ⇒ ∃ t ∈ [a, b]: Path(n, t)`; для пробы `t = b`.
-  Для соединения ещё `Site(d, n) = ok`. О состоянии в момент `a` ответ ничего не говорит: запрос,
-  отправленный при `Net = down`, доходит повторной передачей.
-- **A2 (явный отказ — ответ сервера, не доказательство пути).** `res(X) = REFUSE_DST явный ⇒ Net(b) = up ∧ Site(d, n) = refuse`.
-  `Node(n, b) = alive` отсюда не следует: явный отказ доказывает только, что сервер узла ответил.
-  Сервер со сломанным собственным выходом или DNS, с истёкшей подпиской или квотой отказывает с
-  кодом на всё подряд. Явный отказ не служит доказательством `Path(n)` ни в одном правиле.
-- **A3 (неявный отказ двусмыслен, частный случай A0).** `res(X) = REFUSE_DST неявный ⇒ Site(d, n) = refuse ∨ Node(n, b) = dead ∨ Path(n)` прерывался на `[w, b]`
-  (умерший процесс узла закрывает свои соединения; после перерыва пути соединение сбрасывается
-  первой же повторной передачей).
-- **A4 (молчание двусмысленно, частный случай A0).** `res(X) ∈ {SILENT, FAIL_NODE} ⇒ Net = down где-то на [a, b] ∨ Node(n) = dead ∨ Site(d, n) = silent ∨ Flaky(n) > 0`.
-  Само по себе молчание не выделяет ни одну из причин.
-- **A5 (повторная передача).** Если запрос отправлен в `w`, а `Path(n)` работает непрерывно с
-  момента `r ≥ w`, то запрос доставлен, а потерянный ответ передан заново, не позже `2r − w + ρ`
-  (таймаут повторной передачи TCP и QUIC удваивается с каждой попыткой, RFC 6298).
-- **A6 (нет перерыва между доказательствами).** Если `Path(n)` доказан в моменты `t1 < t2`,
-  `t2 − t1 ≤ 2T`, то `Path(n)` не прерывался на `[t1, t2]`. То же для `Net`.
-  Нарушение — перерыв, целиком уместившийся между двумя доказательствами; ущерб от него ограничен §6.
+  Hard observations — `ANSWER`, an explicit `REFUSE_DST`, a probe in comparison with the control —
+  give a conclusion by themselves.
+- **`П` (a slot is a route).** A slot is judged as a whole, as a route, without going inside. The
+  group does not find out which link of the chain — the node itself, its `detour`, the transport
+  session — gave the refusal: if a noticeable share of connections fails through a slot, the slot is
+  bad and is replaced. One thing is distinguished: what an explicit refusal relates to — the
+  destination `d` (`REFUSE_DST`, key shift) or the next link of the route (`FAIL_NODE`), because the
+  action depends on it, not the blame.
+- **A1 (an answer proves the path).** `res(X) = ANSWER ⇒ ∃ t ∈ [a, b]: Path(n, t)`; for a probe
+  `t = b`. For a connection also `Site(d, n) = ok`. About the state at moment `a` the answer says
+  nothing: a request sent with `Net = down` arrives by retransmission.
+- **A2 (an explicit refusal is a server reply, not proof of the path).** `res(X) = REFUSE_DST explicit ⇒ Net(b) = up ∧ Site(d, n) = refuse`.
+  `Node(n, b) = alive` does not follow: an explicit refusal proves only that the node's server
+  answered. A server with a broken own egress or DNS, with an expired subscription or quota, refuses
+  everything with a code. An explicit refusal serves as proof of `Path(n)` in no rule.
+- **A3 (an implicit refusal is ambiguous, a special case of A0).** `res(X) = REFUSE_DST implicit ⇒ Site(d, n) = refuse ∨ Node(n, b) = dead ∨ Path(n)` was interrupted on `[w, b]`
+  (a dead node process closes its connections; after a path break the connection is reset by the
+  very first retransmission).
+- **A4 (silence is ambiguous, a special case of A0).** `res(X) ∈ {SILENT, FAIL_NODE} ⇒ Net = down somewhere on [a, b] ∨ Node(n) = dead ∨ Site(d, n) = silent ∨ Flaky(n) > 0`.
+  Silence by itself singles out none of the causes.
+- **A5 (retransmission).** If a request is sent at `w`, and `Path(n)` works continuously from moment
+  `r ≥ w`, then the request is delivered and the lost reply retransmitted no later than
+  `2r − w + ρ` (the TCP and QUIC retransmission timeout doubles with each attempt, RFC 6298).
+- **A6 (no break between proofs).** If `Path(n)` is proven at moments `t1 < t2`, `t2 − t1 ≤ 2T`,
+  then `Path(n)` did not break on `[t1, t2]`. The same for `Net`.
+  A violation is a break that fit entirely between two proofs; the damage from it is bounded by §6.
 
-**Правило половины** (следствие A1 и A5). Для обмена `X` через `n` с отправкой в `w` и исходом
-в `b` говорим, что путь подтверждён узлами `M` — `Live(X; M)`, — если есть `ANSWER` через узел из
-`M` на `[a', b']` с `a' ≥ w` и
+**The half rule** (a consequence of A1 and A5). For an exchange `X` through `n` sent at `w` with
+outcome at `b` we say that the path is confirmed by the nodes `M` — `Live(X; M)` — if there is an
+`ANSWER` through a node of `M` on `[a', b']` with `a' ≥ w` and
 
 ```
 b − b' ≥ (b' − w) + ρ
 ```
 
-Для ещё ждущего обмена вместо `b` берётся момент осмотра `t`. Смысл: путь доказан не позже `b'`;
-что бы ни было на `[w, b']`, запрос `X` к моменту `b` доставлен. Молчание и закрытие, не прошедшие
-правило половины, совместимы с перерывом пути любой длины; такое молчание не становится `SILENT`.
-
-## 4. Правила вывода
-
-Запись: `посылки ⊢ вывод → действие`. Действие совершается только по правилу.
-
-### 4.1 Сеть и эпоха
-
-Одна переменная `E` — конец последней заморозки. Событие ставит `E := now + T`. Событие даёт
-только N3; молчание проб события не даёт (D5).
-
-- **N0 (эпоха).** Пока `now < E`, ничего не выводится и состояние группы не меняется: ни проб
-  (проверки, поиска замены, жизни), ни §4.2–4.5 — вычёркивания, сдвига ключа, счёта и карантина, записи памяти
-  K2, подозрения и обхода, пометки K5; идущая проверка обрывается без вердикта. Работает только
-  повтор открытия (§5): действие над одним соединением, которое в состояние группы ничего не пишет.
-  Обмен с `a < E` не участвует ни в одном правиле: ни начатый до события, ни начатый в заморозке,
-  в том числе сам повтор — его исход, ответ или отказ, никуда не идёт.
-- **N3 (сигнал платформы).** Сигнал пробуждения; сигнал смены сети; расхождение настенных и
-  монотонных часов больше 10 с ⊢ состояние сети неизвестно → событие. Часы сверяются при
-  обработке каждого исхода, до применения правил, — каждой группой, которая этот исход берёт, в том
-  числе исход общей пробы (U3); после события базис сверки переустанавливается.
-  Сигнал в заморозке продлевает её от своего момента. Событие сбрасывает паузу раундов (W3).
-
-**Обрыв сети без сигнала платформы** событием не становится. Пока сеть лежит, каждое соединение
-повторяется один раз через другой слот (§5) и падает; вычёркиваний, сдвигов и счёта нет (I1).
-Проверки кончаются без вердикта (D5), проб не больше `|P|·(k + 1)` на проверку; после полного круга
-курсора пауза нарастает (W2, L3).
-
-### 4.2 Узел мёртв
-
-**Раунд** — проверка пула или поиск замены (§5). Раунд у группы один одновременно; следующий
-начинается не раньше конца паузы (W1, §4.6). Пробы раундов и пробы жизни проходят общую на ядро
-очередь с потолком `U` (§4.7); проба, ждущая места, правил не меняет: её начало — момент выхода в
-полёт.
-
-**Проверка** судит весь пул. Узлы пула — все узлы в слотах, кроме карантинных и узлов без history
-(такой слот — пустой, §5 «Заполнение при прогоне»). Непроверенный узел (§5 «Прогон без ответа»)
-history не имеет, но он узел пула: проверка судит его наравне с остальными. Вычеркнутый узел
-слот покидает сразу (D1), поэтому в пуле его нет: он — кандидат из `C` на общих основаниях (§5);
-вложенный `urltest` и `direct` в слоте — обычные узлы для проверки и проб.
-
-1. В момент `x` начинаются пробы всех узлов пула.
-2. Если за `H` не ответил никто, начинается опрос кандидатов `C` (порядок — §5 «Замена»): пачками
-   размером с пул, новая пачка — через `H` после предыдущей либо сразу, когда предыдущая вся
-   завершилась без ответа; до первого `ANSWER` или до `k`-й пачки этой проверки. Предел `k` общий
-   для шага 2 и замены этой же проверки (§5): пачки, опрошенные на шаге 2, замене не возвращаются.
-   Курсор встаёт за последним опрошенным по курсору кандидатом и сохраняется между проверками.
-3. Первый `ANSWER` пробы — контроль, момент `b0`. Каждому узлу пула, ещё не ответившему,
-   начинается **решающая проба**: в `b0`, если его первая проба кончилась или летит не меньше `H`;
-   иначе — в момент, когда первая проба кончилась без `ANSWER` или пролетела `H`, что раньше;
-   ответившему к этому моменту узлу решающая проба не посылается. Начало решающей пробы всегда
-   `≥ b0`. Решающая проба узла, чья первая проба ещё летит, летит параллельно с ней и её исход не
-   берёт (исключение из U3, §4.7). `ANSWER` любой из двух — D3.
-4. Решающие пробы идут частями (§4.7): часть — до `U − 1` узлов и место под её «контроль после».
-   Когда все решающие пробы части кончились, а у некоторых без `ANSWER` (момент `y` — конец
-   последней), начинается одна проба «контроль после» этой части через любой узел, уже
-   ответивший в этой проверке. D1 для узла выводится только из его решающей пробы и «контроля
-   после» его части.
-
-Правила:
-
-D1 — управляемое сравнение по A0: пробы узла и контроля в одном окне; мягкие признаки трафика в
-его посылки не входят, они только запускают проверку.
-
-- **D1 (мёртв).** В этой проверке ни одна проба `n` не дала `ANSWER`; решающая проба `n` начата
-  в `x1 ≥ b0` и кончилась в `y` без `ANSWER` (`FAIL_NODE`, `SILENT` или `LOCAL`; отменённая проба —
-  не исход, §4.7); «контроль после»
-  дал `ANSWER` с началом `≥ y`; нет `ANSWER` через `n` с началом `≥ x`
-  ⊢ (A1, A6: сеть работала на всём `[b0, y]`, узел не обслужил пробу) `Node(n) = dead` → вычеркнуть `n`
-  (стереть history), убрать `n` из слота — слот пуст, даже если замены нет; отменить его открытия в
-  полёте (они идут в повтор), закрыть его соединения, ждущие первого байта (`CANCEL`), отбросить
-  его признаки, ждущие Q1, стереть его записи в памяти K2, `strikes(n) += 1` (Q4), заменить слот (§5).
-- **D3 (жив).** Проба `n`: `ANSWER` ⊢ `Node(n) = alive` → записать history, снять подозрение.
-- **D4 (вердикта нет).** «Контроль после» не ответил ⊢ ничего → проверка кончается без вердикта
-  о молчавших узлах; подозрение остаётся и запускает следующую проверку.
-- **D5 (нет контроля).** Ни пул, ни `k` пачек кандидатов не дали `ANSWER` ⊢ ничего: ни о сети, ни
-  об узлах → проверка кончается без вердикта и без события; курсор остаётся там, где остановился
-  опрос; подозрение остаётся. Сюда попадают и лежащая сеть, и недоступный URL пробы при живой
-  сети, и пул вместе с `k` пачками кандидатов на мёртвых серверах: по пробам они не различаются, и
-  различать их не нужно — ни одно правило вердикта без контроля не срабатывает. Трафик
-  приложения при этом обрабатывается как обычно: повторы, подозрение, K1, K2, Q1.
-
-**Проба жизни** — проба одного узла `n` без контроля, вне проверки: не больше одной в полёте на
-узел, не чаще раза в 3 с на узел и четырёх за 15 с на группу; пока ступень паузы выше базы и пауза
-идёт, проб жизни нет (W4). `ANSWER` — D3 и
-доказательство пути для `SILENT`, Q1 и K2. Исход без `ANSWER` ставит подозрение (если его ещё нет)
-и запускает проверку; проба жизни по UDP-ожиданию подозрения не ставит (§4.3), проверку запускает
-как обычно.
-
-Что запускает пробу жизни: признак трафика по S1 или S2 (в том числе явный отказ, K1),
-UDP-ожидание (§4.3). Если пробу не дали лимиты частоты или пауза (W4), признак ничего не
-запускает: по медленному признаку обход слота всё равно ставится (S2) и истекает по сроку `2T`, по
-быстрому — ничего.
-
-Что запускает проверку: только мягкий признак на узле пула — через пробу жизни без `ANSWER` или
-оставшееся подозрение (D4). Что запускает поиск замены: пустой слот (в том числе слот с узлом без
-history, §5), а также слот карантинного узла без замены, — при выборе узла, если пауза истекла
-(W1), есть хотя бы один кандидат и флаг прогона свободен; проверку пула он не запускает, контроль
-для замены не нужен (§5). Таймеров нет — только на выборе. Выбор узла для чужой пробы (проба
-другой группы или замер задержки, идущие через эту группу) ни проверки, ни поиска, ни осмотра не
-запускает.
-
-### 4.3 Подозрение на слот
-
-Подозрение — не вывод о `Node(n)`, а временный обход слота при выборе (мягко: если обходить нечем —
-выбор как обычно). Признаки трафика делятся по цене ожидания.
-
-- **S1 (быстрый отказ).** Обмен через `n` с `a ≥ E` кончился быстрым отказом: `FAIL_NODE` с
-  активным отказом (отказ в подключении, сброс, EOF, ошибка рукопожатия), `LOCAL` на открытии к
-  адресу прокси-узла (§2), явный `REFUSE_DST` → проба жизни `n`; слот **не обходится**, пока проба
-  жизни не кончилась без `ANSWER`; после неё — подозрение (обход) и проверка. Соединения в это
-  время спасает повтор (§5).
-- **S2 (медленный признак).** Обмен через `n` с `a ≥ E`: таймаут открытия, либо при осмотре слота
-  не завершён дольше `H` (открытие в полёте; TCP-ожидание первого байта, если клиент свою сторону
-  не закрыл — иначе это `CANCEL`, §2), и нет `ANSWER` через `n`
-  с началом `≥ a` → проба жизни `n` и подозрение (обход) **сразу**; если проба жизни кончилась без
-  `ANSWER` — проверка.
-- **S3 (снятие).** Подозрение снимают: `ANSWER` через `n` с началом `≥ a`; вердикт D1 или D3; уход
-  узла из слота; событие (N0); плановый прогон; срок `2T` от последнего мягкого признака узла.
-  Конец зависшего обмена подозрения не снимает.
-
-Обоснование деления. Медленный признак уже стоил `H` ожидания, и каждое следующее соединение в
-узел стоит столько же — обход окупается сразу. Быстрый отказ спасается повтором мгновенно (цена —
-один RTT). Обход по быстрому отказу на узле, рвущем долю соединений, заставлял бы слот мигать и
-ломал бы sticky до карантина; такой узел уводит статистика (Q2).
-
-Подозрение не меняет history, ключи и счётчики. Безвредность: соединение, обошедшее слот, идёт
-через другой узел пула, ключ остаётся на своём слоте — та же цена, что у повтора (§5). Снимается
-само: у живого узла после медленного признака — ответом пробы жизни, не позже `3 с + D`; по
-быстрому отказу у живого узла обхода не бывает вовсе; у мёртвого — вердиктом D1; без вердикта
-(D5, нет контроля) — по сроку `2T`, после чего следующий признак ставит его заново. UDP-ожидание
-(«отправил, ответа нет» дольше `H`) подозрения не создаёт, ни сразу, ни после неудачной пробы:
-зависшие UDP-обмены не делают слот подозрительным для TCP. Оно запускает только пробу жизни узла
-(общие лимиты и не чаще раза в 60 с на группу); её неудача запускает проверку, вердикт D1 законен.
-
-Цена быстрого правила на убитом узле. До отказа пробы жизни (≈ один RTT до сервера узла, `≤ d`) в
-узел уходят все соединения, выбранные на его слот: ещё не увидевшие первого отказа и выбранные
-за время пробы. При потоке `λ` соединений в секунду это `≈ λ·2·RTT/|P|`; при 100 параллельных
-соединениях, открытых разом после убийства, — `≈ 100/|P|` (33 при пуле 3), все они начаты раньше
-первого отказа и ушли бы в узел при любом правиле обхода. Каждое получает отказ и спасается
-повтором ценой одного RTT; пробу жизни делает одна (не больше одной в полёте на узел).
-
-### 4.4 Назначение недоступно через узел
-
-- **K1 (явный отказ).** `res(X) = REFUSE_DST явный`, `a ≥ E` ⊢ (A2) `Site(d, n) = refuse` →
-  сдвиг `key` на следующий слот; проба жизни `n` по S1 (в пределах её лимитов частоты): узел,
-  отказывающий во всём (A2), не отвечает и пробе и уходит по D1.
-- **K2 (второй мягкий признак).** Обмены `X1`, `X2` через `n`, оба с `a ≥ E`, одного `key`, оба
-  выбраны на слоте ключа при одном и том же сдвиге `s` (не повтор и не обход); `res ∈ {FAIL_NODE,
-  REFUSE_DST неявный, SILENT}` у обоих (`CANCEL` и `LOCAL` не считаются); `X2` начат после исхода
-  `X1` (параллельные соединения ключа — одна попытка); есть `ANSWER` `Y` через `n` другому ключу
-  или пробе с `a(Y) ≥ a1`, `b(Y) ≤ a2` (узел и сеть доказанно работали между попытками); нет
-  `ANSWER` соединения с этим `key` через `n` с началом `≥ a1`
-  ⊢ (A0, третий путь) `Site(d, n) ≠ ok` либо два независимых сбоя ключа → сдвиг `key` на следующий
-  слот.
-  Первый признак — только повтор (§5) и память «один признак у ключа на `n`»: запись
-  `(key, n, s, a1, b1)`. Память — таблица фиксированного размера на группу, при переполнении
-  вытесняется самая старая запись. Запись стирают: событие (N0), плановый прогон, уход `n` из
-  слота (D1, Q2), `ANSWER` этому ключу через `n`, сдвиг ключа. Отменённый `SILENT` (§2), на который
-  опирался сдвиг, возвращает ключ, пока текущий сдвиг тот, что дал K2; `ANSWER` ключу с началом
-  `≥ a1`, пришедший, пока сдвиг совершался, тоже возвращает его.
-  Посылки проверяются по тому, что группа помнит: `ANSWER` ключу с началом `≥ a1` ищется и среди
-  пришедших до `b1`. Если нужного свидетельства нет — запись вытеснена, доказательство пути выпало
-  из памяти узла, ответ ключу не отличим от ответа другому ключу, — вывода нет, сдвига нет.
-- **K4 (единичный мягкий признак).** `res(X)` — `FAIL_NODE`, неявный `REFUSE_DST`, `SILENT`, `CANCEL`,
-  и посылки K2 не выполнены ⊢ (A0) о назначении ничего → сдвига нет; `FAIL_NODE`, неявный
-  `REFUSE_DST`, `SILENT` пишут память K2.
-- **K5 (круг).** Счётчик ключа — число подряд идущих сдвигов (K1 или K2) без `ANSWER` соединению с
-  этим ключом; `ANSWER` ключу обнуляет его. Счётчик достиг `|P|` (число слотов пула, не число живых
-  слотов) ⊢ `Site(d, ·) ≠ ok` везде → пометка «проблема в адресе»: ключ
-  возвращается на свой слот; сдвиги K1 и K2, повтор по явному отказу и по `LOCAL` для него
-  выключены до планового прогона, ручного прогона или сигнала смены сети. Повтор по `FAIL_NODE`
-  сохраняется: смерть узла не даёт ошибку соединениям помеченного ключа (цена — повтор и для
-  адреса, недоступного везде, если он виден как `FAIL_NODE`).
-
-Сдвиг: слот ключа `= (hash(key) + shift) mod |P|`; одно соединение сдвигает ключ не более одного
-раза; соединение, выбранное при сдвиге `s`, сдвигает ключ только если текущий сдвиг всё ещё `s`;
-отказ на слоте обхода (§4.3) и на слоте повтора ключ не сдвигает и в память K2 не пишется. UDP
-ключ не сдвигает.
-
-### 4.5 Статистика узла
-
-Путь от мягких признаков трафика к выводу о `Flaky` (A0). Признак идёт в счёт узла, вывод даёт
-только сравнение с медианой пула. По принципу П отказы узла, его `detour` и транспортной сессии в
-счёте не различаются.
-
-- **Q1 (счёт).** Мягкий признак `X` через `n`, `a ≥ E`, даёт `fails(n) += 1`, не более одного раза
-  на `key` среди последних 16 засчитанных ключей узла (без ключа — каждый признак), если после него
-  путь через `n` подтверждён — `ANSWER` через `n` с началом `≥ b`, полученный не позже `b + 2T`, D1
-  для `n` не сработал (признаки мёртвого узла не считаются) — и:
-  - `FAIL_NODE` (в том числе отказ `detour`): повтор того же соединения через `m ≠ n` дал `ANSWER`;
-    отказ активный либо `Live(X; P \ {n})` (при таймауте открытия сеть доказана в первой половине
-    ожидания);
-  - неявный `REFUSE_DST` при `b − w < H`: дополнительных условий нет, счёт по общим условиям
-    (короткий обрыв без кода; цена — сценарий 31);
-  - неявный `REFUSE_DST` при `b − w ≥ H`: ещё `Live(X; {n})`;
-  - `SILENT`: `b` — момент осмотра, на котором выполнено определение (§2, вместе с `Live`); общее
-    условие «`ANSWER` через `n` после `b`» для него не требуется — `Live` его уже содержит. Счёт —
-    сразу на этом осмотре, один `SILENT` на обмен; пришедший позже `ANSWER` того же обмена счёт
-    снимает. Карантин Q2, наступивший на этом счёте, ответ не снимает (§6).
-
-  `CANCEL` и `LOCAL` в счёт не идут. Явный `REFUSE_DST` (K1) даёт `fails(n) += 1` раз на ключ в
-  момент, когда повтор того же соединения через другой слот дал `ANSWER`; отложенного ожидания и
-  срока нет: повтора не было или он не ответил — счёта нет.
-- **Q2 (карантин).** `conns(n) ≥ 8 ∧ fails(n) ≥ 3 ∧ fails(n)/conns(n) ≥ 5 % ∧ fails(n)/conns(n) > 2·median{fails(m)/conns(m) : m ∈ P, m ≠ n, conns(m) ≥ 8}`,
-  множество под медианой не пусто
-  ⊢ `Flaky(n)` велика → карантин: слот обходится и получает замену; history не стирается; счётчики
-  `n` обнуляются; записи `n` в памяти K2 стираются.
-- **Q3.** `conns(n) = 256` → оба счётчика `n` делятся пополам. D1 и уход `n` из слота обнуляют счётчики.
-  UDP в счётчиках не участвует.
-- **Q4 (мигалка).** `strikes(n)` — число вычёркиваний D1 узла с последнего планового прогона;
-  плановый прогон его обнуляет первым ответом своей пробы, а не стартом: вычёркивания во время
-  прогона идут уже в новый интервал, прогон без ответа интервал не начинает (§5). D1 для `n` при `strikes(n) = 1` (второе вычёркивание за интервал
-  прогона), и в пуле, кроме `n`, есть другой узел (то же условие непустого множества, что у Q2)
-  ⊢ `n` то умирает, то оживает → статус карантина Q2: узел не кандидат до планового прогона;
-  выход, защита малого пула и поведение при сигнале платформы — те же, что у Q2. Действия D1
-  (вычёркивание, пустой слот, замена) совершаются как обычно.
-
-Карантин (Q2, Q4) и пометка K5 снимаются плановым прогоном, ручным прогоном (оба — только получив
-ответ хотя бы одной пробы, §5), сигналом смены сети.
-
-### 4.6 Пауза раундов
-
-Одна пауза на группу для проверок пула, поиска замены и проб жизни. Мягкие признаки и молчание
-проб ни о чём не говорят (A0, D5), поэтому пауза — только ограничение темпа, вывода в ней нет.
-
-Состояние:
-
-- `g ∈ {15, 30, 60, 120}` с — ступень; база 15 с (`T`), потолок 120 с;
-- `o` — множество кандидатов, опрошенных с последнего ответа пробы группы (W3), как бы их ни
-  опросили: от курсора или первыми по живой history (§5); узел в нём один раз, сколько бы проб ни
-  получил. `lap ≡ C ⊆ o` — полный круг: с последнего ответа опрошен каждый кандидат `C` (у группы
-  без кандидатов вне пула круг пройден сразу). Кандидат с живой history, опрошенный первым, курсор
-  не двигает (I8), но в `o` идёт: его проба без ответа — такой же опрос, как от курсора;
-- `xr` — право на один внеочередной раунд в текущей паузе: выдаётся по W5, тратится раундом,
-  пропадает с концом паузы.
-
-Правила:
-
-- **W1 (пауза).** Раунд кончился в момент `e` ⊢ следующий раунд начинается не раньше `e + g`
-  (кроме внеочередного, W5). Пауза идёт на `[e, e + g)`. Раунд, не запустивший ни одной пробы
-  (нечего пробовать: кандидатов нет или все в карантине; поиск, начатый при занятом флаге прогона),
-  — не раунд: паузы не начинает, ступень не меняет (W2), право `xr` не тратит.
-- **W2 (рост).** Раунд, запустивший хотя бы одну пробу, кончился, ни одна его проба не дала
-  `ANSWER`, и в момент конца выполнено `lap` ⊢ `g := min(2g, 120)`. До полного круга ступень не растёт: поиск кандидата в большой
-  группе идёт с базовой паузой. Внеочередной раунд ступень не меняет.
-- **W3 (сброс).** `ANSWER` любой пробы группы — проверки, кандидата, жизни, планового или ручного
-  прогона ⊢ `g := 15`, `o := ∅`. Событие N3 ⊢ `g := 15`, текущая пауза снята (L3: после заморозки
-  без остаточных пауз); `o` событие не трогает. Первый байт соединения приложения ступень **не**
-  сбрасывает (W5).
-- **W4 (пробы жизни).** Пока `g > 15` и пауза идёт, проба жизни не начинается; признак, который её
-  запустил бы, ничего не запускает (§4.2). Повтор открытия (§5) и уже стоящий обход слота от паузы
-  не зависят; обход по медленному признаку ставится как обычно (S2). При `g = 15` проба жизни
-  ограничена только своими лимитами (§4.2).
-- **W5 (первый байт).** `ANSWER` соединения приложения через группу, выбранного в этой паузе (выбор
-  не раньше `e`), пока `g > 15` и пауза идёт, и в этой паузе внеочередного раунда ещё не было ⊢
-  `xr`. Соединение, выбранное до `e`, шло во время раунда, и его ответ — не новость о времени после
-  раунда: выбор, запустивший поиск, иначе давал внеочередной поиск сразу за ним — вторую пробу тех же
-  кандидатов в ту же секунду. Право `xr` — один раунд сразу: проверка, если её ждёт оставшееся
-  подозрение (D4), иначе поиск замены, если есть пустой слот; без повода право ждёт
-  повода до конца паузы. Раунд ответил — W3; не ответил никто — ступень и конец паузы прежние.
-  При `g = 15` права нет: следующий раунд и так через 15 с.
-
-Пауза своя у каждой группы: свидетельства у каждой группы свои.
-
-### 4.7 Очередь проб ядра
-
-Одна очередь на экземпляр ядра, общая для всех rr-групп; в полёте не больше `U` = 16 проб
-самовосстановления (проверок, поиска, жизни). Плановый прогон (SPEC 019 и апстримный) в неё не
-входит, у него свой предел. Очередь — только порядок и темп: выводов в ней нет, паузы (W),
-карантин и счёт остаются на группе.
-
-- **U1 (пачка).** Группа ставит в очередь пачки: первые пробы пула, пачку кандидатов, пробу жизни,
-  часть решающих проб вместе с её «контролем после» (§4.2, шаг 4). Пачка допускается целиком, когда
-  для неё есть места; пачка больше `U` делится на части по `U` (часть решающих — по `U − 1` узлов и
-  своя проба «контроль после»).
-- **U2 (справедливость).** Ждущие группы обслуживаются по кругу: в свою очередь группа получает
-  одну пачку; следующая пачка той же группы — после того, как свою пачку получила каждая ждущая.
-- **U3 (один узел — одна проба).** Узлу в полёте одна проба на ядро (тот же URL пробы). Группа,
-  которой нужна проба узла с уже летящей пробой, ждёт её исход и берёт его, если начало этой пробы
-  удовлетворяет границе её правила (первая проба `≥ x`, решающая `≥ b0`, «контроль после» `≥ y`,
-  проба жизни — любая); иначе после её конца ставит свою. `ANSWER` пишет общую history — его видят
-  все ждавшие группы, каждая применяет к нему свои правила.
-  Исключение — собственная первая проба этого же узла этой же группы: решающая проба (§4.2, шаг 3)
-  её не ждёт и не берёт, а летит параллельно с ней с момента по шагу 3 (`x + H` для зависшей
-  первой). Отменённую пробу никто не берёт: когда у полёта не осталось ждущих, он снимается из
-  очереди сразу, и новая проба того же узла ставится заново. Отменённая проба — не исход: ни
-  `ANSWER`, ни «без `ANSWER`» ни для одного правила (D1, проба жизни, живость history, §5).
-
-Ожидание в очереди сдвигает начала проб позже, но не раньше их нижних границ, поэтому ни одна
-посылка D1, D3, Q1, K2 от него не ломается; удлиняются только сроки (L1).
-
-## 5. Действия
-
-- **Повтор.** Соединение, чьё открытие не удалось (`FAIL_NODE`, `REFUSE_DST` на открытии, `LOCAL`),
-  один раз открывается через другой слот пула `≠ n`, чей лист не вложенный `urltest`; для ключа с
-  пометкой K5 — только по `FAIL_NODE`. В заморозке так же: слот выбирается тем же порядком, а исход
-  и исходного открытия, и повтора в правила не идёт (N0, I4). Подозрение для повтора мягкое, как
-  для выбора (§4.3): сначала следующий по кругу слот без подозрения; если таких нет — следующий по
-  кругу слот под подозрением. Слот, который выбор пропускает (пустой, мёртвый, карантинный), повтор
-  не берёт. Повтор — действие над одним соединением, не вывод: ключ остаётся на прежнем узле, в том
-  числе закреплённый (sticky).
-  Повтор делает только самая внешняя rr-группа в цепочке одного открытия: она помечает контекст
-  открытия, и внутренняя rr-группа (как `detour` узла или член `least_test`/`urltest`) при этой
-  пометке не повторяет. Если член, выбранный внешней группой, — сам вложенная группа `urltest`
-  (напрямую или через селектор), внешняя его не повторяет (выше) и контекст не помечает: повторяет
-  внутренняя. В цепочке одного открытия повторяет ровно одна rr-группа. Неудачный повтор пишется в
-  лог на уровне Debug.
-  Принятая цена: при разовом сбое живого узла один запрос уходит с другого адреса — риск для сайтов
-  с привязкой сессии к адресу. На правила §4 исход повтора влияет только как посылка Q1.
-- **Замена.** В пустой слот (узел вычеркнут D1) или слот карантинного узла встаёт первый узел из
-  `C`, ответивший на свою пробу в текущей проверке или поиске замены; по history без пробы —
-  никогда, при любом `pool_tolerance` (смена узла живого слота по скорости при `pool_tolerance > 0`
-  — дело прогона группы, I5). Карантинный узел (Q2, Q4) кандидатом не является до
-  планового прогона. Вычеркнутый узел — кандидат на общих основаниях: ответив на свою пробу, он
-  получает history (D3) и может занять пустой слот, как любой кандидат. Порядок опроса кандидатов
-  (общий для шага 2 проверки и поиска): сначала кандидаты с живой history по возрастанию задержки,
-  затем остальные от курсора `c` по кругу в порядке конфига.
-  **Живая history** узла — history, записанная после последней неудачной пробы самовосстановления
-  этого узла (проверки, поиска, жизни; отменённая проба не в счёт). Неудачная проба кандидата
-  history не стирает — это был бы вывод без контроля (A0); она только лишает history живости, и
-  кандидат идёт в порядок курсора, пока его history не перезапишут (ответ любой пробы, прогон).
-  - *Замена в проверке* (после D1 или Q2 в ней): пачки размером с пул через `H`; предел `k` пачек —
-    один на проверку, общий для шага 2 и замены и для обеих частей порядка; замена опрашивает только
-    пачки, которые шаг 2 не израсходовал. Кандидат, послуживший контролем, занимает первый
-    освободившийся слот.
-  - *Поиск замены* — отдельный раунд (§4.2), его запускает пустой слот на выборе после паузы (W1)
-    или право W5. Узлы пула он не пробует и контроля не ждёт: встаёт кандидат, ответивший на свою
-    пробу. Слот непроверенного узла (§5 «Прогон без ответа») поиск не заполняет и не запускается
-    из-за него: такой слот проверяет проверка. Пачки размером с пул через `H`, не больше `k` за раунд; после полного круга курсора без
-    ответа пауза нарастает (W2). Без кандидатов поиск не запускается; поиск, начатый при занятом
-    флаге прогона, ничего не пробует (во время прогона слот заполняет прогон) — в обоих случаях
-    раунда нет (W1).
-    Раунд без ответа оставляет слот пустым (выбор его пропускает); следующий — после паузы, курсор
-    общий с проверкой.
-
-  Пишет слоты только один исполнитель одновременно (общий флаг с прогоном группы). Флаг берётся
-  только на запись слота: пробы раунда его не держат, и плановый или ручной прогон во время раунда
-  не пропускается. Если в момент записи флаг занят прогоном, раунд запись пропускает — слот
-  заполняет прогон.
-- **Заполнение при прогоне.** Во время любого прогона группы — планового, стартового, после
-  сигнала сети, ручного теста — узел из `C`, ответивший на пробу, сразу встаёт в пустой слот или
-  слот, чей узел без history. Во время прогона слот заполняет сам прогон. История пачки проб
-  пишется в конце пачки (апстрим `37fffa325`, синк [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166)):
-  слот узла, не ответившего в той же пачке, до её конца не пуст, его закрывает итоговая раскладка
-  или заполнение следующей пачки. Узел, ответивший на пробу пачки, заполнение считает живым в его
-  слоте сразу, не дожидаясь записи history: его слот другому ответившему той же пачки не отдаётся.
-  Это относится и к узлу, вставшему в слот в этой пачке, и к узлу пула без history, ответившему в
-  ней. Итоговая раскладка
-  прогона узел из слота в слот не переносит: узел, стоящий в слоте, — в том числе вставший во время
-  этого прогона, — остаётся в своём слоте, а раскладка заполняет только пустые слоты и слоты без
-  history, каждый по его индексу (I5). При `pool_tolerance > 0` живой слот меняет узел только по
-  оговорке I5. Ленивый плановый и
-  стартовый прогон (SPEC 019) идёт до `|P| + r` живых, `r = max(⌈|P|/2⌉, 1)` — запас: узлы запаса в
-  слот не встают и трафик не несут, их свежая history ставит их первыми в порядке опроса замены;
-  живых меньше — прогон идёт до конца списка. Узлы, снятые прогоном с карантина (Q2, Q4), прогон
-  пробует всегда, и при набранных пуле и запасе.
-  Плановый прогон не ставит в слот узел, вычеркнутый (D1) этой группой во время самого прогона, —
-  ни заполнением, ни итоговой раскладкой: раскладка отдаёт такой слот следующему живому узлу обхода,
-  а если живых больше нет, слот после прогона пуст. Узел, вычеркнутый раньше (в прошлом интервале),
-  — обычный кандидат: ответив на пробу прогона, он может встать в пустой слот (прогон снимает
-  карантин Q4, узел ответил). Слот, в котором после
-  прогона (или после того, как D1 другой группы стёр общую history листа) стоит узел без history, —
-  пустой слот: выбор его пропускает, в пул проверки он не входит, он запускает поиск замены и не
-  запускает проверку пула (I9). Исключение — слот непроверенного узла (ниже, «Прогон без ответа»):
-  выбор его пропускает, но заполнение при прогоне его не берёт.
-- **Прогон без ответа.** Пачка проб прогона, в которой не ответила ни одна проба, пока в прогоне
-  не ответил никто (узлы пула, очередная пачка обхода, узлы из карантина; у ручного прогона и при
-  `pool_tolerance > 0` — весь список одной пачкой), — наблюдение без контроля (A0): мёртвый узел от
-  лежащей сети она не отличает. Такая пачка history не стирает: history, стёртая её неудачными
-  пробами, возвращается, кроме узла, вычеркнутого (D1) за это время; history, которую за это время
-  стёрла другая группа ядра (history общая на ядро), не возвращается. После первого ответа прогона
-  контроль есть: неудачная проба стирает history как обычно. Прогон, в котором не ответил никто, не меняет
-  состояние группы: ни раскладку, ни пустоту слотов, ни счёт, ни `strikes(n)`, ни карантин и пометки
-  K5. Плановый прогон снимает их своим первым ответом (до заполнения по этому ответу), ручной — в
-  раскладке; узлы, бывшие в карантине на старте, плановый прогон пробует и до ответа. Если узлы
-  пула не ответили в пачке без ответа, а позже в прогоне ответил другой узел, плановый прогон
-  пробует эти узлы пула ещё раз — уже с контролем: ответивший остаётся в слоте (обрыв в начале
-  прогона), не ответивший теряет history, и его слот заполняется как пустой (пул из одного узла,
-  пул, умерший целиком).
-  Исключение — ручной тест (SPEC 019, решения владельца 2026-11-26): history неответивших он стирает
-  и без единого ответа, как апстрим, чтобы интерфейс показал их ошибкой; раскладку, счёт и карантин
-  не меняет. Если в ручном тесте не ответил никто, узлы пула, чью history он стёр, — **непроверенные**
-  (кроме карантинных): контроля не было, и мёртвыми их считать нельзя (A0). Слот непроверенного
-  узла не пустой: выбор его обходит, как слот без history, — трафик в неответивший узел не идёт; если
-  обойти нечем (непроверенные все слоты), выбор, как и при пуле без history, остаётся на своём слоте.
-  Ни поиск замены, ни заполнение при прогоне такой слот не берут. Проверяет его первый раунд после
-  теста: непроверенный узел на выборе после паузы (W1) запускает проверку пула (§4.2), а не поиск, и
-  проверка судит непроверенные узлы вместе с живыми: ответивший получает history (D3) и остаётся в
-  слоте, не ответивший при ответившем контроле вычеркнут (D1), его слот заполняет замена. Проверка
-  без ответа (D5) пометки не снимает. Прогон с ответом снимает пометки после того, как пробовал узлы
-  с контролем: ручной тест и прогон после смены сети пробуют весь список одной пачкой, плановый
-  пробует непроверенные узлы пула ещё раз после первого ответа, как узлы пачки без ответа. Пометка
-  уходит и тогда, когда узел снова получил history или покинул слот. Второй ручной тест в том же
-  обрыве пометки сохраняет. Прогон без ответа и сигнал смены сети их не снимают. Если в ручном
-  тесте кто-то ответил, контроль был: неответившие теряют history без пометки, их слоты пустые, как
-  после любого прогона с ответом. Прогон после сигнала смены сети — под общим правилом.
-- **Вне самовосстановления:** тест соединения, замер задержки через группу (выбор узла для него
-  ничего в группе не запускает, §4.2), режимы `least_test` и `failover`.
-
-## 6. Что обязано выполняться
-
-Безопасность (при A0–A6):
-
-- **I0.** Каждый вывод о `Node`, `Site`, `Flaky` получен одним из четырёх путей: жёсткое
-  наблюдение (D3, K1), управляемое сравнение (D1), статистика против медианы (Q2), повтор
-  наблюдения при доказанно живом узле (K2 — только о `Site`, только сдвиг); Q4 опирается на два
-  вывода D1. Мягкий признак сам
-  вызывает только повтор, пробу жизни, счёт (Q1), запись в память K2 и временный обход слота (S1
-  после неудачной пробы, S2 сразу).
-- **I1 (обрыв без сигнала).** `Net = down` на всём интервале наблюдений ⇒ ни вычёркивания, ни
-  сдвига, ни карантина, ни счёта, ни события. Вывод из правил: у D1 в посылках контроль `ANSWER`,
-  у Q1 — `ANSWER` через `n` после признака, у K1 — явный отказ (A2: `Net(b) = up`), у K2 — `ANSWER`
-  между попытками, у Q2 — счёт Q1, у событий — только N3; ни одной из этих посылок при лежащей сети
-  нет. Каждое соединение повторяется один раз через другой слот (сначала без подозрения, §5) и
-  падает.
-- **I1′.** Один перерыв сети любой длины без сигнала (при A6) ⇒ ни вычёркивания, ни счёта по
-  обменам, начатым до его конца (кроме неявного отказа с `b − w < H`: один счёт, сценарий 31), и не
-  больше одного из двух признаков K2 на ключ: `Y` в K2 доказывает путь на `[a1, a2]`, так что оба
-  признака в одном перерыве не помещаются. Ложный сдвиг от перерыва возможен только у ключа,
-  чей первый признак был до перерыва при ответившем после него узле.
-- **I2.** `n` вычеркнут ⇒ существовал интервал, на котором `n` не отвечал, а контроль отвечал до и после.
-- **I3.** `key` сдвинут с `n` ⇒ был явный отказ `d` через `n` (K1) либо два мягких признака ключа на
-  `n` с `ANSWER` через `n` другому между их началами и без `ANSWER` ключу (K2). Пометка K5 ⇒ `|P|`
-  сдвигов подряд без единого ответа ключу.
-- **I3′.** Кандидат встаёт в слот только по `ANSWER` своей пробы (замена, заполнение при прогоне).
-- **I4.** Ни одно наблюдение с `a < E` не участвует в выводах.
-- **I5.** Один узел занимает не больше одного слота; живой слот не теряет узел иначе как по D1/Q2.
-  Плановый прогон с ответом снимает со слота узел, не ответивший на его пробу (§6), в том числе
-  узел с заблокированным адресом пробы (сценарий 22): по §1 такой слот не живой.
-  Оговорка для `pool_tolerance > 0`: в этом режиме группа держит в пуле самых быстрых с гистерезисом,
-  и прогон группы (плановый или ручной, SPEC 019) может сменить узел живого слота, если узел снаружи
-  быстрее больше чем на `pool_tolerance`; ключи этого слота переходят к новому узлу.
-  Самовосстановление по скорости слот не меняет.
-- **I6.** Заморозка включается только событием N3 (сигнал платформы или расхождение часов).
-- **I7.** Память K2 — не вывод: пишется по K4, стирается по K2 (N0, плановый прогон, уход узла,
-  ответ ключу, сдвиг). Вытеснение из переполненной таблицы, выпавшее доказательство пути и
-  совпадение ячеек памяти ответов ключей приводят только к пропуску сдвига, ложного сдвига не дают.
-- **I8.** Курсор `c` меняет только опрос кандидатов (шаг 2 проверки, замена, поиск замены); проба
-  кандидата не меняет ни history, ни слотов иначе как через D3, контроль D1 и замену.
-- **I9.** Пустой слот не запускает проб узлов пула; проверку пула запускает только мягкий признак
-  на узле пула (§4.2) или непроверенный узел в слоте (§5 «Прогон без ответа»). Вычеркнутый узел в слоте не остаётся, и плановый прогон, во время которого
-  его вычеркнули, в слот его не ставит (§5).
-- **I10.** Пауза раундов не растёт, пока курсор не прошёл полный круг с последнего ответа (W2), и
-  не сбрасывается ничем, кроме ответа пробы группы и N3 (W3).
-- **I11.** Непроверенный узел (ручной тест без единого ответа стёр его history) теряет слот только
-  по D1 проверки или по неудачной пробе прогона, у которого был ответ (контроль); поиск замены и
-  заполнение при прогоне его слот не берут, выбор его слот обходит (§5 «Прогон без ответа»).
-
-Живучесть. `D` — время ответа пробы живого узла (`≤ T`), `G` — остаток паузы раундов (`≤ g`, W1).
-
-- **L1.** `Node(n) = dead`, `Net = up`, через `n` идёт трафик, URL пробы доступен, в пуле есть живой
-  узел ⇒ `n` вычеркнут не позже `t0 + G + max(D, H) + T + D`, где `t0` — конец пробы жизни без
-  ответа, начатой по первому быстрому отказу (S1) либо по медленному признаку (S2: таймаут
-  открытия, осмотр зависшего обмена старше `H`); при отказе в подключении и при `LOCAL` —
-  `t0 + G + 2D`. Обход слота начинается при S2 с первого признака, при S1 — с `t0`, то есть через
-  один RTT до сервера узла после первого отказа; до `t0` соединения в узел спасает повтор. Для
-  зависшего узла это ≈ 41 с (осмотр на 5-й с, проба жизни молчит до 20, решающая проба — с 25 до
-  40, контроль после — `40 + d`); принято владельцем: обход идёт с 5-й секунды, соединения в слот
-  до вычёркивания не уходят. При `g > 15` проба жизни ждёт конца паузы (W4): `t0` сдвигается до
-  `G ≤ g` (на потолке до 120 с), по быстрому отказу обхода до неё нет, соединения спасает повтор;
-  внеочередной раунд по первому байту (W5) проверку запускает, только если подозрение уже стоит.
-  Если в пуле живых нет — плюс `H·(j − 1) + D` при `j ≤ k`, `j` — номер пачки кандидатов от
-  курсора, первой с живым узлом; при `j > k` — ещё до `⌈j/k⌉ − 1` проверок без вердикта (D5),
-  каждая `≤ k·H + T`, и пауза `T` между ними, пока курсор не прошёл полный круг (W2). Проверка
-  судит весь пул, так что поводы от одного узла не откладывают вердикт другому. Очередь ядра
-  (§4.7) добавляет к каждой пачке ожидание не дольше одного оборота очереди (U2): при `w` ждущих
-  группах — до `w − 1` чужих пачек, каждая освобождает места не позже `T`.
-- **L1′ (пустой слот).** Слот пуст, в `C` есть живой кандидат, URL пробы доступен через него ⇒
-  слот заполнен не позже, чем курсор дойдёт до этого кандидата: `⌈i/(k·|P|)⌉` раундов поиска с
-  паузой `T` (ступень до полного круга не растёт), `i` — место кандидата от курсора; кандидат с
-  живой history — в первом раунде. На большой группе с малым пулом это долго — ограничение §6.
-- **L2.** `Site(d, n) = refuse` с кодом ⇒ ключ сдвинут после первого явного отказа (K1).
-  Отказ без кода ⇒ ключ сдвинут вторым закрытием (K2), если между попытками через `n` ответили
-  другому ключу или пробе. Молчание назначения ⇒ ключ сдвинут вторым ожиданием, дожившим до
-  `T_site` и осмотренным (K2); клиент, уходящий раньше `T_site`, даёт `CANCEL` — сдвига нет, ключ
-  остаётся на узле. Без ответа через `n` между попытками сдвига нет; узел уходит в карантин, когда
-  таких ключей набирается на Q2.
-- **L3.** Заморозка конечна: `T` от последнего события N3; после неё первая же причина запускает
-  проверку без остаточных пауз. Проверки заморозку не включают, цикла «проверка → заморозка» нет.
-  Все пробы группы — проверок, поиска, жизни — в одном счёте. Проб в одном раунде, независимо от
-  `|C|`: проверка без ответа (D5) — `|P|·(k + 1)` (пул и `k` пачек); проверка с контролем и
-  заменой — `|P|·(k + 2) + ⌈|P|/(U − 1)⌉` (плюс решающие и по одному «контролю после» на часть);
-  поиск замены — `k·|P|`.
-
-  Раундов на ступени `g` — не больше одного за `g` после конца прошлого плюс один внеочередной
-  (W5, только при `g > 15`); проб жизни — не больше 4 за 15 с на группу и ни одной, пока идёт
-  пауза при `g > 15` (W4). Отсюда в минуту при мгновенных исходах (худший темп):
-  - **база 15 с:** `4·(|P|(k + 2) + ⌈|P|/(U − 1)⌉) + 16`; без ответов (сеть лежит)
-    `4·|P|(k + 1) + 16`; при пуле 3 — 68 и 52;
-  - **потолок 120 с** (только без ответов, W3): за цикл `2·|P|(k + 1)` проб раундов и не больше 4
-    проб жизни в окне вне паузы — при пуле 3 22 за 2 мин, 11 в минуту; без трафика приложения
-    внеочередного раунда нет — 13 за 2 мин.
-
-  При пробах, молчащих до `T`, проверка длится `2H + T` = 25 с и темп ниже: на базе цикл 40 с —
-  `13,5 + 12 ≈ 26` проб в минуту при пуле 3. Полный обход курсором 497 кандидатов — 83 раунда на
-  базовой паузе, не меньше 21 мин, затем ступени 30, 60, 120 с.
-
-  Граница ядра (§4.7): при любом числе групп в полёте не больше `U` = 16 проб. Проба, молчащая до
-  `T` = 15 с, держит место весь `T`, поэтому при лежащей сети без ICMP на всё ядро не больше
-  `U·60/T` = 64 проб в минуту. При мгновенных исходах (`LOCAL`) место освобождается сразу и граница
-  ядра темп не ограничивает: темп — сумма групповых границ выше.
-- **L4.** Подозрение конечно: снимается по S3, не позже `2T` от последнего мягкого признака.
-- **L5.** Пауза конечна: не больше 120 с; первый ответ любой пробы группы или N3 возвращает её к
-  15 с (W3), первый байт приложения даёт раунд сразу (W5).
-
-Ограниченность ущерба при нарушении аксиом:
-
-- ложный счёт — один на ключ, пока ключ среди последних 16 засчитанных ключей узла (§10): ключ,
-  вытесненный из этого кольца, может быть засчитан снова — на узле, где сбоят больше 16 ключей,
-  граница «один на ключ» не держится, держится только порог доли; до вывода нужно не меньше трёх
-  счётов, доля 5 % и вдвое выше медианы;
-- ложный карантин — до планового прогона, слот занят другим узлом;
-- карантин Q2, наступивший на счёте `SILENT`, который позже снят ответом того же обмена (§2, Q1),
-  не отменяется: признанный ущерб, держится до планового прогона, history узла не стирается;
-- ложное вычёркивание — узел возвращается кандидатом на следующей замене или плановом прогоне;
-  второе за интервал планового прогона — карантин до прогона (Q4); ложное вычёркивание после
-  быстрой смены сети без сигнала (перерыв уместился между контролем до и после, нарушение A6;
-  в том числе Windows Modern Standby) видят все группы через общую history; это ограничение
-  принято владельцем (§9, сценарий 34): разовое вычёркивание живого узла, возврат сам, защиты нет;
-- ложный сдвиг (K2) — ключ уходит на соседний слот, то есть на другой адрес для сайта; на узле с
-  `Flaky = p` до карантина ложно сдвигается доля `≈ p²` ключей, через узел трафик которых идёт;
-- ложная заморозка — `T` без выводов и проб, только по N3; повтор открытия работает;
-- ложное подозрение — обход слота до ответа пробы жизни, не дольше `2T`; по быстрому отказу живого
-  узла обхода нет.
-
-Принятые ограничения (без правки, §9):
-
-- медленный поиск замены в большой группе с малым пулом: пачка `k·|P|` за раунд, группа 300 с пятью
-  живыми, пул 3 — на стенде в среднем ≈ 4 мин, полный круг курсора ≈ 12 мин; огромные группы —
-  вопрос конфига. Запас прогона (§5) снимает случай «живые есть, но прогон до них не дошёл»: до
-  `r` живых вне пула с последнего прогона опрашиваются первыми; медленным поиск остаётся, когда
-  запас вычеркнут или пуст;
-- вложенный `urltest` как член: D1 внешней группы стирает общую history листа, последним выбранного
-  внутренней. Внутренняя rr-группа видит в слоте узел без history как пустой слот: выбор его
-  пропускает, на выборе после паузы запускается поиск замены, проверки пула нет; внутренняя группа
-  других режимов действует по своим правилам выбора. Волна одна;
-- до D1 повтор и обход берут следующий по кругу слот, и сосед несёт двойную долю трафика (при двух
-  подряд мёртвых — тройную);
-- плановый прогон SPEC 019 при лежащей сети с молчащими пробами может долго держать флаг прогона, и
-  на это время поиск замены не начинается, а замена проверки слот не пишет — вне этого документа;
-- клиент, закрывший свою сторону после засчитанного `SILENT` (позже `T_site`), счёт Q1 и запись K2
-  не снимает: «выходит из учёта» §2 относится к закрытию до засчитанного `SILENT`; снимает их только
-  пришедший `ANSWER` того же обмена (§2, Q1);
-- смена сети без сигнала платформы (сценарий 34) — разовое вычёркивание живого узла, возврат сам;
-- ложные сдвиги на узлах, где назначения массово закрываются без байта, — цена `≈ p²` выше (K2);
-  стенд 9 на живой подписке: три неподтверждённых сдвига такого рода, без правки;
-- плановый прогон SPEC 019 заменяет узел пула, не ответивший на его пробу, когда в той же пачке
-  ответил другой узел, в том числе живой узел, чей путь лежал в момент пробы (стенд 9: стоп
-  ретранслятора во время прогона) — раскладка прогона. Обрыв сети, в который попала вся пачка,
-  пул не меняет (прогон без ответа, §5);
-- молчащий узел среди первых `|P|` узлов конфига задерживает стартовый прогон до `T` = 15 с:
-  стартовый пул — первые `|P|` узлов, прогон сначала ждёт пробы всего пула и только потом идёт
-  обходом, и всё это время в группе нет живого слота (стенд 10, 3a: 15 с ошибок). Молчащий узел в
-  обходе живых не задерживает: они встают в слоты за секунды. Порядок стартового прогона SPEC 019,
-  без правки;
-- живой, но очень медленный или нестабильный узел, который примерно в половине проб не отвечает
-  за `T` = 15 с, вычёркивается по D1: в проверке, где обе его пробы промолчали, а контроль до и после
-  ответил, он неотличим от мёртвого, и вывод верен по правилу (стенды 9 и 10 на живой подписке).
-  Дальше — как при любом вычёркивании: узел возвращается кандидатом, ответив на пробу, второе
-  вычёркивание за интервал прогона — карантин Q4. Принято владельцем (§9).
-- узел, который блокирует адрес пробы, а другой трафик пропускает, для группы мёртв (§1,
-  сценарий 22), как у апстрима. Быстрый отказ пробы при ответившем контроле — D1 в первой
-  проверке; молчащая проба — узел держится, пока трафик даёт `ANSWER` в окне проверки, и уходит
-  по плановому прогону (пункт о прогоне выше). Это не ложное вычёркивание: кандидатом узел не
-  вернётся, пока адрес пробы через него закрыт. Лечится адресом пробы, который узлы не блокируют.
-  Решение владельца 2026-11-26;
-- одна длинная остановка узла может сорвать несколько соединений разных ключей сразу, и каждое
-  засчитывается отдельным признаком Q1: на малой выборке при медиане 0 это карантин Q2 до
-  планового прогона (стенд `impair` v2, 4c: одна остановка 6 с — три признака из 40 соединений).
-  Решение владельца 2026-11-26.
-
-Цепочки. Сдвиг K2 и счёт Q1 идут от одних признаков независимо: счёт — раз на ключ (в пределах
-кольца 16 ключей), сдвиг счёта не добавляет, поэтому цепочки «сдвиг → счёт → карантин» нет;
-остаётся «счёт → карантин» (сценарий 30). Ложное вычёркивание обнуляет счётчики и не трогает ключи: ключи привязаны к слоту; второе за
-интервал прогона даёт карантин Q4 до прогона, третьего вычёркивания за интервал нет.
-Ложная заморозка новых событий не порождает. Пометка K5 требует `|P|` сдвигов подряд без единого
-ответа ключу.
-
-## 7. Проверка по сценариям
-
-Столбец «вывод» — какое правило срабатывает; «верно» — совпадает ли вывод со скрытым состоянием.
-`d` — время ответа пробы на рабочей сети.
-
-| № | Скрытое состояние | Наблюдения | Вывод | Верно |
-|---|-------------------|------------|-------|-------|
-| 1 | `n` убит (порт закрыт), сеть up | соединение: `FAIL_NODE` (отказ) → повтор, проба жизни (S1, слот не обходится): отказ → обход, проверка: обе пробы `n` без ответа, контроль до и после: `ANSWER` | S1, D1 за `3d` | да; до отказа пробы жизни в узел уходят соединения слота за ≈ 2 RTT, все спасены повтором |
-| 2 | `n`: машина выключена | открытие: `LOCAL` «узел недоступен» → повтор, проба жизни (S1): `LOCAL` → обход, проверка; без ICMP — открытие в полёте дольше `H` → обход и проба сразу (S2); решающая проба `n`: `LOCAL` или `SILENT` | D1 за `≈ 3d` при `LOCAL`, за `max(d, H) + T + d` от начала проверки при молчании | да |
-| 3 | `n` завис (принимает, молчит) | осмотр: ожидание `> H` → S2, проба жизни молчит `T`; проверка как 2 | S2, D1 | да; слот обходится с осмотра, вычёркивание — L1 |
-| 4 | сеть down без сигнала платформы | не ответил никто в группе | D5: без вердикта, без события; повторы падают; проб `≤ 52` в минуту на базе (пул 3), после полного круга курсора — ступени до 120 с (С11); на ядро — граница §4.7 | да |
-| 5 | сеть down, вернулась в середине пробы | контроль отвечает поздно; решающие пробы начаты после него и отвечают | D3 | да |
-| 6 | медленная сеть, `n` мёртв | контроль через 2–8 с, решающая проба `n` молчит | D1 за `max(D, H) + T + D` | да |
-| 7 | сеть down 20 с под нагрузкой, вернулась | зависания на всех узлах, затем ответы | S2, D5, затем D3; `SILENT` и счёт Q1 не проходят правило половины | да |
-| 8 | сеть down 20 с, трафик через один узел | запись в 0,5; `ANSWER` через узел в 20,3; клиент ушёл в 22 | `CANCEL`; `SILENT` потребовал бы ожидания до 41,1 | да |
-| 9 | `Site(d, n) = refuse`, прокси сообщает кодом | `REFUSE_DST` явный; проба жизни `ANSWER` | K1, S1 → D3 | да |
-| 10 | `Site(d, n) = refuse`, VLESS закрывает без байта | `REFUSE_DST` неявный, `ANSWER` через `n` другому ключу, второе соединение ключа: снова закрытие | K4 и память, затем K2: сдвиг; счёт Q1 раз на ключ | да; ключ сдвинут со второго соединения |
-| 11 | `n` умер, его соединения закрыты разом | много `REFUSE_DST` неявных; `ANSWER` через `n` после — нет; D1 | счёта и сдвигов нет, D1 стирает память K2 | да |
-| 12 | `Site(d, n) = silent`, узел загружен | ожидание дожило до 15 с, `ANSWER` через `n` в первой половине; второе ожидание ключа — так же | `SILENT`: счёт Q1 раз на ключ; второй `SILENT` — K2: сдвиг | да; сдвиг со второго ожидания |
-| 13 | то же, узел простаивает | осмотр на 5-й с → проба жизни: `ANSWER` в 5,3; осмотр после 15 с; второе ожидание ключа — так же | `SILENT`: счёт; второй — K2; без осмотров и проб — ничего | да при осмотрах; без них вывода нет |
-| 14 | сайт медленный (ответ через 6–14 с) | `ANSWER`; проба жизни снимает подозрение | ничего | да |
-| 15 | сайт ответил бы через 10 с, клиент ушёл через 8 с | `CANCEL` | ничего | да |
-| 16 | `Flaky(n) = 20 %` | `FAIL_NODE` с отказом + повтор `ANSWER`, разные ключи; проба жизни отвечает — слот не обходится | Q1, Q2; K2 ложно сдвигает `≈ 4 %` ключей до карантина | да; слот не мигает, sticky держится до карантина |
-| 17 | `n` рвёт открытия только к одному `d`, отказ не помечен как отказ назначения | `FAIL_NODE` + повтор `ANSWER`, один ключ; трафик других ключей через `n` отвечает | Q1 один раз; K2: сдвиг со второго открытия | да: карантина нет; ключ уходит с узла |
-| 18 | весь пул на одном упавшем сервере | пробы пула молчат; через `H` кандидат из `C`: `ANSWER`; контроль после | D1 для всех узлов пула одной проверкой | да |
-| 19 | пул из одного узла, узел мёртв, первые кандидаты от курсора мертвы | пачки `C` через `H`, не больше `k`; контроль — первый ответивший, при `j > k` — в следующей проверке; решающая проба после него | D5, затем D1 | да |
-| 20 | пул из одного узла, сеть down | не ответил никто в группе | D5 | да |
-| 21 | URL пробы недоступен, сеть и узлы живы | не ответила ни одна проба, соединения приложения дают `ANSWER` | D5: проверки без вердикта; после полного круга пауза растёт до 120 с, первый байт её не сбрасывает, а даёт один внеочередной раунд (С13); работают повторы, подозрение, K1, K2, Q1 | да |
-| 22 | URL пробы недоступен только через `n` (узел блокирует адрес пробы), трафик других сайтов через `n` идёт | пробы `n` без `ANSWER`, контроль отвечает. Отказ пробы быстрый (сброс) — проверка идёт миллисекунды, `ANSWER` трафика с началом `≥ x` в неё не попадает; проба молчит до `T` — попадает, пока через `n` часто начинаются соединения | быстрый отказ — D1 в первой проверке; молчание — D1 не срабатывает, пока трафик даёт `ANSWER` в окне, без трафика — D1; проверку запускает только мягкий признак на `n`, без признаков `n` уходит по плановому прогону (§6); кандидатом не возвращается, пока проба через него не ответит (I3′) | да: адрес пробы определяет жизнь узла (§1), как у апстрима; решение владельца 2026-11-26 |
-| 23 | сон устройства без сигнала (macOS, Linux) | расхождение часов | N3 | да |
-| 24 | `n` отказывает в UDP ASSOCIATE | открытие UDP: `FAIL_NODE` | повтор, проба жизни (S1): отвечает, обхода нет | да |
-| 25 | отказ промежуточного `detour` по дороге к серверу `n` | отказ с кодом, выставленный не листом | `FAIL_NODE`: повтор, S1; Q1 считает; K2 по второму | да: узел за ненадёжным `detour` — ненадёжный слот (П) |
-| 26 | локально нет маршрута у листа `direct` | `LOCAL` | повтор; пробы нет (лист сам ходит до `d`); выводов нет | да |
-| 27 | холодный старт, стартовый пул мёртв | прогон: узел из `C` отвечает; проверка в это время нашла контроль | заполнение при прогоне: слот заполняет сам прогон, замена проверки ждёт его конца | да |
-| 28 | `n` умер и ожил между контролем до и после (нарушение A6) | пробы `n` без ответа, контроль отвечает | D1 | нет: вычеркнут живой; ущерб по §6 |
-| 29 | сайт отвечает через 20 с, клиент ждёт | `SILENT` на осмотре после 15 с, затем `ANSWER` | счёт поставлен и снят; память K2 стёрта ответом; если на этом счёте наступил карантин Q2, он остаётся до планового прогона | да для счёта и памяти; карантин — признанный ущерб (§6) |
-| 30 | процесс узла перезапущен за секунды, `q` соединений разных ключей в ожидании первого байта закрыты | `q` неявных отказов, затем `ANSWER` через `n` | Q1: `q` счётов; при `q ≥ 3` и доле выше порогов — Q2 | нет: ложный карантин до планового прогона; принятая цена — неявный отказ остаётся в счёте (§9, отклонено) |
-| 31 | перерыв сети короче `H` со сбросом соединений | неявный отказ при `b − w < H`, затем `ANSWER` через `n` | Q1: счёт (короткий обрыв без кода) | нет: ложный счёт, раз на ключ |
-| 32 | сервер `n` отказывает во всём с кодом (сломан выход, истекла подписка) | явные отказы по многим ключам; проба жизни `n`: отказ | K1 сдвигает ключи; S1 → проверка → D1 | да |
-| 33 | `n` убит, сразу 100 параллельных соединений | `≈ 100/|P|` выбраны на `n` до первого отказа, все: отказ → повтор; одна проба жизни: отказ | S1, D1 | да; потерянных соединений нет, цена — один RTT каждому из `≈ 33` |
-| 34 | быстрая смена сети без сигнала: перерыв уместился между контролем до и после | пробы `n` без ответа, контроль отвечает | D1 | нет: вычеркнут живой (нарушение A6); history общая — видят все группы; ограничение принято владельцем (§6, §9), возврат кандидатом сам |
-| 35 | лист SOCKS отвечает `code=1` (general failure) | открытие: отказ `code=1` | `FAIL_NODE`: повтор, S1, Q1; сдвига K1 нет | да: причина не названа, ключ на месте |
-| 36 | клиент закрыл свою сторону до первого байта от узла и ушёл | конец чтения клиента, первого байта нет | `CANCEL`: ни `SILENT`, ни Q1, ни K2, ни обхода | да; законное полузакрытие теряет признак — безопасная сторона |
-| 37 | узел группы A ходит `detour`-ом через rr-группу B, сеть лежит | открытие через A → B: отказ | повтор только в A (внешней), B по пометке контекста не повторяет; 2 открытия на соединение, не 4 | да |
-| 38 | сеть лежит, пользователь запускает ручной тест; сеть возвращается, узлы пула живы (вариант: один узел пула умер) | ручной тест: ни одного ответа, history пула стёрта; выбор после паузы | узлы пула непроверенные: поиск замены их слоты не берёт, выбор запускает проверку; пробы пула отвечают — D3, пул прежний (вариант: контроль отвечает, решающая проба и «контроль после» — D1 только умершему, его слот заполняет замена) | да: без контроля выводов нет (A0), живые слоты не теряют узлы (I5, I11) |
-
-Трассы входных сценариев. Время — секунды от начала.
-
-| № | Трасса | Исход |
-|---|--------|-------|
-| С1 | Пул 3, `C` пуст, `Net = down` на `[0, 20]`, сигнала нет. 5 — осмотр: ожидания старше `H` → S2 на всех (обходить нечем), пробы жизни; 20 — пробы жизни без ответа → проверка. **Простой до конца её проб:** не ответил никто → D5, события нет; следующая проверка — через `T`, а `C` пуст, круг пройден сразу — ступень 30 с (W2). **Возврат в 15, пробы жизни ответили в 16,3:** D3 всем, проверки нет; соединение с `w = 1`: `SILENT` потребовал бы осмотра при `t ≥ 32,6`, к этому времени оно получило ответ повторной передачей (26,6) либо клиент ушёл (`CANCEL`); открытие `[3, 18]` с таймаутом, повтор ответил: `Live` требует ответа в группе до 10 — счёта нет. **Простой 8 с:** пробы жизни отвечают в 8,3 → D3. **Простой 40 с:** проверки без вердикта с паузой по ступеням 15, 30 с; пробы жизни при `g > 15` ждут конца паузы (W4); после возврата первая проба отвечает → D3 и `g = 15` | ни вычёркивания, ни сдвига, ни счёта, ни заморозки; остаточных запретов нет |
-| С2 | Как С1, трафик через один узел. Проверка опрашивает весь пул: при простое до конца проб — D5; при возврате раньше — D3. Брошенное ожидание — `CANCEL`. Сдвиг по молчанию — только K2, и перерыв даёт ему не больше одного признака (I1′). Трассы «перерыв `[w, r)`, ответ через узел в `r + d`, ожидание до `t < 2r − w`» и «чёрная дыра, проба жизни ответила в `r + d`, ожидание до `t`» по наблюдениям совпадают — правило половины есть граница различимости, поэтому K2 берёт только `SILENT` по §2 | ложного сдвига от одного перерыва нет |
-| С3 | 60 узлов, пул 4, ответы проб 2–8 с. Узел убит: `FAIL_NODE` → повтор, проба жизни (слот не обходится): отказ → обход, проверка: контроль в 2–8 с, обе пробы `n` с отказом, контроль после → D1 за `≤ 3D`. Узел завис: осмотр на 5-й с → обход, проба жизни молчит до 20; проверка: контроль в 22–28, решающая проба `n` с 25–28 (не раньше `H` от первой, §4.2) до 40–43, контроль после → D1 к 42–51. Замена: пачки по 4 через 5 с от курсора, не больше `k = 2`; живой кандидат в `j`-й пачке → `5·(j − 1) + D` при `j ≤ 2`, иначе — следующей попыткой | вычеркнут и заменён; убитый слот обходится после отказа пробы жизни (до него — повтор), зависший — с первого осмотра; потеряны соединения, ушедшие в зависший узел до осмотра; заморозки нет |
-| С4 | Весь пул на упавшем сервере. Отказ в подключении: пробы пула кончаются сразу, пачка `C` стартует сразу, контроль в `d`; решающие пробы и контроль после → D1 всем за `≈ 3d`. Машина выключена: пачка `C` в `x + 5`, контроль в `x + 5 + d`, решающие пробы до `x + 20 + d` → D1 всем. Пул из одного узла — так же. Мертвы и `k` пачек кандидатов от курсора — D5, следующая проверка продолжает курсор | вычёркивание и замена одной проверкой, если живой кандидат в первых `k` пачках; иначе через `⌈j/k⌉` проверок; заморозки нет |
-| С5 | Явный отказ: K1 сразу, остальные ключи на месте, узлу один счёт на ключ, проба жизни. Закрытие без байта: первое — память, второе после ответа через узел другому — K2, сдвиг; счёт раз на ключ. Чёрная дыра: `SILENT` только у ожидания, дожившего до 15 с и осмотренного; два таких ожидания с ответом через узел между — K2, сдвиг; клиент, уходящий раньше 15 с, не оставляет ничего | совпадает с ожиданием для явного отказа и закрытия без байта; чёрная дыра при клиенте, уходящем раньше 15 с, остаётся на узле, пока узел не уйдёт в карантин |
-| С6 | Ответ через 6, 10 с: `ANSWER`. Ответ через 20 с: `SILENT` на осмотре, затем `ANSWER` — счёт снят, память K2 стёрта. Long-poll без шифрования: `SILENT` после 15 с, счёт раз на ключ, снимается ответом; сдвиг K2, если второе ожидание перешло 15 с раньше, чем первое получило ответ — пришедший `ANSWER` возвращает сдвиг, пока текущий сдвиг тот же. Клиент полузакрыл до первого байта и ждёт: `CANCEL` (§2) — ни `SILENT`, ни счёта, ни памяти K2, ни обхода; ответ, если придёт, — обычный `ANSWER`. Уход через 8 с при ответе через 10 с: `CANCEL` | ни сдвигов, ни счёта там, где ответ пришёл до 15 с; ложный сдвиг возможен у long-poll без шифрования и у сайта с ответом позже 15 с, ответ его возвращает |
-| С7 | A (20 % открытий): быстрые отказы, проба жизни отвечает — слот не обходится; Q1 по ключам, Q2 на 3-м отказе при `≥ 8` соединениях; K2 ложно сдвигает `≈ 4 %` ключей до карантина. B: Q1 один раз, K2 — сдвиг со второго открытия, карантина нет. C (отказ `detour`): `FAIL_NODE`, Q1 считает; карантин, если доля отказов C вдвое выше медианы пула | A в карантине; B — ключ сдвинут, узел остаётся; C — в карантине при доле выше порогов, как ожидается (П) |
-| С8 | URL пробы недоступен: проверки без вердикта (D5), по `≤ |P|·(k + 1)` проб; после полного круга курсора пауза растёт до 120 с; первые байты приложения её не сбрасывают (С13); заморозки нет. Затем узел умер: `FAIL_NODE` → повтор; проба жизни (при `g > 15` — после паузы, W4) без ответа → обход на `2T`, возобновляется следующим отказом; проверка — D5 | повторы работают, мёртвый узел обходится, замены нет; выход — первый ответ любой пробы |
-| С9 | Сон 10 мин без сигнала: первый исход после пробуждения → расхождение часов → N3, `E = now + T`. Смена сети с сигналом: N3. Перевод часов: N3, одна ложная заморозка | обмены с `a < E` не участвуют; отказ открытия в заморозке спасается повтором; одна заморозка на событие |
-| С10 | Узел жив 30 с, мёртв 20 с. Мёртвая фаза: `FAIL_NODE` → повтор, проба жизни. При отказе в подключении — отказ пробы, обход, D1 за `3D`: узел покидает слот, `strikes = 1`; слот занимает кандидат или, если его нет, слот пуст и поиск замены пробует и этот узел — в живой фазе он отвечает и встаёт в слот. Следующая мёртвая фаза до планового прогона — второе D1 → Q4: узел не кандидат до прогона. При зависании (S2, обход сразу) фаза короче `H + T + H + T` — решающая проба отвечает, D3, отказы фазы идут в Q1 → Q2. K2 в мёртвой фазе не срабатывает — между попытками нет ответа через узел | не больше двух вычёркиваний за интервал планового прогона, затем карантин Q4 до прогона; при зависании — карантин Q2; ключи остаются на слоте |
-| С11 | Сеть лежит без сигнала, пробы кончаются мгновенно (`LOCAL`), трафик идёт. Группа 8, пул 3, `|C|` = 5. 0 — признак → проба жизни без ответа → проверка: пул 3 + кандидаты 5 (`k = 2`, курсор обошёл все 5 — `lap`) → D5, `g = 30`. Пробы жизни ждут паузу (W4), первых байтов нет — внеочередного раунда нет. ≈ 30 — признак → проба жизни → проверка → D5, `g = 60`; затем 120 и дальше 120. Темп: база — 8 проб раунда + до 4 жизни; на потолке ≤ 12 проб за 2 мин. Группа 500, пул 3: на базе 83 проверки (≈ 21 мин, 52 пробы в минуту), пока курсор не прошёл круг; затем ступени. Сеть вернулась: первая проба жизни после паузы отвечает → W3, `g = 15` | темп падает ступенями только после полного круга; возврат — до `g` (≤ 120 с) плюс одна проба |
-| С12 | Пул 3 мёртв (машины выключены, пробы молчат), группа 300, живой кандидат на 290-м месте от курсора. Слоты не пусты (D1 без контроля нет) — работают проверки по подозрению: в каждой пул молчит, `k` пачек по 3 кандидата, D5; круг не пройден — `g = 15`. Через ≈ 49 проверок кандидат отвечает: контроль, D1 всем трём, замена — кандидат в слот; два слота пусты → поиск замены с базовой паузой (ответ сбросил `o`) | поиск не замедляется до полного круга; цена — время круга: ≈ 12 мин при мгновенных отказах, дольше при молчащих; ограничение §6 |
-| С13 | URL пробы недоступен, сеть и узлы живы, трафик идёт, пул 3, `|C|` = 5. Проверки — D5; после первой (`lap`) `g` растёт до 120. Первый байт приложения в паузе: одна внеочередная проверка, если подозрение осталось (D4), иначе ничего; не ответила — ступень и конец паузы прежние; второй первый байт в той же паузе раунда не даёт | пауза держится; за 2 мин ≤ 2 раунда по 8 проб и ≤ 4 пробы жизни; ответ любой пробы возвращает 15 с |
-| С14 | Сигнал платформы каждые 16 с, сеть лежит. Каждый сигнал: заморозка `T`, `g = 15`, пауза снята; между заморозками 1 с — не больше одного раунда | раундов не больше одного на период сигнала — не выше темпа базы; ступень не растёт, пока сигнал мигает; после последнего сигнала — W2 (`o` сигнал не трогает: при пройденном круге первая же D5 даёт 30 с) |
-| С15 | Пул = вся группа, 3 узла, узел A убит: D1 → слот пуст, A — единственный кандидат (`|C|` = 1). Поиск: одна проба A, отказ → круг пройден → `g` 30, 60, 120. Узлы пула не пробуются. Первые байты через B, C → один внеочередной поиск на паузу. Плановый прогон: B, C отвечают → `g = 15`, ступени заново. A ожил → отвечает на поиск, встаёт в слот; умер снова до прогона — Q4 | проб пула нет; на потолке ≤ 2 пробы за 2 мин; за интервал прогона 3 мин — порядка 10 проб |
-| С16 | 5 групп, сеть лежит без сигнала. Пробы молчат (нет ICMP): по группам на базе ≈ 26 в минуту каждая, 130 вместе; очередь ядра держит в полёте ≤ 16, каждая проба занимает место `T` — ≤ 64 в минуту на ядро; раунды групп дольше, паузы начинаются позже. Пробы `LOCAL` мгновенно: граница ядра не держит, темп — сумма групповых, на базе ≤ 5 · 52, затем ступени | суммарный темп ограничен границей ядра при молчащих пробах и групповыми паузами при мгновенных |
-| С17 | Группа A: пул 50 на мёртвом сервере, пробы молчат; группа B: пул 3, нужна проверка. A ставит первые пробы частями по 16, первая часть в полёте, мест нет. B ждёт; через `T` часть A кончилась, места свободны; по кругу (U2) следующей идёт пачка B, затем вторая часть A | B ждёт не дольше одного оборота очереди — здесь ≤ `T` = 15 с; A не забирает все места подряд |
-
-Изменившие исход относительно прежней редакции: 2 (быстрый `LOCAL`, D1 принимает решающую пробу
-с `LOCAL`), 4 и 20 (без события), 10, 12, 13, 17 (сдвиг K2), 16 и С7-A (слот не мигает, ложные
-сдвиги `≈ p²`), 21 и С8 (нет слепоты, проверки без вердикта), 25 и С7-C (счёт `detour` — ожидаемо),
-С1–С4 (без заморозки), С5, С6; новые — 32, 33, 34.
-Раунд 9: 2, 3, 6, С3 (решающая проба не раньше `H` от первой), 4, 21, С1, С8 (нарастающая пауза),
-27 (во время прогона слот заполняет прогон), С6 (полузакрытие — `CANCEL`), С10 (Q4); новые — 35–37,
-С11–С17.
-
-## 8. Что проверить в коде по этому документу
-
-Правила §4 изменены относительно кода; ниже — что привести в соответствие и что установить.
-
-1. **Сдвиг по мягким признакам (A0, K2, K4).** Код сдвигает ключ по закрытию без байта, по отказу
-   открытия и по брошенному ожиданию после вердикта «жив». По этому документу сдвигает явный
-   отказ (K1) и второй мягкий признак ключа на узле при `ANSWER` через узел другому между
-   попытками (K2), с памятью фиксированного размера и её стиранием; `CANCEL` и `LOCAL` в K2 не
-   идут; отменённый `SILENT` возвращает сдвиг.
-2. **`SILENT` (§2).** Порог `T_site`, уход клиента — `CANCEL`; сроков 5 с и 30 с нет. Применение —
-   при осмотре слота и при ответе пробы; отмена счёта пришедшим ответом.
-3. **Классы исходов (§2).** `LOCAL`: «сеть недоступна», «узел сети недоступен», ошибки интерфейса и
-   привязки — без выводов. Ошибка транспортной сессии узла (mux, QUIC) — отказ маршрута слота
-   (`FAIL_NODE` на открытии, как закрытие без байта после него), не `LOCAL`. Явный отказ у листа,
-   который сам ходит до сайта, — только отказ в подключении и сброс. Установить, отличает ли код
-   явный отказ по назначению `d` от отказа следующему звену маршрута (`detour`): от этого зависит
-   действие — сдвиг ключа (K1) или `FAIL_NODE`. Закрытие самой группой — `CANCEL`, не неявный отказ.
-4. **Протоколы с отказом назначения на открытии.** SSH (отказ открытия канала), hysteria2 (ответ с
-   ошибкой на запрос потока): если код видит причину, это явный `REFUSE_DST` (K1), а не `FAIL_NODE`.
-   Чем раньше протокол даёт код, тем раньше сдвиг: K1 с первого отказа, K2 — со второго.
-5. **Проверка (§4.2).** Опрос всего пула; опрос кандидатов от курсора, не больше `k` пачек за
-   проверку, курсор сохраняется между проверками; без ответа — D5: без вердикта и без заморозки;
-   решающая проба после ответа контроля, `LOCAL` решающей пробы — посылка D1; контроль после.
-   Убрать: соседа и «третьего», второй круг, критерий быстрого ответа (`≤ 1 с и ≤ T/4`), вердикт
-   «своя сеть» и заморозку по молчанию проб.
-6. **N2 и N4 убраны.** «Сеть вернулась» по зависаниям на двух узлах и заморозка по локальной
-   ошибке не должны оставаться в коде.
-7. **Правило половины.** `SILENT`, счёт неявного отказа при `b − w ≥ H` и счёт таймаута открытия
-   требуют `Live`. Срок ожидания доказательства «после» — `2T`, не 60 с.
-8. **S1–S3.** Быстрый отказ (активный `FAIL_NODE`, `LOCAL` на открытии к адресу прокси-узла, явный
-   отказ) — проба жизни без обхода, обход и проверка — после её неудачи. Медленный признак —
-   проба жизни и обход сразу. Срок `2T`; конец зависшего обмена подозрения не снимает; плановый
-   прогон снимает.
-9. **K5.** Счёт круга обнуляется ответом ключу; помеченный ключ сохраняет повтор по `FAIL_NODE`.
-10. **Слепая группа убрана.** Сейчас, по описанию, — «своя сеть» и заморозка по кругу. Молчание
-    всех проб — D5; заморозку включает только N3.
-11. **N0.** `E` — конец заморозки; обмены, начатые в заморозке, не участвуют. Повтор открытия в
-    заморозке есть, состояние группы он не меняет. Сверка часов — при каждом исходе, с
-    переустановкой базиса.
-12. **D1 и гонка с ответом.** `ANSWER` через `n`, пришедший после вычёркивания, вердикт не отменяет.
-    Проверить, что посылка «нет `ANSWER` с началом `≥ x`» читается в момент вердикта.
-13. **I5 при заполнении во время прогона.** Остаточная гонка: кандидат занимает слот узла, чья проба
-    ещё идёт; с R7 (пункт 22) к прогону добавляется замена по контролю — один исполнитель слотов.
-    Стенд 9: итоговая раскладка ленивого прогона строилась по слотам, снятым до его проб, и
-    переносила узел, вставший во время прогона, в запас, а его слот отдавала другому (лог «takes the
-    dead slot» расходился со слотами) — раскладка строится по слотам на конец прогона (§5).
-    После синка 166 history пачки пишется в её конце, и заполнение, судившее о слоте только по
-    записанной history, отдавало слот узла, ответившего в этой же пачке, следующему ответившему
-    (эмулятор, 2026-12-08: узел вне пула 29 с при живом ответе) — заполнение учитывает ответы
-    текущей пачки (§5).
-14. **Полузакрытие и уход клиента (§2, R5).** Конец чтения со стороны клиента (EOF, закрытие
-    входящей стороны) до первого байта от узла — `CANCEL`: обмен выходит из учёта `SILENT`, счёта
-    Q1, памяти K2 и обхода S2. На стенде не распознавалось для HTTP CONNECT и SOCKS5. Под mux и в
-    цепочке обёртка может не узнать о конце потока клиента — установить и закрыть.
-15. **Явный отказ и проба жизни (A2, K1).** Явный отказ нигде не служит доказательством пути
-    (снятие подозрения, `Live`, посылки Q1 и K2); K1 запускает пробу жизни.
-16. **R1 — пустой слот.** D1 убирает узел из слота сразу, даже без замены (на стенде узел
-    оставался и вычёркивался заново; `rrHealCheck` собирает пул из всех непустых слотов). Пустой
-    слот и слот карантинного узла без замены запускают только поиск замены — пробы кандидатов, без
-    проб пула и без контроля (`rrPoolLook`, `rrRefill`); проверку пула — только мягкий признак на
-    узле пула (I9).
-17. **R2 — пауза раундов (§4.6, W1–W5).** Одно состояние на группу: ступень `g`, счёт `o` курсора с
-    последнего ответа и `lap`, право `xr`. Рост — только после раунда без ответа при `lap`; сброс —
-    ответ любой пробы группы (в том числе планового и ручного прогона) и N3; первый байт не
-    сбрасывает, а даёт один внеочередной раунд на паузу; пробы жизни при `g > 15` ждут конца паузы;
-    повтор и обход от паузы не зависят. `o` — множество разных кандидатов, опрошенных с последнего
-    ответа, в том числе первыми по живой history: без них (прежняя формулировка) на стенде 9 ступень
-    при молчащей сети росла на раунд позже — первый раунд опрашивал кандидатов с history стартового
-    прогона, и круг не засчитывался. Внеочередной раунд даёт только соединение, выбранное в паузе
-    (W5): выбор, запустивший поиск, давал вторую пробу тех же кандидатов в ту же секунду.
-18. **R3 — решающая проба и очередь ядра (§4.2, §4.7).** Решающая проба не посылается узлу, который
-    ответил или чья первая проба летит меньше `H`; «контроль после» — один на часть решающих проб.
-    Очередь на экземпляр ядра с потолком `U` = 16, пачки целиком, круг между группами (U2), одна
-    проба на узел в полёте с учётом нижних границ правил (U3; ключ дедупликации — узел и URL пробы);
-    плановый прогон вне очереди. Пробы замены и поиска в общем счёте группы. Формулы L3 — требование
-    к коду: в минуту на базе не больше `4·(|P|(k + 2) + ⌈|P|/(U − 1)⌉) + 16` (68 при пуле 3), без
-    ответов `4·|P|(k + 1) + 16` (52), на потолке 120 с — `2·|P|(k + 1)` проб раундов и ≤ 4 пробы
-    жизни за цикл; на ядро — ≤ 16 в полёте. Стенд 8 мерил 76 и 72 при 52 по формуле — пробы замены
-    шли мимо бюджета; повторить замер после правок.
-19. **R4 — Q4.** Счётчик `strikes(n)` вычёркиваний D1 с последнего планового прогона; второе D1 —
-    статус карантина Q2 до прогона, с теми же выходом, защитой малого пула и поведением при сигнале.
-    Проверить, что плановый прогон пробует карантинные узлы и при ленивых проверках SPEC 019; если
-    нет — ошибка, чинить.
-20. **R5 — классы.** SOCKS `code=1` — `FAIL_NODE`, не `REFUSE_DST` (`protocol/socks/destination_refused_lx.go`).
-    Уход клиента — пункт 14.
-21. **R6 — вложенные rr-группы.** Повтор только во внешней rr-группе цепочки одного открытия (пометка
-    в контексте); внутренняя при пометке не повторяет. Строка лога неудачного повтора — Debug, не
-    Error. `onPoolLook` (`urltest_balance_lx.go`) выходит при чужой пробе или замере через группу
-    (`rrUnwatched(ctx)`), как `rrOnPick`.
-22. **R7 — холодный старт.** Кандидат-контроль проверки занимает освободившийся слот и во время
-    стартового прогона (на стенде замену пропускал флаг прогона, слот заполнил прогон на 12 с
-    позже). Если правка не простая — оставить код и заменить в §5 последнее предложение «Заполнения
-    при прогоне» на «во время прогона слот заполняет сам прогон».
-23. **R8 — заполнение и остатки заморозки.** Заполнение пустого слота идёт на любом прогоне группы,
-    включая ручной тест (§5). Убрать остатки старой заморозки: комментарий `frozen` в
-    `daemon/started_service.proto` («own network down», «frozenSeconds 0 на время прогона») и
-    недостижимую ветку «until the network change run ends» в `cmd_api_group_pool_lx.go`.
-
-24. **Ревью 9 (2026-11-25).** Живая history кандидата — по времени последней неудачной пробы узла,
-    history по неудачной пробе кандидата не стирается (§5). Пометка контекста R6 не ставится, когда
-    выбранный член — вложенный `urltest` (§5). Флаг прогона — только на запись слота, ручной тест и
-    тик прогона во время раунда не пропускаются (§5). Раунд без проб и поиск при занятом флаге —
-    без паузы и без роста ступени; поиск без кандидатов не запускается (W1, §5). Решающая проба не
-    ждёт собственную первую пробу (U3), D1 зависшего узла — по L1 (≈ 41 с). Прогон не возвращает
-    вычеркнутый узел; слот с узлом без history — пустой (§5). Полёт без ждущих снимается из очереди
-    сразу, отменённая проба — не исход (U3). Часы сверяет каждая группа, взявшая исход (N3).
-    Пачки кандидатов при пуле больше `U`: первая проба, получившая место после старта пачки
-    кандидатов, остаток этой пачки не уменьшает.
-25. **Непроверенные узлы (SPEC 019, 2026-11-26).** Пометку ставит только пачка ручного теста без
-    ответа, на узлы пула, чью history она стёрла; набор только растёт. Слот с пометкой не пустой для
-    поиска, замены и заполнения при прогоне и не исключён из проверки; выбор и повтор его обходят
-    по отсутствию history. Пометку снимают ответ узла (history), уход из слота, D1, прогон с ответом
-    после проб с контролем (плановый — после повторной пробы узлов пула).
-26. **Соответствие в целом.** Для каждого места в коде, которое стирает history, пишет слот, сдвигает
-    ключ, меняет счётчик, пишет память K2, двигает курсор, меняет ступень паузы или включает заморозку, указать правило из
-    §4 и путь по I0. Место без правила — ошибка либо пробел этого документа.
-
-## 9. Решения владельца
-
-Принятое и вариантом не являющееся: повтор по мягкому признаку (§5); уход клиента — `CANCEL`;
-`T_site = T`; сдвиг по второму мягкому признаку при доказанно живом узле (K2); повтор по
-`FAIL_NODE` для ключа с пометкой K5; обход слота по быстрому отказу — только после неудачной пробы
-жизни, по медленному признаку — сразу (S1, S2); слот оценивается как маршрут (П); повтор открытия
-в заморозке разрешён, запрет заморозки — только на выводы и запись состояния группы (N0,
+For a still-waiting exchange, the inspection moment `t` is taken instead of `b`. Meaning: the path
+is proven no later than `b'`; whatever happened on `[w, b']`, request `X` is delivered by moment
+`b`. Silence and closing that did not pass the half rule are compatible with a path break of any
+length; such silence does not become `SILENT`.
+
+## 4. Inference rules
+
+Notation: `premises ⊢ conclusion → action`. An action is taken only by a rule.
+
+### 4.1 Network and epoch
+
+One variable `E` — the end of the last freeze. An event sets `E := now + T`. Only N3 gives an event;
+the silence of probes does not (D5).
+
+- **N0 (epoch).** While `now < E`, nothing is inferred and the group state does not change: no
+  probes (check, replacement search, liveness), no §4.2–4.5 — strike-off, key shift, count and
+  quarantine, K2 memory write, suspicion and bypass, K5 mark; a running check is aborted without a
+  verdict. Only the open retry works (§5): an action on a single connection that writes nothing to
+  the group state. An exchange with `a < E` takes part in no rule: neither one started before the
+  event, nor one started in the freeze, including the retry itself — its outcome, answer or
+  refusal, goes nowhere.
+- **N3 (platform signal).** A wake-up signal; a network change signal; a divergence of the wall and
+  monotonic clocks of more than 10 s ⊢ the network state is unknown → event. The clocks are compared
+  when processing each outcome, before the rules are applied — by every group that takes this
+  outcome, including the outcome of a shared probe (U3); after an event the comparison base is
+  reset. A signal during the freeze extends it from its own moment. An event resets the round pause
+  (W3).
+
+**A network break without a platform signal** does not become an event. While the network is down,
+every connection is retried once through another slot (§5) and fails; there are no strike-offs,
+shifts or counts (I1). Checks end without a verdict (D5), with no more than `|P|·(k + 1)` probes per
+check; after a full cursor circle the pause grows (W2, L3).
+
+### 4.2 The node is dead
+
+A **round** is a pool check or a replacement search (§5). A group has one round at a time; the next
+one starts no earlier than the end of the pause (W1, §4.6). The probes of rounds and liveness probes
+pass through the core-wide queue with the cap `U` (§4.7); a probe waiting for a place changes no
+rules: its start is the moment it goes in flight.
+
+The **check** judges the whole pool. The pool nodes are all nodes in slots, except quarantined ones
+and nodes without history (such a slot is empty, §5 "Filling during a run"). An unchecked node (§5
+"A run without an answer") has no history but is a pool node: the check judges it like the others. A
+struck-off node leaves its slot at once (D1), so it is not in the pool: it is a candidate from `C`
+on the common grounds (§5); a nested `urltest` and `direct` in a slot are ordinary nodes for the
+check and probes.
+
+1. At moment `x` the probes of all pool nodes start.
+2. If nobody answered within `H`, polling of the candidates `C` starts (order — §5 "Replacement"):
+   in batches the size of the pool, a new batch `H` after the previous one, or at once when the
+   previous one fully finished without an answer; until the first `ANSWER` or until the `k`-th batch
+   of this check. The limit `k` is shared by step 2 and the replacement of the same check (§5):
+   batches polled in step 2 are not returned to the replacement. The cursor stops after the last
+   candidate polled by the cursor and is kept between checks.
+3. The first `ANSWER` of a probe is the control, moment `b0`. For every pool node that has not yet
+   answered, a **decisive probe** starts: at `b0`, if its first probe has ended or has been in
+   flight for at least `H`; otherwise — at the moment when the first probe ended without `ANSWER` or
+   flew for `H`, whichever is earlier; a node that has answered by that moment gets no decisive
+   probe. The start of a decisive probe is always `≥ b0`. The decisive probe of a node whose first
+   probe is still in flight flies in parallel with it and does not take its outcome (an exception to
+   U3, §4.7). An `ANSWER` of either of the two is D3.
+4. Decisive probes go in parts (§4.7): a part is up to `U − 1` nodes and a place for its "control
+   after". When all decisive probes of a part have ended, and some without `ANSWER` (moment `y` is
+   the end of the last one), one "control after" probe of this part starts through any node that has
+   already answered in this check. D1 for a node is inferred only from its decisive probe and the
+   "control after" of its part.
+
+Rules:
+
+D1 is a controlled comparison under A0: the probes of the node and the control in one window; the
+soft signs of traffic are not among its premises, they only start the check.
+
+- **D1 (dead).** In this check no probe of `n` gave `ANSWER`; the decisive probe of `n` started at
+  `x1 ≥ b0` and ended at `y` without `ANSWER` (`FAIL_NODE`, `SILENT` or `LOCAL`; a cancelled probe is
+  not an outcome, §4.7); the "control after"
+  gave `ANSWER` with a start `≥ y`; there is no `ANSWER` through `n` with a start `≥ x`
+  ⊢ (A1, A6: the network worked on the whole `[b0, y]`, the node did not serve the probe) `Node(n) = dead` → strike off `n`
+  (erase its history), remove `n` from the slot — the slot is empty even if there is no replacement;
+  cancel its opens in flight (they go to the retry), close its connections waiting for the first
+  byte (`CANCEL`), drop its signs waiting for Q1, erase its records in the K2 memory,
+  `strikes(n) += 1` (Q4), replace the slot (§5).
+- **D3 (alive).** Probe of `n`: `ANSWER` ⊢ `Node(n) = alive` → write history, remove suspicion.
+- **D4 (no verdict).** The "control after" did not answer ⊢ nothing → the check ends without a
+  verdict on the silent nodes; the suspicion stays and starts the next check.
+- **D5 (no control).** Neither the pool nor `k` batches of candidates gave `ANSWER` ⊢ nothing: not
+  about the network, not about the nodes → the check ends without a verdict and without an event;
+  the cursor stays where the polling stopped; the suspicion stays. This covers a down network, an
+  unreachable probe URL with a live network, and a pool together with `k` batches of candidates on
+  dead servers: probes do not tell them apart, and they need not be told apart — no rule of verdict
+  works without a control. Application traffic is meanwhile handled as usual: retries, suspicion,
+  K1, K2, Q1.
+
+A **liveness probe** is a probe of a single node `n` without a control, outside a check: no more than
+one in flight per node, no more often than once per 3 s per node and four per 15 s per group; while
+the pause step is above the base and the pause is running, there are no liveness probes (W4).
+`ANSWER` is D3 and proof of the path for `SILENT`, Q1 and K2. An outcome without `ANSWER` sets the
+suspicion (if it is not yet set) and starts a check; a liveness probe by a UDP wait does not set the
+suspicion (§4.3), it starts a check as usual.
+
+What starts a liveness probe: a traffic sign by S1 or S2 (including an explicit refusal, K1), a UDP
+wait (§4.3). If the rate limits or the pause (W4) did not allow the probe, the sign starts nothing:
+on a slow sign the slot bypass is still set (S2) and expires by the `2T` term, on a fast one —
+nothing.
+
+What starts a check: only a soft sign on a pool node — through a liveness probe without `ANSWER` or
+a remaining suspicion (D4). What starts a replacement search: an empty slot (including a slot with a
+node without history, §5), and also the slot of a quarantined node without a replacement — at node
+selection, if the pause has expired (W1), there is at least one candidate and the run flag is free;
+it does not start a pool check, a control is not needed for the replacement (§5). There are no
+timers — only at selection. Node selection for someone else's probe (a probe of another group or a
+latency measurement going through this group) starts no check, no search and no inspection.
+
+### 4.3 Suspicion of a slot
+
+Suspicion is not a conclusion about `Node(n)` but a temporary bypass of the slot at selection (softly:
+if there is nothing to bypass with, the selection is as usual). Traffic signs are divided by the
+price of waiting.
+
+- **S1 (fast refusal).** An exchange through `n` with `a ≥ E` ended with a fast refusal: `FAIL_NODE`
+  with an active refusal (connection refused, reset, EOF, handshake error), `LOCAL` on opening to
+  the address of a proxy node (§2), an explicit `REFUSE_DST` → liveness probe of `n`; the slot is
+  **not bypassed** until the liveness probe has ended without `ANSWER`; after it — suspicion
+  (bypass) and a check. Meanwhile the retry saves the connections (§5).
+- **S2 (slow sign).** An exchange through `n` with `a ≥ E`: an open timeout, or at slot inspection
+  not finished for longer than `H` (an open in flight; a TCP wait for the first byte, if the client
+  did not close its side — otherwise it is `CANCEL`, §2), and there is no `ANSWER` through `n`
+  with a start `≥ a` → liveness probe of `n` and suspicion (bypass) **at once**; if the liveness
+  probe ended without `ANSWER` — a check.
+- **S3 (removal).** Suspicion is removed by: an `ANSWER` through `n` with a start `≥ a`; a verdict D1
+  or D3; the node leaving the slot; an event (N0); a scheduled run; the `2T` term from the node's
+  last soft sign. The end of a hung exchange does not remove the suspicion.
+
+Grounds for the division. A slow sign has already cost `H` of waiting, and every next connection to
+the node costs the same — the bypass pays off at once. A fast refusal is saved by the retry
+instantly (the price is one RTT). A bypass on a fast refusal on a node that breaks a share of
+connections would make the slot blink and break the sticky behavior before the quarantine; such a
+node is taken away by the statistics (Q2).
+
+Suspicion changes no history, keys or counters. Harmlessness: a connection that bypassed the slot
+goes through another node of the pool, the key stays on its slot — the same price as the retry (§5).
+It removes itself: on a live node after a slow sign — by the answer of the liveness probe, no later
+than `3 s + D`; on a fast refusal a live node has no bypass at all; on a dead node — by the verdict
+D1; without a verdict (D5, no control) — by the `2T` term, after which the next sign sets it again.
+A UDP wait ("sent, no reply" for longer than `H`) creates no suspicion, neither at once nor after a
+failed probe: hung UDP exchanges do not make a slot suspicious for TCP. It starts only a liveness
+probe of the node (the common limits and no more than once per 60 s per group); its failure starts a
+check, and the verdict D1 is legitimate.
+
+The price of the fast rule on a killed node. Before the liveness probe's refusal (≈ one RTT to the
+node's server, `≤ d`) all connections selected for its slot go to the node: those that have not yet
+seen the first refusal and those selected during the probe. At a flow of `λ` connections per second
+this is `≈ λ·2·RTT/|P|`; with 100 parallel connections opened at once after the kill — `≈ 100/|P|`
+(33 with a pool of 3), all started before the first refusal and would have gone to the node under any
+bypass rule. Each gets a refusal and is saved by the retry at the price of one RTT; the liveness
+probe is made by one (no more than one in flight per node).
+
+### 4.4 The destination is unavailable through the node
+
+- **K1 (explicit refusal).** `res(X) = REFUSE_DST explicit`, `a ≥ E` ⊢ (A2) `Site(d, n) = refuse` →
+  shift `key` to the next slot; a liveness probe of `n` by S1 (within its rate limits): a node that
+  refuses everything (A2) does not answer the probe either and leaves by D1.
+- **K2 (second soft sign).** Exchanges `X1`, `X2` through `n`, both with `a ≥ E`, of one `key`, both
+  selected on the key's slot at one and the same shift `s` (not a retry and not a bypass);
+  `res ∈ {FAIL_NODE, REFUSE_DST implicit, SILENT}` for both (`CANCEL` and `LOCAL` do not count); `X2`
+  started after the outcome of `X1` (parallel connections of a key are one attempt); there is an
+  `ANSWER` `Y` through `n` to another key or a probe with `a(Y) ≥ a1`, `b(Y) ≤ a2` (the node and the
+  network demonstrably worked between the attempts); there is no `ANSWER` of a connection with this
+  `key` through `n` with a start `≥ a1`
+  ⊢ (A0, the third way) `Site(d, n) ≠ ok` or two independent failures of the key → shift `key` to the
+  next slot.
+  The first sign is only a retry (§5) and the memory "one sign of the key on `n`": the record
+  `(key, n, s, a1, b1)`. The memory is a fixed-size table per group; on overflow the oldest record is
+  evicted. A record is erased by: an event (N0), a scheduled run, `n` leaving the slot (D1, Q2), an
+  `ANSWER` to this key through `n`, a key shift. A cancelled `SILENT` (§2) on which a shift relied
+  returns the key while the current shift is the one that K2 gave; an `ANSWER` to the key with a
+  start `≥ a1` that arrived while the shift was being made returns it too.
+  The premises are checked against what the group remembers: an `ANSWER` to a key with a start `≥ a1`
+  is looked for among those that arrived before `b1` as well. If the needed evidence is absent — the
+  record is evicted, the proof of the path fell out of the node's memory, an answer to the key is
+  indistinguishable from an answer to another key — there is no conclusion and no shift.
+- **K4 (a single soft sign).** `res(X)` is `FAIL_NODE`, implicit `REFUSE_DST`, `SILENT`, `CANCEL`,
+  and the premises of K2 are not met ⊢ (A0) nothing about the destination → no shift; `FAIL_NODE`,
+  implicit `REFUSE_DST`, `SILENT` write the K2 memory.
+- **K5 (circle).** The key's counter is the number of consecutive shifts (K1 or K2) without an
+  `ANSWER` to a connection with this key; an `ANSWER` to the key resets it. The counter reached `|P|`
+  (the number of pool slots, not the number of live slots) ⊢ `Site(d, ·) ≠ ok` everywhere → the mark
+  "the problem is in the address": the key returns to its own slot; the K1 and K2 shifts, and the
+  retry on an explicit refusal and on `LOCAL`, are switched off for it until a scheduled run, a
+  manual run or a network change signal. The retry on `FAIL_NODE` stays: the death of a node does not
+  give an error to connections of a marked key (the price is a retry also for an address that is
+  unavailable everywhere, if it is seen as `FAIL_NODE`).
+
+The shift: the key's slot `= (hash(key) + shift) mod |P|`; one connection shifts a key no more than
+once; a connection selected at shift `s` shifts the key only if the current shift is still `s`; a
+refusal on a bypass slot (§4.3) and on a retry slot shifts no key and writes no K2 memory. UDP does
+not shift a key.
+
+### 4.5 Node statistics
+
+The path from soft signs of traffic to a conclusion about `Flaky` (A0). A sign goes into the node's
+count, and the conclusion is given only by comparison with the pool median. By principle `П` the
+refusals of the node, its `detour` and the transport session are not distinguished in the count.
+
+- **Q1 (count).** A soft sign `X` through `n`, `a ≥ E`, gives `fails(n) += 1`, no more than once per
+  `key` among the last 16 counted keys of the node (without a key — every sign), if after it the path
+  through `n` is confirmed — an `ANSWER` through `n` with a start `≥ b`, received no later than
+  `b + 2T`, D1 for `n` did not fire (the signs of a dead node are not counted) — and:
+  - `FAIL_NODE` (including a `detour` refusal): a retry of the same connection through `m ≠ n` gave
+    `ANSWER`; the refusal is active or `Live(X; P \ {n})` (with an open timeout the network is proven
+    in the first half of the wait);
+  - an implicit `REFUSE_DST` with `b − w < H`: no additional conditions, the count is by the common
+    conditions (a short break without a code; the price is scenario 31);
+  - an implicit `REFUSE_DST` with `b − w ≥ H`: also `Live(X; {n})`;
+  - `SILENT`: `b` is the inspection moment at which the definition holds (§2, together with `Live`);
+    the common condition "`ANSWER` through `n` after `b`" is not required for it — `Live` already
+    contains it. The count is at once at this inspection, one `SILENT` per exchange; an `ANSWER` of
+    the same exchange that arrives later removes the count. A Q2 quarantine that occurred on this
+    count is not removed by the answer (§6).
+
+  `CANCEL` and `LOCAL` do not go into the count. An explicit `REFUSE_DST` (K1) gives `fails(n) += 1`
+  once per key at the moment when a retry of the same connection through another slot gave `ANSWER`;
+  there is no deferred wait and no term: the retry did not happen or did not answer — no count.
+- **Q2 (quarantine).** `conns(n) ≥ 8 ∧ fails(n) ≥ 3 ∧ fails(n)/conns(n) ≥ 5 % ∧ fails(n)/conns(n) > 2·median{fails(m)/conns(m) : m ∈ P, m ≠ n, conns(m) ≥ 8}`,
+  the set under the median is not empty
+  ⊢ `Flaky(n)` is large → quarantine: the slot is bypassed and gets a replacement; history is not
+  erased; the counters of `n` are reset; the records of `n` in the K2 memory are erased.
+- **Q3.** `conns(n) = 256` → both counters of `n` are halved. D1 and `n` leaving the slot reset the
+  counters. UDP does not take part in the counters.
+- **Q4 (blinker).** `strikes(n)` is the number of D1 strike-offs of the node since the last scheduled
+  run; the scheduled run resets it by the first answer of its probe, not by its start: strike-offs
+  during a run go already into the new interval, a run without an answer does not start an interval
+  (§5). D1 for `n` with `strikes(n) = 1` (the second strike-off within the run interval), and in the
+  pool, besides `n`, there is another node (the same non-empty-set condition as in Q2)
+  ⊢ `n` dies and revives by turns → quarantine status of Q2: the node is not a candidate until the
+  scheduled run; the exit, the protection of a small pool and the behavior on a platform signal are
+  the same as in Q2. The actions of D1 (strike-off, empty slot, replacement) are done as usual.
+
+Quarantine (Q2, Q4) and the K5 mark are removed by a scheduled run, a manual run (both — only after
+receiving the answer of at least one probe, §5), a network change signal.
+
+### 4.6 Round pause
+
+One pause per group for pool checks, replacement search and liveness probes. Soft signs and the
+silence of probes say nothing (A0, D5), so the pause is only a rate limit, there is no conclusion in
+it.
+
+State:
+
+- `g ∈ {15, 30, 60, 120}` s — the step; base 15 s (`T`), cap 120 s;
+- `o` — the set of candidates polled since the last answer of a group probe (W3), however they were
+  polled: from the cursor or first by live history (§5); a node is in it once, however many probes it
+  got. `lap ≡ C ⊆ o` — a full circle: since the last answer every candidate of `C` has been polled (a
+  group without candidates outside the pool has the circle passed at once). A candidate with live
+  history polled first does not move the cursor (I8) but goes into `o`: its probe without an answer
+  is the same poll as one from the cursor;
+- `xr` — the right to one extraordinary round in the current pause: issued by W5, spent by the
+  round, lost at the end of the pause.
+
+Rules:
+
+- **W1 (pause).** A round ended at moment `e` ⊢ the next round starts no earlier than `e + g` (except
+  the extraordinary one, W5). The pause runs on `[e, e + g)`. A round that started not a single probe
+  (nothing to probe: there are no candidates or all are in quarantine; a search started while the run
+  flag is busy) is not a round: it starts no pause, changes no step (W2), and does not spend the
+  right `xr`.
+- **W2 (growth).** A round that started at least one probe ended, none of its probes gave `ANSWER`,
+  and at the moment of the end `lap` holds ⊢ `g := min(2g, 120)`. The step does not grow before a
+  full circle: the search for a candidate in a big group goes with the base pause. An extraordinary
+  round does not change the step.
+- **W3 (reset).** An `ANSWER` of any group probe — check, candidate, liveness, scheduled or manual
+  run ⊢ `g := 15`, `o := ∅`. Event N3 ⊢ `g := 15`, the current pause is lifted (L3: after the freeze
+  there are no residual pauses); the event does not touch `o`. The first byte of an application
+  connection does **not** reset the step (W5).
+- **W4 (liveness probes).** While `g > 15` and the pause runs, a liveness probe does not start; the
+  sign that would start it starts nothing (§4.2). The open retry (§5) and an already standing slot
+  bypass do not depend on the pause; the bypass on a slow sign is set as usual (S2). At `g = 15` a
+  liveness probe is limited only by its own limits (§4.2).
+- **W5 (first byte).** An `ANSWER` of an application connection through the group, selected in this
+  pause (the selection is no earlier than `e`), while `g > 15` and the pause runs, and there has not
+  yet been an extraordinary round in this pause ⊢ `xr`. A connection selected before `e` went during
+  the round, and its answer is not news about the time after the round: otherwise the selection that
+  started the search would give an extraordinary search right after it — a second probe of the same
+  candidates in the same second. The right `xr` is one round at once: a check, if a remaining
+  suspicion waits for it (D4), otherwise a replacement search, if there is an empty slot; without a
+  reason the right waits for a reason until the end of the pause. The round answered — W3; nobody
+  answered — the step and the end of the pause are as before. At `g = 15` there is no right: the next
+  round comes in 15 s anyway.
+
+Each group has its own pause: the evidence of each group is its own.
+
+### 4.7 The core probe queue
+
+One queue per core instance, shared by all rr groups; no more than `U` = 16 self-healing probes
+(checks, search, liveness) in flight. A scheduled run (SPEC 019 and the upstream one) does not go
+into it, it has its own limit. The queue is only order and rate: there are no conclusions in it, and
+the pauses (W), the quarantine and the count stay with the group.
+
+- **U1 (batch).** A group puts batches into the queue: the first probes of the pool, a batch of
+  candidates, a liveness probe, a part of decisive probes together with its "control after" (§4.2,
+  step 4). A batch is admitted whole when there are places for it; a batch larger than `U` is split
+  into parts of `U` (a part of decisive probes — `U − 1` nodes and its own "control after" probe).
+- **U2 (fairness).** Waiting groups are served in a circle: in its turn a group gets one batch; the
+  next batch of the same group — after every waiting group has got its batch.
+- **U3 (one node — one probe).** A node in flight has one probe per core (the same probe URL). A
+  group that needs a probe of a node with an already flying probe waits for its outcome and takes it
+  if the start of that probe satisfies the boundary of its rule (first probe `≥ x`, decisive `≥ b0`,
+  "control after" `≥ y`, liveness probe — any); otherwise it puts its own after its end. An `ANSWER`
+  writes the shared history — all the waiting groups see it, and each applies its own rules to it.
+  The exception is the own first probe of the same node by the same group: the decisive probe (§4.2,
+  step 3) does not wait for it and does not take it, but flies in parallel with it from the moment
+  by step 3 (`x + H` for a hung first one). A cancelled probe is taken by nobody: when a flight has no
+  waiting parties left, it is removed from the queue at once, and a new probe of the same node is put
+  anew. A cancelled probe is not an outcome: neither `ANSWER` nor "without `ANSWER`" for any rule
+  (D1, liveness probe, history liveness, §5).
+
+Waiting in the queue moves the starts of probes later but not earlier than their lower bounds, so no
+premise of D1, D3, Q1, K2 is broken by it; only the terms grow longer (L1).
+
+## 5. Actions
+
+- **Retry.** A connection whose open failed (`FAIL_NODE`, `REFUSE_DST` on open, `LOCAL`) is opened
+  once through another pool slot `≠ n` whose leaf is not a nested `urltest`; for a key with the K5
+  mark — only on `FAIL_NODE`. In the freeze the same: the slot is chosen by the same order, and the
+  outcome of both the original open and the retry goes into no rule (N0, I4). Suspicion is soft for
+  the retry, as for selection (§4.3): first the next slot in the circle without suspicion; if there
+  are none — the next slot in the circle under suspicion. A slot that selection skips (empty, dead,
+  quarantined) is not taken by the retry. A retry is an action on a single connection, not a
+  conclusion: the key stays on the same node, including a pinned (sticky) one.
+  The retry is made only by the outermost rr group in the chain of one open: it marks the open
+  context, and an inner rr group (as a node's `detour` or a member of `least_test`/`urltest`) does
+  not retry when this mark is present. If the member selected by the outer group is itself a nested
+  `urltest` group (directly or through a selector), the outer one does not retry it (above) and does
+  not mark the context: the inner one retries. In the chain of one open exactly one rr group
+  retries. A failed retry is written to the log at the Debug level.
+  The accepted price: on a one-off failure of a live node one request goes out from another address —
+  a risk for sites that bind a session to an address. The outcome of a retry affects the rules of §4
+  only as a premise of Q1.
+- **Replacement.** An empty slot (the node struck off by D1) or the slot of a quarantined node is
+  taken by the first node from `C` that answered its own probe in the current check or replacement
+  search; by history without a probe — never, at any `pool_tolerance` (changing the node of a live
+  slot by speed at `pool_tolerance > 0` is the business of the group run, I5). A quarantined node
+  (Q2, Q4) is not a candidate until the scheduled run. A struck-off node is a candidate on the
+  common grounds: having answered its own probe, it gets history (D3) and may take an empty slot like
+  any candidate. The order of polling the candidates (common for step 2 of the check and the
+  search): first the candidates with live history by increasing latency, then the rest from the
+  cursor `c` in a circle in config order.
+  The **live history** of a node is history written after the last failed self-healing probe of this
+  node (check, search, liveness; a cancelled probe does not count). A failed probe of a candidate
+  does not erase history — that would be a conclusion without a control (A0); it only deprives the
+  history of liveness, and the candidate goes into the cursor order until its history is
+  overwritten (an answer of any probe, a run).
+  - *Replacement in a check* (after D1 or Q2 in it): batches the size of the pool `H` apart; the
+    limit of `k` batches is one per check, shared by step 2 and the replacement and by both parts of
+    the order; the replacement polls only the batches that step 2 did not use up. The candidate that
+    served as the control takes the first freed slot.
+  - *Replacement search* is a separate round (§4.2), started by an empty slot at selection after the
+    pause (W1) or by the right W5. It does not probe the pool nodes and does not wait for a control:
+    the candidate that answered its own probe takes the slot. The slot of an unchecked node (§5 "A
+    run without an answer") is not filled by the search and the search is not started because of it:
+    such a slot is checked by the check. Batches the size of the pool `H` apart, no more than `k` per
+    round; after a full cursor circle without an answer the pause grows (W2). Without candidates the
+    search does not start; a search started while the run flag is busy probes nothing (during a run
+    the run fills the slot) — in both cases there is no round (W1).
+    A round without an answer leaves the slot empty (selection skips it); the next one — after the
+    pause, the cursor is shared with the check.
+
+  Only one executor writes slots at a time (the flag shared with the group run). The flag is taken
+  only for writing a slot: the probes of a round do not hold it, and a scheduled or manual run is not
+  skipped during a round. If at the moment of writing the flag is busy with a run, the round skips
+  the write — the run fills the slot.
+- **Filling during a run.** During any group run — scheduled, starting, after a network signal,
+  manual test — a node from `C` that answered a probe immediately takes an empty slot or a slot
+  whose node has no history. During a run the run itself fills the slot. The history of a batch of
+  probes is written at the end of the batch (upstream `37fffa325`, sync
+  [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166)): the slot of a node that did not answer in the
+  same batch is not empty until its end, and the final layout or the filling by the next batch closes
+  it. A node that answered a probe of the batch is considered alive by the filling in its slot at
+  once, without waiting for the history write: its slot is not given to another node that answered
+  in the same batch. This also applies to a node that took a slot in this batch and to a pool node
+  without history that answered in it. The final layout
+  of the run does not move a node from slot to slot: a node standing in a slot — including one that
+  took it during this run — stays in its slot, and the layout fills only empty slots and slots
+  without history, each by its index (I5). At `pool_tolerance > 0` a live slot changes its node only
+  by the reservation of I5. A lazy scheduled and starting run (SPEC 019) goes until `|P| + r` live
+  nodes, `r = max(⌈|P|/2⌉, 1)` — a reserve: the reserve nodes do not take slots and carry no
+  traffic, their fresh history puts them first in the polling order of the replacement; with fewer
+  live ones the run goes to the end of the list. Nodes that the run took out of quarantine (Q2, Q4)
+  are always probed by the run, even with the pool and reserve filled.
+  A scheduled run does not put into a slot a node struck off (D1) by this group during the run itself
+  — neither by filling nor by the final layout: the layout gives such a slot to the next live node
+  of the walk, and if there are no more live ones the slot is empty after the run. A node struck off
+  earlier (in the previous interval) is an ordinary candidate: having answered a run probe, it may
+  take an empty slot (the run removes the Q4 quarantine, the node answered). A slot in which, after
+  a run (or after a D1 of another group erased the shared history of the leaf), a node without
+  history stands is an empty slot: selection skips it, it is not in the check pool, it starts a
+  replacement search and does not start a pool check (I9). The exception is the slot of an unchecked
+  node (below, "A run without an answer"): selection skips it, but the filling during a run does not
+  take it.
+- **A run without an answer.** A batch of run probes in which no probe answered, while in the run
+  nobody has answered (pool nodes, the next walk batch, nodes from quarantine; for a manual run and
+  at `pool_tolerance > 0` — the whole list as one batch), is an observation without a control (A0):
+  it does not tell a dead node from a down network. Such a batch does not erase history: history
+  erased by its failed probes is returned, except for a node struck off (D1) in the meantime; history
+  that another group of the core erased in the meantime (history is shared per core) is not
+  returned. After the first answer of the run a control exists: a failed probe erases history as
+  usual. A run in which nobody answered does not change the group state: neither the layout, nor the
+  emptiness of slots, nor the count, nor `strikes(n)`, nor quarantine and K5 marks. The scheduled
+  run removes them with its first answer (before filling by that answer), the manual one — in the
+  layout; nodes that were in quarantine at the start are probed by the scheduled run even before the
+  answer. If pool nodes did not answer in a batch without an answer, and later in the run another
+  node answered, the scheduled run probes these pool nodes once more — now with a control: the one
+  that answered stays in the slot (a break at the start of the run), the one that did not loses
+  history, and its slot is filled as an empty one (a pool of one node, a pool that died entirely).
+  The exception is the manual test (SPEC 019, owner's decisions 2026-11-26): it erases the history
+  of those that did not answer even without a single answer, as upstream does, so that the interface
+  shows them as an error; it does not change the layout, count or quarantine. If nobody answered in
+  a manual test, the pool nodes whose history it erased are **unchecked** (except quarantined ones):
+  there was no control, and they cannot be considered dead (A0). The slot of an unchecked node is not
+  empty: selection bypasses it as a slot without history — traffic does not go into a node that did
+  not answer; if there is nothing to bypass with (all slots are unchecked), selection, as with a
+  pool without history, stays on its own slot. Neither the replacement search nor the filling during
+  a run takes such a slot. It is checked by the first round after the test: an unchecked node at
+  selection after the pause (W1) starts a pool check (§4.2), not a search, and the check judges the
+  unchecked nodes together with the live ones: the one that answered gets history (D3) and stays in
+  the slot, the one that did not answer with an answering control is struck off (D1), and its slot is
+  filled by the replacement. A check without an answer (D5) does not remove the marks. A run with an
+  answer removes the marks after it has probed the nodes with a control: the manual test and the run
+  after a network change probe the whole list as one batch, the scheduled one probes the unchecked
+  pool nodes once more after the first answer, like the nodes of a batch without an answer. The mark
+  also goes away when the node got history again or left the slot. A second manual test in the same
+  break keeps the marks. A run without an answer and a network change signal do not remove them. If
+  in a manual test someone answered, there was a control: those that did not answer lose history
+  without a mark, their slots are empty, as after any run with an answer. A run after a network
+  change signal is under the general rule.
+- **Outside self-healing:** a connection test, a latency measurement through the group (selecting a
+  node for it starts nothing in the group, §4.2), the modes `least_test` and `failover`.
+
+## 6. What must hold
+
+Safety (under A0–A6):
+
+- **I0.** Every conclusion about `Node`, `Site`, `Flaky` is obtained in one of four ways: a hard
+  observation (D3, K1), a controlled comparison (D1), statistics against the median (Q2), a repeat of
+  the observation with a demonstrably live node (K2 — only about `Site`, only a shift); Q4 relies on
+  two D1 conclusions. A soft sign by itself causes only a retry, a liveness probe, a count (Q1), a
+  write to the K2 memory and a temporary slot bypass (S1 after a failed probe, S2 at once).
+- **I1 (a break without a signal).** `Net = down` over the whole observation interval ⇒ no
+  strike-off, no shift, no quarantine, no count, no event. The conclusion from the rules: D1 has the
+  control `ANSWER` in its premises, Q1 — an `ANSWER` through `n` after the sign, K1 — an explicit
+  refusal (A2: `Net(b) = up`), K2 — an `ANSWER` between the attempts, Q2 — the Q1 count, events —
+  only N3; none of these premises exists while the network is down. Every connection is retried once
+  through another slot (first one without suspicion, §5) and fails.
+- **I1′.** One network break of any length without a signal (under A6) ⇒ no strike-off, no count on
+  exchanges started before its end (except an implicit refusal with `b − w < H`: one count, scenario
+  31), and no more than one of the two K2 signs per key: `Y` in K2 proves the path on `[a1, a2]`, so
+  both signs do not fit in one break. A false shift from a break is possible only for a key whose
+  first sign was before the break with a node that answered after it.
+- **I2.** `n` is struck off ⇒ there was an interval on which `n` did not answer while the control
+  answered before and after.
+- **I3.** `key` is shifted from `n` ⇒ there was an explicit refusal of `d` through `n` (K1) or two
+  soft signs of the key on `n` with an `ANSWER` through `n` to another key between their starts and
+  without an `ANSWER` to the key (K2). The K5 mark ⇒ `|P|` shifts in a row without a single answer to
+  the key.
+- **I3′.** A candidate takes a slot only on the `ANSWER` of its own probe (replacement, filling
+  during a run).
+- **I4.** No observation with `a < E` takes part in conclusions.
+- **I5.** One node takes no more than one slot; a live slot loses its node only by D1/Q2. A
+  scheduled run with an answer removes from a slot the node that did not answer its probe (§6),
+  including a node with a blocked probe address (scenario 22): by §1 such a slot is not live.
+  The reservation for `pool_tolerance > 0`: in this mode the group keeps the fastest nodes in the
+  pool with hysteresis, and a group run (scheduled or manual, SPEC 019) may change the node of a live
+  slot if the node outside is faster by more than `pool_tolerance`; the keys of this slot go to the
+  new node. Self-healing does not change a slot by speed.
+- **I6.** The freeze is turned on only by the event N3 (a platform signal or a clock divergence).
+- **I7.** The K2 memory is not a conclusion: it is written by K4, erased by K2 (N0, scheduled run,
+  node leaving, an answer to the key, a shift). Eviction from an overflowed table, a dropped proof of
+  the path and a collision of cells of the memory of key answers lead only to a skipped shift, not
+  to a false shift.
+- **I8.** The cursor `c` changes only the polling of candidates (step 2 of the check, replacement,
+  replacement search); a candidate's probe changes neither history nor slots except through D3, the
+  D1 control and the replacement.
+- **I9.** An empty slot does not start probes of pool nodes; a pool check is started only by a soft
+  sign on a pool node (§4.2) or an unchecked node in a slot (§5 "A run without an answer"). A
+  struck-off node does not stay in a slot, and a scheduled run during which it was struck off does
+  not put it into a slot (§5).
+- **I10.** The round pause does not grow until the cursor has passed a full circle since the last
+  answer (W2), and is reset by nothing except the answer of a group probe and N3 (W3).
+- **I11.** An unchecked node (a manual test without a single answer erased its history) loses its
+  slot only by D1 of a check or by a failed probe of a run that had an answer (a control); the
+  replacement search and the filling during a run do not take its slot, selection bypasses its slot
+  (§5 "A run without an answer").
+
+Liveness. `D` is the answer time of a probe of a live node (`≤ T`), `G` is the remainder of the round
+pause (`≤ g`, W1).
+
+- **L1.** `Node(n) = dead`, `Net = up`, traffic goes through `n`, the probe URL is reachable, there
+  is a live node in the pool ⇒ `n` is struck off no later than `t0 + G + max(D, H) + T + D`, where
+  `t0` is the end of a liveness probe without an answer, started by the first fast refusal (S1) or
+  by a slow sign (S2: an open timeout, inspection of a hung exchange older than `H`); with a refusal
+  to connect and with `LOCAL` — `t0 + G + 2D`. The slot bypass starts with S2 from the first sign,
+  with S1 from `t0`, that is, one RTT to the node's server after the first refusal; before `t0` the
+  retry saves the connections to the node. For a hung node this is ≈ 41 s (inspection at the 5th s,
+  the liveness probe is silent until 20, the decisive probe from 25 to 40, the control after —
+  `40 + d`); accepted by the owner: the bypass goes from the 5th second, connections do not go into
+  the slot until the strike-off. At `g > 15` the liveness probe waits for the end of the pause (W4):
+  `t0` moves by `G ≤ g` (up to 120 s at the cap), on a fast refusal there is no bypass before it,
+  the retry saves the connections; the extraordinary round on the first byte (W5) starts a check
+  only if the suspicion already stands.
+  If there are no live nodes in the pool — plus `H·(j − 1) + D` at `j ≤ k`, where `j` is the number of
+  the candidate batch from the cursor, the first with a live node; at `j > k` — up to
+  `⌈j/k⌉ − 1` more checks without a verdict (D5), each `≤ k·H + T`, and a pause `T` between them,
+  until the cursor has passed a full circle (W2). A check judges the whole pool, so reasons from one
+  node do not postpone the verdict on another. The core queue (§4.7) adds to each batch a wait of no
+  more than one turn of the queue (U2): with `w` waiting groups — up to `w − 1` foreign batches, each
+  freeing places no later than `T`.
+- **L1′ (empty slot).** The slot is empty, there is a live candidate in `C`, the probe URL is
+  reachable through it ⇒ the slot is filled no later than the cursor reaches this candidate:
+  `⌈i/(k·|P|)⌉` search rounds with a pause `T` (the step does not grow until a full circle), `i` is
+  the place of the candidate from the cursor; a candidate with live history — in the first round. In
+  a big group with a small pool this takes long — a limitation of §6.
+- **L2.** `Site(d, n) = refuse` with a code ⇒ the key is shifted after the first explicit refusal
+  (K1). A refusal without a code ⇒ the key is shifted by the second closing (K2), if between the
+  attempts another key or a probe was answered through `n`. Silence of the destination ⇒ the key is
+  shifted by the second wait that lived to `T_site` and was inspected (K2); a client that leaves
+  before `T_site` gives `CANCEL` — no shift, the key stays on the node. Without an answer through
+  `n` between the attempts there is no shift; the node goes into quarantine when such keys
+  accumulate to the Q2 threshold.
+- **L3.** The freeze is finite: `T` from the last N3 event; after it the first reason starts a check
+  without residual pauses. Checks do not turn on the freeze, there is no "check → freeze" cycle. All
+  probes of a group — checks, search, liveness — are in one count. Probes in one round, regardless of
+  `|C|`: a check without an answer (D5) — `|P|·(k + 1)` (the pool and `k` batches); a check with a
+  control and a replacement — `|P|·(k + 2) + ⌈|P|/(U − 1)⌉` (plus the decisive ones and one "control
+  after" per part); a replacement search — `k·|P|`.
+
+  Rounds at step `g` — no more than one per `g` after the end of the previous one, plus one
+  extraordinary (W5, only at `g > 15`); liveness probes — no more than 4 per 15 s per group and none
+  while the pause runs at `g > 15` (W4). Hence per minute with instant outcomes (the worst rate):
+  - **base 15 s:** `4·(|P|(k + 2) + ⌈|P|/(U − 1)⌉) + 16`; without answers (the network is down)
+    `4·|P|(k + 1) + 16`; with a pool of 3 — 68 and 52;
+  - **cap 120 s** (only without answers, W3): per cycle `2·|P|(k + 1)` round probes and no more than
+    4 liveness probes in the window outside the pause — with a pool of 3, 22 per 2 min, 11 per
+    minute; without application traffic there is no extraordinary round — 13 per 2 min.
+
+  With probes that are silent until `T`, a check lasts `2H + T` = 25 s and the rate is lower: on the
+  base a cycle is 40 s — `13.5 + 12 ≈ 26` probes per minute with a pool of 3. A full cursor walk
+  over 497 candidates — 83 rounds at the base pause, no less than 21 min, then the steps 30, 60,
+  120 s.
+
+  The core boundary (§4.7): with any number of groups, no more than `U` = 16 probes in flight. A
+  probe that is silent until `T` = 15 s holds a place for the whole `T`, so with a down network
+  without ICMP no more than `U·60/T` = 64 probes per minute for the whole core. With instant outcomes
+  (`LOCAL`) the place is freed at once and the core boundary does not limit the rate: the rate is the
+  sum of the group boundaries above.
+- **L4.** Suspicion is finite: removed by S3, no later than `2T` from the last soft sign.
+- **L5.** The pause is finite: no more than 120 s; the first answer of any group probe or N3 returns
+  it to 15 s (W3), the first application byte gives a round at once (W5).
+
+Boundedness of damage when axioms are violated:
+
+- a false count — one per key while the key is among the last 16 counted keys of the node (§10): a
+  key evicted from this ring may be counted again — on a node where more than 16 keys fail, the
+  "one per key" boundary does not hold, only the share threshold holds; before a conclusion at least
+  three counts, a share of 5 % and twice the median are needed;
+- a false quarantine — until the scheduled run, the slot is taken by another node;
+- a quarantine of Q2 that occurred on the count of a `SILENT` that is later removed by the answer of
+  the same exchange (§2, Q1) is not cancelled: acknowledged damage, it holds until the scheduled run,
+  the node's history is not erased;
+- a false strike-off — the node returns as a candidate at the next replacement or scheduled run; the
+  second within the interval of a scheduled run — quarantine until the run (Q4); a false strike-off
+  after a fast network change without a signal (the break fit between the control before and after,
+  a violation of A6; including Windows Modern Standby) is seen by all groups through the shared
+  history; this limitation is accepted by the owner (§9, scenario 34): a one-off strike-off of a live
+  node, it returns by itself, there is no protection;
+- a false shift (K2) — the key goes to the neighboring slot, that is, to another address for the
+  site; on a node with `Flaky = p` before the quarantine a share `≈ p²` of the keys whose traffic
+  goes through the node is falsely shifted;
+- a false freeze — `T` without conclusions and probes, only by N3; the open retry works;
+- a false suspicion — a slot bypass until the answer of the liveness probe, no longer than `2T`; on a
+  fast refusal of a live node there is no bypass.
+
+Accepted limitations (without a fix, §9):
+
+- a slow replacement search in a big group with a small pool: a batch of `k·|P|` per round, a group
+  of 300 with five live ones, a pool of 3 — on the stand about 4 min on average, a full cursor
+  circle about 12 min; huge groups are a config matter. The run reserve (§5) removes the case "there
+  are live ones, but the run did not reach them": up to `r` live nodes outside the pool since the
+  last run are polled first; the search stays slow when the reserve is struck off or empty;
+- a nested `urltest` as a member: D1 of the outer group erases the shared history of the leaf that the
+  inner one selected last. The inner rr group sees a node without history in a slot as an empty
+  slot: selection skips it, a replacement search starts at selection after the pause, there is no pool
+  check; an inner group of other modes acts by its own selection rules. The wave is one;
+- before D1 the retry and the bypass take the next slot in the circle, and the neighbor carries a
+  double share of traffic (with two dead in a row — triple);
+- a scheduled run of SPEC 019 with a down network and silent probes may hold the run flag for a long
+  time, and meanwhile the replacement search does not start and the replacement of a check does not
+  write the slot — outside this document;
+- a client that closed its side after a counted `SILENT` (later than `T_site`) does not remove the Q1
+  count and the K2 record: "drops out of the accounting" in §2 refers to a closing before the counted
+  `SILENT`; they are removed only by an `ANSWER` of the same exchange (§2, Q1);
+- a network change without a platform signal (scenario 34) — a one-off strike-off of a live node, it
+  returns by itself;
+- false shifts on nodes where destinations are massively closed without a byte — the price `≈ p²` is
+  higher (K2); stand 9 on a live subscription: three unconfirmed shifts of this kind, without a fix;
+- a scheduled run of SPEC 019 replaces a pool node that did not answer its probe when another node
+  answered in the same batch, including a live node whose path was down at the moment of the probe
+  (stand 9: a relay stop during a run) — the layout of the run. A network break that hit the whole
+  batch does not change the pool (a run without an answer, §5);
+- a silent node among the first `|P|` nodes of the config delays the starting run up to `T` = 15 s:
+  the starting pool is the first `|P|` nodes, the run first waits for the probes of the whole pool
+  and only then goes by the walk, and all this time the group has no live slot (stand 10, 3a: 15 s of
+  errors). A silent node in the walk does not delay the live ones: they take slots in seconds. The
+  order of the starting run of SPEC 019, without a fix;
+- a live but very slow or unstable node that does not answer within `T` = 15 s in about half of the
+  probes is struck off by D1: in a check where both its probes were silent and the control before and
+  after answered, it is indistinguishable from a dead one, and the conclusion is right by the rule
+  (stands 9 and 10 on a live subscription). Then as with any strike-off: the node returns as a
+  candidate by answering a probe, the second strike-off within the run interval is a Q4 quarantine.
+  Accepted by the owner (§9).
+- a node that blocks the probe address and passes other traffic is dead for the group (§1, scenario
+  22), as upstream. A fast refusal of the probe with an answering control is D1 in the first check; a
+  silent probe — the node holds while traffic gives `ANSWER` in the window of the check, and leaves
+  by the scheduled run (the item on the run above). This is not a false strike-off: the node will not
+  return as a candidate while the probe address through it is closed. Cured by a probe address that
+  the nodes do not block. The owner's decision 2026-11-26;
+- one long stop of a node may break several connections of different keys at once, and each is
+  counted as a separate Q1 sign: on a small sample with a median of 0 this is a Q2 quarantine until
+  the scheduled run (`impair` v2 stand, 4c: one 6 s stop — three signs out of 40 connections). The
+  owner's decision 2026-11-26.
+
+Chains. The K2 shift and the Q1 count come from the same signs independently: the count is once per
+key (within the ring of 16 keys), the shift adds no count, so there is no chain "shift → count →
+quarantine"; what remains is "count → quarantine" (scenario 30). A false strike-off resets the
+counters and does not touch the keys: the keys are bound to the slot; the second one within the run
+interval gives a Q4 quarantine until the run, there is no third strike-off in an interval. A false
+freeze does not produce new events. The K5 mark requires `|P|` shifts in a row without a single
+answer to the key.
+
+## 7. Scenario checks
+
+The "conclusion" column is the rule that fires; "correct" says whether the conclusion matches the hidden state.
+`d` is the probe response time on a working network.
+
+| # | Hidden state | Observations | Conclusion | Correct |
+|---|--------------|--------------|------------|---------|
+| 1 | `n` killed (port closed), network up | connection: `FAIL_NODE` (refusal) → retry, liveness probe (S1, slot is not bypassed): refusal → bypass, check: both probes of `n` unanswered, control before and after: `ANSWER` | S1, D1 in `3d` | yes; before the liveness probe fails, the slot's connections go to the node for about 2 RTT, all rescued by retry |
+| 2 | `n`: machine powered off | open: `LOCAL` "node unreachable" → retry, liveness probe (S1): `LOCAL` → bypass, check; without ICMP — an open in flight longer than `H` → bypass and probe immediately (S2); decisive probe of `n`: `LOCAL` or `SILENT` | D1 in `≈ 3d` on `LOCAL`, in `max(d, H) + T + d` from the start of the check on silence | yes |
+| 3 | `n` hung (accepts, stays silent) | inspection: wait `> H` → S2, liveness probe silent for `T`; check as in 2 | S2, D1 | yes; the slot is bypassed from the inspection, striking out is L1 |
+| 4 | network down without a platform signal | nobody in the group answered | D5: no verdict, no event; retries fail; probes `≤ 52` per minute at base (pool 3), after the cursor's full lap — steps up to 120 s (`С11`); for the core — the boundary of §4.7 | yes |
+| 5 | network down, came back in the middle of a probe | control answers late; decisive probes started after it and answer | D3 | yes |
+| 6 | slow network, `n` dead | control in 2–8 s, decisive probe of `n` silent | D1 in `max(D, H) + T + D` | yes |
+| 7 | network down 20 s under load, came back | hangs on all nodes, then answers | S2, D5, then D3; `SILENT` and the Q1 count fail the half rule | yes |
+| 8 | network down 20 s, traffic through one node | write at 0.5; `ANSWER` through the node at 20.3; client left at 22 | `CANCEL`; `SILENT` would have required waiting until 41.1 | yes |
+| 9 | `Site(d, n) = refuse`, proxy reports with a code | `REFUSE_DST` explicit; liveness probe `ANSWER` | K1, S1 → D3 | yes |
+| 10 | `Site(d, n) = refuse`, VLESS closes without a byte | `REFUSE_DST` implicit, `ANSWER` through `n` to another key, second connection of the key: closed again | K4 and memory, then K2: shift; Q1 counts once per key | yes; key shifted from the second connection |
+| 11 | `n` died, its connections closed all at once | many implicit `REFUSE_DST`; `ANSWER` through `n` afterwards — none; D1 | no counts and no shifts, D1 erases the K2 memory | yes |
+| 12 | `Site(d, n) = silent`, node loaded | wait lived to 15 s, `ANSWER` through `n` in the first half; second wait of the key — the same | `SILENT`: Q1 counts once per key; second `SILENT` — K2: shift | yes; shift from the second wait |
+| 13 | same, node idle | inspection at 5 s → liveness probe: `ANSWER` at 5.3; inspection after 15 s; second wait of the key — the same | `SILENT`: count; second — K2; without inspections and probes — nothing | yes with inspections; without them there is no conclusion |
+| 14 | site is slow (response in 6–14 s) | `ANSWER`; liveness probe clears the suspicion | nothing | yes |
+| 15 | site would have answered in 10 s, client left at 8 s | `CANCEL` | nothing | yes |
+| 16 | `Flaky(n) = 20 %` | `FAIL_NODE` with refusal + retry `ANSWER`, different keys; liveness probe answers — slot is not bypassed | Q1, Q2; K2 falsely shifts `≈ 4 %` of keys before quarantine | yes; the slot does not flap, sticky holds until quarantine |
+| 17 | `n` breaks opens to only one `d`, the refusal is not marked as a destination refusal | `FAIL_NODE` + retry `ANSWER`, one key; traffic of other keys through `n` answers | Q1 once; K2: shift from the second open | yes: no quarantine; the key leaves the node |
+| 18 | the whole pool on one downed server | pool probes silent; after `H` a candidate from `C`: `ANSWER`; control after | D1 for all pool nodes in one check | yes |
+| 19 | pool of one node, node dead, the first candidates from the cursor dead | batches of `C` every `H`, no more than `k`; control — the first to answer, at `j > k` — in the next check; decisive probe after it | D5, then D1 | yes |
+| 20 | pool of one node, network down | nobody in the group answered | D5 | yes |
+| 21 | probe URL unavailable, network and nodes alive | no probe answered, application connections give `ANSWER` | D5: checks without verdict; after the full lap the pause grows to 120 s, the first byte does not reset it but gives one out-of-turn round (`С13`); retries, suspicion, K1, K2, Q1 work | yes |
+| 22 | probe URL unavailable only through `n` (the node blocks the probe address), traffic to other sites through `n` goes | probes of `n` without `ANSWER`, control answers. Fast probe refusal (reset) — the check takes milliseconds, a traffic `ANSWER` with start `≥ x` does not fall into it; probe silent up to `T` — it falls in, as long as connections often start through `n` | fast refusal — D1 in the first check; silence — D1 does not fire while traffic gives `ANSWER` in the window, without traffic — D1; the check is started only by a soft sign on `n`, without signs `n` leaves by the scheduled run (§6); not returned as a candidate until a probe through it answers (I3′) | yes: the probe address determines node liveness (§1), as in upstream; owner's decision 2026-11-26 |
+| 23 | device sleep without a signal (macOS, Linux) | clock discrepancy | N3 | yes |
+| 24 | `n` refuses UDP ASSOCIATE | UDP open: `FAIL_NODE` | retry, liveness probe (S1): answers, no bypass | yes |
+| 25 | refusal of an intermediate `detour` on the way to the server of `n` | refusal with a code, set by a non-leaf | `FAIL_NODE`: retry, S1; Q1 counts; K2 on the second | yes: a node behind an unreliable `detour` is an unreliable slot (`П`) |
+| 26 | `direct` leaf has no local route | `LOCAL` | retry; no probe (the leaf goes to `d` itself); no conclusions | yes |
+| 27 | cold start, the initial pool is dead | run: a node from `C` answers; the check found a control meanwhile | filling during a run: the run itself fills the slot, the check's replacement waits for its end | yes |
+| 28 | `n` died and came back between control before and after (violation of A6) | probes of `n` without answer, control answers | D1 | no: a live node struck out; damage per §6 |
+| 29 | site answers in 20 s, client waits | `SILENT` at inspection after 15 s, then `ANSWER` | count set and removed; K2 memory erased by the answer; if Q2 quarantine fell on this count, it stays until the scheduled run | yes for the count and memory; quarantine is accepted damage (§6) |
+| 30 | node process restarted within seconds, `q` connections of different keys waiting for the first byte closed | `q` implicit refusals, then `ANSWER` through `n` | Q1: `q` counts; at `q ≥ 3` and a share above the thresholds — Q2 | no: false quarantine until the scheduled run; accepted price — the implicit refusal stays in the count (§9, rejected) |
+| 31 | network break shorter than `H` with connections reset | implicit refusal at `b − w < H`, then `ANSWER` through `n` | Q1: count (short break without a code) | no: false count, once per key |
+| 32 | server `n` refuses everything with a code (exit broken, subscription expired) | explicit refusals on many keys; liveness probe of `n`: refusal | K1 shifts keys; S1 → check → D1 | yes |
+| 33 | `n` killed, 100 parallel connections at once | `≈ 100/|P|` chosen on `n` before the first refusal, all: refusal → retry; one liveness probe: refusal | S1, D1 | yes; no lost connections, the price is one RTT for each of `≈ 33` |
+| 34 | fast network change without a signal: the break fit between control before and after | probes of `n` without answer, control answers | D1 | no: a live node struck out (violation of A6); history is shared — all groups see it; the limitation is accepted by the owner (§6, §9), it returns as a candidate on its own |
+| 35 | SOCKS leaf answers `code=1` (general failure) | open: refusal `code=1` | `FAIL_NODE`: retry, S1, Q1; no K1 shift | yes: cause not named, key stays in place |
+| 36 | client closed its side before the first byte from the node and left | client read end, no first byte | `CANCEL`: no `SILENT`, no Q1, no K2, no bypass | yes; a legitimate half-close loses the sign — the safe side |
+| 37 | node of group A goes via `detour` through rr-group B, network is down | open via A → B: refusal | retry only in A (outer), B does not retry on the context mark; 2 opens per connection, not 4 | yes |
+| 38 | network is down, user starts a manual test; network returns, pool nodes alive (variant: one pool node died) | manual test: not a single answer, pool history erased; selection after a pause | pool nodes unverified: the replacement search does not take their slots, selection starts a check; pool probes answer — D3, the pool is as before (variant: control answers, decisive probe and "control after" — D1 only for the dead one, its slot is filled by a replacement) | yes: without a control there are no conclusions (A0), live slots do not lose nodes (I5, I11) |
+
+Traces of the input scenarios. Time is in seconds from the start.
+
+| # | Trace | Outcome |
+|---|-------|---------|
+| `С1` | Pool 3, `C` empty, `Net = down` on `[0, 20]`, no signal. 5 — inspection: waits older than `H` → S2 on all (nothing to bypass to), liveness probes; 20 — liveness probes unanswered → check. **Outage lasts until the end of its probes:** nobody answered → D5, no event; the next check is in `T`, and `C` is empty, the lap is complete at once — step 30 s (W2). **Return at 15, liveness probes answered at 16.3:** D3 for all, no check; a connection with `w = 1`: `SILENT` would require an inspection at `t ≥ 32.6`, by which time it got an answer by retransmission (26.6) or the client left (`CANCEL`); an open `[3, 18]` with a timeout, the retry answered: `Live` requires an answer in the group before 10 — no count. **Outage of 8 s:** liveness probes answer at 8.3 → D3. **Outage of 40 s:** checks without a verdict with the pause by steps 15, 30 s; liveness probes at `g > 15` wait for the end of the pause (W4); after the return the first probe answers → D3 and `g = 15` | no striking out, no shift, no count, no freeze; no residual bans |
+| `С2` | As `С1`, traffic through one node. The check polls the whole pool: on an outage until the end of the probes — D5; on an earlier return — D3. An abandoned wait — `CANCEL`. A shift on silence — only K2, and a break gives it no more than one sign (I1′). The traces "break `[w, r)`, answer through the node at `r + d`, wait up to `t < 2r − w`" and "black hole, liveness probe answered at `r + d`, wait up to `t`" coincide in observations — the half rule is the boundary of distinguishability, so K2 takes only `SILENT` per §2 | no false shift from a single break |
+| `С3` | 60 nodes, pool 4, probe answers 2–8 s. Node killed: `FAIL_NODE` → retry, liveness probe (slot is not bypassed): refusal → bypass, check: control in 2–8 s, both probes of `n` with refusal, control after → D1 in `≤ 3D`. Node hung: inspection at 5 s → bypass, liveness probe silent until 20; check: control at 22–28, decisive probe of `n` from 25–28 (not earlier than `H` after the first, §4.2) until 40–43, control after → D1 by 42–51. Replacement: batches of 4 every 5 s from the cursor, no more than `k = 2`; a live candidate in the `j`-th batch → `5·(j − 1) + D` at `j ≤ 2`, otherwise — by the next attempt | struck out and replaced; the killed slot is bypassed after the liveness probe fails (before it — retry), the hung one — from the first inspection; connections that went into the hung node before the inspection are lost; no freeze |
+| `С4` | The whole pool on a downed server. Connection refusal: pool probes end at once, the `C` batch starts at once, control at `d`; decisive probes and control after → D1 for all in `≈ 3d`. Machine powered off: the `C` batch at `x + 5`, control at `x + 5 + d`, decisive probes until `x + 20 + d` → D1 for all. Pool of one node — the same. If `k` batches of candidates from the cursor are dead too — D5, the next check continues the cursor | striking out and replacement in one check, if a live candidate is in the first `k` batches; otherwise in `⌈j/k⌉` checks; no freeze |
+| `С5` | Explicit refusal: K1 at once, other keys stay in place, one count per key for the node, liveness probe. Close without a byte: the first — memory, the second, after an answer through the node to another key — K2, shift; count once per key. Black hole: `SILENT` only for a wait that lived to 15 s and was inspected; two such waits with an answer through the node between them — K2, shift; a client leaving earlier than 15 s leaves nothing | matches the expectation for explicit refusal and close without a byte; a black hole with a client leaving earlier than 15 s stays on the node until the node goes to quarantine |
+| `С6` | Answer in 6, 10 s: `ANSWER`. Answer in 20 s: `SILENT` at inspection, then `ANSWER` — count removed, K2 memory erased. Long-poll without encryption: `SILENT` after 15 s, count once per key, removed by an answer; K2 shift, if the second wait passed 15 s earlier than the first got an answer — an arriving `ANSWER` returns the shift while the current shift is the same. Client half-closed before the first byte and waits: `CANCEL` (§2) — no `SILENT`, no count, no K2 memory, no bypass; the answer, if it comes, is an ordinary `ANSWER`. Leaving at 8 s with an answer at 10 s: `CANCEL` | no shifts and no counts where the answer came before 15 s; a false shift is possible for long-poll without encryption and for a site answering later than 15 s, the answer returns it |
+| `С7` | A (20 % of opens): fast refusals, liveness probe answers — slot is not bypassed; Q1 by keys, Q2 on the 3rd refusal at `≥ 8` connections; K2 falsely shifts `≈ 4 %` of keys before quarantine. B: Q1 once, K2 — shift from the second open, no quarantine. C (`detour` refusal): `FAIL_NODE`, Q1 counts; quarantine, if the share of C refusals is twice the pool median | A in quarantine; B — key shifted, node stays; C — in quarantine at a share above the thresholds, as expected (`П`) |
+| `С8` | Probe URL unavailable: checks without verdict (D5), `≤ |P|·(k + 1)` probes each; after the cursor's full lap the pause grows to 120 s; the application's first bytes do not reset it (`С13`); no freeze. Then a node died: `FAIL_NODE` → retry; liveness probe (at `g > 15` — after the pause, W4) without answer → bypass for `2T`, resumed by the next refusal; check — D5 | retries work, a dead node is bypassed, no replacement; the way out is the first answer of any probe |
+| `С9` | Sleep for 10 min without a signal: the first outcome after waking → clock discrepancy → N3, `E = now + T`. Network change with a signal: N3. Clock change: N3, one false freeze | exchanges with `a < E` do not take part; an open refusal during a freeze is rescued by a retry; one freeze per event |
+| `С10` | Node alive 30 s, dead 20 s. Dead phase: `FAIL_NODE` → retry, liveness probe. On connection refusal — probe refusal, bypass, D1 in `3D`: the node leaves the slot, `strikes = 1`; the slot is taken by a candidate or, if there is none, the slot is empty and the replacement search tries this node too — in the live phase it answers and takes the slot. The next dead phase before the scheduled run — the second D1 → Q4: the node is not a candidate until the run. On a hang (S2, immediate bypass) the phase is shorter than `H + T + H + T` — the decisive probe answers, D3, the phase's refusals go to Q1 → Q2. K2 does not fire in the dead phase — there is no answer through the node between attempts | no more than two strikings out per scheduled-run interval, then quarantine Q4 until the run; on a hang — quarantine Q2; keys stay on the slot |
+| `С11` | The network is down without a signal, probes end instantly (`LOCAL`), traffic goes. Group 8, pool 3, `|C|` = 5. 0 — sign → liveness probe without answer → check: pool 3 + candidates 5 (`k = 2`, the cursor went over all 5 — `lap`) → D5, `g = 30`. Liveness probes wait out the pause (W4), no first bytes — no out-of-turn round. ≈ 30 — sign → liveness probe → check → D5, `g = 60`; then 120 and further 120. Rate: base — 8 round probes + up to 4 liveness; at the ceiling ≤ 12 probes per 2 min. Group 500, pool 3: at base 83 checks (≈ 21 min, 52 probes per minute) until the cursor has gone a lap; then steps. Network returned: the first liveness probe after the pause answers → W3, `g = 15` | the rate falls by steps only after the full lap; the return takes up to `g` (≤ 120 s) plus one probe |
+| `С12` | Pool 3 dead (machines off, probes silent), group 300, a live candidate at the 290th place from the cursor. Slots are not empty (without a control there is no D1) — checks on suspicion work: in each the pool is silent, `k` batches of 3 candidates, D5; the lap is not complete — `g = 15`. After ≈ 49 checks the candidate answers: control, D1 for all three, replacement — the candidate into a slot; two slots empty → replacement search with the base pause (the answer reset `o`) | the search does not slow down until the full lap; the price is the lap time: ≈ 12 min with instant refusals, longer with silent ones; limitation of §6 |
+| `С13` | Probe URL unavailable, network and nodes alive, traffic goes, pool 3, `|C|` = 5. Checks — D5; after the first (`lap`) `g` grows to 120. The application's first byte in the pause: one out-of-turn check, if the suspicion remains (D4), otherwise nothing; unanswered — the step and the end of the pause are as before; a second first byte in the same pause gives no round | the pause holds; in 2 min ≤ 2 rounds of 8 probes and ≤ 4 liveness probes; the answer of any probe returns 15 s |
+| `С14` | Platform signal every 16 s, network down. Each signal: freeze `T`, `g = 15`, pause lifted; between freezes 1 s — no more than one round | no more than one round per signal period — no higher than the base rate; the step does not grow while the signal flickers; after the last signal — W2 (`o` is not touched by the signal: with the lap complete the very first D5 gives 30 s) |
+| `С15` | Pool = the whole group, 3 nodes, node A killed: D1 → slot empty, A is the only candidate (`|C|` = 1). Search: one probe of A, refusal → lap complete → `g` 30, 60, 120. Pool nodes are not probed. First bytes through B, C → one out-of-turn search per pause. Scheduled run: B, C answer → `g = 15`, steps start over. A came back → answers the search, takes the slot; died again before the run — Q4 | no pool probes; at the ceiling ≤ 2 probes per 2 min; per run interval of 3 min — about 10 probes |
+| `С16` | 5 groups, network down without a signal. Probes silent (no ICMP): per group at base ≈ 26 per minute each, 130 together; the core queue holds ≤ 16 in flight, each probe occupies a place for `T` — ≤ 64 per minute per core; group rounds are longer, pauses start later. `LOCAL` probes instantly: the core boundary does not hold, the rate is the sum of the group ones, at base ≤ 5 · 52, then steps | the total rate is limited by the core boundary with silent probes and by group pauses with instant ones |
+| `С17` | Group A: pool 50 on a dead server, probes silent; group B: pool 3, needs a check. A places its first probes in parts of 16, the first part in flight, no places. B waits; after `T` the part of A ended, places are free; in round-robin (U2) the next is the batch of B, then the second part of A | B waits no longer than one turn of the queue — here ≤ `T` = 15 s; A does not take all places in a row |
+
+Outcomes changed relative to the previous edition: 2 (fast `LOCAL`, D1 accepts a decisive probe
+with `LOCAL`), 4 and 20 (no event), 10, 12, 13, 17 (K2 shift), 16 and `С7`-A (slot does not flap, false
+shifts `≈ p²`), 21 and `С8` (no blindness, checks without verdict), 25 and `С7`-C (`detour` count — expected),
+`С1`–`С4` (no freeze), `С5`, `С6`; new — 32, 33, 34.
+Round 9: 2, 3, 6, `С3` (decisive probe not earlier than `H` after the first), 4, 21, `С1`, `С8` (growing pause),
+27 (during a run the run fills the slot), `С6` (half-close — `CANCEL`), `С10` (Q4); new — 35–37,
+`С11`–`С17`.
+
+## 8. What to check in the code against this document
+
+The rules of §4 differ from the code; below is what to bring into line and what to establish.
+
+1. **Shift on soft signs (A0, K2, K4).** The code shifts a key on a close without a byte, on an open
+   refusal and on an abandoned wait after a "live" verdict. By this document a shift is caused by an
+   explicit refusal (K1) and by the second soft sign of a key on a node when an `ANSWER` came
+   through the node to another key between the attempts (K2), with fixed-size memory and its
+   erasure; `CANCEL` and `LOCAL` do not go into K2; a cancelled `SILENT` returns the shift.
+2. **`SILENT` (§2).** The threshold is `T_site`, the client leaving is `CANCEL`; there are no 5 s and
+   30 s limits. Applied at slot inspection and at a probe answer; the count is cancelled by an
+   arriving answer.
+3. **Outcome classes (§2).** `LOCAL`: "network unreachable", "network node unreachable", interface and
+   binding errors — no conclusions. A transport session error of the node (mux, QUIC) is a refusal of
+   the slot's route (`FAIL_NODE` on open, like a close without a byte after it), not `LOCAL`. An
+   explicit refusal at a leaf that goes to the site itself is only a connection refusal and a reset.
+   Establish whether the code distinguishes an explicit refusal by destination `d` from a refusal by the
+   next link of the route (`detour`): the action depends on it — a key shift (K1) or `FAIL_NODE`.
+   A close by the group itself is `CANCEL`, not an implicit refusal.
+4. **Protocols with a destination refusal on open.** SSH (channel open refusal), hysteria2 (response
+   with an error to a stream request): if the code sees the reason, it is an explicit `REFUSE_DST` (K1),
+   not `FAIL_NODE`. The earlier the protocol gives the code, the earlier the shift: K1 from the first
+   refusal, K2 — from the second.
+5. **Check (§4.2).** Poll the whole pool; poll the candidates from the cursor, no more than `k` batches
+   per check, the cursor is kept between checks; no answer — D5: no verdict and no freeze; the
+   decisive probe after the control answers, `LOCAL` of the decisive probe is a premise of D1; control
+   after. Remove: the neighbor and the "third", the second lap, the fast-answer criterion
+   (`≤ 1 s and ≤ T/4`), the "own network" verdict and the freeze on probe silence.
+6. **N2 and N4 removed.** "Network returned" by hangs on two nodes and the freeze on a local error
+   must not remain in the code.
+7. **Half rule.** `SILENT`, the implicit-refusal count at `b − w ≥ H` and the open-timeout count
+   require `Live`. The wait for "after" evidence is `2T`, not 60 s.
+8. **S1–S3.** A fast refusal (active `FAIL_NODE`, `LOCAL` on an open to the proxy node's address,
+   explicit refusal) — liveness probe without a bypass, bypass and check — after its failure. A slow
+   sign — liveness probe and immediate bypass. The term is `2T`; the end of a hung exchange does not
+   clear the suspicion; the scheduled run clears it.
+9. **K5.** The lap count is zeroed by an answer to a key; a marked key keeps the retry on `FAIL_NODE`.
+10. **Blind group removed.** Now, by description, it is "own network" and a freeze on the lap. Silence
+    of all probes is D5; the freeze is turned on only by N3.
+11. **N0.** `E` is the end of the freeze; exchanges started in the freeze do not take part. An open
+    retry in the freeze exists, it does not change the group state. The clock check is on every
+    outcome, with re-setting of the basis.
+12. **D1 and the race with an answer.** An `ANSWER` through `n` that arrived after the striking out does
+    not cancel the verdict. Check that the premise "no `ANSWER` with start `≥ x`" is read at the moment
+    of the verdict.
+13. **I5 on filling during a run.** Residual race: a candidate takes the slot of a node whose probe is
+    still in flight; with R7 (item 22) a replacement by control is added to the run — one slot
+    executor. Stand 9: the final layout of a lazy run was built from the slots taken before its
+    probes and moved a node that came up during the run into the reserve, giving its slot to another
+    (the log "takes the dead slot" diverged from the slots) — the layout is built from the slots at the
+    end of the run (§5). After sync 166 the history of a batch is written at its end, and filling that
+    judged a slot only by the recorded history gave the slot of a node that answered in the same
+    batch to the next one that answered (emulator, 2026-12-08: node outside the pool for 29 s with a
+    live answer) — filling takes into account the answers of the current batch (§5).
+14. **Half-close and client leaving (§2, R5).** A read end on the client side (EOF, close of the
+    incoming side) before the first byte from the node is `CANCEL`: the exchange leaves the `SILENT`
+    accounting, the Q1 count, the K2 memory and the S2 bypass. It was not recognized on the stand for
+    HTTP CONNECT and SOCKS5. Under mux and in a chain the wrapper may not learn about the end of the
+    client stream — establish and close.
+15. **Explicit refusal and liveness probe (A2, K1).** An explicit refusal never serves as evidence of
+    the path (clearing suspicion, `Live`, premises of Q1 and K2); K1 starts a liveness probe.
+16. **R1 — empty slot.** D1 removes the node from the slot at once, even without a replacement (on the
+    stand the node stayed and was struck out again; `rrHealCheck` assembles the pool from all
+    non-empty slots). An empty slot and the slot of a quarantined node without a replacement start
+    only the replacement search — probes of candidates, without pool probes and without a control
+    (`rrPoolLook`, `rrRefill`); a pool check — only a soft sign on a pool node (I9).
+17. **R2 — round pause (§4.6, W1–W5).** One state per group: step `g`, the cursor's count `o` since the
+    last answer and `lap`, right `xr`. Growth — only after a round without an answer at `lap`; reset —
+    the answer of any probe of the group (including scheduled and manual runs) and N3; the first byte
+    does not reset but gives one out-of-turn round per pause; liveness probes at `g > 15` wait for the
+    end of the pause; retry and bypass do not depend on the pause. `o` is the set of distinct
+    candidates polled since the last answer, including those first by live history: without them (the
+    earlier wording) on stand 9 the step on a silent network grew one round later — the first round
+    polled candidates with the history of the initial run, and the lap was not counted. An
+    out-of-turn round is given only by a connection chosen in the pause (W5): a selection that started
+    the search gave a second probe of the same candidates in the same second.
+18. **R3 — decisive probe and core queue (§4.2, §4.7).** The decisive probe is not sent to a node that
+    answered or whose first probe has been in flight less than `H`; "control after" is one per part of
+    the decisive probes. A queue per core instance with ceiling `U` = 16, whole batches, round-robin
+    between groups (U2), one probe per node in flight taking the lower bounds of the rules into account
+    (U3; deduplication key — node and probe URL); the scheduled run is outside the queue. Replacement
+    and search probes are in the group's common count. The L3 formulas are a requirement on the code:
+    per minute at base no more than `4·(|P|(k + 2) + ⌈|P|/(U − 1)⌉) + 16` (68 at pool 3), without
+    answers `4·|P|(k + 1) + 16` (52), at the 120 s ceiling — `2·|P|(k + 1)` round probes and ≤ 4
+    liveness probes per cycle; per core — ≤ 16 in flight. Stand 8 measured 76 and 72 against 52 by the
+    formula — replacement probes went past the budget; repeat the measurement after the fixes.
+19. **R4 — Q4.** The counter `strikes(n)` of D1 strikings out since the last scheduled run; the second
+    D1 is the Q2 quarantine status until the run, with the same exit, small-pool protection and
+    behavior on a signal. Check that the scheduled run probes quarantined nodes also under the lazy
+    checks of SPEC 019; if not, it is a bug, fix it.
+20. **R5 — classes.** SOCKS `code=1` is `FAIL_NODE`, not `REFUSE_DST` (`protocol/socks/destination_refused_lx.go`).
+    The client leaving is item 14.
+21. **R6 — nested rr-groups.** Retry only in the outer rr-group of the chain of one open (mark in the
+    context); the inner one does not retry when the mark is set. The log line of a failed retry is Debug,
+    not Error. `onPoolLook` (`urltest_balance_lx.go`) exits on a foreign probe or a measurement through
+    a group (`rrUnwatched(ctx)`), like `rrOnPick`.
+22. **R7 — cold start.** The control candidate of a check takes a freed slot during the initial run too
+    (on the stand the replacement was skipped by the run flag, the slot was filled by the run 12 s
+    later). If the fix is not simple — leave the code and replace in §5 the last sentence of "Filling
+    during a run" with "during a run the run itself fills the slot".
+23. **R8 — filling and freeze leftovers.** Filling an empty slot happens on any run of the group,
+    including a manual test (§5). Remove the leftovers of the old freeze: the `frozen` comment in
+    `daemon/started_service.proto` ("own network down", "frozenSeconds 0 for the duration of a run") and
+    the unreachable branch "until the network change run ends" in `cmd_api_group_pool_lx.go`.
+
+24. **Review 9 (2026-11-25).** The live history of a candidate is by the time of the node's last failed
+    probe, the history of a candidate is not erased by a failed probe (§5). The R6 context mark is not set when
+    the chosen member is a nested `urltest` (§5). The run flag is only on the slot write, a manual test and
+    a run tick during a round are not skipped (§5). A round without probes and a search with the flag
+    taken — without a pause and without growth of the step; a search without candidates is not started (W1,
+    §5). The decisive probe does not wait for its own first probe (U3), D1 of a hung node is by L1 (≈ 41 s). A
+    run does not return a struck-out node; a slot with a node without history is empty (§5). A flight with no
+    waiters is removed from the queue at once, a cancelled probe is not an outcome (U3). The clock is checked
+    by every group that took the outcome (N3). Candidate batches at a pool larger than `U`: the first probe
+    that got a place after the start of a candidate batch does not decrease the rest of that batch.
+25. **Unverified nodes (SPEC 019, 2026-11-26).** The mark is set only by a manual-test batch without an
+    answer, on the pool nodes whose history it erased; the set only grows. A slot with a mark is not empty for
+    search, replacement and filling during a run and is not excluded from the check; selection and retry bypass it
+    for lack of history. The mark is removed by the node's answer (history), leaving the slot, D1, a run with an answer
+    after probes with a control (the scheduled one — after a repeated probe of the pool nodes).
+26. **Overall conformance.** For every place in the code that erases history, writes a slot, shifts a
+    key, changes a counter, writes K2 memory, moves the cursor, changes the pause step or turns on a freeze,
+    name the rule of §4 and the path by I0. A place without a rule is either a bug or a gap in this document.
+
+## 9. Owner's decisions
+
+Accepted and not a variant: retry on a soft sign (§5); the client leaving is `CANCEL`;
+`T_site = T`; shift on the second soft sign with a provably live node (K2); retry on
+`FAIL_NODE` for a key with the K5 mark; bypass of a slot on a fast refusal — only after a failed liveness
+probe, on a slow sign — at once (S1, S2); a slot is evaluated as a route (`П`); an open retry
+in the freeze is allowed, the freeze ban applies only to conclusions and writes of group state (N0,
 2026-11-25).
 
-Раунд 9 (2026-11-25), по стенду 8 и аудиту шторма:
+Round 9 (2026-11-25), from stand 8 and the storm audit:
 
-- R1 — вычеркнутый узел покидает слот сразу; пустой слот запускает только поиск замены, проверку
-  пула — только мягкий признак на узле пула (D1, §4.2, §5, I9);
-- R2 — единая нарастающая пауза группы 15 → 30 → 60 → 120 с, рост только после полного круга
-  курсора без ответа, первый байт даёт один внеочередной раунд, а не сброс (§4.6);
-- R3 — решающая проба не узлу, который ответил или чья первая проба летит меньше `H`; потолок 16
-  проб в полёте — общий на экземпляр ядра, с кругом между группами и одной пробой на узел;
-  паузы, карантин и счёт — на группу; плановый прогон вне потолка (§4.2, §4.7, L3);
-- R4 — второе вычёркивание за интервал планового прогона — карантин (Q4);
-- R5 — SOCKS `code=1` — `FAIL_NODE`; конец чтения клиента до первого байта — `CANCEL` (§2);
-- R6 — повтор только во внешней rr-группе цепочки; лог неудачного повтора — Debug; замер через
-  группу ничего в ней не запускает (§5, §4.2);
-- R7 — во время прогона слот заполняет сам прогон (§5): замена проверки, записанная во время
-  прогона, перезаписывалась бы его планом в конце, правка не простая;
-- R8 — заполнение на любом прогоне группы (§5); ограничения без правки — §6, в том числе смена сети
-  без сигнала платформы (сценарий 34, Windows Modern Standby): разовое вычёркивание живого узла,
-  возврат сам, защиту не делаем;
-- R10 (2026-11-25) — запас ленивого прогона: прогон идёт до `|P| + r` живых, `r = max(⌈|P|/2⌉, 1)`;
-  запас в слот не встаёт, свежая history ставит его первым в поиске замены; прогон пробует узлы,
-  снятые им с карантина, всегда (§5, §8 п. 19);
-- пачка кандидатов поиска не увеличивается при пустом слоте: группа в сотни узлов с единицами
-  живых — крайний случай, на него не закладываемся (медленный поиск — ограничение §6).
+- R1 — a struck-out node leaves the slot at once; an empty slot starts only the replacement search, a pool
+  check — only a soft sign on a pool node (D1, §4.2, §5, I9);
+- R2 — a single growing group pause 15 → 30 → 60 → 120 s, growth only after the cursor's full lap
+  without an answer, the first byte gives one out-of-turn round, not a reset (§4.6);
+- R3 — the decisive probe not to a node that answered or whose first probe has been in flight less than `H`; a ceiling of 16
+  probes in flight common per core instance, with round-robin between groups and one probe per node;
+  pauses, quarantine and count — per group; the scheduled run is outside the ceiling (§4.2, §4.7, L3);
+- R4 — the second striking out per scheduled-run interval is quarantine (Q4);
+- R5 — SOCKS `code=1` is `FAIL_NODE`; the client's read end before the first byte is `CANCEL` (§2);
+- R6 — retry only in the outer rr-group of the chain; the log of a failed retry is Debug; a measurement through
+  a group starts nothing in it (§5, §4.2);
+- R7 — during a run the run itself fills the slot (§5): a check's replacement written during a
+  run would be overwritten by its plan at the end, the fix is not simple;
+- R8 — filling on any run of the group (§5); limitations without a fix — §6, including a network change
+  without a platform signal (scenario 34, Windows Modern Standby): a one-time striking out of a live node,
+  it returns on its own, we do not build protection;
+- R10 (2026-11-25) — reserve of the lazy run: the run goes until `|P| + r` live, `r = max(⌈|P|/2⌉, 1)`;
+  the reserve does not take a slot, fresh history makes it first in the replacement search; the run probes the nodes
+  it took out of quarantine, always (§5, §8 item 19);
+- the search batch of candidates is not enlarged at an empty slot: a group of hundreds of nodes with a few
+  live is an extreme case, we do not plan for it (slow search is a limitation of §6).
 
-Стенд 10 и стенд `impair` (2026-11-25):
+Stand 10 and stand `impair` (2026-11-25):
 
-- Р1 — прогон без ответа ничего не меняет: пачка без ответа до первого ответа прогона history не
-  стирает, прогон без ответа не трогает раскладку, пустоту слотов, счёт, `strikes(n)` и карантин;
-  плановый прогон снимает карантин и пометки первым ответом, узлы пула из пачки без ответа после
-  ответа пробует ещё раз (§5, Q4);
-- Ж — прогон не ставит в слот узел, вычеркнутый во время этого прогона; вычеркнутый раньше и
-  ответивший прогону — обычный кандидат (§5, I9);
-- З — раскладка прогона при выборе узла для пустого слота пропускает вычеркнутых во время прогона и
-  берёт следующего живого; слот, чей узел имеет history в момент раскладки, остаётся за ним (§5, I5);
-- Е — молчащий узел среди первых `|P|` узлов конфига задерживает стартовый прогон до 15 с —
-  ограничение без правки (§6);
-- М — живой узел, который примерно в половине проб не отвечает за `T` = 15 с, вычёркивается по D1
-  (стенды 9 и 10: узлы, отвечающие за 8–14 с) — по правилу, ограничение без правки (§6); владелец:
-  «выглядит нормально».
+- `Р1` — a run without an answer changes nothing: a batch without an answer does not erase history before the first answer of the run,
+  a run without an answer does not touch the layout, slot emptiness, count, `strikes(n)` and quarantine;
+  the scheduled run removes quarantine and marks with the first answer, pool nodes from a batch without an
+  answer are probed once more after an answer (§5, Q4);
+- `Ж` — a run does not put into a slot a node struck out during that run; one struck out earlier and
+  answering the run is an ordinary candidate (§5, I9);
+- `З` — the run's layout, choosing a node for an empty slot, skips those struck out during the run and
+  takes the next live one; a slot whose node has history at the moment of layout stays with it (§5, I5);
+- `Е` — a silent node among the first `|P|` nodes of the config delays the initial run up to 15 s —
+  a limitation without a fix (§6);
+- `М` — a live node that does not answer in about half of probes within `T` = 15 s is struck out by D1
+  (stands 9 and 10: nodes answering in 8–14 s) — by the rule, a limitation without a fix (§6); owner:
+  "looks normal".
 
-Стенд `impair` v2 (2026-11-26):
+Stand `impair` v2 (2026-11-26):
 
-- адрес пробы определяет жизнь узла, как у апстрима: узел, не пропускающий адрес пробы, мёртв,
-  даже если через него ходит другой трафик; быстрый отказ пробы — D1 в первой проверке, молчащая проба — уход
-  по плановому прогону; лечится выбором адреса пробы (§1, §6, сценарий 22). Владелец: «не баг, а
-  фича, так задумано»;
-- одна остановка узла — несколько признаков Q1 и возможный карантин Q2 на малой выборке, карантин
-  до планового прогона — так задумано (§6, §10).
+- the probe address determines node liveness, as in upstream: a node that does not pass the probe address is dead,
+  even if other traffic goes through it; a fast probe refusal — D1 in the first check, a silent probe — leaves
+  by the scheduled run; cured by choosing the probe address (§1, §6, scenario 22). Owner: "not a bug, but a
+  feature, it is meant that way";
+- one node stop — several Q1 signs and a possible Q2 quarantine on a small sample, quarantine
+  until the scheduled run — it is meant that way (§6, §10).
 
-Ревью 9 (2026-11-25):
+Review 9 (2026-11-25):
 
-- живая history кандидата — записанная после последней неудачной пробы самовосстановления этого
-  узла; неудачная проба кандидата history не стирает (вывод без контроля), кандидаты с живой
-  history идут первыми, остальные — по курсору (§5);
-- R6: пометку «повторяет внешняя» внешняя группа не ставит, если выбранный член — вложенный
-  `urltest`; в цепочке повторяет ровно одна группа (§5);
-- флаг прогона поиск и замена берут только на запись слота, не на весь раунд (§5);
-- раунд, не запустивший ни одной пробы, и поиск, начатый при занятом флаге, паузы не начинают и
-  ступень не меняют (W1);
-- противоречие U3 и шага 3: из дедупликации U3 исключается собственная первая проба узла этой же
-  группы, решающая стартует на `x + H` по шагу 3; L1 ≈ 41 с (§4.2, §4.7);
-- плановый прогон не ставит в слот узел, вычеркнутый группой во время этого прогона (уточнено по
-  стенду 10, Ж); слот с узлом без history — пустой слот, поиск замены (§5, §6);
-- полёт без ждущих снимается из очереди сразу; отменённая проба не засчитывается как «нет ответа»
+- the live history of a candidate is that recorded after the last failed self-healing probe of that
+  node; a failed candidate probe does not erase history (a conclusion without a control), candidates with live
+  history go first, the rest — by the cursor (§5);
+- R6: the outer group does not set the mark "the outer one retries" if the chosen member is a nested
+  `urltest`; in a chain exactly one group retries (§5);
+- the run flag is taken by search and replacement only for the slot write, not for the whole round (§5);
+- a round that started no probes, and a search started with the flag taken, do not start a pause and
+  do not change the step (W1);
+- the contradiction of U3 and step 3: the node's own first probe of the same group is excluded from the U3 deduplication,
+  the decisive one starts at `x + H` by step 3; L1 ≈ 41 s (§4.2, §4.7);
+- the scheduled run does not put into a slot a node struck out by the group during that run (refined from
+  stand 10, `Ж`); a slot with a node without history is an empty slot, replacement search (§5, §6);
+- a flight with no waiters is removed from the queue at once; a cancelled probe is not counted as "no answer"
   (U3, D1);
-- клиент, закрывший сторону после засчитанного `SILENT`, — ограничение без правки (§6); вынос
-  обхода R10 из апстримного файла отложен до раунда упрощения.
+- a client that closed its side after a counted `SILENT` is a limitation without a fix (§6); moving the
+  R10 bypass out of the upstream file is postponed to the simplification round.
 
-Не чинить: задержка 7–14 с в history после простоя; единичный `SILENT` пропадает при делении Q3.
+Do not fix: the 7–14 s delay in history after an idle period; a single `SILENT` disappears on division in Q3.
 
-Отклонено:
+Rejected:
 
-- молчание и неявный отказ вне счёта Q1 — почти весь трафик идёт поверх TLS и первый байт приходит
-  сразу; молчание или обрыв без байта при живом узле — обычно сайт, режущий адрес узла;
-- отказ промежуточного `detour` вне счёта Q1 — карантин оценивает пригодность слота, а не вину:
-  узел за ненадёжным `detour` — ненадёжный слот; полностью мёртвый `detour` ловит D1, рвущий часть
-  соединений — только статистика.
-- короткий обрыв без кода (`b − w < H`) вне счёта Q1 — теряется основной случай гео-блокировки
-  без кода: VLESS и Trojan закрывают поток сразу; ключ всё равно сдвигается K2, но узел с такими
-  сайтами в карантин не уходит. Принятая цена — ложный счёт раз на ключ (сценарий 31).
+- silence and implicit refusal outside the Q1 count — almost all traffic goes over TLS and the first byte comes
+  at once; silence or a break without a byte on a live node is usually a site that cuts the node's address;
+- refusal of an intermediate `detour` outside the Q1 count — quarantine evaluates the fitness of a slot, not the fault:
+  a node behind an unreliable `detour` is an unreliable slot; a fully dead `detour` is caught by D1, one that cuts part of
+  the connections — only by statistics.
+- a short break without a code (`b − w < H`) outside the Q1 count — the main case of geo-blocking
+  without a code is lost: VLESS and Trojan close the stream at once; the key is still shifted by K2, but a node with such
+  sites does not go to quarantine. The accepted price is a false count once per key (scenario 31).
 
-Открытых вопросов нет.
+There are no open questions.
 
-## 10. Константы
+## 10. Constants
 
-| Константа | Вердикт | Основание или от чего защищает |
-|-----------|---------|--------------------------------|
-| `T` = 15 с | внешняя | таймаут пробы и рукопожатия в ядре |
-| `T_site` = `T` | слита с `T` | порог молчания назначения; основания — §2 |
-| `H` = 5 с | произвольна | возраст ожидания, с которого осмотр запускает пробу жизни и обход (S2); покрывает две повторные передачи SYN узла к сайту (1 с, 3 с); меньше — лишние пробы и обходы, больше — дольше трафик идёт в зависший узел и позже доказательство для `SILENT` |
-| `ρ` = 1 с | обоснована | начальный таймаут повторной передачи, RFC 6298 |
-| заморозка 15 с | слита с `T` | к концу заморозки завершилась любая проба и любое рукопожатие, начатые до события (N3) |
-| пауза раундов: база 15 с | слита с `T`; произвольна | защищает от шторма проб при `Flaky`-узле и при лежащей сети: на базе не больше 4 раундов в минуту |
-| ступени паузы 30, 60, 120 с | произвольны | рост вдвое после полного круга курсора без ответа (W2); потолок 120 с — возврат после лежащей сети без сигнала не дольше двух минут |
-| `U` = 16 проб в полёте на ядро | произвольна | шторм проб многих групп и больших пулов; при молчащих пробах — ≤ 64 в минуту на ядро (L3) |
-| запас прогона `r = max(⌈|P|/2⌉, 1)` | произвольна | живые вне пула со свежей history — первые кандидаты замены; минимум 1 — константа `rrPoolReserveMin`; цена — `r` лишних проб за ленивый прогон при полном живом пуле |
-| 2 вычёркивания за интервал прогона (Q4) | произвольна | одно — совпадение или нарушение A6, два — узел мигает |
-| `k` = 2 пачки кандидатов на проверку | произвольна | цена каждой пачки — `|P|` проб на раунд при лежащей сети (при пуле 3 — `+12` в минуту к худшим 52 на базовой паузе); выгода — контроль в той же проверке, когда весь пул и первая пачка от курсора на мёртвых серверах. При `k = 2` опрос кандидатов `k·H = 10 с` укладывается в таймаут пробы пула `T`; дальнейший поиск контроля идёт следующими проверками по курсору |
-| память K2 — 256 записей на группу | произвольна | один признак на пару «ключ, узел»; вытеснение старых — пропуск сдвига, не ложный сдвиг (I7) |
-| память ответов ключей — 256 ячеек на узел | произвольна | посылка K2 «нет `ANSWER` ключу с началом `≥ a1`»: ячейка по хешу ключа хранит самое позднее начало ответа; чужой ключ в той же ячейке — пропуск сдвига, не ложный сдвиг (I7) |
-| 16 — кольцо засчитанных ключей узла (Q1) | произвольна | память «раз на ключ»: ключ, вытесненный из кольца, засчитывается снова; граница ущерба — §6 |
-| срок подозрения и доказательства «после» | `2T` | горизонт A6; прежние 60 с убраны |
-| порог A7 (`max(1 с, 3·delay)`; в коде `≤ 1 с и ≤ T/4`) | убрана | решающая проба начинается после ответа контроля |
-| 5 с — «клиент ушёл» | убрана | уход клиента — `CANCEL` |
-| 30 с — `SILENT` по сроку | убрана | один порог `T_site` |
-| 60 с — проверка по зависанию | убрана для TCP | проба жизни дешевле; осталась как предел проб жизни по UDP-ожиданию (на группу, сверх общих лимитов пробы жизни): произвольна, защищает от постоянных проб при законном одностороннем UDP |
-| 30 с — свежая history кандидата без пробы | убрана | кандидат встаёт в слот только по ответу своей пробы (§5) |
-| порог K5 | `|P|` | число слотов пула, не число живых слотов |
-| 3 с на узел — проба жизни | произвольна | защищает от шторма проб |
-| 4 за 15 с на группу | произвольна, избыточна при пуле до 4 узлов | общий потолок проб жизни на большом пуле и при лежащей сети (16 в минуту) |
-| 8 — `conns` | произвольна | для соседей под медианой: доля по малой выборке — шум. Для самого узла избыточна при `fails ≥ 3` |
-| 3 — `fails` | произвольна | один и два признака — совпадение; признаки от одной остановки узла не склеиваются — принято (§6, 2026-11-26) |
-| 5 % | произвольна | нижняя граница при медиане 0 |
-| 2 × медиана | произвольна | «сильно хуже медианы»: общая для пула причина (сеть, общий `detour`) не ведёт к карантину |
-| 256 — `conns` | произвольна | длина памяти счётчиков |
-| 10 с расхождения часов | произвольна | выше подстроек NTP, ниже любого сна, после которого узел успел закрыть соединения |
+| Constant | Verdict | Basis or what it protects against |
+|----------|---------|-----------------------------------|
+| `T` = 15 s | external | probe and handshake timeout in the core |
+| `T_site` = `T` | merged with `T` | destination silence threshold; basis — §2 |
+| `H` = 5 s | arbitrary | the age of a wait from which an inspection starts a liveness probe and a bypass (S2); covers two retransmissions of the node's SYN to the site (1 s, 3 s); lower — extra probes and bypasses, higher — traffic goes longer into a hung node and the evidence for `SILENT` comes later |
+| `ρ` = 1 s | justified | initial retransmission timeout, RFC 6298 |
+| freeze 15 s | merged with `T` | by the end of the freeze any probe and any handshake started before the event has finished (N3) |
+| round pause: base 15 s | merged with `T`; arbitrary | protects against a probe storm with a `Flaky` node and with a downed network: at base no more than 4 rounds per minute |
+| pause steps 30, 60, 120 s | arbitrary | doubling after the cursor's full lap without an answer (W2); the 120 s ceiling — return after a network down without a signal takes no more than two minutes |
+| `U` = 16 probes in flight per core | arbitrary | storm of probes from many groups and large pools; with silent probes — ≤ 64 per minute per core (L3) |
+| run reserve `r = max(⌈|P|/2⌉, 1)` | arbitrary | live nodes outside the pool with fresh history are the first replacement candidates; the minimum 1 is the constant `rrPoolReserveMin`; the price is `r` extra probes per lazy run with a fully live pool |
+| 2 strikings out per run interval (Q4) | arbitrary | one is a coincidence or a violation of A6, two — the node flaps |
+| `k` = 2 candidate batches per check | arbitrary | the price of each batch is `|P|` probes per round with a downed network (at pool 3 — `+12` per minute to the worst 52 at the base pause); the gain is a control in the same check when the whole pool and the first batch from the cursor are on dead servers. At `k = 2` the candidate poll `k·H = 10 s` fits in the pool probe timeout `T`; the further search for a control goes by the next checks along the cursor |
+| K2 memory — 256 records per group | arbitrary | one sign per "key, node" pair; eviction of old ones is a skipped shift, not a false shift (I7) |
+| key answer memory — 256 cells per node | arbitrary | the K2 premise "no `ANSWER` to a key with start `≥ a1`": a cell by the key hash stores the latest answer start; a foreign key in the same cell is a skipped shift, not a false shift (I7) |
+| 16 — ring of counted keys of a node (Q1) | arbitrary | the "once per key" memory: a key evicted from the ring is counted again; the damage boundary is §6 |
+| term of suspicion and of "after" evidence | `2T` | the horizon of A6; the former 60 s are removed |
+| A7 threshold (`max(1 s, 3·delay)`; in code `≤ 1 s and ≤ T/4`) | removed | the decisive probe starts after the control answers |
+| 5 s — "client left" | removed | the client leaving is `CANCEL` |
+| 30 s — `SILENT` by term | removed | one threshold `T_site` |
+| 60 s — check on a hang | removed for TCP | a liveness probe is cheaper; it remained as the limit of liveness probes on a UDP wait (per group, on top of the general liveness probe limits): arbitrary, protects against constant probes with legitimate one-way UDP |
+| 30 s — fresh candidate history without a probe | removed | a candidate takes a slot only on the answer of its own probe (§5) |
+| K5 threshold | `|P|` | the number of pool slots, not the number of live slots |
+| 3 s per node — liveness probe | arbitrary | protects against a probe storm |
+| 4 per 15 s per group | arbitrary, excessive at a pool of up to 4 nodes | a common ceiling of liveness probes on a large pool and with a downed network (16 per minute) |
+| 8 — `conns` | arbitrary | for neighbors below the median: a share over a small sample is noise. For the node itself excessive at `fails ≥ 3` |
+| 3 — `fails` | arbitrary | one and two signs are a coincidence; signs from one node stop do not merge — accepted (§6, 2026-11-26) |
+| 5 % | arbitrary | the lower bound at median 0 |
+| 2 × median | arbitrary | "much worse than the median": a cause common to the pool (network, shared `detour`) does not lead to quarantine |
+| 256 — `conns` | arbitrary | the length of the counters' memory |
+| 10 s clock discrepancy | arbitrary | above NTP adjustments, below any sleep after which a node had time to close connections |

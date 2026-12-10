@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md)
 
 | Поле | Значение |
 |------|----------|
@@ -183,7 +183,7 @@ listener при bind в Go) на репро-серии. Warn-лог этого �
       идут в `lx-ci` на Linux-раннере (job `lint`); остальные тесты форка —
       вручную, `go test -race .` в `submodules/sing-tun`;
 - [x] запись в реестре HOTFIXES (FEATURE 004) с условием снятия: апстрим
-      делает acceptLoop устойчивым (или заменяет механику system-стека) — запись есть в реестре [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+      делает acceptLoop устойчивым (или заменяет механику system-стека) — запись есть в реестре [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md)
 
 ## Out of scope
 

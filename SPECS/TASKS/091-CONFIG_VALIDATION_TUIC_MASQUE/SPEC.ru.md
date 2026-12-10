@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (§1, апстримный файл) ·
+**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md) (§1, апстримный файл) ·
 [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md) (§2, форк-нативный пакет)
 
 | Поле | Значение |

@@ -62,7 +62,7 @@ and the decision log are in the [019](HISTORY.md#task-019) entry.
   sticky the keys of live slots do not move, the keys of skipped ones spread over the live ones
   evenly and deterministically; without sticky the rotation goes over the live ones. No live ones —
   selection as without the bypass. A slot under suspicion is bypassed only while there is a slot
-  without suspicion ([ALGORITHM_BALANCER §4.3](ALGORITHM_BALANCER.md#43-подозрение-на-слот)).
+  without suspicion ([ALGORITHM_BALANCER §4.3](ALGORITHM_BALANCER.md#43-suspicion-of-a-slot)).
 - **A slot node without the needed network** (a TCP-only node for UDP) — the connection goes to the
   best node of the group by delay, past the pool and sticky; neighbouring slots are not tried.
 - **Start.** With history the slots are taken by the best by it; a cold start takes the first `pool`
@@ -77,7 +77,7 @@ and the decision log are in the [019](HISTORY.md#task-019) entry.
   node outside the pool if it is faster by more than `pool_tolerance`, in the same slot.
 - **A run with no answer at all changes nothing**: not the layout, not the emptiness of slots, not
   the count, not the quarantine; a batch with no answer does not erase history
-  ([ALGORITHM_BALANCER §5](ALGORITHM_BALANCER.md#5-действия)).
+  ([ALGORITHM_BALANCER §5](ALGORITHM_BALANCER.md#5-actions)).
 - **A manual group test** checks all nodes, rebuilds the pool and erases the history of those that did
   not answer even with no answer at all. Pool nodes that did not answer such a test during an outage
   are unverified: their slots are not given to the replacement search or to the run fill until a
@@ -89,8 +89,8 @@ and the decision log are in the [019](HISTORY.md#task-019) entry.
   probe, a pool check against a control, striking out, a key shift, quarantine by the pool median, a
   round pause of 15 → 120 s, a shared core probe queue (no more than 16 in flight), a 15 s freeze
   only on a platform signal. Rules —
-  [ALGORITHM_BALANCER §4–§5](ALGORITHM_BALANCER.md#4-правила-вывода), constants —
-  [§10](ALGORITHM_BALANCER.md#10-константы); there are no config keys.
+  [ALGORITHM_BALANCER §4–§5](ALGORITHM_BALANCER.md#4-inference-rules), constants —
+  [§10](ALGORITHM_BALANCER.md#10-constants); there are no config keys.
 
 ## 3. Config
 
@@ -156,7 +156,7 @@ they have no config keys.
 |-------|---------|---------|
 | `fastest`, hold | the record is not erased, the selection does not change by itself; one second attempt through another node (TCP and UDP); if it succeeds — a penalty to the first node, if it fails — no penalty; a complaint (15 s TCP, 60 s UDP), on a double failure — against both. From 3 penalties a node is bad and the selection leaves it without a break; ceiling 12, halving for each `interval` after the last penalty; they are zeroed by a manual recheck of the group or the parent, a network change, the "all bad" valve (no more than once per 2 min), restart and config apply | [ALGORITHM §5.1](ALGORITHM.md#51-fastest), S5–S8, S11 |
 | `failover` | the record is not erased, the selection does not change; TCP is retried once through the ladder replacement or the next node in the list; UDP is not retried; a complaint against the current one no more than once per 15 s | [ALGORITHM §5.3](ALGORITHM.md#53-failover), F8–F9 |
-| `balancer` | a retry through another slot; a liveness probe, a pool check, a key shift, the count and quarantine — by the kinds of outcomes | [ALGORITHM_BALANCER §4](ALGORITHM_BALANCER.md#4-правила-вывода) |
+| `balancer` | a retry through another slot; a liveness probe, a pool check, a key shift, the count and quarantine — by the kinds of outcomes | [ALGORITHM_BALANCER §4](ALGORITHM_BALANCER.md#4-inference-rules) |
 
 A client leaving gives nothing in any mode. The connection test
 ([139](../139-CONNECTION_TEST/SPEC.md)) gets a second attempt or a retry but causes no penalties,
@@ -229,7 +229,7 @@ A unary snapshot; for a group that is not `balancer` — an empty list, not an e
 ## 7. Guarantees
 
 The full lists are [ALGORITHM §6](ALGORITHM.md#6-what-must-hold) and
-[ALGORITHM_BALANCER §6](ALGORITHM_BALANCER.md#6-что-обязано-выполняться). For a consumer the main points are:
+[ALGORITHM_BALANCER §6](ALGORITHM_BALANCER.md#6-what-must-hold). For a consumer the main points are:
 
 - in `fastest` and hold a node's record is erased only by a probe; a connection error never does (I8);
 - one connection gets no more than one second attempt from the group, and it does not move the
@@ -340,7 +340,7 @@ branching by mode), `constant/proxy.go` (mode names), `option/group.go` (the `to
 - Balancer self-healing: soft signs one by one give no conclusions; a freeze only on a platform
   signal, a retry in it is allowed; the lazy run reserve; the probe address determines node life; a
   network change without a signal (Modern Standby) and striking out a slow node are accepted limits
-  ([ALGORITHM_BALANCER §9](ALGORITHM_BALANCER.md#9-решения-владельца); rejected —
+  ([ALGORITHM_BALANCER §9](ALGORITHM_BALANCER.md#9-owners-decisions); rejected —
   [138, chronology](HISTORY.md#task-138-history)).
 - A manual balancer test erases the history of those that did not answer even with no answer; slots
   after it in an outage stay with the pool nodes until a check with a control (2026-11-26;

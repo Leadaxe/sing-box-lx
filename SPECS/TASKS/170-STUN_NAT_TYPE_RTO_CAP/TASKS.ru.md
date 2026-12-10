@@ -11,6 +11,6 @@
 - [x] `rto_lx_test.go`: `TestClampRTO_LX`, `TestNATTypeSlowFirstRequest_LX` (красный на апстримном коде: 17,3 с)
 - [x] `common/stun` добавлен в шаг тестов `lx-ci` (раньше пакет в CI не тестировался)
 - [x] STUN-тесты демона (явный тег и путь через роутер) зелёные с `-race`
-- [x] Реестр [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md), строка в дорожной карте
+- [x] Реестр [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md), строка в дорожной карте
 - [x] Релиз `v1.14.6-lx.43`
 - [ ] Живой прогон по критерию 3 SPEC: L×Box на эмуляторе на пине `v1.14.6-lx.43`

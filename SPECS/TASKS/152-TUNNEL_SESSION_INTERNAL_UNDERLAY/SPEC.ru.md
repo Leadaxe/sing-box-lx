@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (апстримная асимметрия с mux, держим патч); затронуты [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md) и [TRUSTTUNNEL](../../FEATURES/018-TRUSTTUNNEL/FEATURE.ru.md).
+**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md) (апстримная асимметрия с mux, держим патч); затронуты [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md) и [TRUSTTUNNEL](../../FEATURES/018-TRUSTTUNNEL/FEATURE.ru.md).
 
 | Поле | Значение |
 |------|----------|

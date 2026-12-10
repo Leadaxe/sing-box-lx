@@ -36,7 +36,7 @@
 | [024 — RUNTIME_LOOP_GUARD](../../TASKS/024-RUNTIME_LOOP_GUARD/SPEC.ru.md) | Защита от колец `detour`/`selector`, собранных в рантайме | **Не в ядре** — защита ушла на UI (LxBox) | DEFERRED |
 | [012 — TCP_DOWNLINK_STALL_ZOMBIE_CONNS](../../TASKS/012-TCP_DOWNLINK_STALL_ZOMBIE_CONNS/SPEC.ru.md) | Почему download застревает (↑517 ↓0) | Зонтик над несколькими причинами; WG-долю закрыл 010, остальное не воспроизводится | C |
 
-Задача 012 числится и в [HOTFIXES](../004-HOTFIXES/FEATURE.md) — она начиналась
+Задача 012 числится и в [HOTFIXES](../004-HOTFIXES/FEATURE.ru.md) — она начиналась
 как баг, а закрылась как расследование без кода. Это нормально: роль задачи
 определяется результатом, а не первоначальной формулировкой.
 

@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (условие снятия)
+**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md) (условие снятия)
 
 | Поле | Значение |
 |------|----------|

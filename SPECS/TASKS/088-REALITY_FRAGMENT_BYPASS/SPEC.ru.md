@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [REALITY](../../FEATURES/017-REALITY/FEATURE.ru.md) · хотфикс в [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+**Фича:** [REALITY](../../FEATURES/017-REALITY/FEATURE.ru.md) · хотфикс в [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md)
 
 | Поле | Значение |
 |------|----------|

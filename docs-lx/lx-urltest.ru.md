@@ -350,7 +350,7 @@ Clash API, а также проверка после смены сети про�
 через `GetPoolState` ([§8](lx-observability.ru.md)). Список соединений
 показывает узел, через который соединение пошло, в том числе после повтора. Все правила — в
 [спеке пропуска мёртвого слота в round-robin](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138), точные определения и константы —
-в [ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.md).
+в [ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.ru.md).
 
 ### Пример — urltest с balancer
 

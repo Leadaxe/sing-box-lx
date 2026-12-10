@@ -900,7 +900,7 @@ ALGORITHM §5).
 
 ### Ограничения
 
-Признанный ущерб по [ALGORITHM.md §6](ALGORITHM_BALANCER.md#6-что-обязано-выполняться):
+Признанный ущерб по [ALGORITHM.md §6](ALGORITHM_BALANCER.md#6-what-must-hold):
 
 - Ложный счёт — один на ключ, пока ключ среди последних 16 засчитанных ключей узла; где сбоят
   больше 16 ключей, держится только порог доли. Карантину нужны не меньше трёх счётов, доля 5 % и
@@ -933,7 +933,7 @@ ALGORITHM §5).
 - Повтор при разовом сбое живого узла шлёт запрос с другого адреса — риск для сайтов, привязывающих
   сессию к адресу.
 
-Принято владельцем без правки ([ALGORITHM.md §9](ALGORITHM_BALANCER.md#9-решения-владельца)):
+Принято владельцем без правки ([ALGORITHM.md §9](ALGORITHM_BALANCER.md#9-owners-decisions)):
 
 - **Смена сети без сигнала платформы**, в том числе сон Windows Modern Standby: перерыв,
   уместившийся между контролем до и после, вычёркивает живой узел один раз для всех групп через
@@ -969,7 +969,7 @@ ALGORITHM §5).
 
 ### Конфиг
 
-Новых опций нет. Все пороги — константы ([ALGORITHM.md §10](ALGORITHM_BALANCER.md#10-константы)).
+Новых опций нет. Все пороги — константы ([ALGORITHM.md §10](ALGORITHM_BALANCER.md#10-constants)).
 
 ### Код и тесты
 
@@ -1554,7 +1554,7 @@ Issue [#76](https://github.com/Leadaxe/sing-box-lx/issues/76) и
 | Ветка | `lx` |
 | Build-tag | — (ядро `protocol/group`) |
 | Источник | Разбор жалобы «failover переключается медленно» (чат LxBox, 2026-10-09), чтение кода |
-| Реестр хотфиксов | в [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md#реестр): меняет поведение least_test у конфига без lx-опций (CONSTITUTION §3.2), решение владельца 2026-11-26 |
+| Реестр хотфиксов | в [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md#register): меняет поведение least_test у конфига без lx-опций (CONSTITUTION §3.2), решение владельца 2026-11-26 |
 | Связано | [116](#task-116) (`failover`, §2.2), [054](#task-054) (боевые отказы — второй детектор), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (энергия) |
 
 Тиковый прогон `urltest` пробует узлы на каждом тике. Раньше узел, пробованный прошлым
@@ -2153,7 +2153,7 @@ SPEC 054, roadmap, пункт в `lx-changelog.md` (rc.2).
 | Ветка | `lx` |
 | Base | `008ad3ac2` (v1.14.0-lx.21 + reality minClientVer) |
 | История | [HISTORY.md](#task-054-history) |
-| Реестр хотфиксов | в [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md#реестр): меняет поведение least_test у конфига без lx-опций (CONSTITUTION §3.2), решение владельца 2026-11-26 |
+| Реестр хотфиксов | в [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md#register): меняет поведение least_test у конфига без lx-опций (CONSTITUTION §3.2), решение владельца 2026-11-26 |
 | Связанные | [SPEC 052](../052-NETSTACK_CONNECT_DEADLINE/SPEC.md) (поставщик ошибок: 15s-дедлайн вместо 127s тишины), [RESEARCH 052](../052-NETSTACK_CONNECT_DEADLINE/RESEARCH.md) (ловушки S2/S6, прилипание urltest), SPEC 019 (режимы), [SPEC 116](#task-116) (режим failover), SPEC 020 (reachability/wake) |
 
 **Где действует:** режим `fastest` — обычный и с `tolerance: false` (удержание,

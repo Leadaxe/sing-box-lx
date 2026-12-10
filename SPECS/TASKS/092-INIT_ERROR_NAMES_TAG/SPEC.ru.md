@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (апстримный файл `box.go`, правка держится по правилу реестра)
+**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md) (апстримный файл `box.go`, правка держится по правилу реестра)
 
 | Поле | Значение |
 |------|----------|

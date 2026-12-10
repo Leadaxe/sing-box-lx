@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md)
 **Touches:** P1 — запись 158 в реестре несёт условие снятия. Остальные promises не затронуты. Смежная [ENERGY](../../FEATURES/008-ENERGY/FEATURE.ru.md): постоянные буферы приёмных рутин, которые описывает [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md), первая часть не меняет; их число задаёт настройка второй части (§9), на `read_datagram_count` ссылается раздел «Границы» ENERGY.
 
 | Поле | Значение |

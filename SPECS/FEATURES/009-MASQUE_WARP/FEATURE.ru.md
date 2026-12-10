@@ -68,7 +68,7 @@ outbound'ов, где исходящая датаграмма помечаетс
 и при вложении (masque внутри другого туннеля) внешняя датаграмма штатно
 перерастает MTU: с запретом фрагментации она молча пропадала бы вместо
 разбиения. Явный `udp_fragment: false` возвращает запрет —
-см. [HOTFIXES](../004-HOTFIXES/FEATURE.md), запись 028.
+см. [HOTFIXES](../004-HOTFIXES/FEATURE.ru.md), запись 028.
 
 ## Входы
 
@@ -174,7 +174,7 @@ outbound'ов, где исходящая датаграмма помечаетс
 старых и новых ключей — в конфиг-справочнике ([docs-lx/lx-config.ru.md §4](../../../docs-lx/lx-config.ru.md)).
 
 Смежное: [028](../../TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.ru.md) — туннель
-не работал внутри другого туннеля, см. [HOTFIXES](../004-HOTFIXES/FEATURE.md).
+не работал внутри другого туннеля, см. [HOTFIXES](../004-HOTFIXES/FEATURE.ru.md).
 
 ## Документация
 
@@ -192,7 +192,7 @@ outbound'ов, где исходящая датаграмма помечаетс
   [107](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md), план перевода на его транспорт —
   [110](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md).
 - **Вложенность требует внимания к размеру пакетов** — см.
-  [HOTFIXES](../004-HOTFIXES/FEATURE.md).
+  [HOTFIXES](../004-HOTFIXES/FEATURE.ru.md).
 - **quic-go не закрывает чужой `PacketConn`.** Одноразовый транспорт при гашении
   ставит дедлайн чтения и ждёт выхода слушателя; conn через detour (XUDP над
   WebSocket) дедлайна не имеет, и без обёртки `deadline.NewConn` dial не

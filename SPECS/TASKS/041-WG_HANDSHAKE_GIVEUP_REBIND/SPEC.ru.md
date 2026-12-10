@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md)
 **Touches:** P5 — задача владеет этим обещанием (self-heal мёртвого пути WG/AWG-узла); P1 — запись 041 в реестре несёт условие снятия. Остальные promises не затронуты. Смежная [ENERGY](../../FEATURES/008-ENERGY/FEATURE.ru.md) не затрагивается: спящие узлы ни один из триггеров не будит.
 
 | Поле | Значение |

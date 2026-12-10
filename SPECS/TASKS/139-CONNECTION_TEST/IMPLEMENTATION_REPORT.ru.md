@@ -22,7 +22,7 @@
 | CLI | `cmd/sing-box/cmd_api_connection_test_lx.go` | `sing-box api connection-test <url>` с флагом на каждое поле запроса, дерево по `parent` |
 | Стенд | `lx-test/conntest/` | критерии приёмки релиза 1 (ниже) |
 | CI | `.github/workflows/lx-ci.yml` | один шаг `-race` по всем затронутым пакетам и стенду |
-| Хотфикс | `protocol/group/urltest.go` + `urltest_selected_lx.go` | `selectedOutboundTCP/UDP` под `selectedAccess`: гонка данных между `performSelectionUpdate` и `Select`/`Now`/`References`, вскрытая асинхронным update SPEC 136; внесена в [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) |
+| Хотфикс | `protocol/group/urltest.go` + `urltest_selected_lx.go` | `selectedOutboundTCP/UDP` под `selectedAccess`: гонка данных между `performSelectionUpdate` и `Select`/`Now`/`References`, вскрытая асинхронным update SPEC 136; внесена в [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md) |
 
 ## Приёмка (стенд `lx-test/conntest`, `-race`)
 

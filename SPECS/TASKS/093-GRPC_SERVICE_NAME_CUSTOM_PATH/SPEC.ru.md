@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) (файлы `transport/v2raygrpclite/{client,server}.go`,
+**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md) (файлы `transport/v2raygrpclite/{client,server}.go`,
 `transport/v2raygrpc/{custom_name,server}.go` — апстримные; helper — форк-нативный пакет)
 
 | Поле | Значение |

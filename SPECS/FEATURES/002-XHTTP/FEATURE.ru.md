@@ -260,7 +260,7 @@ XTLS/Xray-core#6376), секция хотя бы с одним полем бер
 | [011 — XHTTP_STREAM_ONE_DOWNLINK](../../TASKS/011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.ru.md) | Маршрутизация `stream-one` и выбор режима при REALITY | C |
 | [042 — XHTTP_STREAM_GRPC_CONTENT_TYPE](../../TASKS/042-XHTTP_STREAM_GRPC_CONTENT_TYPE/SPEC.ru.md) | Тип контента на потоковых запросах | C |
 | [043 — XHTTP_STREAM_ONE_PATH_PREFIX](../../TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.ru.md) | Завершающий слэш пути в `stream-one` | C |
-| [050 — URLTEST_ZOMBIE_RUN_SURVIVES_RESTART](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.ru.md) | Дедлайны потоковых conn'ов и отмена диала по ctx (ведётся в [HOTFIXES](../004-HOTFIXES/FEATURE.md)) | D |
+| [050 — URLTEST_ZOMBIE_RUN_SURVIVES_RESTART](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.ru.md) | Дедлайны потоковых conn'ов и отмена диала по ctx (ведётся в [HOTFIXES](../004-HOTFIXES/FEATURE.ru.md)) | D |
 | [059 — XHTTP_XMUX](../../TASKS/059-XHTTP_XMUX/SPEC.ru.md) | Переиспользование HTTP-соединений (`xmux`): пул, ротация, совместимость с Xray | D |
 | [061 — XHTTP_DIAL_DOWNLOAD_DEADLOCK](../../TASKS/061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.ru.md) | Дайл не ждёт download-ответ: дедлок `packet-up`/`stream-up` за обратным прокси | D |
 | [077 — XHTTP_DIAL_CTX_CONTRACT](../../TASKS/077-XHTTP_DIAL_CTX_CONTRACT/SPEC.ru.md) | Dial `stream-one`/`stream-up` возвращает conn только с принятым телом запроса; после возврата dial-контекст на conn не влияет (DNS-пул через XHTTP-detour; сторож 050 снят) | D |

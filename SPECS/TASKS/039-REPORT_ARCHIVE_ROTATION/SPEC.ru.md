@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md)
 
 | Поле | Значение |
 |------|----------|
@@ -92,7 +92,7 @@
 
 **Условие снятия:** апстрим введёт свою ротацию архивов отчётов (любой из двух). Тогда
 наш вызов и функция удаляются, лимиты берутся апстримные. До тех пор фикс держим —
-см. реестр в [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md).
+см. реестр в [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md).
 
 ## 4. Критерии приёмки
 

@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+**Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md)
 
 | Поле | Значение |
 |------|----------|
@@ -216,4 +216,4 @@ automation-хендлер `actionResetNetwork`, кнопка recovery в UI, Deb
 Апстрим введёт собственный гейт готовности на ранних command-RPC (проверять
 `experimental/libbox/command_server.go` на мержах) либо перестанет публиковать
 `s.instance` до завершения `Start()` в `daemon/started_service.go`. До тех пор
-запись держится в реестре [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md).
+запись держится в реестре [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md).
