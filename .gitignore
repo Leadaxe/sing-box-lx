@@ -22,3 +22,6 @@ CLAUDE.md
 AGENTS.md
 /.claude/
 /test/cache.db
+
+# Project management (AI PM): card, board, decisions — never commit
+.aipm/
