@@ -237,6 +237,8 @@ func (c *http3ClientImpl) openStream(ctx context.Context, request *http.Request,
 }
 
 func (c *http3ClientImpl) DialContext(ctx context.Context, destination M.Socksaddr) (net.Conn, error) {
+	ctx, cancel := handshakeContextLx(ctx) // lx: SPEC 161 — upstream dropped its bound of the CONNECT exchange
+	defer cancel()
 	keepSession := adapter.KeepSessionFromContext(ctx)
 	stream, conn, err := c.openStream(ctx, &http.Request{
 		Method: http.MethodConnect,

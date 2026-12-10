@@ -51,11 +51,17 @@ HTTP-прокси принимает TCP и CONNECT, но не отвечает.
 Логика — в `transport/http/handshake_lx.go`: `handshakeContextLx` выводит контекст с таймаутом
 `handshakeTimeoutLx` (по умолчанию `C.TCPTimeout`; ключа конфига нет, тесты его сокращают).
 Апстрим сам ограничивал обмен до 1.15.0-alpha.18 и снял предел вместе с SOCKS-ным
-(`67e6c92cd`). Наш вызов стоит в тех же трёх местах, каждое — однострочная вставка `// lx: SPEC 161`:
+(`67e6c92cd`); предел апстрима (`484a6220b`) стоял в пяти местах, два из них в `client_h3.go`. Наш вызов
+стоит в четырёх, каждое — однострочная вставка `// lx: SPEC 161`:
 
 - `connectAndClose` (`client_h2.go`) — CONNECT по HTTP/1.1;
 - `roundTripHTTP2` (`client_h2.go`) — CONNECT по HTTP/2, и для обычного дозвона, и для туннеля;
-- `openTunnelHTTP1AndClose` (`tunnel_client.go`) — upgrade-туннель по HTTP/1.1.
+- `openTunnelHTTP1AndClose` (`tunnel_client.go`) — upgrade-туннель по HTTP/1.1;
+- `http3ClientImpl.DialContext` (`client_h3.go`) — CONNECT по HTTP/3 у outbound `http` с `version: 3`;
+  предел начинается до того, как взято QUIC-соединение, у которого свой предел рукопожатия.
+
+Открытие туннеля по HTTP/3 (`OpenTunnel`, `masque-client`) здесь не ограничено: профиль WARP ограничивает
+его `HTTP3ConnectBudget` (3 с), прочие профили ждут ответа, как сейчас апстрим.
 
 Каждое место уже закрывает соединение, когда его контекст кончается, и возвращает `ctx.Err()`; вставка
 лишь даёт этому контексту дедлайн. На линии 1.14 форма была другой (сторож вокруг HTTP-клиента `sing`
@@ -66,7 +72,8 @@ HTTP-прокси принимает TCP и CONNECT, но не отвечает.
 `transport/http/handshake_lx_test.go` на loopback TCP, HTTP/1.1, порог сокращён до 300 мс:
 `TestLXConnectHandshakeBounded` — прокси читает запрос и не отвечает; дозвон возвращает
 ошибку в пределах порога. `TestLXConnectHandshakeBoundLeavesTunnel` — прокси отвечает 200 и шлёт эхо;
-туннель передаёт данные и через три порога. lx-ci гоняет `./transport/http/` под `-race`.
+туннель передаёт данные и через три порога. `client_h3_lx_test.go` (тег `with_quic`) — те же два случая по HTTP/3 против `http3.Server` из `quic-go`
+на loopback. lx-ci гоняет `./transport/http/` под `-race`.
 
 ## Рукопожатия других прокси-узлов
 
@@ -88,7 +95,7 @@ SPEC 054 это «путь мёртв». Порог — переменная п�
 
 | Протокол | Что ограничено | Чем | Где |
 |----------|----------------|-----|-----|
-| `http` | запрос и ответ CONNECT | на линии 1.15 предел контекстом, 15 с (выше) | `transport/http/handshake_lx.go`, три места в `transport/http/client_h2.go` и `tunnel_client.go` |
+| `http` | запрос и ответ CONNECT | на линии 1.15 предел контекстом, 15 с (выше) | `transport/http/handshake_lx.go`, четыре места в `transport/http/client_h2.go`, `tunnel_client.go` и `client_h3.go` |
 | `socks` | рукопожатие SOCKS в `DialContext` и `ListenPacket` (UDP ASSOCIATE) | `lxhandshake.Context` + `NewDialer`: 15 с от установки TCP с сервером, отмена вызывающего | `protocol/socks/outbound.go`: обёртка дайлера в конструкторе, блоки в `DialContext` и `ListenPacket` |
 | `httpupgrade` (транспорт VLESS, VMess, Trojan) | запрос upgrade и чтение ответа | апстрим, `C.TCPTimeout` в `DialContext` | наших правок нет |
 | `shadowtls` v3 на стандартном TLS | TLS-рукопожатие | апстрим, таймаут рукопожатия TLS-конфига | наших правок нет |
@@ -136,7 +143,7 @@ sing-box (`kill -STOP` сервера узла), по тому же правил
 ограничит этот обмен сам, закрывая сокет при отказе и сохраняя время жизни успешного соединения.
 Перед удалением прогнать регрессионные тесты этого места.
 
-- **HTTP CONNECT** — три помеченных места в `transport/http/client_h2.go` и `tunnel_client.go` и
+- **HTTP CONNECT** — четыре помеченных места в `transport/http/client_h2.go`, `tunnel_client.go`, `client_h3.go` и
   `transport/http/handshake_lx.go`; плюс стенд со Squid.
 - **SOCKS** — когда SOCKS-клиент `sing` сам ограничит рукопожатие по времени: блоки
   `// lx: SPEC 161` в `protocol/socks/outbound.go` и `common/lxhandshake`.

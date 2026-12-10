@@ -51,11 +51,17 @@ separately.
 The logic is in `transport/http/handshake_lx.go`: `handshakeContextLx` derives a context with the
 timeout `handshakeTimeoutLx` (`C.TCPTimeout` by default; there is no config key, tests shorten it).
 Upstream bounded the exchange itself until 1.15.0-alpha.18 and dropped the bound together with the SOCKS
-one (`67e6c92cd`). Our call stands in the same three places, each a one-line `// lx: SPEC 161` insertion:
+one (`67e6c92cd`); upstream's bound (`484a6220b`) stood in five places, two of them in `client_h3.go`. Our call
+stands in four, each a one-line `// lx: SPEC 161` insertion:
 
 - `connectAndClose` (`client_h2.go`) — HTTP/1.1 CONNECT;
 - `roundTripHTTP2` (`client_h2.go`) — HTTP/2 CONNECT, both for a plain dial and for a tunnel;
-- `openTunnelHTTP1AndClose` (`tunnel_client.go`) — the HTTP/1.1 upgrade tunnel.
+- `openTunnelHTTP1AndClose` (`tunnel_client.go`) — the HTTP/1.1 upgrade tunnel;
+- `http3ClientImpl.DialContext` (`client_h3.go`) — HTTP/3 CONNECT of the `http` outbound with `version: 3`;
+  the bound starts before the QUIC connection is taken, which has a handshake bound of its own.
+
+The HTTP/3 tunnel open (`OpenTunnel`, `masque-client`) is not bounded here: the WARP profile bounds it
+with `HTTP3ConnectBudget` (3 s), other profiles wait for the response as upstream does now.
 
 Each place already closes the connection when its context ends and returns `ctx.Err()`; the insertion only
 gives that context a deadline. On the 1.14 line the form was different (a watchdog around the `sing` HTTP
@@ -66,7 +72,8 @@ client in `protocol/http`), see [HISTORY.md](HISTORY.md).
 `transport/http/handshake_lx_test.go` on loopback TCP, HTTP/1.1, with the threshold shortened to 300 ms:
 `TestLXConnectHandshakeBounded` — a proxy that reads the request and never answers; the dial returns an
 error within the bound. `TestLXConnectHandshakeBoundLeavesTunnel` — a proxy that answers 200 and echoes;
-the tunnel still carries data three thresholds later. lx-ci runs `./transport/http/` under `-race`.
+the tunnel still carries data three thresholds later. `client_h3_lx_test.go` (tag `with_quic`) — the same two cases over HTTP/3 against a `quic-go`
+`http3.Server` on loopback. lx-ci runs `./transport/http/` under `-race`.
 
 ## Handshakes of other proxy nodes
 
@@ -88,7 +95,7 @@ there is no config key, tests shorten it.
 
 | Protocol | What is bounded | By what | Where |
 |----------|----------------|-----|-----|
-| `http` | the CONNECT request and response | on the 1.15 line a context limit, 15 s (above) | `transport/http/handshake_lx.go`, three places in `transport/http/client_h2.go` and `tunnel_client.go` |
+| `http` | the CONNECT request and response | on the 1.15 line a context limit, 15 s (above) | `transport/http/handshake_lx.go`, four places in `transport/http/client_h2.go`, `tunnel_client.go` and `client_h3.go` |
 | `socks` | the SOCKS handshake in `DialContext` and `ListenPacket` (UDP ASSOCIATE) | `lxhandshake.Context` + `NewDialer`: 15 s from establishing TCP with the server, the caller's cancellation | `protocol/socks/outbound.go`: the dialer wrapper in the constructor, blocks in `DialContext` and `ListenPacket` |
 | `httpupgrade` (transport of VLESS, VMess, Trojan) | the upgrade request and reading the response | upstream, `C.TCPTimeout` in `DialContext` | no edits of ours |
 | `shadowtls` v3 on standard TLS | the TLS handshake | upstream, the TLS config's handshake timeout | no edits of ours |
@@ -136,7 +143,7 @@ Each place is removed separately, when the `sagernet/sing` in use or upstream si
 bounds this exchange itself, closing the socket on refusal and keeping the lifetime of a successful connection.
 Before removing, run the regression tests of that place.
 
-- **HTTP CONNECT** — the three marked places in `transport/http/client_h2.go` and `tunnel_client.go` and
+- **HTTP CONNECT** — the four marked places in `transport/http/client_h2.go`, `tunnel_client.go`, `client_h3.go` and
   `transport/http/handshake_lx.go`; plus the Squid stand.
 - **SOCKS** — when the `sing` SOCKS client bounds the handshake in time itself: the blocks
   `// lx: SPEC 161` in `protocol/socks/outbound.go` and `common/lxhandshake`.
