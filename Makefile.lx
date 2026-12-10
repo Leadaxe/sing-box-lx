@@ -87,7 +87,7 @@ LX_OUTPUT  ?= sing-box
 LX_PROTOC_GEN_GO_VERSION      ?= v1.36.11
 LX_PROTOC_GEN_GO_GRPC_VERSION ?= v1.5.1
 
-.PHONY: lx-build lx-version lx-print-tags lx-check lx-proto-install lx-proto
+.PHONY: lx-build lx-version lx-print-tags lx-check lx-proto-install lx-proto lx-docs-check
 lx-proto-install: ## Install the pinned protoc-gen-go / protoc-gen-go-grpc plugins.
 	go install google.golang.org/protobuf/cmd/protoc-gen-go@$(LX_PROTOC_GEN_GO_VERSION)
 	go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@$(LX_PROTOC_GEN_GO_GRPC_VERSION)
@@ -112,3 +112,6 @@ lx-check: lx-build ## Validate every sample config in lx-test/config with the fr
 		echo "check $$config"; \
 		./$(LX_OUTPUT) check -c "$$config"; \
 	done
+
+lx-docs-check: ## Check the SPECS/ language pairs: Russian copies, header lines, headings, relative links.
+	go run ./cmd/internal/lx_docs_check

@@ -354,5 +354,5 @@ Tailscale, SPEC 111), а у главного потребителя (LxBox) по
 - [SPEC 029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.ru.md) — detour-резолв в Start (соседняя правка Close/Start-пути)
 - [SPEC 028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.ru.md) — вложенные туннели (тот же multi-WG-контекст)
 - [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.ru.md) — асинхронная диспетчеризация pause-событий под `pauseOpAccess`/`pauseSeq`, которую переиспользует `QuiesceForShutdown`
-- [SPEC 072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) — та же семья, что issue #50: один узел держит жизненный цикл процесса
+- [SPEC 072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.ru.md) — та же семья, что issue #50: один узел держит жизненный цикл процесса
 - [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.ru.md) — CONSTRAINT: апстрим `6364d9a5f` снял реакцию WG на `DevicePause`

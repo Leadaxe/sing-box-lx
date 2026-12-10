@@ -96,10 +96,57 @@ Stop/Apply не использовать; для разовой DERP-only про
 
 ## Тест
 
-Если задача будет взята в работу, критерий — тест из английской версии ([SPEC.md](SPEC.md#test)) (вариант A: в форке как
+Если задача будет взята в работу, критерий — тест ниже (вариант A: в форке как
 `wgengine/magicsock/*_lx_test.go`; вариант B: в `protocol/tailscale`), четыре клетки таблицы
 выше зелёные, плюс на стенде lxd: tailscale-endpoint, переменная или опция, смена IP интерфейса,
 `Stop` возвращается, `Apply` новой конфигурации проходит.
+
+Образец (2026-10-06, зелёный на UDP-клетках, красный на DERP+Rebind):
+
+```go
+func run(t *testing.T, alwaysDERP bool, rebind bool) {
+	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", strconv.FormatBool(alwaysDERP))
+	bus := eventbus.New()
+	defer bus.Close()
+	nm, _ := netmon.New(bus, logger.Discard, nil)
+	defer nm.Close()
+	c, _ := magicsock.NewConn(magicsock.Options{
+		EventBus: bus, Logf: t.Logf, NetMon: nm, DisablePortMapper: true,
+		Metrics: new(usermetric.Registry), HealthTracker: health.NewTracker(bus),
+	})
+	bind := c.Bind()
+	fns, _, _ := bind.Open(0)
+	exited := make(chan int, len(fns))
+	for i, fn := range fns {
+		go func(i int, fn conn.ReceiveFunc) {
+			n := bind.BatchSize()
+			bufs := make([][]byte, n)
+			for j := range bufs {
+				bufs[j] = make([]byte, 65535)
+			}
+			for {
+				if _, err := fn(bufs, make([]int, n), make([]conn.Endpoint, n)); err != nil {
+					exited <- i
+					return
+				}
+			}
+		}(i, fn)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if rebind {
+		c.Rebind()
+	}
+	bind.Close()
+	c.Close()
+	for range fns {
+		select {
+		case <-exited:
+		case <-time.After(5 * time.Second):
+			t.Fatal("receive goroutine still blocked 5s after Close — leaked pconn")
+		}
+	}
+}
+```
 
 ## Документы
 

@@ -11,7 +11,7 @@
 | Ветка | `lx` |
 | Build-tag | `with_xhttp` |
 | Источник | [issue #58](https://github.com/Leadaxe/sing-box-lx/issues/58) (Alex01d, 2026-10-25): контролируемое воспроизведение на loopback h2-стенде с задержкой ответа 0/50/100 мс — 9,9 / 814 / 1615 мс на 16 × 32 КиБ против 5 мс у `stream-one`; архив с фикстурой в issue |
-| Связано | [002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.ru.md) (режим, темп), [059](../059-XHTTP_XMUX/SPEC.ru.md) (учёт POST'ов в `h_max_request_times`), [072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) (бонд одного POST, conn-контекст), [076](../076-XHTTP_XMUX_BREAKER/SPEC.ru.md) (брейкер, `GetBody`), [094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md) (наш Close нейтрален), [104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.ru.md) (HTTP/1.1 keep-alive) |
+| Связано | [002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.ru.md) (режим, темп), [059](../059-XHTTP_XMUX/SPEC.ru.md) (учёт POST'ов в `h_max_request_times`), [072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.ru.md) (бонд одного POST, conn-контекст), [076](../076-XHTTP_XMUX_BREAKER/SPEC.ru.md) (брейкер, `GetBody`), [094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md) (наш Close нейтрален), [104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.ru.md) (HTTP/1.1 keep-alive) |
 
 ## 1. Симптом
 

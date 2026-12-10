@@ -222,7 +222,7 @@ The start order is strict: **first** the control listener, **then** the core.
   the platform, the release asset, the host's init and its service status. 128: the operator lists
   root commands in `daemon.json`, the client runs them by name — client code is not executed.
   129: `sing-box lxd update` — the regular `update` command, self-update with a checksum check,
-  an atomic swap and a rollback. Windows — only 127; macOS — 127, 128 and since 2026-12-09 129; Linux/OpenWrt — everything.
+  an atomic swap and a rollback. On Windows only the platform card (127) works: named commands (128) are unix-only, and `lxd update` (129) refuses there and points to the launcher's installer. macOS has 127 and 128, and 129 since 2026-12-09. Linux/OpenWrt has all three.
 - It is not a manager of a fleet of cores: one daemon — one core.
 - Android/gomobile is not affected (a different entry point).
 - Rollback, mTLS, the admin plane, the resource store and the observability plane are

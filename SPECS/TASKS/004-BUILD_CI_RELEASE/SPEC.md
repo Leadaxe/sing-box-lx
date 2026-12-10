@@ -9,18 +9,17 @@
 | Type | F (feature) |
 | Status | C (complete) |
 
-Build a reproducible build/CI/release pipeline for `sing-box-lx`: cross-platform `sing-box` binaries **and the Android `libbox.aar`** with the client feature set (full upstream minus server/AI tags) + lx features (`with_xhttp`/`with_awg`), version `-lx.N`, and **auto-rebase onto a new upstream tag**.
+Build a reproducible build/CI/release pipeline for `sing-box-lx`: cross-platform `sing-box` binaries **and the Android `libbox.aar`** with the client feature set (full upstream minus server/AI tags) + lx features (`with_xhttp`/`with_awg`), version `-lx.N`, and **a sync path for new upstream releases** (§2.3).
 
 > **Release procedure → [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.md).**
 > The main rule: **before any tag, check upstream drift and usually merge it, and only
-> then cut a release/prerelease.** On the `lx` branch the auto-rebase onto a stable tag (below) is replaced
-> by a manual `git merge upstream/stable` (not a rebase; drift is measured only against `upstream/stable`).
+> then cut a release/prerelease.** Upstream is taken by a manual `git merge upstream/stable` (§2.3).
 
 ---
 
 ## 1. Problem / context
 
-The real cost of a downstream is not the initial development but N rebases a year and regular builds for 3 platforms. We need a pipeline that catches "the features broke on the new upstream" before the user does and ships a drop-in binary for the launcher.
+The real cost of a downstream is not the initial development but N upstream syncs a year and regular builds for 3 platforms. We need a pipeline that catches "the features broke on the new upstream" before the user does and ships a drop-in binary for the launcher.
 
 ## 2. Requirements
 
@@ -39,12 +38,10 @@ The real cost of a downstream is not the initial development but N rebases a yea
 - **`android`** (dispatch): `make lib_android` (NDK r28 + JDK17 + gomobile) — the libbox AAR builds with the lx features.
 - All jobs run with submodules (`submodules: recursive`) and `fetch-depth: 0` (for the `-lx` version via `git describe`).
 
-### 2.3 Auto-rebase onto an upstream tag
-- A scheduled/`workflow_dispatch` workflow:
-  1. `git fetch upstream --tags`, find the newest stable tag `> the current base`.
-  2. Try `git rebase <tag>` of the `lx` branch in CI.
-  3. Success + green build/`check` → push the branch `lx-rebase/<tag>` and a **PR**; conflict → an **issue** with the diff of `// lx:` zones.
-- Never force-push to `lx` automatically — only through a PR with review.
+### 2.3 Synchronization with upstream
+- `lx` takes upstream by a **manual `git merge upstream/stable`**, not a rebase; `lx` is never force-pushed. It is done before every release tag by the ritual of [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.md): the fork submodules first, the core second. Drift is measured by merge-base and only against `upstream/stable` ([CONSTITUTION §3.4](../../CONSTITUTION.md#34-synchronization-with-upstream)). Each sync is recorded in [051-UPSTREAM_MERGES](../051-UPSTREAM_MERGES/SPEC.md).
+- `.github/workflows/lx-rebase.yml` is left from the first design (see [HISTORY.md](HISTORY.md)) and is not the sync path. Every Monday and on `workflow_dispatch` it picks the newest stable upstream tag. If `lx` already contains the tag, the run does nothing. Otherwise it tries a rebase of the `lx` commits onto the tag in CI: a clean rebase that builds goes to the branch `lx-rebase/<tag>` with a PR, a conflict goes to an issue. It never pushes to `lx`.
+- In practice a rebase of the merge-based `lx` conflicts on every new tag: the run of 2026-12-07 against `v1.14.8` stopped on a conflict, and opening the issue failed with `Resource not accessible by integration`. So today the workflow gives one signal: a red run in Actions while a new stable tag is not yet merged.
 
 ### 2.4 Releases
 - Tag `vX.Y.Z-lx.N` → artifacts: desktop archives (`sing-box` × 6 platforms) **+ `libbox-<ver>.aar` and `libbox-legacy-<ver>.aar`**, a common `SHA256SUMS`.
@@ -73,13 +70,13 @@ The real cost of a downstream is not the initial development but N rebases a yea
 - Artifacts build, the binary is named `sing-box`, `version` → `-lx.N`.
 - **Windows archives (amd64/arm64) contain `libcronet.dll` next to `sing-box.exe`**; a config with a `naive` outbound on the unpacked archive starts without "cronet: library not found". **Darwin binaries carry naive statically** (CGO, nothing to put next to them) — the job's verify step runs the naive `check` on the runner. The on-demand artifact of `lx-build.yml`/`binary` carries `libcronet.so`.
 - **The libbox AAR is built in CI (job `android`) and published in the Release**; `Libbox.version()` → `-lx.N`; a config with AWG/XHTTP does not fail with "support not built".
-- The auto-rebase workflow runs on `workflow_dispatch` (a demo on the current tag → "already up to date" or a PR).
+- After a sync with upstream the drift is zero: the merge-base of `lx` and `upstream/stable` is the tip of `upstream/stable`, and `go list -m` resolves the four fork submodules to `./submodules/*` (runbook §2 and §3).
 
 ## 4. Out of scope
 
 - Code signing/notarization; publishing the AAR to Maven/jitpack (we ship only a GitHub Release asset).
 - Integrating the AAR into the consumer app (LxBox) — a task on the app side.
-- Fully automatic merge of the rebase (always reviewed).
+- Automatic sync with upstream: every merge is made and reviewed by hand.
 
 ## 5. Links
 
