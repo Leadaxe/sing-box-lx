@@ -26,11 +26,13 @@ type stackDevice struct {
 	closeOnce    sync.Once
 	inet4Address netip.Addr
 	inet6Address netip.Addr
-	flows        stackFlowsLx // lx: SPEC 020 — live TCP flows for the idle gate
+	flows        *stackFlowsLx // lx: SPEC 020 — live TCP flows for the idle gate
 }
 
 func newStackDevice(options DeviceOptions) (*stackDevice, error) {
 	router := newPeerRouter(options)
+	flows := new(stackFlowsLx)                           // lx: SPEC 020 — live TCP flows for the idle gate
+	options.Handler = flows.wrapHandler(options.Handler) // lx: SPEC 020 — count flows a peer opens
 	stack, err := newStack(options, router.memoryTun)
 	if err != nil {
 		router.close()
@@ -45,6 +47,7 @@ func newStackDevice(options DeviceOptions) (*stackDevice, error) {
 		closed:       make(chan struct{}),
 		inet4Address: inet4Address,
 		inet6Address: inet6Address,
+		flows:        flows, // lx: SPEC 020
 	}, nil
 }
 
