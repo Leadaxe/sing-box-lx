@@ -1,103 +1,105 @@
-# FEATURE 019 — SNIFF_GUARD — защита от подмены назначения по SNI
+# FEATURE 019 — SNIFF_GUARD — protection against destination substitution by SNI
 
-| Поле | Значение |
+> 🌐 Русская версия: **[FEATURE.ru.md](FEATURE.ru.md)**.
+
+| Field | Value |
 |------|----------|
-| Тип | Продуктовая фича |
-| Build-tag | — (встроено в ядро) |
-| Состояние | C — реализовано в задаче [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md), принято 2026-11-14, выйдет в `v1.14.4-lx.34`: юнит-тесты и loopback-стенды против сниффера Xray пройдены, полевых прогонов нет. Два прежних механизма (разрез ClientHello под `detour` по умолчанию и ключ `lx.quic_sniff_decoy`) сняты, описаны в [HISTORY задачи 060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) |
+| Type | Product feature |
+| Build tag | — (built into the core) |
+| State | C — implemented in task [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md), accepted 2026-11-14, will ship in `v1.14.4-lx.34`: unit tests and loopback stands against the Xray sniffer pass, no field runs. The two earlier mechanisms (the ClientHello split under `detour` by default and the key `lx.quic_sniff_decoy`) are removed, described in the [HISTORY of task 060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) |
 
-## Назначение
+## Purpose
 
-Между клиентом и сервером может стоять чужой узел, который читает имя из первого пакета
-рукопожатия и **отправляет соединение по этому имени, а не туда, куда его отправили**. Так
-работает Xray-инбаунд с `sniffing.destOverride` без `routeOnly`: он берёт SNI из TLS ClientHello
-или из QUIC Initial, подставляет его вместо адреса назначения и резолвит заново. Стоять такой
-узел может на релее, через который идёт `detour`, и в самой локальной сети — на роутере с VPN
-или прозрачным прокси перед устройством.
+Between the client and the server there can be a foreign node that reads the name from the first packet
+of the handshake and **sends the connection by that name, not where it was sent**. This is how
+an Xray inbound with `sniffing.destOverride` without `routeOnly` works: it takes the SNI from the TLS ClientHello
+or from the QUIC Initial, puts it in place of the destination address and resolves again. Such a
+node can stand on a relay through which `detour` goes, and in the local network itself — on a router with a VPN
+or a transparent proxy in front of the device.
 
-Подмена безвредна, пока SNI — собственное имя сервера: она приводит туда же. Она ломает
-соединение, когда SNI — маскировка: REALITY с чужим сайтом, WARP с подставным именем, hysteria2
-или tuic с фейковым SNI, QUIC-маскировка AmneziaWG. Соединение уходит на чужой хост: чужой
-ключ, чужой сертификат, сброс или тишина до таймаута. Снаружи это выглядит как мёртвый узел.
+The substitution is harmless while the SNI is the server's own name: it leads to the same place. It breaks
+the connection when the SNI is a disguise: REALITY with a foreign site, WARP with a fake name, hysteria2
+or tuic with a fake SNI, the QUIC masquerade of AmneziaWG. The connection goes to a foreign host: a foreign
+key, a foreign certificate, a reset or silence until timeout. From outside this looks like a dead node.
 
-Клиент не видит, есть ли на пути сниффер, и не может его перенастроить. Фича делает первый
-пакет рукопожатия **нечитаемым для сниффера, не меняя того, что получает сервер**, и учится,
-на каких путях это нужно, по исходу подключений.
+The client does not see whether there is a sniffer on the path and cannot reconfigure it. The feature makes the first
+packet of the handshake **unreadable to the sniffer without changing what the server receives**, and learns
+on which paths this is needed from the outcomes of connections.
 
-## Обещания
+## Promises
 
-- **P1. Без включения — поведение апстрима.** Пока у секции не задан метод, ядро само не меняет
-  ни одного байта рукопожатия: приманок нет, ClientHello режется только там, где это задано
-  узловыми ключами апстрима (`fragment`, `record_fragment`). Свидетель: конфиг без блока и без
-  узловых ключей — ClientHello на проводе совпадает с апстримным, через `detour` тоже. Мутация:
-  любая защита, включённая без явного метода.
-- **P2. Защита не меняет смысла рукопожатия для сервера.** Сервер получает корректный TLS
-  ClientHello (одной или несколькими записями, одним или двумя сегментами) или корректный QUIC
-  Initial, перед которым стоит датаграмма, которую любой QUIC-сервер отбрасывает. Свидетель:
-  подключение с каждым методом напрямую к серверу без сниффера проходит. Мутация: метод, после
-  которого сервер отвечает ошибкой без сниффера на пути. Обещание относится к серверу, а не к
-  носителю: промежуточный узел может сломаться о саму защиту (байт-приманка через `socks` с
-  UDP-over-TCP, DPI на разрез записей — см. «Границы»); такой путь закрывается значением
-  `never` в карте или уходит в `clean` по паре.
-- **P3. Защищаются те, кому подмена вредит.** По умолчанию — узлы с маскировочным SNI (SNI не
-  совпадает с `server`), которые умеют защиту: узел с собственным именем проходит сниффящий
-  релей и без неё. `nodes.sni_mismatch: false` распространяет защиту на все узлы, которые её
-  умеют. Узел, который защиту не умеет, пропускается молча и работает как без блока.
-  Свидетель: узел с SNI, равным `server`, по умолчанию идёт без защиты; naive-узел под
-  включённым блоком загружается. Мутация: ошибка загрузки из-за узла без поддержки.
-- **P4. Метка пути двигается только доказательством на одном узле.** Путь получает защиту, когда
-  узел без неё упал, а с ней прошёл; теряет — когда узел с ней упал, а без неё прошёл. Мёртвый
-  узел, который падает в обоих случаях, метку не двигает. Доказательством служат только:
-  - попытки, в которых рукопожатие состоялось и решение блока к нему применено — дайл, севший
-    на уже поднятую сессию (mux, пул, долгий QUIC), и узел с собственным явным выбором при
-    `override: false` в пару не идут;
-  - узлы, у которых SNI не совпадает с `server`: узел с собственным именем проходит сниффящий
-    релей и без защиты, его исходы о сниффере ничего не говорят. Это правило не зависит от
-    фильтра `nodes.sni_mismatch`.
+- **P1. Without turning it on — upstream behavior.** While a section has no method set, the core itself changes
+  not a single byte of the handshake: no decoys, the ClientHello is split only where that is set
+  by the upstream node keys (`fragment`, `record_fragment`). Witness: a config without the block and without
+  node keys — the ClientHello on the wire matches upstream's, through `detour` too. Mutation:
+  any protection turned on without an explicit method.
+- **P2. The protection does not change the meaning of the handshake for the server.** The server receives a correct TLS
+  ClientHello (in one or several records, in one or two segments) or a correct QUIC
+  Initial preceded by a datagram that any QUIC server discards. Witness:
+  a connection with each method directly to a server without a sniffer passes. Mutation: a method after
+  which the server answers with an error with no sniffer on the path. The promise concerns the server, not the
+  carrier: an intermediate node can break on the protection itself (a decoy byte through `socks` with
+  UDP-over-TCP, DPI on the record split — see "Limits"); such a path is closed with the value
+  `never` in the map or goes to `clean` by a pair.
+- **P3. Those get protected for whom the substitution is harmful.** By default — nodes with a disguising SNI (the SNI does not
+  match `server`) that support the protection: a node with its own name passes a sniffing
+  relay without it. `nodes.sni_mismatch: false` extends the protection to all nodes that
+  support it. A node that does not support the protection is skipped silently and works as without the block.
+  Witness: a node with SNI equal to `server` goes without protection by default; a naive node under
+  an enabled block loads. Mutation: a load error because of a node without support.
+- **P4. The path label moves only on evidence from one node.** A path gets the protection when
+  a node without it failed and with it passed; loses it when a node with it failed and without it passed. A dead
+  node that fails in both cases does not move the label. Evidence is only:
+  - attempts in which the handshake took place and the block's decision was applied to it — a dial that
+    landed on an already established session (mux, pool, long QUIC), and a node with its own explicit choice with
+    `override: false` do not go into a pair;
+  - nodes whose SNI does not match `server`: a node with its own name passes a sniffing
+    relay without protection, its outcomes say nothing about the sniffer. This rule does not depend on the
+    `nodes.sni_mismatch` filter.
 
-  Узел с совпадающим SNI под защитой только при `nodes.sni_mismatch: false`. Такой узел,
-  которому защита на пути `suspect` сама мешает (упал с ней, прошёл без неё), запоминает
-  **личный отказ**: дальше на этом пути он идёт без защиты, метка пути
-  остаётся прежней и для остальных узлов ничего не меняется. Обратная пара (упал без защиты,
-  прошёл с ней) отказ снимает, и узел снова следует метке пути. Метка описывает релей, пара на
-  таком узле — только сам узел, поэтому это знание остаётся у узла.
+  A node with a matching SNI is under protection only with `nodes.sni_mismatch: false`. Such a node,
+  which the protection on a `suspect` path itself hinders (failed with it, passed without it), remembers a
+  **personal opt-out**: after that on this path it goes without protection, the path label
+  stays as it was and nothing changes for the other nodes. The reverse pair (failed without protection,
+  passed with it) lifts the opt-out, and the node follows the path label again. The label describes the relay, a pair on
+  such a node describes only the node itself, so this knowledge stays with the node.
 
-  Свидетели: массовая проверка десятков узлов, часть которых мертва, не снимает защиту со
-  сниффящего релея; узел с SNI, равным `server`, упавший с защитой и прошедший без неё, метку
-  не двигает и дальше идёт без защиты, а узел с маскировочным SNI на том же пути — по-прежнему
-  с ней; тот же узел, упавший без защиты и прошедший с ней, отказ теряет; быстрая ошибка цели на уже поднятой сессии метку не двигает. Мутация: счётчик
-  неудач, не привязанный к паре на одном узле; пара, собранная из попыток без рукопожатия.
-- **P5. Знание о релее общее и живучее, знание о локальной сети — нет.** Метка зашифрованного
-  релея общая для всех узлов, которые идут через него, и переживает смену сети. Без `persist`
-  она живёт, пока жив экземпляр ядра: перезапуск и применение нового конфига начинают со
-  стартовых состояний. С `persist` метка переживает и то и другое, пока под тем же тегом тот же
-  релей (тип, адрес, порт). Метка прямого пути и незашифрованных носителей (`socks`, `http` без
-  TLS) сбрасывается при смене сети и не сохраняется. Свидетель: после перехода между сетями
-  защита через VLESS-релей остаётся, прямой путь начинает заново; сохранённая метка не
-  поднимается, если под тегом оказался другой сервер. Мутация: сохранение прямого пути между
-  сетями; метка, поднятая из кеша для другого сервера.
-- **P6. Выбор узла сильнее блока, если блок не сказал обратного.** Явные `fragment` /
-  `record_fragment` узла действуют как в апстриме; блок их перекрывает только с `override`.
-  С `override: true` для узла, прошедшего `nodes`, форму рукопожатия целиком определяет метка
-  пути: на `suspect` — метод блока, на `clean` — без разреза, даже если узел просил разрез. На
-  пути `never` блок не действует, и узловые ключи работают как в апстриме.
-  Свидетель: узел с `"record_fragment": false` под включённым блоком идёт без разреза.
-- **P7. Каждый переход виден.** Смена метки пути пишет строку в лог: путь, протокол, старое и
-  новое состояние, узел, на котором сложилась пара, и исходы обеих попыток. Личный отказ узла
-  пишет такую же строку: узел, путь, протокол, исходы.
+  Witnesses: a mass check of dozens of nodes, some of which are dead, does not remove the protection from a
+  sniffing relay; a node with SNI equal to `server` that failed with protection and passed without it does not move the label
+  and goes without protection afterwards, while a node with a disguising SNI on the same path still goes
+  with it; the same node, having failed without protection and passed with it, loses the opt-out; a fast target error on an already established session does not move the label. Mutation: a failure
+  counter not tied to a pair on one node; a pair assembled from attempts without a handshake.
+- **P5. Knowledge about a relay is shared and long-lived, knowledge about the local network is not.** The label of an encrypted
+  relay is shared by all nodes that go through it and survives a network change. Without `persist`
+  it lives while the core instance lives: a restart and applying a new config start from
+  the initial states. With `persist` the label survives both, as long as the same relay (type, address, port) is under the same tag.
+  The label of the direct path and of unencrypted carriers (`socks`, `http` without
+  TLS) is reset on a network change and is not saved. Witness: after a move between networks
+  the protection through a VLESS relay stays, the direct path starts over; a saved label is not
+  raised if a different server turned out to be under the tag. Mutation: keeping the direct path across
+  networks; a label raised from the cache for a different server.
+- **P6. The node's choice is stronger than the block, unless the block says otherwise.** The node's explicit `fragment` /
+  `record_fragment` act as in upstream; the block overrides them only with `override`.
+  With `override: true`, for a node that passed `nodes`, the form of the handshake is fully determined by the path label:
+  on `suspect` — the block's method, on `clean` — no split, even if the node asked for a split. On
+  a `never` path the block does not act, and the node keys work as in upstream.
+  Witness: a node with `"record_fragment": false` under an enabled block goes without a split.
+- **P7. Every transition is visible.** A change of a path label writes a line to the log: the path, the protocol, the old and
+  new state, the node on which the pair formed, and the outcomes of both attempts. A node's personal opt-out
+  writes the same kind of line: the node, the path, the protocol, the outcomes.
 
-## Контролируемые параметры
+## Controlled parameters
 
-Один блок в корневом `lx`. Без блока, как и без метода в секции, защиты нет (P1).
+One block in the root `lx`. Without the block, as without a method in a section, there is no protection (P1).
 
 ```jsonc
 "lx": {
   "sniff_guard": {
     "nodes": {
-      "sni_mismatch": true,             // нет ключа = true; false — фильтра нет
-      "outbound_type": ["vless", "masque"]  // false | нет ключа — фильтра нет
+      "sni_mismatch": true,             // no key = true; false — no filter
+      "outbound_type": ["vless", "masque"]  // false | no key — no filter
     },
-    "detour_type": {                    // нет detour = "direct"
+    "detour_type": {                    // no detour = "direct"
       "direct": "clean",
       "ssh":    "clean",
       "socks":  "clean",
@@ -118,277 +120,277 @@
 }
 ```
 
-### Кого защищать — `nodes`
+### Whom to protect — `nodes`
 
-Два фильтра, узел защищается, если проходит оба.
+Two filters, a node is protected if it passes both.
 
-| Ключ | Значения | Нет ключа | Смысл |
+| Key | Values | No key | Meaning |
 |---|---|---|---|
-| `sni_mismatch` | `true`, `false` | `true` | `true` — только узлы, у которых SNI не совпадает с адресом `server`; `false` — фильтра нет |
-| `outbound_type` | список типов, `false` | фильтра нет | только узлы перечисленных типов; `true`, пустой список и неизвестный тип — ошибка загрузки; известный тип, который защиту не умеет, допустим и пропускается (P3) |
+| `sni_mismatch` | `true`, `false` | `true` | `true` — only nodes whose SNI does not match the `server` address; `false` — no filter |
+| `outbound_type` | a list of types, `false` | no filter | only nodes of the listed types; `true`, an empty list and an unknown type are a load error; a known type that does not support the protection is allowed and skipped (P3) |
 
-**Несовпадение SNI** проверяется при загрузке, без DNS, сравнением строк (без учёта регистра и
-завершающей точки; поддомен — другое имя). Сравнивается имя, которое реально уйдёт в
-ClientHello или Initial; при ECH — внешнее, публичное имя. Считается для каждого узла всегда:
-фильтр `sni_mismatch` решает, кого защищать, а двигать метку пути (P4) могут только узлы с
-несовпадением, включён фильтр или нет. Блок `nodes` с `sni_mismatch: true` без `outbound_type`
-равнозначен отсутствию `nodes`. Дефолт фильтра сам ничего не включает: без метода в секции
-защиты нет (P1).
+**SNI mismatch** is checked at load, without DNS, by comparing strings (case-insensitive and ignoring a
+trailing dot; a subdomain is a different name). The name compared is the one that will really go into the
+ClientHello or Initial; with ECH — the outer, public name. It is computed for every node always:
+the `sni_mismatch` filter decides whom to protect, while only nodes with a
+mismatch can move the path label (P4), whether the filter is on or not. A `nodes` block with `sni_mismatch: true` and no `outbound_type`
+is equivalent to no `nodes`. The filter's default turns nothing on by itself: without a method in a section
+there is no protection (P1).
 
-| `server` | SNI | Результат |
+| `server` | SNI | Result |
 |---|---|---|
-| домен | не задан или тот же домен | совпадает |
-| домен | другое имя | не совпадает |
-| IP | имя | не совпадает |
-| IP | не задан | совпадает — снифферу нечего читать |
-| любой | SNI не отправляется (`disable_sni`) | совпадает — снифферу нечего читать |
-| hysteria2 с обфускацией Salamander | любое | совпадает — Initial снифферу не прочитать |
-| REALITY, masque (WARP), QUIC-маскировка AWG | любое | не совпадает всегда |
+| a domain | not set or the same domain | matches |
+| a domain | a different name | does not match |
+| an IP | a name | does not match |
+| an IP | not set | matches — nothing for the sniffer to read |
+| any | SNI is not sent (`disable_sni`) | matches — nothing for the sniffer to read |
+| hysteria2 with Salamander obfuscation | any | matches — the sniffer cannot read the Initial |
+| REALITY, masque (WARP), AWG QUIC masquerade | any | always does not match |
 
-Известные неточности: узлы за CDN (`server` — IP CDN, SNI — свой домен) попадают под защиту
-зря, но безвредно (P2). Узел, у которого DNS релея отдаёт для того же имени другой адрес, по
-фильтру защиту не получит; для него — `outbound_type`.
+Known inaccuracies: nodes behind a CDN (`server` is a CDN IP, SNI is their own domain) fall under protection
+needlessly, but harmlessly (P2). A node for which the relay's DNS returns a different address for the same name will not get
+the protection from the filter; for it there is `outbound_type`.
 
-### Каким путям доверять на старте — `detour_type`
+### Which paths to trust at start — `detour_type`
 
-Карта «тип носителя → стартовое состояние». Носитель — ближайший не-групповой outbound, через
-который фактически идёт подключение (группа разворачивается в выбранного участника). Узел без
-`detour`, с `detour` в outbound типа `direct` или в группу, где сейчас выбран `direct`, — это
-тип `direct`. Если подключение идёт не по сокету ядра, а носитель определить не удалось, путь
-неизвестен: защиты нет и метка не ведётся, как при `never`.
+A map "carrier type → initial state". The carrier is the nearest non-group outbound through
+which the connection actually goes (a group expands into the selected member). A node without a
+`detour`, with a `detour` to an outbound of type `direct` or to a group where `direct` is currently selected, is of
+type `direct`. If a connection does not go over a core socket and the carrier could not be determined, the path
+is unknown: there is no protection and no label is kept, as with `never`.
 
-| Значение | Смысл |
+| Value | Meaning |
 |---|---|
-| `never` | на этом пути защиты нет никогда: метка не ведётся, повторов с противоположным решением нет, узловые ключи работают как в апстриме |
-| `clean` | старт без защиты |
-| `suspect` | старт с защитой |
+| `never` | on this path there is never protection: no label is kept, no retries with the opposite decision, node keys work as in upstream |
+| `clean` | start without protection |
+| `suspect` | start with protection |
 
-Ключ `"*"` — все типы, которых нет в карте. Группы (`selector`, `urltest`) ключами быть не могут.
-Секция `tls` или `quic` может перекрыть отдельные типы своей картой, остальные берутся из общей.
+The key `"*"` — all types that are not in the map. Groups (`selector`, `urltest`) cannot be keys.
+A `tls` or `quic` section can override individual types with its own map, the rest are taken from the shared one.
 
-Дефолт карты: `direct`, `ssh`, `socks` — `clean`; `"*"` — `suspect`.
+The map's default: `direct`, `ssh`, `socks` — `clean`; `"*"` — `suspect`.
 
-`"socks": "never"` в секции `quic` из примера стоит по опыту: через `socks` с UDP-over-TCP
-байт-приманка сама ломала туннель при отсутствии сниффера (полевой отчёт 2026-11-06, см.
-«Особенности сопровождения»). С дефолтным `clean` такой путь тоже работает, но пара может
-на время включить на нём защиту.
+`"socks": "never"` in the `quic` section of the example is there from experience: through `socks` with UDP-over-TCP
+the decoy byte itself broke the tunnel when there was no sniffer (field report 2026-11-06, see
+"Maintenance notes"). With the default `clean` such a path also works, but a pair can
+turn the protection on for it for a while.
 
-### Как защищать — секции `tls` и `quic`
+### How to protect — the `tls` and `quic` sections
 
-| Ключ | Значения | Нет ключа | Смысл |
+| Key | Values | No key | Meaning |
 |---|---|---|---|
-| `tls.method` | `record_fragment`, `fragment`, `delay`, `off` | `off` | см. «Входы / Выходы» |
-| `quic.method` | `decoy_first_byte`, `delay`, `off` | `off` | см. «Входы / Выходы» |
-| `delay` (в секции) | положительная длительность | `300ms` | пауза метода `delay` этой секции. Против Xray нужна больше 200 мс; меньшее значение допустимо (у другого сниффера бюджет может быть короче), ноль и отрицательное — ошибка загрузки |
-| `persist` (в секции) | `true`, `false` | `false` | сохранять метки зашифрованных релеев в `experimental.cache_file`; переживают перезапуск и применение нового конфига. `true` без включённого `cache_file` — ошибка загрузки |
-| `detour_type` (в секции) | карта, как выше | общая карта | перекрытие для протокола |
-| `override` (общий) | `true`, `false` | `false` | `true` — блок сильнее `fragment`/`record_fragment` узла (P6); у QUIC узловых ключей нет, там не действует |
+| `tls.method` | `record_fragment`, `fragment`, `delay`, `off` | `off` | see "Inputs / Outputs" |
+| `quic.method` | `decoy_first_byte`, `delay`, `off` | `off` | see "Inputs / Outputs" |
+| `delay` (in a section) | a positive duration | `300ms` | the pause of the `delay` method of this section. Against Xray it must be more than 200 ms; a smaller value is allowed (another sniffer's budget may be shorter), zero and negative are a load error |
+| `persist` (in a section) | `true`, `false` | `false` | save the labels of encrypted relays in `experimental.cache_file`; they survive a restart and applying a new config. `true` without an enabled `cache_file` is a load error |
+| `detour_type` (in a section) | a map, as above | the shared map | an override for the protocol |
+| `override` (shared) | `true`, `false` | `false` | `true` — the block is stronger than the node's `fragment`/`record_fragment` (P6); QUIC has no node keys, it does not act there |
 
-Узловые ключи апстрима `tls.fragment`, `tls.record_fragment` (явный `false` — отказ),
-`tls.fragment_fallback_delay` остаются и работают при любом состоянии блока.
+The upstream node keys `tls.fragment`, `tls.record_fragment` (an explicit `false` — a refusal),
+`tls.fragment_fallback_delay` stay and work in any state of the block.
 
-Какой метод к какому протоколу применим:
+Which method applies to which protocol:
 
-| Метод | Применим | Не применим |
+| Method | Applies to | Does not apply to |
 |---|---|---|
-| `tls.record_fragment`, `tls.fragment`, `tls.delay` | все узлы с TLS поверх TCP из списка «Кто умеет» | naive, системные TLS-движки |
-| `quic.decoy_first_byte` | все QUIC-узлы из списка, включая AmneziaWG | — |
-| `quic.delay` | QUIC-узлы, у которых ClientHello занимает два Initial-пакета | AmneziaWG (маскировочная пачка — не рукопожатие QUIC); узел, чей ClientHello уместился в один Initial, — метод на нём ничего не делает |
+| `tls.record_fragment`, `tls.fragment`, `tls.delay` | all nodes with TLS over TCP from the "Who supports it" list | naive, system TLS engines |
+| `quic.decoy_first_byte` | all QUIC nodes from the list, including AmneziaWG | — |
+| `quic.delay` | QUIC nodes whose ClientHello takes two Initial packets | AmneziaWG (the masquerade burst is not a QUIC handshake); a node whose ClientHello fit into one Initial — the method does nothing on it |
 
-Узел, к которому метод секции не применим, идёт как без блока и метку не двигает.
+A node to which the section's method does not apply goes as without the block and does not move the label.
 
-## Входы / Выходы
+## Inputs / Outputs
 
-На входе — дайл узла, прошедшего фильтры `nodes`, и метка его пути. На выходе — то же
-рукопожатие, отправленное в одной из форм:
+The input is the dial of a node that passed the `nodes` filters, and the label of its path. The output is the same
+handshake sent in one of these forms:
 
-| Метод | Что уходит в сеть | Против Xray-сниффера |
+| Method | What goes to the network | Against the Xray sniffer |
 |---|---|---|
-| `tls.record_fragment` | ClientHello разрезан на несколько TLS-записей, точки разреза внутри имени SNI; всё одной записью в сокет | сниффер разбирает только первую запись, она обрывается посреди расширений — «не ClientHello» с первой попытки |
-| `tls.fragment` | ClientHello целой записью, но кусками по TCP-сегментам с ожиданием ACK (на сокете ядра) или паузой (через релей) | проходит, пока пауза между кусками больше бюджета сниффера (200 мс). Через релей это `fragment_fallback_delay` (500 мс); на прямом пути, когда ACK пришёл быстрее 20 мс (признак прозрачного прокси рядом), апстрим сам выдерживает ту же паузу |
-| `tls.delay` | ClientHello целой записью, двумя кусками, разрез внутри SNI, между ними пауза `delay` | первый кусок неполон, сниффер ждёт продолжения 200 мс и сдаётся по таймауту |
-| `quic.decoy_first_byte` | датаграмма из одного байта `0x00` перед первым Initial | QUIC-сниффер решает по первой датаграмме: «не QUIC» — выбывает из потока |
-| `quic.delay` | второй Initial задерживается на `delay` | сниффер собирает ClientHello из Initial-пакетов в пределах бюджета и не успевает |
+| `tls.record_fragment` | the ClientHello is cut into several TLS records, the cut points inside the SNI name; all in one write to the socket | the sniffer parses only the first record, it breaks off in the middle of the extensions — "not a ClientHello" on the first attempt |
+| `tls.fragment` | the ClientHello as a whole record, but in pieces over TCP segments, waiting for the ACK (on a core socket) or a pause (through a relay) | passes while the pause between the pieces is longer than the sniffer's budget (200 ms). Through a relay this is `fragment_fallback_delay` (500 ms); on a direct path, when the ACK came faster than 20 ms (a sign of a transparent proxy nearby), upstream itself keeps the same pause |
+| `tls.delay` | the ClientHello as a whole record, in two pieces, the cut inside the SNI, a `delay` pause between them | the first piece is incomplete, the sniffer waits for the continuation for 200 ms and gives up on timeout |
+| `quic.decoy_first_byte` | a one-byte datagram `0x00` before the first Initial | the QUIC sniffer decides by the first datagram: "not QUIC" — it drops out of the flow |
+| `quic.delay` | the second Initial is delayed by `delay` | the sniffer assembles the ClientHello from Initial packets within the budget and does not make it |
 
-Цена защиты: `record_fragment` и `decoy_first_byte` — ноль по времени; `delay` — пауза на
-каждом защищённом рукопожатии; `fragment` — пауза `fragment_fallback_delay` через релей и на
-прямом пути за прозрачным прокси. После
-рукопожатия трафик не трогается ни одним методом.
+The cost of protection: `record_fragment` and `decoy_first_byte` — zero in time; `delay` — a pause on
+every protected handshake; `fragment` — the `fragment_fallback_delay` pause through a relay and on
+a direct path behind a transparent proxy. After
+the handshake the traffic is not touched by any method.
 
-Цена обучения:
+The cost of learning:
 
-- **Первая неудача на пути `clean`.** Сниффер, уводящий на резолвящееся имя, где никто не
-  отвечает, даёт не ошибку, а таймаут: первый дайл узла висит до дедлайна, первый URL-тест
-  узла падает, защита приходит со второго дайла.
-- **Удвоенный дайл.** Быстрая ошибка узла, который может двигать метку, повторяется в том же
-  дайле с противоположным решением — мёртвый узел с быстрым отказом стоит двух рукопожатий
-  вместо одного. Узел с совпадающим SNI повторяет только на пути `suspect` и не чаще раза в
-  10 минут.
-- **Проба на спуск.** На пути `suspect` неудача узла ведёт к попытке без защиты; через
-  сниффящий релей она заведомо упадёт, иногда по таймауту. Такая проба разрешена на пути не
-  чаще раза в 10 минут; в остальное время неудача на `suspect` ничего за собой не тянет.
-- **Залипший `suspect`.** Случайный сбой на чистом пути (неудача без защиты, следом успех с
-  ней) ставит `suspect`, и снять его может только обратная пара. Для `record_fragment` и
-  `decoy_first_byte` это бесплатно; для `delay` и `fragment` — пауза на каждом рукопожатии, с
-  `persist` и после перезапуска.
+- **The first failure on a `clean` path.** A sniffer that redirects to a resolvable name where nobody
+  answers gives not an error but a timeout: the node's first dial hangs until the deadline, the node's first URL test
+  fails, the protection arrives from the second dial.
+- **A doubled dial.** A fast error of a node that can move the label is repeated in the same
+  dial with the opposite decision — a dead node with a fast refusal costs two handshakes
+  instead of one. A node with a matching SNI repeats only on a `suspect` path and no more often than once per
+  10 minutes.
+- **The downgrade probe.** On a `suspect` path a node's failure leads to an attempt without protection; through a
+  sniffing relay it will certainly fail, sometimes by timeout. Such a probe is allowed on a path no
+  more often than once per 10 minutes; the rest of the time a failure on `suspect` entails nothing.
+- **A stuck `suspect`.** A random failure on a clean path (a failure without protection, followed by a success with
+  it) sets `suspect`, and only the reverse pair can remove it. For `record_fragment` and
+  `decoy_first_byte` this is free; for `delay` and `fragment` — a pause on every handshake, with
+  `persist` after a restart too.
 
-Кто умеет: TLS поверх TCP — vless, trojan, vmess, anytls, shadowtls, http с TLS, masque `h2`,
-trusttunnel `h2`, XHTTP на `h2`; QUIC — masque `h3`, hysteria2, tuic, trusttunnel с QUIC, XHTTP
-на `h3`, wireguard с QUIC-образной маскировкой AmneziaWG. Не умеют и пропускаются: naive,
-системные TLS-движки (`engine: apple`, `windows`).
+Who supports it: TLS over TCP — vless, trojan, vmess, anytls, shadowtls, http with TLS, masque `h2`,
+trusttunnel `h2`, XHTTP on `h2`; QUIC — masque `h3`, hysteria2, tuic, trusttunnel with QUIC, XHTTP
+on `h3`, wireguard with the QUIC-shaped masquerade of AmneziaWG. Not supported and skipped: naive,
+system TLS engines (`engine: apple`, `windows`).
 
 ## Data flow
 
-1. **Загрузка.** Для каждого узла вычисляется, проходит ли он `nodes` (если нет — блок для него
-   не существует) и совпадает ли его SNI с `server` (право двигать метку, P4). Метки
-   зашифрованных релеев поднимаются из кеша (если `persist`) — только те, у которых отпечаток
-   релея (тип, адрес, порт) совпал с записанным.
-2. **Дайл.** Ядро определяет путь подключения: `direct` или тег ближайшего релея, и протокол
-   (`tls` / `quic`). Ключ метки — путь + протокол. Нет метки — она создаётся в стартовом
-   состоянии из `detour_type`. Путь `never` и неизвестный путь дальше не участвуют.
-3. **Решение.** `clean` — без защиты, `suspect` — с защитой. Исключение — второй шаг пары
-   (п. 5): узел, у которого прошлая попытка на этом пути упала, идёт с противоположным
-   решением.
-4. **Рукопожатие** уходит в форме метода (или как в апстриме). Слой, который его делает,
-   отмечает, что рукопожатие состоялось и какое решение к нему применено. Дайл, севший на уже
-   поднятую сессию, такой отметки не оставляет: его исход в пару не идёт и повтора не вызывает.
-5. **Исход** попытки с рукопожатием на узле, который может двигать метку. Если она упала:
-   - быстрой ошибкой — сразу, в том же дайле, повтор с противоположным решением;
-   - по таймауту — дайл отдаёт ошибку, а узел запоминает ожидающую пару: противоположное
-     решение достанется его следующему дайлу с рукопожатием на этом пути.
+1. **Load.** For each node it is computed whether it passes `nodes` (if not — the block does not exist for it) and
+   whether its SNI matches `server` (the right to move the label, P4). The labels of
+   encrypted relays are raised from the cache (if `persist`) — only those whose relay fingerprint
+   (type, address, port) matches the recorded one.
+2. **Dial.** The core determines the connection path: `direct` or the tag of the nearest relay, and the protocol
+   (`tls` / `quic`). The label key is path + protocol. No label — it is created in the initial
+   state from `detour_type`. A `never` path and an unknown path do not take part further.
+3. **Decision.** `clean` — without protection, `suspect` — with protection. The exception is the second step of a pair
+   (item 5): a node whose previous attempt on this path failed goes with the opposite
+   decision.
+4. **The handshake** goes out in the form of the method (or as in upstream). The layer that makes it
+   marks that the handshake took place and which decision was applied to it. A dial that landed on an already
+   established session leaves no such mark: its outcome does not go into a pair and does not cause a retry.
+5. **The outcome** of an attempt with a handshake on a node that can move the label. If it failed:
+   - with a fast error — immediately, in the same dial, a retry with the opposite decision;
+   - by timeout — the dial returns the error, and the node remembers a pending pair: the opposite
+     decision goes to its next dial with a handshake on this path.
 
-   На пути `suspect` противоположная попытка (проба на спуск) допускается не чаще раза в
-   10 минут на путь; вне этого окна неудача ни повтора, ни ожидающей пары не даёт.
+   On a `suspect` path the opposite attempt (the downgrade probe) is allowed no more often than once per
+   10 minutes per path; outside this window a failure gives neither a retry nor a pending pair.
 
-   Ожидающая пара живёт 10 минут и достаётся одному дайлу: параллельные дайлы того же узла
-   идут по метке. Смена сети снимает ожидающие пары на путях, которые она сбрасывает.
+   A pending pair lives 10 minutes and goes to one dial: parallel dials of the same node
+   follow the label. A network change removes pending pairs on the paths it resets.
 
-   Пара «неудача + успех с противоположным решением» на одном узле переключает метку:
-   неудача без защиты + успех с защитой → `suspect`; неудача с защитой + успех без защиты →
-   `clean`. Любой другой исход метку не трогает.
+   A pair "failure + success with the opposite decision" on one node switches the label:
+   a failure without protection + a success with protection → `suspect`; a failure with protection + a success without protection →
+   `clean`. Any other outcome does not touch the label.
 
-   Узел с совпадающим SNI (под защитой он только при `nodes.sni_mismatch: false`) метку не
-   двигает и на пути `clean` повторов не делает. На пути
-   `suspect` его неудача с защитой даёт попытку без защиты по тем же правилам (быстрая ошибка —
-   в том же дайле, таймаут — ожидающая пара), не чаще раза в 10 минут на узел. Успех без
-   защиты ставит узлу личный отказ на этом пути и протоколе; неудача ничего не меняет. Узел с
-   отказом живёт зеркально: его неудача без защиты даёт попытку с защитой, с тем же окном, и
-   успех с ней отказ снимает.
-6. **Смена сети** сбрасывает метки `direct` и незашифрованных носителей в стартовое состояние
-   вместе с личными отказами на этих путях. Смена релея под тем же тегом (другой тип, адрес или
-   порт) сбрасывает его метки и отказы. Личный отказ живёт, пока жив экземпляр ядра, и в кеш не
-   пишется.
+   A node with a matching SNI (it is under protection only with `nodes.sni_mismatch: false`) does not move the label
+   and does not retry on a `clean` path. On a
+   `suspect` path its failure with protection gives an attempt without protection by the same rules (a fast error —
+   in the same dial, a timeout — a pending pair), no more often than once per 10 minutes per node. A success without
+   protection sets the node a personal opt-out on this path and protocol; a failure changes nothing. A node with
+   an opt-out lives in mirror image: its failure without protection gives an attempt with protection, with the same window, and
+   a success with it lifts the opt-out.
+6. **A network change** resets the labels of `direct` and of unencrypted carriers to the initial state
+   together with the personal opt-outs on these paths. A change of relay under the same tag (a different type, address or
+   port) resets its labels and opt-outs. A personal opt-out lives while the core instance lives, and is not
+   written to the cache.
 
-masque в режиме `auto` проходит это дважды, с разными протоколами: нога h3 живёт по метке
-`quic`, нога h2 — по метке `tls`, одна на другую не влияет. Быстро упавший h3 повторяется с
-противоположным решением до отката на h2; молчащий h3 откатывается на h2 как раньше, а его
-ожидающая пара достаётся следующей ноге h3.
+masque in `auto` mode goes through this twice, with different protocols: the h3 leg lives by the label
+`quic`, the h2 leg by the label `tls`, one does not affect the other. An h3 that failed fast is retried with the
+opposite decision before falling back to h2; a silent h3 falls back to h2 as before, and its
+pending pair goes to the next h3 leg.
 
-## Правила и гарантии
+## Rules and guarantees
 
-- TLS и QUIC независимы: метка одного протокола не влияет на другой.
-- Метка — общая для всех узлов через этот путь; пара — только на одном узле.
-- Личный отказ есть только у узла с совпадающим SNI, только при `nodes.sni_mismatch: false` и
-  только на пути `suspect`: он снимает защиту с одного узла. Ставится и снимается парой на этом узле по тем же правилам, что метка:
-  отметка рукопожатия обязательна, проба — не чаще раза в 10 минут, ожидающая пара живёт
-  10 минут, сброс — при смене сети на `direct` и незашифрованных путях и при смене отпечатка
-  релея. В кеш не пишется: набирается заново одной парой. Узел с маскировочным SNI личного
-  отказа не получает, его пара двигает метку пути.
-- Ключ — тег релея, а не его тип: два VLESS-релея с разной настройкой сниффинга различаются.
-- AmneziaWG: релей решает по первой датаграмме UDP-потока, а повтор рукопожатия идёт в тот же
-  поток, поэтому для wireguard решение берётся из метки на момент создания сокета, и исход
-  рукопожатия метку не двигает. Сам AmneziaWG пути не учит: если других QUIC-узлов на пути нет,
-  метка остаётся стартовой. Узлу AWG на пути со стартом `clean` (прямой, `socks`) защита
-  задаётся явно — `suspect` для этого типа в `quic.detour_type`.
-- hysteria2 и tuic делают рукопожатие внутри библиотеки QUIC; его исход ядро судит по сроку
-  жизни соединения: закрытое раньше 30 с после дозвона — неудача, прожившее дольше — успех.
-  Успех засчитывается, как только соединение прожило 30 с; неудача — когда узел открывает
-  следующее новое соединение. Повтора в том же дайле нет, пара складывается через следующий дайл. У hysteria2 с порт-хопом защищён первый сокет, который
-  несёт рукопожатие; сокеты следующих хопов рукопожатия не несут и не трогаются. Режим realm не
-  охраняется.
-- AmneziaWG попадает под блок при маскировке `ip: "quic"` или непустом `i1`; байт идёт только
-  перед QUIC-образной пачкой.
-- Ошибки загрузки, все с именем ключа: неизвестный метод; `outbound_type` — `true`, пустой
-  список или неизвестный тип; неизвестное значение в карте; группа или неизвестный тип ключом
-  карты; `delay` ноль или отрицательный; `persist: true` без `experimental.cache_file`;
-  неизвестный ключ в блоке; ключ `lx.quic_sniff_decoy` (удалён без обратной совместимости).
-- Строка лога на каждый переход метки, уровень info. Отдельного API нет.
+- TLS and QUIC are independent: the label of one protocol does not affect the other.
+- A label is shared by all nodes through this path; a pair — only on one node.
+- A personal opt-out exists only for a node with a matching SNI, only with `nodes.sni_mismatch: false` and
+  only on a `suspect` path: it removes the protection from one node. It is set and lifted by a pair on this node by the same rules as the label:
+  the handshake mark is required, a probe — no more often than once per 10 minutes, a pending pair lives
+  10 minutes, a reset — on a network change on `direct` and unencrypted paths and on a change of the relay
+  fingerprint. It is not written to the cache: it is gathered again by one pair. A node with a disguising SNI
+  gets no personal opt-out, its pair moves the path label.
+- The key is the relay's tag, not its type: two VLESS relays with different sniffing settings are told apart.
+- AmneziaWG: the relay decides by the first datagram of a UDP flow, and the handshake retry goes into the same
+  flow, so for wireguard the decision is taken from the label at the moment the socket is created, and the outcome
+  of the handshake does not move the label. AmneziaWG itself does not teach the path: if there are no other QUIC nodes on the path,
+  the label stays initial. For an AWG node on a path with a `clean` start (direct, `socks`) the protection
+  is set explicitly — `suspect` for this type in `quic.detour_type`.
+- hysteria2 and tuic do the handshake inside the QUIC library; the core judges its outcome by the connection's
+  lifetime: closed earlier than 30 s after the dial — a failure, lived longer — a success.
+  A success is counted as soon as the connection has lived 30 s; a failure — when the node opens
+  its next new connection. There is no retry in the same dial, a pair is formed through the next dial. For hysteria2 with port hopping the first socket is protected, which
+  carries the handshake; the sockets of the following hops carry no handshake and are not touched. The realm mode is not
+  guarded.
+- AmneziaWG falls under the block with the masquerade `ip: "quic"` or a non-empty `i1`; the byte goes only
+  before the QUIC-shaped burst.
+- Load errors, all naming the key: an unknown method; `outbound_type` — `true`, an empty
+  list or an unknown type; an unknown value in a map; a group or an unknown type as a map
+  key; `delay` zero or negative; `persist: true` without `experimental.cache_file`;
+  an unknown key in the block; the key `lx.quic_sniff_decoy` (removed without backward compatibility).
+- One log line per label transition, info level. There is no separate API.
 
-## Границы
+## Limits
 
-- Не обнаруживает сниффер напрямую и не отличает его от других причин отказа — только по паре
-  исходов на одном узле. Случайный сбой может сложиться в ложную пару (см. «Цена обучения»).
-- Не видит рукопожатие, которое без ошибки завершилось не там: `tuic` с `insecure` и SNI,
-  резолвящимся в живой QUIC-хост, поднимает соединение на чужом сервере, и пара считает это
-  успехом. masque защищён пином ключа, hysteria2 — аутентификацией, TLS-узлы — проверкой
-  сертификата (без `insecure`).
-- Не достаёт до рукопожатий, которые протокол делает вне дайла узла, со своим долгим
-  контекстом: полный gRPC-транспорт (`grpc` без lite). Такой узел идёт как без блока.
-- На прямом пути не защищает узлы, у которых сокет ядра скрыт обёрткой до рукопожатия:
-  shadowtls v2/v3 и любой узел с `tcp_fast_open`. Путь для них неизвестен; через `detour` они
-  защищаются как все.
-- shadowtls v3 без uTLS (std-движок) делает рукопожатие функцией библиотеки shadowtls мимо
-  общего TLS-слоя ядра: такой узел не защищается ни на каком пути и идёт как без блока. С uTLS
-  защищается как остальные.
-- При ECH внешнее имя для сравнения с `server` берётся только из конфига ECH, заданного в
-  самом узле; для `config_path` и ECH из DNS сравнивается обычный `server_name`.
-- Не лечит релей: штатное лечение на стороне релея — `"routeOnly": true` в `sniffing`.
-- Против снифферов, кроме Xray, не проверено. sing-box как релей назначение по сниффингу не
-  подменяет и защиты не требует. Бюджет 200 мс — константа Xray; у других снифферов может
-  быть другим, и `delay` под них подбирается ключом.
-- Не включается сама: дефолты защиты — забота приложения, которое пишет конфиг (LxBox).
-- Не меняет трафик после рукопожатия.
-- DPI, который дропает защищённое рукопожатие (разрез на записи как сигнатура), фича не
-  обходит, а обнаруживает: метка пути уходит в `clean` по паре.
+- It does not detect a sniffer directly and does not tell it from other causes of failure — only by a pair
+  of outcomes on one node. A random failure can form a false pair (see "The cost of learning").
+- It does not see a handshake that finished without an error in the wrong place: `tuic` with `insecure` and an SNI
+  resolving to a live QUIC host brings up a connection on a foreign server, and the pair counts this
+  as a success. masque is protected by a key pin, hysteria2 by authentication, TLS nodes by certificate
+  verification (without `insecure`).
+- It does not reach handshakes that the protocol makes outside the node's dial, with its own long
+  context: the full gRPC transport (`grpc` without lite). Such a node goes as without the block.
+- On the direct path it does not protect nodes whose core socket is hidden by a wrapper before the handshake:
+  shadowtls v2/v3 and any node with `tcp_fast_open`. The path is unknown for them; through `detour` they
+  are protected like all others.
+- shadowtls v3 without uTLS (the std engine) does the handshake by a function of the shadowtls library, bypassing the
+  core's shared TLS layer: such a node is not protected on any path and goes as without the block. With uTLS it is
+  protected like the rest.
+- With ECH the outer name for comparison with `server` is taken only from the ECH config set in the
+  node itself; for `config_path` and ECH from DNS the ordinary `server_name` is compared.
+- It does not cure the relay: the regular cure on the relay's side is `"routeOnly": true` in `sniffing`.
+- Not tested against sniffers other than Xray. sing-box as a relay does not substitute the destination by sniffing
+  and needs no protection. The 200 ms budget is an Xray constant; other sniffers may have
+  a different one, and `delay` is tuned for them with the key.
+- It does not turn itself on: the protection defaults are the concern of the app that writes the config (LxBox).
+- It does not change traffic after the handshake.
+- A DPI that drops a protected handshake (a record split as a signature) is not bypassed by the feature,
+  but detected: the path label goes to `clean` by a pair.
 
-## Задачи фичи
+## Feature tasks
 
-| Задача | Что | Статус |
+| Task | What | Status |
 |---|---|---|
-| [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) | Реализация `lx.sniff_guard`; в HISTORY — прежние механизмы: разрез ClientHello под `detour` по умолчанию (2026-08-12) и QUIC-приманка `lx.quic_sniff_decoy` (lx.30–lx.33) со стендами и полевыми прогонами | C |
-| [156](../../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md) | Узловой `record_fragment` различает «не задано» и явный `false` (опора P6) | I |
-| [150](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) | §3.1 — разбор сниффинга Xray на стенде владельца | C |
-| [088](../../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) | Разрез ClientHello доходит до REALITY | C |
-| [153](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | Случай AmneziaWG: QUIC-маскировка через сниффящий релей | C |
+| [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) | The implementation of `lx.sniff_guard`; in HISTORY — the earlier mechanisms: the ClientHello split under `detour` by default (2026-08-12) and the QUIC decoy `lx.quic_sniff_decoy` (lx.30–lx.33) with stands and field runs | C |
+| [156](../../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md) | The node's `record_fragment` tells "not set" from an explicit `false` (the basis of P6) | I |
+| [150](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) | §3.1 — analysis of Xray sniffing on the owner's stand | C |
+| [088](../../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) | The ClientHello split reaches REALITY | C |
+| [153](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | The AmneziaWG case: the QUIC masquerade through a sniffing relay | C |
 
-## Особенности сопровождения
+## Maintenance notes
 
-- **Поведение сниффера Xray** — основа всех методов, сверено с кодом Xray-core `c456141`
-  (2026-11-11): TLS-сниффер разбирает только первую TLS-запись; неполная запись — «нет ясности»,
-  ожидание в пределах 200 мс и двух таких ответов; QUIC-сниффер решает по первой датаграмме и
-  собирает ClientHello из Initial-пакетов в пределах тех же 200 мс. При бампе Xray-стенда — сверять
-  заново: смена бюджета ломает `delay` и `fragment`, разбор нескольких записей ломает
+- **The behavior of the Xray sniffer** is the basis of all methods, checked against the Xray-core code `c456141`
+  (2026-11-11): the TLS sniffer parses only the first TLS record; an incomplete record is "no clarity",
+  waiting within 200 ms and two such answers; the QUIC sniffer decides by the first datagram and
+  assembles the ClientHello from Initial packets within the same 200 ms. On a bump of the Xray stand, check
+  again: a change of the budget breaks `delay` and `fragment`, parsing of several records breaks
   `record_fragment`.
-- **Целый ClientHello сниффится при любом размере.** Порог по размеру из замеров 2026-08-12
-  (1488 B проходит, 1502 B нет) механизмом сниффинга не объяснён — открытый факт, см. HISTORY 060.
-- **Пара требует повторить тот же узел.** Повтор делается вокруг всего дайла узла, а не внутри
-  протокола; протоколы, которые откладывают рукопожатие до первой записи, повтор в том же дайле
-  не получают — только на следующем.
-- **Дайл — не рукопожатие.** У mux, пула anytls, XHTTP, masque, hysteria2, tuic и trusttunnel
-  дайл чаще садится на готовую сессию. Отметка «рукопожатие состоялось с решением X» ставится в
-  слое рукопожатия, и пара без неё не считается (P4); новый протокол с долгой сессией обязан
-  ставить её сам, иначе его исходы молча выпадут из обучения.
-- **Метка QUIC у hysteria2 и tuic учится медленнее.** Стенд 2026-11-13: после «упал без защиты
-  → следующее соединение с защитой прошло» метка оставалась `clean`, пока узел не открыл ещё одно
-  новое соединение, — успех считался только в этот момент. Исправлено там же: успех
-  засчитывается, когда соединение прожило 30 с.
-- **AmneziaWG догоняет метку с задержкой.** Решение берётся на поколение сокета, новое
-  поколение даёт самолечение WireGuard, а оно не срабатывает, пока к узлу идёт трафик. Узел, упавший
-  до того, как путь выучен, получает защиту после ~15 с без трафика к нему (стенд 2026-11-13).
-- **Байт-приманка и носитель.** Полевой отчёт 2026-11-06 (LxBox v2.25.20, ядро lx.32): masque h3
-  через `socks` с UDP-over-TCP по SSH-туннелю, сниффера на пути нет — туннель поднимался только
-  без байта. Отсюда `never` для `socks` в примере секции `quic` и оговорка в P2. Причина на
-  стороне носителя не разобрана.
-- **Прямой путь проверен на loopback, не на роутере.** Стенд `lx-test/sniffguard/` ставит
-  сниффер Xray перед клиентом через `dokodemo-door` (pf на стенде нет): без защиты узел уходит не
-  туда, `record_fragment`, `delay` и `fragment` защищают. `fragment` держится на апстримном
-  правиле `writeAndWaitAck`: ACK быстрее 20 мс — выдержать `fragment_fallback_delay`; если
-  апстрим это правило уберёт, `fragment` на прямом пути перестанет защищать. Настоящий роутер с
-  прозрачным прокси не проверялся.
-- **Явный `false` узла** держится на том, что узловой `record_fragment` — указатель в апстримной
-  структуре (156): при мерже апстрима, сменившего это поле, P6 ломается сборкой, а не молча.
-- **Переход с прежних механизмов — без совместимости, и в одну сторону он молчаливый.** Конфиг
-  с `lx.quic_sniff_decoy` не загружается, это видно сразу. Разрез ClientHello под `detour`
-  исчезает без ошибки: конфиг без блока загружается, а TLS-узлы через сниффящие релеи перестают
-  подниматься. Всякий, кто пишет конфиг (LxBox, singbox-launcher, ручные конфиги), должен
-  добавить блок вместе с бампом ядра; в заметках к релизу это первая строка.
+- **A whole ClientHello is sniffed at any size.** The size threshold from the measurements of 2026-08-12
+  (1488 B passes, 1502 B does not) is not explained by the sniffing mechanism — an open fact, see HISTORY 060.
+- **A pair requires repeating the same node.** The retry is made around the whole dial of the node, not inside the
+  protocol; protocols that postpone the handshake until the first write get no retry in the same dial —
+  only in the next one.
+- **A dial is not a handshake.** For mux, the anytls pool, XHTTP, masque, hysteria2, tuic and trusttunnel
+  a dial more often lands on a ready session. The mark "the handshake took place with decision X" is set in
+  the handshake layer, and a pair without it does not count (P4); a new protocol with a long session must
+  set it itself, otherwise its outcomes silently drop out of learning.
+- **The QUIC label for hysteria2 and tuic learns more slowly.** Stand 2026-11-13: after "failed without protection
+  → the next connection with protection passed" the label stayed `clean` until the node opened one more
+  new connection — the success was counted only at that moment. Fixed in the same place: the success
+  is counted when the connection has lived 30 s.
+- **AmneziaWG catches up with the label with a delay.** The decision is taken per socket generation, a new
+  generation comes from WireGuard's self-healing, and it does not trigger while traffic goes to the node. A node that failed
+  before the path was learned gets the protection after ~15 s without traffic to it (stand 2026-11-13).
+- **The decoy byte and the carrier.** Field report 2026-11-06 (LxBox v2.25.20, core lx.32): masque h3
+  through `socks` with UDP-over-TCP over an SSH tunnel, no sniffer on the path — the tunnel came up only
+  without the byte. Hence `never` for `socks` in the example `quic` section and the caveat in P2. The cause on
+  the carrier's side has not been analyzed.
+- **The direct path was tested on loopback, not on a router.** The stand `lx-test/sniffguard/` puts
+  the Xray sniffer in front of the client through `dokodemo-door` (there is no pf on the stand): without protection the node goes
+  to the wrong place, `record_fragment`, `delay` and `fragment` protect. `fragment` relies on the upstream
+  rule `writeAndWaitAck`: an ACK faster than 20 ms — keep `fragment_fallback_delay`; if
+  upstream removes this rule, `fragment` on the direct path stops protecting. A real router with a
+  transparent proxy was not tested.
+- **The node's explicit `false`** relies on the node's `record_fragment` being a pointer in the upstream
+  structure (156): on an upstream merge that changes this field, P6 breaks the build, not silently.
+- **The move from the earlier mechanisms is without compatibility, and in one direction it is silent.** A config
+  with `lx.quic_sniff_decoy` does not load, this is visible at once. The ClientHello split under `detour`
+  disappears without an error: a config without the block loads, and TLS nodes through sniffing relays stop
+  coming up. Everyone who writes a config (LxBox, singbox-launcher, hand-written configs) must
+  add the block together with the core bump; in the release notes this is the first line.

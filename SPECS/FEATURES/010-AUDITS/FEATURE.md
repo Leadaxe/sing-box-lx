@@ -1,72 +1,74 @@
-# FEATURE 010 — AUDITS — систематическая проверка своей дельты
+# FEATURE 010 — AUDITS — systematic review of our own delta
 
-| Поле | Значение |
-|------|----------|
-| Тип | Процессная фича (постоянная работа форка) |
-| Состояние | Первый цикл пройден и закрыт |
+> 🌐 Русская версия: **[FEATURE.ru.md](FEATURE.ru.md)**.
 
-Форк накапливает дельту поверх чужой базы, и у этой дельты нет внешнего
-ревьюера: апстрим её не смотрит, пользователи видят только симптомы.
-Аудит — способ найти в ней дефекты до того, как их найдёт устройство.
+| Field | Value |
+|-------|-------|
+| Type | Process feature (permanent work of the fork) |
+| State | First cycle completed and closed |
 
-Отличие от [RESEARCH](../011-RESEARCH/FEATURE.md): исследование отвечает
-на **вопрос** («можно ли сделать X»), аудит — сплошная проверка **уже
-написанного** по осям, с реестром находок и обязательной ремедиацией.
+The fork accumulates a delta on top of someone else's base, and this delta has no external
+reviewer: upstream does not look at it, and users see only the symptoms.
+An audit is a way to find defects in it before a device finds them.
 
-## Метод
+Difference from [RESEARCH](../011-RESEARCH/FEATURE.md): research answers
+a **question** ("can we do X"); an audit is a continuous review of **what is already
+written** along several axes, with a register of findings and mandatory remediation.
 
-Три обязательных элемента, без которых аудит вырождается в список подозрений:
+## Method
 
-1. **Многоосевой охват.** Дельта проходится по фиксированному набору осей
-   (корректность, конкурентность, ресурсы, безопасность, совместимость…),
-   а не «посмотрим, что найдётся».
-2. **Адверсариальная верификация каждой находки.** Находка не принимается
-   по факту заявления — её пытаются опровергнуть. В первом цикле это
-   отсеяло 5 из 32.
-3. **Ремедиация и явные пропуски.** Каждая подтверждённая находка либо
-   исправлена, либо помечена как осознанный компромисс с обоснованием.
+Three mandatory elements; without them an audit degrades into a list of suspicions:
 
-Ценность даёт именно второй пункт: без него реестр наполняется
-правдоподобными, но ложными находками, и доверие к нему пропадает.
+1. **Multi-axis coverage.** The delta is walked along a fixed set of axes
+   (correctness, concurrency, resources, security, compatibility…),
+   not "let's see what turns up".
+2. **Adversarial verification of every finding.** A finding is not accepted
+   on the strength of the claim alone — someone tries to refute it. In the first cycle this
+   filtered out 5 of 32.
+3. **Remediation and explicit skips.** Every confirmed finding is either
+   fixed or marked as a deliberate trade-off with a justification.
 
-## Результат первого цикла (022)
+The value comes precisely from the second point: without it the register fills up with
+plausible but false findings, and trust in it is lost.
 
-| Метрика | Значение |
-|---------|----------|
-| Осей | 10 |
-| Находок заявлено | 32 |
-| Подтверждено | **27** (0 critical, 1 high, 1 medium, 6 low, 19 nit) |
-| Опровергнуто | 5 |
-| Исправлено | **24 / 27** |
-| Пропущено осознанно | 3 (санкционированные компромиссы / цена ребейза) |
+## Result of the first cycle (022)
 
-Две самые дорогие находки:
+| Metric | Value |
+|--------|-------|
+| Axes | 10 |
+| Findings claimed | 32 |
+| Confirmed | **27** (0 critical, 1 high, 1 medium, 6 low, 19 nit) |
+| Refuted | 5 |
+| Fixed | **24 / 27** |
+| Skipped deliberately | 3 (sanctioned trade-offs / cost of a rebase) |
 
-- **P0** — в MASQUE h2-CONNECT игнорировался контекст, соединение висело
-  навечно (см. [MASQUE_WARP](../009-MASQUE_WARP/FEATURE.md)).
-- **P1** — idle-suspend воскрешал guard-suspended AWG, что вешало ядро
-  на Android (см. [ENERGY](../008-ENERGY/FEATURE.md)).
+The two most expensive findings:
 
-Обе — на стыке фич, то есть ровно там, где обычное ревью одной задачи
-их не видит. Это главный аргумент за сплошной аудит.
+- **P0** — in MASQUE h2-CONNECT the context was ignored, and the connection hung
+  forever (see [MASQUE_WARP](../009-MASQUE_WARP/FEATURE.md)).
+- **P1** — idle-suspend resurrected a guard-suspended AWG, which hung the core
+  on Android (see [ENERGY](../008-ENERGY/FEATURE.md)).
 
-Ремедиация шла отдельной веткой `lx-spec022-audit-fixes`.
+Both are at the junction of features, that is, exactly where an ordinary review of a single task
+does not see them. This is the main argument for a continuous audit.
 
-## Задачи фичи
+Remediation went in a separate branch `lx-spec022-audit-fixes`.
 
-| Задача | Роль | Статус |
-|--------|------|--------|
-| [022 — LX_DEEP_AUDIT](../../TASKS/022-LX_DEEP_AUDIT/SPEC.md) | Первый цикл: 10 осей, реестр 27 находок, ремедиация | C |
+## Tasks of the feature
 
-Реестр находок с разбором — в `SPEC.md` задачи.
+| Task | Role | Status |
+|------|------|--------|
+| [022 — LX_DEEP_AUDIT](../../TASKS/022-LX_DEEP_AUDIT/SPEC.md) | First cycle: 10 axes, register of 27 findings, remediation | C |
 
-## Особенности сопровождения
+The register of findings with analysis is in the task's `SPEC.md`.
 
-- **Аудит устаревает.** Реестр 022 описывает дельту на момент прохода;
-  фичи 028–032 в него не входили. Повторный цикл имеет смысл после
-  крупных добавлений или смены базы.
-- **Находки-nit тоже фиксируются.** 19 из 27 были мелочью, но именно
-  их дешевле чинить пачкой, чем поодиночке при следующем касании файла.
-- **Смежная активность — инвентаризация дельты** для
-  [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md): полный проход по 314 файлам
-  против `upstream/testing` не делался и по объёму сопоставим с аудитом.
+## Maintenance notes
+
+- **An audit goes stale.** The 022 register describes the delta at the time of the pass;
+  features 028–032 were not part of it. A repeat cycle makes sense after
+  large additions or a change of base.
+- **Nit findings are recorded too.** 19 of the 27 were minor, but it is
+  cheaper to fix them in a batch than one by one on the next touch of a file.
+- **A related activity is the delta inventory** for
+  [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md): a full pass over 314 files
+  against `upstream/testing` has not been done and is comparable in size to an audit.

@@ -1,274 +1,276 @@
 # FEATURE: 014 — LXD_DAEMON
 
-Headless-демон `lxd`: ядро живёт **внутри процесса демона**, а управляющий
-gRPC-канал принадлежит процессу — и потому переживает любую смену конфига и
-любой битый конфиг. Фундамент удалённого управления серверными (и в
-перспективе локальными) ядрами из лаунчера.
+> 🌐 Русская версия: **[FEATURE.ru.md](FEATURE.ru.md)**.
 
-📖 Практика установки и настройки — руководство оператора:
+The headless `lxd` daemon: the core lives **inside the daemon process**, and the control
+gRPC channel belongs to the process — so it survives any config change and
+any broken config. The foundation for remote control of server (and, in
+the future, local) cores from the launcher.
+
+📖 Installation and setup in practice — the operator's guide:
 [docs-lx/lxd-daemon.md](../../../docs-lx/lxd-daemon.md)
 ([RU](../../../docs-lx/lxd-daemon.ru.md)).
 
-## 1. Назначение
+## 1. Purpose
 
-`sing-box run` перезапускается по SIGHUP целиком: канал управления умирает
-вместе с инстансом, а фатально-битый конфиг оставляет хост без управления.
-`lxd` разрывает эту связку: долгоживущий процесс держит управляющий канал
-поднятым **всегда**, а смена конфига — это подмена ядра-объекта внутри
-процесса. Управление доступно ровно тогда, когда оно нужнее всего — когда
-data-plane лежит.
+`sing-box run` restarts as a whole on SIGHUP: the control channel dies
+with the instance, and a fatally broken config leaves the host without control.
+`lxd` breaks this coupling: a long-lived process keeps the control channel
+up **always**, and a config change is a swap of the core object inside the
+process. Control is available exactly when it is needed most — when the
+data plane is down.
 
-Потребители: лаунчер (удалённые серверы — фаза 1; локальный режим — фаза 2),
-`grpcurl`/инструменты, дашборды. Протокол — тот же, что у Android-линии
-(CommandClient): всё, что дорабатывается для мобильной наблюдаемости,
-сервер получает автоматически, и наоборот.
+Consumers: the launcher (remote servers — phase 1; local mode — phase 2),
+`grpcurl`/tools, dashboards. The protocol is the same as on the Android line
+(CommandClient): everything that is improved for mobile observability
+the server gets automatically, and vice versa.
 
-## 2. Контролируемые параметры
+## 2. Controlled parameters
 
-| Ручка | Тип / дефолт | Значение |
+| Knob | Type / default | Meaning |
 |---|---|---|
-| `lxd` | сабкоманда (голая) | запуск демона |
-| `-c <файл>` | путь, **необязателен** | seed-конфиг: используется, только когда нет last-good; без него демон стартует пустым (IDLE); каталоги `-C` не поддерживаются |
-| `--config-force <файл>` | путь | **всегда** бутиться с этого файла, поверх last-good; после успешного старта он становится last-good |
-| `--run` | флаг | форсит подъём ядра независимо от памяти run-состояния; без него: записанная память (`was_running`) обязательна к исполнению, а **свежий state с конфигом = запуск** (явный `-c` на чистом хосте бутится сам; лежать остаётся только после явного `stop`) |
-| `<state-dir>/daemon.json` | файл `0600`, **не флаги** | единственный источник connection-настроек демона: `listen` (дефолт `127.0.0.1:9091`; строка `"host:port"` либо `{"address": [...], "port": N}` — несколько адресов, обе плоскости на каждом, бинд «всё или ничего», первый адрес рекламируемый; масок нет), `tls` (mTLS с регистрацией клиентов; без него h2c loopback-only), `secret` (Bearer операторских маршрутов и единственный гейт plain-h2c; пусто = выключен); connection-флагов у команды НЕТ по построению; файла нет = dev-дефолты, создаёт его только `--service=install` или редактор оператора |
-| `commands` | ключ daemon.json, `{имя: команда}`, нет по умолчанию | именованные root-команды для запуска клиентом по имени через `/admin/commands` (SPEC 128); имя `[a-z0-9][a-z0-9_-]{0,31}`; исход в `<каталог лога>/commands/`; окружение `LXD_*`; unix |
-| `hooks` | ключ daemon.json, `{enabled, timeout_seconds, unsafe_skip_owner_check}`, выключено по умолчанию | скрипты админа `<state_dir>/hooks/{pre_start,post_start,post_reload,post_stop}` на границах жизни ядра (SPEC 135): факты о ядре в `LXD_*` (`LXD_EVENT`, `LXD_REASON`, `LXD_TUN_ADDRESS`/`LXD_TUN_INTERFACE`/`…_PREV`), `pre_start` fail-closed, `post_*` восстановительные и идемпотентные; `hooks/core_snapshot.json` пишет демон — `post_stop(recover)` после аварийного выхода; синхронно, таймаут 15 с, root-owned гейт перед каждым запуском, `flock`; unix |
-| `log_max_size_mb` / `log_max_backups` / `log_max_age_hours` | ключи daemon.json, дефолт `1` / `1` / `24` | лимиты ротации лога демона («≈сутки истории»: ротация по возрасту раз в 24 ч, текущий + 1 бэкап; размер — страховка); 0/отсутствие = дефолт, «безлимита» нет |
-| `--state-dir` | путь, дефолт `lxd-state` (сервис — абсолютный `<support>/state`; Windows — `<ProgramData>\sing-box-lxd\state`) | каталог состояния: daemon.json, last-good, кандидат, pending, was_running, серверная пара, доверенные клиенты |
-| `--service` | `install` \| `install-user` \| `copy` \| `uninstall` \| `status` | установка службой, защищённая копия без службы, снятие, отчёт (см. ниже); на Windows `install`/`copy`/`uninstall` — повышенный токен (elevated), `status` — без прав, `install-user` — отказ |
-| `--exec-dir <dir>` | путь; macOS — дефолт `/Library/PrivilegedHelperTools` (при отсутствии создаётся `root:wheel 0755`, SPEC 124; заданный — создаётся с родителями); Windows — дефолт `<ProgramFiles>\sing-box-lxd` (создаётся) | с `--service=install\|copy\|uninstall\|status` — каталог защищённой копии и её сайдкара; macOS: каждый компонент от `/` принадлежит root без записи для group/other; Windows: копия `sing-box-lxd.exe` (+ `libcronet.dll`, если лежит рядом с источником), владелец и DACL каждого звена от корня тома — инвариант SPEC 103 §2.2 |
-| `--allow-unsafe-exec` | флаг, отладка | служба (root-job launchd, служба SCM) стартует и с бинаря, который не защищённая копия, — с `WARN` вместо отказа |
-| `--purge` | флаг | с `--service=uninstall` — снести и state-каталог (Windows: весь `<ProgramData>\sing-box-lxd`, state и `logs\`, включая `classic.log` лаунчера) |
-| `--keep-copy` | флаг | с `--service=uninstall` — снять службу, защищённую копию и сайдкар оставить для запуска без службы (состояние «только копия»; на Windows сайдкар получает `service: ""`) |
-| `--dry-run` | флаг | с `--service` (кроме `status`) — показать, что было бы сделано, не меняя ничего (на linux любое действие и так печать) |
-| `--invite-out <файл>` | путь, с `--service=install` (macOS, Windows; на Linux — отказ) | инвайт сопряжения в новый файл вместо stdout (`адрес#отпечаток#код` и перевод строки; Unix — `O_CREAT\|O_EXCL\|O_NOFOLLOW` `0600`, Windows — `CREATE_NEW` со сверкой итогового пути); существующий файл — отказ до любых изменений; провал минта (ожидание до 15 с) — выход 1, служба остаётся, файл удаляется |
-| `--invite-name <имя>` | строка, с `--service=install`; дефолт `singbox-launcher` при `--invite-out`, иначе пусто | имя клиента, которого сопрягает инвайт install; норма имени — как у `--name` |
-| `client add [--name] / list / remove <тег>` | подкоманды | регистрация/просмотр/отзыв доверенных клиентов у живого демона; операторские маршруты **loopback-only** (минт кода = выдача доверия, из сети недоступен); имя (`--name`, `--invite-name`, поле `name` в `/admin/client-code`) — пусто или 1–64 печатных символа после обрезки пробелов, иначе отказ / `400 client name: …`; именной инвайт при enroll заменяет клиента с тем же именем (старый сертификат отозван), безымянный добавляет |
-| `client add --invite-out <файл>` | путь | инвайт `client add` в новый файл вместо stdout, те же правила создания файла; на всех платформах |
-| build-tag | `with_lxd` | без тега сабкоманды нет |
+| `lxd` | subcommand (bare) | start the daemon |
+| `-c <file>` | path, **optional** | seed config: used only when there is no last-good; without it the daemon starts empty (IDLE); `-C` directories are not supported |
+| `--config-force <file>` | path | **always** boot from this file, over last-good; after a successful start it becomes last-good |
+| `--run` | flag | forces the core up regardless of the run-state memory; without it: the recorded memory (`was_running`) must be honored, and **a fresh state with a config = run** (an explicit `-c` on a clean host boots by itself; it stays down only after an explicit `stop`) |
+| `<state-dir>/daemon.json` | file `0600`, **not flags** | the only source of the daemon's connection settings: `listen` (default `127.0.0.1:9091`; a `"host:port"` string or `{"address": [...], "port": N}` — several addresses, both planes on each, bind is all-or-nothing, the first address is the advertised one; no masks), `tls` (mTLS with client enrollment; without it h2c loopback-only), `secret` (Bearer for the operator routes and the only gate of plain h2c; empty = off); the command has NO connection flags by construction; no file = dev defaults, only `--service=install` or the operator's editor creates it |
+| `commands` | daemon.json key, `{name: command}`, none by default | named root commands for the client to run by name through `/admin/commands` (SPEC 128); name `[a-z0-9][a-z0-9_-]{0,31}`; the outcome in `<log dir>/commands/`; environment `LXD_*`; unix |
+| `hooks` | daemon.json key, `{enabled, timeout_seconds, unsafe_skip_owner_check}`, off by default | admin scripts `<state_dir>/hooks/{pre_start,post_start,post_reload,post_stop}` on the boundaries of the core's life (SPEC 135): facts about the core in `LXD_*` (`LXD_EVENT`, `LXD_REASON`, `LXD_TUN_ADDRESS`/`LXD_TUN_INTERFACE`/`…_PREV`), `pre_start` fail-closed, `post_*` recovering and idempotent; `hooks/core_snapshot.json` is written by the daemon — `post_stop(recover)` after an emergency exit; synchronous, timeout 15 s, a root-owned gate before every run, `flock`; unix |
+| `log_max_size_mb` / `log_max_backups` / `log_max_age_hours` | daemon.json keys, default `1` / `1` / `24` | rotation limits of the daemon log ("about a day of history": rotation by age once per 24 h, the current one + 1 backup; size is a safety net); 0/absent = default, there is no "unlimited" |
+| `--state-dir` | path, default `lxd-state` (service — absolute `<support>/state`; Windows — `<ProgramData>\sing-box-lxd\state`) | the state directory: daemon.json, last-good, candidate, pending, was_running, the server pair, trusted clients |
+| `--service` | `install` \| `install-user` \| `copy` \| `uninstall` \| `status` | install as a service, a protected copy without a service, removal, a report (see below); on Windows `install`/`copy`/`uninstall` need an elevated token, `status` needs no rights, `install-user` is refused |
+| `--exec-dir <dir>` | path; macOS — default `/Library/PrivilegedHelperTools` (created `root:wheel 0755` if absent, SPEC 124; a given one is created with its parents); Windows — default `<ProgramFiles>\sing-box-lxd` (created) | with `--service=install\|copy\|uninstall\|status` — the directory of the protected copy and its sidecar; macOS: every component from `/` is owned by root with no write for group/other; Windows: a copy of `sing-box-lxd.exe` (+ `libcronet.dll`, if it lies next to the source), the owner and DACL of every link from the volume root — the invariant of SPEC 103 §2.2 |
+| `--allow-unsafe-exec` | flag, debugging | the service (a launchd root job, an SCM service) starts even from a binary that is not the protected copy — with `WARN` instead of refusal |
+| `--purge` | flag | with `--service=uninstall` — remove the state directory too (Windows: the whole `<ProgramData>\sing-box-lxd`, state and `logs\`, including the launcher's `classic.log`) |
+| `--keep-copy` | flag | with `--service=uninstall` — remove the service, leave the protected copy and sidecar for running without a service (the "copy only" state; on Windows the sidecar gets `service: ""`) |
+| `--dry-run` | flag | with `--service` (except `status`) — show what would be done without changing anything (on linux any action is print-only anyway) |
+| `--invite-out <file>` | path, with `--service=install` (macOS, Windows; refused on Linux) | the pairing invite into a new file instead of stdout (`address#fingerprint#code` and a newline; Unix — `O_CREAT\|O_EXCL\|O_NOFOLLOW` `0600`, Windows — `CREATE_NEW` with a check of the final path); an existing file — refused before any changes; a failed mint (waiting up to 15 s) — exit 1, the service stays, the file is deleted |
+| `--invite-name <name>` | string, with `--service=install`; default `singbox-launcher` with `--invite-out`, otherwise empty | the name of the client the install invite pairs; the name norm is the same as for `--name` |
+| `client add [--name] / list / remove <tag>` | subcommands | register/list/revoke trusted clients on a live daemon; the operator routes are **loopback-only** (minting a code = granting trust, not reachable from the network); the name (`--name`, `--invite-name`, the `name` field in `/admin/client-code`) — empty or 1–64 printable characters after trimming spaces, otherwise refusal / `400 client name: …`; a named invite replaces the client with the same name on enroll (the old certificate is revoked), an unnamed one adds |
+| `client add --invite-out <file>` | path | the `client add` invite into a new file instead of stdout, the same file-creation rules; on all platforms |
+| build tag | `with_lxd` | without the tag the subcommand does not exist |
 
-**Admin-плоскость (REST, тот же порт, что gRPC):** `POST /admin/apply`
-(тело = конфиг, 200 / 422 невалидный / 500 сбой или провал старта +`rolled_back`),
-`POST /admin/rollback` (на last-good, 404 если нет), `POST /admin/start` и
-`POST /admin/stop` (жизнь ядра отдельно от конфига), `GET /admin/config`
-(активный конфиг), `GET /admin/status` (`status: idle|started|fatal`, sha
-активного и last-good, `last_error`, `interrupted_apply`), `POST /admin/enroll`
-(регистрация клиента по одноразовому коду — единственный маршрут до доверия).
+**Admin plane (REST, the same port as gRPC):** `POST /admin/apply`
+(body = config, 200 / 422 invalid / 500 failure or failed start +`rolled_back`),
+`POST /admin/rollback` (to last-good, 404 if none), `POST /admin/start` and
+`POST /admin/stop` (the core's life separately from the config), `GET /admin/config`
+(the active config), `GET /admin/status` (`status: idle|started|fatal`, sha
+of the active and last-good, `last_error`, `interrupted_apply`), `POST /admin/enroll`
+(client registration by a one-time code — the only route before trust).
 
-**Плоскость наблюдаемости (SPEC 065, тот же порт и тот же пин):** `GET
-/admin/memory` (heap/stack/sys/goroutines/GC + **два** RSS: `rss_current_bytes`
-и `rss_peak_bytes` — пик отдельно, потому что он не убывает и прячет утечку;
-числа сырые, в байтах, единица в имени поля; кеш 200 мс, `ReadMemStats` — это
-stop-the-world), `GET /admin/stats` (uptime **ядра**, `uplink_total`/
-`downlink_total`, активные соединения; **без ядра все поля `null` и статус
-200** — ручка описывает демон и обязана отвечать в `idle`/`fatal`), `GET
-/admin/logs?tail=N` (хвост `lxd.log` — единственный канал к логу **демона**:
-gRPC `SubscribeLog` несёт логи ядра, а строки `lxd:`, ошибки бутстрапа и паники
-идут в файл; дочитывает `lxd.log.1` после ротации), `GET /admin/pprof` (список
-со счётчиками; `block`/`mutex` показывают `enabled:false` и подсказку),
-`GET /admin/pprof/{name}` (whitelist из шести снимков — `heap`, `allocs`,
-`goroutine`, `threadcreate`, `block`, `mutex`; `debug=2` у `goroutine` = дамп
-стеков; неизвестное имя = 404 JSON, **не** индекс-страница pprof; `/symbol` и
-`/cmdline` не переносятся), `GET /admin/pprof/profile|trace?seconds=N`
-(запись за интервал: дефолт 30 с, потолок 120 — упирается в `IdleTimeout`
-сервера; параллельный запрос = 409), `POST /admin/pprof/block?rate=N` и
-`POST /admin/pprof/mutex?fraction=N` (включение/выключение; состояние живёт
-только в памяти процесса и не переживает рестарт). Отдельного debug-порта нет
-по построению: `experimental.debug.listen` ядра поднимает второй **никак не
-аутентифицированный** порт, а эти маршруты идут за клиентским сертификатом —
-тем же, что уже разрешает `apply`, то есть строго большую привилегию.
+**Observability plane (SPEC 065, the same port and the same pin):** `GET
+/admin/memory` (heap/stack/sys/goroutines/GC + **two** RSS values: `rss_current_bytes`
+and `rss_peak_bytes` — the peak separately, because it does not decrease and hides a leak;
+the numbers are raw, in bytes, the unit is in the field name; a 200 ms cache, `ReadMemStats` is
+stop-the-world), `GET /admin/stats` (**core** uptime, `uplink_total`/
+`downlink_total`, active connections; **without a core all fields are `null` and the status
+is 200** — the route describes the daemon and must answer in `idle`/`fatal`), `GET
+/admin/logs?tail=N` (the tail of `lxd.log` — the only channel to the **daemon's** log:
+gRPC `SubscribeLog` carries the core's logs, while `lxd:` lines, bootstrap errors and panics
+go to the file; it reads on into `lxd.log.1` after rotation), `GET /admin/pprof` (a list
+with counters; `block`/`mutex` show `enabled:false` and a hint),
+`GET /admin/pprof/{name}` (a whitelist of six snapshots — `heap`, `allocs`,
+`goroutine`, `threadcreate`, `block`, `mutex`; `debug=2` on `goroutine` = a stack
+dump; an unknown name = a 404 JSON, **not** the pprof index page; `/symbol` and
+`/cmdline` are not carried over), `GET /admin/pprof/profile|trace?seconds=N`
+(a recording over an interval: default 30 s, ceiling 120 — bounded by the server's `IdleTimeout`;
+a parallel request = 409), `POST /admin/pprof/block?rate=N` and
+`POST /admin/pprof/mutex?fraction=N` (turning on/off; the state lives
+only in process memory and does not survive a restart). There is no separate debug port
+by construction: the core's `experimental.debug.listen` brings up a second **entirely
+unauthenticated** port, while these routes sit behind a client certificate —
+the same one that already allows `apply`, that is, strictly the greater privilege.
 
-**mTLS (`--tls`):** демон сам себе CA — на первом старте самоподписывает
-серверную пару (стабильный отпечаток в state-dir; IO-ошибка чтения пары =
-отказ старта, а не тихая перегенерация отпечатка); при нуле клиентов печатает
-приглашение `адрес#отпечаток#код` — **только в интерактивный терминал**: под
-службой код в персистентный лог не пишется (лог переживёт код; вместо этого —
-подсказка про `client add`). Клиент пинит сервер по отпечатку, регистрируется
-одноразовым кодом (сгорает после одного клиента, без TTL — не подобрать);
-клиентский пин требуется на **обеих** плоскостях (TLS-конфиг анонсирует ALPN
-`h2` — gRPC без него мёртв); единственные исключения из пина — `/admin/enroll`
-(за кодом) и операторские маршруты (loopback-only + Bearer).
+**mTLS (`--tls`):** the daemon is its own CA — on the first start it self-signs
+the server pair (a stable fingerprint in the state-dir; an IO error reading the pair =
+a refusal to start, not a silent regeneration of the fingerprint); with zero clients it prints
+the invitation `address#fingerprint#code` — **only to an interactive terminal**: under
+a service the code is not written to the persistent log (the log outlives the code; instead there is
+a hint about `client add`). The client pins the server by fingerprint and registers with
+a one-time code (it burns after one client, no TTL — cannot be guessed);
+the client pin is required on **both** planes (the TLS config announces ALPN
+`h2` — gRPC is dead without it); the only exceptions to the pin are `/admin/enroll`
+(behind the code) and the operator routes (loopback-only + Bearer).
 
-**Служба (`--service`):** `install` — системный LaunchDaemon (root, для сервера,
-TUN, до логина); `install-user` — пользовательский LaunchAgent (без sudo,
-десктоп-UX); оба переносят текущую командную строку (минус `--service`) в plist,
-абсолютизируя пути, и сами создают каталоги; `--dry-run` — сухой прогон
-(печатает план и plist, ничего не трогая);
-`uninstall` (+`--purge`) — снять службу (и опц. state). **macOS** — установка
-по-настоящему.
+**Service (`--service`):** `install` — a system LaunchDaemon (root, for a server,
+TUN, before login); `install-user` — a user LaunchAgent (no sudo,
+desktop UX); both carry the current command line (minus `--service`) into the plist,
+making paths absolute, and create the directories themselves; `--dry-run` — a dry run
+(prints the plan and the plist, touching nothing);
+`uninstall` (+`--purge`) — remove the service (and optionally the state). **macOS** — a
+real install.
 
-**Root исполняет только root-owned копию (macOS).** LaunchDaemon запускает не тот
-файл, из которого его поставили, а копию
-`/Library/PrivilegedHelperTools/sing-box-lxd` (`root:wheel 0755`, плоский файл по
-соглашению Apple; имя влезает в 16 символов `comm` и содержит `sing-box` — `pgrep`/`ps -c`
-находят демон без `-f`; ярлык службы остаётся `com.leadaxe.sing-box-lxd`; путь проверяется от `/`, копия встаёт атомарной
-подменой после сверки sha256) с сайдкаром `sing-box-lxd.install.json` рядом (`source`, `sha256`, `version`, `installed_at`,
-`plist_path`, `label`; читается без root). В plist меняется только первый элемент
-`ProgramArguments`. `copy` — та же копия без plist и launchd (для лаунчера, который сам
-запускает ядро от root); последующий `install` привязывает её без повторного
-копирования, повторный `copy` с тем же бинарём ничего не делает. `uninstall` удаляет
-копию только по совпадению sha с её сайдкаром. `status` (без root) печатает plist,
-программу, владельца и режим, хеши, сайдкар и состояние launchd и выходит с кодом
-0 `OK`, 2 `MISMATCH`/`UNSAFE` (нужна переустановка), 3 `NOT INSTALLED`, 4 `COPY ONLY`, 5 `NOT RUNNING` (на диске исправно, job не запущен).
-Ядро под root (`lxd` и `run`) на macOS при старте проверяет собственный бинарь: служба с лейблом
-launchd (`ppid 1` и `XPC_SERVICE_NAME` = ярлык) на не root-owned бинаре не стартует,
-любой другой запуск под root — `WARN`. Самопроверка есть только на macOS и Windows, где службу
-ставит само ядро; на Linux и прочих — ни отказа, ни `WARN` (SPEC 132). `GET /admin/info` отдаёт `executable` и
-`executable_sha256` — клиент сравнивает ядро по хешу, не по пути, — а также платформенную
-карточку `goos`, `goarch`, `platform`, `init_system`, `service` (SPEC 127): платформу, ассет
-для скачивания и init-систему хоста клиент узнаёт у демона.
+**Root runs only a root-owned copy (macOS).** The LaunchDaemon starts not the
+file it was installed from, but a copy
+`/Library/PrivilegedHelperTools/sing-box-lxd` (`root:wheel 0755`, a flat file by
+Apple's convention; the name fits into the 16-character `comm` and contains `sing-box` — `pgrep`/`ps -c`
+find the daemon without `-f`; the service label stays `com.leadaxe.sing-box-lxd`; the path is checked from `/`, the copy is placed by an atomic
+swap after the sha256 check) with a sidecar `sing-box-lxd.install.json` next to it (`source`, `sha256`, `version`, `installed_at`,
+`plist_path`, `label`; readable without root). Only the first element of `ProgramArguments`
+changes in the plist. `copy` — the same copy without a plist and without launchd (for the launcher, which
+itself runs the core as root); a later `install` binds it without copying again,
+a repeated `copy` with the same binary does nothing. `uninstall` removes the
+copy only if the sha matches its sidecar. `status` (without root) prints the plist,
+the program, the owner and mode, the hashes, the sidecar and the launchd state and exits with code
+0 `OK`, 2 `MISMATCH`/`UNSAFE` (a reinstall is needed), 3 `NOT INSTALLED`, 4 `COPY ONLY`, 5 `NOT RUNNING` (fine on disk, the job is not running).
+The core under root (`lxd` and `run`) on macOS checks its own binary at start: a service with a launchd
+label (`ppid 1` and `XPC_SERVICE_NAME` = the label) on a non-root-owned binary does not start,
+any other run under root gets a `WARN`. The self-check exists only on macOS and Windows, where the core
+itself installs the service; on Linux and the rest — neither refusal nor `WARN` (SPEC 132). `GET /admin/info` returns `executable` and
+`executable_sha256` — the client compares the core by hash, not by path — and also the platform
+card `goos`, `goarch`, `platform`, `init_system`, `service` (SPEC 127): the client learns the host's platform, the asset
+to download and the init system from the daemon.
 
-**Windows — служба SCM `sing-box-lxd` (SPEC 103).** `LocalSystem`, автозапуск, зависимость
-`Tcpip`, restart ×3 через 5 с (и при остановке с ненулевым кодом), DACL службы
-`D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x2008d;;;AU)`. Служба исполняет защищённую копию
-`<ProgramFiles>\sing-box-lxd\sing-box-lxd.exe` (+ `libcronet.dll`, если была рядом с
-источником) с сайдкаром `sing-box-lxd.install.json` (`source`, `version`, `installed_at`,
-`service`, `files[{name, sha256}]`, `warnings[{code, text}]`); инвариант — владелец и DACL
-каждого звена от корня тома (SYSTEM/Administrators/TrustedInstaller у предков, чужой записи
-нет), без reparse points, фиксированный NTFS. install и copy сначала забирают
-`<ProgramData>\sing-box-lxd` (`state\`, `logs\`) во владение Administrators с защищённым DACL,
-install останавливает службу до замены образа (замена — temp → sha → `rename` старого в
-`.old`), при провале поднимает службу на прежнем образе. `status` без прав, коды 0/2/3/4/5/1;
-argv[0] не каноническая копия — `UNSAFE`. Демон под SCM — `svc.Run`, рабочий каталог =
-state, лог `logs\lxd.log` с ротацией копированием, самопроверка (отказ старта только под
-SCM), `SetDefaultDllDirectories`, закрепление `libcronet.dll` за каталогом exe. Win7-386
-собирается без `with_lxd` — службы нет. **Linux — только печать рецепта** (принцип: всё, что меняет
-диск, делает оператор): детект init (`/proc/1/comm`, фолбэки
-`/etc/openwrt_release` и `/run/systemd/system`), печать ссылки на нужный
-раздел руководства, дома демона + `daemon.json` (секрет генерится подстановкой
-`$(head -c 32 /dev/urandom …)` — на экран не попадает), unit/init-скрипта,
-команд включения и шага сопряжения; `uninstall --purge` печатает `rm -rf`, а не
-выполняет.
+**Windows — the SCM service `sing-box-lxd` (SPEC 103).** `LocalSystem`, autostart, dependency
+`Tcpip`, restart ×3 after 5 s (and on a stop with a non-zero code), service DACL
+`D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x2008d;;;AU)`. The service runs the protected copy
+`<ProgramFiles>\sing-box-lxd\sing-box-lxd.exe` (+ `libcronet.dll`, if it was next to the
+source) with a sidecar `sing-box-lxd.install.json` (`source`, `version`, `installed_at`,
+`service`, `files[{name, sha256}]`, `warnings[{code, text}]`); the invariant — the owner and DACL of
+every link from the volume root (SYSTEM/Administrators/TrustedInstaller on ancestors, no foreign write),
+no reparse points, a fixed NTFS. install and copy first take
+`<ProgramData>\sing-box-lxd` (`state\`, `logs\`) into the ownership of Administrators with a protected DACL,
+install stops the service before replacing the image (replacement — temp → sha → `rename` of the old one to
+`.old`), and on failure brings the service back up on the previous image. `status` without rights, codes 0/2/3/4/5/1;
+an argv[0] that is not the canonical copy — `UNSAFE`. The daemon under SCM — `svc.Run`, working directory =
+state, log `logs\lxd.log` with rotation by copying, a self-check (refusal to start only under
+SCM), `SetDefaultDllDirectories`, pinning of `libcronet.dll` to the exe directory. Win7-386
+builds without `with_lxd` — there is no service. **Linux — print the recipe only** (the principle: everything that changes
+the disk is done by the operator): init detection (`/proc/1/comm`, fallbacks
+`/etc/openwrt_release` and `/run/systemd/system`), printing a link to the right
+section of the guide, the daemon's home + `daemon.json` (the secret is generated by substitution
+`$(head -c 32 /dev/urandom …)` — it does not reach the screen), the unit/init script,
+the enable commands and the pairing step; `uninstall --purge` prints `rm -rf` rather than
+running it.
 
-Дорожная карта ручек (не реализовано): confirm/dead-man, история версий
-(content-addressed), reverse-proxy внутреннего Clash API, Linux-служба
-(systemd `LoadCredential=`), scoped-токены. Слияние лога демона в gRPC-поток
-`SubscribeLog` (сейчас две ленты: ядро — по gRPC, демон — через
+Roadmap of knobs (not implemented): confirm/dead-man, version history
+(content-addressed), a reverse proxy of the internal Clash API, a Linux service
+(systemd `LoadCredential=`), scoped tokens. Merging the daemon log into the gRPC stream
+`SubscribeLog` (for now there are two feeds: the core over gRPC, the daemon through
 `GET /admin/logs`).
 
-## 3. Входы / Выходы
+## 3. Inputs / Outputs
 
-**Входы:** конфиг-файл на диске (читается на старте и по SIGHUP; JSONC
-допустим — ядро толерантно); SIGHUP = перечитать и применить; SIGINT/SIGTERM =
-корректное завершение; gRPC-вызовы `daemon.StartedService` (полный протокол,
-включая lx-RPC наблюдаемости: пул балансировщика, правила, DNS-поток и т.д.).
+**Inputs:** a config file on disk (read at start and on SIGHUP; JSONC
+is allowed — the core is tolerant); SIGHUP = re-read and apply; SIGINT/SIGTERM =
+graceful shutdown; gRPC calls of `daemon.StartedService` (the full protocol,
+including the lx observability RPCs: the balancer pool, rules, the DNS stream, etc.).
 
-**Выходы:** работающий data-plane согласно конфигу; поток статусов
-(STARTED/STOPPING/STARTING/FATAL с текстом ошибки) — один стрим видит все
-переходы без переподключения; логи ядра в кольцевом буфере канала и на stderr.
-Под службой (stdout — не терминал) демон сам владеет `<support>/lxd.log`:
-dup2 stdout/stderr на файл (туда попадает всё, включая паники) и ротация по
-возрасту/размеру с лимитами из daemon.json; в терминале лог остаётся на
-экране. darwin/linux — dup2 и `rename`; Windows — один дескриптор на всю жизнь процесса
-(`SetStdHandle`) и ротация копированием с усечением (SPEC 103 §2.12).
+**Outputs:** a working data plane according to the config; a status stream
+(STARTED/STOPPING/STARTING/FATAL with the error text) — one stream sees all
+transitions without reconnecting; core logs in the channel's ring buffer and on stderr.
+Under a service (stdout is not a terminal) the daemon itself owns `<support>/lxd.log`:
+dup2 of stdout/stderr onto the file (everything lands there, including panics) and rotation by
+age/size with the limits from daemon.json; in a terminal the log stays on
+the screen. darwin/linux — dup2 and `rename`; Windows — one handle for the whole life of the process
+(`SetStdHandle`) and rotation by copying with truncation (SPEC 103 §2.12).
 
 ## 4. Data flow
 
 ```
-конфиг-файл ──чтение──► демон ──строкой──► подмена box-инстанса in-process
+config file ──read──► daemon ──as a string──► in-process swap of the box instance
      ▲                    │                        │
-   SIGHUP                 │ канал (gRPC) ЖИВЁТ     ▼
-                          │ поверх подмен      data-plane
- клиент ◄── статусы/RPC ──┘
+   SIGHUP                 │ channel (gRPC) LIVES   ▼
+                          │ across swaps       data plane
+ client ◄── statuses/RPC ─┘
 ```
 
-Порядок старта жёсткий: **сначала** управляющий listener, **потом** ядро.
+The start order is strict: **first** the control listener, **then** the core.
 
-## 5. Правила и гарантии
+## 5. Rules and guarantees
 
-- Управляющий канал поднимается до первого запуска ядра и не закрывается
-  при смене/провале конфига; смена конфига не рвёт соединения и стримы.
-- **Пайплайн применения** (REST и SIGHUP — один вход, применения
-  сериализуются): кандидат стейджится на диск → валидация **сабпроцессом**
-  (`check` самим бинарём, таймаут; паника валидации не убивает демон;
-  отказ = 422, работающий инстанс не тронут) → подмена инстанса → last-good
-  переписывается **только после успешного старта**; провал старта (bind/tun —
-  то, что проверка без Start не ловит) вызывает **автооткат** на last-good.
-- **Root исполняет только root-owned файл.** Системная служба (macOS) запускает
-  копию, у которой каждый компонент пути от `/` принадлежит root и закрыт на запись
-  для group/other; служба на ином бинаре не стартует. На Windows то же по владельцу и
-  DACL (SPEC 103): служба SCM запускает только защищённую копию набора. Копия заменяется только
-  атомарно и только после сверки sha256; снимается только своя (по сайдкару).
-- **Источник конфига на старте**: last-good → seed-файл (`-c`, если дан
-  явно; первый успешный старт записывает его как last-good) → пусто (IDLE).
-  Кандидат не загружается на старте никогда; прерванный процессной смертью
-  apply помечается в статусе (`interrupted_apply`).
-- **Клиент не исполняет код — он выбирает из перечисленного оператором.** `commands`
-  (SPEC 128): текст команды пишет оператор в `daemon.json` на хосте, клиент передаёт только
-  имя (тело запроса — `400`); окружение команды — факты от демона, не вход клиента. Гейт —
-  тот же, что у всех admin-маршрутов, без исключений (решение владельца 2026-10-12).
-- **Границы жизни ядра объявляются админу, политика остаётся у него.** `hooks` (SPEC 135):
-  четыре скрипта в root-owned каталоге state-dir, клиент к ним не прикасается и ничего им не
-  передаёт; демон гарантирует вызов на каждой границе — включая `post_stop` после паники
-  процесса (`recover` по `core_snapshot.json`) и при `update`/рестарте службы (под `flock`, чтобы
-  старый и новый демон под procd не перемешали восстановление). Системный DNS и его снимок —
-  дело скрипта, не демона (issue #12).
-- Статус `fatal` означает «инстанса нет»; после успешного отката статус
-  `started`, а причина провала остаётся в `last_error` информационно.
-- Аутентификация обеих плоскостей: с `--tls` — пиннингованный клиентский
-  серт, Bearer — второй фактор; без `--tls` шифрования нет и Bearer —
-  единственный фактор, слушать не-loopback без `--tls` нельзя. REST
-  сравнивает секрет constant-time.
+- The control channel comes up before the first core start and is not closed
+  when the config changes or fails; a config change does not break connections and streams.
+- **The apply pipeline** (REST and SIGHUP — one entry, applies are
+  serialized): the candidate is staged to disk → validation **by a subprocess**
+  (`check` by the binary itself, with a timeout; a validation panic does not kill the daemon;
+  refusal = 422, the running instance is untouched) → instance swap → last-good
+  is rewritten **only after a successful start**; a failed start (bind/tun —
+  what a check without Start does not catch) causes an **automatic rollback** to last-good.
+- **Root runs only a root-owned file.** The system service (macOS) starts
+  a copy in which every path component from `/` is owned by root and closed for writing
+  to group/other; a service on another binary does not start. On Windows the same by owner and
+  DACL (SPEC 103): the SCM service runs only the protected copy of the set. The copy is replaced only
+  atomically and only after the sha256 check; only its own is removed (by the sidecar).
+- **The config source at start**: last-good → the seed file (`-c`, if given
+  explicitly; the first successful start writes it as last-good) → empty (IDLE).
+  The candidate is never loaded at start; an apply interrupted by
+  process death is marked in the status (`interrupted_apply`).
+- **The client does not run code — it chooses from what the operator listed.** `commands`
+  (SPEC 128): the command text is written by the operator into `daemon.json` on the host, the client passes only
+  a name (a request body — `400`); the command's environment is facts from the daemon, not client input. The gate is
+  the same as for all admin routes, without exceptions (owner's decision 2026-10-12).
+- **The boundaries of the core's life are announced to the admin, the policy stays with them.** `hooks` (SPEC 135):
+  four scripts in a root-owned directory of the state-dir, the client does not touch them and passes them nothing;
+  the daemon guarantees a call on every boundary — including `post_stop` after a process
+  panic (`recover` by `core_snapshot.json`) and on `update`/service restart (under `flock`, so that the
+  old and new daemon under procd do not mix up the recovery). System DNS and its snapshot are
+  the script's business, not the daemon's (issue #12).
+- The `fatal` status means "there is no instance"; after a successful rollback the status is
+  `started`, and the cause of the failure stays in `last_error` for information.
+- Authentication of both planes: with `--tls` — a pinned client
+  cert, Bearer is the second factor; without `--tls` there is no encryption and Bearer is the
+  only factor, listening on a non-loopback address without `--tls` is not allowed. REST
+  compares the secret in constant time.
 
-## 6. Границы
+## 6. Limits
 
-- Не заменяет Clash API: если конфиг содержит `experimental.clash_api`,
-  он работает как обычно внутри инстанса.
-- Не супервизор самого себя: смерть процесса лечит systemd/launchd/SCM.
-- **Обслуживание из лаунчера без SSH — три задачи одной линией.** 127: демон называет
-  платформу, релизный ассет, init хоста и свой статус службы. 128: оператор перечисляет
-  root-команды в `daemon.json`, клиент запускает их по имени — код клиента не исполняется.
-  129: `sing-box lxd update` — штатная команда `update`, самообновление с проверкой суммы,
-  атомарной подменой и откатом. Windows — только 127; macOS — 127, 128 и с 2026-12-09 129; Linux/OpenWrt — всё.
-- Не менеджер парка ядер: один демон — одно ядро.
-- Android/gomobile не затрагивает (другая точка входа).
-- Откат, mTLS, admin-плоскость, хранилище ресурсов и плоскость наблюдаемости
-  реализованы (056/057/063/065); служба macOS и Windows — 057/100/103; впереди по
-  дорожной карте — confirm/dead-man, история версий, reverse-proxy Clash API,
-  Linux-служба, scoped-токены.
-- Плоскость наблюдаемости профилирует **процесс демона целиком**: ядро живёт
-  внутри того же процесса, и разделить «память ядра» и «память демона» она не
-  может — у Go нет per-subsystem учёта. На вопрос «какой outbound течёт»
-  отвечает heap-профиль с именами функций, а не числа `/admin/memory`.
+- It does not replace the Clash API: if the config contains `experimental.clash_api`,
+  it works as usual inside the instance.
+- It is not a supervisor of itself: process death is cured by systemd/launchd/SCM.
+- **Maintenance from the launcher without SSH — three tasks on one line.** 127: the daemon names
+  the platform, the release asset, the host's init and its service status. 128: the operator lists
+  root commands in `daemon.json`, the client runs them by name — client code is not executed.
+  129: `sing-box lxd update` — the regular `update` command, self-update with a checksum check,
+  an atomic swap and a rollback. Windows — only 127; macOS — 127, 128 and since 2026-12-09 129; Linux/OpenWrt — everything.
+- It is not a manager of a fleet of cores: one daemon — one core.
+- Android/gomobile is not affected (a different entry point).
+- Rollback, mTLS, the admin plane, the resource store and the observability plane are
+  implemented (056/057/063/065); the macOS and Windows service — 057/100/103; ahead on the
+  roadmap — confirm/dead-man, version history, a Clash API reverse proxy,
+  a Linux service, scoped tokens.
+- The observability plane profiles **the daemon process as a whole**: the core lives
+  inside the same process, and it cannot separate "core memory" from "daemon memory"
+  — Go has no per-subsystem accounting. The question "which outbound is leaking"
+  is answered by a heap profile with function names, not by the numbers of `/admin/memory`.
 
-## 7. Задачи фичи
+## 7. Feature tasks
 
-| Задача | Что сделала |
+| Task | What it did |
 |---|---|
-| [055-LXD_DAEMON_SKELETON](../../TASKS/055-LXD_DAEMON_SKELETON/SPEC.md) | Скелет: сабкоманда, демон, канал поверх подмен инстанса, SIGHUP-reload, FATAL-живучесть; демо на macOS |
-| [056-LXD_APPLY_ROLLBACK](../../TASKS/056-LXD_APPLY_ROLLBACK/SPEC.md) | Admin-плоскость MVP: REST на том же порту, apply с валидацией-до-убийства (сабпроцесс), last-good, автооткат, старт без конфига (IDLE), рестарт из last-good; демо на macOS |
-| [057-LXD_MTLS_SERVICE](../../TASKS/057-LXD_MTLS_SERVICE/SPEC.md) | mTLS-канал (демон сам себе CA, приглашение `адрес#отпечаток#код`, одноразовый код), `client add/list/remove`, start/stop жизни ядра, память was_running, `--config-force`/`--run`, daemon.json как единственный источник connection-настроек + ротация лога; служба `--service=install` (system LaunchDaemon) / `install-user` (LaunchAgent без sudo) / `uninstall [--purge]`, пути абсолютизируются, каталоги создаются сами; device-verified на macOS (обе роли службы, крэш-цикл на cwd-relative пути пойман и починен) |
-| [063-LXD_RESOURCE_STORE](../../TASKS/063-LXD_RESOURCE_STORE/SPEC.md) | Второе применение admin-плоскости: REST-CRUD над файловыми ресурсами (`.srs`, geo-базы), адресация по имени + sha256 для дифа, гуард ссылок (409 на занятое имя), санитизация имён; демо на macOS |
-| [068-LXD_HOST_TELEMETRY](../../TASKS/068-LXD_HOST_TELEMETRY/SPEC.md) | Телеметрия **хоста** (в отличие от `/admin/memory`, который про процесс): `GET /admin/host` — CPU с разрезом по ядрам, память (процент от available, не free), термозоны массивом, диски с пометкой раздела state-dir, дескрипторы процесса и системы; `GET /admin/host/interfaces` — все интерфейсы с сырыми счётчиками и скоростями. Проценты и скорости = дельты с `interval_seconds`; первый замер отдаёт `null`. Кеш 2 с; вне Linux форма та же, недоступное — `null`; на darwin байтовые счётчики доращиваются до 64 бит (ядро отдаёт 32-битные). Живой прогон на macOS |
-| [067-LXD_BUILD_TAG_SPLIT](../../TASKS/067-LXD_BUILD_TAG_SPLIT/SPEC.md) | Демон переехал на собственный build-tag `with_lxd`; `with_lx_command` остался за RPC SPEC 015 (`URLTestOutbound`, `GetRules`, `GetGroups` — их использует LxBox). Позволяет собрать сборку без демона, но с командными расширениями: так теперь собирается legacy-Win7. Логика не менялась — только теги и комментарии |
-| [066-LXD_CLIENT_IDENTITY](../../TASKS/066-LXD_CLIENT_IDENTITY/SPEC.md) | Справочник IP → устройство для сетевого инспектора: `GET /admin/clients-info` отдаёт `name`/`mac`/`ssid`/`iface`/`port`/`source` по каждому клиенту, лейблы оператора через `PUT`/`DELETE` (ключ = IP или MAC). Пять провайдеров с приоритетом по порядку вызова (`lease` → `arp` → `bridge` → `wireless` → `label`), платформенные через build-теги, ядро не трогается; кеш 60 с; живой прогон на macOS |
-| [065-LXD_OBSERVABILITY_PLANE](../../TASKS/065-LXD_OBSERVABILITY_PLANE/SPEC.md) | Диагностика демона: `/admin/memory` (два RSS — текущий и пик, кеш 200 мс), `/admin/stats` (uptime ядра, трафик, соединения; без ядра `null`, а не 503), `/admin/logs` (хвост `lxd.log` — лог **демона**, которого нет в gRPC-потоке), `/admin/pprof/*` (шесть снимков по whitelist, CPU/trace с потолком и 409, вкл/выкл block/mutex) — за тем же mTLS-пином, без отдельного debug-порта; живой прогон на macOS |
-| [100-LXD_ROOT_OWNED_BINARY](../../TASKS/100-LXD_ROOT_OWNED_BINARY/SPEC.md) | Системная служба исполняет root-owned копию бинаря, а не файл, из которого её поставили (закрыто повышение привилегий через user-writable бинарь в plist): копия `/Library/PrivilegedHelperTools/sing-box-lxd` (плоский файл), сайдкар `sing-box-lxd.install.json`, `--exec-dir`, `--service=copy` (копия без службы, для classic TUN лаунчера), `--service=status` с кодами выхода, uninstall только своей копии, самопроверка `lxd`/`run` под root, `executable`/`executable_sha256` в `/admin/info`; табличный тест переходов состояний |
-| [103-LXD_WINDOWS_SERVICE](../../TASKS/103-LXD_WINDOWS_SERVICE/SPEC.md) | Реализовано (I): служба Windows (SCM `sing-box-lxd`, LocalSystem, автозапуск, recovery) по модели 100 — защищённая копия `<ProgramFiles>\sing-box-lxd\` (exe + `libcronet.dll`, сайдкар с `files[]`/`service`/`warnings`), инвариант по владельцу и DACL от корня тома, захват `<ProgramData>\sing-box-lxd` до записи секрета, install (stop → замена образа → configure → start, откат на прежний образ), copy, uninstall по сайдкару, status без прав с кодами 0/2/3/4/5/1; `svc.Run` с рабочим каталогом state, лог `logs\lxd.log` с ротацией копированием, `SetDefaultDllDirectories` и закрепление `libcronet.dll`; `--invite-out`/`--invite-name`, норма имени клиента, именной enroll заменяет запись; джоба CI `test-windows`. Живой прогон на Windows — за лаунчер-сессией; пара SPEC 141 лаунчера |
-| [124-LXD_DEFAULT_EXEC_DIR_CREATE](../../TASKS/124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.md) | Реализовано (I): на чистой macOS нет `/Library/PrivilegedHelperTools` (её создаёт SMJobBless при первом помощнике) — `--service=install`/`copy` падали; теперь создают последний компонент дефолта `root:wheel 0755` после проверки цепочки `/Library`, dry-run пишет `would create`, status/uninstall не создают; существующий каталог проверяется как в 100 |
-| [127-LXD_INFO_PLATFORM](../../TASKS/127-LXD_INFO_PLATFORM/SPEC.md) | Реализовано (I): платформенная карточка в `GET /admin/info` — `goos`/`goarch` (`runtime`), `platform` (релизный ассет по `GOARM`/`GOMIPS` из build info: `linux-armv7`, `linux-mipsle-softfloat`), `init_system` (init **хоста**: `procd` / `systemd` / `openrc` / `launchd` / `scm` / `""`) и `service` (**этот процесс** запущен под ним службой); раз при старте. Детектор linux общий с рецептом `--service` (`/proc/1/comm`, затем пробы; +openrc). Лаунчер перестаёт хранить платформу машины руками и спрашивать init |
-| [128-LXD_COMMANDS](../../TASKS/128-LXD_COMMANDS/SPEC.md) | Реализовано (I) 2026-10-12: `"commands": {имя: строка}` в `daemon.json` — админ перечисляет root-команды, клиент запускает по имени без входа (`sudoers`-модель); `GET/POST /admin/commands[/{name}]`, detached-исполнение, исход рядом с логом демона (tmpfs на роутере), окружение `LXD_*` от демона, гейт — как у остальных операторских маршрутов (однородно, решение владельца); граница 100 сохраняется |
-| [129-LXD_UPDATE](../../TASKS/129-LXD_UPDATE/SPEC.md) | Реализовано (I) 2026-10-12: `sing-box lxd update` — самообновление на Linux из `SHA256SUMS` релиза по `platform` 127, поток в `.new`, хардлинк `.old`, атомарный `rename`, рестарт по init и откат; `--dry-run`/`--prerelease`/`--no-restart`; `sing-box version` печатает `Platform:`/`Init:`. 2026-11-23 (issue #79): режим малого места §2.7 — когда вторая копия рядом с бинарём не помещается, копии держатся в `/tmp`, подмена идёт при остановленной службе, откат из gzip-копии; `--low-space`. 2026-12-09: macOS (§2.8) — тот же поток через launchd (`kickstart -k`), проверка «этот файл и есть программа службы», перезапись сайдкара копии, установщик пишет `commands.update`; живой прогон на Mac не проведён |
-| [132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY](../../TASKS/132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY/SPEC.md) | Реализовано (I) 2026-10-14: самопроверка бинаря при старте под root — только macOS и Windows; на Linux (вкл. OpenWrt) и прочих снята целиком — WARN про launchd с неисполнимым советом (issue #40, Asus Merlin `/` = `0777`) |
-| [135-LXD_HOOKS](../../TASKS/135-LXD_HOOKS/SPEC.md) | Реализована (I) 2026-10-17, дизайн утверждён 2026-10-17; ручные проверки владельца (Mac-лаунчер, `kill -9`, `update` на RouteRich) впереди: скрипты `pre_start`/`post_start`/`post_reload`/`post_stop` в `<state_dir>/hooks/`, ключ `hooks` в `daemon.json` (`enabled`, `timeout_seconds`, `unsafe_skip_owner_check`); окружение `LXD_EVENT`/`LXD_REASON`/`LXD_TUN_*`/`_PREV`; `pre_start` fail-closed, `post_*` идемпотентные; `core_snapshot.json` демона и `post_stop(recover)`; синхронное исполнение, вывод в файл, `flock`, root-owned гейт; статус `hooks` в `/admin/status`; `// lx:` аксессор `InterfaceName()` на tun-inbound |
-| [159-LXD_RESOURCE_REPLACE](../../TASKS/159-LXD_RESOURCE_REPLACE/SPEC.md) | Реализовано (I) 2026-11-23: `PUT` набора правил (`.srs`/`.json`), на который ссылается активный или last-good конфиг, заменяет файл: до подмены набор загружается тем же путём, что в ядре (негодный → 422); прежняя копия хранится, пока ядро не перечитало новую на ходу или не стартовало с ней, и возвращается, если ядро её не приняло или старт не удался. Прочие файлы и `DELETE` — 409 как в 063 |
-| [176-LXD_TAILSCALE_STATE_GC](../../TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) | Список и удаление по имени — реализовано (I), `v1.14.7-lx.50`. Редакция lx.51 — реализовано (I) 2026-12-07: состояние Tailscale под демоном лежит только в `<state_dir>/tailscale/<имя>`; путь вне зоны демон заменяет в копии конфига для ядра на `<тег>-<хеш>`, Taildrop — внутри каталога узла, присланный текст и `active_sha256` не меняются. Незанятые каталоги демон удаляет сам через 7 суток своей работы (`tailscale_state_retention_days`, записи в `tailscale_gc.json`, часы машины не участвуют); `DELETE` по имени или тегу, `touch` продлевает срок выключенных узлов. Удаление через `os.Root` без следования симлинкам, занятые активным или last-good конфигом — 409. Дополнительные корни `tailscale_state_roots` отвергнуты владельцем и вычищены до релиза; classic-режим не затронут |
+| [055-LXD_DAEMON_SKELETON](../../TASKS/055-LXD_DAEMON_SKELETON/SPEC.md) | The skeleton: the subcommand, the daemon, a channel across instance swaps, SIGHUP reload, FATAL survivability; a demo on macOS |
+| [056-LXD_APPLY_ROLLBACK](../../TASKS/056-LXD_APPLY_ROLLBACK/SPEC.md) | The admin plane MVP: REST on the same port, apply with validation-before-kill (a subprocess), last-good, automatic rollback, start without a config (IDLE), restart from last-good; a demo on macOS |
+| [057-LXD_MTLS_SERVICE](../../TASKS/057-LXD_MTLS_SERVICE/SPEC.md) | The mTLS channel (the daemon is its own CA, the invitation `address#fingerprint#code`, a one-time code), `client add/list/remove`, start/stop of the core's life, the was_running memory, `--config-force`/`--run`, daemon.json as the only source of connection settings + log rotation; the service `--service=install` (system LaunchDaemon) / `install-user` (LaunchAgent without sudo) / `uninstall [--purge]`, paths are made absolute, directories are created by themselves; device-verified on macOS (both service roles, a crash loop on a cwd-relative path caught and fixed) |
+| [063-LXD_RESOURCE_STORE](../../TASKS/063-LXD_RESOURCE_STORE/SPEC.md) | The second use of the admin plane: REST CRUD over file resources (`.srs`, geo databases), addressing by name + sha256 for the diff, a reference guard (409 on a busy name), name sanitizing; a demo on macOS |
+| [068-LXD_HOST_TELEMETRY](../../TASKS/068-LXD_HOST_TELEMETRY/SPEC.md) | **Host** telemetry (unlike `/admin/memory`, which is about the process): `GET /admin/host` — CPU split by cores, memory (percent of available, not free), thermal zones as an array, disks with a mark of the state-dir partition, process and system descriptors; `GET /admin/host/interfaces` — all interfaces with raw counters and speeds. Percentages and speeds = deltas with `interval_seconds`; the first measurement returns `null`. A 2 s cache; outside Linux the shape is the same, what is unavailable is `null`; on darwin the byte counters are extended to 64 bits (the kernel gives 32-bit ones). A live run on macOS |
+| [067-LXD_BUILD_TAG_SPLIT](../../TASKS/067-LXD_BUILD_TAG_SPLIT/SPEC.md) | The daemon moved to its own build tag `with_lxd`; `with_lx_command` stayed with the RPCs of SPEC 015 (`URLTestOutbound`, `GetRules`, `GetGroups` — used by LxBox). This allows a build without the daemon but with the command extensions: that is how legacy-Win7 is built now. The logic did not change — only tags and comments |
+| [066-LXD_CLIENT_IDENTITY](../../TASKS/066-LXD_CLIENT_IDENTITY/SPEC.md) | The IP → device directory for the network inspector: `GET /admin/clients-info` returns `name`/`mac`/`ssid`/`iface`/`port`/`source` for each client, operator labels through `PUT`/`DELETE` (key = IP or MAC). Five providers with priority by call order (`lease` → `arp` → `bridge` → `wireless` → `label`), platform ones through build tags, the core is not touched; a 60 s cache; a live run on macOS |
+| [065-LXD_OBSERVABILITY_PLANE](../../TASKS/065-LXD_OBSERVABILITY_PLANE/SPEC.md) | Daemon diagnostics: `/admin/memory` (two RSS values — current and peak, a 200 ms cache), `/admin/stats` (core uptime, traffic, connections; without a core `null`, not 503), `/admin/logs` (the tail of `lxd.log` — the **daemon's** log, which is not in the gRPC stream), `/admin/pprof/*` (six snapshots by whitelist, CPU/trace with a ceiling and 409, block/mutex on/off) — behind the same mTLS pin, with no separate debug port; a live run on macOS |
+| [100-LXD_ROOT_OWNED_BINARY](../../TASKS/100-LXD_ROOT_OWNED_BINARY/SPEC.md) | The system service runs a root-owned copy of the binary, not the file it was installed from (privilege escalation through a user-writable binary in the plist is closed): the copy `/Library/PrivilegedHelperTools/sing-box-lxd` (a flat file), the sidecar `sing-box-lxd.install.json`, `--exec-dir`, `--service=copy` (a copy without a service, for the launcher's classic TUN), `--service=status` with exit codes, uninstall of its own copy only, the `lxd`/`run` self-check under root, `executable`/`executable_sha256` in `/admin/info`; a table test of state transitions |
+| [103-LXD_WINDOWS_SERVICE](../../TASKS/103-LXD_WINDOWS_SERVICE/SPEC.md) | Implemented (I): the Windows service (SCM `sing-box-lxd`, LocalSystem, autostart, recovery) on the model of 100 — the protected copy `<ProgramFiles>\sing-box-lxd\` (exe + `libcronet.dll`, a sidecar with `files[]`/`service`/`warnings`), the owner and DACL invariant from the volume root, taking over `<ProgramData>\sing-box-lxd` before the secret is written, install (stop → image replacement → configure → start, rollback to the previous image), copy, uninstall by the sidecar, status without rights with codes 0/2/3/4/5/1; `svc.Run` with the state working directory, log `logs\lxd.log` with rotation by copying, `SetDefaultDllDirectories` and pinning of `libcronet.dll`; `--invite-out`/`--invite-name`, the client name norm, a named enroll replaces the record; the CI job `test-windows`. The live run on Windows is for the launcher session; a pair with the launcher's SPEC 141 |
+| [124-LXD_DEFAULT_EXEC_DIR_CREATE](../../TASKS/124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.md) | Implemented (I): a clean macOS has no `/Library/PrivilegedHelperTools` (SMJobBless creates it at the first helper) — `--service=install`/`copy` failed; now they create the last component of the default `root:wheel 0755` after checking the `/Library` chain, dry-run writes `would create`, status/uninstall do not create; an existing directory is checked as in 100 |
+| [127-LXD_INFO_PLATFORM](../../TASKS/127-LXD_INFO_PLATFORM/SPEC.md) | Implemented (I): the platform card in `GET /admin/info` — `goos`/`goarch` (`runtime`), `platform` (the release asset by `GOARM`/`GOMIPS` from build info: `linux-armv7`, `linux-mipsle-softfloat`), `init_system` (the **host's** init: `procd` / `systemd` / `openrc` / `launchd` / `scm` / `""`) and `service` (**this process** is started by the service under it); once at start. The linux detector is shared with the `--service` recipe (`/proc/1/comm`, then probes; +openrc). The launcher stops storing the machine's platform by hand and asking for init |
+| [128-LXD_COMMANDS](../../TASKS/128-LXD_COMMANDS/SPEC.md) | Implemented (I) 2026-10-12: `"commands": {name: string}` in `daemon.json` — the admin lists root commands, the client runs them by name without login (the `sudoers` model); `GET/POST /admin/commands[/{name}]`, detached execution, the outcome next to the daemon log (tmpfs on a router), the `LXD_*` environment from the daemon, the gate is as for the other operator routes (uniform, owner's decision); the boundary of 100 is kept |
+| [129-LXD_UPDATE](../../TASKS/129-LXD_UPDATE/SPEC.md) | Implemented (I) 2026-10-12: `sing-box lxd update` — self-update on Linux from the release's `SHA256SUMS` by `platform` 127, a stream into `.new`, a hardlink `.old`, an atomic `rename`, a restart by init and a rollback; `--dry-run`/`--prerelease`/`--no-restart`; `sing-box version` prints `Platform:`/`Init:`. 2026-11-23 (issue #79): the low-space mode §2.7 — when a second copy next to the binary does not fit, the copies are kept in `/tmp`, the swap goes with the service stopped, a rollback from a gzip copy; `--low-space`. 2026-12-09: macOS (§2.8) — the same flow through launchd (`kickstart -k`), a check that "this file is the service's program", rewriting the copy's sidecar, the installer writes `commands.update`; a live run on a Mac has not been done |
+| [132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY](../../TASKS/132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY/SPEC.md) | Implemented (I) 2026-10-14: the binary self-check at start under root — only macOS and Windows; on Linux (incl. OpenWrt) and the rest it is removed entirely — a launchd WARN with unexecutable advice (issue #40, Asus Merlin `/` = `0777`) |
+| [135-LXD_HOOKS](../../TASKS/135-LXD_HOOKS/SPEC.md) | Implemented (I) 2026-10-17, design approved 2026-10-17; the owner's manual checks (the Mac launcher, `kill -9`, `update` on RouteRich) are ahead: the scripts `pre_start`/`post_start`/`post_reload`/`post_stop` in `<state_dir>/hooks/`, the `hooks` key in `daemon.json` (`enabled`, `timeout_seconds`, `unsafe_skip_owner_check`); the environment `LXD_EVENT`/`LXD_REASON`/`LXD_TUN_*`/`_PREV`; `pre_start` fail-closed, `post_*` idempotent; the daemon's `core_snapshot.json` and `post_stop(recover)`; synchronous execution, output to a file, `flock`, a root-owned gate; the `hooks` status in `/admin/status`; a `// lx:` accessor `InterfaceName()` on the tun inbound |
+| [159-LXD_RESOURCE_REPLACE](../../TASKS/159-LXD_RESOURCE_REPLACE/SPEC.md) | Implemented (I) 2026-11-23: `PUT` of a rule set (`.srs`/`.json`) that the active or last-good config references replaces the file: before the swap the set is loaded the same way as in the core (a bad one → 422); the previous copy is kept until the core has re-read the new one on the fly or started with it, and is restored if the core did not accept it or the start failed. Other files and `DELETE` — 409 as in 063 |
+| [176-LXD_TAILSCALE_STATE_GC](../../TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) | List and delete by name — implemented (I), `v1.14.7-lx.50`. The lx.51 revision — implemented (I) 2026-12-07: Tailscale state under the daemon lies only in `<state_dir>/tailscale/<name>`; a path outside the zone is replaced by the daemon in the config copy for the core with `<tag>-<hash>`, Taildrop — inside the node's directory, the text sent and `active_sha256` do not change. Unoccupied directories are deleted by the daemon itself after 7 days of its own running (`tailscale_state_retention_days`, records in `tailscale_gc.json`, the machine clock does not take part); `DELETE` by name or tag, `touch` extends the term of disabled nodes. Deletion through `os.Root` without following symlinks, those occupied by the active or last-good config — 409. The extra roots `tailscale_state_roots` were rejected by the owner and cleaned out before the release; classic mode is not affected |
 
-## 8. Особенности сопровождения
+## 8. Maintenance notes
 
-- Контракт `daemon.StartedService` — общий с Android-линией и десктопным
-  демоном апстрима; его семантика меняется апстримом без semver. Смена
-  семантики применения конфига заденет и нас — ловится сборкой и
-  сквозным прогоном.
-- Применение убивает старый инстанс **до** парсинга нового — «проверь до
-  убийства» (как SIGHUP-путь `sing-box run`) и автооткат должны строиться
-  поверх, в admin-плоскости.
-- Сабкоманда регистрируется собственным файлом через `init()` — правок в
-  апстримных файлах нет; при мержах апстрима конфликтов не даёт.
-- В релизных сборках тег `with_lxd` уже включён; без тега пакет собирается
-  пустым (стаб) — обе стороны проверяются CI. Тег **отдельный** от
-  `with_lx_command` (тот гейтит RPC SPEC 015 — `URLTestOutbound`, `GetRules`,
-  `GetGroups`, которыми живёт LxBox): снятие `with_lxd` убирает демон и
-  оставляет RPC рабочими. Так собирается legacy-Win7: без `with_lxd` там нет ни
-  демона, ни службы Windows (SPEC 067, SPEC 103).
+- The `daemon.StartedService` contract is shared with the Android line and the upstream
+  desktop daemon; its semantics are changed by upstream without semver. A change in the
+  semantics of config apply will affect us too — caught by a build and an
+  end-to-end run.
+- Apply kills the old instance **before** parsing the new one — "check before
+  kill" (like the SIGHUP path of `sing-box run`) and the automatic rollback have to be built
+  on top, in the admin plane.
+- The subcommand is registered by its own file through `init()` — there are no edits in
+  upstream files; it gives no conflicts on upstream merges.
+- In release builds the `with_lxd` tag is already on; without the tag the package builds
+  empty (a stub) — both sides are checked by CI. The tag is **separate** from
+  `with_lx_command` (which gates the RPCs of SPEC 015 — `URLTestOutbound`, `GetRules`,
+  `GetGroups`, which LxBox lives on): removing `with_lxd` removes the daemon and
+  leaves the RPCs working. That is how legacy-Win7 is built: without `with_lxd` it has neither the
+  daemon nor the Windows service (SPEC 067, SPEC 103).

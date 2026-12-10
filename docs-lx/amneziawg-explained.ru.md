@@ -235,7 +235,7 @@ jc × [jmin..jmax]       junk-датаграммы
 
 По ним форк собирает `i1` сам, а для `quic` — заново на каждый хендшейк,
 со свежими DCID и раскладкой
-([профили маскировки](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md)).
+([профили маскировки](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md)).
 
 Профиль `quic` — QUIC Initial, в котором лежит целый ClientHello с
 отпечатком выбранного браузера. Фреймы внутри разложены так, как это
@@ -428,7 +428,7 @@ Tailscale, который сидит на том же форке
 комбинации, причём при загрузке, а не в фоновой горутине:
 
 - `jmin > jmax` — ошибка конфига, а не паника генератора на первом
-  хендшейке ([проверка junk-параметров](../SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md));
+  хендшейке ([проверка junk-параметров](../SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md));
 - длины CPS ограничены: без границ отрицательная длина даёт выход за
   slice, огромная — OOM ([выход паддинга транспорта AWG за буфер](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md));
 - диапазон `h` на всю ширину `uint32` — переполнение и паника генератора;
@@ -570,7 +570,7 @@ AWG3-ключей в нём не было бы. Вариант с сахаром
 | `H1 = N` | `"h1": N` (число) | [§2.3 Magic](protocols-transports.ru.md#23-magic-заголовки-h1h4), §2.3 |
 | `H1 = N-M` (экспорт AWG2) | `"h1": "N-M"` (строка, дословно) | там же |
 | `I1`–`I5` | `i1`–`i5` (дословно, регистр значим) | [§2.4 CPS](protocols-transports.ru.md#24-cps-декои-i1i5-и-формат-тегов), §3.1 |
-| — | `id`, `ip`, `ib` | только у нас: [§2.5 Сахар](protocols-transports.ru.md#25-сахар-маскировки-id--ip--ib), §3.3; примеры по профилям — [примеры маскировки](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) |
+| — | `id`, `ip`, `ib` | только у нас: [§2.5 Сахар](protocols-transports.ru.md#25-сахар-маскировки-id--ip--ib), §3.3; примеры по профилям — [примеры маскировки](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.ru.md) |
 | `HeaderProtectionKey` | `header_protection_key` | [§2.10 AWG3](protocols-transports.ru.md#210-awg-3x-защита-заголовка-паддинг-хвосты-тайминги), §4.1 |
 | `ContentPaddingAddition`, `RandomTrailers`, `DisableCookies` | `content_padding_addition`, `random_trailers`, `disable_cookies` | там же, §4.2–§4.3 |
 | `RekeyAfterTime` … `MaxHandshakeAttempts` | `rekey_after_time` … `max_handshake_attempts` | там же, §4.3 |
@@ -693,10 +693,10 @@ AWG — одна из двух транспортных фич, с которы�
 - **[xray-protocols-explained.ru.md](xray-protocols-explained.ru.md)** —
   тот же формат для REALITY, Vision, XHTTP и VLESS encryption.
 - Спека фичи: [AmneziaWG](../SPECS/FEATURES/003-AWG/FEATURE.ru.md); задачи:
-  [endpoint AWG2](../SPECS/TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.md),
-  [диапазонные `h`](../SPECS/TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md),
-  [проверка junk-параметров](../SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md),
-  [сахар маскировки](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md),
+  [endpoint AWG2](../SPECS/TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md),
+  [диапазонные `h`](../SPECS/TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md),
+  [проверка junk-параметров](../SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md),
+  [сахар маскировки](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md),
   [выход паддинга за буфер](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md),
   [magic-слово и reserved-байты](../SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md),
   [DF и вложенные туннели](../SPECS/TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md),

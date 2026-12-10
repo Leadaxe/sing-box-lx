@@ -1,116 +1,118 @@
-# FEATURE 012 — VLESS_ENCRYPTION — пост-квантовый слой внутри VLESS
+# FEATURE 012 — VLESS_ENCRYPTION — post-quantum layer inside VLESS
 
-| Поле | Значение |
-|------|----------|
-| Тип | Продуктовая фича |
-| Build-tag | — |
-| Состояние | ✅ **Реализовано; девайс-верифицировано** (отгружено в `v1.14.0-lx.18`) |
+> 🌐 Русская версия: **[FEATURE.ru.md](FEATURE.ru.md)**.
 
-## Назначение
+| Field | Value |
+|-------|-------|
+| Type | Product feature |
+| Build tag | — |
+| State | ✅ **Implemented; device-verified** (shipped in `v1.14.0-lx.18`) |
 
-Слой шифрования **внутри VLESS**, устойчивый к атаке «сохранить сейчас,
-расшифровать потом»: трафик, записанный сегодня, не должен вскрываться
-квантовым компьютером в будущем.
+## Purpose
 
-До реализации такие конфигурации не работали **ни в одном клиенте на базе
-sing-box** — зазор был общим для всей экосистемы (серверы Xray и клиенты mihomo
-поддерживали слой раньше); клиентская половина закрыла его здесь.
+An encryption layer **inside VLESS** that resists the "store now,
+decrypt later" attack: traffic recorded today must not be opened by a
+quantum computer in the future.
 
-⚠️ Это **не** пост-квантовый обмен ключами REALITY. Слой живёт над VLESS
-и с механизмами самого REALITY не связан — те описаны в
+Before the implementation such configurations did not work in **any client based on
+sing-box** — the gap was common to the whole ecosystem (Xray servers and mihomo clients
+supported the layer earlier); the client half closed it here.
+
+⚠️ This is **not** the post-quantum key exchange of REALITY. The layer lives above VLESS
+and is not related to the mechanisms of REALITY itself — those are described in
 [FEATURE 017 — REALITY](../017-REALITY/FEATURE.md).
 
-## Контролируемые параметры
+## Controlled parameters
 
-Одно поле в блоке outbound'а типа `vless`.
+One field in the block of an outbound of type `vless`.
 
-| Ключ | Тип | Дефолт | Смысл |
-|------|-----|--------|-------|
-| `encryption` | строка спецификации | пусто = слой выключен | Параметры пост-квантового слоя; значение `none` также означает «выключен» |
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `encryption` | specification string | empty = layer off | Parameters of the post-quantum layer; the value `none` also means "off" |
 
-### Формат строки
+### String format
 
 ```
-mlkem768x25519plus.<вид>.<0rtt|1rtt>[.<паддинг>][.<задержка>].<ключ>[.<ключ>…]
+mlkem768x25519plus.<kind>.<0rtt|1rtt>[.<padding>][.<delay>].<key>[.<key>…]
 ```
 
-| Сегмент | Значения | Смысл |
-|---------|----------|-------|
-| Схема | `mlkem768x25519plus` | Единственная поддерживаемая; должна совпасть с серверной |
-| Вид | `native` · `xorpub` · `random` | Как слой выглядит на проводе: как обычный TLS 1.3, с замаскированными открытыми ключами, либо полностью случайно |
-| Режим | `0rtt` · `1rtt` | Переиспользовать сохранённый билет либо каждый раз выполнять полное согласование |
-| Паддинг, задержка | блоки `вероятность-от-до` | Форма трафика; **только для `1rtt`** |
-| Ключи | base64 | Открытые параметры сервера |
+| Segment | Values | Meaning |
+|---------|--------|---------|
+| Scheme | `mlkem768x25519plus` | The only one supported; must match the server's |
+| Kind | `native` · `xorpub` · `random` | How the layer looks on the wire: like ordinary TLS 1.3, with masked public keys, or fully random |
+| Mode | `0rtt` · `1rtt` | Reuse a stored ticket or perform the full negotiation every time |
+| Padding, delay | blocks `probability-from-to` | Traffic shape; **for `1rtt` only** |
+| Keys | base64 | Public parameters of the server |
 
-## Входы
+## Inputs
 
-- **Конфиг** — строка спецификации и обычные параметры VLESS.
-- **Поток данных** прокси-протокола.
-- **Открытые ключи сервера** из строки спецификации.
+- **Config** — the specification string and ordinary VLESS parameters.
+- **Data stream** of the proxy protocol.
+- **Public keys of the server** from the specification string.
 
-## Выходы
+## Outputs
 
-- **Согласование и зашифрованный поток** к серверу.
-- **Ошибка при загрузке конфига** с указанием неверного сегмента строки.
+- **Negotiation and an encrypted stream** to the server.
+- **An error at config load** that names the wrong segment of the string.
 
 ## Data flow
 
 ```
-строка спецификации → разбор по сегментам → параметры слоя
+specification string → parsing by segments → layer parameters
                                 │
-      согласование ключей (пост-квантовое + классическое)
+      key agreement (post-quantum + classical)
                                 │
-   выбранный вид определяет, как согласование выглядит на проводе
+   the chosen kind determines how the negotiation looks on the wire
                                 │
-поток VLESS → шифрование слоем → внешний транспорт (TLS/REALITY/XHTTP…)
+VLESS stream → encryption by the layer → outer transport (TLS/REALITY/XHTTP…)
 ```
 
-Режим `0rtt` позволяет пропустить полное согласование при повторном
-подключении; `1rtt` всегда выполняет его целиком и допускает настройку
-формы трафика.
+The `0rtt` mode allows skipping the full negotiation on reconnect;
+`1rtt` always performs it in full and allows tuning the traffic
+shape.
 
-## Правила и гарантии
+## Rules and guarantees
 
-- **Неразобранная строка отвергается при проверке конфига** — с указанием
-  сегмента, где ошибка. Молчаливого отключения слоя быть не должно:
-  иначе пользователь считает трафик защищённым, а он не защищён.
-- **Схема должна совпасть с серверной** — иначе соединение не установится.
-- **Паддинг и задержка применимы только к `1rtt`** — в режиме `0rtt`
-  они не имеют смысла и должны отвергаться.
-- **Пустое значение и `none` эквивалентны** — слой выключен, поведение
-  штатное.
+- **An unparsable string is rejected at config check** — naming
+  the segment where the error is. Silent disabling of the layer must not happen:
+  otherwise the user believes the traffic is protected when it is not.
+- **The scheme must match the server's** — otherwise the connection will not be established.
+- **Padding and delay apply only to `1rtt`** — in `0rtt` mode
+  they make no sense and must be rejected.
+- **The empty value and `none` are equivalent** — the layer is off, behavior is
+  normal.
 
-## Границы
+## Boundaries
 
-- **Пост-квантовые механизмы самого REALITY — вне скоупа**, это [017-REALITY](../017-REALITY/FEATURE.md).
-- **Только клиентская сторона.**
-- **Внешних зависимостей фича не добавляет** — используется криптография
-  из стандартной библиотеки.
-- **Живым сервером проверена только форма `native.0rtt`.** `1rtt` с
-  паддингом/задержкой и виды `xorpub`/`random` разбираются и собираются,
-  но против реального сервера ещё не прогонялись.
+- **Post-quantum mechanisms of REALITY itself are out of scope**, that is [017-REALITY](../017-REALITY/FEATURE.md).
+- **Client side only.**
+- **The feature adds no external dependencies** — cryptography
+  from the standard library is used.
+- **Only the `native.0rtt` form has been verified against a live server.** `1rtt` with
+  padding/delay and the kinds `xorpub`/`random` are parsed and built,
+  but have not yet been run against a real server.
 
-## Задачи фичи
+## Tasks of the feature
 
-| Задача | Роль | Статус |
-|--------|------|--------|
-| [032 — VLESS_ENCRYPTION_MLKEM768](../../TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md) | Фича целиком: поле, разбор строки, согласование | C |
-| [050 — URLTEST_ZOMBIE_RUN_SURVIVES_RESTART](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) | Отменяемость хендшейка снаружи: дедлайн conn'а вокруг `Handshake` (ведётся в [HOTFIXES](../004-HOTFIXES/FEATURE.md); провод не меняется) | D |
-| [105 — VISION_OVER_VLESS_ENCRYPTION](../../TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md) | `flow: xtls-rprx-vision` поверх слоя: запись `CommonConn` в реестр TLS-conn'ов Vision | I |
+| Task | Role | Status |
+|------|------|--------|
+| [032 — VLESS_ENCRYPTION_MLKEM768](../../TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md) | The whole feature: field, string parsing, negotiation | C |
+| [050 — URLTEST_ZOMBIE_RUN_SURVIVES_RESTART](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) | Cancellability of the handshake from outside: a conn deadline around `Handshake` (tracked in [HOTFIXES](../004-HOTFIXES/FEATURE.md); the wire does not change) | D |
+| [105 — VISION_OVER_VLESS_ENCRYPTION](../../TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md) | `flow: xtls-rprx-vision` over the layer: registering `CommonConn` in the Vision TLS-conn register | I |
 
-## Документация
+## Documentation
 
-Ликбез по механике и реализации в форке — `docs-lx/xray-protocols-explained.md` / `.ru.md`: §5 VLESS encryption (угроза, ML-KEM и гибрид, рукопожатие, 0-RTT, вид на проводе, пример, популярные заблуждения).
+A primer on the mechanics and the implementation in the fork — `docs-lx/xray-protocols-explained.md` / `.ru.md`: §5 VLESS encryption (the threat, ML-KEM and the hybrid, the handshake, 0-RTT, the view on the wire, an example, common misconceptions).
 
-## Особенности сопровождения
+## Maintenance notes
 
-- **Единственный симптом любой ошибки — «не подключается».** Слой либо
-  сходится с сервером побайтово, либо нет; промежуточной диагностики
-  крипто-согласование не даёт.
-- **Проверка возможна только против эталонного сервера.** Синтетические
-  тесты подтверждают разбор строки, но не совместимость согласования.
-  Такая проверка состоялась на живой подписке: ws 0/8 → 6/8, grpc 0/5 → 4/4,
-  прочие группы транспортов не сдвинулись — эффект чисто от слоя.
-- **Проверять в связке с внешними слоями** — с REALITY и с транспортом
-  [XHTTP](../002-XHTTP/FEATURE.md), потому что реальные конфигурации
-  используют их вместе.
+- **The only symptom of any error is "does not connect".** The layer either
+  matches the server byte for byte or it does not; the crypto negotiation gives
+  no intermediate diagnostics.
+- **Verification is possible only against a reference server.** Synthetic
+  tests confirm the string parsing but not the compatibility of the negotiation.
+  Such a check took place on a live subscription: ws 0/8 → 6/8, grpc 0/5 → 4/4,
+  the other transport groups did not move — the effect is purely from the layer.
+- **Verify together with the outer layers** — with REALITY and with the
+  [XHTTP](../002-XHTTP/FEATURE.md) transport, because real configurations
+  use them together.

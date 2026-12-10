@@ -1,472 +1,474 @@
 # SPEC: 009 — WIRESOCK_MASQUERADE_PROFILES
 
-**Фича:** [AWG](../../FEATURES/003-AWG/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
-|------|----------|
-| Тип | F (feature) |
-| Статус | C (complete) |
+**Feature:** [AWG](../../FEATURES/003-AWG/FEATURE.md)
 
-Декларативные поля маскировки **`Id` / `Ip` / `Ib`** (домен / протокол / браузер) —
-из [WireSock Secure Connect](https://www.wiresock.net/) — которые **на уровне конфига
-разворачиваются в AmneziaWG `I1` CPS-строку**. Вместо ручного `i1=<b 0x...>` пользователь
-пишет осмысленные поля, а движок собирает пакет-приманку нужного протокола.
+| Field | Value |
+|-------|-------|
+| Type | F (feature) |
+| Status | C (complete) |
 
-Расширение [003 AWG2_CLIENT_ENDPOINT](../003-AWG2_CLIENT_ENDPOINT)
-и [005 AWG2_RANGED_MAGIC_HEADERS](../005-AWG2_RANGED_MAGIC_HEADERS).
-Тег `with_awg`; новые файлы в зонах lx; сабмодуль не трогается.
+Declarative masquerade fields **`Id` / `Ip` / `Ib`** (domain / protocol / browser) —
+from [WireSock Secure Connect](https://www.wiresock.net/) — which **at the config level
+expand into an AmneziaWG `I1` CPS string**. Instead of a hand-written `i1=<b 0x...>` the user
+writes meaningful fields, and the engine builds a decoy packet of the needed protocol.
+
+An extension of [003 AWG2_CLIENT_ENDPOINT](../003-AWG2_CLIENT_ENDPOINT)
+and [005 AWG2_RANGED_MAGIC_HEADERS](../005-AWG2_RANGED_MAGIC_HEADERS).
+Tag `with_awg`; new files in the lx zones; the submodule is not touched.
 
 ---
 
-## 1. Что это
+## 1. What this is
 
-`Id/Ip/Ib` — декларативная обёртка над `I1`. На корне endpoint'а пользователь задаёт:
+`Id/Ip/Ib` is a declarative wrapper over `I1`. At the root of the endpoint the user sets:
 
 ```jsonc
 { "type": "wireguard", /* ... */ "id": "www.google.com", "ip": "quic", "ib": "chrome" }
 ```
 
-и получает сгенерированную `i1`-строку, как если бы вписал её руками. Новый рантайм в
-device не добавляется — генерация целиком в option/transport-слое.
+and gets a generated `i1` string, as if they had written it by hand. No new runtime is added to
+the device — generation lives entirely in the option/transport layer.
 
-| Поле | Имя | Значение |
-|------|-----|----------|
-| `Id` | **Domain** | домен для маскировки (массовый легитимный: `www.google.com`, `ozon.ru`…). Идёт на провод как SNI / QNAME / SIP-host |
-| `Ip` | **Protocol** | протокол маскировки: **quic** \| **dns** \| **stun** \| **sip** |
-| `Ib` | **Browser** | `chrome` \| `chrome-full` \| `firefox` \| `curl`. Валидируется; только при `ip=quic`. Задаёт и TLS-отпечаток ClientHello (uTLS, тег `with_utls`), и раскладку фреймов Initial: `chrome` — Chrome 155 без PQ key_share, один Initial 1250б; `chrome-full` — **экспериментальный**, в клиентах не реализуется: Chrome 155 с X25519MLKEM768, один Initial ~2КБ (IP-фрагментация, на LTE не проходит); `firefox` — Firefox 148 по захвату 149, заголовок neqo; `""`/`curl` и сборка без `with_utls` — generic CH. См. §3.1, §4 |
+| Field | Name | Meaning |
+|-------|------|---------|
+| `Id` | **Domain** | the masquerade domain (a mass-market legitimate one: `www.google.com`, `ozon.ru`…). Goes onto the wire as SNI / QNAME / SIP host |
+| `Ip` | **Protocol** | the masquerade protocol: **quic** \| **dns** \| **stun** \| **sip** |
+| `Ib` | **Browser** | `chrome` \| `chrome-full` \| `firefox` \| `curl`. Validated; only with `ip=quic`. Sets both the TLS fingerprint of the ClientHello (uTLS, tag `with_utls`) and the frame layout of the Initial: `chrome` — Chrome 155 without a PQ key_share, one 1250 B Initial; `chrome-full` — **experimental**, not implemented in clients: Chrome 155 with X25519MLKEM768, one Initial of ~2 KB (IP fragmentation, does not pass on LTE); `firefox` — Firefox 148 from a capture of 149, neqo header; `""`/`curl` and a build without `with_utls` — generic CH. See §3.1, §4 |
 
-> Нейминг проприетарный WireSock (`i`nterface **d**omain/**p**rotocol/**b**rowser); `ip` —
-> это «protocol», НЕ IP-адрес. Эти ключи понимают только WireSock и это ядро; меняться
-> не могут (контракт на входе). Результат же — стандартный AmneziaWG `i1` CPS-тег.
-
----
-
-## 2. Механизм — I1 CPS
-
-Генерируется CPS-строка в option/transport-слое; device-стек не меняется, сабмодуль
-`submodules/wireguard-go` не трогается. Путь: option → `masqueI1` → `awgIpcLines` →
-vendored `obf.go` (`newObfChain`). `I1`-пакет шлётся приманкой перед handshake с
-`Obfuscate(buf, nil)` (src=nil, реальных данных нет — `send.go:135`).
-
-Семантика CPS-движка (`submodules/wireguard-go/device/obf.go`): `<b 0xHEX>` статичные
-байты · `<r N>` N криптослучайных байт · `<rc N>` ASCII-буквы · `<rd N>` цифры. Decoy
-самодостаточен — это `<b>`-скелет плюс, где нужно, `<r>/<rc>/<rd>`-энтропия.
-
-S1–S4 padding не используется: он невозможен против Cloudflare WARP (init/response
-должны оставаться бит-в-бит как plain WG, иначе сервер отвергает handshake), ради
-упрощения коннекта к которому фича и существует.
+> The naming is WireSock's own (`i`nterface **d**omain/**p**rotocol/**b**rowser); `ip` is
+> "protocol", NOT an IP address. Only WireSock and this core understand these keys; they
+> cannot change (the input contract). The result is a standard AmneziaWG `i1` CPS tag.
 
 ---
 
-## 3. Профили
+## 2. Mechanism — I1 CPS
 
-Все профили — собственные клиент-инициированные генераторы: `quic` — фрагментированный QUIC
-Initial (§3.1), `stun` — WebRTC Binding **Request** (§3.2), `dns` — клиентский DNS query (§3.3),
-`sip` — первый пакет звонка: полный INVITE (i1), §3.2. Структура — стандартный SIP call-setup
-(RFC 3261 §17). LDH-валидатор домена совпадает с
-WireSock-референсом ([`amneziawg-install`](https://github.com/wiresock/amneziawg-install), MIT),
+A CPS string is generated in the option/transport layer; the device stack does not change, the submodule
+`submodules/wireguard-go` is not touched. The path: option → `masqueI1` → `awgIpcLines` →
+vendored `obf.go` (`newObfChain`). The `I1` packet is sent as a decoy before the handshake with
+`Obfuscate(buf, nil)` (src=nil, there is no real data — `send.go:135`).
+
+CPS engine semantics (`submodules/wireguard-go/device/obf.go`): `<b 0xHEX>` static
+bytes · `<r N>` N cryptographically random bytes · `<rc N>` ASCII letters · `<rd N>` digits. The decoy
+is self-contained — it is a `<b>` skeleton plus, where needed, `<r>/<rc>/<rd>` entropy.
+
+S1–S4 padding is not used: it is impossible against Cloudflare WARP (init/response
+must stay bit for bit as in plain WG, otherwise the server rejects the handshake), and the feature exists
+to simplify connecting to it.
+
+---
+
+## 3. Profiles
+
+All profiles are our own client-initiated generators: `quic` — a fragmented QUIC
+Initial (§3.1), `stun` — a WebRTC Binding **Request** (§3.2), `dns` — a client DNS query (§3.3),
+`sip` — the first packet of a call: a full INVITE (i1), §3.2. The structure is a standard SIP call setup
+(RFC 3261 §17). The LDH validator of the domain matches the
+WireSock reference ([`amneziawg-install`](https://github.com/wiresock/amneziawg-install), MIT),
 `quic_handshake.rs::is_valid_sni_hostname`.
 
-> **Device-результат (тест-телефон, LTE с активным DPI):** на момент прошлых прогонов проходил
-> **только `quic`** (~340 мс); `stun` (Binding Request и полный WebRTC-вариант с
-> MESSAGE-INTEGRITY) и `dns` (query QR=0, QTYPE HTTPS) — **Timeout**. `sip` тогда был одиночным
-> пакетом и не проверялся отдельно.
+> **Device result (test phone, LTE with an active DPI):** at the time of the past runs only
+> **`quic`** passed (~340 ms); `stun` (Binding Request and the full WebRTC variant with
+> MESSAGE-INTEGRITY) and `dns` (query QR=0, QTYPE HTTPS) — **Timeout**. `sip` was then a single
+> packet and was not checked separately.
 >
-> **Гипотеза, которую мы сейчас проверяем.** Почему `dns`/`stun`/`sip` упирались в Timeout,
-> точно **не установлено**. Рабочая гипотеза была «DPI режет STUN/DNS/SIP к WARP-edge
-> `162.159.x:2408` как класс протокола» (raw STUN/DNS/SIP к дата-центровому IP аномальны по
-> назначению), но это не доказано. `sip` одно время был парой i1 = INVITE, i2 = `100 Trying`;
-> 09.10.2026 вторая половина убрана: `100 Trying` — ответ сервера, клиент его не шлёт, а
-> серверная сторона WireSock (`amneziawg-proxy`) отвечает на INVITE своим `100 Trying` сама.
-> Профиль рассчитан на работу с `junk`. Заработает ли это против WARP —
-> **ожидает device-проверки**; `quic` остаётся подтверждённо рабочим механизмом, `dns`/`stun`
-> реализованы в правильной клиент-инициированной форме и сохранены для проверки/других провайдеров.
+> **The hypothesis we are checking now.** Why `dns`/`stun`/`sip` ended in Timeout is
+> **not established** for certain. The working hypothesis was "the DPI cuts STUN/DNS/SIP to the WARP edge
+> `162.159.x:2408` as a protocol class" (raw STUN/DNS/SIP to a data-center IP is anomalous by
+> destination), but this is not proven. `sip` was for a time a pair i1 = INVITE, i2 = `100 Trying`;
+> on 2026-10-09 the second half was removed: `100 Trying` is the server's reply, the client does not send it, and
+> the WireSock server side (`amneziawg-proxy`) answers the INVITE with its own `100 Trying`.
+> The profile is designed to work with `junk`. Whether this will work against WARP —
+> **awaits a device check**; `quic` remains the confirmed working mechanism, `dns`/`stun`
+> are implemented in the right client-initiated form and kept for checks / other providers.
 
-### 3.1 QUIC — один Initial с целым ClientHello
+### 3.1 QUIC — one Initial with a whole ClientHello
 
-`ip=quic` эмитит полный **QUIC Initial (RFC 9001)** с ClientHello, где `Id` идёт как **SNI**.
-Весь ClientHello лежит в **одном** Initial; заголовок и раскладка CRYPTO-фреймов повторяют стек
-того браузера, чей отпечаток несёт ClientHello (`Ib`, §4). Эталоны — захваты в
-`transport/wireguard/testdata/` (Chrome 147, Firefox 149; README с происхождением) и захват
-Chrome 133 из LxBox §618:
+`ip=quic` emits a full **QUIC Initial (RFC 9001)** with a ClientHello where `Id` goes as the **SNI**.
+The whole ClientHello lies in **one** Initial; the header and the layout of the CRYPTO frames repeat the stack
+of the browser whose fingerprint the ClientHello carries (`Ib`, §4). The references are the captures in
+`transport/wireguard/testdata/` (Chrome 147, Firefox 149; a README with the origin) and a capture of
+Chrome 133 from LxBox §618:
 
-| `Ib` | ClientHello | Раскладка фреймов | Заголовок | Датаграмма |
+| `Ib` | ClientHello | Frame layout | Header | Datagram |
 |---|---|---|---|---|
-| `chrome` | Chrome 155 без PQ key_share (~470б) | **chaos** — как `QuicChaosProtector` в quiche | SCID 0, pn_len 1, pn=1 | 1250б |
-| `chrome-full` (**экспериментальный**) | Chrome 155 с X25519MLKEM768 (~1.75КБ) | chaos | то же | ~1.9–2.1КБ, один QUIC-пакет, IP-слой режет на 2 фрагмента |
-| `firefox` | Firefox 148/149 без PQ (~665б) | **плоская** — один CRYPTO, без PADDING внутри | SCID 3 байта, pn_len 2, pn случайный, QUIC-пакет по размеру фреймов + **нули после него** до 1252 (neqo) | 1252б |
-| `""` / `curl` | generic (~294б) | плоская + PADDING внутри (ngtcp2 / quic-go) | SCID 0, pn_len 1, pn=0 | 1250б |
+| `chrome` | Chrome 155 without a PQ key_share (~470 B) | **chaos** — like `QuicChaosProtector` in quiche | SCID 0, pn_len 1, pn=1 | 1250 B |
+| `chrome-full` (**experimental**) | Chrome 155 with X25519MLKEM768 (~1.75 KB) | chaos | the same | ~1.9–2.1 KB, one QUIC packet, the IP layer cuts it into 2 fragments |
+| `firefox` | Firefox 148/149 without PQ (~665 B) | **flat** — one CRYPTO, no PADDING inside | SCID 3 bytes, pn_len 2, pn random, a QUIC packet sized to the frames + **zeros after it** up to 1252 (neqo) | 1252 B |
+| `""` / `curl` | generic (~294 B) | flat + PADDING inside (ngtcp2 / quic-go) | SCID 0, pn_len 1, pn=0 | 1250 B |
 
-**Decoy генерируется на каждый хендшейк.** Для `ip=quic` `awgIpcLines` не пишет статичный `i1`:
-движок получает генератор (`SetDecoyPacketsFunc`, lx-хук в форке wireguard-go) и перед каждым
-handshake initiation — старт, rekey каждые 120 с, пробуждение, реконнект — зовёт его и шлёт свежий
-Initial с новыми DCID/SCID, TLS random, key_share, раскладкой и шифртекстом. Статичный `<b>`-блоб
-(так было до 09.10.2026) повторял одну и ту же датаграмму байт-в-байт каждые две минуты: хеш-сигнатура
-для DPI, повтор Initial уже открытого соединения для QUIC-aware узла и постоянный DCID как
-идентификатор устройства. Профили `dns`/`stun`/`sip` остаются статичным CPS с `<r>`-энтропией: их
-байты не связаны AEAD, движок рандомизирует их сам. Тем самым `id`/`ip`/`ib` для QUIC — не сахар,
-разворачиваемый один раз в `i1`, а параметры живого генератора.
+**The decoy is generated for every handshake.** For `ip=quic`, `awgIpcLines` does not write a static `i1`:
+the engine gets a generator (`SetDecoyPacketsFunc`, an lx hook in the wireguard-go fork) and before every
+handshake initiation — start, rekey every 120 s, wake-up, reconnect — it calls it and sends a fresh
+Initial with new DCID/SCID, TLS random, key_share, layout and ciphertext. A static `<b>` blob
+(as it was before 2026-10-09) repeated one and the same datagram byte for byte every two minutes: a hash signature
+for the DPI, a replay of the Initial of an already open connection for a QUIC-aware node, and a constant DCID
+as a device identifier. The `dns`/`stun`/`sip` profiles stay a static CPS with `<r>` entropy: their
+bytes are not bound by an AEAD, the engine randomizes them itself. So `id`/`ip`/`ib` for QUIC is not sugar
+expanded once into `i1`, but the parameters of a live generator.
 
-**Device-verified (LTE).** 09.10.2026, телефон CPH2411, Tele2, Wi-Fi выключен, VPN приложения
-остановлен, проверка владельца по узлам папки `EXP-009 rc.1` (блобы rc.1 как статичный `i1` в
-ядре lx.11, у каждого узла свой WARP-аккаунт): `P` (чистый WG, контроль) — не работает;
-**`ib=chrome` — работает**; **`ib=firefox` — работает**; **`ib=curl`/generic — работает**;
-`ib=chrome-full` — не работает. Решение владельца: схемы `chrome` (Chrome 155 без PQ,
-QUIC-ClientHello Chrome, chaos-раскладка, один Initial 1250 байт), `firefox` (Firefox 148 по
-захвату 149, SCID 3, pn_len 2, 1252 байта с нулями после пакета) и `curl`/generic (ClientHello
-~294 байта, один CRYPTO + PADDING, 1250 байт) считаются **подтверждёнными на устройстве**.
-Общий знаменатель всех проходящих форм — весь ClientHello в одном Initial под MTU; содержимое
-ClientHello и раскладка фреймов на проход LTE-DPI не влияют. Тем же днём на том же стенде
-`ip=dns` (EDNS-query без опций) и `ip=sip` (один INVITE) к WARP — **не работают**: как и в
-июньском прогоне, к WARP-endpoint `:2408` проходит только decoy в форме QUIC; `dns`/`sip`
-остаются для серверов, которые на такой decoy отвечают (WireSock `amneziawg-proxy` в режимах
-`dns`/`sip`), против WARP их не применять. `chrome-full` на мобильной сети непригоден: фрагментированный IP-пакет до
-WARP не доходит (согласуется с частичным проходом F в §618 на проводе). На Маке (провод,
-08.10 23:52) `chrome` 6/6 при контроле 0/3.
+**Device-verified (LTE).** 2026-10-09, phone CPH2411, Tele2, Wi-Fi off, the app's VPN
+stopped, the owner's check on the nodes of the folder `EXP-009 rc.1` (the rc.1 blobs as a static `i1` in
+core lx.11, every node with its own WARP account): `P` (plain WG, the control) — does not work;
+**`ib=chrome` — works**; **`ib=firefox` — works**; **`ib=curl`/generic — works**;
+`ib=chrome-full` — does not work. The owner's decision: the schemes `chrome` (Chrome 155 without PQ,
+the Chrome QUIC ClientHello, chaos layout, one 1250-byte Initial), `firefox` (Firefox 148 from a
+capture of 149, SCID 3, pn_len 2, 1252 bytes with zeros after the packet) and `curl`/generic (a ClientHello
+of ~294 bytes, one CRYPTO + PADDING, 1250 bytes) are considered **confirmed on the device**.
+The common denominator of all passing forms is the whole ClientHello in one Initial under the MTU; the content of the
+ClientHello and the frame layout do not affect passing the LTE DPI. The same day on the same stand
+`ip=dns` (an EDNS query without options) and `ip=sip` (one INVITE) to WARP — **do not work**: as in the
+June run, only a decoy in the QUIC form passes to the WARP endpoint `:2408`; `dns`/`sip`
+remain for servers that answer such a decoy (WireSock `amneziawg-proxy` in the modes
+`dns`/`sip`), do not use them against WARP. `chrome-full` is unfit on a mobile network: a fragmented IP packet does not reach
+WARP (consistent with the partial pass of F in §618 on the wire). On the Mac (wire,
+10-08 23:52) `chrome` 6/6 with the control 0/3.
 
-**Chaos-раскладка** — пошаговая копия `QuicChaosProtector::BuildDataPacket`
-(`quiche/quic/core/quic_chaos_protector.cc`), константы quiche: исходный CRYPTO режется
-2–10 раз в случайной точке случайного фрейма (итого до 11 CRYPTO; первый разрез всегда удаётся, следующие могут попасть на однобайтовый кусок и пропасть, как у Chrome), добавляется 2–10 PING,
-бюджет PADDING размазывается случайными кусками перед фреймами, затем весь список фреймов
-перемешивается Fisher–Yates. Порядок не закреплён ничем: фрейм с `offset=0` бывает и первым, и
-нет, как у живого Chrome. Единственный параметр генератора — диапазон размера датаграммы
-(`quicGenParams`); число фреймов и PING не настраивается, оно хромовское.
+**Chaos layout** is a step-by-step copy of `QuicChaosProtector::BuildDataPacket`
+(`quiche/quic/core/quic_chaos_protector.cc`), with the quiche constants: the original CRYPTO is cut
+2–10 times at a random point of a random frame (up to 11 CRYPTO in total; the first cut always succeeds, the next ones may land on a one-byte piece and be lost, as in Chrome), 2–10 PING are added,
+the PADDING budget is smeared in random pieces before the frames, then the whole list of frames is
+shuffled with Fisher–Yates. The order is pinned by nothing: the frame with `offset=0` is sometimes first and sometimes
+not, like in live Chrome. The only generator parameter is the datagram size range
+(`quicGenParams`); the number of frames and PING is not configurable, it is Chrome's own.
 
-**Почему один пакет.** Полевые прогоны LxBox §617/§618 (Мак, LTE): порядок CRYPTO-фреймов
-нагрузки не несёт — in-order и перемешанный Initial проходят одинаково; давится инициация, в
-которой ClientHello размазан по **нескольким** Initial (включая побайтовую копию трёх пакетов
-живого Chrome с ML-KEM). Поэтому `chrome-full` не повторяет трёхпакетный первый бросок Chrome,
-а кладёт тот же ClientHello в один Initial больше MTU: на уровне QUIC это один пакет, на
-проводе — два IP-фрагмента. Цена — зависимость от прохождения IP-фрагментов на пути (§618: F
-проходил частично). Прежнее объяснение «DPI парсит первый фрейм как начало и fail-open'ится»
-опровергнуто §617 и из кода убрано.
+**Why one packet.** The LxBox field runs §617/§618 (Mac, LTE): the order of CRYPTO frames
+carries no payload — an in-order and a shuffled Initial pass equally; what gets choked is an initiation in
+which the ClientHello is smeared over **several** Initials (including a byte-for-byte copy of the three packets
+of live Chrome with ML-KEM). So `chrome-full` does not repeat Chrome's three-packet first burst,
+but puts the same ClientHello into one Initial larger than the MTU: at the QUIC level it is one packet, on the
+wire — two IP fragments. The price is a dependence on IP fragments passing on the path (§618: F
+passed partially). The earlier explanation "the DPI parses the first frame as the beginning and fails open"
+was refuted by §617 and removed from the code.
 
-`i1` — decoy (src=nil, шлётся перед WG-handshake); реальный TLS-handshake он не завершает,
-его задача — валидный первый пакет QUIC-сессии к CDN перед потоком.
+`i1` is a decoy (src=nil, sent before the WG handshake); it does not complete a real TLS handshake,
+its job is a valid first packet of a QUIC session to a CDN before the flow.
 
-Инварианты (проверяются обратным разбором в тестах):
-- **chaos** (`chrome`, `chrome-full`): 2 ≤ CRYPTO ≤ 11, 2 ≤ PING ≤ 10, PADDING есть, pn=1, SCID
-  пуст; на выборке из 200 пакетов `offset=0` встречается и первым, и не первым;
-- **плоская** (`firefox`, `""`, `curl`): ровно один CRYPTO с `offset=0`, он первый, PING нет;
-  `firefox` — SCID 3, pn_len 2, нули после пакета, PADDING внутри нет; generic — PADDING-хвост
-  внутри, pn=0;
-- **паритет с захватами** (`TestQUICInitialCaptureParity`): оба `.bin` расшифровываются нашим
-  крипто (known-answer), набор расширений и набор transport parameters сгенерированного ClientHello
-  совпадают с захватом (Firefox — и порядок расширений); у `chrome-full` и захватов первый key_share
-  — гибрид;
-- **динамика** (`TestAwgIpcLinesQUICDynamicDecoy`): для `ip=quic` `i1`/`i2` пусты, генератор даёт
-  по одному Initial на вызов с разными DCID и шифртекстом; для `dns` `i1` статичный;
-- **I4.** объединение CRYPTO-фреймов по offset = непрерывный валидный ClientHello `[0..N)`,
-  без дыр/перекрытий, SNI на месте.
+Invariants (checked by reverse parsing in the tests):
+- **chaos** (`chrome`, `chrome-full`): 2 ≤ CRYPTO ≤ 11, 2 ≤ PING ≤ 10, PADDING is present, pn=1, SCID
+  empty; on a sample of 200 packets `offset=0` occurs both first and not first;
+- **flat** (`firefox`, `""`, `curl`): exactly one CRYPTO with `offset=0`, it is first, no PING;
+  `firefox` — SCID 3, pn_len 2, zeros after the packet, no PADDING inside; generic — a PADDING tail
+  inside, pn=0;
+- **parity with the captures** (`TestQUICInitialCaptureParity`): both `.bin` files are decrypted by our
+  crypto (known-answer), the extension set and the transport parameter set of the generated ClientHello
+  match the capture (Firefox — and the extension order too); for `chrome-full` and the captures the first key_share
+  is a hybrid;
+- **dynamics** (`TestAwgIpcLinesQUICDynamicDecoy`): for `ip=quic` `i1`/`i2` are empty, the generator gives
+  one Initial per call with different DCID and ciphertext; for `dns` `i1` is static;
+- **I4.** The union of the CRYPTO frames by offset = a continuous valid ClientHello `[0..N)`,
+  with no holes/overlaps, the SNI in place.
 
-Крипта — RFC 9001 §5 (HKDF-Extract по DCID → `client in` → `quic key/iv/hp`,
-AES-128-GCM, header protection; pn_len 1 или 2 по профилю). Свежие DCID/SCID + TLS random +
-ephemeral x25519 на каждый вызов → разный ciphertext. Пакет 1250б (length-поле 1232) у chrome и
-generic, 1252б у firefox; `chrome-full` растёт под ClientHello (+128б запаса на chaos).
+The crypto is RFC 9001 §5 (HKDF-Extract by DCID → `client in` → `quic key/iv/hp`,
+AES-128-GCM, header protection; pn_len 1 or 2 by profile). A fresh DCID/SCID + TLS random +
+an ephemeral x25519 on every call → different ciphertext. The packet is 1250 B (length field 1232) for chrome and
+generic, 1252 B for firefox; `chrome-full` grows to fit the ClientHello (+128 B of headroom for chaos).
 
 ### 3.2 DNS / STUN / SIP
 
-- **dns** — клиентский DNS **query**. Flags `0x0100` (QR=0, RD=1; byte2 ноль), QDCOUNT=1,
-  ARCOUNT=1; QNAME из `Id`, QTYPE **HTTPS** (`0x0041`, RR-type 65 — самый частый запрос
-  современного браузера), QCLASS IN; OPT RR (TYPE `0x0029`, CLASS=1232, TTL=0, DO=0,
-  **RDLENGTH 0 — без опций**, как у stub-резолвера) → весь датаграм парсится как один DNS query
-  без хвоста. TXID `<r 2>` свежий на пакет. Прежняя неизвестная EDNS-опция `0xFDE9` с 40
-  случайными байтами (наследие серверного S1-хвоста WireSock) убрана 09.10.2026: такого не шлёт ни
-  один резолвер, диссектор это помечает. Query, а не response: клиент первым шлёт запрос.
-  Генератор — `masqueDNSQueryCPS`.
-- **stun** — WebRTC Binding **Request**. type `0x0001`, magic cookie `0x2112A442`, свежий
-  txn; атрибуты USERNAME (`0x0006`), ICE-CONTROLLING (`0x802a`), PRIORITY (`0x0024`),
+- **dns** — a client DNS **query**. Flags `0x0100` (QR=0, RD=1; byte2 zero), QDCOUNT=1,
+  ARCOUNT=1; QNAME from `Id`, QTYPE **HTTPS** (`0x0041`, RR type 65 — the most frequent query of a
+  modern browser), QCLASS IN; an OPT RR (TYPE `0x0029`, CLASS=1232, TTL=0, DO=0,
+  **RDLENGTH 0 — no options**, like a stub resolver) → the whole datagram parses as one DNS query
+  with no tail. The TXID `<r 2>` is fresh per packet. The former unknown EDNS option `0xFDE9` with 40
+  random bytes (a legacy of the WireSock server S1 tail) was removed on 2026-10-09: no
+  resolver sends that, a dissector flags it. A query, not a response: the client sends the query first.
+  The generator is `masqueDNSQueryCPS`.
+- **stun** — a WebRTC Binding **Request**. type `0x0001`, magic cookie `0x2112A442`, a fresh
+  txn; attributes USERNAME (`0x0006`), ICE-CONTROLLING (`0x802a`), PRIORITY (`0x0024`),
   SOFTWARE (`0x8022` = `libwebrtc`), MESSAGE-INTEGRITY (`0x0008`, HMAC-SHA1), FINGERPRINT
-  (`0x8028`, CRC-32). Request, а не response: клиент первым шлёт именно запрос.
-  MESSAGE-INTEGRITY структурно валиден, но по произвольному ICE-ключу (реального пароля у
-  decoy нет — on-path DPI HMAC всё равно не проверит). Свежая энтропия на вызов; hostname не
-  несёт. Генератор — `stun_request_awg.go`.
-- **sip** — первый пакет SIP-звонка (call setup, RFC 3261 §17): **i1 = полный INVITE**
-  (request-line + Via(branch=z9hG4bK)/To(без tag)/From(tag)/Call-ID/CSeq:N INVITE/Max-Forwards:70/
-  Contact/Content-Type/`Content-Length: 0`, **без SDP-тела**), одна самостоятельная валидная
-  UDP-датаграмма; `i2` пуст. История форм: фрагментация одного INVITE (head→i1, SDP→i2) оставляла
-  каждую датаграмму битой (UDP не реассемблируется); пара INVITE (i1) + `100 Trying` (i2) клала
-  **серверный ответ в клиентский слот** — UAC никогда не шлёт `100 Trying`, а серверная сторона
-  WireSock отвечает на INVITE своим `100 Trying` (убрано 09.10.2026). Идентификаторы диалога
-  (branch/tag/Call-ID/CSeq) запекаются в `<b>` (`newSIPDialog` → `masqueSIPInviteCPS`), чтобы
-  заголовки одного сообщения согласовались. Имена пользователей (display + local) и (если `Id`
-  пуст) host — произносимые `PseudoGen`-строки, свежие на генерацию; это **не** хардкод
-  RFC-примера `alice@atlanta.com`/`bob@biloxi.com` (он — публичный DPI-маяк). `Id` опционален:
-  задан → host, пуст → `pgHost()`. Явный пользовательский `i2` рядом с `id/ip/ib` проходит как
-  есть. Генератор — `sip_invite_awg.go`.
-  **Требует junk** (`jc/jmin/jmax > 0`): профиль рассчитан на отправку вместе с junk-пакетами в
-  том же пред-handshake-залпе.
+  (`0x8028`, CRC-32). A request, not a response: the client sends exactly a request first.
+  MESSAGE-INTEGRITY is structurally valid, but over an arbitrary ICE key (the decoy has no real password —
+  an on-path DPI will not check the HMAC anyway). Fresh entropy per call; it carries no
+  hostname. The generator is `stun_request_awg.go`.
+- **sip** — the first packet of a SIP call (call setup, RFC 3261 §17): **i1 = a full INVITE**
+  (request line + Via(branch=z9hG4bK)/To(no tag)/From(tag)/Call-ID/CSeq:N INVITE/Max-Forwards:70/
+  Contact/Content-Type/`Content-Length: 0`, **no SDP body**), one self-contained valid
+  UDP datagram; `i2` is empty. History of the forms: fragmenting one INVITE (head→i1, SDP→i2) left
+  every datagram broken (UDP does not reassemble); a pair INVITE (i1) + `100 Trying` (i2) put a
+  **server reply into the client slot** — a UAC never sends `100 Trying`, and the WireSock server side
+  answers the INVITE with its own `100 Trying` (removed on 2026-10-09). The dialog identifiers
+  (branch/tag/Call-ID/CSeq) are baked into `<b>` (`newSIPDialog` → `masqueSIPInviteCPS`), so that the
+  headers of one message agree. The user names (display + local) and (if `Id`
+  is empty) the host are pronounceable `PseudoGen` strings, fresh per generation; this is **not** a hardcode of
+  the RFC example `alice@atlanta.com`/`bob@biloxi.com` (it is a public DPI beacon). `Id` is optional:
+  set → host, empty → `pgHost()`. An explicit user `i2` next to `id/ip/ib` passes through
+  as is. The generator is `sip_invite_awg.go`.
+  **Requires junk** (`jc/jmin/jmax > 0`): the profile is designed to be sent together with junk packets in
+  the same pre-handshake burst.
 
 ---
 
-## 4. Браузер (`Ib`)
+## 4. Browser (`Ib`)
 
-`Ib` валидируется (`chrome|chrome-full|firefox|curl`, только при `ip=quic`) и управляет
-**JA3/JA4 ClientHello** (build с `with_utls`) и **раскладкой фреймов** Initial (§3.1):
+`Ib` is validated (`chrome|chrome-full|firefox|curl`, only with `ip=quic`) and controls the
+**JA3/JA4 of the ClientHello** (a build with `with_utls`) and the **frame layout** of the Initial (§3.1):
 
-- **`ib=""` / `ib=curl`** → собственный generic ClientHello (~294б). uTLS не имеет
-  curl-QUIC-fingerprint, поэтому curl деградирует на generic. Плоская раскладка.
-- **`ib=chrome`** → ClientHello через **uTLS** (форк-сабмодуль `submodules/utls`, тот же, что у
-  REALITY): пресет `HelloChrome_155` описывает **TCP**-ClientHello Chrome, а QUIC-ClientHello у
-  браузера другой, поэтому спека перестраивается по захватам Chrome 133 (LxBox §618) и Chrome 147
-  (`testdata/chrome_147_initial.bin`): шифры — только три TLS 1.3 (без GREASE и TLS 1.2); группы
-  `X25519, P-256, P-384` без GREASE; расширения ровно те 11, что шлёт Chrome в QUIC:
-  `server_name`, `supported_groups`, ALPN `h3`, `signature_algorithms` (9 алгоритмов из захвата),
+- **`ib=""` / `ib=curl`** → our own generic ClientHello (~294 B). uTLS has no
+  curl-QUIC fingerprint, so curl degrades to generic. Flat layout.
+- **`ib=chrome`** → a ClientHello through **uTLS** (the fork submodule `submodules/utls`, the same as for
+  REALITY): the preset `HelloChrome_155` describes Chrome's **TCP** ClientHello, while the browser's QUIC ClientHello
+  is different, so the spec is rebuilt from the captures of Chrome 133 (LxBox §618) and Chrome 147
+  (`testdata/chrome_147_initial.bin`): ciphers — only the three TLS 1.3 ones (no GREASE and no TLS 1.2); groups
+  `X25519, P-256, P-384` without GREASE; extensions exactly the 11 that Chrome sends in QUIC:
+  `server_name`, `supported_groups`, ALPN `h3`, `signature_algorithms` (9 algorithms from the capture),
   `key_share`, `psk_key_exchange_modes`, `supported_versions`, `compress_certificate`, ALPS `h3`,
-  GREASE ECH и **`quic_transport_parameters`** (57) с параметрами Chrome: `initial_rtt` (0x3127,
-  шлётся всегда, значение из правдоподобного диапазона), `max_datagram_frame_size` 65536,
-  `version_information` v1+GREASE, `max_udp_payload_size` 1472, лимиты 6/15 МБ, 100/103 потоков,
-  idle 30 с, пустой `initial_source_connection_id`, GREASE-параметр со случайной длиной 0–15;
-  **порядок параметров перемешивается** на каждый вызов (quiche тасует: у 133 и 147 он разный).
-  Не шлётся, как и у Chrome в QUIC: GREASE-расширения, `trust_anchors` (в 147 его нет),
+  GREASE ECH and **`quic_transport_parameters`** (57) with Chrome's parameters: `initial_rtt` (0x3127,
+  always sent, the value from a plausible range), `max_datagram_frame_size` 65536,
+  `version_information` v1+GREASE, `max_udp_payload_size` 1472, limits 6/15 MB, 100/103 streams,
+  idle 30 s, an empty `initial_source_connection_id`, a GREASE parameter of random length 0–15;
+  **the parameter order is shuffled** on every call (quiche shuffles: 133 and 147 differ).
+  Not sent, as with Chrome in QUIC: GREASE extensions, `trust_anchors` (not in 147),
   `ec_point_formats`, `status_request`, SCT, `session_ticket`, `extended_master_secret`,
-  `renegotiation_info`; `pre_shared_key`/`early_data`/token — атрибуты повторного визита. Гибрид
-  `X25519MLKEM768` (~1.2КБ) удалён из supported_groups и key_share — ClientHello (~470б)
-  помещается в один Initial 1250б; это отпечаток Chrome 155 с
-  `PostQuantumKeyAgreementEnabled=false`. Chaos-раскладка, SCID пуст, pn_len 1, pn=1.
-- **`ib=chrome-full`** — **экспериментальный режим, решение владельца 09.10.2026: в клиентах
-  (LxBox, лаунчер, пресеты) не реализуется и в UI не выносится**; остаётся в ядре для стендов.
-  Та же QUIC-спека, гибридный key_share **сохранён** первым в key_share (ClientHello ~1.75КБ),
-  один Initial ~1.9–2.1КБ больше MTU. Отпечаток текущего Chrome; датаграмма не хромовская
-  (Chrome шлёт три по 1250), выбор обоснован в §3.1. **На LTE не проходит** (09.10.2026, §3.1):
-  IP-фрагменты до WARP не доходят; против WireSock-сервера на quinn (>1480 байт) не проверялся.
-- **`ib=firefox`** → пресет `HelloFirefox_148`, перестроенный под QUIC по захвату Firefox 149
-  (`testdata/firefox_149_initial.bin`): три шифра TLS 1.3 в порядке NSS; 15 расширений **в
-  порядке захвата** (NSS в QUIC упорядочивает иначе, чем в TCP): `extended_master_secret`,
+  `renegotiation_info`; `pre_shared_key`/`early_data`/token are attributes of a repeat visit. The hybrid
+  `X25519MLKEM768` (~1.2 KB) is removed from supported_groups and key_share — the ClientHello (~470 B)
+  fits into one 1250 B Initial; this is the fingerprint of Chrome 155 with
+  `PostQuantumKeyAgreementEnabled=false`. Chaos layout, SCID empty, pn_len 1, pn=1.
+- **`ib=chrome-full`** — **an experimental mode, the owner's decision 2026-10-09: it is not implemented in clients
+  (LxBox, launcher, presets) and is not surfaced in the UI**; it stays in the core for stands.
+  The same QUIC spec, the hybrid key_share is **kept** first in key_share (ClientHello ~1.75 KB),
+  one Initial of ~1.9–2.1 KB, larger than the MTU. The fingerprint of current Chrome; the datagram is not Chrome's
+  (Chrome sends three of 1250), the choice is justified in §3.1. **Does not pass on LTE** (2026-10-09, §3.1):
+  IP fragments do not reach WARP; not checked against a WireSock server on quinn (>1480 bytes).
+- **`ib=firefox`** → the preset `HelloFirefox_148`, rebuilt for QUIC from a capture of Firefox 149
+  (`testdata/firefox_149_initial.bin`): three TLS 1.3 ciphers in NSS order; 15 extensions **in
+  capture order** (NSS orders them differently in QUIC than in TCP): `extended_master_secret`,
   `delegated_credentials`, `record_size_limit`, ALPN `h3`, `status_request`,
   `signature_algorithms` (11), `renegotiation_info`, `compress_certificate`, `server_name`,
   `key_share` (X25519, P-256), `supported_versions`, `supported_groups` (X25519, P-256, P-384,
-  P-521 — без FFDHE), `psk_key_exchange_modes`, `quic_transport_parameters`, GREASE ECH; нет
-  `ec_point_formats`, SCT, `session_ticket`. Transport parameters — 13 по захвату в порядке id:
-  idle 30 с, `initial_max_data` 24 МБ, bidi_local 12 МБ, bidi_remote/uni 1 МБ, 100/100 потоков,
+  P-521 — no FFDHE), `psk_key_exchange_modes`, `quic_transport_parameters`, GREASE ECH; no
+  `ec_point_formats`, SCT, `session_ticket`. The transport parameters are 13 from the capture in id order:
+  idle 30 s, `initial_max_data` 24 MB, bidi_local 12 MB, bidi_remote/uni 1 MB, 100/100 streams,
   `max_ack_delay` 20, `active_connection_id_limit` 8, `initial_source_connection_id` = SCID (3
-  байта), `version_information`, `min_ack_delay` (draft, 1000), `max_datagram_frame_size` 65535.
-  PQ-гибрид срезан (один пакет). Заголовок neqo: SCID 3 байта, pn_len 2, pn случайный, нули
-  после пакета до 1252. Плоская раскладка. **Device-verified на LTE** 09.10.2026 (§3.1).
-- **GREASE-версия** в `version_information` считается у нас: `(rand & 0xf0f0f0f0) | 0x0a0a0a0a`
-  (хелпер форка utls ставит `| 0x0a0a0a0a` без маски и даёт форму `?a?a?a?a` в 1 случае из 256).
+  bytes), `version_information`, `min_ack_delay` (draft, 1000), `max_datagram_frame_size` 65535.
+  The PQ hybrid is cut (one packet). The neqo header: SCID 3 bytes, pn_len 2, pn random, zeros
+  after the packet up to 1252. Flat layout. **Device-verified on LTE** 2026-10-09 (§3.1).
+- **The GREASE version** in `version_information` is computed by us: `(rand & 0xf0f0f0f0) | 0x0a0a0a0a`
+  (the helper of the utls fork sets `| 0x0a0a0a0a` without a mask and gives the form `?a?a?a?a` in 1 case out of 256).
 
-**Зачем валидный QUIC-ClientHello, если decoy никто не отвечает.** До 09.10.2026 uTLS-путь (с
-18.06.2026) слал TCP-ClientHello внутри Initial: без расширения 57, с TLS 1.2-шифрами и
-TCP-расширениями. На WARP это не проявлялось (Cloudflare decoy молча дропает, §9), но
-серверная сторона WireSock — `amneziawg-proxy/src/quic_handshake.rs` — держит настоящий
-QUIC-сервер на `quinn-proto`+`rustls`: расшифровывает Initial, разбирает ClientHello, подбирает
-сертификат под SNI и **отвечает серверным flight'ом** (Initial + Handshake с сертификатом),
-чтобы наблюдатель видел и ответ сервера. ClientHello без `quic_transport_parameters` `rustls`
-отвергает — вместо сертификата ушёл бы `CONNECTION_CLOSE` с TLS-alert, то есть QUIC-сессия,
-оборванная сервером на первом пакете. Generic ClientHello (`ib=""`) этого дефекта не имел.
-- Без тега `with_utls` `ib=chrome/chrome-full/firefox` деградируют на generic CH (stub-файл);
-  раскладка при этом остаётся по `Ib`.
+**Why a valid QUIC ClientHello if nobody answers the decoy.** Before 2026-10-09 the uTLS path (since
+2026-06-18) sent a TCP ClientHello inside the Initial: without extension 57, with TLS 1.2 ciphers and
+TCP extensions. On WARP this did not show (Cloudflare silently drops the decoy, §9), but
+the WireSock server side — `amneziawg-proxy/src/quic_handshake.rs` — runs a real
+QUIC server on `quinn-proto`+`rustls`: it decrypts the Initial, parses the ClientHello, picks a
+certificate by SNI and **answers with a server flight** (Initial + Handshake with the certificate),
+so that an observer sees the server's reply too. `rustls` rejects a ClientHello without `quic_transport_parameters` —
+instead of a certificate a `CONNECTION_CLOSE` with a TLS alert would go out, that is, a QUIC session
+cut by the server at the first packet. The generic ClientHello (`ib=""`) did not have this defect.
+- Without the `with_utls` tag `ib=chrome/chrome-full/firefox` degrade to the generic CH (a stub file);
+  the layout still follows `Ib`.
 
-Код: `quic_clienthello_utls_awg.go` (+ stub `…_utls_stub_awg.go`), раскладка —
+Code: `quic_clienthello_utls_awg.go` (+ stub `…_utls_stub_awg.go`), the layout is in
 `quic_initial_awg.go`.
 
 ---
 
-## 5. Валидация (fail-fast)
+## 5. Validation (fail-fast)
 
-- **Взаимоисключение с `I1`** — задан и `i1`, и `id/ip/ib` → ошибка.
-- **`Ip ∈ {quic,dns,stun,sip}`** (lower); пусто при заданном `Id`/`Ib` → ошибка.
-- **`Id` обязателен только для `quic`** (SNI); **опционален для `dns`** (QNAME или псевдо-домен) и для
-  `sip`** (задан → SIP host, пуст → генерируется псевдо-host) и **`stun`** (hostname-less).
-- **Строгий LDH-чек** применяется **всегда, когда `Id` задан** (метки alnum+hyphen+`_`,
-  без edge-hyphen, ≤63, всего ≤253, трейлинг-дот ок). Это security-граница: домен идёт в
-  SIP-текст / DNS QNAME / TLS SNI — control-байты (`\r\n\0\t`) и SIP/URI-метасимволы
-  (`> ; @ "`) дали бы инъекцию. Совпадает с `is_valid_sni_hostname`.
-- **`Ib` ∈ {chrome,chrome-full,firefox,curl}** (lower) и только при `ip=quic`; иначе ошибка.
+- **Mutual exclusion with `I1`** — both `i1` and `id/ip/ib` set → an error.
+- **`Ip ∈ {quic,dns,stun,sip}`** (lower); empty while `Id`/`Ib` is set → an error.
+- **`Id` is required only for `quic`** (SNI); **optional for `dns`** (QNAME or a pseudo-domain) and for
+  `sip`** (set → SIP host, empty → a pseudo-host is generated) and **`stun`** (hostname-less).
+- **The strict LDH check** applies **whenever `Id` is set** (labels alnum+hyphen+`_`,
+  no edge hyphen, ≤63, total ≤253, a trailing dot is ok). This is a security boundary: the domain goes into
+  SIP text / DNS QNAME / TLS SNI — control bytes (`\r\n\0\t`) and SIP/URI metacharacters
+  (`> ; @ "`) would give an injection. It matches `is_valid_sni_hostname`.
+- **`Ib` ∈ {chrome,chrome-full,firefox,curl}** (lower) and only with `ip=quic`; otherwise an error.
 
 ---
 
-## 6. Файлы (зоны)
+## 6. Files (zones)
 
-| Файл | Зона | Что |
-|------|------|-----|
-| `option/wireguard_awg.go` | lx | поля `Id/Ip/Ib` |
-| `transport/wireguard/masque_awg.go` | lx, `with_awg` | диспетчер `masqueI1` + валидация + DNS query + `cpsBuilder` |
-| `transport/wireguard/quic_initial_awg.go` | lx, `with_awg` | QUIC Initial: varint, рандомизированный frame-план (I1–I4) + `quicGenParams`, сборка RFC 9001 |
-| `transport/wireguard/quic_clienthello_awg.go` | lx, `with_awg` | generic TLS 1.3 ClientHello (SNI=`Id`) + диспетч по `Ib` |
-| `transport/wireguard/quic_clienthello_utls_awg.go` | lx, `with_awg && with_utls` | uTLS браузерный ClientHello (chrome/chrome-full/firefox JA3, §4) |
-| `transport/wireguard/testdata/` | lx | захваты Chrome 147 / Firefox 149 (BSD-3, из wiresock-boringtun), README |
-| `submodules/wireguard-go/device/{device,send}.go` | форк, `// lx:` | `SetDecoyPacketsFunc` — генератор decoy на каждый handshake initiation |
-| `transport/wireguard/quic_clienthello_utls_stub_awg.go` | lx, `with_awg && !with_utls` | fallback на generic, когда uTLS не собран |
+| File | Zone | What |
+|------|------|------|
+| `option/wireguard_awg.go` | lx | the fields `Id/Ip/Ib` |
+| `transport/wireguard/masque_awg.go` | lx, `with_awg` | the `masqueI1` dispatcher + validation + DNS query + `cpsBuilder` |
+| `transport/wireguard/quic_initial_awg.go` | lx, `with_awg` | QUIC Initial: varint, randomized frame plan (I1–I4) + `quicGenParams`, RFC 9001 assembly |
+| `transport/wireguard/quic_clienthello_awg.go` | lx, `with_awg` | generic TLS 1.3 ClientHello (SNI=`Id`) + dispatch by `Ib` |
+| `transport/wireguard/quic_clienthello_utls_awg.go` | lx, `with_awg && with_utls` | uTLS browser ClientHello (chrome/chrome-full/firefox JA3, §4) |
+| `transport/wireguard/testdata/` | lx | captures of Chrome 147 / Firefox 149 (BSD-3, from wiresock-boringtun), README |
+| `submodules/wireguard-go/device/{device,send}.go` | fork, `// lx:` | `SetDecoyPacketsFunc` — a decoy generator for every handshake initiation |
+| `transport/wireguard/quic_clienthello_utls_stub_awg.go` | lx, `with_awg && !with_utls` | a fallback to generic when uTLS is not built |
 | `transport/wireguard/quic_crypto_awg.go` | lx, `with_awg` | HKDF / AES-128-GCM / header protection |
 | `transport/wireguard/stun_request_awg.go` | lx, `with_awg` | STUN WebRTC Binding Request (FINGERPRINT + MESSAGE-INTEGRITY) |
-| `transport/wireguard/sip_invite_awg.go` | lx, `with_awg` | первый пакет SIP-звонка: полный INVITE (i1), без SDP |
-| `transport/wireguard/pseudo_gen_awg.go` | lx, `with_awg` | произносимые псевдо-имена/host/IP (для SIP) |
-| `transport/wireguard/device_awg.go` | lx, `with_awg` | вызов `masqueI1` в `awgIpcLines` |
-| `transport/wireguard/masque_awg_test.go`, `quic_initial_awg_test.go` | lx, `with_awg` | тесты |
+| `transport/wireguard/sip_invite_awg.go` | lx, `with_awg` | the first packet of a SIP call: a full INVITE (i1), no SDP |
+| `transport/wireguard/pseudo_gen_awg.go` | lx, `with_awg` | pronounceable pseudo-names/host/IP (for SIP) |
+| `transport/wireguard/device_awg.go` | lx, `with_awg` | the `masqueI1` call in `awgIpcLines` |
+| `transport/wireguard/masque_awg_test.go`, `quic_initial_awg_test.go` | lx, `with_awg` | tests |
 
-Сабмодуль `submodules/wireguard-go` не трогается.
-
----
-
-## 7. Критерии приёмки
-
-- **Структурная валидность каждого профиля** (обратным разбором, не тавтология): QUIC —
-  собственный вывод AEAD-расшифровывается (тег сходится), frame-walk даёт 2–11 CRYPTO + ≥2
-  PING + PADDING у chaos-профилей, CRYPTO реассемблируются в валидный
-  ClientHello с SNI=`Id` (I4); DNS — валидный EDNS **query** (QR=0, QNAME=`Id`, QTYPE HTTPS,
-  OPT с RDLENGTH 0, без хвостов); STUN — Binding **Request** (cookie, атрибуты тайлят сообщение,
-  FINGERPRINT CRC-32 сходится, USERNAME + MESSAGE-INTEGRITY присутствуют); SIP — i1 — валидный
-  INVITE **request** (request-line `INVITE ... SIP/2.0`, Via/Max-Forwards/From/To-без-tag/Call-ID/
-  CSeq/Contact, `Content-Length: 0`, без SDP-тела), i2 пуст, имена не захардкожены.
-- **Рандомизация QUIC:** chaos-раскладка свежая на каждый вызов; census (2–11 CRYPTO, 2–10
-  PING, PADDING) и сборка I4 держатся на каждом сэмпле (стресс-тест), две генерации → разные
-  offset'ы фрагментов (нет фикс-сигнатуры); на 200 сэмплах `offset=0` бывает и первым, и нет.
-  Переменный размер датаграммы (`quicGenParams`) держит то же.
-- **Уникальность:** два вызова QUIC с одним SNI → разные DCID/TLS random → разный
-  ciphertext; два вызова STUN → разный txn/ufrag/ключ → разный blob.
-- **`Ib` JA3 и раскладка (build с `with_utls`):** `ib=chrome` → три шифра TLS 1.3, 11 расширений
-  QUIC-набора Chrome без GREASE-расширений, TP-набор Chrome (без учёта GREASE-id), key_share
-  X25519, chaos, pn=1, 1250б; `ib=chrome-full` → гибрид первым в key_share, ClientHello и
-  датаграмма > 1250б, chaos; `ib=firefox` → три шифра NSS, 15 расширений в порядке захвата, группы
-  без PQ и FFDHE, TP-набор Firefox, SCID 3 байта = `initial_source_connection_id`, pn_len 2, нули
-  после пакета, 1252б, плоская; `ib=""`/`curl` → generic ~294б, плоская, pn=0. Паритет с
-  захватами `testdata/` (расшифровка нашим крипто, наборы расширений/TP). Без `with_utls`
-  chrome/chrome-full/firefox деградируют на generic (stub компилируется и тестируется).
-- **Длинный домен:** валидный LDH-домен любой длины (≤253) генерируется без ошибки (бюджет
-  PADDING поглощает разницу; CH растёт с длиной SNI, инварианты сохраняются).
-- **CPS принят реальным движком:** прогон через `newObfChain` из `submodules/wireguard-go`.
-- **Валидация:** конфликт с `I1`, неизвестный `Ip`, пустой `Id` для quic,
-  control-байт/метасимвол в домене, `Ib` вне набора / не при quic — ошибки; нет паники.
-- **Gating:** `Id/Ip/Ib` без `with_awg` → «awg support not built».
-- **Регресс:** плоский WG и явный `I1` без masquerade — байт-в-байт.
-- `go build` (без тегов и `-tags with_awg`) ок; `go test -tags with_awg ./transport/wireguard/...`
-  зелёный; `gofmt -l` lx-файлов пусто.
-- **Device-smoke:** узел `ip=quic` с фрагментированным Initial поднимает туннель и проводит
-  реальный трафик через активный DPI — проверено вживую.
+The submodule `submodules/wireguard-go` is not touched.
 
 ---
 
-## 8. Active probing — граница односторонней маскировки (гипотезы)
+## 7. Acceptance criteria
 
-Этот раздел — **гипотезы**, не device-факты. Device-факты у нас ровно те, что в §3: `quic`
-проходит (~340 мс), `dns`/`stun`/`sip` — Timeout даже после исправления направления на
-клиент-инициированное. Здесь — *почему* (механизм под эмпирическим выводом §3), и почему это
-механистически ограничивает односторонний (client-only) decoy. Внутреннюю логику DPI мы не
-наблюдаем, поэтому всё ниже — модель, а не измерение.
-
-> **H3 (тезис, высокая уверенность). Односторонний decoy силён ровно настолько, насколько то,
-> что ЦЕЛЕВОЙ СЕРВЕР реально отдаёт на этом порту.** Клиент эмитит только клиентскую сторону
-> протокола; ответить на проверку он не может. Это структурно неизбежно (см. §2 и `send.go:135`:
-> decoy шлётся как `Obfuscate(buf, nil)`, src=nil — самодостаточный датаграм без ciphertext-хвоста;
-> единственный серверный ответ в device — `SendHandshakeResponse`, и тот лишь на валидный
-> WG-handshake, не на произвольную протокол-проверку). Это «(протокол + назначение)» из §3,
-> доведённое до механизма. H3 робастна при любой из трёх причинных моделей ниже.
-
-Конкретная причина, по которой `dns`/`stun`/`sip` к WARP-edge `162.159.x:2408` падают, нами **не
-наблюдаема** и совместима как минимум с тремя моделями DPI:
-
-1. **Пассивная репутация назначения (модель, которую сейчас прямо поддерживает §3).** raw
-   DNS/STUN/SIP к дата-центровому IP сам по себе аномален (DNS живёт на `:53`-резолвере, STUN — на
-   STUN-сервере) и режется как класс протокол-к-назначению, **без всякой проверки и без ответа**.
-   При этой модели `quic` проходит не потому, что кто-то ответил, а потому что QUIC/HTTP3-к-CDN —
-   ожидаемая по форме трафика картина (responder не нужен вообще).
-2. **Пассивный allowlist протоколов на класс назначения** — частный случай (1): на дата-центровый
-   IP разрешён ожидаемый набор, QUIC в нём есть, raw DNS/STUN/SIP — нет.
-3. **Active probing (сильнейшая, но наименее подтверждённая форма).** Увидев decoy, DPI сам шлёт
-   проверочный пакет на тот же 5-tuple (свой QUIC Initial / version-negotiation-триггер, DNS-query,
-   STUN Binding Request, SIP OPTIONS) и ждёт протокол-корректного ответа. Тогда:
-   > **H1 (гипотеза активной проверки, средняя уверенность).** Если DPI активно проверяет
-   > `quic`-decoy и Cloudflare-edge **действительно отвечает QUIC на этом 5-tuple**, проба
-   > удовлетворяется и поток классифицируется как легитимный QUIC. Decoy «одалживает» чужой
-   > настоящий responder, который сам не держит.
-   > **H2 (гипотеза активной проверки, средняя уверенность).** На том же `162.159.x:2408` нет
-   > DNS-резолвера, STUN-сервера и SIP-UA. Активная проба по этим протоколам не получит
-   > протокол-корректного ответа никогда — как бы хорошо ни был сделан клиентский decoy.
-
-> **Слабое звено H1 — непроверенное условие.** `:2408` — это **WireGuard**-порт WARP. Отвечает ли
-> Cloudflare-edge QUIC/HTTP3 **именно на этом UDP-порту** (а не на штатном `:443`) — пакетным
-> захватом не подтверждено. «Edge говорит QUIC по всему флоту» не равно «этот порт отвечает на QUIC
-> Initial». Поэтому «Cloudflare отвечает QUIC на `:2408`» — условие, а не факт; его проверяет
-> тест T3.
-
-**Общий вывод и его условность.** При активной модели для `dns`/`stun`/`sip` нужен
-**контролируемый сервер с probe-responder** (двусторонняя модель WireSock `amneziawg-proxy`, см.
-§9), и они применимы только к **self-hosted AmneziaWG**, не к WARP. Но если DPI **пассивный**
-(модель §3), responder ничего не чинит: проблема не в отсутствии ответа, а в том, что raw
-DNS/STUN/SIP к дата-центровому IP аномальны по назначению — помогает только **протокол-уместное
-назначение** (DNS на `:53` и т.д.), не co-located responder на том же WG-порту. То есть вывод
-«не-QUIC нужен self-hosted responder» **корректен только при активной модели** и остаётся
-гипотезой. Поэтому код заполняет только `i1`/`i2` (QUIC для WARP), а `i3..i5` оставлены свободными
-под self-hosted/мульти-decoy — это реальный задел.
-
-Репутация назначения подробнее описана в `transport/wireguard/masque_awg.go` (DNS-генератор) и в
-§3; этот раздел обобщает их в probe-модель. Серверная сторона / probe-response — вне скоупа (§10).
-Источник device-фактов — LxBox-задача 146; статья habr 1047080 описывает двустороннюю модель
-WireSock архитектурно (без байт-спек и без измерений) — подтверждает
-**механизм** H3, но не служит device-доказательством.
-
-### 8.1 Фальсифицируемые device-тесты
-
-Те же телефон + LTE/WARP-DPI, что дали §3. Все decoy в `i1`, если не сказано иное; `jc`/junk и
-реальный WG-handshake — константа.
-
-- **T1 — назначение vs протокол (проверяет H2/H3).** Направить `ip=dns` (и отдельно `stun`,
-  `sip`) на **self-hosted AmneziaWG**, хост которого реально держит соответствующий responder на
-  том же UDP-порту. *Предсказание:* проходят, тогда как к WARP `:2408` — Timeout → подтверждает
-  H2+H3. Если падают даже с co-located responder → H2/H3 (в активной форме) опровергнуты (блокер
-  иной — напр. сигнатура raw-протокол-к-любому-дата-центру).
-- **T2 — активная проба vs пассивная репутация.** На контролируемом сервере логировать входящий
-  UDP на WARP-5-tuple после каждого decoy. *При активной модели:* после QUIC-decoy виден непрошеный
-  входящий QUIC-образный проб (не от WG-сервера). Если проба нет, а `dns`/`stun`/`sip` всё равно
-  падают → активная проба опровергнута, механизм — пассивная репутация назначения (H3 держится в
-  слабой форме).
-- **T3 — контроль «бесплатного responder» QUIC (проверяет H1).** Направить `ip=quic`-decoy на
-  IP/порт **без** QUIC-responder (plain UDP-echo или `:2408` не-Cloudflare хоста). *Предсказание:*
-  `ip=quic` начинает Timeout, как dns/stun/sip — значит успех нёс настоящий Cloudflare-responder, а
-  не сами байты QUIC. Если `quic` всё равно проходит → H1 опровергнута. T3 — единственное, что
-  снимает слабое звено H1 (`:2408` vs `:443`).
+- **Structural validity of each profile** (by reverse parsing, not a tautology): QUIC —
+  our own output is AEAD-decrypted (the tag matches), the frame walk gives 2–11 CRYPTO + ≥2
+  PING + PADDING for the chaos profiles, the CRYPTO frames reassemble into a valid
+  ClientHello with SNI=`Id` (I4); DNS — a valid EDNS **query** (QR=0, QNAME=`Id`, QTYPE HTTPS,
+  OPT with RDLENGTH 0, no tails); STUN — a Binding **Request** (cookie, the attributes tile the message,
+  FINGERPRINT CRC-32 matches, USERNAME + MESSAGE-INTEGRITY are present); SIP — i1 is a valid
+  INVITE **request** (request line `INVITE ... SIP/2.0`, Via/Max-Forwards/From/To-without-tag/Call-ID/
+  CSeq/Contact, `Content-Length: 0`, no SDP body), i2 is empty, names are not hardcoded.
+- **QUIC randomization:** the chaos layout is fresh on every call; the census (2–11 CRYPTO, 2–10
+  PING, PADDING) and the I4 assembly hold on every sample (a stress test), two generations → different
+  fragment offsets (no fixed signature); on 200 samples `offset=0` is sometimes first and sometimes not.
+  The variable datagram size (`quicGenParams`) holds the same.
+- **Uniqueness:** two QUIC calls with one SNI → different DCID/TLS random → different
+  ciphertext; two STUN calls → different txn/ufrag/key → a different blob.
+- **`Ib` JA3 and layout (a build with `with_utls`):** `ib=chrome` → three TLS 1.3 ciphers, 11 extensions
+  of Chrome's QUIC set without GREASE extensions, Chrome's TP set (ignoring GREASE ids), key_share
+  X25519, chaos, pn=1, 1250 B; `ib=chrome-full` → the hybrid first in key_share, the ClientHello and
+  the datagram > 1250 B, chaos; `ib=firefox` → three NSS ciphers, 15 extensions in capture order, groups
+  without PQ and FFDHE, Firefox's TP set, SCID 3 bytes = `initial_source_connection_id`, pn_len 2, zeros
+  after the packet, 1252 B, flat; `ib=""`/`curl` → generic ~294 B, flat, pn=0. Parity with the
+  captures of `testdata/` (decryption by our crypto, the extension/TP sets). Without `with_utls`
+  chrome/chrome-full/firefox degrade to generic (the stub compiles and is tested).
+- **A long domain:** a valid LDH domain of any length (≤253) is generated without error (the PADDING
+  budget absorbs the difference; the CH grows with the SNI length, the invariants hold).
+- **The CPS is accepted by the real engine:** a run through `newObfChain` from `submodules/wireguard-go`.
+- **Validation:** a conflict with `I1`, an unknown `Ip`, an empty `Id` for quic,
+  a control byte/metacharacter in the domain, `Ib` outside the set / not with quic — errors; no panic.
+- **Gating:** `Id/Ip/Ib` without `with_awg` → "awg support not built".
+- **Regression:** plain WG and an explicit `I1` without masquerade — byte for byte.
+- `go build` (without tags and with `-tags with_awg`) ok; `go test -tags with_awg ./transport/wireguard/...`
+  green; `gofmt -l` of the lx files is empty.
+- **Device smoke:** a node with `ip=quic` with a fragmented Initial brings the tunnel up and carries
+  real traffic through an active DPI — verified live.
 
 ---
 
-## 9. QUIC — один Initial (multi-packet рассмотрен и отклонён дважды)
+## 8. Active probing — the boundary of one-sided masquerade (hypotheses)
 
-`ip=quic` эмитит **ОДИН** Initial (`i1`; `i2..i5` пусты) с целым ClientHello внутри — при любом
-`Ib`, включая `chrome-full`, где ради этого датаграмма растёт за MTU (§3.1).
+This section is **hypotheses**, not device facts. The device facts we have are exactly those in §3: `quic`
+passes (~340 ms), `dns`/`stun`/`sip` — Timeout even after the direction was fixed to
+client-initiated. Here is *why* (the mechanism under the empirical conclusion of §3), and why this
+mechanically limits a one-sided (client-only) decoy. We do not observe the DPI's internal logic,
+so everything below is a model, not a measurement.
 
-**Отклонено (1): два независимых Initial с разными DCID (i1+i2).** Реализовано и device-проверено
-как безопасное для WARP-handshake, но концептуально неверно: каждый DCID — отдельное
-QUIC-соединение, два Initial читаются как два брошенных соединения. Настоящее «продолжение»
-(1-RTT short-header с тем же DCID) невозможно: short-header device-blocked (коммит `64ce4a47`),
-а 1-RTT до ответа сервера — невозможное QUIC-состояние. (`masqueQUICSecondInitialCPS` удалён.)
+> **H3 (thesis, high confidence). A one-sided decoy is as strong as what the TARGET SERVER
+> actually returns on this port.** The client emits only the client side of the
+> protocol; it cannot answer a check. This is structurally unavoidable (see §2 and `send.go:135`:
+> the decoy is sent as `Obfuscate(buf, nil)`, src=nil — a self-contained datagram with no ciphertext tail;
+> the only server reply in the device is `SendHandshakeResponse`, and that only to a valid
+> WG handshake, not to an arbitrary protocol check). This is the "(protocol + destination)" of §3,
+> brought down to a mechanism. H3 is robust under any of the three causal models below.
 
-**Отклонено (2): ClientHello, размазанный по нескольким Initial одного DCID, как у Chrome с
-ML-KEM.** Полевой прогон LxBox §618 (Мак, провод, 08.10.2026): все многопакетные формы — два
-Initial по порядку, границы по SNI, ровно 1200б, с token, побайтовая копия трёх пакетов живого
-Chrome 133 — давятся на wartune.mail.ru и большинстве доменов (исключение apteka.ru);
-проходят только формы, где весь ClientHello уехал одним QUIC-пакетом, в том числе один Initial
-больше MTU с IP-фрагментацией. Многопакетная инициация к тому же «отравляет» 5-tuple на
-несколько минут. Разделяющий тест «два пакета, первый несёт целый ClientHello» (D) на момент
-записи не прогнан; формулировка причины (число пакетов или неполный первый Initial) открыта,
-на реализацию не влияет — оба варианта ведут к одному Initial.
+The specific reason `dns`/`stun`/`sip` to the WARP edge `162.159.x:2408` fail is **not
+observable** by us and is compatible with at least three DPI models:
 
-> **Замечание про send.go (валидно для sip i1+i2, §3.2).** Decoy-слоты `i1..i5` шлются как
-> независимые UDP-датаграмы ПЕРЕД подлинным `MessageInitiation`: `CreateMessageInitiation` считается
-> до цикла по `ipackets`, каждый decoy — `Obfuscate(buf, nil)` отдельным элементом `sendBuffer`,
-> подлинный пакет добавляется последним и байт-идентичен стоковому WG; Cloudflare реагирует только
-> на валидный `MessageInitiation`, decoy отбрасывает как не-WG-шум. Поэтому любой decoy (в т.ч.
-> sip-i2) не может изменить handshake — это и делало multi-packet безопасным.
+1. **Passive destination reputation (the model §3 directly supports now).** Raw
+   DNS/STUN/SIP to a data-center IP is anomalous in itself (DNS lives on a `:53` resolver, STUN — on a
+   STUN server) and is cut as a protocol-to-destination class, **with no check and no reply**.
+   Under this model `quic` passes not because someone answered, but because QUIC/HTTP3-to-a-CDN is an
+   expected traffic picture by shape (no responder is needed at all).
+2. **A passive protocol allowlist per destination class** — a special case of (1): to a data-center
+   IP an expected set is allowed, QUIC is in it, raw DNS/STUN/SIP is not.
+3. **Active probing (the strongest but least confirmed form).** Having seen a decoy, the DPI itself sends a check
+   packet to the same 5-tuple (its own QUIC Initial / a version-negotiation trigger, a DNS query,
+   a STUN Binding Request, a SIP OPTIONS) and waits for a protocol-correct reply. Then:
+   > **H1 (active-check hypothesis, medium confidence).** If the DPI actively probes a
+   > `quic` decoy and the Cloudflare edge **really answers QUIC on this 5-tuple**, the probe
+   > is satisfied and the flow is classified as legitimate QUIC. The decoy "borrows" someone else's
+   > real responder, which it does not hold itself.
+   > **H2 (active-check hypothesis, medium confidence).** On the same `162.159.x:2408` there is no
+   > DNS resolver, STUN server or SIP UA. An active probe over these protocols will never get
+   > a protocol-correct reply — however well the client decoy is made.
+
+> **The weak link of H1 is an unchecked condition.** `:2408` is the **WireGuard** port of WARP. Whether the
+> Cloudflare edge answers QUIC/HTTP3 **on exactly this UDP port** (and not on the standard `:443`) is not
+> confirmed by a packet capture. "The edge speaks QUIC across the fleet" does not equal "this port answers a QUIC
+> Initial". So "Cloudflare answers QUIC on `:2408`" is a condition, not a fact; test T3
+> checks it.
+
+**The overall conclusion and its conditionality.** Under the active model, `dns`/`stun`/`sip` need a
+**controlled server with a probe responder** (the two-sided model of WireSock `amneziawg-proxy`, see
+§9), and they are applicable only to **self-hosted AmneziaWG**, not to WARP. But if the DPI is **passive**
+(the §3 model), a responder fixes nothing: the problem is not the absence of a reply, but that raw
+DNS/STUN/SIP to a data-center IP are anomalous by destination — only a **protocol-appropriate
+destination** (DNS on `:53`, etc.) helps, not a co-located responder on the same WG port. That is, the conclusion
+"non-QUIC needs a self-hosted responder" is **correct only under the active model** and stays
+a hypothesis. So the code fills only `i1`/`i2` (QUIC for WARP), and `i3..i5` are left free
+for self-hosted/multi-decoy — this is a real reserve.
+
+The destination reputation is described in more detail in `transport/wireguard/masque_awg.go` (the DNS generator) and in
+§3; this section generalizes them into a probe model. The server side / probe response is out of scope (§10).
+The source of the device facts is LxBox task 146; the habr article 1047080 describes WireSock's two-sided model
+architecturally (without byte specs and without measurements) — it confirms the
+**mechanism** of H3, but does not serve as device evidence.
+
+### 8.1 Falsifiable device tests
+
+The same phone + LTE/WARP DPI that gave §3. All decoys are in `i1` unless stated otherwise; `jc`/junk and
+the real WG handshake are a constant.
+
+- **T1 — destination vs protocol (tests H2/H3).** Point `ip=dns` (and separately `stun`,
+  `sip`) at a **self-hosted AmneziaWG** whose host really runs the matching responder on
+  the same UDP port. *Prediction:* they pass, whereas to WARP `:2408` — Timeout → confirms
+  H2+H3. If they fail even with a co-located responder → H2/H3 (in the active form) are refuted (the blocker
+  is another — e.g. a signature of raw protocol-to-any-data-center).
+- **T2 — active probe vs passive reputation.** On a controlled server, log incoming
+  UDP on the WARP 5-tuple after every decoy. *Under the active model:* after a QUIC decoy an unsolicited
+  incoming QUIC-shaped probe is visible (not from the WG server). If there is no probe, and `dns`/`stun`/`sip` still
+  fail → the active probe is refuted, the mechanism is passive destination reputation (H3 holds in a
+  weak form).
+- **T3 — the "free responder" control for QUIC (tests H1).** Point a `ip=quic` decoy at an
+  IP/port **without** a QUIC responder (a plain UDP echo or `:2408` of a non-Cloudflare host). *Prediction:*
+  `ip=quic` starts to Timeout, like dns/stun/sip — meaning the success was carried by the real Cloudflare responder, not
+  by the QUIC bytes themselves. If `quic` still passes → H1 is refuted. T3 is the only thing that
+  removes the weak link of H1 (`:2408` vs `:443`).
 
 ---
 
-## 10. Вне скоупа
+## 9. QUIC — one Initial (multi-packet was considered and rejected twice)
 
-- `dns`/`stun` фрагментация (отдельная таска при необходимости).
-- Серверная сторона / probe-response (client-only) — но см. §8: non-QUIC профили осмысленны
-  только со своим сервером-ответчиком (это и есть серверная сторона, вне скоупа 009).
-- Byte-identical имитация конкретного снимка трафика (рандомизация снижает сигнатуру).
-- Многопакетный QUIC (i1+i2 с разными DCID; ClientHello по нескольким Initial) — рассмотрен и отклонён (§9).
-- Поведенческая плоскость (timing / вариативность размеров между подключениями) — отдельное
-  направление, если passive-shape станет недостаточно.
+`ip=quic` emits **ONE** Initial (`i1`; `i2..i5` empty) with a whole ClientHello inside — for any
+`Ib`, including `chrome-full`, where the datagram grows past the MTU for this (§3.1).
+
+**Rejected (1): two independent Initials with different DCIDs (i1+i2).** Implemented and device-verified
+as safe for the WARP handshake, but conceptually wrong: every DCID is a separate
+QUIC connection, two Initials read as two abandoned connections. A real "continuation"
+(a 1-RTT short header with the same DCID) is impossible: the short header is device-blocked (commit `64ce4a47`),
+and 1-RTT before the server's reply is an impossible QUIC state. (`masqueQUICSecondInitialCPS` was removed.)
+
+**Rejected (2): a ClientHello smeared over several Initials of one DCID, like Chrome with
+ML-KEM.** The LxBox field run §618 (Mac, wire, 2026-10-08): all multi-packet forms — two
+Initials in order, boundaries by SNI, exactly 1200 B, with a token, a byte-for-byte copy of three packets of live
+Chrome 133 — are choked on wartune.mail.ru and most domains (the exception is apteka.ru);
+only the forms where the whole ClientHello went in one QUIC packet pass, including one Initial
+larger than the MTU with IP fragmentation. A multi-packet initiation also "poisons" the 5-tuple for
+several minutes. The discriminating test "two packets, the first carries a whole ClientHello" (D) was not run
+at the time of writing; the wording of the cause (the number of packets or an incomplete first Initial) is open,
+and does not affect the implementation — both variants lead to one Initial.
+
+> **A remark about send.go (valid for sip i1+i2, §3.2).** The decoy slots `i1..i5` are sent as
+> independent UDP datagrams BEFORE the genuine `MessageInitiation`: `CreateMessageInitiation` is computed
+> before the loop over `ipackets`, every decoy is `Obfuscate(buf, nil)` as a separate `sendBuffer` element,
+> the genuine packet is added last and is byte-identical to stock WG; Cloudflare reacts only
+> to a valid `MessageInitiation` and drops the decoy as non-WG noise. So any decoy (including
+> sip-i2) cannot change the handshake — and this is what made multi-packet safe.
 
 ---
 
-## 9. Ссылки
+## 10. Out of scope
+
+- `dns`/`stun` fragmentation (a separate task if needed).
+- The server side / probe response (client-only) — but see §8: the non-QUIC profiles make sense
+  only with your own responder server (that is the server side, out of scope of 009).
+- A byte-identical imitation of a specific traffic capture (randomization lowers the signature).
+- Multi-packet QUIC (i1+i2 with different DCIDs; a ClientHello over several Initials) — considered and rejected (§9).
+- The behavioral plane (timing / variability of sizes between connections) — a separate
+  direction, if passive shape becomes insufficient.
+
+---
+
+## 9. References
 
 - RFC 9000 §16 (varint), §14.1 (Initial ≥1200), §17.2.2 (Initial), §19.6 (CRYPTO), §19.7 (PING), §19.1 (PADDING)
 - RFC 9001 §5 (Initial secrets), §5.4 (header protection) · RFC 6891 (EDNS OPT) · RFC 5389 (STUN) · RFC 3261 (SIP)
-- WireSock open-source (dns/stun/sip структура): <https://github.com/wiresock/amneziawg-install> (`amneziawg-proxy/src/transform.rs`, `quic_handshake.rs`)
-- CPS-движок: `submodules/wireguard-go/device/obf.go`, `send.go:135`
-- Проводка: `transport/wireguard/device_awg.go`, `option/wireguard_awg.go`
-- Память: [[wiresock-id-ip-ib-feasibility]], [[qtls-helpers-reuse-for-quic-initial]]
+- WireSock open source (the dns/stun/sip structure): <https://github.com/wiresock/amneziawg-install> (`amneziawg-proxy/src/transform.rs`, `quic_handshake.rs`)
+- CPS engine: `submodules/wireguard-go/device/obf.go`, `send.go:135`
+- Wiring: `transport/wireguard/device_awg.go`, `option/wireguard_awg.go`
+- Memory: [[wiresock-id-ip-ib-feasibility]], [[qtls-helpers-reuse-for-quic-initial]]

@@ -21,7 +21,7 @@
 `packet-up`, `stream-one` и `auto`, obfs и переиспользование соединений через `xmux`.
 Build-tag: `with_xhttp`.
 
-- [002 клиентский транспорт XHTTP](../TASKS/002-XHTTP_CLIENT_TRANSPORT/SPEC.md) — клиентская половина XHTTP против Xray с размещением uplink-данных; проверена на живых узлах 3x-ui и на реальных нодах подписки.
+- [002 клиентский транспорт XHTTP](../TASKS/002-XHTTP_CLIENT_TRANSPORT/SPEC.ru.md) — клиентская половина XHTTP против Xray с размещением uplink-данных; проверена на живых узлах 3x-ui и на реальных нодах подписки.
 - [011 нисходящий поток stream-one](../TASKS/011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.md) — `vless + reality + xhttp` с `mode: auto` не работал: `stream-one` слал ID сессии, а Xray роутит `stream-one` только без него.
 - [042 gRPC Content-Type у потоковых запросов](../TASKS/042-XHTTP_STREAM_GRPC_CONTENT_TYPE/SPEC.md) — потоковые запросы несут `Content-Type: application/grpc`, как у Xray, и опция `no_grpc_header` стала действующей.
 - [043 префикс пути stream-one](../TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md) — корень жалобы «XHTTP-ноды подписки мертвы»: сервер отвечает 404 на путь без завершающего слэша, а `stream-one` его срезал.
@@ -42,11 +42,11 @@ AmneziaWG 2.0 и 3.x: WireGuard-endpoint, чьи пакеты не похожи 
 клиентским паритетом с amneziawg-go v3.1 (16 из 16 параметров AWG2 и 9 ключей AWG3) и профилями
 маскировки `id`, `ip` и `ib`. Build-tag: `with_awg`.
 
-- [003 клиентский endpoint AmneziaWG 2.0](../TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.md) — endpoint AWG 2.0 (`Jc`/`Jmin`/`Jmax`, `S1`–`S4`, `H1`–`H4`, `I1`–`I5`) на нашем форк-сабмодуле wireguard-go, проверен живым AWG2-сервером.
-- [005 диапазонные magic-заголовки](../TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md) — `H1`–`H4` принимают диапазоны `"N-M"` из awg2-экспортов.
-- [007 guard AWG поверх WireGuard](../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) — guard от зависания AWG поверх WireGuard, снят в lx.11, когда re-graft с фиксами 025 и 026 заставил связку нести трафик.
-- [008 проверка junk-параметров](../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md) — `jmin > jmax` паниковал в timer-горутине; такие значения теперь отвергаются на `check` и на старте.
-- [009 профили маскировки в стиле WireSock](../TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md) — профили `id`, `ip` и `ib` над `I1`, в том числе свежая приманка QUIC Initial перед каждым хендшейком и пресеты Chrome и Firefox.
+- [003 клиентский endpoint AmneziaWG 2.0](../TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md) — endpoint AWG 2.0 (`Jc`/`Jmin`/`Jmax`, `S1`–`S4`, `H1`–`H4`, `I1`–`I5`) на нашем форк-сабмодуле wireguard-go, проверен живым AWG2-сервером.
+- [005 диапазонные magic-заголовки](../TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md) — `H1`–`H4` принимают диапазоны `"N-M"` из awg2-экспортов.
+- [007 guard AWG поверх WireGuard](../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) — guard от зависания AWG поверх WireGuard, снят в lx.11, когда re-graft с фиксами 025 и 026 заставил связку нести трафик.
+- [008 проверка junk-параметров](../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md) — `jmin > jmax` паниковал в timer-горутине; такие значения теперь отвергаются на `check` и на старте.
+- [009 профили маскировки в стиле WireSock](../TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md) — профили `id`, `ip` и `ib` над `I1`, в том числе свежая приманка QUIC Initial перед каждым хендшейком и пресеты Chrome и Firefox.
 - [025 выход паддинга за буфер](../TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) — `s4 > 0` писал за границу исходящего буфера и ронял процесс на первом пакете данных; рядом починены четыре дефекта того же вида.
 - [026 magic против reserved-байтов](../TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) — обнуление reserved-байтов WARP на каждом принятом пакете затирало AWG magic при `s1`, `s2` или `s4` меньше 4, и узел не вставал.
 - [031 сверка паритета и AdvancedSecurity](../TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md) — сверка с `amneziawg-tools` подтвердила полный паритет; `AdvancedSecurity` оказалось серверным полем.
@@ -82,7 +82,7 @@ endpoint'ов и счётчики срабатываний правил. Build-t
 - [172 RPC ClearDNSCache](../TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.md) — RPC очистки DNS-кэша в режиме демона, где у лаунчера нет `clash_api`.
 - [174 просмотр набора правил](../TASKS/174-RULE_SET_INSPECT/SPEC.md) — `InspectRuleSet` в libbox отдаёт счётчики по видам условий и обрезанное дерево набора правил для окна просмотра, не загружая его в память второй раз.
 
-### [007 URLTEST_BALANCE](007-URLTEST_BALANCE/FEATURE.md)
+### [007 URLTEST_BALANCE](007-URLTEST_BALANCE/FEATURE.ru.md)
 
 Три режима группы `urltest` вместо «всё в самый быстрый узел»: `fastest` с реакцией на отказы
 боевых соединений, `balancer` с распределением нагрузки по пулу узлов и sticky-слотами
@@ -96,7 +96,7 @@ endpoint'ов и счётчики срабатываний правил. Build-t
   - [138 balancer обходит мёртвый слот](../TASKS/019-URLTEST/HISTORY.md#task-138) — `round_robin` (теперь `balancer`) больше не шлёт новые соединения в слот, чей узел провалил последнюю пробу.
   - [168 политики режимов](../TASKS/019-URLTEST/HISTORY.md#task-168) — режимы стали `fastest`, `balancer` и `failover` по порядку списка: основные серверы по порядку, резерв — только когда все упали.
 
-### [008 ENERGY](008-ENERGY/FEATURE.md)
+### [008 ENERGY](008-ENERGY/FEATURE.ru.md)
 
 Простаивающие WireGuard- и AmneziaWG-endpoint'ы засыпают и отдают буферы: меньше расход
 батареи и нагрев, RSS −31 %. Build-tag: `with_lx_idle_suspend` (только мобильные сборки).
@@ -107,7 +107,7 @@ endpoint'ов и счётчики срабатываний правил. Build-t
 - [098 корневой блок конфига `lx`](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) — корневой блок `lx` держит все глобальные ручки форка по подсистемам: `lx.wg`, `lx.masque`, `lx.naive`.
 - [106 тумблер WG-endpoint'а](../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.md) — ручное выключение и включение WG- или AWG-endpoint'а по gRPC `SetEndpointEnabled`; выключенный спит и отвергает дайлы.
 
-### [009 MASQUE_WARP](009-MASQUE_WARP/FEATURE.md)
+### [009 MASQUE_WARP](009-MASQUE_WARP/FEATURE.ru.md)
 
 Outbound `masque`: туннель CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)),
 который несёт IP-пакеты внутри HTTP/3 или HTTP/2, в основном для Cloudflare WARP; конфиг по
@@ -130,7 +130,7 @@ Outbound `masque`: туннель CONNECT-IP ([RFC 9484](https://www.rfc-editor.
 - [152 внутренняя подложка сессий туннеля](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) — сессии `masque`, `trusttunnel`, `hysteria2` и `tuic` больше не принадлежат первому пользовательскому соединению, и смена узла в их `detour` больше не требует ручного перезапуска.
 - [153 маскировка AWG через detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) — тот же QUIC-сниффинг Xray, что ломал AWG `ip=quic` через VLESS-`detour`; см. AWG.
 
-### [012 VLESS_ENCRYPTION](012-VLESS_ENCRYPTION/FEATURE.md)
+### [012 VLESS_ENCRYPTION](012-VLESS_ENCRYPTION/FEATURE.ru.md)
 
 ✅ Пост-квантовый слой шифрования `mlkem768x25519plus` внутри VLESS: трафик, записанный
 сегодня, не вскроет квантовый компьютер завтра. Отгружено в `v1.14.0-lx.18`,
@@ -139,7 +139,7 @@ Outbound `masque`: туннель CONNECT-IP ([RFC 9484](https://www.rfc-editor.
 - [032 клиент VLESS Encryption](../TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md) — клиентская сторона `encryption: mlkem768x25519plus…`, портирована из `starifly/sing-box`; сервер не брали.
 - [105 Vision поверх VLESS-шифрования](../TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md) — `flow: xtls-rprx-vision` вместе с VLESS-шифрованием падал; соединение шифрования теперь известно Vision, как в Xray.
 
-### [013 DNS_GROUP](013-DNS_GROUP/FEATURE.md)
+### [013 DNS_GROUP](013-DNS_GROUP/FEATURE.ru.md)
 
 Группа DNS-серверов в режиме `stable`, `fastest` или `parallel` на TTL-модели: сбой одного
 сервера больше не роняет резолв; трасса и состояние в наблюдаемости, а ключ `hosts` отвечает на
@@ -150,7 +150,7 @@ Outbound `masque`: туннель CONNECT-IP ([RFC 9484](https://www.rfc-editor.
 - [035 наблюдаемость DNS-группы](../TASKS/035-DNS_GROUP_OBSERVABILITY/SPEC.md) — трасса и состояние группы: `fanned`, `survival` и state-RPC.
 - [143 оверлей hosts](../TASKS/143-DNS_GROUP_HOSTS_OVERLAY/SPEC.md) — локальные имена из `hosts` доходят и до адресов серверов outbound и endpoint, которые резолвятся через `domain_resolver` мимо DNS-правил.
 
-### [014 LXD_DAEMON](014-LXD_DAEMON/FEATURE.md)
+### [014 LXD_DAEMON](014-LXD_DAEMON/FEATURE.ru.md)
 
 Headless-демон `sing-box lxd`: ядро in-process за каналом, который переживает перезагрузку
 (gRPC и admin-REST на одном порту), apply с автооткатом на last-good, mTLS с регистрацией
@@ -189,7 +189,7 @@ Build-tag: `with_lxd`.
 - [120 выравнивание MTU](../TASKS/120-MTU_ALIGN/SPEC.md) — сводная задача: выравнивание MTU туннеля по пути `detour` (теперь `lx.detour.mtu_align`).
   - [144 граница потоковых протоколов](../TASKS/120-MTU_ALIGN/HISTORY.md#task-144) — выравнивание зажимало туннель ниже 1280 через ограничение, которого на пути нет, и внутри туннеля пропадал IPv6.
 
-### [016 SNIFF](016-SNIFF/FEATURE.md)
+### [016 SNIFF](016-SNIFF/FEATURE.ru.md)
 
 Снифферы для чужих туннелей и звонков (`wireguard`, `openvpn`, `ike`, `tailscale`, `sip`) по
 форме первого пакета, чтобы правила маршрутизации могли их ловить; апстримные файлы не правим.
@@ -198,7 +198,7 @@ Build-tag нет.
 - [078 сниффер пакетов WireGuard](../TASKS/078-WIREGUARD_PACKET_SNIFFER/SPEC.md) — сниффер `wireguard` по типу и размеру датаграммы стоит перед апстримным uTP-сниффером, который принимал хендшейки WireGuard за `bittorrent`.
 - [079 снифферы VPN и VoIP](../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.md) — снифферы `openvpn`, `ike`, `tailscale` и `sip`; RTP, L2TP, PPTP, KCP и VNC отвергнуты.
 
-### [017 REALITY](017-REALITY/FEATURE.md)
+### [017 REALITY](017-REALITY/FEATURE.ru.md)
 
 ✅ Клиент REALITY, совместимый с актуальным Xray: версия клиента, гибридный key share
 `X25519MLKEM768` на `chrome`, `firefox` и `safari` (наш форк-сабмодуль uTLS), ручка узла
@@ -227,7 +227,7 @@ Build-tag нет.
 - [134 inbound `trusttunnel`](../TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.ru.md) — серверная половина: принимает сессии официальных клиентов и нашего outbound, Basic auth по `users[]`.
 - [152 внутренняя подложка сессий туннеля](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) — сессия `trusttunnel` больше не принадлежит первому пользовательскому соединению, и смена узла в её `detour` действует без перезапуска.
 
-### [019 SNIFF_GUARD](019-SNIFF_GUARD/FEATURE.md)
+### [019 SNIFF_GUARD](019-SNIFF_GUARD/FEATURE.ru.md)
 
 Защита TLS и QUIC от релея или локальной сети, которые читают SNI и отправляют соединение по
 этому имени, а не туда, куда его отправили (Xray `sniffing`): разрез ClientHello, задержка,
@@ -240,7 +240,7 @@ Build-tag нет.
 - [153 маскировка AWG через detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) — QUIC-приманка AWG `ip=quic` уводила всю ассоциацию на свой SNI за сниффером Xray.
 - [156 явный `record_fragment: false`](../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md) — явный `"record_fragment": false` был неотличим от отсутствия ключа и не выключал разрез по умолчанию под `detour`; теперь выключает.
 
-### [020 IMPAIR](020-IMPAIR/FEATURE.md)
+### [020 IMPAIR](020-IMPAIR/FEATURE.ru.md)
 
 Тестовый outbound `impair` ухудшает линию в самом бинарнике, без root и netem: узкое место
 с очередью, задержка и разброс, потери сериями, скачки скорости, остановки и обрывы по
@@ -249,7 +249,7 @@ Build-tag: `with_lx_impair`.
 
 - [164 outbound `impair`](../TASKS/164-IMPAIR_OUTBOUND/SPEC.md) — соединяется как `direct` или через `detour` и ухудшает свои соединения в обе стороны, с профилями и `seed` для повторяемых прогонов.
 
-### [021 PLUGINS](021-PLUGINS/FEATURE.md)
+### [021 PLUGINS](021-PLUGINS/FEATURE.ru.md)
 
 Идея, работа после 2026-11-27: протоколы отдельной программой рядом с ядром. Ядро само
 запускает плагин из каталога плагинов по явной записи с суммой файла, связывается с ним парой
@@ -264,9 +264,9 @@ Build-tag: `with_lx_impair`.
 
 Сборка, теги, musl-таргеты, пайплайны, релизы, зеркало тулчейна и пин Go в `go.version`.
 
-- [001 запуск форка](../TASKS/001-FORK_BOOTSTRAP/SPEC.md) — remotes, ветка `lx`, `Makefile.lx`, версия `-lx` в ldflags, скелет CI и `lx-test/config`.
-- [004 сборка, CI и релиз](../TASKS/004-BUILD_CI_RELEASE/SPEC.md) — теги libbox, CI на push и по dispatch, `lx-release.yml` с desktop-архивами и AAR, поставка libcronet.
-- [006 статические musl-сборки для роутеров](../TASKS/006-LINUX_MUSL_STATIC_ROUTER_BUILDS/SPEC.md) — статические musl-сборки под роутеры amd64, arm64, armv7 и mipsle-softfloat после отсутствия `libdl.so.2` на AsusWRT.
+- [001 запуск форка](../TASKS/001-FORK_BOOTSTRAP/SPEC.ru.md) — remotes, ветка `lx`, `Makefile.lx`, версия `-lx` в ldflags, скелет CI и `lx-test/config`.
+- [004 сборка, CI и релиз](../TASKS/004-BUILD_CI_RELEASE/SPEC.ru.md) — теги libbox, CI на push и по dispatch, `lx-release.yml` с desktop-архивами и AAR, поставка libcronet.
+- [006 статические musl-сборки для роутеров](../TASKS/006-LINUX_MUSL_STATIC_ROUTER_BUILDS/SPEC.ru.md) — статические musl-сборки под роутеры amd64, arm64, armv7 и mipsle-softfloat после отсутствия `libdl.so.2` на AsusWRT.
 - [023 зеркало musl-тулчейна](../TASKS/023-MUSL_TOOLCHAIN_MIRROR/SPEC.md) — надёжное зеркало musl-тулчейна Chromium в релизном ассете, потому что `snapshot.debian.org` отвечал 503 и блокировал релиз.
 - [044 Android AAR на Go 1.24 убивает QUIC](../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md) — AAR на Go 1.24.x убивал все quic-go-аутбаунды на вендорских ядрах Android; AAR-джобы пинят тулчейн.
 - [049 файл-пин Go-тулчейна](../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.md) — единый пин версии Go в `go.version`, его читают все шаги `setup-go` в workflow `lx-*`.
@@ -276,7 +276,7 @@ Build-tag: `with_lx_impair`.
 
 Реестр того, что мы чиним за апстримом; у каждого патча — условие снятия.
 
-- [010 GRO split-brain у WG-endpoint](../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) — WG-endpoint без `detour` резал download на Android до 0,44 Мбит/с; патч снят на 1.14, когда апстрим починил сам.
+- [010 GRO split-brain у WG-endpoint](../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md) — WG-endpoint без `detour` резал download на Android до 0,44 Мбит/с; патч снят на 1.14, когда апстрим починил сам.
 - [012 застревание TCP download](../TASKS/012-TCP_DOWNLINK_STALL_ZOMBIE_CONNS/SPEC.md) — сталлы «↑517 ↓0», WhatsApp и Telegram висят; WireGuard-долю закрыла 010, остальное закрыто как невоспроизводимое.
 - [028 фрагментация UDP во вложенных туннелях](../TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) — вложенные туннели через `detour` не ходили, потому что нижний UDP-сокет ставил DF; endpoint'ы и `masque` теперь по умолчанию разрешают фрагментацию.
 - [029 порядок старта endpoint с detour](../TASKS/029-ENDPOINT_DETOUR_START_ORDER/SPEC.md) — WG- или AWG-endpoint с `detour` был мёртв, если провайдер объявлен в конфиге позже; резолв detour перенесён в `Start`.
@@ -346,18 +346,18 @@ Watchlist нашей дельты против апстрима (**DROP / REWORK
   - [169 синк до v1.14.6 + 6](../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-169) — мерж `169c60e4a`.
   - [171 синк до v1.14.7](../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-171) — мерж `7be691602`.
   - [Синк до v1.14.8 + 5](../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-177) — мерж `474f5c2f3`; его прежний номер 177 теперь у хотфикса повтора DNS-запросов.
-- [010 GRO split-brain у WG-endpoint](../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) — запись watchlist: наш патч снят, когда апстрим починил баг.
+- [010 GRO split-brain у WG-endpoint](../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md) — запись watchlist: наш патч снят, когда апстрим починил баг.
 - [013 элемент правила `package_name_regex`](../TASKS/013-PACKAGE_NAME_REGEX_RULE_ITEM/SPEC.md) — бэкпорт апстримного элемента правила 1.14 на базу 1.13.13; после перехода на 1.14 от него остался только тест — запись watchlist.
 - [110 MASQUE на апстримном транспорте](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — на линии 1.15 наш MASQUE переезжает на апстримный endpoint, и его швы отслеживаются здесь.
 - [155 переход на апстрим 1.15](../TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.md) — база переезжает на линию 1.15 в отдельной ветке `lx-1.15`, только пререлизы до беты апстрима.
 
-### [010 AUDITS](010-AUDITS/FEATURE.md)
+### [010 AUDITS](010-AUDITS/FEATURE.ru.md)
 
 Сплошная проверка своей дельты с адверсариальной верификацией находок.
 
 - [022 глубокий аудит lx-дельты](../TASKS/022-LX_DEEP_AUDIT/SPEC.md) — многоагентный аудит всей дельты по 10 осям: 27 находок подтверждены, 24 из них исправлены.
 
-### [011 RESEARCH](011-RESEARCH/FEATURE.md)
+### [011 RESEARCH](011-RESEARCH/FEATURE.ru.md)
 
 Исследования и проработка решений; отрицательный результат — тоже результат.
 

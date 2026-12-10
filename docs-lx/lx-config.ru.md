@@ -246,7 +246,7 @@ Upstream `urltest` всегда выбирает узел с наименьше�
 ограничениями; [`failover`](lx-urltest.ru.md#4-failover--первый-живой-узел-по-порядку-списка);
 [`tolerance: false`](lx-urltest.ru.md#удержание-узла-tolerance-false); как группа проверяет узлы —
 [lx-urltest.ru.md §5](lx-urltest.ru.md#5-как-группа-проверяет-узлы); фича —
-[URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md); правила самовосстановления —
+[URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.ru.md); правила самовосстановления —
 [пропуск мёртвого слота в round-robin](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138).
 
 ---

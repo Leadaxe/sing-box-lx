@@ -28,9 +28,9 @@ sing-box поддерживает этот набор не полностью и
 [lx-config.ru.md](lx-config.ru.md) (обзор по фичам) и
 [protocols-transports.ru.md](protocols-transports.ru.md) (справочник
 параметров). Текущее состояние каждой области — в спеках фич:
-[REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md),
+[REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md),
 [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.ru.md),
-[VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md).
+[VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md).
 
 Для кого: разработчик ядра или клиента, который впервые открывает
 `common/tls/reality_client.go`, `transport/v2rayxhttp/` или
@@ -204,7 +204,7 @@ Chrome от Firefox, а Go-программу — от любого браузе
 выбирает пресет.
 
 > ⚠️ Ядро не подменяет отпечаток молча ни при каких условиях: что
-> попросили, то и ушло (правило фичи [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md)).
+> попросили, то и ушло (правило фичи [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md)).
 > Узел с пресетом без гибридного key share на новом Xray-сервере умирает у нас
 > так же, как у самого Xray-клиента, и это не дефект ядра ([§1.3](#13-браузеры-шлют-гибридный-key-share), [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт)).
 
@@ -317,7 +317,7 @@ ClientHello», и соединение сохраняет исходное на�
 > списке ниже.
 
 В `sing-box-lx` защиту настраивает корневой блок `lx.sniff_guard`
-([фича `sniff_guard`](../SPECS/FEATURES/019-SNIFF_GUARD/FEATURE.md)). Обзор — в
+([фича `sniff_guard`](../SPECS/FEATURES/019-SNIFF_GUARD/FEATURE.ru.md)). Обзор — в
 [lx-config §9](lx-config.ru.md#9-clienthello-под-detour--без-дефолта)
 и [lx-block.ru.md](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni).
 Минимальный блок:
@@ -349,7 +349,7 @@ ClientHello», и соединение сохраняет исходное на�
 - **Цепочки.** Узел на позиции
   [`chain`](../SPECS/FEATURES/015-CHAIN/FEATURE.ru.md) дозванивается через хоп
   ниже как через свой `detour`.
-  [MASQUE](../SPECS/FEATURES/009-MASQUE_WARP/FEATURE.md) по `h2` через
+  [MASQUE](../SPECS/FEATURES/009-MASQUE_WARP/FEATURE.ru.md) по `h2` через
   detour идёт тем же путём.
 
 Поможет ли фрагментация в сети, которая теряет большой гибридный первый
@@ -571,7 +571,7 @@ ClientHello ──► сервер REALITY
 > какое приветствие он считает своим. Апстрим sing-box за этим не успевает,
 > и узлы из подписок молча уходят на сайт-прикрытие.
 
-[Фича REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) держит клиентскую
+[Фича REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) держит клиентскую
 сторону совместимой:
 
 - **Гибридный key share обязателен для Xray ≥ v26.9.8** ([гибридный key share в REALITY](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083)).
@@ -706,7 +706,7 @@ REALITY есть в sing-box с 1.3 (2023), и апстрим его не отв
 > 🔀 Поэтому REALITY в форке — не новая фича, а догоняющее сопровождение.
 > Каждый раз, когда Xray ужесточает сервер, узлы в ванильном sing-box
 > молча перестают подключаться, и чинится это здесь, в
-> [фиче REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md).
+> [фиче REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md).
 
 ---
 
@@ -1053,7 +1053,7 @@ XHTTP — единственный из протоколов этого доку
 - Запрос на транспорт [SagerNet/sing-box#3550](https://github.com/SagerNet/sing-box/issues/3550)
   удалён мейнтейнером: API отвечает `410 This issue was deleted`.
   На него как на отказ ссылаются [CONSTITUTION](../SPECS/CONSTITUTION.ru.md)
-  форка и [спека клиентского транспорта XHTTP](../SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/SPEC_v1.md).
+  форка и [спека клиентского транспорта XHTTP](../SPECS/TASKS/002-XHTTP_CLIENT_TRANSPORT/SPEC_v1.ru.md).
 - Готовые реализации приносили дважды, обе закрыты без ревью.
   [PR #3879](https://github.com/SagerNet/sing-box/pull/3879) (kindestone,
   XHTTP + KCP + mieru, 92 файла) закрыт 2026-03-09 через две минуты после
@@ -1416,13 +1416,13 @@ build-тегами. Обратный порт, платформы sing-box в Xr
 | Что | Ванильный sing-box | sing-box-lx | Где |
 |---|---|---|---|
 | **XHTTP** | Транспорта нет: только `ws`, `grpc`, `httpupgrade`, `http`, `quic`. Узел с `xhttp` не загружается | Нативный транспорт `xhttp` за `with_xhttp`: все режимы, версия HTTP по правилу Xray, `xmux`, паддинг, размещение сессии | [§4](#4-xhttp), [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.ru.md) |
-| **REALITY: гибридный key share** | Вырезает `X25519MLKEM768` из приветствия (обход для старого uTLS, [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520)). Против Xray ≥ v26.9.8 каждый узел уходит на сайт-прикрытие | Шлёт то, что несёт пресет; `AuthKey` по тому ключу, который выберет сервер | [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **REALITY: версия клиента** | Устаревшая константа; сервер с `minClientVer` отсекает | Минимум, который требует сервер | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **REALITY: `key_share`** | Поля нет | `classical` / `hybrid` по узлу — для сетей, теряющих двухсегментное приветствие | [§1.3](#13-браузеры-шлют-гибридный-key-share), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **REALITY: фрагментация** | `fragment` / `record_fragment` обходят REALITY стороной | Действуют и на REALITY; защиту от релея, перенаправляющего по SNI, настраивает `lx.sniff_guard` | [§1.4](#14-фрагментация-разрезает-sni-на-куски), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **Отпечатки uTLS** | `metacubex/utls`: гибридный шар только у `chrome` | Форк `utls-lx`: плюс `firefox` (Firefox 148) и `safari` (Safari 26.3) с гибридом и `chrome_155` (Chrome 155) по явному имени | [§1.2](#12-utls-собирает-clienthello-по-пресету-браузера), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **Vision** | Есть (`sing-vmess`), только поверх TLS/REALITY на голом TCP | То же, плюс поверх VLESS `encryption` на любом транспорте | [§3.3](#33-vision-работает-поверх-голого-tcp-или-vless-encryption), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
-| **VLESS `encryption`** | Нет; поле отвергается как неизвестное, узлы с ним не работают во всей экосистеме sing-box | Клиентская половина `mlkem768x25519plus`: все виды, `0rtt`/`1rtt`, паддинг | [§5](#5-vless-encryption-постквантовый-слой), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
+| **REALITY: гибридный key share** | Вырезает `X25519MLKEM768` из приветствия (обход для старого uTLS, [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520)). Против Xray ≥ v26.9.8 каждый узел уходит на сайт-прикрытие | Шлёт то, что несёт пресет; `AuthKey` по тому ключу, который выберет сервер | [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **REALITY: версия клиента** | Устаревшая константа; сервер с `minClientVer` отсекает | Минимум, который требует сервер | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **REALITY: `key_share`** | Поля нет | `classical` / `hybrid` по узлу — для сетей, теряющих двухсегментное приветствие | [§1.3](#13-браузеры-шлют-гибридный-key-share), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **REALITY: фрагментация** | `fragment` / `record_fragment` обходят REALITY стороной | Действуют и на REALITY; защиту от релея, перенаправляющего по SNI, настраивает `lx.sniff_guard` | [§1.4](#14-фрагментация-разрезает-sni-на-куски), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **Отпечатки uTLS** | `metacubex/utls`: гибридный шар только у `chrome` | Форк `utls-lx`: плюс `firefox` (Firefox 148) и `safari` (Safari 26.3) с гибридом и `chrome_155` (Chrome 155) по явному имени | [§1.2](#12-utls-собирает-clienthello-по-пресету-браузера), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **Vision** | Есть (`sing-vmess`), только поверх TLS/REALITY на голом TCP | То же, плюс поверх VLESS `encryption` на любом транспорте | [§3.3](#33-vision-работает-поверх-голого-tcp-или-vless-encryption), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md) |
+| **VLESS `encryption`** | Нет; поле отвергается как неизвестное, узлы с ним не работают во всей экосистеме sing-box | Клиентская половина `mlkem768x25519plus`: все виды, `0rtt`/`1rtt`, паддинг | [§5](#5-vless-encryption-постквантовый-слой), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md) |
 | **VLESS `decryption`** (сервер) | Нет | Нет, намеренно: форк клиентский | [§5.3](#53-слой-лежит-между-vless-и-транспортом) |
 | **ML-DSA-65 в REALITY**, `spiderX` | Нет | Нет, вне фичи | [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт) |
 | **XHTTP `downloadSettings`** | Нет транспорта | Нет поля: даунлинк идёт тем же путём, что аплинк | [§4.2](#42-аплинк-и-даунлинк-идут-разными-http-запросами) |
@@ -1469,9 +1469,9 @@ build-тегами. Обратный порт, платформы sing-box в Xr
   `encryption`, [§7](lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello) REALITY `key_share`, [§9](lx-config.ru.md#9-clienthello-под-detour--без-дефолта) ClientHello под `detour`, [lx-block.ru.md](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni) `lx.sniff_guard`.
 - **[protocols-transports.ru.md](protocols-transports.ru.md)** — [§1](protocols-transports.ru.md#1-xhttp-транспорт)
   XHTTP: каждое поле, дефолт, ошибка.
-- Спеки фич: [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md),
+- Спеки фич: [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md),
   [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.ru.md),
-  [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md).
+  [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md).
 - Задачи с подробным разбором: [гибридный key share в REALITY](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083),
   [`key_share`](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089),
   [слой шифрования](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md),

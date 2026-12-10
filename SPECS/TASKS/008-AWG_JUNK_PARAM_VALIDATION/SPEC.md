@@ -1,113 +1,115 @@
 # SPEC: 008 — AWG_JUNK_PARAM_VALIDATION
 
-**Фича:** [AWG](../../FEATURES/003-AWG/FEATURE.md)
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-| Поле | Значение |
-|------|----------|
-| Тип | B (bug) |
-| Статус | C (complete) |
+**Feature:** [AWG](../../FEATURES/003-AWG/FEATURE.md)
 
-Отклонять невалидную junk-связку AmneziaWG (`jc`/`jmin`/`jmax`) **на уровне
-конфига** (при построении endpoint, до handshake), а не падать рантайм-паникой в
-горутине таймера. Главный мотив: при `jmin > jmax` вендоренный amneziawg-go
-**паникует** (`rand.Int` с аргументом ≤ 0) — это краш ядра, а не управляемая
-ошибка.
+| Field | Value |
+|-------|-------|
+| Type | B (bug) |
+| Status | C (complete) |
 
-Баг в фиче [003 AWG2_CLIENT_ENDPOINT](../003-AWG2_CLIENT_ENDPOINT).
-Найден при разборе [007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD) /
-[issue #2](https://github.com/Leadaxe/sing-box-lx/issues/2). Баг **нашей** дельты
-(merged-форк wireguard-go + наша AWG-проводка) → в скоупе (CONSTITUTION §3.1).
+Reject an invalid AmneziaWG junk combination (`jc`/`jmin`/`jmax`) **at the config
+level** (when the endpoint is built, before the handshake), instead of failing with a runtime panic in
+the timer goroutine. The main motive: with `jmin > jmax` the vendored amneziawg-go
+**panics** (`rand.Int` with an argument ≤ 0) — that is a core crash, not a managed
+error.
+
+A bug in the feature [003 AWG2_CLIENT_ENDPOINT](../003-AWG2_CLIENT_ENDPOINT).
+Found while analyzing [007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD) /
+[issue #2](https://github.com/Leadaxe/sing-box-lx/issues/2). A bug of **our** delta
+(the merged wireguard-go fork + our AWG wiring) → in scope (CONSTITUTION §3.1).
 
 ---
 
-## 1. Проблема / контекст
+## 1. Problem / context
 
-Семантика junk (из `submodules/wireguard-go/device/send.go:143-154`):
+The junk semantics (from `submodules/wireguard-go/device/send.go:143-154`):
 
 ```go
-jc   := peer.device.junk.count   // сколько junk-пакетов слать перед handshake
+jc   := peer.device.junk.count   // how many junk packets to send before the handshake
 jmin := peer.device.junk.min
 jmax := peer.device.junk.max
 for i := 0; i < jc; i++ {
-    nBig, _ := rand.Int(rand.Reader, big.NewInt(int64(jmax-jmin+1)))  // ← паника при jmax<jmin
+    nBig, _ := rand.Int(rand.Reader, big.NewInt(int64(jmax-jmin+1)))  // ← panic when jmax<jmin
     n := int(nBig.Int64()) + jmin
     buf := make([]byte, n); rand.Read(buf)
     sendBuffer = append(sendBuffer, buf)
 }
 ```
 
-- **`jmin > jmax`**: `jmax-jmin+1 <= 0` → `rand.Int` паникует
-  (`crypto/rand: argument to Int is <= 0`). Происходит в горутине таймера
-  ретрансмита handshake → **краш**, не ловится валидацией. uapi (`device/uapi.go`)
-  проверяет только `jc/jmin/jmax > 0` по отдельности, связь — нет.
-- **`jc > 0`, но `jmin`/`jmax` не заданы**: цикл шлёт `jc` пустых (нулевого
-  размера) пакетов — junk фактически не работает, тихая деградация обфускации.
-- **`jmin`/`jmax` заданы, `jc == 0`**: цикл не исполняется — размеры заданы
-  впустую, junk не шлётся. Вероятная ошибка конфига.
+- **`jmin > jmax`**: `jmax-jmin+1 <= 0` → `rand.Int` panics
+  (`crypto/rand: argument to Int is <= 0`). It happens in the goroutine of the handshake
+  retransmit timer → **a crash**, not caught by validation. uapi (`device/uapi.go`)
+  checks only `jc/jmin/jmax > 0` separately, not the relation between them.
+- **`jc > 0`, but `jmin`/`jmax` are not set**: the loop sends `jc` empty (zero-size)
+  packets — junk effectively does not work, a silent degradation of obfuscation.
+- **`jmin`/`jmax` are set, `jc == 0`**: the loop does not run — the sizes are set
+  for nothing, no junk is sent. Probably a config error.
 
-Реальные awg2-экспорты задают триаду **всегда вместе** (тест-конфиги:
-`jc=4 jmin=40 jmax=70`; `jc=5 jmin=10 jmax=50`), так что правило согласованности
-рабочие конфиги не ломает.
+Real awg2 exports set the triple **always together** (test configs:
+`jc=4 jmin=40 jmax=70`; `jc=5 jmin=10 jmax=50`), so a consistency rule
+does not break working configs.
 
-## 2. Цель
+## 2. Goal
 
-Невалидная junk-триада отвергается при построении endpoint'а с **понятной
-ошибкой** (`./sing-box check` / старт фейлится управляемо), вместо рантайм-паники
-позже. Это **fail-fast на уровне конфига** — в отличие от [007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD)
-(связка узлов, ловится лениво в dialer): здесь невалидно **одно** поле-сочетание
-одного endpoint'а, видно сразу.
+An invalid junk triple is rejected when the endpoint is built with a **clear
+error** (`./sing-box check` / start fails in a managed way), instead of a runtime panic
+later. This is a **config-level fail-fast** — unlike [007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD)
+(a combination of nodes, caught lazily in the dialer): here a **single** invalid field combination
+of a single endpoint is visible immediately.
 
-## 3. Требования
+## 3. Requirements
 
-### 3.1 Правило (узкое — только краш-кейс)
-- **`jmin <= jmax`** — единственная проверка. При `jmin > jmax` амнезия-форк
-  паникует (`rand.Int` arg ≤ 0) → краш; это и чиним.
+### 3.1 The rule (narrow — only the crash case)
+- **`jmin <= jmax`** — the only check. With `jmin > jmax` the amnezia fork
+  panics (`rand.Int` arg ≤ 0) → a crash; that is what we fix.
 
-**Осознанно НЕ валидируем** (решение автора, рекомендация — минимальный дифф):
-- `jc > 0` без jmin/jmax — шлёт пустые junk-пакеты: бесполезно, но **не
-  паникует**, туннель поднимается. Расширять guard на это — навязывать мнение о
-  конфиге и рисковать отклонить рабочий чужой awg2-экспорт (CONSTITUTION §2.2,
-  совместимость с реальными серверами).
-- размеры без `jc` — junk не шлётся, безвредно.
+**Deliberately NOT validated** (the author's decision, the recommendation is a minimal diff):
+- `jc > 0` without jmin/jmax — sends empty junk packets: useless, but it **does not
+  panic**, the tunnel comes up. Extending the guard to this means imposing an opinion on the
+  config and risking rejecting someone else's working awg2 export (CONSTITUTION §2.2,
+  compatibility with real servers).
+- sizes without `jc` — no junk is sent, harmless.
 
-Существующий тест `TestAwgIpcLinesUnsetHeadersOmitted` (`jc=4` без размеров) при
-узком правиле **остаётся валиден** — чужое осознанное решение не ломаем.
+The existing test `TestAwgIpcLinesUnsetHeadersOmitted` (`jc=4` without sizes) under
+the narrow rule **stays valid** — we do not break someone else's deliberate decision.
 
-### 3.2 Точка проверки
-- `transport/wireguard/device_awg.go` `awgIpcLines` — она уже возвращает `error`
-  и уже вызывается из `wireguard.NewEndpoint` (→ `NewEndpoint` outbound →
-  `check`/старт). Ошибка доходит до пользователя **до** handshake, без паники.
-- Под тег `with_awg` (как и весь `awgIpcLines`). Без тега AWG-конфиг и так
-  отвергается раньше («awg support not built») — поведение upstream не меняется.
+### 3.2 The check point
+- `transport/wireguard/device_awg.go` `awgIpcLines` — it already returns `error`
+  and is already called from `wireguard.NewEndpoint` (→ `NewEndpoint` outbound →
+  `check`/start). The error reaches the user **before** the handshake, without a panic.
+- Under the tag `with_awg` (like the whole of `awgIpcLines`). Without the tag an AWG config is
+  rejected earlier anyway ("awg support not built") — upstream behavior does not change.
 
-### 3.3 Изоляция
-- Правка — в существующем lx-файле `device_awg.go` (он целиком lx, под тегом).
-  Новых upstream-швов не добавляем. Тест — в `device_awg_test.go` (уже lx).
+### 3.3 Isolation
+- The edit is in the existing lx file `device_awg.go` (it is entirely lx, under the tag).
+  We add no new upstream seams. The test is in `device_awg_test.go` (already lx).
 
-## 4. Критерии приёмки
+## 4. Acceptance criteria
 
-- `jmin > jmax` → endpoint не строится, ошибка с упоминанием `jmin`/`jmax`; **нет
-  паники** (`require.NotPanics`).
-- Валидная триада (`jc=4 jmin=40 jmax=70`), `jc=4` без размеров, и junk-off —
-  проходят. Тест-конфиги `awg2_basic`/`awg2_ranged` валидны; существующий тест
-  `TestAwgIpcLinesUnsetHeadersOmitted` не сломан.
-- Юнит-тест зелёный; сборка с `with_awg` ок; `go build ./...` без тегов ок;
-  `gofmt -l` пусто.
+- `jmin > jmax` → the endpoint is not built, an error mentioning `jmin`/`jmax`; **no
+  panic** (`require.NotPanics`).
+- A valid triple (`jc=4 jmin=40 jmax=70`), `jc=4` without sizes, and junk-off —
+  pass. The test configs `awg2_basic`/`awg2_ranged` are valid; the existing test
+  `TestAwgIpcLinesUnsetHeadersOmitted` is not broken.
+- The unit test is green; the build with `with_awg` is ok; `go build ./...` without tags is ok;
+  `gofmt -l` is empty.
 
-## 5. Вне скоупа
+## 5. Out of scope
 
-- Правка самого `submodules/wireguard-go` (добавить проверку в uapi/убрать
-  панику) — наш guard в `awgIpcLines` ловит раньше на уровне конфига. Форк тем не
-  менее получил **второй слой** (defensive swap `jmin`/`jmax` в
-  `SendHandshakeInitiation`) в [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md):
-  он закрывает сырой UAPI-путь мимо `awgIpcLines`. Это отдельный осознанный шаг по
-  сабмодулю (CONSTITUTION §4), не отменяющий config-level fail-fast здесь.
-- Валидация s1–s4 / h1–h4 / i1–i5 (h-поля уже валидируются `MagicHeader.Spec()`).
-- MTU/размерные предупреждения — уже есть в `wireguard.NewEndpoint`.
+- Editing `submodules/wireguard-go` itself (adding a check to uapi / removing the
+  panic) — our guard in `awgIpcLines` catches earlier, at the config level. The fork
+  nevertheless got a **second layer** (a defensive swap of `jmin`/`jmax` in
+  `SendHandshakeInitiation`) in [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md):
+  it closes the raw UAPI path bypassing `awgIpcLines`. That is a separate deliberate step on the
+  submodule (CONSTITUTION §4), which does not cancel the config-level fail-fast here.
+- Validation of s1–s4 / h1–h4 / i1–i5 (the h fields are already validated by `MagicHeader.Spec()`).
+- MTU/size warnings — already in `wireguard.NewEndpoint`.
 
-## 6. Ссылки
+## 6. Links
 
-- `submodules/wireguard-go/device/send.go:143-154` (junk-цикл, паника)
-- `submodules/wireguard-go/device/uapi.go:310-341` (uapi: только `>0`, связи нет)
-- `transport/wireguard/device_awg.go` `awgIpcLines` (точка проверки)
-- [007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD) / [issue #2](https://github.com/Leadaxe/sing-box-lx/issues/2) — где баг найден
+- `submodules/wireguard-go/device/send.go:143-154` (the junk loop, the panic)
+- `submodules/wireguard-go/device/uapi.go:310-341` (uapi: only `>0`, no relation)
+- `transport/wireguard/device_awg.go` `awgIpcLines` (the check point)
+- [007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD) / [issue #2](https://github.com/Leadaxe/sing-box-lx/issues/2) — where the bug was found

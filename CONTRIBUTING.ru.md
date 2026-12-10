@@ -48,7 +48,7 @@ issue → спека (FEATURE + TASKS) → стенд → код → приём�
    протокола: сценарии проверки, негативные случаи, критерии приёмки. Стенд описывается
    до кода, потому что он и есть определение «работает».
 4. **Код.** По правилам раздела 4 ниже.
-5. **Приёмка.** Стенд пройден, DoD из [SPECS/IMPLEMENTATION_PROMPT.md](SPECS/IMPLEMENTATION_PROMPT.md)
+5. **Приёмка.** Стенд пройден, DoD из [SPECS/IMPLEMENTATION_PROMPT.md](SPECS/IMPLEMENTATION_PROMPT.ru.md)
    выполнен, `IMPLEMENTATION_REPORT.md` заполнен, статус задачи выставлен.
 
 Эталон того, как это выглядит целиком, — TrustTunnel:

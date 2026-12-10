@@ -1,96 +1,97 @@
-# FEATURE 016 — SNIFF — распознавание протоколов в чужом трафике
+# FEATURE 016 — SNIFF — recognizing protocols in other people's traffic
 
-| Поле | Значение |
+> 🌐 Русская версия: **[FEATURE.ru.md](FEATURE.ru.md)**.
+
+| Field | Value |
 |------|----------|
-| Тип | Продуктовая фича |
-| Build-tag | — (снифферы встроены в ядро, файлы `common/sniff/*_lx.go`; маркеры `lx:begin sniff-lx` в трёх апстримных файлах) |
-| Состояние | D — `wireguard` ([078](../../TASKS/078-WIREGUARD_PACKET_SNIFFER/SPEC.md)); D — `openvpn`/`ike`/`tailscale`/`sip` ([079](../../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.md)); на роутере не гонялось, в поле с `v1.14.0-lx.33` без жалоб — закрыто владельцем 2026-09-24 |
+| Type | Product feature |
+| Build tag | — (the sniffers are built into the core, files `common/sniff/*_lx.go`; `lx:begin sniff-lx` markers in three upstream files) |
+| State | D — `wireguard` ([078](../../TASKS/078-WIREGUARD_PACKET_SNIFFER/SPEC.md)); D — `openvpn`/`ike`/`tailscale`/`sip` ([079](../../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.md)); not run on a router, in the field since `v1.14.0-lx.33` with no complaints — closed by the owner 2026-09-24 |
 
-## Зачем
+## Why
 
-Ядро на роутере или в tun-режиме видит трафик других устройств только как байты.
-Апстримный набор снифферов покрывает web-протоколы и bittorrent, но не туннели,
-которыми пользуются наши же клиенты: WireGuard-поток с ноутбука за роутером
-апстрим не узнаёт вовсе, а uTP-эвристика (`bittorrent.go`) принимает его
-handshake initiation за ST_DATA и вешает на него bittorrent-правило. Свои
-endpoint'ы ядро не сниффит никогда — их сокеты уходят мимо tun через
-`auto_detect_interface`, — поэтому «узнать свой туннель» можно только по форме
-пакетов.
+On a router or in tun mode the core sees the traffic of other devices only as bytes.
+The upstream set of sniffers covers web protocols and bittorrent, but not the tunnels
+our own clients use: upstream does not recognize a WireGuard flow from a laptop behind
+the router at all, and the uTP heuristic (`bittorrent.go`) takes its
+handshake initiation for ST_DATA and attaches a bittorrent rule to it. The core never
+sniffs its own endpoints — their sockets bypass tun through
+`auto_detect_interface` — so "recognizing your own tunnel" is only possible by the shape
+of the packets.
 
-Фича держит снифферы, которые нужны нам, а не апстриму: по одному новому
-файлу `*_lx.go` в `common/sniff`, имя протокола в `constant/protocol.go`,
-место в дефолтном порядке `route/route.go` и ветка по имени в
-`route/rule/rule_action.go` — всё под маркерами `lx:begin sniff-<name>`.
+The feature holds the sniffers that we need, not upstream: one new
+`*_lx.go` file per sniffer in `common/sniff`, the protocol name in `constant/protocol.go`,
+a place in the default order in `route/route.go` and a by-name branch in
+`route/rule/rule_action.go` — all under `lx:begin sniff-<name>` markers.
 
 ## Promises
 
-- **P1. Plain-WireGuard распознаётся по форме и маршрутизируется по имени.**
-  Датаграмма типа 1/2/3 точного размера (148/92/64) или типа 4 с длиной
-  `>= 32` и `(len-32) % 16 == 0` получает `protocol: wireguard`; правило
-  `{"protocol": "wireguard"}` её ловит. Резервные байты не проверяются
-  (WARP пишет туда client id). Свидетель: живой прогон 078 — initiation
-  через бинарь ушёл в правило `protocol=wireguard`, ответ сервера вернулся.
-  Мутация: uTP снова первым в дефолтном порядке.
-- **P2. Апстримные снифферы не правятся.** Ложные срабатывания лечатся
-  сниффером впереди, а не патчем `bittorrent.go`: файл байт в байт равен
-  upstream/stable, конфликтов на мерже нет. Мутация: любая наша строка в
-  апстримном файле сниффера.
-- **P4. Первый пакет клиента решает.** Сниффер видит одну датаграмму (или
-  первые байты потока) и обязан узнать протокол по ней; форма, зависящая от
-  эвристик (энтропия, тайминги, «похоже на»), в фичу не входит. Свидетель:
-  каждый сниффер держит хотя бы один отрицательный вектор чужого протокола с
-  тем же первым байтом. Мутация: сниффер, у которого нет условия, отличающего
-  его от произвольных данных той же длины.
-- **P3. Обфусцированный AWG не распознаётся намеренно.** Ненулевые S1–S4 и
-  не-дефолтные H1–H4 ломают форму, и это их назначение; сниффер не должен
-  «догадываться». Свидетель: юнит `TestSniffNotWireGuard` (сдвинутые размеры,
-  чужой тип).
+- **P1. Plain WireGuard is recognized by shape and routed by name.**
+  A datagram of type 1/2/3 with the exact size (148/92/64) or of type 4 with length
+  `>= 32` and `(len-32) % 16 == 0` gets `protocol: wireguard`; the rule
+  `{"protocol": "wireguard"}` catches it. The reserved bytes are not checked
+  (WARP writes a client id there). Witness: the live run of 078 — an initiation
+  through the binary went to the rule `protocol=wireguard`, and the server's reply came back.
+  Mutation: uTP first in the default order again.
+- **P2. Upstream sniffers are not edited.** False positives are cured
+  by a sniffer placed in front, not by patching `bittorrent.go`: the file is byte for byte equal to
+  upstream/stable, no conflicts on merge. Mutation: any line of ours in
+  an upstream sniffer file.
+- **P4. The client's first packet decides.** The sniffer sees one datagram (or
+  the first bytes of a stream) and must recognize the protocol from it; a shape that depends on
+  heuristics (entropy, timings, "looks like") is not part of the feature. Witness:
+  every sniffer holds at least one negative vector of a foreign protocol with
+  the same first byte. Mutation: a sniffer that has no condition separating
+  it from arbitrary data of the same length.
+- **P3. Obfuscated AWG is deliberately not recognized.** Non-zero S1–S4 and
+  non-default H1–H4 break the shape, and that is their purpose; the sniffer must not
+  "guess". Witness: the unit test `TestSniffNotWireGuard` (shifted sizes,
+  foreign type).
 
-## Задачи
+## Tasks
 
-| # | Задача | Статус |
+| # | Task | Status |
 |---|--------|--------|
-| [078](../../TASKS/078-WIREGUARD_PACKET_SNIFFER/SPEC.md) | Сниффер `wireguard` перед uTP; имя в `sniffer`/`protocol` | D |
-| [079](../../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.md) | `openvpn` (UDP+TCP), `ike` (IKEv2/IKEv1, 500/4500), `tailscale` (disco), `sip` (UDP+TCP, Domain из Request-URI); общая дока `docs-lx/lx-sniff.md` | D |
+| [078](../../TASKS/078-WIREGUARD_PACKET_SNIFFER/SPEC.md) | `wireguard` sniffer before uTP; name in `sniffer`/`protocol` | D |
+| [079](../../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.md) | `openvpn` (UDP+TCP), `ike` (IKEv2/IKEv1, 500/4500), `tailscale` (disco), `sip` (UDP+TCP, Domain from the Request-URI); shared doc `docs-lx/lx-sniff.md` | D |
 
-## Что распознаём
+## What we recognize
 
-| Имя | Сеть | `Domain` | `Client` | Задача |
+| Name | Network | `Domain` | `Client` | Task |
 |-----|------|----------|----------|--------|
 | `wireguard` | UDP | — | — | 078 |
 | `openvpn` | UDP, TCP | — | — | 079 |
 | `ike` | UDP | — | — | 079 |
 | `tailscale` | UDP | — | — | 079 |
-| `sip` | UDP, TCP | host Request-URI | — | 079 |
+| `sip` | UDP, TCP | Request-URI host | — | 079 |
 
-Не распознаём и не будем: RTP/RTCP, L2TP/PPTP, KCP, VNC, любые обфусцированные
-транспорты (решение владельца 2026-09-05).
+We do not recognize, and will not: RTP/RTCP, L2TP/PPTP, KCP, VNC, any obfuscated
+transports (owner's decision 2026-09-05).
 
-## Отличие от апстрима по умолчанию
+## Difference from upstream by default
 
-Снифферы фичи стоят в дефолтных списках, а не включаются опцией. `sniff` без
-`sniffer: [...]` поэтому работает не как у апстрима, и конфиг без lx-полей это
-тоже касается:
+The feature's sniffers are in the default lists, not enabled by an option. So `sniff` without
+`sniffer: [...]` does not work as upstream does, and this also affects a config without lx fields:
 
-- packet: `wireguard`, `openvpn`, `ike`, `tailscale`, `sip` идут до uTP.
-  Handshake initiation WireGuard получает `wireguard`, а не `bittorrent`, и
-  правила `protocol: bittorrent` ловят меньше;
-- stream: `sip` и `openvpn` после `rdp`. Апстримные снифферы стоят раньше и
-  свои потоки не теряют; потоки, которые апстрим не узнавал, получают имя;
-- `sip` пишет host из Request-URI в `Domain`, и SIP-поток могут поймать
-  доменные правила.
+- packet: `wireguard`, `openvpn`, `ike`, `tailscale`, `sip` go before uTP.
+  A WireGuard handshake initiation gets `wireguard`, not `bittorrent`, and
+  `protocol: bittorrent` rules catch less;
+- stream: `sip` and `openvpn` after `rdp`. Upstream sniffers stand earlier and
+  do not lose their streams; streams that upstream did not recognize get a name;
+- `sip` writes the host from the Request-URI into `Domain`, so a SIP stream can be caught
+  by domain rules.
 
-Отдельной опции, которая вернула бы апстримный порядок, нет.
+There is no separate option that would bring back the upstream order.
 
-## Документация
+## Documentation
 
-`docs-lx/lx-sniff.md` / `.ru.md` — таблица снифферов, порядок, ограничение «первый пакет», пример для роутера; §11 в `lx-config`; строка в README.
+`docs-lx/lx-sniff.md` / `.ru.md` — the table of sniffers, the order, the "first packet" limitation, an example for a router; §11 in `lx-config`; a line in the README.
 
-## Следить
+## Watch
 
-- Апстримный `common/sniff/bittorrent.go`: если uTP-эвристику ужесточат так,
-  что `01 00 …` длиной 148 перестанет проходить, P1 всё равно нужен (имя
-  протокола в правилах), но комментарий в `route/route.go` про причину
-  порядка стоит обновить.
-- Порядок дефолтных снифферов при мерже апстрима: `sniff.WireGuard` обязан
-  стоять раньше `sniff.UTP`.
+- Upstream `common/sniff/bittorrent.go`: if the uTP heuristic is tightened
+  so that `01 00 …` of length 148 no longer passes, P1 is still needed (the protocol
+  name in rules), but the comment in `route/route.go` about the reason for the
+  order should be updated.
+- The order of default sniffers on an upstream merge: `sniff.WireGuard` must
+  stand before `sniff.UTP`.

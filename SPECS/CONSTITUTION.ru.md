@@ -113,7 +113,7 @@
   // lx:end <feature>
   ```
 - Правки апстримных файлов — **отдельными атомарными коммитами**: один коммит = одна логическая
-  правка одной зоны (ритуал — [IMPLEMENTATION_PROMPT.md](IMPLEMENTATION_PROMPT.md)).
+  правка одной зоны (ритуал — [IMPLEMENTATION_PROMPT.md](IMPLEMENTATION_PROMPT.ru.md)).
 
 ### 3.4 Синхронизация с апстримом
 

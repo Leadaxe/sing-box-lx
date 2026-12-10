@@ -1,6 +1,6 @@
 # sing-box-lx — группа DNS-серверов
 
-> EN: [lx-dns-group.md](lx-dns-group.md) · Фича: [DNS_GROUP](../SPECS/FEATURES/013-DNS_GROUP/FEATURE.md)
+> EN: [lx-dns-group.md](lx-dns-group.md) · Фича: [DNS_GROUP](../SPECS/FEATURES/013-DNS_GROUP/FEATURE.ru.md)
 
 Тип `group` в `dns.servers[]` объединяет несколько DNS-серверов под одним тегом: если один сервер
 не отвечает, запрос уходит к другим. В апстриме такого резерва нет. `dns.final` там — сервер по

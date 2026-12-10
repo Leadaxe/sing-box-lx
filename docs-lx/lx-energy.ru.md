@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[lx-energy.md](lx-energy.md)**.
 >
-> Фичи: [ENERGY](../SPECS/FEATURES/008-ENERGY/FEATURE.md) (idle-suspend), [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md) (balancer/пул/failover), [AWG](../SPECS/FEATURES/003-AWG/FEATURE.ru.md). Конфиг-ключи всех lx-фич: [lx-config.ru.md](lx-config.ru.md).
+> Фичи: [ENERGY](../SPECS/FEATURES/008-ENERGY/FEATURE.ru.md) (idle-suspend), [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.ru.md) (balancer/пул/failover), [AWG](../SPECS/FEATURES/003-AWG/FEATURE.ru.md). Конфиг-ключи всех lx-фич: [lx-config.ru.md](lx-config.ru.md).
 
 Документ объясняет, почему форк экономит батарею на Android и как этим управлять. Апстримный sing-box держит каждый WireGuard/AmneziaWG-эндпоинт живым 24/7 независимо от трафика. Recv-воркеры держат буферы: ~8 МБ на воркера при мобильном `BatchSize=128`. Эти буферы — главный источник GC-нагрева: на устройстве 8 усыплённых узлов освободили 134 МБ. Таймеры keepalive и handshake будят радио. Форк выборочно усыпляет простаивающие эндпоинты и ограничивает пробы health-check, чтобы те не будили спящих.
 

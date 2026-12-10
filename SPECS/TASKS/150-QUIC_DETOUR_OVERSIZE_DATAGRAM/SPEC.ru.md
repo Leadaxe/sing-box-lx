@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [009-MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) (источник и главный путь); часть про hysteria2/tuic — патч поверх апстримных файлов, строка в реестре [004-HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md).
+**Фича:** [009-MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md) (источник и главный путь); часть про hysteria2/tuic — патч поверх апстримных файлов, строка в реестре [004-HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md).
 
 | Поле | Значение |
 |------|----------|

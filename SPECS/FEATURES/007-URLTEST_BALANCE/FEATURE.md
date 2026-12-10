@@ -1,460 +1,459 @@
-# FEATURE 007 — URLTEST_BALANCE — балансировка нагрузки в urltest
+# FEATURE 007 — URLTEST_BALANCE — load balancing in urltest
 
-| Поле | Значение |
-|------|----------|
-| Тип | Продуктовая фича |
-| Build-tag | — (для выдачи состояния пула в UI нужен `with_lx_command`) |
-| Состояние | ✅ Проверено на устройстве |
+> 🌐 Русская версия: **[FEATURE.ru.md](FEATURE.ru.md)**.
 
-## Назначение
+| Field | Value |
+|-------|-------|
+| Type | Product feature |
+| Build tag | — (`with_lx_command` is needed to expose the pool state in the UI) |
+| State | ✅ Verified on a device |
 
-Штатная группа `urltest` отправляет весь трафик в один самый быстрый узел.
-Эта фича добавляет к ней три возможности:
+## Purpose
 
-- **распределение нагрузки** по нескольким узлам со sticky: связанные
-  соединения держатся на одном узле, чтобы распределение не ломало сессии
-  приложений;
-- **удержание узла**: держаться за рабочий узел до его отказа, проверяя
-  только его;
-- **резерв по порядку**: работает первый живой узел списка, запасной
-  включается, когда узлы выше не отвечают, и группа возвращается наверх, как
-  только узел выше ожил.
+The standard `urltest` group sends all traffic to one fastest node.
+This feature adds three capabilities to it:
 
-Порядок списка, имена режимов `fastest` и `balancer` и правила проверок
-ниже появились с задачей [168](../../TASKS/019-URLTEST/HISTORY.md#task-168).
-В релизах до неё режимы назывались `least_test`, `round_robin`, `failover`,
-и `failover` значил удержание узла.
+- **load distribution** across several nodes with sticky: related
+  connections stay on one node, so that the distribution does not break application
+  sessions;
+- **holding a node**: stay on a working node until it fails, checking
+  only that node;
+- **reserve by order**: the first live node of the list works, a spare
+  is switched on when the nodes above it do not answer, and the group returns to the top as
+  soon as a node above is alive again.
 
-## Контролируемые параметры
+The list order, the mode names `fastest` and `balancer`, and the check rules
+below appeared with task [168](../../TASKS/019-URLTEST/HISTORY.md#task-168).
+In releases before it the modes were called `least_test`, `round_robin`, `failover`,
+and `failover` meant holding a node.
 
-Внутри блока outbound'а типа `urltest`.
+## Controlled parameters
 
-### Режим
+Inside the block of an outbound of type `urltest`.
 
-| `mode` | Выбор | Переключение | Что проверяется каждый `interval` |
+### Mode
+
+| `mode` | Selection | Switching | What is checked every `interval` |
 |---|---|---|---|
-| `fastest` (по умолчанию) | самый быстрый из хороших | в конце проверки — на узел быстрее текущего на `tolerance`; сразу — с узла, который умер или набрал штрафы | все узлы, выбранный первым |
-| `fastest` с `tolerance: false` | самый быстрый из хороших на момент выбора | только когда текущий умер или набрал штрафы; следующий — снова самый быстрый | только текущий узел |
-| `balancer` | пул живых | ротация по пулу | узлы пула (лениво) |
-| `failover` | первый живой по порядку списка | вниз при отказе текущего, вверх при оживлении узла выше | текущий узел и все выше него |
+| `fastest` (default) | the fastest of the good ones | at the end of a check — to a node faster than the current one by `tolerance`; immediately — away from a node that died or collected penalties | all nodes, the selected one first |
+| `fastest` with `tolerance: false` | the fastest of the good ones at the moment of selection | only when the current one died or collected penalties; the next one is again the fastest | only the current node |
+| `balancer` | the pool of live ones | rotation over the pool | the pool nodes (lazily) |
+| `failover` | the first live one by list order | down when the current one fails, up when a node above comes alive | the current node and all above it |
 
-Прежние имена `least_test` (`fastest`) и `round_robin` (`balancer`)
-принимаются с предупреждением при старте.
+The former names `least_test` (`fastest`) and `round_robin` (`balancer`)
+are accepted with a warning at startup.
 
 ### `tolerance`
 
-| Значение | Смысл |
-|----------|-------|
-| число, мс | порог переключения по скорости в `fastest`; без ключа и при `0` — 50 |
-| `false` | в `fastest` — не переключаться по скорости совсем: удержание узла до отказа |
-| `true` | ошибка старта |
+| Value | Meaning |
+|-------|---------|
+| number, ms | the speed switching threshold in `fastest`; without the key and at `0` — 50 |
+| `false` | in `fastest` — do not switch by speed at all: hold the node until it fails |
+| `true` | a startup error |
 
-Вне `fastest` ключ не используется и даёт предупреждение при старте.
+Outside `fastest` the key is not used and gives a warning at startup.
 
-### Балансировщик
+### Balancer
 
-Блок `balancer`, применим только при `mode: balancer`; при другом
-режиме его наличие — ошибка.
+The `balancer` block, applicable only with `mode: balancer`; with another
+mode its presence is an error.
 
-| Ключ | Тип | Дефолт | Смысл |
-|------|-----|--------|-------|
-| `pool` | целое ≥ 1 | 3 | Сколько узлов держать в пуле одновременно |
-| `pool_tolerance` | целое 0…15000, мс | 0 | `0` — заполнять пул первыми живыми узлами; `> 0` — брать лучшие по задержке и вытеснять тех, кто хуже порога. Больше 15000 — ошибка старта: задержки живых узлов всё равно упираются в 15-секундный таймаут пробы |
-| `sticky_hash` | список | `["process","domain"]` | Из чего складывается sticky-ключ |
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `pool` | integer ≥ 1 | 3 | How many nodes to hold in the pool at the same time |
+| `pool_tolerance` | integer 0…15000, ms | 0 | `0` — fill the pool with the first live nodes; `> 0` — take the best by delay and displace those worse than the threshold. More than 15000 is a startup error: delays of live nodes hit the 15-second probe timeout anyway |
+| `sticky_hash` | list | `["process","domain"]` | What the sticky key is made of |
 
-**Компоненты `sticky_hash`:** `process`, `domain`, `source_ip`, `dest_ip`,
-`dest_port`. Чтобы **выключить** sticky, задаётся `["none"]`.
+**Components of `sticky_hash`:** `process`, `domain`, `source_ip`, `dest_ip`,
+`dest_port`. To **turn off** sticky, set `["none"]`.
 
-⚠️ Пустой список `[]` для выключения **не подходит** — он неотличим
-от опущенного ключа и означает дефолт.
+⚠️ An empty list `[]` is **not suitable** for turning it off — it is indistinguishable
+from an omitted key and means the default.
 
-Плюс штатные ключи `urltest`: `outbounds`, `url`, `interval`,
-`idle_timeout`, `interrupt_exist_connections`. В `failover` порядок
-`outbounds` — порядок предпочтения.
+Plus the standard `urltest` keys: `outbounds`, `url`, `interval`,
+`idle_timeout`, `interrupt_exist_connections`. In `failover` the order of
+`outbounds` is the order of preference.
 
-## Входы
+## Inputs
 
-- **Конфиг** группы: список членов и параметры выше. Член — узел или
-  другая группа (`urltest`, селектор).
-- **Соединения от приложений** с их атрибутами: процесс-инициатор, домен
-  запроса, адрес источника и назначения.
-- **Результаты проверок живости** узлов.
-- **Ошибки открытия боевых соединений**, TCP и UDP, во всех режимах.
-- **Исход боевых соединений** `balancer`: явный отказ с кодом, отказ
-  открытия, закрытие без единого байта, первый байт, ожидание дольше 5 и 15 с,
-  уход клиента.
-- **Сигналы платформы**: пробуждение устройства, смена сети, расхождение
-  настенных и монотонных часов больше 10 с.
+- **Config** of the group: the list of members and the parameters above. A member is a node or
+  another group (`urltest`, selector).
+- **Connections from applications** with their attributes: the initiating process, the domain
+  of the request, the source and destination addresses.
+- **Results of liveness checks** of nodes.
+- **Errors of opening live connections**, TCP and UDP, in all modes.
+- **Outcome of live connections** of `balancer`: an explicit refusal with a code, an open
+  failure, a close without a single byte, the first byte, a wait longer than 5 and 15 s,
+  the client leaving.
+- **Platform signals**: device wake-up, network change, a divergence
+  of wall and monotonic clocks of more than 10 s.
 
-## Выходы
+## Outputs
 
-- **Выбор узла** для каждого соединения.
-- **Статус группы**: режим, выбранный узел и, в `fastest`, узел для UDP,
-  когда он отличается от выбранного; порог `tolerance`, удержание, период
-  проверки, состояние проверки (идёт, принудительная, было ли срочное
-  переключение, конец последней) и штрафы каждого узла
+- **Node selection** for every connection.
+- **Group status**: the mode, the selected node and, in `fastest`, the node for UDP
+  when it differs from the selected one; the `tolerance` threshold, holding, the check
+  period, the check state (running, forced, whether there was an urgent
+  switch, the end of the last one) and the penalties of each node
   ([SPEC 168 §6](../../TASKS/019-URLTEST/HISTORY.md#6-наблюдаемость-и-лог)).
-- **Состояние пула** — занятые слоты и их узлы, у `balancer` ещё карантин
-  и счётчики слотов, число сдвинутых и помеченных ключей и заморозка;
-  доступно клиенту через [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md)
+- **Pool state** — occupied slots and their nodes, for `balancer` also the quarantine
+  and slot counters, the number of shifted and marked keys and the freeze;
+  available to the client through [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md)
   (`GetPool`, `sing-box api group pool`).
-- **Узел соединения** в списке соединений — тот, через который соединение
-  реально пошло, в том числе после повтора.
+- **The connection's node** in the connection list — the one through which the connection
+  actually went, including after a retry.
 
 ## Data flow
 
-Схема ниже — режим `balancer`. В остальных режимах соединение идёт через
-выбранный узел группы; как выбор меняется, описано в разделах режимов.
+The scheme below is the `balancer` mode. In the other modes a connection goes through
+the selected node of the group; how the selection changes is described in the mode sections.
 
 ```
-соединение → сбор атрибутов (процесс, домен, адреса)
-           → sticky-ключ из компонентов sticky_hash
-           → хеш ключа (+ сдвиг ключа) → номер слота в пуле
-           → узел, занимающий этот слот
+connection → collect attributes (process, domain, addresses)
+           → sticky key from the sticky_hash components
+           → hash of the key (+ key shift) → slot number in the pool
+           → the node occupying this slot
                     │
-      узел слота мёртв или в карантине → живой слот пула (сам слот не меняется)
-      слот под подозрением → другой слот, пока есть слот без подозрения
+      slot node dead or in quarantine → a live pool slot (the slot itself does not change)
+      slot under suspicion → another slot, as long as there is a slot without suspicion
                     │
-           открытие → первый байт → успех
+           open → first byte → success
                     │
-      не открылось → один повтор через другой слот
-                   → быстрый отказ: проба жизни узла (промолчала → обход и проверка)
-      явный отказ узла или сайта → повтор + ключ сразу на следующий слот
-      закрылось без байта / сайт молчит > 15 с → признак ключа на узле;
-                   второй признак при ответе узла другим между ними → сдвиг ключа
-      ожидание > 5 с → подозрение на слот + проба жизни (промолчала → проверка)
+      did not open → one retry through another slot
+                   → quick refusal: liveness probe of the node (it stayed silent → bypass and check)
+      explicit refusal by the node or the site → retry + the key at once to the next slot
+      closed without a byte / site silent > 15 s → a key mark on the node;
+                   a second mark when the node answered others in between → key shift
+      wait > 5 s → suspicion on the slot + liveness probe (silent → check)
                     │
-      проверка пула (после паузы раундов): пробы всех узлов пула,
-        никто за 5 с — кандидаты вне пула пачками; первый ответ — контроль
-        узел молчит на решающей пробе, контроль ответил до и после →
-             узел вычеркнут: history стёрта, его открытия — в повтор,
-             соединения без первого байта закрыты, слот пуст до замены;
-             вычеркнут второй раз за интервал прогона → карантин до прогона
-        контроль не ответил → вердикта нет, ничего не трогается
-        замена в слот — только кандидат, ответивший на свою пробу
-        ключ, сдвинутый столько раз, сколько слотов, → «проблема в адресе»
-      пустой слот на выборе → поиск замены среди кандидатов, пул не трогается
-      раунд без ответа при опрошенных всех кандидатах → пауза 15 → 30 → 60 → 120 с;
-        ответ любой пробы или сигнал платформы → снова 15 с
+      pool check (after a round pause): probes of all pool nodes,
+        nobody within 5 s — candidates outside the pool in batches; the first answer is the control
+        a node is silent on the deciding probe, the control answered before and after →
+             the node is struck off: history erased, its opens go to retry,
+             connections without a first byte are closed, the slot is empty until replaced;
+             struck off a second time within a run interval → quarantine until a run
+        the control did not answer → no verdict, nothing is touched
+        replacement into a slot — only a candidate that answered its own probe
+        a key shifted as many times as there are slots → "problem in the address"
+      empty slot at selection → search for a replacement among candidates, the pool is not touched
+      a round with no answer when all candidates were polled → pause 15 → 30 → 60 → 120 s;
+        an answer to any probe or a platform signal → 15 s again
 
-подтверждённые отказы узла ≥ 5 % и > 2× медианы пула → карантин до прогона
+confirmed node failures ≥ 5 % and > 2× the pool median → quarantine until a run
 
-сигнал платформы (пробуждение, смена сети, часы > 10 с) → заморозка 15 с:
-        работает только повтор через другой слот; выводов и записей нет
+platform signal (wake-up, network change, clock > 10 s) → freeze for 15 s:
+        only a retry through another slot works; no conclusions and no records
 
-дотест: слот пуст или узел мёртв → занять слот ответившим кандидатом;
-        ленивый — до pool + max(⌈pool/2⌉, 1) живых: запас в слот не встаёт,
-        но первым берётся на замену; карантинные узлы пробуются всегда;
-        снять пометки «проблема в адресе» и карантин
+top-up test: a slot is empty or the node is dead → fill the slot with a candidate that answered;
+        lazy — up to pool + max(⌈pool/2⌉, 1) live ones: the reserve does not take a slot,
+        but is taken first as a replacement; quarantined nodes are always probed;
+        clear the "problem in the address" marks and the quarantine
 ```
 
-Пул — набор слотов фиксированного размера. Узлы меняются **внутри слота**,
-сами слоты не переставляются: одинаковый ключ всегда приходит в один
-и тот же слот (сдвинутый ключ — в слот со своим сдвигом). Проверка живости
-узла делается лениво — по обращению, а не по расписанию для всего списка;
-между плановыми проверками `balancer` узнаёт о смерти узла по отказам
-боевых соединений.
+The pool is a set of slots of a fixed size. Nodes change **inside a slot**,
+the slots themselves are not rearranged: the same key always comes to the same
+slot (a shifted key — to the slot with its own shift). The liveness check of a node
+is done lazily — on access, not on a schedule for the whole list;
+between scheduled checks `balancer` learns of a node's death from the failures of
+live connections.
 
-## Правила и гарантии
+## Rules and guarantees
 
-- **Sticky-ключ считается от домена исходного запроса**, а не от адреса,
-  в который он разрешился. Повторный DNS-резолв и смена IP узла
-  sticky не срывают.
-- **Одинаковый ключ → тот же слот.** Привязка ключа к слоту считается из
-  хеша, поэтому переподключения и перезапуски не размывают распределение.
-  Единственное исключение — сдвиг ключа, через узел которого недоступен сайт
-  (правило ниже); сдвиги живут в памяти до рестарта.
-- **Замена мёртвого узла не трогает соседние слоты** — остальные
-  потоки остаются на своих узлах. Исключение — `pool_tolerance > 0`: прогон
-  может сменить живой узел слота на более быстрый (больше порога), в этом
-  смысл режима; ключи слота переходят к новому узлу.
-- **Мёртвый узел не получает новых соединений, пока в пуле есть живые.**
-  Слот узла, не ответившего на последнюю пробу или вычеркнутого, — пустой
-  слот до замены; число слотов не меняется, и выбор пустой слот обходит: со sticky — ключи мёртвых слотов расходятся по
-  живым слотам поровну, каждый ключ всегда на один и тот же, и возвращаются,
-  как только слот снова занят; ключи живых слотов не двигаются. Без sticky
-  ротация идёт по живым слотам поровну. Мертвы все — выбор как прежде. Обход
-  начинается с провала плановой пробы или раньше — с вердикта проверки пула.
-- **Зависший узел обходится до вердикта.** Соединение или открытие, ждущее
-  дольше 5 с, ставит подозрение на слот и запускает пробу жизни узла; выбор
-  обходит такой слот, пока в пуле есть слот без подозрения. Проба промолчала —
-  группа запускает проверку пула, и узел вычёркивается примерно за 41 с от
-  начала простоя; узел, отказывающий в подключении, — меньше чем за секунду. Подозрение — не вывод: history, сдвиги и счётчики оно не
-  трогает и снимается само.
-- **Мягкие признаки сами ничего не доказывают.** Молчание, обрыв без кода,
-  отказ узла и уход клиента дают только безвредное: повтор через другой слот,
-  пробу и счёт. Не открывшееся соединение один раз повторяется через другой
-  слот — приложение не теряет соединение. Уход клиента не даёт ничего. Ответ
-  SOCKS «general failure» — отказ узла, не сайта: сайт он не переносит.
-  В цепочке вложенных групп `balancer` соединение повторяет только
-  внешняя группа.
-- **Вывод делается тремя путями.** Статистика против медианы пула — карантин.
-  Собственная проба узла против контроля — вычёркивание: узел промолчал на
-  решающей пробе, а контрольный узел ответил до и после; history стирается,
-  его открытия в полёте уходят в повтор, соединения без первого байта
-  закрываются, слот получает замену. Не ответил никто — вердикта нет, ничего
-  не трогается. Второй отказ того же ключа на том же узле, когда узел между
-  попытками отвечал другим, — сдвиг ключа на следующий слот; пришедший позже
-  ответ сдвиг возвращает. Явный отказ с кодом (SOCKS, HTTP CONNECT; у
-  `direct`, endpoint и MASQUE — отказ сайта в подключении) сдвигает ключ
-  сразу и повторяет соединение. Ключ, сдвинутый столько раз, сколько слотов в
-  пуле, без единого ответа помечается «проблема в адресе» и возвращается на
-  свой слот.
-- **«Сеть лежит» по пробам не выводится.** Обрыв сети без сигнала платформы
-  заморозкой не становится: каждое соединение повторяется один раз и падает,
-  проверки кончаются без вердикта, вычёркиваний, сдвигов и счёта нет.
-- **Замена в слот — только кандидат, ответивший на свою пробу** в этой
-  проверке: сначала кандидаты с живой history по задержке (среди них узлы
-  запаса прогона), затем остальные от курсора. Живые узлы пула замена не
-  трогает. Никто не ответил — слот остаётся пустым, выбор его пропускает.
-- **Проверки дёшевы.** Один раунд (проверка пула или поиск замены) на
-  группу, не раньше конца паузы после прошлого; сто одновременных отказов
-  дают одну проверку. Пауза 15 с; если раунд никому не ответил, а все
-  кандидаты с последнего ответа опрошены, она растёт 15 → 30 → 60 → 120 с.
-  Ответ любой пробы группы или сигнал платформы возвращает её к 15 с;
-  соединение, открытое во время длинной паузы, даёт один внеочередной раунд.
-  Проба жизни — не чаще раза в 3 с на узел и не больше 4 за 15 с на группу,
-  в длинной паузе её нет. На всё ядро в полёте не больше 16 проб
-  самовосстановления; узел с одним URL пробы пробуется одной пробой для всех
-  групп.
-- **Заморозка только по сигналу платформы.** Пробуждение, смена сети или
-  расхождение часов больше 10 с замораживают группу на 15 с: соединение, не
-  открывшееся через узел, по-прежнему повторяется через другой слот, а выводы
-  (вычёркивание, сдвиг, счёт, карантин) и запись состояния запрещены; идущая
-  проверка обрывается без вердикта.
-- **Карантин по сравнению с соседями.** Узел, который отвечает на пробу, но
-  рвёт подтверждённо больше соединений, чем удвоенная медиана пула (от 8
-  соединений, 3 засчитанных отказов и доли 5 %), выводится из ротации и
-  заменяется до ближайшего планового или ручного прогона или сигнала смены сети. Его history не стирается.
-  Узел, вычеркнутый дважды за интервал прогона («мигающий»), уходит в такой
-  же карантин. Прогон карантинные узлы пробует всегда.
-- **Тест соединения и замер задержки не меняют состояние** группы: тест
-  делает повтор, но не пробует узлы и ничего не записывает; замер через
-  группу идёт мимо самовосстановления.
-- **Живость узла — общая для всех групп.** Запись о задержке узла одна на
-  ядро: отказ проверки узла в одной группе выводит его из ротации и в
-  остальных. Замер задержки из приложения в эту запись не пишет и живость
-  узла не меняет.
-- **`balancer` вне `mode: balancer` — ошибка конфига**, а не молчаливое
-  игнорирование.
-- **`pool_tolerance` выше 15000 мс — ошибка старта.** Задержки живых узлов
-  всё равно упираются в 15-секундный таймаут пробы, поэтому больший порог
-  бессмыслен и отвергается сразу, а не притворяется работающим.
+- **The sticky key is computed from the domain of the original request**, not from the address
+  it resolved to. A repeated DNS resolve and a change of the node's IP
+  do not break sticky.
+- **The same key → the same slot.** The binding of a key to a slot is computed from
+  a hash, so reconnects and restarts do not blur the distribution.
+  The only exception is a key shift, through whose node the site is unreachable
+  (the rule below); shifts live in memory until a restart.
+- **Replacing a dead node does not touch neighboring slots** — the other
+  flows stay on their nodes. The exception is `pool_tolerance > 0`: a run
+  may replace a live node of a slot with a faster one (by more than the threshold), which is
+  the point of the mode; the slot's keys move to the new node.
+- **A dead node gets no new connections while the pool has live ones.**
+  The slot of a node that did not answer the last probe or was struck off is an empty
+  slot until replaced; the number of slots does not change, and selection bypasses the empty slot: with sticky — the keys of dead slots are spread over
+  the live slots equally, each key always to the same one, and return
+  as soon as the slot is occupied again; the keys of live slots do not move. Without sticky
+  the rotation goes over the live slots equally. If all are dead — selection as before. The bypass
+  begins with the failure of a scheduled probe or earlier — with the verdict of a pool check.
+- **A hung node is bypassed before a verdict.** A connection or open that waits
+  longer than 5 s puts suspicion on the slot and starts a liveness probe of the node; selection
+  bypasses such a slot as long as the pool has a slot without suspicion. If the probe stayed silent,
+  the group starts a pool check, and the node is struck off about 41 s after
+  the start of the idle; a node that refuses connections — in under a second. Suspicion is not a conclusion: it does not touch history, shifts and counters
+  and clears itself.
+- **Soft signs prove nothing by themselves.** Silence, a break without a code,
+  a node refusal and the client leaving give only the harmless: a retry through another slot,
+  a probe and a count. A connection that did not open is retried once through another
+  slot — the application does not lose the connection. The client leaving gives nothing. A
+  SOCKS "general failure" is a node refusal, not a site refusal: it does not shift the site.
+  In a chain of nested `balancer` groups only the outer group retries a connection.
+- **A conclusion is made in three ways.** Statistics against the pool median — quarantine.
+  The node's own probe against the control — striking off: the node was silent on the
+  deciding probe, and the control node answered before and after; history is erased,
+  its in-flight opens go to retry, connections without a first byte are
+  closed, the slot gets a replacement. Nobody answered — no verdict, nothing is
+  touched. A second failure of the same key on the same node, when the node answered others
+  between the attempts, — a key shift to the next slot; an answer that comes later
+  returns the shift. An explicit refusal with a code (SOCKS, HTTP CONNECT; for
+  `direct`, endpoint and MASQUE — the site refusing the connection) shifts the key
+  at once and retries the connection. A key shifted as many times as there are slots in
+  the pool, with no answer at all, is marked "problem in the address" and returns to
+  its own slot.
+- **"The network is down" is not concluded from probes.** A network break without a platform signal
+  does not become a freeze: every connection is retried once and fails,
+  the checks end without a verdict, and there are no strikes off, shifts or counts.
+- **Replacement into a slot is only a candidate that answered its own probe** in this
+  check: first candidates with live history by delay (among them the run's reserve
+  nodes), then the rest from the cursor. Live pool nodes are not touched by a replacement.
+  Nobody answered — the slot stays empty, selection skips it.
+- **Checks are cheap.** One round (a pool check or a replacement search) per
+  group, not earlier than the end of the pause after the previous one; a hundred simultaneous failures
+  give one check. The pause is 15 s; if a round got no answer from anyone and all
+  candidates have been polled since the last answer, it grows 15 → 30 → 60 → 120 s.
+  An answer to any probe of the group or a platform signal returns it to 15 s;
+  a connection opened during a long pause gives one extraordinary round.
+  A liveness probe is no more often than once per 3 s per node and no more than 4 per 15 s per group,
+  and there is none in a long pause. For the whole core no more than 16 self-recovery probes are in flight;
+  a node with a single probe URL is probed with one probe for all
+  groups.
+- **Freeze only on a platform signal.** Wake-up, a network change or
+  a clock divergence of more than 10 s freeze the group for 15 s: a connection that did not
+  open through a node is still retried through another slot, while conclusions
+  (striking off, shift, count, quarantine) and writing state are forbidden; a running
+  check is aborted without a verdict.
+- **Quarantine by comparison with neighbors.** A node that answers a probe but
+  breaks verifiably more connections than twice the pool median (from 8
+  connections, 3 counted failures and a share of 5 %) is taken out of rotation and
+  replaced until the nearest scheduled or manual run or a network-change signal. Its history is not erased.
+  A node struck off twice within a run interval (a "flapping" one) goes to the same
+  quarantine. A run always probes quarantined nodes.
+- **A connection test and a delay measurement do not change the state** of the group: the test
+  does a retry, but does not probe nodes and records nothing; a measurement through
+  the group bypasses self-recovery.
+- **Node liveness is shared by all groups.** There is one delay record per node for the
+  core: a failed check of a node in one group takes it out of rotation in the
+  others too. A delay measurement from the app does not write to this record and does not change the node's
+  liveness.
+- **`balancer` outside `mode: balancer` is a config error**, not a silent
+  ignore.
+- **`pool_tolerance` above 15000 ms is a startup error.** Delays of live nodes
+  hit the 15-second probe timeout anyway, so a larger threshold
+  is meaningless and is rejected at once instead of pretending to work.
 
-### Проверки (все режимы)
+### Checks (all modes)
 
-- **Плановая проверка** идёт по таймеру группы каждый `interval` и трогает
-  только узлы, положенные режиму.
-- **Принудительная проверка** — перепроверка группы из приложения, сигнал
-  смены сети, аварийный прогон штрафов. `fastest` и `balancer` проверяют
-  всех членов, `failover` идёт сверху и останавливается на первом живом.
-- **Член-группа проверяется одним запросом через неё.** Внутрь вложенной
-  группы родитель не идёт: своих членов она проверяет сама по своему режиму.
-  Исключение — принудительная проверка: вложенная авто-группа, до которой
-  она дошла, перепроверяет себя сама; до которой не дошла — не трогается.
-- **Селектор не раскрывается никогда**: один запрос через его активный пункт,
-  невыбранные пункты не проверяются.
-- **Принудительные проверки одной группы сходятся в одну.** Запрос,
-  пришедший во время такой проверки, присоединяется к ней; пришедший меньше
-  чем через 5 секунд после её конца берёт готовый результат. Исключений нет,
-  перепроверка из приложения подчиняется тому же правилу.
-- **Живость определяет только проверка по TCP.** Ошибка открытия UDP —
-  жалоба: запись узла не стирается, узел проверяется по TCP, и решает эта
-  проверка. Узел, не умеющий UDP по типу, жалобой не считается; по жалобам
-  на UDP узел проверяется не чаще раза в минуту. В `fastest` соединение
-  ещё получает вторую попытку через другой узел с UDP, а узел — штраф при её
-  успехе (раздел ниже). `balancer` реагирует на UDP по своим правилам
-  (раздел «Границы»).
+- **A scheduled check** runs on the group's timer every `interval` and touches
+  only the nodes due under the mode.
+- **A forced check** is a recheck of the group from the app, a network
+  change signal, an emergency penalty run. `fastest` and `balancer` check
+  all members, `failover` goes from the top and stops at the first live one.
+- **A group member is checked with one request through it.** The parent does not go inside a nested
+  group: it checks its own members itself under its own mode.
+  The exception is a forced check: a nested auto-group that it
+  reached rechecks itself; one it did not reach is not touched.
+- **Forced checks of one group converge into one.** A request that
+  arrives during such a check joins it; one that arrives less
+  than 5 seconds after its end takes the ready result. There are no exceptions,
+  a recheck from the app obeys the same rule.
+- **Liveness is determined only by a TCP check.** A UDP open error is a
+  complaint: the node's record is not erased, the node is checked over TCP, and that
+  check decides. A node that cannot do UDP by type is not counted as a complaint; on UDP
+  complaints a node is checked no more than once a minute. In `fastest` a connection
+  also gets a second attempt through another node with UDP, and the node gets a penalty if it
+  succeeds (the section below). `balancer` reacts to UDP by its own rules
+  (the "Boundaries" section).
 
-### Удержание: `fastest` с `tolerance: false`
+### Holding: `fastest` with `tolerance: false`
 
-- **Выбор — самый быстрый хороший узел** на момент выбора, без учёта порядка
-  в списке; до первого результата проверок — первый узел списка. TCP и UDP
-  держатся раздельно.
-- **Пока узел отвечает и остаётся хорошим, выбор не меняется**, даже если
-  другой стал быстрее и даже если текущий отвечает медленно; возврата на
-  бывшего лучшего нет.
-- **Каждый `interval` проверяется только удерживаемый узел.** Не ответил —
-  тот же прогон проверяет остальных; выбор сразу уходит срочным
-  переключением, в конце прогона — на самого быстрого живого хорошего.
-- **Стал плохим — выбор сразу уходит** на самого быстрого хорошего по его
-  записи, без обрыва соединений, и новый удерживаемый узел сразу
-  проверяется: записи остальных в удержании могут быть старше `interval`.
-- **Ошибки соединений и штрафы** — как в `fastest` (раздел ниже).
-- **Принудительная проверка меряет всех**, удерживаемого первым, со срочным
-  переключением, и перевыбирает самого быстрого — единственный штатный
-  способ вернуться на лучший узел, пока текущий жив и хороший.
+- **The selection is the fastest good node** at the moment of selection, regardless of order
+  in the list; before the first check result — the first node of the list. TCP and UDP
+  are held separately.
+- **While the node answers and stays good, the selection does not change**, even if
+  another has become faster and even if the current one answers slowly; there is no return to
+  the former best.
+- **Every `interval` only the held node is checked.** If it did not answer —
+  the same run checks the others; the selection leaves at once by an urgent
+  switch, at the end of the run — to the fastest live good one.
+- **If it became bad — the selection leaves at once** for the fastest good one by its
+  record, without dropping connections, and the new held node is checked
+  at once: the records of the others in holding may be older than `interval`.
+- **Connection errors and penalties** — as in `fastest` (the section below).
+- **A forced check measures everyone**, the held one first, with an urgent
+  switch, and reselects the fastest — the only standard
+  way to return to the best node while the current one is alive and good.
 
-### Режим `failover`
+### `failover` mode
 
-- **Работает первый живой член по порядку списка**, один для TCP и UDP.
-  До первой проверки — первый член списка.
-- **Проверяются текущий член и все выше него.** Члены ниже не проверяются,
-  пока текущий отвечает; исключения — лесенка и повтор соединения ниже.
-- **Текущий член ждётся до конца его проверки.** Ответил — остаётся, как бы
-  долго ни отвечал; отказал или вышел таймаут проверки 15 секунд — мёртв.
-- **Замена ищется лесенкой, пока текущий молчит.** Через 5 секунд молчания
-  проверяется следующий по списку, затем каждую секунду ещё один ниже; член,
-  который ответил, останавливает спуск. Если текущий отказал сразу, лесенка
-  стартует сразу. У группы идёт одна лесенка за раз.
-- **Группа встаёт на самого верхнего из ответивших**, когда текущий признан
-  мёртвым. Молчащий член выше ответившего удерживает первенство 5 секунд.
-  Проверки, которые к этому моменту не кончились, отменяются и ничего не
-  записывают. Никто не ответил — группа возвращается на первый член списка.
-- **Возврат наверх — после двух ответов.** Член выше ответил, через
-  2 секунды проверяется ещё раз; ответил оба раза — группа сразу
-  переключается на него.
-- **Принудительная проверка идёт тем же порядком** и члены ниже первого
-  живого не трогает.
-- **Ошибка боевого соединения выбор не меняет.** Она запускает проверку
-  текущего члена, не чаще раза в 15 секунд; выбор меняет только проверка.
-  Несостоявшееся TCP-соединение один раз повторяется через другого члена:
-  через замену, найденную лесенкой, иначе через следующего по списку.
-- **Узел без UDP.** Пока текущий член не умеет UDP, UDP через группу не
-  работает; группа из-за этого не переключается. О таком узле в группе
-  сообщает предупреждение при старте.
-- **Рвать ли старые соединения при переключении** решает
+- **The first live member by list order works**, one for TCP and UDP.
+  Before the first check — the first member of the list.
+- **The current member and all above it are checked.** Members below are not checked
+  while the current one answers; the exceptions are the ladder and the connection retry below.
+- **The current member is awaited until its check ends.** If it answered, it stays, however
+  long it took; if it refused or the 15-second check timeout expired, it is dead.
+- **A replacement is sought by a ladder while the current one is silent.** After 5 seconds of silence
+  the next one in the list is checked, then one more below it every second; a member
+  that answered stops the descent. If the current one refused at once, the ladder
+  starts at once. A group runs one ladder at a time.
+- **The group moves to the topmost of those that answered** when the current one is recognized
+  as dead. A silent member above one that answered keeps the lead for 5 seconds.
+  Checks that have not finished by this moment are cancelled and record nothing.
+  If nobody answered, the group returns to the first member of the list.
+- **Return to the top — after two answers.** A member above answered, is checked once more
+  after 2 seconds; if it answered both times, the group switches
+  to it at once.
+- **A forced check goes in the same order** and does not touch members below the first
+  live one.
+- **A live connection error does not change the selection.** It starts a check
+  of the current member, no more often than once per 15 seconds; only a check changes the selection.
+  A TCP connection that failed is retried once through another member:
+  through the replacement found by the ladder, otherwise through the next one in the list.
+- **A node without UDP.** While the current member cannot do UDP, UDP through the group does not
+  work; the group does not switch because of that. Such a node in a group
+  is reported by a warning at startup.
+- **Whether to drop old connections on a switch** is decided by
   `interrupt_exist_connections`.
-- **Скорость в выборе не участвует**; штрафы и срочное переключение
-  (раздел ниже) в этом режиме не действуют: порядок задал пользователь, а
-  замену молчащему текущему ищет лесенка. UDP не повторяется.
+- **Speed does not take part in the selection**; penalties and the urgent switch
+  (the section below) do not apply in this mode: the order was set by the user, and
+  a replacement for a silent current member is sought by the ladder. UDP is not retried.
 
-### Ошибки соединений и штрафы (`fastest`)
+### Connection errors and penalties (`fastest`)
 
-Действует в `fastest`, в том числе с `tolerance: false`. Правила —
-[алгоритм задачи 168](../../TASKS/019-URLTEST/ALGORITHM.md#51-fastest)
-§5.1–§5.2, механика штрафов — [SPEC 054](../../TASKS/019-URLTEST/HISTORY.md#task-054).
+Applies in `fastest`, including with `tolerance: false`. The rules are
+[the algorithm of task 168](../../TASKS/019-URLTEST/ALGORITHM.md#51-fastest)
+§5.1–§5.2, the penalty mechanics are [SPEC 054](../../TASKS/019-URLTEST/HISTORY.md#task-054).
 
-- **Смерть, штраф и жалоба разведены.** Смерть — узел не ответил на
-  проверку; запись узла стирает только проверка. Штраф — узел жив, но
-  соединение через него не открылось, а через другой открылось. Жалоба —
-  проверка узла вне очереди, не чаще раза в 15 с (по ошибке UDP — в 60 с).
-- **Ошибка открытия соединения запись не стирает и выбор сама не меняет.**
-  TCP или UDP, любая причина, кроме ухода клиента. Соединение один раз
-  открывается через лучшего из остальных узлов с записью, умеющих эту сеть.
-  Открылось — первый узел получает штраф, выбор на второй не переходит. Не
-  открылось — штрафа нет никому, приложению уходит первая ошибка. На первый
-  узел в любом случае идёт жалоба; при двойном провале — на оба, чтобы
-  мёртвый узел со старой записью потерял её и перестал быть кандидатом.
-- **Виновного называет вторая попытка.** Деления ошибок по виду и по типу
-  узла (прокси, `direct`, туннель) нет.
-- **С трёх штрафов узел плохой.** Выбор — самый быстрый из хороших; плохой
-  выбирается, только когда хороших с записью нет: тогда с наименьшим числом
-  штрафов, при равенстве более быстрый. Выбранный узел стал плохим — выбор
-  этой сети уходит с него сразу, **не разрывая соединений**: узел жив.
-- **Штрафы тают по времени.** Потолок 12; за каждый полный `interval` после
-  последнего штрафа узла число делится пополам: 12 → 6 → 3 → 1 → 0. Плохим
-  узел остаётся от одного `interval` (3 штрафа) до трёх (12). Ответ на
-  проверку и открывшиеся соединения штрафы не снимают: они говорят о жизни
-  узла, а не о качестве.
-- **Обнуляют все счётчики группы**: ручная перепроверка группы или её
-  родителя, сигнал смены сети, перезапуск ядра и применение конфига, клапан.
-  Каскад от клапана родителя штрафы вложенной группы не трогает.
-- **Клапан: все узлы с записью плохие** — штрафы обнуляются и идёт
-  принудительный прогон, не чаще раза в 2 минуты от конца прошлого такого
-  прогона.
-- **Счётчик свой у каждой группы** и числится за листом члена; один на TCP
-  и UDP.
-- **Замер задержки через группу** (проверка родителя, замер приложения)
-  второй попытки не получает и штрафов не даёт. Тест соединения вторую
-  попытку получает, но штрафов, жалоб и смены выбора не вызывает.
+- **Death, penalty and complaint are kept apart.** Death — the node did not answer a
+  check; only a check erases a node's record. A penalty — the node is alive, but a
+  connection through it did not open, and through another it did. A complaint —
+  an out-of-turn check of the node, no more often than once per 15 s (for a UDP error — per 60 s).
+- **A connection open error does not erase the record and does not change the selection by itself.**
+  TCP or UDP, any reason except the client leaving. The connection is opened once
+  through the best of the other nodes with a record that can do this network.
+  If it opened, the first node gets a penalty, and the selection does not move to the second. If it
+  did not open, nobody gets a penalty, and the first error goes to the application. A complaint goes to the first
+  node in any case; on a double failure — to both, so that
+  a dead node with an old record loses it and stops being a candidate.
+- **The second attempt names the culprit.** There is no splitting of errors by kind or by node type
+  (proxy, `direct`, tunnel).
+- **From three penalties a node is bad.** The selection is the fastest of the good ones; a bad one
+  is chosen only when there are no good ones with a record: then the one with the fewest
+  penalties, and on a tie the faster. If the selected node became bad, the selection
+  of this network leaves it at once, **without dropping connections**: the node is alive.
+- **Penalties melt over time.** The ceiling is 12; for every full `interval` after
+  the node's last penalty the number is halved: 12 → 6 → 3 → 1 → 0. A node
+  stays bad from one `interval` (3 penalties) to three (12). An answer to a
+  check and connections that opened do not remove penalties: they speak of the node's
+  life, not of quality.
+- **All counters of the group are zeroed by**: a manual recheck of the group or its
+  parent, a network change signal, a core restart and a config apply, the valve.
+  A cascade from the parent's valve does not touch the penalties of a nested group.
+- **The valve: all nodes with a record are bad** — the penalties are zeroed
+  and a forced run goes, no more often than once per 2 minutes from the end of the previous such
+  run.
+- **Each group has its own counter**, kept against the member's leaf; one for TCP
+  and UDP.
+- **A delay measurement through the group** (a parent's check, an app measurement)
+  gets no second attempt and gives no penalties. A connection test gets the second
+  attempt, but causes no penalties, complaints or selection changes.
 
-### Срочное переключение (`fastest`)
+### Urgent switch (`fastest`)
 
-- **Выбранные узлы проверяются первыми** — для TCP и, если отличается, для
-  UDP; остальные по порядку списка.
-- **Пока у выбранного есть запись и он хороший, выбор внутри прогона не
-  меняется.** Окончательный выбор — в конце прогона: самый быстрый из
-  хороших с учётом `tolerance`.
-- **Выбранный без записи — срочное переключение.** Выбора ещё нет
-  (холодный старт), его проба в этом прогоне не ответила или запись стёрта
-  раньше — выбор сразу уходит на самого быстрого из ответивших в этом
-  прогоне, хорошие раньше плохих; пока не ответил никто — на первого, кто
-  ответит. Свежая запись, из-за которой плановый прогон узел не пробовал,
-  считается ответом. Соединения рвутся по `interrupt_exist_connections`, на
-  холодном старте тоже.
-- **С первого срочного переключения ответы пишутся в хранилище сразу**, а
-  не пачкой в конце прогона.
-- **Время ухода с мёртвого выбранного узла от размера группы не зависит**:
-  от начала прогона — сразу при отказе, 15 с при молчании, на холодном
-  старте — время первого ответа.
-- `balancer` и `failover` срочного переключения не имеют: у балансера
-  ответивший узел занимает пустой слот во время прогона, у `failover` замену
-  ищет лесенка. `balancer` штрафами не пользуется — у него своё
-  самовосстановление (раздел выше).
+- **Selected nodes are checked first** — for TCP and, if different, for
+  UDP; the rest in list order.
+- **While the selected one has a record and is good, the selection within a run does not
+  change.** The final selection is at the end of the run: the fastest of the
+  good ones taking `tolerance` into account.
+- **A selected node without a record is an urgent switch.** There is no selection yet
+  (cold start), its probe in this run did not answer, or the record was erased
+  earlier — the selection leaves at once for the fastest of those that answered in this
+  run, good ones before bad ones; until nobody has answered — for the first one that
+  answers. A fresh record because of which the scheduled run did not probe the node
+  counts as an answer. Connections are dropped per `interrupt_exist_connections`, on
+  a cold start too.
+- **From the first urgent switch the answers are written to the store at once**, not
+  in a batch at the end of the run.
+- **The time to leave a dead selected node does not depend on the group size**:
+  from the start of the run — at once on a refusal, 15 s on silence, on a cold
+  start — the time of the first answer.
+- `balancer` and `failover` have no urgent switch: in a balancer
+  a node that answered takes an empty slot during a run, in `failover` the ladder
+  seeks the replacement. `balancer` does not use penalties — it has its own
+  self-recovery (the section above).
 
-## Границы
+## Boundaries
 
-- **Балансировка идёт по слотам, а не по нагрузке.** Число активных
-  соединений или занятая полоса при выборе не учитываются — это
-  сознательный отказ ради минимального состояния: группа помнит только
-  сдвиги ключей, счётчики отказов слотов и карантин.
-- **Самовосстановление видит только соединения через группу.** Потоки,
-  которые роутер ведёт мимо выбора группы, в нём не участвуют; закрытие без
-  байта не повторяется — запрос повторяет приложение. UDP получает повтор и
-  пробу жизни, но не сдвигает ключи и не идёт в счёт.
-- **Смена сети без сигнала платформы** (в том числе Modern Standby на
-  Windows), уместившаяся между контролем до и после, может один раз
-  вычеркнуть живой узел для всех групп через общую history. Узел возвращается
-  сам на ближайшей замене или прогоне; это принятое ограничение. На узлах,
-  массово рвущих соединения без ответа, возможны редкие лишние сдвиги ключей;
-  узел, который на половину проб отвечает дольше 15 с, вычёркивается. Полный список
-  ограничений — в [SPEC 138](../../TASKS/019-URLTEST/HISTORY.md#ограничения).
-- **Гарантий равномерности на коротких интервалах нет**: распределение
-  равномерно статистически, при малом числе потоков перекос нормален.
-- **Удержание и `failover` удешевляют проверки ценой точности**
-  отображаемых задержек: у узлов, которые группа не проверяет, числа в UI —
-  на момент их последней проверки. Принудительная проверка `failover`
-  задержки членов ниже первого живого не обновляет.
-- **UDP не проверяется.** Узел, у которого TCP работает, а UDP нет, не
-  обнаруживается ни в одном режиме. В `fastest` узел для UDP выбирается
-  отдельно среди узлов, умеющих UDP, и может отличаться от узла для TCP; в
-  `balancer` UDP-соединение, которому выпал слот с узлом без UDP, идёт
-  через лучший по задержке узел группы мимо пула и sticky, а не открывшееся
-  — один раз повторяется через другой слот без сдвига ключа.
-- **Цена модели штрафов в `fastest`.** Мёртвый молчащий узел при одном-двух
-  соединениях уходит пробой по жалобе, до 30 с; при трёх и больше — штрафами,
-  за 15 с. Сайт, недоступный только через выбранный узел, задерживает два
-  соединения на `interval`: узел с одним оставшимся штрафом возвращается, и
-  двух ошибок хватает, чтобы он снова стал плохим. Пачка соединений к одному
-  сайту даёт столько штрафов, сколько в ней соединений: счёта по назначениям
-  нет. За прогон — до двух обрывов соединений на сеть: при срочном
-  переключении и при окончательном выборе. Упала своя сеть — штрафов нет,
-  жалобы снимают выбранные узлы по одному. Вложенные группы умножают вторые
-  попытки: у каждой группы своя. Полный список —
-  [алгоритм задачи 168 §7](../../TASKS/019-URLTEST/ALGORITHM.md#7-ограничения), L9–L15.
-- **`failover` не отличает мёртвый узел от недоступного сайта.** Узел,
-  который отвечает на проверку, но рвёт боевые соединения, остаётся
-  текущим.
-- **Члены ниже текущего в `failover` могут получать пробы не от группы**:
-  от другой группы, где они тоже состоят, от собственного таймера вложенной
-  группы и от замеров приложения. Полный список ограничений — в
-  [алгоритме задачи 168](../../TASKS/019-URLTEST/ALGORITHM.md#7-ограничения).
+- **Balancing goes by slots, not by load.** The number of active
+  connections or the occupied bandwidth is not taken into account in the selection — this is
+  a deliberate refusal for the sake of minimal state: the group remembers only
+  key shifts, slot failure counters and quarantine.
+- **Self-recovery sees only connections through the group.** Flows
+  that the router sends past the group's selection do not take part in it; a close without a
+  byte is not retried — the application retries the request. UDP gets a retry and
+  a liveness probe, but does not shift keys and does not enter the count.
+- **A network change without a platform signal** (including Modern Standby on
+  Windows) that fit between the control before and after may once
+  strike off a live node for all groups through the shared history. The node returns
+  by itself on the nearest replacement or run; this is an accepted limitation. On nodes
+  that mass-break connections without an answer, rare extra key shifts are possible;
+  a node that answers half of the probes after more than 15 s is struck off. The full list of
+  limitations is in [SPEC 138](../../TASKS/019-URLTEST/HISTORY.md#ограничения).
+- **There is no guarantee of evenness on short intervals**: the distribution is
+  even statistically, with a small number of flows a skew is normal.
+- **Holding and `failover` make checks cheaper at the cost of the accuracy**
+  of displayed delays: for nodes that the group does not check, the numbers in the UI are
+  as of their last check. A forced `failover` check
+  does not update the delays of members below the first live one.
+- **UDP is not checked.** A node whose TCP works and UDP does not is
+  not detected in any mode. In `fastest` the node for UDP is selected
+  separately among nodes that can do UDP and may differ from the node for TCP; in
+  `balancer` a UDP connection that drew a slot with a node without UDP goes
+  through the best-by-delay node of the group, past the pool and sticky, and one that did not open
+  is retried once through another slot without a key shift.
+- **The cost of the penalty model in `fastest`.** A dead silent node with one or two
+  connections is left by a probe on a complaint, up to 30 s; with three or more — by penalties,
+  in 15 s. A site unreachable only through the selected node delays two
+  connections per `interval`: a node with one remaining penalty comes back, and
+  two errors are enough for it to become bad again. A batch of connections to one
+  site gives as many penalties as there are connections in it: there is no counting
+  by destination. Per run — up to two connection drops per network: on an urgent
+  switch and on the final selection. If your own network went down — there are no penalties,
+  complaints take the selected nodes off one by one. Nested groups multiply the second
+  attempts: each group has its own. The full list —
+  [the algorithm of task 168 §7](../../TASKS/019-URLTEST/ALGORITHM.md#7-ограничения), L9–L15.
+- **`failover` does not tell a dead node from an unreachable site.** A node
+  that answers a check but breaks live connections stays
+  current.
+- **Members below the current one in `failover` may receive probes not from the group**:
+  from another group where they are also members, from the own timer of a nested
+  group and from app measurements. The full list of limitations is in
+  [the algorithm of task 168](../../TASKS/019-URLTEST/ALGORITHM.md#7-ограничения).
 
-## Задачи фичи
+## Tasks of the feature
 
-| Задача | Роль | Статус |
-|--------|------|--------|
-| [019 — URLTEST](../../TASKS/019-URLTEST/SPEC.md) | Сводная задача (2026-12-08): режимы `urltest`, общий слой проверок, [ALGORITHM.md](../../TASKS/019-URLTEST/ALGORITHM.md) и [ALGORITHM_BALANCER.md](../../TASKS/019-URLTEST/ALGORITHM_BALANCER.md); строки ниже — её записи в HISTORY.md | I |
-| [019 — URLTEST_MODE_STICKY](../../TASKS/019-URLTEST/HISTORY.md#task-019) | Фича целиком: режимы, пул, sticky, выдача состояния | C |
-| [050 — URLTEST_ZOMBIE_RUN_SURVIVES_RESTART](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) | Отменяемость прогона: `Close()` группы гасит идущий тест (ведётся в [HOTFIXES](../004-HOTFIXES/FEATURE.md); алгоритм выбора узлов не меняется) | D |
-| [054 — URLTEST_PENALTY_FAILOVER](../../TASKS/019-URLTEST/HISTORY.md#task-054) | `fastest` и удержание: ошибка открытия соединения (TCP и UDP) запись не стирает, даёт одну вторую попытку через другой узел и жалобу; удачная вторая попытка — штраф первому узлу, выбор не переносит; с 3 штрафов узел плохой, выбор уходит с него без обрыва; потолок 12, половинение за каждый `interval`; обнуляют ручная перепроверка, смена сети, клапан «все плохие» (не чаще раза в 2 мин), перезапуск. Редакция 2026-12-07, выйдет в `v1.14.7-lx.49`; правила — [алгоритм задачи 168](../../TASKS/019-URLTEST/ALGORITHM.md#51-fastest) | C (область и UDP — I; редакция 2026-12-07 — I) |
-| [116 — URLTEST_FAILOVER_MODE](../../TASKS/019-URLTEST/HISTORY.md#task-116) | Удержание узла до отказа (проба только текущего узла, переезд на самого быстрого), `fastest` с `tolerance: false` (до задачи 168 — `mode: failover`); удаление `passive_check` | D (перенос — I) |
-| [125 — URLTEST_TICK_SKIP](../../TASKS/019-URLTEST/HISTORY.md#task-125) | Тиковый прогон пробует узлы каждый `interval`, а не раз в 2×`interval` (`least_test`, `failover`): порог свежести — от конца прошлого тикового прогона | I |
-| [126 — URLTEST_FAILOVER_DEGRADATION](../../TASKS/019-URLTEST/HISTORY.md#task-126) | Уход с узла, который отвечает вдвое медленнее соседей; снят задачей 168 | D (снятие — I) |
-| [138 — URLTEST_RR_SKIP_DEAD_SLOT](../../TASKS/019-URLTEST/HISTORY.md#task-138) | `round_robin`: выбор обходит мёртвый и карантинный слот, пока в пуле есть живые; раскладка слотов и sticky-ключи живых не меняются. Самовосстановление: мягкие признаки дают только повтор через другой слот, пробу и счёт; вычёркивание — по собственной пробе против ответившего контроля, без ответа контроля вердикта нет; сдвиг ключа — по явному отказу сразу или по второму отказу на узле, отвечавшем другим; карантин по медиане пула; заморозка 15 с только по сигналу платформы; замена в слот — только ответивший кандидат, пустой слот ищет замену без проверки пула; запас ленивого прогона; «мигающий» узел — в карантин; пауза раундов 15 → 120 с; очередь проб ядра (16); повтор только во внешней группе; зависший узел вычёркивается примерно за 41 с; UDP частично; поля `GetPool` и `sing-box api group pool`. Обход — D; самовосстановление ждёт финального стенда и полевой проверки | I |
-| [168 — URLTEST_MODE_POLICIES](../../TASKS/019-URLTEST/HISTORY.md#task-168) | Режим `failover` по порядку списка; имена `fastest` и `balancer`; общий слой проверок и политика у каждого режима; правила проверки членов-групп, принудительной проверки и защиты от шторма; ошибка UDP как жалоба; замер из приложения не пишет в записи; узел для UDP в статусе. Редакция 2026-12-07 (`fastest` и удержание, выйдет в `v1.14.7-lx.49`): выбранный узел проверяется первым, срочное переключение с узла без записи до конца прогона, ранние записи, модель ошибок и штрафов задачи [054](../../TASKS/019-URLTEST/HISTORY.md#task-054); в статусе группы — штрафы узлов, `tolerance`, удержание, `interval`, состояние прогона. [Алгоритм](../../TASKS/019-URLTEST/ALGORITHM.md) | I |
+| Task | Role | Status |
+|------|------|--------|
+| [019 — URLTEST](../../TASKS/019-URLTEST/SPEC.md) | Consolidated task (2026-12-08): the `urltest` modes, the shared check layer, [ALGORITHM.md](../../TASKS/019-URLTEST/ALGORITHM.md) and [ALGORITHM_BALANCER.md](../../TASKS/019-URLTEST/ALGORITHM_BALANCER.md); the rows below are its records in HISTORY.md | I |
+| [019 — URLTEST_MODE_STICKY](../../TASKS/019-URLTEST/HISTORY.md#task-019) | The whole feature: modes, pool, sticky, state exposure | C |
+| [050 — URLTEST_ZOMBIE_RUN_SURVIVES_RESTART](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) | Cancellability of a run: the group's `Close()` stops a running test (tracked in [HOTFIXES](../004-HOTFIXES/FEATURE.md); the node selection algorithm does not change) | D |
+| [054 — URLTEST_PENALTY_FAILOVER](../../TASKS/019-URLTEST/HISTORY.md#task-054) | `fastest` and holding: a connection open error (TCP and UDP) does not erase the record, gives one second attempt through another node and a complaint; a successful second attempt is a penalty for the first node and does not move the selection; from 3 penalties a node is bad, the selection leaves it without a drop; ceiling 12, halving per `interval`; zeroed by a manual recheck, a network change, the "all bad" valve (no more often than once per 2 min), a restart. Revision of 2026-12-07, to ship in `v1.14.7-lx.49`; the rules are in [the algorithm of task 168](../../TASKS/019-URLTEST/ALGORITHM.md#51-fastest) | C (scope and UDP — I; revision of 2026-12-07 — I) |
+| [116 — URLTEST_FAILOVER_MODE](../../TASKS/019-URLTEST/HISTORY.md#task-116) | Holding a node until it fails (probe of the current node only, moving to the fastest), `fastest` with `tolerance: false` (before task 168 — `mode: failover`); removal of `passive_check` | D (move — I) |
+| [125 — URLTEST_TICK_SKIP](../../TASKS/019-URLTEST/HISTORY.md#task-125) | A tick run probes nodes every `interval`, not once per 2×`interval` (`least_test`, `failover`): the freshness threshold is from the end of the previous tick run | I |
+| [126 — URLTEST_FAILOVER_DEGRADATION](../../TASKS/019-URLTEST/HISTORY.md#task-126) | Leaving a node that answers twice as slowly as its neighbors; removed by task 168 | D (removal — I) |
+| [138 — URLTEST_RR_SKIP_DEAD_SLOT](../../TASKS/019-URLTEST/HISTORY.md#task-138) | `round_robin`: selection bypasses a dead and a quarantined slot while the pool has live ones; the slot layout and the sticky keys of live ones do not change. Self-recovery: soft signs give only a retry through another slot, a probe and a count; striking off — by the node's own probe against an answering control, with no answer from the control there is no verdict; key shift — by an explicit refusal at once or by a second failure on a node that answered others; quarantine by the pool median; a 15 s freeze only on a platform signal; replacement into a slot — only a candidate that answered, an empty slot seeks a replacement without a pool check; the reserve of a lazy run; a "flapping" node goes to quarantine; round pause 15 → 120 s; the core probe queue (16); retry only in the outer group; a hung node is struck off in about 41 s; UDP partially; the fields of `GetPool` and `sing-box api group pool`. The bypass — D; self-recovery waits for the final stand and a field check | I |
+| [168 — URLTEST_MODE_POLICIES](../../TASKS/019-URLTEST/HISTORY.md#task-168) | The `failover` mode by list order; the names `fastest` and `balancer`; the shared check layer and a policy for each mode; rules for checking group members, forced checks and storm protection; a UDP error as a complaint; a measurement from the app does not write to the records; the node for UDP in the status. Revision of 2026-12-07 (`fastest` and holding, to ship in `v1.14.7-lx.49`): the selected node is checked first, an urgent switch from a node without a record until the end of the run, early records, the error and penalty model of task [054](../../TASKS/019-URLTEST/HISTORY.md#task-054); in the group status — node penalties, `tolerance`, holding, `interval`, run state. [Algorithm](../../TASKS/019-URLTEST/ALGORITHM.md) | I |
 
-Разбор отвергнутых схем распределения — в журнале [SPEC.md](../../TASKS/019-URLTEST/HISTORY.md#task-019) задачи.
-Конфиг — [docs/configuration/outbound/urltest.md](../../../docs/configuration/outbound/urltest.md).
+The analysis of rejected distribution schemes is in the log of the task's [SPEC.md](../../TASKS/019-URLTEST/HISTORY.md#task-019).
+The config is [docs/configuration/outbound/urltest.md](../../../docs/configuration/outbound/urltest.md).
 
-## Особенности сопровождения
+## Maintenance notes
 
-- **Равномерность меряется на устройстве.** На стенде распределение
-  выглядело идеальным и скрывало дефект атрибуции домена, который проявлялся
-  только на реальном трафике.
-- **Семантику списочных ключей проверяй живым запуском.** Разбор конфига
-  схлопывает пустой список в «ключ не задан» — юнит-тест на прямом разборе
-  этого не показывает.
-- **Профилировщик показывает не то, что видел код в момент выбора.**
-  Значения нужно смотреть там, где решение принимается.
+- **Evenness is measured on a device.** On a stand the distribution
+  looked ideal and hid a domain attribution defect that showed up
+  only on real traffic.
+- **Check the semantics of list keys with a live run.** Config parsing
+  collapses an empty list into "key not set" — a unit test on direct parsing
+  does not show this.
+- **A profiler shows not what the code saw at the moment of selection.**
+  Values must be looked at where the decision is made.

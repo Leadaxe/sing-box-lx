@@ -1,26 +1,28 @@
-# FEATURE 013 — DNS_GROUP — группа DNS-серверов с резервированием
+# FEATURE 013 — DNS_GROUP — a group of DNS servers with redundancy
 
-| Поле | Значение |
-|------|----------|
-| Тип | Продуктовая фича |
-| Build-tag | — (для выдачи состояния группы в UI нужен `with_lx_command`) |
-| Состояние | ✅ Реализовано (v2, TTL-модель; юниты + живой `box.New` + адверсариальная ревизия; отдельной полевой проверки не было — в поле с rc.2 без жалоб, закрыто владельцем 2026-09-24); 143 — слой hosts, I (2026-10-30) |
+> 🌐 Русская версия: **[FEATURE.ru.md](FEATURE.ru.md)**.
 
-## Назначение
+| Field | Value |
+|-------|-------|
+| Type | Product feature |
+| Build tag | — (`with_lx_command` is needed to expose the group state in the UI) |
+| State | ✅ Implemented (v2, TTL model; units + live `box.New` + adversarial review; there was no separate field check — in the field since rc.2 with no complaints, closed by the owner 2026-09-24); 143 — the hosts layer, I (2026-10-30) |
 
-Сбой одного DNS-сервера роняет резолв целиком, даже если в конфиге есть
-другие рабочие серверы: `dns.final` — сервер **по умолчанию**, а не резерв;
-запрос, направленный правилом в сервер, при его сбое получает ошибку без
-повторной попытки.
+## Purpose
 
-Фича добавляет тип DNS-сервера `group`: несколько серверов под одним тегом
-со стратегией выбора. Группа встаёт всюду, где принимается тег сервера —
-и в `final`, и в правилах — и закрывает оба пути одним механизмом, не трогая
-схему DNS-правил.
+The failure of one DNS server brings down resolution as a whole, even if the config has
+other working servers: `dns.final` is the **default** server, not a reserve;
+a query directed into a server by a rule gets an error on that server's failure, with no
+retry.
 
-## Контролируемые параметры
+The feature adds the DNS server type `group`: several servers under one tag
+with a selection strategy. A group fits everywhere a server tag is accepted —
+in `final` and in rules — and closes both paths with one mechanism, without touching
+the DNS rules schema.
 
-Блок в списке DNS-серверов:
+## Controlled parameters
+
+A block in the list of DNS servers:
 
 ```json
 {
@@ -34,217 +36,217 @@
 }
 ```
 
-| Ключ | Тип | Дефолт | Смысл |
-|------|-----|--------|-------|
-| `servers` | список тегов | обязательное | Серверы группы. **Порядок не значим** ни в одном режиме |
-| `hosts` | список тегов | нет | Слой локальных имён перед выбором цели; только серверы типа `hosts`; **порядок значим** |
-| `mode` | `stable` · `fastest` · `parallel` | `stable` | Стратегия выбора цели, см. ниже |
-| `error_ttl` | длительность | `2m` | Сколько живёт запись об ошибке сервера |
-| `win_ttl` | длительность | `5m` | Сколько живёт запись о победе. **Только для `fastest`**; вне него игнорируется с предупреждением в лог |
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `servers` | list of tags | required | Servers of the group. **The order is not significant** in any mode |
+| `hosts` | list of tags | none | A layer of local names before target selection; only servers of type `hosts`; **the order is significant** |
+| `mode` | `stable` · `fastest` · `parallel` | `stable` | Target selection strategy, see below |
+| `error_ttl` | duration | `2m` | How long a server error record lives |
+| `win_ttl` | duration | `5m` | How long a win record lives. **For `fastest` only**; outside it, it is ignored with a warning in the log |
 
-### Сборка
+### Build
 
-Build-tag не вводится: новый тип сервера аддитивен, конфиг без `group` ведёт
-себя в точности как upstream. Выдача состояния группы клиенту — часть
-[OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md), за её тегом `with_lx_command`.
+No build tag is introduced: the new server type is additive, and a config without `group` behaves
+exactly like upstream. Exposing the group state to the client is part of
+[OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md), behind its tag `with_lx_command`.
 
-## Модель: две записи с TTL
+## Model: two records with TTL
 
-У серверов **нет состояний** (down/up/backoff не существуют). Есть две
-таблицы записей, истекающих по TTL:
+Servers have **no states** (down/up/backoff do not exist). There are two
+tables of records that expire by TTL:
 
-| Запись | Создаётся | Живёт | Дополнительно |
-|--------|-----------|-------|---------------|
-| **ошибка** | сбойный обмен (транспорт / таймаут / SERVFAIL) — штатный или в веере | `error_ttl` | запись ошибки **стирает живые победы** этого сервера |
-| **победа** | **только** первый успешный ответ в веере (соревновательная — иначе текущий сервер самоусиливается и не переизбирается) | `win_ttl` | успешный обмен сервера **стирает его живые ошибки** (это не победа — самоусиления нет) |
+| Record | Created | Lives | Additionally |
+|--------|---------|-------|--------------|
+| **error** | a failed exchange (transport / timeout / SERVFAIL) — regular or in the fan-out | `error_ttl` | writing an error **erases the live wins** of this server |
+| **win** | **only** the first successful answer in the fan-out (competitive — otherwise the current server reinforces itself and is never re-elected) | `win_ttl` | a successful exchange of the server **erases its live errors** (this is not a win — there is no self-reinforcement) |
 
-**Чистый** = ноль живых ошибок. `NXDOMAIN` и пустой ответ — валидный ответ
-(и победа, если пришёл первым в веере), не ошибка. Смена сети → амнистия
-обеих таблиц.
+**Clean** = zero live errors. `NXDOMAIN` and an empty answer are valid answers
+(and a win if they came first in the fan-out), not an error. A network change → amnesty
+of both tables.
 
 ## Data flow
 
 ```
-             ДВЕ TTL-ЗАПИСИ (вместо состояний)
-   ошибка → error_ttl          победа → win_ttl (только fastest)
-   успех сервера СТИРАЕТ его живые ошибки (не победа — не самоусиление)
-   ошибка сервера СТИРАЕТ его живые победы
-   смена сети → амнистия обеих таблиц;  чистый = ноль живых ошибок
+             TWO TTL RECORDS (instead of states)
+   error → error_ttl          win → win_ttl (fastest only)
+   a server's success ERASES its live errors (not a win — no self-reinforcement)
+   a server's error ERASES its live wins
+   network change → amnesty of both tables;  clean = zero live errors
 
-запрос ──► СЛОЙ hosts (ключ hosts, участники по порядку ключа)
-   │  A/AAAA + участник знает имя + ответ NOERROR ──► ОТВЕТ как есть
-   │      (и пустой NOERROR, если в записи только другое семейство);
-   │      сетевые участники не опрашиваются, здоровье не пишется
-   ▼  промах (имя неизвестно / другой тип запроса / не NOERROR)
-ВЫБОР ЦЕЛИ
-   │  чистых нет ──► ОДНА попытка к наименее грязному, БЕЗ веера
-   │                 (ничья: давность последней ошибки; полная ничья —
-   │                  случайно). Это «режим выживания»: анти-шторм
-   │                  на мёртвой сети, одна попытка — вся цена запроса
-   │  чистые есть:
-   │    stable ──── липкость прежде случайности: текущий ∈ чистых?
-   │    │           остаёмся : случайный из чистых (перевыборы)
-   │    fastest ─── max живых побед среди чистых; ничья — липкость,
-   │    │           потом случайность; побед нет ни у кого →
-   │    │           ЭТОТ запрос идёт веером-выборами (single-flight:
-   │    │           фанится один, конкуренты окна — к случайному
-   │    │           чистому)
-   │    parallel ── веер по чистым на каждый запрос, без выбора;
-   │                побед не пишет
+query ──► hosts LAYER (the hosts key, members in key order)
+   │  A/AAAA + a member knows the name + NOERROR answer ──► ANSWER as is
+   │      (and an empty NOERROR if the record has only the other family);
+   │      network members are not queried, no health is written
+   ▼  miss (name unknown / another query type / not NOERROR)
+TARGET SELECTION
+   │  no clean ones ──► ONE attempt to the least dirty one, NO fan-out
+   │                 (tie: age of the last error; a full tie —
+   │                  random). This is "survival mode": anti-storm
+   │                  on a dead network, one attempt is the whole cost of the query
+   │  there are clean ones:
+   │    stable ──── stickiness before randomness: current ∈ clean?
+   │    │           stay : a random one of the clean (re-elections)
+   │    fastest ─── max live wins among the clean; a tie — stickiness,
+   │    │           then randomness; nobody has wins →
+   │    │           THIS query goes as a fan-out-election (single-flight:
+   │    │           one is fanned out, the window's competitors go to a random
+   │    │           clean one)
+   │    parallel ── a fan-out over the clean ones on every query, no selection;
+   │                writes no wins
    ▼
-ОДИНОЧНЫЙ ОБМЕН с целью
-   │  цель получает ПОД-ДЕДЛАЙН — половину остатка бюджета запроса:
-   │  вееру ГАРАНТИРОВАН остаток (иначе цель-blackhole съедает всё
-   │  и веер стартует мёртвым)
-   ├─ успех ────────────────► ОТВЕТ  (+ ошибки цели стёрты)
-   ▼ ошибка → запись ошибки цели
-чистые остались? ── нет ──► ОШИБКА РЕЗОЛВА
-   ▼ да
-ВЕЕР — только по ЧИСТЫМ (без сбойнувшей цели), под ctx запроса
-   ├─ первый успех ──► ОТВЕТ; победителю — победа (кроме parallel)
-   └─ все сбойнули ──► ОШИБКА РЕЗОЛВА
-   guard: сбой участника веера при завершённом контексте запроса
-          (бюджет умер / ответ уже отдан) — не исход: не пишется
-          ни в здоровье, ни в трассу (травится только цель)
-   опоздавшие живые ответы: отбрасываются, в кеш не идут,
-          но живые ошибки своего сервера стирают
+SINGLE EXCHANGE with the target
+   │  the target gets a SUB-DEADLINE — half of the remaining query budget:
+   │  the fan-out is GUARANTEED the remainder (otherwise a blackhole target eats everything
+   │  and the fan-out starts dead)
+   ├─ success ────────────────► ANSWER  (+ the target's errors erased)
+   ▼ error → an error record for the target
+clean ones left? ── no ──► RESOLVE ERROR
+   ▼ yes
+FAN-OUT — over the CLEAN ones only (without the failed target), under the query ctx
+   ├─ first success ──► ANSWER; the winner gets a win (except parallel)
+   └─ all failed ──► RESOLVE ERROR
+   guard: a failure of a fan-out member when the query context is done
+          (budget died / answer already given) is not an outcome: it is written
+          neither to health nor to the trace (only the target is poisoned)
+   late live answers: dropped, do not go to the cache,
+          but erase the live errors of their own server
 ```
 
-Веер — единственный источник побед и групповых проб. Таймеров нет нигде:
-нет трафика — нет активности (инвариант [ENERGY](../008-ENERGY/FEATURE.md)).
-Ритм переизбрания `fastest` задаёт `win_ttl`: победы истекли → следующий
-запрос становится веером-выборами.
+The fan-out is the only source of wins and group probes. There are no timers anywhere:
+no traffic — no activity (an invariant of [ENERGY](../008-ENERGY/FEATURE.md)).
+The re-election rhythm of `fastest` is set by `win_ttl`: wins expired → the next
+query becomes a fan-out-election.
 
-## Восстановление после «всё лежит»
+## Recovery after "everything is down"
 
-Сервис и стратегия восстанавливаются в разные моменты:
+The service and the strategy recover at different moments:
 
-- **Путь 1 — смена сети** (основной): событие интерфейса → амнистия таблиц
-  → все чистые → штатная работа немедленно (в `fastest` первый запрос —
-  веер-выборы).
-- **Путь 2 — дренаж по TTL** (сеть моргнула без события): первый запрос
-  после оживления попадает к наименее грязному → успех **стирает его
-  ошибки** → он чистый, липкость держит его — **ответы идут с первого
-  запроса**. Остальные дренируются за `error_ttl`. В `fastest`
-  задерживается только оптимальность (выбор быстрейшего) — не более чем
-  на `error_ttl`; побед ни у кого нет → выборы при первом запросе после
-  дренажа.
+- **Path 1 — network change** (the main one): an interface event → amnesty of the tables
+  → all clean → normal work immediately (in `fastest` the first query is
+  a fan-out-election).
+- **Path 2 — drain by TTL** (the network blinked without an event): the first query
+  after revival goes to the least dirty one → success **erases its
+  errors** → it is clean, stickiness holds it — **answers flow from the first
+  query**. The rest drain within `error_ttl`. In `fastest`
+  only optimality is delayed (the choice of the fastest) — by no more than
+  `error_ttl`; nobody has wins → an election on the first query after
+  the drain.
 
-Ускоритель «успех грязного → внеочередные выборы» отвергнут: флаппер
-превращает его в генератор вееров.
+The accelerator "success of a dirty one → an extraordinary election" was rejected: a flapper
+turns it into a fan-out generator.
 
-## Правила и гарантии
+## Rules and guarantees
 
-- **Сбой — это транспортная ошибка, таймаут или `SERVFAIL`.** `NXDOMAIN`
-  и пустой ответ — валидные ответы: переспрашивать их у другого сервера
-  значит превращать резолв в лотерею.
-- **Победа только соревновательная.** Штатный успех текущего не считается —
-  иначе он самоусиливается и не переизбирается никогда.
-- **Анти-шторм.** Чистых нет → одна попытка к наименее грязному, веера
-  запрещены. «Никогда не отказывать» сохраняется за цену одной попытки.
-- **Веер только по чистым** и только под бюджетом запроса; цель получает
-  половину остатка бюджета, веер — гарантированный остаток; при исчерпанном
-  бюджете ошибки участникам веера не пишутся.
-- **Отмена вызывающим — не ошибка сервера.** Запрос, брошенный вызывающим
-  (соединение закрылось во время резолва), не пишет ошибку ни цели одиночного
-  обмена, ни цели в режиме выживания, и веер после него не запускается.
-  Истёкший бюджет запроса — отказ сервера, ошибка пишется.
-- **Выборы `fastest` — single-flight**: одновременно фанится один запрос,
-  конкуренты окна уходят к случайному чистому. Бёрст не порождает стада
-  вееров ни на холодном старте, ни на истечении `win_ttl`.
-- **Группа — полноправный сервер.** Тег принимается в `final`, правилах,
-  `servers` другой группы. Вложенность разрешена, циклы — ошибка загрузки.
-  Внутренняя группа для внешней — один участник: одна попытка, один исход,
-  одна запись; внутренний веер снаружи невидим.
-- **Состав** — в `servers` только серверы с реальным сетевым обменом:
-  группа выбирает, какому сетевому серверу верить сейчас, а у `fakeip`
-  и `hosts` нет сети, нет задержки, нечему сбоить и нечему выздоравливать —
-  в этом выборе им нечего делать. `fakeip`/`hosts` в `servers` — ошибка
-  загрузки, `hosts` подключается только ключом `hosts`. `servers` непуст (и `[]` — ошибка), в том числе
-  при заданном `hosts`. Ключ `hosts` — только теги типа `hosts`, без
-  дубликатов и пересечений с `servers`; эти теги — зависимости старта группы.
-- **Слой `hosts` — до выбора цели**, в порядке ключа. Попадание: запрос
-  A/AAAA, участник знает имя и ответил NOERROR — ответ отдаётся как есть,
-  сетевые участники не опрашиваются. Пустой NOERROR для семейства, которого
-  нет в записи, — тоже попадание: в сеть запрос не уходит. Промах (имя
-  неизвестно, другой тип запроса, не NOERROR) — запрос идёт по режиму
-  группы, как без ключа. Участники `hosts` вне модели здоровья: записей
-  ошибок и побед нет, в веер и режим выживания не входят, текущими
-  не становятся, в снапшоте `GetDNSGroups` отсутствуют. Попадание видно
-  как фактически ответивший участник `hosts` и одна проба `answered`
-  (и стадия `dns_member` проверки соединения); промах следа не оставляет.
-- **Кеш** — без изменений: кешируется только отданный группой ответ
-  (кеш выше группы, ключ — тег группы); опоздавшие ответы веера в кеш
-  не попадают.
-- **Наблюдаемость** — через [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md):
-  фактически ответивший участник (лист при вложенности; кеш-попадание
-  и полный сбой — тег группы); трасса проб (путь групп изнутри наружу,
-  хронология с исходами и rtt); признаки «запрос-с-веером» и «режим
-  выживания» (без него деградация невидима в потоке); состояние группы
-  по запросу (`GetDNSGroups`): режим, текущая цель, по участникам —
-  чистота, живые ошибки (счёт + возраст последней), живые победы,
-  последний rtt; лог решений: ошибка/веер/победитель — debug, смена
-  текущего — info, «все сбойнули» — warn.
+- **A failure is a transport error, a timeout or `SERVFAIL`.** `NXDOMAIN`
+  and an empty answer are valid answers: asking them again of another server
+  turns resolution into a lottery.
+- **A win is competitive only.** A regular success of the current one does not count —
+  otherwise it reinforces itself and is never re-elected.
+- **Anti-storm.** No clean ones → one attempt to the least dirty one, fan-outs
+  are forbidden. "Never refuse" is kept at the price of one attempt.
+- **A fan-out goes over the clean ones only** and only under the query budget; the target gets
+  half of the remaining budget, the fan-out a guaranteed remainder; when the
+  budget is exhausted, errors are not written to the fan-out members.
+- **Cancellation by the caller is not a server error.** A query dropped by the caller
+  (the connection closed during resolution) writes no error to the target of the single
+  exchange, nor to the target in survival mode, and no fan-out starts after it.
+  An expired query budget is a server failure, and an error is written.
+- **`fastest` elections are single-flight**: one query is fanned out at a time,
+  the window's competitors go to a random clean one. A burst does not produce a herd
+  of fan-outs either on a cold start or when `win_ttl` expires.
+- **A group is a full-fledged server.** The tag is accepted in `final`, rules,
+  and the `servers` of another group. Nesting is allowed, cycles are a load error.
+  An inner group is one member for the outer one: one attempt, one outcome,
+  one record; the inner fan-out is invisible from outside.
+- **Composition** — `servers` holds only servers with a real network exchange:
+  the group chooses which network server to trust now, while `fakeip`
+  and `hosts` have no network, no delay, nothing to fail and nothing to recover —
+  they have nothing to do in this choice. `fakeip`/`hosts` in `servers` is a
+  load error, `hosts` is attached only by the `hosts` key. `servers` is non-empty (and `[]` is an error), including
+  when `hosts` is set. The `hosts` key takes only tags of type `hosts`, with no
+  duplicates and no overlap with `servers`; these tags are start dependencies of the group.
+- **The `hosts` layer is before target selection**, in key order. A hit: the query is
+  A/AAAA, a member knows the name and answered NOERROR — the answer is given as is,
+  network members are not queried. An empty NOERROR for a family that
+  is not in the record is also a hit: the query does not go to the network. A miss (name
+  unknown, another query type, not NOERROR) — the query goes by the group's
+  mode, as without the key. `hosts` members are outside the health model: there are no error
+  and win records, they do not enter the fan-out or survival mode, do not become
+  current, and are absent from the `GetDNSGroups` snapshot. A hit is visible
+  as the member of `hosts` that actually answered and one `answered` probe
+  (and the `dns_member` stage of the connection check); a miss leaves no trace.
+- **The cache** — unchanged: only the answer given out by the group is cached
+  (the cache is above the group, the key is the group's tag); late answers of the fan-out
+  do not enter the cache.
+- **Observability** — through [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md):
+  the member that actually answered (the leaf when nested; a cache hit
+  and a full failure — the group's tag); a probe trace (the path of groups from the inside out,
+  a chronology with outcomes and rtt); the flags "query-with-fan-out" and "survival
+  mode" (without it the degradation is invisible in the stream); the group state
+  on request (`GetDNSGroups`): mode, current target, per member —
+  cleanliness, live errors (count + age of the last), live wins,
+  last rtt; a decision log: error/fan-out/winner — debug, a change of the
+  current one — info, "all failed" — warn.
 
-## Границы
+## Boundaries
 
-- **Порядок `servers` не значим.** Семантика «первый — основной, остальные
-  резерв, возврат к первому после выздоровления» невыразима ни в одном
-  режиме — группа для равноправных серверов.
-- **Порядок `hosts` значим** (в отличие от `servers`): отвечает первый
-  по порядку ключа участник, знающий имя.
-- **Per-query-ротации нет.** Случайность работает на перевыборах, не на
-  каждом запросе: приватностного размазывания истории по резолверам
-  и балансировки нагрузки режимы не дают (вернётся отдельным режимом,
-  если понадобится — поле `mode` расширяемо).
-- **Утечка имён — свойство группы, не режима.** Любой режим при сбое шлёт
-  имя запроса всем чистым, `parallel` — каждым запросом. Единственная
-  изоляция — не смешивать внутренние и публичные серверы в одной группе.
-- **Быстрый лжец.** `fastest` меряет скорость, не качество: перехватывающий
-  резолвер с мгновенными ответами — вечный победитель. Фильтрация лжецов —
-  вне модели.
-- **`parallel` дорог по определению**: N× трафика на каждый запрос
-  и полное обнуление сна DNS-детуров ([ENERGY](../008-ENERGY/FEATURE.md)) —
-  режим для тех, кто это осознанно покупает.
-- **Таймаут цели — дорогой путь**: запрос платит долю бюджета цели, потом
-  веер. Упреждающий hedged-веер (по порогу ~300ms) — возможное расширение,
-  не MVP.
-- **Амнистия приходит не на всех классах смен сети** — дренаж по TTL
-  не редкость, а рабочая страховка; его цена — до `error_ttl`
-  неоптимальности при живом сервисе.
-- **Не заменяет rule-level `race`/`evaluate` upstream.** Upstream
-  оркеструет запросы внутри одного резолва без памяти между запросами;
-  группа — сервер с памятью (TTL-записи). Слои не пересекаются.
-- **Без сетевого фолбэка для семейства, которого нет в записи.** Запись
-  только с IPv4 на запрос AAAA даёт пустой ответ, в сеть он не уходит;
-  `strategy: ipv6_only` на таком имени адреса не даёт — как `hosts`-файл ОС.
-- **Ключ `hosts` принимает только тип `hosts`.** Другие локальные источники
-  (`local`, `mdns`, `resolved`) в слой не берутся: механизм к ним применим,
-  решения нет.
+- **The order of `servers` is not significant.** The semantics "the first is primary, the rest
+  are reserve, return to the first after recovery" cannot be expressed in any
+  mode — the group is for peer servers.
+- **The order of `hosts` is significant** (unlike `servers`): the member that knows
+  the name and comes first in key order answers.
+- **There is no per-query rotation.** Randomness works at re-elections, not on
+  every query: the modes do not give privacy smearing of history across resolvers
+  and load balancing (it will return as a separate mode
+  if needed — the `mode` field is extensible).
+- **Name leakage is a property of the group, not of the mode.** Any mode on failure sends
+  the query name to all clean ones, `parallel` — with every query. The only
+  isolation is not to mix internal and public servers in one group.
+- **The fast liar.** `fastest` measures speed, not quality: an intercepting
+  resolver with instant answers is the eternal winner. Filtering liars is
+  outside the model.
+- **`parallel` is expensive by definition**: N× traffic on every query
+  and a full zeroing of the sleep of DNS detours ([ENERGY](../008-ENERGY/FEATURE.md)) —
+  a mode for those who buy this knowingly.
+- **A target timeout is the expensive path**: the query pays a share of the target's budget, then
+  the fan-out. A preemptive hedged fan-out (by a threshold of ~300ms) is a possible extension,
+  not the MVP.
+- **Amnesty does not come on every class of network change** — drain by TTL
+  is not rare but a working safety net; its price is up to `error_ttl` of
+  suboptimality with a live service.
+- **Does not replace upstream's rule-level `race`/`evaluate`.** Upstream
+  orchestrates queries inside a single resolve with no memory between queries;
+  a group is a server with memory (TTL records). The layers do not overlap.
+- **No network fallback for a family that is not in the record.** A record
+  with IPv4 only gives an empty answer to an AAAA query, and it does not go to the network;
+  `strategy: ipv6_only` on such a name gives no address — like the OS `hosts` file.
+- **The `hosts` key accepts only type `hosts`.** Other local sources
+  (`local`, `mdns`, `resolved`) are not taken into the layer: the mechanism applies to them,
+  there is no decision.
 
-## Задачи фичи
+## Tasks of the feature
 
-| Задача | Роль | Статус |
-|--------|------|--------|
-| [033 — DNS_GROUP_SERVER](../../TASKS/033-DNS_GROUP_SERVER/SPEC.md) | Тип `group`, TTL-модель, режимы `stable`/`fastest`/`parallel`, веер | C |
-| [035 — DNS_GROUP_OBSERVABILITY](../../TASKS/035-DNS_GROUP_OBSERVABILITY/SPEC.md) | Наблюдаемость: атрибуция, трасса, `GetDNSGroups`, лог | C |
-| [143 — DNS_GROUP_HOSTS_OVERLAY](../../TASKS/143-DNS_GROUP_HOSTS_OVERLAY/SPEC.md) | Ключ `hosts`: локальные имена перед сетевыми участниками (issue #60) | I |
+| Task | Role | Status |
+|------|------|--------|
+| [033 — DNS_GROUP_SERVER](../../TASKS/033-DNS_GROUP_SERVER/SPEC.md) | The `group` type, the TTL model, modes `stable`/`fastest`/`parallel`, the fan-out | C |
+| [035 — DNS_GROUP_OBSERVABILITY](../../TASKS/035-DNS_GROUP_OBSERVABILITY/SPEC.md) | Observability: attribution, trace, `GetDNSGroups`, log | C |
+| [143 — DNS_GROUP_HOSTS_OVERLAY](../../TASKS/143-DNS_GROUP_HOSTS_OVERLAY/SPEC.md) | The `hosts` key: local names before network members (issue #60) | I |
 
-История v1 (режимы `failover`/`race`, `down_time`/`interval`, отдельные
-задачи 034 и 036 — обе слиты по §3.2: 034 → 033, 036 → 035, номера
-свободны) — в HISTORY.md соответствующих задач.
+The history of v1 (modes `failover`/`race`, `down_time`/`interval`, separate
+tasks 034 and 036 — both merged per §3.2: 034 → 033, 036 → 035, the numbers
+are free) is in the HISTORY.md of the corresponding tasks.
 
-## Особенности сопровождения
+## Maintenance notes
 
-- **SERVFAIL и DNSSEC.** Валидирующий резолвер отвечает `SERVFAIL`
-  на сломанную подпись — веер на невалидирующий сервер молча обходит
-  защиту. Не смешивать валидирующие и невалидирующие серверы, если DNSSEC
-  важен.
-- **Опоздавшие ответы веера — граница кеша.** Инвариант «кешируется только
-  отданный ответ» проверять живым запуском с медленным участником.
-- **Ленивая семантика — инвариант энергосбережения.** Любое «улучшение»
-  с таймером (фоновые пробы, периодические выборы) — регресс.
-- **Семантику списочного `servers` проверять живым запуском** (badjson
-  схлопывает `[]` в nil).
-- **Пустые поля наблюдаемости — состояние, а не поломка** (нет текущего
-  до первого запроса, нет побед до первого веера).
+- **SERVFAIL and DNSSEC.** A validating resolver answers `SERVFAIL`
+  to a broken signature — a fan-out to a non-validating server silently bypasses
+  the protection. Do not mix validating and non-validating servers if DNSSEC
+  matters.
+- **Late answers of the fan-out are the cache boundary.** Check the invariant "only
+  the given answer is cached" with a live run with a slow member.
+- **Lazy semantics is an invariant of power saving.** Any "improvement"
+  with a timer (background probes, periodic elections) is a regression.
+- **Check the semantics of the list `servers` with a live run** (badjson
+  collapses `[]` to nil).
+- **Empty observability fields are a state, not a breakage** (no current
+  before the first query, no wins before the first fan-out).

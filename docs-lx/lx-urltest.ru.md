@@ -1,6 +1,6 @@
 # sing-box-lx — режимы выбора узла в urltest
 
-> EN: [lx-urltest.md](lx-urltest.md) · Фича: [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md)
+> EN: [lx-urltest.md](lx-urltest.md) · Фича: [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.ru.md)
 
 Upstream `urltest` всегда выбирает узел с наименьшей задержкой. sing-box-lx добавляет удержание
 одного узла, пул для распределения соединений и резерв по порядку списка:

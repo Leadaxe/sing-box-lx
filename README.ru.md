@@ -73,7 +73,7 @@ make -f Makefile.lx lx-check        # проверка примеров конф
 
 Ограничения: гибридный ClientHello весит 1,7 КБ и уходит двумя TCP-сегментами; в сети, которая теряет второй, помогает `record_fragment` (здесь он действует и на REALITY) или `detour`, а для сервера старше v26.9.8 — `key_share: classical`. У отпечатков `edge`, `ios`, `android`, `360`, `qq` нет пресета с гибридным key share, актуальный Xray их отвергает — берите один из трёх выше. Постквантовые подписи REALITY из Xray (`pqv` / ML-DSA-65) и `spiderX` не поддерживаются.
 
-Без build-тега (внутри `with_utls`) · проверено на стенде с Xray v26.9.9 и старше; `firefox` / `safari` подтверждены в поле · [фича](SPECS/FEATURES/017-REALITY/FEATURE.md) · [конфиг](docs-lx/lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello) ([EN](docs-lx/lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello))
+Без build-тега (внутри `with_utls`) · проверено на стенде с Xray v26.9.9 и старше; `firefox` / `safari` подтверждены в поле · [фича](SPECS/FEATURES/017-REALITY/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello) ([EN](docs-lx/lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello))
 
 ### XHTTP подключается к серверам Xray поверх TLS, REALITY или h2c
 
@@ -97,7 +97,7 @@ VLESS-узел с транспортом XHTTP («splithttp») из Xray раб�
 
 Ограничения: только клиентская половина; серверный `decryption` не реализован — на сервере нужен Xray.
 
-Без build-тега · проверено на устройстве: узлы подписки, которые не отвечали, ожили · [фича](SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) · [конфиг](docs-lx/lx-config.ru.md#6-vless-encryption--пост-квантовый-слой) ([EN](docs-lx/lx-config.md#6-vless-encryption--post-quantum-layer))
+Без build-тега · проверено на устройстве: узлы подписки, которые не отвечали, ожили · [фича](SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#6-vless-encryption--пост-квантовый-слой) ([EN](docs-lx/lx-config.md#6-vless-encryption--post-quantum-layer))
 
 ### AmneziaWG 2.0 и 3.x работают на обычном WireGuard-endpoint
 
@@ -115,7 +115,7 @@ VLESS-узел с транспортом XHTTP («splithttp») из Xray раб�
 
 Ограничения: `s1`–`s4`, `h1`–`h4` и, в AWG 3.x, `header_protection_key` должны точно совпадать с сервером, иначе рукопожатие молчит; мусор и приманки задаются только на отправляющей стороне. Конфиг без AWG-полей — обычный WireGuard-endpoint.
 
-`with_awg` · проверено на живых серверах AWG 2.0 и 3.1; приманка `ip: quic` подняла Cloudflare WARP в LTE-сети, где чистый WireGuard не подключался · [фича](SPECS/FEATURES/003-AWG/FEATURE.ru.md) · [справочник](docs-lx/protocols-transports.ru.md#2-amneziawg-203x-awg2-awg3) ([EN](docs-lx/protocols-transports.md#2-amneziawg-203x-awg2-awg3)) · [примеры маскировки](SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) · [как устроен AmneziaWG](docs-lx/amneziawg-explained.ru.md) ([EN](docs-lx/amneziawg-explained.md))
+`with_awg` · проверено на живых серверах AWG 2.0 и 3.1; приманка `ip: quic` подняла Cloudflare WARP в LTE-сети, где чистый WireGuard не подключался · [фича](SPECS/FEATURES/003-AWG/FEATURE.ru.md) · [справочник](docs-lx/protocols-transports.ru.md#2-amneziawg-203x-awg2-awg3) ([EN](docs-lx/protocols-transports.md#2-amneziawg-203x-awg2-awg3)) · [примеры маскировки](SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.ru.md) · [как устроен AmneziaWG](docs-lx/amneziawg-explained.ru.md) ([EN](docs-lx/amneziawg-explained.md))
 
 ### Cloudflare WARP подключается через MASQUE по HTTP/3 или HTTP/2
 
@@ -135,7 +135,7 @@ WARP работает там, где не отвечает его WireGuard-endp
 
 Ограничения: ядро не регистрирует устройство в WARP — ключи даёт клиентское приложение или конвертер. HTTP-прокси не может быть `detour` для `h3`, потому что это UDP; там нужен `h2`. MASQUE — не *маскировка* AmneziaWG из раздела выше: слово похожее, фича другая.
 
-Без build-тега (нужны `with_quic`, `with_gvisor`) · проверено на устройстве в Wi-Fi и LTE, `h3` и `h2` · [фича](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.md) · [конфиг](docs-lx/lx-config.ru.md#4-masque-outbound--cloudflare-warp) ([EN](docs-lx/lx-config.md#4-masque-outbound--cloudflare-warp)) · [справочник](docs-lx/protocols-transports.ru.md#3-masque-outbound-connect-ip--warp) ([EN](docs-lx/protocols-transports.md#3-masque-outbound-connect-ip--warp))
+Без build-тега (нужны `with_quic`, `with_gvisor`) · проверено на устройстве в Wi-Fi и LTE, `h3` и `h2` · [фича](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#4-masque-outbound--cloudflare-warp) ([EN](docs-lx/lx-config.md#4-masque-outbound--cloudflare-warp)) · [справочник](docs-lx/protocols-transports.ru.md#3-masque-outbound-connect-ip--warp) ([EN](docs-lx/protocols-transports.md#3-masque-outbound-connect-ip--warp))
 
 ### TrustTunnel работает клиентом и сервером
 
@@ -151,7 +151,7 @@ WARP работает там, где не отвечает его WireGuard-endp
 
 Ограничения: выключено, пока в конфиге нет блока; значения по умолчанию выбирает приложение, которое пишет конфиг. Проверено на loopback-стендах.
 
-Без build-тега · [фича](SPECS/FEATURES/019-SNIFF_GUARD/FEATURE.md) · [конфиг](docs-lx/lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni) ([EN](docs-lx/lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni))
+Без build-тега · [фича](SPECS/FEATURES/019-SNIFF_GUARD/FEATURE.ru.md) · [конфиг](docs-lx/lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni) ([EN](docs-lx/lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni))
 
 ### `chain` собирает цепочку хопов из групп, не копируя их
 
@@ -182,7 +182,7 @@ WARP работает там, где не отвечает его WireGuard-endp
 
 Ограничения: восстановление по отказам соединений работает только в `balancer`; отказы UDP сайты не переносят; смена сети, о которой платформа не сообщила (в том числе Modern Standby на Windows), может один раз вычеркнуть живой узел, и он возвращается сам. Состояние пула для интерфейса (`GetPool`) есть в сборке с `with_lx_command`. Цена на соединение — [замеры](SPECS/TASKS/019-URLTEST/HISTORY.md#task-138-implementation-report).
 
-Без build-тега · проверено на устройстве на реальном пуле из нескольких узлов · [фича](SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md) · [руководство](docs-lx/lx-urltest.ru.md#самовосстановление-пула) ([EN](docs-lx/lx-urltest.md#pool-self-heal)) · [`failover`](docs-lx/lx-urltest.ru.md#4-failover--первый-живой-узел-по-порядку-списка) ([EN](docs-lx/lx-urltest.md#4-failover--first-live-node-in-list-order))
+Без build-тега · проверено на устройстве на реальном пуле из нескольких узлов · [фича](SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.ru.md) · [руководство](docs-lx/lx-urltest.ru.md#самовосстановление-пула) ([EN](docs-lx/lx-urltest.md#pool-self-heal)) · [`failover`](docs-lx/lx-urltest.ru.md#4-failover--первый-живой-узел-по-порядку-списка) ([EN](docs-lx/lx-urltest.md#4-failover--first-live-node-in-list-order))
 
 ### Группа DNS-серверов отвечает как один сервер
 
@@ -192,7 +192,7 @@ WARP работает там, где не отвечает его WireGuard-endp
 { "type": "group", "tag": "dns-public", "mode": "stable", "servers": ["dns-cf", "dns-google", "dns-quad9"] }
 ```
 
-Без build-тега · в релизах; полевой прогон впереди · [фича](SPECS/FEATURES/013-DNS_GROUP/FEATURE.md) · [руководство](docs-lx/lx-dns-group.ru.md) ([EN](docs-lx/lx-dns-group.md))
+Без build-тега · в релизах; полевой прогон впереди · [фича](SPECS/FEATURES/013-DNS_GROUP/FEATURE.ru.md) · [руководство](docs-lx/lx-dns-group.ru.md) ([EN](docs-lx/lx-dns-group.md))
 
 ### Снифферы узнают WireGuard, OpenVPN, IKE, Tailscale и SIP за роутером
 
@@ -200,7 +200,7 @@ WARP работает там, где не отвечает его WireGuard-endp
 
 Ограничения: обфусцированные туннели (AmneziaWG с изменёнными заголовками) и RTP не распознаются — их маршрутизируйте по `ip_cidr` сервера.
 
-Без build-тега · в релизах; прогон на роутере впереди · [фича](SPECS/FEATURES/016-SNIFF/FEATURE.md) · [руководство](docs-lx/lx-sniff.ru.md) ([EN](docs-lx/lx-sniff.md))
+Без build-тега · в релизах; прогон на роутере впереди · [фича](SPECS/FEATURES/016-SNIFF/FEATURE.ru.md) · [руководство](docs-lx/lx-sniff.ru.md) ([EN](docs-lx/lx-sniff.md))
 
 ### Простаивающие WireGuard-туннели на Android засыпают
 
@@ -208,7 +208,7 @@ WARP работает там, где не отвечает его WireGuard-endp
 
 Ограничения: входит только в AAR (`with_lx_idle_suspend`); десктопный бинарь с этим ключом останавливается на старте с понятной ошибкой. Активная группа `fastest` проверяет каждого участника и будит спящих — где это важно, ставьте `tolerance: false`.
 
-[фича](SPECS/FEATURES/008-ENERGY/FEATURE.md)
+[фича](SPECS/FEATURES/008-ENERGY/FEATURE.ru.md)
 
 ### Демон `lxd` сохраняет управляющий канал при каждой смене конфига
 
@@ -228,7 +228,7 @@ sing-box lxd --state-dir ./lxd-state -c config.json
 
 Ограничения: нет в сборке для Windows 7 и в AAR.
 
-`with_lxd` · проверено на macOS; скрипты для OpenWrt опробованы в поле · [фича](SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md) · [руководство оператора](docs-lx/lxd-daemon.ru.md) ([EN](docs-lx/lxd-daemon.md)) · [VPN на отдельном SSID на OpenWrt](docs-lx/openwrt-vpn-ssid.ru.md) ([EN](docs-lx/openwrt-vpn-ssid.md))
+`with_lxd` · проверено на macOS; скрипты для OpenWrt опробованы в поле · [фича](SPECS/FEATURES/014-LXD_DAEMON/FEATURE.ru.md) · [руководство оператора](docs-lx/lxd-daemon.ru.md) ([EN](docs-lx/lxd-daemon.md)) · [VPN на отдельном SSID на OpenWrt](docs-lx/openwrt-vpn-ssid.ru.md) ([EN](docs-lx/openwrt-vpn-ssid.md))
 
 ## Кто использует
 
@@ -297,7 +297,7 @@ sing-box api impair set line-a '{"link_params": {"profile": "dsl"}}'            
 
 `with_lx_impair` есть в релизных бинарях и в AAR, добавляет 150 КБ и ничего не делает, пока в конфиге нет `"type": "impair"`; при старте пишет в лог предупреждение, что канал ухудшается намеренно. Ограничения: приём ухудшается после настоящей сети, поэтому сервер видит настоящее время туда-обратно.
 
-[руководство с рецептами для `balancer` и `failover`](docs-lx/lx-impair.ru.md#рецепты-для-испытаний-балансировки) ([EN](docs-lx/lx-impair.md#recipes-for-balancing-tests)) · [фича](SPECS/FEATURES/020-IMPAIR/FEATURE.md)
+[руководство с рецептами для `balancer` и `failover`](docs-lx/lx-impair.ru.md#рецепты-для-испытаний-балансировки) ([EN](docs-lx/lx-impair.md#recipes-for-balancing-tests)) · [фича](SPECS/FEATURES/020-IMPAIR/FEATURE.ru.md)
 
 ### API демона для веб-панели роутера и хуки прошивки
 
@@ -318,7 +318,7 @@ nft add rule inet fw4 forward iifname "$LXD_TUN_INTERFACE" accept
 
 Ограничения: демона нет в AAR и в сборке для Windows 7.
 
-[руководство оператора](docs-lx/lxd-daemon.ru.md) ([EN](docs-lx/lxd-daemon.md)) · [хуки](docs-lx/lxd-daemon.ru.md#6a-хуки-демон-вызывает-скрипты-админа-при-смене-состояния-ядра) · [фича](SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md)
+[руководство оператора](docs-lx/lxd-daemon.ru.md) ([EN](docs-lx/lxd-daemon.md)) · [хуки](docs-lx/lxd-daemon.ru.md#6a-хуки-демон-вызывает-скрипты-админа-при-смене-состояния-ядра) · [фича](SPECS/FEATURES/014-LXD_DAEMON/FEATURE.ru.md)
 
 ### Сборка любой ветки и проверка конфигов
 

@@ -1,41 +1,43 @@
 # PLAN: 007 — AWG_OVER_WIREGUARD_DETOUR_GUARD
 
-> ⛔️ **ИСТОРИЧЕСКИЙ ДОКУМЕНТ.** План относится к guard'у, который **удалён из
-> ядра 2026-07-18** (см. [SPEC.md](SPEC.md) §2–§3). Оставлен как летопись.
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-## Архитектура решения
+> ⛔️ **HISTORICAL DOCUMENT.** This plan describes the guard that was **removed from
+> the core on 2026-07-18** (see [SPEC.md](SPEC.md) §2–§3). Kept as a chronicle.
 
-Guard живёт в **ленивом резолве detour** (`common/dialer/detour.go`
-`DetourDialer.init()`), рядом с upstream-проверкой `empty direct outbound`. Это
-даёт **вариант B** тем же механизмом, что и empty-direct: ошибка кэшируется в
-`initErr` (через `sync.Once`), `DialContext`/`ListenPacket` возвращают её вместо
-соединения. Ядро стартует без ошибок, прочие узлы работают, AWG-нода фейлит
-каждый dial. Не fatal на старте.
+## Solution architecture
 
-### Откуда «источник AWG»
-`DetourDialer` сам по себе не знает тип владельца. Прокидываем флаг:
+The guard lives in the **lazy detour resolution** (`common/dialer/detour.go`
+`DetourDialer.init()`), next to the upstream `empty direct outbound` check. This
+gives **variant B** by the same mechanism as empty-direct: the error is cached in
+`initErr` (via `sync.Once`), and `DialContext`/`ListenPacket` return it instead of
+a connection. The core starts without errors, other nodes work, the AWG node fails
+every dial. Not fatal at startup.
+
+### Where the "AWG source" comes from
+`DetourDialer` by itself does not know the owner's type. We pass a flag through:
 `dialer.Options.IsAmneziaWG` → `NewDetour(..., ownerIsAmneziaWG)`.
-`protocol/wireguard.NewEndpoint` выставляет его из `options.AmneziaWGOptions.IsSet()`.
+`protocol/wireguard.NewEndpoint` sets it from `options.AmneziaWGOptions.IsSet()`.
 
-### Как «цель WireGuard»
-Резолвленная detour-цель приводится к `adapter.Outbound`; триггер —
-`Type() == C.TypeWireGuard` (покрывает и плоский WG, и AWG — тип один). Группы
-(`adapter.OutboundGroup`) раскрываются рекурсивно через `All()` +
-`OutboundManager.Outbound(tag)`, с set'ом посещённых против циклов.
+### How "the target is WireGuard" is determined
+The resolved detour target is cast to `adapter.Outbound`; the trigger is
+`Type() == C.TypeWireGuard` (covers both plain WG and AWG — the type is the same). Groups
+(`adapter.OutboundGroup`) are expanded recursively through `All()` +
+`OutboundManager.Outbound(tag)`, with a visited set against cycles.
 
-## Изменённые файлы
+## Changed files
 
-| Файл | Зона | Что |
-|------|------|-----|
-| `common/dialer/detour.go` | `// lx:` upstream | поле `ownerIsAmneziaWG`, guard в `init()`, рекурсивный `detourTargetIsWireGuard`, новый параметр `NewDetour` |
-| `common/dialer/dialer.go` | `// lx:` upstream | поле `Options.IsAmneziaWG`, проброс в `NewDetour` |
-| `protocol/wireguard/endpoint.go` | `// lx:` upstream (AWG-шов) | `IsAmneziaWG: options.AmneziaWGOptions.IsSet()` в `dialer.Options` |
-| `common/dialer/awg_detour_guard_test.go` | **новый lx-файл** | unit-тест матрицы + init-пути |
+| File | Zone | What |
+|------|------|------|
+| `common/dialer/detour.go` | `// lx:` upstream | field `ownerIsAmneziaWG`, guard in `init()`, recursive `detourTargetIsWireGuard`, new `NewDetour` parameter |
+| `common/dialer/dialer.go` | `// lx:` upstream | field `Options.IsAmneziaWG`, passing it to `NewDetour` |
+| `protocol/wireguard/endpoint.go` | `// lx:` upstream (AWG seam) | `IsAmneziaWG: options.AmneziaWGOptions.IsSet()` in `dialer.Options` |
+| `common/dialer/awg_detour_guard_test.go` | **new lx file** | unit test of the matrix + init paths |
 
-## Логика guard (как реализовано)
+## Guard logic (as implemented)
 
 ```go
-// detour.go init(), после empty-direct:
+// detour.go init(), after empty-direct:
 if d.ownerIsAmneziaWG && detourTargetIsWireGuard(mgr, dialer, map[string]bool{}) {
     d.initErr = E.New("amneziawg endpoint cannot detour through a wireguard-based "+
         "endpoint (detour: ", d.detour, "): AmneziaWG inside a WireGuard tunnel "+
@@ -56,20 +58,20 @@ func detourTargetIsWireGuard(mgr, ob, visited) bool {
 }
 ```
 
-## DoD (IMPLEMENTATION_PROMPT §2) — факт
+## DoD (IMPLEMENTATION_PROMPT §2) — actual
 
-- [x] `go build ./...` без тегов — ок.
-- [x] `go build -tags "...,with_awg" ./cmd/sing-box` — ок.
-- [x] `go test ./common/dialer/...` — зелёный (8 подтестов).
-- [x] `gofmt -l` изменённых файлов — пусто.
-- [x] `go vet ./common/dialer/... ./protocol/wireguard/...` — чисто.
+- [x] `go build ./...` without tags — ok.
+- [x] `go build -tags "...,with_awg" ./cmd/sing-box` — ok.
+- [x] `go test ./common/dialer/...` — green (8 subtests).
+- [x] `gofmt -l` of the changed files — empty.
+- [x] `go vet ./common/dialer/... ./protocol/wireguard/...` — clean.
 
-## Зона касания upstream (для ребейза)
+## Upstream touch zone (for the rebase)
 
 - `common/dialer/detour.go`, `common/dialer/dialer.go`,
-  `protocol/wireguard/endpoint.go` — upstream-файлы, правки только в `// lx:`
-  блоках. Конфликт на ребейзе — лишь если upstream перепишет `DetourDialer.init`
-  / сигнатуру `NewDetour` / `dialer.Options` / конструктор endpoint.
-- `awg_detour_guard_test.go` — lx-собственный, конфликтов не даёт.
-- Сигнатура `NewDetour` расширена 4-м параметром — единственный внешний вызов в
-  `dialer.go` обновлён; других вызовов в дереве нет.
+  `protocol/wireguard/endpoint.go` — upstream files, edits only in `// lx:`
+  blocks. A conflict on rebase only if upstream rewrites `DetourDialer.init`
+  / the `NewDetour` signature / `dialer.Options` / the endpoint constructor.
+- `awg_detour_guard_test.go` — lx-own, causes no conflicts.
+- The `NewDetour` signature is extended with a 4th parameter — the only external call in
+  `dialer.go` is updated; there are no other calls in the tree.

@@ -101,7 +101,7 @@ WARP там, где чистый WireGuard не поднимается (пров
 (issue #64). Пачка шлётся на любом пути, в том числе через `detour`; ключ `lx.awg_masquerade`
 задачи 153 (`all`/`direct`, lx.31–lx.32) удалён в задаче 060 (владелец 2026-11-07), любое его
 значение — ошибка загрузки. Сниффящий релей закрывается секцией `quic` блока `lx.sniff_guard`
-(фича [019-SNIFF_GUARD](../019-SNIFF_GUARD/FEATURE.md)), метод `decoy_first_byte`: перед
+(фича [019-SNIFF_GUARD](../019-SNIFF_GUARD/FEATURE.ru.md)), метод `decoy_first_byte`: перед
 QUIC-образной пачкой (`ip: quic` или статичный `i1` с QUIC-дампа) идёт байт `0x00`, если метка
 пути на момент создания сокета — `suspect`. Повтора нет — повторы рукопожатия идут по тому же
 сокету, релей уже решил по первой датаграмме; исход рукопожатия метку не двигает, `quic.delay` к
@@ -220,16 +220,16 @@ padding и заголовки читаются из одного и того ж�
 
 | Задача | Роль | Статус |
 |--------|------|--------|
-| [003 — AWG2_CLIENT_ENDPOINT](../../TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.md) | Базовый endpoint: `s1`–`s4`, `h1`–`h4`, `i1`–`i5` | C |
-| [005 — AWG2_RANGED_MAGIC_HEADERS](../../TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md) | Диапазонная форма `"min-max"` для `h1`–`h4` | C |
-| [008 — AWG_JUNK_PARAM_VALIDATION](../../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md) | Fail-fast на `jmin > jmax` | C |
-| [009 — WIRESOCK_MASQUERADE_PROFILES](../../TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md) | Masquerade `id`/`ip`/`ib`: `quic` — свежий браузерный Initial на каждый хендшейк (chrome/firefox/curl device-verified на LTE, lx.13), dns/stun/sip — статичный CPS | C |
+| [003 — AWG2_CLIENT_ENDPOINT](../../TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md) | Базовый endpoint: `s1`–`s4`, `h1`–`h4`, `i1`–`i5` | C |
+| [005 — AWG2_RANGED_MAGIC_HEADERS](../../TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md) | Диапазонная форма `"min-max"` для `h1`–`h4` | C |
+| [008 — AWG_JUNK_PARAM_VALIDATION](../../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md) | Fail-fast на `jmin > jmax` | C |
+| [009 — WIRESOCK_MASQUERADE_PROFILES](../../TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md) | Masquerade `id`/`ip`/`ib`: `quic` — свежий браузерный Initial на каждый хендшейк (chrome/firefox/curl device-verified на LTE, lx.13), dns/stun/sip — статичный CPS | C |
 | [025 — AWG_TRANSPORT_PADDING_OVERRUN](../../TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) | Класс крашей от значений padding | C |
 | [026 — AWG_MAGIC_VS_RESERVED_CLEAR](../../TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) | Сохранность magic при малом padding | C |
 | [031 — AWG_PARITY_AUDIT_ADVANCED_SECURITY](../../TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md) | Сверка паритета AWG2 (полный, 16/16); `AdvancedSecurity` — серверное поле, не зазор. §3/§3.1 про «v3-ключи» устарели — см. 080 | C |
 | [080 — AWG3_HEADER_PROTECTION_TIMINGS](../../TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md) | AWG 3.0/3.1: `header_protection_key`, `content_padding_addition`, `random_trailers`, `disable_cookies`, диапазонные тайминги и keepalive; порт amneziawg-go v3.1 в прививку | C |
 | [081 — AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION](../../TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md) | Приём: data-пакет с живым receiver index классифицируется до handshake-кандидатов — downlink не теряет пакеты при широких `h1–h4` (точный размер AWG2, `random_trailers` AWG 3.1) | C |
-| [007 — AWG_OVER_WIREGUARD_DETOUR_GUARD](../../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) | Guard AWG-over-WG — снят, причина устранена | C |
+| [007 — AWG_OVER_WIREGUARD_DETOUR_GUARD](../../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) | Guard AWG-over-WG — снят, причина устранена | C |
 | [101 — WG_HANDSHAKE_GSO_RETRY_LOG_NOISE](../../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.md) | UDP GSO на хендшейк-путях форка wireguard-go. Часть 1: успешная переотправка без GSO — Verbose, не ERROR (LxBox #95). Часть 2: пачка перед инициацией уходит по одной датаграмме на вызов bind — junk в 1–3 байта больше не попадает в GSO и не вешает карты с аппаратной сегментацией (issue #82) | I |
 | [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | Хук форка `SetHandshakeBurstFunc` (пачка как голые payload'ы до headroom) и фильтр пачки — шов для байта `lx.quic_sniff_decoy` перед QUIC-образной пачкой (issue #64, два полевых отчёта 2026-11-03). Ключ `lx.awg_masquerade` (`all`/`direct`) удалён в задаче 060, владелец 2026-11-07 | C |
 | [112 — TAILSCALE_DIRECT_PATH_SEND_HEADROOM](../../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) | Запас 8 байт перед датаграммой в `Bind.Send()` возвращён на всех путях отправки: графт обнулял его, и узел Tailscale (тот же форк) не слал трафик по прямому UDP-пути (issue #33) | C |

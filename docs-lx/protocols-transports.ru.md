@@ -561,7 +561,7 @@ open-source-референса WireSock, но вместо серверного 
   `dns`/`stun`/`sip` подтверждены приём движком, структурная валидность и
   `sing-box check`; полевой A/B не проводился.
 
-📖 [Подробные примеры](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) —
+📖 [Подробные примеры](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.ru.md) —
 полные конфиги по каждому профилю (включая Cloudflare WARP), генерируемый CPS для
 каждого и дословные ошибки валидации.
 

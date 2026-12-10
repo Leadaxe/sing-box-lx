@@ -3,7 +3,7 @@
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
 **Фича:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
-**Touches:** P1 — запись 158 в реестре несёт условие снятия. Остальные promises не затронуты. Смежная [ENERGY](../../FEATURES/008-ENERGY/FEATURE.md): постоянные буферы приёмных рутин, которые описывает [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), первая часть не меняет; их число задаёт настройка второй части (§9), на `read_datagram_count` ссылается раздел «Границы» ENERGY.
+**Touches:** P1 — запись 158 в реестре несёт условие снятия. Остальные promises не затронуты. Смежная [ENERGY](../../FEATURES/008-ENERGY/FEATURE.ru.md): постоянные буферы приёмных рутин, которые описывает [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), первая часть не меняет; их число задаёт настройка второй части (§9), на `read_datagram_count` ссылается раздел «Границы» ENERGY.
 
 | Поле | Значение |
 |------|----------|
@@ -12,7 +12,7 @@
 | Ветка | `lx`; форк `Leadaxe/wireguard-go-awg2-lx`, ветка `lx-awg2-v007` |
 | Build-tag | — (правка в сабмодуле, действует во всех сборках; ключи второй части тоже работают в любой сборке, тег `with_lx_idle_suspend` им не нужен) |
 | Источник | [wireguard-go-awg2-lx#5](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/5) — KeenProxy: около 300 МБ на роутере при 300–400 Мбит/с |
-| Связано | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (постоянные буферы приёмных рутин), [010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) (пакетное чтение сокета), [148](../148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md) (лимит по памяти рантайма — эти буферы в него входят), [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (раскладка блока `lx.wg`), [160](../160-WG_DIRECT_SEND_COST/SPEC.ru.md) (цена отправки на прямом пути; делается раньше второй части, правит ту же строку чтения) |
+| Связано | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (постоянные буферы приёмных рутин), [010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md) (пакетное чтение сокета), [148](../148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md) (лимит по памяти рантайма — эти буферы в него входят), [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (раскладка блока `lx.wg`), [160](../160-WG_DIRECT_SEND_COST/SPEC.ru.md) (цена отправки на прямом пути; делается раньше второй части, правит ту же строку чтения) |
 
 Как пришли к этому решению и что отвергли по дороге — в [HISTORY.ru.md](HISTORY.ru.md).
 
