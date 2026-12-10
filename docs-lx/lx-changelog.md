@@ -28,44 +28,20 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
-#### v1.15.0-lx.1-rc.1
+#### v1.15.0-lx.1-rc.2
 
-Первый пререлиз линии 1.15 с ветки `lx-1.15` (SPEC 155). База — `upstream/testing` `9f1cd1ef7`
-(sing-box `v1.15.0-alpha.13` + 2), у апстрима это альфа. Ветка `lx` и линия `v1.14.4-lx.N` не
-затронуты; в `lx` 1.15 не вливается раньше беты апстрима. Нумерация `lx.N` у линии 1.15 своя.
-Форк-сабмодули: `wireguard-go` и `sing-tun` на ветках `lx-1.15` (пины `testing` + наша дельта),
-`utls` без изменений, `gvisor` снят. Go 1.26.10; `go.mod` `go 1.26.0`.
+Второй пререлиз линии 1.15 с ветки `lx-1.15` (SPEC 155), под выпуск L×Box на ядре 1.15. База —
+`upstream/testing` `bbfdc9d5c` (sing-box `v1.15.0-alpha.18`), у апстрима это альфа; из `lx` влито
+всё по `v1.14.8-lx.52`. Ветка `lx` и линия `v1.14.x-lx.N` не затронуты. Форк-сабмодули:
+`wireguard-go` (`79944c3`) и `sing-tun` (`49887af`) на ветках `lx-1.15` — коммиты, которых требует
+`go.mod`, плюс наша дельта; `utls` тот же, что в `lx.52`. Go 1.26.11 — как в `go.mod` апстрима; свои
+сборки `testing` апстрим делает Go 1.27.4, минор нашего пина поднимается после прогона AAR на
+устройстве (SPEC 049). `pion/dtls` v3.1.13 и `pion/transport` v5 — наши, как на `lx`; NDK r28c.
 
-- 📌 **Мерж `upstream/testing`** (44 коммита поверх v1.14.4): собственный TCP/IP-стек `sing-tun`
-  вместо gVisor у WireGuard, Tailscale, OpenVPN, OpenConnect; endpoint'ы `masque-client` и
-  `masque-server`; переписанный HTTP-прокси; `on_demand` у endpoint'ов; tailcat. 18 конфликтов,
-  перечень — в сообщении merge-коммита и SPEC 155 §3.
-- ⚠️ **Тег `with_gvisor` и сабмодуль `gvisor` сняты.** `LX_TAGS` без `with_gvisor`, с новыми
-  `with_acme`, `with_ccm`, `with_ocm`, `with_cloudflared`, `with_usbip` (AAR `usbip` и `clash_api`
-  не несёт). Приложениям — убрать `with_gvisor` из пина тегов. Дефект SPEC 048 в новом стеке
-  проверен по коду: класса нет.
-- ⚠️ **Outbound `masque` удалён, вместо него endpoint `masque-client`** с ключами форка `profile`
-  (`standard` | `cloudflare`) и `address` (SPEC 110). Старый тип отдаёт поясняющую ошибку. WARP:
-  `profile: cloudflare`, `address` из регистрации, `path: "/"`, `headers.Host:
-  cloudflareaccess.com`, сертификат и пин — стандартным блоком `tls`. `lx.masque.idle_timeout`
-  парсится и ни на что не влияет; усыпление — апстримный `on_demand`.
-- 🔧 **WireGuard/AWG на апстримной модели состояния**: `Initialize` отдельно от конструктора,
-  устройство под `stateAccess`; свой отвязанный pause-обработчик со штампом очерёдности (SPEC 071)
-  снят — апстрим применяет pause-событие в отдельной горутине сам. Ленивая сборка (097), teardown (020), rebind
-  (041), маскарад (009/153), статусы пиров (145) перенесены.
-- 🐛 В порте найден и исправлен до пререлиза: ленивый WG-endpoint падал на первом dial
-  (`Initialize` стоял после ветки lazy).
-- ⚠️ **Известные ограничения пререлиза**: счётчик established-потоков для idle-тика SPEC 020
-  недоступен (тик работает по дельте байтов); `on_demand` и `lx.wg.idle_suspend` вместе не
-  валидируются; на Android и с TUN-inbound не запускалось; Tailscale, OpenVPN, OpenConnect
-  проверены только сборкой и юнит-тестами.
-- 🧪 Проверка: сборка без тегов, с `LX_TAGS`, кросс linux/arm64, linux/amd64, android/arm64,
-  windows/amd64; тесты всех пакетов и стенды `lx-test`; `lx-ci` на ветке; живой прогон на
-  OpenWrt arm64 — WARP MASQUE h3/h2, WG и AWG через `detour` на `masque-client`, hysteria2,
-  vmess+ws+tls.
-
-#### `lx-1.15` после v1.15.0-lx.1-rc.1 (не выпущено)
-
+- ⚠️ **Что не вошло и что не проверено.** Коммиты `lx` после `lx.52` (журналирование возврата
+  `rp_filter`, перевод спек на английский) придут следующим rc. Ограничение обмена CONNECT
+  (SPEC 161) на пути h2 и у туннеля `masque-client` тестом не покрыто. На устройстве, живой сети и
+  NanoPi этот срез не запускался.
 - 🔀 **Влит `lx` до `v1.14.8-lx.52`** (2026-12-09): всё, что вышло на линии
   1.14 с `lx.37-rc.3`, — секции ниже. Режимы `urltest` (`fastest`, `balancer`, `failover`) и новая
   модель штрафов `fastest`, счётчики правил в `GetRules`, STUN-тест через роутер со стадиями,
@@ -81,10 +57,11 @@ required for stable tags); this changelog section is the fallback used for pre-r
   CONNECT по HTTP/1 и h2, открытие туннеля. SOCKS ограничен так же, как на линии 1.14.
 - ⚠️ **`InspectRuleSet` печатает одиночный адрес без маски** (`1.2.3.4`, на линии 1.14 —
   `1.2.3.4/32`): так его отдаёт набор адресов апстрима на этой линии.
-- 🧪 Проверено: сборка с `LX_TAGS` и без тегов, `go vet`, тесты затронутых пакетов, `lx-ci`
-  (48190706562), loopback-стенд с `http`- и `socks`-узлами, `check` на конфигах генератора L×Box,
-  AAR (`lx-build` 48188822671) и его Java-поверхность против линии 1.14. На живой сети, NanoPi и
-  устройстве этот срез не запускался; APK с этим AAR не собирался.
+- 🧪 Проверено: сборка с `LX_TAGS` и без тегов, `go vet`, тесты затронутых пакетов, `lx-ci` на
+  ветке (48192746862), loopback-стенд с `http`- и `socks`-узлами, `check` на конфигах генератора
+  L×Box, AAR (`lx-build` 48188822671) и его Java-поверхность против линии 1.14, машинная сверка
+  форков с `go.mod` и версий зависимостей с `testing` (runbook, разделы 1.1 и 2a). APK с этим AAR
+  не собирался.
 - 🐛 **HTTP-прокси замечает уход клиента при обычном `http://`-запросе** ([SPEC 162](../SPECS/TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.md),
   [issue #84](https://github.com/Leadaxe/sing-box-lx/issues/84)). Пока прокси ждёт ответа сайта, он в
   фоне следит за сокетом клиента; если клиент ушёл, соединение через узел закрывается целиком, без
@@ -167,6 +144,42 @@ required for stable tags); this changelog section is the fallback used for pre-r
   `upstream/stable` до `060f54a9a` (SPEC 166); хотфиксы 161, 130, 157, 045 сняты, как на `lx`.
   Выравнивание MTU и фильтры `lx.detour` охватывают и `masque`, и `masque-client`.
 - 🔀 **Синк с перезалитым `upstream/testing`** (`039d829d2` → `bce809172`), SPEC 155 §5a.
+
+#### v1.15.0-lx.1-rc.1
+
+Первый пререлиз линии 1.15 с ветки `lx-1.15` (SPEC 155). База — `upstream/testing` `9f1cd1ef7`
+(sing-box `v1.15.0-alpha.13` + 2), у апстрима это альфа. Ветка `lx` и линия `v1.14.4-lx.N` не
+затронуты; в `lx` 1.15 не вливается раньше беты апстрима. Нумерация `lx.N` у линии 1.15 своя.
+Форк-сабмодули: `wireguard-go` и `sing-tun` на ветках `lx-1.15` (пины `testing` + наша дельта),
+`utls` без изменений, `gvisor` снят. Go 1.26.10; `go.mod` `go 1.26.0`.
+
+- 📌 **Мерж `upstream/testing`** (44 коммита поверх v1.14.4): собственный TCP/IP-стек `sing-tun`
+  вместо gVisor у WireGuard, Tailscale, OpenVPN, OpenConnect; endpoint'ы `masque-client` и
+  `masque-server`; переписанный HTTP-прокси; `on_demand` у endpoint'ов; tailcat. 18 конфликтов,
+  перечень — в сообщении merge-коммита и SPEC 155 §3.
+- ⚠️ **Тег `with_gvisor` и сабмодуль `gvisor` сняты.** `LX_TAGS` без `with_gvisor`, с новыми
+  `with_acme`, `with_ccm`, `with_ocm`, `with_cloudflared`, `with_usbip` (AAR `usbip` и `clash_api`
+  не несёт). Приложениям — убрать `with_gvisor` из пина тегов. Дефект SPEC 048 в новом стеке
+  проверен по коду: класса нет.
+- ⚠️ **Outbound `masque` удалён, вместо него endpoint `masque-client`** с ключами форка `profile`
+  (`standard` | `cloudflare`) и `address` (SPEC 110). Старый тип отдаёт поясняющую ошибку. WARP:
+  `profile: cloudflare`, `address` из регистрации, `path: "/"`, `headers.Host:
+  cloudflareaccess.com`, сертификат и пин — стандартным блоком `tls`. `lx.masque.idle_timeout`
+  парсится и ни на что не влияет; усыпление — апстримный `on_demand`.
+- 🔧 **WireGuard/AWG на апстримной модели состояния**: `Initialize` отдельно от конструктора,
+  устройство под `stateAccess`; свой отвязанный pause-обработчик со штампом очерёдности (SPEC 071)
+  снят — апстрим применяет pause-событие в отдельной горутине сам. Ленивая сборка (097), teardown (020), rebind
+  (041), маскарад (009/153), статусы пиров (145) перенесены.
+- 🐛 В порте найден и исправлен до пререлиза: ленивый WG-endpoint падал на первом dial
+  (`Initialize` стоял после ветки lazy).
+- ⚠️ **Известные ограничения пререлиза**: счётчик established-потоков для idle-тика SPEC 020
+  недоступен (тик работает по дельте байтов); `on_demand` и `lx.wg.idle_suspend` вместе не
+  валидируются; на Android и с TUN-inbound не запускалось; Tailscale, OpenVPN, OpenConnect
+  проверены только сборкой и юнит-тестами.
+- 🧪 Проверка: сборка без тегов, с `LX_TAGS`, кросс linux/arm64, linux/amd64, android/arm64,
+  windows/amd64; тесты всех пакетов и стенды `lx-test`; `lx-ci` на ветке; живой прогон на
+  OpenWrt arm64 — WARP MASQUE h3/h2, WG и AWG через `detour` на `masque-client`, hysteria2,
+  vmess+ws+tls.
 
 #### v1.14.8-lx.52
 
