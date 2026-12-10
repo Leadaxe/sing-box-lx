@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/lxtaildrop" // lx: SPEC 181
 	"github.com/sagernet/sing-box/experimental/locale"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
@@ -152,6 +153,11 @@ type taildropManager struct {
 	deleteTimers  map[string]*time.Timer
 	inboxWatchers map[chan struct{}]bool
 	fileWatchers  map[chan struct{}]bool
+	// lx:begin tailscale-taildrop
+	// SPEC 181 §5.4: disable_taildrop; the folder is not read, walked or
+	// written. Set before the endpoint starts.
+	disabled bool
+	// lx:end tailscale-taildrop
 }
 
 func newTaildropManager(ctx context.Context, logger logger.ContextLogger, tag string, directory string, platformInterface adapter.PlatformInterface) *taildropManager {
@@ -174,6 +180,11 @@ func newTaildropManager(ctx context.Context, logger logger.ContextLogger, tag st
 }
 
 func (m *taildropManager) readDirectory() ([]os.DirEntry, error) {
+	// lx:begin tailscale-taildrop
+	if m.disabled {
+		return nil, adapter.ErrTaildropDisabled
+	}
+	// lx:end tailscale-taildrop
 	root, err := filemanager.OpenRoot(m.ctx, m.directory)
 	if err != nil {
 		return nil, err
@@ -183,6 +194,11 @@ func (m *taildropManager) readDirectory() ([]os.DirEntry, error) {
 }
 
 func (m *taildropManager) start() {
+	// lx:begin tailscale-taildrop
+	if m.disabled {
+		return
+	}
+	// lx:end tailscale-taildrop
 	root, err := filemanager.OpenRoot(m.ctx, m.directory)
 	if err != nil {
 		return
@@ -463,6 +479,17 @@ func (m *taildropManager) putFile(senderID string, senderName string, baseName s
 		m.scheduleDelete(partialName, taildropDeleteDelay)
 		return E.Cause(err, "taildrop: create partial file")
 	}
+	// lx:begin tailscale-taildrop
+	// SPEC 181 §5.1: under the daemon the file goes to taildrop_owner.
+	if lxtaildrop.FileCreated != nil {
+		err = lxtaildrop.FileCreated(file)
+		if err != nil {
+			file.Close()
+			m.scheduleDelete(partialName, taildropDeleteDelay)
+			return E.Cause(err, "taildrop: set the owner of the partial file")
+		}
+	}
+	// lx:end tailscale-taildrop
 	if offset == 0 {
 		err = file.Truncate(0)
 		if err != nil {
@@ -802,6 +829,11 @@ func (m *taildropManager) partialFileNames(senderID string) []string {
 }
 
 func (m *taildropManager) openFile(baseName string) (io.ReadCloser, int64, error) {
+	// lx:begin tailscale-taildrop
+	if m.disabled {
+		return nil, 0, adapter.ErrTaildropDisabled
+	}
+	// lx:end tailscale-taildrop
 	err := validateTaildropFileName(baseName)
 	if err != nil {
 		return nil, 0, err
@@ -828,6 +860,11 @@ func (m *taildropManager) openFile(baseName string) (io.ReadCloser, int64, error
 }
 
 func (m *taildropManager) deleteFile(baseName string) error {
+	// lx:begin tailscale-taildrop
+	if m.disabled {
+		return adapter.ErrTaildropDisabled
+	}
+	// lx:end tailscale-taildrop
 	err := validateTaildropFileName(baseName)
 	if err != nil {
 		return err
