@@ -59,6 +59,8 @@ type trustRule struct {
 	// and writable by others (SPEC 183 §2.3); the file itself is checked
 	// by the caller.
 	file bool
+	// anyOwner: resolve links only, check nothing (comparisons of paths).
+	anyOwner bool
 }
 
 // accepts reports an accepted owner.
@@ -98,6 +100,7 @@ const (
 	problemUnreadable
 	problemNoOwners
 	problemReparse
+	problemTaken
 )
 
 // pathProblem is why a path is not trusted: the component and what failed.
@@ -229,10 +232,10 @@ func (t trustFS) walk(path string, rule trustRule) (walkResult, *pathProblem) {
 			return walkResult{}, &pathProblem{kind: problemUnreadable, path: next, text: next + " cannot be read: " + err.Error()}
 		}
 		if info.mode&fs.ModeSymlink != 0 || info.mode&fs.ModeIrregular != 0 {
-			if !info.known {
+			if !info.known && !rule.anyOwner {
 				return walkResult{}, &pathProblem{kind: problemReparse, path: next, text: next + " is a reparse point"}
 			}
-			if !rule.accepts(info.uid) {
+			if !rule.anyOwner && !rule.accepts(info.uid) {
 				return walkResult{}, &pathProblem{kind: problemLink, path: next, owner: rule.ownerName, text: next + " is a symbolic link owned by " + userLabel(info.uid)}
 			}
 			links++
@@ -283,6 +286,9 @@ func (t trustFS) walk(path string, rule trustRule) (walkResult, *pathProblem) {
 // checkTrustedDirectory checks one existing directory: owner and write bits.
 // Without owners (Windows) only the reparse check of the walk applies.
 func checkTrustedDirectory(path string, info trustStat, rule trustRule) *pathProblem {
+	if rule.anyOwner {
+		return nil
+	}
 	if !info.mode.IsDir() {
 		return &pathProblem{kind: problemNotDirectory, path: path, text: path + " is not a directory"}
 	}
