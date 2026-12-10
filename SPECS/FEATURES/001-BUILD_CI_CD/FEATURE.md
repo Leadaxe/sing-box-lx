@@ -80,7 +80,7 @@ so the macOS build runs on a macOS runner with static CGO.
 | `lx-build.yml` | Artifacts on demand, including the Apple xcframework |
 | `lx-release.yml` | Release by tag: cross ×6 + musl ×6 (+2 UPX copies) + AAR |
 | `lx-musl-toolchain-mirror.yml` | Producer: uploads the Chromium musl toolchain into a release asset |
-| `lx-rebase.yml` | Auto-rebase onto stable upstream tags (excludes alpha/beta/rc). ⚠️ It is not the sync path: the sync is a manual merge of `upstream/stable` (see the [release runbook](../../../docs-lx/lx-release-runbook.md)) |
+| `lx-rebase.yml` | Removed on 2026-12-10: the auto-rebase onto stable upstream tags conflicted on every tag of the merge-based `lx`. The sync is a manual merge of `upstream/stable`, drift is measured by the [release runbook](../../../docs-lx/lx-release-runbook.md) |
 
 **The toolchain mirror** is not a convenience but a necessity: `snapshot.debian.org`
 periodically returns 503 and blocks the release, and `actions/cache` misses

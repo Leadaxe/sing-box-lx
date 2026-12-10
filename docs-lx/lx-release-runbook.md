@@ -19,8 +19,8 @@ Repository context:
 - Our working branch is `lx`, also the GitHub default. Upstream is integrated with a manual
   `git merge upstream/stable`, not a rebase; see `wg-1.14-migration` in memory and
   [BUILD_CI_CD](../SPECS/FEATURES/001-BUILD_CI_CD/FEATURE.md).
-  `lx-rebase.yml` from the same feature describes the old auto-rebase onto stable upstream tags.
-  It never force-pushes `lx`; it only opens a PR or an issue.
+  There is no automatic sync: the old auto-rebase workflow `lx-rebase.yml` was removed on
+  2026-12-10; drift is measured by §2 of this runbook.
 - `lx-1.14` is the historical 1.14 migration branch. The migration is finished, the branch was
   merged into `lx` (both pointed at the same commit at `v1.14.0-lx.16`) and is kept in origin only
   as an anchor. New work and releases happen on `lx`.

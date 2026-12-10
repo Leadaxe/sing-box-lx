@@ -40,8 +40,7 @@ The real cost of a downstream is not the initial development but N upstream sync
 
 ### 2.3 Synchronization with upstream
 - `lx` takes upstream by a **manual `git merge upstream/stable`**, not a rebase; `lx` is never force-pushed. It is done before every release tag by the ritual of [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.md): the fork submodules first, the core second. Drift is measured by merge-base and only against `upstream/stable` ([CONSTITUTION §3.4](../../CONSTITUTION.md#34-synchronization-with-upstream)). Each sync is recorded in [051-UPSTREAM_MERGES](../051-UPSTREAM_MERGES/SPEC.md).
-- `.github/workflows/lx-rebase.yml` is left from the first design (see [HISTORY.md](HISTORY.md)) and is not the sync path. Every Monday and on `workflow_dispatch` it picks the newest stable upstream tag. If `lx` already contains the tag, the run does nothing. Otherwise it tries a rebase of the `lx` commits onto the tag in CI: a clean rebase that builds goes to the branch `lx-rebase/<tag>` with a PR, a conflict goes to an issue. It never pushes to `lx`.
-- In practice a rebase of the merge-based `lx` conflicts on every new tag: the run of 2026-12-07 against `v1.14.8` stopped on a conflict, and opening the issue failed with `Resource not accessible by integration`. So today the workflow gives one signal: a red run in Actions while a new stable tag is not yet merged.
+- There is no automatic sync. The auto-rebase workflow of the first design, `.github/workflows/lx-rebase.yml`, was removed on 2026-12-10 (see [HISTORY.md](HISTORY.md)); drift is measured by the runbook (§2, "Check whether upstream moved ahead") before every release tag.
 
 ### 2.4 Releases
 - Tag `vX.Y.Z-lx.N` → artifacts: desktop archives (`sing-box` × 6 platforms) **+ `libbox-<ver>.aar` and `libbox-legacy-<ver>.aar`**, a common `SHA256SUMS`.

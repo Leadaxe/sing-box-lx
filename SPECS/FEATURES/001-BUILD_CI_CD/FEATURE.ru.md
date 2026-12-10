@@ -80,7 +80,7 @@ Android-ядрах — см. [044](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/S
 | `lx-build.yml` | Артефакты по требованию, в том числе Apple xcframework |
 | `lx-release.yml` | Релиз по тегу: cross ×6 + musl ×6 (+2 UPX-копии) + AAR |
 | `lx-musl-toolchain-mirror.yml` | Producer: заливает Chromium musl-тулчейн в release-ассет |
-| `lx-rebase.yml` | Авто-ребейз на стабильные теги апстрима (исключает alpha/beta/rc). ⚠️ Путём синка он не является: синк — ручной merge `upstream/stable` (см. [ранбук релиза](../../../docs-lx/lx-release-runbook.ru.md)) |
+| `lx-rebase.yml` | Удалён 2026-12-10: авто-ребейз на стабильные теги апстрима конфликтовал на каждом теге `lx`, который живёт слияниями. Синк — ручной merge `upstream/stable`, дрейф меряется по [ранбуку релиза](../../../docs-lx/lx-release-runbook.ru.md) |
 
 **Зеркало тулчейна** — не удобство, а необходимость: `snapshot.debian.org`
 периодически отдаёт 503 и блокирует релиз, а `actions/cache` промахивается
