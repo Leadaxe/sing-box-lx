@@ -465,7 +465,7 @@ func (t *Endpoint) postStart(scope *adapter.Scope) error {
 	if err != nil {
 		return err
 	}
-	scope.Add(t.server.Close)
+	scope.Add(t.closeServerLx) // lx: SPEC 178 close the netstack queue first, was t.server.Close
 	if t.network.InterfaceMonitor() != nil {
 		netMon := t.server.Sys().NetMon.Get()
 		interfaceFinder := t.network.InterfaceFinder()
