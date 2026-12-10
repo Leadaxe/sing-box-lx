@@ -89,34 +89,73 @@ curl -s http://127.0.0.1:9091/admin/status
 действуют dev-дефолты. Неявно файл не создаётся: его пишет `--service=install`
 на macOS и Windows или оператор в редакторе.
 
+Ключи сгруппированы по тому, кто ими пользуется ([секции daemon.json](../SPECS/TASKS/180-LXD_DAEMON_JSON_SECTIONS/SPEC.ru.md)):
+
+```json
+{
+  "api": {"listen": "127.0.0.1:9091", "tls": true, "secret": "…"},
+  "daemon": {"log": {"file": "/tmp/lxd.log", "max_size_mb": 1, "max_backups": 1, "max_age_hours": 24}},
+  "core": {"dir": "core", "log": {"max_size_mb": 3, "max_backups": 1, "max_age_hours": 24}},
+  "resources": {"dir": "resources"},
+  "tailscale": {"dir": "tailscale", "taildrop_dir": "/tmp/sing-box-lxd/taildrop", "state_gc": true,
+                "state_retention_days": 7, "taildrop_retention_days": 7},
+  "clients": {"dhcp_lease_files": ["/tmp/dhcp.leases"]},
+  "commands": {"update": "/usr/bin/sing-box lxd update"},
+  "hooks": {"enabled": true}
+}
+```
+
 | Ключ | Дефолт | Значение |
 |---|---|---|
-| `listen` | `127.0.0.1:9091` | адрес канала (обе плоскости); строка `"host:port"` либо `{"address": [...], "port": N}` для нескольких адресов — [3.1](#31-listen-один-адрес-или-несколько) |
-| `tls` | `false` | mTLS с регистрацией клиентов; `false` = plain h2c, только loopback/dev |
-| `secret` | пусто | Bearer для операторских маршрутов; при `tls: false` — единственная защита (пусто = аутентификации нет) |
-| `log_file` | `<родитель state-dir>/lxd.log` | абсолютный путь ротируемого лога вместо дефолтного: `/tmp/lxd.log` для tmpfs на роутере. На Windows install пишет `<ProgramData>\sing-box-lxd\logs\lxd.log`, если ключа нет. Фактический путь отдаёт `/admin/info` |
-| `log_max_size_mb` | `1` | ротация лога: страховочный потолок размера |
-| `log_max_backups` | `1` | сколько старых поколений (`lxd.log.1…N`) хранить |
-| `log_max_age_hours` | `24` | ротация по возрасту файла |
+| `api.listen` | `127.0.0.1:9091` | адрес канала (обе плоскости); строка `"host:port"` либо `{"address": [...], "port": N}` для нескольких адресов — [3.1](#31-listen-один-адрес-или-несколько) |
+| `api.tls` | `false` | mTLS с регистрацией клиентов; `false` = plain h2c, только loopback/dev |
+| `api.secret` | пусто | Bearer для операторских маршрутов; при `tls: false` — единственная защита (пусто = аутентификации нет) |
+| `daemon.log.file` | `<родитель state-dir>/lxd.log` | ротируемый лог демона: `/tmp/lxd.log` для tmpfs на роутере; относительный путь берётся от state-каталога. На Windows install пишет `<ProgramData>\sing-box-lxd\logs\lxd.log`, если ключа нет. Фактический путь отдаёт `/admin/info` |
+| `daemon.log.max_size_mb`, `max_backups`, `max_age_hours` | `1`, `1`, `24` | ротация лога демона: потолок размера, число старых поколений (`lxd.log.1…N`), возраст |
+| `core.dir` | `<state_dir>/core` | рабочий каталог ядра: сюда попадают относительные пути конфига (`cache.db` у `cache_file`, `log.output`, локальный набор правил) |
+| `core.log.max_size_mb`, `max_backups`, `max_age_hours` | `3`, `1`, `24` | границы собственного лог-файла ядра, когда конфиг пишет `log.output` в файл: демон копирует его в `.1` и обрезает на месте |
+| `resources.dir` | `<state_dir>/resources` | хранилище ресурсов; `/admin/info.resources_dir` |
+| `tailscale.dir` | `<state_dir>/tailscale` | зона каталогов состояния Tailscale |
+| `tailscale.taildrop_dir` | `<temp>/sing-box-lxd/taildrop` | принятые файлы Taildrop; `<temp>` — `$TMPDIR` или `/tmp`, на Windows системный временный каталог SYSTEM. Если папка там — симлинк, не каталог или чужая, Taildrop уходит в `<state_dir>/taildrop` с `WARN` |
+| `tailscale.state_gc` | `true` | `false` выключает автоматическое удаление незанятых каталогов состояния; срок файлов Taildrop работает дальше |
+| `tailscale.state_retention_days` | `7` | сколько суток работы самого демона хранится незанятый каталог состояния, прежде чем демон его удалит. `0` или нет ключа — 7; отрицательное — отказ старта. Часы машины не участвуют ([очистка состояния Tailscale](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md)) |
+| `tailscale.taildrop_retention_days` | `7` | сколько суток работы демона принятый файл лежит во входящих узла под `taildrop_dir`. `0` или нет ключа — 7; отрицательное — отказ старта ([очистка состояния Tailscale](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md) §6а) |
+| `clients.dhcp_lease_files` | по дистрибутиву | файлы аренды для имён клиентов; `[]` — никаких |
 | `commands` | нет | именованные root-команды, которые клиент запускает по имени через `/admin/commands`: `{"update": "/usr/bin/sing-box lxd update"}`. Имя — `[a-z0-9][a-z0-9_-]{0,31}`; с плохим именем или пустой командой демон не стартует; нет ключа — нет маршрутов. Команда исполняется от пользователя демона (root) без входа от клиента — [8.5](#85-обслуживание-из-лаунчера-именованные-команды) |
 | `hooks` | нет | скрипты админа в `<state_dir>/hooks/`, которые демон вызывает при смене состояния ядра: `{"enabled": true, "timeout_seconds": 15, "unsafe_skip_owner_check": false}`. Нет ключа или `enabled: false` — хуков нет, но каталог и заготовки всё равно создаются. С отрицательным таймаутом демон не стартует. Подробно — [6a](#6a-хуки-демон-вызывает-скрипты-админа-при-смене-состояния-ядра) |
-| `tailscale_state_retention_days` | `7` | сколько суток работы самого демона хранится незанятый каталог состояния Tailscale под `<state_dir>/tailscale`, прежде чем демон его удалит. `0` или нет ключа — 7; с отрицательным значением демон не стартует. Время, когда демон не работает, не считается, часы машины не участвуют ([очистка состояния Tailscale](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md)) |
-| `taildrop_retention_days` | `7` | сколько суток работы самого демона принятый файл Taildrop лежит во входящих узла, прежде чем демон его удалит; срок идёт от прохода, который увидел файл впервые. `0` или нет ключа — 7; с отрицательным значением демон не стартует. Недокачанные файлы, симлинки и вложенные каталоги не трогаются ([очистка состояния Tailscale](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md) §6а) |
+
+Относительный каталог берётся от state-каталога. Недостающие каталоги демон
+создаёт с `0700`, свои файлы пишет с `0600`. Каталог, который совпадает со
+state-каталогом или содержит его, лежит в `<state_dir>/hooks`, совпадает с
+другим из четырёх или вложен в него, — отказ старта с ключом и путём в
+сообщении. `/admin/info` отдаёт `core_dir`, `resources_dir`, `tailscale_dir` и
+`taildrop_dir`, абсолютными.
+
+**Старая плоская форма** (`listen`, `log_file`, `tailscale_state_retention_days`, …)
+по-прежнему читается. Демон переводит её в памяти и, когда ядро впервые
+стартовало, переписывает файл по секциям, а прежний кладёт в `daemon.json.bak`
+(`INFO lxd: daemon.json converted to sections …`). Ключ, заданный обоими
+способами, берётся из секции, на старый — `WARN`. Относительный `log_file`
+раньше брался от каталога запуска и записывается абсолютным. После перевода
+старый бинарь файл уже не читает: откат руками — вернуть `daemon.json.bak`.
 
 Дефолты ротации хранят ≈сутки истории. 0 или отсутствующий ключ — дефолт;
 значения «без лимита» нет намеренно. Любая настройка меняется правкой файла и
 рестартом службы, без переустановки.
 
-Под демоном endpoint Tailscale хранит состояние в
-`<state_dir>/tailscale/<имя>`, и путь демон ставит сам: клиенту не нужно писать
-ни `state_directory`, ни `taildrop_directory`. Путь, который уже лежит на один
-уровень ниже `<state_dir>/tailscale`, остаётся как есть; любой другой (пустой,
-сам корень, глубже, снаружи) становится `<state_dir>/tailscale/<тег>-<хеш>`, а
-Taildrop — его подкаталогом `taildrop`. Демон меняет только копию, которую
-получает ядро: `active_sha256`, last-good и `GET /admin/config` остаются тем
-текстом, который прислал клиент. Узел, у которого путь сменился, один раз
-заново входит в tailnet. Каталоги, которые не занимает ни один узел, удаляются
-через `tailscale_state_retention_days` ([очистка состояния Tailscale](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md)).
+Под демоном endpoint Tailscale хранит состояние в `<tailscale_dir>/<имя>`, и
+пути демон ставит сам: клиенту не нужно писать ни `state_directory`, ни
+`taildrop_directory`. Без `state_directory` узел получает
+`<tailscale_dir>/<тег>-<хеш>`, без `taildrop_directory` —
+`<taildrop_dir>/<тег>-<хеш>`. Путь, заданный в конфиге, остаётся как есть; если
+он вне зоны, это пишется в лог при каждом применении
+(`WARN lxd: tailscale "<tag>": state_directory … is outside …; kept as set`), и
+очистка такой каталог не видит. Два endpoint'а с одной папкой состояния или
+Taildrop — отказ (`422`). Демон меняет только копию, которую получает ядро:
+`active_sha256`, last-good и `GET /admin/config` остаются тем текстом, который
+прислал клиент. Каталоги, которые не занимает ни один узел, удаляются через
+`tailscale.state_retention_days` вместе с папкой Taildrop узла
+([очистка состояния Tailscale](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md)).
 
 ### 3.1. listen: один адрес или несколько
 
@@ -154,7 +193,7 @@ loopback: одним биндом это не выразить. `0.0.0.0` не �
 
 | Ключ | Значение |
 |---|---|
-| `--state-dir <dir>` | дом демона: daemon.json, last-good, run-state, реестр клиентов, ключи (дефолт `lxd-state`); демон работает из него на всех системах, поэтому относительный путь конфига (`cache.db`, `state_directory` у Tailscale) попадает сюда |
+| `--state-dir <dir>` | дом демона: daemon.json, last-good, run-state, реестр клиентов, ключи (дефолт `lxd-state`); демон работает из `core.dir` внутри него на всех системах, поэтому относительный путь конфига (`cache.db`) попадает туда |
 | `-c <файл>` | seed-конфиг (строго один файл; каталоги `-C` не поддерживаются) |
 | `--config-force <файл>` | всегда бутиться с этого файла, поверх last-good |
 | `--run` | поднять ядро независимо от записанного run-состояния |
@@ -199,7 +238,7 @@ init-систему хоста и запущен ли он под ней слу�
 Работает на macOS, Linux и Windows.
 
 **Windows.** Лог службы — `<ProgramData>\sing-box-lxd\logs\lxd.log`: install пишет
-этот `log_file` в daemon.json. Файл лежит рядом с `classic.log` лаунчера. Живой файл
+этот `daemon.log.file` в daemon.json. Файл лежит рядом с `classic.log` лаунчера. Живой файл
 на Windows нельзя переименовать (Go открывает файлы без `FILE_SHARE_DELETE`), а
 писатель, который его держит, остался бы на старом файле. Поэтому демон держит один
 дескриптор всю жизнь процесса. Стандартные дескрипторы вывода и ошибок процесса
@@ -635,7 +674,7 @@ Administrators. `wintun.dll` в копию не входит: `sing-tun` вст�
    через ссылку поменяла бы чужой объект. Сам install такое не удаляет.
 3. **daemon.json** — как на macOS: существующий адрес сохраняется, иначе первый свободный
    loopback-порт от 19091; `tls: true`; секрет сохраняется или генерируется. Если в файле нет
-   `log_file`, install пишет `<ProgramData>\sing-box-lxd\logs\lxd.log`.
+   `daemon.log.file`, install пишет `<ProgramData>\sing-box-lxd\logs\lxd.log`.
 4. Работающая служба останавливается с ожиданием `STOPPED` до 30 с
    (`lxd: stopping service sing-box-lxd (Ns)`); не остановилась — install падает, ничего не
    изменено.
@@ -719,7 +758,7 @@ secret in daemon.json and re-pair clients if the host is shared` и кладёт
 только как код выхода 1.
 
 **Под SCM** демон сообщает `START_PENDING`, читает daemon.json, забирает лог, выполняет
-самопроверку и переходит рабочим каталогом в state-каталог: относительные пути конфига вроде
+самопроверку и переходит рабочим каталогом в `core.dir`: относительные пути конфига вроде
 `cache.db` разрешаются там, а не в `System32`. Затем он сразу сообщает `RUNNING`: управляющий
 канал и так поднимается первым, а бутстрап ядра может идти дольше таймаута старта SCM. Остановка
 или выключение отменяют демон и ждут его 10 с; дальше процесс пишет строку в лог и выходит
@@ -867,9 +906,11 @@ Linux любое действие и так лишь печать.
 mkdir -p /var/lib/sing-box-lxd/state        # OpenWrt: /etc/sing-box-lxd/state — см. 8.3
 cat > /var/lib/sing-box-lxd/state/daemon.json <<EOF
 {
-  "listen": "127.0.0.1:19091",
-  "tls": true,
-  "secret": "$(head -c 32 /dev/urandom | xxd -p -c 64)"
+  "api": {
+    "listen": "127.0.0.1:19091",
+    "tls": true,
+    "secret": "$(head -c 32 /dev/urandom | xxd -p -c 64)"
+  }
 }
 EOF
 chmod 700 /var/lib/sing-box-lxd /var/lib/sing-box-lxd/state
