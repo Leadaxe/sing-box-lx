@@ -1,5 +1,8 @@
 # TASKS: 135 — LXD_HOOKS
 
+> 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
+
+
 **Feature:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md) · plan — [PLAN.md](PLAN.md)
 
 - [x] 1. SPEC approved by the owner 2026-10-17; English primary, Russian copy

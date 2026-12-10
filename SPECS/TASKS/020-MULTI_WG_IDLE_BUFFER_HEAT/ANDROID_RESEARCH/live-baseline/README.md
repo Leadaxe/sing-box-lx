@@ -1,5 +1,8 @@
 # Live baseline — idle-suspend OFF, real user config
 
+> 🌐 Русская версия: **[README.ru.md](README.ru.md)**.
+
+
 Full metric snapshot of a **real production LxBox setup** with **idle-suspend
 disabled**, captured on 2026-07-01 ~09:34 MSK. This is the "before" point for a
 future "after" (idle-suspend on) comparison, and — more importantly — it directly

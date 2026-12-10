@@ -1,5 +1,8 @@
 # PLAN: 135 — LXD_HOOKS
 
+> 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
+
+
 **Feature:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md) · contract — [SPEC.md](SPEC.md)
 
 ## Files

@@ -1,5 +1,8 @@
 # LX_WG_NO_GRO experiment — GRO-off + small batch vs Down/Up
 
+> 🌐 Русская версия: **[README.ru.md](README.ru.md)**.
+
+
 **Question:** SPEC 020 shipped idle-suspend (Down/Up) to free the recv-worker
 `bufsArrs` (the RAM/GC heat holder). But is a simpler *global* fix possible —
 just make every WG device use a small receive batch, so `bufsArrs` is tiny to

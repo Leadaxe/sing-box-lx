@@ -1,5 +1,8 @@
 # Results — Android idle-suspend run
 
+> 🌐 Русская версия: **[RESULTS.ru.md](RESULTS.ru.md)**.
+
+
 Device: **CPH2411**, Android **15** (SDK 35), **arm64-v8a**.
 Core: **`1.14.0-lx.1-rc.18`** (confirmed via the app's `/device` core_version).
 App: LxBox 2.8.0-dev.2 (build 2972).

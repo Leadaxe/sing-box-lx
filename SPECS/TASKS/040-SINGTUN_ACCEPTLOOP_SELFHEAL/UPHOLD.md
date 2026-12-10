@@ -1,5 +1,8 @@
 # UPHOLD — 040-SINGTUN_ACCEPTLOOP_SELFHEAL
 
+> 🌐 Русская версия: **[UPHOLD.ru.md](UPHOLD.ru.md)**.
+
+
 <!-- The pass is run by a fresh judge: clean context, read-only.
      Exactly three inputs: FEATURE.md, the diff, Touches from the task's SPEC.md.
      The implementer's narrative is never passed to the judge.

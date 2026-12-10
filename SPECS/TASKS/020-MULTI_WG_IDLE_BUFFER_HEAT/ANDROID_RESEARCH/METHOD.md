@@ -1,5 +1,8 @@
 # Method — Android idle-suspend run
 
+> 🌐 Русская версия: **[METHOD.ru.md](METHOD.ru.md)**.
+
+
 Reproducible procedure. No credentials: the Debug API token, device serial, Wi-Fi
 IP and synthetic WG private keys are intentionally omitted. Substitute your own.
 

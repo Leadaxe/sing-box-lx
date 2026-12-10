@@ -1,5 +1,8 @@
 # SPEC 020 — Android device research (idle-suspend)
 
+> 🌐 Русская версия: **[README.ru.md](README.ru.md)**.
+
+
 > On-device verification of `lx_idle_suspend` on **real Android hardware**, run
 > through the LxBox app carrying the rc.18 core. This closes the device gap flagged
 > in [`../RESEARCH.md`](../RESEARCH.md) §13 ("what is NOT done") and in
