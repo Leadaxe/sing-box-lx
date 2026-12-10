@@ -57,7 +57,8 @@ The profile shared by all three reporters: WireGuard endpoints over a `detour`
      (taken by `Peer.SendBuffers`, peer.go:167). Behind it: g305
      (receive→connect) on `connAccess`; g927 (detached pause apply →
      `Device.Down` → `BindClose`) on `device.net.Lock` while holding
-     `pauseOpAccess`; g934 (`Endpoint.Close`) on `pauseOpAccess`; g52
+     `pauseOpAccess` (the dump is from the 1.14 line; on 1.15 this mutex is upstream's
+     `stateAccess`); g934 (`Endpoint.Close`) on `pauseOpAccess`; g52
      (`StartOrReloadService → Box.Close → endpoint.Manager.Close`, locked to
      the gomobile thread) holding the manager mutex; 11 goroutines in
      `Manager.Get` behind it — every `DetourDialer.init` in the process. The
@@ -106,7 +107,9 @@ fork-native transport package; SPEC 071's bound made one of them hot.
    `// lx: SPEC 071`, unchanged): `connect()` dials under
    `WithTimeout(bindCtx, C.TCPTimeout)`, cancel released on generation death;
    `onPauseUpdated` dispatches `Down`/`Up` asynchronously, latest-event-wins
-   under `pauseOpAccess`, `Close`/`Teardown` bump the stamp.
+   under `pauseOpAccess`, `Close`/`Teardown` bump the stamp. This is the 1.14 line;
+   on 1.15 upstream's `onPauseUpdated` itself runs `updateNetworkPause` in a goroutine
+   under `stateAccess`, and there is no stamp.
 
 3. **Raise-failure pipe break** (`transport/v2rayxhttp/conn.go` —
    `// lx: SPEC 072`): every path that fails the raise goes through

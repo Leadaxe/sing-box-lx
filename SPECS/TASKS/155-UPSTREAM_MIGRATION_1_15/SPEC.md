@@ -311,6 +311,27 @@ The build after resolving the conflicts **will not pass** without the work of §
     under a silent proxy. `TestQuiesceForShutdownClosesSocket` on macOS fails on a precondition
     (port) — the same was noted in the entry of 2026-11-15, not re-checked on the previous slice; in CI on
     Linux it passes.
+- **2026-12-10, `lx` merged up to `e5501c16f` (`v1.14.8-lx.52` + 36, the unreleased `lx.53`)**, six
+  merges of `lx` (`14d080c22` … `233fcd7a0`), no `testing` sync.
+  - The WireGuard self-heal under constant traffic ([041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md)):
+    `wireguard-go` `lx-1.15` = `fd44b0d` (`79944c3` plus the same fix); the incoming `lx` gitlink is not taken.
+  - The log lines of `auto_redirect` about the `rp_filter` save and restore
+    ([173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md)): `sing-tun` `lx-1.15` = `7e38043`.
+  - The specs in English with Russian copies `.ru.md` and the `lx-docs-check` target; the texts of the 1.15
+    line were kept and translated.
+  - Task [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md) is not ported: the hang lives in the gVisor
+    netstack of the 1.14 tailscale, which this line does not have. A guard of its own on `tun.Go`
+    (`close_open_flows_lx_test.go`): 300 TCP connections inside the netstack, then the close of the box under 10 s.
+  - Task [179](../179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.md) in the 1.15 form: the 1.14 entry point does not
+    exist here, so `NewPacketConnectionEx` wraps the connection with `udp_timeout`; the stand test is red without the fix.
+  - The connect bound of [052](../052-NETSTACK_CONNECT_DEADLINE/SPEC.md) extended to the shared stack device
+    `transport/device` (openvpn, openconnect, the masque endpoints and outbound); `lx-ci` runs its tests.
+  - Two incomplete ports of 1.14 code found on re-reading and fixed, each red before the fix: the network wake
+    starts a new peer session ([114 §2](../114-WG_PEER_STATUS/SPEC.md), former 145), and a network wake after the
+    shutdown pre-pass no longer brings the device up ([030](../030-FAST_BOX_SHUTDOWN/SPEC.md)). The macOS flake of
+    the quiesce tests (see the entry of 2026-12-09) was the test's own port probe: it bound the port while the
+    device was binding it; the probe no longer binds.
+  - Not checked: a device, a live tailnet.
 
 ## 6. Acceptance criteria
 

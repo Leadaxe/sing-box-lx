@@ -69,7 +69,7 @@ The real cost of a downstream is not the initial development but N upstream sync
 - Artifacts build, the binary is named `sing-box`, `version` → `-lx.N`.
 - **Windows archives (amd64/arm64) contain `libcronet.dll` next to `sing-box.exe`**; a config with a `naive` outbound on the unpacked archive starts without "cronet: library not found". **Darwin binaries carry naive statically** (CGO, nothing to put next to them) — the job's verify step runs the naive `check` on the runner. The on-demand artifact of `lx-build.yml`/`binary` carries `libcronet.so`.
 - **The libbox AAR is built in CI (job `android`) and published in the Release**; `Libbox.version()` → `-lx.N`; a config with AWG/XHTTP does not fail with "support not built".
-- After a sync with upstream the drift is zero: the merge-base of `lx` and `upstream/stable` is the tip of `upstream/stable`, and `go list -m` resolves the three fork submodules to `./submodules/*` (runbook §2 and §3).
+- After a sync with upstream the drift is zero: the merge-base of `lx` and `upstream/stable` is the tip of `upstream/stable`, and `go list -m` resolves the three fork submodules to `./submodules/*` (runbook §2 and §3). The base of the 1.15 line (`lx-1.15`) is `upstream/testing`: there the merge-base is taken with `upstream/testing` ([155](../155-UPSTREAM_MIGRATION_1_15/SPEC.md)).
 
 ## 4. Out of scope
 

@@ -30,8 +30,11 @@ broadcast:
   `updateNetworkPause` applies an event on the 1.15 line: the walk does not block on a
   Down hung behind a dead detour; `Close` swaps the device out under the same mutex, so a
   quiesce that arrives late finds nothing to bring down, and `Close` does the Down itself.
-  The device is not closed — teardown stays with `Close`. (On the 1.14 line — under
-  `pauseOpAccess` with a `pauseSeq` stamp, the contract of SPEC 071.)
+  The device is not closed — teardown stays with `Close`. From the call on, the pause handler
+  does not bring the device Up on a network wake (`quiescedLx`, a `// lx: SPEC 030` insert in
+  `updateNetworkPause`): a wake applied after the quiesce leaves the released socket closed.
+  (On the 1.14 line — under `pauseOpAccess` with a `pauseSeq` stamp, the contract of SPEC 071;
+  the stamp stops only the events queued before the quiesce.)
 
 **Why it is done this way.** The original pre-pass relied on `DevicePause()`: the upstream
 `onPauseUpdated` of the transport endpoint answered `EventDevicePaused` with
@@ -61,7 +64,11 @@ semantics stay upstream's.
 `TestDevicePauseLeavesSocketOpen` pins the CONSTRAINT (after
 `DevicePause()` the socket stays open), `TestQuiesceForShutdownClosesSocket` — after
 `QuiesceForShutdown()` the port is released and the device is not closed;
-`…ThenCloseIsClean`, `…NilDevice`. A temporary test "`DevicePause()` closes the
+`…ThenCloseIsClean`, `…NilDevice`; on the 1.15 line also
+`TestNetworkWakeAfterQuiesceKeepsSocketClosed` — a network pause and wake after the quiesce leave
+the port free (red without the gate in `updateNetworkPause`). The probe of the port does not bind it:
+it reads `ECONNREFUSED` from a datagram to `127.0.0.1`, because a probe that bound the port while
+the device was binding it left the device down. A temporary test "`DevicePause()` closes the
 socket" on the tree before the fix was red (`REGRESSION: DevicePause did not close
 the WireGuard socket`), which confirms the regression.
 `route/quiesce_shutdown_lx_test.go` — the walk reaches every
@@ -161,7 +168,7 @@ client-side backstop on top of `box.Close`, not part of this spec.
 | `route/reachability_common_lx.go` | 1 | `Router.QuiesceForShutdown()` — `stopIdleSuspend()` (a no-op without the idle-suspend tag) + `pauseManager.DevicePause()` (pause tickers) + a walk over `endpoint.Endpoints()` calling `adapter.ShutdownQuiescer.QuiesceForShutdown()`. In an always-compiled file → present in every build. |
 | `adapter/shutdown_quiesce_lx.go` | 1 | The interface `ShutdownQuiescer { QuiesceForShutdown() }` — the contract "return fast, start releasing the socket, do not wait". |
 | `protocol/wireguard/endpoint_quiesce_lx.go` | 1+2 | `QuiesceForShutdown()`: `closing=true`, `budget.Notify()`, a call to the transport. |
-| `transport/wireguard/endpoint_quiesce_lx.go` | 1 | `QuiesceForShutdown()`: `device.Down()` asynchronously under `stateAccess`, as upstream's pause handler (on the 1.14 line `pauseOpAccess` with a `pauseSeq` stamp, the SPEC 071 contract); the device is not closed. |
+| `transport/wireguard/endpoint_quiesce_lx.go` | 1 | `QuiesceForShutdown()`: `device.Down()` asynchronously under `stateAccess`, as upstream's pause handler (on the 1.14 line `pauseOpAccess` with a `pauseSeq` stamp, the SPEC 071 contract); the device is not closed. On 1.15 also `quiescedLx()`, which `updateNetworkPause` in `endpoint.go` checks before `Up` (a `// lx: SPEC 030` insert). |
 | `box.go` (`Close`) | 1 | A call `s.router.QuiesceForShutdown()` **at the very start** of `Close`, before the managers. |
 | `protocol/wireguard/endpoint.go` | 2 | A field `closing atomic.Bool`; set in `Close()` **before** `resumeMu.Lock()`; `resumeOnDial` checks it on the fast path and under the lock and returns `false` (do not wake). |
 | `adapter/endpoint/manager_close_lx.go` (since SPEC 117 — per-endpoint scope) | 4 | The sequential loop → `task.Group` with `Concurrency(8)`, `Run` (without FastFail — **all** closes are joined, nothing is abandoned). |

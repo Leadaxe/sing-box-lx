@@ -30,8 +30,11 @@
   событие апстримный обработчик паузы `updateNetworkPause`: обход не блокируется на
   Down, повисшем за мёртвым detour; `Close` забирает устройство под тем же мьютексом, так что
   опоздавший квиз не находит, что гасить, а `Close` делает Down сам.
-  Устройство не закрывается — teardown остаётся за `Close`. (На линии 1.14 — под
-  `pauseOpAccess` со штампом `pauseSeq`, контракт SPEC 071.)
+  Устройство не закрывается — teardown остаётся за `Close`. С этого вызова обработчик паузы
+  не поднимает устройство по пробуждению сети (`quiescedLx`, вставка `// lx: SPEC 030` в
+  `updateNetworkPause`): пробуждение, применённое после квиза, оставляет освобождённый сокет закрытым.
+  (На линии 1.14 — под `pauseOpAccess` со штампом `pauseSeq`, контракт SPEC 071; штамп
+  останавливает только события, поставленные в очередь до квиза.)
 
 **Почему так.** Исходный пре-пасс опирался на `DevicePause()`: апстримный
 `onPauseUpdated` транспортного endpoint'а отвечал на `EventDevicePaused`
@@ -61,7 +64,11 @@ wake). Явный путь стоит четыре новых lx-файла и �
 `TestDevicePauseLeavesSocketOpen` пришпиливает CONSTRAINT (после
 `DevicePause()` сокет держится), `TestQuiesceForShutdownClosesSocket` — после
 `QuiesceForShutdown()` порт освобождается, устройство не закрыто;
-`…ThenCloseIsClean`, `…NilDevice`. Временный тест «`DevicePause()` закрывает
+`…ThenCloseIsClean`, `…NilDevice`; на линии 1.15 ещё
+`TestNetworkWakeAfterQuiesceKeepsSocketClosed` — пауза и пробуждение сети после квиза оставляют
+порт свободным (без гейта в `updateNetworkPause` красный). Проба порта его не занимает:
+она читает `ECONNREFUSED` на датаграмму в `127.0.0.1`, потому что проба, занявшая порт, пока
+устройство его открывало, оставляла устройство опущенным. Временный тест «`DevicePause()` закрывает
 сокет» на дереве до правки — красный (`REGRESSION: DevicePause did not close
 the WireGuard socket`), это и есть подтверждение регресса.
 `route/quiesce_shutdown_lx_test.go` — обход доходит до каждого
@@ -162,7 +169,7 @@ OS убивает процесс, отбирает всё разом, use-after-
 | `route/reachability_common_lx.go` | 1 | `Router.QuiesceForShutdown()` — `stopIdleSuspend()` (no-op без тега idle-suspend) + `pauseManager.DevicePause()` (pause-тикеры) + обход `endpoint.Endpoints()` с вызовом `adapter.ShutdownQuiescer.QuiesceForShutdown()`. В always-compiled файле → есть в любой сборке. |
 | `adapter/shutdown_quiesce_lx.go` | 1 | Интерфейс `ShutdownQuiescer { QuiesceForShutdown() }` — контракт «быстро вернуться, запустить освобождение сокета, не ждать». |
 | `protocol/wireguard/endpoint_quiesce_lx.go` | 1+2 | `QuiesceForShutdown()`: `closing=true`, `budget.Notify()`, вызов транспорта. |
-| `transport/wireguard/endpoint_quiesce_lx.go` | 1 | `QuiesceForShutdown()`: `device.Down()` асинхронно под `stateAccess`, как апстримный обработчик паузы (на линии 1.14 `pauseOpAccess` со штампом `pauseSeq`, контракт SPEC 071); устройство не закрывается. |
+| `transport/wireguard/endpoint_quiesce_lx.go` | 1 | `QuiesceForShutdown()`: `device.Down()` асинхронно под `stateAccess`, как апстримный обработчик паузы (на линии 1.14 `pauseOpAccess` со штампом `pauseSeq`, контракт SPEC 071); устройство не закрывается. На 1.15 ещё `quiescedLx()`, который `updateNetworkPause` в `endpoint.go` проверяет перед `Up` (вставка `// lx: SPEC 030`). |
 | `box.go` (`Close`) | 1 | Вызов `s.router.QuiesceForShutdown()` **в самом начале** `Close`, до менеджеров. |
 | `protocol/wireguard/endpoint.go` | 2 | Поле `closing atomic.Bool`; ставится в `Close()` **до** `resumeMu.Lock()`; `resumeOnDial` проверяет его на fast-path и под lock, возвращает `false` (не будить). |
 | `adapter/endpoint/manager_close_lx.go` (с SPEC 117 — per-endpoint scope) | 4 | Последовательный цикл → `task.Group` с `Concurrency(8)`, `Run` (без FastFail — **все** closes джойнятся, ничего не бросается). |

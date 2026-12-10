@@ -54,7 +54,8 @@
      Write завис на 38 минут, держа `connAccess` **и** `device.net.RLock`
      (взят `Peer.SendBuffers`, peer.go:167). За ним: g305
      (receive→connect) на `connAccess`; g927 (отсоединённое применение паузы →
-     `Device.Down` → `BindClose`) на `device.net.Lock`, держа `pauseOpAccess`;
+     `Device.Down` → `BindClose`) на `device.net.Lock`, держа `pauseOpAccess`
+     (дамп снят на линии 1.14; на 1.15 этот мьютекс — апстримный `stateAccess`);
      g934 (`Endpoint.Close`) на `pauseOpAccess`; g52
      (`StartOrReloadService → Box.Close → endpoint.Manager.Close`, прикованный
      к gomobile-потоку), держащий мьютекс менеджера; 11 горутин в
@@ -104,7 +105,9 @@
    `// lx: SPEC 071`, без изменений): `connect()` дайлит под
    `WithTimeout(bindCtx, C.TCPTimeout)`, cancel освобождается при смерти поколения;
    `onPauseUpdated` рассылает `Down`/`Up` асинхронно, побеждает последнее событие
-   под `pauseOpAccess`, `Close`/`Teardown` сдвигают штамп.
+   под `pauseOpAccess`, `Close`/`Teardown` сдвигают штамп. Так на линии 1.14;
+   на 1.15 апстримный `onPauseUpdated` сам запускает `updateNetworkPause` в горутине
+   под `stateAccess`, штампа нет.
 
 3. **Разрыв pipe при сбое подъёма** (`transport/v2rayxhttp/conn.go` —
    `// lx: SPEC 072`): каждый путь, проваливающий подъём, идёт через
