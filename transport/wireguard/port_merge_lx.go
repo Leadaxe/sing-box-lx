@@ -16,9 +16,10 @@ import (
 // header that writeback coalesces TCP and UDP segments in place.
 //
 // Front headroom is how that case is recognized. Of sing-tun's writebacks only
-// the Linux one over a GSO TUN asks for room in front of the packet beyond
-// tun.PacketOffset (the virtio header); the gVisor writeback and the ICMP
-// forwarder's return path ask for none and copy what they are given.
+// the Linux ones over a TUN with the virtio header ask for room in front of the
+// packet beyond tun.PacketOffset: the system stack's, which coalesces, and the
+// tun.Go stack's, which writes packet by packet. The darwin, Windows and
+// in-memory writebacks ask for tun.PacketOffset or none.
 func (d *returnDeviceWrapper) MergesWrites() bool {
 	state := d.state.Load()
 	return state != nil && state.headroom > tun.PacketOffset
