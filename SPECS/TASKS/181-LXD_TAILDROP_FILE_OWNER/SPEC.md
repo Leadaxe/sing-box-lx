@@ -121,7 +121,7 @@ Worked examples (`taildrop_owner` `nobody` unless said):
 | `/etc` | above `/`: none | `/etc` exists and is root's → rule 1, off; nothing is changed in `/etc` |
 | `<tailscale_dir>/<node>/taildrop` | above `<tailscale_dir>/<node>` | works; the folder is reachable only by root (`<tailscale_dir>` is `0700`) |
 
-So a folder in a user's home does not work: a user owns their home and could replace any folder under it. The way to a user's own folder is the launcher: it downloads the file through the core's API and saves it as that user (176 §7).
+So a folder in a user's home does not work: a user owns their home and could replace any folder under it. The way to a user's own folder is the launcher: it downloads the file through the core's API and saves it as that user ([176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) §8).
 
 ### 4.4 Resolved paths
 
