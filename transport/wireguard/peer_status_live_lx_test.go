@@ -52,7 +52,10 @@ func freeUDPPort(t *testing.T) uint16 {
 
 func startPeerStatusEndpoint(t *testing.T, options EndpointOptions) *Endpoint {
 	t.Helper()
-	ctx := context.Background()
+	ctx := options.Context // a caller may bring a pause manager
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	outboundDialer, err := dialer.NewDefault(ctx, option.DialerOptions{})
 	if err != nil {
 		t.Fatal(err)

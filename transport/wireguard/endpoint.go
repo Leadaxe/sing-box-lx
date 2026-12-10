@@ -655,7 +655,9 @@ func (e *Endpoint) updateNetworkPause() {
 	e.networkPaused = e.pause.IsNetworkPaused()
 	if e.networkPaused {
 		wgDevice.Down()
+		e.markSessionDown() // lx: SPEC 145
 	} else if !e.suspended.Load() {
+		e.markSessionUp() // lx: SPEC 145
 		wgDevice.Up()
 	}
 }
