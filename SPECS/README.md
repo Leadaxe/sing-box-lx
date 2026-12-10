@@ -65,6 +65,13 @@ how the whole tail of tasks in `I`/`O` was closed on 2026-09-24).
 | **HISTORY.md** | Chronology: how it was done before and why it was redone. Only when a feature's architecture changes (see the structure rule below). The exception is consolidated tasks (owner's decision 2026-12-08): [051 UPSTREAM_MERGES](TASKS/051-UPSTREAM_MERGES/SPEC.md), [019 URLTEST](TASKS/019-URLTEST/SPEC.md), [062 MASQUE_CONFIG_SCHEMA](TASKS/062-MASQUE_CONFIG_SCHEMA/SPEC.md), [083 REALITY_KEY_SHARE](TASKS/083-REALITY_KEY_SHARE/SPEC.md), [086 UTLS_FORK](TASKS/086-UTLS_FORK/SPEC.md), [114 WG_PEER_STATUS](TASKS/114-WG_PEER_STATUS/SPEC.md), [120 MTU_ALIGN](TASKS/120-MTU_ALIGN/SPEC.md), [073 CHAIN](TASKS/073-CHAIN/SPEC.md). Tasks of one area are gathered into the task with the earliest number; its HISTORY.md keeps the full texts of the former tasks (anchors `task-NNN`, for 051 `sync-NNN`) and an entry for every new change. A new change in the area is an edit of the consolidated task's SPEC.md and an entry in its HISTORY.md, without a new number |
 | **ALGORITHM.md** | A formal algorithm: model, rules, invariants, limits, scenarios. Required if the task changes the core's decision logic (see "Core logic: algorithm first" in the methodology) |
 
+Language: every file is English, `NAME.md`, with a Russian copy `NAME.ru.md` next to it; both are
+edited in one commit, and their headings match one to one. The English file opens with
+`> 🌐 Русская версия: **[NAME.ru.md](NAME.ru.md)**.`, the copy with
+`> 🌐 English version: **[NAME.md](NAME.md)**.`; links in the copy lead to `.ru.md` files where they
+exist. `HISTORY.md` and `IMPLEMENTATION_REPORT.md` are in Russian, one file without a copy (tasks
+139 and 158 keep the pairs they already have). Owner decision 2026-12-10.
+
 ### SPEC.md structure — current state on top, NOT chronology
 
 **Rule:** SPEC.md describes the CURRENT (actual) architecture of the feature first. The order of sections goes from the current state to details, NOT by the chronology of development.

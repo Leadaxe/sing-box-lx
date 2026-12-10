@@ -6,7 +6,7 @@
 gRPC-канал управления). Все они за тегом `with_lx_command`, их вызывает LxBox. В конфиг-файл
 sing-box они ничего не добавляют: методы появляются в сборке с тегом, а вызывает их клиент. Без
 тега методов нет, и демон обслуживает только апстримный набор команд. Разбор — в [фиче
-OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md).
+OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md).
 
 Методы, которые форк добавляет в `CommandClient`:
 
