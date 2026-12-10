@@ -149,7 +149,13 @@ TCP-соединений через tailnet: применение возвращ
   (`v1.106.3-sing-box-1.15-mod.1`) нет gVisor-netstack: netstack работает на
   стеке `tun.Go` из sing-tun, очереди `linkEndpoint`, в которой вставало
   закрытие, там нет. В `endpoint.go` остаётся апстримное
-  `scope.Add(t.server.Close)`; файлов из §6 в этой ветке нет.
+  `scope.Add(t.server.Close)`; файлов из §6 в этой ветке нет. Страж там —
+  `TestCloseWithOpenNetstackConnections_LX`
+  (`protocol/tailscale/close_open_flows_lx_test.go`, другое имя, чтобы мержи
+  `lx` его не задевали): 300 TCP-соединений узла с самим собой внутри
+  netstack работающего endpoint'а, потом закрытие box под ограничением 10 с;
+  box закрывается примерно за 10 мс. Других причин зависания закрытия на
+  этой линии не искали.
 
 ## 6. Файлы
 

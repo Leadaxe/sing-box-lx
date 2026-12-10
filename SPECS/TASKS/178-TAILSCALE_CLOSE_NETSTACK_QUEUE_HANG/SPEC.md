@@ -148,6 +148,12 @@ through the tailnet: an apply returns, and the number of
   on the `tun.Go` stack of sing-tun, and the `linkEndpoint` queue where the
   close got stuck does not exist there. `endpoint.go` keeps the upstream
   `scope.Add(t.server.Close)`; the files of §6 are not in that branch.
+  Its guard is `TestCloseWithOpenNetstackConnections_LX`
+  (`protocol/tailscale/close_open_flows_lx_test.go`, a different name so
+  that merges of `lx` do not touch it): 300 TCP connections of the node to
+  itself inside the netstack of a running endpoint, then the close of the
+  box under 10 s; the box closes in about 10 ms. Other causes of a hang in
+  the close were not looked for on that line.
 
 ## 6. Files
 

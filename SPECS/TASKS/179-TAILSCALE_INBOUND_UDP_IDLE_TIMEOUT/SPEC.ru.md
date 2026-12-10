@@ -119,9 +119,28 @@ endpoint'а через настоящий исходящий `direct` на UDP-�
 - Поток, который молчит дольше `udp_timeout` и потом возобновляется, уходит
   новой сессией с новым исходящим портом. Кому нужна более долгая тишина,
   ставит больший `udp_timeout` на endpoint.
+- На линии 1.15 (ветка `lx-1.15`) тот же дефект в другой точке входа.
+  netstack её tailscale отдаёт каждый UDP-поток из tailnet в
+  `Endpoint.NewPacketConnectionEx` (endpoint — `NetstackHandler` у tsnet) с
+  выключенным сроком NAT-записи, а неиспользуемое поле `udpTimeout` апстрим
+  убрал. Правка там оборачивает соединение в начале `NewPacketConnectionEx`
+  по тому же правилу: срок на соединении, а не в `metadata.UDPTimeout`; без
+  `udp_timeout` — 5 минут. Тест стенда приспособлен к этому дереву: тег
+  `with_tailscale`; endpoint проверяет каждый новый поток фильтром пакетов
+  tailnet, а у узла, который не входил в сеть, фильтр отбрасывает всё, поэтому
+  стенд ставит фильтр «пропускать всё»; проверка числа endpoint'ов netstack
+  убрана, у стека 1.15 такого счётчика нет. До правки случай тишины упал
+  (сессия открыта и через 4 с), два случая с трафиком упали на оставленных им
+  сессиях; DNS прошёл (10,04 с). После правки: 1,02 с, 1,01 с и 1,31 с, DNS
+  10,03 с. На 1.15 не проверено: UDP-потоки, которые правило маршрута уводит в
+  outbound — порт общего стека (вердикт `ActionFlow` в `JudgeFlow`), через
+  `NewPacketConnectionEx` не проходят.
 
 ## 6. Файлы
 
 - `protocol/tailscale/inbound_udp_timeout_lx.go` — `newInboundPacketConnectionLx` (новый)
 - `protocol/tailscale/endpoint.go` — UDP-обработчик в `postStart`, одна строка `// lx: SPEC 179`
 - `protocol/tailscale/inbound_udp_timeout_lx_test.go` — тесты стенда (новый)
+- На линии 1.15: `inbound_udp_timeout_lx.go` — `udpTimeoutLx`,
+  `withUDPTimeoutLx`; `endpoint.go` — три строки `// lx: SPEC 179` (поле, его
+  значение в `NewEndpoint`, вызов в `NewPacketConnectionEx`)

@@ -141,6 +141,7 @@ type Endpoint struct {
 	startFailure atomic.Pointer[startFailureLx]
 	startScope   *adapter.Scope
 	// lx:end SPEC 175
+	udpTimeoutLx time.Duration // lx: SPEC 179 idle timeout of UDP sessions from the tailnet; inbound_udp_timeout_lx.go
 }
 
 func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.TailscaleEndpointOptions) (adapter.Endpoint, error) {
@@ -253,6 +254,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		keyAuth:                    options.AuthKey != "",
 		onDemand:                   options.OnDemand,
 		taildropDisabled:           options.DisableTaildrop, // lx: SPEC 149
+		udpTimeoutLx:               udpTimeoutLx(options),   // lx: SPEC 179
 	}
 	tailscaleEndpoint.server.NetstackHandler = tailscaleEndpoint
 	return tailscaleEndpoint, nil
@@ -946,6 +948,7 @@ func (t *Endpoint) NewConnectionEx(_ context.Context, conn net.Conn, source M.So
 
 func (t *Endpoint) NewPacketConnectionEx(_ context.Context, conn N.PacketConn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
 	ctx := log.ContextWithNewID(t.ctx)
+	ctx, conn = t.withUDPTimeoutLx(ctx, conn) // lx: SPEC 179
 	var metadata adapter.InboundContext
 	metadata.Inbound = t.Tag()
 	metadata.InboundType = t.Type()

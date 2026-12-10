@@ -116,9 +116,30 @@ stays bounded over a day, and goes down after the clients go quiet.
 - Flows that stay silent longer than `udp_timeout` and then resume go out in
   a new session with a new outbound port. Users who need longer silence set
   a larger `udp_timeout` on the endpoint.
+- The 1.15 line (branch `lx-1.15`) has the same defect at another entry
+  point. The netstack of its tailscale hands every UDP flow from the tailnet
+  to `Endpoint.NewPacketConnectionEx` (the endpoint is the `NetstackHandler`
+  of tsnet) with the timeout of the NAT entry turned off, and upstream
+  removed the unused `udpTimeout` field. The fix there wraps the connection
+  at the top of `NewPacketConnectionEx` by the same rule: the timeout is on
+  the connection, not in `metadata.UDPTimeout`; with `udp_timeout` unset it
+  is 5 minutes. The stand test is adapted to that tree: tag
+  `with_tailscale`; the endpoint checks every new flow against the packet
+  filter of the tailnet, which drops everything on a node that never logged
+  in, so the stand sets an allow-all filter; the check of the netstack
+  endpoint count is dropped, the stack of 1.15 has no such counter. Before
+  the fix the idle case failed (one session still open after 4 s) and the
+  two traffic cases failed on the sessions it left; the DNS case passed
+  (10.04 s). After the fix: 1.02 s, 1.01 s and 1.31 s, DNS 10.03 s. Not
+  checked on 1.15: UDP flows that a route rule sends to an outbound that is
+  a port of the shared stack (the `ActionFlow` verdict of `JudgeFlow`) do not
+  pass through `NewPacketConnectionEx`.
 
 ## 6. Files
 
 - `protocol/tailscale/inbound_udp_timeout_lx.go` — `newInboundPacketConnectionLx` (new)
 - `protocol/tailscale/endpoint.go` — the UDP handler in `postStart`, one line `// lx: SPEC 179`
 - `protocol/tailscale/inbound_udp_timeout_lx_test.go` — stand tests (new)
+- On the 1.15 line: `inbound_udp_timeout_lx.go` — `udpTimeoutLx`,
+  `withUDPTimeoutLx`; `endpoint.go` — three `// lx: SPEC 179` lines (the
+  field, its value in `NewEndpoint`, the call in `NewPacketConnectionEx`)
