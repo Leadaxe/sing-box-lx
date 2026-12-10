@@ -20,7 +20,13 @@ package wireguard
 // overtakes the quiesce invalidates it the same way it invalidates a pause
 // event. Close then runs Down itself, so nothing depends on the quiesce having
 // landed first — it only makes the close pass cheaper when it has.
+//
+// The stamp covers only the events queued before the quiesce. A network wake
+// that arrives after it would bring the device Up again and reopen the socket,
+// so the call also sets quiesced, set before the goroutine starts: the box is
+// closing from here on, and applyPauseEvent no longer brings the device Up.
 func (e *Endpoint) QuiesceForShutdown() {
+	e.quiesced.Store(true)
 	seq := e.pauseSeq.Add(1)
 	go func() {
 		e.pauseOpAccess.Lock()

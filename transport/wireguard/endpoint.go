@@ -57,6 +57,7 @@ type Endpoint struct {
 	// behind the protocol state machine's back (started=false, idleAsleep
 	// unchanged), making it unsuspendable until restart.
 	suspended atomic.Bool
+	quiesced  atomic.Bool // lx: SPEC 030 — the shutdown pre-pass was requested; endpoint_quiesce_lx.go
 	// lx: SPEC 020 level 3 — the recipe for rebuilding the tun device after a
 	// Teardown released it (Device/netstack objects are one-shot: their Close
 	// closes channels and runs under a sync.Once). inet4/inet6 are the port
@@ -639,6 +640,11 @@ func (e *Endpoint) applyPauseEvent(event int) {
 			// stays down through pause/wake cycles; the owning state machine
 			// wakes it (resumeOnDial) or keeps it down (guard) on its own terms.
 			if e.suspended.Load() {
+				return
+			}
+			// lx: SPEC 030 — the box is closing: a wake after QuiesceForShutdown
+			// must not reopen the socket the pre-pass released.
+			if e.quiesced.Load() {
 				return
 			}
 			e.markSessionUp() // lx: SPEC 145

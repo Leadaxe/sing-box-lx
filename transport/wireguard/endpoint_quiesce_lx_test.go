@@ -130,6 +130,43 @@ func TestQuiesceForShutdownClosesSocket(t *testing.T) {
 	}
 }
 
+// A network wake after the pre-pass must not bring the device back Up: the box
+// is closing, and an Up would reopen the socket the pre-pass has just released.
+// The pauseSeq stamp stops only an event queued before the quiesce; this one
+// arrives after it. There is no "handler has run" mark on this line, so the
+// test watches the port for a second after the wake: a slow run can pass
+// without the check, but cannot fail with it. A lost ICMP reply reads as a
+// held port, so "held" counts only when three probes in a row agree, before
+// the quiesce (the device's own Up has run) and after the wake.
+func TestNetworkWakeAfterQuiesceKeepsSocketClosed(t *testing.T) {
+	e, manager, port := newQuiesceTestEndpoint(t)
+	if !udpPortHeldSure(port) {
+		t.Fatalf("precondition: the started endpoint holds port %d", port)
+	}
+	e.QuiesceForShutdown()
+	if !waitUDPPort(port, false, 2*time.Second) {
+		t.Fatalf("precondition: QuiesceForShutdown releases port %d", port)
+	}
+	manager.NetworkPause()
+	manager.NetworkWake()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if udpPortHeldSure(port) {
+			t.Fatalf("a network wake after QuiesceForShutdown reopened the WireGuard socket on port %d", port)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func udpPortHeldSure(port uint16) bool {
+	for range 3 {
+		if !udpPortHeld(port) {
+			return false
+		}
+	}
+	return true
+}
+
 // Close after the pre-pass still runs the full teardown, and a pre-pass stamped
 // before Close never applies after it (the SPEC 071 latest-wins contract).
 func TestQuiesceForShutdownThenCloseIsClean(t *testing.T) {
