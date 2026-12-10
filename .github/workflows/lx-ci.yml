@@ -131,6 +131,23 @@ jobs:
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd" \
             ./lxd/ ./cmd/sing-box/
 
+      # SPEC 181/183: the tests with real owners (chown, another uid) run as
+      # root and skip otherwise. The test binaries are built as the runner's
+      # user (its PATH and build cache stay its own) and only run under sudo,
+      # each in its package directory as go test would.
+      - name: go test (lxd owners, root)
+        run: |
+          go test -c -o "$RUNNER_TEMP/lxd.test" \
+            -ldflags "-checklinkname=0" \
+            -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd" \
+            ./lxd/
+          go test -c -o "$RUNNER_TEMP/tailscale.test" \
+            -ldflags "-checklinkname=0" \
+            -tags "${BASE_TAGS},with_lx_command" \
+            ./protocol/tailscale/
+          (cd lxd && sudo "$RUNNER_TEMP/lxd.test" -test.count=1 -test.v -test.run 'Root|Taildrop|Trust|DaemonDirs')
+          (cd protocol/tailscale && sudo "$RUNNER_TEMP/tailscale.test" -test.count=1 -test.v -test.run 'Taildrop')
+
       - name: go test (HTTP outbound, race)
         run: go test -race -count=1 ./protocol/http/
 
