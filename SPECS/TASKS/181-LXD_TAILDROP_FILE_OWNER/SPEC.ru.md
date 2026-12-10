@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) — файлы, принятые через Taildrop под демоном, принадлежат непривилегированному владельцу; папки Taildrop остаются за root, и пишет в них только root |
-| Статус | D (draft) — решения владельца 2026-12-10, модель от 2026-12-11 ([HISTORY](HISTORY.md)); кода нет |
+| Статус | I (реализовано) 2026-12-11, не выпущено — решения владельца 2026-12-10, модель от 2026-12-11 ([HISTORY](HISTORY.md)); юнит-тесты на macOS, тесты под root в lx-ci, кросс-сборка под Linux и Windows; на роутере не прогонялось ([отчёт](IMPLEMENTATION_REPORT.md)) |
 | Ветка | `lx` |
 | Build-tag | `with_lxd` (демон); `common/lxtaildrop` (хук, без тега); один блок `// lx:` в `protocol/tailscale/taildrop.go` и расширенные блоки `tailscale-taildrop` из [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.ru.md) (`with_tailscale`) |
 | Релиз | lx.53, вместе с [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.ru.md) |

@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — a function of the daemon whose folder another user can write is skipped with a `WARN`, instead of root writing, truncating or deleting there |
-| Status | D (draft) — owner's decisions and AI PM's answers 2026-12-11 ([HISTORY](HISTORY.md)); no code |
+| Status | I (implemented) 2026-12-11, not released — owner's decisions and AI PM's answers 2026-12-11 ([HISTORY](HISTORY.md)); unit tests on macOS, the root tests in lx-ci, cross-built for Linux and Windows; not run on a router or under the Windows service ([report](IMPLEMENTATION_REPORT.md)) |
 | Branch | `lx` |
 | Build tag | `with_lxd`; package `lxd/`, `cmd/sing-box/cmd_lxd_lx.go` |
 | Release | lx.53, together with [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) and [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) |

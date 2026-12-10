@@ -111,7 +111,7 @@ Source: [180](../../TASKS/180-LXD_DAEMON_JSON_SECTIONS/SPEC.md),
 |------|----------------|
 | [100 — LXD_ROOT_OWNED_BINARY](../../TASKS/100-LXD_ROOT_OWNED_BINARY/SPEC.md) | The macOS service ran a binary a user could replace as root; root now runs only a root-owned copy, checked along the whole path |
 | [181 — LXD_TAILDROP_FILE_OWNER](../../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md) | A file from a tailnet peer was root's; received files now belong to an unprivileged owner, the folders stay root's, and a folder that cannot be used turns Taildrop off |
-| [183 — LXD_FOREIGN_DIRS](../../TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) | The daemon wrote and deleted in folders other users could change; it now works only in trusted folders and skips the function otherwise |
+| [183 — LXD_FOREIGN_DIRS](../../TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) | The daemon wrote and deleted in folders other users could change; it now works only in trusted folders and skips the function otherwise; an untrusted state directory refuses the start |
 
 ## 5. Security parts of other tasks
 
