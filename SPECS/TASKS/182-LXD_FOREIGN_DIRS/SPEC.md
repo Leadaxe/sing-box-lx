@@ -2,7 +2,7 @@
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-**Feature:** [014-LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+**Features:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md) · [SECURITY](../../FEATURES/022-SECURITY/FEATURE.md)
 
 | Field | Value |
 |------|----------|
@@ -86,7 +86,7 @@ One shape for every function:
 WARN lxd: <key> <path>: <what failed>; <what is off>. <what to do>
 ```
 
-- `<key>` is the `daemon.json` key (`core.dir`, `resources.dir`, `tailscale.dir`, `daemon.log.file`, `tailscale.taildrop_owner`) or `core log` for the core's `log.output`.
+- `<key>` is the `daemon.json` key (`core.dir`, `resources.dir`, `tailscale.dir`, `daemon.log.file`) or `core log` for the core's `log.output`.
 - `<what failed>` names the component and its owner and mode, one of:
   - `/srv/x belongs to uid 1000 (alice), mode 0755`
   - `/srv/x is root's, mode 0775, writable by its group` (`… writable by others` for `o+w`)
@@ -187,13 +187,10 @@ The kept copies of [159](../159-LXD_RESOURCE_REPLACE/SPEC.md) are not touched ei
 
 **When.** At start (`PrepareDaemonDirs`, `dirs.go:70-77`; `newResourceStore`, `daemon.go:146`, whose `MkdirAll` must not refuse the start for a folder that fails) and before every request of these routes. A request after the operator fixed the folder works without a restart.
 
-### 4.5 `tailscale.taildrop_owner` not found
+### 4.5 `tailscale.taildrop_owner` not usable
 
-The user given in `tailscale.taildrop_owner` (or the default `nobody`) does not exist: Taildrop is off on every node, the daemon writes `disable_taildrop: true` into the core's copy of the config, the nodes and the rest of the core work. The mechanism is that of [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §4.2 for a folder that cannot be used.
+The rule lives in [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §2, with its `WARN` texts and tests; this task does not restate it. In short (AI PM, 2026-12-11): an explicitly set value that cannot be used turns Taildrop off on every node through `disable_taildrop` in the core's copy; an absent key on a system without `nobody` takes uid and gid `65534` without a lookup, and Taildrop works.
 
-`WARN lxd: tailscale.taildrop_owner "alice": no such user; Taildrop is off on every node. Create the user or set another tailscale.taildrop_owner`
-
-This replaces the line of [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §2 "a user that does not exist → `nobody` and a `WARN`". A number is still taken without a lookup (181 §2), so `"65534"` works where `nobody` is not in `/etc/passwd`. `root` and uid `0` keep the rule of 181 §2. Checked at start: the key is read only then. On Windows and for a daemon that does not run as root the key has no effect (181 §6), and nothing is looked up.
 
 ### 4.6 The core's working directory (`core.dir`)
 
@@ -228,7 +225,7 @@ This replaces the refusal of the start of [180](../180-LXD_DAEMON_JSON_SECTIONS/
 | daemon's log | `TakeOverLog` | before every rotation and re-open |
 | Tailscale cleanup | `PrepareDaemonDirs` | every pass, every deletion on request, every `prepareNodeDirs` |
 | resources | `PrepareDaemonDirs`, `newResourceStore` | every request of `/admin/resources` |
-| `taildrop_owner` | reading `daemon.json` | — (the key is read at start only) |
+| `taildrop_owner` | reading `daemon.json`, [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §2 | — (the key is read at start only) |
 | `core.dir` | `enterCoreDir` | every start of the core |
 
 A folder that passes stays trusted unless root changes it: only root or the daemon's user can change the owner and mode of a trusted component. The checks after the start catch that change and are cheap (one `Lstat` per component), as for the hooks.
@@ -261,7 +258,6 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 - **The daemon's log (root)**: a folder of another user — no file, no redirect, `log_path` empty, `/admin/logs` `404`, the `WARN` on standard error; the folder turning bad after the start — writing goes on into the held descriptor, no rotation, one `WARN`; macOS — the default file of the plist taken over and rotated, `log_path` names it.
 - **Tailscale (root)**: an expired directory in a zone of another user — not deleted, deleted on the first pass after the fix; `DELETE` by name and by tag — `503` with the text; `prepareNodeDirs` creates nothing in the zone.
 - **Resources (root)**: every route of `admin.go:44-49` — `503` with the text; `confirmReplacedResources`, `revertReplacedResources` touch nothing; the core starts with a rule set already in the folder; after the fix the routes work without a restart.
-- **`taildrop_owner`**: a missing user — `disable_taildrop: true` for every node in the core's copy, the `WARN`; a number — taken without a lookup.
 - **`core.dir` (root)**: the daemon starts, the control channel answers, `/admin/info.path_problems` names the folder, the process did not enter it, nothing was created in it; `apply`, `start`, `rollback` — `503`, nothing staged, no hook ran; the boot leaves the reason in `/admin/status`; the folder fixed — `/admin/start` starts the core, the working directory is `core.dir`.
 - **Leases**: a FIFO and a device in `dhcp_lease_files` — skipped without blocking.
 - **Windows**: a junction on the way of each folder — the same function off; a regular folder — works; `daemon.log.file` behind a junction — the log goes to the default file with its `WARN`.
@@ -292,5 +288,4 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 5. **Existing installations** in another user's folder or on a world-writable disk (§2.5, §6): after lx.53 the core does not start, and `lxd update` rolls back. Recommendation: accept; the `WARN` names the fix, and the rollback keeps the machine working until the operator moves the state directory or fixes the owner.
 6. **The other refusals of 180 for `core.dir`** (a file in its place, cannot be created, `Chdir` failing, overlaps): the owner named only the state directory. Recommendation: keep them refusals for overlaps (a wrong `daemon.json`), turn the other three into "the core does not start" like §4.6, so the control channel stays up.
 7. **Deletion on request and node folders in an untrusted zone** (§4.3): the draft answers `503` to `DELETE` by name or tag and does not create the nodes' folders (their mode then follows the core's umask). Recommendation: keep both; they follow the owner's principle.
-8. **No `nobody` on the system** (§4.5): the draft treats it as "not found", Taildrop off; asked of AI PM on 2026-12-11, no answer yet. Recommendation: Taildrop off, with `"65534"` as the explicit way.
-9. **One walk shared with [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md)** (§2.2, §9): an obligation on the other task's code. Recommendation: whichever task is coded first writes the helper, the second uses it.
+8. **One walk shared with [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md)** (§2.2, §9): an obligation on the other task's code. Recommendation: whichever task is coded first writes the helper, the second uses it.
