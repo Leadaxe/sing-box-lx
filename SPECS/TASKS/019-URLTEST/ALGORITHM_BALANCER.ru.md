@@ -103,8 +103,9 @@ X = (n, target, a, w, b, res)
 | активный отказ | `ECONNREFUSED`, `ECONNRESET` | 10061, 10054 (`WSAECONNREFUSED`, `WSAECONNRESET`) | gVisor: «connection was refused», «connection reset by peer» |
 | таймаут открытия | ошибка с `Timeout()`, истёкший срок контекста или дедлайна | 10060 (`WSAETIMEDOUT`) | gVisor: «operation timed out» |
 
-Строки gVisor приходят от стека WireGuard и AWG: он отдаёт ошибку `tcpip` текстом
-(`errors.New(err.String())`), а не кодом. Активный отказ — явный `REFUSE_DST` только у листа,
+Строки gVisor приходят от стека WireGuard и AWG линии 1.14: он отдаёт ошибку `tcpip` текстом
+(`errors.New(err.String())`), а не кодом. На линии 1.15 этот стек — `tun.Go` из sing-tun: он отдаёт
+коды `syscall` (`ECONNREFUSED`, `ETIMEDOUT`), обёрнутые текстом, и их ловят столбцы кодов. Активный отказ — явный `REFUSE_DST` только у листа,
 который сам ходит до `d` (§2, таблица), у остальных — `FAIL_NODE`. Остальные ошибки открытия —
 `FAIL_NODE` с активным отказом.
 

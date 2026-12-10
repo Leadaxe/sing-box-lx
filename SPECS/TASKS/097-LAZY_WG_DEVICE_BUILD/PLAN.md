@@ -20,7 +20,7 @@ are available through `service.FromContext[*option.LXResolved](ctx)`.
 | `daemon/started_service.proto` → `*.pb.go` | — | `GroupItem`: `string endpointState = 5; int64 idleSinceSeconds = 6;` (empty/0 for non-endpoints); regeneration `make -f Makefile.lx lx-proto` (see the memory note `lx-proto-regen-network-and-noise`) |
 | `daemon/started_service_command_lx.go` | `with_lx_command` | the `GetOutbounds`/`SubscribeOutbounds` builder fills the fields through `IdleStateReporter` |
 | `experimental/libbox/command_client_command_lx.go` | — | `OutboundGroupItem` gets `EndpointState`, `IdleSinceSeconds` (gomobile: a string and an int64 in an object, not a bare string return — the memory note `gomobile-string-return-packed-frame-kill`) |
-| `route/reachability_lx.go`, `route/idle_suspend_stub_lx.go` | `with_lx_idle_suspend` / stub | `walkReachable` counts incoming edges of two classes (`map[tag]refs{manual, auto}`: selector/root — manual; urltest/detour/chain/DNS detour — auto) alongside reachability, the same cache; `SelectionRefs`; the stub returns (0, 0) (it already rejects `lazy_build`/`build_max`, 098) |
+| `route/reachability_lx.go`, `route/idle_suspend_stub_lx.go` | `with_lx_idle_suspend` / stub | (on the 1.15 line the walk is upstream's `ReferenceManager`, the counting is in `route/reference_lx.go`) `walkReachable` counts incoming edges of two classes (`map[tag]refs{manual, auto}`: selector/root — manual; urltest/detour/chain/DNS detour — auto) alongside reachability, the same cache; `SelectionRefs`; the stub returns (0, 0) (it already rejects `lazy_build`/`build_max`, 098) |
 | `docs-lx/lx-energy.md`, `.ru.md`, `lx-config.md`, `.ru.md`, FEATURE 008, changelog | — | lazy build, the budget, the states, "node not up ≠ dead" |
 
 ## Main decisions
@@ -50,7 +50,7 @@ are available through `service.FromContext[*option.LXResolved](ctx)`.
   Lexicographically, without summing: any number of auto references does not outweigh one
   manual one. The weight is per edge leading directly into the node, with no inheritance down the tree
   (selector → urltest → X gives X one auto reference). It is counted by the same walk that
-  builds the reachable set (`walkReachable`): incoming edges are counted before
+  builds the reachable set (`walkReachable`; on the 1.15 line the walk published by `route/reference_lx.go`): incoming edges are counted before
   the visited check, a node is expanded once; the same cache (`reachCache`), given to the budget
   through `adapter.ReachabilityReporter.SelectionRefs(tag) (manual, auto int)`.
   Nodes with references are torn down only when there are no candidates with (0, 0) left

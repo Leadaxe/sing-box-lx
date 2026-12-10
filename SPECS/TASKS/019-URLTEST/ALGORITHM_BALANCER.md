@@ -110,8 +110,9 @@ strings are compared in full with the text of the link that has no nested error.
 | active refusal | `ECONNREFUSED`, `ECONNRESET` | 10061, 10054 (`WSAECONNREFUSED`, `WSAECONNRESET`) | gVisor: "connection was refused", "connection reset by peer" |
 | open timeout | an error with `Timeout()`, an expired context or deadline | 10060 (`WSAETIMEDOUT`) | gVisor: "operation timed out" |
 
-The gVisor strings come from the WireGuard and AWG stack: it returns the `tcpip` error as text
-(`errors.New(err.String())`), not as a code. An active refusal is an explicit `REFUSE_DST` only at a
+The gVisor strings come from the WireGuard and AWG stack of the 1.14 line: it returns the `tcpip` error as text
+(`errors.New(err.String())`), not as a code. On the 1.15 line that stack is `tun.Go` of sing-tun: it returns
+`syscall` codes (`ECONNREFUSED`, `ETIMEDOUT`) wrapped in a text, and the code columns catch them. An active refusal is an explicit `REFUSE_DST` only at a
 leaf that itself goes to `d` (§2, table); at the others it is `FAIL_NODE`. The other open errors are
 `FAIL_NODE` with an active refusal.
 

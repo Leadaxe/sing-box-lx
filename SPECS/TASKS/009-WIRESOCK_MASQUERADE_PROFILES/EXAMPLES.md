@@ -184,7 +184,7 @@ plausible pseudo-host is generated.
 
 ```sh
 # build with all the needed tags
-go build -tags "with_wireguard with_gvisor with_awg" -o ./sing-box ./cmd/sing-box
+go build -tags "with_wireguard with_awg" -o ./sing-box ./cmd/sing-box
 
 # check the config
 ./sing-box check -c config.json      # empty = ok

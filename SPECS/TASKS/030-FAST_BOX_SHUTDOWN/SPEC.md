@@ -250,7 +250,7 @@ nothing to fix: one report without a dump. Re-reading the close paths (2026-10-2
 showed that the core context is cancelled in `daemon.Instance.Close` before
 `box.Close`, so the pause manager's `WaitActive` and the bounded dials of
 `ClientBind` are not to blame, and all the candidate mutexes (`bindAccess`,
-`pauseOpAccess`, `resumeMu`) converge on the `stopping.Wait` of wireguard-go — that is, on
+`pauseOpAccess` — on 1.15 upstream's `stateAccess`, `resumeMu`) converge on the `stopping.Wait` of wireguard-go — that is, on
 a receive/send worker that does not leave `ReadFrom`/`Write` on an established
 detour connection. This is a hypothesis; the proof is a goroutine dump **at the moment of
 the hang**, and the client cannot take it: Android kills the service before

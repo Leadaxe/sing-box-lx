@@ -122,7 +122,7 @@ eff = threshold
     eff = reachableThreshold                    // opt-in длинное окно
 если IdleSince() < eff: выход
 если !started.Load(): выход                     // уже down (guard / awg-chain / закрыт)
-если endpoint.ActiveTCPFlows() > 0: выход       // живые TCP-потоки в gVisor-стеке (без stamp)
+если endpoint.ActiveTCPFlows() > 0: выход       // живые TCP-потоки в стеке (без stamp; на 1.15 всегда 0, см. гейт 1)
 delta = endpoint.TransferTotals() - lastTransferSum   // rx+tx из IpcGet, только для кандидатов
 lastTransferSum += delta
 если delta >= 4096:                             // настоящий (не-TCP) трафик established-потоков
@@ -134,7 +134,7 @@ lastTransferSum += delta
 ```
 
 **Live-traffic-гейты** закрывают blackhole: активность считалась только по дайлам, а данные established-соединения идут app→conn→netstack→device, не входя в протокольный Endpoint — эндпоинт с живой закачкой, выпавший из активного дерева (селектор ушёл, пул перестроился), гасился посреди передачи, ломая обещание `interrupt_exist_connections=false`. Два гейта, оба вне hot-path (только для кандидатов на suspend):
-1. **`ActiveTCPFlows()`** — gauge `TCP.CurrentEstablished` gVisor-стека устройства: точный признак живых TCP-потоков (закачки, push-сокеты), **иммунный к WG keepalive/rekey**. Без stamp'а — как только последний поток закрылся, эндпоинт снова idle. Для system-interface устройства (нет стека) gauge = 0.
+1. **`ActiveTCPFlows()`** — gauge `TCP.CurrentEstablished` gVisor-стека устройства: точный признак живых TCP-потоков (закачки, push-сокеты), **иммунный к WG keepalive/rekey**. Без stamp'а — как только последний поток закрылся, эндпоинт снова idle. Для system-interface устройства (нет стека) gauge = 0. Это линия 1.14: на 1.15 стек `tun.Go` счётчик не отдаёт, `ActiveTCPFlows()` возвращает 0, и живой поток держит эндпоинт бодрым только через гейт 2.
 2. **Порог по дельте счётчиков** (`delta >= 4096` байт между решениями) — для не-TCP-трафика (QUIC/UDP-потоки). Именно **порог**, не «счётчики сдвинулись»: keepalive (32 Б/интервал) и периодический rekey (~240 Б/~2 мин) двигают rx/tx постоянно — голая проверка «изменилось» никогда бы не усыпила пир с `persistent_keepalive`, похоронив главную экономию (глушение keepalive-таймеров). Шум остаётся сильно ниже порога; живой поток пробивает его мгновенно. Согласованная цена: **молчащий** QUIC-поток (редкие ping'и) порога не наберёт и будет усыплён — QUIC переустанавливается/мигрирует, кейс принят.
 
 **`resumeOnDial()`** — в начале каждого дайла:
@@ -210,7 +210,7 @@ flowchart TD
     IDLE -- нет --> OUT3([выход: рано])
     IDLE -- да --> ST{started?}
     ST -- нет --> OUT4([выход: уже down - guard/closed])
-    ST -- да --> TCP{"ActiveTCPFlows() > 0?\n(gVisor CurrentEstablished)"}
+    ST -- да --> TCP{"ActiveTCPFlows() > 0?\n(CurrentEstablished; 0 на 1.15)"}
     TCP -- да --> OUT5([выход: живые TCP-потоки])
     TCP -- нет --> DELTA{"delta rx+tx >= 4096 Б\nс прошлого решения?"}
     DELTA -- да --> STAMP[stampActivity - сброс часов] --> OUT6([выход: живой UDP/QUIC-трафик])
@@ -336,7 +336,7 @@ AWG-detour-guard ([awg-detour-guard-must-be-at-start]) гасит `device.Down()
 - [`adapter/outbound.go`](../../../adapter/outbound.go) — интерфейсы `IdleSuspendable` (3-арг `SuspendIfIdle`), `ReachabilityReporter` (сейчас в `adapter/idle_suspend_lx.go`).
 - [`protocol/wireguard/endpoint.go`](../../../protocol/wireguard/endpoint.go) — состояние (+`listenMode`, `lastTransferSum`) + `SuspendIfIdle`/`resumeOnDial`, DNS-lookup до wake, `Close` под `resumeMu`, вставка `resumeOnDial` в гейты дайла (без тега — дёшево).
 - [`transport/wireguard/endpoint.go`](../../../transport/wireguard/endpoint.go) — `suspended`-флаг (pause-wake гейт), `TransferTotals()`, `ActiveTCPFlows()`.
-- [`transport/wireguard/device_stack.go`](../../../transport/wireguard/device_stack.go) — `CurrentEstablished()` (gauge gVisor-стека).
+- [`transport/wireguard/device_stack.go`](../../../transport/wireguard/device_stack.go) — `CurrentEstablished()` (gauge gVisor-стека, линия 1.14; на 1.15 его никто не реализует).
 - `protocol/group/urltest.go` — probe-гейт по `ReachabilityReporter`, `balancer.onChange` → `history.NotifyUpdated`. В `selector.go` шва SPEC 020 больше нет.
 
 ## Проверено

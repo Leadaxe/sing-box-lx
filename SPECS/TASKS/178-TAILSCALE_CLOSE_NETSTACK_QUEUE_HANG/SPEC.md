@@ -9,7 +9,7 @@
 | Type | B (bug) — closing a `tailscale` endpoint hangs forever inside the netstack of tsnet, and with it the close of the box |
 | Status | I (implemented) — approved by the owner 2026-12-10; unit tests on a local netstack; not released, not run on a router |
 | Branch | `lx` |
-| Build tag | `with_tailscale` (the package); the file itself is `with_gvisor`, like `endpoint.go` |
+| Build tag | `with_tailscale` (the package); the file itself is `with_gvisor`, like `endpoint.go` — the 1.14 line; on 1.15 the file is absent (§6) |
 | Source | A router with lxd, core `v1.14.6-lx.43`, 2026-12-10: a config apply hung, the goroutine dump of the close watchdog |
 | Related | [113](../113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) (another hang in the close of the same endpoint, in `device.Close`), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md) (the close watchdog that gave the dump), [146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) (the same class: a stop of the box that never returns) |
 

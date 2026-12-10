@@ -20,7 +20,7 @@
 | `daemon/started_service.proto` → `*.pb.go` | — | `GroupItem`: `string endpointState = 5; int64 idleSinceSeconds = 6;` (пусто/0 для не-endpoint'ов); регенерация `make -f Makefile.lx lx-proto` (см. память `lx-proto-regen-network-and-noise`) |
 | `daemon/started_service_command_lx.go` | `with_lx_command` | `GetOutbounds`/`SubscribeOutbounds`-builder заполняет поля через `IdleStateReporter` |
 | `experimental/libbox/command_client_command_lx.go` | — | `OutboundGroupItem` получает `EndpointState`, `IdleSinceSeconds` (gomobile: строка и int64 в объекте, не голый string-возврат — память `gomobile-string-return-packed-frame-kill`) |
-| `route/reachability_lx.go`, `route/idle_suspend_stub_lx.go` | `with_lx_idle_suspend` / stub | `walkReachable` считает входящие рёбра двух классов (`map[tag]refs{manual, auto}`: selector/корень — manual; urltest/detour/chain/DNS-detour — auto) рядом с достижимостью, кеш тот же; `SelectionRefs`; stub отдаёт (0, 0) (уже отвергает `lazy_build`/`build_max`, 098) |
+| `route/reachability_lx.go`, `route/idle_suspend_stub_lx.go` | `with_lx_idle_suspend` / stub | (на линии 1.15 обход апстримный, `ReferenceManager`, подсчёт — в `route/reference_lx.go`) `walkReachable` считает входящие рёбра двух классов (`map[tag]refs{manual, auto}`: selector/корень — manual; urltest/detour/chain/DNS-detour — auto) рядом с достижимостью, кеш тот же; `SelectionRefs`; stub отдаёт (0, 0) (уже отвергает `lazy_build`/`build_max`, 098) |
 | `docs-lx/lx-energy.md`, `.ru.md`, `lx-config.md`, `.ru.md`, FEATURE 008, changelog | — | ленивая сборка, бюджет, состояния, «узел не поднят ≠ мёртв» |
 
 ## Ключевые решения
@@ -50,7 +50,7 @@
   Лексикографически, без суммирования: любое число авто-ссылок не перевесит одну
   ручную. Вес по ребру, ведущему непосредственно в узел, без наследования по дереву
   (selector → urltest → X даёт X одну авто-ссылку). Считает тот же обход, что
-  строит достижимое множество (`walkReachable`): входящие рёбра считаются до
+  строит достижимое множество (`walkReachable`; на линии 1.15 — обход, который публикует `route/reference_lx.go`): входящие рёбра считаются до
   проверки visited, раскрытие узла — один раз; кеш тот же (`reachCache`), бюджету
   отдаётся через `adapter.ReachabilityReporter.SelectionRefs(tag) (manual, auto int)`.
   Узлы со ссылками разбираются только когда кандидатов с (0, 0) не осталось

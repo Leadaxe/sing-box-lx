@@ -9,7 +9,7 @@
 | Type | B (bug) — UDP sessions that come from the tailnet never close; `udp_timeout` of the `tailscale` endpoint is not applied |
 | Status | I (implemented) — owner's decision 2026-12-10 (idle UDP sessions from the tailnet must not stay open); the stand tests are red before the fix and green after it, lx-ci runs them under `-race`; not released, not run on a router |
 | Branch | `lx` |
-| Build tag | `with_tailscale` (the package); the files are `with_gvisor`, like `endpoint.go` |
+| Build tag | `with_tailscale` (the package and the files, like `endpoint.go`; on the 1.14 line the files are also `with_gvisor`) |
 | Source | The goroutine dump of a router with lxd, core `v1.14.6-lx.43`, 2026-12-10 (the same dump as [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md)): the process had run for 4 days and held 1097 UDP sessions from the tailnet, from 7 hours to 3 days old |
 | Related | [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md) (the close hang found in the same dump) |
 

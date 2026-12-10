@@ -251,7 +251,7 @@ Debug-API :9269. На устройстве: ~30 WG/AWG-нод, пропинго�
 показало, что контекст ядра отменяется в `daemon.Instance.Close` до
 `box.Close`, так что `WaitActive` пауз-менеджера и ограниченные дайлы
 `ClientBind` не виноваты, а все кандидаты-мьютексы (`bindAccess`,
-`pauseOpAccess`, `resumeMu`) сходятся в `stopping.Wait` wireguard-go — то есть
+`pauseOpAccess` — на 1.15 апстримный `stateAccess`, `resumeMu`) сходятся в `stopping.Wait` wireguard-go — то есть
 в receive/send-воркер, не выходящий из `ReadFrom`/`Write` на установленном
 detour-соединении. Это гипотеза; доказательство — дамп горутин **в момент
 зависания**, а его клиент снять не может: Android убивает сервис раньше, чем

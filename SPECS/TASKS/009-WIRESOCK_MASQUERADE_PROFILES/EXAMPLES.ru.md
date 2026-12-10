@@ -184,7 +184,7 @@ Max-Forwards:70/Contact, `Content-Length: 0`, без SDP), одна валидн
 
 ```sh
 # сборка со всеми нужными тегами
-go build -tags "with_wireguard with_gvisor with_awg" -o ./sing-box ./cmd/sing-box
+go build -tags "with_wireguard with_awg" -o ./sing-box ./cmd/sing-box
 
 # проверка конфига
 ./sing-box check -c config.json      # пусто = ок

@@ -188,7 +188,7 @@ padding and headers are read from the same buffer.
   handshake candidate** on receive, whatever the width of `h1`–`h3` and the size of the
   datagram (SPEC 081). The wire does not change; the uplink depends on the server's receiver.
 - **AWG 3.x obfuscation applies to all send paths** — TUN read, injection
-  from the gVisor stack (`InputPacket`), the priority message, keepalive; including the
+  from the userspace stack (`InputPackets`; on the 1.14 line `InputPacket` from gVisor), the priority message, keepalive; including the
   first batch after start, read before the config is applied (it is carried over to the
   current padding and does not go out in the old layout, as in the reference).
 - **Plain WireGuard is not affected.** All obfuscations are activated only by
