@@ -91,7 +91,7 @@ sticky slots, and `failover` by list order. No build tag; the pool state for the
 `with_lx_command`.
 
 - [019 URLTEST](../TASKS/019-URLTEST/SPEC.md) — consolidated task of the area: the `urltest` modes, the shared probe layer, and the formal [ALGORITHM.md](../TASKS/019-URLTEST/ALGORITHM.md) and [ALGORITHM_BALANCER.md](../TASKS/019-URLTEST/ALGORITHM_BALANCER.md).
-  - [054 penalty and failover in `fastest`](../TASKS/019-URLTEST/HISTORY.md#task-054) — `fastest` reacts to failures to open real connections: one more attempt through another node and a penalty for the first one.
+  - [054 penalty and second attempt in `fastest`](../TASKS/019-URLTEST/HISTORY.md#task-054) — `fastest` reacts to failures to open real connections: one more attempt through another node and a penalty for the first one.
   - [116 failover mode](../TASKS/019-URLTEST/HISTORY.md#task-116) — `passive_check` mixed a power knob with a selection policy; it was removed, and holding a working node became an explicit mode.
   - [125 skipped probe tick](../TASKS/019-URLTEST/HISTORY.md#task-125) — `urltest` probed nodes every two intervals instead of every one; fixed in all modes.
   - [126 failover degradation](../TASKS/019-URLTEST/HISTORY.md#task-126) — `failover` leaves a held node that is more than twice as slow as its best neighbour.
@@ -247,7 +247,7 @@ learns which paths need protection from a pair of outcomes on one node. Released
 ### [020 IMPAIR](020-IMPAIR/FEATURE.md)
 
 A test `impair` outbound that makes the line worse inside the binary, without root or netem: a
-bottleneck with a queue, delay and jitter, bursty loss, speed jumps, stalls and scheduled drops.
+bottleneck with a queue, delay and jitter, bursty loss, speed jumps, stalls and scheduled outages.
 It is in the release builds and the AAR and does nothing without `type: impair` in the config.
 Build tag: `with_lx_impair`.
 
@@ -297,7 +297,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [050 urltest run survives restart](../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) — a URL test on a half-dead node hung forever and survived Stop and Start; three defects that only together caused it were fixed.
 - [052 netstack connect deadline](../TASKS/052-NETSTACK_CONNECT_DEADLINE/SPEC.md) — TCP dials through the gVisor netstack were the only path without a timeout and waited about 127 s; they now time out like the rest.
 - [053 REALITY minimum client version](../TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md) — REALITY nodes on Xray v26.7.11 and newer silently fell back to the decoy site; the client version is set in an upstream file.
-- [054 penalty and failover in `fastest`](../TASKS/019-URLTEST/HISTORY.md#task-054) — a change of upstream behaviour without an option: `fastest` reacts to failures to open real TCP and UDP connections.
+- [054 penalty and second attempt in `fastest`](../TASKS/019-URLTEST/HISTORY.md#task-054) — a change of upstream behaviour without an option: `fastest` reacts to failures to open real TCP and UDP connections.
 - [060 `lx.sniff_guard`](../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) — TLS outbounds through `detour` silently failed on some relays, which read the SNI and sent the connection by that name; the cause is the relay's setup, the protection is ours.
 - [064 selector interrupt dead for inbound traffic](../TASKS/064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) — `interrupt_exist_connections` of a `selector` did not work for user traffic, an upstream defect since 2023.
 - [069 failed IPv6 bind kills IPv4](../TASKS/069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.md) — on Windows a failed IPv6 bind brought down the IPv4 socket and with it every WG and AWG endpoint.
