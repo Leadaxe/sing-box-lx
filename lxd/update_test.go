@@ -280,7 +280,6 @@ func TestUpdateWaitsForCore(t *testing.T) {
 	type probe struct {
 		answers  []CoreStatus
 		err      error
-		before   bool
 		wantCode int
 		wantOut  string
 		wantBin  string
@@ -303,17 +302,12 @@ func TestUpdateWaitsForCore(t *testing.T) {
 			err:      E.New("reach daemon (is it running?)"),
 			wantCode: UpdateExitOK, wantOut: "core status unknown", wantBin: "new core",
 		},
-		"answered before, silent after rolls back": {
-			err: E.New("reach daemon (is it running?)"), before: true,
-			wantCode: UpdateExitRolledBack, wantOut: "1.14.3-lx.16 is up but its control channel never answered", wantBin: "old core",
-		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			host, target := newFakeUpdateHost(t, []byte("new core"), "1.14.3-lx.16")
 			host.running = []bool{true, true, true, true}
 			env := host.env(target)
-			env.answeredBefore = tc.before
 			answers := tc.answers
 			env.coreStatus = func() (CoreStatus, error) {
 				if tc.err != nil {

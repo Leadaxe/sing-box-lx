@@ -388,6 +388,5 @@ func FinishLowSpaceUpdate(options LowSpaceFinishOptions, out io.Writer) (int, er
 		return UpdateExitFailed, err
 	}
 	env.coreStatus, env.coreStatusSkip = coreProbe(options.StateDir)
-	env.answeredBefore = probeAnswers(env.coreStatus)
 	return finishLowSpaceUpdate(env, options)
 }

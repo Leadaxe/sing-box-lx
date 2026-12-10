@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -100,11 +99,6 @@ type updateEnv struct {
 	// over loopback. nil = the probe is unavailable; coreStatusSkip says why.
 	coreStatus     func() (CoreStatus, error)
 	coreStatusSkip string
-	// answeredBefore: the same probe answered before the install. A control
-	// channel that answered then and never answers within the wait after
-	// the restart is a failed health check (SPEC 183 §6): the new daemon
-	// waits on a start error with no control channel.
-	answeredBefore bool
 	// The low-space flow (update_lowspace.go). tempDir is where it stages,
 	// "" = os.TempDir(); memAvailable is the kernel's MemAvailable, ok=false
 	// when unknown; replaceProcess execs another binary in place of this
@@ -744,9 +738,6 @@ func (env updateEnv) waitHealthy(running []string, version string) (healthy bool
 	// no VPN (seen live, 2026-10-12). Ask the daemon itself and wait for
 	// "started"; a fatal core is a health failure like a dead process.
 	if coreErr := env.waitForCore(); coreErr != nil {
-		if errors.Is(coreErr, errControlSilent) {
-			return false, version + " is up but its control channel never answered"
-		}
 		return false, version + " is up but the core did not start: " + coreErr.Error()
 	}
 	return true, ""
@@ -774,7 +765,6 @@ func (env updateEnv) waitForCore() error {
 		return nil
 	}
 	var lastErr error
-	answered := false
 	last := CoreStatus{}
 	for attempt := 0; attempt <= int(updateCoreWait/time.Second); attempt++ {
 		if attempt > 0 {
@@ -786,7 +776,6 @@ func (env updateEnv) waitForCore() error {
 			continue
 		}
 		lastErr = nil
-		answered = true
 		last = status
 		switch status.Status {
 		case "started":
@@ -795,9 +784,6 @@ func (env updateEnv) waitForCore() error {
 		case "fatal":
 			return E.New(status.LastError)
 		}
-	}
-	if lastErr != nil && !answered && env.answeredBefore {
-		return errControlSilent
 	}
 	if lastErr != nil {
 		env.say("core status unknown (%s); the service is running, not rolling back", lastErr)
@@ -872,7 +858,6 @@ func Update(options UpdateOptions, out io.Writer) (int, error) {
 		return UpdateExitFailed, err
 	}
 	env.coreStatus, env.coreStatusSkip = coreProbe(options.StateDir)
-	env.answeredBefore = probeAnswers(env.coreStatus)
 	return runUpdate(env, options)
 }
 
@@ -916,17 +901,4 @@ func hostUpdateEnv(out io.Writer) (updateEnv, error) {
 		replaceProcess: replaceProcess,
 		launchdProgram: launchdProgram,
 	}, nil
-}
-
-// errControlSilent: the control channel answered before the install and not
-// once after the restart.
-var errControlSilent = errors.New("the control channel never answered")
-
-// probeAnswers says whether the running daemon answers the status probe.
-func probeAnswers(probe func() (CoreStatus, error)) bool {
-	if probe == nil {
-		return false
-	}
-	_, err := probe()
-	return err == nil
 }

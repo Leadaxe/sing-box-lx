@@ -298,16 +298,6 @@ func TestLowSpaceRollsBack(t *testing.T) {
 			},
 			wantErr: "the core did not start: bad config", wantStarts: 2,
 		},
-		"the control channel goes silent": {
-			running: []bool{false, true, true, false},
-			tune: func(r *lowSpaceRun, finish *updateEnv) {
-				finish.answeredBefore = true
-				finish.coreStatus = func() (CoreStatus, error) {
-					return CoreStatus{}, E.New("reach daemon (is it running?)")
-				}
-			},
-			wantErr: "its control channel never answered", wantStarts: 2,
-		},
 		"the flash is full": {
 			running: []bool{false},
 			tune: func(r *lowSpaceRun, finish *updateEnv) {
