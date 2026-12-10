@@ -229,12 +229,20 @@ func finishLowSpaceUpdate(env updateEnv, options LowSpaceFinishOptions) (int, er
 	}
 	// Until the old binary is unlinked nothing has changed: put the service
 	// back and leave.
+	discardConfig := func() {}
 	unchanged := func(err error) (int, error) {
+		discardConfig()
 		_, _ = env.run(start[0], start[1:]...)
 		_ = os.RemoveAll(options.StageDir)
 		return UpdateExitFailed, err
 	}
 
+	// daemon.json as the old binary reads it, for a rollback (SPEC 180 §7.1).
+	restoreConfig, discardSaved, saveErr := saveDaemonConfigForUpdate(options.StateDir)
+	discardConfig = discardSaved
+	if saveErr != nil {
+		env.say("%s; a rollback keeps daemon.json as the new version leaves it", saveErr)
+	}
 	env.say("stopping %s via %s: the VPN is down for 10-20 s while the flash is written; do not power the device off", options.Service, env.initSystem)
 	if output, err := env.run(stop[0], stop[1:]...); err != nil {
 		return unchanged(E.Cause(err, "stop ", options.Service, ": ", strings.TrimSpace(output)))
@@ -266,6 +274,7 @@ func finishLowSpaceUpdate(env updateEnv, options LowSpaceFinishOptions) (int, er
 		}
 	}
 	if failure == "" {
+		discardConfig()
 		_ = os.RemoveAll(options.StageDir)
 		env.say("done: %s is running", env.version)
 		return UpdateExitOK, nil
@@ -276,6 +285,9 @@ func finishLowSpaceUpdate(env updateEnv, options LowSpaceFinishOptions) (int, er
 	env.say("%s, rolling back to %s", failure, options.FromVersion)
 	_, _ = env.run(stop[0], stop[1:]...)
 	env.waitStopped(running)
+	if restoreErr := restoreConfig(); restoreErr != nil {
+		env.say("%s", restoreErr)
+	}
 	_ = os.Remove(target)
 	err = gunzipInto(rollback, install)
 	if err != nil {

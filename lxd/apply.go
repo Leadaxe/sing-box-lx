@@ -206,6 +206,32 @@ func (c *controller) setActive(content string, lastError string) {
 	}
 }
 
+// convertedConfigIdleDelay: a daemon whose core is not to start writes the
+// converted daemon.json after this much running time (SPEC 180 §7.1).
+const convertedConfigIdleDelay = time.Minute
+
+// writeConvertedConfigLater writes the converted daemon.json after delay
+// when the core has not started and is not failing: no last-good, or the
+// recorded run-state is stopped. A core that failed keeps the old file for
+// the rollback of `lxd update`.
+func (c *controller) writeConvertedConfigLater(ctx context.Context, delay time.Duration) {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-timer.C:
+	}
+	c.applyAccess.Lock()
+	defer c.applyAccess.Unlock()
+	c.stateAccess.Lock()
+	failing := c.lastError != ""
+	c.stateAccess.Unlock()
+	if !failing {
+		c.writeConvertedConfig()
+	}
+}
+
 // writeConvertedConfig writes daemon.json in sections the first time the
 // core has started (SPEC 180 §7.1): until then the old file stays on disk, so
 // a rollback of `lxd update` to the old binary finds the file it can read.

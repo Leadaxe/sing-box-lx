@@ -330,6 +330,7 @@ func Run(ctx context.Context, options Options) error {
 	defer gcCancel()
 	go control.runTailscaleGC(gcCtx, gcTicker.C)
 	go control.coreLog.run(gcCtx)
+	go control.writeConvertedConfigLater(gcCtx, convertedConfigIdleDelay)
 
 	if options.TLS {
 		maybePrintInvite(control, serverIdentity, options.Listen.Advertise())
