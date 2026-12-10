@@ -280,7 +280,7 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 
 - A folder of another user in `daemon.json` or in `log.output` no longer refuses the start or gets root's writes: its function is off, with a `WARN` and an entry in `/admin/info.path_problems`.
 - A config whose `log.output` points into such a folder logs into the daemon's log: on OpenWrt into `logread`.
-- Nothing changes for the service defaults (§2.5). It does change for an existing installation whose state directory lies in another user's folder (`sudo sing-box lxd` from a home folder) or on a disk mounted writable for everyone: the daemon does not start (§4.8) and waits for the fix (§4.9). `lxd update` to lx.53 on such a machine does not roll back: the service process is up, the control channel does not answer, and an unanswered status probe is not a reason for a rollback ([129](../129-LXD_UPDATE/SPEC.md), `waitForCore` in `lxd/update.go`); the update stands, and the daemon waits for the folder to be fixed (§7; §10, answer 5).
+- Nothing changes for the service defaults (§2.5). It does change for an existing installation whose state directory lies in another user's folder (`sudo sing-box lxd` from a home folder) or on a disk mounted writable for everyone: the daemon does not start (§4.8) and waits for the fix (§4.9). `lxd update` checks the control channel with its status probe before the install; when it answered then and does not answer once within the wait after the restart, that is a failed health check, `<version> is up but its control channel never answered`, and the update rolls back to the old binary ([129](../129-LXD_UPDATE/SPEC.md), `waitForCore` in `lxd/update.go`). A channel that did not answer before the install either is not a reason, as before. This holds from lx.53 on: the move from lx.52 to lx.53 is run by the old binary, which does not roll back here — the update stands and the daemon waits for the folder to be fixed (§7; §10, answer 5).
 - Under a service manager a start error that persists and a control address that does not exist yet keep the process waiting up to an hour instead of exiting (§4.9, §4.10); procd and systemd stop the service after 10 quick exits within 10 minutes (§4.11).
 - How it reaches users: release lx.53, together with [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) and [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md); no released version has the configurable folders yet.
 
@@ -311,6 +311,7 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 - **A non-root daemon**: its own folders pass; a folder `0775` of its own group fails with the `chmod go-w` text.
 - **The state directory**: another user's folder, a folder `0777` — the start error of §4.8 with its text; in a terminal the process exits at once.
 - **Waiting (§4.9, §4.10)**, time through hooks: the error written once, the start after the fix without a new line, the exit after the limit with code 1, `SIGTERM` during the waiting ends it at once; the address taken (`EADDRINUSE`) — waits and binds once it is free.
+- **`lxd update` (§6)**: the probe answered before the install and never after — rollback with the text; never answered before either — the update stands; the same for the low-space flow.
 - **Service templates (§4.11)**: the procd script has `respawn 600 5 10`, the systemd unit `StartLimitIntervalSec=600` and `StartLimitBurst=10` in `[Unit]`.
 
 ## 9. Files
@@ -328,7 +329,7 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 - `lxd/clientinfo.go`: `existingFiles` reads regular files only.
 - `.github/workflows/lx-ci.yml`: the root tests of §8 in the `sudo` step of 181.
 - `docs-lx/lxd-daemon.md` and `.ru.md`: the rule of §2, the table of §2.5, what each `WARN` means, the waiting and the restart limits.
-- `lxd/startwait.go` (new): §4.9; `lxd/daemon.go`: §4.10; `lxd/service_linux.go`, `scripts-lx/openwrt/lxd-openwrt-setup.sh`: §4.11.
+- `lxd/startwait.go` (new): §4.9; `lxd/daemon.go`: §4.10; `lxd/update.go`, `lxd/update_lowspace.go`: the rollback on a silent control channel (§6); `lxd/service_linux.go`, `scripts-lx/openwrt/lxd-openwrt-setup.sh`: §4.11.
 
 ## 10. Answers
 
@@ -338,7 +339,7 @@ AI PM answered the questions of the draft on 2026-12-11, each as recommended ([H
 2. **The daemon's log on macOS and Windows** (§4.2): a failing `daemon.log.file` falls back to the default log file in the daemon's folder, taken over and rotated.
 3. **The reading routes of resources** (§4.4): reading is off too, with upload and deletion.
 4. **The state directory** (§4.8): first out of scope; the owner (2026-12-11) moved it into this task: «да сразу в проверке папок делать не плодить задачи». It is the only refusal of the start.
-5. **Existing installations** in another user's folder or on a world-writable disk (§2.5, §6): accepted; the `WARN` names the fix, and the rollback of `lxd update` keeps the machine working when `core.dir` fails. An untrusted state directory (§4.8, added later) is not rolled back: the daemon waits without a control channel (§6).
+5. **Existing installations** in another user's folder or on a world-writable disk (§2.5, §6): accepted; the `WARN` names the fix, and the rollback of `lxd update` keeps the machine working when `core.dir` fails. An untrusted state directory (§4.8, added later) is rolled back by `lxd update` from lx.53 on, through the silent control channel; the move from lx.52 is not (§6).
 6. **The other refusals of 180 for `core.dir`** (§4.6): overlaps stay a refusal of the start; a file in its place, a folder that cannot be created and a failed `Chdir` become "the core does not start".
 7. **Deletion on request and node folders in an untrusted zone** (§4.3): `503` to `DELETE` by name or tag; the daemon does not create the nodes' folders there.
 8. **One walk shared with [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md)** (§2.2, §9): whichever task is coded first writes the helper, the second uses it.
