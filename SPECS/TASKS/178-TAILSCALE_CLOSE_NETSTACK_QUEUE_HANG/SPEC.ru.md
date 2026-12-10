@@ -127,11 +127,17 @@ endpoint'а (logtail плюс trace-журнал sing-box) тратит на с�
 endpoint'ом `tailscale`, без сети, уровень журнала `trace`): 0 строк
 `ReadContext-for-write` за 7 закрытий, узел без соединений.
 
-Не проверено: закрытие настоящего tsnet с несколькими сотнями
-TCP-соединений и роутер. Проверка — на стенде с endpoint'ом `tailscale` в
-живом tailnet, уровнем журнала `trace` и несколькими сотнями
-TCP-соединений через tailnet: применение возвращается, строк
-`ReadContext-for-write` в журнале при закрытии немного.
+`protocol/tailscale/close_box_lx_test.go` проверяет связку на настоящем
+tsnet: box с endpoint'ом `tailscale` без сети, 300 соединений узла с самим
+собой (601 endpoint в netstack tsnet при очереди на 512), `box.Close` под
+ограничением 10 с. Закрытие возвращается за ~1,5 мс, строк
+`ReadContext-for-write` в журнале уровня `trace` — 0. Если заменить обход
+пустышкой, закрытие не возвращается, и ядро пишет
+`close endpoint/tailscale[ts] take too much time to finish!` — ту же строку,
+что была на роутере.
+
+Не проверено: роутер и живой tailnet (пиры, сервер управления, трафик через
+tailnet в момент закрытия).
 
 ## 5. Что не закрыто
 
@@ -152,4 +158,6 @@ TCP-соединений через tailnet: применение возвращ
   `closeNetstackQueueLx` (новый)
 - `protocol/tailscale/endpoint.go` — `postStart`, одна строка `// lx: SPEC 178`
 - `protocol/tailscale/close_netstack_lx_test.go` — тесты (новый)
+- `protocol/tailscale/close_box_lx_test.go` — закрытие box с настоящим
+  tsnet (новый)
 - `lx-test/tsclose/` — диагностический стенд разбора, удалён
