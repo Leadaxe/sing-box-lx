@@ -170,8 +170,8 @@ Linux-роутере туннель без `detour` держит 16,4 МБ, и �
 памяти, план испытаний и результаты.
 
 Пользовательский гайд с рекомендованной конфигурацией —
-[docs-lx/lx-energy.md](../../../docs-lx/lx-energy.ru.md)
-(RU: [lx-energy.ru.md](../../../docs-lx/lx-energy.ru.md)).
+[docs-lx/lx-energy.ru.md](../../../docs-lx/lx-energy.ru.md)
+([EN](../../../docs-lx/lx-energy.md)).
 
 ## Особенности сопровождения
 

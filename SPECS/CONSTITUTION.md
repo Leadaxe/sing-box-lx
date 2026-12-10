@@ -85,7 +85,8 @@ the feature is rethought, not item 1.
 - **New code goes in new files and packages.** Upstream files are not extended; neighbors are added
   next to them (`*_lx.go`, a package of its own).
 - **Build tag — where a feature adds a subsystem, a dependency or changes default behavior**
-  (`with_xhttp`, `with_awg`, `with_lx_command`, `with_lxd`, `with_lx_chain`, `with_lx_idle_suspend`).
+  (`with_xhttp`, `with_awg`, `with_lx_command`, `with_lxd`, `with_lx_chain`, `with_trusttunnel`,
+  `with_lx_impair`, `with_lx_idle_suspend`).
   A new field or type that behaves like upstream when not set does not require a tag. One invariant:
   **a build without our tags and a config without our fields behave like upstream, byte for byte.**
 - **The gating template is `include/*_stub.go`** (like upstream's `include/wireguard.go` +

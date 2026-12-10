@@ -7,8 +7,8 @@
 | Type | Process feature (permanent work of the fork) |
 | State | Live; the result is a decision, not necessarily code |
 
-Not every task ends in code. Part of the work is to find out **whether
-and why** something should be done: assess feasibility, test a hypothesis
+Not every task ends in code. Part of the work is to find out **whether something can
+and should** be done: assess feasibility, test a hypothesis
 on a stand, design a mechanism and find a hole in it before implementation.
 
 The value of such a task is in the recorded answer. A negative result
@@ -16,7 +16,7 @@ The value of such a task is in the recorded answer. A negative result
 it closes a direction and keeps it from being revisited half a year later.
 
 Difference from [AUDITS](../010-AUDITS/FEATURE.md): an audit checks **what is already written**
-in a continuous pass; research answers a **question** before anything is written.
+in an exhaustive pass; research answers a **question** before anything is written.
 
 ## How we run it
 

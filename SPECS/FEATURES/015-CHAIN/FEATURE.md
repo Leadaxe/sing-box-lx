@@ -6,7 +6,7 @@
 |-------|-------|
 | Type | Product feature |
 | Build tag | `with_lx_chain` (chain state and the config handles — behind `with_lx_command`, see [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md)) |
-| State | ✅ Model rewritten by [165](../../TASKS/073-CHAIN/HISTORY.md#task-165): in `lx` since 2026-11-26, released in `v1.14.4-lx.37`; unit tests and the live stands `lx-test/chain` (shadowsocks hops, WireGuard on a position) green. Before: [073](../../TASKS/073-CHAIN/HISTORY.md#task-073) (link instances, see its HISTORY), [075](../../TASKS/073-CHAIN/HISTORY.md#task-075) |
+| State | ✅ Model rewritten by [165](../../TASKS/073-CHAIN/HISTORY.md#task-165): in `lx` since 2026-11-26, in releases since `v1.14.4-lx.37`; unit tests and the live stands `lx-test/chain` (shadowsocks hops, WireGuard on a position) green. Before: [073](../../TASKS/073-CHAIN/HISTORY.md#task-073) (link instances, see its HISTORY), [075](../../TASKS/073-CHAIN/HISTORY.md#task-075) |
 
 ## Purpose
 
@@ -70,6 +70,15 @@ runtime
         C#i: position disabled → C#(i−1); P0 disabled → the kernel's direct dialer;
              direct on Pi (i ≥ 1) → C#(i−1); block → refused
 ```
+
+At config load, before the nodes are created, the chain appends hops `<chain>#<i>` (type
+`chain-hop`) and gives every node that position `i ≥ 1` reaches (group members of any depth,
+except `direct` and `block`) a `detour` onto the hop of the position below; the node's own `detour`
+is overridden, `rewrite` is applied by type. Conflicts fail the load. Then come the MTU alignment
+and the `sniff_guard` carrier graph. At runtime the chain dials through the top hop; a hop goes to
+its position, the position's node goes through its `detour` into the hop below. A disabled position
+is skipped, a disabled entry uses the kernel's direct dialer, `direct` on a position ≥ 1 passes to
+the hop below, `block` refuses.
 
 ## Rules and guarantees
 

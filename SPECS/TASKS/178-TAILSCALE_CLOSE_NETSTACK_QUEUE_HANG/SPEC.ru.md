@@ -149,8 +149,13 @@ tailnet в момент закрытия).
   не входит.
 - Какое из трёх объяснений заполнило очередь на роутере.
 - Снятие: с переходом на линию 1.15 (в её tailscale нет gVisor-netstack) или
-  когда tailscale начнёт закрывать очередь до обрывов в `Impl.Close` —
-  сверять на каждом бампе `github.com/sagernet/tailscale`.
+  когда форк линии 1.14 получит исправление самого Tailscale. Коммит
+  `3c0508fa2` в tailscale/tailscale (2026-10-13, «avoid deadlocks on full
+  outbound queues») закрывает link endpoint в `Impl.Close` до обрывов и
+  делает запись в очередь неблокирующей. Форк, запиненный здесь, основан на
+  Tailscale 1.102.1, и исправления в нём нет; пин тот же, что у апстримного
+  sing-box 1.14, так что у апстрима то же зависание. Сверять на каждом бампе
+  `github.com/sagernet/tailscale`.
 - На линии 1.15 (ветка `lx-1.15`) правки нет. В её tailscale
   (`v1.106.3-sing-box-1.15-mod.1`) нет gVisor-netstack: netstack работает на
   стеке `tun.Go` из sing-tun, очереди `linkEndpoint`, в которой вставало

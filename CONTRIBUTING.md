@@ -76,8 +76,8 @@ Open an issue and answer these questions in it:
   under DPI, incompatibilities between versions and implementations.
 - **Stand.** Which server we will test against and how we will accept. Are there public
   servers, or are you ready to bring up a test one.
-- **Feedback.** Who will test it and where after release, so the feature is not built for
-  the drawer.
+- **Feedback.** Who will test it and where after release, so the feature does not end up
+  shelved.
 - **Config continuity.** How it is configured in other implementations (mihomo, husi,
   sing-box-extended, the official client) and how a config will migrate.
 
