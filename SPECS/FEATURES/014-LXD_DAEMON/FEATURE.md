@@ -212,6 +212,8 @@ The start order is strict: **first** the control listener, **then** the core.
   cert, Bearer is the second factor; without `--tls` there is no encryption and Bearer is the
   only factor, listening on a non-loopback address without `--tls` is not allowed. REST
   compares the secret in constant time.
+- The daemon's security rules — whom it defends against, what root may run, write and
+  delete — are in [SECURITY](../022-SECURITY/FEATURE.md).
 
 ## 6. Limits
 
