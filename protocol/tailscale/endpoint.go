@@ -832,8 +832,8 @@ func (t *Endpoint) DialContext(ctx context.Context, network string, destination 
 	case N.NetworkTCP:
 		// lx: SPEC 052 — bound the connect phase; one-shot, dies with this
 		// dial, never reaches the returned conn.
-		// Rationale: transport/wireguard/connect_deadline_lx.go.
-		connectCtx, cancel := context.WithTimeout(ctx, C.TCPTimeout)
+		// Rationale: transport/device/connect_deadline_lx.go.
+		connectCtx, cancel := connectContextLx(ctx)
 		defer cancel()
 		conn, err := t.stack.DialTCP(connectCtx, local, destination.AddrPort())
 		if err != nil {

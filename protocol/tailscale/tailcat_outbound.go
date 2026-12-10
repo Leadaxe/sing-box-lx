@@ -310,6 +310,8 @@ func (d *tailcatDialer) DialContext(ctx context.Context, network string, destina
 	mapped := netip.AddrPortFrom(tailcatMapNAT64(destination.Addr), destination.Port)
 	switch N.NetworkName(network) {
 	case N.NetworkTCP:
+		ctx, cancel := connectContextLx(ctx) // lx: SPEC 052 — bound the connect phase
+		defer cancel()
 		conn, err := node.stack().DialTCP(ctx, node.address, mapped)
 		if err != nil {
 			release()
