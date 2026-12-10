@@ -75,7 +75,7 @@ func rrActiveRefusal(err error) bool {
 
 // rrSilence reports whether a failed open is a timeout: nobody answered.
 func rrSilence(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, rrTimeoutErrno) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, syscall.ETIMEDOUT) || errors.Is(err, rrTimeoutErrno) {
 		return true
 	}
 	var netErr net.Error
