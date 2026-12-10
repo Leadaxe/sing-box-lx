@@ -35,11 +35,14 @@ A new key in `daemon.json` ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §2):
 | `"user:group"` | that user and that group |
 
 - A name or a number is accepted for either part. A number is taken as is, without a lookup (a build with `CGO_ENABLED=0` on macOS sees only `/etc/passwd`, not the directory service); a name is looked up.
-- `root`, uid `0`, or a user that does not exist → `nobody` and one `WARN`, the daemon starts:
-  - `WARN lxd: tailscale.taildrop_owner "root": received files must not belong to root; they belong to nobody`
-  - `WARN lxd: tailscale.taildrop_owner "alice": no such user; received files belong to nobody`
-- A group that does not exist, or group `0` → the user's primary group and a `WARN`: `WARN lxd: tailscale.taildrop_owner "alice:media": no such group; the group is alice's primary group`. A primary group `0` → the group of `nobody`.
-- No user `nobody` on the system (minimal images): uid and gid `65534`, with a `WARN`.
+- A value set explicitly and unusable — `root` or uid `0`, a user name not found, a group name not found, group `0` — turns Taildrop off on every node of the daemon: `disable_taildrop: true` in the core's copy of the config (§4.2, §5.4), one `WARN` with the cause at start; the daemon, the nodes and the rest of the core work. There is no replacement by `nobody`: the operator asked for a particular owner, and files must not silently go to another one.
+  - `WARN lxd: tailscale.taildrop_owner "root": received files must not belong to root; Taildrop is off on all nodes`
+  - `WARN lxd: tailscale.taildrop_owner "alice": no such user; Taildrop is off on all nodes`
+  - `WARN lxd: tailscale.taildrop_owner "alice:media": no such group; Taildrop is off on all nodes`
+  - `WARN lxd: tailscale.taildrop_owner "alice:0": the group must not be root's; Taildrop is off on all nodes`
+- Taildrop comes back on the next start once the value is fixed.
+- The group is not given and the user's primary group is `0` → the group of `nobody` (`65534` when there is no `nobody`); Taildrop works.
+- The key is not set and there is no user `nobody` on the system (minimal images): uid and gid `65534` without a lookup, with a `WARN`; Taildrop works.
 - macOS: `nobody` as well (uid `-2`, group `nobody`).
 - **The group** of `taildrop_owner` (the given one or the primary one) is the group of the Taildrop folders (§3): it lets the owner list the folders and read the files.
 - A daemon that does not run as root, and Windows: §6.
@@ -214,7 +217,7 @@ This holds outside the daemon as well: a node with `disable_taildrop` set by the
 - **Files already in a folder that fails** stay on disk untouched; while Taildrop is off the API does not show them; they show again once the folder passes.
 - **`disable_taildrop` set by the user** (in the launcher, in L×Box): no check and no `WARN`; the core does not touch the folder, whatever `taildrop_directory` says (§5.4). Files received earlier are not deleted, but the list of received files is empty and the user cannot download them while Taildrop is off; they show again once it is turned on.
 - **`taildrop_owner` changes** while the daemon runs: it takes effect on the next start, like every key of `daemon.json`; §5.2 then changes the group of the folders and the owner of the files.
-- **A file a peer sends while the hook fails** (for example, the owner's uid was removed from the system): the receive fails, the core's timer removes the partial file; the start of the daemon warns about the owner (§2).
+- **A file a peer sends while the hook fails** (for example, the owner's uid was removed from the system): the receive fails, the core's timer removes the partial file. On the next start a name that is not found turns Taildrop off with its `WARN` (§2); a number is taken as is and keeps working.
 
 ## 9. Tests
 
@@ -224,7 +227,7 @@ This holds outside the daemon as well: a node with `disable_taildrop` set by the
 - **Owners and modes** of every folder of §3: `root:<group> 0750`; the owner reads a file, cannot create, rename or delete an entry.
 - **The start pass**: a root's file `0644` in `<taildrop_dir>/<node>` and in `<tailscale_dir>/<node>/taildrop` — after a start `taildrop_owner` and `0600`, one `INFO` line; a second start changes nothing and writes no line; a link and a FIFO put there by root — untouched, `WARN`; a changed `taildrop_owner` — the folders get the new group and the files the new owner; a root's file in a connection's explicit folder — untouched.
 - **The owner's operations**: the owner makes a hard link to a received file from `/tmp`, sets `+x` and setuid — the Taildrop term, a deletion through the API, a rename, a download and the start pass stay inside the file; the setgid bit cannot be set to group `0`.
-- **`taildrop_owner`**: `root`, uid `0`, a user that does not exist, a group that does not exist, group `0` — the replacement and the `WARN` text; a number — taken without a lookup.
+- **`taildrop_owner`**: `root`, uid `0`, a user that does not exist, a group that does not exist, group `0` set explicitly — Taildrop off on all nodes (`disable_taildrop` in the core's copy), the `WARN` text, the daemon and the nodes work; fixed value — Taildrop back on the next start; a primary group `0` with no group given — the group of `nobody`, Taildrop works; no key and no `nobody` — `65534` with its `WARN`, Taildrop works; a number — taken without a lookup.
 - **§4.1 overlaps**, each one: the daemon starts, Taildrop off on the nodes without `taildrop_directory`, the `WARN` with its text; the same for a `taildrop_dir` that is a file or cannot be created; `taildrop_dir` inside `<state_dir>` — allowed.
 - **§4.3**, each row: `422` with its text; strictly inside the node's own state directory — allowed; equal to it — `422`.
 - **§4.2**: a directory of another user on the way; a root's group-writable directory; a root's sticky `/tmp` with a root's folder below — allowed, with a folder of another user below — refused; an existing folder `root:root 0755` (`/etc`-like) and `root:root 0700` (`/root`-like) — refused; `root:<group> 0750` — works; a connection's folder that fails — `disable_taildrop: true` for that node in the core's config, its `WARN`, the other nodes untouched; `taildrop_dir` that fails — the flag on every node without `taildrop_directory`, the start `WARN` and one per node; the folder fixed — Taildrop back on the next start (`taildrop_dir`) or apply (a connection's folder); `mkdir` or `fchown` of a folder failing — Taildrop off; a node with `disable_taildrop` set by the user and `taildrop_directory` `<state_dir>/hooks` — no `422`, no check, no `WARN`.
