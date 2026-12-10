@@ -112,8 +112,7 @@ func TestTailscalePathTaildropDirectory(t *testing.T) {
 		{"inside the node", filepath.Join(node, "files"), filepath.Join(node, "files"), false},
 		{"inside taildrop_dir", filepath.Join(drop, "shared"), filepath.Join(drop, "shared"), false},
 		{"taildrop_dir itself", drop, drop, true},
-		{"the node itself", node, node, true},
-		{"outside the node", filepath.Join(root, "other"), filepath.Join(root, "other"), true},
+		{"outside the zone", filepath.Join(stateDir, "elsewhere"), filepath.Join(stateDir, "elsewhere"), true},
 		{"relative", "Taildrop", "Taildrop", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -452,6 +451,11 @@ func TestTailscalePathCoreTextInZone(t *testing.T) {
 				}
 				content := tailscaleConfigJSON(t, endpoint, map[string]any{"type": "wireguard", "tag": "wg"})
 				core, _, err := testCoreConfig(content, stateDir, workDir)
+				var rejected *taildropDirectoryRejected
+				if errors.As(err, &rejected) {
+					// SPEC 181 §4.3: a verdict on the config.
+					continue
+				}
 				if err != nil {
 					t.Fatalf("%v\n%s", err, content)
 				}

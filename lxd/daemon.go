@@ -98,6 +98,9 @@ type Options struct {
 	// ConvertedConfig is daemon.json read in the old flat form; the daemon
 	// writes it in sections once its core has started (SPEC 180 §7.1).
 	ConvertedConfig *DaemonConfig
+	// taildrop is tailscale.taildrop_dir and taildrop_owner after the start
+	// checks (SPEC 181), set by PrepareDaemonDirs.
+	taildrop taildropRoot
 }
 
 const (
@@ -186,6 +189,7 @@ func Run(ctx context.Context, options Options) error {
 		infoCoreDir:      daemonDir(options.CoreDir, defaultCoreDirName),
 		infoTailscaleDir: daemonDir(options.TailscaleDir, tailscaleStateRootName),
 		infoTaildropDir:  daemonDir(options.TaildropDir, defaultTaildropDirName),
+		taildrop:         options.taildrop,
 		tailscaleGCOff:   options.TailscaleStateGCOff,
 		convertedConfig:  options.ConvertedConfig,
 		infoLogPath:      options.LogFile,
@@ -323,6 +327,11 @@ func Run(ctx context.Context, options Options) error {
 			serveErr <- httpServer.Serve(listener)
 		}(listener)
 	}
+	// SPEC 181 §5.1-§5.2: the owner of received files, before the core
+	// starts.
+	installTaildropOwner(options.taildrop.owner)
+	defer installTaildropOwner(taildropOwner{})
+	control.taildropStartPass()
 	bootstrap(ctx, control, stateStore, options)
 	// The first collection pass sees the core as boot left it (SPEC 176 §6).
 	control.tailscaleGCPass()

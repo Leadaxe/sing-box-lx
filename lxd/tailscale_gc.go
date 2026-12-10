@@ -361,7 +361,9 @@ func (c *controller) tailscaleGCPass() {
 // tag of a removed state directory (176 ALGORITHM G3, G6), unless a node of
 // the active or last-good config uses the folder.
 func (c *controller) removeTaildropFolders(tags []string, uses []tailscaleStateUse) {
-	if c.infoTaildropDir == "" || len(tags) == 0 {
+	// SPEC 181 §5.2: root does not act in a Taildrop folder that failed
+	// its checks.
+	if c.infoTaildropDir == "" || c.taildrop.off != "" || len(tags) == 0 {
 		return
 	}
 	root, err := openTailscaleStateRoot(c.infoTaildropDir)

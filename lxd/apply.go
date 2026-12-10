@@ -119,6 +119,9 @@ type controller struct {
 	infoCoreDir      string
 	infoTailscaleDir string
 	infoTaildropDir  string
+	// taildrop is tailscale.taildrop_dir and taildrop_owner after the start
+	// checks (SPEC 181): whether Taildrop is off and who owns the files.
+	taildrop taildropRoot
 	// tailscaleGCOff is tailscale.state_gc: false (SPEC 180 §6).
 	tailscaleGCOff bool
 	// convertedConfig is daemon.json read in the old form, written in
@@ -314,7 +317,11 @@ func (c *controller) Apply(ctx context.Context, content string) applyResult {
 			return applyResult{Outcome: applyFailed, Err: err}
 		}
 	}
-	c.prepareNodeDirs(content)
+	// The nodes' folders are made now, and a folder the daemon could not
+	// make turns Taildrop off in the text the core gets (SPEC 181 §4.2).
+	if started, startErr := c.startContentLogged(content, false); startErr == nil {
+		coreContent = started
+	}
 	if err = c.startService(ctx, closeOperationApply, wasRunning, content, coreContent); err == nil {
 		c.confirmReplacedResources()
 		c.clearCoreCloseTimeout()

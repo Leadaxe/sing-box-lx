@@ -112,6 +112,11 @@ func taildropRelative(root string, path string) (string, bool) {
 // Caller holds applyAccess; the pass's config checks (G8) already passed.
 func (c *controller) tailscaleTaildropPass() {
 	gc := c.tailscaleGC
+	// SPEC 181 §5.2: root does not act in a Taildrop folder that failed
+	// its checks; the records wait until it passes.
+	if c.taildrop.off != "" {
+		return
+	}
 	inboxes, err := c.tailscaleTaildropInboxes()
 	if err != nil {
 		log.Warn(E.Cause(err, "lxd: Taildrop inbox term skipped"))
@@ -134,6 +139,9 @@ func (c *controller) tailscaleTaildropPass() {
 	live := map[string]bool{}
 	for _, inbox := range inboxes {
 		live[inbox.key] = true
+		if c.taildrop.rootShaped() && checkTaildropFolder(inbox.path, c.taildrop.owner) != nil {
+			continue
+		}
 		files, opened := openTaildropInbox(root, inbox.path)
 		if opened == nil {
 			// No inbox (yet): nothing received, nothing to keep (F3).

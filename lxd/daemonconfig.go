@@ -66,6 +66,9 @@ type DaemonConfig struct {
 	TailscaleDir string
 	// TaildropDir is tailscale.taildrop_dir. Empty = <temp>/sing-box-lxd/taildrop.
 	TaildropDir string
+	// TaildropOwner is tailscale.taildrop_owner: "user" or "user:group", the
+	// owner of received files (SPEC 181 §2). Empty = nobody.
+	TaildropOwner string
 	// TailscaleStateGC is tailscale.state_gc; nil = on.
 	TailscaleStateGC *bool
 	// TailscaleStateRetentionDays is tailscale.state_retention_days: days of
@@ -140,6 +143,7 @@ type daemonResourcesSection struct {
 type daemonTailscaleSection struct {
 	Dir                   *string `json:"dir,omitempty"`
 	TaildropDir           *string `json:"taildrop_dir,omitempty"`
+	TaildropOwner         *string `json:"taildrop_owner,omitempty"`
 	StateGC               *bool   `json:"state_gc,omitempty"`
 	StateRetentionDays    *int    `json:"state_retention_days,omitempty"`
 	TaildropRetentionDays *int    `json:"taildrop_retention_days,omitempty"`
@@ -277,6 +281,7 @@ func (c *DaemonConfig) UnmarshalJSON(content []byte) error {
 	c.ResourcesDir = derefString(resources.Dir)
 	c.TailscaleDir = derefString(tailscale.Dir)
 	c.TaildropDir = derefString(tailscale.TaildropDir)
+	c.TaildropOwner = derefString(tailscale.TaildropOwner)
 	c.TailscaleStateGC = tailscale.StateGC
 	for key, raw := range top {
 		if slices.Contains(daemonConfigKnownKeys, key) || slices.ContainsFunc(daemonConfigLegacyKeys, func(legacyKey struct{ old, new string }) bool {
@@ -331,7 +336,7 @@ func (c DaemonConfig) MarshalJSON() ([]byte, error) {
 		core.Log = &coreLog
 	}
 	tailscale := daemonTailscaleSection{
-		Dir: nonZero(c.TailscaleDir), TaildropDir: nonZero(c.TaildropDir), StateGC: c.TailscaleStateGC,
+		Dir: nonZero(c.TailscaleDir), TaildropDir: nonZero(c.TaildropDir), TaildropOwner: nonZero(c.TaildropOwner), StateGC: c.TailscaleStateGC,
 		StateRetentionDays: nonZero(c.TailscaleStateRetentionDays), TaildropRetentionDays: nonZero(c.TaildropRetentionDays),
 	}
 	steps := []struct {
