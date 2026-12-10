@@ -1,0 +1,124 @@
+# SPEC: 179 — TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT
+
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
+
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+
+| Field | Value |
+|------|----------|
+| Type | B (bug) — UDP sessions that come from the tailnet never close; `udp_timeout` of the `tailscale` endpoint is not applied |
+| Status | I (implemented) — owner's decision 2026-12-10 (idle UDP sessions from the tailnet must not stay open); the stand tests are red before the fix and green after it, lx-ci runs them under `-race`; not released, not run on a router |
+| Branch | `lx` |
+| Build tag | `with_tailscale` (the package); the files are `with_gvisor`, like `endpoint.go` |
+| Source | The goroutine dump of a router with lxd, core `v1.14.6-lx.43`, 2026-12-10 (the same dump as [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md)): the process had run for 4 days and held 1097 UDP sessions from the tailnet, from 7 hours to 3 days old |
+| Related | [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md) (the close hang found in the same dump) |
+
+## 1. What the user sees and what they should see
+
+**Now.** A router that serves a tailnet — as an exit node, a subnet router or
+a service on its own Tailscale address — accumulates UDP sessions. Every UDP
+flow from a tailnet device keeps two goroutines and two sockets (one in the
+Tailscale netstack, one outbound) until the core stops. On the router in the
+field: 1097 sessions after 4 days, about 2290 goroutines and 254 MB. Memory
+grows with the uptime, the connection list fills with dead entries.
+
+**Should be.** A UDP session from the tailnet closes after `udp_timeout` of
+silence in both directions (5 minutes by default), as the documentation of
+the option says ("UDP NAT expiration time"). A flow that resumes after a
+longer pause opens a new session. Known protocols keep their shorter
+timeouts: DNS, NTP and STUN 10 s, QUIC 30 s.
+
+## 2. Cause
+
+1. The endpoint intercepts UDP flows of the Tailscale netstack
+   (`netstack.GetUDPHandlerForFlow` in `postStart` of
+   [`endpoint.go`](../../../protocol/tailscale/endpoint.go)) and hands each to
+   the router through `NewPacketConnectionEx`. No timeout goes with it. This
+   handler replaces the forwarder of Tailscale itself, which has an idle
+   timeout of its own.
+2. The connection manager
+   ([`route/conn.go`](../../../route/conn.go), `NewPacketConnection`) sets an
+   idle timer only if a route rule gave `udp_timeout`
+   (`metadata.UDPTimeout`) or the protocol is known by port or by sniffing.
+   Any other flow gets no timer: its copy goroutines end only when one side
+   closes or fails, and neither side does.
+3. The field `udpTimeout` of the endpoint (the option `udp_timeout`, default
+   5 minutes) is filled in the constructor and used nowhere.
+
+The same code is in `upstream/stable`; the defect is upstream's.
+
+## 3. What is done
+
+`protocol/tailscale/inbound_udp_timeout_lx.go` (new) and one line in
+`endpoint.go`: the UDP handler calls `newInboundPacketConnectionLx` instead
+of `NewPacketConnectionEx` (`// lx: SPEC 179`).
+
+`newInboundPacketConnectionLx` wraps the connection from netstack with
+`canceler.NewPacketConn` and `udp_timeout`, then calls
+`NewPacketConnectionEx` as before. A packet in either direction restarts the
+timer. With the timer out, the read from the tailnet side ends, the
+connection manager closes both connections, and both copy goroutines return.
+
+The timeout is set on the connection, not in `metadata.UDPTimeout`. A value
+in the metadata would replace the protocol timeouts of the router: the branch
+in `route/conn.go` skips the protocol table when `metadata.UDPTimeout > 0`,
+and a DNS session would live 5 minutes instead of 10 s. On the connection
+the two timers nest: `canceler.NewPacketConn` on the router side finds the
+timer of the endpoint and keeps the shorter of the two. So:
+
+- a DNS, NTP, STUN or QUIC flow closes by its protocol timeout, as before;
+- a route rule with `udp_timeout` can shorten the timeout of a flow from the
+  tailnet but not extend it past the `udp_timeout` of the endpoint.
+
+## 4. Verification
+
+`protocol/tailscale/inbound_udp_timeout_lx_test.go` raises a box with a
+`tailscale` endpoint whose control server is a closed port on loopback:
+tsnet starts and never logs in, no peers, no DERP, no logtail (it is off
+under `go test`). A packet from the tailnet is injected where WireGuard hands
+decrypted packets to netstack (`PostFilterPacketInboundFromWireGuard`); the
+destination is a subnet address, and a route rule sends every flow of the
+endpoint through a real `direct` outbound to a UDP listener on loopback. The
+session goes through the real router and connection manager. "Open" means
+the outbound socket counted by the connection manager plus the two
+goroutines `packetConnectionCopy`.
+
+| Test | `udp_timeout` | Before the fix | After the fix |
+|---|---|---|---|
+| idle: one packet, then silence | 1 s | still open after 4 s — fails | closes 1.01 s after the check; the netstack endpoint is released |
+| packets from the tailnet every 300 ms for 2.5 s | 1 s | fails (the session of the previous case is still open) | one session all along, closes 1.0 s after the last packet |
+| packets to the tailnet every 300 ms for 2.5 s | 1 s | fails (the earlier sessions are still open) | one session all along, closes 1.3 s after the last packet |
+| a DNS query, sniffed as DNS | 1 h | not run | closes by the DNS timeout, 10.05 s, not after 1 h |
+
+`TestTailscaleInboundUDPTimeoutNests_LX` checks the path of a flow to the
+node's own address: under `NewNATPacketConn(NewNetPacketConn(conn))` the
+timer of the router finds the timer of the endpoint and shortens it to 10 s
+instead of stacking a second one, which would overwrite the read deadline.
+
+The stand also gave the measurement left open in
+[178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md): over a real
+`tsnet.Server.Close` with the trace log on, 0 lines
+`ReadContext-for-write` in 7 closes (a node without connections; the trace
+log does carry the other `[v2]` lines of the close).
+
+The tests take about 20 s, need no network and live in the package, which
+lx-ci runs under `-race`.
+
+Not checked: `-race` (only in CI) and a router with a real tailnet. Check: on a router used as an exit
+node, the number of UDP connections from the tailnet in the connection list
+stays bounded over a day, and goes down after the clients go quiet.
+
+## 5. What remains open
+
+- Removal: when upstream applies `udp_timeout` to the flows of this handler
+  itself; check on every merge of `upstream/stable` (the UDP handler in
+  `postStart`).
+- Flows that stay silent longer than `udp_timeout` and then resume go out in
+  a new session with a new outbound port. Users who need longer silence set
+  a larger `udp_timeout` on the endpoint.
+
+## 6. Files
+
+- `protocol/tailscale/inbound_udp_timeout_lx.go` — `newInboundPacketConnectionLx` (new)
+- `protocol/tailscale/endpoint.go` — the UDP handler in `postStart`, one line `// lx: SPEC 179`
+- `protocol/tailscale/inbound_udp_timeout_lx_test.go` — stand tests (new)

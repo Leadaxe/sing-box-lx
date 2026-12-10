@@ -65,8 +65,25 @@ ephemeral port and an immediate re-initiation — with **three triggers**:
 **The stale predicate** (shared by triggers 2 and 3): the peer has no current
 keypair **or** the last successful handshake is older than `RejectAfterTime`
 (180 s — after that the keys are invalid and there is nothing to lose). A live session with
-temporary packet loss (an LTE hole) does not pass the predicate — for it the behaviour is
-byte-for-byte upstream, only the regular give-up heals.
+temporary packet loss (an LTE hole) does not pass the predicate — for it there is no
+early rebind, only the regular give-up heals.
+
+**Traffic demand during a pending cycle.** The early and give-up triggers count
+the attempts of one handshake cycle, so traffic must not restart that count.
+In the fork (`SendHandshakeInitiation` in `device/send.go`, `// lx:` blocks):
+
+- While a cycle is pending (the retransmit timer is armed), a packet that
+  needs a handshake sends no initiation: the retry timer alone drives the
+  cycle. With no cycle pending, demand starts one as in upstream.
+- The attempt counter and its limit restart only when a fresh (non-retry)
+  initiation actually goes out, past the `rekeyMinTimeout` limit; a call
+  stopped by that limit leaves the counter alone.
+
+Under steady traffic over a dead path the counter therefore reaches 3 and
+the early trigger fires at about the 15th second.
+This rule holds for every device built on the fork, including ones where the
+rebind is off (see "Who it is enabled for"): it changes only how demand
+interacts with a pending cycle, not when a cycle starts or gives up.
 
 **Initiation after rebind.** After the socket is recreated, each peer gets
 one initiation, immediately and through the new socket, on any trigger:
@@ -76,8 +93,12 @@ one initiation, immediately and through the new socket, on any trigger:
   to it. Without this, a nudge that arrived right after traffic following
   wake-up waited for the retransmit timer for ~5 s
   ([#70](https://github.com/Leadaxe/sing-box-lx/issues/70)).
+- The cycle of an initiation sent before the rebind started belonged to the
+  closed socket: the rebind stops its retransmit timer, so the demand rule
+  above does not swallow the re-initiation, and the re-initiation starts a new
+  cycle with its own timer.
 - An initiation sent during the rebind goes through the new socket and
-  is not sent again.
+  is not sent again; its cycle and timer stand.
 - On the early trigger, the next retry of the cycle does not send an initiation itself — the
   rebind sends it. Two initiations in a row are treated by the server as a repeat: it
   accepts the first and drops the second, while the client waits for a reply to the second — the same ~5 s.
@@ -139,7 +160,10 @@ The contract (invariants of all three triggers):
   without `.proto`).
 - The `wireguard-go` fork submodule (our delta, a rebase does not get more expensive):
   an lx block of ~5 lines in the retry branch of `device/timers.go`; the stale predicate and
-  the public device method — in an lx file next to `handleHandshakeGiveUp`.
+  the public device method — in an lx file next to `handleHandshakeGiveUp`
+  (`device/lx_giveup_rebind.go`, which also ends the voided cycle before the
+  re-initiation); two `// lx:` blocks in `SendHandshakeInitiation`
+  (`device/send.go`) for the demand rule.
 
 ## Acceptance criteria
 
@@ -155,6 +179,14 @@ The contract (invariants of all three triggers):
       (`TestNudgeRebindsStaleSession`, `TestNudgeExpiredHandshakeIsStale`);
       a healthy one → no-op; idle-asleep (SPEC 020) → no-op and not woken
       (`TestRebindStale_asleepNotWoken`); a pinned `listen_port` is kept
+- [x] unit (demand): a packet staged during a pending cycle keeps the attempt
+      count, the 3rd retry fires the early rebind
+      (`TestDemandDoesNotResetPendingAttempts`); after `RekeyTimeout`, demand
+      does not send a fresh initiation ahead of the retry timer
+      (`TestDemandLeavesPendingCycleToRetryTimer`) — both in
+      `lx_demand_attempts_test.go`; a nudge during a pending cycle sends an
+      initiation through the new socket at once
+      (`TestNudgeReinitiatesDuringPendingCycle`, `lx_nudge_pending_test.go`)
 - [x] races: the nudge against `Close()`/suspend under `-race`
       (`TestNudgeRacesClose`/`TestNudgeRacesSuspend`, 25 iterations)
 - [x] the nudge does not block the caller (the endpoint walk in a goroutine,
@@ -185,6 +217,8 @@ The contract (invariants of all three triggers):
 
 Triggers 1–2: remove when upstream `wireguard-go`/`sing-box` adds its
 own bind recreation on a handshake cycle failure (watch the give-up
-branch of `device/timers.go` on submodule bumps). Trigger 3: remove when
+branch of `device/timers.go` on submodule bumps). The demand rule goes with
+them, unless upstream stops traffic demand from restarting a pending cycle
+itself (watch `SendHandshakeInitiation` in `device/send.go`). Trigger 3: remove when
 upstream provides its own wake API of equivalent power (a rebind of stale sessions
 on an external event).
