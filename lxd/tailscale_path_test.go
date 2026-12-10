@@ -50,6 +50,24 @@ func TestTailscaleNodeName(t *testing.T) {
 	}
 }
 
+// testTailscalePaths are the default directories of stateDir: the zone
+// <state>/tailscale, the Taildrop root <state>/taildrop.
+func testTailscalePaths(stateDir string, workDir string) tailscalePaths {
+	if stateDir == "" {
+		return tailscalePaths{}
+	}
+	return tailscalePaths{
+		zone:     filepath.Join(stateDir, tailscaleStateRootName),
+		taildrop: filepath.Join(stateDir, defaultTaildropDirName),
+		workDir:  workDir,
+	}
+}
+
+func testCoreConfig(content string, stateDir string, workDir string) (string, []tailscaleNode, error) {
+	core, nodes, _, err := tailscaleCoreConfig(content, testTailscalePaths(stateDir, workDir))
+	return core, nodes, err
+}
+
 func tailscaleTestDirs(t *testing.T) (stateDir string, root string) {
 	t.Helper()
 	stateDir, err := filepath.Abs(t.TempDir())
@@ -78,78 +96,47 @@ func coreEndpoint(t *testing.T, content string, tag string) map[string]any {
 	return nil
 }
 
-func TestTailscalePathStateDirectory(t *testing.T) {
-	stateDir, root := tailscaleTestDirs(t)
-	t.Setenv("LXD_TS_TEST_DIR", stateDir)
-	computed := filepath.Join(root, tailscaleNodeName("ts"))
-	for _, test := range []struct {
-		name    string
-		value   any // nil = no key
-		workDir string
-		want    string
-	}{
-		{"absent", nil, stateDir, computed},
-		{"empty", "", stateDir, computed},
-		{"null", json.RawMessage("null"), stateDir, computed},
-		{"the root itself", root, stateDir, computed},
-		{"deeper than one segment", filepath.Join(root, "a", "b"), stateDir, computed},
-		{"outside the zone", filepath.Join(stateDir, "elsewhere"), stateDir, computed},
-		{"absolute in the zone", filepath.Join(root, "mine"), stateDir, filepath.Join(root, "mine")},
-		{"relative in the zone", "tailscale/mine", stateDir, "tailscale/mine"},
-		{"relative against another working directory", "tailscale/mine", filepath.Join(stateDir, "other"), computed},
-		{"environment variable", "$LXD_TS_TEST_DIR/tailscale/mine", stateDir, "$LXD_TS_TEST_DIR/tailscale/mine"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			endpoint := map[string]any{"type": "tailscale", "tag": "ts", "taildrop_directory": filepath.Join(root, "x", "drop")}
-			if test.value != nil {
-				endpoint["state_directory"] = test.value
-			}
-			content := tailscaleConfigJSON(t, endpoint)
-			core, nodes, err := tailscaleCoreConfig(content, stateDir, test.workDir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := coreEndpoint(t, core, "ts")
-			if got["state_directory"] != test.want {
-				t.Fatalf("state_directory %v, want %v", got["state_directory"], test.want)
-			}
-			if len(nodes) != 1 || nodes[0].tag != "ts" || filepath.Dir(nodes[0].stateDir) != root || filepath.Base(nodes[0].stateDir) != nodes[0].name {
-				t.Fatalf("nodes %+v", nodes)
-			}
-			wantDrop := filepath.Join(nodes[0].stateDir, "taildrop")
-			if got["taildrop_directory"] != wantDrop || nodes[0].taildropDir != wantDrop {
-				t.Fatalf("taildrop %v / %v, want %v", got["taildrop_directory"], nodes[0].taildropDir, wantDrop)
-			}
-		})
-	}
-}
-
+// TestTailscalePathTaildropDirectory: the rows of SPEC 180 §6 for
+// taildrop_directory.
 func TestTailscalePathTaildropDirectory(t *testing.T) {
 	stateDir, root := tailscaleTestDirs(t)
 	node := filepath.Join(root, "mine")
+	drop := filepath.Join(stateDir, defaultTaildropDirName)
 	for _, test := range []struct {
 		name  string
 		value any
 		want  string
+		warn  bool
 	}{
-		{"absent", nil, filepath.Join(node, "taildrop")},
-		{"inside the node", filepath.Join(node, "files"), filepath.Join(node, "files")},
-		{"the node itself", node, filepath.Join(node, "taildrop")},
-		{"outside the node", filepath.Join(root, "other"), filepath.Join(node, "taildrop")},
-		{"the default", "Taildrop", filepath.Join(node, "taildrop")},
+		{"absent", nil, filepath.Join(drop, tailscaleNodeName("ts")), false},
+		{"inside the node", filepath.Join(node, "files"), filepath.Join(node, "files"), false},
+		{"inside taildrop_dir", filepath.Join(drop, "shared"), filepath.Join(drop, "shared"), false},
+		{"taildrop_dir itself", drop, drop, true},
+		{"the node itself", node, node, true},
+		{"outside the node", filepath.Join(root, "other"), filepath.Join(root, "other"), true},
+		{"relative", "Taildrop", "Taildrop", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			endpoint := map[string]any{"type": "tailscale", "tag": "ts", "state_directory": node}
 			if test.value != nil {
 				endpoint["taildrop_directory"] = test.value
 			}
-			core, _, err := tailscaleCoreConfig(tailscaleConfigJSON(t, endpoint), stateDir, stateDir)
+			core, nodes, warnings, err := tailscaleCoreConfig(tailscaleConfigJSON(t, endpoint), testTailscalePaths(stateDir, stateDir))
 			if err != nil {
 				t.Fatal(err)
 			}
 			got := coreEndpoint(t, core, "ts")
 			if got["taildrop_directory"] != test.want || got["state_directory"] != node {
 				t.Fatalf("%v", got)
+			}
+			if !test.warn && len(warnings) != 0 {
+				t.Fatalf("warnings %q", warnings)
+			}
+			if test.warn {
+				want := "lxd: tailscale \"ts\": taildrop_directory " + nodes[0].taildropDir + " is outside " + drop + " and " + node + "; kept as set"
+				if len(warnings) != 1 || warnings[0] != want {
+					t.Fatalf("warnings %q, want %q", warnings, want)
+				}
 			}
 		})
 	}
@@ -169,7 +156,7 @@ func TestTailscalePathUnchangedBytes(t *testing.T) {
 		"",
 		`{"endpoints": [`,
 	} {
-		core, _, err := tailscaleCoreConfig(content, stateDir, stateDir)
+		core, _, err := testCoreConfig(content, stateDir, stateDir)
 		if content == `{"endpoints": [` {
 			if err == nil {
 				t.Fatal("a broken config must be an error for the in-use check")
@@ -182,7 +169,7 @@ func TestTailscalePathUnchangedBytes(t *testing.T) {
 	}
 	// Without a known state directory nothing is set.
 	content := tailscaleConfigJSON(t, map[string]any{"type": "tailscale", "tag": "ts"})
-	if core, _, err := tailscaleCoreConfig(content, "", ""); err != nil || core != content {
+	if core, _, err := testCoreConfig(content, "", ""); err != nil || core != content {
 		t.Fatalf("no zone: %v %s", err, core)
 	}
 }
@@ -207,17 +194,20 @@ func TestTailscalePathKeepsTheRest(t *testing.T) {
   ],
   "route": {"rules": []}
 }`
-	core, nodes, err := tailscaleCoreConfig(content, stateDir, stateDir)
+	core, nodes, err := testCoreConfig(content, stateDir, stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(nodes) != 1 || nodes[0].name != "ts-home-867eda84" {
+	// The path the config sets is kept (SPEC 180 §6); Taildrop is added.
+	if len(nodes) != 1 || nodes[0].name != "" {
 		t.Fatalf("nodes %+v", nodes)
 	}
 	endpoint := coreEndpoint(t, core, "ts-home")
-	if endpoint["state_directory"] != filepath.Join(root, "ts-home-867eda84") {
+	if endpoint["state_directory"] != "/somewhere/else" ||
+		endpoint["taildrop_directory"] != filepath.Join(stateDir, defaultTaildropDirName, "ts-home-867eda84") {
 		t.Fatalf("%v", endpoint)
 	}
+	_ = root
 	routes, isList := endpoint["advertise_routes"].([]any)
 	if !isList || len(routes) != 0 || endpoint["lx_unknown_field"] == nil {
 		t.Fatalf("lost fields: %v", endpoint)
@@ -227,9 +217,6 @@ func TestTailscalePathKeepsTheRest(t *testing.T) {
 		if !strings.Contains(core, kept) {
 			t.Fatalf("lost %q:\n%s", kept, core)
 		}
-	}
-	if strings.Contains(core, "/somewhere/else") {
-		t.Fatalf("old path stays:\n%s", core)
 	}
 }
 
@@ -244,8 +231,18 @@ func TestTailscalePathSharedDirectoryRejected(t *testing.T) {
 			{"type": "tailscale", "tag": "a"},
 			{"type": "tailscale", "tag": "b", "state_directory": filepath.Join(root, tailscaleNodeName("a"))},
 		},
+		// One Taildrop folder (SPEC 180 §6): set twice, or set to the
+		// folder another node gets by its tag.
+		{
+			{"type": "tailscale", "tag": "a", "taildrop_directory": filepath.Join(stateDir, "drop")},
+			{"type": "tailscale", "tag": "b", "taildrop_directory": filepath.Join(stateDir, "drop")},
+		},
+		{
+			{"type": "tailscale", "tag": "a"},
+			{"type": "tailscale", "tag": "b", "taildrop_directory": filepath.Join(stateDir, defaultTaildropDirName, tailscaleNodeName("a"))},
+		},
 	} {
-		_, _, err := tailscaleCoreConfig(tailscaleConfigJSON(t, endpoints...), stateDir, stateDir)
+		_, _, err := testCoreConfig(tailscaleConfigJSON(t, endpoints...), stateDir, stateDir)
 		var conflict *tailscaleStateConflict
 		if !errors.As(err, &conflict) {
 			t.Fatalf("expected a conflict, got %v", err)
@@ -254,7 +251,7 @@ func TestTailscalePathSharedDirectoryRejected(t *testing.T) {
 	// Through apply: a config verdict, the core untouched.
 	service := &fakeReloader{}
 	control := newTestController(t, service, nil)
-	control.infoStateDir = stateDir
+	useTailscaleDirs(control, stateDir)
 	result := control.Apply(context.Background(), tailscaleConfigJSON(t,
 		map[string]any{"type": "tailscale", "tag": "a", "state_directory": filepath.Join(root, "same")},
 		map[string]any{"type": "tailscale", "tag": "b", "state_directory": filepath.Join(root, "same")}))
@@ -274,7 +271,7 @@ func TestTailscalePathStoredIsSent(t *testing.T) {
 		checked = string(content)
 		return err
 	})
-	control.infoStateDir = stateDir
+	useTailscaleDirs(control, stateDir)
 	first := tailscaleConfigJSON(t, map[string]any{"type": "tailscale", "tag": "ts-home"})
 	if result := control.Apply(context.Background(), first); result.Outcome != applyApplied {
 		t.Fatal(result.Err)
@@ -308,7 +305,8 @@ func TestTailscalePathStoredIsSent(t *testing.T) {
 
 	// Boot from last-good.
 	boot := &fakeReloader{}
-	bootControl := &controller{service: boot, store: control.store, infoStateDir: stateDir}
+	bootControl := &controller{service: boot, store: control.store}
+	useTailscaleDirs(bootControl, stateDir)
 	bootControl.applyAccess.Lock()
 	bootstrap(context.Background(), bootControl, control.store, Options{Run: true})
 	bootControl.applyAccess.Unlock()
@@ -332,8 +330,8 @@ func mustCoreContent(t *testing.T, control *controller, content string) string {
 func TestTailscalePathKeysWithoutCase(t *testing.T) {
 	stateDir, root := tailscaleTestDirs(t)
 	content := `{"Endpoints": [{"Type": "tailscale", "TAG": "ts", "state_directory": "` + filepath.ToSlash(filepath.Join(root, "first")) +
-		`", "State_Directory": "/outside", "Taildrop_Directory": "/outside/drop"}]}`
-	core, nodes, err := tailscaleCoreConfig(content, stateDir, stateDir)
+		`", "State_Directory": "", "Taildrop_Directory": ""}]}`
+	core, nodes, err := testCoreConfig(content, stateDir, stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,17 +346,17 @@ func TestTailscalePathKeysWithoutCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(config.Endpoints) != 1 || config.Endpoints[0]["State_Directory"] != want ||
-		config.Endpoints[0]["Taildrop_Directory"] != filepath.Join(want, "taildrop") {
+		config.Endpoints[0]["Taildrop_Directory"] != filepath.Join(stateDir, defaultTaildropDirName, tailscaleNodeName("ts")) {
 		t.Fatalf("core text %s", core)
 	}
 	// An unterminated block comment is the core's syntax error: the text
 	// reaches the core unchanged, and the in-use check refuses it.
 	broken := `{/* "endpoints": []`
-	if _, _, err = tailscaleCoreConfig(broken, stateDir, stateDir); err == nil {
+	if _, _, err = testCoreConfig(broken, stateDir, stateDir); err == nil {
 		t.Fatal("an unterminated comment must be an error")
 	}
 	control := newTestController(t, &fakeReloader{}, nil)
-	control.infoStateDir = stateDir
+	useTailscaleDirs(control, stateDir)
 	if core, err := control.coreContent(broken); err != nil || core != broken {
 		t.Fatalf("%q %v", core, err)
 	}
@@ -377,10 +375,10 @@ func coreReadEndpoints(t *testing.T, content string) []map[string]any {
 	return config.Endpoints
 }
 
-// assertTailscaleInZone: every Tailscale endpoint of the core's text keeps
-// its state exactly one segment under the root and Taildrop strictly inside,
-// with the paths resolved as the core resolves them against workDir.
-func assertTailscaleInZone(t *testing.T, content string, root string, workDir string) {
+// assertTailscalePathsSet: every Tailscale endpoint of the core's text has
+// both directories, absolute as the core resolves them against workDir, and
+// no two share one.
+func assertTailscalePathsSet(t *testing.T, content string, workDir string) {
 	t.Helper()
 	for _, endpoint := range coreReadEndpoints(t, content) {
 		if endpoint["type"] != "tailscale" {
@@ -389,11 +387,8 @@ func assertTailscaleInZone(t *testing.T, content string, root string, workDir st
 		state, _ := endpoint["state_directory"].(string)
 		drop, _ := endpoint["taildrop_directory"].(string)
 		state, drop = expandConfigPath(state, workDir), expandConfigPath(drop, workDir)
-		if !filepath.IsAbs(state) || !sameDirectory(filepath.Dir(state), root) || !validStateSegment(filepath.Base(state)) {
-			t.Fatalf("state_directory %q is not one segment under %s:\n%s", state, root, content)
-		}
-		if !filepath.IsAbs(drop) || !pathWithin(drop, state) || sameDirectory(drop, state) {
-			t.Fatalf("taildrop_directory %q is not inside %s:\n%s", drop, state, content)
+		if !filepath.IsAbs(state) || !filepath.IsAbs(drop) {
+			t.Fatalf("paths %q %q not set:\n%s", state, drop, content)
 		}
 	}
 }
@@ -403,18 +398,17 @@ func assertTailscaleInZone(t *testing.T, content string, root string, workDir st
 func TestTailscalePathTrailingCommas(t *testing.T) {
 	stateDir, root := tailscaleTestDirs(t)
 	want := filepath.Join(root, tailscaleNodeName("a"))
-	outside, _ := json.Marshal(filepath.Join(stateDir, "outside"))
 	for _, content := range []string{
 		`{"endpoints":[{"type":"tailscale","tag":"a",}]}`,
 		`{"endpoints":[{"type":"tailscale","tag":"a"},]}`,
 		`{"endpoints":[{"type":"tailscale","tag":"a"}],}`,
 		`{"endpoints":[{"type":"tailscale","tag":"a",},],}`,
-		`{"endpoints":[{"type":"tailscale","tag":"a","state_directory":` + string(outside) + `,},],"route":{"rules":[],},}`,
+		`{"endpoints":[{"type":"tailscale","tag":"a","state_directory":"",},],"route":{"rules":[],},}`,
 		`{ "endpoints" : [ {"type":"wireguard","tag":"wg","peers":[{},],} , { "type" : "tailscale" , "tag" : "a" , } , ] , }`,
 		"{\"endpoints\":[{/* first */\"type\":\"tailscale\",\"tag\":\"a\",}],}",
 		"{\"endpoints\":[{ // first\n\"type\":\"tailscale\",\"tag\":\"a\"}]}",
 	} {
-		core, nodes, err := tailscaleCoreConfig(content, stateDir, stateDir)
+		core, nodes, err := testCoreConfig(content, stateDir, stateDir)
 		if err != nil {
 			t.Fatalf("%v\n%s", err, content)
 		}
@@ -427,19 +421,19 @@ func TestTailscalePathTrailingCommas(t *testing.T) {
 				continue
 			}
 			found = true
-			if endpoint["state_directory"] != want || endpoint["taildrop_directory"] != filepath.Join(want, "taildrop") {
+			if endpoint["state_directory"] != want || endpoint["taildrop_directory"] != filepath.Join(stateDir, defaultTaildropDirName, tailscaleNodeName("a")) {
 				t.Fatalf("%v\n%s", endpoint, core)
 			}
 		}
 		if !found {
 			t.Fatalf("node lost:\n%s", core)
 		}
-		assertTailscaleInZone(t, core, root, stateDir)
+		assertTailscalePathsSet(t, core, stateDir)
 	}
 }
 
 // TestTailscalePathCoreTextInZone: whatever the client wrote, the text the
-// core gets parses with the core's reader and keeps every node in the zone.
+// core gets parses with the core's reader and every node has both paths.
 func TestTailscalePathCoreTextInZone(t *testing.T) {
 	stateDir, root := tailscaleTestDirs(t)
 	t.Setenv("LXD_TS_TEST_DIR", stateDir)
@@ -457,11 +451,11 @@ func TestTailscalePathCoreTextInZone(t *testing.T) {
 					endpoint["taildrop_directory"] = drop
 				}
 				content := tailscaleConfigJSON(t, endpoint, map[string]any{"type": "wireguard", "tag": "wg"})
-				core, _, err := tailscaleCoreConfig(content, stateDir, workDir)
+				core, _, err := testCoreConfig(content, stateDir, workDir)
 				if err != nil {
 					t.Fatalf("%v\n%s", err, content)
 				}
-				assertTailscaleInZone(t, core, root, workDir)
+				assertTailscalePathsSet(t, core, workDir)
 			}
 		}
 	}

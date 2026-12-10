@@ -201,34 +201,42 @@ func (r *logRotator) openAndRedirect() error {
 // so it continues at the new end. Lines written between the copy and the
 // truncation are lost — the accepted price (SPEC 103 §2.12).
 func (r *logRotator) rotateByCopy() {
-	temp, err := os.CreateTemp(filepath.Dir(r.path), "."+filepath.Base(r.path)+".rotate-*")
+	_ = copyAndTruncate(r.path, r.maxBackups)
+}
+
+// copyAndTruncate copies the file to <file>.1 (0600), shifting older copies
+// and dropping the one past maxBackups, then truncates the file in place.
+// Lines written between the copy and the truncation are lost.
+func copyAndTruncate(path string, maxBackups int) error {
+	temp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".rotate-*")
 	if err != nil {
-		return
+		return err
 	}
-	source, err := os.Open(r.path)
+	err = temp.Chmod(0o600)
 	if err == nil {
-		_, err = io.Copy(temp, source)
-		_ = source.Close()
+		var source *os.File
+		source, err = os.Open(path)
+		if err == nil {
+			_, err = io.Copy(temp, source)
+			_ = source.Close()
+		}
 	}
 	if closeErr := temp.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
 		_ = os.Remove(temp.Name())
-		return
+		return err
 	}
-	_ = os.Remove(fmt.Sprintf("%s.%d", r.path, r.maxBackups))
-	for i := r.maxBackups - 1; i >= 1; i-- {
-		_ = os.Rename(fmt.Sprintf("%s.%d", r.path, i), fmt.Sprintf("%s.%d", r.path, i+1))
+	_ = os.Remove(fmt.Sprintf("%s.%d", path, maxBackups))
+	for i := maxBackups - 1; i >= 1; i-- {
+		_ = os.Rename(fmt.Sprintf("%s.%d", path, i), fmt.Sprintf("%s.%d", path, i+1))
 	}
-	if err = os.Rename(temp.Name(), r.path+".1"); err != nil {
+	if err = os.Rename(temp.Name(), path+".1"); err != nil {
 		_ = os.Remove(temp.Name())
-		return
+		return err
 	}
-	if truncating, openErr := os.OpenFile(r.path, os.O_WRONLY, 0); openErr == nil {
-		_ = truncating.Truncate(0)
-		_ = truncating.Close()
-	}
+	return os.Truncate(path, 0)
 }
 
 // shiftBackups sends the current file to .1, shifting older backups up and
@@ -240,4 +248,8 @@ func (r *logRotator) shiftBackups() {
 		_ = os.Rename(fmt.Sprintf("%s.%d", r.path, i), fmt.Sprintf("%s.%d", r.path, i+1))
 	}
 	_ = os.Rename(r.path, r.path+".1")
+	// The copy keeps the mode the file was created with (launchd opens it
+	// 0644); a rotated copy is 0600 like everything the daemon writes
+	// (SPEC 180 §7.4).
+	_ = os.Chmod(r.path+".1", 0o600)
 }

@@ -304,14 +304,14 @@ func lxdMain(cmd *cobra.Command) error {
 		return err
 	}
 	daemonOptions = absDaemonPaths(daemonOptions)
-	if err = enterStateDir(daemonOptions.StateDir); err != nil {
+	if err = enterCoreDir(&daemonOptions); err != nil {
 		return err
 	}
 	return lxd.Run(globalCtx, daemonOptions)
 }
 
 // absDaemonPaths makes the daemon's own paths absolute against the working
-// directory the process started in, before enterStateDir leaves it: the state
+// directory the process started in, before enterCoreDir leaves it: the state
 // dir, the log and the -c seed.
 func absDaemonPaths(options lxd.Options) lxd.Options {
 	options.StateDir = absPathOr(options.StateDir)
@@ -324,26 +324,30 @@ func absDaemonPaths(options lxd.Options) lxd.Options {
 	return options
 }
 
-// enterStateDir moves the daemon into its state dir, on every system and in
-// every mode (console, procd, systemd, launchd, the Windows SCM): the core
-// resolves a relative path of the config (cache_file's cache.db, a tailscale
-// state_directory, Taildrop) against the working directory, which under a
-// service manager is "/" or System32. The dir is created first, as Run would.
-func enterStateDir(stateDir string) error {
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
-		return E.Cause(err, "lxd: create the state directory")
+// enterCoreDir prepares the daemon's directories from daemon.json and moves
+// the process into core.dir, on every system and in every mode (console,
+// procd, systemd, launchd, the Windows SCM): the core resolves a relative
+// path of its config (cache_file's cache.db, log.output, a rule set) against
+// the working directory, which under a service manager is "/" or System32
+// (SPEC 180 §4). A directory that fails its checks refuses the start.
+func enterCoreDir(options *lxd.Options) error {
+	fileConfig, _, err := lxd.LoadDaemonConfig(options.StateDir)
+	if err != nil {
+		return err
 	}
-	if err := os.Chdir(stateDir); err != nil {
-		return E.Cause(err, "lxd: enter the state directory")
+	if err = lxd.PrepareDaemonDirs(options, fileConfig); err != nil {
+		return err
+	}
+	if err = os.Chdir(options.CoreDir); err != nil {
+		return E.Cause(err, "lxd: enter core.dir ", options.CoreDir)
 	}
 	return nil
 }
 
 // lxdServiceBody prepares the daemon inside the SCM handler: daemon.json,
 // the log taken over, the self-check (strict here), libcronet pinned, the
-// working directory moved into the state dir like on every other system —
-// relative paths of the config resolve there, not in System32 (SPEC 103
-// §4.2 p. 1).
+// working directory moved into core.dir like on every other system —
+// relative paths of the config resolve there, not in System32 (SPEC 180 §4).
 func lxdServiceBody(cmd *cobra.Command) (lxd.ServiceBody, error) {
 	daemonOptions, err := lxdDaemonOptions(cmd)
 	if err != nil {
@@ -364,7 +368,7 @@ func lxdServiceBody(cmd *cobra.Command) (lxd.ServiceBody, error) {
 	if pinCronetLibrary != nil {
 		pinCronetLibrary()
 	}
-	if err = enterStateDir(daemonOptions.StateDir); err != nil {
+	if err = enterCoreDir(&daemonOptions); err != nil {
 		return fail(err)
 	}
 	return func(ctx context.Context) error {
@@ -419,16 +423,36 @@ func lxdDaemonOptions(cmd *cobra.Command) (lxd.Options, error) {
 		Hooks:                       fileConfig.Hooks,
 		TailscaleStateRetentionDays: fileConfig.TailscaleStateRetentionDays,
 		TaildropRetentionDays:       fileConfig.TaildropRetentionDays,
+		TailscaleStateGCOff:         !fileConfig.StateGCEnabled(),
+		CoreLogMaxSizeMB:            fileConfig.CoreLogMaxSizeMB,
+		CoreLogMaxBackups:           fileConfig.CoreLogMaxBackups,
+		CoreLogMaxAgeHours:          fileConfig.CoreLogMaxAgeHours,
+	}
+	// The old flat daemon.json is converted in memory now and written in
+	// sections once the core has started (SPEC 180 §7). The copy is read
+	// again: fileConfig carries the dev default address.
+	if fileConfig.Converted() {
+		converted, _, loadErr := lxd.LoadDaemonConfig(lxdStateDir)
+		if loadErr == nil {
+			daemonOptions.ConvertedConfig = &converted
+			for _, dropped := range converted.Dropped {
+				daemonOptions.StartWarnings = append(daemonOptions.StartWarnings, "lxd: daemon.json: "+dropped)
+			}
+		}
 	}
 	// The rotated log file exists only for an installed daemon (daemon.json
 	// present): a fileless dev run keeps its terminal, and Run additionally
 	// skips the redirect when stdout is a TTY even here.
 	if installed {
 		daemonOptions.LogFile = lxd.DefaultLogPath(lxdStateDir)
-		// daemon.json's log_file overrides the derived path (e.g. tmpfs on an
-		// OpenWrt router). Absolute because a service unit runs with cwd "/".
+		// daemon.log.file overrides the derived path (e.g. tmpfs on an
+		// OpenWrt router); a relative one is taken from the state dir
+		// (SPEC 180 §2), the old log_file arrives absolute already.
 		if fileConfig.LogFile != "" {
-			daemonOptions.LogFile = absPathOr(fileConfig.LogFile)
+			daemonOptions.LogFile = fileConfig.LogFile
+			if !filepath.IsAbs(daemonOptions.LogFile) {
+				daemonOptions.LogFile = filepath.Join(absPathOr(lxdStateDir), daemonOptions.LogFile)
+			}
 		}
 		daemonOptions.LogMaxSizeMB = fileConfig.LogMaxSizeMB
 		daemonOptions.LogMaxBackups = fileConfig.LogMaxBackups
@@ -714,7 +738,14 @@ func prepareServiceConfig(stateDir string, userScope bool, execDir string) (lxd.
 			config.Commands["update"] = command
 		}
 	}
-	if err = lxd.SaveDaemonConfig(stateDir, config); err != nil {
+	// An old flat file is converted with its .bak (SPEC 180 §7.1); install
+	// writes only the sectioned form.
+	if config.Converted() {
+		err = lxd.WriteConvertedDaemonConfig(stateDir, config)
+	} else {
+		err = lxd.SaveDaemonConfig(stateDir, config)
+	}
+	if err != nil {
 		return lxd.DaemonConfig{}, err
 	}
 	return config, nil

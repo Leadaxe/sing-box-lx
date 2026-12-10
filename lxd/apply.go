@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/daemon"
+	"github.com/sagernet/sing-box/log"
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
@@ -113,6 +114,19 @@ type controller struct {
 	// into a config's `type: local, path:` (SPEC 063; absolute by owner
 	// decision, matching /admin/info.state_dir).
 	infoResourcesDir string
+	// The daemon's other directories (SPEC 180 §3), absolute: the core's
+	// working directory, the Tailscale zone, the received Taildrop files.
+	infoCoreDir      string
+	infoTailscaleDir string
+	infoTaildropDir  string
+	// tailscaleGCOff is tailscale.state_gc: false (SPEC 180 §6).
+	tailscaleGCOff bool
+	// convertedConfig is daemon.json read in the old form, written in
+	// sections when the core first reaches started (SPEC 180 §7.1); nil
+	// once written or when there is nothing to write.
+	convertedConfig *DaemonConfig
+	// coreLog bounds the core's own log file (SPEC 180 §5); nil = none.
+	coreLog *coreLogRotator
 	// infoLogPath is the ACTUAL rotated-log path the daemon writes (daemon.json
 	// log_file override included). Empty = no log file at all (a dev/terminal
 	// run) — /admin/info then advertises none and /admin/logs answers 404.
@@ -186,6 +200,26 @@ func (c *controller) setActive(content string, lastError string) {
 	// G1 of the Tailscale state collection (SPEC 176): every caller has just
 	// applied a config, under applyAccess.
 	c.tailscaleGCApplied()
+	c.writeConvertedConfig()
+	if c.coreLog != nil {
+		c.coreLog.follow(c.coreLogPath(content))
+	}
+}
+
+// writeConvertedConfig writes daemon.json in sections the first time the
+// core has started (SPEC 180 §7.1): until then the old file stays on disk, so
+// a rollback of `lxd update` to the old binary finds the file it can read.
+func (c *controller) writeConvertedConfig() {
+	config := c.convertedConfig
+	if config == nil {
+		return
+	}
+	c.convertedConfig = nil
+	if err := WriteConvertedDaemonConfig(c.infoStateDir, *config); err != nil {
+		log.Warn("lxd: daemon.json: converted in memory only: ", err)
+		return
+	}
+	log.Info("lxd: daemon.json converted to sections (", strings.Join(config.Moved, ", "), "); the previous file is ", daemonConfigBackupFile)
 }
 
 // setFatal records a swap that left no running instance behind: active
@@ -198,6 +232,9 @@ func (c *controller) setFatal(err error) {
 	c.running = false
 	c.lastError = err.Error()
 	c.stateAccess.Unlock()
+	if c.coreLog != nil {
+		c.coreLog.follow("")
+	}
 }
 
 // Apply runs the full pipeline: stage → validate (subprocess, instance
@@ -482,6 +519,9 @@ func (c *controller) stopFrom(origin hookOrigin) error {
 	c.activeSHA = ""
 	c.lastError = ""
 	c.stateAccess.Unlock()
+	if c.coreLog != nil {
+		c.coreLog.follow("")
+	}
 	if wasRunning {
 		c.hooks.postStop(origin, previous, "")
 	}
