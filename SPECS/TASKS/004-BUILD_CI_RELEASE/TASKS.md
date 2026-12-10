@@ -2,6 +2,8 @@
 
 > 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
+> **Superseded.** `with_tailscale` is in `LX_TAGS` since 2026-09-04 (lx.31) and in the Android AAR since lx.38; the lists below that drop it describe the first iteration. Current state: [SPEC.md](SPEC.md) §2.1.
+
 ## Build (desktop)
 - [x] `Makefile.lx`: `lx-build` (output `sing-box`), `LX_TAGS`, `LX_LDFLAGS`, version `-lx.N`
 - [x] `LX_TAGS` → client feature set (`DEFAULT_BUILD_TAGS` minus tailscale/ccm/ocm/acme) + `with_purego` + `with_xhttp,with_awg`

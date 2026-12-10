@@ -13,9 +13,8 @@
 
 > **Процедура выпуска → [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.ru.md).**
 > Главное правило: **перед любым тегом проверить дрейф upstream и обычно смержить его себе, и только
-> потом резать релиз/пререлиз.** На ветке `lx-1.14` авто-ребейз на стабильный тег (ниже) заменён
-> ручным `git merge upstream/testing` — пока upstream на `v1.14.*-alpha`, стабильного тега нет, а
-> rc-линия `vX-lx.1-rc.N` сама является форматом поставки.
+> потом резать релиз/пререлиз.** На ветке `lx` авто-ребейз на стабильный тег (ниже) заменён
+> ручным `git merge upstream/stable` (не ребейз; дрейф меряется только по `upstream/stable`).
 
 ---
 
@@ -27,9 +26,9 @@
 
 ### 2.1 Сборка
 - **Desktop-бинарь `sing-box`** (drop-in для лаунчера): цель `make -f Makefile.lx lx-build`, output `sing-box`.
-- **Набор `LX_TAGS`** — upstream feature-set (`release/DEFAULT_BUILD_TAGS`) **минус нерелевантные клиенту**: `with_ccm`/`with_ocm` (прокси Claude Code / OpenAI Codex — серверные AI-сервисы), `with_acme` (серверный выпуск TLS-сертов). Итог = `gvisor/quic/dhcp/wireguard/utls/clash_api/naive_outbound + badlinkname/tfogo_checklinkname0` **+ `with_purego`** (CGO-free кросс-сборка `with_naive_outbound` через prebuilt cronet; библиотека грузится в рантайме → архив обязан её нести, см. §2.4) **+ `with_xhttp,with_awg`** **+ `with_tailscale`** (с 2026-09-04, решение владельца: tailscale-endpoint/DNS-транспорт/DERP в desktop- **и** роутерных бинарях; чистый Go, собирается `CGO_ENABLED=0` на всех целях включая mips/mipsle softfloat; цена — только размер, ~+13 МБ darwin / ~+16 МБ mips; в AAR по-прежнему НЕ входит — `lx:no-tailscale` в `build_libbox`). `Makefile.lx` — единственный источник истины (`make -f Makefile.lx lx-print-tags`).
+- **Набор `LX_TAGS`** — upstream feature-set (`release/DEFAULT_BUILD_TAGS`) **минус нерелевантные клиенту**: `with_ccm`/`with_ocm` (прокси Claude Code / OpenAI Codex — серверные AI-сервисы), `with_acme` (серверный выпуск TLS-сертов). Итог = `gvisor/quic/dhcp/wireguard/utls/clash_api/naive_outbound + badlinkname/tfogo_checklinkname0` **+ `with_purego`** (CGO-free кросс-сборка `with_naive_outbound` через prebuilt cronet; библиотека грузится в рантайме → архив обязан её нести, см. §2.4) **+ `with_xhttp,with_awg`** **+ `with_tailscale`** (с 2026-09-04, решение владельца: tailscale-endpoint/DNS-транспорт/DERP в desktop- **и** роутерных бинарях; чистый Go, собирается `CGO_ENABLED=0` на всех целях включая mips/mipsle softfloat; цена — только размер, ~+13 МБ darwin / ~+16 МБ mips; в AAR тоже входит с lx.38 — `lx:tailscale` в `build_libbox`, см. пункт про `libbox.aar` ниже). `Makefile.lx` — единственный источник истины (`make -f Makefile.lx lx-print-tags`).
 - **`LX_LDFLAGS` обязан содержать `-checklinkname=0`** — иначе `badlinkname`/`tfogo_checklinkname0` ломают линк (`common/badtls` использует `go:linkname` в `crypto/tls`, который Go 1.24 блокирует). Зеркалит upstream `build_libbox`.
-- **Android `libbox.aar`**: `make lib_install && make lib_android` (gomobile, NDK r28 + OpenJDK 17). `with_xhttp`/`with_awg` зашиты в `cmd/internal/build_libbox` (lx:-блок) → попадают в `libbox.aar` (SDK 23) и `libbox-legacy.aar` (SDK 21). Набор тегов AAR = upstream mobile-set, **включая `with_tailscale` + `ts_omit_*`** (с lx.38, D-103 контракта LxBox; до того тег снимался как самая тяжёлая либа в APK; правка обёрнута `// lx:no-tailscale`) + наши две фичи (NDK/CGO-сборка, `with_purego` не нужен).
+- **Android `libbox.aar`**: `make lib_install && make lib_android` (gomobile, NDK r28 + OpenJDK 17). `with_xhttp`/`with_awg` зашиты в `cmd/internal/build_libbox` (lx:-блок) → попадают в `libbox.aar` (SDK 23) и `libbox-legacy.aar` (SDK 21). Набор тегов AAR = upstream mobile-set, **включая `with_tailscale` + `ts_omit_*`** (с lx.38, D-103 контракта LxBox; до того тег снимался как самая тяжёлая либа в APK; правка обёрнута `// lx:begin tailscale`) + наши две фичи (NDK/CGO-сборка, `with_purego` не нужен).
 - Версия `vX.Y.Z-lx.N` через ldflags (из 001); для AAR — через `git describe` внутри `build_libbox`.
 
 ### 2.2 CI-матрица

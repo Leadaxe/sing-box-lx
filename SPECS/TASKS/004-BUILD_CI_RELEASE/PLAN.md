@@ -2,6 +2,8 @@
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
+> **Superseded.** `with_tailscale` is in the desktop `LX_TAGS` since 2026-09-04 (lx.31), so "minus `tailscale`" below no longer holds. Current state: [SPEC.md](SPEC.md) §2.1.
+
 ## 1. Files
 
 | File | Type | Changes |

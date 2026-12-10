@@ -51,13 +51,11 @@ The ownership of the file stays inside the `experimental/cachefile` package;
 
 ### 2.1 `CacheFile.Release()`
 
-A new file `release_lx.go`. An idempotent `Release()`: stops the timer of the
-deferred FakeIP metadata and writes it synchronously, if there is any; under
+A new file `release_lx.go`. An idempotent `Release()`: under
 `dbAccess` sets the flag `released` and takes the pointer to the database;
 removes the registration (§2.3); closes bbolt **outside** `dbAccess`
 (`db.Close()` waits for a transaction in flight, `view`/`batch`/`update` take
-`dbAccess` only for the pointer). The flag is set after the metadata write,
-otherwise the write would run into its own `os.ErrClosed`; idempotency is
+`dbAccess` only for the pointer). Idempotency is
 held by a separate mutex.
 
 After the flag, `view`/`batch`/`update` return `os.ErrClosed` (filtered out by
@@ -68,18 +66,9 @@ no-op); the flag protects specifically against `resetDB`.
 
 ### 2.2 FakeIP metadata survives the takeover
 
-`FakeIPMetadata()` at start does not read the key but reads and **deletes**
-it; it is written back by `Store.Close` of the fakeip store during the
-`scope.Close` of the old Box — the hung Box does not reach it, and for the
-taken-over instance the write would already return `ErrClosed`. Without a
-countermeasure a session without a single allocation would lose the pointer,
-and the next start would do `FakeIPReset` for all allocations.
-
-So `FakeIPMetadata()` puts what it read into the deferred `saveMetadata` (only
-if it is empty there, so as not to overwrite something fresher), and
-`FakeIPReset()` zeroes them. `Release()` always writes the pointer back. The
-reply write of `Store.Close` on the normal path stays, the values coincide:
-after every allocation the store sends the full current state.
+Removed by sync [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): upstream `e13e6ce67` writes the metadata
+synchronously when it reserves a range and no longer deletes it on read, so there is nothing to seed and nothing to flush
+in `Release()`. The takeover itself (§2.1, §2.3) stays.
 
 ### 2.3 A registry by path and a takeover at start
 
@@ -88,8 +77,8 @@ A process registry of open instances by `c.path` (already absolute after
 `Release()` on all foreign instances with the same path (Warn `cache-file:
 taking over <path> from a previous instance still holding it`), and registers
 itself after a successful open. The cleanup in `Start` is now `c.Release`
-instead of a bare `db.Close()`: a normal close also removes the registration
-and flushes the metadata, the registry does not accumulate dead instances.
+instead of a bare `db.Close()`: a normal close also removes the registration,
+the registry does not accumulate dead instances.
 The wait loop stays as protection against a foreign process.
 
 If two Boxes live at the same time (the VPN and an LxBox probe by mistake),
@@ -118,11 +107,8 @@ merge: a conflict in `Start`/`start` of cachefile = check against §2.
     same path starts without waiting (< 900 ms against 10 s), `StoreSelected`
     of A is `os.ErrClosed`, B reads A's data, `checkDatabase` is clean.
     Without `takeOverPath` — red after 9.8 s.
-  - `TestReleaseFlushesPendingFakeIPMetadata` — the deferred metadata is in
-    the file after `Release()`.
-  - `TestFakeIPMetadataSurvivesSessionWithoutAllocations` — a session without
-    allocations → the next instance reads the same pointer; after
-    `FakeIPReset` — nil. Without the seeding — red.
+  - `TestFakeIPMetadataSurvivesSessionWithoutAllocations` — the metadata saved
+    before `Release()` is read by the next instance; after `FakeIPReset` — nil.
   - `TestReleaseIdempotentAndResetDBNoop` — a double `Release()`, `ErrClosed`
     on three paths, `resetDB` after release does not reopen the file (a fresh
     `bbolt.Open` on the path passes).
@@ -137,8 +123,7 @@ merge: a conflict in `Start`/`start` of cachefile = check against §2.
 
 ## 5. Files
 
-- `experimental/cachefile/release_lx.go` — the registry, `takeOverPath`, `Release`, the metadata seeding (new)
+- `experimental/cachefile/release_lx.go` — the registry, `takeOverPath`, `Release` (new)
 - `experimental/cachefile/cache.go` — the `releaseState` field, `scope.Add(c.Release)`, `takeOverPath`/`registerCacheFile` in `start`, the flag in `view`/`batch`/`update`/`resetDB` (`// lx: SPEC 147`)
-- `experimental/cachefile/fakeip.go` — the seeding in `FakeIPMetadata`, the reset in `FakeIPReset` (`// lx: SPEC 147`)
-- `experimental/cachefile/release_lx_test.go` — five tests (new)
+- `experimental/cachefile/release_lx_test.go` — four tests (new)
 - `.github/workflows/lx-ci.yml` — the package in the list of the race run

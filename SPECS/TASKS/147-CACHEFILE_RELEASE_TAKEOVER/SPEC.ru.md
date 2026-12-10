@@ -43,12 +43,10 @@
 
 ### 2.1 `CacheFile.Release()`
 
-Новый файл `release_lx.go`. Идемпотентный `Release()`: останавливает таймер отложенных
-метаданных FakeIP и синхронно записывает их, если есть; под `dbAccess` ставит флаг `released`
+Новый файл `release_lx.go`. Идемпотентный `Release()`: под `dbAccess` ставит флаг `released`
 и забирает указатель на базу; снимает регистрацию (§2.3); закрывает bbolt **вне** `dbAccess`
 (`db.Close()` ждёт транзакцию в полёте, `view`/`batch`/`update` берут `dbAccess` только ради
-указателя). Флаг ставится после записи метаданных, иначе запись упёрлась бы в собственный
-`os.ErrClosed`; идемпотентность держит отдельный мьютекс.
+указателя). Идемпотентность держит отдельный мьютекс.
 
 После флага `view`/`batch`/`update` возвращают `os.ErrClosed` (отфильтровывается `Scope.Close`,
 без шума в логе), `resetDB` ничего не делает — иначе восстановленная паника переоткрыла бы и
@@ -57,15 +55,9 @@
 
 ### 2.2 Метаданные FakeIP переживают перехват
 
-`FakeIPMetadata()` на старте не читает ключ, а читает и **удаляет** его; обратно его пишет
-`Store.Close` fakeip-хранилища во время `scope.Close` старого Box — до него зависший Box не
-доходит, а у перехваченного экземпляра запись уже вернёт `ErrClosed`. Без ответной меры сессия
-без единой выдачи теряла бы указатель, и следующий старт делал бы `FakeIPReset` всем выдачам.
-
-Поэтому `FakeIPMetadata()` кладёт прочитанное в отложенные `saveMetadata` (только если там
-пусто, чтобы не затереть более свежее), а `FakeIPReset()` их обнуляет. `Release()` всегда
-дописывает указатель обратно. Ответная запись `Store.Close` на штатном пути остаётся, значения
-совпадают: после каждой выдачи хранилище шлёт полное текущее состояние.
+Убрано синком [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): апстрим `e13e6ce67` пишет метаданные
+синхронно при резервировании диапазона и не удаляет их при чтении, поэтому засевать и сбрасывать в `Release()` нечего.
+Сам перехват (§2.1, §2.3) остаётся.
 
 ### 2.3 Реестр по пути и перехват на старте
 
@@ -73,7 +65,7 @@
 `start()` перед циклом `bbolt.Open` зовёт `Release()` у всех чужих экземпляров с тем же путём
 (Warn `cache-file: taking over <path> from a previous instance still holding it`), регистрирует
 себя после успешного открытия. Cleanup в `Start` теперь `c.Release` вместо голого `db.Close()`:
-штатное закрытие тоже снимает регистрацию и сбрасывает метаданные, реестр не копит мёртвые
+штатное закрытие тоже снимает регистрацию, реестр не копит мёртвые
 экземпляры. Цикл ожидания остаётся как защита от чужого процесса.
 
 Если два Box живут одновременно (VPN и проба LxBox по ошибке), старший просто теряет кеш:
@@ -98,9 +90,8 @@
   - `TestTakeoverFromUnreleasedInstance` — A открыт и не закрыт; B на том же пути стартует без
     ожидания (< 900 мс против 10 с), `StoreSelected` у A — `os.ErrClosed`, B читает данные A,
     `checkDatabase` чистый. Без `takeOverPath` — красный через 9,8 с.
-  - `TestReleaseFlushesPendingFakeIPMetadata` — отложенные метаданные в файле после `Release()`.
-  - `TestFakeIPMetadataSurvivesSessionWithoutAllocations` — сессия без выдач → следующий
-    экземпляр читает тот же указатель; после `FakeIPReset` — nil. Без засева — красный.
+  - `TestFakeIPMetadataSurvivesSessionWithoutAllocations` — метаданные, сохранённые до
+    `Release()`, читает следующий экземпляр; после `FakeIPReset` — nil.
   - `TestReleaseIdempotentAndResetDBNoop` — двойной `Release()`, `ErrClosed` на трёх путях,
     `resetDB` после release не переоткрывает файл (свежий `bbolt.Open` на путь проходит).
   - `TestNormalCloseUnregisters` — `scope.Close()` снимает регистрацию.
@@ -112,8 +103,7 @@
 
 ## 5. Файлы
 
-- `experimental/cachefile/release_lx.go` — реестр, `takeOverPath`, `Release`, засев метаданных (новый)
+- `experimental/cachefile/release_lx.go` — реестр, `takeOverPath`, `Release` (новый)
 - `experimental/cachefile/cache.go` — поле `releaseState`, `scope.Add(c.Release)`, `takeOverPath`/`registerCacheFile` в `start`, флаг в `view`/`batch`/`update`/`resetDB` (`// lx: SPEC 147`)
-- `experimental/cachefile/fakeip.go` — засев в `FakeIPMetadata`, сброс в `FakeIPReset` (`// lx: SPEC 147`)
-- `experimental/cachefile/release_lx_test.go` — пять тестов (новый)
+- `experimental/cachefile/release_lx_test.go` — четыре теста (новый)
 - `.github/workflows/lx-ci.yml` — пакет в списке race-прогона

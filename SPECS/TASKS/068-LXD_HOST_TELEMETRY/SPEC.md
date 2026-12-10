@@ -301,7 +301,7 @@ Limits:
 
 - the counter starts from zero when the daemon restarts (it is "its own", not the system's);
 - if more than 4 GB of traffic passed between samples, the overflow is invisible and the
-  delta is lost — at a TTL of 2 s this is ~17 Gbit/s, out of reach of the stand;
+  delta is lost — at a TTL of 500 ms this is ~69 Gbit/s, out of reach of the stand;
 - on Linux the extension is not needed and not applied — `/proc/net/dev`
   is 64-bit.
 

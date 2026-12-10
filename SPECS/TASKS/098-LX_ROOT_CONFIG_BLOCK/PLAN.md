@@ -2,6 +2,8 @@
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
+> **Superseded.** This plan describes the first design of the `lx` block (flat `lx.wg.*` keys, the `route.lx_idle_*` aliases). The aliases were removed on 2026-11-02 and the idle keys moved into the `lx.wg.idle` sub-block; the current design is in [SPEC.md](SPEC.md).
+
 ## Files
 
 | File | Tag | Contents |

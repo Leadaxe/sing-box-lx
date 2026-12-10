@@ -46,8 +46,8 @@ v1.14.8 + 5 (17 commits, merge `474f5c2f3`, 2026-12-07) — the entry [177](HIST
 
 What is left:
 
-- the tag `v1.14.8-lx.51` — on the owner's word.
-- A finding from 177 §10 and 171 §10 — the first A query after start hangs for 10 s — is handled by the owner's separate task [177 DNS_UDP_QUERY_RETRANSMIT](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md) (branch `claude/happy-solomon-d44e53`, the link will work after it is merged).
+- the tags are cut: `v1.14.8-lx.51` (2026-12-08) and `v1.14.8-lx.52` (2026-12-09); nothing of this sync is waiting for a release.
+- A finding from 177 §10 and 171 §10 — the first A query after start hangs for 10 s — is handled by the owner's separate task [177 DNS_UDP_QUERY_RETRANSMIT](../177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md) (in `lx`, shipped in `v1.14.8-lx.51`).
 
 ## 4. Upstream behavior changes in force
 
