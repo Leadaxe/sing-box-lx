@@ -285,3 +285,55 @@ func TestInstallInviteName(t *testing.T) {
 		}
 	}
 }
+
+// The daemon works from its state dir on every system, so a relative path of
+// the config (cache.db, a tailscale state_directory) lands there, not in "/";
+// its own paths stay where they pointed from the starting directory.
+func TestEnterStateDirOnEverySystem(t *testing.T) {
+	start := t.TempDir()
+	t.Chdir(start)
+	options := absDaemonPaths(lxd.Options{
+		StateDir:   "lxd-state",
+		LogFile:    "lxd.log",
+		ConfigPath: "seed.json",
+	})
+	if err := enterStateDir(options.StateDir); err != nil {
+		t.Fatal(err)
+	}
+	workDir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDir, err := filepath.EvalSymlinks(filepath.Join(start, "lxd-state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotDir, err := filepath.EvalSymlinks(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotDir != wantDir {
+		t.Fatalf("working directory %q, want the state dir %q", gotDir, wantDir)
+	}
+	for name, path := range map[string]string{"log": options.LogFile, "seed": options.ConfigPath} {
+		if filepath.Dir(path) != filepath.Dir(options.StateDir) {
+			t.Fatalf("%s path %q is not beside the state dir %q", name, path, options.StateDir)
+		}
+	}
+	if err = os.WriteFile("cache.db", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(filepath.Join(wantDir, "cache.db")); err != nil {
+		t.Fatalf("relative cache.db is not in the state dir: %v", err)
+	}
+}
+
+func TestEnterStateDirRefusesFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("taken", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := enterStateDir(absPathOr("taken")); err == nil {
+		t.Fatal("entering a file as the state dir succeeded")
+	}
+}

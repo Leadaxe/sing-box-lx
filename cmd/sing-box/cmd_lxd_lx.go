@@ -303,20 +303,53 @@ func lxdMain(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	daemonOptions = absDaemonPaths(daemonOptions)
+	if err = enterStateDir(daemonOptions.StateDir); err != nil {
+		return err
+	}
 	return lxd.Run(globalCtx, daemonOptions)
+}
+
+// absDaemonPaths makes the daemon's own paths absolute against the working
+// directory the process started in, before enterStateDir leaves it: the state
+// dir, the log and the -c seed.
+func absDaemonPaths(options lxd.Options) lxd.Options {
+	options.StateDir = absPathOr(options.StateDir)
+	if options.LogFile != "" {
+		options.LogFile = absPathOr(options.LogFile)
+	}
+	if options.ConfigPath != "" {
+		options.ConfigPath = absPathOr(options.ConfigPath)
+	}
+	return options
+}
+
+// enterStateDir moves the daemon into its state dir, on every system and in
+// every mode (console, procd, systemd, launchd, the Windows SCM): the core
+// resolves a relative path of the config (cache_file's cache.db, a tailscale
+// state_directory, Taildrop) against the working directory, which under a
+// service manager is "/" or System32. The dir is created first, as Run would.
+func enterStateDir(stateDir string) error {
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return E.Cause(err, "lxd: create the state directory")
+	}
+	if err := os.Chdir(stateDir); err != nil {
+		return E.Cause(err, "lxd: enter the state directory")
+	}
+	return nil
 }
 
 // lxdServiceBody prepares the daemon inside the SCM handler: daemon.json,
 // the log taken over, the self-check (strict here), libcronet pinned, the
-// working directory moved into the state dir — relative paths of the config
-// (cache.db, a tailscale state_directory) resolve there, not in System32
-// (SPEC 103 §4.2 p. 1).
+// working directory moved into the state dir like on every other system —
+// relative paths of the config resolve there, not in System32 (SPEC 103
+// §4.2 p. 1).
 func lxdServiceBody(cmd *cobra.Command) (lxd.ServiceBody, error) {
 	daemonOptions, err := lxdDaemonOptions(cmd)
 	if err != nil {
 		return nil, err
 	}
-	daemonOptions.StateDir = absPathOr(daemonOptions.StateDir)
+	daemonOptions = absDaemonPaths(daemonOptions)
 	release := lxd.TakeOverLog(daemonOptions)
 	daemonOptions.LogTakenOver = true
 	fail := func(err error) (lxd.ServiceBody, error) {
@@ -331,8 +364,8 @@ func lxdServiceBody(cmd *cobra.Command) (lxd.ServiceBody, error) {
 	if pinCronetLibrary != nil {
 		pinCronetLibrary()
 	}
-	if err = os.Chdir(daemonOptions.StateDir); err != nil {
-		return fail(E.Cause(err, "lxd: enter the state directory"))
+	if err = enterStateDir(daemonOptions.StateDir); err != nil {
+		return fail(err)
 	}
 	return func(ctx context.Context) error {
 		if release != nil {
