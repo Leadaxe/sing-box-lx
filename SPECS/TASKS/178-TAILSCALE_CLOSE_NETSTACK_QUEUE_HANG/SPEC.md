@@ -147,8 +147,13 @@ through the tailnet at the moment of the close).
   this task.
 - Which of the three explanations filled the queue on the router.
 - Removal: with the move to the 1.15 line (its tailscale has no gVisor
-  netstack), or when tailscale closes the queue before the aborts in
-  `Impl.Close` — check on every bump of `github.com/sagernet/tailscale`.
+  netstack), or when the fork of the 1.14 line picks up the fix of
+  Tailscale itself. Commit `3c0508fa2` of tailscale/tailscale (2026-10-13,
+  "avoid deadlocks on full outbound queues") closes the link endpoint in
+  `Impl.Close` before the aborts and makes the queue write non-blocking. The
+  fork pinned here is based on Tailscale 1.102.1 and does not have it; the
+  pin is the one of upstream sing-box 1.14, so upstream has the same hang.
+  Check on every bump of `github.com/sagernet/tailscale`.
 
 ## 6. Files
 
