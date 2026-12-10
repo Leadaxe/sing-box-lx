@@ -88,9 +88,15 @@
 
 - `WARN lxd: tailscale.taildrop_dir /srv/x/taildrop: /srv/x belongs to uid 1000 (alice), mode 0755; every directory down to the Taildrop folder must be root's and writable only by root. Taildrop goes to <state_dir>/taildrop. Give /srv/x to root (chown root /srv/x) or set another tailscale.taildrop_dir`
 - `WARN lxd: tailscale "<tag>": taildrop_directory /etc: group root, mode 0755; an existing Taildrop folder must have the group of taildrop_owner (nogroup) and no write for group and others. Taildrop of this node goes to <taildrop_dir>/<node name>. Run chgrp nogroup /etc and chmod 0750 /etc only if the folder is made for Taildrop; otherwise set another taildrop_directory`
-- `WARN lxd: tailscale.taildrop_dir /tmp/sing-box-lxd/taildrop: /tmp/sing-box-lxd belongs to uid 501 (alice), it was created before the daemon; Taildrop goes to <state_dir>/taildrop. Remove /tmp/sing-box-lxd`
+- `WARN lxd: tailscale.taildrop_dir /tmp/sing-box-lxd/taildrop: /tmp/sing-box-lxd belongs to uid 501 (alice) again after it was moved aside; Taildrop goes to <state_dir>/taildrop. Find who creates /tmp/sing-box-lxd`
 
-**`<temp>/sing-box-lxd`, занятая до демона.** `<temp>` — это `/tmp`, sticky и открытая на запись всем, поэтому другой пользователь может создать `/tmp/sing-box-lxd` первым. Демон делает её через `Mkdir`; при `EEXIST` открывает существующую запись с `O_NOFOLLOW|O_DIRECTORY` и проверяет по `fstat`: владелец root, у группы и остальных нет `w`. Иначе — третий `WARN` выше и запасная папка. Папку, которую root создал в sticky-`/tmp`, никто другой не удалит и не подменит.
+**`<temp>/sing-box-lxd`, занятая до демона.** `<temp>` — это `/tmp`, sticky и открытая на запись всем, поэтому другой пользователь может создать `/tmp/sing-box-lxd` первым. Правило касается каждой папки собственной раскладки демона, чей родитель sticky (по умолчанию только `<temp>/sing-box-lxd`); папку оператора судят правила выше.
+
+1. Демон делает папку через `Mkdir`. При `EEXIST` открывает существующую запись с `O_NOFOLLOW|O_DIRECTORY` и проверяет по `fstat`: владелец root, у группы и остальных нет `w`. Ссылка или файл на её месте не открываются.
+2. Чужой записи — одна попытка: демон переименовывает её в сторону, в `<имя>.foreign-<unix time>` в том же родителе (`renameat` атомарен; без замены существующей записи: `RENAME_NOREPLACE` на Linux, `RENAME_EXCL` на macOS), и повторяет шаг 1. Ничего не удаляется, внутри чужой записи ничего не трогается, рекурсии нет. `WARN lxd: /tmp/sing-box-lxd belonged to uid 501 (alice); moved to /tmp/sing-box-lxd.foreign-1765430000 and created anew`.
+3. Если переименовать не удалось или новая запись снова чужая (другой пользователь успел ещё раз) — третий `WARN` выше, с uid захватившего, и запасная папка.
+
+Демон стартует в любом случае: отказ старта дал бы любому локальному пользователю выключить VPN одной командой `mkdir`. Удаления вместо переименования нет: root рекурсивно удалял бы чужое дерево, это отдельный риск, а гонка та же. Папку, которую root создал в sticky-`/tmp`, никто другой не удалит и не подменит.
 
 Это заменяет проверку из [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.ru.md) §3.2 шаг 5 для демона от root на unix.
 
@@ -204,7 +210,7 @@
 - **Пересечения §4.1**, каждое отдельно: отказ старта со своим текстом; `taildrop_dir` внутри `<state_dir>` и запасная — разрешены.
 - **§4.3**, каждая строка: `422` со своим текстом; строго внутри своей папки состояния — разрешено; равна ей — `422`.
 - **§4.2**: папка другого пользователя на пути; папка root, открытая на запись группе; sticky-`/tmp` root с папкой root под ней — разрешено, с папкой другого пользователя под ней — отказ; существующая папка `root:root 0755` (как `/etc`) и `root:root 0700` (как `/root`) — отказ; `root:<группа> 0750` — работает; непрошедшая папка подключения — папка узла по умолчанию в конфиге ядра, `WARN`.
-- **`/tmp/sing-box-lxd`, занятая первой**: создана другим пользователем или ссылка на другую папку — запасная папка со своим `WARN`; создана root раньше — используется.
+- **`/tmp/sing-box-lxd`, занятая первой**: создана другим пользователем, ссылка, файл — переименована в `.foreign-<время>` нетронутой, создана заново, используется, один `WARN`; имя `.foreign-<время>` уже занято — без замены, запасная папка; занята снова сразу после переименования (тестовый хук между шагами) — запасная папка с uid в `WARN`; создана root раньше — используется; старт не падает никогда.
 - **§4.4**: `taildrop_dir`, заданная через ссылку на `<state_dir>/hooks`, — отказ; ссылка другого пользователя внутри цели ссылки root — отказ; больше 40 ссылок — отказ; `/tmp` на macOS через `/private/tmp` — умолчание работает.
 - **Проверка хуков** отвергает принятый файл, положенный в `<state_dir>/hooks`.
 - **Файловая система без владельцев**: образ `vfat` как `taildrop_dir` — запасная папка со своим `WARN`.

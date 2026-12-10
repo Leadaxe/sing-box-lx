@@ -88,9 +88,15 @@ One `WARN` names the directory, what is wrong with it, and what to do:
 
 - `WARN lxd: tailscale.taildrop_dir /srv/x/taildrop: /srv/x belongs to uid 1000 (alice), mode 0755; every directory down to the Taildrop folder must be root's and writable only by root. Taildrop goes to <state_dir>/taildrop. Give /srv/x to root (chown root /srv/x) or set another tailscale.taildrop_dir`
 - `WARN lxd: tailscale "<tag>": taildrop_directory /etc: group root, mode 0755; an existing Taildrop folder must have the group of taildrop_owner (nogroup) and no write for group and others. Taildrop of this node goes to <taildrop_dir>/<node name>. Run chgrp nogroup /etc and chmod 0750 /etc only if the folder is made for Taildrop; otherwise set another taildrop_directory`
-- `WARN lxd: tailscale.taildrop_dir /tmp/sing-box-lxd/taildrop: /tmp/sing-box-lxd belongs to uid 501 (alice), it was created before the daemon; Taildrop goes to <state_dir>/taildrop. Remove /tmp/sing-box-lxd`
+- `WARN lxd: tailscale.taildrop_dir /tmp/sing-box-lxd/taildrop: /tmp/sing-box-lxd belongs to uid 501 (alice) again after it was moved aside; Taildrop goes to <state_dir>/taildrop. Find who creates /tmp/sing-box-lxd`
 
-**`<temp>/sing-box-lxd` taken before the daemon.** `<temp>` is `/tmp`, sticky and writable by everyone, so another user can create `/tmp/sing-box-lxd` first. The daemon makes it with `Mkdir`; on `EEXIST` it opens the existing entry with `O_NOFOLLOW|O_DIRECTORY` and checks it by `fstat`: owner root, no `w` for group and others. Otherwise — the third `WARN` above and the fallback. A folder root created in a sticky `/tmp` cannot be removed or replaced by anyone else.
+**`<temp>/sing-box-lxd` taken before the daemon.** `<temp>` is `/tmp`, sticky and writable by everyone, so another user can create `/tmp/sing-box-lxd` first. The rule covers every folder of the daemon's own layout whose parent is sticky (by default only `<temp>/sing-box-lxd`); an operator's folder is judged by the rules above.
+
+1. The daemon makes the folder with `Mkdir`. On `EEXIST` it opens the existing entry with `O_NOFOLLOW|O_DIRECTORY` and checks it by `fstat`: owner root, no `w` for group and others. A link or a file in its place fails the open.
+2. A foreign entry gets one attempt: the daemon renames it aside to `<name>.foreign-<unix time>` in the same parent (`renameat` is atomic; without replacing an existing entry: `RENAME_NOREPLACE` on Linux, `RENAME_EXCL` on macOS), then repeats step 1. Nothing is deleted, nothing inside the foreign entry is touched, there is no recursion. `WARN lxd: /tmp/sing-box-lxd belonged to uid 501 (alice); moved to /tmp/sing-box-lxd.foreign-1765430000 and created anew`.
+3. When the rename fails or the new entry is foreign again (the other user was faster once more) — the third `WARN` above, with the uid of the one who took it, and the fallback.
+
+The daemon starts in every case: refusing the start would let any local user turn off the VPN with one `mkdir`. The entry is not deleted instead of renamed: root would remove a foreign tree recursively, which is a risk of its own, and the race is the same. A folder root created in a sticky `/tmp` cannot be removed or replaced by anyone else.
 
 This replaces the check of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 step 5 for a daemon that runs as root on unix.
 
@@ -204,7 +210,7 @@ So the core keeps its upstream code: no file manager of the daemon, no opening o
 - **§4.1 overlaps**, each one: the start refused with its text; `taildrop_dir` inside `<state_dir>` and the fallback — allowed.
 - **§4.3**, each row: `422` with its text; strictly inside the node's own state directory — allowed; equal to it — `422`.
 - **§4.2**: a directory of another user on the way; a root's group-writable directory; a root's sticky `/tmp` with a root's folder below — allowed, with a folder of another user below — refused; an existing folder `root:root 0755` (`/etc`-like) and `root:root 0700` (`/root`-like) — refused; `root:<group> 0750` — works; a connection's folder that fails — the node's default folder in the core's config, the `WARN`.
-- **`/tmp/sing-box-lxd` taken first**: created by another user, or a link to another directory — the fallback with its `WARN`; created by root earlier — used.
+- **`/tmp/sing-box-lxd` taken first**: created by another user, a link, a file — moved aside to `.foreign-<time>` untouched, created anew, used, one `WARN`; the name `.foreign-<time>` already taken — no replacement, the fallback; taken again right after the rename (a test hook between the steps) — the fallback with the uid in the `WARN`; created by root earlier — used; the start never fails.
 - **§4.4**: `taildrop_dir` given through a link to `<state_dir>/hooks` — refused; a link of another user inside the target of a root's link — refused; more than 40 links — refused; `/tmp` on macOS through `/private/tmp` — the default works.
 - **The hooks' gate** rejects a received file put into `<state_dir>/hooks`.
 - **A file system without owners**: a `vfat` image as `taildrop_dir` — the fallback with its `WARN`.
