@@ -24,8 +24,12 @@ package tailscale
 // loops, logging "ReadContext-for-write" at trace level on each turn. The
 // window is the first steps of tsnet.Server.close, up to netstack.Close.
 //
-// Drop this with the move to the 1.15 line: its tailscale has no gVisor
-// netstack and no such queue.
+// Tailscale fixed the order itself in tailscale/tailscale 3c0508fa2
+// (2026-10-13, "avoid deadlocks on full outbound queues"): Impl.Close closes
+// the link endpoint before the aborts. This file takes the same step from
+// outside, for the pin of the 1.14 line, which predates that commit. Drop it
+// when the pinned tailscale has that commit, or with the move to the 1.15
+// line: its tailscale has no gVisor netstack and no such queue.
 
 import (
 	"github.com/sagernet/sing-tun"
