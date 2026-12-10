@@ -64,6 +64,19 @@ The defect is in the code of Tailscale itself: the original
 `tailscale.com@v1.102.1` has the same order. The 1.15 line of upstream has
 a rewritten tailscale without a gVisor netstack.
 
+Tailscale fixed it in commit `3c0508fa2` (2026-10-13, "avoid deadlocks on
+full outbound queues"), in two parts. `Impl.Close` closes the link endpoint
+right after cancelling the reader and before the aborts: the step this task
+takes from outside. And a write into a full queue no longer waits: the
+packet is dropped with `ErrNoBufferSpace`, because the goroutine that
+drains the queue can be the one that writes (the reader hands a packet of
+the node to itself back to gVisor, `DeliverLoopback`, and gVisor answers on
+the same goroutine). The second part is not reproduced here: it is inside
+the tailscale module and needs a fork of it. On the 1.14 line a full queue
+can therefore still stop the traffic of the node while the box runs; this
+task guarantees only that such a state does not block the close, so an
+apply or a restart brings the endpoint back.
+
 ## 3. What is done
 
 `protocol/tailscale/close_netstack_lx.go` (new) and one insertion in
@@ -154,6 +167,10 @@ through the tailnet at the moment of the close).
   fork pinned here is based on Tailscale 1.102.1 and does not have it; the
   pin is the one of upstream sing-box 1.14, so upstream has the same hang.
   Check on every bump of `github.com/sagernet/tailscale`.
+- The run-time half of the Tailscale fix (a write into a full queue does not
+  wait) — only with a fork of `github.com/sagernet/tailscale`, the fifth
+  one. Not planned; to be decided if the traffic of a tailscale endpoint
+  stops on a running box in the field.
 
 ## 6. Files
 
