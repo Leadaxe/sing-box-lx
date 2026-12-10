@@ -125,11 +125,17 @@ The real `tsnet.Server.Close` is measured on the stand of
 `tailscale` endpoint, no network, log level `trace`): 0
 `ReadContext-for-write` lines in 7 closes, on a node with no connections.
 
-Not checked: the close of a real tsnet with several hundred TCP
-connections, and a router. Check on a stand with a `tailscale` endpoint in
-a live tailnet, the log level `trace` and several hundred TCP connections
-through the tailnet: an apply returns, and the number of
-`ReadContext-for-write` lines in the log at the close is small.
+`protocol/tailscale/close_box_lx_test.go` checks the wiring on a real
+tsnet: a box with a `tailscale` endpoint and no network, 300 connections of
+the node to itself (601 endpoints in the netstack of tsnet against a queue
+of 512), `box.Close` bounded by 10 s. The close returns in ~1.5 ms, with 0
+`ReadContext-for-write` lines in a `trace` log. With the workaround
+replaced by a no-op the close does not return, and the core logs
+`close endpoint/tailscale[ts] take too much time to finish!`, the line seen
+on the router.
+
+Not checked: a router and a live tailnet (peers, a control server, traffic
+through the tailnet at the moment of the close).
 
 ## 5. What remains open
 
@@ -161,4 +167,6 @@ through the tailnet: an apply returns, and the number of
   `closeNetstackQueueLx` (new)
 - `protocol/tailscale/endpoint.go` — `postStart`, one line `// lx: SPEC 178`
 - `protocol/tailscale/close_netstack_lx_test.go` — tests (new)
+- `protocol/tailscale/close_box_lx_test.go` — the close of a box with a
+  real tsnet (new)
 - `lx-test/tsclose/` — the diagnostic stand of the analysis, removed
