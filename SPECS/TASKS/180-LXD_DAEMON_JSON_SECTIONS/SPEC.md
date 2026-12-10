@@ -130,7 +130,7 @@ At start, after `daemon.json` is read and before the control listener comes up:
 
 The key name in the text is the one that failed. Lying inside `<state_dir>` is allowed: three of the defaults do. The reasons: Tailscale cleanup deletes subdirectories of `<tailscale_dir>`, the resource store owns its whole directory, and the hooks directory is root-gated.
 
-[182](../182-LXD_FOREIGN_DIRS/SPEC.md) changes this for a folder another user can write (§2 there): `core.dir`, `resources.dir` and `tailscale.dir` in such a folder do not refuse the start and get nothing created in them; only the function of that directory is off, with a `WARN`. For `core.dir` the process does not enter it (step 4) and the core does not start while the control channel works ([182](../182-LXD_FOREIGN_DIRS/SPEC.md) §4.6). The refusals of this table stay for the cases it lists.
+[182](../182-LXD_FOREIGN_DIRS/SPEC.md) changes this for a folder another user can write (§2 there): `core.dir`, `resources.dir` and `tailscale.dir` in such a folder do not refuse the start and get nothing created in them; only the function of that directory is off, with a `WARN`. For `core.dir` the process does not enter it (step 4) and the core does not start while the control channel works ([182](../182-LXD_FOREIGN_DIRS/SPEC.md) §4.6). For `core.dir` the rows "cannot be created", "is not a directory" and "cannot enter" become the same "the core does not start" ([182](../182-LXD_FOREIGN_DIRS/SPEC.md) §4.6); the overlaps stay refusals of the start.
 
 ### 3.3 Changing a directory on a working machine
 
