@@ -117,7 +117,8 @@ curl -s http://127.0.0.1:9091/admin/status
 | `core.log.max_size_mb`, `max_backups`, `max_age_hours` | `3`, `1`, `24` | границы собственного лог-файла ядра, когда конфиг пишет `log.output` в файл: демон копирует его в `.1` и обрезает на месте |
 | `resources.dir` | `<state_dir>/resources` | хранилище ресурсов; `/admin/info.resources_dir` |
 | `tailscale.dir` | `<state_dir>/tailscale` | зона каталогов состояния Tailscale |
-| `tailscale.taildrop_dir` | `<temp>/sing-box-lxd/taildrop` | принятые файлы Taildrop; `<temp>` — `$TMPDIR` или `/tmp`, на Windows системный временный каталог SYSTEM. Если папка там — симлинк, не каталог или чужая, Taildrop уходит в `<state_dir>/taildrop` с `WARN` |
+| `tailscale.taildrop_dir` | `<temp>/sing-box-lxd/taildrop` | принятые файлы Taildrop; `<temp>` — `$TMPDIR` или `/tmp`, на Windows системный временный каталог SYSTEM. Если папкой нельзя пользоваться, Taildrop выключается у узлов без своей `taildrop_directory`, с `WARN`; демон стартует — [ниже](#taildrop-кому-принадлежат-принятые-файлы) |
+| `tailscale.taildrop_owner` | `nobody` | кому принадлежат принятые файлы, когда демон работает от root: `"user"` или `"user:group"`, имя или число. `root`, uid `0`, группа `0` или ненайденное имя выключают Taildrop на всех узлах с `WARN`. На Windows и у демона не от root ключ не действует ([владелец файлов Taildrop](../SPECS/TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md)) |
 | `tailscale.state_gc` | `true` | `false` выключает автоматическое удаление незанятых каталогов состояния; срок файлов Taildrop работает дальше |
 | `tailscale.state_retention_days` | `7` | сколько суток работы самого демона хранится незанятый каталог состояния, прежде чем демон его удалит. `0` или нет ключа — 7; отрицательное — отказ старта. Часы машины не участвуют ([очистка состояния Tailscale](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md)) |
 | `tailscale.taildrop_retention_days` | `7` | сколько суток работы демона принятый файл лежит во входящих узла под `taildrop_dir`. `0` или нет ключа — 7; отрицательное — отказ старта ([очистка состояния Tailscale](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md) §6а) |
@@ -128,8 +129,9 @@ curl -s http://127.0.0.1:9091/admin/status
 Относительный каталог берётся от state-каталога. Недостающие каталоги демон
 создаёт с `0700`, свои файлы пишет с `0600`. Каталог, который совпадает со
 state-каталогом или содержит его, лежит в `<state_dir>/hooks`, совпадает с
-другим из четырёх или вложен в него, — отказ старта с ключом и путём в
-сообщении. `/admin/info` отдаёт `core_dir`, `resources_dir`, `tailscale_dir` и
+другим из `core.dir`, `resources.dir`, `tailscale.dir` или вложен в него, —
+отказ старта с ключом и путём в сообщении; `taildrop_dir` старт не роняет
+(вместо этого выключается Taildrop, см. ниже). `/admin/info` отдаёт `core_dir`, `resources_dir`, `tailscale_dir` и
 `taildrop_dir`, абсолютными.
 
 **Старая плоская форма** (`listen`, `log_file`, `tailscale_state_retention_days`, …)
@@ -157,6 +159,72 @@ Taildrop — отказ (`422`). Демон меняет только копию
 прислал клиент. Каталоги, которые не занимает ни один узел, удаляются через
 `tailscale.state_retention_days` вместе с папкой Taildrop узла
 ([очистка состояния Tailscale](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md)).
+
+#### Taildrop: кому принадлежат принятые файлы
+
+Байты и имя файла выбирает пир tailnet, который его прислал. Под демоном от
+root такой файл принадлежал бы root, а файлы root проходят любую проверку
+«владелец — root», в том числе проверку хуков. Поэтому на Linux, OpenWrt и
+macOS принятый файл принадлежит `tailscale.taildrop_owner` (по умолчанию
+`nobody`), права `0600`, а папки Taildrop — root, группа владельца, права
+`0750`:
+
+| Что | Владелец | Права |
+|---|---|---|
+| `<temp>/sing-box-lxd`, `taildrop_dir`, папка узла `<taildrop_dir>/<тег>-<хеш>` | `root:<группа taildrop_owner>` | `0750` |
+| принятый файл, недокачанный (`*.partial`) | `taildrop_owner` | `0600` |
+
+Пишет в папку Taildrop только root. Владелец видит её содержимое и читает
+файлы, но удалить или переименовать их руками не может: удаляет лаунчер через
+демон, остальное уходит через `tailscale.taildrop_retention_days`. Под `nobody`
+в одной системе часто работает несколько служб; каждая может прочитать и
+изменить принятые файлы, но ни одна не может добавить, подменить файл или
+запустить его от root. Для изоляции задайте в `taildrop_owner` отдельного
+пользователя.
+
+Папкой Taildrop — `taildrop_dir` или `taildrop_directory` подключения —
+демон пользуется, только если каждый каталог от `/` до неё принадлежит root и
+пишется только root (sticky-`/tmp` выше допустим), по ссылкам демон идёт,
+только если они принадлежат root, а существующая папка принадлежит root с
+группой владельца и без записи для группы и остальных. Отсутствующую папку
+демон создаёт в таком виде. Поэтому `/etc` и `/root` не годятся, папка в
+домашнем каталоге пользователя тоже: файлы доходят до пользователя через
+лаунчер. Папка, которая не прошла, другой не заменяется: узел получает
+`disable_taildrop` в копии конфига для ядра, ничего не принимает и не
+отправляет, а демон пишет, что исправить:
+
+```
+WARN lxd: tailscale "<tag>": taildrop_directory /etc: group root, mode 0755; an existing Taildrop folder must have the group of taildrop_owner (nogroup) and no write for group and others. Taildrop is off on this node (no receiving, no sending). Run chgrp nogroup /etc and chmod 0750 /etc only if the folder is made for Taildrop; otherwise set another taildrop_directory
+```
+
+| `taildrop_directory` (владелец `nobody`, группа `nogroup`) | Результат |
+|---|---|
+| `/srv/inbox`, `/srv` у root `0755`, `inbox` нет | создана `root:nogroup 0750`; работает |
+| `/srv/inbox` создана как `root:root 0755` | Taildrop узла выключен, `WARN` с `chgrp`/`chmod` |
+| `/tmp/inbox`, её раньше создал другой пользователь | Taildrop узла выключен, `WARN` |
+| `/home/alice/Downloads/inbox` | `/home/alice` не у root: Taildrop узла выключен |
+| папка состояния узла, `<state_dir>`, `core.dir`, `resources.dir`, `tailscale.dir`, `<state_dir>/hooks`, папка `sing-box` или папка, которая содержит одну из них | `422` |
+| внутри `<state_dir>/hooks`, `resources.dir`, `core.dir` или внутри `tailscale.dir`, кроме папки состояния своего узла | `422` |
+
+`taildrop_dir` подчиняется тем же правилам, проверка — на старте. Если ею
+нельзя пользоваться (в том числе если она совпадает с папкой демона или
+содержит её), Taildrop выключен у узлов без своей `taildrop_directory`, а
+демон, VPN и остальные узлы работают. Если `/tmp/sing-box-lxd` раньше демона
+создал другой пользователь, демон один раз отодвигает эту запись в
+`/tmp/sing-box-lxd.foreign-<время>` (ничего не удаляет и внутрь не заходит) и
+создаёт свою; если её снова заняли, Taildrop выключен, в `WARN` — uid
+захватчика. Когда папку исправили, Taildrop возвращается на следующем старте
+(`taildrop_dir`) или следующем применении (папка подключения). У узла, где
+пользователь сам включил `disable_taildrop`, проверки и `WARN` нет, и ядро его
+папку не трогает: принятые раньше файлы остаются на диске, но не видны в
+списке, пока Taildrop снова не включат.
+
+На каждом старте демон возвращает своим папкам группу и права, а файлам в
+папках узлов — владельца (`INFO lxd: Taildrop: 3 received files in <path>
+given to nobody`); явную папку подключения он не обходит. Смена
+`taildrop_owner` действует со следующего старта. На USB-диске без владельцев
+(`vfat`, `exfat`, `ntfs`) ни одна папка не проходит: Taildrop выключен с
+`WARN`. Вне демона (L×Box, CLI) файлы получают владельца и права, как в апстриме.
 
 ### 3.1. listen: один адрес или несколько
 
