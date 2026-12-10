@@ -1,5 +1,7 @@
 # HISTORY — SPEC 139: проверка соединения
 
+> 🌐 English version: **[HISTORY.md](HISTORY.md)**.
+
 Как менялась [SPEC 139](SPEC.ru.md) и что отвергнуто. Актуальное состояние —
 в SPEC.
 
