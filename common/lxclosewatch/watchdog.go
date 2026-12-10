@@ -67,6 +67,7 @@ func Start(logger logger.Logger, what string, threshold time.Duration, pending f
 	if logger == nil || threshold <= 0 {
 		return w
 	}
+	trackArmed(w)
 	w.timer = time.AfterFunc(threshold, w.fire)
 	return w
 }
@@ -79,6 +80,7 @@ func (w *Watchdog) Stop() {
 		return
 	}
 	w.timer.Stop()
+	trackStopped(w)
 	w.access.Lock()
 	fired := w.fired
 	w.access.Unlock()
@@ -88,6 +90,8 @@ func (w *Watchdog) Stop() {
 }
 
 func (w *Watchdog) fire() {
+	wrote := true
+	defer func() { trackFired(w, wrote) }()
 	w.access.Lock()
 	w.fired = true
 	w.access.Unlock()
@@ -101,6 +105,7 @@ func (w *Watchdog) fire() {
 		if len(pending) == 0 {
 			// Everything returned between the timer firing and the pass
 			// completing; nothing is stuck, so nothing to dump.
+			wrote = false
 			return
 		}
 		header.WriteString("; not returned yet: [")

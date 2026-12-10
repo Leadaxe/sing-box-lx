@@ -695,6 +695,7 @@ func (s *Box) start() error {
 }
 
 func (s *Box) Close() error {
+	defer s.observeCloseLx()() // lx: SPEC 182 — lxd bounds a close of the core that does not return
 	// lx: SPEC 030 — fast shutdown. Stop the idle/urltest tick and close every
 	// WG/AWG UDP socket BEFORE the scope closes the endpoints. Without this,
 	// endpoints are torn down while the tick is still issuing wakes: each
