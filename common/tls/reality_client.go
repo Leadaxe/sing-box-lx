@@ -49,6 +49,8 @@ type RealityClientConfig struct {
 	publicKey []byte
 	shortID   [8]byte
 	keyShare  string // lx: SPEC 089 — C.RealityKeyShare*
+	// lx: SPEC 053 — reality.client_version
+	clientVer [3]byte
 }
 
 func NewRealityClient(ctx context.Context, logger logger.ContextLogger, serverAddress string, options option.OutboundTLSOptions) (Config, error) {
@@ -91,8 +93,13 @@ func newRealityClient(ctx context.Context, logger logger.ContextLogger, serverAd
 	default:
 		return nil, E.New("unknown reality key_share: ", options.Reality.KeyShare, " (expected \"hybrid\" or \"classical\")")
 	}
+	// lx: SPEC 053 — reality.client_version, checked at load time.
+	clientVer, err := parseRealityClientVersion(options.Reality.ClientVersion)
+	if err != nil {
+		return nil, err
+	}
 
-	var config Config = &RealityClientConfig{ctx, uClient.(*UTLSClientConfig), publicKey, shortID, options.Reality.KeyShare}
+	var config Config = &RealityClientConfig{ctx, uClient.(*UTLSClientConfig), publicKey, shortID, options.Reality.KeyShare, clientVer}
 	if options.KernelRx || options.KernelTx {
 		if !C.IsLinux {
 			return nil, E.New("kTLS is only supported on Linux")
@@ -244,10 +251,11 @@ func (e *RealityClientConfig) prepareClientHello(conn net.Conn) (*utls.UConn, *r
 	// lx: SPEC 053 — Xray v26.7.11 (XTLS/Xray-core@af7eb68) включил
 	// minClientVer=26.3.27 по умолчанию. Апстримный `1, 8, 2` ниже порога:
 	// сервер не отдаёт ошибку, а молча проксирует на камуфляжный dest.
-	// Объявляем минимум — сравнение там `>=`, выше не нужно.
-	hello.SessionId[0] = 26
-	hello.SessionId[1] = 3
-	hello.SessionId[2] = 27
+	// Объявляем минимум — сравнение там `>=`, выше не нужно. Узел может
+	// задать свою версию полем reality.client_version (по умолчанию 26.3.27).
+	hello.SessionId[0] = e.clientVer[0]
+	hello.SessionId[1] = e.clientVer[1]
+	hello.SessionId[2] = e.clientVer[2]
 	binary.BigEndian.PutUint32(hello.SessionId[4:], uint32(nowTime.Unix()))
 	copy(hello.SessionId[8:], e.shortID[:])
 	if debug.Enabled {
@@ -351,6 +359,7 @@ func (e *RealityClientConfig) Clone() Config {
 		e.publicKey,
 		e.shortID,
 		e.keyShare,
+		e.clientVer, // lx: SPEC 053
 	}
 }
 
