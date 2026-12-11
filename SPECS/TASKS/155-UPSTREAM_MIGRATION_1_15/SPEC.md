@@ -348,6 +348,17 @@ The build after resolving the conflicts **will not pass** without the work of §
   - The comment change of `close_netstack_lx.go` (178) is not taken: the file is not on this line; the 178 spec
     keeps its 1.15 paragraph next to the new text of `lx`.
   - Not checked: a router, procd, a live tailnet.
+- **2026-12-11, `lx` merged up to `8456c71f3` (`v1.14.8-lx.52` + 112, the unreleased `lx.53`)**, one merge of
+  `lx`, no `testing` sync; the gitlinks of the fork submodules did not move.
+  - [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) (Taildrop files belong to `taildrop_owner`) and
+    [183](../183-LXD_FOREIGN_DIRS/SPEC.md) (trusted folders, the refused start on a foreign state directory with
+    waiting, restart limits procd `respawn 600 5 10` and systemd `StartLimitBurst=10`) came in as on `lx`: `lxd/`
+    is byte for byte the one of `lx`.
+  - The hook of 181 sits where it does on 1.14: sing-box's own Taildrop receiver, right after the partial file is
+    opened, a resumed receive included; Tailscale 1.106 is not on that path. The owner test was built under
+    `with_gvisor` and would not compile here; it is `with_tailscale && unix` now, and without the insertion it is
+    red. The root step of `lx-ci` keeps the HTTP step of this line next to it.
+  - Not checked: the root tests (they run in `lx-ci`), a router, a live tailnet.
 
 ## 6. Acceptance criteria
 
