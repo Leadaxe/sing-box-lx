@@ -343,3 +343,44 @@ func TestH2ConnectExchangeBounded(t *testing.T) {
 		t.Fatal("the h2 CONNECT-IP exchange with a silent server is not bounded")
 	}
 }
+
+// cloudflare + auto with h2 remembered: h2 is refused (no TCP listener on the
+// port), so h3 is tried with the fallback timer off (there is nothing left to
+// fall back to). h3 is silent after the handshake; the bound ends the leg and
+// the error carries both causes. On the first attempt (h3 first) the 3 s
+// fallback timer already cancels a silent h3 leg.
+func TestAutoConnectExchangeBoundedWhenH2Fails(t *testing.T) {
+	setConnectExchangeTimeout(t, 500*time.Millisecond)
+	requested := make(chan struct{}, 1)
+	o := newH3BoundTestOutbound(t, startH3ConnectIPServer(t, silentConnectHandler(requested)))
+	o.profile = masque.ProfileCloudflare()
+	o.autoMode = true
+	o.autoH3Delay = 100 * time.Millisecond
+	prepared, _ := prepared(t, true)
+	h2TLSClient, err := buildH2TLSClient(context.Background(), discardLogger{}, option.MASQUEOutboundOptions{}, prepared.ServerName, prepared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.h2TLSClient = h2TLSClient
+
+	done := make(chan error, 1)
+	go func() {
+		closer, _, network, connectErr := o.connect(context.Background(), "h2")
+		if closer != nil {
+			_ = closer.Close()
+		}
+		if connectErr == nil {
+			connectErr = errors.New("came up on " + network)
+		}
+		done <- connectErr
+	}()
+	select {
+	case err = <-done:
+		if !strings.Contains(err.Error(), "no answer to CONNECT-IP within 500ms") {
+			t.Fatalf("want the h3 leg ended by the bound, got %v", err)
+		}
+		t.Log("error: ", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("auto waits for a silent h3 leg without a bound")
+	}
+}
