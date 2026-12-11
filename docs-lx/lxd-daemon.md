@@ -270,6 +270,9 @@ carries the same text. The checks run again before every start of the core,
 every request of these routes and every rotation, so a fixed folder works
 without a restart. A folder that turns bad while the daemon writes its log
 there: the daemon keeps writing into the file it holds and stops rotating it.
+Taildrop turned off at the start by its folder or by `tailscale.taildrop_owner`
+is listed there too (keys `tailscale.taildrop_dir`, `tailscale.taildrop_owner`);
+these two are read only at the start, so fix them and restart the service.
 
 The service defaults pass: OpenWrt `/etc/sing-box-lxd`, systemd
 `/var/lib/sing-box-lxd`, macOS `/Library/Application Support/sing-box-lxd`,

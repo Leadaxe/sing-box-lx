@@ -266,6 +266,9 @@ WARN lxd: core.dir /srv/core: /srv belongs to uid 1000 (alice), mode 0755; the c
 маршрутов и каждой ротацией, так что исправленная папка заработает без
 перезапуска. Если папка испортилась, пока демон пишет в ней журнал, демон
 продолжает писать в уже открытый файл и перестаёт его ротировать.
+Taildrop, выключенный на старте из-за папки или `tailscale.taildrop_owner`,
+тоже попадает туда (ключи `tailscale.taildrop_dir`, `tailscale.taildrop_owner`);
+эти два ключа читаются только на старте — исправьте и перезапустите службу.
 
 Папки служб по умолчанию проходят: OpenWrt `/etc/sing-box-lxd`, systemd
 `/var/lib/sing-box-lxd`, macOS `/Library/Application Support/sing-box-lxd`,

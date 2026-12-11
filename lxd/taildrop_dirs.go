@@ -48,6 +48,10 @@ const taildropDirKey = "tailscale.taildrop_dir"
 // taildropOffTail ends a start WARN about taildrop_dir.
 const taildropOffTail = "Taildrop is off on the nodes without taildrop_directory"
 
+// taildropAllOffTail: an unusable taildrop_owner turns Taildrop off on
+// every node (§2).
+const taildropAllOffTail = "Taildrop is off on all nodes"
+
 // prepareTaildropRoot checks and creates tailscale.taildrop_dir. directories
 // are core.dir, resources.dir and tailscale.dir, absolute.
 func prepareTaildropRoot(stateDir string, directories []daemonDirectory, path string, ownLayout bool, owner taildropOwner) taildropRoot {

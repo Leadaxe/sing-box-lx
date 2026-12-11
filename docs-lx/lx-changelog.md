@@ -34,7 +34,7 @@ required for stable tags); this changelog section is the fallback used for pre-r
 
 Второй пререлиз линии 1.15 с ветки `lx-1.15` (SPEC 155), под выпуск L×Box на ядре 1.15. База —
 `upstream/testing` `bbfdc9d5c` (sing-box `v1.15.0-alpha.18`), у апстрима это альфа; из `lx` влито
-всё по `v1.14.8-lx.53` и правка русского установщика OpenWrt после него (`92d8e2a60`). Ветка `lx` и линия `v1.14.x-lx.N` не
+всё по `v1.14.8-lx.53` и невыпущенное `lx.54` (`c1acc5672`). Ветка `lx` и линия `v1.14.x-lx.N` не
 затронуты. Форк-сабмодули: `wireguard-go` (`fd44b0d`) и `sing-tun` (`7e38043`) на ветках `lx-1.15` —
 коммиты, которых требует
 `go.mod`, плюс наша дельта; `utls` тот же, что в `lx.52`. Go 1.26.11 — как в `go.mod` апстрима; свои
@@ -49,6 +49,10 @@ required for stable tags); this changelog section is the fallback used for pre-r
 - 🔀 **Влито невыпущенное `lx.53`** (2026-12-10): `auto_redirect` пишет в лог, что он обнулил в
   `rp_filter` и что вернул (SPEC 173, форк `sing-tun`); спеки на английском с русской копией
   `.ru.md`.
+- 🔀 **Влито невыпущенное `lx.54` до `c1acc5672`** (2026-12-11): Taildrop, выключенный демоном из-за
+  папки или негодного `tailscale.taildrop_owner`, виден в `/admin/info.path_problems` (папка, причина, что
+  выключено), запись живёт до перезапуска службы; лаунчер больше не отправляет в консоль Tailscale
+  ([SPEC 183](../SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.ru.md) §3.2).
 - 🔀 **Влито `lx.53` (`8456c71f3`) и правка после него до `92d8e2a60`** (2026-12-11): работа демона `lxd`, как на линии 1.14.
   - `daemon.json` по секциям, своя папка ядра `core.dir`, старый плоский вид переводит сам демон, `lxd update`
     сохраняет `daemon.json` для отката, каталоги узлов `0700` ([SPEC 180](../SPECS/TASKS/180-LXD_DAEMON_JSON_SECTIONS/SPEC.ru.md)).
@@ -263,6 +267,10 @@ required for stable tags); this changelog section is the fallback used for pre-r
   windows/amd64; тесты всех пакетов и стенды `lx-test`; `lx-ci` на ветке; живой прогон на
   OpenWrt arm64 — WARP MASQUE h3/h2, WG и AWG через `detour` на `masque-client`, hysteria2,
   vmess+ws+tls.
+
+#### v1.14.8-lx.54
+
+- 🐛 **lxd: выключенный Taildrop виден в `/admin/info.path_problems`** ([SPEC 183](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) §3.2). Когда Taildrop выключался из-за папки или негодного `tailscale.taildrop_owner`, причина была только в журнале службы, а `path_problems` оставался пустым — лаунчер показывал ложную строку «File sharing is off for this tailnet…» (видно на NanoPi). Теперь там записи `tailscale.taildrop_dir` (`off`: `Taildrop is off on the nodes without taildrop_directory`) и `tailscale.taildrop_owner` (`off`: `Taildrop is off on all nodes`); в тексте проблемы — что не так и `fix it and restart the service`. Записи живут до перезапуска службы, как и само выключение. Проверено модульным тестом `/admin/info`; на роутере не прогонялось.
 
 #### v1.14.8-lx.53
 

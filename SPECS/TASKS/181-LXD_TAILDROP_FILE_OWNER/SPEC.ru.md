@@ -40,7 +40,7 @@
   - `WARN lxd: tailscale.taildrop_owner "alice": no such user; Taildrop is off on all nodes`
   - `WARN lxd: tailscale.taildrop_owner "alice:media": no such group; Taildrop is off on all nodes`
   - `WARN lxd: tailscale.taildrop_owner "alice:0": the group must not be root's; Taildrop is off on all nodes`
-- Taildrop возвращается на следующем старте, когда значение исправлено.
+- Taildrop возвращается на следующем старте, когда значение исправлено. До тех пор в `/admin/info.path_problems` есть запись `tailscale.taildrop_owner` (путь — значение ключа, `off` — `Taildrop is off on all nodes`, проблема с хвостом `; fix it and restart the service`), а для папки, выключившей Taildrop (§4.2), — запись `tailscale.taildrop_dir`; обе живут до перезапуска службы ([183](../183-LXD_FOREIGN_DIRS/SPEC.ru.md) §3.2).
 - Группа не задана, а основная группа пользователя — `0` → группа `nobody` (`65534`, если `nobody` нет); Taildrop работает.
 - Ключ не задан, а пользователя `nobody` в системе нет (минимальные образы): uid и gid `65534` без поиска, `WARN`; Taildrop работает.
 - macOS: тоже `nobody` (uid `-2`, группа `nobody`).

@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/sagernet/sing-box/log"
@@ -394,4 +395,51 @@ func chooseDaemonLog(configured string, fallback string) daemonLogTaken {
 		}
 	}
 	return taken
+}
+
+// The keys of the Taildrop entries in /admin/info.path_problems.
+const (
+	gateTaildropDir   = "tailscale.taildrop_dir"
+	gateTaildropOwner = "tailscale.taildrop_owner"
+)
+
+// recordTaildrop lists in /admin/info.path_problems what turned Taildrop off
+// at the start (SPEC 181 §4.2, §2; SPEC 183 §3.2): a client sees the cause
+// instead of guessing it. The WARN was written with the start's warnings.
+// The entries stay until the service restarts, like the turn off itself.
+func (g *pathGate) recordTaildrop(root taildropRoot) {
+	if root.owner.off != "" {
+		g.recordText(gateTaildropOwner, root.owner.value,
+			taildropGateProblem(root.owner.off, gateTaildropOwner+" "+strconv.Quote(root.owner.value), taildropAllOffTail), taildropAllOffTail)
+	}
+	if root.off != "" {
+		g.recordText(gateTaildropDir, root.path, taildropGateProblem(root.off, gateTaildropDir+" "+root.path, taildropOffTail), taildropOffTail)
+	}
+}
+
+// taildropGateProblem is the WARN without its "lxd: <key> <path>" head and
+// its turn-off phrase, with the restart the fix needs: the key is read only
+// at the start.
+func taildropGateProblem(warning string, head string, off string) string {
+	text := strings.TrimPrefix(warning, "lxd: "+head)
+	text = strings.TrimPrefix(text, ": ")
+	text = strings.TrimSpace(text)
+	text = strings.Replace(text, "; "+off, "", 1)
+	text = strings.Replace(text, ". "+off, "", 1)
+	text = strings.TrimSuffix(text, ".")
+	return text + "; fix it and restart the service"
+}
+
+// recordText stores an entry whose problem is already a text; its WARN was
+// written elsewhere.
+func (g *pathGate) recordText(key string, path string, problem string, offText string) {
+	if g == nil {
+		return
+	}
+	g.access.Lock()
+	defer g.access.Unlock()
+	if g.problems == nil {
+		g.problems = make(map[string]pathGateEntry)
+	}
+	g.problems[key] = pathGateEntry{key: key, path: path, problem: problem, off: offText}
 }

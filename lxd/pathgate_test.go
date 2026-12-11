@@ -5,10 +5,12 @@ package lxd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -542,5 +544,56 @@ func TestTrustOtherOwnerRoot(t *testing.T) {
 	if _, problem = checkLogFile(link, true); problem == nil || problem.text != link+" is a symbolic link owned by uid 4242" ||
 		problem.advice("set log.output elsewhere") != "Remove "+link+" or set log.output elsewhere" {
 		t.Fatalf("%v", problem)
+	}
+}
+
+// Taildrop turned off at the start is listed in /admin/info.path_problems
+// with what to do, and stays there until the service restarts.
+func TestTaildropOffInPathProblems(t *testing.T) {
+	control := newTestController(t, &fakeReloader{}, nil)
+	control.paths = &pathGate{}
+	owner := lookupTaildropOwner("0", taildropLookup{
+		user:    func(string) (*user.User, error) { return nil, errors.New("none") },
+		userID:  func(string) (*user.User, error) { return nil, errors.New("none") },
+		group:   func(string) (*user.Group, error) { return nil, errors.New("none") },
+		groupID: func(string) (*user.Group, error) { return nil, errors.New("none") },
+	})
+	if owner.off == "" {
+		t.Fatal("uid 0 must turn Taildrop off")
+	}
+	root := taildropRoot{
+		path:  "/tmp/sing-box-lxd/taildrop",
+		owner: owner,
+		off:   "lxd: tailscale.taildrop_dir /tmp/sing-box-lxd/taildrop: /tmp/sing-box-lxd belongs to uid 501 (alice), mode 0755; Taildrop is off on the nodes without taildrop_directory. Give /tmp/sing-box-lxd to root (chown root /tmp/sing-box-lxd) or set another tailscale.taildrop_dir",
+	}
+	control.paths.recordTaildrop(root)
+	server := httptest.NewServer(control.adminHandler(""))
+	defer server.Close()
+	problems := pathProblems(t, server)
+	if len(problems) != 2 {
+		t.Fatalf("%v", problems)
+	}
+	dir := problems[0].(map[string]any)
+	want := map[string]any{
+		"key":     "tailscale.taildrop_dir",
+		"path":    "/tmp/sing-box-lxd/taildrop",
+		"problem": "/tmp/sing-box-lxd belongs to uid 501 (alice), mode 0755. Give /tmp/sing-box-lxd to root (chown root /tmp/sing-box-lxd) or set another tailscale.taildrop_dir; fix it and restart the service",
+		"off":     "Taildrop is off on the nodes without taildrop_directory",
+	}
+	for key, value := range want {
+		if dir[key] != value {
+			t.Fatalf("taildrop_dir %s = %q, want %q", key, dir[key], value)
+		}
+	}
+	ownerEntry := problems[1].(map[string]any)
+	if ownerEntry["key"] != "tailscale.taildrop_owner" || ownerEntry["path"] != "0" || ownerEntry["off"] != "Taildrop is off on all nodes" ||
+		ownerEntry["problem"] != "received files must not belong to root; fix it and restart the service" {
+		t.Fatalf("taildrop_owner: %v", ownerEntry)
+	}
+	// Nothing turned off: no entries.
+	empty := &pathGate{}
+	empty.recordTaildrop(taildropRoot{path: "/x"})
+	if len(empty.list()) != 0 {
+		t.Fatalf("%v", empty.list())
 	}
 }

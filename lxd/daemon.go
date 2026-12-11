@@ -230,6 +230,7 @@ func Run(ctx context.Context, options Options) error {
 		control.paths.record(folder.key, folder.path, folder.problem, "")
 	}
 	control.paths.recordQuiet(gateDaemonLog, daemonLog.configured, daemonLog.problem, daemonLog.off)
+	control.paths.recordTaildrop(options.taildrop)
 	control.coreLog = newCoreLogRotator(options.LogFile, options.CoreLogMaxSizeMB, options.CoreLogMaxBackups, options.CoreLogMaxAgeHours)
 	control.tailscaleGC = newTailscaleGC(stateStore, options.TailscaleStateRetentionDays, options.TaildropRetentionDays, nil)
 	// Every close of the core from here on is bounded (SPEC 182).

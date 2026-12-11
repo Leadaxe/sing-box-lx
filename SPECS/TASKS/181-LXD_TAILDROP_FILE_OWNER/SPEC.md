@@ -40,7 +40,7 @@ A new key in `daemon.json` ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §2):
   - `WARN lxd: tailscale.taildrop_owner "alice": no such user; Taildrop is off on all nodes`
   - `WARN lxd: tailscale.taildrop_owner "alice:media": no such group; Taildrop is off on all nodes`
   - `WARN lxd: tailscale.taildrop_owner "alice:0": the group must not be root's; Taildrop is off on all nodes`
-- Taildrop comes back on the next start once the value is fixed.
+- Taildrop comes back on the next start once the value is fixed. Until then `/admin/info.path_problems` has the entry `tailscale.taildrop_owner` (path — the value, `off` — `Taildrop is off on all nodes`, the problem ending in `; fix it and restart the service`), as does `tailscale.taildrop_dir` for a folder that turned Taildrop off (§4.2); both stay until the service restarts ([183](../183-LXD_FOREIGN_DIRS/SPEC.md) §3.2).
 - The group is not given and the user's primary group is `0` → the group of `nobody` (`65534` when there is no `nobody`); Taildrop works.
 - The key is not set and there is no user `nobody` on the system (minimal images): uid and gid `65534` without a lookup, with a `WARN`; Taildrop works.
 - macOS: `nobody` as well (uid `-2`, group `nobody`).
