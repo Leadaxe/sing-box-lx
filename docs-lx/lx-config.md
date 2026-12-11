@@ -355,6 +355,7 @@ choice is set per node.
 | Key | Default | What it sets |
 |-----|---------|--------------|
 | `tls.reality.key_share` | `""` | `""` — as the fingerprint carries; `"classical"` — strip the hybrid (Xray < v26.9.8 only); `"hybrid"` — require the hybrid, an error at once on a fingerprint without it |
+| `tls.reality.client_version` | unset = `26.3.27` | The client version the server checks against its `minClientVer` / `maxClientVer`: three numbers 0–255 separated by dots, for example `"0.0.1"`. Only for a server whose operator set other bounds; a malformed value fails at load |
 
 ```json
 "reality": { "enabled": true, "public_key": "…", "short_id": "0123abcd", "key_share": "classical" }

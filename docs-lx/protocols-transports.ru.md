@@ -1090,6 +1090,7 @@ Xray пока не прогонялось: путь на проводе свер
 | `public_key` | base64url, 32 байта | — | Публичный ключ X25519 сервера (Xray `publicKey`) |
 | `short_id` | hex, до 8 байт | — | Метка клиента (Xray `shortId`) |
 | `key_share` | `""` \| `"hybrid"` \| `"classical"` | `""` | Форма key share в ClientHello ([§5.2](#52-отпечатки-и-гибридный-key-share)) |
+| `client_version` | строка `"X.Y.Z"`, каждое число 0–255 | не задан = `26.3.27` | Версия клиента, которую сервер сравнивает со своими `minClientVer` / `maxClientVer`. Задавать только для сервера, где оператор выбрал другие границы, например `"0.0.1"`. Только цифры, без ведущих нулей |
 
 | `key_share` | ClientHello | Работает против |
 |---|---|---|
@@ -1121,7 +1122,7 @@ Xray ≥ v26.9.8 принимает только ClientHello с гибридны
 
 `AuthKey` считается по тому ключу, который выберет сервер: чистый X25519, если он
 есть в `key_share`, иначе X25519-часть гибрида. Версия клиента в session id —
-требуемый минимум.
+требуемый минимум `26.3.27`, если узел не задал `client_version`.
 
 Выбор задаётся на узле, потому что ядро не может выбрать между «сервер отвергнет» и «сеть
 потеряет»: в некоторых сетях двухсегментное гибридное приветствие теряется, а односегментное
@@ -1156,6 +1157,7 @@ Xray ≥ v26.9.8 принимает только ClientHello с гибридны
 | `short_id` длиннее 8 байт | `invalid short_id` |
 | `short_id` не hex | `decode short_id: …` |
 | `key_share` не из набора | `unknown reality key_share: X (expected "hybrid" or "classical")` |
+| `client_version` вне формата, включая `""` | `invalid reality client_version: "1.2" (expected three numbers from 0 to 255 separated by dots, without leading zeros, e.g. "26.3.27")` |
 | `key_share: "hybrid"` на отпечатке без гибрида (при рукопожатии) | `reality key_share "hybrid": fingerprint Edge 85 carries no X25519MLKEM768 key share` |
 | сервер отверг клиента (любая причина) | `reality verification failed` — это не ошибка конфига; разбор причин — [xray-protocols-explained §2.7](xray-protocols-explained.ru.md#27-типичные-отказы) |
 
