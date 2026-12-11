@@ -5,10 +5,16 @@ module github.com/sagernet/sing-box
 // HTTP/2 server DoS, html quadratic parse, ssh channel deadlocks). On a sync
 // take upstream's pins once they are not older. All builds use go.version
 // (go1.26.11), Win7 included.
-// lx: pion/dtls/v3 v3.1.13 (with pion/transport/v5 and testify v1.12.1 it
+// lx: pion/dtls/v3 v3.1.16 (with pion/transport/v5 and testify v1.12.1 it
 // pulls) is ahead of upstream/stable for GHSA-7c2r-jhm9-43vf (2026-12-01:
 // signature scheme confusion in the DTLS handshake lets a peer impersonate
-// the OpenConnect server). On a sync take upstream's pin once it is not older.
+// the OpenConnect server) and GHSA-hhpj-h56m-9f2p, GHSA-cqhp-ggp7-58qj
+// (2026-12-12: server-side session resumption bypasses, not reachable from
+// the OpenConnect client). On a sync take upstream's pin once it is not older.
+// lx: klauspost/compress v1.20.5 is ahead of upstream/stable for
+// GHSA-fpmh-frq8-7rj8 (2026-12-12: a crafted zstd frame panics the decoder;
+// utls decompresses the server certificate with it before verification).
+// On a sync take upstream's pin once it is not older.
 go 1.26.0
 
 require (
@@ -134,7 +140,7 @@ require (
 	github.com/huin/goupnp v1.3.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/jackpal/go-nat-pmp v1.0.2 // indirect
-	github.com/klauspost/compress v1.19.1 // indirect
+	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/klauspost/cpuid/v2 v2.3.0 // indirect
 	github.com/koron/go-ssdp v0.0.4 // indirect
 	github.com/kr/fs v0.1.0 // indirect
@@ -144,7 +150,7 @@ require (
 	github.com/mitchellh/go-ps v1.0.0 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.26 // indirect
-	github.com/pion/dtls/v3 v3.1.13 // indirect
+	github.com/pion/dtls/v3 v3.1.16 // indirect
 	github.com/pion/logging v0.2.4 // indirect
 	github.com/pion/transport/v5 v5.0.0 // indirect
 	github.com/pires/go-proxyproto v0.8.1 // indirect
