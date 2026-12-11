@@ -10,6 +10,7 @@
 
 | Дата | Мерж | Апстрим | Запись |
 |---|---|---|---|
+| 2026-12-11 | `4ff7b16ad` | `stable` `45705f2fd` = v1.14.9 | [2026-12-11](#sync-2026-12-11) |
 | 2026-12-07 | `474f5c2f3` | `stable` `8c1ccdcbf` = v1.14.8 + 5 | [177](#sync-177) |
 | 2026-12-01 | `7be691602` | `stable` `36c518d82` = v1.14.7 | [171](#sync-171) |
 | 2026-11-30 | `169c60e4a` | `stable` `7359b0432` = v1.14.6 + 6 | [169](#sync-169) |
@@ -41,6 +42,37 @@
 | 2026-07-30 | `c52648dee` | `testing` `b7bf9cf2b` | — (мерж 235 коммитов; разбор force-push — в ритуале [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)) |
 
 Последний мерж `upstream/testing` в `lx` — `422fa1a18` (2026-08-07, апстрим вёл 1.14 в `testing`); дальше только `upstream/stable`.
+
+---
+
+<a id="sync-2026-12-11"></a>
+
+## 2026-12-11 — v1.14.9
+
+Мерж `4ff7b16ad`, 2026-12-11; выпуск `v1.14.9-lx.54`. Решение владельца 2026-12-11 — взять в lx.54.
+
+| Поле | Значение |
+|------|----------|
+| База | до: merge-base `8c1ccdcbf` (v1.14.8 + 5); после: `upstream/stable` = `45705f2fd` = тег `v1.14.9`, дрейф 0. `upstream.version` → `1.14.9` |
+
+**Что принёс апстрим** (4 коммита):
+
+| Коммит | Суть | Наш слой |
+|---|---|---|
+| `62d6fd375` | iOS/tvOS: `tun.loopback_address` в сборках App Store — ошибка конфига; новый метод `UnderAppStore()` в `adapter.PlatformInterface` | автослияние в `protocol/tun/inbound.go`, `experimental/libbox/*`, `experimental/boxdd/*`; своих реализаций интерфейса у нас нет |
+| `61c433762` | утечка горутины при неудачном соединении в v2ray HTTP/2 и gRPC lite | автослияние в `transport/v2raygrpclite/client.go` рядом со швом SPEC 093 (`grpcname`), шов на месте |
+| `8bc288a08` | бамп `sing-tun` → `9920e8469dfc`: `auto_route` на macOS не удаляет маршруты других интерфейсов, ставит префикс IPv6 интерфейса | форк слит первым (ниже) |
+| `45705f2fd` | номер версии, гитлинки `clients/*`, `docs/changelog.md` | гитлинки `clients/*` взяты апстримные, как в прошлых синках (сабмодули не инициализируются, на сборку не влияют) |
+
+**Сабмодули.** `sing-tun` (`lx`): мерж `9920e84` (2 коммита, только `tun_darwin.go`, `tun_rules.go`) → `cab9bc0`, без конфликтов; наши `stack_system*.go` (SPEC 040) и `redirect_rpfilter_linux.go` (SPEC 173) не задеты. Тесты форка из lx-ci (`TestSystemAcceptLoop|TestRPFilterLog`, `-race`) зелёные; сборка под darwin, linux, windows. `wireguard-go`, `gvisor`, `utls` — пины апстрима не менялись; `go list -m` — все четыре на `./submodules/*`. Комментарий над `replace` sing-tun в `go.mod` указывает новый пин.
+
+**Конфликты ядра.** Один — `go.sum`: апстрим добавил строки нового `sing-tun`, у нас строк `sing-tun` нет (модуль заменён сабмодулем) — оставлено по-нашему.
+
+**Аудит автослияния.** У всех файлов мержа «+/−»-строки дельты к апстриму совпали до и после (`experimental/libbox/config.go`, `protocol/tun/inbound.go`, `transport/v2raygrpclite/client.go`, `go.mod`, `test/go.mod`, `test/go.sum`); остальные файлы мержа равны `upstream/stable` побайтово.
+
+**Зависимости (раннбук §2a).** Go, `CRONET_GO_VERSION`, NDK, JDK, protoc — без изменений, совпадают с апстримом или помечены `lx:`.
+
+**Проверки.** `go build ./...` под `LX_TAGS` (darwin), кросс-сборка `cmd/sing-box` и libbox под linux/arm64, `cmd/sing-box` и `boxdd` под windows; `go test` пакетов `protocol/tun`, `transport/v2rayhttp`, `transport/v2raygrpclite`, `experimental/libbox`, `adapter` — зелёные; lx-ci на ветке `lx-sync-1149`. Dry run релизной матрицы, прогон на роутере, AAR на эмуляторе и живой Mac с `auto_route` — не делались.
 
 ---
 
