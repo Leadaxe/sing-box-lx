@@ -286,6 +286,9 @@ func (c *controller) tailscaleGCPass() {
 	}
 	// The counter is saved whatever the pass does (I4).
 	defer gc.save()
+	// A zone that is not trusted: records and terms go on, nothing is
+	// deleted until it is fixed (SPEC 183 §4.3).
+	zoneOff := c.tailscaleZoneUnavailable() != ""
 	inUse, err := c.tailscaleStateInUse()
 	if err != nil {
 		// G8: an unreadable config is not "nothing in use".
@@ -333,8 +336,9 @@ func (c *controller) tailscaleGCPass() {
 			gc.records[key] = &tailscaleGCRecord{IdleSince: &now}
 		case record.IdleSince == nil:
 			record.IdleSince = &now
-		case now-*record.IdleSince >= gc.retention && !c.tailscaleGCOff:
-			// G3; tailscale.state_gc: false deletes nothing here.
+		case now-*record.IdleSince >= gc.retention && !c.tailscaleGCOff && !zoneOff:
+			// G3; tailscale.state_gc: false or a zone that is not trusted
+			// deletes nothing here.
 			name := directories[key]
 			if err = root.RemoveAll(name); err != nil {
 				log.Warn(E.Cause(err, "lxd: remove unused Tailscale state ", name))
@@ -361,7 +365,9 @@ func (c *controller) tailscaleGCPass() {
 // tag of a removed state directory (176 ALGORITHM G3, G6), unless a node of
 // the active or last-good config uses the folder.
 func (c *controller) removeTaildropFolders(tags []string, uses []tailscaleStateUse) {
-	if c.infoTaildropDir == "" || len(tags) == 0 {
+	// SPEC 181 §5.2: root does not act in a Taildrop folder that failed
+	// its checks.
+	if c.infoTaildropDir == "" || c.taildrop.off != "" || len(tags) == 0 {
 		return
 	}
 	root, err := openTailscaleStateRoot(c.infoTaildropDir)

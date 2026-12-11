@@ -48,51 +48,45 @@ type daemonDirectory struct {
 }
 
 // PrepareDaemonDirs resolves the directories of daemon.json into options,
-// checks them against each other and the state dir, and creates what is
-// missing with 0700. A failed check or a directory that cannot be created
-// refuses the start; a Taildrop directory that cannot be trusted falls back
-// to <state_dir>/taildrop with a warning in options.StartWarnings. The state
-// dir must be absolute.
+// checks them against each other and the state dir (a failure refuses the
+// start), walks each as a trusted folder and creates what is missing with
+// 0700 (a failure turns its function off, SPEC 183). The Taildrop directory never refuses it: a directory
+// that cannot be used turns Taildrop off on the nodes without their own
+// taildrop_directory, with a warning in options.StartWarnings (SPEC 181
+// §4.1-§4.2). The state dir must be absolute.
 func PrepareDaemonDirs(options *Options, config DaemonConfig) error {
 	stateDir := options.StateDir
-	if err := mkdirPrivate(stateDir); err != nil {
-		return E.Cause(err, "lxd: create the state directory ", stateDir)
+	if err := CheckStateDir(stateDir); err != nil {
+		return err
 	}
 	directories := []daemonDirectory{
 		{"core.dir", resolveDaemonDir(stateDir, config.CoreDir, filepath.Join(stateDir, defaultCoreDirName))},
 		{"resources.dir", resolveDaemonDir(stateDir, config.ResourcesDir, filepath.Join(stateDir, defaultResourcesDirName))},
 		{"tailscale.dir", resolveDaemonDir(stateDir, config.TailscaleDir, filepath.Join(stateDir, tailscaleStateRootName))},
-		{"tailscale.taildrop_dir", resolveDaemonDir(stateDir, config.TaildropDir, DefaultTaildropDir())},
 	}
 	if err := checkDaemonDirs(stateDir, directories); err != nil {
 		return err
 	}
-	for _, directory := range directories[:3] {
-		if info, err := os.Stat(directory.path); err == nil && !info.IsDir() {
-			return E.New("lxd: ", directory.key, " ", directory.path, " is not a directory")
+	// A folder that fails its walk (another user's, writable by others, a
+	// file in its place, one that cannot be created) does not refuse the
+	// start: its function is off (SPEC 183 §4.3, §4.4, §4.6).
+	for _, directory := range directories {
+		if problem := checkDaemonFolder(directory.path); problem != nil {
+			options.folderProblems = append(options.folderProblems, daemonFolderProblem{key: directory.key, path: directory.path, problem: problem})
 		}
-		if err := mkdirPrivate(directory.path); err != nil {
-			return E.Cause(err, "lxd: create ", directory.key, " ", directory.path)
-		}
-	}
-	taildrop := directories[3].path
-	if problem := prepareTaildropDir(taildrop); problem != "" {
-		fallback := filepath.Join(stateDir, defaultTaildropDirName)
-		options.StartWarnings = append(options.StartWarnings, "lxd: tailscale.taildrop_dir: "+problem+"; Taildrop goes to "+fallback+". "+
-			"Remove "+problemPath(problem)+" or set tailscale.taildrop_dir in daemon.json")
-		directories[3].path = fallback
-		if err := checkDaemonDirs(stateDir, directories); err != nil {
-			return err
-		}
-		if err := mkdirPrivate(fallback); err != nil {
-			return E.Cause(err, "lxd: create ", fallback)
-		}
-		taildrop = fallback
 	}
 	options.CoreDir = directories[0].path
 	options.ResourcesDir = directories[1].path
 	options.TailscaleDir = directories[2].path
-	options.TaildropDir = taildrop
+	owner := resolveTaildropOwner(config.TaildropOwner)
+	options.StartWarnings = append(options.StartWarnings, owner.warnings...)
+	if owner.off != "" {
+		options.StartWarnings = append(options.StartWarnings, owner.off)
+	}
+	taildrop := prepareTaildropRoot(stateDir, directories, resolveDaemonDir(stateDir, config.TaildropDir, DefaultTaildropDir()), config.TaildropDir == "", owner)
+	options.StartWarnings = append(options.StartWarnings, taildrop.warnings...)
+	options.TaildropDir = taildrop.path
+	options.taildrop = taildrop
 	if warning := staleTailscaleZone(stateDir, options.TailscaleDir); warning != "" {
 		options.StartWarnings = append(options.StartWarnings, warning)
 	}

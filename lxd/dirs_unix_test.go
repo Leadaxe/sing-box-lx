@@ -3,35 +3,12 @@
 package lxd
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"testing"
 )
-
-// A directory of another user under <temp>: chown needs root.
-func TestDaemonDirsTaildropForeignOwner(t *testing.T) {
-	if os.Geteuid() != 0 {
-		t.Skip("needs root to chown")
-	}
-	stateDir, temp := prepareDirsTest(t)
-	planted := filepath.Join(temp, "sing-box-lxd")
-	if err := os.Mkdir(planted, 0o777); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chown(planted, 65534, 65534); err != nil {
-		t.Fatal(err)
-	}
-	options := Options{StateDir: stateDir}
-	if err := PrepareDaemonDirs(&options, DaemonConfig{}); err != nil {
-		t.Fatal(err)
-	}
-	want := planted + " belongs to uid 65534, the daemon runs as uid 0"
-	if options.TaildropDir != filepath.Join(stateDir, "taildrop") || len(options.StartWarnings) != 1 || !strings.Contains(options.StartWarnings[0], want) {
-		t.Fatalf("%+v", options)
-	}
-}
 
 // Every directory the daemon creates is 0700, every file it writes 0600,
 // whatever the umask (SPEC 180 §7.4).
@@ -44,8 +21,17 @@ func TestDaemonDirsPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{stateDir, filepath.Join(stateDir, "a"), filepath.Join(stateDir, "a", "b"), options.CoreDir,
-		options.ResourcesDir, options.TailscaleDir, filepath.Join(temp, "sing-box-lxd"), options.TaildropDir} {
+		options.ResourcesDir, options.TailscaleDir} {
 		assertMode(t, path, 0o700)
+	}
+	// The Taildrop folders: the owner's group lists them under a root
+	// daemon (SPEC 181 §3).
+	taildropMode := fs.FileMode(0o700)
+	if os.Geteuid() == 0 {
+		taildropMode = 0o750
+	}
+	for _, path := range []string{filepath.Join(temp, "sing-box-lxd"), options.TaildropDir} {
+		assertMode(t, path, taildropMode)
 	}
 	writeDaemonJSON(t, stateDir, `{"secret": "x"}`)
 	config := loadDaemonJSON(t, stateDir)
@@ -74,9 +60,11 @@ func TestDaemonDirsPermissions(t *testing.T) {
 
 // The nodes' directories are created 0700 before the core starts.
 func TestTailscaleNodeDirsPermissions(t *testing.T) {
+	// The test's folders are made first: 0777 under umask 0 would not be
+	// trusted (SPEC 183 §2.1).
+	g := newGCTest(t)
 	old := syscall.Umask(0)
 	t.Cleanup(func() { syscall.Umask(old) })
-	g := newGCTest(t)
 	g.apply(tsNode("a"))
 	for _, path := range []string{filepath.Join(g.root, tailscaleNodeName("a")), filepath.Join(g.drop, tailscaleNodeName("a"))} {
 		assertMode(t, path, 0o700)

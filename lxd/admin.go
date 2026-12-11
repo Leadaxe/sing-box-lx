@@ -42,11 +42,11 @@ func (c *controller) adminHandler(secret string) http.Handler {
 	// registered on the pinned mux, NOT the operator loopback path. Registered
 	// only when a resource store is wired.
 	if c.resources != nil {
-		mux.HandleFunc("GET /admin/resources", c.handleResourceList)
-		mux.HandleFunc("PUT /admin/resources/{name}", c.handleResourcePut)
-		mux.HandleFunc("GET /admin/resources/{name}", c.handleResourceStat)
-		mux.HandleFunc("GET /admin/resources/{name}/content", c.handleResourceContent)
-		mux.HandleFunc("DELETE /admin/resources/{name}", c.handleResourceDelete)
+		mux.HandleFunc("GET /admin/resources", c.resourcesGated(c.handleResourceList))
+		mux.HandleFunc("PUT /admin/resources/{name}", c.resourcesGated(c.handleResourcePut))
+		mux.HandleFunc("GET /admin/resources/{name}", c.resourcesGated(c.handleResourceStat))
+		mux.HandleFunc("GET /admin/resources/{name}/content", c.resourcesGated(c.handleResourceContent))
+		mux.HandleFunc("DELETE /admin/resources/{name}", c.resourcesGated(c.handleResourceDelete))
 	}
 	// Observability plane (SPEC 065): the daemon's own diagnostics — memory,
 	// core traffic, its log, and pprof. Client-facing like the resource plane,
@@ -238,6 +238,11 @@ func (c *controller) handleApply(writer http.ResponseWriter, request *http.Reque
 		writeJSON(writer, http.StatusUnprocessableEntity, map[string]any{
 			"applied": false, "rolled_back": false, "error": result.Err.Error(),
 		})
+	case applyUnavailable:
+		// The config is right, the host is not ready (SPEC 183 §3.3).
+		writeJSON(writer, http.StatusServiceUnavailable, map[string]any{
+			"applied": false, "rolled_back": false, "error": result.Err.Error(),
+		})
 	case applyError:
 		// Infrastructure failure, not a config verdict: 500, not 422.
 		writeJSON(writer, http.StatusInternalServerError, map[string]any{
@@ -250,6 +255,15 @@ func (c *controller) handleApply(writer http.ResponseWriter, request *http.Reque
 	}
 }
 
+// outcomeStatus is the status of a start or rollback that did not apply:
+// 503 for a folder that is not trusted (SPEC 183 §3.3), 500 otherwise.
+func outcomeStatus(outcome applyOutcome) int {
+	if outcome == applyUnavailable {
+		return http.StatusServiceUnavailable
+	}
+	return http.StatusInternalServerError
+}
+
 func (c *controller) handleStart(writer http.ResponseWriter, request *http.Request) {
 	result, found := c.Start(withHookOrigin(request.Context(), hookReasonStart, clientNameOf(request, c.clients)))
 	if !found {
@@ -257,7 +271,7 @@ func (c *controller) handleStart(writer http.ResponseWriter, request *http.Reque
 		return
 	}
 	if result.Outcome != applyApplied {
-		writeJSON(writer, http.StatusInternalServerError, map[string]any{"started": false, "error": result.Err.Error()})
+		writeJSON(writer, outcomeStatus(result.Outcome), map[string]any{"started": false, "error": result.Err.Error()})
 		return
 	}
 	writeJSON(writer, http.StatusOK, map[string]any{"started": true})
@@ -361,7 +375,7 @@ func (c *controller) handleRollback(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	if result.Outcome != applyApplied {
-		writeJSON(writer, http.StatusInternalServerError, map[string]any{"applied": false, "error": result.Err.Error()})
+		writeJSON(writer, outcomeStatus(result.Outcome), map[string]any{"applied": false, "error": result.Err.Error()})
 		return
 	}
 	writeJSON(writer, http.StatusOK, map[string]any{"applied": true})
@@ -418,6 +432,7 @@ func (c *controller) handleInfo(writer http.ResponseWriter, request *http.Reques
 		"platform":          c.platform.platform,
 		"init_system":       c.platform.initSystem,
 		"service":           c.platform.service,
+		"path_problems":     c.paths.list(),
 		"packed":            c.executable.isPacked(),
 	})
 }

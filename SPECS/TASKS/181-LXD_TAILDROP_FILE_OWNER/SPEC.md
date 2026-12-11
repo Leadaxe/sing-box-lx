@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — files received over Taildrop under the daemon belong to an unprivileged owner; the Taildrop folders stay root's and only root writes them |
-| Status | D (draft) — owner's decisions 2026-12-10, model of 2026-12-11 ([HISTORY](HISTORY.md)); no code |
+| Status | I (implemented) 2026-12-11, not released — owner's decisions 2026-12-10, model of 2026-12-11 ([HISTORY](HISTORY.md)); unit tests on macOS, the root tests in lx-ci, cross-built for Linux and Windows; not run on a router ([report](IMPLEMENTATION_REPORT.md)) |
 | Branch | `lx` |
 | Build tag | `with_lxd` (the daemon); `common/lxtaildrop` (the hook, no tag); one `// lx:` block in `protocol/tailscale/taildrop.go` and the `tailscale-taildrop` blocks of [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) extended (`with_tailscale`) |
 | Release | lx.53, together with [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) |
@@ -196,7 +196,7 @@ This holds outside the daemon as well: a node with `disable_taildrop` set by the
 
 ## 6. A daemon that does not run as root, Windows
 
-- A daemon that does not run as root (macOS `install-user`, a console run as a user): the key has no effect, files belong to the daemon's user, `FileCreated` stays `nil`; the folders get the check of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 step 5 (a directory, not a link, owned by the daemon's user), not §4.2; a folder that fails it gives Taildrop off, as in §4.2. A set key gives `WARN lxd: tailscale.taildrop_owner has no effect: the daemon does not run as root`.
+- A daemon that does not run as root (macOS `install-user`, a console run as a user): the key has no effect, files belong to the daemon's user, `FileCreated` stays `nil`; the folders and every directory above them get the rule of [183](../183-LXD_FOREIGN_DIRS/SPEC.md) §2.1 through the same walk (§4.4): root or the daemon's user, not writable by group or others, a sticky directory allowed above, links only of those two; not §4.2. A folder that fails gives Taildrop off, as in §4.2, with the `WARN` of §4.2 naming the component. A set key gives `WARN lxd: tailscale.taildrop_owner has no effect: the daemon does not run as root`.
 - Windows: the key has no effect, files get the ACL of the daemon's other files ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §7.4), the check of 180 §3.2 step 5 (not a reparse point, not a file) stays, with Taildrop off when it fails. A set key gives `WARN lxd: tailscale.taildrop_owner has no effect on Windows`.
 
 ## 7. What changes against upstream

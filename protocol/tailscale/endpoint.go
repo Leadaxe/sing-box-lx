@@ -282,7 +282,11 @@ func (t *Endpoint) startStage(stage adapter.StartStage, scope *adapter.Scope) er
 		if mkdirErr != nil {
 			return E.Cause(mkdirErr, "create state directory")
 		}
-		if !version.IsAppleTV() {
+		// lx:begin tailscale-taildrop
+		// SPEC 181 §5.4: with disable_taildrop the folder is not created.
+		t.taildrop.disabled = t.taildropDisabled
+		if !version.IsAppleTV() && !t.taildropDisabled {
+			// lx:end tailscale-taildrop
 			mkdirErr = filemanager.MkdirAll(t.ctx, t.taildrop.directory, 0o700)
 			if mkdirErr != nil {
 				return E.Cause(mkdirErr, "create taildrop directory")

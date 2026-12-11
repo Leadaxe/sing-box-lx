@@ -261,7 +261,7 @@ func existingFiles(paths []string) []string {
 	var present []string
 	for _, path := range paths {
 		info, err := os.Stat(path)
-		if err == nil && !info.IsDir() && info.Size() > 0 {
+		if err == nil && info.Mode().IsRegular() && info.Size() > 0 {
 			present = append(present, path)
 		}
 	}

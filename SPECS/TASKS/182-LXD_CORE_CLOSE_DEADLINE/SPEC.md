@@ -101,16 +101,21 @@ a close pass begins it logs what has not closed and a goroutine dump
    It is present from the restart until the next successful apply or
    explicit start or rollback, which also remove the record. A client that
    does not know the field is not affected.
-10. **The OpenWrt service templates restart without a limit.** The procd
-    service written by the installer (`scripts-lx/openwrt/lxd-openwrt-setup.sh`),
+10. **The OpenWrt and systemd service templates limit quick restarts.** The
+    procd service written by the installer (`scripts-lx/openwrt/lxd-openwrt-setup.sh`),
     the one printed by `--service=install` on Linux (`lxd/service_linux.go`)
     and the one in the daemon documentation (`docs-lx/lxd-daemon.md`) set
-    `procd_set_param respawn 3600 5 0`: a restart 5 s after every exit, with
-    no count after which procd gives up. The price: a daemon that cannot
-    start at all (a broken binary) is restarted every 5 s for ever; the
-    router stays reachable over SSH and the web interface. It reaches new
-    installs and a rerun of the installer; `lxd update` does not rewrite the
-    service file, so a router installed before keeps `3600 5 5`.
+    `procd_set_param respawn 600 5 10`: a restart 5 s after every exit; an
+    exit within 600 s of its start counts, and ten such exits in a row stop
+    the service; an exit after 10 minutes of work is restarted always. The
+    systemd unit has `StartLimitIntervalSec=600` and `StartLimitBurst=10`
+    with `Restart=always`, `RestartSec=2`. The exit on the close deadline
+    comes after the core has run, so it is restarted; a start error that a
+    restart cannot fix waits inside the daemon and does not use up the tries
+    ([183](../183-LXD_FOREIGN_DIRS/SPEC.md) §4.9–§4.11; owner, 2026-12-11).
+    It reaches new installs and a rerun of the installer; `lxd update` does
+    not rewrite the service file, so a router installed before keeps its
+    line (`3600 5 5` for a bare `respawn`).
 11. **`interrupted_apply` is reset by a successful apply.** Before this task
     it stayed `true` until the process restarted, even after the next apply
     had succeeded.
@@ -121,8 +126,8 @@ The daemon does not restart itself; the init system does.
 
 | Platform | Delay | Limit |
 |---|---|---|
-| OpenWrt (procd) | 5 s | none: the service templates set `respawn 3600 5 0` (rule 10). A bare `respawn` of a service installed before is `3600 5 5` ([`instance.c`](https://github.com/openwrt/procd/blob/master/service/instance.c)): the sixth exit in a row, each less than an hour after its start, leaves the service down until a manual start |
-| Linux (systemd) | 2 s | 5 starts in 10 s; unreachable with a wait of 20 s and more |
+| OpenWrt (procd) | 5 s | ten exits in a row, each within 600 s of its start: the service templates set `respawn 600 5 10` (rule 10). A bare `respawn` of a service installed before is `3600 5 5` ([`instance.c`](https://github.com/openwrt/procd/blob/master/service/instance.c)): the sixth exit in a row, each less than an hour after its start, leaves the service down until a manual start |
+| Linux (systemd) | 2 s | 10 starts in 600 s (`StartLimitIntervalSec=600`, `StartLimitBurst=10`, rule 10) |
 | macOS (launchd) | up to 10 s | none |
 | Windows (service) | 5 s | none |
 | run by hand in a terminal | no restart | — |
@@ -217,7 +222,7 @@ failed `Start` reports the begin and end of its own close, and a second
 `Close` of that box reports again; a removed observer is not called.
 
 `lxd/service_linux_test.go`: the printed procd recipe carries
-`procd_set_param respawn 3600 5 0` (rule 10). The installer passes `sh -n`.
+`procd_set_param respawn 600 5 10` (rule 10). The installer passes `sh -n`.
 
 Checked red against a build without its part: the deadline never firing
 (the per-operation, report and hard-limit tests fail), the boot rule
@@ -260,7 +265,7 @@ with a live tailnet.
   boot go under their labels; the boot reads the record and applies rule 8.
 - `lxd/admin.go` — `core_close_timeout` in `GET /admin/status`.
 - `lxd/service_linux.go`, `scripts-lx/openwrt/lxd-openwrt-setup.sh`,
-  `docs-lx/lxd-daemon.md` and its Russian copy — `respawn 3600 5 0` with a
+  `docs-lx/lxd-daemon.md` and its Russian copy — `respawn 600 5 10` with a
   one-line comment (rule 10).
 - Tests: `lxd/close_deadline_test.go`, `common/lxclosewatch/reported_test.go`,
   `box_close_observer_lx_test.go` (new);

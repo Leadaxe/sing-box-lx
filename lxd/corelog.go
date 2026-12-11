@@ -9,16 +9,12 @@ package lxd
 // between rotations.
 
 import (
-	"bytes"
 	"context"
 	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/sagernet/sing-box/log"
-	"github.com/sagernet/sing/common/json"
 )
 
 const defaultCoreLogMaxSizeMB = 3
@@ -33,6 +29,8 @@ type coreLogRotator struct {
 	access sync.Mutex
 	path   string
 	since  time.Time
+	// warned: the file failed its check; the WARN was written once.
+	warned bool
 }
 
 // newCoreLogRotator: 0 limits take the defaults (3 MB, 1 backup, 24 h).
@@ -66,8 +64,8 @@ func (r *coreLogRotator) follow(path string) {
 		path = ""
 	}
 	if path != "" {
-		if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
-			log.Warn("lxd: core log ", path, " is not a regular file; not rotated")
+		if _, problem := checkLogFile(path, false); problem != nil {
+			// The core's copy already lost this file (SPEC 183 §4.1).
 			path = ""
 		}
 	}
@@ -98,6 +96,15 @@ func (r *coreLogRotator) checkOnce() {
 	if r.path == "" {
 		return
 	}
+	// A file that stopped passing SPEC 183 §2.3 is not rotated: WARN once.
+	if _, problem := checkLogFile(r.path, false); problem != nil {
+		if !r.warned {
+			r.warned = true
+			log.Warn(gateWarning(gateCoreLog, r.path, problem, "it is not rotated"))
+		}
+		return
+	}
+	r.warned = false
 	info, err := os.Lstat(r.path)
 	if err != nil || !info.Mode().IsRegular() {
 		return
@@ -121,7 +128,12 @@ func (c *controller) coreLogPath(content string) string {
 	if err != nil {
 		return ""
 	}
-	return coreLogOutput(coreText, c.workDir)
+	// The final copy: a file that fails SPEC 183 §2.3 was removed from it.
+	_, path, problem := editCoreLog(coreText, c.workDir, false)
+	if problem != nil {
+		return ""
+	}
+	return path
 }
 
 func coreLogOutput(content string, workDir string) string {
@@ -129,25 +141,9 @@ func coreLogOutput(content string, workDir string) string {
 	if err != nil {
 		return ""
 	}
-	var options struct {
-		Log *struct {
-			Disabled bool   `json:"disabled"`
-			Output   string `json:"output"`
-		} `json:"log"`
-	}
-	if json.NewDecoder(bytes.NewReader(blanked)).Decode(&options) != nil || options.Log == nil || options.Log.Disabled {
+	logText, exists, err := findCoreLog(blanked)
+	if err != nil || !exists {
 		return ""
 	}
-	output := strings.TrimSpace(options.Log.Output)
-	switch output {
-	case "", "stderr", "stdout":
-		return ""
-	}
-	if !filepath.IsAbs(output) {
-		if workDir == "" {
-			return ""
-		}
-		output = filepath.Join(workDir, output)
-	}
-	return filepath.Clean(output)
+	return logText.file(workDir)
 }

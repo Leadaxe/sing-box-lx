@@ -117,7 +117,8 @@ curl -s http://127.0.0.1:9091/admin/status
 | `core.log.max_size_mb`, `max_backups`, `max_age_hours` | `3`, `1`, `24` | границы собственного лог-файла ядра, когда конфиг пишет `log.output` в файл: демон копирует его в `.1` и обрезает на месте |
 | `resources.dir` | `<state_dir>/resources` | хранилище ресурсов; `/admin/info.resources_dir` |
 | `tailscale.dir` | `<state_dir>/tailscale` | зона каталогов состояния Tailscale |
-| `tailscale.taildrop_dir` | `<temp>/sing-box-lxd/taildrop` | принятые файлы Taildrop; `<temp>` — `$TMPDIR` или `/tmp`, на Windows системный временный каталог SYSTEM. Если папка там — симлинк, не каталог или чужая, Taildrop уходит в `<state_dir>/taildrop` с `WARN` |
+| `tailscale.taildrop_dir` | `<temp>/sing-box-lxd/taildrop` | принятые файлы Taildrop; `<temp>` — `$TMPDIR` или `/tmp`, на Windows системный временный каталог SYSTEM. Если папкой нельзя пользоваться, Taildrop выключается у узлов без своей `taildrop_directory`, с `WARN`; демон стартует — [ниже](#taildrop-кому-принадлежат-принятые-файлы) |
+| `tailscale.taildrop_owner` | `nobody` | кому принадлежат принятые файлы, когда демон работает от root: `"user"` или `"user:group"`, имя или число. `root`, uid `0`, группа `0` или ненайденное имя выключают Taildrop на всех узлах с `WARN`. На Windows и у демона не от root ключ не действует ([владелец файлов Taildrop](../SPECS/TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md)) |
 | `tailscale.state_gc` | `true` | `false` выключает автоматическое удаление незанятых каталогов состояния; срок файлов Taildrop работает дальше |
 | `tailscale.state_retention_days` | `7` | сколько суток работы самого демона хранится незанятый каталог состояния, прежде чем демон его удалит. `0` или нет ключа — 7; отрицательное — отказ старта. Часы машины не участвуют ([очистка состояния Tailscale](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md)) |
 | `tailscale.taildrop_retention_days` | `7` | сколько суток работы демона принятый файл лежит во входящих узла под `taildrop_dir`. `0` или нет ключа — 7; отрицательное — отказ старта ([очистка состояния Tailscale](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md) §6а) |
@@ -128,8 +129,11 @@ curl -s http://127.0.0.1:9091/admin/status
 Относительный каталог берётся от state-каталога. Недостающие каталоги демон
 создаёт с `0700`, свои файлы пишет с `0600`. Каталог, который совпадает со
 state-каталогом или содержит его, лежит в `<state_dir>/hooks`, совпадает с
-другим из четырёх или вложен в него, — отказ старта с ключом и путём в
-сообщении. `/admin/info` отдаёт `core_dir`, `resources_dir`, `tailscale_dir` и
+другим из `core.dir`, `resources.dir`, `tailscale.dir` или вложен в него, —
+отказ старта с ключом и путём в сообщении. Папка, куда может писать другой
+пользователь, старт не роняет: выключается функция, которой она нужна
+([ниже](#папки-куда-может-писать-другой-пользователь)); `taildrop_dir`
+выключает Taildrop ([ниже](#taildrop-кому-принадлежат-принятые-файлы)). `/admin/info` отдаёт `core_dir`, `resources_dir`, `tailscale_dir` и
 `taildrop_dir`, абсолютными.
 
 **Старая плоская форма** (`listen`, `log_file`, `tailscale_state_retention_days`, …)
@@ -157,6 +161,141 @@ Taildrop — отказ (`422`). Демон меняет только копию
 прислал клиент. Каталоги, которые не занимает ни один узел, удаляются через
 `tailscale.state_retention_days` вместе с папкой Taildrop узла
 ([очистка состояния Tailscale](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md)).
+
+#### Taildrop: кому принадлежат принятые файлы
+
+Байты и имя файла выбирает пир tailnet, который его прислал. Под демоном от
+root такой файл принадлежал бы root, а файлы root проходят любую проверку
+«владелец — root», в том числе проверку хуков. Поэтому на Linux, OpenWrt и
+macOS принятый файл принадлежит `tailscale.taildrop_owner` (по умолчанию
+`nobody`), права `0600`, а папки Taildrop — root, группа владельца, права
+`0750`:
+
+| Что | Владелец | Права |
+|---|---|---|
+| `<temp>/sing-box-lxd`, `taildrop_dir`, папка узла `<taildrop_dir>/<тег>-<хеш>` | `root:<группа taildrop_owner>` | `0750` |
+| принятый файл, недокачанный (`*.partial`) | `taildrop_owner` | `0600` |
+
+Пишет в папку Taildrop только root. Владелец видит её содержимое и читает
+файлы, но удалить или переименовать их руками не может: удаляет лаунчер через
+демон, остальное уходит через `tailscale.taildrop_retention_days`. Под `nobody`
+в одной системе часто работает несколько служб; каждая может прочитать и
+изменить принятые файлы, но ни одна не может добавить, подменить файл или
+запустить его от root. Для изоляции задайте в `taildrop_owner` отдельного
+пользователя.
+
+Папкой Taildrop — `taildrop_dir` или `taildrop_directory` подключения —
+демон пользуется, только если каждый каталог от `/` до неё принадлежит root и
+пишется только root (sticky-`/tmp` выше допустим), по ссылкам демон идёт,
+только если они принадлежат root, а существующая папка принадлежит root с
+группой владельца и без записи для группы и остальных. Отсутствующую папку
+демон создаёт в таком виде. Поэтому `/etc` и `/root` не годятся, папка в
+домашнем каталоге пользователя тоже: файлы доходят до пользователя через
+лаунчер. Папка, которая не прошла, другой не заменяется: узел получает
+`disable_taildrop` в копии конфига для ядра, ничего не принимает и не
+отправляет, а демон пишет, что исправить:
+
+```
+WARN lxd: tailscale "<tag>": taildrop_directory /etc: group root, mode 0755; an existing Taildrop folder must have the group of taildrop_owner (nogroup) and no write for group and others. Taildrop is off on this node (no receiving, no sending). Run chgrp nogroup /etc and chmod 0750 /etc only if the folder is made for Taildrop; otherwise set another taildrop_directory
+```
+
+| `taildrop_directory` (владелец `nobody`, группа `nogroup`) | Результат |
+|---|---|
+| `/srv/inbox`, `/srv` у root `0755`, `inbox` нет | создана `root:nogroup 0750`; работает |
+| `/srv/inbox` создана как `root:root 0755` | Taildrop узла выключен, `WARN` с `chgrp`/`chmod` |
+| `/tmp/inbox`, её раньше создал другой пользователь | Taildrop узла выключен, `WARN` |
+| `/home/alice/Downloads/inbox` | `/home/alice` не у root: Taildrop узла выключен |
+| папка состояния узла, `<state_dir>`, `core.dir`, `resources.dir`, `tailscale.dir`, `<state_dir>/hooks`, папка `sing-box` или папка, которая содержит одну из них | `422` |
+| внутри `<state_dir>/hooks`, `resources.dir`, `core.dir` или внутри `tailscale.dir`, кроме папки состояния своего узла | `422` |
+
+`taildrop_dir` подчиняется тем же правилам, проверка — на старте. Если ею
+нельзя пользоваться (в том числе если она совпадает с папкой демона или
+содержит её), Taildrop выключен у узлов без своей `taildrop_directory`, а
+демон, VPN и остальные узлы работают. Если `/tmp/sing-box-lxd` раньше демона
+создал другой пользователь, демон один раз отодвигает эту запись в
+`/tmp/sing-box-lxd.foreign-<время>` (ничего не удаляет и внутрь не заходит) и
+создаёт свою; если её снова заняли, Taildrop выключен, в `WARN` — uid
+захватчика. Когда папку исправили, Taildrop возвращается на следующем старте
+(`taildrop_dir`) или следующем применении (папка подключения). У узла, где
+пользователь сам включил `disable_taildrop`, проверки и `WARN` нет, и ядро его
+папку не трогает: принятые раньше файлы остаются на диске, но не видны в
+списке, пока Taildrop снова не включат.
+
+На каждом старте демон возвращает своим папкам группу и права, а файлам в
+папках узлов — владельца (`INFO lxd: Taildrop: 3 received files in <path>
+given to nobody`); явную папку подключения он не обходит. Смена
+`taildrop_owner` действует со следующего старта. На USB-диске без владельцев
+(`vfat`, `exfat`, `ntfs`) ни одна папка не проходит: Taildrop выключен с
+`WARN`. Вне демона (L×Box, CLI) файлы получают владельца и права, как в апстриме.
+
+#### Папки, куда может писать другой пользователь
+
+Демон работает от root, а владелец папки может подменить любой файл в ней
+ссылкой, даже между проверкой демона и записью. Поэтому функция демона
+работает в папке, только если папка **доверенная**: каждый каталог от `/` до
+неё — настоящий каталог, принадлежит root или пользователю, от которого
+работает демон, и недоступен на запись группе и остальным. Ссылку на пути
+демон проходит, только если её владелец root или пользователь демона (macOS
+`/var` → `/private/var` проходит, чужая ссылка в `/tmp` — нет). Каталог со
+sticky-битом, как `/tmp`, может лежать выше папки, но не быть ею. Файл журнала
+может лежать прямо в sticky-папке (`/tmp/sing-box.log` на роутере); тогда сам
+файл должен быть обычным файлом root или пользователя демона с одной ссылкой,
+а отсутствующий демон создаёт сам, `0600`. На Windows демон проверяет только,
+что на пути нет символической ссылки или junction.
+
+Папка, не прошедшая проверку, выключает свою функцию, и только её:
+
+| Папка | Что выключено |
+|---|---|
+| `core.dir` | ядро не стартует: `POST /admin/apply`, `/admin/start`, `/admin/rollback` отвечают `503`, загрузка записывает причину в `/admin/status`; демон и канал управления работают. Первый apply или start после исправления запускает ядро без перезапуска |
+| `resources.dir` | все маршруты `/admin/resources` отвечают `503`; ядро по-прежнему грузит наборы правил, уже лежащие в папке |
+| `tailscale.dir` | неиспользуемое состояние Tailscale не удаляется, `DELETE /admin/tailscale-state` отвечает `503`; узлы работают |
+| `log.output` конфига | журнал ядра идёт в журнал демона; текст, присланный клиентом, не меняется |
+| `daemon.log.file` | демон не пишет файл журнала: `logread` на OpenWrt, журнал systemd, `log_path` — `""`. На macOS и Windows демон пишет вместо него файл журнала по умолчанию |
+
+Когда функция выключается, демон пишет один `WARN` с путём, владельцем и
+правами и с тем, что сделать:
+
+```
+WARN lxd: core.dir /srv/core: /srv belongs to uid 1000 (alice), mode 0755; the core does not start. Give /srv to root (chown root /srv) or set another core.dir
+```
+
+`GET /admin/info` перечисляет выключенное сейчас в `path_problems`
+(`[{"key", "path", "problem", "off"}]`, `[]` — ничего), а ответ `503` несёт тот
+же текст. Проверка повторяется перед каждым стартом ядра, каждым запросом этих
+маршрутов и каждой ротацией, так что исправленная папка заработает без
+перезапуска. Если папка испортилась, пока демон пишет в ней журнал, демон
+продолжает писать в уже открытый файл и перестаёт его ротировать.
+
+Папки служб по умолчанию проходят: OpenWrt `/etc/sing-box-lxd`, systemd
+`/var/lib/sing-box-lxd`, macOS `/Library/Application Support/sing-box-lxd`,
+Windows `<ProgramData>\sing-box-lxd`, домашняя папка пользователя для
+пользовательской службы. Не проходят: `sudo sing-box lxd`, запущенный из папки
+другого пользователя, стартовый каталог с правами `0775` (umask `002`) и
+USB-диск, смонтированный с записью для всех (`umask=000`; там `chmod` ничего не
+меняет, правьте опции монтирования).
+
+State-каталог (`--state-dir`) проверяется по тому же правилу, но там демон не
+стартует вовсе: в нём лежат `daemon.json` и ключи.
+
+```
+ERROR lxd: state directory /home/alice/lxd-state: /home/alice belongs to uid 1000 (alice), mode 0755. Give /home/alice to root (chown root /home/alice) or start with another --state-dir; checking again every minute, exiting after an hour
+```
+
+Запущенный из терминала демон сразу выходит с этим текстом. Под менеджером
+служб (procd, systemd, launchd, служба Windows) он не выходит: раз в минуту
+проверяет заново, сам стартует, как только папку поправили, и выходит через
+час. Так же ждут остальные ошибки старта, которые перезапуск не исправит:
+`daemon.json`, который не читается, пересечение папок, копия для launchd не
+под root. Адрес канала управления, которого при загрузке ещё нет (`api.listen`
+на интерфейсе, который поднимается позже), или ещё занятый порт демон пробует
+раз в 2 с, с одним `WARN`, до часа. Остановка службы сразу заканчивает любое
+ожидание
+([Папки, куда может писать другой пользователь](../SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.ru.md)).
+
+Демон не от root проверяет свои папки Taildrop по тому же правилу, вместе со
+всей цепочкой выше; непрошедшая папка выключает Taildrop на своём узле с
+`WARN`.
 
 ### 3.1. listen: один адрес или несколько
 
@@ -466,12 +605,15 @@ launchd в пределах 10 с, служба Windows через 5 с; зап�
 
 Причина, которая повторяется на каждом применении, стоит каждому
 применению до минуты без туннеля, а новый конфиг так и не применяется. На
-OpenWrt шаблоны службы перезапускают демон без предела
-(`procd_set_param respawn 3600 5 0`, см. [8.3](#83-openwrt--procd-роутеры)).
-На роутере, установленном раньше, остаётся голый `respawn`: после пятого
-такого выхода за час procd службу больше не поднимает, и она лежит до
-ручного запуска. `lxd update` файл службы не переписывает — перезапустите
-установщик или поправьте строку руками.
+OpenWrt шаблоны службы перезапускают демон после такого выхода
+(`procd_set_param respawn 600 5 10`, см. [8.3](#83-openwrt--procd-роутеры)):
+службу останавливают только десять выходов подряд в первые 10 минут после
+старта, systemd так же (`StartLimitIntervalSec=600`, `StartLimitBurst=10`).
+Постоянная ошибка старта или ещё не существующий адрес канала управления
+держат демон в ожидании до часа вместо выхода, поэтому попыток не тратят
+([Папки, куда может писать другой пользователь](../SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.ru.md) §4.9–§4.11).
+На роутере, установленном раньше, остаётся старая строка; `lxd update` файл
+службы не переписывает — перезапустите установщик или поправьте строку руками.
 
 ## 7. macOS — автоматическая установка
 
@@ -999,6 +1141,8 @@ chmod 600 /var/lib/sing-box-lxd/state/daemon.json
 Description=sing-box-lx daemon
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=10
 
 [Service]
 ExecStart=/usr/local/bin/sing-box lxd --state-dir /var/lib/sing-box-lxd/state
@@ -1054,8 +1198,8 @@ USE_PROCD=1
 start_service() {
     procd_open_instance
     procd_set_param command /root/sing-box lxd --state-dir /etc/sing-box-lxd/state
-    # 0 = no retry limit: by default procd stops after 5 quick restarts, and a daemon that exits on the core close deadline must always come back
-    procd_set_param respawn 3600 5 0
+    # an exit within 600 s of the start counts; 10 such exits in a row stop the service (SPEC 183 §4.11); errors that persist wait inside the daemon
+    procd_set_param respawn 600 5 10
     procd_set_param limits nofile="1000000 1000000"
     procd_set_param stdout 1
     procd_set_param stderr 1
@@ -1396,7 +1540,7 @@ RAM), а на флешке в каждый момент лежит один би
 | `POST /admin/start` · `POST /admin/stop` | жизнь ядра отдельно от конфига (stop запоминается) |
 | `GET /admin/config` | активный конфиг |
 | `GET /admin/status` | `idle\|started\|fatal`, sha активного/last-good, `last_error`, `interrupted_apply`, `hooks` (`enabled` и последний исход каждого события: `state` `ok\|failed\|timeout\|skipped\|never`, `reason`, `exit_code`, `finished_at`, `detail`; хуки описаны в [6a](#6a-хуки-демон-вызывает-скрипты-админа-при-смене-состояния-ядра)); `core_close_timeout` (`operation`, `at`, `waited_seconds`), если прошлый процесс завершился из-за незакрывшегося ядра, см. [6b](#6b-ядро-не-закрылось--демон-завершается); `interrupted_apply` остаётся `true` до следующего успешного применения |
-| `GET /admin/info` | паспорт: версия, state_dir, listen, tls, отпечаток, pid, uptime, log_path, `executable` и `executable_sha256` — работающий бинарь. Ядра сравниваются по хешу, не по пути; хеш считается один раз при старте, в первые мгновения он `""`. Платформенная карточка: `goos`, `goarch`; `platform` — релизный ассет для платформы бинаря, то есть что качать для этой машины (`linux-armv7`, `linux-mipsle-softfloat`); `init_system` — init на хосте: `procd` / `systemd` / `openrc` / `launchd` / `scm`, `""` — не распознан; `service` — `true`, если этот процесс запущен под ним как служба; `packed` — `true`, если работающий бинарь сжат UPX: для него качать ассет `<platform>.upx.tar.gz`, как это делает `lxd update` |
+| `GET /admin/info` | паспорт: версия, state_dir, listen, tls, отпечаток, pid, uptime, log_path, `executable` и `executable_sha256` — работающий бинарь. Ядра сравниваются по хешу, не по пути; хеш считается один раз при старте, в первые мгновения он `""`. Платформенная карточка: `goos`, `goarch`; `platform` — релизный ассет для платформы бинаря, то есть что качать для этой машины (`linux-armv7`, `linux-mipsle-softfloat`); `init_system` — init на хосте: `procd` / `systemd` / `openrc` / `launchd` / `scm`, `""` — не распознан; `service` — `true`, если этот процесс запущен под ним как служба; `packed` — `true`, если работающий бинарь сжат UPX: для него качать ассет `<platform>.upx.tar.gz`, как это делает `lxd update`; `path_problems` — функции, выключенные из-за папки, куда может писать другой пользователь ([3](#папки-куда-может-писать-другой-пользователь)) |
 | `POST /admin/enroll` | регистрация клиента по одноразовому коду |
 | `GET /admin/resources` · `PUT`/`GET`/`DELETE /admin/resources/{имя}` | файлы, на которые ссылается конфиг (`.srs`, geo-базы): список с sha256, заливка, выгрузка, удаление. Пока на имя ссылается активный или last-good конфиг, `DELETE` отвечает 409. `PUT` в этом случае заменяет только набор правил (`.srs`/`.json`), который ядро способно загрузить: 422, если не способно или работающее ядро его отвергло; 409 для любого другого файла. Прежняя копия хранится, пока ядро не перечитало новую или не стартовало с ней (`"replace": "confirmed"` / `"pending"` в ответе), и возвращается при неудавшемся старте. Набор правил, который не использует ни одно правило работающего конфига, заменяется сразу с ответом `pending`: работающее ядро не следит за его файлом, подтверждает замену следующий старт |
 | `GET /admin/tailscale-state` · `DELETE /admin/tailscale-state/{имя}` · `DELETE /admin/tailscale-state?tag=<тег>` · `POST /admin/tailscale-state/touch` | каталоги состояния Tailscale под `<state_dir>/tailscale`. `GET` перечисляет их с `retention_seconds`, а у каждого каталога — `in_use`, `used_by` (теги активного и last-good конфига), `tags` (теги, под которыми демон его видел) и `expires_in_seconds` (сколько времени работы демона осталось до автоуборки). Принятые файлы Taildrop, оставленные во входящих узла, удаляются через `taildrop_retention_days`, у работающего узла — через ядро; скачивает их клиент через API Taildrop ядра. `DELETE` удаляет один каталог сразу, по имени или по тегу узла: каталог демон находит по своим записям, без записи — по имени, которое он вычисляет из тега. `touch` с `{"tags": [...]}` заново начинает срок каталогов узлов, которые клиент держит выключенными; в ответе `touched` (тег → имя) и `missing`. Каталог, занятый активным или last-good конфигом, — 409; имя — один сегмент пути, симлинки отклоняются. [очистка состояния Tailscale](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md) |

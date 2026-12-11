@@ -192,7 +192,7 @@ func (c *controller) replaceReferenced(name string, content []byte) (meta resour
 // confirmReplacedResources runs after a core start that succeeded: whatever
 // is on disk has just been loaded, so the kept copies are no longer needed.
 func (c *controller) confirmReplacedResources() {
-	if c.resources == nil {
+	if c.resources == nil || c.resourcesUnavailable() != "" {
 		return
 	}
 	dropped, err := c.resources.DropAllPrevious()
@@ -209,7 +209,7 @@ func (c *controller) confirmReplacedResources() {
 // retry) loads the bytes a core is known to have run with. Returns how many
 // resources were put back.
 func (c *controller) revertReplacedResources() int {
-	if c.resources == nil {
+	if c.resources == nil || c.resourcesUnavailable() != "" {
 		return 0
 	}
 	restored, err := c.resources.RestoreAllPrevious()

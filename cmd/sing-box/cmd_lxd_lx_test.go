@@ -329,6 +329,9 @@ func TestEnterCoreDirOnEverySystem(t *testing.T) {
 	}
 }
 
+// A file as the state dir refuses the start; a file as core.dir does not
+// (SPEC 183 §4.6): the process stays where it started, the core does not
+// start until the folder is fixed.
 func TestEnterCoreDirRefusesFile(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("TMPDIR", t.TempDir())
@@ -345,8 +348,12 @@ func TestEnterCoreDirRefusesFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join("state", "core"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	before, _ := os.Getwd()
 	options = lxd.Options{StateDir: absPathOr("state")}
-	if err := enterCoreDir(&options); err == nil || !strings.Contains(err.Error(), "core.dir") {
+	if err := enterCoreDir(&options); err != nil {
 		t.Fatalf("a file as core.dir: %v", err)
+	}
+	if after, _ := os.Getwd(); after != before {
+		t.Fatalf("entered %s", after)
 	}
 }

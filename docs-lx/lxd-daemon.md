@@ -120,7 +120,8 @@ The keys are grouped by who uses them ([daemon.json sections](../SPECS/TASKS/180
 | `core.log.max_size_mb`, `max_backups`, `max_age_hours` | `3`, `1`, `24` | bounds of the core's own log file, when the config sets `log.output` to a file: the daemon copies it to `.1` and truncates it in place |
 | `resources.dir` | `<state_dir>/resources` | the resource store; `/admin/info.resources_dir` |
 | `tailscale.dir` | `<state_dir>/tailscale` | the zone of Tailscale state directories |
-| `tailscale.taildrop_dir` | `<temp>/sing-box-lxd/taildrop` | received Taildrop files; `<temp>` is `$TMPDIR` or `/tmp`, on Windows the SYSTEM temporary directory. A folder there that is a symlink, not a directory or another user's sends Taildrop to `<state_dir>/taildrop` with a `WARN` |
+| `tailscale.taildrop_dir` | `<temp>/sing-box-lxd/taildrop` | received Taildrop files; `<temp>` is `$TMPDIR` or `/tmp`, on Windows the SYSTEM temporary directory. A folder that cannot be used turns Taildrop off on the nodes without their own `taildrop_directory`, with a `WARN`; the daemon starts — [below](#taildrop-who-owns-the-received-files) |
+| `tailscale.taildrop_owner` | `nobody` | who owns the received files under a daemon running as root: `"user"` or `"user:group"`, a name or a number. `root`, uid `0`, group `0` or a name that is not found turns Taildrop off on every node with a `WARN`. No effect on Windows and for a daemon that does not run as root ([Taildrop file owner](../SPECS/TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md)) |
 | `tailscale.state_gc` | `true` | `false` stops the automatic removal of unused state directories; the Taildrop term keeps working |
 | `tailscale.state_retention_days` | `7` | how long, in days of the daemon's own running time, an unused state directory is kept before the daemon removes it. `0` or absent = 7; negative refuses the start. The machine clock plays no part ([Tailscale state cleanup](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md)) |
 | `tailscale.taildrop_retention_days` | `7` | how long, in days of the daemon's running time, a received file stays in a node's inbox under `taildrop_dir`. `0` or absent = 7; negative refuses the start ([Tailscale state cleanup](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) §6а) |
@@ -131,8 +132,11 @@ The keys are grouped by who uses them ([daemon.json sections](../SPECS/TASKS/180
 A relative directory is taken from the state directory. The daemon creates
 missing directories with `0700` and writes its files with `0600`. A directory
 that is the state directory or contains it, lies in `<state_dir>/hooks`, or
-equals or nests another of the four refuses the start with the key and the
-path in the message. `/admin/info` gives `core_dir`, `resources_dir`,
+equals or nests another of `core.dir`, `resources.dir`, `tailscale.dir` refuses
+the start with the key and the path in the message. A folder another user can
+write does not refuse the start: the function that needs it is off
+([below](#folders-another-user-can-write)); `taildrop_dir` turns Taildrop off
+([below](#taildrop-who-owns-the-received-files)). `/admin/info` gives `core_dir`, `resources_dir`,
 `tailscale_dir` and `taildrop_dir`, absolute.
 
 **The old flat form** (`listen`, `log_file`, `tailscale_state_retention_days`, …)
@@ -161,6 +165,139 @@ folder are rejected (`422`). The daemon changes only the copy the core gets:
 sent. Directories no node uses are removed after
 `tailscale.state_retention_days`, together with the node's Taildrop folder
 ([Tailscale state cleanup](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md)).
+
+#### Taildrop: who owns the received files
+
+A peer of the tailnet chooses the bytes and the name of a file it sends. Under
+a daemon running as root such a file would belong to root, and root's files
+pass every check of the form "owned by root", the hooks' gate among them. So
+on Linux, OpenWrt and macOS a received file belongs to
+`tailscale.taildrop_owner` (`nobody` by default), mode `0600`, and the
+Taildrop folders belong to root, group the owner's group, mode `0750`:
+
+| Object | Owner | Mode |
+|---|---|---|
+| `<temp>/sing-box-lxd`, `taildrop_dir`, a node's folder `<taildrop_dir>/<tag>-<hash>` | `root:<group of taildrop_owner>` | `0750` |
+| a received file, a partial one (`*.partial`) | `taildrop_owner` | `0600` |
+
+Only root writes a Taildrop folder. The owner lists it and reads the files,
+but cannot delete or rename them by hand: the launcher deletes them through
+the daemon, and the rest go after `tailscale.taildrop_retention_days`. Several
+services often run as `nobody` on one system; each of them can read and change
+the received files, none can add, replace or run one as root. For isolation
+set a user of its own in `taildrop_owner`.
+
+A Taildrop folder — `taildrop_dir` or a connection's `taildrop_directory` — is
+used only when every directory from `/` down to it belongs to root and is
+writable only by root (a sticky `/tmp` above it is fine), with links followed
+only when root owns them, and when an existing folder is root's with the
+owner's group and no write for group and others. A missing folder is created
+in that shape. So `/etc` and `/root` are refused, and so is a folder in a
+user's home: files reach a user through the launcher. A folder that fails is
+not replaced by another one: the node gets `disable_taildrop` in the copy of
+the config the core gets, receives and sends nothing, and the daemon writes
+what to fix:
+
+```
+WARN lxd: tailscale "<tag>": taildrop_directory /etc: group root, mode 0755; an existing Taildrop folder must have the group of taildrop_owner (nogroup) and no write for group and others. Taildrop is off on this node (no receiving, no sending). Run chgrp nogroup /etc and chmod 0750 /etc only if the folder is made for Taildrop; otherwise set another taildrop_directory
+```
+
+| `taildrop_directory` (owner `nobody`, group `nogroup`) | Result |
+|---|---|
+| `/srv/inbox`, `/srv` root's `0755`, `inbox` missing | created `root:nogroup 0750`; works |
+| `/srv/inbox` made as `root:root 0755` | Taildrop off on the node, `WARN` with `chgrp`/`chmod` |
+| `/tmp/inbox`, created first by another user | Taildrop off on the node, `WARN` |
+| `/home/alice/Downloads/inbox` | `/home/alice` is not root's: Taildrop off on the node |
+| the node's state directory, `<state_dir>`, `core.dir`, `resources.dir`, `tailscale.dir`, `<state_dir>/hooks`, the folder of `sing-box`, or a folder that contains one of them | `422` |
+| inside `<state_dir>/hooks`, `resources.dir`, `core.dir`, or inside `tailscale.dir` other than inside its own node's state directory | `422` |
+
+`taildrop_dir` follows the same rules, checked at start. When it cannot be
+used — including when it is or contains one of the daemon's directories —
+Taildrop is off on the nodes without their own `taildrop_directory`, and the
+daemon, the VPN and the other nodes work. If another user created
+`/tmp/sing-box-lxd` before the daemon, the daemon moves that entry aside once to
+`/tmp/sing-box-lxd.foreign-<time>` (nothing is deleted or entered) and creates
+its own; if it is taken again, Taildrop is off with the uid in the `WARN`.
+Taildrop comes back on the next start (`taildrop_dir`) or the next apply (a
+connection's folder) once the folder is fixed. A node the user set
+`disable_taildrop` on gets no check and no `WARN`, and the core does not touch
+its folder: files received earlier stay on disk and are not listed until
+Taildrop is on again.
+
+On every start the daemon gives its own folders their group and mode and the
+files in the nodes' folders their owner (`INFO lxd: Taildrop: 3 received files
+in <path> given to nobody`); a connection's explicit folder is never walked.
+A changed `taildrop_owner` takes effect on the next start. On a USB disk
+without owners (`vfat`, `exfat`, `ntfs`) no folder passes: Taildrop is off with
+a `WARN`. Outside the daemon (L×Box, the CLI) files keep the upstream owner and
+mode.
+
+#### Folders another user can write
+
+The daemon runs as root, and the owner of a folder can replace any file in it
+with a link, even between the daemon's check and its write. So a function of
+the daemon works in a folder only when the folder is **trusted**: every
+directory from `/` down to it is a real directory, belongs to root or to the
+user the daemon runs as, and is not writable by its group or others. A link on
+the way is followed only when root or the daemon's user owns it (macOS `/var`
+→ `/private/var` passes, another user's link in `/tmp` does not). A sticky
+directory such as `/tmp` may lie above the folder, never be the folder. A log
+file may lie right in a sticky folder (`/tmp/sing-box.log` on a router); the
+file itself must then be a regular file of root or the daemon's user with one
+link, and a missing one is created by the daemon, `0600`. On Windows the
+daemon checks only that no folder on the way is a symbolic link or a junction.
+
+A folder that fails turns its function off, nothing else:
+
+| Folder | What is off |
+|---|---|
+| `core.dir` | the core does not start: `POST /admin/apply`, `/admin/start`, `/admin/rollback` answer `503`, the boot records the reason in `/admin/status`; the daemon and the control channel work. The next apply or start after the fix starts the core, no restart |
+| `resources.dir` | every `/admin/resources` route answers `503`; the core still loads the rule sets already in the folder |
+| `tailscale.dir` | unused Tailscale state is not removed, `DELETE /admin/tailscale-state` answers `503`; the nodes work |
+| `log.output` of the config | the core's log goes to the daemon's log; the text the client sent does not change |
+| `daemon.log.file` | the daemon writes no log file: `logread` on OpenWrt, the journal under systemd, `log_path` is `""`. On macOS and Windows the daemon writes the default log file instead |
+
+The daemon writes one `WARN` when a function turns off, with the path, its
+owner and mode, and what to do:
+
+```
+WARN lxd: core.dir /srv/core: /srv belongs to uid 1000 (alice), mode 0755; the core does not start. Give /srv to root (chown root /srv) or set another core.dir
+```
+
+`GET /admin/info` lists what is off now in `path_problems`
+(`[{"key", "path", "problem", "off"}]`, `[]` when nothing is), and a `503`
+carries the same text. The checks run again before every start of the core,
+every request of these routes and every rotation, so a fixed folder works
+without a restart. A folder that turns bad while the daemon writes its log
+there: the daemon keeps writing into the file it holds and stops rotating it.
+
+The service defaults pass: OpenWrt `/etc/sing-box-lxd`, systemd
+`/var/lib/sing-box-lxd`, macOS `/Library/Application Support/sing-box-lxd`,
+Windows `<ProgramData>\sing-box-lxd`, a user's own home for a user service.
+They fail for `sudo sing-box lxd` started from another user's folder, a start
+directory with mode `0775` (umask `002`) and a USB disk mounted writable for
+everyone (`umask=000`; there `chmod` does nothing, change the mount options).
+The state directory (`--state-dir`) follows the same rule, but there the
+daemon does not start at all, as it keeps `daemon.json` and the keys there:
+
+```
+ERROR lxd: state directory /home/alice/lxd-state: /home/alice belongs to uid 1000 (alice), mode 0755. Give /home/alice to root (chown root /home/alice) or start with another --state-dir; checking again every minute, exiting after an hour
+```
+
+Started from a terminal, the daemon exits with this text at once. Under a
+service manager (procd, systemd, launchd, the Windows service) it does not
+exit: it checks again every minute and starts by itself once the folder is
+fixed, and exits after an hour. The same waiting applies to the other start
+errors a restart cannot fix: a `daemon.json` that cannot be read, overlapping
+folders, a launchd copy not owned by root. A control address that does not
+exist yet at boot (`api.listen` on an interface that comes up later), or a
+port still held, is tried every 2 s, with one `WARN`, up to an hour. A stop of
+the service ends either waiting at once
+([Folders another user can write](../SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.md)).
+
+A daemon that does not run as root checks its Taildrop folders by the same
+rule, the whole chain above included; a folder that fails turns Taildrop off
+on its node with a `WARN`.
 
 ### 3.1. listen: one address or several
 
@@ -473,11 +610,15 @@ successful apply, start or rollback, which also remove the record:
 
 A cause that repeats on every apply costs up to a minute without the tunnel
 on each apply, and the new config is never applied. On OpenWrt the service
-templates restart the daemon without a limit (`procd_set_param respawn 3600
-5 0`, see [8.3](#83-openwrt--procd-routers)). A router installed before
-keeps a bare `respawn`, which gives up after the fifth such exit within an
-hour and leaves the service down until a manual start; `lxd update` does not
-rewrite the service file, so rerun the installer or edit the line by hand.
+templates restart the daemon after such an exit (`procd_set_param respawn 600
+5 10`, see [8.3](#83-openwrt--procd-routers)): only ten exits in a row within
+10 minutes of the start stop the service, systemd likewise
+(`StartLimitIntervalSec=600`, `StartLimitBurst=10`). A start error that
+persists, or a control address that does not exist yet, keeps the daemon
+waiting up to an hour instead of exiting, so it does not use up the tries
+([Folders another user can write](../SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) §4.9–§4.11).
+A router installed before keeps its old line; `lxd update` does not rewrite
+the service file, so rerun the installer or edit the line by hand.
 
 ## 7. macOS — automatic installation
 
@@ -1015,6 +1156,8 @@ Operator commands (`client add`) still run only on the host itself.
 Description=sing-box-lx daemon
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=10
 
 [Service]
 ExecStart=/usr/local/bin/sing-box lxd --state-dir /var/lib/sing-box-lxd/state
@@ -1070,8 +1213,8 @@ USE_PROCD=1
 start_service() {
     procd_open_instance
     procd_set_param command /root/sing-box lxd --state-dir /etc/sing-box-lxd/state
-    # 0 = no retry limit: by default procd stops after 5 quick restarts, and a daemon that exits on the core close deadline must always come back
-    procd_set_param respawn 3600 5 0
+    # an exit within 600 s of the start counts; 10 such exits in a row stop the service (SPEC 183 §4.11); errors that persist wait inside the daemon
+    procd_set_param respawn 600 5 10
     procd_set_param limits nofile="1000000 1000000"
     procd_set_param stdout 1
     procd_set_param stderr 1
@@ -1422,7 +1565,7 @@ Error map:
 | `POST /admin/start` · `POST /admin/stop` | core lifecycle apart from the config (stop is remembered) |
 | `GET /admin/config` | the active config |
 | `GET /admin/status` | `idle\|started\|fatal`, active/last-good sha, `last_error`, `interrupted_apply`, `hooks` (`enabled` and the last outcome per event: `state` `ok\|failed\|timeout\|skipped\|never`, `reason`, `exit_code`, `finished_at`, `detail`; hooks are described in [6a](#6a-hooks-the-daemon-runs-the-admins-scripts-when-the-core-changes-state)); `core_close_timeout` (`operation`, `at`, `waited_seconds`) when the previous process ended because the core did not close, see [6b](#6b-a-core-that-does-not-close-ends-the-daemon); `interrupted_apply` stays `true` until the next successful apply |
-| `GET /admin/info` | identity card: version, state_dir, listen, tls, fingerprint, pid, uptime, log_path, `executable` and `executable_sha256` — the running binary. Compare cores by hash, not by path; the hash is computed once at start and reads `""` for the first moments. The platform card: `goos`, `goarch`; `platform` — the release asset for this binary's platform, that is, what to download for this machine (`linux-armv7`, `linux-mipsle-softfloat`); `init_system` — what runs the host: `procd` / `systemd` / `openrc` / `launchd` / `scm`, `""` when none is recognised; `service` — `true` when this process runs under it as a service; `packed` — `true` when the running binary is a UPX-packed copy: download the `<platform>.upx.tar.gz` asset for it, as `lxd update` does |
+| `GET /admin/info` | identity card: version, state_dir, listen, tls, fingerprint, pid, uptime, log_path, `executable` and `executable_sha256` — the running binary. Compare cores by hash, not by path; the hash is computed once at start and reads `""` for the first moments. The platform card: `goos`, `goarch`; `platform` — the release asset for this binary's platform, that is, what to download for this machine (`linux-armv7`, `linux-mipsle-softfloat`); `init_system` — what runs the host: `procd` / `systemd` / `openrc` / `launchd` / `scm`, `""` when none is recognised; `service` — `true` when this process runs under it as a service; `packed` — `true` when the running binary is a UPX-packed copy: download the `<platform>.upx.tar.gz` asset for it, as `lxd update` does; `path_problems` — the functions off for a folder another user can write ([3](#folders-another-user-can-write)) |
 | `POST /admin/enroll` | client registration with a one-time code |
 | `GET /admin/resources` · `PUT`/`GET`/`DELETE /admin/resources/{name}` | the files a config refers to (`.srs`, geo bases): list with sha256, upload, fetch, remove. While the active or last-good config references the name, `DELETE` answers 409. `PUT` then replaces only a rule-set (`.srs`/`.json`) the core can load: 422 if it cannot or the running core refuses it; 409 for any other file. The previous copy is kept until a core has reloaded or started with the new one (`"replace": "confirmed"` / `"pending"` in the answer) and comes back if a start fails. A rule-set that no rule of the running config uses is replaced at once with `pending`: the running core does not watch its file, and the next start confirms it |
 | `GET /admin/tailscale-state` · `DELETE /admin/tailscale-state/{name}` · `DELETE /admin/tailscale-state?tag=<tag>` · `POST /admin/tailscale-state/touch` | Tailscale state directories under `<state_dir>/tailscale`. `GET` lists them with `retention_seconds` and, per directory, `in_use`, `used_by` (tags of the active and last-good config), `tags` (tags the daemon saw it under) and `expires_in_seconds` (daemon running time left before collection). Received Taildrop files left in a node's inbox are removed after `taildrop_retention_days`, through the core while it runs the node; the client downloads them through the core's Taildrop API. `DELETE` removes one directory at once, by name or by a node's tag: the daemon finds the directory from its own records, else by the name it computes from the tag. `touch` with `{"tags": [...]}` restarts the term of the directories of nodes the client keeps disabled; answers `touched` (tag → name) and `missing`. A directory in use by the active or last-good config answers 409; the name is one path segment, symlinks are refused. [Tailscale state cleanup](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) |

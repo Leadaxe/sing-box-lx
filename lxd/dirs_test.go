@@ -21,6 +21,11 @@ func prepareDirsTest(t *testing.T) (stateDir string, temp string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// t.TempDir is 0777 less the umask; a test under umask 0 would get a
+	// folder writable by others, which the daemon does not trust (SPEC 183).
+	if err = os.Chmod(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	stateDir = filepath.Join(base, "state")
 	temp = filepath.Join(base, "temp")
 	if err = os.Mkdir(temp, 0o700); err != nil {
@@ -86,7 +91,6 @@ func TestDaemonDirsRefused(t *testing.T) {
 			"resources.dir " + filepath.Join(stateDir, "ts", "res") + " and tailscale.dir " + filepath.Join(stateDir, "ts") + " must not be the same directory or lie inside each other"},
 		{"equal paths", DaemonConfig{CoreDir: "x", ResourcesDir: "x"}, "core.dir " + filepath.Join(stateDir, "x") + " and resources.dir"},
 		{"inside hooks", DaemonConfig{ResourcesDir: "hooks/res"}, "resources.dir " + filepath.Join(stateDir, "hooks", "res") + " must not lie inside " + filepath.Join(stateDir, "hooks")},
-		{"taildrop_dir is the core dir", DaemonConfig{TaildropDir: filepath.Join(stateDir, "core")}, "core.dir"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			options := Options{StateDir: stateDir}
@@ -103,9 +107,13 @@ func TestDaemonDirsRefused(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(stateDir, "core"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// It does not refuse the start: the core does not start (SPEC 183 §4.6).
 	options := Options{StateDir: stateDir}
-	if err := PrepareDaemonDirs(&options, DaemonConfig{}); err == nil || err.Error() != "lxd: core.dir "+filepath.Join(stateDir, "core")+" is not a directory" {
-		t.Fatalf("%v", err)
+	if err := PrepareDaemonDirs(&options, DaemonConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	if !options.folderFailed(gateCoreDir) || options.folderProblems[0].problem.text != filepath.Join(stateDir, "core")+" is not a directory" {
+		t.Fatalf("%+v", options.folderProblems)
 	}
 	_ = temp
 }
@@ -122,9 +130,10 @@ func TestDaemonDirsCase(t *testing.T) {
 	}
 }
 
-// A Taildrop directory that cannot be trusted falls back to
-// <state_dir>/taildrop with a warning naming the cause.
-func TestDaemonDirsTaildropFallback(t *testing.T) {
+// A Taildrop directory that cannot be used turns Taildrop off on the nodes
+// without their own folder; there is no fallback folder and the daemon
+// starts (SPEC 181 §4.2).
+func TestDaemonDirsTaildropOff(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		explict bool
@@ -139,11 +148,16 @@ func TestDaemonDirsTaildropFallback(t *testing.T) {
 			if runtime.GOOS == "windows" && strings.Contains(test.name, "symlink") {
 				t.Skip("symlinks")
 			}
+			if os.Geteuid() == 0 && !test.explict {
+				t.Skip("as root the default is claimed: TestDaemonDirsTaildropClaimed")
+			}
 			stateDir, temp := prepareDirsTest(t)
 			config := DaemonConfig{}
 			target := filepath.Join(temp, "sing-box-lxd")
+			taildrop := filepath.Join(target, "taildrop")
 			if test.explict {
 				target = filepath.Join(temp, "operator", "drop")
+				taildrop = target
 				config.TaildropDir = target
 				if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 					t.Fatal(err)
@@ -154,15 +168,91 @@ func TestDaemonDirsTaildropFallback(t *testing.T) {
 			if err := PrepareDaemonDirs(&options, config); err != nil {
 				t.Fatal(err)
 			}
-			fallback := filepath.Join(stateDir, "taildrop")
-			want := "lxd: tailscale.taildrop_dir: " + problem + "; Taildrop goes to " + fallback + ". Remove " + target + " or set tailscale.taildrop_dir in daemon.json"
-			if options.TaildropDir != fallback || len(options.StartWarnings) != 1 || options.StartWarnings[0] != want {
+			if os.Geteuid() == 0 {
+				// The walk of §4.2 names the link's owner or the file.
+				if options.taildrop.off == "" || !strings.Contains(options.taildrop.off, target) {
+					t.Fatalf("%q", options.StartWarnings)
+				}
+				return
+			}
+			if runtime.GOOS != "windows" {
+				// A daemon of another user walks by SPEC 183 §2.1 (SPEC
+				// 181 §6): its own link is followed, a file fails.
+				if strings.Contains(test.name, "symlink") {
+					if options.taildrop.off != "" {
+						t.Fatalf("the daemon's own link: %q", options.taildrop.off)
+					}
+					return
+				}
+				want := "lxd: tailscale.taildrop_dir " + taildrop + ": " + target + " is not a directory; Taildrop is off on the nodes without taildrop_directory. Fix " + target + " or set another tailscale.taildrop_dir"
+				if len(options.StartWarnings) != 1 || options.StartWarnings[0] != want || options.taildrop.off != want {
+					t.Fatalf("%q\nwant %q", options.StartWarnings, want)
+				}
+				return
+			}
+			want := "lxd: tailscale.taildrop_dir " + taildrop + ": " + problem + "; Taildrop is off on the nodes without taildrop_directory. Remove " + target + " or set another tailscale.taildrop_dir"
+			if options.TaildropDir != taildrop || len(options.StartWarnings) != 1 || options.StartWarnings[0] != want || options.taildrop.off != want {
 				t.Fatalf("%q %q\nwant %q", options.TaildropDir, options.StartWarnings, want)
 			}
-			if info, err := os.Stat(fallback); err != nil || !info.IsDir() {
-				t.Fatalf("fallback: %v", err)
+			if _, err := os.Stat(filepath.Join(stateDir, "taildrop")); !os.IsNotExist(err) {
+				t.Fatalf("a fallback folder was made: %v", err)
 			}
 		})
+	}
+}
+
+// taildrop_dir among the daemon's directories (SPEC 181 §4.1): the daemon
+// starts, Taildrop is off on the nodes without their own folder.
+func TestDaemonDirsTaildropOverlap(t *testing.T) {
+	stateDir, _ := prepareDirsTest(t)
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name string
+		dir  string
+		want string
+	}{
+		{"the core dir", filepath.Join(stateDir, "core"), "must not contain core.dir " + filepath.Join(stateDir, "core")},
+		{"the state dir", stateDir, "must not contain the state directory " + stateDir},
+		{"the hooks", filepath.Join(stateDir, "hooks"), "must not contain <state_dir>/hooks"},
+		{"inside the hooks", filepath.Join(stateDir, "hooks", "drop"), "must not lie inside <state_dir>/hooks"},
+		{"inside resources", filepath.Join(stateDir, "resources", "drop"), "must not lie inside resources.dir"},
+		{"inside the zone", filepath.Join(stateDir, "tailscale", "drop"), "must not lie inside tailscale.dir"},
+		{"the directory of sing-box", filepath.Dir(executable), "must not contain the directory of sing-box"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			options := Options{StateDir: stateDir}
+			if err := PrepareDaemonDirs(&options, DaemonConfig{TaildropDir: test.dir}); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(options.taildrop.off, test.want) || !strings.HasSuffix(options.taildrop.off, "received files would land among the daemon's own; Taildrop is off on the nodes without taildrop_directory") {
+				t.Fatalf("%q, want %q", options.taildrop.off, test.want)
+			}
+		})
+	}
+	// Inside the state dir, apart from the others: allowed.
+	options := Options{StateDir: stateDir}
+	if err := PrepareDaemonDirs(&options, DaemonConfig{TaildropDir: "drop"}); err != nil || options.taildrop.off != "" {
+		t.Fatalf("%v %q", err, options.taildrop.off)
+	}
+	// Through a link to the hooks: refused on the resolved path (§4.4).
+	if runtime.GOOS != "windows" {
+		if err := os.MkdirAll(filepath.Join(stateDir, "hooks"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(filepath.Dir(stateDir), "drop-link")
+		if err := os.Symlink(filepath.Join(stateDir, "hooks"), link); err != nil {
+			t.Fatal(err)
+		}
+		options = Options{StateDir: stateDir}
+		if err := PrepareDaemonDirs(&options, DaemonConfig{TaildropDir: link}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(options.taildrop.off, "must not contain <state_dir>/hooks") {
+			t.Fatalf("%q", options.taildrop.off)
+		}
 	}
 }
 
