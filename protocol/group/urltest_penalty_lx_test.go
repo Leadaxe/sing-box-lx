@@ -500,6 +500,28 @@ func TestPenalty_W4_measureNoSecondAttempt(t *testing.T) {
 	waitRunsIdle(t, g)
 }
 
+// S5, W4: a measurement whose own term ran out before the member answered is a
+// client leaving — no second attempt, no penalty, no complaint.
+func TestPenalty_W4_measureOutOfTime(t *testing.T) {
+	first := &penaltyDialNode{tag: "first", err: context.DeadlineExceeded}
+	second := &penaltyDialNode{tag: "second", addr: "server"}
+	g := newPenaltyTestGroup(t, []*penaltyDialNode{first, second}, map[string]uint16{"first": 10, "second": 50})
+	s, _ := penaltyURLTest(g)
+	g.selectedOutboundTCP.Store(first)
+	ctx, cancel := context.WithDeadline(urltest.WithMeasureLx(context.Background()), time.Now().Add(-time.Second))
+	defer cancel()
+	if _, err := s.DialContext(ctx, N.NetworkTCP, exampleDestination); err == nil {
+		t.Fatal("a measurement gets the error")
+	}
+	waitRunsIdle(t, g)
+	if second.dials.Load() != 0 || g.penaltyOf("first") != 0 {
+		t.Fatal("no second attempt, no penalty")
+	}
+	if g.history.LoadURLTestHistory("first") == nil || g.selectedOutboundTCP.Load() != adapter.Outbound(first) {
+		t.Fatal("no complaint: the record and the selection stay")
+	}
+}
+
 // S6: a UDP listen and a connected UDP open get the second attempt through a
 // member declaring UDP, a penalty on success, a complaint.
 func TestPenalty_S6_udpSecondAttempt(t *testing.T) {
