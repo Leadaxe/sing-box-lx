@@ -30,8 +30,6 @@ required for stable tags); this changelog section is the fallback used for pre-r
 
 #### v1.15.0-lx.1-rc.2
 
-Не выпущен; тег — по слову владельца.
-
 Второй пререлиз линии 1.15 с ветки `lx-1.15` (SPEC 155), под выпуск L×Box на ядре 1.15. База —
 `upstream/testing` `bbfdc9d5c` (sing-box `v1.15.0-alpha.18`), у апстрима это альфа; из `lx` влито
 всё по `v1.14.9-lx.54` и невыпущенное `lx.55` (вершина `59d8a9e28`: после тега на `lx` — документы
