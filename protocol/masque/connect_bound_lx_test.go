@@ -257,3 +257,89 @@ func testIPv4Packet() []byte {
 	packet[10], packet[11] = byte(checksum>>8), byte(checksum)
 	return packet
 }
+
+// h2: the same exchange over TCP+TLS. A server that completes the TLS
+// handshake and never answers CONNECT held the dial the same way.
+func TestH2ConnectExchangeBounded(t *testing.T) {
+	setConnectExchangeTimeout(t, 300*time.Millisecond)
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		Certificates: testServerCertificates(t),
+		NextProtos:   []string{"h2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	requested := make(chan struct{}, 1)
+	go func() {
+		for {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				// Takes the preface, SETTINGS and CONNECT and says nothing.
+				buffer := make([]byte, 4096)
+				for {
+					if _, readErr := conn.Read(buffer); readErr != nil {
+						return
+					}
+					select {
+					case requested <- struct{}{}:
+					default:
+					}
+				}
+			}()
+		}
+	}()
+
+	prepared, _ := prepared(t, true)
+	h2TLSClient, err := buildH2TLSClient(context.Background(), discardLogger{}, option.MASQUEOutboundOptions{}, prepared.ServerName, prepared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outboundDialer, err := dialer.NewDefault(context.Background(), option.DialerOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := &Outbound{
+		logger:      discardLogger{},
+		dialer:      outboundDialer,
+		server:      M.SocksaddrFromNet(listener.Addr()),
+		profile:     masque.ProfileCloudflare(),
+		uri:         connectBoundTestURI,
+		tlsConfig:   prepared,
+		h2TLSClient: h2TLSClient,
+	}
+
+	start := time.Now()
+	done := make(chan error, 1)
+	go func() {
+		closer, _, dialErr := o.connectH2Once(context.Background())
+		if closer != nil {
+			_ = closer.Close()
+		}
+		done <- dialErr
+	}()
+	select {
+	case <-requested:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the server did not receive CONNECT")
+	}
+	select {
+	case err = <-done:
+		if err == nil {
+			t.Fatal("the dial through a silent server succeeded")
+		}
+		if !strings.HasPrefix(err.Error(), "masque: no answer to CONNECT-IP within 300ms") {
+			t.Fatalf("the error does not name the bound: %v", err)
+		}
+		if elapsed := time.Since(start); elapsed > 5*time.Second {
+			t.Fatalf("the dial ended after %v, want about the bound", elapsed)
+		}
+		t.Log("error: ", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the h2 CONNECT-IP exchange with a silent server is not bounded")
+	}
+}

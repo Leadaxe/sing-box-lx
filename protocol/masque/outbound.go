@@ -1010,7 +1010,10 @@ func (o *Outbound) connectH2Once(ctx context.Context) (io.Closer, masque.IpConn,
 		return nil, nil, E.Cause(err, "tls handshake")
 	}
 	authStage := o.beginAuthLx(ctx, "h2") // lx: SPEC 139 — `auth` stage: CONNECT-IP status
-	closer, ipConn, err := masque.ConnectTunnelH2(ctx, o.profile, tlsConn, o.uri)
+	// lx: SPEC 108 — the CONNECT-IP exchange is bounded on its own.
+	closer, ipConn, err := boundConnectExchangeLx(ctx, func(ctx context.Context) (io.Closer, masque.IpConn, error) {
+		return masque.ConnectTunnelH2(ctx, o.profile, tlsConn, o.uri)
+	})
 	endAuthLx(authStage, err) // lx: SPEC 139
 	return closer, ipConn, err
 }
