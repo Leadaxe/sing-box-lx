@@ -31,6 +31,7 @@ All knobs are in the outbound's `tls` block. No new build tags.
 | `tls.reality.enabled` / `public_key` / `short_id` | upstream | — | Enabling REALITY; unchanged |
 | `tls.utls.fingerprint` | string | `chrome` | An upstream key, but it **decides the node's fate**: only `chrome`, `firefox`, `safari` carry the hybrid share (table below). The core does **not** substitute the fingerprint |
 | `tls.reality.key_share` | `""` · `classical` · `hybrid` | `""` | `""` — as the fingerprint carries it; `classical` — `X25519MLKEM768` is cut out of `key_share` and `supported_groups` (only for Xray < v26.9.8); `hybrid` — the hybrid is required, on a fingerprint without it an explicit error. Any other value is an error at load |
+| `tls.reality.client_version` | string `X.Y.Z`, each 0–255 | unset = `26.3.27` | The client version declared to the server's `minClientVer` / `maxClientVer`, for a server whose operator set other bounds. Digits only, no leading zeros; any other value, `""` included, is an error at load ([053 §1.5](../../TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md#15-servers-with-other-bounds)) |
 | `tls.fragment` / `tls.record_fragment` / `tls.fragment_fallback_delay` | upstream | off (under `detour` — `record_fragment` on, [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md)) | Now applied to the REALITY handshake the same way as to uTLS/STD |
 
 ### Fingerprints and the hybrid share
@@ -53,7 +54,7 @@ All knobs are in the outbound's `tls` block. No new build tags.
 ## Outputs
 
 - A **ClientHello** the server accepts: client version ≥ threshold, the hybrid share before the classical one exactly once, `AuthKey` from the key that matches the server's choice.
-- **Explicit errors** where there used to be silence: an unknown `key_share` value — at load; `hybrid` on a fingerprint without the share — at the first handshake, with the name and version of the fingerprint.
+- **Explicit errors** where there used to be silence: an unknown `key_share` value or a malformed `client_version` — at load; `hybrid` on a fingerprint without the share — at the first handshake, with the name and version of the fingerprint.
 - A **fragmented first packet** when fragmentation is on: several TLS records or several TCP writes.
 
 ## Data flow
@@ -95,7 +96,7 @@ node config → utls fingerprint → ClientHello with the share the preset carri
 
 | Task | Role | Status |
 |--------|------|--------|
-| [053 — REALITY_MIN_CLIENT_VER](../../TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md) | The client version in the session id = the minimum that Xray v26.7.11+ requires (`26.3.27`); the first silent REALITY cutoff | D |
+| [053 — REALITY_MIN_CLIENT_VER](../../TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md) | The client version in the session id = the minimum that Xray v26.7.11+ requires (`26.3.27`); the first silent REALITY cutoff. The per-node `client_version` for servers with other bounds (issue #88) | I |
 | [083 — REALITY_KEY_SHARE](../../TASKS/083-REALITY_KEY_SHARE/SPEC.md) | Consolidated task (2026-12-08): the hybrid key share and the `key_share` knob; rows 083 and 089 are its records in HISTORY.md | D |
 | [083 — REALITY_MLKEM_KEYSHARE](../../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083) | The upstream `X25519MLKEM768` filter removed; `AuthKey` from the key the server picks; `chrome` passes Xray ≥ v26.9.8 | D |
 | [086 — UTLS_FORK](../../TASKS/086-UTLS_FORK/SPEC.md) | Consolidated task (2026-12-08): the uTLS fork and fingerprint presets, every bump of the fork; rows 086, 087, 118, 122, 123 are its records in HISTORY.md | O |

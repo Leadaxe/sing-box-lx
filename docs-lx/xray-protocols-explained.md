@@ -507,7 +507,7 @@ The secret travels in the **session id** field of the ClientHello. These are
 (`common/tls/reality_client.go`) builds them like this:
 
 ```
-bytes  0..2   REALITY client version (ours: 26.3.27)
+bytes  0..2   REALITY client version (ours: 26.3.27 or client_version)
 byte   3      reserved
 bytes  4..7   unix time, seconds
 bytes  8..15  short_id (8 bytes from the config)

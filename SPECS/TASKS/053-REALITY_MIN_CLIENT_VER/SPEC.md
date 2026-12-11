@@ -6,17 +6,19 @@
 
 | Field | Value |
 |------|----------|
-| Type | B (bug) — a stale upstream constant, still alive in upstream at the time of the fix |
-| Status | D (done) — the fix is in releases since v1.14.0-lx.22-rc.1; a field run of 2026-09-13 on the stand of [SPEC 083 §2](../083-REALITY_KEY_SHARE/HISTORY.md#task-083): Xray v26.7.11 with `minClientVer` unset — works, a control build with `1.8.1` — `hs.c.conn == conn: false` |
+| Type | B (bug) — a stale upstream constant, still alive in upstream; plus the optional field `tls.reality.client_version` for servers with other version bounds |
+| Status | I (implemented) — the default `26.3.27` is in releases since v1.14.0-lx.22-rc.1 and was confirmed by a field run on 2026-09-13 on the stand of [SPEC 083 §2](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) (Xray v26.7.11 with `minClientVer` unset — works, a control build with `1.8.1` — `hs.c.conn == conn: false`). The field `client_version` (2026-12-11, issue [#88](https://github.com/Leadaxe/sing-box-lx/issues/88)) is covered by units and a loopback REALITY server with version bounds; not yet in a release. History — [HISTORY.md](HISTORY.md) |
 
 An Xray server since v26.7.11 by default requires a client of version ≥ 26.3.27.
-The upstream sing-box declares in the REALITY handshake the version `1.8.1`
-hard-coded since 2023 and therefore is **silently** dropped — without an error,
-by a switch to the decoy site. The fix is to declare exactly the required
-minimum `26.3.27`.
+The upstream sing-box declares in the REALITY handshake a hard-coded version
+(`1.8.2` today) and therefore is **silently** dropped — without an error,
+by a switch to the decoy site. The fork declares exactly the required minimum
+`26.3.27`. A server whose operator set other bounds (`minClientVer`,
+`maxClientVer`) is reached with the optional per-node field
+`tls.reality.client_version`.
 
-Build tag: none (the change is unconditional, inside `with_utls`). Scope:
-**client-only**.
+Build tag: none (inside `with_utls`; without the field the client declares
+`26.3.27`). Scope: **client-only**.
 
 ---
 
@@ -28,13 +30,13 @@ REALITY carries the client version in the first three bytes of the ClientHello
 ```go
 hello.SessionId[0] = 1
 hello.SessionId[1] = 8
-hello.SessionId[2] = 1
+hello.SessionId[2] = 2
 ```
 
-This is the version of sing-box 1.8.1, hard-coded in
+The constant was hard-coded in
 [common/tls/reality_client.go](../../../common/tls/reality_client.go) by the
-commit `fe053e26b` (December 2023) and not updated since: the file is entirely
-upstream, there is not one lx edit in its history.
+commit `fe053e26b` (December 2023) as `1.8.1`; on 2026-11-14 upstream raised it
+to `1.8.2` (`0a03261e7`). Both values are far below the Xray threshold.
 
 ### 1.1 What changed on the Xray side
 
@@ -75,7 +77,8 @@ Two consequences that matter to us:
 
 - the comparison is **`>=`**, not a strict `>`: a client that declares exactly
   `26.3.27` passes. There is no reason to declare more than required;
-- our `1.8.1` = 67585 against the threshold 1704731 — a miss with a huge margin.
+- upstream's `1.8.2` = 67586 against the threshold 1704731 — a miss with a huge
+  margin.
 
 ### 1.3 Why the symptom does not look like a refusal
 
@@ -100,6 +103,35 @@ Xray server ≥ v26.7.11 with `minClientVer` unset. All clients of the ecosystem
 are affected equally: mihomo closed this with the same edit
 (`wiktorbgu/mihomo-mikrotik@d8231b3`, a sed over the same three lines).
 
+### 1.5 Servers with other bounds
+
+`minClientVer` and `maxClientVer` are server settings, and the operator may set
+them to anything. A server with `maxClientVer` below `26.3.27`, or with both
+bounds pinned to one value, rejects the default just as silently as §1.3
+describes. No single version passes every server, so the default stays
+`26.3.27` and a node may declare its own version:
+
+| Key | Default | Format |
+|-----|---------|--------|
+| `tls.reality.client_version` | unset = `26.3.27` | three decimal numbers from 0 to 255 separated by dots, digits only, no leading zeros (`0` itself is allowed) |
+
+```json
+"reality": { "enabled": true, "public_key": "…", "short_id": "0123abcd", "client_version": "0.0.1" }
+```
+
+Any other value fails at load, before the first connection:
+
+```
+invalid reality client_version: "1.2" (expected three numbers from 0 to 255 separated by dots, without leading zeros, e.g. "26.3.27")
+```
+
+An explicit empty string is an error too, not the default: the field is a
+pointer, so `"client_version": ""` is told apart from an absent key. Leading
+zeros are refused so that each version has one spelling; Xray itself would read
+`026` as `26`, and a load error with the expected form costs the user one edit.
+There is no automatic retry with another version: a rejected version looks the
+same as a wrong key (§1.3), so the client cannot tell which one to try.
+
 ## 2. Evidence
 
 - A line-cited server contract: `XTLS/REALITY/tls.go` (`Value()` + the four
@@ -107,30 +139,44 @@ are affected equally: mihomo closed this with the same edit
   `af7eb68`).
 - The default is present in the tag `v26.7.11` and absent in the previous
   `v26.6.27`.
-- Our declared `1.8.1` — by a direct read of the file; the file history confirms
-  that the constant is upstream's and has not been updated since 2023.
+- Upstream's declared version — by a direct read of the file: `1.8.1` since
+  `fe053e26b` (2023), `1.8.2` since `0a03261e7` (2026-11-14).
 - The field run — 2026-09-13, the SPEC 083 §2 stand (Xray v26.7.11 and v26.7.28
   on loopback): with `26.3.27` — HTTP 204 on all fingerprints; a control build
   with `1.8.1` — in the server log `hs.c.ClientVer: [1 8 1]`,
   `hs.c.conn == conn: false`, on the client `reality verification failed`.
+- The field (§1.5) — issue [#88](https://github.com/Leadaxe/sing-box-lx/issues/88):
+  five field nodes failed with `26.3.27` and answered HTTP 204 with `0.0.1`
+  (their server settings are unknown); the reporter's A/B against Xray-core
+  26.11.9 on loopback: `minClientVer: 26.3.27` passes the default and rejects
+  `0.0.1`; bounds `0.0.1…0.0.1` reject the default, `0.0.0` and `0.0.2` and pass
+  `0.0.1`. The same table is replayed by a unit test against the in-tree REALITY
+  server (the utls fork carries the XTLS/REALITY version check).
 
 ## 3. Requirements
 
-- The REALITY client declares the version `26, 3, 27` — exactly the threshold,
-  not higher.
-- The change is unconditional: we do not introduce a separate knob into the
-  config (see Boundaries).
+- Without `tls.reality.client_version` the REALITY client declares `26, 3, 27` —
+  exactly the threshold, not higher.
+- With the field it declares the given three numbers, per node; `Clone()` carries
+  the value.
+- The field is checked at load (§1.5): any value outside the format, an explicit
+  `""` included, is an error with the field name and the expected form.
 - Compatibility with old servers is kept: they either do not check the version
   at all (`minClientVer` is unset → nil), or check against a threshold lower than
-  ours.
-- A minimal diff: three constants + a `// lx:` marker with the reason and a link
-  to the upstream commit, so the edit is not lost on a merge.
+  ours. Existing configs do not change behaviour.
+- A minimal diff: in the upstream file only `// lx:` inserts (the field, the
+  load check, the three `SessionId` bytes, `Clone()`); the parser lives in its
+  own `*_lx.go` file.
 
 ## 4. Acceptance criteria
 
 - The build `go build -tags with_utls ./common/tls/` is green.
 - `grep` for `SessionId\[0\]` gives exactly one place — the edit did not spread
   across the tree.
+- Units in `common/tls/reality_client_version_lx_test.go`: the version opened
+  from the sealed session id equals the field or `26.3.27` when it is unset;
+  malformed values are rejected at load; the bounds table of §2 passes against
+  the in-tree REALITY server. Red without the inserts, green with them.
 - Field: a VLESS+REALITY node on an Xray server ≥ v26.7.11 with `minClientVer`
   unset works (before the fix — a switch to the dest site). ✅ 2026-09-13, the
   SPEC 083 §2 stand.
@@ -140,9 +186,9 @@ are affected equally: mihomo closed this with the same edit
 - The server side of REALITY (`common/tls/reality_server.go`) is out of scope:
   the fork is client-focused, the cutoff lives on the server and we do not
   control its settings.
-- We do not introduce a knob into the config (the declared version): the value is
-  dictated by somebody else's threshold, not by a user's choice, and has no
-  meaningful alternatives.
+- The field does not change the default: the default follows Xray's default
+  threshold, the field is for a server whose operator chose other bounds.
+- No automatic fallback between versions (§1.5).
 - We do not substitute the real version of the fork here: the field is compared
   with somebody else's threshold as a number, and does not identify our build.
   The match with the Xray version is a property of the protocol, not a forgery of
@@ -154,7 +200,8 @@ are affected equally: mihomo closed this with the same edit
 ## 6. Removal condition
 
 Upstream sing-box itself raises the constant in `common/tls/reality_client.go`
-(or starts taking it from the build version) — then our patch is removed.
+to the Xray threshold or above — then the default part of the patch is removed.
+The field stays while upstream has no equivalent option.
 
 **Check on every upstream merge**: the file is upstream's and is actively touched
 (`kTLS`, `ECH`, `TLS spoof` — all by 世界), so a conflict is likely, and a silent
