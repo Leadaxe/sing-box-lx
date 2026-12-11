@@ -110,7 +110,10 @@ waits behind it. The tests are red on `lx` without the fix and on
    One error arrives earlier than upstream's: if a retransmission cannot be
    written to the socket, upstream's multiplexer drops the connection, and the
    query ends with that connection error at once instead of waiting for the
-   deadline.
+   deadline. A reset of the connection pool under the first attempt is not an
+   error: the attempt is sent again at once over the new connection, three
+   times at most (rule R5a; upstream ends the query with
+   `use of closed network connection`).
 6. A truncated answer is retried over TCP, as before.
 
 What does not change:

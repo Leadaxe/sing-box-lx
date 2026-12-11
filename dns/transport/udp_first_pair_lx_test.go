@@ -221,3 +221,52 @@ func TestLxDNSClientRetryAfterLostDatagram(t *testing.T) {
 		t.Fatalf("the retry waited %s for the first exchange to time out: nothing asked the server again", retryElapsed.Round(time.Millisecond))
 	}
 }
+
+// A query raises the EDNS0 size while another is in flight on the shared
+// connection: UDPTransport.updateUDPSize resets the pool, the connection under
+// the first query is closed although nothing failed. The first query has to be
+// answered, not ended with "use of closed network connection" (the CI flake of
+// TestLxUDPFirstPairLargeEDNS0, made deterministic).
+func TestLxUDPResetUnderInFlightQuery(t *testing.T) {
+	server := lxServeUDPDNS(t, 300*time.Millisecond, 0)
+	transport := lxNewUDPTransport(t, server)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	firstDone := make(chan error, 1)
+	transport.ExchangeAsync(ctx, lxQuery("example.com.", mDNS.TypeA, 0), func(_ *mDNS.Msg, err error) { firstDone <- err })
+	for server.received.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	_, secondErr := transport.Exchange(ctx, lxQuery("example.com.", mDNS.TypeAAAA, 4096))
+	firstErr := <-firstDone
+	if firstErr != nil || secondErr != nil {
+		t.Fatalf("A=%v AAAA=%v; server received %d, answered %d", firstErr, secondErr, server.received.Load(), server.answered.Load())
+	}
+}
+
+// Closing the transport under a pending query still ends the query at once:
+// the repeat after a pool reset does not turn Close into a wait for the deadline.
+func TestLxUDPCloseUnderInFlightQuery(t *testing.T) {
+	server := lxServeUDPDNS(t, 0, 1<<20)
+	transport := lxNewUDPTransport(t, server)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	transport.ExchangeAsync(ctx, lxQuery("example.com.", mDNS.TypeA, 0), func(_ *mDNS.Msg, err error) { done <- err })
+	for server.received.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	startTime := time.Now()
+	transport.multiplexer.Close()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("query answered by a closed transport")
+		}
+		if elapsed := time.Since(startTime); elapsed > 500*time.Millisecond {
+			t.Fatalf("query ended %s after Close", elapsed.Round(time.Millisecond))
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("query still pending 3 s after Close")
+	}
+}
