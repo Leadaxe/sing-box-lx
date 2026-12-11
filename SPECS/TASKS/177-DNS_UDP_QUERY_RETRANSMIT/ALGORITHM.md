@@ -52,7 +52,8 @@ So the send moments are: 0, 1, 3, 7 s.
 | R2 | The timer fired, the query is not finished | Send the same question once more over the transport's shared connection — as a new exchange, with its own identifier on the wire. The previous sends stay waiting for a reply |
 | R3 | Retransmission number `k` is made | If `k < N`, start a timer for an interval twice the previous one. If `k = N`, start no more timers |
 | R4 | A reply to any send arrives | The query is finished by this reply. Stop the timer, cancel the other sends. The caller gets the reply once |
-| R5 | The first send ended with an error: a connection error, the deadline, a cancellation | The query is finished by this error. Stop the timer, cancel the other sends |
+| R5 | The first send ended with an error: a connection error, the deadline, a cancellation | The query is finished by this error. Stop the timer, cancel the other sends. Except R5a |
+| R5a | The first send ended with `net.ErrClosed` (bare or wrapped as a write error), the query is not finished and its context is alive: the connection pool was reset under it (`UDPTransport.Reset` when a query raises the EDNS0 size, the router's reset of its transports) | Send the first send again at once, over the new shared connection. At most `N` such resends per query; after that, or with the context done, R5 applies. The timer of R2 and R3 is not touched |
 | R6 | A retransmission could not be sent, but the connection is intact: no free identifier, the query is already cancelled | Discard the error. The query keeps waiting for the other sends; the next timer, if one is started, stays |
 | R7 | The winning reply is truncated (TC) | Re-query over TCP, as upstream does. Retransmissions do not extend to the TCP exchange |
 | R8 | The query came from a connection test with `fresh=true` ([SPEC 139](../139-CONNECTION_TEST/SPEC.md)) | The upstream path without retransmissions: the test measures one connection |
@@ -69,12 +70,17 @@ test `TestLxUDPRetransmitT9WriteErrorEndsQuery`).
 - I2. After the query is finished there are no timers and no new datagrams go
   out for it.
 - I3. No more than `1 + N` = 4 datagrams go out per query, all before the deadline.
+  Resends of R5a add at most `N` more, one per reset of the pool.
 - I4. If the reply arrived before `I`, there is one datagram on the wire (A5).
 - I5. While the connection is intact, the caller gets the same error at the same
   moment as with upstream: a retransmission produces no error and does not delay
   one (R5, R6). There is one exception: a retransmission that failed to write
   into the socket detects a dead connection before the deadline, and the query
   ends with a connection error at once, not waiting for the deadline (T9).
+  A reset of the pool is not a failed connection: the query does not end with
+  `net.ErrClosed` while its context is alive and the resends of R5a are not
+  spent (T14). A closed transport fails each resend at once, so `Close` still
+  ends the query without delay.
 - I6. State lives within one query. There are no shared counters, statistics
   or memory between queries.
 - I7. The merging of identical questions in the DNS client does not change:
@@ -137,6 +143,13 @@ what the caller gets.
 **T13. A connection test with `fresh=true`** (R8).
 `0 →` over the test's connection; no reply — an error at the test's deadline. Datagrams: 1.
 
+**T14. The pool is reset under the first send** (R5a, I5).
+`0 →` A, `100 →` AAAA with EDNS0 4096: the transport raises its size and resets
+the pool, A's connection is closed with `net.ErrClosed`. A: `100 →` at once over
+the new connection, `103 ←` — finished at 103. With upstream and before R5a A
+ended at 100 with `use of closed network connection`, although the server had
+answered it (the lx-ci flake of `TestLxUDPFirstPairLargeEDNS0`, 2026-12-11).
+
 The rules were checked against each other with the traces. The intersection of R4 and R5 —
 a reply to a retransmission and an error of the first send at the same moment — is
 decided by I1: whatever happened first finishes the query, the second is discarded.
@@ -154,6 +167,7 @@ Every rule has a test with its number in the name.
 | R5 | `TestLxUDPRetransmitR5FirstAttemptErrorEnds` |
 | R6 | `TestLxUDPRetransmitR6RetransmitErrorDropped` (identifiers exhausted) |
 | T9 | `TestLxUDPRetransmitT9WriteErrorEndsQuery` |
+| R5a | `TestLxUDPResetUnderInFlightQuery`, `TestLxUDPCloseUnderInFlightQuery` (`Close` still ends the query at once) |
 | R7 | `TestLxUDPRetransmitR7TruncatedGoesTCP` |
 | R8 | `TestLxUDPRetransmitR8FreshDoesNotRetransmit` |
 
@@ -177,4 +191,6 @@ connection test, and without the tag there is no trace and R8 never fires.
 - A retransmission takes the same shared connection and does not open a new one.
 - A write error of a retransmission finishes the query with a connection error, and
   is neither lost nor hangs it (T9).
+- A reset of the pool under the first send resends it (R5a), and a closed
+  transport does not turn the resends into a wait for the deadline (T14).
 - The constants of the interval and the cap match section 3.
