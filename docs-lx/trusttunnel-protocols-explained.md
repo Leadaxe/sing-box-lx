@@ -1016,12 +1016,10 @@ the node:
 
 ## 6.6 Moving a node over from the AdGuard VPN app
 
-The AdGuard VPN app shows the credentials of the server it is connected to
-on its diagnostics screen. With your own AdGuard VPN account they work in a
-`trusttunnel` node of sing-box-lx as they are: the core needs no changes.
-Verified on 2026-12-11 against a server in Amsterdam: TCP over HTTP/2
-through the core on a router, and through a `tt://` link imported into
-L×Box. UDP, HTTP/3 and throughput were not measured.
+If you have an AdGuard VPN account, a node can be built from what the
+AdGuard VPN app shows on its diagnostics screen: the server address, the
+login and the password are all there, only under names of their own. The
+table below says which field goes where.
 
 | Diagnostics field | Section of the screen | Node key | `tt://` link field |
 |---|---|---|---|
