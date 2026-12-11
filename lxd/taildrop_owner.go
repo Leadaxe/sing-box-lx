@@ -31,6 +31,8 @@ type taildropOwner struct {
 	// off is the WARN text when the value cannot be used: Taildrop is off
 	// on every node.
 	off string
+	// value is the key as daemon.json gives it, for /admin/info.
+	value string
 	// warnings are logged at start and change nothing else.
 	warnings []string
 }
@@ -64,7 +66,7 @@ type taildropLookup struct {
 func lookupTaildropOwner(value string, lookup taildropLookup) taildropOwner {
 	owner := taildropOwner{active: true}
 	turnOff := func(reason string) taildropOwner {
-		return taildropOwner{active: true, off: "lxd: tailscale.taildrop_owner " + strconv.Quote(value) + ": " + reason + "; Taildrop is off on all nodes"}
+		return taildropOwner{active: true, value: value, off: "lxd: tailscale.taildrop_owner " + strconv.Quote(value) + ": " + reason + "; " + taildropAllOffTail}
 	}
 	if value == "" {
 		nobody, err := lookup.user("nobody")
