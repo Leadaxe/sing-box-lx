@@ -89,6 +89,7 @@ Basic-авторизацией на каждое TCP-соединение и о�
   - [6.3 Приватную сеть на inbound закрывает правило маршрута](#63-приватную-сеть-на-inbound-закрывает-правило-маршрута)
   - [6.4 UDP-назначения резолвьте через узел](#64-udp-назначения-резолвьте-через-узел)
   - [6.5 Типичные отказы](#65-типичные-отказы)
+  - [6.6 Перенос узла из приложения AdGuard VPN](#66-перенос-узла-из-приложения-adguard-vpn)
 - [7. Глоссарий](#7-глоссарий)
 - [См. также](#см-также)
 
@@ -157,6 +158,11 @@ AdGuard подчёркивает, что TrustTunnel независим от с�
 для sing-box-lx — это свой сервер: официальный endpoint на своей машине,
 сервер стороннего провайдера или наш inbound
 ([§5.4](#54-inbound)).
+
+Единственный вход — свой аккаунт AdGuard VPN: экран диагностики
+приложения показывает реквизиты сервера, к которому оно подключено, и они
+работают в нашем узле ([§6.6](#66-перенос-узла-из-приложения-adguard-vpn)).
+Аккаунт, его тариф и ограничения при этом остаются прежними.
 
 ---
 
@@ -963,7 +969,7 @@ TCP и UDP одного узла резолвят домены в разных �
 |---|---|---|
 | TLS обрывается сразу, HTTP-ответа нет, в логе ничего внятного | SNI не совпал с хостом сервера; или на сервере правила `client_random` | сверить `tls.server_name` с `hostname`/`custom_sni` экспорта; если в экспорте есть `client_random_*`, узел не поддерживается ([§3.4](#34-правила-client_random-мы-не-поддерживаем)) |
 | `tls.server_name is required when server is an IP address…` при старте | `server` — IP-адрес | добавить `tls.server_name` |
-| `trusttunnel: server responded 407 Proxy Authentication Required` | неверные `username`/`password` | сверить с экспортом; сессия уже закрыта, следующее подключение откроет новую |
+| `trusttunnel: server responded 407 Proxy Authentication Required` | неверные `username`/`password` | сверить с экспортом; у сервера приложения AdGuard VPN логин — VPN Token ([§6.6](#66-перенос-узла-из-приложения-adguard-vpn)); сессия уже закрыта, следующее подключение откроет новую |
 | `502 Bad Gateway: 300 - …` к адресу в локальной сети | endpoint запрещает приватные сети; или правило `ip_is_private` на нашем inbound | ожидаемо; включить на сервере, если это нужно |
 | `502 … 310` или `311` с именем хоста | DNS сервера вернул немаршрутизируемый адрес или loopback | проблема DNS на стороне сервера |
 | IPv6-назначения не работают | `ipv6_available = false` на endpoint | `domain_resolver.strategy: "ipv4_only"` на узле |
@@ -973,6 +979,90 @@ TCP и UDP одного узла резолвят домены в разных �
 | `trusttunnel: HTTP/3 requires the with_quic build tag` | своя сборка без `with_quic` | собрать с тегом или перейти на HTTP/2 |
 | `trusttunnel is not included in this build…` | сборка без `with_trusttunnel`, например Android AAR | взять релизный desktop- или роутерный бинарь |
 | `outbounds[N].network: unknown network: icmp` | `icmp` в `network` | убрать: ICMP не туннелируется |
+
+## 6.6 Перенос узла из приложения AdGuard VPN
+
+Приложение AdGuard VPN показывает на экране диагностики реквизиты сервера,
+к которому подключено. Со своим аккаунтом AdGuard VPN они работают в узле
+`trusttunnel` ядра sing-box-lx как есть: доработок ядра не нужно.
+Проверено 2026-12-11 на сервере в Амстердаме: TCP поверх HTTP/2 через ядро
+на роутере и через ссылку `tt://`, импортированную в L×Box. UDP, HTTP/3 и
+скорость не мерились.
+
+| Поле диагностики | Раздел экрана | Ключ узла | Поле ссылки `tt://` |
+|---|---|---|---|
+| `Connected IPv4` | Current connection | `server`, `server_port: 443` | `addresses`: `IP:443` |
+| `Token` | VPN Token | `username` | `username` |
+| `Auth token` | Credentials | `password` | `password` |
+| `Domain name` | Current connection | `tls.server_name` | `hostname` |
+| — | — | `tls.insecure: true` | `skip_verification` |
+| `Protocol: HTTP/2` | Current connection | `quic: false` | `upstream_protocol` не пишется |
+| `Country`, `City` | Location | `tag` | `name` |
+
+Остальное на экране не нужно: почта, `Application id`, сроки действия,
+статус лицензии, группа обмена ключами.
+
+- **Логин — VPN Token.** Не почта и не `Application id`: с ними сервер
+  отвечает `407`.
+- **`Domain name` — не имя сервера.** Это домен прикрытия, который
+  приложение отправляет в SNI, — домен какого-нибудь крупного сайта. Сервер
+  его принимает и отдаёт сертификат на своё имя, то, что в
+  `Remote identifier`. SNI и сертификат не совпадают, поэтому проверка
+  выключена: `tls.insecure: true`. Заработает ли `tls.server_name`, равный
+  `Remote identifier`, с включённой проверкой, не проверялось.
+- **Правил `client_random` нет.** Сервер пускает ClientHello без них
+  ([§3.4](#34-правила-client_random-мы-не-поддерживаем) не мешает).
+- **Один узел — один сервер.** `Connected IPv4` — сервер, к которому
+  приложение подключено сейчас. Для другой локации переключите её в
+  приложении и снимите экран заново.
+- **Токены живут, пока живёт вход в приложение.** На экране срок действия
+  на век вперёд, но после выхода и повторного входа приложение получает
+  новые токены, а старый узел получает `407`. Ограничения аккаунта (трафик
+  бесплатного тарифа, список локаций) действуют на узел так же;
+  использование реквизитов вне приложения регулируют условия AdGuard.
+
+Узел:
+
+```json
+{
+  "type": "trusttunnel",
+  "tag": "adguard-ams",
+  "server": "203.0.113.10",
+  "server_port": 443,
+  "username": "<VPN Token>",
+  "password": "<Auth token>",
+  "tls": {
+    "enabled": true,
+    "server_name": "<Domain name>",
+    "insecure": true,
+    "utls": { "enabled": true, "fingerprint": "chrome" }
+  }
+}
+```
+
+Ссылка `tt://` для клиентского приложения собирается в формате deep link
+TrustTunnel версии 2: поля TLV в base64url. Скрипт ниже рассчитан на
+значения короче 64 байт, а поля этого экрана такие:
+
+```python
+import base64
+
+def tlv(tag, value):
+    value = value.encode() if isinstance(value, str) else value
+    return bytes([tag, len(value)]) + value
+
+link = (tlv(0x00, b"\x02")                    # format version
+        + tlv(0x01, "<Domain name>")          # hostname, goes into SNI
+        + tlv(0x05, "<VPN Token>")            # username
+        + tlv(0x06, "<Auth token>")           # password
+        + tlv(0x02, "<Connected IPv4>:443")   # address
+        + tlv(0x07, b"\x01")                  # skip_verification
+        + tlv(0x0C, "AdGuard Amsterdam"))     # name
+print("tt://?" + base64.urlsafe_b64encode(link).decode().rstrip("="))
+```
+
+L×Box берёт `hostname` как SNI, `skip_verification` — как `tls.insecure`,
+а uTLS по такой ссылке не включает. Узел подключился и без него.
 
 ---
 

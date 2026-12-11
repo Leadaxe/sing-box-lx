@@ -92,6 +92,7 @@ since lx.21. The Android AAR does not carry it
   - [6.3 A route rule closes private networks on the inbound](#63-a-route-rule-closes-private-networks-on-the-inbound)
   - [6.4 Resolve UDP destinations through the node](#64-resolve-udp-destinations-through-the-node)
   - [6.5 Typical failures](#65-typical-failures)
+  - [6.6 Moving a node over from the AdGuard VPN app](#66-moving-a-node-over-from-the-adguard-vpn-app)
 - [7. Glossary](#7-glossary)
 - [See also](#see-also)
 
@@ -163,6 +164,11 @@ here.
 A TrustTunnel node for sing-box-lx is a server of your own: the official
 endpoint on your machine, a third-party provider's server, or our inbound
 ([§5.4](#54-inbound)).
+
+The one way in is your own AdGuard VPN account: the app's diagnostics
+screen shows the credentials of the server it is connected to, and they
+work in our node ([§6.6](#66-moving-a-node-over-from-the-adguard-vpn-app)).
+The account, its plan and its limits stay the same.
 
 ---
 
@@ -997,7 +1003,7 @@ the node:
 |---|---|---|
 | TLS drops at once, no HTTP answer, nothing useful in the log | The SNI did not match the server's host; or the server has `client_random` rules | Compare `tls.server_name` with `hostname`/`custom_sni` of the export; if the export has `client_random_*`, the node is not supported ([§3.4](#34-we-do-not-support-client_random-rules)) |
 | `tls.server_name is required when server is an IP address…` at start | `server` is an IP address | Add `tls.server_name` |
-| `trusttunnel: server responded 407 Proxy Authentication Required` | Wrong `username`/`password` | Compare with the export; the session is already closed, the next dial opens a new one |
+| `trusttunnel: server responded 407 Proxy Authentication Required` | Wrong `username`/`password` | Compare with the export; for a server of the AdGuard VPN app the login is the VPN Token ([§6.6](#66-moving-a-node-over-from-the-adguard-vpn-app)); the session is already closed, the next dial opens a new one |
 | `502 Bad Gateway: 300 - …` to an address in a local network | The endpoint refuses private networks; or an `ip_is_private` rule on our inbound | Expected; allow it on the server if needed |
 | `502 … 310` or `311` with a hostname | The server's DNS returned a non-routable address or loopback | A DNS problem on the server side |
 | IPv6 destinations fail | `ipv6_available = false` on the endpoint | `domain_resolver.strategy: "ipv4_only"` on the node |
@@ -1007,6 +1013,94 @@ the node:
 | `trusttunnel: HTTP/3 requires the with_quic build tag` | A custom build without `with_quic` | Build with the tag or switch to HTTP/2 |
 | `trusttunnel is not included in this build…` | A build without `with_trusttunnel`, for example the Android AAR | Use a release desktop or router binary |
 | `outbounds[N].network: unknown network: icmp` | `icmp` in `network` | Remove it: ICMP is not tunnelled |
+
+## 6.6 Moving a node over from the AdGuard VPN app
+
+The AdGuard VPN app shows the credentials of the server it is connected to
+on its diagnostics screen. With your own AdGuard VPN account they work in a
+`trusttunnel` node of sing-box-lx as they are: the core needs no changes.
+Verified on 2026-12-11 against a server in Amsterdam: TCP over HTTP/2
+through the core on a router, and through a `tt://` link imported into
+L×Box. UDP, HTTP/3 and throughput were not measured.
+
+| Diagnostics field | Section of the screen | Node key | `tt://` link field |
+|---|---|---|---|
+| `Connected IPv4` | Current connection | `server`, `server_port: 443` | `addresses`: `IP:443` |
+| `Token` | VPN Token | `username` | `username` |
+| `Auth token` | Credentials | `password` | `password` |
+| `Domain name` | Current connection | `tls.server_name` | `hostname` |
+| — | — | `tls.insecure: true` | `skip_verification` |
+| `Protocol: HTTP/2` | Current connection | `quic: false` | `upstream_protocol` omitted |
+| `Country`, `City` | Location | `tag` | `name` |
+
+The rest of the screen is not needed: the e-mail, `Application id`,
+expiration times, licence status, the key exchange group.
+
+- **The login is the VPN Token.** Not the e-mail and not the
+  `Application id`: with them the server answers `407`.
+- **`Domain name` is not the server's name.** It is a cover domain the app
+  sends in SNI, the domain of some large site. The server accepts it and
+  presents a certificate for its own name, the one shown in
+  `Remote identifier`. The SNI and the certificate do not match, so
+  verification is off: `tls.insecure: true`. Whether `tls.server_name` set
+  to `Remote identifier` would work with verification on was not checked.
+- **No `client_random` rules.** The server admits a ClientHello without
+  them ([§3.4](#34-we-do-not-support-client_random-rules) does not get in
+  the way).
+- **One node is one server.** `Connected IPv4` is the server the app is
+  connected to right now. For another location switch it in the app and
+  read the screen again.
+- **The tokens live as long as the app's login.** The screen shows an
+  expiration a century ahead, but after logging out and back in the app
+  gets new tokens, and the old node gets `407`. The account's limits (the
+  free plan's traffic, the list of locations) apply to the node in the same
+  way; using the credentials outside the app is governed by AdGuard's
+  terms.
+
+Node:
+
+```json
+{
+  "type": "trusttunnel",
+  "tag": "adguard-ams",
+  "server": "203.0.113.10",
+  "server_port": 443,
+  "username": "<VPN Token>",
+  "password": "<Auth token>",
+  "tls": {
+    "enabled": true,
+    "server_name": "<Domain name>",
+    "insecure": true,
+    "utls": { "enabled": true, "fingerprint": "chrome" }
+  }
+}
+```
+
+A `tt://` link for a client app is assembled in the TrustTunnel deep link
+format, version 2: TLV fields in base64url. The script below covers the
+case where every value is shorter than 64 bytes, which holds for the fields
+of this screen:
+
+```python
+import base64
+
+def tlv(tag, value):
+    value = value.encode() if isinstance(value, str) else value
+    return bytes([tag, len(value)]) + value
+
+link = (tlv(0x00, b"\x02")                    # format version
+        + tlv(0x01, "<Domain name>")          # hostname, goes into SNI
+        + tlv(0x05, "<VPN Token>")            # username
+        + tlv(0x06, "<Auth token>")           # password
+        + tlv(0x02, "<Connected IPv4>:443")   # address
+        + tlv(0x07, b"\x01")                  # skip_verification
+        + tlv(0x0C, "AdGuard Amsterdam"))     # name
+print("tt://?" + base64.urlsafe_b64encode(link).decode().rstrip("="))
+```
+
+L×Box takes `hostname` as the SNI and `skip_verification` as
+`tls.insecure`, and does not turn uTLS on from such a link. The node
+connected without it.
 
 ---
 
