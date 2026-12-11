@@ -133,7 +133,8 @@
 - `network ∈ {h3, h2}`.
 - `network == h2` → `mtu ≤ 16000` (один IP-пакет = один HTTP/2 DATA-фрейм).
 - `network == h2` + `profile == standard` → пока ошибка «not implemented» (h2 в v1 только для cloudflare,
-  т.к. capsule-over-h2 завязан на cf-поведение; RFC-h2 — задел).
+  т.к. capsule-over-h2 завязан на cf-поведение; RFC-h2 — задел). Делать его не будем по решению
+  владельца 2026-12-11: HTTP/2 для стандартного CONNECT-IP закроет апстримная реализация MASQUE на линии 1.15.
 
 ---
 
