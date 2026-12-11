@@ -14,7 +14,7 @@
 
 ## Проекты на базе sing-box-lx
 
-Независимые проекты, которые поставляют это ядро, встраивают его или строятся на нём. Здесь они не сопровождаются; список составлен по их публичным репозиториям на 2026-11-23.
+Независимые проекты, которые поставляют это ядро, встраивают его или строятся на нём. Здесь они не сопровождаются; список составлен по их публичным репозиториям на 2026-12-11.
 
 **Клиенты и приложения**
 
@@ -23,7 +23,7 @@
 | [KeenProxy](https://github.com/ordo-systems/keen-proxy) | выборочная маршрутизация с веб-панелью для роутеров Keenetic / Netcraze (Entware) и OpenWrt | встраивает ядро как Go-модуль: `replace github.com/sagernet/sing-box => github.com/Leadaxe/sing-box-lx` на релизный тег, вместе с форками sing-tun, gVisor и uTLS |
 | [Tunor](https://github.com/Vexorter42/Tunor) | GUI для Windows, macOS, Linux и Android с AmneziaWG 1.0–3.x | скачивает релизные бинари и Android-`libbox` из релизов этого репозитория |
 | [NyameBox](https://github.com/qr243vbi/nekobox) (оригинальный NekoBox под новым именем) | кроссплатформенный десктоп-клиент на Qt | его ядро [qr243vbi/sing-box](https://github.com/qr243vbi/sing-box) — форк sing-box-lx, подготовленный для NekoBox 6; outbound TrustTunnel появился здесь по запросу этого проекта |
-| [Hiddify](https://github.com/hiddify/hiddify-app) | мультиплатформенный клиент на собственном форке sing-box | [документация ядра Hiddify](https://github.com/hiddify/hiddify.com/blob/main/docs/core/features/index.md) называет sing-box-lx источником дополнений URL-теста, REALITY `key_share`, failover для MASQUE и режимов DNS-группы, а [utls-lx](https://github.com/Leadaxe/utls-lx) — источником браузерных TLS-отпечатков |
+| [Hiddify](https://github.com/hiddify/hiddify-app) | мультиплатформенный клиент на собственном форке sing-box | [документация ядра Hiddify](https://github.com/hiddify/hiddify.com/blob/main/docs/core/features/index.md) называет sing-box-lx источником дополнений URL-теста, REALITY `key_share`, failover для MASQUE и режимов DNS-группы, а [utls-lx](https://github.com/Leadaxe/utls-lx) — источником браузерных TLS-отпечатков; README приложения называет оба, а [ray2sing](https://github.com/hiddify/ray2sing) записывает значения AmneziaWG в форме sing-box-lx |
 | [VPN Direct](https://github.com/TT450/vpn-direct-app) | нативный клиент для Apple (iOS / macOS / tvOS) | его ядро — тонкий форк, начатый от sing-box-lx (XHTTP, AWG, MASQUE, шифрование VLESS, idle suspend) |
 | [CELERITY panel](https://github.com/ClickDevTech/CELERITY-panel) | self-hosted панель для серверов Hysteria 2 и Xray VLESS | её пробы узлов ставят и запускают sing-box-lx, собранный с `with_xhttp`, — то же ядро, что у клиентов панели |
 | [ZDT-D](https://github.com/GAME-OVER-op/ZDT-D) | модуль обхода ограничений для Android с root | запускает sing-box-lx отдельным компонентом со своим разделом API, включая аккаунт WARP / MASQUE |
@@ -38,6 +38,12 @@
 | [GhostBox](https://github.com/Krakva1337/GhostBox) | клиент на Flutter | собирает Android-`libbox` из запиненного релиза sing-box-lx |
 | [vladossVPN](https://github.com/valdissor1990-ui/vladossVPN) | Android-клиент (VLESS + XHTTP + REALITY) | пинит релиз sing-box-lx |
 | [Brod](https://github.com/dqzaexxpess/brod) | бесплатный VPN-клиент для Linux, Windows и Android: собирает бесплатные подписки и проверяет узлы в сети пользователя | встраивает ядро как Go-модуль через `replace` на скачанное дерево исходников sing-box-lx, со своими патчами поверх |
+| [sing_box (QUSAD)](https://github.com/QUSAD-prod/sing_box) | Flutter-плагин sing-box для Android и iOS | предлагает sing-box-lx вторым ядром; ссылки, которым оно нужно, на обычном ядре отклоняются с сообщением, что нужно ядро sing-box-lx |
+| [ReTunl](https://github.com/QpenderFTP/ReTunl) | раздельное туннелирование для Windows, macOS и Android (Rust, Tauri) | поставляет запиненный релиз sing-box-lx рядом с обычным sing-box; в режиме «Авто» запускает его, только когда без него не обойтись, например для значений AmneziaWG, которые обычное ядро пропускает |
+| [pinohub](https://github.com/3pino/pinohub) | Android-приложение с постоянными tailnet и AdGuard | собирает свой `libbox.aar` из запиненного тега sing-box-lx со своими патчами |
+| [forkbox](https://github.com/will4ka/forkbox) | VPN-клиент для Linux: TUI, CLI и демон со сменными ядрами | ставит sing-box-lx как одно из ядер |
+| [Veyral VPN](https://github.com/REDWINELINUX1/Dual-VPN-) | Android-клиент | использует `libbox` из sing-box-lx, запиненный на коммит |
+| [Winger](https://github.com/kollabpro2-byte/winger-macos) | клиент для macOS (Kotlin / Compose) | запускает sing-box-lx отдельным процессом |
 
 **Скрипты для роутеров**
 
@@ -50,6 +56,10 @@
 | [cheburnet](https://github.com/ph4n70m1984/cheburnet) | прозрачный прокси и демон маршрутизации | предлагает sing-box-lx как ядро в установщике и собирает пакеты из релизного тега |
 | [singA](https://github.com/infinjest/singA) | прозрачный шлюз для OpenWrt с веб-интерфейсом | sing-box-lx — его ядро; установщик берёт последний релиз |
 | [Forkop](https://github.com/ushan0v/forkop) | маршрутизация трафика по правилам для OpenWrt | его ядро [sing-box-forkop](https://github.com/ushan0v/sing-box-forkop) содержит реализацию TrustTunnel из этого репозитория — 19 из 26 файлов TrustTunnel совпадают со здешними байт в байт — без указания источника |
+| [RouterBox](https://github.com/nekl3103/RouterBox) | клиент для OpenWrt с панелью LuCI | sing-box-lx — его ядро |
+| [xkeen-ik](https://github.com/icomium/xkeen-ik) | веб-панель для Keenetic, которая ставит SKeen с sing-box-lx | скачивает релиз sing-box-lx под архитектуру роутера и проверяет SHA-256 и `with_xhttp` |
+| [Ruter v2](https://github.com/GennadyVyazmin/ruter-v2) | VPN-шлюз на Debian | скачивает запиненный архив sing-box-lx и проверяет SHA-256 |
+| [Observatory / truba-proxy](https://github.com/wvoviiivovw/observatory) | сетевой монитор и прокси-оркестратор для OpenWrt | предлагает sing-box-lx (полная сборка и UPX) как один из движков |
 
 **Инструменты и совместимые реализации**
 
@@ -61,5 +71,11 @@
 | [GUI.for.Cores Plugin-Hub](https://github.com/GUI-for-Cores/Plugin-Hub) | каталог плагинов для GUI.for.SingBox | содержит плагин, который ставит, проверяет и обновляет sing-box-lx из релизов этого репозитория |
 | [ALT Linux](https://github.com/altlinux/specs) | дистрибутив Linux | его пакет `sing-box` в Sisyphus собирается с возможностями sing-box-lx `with_xhttp` и `with_awg` |
 | [ScarletDevil](https://github.com/Areral/ScarletDevil) | агрегатор и валидатор списков прокси-узлов | в инструкции по клиентам ссылается на [singbox-launcher](https://github.com/Leadaxe/singbox-launcher) — десктоп-клиент на этом ядре |
+| [sing-box-ut](https://github.com/10ta/sing-box-ut) | сборка sing-box с раздельными загрузкой и скачиванием в XHTTP и настройками перегрузки HTTP/3 | собирается из файлов sing-box-lx; ежедневная задача пробует свежий коммит sing-box-lx и пинит его |
+| [podkop-engine](https://github.com/podkop-net/podkop-engine) | патчи совместимости sing-box и xray-core | его патч XHTTP держит имена опций sing-box-lx и ссылается на исправления sing-box-lx; тестовая матрица покрывает REALITY `key_share` из sing-box-lx |
+| [actix-cfwks-subconverter-toml](https://github.com/juerson/actix-cfwks-subconverter-toml) | генератор подписок VLESS / Trojan / VMess через Cloudflare | пишет outbound'ы XHTTP в форме sing-box-lx |
+| [NUR](https://github.com/nix-community/nur-combined) | пользовательский репозиторий Nix | содержит пакет sing-box-lx (`repos/ataraxiasjel`) |
+| [vole-overlay](https://github.com/whistooy/vole-overlay) | оверлей Gentoo | содержит ebuild'ы, которые собирают sing-box-lx из этого репозитория |
+| [aceberg/my-dockerfiles](https://github.com/aceberg/my-dockerfiles) | Docker-образы | собирает образ sing-box-lx |
 
 Поставляете это ядро и вас нет в списке? Откройте issue со ссылкой на место, где запинена зависимость.
