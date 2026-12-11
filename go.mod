@@ -219,9 +219,10 @@ replace github.com/sagernet/wireguard-go => ./submodules/wireguard-go
 // lx:end awg
 
 // lx:begin singtun-selfheal (SPECS/TASKS/040)
-// Fork of sing-tun based on upstream d67734281390 (the go.mod revision) plus the
-// three post-base fixes cherry-picked from sagernet/main (2ce8e08, ac90f98,
-// a95f1ae), with a single-file patch: system-stack acceptLoop self-heal — on an
+// Fork of sing-tun (branch lx-1.15) based on upstream decb0699c650 (the go.mod
+// revision, upstream testing) with upstream stable 9920e8469dfc merged in (the
+// darwin auto route fixes 076c8b8 and 9920e84), plus our patches. SPEC 040:
+// system-stack acceptLoop self-heal — on an
 // unexpected Accept error the listener is logged (errno names the killer) and
 // recreated instead of the loop silently dying forever (every new TCP → instant
 // RST until a VPN restart; LxBox §047). Also (SPECS/TASKS/173): auto-redirect puts the rp_filter
