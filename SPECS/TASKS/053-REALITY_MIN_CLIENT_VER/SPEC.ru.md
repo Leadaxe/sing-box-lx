@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | B (bug) — протухшая константа апстрима, жива в upstream; плюс необязательное поле `tls.reality.client_version` для серверов с другими границами версии |
-| Статус | I (implemented) — умолчание `26.3.27` в релизах с v1.14.0-lx.22-rc.1, подтверждено полевым прогоном 2026-09-13 на стенде [SPEC 083 §2](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) (Xray v26.7.11 с незаданным `minClientVer` — ходит, контрольная сборка с `1.8.1` — `hs.c.conn == conn: false`). Поле `client_version` (2026-12-11, issue [#88](https://github.com/Leadaxe/sing-box-lx/issues/88)) покрыто юнитами и loopback-сервером REALITY с границами версии; в релиз ещё не вошло. История — [HISTORY.md](HISTORY.md) |
+| Статус | I (implemented) — умолчание `26.3.27` в релизах с v1.14.0-lx.22-rc.1, подтверждено полевым прогоном 2026-09-13 на стенде [SPEC 083 §2](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) (Xray v26.7.11 с незаданным `minClientVer` — ходит, контрольная сборка с `1.8.1` — `hs.c.conn == conn: false`). Поле `client_version` (2026-12-11, issue [#88](https://github.com/Leadaxe/sing-box-lx/issues/88)) покрыто юнитами, loopback-сервером REALITY с границами версии и loopback-стендом Xray 26.7.28; в релиз ещё не вошло. История — [HISTORY.md](HISTORY.md) |
 
 Xray-сервер начиная с v26.7.11 по умолчанию требует клиента версии ≥ 26.3.27.
 Апстримный sing-box объявляет в REALITY-рукопожатии зашитую версию (сейчас
@@ -143,7 +143,8 @@ invalid reality client_version: "1.2" (expected three numbers from 0 to 255 sepa
   loopback: `minClientVer: 26.3.27` пропускает умолчание и отвергает `0.0.1`;
   границы `0.0.1…0.0.1` отвергают умолчание, `0.0.0` и `0.0.2` и пропускают
   `0.0.1`. Ту же таблицу повторяет юнит-тест против встроенного REALITY-сервера
-  (форк utls несёт проверку версии из XTLS/REALITY).
+  (форк utls несёт проверку версии из XTLS/REALITY); 2026-12-11 она повторена на
+  loopback-стенде с Xray 26.7.28 и собранным бинарём — те же шесть исходов.
 
 ## 3. Требования
 

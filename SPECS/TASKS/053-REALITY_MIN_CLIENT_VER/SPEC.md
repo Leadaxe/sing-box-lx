@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — a stale upstream constant, still alive in upstream; plus the optional field `tls.reality.client_version` for servers with other version bounds |
-| Status | I (implemented) — the default `26.3.27` is in releases since v1.14.0-lx.22-rc.1 and was confirmed by a field run on 2026-09-13 on the stand of [SPEC 083 §2](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) (Xray v26.7.11 with `minClientVer` unset — works, a control build with `1.8.1` — `hs.c.conn == conn: false`). The field `client_version` (2026-12-11, issue [#88](https://github.com/Leadaxe/sing-box-lx/issues/88)) is covered by units and a loopback REALITY server with version bounds; not yet in a release. History — [HISTORY.md](HISTORY.md) |
+| Status | I (implemented) — the default `26.3.27` is in releases since v1.14.0-lx.22-rc.1 and was confirmed by a field run on 2026-09-13 on the stand of [SPEC 083 §2](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) (Xray v26.7.11 with `minClientVer` unset — works, a control build with `1.8.1` — `hs.c.conn == conn: false`). The field `client_version` (2026-12-11, issue [#88](https://github.com/Leadaxe/sing-box-lx/issues/88)) is covered by units, a loopback REALITY server with version bounds and a loopback Xray 26.7.28 stand; not yet in a release. History — [HISTORY.md](HISTORY.md) |
 
 An Xray server since v26.7.11 by default requires a client of version ≥ 26.3.27.
 The upstream sing-box declares in the REALITY handshake a hard-coded version
@@ -151,7 +151,9 @@ same as a wrong key (§1.3), so the client cannot tell which one to try.
   26.11.9 on loopback: `minClientVer: 26.3.27` passes the default and rejects
   `0.0.1`; bounds `0.0.1…0.0.1` reject the default, `0.0.0` and `0.0.2` and pass
   `0.0.1`. The same table is replayed by a unit test against the in-tree REALITY
-  server (the utls fork carries the XTLS/REALITY version check).
+  server (the utls fork carries the XTLS/REALITY version check) and was repeated
+  on 2026-12-11 on a loopback stand with Xray 26.7.28 and the built binary: the
+  same six outcomes.
 
 ## 3. Requirements
 
