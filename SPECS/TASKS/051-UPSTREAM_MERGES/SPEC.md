@@ -8,7 +8,7 @@
 |------|----------|
 | Type | R (sync) — a permanent task: all merges of `upstream/stable` into `lx`. Each merge is an entry in [HISTORY.md](HISTORY.md) |
 | Status | O — live; closed only together with the fork |
-| Base | `upstream/stable` = `8c1ccdcbf` (v1.14.8 + 5, 2026-12-07), merge `474f5c2f3`, drift 0 at the time of the merge |
+| Base | `upstream/stable` = `45705f2fd` (v1.14.9, 2026-12-11), merge `4ff7b16ad`, drift 0 at the time of the merge |
 | Related | [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md) (the watchlist DROP / REWORK / HOLD / CONSTRAINT), [runbook](../../../docs-lx/lx-release-runbook.md) (the ritual), [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md) (the hotfix register), [155](../155-UPSTREAM_MIGRATION_1_15/SPEC.md) (the move to the 1.15 line — separately) |
 
 Since 2026-12-08 syncs do not get their own numbers; all of them are kept here, under the number of the first sync task (the owner's decision). Before that a large merge was a separate task: 051, 095, 102, 109, 117, 140, 154, 166, 169, 171, 177. Their texts lie whole in [HISTORY.md](HISTORY.md): the own text of 051 (the merge of 235 commits of `upstream/testing`) is the entry [051](HISTORY.md#sync-051); the directories 095–171 no longer exist, their numbers are taken by Roadmap rows in [SPECS/README.md](../../README.md) (the owner's decision 2026-12-08); the number 177 went to another task. The directory was renamed from `051-UPSTREAM_MERGE_235` to `051-UPSTREAM_MERGES` (the owner, 2026-12-08).
@@ -25,28 +25,30 @@ Since 2026-12-08 syncs do not get their own numbers; all of them are kept here, 
 
 | | Value |
 |---|---|
-| `upstream/stable` in `lx` | `8c1ccdcbf` — v1.14.8 + 5, merge `474f5c2f3` (2026-12-07). Measure drift with the runbook §2 before every tag |
-| `upstream.version` | `1.14.8` |
+| `upstream/stable` in `lx` | `45705f2fd` — v1.14.9, merge `4ff7b16ad` (2026-12-11). Measure drift with the runbook §2 before every tag |
+| `upstream.version` | `1.14.9` |
 | Go | `go.version` = `go1.26.11`, as upstream; `go` in `go.mod` is `1.26.0` |
 | `go.mod` | four `replace` on the fork submodules; `x/*`, `grpc`, `genproto`, `go-jose`, `pion/dtls`, `pion/transport` are newer than upstream, marked `lx:` |
 | `CRONET_GO_VERSION`, NDK, JDK, protoc | match upstream or are marked `lx:` (NDK r28c) |
 
-The fork submodules (gitlinks at `474f5c2f3` and later):
+The fork submodules (gitlinks at `4ff7b16ad` and later):
 
 | Submodule | Gitlink | What we hold on top of upstream (among other things) |
 |---|---|---|
-| `sing-tun` | `907a5bc` — a merge of the upstream pin `35c4fa5` | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) accept loop self-heal, [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) `rp_filter` restore |
+| `sing-tun` | `cab9bc0` — a merge of the upstream pin `9920e84` | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) accept loop self-heal, [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) `rp_filter` restore |
 | `wireguard-go` | `ab64027` | AWG, [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) |
 | `gvisor` | `117243a` | [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) |
 | `utls` | `5b1d579` | [086](../086-UTLS_FORK/HISTORY.md#task-086), [087](../086-UTLS_FORK/HISTORY.md#task-087), [118](../086-UTLS_FORK/HISTORY.md#task-118), [122](../086-UTLS_FORK/HISTORY.md#task-122) |
 
 ## 3. The last sync and what is left from it
 
-v1.14.8 + 5 (17 commits, merge `474f5c2f3`, 2026-12-07) — the entry [177](HISTORY.md#sync-177). The build, lx-ci, the dry run of the release matrix, the run on the NanoPi and the AAR on the emulator are green (177 §8, §10).
+v1.14.9 (4 commits, merge `4ff7b16ad`, 2026-12-11) — the entry [2026-12-11](HISTORY.md#sync-2026-12-11). The build under `LX_TAGS`, the tests of the touched packages and lx-ci are green; the dry run of the release matrix, a router run and the AAR on the emulator were not done.
+
+The previous one: v1.14.8 + 5 (17 commits, merge `474f5c2f3`, 2026-12-07) — the entry [177](HISTORY.md#sync-177); all its checks are green (177 §8, §10).
 
 What is left:
 
-- the tags are cut: `v1.14.8-lx.51` (2026-12-08) and `v1.14.8-lx.52` (2026-12-09); nothing of this sync is waiting for a release.
+- the v1.14.9 sync goes out in `v1.14.9-lx.54`; the macOS `auto_route` fix is not checked on a live Mac.
 - A finding from 177 §10 and 171 §10 — the first A query after start hangs for 10 s — is handled by the owner's separate task [177 DNS_UDP_QUERY_RETRANSMIT](../177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md) (in `lx`, shipped in `v1.14.8-lx.51`).
 
 ## 4. Upstream behavior changes in force
@@ -60,6 +62,7 @@ What upstream changed and we accepted without our own edit. Details and checks a
 - **Local rule sets:** the core does not watch a set that no rule references; replacing such a set in lxd answers `pending` ([SPEC 159](../159-LXD_RESOURCE_REPLACE/SPEC.md) §2.3; [177 §5](HISTORY.md#sync-177)).
 - **auto-redirect:** DNS to an address from `route_address` is intercepted; the default marks are `0x2023`/`0x2024`/`0x2025` (1.14.7–1.14.8; [171 §5](HISTORY.md#sync-171), [177 §5](HISTORY.md#sync-177)).
 - **The remote API client** does not request the gRPC service config (1.14.8; [177 §5](HISTORY.md#sync-177)).
+- **macOS `auto_route`** does not remove the routes of other interfaces and sets the IPv6 interface prefix; **iOS/tvOS App Store builds** reject `tun.loopback_address` (1.14.9; [2026-12-11](HISTORY.md#sync-2026-12-11)).
 - **REALITY:** on a verification failure an error at once, the decoy request to dest runs in the background ([171 §5](HISTORY.md#sync-171)).
 - **The DNS pool:** the idle timer of the shared connection is in the multiplexer, together with EDNS0 TCP keepalive ([171 §5](HISTORY.md#sync-171)).
 - **TUN:** DNS to port 53 at an arbitrary address is not intercepted at the TUN level, it is caught by `hijack-dns` rules ([171 §5](HISTORY.md#sync-171)).
