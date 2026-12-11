@@ -216,7 +216,10 @@ func (s *CommandServer) StartOrReloadService(configContent string, options *Over
 }
 
 func (s *CommandServer) CloseService() error {
-	return s.StartedService.CloseService()
+	networkManager := s.platformWrapper.networkManagerLx() // lx: SPEC 184, see platform_retain_lx.go
+	err := s.StartedService.CloseService()
+	s.platformWrapper.releaseNetworkManagerLx(networkManager) // lx
+	return err
 }
 
 func (s *CommandServer) WriteMessage(level int32, message string) {

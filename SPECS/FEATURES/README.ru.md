@@ -333,6 +333,7 @@ Build-tag: `with_lx_impair`.
 - [177 повтор DNS-запроса по UDP](../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.ru.md) — DNS-сервер `udp` слал запрос один раз и ждал до дедлайна; теперь неотвеченный запрос повторяется через 1, 2 и 4 с, и одна потерянная датаграмма больше не стоит 10 с.
 - [178 зависание закрытия Tailscale на полной очереди netstack](../TASKS/178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.ru.md) — закрытие endpoint'а `tailscale` висло, когда RST при закрытии не помещались в очередь netstack, и применение конфига не возвращалось; теперь очередь закрывается до закрытия.
 - [179 срок простоя входящего UDP Tailscale](../TASKS/179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.ru.md) — UDP-сессии из tailnet не закрывались и копились сутками, потому что `udp_timeout` endpoint'а не применялся; теперь они закрываются после `udp_timeout` тишины.
+- [184 перезапуск ядра держит прежний экземпляр](../TASKS/184-CORE_RESTART_RETAINS_INSTANCE/SPEC.ru.md) — каждый старт ядра в том же процессе приложения оставлял прежний экземпляр, 9–10 МБ при ~1000 узлов; теперь остановленный экземпляр освобождается.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.ru.md)
 

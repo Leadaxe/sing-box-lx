@@ -339,6 +339,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [177 DNS UDP query retransmit](../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md) — a `udp` DNS server sent a query once and waited for the deadline; it now repeats an unanswered query after 1, 2 and 4 s, so one lost datagram no longer costs 10 s.
 - [178 Tailscale close behind a full netstack queue](../TASKS/178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md) — closing a `tailscale` endpoint hung when the RSTs of the close did not fit the netstack queue, and a config apply never returned; the queue is now closed before the close.
 - [179 Tailscale inbound UDP idle timeout](../TASKS/179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.md) — UDP sessions from the tailnet never closed and piled up for days, because `udp_timeout` of the endpoint was not applied; they now close after `udp_timeout` of silence.
+- [184 core restart keeps the previous instance](../TASKS/184-CORE_RESTART_RETAINS_INSTANCE/SPEC.md) — every core start in the same app process kept the previous instance, 9–10 MB each with ~1000 nodes; a stopped instance is now freed.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.md)
 

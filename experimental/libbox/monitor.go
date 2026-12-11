@@ -21,14 +21,22 @@ type platformDefaultInterfaceMonitor struct {
 	myInterfaces                []string
 	defaultInterfaceInitialized bool
 	lastNetworkPath             string
+	listenerLx                  *interfaceUpdateListenerProxy // lx: SPEC 184, the platform holds this proxy, not the monitor
 }
 
 func (m *platformDefaultInterfaceMonitor) Start() error {
-	return m.iif.StartDefaultInterfaceMonitor(m)
+	m.listenerLx = newInterfaceUpdateListenerProxy(m)       // lx: SPEC 184, see platform_retain_lx.go
+	return m.iif.StartDefaultInterfaceMonitor(m.listenerLx) // lx
 }
 
 func (m *platformDefaultInterfaceMonitor) Close() error {
-	return m.iif.CloseDefaultInterfaceMonitor(m)
+	// lx: SPEC 184, hand the platform the same proxy and detach it from this monitor.
+	listener := m.listenerLx
+	if listener == nil {
+		return nil
+	}
+	defer listener.detach()
+	return m.iif.CloseDefaultInterfaceMonitor(listener)
 }
 
 func (m *platformDefaultInterfaceMonitor) DefaultInterface() *control.Interface {
