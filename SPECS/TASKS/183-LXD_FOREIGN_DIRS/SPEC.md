@@ -108,6 +108,8 @@ A new field `path_problems`: what is off now, one entry per function, empty list
 ]
 ```
 
+Taildrop turned off at the start is listed here too ([181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §2, §4.2): `tailscale.taildrop_dir` with `off` `Taildrop is off on the nodes without taildrop_directory`, `tailscale.taildrop_owner` with `off` `Taildrop is off on all nodes`; the problem is the text of the `WARN` with `; fix it and restart the service`. Both keys are read only at the start, so their entries stay until the service restarts and are not removed earlier.
+
 The other fields of `/admin/info` keep their meaning; `log_path` is empty when the daemon writes no log file (§4.2).
 
 ### 3.3 API answers

@@ -28,6 +28,10 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### v1.14.8-lx.54
+
+- 🐛 **lxd: выключенный Taildrop виден в `/admin/info.path_problems`** ([SPEC 183](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) §3.2). Когда Taildrop выключался из-за папки или негодного `tailscale.taildrop_owner`, причина была только в журнале службы, а `path_problems` оставался пустым — лаунчер показывал ложную строку «File sharing is off for this tailnet…» (видно на NanoPi). Теперь там записи `tailscale.taildrop_dir` (`off`: `Taildrop is off on the nodes without taildrop_directory`) и `tailscale.taildrop_owner` (`off`: `Taildrop is off on all nodes`); в тексте проблемы — что не так и `fix it and restart the service`. Записи живут до перезапуска службы, как и само выключение. Проверено модульным тестом `/admin/info`; на роутере не прогонялось.
+
 #### v1.14.8-lx.53
 
 - 🆕 **`auto_redirect`: смена `rp_filter` пишется в лог** ([SPEC 173](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) §Контракт п. 5, решение владельца 2026-12-09). Linux. Перед записью `0` — `auto_redirect: setting rp_filter to 0 (was: all=1, default=1, eth0=2)`; при штатной остановке — `auto_redirect: rp_filter restored (…)`, ключи, изменённые кем-то за время работы, названы в той же строке; если при старте во всех ключах уже `0` — `auto_redirect: rp_filter is already 0 everywhere, nothing to restore on stop` (след прошлого запуска, убитого до возврата). Отклонённая запись при возврате раньше молчала, теперь `warn`. Значения и порядок возврата не менялись; возврат после аварийной остановки не делается. Проверено тестами форка sing-tun с подставным каталогом вместо `/proc`; с настоящим `auto_redirect` строки вживую не снимались.

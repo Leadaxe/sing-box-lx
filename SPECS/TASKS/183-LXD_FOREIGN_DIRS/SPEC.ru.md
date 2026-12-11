@@ -108,6 +108,8 @@ WARN lxd: <key> <path>: <what failed>; <what is off>. <what to do>
 ]
 ```
 
+Taildrop, выключенный на старте, тоже попадает сюда ([181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) §2, §4.2): `tailscale.taildrop_dir` с `off` `Taildrop is off on the nodes without taildrop_directory`, `tailscale.taildrop_owner` с `off` `Taildrop is off on all nodes`; проблема — текст `WARN` с хвостом `; fix it and restart the service`. Оба ключа читаются только на старте, поэтому их записи живут до перезапуска службы и раньше не снимаются.
+
 Остальные поля `/admin/info` не меняют смысла; `log_path` пуст, когда демон не пишет файл журнала (§4.2).
 
 ### 3.3 Ответы API
