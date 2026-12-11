@@ -70,10 +70,10 @@ deadline: the connection manager dials without one. A server that completed the 
 (or TCP+TLS on h2) and stayed silent on CONNECT-IP held the dial for as long as the connection
 lived. With `vhttp: h3`, `vhttp: h2` and on the `standard` profile (where `auto` is h3) the node
 hung with no error, and every dial of the node queued behind it. In `auto` on `cloudflare` the
-first attempt was saved by the 3 s fallback timer, which counts the whole h3 leg including
-CONNECT-IP; the wait stayed unbounded where that timer is off or has nothing to fall back to:
-after a failed remembered h2 (§2.1), after a failed h2 leg (the abandoned h3 leg is waited for),
-and on the h2 leg itself.
+first attempt was saved by the 3 s fallback timer: it counts the whole h3 leg including
+CONNECT-IP and cancels a leg that has not come up. The wait stayed unbounded where that timer is
+off — h3 after a failed remembered h2 (§2.1) — and on the h2 leg itself, both the fallback and the
+remembered one.
 
 Fix: the exchange (SETTINGS, the request, the answer, the route advertisement on h3; the
 preface, SETTINGS and CONNECT on h2) runs under a 15 s bound, the value of the HTTP proxy's CONNECT
@@ -93,7 +93,7 @@ timeout. To lx.sniff_guard either is a timeout, not a fast failure: the attempt 
 | `transport/masque/masque.go` | `readResponse`, the `responseStream` interface |
 | `protocol/masque/outbound.go` | `connectH3Once`, `connectH2Once`: the exchange runs under the bound (§2.4) |
 | `protocol/masque/connect_bound_lx.go` | new: `connectExchangeTimeoutLx`, `boundConnectExchangeLx` (§2.4) |
-| `protocol/masque/connect_bound_lx_test.go` | new, 4 tests on loopback HTTP/3 and TLS servers (§2.4) |
+| `protocol/masque/connect_bound_lx_test.go` | new, 5 tests on loopback HTTP/3 and TLS servers (§2.4) |
 | `protocol/masque/auto_h2_recover_lx_test.go` | new, 5 tests |
 | `transport/masque/hang_lx_test.go` | new, 4 tests |
 
@@ -131,6 +131,7 @@ CONNECT does not start the fallback.
 | 13 | The caller's earlier deadline and cancellation win, their errors are not relabelled | `TestH3ConnectExchangeHonoursCaller` | green |
 | 14 | A tunnel that came up within the bound passes datagrams after 3× the bound | `TestH3ConnectExchangeBoundLeavesTunnel` | green |
 | 15 | A silent server after TCP+TLS on h2: the dial ends at the bound | `TestH2ConnectExchangeBounded` | green; red on the code before the fix |
+| 16 | `auto` on `cloudflare`, remembered h2 refused, h3 silent: the dial ends at the bound with both causes | `TestAutoConnectExchangeBoundedWhenH2Fails` | green; red on the code before the fix |
 
 A red check of criteria 6–9 on the code before the fix was not done: the tests reference
 new symbols and do not build on the old code.
