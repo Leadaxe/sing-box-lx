@@ -65,7 +65,7 @@ func (w *platformInterfaceWrapper) OpenInterface(options *tun.Options, platformO
 	if err != nil {
 		return nil, err
 	}
-	tunFd, err := w.iif.OpenTun(&tunOptions{options, routeRanges, platformOptions})
+	tunFd, err := w.iif.OpenTun(&tunOptions{platformTunOptionsLx(options), routeRanges, platformOptions}) // lx: SPEC 184, see platform_retain_lx.go
 	if err != nil {
 		return nil, err
 	}
