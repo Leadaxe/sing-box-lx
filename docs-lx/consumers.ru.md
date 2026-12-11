@@ -65,7 +65,7 @@
 
 | Проект | Что это | Связь с sing-box-lx |
 |---|---|---|
-| [tachyon-core](https://github.com/Dushnilin/tachyon-core) | прокси-ядро на Rust для роутеров OpenWrt | заявляет совместимость с конфигом sing-box-lx и меряется с запиненным релизом sing-box-lx в бенчмарках |
+| [tachyon-core](https://github.com/Dushnilin/tachyon-core) | прокси-ядро на Rust для роутеров OpenWrt | использует sing-box-lx как референсную реализацию: в его исходниках sing-box-lx назван эталонным клиентом, XHTTP, XMUX и настройки AmneziaWG перенесены отсюда, тесты идут на конфигах sing-box-lx, а бенчмарки меряются с запиненным релизом sing-box-lx |
 | [cfwarp-converter](https://github.com/juerson/cfwarp-converter) | конвертер профилей Cloudflare WARP (WireGuard и MASQUE) для сторонних ядер | имеет отдельный вывод под sing-box-lx |
 | [F-Droid](https://github.com/f-droid/fdroiddata) | каталог приложений | собирает LxBox из исходников с sing-box-lx как исходной библиотекой |
 | [GUI.for.Cores Plugin-Hub](https://github.com/GUI-for-Cores/Plugin-Hub) | каталог плагинов для GUI.for.SingBox | содержит плагин, который ставит, проверяет и обновляет sing-box-lx из релизов этого репозитория |

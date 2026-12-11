@@ -65,7 +65,7 @@ Independent projects that ship, embed or build on this core. They are not mainta
 
 | Project | What it is | Relation to sing-box-lx |
 |---|---|---|
-| [tachyon-core](https://github.com/Dushnilin/tachyon-core) | proxy core in Rust for OpenWrt routers | declares sing-box-lx config compatibility and benchmarks against a pinned sing-box-lx release |
+| [tachyon-core](https://github.com/Dushnilin/tachyon-core) | proxy core in Rust for OpenWrt routers | uses sing-box-lx as its reference implementation: its source names sing-box-lx as the reference client and ports XHTTP, XMUX and the AmneziaWG options from it, its tests run on sing-box-lx configs, and its benchmarks measure against a pinned sing-box-lx release |
 | [cfwarp-converter](https://github.com/juerson/cfwarp-converter) | converts Cloudflare WARP WireGuard and MASQUE profiles for third-party cores | has a dedicated sing-box-lx output |
 | [F-Droid](https://github.com/f-droid/fdroiddata) | app catalogue | builds LxBox from source with sing-box-lx as a source library |
 | [GUI.for.Cores Plugin-Hub](https://github.com/GUI-for-Cores/Plugin-Hub) | plugin catalogue for GUI.for.SingBox | carries a plugin that installs, verifies and updates sing-box-lx from this repository's releases |
