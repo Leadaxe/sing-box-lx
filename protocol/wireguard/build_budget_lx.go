@@ -21,6 +21,12 @@ package wireguard
 // budget.mu is never held while calling into an endpoint. Only a torn-down
 // endpoint acquires, and a torn-down endpoint is never a victim, so no cycle
 // of resumeMu waits can form.
+//
+// rank runs under requester.resumeMu and may run the router's walk, which
+// takes the endpoint manager's lock (and group locks). So nothing that holds
+// the endpoint manager's lock may wait for an endpoint's resumeMu once lazy
+// endpoints can dial: Endpoint.Start skips the lock on the Started stage for
+// this reason.
 
 import (
 	"context"
