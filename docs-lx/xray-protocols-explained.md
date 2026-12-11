@@ -467,6 +467,7 @@ Key mapping:
 | n/a | `tls.fragment_fallback_delay` | [`fragment_fallback_delay`](../docs/configuration/shared/tls.md#fragment_fallback_delay): the wait time used when the core cannot compute it itself; 500 ms by default |
 | n/a | `lx.sniff_guard`: protection against a relay that reroutes by SNI, learnt per path | [lx-block](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni), [§9](lx-config.md#9-clienthello-under-detour--no-default) |
 | n/a | `tls.reality.key_share` | ours only, [§1.3](#13-browsers-send-a-hybrid-key-share); applies to REALITY, example in [§2.8](#28-example-xray-and-sing-box-lx) |
+| n/a | `tls.reality.client_version` | ours only: the client version the server compares with its `minClientVer` / `maxClientVer`; unset = `26.3.27`, [lx-config §7](lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello) |
 
 > 📖 Normative description of the Xray fields: [TLS in the Project X documentation](https://xtls.github.io/config/transport.html#tlsobject).
 
@@ -620,6 +621,7 @@ does not accept a config with these fields.
 | Symptom | Cause |
 |---|---|
 | `reality verification failed` on all nodes of one subscription | The server was updated to Xray ≥ v26.9.8, and the client sends a ClientHello without the hybrid: preset `edge`/`ios`/`android` or `key_share: classical` |
+| The same with the right key, `short_id` and fingerprint | The operator set `minClientVer` / `maxClientVer` that `26.3.27` does not fit. Set `tls.reality.client_version` to a version inside the server's bounds, for example `"0.0.1"` |
 | The same on one node, the others work | Wrong `short_id` or `public_key`; the client clock has drifted beyond `maxTimeDiff` |
 | The handshake hangs until timeout, no error | The network lost the second segment of the hybrid ClientHello. Fixed with `key_share: classical` (old server) or `record_fragment` / `detour` (new one) |
 | Works on Wi-Fi, fails on a mobile network | The same segment loss; mobile networks cut it more often |
@@ -699,6 +701,7 @@ Key mapping:
 | `realitySettings.spiderX` | none | [§2.5](#25-the-client-recognises-its-server-by-the-hmac-in-the-certificate), [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind) |
 | `realitySettings.mldsa65Verify` | none | [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind) |
 | n/a | `tls.reality.key_share` | ours only: [lx-config §7](lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello), [§1.3](#13-browsers-send-a-hybrid-key-share) |
+| n/a | `tls.reality.client_version` | ours only: [lx-config §7](lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello); only for a server with its own `minClientVer` / `maxClientVer` |
 | n/a | `tls.fragment`, `tls.record_fragment` | [`fragment`](../docs/configuration/shared/tls.md#fragment), [`record_fragment`](../docs/configuration/shared/tls.md#record_fragment); no default under `detour`, protection is configured by `lx.sniff_guard`: [lx-block](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni) |
 
 > 📖 Normative description of the Xray fields: [REALITY in the Project X documentation](https://xtls.github.io/config/transport.html#realityobject).
@@ -1450,7 +1453,7 @@ submodule. For this document that is `utls-lx` ([§1.2](#12-utls-builds-the-clie
 |---|---|---|---|
 | **XHTTP** | No transport: only `ws`, `grpc`, `httpupgrade`, `http`, `quic`. A node with `xhttp` does not load | Native `xhttp` transport behind `with_xhttp`: all modes, HTTP version by the Xray rule, `xmux`, padding, session placement | [§4](#4-xhttp), [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md) |
 | **REALITY: hybrid key share** | Strips `X25519MLKEM768` from the ClientHello (a workaround for old uTLS, [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520)). Against Xray ≥ v26.9.8 every node ends up on the cover site | Sends what the preset carries; `AuthKey` from the key the server will choose | [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **REALITY: client version** | An outdated constant; a server with `minClientVer` rejects it | The minimum the server requires | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
+| **REALITY: client version** | An outdated constant; a server with `minClientVer` rejects it | The minimum the server requires (`26.3.27`); `client_version` per node for a server with other bounds | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
 | **REALITY: `key_share`** | No such field | `classical` / `hybrid` per node, for networks that lose a two-segment ClientHello | [§1.3](#13-browsers-send-a-hybrid-key-share), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
 | **REALITY: fragmentation** | `fragment` / `record_fragment` leave REALITY untouched | Apply to REALITY too; protection against a relay that reroutes by SNI is configured by `lx.sniff_guard` | [§1.4](#14-fragmentation-cuts-the-sni-into-chunks), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
 | **uTLS fingerprints** | `metacubex/utls`: hybrid share only in `chrome` | Fork `utls-lx`: adds `firefox` (Firefox 148) and `safari` (Safari 26.3) with the hybrid, and the opt-in `chrome_155` (Chrome 155) | [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
