@@ -359,6 +359,21 @@ The build after resolving the conflicts **will not pass** without the work of §
     `with_gvisor` and would not compile here; it is `with_tailscale && unix` now, and without the insertion it is
     red. The root step of `lx-ci` keeps the HTTP step of this line next to it.
   - Not checked: the root tests (they run in `lx-ci`), a router, a live tailnet.
+- **2026-12-11, `lx` merged up to `acbcc45ec` (`v1.14.9-lx.54` + 3 commits of documents)**, one merge of
+  `lx`, no `testing` sync; the gitlinks of the fork submodules did not move.
+  - REALITY `client_version` ([053](../053-REALITY_MIN_CLIENT_VER/SPEC.md) §1.5) and the CONNECT-IP bound of
+    the outbound `masque` ([108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) §2.4) came in as on `lx`: the REALITY
+    files are the same on both lines, and the `masque` outbound differs only in its two device lines. Upstream's
+    endpoint `masque-client` already bounds the opening of its tunnel by 15 s.
+  - The upstream `v1.14.9` sync that came with `lx` (`upstream/stable` `45705f2fd`) is not carried over: the
+    upstream files, `go.mod`, `test/go.*`, `upstream.version`, `docs/changelog.md` and the `clients/*` and
+    `sing-tun` gitlinks stay as on `testing` `bbfdc9d5c`. Of its three fixes, `61c433762` (a goroutine left
+    behind by a failed dial of the v2ray HTTP/2 and gRPC lite transports) and `62d6fd375` (`loopback_address`
+    refused in App Store builds) are backported verbatim in separate commits. `8bc288a08` (macOS auto route,
+    sing-tun `076c8b8` and `9920e84`) needs the `lx-1.15` branch of the sing-tun fork and is not taken here;
+    the two commits merge into it without conflicts. `upstream/testing` has since been rebased onto `v1.14.9`
+    and carries all three.
+  - Not checked: a device, a live WARP.
 
 ## 6. Acceptance criteria
 

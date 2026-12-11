@@ -133,7 +133,9 @@ This answers a long-standing upstream request — [SagerNet/sing-box#4000](https
 - `network ∈ {h3, h2}`.
 - `network == h2` → `mtu ≤ 16000` (one IP packet = one HTTP/2 DATA frame).
 - `network == h2` + `profile == standard` → for now a "not implemented" error (h2 in v1 only for cloudflare,
-  because capsule-over-h2 is tied to cf behavior; RFC h2 is groundwork).
+  because capsule-over-h2 is tied to cf behavior; RFC h2 is groundwork). It will not be done, by the
+  owner's decision of 2026-12-11: HTTP/2 for the standard CONNECT-IP comes with the upstream MASQUE
+  implementation on the 1.15 line.
 
 ---
 

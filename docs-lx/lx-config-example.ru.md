@@ -97,6 +97,8 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
           "key_share": ""                       // дефолт: "" (как несёт отпечаток). §7:
                                                 //   "classical" = вырезать X25519MLKEM768 (только Xray < v26.9.8)
                                                 //   "hybrid"    = требовать его (ошибка на edge/ios/…)
+                                                // "client_version": "0.0.1" — только для сервера с другими
+                                                //   границами minClientVer/maxClientVer; без поля = "26.3.27" (§7)
         }
       },
       "transport": {

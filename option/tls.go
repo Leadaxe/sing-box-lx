@@ -262,4 +262,9 @@ type OutboundRealityOptions struct {
 	// X25519MLKEM768 stripped from key_share and supported_groups (only Xray
 	// servers older than v26.9.8 accept that). lx: SPEC 089.
 	KeyShare string `json:"key_share,omitempty" enum:"hybrid,classical"`
+	// ClientVersion is the version the REALITY ClientHello declares to the
+	// server's minClientVer/maxClientVer: three dot-separated numbers 0-255.
+	// Unset = 26.3.27. A pointer, so an explicit "" is an error, not the
+	// default. lx: SPEC 053.
+	ClientVersion *string `json:"client_version,omitempty"`
 }

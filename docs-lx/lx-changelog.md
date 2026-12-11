@@ -34,8 +34,15 @@ required for stable tags); this changelog section is the fallback used for pre-r
 
 Второй пререлиз линии 1.15 с ветки `lx-1.15` (SPEC 155), под выпуск L×Box на ядре 1.15. База —
 `upstream/testing` `bbfdc9d5c` (sing-box `v1.15.0-alpha.18`), у апстрима это альфа; из `lx` влито
-всё по `v1.14.8-lx.53` и невыпущенное `lx.54` (`688661b43`). Ветка `lx` и линия `v1.14.x-lx.N` не
-затронуты. Форк-сабмодули: `wireguard-go` (`fd44b0d`) и `sing-tun` (`7e38043`) на ветках `lx-1.15` —
+всё по `v1.14.9-lx.54` (вершина `acbcc45ec`: после тега на `lx` только документы — TrustTunnel и
+страница сторонних проектов). Ветка `lx` и линия `v1.14.x-lx.N` не затронуты. Синк апстрима
+`v1.14.9` (`upstream/stable` `45705f2fd`), пришедший с `lx`, на 1.15 не переносится: база прежняя,
+апстримные файлы и зависимости остаются как в `testing`. Из него перенесены бэкпортами две правки
+апстрима: `61c433762` — неудачный дозвон транспортов v2ray HTTP/2 и gRPC lite больше не оставляет
+висящую горутину; `62d6fd375` — `tun.loopback_address` в сборках App Store отклоняется с ошибкой
+(наши сборки не App Store, поведение не меняется). Третья, `8bc288a08` — macOS `auto_route` не удаляет
+маршруты других интерфейсов и ставит префикс IPv6 интерфейса, — живёт в `sing-tun` (`076c8b8`,
+`9920e84`) и в форк `sing-tun` линии 1.15 не влита. Форк-сабмодули: `wireguard-go` (`fd44b0d`) и `sing-tun` (`7e38043`) на ветках `lx-1.15` —
 коммиты, которых требует
 `go.mod`, плюс наша дельта; `utls` тот же, что в `lx.52`. Go 1.26.11 — как в `go.mod` апстрима; свои
 сборки `testing` апстрим делает Go 1.27.4, минор нашего пина поднимается после прогона AAR на
@@ -53,10 +60,21 @@ required for stable tags); this changelog section is the fallback used for pre-r
   `lx.54`). Первый запрос с EDNS0 больше 2048 сбрасывает пул, и соседний запрос, уже отправленный по старому
   соединению, кончался ошибкой `use of closed network connection`. Теперь он отправляется заново, не больше трёх
   раз. Код пула на 1.15 тот же, что на 1.14; тест гонки — 300 прогонов под `-race` на Mac.
-- 🔀 **Влито невыпущенное `lx.54` до `688661b43`** (2026-12-11): Taildrop, выключенный демоном из-за
-  папки или негодного `tailscale.taildrop_owner`, виден в `/admin/info.path_problems` (папка, причина, что
-  выключено), запись живёт до перезапуска службы; лаунчер больше не отправляет в консоль Tailscale
-  ([SPEC 183](../SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.ru.md) §3.2).
+- 🔀 **Влито `lx.54`** (`v1.14.9-lx.54`, вершина `acbcc45ec`, 2026-12-11):
+  - 🆕 REALITY: необязательное поле `tls.reality.client_version` — версия, которую клиент объявляет
+    серверу; без поля по-прежнему `26.3.27`, неверное значение — ошибка при загрузке
+    ([SPEC 053](../SPECS/TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.ru.md) §1.5). Код тот же, что на 1.14.
+  - 🐛 MASQUE: ответ на CONNECT-IP ждут не дольше 15 с, затем ошибка
+    `masque: no answer to CONNECT-IP within 15s: …`
+    ([SPEC 108](../SPECS/TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) §2.4). На 1.15 это outbound
+    `masque` (h3 и h2); endpoint апстрима `masque-client` и так ограничивает открытие туннеля своим
+    сроком 15 с. Тесты пакета под `-race` на 1.15 зелёные.
+  - Прочее: Taildrop, выключенный демоном из-за папки или негодного `tailscale.taildrop_owner`, виден в
+    `/admin/info.path_problems` (папка, причина, что выключено), запись живёт до перезапуска службы;
+    лаунчер больше не отправляет в консоль Tailscale
+    ([SPEC 183](../SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.ru.md) §3.2). Тесты срока закрытия ядра `lxd`
+    дают записи 30 с вместо 1 с. Документы: TrustTunnel (перенос узла из приложения AdGuard VPN),
+    страница сторонних проектов, REALITY `client_version` в справочнике конфига.
 - 🔀 **Влито `lx.53` (`8456c71f3`) и правка после него до `92d8e2a60`** (2026-12-11): работа демона `lxd`, как на линии 1.14.
   - `daemon.json` по секциям, своя папка ядра `core.dir`, старый плоский вид переводит сам демон, `lxd update`
     сохраняет `daemon.json` для отката, каталоги узлов `0700` ([SPEC 180](../SPECS/TASKS/180-LXD_DAEMON_JSON_SECTIONS/SPEC.ru.md)).
@@ -272,10 +290,14 @@ required for stable tags); this changelog section is the fallback used for pre-r
   OpenWrt arm64 — WARP MASQUE h3/h2, WG и AWG через `detour` на `masque-client`, hysteria2,
   vmess+ws+tls.
 
-#### v1.14.8-lx.54
+#### v1.14.9-lx.54
 
+- 🆕 **REALITY: версия клиента задаётся на узле** ([SPEC 053](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md) §1.5, issue [#88](https://github.com/Leadaxe/sing-box-lx/issues/88), решение владельца 2026-12-11). REALITY-клиент всегда объявлял серверу версию `26.3.27`. Сервер, где оператор выставил другие `minClientVer`/`maxClientVer` (например, обе `0.0.1`), молча уводил такой узел на камуфляжный сайт, а клиент видел `reality verification failed`. Новое необязательное поле `tls.reality.client_version` — три числа от 0 до 255 через точку, например `"0.0.1"`. Без поля по-прежнему `26.3.27`, существующие конфиги не меняются. Неверное значение, включая `""`, ведущие нули и пробелы, — ошибка при загрузке: `invalid reality client_version: "1.2" (expected three numbers from 0 to 255 separated by dots, without leading zeros, e.g. "26.3.27")`. Проверено юнит-тестами (версия, вскрытая из зашифрованного session id; отказы формата; встроенный REALITY-сервер с границами) и стендом на loopback с Xray 26.7.28: все шесть исходов таблицы из issue совпали. Полевые узлы автора issue не прогонялись.
+- 🐛 **MASQUE: молчащий сервер больше не вешает узел** ([MASQUE unbounded waits](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.md) §2.4, решение владельца 2026-12-11). Когда сервер принимал соединение (QUIC на h3, TCP+TLS на h2) и не отвечал на CONNECT-IP, дозвон узла висел без ошибки, пока живо соединение, и все дозвоны узла ждали за ним: при явных `vhttp: h3` и `h2`, на профиле `standard` и в `auto` после отказа запомненного h2. Теперь ответа ждут не дольше 15 с, как у CONNECT HTTP-прокси; затем узел выдаёт ошибку `masque: no answer to CONNECT-IP within 15s: …`, группа переключается по своим правилам, следующий дозвон пробует заново. Установленный туннель, дозвон через detour и рукопожатие QUIC/TLS срок не трогает. Проверено тестами пакета под `-race` на loopback-серверах HTTP/3 и TLS (без исправления дозвон висит); на живом WARP не прогонялось.
 - 🐛 **DNS по UDP: сброс соединения больше не роняет запрос** ([SPEC 177](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md), правило R5a). Когда запрос с EDNS0 больше 2048 поднимал размер буфера транспорта, общее соединение сбрасывалось, и соседний запрос, который уже ждал ответа, изредка сразу получал ошибку `use of closed network connection`, хотя сервер на него ответил. Чаще всего это первая пара A + AAAA на свежем транспорте: запросы-разветвления серверов `local`, `resolved`, `tailscale`, `openvpn` и `openconnect` идут с EDNS0 16K. Теперь такой запрос сразу уходит заново по новому соединению, не больше трёх раз; закрытие транспорта по-прежнему завершает запрос сразу. Дефект апстримный, `updateUDPSize`. Проверено тестами пакета под `-race`: с задержкой 1 мс перед сбросом без исправления теряется 99–100 пар из 100, с исправлением 0 из 2000; на роутере не прогонялось.
 - 🐛 **lxd: выключенный Taildrop виден в `/admin/info.path_problems`** ([SPEC 183](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) §3.2). Когда Taildrop выключался из-за папки или негодного `tailscale.taildrop_owner`, причина была только в журнале службы, а `path_problems` оставался пустым — лаунчер показывал ложную строку «File sharing is off for this tailnet…» (видно на NanoPi). Теперь там записи `tailscale.taildrop_dir` (`off`: `Taildrop is off on the nodes without taildrop_directory`) и `tailscale.taildrop_owner` (`off`: `Taildrop is off on all nodes`); в тексте проблемы — что не так и `fix it and restart the service`. Записи живут до перезапуска службы, как и само выключение. Проверено модульным тестом `/admin/info`; на роутере не прогонялось.
+- 🧰 **Русский установщик OpenWrt ограничивает перезапуски, как английский** ([SPEC 183](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) §4.11). `lxd-openwrt-setup-ru.sh` писал голый `respawn`; теперь `respawn 600 5 10`, как английский с lx.53. Установщик берётся по raw-ссылке из ветки `lx` и работает так с момента коммита; до уже установленных роутеров доходит только при повторном запуске установщика.
+- 🧰 **Синк upstream v1.14.9 (`45705f2fd`)** ([SPEC 051](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-2026-12-11)). База — sing-box `v1.14.9`, дрейф от `upstream/stable` — 0. Что пришло: macOS — `auto_route` больше не удаляет маршруты других интерфейсов при снятии своих и ставит префикс IPv6 интерфейса (форк sing-tun слит с апстримом до `9920e8469dfc`, наши патчи SPEC 040 и SPEC 173 на месте); v2ray-транспорты HTTP/2 и gRPC lite — неудачное соединение больше не оставляет висящую горутину; iOS/tvOS — `tun.loopback_address` в сборках App Store отклоняется с ошибкой (наши сборки не App Store, поведение не меняется). Конфликт один — `go.sum` (строки sing-tun не нужны при `replace` на сабмодуль, оставлены по-нашему).
 
 #### v1.14.8-lx.53
 

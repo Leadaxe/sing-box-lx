@@ -456,6 +456,7 @@ sing-box-lx — один outbound для обеих форм:
 | — | `tls.fragment_fallback_delay` | [`fragment_fallback_delay`](../docs/configuration/shared/tls.md#fragment_fallback_delay): время ожидания, когда ядро не может вычислить его само; по умолчанию 500 мс |
 | — | `lx.sniff_guard`: защита от релея, перенаправляющего по SNI, с обучением по путям | [lx-block](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni), [§9](lx-config.ru.md#9-clienthello-под-detour--без-дефолта) |
 | — | `tls.reality.key_share` | только у нас, [§1.3](#13-браузеры-шлют-гибридный-key-share); относится к REALITY, пример в [§2.8](#28-пример-xray-и-sing-box-lx) |
+| — | `tls.reality.client_version` | только у нас: версия клиента, которую сервер сравнивает со своими `minClientVer` / `maxClientVer`; без поля — `26.3.27`, [lx-config §7](lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello) |
 
 > 📖 Нормативное описание полей Xray — [TLS в документации Project X](https://xtls.github.io/config/transport.html#tlsobject).
 
@@ -494,7 +495,7 @@ REALITY (RPRX, Xray 1.8, 2023) убирает сертификат с серве
 собирает их так:
 
 ```
-байты  0..2   версия клиента REALITY (у нас 26.3.27)
+байты  0..2   версия клиента REALITY (у нас 26.3.27 или client_version)
 байт   3      резерв
 байты  4..7   unix-время, секунды
 байты  8..15  short_id (8 байт из конфига)
@@ -603,6 +604,7 @@ ClientHello ──► сервер REALITY
 | Симптом | Причина |
 |---|---|
 | `reality verification failed` на всех узлах одной подписки | Сервер обновился до Xray ≥ v26.9.8, а клиент шлёт приветствие без гибрида: пресет `edge`/`ios`/`android` или `key_share: classical` |
+| То же при верных ключе, `short_id` и отпечатке | Оператор задал `minClientVer` / `maxClientVer`, в которые `26.3.27` не попадает. Задайте `tls.reality.client_version` внутри границ сервера, например `"0.0.1"` |
 | То же на одном узле, остальные живы | Не тот `short_id` или `public_key`; часы клиента ушли больше `maxTimeDiff` |
 | Рукопожатие висит до таймаута, ошибки нет | Сеть потеряла второй сегмент гибридного ClientHello. Лечится `key_share: classical` (старый сервер) или `record_fragment` / `detour` (новый) |
 | Работает на Wi-Fi, не работает в мобильной сети | Та же потеря сегмента; мобильные сети режут чаще |
@@ -682,6 +684,7 @@ sing-box-lx (`outbounds[]`):
 | `realitySettings.spiderX` | нет | [§2.5](#25-клиент-узнаёт-свой-сервер-по-hmac-в-сертификате), [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт) |
 | `realitySettings.mldsa65Verify` | нет | [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт) |
 | — | `tls.reality.key_share` | только у нас: [lx-config §7](lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello), [§1.3](#13-браузеры-шлют-гибридный-key-share) |
+| — | `tls.reality.client_version` | только у нас: [lx-config §7](lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello); только для сервера со своими `minClientVer` / `maxClientVer` |
 | — | `tls.fragment`, `tls.record_fragment` | [`fragment`](../docs/configuration/shared/tls.md#fragment), [`record_fragment`](../docs/configuration/shared/tls.md#record_fragment); дефолта под `detour` нет, защиту настраивает `lx.sniff_guard` — [lx-block](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni) |
 
 > 📖 Нормативное описание полей Xray — [REALITY в документации Project X](https://xtls.github.io/config/transport.html#realityobject).
@@ -1417,7 +1420,7 @@ build-тегами. Обратный порт, платформы sing-box в Xr
 |---|---|---|---|
 | **XHTTP** | Транспорта нет: только `ws`, `grpc`, `httpupgrade`, `http`, `quic`. Узел с `xhttp` не загружается | Нативный транспорт `xhttp` за `with_xhttp`: все режимы, версия HTTP по правилу Xray, `xmux`, паддинг, размещение сессии | [§4](#4-xhttp), [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.ru.md) |
 | **REALITY: гибридный key share** | Вырезает `X25519MLKEM768` из приветствия (обход для старого uTLS, [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520)). Против Xray ≥ v26.9.8 каждый узел уходит на сайт-прикрытие | Шлёт то, что несёт пресет; `AuthKey` по тому ключу, который выберет сервер | [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
-| **REALITY: версия клиента** | Устаревшая константа; сервер с `minClientVer` отсекает | Минимум, который требует сервер | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **REALITY: версия клиента** | Устаревшая константа; сервер с `minClientVer` отсекает | Минимум, который требует сервер (`26.3.27`); `client_version` на узле для сервера с другими границами | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
 | **REALITY: `key_share`** | Поля нет | `classical` / `hybrid` по узлу — для сетей, теряющих двухсегментное приветствие | [§1.3](#13-браузеры-шлют-гибридный-key-share), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
 | **REALITY: фрагментация** | `fragment` / `record_fragment` обходят REALITY стороной | Действуют и на REALITY; защиту от релея, перенаправляющего по SNI, настраивает `lx.sniff_guard` | [§1.4](#14-фрагментация-разрезает-sni-на-куски), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
 | **Отпечатки uTLS** | `metacubex/utls`: гибридный шар только у `chrome` | Форк `utls-lx`: плюс `firefox` (Firefox 148) и `safari` (Safari 26.3) с гибридом и `chrome_155` (Chrome 155) по явному имени | [§1.2](#12-utls-собирает-clienthello-по-пресету-браузера), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |

@@ -1118,6 +1118,7 @@ added or changed.
 | `public_key` | base64url, 32 bytes | — | The server's X25519 public key (Xray `publicKey`) |
 | `short_id` | hex, up to 8 bytes | — | Client tag (Xray `shortId`) |
 | `key_share` | `""` \| `"hybrid"` \| `"classical"` | `""` | Key share form in the ClientHello ([§5.2](#52-fingerprints-and-the-hybrid-key-share)) |
+| `client_version` | string `"X.Y.Z"`, each number 0–255 | unset = `26.3.27` | The client version the server compares with its `minClientVer` / `maxClientVer`. Set it only for a server whose operator chose other bounds, for example `"0.0.1"`. Digits only, no leading zeros |
 
 | `key_share` | ClientHello | Works against |
 |---|---|---|
@@ -1149,7 +1150,7 @@ key share before `X25519`. The core does not substitute the fingerprint.
 
 `AuthKey` is computed from the key the server will choose: pure X25519 if present in
 `key_share`, otherwise the X25519 part of the hybrid. The client version in the session
-id is the required minimum.
+id is the required minimum, `26.3.27`, unless the node sets `client_version`.
 
 The choice is per node because the core cannot choose between "the server rejects" and "the
 network loses": some networks lose the two-segment hybrid hello while the one-segment classical
@@ -1184,6 +1185,7 @@ under `detour` overall:
 | `short_id` longer than 8 bytes | `invalid short_id` |
 | `short_id` not hex | `decode short_id: …` |
 | `key_share` outside the set | `unknown reality key_share: X (expected "hybrid" or "classical")` |
+| `client_version` outside the format, `""` included | `invalid reality client_version: "1.2" (expected three numbers from 0 to 255 separated by dots, without leading zeros, e.g. "26.3.27")` |
 | `key_share: "hybrid"` on a fingerprint without the hybrid (at handshake) | `reality key_share "hybrid": fingerprint Edge 85 carries no X25519MLKEM768 key share` |
 | the server rejected the client (any reason) | `reality verification failed` — not a config error; the causes are in [xray-protocols-explained §2.7](xray-protocols-explained.md#27-typical-failures) |
 

@@ -125,7 +125,10 @@ func newDeadlineHarness(t *testing.T, hardLimit time.Duration) *deadlineHarness 
 	h := &deadlineHarness{service: service, exits: make(chan int, 8), lines: make(chan string, 8)}
 	deadline := newCloseDeadline(stateStore)
 	deadline.hardLimit = hardLimit
-	deadline.writeBudget = time.Second
+	// The 1 s budget of production has its own test; here the record must
+	// land, and its save (CreateTemp, Sync, Rename) can take over a second
+	// on a loaded Windows runner.
+	deadline.writeBudget = 30 * time.Second
 	deadline.writeLine = func(line string) { h.lines <- line }
 	deadline.exit = func(code int) { h.exits <- code }
 	service.deadline = deadline

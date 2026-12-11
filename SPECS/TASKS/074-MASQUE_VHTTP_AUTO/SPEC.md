@@ -94,6 +94,8 @@ Rules:
   and h2 — otherwise "h2 failed" hides why we left h3.
 - **`standard` profile:** h2 is not implemented there, so `auto` degrades to h3
   with a warning in the log (not a start error).
+  It will not be done, by the owner's decision of 2026-12-11: HTTP/2 for the
+  standard CONNECT-IP comes with the upstream MASQUE implementation on the 1.15 line.
 - **The h2 MTU ceiling (`maxH2MTU`) applies to `auto` too** — otherwise the
   fallback would be known to be unworkable; the check is at start, as for an
   explicit h2.

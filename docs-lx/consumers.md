@@ -14,7 +14,7 @@ Projects that ship, embed or build on [sing-box-lx](https://github.com/Leadaxe/s
 
 ## Projects built on sing-box-lx
 
-Independent projects that ship, embed or build on this core. They are not maintained here; the list reflects their public repositories as of 2026-11-23.
+Independent projects that ship, embed or build on this core. They are not maintained here; the list reflects their public repositories as of 2026-12-11.
 
 **Clients and apps**
 
@@ -23,7 +23,7 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [KeenProxy](https://github.com/ordo-systems/keen-proxy) | selective routing with a web panel for Keenetic / Netcraze (Entware) and OpenWrt routers | embeds the core as a Go module: `replace github.com/sagernet/sing-box => github.com/Leadaxe/sing-box-lx` pinned to a release tag, with the sing-tun, gVisor and uTLS forks |
 | [Tunor](https://github.com/Vexorter42/Tunor) | GUI for Windows, macOS, Linux and Android with AmneziaWG 1.0–3.x | downloads the release binaries and the Android `libbox` from this repository's releases |
 | [NyameBox](https://github.com/qr243vbi/nekobox) (the original NekoBox, rebranded) | cross-platform Qt desktop client | its core, [qr243vbi/sing-box](https://github.com/qr243vbi/sing-box), is a fork of sing-box-lx prepared for NekoBox 6; the TrustTunnel outbound here started from that project's request |
-| [Hiddify](https://github.com/hiddify/hiddify-app) | multi-platform client with its own sing-box fork | the [Hiddify core documentation](https://github.com/hiddify/hiddify.com/blob/main/docs/core/features/index.md) names sing-box-lx as the source of its URL test additions, REALITY `key_share`, MASQUE failover and DNS group modes, and [utls-lx](https://github.com/Leadaxe/utls-lx) as the source of its browser TLS fingerprints |
+| [Hiddify](https://github.com/hiddify/hiddify-app) | multi-platform client with its own sing-box fork | the [Hiddify core documentation](https://github.com/hiddify/hiddify.com/blob/main/docs/core/features/index.md) names sing-box-lx as the source of its URL test additions, REALITY `key_share`, MASQUE failover and DNS group modes, and [utls-lx](https://github.com/Leadaxe/utls-lx) as the source of its browser TLS fingerprints; the app README credits both, and [ray2sing](https://github.com/hiddify/ray2sing) writes AmneziaWG values in the sing-box-lx form |
 | [VPN Direct](https://github.com/TT450/vpn-direct-app) | native Apple client (iOS / macOS / tvOS) | its core is a thin fork that starts from sing-box-lx (XHTTP, AWG, MASQUE, VLESS encryption, idle suspend) |
 | [CELERITY panel](https://github.com/ClickDevTech/CELERITY-panel) | self-hosted panel for Hysteria 2 and Xray VLESS servers | its node probes install and run sing-box-lx built with `with_xhttp`, the same core its clients run |
 | [ZDT-D](https://github.com/GAME-OVER-op/ZDT-D) | censorship-bypass module for rooted Android | runs sing-box-lx as a separate component with its own API section, including the WARP / MASQUE account |
@@ -38,6 +38,12 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [GhostBox](https://github.com/Krakva1337/GhostBox) | Flutter client | builds the Android `libbox` from a pinned sing-box-lx release |
 | [vladossVPN](https://github.com/valdissor1990-ui/vladossVPN) | Android client (VLESS + XHTTP + REALITY) | pins a sing-box-lx release |
 | [Brod](https://github.com/dqzaexxpess/brod) | free VPN client for Linux, Windows and Android that gathers free subscriptions and checks the nodes on the user's own network | embeds the core as a Go module through `replace` onto a fetched sing-box-lx source tree, with its own patches on top |
+| [sing_box (QUSAD)](https://github.com/QUSAD-prod/sing_box) | Flutter plugin for sing-box on Android and iOS | offers sing-box-lx as a second core; links that need it fail on the standard core with a message that they require the sing-box-lx core |
+| [ReTunl](https://github.com/QpenderFTP/ReTunl) | split tunnelling for Windows, macOS and Android (Rust, Tauri) | ships a pinned sing-box-lx release next to stock sing-box; in Auto mode starts it only when a server needs it, such as AmneziaWG values the stock core skips |
+| [pinohub](https://github.com/3pino/pinohub) | Android app with a resident tailnet and AdGuard | builds its `libbox.aar` from a pinned sing-box-lx tag with its own patches |
+| [forkbox](https://github.com/will4ka/forkbox) | VPN client for Linux: TUI, CLI and daemon with pluggable cores | installs sing-box-lx as one of its cores |
+| [Veyral VPN](https://github.com/REDWINELINUX1/Dual-VPN-) | Android client | uses the sing-box-lx `libbox` binding pinned to a commit |
+| [Winger](https://github.com/kollabpro2-byte/winger-macos) | macOS client (Kotlin / Compose) | runs sing-box-lx as a separate process |
 
 **Router scripts**
 
@@ -50,6 +56,10 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [cheburnet](https://github.com/ph4n70m1984/cheburnet) | transparent proxy and routing daemon | offers sing-box-lx as a core in its installer and builds packages from a release tag |
 | [singA](https://github.com/infinjest/singA) | transparent proxy gateway for OpenWrt with a web GUI | sing-box-lx is its core; the installer takes the latest release |
 | [Forkop](https://github.com/ushan0v/forkop) | rule-based traffic routing for OpenWrt | its core, [sing-box-forkop](https://github.com/ushan0v/sing-box-forkop), carries the TrustTunnel implementation from this repository — 19 of its 26 TrustTunnel files are byte-identical to the ones here — without naming the source |
+| [RouterBox](https://github.com/nekl3103/RouterBox) | OpenWrt client with a LuCI panel | sing-box-lx is its core |
+| [xkeen-ik](https://github.com/icomium/xkeen-ik) | web panel for Keenetic that installs SKeen with sing-box-lx | downloads the sing-box-lx release for the router's architecture and checks its SHA-256 and `with_xhttp` |
+| [Ruter v2](https://github.com/GennadyVyazmin/ruter-v2) | VPN gateway on Debian | downloads a pinned sing-box-lx archive and checks its SHA-256 |
+| [Observatory / truba-proxy](https://github.com/wvoviiivovw/observatory) | network monitor and proxy orchestrator for OpenWrt | offers sing-box-lx (full and UPX builds) as one of its engines |
 
 **Tools and compatible implementations**
 
@@ -61,5 +71,11 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [GUI.for.Cores Plugin-Hub](https://github.com/GUI-for-Cores/Plugin-Hub) | plugin catalogue for GUI.for.SingBox | carries a plugin that installs, verifies and updates sing-box-lx from this repository's releases |
 | [ALT Linux](https://github.com/altlinux/specs) | Linux distribution | its `sing-box` package in Sisyphus is built with the sing-box-lx features `with_xhttp` and `with_awg` |
 | [ScarletDevil](https://github.com/Areral/ScarletDevil) | aggregator and validator of proxy node lists | its client guide points to [singbox-launcher](https://github.com/Leadaxe/singbox-launcher), the desktop client built on this core |
+| [sing-box-ut](https://github.com/10ta/sing-box-ut) | sing-box build that adds split XHTTP upload and download and HTTP/3 congestion settings | builds from sing-box-lx files; a daily job tries the newest sing-box-lx commit and pins it |
+| [podkop-engine](https://github.com/podkop-net/podkop-engine) | patches for compatibility between sing-box and xray-core | its XHTTP patch keeps the sing-box-lx option names and cites sing-box-lx fixes; its test matrix covers the sing-box-lx REALITY `key_share` |
+| [actix-cfwks-subconverter-toml](https://github.com/juerson/actix-cfwks-subconverter-toml) | subscription generator for Cloudflare-fronted VLESS / Trojan / VMess | writes XHTTP outbounds in the sing-box-lx form |
+| [NUR](https://github.com/nix-community/nur-combined) | Nix user repository | carries a sing-box-lx package (`repos/ataraxiasjel`) |
+| [vole-overlay](https://github.com/whistooy/vole-overlay) | Gentoo overlay | carries ebuilds that build sing-box-lx from this repository |
+| [aceberg/my-dockerfiles](https://github.com/aceberg/my-dockerfiles) | Docker images | builds a sing-box-lx image |
 
 Shipping this core and not listed? Open an issue with a link to the place where the dependency is pinned.

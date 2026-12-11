@@ -958,13 +958,20 @@ func (o *Outbound) connectH3Once(ctx context.Context, handshakeBudget time.Durat
 		return nil, nil, E.Cause(err, "dial quic")
 	}
 	authStage := o.beginAuthLx(ctx, "h3") // lx: SPEC 139 — `auth` stage: CONNECT-IP status
-	tr, ipConn, err := masque.ConnectTunnelH3(ctx, o.profile, quicConn, o.uri)
+	// lx: SPEC 108 — the CONNECT-IP exchange is bounded on its own.
+	closer, ipConn, err := boundConnectExchangeLx(ctx, func(ctx context.Context) (io.Closer, masque.IpConn, error) {
+		tr, ipConn, err := masque.ConnectTunnelH3(ctx, o.profile, quicConn, o.uri)
+		if err != nil {
+			return nil, nil, err
+		}
+		return &h3Closer{transport: tr, rawConn: udpConn}, ipConn, nil
+	})
 	endAuthLx(authStage, err) // lx: SPEC 139
 	if err != nil {
 		_ = udpConn.Close()
 		return nil, nil, err
 	}
-	return &h3Closer{transport: tr, rawConn: udpConn}, ipConn, nil
+	return closer, ipConn, nil
 }
 
 func (o *Outbound) connectH2(ctx context.Context) (io.Closer, masque.IpConn, error) {
@@ -1003,7 +1010,10 @@ func (o *Outbound) connectH2Once(ctx context.Context) (io.Closer, masque.IpConn,
 		return nil, nil, E.Cause(err, "tls handshake")
 	}
 	authStage := o.beginAuthLx(ctx, "h2") // lx: SPEC 139 — `auth` stage: CONNECT-IP status
-	closer, ipConn, err := masque.ConnectTunnelH2(ctx, o.profile, tlsConn, o.uri)
+	// lx: SPEC 108 — the CONNECT-IP exchange is bounded on its own.
+	closer, ipConn, err := boundConnectExchangeLx(ctx, func(ctx context.Context) (io.Closer, masque.IpConn, error) {
+		return masque.ConnectTunnelH2(ctx, o.profile, tlsConn, o.uri)
+	})
 	endAuthLx(authStage, err) // lx: SPEC 139
 	return closer, ipConn, err
 }

@@ -98,6 +98,8 @@ you need and read its document. Each comment shows the default and the allowed v
           "key_share": ""                       // default: "" (as the fingerprint carries it). §7:
                                                 //   "classical" = strip X25519MLKEM768 (Xray < v26.9.8 only)
                                                 //   "hybrid"    = require it (error on edge/ios/…)
+                                                // "client_version": "0.0.1" — only for a server with other
+                                                //   minClientVer/maxClientVer bounds; unset = "26.3.27" (§7)
         }
       },
       "transport": {
