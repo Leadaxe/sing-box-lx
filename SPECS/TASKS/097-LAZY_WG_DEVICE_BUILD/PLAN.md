@@ -65,6 +65,11 @@ are available through `service.FromContext[*option.LXResolved](ctx)`.
   `resumeMu` in `SuspendIfIdle`/`TeardownIfSlept`/`Resume` takes no foreign locks.
   The budget marks the victim `evicting` under `budget.mu`, so that two requesters do not pick
   the same one; after `TeardownForBudget` the mark is removed, `Release` wakes the waiters.
+  The ranking runs under the requester's `resumeMu` and may run the router's walk, which takes
+  the endpoint manager's lock. So whoever holds the endpoint manager's lock must not wait for an
+  endpoint's `resumeMu` once lazy endpoints can dial: `Endpoint.Start` takes no lock on the
+  `Started` stage, where it has no work. With the lock the start deadlocked (50 lazy endpoints,
+  `build_max` 5), and without the cycle it still stalled for the whole budget wait.
 - **`wait`** waits on a `sync.Cond`/channel until the dial's ctx deadline; the L3 forward path
   (`resumeOnDial` without ctx) gets `context.WithTimeout(w.ctx, buildWaitMax = C.TCPTimeout)`.
   The waking events: `Release` (teardown/close), an endpoint going to sleep
@@ -107,7 +112,8 @@ existing `lx:begin idle-suspend` block + the `resumeOnDial(ctx)` calls),
    one; all with references — the one with the lowest pair is torn down; with live TCP flows on all — `wait` expires by ctx with an
    error, `build` builds with a WARN.
 5. Lock order: two requesters at once + one victim — no deadlock
-   (a test with a timeout).
+   (a test with a timeout); the manager's `Started` stage returns at once while an endpoint
+   waits on the budget and ranks through the manager.
 6. Observability: `GetOutbounds` returns `endpointState` for WG and empty for
    the others; the transitions `never_built → building → up → asleep → torn_down`.
 7. An `lx-test` stand with 11 endpoints and `build_max: 3`: `sing-box run` under
