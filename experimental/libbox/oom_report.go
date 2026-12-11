@@ -40,7 +40,7 @@ type oomReportMetadata struct {
 func OOMRecorderOptions(startedService *daemon.StartedService) oomkiller.RecorderOptions {
 	return oomkiller.RecorderOptions{
 		BasePath:    sWorkingPath,
-		Logger:      log.StdLogger(),
+		Logger:      stdLoggerLx{}, // lx: SPEC 184, was log.StdLogger()
 		AcceptDraft: acceptOOMDraft,
 		MetadataCallback: func(status oomkiller.ReportStatus) any {
 			metadata := oomReportMetadata{

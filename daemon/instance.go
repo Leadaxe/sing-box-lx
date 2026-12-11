@@ -38,7 +38,8 @@ type Instance struct {
 	endpointManager       adapter.EndpointManager
 	router                adapter.Router // lx: resolved from the context, so the attached-service path has it too (instance is nil there)
 	logFactory            log.Factory
-	runningConfig         string // lx: SPEC 037 — canonical snapshot of the started options, "" when not captured
+	runningConfig         string          // lx: SPEC 037 — canonical snapshot of the started options, "" when not captured
+	stdLoggerLx           stdLoggerSwapLx // lx: SPEC 184, see instance_stdlogger_lx.go
 }
 
 func (s *StartedService) CheckConfig(ctx context.Context, configContent string) error {
@@ -148,7 +149,7 @@ func (s *StartedService) newInstance(ctx context.Context, profileContent string,
 	i.endpointManager = service.FromContext[adapter.EndpointManager](ctx)
 	i.router = service.FromContext[adapter.Router](ctx)
 	i.logFactory = boxInstance.LogFactory()
-	log.SetStdLogger(boxInstance.LogFactory().Logger())
+	i.stdLoggerLx.set(boxInstance.LogFactory().Logger()) // lx: SPEC 184, was log.SetStdLogger; restored on Close
 	return i, nil
 }
 
@@ -179,7 +180,9 @@ func (i *Instance) Close() error {
 		i.pauseCallback = nil
 	}
 	i.urlTestHistoryStorage.Close()
-	return i.instance.Close()
+	err := i.instance.Close()
+	i.stdLoggerLx.restore() // lx: SPEC 184, see instance_stdlogger_lx.go
+	return err
 }
 
 func (i *Instance) registerPowerReport(ctx context.Context, reloading bool) {

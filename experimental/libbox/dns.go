@@ -74,8 +74,10 @@ func (p *platformTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*m
 	if localResponse != nil {
 		return localResponse, nil
 	}
+	exchangeCtx, cancelExchange := detachExchangeContextLx(ctx) // lx: SPEC 184, see platform_retain_lx.go
+	defer cancelExchange()
 	response := &ExchangeContext{
-		context: ctx,
+		context: exchangeCtx, // lx
 	}
 	if p.iif.Raw() {
 		messageBytes, err := message.Copy().Pack()
