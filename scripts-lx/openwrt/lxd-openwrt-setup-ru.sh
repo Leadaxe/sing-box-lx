@@ -691,7 +691,8 @@ start_service() {
     # RAM, вместо роста до ядерного OOM-killer'а, который вешает роутер.
     # Считается при установке как RAM/3 в границах 64..512 MiB; правьте смело.
     procd_set_param env GOMEMLIMIT=${GOMEMLIMIT} GOGC=50
-    procd_set_param respawn
+    # выход в первые 600 с после старта считается; 10 таких выходов подряд останавливают службу (SPEC 183 §4.11); постоянные ошибки ждут внутри демона
+    procd_set_param respawn 600 5 10
     procd_set_param stdout 1
     procd_set_param stderr 1
     # Stop budget: the post_stop hook ($STATE_DIR/hooks/post_stop, SPEC 135) runs
