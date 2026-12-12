@@ -261,6 +261,14 @@
       add(start, b);
     });
     add(p, start);
+    add(p, el("h3", null, "Все сценарии"));
+    var all = el("ul", "list");
+    A.scenarios.forEach(function (s, i) {
+      var b = button(null, null, function () { startScenario(i, 0); });
+      add(b, add(el("div", "lt"), el("span", null, "▶ " + s.title), el("span", "cnt", s.steps.length + " шагов")), el("div", "lb", s.lead));
+      add(all, add(el("li"), b));
+    });
+    add(p, all);
     add(p, el("h3", null, "Как читать карту"));
     paras(p, A.intro.how);
     var lg = el("div", "legend");

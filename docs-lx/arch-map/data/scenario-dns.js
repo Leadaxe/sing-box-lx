@@ -4,6 +4,7 @@ ARCHMAP.scenarios.push({
   title: "DNS и fakeip",
   lead: "Приложение спрашивает адрес example.com. Ядро отвечает само и сразу, поддельным адресом, а настоящий домен вспоминает, когда приложение начинает соединение.",
   config: [
+    "inbounds: tun-in = tun, адрес 172.19.0.1, auto_route",
     "dns.servers:",
     "  fake   = fakeip, диапазон 198.18.0.0/15",
     "  remote = https, через выход proxy",
@@ -28,7 +29,7 @@ ARCHMAP.scenarios.push({
       set: { "Запрос": "A example.com" }
     },
     {
-      node: "route.prematch",
+      node: "inbound.tun",
       title: "Вердикт: это DNS",
       text: [
         "Стек видит новый поток и запрашивает вердикт. Запрос идёт на адрес DNS самого туннеля — следующий за адресом TUN. Для него TUN-вход отвечает сам, не спрашивая роутер: вердикт HijackDNS.",
