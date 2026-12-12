@@ -30,6 +30,10 @@
 # with_purego/badlinkname need -checklinkname=0 in LX_LDFLAGS, otherwise the linker
 # rejects badtls' go:linkname into crypto/tls.
 #
+# http2legacy follows upstream's release/DEFAULT_BUILD_TAGS (since 5e867275e): on Go
+# 1.27 x/net/http2 otherwise wraps net/http, which breaks the HTTP/2 connection reuse
+# and reset the 1.14 transports rely on. A no-op on older Go (the legacy legs).
+#
 # with_openvpn / with_openconnect are IN (owner decision, 2026-08-05): both arrived with
 # the 235-commit upstream merge (SPEC 051) and are wanted as client protocols. Each tag
 # gates one package that carries client AND server in the same build tag — upstream does
@@ -52,7 +56,7 @@
 # decision, 2026-11-25): the `impair` test outbound (SPEC 164, FEATURE 020), so a
 # degraded link can be set up on any installed core for diagnostics. It costs
 # about 150 KB and does nothing unless a config declares `type: impair`.
-LX_TAGS ?= with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,with_naive_outbound,with_purego,badlinkname,tfogo_checklinkname0,with_xhttp,with_awg,with_lx_command,with_lxd,with_openvpn,with_openconnect,with_lx_chain,with_tailscale,with_trusttunnel,with_lx_impair
+LX_TAGS ?= with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,with_naive_outbound,with_purego,http2legacy,badlinkname,tfogo_checklinkname0,with_xhttp,with_awg,with_lx_command,with_lxd,with_openvpn,with_openconnect,with_lx_chain,with_tailscale,with_trusttunnel,with_lx_impair
 
 # lx build counter over a given upstream base (override in CI/release: make -f Makefile.lx lx-build LX_BUILD=3).
 LX_BUILD ?= 1
