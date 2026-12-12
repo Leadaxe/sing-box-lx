@@ -1,6 +1,8 @@
 // Scenario: one TCP connection from an app through TUN to a proxy group.
 // Step fields: node (id on the map), title, text (paragraphs), src,
-// set (passport fields that change on this step), lx.
+// set (passport fields that change on this step), lx,
+// wire (what is on the wire now, outer header first: [label, text] pairs;
+// a step without wire keeps the previous picture).
 ARCHMAP.scenarios.push({
   id: "tcp-tun",
   title: "TCP через TUN",
@@ -15,17 +17,30 @@ ARCHMAP.scenarios.push({
     "route.final: direct",
     "outbounds: proxy = urltest [node-a, node-b]"
   ],
-  fields: ["Пакет", "Inbound", "Source", "Destination", "Process", "Protocol", "Domain", "Правило", "Выход", "Узел"],
+  fields: ["Inbound", "Source", "Destination", "Process", "Protocol", "Domain", "Правило", "Выход", "Узел"],
   steps: [
     {
-      node: "stack.device",
-      title: "Пакет приходит в TUN",
+      node: "world.app",
+      title: "Браузер открывает соединение",
       text: [
-        "Браузер открывает соединение с адресом 93.184.215.14, порт 443. ОС по таблице маршрутов отправляет первый пакет (SYN) в интерфейс TUN, и ядро читает его оттуда.",
-        "На этом шаге у ядра есть только IP-пакет. Ни домена, ни приложения оно пока не знает."
+        "Браузер уже узнал адрес example.com и просит ОС соединить его с 93.184.215.14, порт 443. ОС формирует первый пакет TCP-рукопожатия — SYN."
       ],
-      src: ["tun:tun.go#Tun"],
-      set: { "Пакет": "TCP SYN 172.19.0.1:51234 → 93.184.215.14:443" }
+      wire: [["IP", "172.19.0.1 → 93.184.215.14"], ["TCP", "SYN :51234 → :443"]]
+    },
+    {
+      node: "world.routes",
+      title: "ОС отправляет пакет в TUN",
+      text: [
+        "По таблице маршрутов пакет уходит не в Wi-Fi, а в интерфейс TUN. Для ОС это обычная отправка в сеть."
+      ]
+    },
+    {
+      node: "stack.device",
+      title: "Ядро читает пакет",
+      text: [
+        "Ядро читает пакет из интерфейса. На этом шаге у него есть только IP-пакет. Ни домена, ни приложения оно пока не знает."
+      ],
+      src: ["tun:tun.go#Tun"]
     },
     {
       node: "stack.dispatcher",
@@ -56,11 +71,11 @@ ARCHMAP.scenarios.push({
       node: "stack.terminate",
       title: "Стек отвечает за сервер",
       text: [
-        "Собственный TCP-стек ядра завершает рукопожатие с браузером: отвечает SYN-ACK, получает ACK. Браузер считает, что соединился с сервером, и начинает отправлять данные.",
+        "Собственный TCP-стек ядра завершает рукопожатие с браузером: отвечает SYN-ACK, получает ACK. Браузер считает, что соединился с сервером, и отправляет первые данные — TLS ClientHello.",
         "Для ядра пакеты кончились. Дальше это поток байтов."
       ],
       src: ["tun:stack_go_tcp_input.go"],
-      set: { "Пакет": "соединение собрано, дальше поток байтов" }
+      wire: [["поток байтов", "браузер ⇄ ядро"], ["TLS", "ClientHello · SNI example.com"]]
     },
     {
       node: "inbound.tun",
@@ -77,8 +92,16 @@ ARCHMAP.scenarios.push({
       text: [
         "До правил роутер выясняет, какой процесс открыл соединение, и проверяет адрес назначения. Адрес настоящий, не fakeip, поэтому домен остаётся неизвестным."
       ],
-      src: ["core:route/route.go#prepareMatchMetadata"],
-      set: { "Process": "browser" }
+      src: ["core:route/route.go#prepareMatchMetadata"]
+    },
+    {
+      node: "platform.owner",
+      title: "Android: чьё это соединение",
+      text: [
+        "На Android ядро не может узнать владельца само. Вызов уходит через libbox в Kotlin, тот спрашивает систему и возвращает имя пакета приложения."
+      ],
+      src: ["kt:PlatformInterfaceWrapper.kt#findConnectionOwner", "core:route/process_cache.go#searchProcessInfo"],
+      set: { "Process": "com.android.chrome" }
     },
     {
       node: "route.rules",
@@ -123,7 +146,7 @@ ARCHMAP.scenarios.push({
       node: "route.trackers",
       title: "Соединение берётся на учёт",
       text: [
-        "Трекеры оборачивают соединение: с этого момента оно видно в списке соединений клиента, его трафик считается. Роутер прикрепляет соединение к группе, чтобы она могла его закрыть при смене узла."
+        "Трекеры оборачивают соединение: с этого момента оно видно в списке соединений на экране приложения, его трафик считается. Роутер прикрепляет соединение к группе, чтобы она могла его закрыть при смене узла."
       ],
       src: ["core:common/trafficcontrol/tracker.go#RoutedConnection", "core:route/route.go#registerInterrupt"]
     },
@@ -157,10 +180,25 @@ ARCHMAP.scenarios.push({
       node: "dialer.default",
       title: "Настоящий сокет",
       text: [
-        "Диалер создаёт сокет ОС и привязывает его к основному интерфейсу устройства: в конфиге включён auto_detect_interface. Без привязки пакеты к серверу узла ушли бы обратно в TUN, и получилась бы петля."
+        "Диалер создаёт сокет ОС. Его пакеты не должны попасть обратно в TUN, иначе получится петля. В конфиге включён auto_detect_interface, поэтому сокет выводится из-под туннеля."
       ],
-      src: ["core:common/dialer/default.go#DialContext"],
-      set: { "Пакет": "сокет на основном интерфейсе → сервер node-a" }
+      src: ["core:common/dialer/default.go#DialContext"]
+    },
+    {
+      node: "platform.protect",
+      title: "Android: protect",
+      text: [
+        "На Android это делает система. Ядро передаёт дескриптор сокета в Kotlin, тот вызывает VpnService.protect. С этого момента пакеты сокета идут мимо туннеля."
+      ],
+      src: ["kt:BoxVpnService.kt#autoDetectInterfaceControl", "core:common/dialer/default.go#ProtectFunc"]
+    },
+    {
+      node: "net.iface",
+      title: "Пакеты уходят в сеть",
+      text: [
+        "Сокет соединяется с сервером узла через Wi-Fi или мобильную сеть. Это первые пакеты, которые действительно покинули устройство."
+      ],
+      wire: [["IP", "устройство → сервер node-a"], ["TCP", "SYN → :443"]]
     },
     {
       node: "transport.tls",
@@ -168,34 +206,35 @@ ARCHMAP.scenarios.push({
       text: [
         "Поверх сокета узел проходит TLS-рукопожатие со своим сервером и, если настроен транспорт, упаковывает поток в него."
       ],
-      src: ["core:common/tls/client.go"]
+      src: ["core:common/tls/client.go"],
+      wire: [["IP", "устройство → сервер node-a"], ["TCP", ":443"], ["TLS", "к серверу node-a"]]
     },
     {
-      node: "outbound.proxy",
+      node: "net.proxy",
       title: "Рукопожатие протокола",
       text: [
         "По готовому каналу узел отправляет серверу заголовок vless с адресом назначения: example.com, порт 443. Сервер сам соединяется с этим адресом. Менеджер получает соединение, которое ведёт себя как прямое соединение с example.com."
       ],
-      src: ["core:protocol/vless/outbound.go#DialContext"]
+      src: ["core:protocol/vless/outbound.go#DialContext"],
+      wire: [["IP", "устройство → сервер node-a"], ["TCP", ":443"], ["TLS", "к серверу node-a"], ["VLESS", "→ example.com:443"]]
     },
     {
       node: "conn.copy",
       title: "Перекачка",
       text: [
-        "Менеджер сообщает входу, что соединение открыто, и запускает два цикла копирования. Первым серверу уходит ClientHello из буфера сниффера, за ним — всё, что браузер пришлёт дальше.",
-        "Когда одна сторона закроется, закроется и вторая: трекер снимет запись, группа открепит соединение, стек удалит поток из таблицы."
+        "Менеджер сообщает входу, что соединение открыто, и запускает два цикла копирования. Первым серверу уходит ClientHello из буфера сниффера, за ним — всё, что браузер пришлёт дальше."
       ],
       src: ["core:route/conn.go#kickWriteHandshake", "core:route/conn.go#connectionCopy"],
-      set: { "Пакет": "браузер ⇄ ядро ⇄ node-a ⇄ example.com" }
+      wire: [["IP", "устройство → сервер node-a"], ["TCP", ":443"], ["TLS", "к серверу node-a"], ["VLESS", "→ example.com:443"], ["TLS", "ClientHello · SNI example.com"]]
+    },
+    {
+      node: "net.site",
+      title: "Сайт отвечает",
+      text: [
+        "Сервер узла пересылает ClientHello на example.com и возвращает ответ. Браузер завершает своё TLS-рукопожатие с сайтом сквозь всю цепочку. Ядро в содержимое не заглядывает: сняв имя сервера, оно только перекладывает байты.",
+        "Что происходит, когда соединение закрывается, показано в сценарии «Жизнь соединения»."
+      ],
+      wire: [["сервер node-a → сайт", "example.com:443"], ["TLS", "браузер ⇄ example.com"]]
     }
   ]
 });
-
-// Scenarios planned next; shown as disabled tabs so the scope is visible.
-ARCHMAP.planned = [
-  "UDP и QUIC",
-  "DNS-запрос и fakeip",
-  "Пакеты в туннель: внутренний NAT",
-  "Соединение из туннеля в ядро",
-  "Жизнь соединения: от открытия до закрытия"
-];

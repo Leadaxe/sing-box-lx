@@ -1,5 +1,5 @@
 // Renderer for the architecture map. All content lives in data/*.js;
-// this file knows nothing about sing-box. No build step, no dependencies,
+// this file holds no facts about the code it draws. No build step, no dependencies,
 // works from file:// as well as from a web server.
 (function () {
   "use strict";
@@ -44,10 +44,10 @@
     var isFile = /\.[a-z0-9]+$/i.test(path);
     var line = A.refs[ref];
     var a = el("a");
-    a.href = repo.url + (isFile ? "/blob/" : "/tree/") + repo.sha + "/" + path + (line ? "#L" + line : "");
+    a.href = repo.url + (isFile ? "/blob/" : "/tree/") + repo.sha + "/" + (repo.base || "") + path + (line ? "#L" + line : "");
     a.target = "_blank";
     a.rel = "noopener";
-    a.textContent = (m[1] === "tun" ? "sing-tun/" : "") + path;
+    a.textContent = (repo.label || "") + path;
     if (sym) add(a, el("span", "sym", " · " + sym));
     return a;
   }
@@ -94,8 +94,15 @@
 
   // ---------- map ----------
   function renderLayers() {
-    var root = $("layers");
+    var root = $("layers"), zone = null, zoneName = null;
     A.layers.forEach(function (layer, li) {
+      var z = layer.zone || "core";
+      if (z !== zoneName) {
+        zoneName = z;
+        zone = el("div", "zone zone-" + z);
+        if (layer.zoneTitle) add(zone, el("div", "zone-tag", layer.zoneTitle));
+        add(root, zone);
+      }
       var box = el("div", "layer");
       box.dataset.layer = layer.id;
       var h = button("layer-h", null, function () { stopScenario(); selectLayer(layer.id); });
@@ -108,10 +115,10 @@
         });
         b.dataset.node = n.id;
         b.title = n.brief;
-        add(b, el("span", null, n.title), badge(n.lx));
+        add(b, n.lang ? el("span", "lang lang-" + n.lang.toLowerCase(), n.lang) : null, el("span", null, n.title), badge(n.lx));
         add(wrap, b);
       });
-      add(root, add(box, h, wrap));
+      add(zone, add(box, h, wrap));
     });
   }
   function nodeEl(id) { return document.querySelector('.node[data-node="' + id + '"]'); }
@@ -133,6 +140,34 @@
     var lay = state.selLayer || (state.sel && nodes[state.sel].layer.id);
     if (lay && state.scen < 0) document.querySelector('.layer[data-layer="' + lay + '"]').classList.add("on");
     document.body.classList.toggle("playing", !!sc);
+    markRail(sc ? nodes[sc.steps[state.step].node].index : -1);
+  }
+
+  // ---------- rail: the path of traffic at a glance ----------
+  var stations = [];
+  function renderRail() {
+    var rail = $("rail"), track = el("div", "rail-track");
+    A.layers.forEach(function (layer, li) {
+      if (!layer.hero) return;
+      var b = button("station", null, function () {
+        var box = document.querySelector('.layer[data-layer="' + layer.id + '"]');
+        window.scrollBy({ top: box.getBoundingClientRect().top - $("bar").offsetHeight - 14, behavior: "smooth" });
+      });
+      add(b, el("i"), el("span", null, layer.hero));
+      b.title = layer.title;
+      stations.push({ el: b, index: li });
+      add(track, b);
+    });
+    add(rail, add(track, el("b", "pkt")));
+  }
+  function markRail(layerIndex) {
+    var cur = -1;
+    stations.forEach(function (s, i) { if (layerIndex >= s.index) cur = i; });
+    stations.forEach(function (s, i) {
+      s.el.classList.toggle("on", i === cur);
+      s.el.classList.toggle("past", layerIndex >= 0 && i < cur);
+    });
+    $("rail").classList.toggle("live", layerIndex >= 0);
   }
 
   // ---------- wire (packet path) ----------
@@ -212,23 +247,22 @@
 
   function renderIntro() {
     var p = panel();
-    add(p, el("div", "crumb", "С чего начать"), el("h2", null, "Три шага для первого знакомства"));
+    add(p, el("div", "crumb", "Обзор"), el("h2", null, A.intro.title));
     var start = el("div", "start");
-    function card(n, t, d, fn) {
-      var b = button(null, null, fn);
-      add(b, el("span", "sn", n), add(el("span"), el("div", "st", t), el("div", "sd", d)));
-      return b;
-    }
-    add(start,
-      card("1", "Проследите одно соединение", "Сценарий «" + A.scenarios[0].title + "»: " + A.scenarios[0].steps.length + " шагов от пакета приложения до сервера.", function () { startScenario(0, 0); }),
-      card("2", "Откройте слой маршрутизации", "Как роутер обходит правила и чем промежуточные действия отличаются от конечных.", function () { select("route.rules"); }),
-      card("3", "Посмотрите, что добавили мы", "Переключатель «только lx» оставит на карте наши добавления к апстримному sing-box.", function () { $("lx-only").click(); }));
+    A.intro.cards.forEach(function (c, i) {
+      var b = button(null, null, function () {
+        if (c.go === "lx") { $("lx-only").click(); return; }
+        location.hash = c.go;
+        if (/^s=/.test(c.go)) setTimeout(function () { // after hashchange has opened the scenario
+          if (state.scen >= 0 && !state.timer && !window.matchMedia("(prefers-reduced-motion:reduce)").matches) playFrom();
+        }, 80);
+      });
+      add(b, el("span", "sn", String(i + 1)), add(el("span"), el("div", "st", c.t), el("div", "sd", c.d)));
+      add(start, b);
+    });
     add(p, start);
     add(p, el("h3", null, "Как читать карту"));
-    paras(p, [
-      "Слои идут сверху вниз в том порядке, в котором их проходит трафик: вход, сетевой стек, маршрутизация, выход, сеть. Слой «Каркас» стоит отдельно: он не обрабатывает трафик, а собирает и запускает остальные.",
-      "Нажмите на узел, чтобы прочитать, что он делает и где его код. Нажмите на название слоя, чтобы увидеть слой целиком."
-    ]);
+    paras(p, A.intro.how);
     var lg = el("div", "legend");
     function row(cls, text, lx, desc) {
       var n = el("span", "node " + cls);
@@ -239,6 +273,13 @@
       row("", "узел", null, "код апстримного sing-box"),
       row("lxpart", "узел", "part", "апстримный код с нашими вставками"),
       row("lx", "узел", true, "наше добавление"));
+    var langs = {};
+    A.layers.forEach(function (l) { l.nodes.forEach(function (n) { if (n.lang) langs[n.lang] = 1; }); });
+    Object.keys(langs).forEach(function (k) {
+      var n = el("span", "node");
+      add(n, el("span", "lang lang-" + k.toLowerCase(), k), el("span", null, "узел"));
+      add(lg, add(el("div"), n, el("span", null, "код на " + k)));
+    });
     add(p, lg);
   }
 
@@ -310,6 +351,21 @@
     return t;
   }
 
+  // nested boxes: the outer header first, each next one inside the previous
+  function onWire(sc, upto) {
+    var at = -1;
+    for (var i = upto; i >= 0; i--) if (sc.steps[i].wire) { at = i; break; }
+    if (at < 0) return null;
+    var root = el("div", "enc-root" + (at === upto ? " fresh" : "")), host = root;
+    sc.steps[at].wire.forEach(function (pair, depth) {
+      var box = el("div", "enc d" + Math.min(depth, 5));
+      add(box, add(el("div", "enc-h"), el("b", null, pair[0]), el("span", null, pair[1])));
+      add(host, box);
+      host = box;
+    });
+    return root;
+  }
+
   function renderScenario() {
     var sc = A.scenarios[state.scen], st = sc.steps[state.step], p = panel();
     var rec = nodes[st.node];
@@ -339,7 +395,9 @@
     paras(p, st.text);
     if (st.src) add(p, srcList(st.src));
 
-    add(p, el("h3", null, "Что ядро знает о соединении"), passport(sc, state.step));
+    var w = onWire(sc, state.step);
+    if (w) add(p, el("h3", null, "Что сейчас на проводе"), w);
+    add(p, el("h3", null, sc.passTitle || "Что ядро знает о соединении"), passport(sc, state.step));
 
     if (state.step === 0) {
       add(p, el("h3", null, "Условия сценария"), el("p", "muted", sc.lead));
@@ -461,5 +519,6 @@
 
   renderMeta();
   renderLayers();
+  renderRail();
   readHash();
 })();

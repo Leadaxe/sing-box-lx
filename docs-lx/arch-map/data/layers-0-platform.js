@@ -1,0 +1,157 @@
+// Zones outside the core process: the device around it and the Android app.
+// zone: "outside" (not our code), "platform" (the app: Dart and Kotlin).
+// Nodes of the app carry lang: "Dart" | "Kotlin" | "Go".
+// Source kinds here: kt: (Kotlin of the app), dart: (Dart of the app), see data/meta.js.
+(function () {
+  ARCHMAP.layers.push(
+    {
+      id: "world",
+      zone: "outside",
+      zoneTitle: "Устройство · не наш код",
+      hero: "Приложение",
+      title: "Устройство",
+      lead: "То, что вокруг ядра: приложения и сетевая часть ОС.",
+      nodes: [
+        {
+          id: "world.app", title: "Приложение",
+          brief: "Браузер, мессенджер, игра — любая программа, которой нужна сеть.",
+          what: [
+            "Приложение ничего не знает о ядре. Оно открывает обычный сокет и просит ОС соединить его с адресом. Всё остальное на этой карте происходит без его участия."
+          ]
+        },
+        {
+          id: "world.resolver", title: "Резолвер ОС",
+          brief: "Системная служба, через которую приложения узнают адреса по именам.",
+          what: [
+            "Перед соединением приложение спрашивает у ОС адрес домена. ОС отправляет DNS-запрос на сервер из настроек сети. Когда работает TUN, сервером назначен адрес внутри туннеля, и запрос попадает в ядро как обычный пакет."
+          ]
+        },
+        {
+          id: "world.routes", title: "Таблица маршрутов",
+          brief: "Правило ОС: какой пакет в какой интерфейс отправить.",
+          what: [
+            "Когда туннель поднят, в таблице маршрутов стоит запись: весь трафик или выбранные сети — в интерфейс TUN. Так пакеты приложений попадают в ядро.",
+            "Собственные сокеты ядра должны эту запись обходить, иначе ядро будет отправлять трафик само себе. Как это делается, показано в слое «Диалер и сеть»."
+          ]
+        },
+        {
+          id: "world.tunif", title: "Интерфейс TUN",
+          brief: "Виртуальная сетевая карта. С одной стороны ОС, с другой — ядро.",
+          what: [
+            "Для ОС это обычный сетевой интерфейс с адресом. Но провода за ним нет: всё, что ОС в него отправляет, читает процесс ядра, и всё, что ядро в него пишет, ОС принимает как пришедшее из сети.",
+            "На Android интерфейс создаёт не ядро, а система по запросу приложения. Ядро получает уже открытый файловый дескриптор."
+          ]
+        }
+      ]
+    },
+    {
+      id: "platform",
+      zone: "platform",
+      zoneTitle: "Приложение L×Box · Dart и Kotlin",
+      title: "Платформа: Android",
+      lead: "Как ядро встроено в приложение L×Box. Dart рисует экран и собирает конфиг, Kotlin держит VPN-службу, ядро на Go подключено библиотекой.",
+      nodes: [
+        {
+          id: "platform.dart", title: "Экран и сборка конфига", lang: "Dart",
+          brief: "Flutter: интерфейс приложения и генератор конфига ядра.",
+          what: [
+            "Всё, что пользователь видит и настраивает, написано на Dart. Из настроек, подписок и правил Dart собирает JSON-конфиг — тот самый, который читает ядро. Ядро о настройках приложения не знает: оно получает готовый конфиг.",
+            "Сейчас приложение собирается с ядром линии 1.14. Устройство стыка на 1.15 то же; добавляются два метода платформы для auto_redirect."
+          ],
+          iface: "buildConfig() → JSON",
+          src: ["dart:services/builder/build_config.dart#buildConfig"]
+        },
+        {
+          id: "platform.channel", title: "Канал Dart ↔ Kotlin", lang: "Dart",
+          brief: "Вызовы по имени: startVPN, saveConfig и ответы потоками событий.",
+          what: [
+            "Dart не может вызвать Kotlin напрямую. Flutter даёт канал: Dart отправляет имя метода и аргументы, Kotlin отвечает. В обратную сторону идут потоки событий: состояние туннеля, список групп, соединения.",
+            "Со стороны Dart это тонкий клиент с типизированными методами, со стороны Kotlin — плагин, который разбирает вызовы по именам."
+          ],
+          iface: "MethodChannel, EventChannel",
+          src: ["dart:vpn/box_vpn_client.dart#startVPN", "kt:VpnPlugin.kt#startVpn", "dart:vpn/cc_channel.dart"]
+        },
+        {
+          id: "platform.procs", title: "Два процесса", lang: "Kotlin",
+          brief: "Окно живёт в одном процессе, VPN-служба с ядром — в другом.",
+          what: [
+            "Приложение разделено на процесс окна и процесс службы. Ядро работает в процессе службы. Если система выгрузит окно, туннель продолжит работать; если упадёт ядро, окно сможет об этом рассказать.",
+            "Вызовы из окна в службу идут по одной упорядоченной полосе, чтобы порядок команд Dart сохранялся. Обратно приходят кадры потоков событий."
+          ],
+          iface: ":ui → BgClient → :bg",
+          src: ["kt:BgClient.kt#BgClient", "kt:BgControlProvider.kt#BgControlProvider"]
+        },
+        {
+          id: "platform.service", title: "VPN-служба", lang: "Kotlin",
+          brief: "Системная служба Android, внутри которой живёт ядро.",
+          what: [
+            "Android разрешает перехватывать трафик только приложению со службой VpnService. Служба держит уведомление в шторке, реагирует на отзыв разрешения и владеет экземпляром ядра.",
+            "Запуск ядра — один вызов библиотеки: служба читает сохранённый конфиг и передаёт его строкой."
+          ],
+          iface: "BoxVpnService : VpnService; BoxService.startSingbox",
+          src: ["kt:BoxVpnService.kt#BoxVpnService", "kt:BoxService.kt#startSingbox"]
+        },
+        {
+          id: "platform.libbox", title: "libbox", lang: "Go",
+          brief: "Ядро, собранное в библиотеку для Android. Граница между Kotlin и Go.",
+          what: [
+            "gomobile превращает пакет Go в библиотеку AAR с Java-классами. Kotlin вызывает их как обычные объекты. Через эту границу проходят только простые типы: числа, строки, объекты-обёртки.",
+            "Точек стыка две. Сервер команд принимает от приложения «запусти с таким конфигом». Интерфейс платформы — это список вопросов, которые ядро задаёт приложению: открой туннель, защити сокет, чьё это соединение."
+          ],
+          iface: "libbox.CommandServer, libbox.PlatformInterface",
+          src: ["core:experimental/libbox/command_server.go#StartOrReloadService", "core:experimental/libbox/platform.go#PlatformInterface"]
+        },
+        {
+          id: "platform.opentun", title: "openTun", lang: "Kotlin",
+          brief: "Ядро просит открыть туннель — Kotlin создаёт интерфейс и отдаёт дескриптор.",
+          what: [
+            "Создать интерфейс TUN на Android может только VpnService. Поэтому вход TUN не открывает устройство сам, а вызывает приложение и передаёт параметры из конфига: адреса, MTU, маршруты, DNS, список приложений.",
+            "Kotlin переносит их в VpnService.Builder и вызывает establish(). Система создаёт интерфейс и возвращает файловый дескриптор, с которым дальше работает сетевой стек ядра."
+          ],
+          iface: "PlatformInterface.OpenTun(options) → fd",
+          src: ["kt:BoxVpnService.kt#openTun", "core:experimental/libbox/service.go#OpenInterface", "core:protocol/tun/inbound.go#platformInterface"]
+        },
+        {
+          id: "platform.protect", title: "protect", lang: "Kotlin",
+          brief: "Вывести сокет ядра из-под собственного туннеля.",
+          what: [
+            "Каждый сокет, который ядро открывает наружу, перед соединением передаётся в Kotlin. Там вызывается VpnService.protect(fd): система помечает сокет, и его пакеты идут мимо TUN, прямо в сеть.",
+            "Без этого вызова соединение ядра со своим сервером ушло бы обратно в туннель."
+          ],
+          iface: "PlatformInterface.AutoDetectInterfaceControl(fd)",
+          src: ["kt:BoxVpnService.kt#autoDetectInterfaceControl", "core:experimental/libbox/service.go#AutoDetectInterfaceControl", "core:common/dialer/default.go#ProtectFunc"]
+        },
+        {
+          id: "platform.owner", title: "Чьё соединение", lang: "Kotlin",
+          brief: "По адресам и портам система называет приложение-владельца.",
+          what: [
+            "Чтобы правила могли различать приложения, роутер спрашивает, кто открыл соединение. На Android ответ знает только система: Kotlin вызывает getConnectionOwnerUid и по номеру пользователя находит имя пакета.",
+            "Вызов идёт на каждое соединение, поэтому ошибки системы здесь не должны ронять ядро: при любой неудаче Kotlin отвечает «владелец неизвестен»."
+          ],
+          iface: "PlatformInterface.FindConnectionOwner",
+          src: ["kt:PlatformInterfaceWrapper.kt#findConnectionOwner", "core:experimental/libbox/service.go#FindConnectionOwner", "core:route/process_cache.go#searchProcessInfo"]
+        },
+        {
+          id: "platform.netmon", title: "Монитор сети", lang: "Kotlin",
+          brief: "Сообщает ядру, что Wi-Fi сменился на мобильную сеть.",
+          what: [
+            "Ядро не подписано на события Android само. Kotlin следит за основной сетью через ConnectivityManager и при смене вызывает слушателя, которого ядро передало при старте. Дальше работает менеджер сети ядра."
+          ],
+          iface: "PlatformInterface.StartDefaultInterfaceMonitor",
+          src: ["kt:DefaultNetworkMonitor.kt#DefaultNetworkMonitor", "kt:DefaultNetworkListener.kt"]
+        },
+        {
+          id: "platform.cc", title: "Клиент команд", lang: "Kotlin",
+          brief: "Подписки на состояние ядра: статус, группы, соединения, DNS.",
+          what: [
+            "Экрану нужны живые данные из ядра. Kotlin открывает к серверу команд клиентов с подписками, получает обновления и пересылает их в Dart кадрами потоков событий.",
+            "Наши методы наблюдаемости (состояние туннелей, проверки узлов, цепочки) идут этим же путём."
+          ],
+          iface: "libbox.CommandClient",
+          src: ["kt:BoxCommandClient.kt#BoxCommandClient", "core:experimental/libbox/command_client.go#NewCommandClient", "core:experimental/libbox/command_client_command_lx.go"],
+          lx: "part"
+        }
+      ]
+    }
+  );
+})();

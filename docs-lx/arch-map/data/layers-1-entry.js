@@ -5,6 +5,7 @@
 ARCHMAP.layers.push(
   {
     id: "frame",
+    zoneTitle: "Ядро sing-box-lx · Go",
     title: "Каркас",
     lead: "Как из конфига получается работающий экземпляр ядра.",
     nodes: [
@@ -111,10 +112,12 @@ ARCHMAP.layers.push(
         id: "inbound.endpoint", title: "Endpoint как вход",
         brief: "Трафик, пришедший из туннеля от другого участника сети.",
         what: [
-          "Endpoint (WireGuard, Tailscale и другие) работает в обе стороны. Когда участник сети обращается к нашему адресу в туннеле, endpoint сам создаёт соединение и отдаёт его роутеру — так же, как это делает обычный вход."
+          "Endpoint (WireGuard, Tailscale и другие) работает в обе стороны. У туннеля внутри свой сетевой стек, и для него endpoint играет ту же роль, что TUN-вход для стека устройства: выносит вердикт по новому потоку и принимает готовые соединения.",
+          "Пакет от участника сети на собственный адрес туннеля идёт одним из двух путей. Если в ядре есть TUN-вход, пакет пересылается прямо в интерфейс TUN, и локальное приложение видит настоящий адрес участника. Если TUN-входа нет, endpoint собирает соединение, заменяет адрес назначения на 127.0.0.1 и отдаёт его роутеру.",
+          "Пакеты на чужие адреса endpoint проводит через правила роутера, как обычный вход."
         ],
-        iface: "adapter.Endpoint",
-        src: ["core:protocol/wireguard/endpoint.go#NewConnectionEx", "core:protocol/tailscale/endpoint.go"]
+        iface: "adapter.Endpoint; tun.Handler для стека туннеля",
+        src: ["core:protocol/wireguard/endpoint.go#JudgeFlow", "core:adapter/host.go#JudgeHostFlow", "core:protocol/wireguard/endpoint.go#NewConnectionEx", "core:protocol/tailscale/endpoint.go"]
       },
       {
         id: "inbound.context", title: "InboundContext",
@@ -130,6 +133,7 @@ ARCHMAP.layers.push(
   },
   {
     id: "stack",
+    hero: "Стек TUN",
     title: "Сетевой стек TUN",
     lead: "Превращает IP-пакеты в соединения — или пересылает их пакетами, подменяя адреса.",
     nodes: [
@@ -192,7 +196,9 @@ ARCHMAP.layers.push(
           { t: "Новое назначение", d: "Если вердикт несёт Destination, адрес и порт сервера берутся из него. Иначе остаются как в пакете.", src: "tun:flow_dispatch.go#createFlow" },
           { t: "Резерв порта", d: "Для пары «источник — сервер» резервируется свободный номер порта на адресе туннеля. Если свободных нет, поток не создаётся.", src: "tun:flow_nat.go#reserve" },
           { t: "Прямое правило", d: "Источник → адрес туннеля и выданный порт. Назначение → новое, если оно менялось.", src: "tun:flow_rewrite.go#rewriteRule" },
-          { t: "Обратное правило", d: "Назначение → адрес и порт приложения. Источник → исходное назначение, если оно менялось.", src: "tun:flow_rewrite.go#applyRewrite" }
+          { t: "Обратное правило", d: "Назначение → адрес и порт приложения. Источник → исходное назначение, если оно менялось.", src: "tun:flow_rewrite.go#applyRewrite" },
+          { t: "Размер сегмента", d: "В пакетах TCP-рукопожатия стек уменьшает MSS до того, что пролезет в MTU туннеля.", src: "tun:flow_rewrite.go#clampTCPMSS" },
+          { t: "Исключение: порт хоста", d: "Когда пакеты идут из туннеля в интерфейс TUN устройства, адрес источника не меняется: приложение на устройстве видит настоящий адрес отправителя.", src: "tun:flow_nat.go#routed" }
         ]
       },
       {

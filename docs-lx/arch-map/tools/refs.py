@@ -2,11 +2,16 @@
 """Check every source reference of the map against the pinned commits and
 write data/refs.gen.js (reference -> line number).
 
-A reference is "core:<path>#<Symbol>" or "tun:<path>#<Symbol>"; "#<Symbol>"
-is optional, <path> may be a directory. The commits are read from
-data/meta.js. Run after every change of data/*.js and after bumping the SHAs:
+A reference is "<kind>:<path>#<Symbol>"; "#<Symbol>" is optional, <path> may
+be a directory. Kinds, their repositories, commits and path prefixes are read
+from data/meta.js. Run after every change of data/*.js and after bumping the
+commits:
 
-    python3 docs-lx/arch-map/tools/refs.py [--tun-repo PATH]
+    python3 docs-lx/arch-map/tools/refs.py [--repo tun=PATH] [--repo kt=PATH]
+
+Where a repository is looked for by default: this repository for the kind
+whose url ends in sing-box-lx, submodules/sing-tun for sing-tun-lx, a sibling
+folder named after the url otherwise (../LxBox).
 
 Exit code 1 means a reference no longer resolves: the code moved, fix the
 reference (and the text next to it) before publishing.
@@ -19,7 +24,8 @@ import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-REF = re.compile(r'"((?:core|tun):[^"#]+(?:#[^"]+)?)"')
+REPO = re.compile(r'(\w+):\s*\{\s*url:\s*"([^"]+)",\s*sha:\s*"([0-9a-f]{40})"(?:,\s*base:\s*"([^"]*)")?')
+DECL = re.compile(r"\b(func|type|const|var|fun|class|interface|object|Future|static)\b")
 
 
 def git(repo, *args):
@@ -28,34 +34,41 @@ def git(repo, *args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--core-repo", default=None)
-    parser.add_argument("--tun-repo", default=None)
+    parser.add_argument("--repo", action="append", default=[], metavar="KIND=PATH")
     args = parser.parse_args()
-
-    core = pathlib.Path(args.core_repo) if args.core_repo else pathlib.Path(
-        git(HERE, "rev-parse", "--show-toplevel").stdout.strip())
-    tun = pathlib.Path(args.tun_repo) if args.tun_repo else core / "submodules" / "sing-tun"
+    top = pathlib.Path(git(HERE, "rev-parse", "--show-toplevel").stdout.strip())
 
     meta = (HERE / "data" / "meta.js").read_text(encoding="utf-8")
-    shas = dict(re.findall(r'(core|tun):\s*\{[^}]*sha:\s*"([0-9a-f]{40})"', meta))
-    repos = {"core": core, "tun": tun}
+    kinds = {}
+    for kind, url, sha, base in REPO.findall(meta):
+        name = url.rstrip("/").rsplit("/", 1)[1]
+        if name == "sing-box-lx":
+            path = top
+        elif name == "sing-tun-lx":
+            path = top / "submodules" / "sing-tun"
+        else:
+            path = top.parent / name
+        kinds[kind] = {"sha": sha, "base": base or "", "path": path}
+    for item in args.repo:
+        kind, _, path = item.partition("=")
+        kinds[kind]["path"] = pathlib.Path(path)
 
+    ref_re = re.compile(r'"((?:' + "|".join(kinds) + r'):[^"#]+(?:#[^"]+)?)"')
     refs = set()
     for path in sorted((HERE / "data").glob("*.js")):
-        if path.name == "refs.gen.js":
-            continue
-        refs.update(REF.findall(path.read_text(encoding="utf-8")))
+        if path.name not in ("refs.gen.js", "meta.js"):
+            refs.update(ref_re.findall(path.read_text(encoding="utf-8")))
 
-    lines, broken, skipped = {}, [], set()
-    cache = {}
+    lines, broken, skipped, cache = {}, [], set(), {}
     for ref in sorted(refs):
         kind, rest = ref.split(":", 1)
         path, _, symbol = rest.partition("#")
-        repo, sha = repos[kind], shas[kind]
+        repo, sha = kinds[kind]["path"], kinds[kind]["sha"]
+        path = kinds[kind]["base"] + path
         if git(repo, "cat-file", "-e", sha + "^{commit}").returncode != 0:
             skipped.add(kind)
             continue
-        key = (kind, path)
+        key = (str(repo), path)
         if key not in cache:
             kind_of = git(repo, "cat-file", "-t", sha + ":" + path)
             if kind_of.returncode != 0:
@@ -72,7 +85,7 @@ def main():
             continue
         word = re.compile(r"\b" + re.escape(symbol) + r"\b")
         hits = [i for i, line in enumerate(text, 1) if word.search(line)]
-        decl = [i for i in hits if re.match(r"\s*(func|type|const|var)\b", text[i - 1]) or re.match(r"\t" + re.escape(symbol) + r"\b", text[i - 1])]
+        decl = [i for i in hits if DECL.search(text[i - 1]) and not text[i - 1].lstrip().startswith(("//", "*", "/*"))]
         if not hits:
             broken.append(ref + "  (symbol not found)")
             continue
@@ -89,7 +102,7 @@ def main():
 
     print(f"{len(refs)} references, {len(lines)} with a line, {len(broken)} broken")
     for kind in sorted(skipped):
-        print(f"warning: commit {shas[kind][:9]} not found in {repos[kind]}; '{kind}:' references were not checked (pass --{kind}-repo)")
+        print(f"warning: commit {kinds[kind]['sha'][:9]} not found in {kinds[kind]['path']}; '{kind}:' references were not checked (pass --repo {kind}=PATH)")
     for item in broken:
         print("BROKEN  " + item)
     return 1 if broken else 0
