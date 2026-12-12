@@ -16,7 +16,7 @@ ARCHMAP.scenarios.push({
     "  2: { domain_suffix: example.com, outbound: proxy }"
   ],
   passTitle: "Что ядро знает о запросе и соединении",
-  fields: ["Запрос", "Process", "DNS-правило", "Сервер", "Ответ", "Destination", "Domain", "FakeIP"],
+  fields: ["Запрос", "Process", "DNS-правило", "Сервер", "Ответ", "Destination", "FakeIP"],
   steps: [
     {
       node: "world.resolver",
@@ -31,9 +31,10 @@ ARCHMAP.scenarios.push({
       node: "route.prematch",
       title: "Вердикт: это DNS",
       text: [
-        "Стек видит новый поток и запрашивает вердикт. Роутер идёт по правилам: sniff по первому пакету определяет протокол dns, правило 1 совпадает, действие hijack-dns. Для UDP это решается сразу, по одному пакету."
+        "Стек видит новый поток и запрашивает вердикт. Запрос идёт на адрес DNS самого туннеля — следующий за адресом TUN. Для него TUN-вход отвечает сам, не спрашивая роутер: вердикт HijackDNS.",
+        "Обратись приложение к другому серверу, например 8.8.8.8, вердикт вынес бы роутер: sniff по первому пакету определяет протокол dns, правило 1 совпадает, действие hijack-dns."
       ],
-      src: ["core:route/route.go#PreMatch"]
+      src: ["core:protocol/tun/inbound.go#judgeFlowLx", "core:route/route.go#PreMatch"]
     },
     {
       node: "stack.verdict",
@@ -98,7 +99,7 @@ ARCHMAP.scenarios.push({
         "Домен известен до сниффинга и не зависит от того, шифрует ли приложение имя сервера."
       ],
       src: ["core:route/route.go#prepareMatchMetadata", "core:dns/transport/fakeip/store.go#Lookup"],
-      set: { "Destination": "example.com:443", "Domain": "example.com", "FakeIP": "да, исходный адрес 198.18.0.5" }
+      set: { "Destination": "example.com:443", "FakeIP": "да, исходный адрес 198.18.0.5" }
     },
     {
       node: "outbound.proxy",
@@ -123,9 +124,9 @@ ARCHMAP.scenarios.push({
       node: "dns.transports",
       title: "Настоящий запрос",
       text: [
-        "Транспорт https открывает соединение с DNS-сервером через обычный диалер ядра — в этом конфиге через выход proxy — и отправляет запрос. Ответ попадает в кэш, а пара «адрес — домен» записывается в обратную таблицу."
+        "Транспорт https открывает соединение с DNS-сервером через обычный диалер ядра — в этом конфиге через выход proxy — и отправляет запрос. Ответ попадает в кэш."
       ],
-      src: ["core:dns/transport/https.go", "core:dns/client.go#Exchange", "core:dns/router.go#recordReverseMapping"],
+      src: ["core:dns/transport/https.go", "core:dns/client.go#Exchange"],
       wire: [["IP", "устройство → сервер node-a"], ["TLS", "к серверу node-a"], ["VLESS", "→ DNS-сервер :443"], ["HTTPS", "DNS-запрос A example.com"]]
     },
     {

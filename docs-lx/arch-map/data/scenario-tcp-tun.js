@@ -98,7 +98,7 @@ ARCHMAP.scenarios.push({
       node: "platform.owner",
       title: "Android: чьё это соединение",
       text: [
-        "На Android ядро не может узнать владельца само. Вызов уходит через libbox в Kotlin, тот спрашивает систему и возвращает имя пакета приложения."
+        "На Android 10 и новее ядро не может узнать владельца само. Вызов уходит через libbox в Kotlin, тот спрашивает систему и возвращает имя пакета приложения."
       ],
       src: ["kt:PlatformInterfaceWrapper.kt#findConnectionOwner", "core:route/process_cache.go#searchProcessInfo"],
       set: { "Process": "com.android.chrome" }
