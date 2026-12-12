@@ -90,6 +90,27 @@ regression.
   desktop build, not related to the Android AAR: in the AAR this tag goes with
   `-checklinkname=0`, and SPEC 044 is device-verified on 1.25 exactly.
 
+### 2.4. Current value and the legacy legs
+
+Owner decision 2026-12-12: the main build of the core is always on the latest
+Go release. On the 1.14 line (`lx`) `go.version` is `go1.27.5`; on the 1.15
+line (`lx-1.15`) as well. All desktop and router assets and both AARs are
+built with it.
+
+The binaries for old systems are built the way upstream builds them: the
+macOS 10.13–12 leg (`darwin-amd64-legacy-macos-10.13`) and the Windows 7 leg
+run on upstream's patched Go, installed by its own
+`.github/setup_go_for_macos1013.sh` and `.github/setup_go_for_windows7.sh`
+(on `upstream/stable` both pin `1.26.11`). These legs do not read
+`go.version`; the macOS 10.13 step checks that the Go in use is the
+`VERSION` from upstream's script.
+
+On Go 1.27 the 1.14 code needs the `http2legacy` build tag (upstream
+`5e867275e`, `release/DEFAULT_BUILD_TAGS`): without it `x/net/http2` wraps
+`net/http` and HTTP/2 connection reuse and reset break. The tag is in
+`LX_TAGS`, in the lx-ci `BASE_TAGS` and in the AAR tags; on Go before 1.27
+it changes nothing.
+
 ## 3. How to verify
 
 1. `cat go.version` → `go1.25.12`.
