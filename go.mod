@@ -3,8 +3,8 @@ module github.com/sagernet/sing-box
 // lx: x/net v0.62.0, x/crypto v0.58.0 and grpc v1.83.2 (with the x/* modules
 // they pull) are ahead of upstream/stable for security fixes (2026-11-02:
 // HTTP/2 server DoS, html quadratic parse, ssh channel deadlocks). On a sync
-// take upstream's pins once they are not older. All builds use go.version
-// (go1.26.11), Win7 included.
+// take upstream's pins once they are not older. The main builds use
+// go.version; the macOS 10.13 and Win7 legs use upstream's patched Go.
 // lx: pion/dtls/v3 v3.1.16 (with pion/transport/v5 and testify v1.12.1 it
 // pulls) is ahead of upstream/stable for GHSA-7c2r-jhm9-43vf (2026-12-01:
 // signature scheme confusion in the DTLS handshake lets a peer impersonate

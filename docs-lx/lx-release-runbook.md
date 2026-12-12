@@ -72,9 +72,9 @@ Repository context:
         `setup-go` step across all `lx-*.yml` reads it. NOT `go-version-file: go.mod`: that yields
         the language floor, not the toolchain pin (while it said 1.24.x that was the SPEC 044
         regression — a go1.24 AAR kills quic-go outbounds on vendor Android kernels, and badtls is
-        a stub there). The Win7 job has its own patched toolchain; neither it nor the upstream
-        workflow is touched by this pin. Raise the pin's minor only after running an AAR on a real
-        device)
+        a stub there). The pin is the latest Go release (owner decision 2026-12-12). The macOS
+        10.13 and Win7 legs build with upstream's patched toolchain from its own setup scripts;
+        neither they nor the upstream workflow are touched by this pin)
 [ ] 4a. if the toolchain or any section 2a dependency version changed since the last release — the
         full release build without publishing (`lx-release.yml` dry run) is green (section 2b)
 [ ] 5. gofmt -l over lx-owned files — empty
@@ -268,7 +268,7 @@ deliberately. In that case the reason goes into an `lx:` comment next to the pin
 
 | Dependency | Our pin | Compare with |
 |---|---|---|
-| Language: Go toolchain | `go.version` | `go-version:` in `upstream/stable:.github/workflows/build.yml`; `VERSION=` in `.github/setup_go_for_windows7.sh` and `setup_go_for_macos1013.sh` — upstream files that arrive with the merge and must match `go.version` |
+| Language: Go toolchain | `go.version` | `go-version:` in `upstream/stable:.github/workflows/build.yml`; `VERSION=` in `.github/setup_go_for_windows7.sh` and `setup_go_for_macos1013.sh` — upstream files that arrive with the merge; they pin the patched Go of the macOS 10.13 and Win7 legs and may differ from `go.version` (SPEC 049 §2.4) |
 | Language: `go.mod` | `go` / `toolchain` directives | `upstream/stable:go.mod` — identical |
 | Go modules | the `require` blocks in `go.mod` | `upstream/stable:go.mod` — the same set; `replace` onto fork submodules — section 1.1 |
 | Fork submodules | `submodules/{wireguard-go,sing-tun,gvisor,utls}` | section 1.1 |

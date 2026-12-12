@@ -71,9 +71,9 @@ upstream вперёд, и по умолчанию возьми его измен
         все шаги `setup-go` во всех `lx-*.yml`. НЕ `go-version-file: go.mod`:
         оттуда приедет языковой floor, а не пин тулчейна (когда там стояло 1.24.x, это была регрессия
         SPEC 044 — go1.24-AAR убивает quic-go-аутбаунды на вендорских Android-ядрах, и badtls там
-        заглушка). Win7-джоба — свой патченный тулчейн,
-        её и апстримный workflow этот пин не трогает. Поднимать минорку пина
-        только после прогона AAR на реальном устройстве)
+        заглушка). Пин — самый свежий выпуск Go (решение владельца 2026-12-12). Ноги
+        macOS 10.13 и Win7 собираются патченым тулчейном апстрима из его скриптов;
+        их и апстримный workflow этот пин не трогает)
 [ ] 4a. если с прошлого релиза менялся тулчейн или версия зависимости из раздела 2a — полная
         релизная сборка без публикации (dry run `lx-release.yml`) зелёная (раздел 2b)
 [ ] 5. gofmt -l по lx-owned файлам — пусто
@@ -271,7 +271,7 @@ comm -23 <(git log --format=%s $(git merge-base lx upstream/stable)..upstream/st
 
 | Зависимость | Наш пин | С чем сверять |
 |---|---|---|
-| Язык: тулчейн Go | `go.version` | `go-version:` в `upstream/stable:.github/workflows/build.yml`; `VERSION=` в `.github/setup_go_for_windows7.sh` и `setup_go_for_macos1013.sh` — это файлы апстрима, они приезжают мержем и должны совпасть с `go.version` |
+| Язык: тулчейн Go | `go.version` | `go-version:` в `upstream/stable:.github/workflows/build.yml`; `VERSION=` в `.github/setup_go_for_windows7.sh` и `setup_go_for_macos1013.sh` — это файлы апстрима, они приезжают мержем и пинят патченый Go ног macOS 10.13 и Win7; с `go.version` могут расходиться (SPEC 049 §2.4) |
 | Язык: `go.mod` | директивы `go` / `toolchain` | `upstream/stable:go.mod` — совпадают |
 | Go-модули | блок `require` в `go.mod` | `upstream/stable:go.mod` — набор совпадает; `replace` на форк-сабмодули — раздел 1.1 |
 | Форк-сабмодули | `submodules/{wireguard-go,sing-tun,gvisor,utls}` | раздел 1.1 |
