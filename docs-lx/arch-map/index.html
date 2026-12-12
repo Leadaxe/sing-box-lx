@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Карта ядра sing-box-lx</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Интерактивная карта архитектуры sing-box-lx: слои, путь пакета, маршрутизация, DNS, внутренний NAT.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="eyebrow">sing-box-lx · линия <span id="m-line"></span></div>
+    <h1>Как устроено ядро</h1>
+    <p class="lede">Карта слоёв, через которые проходит трафик: от пакета приложения до сокета в сети. Нажмите на узел, чтобы прочитать, что он делает, или запустите сценарий и проследите одно соединение по шагам.</p>
+    <div class="meta" id="meta"></div>
+  </div>
+</header>
+
+<div class="bar" id="bar">
+  <div class="wrap bar-in">
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div class="tools">
+      <label class="switch" title="Показать только наши добавления к апстриму">
+        <input type="checkbox" id="lx-only"><span class="track"></span><span class="lbl">только lx</span>
+      </label>
+      <button class="icon" id="theme" title="Светлая или тёмная тема" aria-label="Сменить тему">◐</button>
+    </div>
+  </div>
+</div>
+
+<main class="wrap stage">
+  <section class="map" id="map" aria-label="Карта слоёв">
+    <svg class="wire" id="wire" aria-hidden="true"></svg>
+    <div id="layers"></div>
+  </section>
+  <aside class="panel" id="panel" aria-live="polite">
+    <button class="grip" id="grip" aria-label="Свернуть или развернуть панель"></button>
+    <div class="panel-in" id="panel-in"></div>
+  </aside>
+</main>
+
+<footer class="wrap foot">
+  <span>Карта описывает срез кода, указанный вверху страницы. Ссылки на исходники ведут на этот срез.</span>
+  <span><a href="https://github.com/Leadaxe/sing-box-lx">Leadaxe/sing-box-lx</a></span>
+</footer>
+
+<script src="data/meta.js"></script>
+<script src="data/layers-1-entry.js"></script>
+<script src="data/layers-2-route.js"></script>
+<script src="data/layers-3-exit.js"></script>
+<script src="data/scenario-tcp-tun.js"></script>
+<script src="data/refs.gen.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

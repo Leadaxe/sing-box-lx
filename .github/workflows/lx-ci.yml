@@ -23,10 +23,10 @@ name: lx-ci
 on:
   push:
     branches: [lx, 'lx-*']
-    paths-ignore: [ '**.md', 'docs/**', 'SPECS/**', 'LICENSE', '.gitignore' ]
+    paths-ignore: [ '**.md', 'docs/**', 'docs-lx/arch-map/**', 'SPECS/**', 'LICENSE', '.gitignore' ]
   pull_request:
     branches: [lx, 'lx-*']
-    paths-ignore: [ '**.md', 'docs/**', 'SPECS/**', 'LICENSE', '.gitignore' ]
+    paths-ignore: [ '**.md', 'docs/**', 'docs-lx/arch-map/**', 'SPECS/**', 'LICENSE', '.gitignore' ]
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,38 @@
+name: lx-arch-map
+
+# Publishes docs-lx/arch-map (the interactive architecture map) to GitHub Pages:
+# https://leadaxe.github.io/sing-box-lx/
+#
+# The map is plain static files, there is no build step: the job uploads the
+# folder as it is. It runs only when the folder or this file changes.
+
+on:
+  push:
+    branches: [lx-1.15]
+    paths: [ 'docs-lx/arch-map/**', '.github/workflows/lx-arch-map.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: lx-arch-map
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: docs-lx/arch-map
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs-lx/arch-map
+      - id: deploy
+        uses: actions/deploy-pages@v4
