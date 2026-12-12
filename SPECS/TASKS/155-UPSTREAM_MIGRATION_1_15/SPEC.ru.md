@@ -9,7 +9,7 @@
 | Тип | R (sync) — перевод базы форка с линии 1.14 (`upstream/stable`) на линию 1.15 (`upstream/testing`) |
 | Статус | I (implemented) — 2026-11-05: `lx-1.15` содержит `upstream/testing` (alpha.13 + 2), дальше ветка синкается срез за срезом (текущий — строкой ниже, ход — §5a); сборка и тесты зелёные, живой прогон на NanoPi, пререлиз `v1.15.0-lx.1-rc.1`; в `lx` не вливается до беты апстрима (§5); остаются хвосты §5a и прогон на Android |
 | Ветка | `lx-1.15` от `lx` = `ec4b85566` (v1.14.4-lx.31), worktree `../sing-box-lx-1.15` с собственными копиями четырёх форк-сабмодулей (без симлинков) |
-| Срез апстрима | `upstream/testing` = `bbfdc9d5c` (2026-12-07, `1.15.0-alpha.18`), седьмой синк; первый проход шёл по `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). Ветка перезаливается force-push'ем: хеши в §2–§4 верны для среза первого прохода |
+| Срез апстрима | `upstream/testing` = `f2f39e661` (2026-12-12, `v1.15.0-beta.1`), восьмой синк; первый проход шёл по `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). Ветка перезаливается force-push'ем: хеши в §2–§4 верны для среза первого прохода |
 | Связано | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md), [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) (MASQUE), [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.ru.md) (патч gvisor), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.ru.md) (снимается), [117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117) (scope уже у нас), память: миграция 1.14 шла в ветке `lx-1.14` |
 
 Решение владельца 2026-11-05: «сделаем ветку 1.15 и начнём в ней готовиться». Апстрим на alpha.13,
@@ -373,6 +373,41 @@
     коммиты sing-tun `076c8b8` и `9920e84` влиты в ветку `lx-1.15` форка (`7934284`, мерж апстримного
     `9920e8469dfc` без конфликтов); гитлинк указывает туда. `upstream/testing` с тех пор перезалит поверх `v1.14.9` и несёт все три.
   - Не проверено: устройство, живой WARP.
+- **2026-12-12, восьмой синк с `testing`** (`bbfdc9d5c` → `f2f39e661`, `v1.15.0-beta.1`, первая бета
+  апстрима). Ветку снова перезалили, теперь поверх `v1.14.9`; `bbfdc9d5c` в неё не входит. Мерж
+  трёхсторонний с явной базой `bbfdc9d5c` (`git merge-tree --merge-base`), оформлен merge-коммитом со
+  вторым родителем `upstream/testing`, так что следующий синк считается от `f2f39e661`. У апстрима 156
+  файлов, конфликтов 17, все на швах lx.
+  - Форки. `sing-tun` `lx-1.15` = `0aaab12`: влит апстримный `5f062b671157` (пин `go.mod`) с базой
+    `decb0699c650`, без конфликтов, дельта lx против апстрима до и после совпадает байт в байт.
+    `wireguard-go` и `utls` не двигались.
+  - MASQUE ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md)). Апстрим `c0a7b0242` добавил в
+    `masque-client` ключи `protocol`, `http2_connect_mode`, `capsule_include_context_id` и `address`.
+    Три шва профиля `cloudflare` значат там то же самое: токен `cf-connect-ip`, статические адреса без
+    ADDRESS_REQUEST, капсулы DATAGRAM без context ID на потоке. Профиль теперь заполняет эти апстримные ключи,
+    если конфиг их не задал; наш собственный ключ `address` снят (у апстрима то же имя, тип и смысл; автослияние
+    оставило оба, и внешний затенял наш). Швом остался обычный CONNECT на HTTP/2 с `Cf-Connect-Proto`/`Pq-Enabled`
+    и `Capsule-Protocol`: апстримный режим `plain` не шлёт `Capsule-Protocol`, против WARP не проверялся. Срок
+    CONNECT на HTTP/3, настройка `0x276` и отказ от HTTP/1.1 не менялись. Апстримный `597cf4e12` (HTTP/3 уходит на
+    фоллбэк по таймауту QUIC-рукопожатия) — другое место, чем наш срок (молчание после рукопожатия); остались оба.
+  - HTTP/2 на `net/http` (`transport/http2client`). SPEC 161: апстрим по-прежнему не ограничивает обмен CONNECT;
+    `handshakeContextLx` стоит в `roundTripHTTP2`, `connectAndClose`, `openTunnelHTTP1AndClose` и в `openStream`
+    HTTP/3. v2ray HTTP и gRPC lite: наши правки утечки при неудачном дозвоне поглотил `http2client`; пути SPEC 093
+    перенесены на новые клиент и сервер gRPC lite; тесты SPEC 082 сохранили половину про чтение тела, половина про
+    отложенную установку ушла вместе с кодом, который проверяла.
+  - Перенесено: SPEC 092 на новое место создания поставщиков сертификатов (`89a10bd48`, до endpoint'ов);
+    SPEC 175 внутрь новой стадии `Start` поставщика сертификатов Tailscale; поля роутера SPEC 020/046/167 поверх
+    апстримных уровней поиска процесса; REALITY сохраняет освобождение SPEC 122 с апстримным обёрнутым conn
+    фоллбэка; `file_descriptor` у TUN апстрим убрал, в `protocol/tun/inbound.go` остались только наши швы.
+  - `with_ikev2` (новый endpoint апстрима) — в `LX_TAGS`, в базовом наборе `lx-ci` и в AAR, как `with_openvpn`.
+  - Сверка дельты: numstat по файлам `bbfdc9d5c..` до против `f2f39e661..` после — 27 расхождений, все
+    объяснены (швы выше и апстримный код, который был у нас раньше базы: `UnderAppStore`, `build.yml`).
+  - Проверено: сборка с `LX_TAGS` и без тегов; тесты `transport/http`, `http2client`, `transport/masque`,
+    `protocol/masque`, `v2raygrpclite`, `v2rayhttp`, `v2rayxhttp`, `trusttunnel` (с `TestHTTP2Preface`),
+    `common/tls`, `transport/wireguard`, `protocol/wireguard`, `protocol/group`, `protocol/tailscale`,
+    `protocol/tun`, `route`, `option`, `daemon` и корневого пакета; `lx-ci` на ветке зелёный
+    ([49006857651](https://github.com/Leadaxe/sing-box-lx/actions/runs/49006857651)).
+  - Не проверено: живой WARP, IKEv2 против сервера, устройство, AAR этого среза.
 
 ## 6. Критерии приёмки
 

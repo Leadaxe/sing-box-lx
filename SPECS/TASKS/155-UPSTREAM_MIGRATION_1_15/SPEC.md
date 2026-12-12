@@ -9,7 +9,7 @@
 | Type | R (sync) — moving the fork base from the 1.14 line (`upstream/stable`) to the 1.15 line (`upstream/testing`) |
 | Status | I (implemented) — 2026-11-05: `lx-1.15` contains `upstream/testing` (alpha.13 + 2), from then on the branch is synced slice by slice (the current one — in the row below, the progress — §5a); build and tests are green, live run on the NanoPi, prerelease `v1.15.0-lx.1-rc.1`; not merged into `lx` until the upstream beta (§5); the tails of §5a and a run on Android remain |
 | Branch | `lx-1.15` from `lx` = `ec4b85566` (v1.14.4-lx.31), worktree `../sing-box-lx-1.15` with its own copies of the four fork submodules (no symlinks) |
-| Upstream slice | `upstream/testing` = `bbfdc9d5c` (2026-12-07, `1.15.0-alpha.18`), the seventh sync; the first pass went on `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). The branch is refilled by force-push: the hashes in §2–§4 are valid for the slice of the first pass |
+| Upstream slice | `upstream/testing` = `f2f39e661` (2026-12-12, `v1.15.0-beta.1`), the eighth sync; the first pass went on `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). The branch is refilled by force-push: the hashes in §2–§4 are valid for the slice of the first pass |
 | Related | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md), [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (MASQUE), [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) (gvisor patch), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) (is removed), [117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117) (scope is already ours), memory: the 1.14 migration went in the `lx-1.14` branch |
 
 Owner's decision, 2026-11-05: "let's make a 1.15 branch and start preparing in it". Upstream is at alpha.13,
@@ -374,6 +374,42 @@ The build after resolving the conflicts **will not pass** without the work of §
     a merge of upstream `9920e8469dfc` without conflicts); the gitlink points there. `upstream/testing` has since been rebased onto `v1.14.9`
     and carries all three.
   - Not checked: a device, a live WARP.
+- **2026-12-12, the eighth sync with `testing`** (`bbfdc9d5c` → `f2f39e661`, `v1.15.0-beta.1`, the
+  first upstream beta). The branch was refilled again, now on top of `v1.14.9`; `bbfdc9d5c` is not in it.
+  A three-way merge with the explicit base `bbfdc9d5c` (`git merge-tree --merge-base`), recorded as a merge
+  commit with `upstream/testing` as the second parent, so the next sync counts from `f2f39e661`. 156 files
+  upstream, 17 conflicts, all on lx seams.
+  - Forks. `sing-tun` `lx-1.15` = `0aaab12`: upstream `5f062b671157` (the `go.mod` pin) merged with the base
+    `decb0699c650`, no conflicts, the lx delta against upstream is byte for byte the same before and after.
+    `wireguard-go` and `utls` did not move.
+  - MASQUE ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md)). Upstream `c0a7b0242` added to
+    `masque-client` the keys `protocol`, `http2_connect_mode`, `capsule_include_context_id` and `address`.
+    Three seams of the `cloudflare` profile have the same meaning there: the `cf-connect-ip` token, static
+    addresses without ADDRESS_REQUEST, DATAGRAM capsules without a context ID on a stream. The profile now fills
+    these upstream keys when the config leaves them unset; the fork's own `address` key is dropped (upstream's has
+    the same name, type and meaning; the auto-merge had left both, the outer one shadowing ours). Kept as a seam:
+    the plain CONNECT on HTTP/2 with `Cf-Connect-Proto`/`Pq-Enabled` and `Capsule-Protocol` — upstream's `plain`
+    mode sends no `Capsule-Protocol` and was not checked against WARP. The HTTP/3 CONNECT budget, setting `0x276`
+    and the HTTP/1.1 refusal did not change. Upstream `597cf4e12` (HTTP/3 falls back when the QUIC handshake times
+    out) is a different place from our budget (silence after the handshake); both stay.
+  - HTTP/2 on `net/http` (`transport/http2client`). SPEC 161: upstream still does not bound the CONNECT exchange;
+    `handshakeContextLx` sits in `roundTripHTTP2`, `connectAndClose`, `openTunnelHTTP1AndClose` and the HTTP/3
+    `openStream`. v2ray HTTP and gRPC lite: our dial-leak fixes are subsumed by `http2client`; the SPEC 093 paths
+    moved onto the new gRPC lite client and server; the SPEC 082 tests keep the body-read half, the late-setup half
+    went with the code it covered.
+  - Moved: SPEC 092 to the new place where certificate providers are created (`89a10bd48`, before endpoints);
+    SPEC 175 inside the new `Start` stage of the Tailscale certificate provider; the router fields of SPEC 020/046/167
+    on top of upstream's find-process levels; REALITY keeps the SPEC 122 release with upstream's wrapped fallback conn;
+    `file_descriptor` of TUN is gone upstream, only our seams remain in `protocol/tun/inbound.go`.
+  - `with_ikev2` (new upstream endpoint) is in `LX_TAGS`, the `lx-ci` base set and the AAR, like `with_openvpn`.
+  - Delta check: per-file numstat of `bbfdc9d5c..` before against `f2f39e661..` after — 27 differences, all
+    explained (the seams above, and upstream code we already had before the base: `UnderAppStore`, `build.yml`).
+  - Checked: build with `LX_TAGS` and without tags; tests of `transport/http`, `http2client`, `transport/masque`,
+    `protocol/masque`, `v2raygrpclite`, `v2rayhttp`, `v2rayxhttp`, `trusttunnel` (`TestHTTP2Preface` included),
+    `common/tls`, `transport/wireguard`, `protocol/wireguard`, `protocol/group`, `protocol/tailscale`,
+    `protocol/tun`, `route`, `option`, `daemon` and the root package; `lx-ci` on the branch is green
+    ([49006857651](https://github.com/Leadaxe/sing-box-lx/actions/runs/49006857651)).
+  - Not checked: live WARP, IKEv2 against a server, a device, the AAR of this slice.
 
 ## 6. Acceptance criteria
 

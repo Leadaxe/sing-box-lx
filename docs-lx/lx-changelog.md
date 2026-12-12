@@ -75,7 +75,7 @@ required for stable tags); this changelog section is the fallback used for pre-r
   SPEC 175 в поставщике Tailscale — внутрь новой стадии `Start`.
 - 🆕 Тег `with_ikev2` добавлен в `LX_TAGS`, в базовый набор `lx-ci` и в AAR, как `with_openvpn`.
 
-`lx-ci` на вершине синка: см. SPEC 155 §5a. Не проверено: живой WARP (оба вида CONNECT), IKEv2 на
+`lx-ci` на вершине синка зелёный ([49006857651](https://github.com/Leadaxe/sing-box-lx/actions/runs/49006857651)). Не проверено: живой WARP (оба вида CONNECT), IKEv2 на
 живом сервере, устройство.
 
 #### v1.15.0-lx.1-rc.3
