@@ -28,6 +28,13 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### v1.15.0-lx.1-rc.3
+
+Не выпущен. Третий пререлиз линии 1.15 с ветки `lx-1.15` (SPEC 155): всё из `rc.2` и из `lx`
+по `2f11bfb0c`.
+
+- 🐛 **WireGuard/AWG: старт ядра больше не виснет при ленивой сборке и лимите туннелей** ([SPEC 097](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/097-LAZY_WG_DEVICE_BUILD/SPEC.md)) — перенесено с `lx`, тест воспроизводит дедлок на коде 1.15.
+
 #### v1.15.0-lx.1-rc.2
 
 Второй пререлиз линии 1.15 с ветки `lx-1.15` (SPEC 155), под выпуск L×Box на ядре 1.15. База —
