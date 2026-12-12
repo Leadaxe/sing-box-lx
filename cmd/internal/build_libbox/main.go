@@ -72,7 +72,7 @@ func init() {
 	// Clash REST API is dead weight on the client. Without the tag a config referencing
 	// experimental.clash_api fails fast with "clash api is not included in this build,
 	// rebuild with -tags with_clash_api" (no silent fallback). lx configs won't.
-	sharedTags = append(sharedTags, "with_gvisor", "with_quic", "with_wireguard", "with_utls", "with_naive_outbound", "badlinkname", "tfogo_checklinkname0")
+	sharedTags = append(sharedTags, "with_gvisor", "with_quic", "with_wireguard", "with_utls", "with_naive_outbound", "http2legacy", "badlinkname", "tfogo_checklinkname0")
 	// lx:begin awg,xhttp
 	// Promote the two downstream features into the Android AAR. They flow into both
 	// the main (SDK23) and legacy (SDK21) variants, since legacy derives from
