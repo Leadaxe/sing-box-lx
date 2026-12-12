@@ -10,6 +10,7 @@
 
 | Дата | Мерж | Апстрим | Запись |
 |---|---|---|---|
+| 2026-12-12 | `bc74b2031` | `stable` `36e3f16fb` = v1.14.9 + 4 | [2026-12-12](#sync-2026-12-12) |
 | 2026-12-11 | `4ff7b16ad` | `stable` `45705f2fd` = v1.14.9 | [2026-12-11](#sync-2026-12-11) |
 | 2026-12-07 | `474f5c2f3` | `stable` `8c1ccdcbf` = v1.14.8 + 5 | [177](#sync-177) |
 | 2026-12-01 | `7be691602` | `stable` `36c518d82` = v1.14.7 | [171](#sync-171) |
@@ -44,6 +45,33 @@
 Последний мерж `upstream/testing` в `lx` — `422fa1a18` (2026-08-07, апстрим вёл 1.14 в `testing`); дальше только `upstream/stable`.
 
 ---
+
+<a id="sync-2026-12-12"></a>
+
+## 2026-12-12 — v1.14.9 + 4, Go 1.27.5
+
+Мерж `bc74b2031`, 2026-12-12; в `lx` fast-forward до `3eeabb2ec`; выпуск `v1.14.9-lx.55`. Решение владельца 2026-12-12: основная сборка ядра всегда на самом свежем Go, бинари для старых систем — на патченом Go апстрима его скриптами ([SPEC 049](../049-GO_TOOLCHAIN_PIN_FILE/SPEC.ru.md) §2.4).
+
+| Поле | Значение |
+|------|----------|
+| База | до: `45705f2fd` = v1.14.9; после: `upstream/stable` = `36e3f16fb` (v1.14.9 + 4), дрейф 0. `upstream.version` — `1.14.9` |
+
+**Что принёс апстрим** (4 коммита):
+
+| Коммит | Суть | Наш слой |
+|---|---|---|
+| `ce80d4615` | gRPC lite: чтение потока после пустого сообщения | автослияние в `transport/v2raygrpclite/conn.go` |
+| `5e867275e` | HTTP/2 под Go 1.27: build-тег `http2legacy` в `release/DEFAULT_BUILD_TAGS*`, тегах libbox, `.golangci.yml`; без тега `x/net/http2` на Go 1.27 оборачивает `net/http` | конфликт в `cmd/internal/build_libbox/main.go`; тег добавлен в `LX_TAGS` и `BASE_TAGS` lx-ci |
+| `023ef0c2f` | тесты HTTP-транспортов и сборок CLI на Go 1.26 и 1.27 (`test.yml`, `test/`) | апстримный workflow у нас выключен, `test/` не собирается |
+| `36e3f16fb` | правки линта modernize в 20 файлах | автослияние |
+
+**Сабмодули.** Гитлинки форк-сабмодулей апстрим в этих коммитах не трогал; все четыре на прежних пинах.
+
+**Конфликты ядра.** Один — `cmd/internal/build_libbox/main.go`: наш набор тегов AAR (без `with_clash_api`, `with_usbip`, с lx-тегами) оставлен, из апстримной строки взят `http2legacy`.
+
+**Go 1.27.5.** `go.version` → `go1.27.5`. Нога macOS 10.13 в `lx-release.yml` проверяет `VERSION` из `setup_go_for_macos1013.sh` вместо `go.version` (как `b26b29afc` на 1.15); нога Windows 7 к `go.version` не привязана; обе на `1.26.11` апстрима. Что всплыло: `http2legacy` (выше); TrustTunnel объявлял бы MAX_FRAME_SIZE 1 МБ — `MaxReadFrameSize` 16384 задан явно (`fb0899246` с 1.15); gofmt 1.27 переформатировал `lxd/clientinfo_test.go`.
+
+**Проверки.** На Mac под Go 1.27.5: сборка `cmd/sing-box` с `LX_TAGS`, тесты `transport/trusttunnel`, `protocol/trusttunnel`, `transport/v2rayhttp`, `transport/v2raygrpclite`, `transport/v2rayxhttp`, `lxd`, `TestHTTP2Preface` с `http2legacy` и без. lx-ci на push (49006852139) и ручной полный (49008199657: cross, musl, AAR) — зелёные. AAR на устройстве не прогонялся.
 
 <a id="sync-2026-12-11"></a>
 
