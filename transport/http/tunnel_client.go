@@ -10,31 +10,45 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/sagernet/sing-box/transport/http2client"
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
 	E "github.com/sagernet/sing/common/exceptions"
-	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
+
+	"golang.org/x/net/http/httpguts"
 )
 
-type tunnelRequest struct {
+type ClientTunnelRequest struct {
 	protocol            string
 	url                 *url.URL
-	destination         M.Socksaddr
+	http2PlainConnect   bool
 	originAuthorization bool
 }
 
-func (c *Client) OpenTunnel(ctx context.Context, protocol string, path string) (io.ReadWriteCloser, error) {
+func NewClientTunnelRequest(protocol string, path string, http2ConnectMode string) (*ClientTunnelRequest, error) {
+	if !httpguts.ValidHeaderFieldName(protocol) {
+		return nil, E.New("invalid tunnel protocol: ", protocol)
+	}
+	switch http2ConnectMode {
+	case "", "extended", "plain":
+	default:
+		return nil, E.New("unknown HTTP/2 CONNECT mode: ", http2ConnectMode)
+	}
 	requestURL, err := url.ParseRequestURI(path)
 	if err != nil {
 		return nil, E.Cause(err, "parse tunnel path")
 	}
-	conn, stream, err := c.openTunnel(ctx, tunnelRequest{
+	return &ClientTunnelRequest{
 		protocol:            protocol,
 		url:                 &url.URL{Path: requestURL.Path, RawPath: requestURL.RawPath, RawQuery: requestURL.RawQuery},
-		destination:         c.server,
+		http2PlainConnect:   http2ConnectMode == "plain",
 		originAuthorization: true,
-	})
+	}, nil
+}
+
+func (c *Client) OpenTunnel(ctx context.Context, request *ClientTunnelRequest) (io.ReadWriteCloser, error) {
+	conn, stream, err := c.openTunnel(ctx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +58,7 @@ func (c *Client) OpenTunnel(ctx context.Context, protocol string, path string) (
 	return conn, nil
 }
 
-func (c *Client) openTunnel(ctx context.Context, request tunnelRequest) (net.Conn, DatagramStream, error) {
+func (c *Client) openTunnel(ctx context.Context, request *ClientTunnelRequest) (net.Conn, DatagramStream, error) {
 	if c.http3Available() && !c.http3ExtendedConnectUnsupported.Load() {
 		stream, err := c.openTunnelHTTP3(ctx, request) // lx: SPEC 110 — bounded CONNECT wait
 		if err == nil {
@@ -62,11 +76,15 @@ func (c *Client) openTunnel(ctx context.Context, request tunnelRequest) (net.Con
 			return nil, nil, err
 		}
 	}
-	if !extendedConnectAvailable && c.tlsDialer != nil && c.disableVersionFallback {
-		return nil, nil, errExtendedConnectUnavailable
+	http2Available := c.http2 != nil && !c.http2Unsupported.Load()
+	if http2Available && !request.http2PlainConnect {
+		if !extendedConnectAvailable && c.disableVersionFallback {
+			return nil, nil, errExtendedConnectUnavailable
+		}
+		http2Available = extendedConnectAvailable && !c.http2ExtendedConnectUnsupported.Load()
 	}
-	if extendedConnectAvailable && c.tlsDialer != nil && !c.http2Unsupported.Load() && !c.http2ExtendedConnectUnsupported.Load() {
-		session, conn, err := c.acquireHTTP2(ctx)
+	if http2Available {
+		session, conn, err := c.http2.Acquire(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -93,7 +111,7 @@ func (c *Client) openTunnel(ctx context.Context, request tunnelRequest) (net.Con
 	return c.openTunnelHTTP1AndClose(ctx, conn, request)
 }
 
-func (c *Client) openTunnelHTTP1AndClose(ctx context.Context, conn net.Conn, request tunnelRequest) (net.Conn, DatagramStream, error) {
+func (c *Client) openTunnelHTTP1AndClose(ctx context.Context, conn net.Conn, request *ClientTunnelRequest) (net.Conn, DatagramStream, error) {
 	if c.tunnelLX.NoHTTP1 { // lx: SPEC 110 — WARP has no HTTP/1.1 tunnel
 		conn.Close()
 		return nil, nil, ErrTunnelHTTP1Refused
@@ -111,7 +129,7 @@ func (c *Client) openTunnelHTTP1AndClose(ctx context.Context, conn net.Conn, req
 	return tunnelConn, nil, nil
 }
 
-func (c *Client) openTunnelHTTP1(ctx context.Context, conn net.Conn, request tunnelRequest) (net.Conn, error) {
+func (c *Client) openTunnelHTTP1(ctx context.Context, conn net.Conn, request *ClientTunnelRequest) (net.Conn, error) {
 	stop := context.AfterFunc(ctx, func() {
 		conn.Close()
 	})
@@ -155,19 +173,24 @@ func (c *Client) openTunnelHTTP1(ctx context.Context, conn net.Conn, request tun
 	return conn, nil
 }
 
-func (c *Client) openTunnelHTTP2(ctx context.Context, session *http2Session, request tunnelRequest) (net.Conn, error) {
-	requestURL := *request.url
-	requestURL.Scheme = "https"
-	requestURL.Host = c.authority()
+func (c *Client) openTunnelHTTP2(ctx context.Context, session *http2client.Session, request *ClientTunnelRequest) (net.Conn, error) {
 	httpRequest := &http.Request{
 		Method: http.MethodConnect,
-		URL:    &requestURL,
 		Host:   c.authority(),
 		Header: buildRequestHeader(c.headers, c.authorization, request.originAuthorization),
 	}
-	c.tunnelHeadersHTTP2(httpRequest.Header, request.protocol) // lx: SPEC 110 — plain CONNECT for WARP
-	httpRequest.Header.Set("Capsule-Protocol", "?1")
-	streamConn, err := c.roundTripHTTP2(ctx, session, httpRequest, request.destination)
+	if request.http2PlainConnect {
+		httpRequest.Host = parseAuthority(httpRequest.Host, 443).String()
+		httpRequest.URL = &url.URL{Host: httpRequest.Host}
+	} else {
+		requestURL := *request.url
+		requestURL.Scheme = "https"
+		requestURL.Host = httpRequest.Host
+		httpRequest.URL = &requestURL
+		c.tunnelHeadersHTTP2(httpRequest.Header, request.protocol) // lx: SPEC 110 — plain CONNECT for WARP
+		httpRequest.Header.Set("Capsule-Protocol", "?1")
+	}
+	streamConn, err := roundTripHTTP2(ctx, session, httpRequest)
 	if err != nil {
 		return nil, err
 	}

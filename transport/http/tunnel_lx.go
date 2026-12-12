@@ -46,7 +46,7 @@ var ErrTunnelHTTP1Refused = E.New("the endpoint has no HTTP/1.1 tunnel: HTTP/3 a
 // openTunnelHTTP3 is the HTTP/3 leg of openTunnel. With a connect budget a
 // silent CONNECT is reported as ErrHTTP3Unavailable so the caller falls back
 // and marks HTTP/3 broken the way it does for a failed handshake.
-func (c *Client) openTunnelHTTP3(ctx context.Context, request tunnelRequest) (DatagramStream, error) {
+func (c *Client) openTunnelHTTP3(ctx context.Context, request *ClientTunnelRequest) (DatagramStream, error) {
 	budget := c.tunnelLX.HTTP3ConnectBudget
 	if budget <= 0 {
 		return c.http3.OpenTunnel(ctx, request)

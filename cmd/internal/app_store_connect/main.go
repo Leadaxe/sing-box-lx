@@ -649,7 +649,7 @@ func publishAppStore(ctx context.Context, platformNames []string) error {
 			return E.New(string(platform), " ", versionString, " unknown state ", string(state))
 		}
 		log.Info(string(platform), " ", versionString, " release")
-		_, _, err = client.Publishing.CreatePhasedRelease(ctx, common.Ptr(asc.PhasedReleaseStateComplete), version.ID)
+		_, _, err = client.Publishing.CreatePhasedRelease(ctx, new(asc.PhasedReleaseStateComplete), version.ID)
 		if err != nil {
 			return err
 		}

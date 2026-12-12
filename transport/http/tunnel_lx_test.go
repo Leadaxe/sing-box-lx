@@ -29,7 +29,7 @@ func (c *fakeHTTP3Client) DialContext(ctx context.Context, destination M.Socksad
 	return nil, errors.New("not implemented")
 }
 
-func (c *fakeHTTP3Client) OpenTunnel(ctx context.Context, request tunnelRequest) (DatagramStream, error) {
+func (c *fakeHTTP3Client) OpenTunnel(ctx context.Context, request *ClientTunnelRequest) (DatagramStream, error) {
 	c.calls.Add(1)
 	if c.silent {
 		<-ctx.Done()
@@ -55,11 +55,10 @@ func (s *fakeDatagramStream) ReceiveDatagram(ctx context.Context) ([]byte, error
 	return nil, ctx.Err()
 }
 
-func testTunnelRequest() tunnelRequest {
-	return tunnelRequest{
-		protocol:    "cf-connect-ip",
-		url:         &url.URL{Path: "/"},
-		destination: M.ParseSocksaddr("127.0.0.1:443"),
+func testTunnelRequest() *ClientTunnelRequest {
+	return &ClientTunnelRequest{
+		protocol: "cf-connect-ip",
+		url:      &url.URL{Path: "/"},
 	}
 }
 

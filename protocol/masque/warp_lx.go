@@ -1,13 +1,15 @@
 package masque
 
-// lx: SPEC 110 — the `profile` and `address` keys of the masque-client
+// lx: SPEC 110 — the `profile` key of the masque-client
 // endpoint: everything Cloudflare WARP needs on top of RFC 9484, applied to the
 // shared HTTP client and the tunnel client before they are built.
 
 import (
+	"context"
 	"net/http"
 	"time"
 
+	"github.com/sagernet/sing-box/common/lxsniffguard"
 	"github.com/sagernet/sing-box/option"
 	transportHTTP "github.com/sagernet/sing-box/transport/http"
 	"github.com/sagernet/sing-box/transport/masque"
@@ -28,19 +30,15 @@ const (
 	warpLegacyDatagramSetting = 0x276
 )
 
-// applyLXProfile validates the fork's keys and configures the clients for the
-// chosen dialect. Returns the HTTP client options and tunnel client options to
-// use.
-func applyLXProfile(options option.MASQUEClientEndpointOptions, httpOptions transportHTTP.ClientOptions, clientOptions masque.ClientOptions) (transportHTTP.ClientOptions, masque.ClientOptions, error) {
-	clientOptions.LX.Address = options.Address
+// applyLXProfile validates the fork's keys and configures the HTTP client for
+// the chosen dialect.
+func applyLXProfile(options option.MASQUEClientEndpointOptions, httpOptions transportHTTP.ClientOptions) (transportHTTP.ClientOptions, error) {
 	switch options.Profile {
 	case "", option.MASQUEProfileStandard:
 	case option.MASQUEProfileCloudflare:
 		if httpOptions.Version == 1 {
-			return httpOptions, clientOptions, E.New("masque profile cloudflare has no HTTP/1.1 tunnel: use version 3 or 2")
+			return httpOptions, E.New("masque profile cloudflare has no HTTP/1.1 tunnel: use version 3 or 2")
 		}
-		clientOptions.LX.Protocol = warpProtocol
-		clientOptions.LX.RawStreamCapsules = true
 		httpOptions.TunnelLX = transportHTTP.TunnelLXOptions{
 			PlainConnectHTTP2: true,
 			PlainConnectHeaders: http.Header{
@@ -52,7 +50,27 @@ func applyLXProfile(options option.MASQUEClientEndpointOptions, httpOptions tran
 			NoHTTP1:                 true,
 		}
 	default:
-		return httpOptions, clientOptions, E.New("unknown masque profile: ", options.Profile)
+		return httpOptions, E.New("unknown masque profile: ", options.Profile)
 	}
-	return httpOptions, clientOptions, nil
+	return httpOptions, nil
+}
+
+// applyLXClientProfile fills the tunnel client options the profile implies and
+// the config left unset: WARP's protocol token and DATAGRAM capsules without a
+// context ID on a stream transport (upstream `protocol` and
+// `capsule_include_context_id`, 1.15.0-beta.1), and lx.sniff_guard. The static
+// addresses WARP needs are the upstream `address` key as is.
+func applyLXClientProfile(ctx context.Context, tag string, options option.MASQUEClientEndpointOptions, clientOptions masque.ClientOptions) masque.ClientOptions {
+	if options.Profile == option.MASQUEProfileCloudflare {
+		if options.Protocol == "" {
+			clientOptions.Protocol = warpProtocol
+		}
+		if options.CapsuleIncludeContextID == nil {
+			clientOptions.OmitCapsuleContextID = true
+		}
+	}
+	if node := lxsniffguard.FromContext(ctx).Node(tag); node != nil { // lx: SPEC 060
+		clientOptions.LX.SniffGuardDial = node.Dial
+	}
+	return clientOptions
 }

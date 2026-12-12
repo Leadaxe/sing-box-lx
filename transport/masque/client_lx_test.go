@@ -164,49 +164,9 @@ func readCapsules(t *testing.T, b []byte) (types []uint64, payloads [][]byte) {
 	return
 }
 
-func TestClientTunnelProtocol(t *testing.T) {
-	t.Parallel()
-	require.Equal(t, "connect-ip", newTestClient(ClientLXOptions{}, nil).tunnelProtocol())
-	require.Equal(t, "cf-connect-ip", newTestClient(ClientLXOptions{Protocol: "cf-connect-ip"}, nil).tunnelProtocol())
-}
-
-func TestRequestOrApplyAddressStatic(t *testing.T) {
-	t.Parallel()
-	static := []netip.Prefix{netip.MustParsePrefix("172.16.0.2/32"), netip.MustParsePrefix("2606:4700:110:8a36::1/128")}
-	handler := newTestClientHandler()
-	client := newTestClient(ClientLXOptions{Address: static}, handler)
-	stream := &testStream{input: bytes.NewReader(nil)}
-	current := newTestClientSession(client, stream)
-	require.NoError(t, current.requestOrApplyAddress())
-	require.Empty(t, stream.written())
-	require.Equal(t, []Configuration{{Address: static}}, handler.recorded())
-	current.access.Lock()
-	require.True(t, current.ready)
-	require.Equal(t, static, current.configuration.Address)
-	current.access.Unlock()
-}
-
-func TestRequestOrApplyAddressRequest(t *testing.T) {
-	t.Parallel()
-	handler := newTestClientHandler()
-	client := newTestClient(ClientLXOptions{}, handler)
-	stream := &testStream{input: bytes.NewReader(nil)}
-	current := newTestClientSession(client, stream)
-	require.NoError(t, current.requestOrApplyAddress())
-	types, payloads := readCapsules(t, stream.written())
-	require.Equal(t, []uint64{capsuleTypeAddressRequest}, types)
-	addresses, err := parseAddresses(payloads[0])
-	require.NoError(t, err)
-	require.Equal(t, []AssignedAddress{
-		{RequestID: 1, Prefix: netip.MustParsePrefix("0.0.0.0/32")},
-		{RequestID: 2, Prefix: netip.MustParsePrefix("::/128")},
-	}, addresses)
-	require.Empty(t, handler.recorded())
-	current.access.Lock()
-	require.False(t, current.ready)
-	current.access.Unlock()
-}
-
+// TestIgnoreAddressAssign: with static addresses (WARP hands them out at
+// registration) an ADDRESS_ASSIGN from the server leaves the configuration
+// alone; without them it is applied.
 func TestIgnoreAddressAssign(t *testing.T) {
 	t.Parallel()
 	static := []netip.Prefix{netip.MustParsePrefix("172.16.0.2/32")}
@@ -215,10 +175,10 @@ func TestIgnoreAddressAssign(t *testing.T) {
 	t.Run("static", func(t *testing.T) {
 		t.Parallel()
 		handler := newTestClientHandler()
-		client := newTestClient(ClientLXOptions{Address: static}, handler)
-		require.True(t, client.ignoreAddressAssign(assign))
+		client := newTestClient(ClientLXOptions{}, handler)
+		client.staticAddresses = static
 		current := newTestClientSession(client, &testStream{input: bytes.NewReader(nil)})
-		require.NoError(t, current.requestOrApplyAddress())
+		require.NoError(t, current.setAddresses(static))
 		require.NoError(t, current.handleAddressAssign(assign))
 		require.Equal(t, []Configuration{{Address: static}}, handler.recorded())
 		current.access.Lock()
@@ -229,7 +189,6 @@ func TestIgnoreAddressAssign(t *testing.T) {
 		t.Parallel()
 		handler := newTestClientHandler()
 		client := newTestClient(ClientLXOptions{}, handler)
-		require.False(t, client.ignoreAddressAssign(assign))
 		current := newTestClientSession(client, &testStream{input: bytes.NewReader(nil)})
 		require.NoError(t, current.handleAddressAssign(assign))
 		require.Equal(t, []Configuration{{Address: []netip.Prefix{netip.MustParsePrefix("10.0.0.7/32")}}}, handler.recorded())
@@ -255,7 +214,7 @@ func TestRawCapsulesRead(t *testing.T) {
 			input := appendCapsule(nil, transportHTTP.CapsuleTypeDatagram, testCase.payload)
 			handler := &testSessionHandler{}
 			current := newSession(context.Background(), &testStream{input: bytes.NewReader(input)}, handler, func() int { return PacketHeadroom })
-			current.rawCapsules = testCase.rawCapsules
+			current.omitCapsuleContextID = testCase.rawCapsules
 			require.ErrorIs(t, current.loopCapsule(), io.EOF)
 			require.Equal(t, testCase.expected, handler.packets)
 		})
@@ -277,7 +236,7 @@ func TestRawCapsulesWrite(t *testing.T) {
 			t.Parallel()
 			stream := &testStream{input: bytes.NewReader(nil)}
 			current := newSession(context.Background(), stream, &testSessionHandler{}, func() int { return PacketHeadroom })
-			current.rawCapsules = testCase.rawCapsules
+			current.omitCapsuleContextID = testCase.rawCapsules
 			buffer := buf.NewSize(PacketHeadroom + len(packet))
 			buffer.Resize(PacketHeadroom, 0)
 			_, _ = buffer.Write(packet)
@@ -339,11 +298,10 @@ func TestClientWARPSessionOverHTTP1(t *testing.T) {
 		HTTPClient: httpClient,
 		Path:       "/",
 		Handler:    handler,
-		LX: ClientLXOptions{
-			Protocol:          "cf-connect-ip",
-			Address:           static,
-			RawStreamCapsules: true,
-		},
+		// lx: SPEC 110 — what profile cloudflare sets on the upstream options.
+		Protocol:             "cf-connect-ip",
+		Address:              static,
+		OmitCapsuleContextID: true,
 	})
 	require.NoError(t, err)
 	client.Start()

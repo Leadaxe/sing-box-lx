@@ -16,7 +16,6 @@ import (
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/iponly"
 	"github.com/sagernet/sing-box/common/lxdatagram"
-	"github.com/sagernet/sing-box/common/lxsniffguard"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -128,13 +127,9 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		HTTP2Options:           http2Options,
 		HTTP3Options:           options.HTTP3Options,
 	}
-	// lx: SPEC 110 — `profile` / `address` configure both clients.
-	httpOptions, clientOptions, err := applyLXProfile(options, httpOptions, masque.ClientOptions{})
+	httpOptions, err = applyLXProfile(options, httpOptions) // lx: SPEC 110 — `profile` configures the HTTP client
 	if err != nil {
 		return nil, err
-	}
-	if node := lxsniffguard.FromContext(ctx).Node(tag); node != nil { // lx: SPEC 060
-		clientOptions.LX.SniffGuardDial = node.Dial
 	}
 	httpClient, err := http.NewClientWithTLS(ctx, logger, outboundDialer, options.ServerOptions, common.PtrValueOrDefault(options.TLS), options.DomainResolver, httpOptions)
 	if err != nil {
@@ -155,13 +150,18 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 	}
 	clientEndpoint.state.Store(&clientState{})
 	clientEndpoint.deviceOptions = newDeviceOptions(ctx, logger, clientEndpoint, options.MASQUEEndpointOptions, time.Duration(options.UDPTimeout), nil)
-	clientOptions.Context = ctx
-	clientOptions.Logger = logger
-	clientOptions.HTTPClient = httpClient
-	clientOptions.Path = options.Path
-	clientOptions.AdvertiseRoutes = options.AdvertiseRoutes
-	clientOptions.Handler = clientEndpoint
-	clientEndpoint.client, err = masque.NewClient(clientOptions)
+	clientEndpoint.client, err = masque.NewClient(applyLXClientProfile(ctx, tag, options, masque.ClientOptions{ // lx: SPEC 110, 060
+		Context:              ctx,
+		Logger:               logger,
+		HTTPClient:           httpClient,
+		Protocol:             options.Protocol,
+		Path:                 options.Path,
+		HTTP2ConnectMode:     options.HTTP2ConnectMode,
+		OmitCapsuleContextID: options.CapsuleIncludeContextID != nil && !*options.CapsuleIncludeContextID,
+		Address:              options.Address,
+		AdvertiseRoutes:      options.AdvertiseRoutes,
+		Handler:              clientEndpoint,
+	}))
 	if err != nil {
 		httpClient.Close()
 		return nil, err

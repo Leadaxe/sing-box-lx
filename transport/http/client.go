@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -20,6 +19,7 @@ import (
 	"github.com/sagernet/sing-box/common/tls"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-box/transport/http2client"
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
 	"github.com/sagernet/sing/common/bufio/deadline"
@@ -28,8 +28,6 @@ import (
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	aTLS "github.com/sagernet/sing/common/tls"
-
-	"golang.org/x/net/http2"
 )
 
 type tlsDialer interface {
@@ -56,7 +54,7 @@ type ClientOptions struct {
 
 type http3Client interface {
 	DialContext(ctx context.Context, destination M.Socksaddr) (net.Conn, error)
-	OpenTunnel(ctx context.Context, request tunnelRequest) (DatagramStream, error)
+	OpenTunnel(ctx context.Context, request *ClientTunnelRequest) (DatagramStream, error)
 	CloseIdleConnections()
 	ResetConnection()
 	Close() error
@@ -72,7 +70,6 @@ type dialOffer struct {
 type Client struct {
 	dialer                          N.Dialer
 	http1Dialer                     N.Dialer
-	tlsDialer                       tlsDialer
 	server                          M.Socksaddr
 	authorityOverride               string
 	authorization                   string
@@ -81,10 +78,7 @@ type Client struct {
 	headers                         http.Header
 	version                         int
 	disableVersionFallback          bool
-	http2Transport                  *http2.Transport
-	http2Access                     sync.Mutex
-	http2Sessions                   []*http2Session
-	http2Dial                       *dialOffer
+	http2                           *http2client.Client
 	http2Unsupported                atomic.Bool
 	http2ExtendedConnectUnsupported atomic.Bool
 	http3                           http3Client
@@ -104,7 +98,7 @@ func NewClientWithTLS(ctx context.Context, logger logger.ContextLogger, outbound
 		if options.Version == 1 {
 			tlsOptions.ALPN = []string{"http/1.1"}
 		} else {
-			tlsOptions.ALPN = []string{http2.NextProtoTLS, "http/1.1"}
+			tlsOptions.ALPN = []string{"h2", "http/1.1"}
 		}
 	}
 	baseTLSConfig, err := tls.NewClientWithOptions(tls.ClientOptions{
@@ -127,6 +121,7 @@ func NewClientWithTLS(ctx context.Context, logger logger.ContextLogger, outbound
 		}
 		if options.Version == 3 {
 			http3TLSConfig := baseTLSConfig.Clone()
+			http3TLSConfig.SetHandshakeTimeout(tlsOptions.HandshakeTimeout.Build())
 			if alpnIsDefault {
 				http3TLSConfig.SetNextProtos([]string{"h3"})
 			}
@@ -168,13 +163,13 @@ func NewClient(options ClientOptions) (*Client, error) {
 		client.http1Dialer = client.dialer
 	}
 	if dialer, isTLSDialer := options.Dialer.(tlsDialer); isTLSDialer && client.version >= 2 {
-		client.tlsDialer = dialer
-		http2Transport, err := httpclient.ConfigureHTTP2Transport(options.HTTP2Options)
+		http2Client, err := http2client.NewTunnelClient(httpclient.NewHTTP2Config(options.HTTP2Options), func(ctx context.Context) (net.Conn, bool, error) {
+			return client.dialHTTP2(ctx, dialer)
+		})
 		if err != nil {
 			return nil, err
 		}
-		http2Transport.DisableCompression = true
-		client.http2Transport = http2Transport
+		client.http2 = http2Client
 	} else if client.version == 2 && options.DisableVersionFallback {
 		return nil, E.New("HTTP/2 requires TLS")
 	}
@@ -205,7 +200,7 @@ func ResolveVersion(version int, path string, host string) int {
 }
 
 func (c *Client) MultiplexEnabled() bool {
-	return c.http3Available() || (c.tlsDialer != nil && !c.http2Unsupported.Load())
+	return c.http3Available() || (c.http2 != nil && !c.http2Unsupported.Load())
 }
 
 func (c *Client) http3Available() bool {
@@ -251,8 +246,8 @@ func (c *Client) DialContext(ctx context.Context, network string, destination M.
 		}
 		c.markHTTP3Broken()
 	}
-	if c.tlsDialer != nil && !c.http2Unsupported.Load() {
-		session, conn, err := c.acquireHTTP2(ctx)
+	if c.http2 != nil && !c.http2Unsupported.Load() {
+		session, conn, err := c.http2.Acquire(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -272,18 +267,10 @@ func (c *Client) DialContext(ctx context.Context, network string, destination M.
 	return c.connectAndClose(ctx, conn, destination)
 }
 
-func (c *Client) closeHTTP2Locked() {
-	for _, session := range c.http2Sessions {
-		session.clientConn.Close()
-	}
-	c.http2Sessions = nil
-	c.http2Dial = nil
-}
-
 func (c *Client) ResetConnections() {
-	c.http2Access.Lock()
-	c.closeHTTP2Locked()
-	c.http2Access.Unlock()
+	if c.http2 != nil {
+		c.http2.Close()
+	}
 	c.http2Unsupported.Store(false)
 	c.http2ExtendedConnectUnsupported.Store(false)
 	if c.http3 != nil {
@@ -295,19 +282,18 @@ func (c *Client) ResetConnections() {
 
 func (c *Client) SetKeepIdleConnections(keep bool) {
 	c.closeIdle.Store(!keep)
-	if !keep {
-		c.CloseIdleConnections()
+	if c.http2 != nil {
+		c.http2.SetKeepIdleConnections(keep)
+	}
+	if !keep && c.http3 != nil {
+		c.http3.CloseIdleConnections()
 	}
 }
 
 func (c *Client) CloseIdleConnections() {
-	c.http2Access.Lock()
-	for _, session := range c.http2Sessions {
-		if session.streams == 0 {
-			session.clientConn.Close()
-		}
+	if c.http2 != nil {
+		c.http2.CloseIdleConnections()
 	}
-	c.http2Access.Unlock()
 	if c.http3 != nil {
 		c.http3.CloseIdleConnections()
 	}
@@ -383,9 +369,9 @@ func buildRequestHeader(headers http.Header, authorization string, originAuthori
 }
 
 func (c *Client) Close() error {
-	c.http2Access.Lock()
-	defer c.http2Access.Unlock()
-	c.closeHTTP2Locked()
+	if c.http2 != nil {
+		c.http2.Close()
+	}
 	if c.http3 != nil {
 		c.http3.Close()
 	}
@@ -425,10 +411,9 @@ func (c *Client) ListenPacket(ctx context.Context, destination M.Socksaddr) (net
 }
 
 func (c *Client) listenPacket(ctx context.Context, destination M.Socksaddr) (N.PacketConn, error) {
-	conn, stream, err := c.openTunnel(ctx, tunnelRequest{
-		protocol:    connectUDPProtocol,
-		url:         connectUDPURL(destination),
-		destination: destination,
+	conn, stream, err := c.openTunnel(ctx, &ClientTunnelRequest{
+		protocol: connectUDPProtocol,
+		url:      connectUDPURL(destination),
 	})
 	if err != nil {
 		return nil, err

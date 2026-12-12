@@ -28,13 +28,13 @@ features:
 with_quic, with_dhcp, with_wireguard, with_utls, with_clash_api,
 with_naive_outbound, with_purego, badlinkname, tfogo_checklinkname0,
 with_xhttp, with_awg, with_lx_command, with_lxd, with_openvpn,
-with_openconnect, with_lx_chain, with_tailscale, with_trusttunnel,
-with_acme, with_ccm, with_ocm, with_cloudflared, with_usbip,
-with_lx_impair
+with_openconnect, with_ikev2, with_lx_chain, with_tailscale,
+with_trusttunnel, with_acme, with_ccm, with_ocm, with_cloudflared,
+with_usbip, with_lx_impair
 ```
 
 Since upstream 1.15 there is no `with_gvisor` tag: all tunnels (WireGuard/AWG, Tailscale,
-OpenVPN, OpenConnect) run on sing-tun's own TCP/IP stack (`tun.Go`),
+OpenVPN, OpenConnect, IKEv2) run on sing-tun's own TCP/IP stack (`tun.Go`),
 the fork submodule `submodules/gvisor` ([048](../../TASKS/048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md))
 is removed. There are three fork submodules: `wireguard-go`, `sing-tun`, `utls`.
 

@@ -115,8 +115,10 @@ func init() {
 	// endpoint + DNS transport, so a config referencing them now resolves instead
 	// of failing with "not included in this build". Kept in sync with the
 	// desktop/CLI set in Makefile.lx — unlike with_clash_api, this pair does NOT
-	// diverge between the two builds.
-	sharedTags = append(sharedTags, "with_openvpn", "with_openconnect")
+	// diverge between the two builds. IKEv2 (upstream 1.15.0-beta.1, added with the
+	// sync of 2026-12-12) has the same shape: client and server endpoint plus a
+	// DNS transport in one package.
+	sharedTags = append(sharedTags, "with_openvpn", "with_openconnect", "with_ikev2")
 	// lx:end openvpn
 	// lx:begin trusttunnel
 	// TrustTunnel outbound + inbound (SPEC 133/134, FEATURE 018) in the AAR — owner

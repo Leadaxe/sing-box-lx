@@ -34,32 +34,38 @@ type ClientHandler interface {
 }
 
 type ClientOptions struct {
-	Context         context.Context
-	Logger          logger.ContextLogger
-	HTTPClient      *transportHTTP.Client
-	Path            string
-	AdvertiseRoutes []netip.Prefix
-	Handler         ClientHandler
-	LX              ClientLXOptions // lx: SPEC 110
+	Context              context.Context
+	Logger               logger.ContextLogger
+	HTTPClient           *transportHTTP.Client
+	Protocol             string
+	Path                 string
+	HTTP2ConnectMode     string
+	OmitCapsuleContextID bool
+	Address              []netip.Prefix
+	AdvertiseRoutes      []netip.Prefix
+	Handler              ClientHandler
+	LX                   ClientLXOptions // lx: SPEC 060
 }
 
 type Client struct {
-	ctx             context.Context
-	cancel          context.CancelFunc
-	logger          logger.ContextLogger
-	httpClient      *transportHTTP.Client
-	template        *Template
-	advertiseRoutes []AddressRange
-	handler         ClientHandler
-	access          sync.Mutex
-	current         *clientSession
-	suspended       bool
-	restarting      bool
-	lastError       error
-	stateUpdated    chan struct{}
-	loopDone        chan struct{}
-	lx              ClientLXOptions // lx: SPEC 110
-	lxTunnel        tunnelStateLx   // lx: SPEC 139
+	ctx                  context.Context
+	cancel               context.CancelFunc
+	logger               logger.ContextLogger
+	httpClient           *transportHTTP.Client
+	request              *transportHTTP.ClientTunnelRequest
+	omitCapsuleContextID bool
+	staticAddresses      []netip.Prefix
+	advertiseRoutes      []AddressRange
+	handler              ClientHandler
+	access               sync.Mutex
+	current              *clientSession
+	suspended            bool
+	restarting           bool
+	lastError            error
+	stateUpdated         chan struct{}
+	loopDone             chan struct{}
+	lx                   ClientLXOptions // lx: SPEC 060
+	lxTunnel             tunnelStateLx   // lx: SPEC 139
 }
 
 type clientSession struct {
@@ -75,21 +81,30 @@ func NewClient(options ClientOptions) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	if options.Protocol == "" {
+		options.Protocol = upgradeToken
+	}
+	request, err := transportHTTP.NewClientTunnelRequest(options.Protocol, template.Expand(), options.HTTP2ConnectMode)
+	if err != nil {
+		return nil, err
+	}
 	advertiseRoutes, err := RangesFromPrefixes(options.AdvertiseRoutes, 0)
 	if err != nil {
 		return nil, E.Cause(err, "build advertised routes")
 	}
 	ctx, cancel := context.WithCancel(options.Context)
 	return &Client{
-		ctx:             ctx,
-		cancel:          cancel,
-		logger:          options.Logger,
-		httpClient:      options.HTTPClient,
-		template:        template,
-		advertiseRoutes: advertiseRoutes,
-		handler:         options.Handler,
-		stateUpdated:    make(chan struct{}),
-		lx:              options.LX, // lx: SPEC 110
+		ctx:                  ctx,
+		cancel:               cancel,
+		logger:               options.Logger,
+		httpClient:           options.HTTPClient,
+		request:              request,
+		omitCapsuleContextID: options.OmitCapsuleContextID,
+		staticAddresses:      options.Address,
+		advertiseRoutes:      advertiseRoutes,
+		handler:              options.Handler,
+		stateUpdated:         make(chan struct{}),
+		lx:                   options.LX, // lx: SPEC 060
 	}, nil
 }
 
@@ -168,7 +183,7 @@ func (c *Client) loop() {
 
 func (c *Client) connect() (bool, error) {
 	dialCtx, cancelDial := context.WithTimeout(c.ctx, C.TCPTimeout)
-	stream, err := c.openTunnelLx(dialCtx) // lx: SPEC 110, 060
+	stream, err := c.openTunnelLx(dialCtx) // lx: SPEC 060
 	cancelDial()
 	if err != nil {
 		return false, err
@@ -181,13 +196,21 @@ func (c *Client) connect() (bool, error) {
 		return false, nil
 	}
 	current.session = newSession(c.ctx, stream, current, c.handler.FrontHeadroom)
-	current.session.rawCapsules = c.lx.RawStreamCapsules && current.session.datagrams == nil // lx: SPEC 110
-	c.lxTunnel.opened(current.session.datagrams != nil)                                      // lx: SPEC 139
+	current.omitCapsuleContextID = c.omitCapsuleContextID
+	c.lxTunnel.opened(current.session.datagrams != nil) // lx: SPEC 139
 	c.current = current
 	c.access.Unlock()
-	err = current.requestOrApplyAddress() // lx: SPEC 110 — static addresses skip ADDRESS_REQUEST
+	if len(c.staticAddresses) == 0 {
+		err = current.writeCapsule(newAddressCapsule(capsuleTypeAddressRequest, []AssignedAddress{
+			{RequestID: 1, Prefix: netip.PrefixFrom(netip.IPv4Unspecified(), 32)},
+			{RequestID: 2, Prefix: netip.PrefixFrom(netip.IPv6Unspecified(), 128)},
+		}))
+	}
 	if err == nil && len(c.advertiseRoutes) > 0 {
 		err = current.writeCapsule(newRouteCapsule(c.advertiseRoutes))
+	}
+	if err == nil && len(c.staticAddresses) > 0 {
+		err = current.setAddresses(c.staticAddresses)
 	}
 	if err != nil {
 		current.cancel(err)
@@ -335,7 +358,7 @@ func (c *Client) WritePacketBuffers(packetBuffers []*buf.Buffer, forwarded bool)
 }
 
 func (s *clientSession) handleAddressAssign(addresses []AssignedAddress) error {
-	if s.client.ignoreAddressAssign(addresses) { // lx: SPEC 110
+	if len(s.client.staticAddresses) > 0 {
 		return nil
 	}
 	var assigned []netip.Prefix
@@ -349,12 +372,16 @@ func (s *clientSession) handleAddressAssign(addresses []AssignedAddress) error {
 		}
 		assigned = append(assigned, netip.PrefixFrom(localAddress, address.Prefix.Bits()))
 	}
+	return s.setAddresses(assigned)
+}
+
+func (s *clientSession) setAddresses(addresses []netip.Prefix) error {
 	s.access.Lock()
-	if slices.Equal(s.configuration.Address, assigned) {
+	if slices.Equal(s.configuration.Address, addresses) {
 		s.access.Unlock()
 		return nil
 	}
-	s.configuration.Address = assigned
+	s.configuration.Address = addresses
 	configuration := s.configuration
 	s.access.Unlock()
 	return s.updateConfiguration(configuration)
