@@ -8,16 +8,25 @@ double click on `index.html` as well.
 
 | Path | What it holds |
 |------|---------------|
-| `data/meta.js` | The snapshot the map describes: version line, date, pinned commits of the core, of sing-tun and of the Android app; the cards of the first screen |
-| `data/layers-*.js` | Layers and their nodes: titles, texts, interfaces, source references. `layers-0-platform.js` is the device and the Android app, `layers-4-net.js` is the network |
-| `data/scenario-*.js` | Step-by-step scenarios ("follow one connection") |
+| `data/meta.js` | The snapshot the map describes: version line, date, pinned commits of the core, of sing-tun and of the Android app; the list of languages and of text files |
+| `data/<lang>/layers-*.js` | Layers and their nodes: titles, texts, interfaces, source references. `layers-0-platform.js` is the device and the Android app, `layers-4-net.js` is the network |
+| `data/<lang>/scenario-*.js` | Step-by-step scenarios ("follow one connection") |
+| `data/<lang>/ui.js` | Interface strings and the cards of the first screen |
 | `data/refs.gen.js` | Generated: source reference → line number. Do not edit |
-| `assets/app.js`, `assets/style.css` | Renderer and interface strings. No facts about the code live here |
-| `tools/refs.py` | Checks every source reference against the pinned commits |
+| `assets/app.js`, `assets/style.css` | Renderer. No texts and no facts about the code live here |
+| `tools/refs.py` | Checks every source reference against the pinned commits, and the language versions against each other |
 
 All content is in `data/`. To change a text, add a node or a scenario, edit
-the data files only; `index.html` lists them in `<script>` tags, so a new
-data file needs one line there.
+the data files only; a new data file needs one line in `files` of
+`data/meta.js`.
+
+## Languages
+
+English (`data/en/`) is the default, Russian (`data/ru/`) is behind the switch
+in the bar; `?lang=ru` opens it directly. The two folders hold the same files
+with the same structure: ids, nodes, marks, references and the number of
+paragraphs match, only the texts differ. Change both in one commit;
+`tools/refs.py` fails with `DIVERGED` when they drift apart.
 
 ## Source references
 
@@ -46,10 +55,12 @@ Write no statement about the code without a reference next to it.
    next to this repository; `--repo tun=PATH` and `--repo kt=PATH` point it
    elsewhere. The other repositories must be checked out at the commits
    pinned in `data/meta.js`, otherwise line numbers drift.
-3. A `BROKEN` line means the code moved or was renamed. Open the place, fix
+3. A `DIVERGED` line means the language versions of a file no longer have
+   the same structure; it names the first difference.
+4. A `BROKEN` line means the code moved or was renamed. Open the place, fix
    the reference **and reread the text next to it**: a moved symbol often
    means changed behaviour.
-4. Commit `data/refs.gen.js` together with the data.
+5. Commit `data/refs.gen.js` together with the data.
 
 A push to `lx-1.15` that touches this folder publishes the site
 (`.github/workflows/lx-arch-map.yml`).

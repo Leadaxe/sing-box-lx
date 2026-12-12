@@ -4,8 +4,8 @@ write data/refs.gen.js (reference -> line number).
 
 A reference is "<kind>:<path>#<Symbol>"; "#<Symbol>" is optional, <path> may
 be a directory. Kinds, their repositories, commits and path prefixes are read
-from data/meta.js. Run after every change of data/*.js and after bumping the
-commits:
+from data/meta.js. Run after every change of the data files and after bumping
+the commits:
 
     python3 docs-lx/arch-map/tools/refs.py [--repo tun=PATH] [--repo kt=PATH]
 
@@ -13,8 +13,12 @@ Where a repository is looked for by default: this repository for the kind
 whose url ends in sing-box-lx, submodules/sing-tun for sing-tun-lx, a sibling
 folder named after the url otherwise (../LxBox).
 
-Exit code 1 means a reference no longer resolves: the code moved, fix the
-reference (and the text next to it) before publishing.
+The texts exist once per language, in data/<lang>/. The script also checks
+that the versions of every file have the same structure: the same ids, nodes,
+marks and references in the same order, and the same number of strings.
+
+Exit code 1 means a reference no longer resolves (the code moved: fix the
+reference and the text next to it) or the language versions diverged.
 """
 import argparse
 import json
@@ -25,6 +29,9 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 REPO = re.compile(r'(\w+):\s*\{\s*url:\s*"([^"]+)",\s*sha:\s*"([0-9a-f]{40})"(?:,\s*base:\s*"([^"]*)")?')
+STRUCT = re.compile(r'\b(?:id|node|zone|lang|lx|go)\s*:\s*(?:"[^"]*"|true)|"\w+:[^"#\s]+(?:#[^"]+)?"')
+STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+KEY = re.compile(r"^\s*(\w+)\s*:", re.M)
 DECL = re.compile(r"\b(func|type|const|var|fun|class|interface|object|Future|static)\b")
 
 
@@ -55,9 +62,32 @@ def main():
 
     ref_re = re.compile(r'"((?:' + "|".join(kinds) + r'):[^"#]+(?:#[^"]+)?)"')
     refs = set()
-    for path in sorted((HERE / "data").glob("*.js")):
-        if path.name not in ("refs.gen.js", "meta.js"):
-            refs.update(ref_re.findall(path.read_text(encoding="utf-8")))
+    for path in sorted((HERE / "data").glob("*/*.js")):
+        refs.update(ref_re.findall(path.read_text(encoding="utf-8")))
+
+    # the language versions must not diverge
+    langs = re.findall(r'"(\w+)"', re.search(r"langs:\s*\[([^\]]*)\]", meta).group(1))
+    files = re.findall(r'"([\w.-]+\.js)"', re.search(r"files:\s*\[([^\]]*)\]", meta).group(1))
+    diverged = []
+    for name in files:
+        seen = {}
+        for lang in langs:
+            path = HERE / "data" / lang / name
+            if not path.exists():
+                diverged.append(f"{lang}/{name}  (missing)")
+                continue
+            text = path.read_text(encoding="utf-8")
+            shape = KEY.findall(text) if name == "ui.js" else STRUCT.findall(text)
+            seen[lang] = (shape, len(STRING.findall(text)))
+        base = langs[0]
+        for lang in langs[1:]:
+            if base not in seen or lang not in seen:
+                continue
+            if seen[base][0] != seen[lang][0]:
+                pair = next(((a, b) for a, b in zip(seen[base][0], seen[lang][0]) if a != b), ("length", "length"))
+                diverged.append(f"{name}  ({base}: {pair[0]}  /  {lang}: {pair[1]})")
+            elif seen[base][1] != seen[lang][1]:
+                diverged.append(f"{name}  ({base}: {seen[base][1]} strings  /  {lang}: {seen[lang][1]} strings)")
 
     lines, broken, skipped, cache = {}, [], set(), {}
     for ref in sorted(refs):
@@ -105,7 +135,9 @@ def main():
         print(f"warning: commit {kinds[kind]['sha'][:9]} not found in {kinds[kind]['path']}; '{kind}:' references were not checked (pass --repo {kind}=PATH)")
     for item in broken:
         print("BROKEN  " + item)
-    return 1 if broken else 0
+    for item in diverged:
+        print("DIVERGED  " + item)
+    return 1 if broken or diverged else 0
 
 
 if __name__ == "__main__":

@@ -3,7 +3,10 @@
 // works from file:// as well as from a web server.
 (function () {
   "use strict";
-  var A = window.ARCHMAP;
+  var A = window.ARCHMAP, U = A.ui;
+  function t(key, vars) { // interface string with {name} placeholders
+    return U[key].replace(/\{(\w+)\}/g, function (_, k) { return vars[k]; });
+  }
   var $ = function (id) { return document.getElementById(id); };
   var nodes = {};      // id -> {node, layer, index}
   var state = { scen: -1, step: 0, sel: null, selLayer: null, timer: null };
@@ -33,7 +36,7 @@
   function badge(lx) {
     if (!lx) return null;
     var b = el("span", "badge" + (lx === "part" ? " part" : ""), lx === "part" ? "+lx" : "lx");
-    b.title = lx === "part" ? "Апстримный код с нашими вставками" : "Наше добавление к апстриму";
+    b.title = lx === "part" ? U.badgePartTitle : U.badgeLxTitle;
     return b;
   }
   // "core:route/route.go#matchRule" -> link to the pinned commit
@@ -63,31 +66,43 @@
 
   // ---------- header ----------
   function renderMeta() {
-    $("m-line").textContent = A.meta.line;
+    document.title = U.docTitle;
+    document.querySelector('meta[name="description"]').content = U.docDesc;
+    $("t-eyebrow").textContent = t("eyebrow", { line: A.meta.line });
+    $("t-h1").textContent = U.h1;
+    $("t-lede").textContent = U.lede;
+    $("t-foot").textContent = U.foot;
+    $("t-lx").textContent = U.lxOnly;
+    $("t-switch").title = U.lxOnlyTitle;
+    $("theme").title = U.themeTitle; $("theme").setAttribute("aria-label", U.themeTitle);
+    $("map").setAttribute("aria-label", U.mapLabel);
+    $("rail").setAttribute("aria-label", U.railLabel);
+    $("grip").setAttribute("aria-label", U.gripLabel);
+    var other = A.langs.filter(function (l) { return l !== A.lang; })[0], lb = $("lang");
+    lb.textContent = other.toUpperCase();
+    lb.title = U.langTitle; lb.setAttribute("aria-label", U.langTitle);
+    lb.addEventListener("click", function () {
+      try { localStorage.setItem("archmap-lang", other); } catch (e) {}
+      location.href = location.pathname + "?lang=" + other + location.hash;
+    });
     var meta = $("meta");
     var core = A.meta.repos.core;
-    var a = el("a", null, "срез " + core.sha.slice(0, 9));
+    var a = el("a", null, t("snapshot", { sha: core.sha.slice(0, 9) }));
     a.href = core.url + "/tree/" + core.sha;
-    add(meta, add(el("span"), a), el("span", null, "от " + A.meta.date),
-      el("span", null, A.layers.length + " слоёв · " + Object.keys(nodes).length + " узлов"));
+    add(meta, add(el("span"), a), el("span", null, t("snapshotDate", { date: A.meta.date })),
+      el("span", null, t("counts", { layers: A.layers.length, nodes: Object.keys(nodes).length })));
   }
 
   function renderTabs() {
     var tabs = $("tabs");
     tabs.textContent = "";
-    var over = button("tab", "Обзор", function () { stopScenario(); select(null); });
+    var over = button("tab", U.overview, function () { stopScenario(); select(null); });
     over.setAttribute("aria-selected", state.scen < 0);
     add(tabs, over);
     A.scenarios.forEach(function (s, i) {
       var b = button("tab", null, function () { startScenario(i, 0); });
       add(b, el("span", "play", "▶"), document.createTextNode(s.title));
       b.setAttribute("aria-selected", state.scen === i);
-      add(tabs, b);
-    });
-    (A.planned || []).forEach(function (t) {
-      var b = el("button", "tab", t);
-      b.disabled = true;
-      b.title = "Сценарий в работе";
       add(tabs, b);
     });
   }
@@ -247,7 +262,7 @@
 
   function renderIntro() {
     var p = panel();
-    add(p, el("div", "crumb", "Обзор"), el("h2", null, A.intro.title));
+    add(p, el("div", "crumb", U.overview), el("h2", null, A.intro.title));
     var start = el("div", "start");
     A.intro.cards.forEach(function (c, i) {
       var b = button(null, null, function () {
@@ -261,15 +276,15 @@
       add(start, b);
     });
     add(p, start);
-    add(p, el("h3", null, "Все сценарии"));
+    add(p, el("h3", null, U.allScenarios));
     var all = el("ul", "list");
     A.scenarios.forEach(function (s, i) {
       var b = button(null, null, function () { startScenario(i, 0); });
-      add(b, add(el("div", "lt"), el("span", null, "▶ " + s.title), el("span", "cnt", s.steps.length + " шагов")), el("div", "lb", s.lead));
+      add(b, add(el("div", "lt"), el("span", null, "▶ " + s.title), el("span", "cnt", t("nSteps", { n: s.steps.length }))), el("div", "lb", s.lead));
       add(all, add(el("li"), b));
     });
     add(p, all);
-    add(p, el("h3", null, "Как читать карту"));
+    add(p, el("h3", null, U.howToRead));
     paras(p, A.intro.how);
     var lg = el("div", "legend");
     function row(cls, text, lx, desc) {
@@ -278,15 +293,15 @@
       return add(el("div"), n, el("span", null, desc));
     }
     add(lg,
-      row("", "узел", null, "код апстримного sing-box"),
-      row("lxpart", "узел", "part", "апстримный код с нашими вставками"),
-      row("lx", "узел", true, "наше добавление"));
+      row("", U.legendNode, null, U.legendUpstream),
+      row("lxpart", U.legendNode, "part", U.legendPart),
+      row("lx", U.legendNode, true, U.legendLx));
     var langs = {};
     A.layers.forEach(function (l) { l.nodes.forEach(function (n) { if (n.lang) langs[n.lang] = 1; }); });
     Object.keys(langs).forEach(function (k) {
       var n = el("span", "node");
-      add(n, el("span", "lang lang-" + k.toLowerCase(), k), el("span", null, "узел"));
-      add(lg, add(el("div"), n, el("span", null, "код на " + k)));
+      add(n, el("span", "lang lang-" + k.toLowerCase(), k), el("span", null, U.legendNode));
+      add(lg, add(el("div"), n, el("span", null, t("legendLang", { lang: k }))));
     });
     add(p, lg);
   }
@@ -306,7 +321,7 @@
     add(p, crumb, el("h2", null, n.title), el("p", "brief", n.brief));
     paras(p, n.what);
     if (n.inside) {
-      add(p, el("h3", null, "Что внутри, по порядку"));
+      add(p, el("h3", null, U.inside));
       var ol = el("ol", "inside");
       n.inside.forEach(function (s) {
         var li = el("li", s.lx ? "lx" : null);
@@ -316,15 +331,15 @@
       });
       add(p, ol);
     }
-    if (n.iface) add(p, el("h3", null, "Интерфейс"), el("div", "iface", n.iface));
-    if (n.src && n.src.length) add(p, el("h3", null, "Исходники"), srcList(n.src));
+    if (n.iface) add(p, el("h3", null, U.iface), el("div", "iface", n.iface));
+    if (n.src && n.src.length) add(p, el("h3", null, U.sources), srcList(n.src));
     var uses = scenarioUses(id);
     if (uses.length) {
-      add(p, el("h3", null, "В сценариях"));
+      add(p, el("h3", null, U.inScenarios));
       var ul = el("ul", "list");
       uses.forEach(function (u) {
         var b = button(null, null, function () { startScenario(u.si, u.i, true); });
-        add(b, el("div", "lt", u.s.title + " · шаг " + (u.i + 1)), el("div", "lb", u.st.title));
+        add(b, el("div", "lt", t("stepN", { title: u.s.title, n: u.i + 1 })), el("div", "lb", u.st.title));
         add(ul, add(el("li"), b));
       });
       add(p, ul);
@@ -333,7 +348,7 @@
 
   function renderLayer(id) {
     var layer = A.layers.filter(function (l) { return l.id === id; })[0], p = panel();
-    add(p, el("div", "crumb", "Слой"), el("h2", null, layer.title), el("p", "brief", layer.lead));
+    add(p, el("div", "crumb", U.layer), el("h2", null, layer.title), el("p", "brief", layer.lead));
     var ul = el("ul", "list");
     layer.nodes.forEach(function (n) {
       var b = button(null, null, function () { select(n.id); });
@@ -377,14 +392,14 @@
   function renderScenario() {
     var sc = A.scenarios[state.scen], st = sc.steps[state.step], p = panel();
     var rec = nodes[st.node];
-    add(p, el("div", "crumb", "Сценарий · " + sc.title));
+    add(p, el("div", "crumb", t("scenario", { title: sc.title })));
 
     var pl = el("div", "player");
     var prev = button(null, "◀", function () { pause(); go(state.step - 1); });
-    prev.disabled = state.step === 0; prev.title = "Предыдущий шаг (←)";
-    var play = button("go", state.timer ? "❚❚ Пауза" : "▶ Играть", function () { state.timer ? pause() : playFrom(); });
+    prev.disabled = state.step === 0; prev.title = U.prevTitle;
+    var play = button("go", state.timer ? U.pause : U.play, function () { state.timer ? pause() : playFrom(); });
     var next = button(null, "▶", function () { pause(); go(state.step + 1); });
-    next.disabled = state.step === sc.steps.length - 1; next.title = "Следующий шаг (→)";
+    next.disabled = state.step === sc.steps.length - 1; next.title = U.nextTitle;
     add(pl, prev, play, next, el("span", "count", (state.step + 1) + " / " + sc.steps.length));
     add(p, pl);
 
@@ -404,18 +419,18 @@
     if (st.src) add(p, srcList(st.src));
 
     var w = onWire(sc, state.step);
-    if (w) add(p, el("h3", null, "Что сейчас на проводе"), w);
-    add(p, el("h3", null, sc.passTitle || "Что ядро знает о соединении"), passport(sc, state.step));
+    if (w) add(p, el("h3", null, U.onWire), w);
+    add(p, el("h3", null, sc.passTitle || U.passport), passport(sc, state.step));
 
     if (state.step === 0) {
-      add(p, el("h3", null, "Условия сценария"), el("p", "muted", sc.lead));
+      add(p, el("h3", null, U.conditions), el("p", "muted", sc.lead));
       var det = el("details", "cfg");
       det.open = true;
-      add(det, el("summary", null, "конфиг, на котором идёт сценарий"), el("pre", null, sc.config.join("\n")));
+      add(det, el("summary", null, U.configSummary), el("pre", null, sc.config.join("\n")));
       add(p, det);
     }
 
-    add(p, el("h3", null, "Все шаги"));
+    add(p, el("h3", null, U.allSteps));
     var ol = el("ol", "steps");
     sc.steps.forEach(function (s, i) {
       var li = el("li", i < state.step ? "done" : i === state.step ? "cur" : null);
@@ -432,7 +447,7 @@
   function writeHash() {
     var h = state.scen >= 0 ? "s=" + A.scenarios[state.scen].id + ":" + (state.step + 1)
       : state.sel ? "n=" + state.sel : state.selLayer ? "l=" + state.selLayer : "";
-    history.replaceState(null, "", h ? "#" + h : location.pathname + location.search);
+    history.replaceState(null, "", location.pathname + location.search + (h ? "#" + h : ""));
   }
   function refresh(animate) {
     renderTabs();
@@ -449,7 +464,7 @@
     if (state.scen >= 0 && id) { // peek at a node while a scenario is open
       state.sel = id; state.selLayer = null;
       refresh(false);
-      var p = $("panel-in"), back = button("cta", "← Вернуться к сценарию", function () { state.sel = null; refresh(false); });
+      var p = $("panel-in"), back = button("cta", U.backToScenario, function () { state.sel = null; refresh(false); });
       p.insertBefore(add(el("p"), back), p.firstChild);
       return;
     }

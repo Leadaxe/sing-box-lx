@@ -13,20 +13,16 @@ window.ARCHMAP = {
       dart: { url: "https://github.com/Leadaxe/LxBox", sha: "d8bf9d0aed45953602422cdd7499227dd9696acc", base: "app/lib/", label: "LxBox · lib/" }
     }
   },
-  // First screen of the panel. go: a location hash to open, or "lx" for the lx-only switch.
-  intro: {
-    title: "С чего начать",
-    cards: [
-      { t: "Проследите одно соединение", d: "Сценарий «TCP через TUN»: от пакета браузера до ответа сайта.", go: "s=tcp-tun:1" },
-      { t: "Посмотрите, как ядро живёт в Android", d: "Сценарий «Запуск на Android»: от кнопки на экране через Dart и Kotlin в Go и обратно.", go: "s=android:1" },
-      { t: "Разберите подмену адресов", d: "Сценарий «Пакеты в туннель»: как стек пересылает пакеты без сборки соединения.", go: "s=flow:1" },
-      { t: "Посмотрите, что добавили мы", d: "Переключатель «только lx» оставит на карте наши добавления к апстримному sing-box.", go: "lx" }
-    ],
-    how: [
-      "Слои идут сверху вниз в том порядке, в котором их проходит трафик: приложение, вход, сетевой стек, маршрутизация, выход, сеть. Рамка «Ядро» отделяет наш код от того, что снаружи. Слой «Каркас» трафик не обрабатывает: он собирает и запускает остальные.",
-      "Нажмите на узел, чтобы прочитать, что он делает и где его код. Нажмите на название слоя, чтобы увидеть слой целиком. В сценарии шаги листаются стрелками, пробел запускает и останавливает показ."
-    ]
-  },
+  // Languages of the texts; the first one is the default. Every file below
+  // exists in data/<lang>/ for every language (tools/refs.py checks that the
+  // versions have the same structure).
+  langs: ["en", "ru"],
+  files: [
+    "ui.js",
+    "layers-0-platform.js", "layers-1-entry.js", "layers-2-route.js", "layers-3-exit.js", "layers-4-net.js",
+    "scenario-tcp-tun.js", "scenario-udp.js", "scenario-dns.js", "scenario-flow.js",
+    "scenario-peer.js", "scenario-life.js", "scenario-android.js"
+  ],
   layers: [],
   scenarios: [],
   refs: {}
