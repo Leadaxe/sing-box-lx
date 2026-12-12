@@ -8,7 +8,6 @@
       id: "world",
       zone: "outside",
       zoneTitle: "Device · not our code",
-      hero: "App",
       title: "Device",
       lead: "What surrounds the core: apps and the networking part of the OS.",
       nodes: [

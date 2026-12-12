@@ -133,7 +133,6 @@ ARCHMAP.layers.push(
   },
   {
     id: "stack",
-    hero: "TUN stack",
     title: "TUN network stack",
     lead: "Turns IP packets into connections, or forwards them as packets with address rewriting.",
     nodes: [

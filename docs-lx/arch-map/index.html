@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
-<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/style.css?v=dev">
 </head>
 <body>
 <header class="top">
@@ -31,11 +31,11 @@
       <button class="icon" id="theme">◐</button>
     </div>
   </div>
-  <div class="wrap"><div class="rail" id="rail"></div></div>
 </div>
 
 <main class="wrap stage">
   <section class="map" id="map">
+    <div class="rail" id="rail"></div>
     <svg class="wire" id="wire" aria-hidden="true"></svg>
     <div id="layers"></div>
   </section>
@@ -50,8 +50,10 @@
   <span><a href="https://github.com/Leadaxe/sing-box-lx">Leadaxe/sing-box-lx</a></span>
 </footer>
 
-<script src="data/meta.js"></script>
+<script src="data/meta.js?v=dev"></script>
 <script>
+// "v=dev" in the file addresses is replaced with the commit at publish time, so that
+// a browser never mixes a new page with cached files of the previous version.
 // Pick the language (?lang=, then the saved choice, then the default) and load its texts.
 (function () {
   var A = window.ARCHMAP, lang = (/[?&]lang=(\w+)/.exec(location.search) || [])[1];
@@ -59,10 +61,10 @@
   if (A.langs.indexOf(lang) < 0) lang = A.langs[0];
   A.lang = lang;
   document.documentElement.lang = lang;
-  A.files.forEach(function (f) { document.write('<script src="data/' + lang + '/' + f + '"><\/script>'); });
+  A.files.forEach(function (f) { document.write('<script src="data/' + lang + '/' + f + '?v=dev"><\/script>'); });
 })();
 </script>
-<script src="data/refs.gen.js"></script>
-<script src="assets/app.js"></script>
+<script src="data/refs.gen.js?v=dev"></script>
+<script src="assets/app.js?v=dev"></script>
 </body>
 </html>
