@@ -299,9 +299,10 @@ jobs:
           export GOROOT="$HOME/go/go_osx"
           export PATH="$GOROOT/bin:$PATH"
           go version
-          # Upstream's script pins its own Go version; it has to be the
-          # toolchain of go.version, or the legacy binary drifts from the rest.
-          test "$(go env GOVERSION)" = "$(tr -d '[:space:]' < go.version)"
+          # As upstream does: only this legacy leg runs on upstream's patched Go
+          # (the VERSION its script pins, 1.26.x on the 1.14 line); the other
+          # assets stay on go.version. Check that the patched Go is the one in use.
+          test "$(go env GOVERSION)" = "go$(sed -n 's/^VERSION="\(.*\)"$/\1/p' .github/setup_go_for_macos1013.sh)"
           TAGS="$(make -f Makefile.lx -s lx-print-tags)"
           TAGS="${TAGS/with_purego,/}"
           TAGS="${TAGS/with_naive_outbound,/}"
