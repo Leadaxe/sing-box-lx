@@ -68,7 +68,8 @@ A push to `lx-1.15` that touches this folder publishes the site
 ## Fields
 
 A layer: `id`, `title`, `lead`, `nodes`; optional `zone` (`outside`,
-`platform`; the core when absent), `zoneTitle` on the first layer of a zone.
+`platform`; the core when absent), `zoneTitle` on the first layer of a zone,
+`hero` (a short name: the layer becomes a station on the rail under the tabs).
 
 A node: `id`, `title`, `brief`, `what`, `src`; optional `iface`, `inside`
 (ordered steps), `lx`, `lang` (`Dart`, `Kotlin`, `Go` — a chip on the node).

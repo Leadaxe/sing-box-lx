@@ -2,6 +2,7 @@
 ARCHMAP.layers.push(
   {
     id: "route",
+    hero: "Router",
     title: "Routing",
     lead: "Decides which outbound a connection goes through.",
     nodes: [

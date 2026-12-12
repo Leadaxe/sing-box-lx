@@ -3,6 +3,7 @@ ARCHMAP.layers.push({
   id: "net",
   zone: "outside",
   zoneTitle: "Сеть · не наш код",
+  hero: "Сеть",
   title: "Сеть",
   lead: "То, что за пределами устройства.",
   nodes: [

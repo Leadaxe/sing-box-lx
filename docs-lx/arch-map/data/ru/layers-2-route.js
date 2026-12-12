@@ -2,6 +2,7 @@
 ARCHMAP.layers.push(
   {
     id: "route",
+    hero: "Роутер",
     title: "Маршрутизация",
     lead: "Решает, через какой выход пойдёт соединение.",
     nodes: [

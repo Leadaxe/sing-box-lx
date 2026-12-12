@@ -66,6 +66,7 @@ ARCHMAP.layers.push(
   },
   {
     id: "outbound",
+    hero: "Outbound",
     title: "Outbounds and endpoints",
     lead: "Can open a connection to the destination address, directly or through a server.",
     nodes: [
@@ -202,6 +203,7 @@ ARCHMAP.layers.push(
   },
   {
     id: "dialer",
+    hero: "Dialer",
     title: "Dialer and network",
     lead: "The last step: a real socket on a real interface.",
     nodes: [

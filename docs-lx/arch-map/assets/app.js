@@ -158,34 +158,29 @@
     markRail(sc ? nodes[sc.steps[state.step].node].index : -1);
   }
 
-  // ---------- rail: the path of traffic, down the left edge of the map ----------
+  // ---------- rail: the path of traffic at a glance ----------
   var stations = [];
   function renderRail() {
-    var rail = $("rail");
+    var rail = $("rail"), track = el("div", "rail-track");
     A.layers.forEach(function (layer, li) {
+      if (!layer.hero) return;
       var b = button("station", null, function () {
         var box = document.querySelector('.layer[data-layer="' + layer.id + '"]');
         window.scrollBy({ top: box.getBoundingClientRect().top - $("bar").offsetHeight - 14, behavior: "smooth" });
       });
+      add(b, el("i"), el("span", null, layer.hero));
       b.title = layer.title;
-      b.setAttribute("aria-label", layer.title);
-      stations.push({ el: b, index: li, id: layer.id });
-      add(rail, b);
+      stations.push({ el: b, index: li });
+      add(track, b);
     });
-    add(rail, el("b", "pkt"));
-    placeRail();
-  }
-  function placeRail() { // a station sits at the height of its layer's title
-    var top = $("map").getBoundingClientRect().top;
-    stations.forEach(function (s) {
-      var box = document.querySelector('.layer[data-layer="' + s.id + '"]');
-      s.el.style.top = (box.getBoundingClientRect().top - top + 22) + "px";
-    });
+    add(rail, add(track, el("b", "pkt")));
   }
   function markRail(layerIndex) {
-    stations.forEach(function (s) {
-      s.el.classList.toggle("on", s.index === layerIndex);
-      s.el.classList.toggle("past", layerIndex >= 0 && s.index < layerIndex);
+    var cur = -1;
+    stations.forEach(function (s, i) { if (layerIndex >= s.index) cur = i; });
+    stations.forEach(function (s, i) {
+      s.el.classList.toggle("on", i === cur);
+      s.el.classList.toggle("past", layerIndex >= 0 && i < cur);
     });
     $("rail").classList.toggle("live", layerIndex >= 0);
   }
@@ -541,7 +536,7 @@
     if (e.key === "Escape") { stopScenario(); select(null); }
   });
   var rz = 0;
-  window.addEventListener("resize", function () { clearTimeout(rz); rz = setTimeout(function () { placeRail(); drawWire(false); }, 120); });
+  window.addEventListener("resize", function () { clearTimeout(rz); rz = setTimeout(function () { drawWire(false); }, 120); });
 
   window.addEventListener("hashchange", readHash);
 

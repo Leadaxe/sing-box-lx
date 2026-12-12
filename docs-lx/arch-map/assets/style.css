@@ -58,21 +58,26 @@ h1{font:600 clamp(38px,6.5vw,60px)/1.02 var(--f-display);margin:.25em 0 .2em;let
 .lang-btn{font:500 12px var(--f-mono);letter-spacing:.04em}
 .icon{border:1px solid var(--line);background:var(--surface);border-radius:8px;width:34px;height:34px;cursor:pointer;font-size:16px;line-height:1}
 
-/* rail: runs down the left edge of the map */
-.rail{position:absolute;left:0;top:0;bottom:0;width:14px;z-index:4}
-.rail::before{content:"";position:absolute;left:6px;top:0;bottom:0;width:2px;background:repeating-linear-gradient(180deg,var(--line) 0 6px,transparent 6px 10px)}
-.station{all:unset;cursor:pointer;position:absolute;left:0;width:10px;height:10px;border-radius:50%;background:var(--bg);border:2px solid var(--line);transition:all .25s}
-.station:hover{border-color:var(--accent)}
-.station:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.station.past{border-color:var(--accent);background:var(--accent-soft)}
-.station.on{border-color:var(--accent);background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft),0 0 10px var(--accent)}
-.rail .pkt{position:absolute;left:2px;top:0;width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent),0 -14px 12px -6px var(--accent);animation:run 16s linear infinite;pointer-events:none}
+/* rail */
+.rail{padding:0 4px 9px}
+.rail-track{position:relative;display:flex;justify-content:space-between;align-items:flex-start}
+.rail-track::before{content:"";position:absolute;left:6px;right:6px;top:5px;height:2px;background:repeating-linear-gradient(90deg,var(--line) 0 6px,transparent 6px 10px)}
+.station{all:unset;cursor:pointer;position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;font:500 11px/1.2 var(--f-mono);letter-spacing:.03em;color:var(--muted);white-space:nowrap}
+.station:first-of-type{align-items:flex-start}
+.station:last-of-type{align-items:flex-end}
+.station i{width:12px;height:12px;border-radius:50%;background:var(--bg);border:2px solid var(--line);transition:all .25s}
+.station:hover{color:var(--accent)}
+.station:hover i{border-color:var(--accent)}
+.station.past i{border-color:var(--accent);background:var(--accent-soft)}
+.station.on{color:var(--accent)}
+.station.on i{border-color:var(--accent);background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft),0 0 10px var(--accent)}
+.rail .pkt{position:absolute;top:2px;left:0;width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);animation:run 6s cubic-bezier(.45,0,.55,1) infinite;pointer-events:none}
 .rail.live .pkt{display:none}
-@keyframes run{0%{top:0;opacity:0}3%{opacity:1}97%{opacity:1}100%{top:calc(100% - 10px);opacity:0}}
+@keyframes run{0%{left:0;opacity:0}6%{opacity:1}94%{opacity:1}100%{left:calc(100% - 8px);opacity:0}}
 
 /* stage */
 .stage{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:28px;padding-block:24px 60px;align-items:start}
-.map{position:relative;padding-left:30px}
+.map{position:relative}
 /* zones: what is outside, the app, the core */
 .zone{position:relative;border-radius:18px;padding:30px 14px 0;margin-bottom:26px;border:1.5px solid transparent}
 .zone::after{content:"";position:absolute;left:50%;bottom:-28px;width:1px;height:27px;background:var(--line)}
@@ -125,7 +130,7 @@ body.lx-only .layer-l{opacity:.5}
 body.playing .node:not(.seen):not(.now){opacity:.55}
 
 /* panel */
-.panel{position:sticky;top:calc(var(--bar-h) + 18px);max-height:calc(100vh - var(--bar-h) - 36px);background:var(--surface);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
+.panel{position:sticky;top:calc(var(--bar-h) + 50px);max-height:calc(100vh - var(--bar-h) - 68px);background:var(--surface);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
 .grip{display:none}
 .panel-in{overflow:auto;padding:20px 22px 24px;overscroll-behavior:contain}
 .panel h2{font:600 26px/1.1 var(--f-display);margin:0 0 6px}
@@ -233,7 +238,7 @@ details.cfg pre{margin:8px 0 4px;font:12.5px/1.5 var(--f-mono);white-space:pre-w
   .panel h2{font-size:22px}
   .switch .lbl{display:none}
   .zone{padding:28px 8px 0}
-  .map{padding-left:22px}
+  .station{font-size:10px}
   header.top{padding-block:28px 16px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
