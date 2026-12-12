@@ -11,6 +11,8 @@
 
 Ядро подменяет sing-box без переделок: бинарь по-прежнему называется `sing-box`, конфиг — тот же JSON sing-box, а `-lx` есть только в строке версии. Каждый релиз `upstream/stable` вливается в форк; сборка без тегов форка и конфиг без его полей ведут себя как апстрим, байт в байт.
 
+**[Интерактивная карта архитектуры →](https://leadaxe.github.io/sing-box-lx/?lang=ru)** Как трафик проходит через ядро, слой за слоем: входы, стек TUN, маршрутизация, DNS, внутренний NAT, выходы, стык с Android-приложением. Семь сценариев по шагам, у каждого шага ссылка на код. Карта описывает линию 1.15.
+
 Проект бесплатный и развивается в свободное время — если он вам полезен, **[поддержите его](docs-lx/donate.ru.md)**.
 
 ## Что вы получаете
@@ -360,6 +362,7 @@ upstream/stable  ──merge──►  lx  =  upstream  +  швы // lx  +  lx-�
 
 | | |
 |---|---|
+| Карта архитектуры | [leadaxe.github.io/sing-box-lx](https://leadaxe.github.io/sing-box-lx/?lang=ru) ([EN](https://leadaxe.github.io/sing-box-lx/)) — интерактивная: слои ядра, путь пакета, сценарии по шагам со ссылками на код; линия 1.15 |
 | Обзор конфигурации | [docs-lx/lx-config.ru.md](docs-lx/lx-config.ru.md) ([EN](docs-lx/lx-config.md)) — каждое поле каждой фичи, с примерами |
 | Протоколы и транспорты | [docs-lx/protocols-transports.ru.md](docs-lx/protocols-transports.ru.md) ([EN](docs-lx/protocols-transports.md)) — XHTTP, AmneziaWG, MASQUE, REALITY, VLESS `encryption`, TrustTunnel в деталях |
 | Как устроены протоколы Xray | [docs-lx/xray-protocols-explained.ru.md](docs-lx/xray-protocols-explained.ru.md) ([EN](docs-lx/xray-protocols-explained.md)) — REALITY, Vision, XHTTP, VLESS `encryption`: механика, примеры Xray ↔ sing-box-lx |
