@@ -28,6 +28,56 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### v1.15.0-lx.1-rc.4
+
+> Не выпущен.
+
+Синк линии 1.15 с апстримом `v1.15.0-beta.1` (`upstream/testing` `f2f39e661`, 2026-12-12; SPEC 155):
+у апстрима это первая бета. Ветку `testing` снова перезалили (теперь она стоит на `v1.14.9`), прежняя
+база `bbfdc9d5c` в неё не входит, поэтому мерж трёхсторонний с явной базой `bbfdc9d5c`; вершина
+`testing` теперь предок `lx-1.15`, следующий синк считается от неё. 17 конфликтов, все на швах lx.
+Форк `sing-tun` влит до пина `5f062b671157` (ветка `lx-1.15` = `0aaab12`, без конфликтов, наша дельта
+совпала байт в байт); `wireguard-go` и `utls` не менялись. Go 1.27.5, как у апстрима.
+
+Что пришло от апстрима (главное):
+
+- HTTP/2 у клиентов и серверов переведён на `net/http` (новый пакет `transport/http2client`):
+  HTTP-прокси, MASQUE, v2ray HTTP, gRPC lite. HTTP/3 при таймауте QUIC-рукопожатия теперь уходит
+  на HTTP/2.
+- `masque-client`: ключи `protocol`, `http2_connect_mode` (`extended`/`plain`),
+  `capsule_include_context_id`, `address` (статические адреса туннеля без ADDRESS_REQUEST).
+- Новый endpoint IKEv2 (`ikev2-client`, `ikev2-server`) и DNS-сервер `ikev2`, тег `with_ikev2`.
+- OpenVPN и OpenConnect на переделанных сессиях `sing-openvpn`/`sing-openconnect`; общая обработка
+  DNS search domain у VPN.
+- Поставщики сертификатов создаются до endpoint'ов и разрешаются одинаково для endpoint'ов и TLS.
+- TUN: ключ `file_descriptor` убран (внешний дескриптор Linux теперь обрабатывает стек sing-tun);
+  Android: auto-redirect и маршруты платформы, мостовой IPv4 на мобильной сети.
+- Tailscale 1.106.3 и переавторизация; REALITY: фолбэк-запрос на `net/http`.
+
+Что сделано у нас:
+
+- 🔧 **MASQUE, профиль `cloudflare` на апстримных ключах** (SPEC 110). Три шва профиля апстрим
+  сделал своими ключами с тем же смыслом: токен `cf-connect-ip` → `protocol`, статические адреса →
+  `address`, капсулы без context ID → `capsule_include_context_id: false`. Профиль теперь заполняет эти
+  ключи, если их нет в конфиге; наш ключ `address` снят, его место занял апстримный с тем же именем и
+  смыслом, конфиги не меняются. Свой остался обычный CONNECT на HTTP/2 с заголовками
+  `Cf-Connect-Proto`/`Pq-Enabled` и `Capsule-Protocol`: у апстримного `plain` провод другой (без
+  `Capsule-Protocol`), против WARP он не проверялся. Срок ответа CONNECT на HTTP/3 (3 с), настройка
+  `0x276` и отказ от HTTP/1.1 — без изменений. Две мелочи ушли с переходом: отладочная строка о
+  проигнорированном ADDRESS_ASSIGN и context ID в капсулах HTTP/3 без датаграмм (WARP так не ходит).
+- 🔧 SPEC 161 перенесён на новый HTTP/2: апстрим по-прежнему не ограничивает обмен CONNECT сам,
+  `handshakeContextLx` стоит в `roundTripHTTP2`, `connectAndClose`, `openTunnelHTTP1AndClose` и в
+  `openStream` HTTP/3.
+- 🔧 gRPC lite: пути `service_name` в форме Xray (SPEC 093) — на новом клиенте и сервере. Наша правка
+  утечки при неудачном дозвоне v2ray HTTP/2 и gRPC lite снята: новый `http2client` закрывает поток сам.
+  Тест SPEC 082 оставлен на чтение тела; половина про отложенную установку ушла вместе с кодом.
+- 🔧 SPEC 092 (имя и тег в ошибке создания) перенесён на новое место создания поставщиков сертификатов;
+  SPEC 175 в поставщике Tailscale — внутрь новой стадии `Start`.
+- 🆕 Тег `with_ikev2` добавлен в `LX_TAGS`, в базовый набор `lx-ci` и в AAR, как `with_openvpn`.
+
+`lx-ci` на вершине синка: см. SPEC 155 §5a. Не проверено: живой WARP (оба вида CONNECT), IKEv2 на
+живом сервере, устройство.
+
 #### v1.15.0-lx.1-rc.3
 
 Третий пререлиз линии 1.15 с ветки `lx-1.15` (SPEC 155): всё из `rc.2` и из `lx`
