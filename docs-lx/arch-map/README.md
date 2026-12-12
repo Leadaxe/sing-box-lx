@@ -14,6 +14,7 @@ double click on `index.html` as well.
 | `data/<lang>/ui.js` | Interface strings and the cards of the first screen |
 | `data/refs.gen.js` | Generated: source reference → line number. Do not edit |
 | `assets/app.js`, `assets/style.css` | Renderer. No texts and no facts about the code live here |
+| `tools/text.js` | Writes the plain-text twin of the map (`text/<lang>.html`) and `sitemap.xml` for search engines. The publish job runs it; the output is not committed |
 | `tools/refs.py` | Checks every source reference against the pinned commits, and the language versions against each other |
 
 All content is in `data/`. To change a text, add a node or a scenario, edit

@@ -3,8 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>sing-box-lx core map</title>
-<meta name="description" content="Interactive architecture map of sing-box-lx: layers, the path of a packet, routing, DNS, internal NAT.">
+<title>How sing-box works: interactive map of the core, layer by layer</title>
+<meta name="description" content="How sing-box works inside: inbounds, the TUN stack, sniffing, routing rules, DNS and fakeip, internal NAT, outbounds and endpoints. Seven step-by-step scenarios follow a packet through the core, every step linked to the source code. Based on sing-box-lx 1.15.">
+<link rel="canonical" href="https://leadaxe.github.io/sing-box-lx/">
+<link rel="alternate" hreflang="en" href="https://leadaxe.github.io/sing-box-lx/">
+<link rel="alternate" hreflang="ru" href="https://leadaxe.github.io/sing-box-lx/?lang=ru">
+<link rel="alternate" hreflang="x-default" href="https://leadaxe.github.io/sing-box-lx/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="How sing-box works: interactive map of the core">
+<meta property="og:description" content="Follow a packet through sing-box layer by layer: TUN, sniffing, routing, DNS, internal NAT, outbounds. Every step is linked to the source code.">
+<meta property="og:url" content="https://leadaxe.github.io/sing-box-lx/">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"TechArticle","headline":"How sing-box works: interactive map of the core, layer by layer","description":"How sing-box works inside: inbounds, the TUN stack, sniffing, routing rules, DNS and fakeip, internal NAT, outbounds and endpoints, with step-by-step scenarios linked to the source code.","inLanguage":["en","ru"],"url":"https://leadaxe.github.io/sing-box-lx/","about":["sing-box","sing-box-lx","proxy","VPN","TUN","routing","DNS"],"author":{"@type":"Organization","name":"Leadaxe","url":"https://github.com/Leadaxe"},"isBasedOn":"https://github.com/Leadaxe/sing-box-lx"}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
@@ -13,9 +24,9 @@
 <body>
 <header class="top">
   <div class="wrap">
-    <div class="eyebrow" id="t-eyebrow"></div>
-    <h1 id="t-h1"></h1>
-    <p class="lede" id="t-lede"></p>
+    <div class="eyebrow" id="t-eyebrow">sing-box-lx · line 1.15</div>
+    <h1 id="t-h1">How sing-box works</h1>
+    <p class="lede" id="t-lede">An interactive map of the sing-box-lx core, a fork of sing-box: the layers traffic passes through, from an app's packet to a socket on the network. Click a node to read what it does, or run a scenario and follow one connection step by step.</p>
     <div class="meta" id="meta"></div>
   </div>
 </header>
@@ -41,12 +52,13 @@
   </section>
   <aside class="panel" id="panel" aria-live="polite">
     <button class="grip" id="grip"></button>
-    <div class="panel-in" id="panel-in"></div>
+    <div class="panel-in" id="panel-in"><noscript><p>The interactive map needs JavaScript. The same content as plain text: <a href="text/en.html">How sing-box works, layer by layer</a>.</p></noscript></div>
   </aside>
 </main>
 
 <footer class="wrap foot">
-  <span id="t-foot"></span>
+  <span id="t-foot">The map describes the code snapshot named at the top of the page. Source links point at that snapshot.</span>
+  <span><a id="t-text" href="text/en.html">Text version</a></span>
   <span><a href="https://github.com/Leadaxe/sing-box-lx">Leadaxe/sing-box-lx</a></span>
 </footer>
 

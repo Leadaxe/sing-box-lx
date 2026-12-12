@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://leadaxe.github.io/sing-box-lx/sitemap.xml

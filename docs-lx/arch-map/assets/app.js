@@ -68,6 +68,8 @@
   function renderMeta() {
     document.title = U.docTitle;
     document.querySelector('meta[name="description"]').content = U.docDesc;
+    $("t-text").textContent = U.textVersion;
+    $("t-text").href = "text/" + A.lang + ".html";
     $("t-eyebrow").textContent = t("eyebrow", { line: A.meta.line });
     $("t-h1").textContent = U.h1;
     $("t-lede").textContent = U.lede;
