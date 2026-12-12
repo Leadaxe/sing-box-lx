@@ -76,10 +76,10 @@ func TestClientInfoMergesProvidersInPriorityOrder(t *testing.T) {
 	info.leaseFiles = []string{leases}
 	info.loadLeases = func([]string) (map[netip.Addr]net.HardwareAddr, map[netip.Addr]string, map[string]string) {
 		return map[netip.Addr]net.HardwareAddr{
-				mustAddr(t, "192.168.20.238"): mustMAC(t, "be:ab:bd:ec:70:40"),
-			}, map[netip.Addr]string{
-				mustAddr(t, "192.168.20.238"): "iPhone-Vasya",
-			}, nil
+			mustAddr(t, "192.168.20.238"): mustMAC(t, "be:ab:bd:ec:70:40"),
+		}, map[netip.Addr]string{
+			mustAddr(t, "192.168.20.238"): "iPhone-Vasya",
+		}, nil
 	}
 	// ARP reports the bridge...
 	info.enrichARP = func(clients map[string]*clientEntry) bool {
