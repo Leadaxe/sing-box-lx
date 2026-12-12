@@ -391,7 +391,10 @@ The build after resolving the conflicts **will not pass** without the work of §
     the plain CONNECT on HTTP/2 with `Cf-Connect-Proto`/`Pq-Enabled` and `Capsule-Protocol` — upstream's `plain`
     mode sends no `Capsule-Protocol` and was not checked against WARP. The HTTP/3 CONNECT budget, setting `0x276`
     and the HTTP/1.1 refusal did not change. Upstream `597cf4e12` (HTTP/3 falls back when the QUIC handshake times
-    out) is a different place from our budget (silence after the handshake); both stay.
+    out) is a different place from our budget (silence after the handshake); both stay, but they now interact:
+    with version fallback allowed, upstream's QUIC dial gets half of the remaining deadline, so inside our 3 s budget
+    the QUIC handshake of the `cloudflare` profile is limited to 1.5 s (before, the handshake and the CONNECT answer
+    shared the 3 s). Not checked against WARP; a slow path moves to HTTP/2 sooner.
   - HTTP/2 on `net/http` (`transport/http2client`). SPEC 161: upstream still does not bound the CONNECT exchange;
     `handshakeContextLx` sits in `roundTripHTTP2`, `connectAndClose`, `openTunnelHTTP1AndClose` and the HTTP/3
     `openStream`. v2ray HTTP and gRPC lite: our dial-leak fixes are subsumed by `http2client`; the SPEC 093 paths

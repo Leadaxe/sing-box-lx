@@ -63,7 +63,8 @@ required for stable tags); this changelog section is the fallback used for pre-r
   смыслом, конфиги не меняются. Свой остался обычный CONNECT на HTTP/2 с заголовками
   `Cf-Connect-Proto`/`Pq-Enabled` и `Capsule-Protocol`: у апстримного `plain` провод другой (без
   `Capsule-Protocol`), против WARP он не проверялся. Срок ответа CONNECT на HTTP/3 (3 с), настройка
-  `0x276` и отказ от HTTP/1.1 — без изменений. Две мелочи ушли с переходом: отладочная строка о
+  `0x276` и отказ от HTTP/1.1 — без изменений, но апстримный фоллбэк по таймауту QUIC отдаёт рукопожатию
+  половину оставшегося срока: внутри наших 3 с QUIC-рукопожатие WARP теперь ограничено 1,5 с. Две мелочи ушли с переходом: отладочная строка о
   проигнорированном ADDRESS_ASSIGN и context ID в капсулах HTTP/3 без датаграмм (WARP так не ходит).
 - 🔧 SPEC 161 перенесён на новый HTTP/2: апстрим по-прежнему не ограничивает обмен CONNECT сам,
   `handshakeContextLx` стоит в `roundTripHTTP2`, `connectAndClose`, `openTunnelHTTP1AndClose` и в
