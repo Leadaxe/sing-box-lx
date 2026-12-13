@@ -54,7 +54,7 @@ working node and probes only it every `interval`, while the other nodes sleep
 
 | Knob | Value |
 |------|-------|
-| `with_lx_idle_suspend` | Mobile builds only. A desktop build that receives a config with an active key of the `lx.wg.idle` block (other than the default `build_overflow: wait`) **stops with an explicit error** instead of quietly ignoring it. The other `lx.wg` keys (`buffers`, `connected_socket`) work in any build |
+| `with_lx_idle_suspend` | Mobile builds only. A desktop build that receives a config with an active key of the `lx.wg.idle` block (other than the default `build_overflow: wait`) **starts and logs one warning** that the block is ignored; its WireGuard endpoints stay up (until 2026-12-13 it stopped with an error, [098](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) §3). The other `lx.wg` keys (`buffers`, `connected_socket`) work in any build |
 
 The reason for the split: the feature is meant for a phone with ten idle nodes, and a silent
 lack of effect is worse than an explicit refusal. Not every desktop has small receive buffers: on a

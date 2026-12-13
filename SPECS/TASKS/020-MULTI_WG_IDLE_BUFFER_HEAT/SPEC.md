@@ -322,7 +322,7 @@ Verified by the unit tests `TestSuspendIfIdle_guardSuspendedNotTouched`, `TestRe
 New (lx-owned):
 - [`route/reference_lx.go`](../../../route/reference_lx.go) — no tag: a snapshot of the upstream set, the edge counters, the "not a seed for itself" condition.
 - [`route/reachability_lx.go`](../../../route/reachability_lx.go) — `//go:build with_lx_idle_suspend` — the idle tick (pause-registered), `suspendIdleEndpoints`, `startIdleSuspend`/`stopIdleSuspend`, `OutboundReachable`, `SelectionRefs`.
-- [`route/idle_suspend_stub_lx.go`](../../../route/idle_suspend_stub_lx.go) — `//go:build !with_lx_idle_suspend` — stubs (an error if the option is set; `OutboundReachable`→true).
+- [`route/idle_suspend_stub_lx.go`](../../../route/idle_suspend_stub_lx.go) — `//go:build !with_lx_idle_suspend` — stubs (a warning and no suspend if the option is set, [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) §3; `OutboundReachable`→true).
 - [`route/reachability_common_lx.go`](../../../route/reachability_common_lx.go) — no tag: `lxWG`, `QuiesceForShutdown`.
 - [`protocol/wireguard/endpoint_ondemand_lx.go`](../../../protocol/wireguard/endpoint_ondemand_lx.go) — upstream's `on_demand` and the wake-up from the transport through our accounting.
 - [`transport/wireguard/endpoint_suspended_lx.go`](../../../transport/wireguard/endpoint_suspended_lx.go) — the wake-up hook; the seam in `resume()` — three lines.

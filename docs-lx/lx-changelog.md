@@ -28,6 +28,10 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### Не выпущено
+
+- ⚠️ **Десктопная сборка больше не падает на ключах сна WireGuard** ([SPEC 098](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) §3, решение владельца 2026-12-13). L×Box по умолчанию пишет в конфиг `lx.wg.idle` (сон 30s/5m, `lazy_build`, `build_max`), даже без WireGuard-узлов. Такой конфиг, запущенный на компьютере, ронял ядро на старте: `lx.wg.idle.* is set but this build lacks idle-suspend support; …` (жалоба в чате поддержки 13.12, Linux). `sing-box check` эту ошибку не ловил: роутер он не запускает. Теперь сборка без `with_lx_idle_suspend` стартует, пишет один `WARN` `lx.wg.idle.* is ignored: this build lacks idle-suspend support (mobile-only feature), WireGuard endpoints stay up` и держит все endpoint'ы поднятыми, как и раньше без блока. Мобильная сборка не менялась. Проверено тестами пакета `route` без тега (ключи блока по одному и вместе, явный `teardown: "0"`, `buffers` и `connected_socket` без предупреждения); собранное ядро с таким конфигом вживую не запускалось.
+
 #### v1.15.0-lx.1-rc.4
 
 Четвёртый пререлиз линии 1.15 с ветки `lx-1.15` (SPEC 155). Синк линии 1.15 с апстримом `v1.15.0-beta.1` (`upstream/testing` `f2f39e661`, 2026-12-12; SPEC 155):
