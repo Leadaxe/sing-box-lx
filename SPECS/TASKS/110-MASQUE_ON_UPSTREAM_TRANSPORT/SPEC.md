@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | R (refactor) — moving MASQUE from our own implementation to the upstream one with a thin layer for Cloudflare WARP |
-| Status | I (implemented) — 2026-11-05, branch `lx-1.15`: seams in the code, unit tests, live WARP on NanoPi (h3 and h2 — `warp=on`); not merged into `lx` (the 1.15 line is prereleases only). Not verified live: the S4 fallback on a real silent endpoint, `on_demand` against the idle timer, battery, the config mapping in LxBox and the launcher |
+| Status | I (implemented) — 2026-11-05, branch `lx-1.15`. Since 2026-12-13 there is no `cloudflare` profile: WARP is set with upstream `masque-client` keys only (§13); the `lx.sniff_guard` and SPEC 161 seams stay in the code. Not verified live: `on_demand` against the idle timer, battery, the config generator in LxBox and the launcher |
 | Resumption condition | Upstream released 1.15.0 (or a beta with a frozen `transport/masque`, `transport/http` API), or the owner decided to go earlier |
 | Upstream snapshot | `upstream/testing` = `e85872e91` (`v1.15.0-alpha.9` + 2, 2026-09-28). The branch is re-pushed with force-push: the line numbers below are valid for this commit |
 | Our code snapshot | `lx` = `1f08c056c` (`v1.14.2-lx.8`) |
@@ -23,7 +23,7 @@ the upstream client was not checked on the wire and is marked as an assumption.
 | Does the upstream `masque-client` replace our outbound | No: it does not work with WARP out of the box |
 | Keep our own transport implementation | No. We take the upstream transport, stack, lifecycle and TLS |
 | Keep our own `masque` type and our own config keys | Not required. The owner's decision 2026-09-28: the config mapping in LxBox and the launcher changes easily, key compatibility is not a constraint |
-| What stays ours | The WARP seams (§6) and the fallback to h2 on silence after the QUIC handshake |
+| What stays ours | Since 2026-12-13, nothing for WARP: the upstream `masque-client` keys cover it all (§13). The seams of §6 and §12 describe the state before that date |
 | How many keys we add | One or two: `profile` and possibly `address`. Depends on stage P1 |
 | When | After 1.15 stabilizes. The seams lie in files that upstream edits every week |
 
@@ -702,3 +702,56 @@ device hands packets only to its own peers, so the outbound runs on the upstream
 `transport/device` through the adapter `protocol/masque/device_lx.go`, without GRO. The 1.15 core accepts launcher and LxBox configs with
 `masque` nodes without a mapping change. From 2026-11-05 to 2026-11-26 the type returned
 an explanatory error (`include/masque_removed_lx.go`, removed).
+
+## 13. Upstream keys only (2026-12-13, `lx-1.15`)
+
+Upstream `v1.15.0-beta.1` gave `masque-client` the keys `protocol`, `capsule_include_context_id`,
+`address`, `http2_connect_mode` and `headers` for the plain CONNECT on h2. They express everything
+seams S1, S2, S3 and S7 did, and the profile's keys and defaults are written with the standard `tls`
+and `headers` keys. The `cloudflare` profile and the `profile`, `private_key`, `public_key` keys are
+removed; a config with them fails with "unknown field". The client certificate from the
+registration key and the pin of the endpoint key are prepared by the app. `lx.sniff_guard`
+recognises WARP by the `protocol: cf-connect-ip` token.
+
+A WARP node (secrets omitted):
+
+```json
+{
+  "type": "masque-client", "tag": "warp",
+  "server": "162.159.198.2", "server_port": 443,
+  "tls": {
+    "enabled": true, "server_name": "www.cloudflare.com",
+    "client_certificate": ["<PEM of the self-signed certificate from the registration key>"],
+    "client_key": ["<PEM of the registration key, EC PRIVATE KEY>"],
+    "certificate_public_key_sha256": ["<base64 SHA-256 of the endpoint key's PKIX DER>"]
+  },
+  "headers": { "Host": "cloudflareaccess.com", "Cf-Connect-Proto": "cf-connect-ip", "Pq-Enabled": "false" },
+  "protocol": "cf-connect-ip",
+  "capsule_include_context_id": false,
+  "http2_connect_mode": "plain",
+  "address": ["172.16.0.2/32", "<registration IPv6>/128"]
+}
+```
+
+Stand: NanoPi, core `v1.15.0-lx.1-rc.4`, check `curl … /cdn-cgi/trace` through socks. For
+comparison, the `masque` outbound with `profile: cloudflare` on the same binary.
+
+| Run | Upstream keys | `masque` outbound |
+|---|---|---|
+| `version: 3`, no fallback | 3 of 3 `warp=on` | 1 of 1 |
+| `version: 2` | 3 of 3 `warp=on` | 1 of 1 |
+| auto | 3 of 3, h3 | 1 of 1, h3 |
+| auto, outgoing UDP to the endpoint blocked (write error) | h2, 2.3 s to `warp=on` | h2, 2.4 s |
+| auto, incoming UDP from the endpoint silently dropped | h2, 7.5 s | h2, 5.4 s |
+| auto, handshake and CONNECT pass, then silence | h2 after the QUIC idle timeout, 33–40 s | h2, 35.6 s |
+| back after the block is lifted | h3 | h3 |
+
+Findings: WARP does not need the 0x276 setting (S5); the upstream fallback to h2 on QUIC silence is
+2 s slower than ours; on silence after the tunnel is up both implementations wait for the QUIC idle
+timeout (30 s), which the S4 budget did not cover. The upstream client does not log the HTTP version
+the tunnel came up on or whether it fell back.
+
+What is left: the config generator in LxBox and the launcher on the keys above; removing the `masque`
+outbound from the 1.15 line once LxBox on that line is out (the `lx.masque.idle_timeout` idle timer
+and the auto mode's memory of the working version, SPEC 121, go with it); a battery measurement of
+`on_demand` against the idle timer (§7.3).
