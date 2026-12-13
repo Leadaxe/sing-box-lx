@@ -226,7 +226,7 @@ Threshold coordination rules:
 Notes:
 - `pool_tolerance > 0` is discouraged on mobile: in that mode the group measures all candidates every cycle and wakes every sleeper outside the pool.
 - `persistent_keepalive_interval` on peers is compatible with suspend: the timer is stopped while asleep, and keepalive noise does not block falling asleep (§4.6). An awake node with keepalive keeps waking the radio; that is the user's choice.
-- Without `lx.wg.idle.suspend` the whole feature is off (kill switch, zero overhead). It exists only in the mobile AAR (`with_lx_idle_suspend`); a desktop binary given this key fails fast at start with an explicit error.
+- Without `lx.wg.idle.suspend` the whole feature is off (kill switch, zero overhead). It exists only in the mobile AAR (`with_lx_idle_suspend`); a desktop binary given this key starts, logs one warning and keeps its endpoints up (until 2026-12-13 it failed at start).
 
 ## 9. Sleep cuts no connections and keeps the bookkeeping intact
 

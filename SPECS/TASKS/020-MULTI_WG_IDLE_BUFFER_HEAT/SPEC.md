@@ -290,7 +290,7 @@ Verified by the unit tests `TestSuspendIfIdle_guardSuspendedNotTouched`, `TestRe
 
 New (lx-owned):
 - [`route/reachability_lx.go`](../../../route/reachability_lx.go) — `//go:build with_lx_idle_suspend` — the walk, the cache, the idle tick (pause-registered), `suspendIdleEndpoints`, `startIdleSuspend`/`stopIdleSuspend`, `OutboundReachable`.
-- [`route/idle_suspend_stub_lx.go`](../../../route/idle_suspend_stub_lx.go) — `//go:build !with_lx_idle_suspend` — stubs (an error if the option is set; `OutboundReachable`→true).
+- [`route/idle_suspend_stub_lx.go`](../../../route/idle_suspend_stub_lx.go) — `//go:build !with_lx_idle_suspend` — stubs (a warning and no suspend if the option is set, [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) §3; `OutboundReachable`→true).
 - [`route/reachability_common_lx.go`](../../../route/reachability_common_lx.go) — no tag: only `InvalidateReachability`.
 - [`protocol/group/reachability_lx.go`](../../../protocol/group/reachability_lx.go) — the `invalidateReachability(ctx)` hook.
 

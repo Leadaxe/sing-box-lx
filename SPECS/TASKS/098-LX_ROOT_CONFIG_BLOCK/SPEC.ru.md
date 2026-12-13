@@ -94,7 +94,7 @@
 ## 3. Правила
 
 - **Валидация на загрузке**, тексты ошибок называют полный путь ключа (`lx.wg.idle.suspend_reachable must be >= lx.wg.idle.suspend`). Опечатка в имени ключа — ошибка, не тихий дефолт (принцип 089/091).
-- **Гейт сборки** относится только к подблоку `idle`: действующий ключ в `lx.wg.idle` в сборке без `with_lx_idle_suspend` — ошибка старта (`lx.wg.idle.* is set but this build lacks idle-suspend support; …`). `build_overflow: "wait"` (значение по умолчанию) отказом не считается. `lx.wg.buffers` и `lx.wg.connected_socket` в отказе не участвуют.
+- **Гейт сборки** относится только к подблоку `idle`: действующий ключ в `lx.wg.idle` в сборке без `with_lx_idle_suspend` пропускается с одним `WARN` на старте: `lx.wg.idle.* is ignored: this build lacks idle-suspend support (mobile-only feature), WireGuard endpoints stay up`. Endpoint'ы собираются на старте и не усыпляются. `build_overflow: "wait"` (значение по умолчанию) не считается. `lx.wg.buffers` и `lx.wg.connected_socket` действуют в любой сборке и в гейте не участвуют. До 2026-12-13 гейт был ошибкой старта (`lx.wg.idle.* is set but this build lacks idle-suspend support; …`): конфиг с телефона, куда L×Box по умолчанию пишет `lx.wg.idle`, не стартовал на десктопном ядре; решение владельца 2026-12-13 — предупреждение вместо отказа.
 - **Прежние плоские имена** (`lx.wg.idle_suspend`, `idle_suspend_reachable`, `idle_teardown`, `lazy_build`, `build_max`, `build_overflow`) не принимаются: конфиг с любым из них не загружается, ошибка называет новое имя (`lx.wg.idle_suspend is moved to lx.wg.idle.suspend`). Периода, когда действуют оба написания, нет.
 - **Приоритет** для masque: ключ узла > `lx.masque.idle_timeout` > дефолт ядра (выкл).
 - **Алиасы `route.lx_idle_*` удалены** (владелец 2026-11-02). Они принимались с v1.14.1-lx.13 с предупреждением на каждый ключ; теперь поля сняты из `option/route.go` (файл вернулся к апстримному виду), конфиг с ними не загружается с ошибкой неизвестного поля, `ResolveLX` больше не возвращает предупреждений.
@@ -128,5 +128,5 @@
 Переезд в `lx.wg.idle` (6 и 7 выполнены — тесты `option` и `route` в обеих сборках, проверка готовой сборки на NanoPi; 8 — нет, ждёт LxBox):
 
 6. Конфиг с подблоком `idle` даёт роутеру и endpoint'ам те же значения, что прежний плоский; каждый из шести старых ключей — ошибка загрузки с новым именем.
-7. Сборка без `with_lx_idle_suspend` стартует с `lx.wg.buffers` и `lx.wg.connected_socket` и отказывается от действующего ключа в `lx.wg.idle`.
+7. Сборка без `with_lx_idle_suspend` стартует с `lx.wg.buffers` и `lx.wg.connected_socket`; с действующим ключом в `lx.wg.idle` тоже стартует и один раз пишет предупреждение из §3.
 8. Конфиг, сгенерированный LxBox, стартует на новом ядре; усыпление работает на устройстве.

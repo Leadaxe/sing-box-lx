@@ -60,10 +60,11 @@ explicitly.
 ## `lx.wg` — WireGuard / AmneziaWG endpoints
 
 The `idle` sub-block works only in the mobile build (`with_lx_idle_suspend`). A desktop binary
-refuses to start if `idle` sets anything that takes effect: an idle window, an explicit
-`teardown` (`"0"` included), `lazy_build`, a non-zero `build_max` or `build_overflow: "build"`.
-`sing-box check` does not start the router and accepts such keys on desktop. `buffers` and
-`connected_socket` work in every build.
+ignores it: if `idle` sets anything that takes effect (an idle window, an explicit
+`teardown` (`"0"` included), `lazy_build`, a non-zero `build_max` or `build_overflow: "build"`),
+the core starts, logs one warning and keeps every endpoint up. So a config made in L×Box, which
+writes `idle` by default, runs on a desktop as is. Until 2026-12-13 such a config was a start
+error. `buffers` and `connected_socket` work in every build.
 
 | Key | Type | Default | What it sets |
 |---|---|---|---|
@@ -118,7 +119,7 @@ a tunnel through `detour` has no socket of its own.
 
 | Message | Cause |
 |---|---|
-| `lx.wg.idle.* is set but this build lacks idle-suspend support; rebuild with -tags with_lx_idle_suspend (mobile-only feature)` | An effective `idle` key in a desktop build |
+| `lx.wg.idle.* is ignored: this build lacks idle-suspend support (mobile-only feature), WireGuard endpoints stay up` (`WARN`, the core starts) | An effective `idle` key in a desktop build |
 | `lx.wg.idle.suspend_reachable must be >= lx.wg.idle.suspend` | `suspend_reachable` below `suspend` |
 | `lx.wg.idle.<key> requires lx.wg.idle.suspend` | `suspend_reachable`, `teardown` or `lazy_build` without `suspend` |
 | `lx.wg.idle.<key> must be >= 0` | A negative duration or `build_max` |

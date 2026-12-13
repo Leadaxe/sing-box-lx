@@ -290,7 +290,7 @@ AWG-detour-guard ([awg-detour-guard-must-be-at-start]) гасит `device.Down()
 
 Новые (lx-owned):
 - [`route/reachability_lx.go`](../../../route/reachability_lx.go) — `//go:build with_lx_idle_suspend` — walk, кэш, idle-тик (pause-registered), `suspendIdleEndpoints`, `startIdleSuspend`/`stopIdleSuspend`, `OutboundReachable`.
-- [`route/idle_suspend_stub_lx.go`](../../../route/idle_suspend_stub_lx.go) — `//go:build !with_lx_idle_suspend` — заглушки (ошибка если опция задана; `OutboundReachable`→true).
+- [`route/idle_suspend_stub_lx.go`](../../../route/idle_suspend_stub_lx.go) — `//go:build !with_lx_idle_suspend` — заглушки (предупреждение и без усыпления, если опция задана, [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) §3; `OutboundReachable`→true).
 - [`route/reachability_common_lx.go`](../../../route/reachability_common_lx.go) — без тега: только `InvalidateReachability`.
 - [`protocol/group/reachability_lx.go`](../../../protocol/group/reachability_lx.go) — хук `invalidateReachability(ctx)`.
 

@@ -4,34 +4,71 @@
 package route
 
 import (
-	"strings"
+	"fmt"
 	"testing"
 	"time"
+
+	"github.com/sagernet/sing-box/log"
 )
 
-// TestStartIdleSuspend_stubErrorsWhenOptionSet: without the build tag, a config
-// that sets lx.wg.idle.suspend must fail loudly at start, not silently no-op.
-func TestStartIdleSuspend_stubErrorsWhenOptionSet(t *testing.T) {
+// warnRecorder is a NOP logger that keeps what was passed to Warn.
+type warnRecorder struct {
+	log.ContextLogger
+	warns []string
+}
+
+func (w *warnRecorder) Warn(args ...any) {
+	w.warns = append(w.warns, fmt.Sprint(args...))
+}
+
+func recordWarns(r *Router) *warnRecorder {
+	recorder := &warnRecorder{ContextLogger: log.NewNOPFactory().Logger()}
+	r.logger = recorder
+	return recorder
+}
+
+// TestStartIdleSuspend_stubIgnoresOptionSet: without the build tag, a config that
+// sets lx.wg.idle.suspend starts, with one warning (SPEC 098 §3).
+func TestStartIdleSuspend_stubIgnoresOptionSet(t *testing.T) {
 	r := &Router{idleSuspend: 30 * time.Second}
-	if err := r.startIdleSuspend(); err == nil {
-		t.Fatal("expected an error when lx.wg.idle.suspend is set in a build without with_lx_idle_suspend")
+	recorder := recordWarns(r)
+	if err := r.startIdleSuspend(); err != nil {
+		t.Fatalf("lx.wg.idle.suspend in a build without with_lx_idle_suspend must not fail the start, got %v", err)
+	}
+	if len(recorder.warns) != 1 || recorder.warns[0] != idleSuspendIgnoredWarning {
+		t.Fatalf("want one warning %q, got %q", idleSuspendIgnoredWarning, recorder.warns)
 	}
 }
 
-// TestStartIdleSuspend_stubErrorsOnExplicitTeardownZero: an explicit
-// lx.wg.idle.teardown of "0" (the teardown kill switch) resolves to a zero window,
-// so the stub must key off "the option was present", not off its magnitude —
-// otherwise a config carrying the switch would silently no-op in a build without
-// the tag, which is exactly the silence this stub exists to prevent.
-func TestStartIdleSuspend_stubErrorsOnExplicitTeardownZero(t *testing.T) {
+// TestStartIdleSuspend_stubWarnsOnExplicitTeardownZero: an explicit
+// lx.wg.idle.teardown of "0" resolves to a zero window, so the stub must key
+// off "the option was present", not off its magnitude — otherwise the key would
+// be dropped without a word.
+func TestStartIdleSuspend_stubWarnsOnExplicitTeardownZero(t *testing.T) {
 	r := &Router{idleTeardown: 0, idleTeardownSet: true}
-	if err := r.startIdleSuspend(); err == nil {
-		t.Fatal(`expected an error when an explicit lx.wg.idle.teardown "0" is set in a build without with_lx_idle_suspend`)
+	recorder := recordWarns(r)
+	if err := r.startIdleSuspend(); err != nil {
+		t.Fatalf("explicit teardown \"0\" must not fail the start, got %v", err)
+	}
+	if len(recorder.warns) != 1 {
+		t.Fatalf("want one warning, got %q", recorder.warns)
 	}
 }
 
 // TestStartIdleSuspend_stubNoopWhenUnset: without the option, the stub is a clean
-// no-op (no error) — desktop builds with no lx.wg.idle keys are unaffected.
+// no-op — no error, no warning.
+func TestStartIdleSuspend_stubNoopWhenUnset(t *testing.T) {
+	r := &Router{} // idleSuspend == 0
+	recorder := recordWarns(r)
+	if err := r.startIdleSuspend(); err != nil {
+		t.Fatalf("stub must be a no-op when the option is unset, got %v", err)
+	}
+	if len(recorder.warns) != 0 {
+		t.Fatalf("no warning expected, got %q", recorder.warns)
+	}
+	r.stopIdleSuspend() // must not panic
+}
+
 // TestSelectionRefs_stub: without the tag there is no build budget to rank
 // victims for (SPEC 097).
 func TestSelectionRefs_stub(t *testing.T) {
@@ -41,32 +78,24 @@ func TestSelectionRefs_stub(t *testing.T) {
 	}
 }
 
-func TestStartIdleSuspend_stubNoopWhenUnset(t *testing.T) {
-	r := &Router{} // idleSuspend == 0
-	if err := r.startIdleSuspend(); err != nil {
-		t.Fatalf("stub must be a no-op when the option is unset, got %v", err)
-	}
-	r.stopIdleSuspend() // must not panic
-}
-
-// lx: SPEC 098 §3 — the gate covers every effective lx.wg.idle key, read
-// from the context the way box.New builds it, and names the block. buffers and
-// connected_socket act in every build and must start cleanly.
-func TestStartIdleSuspend_stubRejectsLXWGIdleKeys(t *testing.T) {
+// lx: SPEC 098 §3 — every effective lx.wg.idle key, read from the context the
+// way box.New builds it, is ignored with the warning; buffers and
+// connected_socket act in every build and start without it.
+func TestStartIdleSuspend_stubWarnsOnLXWGIdleKeys(t *testing.T) {
 	for _, content := range []string{
 		`{"lx":{"wg":{"idle":{"suspend":"30s"}}}}`,
+		`{"lx":{"wg":{"idle":{"suspend":"30s","suspend_reachable":"5m","lazy_build":true,"build_max":5}}}}`,
 		`{"lx":{"wg":{"idle":{"suspend":"30s","teardown":"0"}}}}`,
-		`{"lx":{"wg":{"idle":{"suspend":"30s","lazy_build":true}}}}`,
 		`{"lx":{"wg":{"idle":{"build_max":2}}}}`,
 		`{"lx":{"wg":{"idle":{"build_overflow":"build"},"buffers":{"read_datagram_count":8}}}}`,
 	} {
-		err := routerFromConfig(t, content).startIdleSuspend()
-		if err == nil {
-			t.Fatalf("%s: expected the build-tag error", content)
+		r := routerFromConfig(t, content)
+		recorder := recordWarns(r)
+		if err := r.startIdleSuspend(); err != nil {
+			t.Fatalf("%s: must start, got %v", content, err)
 		}
-		if !strings.HasPrefix(err.Error(), "lx.wg.idle.* is set but this build lacks idle-suspend support") ||
-			!strings.Contains(err.Error(), "-tags with_lx_idle_suspend") {
-			t.Fatalf("%s: unexpected text %q", content, err)
+		if len(recorder.warns) != 1 || recorder.warns[0] != idleSuspendIgnoredWarning {
+			t.Fatalf("%s: want one warning %q, got %q", content, idleSuspendIgnoredWarning, recorder.warns)
 		}
 	}
 	for _, content := range []string{
@@ -77,8 +106,13 @@ func TestStartIdleSuspend_stubRejectsLXWGIdleKeys(t *testing.T) {
 		`{"lx":{"wg":{"buffers":{"read_datagram_count":1},"connected_socket":true}}}`,
 		`{"lx":{"masque":{"idle_timeout":"5m"}}}`,
 	} {
-		if err := routerFromConfig(t, content).startIdleSuspend(); err != nil {
-			t.Fatalf("%s: nothing to gate, got %v", content, err)
+		r := routerFromConfig(t, content)
+		recorder := recordWarns(r)
+		if err := r.startIdleSuspend(); err != nil {
+			t.Fatalf("%s: nothing to ignore, got %v", content, err)
+		}
+		if len(recorder.warns) != 0 {
+			t.Fatalf("%s: no warning expected, got %q", content, recorder.warns)
 		}
 	}
 }
