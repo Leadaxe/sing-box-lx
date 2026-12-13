@@ -291,6 +291,13 @@ jobs:
         working-directory: submodules/sing-tun
         run: go test -race -count=1 -v -run 'TestSystemAcceptLoop|TestRPFilterLog' .
 
+      # SPEC 186: the idle limit of a half-closed spliced connection of the go
+      # stack. The tests open a kernel TUN, so they run as root (`-exec sudo`,
+      # as the fork's upstream suite does), in a step of their own.
+      - name: go test (sing-tun fork, SPEC 186 splice half-close, root, race)
+        working-directory: submodules/sing-tun
+        run: go test -race -count=1 -v -exec sudo -run 'TestGoSpliceHalfClose|TestGoHalfCloseRouteParity' .
+
       # The wireguard-go fork is a module of its own too. Its device package
       # carries the AWG classifier and the hybrid (post-quantum) handshake
       # recognition that Tailscale between two nodes depends on; a regression
