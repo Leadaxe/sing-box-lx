@@ -335,6 +335,7 @@ Build-tag: `with_lx_impair`.
 - [179 срок простоя входящего UDP Tailscale](../TASKS/179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.ru.md) — UDP-сессии из tailnet не закрывались и копились сутками, потому что `udp_timeout` endpoint'а не применялся; теперь они закрываются после `udp_timeout` тишины.
 - [184 перезапуск ядра держит прежний экземпляр](../TASKS/184-CORE_RESTART_RETAINS_INSTANCE/SPEC.ru.md) — каждый старт ядра в том же процессе приложения оставлял прежний экземпляр, 9–10 МБ при ~1000 узлов; теперь остановленный экземпляр освобождается.
 - [185 встроенный материал OpenVPN с переводами строк CR](../TASKS/185-OPENVPN_INLINE_PEM_CR/SPEC.ru.md) — сертификат или ключ, вставленный строками из файла Windows, больше не останавливает узел ошибкой «failed to find any PEM data».
+- [186 срок простоя полузакрытого TCP-соединения](../TASKS/186-TCP_HALF_CLOSE_IDLE_TIMEOUT/SPEC.ru.md) — соединение, одна сторона которого закончила, держалось без срока и копило горутины и память; теперь его закрывают 2 минуты без байта.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.ru.md)
 
