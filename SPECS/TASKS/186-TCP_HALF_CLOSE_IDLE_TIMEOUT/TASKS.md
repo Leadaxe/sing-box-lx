@@ -14,7 +14,7 @@
 - [x] `./route/` green with `LX_TAGS` and without tags; `gofmt`.
 - [x] Copy benchmark with and without the watcher (loopback, M1): no difference beyond noise.
 - [x] A linux/arm64 build for the stand, `LX_TAGS` without `with_naive_outbound` and `with_purego`.
-- [ ] The NanoPi stand with the fixed build (`hold`, `deadafter`): no held copies after the limit.
-- [ ] Throughput of `direct` on NanoPi before and after.
+- [x] The NanoPi stand with the fixed build on both lines: no held copies after the limit (2026-12-13).
+- [x] Cost of `direct` on NanoPi before and after: a 2 GB stream within noise, short connections +4–5 % CPU.
 - [x] The register of FEATURE 004, the Roadmap, the feature index, the changelog.
-- [ ] The move to the 1.15 line — a merge after the stand.
+- [x] The move to the 1.15 line — cherry-pick of the task's commits into the branch `lx-1.15-halfclose`.

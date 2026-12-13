@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: after one direction of a TCP connection ends, the core waits for the other one without a limit |
-| Status | I (implemented) — rule tests under `-race`; the NanoPi stand with the fixed build is pending |
+| Status | I (implemented) — rule tests under `-race`; NanoPi stand on both lines passed on 2026-12-13 (acceptance item 6). Not checked: on an Android device, with real WARP, the cost through a tunnel |
 | Source | a user report 2026-12-13: core memory 351 MB against a 200 MB limit, 4665 goroutines in `route.(*ConnectionManager).connectionCopy`. The NanoPi stand of 2026-12-13 (200 connections per run) reproduced it on `direct`, WireGuard and MASQUE of the 1.15 line and on WireGuard of the 1.14 line. The limit — the owner's decision 2026-12-13 |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 
@@ -68,8 +68,10 @@ other hotfixes of upstream behaviour ([161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC
 On the 1.15 line a tun inbound with the `go` stack and an outbound with a kernel
 socket (`direct`) is relayed by `tun.GoConn.Splice` inside sing-tun, bypassing
 `finishConnectionCopy`; by reading its code that path has no limit for a
-half-closed connection either. This task does not cover it; not checked on the
-stand.
+half-closed connection either. This task does not cover it. The NanoPi stand
+confirmed it: through this path 200 half-closed connections stay held with or
+without the fix (201 sockets in FIN_WAIT2, one fd and about 10 KB RSS each, no
+goroutines, no `connectionCopy`).
 
 ## Acceptance
 
@@ -79,8 +81,15 @@ stand.
 3. Data after the half-close keeps the connection alive for any time.
 4. A normal close does not change; `onClose` once; no goroutine or timer left.
 5. Fast paths kept: the wrapper unwraps to the connection below.
-6. The NanoPi stand (`hold` and `deadafter` variants) shows no held copies
-   after the limit.
+6. The NanoPi stand shows no held copies after the limit — met on 2026-12-13,
+   200 connections per run on both lines: WireGuard hold, WireGuard with the remote
+   side gone after FIN, `direct` hold, and on 1.15 MASQUE hold — 200 held at
+   +90 s, 0 at +150 s and +5 min, one debug line per connection. A half-closed
+   connection with 100 bytes every 60 s lived the whole 7 minutes with all data
+   (50 of 50 through WireGuard and `direct`); against a silent target the client
+   gets a clean EOF after 120.0–120.1 s. Cost on `direct` through `mixed`: a 2 GB
+   stream within noise; 2000 short connections +4 % CPU on 1.14, +5 % on 1.15
+   (≈0.16 ms CPU per connection), −1.4 % connections per second on 1.15.
 
 ## Removal condition
 
