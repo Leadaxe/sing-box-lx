@@ -71,10 +71,6 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		options.MTU = masque.DefaultMTU
 	}
 	options.UDPFragmentDefault = true // lx: SPEC 028 — the outer datagram of a tunnel may be fragmented
-	err := prepareLXProfile(&options) // lx: SPEC 110 — keys and defaults of the profile
-	if err != nil {
-		return nil, err
-	}
 	version := options.ResolvedVersion()
 	http2Options := options.HTTP2Options
 	if version == 3 {
@@ -117,7 +113,7 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 			}
 		}
 	}
-	httpOptions := http.ClientOptions{
+	httpClient, err := http.NewClientWithTLS(ctx, logger, outboundDialer, options.ServerOptions, common.PtrValueOrDefault(options.TLS), options.DomainResolver, http.ClientOptions{
 		Authority:              authority,
 		Username:               options.Username,
 		Password:               options.Password,
@@ -126,12 +122,7 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		DisableVersionFallback: options.DisableVersionFallback,
 		HTTP2Options:           http2Options,
 		HTTP3Options:           options.HTTP3Options,
-	}
-	httpOptions, err = applyLXProfile(options, httpOptions) // lx: SPEC 110 — `profile` configures the HTTP client
-	if err != nil {
-		return nil, err
-	}
-	httpClient, err := http.NewClientWithTLS(ctx, logger, outboundDialer, options.ServerOptions, common.PtrValueOrDefault(options.TLS), options.DomainResolver, httpOptions)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +141,7 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 	}
 	clientEndpoint.state.Store(&clientState{})
 	clientEndpoint.deviceOptions = newDeviceOptions(ctx, logger, clientEndpoint, options.MASQUEEndpointOptions, time.Duration(options.UDPTimeout), nil)
-	clientEndpoint.client, err = masque.NewClient(applyLXClientProfile(ctx, tag, options, masque.ClientOptions{ // lx: SPEC 110, 060
+	clientEndpoint.client, err = masque.NewClient(applyLXClientOptions(ctx, tag, masque.ClientOptions{ // lx: SPEC 060
 		Context:              ctx,
 		Logger:               logger,
 		HTTPClient:           httpClient,

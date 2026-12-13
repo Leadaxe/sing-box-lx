@@ -25,9 +25,8 @@ type _MASQUEClientEndpointOptions struct {
 	DialerOptions
 	ServerOptions
 	MASQUEEndpointOptions
-	MASQUEClientLXOptions        // lx: SPEC 110
-	Username              string `json:"username,omitempty"`
-	Password              string `json:"password,omitempty"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
 	OutboundTLSOptionsContainer
 	Protocol                string                           `json:"protocol,omitempty"`
 	Path                    string                           `json:"path,omitempty"`

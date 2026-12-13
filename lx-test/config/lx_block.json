@@ -38,11 +38,16 @@
       "on_demand": true
     },
     {
-      "type": "masque-client", "tag": "warp-profile",
+      "type": "masque-client", "tag": "warp",
       "server": "192.0.2.1", "server_port": 443,
-      "profile": "cloudflare",
-      "private_key": "MHcCAQEEIC70rSMGJCq7fljQtliuNyPfMs3ARNQwvUG2PEf8Wg5RoAoGCCqGSM49AwEHoUQDQgAEFAWI4wolppk3WeP0VpNPq2dK0BBEt5iUclPkFNejAc5Bzyzy2YEjdtUSg1MaCpeTK5v11R0Db12WzC7j0uTSzw==",
-      "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFAWI4wolppk3WeP0VpNPq2dK0BBEt5iUclPkFNejAc5Bzyzy2YEjdtUSg1MaCpeTK5v11R0Db12WzC7j0uTSzw==",
+      "tls": {
+        "enabled": true, "server_name": "www.cloudflare.com",
+        "certificate_public_key_sha256": ["RZDjrTwpbzUkgnNSHfa3oN2X9UE2fweaLxDLe7XPsI0="]
+      },
+      "headers": { "Host": "cloudflareaccess.com", "Cf-Connect-Proto": "cf-connect-ip", "Pq-Enabled": "false" },
+      "protocol": "cf-connect-ip",
+      "capsule_include_context_id": false,
+      "http2_connect_mode": "plain",
       "address": ["172.16.0.2/32", "2001:db8::2/128"],
       "on_demand": true
     }

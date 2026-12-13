@@ -176,9 +176,10 @@ func sniffGuardNodeInfo(outboundType string, rawOptions any) (info lxsniffguard.
 		info.SNIMismatch = sniffGuardTLSMismatch(options.Server, tlsOptions)
 		return info, true
 	case *option.MASQUEClientEndpointOptions:
-		// lx: SPEC 110 — the masque-client endpoint of the 1.15 line. WARP:
-		// the SNI is a cover name by design.
-		if options.Profile == option.MASQUEProfileCloudflare {
+		// lx: SPEC 110 — the masque-client endpoint of the 1.15 line. WARP
+		// (its `cf-connect-ip` protocol token): the SNI is a cover name by
+		// design.
+		if options.Protocol == "cf-connect-ip" {
 			info.SNIMismatch = true
 			return info, true
 		}

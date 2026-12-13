@@ -78,7 +78,7 @@ func TestSniffGuardNodeInfo(t *testing.T) {
 		{"tuic cover", C.TypeTUIC, &option.TUICOutboundOptions{ServerOptions: server("node.example"), OutboundTLSOptionsContainer: tlsOn("cover.example")}, true, true},
 		{"hysteria2 cover", C.TypeHysteria2, &option.Hysteria2OutboundOptions{ServerOptions: server("node.example"), OutboundTLSOptionsContainer: tlsOn("cover.example")}, true, true},
 		{"hysteria2 salamander", C.TypeHysteria2, &option.Hysteria2OutboundOptions{ServerOptions: server("node.example"), OutboundTLSOptionsContainer: tlsOn("cover.example"), Obfs: &option.Hysteria2Obfs{Type: C.Hysteria2ObfsTypeSalamander}}, true, false},
-		{"masque warp", C.TypeMASQUEClient, &option.MASQUEClientEndpointOptions{ServerOptions: server("162.159.198.1"), OutboundTLSOptionsContainer: tlsOn("162.159.198.1"), MASQUEClientLXOptions: option.MASQUEClientLXOptions{Profile: option.MASQUEProfileCloudflare}}, true, true},
+		{"masque warp", C.TypeMASQUEClient, &option.MASQUEClientEndpointOptions{ServerOptions: server("162.159.198.1"), OutboundTLSOptionsContainer: tlsOn("162.159.198.1"), Protocol: "cf-connect-ip"}, true, true},
 		{"masque standard, own name", C.TypeMASQUEClient, &option.MASQUEClientEndpointOptions{ServerOptions: server("node.example"), OutboundTLSOptionsContainer: tlsOn("node.example")}, true, false},
 		{"masque standard, cover name", C.TypeMASQUEClient, &option.MASQUEClientEndpointOptions{ServerOptions: server("node.example"), OutboundTLSOptionsContainer: tlsOn("cover.example")}, true, true},
 		{"awg quic masquerade", C.TypeWireGuard, &option.WireGuardEndpointOptions{AmneziaWGOptions: option.AmneziaWGOptions{Ip: "quic", Id: "node.example"}}, true, true},

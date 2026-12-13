@@ -49,7 +49,6 @@ type ClientOptions struct {
 	DisableVersionFallback bool
 	HTTP2Options           option.HTTP2Options
 	HTTP3Options           option.QUICOptions
-	TunnelLX               TunnelLXOptions // lx: SPEC 110
 }
 
 type http3Client interface {
@@ -84,7 +83,6 @@ type Client struct {
 	http3                           http3Client
 	http3Broken                     atomic.Int64
 	http3Backoff                    atomic.Int64
-	tunnelLX                        TunnelLXOptions // lx: SPEC 110
 	http3ExtendedConnectUnsupported atomic.Bool
 	closeIdle                       atomic.Bool
 }
@@ -143,7 +141,6 @@ func NewClient(options ClientOptions) (*Client, error) {
 		headers:                options.Headers.Clone(),
 		version:                options.Version,
 		disableVersionFallback: options.DisableVersionFallback,
-		tunnelLX:               options.TunnelLX, // lx: SPEC 110
 	}
 	if client.headers != nil {
 		client.host = client.headers.Get("Host")

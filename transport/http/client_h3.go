@@ -78,7 +78,7 @@ func newHTTP3Client(options ClientOptions, authorization string, closeIdle *atom
 		authorization: authorization,
 		quicConfig:    quicConfig,
 		allowFallback: !options.DisableVersionFallback,
-		transport:     &http3.Transport{EnableDatagrams: true, DisableCompression: true, AdditionalSettings: options.TunnelLX.HTTP3AdditionalSettings}, // lx: SPEC 110
+		transport:     &http3.Transport{EnableDatagrams: true, DisableCompression: true},
 		closeIdle:     closeIdle,
 	}, nil
 }

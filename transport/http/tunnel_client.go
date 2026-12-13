@@ -60,7 +60,7 @@ func (c *Client) OpenTunnel(ctx context.Context, request *ClientTunnelRequest) (
 
 func (c *Client) openTunnel(ctx context.Context, request *ClientTunnelRequest) (net.Conn, DatagramStream, error) {
 	if c.http3Available() && !c.http3ExtendedConnectUnsupported.Load() {
-		stream, err := c.openTunnelHTTP3(ctx, request) // lx: SPEC 110 — bounded CONNECT wait
+		stream, err := c.http3.OpenTunnel(ctx, request)
 		if err == nil {
 			c.clearHTTP3Broken()
 			return nil, stream, nil
@@ -112,10 +112,6 @@ func (c *Client) openTunnel(ctx context.Context, request *ClientTunnelRequest) (
 }
 
 func (c *Client) openTunnelHTTP1AndClose(ctx context.Context, conn net.Conn, request *ClientTunnelRequest) (net.Conn, DatagramStream, error) {
-	if c.tunnelLX.NoHTTP1 { // lx: SPEC 110 — WARP has no HTTP/1.1 tunnel
-		conn.Close()
-		return nil, nil, ErrTunnelHTTP1Refused
-	}
 	ctx, cancel := handshakeContextLx(ctx) // lx: SPEC 161 — upstream dropped its bound of the CONNECT exchange
 	defer cancel()
 	tunnelConn, err := c.openTunnelHTTP1(ctx, conn, request)
@@ -187,7 +183,7 @@ func (c *Client) openTunnelHTTP2(ctx context.Context, session *http2client.Sessi
 		requestURL.Scheme = "https"
 		requestURL.Host = httpRequest.Host
 		httpRequest.URL = &requestURL
-		c.tunnelHeadersHTTP2(httpRequest.Header, request.protocol) // lx: SPEC 110 — plain CONNECT for WARP
+		httpRequest.Header.Set(":protocol", request.protocol)
 		httpRequest.Header.Set("Capsule-Protocol", "?1")
 	}
 	streamConn, err := roundTripHTTP2(ctx, session, httpRequest)

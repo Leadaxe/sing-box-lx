@@ -28,9 +28,9 @@ func handshakeContextLx(ctx context.Context) (context.Context, context.CancelFun
 
 // handshakeContextH3Lx is the bound of an HTTP/3 CONNECT, taken once the QUIC
 // connection and the request stream are there. A tunnel open (extended
-// CONNECT, masque-client) keeps the caller's context: the WARP profile bounds
-// it with HTTP3ConnectBudget, and a bound here would end it as a plain
-// deadline instead of ErrHTTP3Unavailable.
+// CONNECT, masque-client) keeps the caller's context, as upstream has it: the
+// tunnel lives on that stream, and a dead one is found by the QUIC idle
+// timeout.
 func handshakeContextH3Lx(ctx context.Context, extendedConnect bool) (context.Context, context.CancelFunc) {
 	if extendedConnect {
 		return ctx, func() {}
