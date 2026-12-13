@@ -48,6 +48,7 @@ Repository context:
   - [1.2 Take the whole upstream line, not selected commits](#12-take-the-whole-upstream-line-not-selected-commits)
   - [1.3 The second class of drift: API absent from the fork's base](#13-the-second-class-of-drift-api-absent-from-the-forks-base)
   - [1.4 After closing the drift — a device run is mandatory](#14-after-closing-the-drift--a-device-run-is-mandatory)
+  - [1.5 The third class: a new wire format the AWG classifier drops](#15-the-third-class-a-new-wire-format-the-awg-classifier-drops)
 - [2. Check whether upstream moved ahead (MANDATORY before every release)](#2-check-whether-upstream-moved-ahead-mandatory-before-every-release)
 - [2a. Check dependency versions — not just commits (MANDATORY before every release)](#2a-check-dependency-versions--not-just-commits-mandatory-before-every-release)
 - [2b. Full release build without publishing (dry run)](#2b-full-release-build-without-publishing-dry-run)
@@ -205,6 +206,29 @@ always on.
 Builds and unit tests do not catch this class of bug (proven on rc.5). If a submodule was
 touched, a live run is required before the tag: the tunnel comes up, DNS resolves, URL-test
 measures, WG/AWG nodes are alive. Repeat the run several times in a row, because races float.
+
+### 1.5 The third class: a new wire format the AWG classifier drops
+
+When upstream `wireguard-go` or `tailscale` changes the size or the type word of WireGuard
+messages, the build and the plain WireGuard tests stay green. Our AmneziaWG classification in
+`device/receive.go` (`DeterminePacketTypeAndPadding`, the `lx:begin awg3` block) knows only the
+sizes it was written for and drops everything else as "unknown type". The peers never get a
+session, while the disco ping still passes, so Tailscale looks healthy.
+
+The case: the 1.15 line brought tailscale v1.106 (capability version 152). It turns on
+post-quantum hybrid handshakes between two peers that both support them: the initiation grows from
+148 to 1348 bytes, the response from 92 to 1196, and a retry sets the high bit of the type word.
+Two nodes on the 1.15 core carried no traffic through the tailnet at all (Taildrop, SSH, exit
+node, subnet router) until `wireguard-go` `cadd7a2` on `lx-1.15` (the `lx:begin hybrid-handshake`
+block, test `device/lx_hybrid_handshake_test.go`).
+
+The `lx` line has the same classifier, but its tailscale (capability version 142) and its
+`wireguard-go` base have no hybrid handshakes, so nothing breaks there today. When `lx` takes an
+upstream line with them (a `wireguard-go` re-graft onto a base with `MessageHybridInitiationSize`,
+or tailscale with capability version ≥ 152), carry `cadd7a2` over together with its test. The
+§1.4 run must then include two Tailscale nodes on the new core talking to each other: hybrid
+handshakes turn on only when both peers support them, so one node against an older peer proves
+nothing.
 
 ## 2. Check whether upstream moved ahead (MANDATORY before every release)
 
