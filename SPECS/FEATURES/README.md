@@ -340,6 +340,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [178 Tailscale close behind a full netstack queue](../TASKS/178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md) — closing a `tailscale` endpoint hung when the RSTs of the close did not fit the netstack queue, and a config apply never returned; the queue is now closed before the close.
 - [179 Tailscale inbound UDP idle timeout](../TASKS/179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.md) — UDP sessions from the tailnet never closed and piled up for days, because `udp_timeout` of the endpoint was not applied; they now close after `udp_timeout` of silence.
 - [184 core restart keeps the previous instance](../TASKS/184-CORE_RESTART_RETAINS_INSTANCE/SPEC.md) — every core start in the same app process kept the previous instance, 9–10 MB each with ~1000 nodes; a stopped instance is now freed.
+- [185 OpenVPN inline material with CR line ends](../TASKS/185-OPENVPN_INLINE_PEM_CR/SPEC.md) — a certificate or key pasted as lines from a Windows file no longer stops the node with «failed to find any PEM data».
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.md)
 
