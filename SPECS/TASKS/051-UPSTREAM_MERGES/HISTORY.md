@@ -10,6 +10,7 @@
 
 | Дата | Мерж | Апстрим | Запись |
 |---|---|---|---|
+| 2026-12-13 | `3adaf962a` | `stable` `8e0803b53` = v1.14.9 + 34 | [2026-12-13](#sync-2026-12-13) |
 | 2026-12-12 | `bc74b2031` | `stable` `36e3f16fb` = v1.14.9 + 4 | [2026-12-12](#sync-2026-12-12) |
 | 2026-12-11 | `4ff7b16ad` | `stable` `45705f2fd` = v1.14.9 | [2026-12-11](#sync-2026-12-11) |
 | 2026-12-07 | `474f5c2f3` | `stable` `8c1ccdcbf` = v1.14.8 + 5 | [177](#sync-177) |
@@ -45,6 +46,69 @@
 Последний мерж `upstream/testing` в `lx` — `422fa1a18` (2026-08-07, апстрим вёл 1.14 в `testing`); дальше только `upstream/stable`.
 
 ---
+
+<a id="sync-2026-12-13"></a>
+
+## 2026-12-13 — v1.14.9 + 34
+
+Мерж `3adaf962a`, 2026-12-13, в ветке `lx-sync-2026-12-13`. Решение владельца 2026-12-13: забрать правки и устранить дрейф.
+
+| Поле | Значение |
+|------|----------|
+| База | до: `36e3f16fb` (v1.14.9 + 4); после: `upstream/stable` = `8e0803b53` (v1.14.9 + 34), дрейф 0. `upstream.version` — `1.14.9` (новых тегов у апстрима нет) |
+
+**Что принёс апстрим** (30 коммитов):
+
+| Коммит | Суть | Наш слой |
+|---|---|---|
+| `ff7715f07` | сервисы CCM и OCM удалены; типы `ccm`/`ocm` остались заглушкой с ошибкой конфига; из `go.mod` ушли `anthropic-sdk-go`, `openai-go`, `go-keychain`, `tidwall/*` | теги `with_ccm`/`with_ocm` у нас и так не собирались; конфликт в `test/go.mod` |
+| `402569b6f` | экземпляр сервиса не ставит свой логгер в общий std-логгер; отладочный HTTP-сервер пишет в логгер box | конфликт в `daemon/instance.go`, см. хотфиксы (184) |
+| `4a332308a`, `bd40865db`, `3ed7de139` | WireGuard: ошибка неудачного подъёма после паузы сети хранится в `resumeErr`, дайлы и запись пакетов отдают её сразу, следующий `BindUpdate` повторяет подъём; порт из `listen_port` переживает неудачный bind | конфликт в `transport/wireguard/endpoint.go`; бамп `wireguard-go` — форк слит первым |
+| `8468b5a28`, `c02145b36`, `472c4f6f1` | системные интерфейсы OpenVPN, OpenConnect, WireGuard: имя через общий `transport/device.OpenTun`, восстановление после неудачной перенастройки | автослияние |
+| `f7e825881`, `9ab15aa20`, `ba8568727`, `fedf2db21`, `bad847626` | бампы `sing-tun`: system-стек закрывает соединения без NAT-сессии и отдаёт память таблицы NAT; L3-форвардинг восстанавливается после исчерпания портов NAT; возврат `rp_filter` добавлен и тут же откачен | форк слит первым |
+| `1a4d6eb14`, `c07264ab1` | аутентифицированный пользователь доходит до правил через detour инбаундов и в сервере OpenVPN; `adapter.JudgeFlow` принимает `InboundContext`; бамп `sing-tun` (`tun.UserHandler`) | конфликт в `protocol/tun/inbound.go` (SPEC 167) |
+| `4226bb92c` | бамп `sing`: SOCKS5-клиент подставляет адрес сервера вместо неопределённого BND.ADDR; HTTP-прокси закрывает запрос к сайту, если чтение из сокета клиента упало с ошибкой | см. хотфиксы (085, 162) |
+| `dcd228151`, `e57ec9b9f` | Tailscale: UDP-сессии из tailnet закрываются по `udp_timeout` (`InboundUDPTimeout`); бамп `tailscale` — `netstack.Impl.Close` закрывает очередь до сброса стека | см. хотфиксы (178, 179) |
+| `83a544a40` | сниффер uTP не принимает рукопожатие WireGuard за BitTorrent | тест SPEC 078 переписан |
+| `00bebf442` | бамп `sing-openvpn`: интерактивный ввод логина и пароля | автослияние; дефект SPEC 185 бамп не трогает |
+| `6e6b3e977`, `2467fc780` | локальный DNS на старых Apple, освобождение запросов mDNSResponder | автослияние |
+| `75e0f0d20`, `9ac45583f`, `3d24cbcfe`, `e792a91e3`, `150f5b4bc` | USB/IP | `with_usbip` у нас не собирается |
+| `b2dc806b0`, `4c612add7` | IP-адреса в SAN генерируемых сертификатов; polkit-правило для сброса кэша systemd-resolved | автослияние |
+| `8e0803b53` | новая форма баг-репорта, `AI_POLICY.md`, `CONTRIBUTING.md` апстрима | `CONTRIBUTING.md` наш; шаблон баг-репорта и `AI_POLICY.md` пришли апстримные |
+
+**Сабмодули.** `sing-tun`: ветка `lx-sync-2026-12-13` = мерж `f9322412d883` (8 коммитов) → `475c580`, без конфликтов; lx-дельта к апстриму та же построчно; `conn.Close()` для неизвестной сессии лёг в наш переписанный accept-цикл (SPEC 040); добавленный и откаченный возврат `rp_filter` в сумме ничего не меняет в `redirect_linux.go`. `wireguard-go`: ветка `lx-sync-2026-12-13` = мерж `e688beddfd07` (1 коммит) → `2a1d5c9`, без конфликтов. `requestedPort` не мешает SPEC 041: ядро включает свежий порт (`SetGiveUpRebind(true, ListenPort == 0)`) только без `listen_port`, тогда `requestedPort` = 0 и `cmp.Or` даёт 0. `gvisor` и `utls` апстрим не двигал. `go list -m` — все четыре на `./submodules/*`. Ветки `lx` форков не сдвинуты, гитлинки смотрят на вершины `lx-sync-2026-12-13`.
+
+**Конфликты ядра.**
+
+- `transport/wireguard/endpoint.go` — апстримный `resumeErr` поверх нашей отвязанной обработки паузы (SPEC 071): `upLocked` вызывается из `applyPauseEvent`; `BindUpdate` берёт `pauseOpAccess` вместо апстримного `stateAccess` и не поднимает устройство, которое держит спящим SPEC 020 или гасит SPEC 030; `Resume` записывает результат `Up` в `resumeErr`, `Teardown` его сбрасывает — иначе устаревшая ошибка блокировала бы дайлы после пробуждения по дайлу или пересборки. Тест `endpoint_resume_err_lx_test.go`, красный без этих двух правок.
+- `protocol/tun/inbound.go` — новая сигнатура `JudgeFlow`, роутер-параметр SPEC 167 сохранён.
+- `daemon/instance.go` — оставлена наша строка SPEC 184 (`stdLoggerLx.set`), апстрим строку `log.SetStdLogger` удалил.
+- `go.mod`, `go.sum`, `test/go.mod` — версии апстрима; строк `sing-tun` и `wireguard-go` в `go.sum` нет (модули заменены сабмодулями); `keybase/go-keychain` убран вместе с CCM/OCM; наши `klauspost/compress` v1.20.5 и прочие `lx:`-пины оставлены.
+- `CONTRIBUTING.md` — наш (апстрим добавил свой файл в три строки).
+
+**Аудит автослияния.** У 17 файлов, где правили и мы, и апстрим, множество «+/−»-строк lx-дельты до и после мержа совпало, кроме разобранных выше (`go.mod` отличается только комментарием над `replace` sing-tun). Блоки `lx:begin openvpn-inline-cr` в `protocol/openvpn/endpoint.go`, вставки в `protocol/wireguard/endpoint.go`, `protocol/tailscale/endpoint.go`, `route/conn.go`, `box.go` на месте. Остальные файлы мержа равны `upstream/stable`.
+
+**Принятые изменения поведения.** WireGuard после неудачного подъёма отдаёт ошибку на дайл сразу, а не молча теряет пакеты; UDP из tailnet закрывается по `udp_timeout`; трафик WireGuard не распознаётся как BitTorrent; трекер баг-репортов форка теперь просит отметку об использовании ИИ (шаблон апстрима).
+
+**Зависимости (раннбук §2a).** `require` совпадает с апстримом, кроме прежних `lx:`-пинов. Подняты вслед за апстримом: `sing` → `a04fd3e97e84`, `sing-openvpn` → `81b5ce22be5f`, `sing-shadowsocks` → `b7c69cd26154`, `sing-tun` → `f9322412d883`, `sing-usbip` → `20ca06a085d0`, `tailscale` → `c303525bc0f0` (capability version 142, гибридного рукопожатия нет — §1.5 не задет), `wireguard-go` → `e688beddfd07`. Go, `CRONET_GO_VERSION`, NDK, JDK — без изменений.
+
+**Хотфиксы FEATURE 004.** Проверка — красно-зелёным прогоном теста с выключенной lx-правкой через `go test -overlay`, дерево не тронуто. Ничего не снято, решение за владельцем.
+
+| Хотфикс | Итог |
+|---|---|
+| [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.ru.md) | **условие снятия выполнено**: новый `tailscale` закрывает `linkEP` до `ipstack.Close`. `TestTailscaleBoxCloseAboveNetstackQueue_LX` без нашей правки: на старом `tailscale` красный (10 с), на новом зелёный |
+| [179](../179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.ru.md) | **условие снятия выполнено**: апстрим ставит `InboundUDPTimeout`, `route/conn.go` берёт меньший из таймаутов — та же семантика. Тесты `TestTailscaleInboundUDP*` без нашей правки зелёные; без нашей и без апстримной — красные |
+| [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.ru.md) | **условие снятия выполнено**: страж `TestLxUpstreamSocksClientDialsUnspecifiedBind` упал на бампе `sing`, как задуман; переведён в `t.Skip` до решения. Отличие апстрима: порт 0 в ответе не ошибка |
+| [184](../184-CORE_RESTART_RETAINS_INSTANCE/SPEC.ru.md) | части 1–2 (std-логгер, рекордеры отчётов) **стали лишними по устройству**: апстрим больше не ставит логгер экземпляра в std-логгер. Мы строку оставили, поэтому `log.StdLogger()` в процессе libbox по-прежнему пишет в журнал экземпляра; у апстрима — нет. Локального красного теста на эти части нет (`TestStopStartPlatformDoesNotPinInstance` проверяет часть 3 и зелёный при любом варианте логгера). Часть 3 (объекты платформы) держим |
+| [185](../185-OPENVPN_INLINE_PEM_CR/SPEC.ru.md) | держим: бамп `sing-openvpn` загрузку материала не трогает (изменены `auth`, `challenge`, `client*`, `control_directives`, `server_data`); `TestJoinInlineMaterial_CRLineEndsLoad` без правки красный |
+| [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md) | держим: апстрим добавил возврат `rp_filter` (`8d3879e`) и откатил его (`9382563`) без объяснения причины в коммите |
+| [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md), [069](../069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.ru.md), [072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.ru.md) | держим: апстримный `resumeErr` и `requestedPort` — другие отказы (неудачный подъём после паузы, порт после неудачного bind), give-up-ребинд и Windows-предикат не задеты |
+| [162](../162-HTTP_FORWARD_CLIENT_GONE/SPEC.ru.md) | ждёт 1.15, как было; апстримный сторож в `sing` закрывает запрос только при ошибке чтения клиента, чистый уход клиента (EOF) не ловит — не проверялось |
+| [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md) | держим: апстрим добавил в accept-цикл только `conn.Close()` для неизвестной сессии |
+
+**Проверки.** На Mac под Go 1.27.5: `go build ./...` с `LX_TAGS` (darwin, linux), `cmd/sing-box` под linux и windows, libbox под android/arm64 (теги AAR, без `with_purego`); тесты форков `sing-tun` (`TestSystemAcceptLoop|TestRPFilterLog`, `-race`; `TestRPFilterLog` — только linux, гоняет CI) и `wireguard-go/device` (`-race`); тесты пакетов `transport/wireguard`, `protocol/wireguard` (`-race`), `protocol/tailscale`, `protocol/openvpn`, `protocol/socks`, `protocol/tun`, `protocol/http`, `common/sniff`, `daemon`, `route`, `adapter`, `experimental/libbox`, корневой — зелёные. lx-ci на push ветки `lx-sync-2026-12-13` (49157457531, на `6bc4abd9a`: нативная сборка, линт, тесты пакетов и обоих форков, Windows) — зелёный; cross, musl и AAR этот прогон не собирает.
+
+**Что осталось.** Прогон на устройстве по раннбуку §1.4 (тронуты `sing-tun` и `wireguard-go`): туннель, DNS, URL-тест, WG/AWG, пауза и пробуждение сети. Dry run релизной матрицы (сменились версии зависимостей). Решение владельца по снятию 178, 179, 085 и частей 1–2 184.
 
 <a id="sync-2026-12-12"></a>
 
