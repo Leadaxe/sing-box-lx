@@ -165,6 +165,7 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 	if closed {
 		return
 	}
+	remoteConn = lxHalfCloseWatch(remoteConn) // lx: SPEC 186 — idle limit for a half-closed connection
 	if sourceEOF {
 		go m.finishConnectionCopy(ctx, conn, remoteConn, nil, false, &done, onClose)
 	} else {
@@ -329,6 +330,7 @@ func (m *ConnectionManager) finishConnectionCopy(ctx context.Context, source net
 		} else {
 			destination.Close()
 		}
+		m.lxHalfCloseArm(ctx, source, destination, direction, isDuplex) // lx: SPEC 186 — the other direction gets an idle limit
 	}
 	if done.Swap(true) {
 		if onClose != nil {
