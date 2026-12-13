@@ -90,7 +90,10 @@ insertions in `stack_go_splice.go`. Rules — [ALGORITHM.md §11](ALGORITHM.md#1
   armed; no goroutine is added and the data path is untouched until then;
 - activity is a byte moved through the socket in either direction (a counter
   appended to a copy of the caller's counter lists) and data the application
-  acknowledges;
+  acknowledges; what it acknowledges right after the half-close is taken in by
+  an early check a second later, so when the remote finished and the application
+  read everything at once, the reset comes 2 minutes (at most a second more)
+  after it;
 - after 2 minutes without either: if the application finished first and got
   everything the remote sent — nothing is left to send to it and the read from
   the socket did not stall on a full buffer — it gets a FIN (a clean EOF, as on

@@ -314,13 +314,17 @@ FIN; the stack has no sign to tell them apart.
 | Name | Value | Where |
 |---|---|---|
 | `SpliceHalfCloseIdleTimeout` | `2 * time.Minute` | package variable of the fork; read once, at arming; `route/conn_halfclose_idle_splice_lx_test.go` keeps it equal to `lxHalfCloseIdleTimeout` |
+| `goSpliceIdleSettle` | `1 s` | constant of the fork: the first check after arming, `min(1 s, T/4)` |
 
 ### 11.4 Rules
 
 - **S1. Arming.** `spliceIdleArm` runs right after `uploadClosed = true` and after
   `finPending = true` in the EOF branch. If not armed yet: remember `last = now`,
   the application-acknowledged offset `sendUnacked`, which direction finished
-  first; schedule the node at `now + T`.
+  first; schedule the node at `now + min(1 s, T/4)` — the early check (S4): the
+  application acknowledges the tail and the FIN just after arming, and without it
+  the first check, at `now + T`, would see the offset moved and start the count
+  again, closing after 2T.
 - **S2. Activity through the socket.** At arming one `touch` (`last = now`) is
   appended to both counter lists — to a copy (`append(list[:len:len], touch)`),
   never into the caller's array. Before arming the data path pays nothing.
@@ -351,7 +355,9 @@ FIN; the stack has no sign to tell them apart.
 
 - S-I1. A connection with both directions open is never closed by this.
 - S-I2. Not closed earlier than T after the last byte through the socket, and
-  within one wheel tick after that; not later than 2T after the last delivery when
+  within one wheel tick after that, or within the early check (1 s) when the
+  application acknowledged data right after arming; not later than 2T after the
+  last delivery when
   only delivery to the application of data already read from the socket was left
   (a snapshot at expiry instead of a record per ACK).
 - S-I3. `OnClose` exactly once (through `spliceRelease`); at most one debug line.
@@ -380,8 +386,9 @@ FIN; the stack has no sign to tell them apart.
 
 - ST1 (the stand): the application closes → `uploadClosed`, armed → the remote is
   silent T → FIN to the application, socket closed, `OnClose(nil)`.
-- ST2 (mirror): EOF of the remote → armed → FIN to the application, it stays silent
-  T → reset, socket (CLOSE_WAIT) closed → FIN to the remote.
+- ST2 (mirror): EOF of the remote → armed → FIN to the application, it reads to
+  EOF and acknowledges within the early check, then stays silent → reset at T
+  (at most 1 s more), socket (CLOSE_WAIT) closed → FIN to the remote.
 - ST3: data more often than T keeps it; closed T after the last chunk.
 - ST4 (normal close): armed at the first EOF, released at the second, node cancelled.
 - ST5 (slow reader): the remote sent much and finished; `sendUnacked` grows → S3
@@ -418,7 +425,7 @@ EOF branch of `spliceReadPeer`. The data path (`spliceFlushUpload`,
 |---|---|
 | `TestGoSpliceHalfCloseClientFinishedSilentPeer` | ST1 with `shutdown(WR)`: clean EOF not before T, `OnClose(nil)` |
 | `TestGoSpliceHalfCloseClientClosedSilentPeer` | ST1 with a full close |
-| `TestGoSpliceHalfClosePeerFinishedSilentClient` | ST2: delivered data read, reset after T (client socket in CLOSE) |
+| `TestGoSpliceHalfClosePeerFinishedSilentClient` | ST2: delivered data read, reset after T and not later than T + T/4 + 0.5 s (T = 2 s; without the early check 2T) |
 | `TestGoSpliceHalfCloseDataKeepsAlive` | ST3 |
 | `TestGoSpliceHalfCloseSlowReader` | ST5: 4 MB read slower than 2T, every byte arrives |
 | `TestGoSpliceHalfCloseBothFinishedStuck` | ST6 |
