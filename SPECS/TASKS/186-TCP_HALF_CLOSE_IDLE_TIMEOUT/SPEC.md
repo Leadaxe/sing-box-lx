@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: after one direction of a TCP connection ends, the core waits for the other one without a limit |
-| Status | I (implemented) — rule tests under `-race`; NanoPi stand on both lines passed on 2026-12-13 (acceptance item 6). Not checked: on an Android device, with real WARP, the cost through a tunnel |
+| Status | I (implemented) — rule tests under `-race`; NanoPi stand on both lines passed on 2026-12-13 (acceptance item 6). The splice path of the 1.15 line (part 2): fork tests as root in `lx-ci`; the NanoPi stand is pending (item 8). Not checked: on an Android device, with real WARP, the cost through a tunnel |
 | Source | a user report 2026-12-13: core memory 351 MB against a 200 MB limit, 4665 goroutines in `route.(*ConnectionManager).connectionCopy`. The NanoPi stand of 2026-12-13 (200 connections per run) reproduced it on `direct`, WireGuard and MASQUE of the 1.15 line and on WireGuard of the 1.14 line. The limit — the owner's decision 2026-12-13 |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 
@@ -38,11 +38,19 @@ field this ended with thousands of goroutines and the memory limit exceeded.
 - A destination that cannot half-close is closed at once, as before.
 - The close writes one debug line:
   `connection upload finished, download idle for <limit>: closing` (or the mirror one).
+- On the 1.15 line the same limit covers connections that the `go` stack of tun
+  splices to a kernel socket (see the section below); there the application gets
+  a reset when the remote finished first, and the close may come **from 2 to
+  4 minutes** after the last byte when only delivery to the application was left.
 
 What a user notices: a client that sent its request, closed its sending side
 and waits for an answer longer than the limit without a single byte (a batch
 request through `nc`, a slow HTTP/1.0 backend), and an application that
 half-closed and does not read for that long, are now cut when the limit runs out.
+On the 1.15 line, with a tun inbound on the `go` stack and an outbound that ends
+in a kernel socket, an application whose server finished its answer and that
+keeps its own side open without sending anything gets a reset after the limit:
+its next read or write fails with "connection reset".
 
 ## Design
 
@@ -63,15 +71,46 @@ insertions in `route/conn.go` — the wrap in `NewConnection` and the arming at 
 end of the clean branch of `finishConnectionCopy`. No build tag, as with the
 other hotfixes of upstream behaviour ([161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md), [177](../177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md)).
 
-## Out of scope
+## The splice path of the 1.15 line
 
-On the 1.15 line a tun inbound with the `go` stack and an outbound with a kernel
-socket (`direct`) is relayed by `tun.GoConn.Splice` inside sing-tun, bypassing
-`finishConnectionCopy`; by reading its code that path has no limit for a
-half-closed connection either. This task does not cover it. The NanoPi stand
-confirmed it: through this path 200 half-closed connections stay held with or
-without the fix (201 sockets in FIN_WAIT2, one fd and about 10 KB RSS each, no
-goroutines, no `connectionCopy`).
+On the 1.15 line a tun inbound with the `go` stack (and the `go` stacks of
+`transport/device` and WireGuard) hands a TCP connection to
+`tun.GoConn.Splice` when the outbound unwraps to a kernel socket: `direct`, and
+trojan or v2ray-http without TLS once their header is done. The fork's engine
+then copies it itself, bypassing `finishConnectionCopy`. Before part 2 that
+path had no limit: the NanoPi stand held 200 of 200 half-closed connections for
+20 minutes (201 sockets in FIN_WAIT2, one fd and about 10 KB RSS each, no
+goroutines). The decision to fix it before rc.5 is AI PM's of 2026-12-13.
+
+Part 2 is in the sing-tun fork (`Leadaxe/sing-tun-lx`, branch `lx-1.15`, commit
+`lx/186`): the new file `stack_go_splice_idle.go` and four one-line `// lx:`
+insertions in `stack_go_splice.go`. Rules — [ALGORITHM.md §11](ALGORITHM.md#11-the-splice-path-of-the-115-line). In short:
+
+- when either direction finishes cleanly, a node of the engine timer wheel is
+  armed; no goroutine is added and the data path is untouched until then;
+- activity is a byte moved through the socket in either direction (a counter
+  appended to a copy of the caller's counter lists) and data the application
+  acknowledges;
+- after 2 minutes without either: if the application finished first and nothing
+  is left to send to it, it gets a FIN (a clean EOF, as on the copy path);
+  otherwise it gets a reset. The socket is closed either way, so the remote
+  gets a FIN if it had finished, and nothing for now if it had not;
+- the limit holds until the splice is released, so a connection with both
+  directions finished whose FIN to the application is stuck behind data the
+  application does not read is closed too;
+- precision: the limit after the last byte through the socket; **from 2 to
+  4 minutes** after the last delivery when only delivery to the application of
+  data already read from the socket was left;
+- the limit is `SpliceHalfCloseIdleTimeout` in the fork, equal to
+  `lxHalfCloseIdleTimeout`; `route/conn_halfclose_idle_splice_lx_test.go` keeps
+  them equal;
+- the debug line comes from the stack, without the connection id:
+  `go: connection upload finished, download idle for 2m0s: closing <source> => <destination>`.
+
+The reset to an application whose remote finished first matches the copy path
+on the `go` stack: there `GoConn.Close()` after the limit finds FIN_WAIT_2 older
+than the stack's 60 s orphan timeout and resets the application at once
+(`TestGoHalfCloseRouteParity` in the fork).
 
 ## Acceptance
 
@@ -90,13 +129,26 @@ goroutines, no `connectionCopy`).
    gets a clean EOF after 120.0–120.1 s. Cost on `direct` through `mixed`: a 2 GB
    stream within noise; 2000 short connections +4 % CPU on 1.14, +5 % on 1.15
    (≈0.16 ms CPU per connection), −1.4 % connections per second on 1.15.
+7. The splice path of 1.15: the fork tests (`stack_go_splice_idle_test.go`, a kernel
+   TUN, root) — the application finished and the remote is silent (clean EOF
+   after the limit), the application closed entirely, the remote finished and the
+   application is silent (reset after the limit, delivered data read), data keeps
+   the connection, a slow reader gets every byte, a FIN stuck behind unread data,
+   a normal close, the race with the second EOF; the caller's counter arrays are
+   not written into; reset parity with the copy path.
+8. The NanoPi stand `partD.sh` (tun `go` stack → `direct`) with the fixed build:
+   200 held at +90 s, 0 at +150 s — pending.
 
 ## Removal condition
 
 Upstream introduces its own limit for a half-closed connection in
 `route/conn.go` or in the `sing` copy. Then `route/conn_halfclose_idle_lx.go`
 and both insertions are removed. On every merge of `upstream/stable` check
-`finishConnectionCopy` and the start of the copies in `NewConnection`.
+`finishConnectionCopy` and the start of the copies in `NewConnection`. For the
+splice path: upstream sing-tun gets its own limit for a half-closed spliced
+connection; then `stack_go_splice_idle.go`, its four insertions and the route
+test are removed. On every merge of sing-tun check `spliceCheckUpload`, the EOF
+branch of `spliceReadPeer` and `spliceDetach`.
 
 ## Related
 

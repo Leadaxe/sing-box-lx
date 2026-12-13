@@ -18,3 +18,13 @@
 - [x] Цена `direct` на NanoPi до и после: поток 2 ГБ — в пределах шума, короткие соединения — CPU +4–5 %.
 - [x] Реестр фичи 004, Roadmap, индекс фич, changelog.
 - [x] Перенос на линию 1.15 — cherry-pick коммитов задачи в ветку `lx-1.15-halfclose`.
+- [x] Часть 2, путь splice линии 1.15: ALGORITHM §11 утверждён AI PM (2026-12-13).
+- [x] Форк sing-tun: `stack_go_splice_idle.go`, четыре вставки `// lx:` в
+      `stack_go_splice.go`, коммит `lx/186` в ветке `lx-1.15-splice-idle`.
+- [x] Тесты форка под root (TUN ядра), отдельный шаг `lx-ci` с `-exec sudo`;
+      красные без взвода (временная ветка, удалена).
+- [x] Паритет RST с путём копирования на стеке `go` — `TestGoHalfCloseRouteParity`.
+- [x] Тест в `route`, держащий `SpliceHalfCloseIdleTimeout` равным `lxHalfCloseIdleTimeout`.
+- [x] Сборка linux/arm64 для стенда (`sb115-fix2`).
+- [ ] Стенд NanoPi `partD.sh`: на +90 с — 200, на +150 с — 0.
+- [ ] Влитие в `lx-1.15` форка и ядра — AI PM после стенда.

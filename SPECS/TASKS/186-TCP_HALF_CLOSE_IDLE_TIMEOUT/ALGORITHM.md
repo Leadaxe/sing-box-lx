@@ -268,3 +268,151 @@ activity R2 fails (4 of 16 bytes).
 - The limit is read once, at arming.
 - The insertions in `conn.go` are one line each, marked `// lx: SPEC 186`, like
   the neighbouring [SPEC 138](../019-URLTEST/HISTORY.md#task-138) line.
+
+## 11. The splice path of the 1.15 line
+
+Part 2, approved by AI PM 2026-12-13. Code: the sing-tun fork, branch `lx-1.15`,
+commit `lx/186` — `stack_go_splice_idle.go` and four insertions in
+`stack_go_splice.go`.
+
+### 11.1 Model
+
+`route.spliceConnection` hands a `*tun.GoConn` to `GoConn.Splice` when the
+outbound unwraps to a kernel socket (`direct`; trojan and v2ray-http without TLS
+after their header). `NewConnection` returns; the single-threaded engine of the
+`go` stack moves the data:
+
+- **upload**: segments from the application → `spliceFlushUpload` → socket write,
+  `goCount(options.ReadCounters, n)`;
+- **download**: socket readable → `spliceReadPeer` → `transmitStore`,
+  `goCount(options.WriteCounters, n)`;
+- FIN of the application → `acceptFin`; once everything is written,
+  `spliceCheckUpload`: `shutdown(SHUT_WR)` of the socket, `uploadClosed`;
+- EOF of the socket → `spliceReadPeer`: `downloadClosed`, `finPending` → FIN to the
+  application;
+- `spliceMaybeFinish` releases the splice only with `uploadClosed &&
+  downloadClosed && finSent` → `spliceDetach` → socket closed, `OnClose`.
+
+Before part 2 a silent second direction kept the splice forever: the keepalive of
+the stack fires after 2 h 04 min of no segment (pure ACKs count), and its orphaned
+FIN_WAIT_2 timeout (60 s) needs a user `Close` a spliced connection never gets.
+On the wire a full `close()` and `shutdown(WR)` of the application are the same
+FIN; the stack has no sign to tell them apart.
+
+### 11.2 Axioms
+
+- S-A1. Arming, expiry, counters and `spliceDetach` all run on the engine thread;
+  no lock is needed.
+- S-A2. The engine wheel takes any node, not only the connection timer
+  (`delayedAckTickNode`, `readRetryNode`); `park` sleeps until its next deadline.
+- S-A3. Every exit of an engaged splice passes `spliceDetach`.
+- S-A4. `abortConn` handles a live connection (reset + `detachConn`) and a dead one
+  that is still spliced (`spliceDetach` only).
+
+### 11.3 Parameters
+
+| Name | Value | Where |
+|---|---|---|
+| `SpliceHalfCloseIdleTimeout` | `2 * time.Minute` | package variable of the fork; read once, at arming; `route/conn_halfclose_idle_splice_lx_test.go` keeps it equal to `lxHalfCloseIdleTimeout` |
+
+### 11.4 Rules
+
+- **S1. Arming.** `spliceIdleArm` runs right after `uploadClosed = true` and after
+  `finPending = true` in the EOF branch. If not armed yet: remember `last = now`,
+  the application-acknowledged offset `sendUnacked`, which direction finished
+  first; schedule the node at `now + T`.
+- **S2. Activity through the socket.** At arming one `touch` (`last = now`) is
+  appended to both counter lists — to a copy (`append(list[:len:len], touch)`),
+  never into the caller's array. Before arming the data path pays nothing.
+- **S3. Activity as delivery.** At expiry, if `sendUnacked` moved since the last
+  check, `last = now`.
+- **S4. Expiry.** If the splice was released — nothing. S3. If `last + T > now` —
+  reschedule at `last + T`. Otherwise one debug line (11.6) and the close (S5).
+  Neither a dead connection nor both directions finished stop it.
+- **S5. The close.** If the application finished first, the download is still open
+  and the connection is alive: `downloadClosed`, `finPending`, `maybeSendFin`; if the
+  FIN went out — `spliceMaybeFinish` releases the splice (`OnClose(nil)`).
+  Otherwise — `abortConn(errGoSpliceHalfCloseIdle)` (`net.ErrClosed` class): a reset
+  to the application if the connection is alive, the socket closed.
+- **S6. No disarm at the second EOF.** The node stays until `spliceDetach`: with
+  both directions finished the FIN to the application can wait behind data it does
+  not read (`maybeSendFin` needs everything sent), and persist probes would hold it
+  forever. A normal close releases the splice right after the second EOF anyway.
+- **S7. Release drops the node.** `spliceDetach` cancels it right after
+  `conn.splice = nil`.
+
+### 11.5 Invariants
+
+- S-I1. A connection with both directions open is never closed by this.
+- S-I2. Not closed earlier than T after the last byte through the socket, and
+  within one wheel tick after that; not later than 2T after the last delivery when
+  only delivery to the application of data already read from the socket was left
+  (a snapshot at expiry instead of a record per ACK).
+- S-I3. `OnClose` exactly once (through `spliceRelease`); at most one debug line.
+- S-I4. No goroutine; +8 bytes per spliced connection before arming, about
+  100 bytes and two short slice copies at arming; one engine wake-up per limit.
+
+### 11.6 What the sides get, and the log
+
+- The application finished first (the stand; a client that did `shutdown(WR)`
+  and waits): a FIN, a clean EOF — as on the copy path. With data still unsent to
+  it: a reset.
+- The remote finished first, the application is silent: a reset; its next read or
+  write fails with "connection reset". The same as the copy path on the `go`
+  stack: `GoConn.Close()` after the limit → `handleCloseRequest` → `armKeepalive`
+  finds FIN_WAIT_2 older than 60 s → `expireKeepalive` → `sendReset`
+  (`TestGoHalfCloseRouteParity`).
+- The remote: the socket is closed — a FIN if it had finished, nothing for now
+  after our `shutdown(WR)` (the socket stays a kernel orphan for up to 60 s; the
+  process fd is freed at once).
+- Log, debug, from the stack logger, without the connection id:
+  `go: connection upload finished, download idle for 2m0s: closing <source> => <destination>`
+  (or the mirror one); then `route.spliceClose` with the context: debug
+  "connection finished" after a FIN, trace "connection closed" after a reset.
+
+### 11.7 Traces
+
+- ST1 (the stand): the application closes → `uploadClosed`, armed → the remote is
+  silent T → FIN to the application, socket closed, `OnClose(nil)`.
+- ST2 (mirror): EOF of the remote → armed → FIN to the application, it stays silent
+  T → reset, socket (CLOSE_WAIT) closed → FIN to the remote.
+- ST3: data more often than T keeps it; closed T after the last chunk.
+- ST4 (normal close): armed at the first EOF, released at the second, node cancelled.
+- ST5 (slow reader): the remote sent much and finished; `sendUnacked` grows → S3
+  extends; every byte arrives.
+- ST6 (FIN stuck): both finished, the application does not read → nothing moves →
+  reset after T (S6).
+- ST7 (race with the second EOF): one thread; whatever the engine handles first
+  decides; a late socket event of a released splice is dropped by the token
+  generation.
+- ST8 (error or reset after arming, stack stop): `spliceDetach` cancels the node.
+- ST9 (dead but spliced: both TUN directions closed, upload still flushing into a
+  socket the remote does not read): the expiry does not return on `dead`;
+  `abortConn` releases the splice without a reset.
+- ST10 (`transport/device`, WireGuard `go` stack): the same `spliceConnection`
+  → covered without extra code.
+
+### 11.8 Insertions and tests
+
+`stack_go_splice.go`, one line each: the `idle` field of `goSpliceStream`; the
+cancel in `spliceDetach`; the arming in `spliceCheckUpload`; the arming in the
+EOF branch of `spliceReadPeer`. The data path (`spliceFlushUpload`,
+`spliceReadPeer` for data) is untouched.
+
+`stack_go_splice_idle_test.go` (linux, kernel TUN, root; a step of its own in
+`lx-ci` with `-exec sudo`), the limit replaced with 100 ms – 2 s:
+
+| Test | What it checks |
+|---|---|
+| `TestGoSpliceHalfCloseClientFinishedSilentPeer` | ST1 with `shutdown(WR)`: clean EOF not before T, `OnClose(nil)` |
+| `TestGoSpliceHalfCloseClientClosedSilentPeer` | ST1 with a full close |
+| `TestGoSpliceHalfClosePeerFinishedSilentClient` | ST2: delivered data read, reset after T (client socket in CLOSE) |
+| `TestGoSpliceHalfCloseDataKeepsAlive` | ST3 |
+| `TestGoSpliceHalfCloseSlowReader` | ST5: 4 MB read slower than 2T, every byte arrives |
+| `TestGoSpliceHalfCloseBothFinishedStuck` | ST6 |
+| `TestGoSpliceHalfCloseNormalClose` | ST4: `OnClose(nil)` once, nothing after T |
+| `TestGoSpliceHalfCloseRace` | ST7: 30 rounds, `OnClose` once |
+| `TestGoHalfCloseRouteParity` | the reset of the copy path on the `go` stack (11.6) |
+
+Every splice test passes counter lists with spare capacity and checks that the
+spare slots stay empty (S2). Without the arming the first six fail.

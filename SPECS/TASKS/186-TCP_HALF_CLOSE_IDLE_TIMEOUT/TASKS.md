@@ -18,3 +18,13 @@
 - [x] Cost of `direct` on NanoPi before and after: a 2 GB stream within noise, short connections +4–5 % CPU.
 - [x] The register of FEATURE 004, the Roadmap, the feature index, the changelog.
 - [x] The move to the 1.15 line — cherry-pick of the task's commits into the branch `lx-1.15-halfclose`.
+- [x] Part 2, the splice path of 1.15: ALGORITHM §11 approved by AI PM (2026-12-13).
+- [x] The sing-tun fork: `stack_go_splice_idle.go`, four `// lx:` insertions in
+      `stack_go_splice.go`, commit `lx/186` in the branch `lx-1.15-splice-idle`.
+- [x] Fork tests as root (kernel TUN), a step of their own in `lx-ci` with `-exec sudo`;
+      red without the arming (a temporary branch, deleted).
+- [x] Reset parity with the copy path on the `go` stack — `TestGoHalfCloseRouteParity`.
+- [x] The route test that keeps `SpliceHalfCloseIdleTimeout` equal to `lxHalfCloseIdleTimeout`.
+- [x] A linux/arm64 build for the stand (`sb115-fix2`).
+- [ ] The NanoPi stand `partD.sh`: 200 at +90 s, 0 at +150 s.
+- [ ] Into `lx-1.15` of the fork and of the core — by AI PM after the stand.

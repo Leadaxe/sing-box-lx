@@ -266,3 +266,146 @@ CI — путь splice, на darwin — read-waiter), срок подменён 
 - Срок читается один раз, при взводе.
 - Вставки в `conn.go` — по одной строке с `// lx: SPEC 186`, как соседняя строка
   [SPEC 138](../019-URLTEST/HISTORY.md#task-138).
+
+## 11. Путь splice линии 1.15
+
+Часть 2, утверждена AI PM 2026-12-13. Код: форк sing-tun, ветка `lx-1.15`,
+коммит `lx/186` — `stack_go_splice_idle.go` и четыре вставки в
+`stack_go_splice.go`.
+
+### 11.1 Модель
+
+`route.spliceConnection` отдаёт `*tun.GoConn` в `GoConn.Splice`, если выход
+разворачивается до сокета ядра (`direct`; trojan и v2ray-http без TLS после
+заголовка). `NewConnection` возвращается; данные гоняет однопоточный движок стека
+`go`:
+
+- **upload**: сегменты приложения → `spliceFlushUpload` → запись в сокет,
+  `goCount(options.ReadCounters, n)`;
+- **download**: сокет читаем → `spliceReadPeer` → `transmitStore`,
+  `goCount(options.WriteCounters, n)`;
+- FIN приложения → `acceptFin`; когда всё записано — `spliceCheckUpload`:
+  `shutdown(SHUT_WR)` сокета, `uploadClosed`;
+- EOF сокета → `spliceReadPeer`: `downloadClosed`, `finPending` → FIN приложению;
+- `spliceMaybeFinish` отпускает splice только при `uploadClosed &&
+  downloadClosed && finSent` → `spliceDetach` → сокет закрыт, `OnClose`.
+
+До второй части молчащее второе направление держало splice вечно: keepalive
+стека срабатывает через 2 ч 04 мин без сегментов (чистые ACK считаются), а срок
+сироты FIN_WAIT_2 (60 с) требует пользовательского `Close`, которого у
+splice-соединения не бывает. На проводе полный `close()` и `shutdown(WR)`
+приложения — один и тот же FIN; различить их стеку нечем.
+
+### 11.2 Аксиомы
+
+- S-A1. Взвод, срок, счётчики и `spliceDetach` — на потоке движка; мьютексы не нужны.
+- S-A2. Колесо движка принимает любые узлы, не только таймер соединения
+  (`delayedAckTickNode`, `readRetryNode`); `park` спит до ближайшего срока.
+- S-A3. Любой выход engaged-splice идёт через `spliceDetach`.
+- S-A4. `abortConn` умеет живое соединение (RST + `detachConn`) и мёртвое, но ещё
+  spliced (только `spliceDetach`).
+
+### 11.3 Параметры
+
+| Имя | Значение | Где |
+|---|---|---|
+| `SpliceHalfCloseIdleTimeout` | `2 * time.Minute` | переменная пакета форка; читается один раз, при взводе; `route/conn_halfclose_idle_splice_lx_test.go` держит её равной `lxHalfCloseIdleTimeout` |
+
+### 11.4 Правила
+
+- **S1. Взвод.** `spliceIdleArm` вызывается сразу после `uploadClosed = true` и
+  после `finPending = true` в ветке EOF. Если ещё не взведено: запомнить
+  `last = now`, подтверждённое приложением смещение `sendUnacked`, какое
+  направление закончилось первым; поставить узел на `now + T`.
+- **S2. Активность через сокет.** При взводе в оба списка счётчиков дописывается
+  `touch` (`last = now`) — в копию (`append(list[:len:len], touch)`), никогда не в
+  массив вызывающего. До взвода путь данных ничего не платит.
+- **S3. Активность — доставка.** При сроке, если `sendUnacked` сдвинулся с прошлой
+  проверки, `last = now`.
+- **S4. Срок.** Если splice отпущен — ничего. S3. Если `last + T > now` —
+  переподвесить на `last + T`. Иначе одна строка debug (11.6) и закрытие (S5). Ни
+  мёртвое соединение, ни оба законченных направления срок не останавливают.
+- **S5. Закрытие.** Если первым закончило приложение, download ещё открыт и
+  соединение живо: `downloadClosed`, `finPending`, `maybeSendFin`; если FIN ушёл —
+  `spliceMaybeFinish` отпускает splice (`OnClose(nil)`). Иначе —
+  `abortConn(errGoSpliceHalfCloseIdle)` (класс `net.ErrClosed`): RST приложению,
+  если соединение живо, сокет закрыт.
+- **S6. Второй EOF узел не снимает.** Узел живёт до `spliceDetach`: при обоих
+  законченных направлениях FIN приложению может ждать за данными, которые оно не
+  читает (`maybeSendFin` ждёт, пока всё отправлено), и persist-пробы держали бы
+  его вечно. Обычное закрытие и так отпускает splice сразу после второго EOF.
+- **S7. Освобождение снимает узел.** `spliceDetach` снимает его сразу после
+  `conn.splice = nil`.
+
+### 11.5 Инварианты
+
+- S-I1. Соединение с обоими открытыми направлениями этим не закрывается.
+- S-I2. Не раньше T после последнего байта через сокет и в пределах тика колеса
+  после этого; не позже 2T после последней доставки, если оставалась только
+  доставка приложению данных, уже прочитанных из сокета (снимок при сроке вместо
+  записи на каждый ACK).
+- S-I3. `OnClose` ровно один раз (через `spliceRelease`); строка debug — не больше одной.
+- S-I4. Горутин нет; +8 байт на splice-соединение до взвода, около 100 байт и две
+  копии коротких срезов при взводе; одно пробуждение движка на срок.
+
+### 11.6 Что получают стороны, журнал
+
+- Первым закончило приложение (стенд; клиент сделал `shutdown(WR)` и ждёт): FIN,
+  чистый EOF — как на пути копирования. Если ему осталось что досылать — RST.
+- Первой закончила удалённая сторона, приложение молчит: RST; следующее чтение или
+  запись приложения вернёт «connection reset». Так же, как на пути копирования со
+  стеком `go`: `GoConn.Close()` по сроку → `handleCloseRequest` → `armKeepalive`
+  застаёт FIN_WAIT_2 старше 60 с → `expireKeepalive` → `sendReset`
+  (`TestGoHalfCloseRouteParity`).
+- Удалённая сторона: сокет закрыт — FIN, если она закончила сама, и пока ничего
+  после нашего `shutdown(WR)` (сокет до 60 с остаётся сиротой ядра; fd процесса
+  освобождается сразу).
+- Журнал, debug, логгер стека, без id соединения:
+  `go: connection upload finished, download idle for 2m0s: closing <источник> => <назначение>`
+  (или зеркальная); следом `route.spliceClose` с контекстом: debug «connection
+  finished» после FIN, trace «connection closed» после RST.
+
+### 11.7 Трассы
+
+- ST1 (стенд): приложение закрылось → `uploadClosed`, взвод → удалённая молчит T →
+  FIN приложению, сокет закрыт, `OnClose(nil)`.
+- ST2 (зеркально): EOF удалённой → взвод → FIN приложению, оно молчит T → RST,
+  сокет (CLOSE_WAIT) закрыт → FIN удалённой.
+- ST3: данные чаще T держат соединение; закрытие через T после последнего куска.
+- ST4 (обычное закрытие): взвод на первом EOF, освобождение на втором, узел снят.
+- ST5 (медленный читатель): удалённая отдала много и закончила; `sendUnacked`
+  растёт → S3 продлевает; все байты доходят.
+- ST6 (FIN застрял): оба закончили, приложение не читает → ничего не движется →
+  RST через T (S6).
+- ST7 (гонка со вторым EOF): поток один; что движок обработал первым, то и решает;
+  позднее событие сокета отпущенного splice отбрасывается по поколению токена.
+- ST8 (ошибка или RST после взвода, остановка стека): `spliceDetach` снимает узел.
+- ST9 (мёртвый, но spliced: обе стороны TUN закрыты, upload ещё сливается в сокет,
+  который удалённая не читает): срок не выходит по `dead`; `abortConn` отпускает
+  splice без RST.
+- ST10 (`transport/device`, стек `go` WireGuard): тот же `spliceConnection` →
+  покрыто без отдельного кода.
+
+### 11.8 Вставки и тесты
+
+`stack_go_splice.go`, по одной строке: поле `idle` в `goSpliceStream`; снятие в
+`spliceDetach`; взвод в `spliceCheckUpload`; взвод в ветке EOF `spliceReadPeer`.
+Путь данных (`spliceFlushUpload`, `spliceReadPeer` для данных) не тронут.
+
+`stack_go_splice_idle_test.go` (linux, TUN ядра, root; отдельный шаг `lx-ci` с
+`-exec sudo`), срок подменён на 100 мс – 2 с:
+
+| Тест | Что проверяет |
+|---|---|
+| `TestGoSpliceHalfCloseClientFinishedSilentPeer` | ST1 с `shutdown(WR)`: чистый EOF не раньше T, `OnClose(nil)` |
+| `TestGoSpliceHalfCloseClientClosedSilentPeer` | ST1 с полным закрытием |
+| `TestGoSpliceHalfClosePeerFinishedSilentClient` | ST2: доставленное дочитано, RST через T (сокет клиента в CLOSE) |
+| `TestGoSpliceHalfCloseDataKeepsAlive` | ST3 |
+| `TestGoSpliceHalfCloseSlowReader` | ST5: 4 МБ читаются дольше 2T, все байты дошли |
+| `TestGoSpliceHalfCloseBothFinishedStuck` | ST6 |
+| `TestGoSpliceHalfCloseNormalClose` | ST4: `OnClose(nil)` один раз, после T ничего |
+| `TestGoSpliceHalfCloseRace` | ST7: 30 прогонов, `OnClose` один раз |
+| `TestGoHalfCloseRouteParity` | RST пути копирования на стеке `go` (11.6) |
+
+Каждый splice-тест передаёт списки счётчиков с запасом ёмкости и проверяет, что
+запасные ячейки пусты (S2). Без взвода падают первые шесть.
