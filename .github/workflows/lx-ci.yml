@@ -269,6 +269,13 @@ jobs:
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS},with_awg,with_lx_idle_suspend" \
             ./lx-test/startclose/
+          # Without with_lx_idle_suspend (the desktop build): lazy_build and
+          # build_max are ignored with the rest of lx.wg.idle (SPEC 098 §3). The
+          # steps above compile this half only under go vet.
+          go test -count=1 \
+            -ldflags "-checklinkname=0" \
+            -tags "${BASE_TAGS},with_awg" \
+            ./protocol/wireguard/ -run 'TestInitLazyBuild_ignoredWithoutTag'
 
       # The sing-tun fork is a module of its own, so no step above reaches its
       # tests. SPEC 040: the accept loop of the system stack must survive both
