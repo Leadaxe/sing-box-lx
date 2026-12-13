@@ -274,6 +274,15 @@ jobs:
         working-directory: submodules/sing-tun
         run: go test -race -count=1 -v -run 'TestSystemAcceptLoop|TestRPFilterLog' .
 
+      # The wireguard-go fork is a module of its own too. Its device package
+      # carries the AWG classifier and the hybrid (post-quantum) handshake
+      # recognition that Tailscale between two nodes depends on; a regression
+      # there drops handshakes silently. The whole package runs: it is our
+      # fork, and the suite takes seconds.
+      - name: go test (wireguard-go fork, device, race)
+        working-directory: submodules/wireguard-go
+        run: go test -race -count=1 ./device/
+
   # SPEC 103 §4.2 p. 9: the Windows service code runs its tests on Windows —
   # the handler, the command line round trip, the file-level half of the
   # set and every portable test under Windows semantics (no unix modes, no
