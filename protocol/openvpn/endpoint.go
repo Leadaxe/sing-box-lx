@@ -134,7 +134,9 @@ func openVPNClientRemoteIsDomain(options option.OpenVPNClientEndpointOptions) bo
 func materialSource(name string, inlineValues []string, path string) (ovpn.Material, error) {
 	material := ovpn.Material{Path: path}
 	if len(inlineValues) > 0 {
-		material.Content = []byte(strings.Join(inlineValues, "\n"))
+		// lx:begin openvpn-inline-cr
+		material.Content = joinInlineMaterial(inlineValues)
+		// lx:end openvpn-inline-cr
 	}
 	return material, material.Validate(name)
 }
