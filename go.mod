@@ -228,7 +228,9 @@ replace github.com/sagernet/wireguard-go => ./submodules/wireguard-go
 // unexpected Accept error the listener is logged (errno names the killer) and
 // recreated instead of the loop silently dying forever (every new TCP → instant
 // RST until a VPN restart; LxBox §047). Also (SPECS/TASKS/173): auto-redirect puts the rp_filter
-// values it zeroed back on close (redirect_rpfilter_linux.go). Local-path
+// values it zeroed back on close (redirect_rpfilter_linux.go). Also
+// (SPECS/TASKS/186): a half-closed spliced connection of the go stack is closed
+// after 2 minutes without a byte (stack_go_splice_idle.go). Local-path
 // replace, same scheme as wireguard-go.
 replace github.com/sagernet/sing-tun => ./submodules/sing-tun
 
