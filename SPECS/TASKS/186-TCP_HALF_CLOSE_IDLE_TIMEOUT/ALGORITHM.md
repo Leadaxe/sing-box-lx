@@ -327,11 +327,17 @@ FIN; the stack has no sign to tell them apart.
 - **S3. Activity as delivery.** At expiry, if `sendUnacked` moved since the last
   check, `last = now`.
 - **S4. Expiry.** If the splice was released — nothing. S3. If `last + T > now` —
-  reschedule at `last + T`. Otherwise one debug line (11.6) and the close (S5).
+  reschedule at `last + T`. Otherwise, if the application finished first and the
+  read from the socket is not stalled, one read of what reached the socket since
+  the last read event: data or an EOF there is activity, and the node is
+  rescheduled at `now + T`. Otherwise one debug line (11.6) and the close (S5).
   Neither a dead connection nor both directions finished stop it.
-- **S5. The close.** If the application finished first, the download is still open
-  and the connection is alive: `downloadClosed`, `finPending`, `maybeSendFin`; if the
-  FIN went out — `spliceMaybeFinish` releases the splice (`OnClose(nil)`).
+- **S5. The close.** The application gets a clean EOF only when it got everything
+  the remote sent. If the application finished first, the download is still open,
+  the connection is alive and the read from the socket is not stalled (`readStalled`:
+  the transmit buffer was full, so the socket may still hold data): `downloadClosed`,
+  `finPending`, `maybeSendFin`; if the FIN went out — `spliceMaybeFinish` releases
+  the splice (`OnClose(nil)`).
   Otherwise — `abortConn(errGoSpliceHalfCloseIdle)` (`net.ErrClosed` class): a reset
   to the application if the connection is alive, the socket closed.
 - **S6. No disarm at the second EOF.** The node stays until `spliceDetach`: with
@@ -356,7 +362,7 @@ FIN; the stack has no sign to tell them apart.
 
 - The application finished first (the stand; a client that did `shutdown(WR)`
   and waits): a FIN, a clean EOF — as on the copy path. With data still unsent to
-  it: a reset.
+  it, or with the read from the socket stalled on a full buffer: a reset.
 - The remote finished first, the application is silent: a reset; its next read or
   write fails with "connection reset". The same as the copy path on the `go`
   stack: `GoConn.Close()` after the limit → `handleCloseRequest` → `armKeepalive`
@@ -391,6 +397,12 @@ FIN; the stack has no sign to tell them apart.
   `abortConn` releases the splice without a reset.
 - ST10 (`transport/device`, WireGuard `go` stack): the same `spliceConnection`
   → covered without extra code.
+- ST11 (stalled read): the application finished, the remote keeps sending, the
+  application stops acknowledging → the transmit buffer is all in flight, the read
+  from the socket stalls with more of the answer in it → reset after T, not a FIN
+  behind the buffered data (S5). With a 2-minute T this needs an RTO of the
+  application side of about 0.47 s or more: at the 300 ms floor the retransmit
+  limit of the stack (8 expiries, about 76 s) resets first.
 
 ### 11.8 Insertions and tests
 
@@ -413,6 +425,7 @@ EOF branch of `spliceReadPeer`. The data path (`spliceFlushUpload`,
 | `TestGoSpliceHalfCloseNormalClose` | ST4: `OnClose(nil)` once, nothing after T |
 | `TestGoSpliceHalfCloseRace` | ST7: 30 rounds, `OnClose` once |
 | `TestGoHalfCloseRouteParity` | the reset of the copy path on the `go` stack (11.6) |
+| `TestGoSpliceHalfCloseStalledReadResets` | ST11: ACKs of the application dropped by iptables, reset, no clean EOF |
 
 Every splice test passes counter lists with spare capacity and checks that the
 spare slots stay empty (S2). Without the arming the first six fail.

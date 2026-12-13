@@ -91,9 +91,10 @@ insertions in `stack_go_splice.go`. Rules — [ALGORITHM.md §11](ALGORITHM.md#1
 - activity is a byte moved through the socket in either direction (a counter
   appended to a copy of the caller's counter lists) and data the application
   acknowledges;
-- after 2 minutes without either: if the application finished first and nothing
-  is left to send to it, it gets a FIN (a clean EOF, as on the copy path);
-  otherwise it gets a reset. The socket is closed either way, so the remote
+- after 2 minutes without either: if the application finished first and got
+  everything the remote sent — nothing is left to send to it and the read from
+  the socket did not stall on a full buffer — it gets a FIN (a clean EOF, as on
+  the copy path); otherwise it gets a reset. The socket is closed either way, so the remote
   gets a FIN if it had finished, and nothing for now if it had not;
 - the limit holds until the splice is released, so a connection with both
   directions finished whose FIN to the application is stuck behind data the
@@ -134,8 +135,9 @@ than the stack's 60 s orphan timeout and resets the application at once
    after the limit), the application closed entirely, the remote finished and the
    application is silent (reset after the limit, delivered data read), data keeps
    the connection, a slow reader gets every byte, a FIN stuck behind unread data,
-   a normal close, the race with the second EOF; the caller's counter arrays are
-   not written into; reset parity with the copy path.
+   a normal close, the race with the second EOF, a read stalled on a full buffer
+   while the application does not acknowledge (a reset, not a clean EOF); the
+   caller's counter arrays are not written into; reset parity with the copy path.
 8. The NanoPi stand `partD.sh` (tun `go` stack → `direct`) with the fixed build:
    200 held at +90 s, 0 at +150 s — pending.
 
