@@ -533,7 +533,13 @@ func (e *Endpoint) Resume() error {
 	if wgDevice := e.loadDevice(); wgDevice != nil { // issue #75
 		e.markSessionUp() // lx: SPEC 145
 		err := wgDevice.Up()
-		e.resumeErr.Store(err) // lx: SPEC 020 — a woken device clears a failed network resume
+		// lx: SPEC 020 — a woken device clears a failed network resume. The
+		// result is recorded under pauseOpAccess, like every other writer: a
+		// network-change resume failing in parallel holds the lock across its
+		// own Up(), so its stale error cannot land after this one.
+		e.pauseOpAccess.Lock()
+		e.resumeErr.Store(err)
+		e.pauseOpAccess.Unlock()
 		return err
 	}
 	return nil
