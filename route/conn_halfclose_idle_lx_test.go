@@ -137,7 +137,7 @@ func lxHCExpectEOF(t testing.TB, conn net.Conn, within time.Duration) time.Time 
 
 func lxHCCheckElapsed(t testing.TB, from time.Time, to time.Time, timeout time.Duration) {
 	elapsed := to.Sub(from)
-	if elapsed < timeout-20*time.Millisecond {
+	if elapsed < timeout {
 		t.Fatalf("closed after %v, before the limit %v", elapsed, timeout)
 	}
 	if elapsed > timeout+2*time.Second {
@@ -150,10 +150,11 @@ func TestLxHalfCloseR4ClientFinishedSilentRemote(t *testing.T) {
 	const timeout = 300 * time.Millisecond
 	lxHCSetTimeout(t, timeout)
 	env := lxHCStart(t, nil, nil)
+	finished := time.Now() // before the core can arm
 	if err := env.app.CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
-	finished := lxHCExpectEOF(t, env.remote, time.Second) // upload half-closed towards the server
+	lxHCExpectEOF(t, env.remote, time.Second) // upload half-closed towards the server
 	closedAt := lxHCExpectEOF(t, env.app, timeout+3*time.Second)
 	lxHCCheckElapsed(t, finished, closedAt, timeout)
 	env.waitCloses(t, time.Second)
@@ -164,10 +165,11 @@ func TestLxHalfCloseR7RemoteFinishedSilentClient(t *testing.T) {
 	const timeout = 300 * time.Millisecond
 	lxHCSetTimeout(t, timeout)
 	env := lxHCStart(t, nil, nil)
+	finished := time.Now() // before the core can arm
 	if err := env.remote.CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
-	finished := lxHCExpectEOF(t, env.app, time.Second) // download half-closed towards the application
+	lxHCExpectEOF(t, env.app, time.Second) // download half-closed towards the application
 	closedAt := lxHCExpectEOF(t, env.remote, timeout+3*time.Second)
 	lxHCCheckElapsed(t, finished, closedAt, timeout)
 	env.waitCloses(t, time.Second)
@@ -188,10 +190,10 @@ func TestLxHalfCloseR2DataKeepsAlive(t *testing.T) {
 	var lastWrite atomic.Int64
 	go func() {
 		for range writes {
+			lastWrite.Store(time.Now().UnixNano()) // before the core can see the byte
 			if _, err := env.remote.Write([]byte{1}); err != nil {
 				return
 			}
-			lastWrite.Store(time.Now().UnixNano())
 			time.Sleep(timeout / 4)
 		}
 	}()
@@ -364,6 +366,7 @@ func (c *lxHCEarlyConn) Write(p []byte) (int, error) {
 func TestLxHalfCloseT9SourceEOFAtHandshake(t *testing.T) {
 	const timeout = 300 * time.Millisecond
 	lxHCSetTimeout(t, timeout)
+	finished := time.Now() // before the core can arm
 	env := lxHCStart(t, func(conn net.Conn) net.Conn {
 		return &lxHCEarlyConn{TCPConn: conn.(*net.TCPConn)}
 	}, func(env *lxHCEnv) {
@@ -371,7 +374,7 @@ func TestLxHalfCloseT9SourceEOFAtHandshake(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	finished := lxHCExpectEOF(t, env.remote, time.Second)
+	lxHCExpectEOF(t, env.remote, time.Second)
 	closedAt := lxHCExpectEOF(t, env.app, timeout+3*time.Second)
 	lxHCCheckElapsed(t, finished, closedAt, timeout)
 	env.waitCloses(t, time.Second)
