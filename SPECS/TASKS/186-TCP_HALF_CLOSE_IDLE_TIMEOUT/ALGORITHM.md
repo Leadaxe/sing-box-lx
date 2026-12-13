@@ -4,7 +4,7 @@
 
 The rules by which the core closes a TCP connection that one side has finished
 and the other keeps open without sending anything. The limit was set by the
-owner on 2026-12-13 ("Yes, 2 minutes"); the algorithm was approved by AI PM on
+owner on 2026-12-13 (§3); the algorithm was approved by AI PM on
 2026-12-13. Context — [SPEC.md](SPEC.md) ([Russian](SPEC.ru.md)).
 
 ## 1. Model
@@ -158,18 +158,18 @@ Cost, stated plainly:
   an error → `Close` of both → `Stop`.
 - T12 (half-closed, the application does not read, the remote side sends): the
   copy is blocked in `Write` to `conn`, no byte moves for T → closed. Follows
-  from the decision "2 minutes without a byte".
+  from the owner's decision on the limit.
 - T12a (a legitimate long silence): a client did `shutdown(WR)` and waits for
-  an answer longer than 2 minutes without a single byte (a batch request through
+  an answer longer than the limit without a single byte (a batch request through
   `nc`, an old HTTP/1.0 backend, a long computation on the server) — it used to
-  get the answer, now it is cut after 2 minutes. Visible to the user; follows
+  get the answer, now it is cut when the limit runs out. Visible to the user; follows
   from the owner's decision.
 - T13 (mux stream / chain / MASQUE / WireGuard): `remoteConn` is the top protocol
   layer. `CloseWrite` goes down if the layer supports it (otherwise T8). Activity
   is counted in bytes of this connection; service frames of the layers below do
   not extend the limit. The close by the limit is a close of the stream (`Close`
   down the chain), as with `CloseAll`.
-- T14 (round_robin, SPEC 138): the SPEC 138 watch lies below our wrapper on the
+- T14 (round_robin, [SPEC 138](../019-URLTEST/HISTORY.md#task-138)): its watch lies below our wrapper on the
   write path; `lxClientFinished` passes our wrapper as an `N.WriteCounter`. Our
   close is a `Close` from above, which `rrFirstByteConn` takes as a cancel, not a
   node failure. The `fastest` penalty reacts only to errors of opening a
@@ -216,8 +216,8 @@ Rejected:
 
 One **debug** line when the limit closes a connection, with the connection's context:
 
-- upload ended first: `connection upload finished, download idle for 2m0s: closing`
-- download ended first: `connection download finished, upload idle for 2m0s: closing`
+- upload ended first: `connection upload finished, download idle for <limit>: closing`
+- download ended first: `connection download finished, upload idle for <limit>: closing`
 
 Then the upstream trace line of the remaining copy ("connection download closed"):
 the error is `net.ErrClosed`, `io.ErrClosedPipe` or EOF, all inside
@@ -244,7 +244,7 @@ the splice path, on darwin the read waiter), the limit replaced with 50–300 ms
 | `TestLxHalfCloseR5NormalCloseUnchanged` | both sides close by themselves → data intact, `onClose` once, long before T |
 | `TestLxHalfCloseR6OnCloseOnceRace` | 30 runs with the second EOF around T → `onClose` exactly once in each |
 | `TestLxHalfCloseI5NoLeak` | 20 connections, half closed by the limit → the goroutine count returns to the baseline |
-| `TestLxHalfCloseR1Transparent` | unwrapping gives the connection below and one counter; the SPEC 138 watch under the wrapper is still told |
+| `TestLxHalfCloseR1Transparent` | unwrapping gives the connection below and one counter; the [SPEC 138](../019-URLTEST/HISTORY.md#task-138) watch under the wrapper is still told |
 | `TestLxHalfCloseR3ArmAndClose` | no arming without half-close; no clock before arming; `Close` → `closed`, the timer is stopped, no re-arming |
 | `TestLxHalfCloseT9SourceEOFAtHandshake` | the `sourceEOF` path of `kickWriteHandshake` arms and closes |
 | `TestLxHalfCloseT8NoHalfClose` | a destination without `CloseWrite` closes at once, as before |
@@ -267,4 +267,4 @@ activity R2 fails (4 of 16 bytes).
 - lx code never calls `onClose`.
 - The limit is read once, at arming.
 - The insertions in `conn.go` are one line each, marked `// lx: SPEC 186`, like
-  the neighbouring SPEC 138 line.
+  the neighbouring [SPEC 138](../019-URLTEST/HISTORY.md#task-138) line.

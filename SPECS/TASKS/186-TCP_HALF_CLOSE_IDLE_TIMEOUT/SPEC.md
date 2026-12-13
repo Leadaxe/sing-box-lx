@@ -8,7 +8,7 @@
 |-------|-------|
 | Type | B (bug) — upstream: after one direction of a TCP connection ends, the core waits for the other one without a limit |
 | Status | I (implemented) — rule tests under `-race`; the NanoPi stand with the fixed build is pending |
-| Source | a user report 2026-12-13: core memory 351 MB against a 200 MB limit, 4665 goroutines in `route.(*ConnectionManager).connectionCopy`. The NanoPi stand of 2026-12-13 (200 connections per run) reproduced it on `direct`, WireGuard and MASQUE of the 1.15 line and on WireGuard of the 1.14 line. The limit — the owner's decision 2026-12-13 ("Yes, 2 minutes") |
+| Source | a user report 2026-12-13: core memory 351 MB against a 200 MB limit, 4665 goroutines in `route.(*ConnectionManager).connectionCopy`. The NanoPi stand of 2026-12-13 (200 connections per run) reproduced it on `direct`, WireGuard and MASQUE of the 1.15 line and on WireGuard of the 1.14 line. The limit — the owner's decision 2026-12-13 |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 
 ## Problem
@@ -37,12 +37,12 @@ field this ended with thousands of goroutines and the memory limit exceeded.
 - A connection with both directions open is never closed by this.
 - A destination that cannot half-close is closed at once, as before.
 - The close writes one debug line:
-  `connection upload finished, download idle for 2m0s: closing` (or the mirror one).
+  `connection upload finished, download idle for <limit>: closing` (or the mirror one).
 
 What a user notices: a client that sent its request, closed its sending side
-and waits for an answer longer than 2 minutes without a single byte (a batch
+and waits for an answer longer than the limit without a single byte (a batch
 request through `nc`, a slow HTTP/1.0 backend), and an application that
-half-closed and does not read for 2 minutes, are now cut after 2 minutes.
+half-closed and does not read for that long, are now cut when the limit runs out.
 
 ## Design
 
@@ -54,14 +54,14 @@ The rules, states, races and traces are in [ALGORITHM.md](ALGORITHM.md). In shor
 - until one direction ends, the watcher costs one atomic load per copied chunk;
 - after a clean half-close a runtime timer (`time.AfterFunc`, no goroutine) is
   armed; it keeps the time of the last byte and re-arms for the remainder, so the
-  close comes exactly 2 minutes after the last byte;
+  close comes exactly the limit after the last byte;
 - on expiry both sides are closed; the remaining copy wakes up and calls
   `onClose` once, as before; any close of the connection stops the timer.
 
 Code: `route/conn_halfclose_idle_lx.go` and two one-line `// lx: SPEC 186`
 insertions in `route/conn.go` — the wrap in `NewConnection` and the arming at the
 end of the clean branch of `finishConnectionCopy`. No build tag, as with the
-other hotfixes of upstream behaviour (161, 177).
+other hotfixes of upstream behaviour ([161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md), [177](../177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md)).
 
 ## Out of scope
 
@@ -74,7 +74,7 @@ stand.
 ## Acceptance
 
 1. The application half-closes, the server is alive and silent → the connection
-   is closed 2 minutes later, not earlier; `onClose` once.
+   is closed when the limit runs out, not earlier; `onClose` once.
 2. The same with the roles swapped.
 3. Data after the half-close keeps the connection alive for any time.
 4. A normal close does not change; `onClose` once; no goroutine or timer left.
