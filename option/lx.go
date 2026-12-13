@@ -153,7 +153,7 @@ func (LXMovedWGIdleKey) DescribeSchema(builder schema.Builder) (*schema.Node, er
 // LXWGIdleOptions holds the idle keys: suspend, suspend_reachable and teardown
 // carry the SPEC 020 semantics, lazy_build, build_max and build_overflow are
 // SPEC 097. All six act only in builds with with_lx_idle_suspend; without the
-// tag the router refuses them at start.
+// tag they are ignored and the router logs one warning at start (SPEC 098 §3).
 type LXWGIdleOptions struct {
 	// Suspend is the idle threshold after which an endpoint outside the
 	// active routing tree is brought Down. 0 / absent disables the idle tick.
