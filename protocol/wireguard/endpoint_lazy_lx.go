@@ -28,8 +28,13 @@ const buildWaitMax = C.TCPTimeout
 // initLazyBuild reads lx.wg from the box context: whether this endpoint builds
 // lazily, and the per-box build budget when lx.wg.idle.lazy_build or
 // lx.wg.idle.build_max is set. A listen-mode endpoint is never lazy — inbound peers
-// connect without a dial to build it.
+// connect without a dial to build it. A build without with_lx_idle_suspend
+// ignores both keys with the rest of lx.wg.idle (SPEC 098 §3): the endpoint is
+// built at start and there is no budget.
 func (w *Endpoint) initLazyBuild(ctx context.Context, options option.WireGuardEndpointOptions) {
+	if !lazyBuildSupported {
+		return
+	}
 	wg := service.PtrFromContext[option.LXResolved](ctx).WGOrZero()
 	w.lazy = wg.LazyBuild && options.ListenPort == 0
 	if !wg.LazyBuild && wg.BuildMax <= 0 {
