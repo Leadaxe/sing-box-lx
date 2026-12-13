@@ -293,10 +293,20 @@ jobs:
 
       # SPEC 186: the idle limit of a half-closed spliced connection of the go
       # stack. The tests open a kernel TUN, so they run as root (`-exec sudo`,
-      # as the fork's upstream suite does), in a step of their own.
+      # as the fork's upstream suite does), in a step of their own. A renamed
+      # or skipped test must not pass silently: the step counts the PASS lines.
       - name: go test (sing-tun fork, SPEC 186 splice half-close, root, race)
         working-directory: submodules/sing-tun
-        run: go test -race -count=1 -v -exec sudo -run 'TestGoSpliceHalfClose|TestGoHalfCloseRouteParity' .
+        run: |
+          expected=10
+          status=0
+          go test -race -count=1 -v -exec sudo -run 'TestGoSpliceHalfClose|TestGoHalfCloseRouteParity' . > "$RUNNER_TEMP/spec186.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/spec186.log"
+          passed=$(grep -c '^--- PASS' "$RUNNER_TEMP/spec186.log" || true)
+          echo "SPEC 186: $passed of $expected tests passed, go test exit status $status"
+          if [ "$status" -ne 0 ] || [ "$passed" -lt "$expected" ]; then
+            exit 1
+          fi
 
       # The wireguard-go fork is a module of its own too. Its device package
       # carries the AWG classifier and the hybrid (post-quantum) handshake
