@@ -567,7 +567,7 @@ func (t *Inbound) judgeFlowLx(router adapter.Router, network uint8, source netip
 		}
 		return tun.FlowVerdict{Action: tun.ActionAccept}
 	}
-	return adapter.JudgeFlow(router, t.tag, C.TypeTun, network, source, destination, firstPacket) // lx: SPEC 167 — router
+	return adapter.JudgeFlow(router, adapter.InboundContext{Inbound: t.tag, InboundType: C.TypeTun}, network, source, destination, firstPacket) // lx: SPEC 167 — router
 }
 
 func (t *Inbound) NewDNSPacket(payload []byte, source M.Socksaddr, destination M.Socksaddr, writer N.PacketWriter) {

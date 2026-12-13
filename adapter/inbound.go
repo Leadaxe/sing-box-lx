@@ -84,6 +84,7 @@ type InboundContext struct {
 	RouteOriginalDestination  M.Socksaddr
 	UDPDisableDomainUnmapping bool
 	UDPConnect                bool
+	InboundUDPTimeout         time.Duration
 	UDPTimeout                time.Duration
 	TLSFragment               bool
 	TLSFragmentFallbackDelay  time.Duration
