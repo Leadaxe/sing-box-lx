@@ -200,6 +200,16 @@ jobs:
             -tags "${BASE_TAGS},with_trusttunnel" \
             ./transport/trusttunnel/ ./protocol/trusttunnel/
 
+      # openvpn: the lx normalisation of inline material (SPEC 185). Without
+      # this step an upstream merge that rewrites materialSource could drop
+      # the `lx:` block and CI would stay green. The whole package runs.
+      - name: go test (openvpn)
+        run: |
+          go test -count=1 \
+            -ldflags "-checklinkname=0" \
+            -tags "${BASE_TAGS}" \
+            ./protocol/openvpn/
+
       # impair test outbound (SPEC 164, FEATURE 020): the link model on a fake
       # clock and the loopback integration tests (rate, delay, loss, outages,
       # reset, Close flush, chains, the shared bottleneck) over a live box.
@@ -281,7 +291,7 @@ jobs:
       # fork, and the suite takes seconds.
       - name: go test (wireguard-go fork, device, race)
         working-directory: submodules/wireguard-go
-        run: go test -race -count=1 ./device/
+        run: go test -race -count=1 -v ./device/
 
   # SPEC 103 §4.2 p. 9: the Windows service code runs its tests on Windows —
   # the handler, the command line round trip, the file-level half of the
