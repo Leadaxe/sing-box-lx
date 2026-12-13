@@ -64,14 +64,16 @@
 чистой ветки `finishConnectionCopy`. Без build-tag, как остальные хотфиксы
 апстримного поведения ([161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.ru.md), [177](../177-DNS_UDP_QUERY_RETRANSMIT/SPEC.ru.md)).
 
-## Вне объёма
+## Путь splice линии 1.15
 
-На линии 1.15 tun-вход со стеком `go` и выход с сокетом ядра (`direct`) ведёт
-`tun.GoConn.Splice` внутри sing-tun, мимо `finishConnectionCopy`; по чтению кода
-у этого пути срока для полузакрытого соединения тоже нет. Эта задача его не
-покрывает. Стенд NanoPi это подтвердил: через этот путь 200 полузакрытых
-соединений держатся и с исправлением, и без него (201 сокет в FIN_WAIT2, по
-одному fd и около 10 КБ RSS на соединение, горутин нет, `connectionCopy` нет).
+На линии 1.15 tun-вход со стеком `go` и выход, который кончается сокетом ядра
+(`direct`, trojan и v2ray-http без TLS), ведёт `tun.GoConn.Splice` внутри
+sing-tun, мимо `finishConnectionCopy`. Там его покрывает вторая часть этой
+задачи: тот же срок 2 минуты, в форке sing-tun (ветка `lx-1.15`,
+`stack_go_splice_idle.go` и четыре строки `// lx:` в `stack_go_splice.go`).
+Правила — [ALGORITHM.ru.md §11 в `lx-1.15`](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/186-TCP_HALF_CLOSE_IDLE_TIMEOUT/ALGORITHM.ru.md#11-путь-splice-линии-115).
+На линии 1.14 такого пути нет: в её sing-tun нет стека `go`, а в ядре нет
+`spliceConnection`.
 
 ## Приёмка
 
