@@ -32,7 +32,6 @@ import (
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/common/varbin"
-	"github.com/sagernet/sing/protocol/socks"
 	"github.com/sagernet/sing/protocol/socks/socks5"
 )
 
@@ -120,124 +119,6 @@ var (
 	testServerDomain = M.ParseSocksaddr("proxy.example:1080")
 	testTarget       = M.ParseSocksaddr("198.51.100.53:53")
 )
-
-func TestLxRelayAddress(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		bind    M.Socksaddr
-		server  M.Socksaddr
-		want    M.Socksaddr
-		wantErr bool
-	}{
-		{"v4 unspecified → server ip", M.SocksaddrFrom(netip.IPv4Unspecified(), 2000), testServerV4, M.ParseSocksaddr("203.0.113.5:2000"), false},
-		{"v6 unspecified → server ip", M.SocksaddrFrom(netip.IPv6Unspecified(), 2000), testServerV4, M.ParseSocksaddr("203.0.113.5:2000"), false},
-		{"v4 unspecified → server domain", M.SocksaddrFrom(netip.IPv4Unspecified(), 2000), testServerDomain, M.ParseSocksaddr("proxy.example:2000"), false},
-		{"empty bind → server ip", M.Socksaddr{Port: 2000}, testServerV4, M.ParseSocksaddr("203.0.113.5:2000"), false},
-		{"concrete ip kept", M.ParseSocksaddr("198.51.100.7:2000"), testServerV4, M.ParseSocksaddr("198.51.100.7:2000"), false},
-		{"domain bind kept", M.ParseSocksaddr("relay.example:2000"), testServerV4, M.ParseSocksaddr("relay.example:2000"), false},
-		{"port 0 is an error", M.SocksaddrFrom(netip.IPv4Unspecified(), 0), testServerV4, M.Socksaddr{}, true},
-		{"port 0 with concrete ip is an error", M.ParseSocksaddr("198.51.100.7:0"), testServerV4, M.Socksaddr{}, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := relayAddress(tc.bind, tc.server)
-			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("expected error, got %s", got)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != tc.want {
-				t.Fatalf("relayAddress(%s, %s) = %s, want %s", tc.bind, tc.server, got, tc.want)
-			}
-		})
-	}
-}
-
-// TestLxUpstreamSocksClientDialsUnspecifiedBind — страж условия снятия SPEC 085:
-// socks.Client из sing диалит BND.ADDR из ответа как есть через переданный
-// dialer. Если этот тест упал — апстрим починил нормализацию сам, и шов
-// socks-udp-bind в outbound.go вместе с udp_associate_lx.go надо снять.
-func TestLxUpstreamSocksClientDialsUnspecifiedBind(t *testing.T) {
-	// The guard fired on the upstream sync of 2026-12-13: sing a04fd3e97e84
-	// (sing-box 4226bb92c) replaces an unspecified BND.ADDR with the server
-	// address. The seam stays until the owner decides on its removal.
-	t.Skip("sing now normalises BND.ADDR itself; SPEC 085 seam awaits removal")
-	dialer := &recordingDialer{t: t, bind: M.SocksaddrFrom(netip.IPv4Unspecified(), 2000)}
-	client := socks.NewClient(dialer, testServerV4, socks.Version5, "", "")
-	conn, err := client.ListenPacket(context.Background(), testTarget)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn.Close()
-	dials := dialer.recorded(N.NetworkUDP)
-	if len(dials) != 1 {
-		t.Fatalf("expected exactly one UDP dial through the dialer, got %v", dials)
-	}
-	if want := M.SocksaddrFrom(netip.IPv4Unspecified(), 2000); dials[0] != want {
-		t.Fatalf("sing's socks.Client dialed the relay at %s instead of the raw BND.ADDR %s: "+
-			"upstream now normalises BND.ADDR itself — remove the SPEC 085 seam (outbound.go socks-udp-bind, udp_associate_lx.go)", dials[0], want)
-	}
-}
-
-// TestLxRelayDialerNormalisesBind — socks.Client поверх relayDialer: релей
-// диалится по адресу сервера с портом из ответа, TCP-dial к серверу не
-// трогается, результат — *socks.AssociatePacketConn.
-func TestLxRelayDialerNormalisesBind(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		server M.Socksaddr
-		bind   M.Socksaddr
-		want   M.Socksaddr
-	}{
-		{"v4 unspecified, ip server", testServerV4, M.SocksaddrFrom(netip.IPv4Unspecified(), 2000), M.ParseSocksaddr("203.0.113.5:2000")},
-		{"v6 unspecified, ip server", testServerV4, M.SocksaddrFrom(netip.IPv6Unspecified(), 2000), M.ParseSocksaddr("203.0.113.5:2000")},
-		{"v4 unspecified, domain server", testServerDomain, M.SocksaddrFrom(netip.IPv4Unspecified(), 2000), M.ParseSocksaddr("proxy.example:2000")},
-		{"concrete bind kept", testServerV4, M.ParseSocksaddr("198.51.100.7:2000"), M.ParseSocksaddr("198.51.100.7:2000")},
-		{"domain bind kept", testServerV4, M.ParseSocksaddr("relay.example:2000"), M.ParseSocksaddr("relay.example:2000")},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dialer := &recordingDialer{t: t, bind: tc.bind}
-			client := socks.NewClient(newRelayDialer(dialer, tc.server), tc.server, socks.Version5, "", "")
-			conn, err := client.ListenPacket(context.Background(), testTarget)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, isAssociate := conn.(*socks.AssociatePacketConn); !isAssociate {
-				t.Fatalf("expected *socks.AssociatePacketConn, got %T", conn)
-			}
-			conn.Close()
-			if tcp := dialer.recorded(N.NetworkTCP); len(tcp) != 1 || tcp[0] != tc.server {
-				t.Fatalf("control connection dialed at %v, want [%s]", tcp, tc.server)
-			}
-			udp := dialer.recorded(N.NetworkUDP)
-			if len(udp) != 1 {
-				t.Fatalf("expected exactly one UDP dial through the dialer (sing no longer dials the relay through it?), got %v", udp)
-			}
-			if udp[0] != tc.want {
-				t.Fatalf("relay dialed at %s, want %s", udp[0], tc.want)
-			}
-		})
-	}
-}
-
-func TestLxRelayDialerRejectsRelayPortZero(t *testing.T) {
-	dialer := &recordingDialer{t: t, bind: M.SocksaddrFrom(netip.IPv4Unspecified(), 0)}
-	client := socks.NewClient(newRelayDialer(dialer, testServerV4), testServerV4, socks.Version5, "", "")
-	conn, err := client.ListenPacket(context.Background(), testTarget)
-	if err == nil {
-		conn.Close()
-		t.Fatal("expected an error for relay port 0, got a connection")
-	}
-	if !strings.Contains(err.Error(), "relay port 0") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if udp := dialer.recorded(N.NetworkUDP); len(udp) != 0 {
-		t.Fatalf("no UDP dial expected for relay port 0, got %v", udp)
-	}
-}
 
 // udpEchoRelay — фейковый релей: разбирает SOCKS5-UDP-заголовок, отвечает тем
 // же заголовком и "pong:"+payload на адрес отправителя.

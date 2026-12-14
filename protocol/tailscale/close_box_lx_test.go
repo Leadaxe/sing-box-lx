@@ -24,11 +24,11 @@ import (
 	"github.com/sagernet/tailscale/types/netmap"
 )
 
-// lx: SPEC 178 — the tests in close_netstack_lx_test.go check the workaround
-// on a netstack built by hand. This one checks the wiring: a box with a
-// tailscale endpoint, the tsnet server the endpoint started, box.Close. It
-// fails when the call of closeServerLx in endpoint.go is lost, for example
-// in an upstream merge.
+// lx: SPEC 178 — the workaround is removed: the pinned tailscale closes the
+// link endpoint before the aborts itself. This test stays as the guard of
+// that behaviour: a box with a tailscale endpoint, the tsnet server the
+// endpoint started, box.Close. It fails if a tailscale bump brings the hang
+// back.
 //
 // The node has no network (the control server is a closed loopback port) and
 // holds more TCP endpoints than the outbound queue of its netstack has slots
