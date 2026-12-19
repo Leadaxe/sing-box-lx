@@ -94,6 +94,14 @@ Xray `firefox`/`safari`/`edge`/`curl` не отображаются). Верси
 цикл), чтобы сборка не застывала на Chrome дня релиза. `Content-Type` с
 packet-up POST снят.
 
+Регистр букв в именах из `headers` значения не имеет: `configuredHeaders`
+(`headers.go`) приводит их к каноническому виду, как `GetRequestHeader` в Xray,
+поэтому заданное значение заменяет хромовское и уходит один раз. `Host` из
+`headers` берётся, когда поле `host` пусто, раньше SNI и адреса сервера.
+Заголовки самого протокола — `Content-Type: application/grpc` на потоковых
+телах (отключает `no_grpc_header`), паддинг, сессия и номер — заменяют заданное
+значение с тем же именем, как в Xray.
+
 ## 6. `%` в `path` разэкранировался
 
 **Было.** `baseURL` ставил путь через `sHTTP.URLSetPath`: `/a%2Fb/` уходил
@@ -112,7 +120,9 @@ path: invalid URL escape` на каждом dial. У Xray путь буквал�
 правки висел), `TestBasePathSlashFollowsSeqPlacement` (восемь раскладок, в том
 числе «оба вне пути — как в конфиге» и корень), `TestHTTP2TransportParity`,
 `TestDefaultHeadersChromeFetch` (набор, verbatim, `chrome`, `golang`, версия от
-даты, запрос `NewClient` без `Content-Type`), `TestPathIsLiteral`.
+даты, запрос `NewClient` без `Content-Type`), `TestPathIsLiteral`;
+`headers_case_lx_test.go`: `TestHeaderNamesCaseInsensitive` (каждое имя один раз
+на проводе HTTP/1.1 и HTTP/2, до правки — дважды).
 `TestSessionPlacement/query` переведён на слэш по §2. Пакет под
 `with_xhttp,with_quic` зелёный, `-race` ×2 чистый, сборка под `LX_TAGS` и без
 тегов проходит.

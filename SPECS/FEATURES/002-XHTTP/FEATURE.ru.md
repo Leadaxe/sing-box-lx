@@ -27,9 +27,9 @@
 | Ключ | Тип | Дефолт | Смысл |
 |------|-----|--------|-------|
 | `mode` | `auto` · `packet-up` · `stream-up` · `stream-one` | `auto` | Как разнесены аплинк и даунлинк |
-| `host` | строка | TLS SNI или адрес сервера | Значение заголовка Host |
+| `host` | строка | `Host` из `headers`, иначе TLS SNI или адрес сервера | Значение заголовка Host |
 | `path` | строка | пусто | Префикс пути запроса; может нести `?query` — он уходит в query запроса как есть |
-| `headers` | карта | пусто | Дополнительные заголовки на каждом запросе. Без `User-Agent` (или с `User-Agent: chrome`) подставляется набор Chrome fetch() как у Xray — UA, client hints, `Sec-Fetch-*`, `Priority`, `Cache-Control`/`Pragma`, `Accept`; заданные пользователем заголовки не перезаписываются; `User-Agent: golang` оставляет дефолт net/http; другой UA — как задан ([142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.ru.md)) |
+| `headers` | карта | пусто | Дополнительные заголовки на каждом запросе; регистр букв в именах не важен. Без `User-Agent` (или с `User-Agent: chrome`) подставляется набор Chrome fetch() как у Xray — UA, client hints, `Sec-Fetch-*`, `Priority`, `Cache-Control`/`Pragma`, `Accept`; заданные пользователем заголовки не перезаписываются; `User-Agent: golang` оставляет дефолт net/http; другой UA — как задан ([142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.ru.md)) |
 
 **Режимы:**
 
