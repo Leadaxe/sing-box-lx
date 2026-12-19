@@ -175,7 +175,7 @@ Touched upstream files, each edit behind `// lx:`; the details are in [PLAN.md](
 | `option/rule_action.go` | 1 line: the `tcp_lookahead` field of `RouteActionSniff` |
 | `route/rule/rule_action.go` | 2 lines: the field of `RuleActionSniff` and its copy |
 | `route/router.go` | 2 lines: the resolved block read once at construction |
-| `option/rule.go` | 1 line: `tcp_lookahead` checked on the raw rule, before `badjson` drops an empty list |
+| `option/rule.go` | 1 short block: `tcp_lookahead` checked on the raw rule, before `badjson` drops an empty list |
 
 The sing-tun fork submodule is not touched. The merge zone is `PreMatch` of
 `route/route.go`, where [SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.md) already keeps its blocks.

@@ -62,7 +62,7 @@ in a separate commit:
 5. `route/router.go`: the resolved `lx.fast_fail` read once from the context in `NewRouter`.
    If a context lookup per new flow proves cheap enough in the benchmark of §5, this edit is
    dropped.
-6. `option/rule.go`, `Rule.UnmarshalJSONContext`: the check of `tcp_lookahead` on the raw JSON of
+6. `option/rule.go`, `Rule.UnmarshalJSONContext`, a short block: the check of `tcp_lookahead` on the raw JSON of
    the rule. The rule action reaches its decoder through `badjson`, whose re-marshal drops an
    empty list: without this line `{"ip_version": []}` would silently mean "both versions, no
    check" instead of the error of C5.

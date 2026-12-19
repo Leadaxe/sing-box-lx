@@ -173,7 +173,7 @@ UDP ключ не нужен: его ранний проход и так дох�
 | `option/rule_action.go` | 1 строка: поле `tcp_lookahead` в `RouteActionSniff` |
 | `route/rule/rule_action.go` | 2 строки: поле в `RuleActionSniff` и его копирование |
 | `route/router.go` | 2 строки: разобранный блок читается один раз при создании |
-| `option/rule.go` | 1 строка: `tcp_lookahead` проверяется по сырому правилу, до того как `badjson` выбросит пустой список |
+| `option/rule.go` | 1 короткий блок: `tcp_lookahead` проверяется по сырому правилу, до того как `badjson` выбросит пустой список |
 
 Форк-сабмодуль sing-tun не трогается. Зона мержа — `PreMatch` в
 `route/route.go`, где уже стоят блоки [SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.ru.md).

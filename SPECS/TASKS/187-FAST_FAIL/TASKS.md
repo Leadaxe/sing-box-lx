@@ -11,9 +11,11 @@
 - [x] `route/fast_fail_lx.go`: the judgement, the group resolution, the lookahead, the log line.
 - [x] The facts of the outbounds: `wireguard` (and the `allowed_ips` getter in the transport),
       `openvpn` client, `openconnect`.
-- [x] The `// lx: SPEC 187` edits: `route/route.go` (4), `option/rule_action.go`,
-      `route/rule/rule_action.go`, `route/router.go` — separate commits.
-- [x] Early pass tests S1–S20 with the rule numbers in the names; red without each insertion.
+- [x] The `// lx: SPEC 187` edits: `route/route.go` (3 blocks, 3 lines), `option/rule_action.go`,
+      `option/rule.go`, `route/rule/rule_action.go`, `route/router.go` — separate commits.
+- [x] Early pass tests S1–S20 with the rule numbers in the names (S9 through an empty first
+      datagram, the same return as a two-packet QUIC hello); red with the `route/route.go`
+      insertions removed together, not one by one.
 - [x] The [SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.md) counters under fast-fail (H1–H4).
 - [ ] A `PreMatch` benchmark with and without fast-fail; decide on the `route/router.go` edit.
 - [x] `go vet`, `gofmt`, the packages green with `LX_TAGS` and without tags; the openvpn and
