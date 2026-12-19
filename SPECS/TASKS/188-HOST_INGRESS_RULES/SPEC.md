@@ -144,10 +144,25 @@ The end-to-end tests stay as a guard. Configs need no change: there is no key.
    let the peer in; a listener through Tailscale sees the peer's address. The same run before the
    fix shows the defect in practice, which CONSTITUTION §3.1 asks of a hotfix.
 
+## Live check
+
+Android emulator, 2026-12-19: L×Box `2.27.0-rc.4-dev.55`, stack `go` by default, a WireGuard node whose
+peer runs on the host. From the peer: TCP, UDP and ping, each over IPv4 and IPv6.
+
+| Node | Core `v1.15.0-lx.1-rc.5` | The same core with this fix |
+|---|---|---|
+| closed (preset `tunnel-ingress`) | all six reach the device | none reaches the device |
+| "Allow access to this device" on | not run | all six, with the peer's address |
+| no rule for the node, `final` is a tunnel | not run | all six, with the peer's address; listed as `no rule`, `device` |
+
+The VPN itself carried an HTTP request through the node with the node closed and with access on; no crashes.
+
 ## Not verified
 
-- A real tun and a real application on a device: the stand puts a substitute in place of the tun port. For
-  Tailscale on `2.27.0-rc.4` LxBox#228 confirms delivery with the peer's address.
+- Tailscale through a real tun on Android: the emulator run used WireGuard. For Tailscale on
+  `2.27.0-rc.4` LxBox#228 confirms delivery with the peer's address.
+- Android was an emulator, with the new core library put into an L×Box build from CI, not a build of
+  its own; no physical phone and no real KDE Connect.
 - Tailscale was run once over a local control server (closed, open, KDE Connect; TCP, UDP and ping,
   IPv4 and IPv6). That server is not a part of the repository, so CI checks only the endpoint's context.
 - `openconnect`: the core has no server for it. A test checks that its context carries the tag; the
