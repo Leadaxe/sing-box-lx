@@ -108,7 +108,9 @@ implementation:
   are left out.
 - **Transition** only by a pair on one node: a failure with decision X, then a success with
   decision ¬X → label = `suspect` if ¬X = "with protection", otherwise `clean`. The node's pending
-  pair is reset by any other outcome of an attempt with a handshake.
+  pair is reset by any other outcome of an attempt with a handshake on the pair's protocol; an
+  outcome on the other protocol leaves it (masque `auto`: the h2 leg on `tls` after a silent h3
+  on `quic`).
 - **Pending pair:** lifetime 10 minutes; one dial takes it (once taken, the node has no pair until
   its outcome), parallel dials of the same node follow the label and do not touch the pair; the
   outcome of a dial started before the pair appeared does not close it.
