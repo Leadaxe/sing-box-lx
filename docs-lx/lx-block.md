@@ -151,6 +151,11 @@ Priority: the node's `idle_timeout`, then `lx.masque.idle_timeout`, otherwise of
 `"0"` on a node keeps its tunnel up whatever the global value is. A MASQUE session is built
 lazily anyway, so there is no cap here.
 
+On the 1.15 line the key also applies to every `masque-client` endpoint, which has no key of its
+own. There only the tunnel sleeps: the network stack stays, open connections are not reset, and
+the next dial or outgoing packet wakes the tunnel
+([rules of the sleep](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md)).
+
 **Load error:** `lx.masque.idle_timeout must be >= 0` — a negative duration.
 
 ## `lx.trusttunnel` — TrustTunnel outbounds

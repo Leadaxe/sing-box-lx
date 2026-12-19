@@ -353,7 +353,7 @@ ICMP получает только программа с подключённы�
 | endpoint `wireguard`: WireGuard, AmneziaWG, WARP через WireGuard | по `address` в конфиге; в любом состоянии endpoint'а: спит, строится лениво, разобран (`lx.wg.idle`) | по `peers[].allowed_ips` в конфиге |
 | клиентский endpoint `openvpn` | по адресам текущей сессии; `block-ipv6` в конфиге или от сервера — нет IPv6 | — |
 | endpoint `openconnect` | по адресам текущей сессии | — |
-| endpoint `masque-client`, только линия 1.15 (в том числе WARP через MASQUE) | по `address` в конфиге, в любом состоянии endpoint'а, в том числе во сне по `on_demand`; без `address` — по адресам, которые сервер выдал текущей сессии | — |
+| endpoint `masque-client`, только линия 1.15 (в том числе WARP через MASQUE) | по `address` в конфиге, в любом состоянии endpoint'а, в том числе во сне по `on_demand` или `lx.masque.idle_timeout`; без `address` — по адресам, которые сервер выдал текущей сессии | — |
 
 - Туннель с MTU меньше 1280 считается туннелем без IPv6: IPv6 требует MTU не меньше 1280.
 - У OpenVPN, OpenConnect и у `masque-client` без `address` без сессии (ещё подключается,

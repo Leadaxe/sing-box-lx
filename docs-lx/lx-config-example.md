@@ -37,7 +37,7 @@ you need and read its document. Each comment shows the default and the allowed v
       "connected_socket": true                  // default: false. Connect the tunnel socket in single-peer mode
     },
     "masque": {
-      "idle_timeout": "5m"                      // default: off. Global idle window for masque nodes without their own key
+      "idle_timeout": "5m"                      // default: off. Global idle window for masque nodes without their own key and, on the 1.15 line, for masque-client
     },
     "trusttunnel": {
       "idle_timeout": "5m"                      // default: 5m. Global idle window for trusttunnel nodes without their own key; only a node's "0" turns it off

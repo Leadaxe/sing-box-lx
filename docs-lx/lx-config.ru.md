@@ -346,8 +346,14 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
   возвращается.
 - **Тест соединения** (SPEC 139) показывает одну стадию `auth`: возраст и версию HTTP живого
   туннеля либо ожидание его подъёма.
-- **Таймера простоя нет.** `lx.masque.idle_timeout` действует только на outbound `masque`;
-  `masque-client` засыпает по апстримному `on_demand`.
+- **Сон по простою** (линия 1.15): если задан `lx.masque.idle_timeout`, туннель засыпает после
+  такого срока без пакетов и соединений и просыпается на следующем. Соединение, которое его
+  разбудило, ждёт туннель до 15 с. Своего ключа у endpoint'а нет; без общего ключа туннель
+  держится поднятым. Группа `urltest`, которая проверяет узлы чаще этого срока, уснуть ему не
+  даёт. Апстримный `on_demand` работает рядом: он ставит на паузу узел, на который не ссылается
+  маршрутизация ([правила сна](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.ru.md)).
+- **Журнал называет версию HTTP** каждого сеанса: `tunnel established over h3` либо
+  `tunnel established over h2 (h3 failed: <ошибка>)` после отката.
 
 Подробности, результаты опытов и швы — [SPEC 110](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md).
 
@@ -575,7 +581,7 @@ windows/386. Остальные фичи в нём без изменений.
 | `wg.buffers.send_by_mtu` | `false` | `false` — алгоритм апстрима (общий slab, копирование в малый буфер); `true` — одиночный пакет читается прямо в буфер по MTU |
 | `wg.buffers.receive_copy` | `memory` | `auto` \| `memory` \| `speed`: копировать принятое сообщение в малый буфер (`auto` как в апстриме — только darwin/ios; `memory` — везде; `speed` — никогда) |
 | `wg.connected_socket` | `false` | подключать сокет туннеля к адресу сервера; Linux и Android |
-| `masque.idle_timeout` | выкл | общее окно сна для outbound'ов `masque` без своего `idle_timeout`; не для `masque-client`, он засыпает по `on_demand` |
+| `masque.idle_timeout` | выкл | общее окно сна для outbound'ов `masque` без своего `idle_timeout`, а на линии 1.15 и для всех endpoint'ов `masque-client` |
 | `trusttunnel.idle_timeout` | `5m` | общее окно простоя для узлов `trusttunnel` без своего `idle_timeout` |
 | `detour` | `true` | что ядро делает с узлом под `detour`: `true` — выравнивание MTU `clamp` и все фильтры strip, `false` — поведение апстрима, или объект |
 | `detour.mtu_align` | `clamp` | подгонка MTU и размера пакета узлов над туннелями: `off`, `fill`, `clamp` |

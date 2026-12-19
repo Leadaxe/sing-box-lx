@@ -361,7 +361,7 @@ not wake the tunnel.
 | `wireguard` endpoint: WireGuard, AmneziaWG, WARP over WireGuard | by `address` in the config; in any endpoint state: asleep, built lazily, torn down (`lx.wg.idle`) | by `peers[].allowed_ips` in the config |
 | client `openvpn` endpoint | by the current session's addresses; `block-ipv6` in the config or from the server means no IPv6 | — |
 | `openconnect` endpoint | by the current session's addresses | — |
-| `masque-client` endpoint, 1.15 line only (WARP over MASQUE included) | by `address` in the config, in any endpoint state, asleep by `on_demand` too; without `address`, by the addresses the server gave the current session | — |
+| `masque-client` endpoint, 1.15 line only (WARP over MASQUE included) | by `address` in the config, in any endpoint state, asleep by `on_demand` or `lx.masque.idle_timeout` too; without `address`, by the addresses the server gave the current session | — |
 
 - A tunnel with an MTU below 1280 counts as a tunnel without IPv6: IPv6 needs an MTU of at least
   1280.

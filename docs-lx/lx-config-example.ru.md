@@ -36,7 +36,7 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
       "connected_socket": true                  // дефолт: false. Подключённый сокет туннеля в режиме одного пира
     },
     "masque": {
-      "idle_timeout": "5m"                      // дефолт: выкл. Глобальное окно простоя masque-узлов без своего ключа
+      "idle_timeout": "5m"                      // дефолт: выкл. Глобальное окно простоя masque-узлов без своего ключа, на линии 1.15 и для masque-client
     },
     "trusttunnel": {
       "idle_timeout": "5m"                      // дефолт: 5m. Глобальное окно простоя trusttunnel-узлов без своего ключа; выключается только "0" в узле

@@ -348,8 +348,14 @@ Specifics of profile `cloudflare`:
   otherwise a failed h3 dial never returns.
 - **Connection test** (SPEC 139) shows one `auth` stage: the age and HTTP version of the live
   tunnel, or the wait for it to come up.
-- **No idle timer.** `lx.masque.idle_timeout` applies to the `masque` outbound only; `masque-client`
-  sleeps by upstream's `on_demand`.
+- **Idle sleep** (1.15 line): with `lx.masque.idle_timeout` set, the tunnel sleeps after that long
+  without packets and dials and wakes on the next one. A connection that wakes it waits for the
+  tunnel, up to 15 s. The endpoint has no key of its own; without the global key the tunnel stays
+  up. A `urltest` group that probes more often than the window keeps it awake. Upstream's
+  `on_demand` works alongside: it pauses a node nothing in the routing refers to
+  ([rules of the sleep](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md)).
+- **The journal names the HTTP version** of every session: `tunnel established over h3`, or
+  `tunnel established over h2 (h3 failed: <error>)` after a fallback.
 
 Details, experiment results and the seams — [SPEC 110](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md).
 
@@ -582,7 +588,7 @@ canonical: empty sub-blocks are dropped.
 | `wg.buffers.send_by_mtu` | `false` | `false` — upstream's algorithm (shared slab, copy into a small buffer); `true` — a single packet is read straight into a buffer sized by the MTU |
 | `wg.buffers.receive_copy` | `memory` | `auto` \| `memory` \| `speed`: copy a received message into a small buffer (`auto` as upstream — darwin/ios only; `memory` — everywhere; `speed` — never) |
 | `wg.connected_socket` | `false` | connect the tunnel socket to the server address; Linux and Android |
-| `masque.idle_timeout` | off | one sleep window for `masque` outbounds without their own `idle_timeout`; not for `masque-client`, which sleeps by `on_demand` |
+| `masque.idle_timeout` | off | one sleep window for `masque` outbounds without their own `idle_timeout` and, on the 1.15 line, for every `masque-client` endpoint |
 | `trusttunnel.idle_timeout` | `5m` | one idle window for `trusttunnel` nodes without their own `idle_timeout` |
 | `detour` | `true` | what the core does to a node under `detour`: `true` — MTU alignment `clamp` and every strip filter, `false` — upstream behaviour, or an object |
 | `detour.mtu_align` | `clamp` | fitting MTU and packet size of nodes above tunnels: `off`, `fill`, `clamp` |
