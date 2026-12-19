@@ -70,6 +70,22 @@ outgrows the MTU: with fragmentation forbidden it would be dropped silently inst
 being split. An explicit `udp_fragment: false` brings the ban back —
 see [HOTFIXES](../004-HOTFIXES/FEATURE.md), record 028.
 
+### The `masque-client` endpoint (1.15 line)
+
+On the 1.15 line WARP also runs over upstream's `masque-client` endpoint, next to the `masque`
+outbound. The table above is the outbound's; the endpoint has upstream's keys and three of the fork:
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `profile` | `cloudflare` | none | Fills in the upstream keys WARP needs: protocol token, plain CONNECT on h2, headers, TLS with a neutral server name, client certificate, server key pin. Without it the behavior is upstream's |
+| `private_key` | base64 | — | The registration key; required with the profile. The client certificate is issued from it at load |
+| `public_key` | base64 | — | The WARP server key; required with the profile. The server is authenticated by it |
+
+With the profile the upstream key `address` is required too. A key written in the config wins over
+the profile; a key material pair given twice (`private_key` and a client certificate in `tls`,
+`public_key` and a key pin in `tls`) is an error. The HTTP version, the keepalive (10 s) and the MTU
+stay upstream's. The same node can be written with upstream keys alone.
+
 ## Inputs
 
 - **Config** (above) and the **keys** obtained at registration on the side of
@@ -146,6 +162,9 @@ app traffic → inner IP stack → IP packets → into the tunnel
   public key"), an unresolvable one is dropped. The cure on the relay is `routeOnly: true`; on the
   client side it is the feature [019-SNIFF_GUARD](../019-SNIFF_GUARD/FEATURE.md) (a ClientHello split on `h2`, a decoy byte before the Initial on
   `h3`). The analysis of the Xray sniffer is SPEC 150 §3.1.
+- **What of the above is the outbound's only.** `vhttp` with the memory of the working version, the
+  3 s wait and the profile `standard` belong to the `masque` outbound. `masque-client` falls from h3
+  to h2 by upstream's rules, and an RFC 9484 server is the endpoint without a profile.
 - **The outer QUIC to the server starts with `mtu + 51`** (clamp 1200…1452), so that
   an inner packet of size `mtu` fits in a datagram from the first packet and not
   after the first PMTUD probe (SPEC 120 §1.3).
@@ -159,7 +178,7 @@ app traffic → inner IP stack → IP packets → into the tunnel
 | [062 — MASQUE_CONFIG_SCHEMA_MIGRATION](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) | The config brought to the common standard: `vhttp` instead of `network` (the `network` alias was removed in lx.18), the standard TLS block instead of flat keys — those are still on aliases with a warning | C |
 | [074 — MASQUE_VHTTP_AUTO](../../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.md) | `vhttp: auto` — the default: a deaf h3 through an xhttp hop → fall back to h2 within seconds (a detached fallback on a 3 s timer, the winning mode is remembered) | D |
 | [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) | `lx.masque.idle_timeout` — the global default of the idle window for all masque nodes; the node's key overrides it | I |
-| [110 — MASQUE_ON_UPSTREAM_TRANSPORT](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) | The 1.15 line: the upstream endpoint `masque-client` without a WARP layer of its own: since 2026-12-13 WARP is set with upstream keys (`protocol`, `address`, `http2_connect_mode`, `tls`), the `cloudflare` profile is removed; the 1.14 line's `masque` outbound sits next to it. Live WARP h3/h2 and the h2 fallback on a stand; not merged into `lx` | I |
+| [110 — MASQUE_ON_UPSTREAM_TRANSPORT](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) | The 1.15 line: the upstream endpoint `masque-client`; WARP is set with the short form `profile: cloudflare` + `private_key`, `public_key`, which expands into upstream keys before the start, or with those keys in full; the 1.14 line's `masque` outbound sits next to it. Live WARP h3/h2 and the h2 fallback on a stand with the keys in full, the short form not yet; not merged into `lx` | I |
 | [108 — MASQUE_UNBOUNDED_WAITS](../../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.md) | Four unbounded waits: a remembered h2 in `auto` did not return to h3, closing an h2 tunnel waited for a stuck write, the reply to CONNECT-IP over h3 was awaited without a context, and the CONNECT-IP exchange (h3 and h2) had no bound of its own — now 15 s | I |
 | [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) | Research: the upstream 1.15 MASQUE against ours — compatibility with WARP, a comparison along axes, a register of defects, migration options | C |
 | [091 — CONFIG_VALIDATION_TUIC_MASQUE](../../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) (§2) | `profile: standard` without `uri` — one error text for any `vhttp`, with the form of the CONNECT-IP URI; the `uri` check goes before `vhttp` | C |
@@ -188,8 +207,8 @@ Field reference — `docs-lx/protocols-transports.md` / `.ru.md` §3. An explana
   the connection caused a hang forever; this was the most expensive finding
   of the audit ([AUDITS](../010-AUDITS/FEATURE.md)).
 - **Upstream 1.15 carries its own MASQUE on the same package paths.** The types in the config
-  are different, and it does not work with WARP out of the box; the analysis is
-  [107](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md), the plan for moving to its transport is
+  are different, and WARP needs keys of its own there, which `profile: cloudflare` fills in; the analysis is
+  [107](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md), the work on its transport is
   [110](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md).
 - **Nesting requires attention to packet size** — see
   [HOTFIXES](../004-HOTFIXES/FEATURE.md).

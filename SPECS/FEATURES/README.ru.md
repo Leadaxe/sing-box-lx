@@ -123,7 +123,7 @@ Outbound `masque`: туннель CONNECT-IP ([RFC 9484](https://www.rfc-editor.
 - [098 корневой блок конфига `lx`](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) — `lx.masque.idle_timeout` как глобальный дефолт; ключ узла сильнее.
 - [107 сравнение с апстримом 1.15](../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md) — исследование: апстрим 1.15 добавил `masque-client` и `masque-server` по тем же путям; его клиент не работает с WARP без трёх швов.
 - [108 ожидания без предела](../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) — починены три зависания без ошибки: запомненный h2 не возвращался к h3, закрытие зависшего h2-туннеля ждало таймаута TCP, ответ на CONNECT-IP по h3 ждали без контекста дайла.
-- [110 MASQUE на апстримном транспорте](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) — на линии 1.15 MASQUE работает на апстримном endpoint `masque-client` с ключами форка `profile` и `address`.
+- [110 MASQUE на апстримном транспорте](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) — на линии 1.15 MASQUE работает на апстримном endpoint `masque-client` с ключами форка `profile`, `private_key` и `public_key`.
 - [121 окно памяти h2 в `auto`](../TASKS/121-MASQUE_AUTO_MEMORY_TTL/SPEC.ru.md) — один случайный сбой h3 больше не привязывает узел к h2 до рестарта: память h2 — окно времени, которое растёт ступенями.
 - [137 утечка drainH3](../TASKS/137-MASQUE_DRAINH3_LEAK/SPEC.ru.md) — каждый apply в `lxd` оставлял старый box живым, и через несколько дней демон на роутере съедал оба ядра процессора без трафика.
 - [146 зависание Close на дедлайне detour](../TASKS/146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.ru.md) — `Box.Close` висел за h3-дайлом через `detour`, чьё соединение отвергало дедлайны чтения.

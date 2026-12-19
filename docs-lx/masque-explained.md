@@ -226,7 +226,9 @@ an address while WARP addresses are static from registration, and it has no key 
 neutral SNI by default.
 
 In the fork's stable line WARP connects through the `masque` outbound described here. On the 1.15
-line the fork moves the WARP profile onto the upstream transport; that line is not released.
+line WARP also runs over upstream's `masque-client`: `profile: cloudflare` fills in the keys it
+needs ([lx-config.md §4](lx-config.md#masque-client-endpoint--the-warp-layer-spec-110)). That line is
+not released.
 
 ## 7. Keys and examples
 

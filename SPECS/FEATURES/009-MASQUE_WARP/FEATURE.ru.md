@@ -70,6 +70,22 @@ outbound'ов, где исходящая датаграмма помечаетс
 разбиения. Явный `udp_fragment: false` возвращает запрет —
 см. [HOTFIXES](../004-HOTFIXES/FEATURE.ru.md), запись 028.
 
+### Endpoint `masque-client` (линия 1.15)
+
+На линии 1.15 WARP работает и через апстримный endpoint `masque-client`, рядом с outbound'ом
+`masque`. Таблица выше — про outbound; у endpoint'а ключи апстримные и три ключа форка:
+
+| Ключ | Тип | По умолчанию | Смысл |
+|------|-----|--------------|-------|
+| `profile` | `cloudflare` | нет | Подставляет апстримные ключи, нужные WARP: токен протокола, обычный CONNECT на h2, заголовки, TLS с нейтральным именем сервера, клиентский сертификат, пин ключа сервера. Без него поведение апстримное |
+| `private_key` | base64 | — | Ключ регистрации; с профилем обязателен. Из него при загрузке выпускается клиентский сертификат |
+| `public_key` | base64 | — | Ключ сервера WARP; с профилем обязателен. По нему проверяется подлинность сервера |
+
+С профилем обязателен и апстримный ключ `address`. Ключ, написанный в конфиге, сильнее профиля;
+ключевой материал, заданный дважды (`private_key` и клиентский сертификат в `tls`, `public_key` и пин
+ключа в `tls`), — ошибка. Версия HTTP, keepalive (10 с) и MTU остаются апстримными. Тот же узел можно
+записать одними апстримными ключами.
+
 ## Входы
 
 - **Конфиг** (выше) и **ключи**, полученные при регистрации на стороне
@@ -146,6 +162,9 @@ outbound'ов, где исходящая датаграмма помечаетс
   public key»), нерезолвящееся обрывается. Лечение на релее — `routeOnly: true`; со стороны
   клиента — фича [019-SNIFF_GUARD](../019-SNIFF_GUARD/FEATURE.ru.md) (разрез ClientHello на `h2`, байт-приманка перед Initial на
   `h3`). Разбор сниффера Xray — SPEC 150 §3.1.
+- **Что из этого относится только к outbound'у.** `vhttp` с памятью удачной версии, ожидание 3 с и
+  профиль `standard` — у outbound'а `masque`. `masque-client` переходит с h3 на h2 по правилам
+  апстрима, а сервер по RFC 9484 — это endpoint без профиля.
 - **Внешний QUIC к серверу стартует с `mtu + 51`** (кламп 1200…1452), чтобы
   внутренний пакет размером `mtu` помещался в датаграмму с первого пакета, а не
   после первой пробы PMTUD (SPEC 120 §1.3).
@@ -159,7 +178,7 @@ outbound'ов, где исходящая датаграмма помечаетс
 | [062 — MASQUE_CONFIG_SCHEMA_MIGRATION](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) | Конфиг к общему стандарту: `vhttp` вместо `network` (алиас `network` снят в lx.18), штатный блок TLS вместо плоских ключей — те пока на алиасах с предупреждением | C |
 | [074 — MASQUE_VHTTP_AUTO](../../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.ru.md) | `vhttp: auto` — дефолт: глухой h3 через xhttp-хоп → откат на h2 за секунды (отвязанный fallback по таймеру 3 с, победивший режим запоминается) | D |
 | [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) | `lx.masque.idle_timeout` — глобальный дефолт окна простоя для всех masque-узлов; ключ узла сильнее | I |
-| [110 — MASQUE_ON_UPSTREAM_TRANSPORT](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) | Линия 1.15: апстримный endpoint `masque-client` без своего WARP-слоя: с 2026-12-13 WARP задаётся апстримными ключами (`protocol`, `address`, `http2_connect_mode`, `tls`), профиль `cloudflare` снят; рядом outbound `masque` линии 1.14. Живой WARP h3/h2 и откат на h2 на стенде; в `lx` не влито | I |
+| [110 — MASQUE_ON_UPSTREAM_TRANSPORT](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) | Линия 1.15: апстримный endpoint `masque-client`; WARP задаётся короткой формой `profile: cloudflare` + `private_key`, `public_key`, которая до запуска раскрывается в апстримные ключи, либо этими ключами целиком; рядом outbound `masque` линии 1.14. Живой WARP h3/h2 и откат на h2 на стенде — с ключами целиком, короткая форма ещё нет; в `lx` не влито | I |
 | [108 — MASQUE_UNBOUNDED_WAITS](../../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) | Четыре ожидания без предела: запомненный h2 в `auto` не возвращался к h3, закрытие h2-туннеля ждало зависшую запись, ответ на CONNECT-IP по h3 ждали без контекста, у обмена CONNECT-IP (h3 и h2) не было своего срока — теперь 15 с | I |
 | [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md) | Исследование: MASQUE апстрима 1.15 против нашего — совместимость с WARP, сравнение по осям, реестр дефектов, варианты перехода | C |
 | [091 — CONFIG_VALIDATION_TUIC_MASQUE](../../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.ru.md) (§2) | `profile: standard` без `uri` — один текст ошибки при любом `vhttp`, с формой CONNECT-IP URI; проверка `uri` стоит раньше `vhttp` | C |
@@ -188,8 +207,8 @@ outbound'ов, где исходящая датаграмма помечаетс
   соединения давало зависание навсегда; это была самая дорогая находка
   аудита ([AUDITS](../010-AUDITS/FEATURE.ru.md)).
 - **Апстрим 1.15 несёт свой MASQUE по тем же путям пакетов.** Типы в конфиге
-  другие, с WARP он из коробки не работает; разбор —
-  [107](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md), план перевода на его транспорт —
+  другие, WARP там нужны свои ключи, их подставляет `profile: cloudflare`; разбор —
+  [107](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md), работа на его транспорте —
   [110](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md).
 - **Вложенность требует внимания к размеру пакетов** — см.
   [HOTFIXES](../004-HOTFIXES/FEATURE.ru.md).

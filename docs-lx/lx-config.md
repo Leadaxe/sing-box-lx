@@ -44,7 +44,7 @@
 | **XHTTP** transport (Xray-compatible) | `with_xhttp` | `transport.type: "xhttp"` on a VLESS / VMess / Trojan outbound | desktop + mobile |
 | **AmneziaWG 2.0/3.x** (AWG2, AWG3) | `with_awg` | extra fields on a `wireguard` endpoint | desktop + mobile |
 | **MASQUE** outbound (CONNECT-IP / WARP) | `with_quic` | `outbounds[].type: "masque"` | desktop + mobile |
-| **WARP layer of `masque-client`** (upstream 1.15 endpoint, SPEC 110) | `with_quic` for HTTP/3 | `endpoints[].type: "masque-client"` + `profile`, `address`, `private_key`, `public_key` — [§4](#masque-client-endpoint--the-warp-layer-spec-110) | desktop + mobile |
+| **WARP layer of `masque-client`** (upstream 1.15 endpoint, SPEC 110) | `with_quic` for HTTP/3 | `endpoints[].type: "masque-client"` + `profile`, `private_key`, `public_key` — [§4](#masque-client-endpoint--the-warp-layer-spec-110) | desktop + mobile |
 | **TrustTunnel** outbound and inbound | `with_trusttunnel` (+ `with_quic` for HTTP/3) | `outbounds[].type` / `inbounds[].type: "trusttunnel"`; fields — [protocols-transports.md §6](protocols-transports.md#6-trusttunnel-outbound-and-inbound), the global `lx.trusttunnel.idle_timeout` — [lx-block.md](lx-block.md#lxtrusttunnel--trusttunnel-outbounds) | desktop + mobile |
 | **Idle-suspend** | `with_lx_idle_suspend` | `lx.wg.idle.suspend` (+ `suspend_reachable`, `teardown`) | mobile only (AAR) |
 | **Root `lx` block** | — (always parsed) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail` — the fork's global knobs, [lx-block.md](lx-block.md) | desktop + mobile |
@@ -300,14 +300,16 @@ upstream's generic stack device (`transport/device`), with no GRO in front of it
 ### `masque-client` endpoint — the WARP layer (SPEC 110)
 
 Upstream 1.15 has its own [`masque-client`](../docs/configuration/endpoint/masque-client.md)
-endpoint; it is available next to the `masque` outbound. The fork adds keys for WARP:
+endpoint; it is available next to the `masque` outbound. The fork adds three keys for WARP:
 
-| Key | Values | When absent | Meaning |
-|---|---|---|---|
-| `profile` | `standard`, `cloudflare` | `standard` | `cloudflare` turns on the WARP dialect: the `cf-connect-ip` token, a plain CONNECT on h2 with `cf-connect-proto`, bare IP packets in capsules on h2, setting `0x276` on h3, fallback to h2 when h3 has not answered within 3 s, no HTTP/1.1 |
-| `address` | list of prefixes | — | The tunnel's own addresses, set statically. WARP hands them out at registration and sends no `ADDRESS_ASSIGN`: without `address` the endpoint never becomes ready |
-| `private_key` | base64 of the DER EC key | — | The WARP registration key. The core issues a self-signed client certificate from it at start. Only with `profile: cloudflare`; an error together with `tls.client_certificate`/`client_key` |
-| `public_key` | base64 of the DER PKIX key | — | The WARP endpoint key: the endpoint is authenticated by it, not by the name in its certificate. Becomes `tls.certificate_public_key_sha256`. Only with `profile: cloudflare`; an error together with a pin in `tls` |
+| Key | When absent | Meaning |
+|---|---|---|
+| `profile` | no profile, upstream behaviour | `cloudflare` fills in the upstream keys WARP needs (table below). Any other value is a load error |
+| `private_key` | — | The WARP registration key, base64 of the DER EC key. The core issues a self-signed client certificate from it at load |
+| `public_key` | — | The WARP server key, base64 of the DER PKIX key: the server is authenticated by it, not by the name in its certificate |
+
+With the profile, `private_key`, `public_key` and upstream's `address` are required: WARP hands out
+the addresses at registration and does not send them. The two keys without the profile are an error.
 
 ```jsonc
 {
@@ -321,27 +323,30 @@ endpoint; it is available next to the `masque` outbound. The fork adds keys for 
 }
 ```
 
-Profile `cloudflare` fills in what is not set explicitly:
+Profile `cloudflare` fills in what is not set explicitly; a key written in the config wins:
 
-| What | Profile default | Override with |
-|---|---|---|
-| TLS | enabled | — |
-| SNI | `www.cloudflare.com` — DPI matches on the endpoint's own name, and the endpoint serves the tunnel under any name | `tls.server_name`; `tls.disable_sni` to send none |
-| Request authority | `cloudflareaccess.com` | `headers.Host` |
-| keepalive | 30 s (upstream: 10 s) | `keep_alive_period` |
-| Client certificate | from `private_key` | `tls.client_certificate` + `tls.client_key` |
-| Endpoint key pin | from `public_key` | `tls.certificate_public_key_sha256` |
+| Upstream key | Profile value |
+|---|---|
+| `protocol` | `cf-connect-ip` |
+| `capsule_include_context_id` | `false` |
+| `http2_connect_mode` | `plain` |
+| `headers` | `Host: cloudflareaccess.com`, `Cf-Connect-Proto: cf-connect-ip`, `Pq-Enabled: false` — each one on its own |
+| `tls.enabled` | `true`, always |
+| `tls.server_name` | `www.cloudflare.com` — DPI matches on the endpoint's own name, and the endpoint serves the tunnel under any name |
+| `tls.client_certificate`, `tls.client_key` | from `private_key`; set together with it in the config — an error |
+| `tls.certificate_public_key_sha256` | from `public_key`; set together with it in the config — an error |
 
-Specifics of profile `cloudflare`:
+The HTTP version, the keepalive (10 s) and the MTU are upstream's defaults. The same node can be
+written with these upstream keys alone, without the profile
+([example](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md#13-warp-the-short-form-and-the-upstream-keys-lx-115)).
 
-- **No HTTP/1.1.** `version: 1` is a config error; a runtime descent to h1 ends with an error
-  before any request is written. WARP has no tunnel on h1: a `GET` with `Upgrade` gets `404`, a
-  `CONNECT` gets `400`.
+Specifics:
+
 - **`version`**: absent — h3 with a fallback to h2; `2` — h2 at once; `disable_version_fallback`
   turns the fallback off.
 - **Sniffing guard `lx.sniff_guard`** ([§13](#13-the-lx-root-block)) applies to `masque-client` as a
   node: the `quic` section on h3, the `tls` section on the h2 ClientHello. In
-  `nodes.outbound_type` the type is `masque-client`; profile `cloudflare` always counts as
+  `nodes.outbound_type` the type is `masque-client`; a WARP node, short or in full, always counts as
   `sni_mismatch`.
 - **Read deadline on the path through `detour`** (SPEC 146): a conn without a working
   `SetReadDeadline` (vless XUDP over ws and the like) gets one before it is handed to quic-go;

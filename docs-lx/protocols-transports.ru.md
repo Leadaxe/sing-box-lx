@@ -1027,10 +1027,11 @@ network_list=tcp+udp — всё по умолчанию. Не забудь бл�
 outbound'ом `masque`. Их поля — в апстримных
 [docs/configuration/endpoint/masque-client.md](../docs/configuration/endpoint/masque-client.md)
 и [masque-server.md](../docs/configuration/endpoint/masque-server.md). Форк добавляет к
-`masque-client` слой WARP: `profile: cloudflare` и ключи `address`, `private_key`, `public_key` —
-[lx-config.ru.md §4](lx-config.ru.md#endpoint-masque-client--слой-warp-spec-110), устройство и швы — в
-[SPEC 110](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md). `lx.masque.idle_timeout` на него
-не действует; он засыпает по апстримному `on_demand`.
+`masque-client` короткую форму для WARP: `profile: cloudflare` с ключами `private_key` и
+`public_key`, которая раскрывается в апстримные ключи, —
+[lx-config.ru.md §4](lx-config.ru.md#endpoint-masque-client--слой-warp-spec-110), устройство — в
+[SPEC 110](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md). `lx.masque.idle_timeout` действует
+и на него; апстримный `on_demand` работает рядом.
 
 ---
 

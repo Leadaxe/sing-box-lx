@@ -125,7 +125,7 @@ upstream `with_quic`.
 - [098 `lx` root config block](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) — `lx.masque.idle_timeout` as the global default; a node's own key wins.
 - [107 comparison with upstream 1.15](../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) — research: upstream 1.15 added `masque-client` and `masque-server` on the same paths; its client does not work with WARP without three seams.
 - [108 unbounded waits](../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.md) — three silent hangs fixed: a remembered h2 never returned to h3, closing a stuck h2 tunnel waited for a TCP timeout, and the h3 CONNECT-IP answer was awaited without the dial context.
-- [110 MASQUE on the upstream transport](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — on the 1.15 line MASQUE runs on the upstream `masque-client` endpoint with the fork keys `profile` and `address`.
+- [110 MASQUE on the upstream transport](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — on the 1.15 line MASQUE runs on the upstream `masque-client` endpoint with the fork keys `profile`, `private_key` and `public_key`.
 - [121 h2 memory window in `auto`](../TASKS/121-MASQUE_AUTO_MEMORY_TTL/SPEC.md) — one random h3 failure no longer pins a node to h2 until restart; the memory of h2 is a time window that grows step by step.
 - [137 drainH3 leak](../TASKS/137-MASQUE_DRAINH3_LEAK/SPEC.md) — every apply in `lxd` left the old box alive, so after days the daemon on a router ate both CPU cores with no traffic.
 - [146 close wedge on a detour deadline](../TASKS/146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) — `Box.Close` hung behind an h3 dial through a `detour` whose connection rejected read deadlines.

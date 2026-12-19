@@ -44,7 +44,7 @@
 | **XHTTP** транспорт (совместим с Xray) | `with_xhttp` | `transport.type: "xhttp"` на VLESS / VMess / Trojan outbound | desktop + mobile |
 | **AmneziaWG 2.0/3.x** (AWG2, AWG3) | `with_awg` | доп. поля на `wireguard` endpoint | desktop + mobile |
 | **MASQUE** outbound (CONNECT-IP / WARP) | `with_quic` | `outbounds[].type: "masque"` | desktop + mobile |
-| **Слой WARP для `masque-client`** (endpoint апстрима 1.15, SPEC 110) | `with_quic` для HTTP/3 | `endpoints[].type: "masque-client"` + `profile`, `address`, `private_key`, `public_key` — [§4](#endpoint-masque-client--слой-warp-spec-110) | desktop + mobile |
+| **Слой WARP для `masque-client`** (endpoint апстрима 1.15, SPEC 110) | `with_quic` для HTTP/3 | `endpoints[].type: "masque-client"` + `profile`, `private_key`, `public_key` — [§4](#endpoint-masque-client--слой-warp-spec-110) | desktop + mobile |
 | **TrustTunnel** outbound и inbound | `with_trusttunnel` (+ `with_quic` для HTTP/3) | `outbounds[].type` / `inbounds[].type: "trusttunnel"`; поля — [protocols-transports.ru.md §6](protocols-transports.ru.md#6-trusttunnel-outbound-и-inbound), глобальный `lx.trusttunnel.idle_timeout` — [lx-block.ru.md](lx-block.ru.md#lxtrusttunnel--trusttunnel-outboundы) | desktop + mobile |
 | **Idle-suspend** | `with_lx_idle_suspend` | `lx.wg.idle.suspend` (+ `suspend_reachable`, `teardown`) | только mobile (AAR) |
 | **Корневой блок `lx`** | — (разбирается всегда) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail` — глобальные ручки форка, [lx-block.ru.md](lx-block.ru.md) | desktop + mobile |
@@ -299,14 +299,16 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
 ### Endpoint `masque-client` — слой WARP (SPEC 110)
 
 В апстриме 1.15 есть свой endpoint [`masque-client`](../docs/configuration/endpoint/masque-client.md);
-он доступен рядом с outbound'ом `masque`. Форк добавляет к нему ключи для WARP:
+он доступен рядом с outbound'ом `masque`. Форк добавляет к нему три ключа для WARP:
 
-| Ключ | Значения | Без ключа | Смысл |
-|---|---|---|---|
-| `profile` | `standard`, `cloudflare` | `standard` | `cloudflare` включает диалект WARP: токен `cf-connect-ip`, обычный CONNECT на h2 с `cf-connect-proto`, голые IP-пакеты в капсулах на h2, настройка `0x276` на h3, откат на h2, если h3 не ответил за 3 с, запрет HTTP/1.1 |
-| `address` | список префиксов | — | Адреса туннеля, заданные статически. WARP выдаёт их при регистрации и `ADDRESS_ASSIGN` не присылает: без `address` endpoint не становится готовым |
-| `private_key` | base64 DER EC-ключа | — | Ключ регистрации WARP. Ядро выпускает из него самоподписанный клиентский сертификат при старте. Только с `profile: cloudflare`; вместе с `tls.client_certificate`/`client_key` — ошибка |
-| `public_key` | base64 DER PKIX-ключа | — | Ключ эндпоинта WARP: подлинность проверяется по нему, а не по имени в сертификате. Становится `tls.certificate_public_key_sha256`. Только с `profile: cloudflare`; вместе с пином в `tls` — ошибка |
+| Ключ | Без ключа | Смысл |
+|---|---|---|
+| `profile` | профиля нет, поведение апстримное | `cloudflare` подставляет апстримные ключи, нужные WARP (таблица ниже). Любое другое значение — ошибка загрузки |
+| `private_key` | — | Ключ регистрации WARP, base64 DER EC-ключа. Ядро при загрузке выпускает из него самоподписанный клиентский сертификат |
+| `public_key` | — | Ключ сервера WARP, base64 DER PKIX-ключа: подлинность сервера проверяется по нему, а не по имени в сертификате |
+
+С профилем обязательны `private_key`, `public_key` и апстримный `address`: адреса WARP выдаёт при
+регистрации и не присылает. Оба ключа без профиля — ошибка.
 
 ```jsonc
 {
@@ -320,26 +322,30 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
 }
 ```
 
-Профиль `cloudflare` подставляет то, что не задано явно:
+Профиль `cloudflare` подставляет то, что не задано явно; ключ, написанный в конфиге, сильнее:
 
-| Что | Умолчание профиля | Чем переопределить |
-|---|---|---|
-| TLS | включён | — |
-| SNI | `www.cloudflare.com` — имя эндпоинта режет DPI, эндпоинт обслуживает туннель под любым именем | `tls.server_name`; `tls.disable_sni` — не слать вовсе |
-| Authority запроса | `cloudflareaccess.com` | `headers.Host` |
-| keepalive | 30 с (у апстрима 10 с) | `keep_alive_period` |
-| Клиентский сертификат | из `private_key` | `tls.client_certificate` + `tls.client_key` |
-| Пин ключа эндпоинта | из `public_key` | `tls.certificate_public_key_sha256` |
+| Апстримный ключ | Значение профиля |
+|---|---|
+| `protocol` | `cf-connect-ip` |
+| `capsule_include_context_id` | `false` |
+| `http2_connect_mode` | `plain` |
+| `headers` | `Host: cloudflareaccess.com`, `Cf-Connect-Proto: cf-connect-ip`, `Pq-Enabled: false` — каждый отдельно |
+| `tls.enabled` | `true`, всегда |
+| `tls.server_name` | `www.cloudflare.com` — имя эндпоинта режет DPI, эндпоинт обслуживает туннель под любым именем |
+| `tls.client_certificate`, `tls.client_key` | из `private_key`; заданы в конфиге вместе с ним — ошибка |
+| `tls.certificate_public_key_sha256` | из `public_key`; задан в конфиге вместе с ним — ошибка |
 
-Особенности профиля `cloudflare`:
+Версия HTTP, keepalive (10 с) и MTU — апстримные умолчания. Тот же узел можно записать одними этими
+апстримными ключами, без профиля
+([пример](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md#13-warp-короткая-форма-и-апстримные-ключи-lx-115)).
 
-- **HTTP/1.1 нет.** `version: 1` — ошибка конфига; спуск на h1 в работе заканчивается ошибкой без
-  запроса к серверу. У WARP туннеля на h1 нет: `GET` с `Upgrade` получает `404`, `CONNECT` — `400`.
+Особенности:
+
 - **`version`**: без ключа — h3 с откатом на h2; `2` — сразу h2; `disable_version_fallback`
   отключает откат.
 - **Защита от сниффинга `lx.sniff_guard`** ([§13](#13-корневой-блок-lx)) действует на
   `masque-client` как на узел: секция `quic` — на h3, секция `tls` — на ClientHello h2. В
-  `nodes.outbound_type` тип называется `masque-client`; профиль `cloudflare` всегда считается
+  `nodes.outbound_type` тип называется `masque-client`; узел WARP, короткий или полный, всегда считается
   `sni_mismatch`.
 - **Дедлайн чтения на пути через `detour`** (SPEC 146): conn без рабочего `SetReadDeadline`
   (vless XUDP над ws и подобные) получает его до передачи в quic-go, иначе неудачный h3-dial не

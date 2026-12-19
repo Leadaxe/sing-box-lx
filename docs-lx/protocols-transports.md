@@ -1041,10 +1041,10 @@ Upstream 1.15 provides the `masque-client` / `masque-server` endpoints; `masque-
 available next to the `masque` outbound. Their fields are in upstream's
 [docs/configuration/endpoint/masque-client.md](../docs/configuration/endpoint/masque-client.md)
 and [masque-server.md](../docs/configuration/endpoint/masque-server.md). The fork adds a WARP
-layer to `masque-client`: `profile: cloudflare` and the keys `address`, `private_key`,
-`public_key` — [lx-config.md §4](lx-config.md#masque-client-endpoint--the-warp-layer-spec-110),
-design and seams in [SPEC 110](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md).
-`lx.masque.idle_timeout` does not apply to it; it sleeps by upstream's `on_demand`.
+layer to `masque-client`: the short form `profile: cloudflare` with the keys `private_key` and
+`public_key`, which expands into upstream's keys — [lx-config.md §4](lx-config.md#masque-client-endpoint--the-warp-layer-spec-110),
+design in [SPEC 110](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md).
+`lx.masque.idle_timeout` applies to it as well; upstream's `on_demand` works alongside.
 
 ---
 
