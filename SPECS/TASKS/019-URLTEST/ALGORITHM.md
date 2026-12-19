@@ -197,7 +197,8 @@ Applies in `fastest` and `failover`. The balancer keeps its behaviour
   self-healing, as now.
 - **W3.** A measurement of one item in the clash API is upstream code, it still writes to the store.
 - **W4.** A delay measurement through a group in `fastest` or hold — the parent's probe (G1), an app
-  measurement (W2) — gets no second attempt and gives no penalties; it gives a complaint. The balancer
+  measurement (W2) — gets no second attempt and gives no penalties; it gives a complaint. A measurement
+  whose term ran out before the member answered is a client leaving (S5): it gives no complaint. The balancer
   excludes such a measurement from self-healing; `failover` retries it per F8 (П7, §10). The
   connection test ([SPEC 139](../139-CONNECTION_TEST/SPEC.md)) gets a second attempt but causes no
   penalties, complaints or selection changes, as before.
@@ -242,7 +243,10 @@ a request to check the member out of turn.
     through it again and again, and `m` would get no penalties.
 
   There is no division of errors into "the path is dead" and "the site's answer": the second attempt
-  names the guilty one (А6). A client leaving — no attempt, no penalty, no complaint.
+  names the guilty one (А6). A client leaving — no attempt, no penalty, no complaint. A client
+  leaving is the client cancelling the connection, or the term the client itself gave the open
+  running out before the member answered: the client no longer waits for the result. A term the
+  member itself puts on the open is not a client leaving.
 - **S6. UDP.** A UDP open error through a member that declared `udp` goes per S5: a second attempt
   through a member that declared `udp`, a penalty if it succeeds, a complaint. The complaint probe is
   over TCP, no more than once per `G_udp` = 60 s (U1, U3). A member that did not declare `udp` — per

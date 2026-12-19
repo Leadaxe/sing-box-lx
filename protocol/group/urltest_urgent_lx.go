@@ -358,6 +358,7 @@ func (g *URLTestGroup) reselectLost() {
 			g.selectedOutboundTCP.Store(next)
 		}
 		changed = true
+		g.logSwitchLx(network, selected, next)
 		if record == nil {
 			interrupt = true
 		}

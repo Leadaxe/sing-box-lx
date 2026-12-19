@@ -15,7 +15,8 @@
         "send_by_mtu": true
       },
       "connected_socket": true
-    }
+    },
+    "fast_fail": true
   },
   "inbounds": [
     { "type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": 2080 }
@@ -52,5 +53,12 @@
       "on_demand": true
     }
   ],
-  "route": { "final": "direct" }
+  "route": {
+    "rules": [
+      { "action": "sniff", "tcp_lookahead": { "ip_version": [6] } },
+      { "action": "reject", "port": 25, "no_drop": true },
+      { "action": "sniff" }
+    ],
+    "final": "direct"
+  }
 }

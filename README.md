@@ -11,6 +11,8 @@
 
 It is a drop-in: the binary is still `sing-box`, the config is still sing-box JSON, and `-lx` appears only in the version string. Every `upstream/stable` release is merged; a build without the fork's tags and a config without its fields behave as upstream, byte for byte.
 
+**[Interactive architecture map →](https://leadaxe.github.io/sing-box-lx/)** How traffic passes through the core, layer by layer: inbounds, the TUN stack, routing, DNS, the internal NAT, outbounds, the boundary with an Android app. Seven step-by-step scenarios, every step linked to the code. The map describes the 1.15 line.
+
 The project is free and developed in spare time — **[support it](docs-lx/donate.md)** if it is useful to you.
 
 ## What you get
@@ -362,6 +364,7 @@ Use the `chrome`, `firefox` or `safari` fingerprint and leave `key_share` empty 
 
 | | |
 |---|---|
+| Architecture map | [leadaxe.github.io/sing-box-lx](https://leadaxe.github.io/sing-box-lx/) ([RU](https://leadaxe.github.io/sing-box-lx/?lang=ru)) — interactive: the layers of the core, the path of a packet, step-by-step scenarios with links to the code; the 1.15 line |
 | Config overview | [docs-lx/lx-config.md](docs-lx/lx-config.md) ([RU](docs-lx/lx-config.ru.md)) — every field of every feature, with examples |
 | Protocols & transports | [docs-lx/protocols-transports.md](docs-lx/protocols-transports.md) ([RU](docs-lx/protocols-transports.ru.md)) — XHTTP, AmneziaWG, MASQUE, REALITY, VLESS `encryption`, TrustTunnel in depth |
 | How the Xray protocols work | [docs-lx/xray-protocols-explained.md](docs-lx/xray-protocols-explained.md) ([RU](docs-lx/xray-protocols-explained.ru.md)) — REALITY, Vision, XHTTP, VLESS `encryption`: mechanics, Xray ↔ sing-box-lx examples |
@@ -369,6 +372,7 @@ Use the `chrome`, `firefox` or `safari` fingerprint and leave `key_share` empty 
 | How TrustTunnel works | [docs-lx/trusttunnel-protocols-explained.md](docs-lx/trusttunnel-protocols-explained.md) ([RU](docs-lx/trusttunnel-protocols-explained.ru.md)) — the wire format, the session model, outbound and inbound |
 | Energy guide | [docs-lx/lx-energy.md](docs-lx/lx-energy.md) ([RU](docs-lx/lx-energy.ru.md)) — sleep levels, `tolerance: false`, a mobile config |
 | Sniffers | [docs-lx/lx-sniff.md](docs-lx/lx-sniff.md) ([RU](docs-lx/lx-sniff.ru.md)) |
+| A connection's path through the core | [docs-lx/lx-connection-path.md](docs-lx/lx-connection-path.md) ([RU](docs-lx/lx-connection-path.ru.md)) — two rule passes, sniffing, refusal versus break, `lx.fast_fail` |
 | `lxd` operator's guide | [docs-lx/lxd-daemon.md](docs-lx/lxd-daemon.md) ([RU](docs-lx/lxd-daemon.ru.md)) |
 | Observability API | [docs-lx/lxd-grpc-api.md](docs-lx/lxd-grpc-api.md) ([RU](docs-lx/lxd-grpc-api.ru.md)) — the contract clients speak, daemon and Android AAR alike |
 | OpenWrt walkthrough | [docs-lx/openwrt-vpn-ssid.md](docs-lx/openwrt-vpn-ssid.md) ([RU](docs-lx/openwrt-vpn-ssid.ru.md)) · [installer scripts](scripts-lx/openwrt/README.md) |

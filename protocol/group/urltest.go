@@ -592,6 +592,7 @@ func (g *URLTestGroup) performSelectionUpdate(reselect bool) bool { // lx: SPEC 
 			updated = true
 		}
 		g.selectedOutboundTCP.Store(outbound)
+		g.logSwitchLx(N.NetworkTCP, selectedOutboundTCP, outbound) // lx: SPEC 168 — a change of the selection leaves a line
 		selected = true
 	}
 	selectedOutboundUDP := g.selectedOutboundUDP.Load()
@@ -600,6 +601,7 @@ func (g *URLTestGroup) performSelectionUpdate(reselect bool) bool { // lx: SPEC 
 			updated = true
 		}
 		g.selectedOutboundUDP.Store(outbound)
+		g.logSwitchLx(N.NetworkUDP, selectedOutboundUDP, outbound) // lx: SPEC 168 — a change of the selection leaves a line
 		selected = true
 	}
 	if updated {

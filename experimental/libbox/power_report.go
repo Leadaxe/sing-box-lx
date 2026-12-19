@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/daemon"
+	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/service/powerreport"
 )
 
@@ -22,7 +23,7 @@ func PowerReportOptions(startedService *daemon.StartedService) powerreport.Optio
 	}
 	return powerreport.Options{
 		BasePath:      sWorkingPath,
-		Logger:        stdLoggerLx{}, // lx: SPEC 184, was log.StdLogger()
+		Logger:        log.StdLogger(),
 		Metadata:      metadata,
 		OwnerCallback: chownReport,
 		LogCallback: func() []byte {

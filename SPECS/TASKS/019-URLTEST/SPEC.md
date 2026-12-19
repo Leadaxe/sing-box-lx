@@ -221,7 +221,9 @@ A unary snapshot; for a group that is not `balancer` — an empty list, not an e
   the retry node; the daemon repeats the "new connection" event when the node is selected.
 - **`URLTestOutbound`** (a measurement of one item or a group from the app) returns the result only in
   the reply to the call.
-- **Log.** `fastest`: `INFO` — an urgent switch, leaving a bad node; `DEBUG` — every penalty.
+- **Log.** `fastest`: `INFO` — an urgent switch, leaving a bad node, a change of the selection at the
+  end of a check and after a complaint (`urltest: <group> switch (tcp): A [142ms] -> B [90ms]`, a node
+  without a record — `[no record]`); `DEBUG` — every penalty.
   `failover`: `WARN` at start about a node without UDP. UDP through a node without UDP via the router
   — the router's `ERROR`, as in upstream. `balancer`: the self-healing lines —
   [138](HISTORY.md#task-138), "Status and logs".

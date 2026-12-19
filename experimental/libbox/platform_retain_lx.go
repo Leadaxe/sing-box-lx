@@ -5,7 +5,6 @@ import (
 	"sync/atomic"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/log"
 	tun "github.com/sagernet/sing-tun"
 )
 
@@ -101,17 +100,3 @@ func (w *platformInterfaceWrapper) releaseNetworkManagerLx(networkManager adapte
 		w.defaultInterface = nil
 	}
 }
-
-// stdLoggerLx forwards to whatever log.StdLogger is at call time. The report
-// recorders of a command server live for the whole server and used to capture
-// log.StdLogger() once, which at that moment is the previous instance's logger
-// and keeps that instance (and through it the previous server) alive.
-type stdLoggerLx struct{}
-
-func (stdLoggerLx) Trace(args ...any) { log.StdLogger().Trace(args...) }
-func (stdLoggerLx) Debug(args ...any) { log.StdLogger().Debug(args...) }
-func (stdLoggerLx) Info(args ...any)  { log.StdLogger().Info(args...) }
-func (stdLoggerLx) Warn(args ...any)  { log.StdLogger().Warn(args...) }
-func (stdLoggerLx) Error(args ...any) { log.StdLogger().Error(args...) }
-func (stdLoggerLx) Fatal(args ...any) { log.StdLogger().Fatal(args...) }
-func (stdLoggerLx) Panic(args ...any) { log.StdLogger().Panic(args...) }

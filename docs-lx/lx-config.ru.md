@@ -7,6 +7,7 @@
 > своей логикой — отдельный документ с примерами: [lx-urltest](lx-urltest.ru.md),
 > [lx-dns-group](lx-dns-group.ru.md), [lx-chain](lx-chain.ru.md), [lx-block](lx-block.ru.md),
 > [lx-sniff](lx-sniff.ru.md), [lx-energy](lx-energy.ru.md), [lx-observability](lx-observability.ru.md), [lx-impair](lx-impair.ru.md);
+> как соединение проходит через ядро — два прохода правил, сниффинг, `lx.fast_fail` — в [lx-connection-path](lx-connection-path.ru.md);
 > [protocols-transports](protocols-transports.ru.md) — каждое поле, тип, дефолт, текст ошибки;
 > [xray-protocols-explained](xray-protocols-explained.ru.md), [amneziawg-explained](amneziawg-explained.ru.md) и [masque-explained](masque-explained.ru.md) —
 > как устроено, почему, как сделано у нас и чем отличается от ванили.
@@ -46,7 +47,7 @@
 | **Слой WARP для `masque-client`** (endpoint апстрима 1.15, SPEC 110) | `with_quic` для HTTP/3 | `endpoints[].type: "masque-client"` + `profile`, `address`, `private_key`, `public_key` — [§4](#endpoint-masque-client--слой-warp-spec-110) | desktop + mobile |
 | **TrustTunnel** outbound и inbound | `with_trusttunnel` (+ `with_quic` для HTTP/3) | `outbounds[].type` / `inbounds[].type: "trusttunnel"`; поля — [protocols-transports.ru.md §6](protocols-transports.ru.md#6-trusttunnel-outbound-и-inbound), глобальный `lx.trusttunnel.idle_timeout` — [lx-block.ru.md](lx-block.ru.md#lxtrusttunnel--trusttunnel-outboundы) | desktop + mobile |
 | **Idle-suspend** | `with_lx_idle_suspend` | `lx.wg.idle.suspend` (+ `suspend_reachable`, `teardown`) | только mobile (AAR) |
-| **Корневой блок `lx`** | — (разбирается всегда) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard` — глобальные ручки форка, [lx-block.ru.md](lx-block.ru.md) | desktop + mobile |
+| **Корневой блок `lx`** | — (разбирается всегда) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail` — глобальные ручки форка, [lx-block.ru.md](lx-block.ru.md) | desktop + mobile |
 | **Группа DNS-серверов** | — (всегда в сборке) | `dns.servers[].type: "group"` | desktop + mobile |
 | **VLESS `encryption`** | — (всегда в сборке) | `encryption` на `vless`-outbound | desktop + mobile |
 | **Демон `lxd`** | `with_lxd` | не ключ конфига — подкоманда `sing-box lxd` + `<state-dir>/daemon.json`; см. [lxd-daemon.ru.md](lxd-daemon.ru.md) | desktop / сервер (не Win7, не AAR) |
@@ -529,7 +530,8 @@ Outbound `chain` строит многохоповый путь из сущес�
 ```
 
 📖 Признаки каждого протокола, порядок снифферов, пример для роутера и что не распознаётся — в
-[lx-sniff.ru.md](lx-sniff.ru.md).
+[lx-sniff.ru.md](lx-sniff.ru.md); где сниффинг стоит на пути соединения и почему `reject` ниже `sniff`
+даёт обрыв, а не отказ, — в [lx-connection-path.ru.md](lx-connection-path.ru.md).
 
 ## 12. Проверка и сборка
 
@@ -588,6 +590,9 @@ windows/386. Остальные фичи в нём без изменений.
 | `sniff_guard.tls/quic.delay` | `300ms` | пауза метода `delay` |
 | `sniff_guard.tls/quic.persist` | `false` | хранить оценки релеев в `experimental.cache_file` |
 | `sniff_guard.tls/quic.detour_type` | общая карта | своя карта `detour_type` для TLS или QUIC |
+| `fast_fail` | выкл | отказ программе в раннем проходе, если туннель по настройкам не довезёт поток: `true` — обе проверки, объект — названные |
+| `fast_fail.ip_version` | `false` | у туннеля нет адреса версии IP назначения |
+| `fast_fail.allowed_ips` | `false` | назначение вне `allowed_ips` пиров туннеля |
 
 ```jsonc
 "lx": {
@@ -604,6 +609,11 @@ windows/386. Остальные фичи в нём без изменений.
 Удалённые ключи (`lx.quic_sniff_decoy`, `lx.awg_masquerade`, плоские ключи сна `lx.wg`,
 `route.lx_idle_*`) — ошибка загрузки; что ставить вместо них — в
 [lx-block.ru.md](lx-block.ru.md#удалённые-ключи).
+
+Для TCP за строкой `sniff` `lx.fast_fail` работает вместе с ключом `tcp_lookahead` на этой строке:
+`true` или `{"ip_version": [6]}` ведёт TCP дальше по правилам без имени, до выхода. Рекомендуемая
+форма — `"lx": {"fast_fail": true}` и `"tcp_lookahead": {"ip_version": [6]}`; формы, алгоритм и
+примеры — в [lx-connection-path.ru.md](lx-connection-path.ru.md#8-lxfast_fail-отказ-от-туннеля-который-не-довезёт-соединение).
 
 📖 Каждый подблок с логикой, ошибками загрузки и примерами — в [lx-block.ru.md](lx-block.ru.md);
 энергомодель сна — в [lx-energy.ru.md](lx-energy.ru.md).

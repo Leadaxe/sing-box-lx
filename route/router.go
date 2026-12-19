@@ -86,6 +86,8 @@ type Router struct {
 	dnsHijackSem *semaphore.Weighted
 	// lx:end dns-hijack-async
 	ruleHits []atomic.Uint64 // lx: SPEC 167 — one match counter per route.rules entry
+	// lx: SPEC 187 — the resolved lx.fast_fail, read once
+	fastFailLx option.LXFastFailResolved
 }
 
 func NewRouter(ctx context.Context, logFactory log.Factory, options option.RouteOptions, dnsOptions option.DNSOptions) *Router {
@@ -119,6 +121,7 @@ func NewRouter(ctx context.Context, logFactory log.Factory, options option.Route
 		idleTeardownSet:        lxWG(ctx).IdleTeardownSet,                         // lx: SPEC 020/098 — "0" is a value, not an absence
 		endpoint:               service.FromContext[adapter.EndpointManager](ctx), // lx: SPEC 020 — idle tick iterates endpoints
 		dnsHijackSem:           semaphore.NewWeighted(dnsHijackConcurrencyLimit),  // lx: SPEC 046
+		fastFailLx:             fastFailFromContextLx(ctx),                        // lx: SPEC 187
 	}
 }
 

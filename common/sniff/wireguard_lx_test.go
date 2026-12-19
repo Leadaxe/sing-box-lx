@@ -72,15 +72,17 @@ func TestSniffNotWireGuard(t *testing.T) {
 	}
 }
 
-// Documents the upstream false positive this sniffer exists for, and that
-// the default order (WireGuard before UTP) resolves it.
+// The upstream false positive this sniffer was added for is fixed upstream
+// for the initiation (83a544a40); the default order (WireGuard before UTP)
+// still names the flow wireguard.
 func TestSniffWireGuardBeforeUTP(t *testing.T) {
 	t.Parallel()
 	pkt := mustHex(t, wgInitiationHex)
 
+	// Upstream 83a544a40 makes the uTP sniffer refuse a WG initiation.
 	var utpOnly adapter.InboundContext
-	require.NoError(t, sniff.UTP(context.TODO(), &utpOnly, pkt), "uTP sniffer accepts a WG initiation (upstream heuristic)")
-	require.Equal(t, C.ProtocolBitTorrent, utpOnly.Protocol)
+	require.Error(t, sniff.UTP(context.TODO(), &utpOnly, pkt), "uTP sniffer refuses a WG initiation")
+	require.Empty(t, utpOnly.Protocol)
 
 	var ordered adapter.InboundContext
 	require.NoError(t, sniff.PeekPacket(context.TODO(), &ordered, pkt, sniff.WireGuard, sniff.UTP))

@@ -384,6 +384,7 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) (
 	if err != nil {
 		return continueResult
 	}
+	var lxLookahead fastFailLookaheadLx // lx: SPEC 187
 	for currentRuleIndex, currentRule := range r.rules {
 		metadata.ResetRuleCache()
 		if !currentRule.Match(&metadata) {
@@ -396,12 +397,26 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) (
 		} else {
 			r.logger.DebugContext(ctx, "pre-match[", currentRuleIndex, "] => ", currentRule.Action())
 		}
+		// lx:begin SPEC 187 — in the lookahead the step is the lx one (L3)
+		if lxLookahead.active {
+			lxResult, lxDone := r.fastFailStepLx(ctx, &metadata, packetDestination, currentRuleIndex, currentRule, &lxLookahead)
+			if lxDone {
+				return lxResult
+			}
+			continue
+		}
+		// lx:end SPEC 187
 		switch action := currentRule.Action().(type) {
 		case *R.RuleActionSniff:
 			if metadata.Network == N.NetworkICMP {
 				continue
 			}
 			if metadata.Network != N.NetworkUDP || len(firstPacket) == 0 {
+				// lx:begin SPEC 187 — TCP enters the lookahead (L1)
+				if lxLookahead = r.fastFailEnterLx(&metadata, packetDestination, action); lxLookahead.active {
+					continue
+				}
+				// lx:end SPEC 187
 				return continueResult
 			}
 			if sniff.Skip(&metadata) || metadata.Protocol != "" {
@@ -439,7 +454,7 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) (
 			applyRouteOptionsOverride(&metadata, action)
 		case *R.RuleActionRoute:
 			applyRouteOptionsOverride(&metadata, &action.RuleActionRouteOptions)
-			return r.preMatchFlow(ctx, &metadata, packetDestination, currentRule, action.Outbound)
+			return r.preMatchFlowLx(ctx, &metadata, packetDestination, currentRule, action.Outbound) // lx: SPEC 187
 		case *R.RuleActionBypass:
 			applyRouteOptionsOverride(&metadata, &action.RuleActionRouteOptions)
 			if action.Outbound == "" {
@@ -482,7 +497,12 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) (
 		}
 	}
 	lxRuleIndex = len(r.rules) // lx: SPEC 167 — the final outbound counts after the rules
-	return r.preMatchFlow(ctx, &metadata, packetDestination, nil, "")
+	// lx:begin SPEC 187 — the end of the rules in the lookahead (L4)
+	if lxLookahead.active {
+		return r.fastFailFinalLx(ctx, &metadata, packetDestination, lxLookahead)
+	}
+	// lx:end SPEC 187
+	return r.preMatchFlowLx(ctx, &metadata, packetDestination, nil, "") // lx: SPEC 187
 }
 
 func applyRouteOptionsOverride(metadata *adapter.InboundContext, routeOptions *R.RuleActionRouteOptions) {

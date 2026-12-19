@@ -40,6 +40,12 @@ func (r *Rule) UnmarshalJSONContext(ctx context.Context, bytes []byte) error {
 	if err != nil {
 		return err
 	}
+	// lx:begin SPEC 187 — before badjson collapses an empty list
+	err = checkLXTCPLookaheadRaw(bytes)
+	if err != nil {
+		return err
+	}
+	// lx:end SPEC 187
 	payload, err := rulePayloadWithoutType(ctx, bytes)
 	if err != nil {
 		return err
