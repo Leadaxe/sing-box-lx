@@ -732,7 +732,9 @@ key, the same as for the `masque` outbound. Rules:
 4. Load errors: `profile` without `private_key`, `public_key` or `address` (WARP assigns the
    addresses at registration and does not send them); `private_key` or `public_key` without
    `profile`; `private_key` with a client certificate or key in `tls` (`client_certificate`,
-   `client_key` or their `_path`); `public_key` with `tls.certificate_public_key_sha256`.
+   `client_key` or their `_path`); `public_key` with `tls.certificate_public_key_sha256`; `profile`
+   with `version: 1`, WARP has no tunnel over HTTP/1.1 (§12): "masque profile cloudflare has no
+   HTTP/1.1 tunnel: use version 3 or 2".
 5. A node written with upstream keys in full works as before.
 
 | Upstream key | What the profile sets |

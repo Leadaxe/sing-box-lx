@@ -345,7 +345,7 @@ written with these upstream keys alone, without the profile
 Specifics:
 
 - **`version`**: absent — h3 with a fallback to h2; `2` — h2 at once; `disable_version_fallback`
-  turns the fallback off.
+  turns the fallback off. `1` with the profile is a load error: WARP has no tunnel over HTTP/1.1.
 - **`tls.disable_sni`** works with WARP only together with `tls.insecure: true`: without it upstream
   also checks the certificate chain, which WARP does not pass. The server key is still checked
   against `public_key`.

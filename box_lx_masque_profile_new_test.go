@@ -48,18 +48,23 @@ func TestApplyLXOptionsMASQUEProfileBox(t *testing.T) {
 			"public_key": "` + base64.StdEncoding.EncodeToString(publicDER) + `", "address": ["172.16.0.2/32"], "mtu": 1280` + extra + `}`
 		return strings.TrimSuffix(string(content), "}") + `, "endpoints": [` + node + `]}`
 	}
-	newBox := func(profile, extra string) (*box.Box, error) {
+	newBoxFrom := func(content string) (*box.Box, error) {
 		ctx, cancel := context.WithCancel(include.Context(context.Background()))
 		t.Cleanup(cancel)
-		options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(config(profile, extra)))
+		options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(content))
 		require.NoError(t, err)
 		return box.New(box.Options{Context: ctx, Options: options})
+	}
+	newBox := func(profile, extra string) (*box.Box, error) {
+		return newBoxFrom(config(profile, extra))
 	}
 
 	_, err = newBox("other", "")
 	require.ErrorContains(t, err, "endpoint[warp]: unknown profile: other")
 	_, err = newBox("cloudflare", `, "tls": {"client_key": ["x"]}`)
 	require.ErrorContains(t, err, "endpoint[warp]: private_key conflicts")
+	_, err = newBoxFrom(strings.Replace(config("cloudflare", ""), `"version": 2`, `"version": 1`, 1))
+	require.EqualError(t, err, "endpoint[warp]: masque profile cloudflare has no HTTP/1.1 tunnel: use version 3 or 2")
 
 	instance, err := newBox("cloudflare", "")
 	require.NoError(t, err)

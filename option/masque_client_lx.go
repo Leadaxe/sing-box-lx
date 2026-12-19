@@ -88,6 +88,10 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 	if o.PublicKey == "" {
 		return nil, nil, E.New("profile cloudflare requires public_key")
 	}
+	// WARP has no tunnel over HTTP/1.1 (SPEC 110 §12).
+	if o.Version == 1 {
+		return nil, nil, E.New("masque profile cloudflare has no HTTP/1.1 tunnel: use version 3 or 2")
+	}
 	if len(o.Address) == 0 {
 		return nil, nil, E.New("profile cloudflare requires address: WARP assigns the addresses at registration and does not send them")
 	}
@@ -153,7 +157,7 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 	if expanded.ResolvedVersion() == 3 {
 		http2Options = &expanded.HTTP3Options.HTTP2Options
 	}
-	if http2Options.KeepAlivePeriod == 0 && expanded.ResolvedVersion() != 1 {
+	if http2Options.KeepAlivePeriod == 0 {
 		http2Options.KeepAlivePeriod = badoption.Duration(warpKeepAlivePeriod)
 		record("keep_alive_period", nil, http2Options.KeepAlivePeriod, masqueProfileReason)
 	}

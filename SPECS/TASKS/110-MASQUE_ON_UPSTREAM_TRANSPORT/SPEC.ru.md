@@ -733,7 +733,8 @@ Outbound `masque` линии 1.14 с 2026-11-26 живёт на `lx-1.15` ряд
 4. Ошибки загрузки: `profile` без `private_key`, `public_key` или `address` (адреса WARP выдаёт при
    регистрации и не присылает); `private_key` или `public_key` без `profile`; `private_key` вместе с
    клиентским сертификатом или ключом в `tls` (`client_certificate`, `client_key` или их `_path`);
-   `public_key` вместе с `tls.certificate_public_key_sha256`.
+   `public_key` вместе с `tls.certificate_public_key_sha256`; `profile` вместе с `version: 1`, туннеля
+   поверх HTTP/1.1 у WARP нет (§12): «masque profile cloudflare has no HTTP/1.1 tunnel: use version 3 or 2».
 5. Узел, заданный апстримными ключами целиком, работает как раньше.
 
 | Апстримный ключ | Что ставит профиль |

@@ -206,6 +206,7 @@ func TestMASQUEClientProfileRejects(t *testing.T) {
 		{"no private_key", drop("private_key"), "requires private_key"},
 		{"no public_key", drop("public_key"), "requires public_key"},
 		{"no address", drop("address"), "requires address"},
+		{"version 1", keys.node(`, "version": 1`), "masque profile cloudflare has no HTTP/1.1 tunnel: use version 3 or 2"},
 		{"private_key without profile", `{"server": "a.example", "private_key": "` + keys.privateKey + `"}`, "require profile"},
 		{"public_key without profile", `{"server": "a.example", "public_key": "` + keys.publicKey + `"}`, "require profile"},
 		{"client_certificate", keys.node(`, "tls": {"client_certificate": ["x"]}`), "private_key conflicts"},
