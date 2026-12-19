@@ -744,7 +744,7 @@ key, the same as for the `masque` outbound. Rules:
 | `headers` | `Host: cloudflareaccess.com`, `Cf-Connect-Proto: cf-connect-ip`, `Pq-Enabled: false` |
 | `tls.enabled` | `true` |
 | `tls.server_name` | `www.cloudflare.com` |
-| `tls.client_certificate`, `tls.client_key` | from `private_key`: a self-signed certificate, serial number 1, valid for 24 hours from the load, as the `masque` outbound issues it |
+| `tls.client_certificate`, `tls.client_key` | from `private_key`: a self-signed certificate, serial number 1, valid for 10 years from the load: it is issued once and the process lives for months (AI PM decision 2026-12-20; the `masque` outbound issues one for 24 hours at every start) |
 | `tls.certificate_public_key_sha256` | from `public_key`: SHA-256 of its PKIX DER |
 
 On h3 quic-go sends a keepalive no less often than half the idle timeout of the connection, the

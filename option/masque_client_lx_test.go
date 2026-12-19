@@ -103,7 +103,7 @@ func TestMASQUEClientProfileEqualsUpstreamKeys(t *testing.T) {
 	require.True(t, keys.private.PublicKey.Equal(leaf.PublicKey))
 	require.NoError(t, leaf.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature))
 	require.Zero(t, leaf.SerialNumber.Cmp(big.NewInt(1)))
-	require.Equal(t, 24*time.Hour, leaf.NotAfter.Sub(leaf.NotBefore))
+	require.Equal(t, 10*365*24*time.Hour, leaf.NotAfter.Sub(leaf.NotBefore))
 	require.WithinDuration(t, time.Now(), leaf.NotBefore, time.Minute)
 }
 

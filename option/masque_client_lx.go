@@ -43,8 +43,10 @@ const (
 	warpHTTP2ConnectMode = "plain"
 	// The server is authenticated by its key and serves the tunnel under any
 	// name; its own name is what DPI matches on (SPEC 021).
-	warpServerName                = "www.cloudflare.com"
-	warpClientCertificateLifetime = 24 * time.Hour
+	warpServerName = "www.cloudflare.com"
+	// The certificate is issued once, at load, and the process lives for
+	// months; WARP accepts a long-lived one.
+	warpClientCertificateLifetime = 10 * 365 * 24 * time.Hour
 	// The period of the masque outbound, proven on the clients in the field;
 	// the default of the endpoint is 10 s.
 	warpKeepAlivePeriod = 30 * time.Second
