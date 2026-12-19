@@ -14,7 +14,7 @@ Projects that ship, embed or build on [sing-box-lx](https://github.com/Leadaxe/s
 
 ## Projects built on sing-box-lx
 
-Independent projects that ship, embed or build on this core. They are not maintained here; the list reflects their public repositories as of 2026-12-11.
+Independent projects that ship, embed or build on this core. They are not maintained here; the list reflects their public repositories as of 2026-12-20.
 
 **Clients and apps**
 
@@ -44,6 +44,10 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [forkbox](https://github.com/will4ka/forkbox) | VPN client for Linux: TUI, CLI and daemon with pluggable cores | installs sing-box-lx as one of its cores |
 | [Veyral VPN](https://github.com/REDWINELINUX1/Dual-VPN-) | Android client | uses the sing-box-lx `libbox` binding pinned to a commit |
 | [Winger](https://github.com/kollabpro2-byte/winger-macos) | macOS client (Kotlin / Compose) | runs sing-box-lx as a separate process |
+| [MaterialVPN](https://github.com/Leogimp/MaterialVPN) | Android and Windows client (VLESS, Shadowsocks) | builds the Android `libbox` from a pinned sing-box-lx release and bundles the matching Windows binary; moved to it for XHTTP subscriptions |
+| [Aurora VPN](https://github.com/JustRin/aurora-vpn) | Windows client with sing-box and Xray engines | recognises the sing-box-lx core by its `-lx` version and enables AmneziaWG servers only on it |
+| [KVT](https://github.com/kostiashkaaa/KVT-client) | Windows client with split routing | bundles a pinned sing-box-lx release as a separate binary for AmneziaWG servers |
+| [meshbox](https://github.com/Petrenko-Daniil/meshbox) | client and server engine of MeshVPN, pre-alpha | embeds pinned sing-box-lx sources with its own patch series on top |
 
 **Router scripts**
 
@@ -60,6 +64,7 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [xkeen-ik](https://github.com/icomium/xkeen-ik) | web panel for Keenetic that installs SKeen with sing-box-lx | downloads the sing-box-lx release for the router's architecture and checks its SHA-256 and `with_xhttp` |
 | [Ruter v2](https://github.com/GennadyVyazmin/ruter-v2) | VPN gateway on Debian | downloads a pinned sing-box-lx archive and checks its SHA-256 |
 | [Observatory / truba-proxy](https://github.com/wvoviiivovw/observatory) | network monitor and proxy orchestrator for OpenWrt | offers sing-box-lx (full and UPX builds) as one of its engines |
+| [KVN Link](https://github.com/denash-git/KVNLink) | web panel for Keenetic routers with Entware | installs, configures and updates sing-box-lx as its core |
 
 **Tools and compatible implementations**
 
@@ -78,5 +83,8 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [NUR](https://github.com/nix-community/nur-combined) | Nix user repository | carries a sing-box-lx package (`repos/ataraxiasjel`) |
 | [vole-overlay](https://github.com/whistooy/vole-overlay) | Gentoo overlay | carries ebuilds that build sing-box-lx from this repository |
 | [aceberg/my-dockerfiles](https://github.com/aceberg/my-dockerfiles) | Docker images | builds a sing-box-lx image |
+| [sing-box-lx-clients](https://github.com/megapro17/sing-box-lx-clients) | GitHub Actions workflow | builds the official sing-box apps for Android, Linux and Windows on top of sing-box-lx |
+| [proxy-sub-builder](https://github.com/st0rer/proxy-sub-builder) | builds subscriptions from verified free proxy nodes | its node probe embeds sing-box-lx as a Go module through `replace` |
+| [Throne](https://github.com/throneproj/Throne) | cross-platform desktop client on sing-box | does not ship this core; since 1.4.7 it imports AmneziaWG endpoints in the sing-box-lx form, with the AmneziaWG keys at the top level of the endpoint, and [names sing-box-lx in its source](https://github.com/throneproj/Throne/blob/1.4.7/src/configs/outbounds/wireguard.cpp#L793): `jc` / `jmin` / `jmax`, `s1`–`s4`, `h1`–`h4`, `i1`–`i5` and the AmneziaWG 3.x set; the `ip` masquerade is skipped with a warning |
 
 Shipping this core and not listed? Open an issue with a link to the place where the dependency is pinned.
