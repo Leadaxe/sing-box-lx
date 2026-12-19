@@ -99,19 +99,27 @@ The rules are walked in order. "No" → the next rule. For "yes" and "unknown":
 
 - **D1.** Deliver — upstream's own forwarding: the destination becomes the tun address, the
   source stays the peer.
-- **D2.** A delivered flow is in the log only, as upstream; it is not in the connection list. The
-  fix does not add it: that is not the defect, and it would be one more thing to remove.
+- **D2.** Every delivered flow is in the connection list: the endpoint as the inbound, the peer as
+  the source, the address the peer asked for, the traffic. It can be closed from there. P3 and P5
+  show the rule and its outbound. F1 shows "no rule" instead of a rule and `device` instead of an
+  outbound.
+- **D3.** A flow refused by the pass (P2) is in the list as closed at once: the rule, `reject` or
+  `drop` instead of an outbound, no traffic. One entry per flow, not per packet. At most 50 such
+  entries in 30 s, the rest is only in the log: a port scan must not push the other closed
+  connections out of the list, which keeps 1000.
+- **D4.** A flow with the verdict accept is not listed here: the full pass lists it if it finds an
+  outbound. A datagram handed to DNS is in the stream of DNS queries, not in this list.
 - **L1.** One debug line per matched rule, as the early pass writes. One debug line for accept,
   with the reason: the rule number and "needs a name", "other outbound" or "override".
 - **H1.** The rule counters ([SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.md)) count the rule that
   gave deliver, reject, drop or hijack-dns. Accept counts nothing here: the full pass counts. F1
-  counts nothing: `final` did not carry the flow.
+  counts nothing: `final` did not carry the flow, and its bytes are not added to `final`.
 
 ### 4.5 Life of a verdict
 
 - **V1.** A config reload recreates the core and closes every flow, as now.
 - **V2.** A `rule_set` update or a Clash mode change acts on new flows. An open flow lives on,
-  as a routed connection does.
+  as a routed connection does. A `selector` change interrupts a flow whose rule went through it.
 - **V3.** A refused flow stays refused while it keeps sending; a new connection is judged anew.
 
 ## 5. Invariants
@@ -168,6 +176,9 @@ The endpoint is `wg` unless stated; the peer asks for the device's tunnel addres
 - After 50 matches of one `reject` in 30 s the refusal becomes silence, as for any rule without
   `no_drop`.
 
+- A refusal made by the full pass (after accept) is not in the connection list: the router does not
+  list refusals, neither for the device nor for applications. The pass lists only its own (D3).
+
 ## 8. Intersection with SPEC 187
 
 [SPEC 187](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/187-FAST_FAIL/SPEC.md)
@@ -185,6 +196,9 @@ the other's lines. A `tcp_lookahead` key changes nothing for a host flow.
 4. The unknown evaluation reads the private fields of the rules, and the pass repeats the walk
    over the actions: both are compared with upstream on every merge.
 5. The pass holds no lock of the endpoint and runs outside the packet loop.
+6. A refused flow reaches the clients of the list as "new" and then "closed", and L×Box shows it.
+7. An entry without an outbound does not break the readers of the list (the Clash API, the daemon,
+   `libbox`).
 
 ## 10. Decisions for the owner
 
@@ -193,3 +207,5 @@ the other's lines. A `tcp_lookahead` key changes nothing for a host flow.
    `final`) breaks LxBox#228 for configs without a rule.
 3. P2 for ping: the prohibition acts. The alternative keeps the 1.14 answer, but then an explicit
    rule for ICMP still does nothing.
+4. Decided on 2026-12-19: a connection from outside to the device must be seen in the connection
+   list (D2); refused ones are shown too (D3).

@@ -52,10 +52,10 @@ address. It did not implement the pass of the algorithm, only the hook.
 
 | Case, sing-tun's own stack | Now | Will be |
 |---|---|---|
-| A rule rejects or drops | delivered to the device | refused or dropped |
-| A rule leads to `direct` | delivered, peer's address | the same |
+| A rule rejects or drops | delivered to the device | refused or dropped, and in the connection list as closed |
+| A rule leads to `direct` | delivered, peer's address | the same, and in the connection list |
 | A rule leads to another outbound | delivered to the device | not delivered to the device; goes to that outbound, as on 1.14 |
-| No rule matched | delivered, peer's address | the same |
+| No rule matched | delivered, peer's address | the same, and in the connection list |
 | No rule matched, `final` is a `block` outbound | delivered to the device | refused |
 | A `reject` by site name or protocol stands below a matched `sniff`, TCP or UDP | delivered to the device | the full pass decides, as on 1.14: if a rule or `final` leads to `direct`, the sender is `127.0.0.1`; if `final` is a proxy, the device is not reached |
 | A rule changes the address or the port | delivered to the original port | the change acts, as on 1.14; the sender is `127.0.0.1` |
@@ -80,6 +80,7 @@ With `stack: system` nothing changes.
 | `adapter/host.go`, upstream | one marked block of a few lines: ask first, return if the answer is not "deliver" |
 | `adapter/host_ingress_lx.go`, new | finds the endpoint and the router through the context, turns the answer into a verdict |
 | `route/host_ingress_lx.go`, new | the pass over the rules, the rule counters |
+| `common/trafficcontrol/host_flow_lx.go`, new | the entries of the connection list: delivered and refused |
 | `route/rule/rule_unknown_lx.go`, new | "yes / no / unknown" for a rule whose name or protocol is not known |
 
 One upstream file. All endpoint types call this function, so none of them is edited; `sstp` from
@@ -124,22 +125,23 @@ without our code:
 3. `sniff` first, then reject for the endpoint: refused.
 4. `sniff` first, then `direct` for the endpoint: the peer's address is kept.
 5. No rule for the endpoint, `final` is a proxy: delivered (LxBox#228).
+6. Delivered and refused connections are in the connection list.
 
-**If some fail.** 1 or 3 — the hole is not closed, the fix stays. 2, 4 or 5 — the hole is closed
+**If some fail.** 1 or 3 — the hole is not closed, the fix stays. 2, 4, 5 or 6 — the hole is closed
 by upstream, but users lose something: the owner decides.
 
-**What goes.** The marked block, the three lx files, the unit tests and the line of the register.
+**What goes.** The marked block, the four lx files, the unit tests and the line of the register.
 The end-to-end tests stay as a guard. Configs need no change: there is no key.
 
 ## Acceptance
 
 1. A unit test per rule of the algorithm, with the rule number in its name.
-2. End-to-end tests in `lx-test/`: the five checks above, with the stand-in tun port.
+2. End-to-end tests in `lx-test/`: the six checks above, with the stand-in tun port.
 3. The packages `./adapter/`, `./route/rule/` and the new stand are added to the list in
-   `lx-ci.yml`; `./route/` is there already. Without a line in the list CI does not run them.
+   `lx-ci.yml`; `./route/` and `./common/trafficcontrol/` are there already. Without a line in the list CI does not run them.
 4. For every endpoint type — that its context carries its tag, so that the pass runs.
 5. A live check on an Android emulator with sing-tun's own stack: a closed WireGuard node does not
-   let the peer in; a listener through Tailscale sees the peer's address. The same run before the
+   let the peer in; a listener through Tailscale sees the peer's address; both are on L×Box's connections screen. The same run before the
    fix shows the defect in practice, which CONSTITUTION §3.1 asks of a hotfix.
 
 ## Not verified
