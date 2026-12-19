@@ -39,6 +39,7 @@ type _MASQUEClientEndpointOptions struct {
 	UDPTimeout              badoption.Duration               `json:"udp_timeout,omitempty"`
 	OnDemand                bool                             `json:"on_demand,omitempty"`
 	HTTPClientTransportOptions
+	MASQUEClientLXOptions // lx: SPEC 110
 }
 
 type MASQUEClientEndpointOptions _MASQUEClientEndpointOptions
