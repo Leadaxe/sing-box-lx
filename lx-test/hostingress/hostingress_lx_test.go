@@ -148,6 +148,66 @@ func TestHostIngressFullPass(t *testing.T) {
 	require.Empty(t, s.port.packets())
 }
 
+// E1, I3: without a tun port of the device the pass steps aside, as with
+// `stack: system`. The full pass still refuses once and still dials loopback.
+func TestHostIngressWithoutPort(t *testing.T) {
+	pair := wireGuardPair(t)
+	t.Run("closed", func(t *testing.T) {
+		s := newStandWithPort(t, pair, ruleClosed, nil)
+		for _, f := range []flow{{"tcp", false}, {"tcp", true}, {"udp", false}, {"udp", true}} {
+			s.send(t, f)
+		}
+		refused := func() map[string]int64 {
+			counts := make(map[string]int64)
+			entries, _ := s.refused.Changes(new(refusal.Cursor))
+			for _, entry := range entries {
+				// the full pass knows the destination as loopback (A2)
+				require.True(t, entry.Destination.Addr.IsLoopback())
+				counts[fmt.Sprint(entry.Network, " ", entry.Source.Addr)] += entry.Count
+			}
+			return counts
+		}
+		want := map[string]int64{"tcp " + peer4: 1, "tcp " + peer6: 1, "udp " + peer4: 1, "udp " + peer6: 1}
+		require.Eventually(t, func() bool { return len(refused()) == len(want) }, 5*time.Second, 10*time.Millisecond)
+		require.Equal(t, want, refused())
+	})
+	t.Run("access to the device", func(t *testing.T) {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		defer listener.Close()
+		s := newStandWithPort(t, pair, ruleAllowed, nil)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		conn, err := s.peer.DialContext(ctx, "tcp", M.SocksaddrFrom(netip.MustParseAddr(device4), uint16(listener.Addr().(*net.TCPAddr).Port)))
+		require.NoError(t, err)
+		defer conn.Close()
+		require.NoError(t, listener.(*net.TCPListener).SetDeadline(time.Now().Add(10*time.Second)))
+		accepted, err := listener.Accept()
+		require.NoError(t, err)
+		defer accepted.Close()
+		require.True(t, netip.MustParseAddrPort(accepted.RemoteAddr().String()).Addr().IsLoopback())
+	})
+}
+
+// D3, V3: the repeats of a refused packet are neither judged nor recorded again.
+func TestHostIngressRefusedOnce(t *testing.T) {
+	s := newStand(t, wireGuardPair(t), ruleClosed)
+	destination := M.SocksaddrFrom(netip.MustParseAddr(device4), 1716)
+	conn, err := s.peer.ListenPacket(context.Background(), destination)
+	require.NoError(t, err)
+	defer conn.Close()
+	for range 20 {
+		_, err = conn.WriteTo([]byte("hello"), destination.UDPAddr())
+		require.NoError(t, err)
+		time.Sleep(5 * time.Millisecond)
+	}
+	// a later flow is refused after them
+	s.send(t, flow{"icmp", false})
+	s.waitRefusal(t, flow{"icmp", false})
+	s.waitRefusal(t, flow{"udp", false})
+	require.Empty(t, s.port.packets())
+}
+
 // 6: a delivered flow is closed from the connection list.
 func TestHostIngressCloseFromList(t *testing.T) {
 	s := newStand(t, wireGuardPair(t), "")
@@ -277,6 +337,10 @@ func (s *stand) waitRefusal(t *testing.T, f flow) {
 }
 
 func newStand(t *testing.T, endpoints string, rules string) *stand {
+	return newStandWithPort(t, endpoints, rules, &hostPort{seen: make(map[string]int)})
+}
+
+func newStandWithPort(t *testing.T, endpoints string, rules string, port *hostPort) *stand {
 	controller := fmt.Sprint("127.0.0.1:", freePort(t))
 	ctx := include.Context(context.Background())
 	options, err := singjson.UnmarshalExtendedContext[option.Options](ctx, []byte(`{
@@ -293,11 +357,13 @@ func newStand(t *testing.T, endpoints string, rules string) *stand {
 	s := &stand{
 		controller: controller,
 		router:     instance.Router(),
-		port:       &hostPort{seen: make(map[string]int)},
+		port:       port,
 		traffic:    service.PtrFromContext[trafficcontrol.Manager](ctx),
 		refused:    service.PtrFromContext[refusal.Store](ctx),
 	}
-	instance.Network().RegisterHostPort(s.port)
+	if port != nil {
+		instance.Network().RegisterHostPort(port)
+	}
 	s.peer, _ = instance.Outbound().Outbound("peer")
 	require.NotNil(t, s.peer)
 	require.Eventually(t, func() bool { // a client gets its address when the tunnel is up
@@ -381,11 +447,22 @@ func checksum(content []byte) uint16 {
 	return ^uint16(sum)
 }
 
+// freePort is free for both TCP and UDP.
 func freePort(t *testing.T) int {
-	conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer conn.Close()
-	return conn.LocalAddr().(*net.UDPAddr).Port
+	for range 100 {
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		require.NoError(t, err)
+		port := listener.Addr().(*net.TCPAddr).Port
+		conn, err := net.ListenPacket("udp4", listener.Addr().String())
+		listener.Close()
+		if err != nil {
+			continue
+		}
+		conn.Close()
+		return port
+	}
+	t.Fatal("no free port")
+	return 0
 }
 
 func wireGuardPair(t *testing.T) string {
