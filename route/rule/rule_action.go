@@ -84,6 +84,7 @@ func NewRuleAction(logger logger.ContextLogger, action option.RuleAction) (adapt
 			SnifferNames: action.SniffOptions.Sniffer,
 			Timeout:      time.Duration(action.SniffOptions.Timeout),
 		}
+		sniffAction.TCPLookaheadLx = action.SniffOptions.TCPLookahead // lx: SPEC 187
 		return sniffAction, sniffAction.build()
 	case C.RuleActionTypeResolve:
 		return &RuleActionResolve{
@@ -467,6 +468,7 @@ type RuleActionSniff struct {
 	StreamSniffers []sniff.StreamSniffer
 	PacketSniffers []sniff.PacketSniffer
 	Timeout        time.Duration
+	TCPLookaheadLx *option.LXTCPLookahead // lx: SPEC 187
 }
 
 func (r *RuleActionSniff) Type() string {
