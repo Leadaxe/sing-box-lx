@@ -135,7 +135,8 @@ ready).
 - **A connection that was open during the sleep** continues only if the server still knows
   it. Whether WARP keeps the
   flow across a new session is not verified; if it does not, the connection hangs until its
-  own timeout.
+  own timeout. A server that gives every session a new address (the core's own `masque-server`
+  does, seen in a test) always breaks it.
 - **Every packet is activity**, including TCP keepalives and retransmissions of connections
   that stay open. The fork's `masque` outbound killed such connections with the stack; here
   an application that keeps a connection with a keepalive shorter than `T` keeps the tunnel
