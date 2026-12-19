@@ -99,7 +99,7 @@ SPEC 044.
 Бинари для старых систем собираются, как у апстрима: нога macOS 10.13–12
 (`darwin-amd64-legacy-macos-10.13`) и нога Windows 7 работают на патченом Go
 апстрима, который ставят его же `.github/setup_go_for_macos1013.sh` и
-`.github/setup_go_for_windows7.sh` (на `upstream/stable` оба пинят `1.26.11`).
+`.github/setup_go_for_windows7.sh` (на `upstream/stable` оба пинят `1.26.12`).
 Эти ноги `go.version` не читают; шаг macOS 10.13 проверяет, что в работе Go
 из `VERSION` апстримного скрипта.
 

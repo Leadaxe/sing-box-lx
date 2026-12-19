@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | B (bug) — дефект библиотеки sing (апстрим): клиент SOCKS5 после UDP ASSOCIATE диалит релей по BND.ADDR из ответа как есть; при `0.0.0.0`/`::` датаграммы уходят на локальную систему |
-| Статус | C (complete) — выпущено в `v1.14.0-lx.39`. Red/green на записывающем dialer, страж на апстримный `socks.Client`, контракт «релей диалится через переданный dialer», живой round-trip через настоящий `NewOutbound`, `-race`. Проверено на узлах репортёра (§3.1): у выбранного у него узла BND `0.0.0.0` — фикс по адресу; остаток жалобы серверный (UDP-релей этого узла не отвечает никому). Путь TUN → socks UDP подтверждён на AVD по STUN. Статус D не ставится: сквозной успех на узле с `0.0.0.0` наблюдать нельзя, релей мёртв |
+| Статус | C (complete) — выпущено в `v1.14.0-lx.39`. Red/green на записывающем dialer, страж на апстримный `socks.Client`, контракт «релей диалится через переданный dialer», живой round-trip через настоящий `NewOutbound`, `-race`. Проверено на узлах репортёра (§3.1): у выбранного у него узла BND `0.0.0.0` — фикс по адресу; остаток жалобы серверный (UDP-релей этого узла не отвечает никому). Путь TUN → socks UDP подтверждён на AVD по STUN. Статус D не ставится: сквозной успех на узле с `0.0.0.0` наблюдать нельзя, релей мёртв. **Снято 2026-12-14** ([`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98)): апстрим делает то же сам с синка 2026-12-13, см. §6 |
 | Связанные | отчёт Cultsonfire (Telegram, 2026-09-14, LxBox 2.23.1, ядро `lx.34`), передан сессией LxBox вместе с дампом; sing `protocol/socks/client.go:161-167`; Xray `proxy/socks/client.go:97-100` |
 
 Клиент sing после UDP ASSOCIATE диалит UDP-релей ровно по адресу из ответа
@@ -230,6 +230,8 @@ LxBox и лаунчеру делать ничего не нужно: ядров�
 
 ## 5. Условие снятия
 
+**Выполнено 2026-12-13, снято 2026-12-14** (§6): sing сам нормализует `response.Bind` в `Client.DialContext`. Шов, `udp_associate_lx.go`, страж `TestLxUpstreamSocksClientDialsUnspecifiedBind` и `TestLxRelayDialerNormalisesBind` удалены; `TestLxNewOutboundUDPThroughUnspecifiedBind` остался и теперь проверяет код апстрима. Ниже — условие в том виде, в каком его ставили.
+
 Фикс живёт в новом файле и в одном шве `socks-udp-bind` апстримного
 `protocol/socks/outbound.go` (файл апстрим трогает редко). Снимается, когда
 sing начнёт нормализовать `response.Bind` в `Client.DialContext` сам — тогда
@@ -245,3 +247,29 @@ BND.ADDR (`protocol/socks/client.go:162`). Если sing начнёт диали
 сервера»). На мерже `outbound.go` проверять, что шов на месте: встречная правка
 апстрима в `NewOutbound` вернёт голый dialer молча, а
 `TestLxNewOutboundUDPThroughUnspecifiedBind` (вариант `[::]:port`) это поймает.
+
+## 6. Чем закрыто в апстриме
+
+| Что | Коммит | Дата |
+|-----|--------|------|
+| Наше исправление | [`0a8866cb4`](https://github.com/Leadaxe/sing-box-lx/commit/0a8866cb4e0e30cc36506c235ca4f29be0696422) | 2026-09-14, выпущено в `v1.14.0-lx.39` |
+| Исправление апстрима, в библиотеке sing | [`d8ca16fe2`](https://github.com/SagerNet/sing/commit/d8ca16fe28c6f52beed3007e86fa6589af4419f6) SagerNet/sing, «socks: Fix UDP relaying with unspecified bind addresses» | 2026-12-13 |
+| Его бамп в sing-box (только `go.mod`) | [`4226bb92c`](https://github.com/SagerNet/sing-box/commit/4226bb92c3619ed7b0a877683c01a7a516dfe020) «Fix SOCKS5 UDP relay addresses and HTTP connection cleanup» | 2026-12-13 |
+| Наш страж пропущен после синка | [`6bc4abd9a`](https://github.com/Leadaxe/sing-box-lx/commit/6bc4abd9a25c15ee564c0c89504579c6a16ff986) | 2026-12-13 |
+| Наше исправление снято | [`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98) | 2026-12-14 |
+
+**Вердикт: сделано иначе, с тем же эффектом.** Апстрим добавил четыре строки
+в `Client.DialContext` в sing: если `response.Bind.Addr` неопределённый, адрес
+и домен берутся из адреса сервера клиента — то самое место, которое называл
+§5. У нас была обёртка над dialer'ом в sing-box; ни одной её строки в апстриме
+нет. Само правило (адрес сервера с портом из ответа) — правило Xray
+(`proxy/socks/client.go:97-100`), которому следовали и мы. В коммите апстрима
+однострочное сообщение, нет `Co-authored-by`, нет issue и pull request; ничто
+не показывает, что взято у нас.
+
+Адрес сервера тот же, что у нас: sing-box отдаёт `socks.NewClient` сервер из
+конфига (`options.ServerOptions.Build()`). Отличия:
+
+- порт 0 в ответе больше не ошибка: апстрим диалит релей на порт 0;
+- ответ, где в BND.ADDR нет ни IP, ни домена, диалится как есть
+  (`IsUnspecified` для пустого адреса — false); мы подставляли туда сервер.

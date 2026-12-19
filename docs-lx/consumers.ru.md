@@ -14,7 +14,7 @@
 
 ## Проекты на базе sing-box-lx
 
-Независимые проекты, которые поставляют это ядро, встраивают его или строятся на нём. Здесь они не сопровождаются; список составлен по их публичным репозиториям на 2026-12-11.
+Независимые проекты, которые поставляют это ядро, встраивают его или строятся на нём. Здесь они не сопровождаются; список составлен по их публичным репозиториям на 2026-12-20.
 
 **Клиенты и приложения**
 
@@ -44,6 +44,10 @@
 | [forkbox](https://github.com/will4ka/forkbox) | VPN-клиент для Linux: TUI, CLI и демон со сменными ядрами | ставит sing-box-lx как одно из ядер |
 | [Veyral VPN](https://github.com/REDWINELINUX1/Dual-VPN-) | Android-клиент | использует `libbox` из sing-box-lx, запиненный на коммит |
 | [Winger](https://github.com/kollabpro2-byte/winger-macos) | клиент для macOS (Kotlin / Compose) | запускает sing-box-lx отдельным процессом |
+| [MaterialVPN](https://github.com/Leogimp/MaterialVPN) | клиент для Android и Windows (VLESS, Shadowsocks) | собирает Android-`libbox` из запиненного релиза sing-box-lx и кладёт в сборку для Windows бинарь того же релиза; перешёл на него ради подписок с XHTTP |
+| [Aurora VPN](https://github.com/JustRin/aurora-vpn) | клиент для Windows с движками sing-box и Xray | узнаёт ядро sing-box-lx по `-lx` в версии и включает серверы AmneziaWG только на нём |
+| [KVT](https://github.com/kostiashkaaa/KVT-client) | клиент для Windows с раздельной маршрутизацией | поставляет запиненный релиз sing-box-lx отдельным бинарём для серверов AmneziaWG |
+| [meshbox](https://github.com/Petrenko-Daniil/meshbox) | движок MeshVPN для клиента и сервера, pre-alpha | встраивает запиненные исходники sing-box-lx со своей серией патчей поверх |
 
 **Скрипты для роутеров**
 
@@ -60,11 +64,13 @@
 | [xkeen-ik](https://github.com/icomium/xkeen-ik) | веб-панель для Keenetic, которая ставит SKeen с sing-box-lx | скачивает релиз sing-box-lx под архитектуру роутера и проверяет SHA-256 и `with_xhttp` |
 | [Ruter v2](https://github.com/GennadyVyazmin/ruter-v2) | VPN-шлюз на Debian | скачивает запиненный архив sing-box-lx и проверяет SHA-256 |
 | [Observatory / truba-proxy](https://github.com/wvoviiivovw/observatory) | сетевой монитор и прокси-оркестратор для OpenWrt | предлагает sing-box-lx (полная сборка и UPX) как один из движков |
+| [KVN Link](https://github.com/denash-git/KVNLink) | веб-панель для роутеров Keenetic с Entware | ставит, настраивает и обновляет sing-box-lx как своё ядро |
 
 **Инструменты и совместимые реализации**
 
 | Проект | Что это | Связь с sing-box-lx |
 |---|---|---|
+| [sing-box](https://github.com/SagerNet/sing-box) | апстрим, основное ядро | его исправление срока жизни UDP-сессий из tailnet ([`810351fd0`](https://github.com/SagerNet/sing-box/commit/810351fd0367971bf7dbd90772ca860b32952d7e), 2026-12-15) повторяет приём, которым это раньше закрыл sing-box-lx ([`2631120a5`](https://github.com/Leadaxe/sing-box-lx/commit/2631120a54bfaf30148def01b18ae52ee007e174), 2026-12-10, релиз `v1.14.8-lx.53`): соединение оборачивается в самом endpoint Tailscale; разбор — [UDP-сессии из tailnet](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.ru.md) |
 | [tachyon-core](https://github.com/Dushnilin/tachyon-core) | прокси-ядро на Rust для роутеров OpenWrt | использует sing-box-lx как референсную реализацию: в его исходниках sing-box-lx назван эталонным клиентом, XHTTP, XMUX и настройки AmneziaWG перенесены отсюда, тесты идут на конфигах sing-box-lx, а бенчмарки меряются с запиненным релизом sing-box-lx |
 | [cfwarp-converter](https://github.com/juerson/cfwarp-converter) | конвертер профилей Cloudflare WARP (WireGuard и MASQUE) для сторонних ядер | имеет отдельный вывод под sing-box-lx |
 | [F-Droid](https://github.com/f-droid/fdroiddata) | каталог приложений | собирает LxBox из исходников с sing-box-lx как исходной библиотекой |
@@ -77,5 +83,8 @@
 | [NUR](https://github.com/nix-community/nur-combined) | пользовательский репозиторий Nix | содержит пакет sing-box-lx (`repos/ataraxiasjel`) |
 | [vole-overlay](https://github.com/whistooy/vole-overlay) | оверлей Gentoo | содержит ebuild'ы, которые собирают sing-box-lx из этого репозитория |
 | [aceberg/my-dockerfiles](https://github.com/aceberg/my-dockerfiles) | Docker-образы | собирает образ sing-box-lx |
+| [sing-box-lx-clients](https://github.com/megapro17/sing-box-lx-clients) | workflow для GitHub Actions | собирает официальные приложения sing-box для Android, Linux и Windows на ядре sing-box-lx |
+| [proxy-sub-builder](https://github.com/st0rer/proxy-sub-builder) | собирает подписки из проверенных бесплатных узлов | его проба узлов встраивает sing-box-lx как Go-модуль через `replace` |
+| [Throne](https://github.com/throneproj/Throne) | десктоп-клиент на собственном форке sing-box, есть [версия для Android](https://github.com/throneproj/ThroneForAndroid) | это ядро не поставляет; с версии 1.4.7 на десктопе и 2.1.2 на Android импортирует endpoint'ы AmneziaWG в форме sing-box-lx, где ключи AmneziaWG лежат на верхнем уровне endpoint'а, и называет sing-box-lx в исходниках ([десктоп](https://github.com/throneproj/Throne/blob/1.4.7/src/configs/outbounds/wireguard.cpp#L793), [Android](https://github.com/throneproj/ThroneForAndroid/blob/v2.1.2/app/src/main/java/io/nekohasekai/sagernet/outbound/types/WireGuard.kt#L986)): `jc` / `jmin` / `jmax`, `s1`–`s4`, `h1`–`h4`, `i1`–`i5` и набор AmneziaWG 3.x; маскировку `ip` пропускает с предупреждением |
 
 Поставляете это ядро и вас нет в списке? Откройте issue со ссылкой на место, где запинена зависимость.

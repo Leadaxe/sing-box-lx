@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — a defect of the sing library (upstream): the SOCKS5 client after UDP ASSOCIATE dials the relay at BND.ADDR from the reply as is; with `0.0.0.0`/`::` the datagrams go to the local system |
-| Status | C (complete) — released in `v1.14.0-lx.39`. Red/green on a recording dialer, a guard on the upstream `socks.Client`, the contract "the relay is dialed through the passed dialer", a live round-trip through a real `NewOutbound`, `-race`. Checked on the reporter's nodes (§3.1): the node he has selected has BND `0.0.0.0` — the fix applies to the address; the rest of the complaint is server-side (this node's UDP relay answers no one). The TUN → socks UDP path confirmed on an AVD by STUN. Status D is not set: end-to-end success cannot be observed on a node with `0.0.0.0`, the relay is dead |
+| Status | C (complete) — released in `v1.14.0-lx.39`. Red/green on a recording dialer, a guard on the upstream `socks.Client`, the contract "the relay is dialed through the passed dialer", a live round-trip through a real `NewOutbound`, `-race`. Checked on the reporter's nodes (§3.1): the node he has selected has BND `0.0.0.0` — the fix applies to the address; the rest of the complaint is server-side (this node's UDP relay answers no one). The TUN → socks UDP path confirmed on an AVD by STUN. Status D is not set: end-to-end success cannot be observed on a node with `0.0.0.0`, the relay is dead. **Removed 2026-12-14** ([`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98)): upstream does the same itself since the sync of 2026-12-13, see §6 |
 | Related | a report by Cultsonfire (Telegram, 2026-09-14, LxBox 2.23.1, core `lx.34`), passed on by the LxBox session together with a dump; sing `protocol/socks/client.go:161-167`; Xray `proxy/socks/client.go:97-100` |
 
 After UDP ASSOCIATE the sing client dials the UDP relay at exactly the address from the server's
@@ -230,6 +230,8 @@ the LxBox session.
 
 ## 5. Removal condition
 
+**Met 2026-12-13, removed 2026-12-14** (§6): sing normalises `response.Bind` in `Client.DialContext` itself. The seam, `udp_associate_lx.go`, the guard `TestLxUpstreamSocksClientDialsUnspecifiedBind` and `TestLxRelayDialerNormalisesBind` are gone; `TestLxNewOutboundUDPThroughUnspecifiedBind` stays and now checks upstream code. The text below is the condition as it was set.
+
 The fix lives in a new file and in one seam `socks-udp-bind` of the upstream
 `protocol/socks/outbound.go` (a file upstream rarely touches). It is removed when
 sing starts normalizing `response.Bind` in `Client.DialContext` itself — then
@@ -244,3 +246,30 @@ seeing this dial and the fix falls off silently — this is caught by
 address"). On a merge of `outbound.go` check that the seam is in place: a counter-edit of
 upstream in `NewOutbound` would bring back the bare dialer silently, and
 `TestLxNewOutboundUDPThroughUnspecifiedBind` (the `[::]:port` variant) will catch it.
+
+## 6. Closed upstream
+
+| What | Commit | Date |
+|------|--------|------|
+| Our fix | [`0a8866cb4`](https://github.com/Leadaxe/sing-box-lx/commit/0a8866cb4e0e30cc36506c235ca4f29be0696422) | 2026-09-14, released in `v1.14.0-lx.39` |
+| Upstream fix, in the sing library | [`d8ca16fe2`](https://github.com/SagerNet/sing/commit/d8ca16fe28c6f52beed3007e86fa6589af4419f6) SagerNet/sing, "socks: Fix UDP relaying with unspecified bind addresses" | 2026-12-13 |
+| Its bump in sing-box (`go.mod` only) | [`4226bb92c`](https://github.com/SagerNet/sing-box/commit/4226bb92c3619ed7b0a877683c01a7a516dfe020) "Fix SOCKS5 UDP relay addresses and HTTP connection cleanup" | 2026-12-13 |
+| Our guard skipped after the sync | [`6bc4abd9a`](https://github.com/Leadaxe/sing-box-lx/commit/6bc4abd9a25c15ee564c0c89504579c6a16ff986) | 2026-12-13 |
+| Our fix removed | [`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98) | 2026-12-14 |
+
+**Verdict: done differently, with the same effect.** Upstream added four
+lines to `Client.DialContext` of sing: when `response.Bind.Addr` is
+unspecified, the address and domain are taken from the server address of the
+client, the place §5 named. Ours was a dialer wrapper in sing-box; no line of
+it is in upstream. The rule itself (the server address with the port from the
+reply) is the one of Xray (`proxy/socks/client.go:97-100`) that we followed.
+The upstream commit has a one-line message, no `Co-authored-by`, no issue or
+pull request; nothing shows it was taken from us.
+
+The server address is the same as ours: sing-box hands `socks.NewClient` the
+server from the config (`options.ServerOptions.Build()`). Differences:
+
+- port 0 in the reply is no longer an error: upstream dials the relay at
+  port 0;
+- a reply with neither an IP nor a domain in BND.ADDR is dialed as is
+  (`IsUnspecified` is false for an empty address); we put the server there.
