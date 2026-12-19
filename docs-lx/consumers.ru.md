@@ -65,6 +65,7 @@
 
 | Проект | Что это | Связь с sing-box-lx |
 |---|---|---|
+| [sing-box](https://github.com/SagerNet/sing-box) | апстрим, основное ядро | его исправление срока жизни UDP-сессий из tailnet ([`810351fd0`](https://github.com/SagerNet/sing-box/commit/810351fd0367971bf7dbd90772ca860b32952d7e), 2026-12-15) повторяет приём, которым это раньше закрыл sing-box-lx ([`2631120a5`](https://github.com/Leadaxe/sing-box-lx/commit/2631120a54bfaf30148def01b18ae52ee007e174), 2026-12-10, релиз `v1.14.8-lx.53`): соединение оборачивается в самом endpoint Tailscale; разбор — [UDP-сессии из tailnet](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.ru.md) |
 | [tachyon-core](https://github.com/Dushnilin/tachyon-core) | прокси-ядро на Rust для роутеров OpenWrt | использует sing-box-lx как референсную реализацию: в его исходниках sing-box-lx назван эталонным клиентом, XHTTP, XMUX и настройки AmneziaWG перенесены отсюда, тесты идут на конфигах sing-box-lx, а бенчмарки меряются с запиненным релизом sing-box-lx |
 | [cfwarp-converter](https://github.com/juerson/cfwarp-converter) | конвертер профилей Cloudflare WARP (WireGuard и MASQUE) для сторонних ядер | имеет отдельный вывод под sing-box-lx |
 | [F-Droid](https://github.com/f-droid/fdroiddata) | каталог приложений | собирает LxBox из исходников с sing-box-lx как исходной библиотекой |

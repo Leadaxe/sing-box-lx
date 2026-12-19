@@ -65,6 +65,7 @@ Independent projects that ship, embed or build on this core. They are not mainta
 
 | Project | What it is | Relation to sing-box-lx |
 |---|---|---|
+| [sing-box](https://github.com/SagerNet/sing-box) | upstream, the main core | its fix for the lifetime of UDP sessions from the tailnet ([`810351fd0`](https://github.com/SagerNet/sing-box/commit/810351fd0367971bf7dbd90772ca860b32952d7e), 2026-12-15) repeats the technique sing-box-lx closed this with earlier ([`2631120a5`](https://github.com/Leadaxe/sing-box-lx/commit/2631120a54bfaf30148def01b18ae52ee007e174), 2026-12-10, release `v1.14.8-lx.53`): the connection is wrapped in the Tailscale endpoint itself; details — [UDP sessions from the tailnet](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.md) |
 | [tachyon-core](https://github.com/Dushnilin/tachyon-core) | proxy core in Rust for OpenWrt routers | uses sing-box-lx as its reference implementation: its source names sing-box-lx as the reference client and ports XHTTP, XMUX and the AmneziaWG options from it, its tests run on sing-box-lx configs, and its benchmarks measure against a pinned sing-box-lx release |
 | [cfwarp-converter](https://github.com/juerson/cfwarp-converter) | converts Cloudflare WARP WireGuard and MASQUE profiles for third-party cores | has a dedicated sing-box-lx output |
 | [F-Droid](https://github.com/f-droid/fdroiddata) | app catalogue | builds LxBox from source with sing-box-lx as a source library |
