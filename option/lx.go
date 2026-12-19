@@ -29,6 +29,9 @@ type LXOptions struct {
 	// any value fails the load.
 	MovedMTUAlign *LXMovedMTUAlign     `json:"mtu_align,omitempty"`
 	SniffGuard    *LXSniffGuardOptions `json:"sniff_guard,omitempty"` // lx: SPEC 060
+	// FastFail is lx.fast_fail (lx: SPEC 187): refuse in the early pass a flow
+	// the outbound cannot carry by its settings.
+	FastFail *LXFastFail `json:"fast_fail,omitempty"`
 	// ImpairProfiles are named link templates of the impair test outbound
 	// (lx: SPEC 164), shared by every impair of the config; checked by the
 	// outbounds that use them.
@@ -291,6 +294,7 @@ type LXResolved struct {
 	// filters of this box; set by the box pre-pass.
 	DetourLogged *sync.Map
 	SniffGuard   LXSniffGuardResolved // lx: SPEC 060
+	FastFail     LXFastFailResolved   // lx: SPEC 187
 	// ImpairProfiles is lx.impair_profiles as written (lx: SPEC 164).
 	ImpairProfiles map[string]ImpairProfile
 }
@@ -410,6 +414,19 @@ func ResolveLX(options *Options) (*LXResolved, error) {
 	lx.SniffGuard = lx.SniffGuard.canonical()
 	// lx:end SPEC 060
 	resolved.ImpairProfiles = lx.ImpairProfiles // lx: SPEC 164
+	// lx:begin SPEC 187
+	fastFail, fastFailBlock, fastFailRules, err := resolveLXFastFail(lx.FastFail, options.Route)
+	if err != nil {
+		return nil, err
+	}
+	resolved.FastFail = fastFail
+	lx.FastFail = fastFailBlock
+	if fastFailRules != nil {
+		route := *options.Route
+		route.Rules = fastFailRules
+		options.Route = &route
+	}
+	// lx:end SPEC 187
 
 	if wg != (LXWGOptions{}) {
 		lx.WG = &wg
@@ -423,7 +440,7 @@ func ResolveLX(options *Options) (*LXResolved, error) {
 		lx.TrustTunnel = nil
 	}
 	if lx.WG == nil && lx.MASQUE == nil && lx.TrustTunnel == nil && lx.Detour == nil &&
-		lx.SniffGuard == nil && len(lx.ImpairProfiles) == 0 { // lx: SPEC 060, SPEC 164
+		lx.SniffGuard == nil && len(lx.ImpairProfiles) == 0 && lx.FastFail == nil { // lx: SPEC 060, SPEC 164, SPEC 187
 		options.LX = nil
 	} else {
 		options.LX = &lx
