@@ -154,6 +154,89 @@ func TestAutoSilentH3LeavesPairForNextH3Leg(t *testing.T) {
 	require.False(t, node.Peek(lxsniffguard.ProtoTLS, lxsniffguard.Path{Direct: true}).Protect, "the h2 leg is another label")
 }
 
+// silentH3Legs scripts an h3 leg that is silent without protection and
+// answers with it, over the real lx.sniff_guard legs; settled receives once
+// the abandoned h3 leg has left its pending pair. beforeH2 runs ahead of
+// each h2 leg.
+func silentH3Legs(o *Outbound, calls *[]string, beforeH2 func()) (settled chan struct{}) {
+	silentUnprotected := func(ctx context.Context, protect bool) error {
+		if protect {
+			return nil
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	legs := guardLegs(calls, silentUnprotected, h2Alive)
+	settled = make(chan struct{}, 4)
+	legs.h3 = func(ctx context.Context, budget time.Duration) (io.Closer, masque.IpConn, error) {
+		defer func() { settled <- struct{}{} }()
+		return o.connectH3WithBudget(ctx, budget)
+	}
+	legs.h2 = func(ctx context.Context) (io.Closer, masque.IpConn, error) {
+		beforeH2()
+		return o.connectH2(ctx)
+	}
+	o.legsForTest = legs
+	return settled
+}
+
+// The fallback h2 leg starts only after the abandoned h3 leg left its pair
+// (a slow scheduler, or quic-go returning at once on the cancel): the h2
+// success on the tls label does not close the quic pair.
+func TestAutoSilentH3PairSurvivesLaterH2Leg(t *testing.T) {
+	o, node := sniffGuardOutbound(t)
+	o.autoH3Delay = 30 * time.Millisecond
+	var calls []string
+	var settled chan struct{}
+	first := true
+	settled = silentH3Legs(o, &calls, func() {
+		if first {
+			first = false
+			<-settled
+		}
+	})
+
+	_, _, network, err := o.connect(context.Background(), "h3")
+	require.NoError(t, err)
+	require.Equal(t, "h2", network)
+	require.Equal(t, "h3:false,h2:false", strings.Join(calls, ","))
+
+	calls = nil
+	o.autoH3Delay = time.Second
+	_, _, network, err = o.connect(context.Background(), "h3")
+	require.NoError(t, err)
+	require.Equal(t, "h3", network, "the next h3 leg takes the pending pair")
+	require.Equal(t, "h3:true", strings.Join(calls, ","))
+	require.True(t, node.Peek(lxsniffguard.ProtoQUIC, lxsniffguard.Path{Direct: true}).Protect)
+}
+
+// A bring-up on the remembered h2 between the silent h3 and the next h3 leg
+// does not close the quic pair either.
+func TestAutoRememberedH2KeepsQUICPair(t *testing.T) {
+	o, node := sniffGuardOutbound(t)
+	o.autoH3Delay = 30 * time.Millisecond
+	var calls []string
+	settled := silentH3Legs(o, &calls, func() {})
+
+	_, _, network, err := o.connect(context.Background(), "h3")
+	require.NoError(t, err)
+	require.Equal(t, "h2", network)
+	<-settled
+	require.Equal(t, "h2", o.effectiveNetwork())
+	_, _, network, err = o.connect(context.Background(), o.effectiveNetwork())
+	require.NoError(t, err)
+	require.Equal(t, "h2", network)
+	require.Equal(t, "h3:false,h2:false,h2:false", strings.Join(calls, ","))
+
+	calls = nil
+	o.autoH3Delay = time.Second
+	_, _, network, err = o.connect(context.Background(), "h3")
+	require.NoError(t, err)
+	require.Equal(t, "h3", network, "the next h3 leg takes the pending pair")
+	require.Equal(t, "h3:true", strings.Join(calls, ","))
+	require.True(t, node.Peek(lxsniffguard.ProtoQUIC, lxsniffguard.Path{Direct: true}).Protect)
+}
+
 // Without the guard the legs run once each, as upstream.
 func TestAutoLegsWithoutGuard(t *testing.T) {
 	o := newAutoOutbound(true, "h3")

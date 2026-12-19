@@ -163,17 +163,22 @@ func TestReportAfterNetworkChange(t *testing.T) {
 }
 
 // A late success of an attempt that began after a pending pair appeared
-// closes that pair, as any other outcome of a marked attempt does.
+// closes that pair when it is on the pair's protocol, as any other outcome
+// of a marked attempt does; on the other protocol it leaves the pair.
 func TestReportSuccessClosesOlderPair(t *testing.T) {
 	g, clock := newTestGuard(t, nil)
 	node := g.Node("cover")
 	pendingOnRelay(t, g, clock)
 
-	attempt := node.Begin()
-	require.False(t, attempt.Decide(ProtoQUIC, pathDirect, true).Protect)
+	other := node.Begin()
+	require.False(t, other.Decide(ProtoQUIC, pathDirect, true).Protect)
+	other.Report(true)
 	g.access.Lock()
-	require.NotNil(t, node.pending)
+	require.NotNil(t, node.pending, "a quic success leaves the tls pair")
 	g.access.Unlock()
+
+	attempt := node.Begin()
+	require.False(t, attempt.Decide(ProtoTLS, pathDirect, true).Protect)
 	attempt.Report(true)
 	g.access.Lock()
 	require.Nil(t, node.pending, "the success closed the older pair")

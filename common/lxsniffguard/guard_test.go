@@ -309,11 +309,27 @@ func TestPendingPairClosedByOtherOutcome(t *testing.T) {
 	_, err := dial(node, ProtoTLS, pathDirect, sniffedSilent)
 	require.Error(t, err)
 	clock.Advance(time.Second)
-	// A marked attempt on another key closes the pair.
-	_, err = dial(node, ProtoQUIC, pathDirect, alive)
+	// A marked attempt on another key of the pair's protocol closes the pair.
+	_, err = dial(node, ProtoTLS, pathRelay, alive)
 	require.NoError(t, err)
 	decisions, _ := dial(node, ProtoTLS, pathDirect, alive)
 	require.Equal(t, []bool{false}, decisions)
+}
+
+// An outcome on the other protocol leaves the pair: the h2 leg of masque
+// `auto` (tls) after a silent h3 (quic), on the same path.
+func TestPendingPairKeptByOtherProtocol(t *testing.T) {
+	g, clock := newTestGuard(t, nil)
+	node := g.Node("cover")
+	_, err := dial(node, ProtoQUIC, pathDirect, sniffedSilent)
+	require.Error(t, err)
+	clock.Advance(time.Second)
+	_, err = dial(node, ProtoTLS, pathDirect, alive)
+	require.NoError(t, err)
+	decisions, err := dial(node, ProtoQUIC, pathDirect, sniffedSilent)
+	require.Equal(t, []bool{true}, decisions, "the next quic dial takes the pair")
+	require.NoError(t, err)
+	require.Equal(t, option.LXSniffGuardSuspect, stateOf(g, ProtoQUIC, pathDirect))
 }
 
 func TestUnmarkedAttemptIgnored(t *testing.T) {
