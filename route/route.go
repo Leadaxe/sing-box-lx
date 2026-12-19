@@ -306,10 +306,16 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
 		r.searchProcessInfo(ctx, &metadata)
 		return r.hijackDNSPacket(ctx, conn, nil, metadata, onClose)
 	}
+	// lx:begin SPEC 191 — a repeat of a refused QUIC connection stays refused
+	lxRefusalKey := newUDPRefusalKeyLx(&metadata)
+	if lxRefusal := r.refuseRepeatLx(ctx, lxRefusalKey, &metadata); lxRefusal != nil {
+		return lxRefusal
+	}
+	// lx:end SPEC 191
 	if deadline.NeedAdditionalReadDeadline(conn) {
 		conn = deadline.NewPacketConn(bufio.NewNetPacketConn(conn))
 	}
-	selectedRule, _, _, packetBuffers, err := r.matchRule(ctx, &metadata, nil, conn)
+	selectedRule, lxRuleIndex, _, packetBuffers, err := r.matchRule(ctx, &metadata, nil, conn) // lx: SPEC 191 — the index
 	if err != nil {
 		N.ReleaseMultiPacketBuffer(packetBuffers)
 		return err
@@ -340,6 +346,7 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
 			if action.Method == C.RuleActionRejectMethodReply {
 				return E.New("reject method `reply` is not supported for UDP connections")
 			}
+			r.rememberRefusalLx(ctx, lxRefusalKey, &metadata, lxRuleIndex) // lx: SPEC 191
 			return action.Error(ctx)
 		case *R.RuleActionHijackDNS:
 			return r.hijackDNSPacket(ctx, conn, packetBuffers, metadata, onClose)
@@ -396,6 +403,14 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) (
 	metadata.PreMatch = true
 	continueResult := adapter.PreMatchResult{Action: adapter.PreMatchContinue}
 	packetDestination := metadata.Destination
+	// lx:begin SPEC 191 — the full pass refuses a repeat of a refused QUIC connection
+	lxRefusalKey := newUDPRefusalKeyLx(&metadata)
+	if metadata.Network == N.NetworkUDP {
+		if _, lxRefused := r.refusedBeforeLx(ctx, lxRefusalKey); lxRefused {
+			return continueResult
+		}
+	}
+	// lx:end SPEC 191
 	err := r.prepareMatchMetadata(ctx, &metadata)
 	if err != nil {
 		return continueResult
@@ -493,6 +508,7 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) (
 			if rejectErr == nil && metadata.Network == N.NetworkICMP {
 				return continueResult
 			}
+			r.rememberRefusalLx(ctx, lxRefusalKey, &metadata, currentRuleIndex) // lx: SPEC 191
 			if errors.Is(rejectErr, R.ErrDrop) {
 				return adapter.PreMatchResult{Action: adapter.PreMatchDrop}
 			}
