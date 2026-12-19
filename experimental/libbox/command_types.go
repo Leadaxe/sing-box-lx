@@ -126,8 +126,9 @@ type ConnectionEvent struct {
 }
 
 type ConnectionEvents struct {
-	Reset  bool
-	events []*ConnectionEvent
+	Reset           bool
+	RefusedIncluded bool // lx: SPEC 189 — with Reset: the core reports refusals
+	events          []*ConnectionEvent
 }
 
 func (c *ConnectionEvents) Iterator() ConnectionEventIterator {
@@ -199,6 +200,15 @@ func (c *Connections) ApplyEvents(events *ConnectionEvents) {
 				conn.Uplink = 0
 				conn.Downlink = 0
 			}
+		// lx:begin SPEC 189
+		case ConnectionEventRefused:
+			if event.Connection != nil {
+				conn := *event.Connection
+				c.connectionMap[event.ID] = &conn
+			}
+		case ConnectionEventRefusedRemoved:
+			delete(c.connectionMap, event.ID)
+			// lx:end SPEC 189
 		}
 	}
 
@@ -217,7 +227,7 @@ func (c *Connections) ApplyEvents(events *ConnectionEvents) {
 
 func (c *Connections) evictClosedConnections(nowMilliseconds int64) {
 	for id, conn := range c.connectionMap {
-		if conn.ClosedAt == 0 {
+		if conn.ClosedAt == 0 || conn.Refused != nil { // lx: SPEC 189 — the core removes refusals itself
 			continue
 		}
 		if nowMilliseconds-conn.ClosedAt > closedConnectionMaxAge {
@@ -250,10 +260,18 @@ func (c *Connections) filterState(state int32) {
 		}
 	case ConnectionStateClosed:
 		for _, connection := range c.input {
-			if connection.ClosedAt != 0 {
+			if connection.ClosedAt != 0 && connection.Refused == nil { // lx: SPEC 189
 				c.filtered = append(c.filtered, connection)
 			}
 		}
+	// lx:begin SPEC 189
+	case ConnectionStateRefused:
+		for _, connection := range c.input {
+			if connection.Refused != nil {
+				c.filtered = append(c.filtered, connection)
+			}
+		}
+		// lx:end SPEC 189
 	}
 }
 
@@ -349,6 +367,7 @@ type Connection struct {
 	chainList     []string
 	detourList    []string // lx: SPEC 017 — transport detour tail of the final outbound
 	ProcessInfo   *ProcessInfo
+	Refused       *ConnectionRefusal // lx: SPEC 189 — set if a reject rule ended it
 }
 
 func (c *Connection) Chain() StringIterator {
@@ -490,6 +509,7 @@ func connectionFromGRPC(conn *daemon.Connection) Connection {
 		chainList:     conn.ChainList,
 		detourList:    conn.DetourList, // lx: SPEC 017
 		ProcessInfo:   processInfo,
+		Refused:       connectionRefusalFromGRPC(conn.Refused), // lx: SPEC 189
 	}
 }
 
@@ -516,7 +536,8 @@ func connectionEventsFromGRPC(events *daemon.ConnectionEvents) *ConnectionEvents
 		return nil
 	}
 	libboxEvents := &ConnectionEvents{
-		Reset: events.Reset_,
+		RefusedIncluded: events.RefusedIncluded, // lx: SPEC 189
+		Reset:           events.Reset_,
 	}
 	for _, event := range events.Events {
 		if libboxEvent := connectionEventFromGRPC(event); libboxEvent != nil {

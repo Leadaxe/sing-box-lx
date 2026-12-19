@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — the core remembers the connections a rule refused and hands them to clients |
-| Status | O (open) — recording is written and tested; the form of delivery is being decided with the owner |
+| Status | O (open) — written and tested, not merged into `lx-1.15`; refusals from SPEC 188 come with it |
 | Line | 1.15 (`lx-1.15`) |
 | Build-tag | `with_lx_command` |
 | Source | The owner, 2026-12-19: a refused connection did exist, and observability must show that it did not pass |
@@ -37,17 +37,35 @@ DNS server or the cache.
 
 Existing lists, traffic sums and rule counters do not change.
 
-## Why not the connection list
+## Why a client has to ask
 
-The profilers of L×Box and the launcher mark a TCP connection that closed within a second without
-traffic as a probable network reset (`traffic_profiler.dart`, `internal/traffic/profiler.go`). Every
-refusal would look like a fault, in released versions too. The list also keeps 1000 closed
-connections, and an ad-blocking rule would push the rest out. A separate stream is invisible to the
-clients that do not ask for it.
+The released launcher takes an event of an unknown type for a new open connection
+(`internal/traffic/grpc_tracker.go`), so a refusal would hang in its list as a live one. Sent as a
+closed connection instead, it would look like a network reset: the profilers of L×Box and the
+launcher mark so any TCP connection that ended within a second without traffic. Hence types of
+their own and the request field.
+
+The store is separate from the 1000 closed connections, so an ad-blocking rule does not push them
+out.
+
+## Contract
+
+| Where | What |
+|---|---|
+| `SubscribeConnectionsRequest.includeRefused` | the client asks for refusals |
+| `ConnectionEvents.refusedIncluded` | in the first message: this core reports them. An older core leaves it unset |
+| `CONNECTION_EVENT_REFUSED` (100) | a new or updated entry; the `connection` replaces the one with the same id |
+| `CONNECTION_EVENT_REFUSED_REMOVED` (101) | the entry was replaced by a newer one; only the id |
+| `Connection.refused` | `ruleIndex`, `method` (`reject`, `drop`), `count`, `firstAt`, `lastAt`, `queryType` for `network: "dns"` |
+
+In such a connection `outbound` is empty, `createdAt` and `closedAt` are the first and the last
+refusal. In `libbox`: `CommandClientOptions.IncludeRefused`, `Connection.Refused`,
+`ConnectionStateRefused`; `Connections` keeps refusals until the core removes them, in "all" but not
+in "active" or "closed". The CLI: `sing-box api connection refused`.
 
 ## Scope
 
-- The core: the store, the RPC, the `libbox` command, the CLI.
+- The core: the store, the connection stream, `libbox`, the CLI.
 - Not in scope: the screens of L×Box and the launcher — tasks of their own repositories; the Clash
   API; traffic that goes past the core; `predefined` answers of `dns.rules` — that is an answer, not
   a refusal.
@@ -62,7 +80,7 @@ clients that do not ask for it.
 | `dns/router.go`, upstream | three `// lx:` lines, where a `reject` rule ends the query |
 | `route/rule_hits_lx.go`, ours | the call from the existing pre-match hook |
 | `route/route.go`, upstream | one line that is already ours (the counter in `matchRule`) also passes the connection |
-| `daemon/started_service.proto`, `experimental/libbox` | the stream and the command, in the lx blocks |
+| `daemon/started_service.proto`, `daemon/started_service.go`, `experimental/libbox` | fields and event types of the connection stream, marked `lx:` |
 | `box.go`, upstream | registration next to the DNS query stream, in the lx block |
 
 The connection router gets no new edit point, the DNS router gets three lines. Without the build-tag nothing is recorded.

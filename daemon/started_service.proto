@@ -91,9 +91,6 @@ service StartedService {
   // Clears the DNS cache of the running instance, as Clash API
   // /cache/dns/flush does (SPEC 172).
   rpc ClearDNSCache(google.protobuf.Empty) returns (google.protobuf.Empty) {}
-  // The connections and DNS queries a reject rule ended (SPEC 189): every entry
-  // first, then the changes.
-  rpc SubscribeRefused(SubscribeRefusedRequest) returns (stream RefusedUpdate) {}
 
   // lx:end lx_command
 }
@@ -274,12 +271,17 @@ message ClashModeStatus {
 
 message SubscribeConnectionsRequest {
   int64 interval = 1;
+  bool includeRefused = 100; // lx: SPEC 189 — also send what reject rules ended
 }
 
 enum ConnectionEventType {
   CONNECTION_EVENT_NEW = 0;
   CONNECTION_EVENT_UPDATE = 1;
   CONNECTION_EVENT_CLOSED = 2;
+  // lx:begin SPEC 189 — only for a client that set includeRefused
+  CONNECTION_EVENT_REFUSED = 100; // a refusal, new or updated: the connection replaces the one with this id
+  CONNECTION_EVENT_REFUSED_REMOVED = 101; // the core has replaced this refusal with a newer one
+  // lx:end SPEC 189
 }
 
 message ConnectionEvent {
@@ -294,6 +296,7 @@ message ConnectionEvent {
 message ConnectionEvents {
   repeated ConnectionEvent events = 1;
   bool reset = 2;
+  bool refusedIncluded = 100; // lx: SPEC 189 — set with reset by a core that honours includeRefused
 }
 
 message Connection {
@@ -322,6 +325,7 @@ message Connection {
   // lx: SPEC 017 — transport detour tail of the final outbound (Chain omits it by
   // design). Order: final outbound → outward. Empty for outbounds without a detour.
   repeated string detourList = 23;
+  ConnectionRefusal refused = 100; // lx: SPEC 189 — set if a reject rule ended it
 }
 
 message ProcessInfo {
@@ -1439,40 +1443,15 @@ message ImpairStatus {
   string json = 1;
 }
 
-// SPEC 189 — connections and DNS queries ended by a reject rule.
-message SubscribeRefusedRequest {
-  int64 interval = 1; // nanoseconds between updates; below a second reads as a second
-}
-
-message RefusedUpdate {
-  // The first update of a stream: the client drops what it holds.
-  bool snapshot = 1;
-  // New and updated entries, replaced whole by id; the oldest last refusal first.
-  repeated RefusedEntry entries = 2;
-  // Entries the store has replaced with newer ones.
-  repeated int64 removed = 3;
-}
-
-// Identical refusals merged into one; source, destination, protocol and method
-// are those of the last one.
-message RefusedEntry {
-  int64 id = 1;
-  string network = 2; // tcp, udp, icmp, dns
-  string inbound = 3;
-  string inboundType = 4;
-  string source = 5;
-  string destination = 6; // empty for dns
-  string domain = 7;
-  string protocol = 8;
-  string user = 9;
-  uint32 queryType = 10; // dns only: the RR type
-  uint32 ruleIndex = 11; // position in route.rules, for dns in dns.rules
-  string rule = 12;
-  string method = 13; // reject: an answer of refusal; drop: silence
-  int64 count = 14;
-  int64 firstAt = 15; // unix milliseconds
-  int64 lastAt = 16;
-  ProcessInfo processInfo = 17;
+// SPEC 189 — what a reject rule did to a connection or a DNS query; identical
+// refusals are merged into one entry.
+message ConnectionRefusal {
+  uint32 ruleIndex = 1; // position in route.rules, for network "dns" in dns.rules
+  string method = 2; // reject: an answer of refusal; drop: silence
+  int64 count = 3;
+  int64 firstAt = 4; // unix milliseconds
+  int64 lastAt = 5;
+  uint32 queryType = 6; // network "dns" only: the RR type
 }
 
 // lx:end lx_command

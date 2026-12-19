@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/sagernet/sing-box/daemon"
+	E "github.com/sagernet/sing/common/exceptions"
 
 	mDNS "github.com/miekg/dns"
 	"github.com/spf13/cobra"
@@ -23,7 +24,7 @@ var commandAPIConnectionRefused = &cobra.Command{
 			return err
 		}
 		defer clientConn.Close()
-		stream, err := client.SubscribeRefused(globalCtx, &daemon.SubscribeRefusedRequest{})
+		stream, err := client.SubscribeConnections(globalCtx, &daemon.SubscribeConnectionsRequest{IncludeRefused: true})
 		if err != nil {
 			return err
 		}
@@ -31,25 +32,32 @@ var commandAPIConnectionRefused = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if !update.GetRefusedIncluded() {
+			return E.New("the core does not report refused connections")
+		}
 		table := tableWriter{
 			header:       []string{"LAST", "COUNT", "NETWORK", "SOURCE", "DESTINATION", "PROCESS", "METHOD", "RULE"},
 			emptyMessage: "no refused connections",
 		}
-		for _, entry := range update.GetEntries() {
-			connection := &daemon.Connection{Destination: entry.Destination, Domain: entry.Domain, ProcessInfo: entry.ProcessInfo}
+		for _, event := range update.GetEvents() {
+			connection := event.GetConnection()
+			refused := connection.GetRefused()
+			if refused == nil {
+				continue
+			}
 			destination := connectionDestination(connection)
-			if entry.QueryType != 0 {
-				destination += " " + mDNS.Type(entry.QueryType).String()
+			if refused.QueryType != 0 {
+				destination += " " + mDNS.Type(refused.QueryType).String()
 			}
 			table.addRow(
-				formatConnectionTime(entry.LastAt),
-				strconv.FormatInt(entry.Count, 10),
-				entry.Network,
-				entry.Source,
+				formatConnectionTime(refused.LastAt),
+				strconv.FormatInt(refused.Count, 10),
+				connection.Network,
+				connection.Source,
 				destination,
 				connectionColumns["process"].value(connection, nil),
-				entry.Method,
-				"["+strconv.Itoa(int(entry.RuleIndex))+"] "+entry.Rule,
+				refused.Method,
+				"["+strconv.Itoa(int(refused.RuleIndex))+"] "+connection.Rule,
 			)
 		}
 		table.flush()

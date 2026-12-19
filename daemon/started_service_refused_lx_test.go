@@ -21,7 +21,7 @@ import (
 )
 
 // lx: SPECS/TASKS/189-REFUSED_CONNECTIONS — refusals over a real box, read back
-// through SubscribeRefused. Test names carry the rule numbers of ALGORITHM.md.
+// through SubscribeConnections. Test names carry the rule numbers of ALGORITHM.md.
 
 const refusedConfig = `{
   "log": {"disabled": true},
@@ -53,27 +53,27 @@ const refusedConfig = `{
 type refusedStream struct {
 	grpc.ServerStream
 	ctx     context.Context
-	updates chan *RefusedUpdate
+	updates chan *ConnectionEvents
 }
 
 func (s *refusedStream) Context() context.Context { return s.ctx }
 
-func (s *refusedStream) Send(update *RefusedUpdate) error {
+func (s *refusedStream) Send(update *ConnectionEvents) error {
 	s.updates <- update
 	return nil
 }
 
-func subscribeRefused(t *testing.T, s *StartedService) *refusedStream {
+func subscribeRefused(t *testing.T, s *StartedService, include bool) *refusedStream {
 	t.Helper()
 	if s.ctx == nil {
 		s.ctx = context.Background()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	stream := &refusedStream{ctx: ctx, updates: make(chan *RefusedUpdate, 16)}
+	stream := &refusedStream{ctx: ctx, updates: make(chan *ConnectionEvents, 64)}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = s.SubscribeRefused(&SubscribeRefusedRequest{Interval: 1}, stream)
+		_ = s.SubscribeConnections(&SubscribeConnectionsRequest{Interval: int64(minSubscribeInterval), IncludeRefused: include}, stream)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -82,7 +82,7 @@ func subscribeRefused(t *testing.T, s *StartedService) *refusedStream {
 	return stream
 }
 
-func (s *refusedStream) next(t *testing.T) *RefusedUpdate {
+func (s *refusedStream) next(t *testing.T) *ConnectionEvents {
 	t.Helper()
 	select {
 	case update := <-s.updates:
@@ -93,16 +93,41 @@ func (s *refusedStream) next(t *testing.T) *RefusedUpdate {
 	}
 }
 
-func refusedSnapshot(t *testing.T, s *StartedService) []*RefusedEntry {
-	t.Helper()
-	update := subscribeRefused(t, s).next(t)
-	if !update.Snapshot {
-		t.Fatal("the first update is not a snapshot")
-	}
-	return update.Entries
+// refusedEntry flattens a refused event, so that a test reads one value.
+type refusedEntry struct {
+	*Connection
+	*ConnectionRefusal
 }
 
-func expectOne(t *testing.T, entries []*RefusedEntry) *RefusedEntry {
+func entriesOf(t *testing.T, update *ConnectionEvents) (entries []refusedEntry, removed []string) {
+	t.Helper()
+	for _, event := range update.Events {
+		switch event.Type {
+		case ConnectionEventType_CONNECTION_EVENT_REFUSED:
+			if event.Id != event.Connection.Id {
+				t.Fatalf("event id %s, connection id %s", event.Id, event.Connection.Id)
+			}
+			entries = append(entries, refusedEntry{event.Connection, event.Connection.Refused})
+		case ConnectionEventType_CONNECTION_EVENT_REFUSED_REMOVED:
+			removed = append(removed, event.Id)
+		default:
+			t.Fatalf("I1: a refusal came as an ordinary connection: %v", event)
+		}
+	}
+	return
+}
+
+func refusedSnapshot(t *testing.T, s *StartedService) []refusedEntry {
+	t.Helper()
+	update := subscribeRefused(t, s, true).next(t)
+	if !update.Reset_ || !update.RefusedIncluded {
+		t.Fatalf("the first update: reset %v, refusedIncluded %v", update.Reset_, update.RefusedIncluded)
+	}
+	entries, _ := entriesOf(t, update)
+	return entries
+}
+
+func expectOne(t *testing.T, entries []refusedEntry) refusedEntry {
 	t.Helper()
 	if len(entries) != 1 {
 		t.Fatalf("entries = %v, want one", entries)
@@ -249,33 +274,62 @@ func TestRefused_R6_ConnectionTest_LX(t *testing.T) {
 	}
 }
 
-// S1, S2, S4: a snapshot, then only what changed, then a snapshot for a new
-// stream; a second is the shortest interval.
+// S1, S2, S4: a snapshot, then only what changed and what was replaced, then a
+// snapshot for a new stream; a second is the shortest interval even if the
+// stream ticks faster.
 func TestRefused_S1_S2_S4_Stream_LX(t *testing.T) {
 	s, router, _ := ruleHitsServiceWith(t, refusedConfig)
-	router.PreMatch(tunMetadata(N.NetworkTCP, "10.0.0.1:1"), nil)
-	stream := subscribeRefused(t, s)
-	first := stream.next(t)
-	entry := expectOne(t, first.Entries)
+	hit := func(port int) {
+		metadata := tunMetadata(N.NetworkTCP, "10.0.0.1:0")
+		metadata.Destination.Port = uint16(port)
+		router.PreMatch(metadata, nil)
+	}
+	hit(1)
+	stream := subscribeRefused(t, s, true)
+	first, _ := entriesOf(t, stream.next(t))
+	entry := expectOne(t, first)
 	started := time.Now()
-	router.PreMatch(tunMetadata(N.NetworkTCP, "10.0.0.1:2"), nil)
+	hit(2)
 	for range 100 {
-		router.PreMatch(tunMetadata(N.NetworkTCP, "10.0.0.1:3"), nil)
+		hit(3)
 	}
 	second := stream.next(t)
 	if elapsed := time.Since(started); elapsed < 800*time.Millisecond {
 		t.Fatalf("the update came after %v", elapsed)
 	}
-	if second.Snapshot || len(second.Entries) != 2 || second.Entries[1].Count != 100 {
+	changed, _ := entriesOf(t, second)
+	if second.Reset_ || len(changed) != 2 || changed[1].Count != 100 {
 		t.Fatalf("second update = %v", second)
 	}
-	for _, changed := range second.Entries {
-		if changed.Id == entry.Id {
+	for _, it := range changed {
+		if it.Connection.Id == entry.Connection.Id {
 			t.Fatal("an unchanged entry was sent again")
 		}
 	}
-	if entries := refusedSnapshot(t, s); len(entries) != 3 {
-		t.Fatalf("a new stream got %d entries, want all 3", len(entries))
+	for port := range refusal.Limit - 2 {
+		hit(10 + port)
+	}
+	if _, removed := entriesOf(t, stream.next(t)); len(removed) != 1 || removed[0] != entry.Connection.Id {
+		t.Fatalf("removed = %v, want the oldest entry", removed)
+	}
+	if entries := refusedSnapshot(t, s); len(entries) != refusal.Limit {
+		t.Fatalf("a new stream got %d entries", len(entries))
+	}
+}
+
+// S5: a client that did not ask gets nothing new.
+func TestRefused_S5_NotAsked_LX(t *testing.T) {
+	s, router, _ := ruleHitsServiceWith(t, refusedConfig)
+	router.PreMatch(tunMetadata(N.NetworkTCP, "10.0.0.1:1"), nil)
+	stream := subscribeRefused(t, s, false)
+	if first := stream.next(t); !first.Reset_ || first.RefusedIncluded || len(first.Events) != 0 {
+		t.Fatalf("first update = %v", first)
+	}
+	router.PreMatch(tunMetadata(N.NetworkTCP, "10.0.0.1:2"), nil)
+	select {
+	case update := <-stream.updates:
+		t.Fatalf("an update nobody asked for: %v", update)
+	case <-time.After(1500 * time.Millisecond):
 	}
 }
 

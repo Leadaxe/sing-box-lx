@@ -82,7 +82,6 @@ const (
 	StartedService_ScheduleImpair_FullMethodName                 = "/daemon.StartedService/ScheduleImpair"
 	StartedService_GetImpairStatus_FullMethodName                = "/daemon.StartedService/GetImpairStatus"
 	StartedService_ClearDNSCache_FullMethodName                  = "/daemon.StartedService/ClearDNSCache"
-	StartedService_SubscribeRefused_FullMethodName               = "/daemon.StartedService/SubscribeRefused"
 )
 
 // StartedServiceClient is the client API for StartedService service.
@@ -167,9 +166,6 @@ type StartedServiceClient interface {
 	// Clears the DNS cache of the running instance, as Clash API
 	// /cache/dns/flush does (SPEC 172).
 	ClearDNSCache(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error)
-	// The connections and DNS queries a reject rule ended (SPEC 189): every entry
-	// first, then the changes.
-	SubscribeRefused(ctx context.Context, in *SubscribeRefusedRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RefusedUpdate], error)
 }
 
 type startedServiceClient struct {
@@ -1039,25 +1035,6 @@ func (c *startedServiceClient) ClearDNSCache(ctx context.Context, in *emptypb.Em
 	return out, nil
 }
 
-func (c *startedServiceClient) SubscribeRefused(ctx context.Context, in *SubscribeRefusedRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RefusedUpdate], error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &StartedService_ServiceDesc.Streams[23], StartedService_SubscribeRefused_FullMethodName, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	x := &grpc.GenericClientStream[SubscribeRefusedRequest, RefusedUpdate]{ClientStream: stream}
-	if err := x.ClientStream.SendMsg(in); err != nil {
-		return nil, err
-	}
-	if err := x.ClientStream.CloseSend(); err != nil {
-		return nil, err
-	}
-	return x, nil
-}
-
-// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type StartedService_SubscribeRefusedClient = grpc.ServerStreamingClient[RefusedUpdate]
-
 // StartedServiceServer is the server API for StartedService service.
 // All implementations must embed UnimplementedStartedServiceServer
 // for forward compatibility.
@@ -1140,9 +1117,6 @@ type StartedServiceServer interface {
 	// Clears the DNS cache of the running instance, as Clash API
 	// /cache/dns/flush does (SPEC 172).
 	ClearDNSCache(context.Context, *emptypb.Empty) (*emptypb.Empty, error)
-	// The connections and DNS queries a reject rule ended (SPEC 189): every entry
-	// first, then the changes.
-	SubscribeRefused(*SubscribeRefusedRequest, grpc.ServerStreamingServer[RefusedUpdate]) error
 	mustEmbedUnimplementedStartedServiceServer()
 }
 
@@ -1419,10 +1393,6 @@ func (UnimplementedStartedServiceServer) GetImpairStatus(context.Context, *Impai
 
 func (UnimplementedStartedServiceServer) ClearDNSCache(context.Context, *emptypb.Empty) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ClearDNSCache not implemented")
-}
-
-func (UnimplementedStartedServiceServer) SubscribeRefused(*SubscribeRefusedRequest, grpc.ServerStreamingServer[RefusedUpdate]) error {
-	return status.Errorf(codes.Unimplemented, "method SubscribeRefused not implemented")
 }
 func (UnimplementedStartedServiceServer) mustEmbedUnimplementedStartedServiceServer() {}
 func (UnimplementedStartedServiceServer) testEmbeddedByValue()                        {}
@@ -2478,17 +2448,6 @@ func _StartedService_ClearDNSCache_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
-func _StartedService_SubscribeRefused_Handler(srv interface{}, stream grpc.ServerStream) error {
-	m := new(SubscribeRefusedRequest)
-	if err := stream.RecvMsg(m); err != nil {
-		return err
-	}
-	return srv.(StartedServiceServer).SubscribeRefused(m, &grpc.GenericServerStream[SubscribeRefusedRequest, RefusedUpdate]{ServerStream: stream})
-}
-
-// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type StartedService_SubscribeRefusedServer = grpc.ServerStreamingServer[RefusedUpdate]
-
 // StartedService_ServiceDesc is the grpc.ServiceDesc for StartedService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -2790,11 +2749,6 @@ var StartedService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "StartConnectionTest",
 			Handler:       _StartedService_StartConnectionTest_Handler,
-			ServerStreams: true,
-		},
-		{
-			StreamName:    "SubscribeRefused",
-			Handler:       _StartedService_SubscribeRefused_Handler,
 			ServerStreams: true,
 		},
 	},

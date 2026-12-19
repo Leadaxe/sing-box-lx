@@ -81,7 +81,7 @@ endpoint'ов и счётчики срабатываний правил. Build-t
 - [167 счётчики срабатываний правил](../TASKS/167-RULE_MATCH_COUNTERS/SPEC.ru.md) — ядро считает совпадения каждой записи `route.rules` и `dns.rules`, а для правил маршрутизации — их трафик, для вкладки Rules в LxBox.
 - [172 RPC ClearDNSCache](../TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.ru.md) — RPC очистки DNS-кэша в режиме демона, где у лаунчера нет `clash_api`.
 - [174 просмотр набора правил](../TASKS/174-RULE_SET_INSPECT/SPEC.ru.md) — `InspectRuleSet` в libbox отдаёт счётчики по видам условий и обрезанное дерево набора правил для окна просмотра, не загружая его в память второй раз.
-- [189 отказанные соединения](../TASKS/189-REFUSED_CONNECTIONS/SPEC.ru.md) — ядро запоминает, чему отказало правило `reject`, и отдаёт клиентам; форма выдачи решается.
+- [189 отказанные соединения](../TASKS/189-REFUSED_CONNECTIONS/SPEC.ru.md) — ядро запоминает, чему отказало правило `reject`, и отдаёт клиентам в потоке соединений.
 
 ### [007 URLTEST_BALANCE](007-URLTEST_BALANCE/FEATURE.ru.md)
 

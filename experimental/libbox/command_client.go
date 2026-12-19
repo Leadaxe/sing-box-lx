@@ -42,7 +42,7 @@ type CommandClientOptions struct {
 	// lx:begin dns
 	DNSIncludeAnswers bool // SPEC 018 — attach full response.Answer per DNS event (CNAME chain)
 	// lx:end dns
-	refusedHandler RefusedHandler // lx: SPEC 189 — see SetRefusedHandler
+	IncludeRefused bool // lx: SPEC 189 — CommandConnections also carries what reject rules ended
 }
 
 func (o *CommandClientOptions) AddCommand(command int32) {
@@ -344,10 +344,6 @@ func (c *CommandClient) dispatchCommands(client daemon.StartedServiceClient, ctx
 		case CommandDNS:
 			go c.handleDNSStream(client, ctx)
 		// lx:end dns
-		// lx:begin refused
-		case CommandRefused:
-			go c.handleRefusedStream(client, ctx)
-		// lx:end refused
 		default:
 			return E.New("unknown command: ", command)
 		}
@@ -563,7 +559,8 @@ func (c *CommandClient) handleConnectionsStream(client daemon.StartedServiceClie
 	interval := c.options.StatusInterval
 
 	stream, err := client.SubscribeConnections(ctx, &daemon.SubscribeConnectionsRequest{
-		Interval: interval,
+		Interval:       interval,
+		IncludeRefused: c.options.IncludeRefused, // lx: SPEC 189
 	})
 	if err != nil {
 		c.handler.Disconnected(E.Cause(err, "subscribe connections").Error())

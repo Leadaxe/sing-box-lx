@@ -4,8 +4,7 @@
 
 **Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md) · the contract is [SPEC.md](SPEC.md)
 
-Recording and the store are approved by the owner on 2026-12-19 and written. How refusals are
-delivered (section 4) is still being decided.
+Approved by the owner on 2026-12-19 and written, except R3, which waits for SPEC 188.
 
 ## 1. Definitions
 
@@ -46,19 +45,21 @@ delivered (section 4) is still being decided.
 
 ## 4. Delivery
 
-- **S1.** A subscriber gets a snapshot of all entries first, then only changes: new, updated and
-  removed ones.
+- **S1.** Refusals come in the stream of connections, to the client that asks for them in its
+  subscription: all entries in the first message, then only new, updated and removed ones. Each
+  kind is an event type of its own, with the id of the entry.
 - **S2.** Changes are sent at the client's interval, at most once a second; a thousand refusals of one
   key in a second is one change.
 - **S3.** A slow subscriber does not hold up routing: it gets the state at the moment of sending, not
   a queue of events.
-- **S4.** After a reconnect the subscriber gets a snapshot again.
-- **S5.** The stream is a separate call and a separate `libbox` command. Who does not subscribe gets
-  nothing new.
+- **S4.** After a reconnect the subscriber gets all entries again.
+- **S5.** Who does not ask gets nothing new. The first message tells a client that asked whether this
+  core reports refusals at all.
 
 ## 5. Invariants
 
-- **I1.** A refusal does not enter the connection list, the traffic sums or the stream of DNS queries.
+- **I1.** A refusal is never an ordinary connection: it is not in the list of open and closed ones,
+  the traffic sums or the stream of DNS queries.
 - **I2.** The rule counters do not change. The sum of counts may be lower than a counter: entries are
   replaced (E3).
 - **I3.** Recording does not change a verdict and does not wait for a client.
@@ -80,5 +81,5 @@ delivered (section 4) is still being decided.
 1. Refusals are shown, identical ones merged into one entry with a count — yes, 2026-12-19. Always on
    in builds with `with_lx_command`, without a key.
 2. E3: the limit is the same as that of closed connections, 1000 — yes, 2026-12-19.
-3. Section 4: a separate call, or the common stream of connections for the clients that ask for
-   it — open.
+3. Section 4: the common stream of connections, for the clients that ask — yes, 2026-12-19. A
+   separate call was the alternative.

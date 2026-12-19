@@ -3,96 +3,93 @@
 package daemon
 
 import (
-	"os"
+	"strconv"
 	"time"
 
 	"github.com/sagernet/sing-box/common/refusal"
 	"github.com/sagernet/sing/service"
-
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
 
 const minRefusedInterval = time.Second // SPEC 189 S2
 
-// SubscribeRefused streams the refusals of SPEC 189: every entry first, then the
-// changes once per interval. It reads the state of the store on a tick, so a slow
-// client costs routing nothing (S3).
-func (s *StartedService) SubscribeRefused(request *SubscribeRefusedRequest, server grpc.ServerStreamingServer[RefusedUpdate]) error {
-	err := s.waitForStarted(server.Context())
-	if err != nil {
-		return err
-	}
-	s.serviceAccess.RLock()
-	boxService := s.instance
-	s.serviceAccess.RUnlock()
-	if boxService == nil {
-		return os.ErrInvalid
+// refusedEventsLx feeds the refusals of SPEC 189 into a SubscribeConnections
+// stream that asked for them. It reads the state of the store when the stream
+// is ready to send, so a slow client costs routing nothing (S3). A nil value is
+// a stream that did not ask.
+type refusedEventsLx struct {
+	store  *refusal.Store
+	cursor refusal.Cursor
+	lastAt time.Time
+}
+
+func newRefusedEventsLx(request *SubscribeConnectionsRequest, boxService *Instance) *refusedEventsLx {
+	if !request.GetIncludeRefused() {
+		return nil
 	}
 	store := service.PtrFromContext[refusal.Store](boxService.ctx)
 	if store == nil {
-		return status.Error(codes.Unimplemented, "refusal tracking not available")
+		return nil
 	}
-	var cursor refusal.Cursor
-	err = server.Send(refusedUpdate(store, &cursor, true))
-	if err != nil {
-		return err
-	}
-	ticker := time.NewTicker(max(time.Duration(request.GetInterval()), minRefusedInterval))
-	defer ticker.Stop()
-	for {
-		select {
-		case <-s.ctx.Done():
-			return s.ctx.Err()
-		case <-server.Context().Done():
-			return server.Context().Err()
-		case <-boxService.ctx.Done():
-			return nil
-		case <-ticker.C:
-			update := refusedUpdate(store, &cursor, false)
-			if len(update.Entries) == 0 && len(update.Removed) == 0 {
-				continue
-			}
-			err = server.Send(update)
-			if err != nil {
-				return err
-			}
-		}
-	}
+	return &refusedEventsLx{store: store}
 }
 
-func refusedUpdate(store *refusal.Store, cursor *refusal.Cursor, snapshot bool) *RefusedUpdate {
-	changed, removed := store.Changes(cursor)
-	update := &RefusedUpdate{Snapshot: snapshot, Removed: removed}
+func (r *refusedEventsLx) included() bool { return r != nil }
+
+// next returns every entry on the first call and the changes on the later ones,
+// at most once a second.
+func (r *refusedEventsLx) next() []*ConnectionEvent {
+	if r == nil || time.Since(r.lastAt) < minRefusedInterval {
+		return nil
+	}
+	r.lastAt = time.Now()
+	changed, removed := r.store.Changes(&r.cursor)
+	events := make([]*ConnectionEvent, 0, len(changed)+len(removed))
+	for _, id := range removed {
+		events = append(events, &ConnectionEvent{Type: ConnectionEventType_CONNECTION_EVENT_REFUSED_REMOVED, Id: refusedID(id)})
+	}
 	for i := range changed {
-		update.Entries = append(update.Entries, refusedEntryToProto(&changed[i]))
+		connection := refusedToProto(&changed[i])
+		events = append(events, &ConnectionEvent{Type: ConnectionEventType_CONNECTION_EVENT_REFUSED, Id: connection.Id, Connection: connection})
 	}
-	return update
+	return events
 }
 
-func refusedEntryToProto(entry *refusal.Entry) *RefusedEntry {
-	proto := &RefusedEntry{
-		Id:          entry.ID,
+func refusedID(id int64) string {
+	return "refused-" + strconv.FormatInt(id, 10)
+}
+
+func refusedToProto(entry *refusal.Entry) *Connection {
+	firstAt, lastAt := entry.FirstAt.UnixMilli(), entry.LastAt.UnixMilli()
+	proto := &Connection{
+		Id:          refusedID(entry.ID),
 		Network:     entry.Network,
 		Inbound:     entry.Inbound,
 		InboundType: entry.InboundType,
 		Domain:      entry.Domain,
 		Protocol:    entry.Protocol,
 		User:        entry.User,
-		QueryType:   uint32(entry.QueryType),
-		RuleIndex:   uint32(entry.RuleIndex),
+		CreatedAt:   firstAt,
+		ClosedAt:    lastAt,
 		Rule:        entry.Rule,
-		Method:      entry.Method,
-		Count:       entry.Count,
-		FirstAt:     entry.FirstAt.UnixMilli(),
-		LastAt:      entry.LastAt.UnixMilli(),
+		Refused: &ConnectionRefusal{
+			RuleIndex: uint32(entry.RuleIndex),
+			Method:    entry.Method,
+			Count:     entry.Count,
+			FirstAt:   firstAt,
+			LastAt:    lastAt,
+			QueryType: uint32(entry.QueryType),
+		},
 	}
 	if entry.Source.IsValid() {
 		proto.Source = entry.Source.String()
 	}
 	if entry.Destination.IsValid() {
 		proto.Destination = entry.Destination.String()
+		if entry.Destination.IsIPv4() {
+			proto.IpVersion = 4
+		} else if entry.Destination.IsIPv6() {
+			proto.IpVersion = 6
+		}
 	}
 	if owner := entry.ProcessInfo; owner != nil {
 		proto.ProcessInfo = &ProcessInfo{

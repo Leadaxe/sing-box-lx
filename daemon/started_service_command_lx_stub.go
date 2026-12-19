@@ -46,10 +46,6 @@ func (s *StartedService) SubscribeDNSQueries(request *SubscribeDNSQueriesRequest
 	return status.Error(codes.Unimplemented, "SubscribeDNSQueries is not included in this build, rebuild with -tags with_lx_command")
 }
 
-func (s *StartedService) SubscribeRefused(request *SubscribeRefusedRequest, server grpc.ServerStreamingServer[RefusedUpdate]) error {
-	return status.Error(codes.Unimplemented, "SubscribeRefused is not included in this build, rebuild with -tags with_lx_command")
-}
-
 func (s *StartedService) GetPool(ctx context.Context, request *GetPoolRequest) (*PoolList, error) {
 	return nil, status.Error(codes.Unimplemented, "GetPool is not included in this build, rebuild with -tags with_lx_command")
 }
@@ -65,3 +61,14 @@ func (s *StartedService) GetRunningConfig(ctx context.Context, empty *emptypb.Em
 func (s *StartedService) GetURLViaOutbound(ctx context.Context, request *GetURLViaOutboundRequest) (*GetURLViaOutboundResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "GetURLViaOutbound is not included in this build, rebuild with -tags with_lx_command")
 }
+
+// lx: SPEC 189 — without with_lx_command nothing records refusals.
+type refusedEventsLx struct{}
+
+func newRefusedEventsLx(request *SubscribeConnectionsRequest, boxService *Instance) *refusedEventsLx {
+	return nil
+}
+
+func (r *refusedEventsLx) included() bool { return false }
+
+func (r *refusedEventsLx) next() []*ConnectionEvent { return nil }
