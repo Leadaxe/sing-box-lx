@@ -18,8 +18,13 @@ func (c *ClientEndpoint) FastFailAddressesLx() (inet4 netip.Addr, inet6 netip.Ad
 		inet4, inet6 = fastFailAddressesLx(static)
 		return inet4, inet6, c.mtu, true
 	}
+	// Ready first: a session that comes up stores its state before it
+	// reports ready, so the state read after it is that session's.
+	if !c.client.Ready() {
+		return
+	}
 	state := c.state.Load()
-	if state == nil || !state.configured || !c.client.Ready() {
+	if state == nil || !state.configured {
 		return
 	}
 	inet4, inet6 = fastFailAddressesLx(state.localAddresses)
