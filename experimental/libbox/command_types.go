@@ -117,6 +117,9 @@ type Connection struct {
 	Detour         []string
 	HasProcessInfo bool
 	ProcessInfo    ProcessInfo
+	// lx: SPEC 189 — set if a reject rule ended it
+	HasRefused bool
+	Refused    ConnectionRefusal
 }
 
 func connectionDisplayDestination(destination string, domain string) string {
@@ -244,5 +247,6 @@ func connectionFromGRPC(conn *daemon.Connection) *Connection {
 			PackageNames: conn.ProcessInfo.PackageNames,
 		}
 	}
+	libboxConn.HasRefused, libboxConn.Refused = connectionRefusalFromGRPC(conn.Refused) // lx: SPEC 189
 	return libboxConn
 }

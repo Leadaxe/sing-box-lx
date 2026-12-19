@@ -71,6 +71,7 @@ type CommandClientOptions struct {
 	// lx:begin dns
 	DNSIncludeAnswers bool // SPEC 018 — attach full response.Answer per DNS event (CNAME chain)
 	// lx:end dns
+	IncludeRefused bool // lx: SPEC 189 — CommandConnections also carries what reject rules ended
 }
 
 type CommandClientHandler interface {
@@ -583,7 +584,8 @@ func (c *CommandClient) handleConnectionsStream(client daemon.StartedServiceClie
 	interval := c.options.StatusInterval
 
 	stream, err := client.SubscribeConnections(ctx, &daemon.SubscribeConnectionsRequest{
-		Interval: interval,
+		Interval:       interval,
+		IncludeRefused: c.options.IncludeRefused, // lx: SPEC 189
 	})
 	if err != nil {
 		if status.Code(err) == codes.Unimplemented {

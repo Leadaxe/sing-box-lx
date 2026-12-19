@@ -71,11 +71,19 @@ func (c *Connections) ApplyEvents(events *ConnectionEvents) {
 				conn.Uplink = 0
 				conn.Downlink = 0
 			}
+		// lx:begin SPEC 189
+		case daemon.ConnectionEventType_CONNECTION_EVENT_REFUSED:
+			if event.Connection != nil {
+				c.connections[event.Id] = connectionFromGRPC(event.Connection)
+			}
+		case daemon.ConnectionEventType_CONNECTION_EVENT_REFUSED_REMOVED:
+			delete(c.connections, event.Id)
+			// lx:end SPEC 189
 		}
 	}
 	cutoff := time.Now().UnixMilli() - closedConnectionMaxAge
 	for id, conn := range c.connections {
-		if conn.ClosedAt != 0 && conn.ClosedAt < cutoff {
+		if conn.ClosedAt != 0 && conn.ClosedAt < cutoff && !conn.HasRefused { // lx: SPEC 189 — the core removes refusals itself
 			delete(c.connections, id)
 		}
 	}
@@ -116,6 +124,11 @@ func (c *Connections) Query(state, order int32, search string, limit int32) Conn
 		if state == ConnectionStateActive && !active || state == ConnectionStateClosed && active {
 			continue
 		}
+		// lx:begin SPEC 189
+		if state == ConnectionStateClosed && conn.HasRefused || state == ConnectionStateRefused && !conn.HasRefused {
+			continue
+		}
+		// lx:end SPEC 189
 		if conn.matches(terms) {
 			matched = append(matched, conn)
 		}

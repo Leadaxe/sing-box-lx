@@ -61,3 +61,14 @@ func (s *StartedService) GetRunningConfig(ctx context.Context, empty *emptypb.Em
 func (s *StartedService) GetURLViaOutbound(ctx context.Context, request *GetURLViaOutboundRequest) (*GetURLViaOutboundResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "GetURLViaOutbound is not included in this build, rebuild with -tags with_lx_command")
 }
+
+// lx: SPEC 189 — without with_lx_command nothing records refusals.
+type refusedEventsLx struct{}
+
+func newRefusedEventsLx(request *SubscribeConnectionsRequest, boxService *Instance) *refusedEventsLx {
+	return nil
+}
+
+func (r *refusedEventsLx) included() bool { return false }
+
+func (r *refusedEventsLx) next() []*ConnectionEvent { return nil }

@@ -897,9 +897,12 @@ func (s *StartedService) SubscribeConnections(request *SubscribeConnectionsReque
 
 	connectionSnapshots := make(map[uuid.UUID]connectionSnapshot)
 	initialEvents := s.buildInitialConnectionState(trafficManager, connectionSnapshots)
+	refusedLx := newRefusedEventsLx(request, boxService)       // lx: SPEC 189
+	initialEvents = append(initialEvents, refusedLx.next()...) // lx: SPEC 189
 	err = server.Send(&ConnectionEvents{
-		Events: initialEvents,
-		Reset_: true,
+		Events:          initialEvents,
+		Reset_:          true,
+		RefusedIncluded: refusedLx.included(), // lx: SPEC 189
 	})
 	if err != nil {
 		return err
@@ -943,6 +946,7 @@ func (s *StartedService) SubscribeConnections(request *SubscribeConnectionsReque
 
 		case <-ticker.C:
 			protoEvents := s.buildTrafficUpdates(trafficManager, connectionSnapshots)
+			protoEvents = append(protoEvents, refusedLx.next()...) // lx: SPEC 189
 			if len(protoEvents) == 0 {
 				continue
 			}

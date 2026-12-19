@@ -59,6 +59,7 @@ func (r *Router) countPreMatchHit(metadata *adapter.InboundContext, index int, r
 			return
 		}
 		r.ruleHits[index].Add(1)
+		r.preMatchRefusedLx(metadata, index, result) // SPEC 189
 		return
 	}
 	switch result.Action {
@@ -71,6 +72,7 @@ func (r *Router) countPreMatchHit(metadata *adapter.InboundContext, index int, r
 		return
 	}
 	r.ruleHits[index].Add(1)
+	r.preMatchRefusedLx(metadata, index, result) // SPEC 189
 }
 
 // RuleHits returns a snapshot of the counters, one per entry of route.rules in

@@ -274,12 +274,17 @@ message ClashModeStatus {
 
 message SubscribeConnectionsRequest {
   int64 interval = 1;
+  bool includeRefused = 100; // lx: SPEC 189 — also send what reject rules ended
 }
 
 enum ConnectionEventType {
   CONNECTION_EVENT_NEW = 0;
   CONNECTION_EVENT_UPDATE = 1;
   CONNECTION_EVENT_CLOSED = 2;
+  // lx:begin SPEC 189 — only for a client that set includeRefused
+  CONNECTION_EVENT_REFUSED = 100; // a refusal, new or updated: the connection replaces the one with this id
+  CONNECTION_EVENT_REFUSED_REMOVED = 101; // the core has replaced this refusal with a newer one
+  // lx:end SPEC 189
 }
 
 message ConnectionEvent {
@@ -294,6 +299,7 @@ message ConnectionEvent {
 message ConnectionEvents {
   repeated ConnectionEvent events = 1;
   bool reset = 2;
+  bool refusedIncluded = 100; // lx: SPEC 189 — set with reset by a core that honours includeRefused
 }
 
 message Connection {
@@ -322,6 +328,7 @@ message Connection {
   // lx: SPEC 017 — transport detour tail of the final outbound (Chain omits it by
   // design). Order: final outbound → outward. Empty for outbounds without a detour.
   repeated string detourList = 23;
+  ConnectionRefusal refused = 100; // lx: SPEC 189 — set if a reject rule ended it
 }
 
 message ProcessInfo {
@@ -1479,6 +1486,17 @@ message ImpairStatus {
   // {"tag", "link_params", "counters", "sublinks", "schedule"}, see
   // docs-lx/lx-impair.md.
   string json = 1;
+}
+
+// SPEC 189 — what a reject rule did to a connection or a DNS query; identical
+// refusals are merged into one entry.
+message ConnectionRefusal {
+  uint32 ruleIndex = 1; // position in route.rules, for network "dns" in dns.rules
+  string method = 2; // reject: an answer of refusal; drop: silence
+  int64 count = 3;
+  int64 firstAt = 4; // unix milliseconds
+  int64 lastAt = 5;
+  uint32 queryType = 6; // network "dns" only: the RR type
 }
 
 // lx:end lx_command

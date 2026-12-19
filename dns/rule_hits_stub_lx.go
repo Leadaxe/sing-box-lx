@@ -17,6 +17,8 @@ func (r *Router) ruleMatched(ctx context.Context, index int, rule adapter.DNSRul
 	traceDNSRule(ctx, index, rule)
 }
 
+func (r *Router) recordRefusalLx(ctx context.Context, index int, rule adapter.DNSRule) {}
+
 func (r *Router) countFinalHit(ctx context.Context) {}
 
 func (r *Router) RuleHits() []uint64 { return nil }

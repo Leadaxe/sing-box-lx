@@ -699,7 +699,7 @@ match:
 		if !currentRule.Match(metadata) {
 			continue
 		}
-		r.countRuleHit(ctx, currentRuleIndex) // lx: SPEC 167
+		r.ruleMatchedLx(ctx, metadata, currentRuleIndex) // lx: SPEC 167, SPEC 189
 		ruleDescription := currentRule.String()
 		if ruleDescription != "" {
 			r.logger.DebugContext(ctx, "match[", currentRuleIndex, "] ", currentRule, " => ", currentRule.Action())
