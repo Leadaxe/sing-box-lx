@@ -100,6 +100,14 @@ computed from the date (144 from 2026-01-13, +1 per 35 days, lagging by one
 cycle) so that the build does not freeze at the Chrome of the release day.
 `Content-Type` is removed from the packet-up POST.
 
+Names in `headers` are case-insensitive: `configuredHeaders` (`headers.go`)
+puts them under their canonical names, as Xray's `GetRequestHeader` does, so a
+configured value replaces the Chrome one and goes out once. `Host` in `headers`
+is used when the `host` field is empty, ahead of the SNI and the server address.
+The headers of the protocol itself — `Content-Type: application/grpc` on
+streamed bodies (off with `no_grpc_header`), the padding, the session and the
+sequence number — replace a configured value of the same name, as in Xray.
+
 ## 6. `%` in `path` was unescaped
 
 **Was.** `baseURL` set the path through `sHTTP.URLSetPath`: `/a%2Fb/` went
@@ -119,7 +127,9 @@ before the fix it hung), `TestBasePathSlashFollowsSeqPlacement` (eight
 layouts, including "both outside the path — as in the config" and the root),
 `TestHTTP2TransportParity`, `TestDefaultHeadersChromeFetch` (the set,
 verbatim, `chrome`, `golang`, the version from the date, a `NewClient`
-request without `Content-Type`), `TestPathIsLiteral`.
+request without `Content-Type`), `TestPathIsLiteral`;
+`headers_case_lx_test.go`: `TestHeaderNamesCaseInsensitive` (each name once on
+the HTTP/1.1 and HTTP/2 wire, before the fix twice).
 `TestSessionPlacement/query` was switched to the slash per §2. The package
 under `with_xhttp,with_quic` is green, `-race` ×2 is clean, the build under
 `LX_TAGS` and without tags passes.
