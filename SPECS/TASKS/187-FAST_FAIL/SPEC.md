@@ -103,10 +103,11 @@ UDP needs no key: its early pass reaches the outbound anyway, with the name.
 | `wireguard` endpoint: WireGuard, AmneziaWG, WARP over WireGuard | by `address` in the config, in any state of the endpoint (asleep, built lazily, switched off) | by `peers[].allowed_ips` in the config |
 | `openvpn` client | by the addresses of the current session; `block-ipv6` (config or pushed) means no IPv6; no session — no refusal | — |
 | `openconnect` | by the addresses of the current session; no session — no refusal | — |
+| `masque-client` endpoint, the 1.15 line (WARP over MASQUE included) | by `address` in the config, in any state of the endpoint; without `address`, by the addresses the server assigned to the current session; no session — no refusal | — |
 
 A `selector` is judged by its current choice. A `urltest` is refused only if every member
 refuses. A `bypass` rule is not judged. Every other type never refuses by fast-fail: `direct`, `bridge`, `tailscale`,
-`masque`, proxy protocols, `chain`.
+the `masque` outbound, `masque-server`, proxy protocols, `chain`.
 
 ### What the application sees
 
