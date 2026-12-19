@@ -99,7 +99,8 @@ ready).
   the order of arrival and `waking` is cleared. A packet that finds the queue full is
   dropped. If the tunnel is not ready 15 s after the first packet of the queue, the queue is dropped whole;
   `waking` stays, and the next packet starts a new queue with a new 15 s. Sleep (R3) and
-  close (R9) drop the queue. A packet that arrives while the queue is being sent may overtake
+  close (R9) drop the queue. The queue takes memory only for the packets in it, and the send
+  and every drop free that memory at once. A packet that arrives while the queue is being sent may overtake
   it; IP allows that.
 - **R7. Upstream's orders.** A pause order: `held = true`, the tunnel is paused. A resume
   order: `held = false`; the tunnel is resumed only if not `asleep`. A resume order is not

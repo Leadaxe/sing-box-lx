@@ -22,7 +22,7 @@ import (
 
 const (
 	idleWakeTimeoutLx = C.TCPTimeout
-	idleWakeQueueLx   = 64
+	idleWakeQueueLx   = 512
 )
 
 // idleLx is the sleep state of one endpoint. A nil *idleLx is a sleep that is
@@ -51,7 +51,9 @@ type idleLx struct {
 	queue   *idleQueueLx
 }
 
-// idleQueueLx holds the packets of one wake (R6).
+// idleQueueLx holds the packets of one wake (R6). It grows with the packets it
+// takes and exists only while they wait: the send and every drop give the
+// buffers back to the pool and let the slice go.
 type idleQueueLx struct {
 	cancel  context.CancelFunc
 	packets []idlePacketLx
@@ -281,16 +283,18 @@ func (i *idleLx) flush(ctx context.Context, queue *idleQueueLx) {
 		i.logger.Debug("tunnel is not ready, ", dropped, " waiting packets dropped")
 		return
 	}
+	packets := queue.packets
+	queue.packets = nil
 	i.queue = nil
 	i.waking = false
 	i.publishLocked()
 	i.access.Unlock()
-	for start := 0; start < len(queue.packets); {
-		forwarded := queue.packets[start].forwarded
+	for start := 0; start < len(packets); {
+		forwarded := packets[start].forwarded
 		end := start
 		var packetBuffers []*buf.Buffer
-		for ; end < len(queue.packets) && queue.packets[end].forwarded == forwarded; end++ {
-			packetBuffers = append(packetBuffers, queue.packets[end].buffer)
+		for ; end < len(packets) && packets[end].forwarded == forwarded; end++ {
+			packetBuffers = append(packetBuffers, packets[end].buffer)
 		}
 		err = i.client.WritePacketBuffers(packetBuffers, forwarded)
 		if err != nil {
@@ -307,6 +311,7 @@ func (i *idleLx) dropQueueLocked() {
 	for _, packet := range i.queue.packets {
 		packet.buffer.Release()
 	}
+	i.queue.packets = nil
 	i.queue.cancel()
 	i.queue = nil
 }

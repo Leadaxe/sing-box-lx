@@ -442,7 +442,7 @@ func TestIdleWakeByPacket(t *testing.T) {
 	}
 }
 
-// R6: the queue holds 64 packets, the 65th is dropped without an error.
+// R6: the queue holds 512 packets, the 513th is dropped without an error.
 func TestIdleQueueLimit(t *testing.T) {
 	t.Parallel()
 	runIdle(t, idleTestWindow, false, func(t *testing.T, s *idleStand) {
@@ -454,9 +454,9 @@ func TestIdleQueueLimit(t *testing.T) {
 			packets = append(packets, idlePacket(id, "172.16.0.2", "1.1.1.1"))
 			expected = append(expected, id)
 		}
-		require.NoError(t, s.WritePackets(packets[:60]))
-		require.NoError(t, s.WritePackets(packets[60:]))
-		s.emit(t, 1000)
+		require.NoError(t, s.WritePackets(packets[:500]))
+		require.NoError(t, s.WritePackets(packets[500:]))
+		s.emit(t, 10000)
 		time.Sleep(time.Second)
 		s.requireAwake(t)
 		require.Equal(t, expected[:idleWakeQueueLx], s.server.ids())
@@ -512,6 +512,58 @@ func TestIdleSleepDropsQueue(t *testing.T) {
 		s.requireAsleep(t)
 		require.Empty(t, s.server.ids())
 	})
+}
+
+// R6: the queue takes memory only for the packets in it, and the send and each
+// drop give the buffers back and leave no slice behind.
+func TestIdleQueueMemory(t *testing.T) {
+	t.Parallel()
+	for _, end := range []struct {
+		name string
+		end  func(t *testing.T, s *idleStand)
+	}{
+		{"sent", func(t *testing.T, s *idleStand) {
+			time.Sleep(time.Second)
+			s.requireAwake(t)
+			require.Len(t, s.server.ids(), 3)
+		}},
+		{"timeout", func(t *testing.T, s *idleStand) {
+			time.Sleep(idleWakeTimeoutLx)
+		}},
+		{"sleep", func(t *testing.T, s *idleStand) {
+			s.idleLx.activity.Store(-int64(idleTestWindow))
+			s.idleLx.expire()
+		}},
+		{"close", func(t *testing.T, s *idleStand) { require.NoError(t, s.idleLx.close()) }},
+	} {
+		t.Run(end.name, func(t *testing.T) {
+			t.Parallel()
+			runIdle(t, idleTestWindow, false, func(t *testing.T, s *idleStand) {
+				require.Nil(t, s.idleLx.queue)
+				s.sleepNow(t)
+				require.Nil(t, s.idleLx.queue)
+				s.server.set(time.Second, end.name == "timeout")
+				s.emit(t, 1)
+				s.forward(t, 2)
+				s.forward(t, 3)
+				queue := s.idleLx.queue
+				require.Len(t, queue.packets, 3)
+				require.Less(t, cap(queue.packets), 16, "memory reserved in advance")
+				var packetBuffers []*buf.Buffer
+				for _, packet := range queue.packets {
+					require.NotZero(t, packet.buffer.RawCap())
+					packetBuffers = append(packetBuffers, packet.buffer)
+				}
+				end.end(t, s)
+				synctest.Wait()
+				require.Nil(t, s.idleLx.queue)
+				require.Nil(t, queue.packets)
+				for _, packetBuffer := range packetBuffers {
+					require.Zero(t, packetBuffer.RawCap(), "a buffer is kept")
+				}
+			})
+		})
+	}
 }
 
 // A use right after the sleep, while the old session is still being torn down,
