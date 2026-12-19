@@ -40,7 +40,7 @@ otherwise linking fails.
 
 ### Go version
 
-⚠️ **The toolchain version is in `go.version` at the root** (`go1.26.11`); it is the single
+⚠️ **The toolchain version is in `go.version` at the root** (`go1.27.5`); it is the single
 source of truth: all `setup-go` steps in `lx-*.yml` read it
 (see [049](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.md)). Outside, F-Droid reads
 the same file when building the AAR from source.

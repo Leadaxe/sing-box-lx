@@ -40,7 +40,7 @@ with_lx_chain, with_tailscale, with_trusttunnel, with_lx_impair
 
 ### Версия Go
 
-⚠️ **Версия тулчейна — в `go.version` в корне** (`go1.26.11`), это единственный
+⚠️ **Версия тулчейна — в `go.version` в корне** (`go1.27.5`), это единственный
 источник правды: её читают все шаги `setup-go` в `lx-*.yml`
 (см. [049](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.ru.md)). Снаружи её же
 читает F-Droid, собирая AAR из исходников.
