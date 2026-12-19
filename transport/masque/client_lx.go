@@ -7,6 +7,7 @@ package masque
 import (
 	"context"
 	"io"
+	"net/netip"
 
 	"github.com/sagernet/sing-box/adapter"
 )
@@ -37,4 +38,11 @@ func (c *Client) openTunnelLx(ctx context.Context) (io.ReadWriteCloser, error) {
 		return err
 	})
 	return stream, err
+}
+
+// StaticAddressesLx returns the tunnel addresses the config sets (`address`).
+// With them the server's ADDRESS_ASSIGN is ignored, so they are the addresses
+// of every session (lx: SPEC 187). Empty means the server assigns them.
+func (c *Client) StaticAddressesLx() []netip.Prefix {
+	return c.staticAddresses
 }
