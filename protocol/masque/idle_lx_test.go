@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -134,11 +135,15 @@ func (s *idleServer) openCount() int {
 	return s.open
 }
 
-func (s *idleServer) ids() []uint16 {
+func (s *idleServer) packets() []idleReceived {
 	s.access.Lock()
 	defer s.access.Unlock()
+	return slices.Clone(s.received)
+}
+
+func (s *idleServer) ids() []uint16 {
 	ids := []uint16{}
-	for _, packet := range s.received {
+	for _, packet := range s.packets() {
 		ids = append(ids, packet.id)
 	}
 	return ids
@@ -282,6 +287,29 @@ func (s *idleStand) requireAwake(t *testing.T) {
 	require.False(t, s.idleLx.asleep)
 	require.False(t, s.idleLx.waking)
 	require.True(t, s.client.Ready())
+}
+
+// queue is the wake queue and the buffers in it. The lock orders the reading
+// before the flush goroutine, which clears them under the same lock.
+func (s *idleStand) queue() (queue *idleQueueLx, packetBuffers []*buf.Buffer, capacity int) {
+	s.idleLx.access.Lock()
+	defer s.idleLx.access.Unlock()
+	queue = s.idleLx.queue
+	if queue == nil {
+		return nil, nil, 0
+	}
+	for _, packet := range queue.packets {
+		if packet.buffer.RawCap() > 0 {
+			packetBuffers = append(packetBuffers, packet.buffer)
+		}
+	}
+	return queue, packetBuffers, cap(queue.packets)
+}
+
+func (s *idleStand) requireNoQueue(t *testing.T) {
+	t.Helper()
+	queue, _, _ := s.queue()
+	require.Nil(t, queue)
 }
 
 // sleepNow lets the window pass.
@@ -430,13 +458,13 @@ func TestIdleWakeByPacket(t *testing.T) {
 					expected = append(expected, idleReceived{uint16(index), hopLimit})
 				}
 				synctest.Wait()
-				require.Empty(t, s.server.received)
+				require.Empty(t, s.server.packets())
 				time.Sleep(time.Second)
 				s.requireAwake(t)
-				require.Equal(t, expected, s.server.received)
+				require.Equal(t, expected, s.server.packets())
 				s.forward(t, 100)
 				synctest.Wait()
-				require.Len(t, s.server.received, 11)
+				require.Len(t, s.server.packets(), 11)
 			})
 		})
 	}
@@ -483,10 +511,11 @@ func TestIdleQueueTimeout(t *testing.T) {
 		s.forward(t, 3)
 		time.Sleep(idleWakeTimeoutLx - time.Millisecond)
 		synctest.Wait()
-		require.NotNil(t, s.idleLx.queue)
+		queue, _, _ := s.queue()
+		require.NotNil(t, queue)
 		time.Sleep(time.Millisecond)
 		synctest.Wait()
-		require.Nil(t, s.idleLx.queue)
+		s.requireNoQueue(t)
 		require.True(t, s.idleLx.isPending(), "waking stays")
 		s.server.set(0, false)
 		s.forward(t, 4)
@@ -505,9 +534,8 @@ func TestIdleSleepDropsQueue(t *testing.T) {
 		s.server.set(3*time.Second, false)
 		s.emit(t, 1)
 		time.Sleep(2 * time.Second)
-		synctest.Wait()
-		require.True(t, s.idleLx.asleep)
-		require.Nil(t, s.idleLx.queue)
+		s.requireAsleep(t)
+		s.requireNoQueue(t)
 		time.Sleep(time.Minute)
 		s.requireAsleep(t)
 		require.Empty(t, s.server.ids())
@@ -539,24 +567,19 @@ func TestIdleQueueMemory(t *testing.T) {
 		t.Run(end.name, func(t *testing.T) {
 			t.Parallel()
 			runIdle(t, idleTestWindow, false, func(t *testing.T, s *idleStand) {
-				require.Nil(t, s.idleLx.queue)
+				s.requireNoQueue(t)
 				s.sleepNow(t)
-				require.Nil(t, s.idleLx.queue)
+				s.requireNoQueue(t)
 				s.server.set(time.Second, end.name == "timeout")
 				s.emit(t, 1)
 				s.forward(t, 2)
 				s.forward(t, 3)
-				queue := s.idleLx.queue
-				require.Len(t, queue.packets, 3)
-				require.Less(t, cap(queue.packets), 16, "memory reserved in advance")
-				var packetBuffers []*buf.Buffer
-				for _, packet := range queue.packets {
-					require.NotZero(t, packet.buffer.RawCap())
-					packetBuffers = append(packetBuffers, packet.buffer)
-				}
+				queue, packetBuffers, capacity := s.queue()
+				require.Len(t, packetBuffers, 3)
+				require.Less(t, capacity, 16, "memory reserved in advance")
 				end.end(t, s)
 				synctest.Wait()
-				require.Nil(t, s.idleLx.queue)
+				s.requireNoQueue(t)
 				require.Nil(t, queue.packets)
 				for _, packetBuffer := range packetBuffers {
 					require.Zero(t, packetBuffer.RawCap(), "a buffer is kept")
@@ -589,7 +612,9 @@ func TestIdleStopsReconnects(t *testing.T) {
 	t.Parallel()
 	runIdle(t, idleTestWindow, false, func(t *testing.T, s *idleStand) {
 		s.server.set(0, true)
+		s.server.access.Lock()
 		s.server.tunnels[0].Close()
+		s.server.access.Unlock()
 		time.Sleep(idleTestWindow)
 		s.requireAsleep(t)
 		dials := s.server.dialCount()
@@ -684,11 +709,11 @@ func TestIdleClose(t *testing.T) {
 		s.server.set(time.Second, false)
 		s.emit(t, 1)
 		require.NoError(t, s.idleLx.close())
-		require.Nil(t, s.idleLx.queue)
+		s.requireNoQueue(t)
 		require.False(t, s.idleLx.isPending())
 		time.Sleep(time.Hour)
 		synctest.Wait()
-		require.False(t, s.idleLx.asleep)
+		require.False(t, s.idleLx.isPending())
 		require.Empty(t, s.server.ids())
 	})
 }
