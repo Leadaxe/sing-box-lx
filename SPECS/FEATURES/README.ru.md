@@ -260,6 +260,15 @@ Build-tag: `with_lx_impair`.
 
 - Задач пока нет.
 
+### [023 FAST_FAIL](023-FAST_FAIL/FEATURE.ru.md)
+
+Настоящий отказ вместо «соединено, потом обрыв»: туннель, который по настройкам не может
+доставить соединение (нет адреса версии IP, назначение вне `allowed_ips`), отказывает ему в
+раннем проходе, и программа сама переходит к следующему адресу. `lx.fast_fail` и ключ
+`tcp_lookahead` у `sniff`; по умолчанию выключено. Без build-tag.
+
+- [187 `lx.fast_fail`](../TASKS/187-FAST_FAIL/SPEC.ru.md) — черновик: блок, ключ `tcp_lookahead` и формальный [ALGORITHM.ru.md](../TASKS/187-FAST_FAIL/ALGORITHM.ru.md), ждёт утверждения владельцем.
+
 ## Процессные фичи
 
 ### [001 BUILD_CI_CD](001-BUILD_CI_CD/FEATURE.ru.md)

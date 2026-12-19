@@ -265,6 +265,15 @@ config works like a built-in one (groups, `urltest`, chains, status). Build tag:
 
 - No tasks yet.
 
+### [023 FAST_FAIL](023-FAST_FAIL/FEATURE.md)
+
+A real refusal instead of "connected, then dropped": a tunnel that cannot carry a connection by
+its settings (no address of the IP version, the destination outside `allowed_ips`) refuses it
+in the early pass, so the application moves to the next address itself. `lx.fast_fail` and the
+`tcp_lookahead` key of `sniff`; off by default. No build tag.
+
+- [187 `lx.fast_fail`](../TASKS/187-FAST_FAIL/SPEC.md) — draft: the block, the `tcp_lookahead` key and the formal [ALGORITHM.md](../TASKS/187-FAST_FAIL/ALGORITHM.md), waiting for the owner's approval.
+
 ## Process features
 
 ### [001 BUILD_CI_CD](001-BUILD_CI_CD/FEATURE.md)
