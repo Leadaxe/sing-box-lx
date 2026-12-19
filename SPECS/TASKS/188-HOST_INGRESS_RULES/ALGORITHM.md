@@ -62,7 +62,8 @@ does not get the first UDP datagram.
   source and loopback as the destination (A2).
 - **E3.** The endpoint is found by the tag that the core puts into its context at creation. No tag,
   no such endpoint or no router → accept. A new endpoint type that upstream adds is covered at
-  once, and if its context has no tag, the rules are still asked in full.
+  once. If its context has no tag, the full pass still asks the rules for TCP and UDP; a ping is
+  then answered without them.
 
 ### 4.2 Pass
 
@@ -154,9 +155,9 @@ The endpoint is `wg` unless stated; the peer asks for the device's tunnel addres
 ## 7. Limits
 
 - A config with `sniff` first and a name rule above the allowing one (S11) loses the peer's
-  address for TCP.
+  address for TCP and UDP.
 - A config with `sniff` first, a `reject` by name and no rule that allows the endpoint (S19) loses
-  access to the device over TCP when `final` is not `direct`. The same config does not reach the
+  access to the device over TCP and UDP when `final` is not `direct`. The same config does not reach the
   device on 1.14 and with `system`. The remedy for both: a rule for the endpoint leading to
   `direct`, above the name rules. With L×Box's template neither happens: its `sniff` does not
   cover endpoints.
