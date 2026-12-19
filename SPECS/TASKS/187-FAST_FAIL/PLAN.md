@@ -36,6 +36,7 @@ signature anyway.
 | `transport/wireguard/fast_fail_lx.go` | `AllowedContainsLx`: a binary search over `allowedAddress` (a static sorted list, set at construction, also for a lazy endpoint) |
 | `protocol/openvpn/fast_fail_lx.go` | `FastFailAddressesLx` from the session state: `known` only while the tunnel is configured; a pushed `block-ipv6` drops IPv6 |
 | `protocol/openconnect/fast_fail_lx.go` | `FastFailAddressesLx` from the session state |
+| `protocol/masque/fast_fail_lx.go` (the 1.15 line) | `FastFailAddressesLx` of the `masque-client` endpoint: `address` from the client options in any state; without it the session state, `known` only while the client is `Ready`. The accessor `StaticAddressesLx` sits in `transport/masque/client_lx.go`; no upstream file is edited |
 | `option/lx_fast_fail_test.go`, `route/fast_fail_lx_test.go`, `route/fast_fail_hits_lx_test.go`, `*/fast_fail_lx_test.go` in the packages of the facts | the tests of §5 |
 
 ## 3. Edits of upstream files
