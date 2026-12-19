@@ -9,6 +9,10 @@ routing rules can match. Upstream sing-box recognises web and torrent protocols
 The fork adds five sniffers for what a home router sees from devices on the LAN:
 VPN tunnels and voice calls.
 
+Where sniffing sits on a connection's path, what it changes and what it does not, why a refusal
+below a `sniff` line reaches the app as a break, and how `lx.fast_fail` fixes that — in
+[lx-connection-path.md](lx-connection-path.md).
+
 ## Table of contents
 
 - [The fork recognises five protocols](#the-fork-recognises-five-protocols)

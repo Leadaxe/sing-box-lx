@@ -7,6 +7,7 @@
 > features with their own logic have a separate document with examples: [lx-urltest](lx-urltest.md),
 > [lx-dns-group](lx-dns-group.md), [lx-chain](lx-chain.md), [lx-block](lx-block.md),
 > [lx-sniff](lx-sniff.md), [lx-energy](lx-energy.md), [lx-observability](lx-observability.md), [lx-impair](lx-impair.md);
+> how a connection goes through the core — two rule passes, sniffing, `lx.fast_fail` — is in [lx-connection-path](lx-connection-path.md);
 > [protocols-transports](protocols-transports.md) — every field, type, default, error text;
 > [xray-protocols-explained](xray-protocols-explained.md), [amneziawg-explained](amneziawg-explained.md) and [masque-explained](masque-explained.md) —
 > how it works, why, how the fork does it and how it differs from vanilla.
@@ -45,7 +46,7 @@
 | **MASQUE** outbound (CONNECT-IP / WARP) | `with_quic`+`with_gvisor` | `outbounds[].type: "masque"` | desktop + mobile |
 | **TrustTunnel** outbound and inbound | `with_trusttunnel` (+ `with_quic` for HTTP/3) | `outbounds[].type` / `inbounds[].type: "trusttunnel"`; fields — [protocols-transports.md §6](protocols-transports.md#6-trusttunnel-outbound-and-inbound), the global `lx.trusttunnel.idle_timeout` — [lx-block.md](lx-block.md#lxtrusttunnel--trusttunnel-outbounds) | desktop + mobile |
 | **Idle-suspend** | `with_lx_idle_suspend` | `lx.wg.idle.suspend` (+ `suspend_reachable`, `teardown`) | mobile only (AAR) |
-| **Root `lx` block** | — (always parsed) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard` — the fork's global knobs, [lx-block.md](lx-block.md) | desktop + mobile |
+| **Root `lx` block** | — (always parsed) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail` — the fork's global knobs, [lx-block.md](lx-block.md) | desktop + mobile |
 | **DNS server group** | — (always built) | `dns.servers[].type: "group"` | desktop + mobile |
 | **VLESS `encryption`** | — (always built) | `encryption` on a `vless` outbound | desktop + mobile |
 | **`lxd` daemon** | `with_lxd` | not a config key — the `sing-box lxd` subcommand + `<state-dir>/daemon.json`; see [lxd-daemon.md](lxd-daemon.md) | desktop / server (not Win7, not AAR) |
@@ -474,7 +475,8 @@ obfuscated tunnels and RTP are not recognised.
 ```
 
 📖 The signs of each protocol, sniffer order, a router example and what is not recognised are in
-[lx-sniff.md](lx-sniff.md).
+[lx-sniff.md](lx-sniff.md); where sniffing sits on a connection's path and why a `reject` below `sniff`
+gives a break rather than a refusal is in [lx-connection-path.md](lx-connection-path.md).
 
 ## 12. Validate & build
 
@@ -532,6 +534,9 @@ canonical: empty sub-blocks are dropped.
 | `sniff_guard.tls/quic.delay` | `300ms` | the pause of the `delay` method |
 | `sniff_guard.tls/quic.persist` | `false` | keep relay labels in `experimental.cache_file` |
 | `sniff_guard.tls/quic.detour_type` | the shared map | a separate `detour_type` map for TLS or QUIC |
+| `fast_fail` | off | refuse the app in the early pass when a tunnel by its settings cannot deliver the flow: `true` — both checks, an object — the named ones |
+| `fast_fail.ip_version` | `false` | the tunnel has no address of the destination's IP version |
+| `fast_fail.allowed_ips` | `false` | the destination is outside the tunnel peers' `allowed_ips` |
 
 ```jsonc
 "lx": {
@@ -548,6 +553,12 @@ canonical: empty sub-blocks are dropped.
 Removed keys (`lx.quic_sniff_decoy`, `lx.awg_masquerade`, the flat `lx.wg` idle keys,
 `route.lx_idle_*`) are a load error; what to set instead is in
 [lx-block.md](lx-block.md#removed-keys).
+
+For TCP behind a `sniff` line, `lx.fast_fail` works together with the `tcp_lookahead` key on that
+line: `true` or `{"ip_version": [6]}` takes TCP further down the rules without a name, to the
+outbound. The recommended form is `"lx": {"fast_fail": true}` and
+`"tcp_lookahead": {"ip_version": [6]}`; forms, the algorithm and examples are in
+[lx-connection-path.md](lx-connection-path.md#8-lxfast_fail-a-refusal-from-a-tunnel-that-cannot-deliver-the-connection).
 
 📖 Each sub-block with its logic, load errors and examples is in [lx-block.md](lx-block.md); the
 sleep energy model is in [lx-energy.md](lx-energy.md).

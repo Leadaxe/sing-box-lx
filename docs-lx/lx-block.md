@@ -39,7 +39,8 @@ explicitly.
   "sniff_guard": {
     "tls": { "method": "record_fragment" },
     "quic": { "method": "decoy_first_byte" }
-  }
+  },
+  "fast_fail": true
 }
 ```
 
@@ -53,6 +54,7 @@ explicitly.
   - [`lx.detour.strip` — filters for a node without a kernel socket](#lxdetourstrip--filters-for-a-node-without-a-kernel-socket)
 - [`lx.sniff_guard` — guard against rerouting by SNI](#lxsniff_guard--guard-against-rerouting-by-sni)
   - [Node TLS keys and the block](#node-tls-keys-and-the-block)
+- [`lx.fast_fail` — a refusal to the app when a tunnel cannot deliver the connection](#lxfast_fail--a-refusal-to-the-app-when-a-tunnel-cannot-deliver-the-connection)
 - [Removed keys](#removed-keys)
 
 ---
@@ -645,6 +647,43 @@ Upstream node keys work in any state of the block:
   there. The hybrid ClientHello is 1.5–1.9 KB, which is two TCP segments. Whether a split
   helps on a network that drops that first flight is a property of that network. The other
   option is `key_share` ([protocols-transports.md §5.2](protocols-transports.md#52-fingerprints-and-the-hybrid-key-share)).
+
+## `lx.fast_fail` — a refusal to the app when a tunnel cannot deliver the connection
+
+`lx.fast_fail` checks a tunnel outbound in the early rule pass, on the first packet of a flow. If
+the tunnel by its own settings cannot deliver the flow, the app gets a refusal ("connection
+refused") and moves on to the site's next address by itself, for example from IPv6 to IPv4.
+Without the key, such a TCP connection behind a `sniff` line reaches the app as accepted and then
+broken right away, and the app does not move on to another address. By default the key is absent
+and the core behaves like upstream; the key works in any build.
+
+| Key | Type | Default | What it sets |
+|---|---|---|---|
+| `fast_fail` | `true` \| `false` \| object | off | `true` — both checks; an object — only those set to `true` |
+| `fast_fail.ip_version` | bool | `false` | refuse if the tunnel has no address of the destination's IP version, or its MTU is below 1280 for IPv6 |
+| `fast_fail.allowed_ips` | bool | `false` | refuse if the destination address is outside the tunnel peers' `allowed_ips` |
+
+The refusing outbounds are `wireguard` endpoints (WireGuard, AmneziaWG, WARP over WireGuard) — by
+their config, without waking them — and the client `openvpn` and `openconnect` — by the current
+session's addresses. Other outbounds never refuse. UDP is checked with no other key. TCP behind a
+`sniff` line is checked only if that line carries `tcp_lookahead`:
+
+```jsonc
+"lx": { "fast_fail": true },
+"route": {
+  "rules": [
+    { "action": "sniff", "tcp_lookahead": { "ip_version": [6] } }
+  ]
+}
+```
+
+This is the recommended form: only TCP over IPv6 goes further down the rules without a name, and
+IPv4 stops at `sniff`, as without the key. `tcp_lookahead` can only narrow `lx.fast_fail`;
+`tcp_lookahead` without `lx.fast_fail` is a load error.
+
+📖 The two rule passes, the `tcp_lookahead` forms, the algorithm step by step, examples, load
+error texts and limitations are in [lx-connection-path.md](lx-connection-path.md#8-lxfast_fail-a-refusal-from-a-tunnel-that-cannot-deliver-the-connection).
+Task: [lx.fast_fail](../SPECS/TASKS/187-FAST_FAIL/SPEC.md).
 
 ## Removed keys
 
