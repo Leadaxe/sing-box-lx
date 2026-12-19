@@ -11,8 +11,6 @@ import (
 	"context"
 	"crypto/ecdsa"
 	stdtls "crypto/tls"
-	"crypto/x509"
-	"encoding/base64"
 	"io"
 	"net"
 	"net/netip"
@@ -263,13 +261,13 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		}
 	}
 	if options.PrivateKey != "" {
-		privKey, err = parseECPrivateKey(options.PrivateKey)
+		privKey, err = option.ParseMASQUEPrivateKey(options.PrivateKey)
 		if err != nil {
 			return nil, E.Cause(err, "parse private_key")
 		}
 	}
 	if options.PublicKey != "" {
-		pubKey, err = parseECPublicKey(options.PublicKey)
+		pubKey, err = option.ParseMASQUEPublicKey(options.PublicKey)
 		if err != nil {
 			return nil, E.Cause(err, "parse public_key")
 		}
@@ -1233,28 +1231,4 @@ func parsePrefixes(ip, ipv6 string) ([]netip.Prefix, error) {
 		return nil, E.New("masque: at least one of ip/ipv6 is required")
 	}
 	return prefixes, nil
-}
-
-func parseECPrivateKey(b64 string) (*ecdsa.PrivateKey, error) {
-	der, err := base64.StdEncoding.DecodeString(b64)
-	if err != nil {
-		return nil, err
-	}
-	return x509.ParseECPrivateKey(der)
-}
-
-func parseECPublicKey(b64 string) (*ecdsa.PublicKey, error) {
-	der, err := base64.StdEncoding.DecodeString(b64)
-	if err != nil {
-		return nil, err
-	}
-	pub, err := x509.ParsePKIXPublicKey(der)
-	if err != nil {
-		return nil, err
-	}
-	ecPub, ok := pub.(*ecdsa.PublicKey)
-	if !ok {
-		return nil, E.New("public_key is not an ECDSA key")
-	}
-	return ecPub, nil
 }

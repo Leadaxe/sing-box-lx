@@ -7,6 +7,8 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"testing"
+
+	"github.com/sagernet/sing-box/option"
 )
 
 func TestParsePrefixes(t *testing.T) {
@@ -61,7 +63,7 @@ func TestParseECKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gotPriv, err := parseECPrivateKey(base64.StdEncoding.EncodeToString(privDER))
+	gotPriv, err := option.ParseMASQUEPrivateKey(base64.StdEncoding.EncodeToString(privDER))
 	if err != nil {
 		t.Fatalf("parse private: %v", err)
 	}
@@ -69,7 +71,7 @@ func TestParseECKeys(t *testing.T) {
 		t.Fatal("round-tripped private key mismatch")
 	}
 
-	gotPub, err := parseECPublicKey(base64.StdEncoding.EncodeToString(pubDER))
+	gotPub, err := option.ParseMASQUEPublicKey(base64.StdEncoding.EncodeToString(pubDER))
 	if err != nil {
 		t.Fatalf("parse public: %v", err)
 	}
@@ -78,11 +80,11 @@ func TestParseECKeys(t *testing.T) {
 	}
 
 	// garbage base64 → error
-	if _, err = parseECPrivateKey("!!!!"); err == nil {
+	if _, err = option.ParseMASQUEPrivateKey("!!!!"); err == nil {
 		t.Fatal("expected error for bad base64")
 	}
 	// valid base64 but not an EC key → error
-	if _, err = parseECPublicKey(base64.StdEncoding.EncodeToString([]byte("nope"))); err == nil {
+	if _, err = option.ParseMASQUEPublicKey(base64.StdEncoding.EncodeToString([]byte("nope"))); err == nil {
 		t.Fatal("expected error for non-key DER")
 	}
 }
