@@ -176,7 +176,7 @@ jobs:
             ./dns/ ./dns/transport/ ./dns/transport/fakeip/ ./dns/transport/quic/ ./dns/transport/group/ ./protocol/dns/ ./service/resolved/ ./protocol/group/ ./protocol/chain/ \
             ./common/trafficcontrol/ ./common/urltest/ ./protocol/tun/ \
             ./common/lxhandshake/ ./protocol/socks/ ./transport/v2rayhttpupgrade/ \
-            ./protocol/masque/... ./protocol/hysteria2/ ./protocol/tuic/ ./transport/v2rayxhttp/ ./lx-test/conntest/ \
+            ./protocol/masque/... ./transport/masque/... ./protocol/hysteria2/ ./protocol/tuic/ ./transport/v2rayxhttp/ ./lx-test/conntest/ \
             ./route/rule/ ./lx-test/hostingress/
           go test -count=1 \
             -ldflags "-checklinkname=0" \

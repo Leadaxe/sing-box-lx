@@ -197,9 +197,9 @@ func (c *Client) connect() (bool, error) {
 	}
 	current.session = newSession(c.ctx, stream, current, c.handler.FrontHeadroom)
 	current.omitCapsuleContextID = c.omitCapsuleContextID
-	c.lxTunnel.opened(current.session.datagrams != nil) // lx: SPEC 139
 	c.current = current
 	c.access.Unlock()
+	c.tunnelOpenedLx(stream) // lx: SPEC 139, 110
 	if len(c.staticAddresses) == 0 {
 		err = current.writeCapsule(newAddressCapsule(capsuleTypeAddressRequest, []AssignedAddress{
 			{RequestID: 1, Prefix: netip.PrefixFrom(netip.IPv4Unspecified(), 32)},

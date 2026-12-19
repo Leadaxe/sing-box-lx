@@ -68,6 +68,7 @@ func (c *Client) openTunnel(ctx context.Context, request *ClientTunnelRequest) (
 		if c.disableVersionFallback {
 			return nil, nil, err
 		}
+		c.http3FailureLx.store(err) // lx: SPEC 110
 		if errors.Is(err, errHTTP3ExtendedConnectUnsupported) {
 			c.http3ExtendedConnectUnsupported.Store(true)
 		} else if errors.Is(err, ErrHTTP3Unavailable) {

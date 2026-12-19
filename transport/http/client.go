@@ -86,6 +86,7 @@ type Client struct {
 	http3Backoff                    atomic.Int64
 	http3ExtendedConnectUnsupported atomic.Bool
 	closeIdle                       atomic.Bool
+	http3FailureLx                  http3FailureLx // lx: SPEC 110
 }
 
 func NewClientWithTLS(ctx context.Context, logger logger.ContextLogger, outboundDialer N.Dialer, serverOptions option.ServerOptions, tlsOptions option.OutboundTLSOptions, domainResolver *option.DomainResolveOptions, options ClientOptions) (*Client, error) {
