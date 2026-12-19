@@ -16,6 +16,8 @@ import (
 
 	tf "github.com/sagernet/sing-box/common/tlsfragment"
 
+	C "github.com/sagernet/sing-box/constant"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -61,7 +63,9 @@ func stalledPeer(t *testing.T) *net.TCPConn {
 func TestTLSFragmentAckWaitHonoursHandshakeContext(t *testing.T) {
 	t.Parallel()
 	tcpConn := stalledPeer(t)
-	tlsConn := tls.Client(tf.NewConn(tcpConn, context.Background(), true, false, 0), &tls.Config{
+	fragmentConn, err := tf.NewConn(tcpConn, context.Background(), C.TLSFragmentSegment, 0)
+	require.NoError(t, err)
+	tlsConn := tls.Client(fragmentConn, &tls.Config{
 		ServerName: "www.example.com",
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)

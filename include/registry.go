@@ -130,6 +130,7 @@ func EndpointRegistry() *endpoint.Registry {
 
 	registerWireGuardEndpoint(registry)
 	registerIKEv2Endpoints(registry)
+	registerSSTPEndpoints(registry)
 	registerOpenConnectEndpoint(registry)
 	registerOpenVPNEndpoints(registry)
 	masque.RegisterEndpoint(registry)
@@ -158,6 +159,7 @@ func DNSTransportRegistry() *dns.TransportRegistry {
 	registerDHCPTransport(registry)
 	registerTailscaleTransport(registry)
 	registerIKEv2DNSTransport(registry)
+	registerSSTPDNSTransport(registry)
 	registerOpenConnectDNSTransport(registry)
 	registerOpenVPNDNSTransport(registry)
 
@@ -173,10 +175,9 @@ func ServiceRegistry() *service.Registry {
 
 	registerQUICServices(registry)
 	registerDERPService(registry)
-	registerCCMService(registry)
-	registerOCMService(registry)
 	registerOOMKillerService(registry)
 	registerUSBIPServices(registry)
+	registerStubForRemovedServices(registry)
 
 	return registry
 }
@@ -203,5 +204,14 @@ func registerStubForRemovedOutbounds(registry *outbound.Registry) {
 	})
 	outbound.Register[option.StubOptions](registry, C.TypeWireGuard, func(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.StubOptions) (adapter.Outbound, error) {
 		return nil, E.New("WireGuard outbound is deprecated in sing-box 1.11.0 and removed in sing-box 1.13.0, use WireGuard endpoint instead")
+	})
+}
+
+func registerStubForRemovedServices(registry *service.Registry) {
+	service.Register[option.StubOptions](registry, C.TypeCCM, func(ctx context.Context, logger log.ContextLogger, tag string, options option.StubOptions) (adapter.Service, error) {
+		return nil, E.New("CCM service is removed in sing-box 1.14.10")
+	})
+	service.Register[option.StubOptions](registry, C.TypeOCM, func(ctx context.Context, logger log.ContextLogger, tag string, options option.StubOptions) (adapter.Service, error) {
+		return nil, E.New("OCM service is removed in sing-box 1.14.10")
 	})
 }

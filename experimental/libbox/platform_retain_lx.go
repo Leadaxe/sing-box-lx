@@ -1,15 +1,13 @@
 package libbox
 
 import (
-	"context"
 	"sync/atomic"
 
 	"github.com/sagernet/sing-box/adapter"
-	tun "github.com/sagernet/sing-tun"
 )
 
-// lx: SPEC 184 — objects handed to the platform side (Java via gomobile, Swift via the
-// Apple bindings) stay referenced from the Go ref table until the platform
+// lx: SPEC 184 — objects handed to the platform side (Java and Swift via the
+// sing-ffi bindings) stay referenced from the Go ref table until the platform
 // garbage-collects its proxy. On Android the VPN process allocates almost
 // nothing on the Java heap, so that can take many minutes, and every such
 // object that reaches the box instance (callbacks, loggers, the service
@@ -52,30 +50,6 @@ func (p *interfaceUpdateListenerProxy) detach() {
 	p.monitor.Store(nil)
 }
 
-// platformTunOptionsLx copies the tun options for the platform without the
-// live instance objects (interface finder and monitor, logger): the platform
-// only reads addresses, routes and packages from them.
-func platformTunOptionsLx(options *tun.Options) *tun.Options {
-	platformOptions := *options
-	platformOptions.InterfaceFinder = nil
-	platformOptions.InterfaceMonitor = nil
-	platformOptions.Logger = nil
-	return &platformOptions
-}
-
-// detachExchangeContextLx gives the platform DNS exchange a context that only
-// carries cancellation of the query context, not its values (the service
-// registry of the instance). The returned cancel must run when the exchange
-// ends; it also ends the platform's OnCancel watcher.
-func detachExchangeContextLx(ctx context.Context) (context.Context, context.CancelFunc) {
-	exchangeCtx, cancel := context.WithCancel(context.Background())
-	stop := context.AfterFunc(ctx, cancel)
-	return exchangeCtx, func() {
-		stop()
-		cancel()
-	}
-}
-
 // networkManagerLx and releaseNetworkManagerLx drop the wrapper's reference to
 // the network manager of a stopped instance. The platform creates a command
 // server per start on Android and keeps the old server's proxy until its own
@@ -84,6 +58,9 @@ func detachExchangeContextLx(ctx context.Context) (context.Context, context.Canc
 // only after the instance is closed: until then the default interface monitor
 // may still call into it. A manager set meanwhile by a newer instance is kept.
 func (w *platformInterfaceWrapper) networkManagerLx() adapter.NetworkManager {
+	if w == nil {
+		return nil
+	}
 	w.defaultInterfaceAccess.Lock()
 	defer w.defaultInterfaceAccess.Unlock()
 	return w.networkManager

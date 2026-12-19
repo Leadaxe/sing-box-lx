@@ -6,21 +6,16 @@ import "github.com/sagernet/sing-box/daemon"
 
 // WireGuardEndpointStatus is the answer of CommandClient.GetWireGuardStatus:
 // device state, idle time and peers in one object, so an empty peer list is
-// explained by EndpointState without a second call. Peers are reached through
-// an iterator (gomobile: no slice fields).
+// explained by EndpointState without a second call.
 type WireGuardEndpointStatus struct {
 	EndpointTag string
 	// never_built / building / up / asleep / torn_down / down / disabled — the
 	// same value OutboundGroupItem.EndpointState shows in the node list.
 	EndpointState    string
 	IdleSinceSeconds int64
-	peers            []*PeerStatus
-}
-
-// Peers returns the endpoint's peers in config order; empty while the
-// endpoint has no device (see EndpointState).
-func (s *WireGuardEndpointStatus) Peers() PeerStatusIterator {
-	return newIterator(s.peers)
+	// Peers is the endpoint's peers in config order; empty while the
+	// endpoint has no device (see EndpointState).
+	Peers []PeerStatus
 }
 
 // PeerStatus is one WireGuard peer of a WG/AWG endpoint. Raw facts, no
@@ -40,27 +35,22 @@ type PeerStatus struct {
 	SessionTxBytes    int64
 }
 
-type PeerStatusIterator interface {
-	Next() *PeerStatus
-	HasNext() bool
-}
-
-func wireGuardEndpointStatusFromGRPC(status *daemon.WireGuardEndpointStatus) *WireGuardEndpointStatus {
-	return &WireGuardEndpointStatus{
+func wireGuardEndpointStatusFromGRPC(status *daemon.WireGuardEndpointStatus) WireGuardEndpointStatus {
+	return WireGuardEndpointStatus{
 		EndpointTag:      status.EndpointTag,
 		EndpointState:    status.EndpointState,
 		IdleSinceSeconds: status.IdleSinceSeconds,
-		peers:            peerStatusesFromGRPC(status.Peers),
+		Peers:            peerStatusesFromGRPC(status.Peers),
 	}
 }
 
-func peerStatusesFromGRPC(peers []*daemon.PeerStatus) []*PeerStatus {
+func peerStatusesFromGRPC(peers []*daemon.PeerStatus) []PeerStatus {
 	if len(peers) == 0 {
 		return nil
 	}
-	result := make([]*PeerStatus, 0, len(peers))
+	result := make([]PeerStatus, 0, len(peers))
 	for _, peer := range peers {
-		result = append(result, &PeerStatus{
+		result = append(result, PeerStatus{
 			PublicKey:         peer.PublicKey,
 			Endpoint:          peer.Endpoint,
 			LastHandshakeUnix: peer.LastHandshakeUnix,

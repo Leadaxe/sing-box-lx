@@ -55,7 +55,7 @@ func NewServer(ctx context.Context, logger logger.ContextLogger, options option.
 			return log.ContextWithNewID(ctx)
 		},
 	}
-	badhttp.ConfigureHTTP2(server.httpServer, false)
+	badhttp.ConfigureHTTP2(server.httpServer)
 	return server, nil
 }
 
@@ -76,7 +76,10 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("TE", "trailers")
 	writer.WriteHeader(http.StatusOK)
 	done := make(chan struct{})
-	conn := v2rayhttp.NewHTTP2Wrapper(newGunConn(request.Body, writer, writer.(http.Flusher)))
+	conn := v2rayhttp.NewHTTP2Wrapper(newGunConn(&v2rayhttp.ServerHTTPConn{
+		HTTP2Conn:  v2rayhttp.NewHTTPConn(request.Body, writer),
+		Controller: http.NewResponseController(writer),
+	}))
 	s.handler.NewConnectionEx(request.Context(), conn, badhttp.SourceAddress(request), M.Socksaddr{}, N.OnceClose(func(it error) {
 		close(done)
 	}))

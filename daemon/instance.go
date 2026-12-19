@@ -87,8 +87,7 @@ type OverrideOptions struct {
 func (s *StartedService) newInstance(ctx context.Context, profileContent string, overrideOptions *OverrideOptions, reloading bool) (*Instance, error) {
 	selectedLocale := locale.FromContext(ctx)
 	ctx, _ = locale.ContextWithLocale(s.ctx, selectedLocale.Locale)
-	ctx = service.ExtendContext(ctx)
-	service.MustRegister[deprecated.Manager](ctx, new(deprecatedManager))
+	ctx = deprecated.ContextWithCollector(service.ExtendContext(ctx))
 	ctx, cancel := context.WithCancel(ctx)
 	options, err := parseConfig(ctx, profileContent)
 	if err != nil {
@@ -148,6 +147,7 @@ func (s *StartedService) newInstance(ctx context.Context, profileContent string,
 	i.endpointManager = service.FromContext[adapter.EndpointManager](ctx)
 	i.router = service.FromContext[adapter.Router](ctx)
 	i.logFactory = boxInstance.LogFactory()
+	s.updateDefaultLogLevel(i.logFactory.Level())
 	return i, nil
 }
 

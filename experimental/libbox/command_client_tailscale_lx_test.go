@@ -12,7 +12,7 @@ import (
 )
 
 // lx: SPEC 115 — CommandClient.GetTailscaleStatus forwards the tag; the peer
-// path and health reach the gomobile object as strings / an iterator.
+// path and health reach the libbox value as strings / a list.
 
 type tailscaleStatusClient struct {
 	daemon.StartedServiceClient
@@ -41,8 +41,8 @@ func TestCommandClientGetTailscaleStatus_LX(t *testing.T) {
 			{StableID: "n4"},
 		}}},
 	}}
-	client := NewCommandClient(nil, &CommandClientOptions{})
-	client.grpcClient = fake
+	client := NewCommandClient(nil, CommandClientOptions{})
+	client.grpcClient = &commandServiceClient{StartedServiceClient: fake}
 	result, err := client.GetTailscaleStatus("ts")
 	if err != nil {
 		t.Fatal(err)
@@ -53,26 +53,28 @@ func TestCommandClientGetTailscaleStatus_LX(t *testing.T) {
 	if result.EndpointTag != "ts" || result.BackendState != "Running" {
 		t.Fatalf("status: %+v", result)
 	}
-	health := result.Health()
-	if warning := health.Next(); warning != "not connected to DERP" || health.HasNext() {
-		t.Fatalf("health: %q", warning)
+	if len(result.Health) != 1 || result.Health[0] != "not connected to DERP" {
+		t.Fatalf("health: %q", result.Health)
 	}
-	if exit := result.ExitNode; exit.Path != "derp" || exit.DERPRegionCode != "fra" || exit.LastHandshake != 1790000000 {
+	if exit := result.ExitNode; !result.HasExitNode || exit.Path != "derp" || exit.DERPRegionCode != "fra" || exit.LastHandshake != 1790000000 {
 		t.Fatalf("exit node: %+v", exit)
 	}
-	peers := result.UserGroups().Next().Peers()
-	if direct := peers.Next(); direct.Path != "direct" || direct.Endpoint != "203.0.113.7:41641" || direct.DERPRegionCode != "ams" {
+	peers := result.UserGroups[0].Peers
+	if len(peers) != 3 {
+		t.Fatalf("peers: %+v", peers)
+	}
+	if direct := peers[0]; direct.Path != "direct" || direct.Endpoint != "203.0.113.7:41641" || direct.DERPRegionCode != "ams" {
 		t.Fatalf("direct: %+v", direct)
 	}
-	if relay := peers.Next(); relay.Path != "peer_relay" || relay.PeerRelay != "198.51.100.2:3340:7" {
+	if relay := peers[1]; relay.Path != "peer_relay" || relay.PeerRelay != "198.51.100.2:3340:7" {
 		t.Fatalf("peer relay: %+v", relay)
 	}
-	if none := peers.Next(); none.Path != "" || none.Endpoint != "" || peers.HasNext() {
+	if none := peers[2]; none.Path != "" || none.Endpoint != "" {
 		t.Fatalf("none: %+v", none)
 	}
 
 	fake.response, fake.err = nil, status.Error(codes.NotFound, "endpoint not found: ts")
-	if result, err = client.GetTailscaleStatus("ts"); result != nil || status.Code(err) != codes.NotFound {
+	if result, err = client.GetTailscaleStatus("ts"); result.EndpointTag != "" || status.Code(err) != codes.NotFound {
 		t.Fatalf("result %+v, err %v", result, err)
 	}
 }

@@ -224,13 +224,10 @@ func clientWirePath(t *testing.T, serviceName string) string {
 func TestOldFormUnchanged(t *testing.T) {
 	for _, serviceName := range []string{"TunService", "a/b", "с пробелом ", "%"} {
 		client := NewClient(context.Background(), &testDialer{target: "127.0.0.1:1"}, M.ParseSocksaddr("127.0.0.1:1"), option.V2RayGRPCOptions{ServiceName: serviceName}, nil).(*Client)
-		wantPath := "/" + serviceName + "/Tun"
+		// The request carries the escaped path, as upstream builds it.
 		wantRawPath := "/" + url.PathEscape(serviceName) + "/Tun"
-		if client.url.Path != wantPath {
-			t.Fatalf("service_name %q: Path = %q, want %q", serviceName, client.url.Path, wantPath)
-		}
-		if client.url.RawPath != wantRawPath {
-			t.Fatalf("service_name %q: RawPath = %q, want %q", serviceName, client.url.RawPath, wantRawPath)
+		if client.request.Path != wantRawPath {
+			t.Fatalf("service_name %q: path = %q, want %q", serviceName, client.request.Path, wantRawPath)
 		}
 		client.Close()
 	}

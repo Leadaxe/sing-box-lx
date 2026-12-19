@@ -14,6 +14,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/lxsniffguard"
 	tf "github.com/sagernet/sing-box/common/tlsfragment"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/logger"
 	aTLS "github.com/sagernet/sing/common/tls"
@@ -44,7 +45,7 @@ func lxDetourSTDConfig(t *testing.T, ctx context.Context, fragment bool, recordF
 		ServerAddress: "127.0.0.1",
 		Options: option.OutboundTLSOptions{
 			Enabled: true, ServerName: lxGuardServerName, Insecure: true,
-			Fragment: fragment, RecordFragment: recordFragment,
+			Fragment: lxFragmentMethod(fragment, recordFragment), RecordFragmentSetLx: recordFragment != nil,
 		},
 	})
 	require.NoError(t, err)
@@ -90,10 +91,15 @@ func TestLxDetourС2FragmentDroppedInTunnel(t *testing.T) {
 
 func TestLxDetourС2RecordFragmentKept(t *testing.T) {
 	ctx := lxDetourContext(option.LXDetourStripResolved{TLSFragment: true}, "node")
+	// One method since upstream folded record_fragment into fragment: a node
+	// with "record" has no segment split for the filter to drop, so the
+	// handshake is left to the engine, which applies the record split.
 	config := lxDetourSTDConfig(t, ctx, true, new(true))
-	shaped := sniffGuardConnLx(context.Background(), lxDetourTunnelConn(t), config).(*sniffGuardConn)
-	_, isFragment := shaped.Conn.(*tf.Conn)
-	require.True(t, isFragment, "record_fragment stays")
+	tunnel := lxDetourTunnelConn(t)
+	shaped := sniffGuardConnLx(context.Background(), tunnel, config)
+	_, isShaped := shaped.(*sniffGuardConn)
+	require.False(t, isShaped, "record_fragment stays with the engine")
+	require.Equal(t, option.TLSFragment(C.TLSFragmentRecord), config.(*STDClientConfig).clientHello.fragment)
 }
 
 func TestLxDetourС1NotCovered(t *testing.T) {
@@ -155,7 +161,8 @@ func TestLxDetourС2С5SpoofAndKernel(t *testing.T) {
 	config := lxDetourSTDConfig(t, ctx, false, nil)
 	marked := sniffGuardConnLx(context.Background(), lxDetourTunnelConn(t), config)
 	// The engine's own wrappers sit on top; the mark is found under them.
-	wrapped := tf.NewConn(marked, context.Background(), false, true, time.Millisecond)
+	wrapped, err := tf.NewConn(marked, context.Background(), C.TLSFragmentRecord, time.Millisecond)
+	require.NoError(t, err)
 	require.True(t, skipSpoofLx(wrapped, "decoy.example"), "tls.spoof")
 	require.False(t, skipSpoofLx(wrapped, ""), "no spoof configured")
 	require.True(t, skipKTLSLx(wrapped), "tls.kernel")

@@ -61,7 +61,7 @@ func TestTeardownRebuildCycle(t *testing.T) {
 	if !e.TornDown() || e.tunDevice != nil {
 		t.Fatal("Teardown must release the tun device (netstack freed)")
 	}
-	if !e.suspended.Load() {
+	if !e.idle.Load() {
 		t.Fatal("a torn-down endpoint must stay flagged suspended (pause-wake must not touch it)")
 	}
 
@@ -74,7 +74,7 @@ func TestTeardownRebuildCycle(t *testing.T) {
 	if e.tunDevice == first {
 		t.Fatal("Rebuild must NOT reuse the closed device (its Close runs under sync.Once)")
 	}
-	if e.suspended.Load() {
+	if e.idle.Load() {
 		t.Fatal("Rebuild must clear the suspended flag")
 	}
 

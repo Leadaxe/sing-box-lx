@@ -1,15 +1,11 @@
+//go:build android
+
 package libbox
 
 type FDroidMirror struct {
 	URL     string
 	Country string
 	Name    string
-}
-
-type FDroidMirrorIterator interface {
-	Len() int32
-	HasNext() bool
-	Next() *FDroidMirror
 }
 
 var builtinFDroidMirrors = []FDroidMirror{
@@ -87,6 +83,6 @@ var builtinFDroidMirrors = []FDroidMirror{
 	{URL: "https://mirror.gofoss.xyz/fdroid/repo", Country: "Europe", Name: "GoFOSS"},
 }
 
-func GetFDroidMirrors() FDroidMirrorIterator {
-	return newPtrIterator(builtinFDroidMirrors)
+func GetFDroidMirrors() []FDroidMirror {
+	return builtinFDroidMirrors
 }

@@ -45,7 +45,7 @@ env:
   # with_ikev2 (upstream 1.15.0-beta.1, added with the sync of 2026-12-12) alongside.
   # Each gates one package carrying client AND server behind the same tag upstream.
   # with_tailscale: desktop + router binaries since 2026-09-04 (owner decision); the
-  # Android AAR carries it too since 2026-09-14 (build_libbox, lx:tailscale, + ts_omit_*).
+  # Android AAR carries it too since 2026-09-14 (Makefile.lx LX_FFI_TAGS_ADD over ffi.json, + ts_omit_*).
   BASE_TAGS: with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,with_naive_outbound,with_purego,badlinkname,tfogo_checklinkname0,with_openvpn,with_openconnect,with_ikev2,with_tailscale
 
 jobs:
@@ -456,8 +456,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Android libbox AAR: prove libbox builds with the lx features (gomobile).
-  # build_libbox bakes with_xhttp+with_awg into both AAR variants (see its lx: block).
+  # Android libbox AAR: prove libbox builds with the lx features (sing-ffi since
+  # 1.15.0-beta.3; Makefile.lx lx-libbox applies the lx tags to ffi.json).
   # On a release tag this is covered by lx-release.yml (both AARs published).
   android:
     if: github.event_name == 'workflow_dispatch'
@@ -485,10 +485,7 @@ jobs:
       - name: Setup OpenJDK 17
         run: sudo apt-get update && sudo apt-get install -y openjdk-17-jdk-headless
       - name: Build libbox.aar + libbox-legacy.aar
-        run: |
-          make lib_install
-          export PATH="$PATH:$(go env GOPATH)/bin"
-          make lib_android
+        run: make -f Makefile.lx lx-libbox LX_FFI_PLATFORM=android LX_FFI_OUT=build/ffi
         env:
           JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
@@ -496,8 +493,8 @@ jobs:
         with:
           name: libbox-aar
           path: |
-            libbox.aar
-            libbox-legacy.aar
+            build/ffi/libbox.aar
+            build/ffi/libbox-legacy.aar
           if-no-files-found: error
           retention-days: 7
 

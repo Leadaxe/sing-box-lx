@@ -151,7 +151,9 @@ func TestLXConnectHandshakeBoundLeavesTunnelHTTP3(t *testing.T) {
 }
 
 // The bound starts once the QUIC connection is there: the dial of the shared
-// session (a detour) gets no deadline of ours.
+// session (a detour) gets no deadline of ours. Upstream bounds the open by
+// C.TCPConnectTimeout itself when it may fall back to HTTP/2; that one is
+// longer than the bound set here.
 func TestLXConnectHandshakeBoundSparesDialHTTP3(t *testing.T) {
 	old := handshakeTimeoutLx
 	handshakeTimeoutLx = 300 * time.Millisecond
@@ -168,7 +170,7 @@ func TestLXConnectHandshakeBoundSparesDialHTTP3(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn.Close()
-	if dialer.dials.Load() == 0 || dialer.sawDeadline.Load() {
-		t.Fatalf("dials %d, a deadline on the dial context: %v", dialer.dials.Load(), dialer.sawDeadline.Load())
+	if shortest := time.Duration(dialer.shortest.Load()); dialer.dials.Load() == 0 || dialer.sawDeadline.Load() && shortest <= handshakeTimeoutLx {
+		t.Fatalf("dials %d, the bound on the dial context: %v", dialer.dials.Load(), shortest)
 	}
 }

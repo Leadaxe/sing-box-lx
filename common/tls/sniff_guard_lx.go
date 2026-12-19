@@ -24,6 +24,7 @@ import (
 	"github.com/sagernet/sing-box/common/lxdatagram"
 	"github.com/sagernet/sing-box/common/lxsniffguard"
 	tf "github.com/sagernet/sing-box/common/tlsfragment"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -49,7 +50,7 @@ type sniffGuardEngine interface {
 }
 
 func (c *STDClientConfig) sniffGuardNodeLx() sniffGuardNode {
-	return sniffGuardNode{c.fragment, c.recordFragment, c.fragmentChosen, c.fragmentFallbackDelay, c.ctx}
+	return c.clientHello.sniffGuardNodeLx(c.ctx, c.fragmentChosen)
 }
 
 // sniffGuardNodeOf returns the fragment keys of the engine under config, seen
@@ -115,7 +116,7 @@ func sniffGuardConnLx(ctx context.Context, conn net.Conn, config Config) net.Con
 // engine skips its own fragment wrapper, record_fragment is kept (С2).
 func lxDetourStripConn(ctx context.Context, conn net.Conn, node sniffGuardNode) net.Conn {
 	if node.recordFragment {
-		return &sniffGuardConn{Conn: tf.NewConn(conn, ctx, false, true, node.fallbackDelay)}
+		return &sniffGuardConn{Conn: newFragmentConnLx(conn, ctx, C.TLSFragmentRecord, node.fallbackDelay)}
 	}
 	return &sniffGuardConn{Conn: conn}
 }
@@ -143,9 +144,9 @@ func sniffGuardShapeLx(ctx context.Context, conn net.Conn, node sniffGuardNode, 
 	}
 	switch decision.Method {
 	case option.LXSniffGuardTLSRecordFragment:
-		return &sniffGuardConn{Conn: tf.NewConn(conn, ctx, false, true, node.fallbackDelay)}
+		return &sniffGuardConn{Conn: newFragmentConnLx(conn, ctx, C.TLSFragmentRecord, node.fallbackDelay)}
 	case option.LXSniffGuardTLSFragment:
-		return &sniffGuardConn{Conn: tf.NewConn(conn, ctx, true, false, node.fallbackDelay)}
+		return &sniffGuardConn{Conn: newFragmentConnLx(conn, ctx, C.TLSFragmentSegment, node.fallbackDelay)}
 	case option.LXSniffGuardDelay:
 		return &sniffGuardConn{Conn: &sniffGuardDelayConn{Conn: conn, ctx: ctx, delay: decision.Delay}}
 	default:

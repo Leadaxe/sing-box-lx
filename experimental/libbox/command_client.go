@@ -5,12 +5,13 @@ import (
 	"io"
 	"net"
 	"os"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
 
 	"github.com/sagernet/sing-box/daemon"
+	"github.com/sagernet/sing-box/daemon/vpnclient"
+	"github.com/sagernet/sing-box/experimental/deprecated"
 	"github.com/sagernet/sing/common"
 	E "github.com/sagernet/sing/common/exceptions"
 
@@ -25,7 +26,7 @@ import (
 type CommandClient struct {
 	handler           CommandClientHandler
 	grpcConn          *grpc.ClientConn
-	grpcClient        daemon.StartedServiceClient
+	grpcClient        *commandServiceClient
 	grpcManagedClient daemon.ManagedServiceClient
 	options           CommandClientOptions
 	remote            *remoteConnection
@@ -34,18 +35,42 @@ type CommandClient struct {
 	clientAccess      sync.RWMutex
 	connectAccess     sync.Mutex
 	standalone        bool
+	standaloneCalls   int
+}
+
+type commandServiceClient struct {
+	daemon.StartedServiceClient
+	apiAccess  sync.Mutex
+	negotiated *commandAPI
+}
+
+type commandAPI struct {
+	version int32
+	vpn     vpnclient.Client
+}
+
+func (c *commandServiceClient) api(ctx context.Context) (*commandAPI, error) {
+	c.apiAccess.Lock()
+	defer c.apiAccess.Unlock()
+	if c.negotiated == nil {
+		version, err := c.GetVersion(ctx, &emptypb.Empty{})
+		if err != nil {
+			return nil, E.Cause(err, "get version")
+		}
+		c.negotiated = &commandAPI{
+			version: version.ApiVersion,
+			vpn:     vpnclient.New(c.StartedServiceClient, version.ApiVersion),
+		}
+	}
+	return c.negotiated, nil
 }
 
 type CommandClientOptions struct {
-	commands       []int32
+	Commands       []int32
 	StatusInterval int64
 	// lx:begin dns
 	DNSIncludeAnswers bool // SPEC 018 — attach full response.Answer per DNS event (CNAME chain)
 	// lx:end dns
-}
-
-func (o *CommandClientOptions) AddCommand(command int32) {
-	o.commands = append(o.commands, command)
 }
 
 type CommandClientHandler interface {
@@ -53,27 +78,21 @@ type CommandClientHandler interface {
 	Disconnected(message string)
 	SetDefaultLogLevel(level int32)
 	ClearLogs()
-	WriteLogs(messageList LogIterator)
-	WriteStatus(message *StatusMessage)
-	WriteGroups(message OutboundGroupIterator)
-	WriteOutbounds(message OutboundGroupItemIterator)
-	InitializeClashMode(modeList StringIterator, currentMode string)
+	WriteLogs(messageList []LogEntry)
+	WriteStatus(message StatusMessage)
+	WriteGroups(message []OutboundGroup)
+	WriteOutbounds(message []OutboundGroupItem)
+	InitializeClashMode(modeList []string, currentMode string)
 	UpdateClashMode(newMode string)
 	WriteConnectionEvents(events *ConnectionEvents)
 	// lx:begin dns
-	WriteDNSQuery(query *DnsQuery) // SPEC 018 — structured DNS-query event (multiplexed CommandDNS)
+	WriteDNSQuery(query DnsQuery) // SPEC 018 — structured DNS-query event (multiplexed CommandDNS)
 	// lx:end dns
 }
 
 type LogEntry struct {
 	Level   int32
 	Message string
-}
-
-type LogIterator interface {
-	Len() int32
-	HasNext() bool
-	Next() *LogEntry
 }
 
 type XPCDialer interface {
@@ -95,11 +114,11 @@ func NewStandaloneCommandClient() *CommandClient {
 	}
 }
 
-func NewCommandClient(handler CommandClientHandler, options *CommandClientOptions) *CommandClient {
+func NewCommandClient(handler CommandClientHandler, options CommandClientOptions) *CommandClient {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &CommandClient{
 		handler: handler,
-		options: common.PtrValueOrDefault(options),
+		options: options,
 		ctx:     ctx,
 		cancel:  cancel,
 	}
@@ -141,11 +160,7 @@ func dialTarget() (string, func(context.Context, string) (net.Conn, error)) {
 		}
 	}
 	if sCommandServerListenPort == 0 {
-		socketPath := filepath.Join(sBasePath, "command.sock")
-		return "passthrough:///command-socket", func(ctx context.Context, _ string) (net.Conn, error) {
-			var networkDialer net.Dialer
-			return networkDialer.DialContext(ctx, "unix", socketPath)
-		}
+		return "passthrough:///command-socket", dialCommandSocket
 	}
 	return net.JoinHostPort("127.0.0.1", strconv.Itoa(int(sCommandServerListenPort))), nil
 }
@@ -315,7 +330,7 @@ func (c *CommandClient) connect(dial func(context.Context) (*grpc.ClientConn, da
 		return ctx.Err()
 	}
 	c.grpcConn = connection
-	c.grpcClient = client
+	c.grpcClient = &commandServiceClient{StartedServiceClient: client}
 	c.grpcManagedClient = daemon.NewManagedServiceClient(connection)
 	c.clientAccess.Unlock()
 	c.connectAccess.Unlock()
@@ -325,7 +340,7 @@ func (c *CommandClient) connect(dial func(context.Context) (*grpc.ClientConn, da
 }
 
 func (c *CommandClient) dispatchCommands(client daemon.StartedServiceClient, ctx context.Context) error {
-	for _, command := range c.options.commands {
+	for _, command := range c.options.Commands {
 		switch command {
 		case CommandLog:
 			go c.handleLogStream(client, ctx)
@@ -361,28 +376,30 @@ func (c *CommandClient) Disconnect() error {
 	return common.Close(common.PtrOrNil(connection))
 }
 
-func (c *CommandClient) getClientForCall() (daemon.StartedServiceClient, context.Context, error) {
-	c.clientAccess.RLock()
+func (c *CommandClient) getClientForCall() (*commandServiceClient, context.Context, error) {
+	c.clientAccess.Lock()
 	if c.grpcClient != nil {
-		defer c.clientAccess.RUnlock()
+		defer c.clientAccess.Unlock()
+		c.standaloneCalls++
 		return c.grpcClient, c.ctx, nil
 	}
 	ctx := c.ctx
-	c.clientAccess.RUnlock()
+	c.clientAccess.Unlock()
 
 	c.connectAccess.Lock()
 	defer c.connectAccess.Unlock()
 
-	c.clientAccess.RLock()
+	c.clientAccess.Lock()
 	if ctx.Err() != nil {
-		c.clientAccess.RUnlock()
+		c.clientAccess.Unlock()
 		return nil, nil, ctx.Err()
 	}
 	if c.grpcClient != nil {
-		defer c.clientAccess.RUnlock()
+		defer c.clientAccess.Unlock()
+		c.standaloneCalls++
 		return c.grpcClient, ctx, nil
 	}
-	c.clientAccess.RUnlock()
+	c.clientAccess.Unlock()
 
 	connection, client, err := c.establishConnection(ctx)
 	if err != nil {
@@ -394,15 +411,24 @@ func (c *CommandClient) getClientForCall() (daemon.StartedServiceClient, context
 		connection.Close()
 		return nil, nil, ctx.Err()
 	}
+	serviceClient := &commandServiceClient{StartedServiceClient: client}
 	c.grpcConn = connection
-	c.grpcClient = client
+	c.grpcClient = serviceClient
 	c.grpcManagedClient = daemon.NewManagedServiceClient(connection)
+	c.standaloneCalls++
 	c.clientAccess.Unlock()
-	return client, ctx, nil
+	return serviceClient, ctx, nil
 }
 
 func (c *CommandClient) closeConnection() {
 	c.clientAccess.Lock()
+	if c.standalone {
+		c.standaloneCalls--
+		if c.standaloneCalls > 0 {
+			c.clientAccess.Unlock()
+			return
+		}
+	}
 	connection := c.grpcConn
 	c.grpcConn = nil
 	c.grpcClient = nil
@@ -448,12 +474,6 @@ func (c *CommandClient) handleLogStream(client daemon.StartedServiceClient, ctx 
 		c.handler.Disconnected(E.Cause(err, "subscribe log").Error())
 		return
 	}
-	defaultLogLevel, err := client.GetDefaultLogLevel(ctx, &emptypb.Empty{})
-	if err != nil {
-		c.handler.Disconnected(E.Cause(err, "get default log level").Error())
-		return
-	}
-	c.handler.SetDefaultLogLevel(int32(defaultLogLevel.Level))
 	for {
 		logMessage, err := stream.Recv()
 		if err != nil {
@@ -463,14 +483,17 @@ func (c *CommandClient) handleLogStream(client daemon.StartedServiceClient, ctx 
 		if logMessage.Reset_ {
 			c.handler.ClearLogs()
 		}
-		var messages []*LogEntry
+		if logMessage.DefaultLevel != nil {
+			c.handler.SetDefaultLogLevel(int32(*logMessage.DefaultLevel))
+		}
+		messages := make([]LogEntry, 0, len(logMessage.Messages))
 		for _, msg := range logMessage.Messages {
-			messages = append(messages, &LogEntry{
+			messages = append(messages, LogEntry{
 				Level:   int32(msg.Level),
 				Message: msg.Message,
 			})
 		}
-		c.handler.WriteLogs(newIterator(messages))
+		c.handler.WriteLogs(messages)
 	}
 }
 
@@ -491,7 +514,9 @@ func (c *CommandClient) handleStatusStream(client daemon.StartedServiceClient, c
 			c.handler.Disconnected(E.Cause(err, "status stream recv").Error())
 			return
 		}
-		c.handler.WriteStatus(statusMessageFromGRPC(status))
+		if status != nil {
+			c.handler.WriteStatus(statusMessageFromGRPC(status))
+		}
 	}
 }
 
@@ -508,7 +533,7 @@ func (c *CommandClient) handleGroupStream(client daemon.StartedServiceClient, ct
 			c.handler.Disconnected(E.Cause(err, "groups stream recv").Error())
 			return
 		}
-		c.handler.WriteGroups(outboundGroupIteratorFromGRPC(groups))
+		c.handler.WriteGroups(outboundGroupsFromGRPC(groups))
 	}
 }
 
@@ -523,9 +548,9 @@ func (c *CommandClient) handleClashModeStream(client daemon.StartedServiceClient
 	}
 
 	if sFixAndroidStack {
-		go c.handler.InitializeClashMode(newIterator(modeStatus.ModeList), modeStatus.CurrentMode)
+		go c.handler.InitializeClashMode(modeStatus.ModeList, modeStatus.CurrentMode)
 	} else {
-		c.handler.InitializeClashMode(newIterator(modeStatus.ModeList), modeStatus.CurrentMode)
+		c.handler.InitializeClashMode(modeStatus.ModeList, modeStatus.CurrentMode)
 	}
 
 	if len(modeStatus.ModeList) == 0 {
@@ -561,6 +586,10 @@ func (c *CommandClient) handleConnectionsStream(client daemon.StartedServiceClie
 		Interval: interval,
 	})
 	if err != nil {
+		if status.Code(err) == codes.Unimplemented {
+			c.handler.WriteConnectionEvents(&ConnectionEvents{batch: &daemon.ConnectionEvents{Reset_: true}})
+			return
+		}
 		c.handler.Disconnected(E.Cause(err, "subscribe connections").Error())
 		return
 	}
@@ -568,11 +597,16 @@ func (c *CommandClient) handleConnectionsStream(client daemon.StartedServiceClie
 	for {
 		events, err := stream.Recv()
 		if err != nil {
+			if status.Code(err) == codes.Unimplemented {
+				c.handler.WriteConnectionEvents(&ConnectionEvents{batch: &daemon.ConnectionEvents{Reset_: true}})
+				return
+			}
 			c.handler.Disconnected(E.Cause(err, "connections stream recv").Error())
 			return
 		}
-		libboxEvents := connectionEventsFromGRPC(events)
-		c.handler.WriteConnectionEvents(libboxEvents)
+		if events != nil {
+			c.handler.WriteConnectionEvents(&ConnectionEvents{batch: events})
+		}
 	}
 }
 
@@ -589,7 +623,7 @@ func (c *CommandClient) handleOutboundsStream(client daemon.StartedServiceClient
 			c.handler.Disconnected(E.Cause(err, "outbounds stream recv").Error())
 			return
 		}
-		c.handler.WriteOutbounds(outboundGroupItemListFromGRPC(list))
+		c.handler.WriteOutbounds(outboundGroupItemsFromGRPC(list))
 	}
 }
 
@@ -682,13 +716,16 @@ func (c *CommandClient) ClearLogs() error {
 	return nil
 }
 
-func (c *CommandClient) GetSystemProxyStatus() (*SystemProxyStatus, error) {
-	return callManagedWithResult(c, func(ctx context.Context, client daemon.ManagedServiceClient) (*SystemProxyStatus, error) {
+func (c *CommandClient) GetSystemProxyStatus() (SystemProxyStatus, error) {
+	return callManagedWithResult(c, func(ctx context.Context, client daemon.ManagedServiceClient) (SystemProxyStatus, error) {
 		status, err := client.GetSystemProxyStatus(ctx, &emptypb.Empty{})
 		if err != nil {
-			return nil, E.Cause(err, "get system proxy status")
+			return SystemProxyStatus{}, E.Cause(err, "get system proxy status")
 		}
-		return systemProxyStatusFromGRPC(status), nil
+		return SystemProxyStatus{
+			Available: status.Available,
+			Enabled:   status.Enabled,
+		}, nil
 	})
 }
 
@@ -738,22 +775,31 @@ func (c *CommandClient) TriggerOOMReport() error {
 	return nil
 }
 
-func (c *CommandClient) GetDeprecatedNotes() (DeprecatedNoteIterator, error) {
-	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (DeprecatedNoteIterator, error) {
+func (c *CommandClient) GetDeprecatedNotes() ([]DeprecatedNote, error) {
+	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) ([]DeprecatedNote, error) {
 		warnings, err := client.GetDeprecatedWarnings(ctx, &emptypb.Empty{})
 		if err != nil {
 			return nil, E.Cause(err, "get deprecated warnings")
 		}
-		var notes []*DeprecatedNote
+		notes := make([]DeprecatedNote, 0, len(warnings.Warnings))
 		for _, warning := range warnings.Warnings {
-			notes = append(notes, &DeprecatedNote{
+			note := deprecated.Note{
 				Description:       warning.Description,
 				DeprecatedVersion: warning.DeprecatedVersion,
 				ScheduledVersion:  warning.ScheduledVersion,
 				MigrationLink:     warning.MigrationLink,
+			}
+			notes = append(notes, DeprecatedNote{
+				Description:       note.Description,
+				DeprecatedVersion: note.DeprecatedVersion,
+				ScheduledVersion:  note.ScheduledVersion,
+				MigrationLink:     note.MigrationLink,
+				Impending:         note.Impending(),
+				Message:           note.Message(),
+				MessageWithLink:   note.MessageWithLink(),
 			})
 		}
-		return newIterator(notes), nil
+		return notes, nil
 	})
 }
 
@@ -768,13 +814,18 @@ func (c *CommandClient) GetStartedAt() (int64, error) {
 }
 
 func (c *CommandClient) GetAPIVersion() (int32, error) {
-	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (int32, error) {
-		version, err := client.GetVersion(ctx, &emptypb.Empty{})
-		if err != nil {
-			return 0, E.Cause(err, "get version")
-		}
-		return version.ApiVersion, nil
-	})
+	client, ctx, err := c.getClientForCall()
+	if err != nil {
+		return 0, err
+	}
+	if c.standalone {
+		defer c.closeConnection()
+	}
+	api, err := client.api(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return api.version, nil
 }
 
 func (c *CommandClient) SetGroupExpand(groupTag string, isExpand bool) error {
@@ -824,28 +875,22 @@ func (c *CommandClient) StartNetworkQualityTest(configURL string, outboundTag st
 		return failStart(err, "start network quality test")
 	}
 
-	standalone := c.standalone
-	go func() {
-		defer func() {
-			close(session.closeDone)
-			if standalone {
-				c.closeConnection()
-			}
-		}()
+	c.receiveStream(&session.streamSession, func() func() {
 		for {
 			event, recvErr := stream.Recv()
 			if recvErr != nil {
-				if session.ctx.Err() != nil {
-					return
+				return func() {
+					handler.OnError(E.Cause(recvErr, "network quality test recv").Error())
 				}
-				handler.OnError(E.Cause(recvErr, "network quality test recv").Error())
-				return
 			}
 			if event.IsFinal {
 				if event.Error != "" {
-					handler.OnError(event.Error)
-				} else {
-					handler.OnResult(&NetworkQualityResult{
+					return func() {
+						handler.OnError(event.Error)
+					}
+				}
+				return func() {
+					handler.OnResult(NetworkQualityResult{
 						DownloadCapacity:         event.DownloadCapacity,
 						UploadCapacity:           event.UploadCapacity,
 						DownloadRPM:              event.DownloadRPM,
@@ -857,11 +902,10 @@ func (c *CommandClient) StartNetworkQualityTest(configURL string, outboundTag st
 						UploadRPMAccuracy:        event.UploadRPMAccuracy,
 					})
 				}
-				return
 			}
 			handler.OnProgress(networkQualityProgressFromGRPC(event))
 		}
-	}()
+	})
 
 	return session, nil
 }
@@ -897,28 +941,22 @@ func (c *CommandClient) StartSTUNTest(server string, outboundTag string, handler
 		return failStart(err, "start stun test")
 	}
 
-	standalone := c.standalone
-	go func() {
-		defer func() {
-			close(session.closeDone)
-			if standalone {
-				c.closeConnection()
-			}
-		}()
+	c.receiveStream(&session.streamSession, func() func() {
 		for {
 			event, recvErr := stream.Recv()
 			if recvErr != nil {
-				if session.ctx.Err() != nil {
-					return
+				return func() {
+					handler.OnError(E.Cause(recvErr, "stun test recv").Error())
 				}
-				handler.OnError(E.Cause(recvErr, "stun test recv").Error())
-				return
 			}
 			if event.IsFinal {
 				if event.Error != "" {
-					handler.OnError(event.Error)
-				} else {
-					handler.OnResult(&STUNTestResult{
+					return func() {
+						handler.OnError(event.Error)
+					}
+				}
+				return func() {
+					handler.OnResult(STUNTestResult{
 						ExternalAddr:     event.ExternalAddr,
 						LatencyMs:        event.LatencyMs,
 						NATMapping:       event.NatMapping,
@@ -926,16 +964,19 @@ func (c *CommandClient) StartSTUNTest(server string, outboundTag string, handler
 						NATTypeSupported: event.NatTypeSupported,
 					})
 				}
-				return
 			}
 			handler.OnProgress(stunTestProgressFromGRPC(event))
 		}
-	}()
+	})
 
 	return session, nil
 }
 
-func subscribeStatus[T any](c *CommandClient, session *streamSession, name string, start func(context.Context, daemon.StartedServiceClient) (grpc.ServerStreamingClient[T], error), onUpdate func(*T), onError func(string)) error {
+type statusStream[T any] interface {
+	Recv() (*T, error)
+}
+
+func subscribeStatus[T any](c *CommandClient, session *streamSession, name string, optional bool, start func(context.Context, *commandServiceClient) (statusStream[T], error), onUpdate func(*T), onError func(string)) error {
 	client, parentCtx, err := c.getClientForCall()
 	if err != nil {
 		return E.Cause(err, "subscribe ", name)
@@ -957,35 +998,45 @@ func subscribeStatus[T any](c *CommandClient, session *streamSession, name strin
 		return E.Cause(err, "subscribe ", name)
 	}
 
-	standalone := c.standalone
-	go func() {
-		defer func() {
-			close(session.closeDone)
-			if standalone {
-				c.closeConnection()
-			}
-		}()
+	c.receiveStream(session, func() func() {
 		for {
 			event, recvErr := stream.Recv()
 			if recvErr != nil {
-				if session.ctx.Err() != nil {
-					return
+				if parentCtx.Err() != nil || optional && (status.Code(recvErr) == codes.NotFound || status.Code(recvErr) == codes.Unavailable) {
+					return nil
 				}
-				if status.Code(recvErr) == codes.NotFound || status.Code(recvErr) == codes.Unavailable {
-					return
+				return func() {
+					onError(E.Cause(recvErr, name, " recv").Error())
 				}
-				onError(E.Cause(recvErr, name, " recv").Error())
-				return
 			}
 			onUpdate(event)
 		}
-	}()
+	})
 	return nil
+}
+
+func (c *CommandClient) receiveStream(session *streamSession, receive func() func()) {
+	standalone := c.standalone
+	go func() {
+		onEnd := receive()
+		var ended bool
+		session.closeOnce.Do(func() {
+			ended = true
+			session.cancel()
+		})
+		if standalone {
+			c.closeConnection()
+		}
+		close(session.closeDone)
+		if ended && onEnd != nil {
+			onEnd()
+		}
+	}()
 }
 
 func (c *CommandClient) SubscribeTailscaleStatus(handler TailscaleStatusHandler) (*TailscaleStatusSubscription, error) {
 	session := new(TailscaleStatusSubscription)
-	err := subscribeStatus(c, &session.streamSession, "tailscale status", func(ctx context.Context, client daemon.StartedServiceClient) (grpc.ServerStreamingClient[daemon.TailscaleStatusUpdate], error) {
+	err := subscribeStatus(c, &session.streamSession, "tailscale status", true, func(ctx context.Context, client *commandServiceClient) (statusStream[daemon.TailscaleStatusUpdate], error) {
 		return client.SubscribeTailscaleStatus(ctx, &emptypb.Empty{})
 	}, func(update *daemon.TailscaleStatusUpdate) {
 		handler.OnStatusUpdate(tailscaleStatusUpdateFromGRPC(update))
@@ -998,7 +1049,7 @@ func (c *CommandClient) SubscribeTailscaleStatus(handler TailscaleStatusHandler)
 
 func (c *CommandClient) SubscribeUSBIPServerStatus(handler USBIPServerStatusHandler) (*USBIPServerStatusSubscription, error) {
 	session := new(USBIPServerStatusSubscription)
-	err := subscribeStatus(c, &session.streamSession, "usbip server status", func(ctx context.Context, client daemon.StartedServiceClient) (grpc.ServerStreamingClient[daemon.USBIPServerStatusUpdate], error) {
+	err := subscribeStatus(c, &session.streamSession, "usbip server status", true, func(ctx context.Context, client *commandServiceClient) (statusStream[daemon.USBIPServerStatusUpdate], error) {
 		return client.SubscribeUSBIPServerStatus(ctx, &emptypb.Empty{})
 	}, func(update *daemon.USBIPServerStatusUpdate) {
 		handler.OnStatusUpdate(usbipServerStatusUpdateFromGRPC(update))
@@ -1009,117 +1060,23 @@ func (c *CommandClient) SubscribeUSBIPServerStatus(handler USBIPServerStatusHand
 	return session, nil
 }
 
-func (c *CommandClient) SubscribeOpenConnectStatus(handler OpenConnectStatusHandler) (*OpenConnectStatusSubscription, error) {
-	session := new(OpenConnectStatusSubscription)
-	err := subscribeStatus(c, &session.streamSession, "openconnect status", func(ctx context.Context, client daemon.StartedServiceClient) (grpc.ServerStreamingClient[daemon.OpenConnectStatusUpdate], error) {
-		return client.SubscribeOpenConnectStatus(ctx, &emptypb.Empty{})
-	}, func(update *daemon.OpenConnectStatusUpdate) {
-		handler.OnStatusUpdate(openConnectStatusUpdateFromGRPC(update))
-	}, handler.OnError)
-	if err != nil {
-		return nil, err
-	}
-	return session, nil
-}
-
-func (c *CommandClient) SubmitOpenConnectAuthResponse(endpointTag string, challengeID string, response *OpenConnectAuthResponse) error {
-	submission := &daemon.OpenConnectAuthResponseSubmission{
-		EndpointTag: endpointTag,
-		ChallengeID: challengeID,
-	}
-	if response.formValues != nil {
-		submission.Response = &daemon.OpenConnectAuthResponseSubmission_Form{Form: &daemon.OpenConnectAuthFormResponse{
-			Values: response.formValues.values,
-		}}
-	}
-	if response.browserResult != nil {
-		submission.Response = &daemon.OpenConnectAuthResponseSubmission_Browser{Browser: &daemon.OpenConnectBrowserResult{
-			FinalURL: response.browserResult.FinalURL,
-			Cookies: common.Map(response.browserResult.cookies, func(cookie openConnectBrowserCookie) *daemon.OpenConnectBrowserCookie {
-				return &daemon.OpenConnectBrowserCookie{Name: cookie.Name, Value: cookie.Value}
-			}),
-			Headers: common.Map(response.browserResult.headers, func(header openConnectBrowserHeader) *daemon.OpenConnectBrowserHeader {
-				return &daemon.OpenConnectBrowserHeader{Name: header.Name, Values: header.Values}
-			}),
-		}}
-	}
-	_, err := callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (*emptypb.Empty, error) {
-		return client.SubmitOpenConnectAuthResponse(ctx, submission)
-	})
-	if err != nil {
-		return E.Cause(err, "submit openconnect authentication response")
-	}
-	return nil
-}
-
-func (c *CommandClient) CancelOpenConnectAuthChallenge(endpointTag string, challengeID string) error {
-	_, err := callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (*emptypb.Empty, error) {
-		return client.CancelOpenConnectAuthChallenge(ctx, &daemon.OpenConnectAuthChallengeCancel{
-			EndpointTag: endpointTag,
-			ChallengeID: challengeID,
-		})
-	})
-	if err != nil {
-		return E.Cause(err, "cancel openconnect authentication challenge")
-	}
-	return nil
-}
-
-func (c *CommandClient) SubscribeOpenVPNStatus(handler OpenVPNStatusHandler) (*OpenVPNStatusSubscription, error) {
-	session := new(OpenVPNStatusSubscription)
-	err := subscribeStatus(c, &session.streamSession, "openvpn status", func(ctx context.Context, client daemon.StartedServiceClient) (grpc.ServerStreamingClient[daemon.OpenVPNStatusUpdate], error) {
-		return client.SubscribeOpenVPNStatus(ctx, &emptypb.Empty{})
-	}, func(update *daemon.OpenVPNStatusUpdate) {
-		handler.OnStatusUpdate(openVPNStatusUpdateFromGRPC(update))
-	}, handler.OnError)
-	if err != nil {
-		return nil, err
-	}
-	return session, nil
-}
-
-func (c *CommandClient) SubscribeIKEv2Status(handler IKEv2StatusHandler) (*IKEv2StatusSubscription, error) {
-	session := new(IKEv2StatusSubscription)
-	err := subscribeStatus(c, &session.streamSession, "ikev2 status", func(ctx context.Context, client daemon.StartedServiceClient) (grpc.ServerStreamingClient[daemon.IKEv2StatusUpdate], error) {
-		return client.SubscribeIKEv2Status(ctx, &emptypb.Empty{})
-	}, func(update *daemon.IKEv2StatusUpdate) {
-		handler.OnStatusUpdate(&IKEv2StatusUpdate{
-			endpoints: common.Map(update.Endpoints, ikev2EndpointStatusFromGRPC),
+func (c *CommandClient) SubscribeVPNStatus(handler VPNStatusHandler) (*VPNStatusSubscription, error) {
+	session := new(VPNStatusSubscription)
+	err := subscribeStatus(c, &session.streamSession, "vpn status", true, func(ctx context.Context, client *commandServiceClient) (statusStream[daemon.VPNStatusUpdate], error) {
+		api, err := client.api(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return api.vpn.Subscribe(ctx)
+	}, func(update *daemon.VPNStatusUpdate) {
+		handler.OnStatusUpdate(VPNStatusUpdate{
+			Endpoints: common.Map(update.Endpoints, vpnEndpointStatusFromGRPC),
 		})
 	}, handler.OnError)
 	if err != nil {
 		return nil, err
 	}
 	return session, nil
-}
-
-func (c *CommandClient) SubmitOpenVPNChallengeResponse(endpointTag string, challengeID string, response *OpenVPNChallengeResponse) error {
-	_, err := callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (*emptypb.Empty, error) {
-		return client.SubmitOpenVPNChallengeResponse(ctx, &daemon.OpenVPNChallengeSubmission{
-			EndpointTag: endpointTag,
-			ChallengeID: challengeID,
-			Username:    response.Username,
-			Password:    response.Password,
-			Secret:      response.Secret,
-		})
-	})
-	if err != nil {
-		return E.Cause(err, "submit openvpn challenge response")
-	}
-	return nil
-}
-
-func (c *CommandClient) CancelOpenVPNChallenge(endpointTag string, challengeID string) error {
-	_, err := callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (*emptypb.Empty, error) {
-		return client.CancelOpenVPNChallenge(ctx, &daemon.OpenVPNChallengeCancel{
-			EndpointTag: endpointTag,
-			ChallengeID: challengeID,
-		})
-	})
-	if err != nil {
-		return E.Cause(err, "cancel openvpn challenge")
-	}
-	return nil
 }
 
 func (c *CommandClient) SetTailscaleExitNode(endpointTag string, stableID string) error {
@@ -1190,31 +1147,22 @@ func (c *CommandClient) StartTailscalePing(endpointTag string, peerIP string, ha
 		return failStart(err, "start tailscale ping")
 	}
 
-	standalone := c.standalone
-	go func() {
-		defer func() {
-			close(session.closeDone)
-			if standalone {
-				c.closeConnection()
-			}
-		}()
+	c.receiveStream(&session.streamSession, func() func() {
 		for {
 			event, recvErr := stream.Recv()
 			if recvErr != nil {
-				if session.ctx.Err() != nil {
-					return
+				return func() {
+					handler.OnError(E.Cause(recvErr, "tailscale ping recv").Error())
 				}
-				handler.OnError(E.Cause(recvErr, "tailscale ping recv").Error())
-				return
 			}
 			handler.OnPingResult(tailscalePingResultFromGRPC(event))
 		}
-	}()
+	})
 
 	return session, nil
 }
 
-func (c *CommandClient) StartTailscaleSSHSession(opts *TailscaleSSHOptions, handler TailscaleSSHHandler) (*TailscaleSSHSession, error) {
+func (c *CommandClient) StartTailscaleSSHSession(options TailscaleSSHOptions, handler TailscaleSSHHandler) (*TailscaleSSHSession, error) {
 	client, parentCtx, err := c.getClientForCall()
 	if err != nil {
 		return nil, E.Cause(err, "start tailscale ssh session")
@@ -1236,16 +1184,16 @@ func (c *CommandClient) StartTailscaleSSHSession(opts *TailscaleSSHOptions, hand
 
 	sendErr := stream.Send(&daemon.TailscaleSSHClientMessage{
 		Message: &daemon.TailscaleSSHClientMessage_Start{Start: &daemon.TailscaleSSHStart{
-			EndpointTag:  opts.EndpointTag,
-			PeerAddress:  opts.PeerAddress,
-			Username:     opts.Username,
-			TerminalType: opts.TerminalType,
-			Columns:      opts.Columns,
-			Rows:         opts.Rows,
-			WidthPixels:  opts.WidthPixels,
-			HeightPixels: opts.HeightPixels,
-			HostKeys:     iteratorToArray[string](opts.HostKeys),
-			ForwardAgent: opts.ForwardAgent,
+			EndpointTag:  options.EndpointTag,
+			PeerAddress:  options.PeerAddress,
+			Username:     options.Username,
+			TerminalType: options.TerminalType,
+			Columns:      options.Columns,
+			Rows:         options.Rows,
+			WidthPixels:  options.WidthPixels,
+			HeightPixels: options.HeightPixels,
+			HostKeys:     options.HostKeys,
+			ForwardAgent: options.ForwardAgent,
 		}},
 	})
 	if sendErr != nil {
@@ -1253,15 +1201,17 @@ func (c *CommandClient) StartTailscaleSSHSession(opts *TailscaleSSHOptions, hand
 	}
 
 	session := &TailscaleSSHSession{
-		stream:    stream,
-		inputCh:   make(chan []byte, 8),
-		resizeCh:  make(chan tailscaleSSHResize, 1),
-		ctx:       streamCtx,
-		cancel:    cancel,
-		closeDone: make(chan struct{}),
+		streamSession: streamSession{
+			ctx:       streamCtx,
+			cancel:    cancel,
+			closeDone: make(chan struct{}),
+		},
+		inputCh:  make(chan []byte, 8),
+		resizeCh: make(chan tailscaleSSHResize, 1),
 	}
 
-	session.wg.Go(func() {
+	var sendGroup sync.WaitGroup
+	sendGroup.Go(func() {
 		for {
 			select {
 			case <-streamCtx.Done():
@@ -1291,17 +1241,20 @@ func (c *CommandClient) StartTailscaleSSHSession(opts *TailscaleSSHOptions, hand
 		}
 	})
 
-	session.wg.Go(func() {
+	c.receiveStream(&session.streamSession, func() func() {
+		defer func() {
+			cancel()
+			sendGroup.Wait()
+		}()
 		for {
 			msg, recvErr := stream.Recv()
 			if recvErr == io.EOF {
-				cancel()
-				return
+				return nil
 			}
 			if recvErr != nil {
-				handler.OnError(E.Cause(recvErr, "tailscale ssh recv").Error())
-				cancel()
-				return
+				return func() {
+					handler.OnError(E.Cause(recvErr, "tailscale ssh recv").Error())
+				}
 			}
 			switch payload := msg.GetMessage().(type) {
 			case *daemon.TailscaleSSHServerMessage_AuthBanner:
@@ -1311,23 +1264,14 @@ func (c *CommandClient) StartTailscaleSSHSession(opts *TailscaleSSHOptions, hand
 			case *daemon.TailscaleSSHServerMessage_Output:
 				handler.OnOutput(payload.Output.Data)
 			case *daemon.TailscaleSSHServerMessage_Exit:
-				handler.OnExit(payload.Exit.ExitCode, payload.Exit.Signal, payload.Exit.ErrorMessage)
-				cancel()
-				return
+				return func() {
+					handler.OnExit(payload.Exit.ExitCode, payload.Exit.Signal, payload.Exit.ErrorMessage)
+				}
 			case *daemon.TailscaleSSHServerMessage_Error:
 				handler.OnError(payload.Error.Message)
 			}
 		}
 	})
-
-	standalone := c.standalone
-	go func() {
-		session.wg.Wait()
-		close(session.closeDone)
-		if standalone {
-			c.closeConnection()
-		}
-	}()
 
 	return session, nil
 }
@@ -1349,25 +1293,21 @@ func (c *CommandClient) ProvideUSBDevices(handler USBProviderHandler) (*USBProvi
 	}
 
 	session := &USBProviderSession{
-		stream:    stream,
-		ctx:       streamCtx,
-		cancel:    cancel,
-		closeDone: make(chan struct{}),
+		streamSession: streamSession{
+			ctx:       streamCtx,
+			cancel:    cancel,
+			closeDone: make(chan struct{}),
+		},
+		stream: stream,
 	}
 
-	standalone := c.standalone
-	go func() {
-		defer close(session.closeDone)
+	c.receiveStream(&session.streamSession, func() func() {
 		for {
 			message, recvErr := stream.Recv()
-			if recvErr == io.EOF {
-				cancel()
-				break
-			}
 			if recvErr != nil {
-				handler.OnError("", E.Cause(recvErr, "usb provider recv").Error())
-				cancel()
-				break
+				return func() {
+					handler.OnError("", E.Cause(recvErr, "usb provider recv").Error())
+				}
 			}
 			switch payload := message.GetMessage().(type) {
 			case *daemon.USBServerMessage_Ready:
@@ -1380,17 +1320,14 @@ func (c *CommandClient) ProvideUSBDevices(handler USBProviderHandler) (*USBProvi
 				handler.OnError(payload.Error.GetDeviceId(), payload.Error.GetMessage())
 			}
 		}
-		if standalone {
-			c.closeConnection()
-		}
-	}()
+	})
 
 	return session, nil
 }
 
 func (c *CommandClient) SubscribeTaildropInbox(endpointTag string, handler TaildropInboxHandler) (*TaildropInboxSubscription, error) {
 	session := new(TaildropInboxSubscription)
-	err := subscribeStatus(c, &session.streamSession, "taildrop inbox", func(ctx context.Context, client daemon.StartedServiceClient) (grpc.ServerStreamingClient[daemon.TaildropInbox], error) {
+	err := subscribeStatus(c, &session.streamSession, "taildrop inbox", true, func(ctx context.Context, client *commandServiceClient) (statusStream[daemon.TaildropInbox], error) {
 		return client.SubscribeTaildropInbox(ctx, &daemon.SubscribeTaildropInboxRequest{EndpointTag: endpointTag})
 	}, func(update *daemon.TaildropInbox) {
 		handler.OnInboxUpdate(taildropInboxFromGRPC(update))
@@ -1401,7 +1338,7 @@ func (c *CommandClient) SubscribeTaildropInbox(endpointTag string, handler Taild
 	return session, nil
 }
 
-func (c *CommandClient) SendTaildropFiles(options *TaildropSendOptions, handler TaildropSendHandler) (*TaildropSendSession, error) {
+func (c *CommandClient) SendTaildropFiles(options TaildropSendOptions, handler TaildropSendHandler) (*TaildropSendSession, error) {
 	client, parentCtx, err := c.getClientForCall()
 	if err != nil {
 		return nil, E.Cause(err, "send taildrop files")
@@ -1425,7 +1362,12 @@ func (c *CommandClient) SendTaildropFiles(options *TaildropSendOptions, handler 
 		Message: &daemon.TaildropSendClientMessage_Start{Start: &daemon.TaildropSendStart{
 			EndpointTag:  options.EndpointTag,
 			PeerStableID: options.PeerStableID,
-			Files:        options.files,
+			Files: common.Map(options.Files, func(file TaildropOutgoingFile) *daemon.TaildropOutgoingFile {
+				return &daemon.TaildropOutgoingFile{
+					Name: file.Name,
+					Size: file.Size,
+				}
+			}),
 		}},
 	})
 	if sendErr != nil {
@@ -1440,25 +1382,18 @@ func (c *CommandClient) SendTaildropFiles(options *TaildropSendOptions, handler 
 		stream: stream,
 	}
 
-	standalone := c.standalone
-	go func() {
-		defer func() {
-			close(session.closeDone)
-			if standalone {
-				c.closeConnection()
-			}
-		}()
+	c.receiveStream(&session.streamSession, func() func() {
 		for {
 			message, recvErr := stream.Recv()
-			if recvErr != nil {
-				switch {
-				case recvErr == io.EOF:
+			if recvErr == io.EOF {
+				return func() {
 					handler.OnFinish("")
-				case streamCtx.Err() == nil:
+				}
+			}
+			if recvErr != nil {
+				return func() {
 					handler.OnFinish(E.Cause(recvErr, "taildrop send").Error())
 				}
-				cancel()
-				return
 			}
 			progress := message.GetProgress()
 			if progress == nil {
@@ -1470,7 +1405,7 @@ func (c *CommandClient) SendTaildropFiles(options *TaildropSendOptions, handler 
 				handler.OnProgress(progress.FileIndex, progress.SentBytes)
 			}
 		}
-	}()
+	})
 
 	return session, nil
 }
@@ -1514,14 +1449,7 @@ func (c *CommandClient) DownloadTaildropFile(endpointTag string, name string, de
 		},
 	}
 
-	standalone := c.standalone
-	go func() {
-		defer func() {
-			close(session.closeDone)
-			if standalone {
-				c.closeConnection()
-			}
-		}()
+	c.receiveStream(&session.streamSession, func() func() {
 		totalSize := firstChunk.Size
 		var (
 			downloaded   int64
@@ -1564,15 +1492,14 @@ func (c *CommandClient) DownloadTaildropFile(endpointTag string, name string, de
 		}
 		if downloadErr != nil {
 			os.Remove(destinationPath)
-			if streamCtx.Err() == nil {
+			return func() {
 				handler.OnFinish(downloadErr.Error())
 			}
-			cancel()
-			return
 		}
-		handler.OnFinish("")
-		cancel()
-	}()
+		return func() {
+			handler.OnFinish("")
+		}
+	})
 
 	return session, nil
 }

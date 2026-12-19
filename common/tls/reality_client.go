@@ -201,13 +201,6 @@ func (e *RealityClientConfig) prepareClientHello(conn net.Conn) (*utls.UConn, *r
 	}
 	uConn := utls.UClient(conn, uConfig, e.uClient.id)
 	verifier.UConn = uConn
-	// lx: SPEC 083 — апстрим здесь вырезал X25519MLKEM768 из supported_groups
-	// и key_share (костыль под utls v1.7.2, где Ecdhe гибрида и чистого X25519
-	// не различались). XTLS/REALITY@8cdf7bf (Xray ≥ v26.9.8) отвергает
-	// ClientHello без гибридного шара — молча проксирует на dest, у нас это
-	// «reality verification failed». metacubex/utls ≥ 1.8 кладёт ключи
-	// раздельно (Ecdhe / MlkemEcdhe), фильтр больше не нужен: отпечаток
-	// шлёт то, что заложено в его спеке (Chrome — GREASE, MLKEM, X25519).
 	err = uConn.BuildHandshakeState()
 	if err != nil {
 		return nil, nil, err

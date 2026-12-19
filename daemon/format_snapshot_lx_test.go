@@ -48,12 +48,12 @@ func TestFormatConfigMatchesRunningConfig_LX(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if formatted.Value != snapshot {
-		t.Fatalf("FormatConfig differs from the running-config snapshot\nformat:\n%s\nsnapshot:\n%s", formatted.Value, snapshot)
+	if formatted != snapshot {
+		t.Fatalf("FormatConfig differs from the running-config snapshot\nformat:\n%s\nsnapshot:\n%s", formatted, snapshot)
 	}
 	for _, dropped := range []string{"sni_mismatch", "read_datagram_count", "send_by_mtu", "masque", "trusttunnel"} {
-		if strings.Contains(formatted.Value, dropped) {
-			t.Fatalf("%s survived canonicalization:\n%s", dropped, formatted.Value)
+		if strings.Contains(formatted, dropped) {
+			t.Fatalf("%s survived canonicalization:\n%s", dropped, formatted)
 		}
 	}
 }

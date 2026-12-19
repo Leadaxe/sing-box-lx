@@ -26,7 +26,7 @@ func waitNetworkPaused(t *testing.T, e *Endpoint, paused bool) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		e.stateAccess.Lock()
-		applied := e.networkPaused == paused
+		applied := e.networkPausedLx == paused
 		e.stateAccess.Unlock()
 		if applied {
 			return

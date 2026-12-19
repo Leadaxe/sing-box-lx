@@ -58,11 +58,11 @@ func lxGuardSTDConfig(t *testing.T, fragment bool, recordFragment *bool) Config 
 		Logger:        logger.NOP(),
 		ServerAddress: "127.0.0.1",
 		Options: option.OutboundTLSOptions{
-			Enabled:        true,
-			ServerName:     lxGuardServerName,
-			Insecure:       true,
-			Fragment:       fragment,
-			RecordFragment: recordFragment,
+			Enabled:             true,
+			ServerName:          lxGuardServerName,
+			Insecure:            true,
+			Fragment:            lxFragmentMethod(fragment, recordFragment),
+			RecordFragmentSetLx: recordFragment != nil,
 		},
 	})
 	require.NoError(t, err)
@@ -253,8 +253,7 @@ func TestLxSniffGuardNoAttemptIsUpstream(t *testing.T) {
 func TestLxSniffGuardNoDetourDefault(t *testing.T) {
 	t.Parallel()
 	config := lxGuardSTDConfig(t, false, nil).(*STDClientConfig)
-	require.False(t, config.recordFragment)
-	require.False(t, config.fragment)
+	require.Empty(t, config.clientHello.fragment)
 	require.False(t, config.fragmentChosen)
 }
 

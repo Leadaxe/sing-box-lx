@@ -10,8 +10,8 @@ import (
 )
 
 // SPEC 073 / 165 — libbox view of a `chain` outbound's state and of the
-// config after the lx pre-pass. Objects (not bare strings) cross the gomobile
-// bridge — see RunningConfig for why.
+// config after the lx pre-pass. The configs cross the bridge as RunningConfig
+// objects, not bare strings — see RunningConfig for why.
 
 // ChainPosition — one position of the chain, in packet order (entry first).
 // Now is the node the position resolves to right now; Transparent — a `direct`
@@ -26,29 +26,21 @@ type ChainPosition struct {
 	Errors      int64
 }
 
-type ChainPositionIterator interface {
-	Next() *ChainPosition
-	HasNext() bool
-}
-
 type ChainState struct {
-	Tag       string
-	Dials     int64
-	Errors    int64
-	positions []*ChainPosition
-}
-
-func (c *ChainState) Positions() ChainPositionIterator {
-	return newIterator(c.positions)
+	Tag    string
+	Dials  int64
+	Errors int64
+	// Positions is the chain's positions in packet order (entry first).
+	Positions []ChainPosition
 }
 
 // GetChainStatus returns the state of one `chain` outbound by tag (SPEC 165:
 // unary, like the endpoint status getters).
-func (c *CommandClient) GetChainStatus(tag string) (*ChainState, error) {
-	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (*ChainState, error) {
+func (c *CommandClient) GetChainStatus(tag string) (ChainState, error) {
+	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (ChainState, error) {
 		state, err := client.GetChainStatus(ctx, &daemon.GetChainStatusRequest{Tag: tag})
 		if err != nil {
-			return nil, E.Cause(err, "get chain status")
+			return ChainState{}, E.Cause(err, "get chain status")
 		}
 		return chainStateFromGRPC(state), nil
 	})
@@ -99,10 +91,10 @@ func (c *CommandClient) GetOutboundConfig(tag string) (*RunningConfig, error) {
 	})
 }
 
-func chainStateFromGRPC(chain *daemon.ChainState) *ChainState {
-	state := &ChainState{Tag: chain.Tag, Dials: chain.Dials, Errors: chain.Errors}
+func chainStateFromGRPC(chain *daemon.ChainState) ChainState {
+	state := ChainState{Tag: chain.Tag, Dials: chain.Dials, Errors: chain.Errors}
 	for _, position := range chain.Positions {
-		state.positions = append(state.positions, &ChainPosition{
+		state.Positions = append(state.Positions, ChainPosition{
 			Tag:         position.Tag,
 			IsGroup:     position.IsGroup,
 			Now:         position.Now,

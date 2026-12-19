@@ -32,8 +32,8 @@ func (c *endpointToggleClient) SetEndpointEnabled(ctx context.Context, request *
 
 func TestCommandClientSetEndpointEnabled_LX(t *testing.T) {
 	fake := &endpointToggleClient{state: "disabled"}
-	client := NewCommandClient(nil, &CommandClientOptions{})
-	client.grpcClient = fake
+	client := NewCommandClient(nil, CommandClientOptions{})
+	client.grpcClient = &commandServiceClient{StartedServiceClient: fake}
 	result, err := client.SetEndpointEnabled("wg", false)
 	if err != nil {
 		t.Fatal(err)

@@ -63,19 +63,18 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y openjdk-17-jdk-headless
       - name: Ensure a describe-able tag
         run: git tag -f "build-aar"
-      - name: Build (make lib_android)
-        run: |
-          make lib_install
-          export PATH="$PATH:$(go env GOPATH)/bin"
-          make lib_android
+      # 1.15: libbox is built by upstream's sing-ffi (experimental/libbox/ffi.json);
+      # Makefile.lx applies the lx tags to a copy of that file.
+      - name: Build (Makefile.lx lx-libbox)
+        run: make -f Makefile.lx lx-libbox LX_FFI_PLATFORM=android LX_FFI_OUT=build/ffi
         env:
           JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
       - name: Package
         run: |
           mkdir -p dist
-          cp libbox.aar dist/
-          cp libbox-legacy.aar dist/
+          cp build/ffi/libbox.aar dist/
+          cp build/ffi/libbox-legacy.aar dist/
       - uses: actions/upload-artifact@v6
         with:
           name: android-aar-${{ inputs.branch }}
@@ -103,16 +102,13 @@ jobs:
           go-version: ${{ steps.go_pin.outputs.version }}
       - name: Ensure a describe-able tag
         run: git tag -f "build-apple"
-      - name: Build (make lib_apple)
-        run: |
-          make lib_install
-          export PATH="$PATH:$(go env GOPATH)/bin"
-          make lib_apple
+      - name: Build (Makefile.lx lx-libbox, apple)
+        run: make -f Makefile.lx lx-libbox LX_FFI_PLATFORM=apple LX_FFI_OUT=build/ffi
       - name: Package
         run: |
           mkdir -p dist
-          # xcframework is a directory bundle — zip it for the artifact.
-          ditto -c -k --sequesterRsrc --keepParent Libbox.xcframework dist/Libbox.xcframework.zip
+          # The apple platform writes ${OUT}/Libbox (see experimental/libbox/ffi.json) — zip it.
+          ditto -c -k --sequesterRsrc --keepParent build/ffi/Libbox dist/Libbox.zip
       - uses: actions/upload-artifact@v6
         with:
           name: apple-xcframework-${{ inputs.branch }}

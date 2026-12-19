@@ -4,7 +4,7 @@ package wireguard
 // or Teardown without a Resume or Rebuild since). lx: SPEC 106 — lets the
 // protocol-side tests see that a toggle reached the device.
 func (e *Endpoint) Suspended() bool {
-	return e.suspended.Load()
+	return e.idle.Load()
 }
 
 // SetWakeHookLx hands a suspended device's wake to the protocol layer. Upstream

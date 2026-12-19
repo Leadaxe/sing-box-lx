@@ -2,11 +2,7 @@ package libbox
 
 import (
 	"bytes"
-	"context"
 	"os"
-	"sync"
-
-	"github.com/sagernet/sing-box/daemon"
 )
 
 type TailscaleSSHOptions struct {
@@ -18,7 +14,7 @@ type TailscaleSSHOptions struct {
 	Rows         int32
 	WidthPixels  int32
 	HeightPixels int32
-	HostKeys     StringIterator
+	HostKeys     []string
 	ForwardAgent bool
 }
 
@@ -38,14 +34,9 @@ type tailscaleSSHResize struct {
 }
 
 type TailscaleSSHSession struct {
-	stream    daemon.StartedService_StartTailscaleSSHSessionClient
-	inputCh   chan []byte
-	resizeCh  chan tailscaleSSHResize
-	ctx       context.Context
-	cancel    context.CancelFunc
-	wg        sync.WaitGroup
-	closeOnce sync.Once
-	closeDone chan struct{}
+	streamSession
+	inputCh  chan []byte
+	resizeCh chan tailscaleSSHResize
 }
 
 func (s *TailscaleSSHSession) SendInput(data []byte) error {
@@ -70,13 +61,4 @@ func (s *TailscaleSSHSession) SendResize(columns int32, rows int32, widthPixels 
 	case <-s.ctx.Done():
 		return os.ErrClosed
 	}
-}
-
-func (s *TailscaleSSHSession) Close() error {
-	s.closeOnce.Do(func() {
-		s.cancel()
-		_ = s.stream.CloseSend()
-	})
-	<-s.closeDone
-	return nil
 }

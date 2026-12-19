@@ -16,6 +16,7 @@ import (
 	"github.com/sagernet/quic-go/http3"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/httpclient"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-quic"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
@@ -28,24 +29,27 @@ func init() {
 }
 
 type http3ClientImpl struct {
-	dialer        N.Dialer
-	tlsConfig     aTLS.Config
-	server        M.Socksaddr
-	authority     string
-	headers       http.Header
-	authorization string
-	quicConfig    *quic.Config
-	allowFallback bool
-	transport     *http3.Transport
-	closeIdle     *atomic.Bool
-	access        sync.Mutex
-	conn          *http3Conn
-	dial          *dialOffer
+	dialer           N.Dialer
+	tlsConfig        aTLS.Config
+	server           M.Socksaddr
+	authority        string
+	headers          http.Header
+	authorization    string
+	quicConfig       *quic.Config
+	allowFallback    bool
+	rotationInterval time.Duration
+	transport        *http3.Transport
+	closeIdle        *atomic.Bool
+	access           sync.Mutex
+	conn             *http3Conn
+	draining         map[*http3Conn]struct{}
+	dial             *dialOffer
 }
 
 type http3Conn struct {
 	*http3.ClientConn
-	streams int
+	streams  int
+	rotateAt time.Time
 }
 
 func newHTTP3Client(options ClientOptions, authorization string, closeIdle *atomic.Bool) (http3Client, error) {
@@ -70,27 +74,30 @@ func newHTTP3Client(options ClientOptions, authorization string, closeIdle *atom
 		headers.Del("Host")
 	}
 	return &http3ClientImpl{
-		dialer:        dialer,
-		tlsConfig:     options.TLSConfig,
-		server:        options.Server,
-		authority:     authority,
-		headers:       headers,
-		authorization: authorization,
-		quicConfig:    quicConfig,
-		allowFallback: !options.DisableVersionFallback,
-		transport:     &http3.Transport{EnableDatagrams: true, DisableCompression: true},
-		closeIdle:     closeIdle,
+		dialer:           dialer,
+		tlsConfig:        options.TLSConfig,
+		server:           options.Server,
+		authority:        authority,
+		headers:          headers,
+		authorization:    authorization,
+		quicConfig:       quicConfig,
+		allowFallback:    !options.DisableVersionFallback,
+		rotationInterval: options.ConnectionRotationInterval,
+		transport:        &http3.Transport{EnableDatagrams: true, DisableCompression: true},
+		closeIdle:        closeIdle,
 	}, nil
 }
 
 func (c *http3ClientImpl) acquire(ctx context.Context) (*http3Conn, error) {
 	for {
 		c.access.Lock()
-		if c.conn != nil && c.conn.Context().Err() == nil {
-			conn := c.conn
-			conn.streams++
-			c.access.Unlock()
-			return conn, nil
+		if conn := c.conn; conn != nil && conn.Context().Err() == nil {
+			if conn.rotateAt.IsZero() || time.Now().Before(conn.rotateAt) {
+				conn.streams++
+				c.access.Unlock()
+				return conn, nil
+			}
+			c.retire()
 		}
 		offer := c.dial
 		if offer == nil {
@@ -112,16 +119,10 @@ func (c *http3ClientImpl) acquire(ctx context.Context) (*http3Conn, error) {
 }
 
 func (c *http3ClientImpl) dialConn(ctx context.Context, offer *dialOffer) (*http3Conn, error) {
-	dialCtx := ctx
-	if deadline, ok := ctx.Deadline(); ok && c.allowFallback {
-		var cancel context.CancelFunc
-		dialCtx, cancel = context.WithTimeout(ctx, time.Until(deadline)/2)
-		defer cancel()
-	}
 	var quicConn *quic.Conn
-	rawConn, err := c.dialer.DialContext(adapter.ContextForMultiplexSession(dialCtx), N.NetworkUDP, c.server)
+	rawConn, err := c.dialer.DialContext(adapter.ContextForMultiplexSession(ctx), N.NetworkUDP, c.server)
 	if err == nil {
-		quicConn, err = qtls.DialEarly(dialCtx, rawConn, c.tlsConfig, c.quicConfig, nil)
+		quicConn, err = qtls.DialEarly(ctx, rawConn, c.tlsConfig, c.quicConfig, nil)
 		if err != nil {
 			rawConn.Close()
 		} else {
@@ -150,18 +151,37 @@ func (c *http3ClientImpl) dialConn(ctx context.Context, offer *dialOffer) (*http
 		return nil, net.ErrClosed
 	}
 	c.conn = &http3Conn{ClientConn: c.transport.NewClientConn(quicConn), streams: 1}
+	if c.rotationInterval > 0 {
+		c.conn.rotateAt = time.Now().Add(c.rotationInterval)
+	}
 	return c.conn, nil
+}
+
+func (c *http3ClientImpl) retire() {
+	conn := c.conn
+	c.conn = nil
+	if conn.streams == 0 {
+		conn.CloseWithError(0, "")
+		return
+	}
+	if c.draining == nil {
+		c.draining = make(map[*http3Conn]struct{})
+	}
+	c.draining[conn] = struct{}{}
 }
 
 func (c *http3ClientImpl) release(conn *http3Conn, keepSession bool) {
 	c.access.Lock()
 	defer c.access.Unlock()
 	conn.streams--
-	if conn.streams == 0 && !keepSession && c.closeIdle.Load() {
+	if conn.streams != 0 {
+		return
+	}
+	if conn != c.conn {
+		delete(c.draining, conn)
 		conn.CloseWithError(0, "")
-		if c.conn == conn {
-			c.conn = nil
-		}
+	} else if !keepSession && c.closeIdle.Load() {
+		c.retire()
 	}
 }
 
@@ -192,7 +212,7 @@ func (c *http3ClientImpl) openRequestStream(ctx context.Context, extendedConnect
 			if retry && errors.Is(err, http3.ErrNoMoreStreams) {
 				c.access.Lock()
 				if c.conn == conn {
-					c.conn = nil
+					c.retire()
 				}
 				c.access.Unlock()
 				c.release(conn, keepSession)
@@ -210,12 +230,30 @@ func (c *http3ClientImpl) openRequestStream(ctx context.Context, extendedConnect
 }
 
 func (c *http3ClientImpl) openStream(ctx context.Context, request *http.Request, extendedConnect bool, keepSession bool) (*http3.RequestStream, *http3Conn, error) {
-	conn, stream, err := c.openRequestStream(ctx, extendedConnect, keepSession)
+	openCtx := ctx
+	var cancel context.CancelFunc
+	if c.allowFallback {
+		timeout := C.TCPConnectTimeout
+		if deadline, ok := ctx.Deadline(); ok {
+			timeout = min(timeout, time.Until(deadline)/2)
+		}
+		openCtx, cancel = context.WithTimeout(ctx, timeout)
+	}
+	conn, stream, err := c.openRequestStream(openCtx, extendedConnect, keepSession)
+	if cancel != nil {
+		cancel()
+	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		if openCtx.Err() == context.DeadlineExceeded && errors.Is(err, context.DeadlineExceeded) {
+			err = E.Cause1(ErrHTTP3Unavailable, err)
+		}
 		return nil, nil, err
 	}
-	ctx, cancel := handshakeContextH3Lx(ctx, extendedConnect) // lx: SPEC 161 — upstream dropped its bound of the CONNECT exchange
-	defer cancel()
+	ctx, cancelHandshake := handshakeContextH3Lx(ctx, extendedConnect) // lx: SPEC 161 — upstream dropped its bound of the CONNECT exchange
+	defer cancelHandshake()
 	stop := context.AfterFunc(ctx, func() {
 		stream.CancelRead(0)
 		stream.CancelWrite(0)
@@ -292,8 +330,7 @@ func (c *http3ClientImpl) CloseIdleConnections() {
 	c.access.Lock()
 	defer c.access.Unlock()
 	if c.conn != nil && c.conn.streams == 0 {
-		c.conn.CloseWithError(0, "")
-		c.conn = nil
+		c.retire()
 	}
 }
 
@@ -305,6 +342,10 @@ func (c *http3ClientImpl) ResetConnection() {
 		c.conn.CloseWithError(0, "")
 		c.conn = nil
 	}
+	for conn := range c.draining {
+		conn.CloseWithError(0, "")
+	}
+	clear(c.draining)
 }
 
 func (c *http3ClientImpl) Close() error {

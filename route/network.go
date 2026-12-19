@@ -15,6 +15,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/lxsniffguard"
 	"github.com/sagernet/sing-box/common/settings"
+	"github.com/sagernet/sing-box/common/sourceaddr"
 	"github.com/sagernet/sing-box/common/taskmonitor"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
@@ -39,6 +40,7 @@ type NetworkManager struct {
 	logger                  logger.ContextLogger
 	router                  adapter.Router
 	interfaceFinder         *control.DefaultInterfaceFinder
+	sourceAddresses         sourceaddr.Table
 	networkInterfaces       common.TypedValue[[]adapter.NetworkInterface]
 	autoDetectInterface     bool
 	defaultOptions          adapter.NetworkOptions
@@ -60,6 +62,7 @@ type NetworkManager struct {
 	wifiMonitor             settings.WIFIMonitor
 	wifiState               adapter.WIFIState
 	networkEnvironment      uint64
+	gatewayMACAddresses     []string
 	stateAccess             sync.RWMutex
 	environmentUpdateAccess sync.Mutex
 	environmentUpdateTimer  *time.Timer
@@ -171,6 +174,11 @@ func (r *NetworkManager) Start(stage adapter.StartStage, scope *adapter.Scope) e
 			scope.Add(r.networkMonitor.Close)
 		}
 		if r.interfaceMonitor != nil {
+			sourceAddressUpdate := r.interfaceFinder.RegisterInterfaceUpdateCallback(r.sourceAddresses.Update)
+			scope.Add(func() error {
+				r.interfaceFinder.UnregisterInterfaceUpdateCallback(sourceAddressUpdate)
+				return nil
+			})
 			monitor.Start("initialize interface monitor")
 			err := r.interfaceMonitor.Start()
 			monitor.Finish()
@@ -277,6 +285,10 @@ func (r *NetworkManager) Initialize(ruleSets []adapter.RuleSet) {
 
 func (r *NetworkManager) InterfaceFinder() control.InterfaceFinder {
 	return r.interfaceFinder
+}
+
+func (r *NetworkManager) SourceAddresses() *sourceaddr.Table {
+	return &r.sourceAddresses
 }
 
 func (r *NetworkManager) UpdateInterfaces() error {

@@ -15,7 +15,6 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/experimental/deprecated"
 	"github.com/sagernet/sing-box/option"
-	"github.com/sagernet/sing/common"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/json/badoption"
 )
@@ -60,14 +59,22 @@ func resolveLegacyOptions(ctx context.Context, options *option.MASQUEOutboundOpt
 		usedLegacy = true
 	}
 
+	// The split is one method since upstream folded `record_fragment` into
+	// `fragment`: the legacy pair maps onto it as tls does, and both at once
+	// are mutually exclusive there as well.
 	//nolint:staticcheck
-	if options.Fragment {
-		tlsOptions.Fragment = true
-		usedLegacy = true
-	}
-	//nolint:staticcheck
-	if options.RecordFragment {
-		tlsOptions.RecordFragment = common.Ptr(true)
+	if options.Fragment || options.RecordFragment {
+		method := option.TLSFragment(C.TLSFragmentSegment)
+		if options.RecordFragment {
+			method = C.TLSFragmentRecord
+		}
+		if options.Fragment && options.RecordFragment {
+			return E.New("masque: deprecated `fragment` and `record_fragment` are mutually exclusive — use `tls.fragment`")
+		}
+		if tlsOptions.Fragment != "" && tlsOptions.Fragment != method {
+			return E.New("masque: `tls.fragment` and deprecated `fragment`/`record_fragment` disagree — remove the latter")
+		}
+		tlsOptions.Fragment = method
 		usedLegacy = true
 	}
 	//nolint:staticcheck
@@ -128,7 +135,7 @@ func warnUnsupportedTLSOptions(ctx context.Context, logger interface {
 	if len(unsupported) > 0 {
 		ignored = append(ignored, strings.Join(unsupported, ", ")+" (not supported for masque)")
 	}
-	if transport == "h3" && (tlsOptions.Fragment || tlsOptions.RecordFragmentEnabled()) {
+	if transport == "h3" && tlsOptions.Fragment != "" {
 		// h3 carries TLS inside QUIC, not over TCP: there is no TLS record
 		// stream to split. See SPEC 060.
 		ignored = append(ignored, "fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)")

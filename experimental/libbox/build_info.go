@@ -29,10 +29,9 @@ type AndroidVPNType struct {
 	GoVersion string
 }
 
-func ReadAndroidVPNType(publicSourceDirList StringIterator) (*AndroidVPNType, error) {
-	apkPathList := iteratorToArray[string](publicSourceDirList)
+func ReadAndroidVPNType(publicSourceDirList []string) (AndroidVPNType, error) {
 	var lastError error
-	for _, apkPath := range apkPathList {
+	for _, apkPath := range publicSourceDirList {
 		androidVPNType, err := readAndroidVPNType(apkPath)
 		if androidVPNType == nil {
 			if err != nil {
@@ -40,9 +39,9 @@ func ReadAndroidVPNType(publicSourceDirList StringIterator) (*AndroidVPNType, er
 			}
 			continue
 		}
-		return androidVPNType, nil
+		return *androidVPNType, nil
 	}
-	return nil, lastError
+	return AndroidVPNType{}, lastError
 }
 
 func readAndroidVPNType(publicSourceDir string) (*AndroidVPNType, error) {

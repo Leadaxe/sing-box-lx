@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json/badoption"
 )
@@ -66,13 +67,23 @@ func TestResolveLegacyBools(t *testing.T) {
 		opts.SkipCertVerify = true
 		//nolint:staticcheck
 		opts.RecordFragment = true
-		//nolint:staticcheck
-		opts.Fragment = true
 		if err := resolveLegacyOptions(context.Background(), opts); err != nil {
 			t.Fatal(err)
 		}
-		if !opts.TLS.Insecure || !opts.TLS.RecordFragmentEnabled() || !opts.TLS.Fragment {
+		if !opts.TLS.Insecure || opts.TLS.Fragment != C.TLSFragmentRecord {
 			t.Errorf("legacy true must carry over: %+v", opts.TLS)
+		}
+	})
+
+	// One split method since upstream folded record_fragment into fragment.
+	t.Run("legacy fragment and record_fragment are exclusive", func(t *testing.T) {
+		opts := &option.MASQUEOutboundOptions{}
+		//nolint:staticcheck
+		opts.RecordFragment = true
+		//nolint:staticcheck
+		opts.Fragment = true
+		if err := resolveLegacyOptions(context.Background(), opts); err == nil {
+			t.Fatal("both legacy split flags must be rejected")
 		}
 	})
 
@@ -164,8 +175,8 @@ func TestWarnUnsupportedTLSOptions(t *testing.T) {
 		{"engine", "h2", &option.OutboundTLSOptions{Engine: "apple"}, "masque: ignored in `tls`: `engine` (not supported for masque)"},
 		{"go engine", "h2", &option.OutboundTLSOptions{Engine: "go"}, ""},
 		{"ktls", "h2", &option.OutboundTLSOptions{KernelRx: true}, "masque: ignored in `tls`: `kernel_rx` (not supported for masque)"},
-		{"fragment on h3", "h3", &option.OutboundTLSOptions{Fragment: true}, "masque: ignored in `tls`: fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)"},
-		{"fragment on h2", "h2", &option.OutboundTLSOptions{Fragment: true}, ""},
+		{"fragment on h3", "h3", &option.OutboundTLSOptions{Fragment: C.TLSFragmentSegment}, "masque: ignored in `tls`: fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)"},
+		{"fragment on h2", "h2", &option.OutboundTLSOptions{Fragment: C.TLSFragmentSegment}, ""},
 		{
 			"everything at once", "h3",
 			&option.OutboundTLSOptions{
@@ -176,7 +187,7 @@ func TestWarnUnsupportedTLSOptions(t *testing.T) {
 				Reality:  &option.OutboundRealityOptions{Enabled: true},
 				KernelTx: true,
 				KernelRx: true,
-				Fragment: true,
+				Fragment: C.TLSFragmentSegment,
 			},
 			"masque: ignored in `tls`: `alpn` (ALPN follows `vhttp`); `engine`, `ech`, `utls`, `reality`, `kernel_tx`, `kernel_rx` (not supported for masque); fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)",
 		},

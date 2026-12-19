@@ -422,12 +422,18 @@ type deadlineRecordingDialer struct {
 	N.Dialer
 	sawDeadline atomic.Bool
 	dials       atomic.Int32
+	// shortest remaining time of a dial deadline, in nanoseconds; 0 = none
+	shortest atomic.Int64
 }
 
 func (d *deadlineRecordingDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	d.dials.Add(1)
-	if _, hasDeadline := ctx.Deadline(); hasDeadline {
+	if deadline, hasDeadline := ctx.Deadline(); hasDeadline {
 		d.sawDeadline.Store(true)
+		remaining := int64(time.Until(deadline))
+		if current := d.shortest.Load(); current == 0 || remaining < current {
+			d.shortest.Store(remaining)
+		}
 	}
 	return d.Dialer.DialContext(ctx, network, destination)
 }

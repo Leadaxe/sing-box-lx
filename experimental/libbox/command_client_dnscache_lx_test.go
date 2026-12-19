@@ -32,8 +32,8 @@ func (c *dnsCacheClient) ClearDNSCache(ctx context.Context, empty *emptypb.Empty
 
 func TestCommandClientClearDNSCache_LX(t *testing.T) {
 	fake := &dnsCacheClient{}
-	client := NewCommandClient(nil, &CommandClientOptions{})
-	client.grpcClient = fake
+	client := NewCommandClient(nil, CommandClientOptions{})
+	client.grpcClient = &commandServiceClient{StartedServiceClient: fake}
 	err := client.ClearDNSCache()
 	if err != nil || fake.calls != 1 {
 		t.Fatalf("clear: err=%v calls=%d", err, fake.calls)

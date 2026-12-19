@@ -1,6 +1,6 @@
 package libbox
 
-// lx: SPEC 139 §3.5 — gomobile view of the routed STUN test: the result with
+// lx: SPEC 139 §3.5 — libbox view of the routed STUN test: the result with
 // the lx fields and the handler that also receives the stages. Upstream
 // STUNTestHandler and STUNTestResult stay as they are; over a routed test they
 // deliver the phases and the result without the stages.
@@ -34,8 +34,8 @@ type STUNTestStagesResult struct {
 // OnResult with Error and RootCause set, as in the connection test; OnError
 // fires only on a transport failure of the stream.
 type STUNTestStagesHandler interface {
-	OnProgress(progress *STUNTestProgress)
-	OnStage(stage *ConnectionTestStage)
-	OnResult(result *STUNTestStagesResult)
+	OnProgress(progress STUNTestProgress)
+	OnStage(stage ConnectionTestStage)
+	OnResult(result STUNTestStagesResult)
 	OnError(message string)
 }

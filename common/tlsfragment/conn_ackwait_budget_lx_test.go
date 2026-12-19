@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	C "github.com/sagernet/sing-box/constant"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -52,7 +54,8 @@ func TestAckWaitBudgetLx(t *testing.T) {
 	}
 	_ = tcpConn.SetWriteDeadline(time.Time{})
 
-	fragmentConn := NewConn(tcpConn, context.Background(), true, false, 0)
+	fragmentConn, err := NewConn(tcpConn, context.Background(), C.TLSFragmentSegment, 0)
+	require.NoError(t, err)
 	start := time.Now()
 	for i := 0; i < 3; i++ {
 		require.NoError(t, fragmentConn.writeAndWaitAckLx([]byte("fragment")))

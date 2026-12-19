@@ -34,6 +34,15 @@ func sized(first byte, n int) []byte {
 	return b
 }
 
+// sniffWireGuardBoth runs upstream's sniffer and the lx one after it, as the
+// default order and the "wireguard" sniffer name do.
+func sniffWireGuardBoth(metadata *adapter.InboundContext, packet []byte) error {
+	if sniff.WireGuard(context.TODO(), metadata, packet) == nil {
+		return nil
+	}
+	return sniff.WireGuardLx(context.TODO(), metadata, packet)
+}
+
 func TestSniffWireGuard(t *testing.T) {
 	t.Parallel()
 	for name, pkt := range map[string][]byte{
@@ -47,7 +56,7 @@ func TestSniffWireGuard(t *testing.T) {
 		"transport-1280+32": sized(4, 1280+32),
 	} {
 		var metadata adapter.InboundContext
-		require.NoError(t, sniff.WireGuard(context.TODO(), &metadata, pkt), name)
+		require.NoError(t, sniffWireGuardBoth(&metadata, pkt), name)
 		require.Equal(t, C.ProtocolWireGuard, metadata.Protocol, name)
 	}
 }
@@ -67,7 +76,7 @@ func TestSniffNotWireGuard(t *testing.T) {
 		"stun-binding":          mustHex(t, "000100002112a442"+"000000000000000000000000"),
 	} {
 		var metadata adapter.InboundContext
-		require.Error(t, sniff.WireGuard(context.TODO(), &metadata, pkt), name)
+		require.Error(t, sniffWireGuardBoth(&metadata, pkt), name)
 		require.Empty(t, metadata.Protocol, name)
 	}
 }
@@ -85,6 +94,6 @@ func TestSniffWireGuardBeforeUTP(t *testing.T) {
 	require.Empty(t, utpOnly.Protocol)
 
 	var ordered adapter.InboundContext
-	require.NoError(t, sniff.PeekPacket(context.TODO(), &ordered, pkt, sniff.WireGuard, sniff.UTP))
+	require.NoError(t, sniff.PeekPacket(context.TODO(), &ordered, pkt, sniff.WireGuard, sniff.WireGuardLx, sniff.UTP))
 	require.Equal(t, C.ProtocolWireGuard, ordered.Protocol)
 }

@@ -26,7 +26,7 @@
 |   UDP   | `wireguard`  |      /      |     /      |
 | TCP/UDP |  `openvpn`   |      /      |     /      |
 |   UDP   |    `ike`     |      /      |     /      |
-|   UDP   | `tailscale`  |      /      |     /      |
+|   UDP   | `tailscale-disco` |  /  |     /      |
 | TCP/UDP |    `sip`     | Request-URI |     /      |
 
 |         QUIC 客户端         |     类型     |

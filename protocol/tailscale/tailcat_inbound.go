@@ -19,6 +19,7 @@ import (
 	"github.com/sagernet/sing-box/service/oomkiller"
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/bufio"
+	"github.com/sagernet/sing/common/canceler"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -246,5 +247,6 @@ func (i *TailcatInbound) NewPacketConnectionEx(ctx context.Context, conn N.Packe
 	metadata.Destination = destination
 	i.logger.InfoContext(ctx, "inbound packet connection from ", source)
 	i.logger.InfoContext(ctx, "inbound packet connection to ", metadata.Destination)
+	ctx, conn = canceler.NewPacketConn(ctx, conn, C.UDPTimeout)
 	i.router.RoutePacketConnectionEx(ctx, conn, metadata, onClose)
 }

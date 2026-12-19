@@ -28,11 +28,9 @@ func TestGetURLResultFromGRPC_Headers_LX(t *testing.T) {
 			ResponseHeaders: []*daemon.HttpHeaderPair{{Key: "Server", Value: "hop"}},
 		}},
 	})
-	headers := result.Headers()
 	var got []string
-	for headers.HasNext() {
-		header := headers.Next()
-		got = append(got, header.Key()+"="+header.Value())
+	for _, header := range result.Headers() {
+		got = append(got, header.Key+"="+header.Value)
 	}
 	if want := []string{"Cf-Ray=abc", "Set-Cookie=b=2", "Set-Cookie=a=1"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("headers = %v, want %v", got, want)
@@ -41,20 +39,20 @@ func TestGetURLResultFromGRPC_Headers_LX(t *testing.T) {
 		t.Fatal("headersTruncated lost")
 	}
 	redirects := result.Redirects()
-	if redirects.Len() != 1 {
-		t.Fatalf("redirects len %d", redirects.Len())
+	if len(redirects) != 1 {
+		t.Fatalf("redirects len %d", len(redirects))
 	}
-	hop := redirects.Next()
-	if hop.Link() != "http://example.org/" || hop.Status() != 301 || hop.Location() != "https://www.example.org/" || hop.RemoteAddr() != "93.184.215.14:80" {
+	hop := redirects[0]
+	if hop.Link != "http://example.org/" || hop.Status != 301 || hop.Location != "https://www.example.org/" || hop.RemoteAddr != "93.184.215.14:80" {
 		t.Fatalf("hop: %+v", hop)
 	}
-	if header := hop.Headers().Next(); header.Key() != "Server" || header.Value() != "hop" {
-		t.Fatalf("hop header: %+v", header)
+	if len(hop.Headers) != 1 || hop.Headers[0].Key != "Server" || hop.Headers[0].Value != "hop" {
+		t.Fatalf("hop headers: %+v", hop.Headers)
 	}
 
 	empty := getURLResultFromGRPC(&daemon.GetURLViaOutboundResponse{HttpStatus: 204})
-	if empty.Headers().HasNext() || empty.Redirects().HasNext() || empty.HeadersTruncated() {
-		t.Fatal("an answer without headers must yield empty iterators")
+	if len(empty.Headers()) != 0 || len(empty.Redirects()) != 0 || empty.HeadersTruncated() {
+		t.Fatal("an answer without headers must yield empty lists")
 	}
 }
 
@@ -65,26 +63,27 @@ func TestConnectionTestResultFromGRPC_Headers_LX(t *testing.T) {
 		ResponseHeaders:  []*daemon.HttpHeaderPair{{Key: "Location", Value: "/next"}},
 		HeadersTruncated: true,
 	})
-	if header := result.Headers().Next(); header.Key() != "Location" || header.Value() != "/next" || !result.HeadersTruncated() {
-		t.Fatalf("result headers: %+v", header)
+	if len(result.Headers) != 1 || result.Headers[0].Key != "Location" || result.Headers[0].Value != "/next" || !result.HeadersTruncated {
+		t.Fatalf("result headers: %+v", result.Headers)
 	}
 }
 
-// The new objects stay within what gomobile binds.
-func TestGetURLHeadersGomobileSignatures_LX(t *testing.T) {
+// The result object's methods stay within what the bindings carry: scalars,
+// []byte, objects and slices of plain structs.
+func TestGetURLHeadersBindingSignatures_LX(t *testing.T) {
 	t.Parallel()
 	allowed := func(kind reflect.Type) bool {
 		switch kind.Kind() {
 		case reflect.Int32, reflect.Int64, reflect.Bool, reflect.String, reflect.Interface:
 			return true
 		case reflect.Slice:
-			return kind.Elem().Kind() == reflect.Uint8
+			return kind.Elem().Kind() == reflect.Uint8 || kind.Elem().Kind() == reflect.Struct
 		case reflect.Pointer:
 			return kind.Elem().Kind() == reflect.Struct
 		}
 		return false
 	}
-	for _, value := range []any{&GetURLResult{}, &GetURLRedirect{}, &HTTPHeader{}} {
+	for _, value := range []any{&GetURLResult{}} {
 		valueType := reflect.TypeOf(value)
 		for i := 0; i < valueType.NumMethod(); i++ {
 			method := valueType.Method(i)

@@ -65,6 +65,10 @@ func UTP(_ context.Context, metadata *adapter.InboundContext, packet []byte) err
 		return os.ErrInvalid
 	}
 
+	if isWireGuardHandshake(packet) {
+		return os.ErrInvalid
+	}
+
 	// Validate the extensions
 	extension := packet[1]
 	reader := bytes.NewReader(packet[20:])

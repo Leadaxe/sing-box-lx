@@ -265,7 +265,11 @@ func (r *Router) fastFailRouteLx(ctx context.Context, metadata *adapter.InboundC
 	if result, refused := r.fastFailRefuseLx(ctx, metadata, packetDestination, outbound, checks); refused {
 		return result
 	}
-	chain, err := resolveOutbound(outbound, metadata.Network)
+	// A copy: resolveOutbound drops the addresses of a route-only
+	// resolution for an outbound that does not need them, and the judgement
+	// below still reads them.
+	lookup := *metadata
+	chain, err := resolveOutbound(outbound, &lookup)
 	if err != nil {
 		return accept
 	}

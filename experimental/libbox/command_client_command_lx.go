@@ -12,49 +12,35 @@ import (
 // DnsQuery is the libbox view of one DNS resolution (SPEC 018). Failed marks
 // timeout/SERVFAIL/rejected; Rcode is -1 when there was no response. Answers is the full
 // response (CNAME hops + A/AAAA) in order, present only when SubscribeDNSQueries was asked
-// to include it. ProcessInfo carries the same app attribution as a Connection.
+// to include it. ProcessInfo carries the same app attribution as a Connection; it is valid
+// only when HasProcessInfo is set.
 type DnsQuery struct {
-	Domain        string
-	QueryType     int32
-	Rcode         int32
-	TTL           int32
-	Source        string
-	Failed        bool
-	Error         string
-	DNSServer     string // which DNS server (transport) resolved this (SPEC 018); for a group — the answering member (SPEC 035)
-	DNSServerType string // udp / tls / https / quic
-	Fanned        bool   // the query involved a group fan-out: rescue / election / parallel (SPEC 035)
-	Survival      bool   // answered via the least dirty server — no clean members (SPEC 035)
-	ProcessInfo   *ProcessInfo
-	answers       []*DnsAnswer
-	outbound      []string
-	groupPath     []string
-	attempts      []*DnsGroupAttempt
-}
-
-// Answers returns the resolution's resource records (CNAME chain + final addresses) in
-// wire order. Empty unless includeAnswers was set on the subscription.
-func (q *DnsQuery) Answers() DnsAnswerIterator {
-	return newIterator(q.answers)
-}
-
-// Outbound returns the channel the query went out through: the DNS server's detour, with a
-// selector expanded to its live node. Empty on cached/optimistic (the query never left).
-func (q *DnsQuery) Outbound() StringIterator {
-	return newIterator(q.outbound)
-}
-
-// GroupPath returns the DNS-group nesting the query went through, inside-out (SPEC 035).
-// Empty = the query did not go through a group (or was served from the group's cache).
-func (q *DnsQuery) GroupPath() StringIterator {
-	return newIterator(q.groupPath)
-}
-
-// Attempts returns the probe chronology of the query through its group(s), snapshotted at
-// answer time — race stragglers that resolved later are absent by design; the completed
-// picture is GetDNSGroups. Empty for non-group queries and cache hits. SPEC 035.
-func (q *DnsQuery) Attempts() DnsGroupAttemptIterator {
-	return newIterator(q.attempts)
+	Domain         string
+	QueryType      int32
+	Rcode          int32
+	TTL            int32
+	Source         string
+	Failed         bool
+	Error          string
+	DNSServer      string // which DNS server (transport) resolved this (SPEC 018); for a group — the answering member (SPEC 035)
+	DNSServerType  string // udp / tls / https / quic
+	Fanned         bool   // the query involved a group fan-out: rescue / election / parallel (SPEC 035)
+	Survival       bool   // answered via the least dirty server — no clean members (SPEC 035)
+	HasProcessInfo bool
+	ProcessInfo    ProcessInfo
+	// Answers is the resolution's resource records (CNAME chain + final addresses) in
+	// wire order. Empty unless includeAnswers was set on the subscription.
+	Answers []DnsAnswer
+	// Outbound is the channel the query went out through: the DNS server's detour, with a
+	// selector expanded to its live node. Empty on cached/optimistic (the query never left).
+	Outbound []string
+	// GroupPath is the DNS-group nesting the query went through, inside-out (SPEC 035).
+	// Empty = the query did not go through a group (or was served from the group's cache).
+	GroupPath []string
+	// Attempts is the probe chronology of the query through its group(s), snapshotted at
+	// answer time — race stragglers that resolved later are absent by design; the completed
+	// picture is GetDNSGroups. Empty for non-group queries and cache hits. SPEC 035.
+	Attempts []DnsGroupAttempt
 }
 
 // DnsGroupAttempt is one resolved member probe of a DNS group (SPEC 035). Outcome is one
@@ -67,11 +53,6 @@ type DnsGroupAttempt struct {
 	RTTMs      int32
 }
 
-type DnsGroupAttemptIterator interface {
-	Next() *DnsGroupAttempt
-	HasNext() bool
-}
-
 // DnsAnswer is one resource record. Type is dns.Type; RData is the textual record (CNAME
 // target or IP). Kept distinct from the final IP so a client can rebuild the CNAME chain.
 type DnsAnswer struct {
@@ -79,11 +60,6 @@ type DnsAnswer struct {
 	Type  int32
 	RData string
 	TTL   int32
-}
-
-type DnsAnswerIterator interface {
-	Next() *DnsAnswer
-	HasNext() bool
 }
 
 // handleDNSStream multiplexes the SPEC 018 DNS-query stream into the CommandClient exactly
@@ -112,8 +88,8 @@ func (c *CommandClient) handleDNSStream(client daemon.StartedServiceClient, ctx 
 	}
 }
 
-func dnsQueryFromGRPC(event *daemon.DnsQueryEvent) *DnsQuery {
-	query := &DnsQuery{
+func dnsQueryFromGRPC(event *daemon.DnsQueryEvent) DnsQuery {
+	query := DnsQuery{
 		Domain:        event.Domain,
 		QueryType:     int32(event.QueryType),
 		Rcode:         event.Rcode,
@@ -125,11 +101,11 @@ func dnsQueryFromGRPC(event *daemon.DnsQueryEvent) *DnsQuery {
 		DNSServerType: event.DnsServerType,
 		Fanned:        event.Fanned,
 		Survival:      event.Survival,
-		outbound:      event.Outbound,
-		groupPath:     event.DnsGroupPath,
+		Outbound:      event.Outbound,
+		GroupPath:     event.DnsGroupPath,
 	}
 	for _, attempt := range event.Attempts {
-		query.attempts = append(query.attempts, &DnsGroupAttempt{
+		query.Attempts = append(query.Attempts, DnsGroupAttempt{
 			Server:     attempt.Server,
 			ServerType: attempt.ServerType,
 			Outcome:    attempt.Outcome,
@@ -137,16 +113,17 @@ func dnsQueryFromGRPC(event *daemon.DnsQueryEvent) *DnsQuery {
 		})
 	}
 	if event.ProcessInfo != nil {
-		query.ProcessInfo = &ProcessInfo{
+		query.HasProcessInfo = true
+		query.ProcessInfo = ProcessInfo{
 			ProcessID:    int64(event.ProcessInfo.ProcessId),
 			UserID:       event.ProcessInfo.UserId,
 			UserName:     event.ProcessInfo.UserName,
 			ProcessPath:  event.ProcessInfo.ProcessPath,
-			packageNames: event.ProcessInfo.PackageNames,
+			PackageNames: event.ProcessInfo.PackageNames,
 		}
 	}
 	for _, answer := range event.Answers {
-		query.answers = append(query.answers, &DnsAnswer{
+		query.Answers = append(query.Answers, DnsAnswer{
 			Name:  answer.Name,
 			Type:  int32(answer.Type),
 			RData: answer.Rdata,
@@ -184,17 +161,17 @@ type URLTestOutboundResult struct {
 // instance and calling Disconnect() on it — its c.cancel()+conn.Close() reach the test
 // ctx without touching other streams. No server-side batch RPC exists yet (deferred, see
 // SPEC 015 §5). Detail: CLIENT_FEEDBACK_urltest_cancel_binding.md.
-func (c *CommandClient) URLTestOutbound(outboundTag string, link string, timeout int32) (*URLTestOutboundResult, error) {
-	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (*URLTestOutboundResult, error) {
+func (c *CommandClient) URLTestOutbound(outboundTag string, link string, timeout int32) (URLTestOutboundResult, error) {
+	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (URLTestOutboundResult, error) {
 		response, err := client.URLTestOutbound(ctx, &daemon.URLTestOutboundRequest{
 			OutboundTag: outboundTag,
 			Link:        link,
 			Timeout:     uint32(timeout),
 		})
 		if err != nil {
-			return nil, E.Cause(err, "url test outbound")
+			return URLTestOutboundResult{}, E.Cause(err, "url test outbound")
 		}
-		return &URLTestOutboundResult{
+		return URLTestOutboundResult{
 			Delay: int32(response.Delay),
 			Error: response.Error,
 		}, nil
@@ -203,17 +180,16 @@ func (c *CommandClient) URLTestOutbound(outboundTag string, link string, timeout
 
 // GetRules returns a snapshot of the routing rule table — route rules and DNS rules,
 // split by IsDNS. Route fields match the Clash /rules shape; DNS rules go beyond Clash,
-// which never exposed them. The result is an iterator for gomobile binding parity with
-// the other libbox list accessors.
-func (c *CommandClient) GetRules() (RuleIterator, error) {
-	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (RuleIterator, error) {
+// which never exposed them.
+func (c *CommandClient) GetRules() ([]Rule, error) {
+	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) ([]Rule, error) {
 		ruleList, err := client.GetRules(ctx, &emptypb.Empty{})
 		if err != nil {
 			return nil, E.Cause(err, "get rules")
 		}
-		rules := make([]*Rule, 0, len(ruleList.Rules))
+		rules := make([]Rule, 0, len(ruleList.Rules))
 		for _, rule := range ruleList.Rules {
-			rules = append(rules, &Rule{
+			rules = append(rules, Rule{
 				Type:    rule.Type,
 				Payload: rule.Payload,
 				Action:  rule.Action,
@@ -225,7 +201,7 @@ func (c *CommandClient) GetRules() (RuleIterator, error) {
 				Download:   rule.Download,
 			})
 		}
-		return newIterator(rules), nil
+		return rules, nil
 	})
 }
 
@@ -234,41 +210,40 @@ func (c *CommandClient) GetRules() (RuleIterator, error) {
 // the subscription only delivers an initial snapshot if its stream opened; a lost or
 // never-opened stream left the client unable to re-read group state (empty main screen).
 // This getter closes that gap without recreating the client. Reuses the same gRPC→libbox
-// conversion as the subscription, so the returned iterator is identical in shape.
-func (c *CommandClient) GetGroups() (OutboundGroupIterator, error) {
-	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (OutboundGroupIterator, error) {
+// conversion as the subscription, so the returned list is identical in shape.
+func (c *CommandClient) GetGroups() ([]OutboundGroup, error) {
+	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) ([]OutboundGroup, error) {
 		groups, err := client.GetGroups(ctx, &emptypb.Empty{})
 		if err != nil {
 			return nil, E.Cause(err, "get groups")
 		}
-		return outboundGroupIteratorFromGRPC(groups), nil
+		return outboundGroupsFromGRPC(groups), nil
 	})
 }
 
 // GetGroup returns one group with the full status (SPEC 168 §6.1): every member with
 // its penalties, the state of the runs and the settings. GetGroups and the CommandGroup
-// subscription carry the lean list. Reuses the gRPC→libbox conversion of GetGroups and
-// returns the group object, not a string (see RunningConfig).
-func (c *CommandClient) GetGroup(tag string) (*OutboundGroup, error) {
-	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (*OutboundGroup, error) {
+// subscription carry the lean list. Reuses the gRPC→libbox conversion of GetGroups.
+func (c *CommandClient) GetGroup(tag string) (OutboundGroup, error) {
+	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (OutboundGroup, error) {
 		g, err := client.GetGroup(ctx, &daemon.GetGroupRequest{Tag: tag})
 		if err != nil {
-			return nil, E.Cause(err, "get group")
+			return OutboundGroup{}, E.Cause(err, "get group")
 		}
-		return outboundGroupIteratorFromGRPC(&daemon.Groups{Group: []*daemon.Group{g}}).Next(), nil
+		return outboundGroupsFromGRPC(&daemon.Groups{Group: []*daemon.Group{g}})[0], nil
 	})
 }
 
 // GetOutbounds returns a pull snapshot of the flat outbound/endpoint list — the same
 // data SubscribeOutbounds pushes. Needed alongside GetGroups because standalone outbounds
 // and endpoints (WG/AWG/Tailscale) appear only in this flat list, not in CommandGroup.
-func (c *CommandClient) GetOutbounds() (OutboundGroupItemIterator, error) {
-	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (OutboundGroupItemIterator, error) {
+func (c *CommandClient) GetOutbounds() ([]OutboundGroupItem, error) {
+	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) ([]OutboundGroupItem, error) {
 		list, err := client.GetOutbounds(ctx, &emptypb.Empty{})
 		if err != nil {
 			return nil, E.Cause(err, "get outbounds")
 		}
-		return outboundGroupItemListFromGRPC(list), nil
+		return outboundGroupItemsFromGRPC(list), nil
 	})
 }
 
@@ -341,70 +316,44 @@ type GetURLResult struct {
 	contentType      string
 	remoteAddr       string
 	elapsedMs        int32
-	headers          []*HTTPHeader
+	headers          []HTTPHeader
 	headersTruncated bool
-	redirects        []*GetURLRedirect
+	redirects        []GetURLRedirect
 }
 
 // HTTPHeader is one response header (SPEC 058 §2.4). Names come in Go's canonical
-// form ("Cf-Ray"); compare them case-insensitively.
+// form ("Cf-Ray"); compare them case-insensitively. A header list comes with names
+// sorted, repeated values of one name (Set-Cookie) as separate entries in arrival
+// order. The arrival order of different names is not preserved.
 type HTTPHeader struct {
-	key   string
-	value string
-}
-
-func (h *HTTPHeader) Key() string   { return h.key }
-func (h *HTTPHeader) Value() string { return h.value }
-
-// HTTPHeaderIterator walks response headers: names sorted, repeated values of one
-// name (Set-Cookie) as separate entries in arrival order. The arrival order of
-// different names is not preserved.
-type HTTPHeaderIterator interface {
-	Len() int32
-	HasNext() bool
-	Next() *HTTPHeader
+	Key   string
+	Value string
 }
 
 // GetURLRedirect is one redirect followed on the way to the final response.
 type GetURLRedirect struct {
-	link       string
-	status     int32
-	location   string
-	remoteAddr string
-	headers    []*HTTPHeader
-}
-
-// Link returns the URL requested at this hop.
-func (r *GetURLRedirect) Link() string { return r.link }
-
-// Status returns the 3xx status of this hop.
-func (r *GetURLRedirect) Status() int32 { return r.status }
-
-// Location returns where this hop sent the request next.
-func (r *GetURLRedirect) Location() string { return r.location }
-
-// RemoteAddr returns the address of this hop's connection, as GetURLResult.RemoteAddr.
-func (r *GetURLRedirect) RemoteAddr() string { return r.remoteAddr }
-
-// Headers returns this hop's response headers. Hop headers are dropped first
-// when the shared 16 KiB budget runs out; status and Location always stay.
-func (r *GetURLRedirect) Headers() HTTPHeaderIterator { return newIterator(r.headers) }
-
-type GetURLRedirectIterator interface {
-	Len() int32
-	HasNext() bool
-	Next() *GetURLRedirect
+	// Link is the URL requested at this hop.
+	Link string
+	// Status is the 3xx status of this hop.
+	Status int32
+	// Location is where this hop sent the request next.
+	Location string
+	// RemoteAddr is the address of this hop's connection, as GetURLResult.RemoteAddr.
+	RemoteAddr string
+	// Headers is this hop's response headers. Hop headers are dropped first
+	// when the shared 16 KiB budget runs out; status and Location always stay.
+	Headers []HTTPHeader
 }
 
 func getURLResultFromGRPC(response *daemon.GetURLViaOutboundResponse) *GetURLResult {
-	var redirects []*GetURLRedirect
+	var redirects []GetURLRedirect
 	for _, hop := range response.Redirects {
-		redirects = append(redirects, &GetURLRedirect{
-			link:       hop.GetLink(),
-			status:     int32(hop.GetHttpStatus()),
-			location:   hop.GetLocation(),
-			remoteAddr: hop.GetRemoteAddr(),
-			headers:    httpHeadersFromGRPC(hop.GetResponseHeaders()),
+		redirects = append(redirects, GetURLRedirect{
+			Link:       hop.GetLink(),
+			Status:     int32(hop.GetHttpStatus()),
+			Location:   hop.GetLocation(),
+			RemoteAddr: hop.GetRemoteAddr(),
+			Headers:    httpHeadersFromGRPC(hop.GetResponseHeaders()),
 		})
 	}
 	return &GetURLResult{
@@ -421,13 +370,13 @@ func getURLResultFromGRPC(response *daemon.GetURLViaOutboundResponse) *GetURLRes
 	}
 }
 
-func httpHeadersFromGRPC(pairs []*daemon.HttpHeaderPair) []*HTTPHeader {
+func httpHeadersFromGRPC(pairs []*daemon.HttpHeaderPair) []HTTPHeader {
 	if len(pairs) == 0 {
 		return nil
 	}
-	headers := make([]*HTTPHeader, 0, len(pairs))
+	headers := make([]HTTPHeader, 0, len(pairs))
 	for _, pair := range pairs {
-		headers = append(headers, &HTTPHeader{key: pair.GetKey(), value: pair.GetValue()})
+		headers = append(headers, HTTPHeader{Key: pair.GetKey(), Value: pair.GetValue()})
 	}
 	return headers
 }
@@ -467,8 +416,8 @@ func (r *GetURLResult) ElapsedMs() int32 {
 }
 
 // Headers returns the headers of the final response (SPEC 058 §2.4).
-func (r *GetURLResult) Headers() HTTPHeaderIterator {
-	return newIterator(r.headers)
+func (r *GetURLResult) Headers() []HTTPHeader {
+	return r.headers
 }
 
 // HeadersTruncated reports that whole headers were dropped by the 16 KiB budget,
@@ -478,8 +427,8 @@ func (r *GetURLResult) HeadersTruncated() bool {
 }
 
 // Redirects returns the redirects followed before the final response, in order.
-func (r *GetURLResult) Redirects() GetURLRedirectIterator {
-	return newIterator(r.redirects)
+func (r *GetURLResult) Redirects() []GetURLRedirect {
+	return r.redirects
 }
 
 // GetURLViaOutbound performs a diagnostic HTTP GET through a single node — an outbound OR
@@ -544,12 +493,6 @@ type Rule struct {
 	Download int64
 }
 
-// RuleIterator binds the rule snapshot for gomobile (no slice support across the bridge).
-type RuleIterator interface {
-	Next() *Rule
-	HasNext() bool
-}
-
 // PoolSlot is the libbox view of one round_robin rotation-pool slot (SPEC 019 v2). Slot is
 // the fixed slot index; Tag is the node currently in it; Delay is its last test result in
 // ms (0 = dead/not-measured — a live node is clamped to >= 1 server-side).
@@ -566,12 +509,6 @@ type PoolSlot struct {
 	ConfirmedFailures int32
 }
 
-// PoolSlotIterator binds the pool snapshot for gomobile.
-type PoolSlotIterator interface {
-	Next() *PoolSlot
-	HasNext() bool
-}
-
 // PoolState is the libbox view of a round_robin pool with the group-wide self-heal
 // state (SPEC 138). ShiftedKeys: keys moved off their own slot; MarkedKeys: keys marked as
 // an address problem; Frozen: the self-heal does nothing for now, FrozenSeconds is what is
@@ -581,43 +518,39 @@ type PoolState struct {
 	MarkedKeys    int32
 	Frozen        bool
 	FrozenSeconds int32
-	slots         []*PoolSlot
-}
-
-// Slots returns the slot snapshot in slot order.
-func (s *PoolState) Slots() PoolSlotIterator {
-	return newIterator(s.slots)
+	// Slots is the slot snapshot in slot order.
+	Slots []PoolSlot
 }
 
 // GetPool returns the current round_robin rotation pool of a urltest group (SPEC 019 v2).
-// A non-round_robin group (selector/least_test) or unknown tag yields an empty iterator —
+// A non-round_robin group (selector/least_test) or unknown tag yields an empty list —
 // "no pool", not an error. Lets the UI show which N nodes are actually in rotation, with
 // their delays, instead of the full 1000-node config list.
-func (c *CommandClient) GetPool(groupTag string) (PoolSlotIterator, error) {
+func (c *CommandClient) GetPool(groupTag string) ([]PoolSlot, error) {
 	state, err := c.GetPoolState(groupTag)
 	if err != nil {
 		return nil, err
 	}
-	return state.Slots(), nil
+	return state.Slots, nil
 }
 
 // GetPoolState is GetPool with the group-wide self-heal state (SPEC 138), from the same
 // GetPool call. A non-round_robin group or unknown tag yields no slots and zero state.
-func (c *CommandClient) GetPoolState(groupTag string) (*PoolState, error) {
-	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (*PoolState, error) {
+func (c *CommandClient) GetPoolState(groupTag string) (PoolState, error) {
+	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (PoolState, error) {
 		list, err := client.GetPool(ctx, &daemon.GetPoolRequest{GroupTag: groupTag})
 		if err != nil {
-			return nil, E.Cause(err, "get pool")
+			return PoolState{}, E.Cause(err, "get pool")
 		}
-		state := &PoolState{
+		state := PoolState{
 			ShiftedKeys:   int32(list.ShiftedKeys),
 			MarkedKeys:    int32(list.MarkedKeys),
 			Frozen:        list.Frozen,
 			FrozenSeconds: int32(list.FrozenSeconds),
-			slots:         make([]*PoolSlot, 0, len(list.Slots)),
+			Slots:         make([]PoolSlot, 0, len(list.Slots)),
 		}
 		for _, slot := range list.Slots {
-			state.slots = append(state.slots, &PoolSlot{
+			state.Slots = append(state.Slots, PoolSlot{
 				Slot:              int32(slot.Slot),
 				Tag:               slot.Tag,
 				Delay:             int32(slot.Delay),
@@ -646,11 +579,6 @@ type DnsGroupMember struct {
 	LastRTTMs      int32
 }
 
-type DnsGroupMemberIterator interface {
-	Next() *DnsGroupMember
-	HasNext() bool
-}
-
 // DnsGroup is the libbox view of one DNS group's state (SPEC 035 v3).
 // Current is the sticky target ("" = not chosen yet / parallel — a valid
 // state, not an error).
@@ -658,36 +586,27 @@ type DnsGroup struct {
 	Tag     string
 	Mode    string // "stable" | "fastest" | "parallel"
 	Current string
-	members []*DnsGroupMember
-}
-
-// Members returns the per-member record snapshot in config order.
-func (g *DnsGroup) Members() DnsGroupMemberIterator {
-	return newIterator(g.members)
-}
-
-type DnsGroupIterator interface {
-	Next() *DnsGroup
-	HasNext() bool
+	// Members is the per-member record snapshot in config order.
+	Members []DnsGroupMember
 }
 
 // GetDNSGroups returns a point-in-time health snapshot of every DNS group in the running
-// config (SPEC 035). No groups in the config yields an empty iterator, not an error.
-func (c *CommandClient) GetDNSGroups() (DnsGroupIterator, error) {
-	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (DnsGroupIterator, error) {
+// config (SPEC 035). No groups in the config yields an empty list, not an error.
+func (c *CommandClient) GetDNSGroups() ([]DnsGroup, error) {
+	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) ([]DnsGroup, error) {
 		list, err := client.GetDNSGroups(ctx, &emptypb.Empty{})
 		if err != nil {
 			return nil, E.Cause(err, "get dns groups")
 		}
-		groups := make([]*DnsGroup, 0, len(list.Groups))
+		groups := make([]DnsGroup, 0, len(list.Groups))
 		for _, groupState := range list.Groups {
-			groupView := &DnsGroup{
+			groupView := DnsGroup{
 				Tag:     groupState.Tag,
 				Mode:    groupState.Mode,
 				Current: groupState.Current,
 			}
 			for _, memberState := range groupState.Members {
-				groupView.members = append(groupView.members, &DnsGroupMember{
+				groupView.Members = append(groupView.Members, DnsGroupMember{
 					Tag:            memberState.Tag,
 					ServerType:     memberState.ServerType,
 					Clean:          memberState.Clean,
@@ -700,6 +619,6 @@ func (c *CommandClient) GetDNSGroups() (DnsGroupIterator, error) {
 			}
 			groups = append(groups, groupView)
 		}
-		return newIterator(groups), nil
+		return groups, nil
 	})
 }

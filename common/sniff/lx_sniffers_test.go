@@ -232,7 +232,7 @@ func TestSniffTailscaleDisco(t *testing.T) {
 	t.Parallel()
 	var m adapter.InboundContext
 	require.NoError(t, sniff.TailscaleDisco(context.TODO(), &m, tsDisco()))
-	require.Equal(t, C.ProtocolTailscale, m.Protocol)
+	require.Equal(t, C.ProtocolTailscaleDisco, m.Protocol)
 	for name, pkt := range map[string][]byte{
 		"short":     tsDisco()[:60],
 		"bad-magic": append([]byte("TS\xf0\x9f\x92\xad"), fill(100, 1)...),
@@ -304,7 +304,7 @@ func TestSniffSIPStream(t *testing.T) {
 // Mirrors route.defaultPacketSniffers (route/route.go) — keep in sync.
 var defaultPacketOrder = []sniff.PacketSniffer{
 	sniff.DomainNameQuery, sniff.QUICClientHello, sniff.STUNMessage,
-	sniff.WireGuard, sniff.OpenVPN, sniff.IKE, sniff.TailscaleDisco, sniff.SIP,
+	sniff.WireGuard, sniff.WireGuardLx, sniff.OpenVPN, sniff.IKE, sniff.TailscaleDisco, sniff.SIP,
 	sniff.UTP, sniff.UDPTracker, sniff.DTLSRecord, sniff.NTP,
 }
 
@@ -323,7 +323,7 @@ func TestDefaultPacketOrderLX(t *testing.T) {
 		"wireguard": {wgInit, C.ProtocolWireGuard},
 		"openvpn":   {ovpnTLSCrypt(0x38), C.ProtocolOpenVPN},
 		"ike":       {ikeV2Init(true), C.ProtocolIKE},
-		"tailscale": {tsDisco(), C.ProtocolTailscale},
+		"tailscale": {tsDisco(), C.ProtocolTailscaleDisco},
 		"sip":       {[]byte(sipInvite), C.ProtocolSIP},
 		"utp":       {utpSYN, C.ProtocolBitTorrent},
 		"stun":      {stunBinding, C.ProtocolSTUN},

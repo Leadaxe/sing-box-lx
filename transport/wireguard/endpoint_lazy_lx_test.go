@@ -131,7 +131,7 @@ func TestLazyEndpoint_bornTornDown(t *testing.T) {
 	if err := e.Resume(); err != nil {
 		t.Fatal(err)
 	}
-	e.updateNetworkPause()
+	e.updateNetworkPause(false)
 	if err := e.Close(); err != nil {
 		t.Fatalf("closing an unbuilt endpoint: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestLazyEndpoint_attachReturnBeforeBuild(t *testing.T) {
 	if builds != 1 {
 		t.Fatalf("Rebuild must build exactly one device, built %d", builds)
 	}
-	if e.TornDown() || e.suspended.Load() {
+	if e.TornDown() || e.idle.Load() {
 		t.Fatal("a built endpoint is neither torn down nor suspended")
 	}
 	if got := e.returnDevice.state.Load(); got != attached || got == nil {

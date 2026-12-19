@@ -11,19 +11,19 @@ import (
 // message to OnResult with the lx fields, a failed test included.
 
 type recordingSTUNStagesHandler struct {
-	progress []*STUNTestProgress
-	stages   []*ConnectionTestStage
-	results  []*STUNTestStagesResult
+	progress []STUNTestProgress
+	stages   []ConnectionTestStage
+	results  []STUNTestStagesResult
 	errors   []string
 }
 
-func (h *recordingSTUNStagesHandler) OnProgress(progress *STUNTestProgress) {
+func (h *recordingSTUNStagesHandler) OnProgress(progress STUNTestProgress) {
 	h.progress = append(h.progress, progress)
 }
-func (h *recordingSTUNStagesHandler) OnStage(stage *ConnectionTestStage) {
+func (h *recordingSTUNStagesHandler) OnStage(stage ConnectionTestStage) {
 	h.stages = append(h.stages, stage)
 }
-func (h *recordingSTUNStagesHandler) OnResult(result *STUNTestStagesResult) {
+func (h *recordingSTUNStagesHandler) OnResult(result STUNTestStagesResult) {
 	h.results = append(h.results, result)
 }
 func (h *recordingSTUNStagesHandler) OnError(message string) { h.errors = append(h.errors, message) }
@@ -42,7 +42,7 @@ func TestDeliverSTUNTestStagesEvent_LX(t *testing.T) {
 	if len(handler.progress) != 2 || len(handler.stages) != 2 || len(handler.results) != 1 || len(handler.errors) != 0 {
 		t.Fatalf("progress %d, stages %d, results %d, errors %d; want 2, 2, 1, 0", len(handler.progress), len(handler.stages), len(handler.results), len(handler.errors))
 	}
-	if handler.stages[1].Kind() != "dial" || handler.stages[1].ID() != 2 {
+	if handler.stages[1].Kind != "dial" || handler.stages[1].ID != 2 {
 		t.Fatalf("stage = %+v", handler.stages[1])
 	}
 	result := handler.results[0]

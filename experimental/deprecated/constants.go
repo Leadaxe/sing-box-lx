@@ -76,7 +76,7 @@ var OptionOutboundDNSRuleItem = Note{
 	DeprecatedVersion: "1.12.0",
 	ScheduledVersion:  "1.14.0",
 	EnvName:           "OUTBOUND_DNS_RULE_ITEM",
-	MigrationLink:     "https://sing-box.sagernet.org/migration/#migrate-outbound-dns-rule-items-to-domain-resolver",
+	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-outbound-dns-rule-items-to-domain-resolver",
 }
 
 var OptionMissingDomainResolver = Note{
@@ -85,7 +85,7 @@ var OptionMissingDomainResolver = Note{
 	DeprecatedVersion: "1.12.0",
 	ScheduledVersion:  "1.14.0",
 	EnvName:           "MISSING_DOMAIN_RESOLVER",
-	MigrationLink:     "https://sing-box.sagernet.org/migration/#migrate-outbound-dns-rule-items-to-domain-resolver",
+	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-outbound-dns-rule-items-to-domain-resolver",
 }
 
 var OptionLegacyDomainStrategyOptions = Note{
@@ -94,7 +94,7 @@ var OptionLegacyDomainStrategyOptions = Note{
 	DeprecatedVersion: "1.12.0",
 	ScheduledVersion:  "1.14.0",
 	EnvName:           "LEGACY_DOMAIN_STRATEGY_OPTIONS",
-	MigrationLink:     "https://sing-box.sagernet.org/migration/#migrate-outbound-domain-strategy-option-to-domain-resolver",
+	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-outbound-domain-strategy-option-to-domain-resolver",
 }
 
 var OptionInlineACME = Note{
@@ -103,7 +103,7 @@ var OptionInlineACME = Note{
 	DeprecatedVersion: "1.14.0",
 	ScheduledVersion:  "1.16.0",
 	EnvName:           "INLINE_ACME_OPTIONS",
-	MigrationLink:     "https://sing-box.sagernet.org/migration/#migrate-inline-acme-to-certificate-provider",
+	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-inline-acme-to-certificate-provider",
 }
 
 var OptionLegacyRuleSetDownloadDetour = Note{
@@ -120,7 +120,7 @@ var OptionRuleSetIPCIDRAcceptEmpty = Note{
 	DeprecatedVersion: "1.14.0",
 	ScheduledVersion:  "1.16.0",
 	EnvName:           "DNS_RULE_RULE_SET_IP_CIDR_ACCEPT_EMPTY",
-	MigrationLink:     "https://sing-box.sagernet.org/migration/#migrate-address-filter-fields-to-response-matching",
+	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-address-filter-fields-to-response-matching",
 }
 
 var OptionLegacyDNSAddressFilter = Note{
@@ -129,7 +129,7 @@ var OptionLegacyDNSAddressFilter = Note{
 	DeprecatedVersion: "1.14.0",
 	ScheduledVersion:  "1.16.0",
 	EnvName:           "LEGACY_DNS_ADDRESS_FILTER",
-	MigrationLink:     "https://sing-box.sagernet.org/migration/#migrate-address-filter-fields-to-response-matching",
+	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-address-filter-fields-to-response-matching",
 }
 
 var OptionLegacyDNSRuleStrategy = Note{
@@ -138,7 +138,7 @@ var OptionLegacyDNSRuleStrategy = Note{
 	DeprecatedVersion: "1.14.0",
 	ScheduledVersion:  "1.16.0",
 	EnvName:           "LEGACY_DNS_RULE_STRATEGY",
-	MigrationLink:     "https://sing-box.sagernet.org/migration/#migrate-address-filter-fields-to-response-matching",
+	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-address-filter-fields-to-response-matching",
 }
 
 var OptionIndependentDNSCache = Note{
@@ -147,7 +147,7 @@ var OptionIndependentDNSCache = Note{
 	DeprecatedVersion: "1.14.0",
 	ScheduledVersion:  "1.16.0",
 	EnvName:           "INDEPENDENT_DNS_CACHE",
-	MigrationLink:     "https://sing-box.sagernet.org/migration/#migrate-independent-dns-cache",
+	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-independent-dns-cache",
 }
 
 var OptionStoreRDRC = Note{
@@ -156,7 +156,7 @@ var OptionStoreRDRC = Note{
 	DeprecatedVersion: "1.14.0",
 	ScheduledVersion:  "1.16.0",
 	EnvName:           "STORE_RDRC",
-	MigrationLink:     "https://sing-box.sagernet.org/migration/#migrate-store_rdrc",
+	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-store_rdrc",
 }
 
 var OptionImplicitDefaultHTTPClient = Note{
@@ -173,7 +173,7 @@ var OptionTunStack = Note{
 	DeprecatedVersion: "1.15.0",
 	ScheduledVersion:  "1.17.0",
 	EnvName:           "TUN_STACK",
-	MigrationLink:     "https://sing-box.sagernet.org/migration/#migrate-tun-stack",
+	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-tun-stack",
 }
 
 // lx: SPEC 062 — masque predates the shared config conventions: its HTTP
@@ -214,6 +214,24 @@ var OptionLegacyRouteOptionsFallbackDelay = Note{
 	EnvName:           "LEGACY_ROUTE_OPTIONS_FALLBACK_DELAY",
 }
 
+var OptionLegacyTLSFragment = Note{
+	Name:              "legacy-tls-fragment",
+	Description:       "legacy TLS fragmentation configuration",
+	DeprecatedVersion: "1.15.0",
+	ScheduledVersion:  "1.17.0",
+	EnvName:           "LEGACY_TLS_FRAGMENT",
+	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-tls-fragmentation-options",
+}
+
+var OptionNaiveQUICSessionReceiveWindow = Note{
+	Name:              "naive-quic-session-receive-window",
+	Description:       "`quic_session_receive_window` in Naive outbound",
+	DeprecatedVersion: "1.15.0",
+	ScheduledVersion:  "1.17.0",
+	EnvName:           "NAIVE_QUIC_SESSION_RECEIVE_WINDOW",
+	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-naive-receive-windows",
+}
+
 var Options = []Note{
 	OptionMASQUELegacyFields,
 	OptionLXWGReadDatagramCount,
@@ -230,4 +248,6 @@ var Options = []Note{
 	OptionImplicitDefaultHTTPClient,
 	OptionTunStack,
 	OptionLegacyRouteOptionsFallbackDelay,
+	OptionLegacyTLSFragment,
+	OptionNaiveQUICSessionReceiveWindow,
 }

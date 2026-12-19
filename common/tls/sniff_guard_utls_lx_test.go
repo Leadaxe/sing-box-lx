@@ -27,11 +27,12 @@ func lxGuardUTLSConfig(t *testing.T, recordFragment *bool) Config {
 		Logger:        logger.NOP(),
 		ServerAddress: "127.0.0.1",
 		Options: option.OutboundTLSOptions{
-			Enabled:        true,
-			ServerName:     lxGuardServerName,
-			Insecure:       true,
-			RecordFragment: recordFragment,
-			UTLS:           &option.OutboundUTLSOptions{Enabled: true, Fingerprint: "chrome"},
+			Enabled:             true,
+			ServerName:          lxGuardServerName,
+			Insecure:            true,
+			Fragment:            lxFragmentMethod(false, recordFragment),
+			RecordFragmentSetLx: recordFragment != nil,
+			UTLS:                &option.OutboundUTLSOptions{Enabled: true, Fingerprint: "chrome"},
 		},
 	})
 	require.NoError(t, err)

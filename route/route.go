@@ -37,14 +37,15 @@ var defaultPacketSniffers = []sniff.PacketSniffer{
 	sniff.DomainNameQuery,
 	sniff.QUICClientHello,
 	sniff.STUNMessage,
-	// lx:begin sniff-lx
-	// Before UTP: a WireGuard handshake initiation (01 00 00 00 …, 148 B)
-	// satisfies the uTP ST_DATA check and was reported as bittorrent (SPEC 078).
-	// The 079 sniffers sit here too: each has a stricter shape than uTP.
 	sniff.WireGuard,
+	sniff.TailscaleDisco,
+	// lx:begin sniff-lx
+	// The 079 sniffers sit before UTP: each has a stricter shape than uTP.
+	// WireGuard and Tailscale disco are upstream's since 986559c54;
+	// WireGuardLx takes the WireGuard shapes upstream's leaves (SPEC 078).
+	sniff.WireGuardLx,
 	sniff.OpenVPN,
 	sniff.IKE,
-	sniff.TailscaleDisco,
 	sniff.SIP,
 	// lx:end sniff-lx
 	sniff.UTP,
@@ -165,7 +166,7 @@ func (r *Router) routeConnection(ctx context.Context, conn net.Conn, metadata ad
 		selectedOutbound = r.outbound.Default()
 		r.countRuleHit(ctx, len(r.rules)) // lx: SPEC 167 — final
 	}
-	chain, err := resolveOutboundLx(selectedOutbound, N.NetworkTCP) // lx: a urltest group picks its node per connection
+	chain, err := resolveOutboundLx(selectedOutbound, &metadata) // lx: a urltest group picks its node per connection
 	if err != nil {
 		buf.ReleaseMulti(buffers)
 		return err
@@ -199,7 +200,8 @@ func (r *Router) routeConnection(ctx context.Context, conn net.Conn, metadata ad
 	return nil
 }
 
-func resolveOutbound(outbound adapter.Outbound, network string) ([]adapter.Outbound, error) {
+func resolveOutbound(outbound adapter.Outbound, metadata *adapter.InboundContext) ([]adapter.Outbound, error) {
+	network := metadata.Network
 	chain := []adapter.Outbound{outbound}
 	for {
 		group, isGroup := outbound.(adapter.OutboundGroup)
@@ -215,7 +217,21 @@ func resolveOutbound(outbound adapter.Outbound, network string) ([]adapter.Outbo
 	if !common.Contains(outbound.Network(), network) {
 		return nil, E.New(strings.ToUpper(network), " is not supported by outbound: ", outbound.Tag())
 	}
+	if metadata.DestinationAddressesRouteOnly && !outboundRequiresIP(outbound, metadata) {
+		metadata.DestinationAddresses = nil
+	}
 	return chain, nil
+}
+
+func outboundRequiresIP(outbound adapter.Outbound, metadata *adapter.InboundContext) bool {
+	switch outbound := outbound.(type) {
+	case adapter.FlowOutbound:
+		return true
+	case adapter.IPOnlyOutbound:
+		return outbound.IPOnly(metadata)
+	default:
+		return false
+	}
 }
 
 func registerInterrupt(chain []adapter.Outbound, closer io.Closer, onClose N.CloseHandlerFunc) N.CloseHandlerFunc {
@@ -333,7 +349,7 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
 		selectedOutbound = r.outbound.Default()
 		r.countRuleHit(ctx, len(r.rules)) // lx: SPEC 167 — final
 	}
-	chain, err := resolveOutboundLx(selectedOutbound, N.NetworkUDP) // lx: a urltest group picks its node per connection
+	chain, err := resolveOutboundLx(selectedOutbound, &metadata) // lx: a urltest group picks its node per connection
 	if err != nil {
 		N.ReleaseMultiPacketBuffer(packetBuffers)
 		return err
@@ -507,6 +523,8 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) (
 
 func applyRouteOptionsOverride(metadata *adapter.InboundContext, routeOptions *R.RuleActionRouteOptions) {
 	if routeOptions.OverrideAddress.IsValid() {
+		metadata.DestinationAddresses = nil
+		metadata.DestinationAddressesRouteOnly = false
 		metadata.Destination = M.Socksaddr{
 			Addr: routeOptions.OverrideAddress.Addr,
 			Port: metadata.Destination.Port,
@@ -537,7 +555,7 @@ func (r *Router) preMatchFlow(ctx context.Context, metadata *adapter.InboundCont
 			return continueResult
 		}
 	}
-	chain, err := resolveOutbound(outbound, metadata.Network)
+	chain, err := resolveOutbound(outbound, metadata)
 	if err != nil {
 		return continueResult
 	}
@@ -646,14 +664,12 @@ func (r *Router) prepareMatchMetadata(ctx context.Context, metadata *adapter.Inb
 				Port: metadata.Destination.Port,
 			}
 			metadata.FakeIP = true
-			metadata.ECHPublicName = r.dns.LookupECHPublicName(domain)
 			r.logger.DebugContext(ctx, "found fakeip domain: ", domain)
 		}
 	} else if metadata.Domain == "" {
 		domain, loaded := r.dns.LookupReverseMapping(metadata.Destination.Addr)
 		if loaded {
 			metadata.Domain = domain
-			metadata.ECHPublicName = r.dns.LookupECHPublicName(domain)
 			r.logger.DebugContext(ctx, "found reverse mapped domain: ", metadata.Domain)
 		}
 	}
@@ -706,9 +722,6 @@ match:
 			if (routeOptions.OverrideAddress.IsValid() || routeOptions.OverridePort > 0) && !metadata.RouteOriginalDestination.IsValid() {
 				metadata.RouteOriginalDestination = metadata.Destination
 			}
-			if routeOptions.OverrideAddress.IsValid() {
-				metadata.DestinationAddresses = nil
-			}
 			applyRouteOptionsOverride(metadata, routeOptions)
 			if routeOptions.NetworkStrategy != nil {
 				metadata.NetworkStrategy = routeOptions.NetworkStrategy
@@ -725,12 +738,9 @@ match:
 			if routeOptions.UDPTimeout > 0 {
 				metadata.UDPTimeout = routeOptions.UDPTimeout
 			}
-			if routeOptions.TLSFragment {
-				metadata.TLSFragment = true
+			if routeOptions.TLSFragment != "" {
+				metadata.TLSFragment = routeOptions.TLSFragment
 				metadata.TLSFragmentFallbackDelay = routeOptions.TLSFragmentFallbackDelay
-			}
-			if routeOptions.TLSRecordFragment {
-				metadata.TLSRecordFragment = true
 			}
 			if routeOptions.TLSSpoof != "" {
 				metadata.TLSSpoof = routeOptions.TLSSpoof
@@ -981,6 +991,7 @@ func (r *Router) actionResolve(ctx context.Context, metadata *adapter.InboundCon
 			return err
 		}
 		metadata.DestinationAddresses = addresses
+		metadata.DestinationAddressesRouteOnly = action.RouteOnly
 		r.logger.DebugContext(ctx, "resolved [", strings.Join(F.MapToString(metadata.DestinationAddresses), " "), "]")
 	}
 	return nil

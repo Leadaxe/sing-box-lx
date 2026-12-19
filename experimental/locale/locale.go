@@ -5,25 +5,26 @@ import (
 	"strings"
 	"sync/atomic"
 
+	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing/common"
+
 	"golang.org/x/text/language"
 )
 
 var (
-	localeRegistry = map[string]*Locale{
-		"en": defaultLocale,
+	locales = []*Locale{
+		defaultLocale, localeAR, localeBG, localeBN, localeCA, localeCS, localeDA, localeDE,
+		localeEL, localeES, localeES419, localeFA, localeFI, localeFR, localeFRCA, localeGU,
+		localeHE, localeHI, localeHR, localeHU, localeID, localeIT, localeJA, localeKK,
+		localeKN, localeKO, localeLT, localeML, localeMR, localeMS, localeNB, localeNL,
+		localeOR, localePA, localePL, localePTBR, localePTPT, localeRO, localeRU, localeSK,
+		localeSL, localeSV, localeTA, localeTE, localeTH, localeTR, localeUK, localeUR,
+		localeVI, localeZHHK, localeZHHans, localeZHHant,
 	}
-	localeMatcher = language.NewMatcher(
-		[]language.Tag{
-			language.English,
-			language.SimplifiedChinese,
-			language.TraditionalChinese,
-			language.Persian,
-			language.Russian,
-		},
-		language.PreferSameScript(true),
-	)
-	localeNames = []string{"en", "zh-Hans", "zh-Hant", "fa", "ru"}
-	current     atomic.Pointer[Locale]
+	localeMatcher = language.NewMatcher(common.Map(locales, func(locale *Locale) language.Tag {
+		return language.MustParse(locale.Locale)
+	}), language.PreferSameScript(true))
+	current atomic.Pointer[Locale]
 )
 
 type Locale struct {
@@ -46,6 +47,9 @@ type Locale struct {
 	VPNAuthentication       string
 	VPNConnected            string
 	VPNError                string
+	VPNUsername             string
+	VPNPassword             string
+	VPNResponse             string
 	Unknown                 string
 }
 
@@ -69,6 +73,9 @@ var defaultLocale = &Locale{
 	VPNAuthentication:       "Authentication required",
 	VPNConnected:            "Connected",
 	VPNError:                "Error",
+	VPNUsername:             "Username",
+	VPNPassword:             "Password",
+	VPNResponse:             "Response",
 	Unknown:                 "Unknown",
 }
 
@@ -98,15 +105,6 @@ func FromContext(ctx context.Context) *Locale {
 	return Current()
 }
 
-func selectLocale(localeID string) (*Locale, bool) {
-	localeName, loaded := match(localeID)
-	if !loaded {
-		return nil, false
-	}
-	selectedLocale, loaded := localeRegistry[localeName]
-	return selectedLocale, loaded
-}
-
 func Set(localeID string) bool {
 	selectedLocale, loaded := selectLocale(localeID)
 	if !loaded {
@@ -116,7 +114,7 @@ func Set(localeID string) bool {
 	return true
 }
 
-func match(localeID string) (string, bool) {
+func selectLocale(localeID string) (*Locale, bool) {
 	localeEntries := strings.Split(localeID, ",")
 	for i, localeEntry := range localeEntries {
 		languageID, options, hasOptions := strings.Cut(localeEntry, ";")
@@ -141,27 +139,24 @@ func match(localeID string) (string, bool) {
 	localeID = strings.Join(localeEntries, ",")
 	tags, _, err := language.ParseAcceptLanguage(localeID)
 	if err != nil || len(tags) == 0 {
-		return "", false
+		return nil, false
 	}
 	for i, tag := range tags {
-		base, script, region := tag.Raw()
-		if base.String() != "zh" && base.String() != "cmn" {
+		base, script, _ := tag.Raw()
+		if base.String() != "yue" {
 			continue
 		}
-		if script.String() == "Hans" || script.String() == "Hant" {
-			continue
+		if script.String() == "Hans" {
+			tags[i] = language.SimplifiedChinese
+		} else {
+			tags[i] = language.MustParse("zh-HK")
 		}
-		languageID := "zh-Hans"
-		if region.String() == "TW" || region.String() == "HK" || region.String() == "MO" {
-			languageID = "zh-Hant"
-		}
-		if region.String() != "ZZ" {
-			languageID += "-" + region.String()
-		}
-		tags[i] = language.MustParse(languageID)
 	}
-	_, localeIndex, _ := localeMatcher.Match(tags...)
-	return localeNames[localeIndex], true
+	_, localeIndex, confidence := localeMatcher.Match(tags...)
+	if confidence == language.No {
+		return defaultLocale, true
+	}
+	return locales[localeIndex], true
 }
 
 func (l *Locale) TailscaleStateText(state string) string {
@@ -197,5 +192,18 @@ func (l *Locale) VPNStateText(state string) string {
 		return l.VPNError
 	default:
 		return l.Unknown
+	}
+}
+
+func (l *Locale) VPNFieldLabel(name string) string {
+	switch name {
+	case C.VPNFieldUsername:
+		return l.VPNUsername
+	case C.VPNFieldPassword:
+		return l.VPNPassword
+	case C.VPNFieldSecret:
+		return l.VPNResponse
+	default:
+		return name
 	}
 }

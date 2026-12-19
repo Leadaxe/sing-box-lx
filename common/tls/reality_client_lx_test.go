@@ -43,11 +43,10 @@ func lxRealityOptions(fingerprint, keyShare string, fragment, recordFragment boo
 		panic(err)
 	}
 	return option.OutboundTLSOptions{
-		Enabled:        true,
-		ServerName:     "www.example.com",
-		Fragment:       fragment,
-		RecordFragment: lxRecordFragment(recordFragment),
-		UTLS:           &option.OutboundUTLSOptions{Enabled: true, Fingerprint: fingerprint},
+		Enabled:    true,
+		ServerName: "www.example.com",
+		Fragment:   lxFragmentMethod(fragment, lxRecordFragment(recordFragment)),
+		UTLS:       &option.OutboundUTLSOptions{Enabled: true, Fingerprint: fingerprint},
 		Reality: &option.OutboundRealityOptions{
 			Enabled:   true,
 			PublicKey: base64.RawURLEncoding.EncodeToString(privateKey.PublicKey().Bytes()),

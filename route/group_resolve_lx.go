@@ -19,8 +19,8 @@ type perConnectionGroupLx interface {
 // The network check of resolveOutbound stays on the node the group points at
 // right now. Pre-match flows keep resolveOutbound: they bypassed the group's
 // dial before the change as well.
-func resolveOutboundLx(outbound adapter.Outbound, network string) ([]adapter.Outbound, error) {
-	chain, err := resolveOutbound(outbound, network)
+func resolveOutboundLx(outbound adapter.Outbound, metadata *adapter.InboundContext) ([]adapter.Outbound, error) {
+	chain, err := resolveOutbound(outbound, metadata)
 	if err != nil {
 		return nil, err
 	}

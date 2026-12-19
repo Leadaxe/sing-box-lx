@@ -115,24 +115,24 @@ func TestConnectionTestStageFromGRPC_LX(t *testing.T) {
 		Error: "connection refused",
 		Attrs: []*daemon.ConnectionTestAttr{{Key: "local", Value: "10.0.0.2:51000"}, {Key: "cause", Value: "timeout"}},
 	})
-	if stage.ID() != 7 || stage.Parent() != 3 || stage.Kind() != "tcp_connect" || stage.Subject() != "203.0.113.50:8388" ||
-		stage.StartMs() != 24 || stage.DurationMs() != 37 || stage.Result() != ConnectionTestStageFailed ||
-		stage.ErrorMessage() != "connection refused" {
+	if stage.ID != 7 || stage.Parent != 3 || stage.Kind != "tcp_connect" || stage.Subject != "203.0.113.50:8388" ||
+		stage.StartMs != 24 || stage.DurationMs != 37 || stage.Result != ConnectionTestStageFailed ||
+		stage.ErrorMessage != "connection refused" {
 		t.Fatalf("stage: %+v", stage)
 	}
-	attrs := stage.Attrs()
-	if attrs.Len() != 2 {
-		t.Fatalf("attrs len %d", attrs.Len())
+	attrs := stage.Attrs
+	if len(attrs) != 2 {
+		t.Fatalf("attrs len %d", len(attrs))
 	}
-	if attr := attrs.Next(); attr.Key() != "local" || attr.Value() != "10.0.0.2:51000" {
+	if attr := attrs[0]; attr.Key != "local" || attr.Value != "10.0.0.2:51000" {
 		t.Fatalf("attr 0: %+v", attr)
 	}
-	if attr := attrs.Next(); attr.Key() != "cause" || attr.Value() != "timeout" || attrs.HasNext() {
+	if attr := attrs[1]; attr.Key != "cause" || attr.Value != "timeout" {
 		t.Fatalf("attr 1: %+v", attr)
 	}
 
 	bare := connectionTestStageFromGRPC(&daemon.ConnectionTestStage{Id: 1})
-	if bare.Result() != ConnectionTestStageRunning || bare.Attrs().HasNext() {
+	if bare.Result != ConnectionTestStageRunning || len(bare.Attrs) != 0 {
 		t.Fatalf("bare stage: %+v", bare)
 	}
 }
@@ -157,38 +157,37 @@ func TestConnectionTestResultFromGRPC_LX(t *testing.T) {
 		ElapsedMs:       842,
 		StagesTruncated: true,
 	})
-	if result.ErrorMessage() != "" || result.RootCause() != 12 || result.HTTPStatus() != 204 ||
-		!bytes.Equal(result.Body(), []byte("ok")) || !result.Truncated() || result.ContentType() != "text/plain" ||
-		result.ElapsedMs() != 842 || !result.StagesTruncated() {
+	if result.ErrorMessage != "" || result.RootCause != 12 || result.HTTPStatus != 204 ||
+		!bytes.Equal(result.Body, []byte("ok")) || !result.Truncated || result.ContentType != "text/plain" ||
+		result.ElapsedMs != 842 || !result.StagesTruncated {
 		t.Fatalf("result: %+v", result)
 	}
-	findings := result.Findings()
-	if findings.Len() != 2 {
-		t.Fatalf("findings len %d", findings.Len())
+	findings := result.Findings
+	if len(findings) != 2 {
+		t.Fatalf("findings len %d", len(findings))
 	}
-	first := findings.Next()
-	if first.Code() != "dependency_outside_route" || first.Level() != ConnectionTestFindingProblem {
+	first := findings[0]
+	if first.Code != "dependency_outside_route" || first.Level != ConnectionTestFindingProblem {
 		t.Fatalf("finding 0: %+v", first)
 	}
-	stages := first.Stages()
-	if stages.Next() != 4 || stages.Next() != 9 || stages.HasNext() {
-		t.Fatal("finding stages")
+	if !reflect.DeepEqual(first.Stages, []int32{4, 9}) {
+		t.Fatalf("finding stages: %v", first.Stages)
 	}
-	if attr := first.Attrs().Next(); attr.Key() != "node" || attr.Value() != "ss-pl" {
-		t.Fatalf("finding attr: %+v", attr)
+	if len(first.Attrs) != 1 || first.Attrs[0].Key != "node" || first.Attrs[0].Value != "ss-pl" {
+		t.Fatalf("finding attrs: %+v", first.Attrs)
 	}
-	second := findings.Next()
-	if second.Code() != "partially_reused" || second.Level() != ConnectionTestFindingInfo || second.Stages().HasNext() || findings.HasNext() {
+	second := findings[1]
+	if second.Code != "partially_reused" || second.Level != ConnectionTestFindingInfo || len(second.Stages) != 0 {
 		t.Fatalf("finding 1: %+v", second)
 	}
 
 	failed := connectionTestResultFromGRPC(&daemon.ConnectionTestResult{Error: "busy"})
-	if failed.ErrorMessage() != "busy" || failed.Findings().HasNext() || failed.Body() != nil {
+	if failed.ErrorMessage != "busy" || len(failed.Findings) != 0 || failed.Body != nil {
 		t.Fatalf("failed result: %+v", failed)
 	}
 }
 
-// The gomobile surface of the new objects stays within what the bridge binds.
+// The binding surface of the new objects stays within what the bridge carries.
 func TestConnectionTestGomobileSignatures_LX(t *testing.T) {
 	t.Parallel()
 	allowed := func(kind reflect.Type) bool {
@@ -267,18 +266,18 @@ func (c *connectionTestClient) StartConnectionTest(ctx context.Context, request 
 
 type connectionTestRecorder struct {
 	access  sync.Mutex
-	stages  []*ConnectionTestStage
-	results []*ConnectionTestResult
+	stages  []ConnectionTestStage
+	results []ConnectionTestResult
 	errors  []string
 }
 
-func (r *connectionTestRecorder) OnStage(stage *ConnectionTestStage) {
+func (r *connectionTestRecorder) OnStage(stage ConnectionTestStage) {
 	r.access.Lock()
 	defer r.access.Unlock()
 	r.stages = append(r.stages, stage)
 }
 
-func (r *connectionTestRecorder) OnResult(result *ConnectionTestResult) {
+func (r *connectionTestRecorder) OnResult(result ConnectionTestResult) {
 	r.access.Lock()
 	defer r.access.Unlock()
 	r.results = append(r.results, result)
@@ -315,8 +314,8 @@ func TestCommandClientStartConnectionTest_LX(t *testing.T) {
 			resultEvent(&daemon.ConnectionTestResult{HttpStatus: 204}),
 			stageEvent(2, 1, daemon.ConnectionTestStageResult_STAGE_OK),
 		}}
-		client := NewCommandClient(nil, &CommandClientOptions{})
-		client.grpcClient = fake
+		client := NewCommandClient(nil, CommandClientOptions{})
+		client.grpcClient = &commandServiceClient{StartedServiceClient: fake}
 		recorder := new(connectionTestRecorder)
 		session, err := client.StartConnectionTest(request, recorder)
 		if err != nil {
@@ -326,10 +325,10 @@ func TestCommandClientStartConnectionTest_LX(t *testing.T) {
 		if fake.request.Link != "https://example.org" || fake.request.OutboundTag != "node" {
 			t.Fatalf("request: %v", fake.request)
 		}
-		if len(recorder.stages) != 2 || recorder.stages[0].Result() != ConnectionTestStageRunning || recorder.stages[1].Result() != ConnectionTestStageOK {
+		if len(recorder.stages) != 2 || recorder.stages[0].Result != ConnectionTestStageRunning || recorder.stages[1].Result != ConnectionTestStageOK {
 			t.Fatalf("stages: %+v", recorder.stages)
 		}
-		if len(recorder.results) != 1 || recorder.results[0].HTTPStatus() != 204 || len(recorder.errors) != 0 {
+		if len(recorder.results) != 1 || recorder.results[0].HTTPStatus != 204 || len(recorder.errors) != 0 {
 			t.Fatalf("results %+v, errors %v", recorder.results, recorder.errors)
 		}
 		session.Cancel()
@@ -341,15 +340,15 @@ func TestCommandClientStartConnectionTest_LX(t *testing.T) {
 		fake := &connectionTestClient{events: []*daemon.ConnectionTestProgress{
 			resultEvent(&daemon.ConnectionTestResult{Error: "busy"}),
 		}}
-		client := NewCommandClient(nil, &CommandClientOptions{})
-		client.grpcClient = fake
+		client := NewCommandClient(nil, CommandClientOptions{})
+		client.grpcClient = &commandServiceClient{StartedServiceClient: fake}
 		recorder := new(connectionTestRecorder)
 		session, err := client.StartConnectionTest(request, recorder)
 		if err != nil {
 			t.Fatal(err)
 		}
 		session.Close()
-		if len(recorder.results) != 1 || recorder.results[0].ErrorMessage() != "busy" || len(recorder.errors) != 0 {
+		if len(recorder.results) != 1 || recorder.results[0].ErrorMessage != "busy" || len(recorder.errors) != 0 {
 			t.Fatalf("results %+v, errors %v", recorder.results, recorder.errors)
 		}
 	})
@@ -360,8 +359,8 @@ func TestCommandClientStartConnectionTest_LX(t *testing.T) {
 			events:  []*daemon.ConnectionTestProgress{stageEvent(1, 0, daemon.ConnectionTestStageResult_STAGE_RUNNING)},
 			recvErr: status.Error(codes.Unimplemented, "method StartConnectionTest not implemented"),
 		}
-		client := NewCommandClient(nil, &CommandClientOptions{})
-		client.grpcClient = fake
+		client := NewCommandClient(nil, CommandClientOptions{})
+		client.grpcClient = &commandServiceClient{StartedServiceClient: fake}
 		recorder := new(connectionTestRecorder)
 		session, err := client.StartConnectionTest(request, recorder)
 		if err != nil {
@@ -378,8 +377,8 @@ func TestCommandClientStartConnectionTest_LX(t *testing.T) {
 		fake := &connectionTestClient{events: []*daemon.ConnectionTestProgress{
 			stageEvent(1, 0, daemon.ConnectionTestStageResult_STAGE_RUNNING),
 		}}
-		client := NewCommandClient(nil, &CommandClientOptions{})
-		client.grpcClient = fake
+		client := NewCommandClient(nil, CommandClientOptions{})
+		client.grpcClient = &commandServiceClient{StartedServiceClient: fake}
 		recorder := new(connectionTestRecorder)
 		session, err := client.StartConnectionTest(request, recorder)
 		if err != nil {
@@ -397,8 +396,8 @@ func TestCommandClientStartConnectionTest_LX(t *testing.T) {
 	t.Run("open failure and nil request", func(t *testing.T) {
 		t.Parallel()
 		fake := &connectionTestClient{openErr: status.Error(codes.Unavailable, "down")}
-		client := NewCommandClient(nil, &CommandClientOptions{})
-		client.grpcClient = fake
+		client := NewCommandClient(nil, CommandClientOptions{})
+		client.grpcClient = &commandServiceClient{StartedServiceClient: fake}
 		if session, err := client.StartConnectionTest(request, new(connectionTestRecorder)); session != nil || status.Code(err) != codes.Unavailable {
 			t.Fatalf("session %v, err %v", session, err)
 		}

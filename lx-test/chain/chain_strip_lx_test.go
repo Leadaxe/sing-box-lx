@@ -80,7 +80,7 @@ func TestChainStripС2FragmentOnLiveNode(t *testing.T) {
 				{Type: C.TypeTrojan, Tag: "o-trojan", Options: &option.TrojanOutboundOptions{
 					ServerOptions: option.ServerOptions{Server: "127.0.0.1", ServerPort: trojanPort}, Password: "p",
 					OutboundTLSOptionsContainer: option.OutboundTLSOptionsContainer{TLS: &option.OutboundTLSOptions{
-						Enabled: true, ServerName: "trojan.test", Insecure: true, Fragment: true,
+						Enabled: true, ServerName: "trojan.test", Insecure: true, Fragment: C.TLSFragmentSegment,
 						FragmentFallbackDelay: badoption.Duration(300 * time.Millisecond),
 					}},
 				}},

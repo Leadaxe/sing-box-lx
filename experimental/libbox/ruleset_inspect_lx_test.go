@@ -32,8 +32,8 @@ func TestInspectRuleSet_LX(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{`"format":"binary"`, `"limit":2`, `"domain_suffix":3`, `"domain_suffix_total":3`, `"verdict":"flat"`} {
-		if !strings.Contains(result.Value, want) {
-			t.Fatalf("no %s in %s", want, result.Value)
+		if !strings.Contains(result, want) {
+			t.Fatalf("no %s in %s", want, result)
 		}
 	}
 	if _, err = InspectRuleSet(filepath.Join(t.TempDir(), "missing.srs"), 0); err == nil {

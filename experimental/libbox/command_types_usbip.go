@@ -1,16 +1,16 @@
 package libbox
 
 import (
-	"context"
 	"os"
 	"sync"
 
 	"github.com/sagernet/sing-box/daemon"
+	"github.com/sagernet/sing/common"
 )
 
 type USBProviderHandler interface {
 	OnReady(deviceID string, busID string)
-	OnURBRequest(request *USBURBRequest)
+	OnURBRequest(request USBURBRequest)
 	OnAbort(deviceID string, endpoint int32)
 	OnError(deviceID string, message string)
 }
@@ -38,23 +38,10 @@ type USBDeviceDescriptor struct {
 	NumConfigurations  int32
 	Serial             string
 	Product            string
-
-	interfaces []*daemon.USBInterface
+	Interfaces         []USBSharedDeviceInterface
 }
 
-func NewUSBDeviceDescriptor(serverTag string, deviceID string) *USBDeviceDescriptor {
-	return &USBDeviceDescriptor{ServerTag: serverTag, DeviceID: deviceID}
-}
-
-func (d *USBDeviceDescriptor) AddInterface(interfaceClass int32, interfaceSubClass int32, interfaceProtocol int32) {
-	d.interfaces = append(d.interfaces, &daemon.USBInterface{
-		InterfaceClass:    uint32(interfaceClass),
-		InterfaceSubClass: uint32(interfaceSubClass),
-		InterfaceProtocol: uint32(interfaceProtocol),
-	})
-}
-
-func (d *USBDeviceDescriptor) toProto() *daemon.USBDeviceAttach {
+func (d USBDeviceDescriptor) toProto() *daemon.USBDeviceAttach {
 	return &daemon.USBDeviceAttach{
 		ServerTag: d.ServerTag,
 		Descriptor_: &daemon.USBDeviceDescriptor{
@@ -70,9 +57,15 @@ func (d *USBDeviceDescriptor) toProto() *daemon.USBDeviceAttach {
 			DeviceProtocol:     uint32(d.DeviceProtocol),
 			ConfigurationValue: uint32(d.ConfigurationValue),
 			NumConfigurations:  uint32(d.NumConfigurations),
-			Interfaces:         d.interfaces,
-			Serial:             d.Serial,
-			Product:            d.Product,
+			Interfaces: common.Map(d.Interfaces, func(iface USBSharedDeviceInterface) *daemon.USBInterface {
+				return &daemon.USBInterface{
+					InterfaceClass:    uint32(iface.InterfaceClass),
+					InterfaceSubClass: uint32(iface.InterfaceSubClass),
+					InterfaceProtocol: uint32(iface.InterfaceProtocol),
+				}
+			}),
+			Serial:  d.Serial,
+			Product: d.Product,
 		},
 	}
 }
@@ -89,29 +82,21 @@ type USBURBRequest struct {
 	NumberOfPackets      int32
 	StartFrame           int32
 	Interval             int32
-
-	isoPackets []*daemon.USBIsoPacket
+	IsoPackets           []USBIsoPacket
 }
 
-func (r *USBURBRequest) IsoPacketCount() int32 {
-	return int32(len(r.isoPackets))
-}
-
-func (r *USBURBRequest) GetIsoPacket(index int32) *USBIsoPacket {
-	if index < 0 || int(index) >= len(r.isoPackets) {
-		return nil
+func usbURBRequestFromGRPC(request *daemon.USBURBRequest) USBURBRequest {
+	rawPackets := request.GetIsoPackets()
+	isoPackets := make([]USBIsoPacket, len(rawPackets))
+	for i, packet := range rawPackets {
+		isoPackets[i] = USBIsoPacket{
+			Offset:       packet.GetOffset(),
+			Length:       packet.GetLength(),
+			ActualLength: packet.GetActualLength(),
+			Status:       packet.GetStatus(),
+		}
 	}
-	packet := r.isoPackets[index]
-	return &USBIsoPacket{
-		Offset:       packet.GetOffset(),
-		Length:       packet.GetLength(),
-		ActualLength: packet.GetActualLength(),
-		Status:       packet.GetStatus(),
-	}
-}
-
-func usbURBRequestFromGRPC(request *daemon.USBURBRequest) *USBURBRequest {
-	return &USBURBRequest{
+	return USBURBRequest{
 		DeviceID:             request.GetDeviceId(),
 		Seq:                  int64(request.GetSeq()),
 		Endpoint:             int32(request.GetEndpoint()),
@@ -123,7 +108,7 @@ func usbURBRequestFromGRPC(request *daemon.USBURBRequest) *USBURBRequest {
 		NumberOfPackets:      request.GetNumberOfPackets(),
 		StartFrame:           request.GetStartFrame(),
 		Interval:             request.GetInterval(),
-		isoPackets:           request.GetIsoPackets(),
+		IsoPackets:           isoPackets,
 	}
 }
 
@@ -133,41 +118,31 @@ type USBURBResponse struct {
 	Status       int32
 	ActualLength int32
 	InData       []byte
-
-	isoPackets []*daemon.USBIsoPacket
+	IsoPackets   []USBIsoPacket
 }
 
-func NewUSBURBResponse(deviceID string, seq int64) *USBURBResponse {
-	return &USBURBResponse{DeviceID: deviceID, Seq: seq}
-}
-
-func (r *USBURBResponse) AddIsoPacket(offset int32, length int32, actualLength int32, status int32) {
-	r.isoPackets = append(r.isoPackets, &daemon.USBIsoPacket{
-		Offset:       offset,
-		Length:       length,
-		ActualLength: actualLength,
-		Status:       status,
-	})
-}
-
-func (r *USBURBResponse) toProto() *daemon.USBURBResponse {
+func (r USBURBResponse) toProto() *daemon.USBURBResponse {
 	return &daemon.USBURBResponse{
 		DeviceId:     r.DeviceID,
 		Seq:          uint64(r.Seq),
 		Status:       r.Status,
 		ActualLength: r.ActualLength,
 		InData:       r.InData,
-		IsoPackets:   r.isoPackets,
+		IsoPackets: common.Map(r.IsoPackets, func(packet USBIsoPacket) *daemon.USBIsoPacket {
+			return &daemon.USBIsoPacket{
+				Offset:       packet.Offset,
+				Length:       packet.Length,
+				ActualLength: packet.ActualLength,
+				Status:       packet.Status,
+			}
+		}),
 	}
 }
 
 type USBProviderSession struct {
+	streamSession
 	stream     daemon.StartedService_ProvideUSBDevicesClient
-	ctx        context.Context
-	cancel     context.CancelFunc
 	sendAccess sync.Mutex
-	closeOnce  sync.Once
-	closeDone  chan struct{}
 }
 
 func (s *USBProviderSession) send(message *daemon.USBProviderMessage) error {
@@ -181,7 +156,7 @@ func (s *USBProviderSession) send(message *daemon.USBProviderMessage) error {
 	return s.stream.Send(message)
 }
 
-func (s *USBProviderSession) AttachDevice(descriptor *USBDeviceDescriptor) error {
+func (s *USBProviderSession) AttachDevice(descriptor USBDeviceDescriptor) error {
 	return s.send(&daemon.USBProviderMessage{Message: &daemon.USBProviderMessage_Attach{Attach: descriptor.toProto()}})
 }
 
@@ -189,15 +164,6 @@ func (s *USBProviderSession) DetachDevice(deviceID string) error {
 	return s.send(&daemon.USBProviderMessage{Message: &daemon.USBProviderMessage_Detach{Detach: &daemon.USBDeviceDetach{DeviceId: deviceID}}})
 }
 
-func (s *USBProviderSession) SendURBResponse(response *USBURBResponse) error {
+func (s *USBProviderSession) SendURBResponse(response USBURBResponse) error {
 	return s.send(&daemon.USBProviderMessage{Message: &daemon.USBProviderMessage_UrbResponse{UrbResponse: response.toProto()}})
-}
-
-func (s *USBProviderSession) Close() error {
-	s.closeOnce.Do(func() {
-		s.cancel()
-		_ = s.stream.CloseSend()
-	})
-	<-s.closeDone
-	return nil
 }

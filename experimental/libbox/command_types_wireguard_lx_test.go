@@ -12,7 +12,7 @@ import (
 )
 
 // lx: SPEC 114 — CommandClient.GetWireGuardStatus forwards the tag and
-// returns state + peers through an iterator getter (gomobile: no slice fields).
+// returns state + peers in one value.
 
 type wireGuardStatusClient struct {
 	daemon.StartedServiceClient
@@ -34,8 +34,8 @@ func TestCommandClientGetWireGuardStatus_LX(t *testing.T) {
 			{PublicKey: "b"},
 		},
 	}}
-	client := NewCommandClient(nil, &CommandClientOptions{})
-	client.grpcClient = fake
+	client := NewCommandClient(nil, CommandClientOptions{})
+	client.grpcClient = &commandServiceClient{StartedServiceClient: fake}
 	result, err := client.GetWireGuardStatus("wg")
 	if err != nil {
 		t.Fatal(err)
@@ -46,23 +46,26 @@ func TestCommandClientGetWireGuardStatus_LX(t *testing.T) {
 	if result.EndpointTag != "wg" || result.EndpointState != "up" || result.IdleSinceSeconds != 7 {
 		t.Fatalf("status: %+v", result)
 	}
-	peers := result.Peers()
-	a := peers.Next()
+	peers := result.Peers
+	if len(peers) != 2 {
+		t.Fatalf("peers: %+v", peers)
+	}
+	a := peers[0]
 	if a.PublicKey != "a" || a.Endpoint != "203.0.113.7:41022" || a.LastHandshakeUnix != 1790000000 || a.RxBytes != 1200 || a.TxBytes != 340 {
 		t.Fatalf("peer a: %+v", a)
 	}
-	if b := peers.Next(); b.PublicKey != "b" || b.LastHandshakeUnix != 0 || peers.HasNext() {
+	if b := peers[1]; b.PublicKey != "b" || b.LastHandshakeUnix != 0 {
 		t.Fatalf("peer b: %+v", b)
 	}
 
 	fake.response = &daemon.WireGuardEndpointStatus{EndpointTag: "wg", EndpointState: "never_built"}
 	result, err = client.GetWireGuardStatus("wg")
-	if err != nil || result.Peers().HasNext() {
+	if err != nil || len(result.Peers) != 0 {
 		t.Fatalf("an endpoint without a device has no peers: %+v err=%v", result, err)
 	}
 
 	fake.response, fake.err = nil, status.Error(codes.InvalidArgument, "endpoint is not WireGuard: ts")
-	if result, err = client.GetWireGuardStatus("ts"); result != nil || status.Code(err) != codes.InvalidArgument {
+	if result, err = client.GetWireGuardStatus("ts"); result.EndpointTag != "" || status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("result %+v, err %v", result, err)
 	}
 }

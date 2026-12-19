@@ -31,8 +31,8 @@ func (c *tailscaleLoginClient) TailscaleLogin(ctx context.Context, request *daem
 
 func TestCommandClientTailscaleLogin_LX(t *testing.T) {
 	fake := &tailscaleLoginClient{}
-	client := NewCommandClient(nil, &CommandClientOptions{})
-	client.grpcClient = fake
+	client := NewCommandClient(nil, CommandClientOptions{})
+	client.grpcClient = &commandServiceClient{StartedServiceClient: fake}
 	if err := client.TailscaleLogin("ts", "tskey-auth-test"); err != nil {
 		t.Fatal(err)
 	}

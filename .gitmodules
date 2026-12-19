@@ -7,6 +7,9 @@
 [submodule "clients/desktop"]
 	path = clients/desktop
 	url = https://github.com/SagerNet/sing-box-for-desktop.git
+[submodule "clients/windows"]
+	path = clients/windows
+	url = https://github.com/SagerNet/sing-box-for-windows.git
 [submodule "submodules/wireguard-go"]
 	path = submodules/wireguard-go
 	url = https://github.com/Leadaxe/wireguard-go-awg2-lx

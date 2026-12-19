@@ -26,7 +26,7 @@ The [`sniff`](/configuration/route/rule_action/#sniff) route rule action sniffs 
 |   UDP   | `wireguard`  |      /      |        /         |
 | TCP/UDP |  `openvpn`   |      /      |        /         |
 |   UDP   |    `ike`     |      /      |        /         |
-|   UDP   | `tailscale`  |      /      |        /         |
+|   UDP   | `tailscale-disco` |  /  |        /         |
 | TCP/UDP |    `sip`     | Request-URI |        /         |
 
 |       QUIC Client        |    Type    |

@@ -43,8 +43,10 @@ type Endpoint struct {
 	pause          pause.Manager
 	pauseCallback  *list.Element[pause.Callback]
 	stateAccess    sync.Mutex
-	suspended      atomic.Bool
-	networkPaused  bool
+	idle           atomic.Bool
+	// lx: SPEC 145/030 — the pause state the pause handler applied last, under
+	// stateAccess; tests wait on it.
+	networkPausedLx bool
 	// lx: SPEC 020 level 3 — the recipe for rebuilding the tun device after a
 	// Teardown released it (Device/stack objects are one-shot), or that a lazy
 	// endpoint (SPEC 097) builds on first dial. inet4/inet6 are the port
@@ -239,7 +241,7 @@ func (e *Endpoint) Initialize(memoryPressure func() tun.MemoryPressure) error {
 // tick calls it for an endpoint that has been asleep past lx.wg.idle.teardown.
 // Idempotent; the endpoint stays flagged suspended (only a dial rebuilds it).
 func (e *Endpoint) Teardown() {
-	e.suspended.Store(true)
+	e.idle.Store(true)
 	// Release the device under stateAccess, the mutex the pause handler and
 	// SetIdle take, so neither can touch a device that is being shut down.
 	e.stateAccess.Lock()
@@ -275,7 +277,7 @@ func (e *Endpoint) Rebuild() error {
 	// The fresh return-path wrapper inherits the attached L3 return path; the
 	// swap is exclusive with AttachReturn (issue #75, endpoint_snapshot_lx.go).
 	e.installTunDevice(tunDevice)
-	e.suspended.Store(false)
+	e.idle.Store(false)
 	return nil
 }
 
@@ -429,8 +431,8 @@ func (e *Endpoint) Start(postStart bool) error {
 		}
 	}
 	e.tunDevice.SetDevice(wgDevice, wgPeers)
-	e.device.Store(wgDevice)
 	e.pause = service.FromContext[pause.Manager](e.options.Context)
+	e.device.Store(wgDevice)
 	if e.pause != nil {
 		e.pauseCallback = e.pause.RegisterCallback(e.onPauseUpdated)
 	}
@@ -462,18 +464,16 @@ func (e *Endpoint) SetIdle(idle bool) {
 		return
 	}
 	if idle {
-		if e.suspended.Load() {
-			return
+		if !e.idle.Swap(true) {
+			wgDevice.Down()
 		}
-		e.suspended.Store(true)
-		wgDevice.Down()
 	} else {
 		e.resumeLocked(wgDevice)
 	}
 }
 
 func (e *Endpoint) resume() {
-	if !e.suspended.Load() {
+	if !e.idle.Load() {
 		return
 	}
 	if e.wakeLx() { // lx: SPEC 020 — the protocol layer owns the sleep state
@@ -489,13 +489,13 @@ func (e *Endpoint) resume() {
 }
 
 func (e *Endpoint) resumeLocked(wgDevice *device.Device) {
-	if !e.suspended.Load() {
+	if !e.idle.Load() {
 		return
 	}
-	e.suspended.Store(false)
-	if !e.networkPaused {
+	if e.pause == nil || !e.pause.IsNetworkPaused() {
 		wgDevice.Up()
 	}
+	e.idle.Store(false)
 }
 
 func (e *Endpoint) Close() error {
@@ -533,7 +533,7 @@ func (e *Endpoint) Close() error {
 func (e *Endpoint) Suspend() {
 	e.stateAccess.Lock()
 	defer e.stateAccess.Unlock()
-	e.suspended.Store(true)
+	e.idle.Store(true)
 	if wgDevice := e.device.Load(); wgDevice != nil {
 		wgDevice.Down()
 		e.markSessionDown() // lx: SPEC 145
@@ -554,12 +554,12 @@ func (e *Endpoint) Suspend() {
 func (e *Endpoint) Resume() error {
 	e.stateAccess.Lock()
 	defer e.stateAccess.Unlock()
-	e.suspended.Store(false)
+	e.idle.Store(false)
 	if e.resumeErrHook != nil { // tests only: stand in for a device.Up() failure
 		return e.resumeErrHook()
 	}
 	wgDevice := e.device.Load()
-	if wgDevice == nil || e.networkPaused {
+	if wgDevice == nil || e.pause != nil && e.pause.IsNetworkPaused() { // lx: as upstream resumeLocked
 		return nil
 	}
 	e.markSessionUp() // lx: SPEC 145
@@ -620,8 +620,10 @@ func (e *Endpoint) Lookup(address netip.Addr) *device.Peer {
 }
 
 func (e *Endpoint) BindUpdate() error {
+	e.stateAccess.Lock()
+	defer e.stateAccess.Unlock()
 	wgDevice := e.device.Load()
-	if wgDevice == nil {
+	if wgDevice == nil || e.idle.Load() || e.pause != nil && e.pause.IsNetworkPaused() {
 		return nil
 	}
 	return wgDevice.BindUpdate()
@@ -629,10 +631,13 @@ func (e *Endpoint) BindUpdate() error {
 
 // lx: SPEC 041 v2 — wake-nudge passthrough: rebind the device's socket now if
 // its session is provably dead (see device.RebindIfSessionStale). Nil-safe
-// over a torn-down endpoint (SPEC 020 level 3 releases the device).
+// over a torn-down endpoint (SPEC 020 level 3 releases the device). Like
+// BindUpdate it leaves an idle or paused device alone.
 func (e *Endpoint) RebindIfSessionStale() bool {
+	e.stateAccess.Lock()
+	defer e.stateAccess.Unlock()
 	wgDevice := e.device.Load()
-	if wgDevice == nil {
+	if wgDevice == nil || e.idle.Load() || e.pause != nil && e.pause.IsNetworkPaused() {
 		return false
 	}
 	return wgDevice.RebindIfSessionStale()
@@ -641,22 +646,22 @@ func (e *Endpoint) RebindIfSessionStale() bool {
 func (e *Endpoint) onPauseUpdated(event int) {
 	switch event {
 	case pause.EventNetworkPause, pause.EventNetworkWake:
-		go e.updateNetworkPause()
+		go e.updateNetworkPause(event == pause.EventNetworkPause)
 	}
 }
 
-func (e *Endpoint) updateNetworkPause() {
+func (e *Endpoint) updateNetworkPause(paused bool) {
 	e.stateAccess.Lock()
 	defer e.stateAccess.Unlock()
 	wgDevice := e.device.Load()
-	if wgDevice == nil {
+	if wgDevice == nil || paused != e.pause.IsNetworkPaused() {
 		return
 	}
-	e.networkPaused = e.pause.IsNetworkPaused()
-	if e.networkPaused {
+	e.networkPausedLx = paused // lx: SPEC 145/030
+	if paused {
 		wgDevice.Down()
 		e.markSessionDown() // lx: SPEC 145
-	} else if !e.suspended.Load() && !e.quiescedLx() { // lx: SPEC 030 — upstream: !e.suspended.Load()
+	} else if !e.idle.Load() && !e.quiescedLx() { // lx: SPEC 030 — upstream: !e.idle.Load()
 		e.markSessionUp() // lx: SPEC 145
 		wgDevice.Up()
 	}

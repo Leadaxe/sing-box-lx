@@ -13,7 +13,7 @@
 # tailscale endpoint + DNS transport + DERP service, pure Go, builds CGO_ENABLED=0 on every
 # release target incl. mips/mipsle softfloat against our wireguard-go/sing-tun/gvisor
 # submodules. Cost is size only (~+13 MB darwin, ~+16 MB mips). Since 2026-09-14 the
-# Android AAR carries it as well (cmd/internal/build_libbox/main.go, lx:tailscale —
+# Android AAR carries it as well (LX_FFI_TAGS_ADD below, lx:tailscale —
 # owner decision, LxBox contract ## 13 / D-103): LxBox receives tailscale nodes from
 # the launcher. The AAR adds upstream's ts_omit_* trims on top; this desktop set does
 # not. Size cost in the APK accepted.
@@ -22,7 +22,7 @@
 # API by external dashboards (yacd / MetaCubeXD / clash-dashboard); there is no native
 # CommandClient channel outside the gomobile/libbox binding, so dropping it would leave
 # a CLI user with no way to manage the core (a config using experimental.clash_api would
-# fail fast). It is dropped ONLY from the Android AAR (cmd/internal/build_libbox/main.go),
+# fail fast). It is dropped ONLY from the Android AAR (LX_FFI_TAGS_REMOVE below),
 # where LxBox manages the core over the native libbox CommandClient and the Clash server
 # is dead weight. So the two tag sets diverge by design — do NOT blindly mirror the AAR
 # set here.
@@ -44,11 +44,11 @@
 # until a build was wanted that keeps the RPCs and leaves the daemon out: drop
 # with_lxd alone and the subcommand does not exist, while the command extensions
 # still answer. The Android AAR carries with_lx_command and never had the daemon
-# (gomobile builds experimental/libbox, which does not import lxd/).
+# (sing-ffi builds experimental/libbox, which does not import lxd/).
 #
 # with_trusttunnel is IN the desktop and router binaries (owner decision, 2026-10-16):
 # the trusttunnel outbound and inbound (SPEC 133/134, FEATURE 018). In the Android
-# AAR as well since 2026-11-05 (build_libbox sharedTags, owner decision).
+# AAR as well since 2026-11-05 (LX_FFI_TAGS_ADD, owner decision).
 #
 # with_lx_impair is IN the desktop and router binaries and in the AAR (owner
 # decision, 2026-11-25): the `impair` test outbound (SPEC 164, FEATURE 020), so a
@@ -74,7 +74,7 @@ LX_VERSION ?= $(UPSTREAM_VERSION)-lx.$(LX_BUILD)
 
 # Stamp the version via ldflags only — constant/version.go stays untouched (zero upstream diff).
 # -checklinkname=0: required by badlinkname/tfogo_checklinkname0 (Go 1.24 blocks the
-# crypto/tls go:linkname in common/badtls otherwise) — mirrors upstream build_libbox.
+# crypto/tls go:linkname in common/badtls otherwise) — as upstream ffi.json does.
 LX_LDFLAGS = -X 'github.com/sagernet/sing-box/constant.Version=$(LX_VERSION)' -checklinkname=0 -s -w -buildid=
 LX_OUTPUT  ?= sing-box
 
@@ -89,7 +89,34 @@ LX_OUTPUT  ?= sing-box
 LX_PROTOC_GEN_GO_VERSION      ?= v1.36.11
 LX_PROTOC_GEN_GO_GRPC_VERSION ?= v1.5.1
 
-.PHONY: lx-build lx-version lx-print-tags lx-check lx-proto-install lx-proto lx-docs-check
+# libbox (AAR / xcframework) is built by upstream's sing-ffi from
+# experimental/libbox/ffi.json since 1.15.0-beta.3. Its tags stay upstream's; the
+# lx set is applied to a copy of that file at build time, so ffi.json itself is
+# untouched. Removed: with_clash_api (LxBox manages the core over the libbox
+# CommandClient, the Clash server is dead weight there) and with_usbip (a
+# server-side feature). Added: the lx features the app uses.
+LX_FFI_TAGS_REMOVE ?= with_clash_api with_usbip
+LX_FFI_TAGS_ADD    ?= with_xhttp with_awg with_lx_command with_lx_chain with_lx_idle_suspend with_trusttunnel with_lx_impair
+LX_FFI_CONFIG      ?= build/ffi-lx/ffi.json
+LX_FFI_OUT         ?= build/ffi
+LX_FFI_PLATFORM    ?= android
+# The Android NDK our CI installs (r28c); sing-ffi matches it by exact revision.
+LX_FFI_NDK_VERSION ?= 28.2.13676358
+
+.PHONY: lx-build lx-version lx-print-tags lx-check lx-proto-install lx-proto lx-docs-check lx-ffi-config lx-libbox
+lx-ffi-config: ## Write the lx copy of experimental/libbox/ffi.json (needs jq).
+	@mkdir -p "$(dir $(LX_FFI_CONFIG))"
+	jq --arg pkg "$(abspath experimental/libbox)" \
+		--argjson remove '$(shell printf '%s\n' $(LX_FFI_TAGS_REMOVE) | jq -R . | jq -sc .)' \
+		--argjson add '$(shell printf '%s\n' $(LX_FFI_TAGS_ADD) | jq -R . | jq -sc .)' \
+		--arg ndk "$(LX_FFI_NDK_VERSION)" \
+		'.package = $$pkg | .build.tags = ((.build.tags - $$remove) + $$add) | .platforms |= map(if .type == "android" then .ndk_version = $$ndk else . end)' \
+		experimental/libbox/ffi.json > "$(LX_FFI_CONFIG)"
+
+lx-libbox: lx-ffi-config ## Build libbox with sing-ffi and the lx tags (LX_FFI_PLATFORM=android|android-main|android-legacy|apple).
+	go tool sing-ffi build "$(LX_FFI_CONFIG)" --platform "$(LX_FFI_PLATFORM)" \
+		--set "VERSION=$(LX_VERSION)" --set "OUT=$(abspath $(LX_FFI_OUT))" $(LX_FFI_FLAGS)
+
 lx-proto-install: ## Install the pinned protoc-gen-go / protoc-gen-go-grpc plugins.
 	go install google.golang.org/protobuf/cmd/protoc-gen-go@$(LX_PROTOC_GEN_GO_VERSION)
 	go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@$(LX_PROTOC_GEN_GO_GRPC_VERSION)

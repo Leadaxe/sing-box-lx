@@ -41,7 +41,7 @@ func (e *Endpoint) initializeLazy() {
 	e.returnDevice = &returnDeviceWrapper{Device: unbuiltDevice{}}
 	// Same flag a Teardown leaves behind: a pause/wake event has no device to
 	// bring up, and only a dial builds one.
-	e.suspended.Store(true)
+	e.idle.Store(true)
 }
 
 // devicePortAddresses derives the port addresses from the configured prefixes

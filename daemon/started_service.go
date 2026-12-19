@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"net/netip"
 	"os"
 	"runtime"
 	runtimeDebug "runtime/debug"
@@ -37,7 +36,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-const APIVersion = 5
+const APIVersion = 6
 
 const (
 	urlTestPushMinInterval = 250 * time.Millisecond
@@ -59,26 +58,29 @@ type StartedService struct {
 	// userID           int
 	// groupID          int
 	// systemProxyEnabled      bool
-	oomMemoryLimitHeap      bool // lx: SPEC 148
-	lifecycleAccess         sync.Mutex
-	serviceAccess           sync.RWMutex
-	closed                  bool
-	startInterrupted        bool
-	serviceStatus           *ServiceStatus
-	serviceStatusSubscriber *observable.Subscriber[*ServiceStatus]
-	serviceStatusObserver   *observable.Observer[*ServiceStatus]
-	logAccess               sync.RWMutex
-	logLines                logRing
-	logSubscriber           *observable.Subscriber[*log.Entry]
-	logObserver             *observable.Observer[*log.Entry]
-	instance                *Instance
-	startedAt               time.Time
-	urlTestSubscriber       *observable.Subscriber[struct{}]
-	urlTestObserver         *observable.Observer[struct{}]
-	clashModeSubscriber     *observable.Subscriber[struct{}]
-	clashModeObserver       *observable.Observer[struct{}]
-	notificationSubscriber  *observable.Subscriber[*NotificationEvent]
-	notificationObserver    *observable.Observer[*NotificationEvent]
+	oomMemoryLimitHeap        bool // lx: SPEC 148
+	lifecycleAccess           sync.Mutex
+	serviceAccess             sync.RWMutex
+	closed                    bool
+	startInterrupted          bool
+	serviceStatus             *ServiceStatus
+	serviceStatusSubscriber   *observable.Subscriber[struct{}]
+	serviceStatusObserver     *observable.Observer[struct{}]
+	logAccess                 sync.RWMutex
+	logLines                  logRing
+	logSubscriber             *observable.Subscriber[*log.Entry]
+	logObserver               *observable.Observer[*log.Entry]
+	defaultLogLevel           log.Level
+	defaultLogLevelSubscriber *observable.Subscriber[struct{}]
+	defaultLogLevelObserver   *observable.Observer[struct{}]
+	instance                  *Instance
+	startedAt                 time.Time
+	urlTestSubscriber         *observable.Subscriber[struct{}]
+	urlTestObserver           *observable.Observer[struct{}]
+	clashModeSubscriber       *observable.Subscriber[struct{}]
+	clashModeObserver         *observable.Observer[struct{}]
+	notificationSubscriber    *observable.Subscriber[*NotificationEvent]
+	notificationObserver      *observable.Observer[*NotificationEvent]
 }
 
 type ServiceOptions struct {
@@ -113,16 +115,19 @@ func NewStartedService(options ServiceOptions) *StartedService {
 		// userID:           options.UserID,
 		// groupID:          options.GroupID,
 		// systemProxyEnabled:      options.SystemProxyEnabled,
-		oomMemoryLimitHeap:      options.OOMMemoryLimitHeap, // lx: SPEC 148
-		serviceStatus:           &ServiceStatus{Status: ServiceStatus_IDLE},
-		serviceStatusSubscriber: observable.NewSubscriber[*ServiceStatus](4),
-		logSubscriber:           observable.NewSubscriber[*log.Entry](128),
-		urlTestSubscriber:       observable.NewSubscriber[struct{}](1),
-		clashModeSubscriber:     observable.NewSubscriber[struct{}](1),
-		notificationSubscriber:  observable.NewSubscriber[*NotificationEvent](notificationQueueSize),
+		oomMemoryLimitHeap:        options.OOMMemoryLimitHeap, // lx: SPEC 148
+		serviceStatus:             &ServiceStatus{Status: ServiceStatus_IDLE},
+		serviceStatusSubscriber:   observable.NewSubscriber[struct{}](1),
+		logSubscriber:             observable.NewSubscriber[*log.Entry](128),
+		defaultLogLevel:           log.LevelInfo,
+		defaultLogLevelSubscriber: observable.NewSubscriber[struct{}](1),
+		urlTestSubscriber:         observable.NewSubscriber[struct{}](1),
+		clashModeSubscriber:       observable.NewSubscriber[struct{}](1),
+		notificationSubscriber:    observable.NewSubscriber[*NotificationEvent](notificationQueueSize),
 	}
-	s.serviceStatusObserver = observable.NewObserver(s.serviceStatusSubscriber, 2)
+	s.serviceStatusObserver = observable.NewObserver(s.serviceStatusSubscriber, 1)
 	s.logObserver = observable.NewObserver(s.logSubscriber, 64)
+	s.defaultLogLevelObserver = observable.NewObserver(s.defaultLogLevelSubscriber, 1)
 	s.urlTestObserver = observable.NewObserver(s.urlTestSubscriber, 1)
 	s.clashModeObserver = observable.NewObserver(s.clashModeSubscriber, 1)
 	s.notificationObserver = observable.NewObserver(s.notificationSubscriber, notificationQueueSize)
@@ -152,15 +157,20 @@ func (s *StartedService) resetLogs() {
 }
 
 func (s *StartedService) updateStatus(newStatus ServiceStatus_Type) {
-	statusObject := &ServiceStatus{Status: newStatus}
-	s.serviceStatusSubscriber.Emit(statusObject)
-	s.serviceStatus = statusObject
+	s.serviceStatus = &ServiceStatus{Status: newStatus}
+	s.serviceStatusSubscriber.Emit(struct{}{})
 }
 
 func (s *StartedService) updateStatusError(err error) {
-	statusObject := &ServiceStatus{Status: ServiceStatus_FATAL, ErrorMessage: err.Error()}
-	s.serviceStatusSubscriber.Emit(statusObject)
-	s.serviceStatus = statusObject
+	s.serviceStatus = &ServiceStatus{Status: ServiceStatus_FATAL, ErrorMessage: err.Error()}
+	s.serviceStatusSubscriber.Emit(struct{}{})
+}
+
+func (s *StartedService) updateDefaultLogLevel(level log.Level) {
+	s.logAccess.Lock()
+	s.defaultLogLevel = level
+	s.logAccess.Unlock()
+	s.defaultLogLevelSubscriber.Emit(struct{}{})
 }
 
 func (s *StartedService) interruptStart() {
@@ -172,43 +182,54 @@ func (s *StartedService) interruptStart() {
 	s.serviceAccess.Unlock()
 }
 
-func (s *StartedService) waitForStarted(ctx context.Context) error {
-	s.serviceAccess.RLock()
-	currentStatus := s.serviceStatus.Status
-	s.serviceAccess.RUnlock()
-
-	switch currentStatus {
-	case ServiceStatus_STARTED:
-		return nil
-	case ServiceStatus_STARTING:
-	default:
-		return os.ErrInvalid
+func (s *StartedService) waitForTransition(ctx context.Context) (*Instance, *ServiceStatus, error) {
+	var (
+		subscription observable.Subscription[struct{}]
+		done         <-chan struct{}
+	)
+	for {
+		s.serviceAccess.RLock()
+		currentStatus := s.serviceStatus
+		instance := s.instance
+		s.serviceAccess.RUnlock()
+		switch currentStatus.Status {
+		case ServiceStatus_STARTING, ServiceStatus_STOPPING:
+		default:
+			return instance, currentStatus, nil
+		}
+		if subscription == nil {
+			var err error
+			subscription, done, err = s.serviceStatusObserver.Subscribe()
+			if err != nil {
+				return nil, nil, err
+			}
+			defer s.serviceStatusObserver.UnSubscribe(subscription)
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		case <-s.ctx.Done():
+			return nil, nil, s.ctx.Err()
+		case <-subscription:
+		case <-done:
+			return nil, nil, os.ErrClosed
+		}
 	}
+}
 
-	subscription, done, err := s.serviceStatusObserver.Subscribe()
+func (s *StartedService) waitForStarted(ctx context.Context) error {
+	_, currentStatus, err := s.waitForTransition(ctx)
 	if err != nil {
 		return err
 	}
-	defer s.serviceStatusObserver.UnSubscribe(subscription)
-
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-s.ctx.Done():
-			return s.ctx.Err()
-		case statusUpdate := <-subscription:
-			switch statusUpdate.Status {
-			case ServiceStatus_STARTED:
-				return nil
-			case ServiceStatus_FATAL:
-				return status.Error(codes.FailedPrecondition, statusUpdate.ErrorMessage)
-			case ServiceStatus_IDLE, ServiceStatus_STOPPING:
-				return os.ErrInvalid
-			}
-		case <-done:
-			return os.ErrClosed
-		}
+	switch currentStatus.Status {
+	case ServiceStatus_STARTED:
+		return nil
+	case ServiceStatus_FATAL:
+		return status.Error(codes.FailedPrecondition, currentStatus.ErrorMessage)
+	default:
+		return os.ErrInvalid
 	}
 }
 
@@ -263,6 +284,7 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
 		return os.ErrClosed
 	}
 	oldInstance := s.instance
+	s.startedAt = time.Time{}
 	if oldInstance != nil {
 		s.instance = nil
 		s.updateStatus(ServiceStatus_STOPPING)
@@ -327,6 +349,7 @@ func (s *StartedService) Close() {
 	s.serviceAccess.Unlock()
 	s.serviceStatusSubscriber.Close()
 	s.logSubscriber.Close()
+	s.defaultLogLevelSubscriber.Close()
 	s.urlTestSubscriber.Close()
 	s.clashModeSubscriber.Close()
 	s.notificationSubscriber.Close()
@@ -369,21 +392,24 @@ func (s *StartedService) SubscribeServiceStatus(empty *emptypb.Empty, server grp
 		return err
 	}
 	defer s.serviceStatusObserver.UnSubscribe(subscription)
-	err = server.Send(s.serviceStatus)
-	if err != nil {
-		return err
-	}
+	var sentStatus *ServiceStatus
 	for {
+		s.serviceAccess.RLock()
+		currentStatus := s.serviceStatus
+		s.serviceAccess.RUnlock()
+		if currentStatus != sentStatus {
+			err = server.Send(currentStatus)
+			if err != nil {
+				return err
+			}
+			sentStatus = currentStatus
+		}
 		select {
 		case <-s.ctx.Done():
 			return s.ctx.Err()
 		case <-server.Context().Done():
 			return server.Context().Err()
-		case newStatus := <-subscription:
-			err = server.Send(newStatus)
-			if err != nil {
-				return err
-			}
+		case <-subscription:
 		case <-done:
 			return nil
 		}
@@ -391,8 +417,14 @@ func (s *StartedService) SubscribeServiceStatus(empty *emptypb.Empty, server grp
 }
 
 func (s *StartedService) SubscribeLog(empty *emptypb.Empty, server grpc.ServerStreamingServer[Log]) error {
+	levelSubscription, levelDone, err := s.defaultLogLevelObserver.Subscribe()
+	if err != nil {
+		return err
+	}
+	defer s.defaultLogLevelObserver.UnSubscribe(levelSubscription)
 	s.logAccess.Lock()
 	savedLines := s.logLines.array()
+	sentLevel := s.defaultLogLevel
 	subscription, done, err := s.logObserver.Subscribe()
 	s.logAccess.Unlock()
 	if err != nil {
@@ -406,19 +438,21 @@ func (s *StartedService) SubscribeLog(empty *emptypb.Empty, server grpc.ServerSt
 				Message: it.Message,
 			}
 		}),
-		Reset_: true,
+		Reset_:       true,
+		DefaultLevel: new(LogLevel(sentLevel)),
 	})
 	if err != nil {
 		return err
 	}
 	for {
+		var rawMessage Log
 		select {
 		case <-s.ctx.Done():
 			return s.ctx.Err()
 		case <-server.Context().Done():
 			return server.Context().Err()
+		case <-levelSubscription:
 		case message := <-subscription:
-			var rawMessage Log
 			if message == nil {
 				rawMessage.Reset_ = true
 			} else {
@@ -444,24 +478,31 @@ func (s *StartedService) SubscribeLog(empty *emptypb.Empty, server grpc.ServerSt
 					break fetch
 				}
 			}
-			err = server.Send(&rawMessage)
-			if err != nil {
-				return err
-			}
 		case <-done:
 			return nil
+		case <-levelDone:
+			return nil
+		}
+		s.logAccess.RLock()
+		currentLevel := s.defaultLogLevel
+		s.logAccess.RUnlock()
+		if rawMessage.Reset_ || currentLevel != sentLevel {
+			rawMessage.DefaultLevel = new(LogLevel(currentLevel))
+			sentLevel = currentLevel
+		} else if len(rawMessage.Messages) == 0 {
+			continue
+		}
+		err = server.Send(&rawMessage)
+		if err != nil {
+			return err
 		}
 	}
 }
 
 func (s *StartedService) GetDefaultLogLevel(ctx context.Context, empty *emptypb.Empty) (*DefaultLogLevel, error) {
-	s.serviceAccess.RLock()
-	boxService := s.instance
-	s.serviceAccess.RUnlock()
-	if boxService == nil {
-		return nil, os.ErrInvalid
-	}
-	return &DefaultLogLevel{Level: LogLevel(boxService.logFactory.Level())}, nil
+	s.logAccess.RLock()
+	defer s.logAccess.RUnlock()
+	return &DefaultLogLevel{Level: LogLevel(s.defaultLogLevel)}, nil
 }
 
 func (s *StartedService) ClearLogs(ctx context.Context, empty *emptypb.Empty) (*emptypb.Empty, error) {
@@ -681,13 +722,14 @@ func (s *StartedService) readGroups() *Groups {
 }
 
 func (s *StartedService) GetClashModeStatus(ctx context.Context, empty *emptypb.Empty) (*ClashModeStatus, error) {
-	s.serviceAccess.RLock()
-	if s.serviceStatus.Status != ServiceStatus_STARTED {
-		s.serviceAccess.RUnlock()
-		return nil, os.ErrInvalid
+	instance, currentStatus, err := s.waitForTransition(ctx)
+	if err != nil {
+		return nil, err
 	}
-	clashMode := s.instance.clashMode
-	s.serviceAccess.RUnlock()
+	if currentStatus.Status != ServiceStatus_STARTED {
+		return &ClashModeStatus{}, nil
+	}
+	clashMode := instance.clashMode
 	if clashMode == nil {
 		return nil, status.Error(codes.NotFound, "clash mode not available")
 	}
@@ -838,14 +880,10 @@ func (s *StartedService) SetGroupExpand(ctx context.Context, request *SetGroupEx
 }
 
 func (s *StartedService) SubscribeConnections(request *SubscribeConnectionsRequest, server grpc.ServerStreamingServer[ConnectionEvents]) error {
-	err := s.waitForStarted(server.Context())
+	boxService, err := s.WaitStartedInstance(server.Context())
 	if err != nil {
 		return err
 	}
-	s.serviceAccess.RLock()
-	boxService := s.instance
-	s.serviceAccess.RUnlock()
-
 	trafficManager := boxService.trafficManager
 	if trafficManager == nil {
 		return status.Error(codes.Unimplemented, "connection tracking not available")
@@ -1182,11 +1220,7 @@ func (s *StartedService) GetDeprecatedWarnings(ctx context.Context, empty *empty
 	}
 	boxService := s.instance
 	s.serviceAccess.RUnlock()
-	manager, isCollecting := service.FromContext[deprecated.Manager](boxService.ctx).(*deprecatedManager)
-	if !isCollecting {
-		return &DeprecatedWarnings{}, nil
-	}
-	notes := manager.Get()
+	notes := deprecated.Take(boxService.ctx)
 	selectedLocale := locale.FromContext(ctx)
 	return &DeprecatedWarnings{
 		Warnings: common.Map(notes, func(it deprecated.Note) *DeprecatedWarning {
@@ -1378,67 +1412,6 @@ func NewSTUNTestResult(result *stun.Result) *STUNTestProgress {
 		IsFinal:          true,
 		NatTypeSupported: result.NATTypeSupported,
 	}
-}
-
-func resolveEndpoint[T adapter.Endpoint](instance *Instance, tag string, endpointType string, endpointName string) (T, error) {
-	var zero T
-	endpointManager := service.FromContext[adapter.EndpointManager](instance.ctx)
-	endpoint, loaded := endpointManager.Get(tag)
-	if !loaded {
-		return zero, status.Error(codes.NotFound, "endpoint not found: "+tag)
-	}
-	if endpoint.Type() != endpointType {
-		return zero, status.Error(codes.InvalidArgument, "endpoint is not "+endpointName+": "+tag)
-	}
-	return endpoint.(T), nil
-}
-
-type endpointStatusProvider interface {
-	adapter.Endpoint
-	StatusUpdated() <-chan struct{}
-}
-
-func subscribeEndpointStatus[T endpointStatusProvider](ctx context.Context, startedService *StartedService, endpointType string, send func([]T) error) error {
-	return startedService.followInstance(ctx, func(runCtx context.Context, instance *Instance) error {
-		var endpoints []T
-		if instance != nil {
-			for _, endpoint := range instance.endpointManager.Endpoints() {
-				if endpoint.Type() == endpointType {
-					endpoints = append(endpoints, endpoint.(T))
-				}
-			}
-		}
-		updated := make(chan struct{}, 1)
-		updated <- struct{}{}
-		for _, endpoint := range endpoints {
-			go func(provider T) {
-				for {
-					statusUpdated := provider.StatusUpdated()
-					select {
-					case updated <- struct{}{}:
-					default:
-					}
-					select {
-					case <-statusUpdated:
-					case <-runCtx.Done():
-						return
-					}
-				}
-			}(endpoint)
-		}
-
-		for {
-			select {
-			case <-updated:
-			case <-runCtx.Done():
-				return nil
-			}
-			err := send(endpoints)
-			if err != nil {
-				return err
-			}
-		}
-	})
 }
 
 type taggedStatusSource[T any] struct {
@@ -1889,308 +1862,6 @@ func (s *StartedService) GetTailscaleCertificate(ctx context.Context, request *T
 	}, nil
 }
 
-func (s *StartedService) SubscribeOpenConnectStatus(
-	_ *emptypb.Empty,
-	server grpc.ServerStreamingServer[OpenConnectStatusUpdate],
-) error {
-	err := s.waitForStarted(server.Context())
-	if err != nil {
-		return err
-	}
-	selectedLocale := locale.FromContext(server.Context())
-	return subscribeEndpointStatus(server.Context(), s, C.TypeOpenConnect, func(endpoints []adapter.OpenConnectEndpoint) error {
-		return server.Send(&OpenConnectStatusUpdate{
-			Endpoints: common.Map(endpoints, func(endpoint adapter.OpenConnectEndpoint) *OpenConnectEndpointStatus {
-				return openConnectEndpointStatusToProto(endpoint.Tag(), endpoint.OpenConnectStatus(), selectedLocale)
-			}),
-		})
-	})
-}
-
-func openConnectEndpointStatusToProto(tag string, endpointStatus adapter.OpenConnectStatus, selectedLocale *locale.Locale) *OpenConnectEndpointStatus {
-	result := &OpenConnectEndpointStatus{
-		EndpointTag: tag,
-		State:       endpointStatus.State,
-		StateText:   selectedLocale.VPNStateText(endpointStatus.State),
-		Error:       endpointStatus.Error,
-		TunnelInfo:  openConnectTunnelInfoToProto(endpointStatus.TunnelInfo),
-	}
-	if endpointStatus.AuthChallenge != nil {
-		challenge := &OpenConnectAuthChallenge{
-			Id:      endpointStatus.AuthChallenge.ID,
-			Banner:  endpointStatus.AuthChallenge.Banner,
-			Message: endpointStatus.AuthChallenge.Message,
-			Error:   endpointStatus.AuthChallenge.Error,
-		}
-		if endpointStatus.AuthChallenge.Form != nil {
-			challenge.Challenge = &OpenConnectAuthChallenge_Form{Form: &OpenConnectAuthForm{
-				Fields: common.Map(endpointStatus.AuthChallenge.Form.Fields, func(field adapter.OpenConnectAuthFormField) *OpenConnectAuthFormField {
-					return &OpenConnectAuthFormField{
-						SubmissionKey: field.SubmissionKey,
-						Name:          field.Name,
-						Label:         field.Label,
-						Kind:          field.Kind,
-						Value:         field.Value,
-						Options: common.Map(field.Options, func(option adapter.OpenConnectAuthFormChoice) *OpenConnectAuthFormChoice {
-							return &OpenConnectAuthFormChoice{
-								Value: option.Value,
-								Label: option.Label,
-							}
-						}),
-					}
-				}),
-			}}
-		}
-		if endpointStatus.AuthChallenge.Browser != nil {
-			challenge.Challenge = &OpenConnectAuthChallenge_Browser{Browser: &OpenConnectBrowserRequest{
-				Url:                 endpointStatus.AuthChallenge.Browser.URL,
-				FinalURL:            endpointStatus.AuthChallenge.Browser.FinalURL,
-				CookieNames:         endpointStatus.AuthChallenge.Browser.CookieNames,
-				EarlyCookieNames:    endpointStatus.AuthChallenge.Browser.EarlyCookieNames,
-				HeaderNames:         endpointStatus.AuthChallenge.Browser.HeaderNames,
-				CallbackURLPrefixes: endpointStatus.AuthChallenge.Browser.CallbackURLPrefixes,
-				CacheID:             endpointStatus.AuthChallenge.Browser.CacheID,
-			}}
-		}
-		result.AuthChallenge = challenge
-	}
-	return result
-}
-
-func (s *StartedService) SubmitOpenConnectAuthResponse(ctx context.Context, request *OpenConnectAuthResponseSubmission) (*emptypb.Empty, error) {
-	err := s.waitForStarted(ctx)
-	if err != nil {
-		return nil, err
-	}
-	s.serviceAccess.RLock()
-	boxService := s.instance
-	s.serviceAccess.RUnlock()
-
-	endpoint, err := resolveEndpoint[adapter.OpenConnectEndpoint](boxService, request.EndpointTag, C.TypeOpenConnect, "OpenConnect client")
-	if err != nil {
-		return nil, err
-	}
-	var authResponse adapter.OpenConnectAuthResponse
-	form := request.GetForm()
-	if form != nil {
-		authResponse.Form = &adapter.OpenConnectAuthFormResponse{Values: form.Values}
-	}
-	browser := request.GetBrowser()
-	if browser != nil {
-		authResponse.Browser = &adapter.OpenConnectBrowserResult{
-			FinalURL: browser.FinalURL,
-			Cookies: common.Map(browser.Cookies, func(cookie *OpenConnectBrowserCookie) adapter.OpenConnectBrowserCookie {
-				return adapter.OpenConnectBrowserCookie{Name: cookie.Name, Value: cookie.Value}
-			}),
-			Headers: common.Map(browser.Headers, func(header *OpenConnectBrowserHeader) adapter.OpenConnectBrowserHeader {
-				return adapter.OpenConnectBrowserHeader{Name: header.Name, Values: header.Values}
-			}),
-		}
-	}
-	err = endpoint.CompleteAuthChallenge(request.ChallengeID, authResponse)
-	if err != nil {
-		return nil, err
-	}
-	return &emptypb.Empty{}, nil
-}
-
-func (s *StartedService) CancelOpenConnectAuthChallenge(ctx context.Context, request *OpenConnectAuthChallengeCancel) (*emptypb.Empty, error) {
-	err := s.waitForStarted(ctx)
-	if err != nil {
-		return nil, err
-	}
-	s.serviceAccess.RLock()
-	boxService := s.instance
-	s.serviceAccess.RUnlock()
-
-	endpoint, err := resolveEndpoint[adapter.OpenConnectEndpoint](boxService, request.EndpointTag, C.TypeOpenConnect, "OpenConnect client")
-	if err != nil {
-		return nil, err
-	}
-	err = endpoint.CancelAuthChallenge(request.ChallengeID)
-	if err != nil {
-		return nil, err
-	}
-	return &emptypb.Empty{}, nil
-}
-
-func (s *StartedService) SubscribeOpenVPNStatus(
-	_ *emptypb.Empty,
-	server grpc.ServerStreamingServer[OpenVPNStatusUpdate],
-) error {
-	err := s.waitForStarted(server.Context())
-	if err != nil {
-		return err
-	}
-	selectedLocale := locale.FromContext(server.Context())
-	return subscribeEndpointStatus(server.Context(), s, C.TypeOpenVPNClient, func(endpoints []adapter.OpenVPNEndpoint) error {
-		return server.Send(&OpenVPNStatusUpdate{
-			Endpoints: common.Map(endpoints, func(endpoint adapter.OpenVPNEndpoint) *OpenVPNEndpointStatus {
-				return openVPNEndpointStatusToProto(endpoint.Tag(), endpoint.OpenVPNStatus(), selectedLocale)
-			}),
-		})
-	})
-}
-
-func openVPNEndpointStatusToProto(tag string, endpointStatus adapter.OpenVPNStatus, selectedLocale *locale.Locale) *OpenVPNEndpointStatus {
-	result := &OpenVPNEndpointStatus{
-		EndpointTag: tag,
-		State:       endpointStatus.State,
-		StateText:   selectedLocale.VPNStateText(endpointStatus.State),
-		Error:       endpointStatus.Error,
-		TunnelInfo:  openVPNTunnelInfoToProto(endpointStatus.TunnelInfo),
-	}
-	if endpointStatus.Challenge != nil {
-		challenge := &OpenVPNChallenge{
-			Id:            endpointStatus.Challenge.ID,
-			Kind:          endpointStatus.Challenge.Kind,
-			Username:      endpointStatus.Challenge.Username,
-			Message:       endpointStatus.Challenge.Message,
-			Url:           endpointStatus.Challenge.URL,
-			SecretMessage: endpointStatus.Challenge.SecretMessage,
-			Echo:          endpointStatus.Challenge.Echo,
-			PreviousError: endpointStatus.Challenge.PreviousError,
-		}
-		if !endpointStatus.Challenge.Deadline.IsZero() {
-			challenge.Deadline = endpointStatus.Challenge.Deadline.Unix()
-		}
-		result.Challenge = challenge
-	}
-	return result
-}
-
-func openConnectTunnelInfoToProto(tunnelInfo *adapter.OpenConnectTunnelInfo) *OpenConnectTunnelInfo {
-	if tunnelInfo == nil {
-		return nil
-	}
-	result := &OpenConnectTunnelInfo{
-		Server:    tunnelInfo.Server,
-		Flavor:    tunnelInfo.Flavor,
-		Transport: tunnelInfo.Transport,
-		Mtu:       tunnelInfo.MTU,
-	}
-	if !tunnelInfo.ConnectedSince.IsZero() {
-		result.ConnectedSince = tunnelInfo.ConnectedSince.Unix()
-	}
-	result.Ipv4 = common.Map(tunnelInfo.IPv4, netip.Prefix.String)
-	result.Ipv6 = common.Map(tunnelInfo.IPv6, netip.Prefix.String)
-	result.Dns = common.Map(tunnelInfo.DNS, netip.Addr.String)
-	return result
-}
-
-func openVPNTunnelInfoToProto(tunnelInfo *adapter.OpenVPNTunnelInfo) *OpenVPNTunnelInfo {
-	if tunnelInfo == nil {
-		return nil
-	}
-	result := &OpenVPNTunnelInfo{
-		Server:  tunnelInfo.Server,
-		Network: tunnelInfo.Network,
-		Cipher:  tunnelInfo.Cipher,
-		Mtu:     tunnelInfo.MTU,
-	}
-	if !tunnelInfo.ConnectedSince.IsZero() {
-		result.ConnectedSince = tunnelInfo.ConnectedSince.Unix()
-	}
-	result.Ipv4 = common.Map(tunnelInfo.IPv4, netip.Prefix.String)
-	result.Ipv6 = common.Map(tunnelInfo.IPv6, netip.Prefix.String)
-	result.Dns = common.Map(tunnelInfo.DNS, netip.Addr.String)
-	return result
-}
-
-func (s *StartedService) SubmitOpenVPNChallengeResponse(ctx context.Context, request *OpenVPNChallengeSubmission) (*emptypb.Empty, error) {
-	err := s.waitForStarted(ctx)
-	if err != nil {
-		return nil, err
-	}
-	s.serviceAccess.RLock()
-	boxService := s.instance
-	s.serviceAccess.RUnlock()
-
-	endpoint, err := resolveEndpoint[adapter.OpenVPNEndpoint](boxService, request.EndpointTag, C.TypeOpenVPNClient, "OpenVPN client")
-	if err != nil {
-		return nil, err
-	}
-	err = endpoint.CompleteChallenge(request.ChallengeID, adapter.OpenVPNChallengeResponse{
-		Username: request.Username,
-		Password: request.Password,
-		Secret:   request.Secret,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &emptypb.Empty{}, nil
-}
-
-func (s *StartedService) CancelOpenVPNChallenge(ctx context.Context, request *OpenVPNChallengeCancel) (*emptypb.Empty, error) {
-	err := s.waitForStarted(ctx)
-	if err != nil {
-		return nil, err
-	}
-	s.serviceAccess.RLock()
-	boxService := s.instance
-	s.serviceAccess.RUnlock()
-
-	endpoint, err := resolveEndpoint[adapter.OpenVPNEndpoint](boxService, request.EndpointTag, C.TypeOpenVPNClient, "OpenVPN client")
-	if err != nil {
-		return nil, err
-	}
-	err = endpoint.CancelChallenge(request.ChallengeID)
-	if err != nil {
-		return nil, err
-	}
-	return &emptypb.Empty{}, nil
-}
-
-func (s *StartedService) SubscribeIKEv2Status(
-	_ *emptypb.Empty,
-	server grpc.ServerStreamingServer[IKEv2StatusUpdate],
-) error {
-	err := s.waitForStarted(server.Context())
-	if err != nil {
-		return err
-	}
-	selectedLocale := locale.FromContext(server.Context())
-	return subscribeEndpointStatus(server.Context(), s, C.TypeIKEv2Client, func(endpoints []adapter.IKEv2Endpoint) error {
-		return server.Send(&IKEv2StatusUpdate{
-			Endpoints: common.Map(endpoints, func(endpoint adapter.IKEv2Endpoint) *IKEv2EndpointStatus {
-				endpointStatus := endpoint.IKEv2Status()
-				return &IKEv2EndpointStatus{
-					EndpointTag: endpoint.Tag(),
-					State:       endpointStatus.State,
-					StateText:   selectedLocale.VPNStateText(endpointStatus.State),
-					Error:       endpointStatus.Error,
-					LastError:   endpointStatus.LastError,
-					TunnelInfo:  ikev2TunnelInfoToProto(endpointStatus.TunnelInfo),
-				}
-			}),
-		})
-	})
-}
-
-func ikev2TunnelInfoToProto(tunnelInfo *adapter.IKEv2TunnelInfo) *IKEv2TunnelInfo {
-	if tunnelInfo == nil {
-		return nil
-	}
-	result := &IKEv2TunnelInfo{
-		Server:    tunnelInfo.Server,
-		Transport: tunnelInfo.Transport,
-		Mtu:       tunnelInfo.MTU,
-	}
-	if tunnelInfo.LocalAddress.IsValid() {
-		result.LocalAddress = tunnelInfo.LocalAddress.String()
-	}
-	if tunnelInfo.RemoteAddress.IsValid() {
-		result.RemoteAddress = tunnelInfo.RemoteAddress.String()
-	}
-	if !tunnelInfo.ConnectedSince.IsZero() {
-		result.ConnectedSince = tunnelInfo.ConnectedSince.Unix()
-	}
-	result.Ipv4 = common.Map(tunnelInfo.IPv4, netip.Prefix.String)
-	result.Ipv6 = common.Map(tunnelInfo.IPv6, netip.Prefix.String)
-	result.Dns = common.Map(tunnelInfo.DNS, netip.Addr.String)
-	return result
-}
-
 func (s *StartedService) SendNotification(notification *adapter.Notification) error {
 	s.notificationSubscriber.Emit(&NotificationEvent{
 		Event: &NotificationEvent_Send{
@@ -2270,33 +1941,16 @@ func (s *StartedService) Instance() *Instance {
 }
 
 func (s *StartedService) WaitStartedInstance(ctx context.Context) (*Instance, error) {
-	subscription, done, err := s.serviceStatusObserver.Subscribe()
+	instance, currentStatus, err := s.waitForTransition(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer s.serviceStatusObserver.UnSubscribe(subscription)
-	for {
-		s.serviceAccess.RLock()
-		currentStatus := s.serviceStatus
-		instance := s.instance
-		s.serviceAccess.RUnlock()
-		switch currentStatus.Status {
-		case ServiceStatus_STARTED:
-			return instance, nil
-		case ServiceStatus_STARTING, ServiceStatus_STOPPING:
-		case ServiceStatus_FATAL:
-			return nil, E.New(currentStatus.ErrorMessage)
-		default:
-			return nil, os.ErrInvalid
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-s.ctx.Done():
-			return nil, s.ctx.Err()
-		case <-subscription:
-		case <-done:
-			return nil, os.ErrClosed
-		}
+	switch currentStatus.Status {
+	case ServiceStatus_STARTED:
+		return instance, nil
+	case ServiceStatus_FATAL:
+		return nil, E.New(currentStatus.ErrorMessage)
+	default:
+		return nil, os.ErrInvalid
 	}
 }

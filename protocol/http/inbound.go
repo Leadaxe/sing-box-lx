@@ -33,6 +33,7 @@ type Inbound struct {
 	logger      log.ContextLogger
 	listener    *listener.Listener
 	server      *http.Server
+	requireAuth bool
 	tlsConfig   tls.ServerConfig
 	http3       bool
 	quicOptions option.QUICOptions
@@ -62,6 +63,7 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 			HTTP2Options:  options.HTTP2Options,
 			UDP:           true,
 		}),
+		requireAuth: len(options.Users) > 0,
 		http3:       serveHTTP3,
 		quicOptions: options.HTTP3Options,
 	}
@@ -147,7 +149,7 @@ func (h *Inbound) newUserConnection(ctx context.Context, conn net.Conn, metadata
 	metadata.Inbound = h.Tag()
 	metadata.InboundType = h.Type()
 	user, loaded := auth.UserFromContext[string](ctx)
-	if !loaded {
+	if !h.requireAuth || !loaded {
 		h.logger.InfoContext(ctx, "inbound connection to ", metadata.Destination)
 		h.router.RouteConnectionEx(ctx, conn, metadata, onClose)
 		return
@@ -161,7 +163,7 @@ func (h *Inbound) streamUserPacketConnection(ctx context.Context, conn N.PacketC
 	metadata.Inbound = h.Tag()
 	metadata.InboundType = h.Type()
 	user, loaded := auth.UserFromContext[string](ctx)
-	if !loaded {
+	if !h.requireAuth || !loaded {
 		h.logger.InfoContext(ctx, "inbound packet connection to ", metadata.Destination)
 		h.router.RoutePacketConnectionEx(ctx, conn, metadata, onClose)
 		return

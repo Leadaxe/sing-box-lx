@@ -3,8 +3,10 @@
 package tls
 
 import (
+	"context"
 	"testing"
 
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
 )
@@ -14,20 +16,23 @@ import (
 func TestRecordFragmentJSON(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		input   string
-		wantNil bool
-		want    bool
+		input      string
+		wantSet    bool
+		wantRecord bool
+		output     string
 	}{
-		{`{}`, true, false},
-		{`{"record_fragment":false}`, false, false},
-		{`{"record_fragment":true}`, false, true},
+		{`{}`, false, false, `{}`},
+		{`{"record_fragment":false}`, true, false, `{"record_fragment":false}`},
+		// Upstream folded record_fragment into the fragment method.
+		{`{"record_fragment":true}`, true, true, `{"fragment":"record"}`},
+		{`{"fragment":"segment","record_fragment":false}`, true, false, `{"fragment":"segment","record_fragment":false}`},
 	} {
 		var options option.OutboundTLSOptions
-		if err := json.Unmarshal([]byte(tc.input), &options); err != nil {
+		if err := json.UnmarshalContext(context.Background(), []byte(tc.input), &options); err != nil {
 			t.Fatalf("%s: %v", tc.input, err)
 		}
-		if (options.RecordFragment == nil) != tc.wantNil || options.RecordFragmentEnabled() != tc.want {
-			t.Errorf("%s: record_fragment = %v (enabled %v)", tc.input, options.RecordFragment, options.RecordFragmentEnabled())
+		if options.RecordFragmentChosenLx() != tc.wantSet || (options.Fragment == C.TLSFragmentRecord) != tc.wantRecord {
+			t.Errorf("%s: fragment = %q (set %v)", tc.input, options.Fragment, options.RecordFragmentSetLx)
 		}
 		// Round trip keeps the explicit false: re-serialised configs (running
 		// config export, lxd) must not lose the opt-out.
@@ -35,9 +40,23 @@ func TestRecordFragmentJSON(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if string(encoded) != tc.input {
-			t.Errorf("round trip: got %s, want %s", encoded, tc.input)
+		if string(encoded) != tc.output {
+			t.Errorf("round trip: got %s, want %s", encoded, tc.output)
 		}
+	}
+}
+
+// lxFragmentMethod maps the helpers' pair of flags onto the fragment method:
+// record_fragment wins, as only one method can be set since upstream folded
+// it into `fragment`.
+func lxFragmentMethod(fragment bool, recordFragment *bool) option.TLSFragment {
+	switch {
+	case recordFragment != nil && *recordFragment:
+		return C.TLSFragmentRecord
+	case fragment:
+		return C.TLSFragmentSegment
+	default:
+		return ""
 	}
 }
 

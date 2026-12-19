@@ -17,11 +17,11 @@ import (
 // Health() are current at call time. Errors: NotFound for an unknown tag,
 // InvalidArgument for an endpoint of another type, FailedPrecondition while
 // the service or the endpoint is not started.
-func (c *CommandClient) GetTailscaleStatus(endpointTag string) (*TailscaleEndpointStatus, error) {
-	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (*TailscaleEndpointStatus, error) {
+func (c *CommandClient) GetTailscaleStatus(endpointTag string) (TailscaleEndpointStatus, error) {
+	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (TailscaleEndpointStatus, error) {
 		response, err := client.GetTailscaleStatus(ctx, &daemon.TailscaleStatusRequest{EndpointTag: endpointTag})
 		if err != nil {
-			return nil, E.Cause(err, "get tailscale status")
+			return TailscaleEndpointStatus{}, E.Cause(err, "get tailscale status")
 		}
 		return tailscaleEndpointStatusFromGRPC(response), nil
 	})

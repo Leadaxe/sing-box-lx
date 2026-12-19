@@ -32,31 +32,20 @@ type systemDevice struct {
 	device        tun.Tun
 	ports         *kernelports.Pool
 	readLoopDone  chan struct{}
+	interfaceName string
 	reconfiguring bool
 	inet4Address  netip.Addr
 	inet6Address  netip.Addr
 	closed        bool
 }
 
-func newSystemDevice(options Options) (*systemDevice, error) {
-	if options.Name == "" {
-		options.Name = tun.CalculateInterfaceName(options.NamePrefix)
-	}
-	interfaceDialer, err := dialer.NewDefault(options.Context, option.DialerOptions{
-		AbstractDialerOptions: option.AbstractDialerOptions{
-			BindInterface: options.Name,
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
+func newSystemDevice(options Options) *systemDevice {
 	inet4Address, inet6Address := firstAddresses(options.Configuration.Address)
 	return &systemDevice{
 		options:      options,
-		dialer:       interfaceDialer,
 		inet4Address: inet4Address,
 		inet6Address: inet6Address,
-	}, nil
+	}
 }
 
 func (d *systemDevice) Start() error {
@@ -82,8 +71,23 @@ func (d *systemDevice) startLocked() error {
 		return nil
 	}
 	tunOptions := d.buildTunOptions()
-	tunInterface, err := tun.New(tunOptions)
+	tunInterface, err := OpenTun(&tunOptions, d.options.NamePrefix, d.interfaceName)
 	if err != nil {
+		return err
+	}
+	err = tunOptions.InterfaceFinder.Update()
+	if err != nil {
+		tunInterface.Close()
+		return E.Cause(err, "update network interfaces")
+	}
+	interfaceDialer, err := dialer.NewDefault(d.options.Context, option.DialerOptions{
+		AbstractDialerOptions: option.AbstractDialerOptions{
+			BindInterface:      tunOptions.Name,
+			UDPFragmentDefault: true,
+		},
+	})
+	if err != nil {
+		tunInterface.Close()
 		return err
 	}
 	err = tunInterface.Start()
@@ -92,7 +96,9 @@ func (d *systemDevice) startLocked() error {
 		return err
 	}
 	d.device = tunInterface
-	d.options.Logger.Info("started at ", d.options.Name)
+	d.dialer = interfaceDialer
+	d.interfaceName = tunOptions.Name
+	d.options.Logger.Info("started at ", tunOptions.Name)
 	readLoopDone := make(chan struct{})
 	d.readLoopDone = readLoopDone
 	mtu := int(d.options.MTU)
@@ -104,12 +110,9 @@ func (d *systemDevice) startLocked() error {
 }
 
 func (d *systemDevice) buildTunOptions() tun.Options {
-	inet4Address, inet6Address := firstAddresses(d.options.Configuration.Address)
-	d.inet4Address = inet4Address
-	d.inet6Address = inet6Address
-	inet4Addresses, inet6Addresses := splitPrefixes(d.options.Configuration.Address)
 	networkManager := service.FromContext[adapter.NetworkManager](d.options.Context)
-	tunOptions := tun.Options{
+	inet4Addresses, inet6Addresses := splitPrefixes(d.options.Configuration.Address)
+	return tun.Options{
 		Name:                 d.options.Name,
 		Inet4Address:         inet4Addresses,
 		Inet6Address:         inet6Addresses,
@@ -117,16 +120,11 @@ func (d *systemDevice) buildTunOptions() tun.Options {
 		GSO:                  true,
 		InterfaceScope:       true,
 		DNSMode:              tun.DNSModeDisabled,
-		InterfaceMonitor:     nil,
-		InterfaceFinder:      nil,
+		InterfaceMonitor:     networkManager.InterfaceMonitor(),
+		InterfaceFinder:      networkManager.InterfaceFinder(),
 		Logger:               d.options.Logger,
 		EXP_DisableDNSHijack: true,
 	}
-	if networkManager != nil {
-		tunOptions.InterfaceMonitor = networkManager.InterfaceMonitor()
-		tunOptions.InterfaceFinder = networkManager.InterfaceFinder()
-	}
-	return tunOptions
 }
 
 func (d *systemDevice) readLoop(tunInterface tun.Tun, mtu int) {
@@ -251,34 +249,46 @@ func (d *systemDevice) readLoopDarwin(tunInterface tun.DarwinTUN) {
 func (d *systemDevice) UpdateConfiguration(configuration Configuration) error {
 	d.stateAccess.Lock()
 	defer d.stateAccess.Unlock()
-	previousConfiguration := d.options.Configuration
+	previousAddresses := d.options.Configuration.Address
 	previousMTU := d.options.MTU
-	updatedMTU := d.options.MTU
 	if configuration.MTU != 0 {
-		updatedMTU = configuration.MTU
+		d.options.MTU = configuration.MTU
 	}
-	d.options.MTU = updatedMTU
 	d.options.Configuration = configuration
+	d.inet4Address, d.inet6Address = firstAddresses(configuration.Address)
 	if d.device == nil {
-		inet4Address, inet6Address := firstAddresses(configuration.Address)
-		d.inet4Address = inet4Address
-		d.inet6Address = inet6Address
+		if d.interfaceName != "" {
+			return d.startLocked()
+		}
 		return nil
 	}
-	if !slices.Equal(previousConfiguration.Address, configuration.Address) ||
-		previousMTU != updatedMTU {
-		oldDevice := d.device
-		readLoopDone := d.readLoopDone
-		d.device = nil
-		d.reconfiguring = true
-		d.stateAccess.Unlock()
-		oldDevice.Close()
-		<-readLoopDone
-		d.stateAccess.Lock()
-		d.reconfiguring = false
+	if previousMTU != d.options.MTU {
+		d.stopLocked()
 		return d.startLocked()
 	}
+	if slices.Equal(previousAddresses, configuration.Address) {
+		return nil
+	}
+	tunOptions := d.buildTunOptions()
+	tunOptions.Name = d.interfaceName
+	err := d.device.UpdateOptions(tunOptions)
+	if err != nil {
+		return E.Cause(E.Errors(err, d.stopLocked()), "update tunnel configuration")
+	}
 	return nil
+}
+
+func (d *systemDevice) stopLocked() error {
+	oldDevice := d.device
+	readLoopDone := d.readLoopDone
+	d.device = nil
+	d.reconfiguring = true
+	d.stateAccess.Unlock()
+	err := oldDevice.Close()
+	<-readLoopDone
+	d.stateAccess.Lock()
+	d.reconfiguring = false
+	return err
 }
 
 func (d *systemDevice) blockIPv6Enabled() bool {
@@ -371,18 +381,32 @@ func (d *systemDevice) writePacket(packet []byte) error {
 	return err
 }
 
-func (d *systemDevice) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+func (d *systemDevice) interfaceDialer(destination M.Socksaddr) (N.Dialer, error) {
 	if !destination.Addr.IsValid() {
 		return nil, E.New("invalid non-IP destination")
 	}
-	return d.dialer.DialContext(ctx, network, destination)
+	d.stateAccess.RLock()
+	defer d.stateAccess.RUnlock()
+	if d.device == nil {
+		return nil, E.New("system device is not ready")
+	}
+	return d.dialer, nil
+}
+
+func (d *systemDevice) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	interfaceDialer, err := d.interfaceDialer(destination)
+	if err != nil {
+		return nil, err
+	}
+	return interfaceDialer.DialContext(ctx, network, destination)
 }
 
 func (d *systemDevice) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
-	if !destination.Addr.IsValid() {
-		return nil, E.New("invalid non-IP destination")
+	interfaceDialer, err := d.interfaceDialer(destination)
+	if err != nil {
+		return nil, err
 	}
-	return d.dialer.ListenPacket(ctx, destination)
+	return interfaceDialer.ListenPacket(ctx, destination)
 }
 
 func (d *systemDevice) PortAddresses() (netip.Addr, netip.Addr) {
@@ -412,8 +436,7 @@ func (d *systemDevice) Close() error {
 	d.closed = true
 	var err error
 	if d.device != nil {
-		err = d.device.Close()
-		d.device = nil
+		err = d.stopLocked()
 	}
 	if d.ports != nil {
 		err = E.Errors(err, d.ports.Close())
@@ -425,5 +448,5 @@ func (d *systemDevice) Close() error {
 func (d *systemDevice) configurationAddresses() []netip.Prefix {
 	d.stateAccess.RLock()
 	defer d.stateAccess.RUnlock()
-	return slices.Clone(d.options.Configuration.Address)
+	return d.options.Configuration.Address
 }

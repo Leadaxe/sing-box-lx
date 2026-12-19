@@ -18,14 +18,14 @@ func TestOnPauseUpdated_wakeSkipsSuspendedDevice(t *testing.T) {
 	e.Suspend() // protocol layer put the device down (nil device → no-op Down)
 	e.onPauseUpdated(pause.EventDeviceWake)
 	e.onPauseUpdated(pause.EventNetworkWake)
-	if !e.suspended.Load() {
+	if !e.idle.Load() {
 		t.Fatal("wake events must not clear the suspended state")
 	}
 	// Resume (the dial-wake path) clears the flag again.
 	if err := e.Resume(); err != nil {
 		t.Fatalf("Resume on a nil device must be a no-op, got %v", err)
 	}
-	if e.suspended.Load() {
+	if e.idle.Load() {
 		t.Fatal("Resume must clear the suspended state")
 	}
 }

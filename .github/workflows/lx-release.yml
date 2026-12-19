@@ -28,7 +28,7 @@ permissions:
 
 # Build tags are owned by Makefile.lx (single source of truth). The desktop/CLI build
 # uses its LX_TAGS default (which KEEPS with_clash_api — CLI binaries are driven by
-# external dashboards over the Clash REST API); the Android AAR uses build_libbox's own
+# external dashboards over the Clash REST API); the Android AAR uses Makefile.lx's LX_FFI_TAGS_*
 # tag set (which DROPS with_clash_api — LxBox uses the native CommandClient). The two
 # sets diverge by design. `make -f Makefile.lx -s lx-print-tags` prints the desktop set
 # for the release notes so nothing is duplicated here.
@@ -606,14 +606,12 @@ jobs:
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-          # build_libbox stamps Libbox.version() from `git describe` — ensure the tag exists.
           git tag "$TAG" -f
 
-      - name: Build libbox.aar (with_xhttp + with_awg baked in by build_libbox)
-        run: |
-          make lib_install
-          export PATH="$PATH:$(go env GOPATH)/bin"
-          make lib_android
+      # 1.15: libbox is built by upstream's sing-ffi (experimental/libbox/ffi.json);
+      # Makefile.lx applies the lx tags to a copy of that file and stamps the version.
+      - name: Build libbox.aar (lx tags applied by Makefile.lx lx-libbox)
+        run: make -f Makefile.lx lx-libbox LX_FFI_PLATFORM=android LX_FFI_OUT=build/ffi LX_VERSION="${{ steps.ver.outputs.version }}"
         env:
           JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
@@ -622,8 +620,8 @@ jobs:
         run: |
           mkdir -p dist
           V="${{ steps.ver.outputs.version }}"
-          cp libbox.aar "dist/libbox-$V.aar"
-          cp libbox-legacy.aar "dist/libbox-legacy-$V.aar"
+          cp build/ffi/libbox.aar "dist/libbox-$V.aar"
+          cp build/ffi/libbox-legacy.aar "dist/libbox-legacy-$V.aar"
 
       - uses: actions/upload-artifact@v6
         with:

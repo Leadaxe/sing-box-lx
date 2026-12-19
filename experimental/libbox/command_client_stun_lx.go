@@ -78,7 +78,7 @@ func deliverSTUNTestStagesEvent(event *daemon.STUNTestProgress, handler STUNTest
 		handler.OnProgress(stunTestProgressFromGRPC(event))
 		return
 	}
-	handler.OnResult(&STUNTestStagesResult{
+	handler.OnResult(STUNTestStagesResult{
 		ExternalAddr:     event.ExternalAddr,
 		LatencyMs:        event.LatencyMs,
 		NATMapping:       event.NatMapping,

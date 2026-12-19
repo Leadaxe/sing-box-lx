@@ -1,9 +1,8 @@
 package libbox
 
-// lx: SPEC 139 — gomobile view of StartConnectionTest: the request builder, the
-// stage/finding/result objects and the handler. Everything crosses the bridge as
-// objects with getters and iterators: gomobile binds neither slices, maps nor
-// nested request structs, and uint32 is converted to int32.
+// lx: SPEC 139 — libbox view of StartConnectionTest: the request builder, the
+// stage/finding/result values and the handler. The request stays a builder
+// object; uint32 is converted to int32.
 
 import "github.com/sagernet/sing-box/daemon"
 
@@ -152,129 +151,66 @@ func (r *ConnectionTestRequest) toGRPC() *daemon.ConnectionTestRequest {
 // ConnectionTestAttr is one key/value attribute of a stage or finding. The
 // vocabulary is open: render unknown keys as they are.
 type ConnectionTestAttr struct {
-	key   string
-	value string
-}
-
-func (a *ConnectionTestAttr) Key() string   { return a.key }
-func (a *ConnectionTestAttr) Value() string { return a.value }
-
-type ConnectionTestAttrIterator interface {
-	Len() int32
-	HasNext() bool
-	Next() *ConnectionTestAttr
+	Key   string
+	Value string
 }
 
 // ConnectionTestStage is one step of the pipeline. The same ID arrives first as
 // running and again on completion; Parent 0 is a top-level stage.
 type ConnectionTestStage struct {
-	id         int32
-	parent     int32
-	kind       string
-	subject    string
-	startMs    int32
-	durationMs int32
-	result     int32
-	err        string
-	attrs      []*ConnectionTestAttr
-}
-
-func (s *ConnectionTestStage) ID() int32         { return s.id }
-func (s *ConnectionTestStage) Parent() int32     { return s.parent }
-func (s *ConnectionTestStage) Kind() string      { return s.kind }
-func (s *ConnectionTestStage) Subject() string   { return s.subject }
-func (s *ConnectionTestStage) StartMs() int32    { return s.startMs }
-func (s *ConnectionTestStage) DurationMs() int32 { return s.durationMs }
-
-// Result returns one of the ConnectionTestStage* constants.
-func (s *ConnectionTestStage) Result() int32 { return s.result }
-
-// ErrorMessage returns the cause as is; empty unless the stage failed. Not named
-// Error: that would make the type a Go error and a Java Exception under gomobile.
-func (s *ConnectionTestStage) ErrorMessage() string { return s.err }
-
-func (s *ConnectionTestStage) Attrs() ConnectionTestAttrIterator {
-	return newIterator(s.attrs)
+	ID         int32
+	Parent     int32
+	Kind       string
+	Subject    string
+	StartMs    int32
+	DurationMs int32
+	// Result is one of the ConnectionTestStage* constants.
+	Result int32
+	// ErrorMessage is the cause as is; empty unless the stage failed.
+	ErrorMessage string
+	Attrs        []ConnectionTestAttr
 }
 
 // ConnectionTestFinding is a code computed by the core from the trace; the
 // client writes the text.
 type ConnectionTestFinding struct {
-	code   string
-	level  int32
-	stages []int32
-	attrs  []*ConnectionTestAttr
-}
-
-func (f *ConnectionTestFinding) Code() string { return f.code }
-
-// Level returns one of the ConnectionTestFinding* constants.
-func (f *ConnectionTestFinding) Level() int32 { return f.level }
-
-// Stages returns the IDs of the stages the finding refers to.
-func (f *ConnectionTestFinding) Stages() Int32Iterator {
-	return newIterator(f.stages)
-}
-
-func (f *ConnectionTestFinding) Attrs() ConnectionTestAttrIterator {
-	return newIterator(f.attrs)
-}
-
-type ConnectionTestFindingIterator interface {
-	Len() int32
-	HasNext() bool
-	Next() *ConnectionTestFinding
+	Code string
+	// Level is one of the ConnectionTestFinding* constants.
+	Level int32
+	// Stages is the IDs of the stages the finding refers to.
+	Stages []int32
+	Attrs  []ConnectionTestAttr
 }
 
 // ConnectionTestResult is the last event of a test. A non-empty ErrorMessage is
 // an error of the test itself (invalid request, busy): it arrives here, not in
 // ConnectionTestHandler.OnError.
 type ConnectionTestResult struct {
-	err              string
-	rootCause        int32
-	findings         []*ConnectionTestFinding
-	httpStatus       int32
-	body             []byte
-	truncated        bool
-	contentType      string
-	elapsedMs        int32
-	stagesTruncated  bool
-	headers          []*HTTPHeader
-	headersTruncated bool
+	// ErrorMessage is the error of the test itself; empty when the test ran.
+	ErrorMessage string
+	// RootCause is the stage ID of the root cause; 0 when the path was completed.
+	RootCause   int32
+	Findings    []ConnectionTestFinding
+	HTTPStatus  int32
+	Body        []byte
+	Truncated   bool
+	ContentType string
+	ElapsedMs   int32
+	// StagesTruncated reports that the stage cap was hit and the tree is incomplete.
+	StagesTruncated bool
+	// Headers is the headers of the same response the test made, under the
+	// rules of GetURLResult.Headers. A redirect is not followed: a 3xx comes with
+	// its Location among them.
+	Headers []HTTPHeader
+	// HeadersTruncated reports that whole headers were dropped by the 16 KiB budget.
+	HeadersTruncated bool
 }
-
-// ErrorMessage returns the error of the test itself; empty when the test ran.
-func (r *ConnectionTestResult) ErrorMessage() string { return r.err }
-
-// RootCause returns the stage ID of the root cause; 0 when the path was completed.
-func (r *ConnectionTestResult) RootCause() int32 { return r.rootCause }
-
-func (r *ConnectionTestResult) Findings() ConnectionTestFindingIterator {
-	return newIterator(r.findings)
-}
-
-func (r *ConnectionTestResult) HTTPStatus() int32   { return r.httpStatus }
-func (r *ConnectionTestResult) Body() []byte        { return r.body }
-func (r *ConnectionTestResult) Truncated() bool     { return r.truncated }
-func (r *ConnectionTestResult) ContentType() string { return r.contentType }
-func (r *ConnectionTestResult) ElapsedMs() int32    { return r.elapsedMs }
-
-// StagesTruncated reports that the stage cap was hit and the tree is incomplete.
-func (r *ConnectionTestResult) StagesTruncated() bool { return r.stagesTruncated }
-
-// Headers returns the headers of the same response the test made, under the
-// rules of GetURLResult.Headers. A redirect is not followed: a 3xx comes with
-// its Location among them.
-func (r *ConnectionTestResult) Headers() HTTPHeaderIterator { return newIterator(r.headers) }
-
-// HeadersTruncated reports that whole headers were dropped by the 16 KiB budget.
-func (r *ConnectionTestResult) HeadersTruncated() bool { return r.headersTruncated }
 
 // ConnectionTestHandler receives the events of one test. OnError fires only on a
 // transport failure of the stream; an error of the test itself arrives in OnResult.
 type ConnectionTestHandler interface {
-	OnStage(stage *ConnectionTestStage)
-	OnResult(result *ConnectionTestResult)
+	OnStage(stage ConnectionTestStage)
+	OnResult(result ConnectionTestResult)
 	OnError(message string)
 }
 
@@ -288,32 +224,32 @@ func (s *ConnectionTestSession) Cancel() {
 	s.cancel()
 }
 
-func connectionTestAttrsFromGRPC(attrs []*daemon.ConnectionTestAttr) []*ConnectionTestAttr {
+func connectionTestAttrsFromGRPC(attrs []*daemon.ConnectionTestAttr) []ConnectionTestAttr {
 	if len(attrs) == 0 {
 		return nil
 	}
-	result := make([]*ConnectionTestAttr, 0, len(attrs))
+	result := make([]ConnectionTestAttr, 0, len(attrs))
 	for _, attr := range attrs {
-		result = append(result, &ConnectionTestAttr{key: attr.GetKey(), value: attr.GetValue()})
+		result = append(result, ConnectionTestAttr{Key: attr.GetKey(), Value: attr.GetValue()})
 	}
 	return result
 }
 
-func connectionTestStageFromGRPC(stage *daemon.ConnectionTestStage) *ConnectionTestStage {
-	return &ConnectionTestStage{
-		id:         int32(stage.GetId()),
-		parent:     int32(stage.GetParent()),
-		kind:       stage.GetKind(),
-		subject:    stage.GetSubject(),
-		startMs:    int32(stage.GetStartMs()),
-		durationMs: int32(stage.GetDurationMs()),
-		result:     int32(stage.GetResult()),
-		err:        stage.GetError(),
-		attrs:      connectionTestAttrsFromGRPC(stage.GetAttrs()),
+func connectionTestStageFromGRPC(stage *daemon.ConnectionTestStage) ConnectionTestStage {
+	return ConnectionTestStage{
+		ID:           int32(stage.GetId()),
+		Parent:       int32(stage.GetParent()),
+		Kind:         stage.GetKind(),
+		Subject:      stage.GetSubject(),
+		StartMs:      int32(stage.GetStartMs()),
+		DurationMs:   int32(stage.GetDurationMs()),
+		Result:       int32(stage.GetResult()),
+		ErrorMessage: stage.GetError(),
+		Attrs:        connectionTestAttrsFromGRPC(stage.GetAttrs()),
 	}
 }
 
-func connectionTestFindingFromGRPC(finding *daemon.ConnectionTestFinding) *ConnectionTestFinding {
+func connectionTestFindingFromGRPC(finding *daemon.ConnectionTestFinding) ConnectionTestFinding {
 	var stages []int32
 	if len(finding.GetStages()) > 0 {
 		stages = make([]int32, 0, len(finding.GetStages()))
@@ -321,33 +257,33 @@ func connectionTestFindingFromGRPC(finding *daemon.ConnectionTestFinding) *Conne
 			stages = append(stages, int32(id))
 		}
 	}
-	return &ConnectionTestFinding{
-		code:   finding.GetCode(),
-		level:  int32(finding.GetLevel()),
-		stages: stages,
-		attrs:  connectionTestAttrsFromGRPC(finding.GetAttrs()),
+	return ConnectionTestFinding{
+		Code:   finding.GetCode(),
+		Level:  int32(finding.GetLevel()),
+		Stages: stages,
+		Attrs:  connectionTestAttrsFromGRPC(finding.GetAttrs()),
 	}
 }
 
-func connectionTestResultFromGRPC(result *daemon.ConnectionTestResult) *ConnectionTestResult {
-	var findings []*ConnectionTestFinding
+func connectionTestResultFromGRPC(result *daemon.ConnectionTestResult) ConnectionTestResult {
+	var findings []ConnectionTestFinding
 	if len(result.GetFindings()) > 0 {
-		findings = make([]*ConnectionTestFinding, 0, len(result.GetFindings()))
+		findings = make([]ConnectionTestFinding, 0, len(result.GetFindings()))
 		for _, finding := range result.GetFindings() {
 			findings = append(findings, connectionTestFindingFromGRPC(finding))
 		}
 	}
-	return &ConnectionTestResult{
-		err:              result.GetError(),
-		rootCause:        int32(result.GetRootCause()),
-		findings:         findings,
-		httpStatus:       int32(result.GetHttpStatus()),
-		body:             result.GetBody(),
-		truncated:        result.GetTruncated(),
-		contentType:      result.GetContentType(),
-		elapsedMs:        int32(result.GetElapsedMs()),
-		stagesTruncated:  result.GetStagesTruncated(),
-		headers:          httpHeadersFromGRPC(result.GetResponseHeaders()),
-		headersTruncated: result.GetHeadersTruncated(),
+	return ConnectionTestResult{
+		ErrorMessage:     result.GetError(),
+		RootCause:        int32(result.GetRootCause()),
+		Findings:         findings,
+		HTTPStatus:       int32(result.GetHttpStatus()),
+		Body:             result.GetBody(),
+		Truncated:        result.GetTruncated(),
+		ContentType:      result.GetContentType(),
+		ElapsedMs:        int32(result.GetElapsedMs()),
+		StagesTruncated:  result.GetStagesTruncated(),
+		Headers:          httpHeadersFromGRPC(result.GetResponseHeaders()),
+		HeadersTruncated: result.GetHeadersTruncated(),
 	}
 }

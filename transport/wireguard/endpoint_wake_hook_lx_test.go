@@ -13,12 +13,12 @@ func TestResume_handsWakeToHook(t *testing.T) {
 	if calls != 0 {
 		t.Fatal("an awake device must not call the wake hook")
 	}
-	endpoint.suspended.Store(true)
+	endpoint.idle.Store(true)
 	endpoint.resume()
 	if calls != 1 {
 		t.Fatalf("a suspended device must hand its wake to the hook once, got %d", calls)
 	}
-	if !endpoint.suspended.Load() {
+	if !endpoint.idle.Load() {
 		t.Fatal("the transport must not clear the flag itself: the hook's Resume does")
 	}
 }

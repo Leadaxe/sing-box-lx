@@ -39,10 +39,10 @@ func TestPauseEventAfterShutdownIsNoop(t *testing.T) {
 	if err := e.Close(); err != nil {
 		t.Fatalf("Close of a nil-device endpoint must not error: %v", err)
 	}
-	e.updateNetworkPause()
+	e.updateNetworkPause(true)
 	e2 := &Endpoint{pause: pause.ManagerFromContext(pause.WithDefaultManager(context.Background()))}
 	e2.Teardown()
-	e2.updateNetworkPause()
+	e2.updateNetworkPause(true)
 	if e2.device.Load() != nil {
 		t.Fatal("Teardown must release the device")
 	}

@@ -39,7 +39,7 @@ func TestResolveOutboundLxStopsAtPerConnectionGroup(t *testing.T) {
 	urltest := &resolvePerConnectionGroup{resolveGroup{resolveNode{tag: "auto"}, node}}
 	selector := &resolveGroup{resolveNode{tag: "proxy"}, urltest}
 
-	chain, err := resolveOutboundLx(selector, N.NetworkTCP)
+	chain, err := resolveOutboundLx(selector, &adapter.InboundContext{Network: N.NetworkTCP})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestResolveOutboundLxStopsAtPerConnectionGroup(t *testing.T) {
 	}
 
 	plain := &resolveGroup{resolveNode{tag: "proxy"}, node}
-	chain, err = resolveOutboundLx(plain, N.NetworkTCP)
+	chain, err = resolveOutboundLx(plain, &adapter.InboundContext{Network: N.NetworkTCP})
 	if err != nil {
 		t.Fatal(err)
 	}

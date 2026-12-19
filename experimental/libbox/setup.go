@@ -67,7 +67,7 @@ type SetupOptions struct {
 	PlatformMetadata        string
 }
 
-func applySetupOptions(options *SetupOptions) {
+func applySetupOptions(options SetupOptions) {
 	sBasePath = options.BasePath
 	sWorkingPath = options.WorkingPath
 	sTempPath = options.TempPath
@@ -89,10 +89,8 @@ func applySetupOptions(options *SetupOptions) {
 	ReloadSetupOptions(options)
 }
 
-func ReloadSetupOptions(options *SetupOptions) {
-	sOOMKillerEnabled = options.OomKillerEnabled
-	sOOMKillerDisabled = options.OomKillerDisabled
-	sOOMMemoryLimit = options.OomMemoryLimit
+func ReloadSetupOptions(options SetupOptions) {
+	applyOOMOptions(options.OomKillerEnabled, options.OomKillerDisabled, options.OomMemoryLimit)
 	sOOMMemoryLimitHeap = options.OomMemoryLimitHeap // lx: SPEC 148
 	sPowerReportEnabled = options.PowerReportEnabled
 	if json.Valid([]byte(options.PlatformMetadata)) {
@@ -100,6 +98,12 @@ func ReloadSetupOptions(options *SetupOptions) {
 	} else {
 		sPlatformMetadata = nil
 	}
+}
+
+func applyOOMOptions(enabled bool, disabled bool, limit int64) {
+	sOOMKillerEnabled = enabled
+	sOOMKillerDisabled = disabled
+	sOOMMemoryLimit = limit
 	if sOOMKillerEnabled {
 		if sOOMMemoryLimit == 0 && C.IsIos {
 			sOOMMemoryLimit = oomkiller.DefaultAppleNetworkExtensionMemoryLimit
@@ -115,7 +119,7 @@ func ReloadSetupOptions(options *SetupOptions) {
 	}
 }
 
-func Setup(options *SetupOptions) error {
+func Setup(options SetupOptions) error {
 	applySetupOptions(options)
 	os.MkdirAll(sWorkingPath, 0o777)
 	os.MkdirAll(sTempPath, 0o777)

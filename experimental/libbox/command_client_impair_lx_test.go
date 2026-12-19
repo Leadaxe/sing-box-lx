@@ -47,8 +47,8 @@ func (c *impairClient) GetImpairStatus(ctx context.Context, request *daemon.Impa
 
 func TestCommandClientImpair_LX(t *testing.T) {
 	fake := &impairClient{}
-	client := NewCommandClient(nil, &CommandClientOptions{})
-	client.grpcClient = fake
+	client := NewCommandClient(nil, CommandClientOptions{})
+	client.grpcClient = &commandServiceClient{StartedServiceClient: fake}
 
 	result, err := client.SetImpair("slow", `{"link_params":{"outage":true}}`)
 	if err != nil || result.Content != `{"tag":"slow"}` || fake.set.OutboundTag != "slow" || fake.set.Entry != `{"link_params":{"outage":true}}` {

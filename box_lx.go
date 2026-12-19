@@ -140,7 +140,7 @@ func recordFragmentSet(options *option.Options, nodes map[string]bool) map[strin
 			continue
 		}
 		if wrapper, ok := outbound.Options.(option.OutboundTLSOptionsWrapper); ok {
-			if tls := wrapper.TakeOutboundTLSOptions(); tls != nil && tls.RecordFragment != nil {
+			if tls := wrapper.TakeOutboundTLSOptions(); tls != nil && tls.RecordFragmentChosenLx() {
 				set[outbound.Tag] = true
 			}
 		}
