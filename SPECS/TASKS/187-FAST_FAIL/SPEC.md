@@ -130,7 +130,7 @@ refuses. A `bypass` rule is not judged. Every other type never refuses by fast-f
 - A refusal of an outbound by fast-fail is never turned into a silent drop: it does not pass the
   flood counter of `reject` rules (past 50 matches of a line in 30 s without `no_drop` a `reject`
   rule drops silently). A `reject` rule, above `sniff` or matched in the lookahead, keeps that
-  counter as now (ALGORITHM O4). *Recommendation of AI PM 2026-12-19, not approved by the owner:*
+  counter as now (ALGORITHM O4). *Recommendation, approved by the owner 2026-12-19:*
   generators put `"no_drop": true` on a `reject` line that matches every connection.
 
 ### Load errors

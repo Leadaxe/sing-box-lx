@@ -322,7 +322,7 @@ only an IPv4 address and `allowed_ips: 0.0.0.0/0, ::/0`. The stack is `system` u
 - A `reject` rule that matches every connection (for example `reject ip_version 6` above `sniff`,
   or the last `reject` the lookahead reaches) turns from a refusal into a silent drop past 50
   matches in 30 s, as every `reject` rule does now (O4); on a phone with IPv6 that comes quickly.
-  *Recommendation of AI PM 2026-12-19, not approved by the owner:* generators put `"no_drop": true`
+  *Recommendation, approved by the owner 2026-12-19:* generators put `"no_drop": true`
   on such a line.
 - A UDP flow whose sniffing needs more than the first datagram (a QUIC ClientHello in two
   packets) is accepted without a judgement in this version (U3).
