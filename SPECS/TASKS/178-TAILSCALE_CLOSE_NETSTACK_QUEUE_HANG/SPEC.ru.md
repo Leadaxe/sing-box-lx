@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | B (bug) — закрытие endpoint'а `tailscale` навсегда встаёт внутри netstack у tsnet, а с ним и закрытие box |
-| Статус | I (implemented) — утверждено владельцем 2026-12-10; юнит-тесты на локальном netstack; не выпущено, на роутере не прогонялось |
+| Статус | I (implemented) — утверждено владельцем 2026-12-10; юнит-тесты на локальном netstack; на роутере не прогонялось. Выпущено в `v1.14.8-lx.53` (2026-12-11). **Снято 2026-12-14** ([`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98)): запиненный tailscale сам закрывает очередь с синка 2026-12-13, см. §7 |
 | Ветка | `lx` |
 | Build-tag | `with_tailscale` (пакет); сам файл под `with_gvisor`, как `endpoint.go` |
 | Источник | Роутер с lxd, ядро `v1.14.6-lx.43`, 2026-12-10: зависло применение конфига, дамп горутин от сторожа закрытия |
@@ -166,8 +166,8 @@ tailnet в момент закрытия).
   `3c0508fa2` в tailscale/tailscale (2026-10-13, «avoid deadlocks on full
   outbound queues») закрывает link endpoint в `Impl.Close` до обрывов и
   делает запись в очередь неблокирующей. Форк, запиненный здесь, основан на
-  Tailscale 1.102.1, и исправления в нём нет; пин тот же, что у апстримного
-  sing-box 1.14, так что у апстрима то же зависание. Сверять на каждом бампе
+  Tailscale 1.102.1, и до синка 2026-12-13 исправления в нём не было; пин тот же, что у апстримного
+  sing-box 1.14, так что у апстрима было то же зависание. **Выполнено 2026-12-13** для закрытия (§7). Сверять на каждом бампе
   `github.com/sagernet/tailscale`.
 - Половина исправления Tailscale про время работы (запись в полную очередь
   не ждёт) — только с форком `github.com/sagernet/tailscale`, пятым по
@@ -177,9 +177,35 @@ tailnet в момент закрытия).
 ## 6. Файлы
 
 - `protocol/tailscale/close_netstack_lx.go` — `closeServerLx`,
-  `closeNetstackQueueLx` (новый)
-- `protocol/tailscale/endpoint.go` — `postStart`, одна строка `// lx: SPEC 178`
-- `protocol/tailscale/close_netstack_lx_test.go` — тесты (новый)
+  `closeNetstackQueueLx`; удалён 2026-12-14
+- `protocol/tailscale/endpoint.go` — `postStart`, одна строка `// lx: SPEC 178`;
+  удалена 2026-12-14
+- `protocol/tailscale/close_netstack_lx_test.go` — тесты; удалён 2026-12-14
 - `protocol/tailscale/close_box_lx_test.go` — закрытие box с настоящим
   tsnet (новый)
 - `lx-test/tsclose/` — диагностический стенд разбора, удалён
+
+## 7. Чем закрыто в апстриме
+
+| Что | Коммит | Дата |
+|-----|--------|------|
+| Наше исправление | [`13aede483`](https://github.com/Leadaxe/sing-box-lx/commit/13aede4834b63b0730b25a4973bf482106f08cfc), тест закрытия box [`4785aef57`](https://github.com/Leadaxe/sing-box-lx/commit/4785aef57519f938e94bb19dbc1b61f99237c872) | 2026-12-10, выпущено в `v1.14.8-lx.53` |
+| Наш комментарий с ссылкой на исправление самого Tailscale | [`f0902dd63`](https://github.com/Leadaxe/sing-box-lx/commit/f0902dd636834efcc21539c7222fa39466bd4872) | 2026-12-10 |
+| Исправление самого Tailscale | [`3c0508fa2`](https://github.com/tailscale/tailscale/commit/3c0508fa283fb759afc7e2360aeb293520233155) tailscale/tailscale, «net/tstun,wgengine/netstack: avoid deadlocks on full outbound queues» | написано 2026-10-06, влито 2026-10-13 |
+| Его бэкпорт в форк SagerNet линии 1.14 | [`c303525bc`](https://github.com/SagerNet/tailscale/commit/c303525bc0f0370c516f81c34621eeca21a5db49) SagerNet/tailscale, «wgengine/netstack: fix shutdown deadlock on a full outbound queue» | 2026-12-13 |
+| Его бамп в sing-box (только `go.mod`) | [`e57ec9b9f`](https://github.com/SagerNet/sing-box/commit/e57ec9b9f36b31161930024a8216678fe7c89341) «Fix Tailscale shutdown deadlock on a full outbound queue» | 2026-12-13 |
+| Наше исправление снято | [`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98) | 2026-12-14 |
+
+**Вердикт: сделано иначе, с тем же эффектом; источник назван, и это Tailscale,
+не мы.** В сообщении бэкпорта сказано, что он берёт порядок закрытия из
+tailscale/tailscale `3c0508fa2` — того коммита, который уже называли наш §5 и
+комментарий в нашем коде. Исправление — одна строка внутри
+`netstack.Impl.Close`: `ns.linkEP.Close()` перед `ns.ipstack.Close()`. Мы
+снимали NIC netstack'а снаружи, до `tsnet.Server.Close`. В обоих случаях
+очередь закрыта раньше, чем в неё пишут обрывы, и закрытие возвращается.
+
+Отличия: перенесена только половина `3c0508fa2` про закрытие. Половина про
+время работы (запись в полную очередь не ждёт) не перенесена, так что
+последний пункт §5 остаётся открытым. Побочного эффекта нашего способа
+(читатель крутится на закрытой очереди и пишет строку trace) больше нет.
+`close_box_lx_test.go` остался и проверяет закрытие box на коде апстрима.

@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — UDP sessions that come from the tailnet never close; `udp_timeout` of the `tailscale` endpoint is not applied |
-| Status | I (implemented) — owner's decision 2026-12-10 (idle UDP sessions from the tailnet must not stay open); the stand tests are red before the fix and green after it, lx-ci runs them under `-race`; not released, not run on a router |
+| Status | I (implemented) — owner's decision 2026-12-10 (idle UDP sessions from the tailnet must not stay open); the stand tests are red before the fix and green after it, lx-ci runs them under `-race`; not run on a router. Released in `v1.14.8-lx.53` (2026-12-11). **Removed 2026-12-14** on `lx` ([`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98)) and 2026-12-19 on `lx-1.15` ([`3c376d02f`](https://github.com/Leadaxe/sing-box-lx/commit/3c376d02f77ef06a9ed3ffd95178241b5474cf03)): upstream applies `udp_timeout` to these flows itself, see §7 |
 | Branch | `lx` |
 | Build tag | `with_tailscale` (the package); the files are `with_gvisor`, like `endpoint.go` |
 | Source | The goroutine dump of a router with lxd, core `v1.14.6-lx.43`, 2026-12-10 (the same dump as [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md)): the process had run for 4 days and held 1097 UDP sessions from the tailnet, from 7 hours to 3 days old |
@@ -112,13 +112,48 @@ stays bounded over a day, and goes down after the clients go quiet.
 
 - Removal: when upstream applies `udp_timeout` to the flows of this handler
   itself; check on every merge of `upstream/stable` (the UDP handler in
-  `postStart`).
+  `postStart`). **Met 2026-12-13** (§7).
 - Flows that stay silent longer than `udp_timeout` and then resume go out in
   a new session with a new outbound port. Users who need longer silence set
   a larger `udp_timeout` on the endpoint.
 
 ## 6. Files
 
-- `protocol/tailscale/inbound_udp_timeout_lx.go` — `newInboundPacketConnectionLx` (new)
-- `protocol/tailscale/endpoint.go` — the UDP handler in `postStart`, one line `// lx: SPEC 179`
+- `protocol/tailscale/inbound_udp_timeout_lx.go` — `newInboundPacketConnectionLx`; removed 2026-12-14
+- `protocol/tailscale/endpoint.go` — the UDP handler in `postStart`, one line `// lx: SPEC 179`; removed 2026-12-14
 - `protocol/tailscale/inbound_udp_timeout_lx_test.go` — stand tests (new)
+
+## 7. Closed upstream
+
+| What | Commit | Date |
+|------|--------|------|
+| Our fix | [`2631120a5`](https://github.com/Leadaxe/sing-box-lx/commit/2631120a54bfaf30148def01b18ae52ee007e174) | 2026-12-10, released in `v1.14.8-lx.53` |
+| Upstream fix, first form | [`dcd228151`](https://github.com/SagerNet/sing-box/commit/dcd22815181454fdc9d68a64b931a70321782207) "Fix idle UDP session cleanup for Tailscale inbound traffic" | 2026-12-13 |
+| Our fix removed on `lx` | [`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98) | 2026-12-14 |
+| Upstream fix, second form | [`810351fd0`](https://github.com/SagerNet/sing-box/commit/810351fd0367971bf7dbd90772ca860b32952d7e) "Fix Tailscale inbound UDP idle timeout being applied by the router", with the sing bump to [`7151e5119`](https://github.com/SagerNet/sing/commit/7151e5119da691e588cb169dac6ecf4a45c4fc5f) "canceler: Respect earlier read deadlines on timeout packet connections" | 2026-12-15 |
+| Our fix removed on `lx-1.15` | [`3c376d02f`](https://github.com/Leadaxe/sing-box-lx/commit/3c376d02f77ef06a9ed3ffd95178241b5474cf03) | 2026-12-19 |
+
+Both upstream commits are on `upstream/stable` and `upstream/testing`. `lx`
+has the first form since the sync of 2026-12-13 and gets the second with the
+next sync of `upstream/stable`; `lx-1.15` already has the second.
+
+**First form — done differently, with the same effect.** A new field
+`InboundUDPTimeout` in the metadata, filled by the endpoint in
+`NewPacketConnectionEx`; `route/conn.go` takes the shorter of it and the
+rule or protocol timeout. As with ours, a DNS flow still closes after 10 s
+and a route rule can shorten the timeout but not extend it past `udp_timeout`.
+
+**Second form — the same step as ours, the source is not known.** It drops
+the field and wraps the connection in the endpoint before routing:
+`ctx, conn = canceler.NewPacketConn(ctx, conn, t.udpTimeout)`, the line our
+`newInboundPacketConnectionLx` had, nearly word for word, and with the reason
+our §3 gives (a timeout on the connection, not in the router). Ours wrapped
+it around the call in the UDP handler, upstream puts it inside
+`NewPacketConnectionEx`. Our commit was public five days earlier, but the
+upstream commit has a one-line message, no `Co-authored-by`, no issue or pull
+request; nothing confirms it was taken from us.
+
+Differences: none in behavior. Ours skipped the wrap at `udp_timeout` 0,
+upstream has no such check, but the endpoint sets the default (5 min) when
+the option is 0, so the timeout is never 0. `inbound_udp_timeout_lx_test.go`
+stays and checks upstream code.

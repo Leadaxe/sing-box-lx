@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — closing a `tailscale` endpoint hangs forever inside the netstack of tsnet, and with it the close of the box |
-| Status | I (implemented) — approved by the owner 2026-12-10; unit tests on a local netstack; not released, not run on a router |
+| Status | I (implemented) — approved by the owner 2026-12-10; unit tests on a local netstack; not run on a router. Released in `v1.14.8-lx.53` (2026-12-11). **Removed 2026-12-14** ([`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98)): the pinned tailscale closes the queue itself since the sync of 2026-12-13, see §7 |
 | Branch | `lx` |
 | Build tag | `with_tailscale` (the package); the file itself is `with_gvisor`, like `endpoint.go` |
 | Source | A router with lxd, core `v1.14.6-lx.43`, 2026-12-10: a config apply hung, the goroutine dump of the close watchdog |
@@ -164,8 +164,8 @@ through the tailnet at the moment of the close).
   Tailscale itself. Commit `3c0508fa2` of tailscale/tailscale (2026-10-13,
   "avoid deadlocks on full outbound queues") closes the link endpoint in
   `Impl.Close` before the aborts and makes the queue write non-blocking. The
-  fork pinned here is based on Tailscale 1.102.1 and does not have it; the
-  pin is the one of upstream sing-box 1.14, so upstream has the same hang.
+  fork pinned here is based on Tailscale 1.102.1 and did not have it until the sync of 2026-12-13; the
+  pin is the one of upstream sing-box 1.14, so upstream had the same hang. **Met 2026-12-13** for the close (§7).
   Check on every bump of `github.com/sagernet/tailscale`.
 - The run-time half of the Tailscale fix (a write into a full queue does not
   wait) — only with a fork of `github.com/sagernet/tailscale`, the fifth
@@ -175,9 +175,35 @@ through the tailnet at the moment of the close).
 ## 6. Files
 
 - `protocol/tailscale/close_netstack_lx.go` — `closeServerLx`,
-  `closeNetstackQueueLx` (new)
-- `protocol/tailscale/endpoint.go` — `postStart`, one line `// lx: SPEC 178`
-- `protocol/tailscale/close_netstack_lx_test.go` — tests (new)
+  `closeNetstackQueueLx`; removed 2026-12-14
+- `protocol/tailscale/endpoint.go` — `postStart`, one line `// lx: SPEC 178`;
+  removed 2026-12-14
+- `protocol/tailscale/close_netstack_lx_test.go` — tests; removed 2026-12-14
 - `protocol/tailscale/close_box_lx_test.go` — the close of a box with a
   real tsnet (new)
 - `lx-test/tsclose/` — the diagnostic stand of the analysis, removed
+
+## 7. Closed upstream
+
+| What | Commit | Date |
+|------|--------|------|
+| Our fix | [`13aede483`](https://github.com/Leadaxe/sing-box-lx/commit/13aede4834b63b0730b25a4973bf482106f08cfc), the box-close test [`4785aef57`](https://github.com/Leadaxe/sing-box-lx/commit/4785aef57519f938e94bb19dbc1b61f99237c872) | 2026-12-10, released in `v1.14.8-lx.53` |
+| Our comment naming Tailscale's own fix | [`f0902dd63`](https://github.com/Leadaxe/sing-box-lx/commit/f0902dd636834efcc21539c7222fa39466bd4872) | 2026-12-10 |
+| Tailscale's own fix | [`3c0508fa2`](https://github.com/tailscale/tailscale/commit/3c0508fa283fb759afc7e2360aeb293520233155) tailscale/tailscale, "net/tstun,wgengine/netstack: avoid deadlocks on full outbound queues" | written 2026-10-06, committed 2026-10-13 |
+| Its backport into the SagerNet fork of the 1.14 line | [`c303525bc`](https://github.com/SagerNet/tailscale/commit/c303525bc0f0370c516f81c34621eeca21a5db49) SagerNet/tailscale, "wgengine/netstack: fix shutdown deadlock on a full outbound queue" | 2026-12-13 |
+| Its bump in sing-box (`go.mod` only) | [`e57ec9b9f`](https://github.com/SagerNet/sing-box/commit/e57ec9b9f36b31161930024a8216678fe7c89341) "Fix Tailscale shutdown deadlock on a full outbound queue" | 2026-12-13 |
+| Our fix removed | [`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98) | 2026-12-14 |
+
+**Verdict: done differently, with the same effect; the source is named, and
+it is Tailscale, not us.** The backport message says it takes the shutdown
+ordering from tailscale/tailscale `3c0508fa2`, the commit our §5 and our code
+comment already named. The fix is one line inside `netstack.Impl.Close`:
+`ns.linkEP.Close()` before `ns.ipstack.Close()`. Ours removed the NIC of the
+netstack from outside, before `tsnet.Server.Close`. In both the queue is
+closed before the aborts write into it, so the close returns.
+
+Differences: only the close half of `3c0508fa2` came over. The run-time half
+(a write into a full queue does not wait) did not, so the last item of §5
+stays open. The side effect of ours (the reader spinning on the closed queue
+with a trace line) is gone. `close_box_lx_test.go` stays and checks the close
+of a box with upstream code.
