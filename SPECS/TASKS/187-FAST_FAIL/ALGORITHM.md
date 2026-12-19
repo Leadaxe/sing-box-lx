@@ -30,7 +30,8 @@ The early pass sees:
 - the addresses, ports and IP version of the packet;
 - the rules and the config of outbounds;
 - the current choice of a `selector`;
-- the session state of OpenVPN and OpenConnect (the addresses the server pushed);
+- the session state of OpenVPN and OpenConnect (the addresses the server pushed), and on the
+  1.15 line of `masque-client` (the addresses the server assigned, and whether the session is up);
 - for UDP, the name and protocol a sniffer finds in the first datagram;
 - a name from FakeIP or from DNS reverse mapping, when the destination has one.
 
@@ -64,6 +65,14 @@ The early pass does not see:
 - **A6.** The stack remembers a verdict per flow (the 5-tuple) for the idle time of the
   flow: a repeated SYN or datagram of the same flow gets the same answer without a new
   judgement.
+- **A7.** The upstream `masque-client` endpoint (the 1.15 line; the 1.14 line has no such
+  endpoint) sends a packet only from its own address of the same IP version. With `address` in
+  the config those are the addresses of every session: the endpoint ignores the server's
+  ADDRESS_ASSIGN, so they are known without a session, also for an endpoint asleep by
+  `on_demand`. Without `address` the server assigns them (ADDRESS_ASSIGN) when the session is set
+  up, and may refuse one version; the endpoint keeps the addresses of an ended session, so they
+  are current only while a session is up. The routes the server advertises (ROUTE_ADVERTISEMENT)
+  come with the session; the config has no list of destinations.
 
 ## 3. Definitions
 
@@ -139,12 +148,15 @@ The early pass does not see:
   | `wireguard` endpoint (WireGuard, AmneziaWG, WARP over WireGuard) | yes | yes | config: `address`, the union of `peers[].allowed_ips` (A4) |
   | `openvpn` client endpoint | yes | no | the current session: the addresses of the session; `block-ipv6` counts as no IPv6 (A5) |
   | `openconnect` endpoint | yes | no | the current session: the addresses from the server (A5) |
+  | `masque-client` endpoint, the 1.15 line (WARP over MASQUE included) | yes | no | `address` from the config, in any state; without it, the addresses the server assigned to the session that is up (A7) |
 
-  Every other type passes: `direct`, `bridge`, `tailscale`, `masque`, the `openvpn` server
-  endpoint, proxy protocols, `chain`, `block`.
+  Every other type passes: `direct`, `bridge`, `tailscale`, the `masque` outbound, the
+  `masque-server` endpoint, the `openvpn` server endpoint, proxy protocols, `chain`, `block`.
 - **J3. Unknown is not "no".** An OpenVPN or OpenConnect endpoint without a configured
   session has no judgement: pass. A WireGuard endpoint has facts from the config in any state:
-  J never builds, wakes or dials a tunnel and does not look at whether it is up.
+  J never builds, wakes or dials a tunnel and does not look at whether it is up. A `masque-client`
+  endpoint with `address` is judged like WireGuard, in any state; without `address` like OpenVPN:
+  only while a session is up, otherwise pass. J never starts, resumes or dials its tunnel.
 - **J4. `ip_version`.** v is the version of D. The outbound has no address of version v →
   `refuse("has no IPv<v> address")`. v = 6 and the MTU of the tunnel in its settings is below
   1280 → `refuse("has MTU <mtu>, below the IPv6 minimum 1280")`: IPv6 does not work in such a
@@ -155,7 +167,8 @@ The early pass does not see:
   check is skipped. In the lookahead the check runs only if L has it.
 - **J6. Order.** `ip_version` first, then `allowed_ips`; the first refusal gives the reason.
 - **J7. Cost.** J reads two cached addresses and looks up one prefix set; no network, no
-  locks held across a network call.
+  locks held across a network call. For a `masque-client` endpoint without `address` J also reads
+  whether the session is up: two short locks the client never holds across a network call.
 - **J8. ICMP** flows are never judged.
 
 ### 4.3 The early pass for UDP
@@ -260,8 +273,8 @@ The early pass does not see:
   packets anywhere new. A refusal can still hit a connection that the main pass would route by
   name elsewhere (S1, S3b, S19).
 - **I3.** The judgement never builds, wakes or dials a tunnel (J3, J7).
-- **I4.** An OpenVPN or OpenConnect endpoint without a session is never refused by
-  `ip_version` (J3).
+- **I4.** An OpenVPN or OpenConnect endpoint without a session, or a `masque-client` endpoint
+  without `address` and without a session, is never refused by `ip_version` (J3).
 - **I5.** The lookahead never gives flow or bypass for TCP (L5).
 - **I6.** A `urltest` group is refused only if all its members are (J1).
 - **I7.** ICMP is not touched (J8).
@@ -298,6 +311,8 @@ only an IPv4 address and `allowed_ips: 0.0.0.0/0, ::/0`. The stack is `system` u
 | S20 | **The boundary.** `[sniff + tcp_lookahead {ip_version:[6]}] → [ru-domains → direct-out] → [reject port 25] → [sniff] → [reject]` | TCP over IPv6 to port 25 | Lookahead: `ru-domains` does not match without a name, `[reject port 25]` matches → reject (L3): a real refusal |
 | S20a | the same | TCP over IPv6 to a Russian site, port 443 | Lookahead: `ru-domains` and `[reject port 25]` do not match, the second `sniff` has no `tcp_lookahead` → stop: accept (L3). The main pass finds the name → `direct-out` over IPv6 |
 | S20b | the same | TCP over IPv6 to another site, port 443 | As S20a up to the second `sniff`: accept; the main pass finds no rule by name, the last `[reject]` drops it after the handshake, as today |
+| S21 | `[sniff + tcp_lookahead {ip_version:[6]}] → final warp-v4`, a `masque-client` endpoint with `address` only IPv4, asleep by `on_demand` (1.15 line) | UDP over IPv6; TCP over IPv6 | J from the config: ICMP port unreachable; RST in the lookahead. The tunnel is not woken |
+| S22 | final: a `masque-client` endpoint without `address`; the server assigned IPv4 and refused IPv6 (1.15 line) | UDP over IPv6 | session up: J refuses "has no IPv6 address" → ICMP; session reconnecting: J3, pass → flow, as now |
 
 ### 6.1 Limits
 
@@ -333,6 +348,12 @@ only an IPv4 address and `allowed_ips: 0.0.0.0/0, ::/0`. The stack is `system` u
   delivers the ICMP to applications is not checked.
 - The gVisor stack judges a TCP flow the dispatcher accepted a second time, in its TCP
   forwarder; the lookahead is cheap and gives the same verdict.
+- A `masque-client` endpoint has no `allowed_ips` check: the routes the server advertises come
+  with the session, not from the config. A destination outside them is accepted and gets "no
+  route" from the endpoint after that, as now.
+- The `ip_version` check sees only that a tunnel has an address of the version, not that the
+  network behind it carries that version: a WARP node with both registration addresses in
+  `address` is never refused, whether its IPv6 works or not.
 
 ## 7. What to check in the code
 
@@ -342,6 +363,9 @@ only an IPv4 address and `allowed_ips: 0.0.0.0/0, ::/0`. The stack is `system` u
   from the device (a lazy or torn-down endpoint has no device).
 - `allowed_ips` uses the static prefix list from the config, not the device table (the table
   needs a started endpoint).
+- `masque-client` reads `address` from the client's options, not from the device: the device
+  gets the addresses only with a session. Without `address` the stored session state counts only
+  while the client reports a session up: the state is not cleared when a session ends.
 - The lookahead result is turned into accept before the counter of [SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.md) reads the result of
   the early pass.
 - A second `sniff` line with `tcp_lookahead` narrows L, the list of versions included; it never
@@ -400,6 +424,12 @@ Readings that went to the owner with the algorithm and were approved with it on 
 - **L3, `resolve`.** Not run in the lookahead: a DNS query per SYN would sit in the packet path.
 - **S19.** The false refusal of a flow routed by name is the price of the lookahead; with the
   recommended `{ip_version:[6]}` it touches only IPv6, where the application has IPv4.
+
+The owner's decision of 2026-12-19 on the upstream `masque-client` (the 1.15 line): to the note
+"neither MASQUE refuses by IPv6 yet … the upstream client on 1.15 technically could, that is a
+separate decision" the owner answered "do it." (in Russian: «сделать.»). The rule is A7 and the
+`masque-client` row of J2: by `address` like WireGuard, by the session like OpenVPN, without
+`allowed_ips`. The `masque` outbound stays outside J2.
 
 ## 9. Constants
 

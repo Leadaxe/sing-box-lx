@@ -672,8 +672,10 @@ and the core behaves like upstream; the key works in any build.
 | `fast_fail.allowed_ips` | bool | `false` | refuse if the destination address is outside the tunnel peers' `allowed_ips` |
 
 The refusing outbounds are `wireguard` endpoints (WireGuard, AmneziaWG, WARP over WireGuard) — by
-their config, without waking them — and the client `openvpn` and `openconnect` — by the current
-session's addresses. Other outbounds never refuse. UDP is checked with no other key. TCP behind a
+their config, without waking them — the client `openvpn` and `openconnect` — by the current
+session's addresses — and, on the 1.15 line, the `masque-client` endpoint — by its `address`, without
+waking it, or without `address` by the addresses of the current session; `masque-client` has no
+`allowed_ips` check. Other outbounds never refuse. UDP is checked with no other key. TCP behind a
 `sniff` line is checked only if that line carries `tcp_lookahead`:
 
 ```jsonc

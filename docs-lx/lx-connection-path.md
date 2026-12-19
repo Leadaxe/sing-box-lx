@@ -361,17 +361,22 @@ not wake the tunnel.
 | `wireguard` endpoint: WireGuard, AmneziaWG, WARP over WireGuard | by `address` in the config; in any endpoint state: asleep, built lazily, torn down (`lx.wg.idle`) | by `peers[].allowed_ips` in the config |
 | client `openvpn` endpoint | by the current session's addresses; `block-ipv6` in the config or from the server means no IPv6 | — |
 | `openconnect` endpoint | by the current session's addresses | — |
+| `masque-client` endpoint, 1.15 line only (WARP over MASQUE included) | by `address` in the config, in any endpoint state, asleep by `on_demand` too; without `address`, by the addresses the server gave the current session | — |
 
 - A tunnel with an MTU below 1280 counts as a tunnel without IPv6: IPv6 needs an MTU of at least
   1280.
-- OpenVPN and OpenConnect without a session (still connecting, reconnecting) have no addresses,
-  and there is no refusal.
+- OpenVPN, OpenConnect and a `masque-client` without `address` have no addresses without a
+  session (still connecting, reconnecting), and there is no refusal.
+- `masque-client` has no `allowed_ips` check: its server announces the routes during the
+  session, and the config has no such list. A WARP node usually has both registration addresses
+  in `address`, so it refuses nothing; whether IPv6 actually works behind it, the check does not
+  see.
 - A `selector` is checked by its current choice. A `urltest` picks a node per connection, so it
   refuses only if every one of its nodes refuses; one proxy node in the group is enough for no
   refusal.
 - A node with `detour` is checked itself: the `detour` under it carries the tunnel, not the app's
   connection.
-- Never refuse: `direct`, `bridge`, `tailscale`, `masque`, the server `openvpn`, proxy protocols
+- Never refuse: `direct`, `bridge`, `tailscale`, the `masque` outbound, `masque-server`, the server `openvpn`, proxy protocols
   (VLESS, Trojan, Shadowsocks and the rest), `chain`, `block`. Whether the host has IPv6 is a
   property of the network, not a `direct` setting.
 - WireGuard with no `allowed_ips` at all, with the `allowed_ips` check on, refuses every
@@ -602,8 +607,8 @@ or on the `reject` rule.
   name. With `{"ip_version": [6]}` this affects IPv6 only, and the app moves to IPv4.
 - It works only where the early pass runs: `tun`, the `auto_redirect` queue, tunnel peers. The
   `mixed`, `socks`, `http` inbounds do not change.
-- Only WireGuard and AmneziaWG (including WARP over WireGuard), the OpenVPN client and
-  OpenConnect refuse. A proxy node whose server has no IPv6 gives a break: its settings do not say
+- Only WireGuard and AmneziaWG (including WARP over WireGuard), the OpenVPN client,
+  OpenConnect and, on the 1.15 line, `masque-client` refuse. A proxy node whose server has no IPv6 gives a break: its settings do not say
   so.
 - A UDP flow whose sniffing needs more than the first datagram (a QUIC ClientHello in two
   packets) is accepted without a check.
@@ -611,7 +616,7 @@ or on the `reject` rule.
   not been checked.
 - Checked on the 2026-12-19 stand: WireGuard without IPv6 and with a narrow `allowed_ips` on the
   `system`, `gvisor` and `mixed` stacks, the boundary trick, load errors. The stand did not cover
-  OpenVPN and OpenConnect, a `urltest` group, a sleeping or lazily built tunnel, an MTU below
+  OpenVPN, OpenConnect and `masque-client`, a `urltest` group, a sleeping or lazily built tunnel, an MTU below
   1280 — the rule tests in the code check those; the `auto_redirect` queue was not checked on a
   live Linux.
 - An app that does not move on to another address after a refusal (one address, no retry) sees a

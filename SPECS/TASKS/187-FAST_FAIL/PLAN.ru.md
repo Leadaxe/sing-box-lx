@@ -35,6 +35,7 @@
 | `transport/wireguard/fast_fail_lx.go` | `AllowedContainsLx`: двоичный поиск по `allowedAddress` (статичный отсортированный список, ставится при создании, в том числе у ленивого endpoint'а) |
 | `protocol/openvpn/fast_fail_lx.go` | `FastFailAddressesLx` из состояния сессии: `known` только пока туннель настроен; выданный `block-ipv6` снимает IPv6 |
 | `protocol/openconnect/fast_fail_lx.go` | `FastFailAddressesLx` из состояния сессии |
+| `protocol/masque/fast_fail_lx.go` (линия 1.15) | `FastFailAddressesLx` endpoint'а `masque-client`: `address` из опций клиента в любом состоянии; без него — состояние сессии, `known` только пока клиент `Ready`. Аксессор `StaticAddressesLx` — в `transport/masque/client_lx.go`; апстримные файлы не правятся |
 | `option/lx_fast_fail_test.go`, `route/fast_fail_lx_test.go`, `route/fast_fail_hits_lx_test.go`, `*/fast_fail_lx_test.go` в пакетах признаков | тесты из §5 |
 
 ## 3. Правки апстримных файлов
