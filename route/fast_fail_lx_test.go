@@ -510,3 +510,31 @@ func TestFastFail_D_FakeIP(t *testing.T) {
 		t.Fatal("a name that is not FakeIP is not judged")
 	}
 }
+
+// O4: the refusal of an outbound is the reject verdict itself, outside the
+// flood counter of a reject rule, so it stays a refusal however often it
+// comes; a reject rule matched in the lookahead keeps that counter (L3).
+func TestFastFail_O4_NoFloodDrop(t *testing.T) {
+	router, _ := newFastFailRouterLx(t, ffOn, "wg-v4", `[{"action":"sniff","tcp_lookahead":true}]`)
+	for i := 0; i < 120; i++ {
+		if got := ffPreMatch(router, N.NetworkTCP, ffV6, nil).Action; got != ffReject {
+			t.Fatalf("refusal %d: verdict %d", i, got)
+		}
+	}
+	router, _ = newFastFailRouterLx(t, ffOn, "direct-out", `[{"action":"sniff","tcp_lookahead":true},{"action":"reject"}]`)
+	var drops int
+	for i := 0; i < 60; i++ {
+		if ffPreMatch(router, N.NetworkTCP, ffV6, nil).Action == ffDrop {
+			drops++
+		}
+	}
+	if drops != 10 {
+		t.Fatalf("a reject rule past 50 matches in 30 s drops: %d drops, want 10", drops)
+	}
+	router, _ = newFastFailRouterLx(t, ffOn, "direct-out", `[{"action":"sniff","tcp_lookahead":true},{"action":"reject","no_drop":true}]`)
+	for i := 0; i < 60; i++ {
+		if got := ffPreMatch(router, N.NetworkTCP, ffV6, nil).Action; got != ffReject {
+			t.Fatalf("no_drop %d: verdict %d", i, got)
+		}
+	}
+}
