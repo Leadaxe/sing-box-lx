@@ -1,0 +1,372 @@
+package option_test
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	stdtls "crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	stdjson "encoding/json"
+	"math/big"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-box/schema"
+	"github.com/sagernet/sing/common/json"
+	"github.com/sagernet/sing/common/json/badoption"
+
+	"github.com/stretchr/testify/require"
+)
+
+type warpKeys struct {
+	private     *ecdsa.PrivateKey
+	privateKey  string
+	publicKey   string
+	fingerprint string
+}
+
+// newWARPKeys returns one generated key in both roles.
+func newWARPKeys(t *testing.T) warpKeys {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	privateDER, err := x509.MarshalECPrivateKey(key)
+	require.NoError(t, err)
+	publicDER, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	require.NoError(t, err)
+	fingerprint := sha256.Sum256(publicDER)
+	return warpKeys{
+		private:     key,
+		privateKey:  base64.StdEncoding.EncodeToString(privateDER),
+		publicKey:   base64.StdEncoding.EncodeToString(publicDER),
+		fingerprint: base64.StdEncoding.EncodeToString(fingerprint[:]),
+	}
+}
+
+// node is the approved short form; extra goes before the closing brace.
+func (k warpKeys) node(extra string) string {
+	return `{"server": "162.159.198.2", "server_port": 443, "profile": "cloudflare",
+		"private_key": "` + k.privateKey + `", "public_key": "` + k.publicKey + `",
+		"address": ["172.16.0.2/32", "2001:db8::2/128"], "mtu": 1280` + extra + `}`
+}
+
+func decodeMASQUEClient(t *testing.T, content string) *option.MASQUEClientEndpointOptions {
+	t.Helper()
+	var options option.MASQUEClientEndpointOptions
+	require.NoError(t, json.UnmarshalContext(context.Background(), []byte(content), &options), content)
+	return &options
+}
+
+func expandMASQUEClient(t *testing.T, content string) (*option.MASQUEClientEndpointOptions, []option.LXConfigChange) {
+	t.Helper()
+	expanded, changes, err := decodeMASQUEClient(t, content).ExpandLXProfile()
+	require.NoError(t, err)
+	require.NotNil(t, expanded)
+	return expanded, changes
+}
+
+// The short form gives the options of the upstream-key config of SPEC 110 §13.
+func TestMASQUEClientProfileEqualsUpstreamKeys(t *testing.T) {
+	keys := newWARPKeys(t)
+	expanded, _ := expandMASQUEClient(t, keys.node(""))
+
+	certificate, clientKey := expanded.TLS.ClientCertificate, expanded.TLS.ClientKey
+	expanded.TLS.ClientCertificate = badoption.Listable[string]{"CERTIFICATE"}
+	expanded.TLS.ClientKey = badoption.Listable[string]{"KEY"}
+	require.Equal(t, decodeMASQUEClient(t, `{
+		"server": "162.159.198.2", "server_port": 443,
+		"tls": {
+			"enabled": true, "server_name": "www.cloudflare.com",
+			"client_certificate": ["CERTIFICATE"], "client_key": ["KEY"],
+			"certificate_public_key_sha256": ["`+keys.fingerprint+`"]
+		},
+		"headers": { "Host": "cloudflareaccess.com", "Cf-Connect-Proto": "cf-connect-ip", "Pq-Enabled": "false" },
+		"protocol": "cf-connect-ip",
+		"capsule_include_context_id": false,
+		"http2_connect_mode": "plain",
+		"address": ["172.16.0.2/32", "2001:db8::2/128"],
+		"mtu": 1280
+	}`), expanded)
+
+	pair, err := stdtls.X509KeyPair([]byte(strings.Join(certificate, "\n")), []byte(strings.Join(clientKey, "\n")))
+	require.NoError(t, err)
+	require.Len(t, pair.Certificate, 1)
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	require.NoError(t, err)
+	require.True(t, keys.private.PublicKey.Equal(leaf.PublicKey))
+	require.NoError(t, leaf.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature))
+	require.Zero(t, leaf.SerialNumber.Cmp(big.NewInt(1)))
+	require.Equal(t, 24*time.Hour, leaf.NotAfter.Sub(leaf.NotBefore))
+	require.WithinDuration(t, time.Now(), leaf.NotBefore, time.Minute)
+}
+
+// The profile leaves the HTTP version, the keepalive and the MTU to upstream.
+func TestMASQUEClientProfileLeavesUpstreamDefaults(t *testing.T) {
+	expanded, changes := expandMASQUEClient(t, strings.Replace(newWARPKeys(t).node(""), `, "mtu": 1280`, "", 1))
+	require.Zero(t, expanded.Version)
+	require.False(t, expanded.DisableVersionFallback)
+	require.Zero(t, expanded.MTU)
+	require.Zero(t, expanded.HTTP2Options)
+	require.Zero(t, expanded.HTTP3Options)
+	for _, change := range changes {
+		require.NotContains(t, []string{"version", "mtu", "keep_alive_period"}, change.Field)
+	}
+}
+
+// A key written in the config wins over the profile, each on its own: the
+// rest is still filled in.
+func TestMASQUEClientProfileExplicitWins(t *testing.T) {
+	keys := newWARPKeys(t)
+	defaults := func() *option.MASQUEClientEndpointOptions {
+		expanded, _ := expandMASQUEClient(t, keys.node(""))
+		return expanded
+	}
+	includeContextID := true
+	for _, testCase := range []struct {
+		name  string
+		extra string
+		field string
+		apply func(want *option.MASQUEClientEndpointOptions)
+	}{
+		{"protocol", `"protocol": "connect-ip"`, "protocol", func(want *option.MASQUEClientEndpointOptions) { want.Protocol = "connect-ip" }},
+		{"context id", `"capsule_include_context_id": true`, "capsule_include_context_id", func(want *option.MASQUEClientEndpointOptions) { want.CapsuleIncludeContextID = &includeContextID }},
+		{"connect mode", `"http2_connect_mode": "extended"`, "http2_connect_mode", func(want *option.MASQUEClientEndpointOptions) { want.HTTP2ConnectMode = "extended" }},
+		{"host", `"headers": {"Host": "h.example"}`, "headers.Host", func(want *option.MASQUEClientEndpointOptions) {
+			want.Headers["Host"] = badoption.Listable[string]{"h.example"}
+		}},
+		{"host in lower case", `"headers": {"host": "h.example"}`, "headers.Host", func(want *option.MASQUEClientEndpointOptions) {
+			delete(want.Headers, "Host")
+			want.Headers["host"] = badoption.Listable[string]{"h.example"}
+		}},
+		{"cf-connect-proto", `"headers": {"cf-connect-proto": "x"}`, "headers.Cf-Connect-Proto", func(want *option.MASQUEClientEndpointOptions) {
+			delete(want.Headers, "Cf-Connect-Proto")
+			want.Headers["cf-connect-proto"] = badoption.Listable[string]{"x"}
+		}},
+		{"pq-enabled", `"headers": {"Pq-Enabled": "true"}`, "headers.Pq-Enabled", func(want *option.MASQUEClientEndpointOptions) {
+			want.Headers["Pq-Enabled"] = badoption.Listable[string]{"true"}
+		}},
+		{"another header", `"headers": {"X-Own": "1"}`, "", func(want *option.MASQUEClientEndpointOptions) {
+			want.Headers["X-Own"] = badoption.Listable[string]{"1"}
+		}},
+		{"server name", `"tls": {"server_name": "s.example"}`, "tls.server_name", func(want *option.MASQUEClientEndpointOptions) { want.TLS.ServerName = "s.example" }},
+		{"another tls key", `"tls": {"enabled": true, "min_version": "1.3"}`, "tls.enabled", func(want *option.MASQUEClientEndpointOptions) { want.TLS.MinVersion = "1.3" }},
+		{"version", `"version": 2`, "", func(want *option.MASQUEClientEndpointOptions) { want.Version = 2 }},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			expanded, changes := expandMASQUEClient(t, keys.node(", "+testCase.extra))
+			want := defaults()
+			testCase.apply(want)
+			// Issued anew at every load.
+			want.TLS.ClientCertificate = expanded.TLS.ClientCertificate
+			require.Equal(t, want, expanded)
+			for _, change := range changes {
+				require.NotEqual(t, testCase.field, change.Field, "an explicit key is not a change")
+			}
+		})
+	}
+}
+
+func TestMASQUEClientProfileRejects(t *testing.T) {
+	keys := newWARPKeys(t)
+	drop := func(key string) string {
+		var node map[string]any
+		require.NoError(t, stdjson.Unmarshal([]byte(keys.node("")), &node))
+		require.Contains(t, node, key)
+		delete(node, key)
+		content, err := stdjson.Marshal(node)
+		require.NoError(t, err)
+		return string(content)
+	}
+	rsaKey := base64.StdEncoding.EncodeToString([]byte("nope"))
+	for _, testCase := range []struct {
+		name    string
+		content string
+		message string
+	}{
+		{"unknown profile", strings.Replace(keys.node(""), `"cloudflare"`, `"standard"`, 1), "unknown profile: standard"},
+		{"no private_key", drop("private_key"), "requires private_key"},
+		{"no public_key", drop("public_key"), "requires public_key"},
+		{"no address", drop("address"), "requires address"},
+		{"private_key without profile", `{"server": "a.example", "private_key": "` + keys.privateKey + `"}`, "require profile"},
+		{"public_key without profile", `{"server": "a.example", "public_key": "` + keys.publicKey + `"}`, "require profile"},
+		{"client_certificate", keys.node(`, "tls": {"client_certificate": ["x"]}`), "private_key conflicts"},
+		{"client_key", keys.node(`, "tls": {"client_key": ["x"]}`), "private_key conflicts"},
+		{"client_certificate_path", keys.node(`, "tls": {"client_certificate_path": "x"}`), "private_key conflicts"},
+		{"client_key_path", keys.node(`, "tls": {"client_key_path": "x"}`), "private_key conflicts"},
+		{"fingerprint", keys.node(`, "tls": {"certificate_public_key_sha256": ["` + keys.fingerprint + `"]}`), "public_key conflicts"},
+		{"private_key garbage", strings.Replace(keys.node(""), keys.privateKey, "!!!!", 1), "parse private_key"},
+		{"private_key is a public key", strings.Replace(keys.node(""), keys.privateKey, keys.publicKey, 1), "parse private_key"},
+		{"public_key garbage", strings.Replace(keys.node(""), keys.publicKey, rsaKey, 1), "parse public_key"},
+		{"public_key is a private key", strings.Replace(keys.node(""), keys.publicKey, keys.privateKey, 1), "parse public_key"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			expanded, changes, err := decodeMASQUEClient(t, testCase.content).ExpandLXProfile()
+			require.ErrorContains(t, err, testCase.message)
+			require.NotContains(t, err.Error(), keys.privateKey)
+			require.Nil(t, expanded)
+			require.Empty(t, changes)
+		})
+	}
+}
+
+// Without a profile nothing is touched, the upstream-key WARP node included.
+func TestMASQUEClientNoProfile(t *testing.T) {
+	for _, content := range []string{
+		`{"server": "a.example", "server_port": 443, "tls": {"enabled": true}}`,
+		`{"server": "162.159.198.2", "server_port": 443, "protocol": "cf-connect-ip", "capsule_include_context_id": false,
+		  "http2_connect_mode": "plain", "headers": {"Host": "cloudflareaccess.com"}, "address": ["172.16.0.2/32"],
+		  "tls": {"enabled": true, "client_certificate": ["C"], "client_key": ["K"]}}`,
+	} {
+		options := decodeMASQUEClient(t, content)
+		expanded, changes, err := options.ExpandLXProfile()
+		require.NoError(t, err)
+		require.Nil(t, expanded)
+		require.Empty(t, changes)
+		require.Equal(t, decodeMASQUEClient(t, content), options)
+		encoded, err := json.Marshal(options)
+		require.NoError(t, err)
+		for _, key := range []string{`"profile"`, `"private_key"`, `"public_key"`} {
+			require.NotContains(t, string(encoded), key)
+		}
+	}
+}
+
+// The options of the caller (the running config, a second box) stay as
+// written, the maps and the TLS block included.
+func TestMASQUEClientProfileKeepsCallerOptions(t *testing.T) {
+	content := newWARPKeys(t).node(`, "headers": {"X-Own": "1"}, "tls": {"min_version": "1.3"}`)
+	options := decodeMASQUEClient(t, content)
+	expanded, _, err := options.ExpandLXProfile()
+	require.NoError(t, err)
+	require.Equal(t, decodeMASQUEClient(t, content), options)
+	require.Zero(t, expanded.MASQUEClientLXOptions)
+	again, changes, err := expanded.ExpandLXProfile()
+	require.NoError(t, err)
+	require.Nil(t, again, "expanded options are upstream options")
+	require.Empty(t, changes)
+}
+
+// The changes name every key the profile replaced and filled in, and carry no
+// secret.
+func TestMASQUEClientProfileChangesHideSecrets(t *testing.T) {
+	keys := newWARPKeys(t)
+	expanded, changes := expandMASQUEClient(t, keys.node(""))
+	var fields []string
+	for _, change := range changes {
+		fields = append(fields, change.Field)
+		require.Equal(t, option.LXChangeByMASQUEProfile, change.By.Type)
+		require.NotEmpty(t, change.By.Reason)
+		switch change.Field {
+		case "private_key", "tls.client_certificate", "tls.client_key":
+			require.Nil(t, change.From, change.Field)
+			require.Nil(t, change.To, change.Field)
+		}
+	}
+	require.Equal(t, []string{
+		"profile", "private_key", "public_key",
+		"protocol", "capsule_include_context_id", "http2_connect_mode",
+		"headers.Host", "headers.Cf-Connect-Proto", "headers.Pq-Enabled",
+		"tls.enabled", "tls.server_name", "tls.client_certificate", "tls.client_key", "tls.certificate_public_key_sha256",
+	}, fields)
+	encoded, err := stdjson.Marshal(changes)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), keys.privateKey)
+	require.NotContains(t, string(encoded), "BEGIN")
+	// The first line of the key PEM holds the private scalar; the later ones
+	// repeat the public key, which is no secret.
+	for _, pem := range append(slices.Clone(expanded.TLS.ClientCertificate), expanded.TLS.ClientKey...) {
+		firstLine := strings.Split(pem, "\n")[1]
+		require.Len(t, firstLine, 64)
+		require.NotContains(t, string(encoded), firstLine)
+	}
+}
+
+// The embedded keys are seen by the decoder for every HTTP version, by the
+// encoder and by the schema.
+func TestMASQUEClientProfileEncoding(t *testing.T) {
+	keys := newWARPKeys(t)
+	for _, version := range []string{"", `, "version": 1`, `, "version": 2`, `, "version": 3`} {
+		options := decodeMASQUEClient(t, keys.node(version))
+		require.Equal(t, option.MASQUEClientLXOptions{Profile: "cloudflare", PrivateKey: keys.privateKey, PublicKey: keys.publicKey}, options.MASQUEClientLXOptions)
+		content, err := json.Marshal(options)
+		require.NoError(t, err)
+		require.Equal(t, options, decodeMASQUEClient(t, string(content)))
+
+		var unknown option.MASQUEClientEndpointOptions
+		require.Error(t, json.UnmarshalContext(context.Background(), []byte(keys.node(version+`, "profiles": "x"`)), &unknown))
+	}
+}
+
+func TestMASQUEClientProfileSchema(t *testing.T) {
+	content, err := schema.Generate(context.Background(), reflect.TypeFor[option.MASQUEClientEndpointOptions]())
+	require.NoError(t, err)
+	for _, key := range []string{`"profile"`, `"private_key"`, `"public_key"`, `"protocol"`} {
+		require.Contains(t, string(content), key)
+	}
+}
+
+// jsonKeys collects the JSON keys of a struct with the fields that carry them,
+// through every embedded struct: a key on two depths is a duplicate too,
+// encoding/json silently drops the deeper one.
+func jsonKeys(structType reflect.Type, keys map[string][]string) {
+	for structType.Kind() == reflect.Pointer {
+		structType = structType.Elem()
+	}
+	for field := range structType.Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if name == "-" {
+			continue
+		}
+		if field.Anonymous && name == "" {
+			jsonKeys(field.Type, keys)
+			continue
+		}
+		if !field.IsExported() {
+			continue
+		}
+		if name == "" {
+			name = field.Name
+		}
+		keys[name] = append(keys[name], structType.Name()+"."+field.Name)
+	}
+}
+
+func duplicateJSONKeys(structTypes ...reflect.Type) map[string][]string {
+	keys := make(map[string][]string)
+	for _, structType := range structTypes {
+		jsonKeys(structType, keys)
+	}
+	for name, fields := range keys {
+		if len(fields) == 1 {
+			delete(keys, name)
+		}
+	}
+	return keys
+}
+
+// The guard of upstream syncs: if upstream gives masque-client a `profile`,
+// `private_key` or `public_key` of its own, or an automatic merge leaves a key
+// twice (`address`, 2026-12-12), this fails. The base struct is read with the
+// version options of each HTTP version; QUICOptions embeds HTTP2Options.
+func TestMASQUEClientNoDuplicateKeys(t *testing.T) {
+	base := reflect.TypeFor[option.MASQUEClientEndpointOptions]()
+	require.Empty(t, duplicateJSONKeys(base, reflect.TypeFor[option.HTTP2Options]()))
+	require.Empty(t, duplicateJSONKeys(base, reflect.TypeFor[option.QUICOptions]()))
+
+	type upstreamWithProfile struct {
+		option.MASQUEClientEndpointOptions
+		Profile string `json:"profile,omitempty"`
+	}
+	require.Contains(t, duplicateJSONKeys(reflect.TypeFor[upstreamWithProfile]()), "profile", "the guard sees a shadowed key")
+	type versionOptions struct {
+		PrivateKey string `json:"private_key,omitempty"`
+	}
+	require.Contains(t, duplicateJSONKeys(base, reflect.TypeFor[versionOptions]()), "private_key")
+}

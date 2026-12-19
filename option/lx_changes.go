@@ -24,6 +24,10 @@ const (
 	// (SPEC 165 Д1).
 	LXChangeByDetour   = "lx.detour"
 	LXChangeByMTUAlign = "mtu_align"
+	// LXChangeByMASQUEProfile: the profile of a masque-client node replaced by
+	// the upstream keys it stands for (SPEC 110). The secrets among them are
+	// named without From and To, so И4 does not cover their values.
+	LXChangeByMASQUEProfile = "masque_profile"
 )
 
 type LXConfigChange struct {
@@ -35,7 +39,8 @@ type LXConfigChange struct {
 
 // LXConfigChangeBy says who made a change; the fields after Type depend on
 // it: chain and position for chain and chain_rewrite, node_type for
-// chain_rewrite, mode, below, overhead and reason for mtu_align.
+// chain_rewrite, mode, below, overhead and reason for mtu_align, reason for
+// lx.detour and masque_profile.
 type LXConfigChangeBy struct {
 	Type     string `json:"type"`
 	Chain    string `json:"chain,omitempty"`

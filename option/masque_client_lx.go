@@ -7,10 +7,17 @@ package option
 
 import (
 	"crypto/ecdsa"
+	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
+	"math/big"
+	"strings"
+	"time"
 
 	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/sagernet/sing/common/json/badoption"
 )
 
 // MASQUEProfileCloudflare is the only value of `profile` of masque-client.
@@ -28,6 +35,165 @@ type MASQUEClientLXOptions struct {
 	// PublicKey is the key of the WARP server (base64 of the DER PKIX public
 	// key): the server is authenticated by it.
 	PublicKey string `json:"public_key,omitempty"`
+}
+
+// What the profile fills in.
+const (
+	warpProtocol         = "cf-connect-ip"
+	warpHTTP2ConnectMode = "plain"
+	// The server is authenticated by its key and serves the tunnel under any
+	// name; its own name is what DPI matches on (SPEC 021).
+	warpServerName                = "www.cloudflare.com"
+	warpClientCertificateLifetime = 24 * time.Hour
+)
+
+var warpHeaders = []struct{ name, value string }{
+	{"Host", "cloudflareaccess.com"},
+	{"Cf-Connect-Proto", warpProtocol},
+	{"Pq-Enabled", "false"},
+}
+
+const (
+	masqueProfileReason        = "filled in by profile cloudflare"
+	masqueProfileSecretReason  = "issued from private_key by profile cloudflare; the value is withheld"
+	masqueProfileRemovedReason = "replaced by the upstream keys of profile cloudflare"
+)
+
+// ExpandLXProfile returns a copy of the options in which the profile is
+// replaced by the upstream keys it stands for, and the changes it made. A key
+// written in the config wins over the profile. Without a profile it returns
+// nil: the options stay as they are. The receiver is never written through.
+//
+// The changes carry no secrets: private_key, tls.client_certificate and
+// tls.client_key are named without their values.
+func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOptions, []LXConfigChange, error) {
+	switch o.Profile {
+	case "":
+		if o.PrivateKey != "" || o.PublicKey != "" {
+			return nil, nil, E.New("private_key and public_key require profile: ", MASQUEProfileCloudflare)
+		}
+		return nil, nil, nil
+	case MASQUEProfileCloudflare:
+	default:
+		return nil, nil, E.New("unknown profile: ", o.Profile, ", expected ", MASQUEProfileCloudflare)
+	}
+	if o.PrivateKey == "" {
+		return nil, nil, E.New("profile cloudflare requires private_key")
+	}
+	if o.PublicKey == "" {
+		return nil, nil, E.New("profile cloudflare requires public_key")
+	}
+	if len(o.Address) == 0 {
+		return nil, nil, E.New("profile cloudflare requires address: WARP assigns the addresses at registration and does not send them")
+	}
+	var tlsOptions OutboundTLSOptions
+	if o.TLS != nil {
+		tlsOptions = *o.TLS
+	}
+	if len(tlsOptions.ClientCertificate) > 0 || tlsOptions.ClientCertificatePath != "" ||
+		len(tlsOptions.ClientKey) > 0 || tlsOptions.ClientKeyPath != "" {
+		return nil, nil, E.New("private_key conflicts with tls.client_certificate and tls.client_key: the client certificate is issued from private_key")
+	}
+	if len(tlsOptions.CertificatePublicKeySHA256) > 0 {
+		return nil, nil, E.New("public_key conflicts with tls.certificate_public_key_sha256: the fingerprint is computed from public_key")
+	}
+	privateKey, err := ParseMASQUEPrivateKey(o.PrivateKey)
+	if err != nil {
+		return nil, nil, E.Cause(err, "parse private_key")
+	}
+	publicKey, err := ParseMASQUEPublicKey(o.PublicKey)
+	if err != nil {
+		return nil, nil, E.Cause(err, "parse public_key")
+	}
+	certificatePEM, keyPEM, err := issueWARPClientCertificate(privateKey)
+	if err != nil {
+		return nil, nil, E.Cause(err, "issue client certificate")
+	}
+	publicKeyDER, err := x509.MarshalPKIXPublicKey(publicKey)
+	if err != nil {
+		return nil, nil, E.Cause(err, "marshal public_key")
+	}
+	fingerprint := sha256.Sum256(publicKeyDER)
+
+	expanded := *o
+	var changes []LXConfigChange
+	record := func(field string, from any, to any, reason string) {
+		changes = append(changes, LXConfigChange{
+			Field: field, From: from, To: to,
+			By: LXConfigChangeBy{Type: LXChangeByMASQUEProfile, Reason: reason},
+		})
+	}
+
+	expanded.MASQUEClientLXOptions = MASQUEClientLXOptions{}
+	record("profile", o.Profile, nil, masqueProfileRemovedReason)
+	record("private_key", nil, nil, masqueProfileRemovedReason+"; the value is withheld")
+	record("public_key", o.PublicKey, nil, masqueProfileRemovedReason)
+
+	if expanded.Protocol == "" {
+		expanded.Protocol = warpProtocol
+		record("protocol", nil, expanded.Protocol, masqueProfileReason)
+	}
+	if expanded.CapsuleIncludeContextID == nil {
+		expanded.CapsuleIncludeContextID = new(bool)
+		record("capsule_include_context_id", nil, false, masqueProfileReason)
+	}
+	if expanded.HTTP2ConnectMode == "" {
+		expanded.HTTP2ConnectMode = warpHTTP2ConnectMode
+		record("http2_connect_mode", nil, expanded.HTTP2ConnectMode, masqueProfileReason)
+	}
+
+	expanded.Headers = make(badoption.HTTPHeader, len(o.Headers)+len(warpHeaders))
+	written := make(map[string]bool, len(o.Headers))
+	for name, values := range o.Headers {
+		expanded.Headers[name] = values
+		written[strings.ToLower(name)] = true
+	}
+	for _, header := range warpHeaders {
+		if written[strings.ToLower(header.name)] {
+			continue
+		}
+		expanded.Headers[header.name] = badoption.Listable[string]{header.value}
+		record("headers."+header.name, nil, header.value, masqueProfileReason)
+	}
+
+	if !tlsOptions.Enabled {
+		tlsOptions.Enabled = true
+		record("tls.enabled", nil, true, masqueProfileReason)
+	}
+	if tlsOptions.ServerName == "" {
+		tlsOptions.ServerName = warpServerName
+		record("tls.server_name", nil, tlsOptions.ServerName, masqueProfileReason)
+	}
+	tlsOptions.ClientCertificate = badoption.Listable[string]{certificatePEM}
+	record("tls.client_certificate", nil, nil, masqueProfileSecretReason)
+	tlsOptions.ClientKey = badoption.Listable[string]{keyPEM}
+	record("tls.client_key", nil, nil, masqueProfileSecretReason)
+	tlsOptions.CertificatePublicKeySHA256 = badoption.Listable[[]byte]{fingerprint[:]}
+	record("tls.certificate_public_key_sha256", nil, base64.StdEncoding.EncodeToString(fingerprint[:]), masqueProfileReason)
+	expanded.TLS = &tlsOptions
+	return &expanded, changes, nil
+}
+
+// issueWARPClientCertificate wraps the registration key into the self-signed
+// certificate WARP expects from its clients, both as PEM.
+func issueWARPClientCertificate(privateKey *ecdsa.PrivateKey) (certificatePEM string, keyPEM string, err error) {
+	now := time.Now()
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		NotBefore:    now,
+		NotAfter:     now.Add(warpClientCertificateLifetime),
+	}
+	certificateDER, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
+	if err != nil {
+		return "", "", err
+	}
+	keyDER, err := x509.MarshalECPrivateKey(privateKey)
+	if err != nil {
+		return "", "", err
+	}
+	certificatePEM = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificateDER}))
+	keyPEM = string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}))
+	return certificatePEM, keyPEM, nil
 }
 
 // ParseMASQUEPrivateKey parses `private_key` of a WARP node: base64 of the DER

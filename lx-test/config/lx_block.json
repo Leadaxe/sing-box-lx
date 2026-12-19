@@ -51,6 +51,16 @@
       "http2_connect_mode": "plain",
       "address": ["172.16.0.2/32", "2001:db8::2/128"],
       "on_demand": true
+    },
+    {
+      "type": "masque-client", "tag": "warp-short",
+      "server": "192.0.2.1", "server_port": 443,
+      "profile": "cloudflare",
+      "private_key": "MHcCAQEEIBE5+j4QH49jxfiqH+oYL5sW458WZMbOKv2wS5hOu25noAoGCCqGSM49AwEHoUQDQgAEF0HDSJtmdQF5J9MDoziJuI5GVwmzHH2Vyniq2KObipv9YHrUj+dY7R/hGhP9lfLfZ/eF3/dqMEwCVikRg/iPQA==",
+      "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEF0HDSJtmdQF5J9MDoziJuI5GVwmzHH2Vyniq2KObipv9YHrUj+dY7R/hGhP9lfLfZ/eF3/dqMEwCVikRg/iPQA==",
+      "address": ["172.16.0.2/32", "2001:db8::2/128"],
+      "mtu": 1280,
+      "on_demand": true
     }
   ],
   "route": {
