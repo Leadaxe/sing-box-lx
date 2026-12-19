@@ -58,6 +58,7 @@ type ClientEndpoint struct {
 	stateAccess   sync.Mutex
 	deviceStarted bool
 	state         atomic.Pointer[clientState]
+	idleLx        *idleLx // lx: SPEC 110
 }
 
 type clientState struct {
@@ -158,6 +159,7 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		httpClient.Close()
 		return nil, err
 	}
+	clientEndpoint.idleLx = newIdleLx(ctx, logger, clientEndpoint.client, options.OnDemand) // lx: SPEC 110
 	return clientEndpoint, nil
 }
 
@@ -175,6 +177,7 @@ func (c *ClientEndpoint) Start(stage adapter.StartStage, scope *adapter.Scope) e
 		c.deviceOptions = nil
 		scope.Add(c.client.Close)
 	case adapter.StartStatePostStart:
+		c.idleLx.start(scope) // lx: SPEC 110
 		c.client.Start()
 	}
 	return nil
@@ -223,6 +226,7 @@ func (c *ClientEndpoint) WaitWriteInboundBuffers(packetBuffers []*buf.Buffer) er
 		buf.ReleaseMulti(packetBuffers)
 		return nil
 	}
+	c.idleLx.active() // lx: SPEC 110
 	err := c.device.WaitWriteInboundBuffers(packetBuffers)
 	buf.ReleaseMulti(packetBuffers)
 	return err
@@ -241,6 +245,9 @@ func (c *ClientEndpoint) OnDemand() bool {
 }
 
 func (c *ClientEndpoint) SetKeepIdleConnections(keep bool) {
+	if c.idleLx.order(keep) { // lx: SPEC 110
+		return
+	}
 	if keep {
 		c.client.Resume()
 	} else {
@@ -294,6 +301,9 @@ func (c *ClientEndpoint) NewDNSPacket(payload []byte, source M.Socksaddr, destin
 }
 
 func (c *ClientEndpoint) WritePackets(packets [][]byte) error {
+	if c.idleLx.holdPackets(packets) { // lx: SPEC 110
+		return nil
+	}
 	if c.onDemand {
 		c.client.Resume()
 	}
@@ -309,6 +319,9 @@ func (c *ClientEndpoint) WritePackets(packets [][]byte) error {
 }
 
 func (c *ClientEndpoint) writePacketBuffers(packetBuffers []*buf.Buffer) error {
+	if c.idleLx.holdBuffers(packetBuffers) { // lx: SPEC 110
+		return nil
+	}
 	if c.onDemand {
 		c.client.Resume()
 	}

@@ -214,7 +214,9 @@ const lxWGReadDatagramCountMax = 128
 type LXMASQUEOptions struct {
 	// IdleTimeout is the global default idle window for every masque outbound
 	// without its own idle_timeout. A node's own key wins, including an
-	// explicit "0" there, which keeps that node's tunnel up.
+	// explicit "0" there, which keeps that node's tunnel up. It is also the
+	// idle window of every masque-client endpoint, which has no key of its own
+	// (SPEC 110).
 	IdleTimeout badoption.Duration `json:"idle_timeout,omitempty"`
 }
 
