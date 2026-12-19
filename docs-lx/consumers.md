@@ -14,7 +14,7 @@ Projects that ship, embed or build on [sing-box-lx](https://github.com/Leadaxe/s
 
 ## Projects built on sing-box-lx
 
-Independent projects that ship, embed or build on this core. They are not maintained here; the list reflects their public repositories as of 2026-12-11.
+Independent projects that ship, embed or build on this core. They are not maintained here; the list reflects their public repositories as of 2026-12-20.
 
 **Clients and apps**
 
@@ -44,6 +44,10 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [forkbox](https://github.com/will4ka/forkbox) | VPN client for Linux: TUI, CLI and daemon with pluggable cores | installs sing-box-lx as one of its cores |
 | [Veyral VPN](https://github.com/REDWINELINUX1/Dual-VPN-) | Android client | uses the sing-box-lx `libbox` binding pinned to a commit |
 | [Winger](https://github.com/kollabpro2-byte/winger-macos) | macOS client (Kotlin / Compose) | runs sing-box-lx as a separate process |
+| [MaterialVPN](https://github.com/Leogimp/MaterialVPN) | Android and Windows client (VLESS, Shadowsocks) | builds the Android `libbox` from a pinned sing-box-lx release and bundles the matching Windows binary; moved to it for XHTTP subscriptions |
+| [Aurora VPN](https://github.com/JustRin/aurora-vpn) | Windows client with sing-box and Xray engines | recognises the sing-box-lx core by its `-lx` version and enables AmneziaWG servers only on it |
+| [KVT](https://github.com/kostiashkaaa/KVT-client) | Windows client with split routing | bundles a pinned sing-box-lx release as a separate binary for AmneziaWG servers |
+| [meshbox](https://github.com/Petrenko-Daniil/meshbox) | client and server engine of MeshVPN, pre-alpha | embeds pinned sing-box-lx sources with its own patch series on top |
 
 **Router scripts**
 
@@ -60,11 +64,13 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [xkeen-ik](https://github.com/icomium/xkeen-ik) | web panel for Keenetic that installs SKeen with sing-box-lx | downloads the sing-box-lx release for the router's architecture and checks its SHA-256 and `with_xhttp` |
 | [Ruter v2](https://github.com/GennadyVyazmin/ruter-v2) | VPN gateway on Debian | downloads a pinned sing-box-lx archive and checks its SHA-256 |
 | [Observatory / truba-proxy](https://github.com/wvoviiivovw/observatory) | network monitor and proxy orchestrator for OpenWrt | offers sing-box-lx (full and UPX builds) as one of its engines |
+| [KVN Link](https://github.com/denash-git/KVNLink) | web panel for Keenetic routers with Entware | installs, configures and updates sing-box-lx as its core |
 
 **Tools and compatible implementations**
 
 | Project | What it is | Relation to sing-box-lx |
 |---|---|---|
+| [sing-box](https://github.com/SagerNet/sing-box) | upstream, the main core | its fix for the lifetime of UDP sessions from the tailnet ([`810351fd0`](https://github.com/SagerNet/sing-box/commit/810351fd0367971bf7dbd90772ca860b32952d7e), 2026-12-15) repeats the technique sing-box-lx closed this with earlier ([`2631120a5`](https://github.com/Leadaxe/sing-box-lx/commit/2631120a54bfaf30148def01b18ae52ee007e174), 2026-12-10, release `v1.14.8-lx.53`): the connection is wrapped in the Tailscale endpoint itself; details — [UDP sessions from the tailnet](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.md) |
 | [tachyon-core](https://github.com/Dushnilin/tachyon-core) | proxy core in Rust for OpenWrt routers | uses sing-box-lx as its reference implementation: its source names sing-box-lx as the reference client and ports XHTTP, XMUX and the AmneziaWG options from it, its tests run on sing-box-lx configs, and its benchmarks measure against a pinned sing-box-lx release |
 | [cfwarp-converter](https://github.com/juerson/cfwarp-converter) | converts Cloudflare WARP WireGuard and MASQUE profiles for third-party cores | has a dedicated sing-box-lx output |
 | [F-Droid](https://github.com/f-droid/fdroiddata) | app catalogue | builds LxBox from source with sing-box-lx as a source library |
@@ -77,5 +83,8 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [NUR](https://github.com/nix-community/nur-combined) | Nix user repository | carries a sing-box-lx package (`repos/ataraxiasjel`) |
 | [vole-overlay](https://github.com/whistooy/vole-overlay) | Gentoo overlay | carries ebuilds that build sing-box-lx from this repository |
 | [aceberg/my-dockerfiles](https://github.com/aceberg/my-dockerfiles) | Docker images | builds a sing-box-lx image |
+| [sing-box-lx-clients](https://github.com/megapro17/sing-box-lx-clients) | GitHub Actions workflow | builds the official sing-box apps for Android, Linux and Windows on top of sing-box-lx |
+| [proxy-sub-builder](https://github.com/st0rer/proxy-sub-builder) | builds subscriptions from verified free proxy nodes | its node probe embeds sing-box-lx as a Go module through `replace` |
+| [Throne](https://github.com/throneproj/Throne) | desktop client on its own sing-box fork, with an [Android version](https://github.com/throneproj/ThroneForAndroid) | does not ship this core; since 1.4.7 on desktop and 2.1.2 on Android it imports AmneziaWG endpoints in the sing-box-lx form, with the AmneziaWG keys at the top level of the endpoint, and names sing-box-lx in its source ([desktop](https://github.com/throneproj/Throne/blob/1.4.7/src/configs/outbounds/wireguard.cpp#L793), [Android](https://github.com/throneproj/ThroneForAndroid/blob/v2.1.2/app/src/main/java/io/nekohasekai/sagernet/outbound/types/WireGuard.kt#L986)): `jc` / `jmin` / `jmax`, `s1`–`s4`, `h1`–`h4`, `i1`–`i5` and the AmneziaWG 3.x set; the `ip` masquerade is skipped with a warning |
 
 Shipping this core and not listed? Open an issue with a link to the place where the dependency is pinned.

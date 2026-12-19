@@ -8,7 +8,7 @@
 |------|----------|
 | Type | R (sync) — a permanent task: all merges of `upstream/stable` into `lx`. Each merge is an entry in [HISTORY.md](HISTORY.md) |
 | Status | O — live; closed only together with the fork |
-| Base | `upstream/stable` = `8e0803b53` (v1.14.9 + 34, 2026-12-13), merge `3adaf962a`, drift 0 at the time of the merge |
+| Base | `upstream/stable` = `b66874723` (v1.14.10, 2026-12-19), merge `f5bd99fde`, drift 0 at the time of the merge |
 | Related | [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md) (the watchlist DROP / REWORK / HOLD / CONSTRAINT), [runbook](../../../docs-lx/lx-release-runbook.md) (the ritual), [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md) (the hotfix register), [155](../155-UPSTREAM_MIGRATION_1_15/SPEC.md) (the move to the 1.15 line — separately) |
 
 Since 2026-12-08 syncs do not get their own numbers; all of them are kept here, under the number of the first sync task (the owner's decision). Before that a large merge was a separate task: 051, 095, 102, 109, 117, 140, 154, 166, 169, 171, 177. Their texts lie whole in [HISTORY.md](HISTORY.md): the own text of 051 (the merge of 235 commits of `upstream/testing`) is the entry [051](HISTORY.md#sync-051); the directories 095–171 no longer exist, their numbers are taken by Roadmap rows in [SPECS/README.md](../../README.md) (the owner's decision 2026-12-08); the number 177 went to another task. The directory was renamed from `051-UPSTREAM_MERGE_235` to `051-UPSTREAM_MERGES` (the owner, 2026-12-08).
@@ -25,32 +25,31 @@ Since 2026-12-08 syncs do not get their own numbers; all of them are kept here, 
 
 | | Value |
 |---|---|
-| `upstream/stable` in `lx` | `8e0803b53` — v1.14.9 + 34, merge `3adaf962a` (2026-12-13). Measure drift with the runbook §2 before every tag |
-| `upstream.version` | `1.14.9` |
-| Go | `go.version` = `go1.27.5`, the newest release (the owner's decision of 2026-12-12); upstream and the macOS 10.13 and Windows 7 legs are on `1.26.11`; `go` in `go.mod` is `1.26.0` |
+| `upstream/stable` in `lx` | `b66874723` — v1.14.10, merge `f5bd99fde` (2026-12-19). Measure drift with the runbook §2 before every tag |
+| `upstream.version` | `1.14.10` |
+| Go | `go.version` = `go1.27.5`, the newest release (the owner's decision of 2026-12-12); upstream and the macOS 10.13 and Windows 7 legs are on `1.26.12`; `go` in `go.mod` is `1.26.0` |
 | `go.mod` | four `replace` on the fork submodules; `x/*`, `grpc`, `genproto`, `go-jose`, `klauspost/compress`, `pion/dtls`, `pion/transport` are newer than upstream, marked `lx:` |
 | `CRONET_GO_VERSION`, NDK, JDK, protoc | match upstream or are marked `lx:` (NDK r28c) |
 
-The fork submodules (gitlinks at `3adaf962a` and later):
+The fork submodules (gitlinks at `f5bd99fde` and later):
 
 | Submodule | Gitlink | What we hold on top of upstream (among other things) |
 |---|---|---|
-| `sing-tun` | `475c580` — a merge of the upstream pin `f932241` | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) accept loop self-heal, [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) `rp_filter` restore |
+| `sing-tun` | `382ff0b` — a merge of the upstream pin `72d5a0b` | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) accept loop self-heal, [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) `rp_filter` restore |
 | `wireguard-go` | `2a1d5c9` — a merge of the upstream pin `e688bed` | AWG, [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) |
 | `gvisor` | `117243a` | [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) |
 | `utls` | `5b1d579` | [086](../086-UTLS_FORK/HISTORY.md#task-086), [087](../086-UTLS_FORK/HISTORY.md#task-087), [118](../086-UTLS_FORK/HISTORY.md#task-118), [122](../086-UTLS_FORK/HISTORY.md#task-122) |
 
 ## 3. The last sync and what is left from it
 
-v1.14.9 + 34 (30 commits, merge `3adaf962a`, 2026-12-13) — the entry [2026-12-13](HISTORY.md#sync-2026-12-13). The build under `LX_TAGS`, the tests of the touched packages and of the forks, lx-ci are green; the dry run of the release matrix and the device run of the runbook §1.4 were not done.
+v1.14.10 (19 commits, merge `f5bd99fde`, 2026-12-19) — the entry [2026-12-19](HISTORY.md#sync-2026-12-19). The build under `LX_TAGS`, the tests of the touched packages and of the `sing-tun` fork, lx-ci; the dry run of the release matrix and the device run of the runbook §1.4 were not done.
 
-The previous one: v1.14.9 + 4 (merge `bc74b2031`, 2026-12-12) — the entry [2026-12-12](HISTORY.md#sync-2026-12-12); shipped in `v1.14.9-lx.55`.
+The previous one: v1.14.9 + 34 (merge `3adaf962a`, 2026-12-13) — the entry [2026-12-13](HISTORY.md#sync-2026-12-13); shipped in `v1.14.9-lx.56`, the hotfixes 178, 179, 085 and parts 1–2 of 184 were dropped after the release.
 
 What is left:
 
-- the `lx-sync-2026-12-13` branches of the superproject and of the `sing-tun` and `wireguard-go` forks await acceptance; after it, `lx` of the forks moves to their tips.
-- the device run of the runbook §1.4 (`sing-tun` and `wireguard-go` were touched) and the dry run of the release matrix (dependency versions changed).
-- the owner's decision on the hotfixes whose removal condition is met: 178, 179, 085, parts 1–2 of 184 (§5).
+- the superproject branch `lx-sync-20261219` awaits acceptance and the merge into `lx`; `lx` of the `sing-tun` fork is already at `382ff0b`.
+- the device run of the runbook §1.4 (`sing-tun` was touched) and the dry run of the release matrix (dependency versions changed) — before the tag.
 
 ## 4. Upstream behavior changes in force
 
@@ -64,7 +63,8 @@ What upstream changed and we accepted without our own edit. Details and checks a
 - **auto-redirect:** DNS to an address from `route_address` is intercepted; the default marks are `0x2023`/`0x2024`/`0x2025` (1.14.7–1.14.8; [171 §5](HISTORY.md#sync-171), [177 §5](HISTORY.md#sync-177)).
 - **The remote API client** does not request the gRPC service config (1.14.8; [177 §5](HISTORY.md#sync-177)).
 - **macOS `auto_route`** does not remove the routes of other interfaces and sets the IPv6 interface prefix; **iOS/tvOS App Store builds** reject `tun.loopback_address` (1.14.9; [2026-12-11](HISTORY.md#sync-2026-12-11)).
-- **WireGuard:** a failed resume after a network pause fails dials at once, the next network change retries the resume; **Tailscale:** UDP from the tailnet closes after `udp_timeout`; **the uTP sniffer** does not take a WireGuard handshake (1.14.9 + 34; [2026-12-13](HISTORY.md#sync-2026-12-13)).
+- **Rule actions:** an unknown key in `route-options` (route and DNS) and `reject` is a load error; **`tcp_multi_path`** applies to IPv6 too; **WireGuard:** the error of a failed resume after a network pause is no longer returned to dials (upstream reverted its own change of 1.14.9 + 34); **HTTP proxy:** the client read error watcher is gone from `sing` (1.14.10; [2026-12-19](HISTORY.md#sync-2026-12-19)).
+- **Tailscale:** UDP from the tailnet closes after `udp_timeout`, the endpoint itself sets the timeout; **the uTP sniffer** does not take a WireGuard handshake (1.14.9 + 34 and 1.14.10; [2026-12-13](HISTORY.md#sync-2026-12-13)).
 - **REALITY:** on a verification failure an error at once, the decoy request to dest runs in the background ([171 §5](HISTORY.md#sync-171)).
 - **The DNS pool:** the idle timer of the shared connection is in the multiplexer, together with EDNS0 TCP keepalive ([171 §5](HISTORY.md#sync-171)).
 - **TUN:** DNS to port 53 at an arbitrary address is not intercepted at the TUN level, it is caught by `hijack-dns` rules ([171 §5](HISTORY.md#sync-171)).
@@ -78,12 +78,11 @@ What upstream changed and we accepted without our own edit. Details and checks a
 
 ## 5. FEATURE 004 hotfixes after the last sync
 
-A summary of outcomes for the hotfixes from the entries 166 §7, 169 §7, 171 §7, [177 §7](HISTORY.md#sync-177) and [2026-12-13](HISTORY.md#sync-2026-12-13). The source of truth and the removal conditions are the register [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md).
+A summary of outcomes for the hotfixes from the entries 166 §7, 169 §7, 171 §7, [177 §7](HISTORY.md#sync-177), [2026-12-13](HISTORY.md#sync-2026-12-13) and [2026-12-19](HISTORY.md#sync-2026-12-19). The source of truth and the removal conditions are the register [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md).
 
 | Hotfix | State |
 |---|---|
-| [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md), [179](../179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.md), [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.md) | the removal condition is met by the 2026-12-13 sync, the code stays until the owner decides; the 085 guard is turned into `t.Skip` |
-| [184](../184-CORE_RESTART_RETAINS_INSTANCE/SPEC.md) | parts 1–2 (the std logger) became redundant: upstream no longer puts the instance logger into the std logger; our line is kept until the decision. Part 3 is kept |
+| [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md), [179](../179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.md), [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.md), parts 1–2 of [184](../184-CORE_RESTART_RETAINS_INSTANCE/SPEC.md) | dropped 2026-12-14 (`d5b7200f0`): upstream closed them in the 2026-12-13 sync. Part 3 of 184 is kept |
 | [185](../185-OPENVPN_INLINE_PEM_CR/SPEC.md) | kept: the `sing-openvpn` bump did not touch material loading |
 | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) | kept: upstream only added `conn.Close()` for an unknown session to the accept loop |
 | [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) | kept: upstream added an `rp_filter` restore and reverted it in the same batch |
@@ -106,7 +105,7 @@ Files where our delta lies inside upstream code. An auto-merge audit (the set of
 - `route/network.go` — the SPEC 047 gate; `route/route.go` — `lx.sniff_guard`; `route/router.go` — the rule-set watcher (SPEC 159).
 - `protocol/tailscale/taildrop.go` — the SPEC 149 insertions.
 - `common/tls/reality_server.go`, the `common/tls` clients — the REALITY and uTLS seams.
-- `transport/wireguard/endpoint.go` — upstream's `resumeErr` on top of SPEC 071, 020, 030 and issue #75.
+- `transport/wireguard/endpoint.go` — upstream's pause handling (`BindUpdate`, `updateNetworkPause`) on top of SPEC 071, 020, 030 and issue #75.
 - `daemon/instance.go` — the SPEC 184 std logger.
 - The `sing-tun` fork: `stack_system.go` (SPEC 040), `redirect_*` (SPEC 173).
 - The other zones and the rules for resolving them — runbook §3.

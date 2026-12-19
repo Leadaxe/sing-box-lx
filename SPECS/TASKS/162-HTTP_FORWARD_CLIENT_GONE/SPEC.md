@@ -10,6 +10,7 @@
 | Status | I (implemented) on `lx-1.15` 2026-11-26: `transport/http/forward_watch_lx.go`, `// lx: SPEC 162` insertions in `forward.go` and `server_h2.go`; the package tests on loopback under `-race`, red without the watchdog. A hard break of the pipe for HTTP/2 and HTTP/3 is not done — it waits for the owner's decision. Not fixed on the 1.14 line (owner's decision 2026-11-25) |
 | Branch | `lx-1.15` (implementation); there is no code on the 1.14 line |
 | History | [HISTORY.md](HISTORY.md) — the options for 1.14 and why it was postponed |
+| Watch on 1.14 | [190](../190-UPSTREAM_1_14_10_REVERTS_WATCH/SPEC.md): upstream's partial fix (a client read error closes the request, `sing` `1e6af4a416e8`) came in lx.56 and was reverted in v1.14.10 |
 | Source | [issue #84](https://github.com/Leadaxe/sing-box-lx/issues/84). The 1.15 line was analyzed on `upstream/testing` at `6c65b2e63` (2026-11-24); `testing` is refilled, the line numbers below are for this commit |
 
 ## Problem
