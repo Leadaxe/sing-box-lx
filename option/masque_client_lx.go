@@ -45,6 +45,9 @@ const (
 	// name; its own name is what DPI matches on (SPEC 021).
 	warpServerName                = "www.cloudflare.com"
 	warpClientCertificateLifetime = 24 * time.Hour
+	// The period of the masque outbound, proven on the clients in the field;
+	// the default of the endpoint is 10 s.
+	warpKeepAlivePeriod = 30 * time.Second
 )
 
 var warpHeaders = []struct{ name, value string }{
@@ -140,6 +143,17 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 	if expanded.HTTP2ConnectMode == "" {
 		expanded.HTTP2ConnectMode = warpHTTP2ConnectMode
 		record("http2_connect_mode", nil, expanded.HTTP2ConnectMode, masqueProfileReason)
+	}
+
+	// The options of the resolved version carry the period to the client: the
+	// h2 fallback of version 3 takes it from the HTTP/3 options as well.
+	http2Options := &expanded.HTTP2Options
+	if expanded.ResolvedVersion() == 3 {
+		http2Options = &expanded.HTTP3Options.HTTP2Options
+	}
+	if http2Options.KeepAlivePeriod == 0 && expanded.ResolvedVersion() != 1 {
+		http2Options.KeepAlivePeriod = badoption.Duration(warpKeepAlivePeriod)
+		record("keep_alive_period", nil, http2Options.KeepAlivePeriod, masqueProfileReason)
 	}
 
 	expanded.Headers = make(badoption.HTTPHeader, len(o.Headers)+len(warpHeaders))

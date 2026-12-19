@@ -92,7 +92,8 @@ func TestMASQUEClientProfileEqualsUpstreamKeys(t *testing.T) {
 		"capsule_include_context_id": false,
 		"http2_connect_mode": "plain",
 		"address": ["172.16.0.2/32", "2001:db8::2/128"],
-		"mtu": 1280
+		"mtu": 1280,
+		"keep_alive_period": "30s"
 	}`), expanded)
 
 	pair, err := stdtls.X509KeyPair([]byte(strings.Join(certificate, "\n")), []byte(strings.Join(clientKey, "\n")))
@@ -107,16 +108,17 @@ func TestMASQUEClientProfileEqualsUpstreamKeys(t *testing.T) {
 	require.WithinDuration(t, time.Now(), leaf.NotBefore, time.Minute)
 }
 
-// The profile leaves the HTTP version, the keepalive and the MTU to upstream.
+// The profile leaves the HTTP version and the MTU to upstream; of the options
+// of the HTTP version it sets the keepalive alone.
 func TestMASQUEClientProfileLeavesUpstreamDefaults(t *testing.T) {
 	expanded, changes := expandMASQUEClient(t, strings.Replace(newWARPKeys(t).node(""), `, "mtu": 1280`, "", 1))
 	require.Zero(t, expanded.Version)
 	require.False(t, expanded.DisableVersionFallback)
 	require.Zero(t, expanded.MTU)
 	require.Zero(t, expanded.HTTP2Options)
-	require.Zero(t, expanded.HTTP3Options)
+	require.Equal(t, option.QUICOptions{HTTP2Options: option.HTTP2Options{KeepAlivePeriod: badoption.Duration(30 * time.Second)}}, expanded.HTTP3Options)
 	for _, change := range changes {
-		require.NotContains(t, []string{"version", "mtu", "keep_alive_period"}, change.Field)
+		require.NotContains(t, []string{"version", "mtu"}, change.Field)
 	}
 }
 
@@ -157,7 +159,18 @@ func TestMASQUEClientProfileExplicitWins(t *testing.T) {
 		}},
 		{"server name", `"tls": {"server_name": "s.example"}`, "tls.server_name", func(want *option.MASQUEClientEndpointOptions) { want.TLS.ServerName = "s.example" }},
 		{"another tls key", `"tls": {"enabled": true, "min_version": "1.3"}`, "tls.enabled", func(want *option.MASQUEClientEndpointOptions) { want.TLS.MinVersion = "1.3" }},
-		{"version", `"version": 2`, "", func(want *option.MASQUEClientEndpointOptions) { want.Version = 2 }},
+		{"version", `"version": 2`, "", func(want *option.MASQUEClientEndpointOptions) {
+			want.Version = 2
+			want.HTTP2Options, want.HTTP3Options = want.HTTP3Options.HTTP2Options, option.QUICOptions{}
+		}},
+		{"keepalive", `"keep_alive_period": "7s"`, "keep_alive_period", func(want *option.MASQUEClientEndpointOptions) {
+			want.HTTP3Options.KeepAlivePeriod = badoption.Duration(7 * time.Second)
+		}},
+		{"keepalive, version 2", `"version": 2, "keep_alive_period": "7s"`, "keep_alive_period", func(want *option.MASQUEClientEndpointOptions) {
+			want.Version = 2
+			want.HTTP3Options = option.QUICOptions{}
+			want.HTTP2Options.KeepAlivePeriod = badoption.Duration(7 * time.Second)
+		}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			expanded, changes := expandMASQUEClient(t, keys.node(", "+testCase.extra))
@@ -271,7 +284,7 @@ func TestMASQUEClientProfileChangesHideSecrets(t *testing.T) {
 	}
 	require.Equal(t, []string{
 		"profile", "private_key", "public_key",
-		"protocol", "capsule_include_context_id", "http2_connect_mode",
+		"protocol", "capsule_include_context_id", "http2_connect_mode", "keep_alive_period",
 		"headers.Host", "headers.Cf-Connect-Proto", "headers.Pq-Enabled",
 		"tls.enabled", "tls.server_name", "tls.client_certificate", "tls.client_key", "tls.certificate_public_key_sha256",
 	}, fields)
