@@ -73,6 +73,9 @@ With `stack: system` nothing changes.
 - Not in scope: endpoints with a system interface (`system: true`) — the operating system decides
   there; the 1.14 line; presets of L×Box and the launcher.
 
+- Where the full pass refuses instead (`stack: system`, or a name rule above the reject), the refusal
+  entry has the peer's address, but the destination is `127.0.0.1`, as that pass sees it.
+
 ## Where the code is
 
 | File | Change |
@@ -149,7 +152,7 @@ The end-to-end tests stay as a guard. Configs need no change: there is no key.
 Android emulator, 2026-12-19: L×Box `2.27.0-rc.4-dev.55`, stack `go` by default, a WireGuard node whose
 peer runs on the host. From the peer: TCP, UDP and ping, each over IPv4 and IPv6.
 
-| Node | Core `v1.15.0-lx.1-rc.5` | The same core with this fix |
+| Node | Core `v1.15.0-lx.1-rc.5` | Core of this branch, without the `libbox` part of SPEC 189 |
 |---|---|---|
 | closed (preset `tunnel-ingress`) | all six reach the device | none reaches the device |
 | "Allow access to this device" on | not run | all six, with the peer's address |
@@ -161,11 +164,14 @@ The VPN itself carried an HTTP request through the node with the node closed and
 
 - Tailscale through a real tun on Android: the emulator run used WireGuard. For Tailscale on
   `2.27.0-rc.4` LxBox#228 confirms delivery with the peer's address.
+- The refusal entries in the application: the library under test had no `libbox` part of SPEC 189.
 - Android was an emulator, with the new core library put into an L×Box build from CI, not a build of
   its own; no physical phone and no real KDE Connect.
 - Tailscale was run once over a local control server (closed, open, KDE Connect; TCP, UDP and ping,
   IPv4 and IPv6). That server is not a part of the repository, so CI checks only the endpoint's context.
 - `openconnect`: the core has no server for it. A test checks that its context carries the tag; the
   function it calls is the same.
-- The cost for the first packet of a flow: on an Apple M1 the pass takes about 1 µs with 30 rules and 6 µs with
-  300; not measured on a phone or a router.
+- The cost for the first packet of a flow: not measured on a phone or a router. On an Apple M1 a delivery takes
+  about 1 µs with 30 rules and 6 µs with 300. A refusal costs more under a flood of new flows, because
+  upstream's flood counter walks every refusal of the last 30 s: 3 µs at 50 of them, 16 µs at 1000,
+  0.2 ms at 10000. The full pass uses the same counter. Repeats of a refused packet are not judged again.
