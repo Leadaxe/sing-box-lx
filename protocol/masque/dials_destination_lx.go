@@ -12,4 +12,10 @@ var _ adapter.DestinationDialerLx = (*Outbound)(nil)
 
 func (o *Outbound) DialsDestinationLx() bool { return true }
 
+// The masque-client endpoint opens connections on the stack of its device, with
+// the same meaning of a refused open.
+var _ adapter.DestinationDialerLx = (*ClientEndpoint)(nil)
+
+func (c *ClientEndpoint) DialsDestinationLx() bool { return true }
+
 // lx:end SPEC 054 / SPEC 138
