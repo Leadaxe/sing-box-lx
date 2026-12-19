@@ -766,7 +766,8 @@ Outbound `masque` линии 1.14 с 2026-11-26 живёт на `lx-1.15` ряд
 
 Тот же узел апстримными ключами целиком. Все они есть у апстрима с `v1.15.0-beta.1`; клиентский
 сертификат и пин готовит приложение. `lx.sniff_guard` узнаёт WARP по токену
-`protocol: cf-connect-ip`. Секреты опущены:
+`protocol: cf-connect-ip`. `TestMASQUEClientProfileEqualsSPECSamples` раскрывает короткую форму
+выше и сверяет её с этим образцом на обоих языках. Секреты опущены:
 
 ```json
 {
@@ -782,7 +783,9 @@ Outbound `masque` линии 1.14 с 2026-11-26 живёт на `lx-1.15` ряд
   "protocol": "cf-connect-ip",
   "capsule_include_context_id": false,
   "http2_connect_mode": "plain",
-  "address": ["172.16.0.2/32", "<IPv6 регистрации>/128"]
+  "keep_alive_period": "30s",
+  "address": ["172.16.0.2/32", "<IPv6 регистрации>/128"],
+  "mtu": 1280
 }
 ```
 

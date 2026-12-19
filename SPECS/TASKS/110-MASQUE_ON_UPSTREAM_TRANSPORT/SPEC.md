@@ -766,7 +766,8 @@ value as it is, the private key, the client certificate and the client key inclu
 
 The same node with upstream keys in full. All of them are upstream's since `v1.15.0-beta.1`; the
 client certificate and the pin are prepared by the app. `lx.sniff_guard` recognises WARP by the
-`protocol: cf-connect-ip` token. Secrets omitted:
+`protocol: cf-connect-ip` token. `TestMASQUEClientProfileEqualsSPECSamples` expands the short form
+above and compares it with this sample, in both languages. Secrets omitted:
 
 ```json
 {
@@ -782,7 +783,9 @@ client certificate and the pin are prepared by the app. `lx.sniff_guard` recogni
   "protocol": "cf-connect-ip",
   "capsule_include_context_id": false,
   "http2_connect_mode": "plain",
-  "address": ["172.16.0.2/32", "<registration IPv6>/128"]
+  "keep_alive_period": "30s",
+  "address": ["172.16.0.2/32", "<registration IPv6>/128"],
+  "mtu": 1280
 }
 ```
 

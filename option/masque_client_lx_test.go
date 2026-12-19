@@ -11,6 +11,8 @@ import (
 	"encoding/base64"
 	stdjson "encoding/json"
 	"math/big"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -71,7 +73,9 @@ func expandMASQUEClient(t *testing.T, content string) (*option.MASQUEClientEndpo
 	return expanded, changes
 }
 
-// The short form gives the options of the upstream-key config of SPEC 110 §13.
+// The short form gives the options of the node written with upstream keys in
+// full; the same set as the samples of SPEC 110 §13, which
+// TestMASQUEClientProfileEqualsSPECSamples holds to it.
 func TestMASQUEClientProfileEqualsUpstreamKeys(t *testing.T) {
 	keys := newWARPKeys(t)
 	expanded, _ := expandMASQUEClient(t, keys.node(""))
@@ -105,6 +109,66 @@ func TestMASQUEClientProfileEqualsUpstreamKeys(t *testing.T) {
 	require.Zero(t, leaf.SerialNumber.Cmp(big.NewInt(1)))
 	require.Equal(t, 10*365*24*time.Hour, leaf.NotAfter.Sub(leaf.NotBefore))
 	require.WithinDuration(t, time.Now(), leaf.NotBefore, time.Minute)
+}
+
+// specSamples returns the two JSON samples of SPEC 110 §13, the short form
+// and the node with upstream keys in full, without type and tag.
+func specSamples(t *testing.T, path string) (short map[string]any, full map[string]any) {
+	t.Helper()
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	_, section, found := strings.Cut(string(content), "\n## 13. ")
+	require.True(t, found, "%s: no §13", path)
+	section, _, _ = strings.Cut(section, "\n## ")
+	var samples []map[string]any
+	for _, block := range strings.Split(section, "```json\n")[1:] {
+		block, _, found = strings.Cut(block, "```")
+		require.True(t, found, "%s: an unclosed json block in §13", path)
+		var sample map[string]any
+		require.NoError(t, stdjson.Unmarshal([]byte(block), &sample), "%s: %s", path, block)
+		delete(sample, "type")
+		delete(sample, "tag")
+		samples = append(samples, sample)
+	}
+	require.Len(t, samples, 2, "%s: §13 has the short form and the full node", path)
+	return samples[0], samples[1]
+}
+
+// The samples of SPEC 110 §13 in both languages: the short form expands into
+// the full node. The placeholders of the secrets and of the IPv6 address are
+// replaced by their keys, not by their text, which is translated.
+func TestMASQUEClientProfileEqualsSPECSamples(t *testing.T) {
+	keys := newWARPKeys(t)
+	address := []any{"172.16.0.2/32", "2001:db8::2/128"}
+	encode := func(sample map[string]any) string {
+		content, err := stdjson.Marshal(sample)
+		require.NoError(t, err)
+		return string(content)
+	}
+	for _, path := range []string{
+		"../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md",
+		"../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md",
+	} {
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			short, full := specSamples(t, path)
+			require.Contains(t, short, "private_key", path)
+			require.Contains(t, short, "public_key", path)
+			short["private_key"], short["public_key"], short["address"] = keys.privateKey, keys.publicKey, address
+			tlsOptions, isObject := full["tls"].(map[string]any)
+			require.True(t, isObject, "%s: the full node has a tls object", path)
+			for _, key := range []string{"client_certificate", "client_key", "certificate_public_key_sha256"} {
+				require.Contains(t, tlsOptions, key, path)
+			}
+			tlsOptions["client_certificate"], tlsOptions["client_key"] = []any{"CERTIFICATE"}, []any{"KEY"}
+			tlsOptions["certificate_public_key_sha256"] = []any{keys.fingerprint}
+			full["address"] = address
+
+			expanded, _ := expandMASQUEClient(t, encode(short))
+			expanded.TLS.ClientCertificate = badoption.Listable[string]{"CERTIFICATE"}
+			expanded.TLS.ClientKey = badoption.Listable[string]{"KEY"}
+			require.Equal(t, decodeMASQUEClient(t, encode(full)), expanded, path)
+		})
+	}
 }
 
 // The profile leaves the HTTP version and the MTU to upstream; of the options
@@ -266,8 +330,8 @@ func TestMASQUEClientProfileKeepsCallerOptions(t *testing.T) {
 	require.Empty(t, changes)
 }
 
-// The changes name every key the profile replaced and filled in, and carry no
-// secret.
+// The changes name every key the profile replaced and filled in, and carry
+// every value, the secrets included.
 func TestMASQUEClientProfileChangesCarryValues(t *testing.T) {
 	keys := newWARPKeys(t)
 	expanded, changes := expandMASQUEClient(t, keys.node(""))
