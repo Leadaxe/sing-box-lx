@@ -103,10 +103,9 @@ The rules are walked in order. "No" → the next rule. For "yes" and "unknown":
   the source, the address the peer asked for, the traffic. It can be closed from there. P3 and P5
   show the rule and its outbound. F1 shows "no rule" instead of a rule and `device` instead of an
   outbound.
-- **D3.** A flow refused by the pass (P2) is in the list as closed at once: the rule, `reject` or
-  `drop` instead of an outbound, no traffic. One entry per flow, not per packet. At most 50 such
-  entries in 30 s, the rest is only in the log: a port scan must not push the other closed
-  connections out of the list, which keeps 1000.
+- **D3.** A flow refused by the pass (P2) is recorded as a refusal by
+  [SPEC 189](../189-REFUSED_CONNECTIONS/SPEC.md), not in the connection list. Until that task is done
+  it is in the log and in the rule counter.
 - **D4.** A flow with the verdict accept is not listed here: the full pass lists it if it finds an
   outbound. A datagram handed to DNS is in the stream of DNS queries, not in this list.
 - **L1.** One debug line per matched rule, as the early pass writes. One debug line for accept,
@@ -175,9 +174,7 @@ The endpoint is `wg` unless stated; the peer asks for the device's tunnel addres
   peer; on the path through `127.0.0.1` it is. This is upstream's behaviour and is not changed.
 - After 50 matches of one `reject` in 30 s the refusal becomes silence, as for any rule without
   `no_drop`.
-
-- A refusal made by the full pass (after accept) is not in the connection list: the router does not
-  list refusals, neither for the device nor for applications. The pass lists only its own (D3).
+- A refusal made by the full pass (after accept) is recorded by SPEC 189 as well.
 
 ## 8. Intersection with SPEC 187
 
@@ -196,8 +193,7 @@ the other's lines. A `tcp_lookahead` key changes nothing for a host flow.
 4. The unknown evaluation reads the private fields of the rules, and the pass repeats the walk
    over the actions: both are compared with upstream on every merge.
 5. The pass holds no lock of the endpoint and runs outside the packet loop.
-6. A refused flow reaches the clients of the list as "new" and then "closed", and L×Box shows it.
-7. An entry without an outbound does not break the readers of the list (the Clash API, the daemon,
+6. An entry without an outbound does not break the readers of the list (the Clash API, the daemon,
    `libbox`).
 
 ## 10. Decisions for the owner
@@ -208,4 +204,4 @@ the other's lines. A `tcp_lookahead` key changes nothing for a host flow.
 3. P2 for ping: the prohibition acts. The alternative keeps the 1.14 answer, but then an explicit
    rule for ICMP still does nothing.
 4. Decided on 2026-12-19: a connection from outside to the device must be seen in the connection
-   list (D2); refused ones are shown too (D3).
+   list (D2); refused ones are recorded too (D3).

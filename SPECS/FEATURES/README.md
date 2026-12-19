@@ -82,6 +82,7 @@ node, endpoint status and rule match counters. Build tag: `with_lx_command`.
 - [167 rule match counters](../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md) — the core counts matches of every `route.rules` and `dns.rules` entry, and the traffic of routing rules, for the Rules tab of LxBox.
 - [172 ClearDNSCache RPC](../TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.md) — an RPC that clears the DNS cache in daemon mode, where the launcher has no `clash_api` to do it.
 - [174 rule set inspection](../TASKS/174-RULE_SET_INSPECT/SPEC.md) — libbox `InspectRuleSet` returns counters by condition kind and a trimmed tree of a rule set for a viewer window, without loading it into memory twice.
+- [189 refused connections](../TASKS/189-REFUSED_CONNECTIONS/SPEC.md) — the core remembers what a `reject` rule refused and hands it to clients as a separate stream; the algorithm waits for the owner.
 
 ### [007 URLTEST_BALANCE](007-URLTEST_BALANCE/FEATURE.md)
 
