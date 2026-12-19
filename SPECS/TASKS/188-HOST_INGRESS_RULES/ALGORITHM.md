@@ -20,8 +20,9 @@ the verdict for the flow.
 | drop | silence |
 | hijack-dns | the datagram goes to the core's DNS |
 
-The pass sees the addresses, the ports, the endpoint's tag and, for UDP, the first datagram. For
-TCP it does not see the name and the protocol: there is no data before the handshake.
+The pass sees the addresses, the ports and the endpoint's tag. It does not see the name and the
+protocol: TCP has no data before the handshake, and upstream's function that the fix hooks into
+does not get the first UDP datagram.
 
 ## 2. Axioms
 
@@ -39,8 +40,8 @@ TCP it does not see the name and the protocol: there is no data before the hands
 
 ## 3. Definitions
 
-- **Blind** — the state of the pass after a matched `sniff` that could not be carried out: TCP;
-  an empty first datagram; a datagram that needs a continuation (a split QUIC ClientHello).
+- **Blind** — the state of the pass after a matched `sniff`, for TCP and UDP: the name and the
+  protocol exist, but the pass does not know them.
 - **Known condition** — one that the first packet and the state of the device decide: the
   inbound, network, IP version, source and destination addresses and ports, user, process and
   package, Clash mode, network type and state, Wi-Fi, interface addresses, the neighbour's MAC and
@@ -59,7 +60,9 @@ TCP it does not see the name and the protocol: there is no data before the hands
   not TCP, UDP or ICMP → accept, as upstream.
 - **E2.** The rules are asked with the endpoint's tag and type as the inbound, the peer as the
   source and loopback as the destination (A2).
-- **E3.** The router does not support the pass → accept.
+- **E3.** The endpoint is found by the tag that the core puts into its context at creation. No tag,
+  no such endpoint or no router → accept. A new endpoint type that upstream adds is covered at
+  once, and if its context has no tag, the rules are still asked in full.
 
 ### 4.2 Pass
 
@@ -67,14 +70,14 @@ The rules are walked in order. "No" → the next rule. For "yes" and "unknown":
 
 | # | Action of the rule | Yes | Unknown |
 |---|---|---|---|
-| **P1** | `sniff` | UDP: sniff the first datagram; not possible → blind. TCP: blind. ICMP: next rule | next rule |
+| **P1** | `sniff` | TCP and UDP: blind, next rule. ICMP: next rule | next rule |
 | **P2** | `reject` | reject; method `drop` → drop; ICMP with method `reply` → accept, the endpoint answers itself | accept |
 | **P3** | `route` without an override, the outbound resolves to `direct` | deliver | remember, next rule (P12) |
 | **P4** | `route` to anything else or with an override; the outbound is missing | accept | remember, next rule (P12); outbound `block`: accept |
 | **P5** | `bypass` with an outbound | as `route` | as `route` |
 | **P6** | `bypass` without an outbound, `resolve` | next rule | next rule |
 | **P7** | `route-options` with an override | accept | accept |
-| **P8** | `route-options` without an override | keep `udp_timeout`, next rule | next rule |
+| **P8** | `route-options` without an override | next rule | next rule |
 | **P9** | `hijack-dns` | UDP: hijack-dns. TCP: accept. ICMP: next rule | port 53: accept; other port: next rule |
 | **P10** | any other action | accept | accept |
 
@@ -95,10 +98,8 @@ The rules are walked in order. "No" → the next rule. For "yes" and "unknown":
 
 - **D1.** Deliver — upstream's own forwarding: the destination becomes the tun address, the
   source stays the peer.
-- **D2.** A flow delivered by a rule (P3, P5) is in the connection list with that rule and its
-  outbound, with the peer's address and the address the peer asked for; it can be closed there,
-  and a `selector` change interrupts it like any flow.
-- **D3.** A flow delivered by F1 is only in the log, as upstream: there is no outbound to show.
+- **D2.** A delivered flow is in the log only, as upstream; it is not in the connection list. The
+  fix does not add it: that is not the defect, and it would be one more thing to remove.
 - **L1.** One debug line per matched rule, as the early pass writes. One debug line for accept,
   with the reason: the rule number and "needs a name", "other outbound" or "override".
 - **H1.** The rule counters ([SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.md)) count the rule that
@@ -109,7 +110,7 @@ The rules are walked in order. "No" → the next rule. For "yes" and "unknown":
 
 - **V1.** A config reload recreates the core and closes every flow, as now.
 - **V2.** A `rule_set` update or a Clash mode change acts on new flows. An open flow lives on,
-  as a routed connection does. D2 flows can be closed by hand.
+  as a routed connection does.
 - **V3.** A refused flow stays refused while it keeps sending; a new connection is judged anew.
 
 ## 5. Invariants
@@ -176,14 +177,13 @@ the other's lines. A `tcp_lookahead` key changes nothing for a host flow.
 
 ## 9. What to check in the code
 
-1. Every endpoint type goes through the pass (guard test, SPEC acceptance item 4).
+1. The context of every endpoint type carries its tag (SPEC acceptance item 4).
 2. The match result "unknown" for `invert`, logical rules, `rule_set` and a rule with both
    `domain` and `ip_cidr`.
 3. A `reject` consults its flood counter once per flow.
-4. A flow whose rule went through a `selector` is closed when the choice changes.
-5. The unknown evaluation reads the private fields of the rules, and the pass repeats the walk
+4. The unknown evaluation reads the private fields of the rules, and the pass repeats the walk
    over the actions: both are compared with upstream on every merge.
-6. The pass holds no lock of the endpoint and runs outside the packet loop.
+5. The pass holds no lock of the endpoint and runs outside the packet loop.
 
 ## 10. Decisions for the owner
 
