@@ -272,7 +272,7 @@ its settings (no address of the IP version, the destination outside `allowed_ips
 in the early pass, so the application moves to the next address itself. `lx.fast_fail` and the
 `tcp_lookahead` key of `sniff`; off by default. No build tag.
 
-- [187 `lx.fast_fail`](../TASKS/187-FAST_FAIL/SPEC.md) — draft: the block, the `tcp_lookahead` key and the formal [ALGORITHM.md](../TASKS/187-FAST_FAIL/ALGORITHM.md), waiting for the owner's approval.
+- [187 `lx.fast_fail`](../TASKS/187-FAST_FAIL/SPEC.md) — the block, the `tcp_lookahead` key and the formal [ALGORITHM.md](../TASKS/187-FAST_FAIL/ALGORITHM.md), approved by the owner on 2026-12-19; the implementation is under way.
 
 ## Process features
 

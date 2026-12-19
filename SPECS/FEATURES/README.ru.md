@@ -267,7 +267,7 @@ Build-tag: `with_lx_impair`.
 раннем проходе, и программа сама переходит к следующему адресу. `lx.fast_fail` и ключ
 `tcp_lookahead` у `sniff`; по умолчанию выключено. Без build-tag.
 
-- [187 `lx.fast_fail`](../TASKS/187-FAST_FAIL/SPEC.ru.md) — черновик: блок, ключ `tcp_lookahead` и формальный [ALGORITHM.ru.md](../TASKS/187-FAST_FAIL/ALGORITHM.ru.md), ждёт утверждения владельцем.
+- [187 `lx.fast_fail`](../TASKS/187-FAST_FAIL/SPEC.ru.md) — блок, ключ `tcp_lookahead` и формальный [ALGORITHM.ru.md](../TASKS/187-FAST_FAIL/ALGORITHM.ru.md), утверждён владельцем 2026-12-19; идёт реализация.
 
 ## Процессные фичи
 

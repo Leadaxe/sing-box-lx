@@ -78,7 +78,7 @@ counters stay behind `with_lx_command` as now.
 ## 5. Tests
 
 - Option tests: every form of C1–C4, every error text of C5–C6, the canonical form C8.
-- Early pass tests with fake outbounds and the real `Router.PreMatch`: the scenarios S1–S19,
+- Early pass tests with fake outbounds and the real `Router.PreMatch`: the scenarios S1–S20,
   one test per rule with its number in the name (`TestFastFail_L3_Reject`, …); a red run
   without each upstream insertion.
 - The judgement of a lazy and of a torn-down WireGuard endpoint: no build, no wake (J3, I3).

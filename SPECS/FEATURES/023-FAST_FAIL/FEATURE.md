@@ -6,7 +6,7 @@
 |------|----------|
 | Type | Product feature |
 | Build tag | — (off by default; a config without the keys behaves as upstream) |
-| State | N — draft of task [187](../../TASKS/187-FAST_FAIL/SPEC.md); the algorithm waits for the owner's approval |
+| State | O — task [187](../../TASKS/187-FAST_FAIL/SPEC.md): the algorithm is approved by the owner (2026-12-19), the implementation is under way |
 
 ## Purpose
 
@@ -77,7 +77,9 @@ can only narrow `lx.fast_fail`; naming a check `lx.fast_fail` lacks is a load er
 - With `tcp_lookahead` rules by name are not seen: a flow that the main pass would route by name
   elsewhere can be refused by a `reject` rule or by the final outbound. For IPv6 the application
   moves to IPv4. With the lookahead for IPv4 a config "allowed by a list of domains, the rest is
-  rejected" stops letting IPv4 through — hence the recommended IPv6-only form.
+  rejected" stops letting IPv4 through — hence the recommended IPv6-only form. In such a config
+  a `sniff` line without `tcp_lookahead` before the final `reject` is a boundary: the lookahead
+  stops there, the rules by name stay with the main pass (ALGORITHM §6.1, S20).
 
 ## Feature tasks
 

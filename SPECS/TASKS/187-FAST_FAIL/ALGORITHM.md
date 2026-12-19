@@ -4,9 +4,10 @@
 
 **Feature:** [023 FAST_FAIL](../../FEATURES/023-FAST_FAIL/FEATURE.md) · the contract is [SPEC.md](SPEC.md)
 
-Draft. The scope was set by the owner on 2026-12-19; the rules below wait for the owner's
-approval (README §3a). The code is written by these rules, every rule has a test with its
-number in the name. A finding of a stand or a review first edits this document.
+Approved by the owner on 2026-12-19 ("yes, I approve the algorithm, write the code"), the
+readings of §8 included; the implementation is under way (README §3a). The code is written by
+these rules, every rule has a test with its number in the name. A finding of a stand or a review
+first edits this document.
 
 ## 1. Model
 
@@ -94,7 +95,7 @@ The early pass does not see:
     **only TCP of these versions enters the lookahead**, and for them the `ip_version` check
     runs. Without `ip_version` both versions enter and the `ip_version` check does not run.
     `allowed_ips` is `true` or `false`, absent is off. An object without a check turned on
-    equals `false` (§8, open point).
+    equals `false` (§8).
     *The decision of AI PM 2026-12-19:* the list sets which versions go into the lookahead at
     all; TCP of a version outside the list stops at the `sniff` line, as now, `allowed_ips`
     included.
@@ -286,6 +287,9 @@ only an IPv4 address and `allowed_ips: 0.0.0.0/0, ::/0`. The stack is `system` u
 | S17 | `lx.fast_fail: {ip_version: true}`, `tcp_lookahead: {allowed_ips: true}` | — | load error `route.rules[<i>]: tcp_lookahead.allowed_ips requires lx.fast_fail.allowed_ips` |
 | S18 | `lx.fast_fail` absent | any | everything as now, UDP included |
 | S19 | `[sniff + tcp_lookahead] → [ru-domains → direct-out] → final wg-v4` | TCP over IPv6 to a Russian site | **A false refusal.** Without a name `ru-domains` does not match, L4: J(wg-v4) refuses → RST, though by name the flow would go to `direct-out`. A dual-stack application moves to IPv4; with `{ip_version:[6]}` IPv4 takes the main pass and goes through `direct-out`. With `true` IPv4 enters the lookahead too and for `allowed_ips` or a site without IPv4 there is no other address: a connection that works today breaks |
+| S20 | **The boundary.** `[sniff + tcp_lookahead {ip_version:[6]}] → [ru-domains → direct-out] → [reject port 25] → [sniff] → [reject]` | TCP over IPv6 to port 25 | Lookahead: `ru-domains` does not match without a name, `[reject port 25]` matches → reject (L3): a real refusal |
+| S20a | the same | TCP over IPv6 to a Russian site, port 443 | Lookahead: `ru-domains` and `[reject port 25]` do not match, the second `sniff` has no `tcp_lookahead` → stop: accept (L3). The main pass finds the name → `direct-out` over IPv6 |
+| S20b | the same | TCP over IPv6 to another site, port 443 | As S20a up to the second `sniff`: accept; the main pass finds no rule by name, the last `[reject]` drops it after the handshake, as today |
 
 ### 6.1 Limits
 
@@ -295,6 +299,18 @@ only an IPv4 address and `allowed_ips: 0.0.0.0/0, ::/0`. The stack is `system` u
   domains, the rest is `reject`" stops letting IPv4 through:** the refusal comes before the name
   (S3b). So generators are recommended `{"ip_version": [6]}`: for IPv6 the application has IPv4 to
   go to, for IPv4 it has nothing.
+- **The boundary.** In a config where a `reject` is passed only by a rule by name ("allowed by a
+  list of domains, the rest is `reject`"), a `sniff` line without `tcp_lookahead` is put after the
+  rules that need no name and before the final `reject` (S20): the lookahead stops there with
+  accept, so "below without a name, do not decide". The rules above the boundary refuse for real,
+  the rest goes to the main pass as today. This is the recommended form for such configs, instead
+  of leaving `tcp_lookahead` off. Both `sniff` lines carry the same `sniffer` list (both without
+  one is the same): the main pass then skips the second line after the first one sniffed the
+  protocol (`duplicate sniff skipped`) or failed on it (`sniff skipped due to previous error`).
+  With different lists the second line sniffs again and, for a flow whose first sniff failed,
+  waits out its timeout once more. One case waits again even with equal lists: the client sent
+  part of a protocol message and the first line timed out wanting more data
+  (`sniff.ErrNeedMoreData`).
 - A UDP flow whose sniffing needs more than the first datagram (a QUIC ClientHello in two
   packets) is accepted without a judgement in this version (U3).
 - A `urltest` group is judged by all its members (J1): one proxy member is enough to accept.
@@ -337,21 +353,29 @@ The owner's decisions of 2026-12-19:
   `hijack-dns` stops the pass;
 - refusals that need no name are put above `sniff` — a recommendation to generators, not code;
 - the recommended form for generators (L×Box, the launcher): `"lx": {"fast_fail": true}` and
-  `"tcp_lookahead": {"ip_version": [6]}`.
+  `"tcp_lookahead": {"ip_version": [6]}`;
+- a `reject` rule matched without a name is a real refusal, for both IP versions. Whoever writes
+  a `reject` without conditions and turns the lookahead on for IPv4 gets a refusal before the
+  name (S3b): that is the responsibility of the config's author, not a case for the code;
+- the boundary (§6.1, S20): a `sniff` line without `tcp_lookahead` below stops the lookahead —
+  "below without a name, do not decide". It is the recommended form for configs where a
+  `reject` is passed only by a rule by name, instead of the advice not to turn `tcp_lookahead`
+  on; both `sniff` lines carry the same `sniffer` list.
 
-The decision of AI PM 2026-12-19 (goes to the owner): `tcp_lookahead.ip_version` sets which IP
+The owner approved the algorithm on 2026-12-19: "yes, I approve the algorithm, write the code".
+
+The decision of AI PM 2026-12-19, approved by the owner with the algorithm: `tcp_lookahead.ip_version` sets which IP
 versions enter the lookahead at all; TCP of a version outside the list stops at `sniff`, as now,
 `allowed_ips` included; `true` and an object without `ip_version` — both versions.
 
-Points of this draft that are a reading, not a decision (they go to the owner with the
-algorithm):
+Readings that went to the owner with the algorithm and were approved with it on 2026-12-19:
 
 - **J1, `urltest`.** Judged by all members, not by the current pick, because the group picks
   per connection.
 - **J2, J3.** OpenVPN and OpenConnect are judged by the addresses of the current session, not
   by the config; without a session they pass. `allowed_ips` applies only to WireGuard and AWG.
 - **C3, C4.** A key not named in an object is off; an object without checks equals `false`.
-- **C4, the double role of the list (open).** `ip_version` in `tcp_lookahead` both admits
+- **C4, the double role of the list (kept).** `ip_version` in `tcp_lookahead` both admits
   versions and turns on the `ip_version` check. So there is no form "lookahead only for IPv6,
   only `allowed_ips`" when `lx.fast_fail` has no `ip_version` (the list is then a load error,
   C6), and `{"allowed_ips": false}` equals `false`, though a lookahead without outbound checks

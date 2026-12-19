@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) |
-| Status | N (new) — draft; [ALGORITHM.md](ALGORITHM.md) waits for the owner's approval, no code |
+| Status | O (open) — [ALGORITHM.md](ALGORITHM.md) approved by the owner on 2026-12-19; the implementation is under way |
 | Source | the owner's complaint: L×Box on a phone in a mobile network (`system` stack, `sniff` first, IPv6 in the tunnel turned on) — sites over IPv6 "connect and drop" instead of going to IPv4. NanoPi stand 2026-12-19 (`lx` d5b7200f0). The scope — the owner's decision 2026-12-19 |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 
@@ -74,7 +74,25 @@ TCP stops at a `sniff` line unless the line carries `tcp_lookahead`:
   usual path with the name; IPv6 is then not used for such sites.
 - **With the lookahead for IPv4 (`true` or a list with 4) a config "allowed by a list of domains,
   the rest is `reject`" stops letting IPv4 through:** the refusal comes before the name, and
-  over IPv4 the application has nowhere to go.
+  over IPv4 the application has nowhere to go. A `reject` that matches without a name is a real
+  refusal for both IP versions; whoever writes a `reject` without conditions and turns the
+  lookahead on for IPv4 takes that on as the author of the config (the owner, 2026-12-19).
+- **The boundary.** A `sniff` line without `tcp_lookahead` below stops the lookahead: "below
+  without a name, do not decide". It is the recommended form for configs where a `reject` is
+  passed only by a rule by name. The owner's example:
+
+  ```json
+  { "action": "sniff", "tcp_lookahead": { "ip_version": [6] } },
+  { "rule_set": ["russian:ru-domains"], "outbound": "direct-out" },
+  { "action": "reject", "port": 25 },
+  { "action": "sniff" },
+  { "action": "reject" }
+  ```
+
+  IPv6 to port 25 gets a real refusal; a Russian site over IPv6 is accepted and goes directly
+  over IPv6; the rest is accepted and dropped by the last `reject`, as today. Both `sniff` lines
+  carry the same `sniffer` list, otherwise the second line, after the first one failed, waits out
+  its timeout once more (ALGORITHM §6.1, S20).
 
 UDP needs no key: its early pass reaches the outbound anyway, with the name.
 
@@ -183,7 +201,7 @@ Out of this task:
 1. A config without `lx.fast_fail` gives the same verdicts of the early pass as before, on
    TCP and UDP (rule tests).
 2. Every load error of the list above, by its exact text.
-3. The scenarios S1–S19 of the algorithm as rule tests of the early pass, with the rule number
+3. The scenarios S1–S20 of the algorithm as rule tests of the early pass, with the rule number
    in the test name.
 4. NanoPi stand by the matrix of 2026-12-19 (`system`, `gvisor`, `mixed`; WireGuard without
    IPv6; `sniff` first with `tcp_lookahead`): TCP over IPv6 gets RST before the handshake, a
