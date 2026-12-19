@@ -129,6 +129,12 @@ type sniffGuardDestinationDialer struct{ inner adapter.DestinationDialerLx }
 
 func (s sniffGuardDestinationDialer) DialsDestinationLx() bool { return s.inner.DialsDestinationLx() }
 
+type sniffGuardIPOnly struct{ inner adapter.IPOnlyOutbound }
+
+func (s sniffGuardIPOnly) IPOnly(metadata *adapter.InboundContext) bool {
+	return s.inner.IPOnly(metadata)
+}
+
 // The variants: one per combination of optional interfaces that a covered
 // node type has. A combination not listed here leaves the outbound unwrapped.
 
@@ -180,6 +186,17 @@ type sniffGuardOutboundStartListenerKeeperMultiplex struct {
 	sniffGuardMultiplex
 }
 
+// vless and vmess of the 1.15 line (upstream's IPOnly for route-only
+// domain resolution).
+type sniffGuardOutboundStartListenerKeeperMultiplexIPOnly struct {
+	*sniffGuardOutbound
+	sniffGuardStarter
+	sniffGuardInterfaceListener
+	sniffGuardIdleKeeper
+	sniffGuardMultiplex
+	sniffGuardIPOnly
+}
+
 const (
 	sniffGuardHasStart = 1 << iota
 	sniffGuardHasClose
@@ -187,6 +204,7 @@ const (
 	sniffGuardHasKeeper
 	sniffGuardHasMultiplex
 	sniffGuardHasDestinationDialer
+	sniffGuardHasIPOnly
 )
 
 // newSniffGuardOutbound returns the wrapper of inner, or nil when inner is a
@@ -202,6 +220,7 @@ func newSniffGuardOutbound(inner adapter.Outbound, node *lxsniffguard.Node) adap
 	keeper, hasKeeper := inner.(adapter.IdleConnectionKeeper)
 	multiplex, hasMultiplex := inner.(adapter.OutboundWithMultiplex)
 	destinationDialer, hasDestinationDialer := inner.(adapter.DestinationDialerLx)
+	ipOnly, hasIPOnly := inner.(adapter.IPOnlyOutbound)
 	var flags int
 	if hasStart {
 		flags |= sniffGuardHasStart
@@ -221,6 +240,9 @@ func newSniffGuardOutbound(inner adapter.Outbound, node *lxsniffguard.Node) adap
 	if hasDestinationDialer {
 		flags |= sniffGuardHasDestinationDialer
 	}
+	if hasIPOnly {
+		flags |= sniffGuardHasIPOnly
+	}
 	var wrapped adapter.Outbound
 	switch flags {
 	case 0:
@@ -239,6 +261,8 @@ func newSniffGuardOutbound(inner adapter.Outbound, node *lxsniffguard.Node) adap
 		wrapped = &sniffGuardOutboundStartListenerMultiplex{base, sniffGuardStarter{starter}, sniffGuardInterfaceListener{listener}, sniffGuardMultiplex{multiplex}}
 	case sniffGuardHasStart | sniffGuardHasListener | sniffGuardHasKeeper | sniffGuardHasMultiplex:
 		wrapped = &sniffGuardOutboundStartListenerKeeperMultiplex{base, sniffGuardStarter{starter}, sniffGuardInterfaceListener{listener}, sniffGuardIdleKeeper{keeper}, sniffGuardMultiplex{multiplex}}
+	case sniffGuardHasStart | sniffGuardHasListener | sniffGuardHasKeeper | sniffGuardHasMultiplex | sniffGuardHasIPOnly:
+		wrapped = &sniffGuardOutboundStartListenerKeeperMultiplexIPOnly{base, sniffGuardStarter{starter}, sniffGuardInterfaceListener{listener}, sniffGuardIdleKeeper{keeper}, sniffGuardMultiplex{multiplex}, sniffGuardIPOnly{ipOnly}}
 	default:
 		return nil
 	}
