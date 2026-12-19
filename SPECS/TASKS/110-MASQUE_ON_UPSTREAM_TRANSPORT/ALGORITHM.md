@@ -4,7 +4,7 @@
 
 The rules by which the core puts the tunnel of a `masque-client` endpoint to sleep after a
 period without traffic and wakes it on use. 1.15 line only. Approved by the owner on
-2026-12-19; not implemented yet. Context — [SPEC.md](SPEC.md) §7.3.
+2026-12-19; implemented in `protocol/masque/idle_lx.go`. Context — [SPEC.md](SPEC.md) §7.3.
 
 ## 1. Model
 
@@ -48,7 +48,9 @@ The core does not see, and does not count as traffic:
 - A1. `Suspend` and `Resume` are idempotent and safe from any goroutine.
 - A2. While the tunnel is paused it sends nothing: no keepalive, no reconnect attempts. The
   QUIC connection is closed once the session's stream ends, whichever comes first — the end
-  of the stream or the order to drop idle connections. Read from the code, not measured (§8).
+  of the stream or the order to drop idle connections. A connect attempt in flight at the
+  moment of the pause is not interrupted: it ends by itself within 15 s, and its result is
+  discarded. Read from the code, not measured (§8).
 - A3. A packet handed to the tunnel while no session is up is dropped without an error.
 - A4. The pause does not close the device: connections inside it stay open and die only by
   their own timeouts.
@@ -80,7 +82,8 @@ ready).
   moved, the timer is set again for the remainder. Otherwise: `asleep = true`, `waking =
   false`, the tunnel is paused, one log line `idle for <duration>, tunnel suspended`. The
   state of the tunnel does not matter: a tunnel that is still trying to reconnect is paused
-  the same way.
+  the same way. One exception, for `T` below 15 s: while a dial waits for the wake (R5) the
+  timer is set again for `T`, otherwise the sleep would fail that dial (I5).
 - **R4. Wake.** An outgoing IP packet on either path, a dial or a packet-connection open
   while `asleep`: `asleep = false`, `waking = true`, activity is set (R2), the timer is set,
   and the tunnel is resumed unless `held`. With `on_demand: true` upstream resumes the tunnel
@@ -94,9 +97,10 @@ ready).
   outgoing packet on either path while `waking`, is put into the endpoint's queue instead of
   being dropped; the sender gets no error. When the tunnel becomes ready the queue is sent in
   the order of arrival and `waking` is cleared. A packet that finds the queue full is
-  dropped. If the tunnel is not ready 15 s after the wake, the queue is dropped whole;
+  dropped. If the tunnel is not ready 15 s after the first packet of the queue, the queue is dropped whole;
   `waking` stays, and the next packet starts a new queue with a new 15 s. Sleep (R3) and
-  close (R9) drop the queue. A packet that arrives while the queue is being sent may overtake
+  close (R9) drop the queue. The queue takes memory only for the packets in it, and the send
+  and every drop free that memory at once. A packet that arrives while the queue is being sent may overtake
   it; IP allows that.
 - **R7. Upstream's orders.** A pause order: `held = true`, the tunnel is paused. A resume
   order: `held = false`; the tunnel is resumed only if not `asleep`. A resume order is not
@@ -132,7 +136,8 @@ ready).
 - **A connection that was open during the sleep** continues only if the server still knows
   it. Whether WARP keeps the
   flow across a new session is not verified; if it does not, the connection hangs until its
-  own timeout.
+  own timeout. A server that gives every session a new address (the core's own `masque-server`
+  does, seen in a test) always breaks it.
 - **Every packet is activity**, including TCP keepalives and retransmissions of connections
   that stay open. The fork's `masque` outbound killed such connections with the stack; here
   an application that keeps a connection with a keepalive shorter than `T` keeps the tunnel
