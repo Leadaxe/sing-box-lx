@@ -27,9 +27,9 @@ All of them are inside the `xhttp` transport block.
 | Key | Type | Default | Meaning |
 |------|-----|--------|-------|
 | `mode` | `auto` · `packet-up` · `stream-up` · `stream-one` | `auto` | How the uplink and downlink are separated |
-| `host` | string | TLS SNI or the server address | The value of the Host header |
+| `host` | string | `Host` from `headers`, else TLS SNI or the server address | The value of the Host header |
 | `path` | string | empty | The request path prefix; may carry `?query` — it goes into the request query as is |
-| `headers` | map | empty | Extra headers on every request. Without `User-Agent` (or with `User-Agent: chrome`) the Chrome fetch() set is substituted, as in Xray — UA, client hints, `Sec-Fetch-*`, `Priority`, `Cache-Control`/`Pragma`, `Accept`; headers set by the user are not overwritten; `User-Agent: golang` keeps the net/http default; any other UA is used as set ([142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md)) |
+| `headers` | map | empty | Extra headers on every request; names are case-insensitive. Without `User-Agent` (or with `User-Agent: chrome`) the Chrome fetch() set is substituted, as in Xray — UA, client hints, `Sec-Fetch-*`, `Priority`, `Cache-Control`/`Pragma`, `Accept`; headers set by the user are not overwritten; `User-Agent: golang` keeps the net/http default; any other UA is used as set ([142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md)) |
 
 **Modes:**
 

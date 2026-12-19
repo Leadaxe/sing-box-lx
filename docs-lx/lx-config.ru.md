@@ -93,9 +93,9 @@ XHTTP — транспорт Xray (`splithttp`/`xhttp`): прокси идёт �
 | Ключ | По умолчанию | Что задаёт |
 |------|--------------|------------|
 | `mode` | `auto` | `auto` (`stream-one` на REALITY, иначе `packet-up`), `packet-up`, `stream-up`, `stream-one` |
-| `host` | SNI или адрес сервера | заголовок `Host` |
+| `host` | `Host` из `headers`, иначе SNI или адрес сервера | заголовок `Host` |
 | `path` | `""` | префикс пути; id сессии и номер пакета дописываются сегментами |
-| `headers` | — | дополнительные заголовки на каждом запросе |
+| `headers` | — | дополнительные заголовки на каждом запросе; регистр букв в именах не важен |
 | `x_padding_bytes` | `"100-1000"` | длина паддинга в байтах, `"min-max"` или число |
 | `no_grpc_header` | `false` | не слать `Content-Type: application/grpc` в `stream-one` и `stream-up` |
 | `session_placement` | `path` | где id сессии: `path`, `query`, `header`, `cookie` |

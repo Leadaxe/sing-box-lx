@@ -2,8 +2,11 @@ package v2rayxhttp
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
+
+	"github.com/sagernet/sing/common/json/badoption"
 )
 
 // lx: SPEC 142 — default request headers, as Xray's
@@ -60,6 +63,28 @@ func chromeHeaders(major int) http.Header {
 	}
 }
 
+// configuredHeaders returns the request headers from `headers` under their
+// canonical names, as Xray's GetRequestHeader does, and the Host among them,
+// which net/http takes from Request.Host only. Header names are
+// case-insensitive: a name kept as written ("user-agent") would go out next to
+// the value the client writes under the canonical one.
+func configuredHeaders(configured badoption.HTTPHeader) (headers http.Header, host string) {
+	headers = make(http.Header)
+	names := make([]string, 0, len(configured))
+	for name := range configured {
+		names = append(names, name)
+	}
+	slices.Sort(names) // one name in two spellings: a stable order of the values
+	for _, name := range names {
+		for _, value := range configured[name] {
+			headers.Add(name, value)
+		}
+	}
+	host = headers.Get("Host")
+	headers.Del("Host")
+	return headers, host
+}
+
 // applyDefaultHeaders fills headers with the Chrome fetch() set when no
 // User-Agent is configured or it is "chrome"; "golang" removes the User-Agent
 // so net/http's default goes out; any other value is kept as configured. A
@@ -76,7 +101,7 @@ func applyDefaultHeaders(headers http.Header) {
 		return
 	}
 	for key, values := range chromeHeaders(chromeMajor(timeNow())) {
-		if _, set := headers[key]; set || headers.Get(key) != "" {
+		if len(headers.Values(key)) > 0 {
 			continue
 		}
 		headers[key] = values

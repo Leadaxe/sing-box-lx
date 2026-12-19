@@ -197,9 +197,12 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 	if tlsConfig != nil {
 		serverName = tlsConfig.ServerName()
 	}
+	headers, headersHost := configuredHeaders(options.Headers)
 	var host string
 	if options.Host != "" {
 		host = options.Host
+	} else if headersHost != "" {
+		host = headersHost
 	} else if tlsConfig != nil && tlsConfig.ServerName() != "" {
 		host = tlsConfig.ServerName()
 	} else {
@@ -221,10 +224,6 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 		path = "/" + path
 	}
 
-	headers := make(http.Header)
-	for key, value := range options.Headers {
-		headers[key] = value
-	}
 	applyDefaultHeaders(headers) // lx: SPEC 142 — Xray's TryDefaultHeadersWith(header, "fetch")
 
 	xmux := newXmuxManager(xmuxConfig, newConn)

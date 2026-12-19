@@ -94,9 +94,9 @@ fields are opt-in; without them the wire is the same as the first-version client
 | Key | Default | What it sets |
 |-----|---------|--------------|
 | `mode` | `auto` | `auto` (`stream-one` on REALITY, `packet-up` otherwise), `packet-up`, `stream-up`, `stream-one` |
-| `host` | SNI or server address | the `Host` header |
+| `host` | `Host` from `headers`, else SNI or server address | the `Host` header |
 | `path` | `""` | the path prefix; the session id and packet number are appended as segments |
-| `headers` | — | extra headers on every request |
+| `headers` | — | extra headers on every request; names are case-insensitive |
 | `x_padding_bytes` | `"100-1000"` | padding length in bytes, `"min-max"` or a number |
 | `no_grpc_header` | `false` | do not send `Content-Type: application/grpc` in `stream-one` and `stream-up` |
 | `session_placement` | `path` | where the session id goes: `path`, `query`, `header`, `cookie` |
