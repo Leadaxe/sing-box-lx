@@ -77,14 +77,14 @@ outbound. The table above is the outbound's; the endpoint has upstream's keys an
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `profile` | `cloudflare` | none | Fills in the upstream keys WARP needs: protocol token, plain CONNECT on h2, headers, TLS with a neutral server name, client certificate, server key pin. Without it the behavior is upstream's |
+| `profile` | `cloudflare` | none | Fills in the upstream keys WARP needs: protocol token, plain CONNECT on h2, headers, a keepalive of 30 s, TLS with a neutral server name, client certificate, server key pin. Without it the behavior is upstream's |
 | `private_key` | base64 | — | The registration key; required with the profile. The client certificate is issued from it at load |
 | `public_key` | base64 | — | The WARP server key; required with the profile. The server is authenticated by it |
 
 With the profile the upstream key `address` is required too. A key written in the config wins over
 the profile; a key material pair given twice (`private_key` and a client certificate in `tls`,
-`public_key` and a key pin in `tls`) is an error. The HTTP version, the keepalive (10 s) and the MTU
-stay upstream's. The same node can be written with upstream keys alone.
+`public_key` and a key pin in `tls`) is an error. The HTTP version and the MTU stay upstream's, and
+so does the keepalive without the profile (10 s). The same node can be written with upstream keys alone.
 
 ## Inputs
 

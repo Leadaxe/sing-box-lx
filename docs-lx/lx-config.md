@@ -330,13 +330,15 @@ Profile `cloudflare` fills in what is not set explicitly; a key written in the c
 | `protocol` | `cf-connect-ip` |
 | `capsule_include_context_id` | `false` |
 | `http2_connect_mode` | `plain` |
+| `keep_alive_period` | `30s`; on h3 the actual period is 15 s at most, half of the QUIC idle timeout (30 s unless `idle_timeout` is set) |
 | `headers` | `Host: cloudflareaccess.com`, `Cf-Connect-Proto: cf-connect-ip`, `Pq-Enabled: false` — each one on its own |
 | `tls.enabled` | `true`, always |
 | `tls.server_name` | `www.cloudflare.com` — DPI matches on the endpoint's own name, and the endpoint serves the tunnel under any name |
 | `tls.client_certificate`, `tls.client_key` | from `private_key`; set together with it in the config — an error |
 | `tls.certificate_public_key_sha256` | from `public_key`; set together with it in the config — an error |
 
-The HTTP version, the keepalive (10 s) and the MTU are upstream's defaults. The same node can be
+The HTTP version and the MTU are upstream's defaults; without the profile the keepalive is upstream's
+10 s. The same node can be
 written with these upstream keys alone, without the profile
 ([example](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md#13-warp-the-short-form-and-the-upstream-keys-lx-115)).
 

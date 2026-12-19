@@ -329,13 +329,14 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
 | `protocol` | `cf-connect-ip` |
 | `capsule_include_context_id` | `false` |
 | `http2_connect_mode` | `plain` |
+| `keep_alive_period` | `30s`; на h3 фактический период — не больше 15 с, половина срока простоя QUIC (30 с, если не задан `idle_timeout`) |
 | `headers` | `Host: cloudflareaccess.com`, `Cf-Connect-Proto: cf-connect-ip`, `Pq-Enabled: false` — каждый отдельно |
 | `tls.enabled` | `true`, всегда |
 | `tls.server_name` | `www.cloudflare.com` — имя эндпоинта режет DPI, эндпоинт обслуживает туннель под любым именем |
 | `tls.client_certificate`, `tls.client_key` | из `private_key`; заданы в конфиге вместе с ним — ошибка |
 | `tls.certificate_public_key_sha256` | из `public_key`; задан в конфиге вместе с ним — ошибка |
 
-Версия HTTP, keepalive (10 с) и MTU — апстримные умолчания. Тот же узел можно записать одними этими
+Версия HTTP и MTU — апстримные умолчания; без профиля keepalive — апстримные 10 с. Тот же узел можно записать одними этими
 апстримными ключами, без профиля
 ([пример](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md#13-warp-короткая-форма-и-апстримные-ключи-lx-115)).
 

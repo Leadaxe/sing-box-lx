@@ -725,8 +725,8 @@ key, the same as for the `masque` outbound. Rules:
 
 1. `profile` takes `cloudflare`. No key — no profile, the behavior is upstream's; any other value
    is a load error.
-2. The profile fills in the keys of the table below. It does not touch the HTTP version, the
-   keepalive and the MTU: upstream's defaults apply.
+2. The profile fills in the keys of the table below. It does not touch the HTTP version and the MTU:
+   upstream's defaults apply.
 3. A key written in the config wins; the profile fills in only what is not set, `headers` — each
    header on its own, whatever the case of its name. `tls.enabled` is always turned on.
 4. Load errors: `profile` without `private_key`, `public_key` or `address` (WARP assigns the
@@ -740,11 +740,16 @@ key, the same as for the `masque` outbound. Rules:
 | `protocol` | `cf-connect-ip` |
 | `capsule_include_context_id` | `false` |
 | `http2_connect_mode` | `plain` |
+| `keep_alive_period` | `30s`, on h3 and h2 (the owner's decision 2026-12-20: the `masque` outbound runs with it on the clients). Without the profile upstream's 10 s stay |
 | `headers` | `Host: cloudflareaccess.com`, `Cf-Connect-Proto: cf-connect-ip`, `Pq-Enabled: false` |
 | `tls.enabled` | `true` |
 | `tls.server_name` | `www.cloudflare.com` |
 | `tls.client_certificate`, `tls.client_key` | from `private_key`: a self-signed certificate, serial number 1, valid for 24 hours from the load, as the `masque` outbound issues it |
 | `tls.certificate_public_key_sha256` | from `public_key`: SHA-256 of its PKIX DER |
+
+On h3 quic-go sends a keepalive no less often than half the idle timeout of the connection, the
+smaller of ours and the server's. Upstream leaves ours at quic-go's 30 s, so the actual period with
+`30s` is 15 s at most; `idle_timeout` raises it. On h2 the period is 30 s.
 
 The keys are a structure of the fork, `MASQUEClientLXOptions` in `option/masque_client_lx.go`,
 embedded into the upstream options by one line of `option/masque.go`.

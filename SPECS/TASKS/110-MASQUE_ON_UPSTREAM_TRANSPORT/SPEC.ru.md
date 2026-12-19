@@ -726,8 +726,8 @@ Outbound `masque` линии 1.14 с 2026-11-26 живёт на `lx-1.15` ряд
 
 1. `profile` принимает `cloudflare`. Ключа нет — профиля нет, поведение апстримное; любое другое
    значение — ошибка загрузки.
-2. Профиль подставляет ключи из таблицы ниже. Версию HTTP, keepalive и MTU он не трогает:
-   действуют апстримные умолчания.
+2. Профиль подставляет ключи из таблицы ниже. Версию HTTP и MTU он не трогает: действуют
+   апстримные умолчания.
 3. Ключ, написанный в конфиге, сильнее; профиль заполняет только незаданное, `headers` — каждый
    заголовок отдельно, регистр имени не важен. `tls.enabled` включается всегда.
 4. Ошибки загрузки: `profile` без `private_key`, `public_key` или `address` (адреса WARP выдаёт при
@@ -741,11 +741,16 @@ Outbound `masque` линии 1.14 с 2026-11-26 живёт на `lx-1.15` ряд
 | `protocol` | `cf-connect-ip` |
 | `capsule_include_context_id` | `false` |
 | `http2_connect_mode` | `plain` |
+| `keep_alive_period` | `30s`, на h3 и на h2 (решение владельца 2026-12-20: «у наших же клиентов работает» — с ним живёт outbound `masque`). Без профиля остаются апстримные 10 с |
 | `headers` | `Host: cloudflareaccess.com`, `Cf-Connect-Proto: cf-connect-ip`, `Pq-Enabled: false` |
 | `tls.enabled` | `true` |
 | `tls.server_name` | `www.cloudflare.com` |
 | `tls.client_certificate`, `tls.client_key` | из `private_key`: самоподписанный сертификат, серийный номер 1, срок 24 часа от загрузки — так же его выпускает outbound `masque` |
 | `tls.certificate_public_key_sha256` | из `public_key`: SHA-256 от его PKIX DER |
+
+На h3 quic-go шлёт keepalive не реже половины срока простоя соединения, а срок — меньший из нашего и
+серверного. Апстрим оставляет наш по умолчанию quic-go, 30 с, поэтому фактический период при `30s` —
+не больше 15 с; увеличить его можно через `idle_timeout`. На h2 период — 30 с.
 
 Ключи — структура форка `MASQUEClientLXOptions` в `option/masque_client_lx.go`, встроенная в
 апстримные опции одной строкой `option/masque.go`. `TestMASQUEClientNoDuplicateKeys` падает, если
