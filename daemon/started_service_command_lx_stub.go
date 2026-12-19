@@ -46,6 +46,10 @@ func (s *StartedService) SubscribeDNSQueries(request *SubscribeDNSQueriesRequest
 	return status.Error(codes.Unimplemented, "SubscribeDNSQueries is not included in this build, rebuild with -tags with_lx_command")
 }
 
+func (s *StartedService) SubscribeRefused(request *SubscribeRefusedRequest, server grpc.ServerStreamingServer[RefusedUpdate]) error {
+	return status.Error(codes.Unimplemented, "SubscribeRefused is not included in this build, rebuild with -tags with_lx_command")
+}
+
 func (s *StartedService) GetPool(ctx context.Context, request *GetPoolRequest) (*PoolList, error) {
 	return nil, status.Error(codes.Unimplemented, "GetPool is not included in this build, rebuild with -tags with_lx_command")
 }

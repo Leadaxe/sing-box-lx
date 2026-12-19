@@ -42,6 +42,7 @@ type CommandClientOptions struct {
 	// lx:begin dns
 	DNSIncludeAnswers bool // SPEC 018 — attach full response.Answer per DNS event (CNAME chain)
 	// lx:end dns
+	refusedHandler RefusedHandler // lx: SPEC 189 — see SetRefusedHandler
 }
 
 func (o *CommandClientOptions) AddCommand(command int32) {
@@ -343,6 +344,10 @@ func (c *CommandClient) dispatchCommands(client daemon.StartedServiceClient, ctx
 		case CommandDNS:
 			go c.handleDNSStream(client, ctx)
 		// lx:end dns
+		// lx:begin refused
+		case CommandRefused:
+			go c.handleRefusedStream(client, ctx)
+		// lx:end refused
 		default:
 			return E.New("unknown command: ", command)
 		}

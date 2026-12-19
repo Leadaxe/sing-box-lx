@@ -377,6 +377,7 @@ func (r *Router) matchDNS(ctx context.Context, rules []adapter.DNSRule, allowFak
 					options.RemoveClientSubnet = true
 				}
 			case *R.RuleActionReject:
+				r.recordRefusalLx(ctx, currentRuleIndex, currentRule) // lx: SPEC 189
 				return nil, currentRule, currentRuleIndex
 			case *R.RuleActionPredefined:
 				return nil, currentRule, currentRuleIndex
@@ -761,6 +762,7 @@ func (r *Router) walkDNSRules(ctx context.Context, rules []adapter.DNSRule, mess
 			if len(state.armedRules) > 0 {
 				return exchangeWithRulesResult{}, &dnsWalkSuspension{drain: true}
 			}
+			r.recordRefusalLx(ctx, state.ruleIndex, currentRule) // lx: SPEC 189
 			switch action.Method {
 			case C.RuleActionRejectMethodDefault:
 				return exchangeWithRulesResult{
@@ -901,6 +903,7 @@ func (r *Router) sweepArmedDNSRules(ctx context.Context, message *mDNS.Msg, stat
 			}
 			return exchangeWithRulesResult{}, &dnsPendingExchange{transport: transport, options: queryOptions}, true
 		case *R.RuleActionReject:
+			r.recordRefusalLx(ctx, armed.ruleIndex, armed.rule) // lx: SPEC 189
 			switch action.Method {
 			case C.RuleActionRejectMethodDefault:
 				return exchangeWithRulesResult{

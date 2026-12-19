@@ -17,6 +17,7 @@ import (
 	"github.com/sagernet/sing-box/common/dnstrack"
 	"github.com/sagernet/sing-box/common/httpclient"
 	"github.com/sagernet/sing-box/common/netns"
+	"github.com/sagernet/sing-box/common/refusal"
 	"github.com/sagernet/sing-box/common/taskmonitor"
 	"github.com/sagernet/sing-box/common/tls"
 	"github.com/sagernet/sing-box/common/trafficcontrol"
@@ -266,6 +267,7 @@ func New(options Options) (*Box, error) {
 		dnsQueryManager := dnstrack.NewManager()
 		service.MustRegisterPtr(ctx, dnsQueryManager)
 		internalServices = append(internalServices, dnsQueryManager)
+		service.MustRegisterPtr(ctx, refusal.NewStore(ctx)) // lx: SPEC 189 — connections ended by a reject rule
 		var clashDefaultMode string
 		if experimentalOptions.ClashAPI != nil {
 			clashDefaultMode = experimentalOptions.ClashAPI.DefaultMode
