@@ -101,7 +101,7 @@ The binaries for old systems are built the way upstream builds them: the
 macOS 10.13–12 leg (`darwin-amd64-legacy-macos-10.13`) and the Windows 7 leg
 run on upstream's patched Go, installed by its own
 `.github/setup_go_for_macos1013.sh` and `.github/setup_go_for_windows7.sh`
-(on `upstream/stable` both pin `1.26.11`). These legs do not read
+(on `upstream/stable` both pin `1.26.12`). These legs do not read
 `go.version`; the macOS 10.13 step checks that the Go in use is the
 `VERSION` from upstream's script.
 
