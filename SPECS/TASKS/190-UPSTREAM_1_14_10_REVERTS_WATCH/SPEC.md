@@ -1,4 +1,4 @@
-# SPEC: 188 — UPSTREAM_1_14_10_REVERTS_WATCH
+# SPEC: 190 — UPSTREAM_1_14_10_REVERTS_WATCH
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 

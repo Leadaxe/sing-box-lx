@@ -94,7 +94,7 @@
 
 | Хотфикс | Итог |
 |---|---|
-| [162](../162-HTTP_FORWARD_CLIENT_GONE/SPEC.ru.md) | ждёт 1.15, как было; апстримный сторож ошибки чтения клиента, который закрывал часть случая, из `sing` убран — на 1.14 поведение вернулось к состоянию до синка 2026-12-13; наблюдение за обоими откатами — [188](../188-UPSTREAM_1_14_10_REVERTS_WATCH/SPEC.ru.md) |
+| [162](../162-HTTP_FORWARD_CLIENT_GONE/SPEC.ru.md) | ждёт 1.15, как было; апстримный сторож ошибки чтения клиента, который закрывал часть случая, из `sing` убран — на 1.14 поведение вернулось к состоянию до синка 2026-12-13; наблюдение за обоими откатами — [190](../190-UPSTREAM_1_14_10_REVERTS_WATCH/SPEC.ru.md) |
 | [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md), [069](../069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.ru.md), [072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.ru.md) | держим: снятие `resumeErr` их не задевает, `wireguard-go` не двигался |
 | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md), [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md) | держим: апстрим тронул только таблицы потоков и NAT |
 | [185](../185-OPENVPN_INLINE_PEM_CR/SPEC.ru.md) | держим: бамп `sing-openvpn` загрузку материала не трогает (изменены `auth`, `peer_route_registry`, `server_*`) |
