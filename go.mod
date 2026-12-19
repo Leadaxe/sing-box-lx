@@ -57,18 +57,18 @@ require (
 	github.com/sagernet/netlink v0.0.0-20261125120807-b006b90aa077
 	github.com/sagernet/nftables v0.3.0-mod.4.0.20261114074246-0b310c3e010b
 	github.com/sagernet/quic-go v0.61.0-sing-box-mod.16
-	github.com/sagernet/sing v0.9.7-0.20261213143948-a04fd3e97e84
-	github.com/sagernet/sing-cloudflared v0.1.4-0.20261130041832-2a193a6e353e
+	github.com/sagernet/sing v0.9.7-0.20261215065025-7151e5119da6
+	github.com/sagernet/sing-cloudflared v0.1.4-0.20261215151234-52a3a5dde868
 	github.com/sagernet/sing-mux v0.3.10-0.20261130041420-bc4e03cf6f04
-	github.com/sagernet/sing-openconnect v0.1.1-0.20261203142749-a72ef1dd4ddf
-	github.com/sagernet/sing-openvpn v0.1.1-0.20261213145456-81b5ce22be5f
+	github.com/sagernet/sing-openconnect v0.1.1-0.20261217090357-61861c9f342a
+	github.com/sagernet/sing-openvpn v0.1.1-0.20261215040643-541f0c235023
 	github.com/sagernet/sing-quic v0.7.2-0.20261207120018-a512d1004402
 	github.com/sagernet/sing-shadowsocks v0.2.9-0.20261213143948-b7c69cd26154
 	github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261130040933-46f0d2cda3d6
 	github.com/sagernet/sing-shadowtls v0.2.2-0.20261130041900-48a23e99c5db
 	github.com/sagernet/sing-snell v0.0.0-20261130040758-408285b2f496
-	github.com/sagernet/sing-tun v0.9.7-0.20261213145835-f9322412d883
-	github.com/sagernet/sing-usbip v0.0.0-20261213125708-20ca06a085d0
+	github.com/sagernet/sing-tun v0.9.7-0.20261215065133-72d5a0b1f096
+	github.com/sagernet/sing-usbip v0.0.0-20261215065319-9b98aa2e5327
 	github.com/sagernet/sing-vmess v0.2.9-0.20261130040717-f97239c0f17e
 	github.com/sagernet/smux v1.5.50-sing-box-mod.1
 	github.com/sagernet/tailscale v1.102.1-sing-box-1.14-mod.5.0.20261213132550-c303525bc0f0
@@ -221,7 +221,7 @@ replace github.com/sagernet/wireguard-go => ./submodules/wireguard-go
 // lx:end awg
 
 // lx:begin singtun-selfheal (SPECS/TASKS/040)
-// Fork of sing-tun merged with upstream f9322412d883 (the go.mod revision, kept
+// Fork of sing-tun merged with upstream 72d5a0b1f096 (the go.mod revision, kept
 // current by merging the stable pin) plus the three post-base fixes cherry-picked from sagernet/main (2ce8e08, ac90f98,
 // a95f1ae), with a single-file patch: system-stack acceptLoop self-heal — on an
 // unexpected Accept error the listener is logged (errno names the killer) and
