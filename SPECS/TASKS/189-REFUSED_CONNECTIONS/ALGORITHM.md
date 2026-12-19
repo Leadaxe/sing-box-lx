@@ -4,7 +4,7 @@
 
 **Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md) · the contract is [SPEC.md](SPEC.md)
 
-Approved by the owner on 2026-12-19 and written, except R3, which waits for SPEC 188.
+Approved by the owner on 2026-12-19 and written.
 
 ## 1. Definitions
 

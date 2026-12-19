@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — the core remembers the connections a rule refused and hands them to clients |
-| Status | O (open) — written and tested, not merged into `lx-1.15`; refusals from SPEC 188 come with it |
+| Status | O (open) — written and tested, not merged into `lx-1.15` |
 | Line | 1.15 (`lx-1.15`) |
 | Build-tag | `with_lx_command` |
 | Source | The owner, 2026-12-19: a refused connection did exist, and observability must show that it did not pass |
@@ -102,7 +102,6 @@ The connection router gets no new edit point, the DNS router gets three lines. W
   call the router and the DNS router of a running core.
 - R7 off the early pass: UDP refused after `sniff` and a silent refusal in the `auto_redirect` queue
   may count a repeated packet as a new attempt, as the rule counter does.
-- R3 waits for SPEC 188.
 - On the full pass the method is the one written in the rule: when a flood turns it into silence, the
   entry still says "reject". The early pass records the real one.
 - The cost was measured on an Apple M1 only: a repeated refusal 0.2 µs without allocation, a new one

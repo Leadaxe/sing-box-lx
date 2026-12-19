@@ -2,12 +2,12 @@
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) — proposed, the owner has not confirmed it yet
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
 
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — a regression of upstream 1.15: `route.rules` are not asked about a connection from a tunnel peer to the device itself |
-| Status | O (open) — the algorithm waits for the owner; no core code is written |
+| Status | O (open) — written and tested, not merged into `lx-1.15` |
 | Line | 1.15 only (`lx-1.15`); the 1.14 line asks the rules and has no such defect |
 | Source | [LxBox#228](https://github.com/Leadaxe/LxBox/issues/228) and the owner's words of 2026-12-19: "we seem to have rules that can forbid connections from outside" |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
@@ -73,21 +73,20 @@ With `stack: system` nothing changes.
 - Not in scope: endpoints with a system interface (`system: true`) — the operating system decides
   there; the 1.14 line; presets of L×Box and the launcher.
 
-## Where the code goes
+## Where the code is
 
 | File | Change |
 |---|---|
-| `adapter/host.go`, upstream | one marked block of a few lines: ask first, return if the answer is not "deliver" |
+| `adapter/host.go`, upstream | one marked block of a few lines — ask first, return if the answer is not "deliver" — and one marked line that puts a delivered flow into the connection list |
 | `adapter/host_ingress_lx.go`, new | finds the endpoint and the router through the context, turns the answer into a verdict |
-| `route/host_ingress_lx.go`, new | the pass over the rules, the rule counters |
-| `common/trafficcontrol/host_flow_lx.go`, new | the entries of the connection list for delivered flows |
+| `route/host_ingress_lx.go`, new | the pass over the rules, the rule counters, the entries of the connection list and the refusals |
 | `route/rule/rule_unknown_lx.go`, new | "yes / no / unknown" for a rule whose name or protocol is not known |
 
 One upstream file. All endpoint types call this function, so none of them is edited; `sstp` from
 the upstream sync of 2026-12-19 is covered the same way. `adapter/router.go`, `route/route.go`
 and the sing-tun fork are not edited.
 
-Merge touch zone beyond the block: the new files repeat the walk over the rule actions and read
+Merge touch zone beyond the marked lines: the new files repeat the walk over the rule actions and read
 the private fields of the rules, so a new action or condition in upstream needs a look. An
 unfamiliar action or condition gives "accept", which asks the rules in full.
 
@@ -130,15 +129,16 @@ without our code:
 **If some fail.** 1 or 3 — the hole is not closed, the fix stays. 2, 4, 5 or 6 — the hole is closed
 by upstream, but users lose something: the owner decides.
 
-**What goes.** The marked block, the four lx files, the unit tests and the line of the register.
+**What goes.** The marked lines, the three lx files, the unit tests and the line of the register.
 The end-to-end tests stay as a guard. Configs need no change: there is no key.
 
 ## Acceptance
 
 1. A unit test per rule of the algorithm, with the rule number in its name.
-2. End-to-end tests in `lx-test/`: the six checks above, with the stand-in tun port.
-3. The packages `./adapter/`, `./route/rule/` and the new stand are added to the list in
-   `lx-ci.yml`; `./route/` and `./common/trafficcontrol/` are there already. Without a line in the list CI does not run them.
+2. End-to-end tests in `lx-test/hostingress`: the six checks above, with the stand-in tun port, over
+   WireGuard; closed and open over OpenVPN, IKEv2 and MASQUE.
+3. The packages `./route/rule/` and `./lx-test/hostingress/` are added to the list in `lx-ci.yml`; `./route/`,
+   `./adapter/` and `./common/trafficcontrol/` are there already. Without a line in the list CI does not run them.
 4. For every endpoint type — that its context carries its tag, so that the pass runs.
 5. A live check on an Android emulator with sing-tun's own stack: a closed WireGuard node does not
    let the peer in; a listener through Tailscale sees the peer's address. The same run before the
@@ -146,9 +146,11 @@ The end-to-end tests stay as a guard. Configs need no change: there is no key.
 
 ## Not verified
 
-- Delivery through a real tun and the peer's address in a real application: a stand-in port was
-  used here. LxBox#228 confirms it for Tailscale on `2.27.0-rc.4`.
-- Endpoints other than `wireguard`: read in the code, they call the same function and keep the
-  context with the tag.
-- Ping over IPv6: not run.
-- The cost for the first packet of a flow: not measured.
+- A real tun and a real application on a device: the stand puts a substitute in place of the tun port. For
+  Tailscale on `2.27.0-rc.4` LxBox#228 confirms delivery with the peer's address.
+- Tailscale was run once over a local control server (closed, open, KDE Connect; TCP, UDP and ping,
+  IPv4 and IPv6). That server is not a part of the repository, so CI checks only the endpoint's context.
+- `openconnect`: the core has no server for it. A test checks that its context carries the tag; the
+  function it calls is the same.
+- The cost for the first packet of a flow: on an Apple M1 the pass takes about 1 µs with 30 rules and 6 µs with
+  300; not measured on a phone or a router.

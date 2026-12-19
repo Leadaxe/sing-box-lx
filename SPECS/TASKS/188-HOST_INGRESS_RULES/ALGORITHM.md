@@ -2,9 +2,9 @@
 
 > 🌐 Русская версия: **[ALGORITHM.ru.md](ALGORITHM.ru.md)**.
 
-**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md), proposed · the contract is [SPEC.md](SPEC.md)
+**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) · the contract is [SPEC.md](SPEC.md)
 
-Waits for the owner's approval. No code is written.
+Approved by the owner on 2026-12-19 and written.
 
 ## 1. Model
 
@@ -101,11 +101,10 @@ The rules are walked in order. "No" → the next rule. For "yes" and "unknown":
   source stays the peer.
 - **D2.** Every delivered flow is in the connection list: the endpoint as the inbound, the peer as
   the source, the address the peer asked for, the traffic. It can be closed from there. P3 and P5
-  show the rule and its outbound. F1 shows "no rule" instead of a rule and `device` instead of an
+  show the rule and its outbound. F1 shows `no rule` instead of a rule and `device` instead of an
   outbound.
 - **D3.** A flow refused by the pass (P2) is recorded as a refusal by
-  [SPEC 189](../189-REFUSED_CONNECTIONS/SPEC.md), not in the connection list. Until that task is done
-  it is in the log and in the rule counter.
+  [SPEC 189](../189-REFUSED_CONNECTIONS/SPEC.md), not in the connection list.
 - **D4.** A flow with the verdict accept is not listed here: the full pass lists it if it finds an
   outbound. A datagram handed to DNS is in the stream of DNS queries, not in this list.
 - **L1.** One debug line per matched rule, as the early pass writes. One debug line for accept,
