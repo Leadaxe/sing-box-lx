@@ -343,6 +343,9 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
 
 - **`version`**: без ключа — h3 с откатом на h2; `2` — сразу h2; `disable_version_fallback`
   отключает откат.
+- **`tls.disable_sni`** работает с WARP только вместе с `tls.insecure: true`: без него апстрим
+  проверяет ещё и цепочку сертификатов, а её WARP не проходит. Ключ сервера по-прежнему сверяется с
+  `public_key`.
 - **Защита от сниффинга `lx.sniff_guard`** ([§13](#13-корневой-блок-lx)) действует на
   `masque-client` как на узел: секция `quic` — на h3, секция `tls` — на ClientHello h2. В
   `nodes.outbound_type` тип называется `masque-client`; узел WARP, короткий или полный, всегда считается

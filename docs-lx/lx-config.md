@@ -344,6 +344,9 @@ Specifics:
 
 - **`version`**: absent — h3 with a fallback to h2; `2` — h2 at once; `disable_version_fallback`
   turns the fallback off.
+- **`tls.disable_sni`** works with WARP only together with `tls.insecure: true`: without it upstream
+  also checks the certificate chain, which WARP does not pass. The server key is still checked
+  against `public_key`.
 - **Sniffing guard `lx.sniff_guard`** ([§13](#13-the-lx-root-block)) applies to `masque-client` as a
   node: the `quic` section on h3, the `tls` section on the h2 ClientHello. In
   `nodes.outbound_type` the type is `masque-client`; a WARP node, short or in full, always counts as
