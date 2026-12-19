@@ -21,3 +21,5 @@ func (r *Router) countPreMatchHit(metadata *adapter.InboundContext, index int, r
 }
 
 func (r *Router) RuleHits() []uint64 { return nil }
+
+func (r *Router) recordRefusalLx(metadata *adapter.InboundContext, index int, method string) {}

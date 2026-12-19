@@ -27,6 +27,12 @@ func JudgeHostFlow(ctx context.Context, networkManager NetworkManager, logger lo
 	if !hostAddress.IsValid() || networkName == "" {
 		return tun.FlowVerdict{Action: tun.ActionAccept}
 	}
+	// lx:begin SPEC 188 — route.rules decide whether a tunnel peer reaches the device
+	lxVerdict := judgeHostIngressLx(ctx, networkName, source, destination)
+	if lxVerdict.Action != tun.ActionFlow {
+		return tun.FlowVerdict{Action: lxVerdict.Action}
+	}
+	// lx:end SPEC 188
 	hostDestination := netip.AddrPortFrom(hostAddress, destination.Port())
 	return tun.FlowVerdict{
 		Action:      tun.ActionFlow,
@@ -41,7 +47,7 @@ func JudgeHostFlow(ctx context.Context, networkManager NetworkManager, logger lo
 				destinationAddress.Port = 0
 			}
 			logger.InfoContext(flowContext, "forward ", networkName, " connection from ", sourceAddress, " to ", destinationAddress, " via tun")
-			return NewFlowLogger(flowContext, logger)
+			return lxVerdict.WrapTracker(flowContext, NewFlowLogger(flowContext, logger)) // lx: SPEC 188 — the connection list
 		},
 	}
 }
