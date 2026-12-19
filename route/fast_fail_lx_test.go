@@ -538,3 +538,15 @@ func TestFastFail_O4_NoFloodDrop(t *testing.T) {
 		}
 	}
 }
+
+// The resolved block reaches the router the way box.New hands it over: decode,
+// option.ResolveLX, the context, NewRouter.
+func TestFastFail_C2_RouterFromConfig(t *testing.T) {
+	router := routerFromConfig(t, `{"lx":{"fast_fail":{"ip_version":true}}}`)
+	if router.fastFailLx != (option.LXFastFailResolved{IPVersion: true}) {
+		t.Fatalf("router fast-fail %+v", router.fastFailLx)
+	}
+	if routerFromConfig(t, `{}`).fastFailLx.Enabled() {
+		t.Fatal("no block: off")
+	}
+}

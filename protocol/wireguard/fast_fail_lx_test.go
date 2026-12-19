@@ -56,4 +56,23 @@ func TestFastFail_J3_LazyEndpointIsNotBuilt(t *testing.T) {
 		t.Fatalf("the judgement built %d devices", n)
 	}
 	assertState(t, w, adapter.EndpointStateNeverBuilt)
+
+	// S10: built by a dial, then torn down; the facts stay and nothing is
+	// rebuilt.
+	dialOnce(w)
+	if n := counter.builds.Load(); n != 1 {
+		t.Fatalf("the dial built %d devices", n)
+	}
+	w.endpoint.Teardown()
+	if !w.endpoint.TornDown() {
+		t.Fatal("the transport must be torn down")
+	}
+	inet4, inet6, mtu, known = w.FastFailAddressesLx()
+	if !known || inet4 != netip.MustParseAddr("10.0.0.2") || inet6.IsValid() || mtu != 1280 ||
+		w.FastFailAllowedLx(netip.MustParseAddr("8.8.8.8")) {
+		t.Fatalf("torn-down facts: %v %v %d %v", inet4, inet6, mtu, known)
+	}
+	if n := counter.builds.Load(); n != 1 || !w.endpoint.TornDown() {
+		t.Fatalf("the judgement rebuilt: %d builds", n)
+	}
 }
