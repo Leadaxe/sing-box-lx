@@ -164,7 +164,9 @@ refused, and the log gets a `warn` line with the text `a resolve action is requi
 
 `reject` without `no_drop: true` switches to silent dropping after 50 hits of the line within
 30 seconds: instead of a refusal, the app waits for its own timeout. For lines that fire on every
-connection (`reject` by `ip_version`), set `"no_drop": true`.
+connection (`reject` by `ip_version`), set `"no_drop": true`. An outbound refusal by
+[`lx.fast_fail`](#8-lxfast_fail-a-refusal-from-a-tunnel-that-cannot-deliver-the-connection) is not
+subject to this counter and stays a refusal however often it comes.
 
 📖 The early pass in the sing-box documentation —
 [Pre-match](https://sing-box.sagernet.org/configuration/shared/pre-match/); the actions —
@@ -232,7 +234,9 @@ Two or more `sniff` lines are allowed. The second line is skipped if the protoco
 known, or if an earlier line with the same `sniffer` list did not find the protocol. If the lines
 have different `sniffer` lists, the second line reads the data again after the first one failed
 and waits up to its own `timeout` more. So `sniff` lines with different conditions (`inbound`,
-`network`, `port`) and the same `sniffer` list cost nothing beyond the first.
+`network`, `port`) and the same `sniffer` list cost nothing beyond the first. One exception: the
+app sent part of a protocol message, and the first line timed out waiting for the rest — then the
+second line waits again even with the same list.
 
 ## 5. `resolve` works only on a destination that is a name
 
@@ -278,7 +282,7 @@ UDP has no handshake, and a refusal does not arise on its own. Someone who knows
 will not arrive has to send the app an ICMP "unreachable":
 
 - the core in the early pass — by a `reject` rule (on the 2026-12-19 stand, ICMP in 3–5 ms on
-  every stack) or by `lx.fast_fail`;
+  every stack) or by `lx.fast_fail` (ICMP in 4 ms);
 - the `gvisor` stack (and UDP in `mixed`), when the outbound could not open the second
   connection: UDP over IPv6 through WireGuard without IPv6 got ICMP in 5–9 ms;
 - nobody: the `system` stack stays silent in the same case, and the app waits for its timeout (3 s
@@ -332,9 +336,11 @@ further without a name:
 
 The `ip_version` list does two things: it picks the IP versions that go on, and it turns on the
 `ip_version` check for them. `tcp_lookahead` only narrows `lx.fast_fail`: a check that is not in
-`lx.fast_fail` is a load error; `tcp_lookahead` without `lx.fast_fail` is one too. On a line that
-does not let TCP in (`network: udp`), the key does nothing. The canonical form of the config
-(`GetRunningConfig`) drops the off forms.
+`lx.fast_fail` is a load error; an enabled `tcp_lookahead` without `lx.fast_fail` is one too. The
+off forms (`false`, `{}`) are never an error, even with `lx.fast_fail` off; an empty list
+`ip_version: []` is an error. On a line that does not let TCP in (`network: udp`), the key does
+nothing. The canonical form of the config (`GetRunningConfig`) drops the off forms of
+`lx.fast_fail` and `tcp_lookahead`.
 
 ```jsonc
 "lx": { "fast_fail": true },
@@ -368,6 +374,10 @@ not wake the tunnel.
 - Never refuse: `direct`, `bridge`, `tailscale`, `masque`, the server `openvpn`, proxy protocols
   (VLESS, Trojan, Shadowsocks and the rest), `chain`, `block`. Whether the host has IPv6 is a
   property of the network, not a `direct` setting.
+- WireGuard with no `allowed_ips` at all, with the `allowed_ips` check on, refuses every
+  address: the tunnel has nowhere to send it.
+- A destination that `route-options` replaced with a name (`override_address` with a domain) is
+  not checked: its IP version is decided by DNS in the main pass.
 - ICMP flows (ping) are not checked.
 
 ### How the early pass runs with `lx.fast_fail`
@@ -392,7 +402,7 @@ matches:
 |---|---|
 | `route` | outbound check: a refusal is a refusal to the app. Otherwise the outbound answers itself: its refusal or silent drop is carried out, "packets" and "accept" become "accept" |
 | end of rules | check of `route.final`: a refusal is a refusal to the app, otherwise "accept" |
-| `reject` | refusal (`method: drop` drops silently). The rule matched without a name, and the app acts on its own from there |
+| `reject` | refusal (`method: drop` drops silently). The rule matched without a name, and the app acts on its own from there. The line's counter works as everywhere: after 50 hits in 30 s without `no_drop` — silent dropping |
 | `route-options` | changes the address or port, the pass goes on; the check looks at the new address |
 | `sniff` with `tcp_lookahead` | if the line lets the IP version through — the pass goes on with the intersection of both lines' checks; if not — stop: accept |
 | `sniff` without `tcp_lookahead` | stop: accept |
@@ -492,6 +502,20 @@ endpoint with an IPv4 address only and `allowed_ips: ["0.0.0.0/0", "::/0"]`.
 | TCP over IPv6 to a site from the list | without a name the list does not match, the end of the rules is `wg-v4` without IPv6 — refusal, though by name the flow would go to `direct-out`. The app moves to IPv4 |
 | TCP over IPv4 to a site from the list that has no IPv6 | goes without a name, `wg-v4` lets IPv4 through — accept; the main pass sends it to `direct-out`. If `wg-v4`'s `allowed_ips` does not cover the address — refusal, and the app has no other address. `{"ip_version": [6]}` rules this out: IPv4 goes by name |
 
+**Measured on the 2026-12-19 stand.** A NanoPi board, network namespaces, network latency under a
+millisecond; rules as in the L×Box template: `sniff` first, the end of the rules is WireGuard with an
+IPv4 address only. "Dual-stack" is `curl` to a name with both an IPv6 and an IPv4 address, IPv6
+first.
+
+| Probe | Without `lx.fast_fail` | With `"lx": {"fast_fail": true}` |
+|---|---|---|
+| TCP to an IPv6 address, `tcp_lookahead: {"ip_version": [6]}` | connected in 3–6 ms, then a break; dual-stack got no answer over IPv4 | refusal in 3–4 ms; dual-stack got an answer over IPv4 in 31–40 ms |
+| UDP to an IPv6 address | `system` — 3 s of silence; `gvisor`, `mixed` — ICMP in 7–8 ms | ICMP in 4 ms on every stack |
+| TCP to an IPv4 address outside `allowed_ips`, `tcp_lookahead: true` | connected, no answer until the `curl` timeout (10 s) | refusal in 3 ms |
+
+The result is the same on the `system`, `gvisor` and `mixed` stacks. The boundary trick on the same
+stand behaved as described [below](#the-boundary-a-second-sniff-line-stops-the-nameless-pass).
+
 **A node group and `allowed_ips`.**
 
 | End of the rules | Connection | What happens |
@@ -505,7 +529,9 @@ endpoint with an IPv4 address only and `allowed_ips: ["0.0.0.0/0", "::/0"]`.
 
 A `sniff` line without `tcp_lookahead` below the first one stops the nameless pass. Rules between
 the two lines work both in the nameless pass and in the main pass; rules below the second line
-work only in the main pass, by name.
+work only in the main pass, by name. This is the recommended form for a config where `reject` is
+avoided only by a rule by name ("allowed by a domain list, the rest `reject`"): rules that need no
+name sit between the lines and give a refusal, the main pass decides the rest.
 
 ```jsonc
 { "action": "sniff", "tcp_lookahead": { "ip_version": [6] } },
@@ -550,8 +576,12 @@ A config with a malformed key does not load. The error texts:
 With `log.level: debug` every refusal writes one line with the cause:
 
 ```text
-pre-match: fast-fail reject tcp connection from 172.19.0.1:50000 to [2001:db8::1]:443: outbound/wireguard[wg-de] has no IPv6 address
+DEBUG [3354371646 0ms] router: pre-match: fast-fail reject tcp connection from [2001:db8:ff::1]:35864 to [2001:db8::1]:80: outbound/wireguard[wg] has no IPv6 address
+DEBUG [60158485 0ms] router: pre-match: fast-fail reject tcp connection from 172.19.0.1:43792 to 10.99.0.200:80: outside allowed_ips of outbound/wireguard[wg]
+DEBUG [2982054310 0ms] router: pre-match: fast-fail reject tcp connection from [2001:db8:ff::1]:33454 to [2001:db8::1]:25: rule[3] matched without a name
 ```
+
+For UDP the line says `udp connection`. The lines above are from the 2026-12-19 stand log.
 
 | Line ending | Cause |
 |---|---|
@@ -579,6 +609,11 @@ or on the `reject` rule.
   packets) is accepted without a check.
 - Only apps with a connected socket see a UDP refusal. Whether Android delivers ICMP to apps has
   not been checked.
+- Checked on the 2026-12-19 stand: WireGuard without IPv6 and with a narrow `allowed_ips` on the
+  `system`, `gvisor` and `mixed` stacks, the boundary trick, load errors. The stand did not cover
+  OpenVPN and OpenConnect, a `urltest` group, a sleeping or lazily built tunnel, an MTU below
+  1280 — the rule tests in the code check those; the `auto_redirect` queue was not checked on a
+  live Linux.
 - An app that does not move on to another address after a refusal (one address, no retry) sees a
   refusal instead of a break; the outcome for it is the same.
 

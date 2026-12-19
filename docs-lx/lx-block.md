@@ -679,7 +679,7 @@ session's addresses. Other outbounds never refuse. UDP is checked with no other 
 
 This is the recommended form: only TCP over IPv6 goes further down the rules without a name, and
 IPv4 stops at `sniff`, as without the key. `tcp_lookahead` can only narrow `lx.fast_fail`;
-`tcp_lookahead` without `lx.fast_fail` is a load error.
+an enabled `tcp_lookahead` without `lx.fast_fail` is a load error.
 
 📖 The two rule passes, the `tcp_lookahead` forms, the algorithm step by step, examples, load
 error texts and limitations are in [lx-connection-path.md](lx-connection-path.md#8-lxfast_fail-a-refusal-from-a-tunnel-that-cannot-deliver-the-connection).
