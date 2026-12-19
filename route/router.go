@@ -95,6 +95,8 @@ type Router struct {
 	ruleHits []atomic.Uint64 // lx: SPEC 167 — one match counter per route.rules entry
 	// lx: SPEC 187 — the resolved lx.fast_fail, read once
 	fastFailLx option.LXFastFailResolved
+	// lx: SPEC 191 — QUIC connections refused by a rule
+	udpRefusalsLx udpRefusalMemoryLx
 }
 
 func NewRouter(ctx context.Context, logFactory log.Factory, options option.RouteOptions, dnsOptions option.DNSOptions) *Router {
