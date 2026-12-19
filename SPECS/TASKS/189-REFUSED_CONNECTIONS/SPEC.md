@@ -39,11 +39,12 @@ Existing lists, traffic sums and rule counters do not change.
 
 ## Why a client has to ask
 
-The released launcher takes an event of an unknown type for a new open connection
-(`internal/traffic/grpc_tracker.go`), so a refusal would hang in its list as a live one. Sent as a
-closed connection instead, it would look like a network reset: the profilers of L×Box and the
-launcher mark so any TCP connection that ended within a second without traffic. Hence types of
-their own and the request field.
+A released client knows nothing of refusals and has no way to show them, so it gets none. The
+released launcher takes an event of an unknown type for a new connection
+(`internal/traffic/grpc_tracker.go`) and drops a refusal only because `closedAt` is set; that is
+luck, not a contract. Sent as an ordinary closed connection, a refusal would look like a network
+reset: the profilers of L×Box and the launcher mark so any TCP connection that ended within a second
+without traffic. Hence types of their own and the request field.
 
 The store is separate from the 1000 closed connections, so an ad-blocking rule does not push them
 out.
