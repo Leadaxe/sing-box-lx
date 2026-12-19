@@ -62,7 +62,7 @@ The core does not see, and does not count as traffic:
 |---|---|---|
 | `T` | `lx.masque.idle_timeout`; duration ≥ 0, default 0 (off) | root `lx` block; read once, when the endpoint is created |
 | wake wait | 15 s (`C.TCPTimeout`) | the same bound upstream uses for `on_demand` |
-| wake queue | 256 packets per endpoint | constant in the lx file; not in the config |
+| wake queue | 512 packets per endpoint | constant in the lx file; not in the config |
 
 There is no key in the endpoint itself: every `masque-client` endpoint of the config gets the
 same `T` (the owner's decision of 2026-12-19).
@@ -126,7 +126,7 @@ ready).
 
 - **The first connection after sleep pays for the tunnel**: handshake plus CONNECT-IP, bounded
   by 15 s on a dial. On the forwarded path the first packets wait in the queue (R6) and leave
-  the moment the tunnel is ready, so the delay is the time of the wake itself. Past the 256
+  the moment the tunnel is ready, so the delay is the time of the wake itself. Past the 512
   packets or the 15 s the sender's own retransmission takes over. On the stand of 2026-12-13 against WARP the fallback to h2 with silently dropped
   QUIC took 7.5 s. Upstream's client remembers a failed h3 for 5 s, doubling up to 5 min,
   and goes straight to h2 meanwhile; the sleep does not clear this memory, but with `T` of
@@ -187,7 +187,7 @@ ready).
 - A2 on the wire: after the sleep the socket is silent for longer than two keepalive periods,
   on h3 and on h2.
 - Tests: sleep after `T`; no sleep while packets flow in either direction; wake by a dial with
-  the wait; wake by a packet on each path with the packet delivered after the wake; the queue keeps the order, drops the 257th packet and is dropped whole after 15 s; `held` plus `asleep` in both orders; resume order does not wake;
+  the wait; wake by a packet on each path with the packet delivered after the wake; the queue keeps the order, drops the 513th packet and is dropped whole after 15 s; `held` plus `asleep` in both orders; resume order does not wake;
   the reconnect loop stops on sleep; `T = 0` leaves upstream's behaviour.
 - Live check on WARP: traces 1, 2 and 3, the journal lines of R3 and R4.
 
