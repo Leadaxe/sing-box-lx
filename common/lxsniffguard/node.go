@@ -162,9 +162,12 @@ func (n *Node) settleLocked(m *mark, ok, fast bool) (retry bool, notices []notic
 		}
 		return false, notices
 	}
-	if pair := n.livePending(now); pair != nil && !pair.taken && !m.began.IsZero() && pair.at.Before(m.began) {
-		// Any other outcome of a marked attempt closes the pair, unless the
-		// dial began before the pair appeared.
+	if pair := n.livePending(now); pair != nil && pair.key.proto == m.key.proto && !pair.taken && !m.began.IsZero() && pair.at.Before(m.began) {
+		// Any other outcome of a marked attempt on the pair's protocol closes
+		// the pair, unless the dial began before the pair appeared. An outcome
+		// on the other protocol says nothing about it: masque `auto` raises
+		// h2 (tls) after a silent h3 (quic), and the quic pair waits for the
+		// next h3 leg.
 		n.pending = nil
 	}
 	if ok {
