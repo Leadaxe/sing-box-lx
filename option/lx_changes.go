@@ -25,8 +25,8 @@ const (
 	LXChangeByDetour   = "lx.detour"
 	LXChangeByMTUAlign = "mtu_align"
 	// LXChangeByMASQUEProfile: the profile of a masque-client node replaced by
-	// the upstream keys it stands for (SPEC 110). The secrets among them are
-	// named without From and To, so И4 does not cover their values.
+	// the upstream keys it stands for (SPEC 110), the secrets with their
+	// values.
 	LXChangeByMASQUEProfile = "masque_profile"
 )
 

@@ -758,9 +758,9 @@ The profile is expanded in the pre-pass of `box.New` (`applyLXOptions`), after t
 before everything that reads the nodes, so `lx.sniff_guard`, `mtu_align` and `lx.fast_fail` see
 upstream keys; `run`, `check`, the daemon and libbox all go through it. `format` and
 `GetRunningConfig` keep the short form. `GetEffectiveConfig` returns the expanded node, the client
-key included. The changes of `GetOutboundConfig` carry `by.type: masque_profile`; the private key,
-the client certificate and the client key are named there without values, so applying the changes to
-`original` gives `effective` without these two `tls` keys.
+key included. The changes of `GetOutboundConfig` carry `by.type: masque_profile` and every
+value as it is, the private key, the client certificate and the client key included (owner's decision
+2026-12-20), so applied to `original` they give `effective`. The log has none of these values.
 
 The same node with upstream keys in full. All of them are upstream's since `v1.15.0-beta.1`; the
 client certificate and the pin are prepared by the app. `lx.sniff_guard` recognises WARP by the

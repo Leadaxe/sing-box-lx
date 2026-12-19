@@ -36,7 +36,7 @@ func warpProfileNode(privateKey, publicKey, extra string) string {
 }
 
 // The rest of the pre-pass sees upstream keys, the caller's options stay as
-// written, and the changes give the effective node except for the secrets.
+// written, and the changes give the effective node, the secrets included (И4).
 func TestApplyLXOptionsMASQUEProfile(t *testing.T) {
 	privateKey, publicKey := warpProfileKeys(t)
 	run := runPrePass(t, `{
@@ -66,13 +66,10 @@ func TestApplyLXOptionsMASQUEProfile(t *testing.T) {
 	effective := decodeNodes(t, content)["warp"]
 	effectiveTLS := effective["tls"].(map[string]any)
 	require.Contains(t, effectiveTLS, "client_key")
-	delete(effectiveTLS, "client_key")
-	delete(effectiveTLS, "client_certificate")
+	require.Contains(t, effectiveTLS, "client_certificate")
 	applied := normalize(t, decodeNodes(t, run.original)["warp"]).(map[string]any)
 	data, err := stdjson.Marshal(run.effective.Changes("warp"))
 	require.NoError(t, err)
-	require.NotContains(t, string(data), privateKey)
-	require.NotContains(t, string(data), "BEGIN")
 	var changes []option.LXConfigChange
 	require.NoError(t, stdjson.Unmarshal(data, &changes))
 	option.ApplyLXConfigChanges(applied, changes)

@@ -58,7 +58,7 @@ var warpHeaders = []struct{ name, value string }{
 
 const (
 	masqueProfileReason        = "filled in by profile cloudflare"
-	masqueProfileSecretReason  = "issued from private_key by profile cloudflare; the value is withheld"
+	masqueProfileIssuedReason  = "issued from private_key by profile cloudflare"
 	masqueProfileRemovedReason = "replaced by the upstream keys of profile cloudflare"
 )
 
@@ -67,8 +67,8 @@ const (
 // written in the config wins over the profile. Without a profile it returns
 // nil: the options stay as they are. The receiver is never written through.
 //
-// The changes carry no secrets: private_key, tls.client_certificate and
-// tls.client_key are named without their values.
+// The changes carry every value as it is, the keys included, and so give the
+// expanded node in full; they must not be logged.
 func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOptions, []LXConfigChange, error) {
 	switch o.Profile {
 	case "":
@@ -129,7 +129,7 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 
 	expanded.MASQUEClientLXOptions = MASQUEClientLXOptions{}
 	record("profile", o.Profile, nil, masqueProfileRemovedReason)
-	record("private_key", nil, nil, masqueProfileRemovedReason+"; the value is withheld")
+	record("private_key", o.PrivateKey, nil, masqueProfileRemovedReason)
 	record("public_key", o.PublicKey, nil, masqueProfileRemovedReason)
 
 	if expanded.Protocol == "" {
@@ -179,9 +179,9 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 		record("tls.server_name", nil, tlsOptions.ServerName, masqueProfileReason)
 	}
 	tlsOptions.ClientCertificate = badoption.Listable[string]{certificatePEM}
-	record("tls.client_certificate", nil, nil, masqueProfileSecretReason)
+	record("tls.client_certificate", nil, certificatePEM, masqueProfileIssuedReason)
 	tlsOptions.ClientKey = badoption.Listable[string]{keyPEM}
-	record("tls.client_key", nil, nil, masqueProfileSecretReason)
+	record("tls.client_key", nil, keyPEM, masqueProfileIssuedReason)
 	tlsOptions.CertificatePublicKeySHA256 = badoption.Listable[[]byte]{fingerprint[:]}
 	record("tls.certificate_public_key_sha256", nil, base64.StdEncoding.EncodeToString(fingerprint[:]), masqueProfileReason)
 	expanded.TLS = &tlsOptions

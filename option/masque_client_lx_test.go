@@ -12,7 +12,6 @@ import (
 	stdjson "encoding/json"
 	"math/big"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -268,7 +267,7 @@ func TestMASQUEClientProfileKeepsCallerOptions(t *testing.T) {
 
 // The changes name every key the profile replaced and filled in, and carry no
 // secret.
-func TestMASQUEClientProfileChangesHideSecrets(t *testing.T) {
+func TestMASQUEClientProfileChangesCarryValues(t *testing.T) {
 	keys := newWARPKeys(t)
 	expanded, changes := expandMASQUEClient(t, keys.node(""))
 	var fields []string
@@ -277,9 +276,18 @@ func TestMASQUEClientProfileChangesHideSecrets(t *testing.T) {
 		require.Equal(t, option.LXChangeByMASQUEProfile, change.By.Type)
 		require.NotEmpty(t, change.By.Reason)
 		switch change.Field {
-		case "private_key", "tls.client_certificate", "tls.client_key":
-			require.Nil(t, change.From, change.Field)
+		case "profile", "public_key":
+			require.NotNil(t, change.From, change.Field)
 			require.Nil(t, change.To, change.Field)
+		case "private_key":
+			require.Equal(t, keys.privateKey, change.From)
+			require.Nil(t, change.To)
+		case "tls.client_certificate":
+			require.Equal(t, expanded.TLS.ClientCertificate[0], change.To)
+		case "tls.client_key":
+			require.Equal(t, expanded.TLS.ClientKey[0], change.To)
+		default:
+			require.NotNil(t, change.To, change.Field)
 		}
 	}
 	require.Equal(t, []string{
@@ -288,17 +296,6 @@ func TestMASQUEClientProfileChangesHideSecrets(t *testing.T) {
 		"headers.Host", "headers.Cf-Connect-Proto", "headers.Pq-Enabled",
 		"tls.enabled", "tls.server_name", "tls.client_certificate", "tls.client_key", "tls.certificate_public_key_sha256",
 	}, fields)
-	encoded, err := stdjson.Marshal(changes)
-	require.NoError(t, err)
-	require.NotContains(t, string(encoded), keys.privateKey)
-	require.NotContains(t, string(encoded), "BEGIN")
-	// The first line of the key PEM holds the private scalar; the later ones
-	// repeat the public key, which is no secret.
-	for _, pem := range append(slices.Clone(expanded.TLS.ClientCertificate), expanded.TLS.ClientKey...) {
-		firstLine := strings.Split(pem, "\n")[1]
-		require.Len(t, firstLine, 64)
-		require.NotContains(t, string(encoded), firstLine)
-	}
 }
 
 // The embedded keys are seen by the decoder for every HTTP version, by the

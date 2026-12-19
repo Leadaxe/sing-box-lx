@@ -66,7 +66,7 @@ OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md).
   причину — `type` (`chain`, `chain_rewrite`, `lx.detour`, `mtu_align`, `masque_profile`) и, где применимо, `chain`, `position`,
   `node_type`, `mode`, `below`, `overhead`, `reason`. Изменения идут в порядке применения
   (`chain` → `chain_rewrite` → `masque_profile` → `mtu_align`); применённые к `original`, они дают `effective`.
-  Секреты, которые заменяет или подставляет `profile: cloudflare` у `masque-client`, названы без значений. У хопа
+  Значения приведены как есть, вместе с ключами и паролями узла, как в `original` и `effective`. У хопа
   есть только `effective`. Неизвестный тег — ошибка (`NotFound` в gRPC).
 
   ```json

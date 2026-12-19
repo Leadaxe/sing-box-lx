@@ -66,8 +66,8 @@ The methods the fork adds to `CommandClient`:
   was removed, and `by` names the cause — `type` (`chain`, `chain_rewrite`, `lx.detour`, `mtu_align`, `masque_profile`) with
   `chain`, `position`, `node_type`, `mode`, `below`, `overhead`, `reason` as they apply. Changes go
   in the order they were made (`chain` → `chain_rewrite` → `masque_profile` → `mtu_align`); applied to `original`
-  they give `effective`. Secrets that `profile: cloudflare` of `masque-client` replaces or fills in are
-  named without values. A hop has only `effective`. An unknown tag is an error (`NotFound` over
+  they give `effective`. Values are given as they are, the keys and passwords of the node included, as in
+  `original` and `effective`. A hop has only `effective`. An unknown tag is an error (`NotFound` over
   gRPC).
 
   ```json
