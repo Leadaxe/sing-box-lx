@@ -172,8 +172,11 @@ The early pass does not see:
 
 ### 4.4 The early pass for TCP without `tcp_lookahead`
 
-- **T1.** Now: TCP walks the rules until the first `sniff` line it matches and stops there with
-  accept; without such a line it reaches an outbound like UDP.
+- **T1.** Now: TCP walks the rules until the first `sniff` or `hijack-dns` line it matches (on
+  any port, not only 53) and stops there with accept; without such a line it reaches an outbound
+  like UDP. On the way, as for UDP: a `resolve` that fails gives reject, and a `route` to a FakeIP
+  destination without a resolved address of the packet's version gives the router's own reject
+  (`route/route.go`, `PreMatch` and `preMatchFlow`).
 - **T2.** Fast-fail on: until the first matched `sniff` line TCP is judged as UDP (U2) — a
   `route` or `route.final` reached before any `sniff` line gets J with F. A matched `sniff` line without `tcp_lookahead` — accept, as now.
 
@@ -194,7 +197,7 @@ The early pass does not see:
   | `route` | J(o, D, L): `refuse` → reject. Otherwise the outbound's own answer is asked: its reject or drop is executed; flow, bypass or "continue" → accept. The router's own refusal of a FakeIP destination without a resolved address does not apply: accept |
   | `bypass` with an outbound | stop: accept, not judged (U2) |
   | `bypass` without an outbound | stop: accept |
-  | `reject` | executed as in the early pass now: reject; the method `drop` — drop. A rule that matched without a name refuses; the application goes on by itself (for example to IPv4, which with `{ip_version:[6]}` takes the usual path with the name) |
+  | `reject` | executed as in the early pass now: reject; the method `drop` — drop. A rule that matched without a name refuses; the application goes on by itself (for example to IPv4, which with `{ip_version:[6]}` takes the usual path with the name). The flood counter of the rule applies as now: past 50 matches of the line in 30 s without `no_drop` the refusal turns into a silent drop (O4) |
   | `hijack-dns` | stop: accept, as now for TCP |
   | `resolve` | not run: no DNS query in the packet path; the pass goes on, D of a FakeIP name has only the version |
   | any other action | stop: accept |
@@ -217,6 +220,11 @@ The early pass does not see:
   dispatcher, UDP for `udp_timeout`; every packet of the flow extends the entry. A flow refused
   while an OpenVPN session had no IPv6 stays refused while it keeps sending, even if the session
   gets IPv6 meanwhile.
+- **O4.** The refusal of an outbound by fast-fail (J, U2, L3, L4) is the reject verdict itself, not
+  a `reject` rule: it does not pass the flood counter of a rule (`RuleActionReject.Error`: past 50
+  matches in 30 s without `no_drop` the method `default` becomes a drop) and stays a refusal however
+  often it comes. A `reject` rule matched in the lookahead goes through that counter as any rule of
+  the early pass now (L3).
 
 ### 4.7 Log
 
@@ -311,6 +319,11 @@ only an IPv4 address and `allowed_ips: 0.0.0.0/0, ::/0`. The stack is `system` u
   waits out its timeout once more. One case waits again even with equal lists: the client sent
   part of a protocol message and the first line timed out wanting more data
   (`sniff.ErrNeedMoreData`).
+- A `reject` rule that matches every connection (for example `reject ip_version 6` above `sniff`,
+  or the last `reject` the lookahead reaches) turns from a refusal into a silent drop past 50
+  matches in 30 s, as every `reject` rule does now (O4); on a phone with IPv6 that comes quickly.
+  *Recommendation of AI PM 2026-12-19, not approved by the owner:* generators put `"no_drop": true`
+  on such a line.
 - A UDP flow whose sniffing needs more than the first datagram (a QUIC ClientHello in two
   packets) is accepted without a judgement in this version (U3).
 - A `urltest` group is judged by all its members (J1): one proxy member is enough to accept.

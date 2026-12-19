@@ -30,12 +30,12 @@
 | Файл | Что |
 |---|---|
 | `option/lx_fast_fail.go` | `LXFastFail` (`true` / `false` / объект) и `LXTCPLookahead` (`true` / `false` / объект, список `ip_version`) с их `UnmarshalJSON` и ошибками C5; `resolveLXFastFail` и перекрёстная проверка C6 по `options.Route.Rules`, вызов из `ResolveLX`; разобранная форма в `LXResolved` |
-| `route/fast_fail_lx.go` | суждение J1–J8, раскрытие групп J1, шаги продолжения L1–L4, строка журнала G1. Признаки спрашиваются через маленький интерфейс пакета: `FastFailAddressesLx() (inet4, inet6 netip.Addr, known bool)` и `FastFailAllowedLx() []netip.Prefix` |
+| `route/fast_fail_lx.go` | суждение J1–J8, раскрытие групп J1, шаги продолжения L1–L4, строка журнала G1. Признаки спрашиваются через маленький интерфейс пакета: `FastFailAddressesLx() (inet4, inet6 netip.Addr, mtu uint32, known bool)` (MTU — для J4) и `FastFailAllowedLx(address netip.Addr) bool`. Суждение с F — обёртка `preMatchFlowLx` вокруг апстримного `preMatchFlow` |
 | `protocol/wireguard/fast_fail_lx.go` | оба метода: закешированные адреса порта (`PortAddresses()` транспорта, отдаётся из копии конфига) и статичный список префиксов |
-| `transport/wireguard/fast_fail_lx.go` | геттер `allowedAddress` (статичный, ставится при создании, в том числе у ленивого endpoint'а) |
+| `transport/wireguard/fast_fail_lx.go` | `AllowedContainsLx`: двоичный поиск по `allowedAddress` (статичный отсортированный список, ставится при создании, в том числе у ленивого endpoint'а) |
 | `protocol/openvpn/fast_fail_lx.go` | `FastFailAddressesLx` из состояния сессии: `known` только пока туннель настроен; выданный `block-ipv6` снимает IPv6 |
 | `protocol/openconnect/fast_fail_lx.go` | `FastFailAddressesLx` из состояния сессии |
-| `option/lx_fast_fail_test.go`, `route/fast_fail_lx_test.go` | тесты из §5 |
+| `option/lx_fast_fail_test.go`, `route/fast_fail_lx_test.go`, `route/fast_fail_hits_lx_test.go`, `*/fast_fail_lx_test.go` в пакетах признаков | тесты из §5 |
 
 ## 3. Правки апстримных файлов
 
@@ -51,15 +51,20 @@
      апстримные case не заходим;
    - после цикла правил, перед вызовом для `route.final`: в продолжении — L4.
    Результат продолжения формируется раньше, чем его читает отложенный счётчик [SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.ru.md) (H2).
-2. `route/route.go`, `preMatchFlow`: после того как выход найден по тегу, суждение J с F (U2,
-   T2); `отказ` → `PreMatchReject`. Одно место обслуживает `route` и `route.final`;
-   ветка `bypass` не судится (ALGORITHM U2).
+2. `route/route.go`, `PreMatch`: вызовы `preMatchFlow` у действия `route` и у `route.final`
+   заменены на `preMatchFlowLx` — суждение J с F (U2, T2), `отказ` → `PreMatchReject`, затем
+   апстримный `preMatchFlow`. Сам `preMatchFlow` не правится: его зовёт и ветка `bypass`, которая не
+   судится (ALGORITHM U2).
 3. `option/rule_action.go`: поле `TCPLookahead *LXTCPLookahead json:"tcp_lookahead,omitempty"` в
    `RouteActionSniff`.
 4. `route/rule/rule_action.go`: поле в `RuleActionSniff` и его копирование в `NewRuleAction`.
 5. `route/router.go`: разобранный `lx.fast_fail` читается из контекста один раз в `NewRouter`.
    Если бенчмарк из §5 покажет, что поиск в контексте на каждый новый поток дешёвый, эта правка
    снимается.
+6. `option/rule.go`, `Rule.UnmarshalJSONContext`: проверка `tcp_lookahead` по сырому JSON правила.
+   Действие правила доходит до своего разбора через `badjson`, который при пересборке выбрасывает
+   пустой список: без этой строки `{"ip_version": []}` молча значил бы «обе версии, без
+   проверки», а не ошибку C5.
 
 `option/lx.go` — наш файл: поле `FastFail` в `LXOptions` и вызов в `ResolveLX` идут за `// lx:`,
 как остальные подблоки.

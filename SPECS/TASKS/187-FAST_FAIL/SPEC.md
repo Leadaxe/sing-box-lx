@@ -127,6 +127,11 @@ refuses. A `bypass` rule is not judged. Every other type never refuses by fast-f
 - No `tcp_lookahead` — TCP stops at `sniff`, as now.
 - Generators put refusals that need no name (`reject ip_version 6`) above `sniff`. This is a
   recommendation, not code.
+- A refusal of an outbound by fast-fail is never turned into a silent drop: it does not pass the
+  flood counter of `reject` rules (past 50 matches of a line in 30 s without `no_drop` a `reject`
+  rule drops silently). A `reject` rule, above `sniff` or matched in the lookahead, keeps that
+  counter as now (ALGORITHM O4). *Recommendation of AI PM 2026-12-19, not approved by the owner:*
+  generators put `"no_drop": true` on a `reject` line that matches every connection.
 
 ### Load errors
 
@@ -166,12 +171,13 @@ Touched upstream files, each edit behind `// lx:`; the details are in [PLAN.md](
 
 | File | Edit |
 |---|---|
-| `route/route.go` | 4 short blocks: the `sniff` case of `PreMatch` (entering the lookahead), the head of the action switch (the lookahead steps), after the rule loop (the final outbound in the lookahead), `preMatchFlow` (the judgement) |
+| `route/route.go` | 3 short blocks and 3 marked lines, all in `PreMatch`: the `sniff` case (entering the lookahead), the head of the action switch (the lookahead steps), after the rule loop (the final outbound in the lookahead); the calls for `route` and `route.final` go through the judgement wrapper `preMatchFlowLx` |
 | `option/rule_action.go` | 1 line: the `tcp_lookahead` field of `RouteActionSniff` |
 | `route/rule/rule_action.go` | 2 lines: the field of `RuleActionSniff` and its copy |
 | `route/router.go` | 2 lines: the resolved block read once at construction |
+| `option/rule.go` | 1 line: `tcp_lookahead` checked on the raw rule, before `badjson` drops an empty list |
 
-The sing-tun fork submodule is not touched. The merge zone is `PreMatch` and `preMatchFlow` of
+The sing-tun fork submodule is not touched. The merge zone is `PreMatch` of
 `route/route.go`, where [SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.md) already keeps its blocks.
 
 ## What we do not do

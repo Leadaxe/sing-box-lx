@@ -74,6 +74,8 @@ can only narrow `lx.fast_fail`; naming a check `lx.fast_fail` lacks is a load er
   packets) is accepted as now.
 - An application that keeps an unconnected UDP socket does not see the ICMP refusal.
 - ICMP flows are not judged.
+- A `reject` rule keeps its flood counter: past 50 matches of a line in 30 s without `no_drop` it
+  drops silently; a refusal of an outbound by fast-fail does not pass that counter.
 - With `tcp_lookahead` rules by name are not seen: a flow that the main pass would route by name
   elsewhere can be refused by a `reject` rule or by the final outbound. For IPv6 the application
   moves to IPv4. With the lookahead for IPv4 a config "allowed by a list of domains, the rest is

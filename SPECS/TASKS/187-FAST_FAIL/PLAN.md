@@ -31,12 +31,12 @@ signature anyway.
 | File | What |
 |---|---|
 | `option/lx_fast_fail.go` | `LXFastFail` (`true` / `false` / object) and `LXTCPLookahead` (`true` / `false` / object, `ip_version` list) with their `UnmarshalJSON` and the errors of C5; `resolveLXFastFail` and the cross check C6 over `options.Route.Rules`, called from `ResolveLX`; the resolved form in `LXResolved` |
-| `route/fast_fail_lx.go` | the judgement J1–J8, the group resolution of J1, the lookahead steps L1–L4, the log line G1. The facts are asked through a small interface of the package: `FastFailAddressesLx() (inet4, inet6 netip.Addr, known bool)` and `FastFailAllowedLx() []netip.Prefix` |
+| `route/fast_fail_lx.go` | the judgement J1–J8, the group resolution of J1, the lookahead steps L1–L4, the log line G1. The facts are asked through a small interface of the package: `FastFailAddressesLx() (inet4, inet6 netip.Addr, mtu uint32, known bool)` (the MTU is for J4) and `FastFailAllowedLx(address netip.Addr) bool`. The judgement with F is the wrapper `preMatchFlowLx` around the upstream `preMatchFlow` |
 | `protocol/wireguard/fast_fail_lx.go` | both methods: the cached port addresses (`PortAddresses()` of the transport, served from the config copy) and the static prefix list |
-| `transport/wireguard/fast_fail_lx.go` | the getter of `allowedAddress` (static, set at construction, also for a lazy endpoint) |
+| `transport/wireguard/fast_fail_lx.go` | `AllowedContainsLx`: a binary search over `allowedAddress` (a static sorted list, set at construction, also for a lazy endpoint) |
 | `protocol/openvpn/fast_fail_lx.go` | `FastFailAddressesLx` from the session state: `known` only while the tunnel is configured; a pushed `block-ipv6` drops IPv6 |
 | `protocol/openconnect/fast_fail_lx.go` | `FastFailAddressesLx` from the session state |
-| `option/lx_fast_fail_test.go`, `route/fast_fail_lx_test.go` | the tests of §5 |
+| `option/lx_fast_fail_test.go`, `route/fast_fail_lx_test.go`, `route/fast_fail_hits_lx_test.go`, `*/fast_fail_lx_test.go` in the packages of the facts | the tests of §5 |
 
 ## 3. Edits of upstream files
 
@@ -51,9 +51,10 @@ in a separate commit:
      (L3), the upstream cases are not entered;
    - after the rule loop, before the call for `route.final`: in the lookahead — L4.
    The result of the lookahead is formed before the deferred [SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.md) counter reads it (H2).
-2. `route/route.go`, `preMatchFlow`: after the outbound is found by its tag, the judgement J
-   with F (U2, T2); `refuse` → `PreMatchReject`. One place serves `route` and `route.final`;
-   the `bypass` branch is not judged (ALGORITHM U2).
+2. `route/route.go`, `PreMatch`: the calls of `preMatchFlow` for the `route` action and for
+   `route.final` are replaced by `preMatchFlowLx` — the judgement J with F (U2, T2), `refuse` →
+   `PreMatchReject`, then the upstream `preMatchFlow`. `preMatchFlow` itself is not edited: the
+   `bypass` branch calls it too, and that branch is not judged (ALGORITHM U2).
 3. `option/rule_action.go`: the field `TCPLookahead *LXTCPLookahead json:"tcp_lookahead,omitempty"`
    of `RouteActionSniff`.
 4. `route/rule/rule_action.go`: the field of `RuleActionSniff` and its copy in
@@ -61,6 +62,10 @@ in a separate commit:
 5. `route/router.go`: the resolved `lx.fast_fail` read once from the context in `NewRouter`.
    If a context lookup per new flow proves cheap enough in the benchmark of §5, this edit is
    dropped.
+6. `option/rule.go`, `Rule.UnmarshalJSONContext`: the check of `tcp_lookahead` on the raw JSON of
+   the rule. The rule action reaches its decoder through `badjson`, whose re-marshal drops an
+   empty list: without this line `{"ip_version": []}` would silently mean "both versions, no
+   check" instead of the error of C5.
 
 `option/lx.go` is our file: the `FastFail` field of `LXOptions` and the call in `ResolveLX` go
 behind `// lx:` like the other sub-blocks.
