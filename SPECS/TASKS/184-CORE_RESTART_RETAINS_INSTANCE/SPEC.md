@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: every core start in the same process keeps the previous instance alive |
-| Status | I (implemented) — red/green tests and a host stand with the emulator's profile; the emulator check is pending, see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md) |
+| Status | I (implemented) — red/green tests and a host stand with the emulator's profile; the emulator check is pending, see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md). Released in `v1.14.9-lx.55` (2026-12-12). Parts 1–2 (contract items 1–2) **removed 2026-12-14** ([`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98)): upstream no longer puts the instance logger into the std logger, see "Closed upstream"; part 3 (items 3–4) is held |
 | Source | emulator run of LxBox 2.26.3 on 2026-12-11: about 9–10 MB of live heap per core start that never comes back; the owner's go-ahead on 2026-12-11 |
 
 ## Problem
@@ -34,8 +34,7 @@ cost nothing. It grows when the core starts again without a new process:
 
 ## How it works now
 
-The code is upstream's and behaves the same on `lx`, on `lx-1.15` and on pure
-`upstream/stable`.
+Points 1–2 describe upstream before the sync of 2026-12-13: since then the instance no longer sets the std logger, see "Closed upstream". Points 3–7 are still upstream code and behave the same on `lx`, on `lx-1.15` and on pure `upstream/stable`.
 
 1. `daemon/instance.go`: a new instance makes its logger the process-wide
    std logger (`log.SetStdLogger`). Closing the instance never puts the old
@@ -79,11 +78,12 @@ reproduces them with a platform stub that keeps what it was given.
 
 ## Contract
 
-1. A closed instance is not reachable from the std logger: `Instance.Close`
-   puts back the logger the instance replaced, unless a newer instance has
-   taken the std logger over.
-2. The report recorders of a command server log through the std logger at
-   call time and keep no logger of their own.
+1. A closed instance is not reachable from the std logger: since upstream
+   `402569b6f` the instance does not set it at all (until 2026-12-14 our
+   `Instance.Close` put the replaced logger back).
+2. The report recorders of a command server keep `log.StdLogger()` taken when
+   the server is created (upstream code again); since that is no longer the
+   logger of an instance, they reach no instance.
 3. The platform gets objects that do not reach the instance:
    - the interface listener is a proxy; the monitor's `Close` detaches it, and
      a late platform callback is a no-op;
@@ -121,20 +121,21 @@ owner.
 
 ## Implementation
 
-- `daemon/instance_stdlogger_lx.go`: `stdLoggerSwapLx`, set on start,
-  restored on close.
-- `daemon/instance.go`: a field and two `// lx:` lines instead of
-  `log.SetStdLogger`.
+- Parts 1–2 (removed 2026-12-14): `daemon/instance_stdlogger_lx.go` with
+  `stdLoggerSwapLx`, its lines in `daemon/instance.go`, the forwarding std
+  logger and its lines in `oom_report.go` and `power_report.go`.
 - `experimental/libbox/platform_retain_lx.go`: the listener proxy, the tun
   options copy, the detached exchange context, the release of the network
-  manager, the forwarding std logger, with the reasons in comments.
+  manager, with the reasons in comments.
 - `// lx:` lines in `experimental/libbox/monitor.go`, `service.go`, `dns.go`,
-  `command_server.go`, `oom_report.go`, `power_report.go`.
+  `command_server.go`.
 - Tests: `experimental/libbox/platform_retain_lx_test.go`.
 
-The conflict zone on sync: the marked lines in the eight upstream files.
+The conflict zone on sync: the marked lines in the four upstream files.
 
 ## Removal condition
+
+Parts 1–2 are met (upstream `402569b6f`, 2026-12-13) and removed 2026-12-14. Part 3 waits for the last clause below.
 
 Upstream restores or stops replacing the std logger per instance, stops
 capturing `log.StdLogger()` in the recorders, and hands the platform objects
@@ -159,3 +160,35 @@ upstream counterpart changes; check the marked lines on every merge.
 - Acceptance item 3 — after the push, by the emulator owner session.
 - A real tun on the host (needs root): the tun options copy is checked by a
   unit test and by reading the getters.
+
+## Closed upstream
+
+| What | Commit | Date |
+|------|--------|------|
+| Our fix, all three parts | [`0eed30b5a`](https://github.com/Leadaxe/sing-box-lx/commit/0eed30b5a0ff4d3511842d0931e3a61f4a08355f) | 2026-12-11, released in `v1.14.9-lx.55` (2026-12-12) |
+| Upstream fix of parts 1–2 | [`402569b6f`](https://github.com/SagerNet/sing-box/commit/402569b6f98b8c55774343b19d3455f01128d0bd) "Fix the global logger retaining stopped service instances" | 2026-12-13 |
+| Parts 1–2 removed on our side | [`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98) | 2026-12-14 |
+
+**Parts 1–2 — done differently, with the same effect.** Upstream removed the
+`log.SetStdLogger(...)` call from `newInstance`: an instance never becomes the
+std logger, and the debug HTTP server logs through the logger of its box.
+Ours kept the call and put the old logger back in `Instance.Close`, and the
+recorders read the std logger at call time. Upstream did not touch the
+recorders: part 2 is closed as a consequence, since the std logger they keep
+is no longer an instance's. The upstream commit has a one-line message, no
+`Co-authored-by`, no issue or pull request; ours was public a day earlier,
+nothing shows it was taken from us.
+
+Difference: in a libbox process `log.StdLogger()` no longer writes into the
+log of the running instance. The OOM and power report recorders and the
+"start power report recorder" error of the command server write to the
+process default logger.
+
+**Part 3 stays ours.** It is contract items 3–4: the objects the core hands
+to the Android or Apple app (the interface listener, the tun options, the DNS
+query context, the network manager kept by the command server) reach the
+instance, and the app keeps them until its own garbage collection. Ours gives
+the app small objects cut off from the instance. `402569b6f` does not touch
+this; on `upstream/stable` of 2026-12-18 `monitor.go`, `service.go` and
+`dns.go` still hand over the monitor itself, the full tun options and the
+query context. Held on `lx` and `lx-1.15`.
