@@ -8,7 +8,9 @@ package wireguard
 
 import (
 	"context"
+	"net"
 	"net/netip"
+	"os"
 	"sync"
 	"testing"
 
@@ -35,9 +37,24 @@ func raceTogether(fns ...func()) {
 	group.Wait()
 }
 
+// refusingDialer stands in for the outbound dialer the protocol layer always
+// passes: its socket never comes up.
+type refusingDialer struct{}
+
+func (refusingDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	return nil, os.ErrInvalid
+}
+
+func (refusingDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	return nil, os.ErrInvalid
+}
+
 func newBuiltFakeEndpoint(t *testing.T) *Endpoint {
 	t.Helper()
 	e := newLazyTransportEndpoint(t, false, "10.0.0.2/32")
+	// The device can come up during a race (see below), and its client bind
+	// then dials: without a dialer that is a nil call in the receive routine.
+	e.options.Dialer = refusingDialer{}
 	if err := e.Rebuild(); err != nil {
 		t.Fatal(err)
 	}
@@ -68,8 +85,11 @@ func TestCloseRace_deviceAndAllowedIPsAgainstTeardown(t *testing.T) {
 	address := netip.MustParseAddr("192.0.2.9")
 	for range closeRaceRounds {
 		e := newBuiltFakeEndpoint(t)
-		// The fake tun device never reports EventUp, so the wireguard device
-		// stays down and opens no socket.
+		// The fake tun device never reports EventUp, but the device can still
+		// come up: Teardown flags the endpoint idle before it takes stateAccess,
+		// and a WritePackets in between resumes it through upstream's
+		// resumeLocked (no wake hook here; the protocol layer always sets one).
+		// The bind then opens and dials through refusingDialer.
 		if err := e.Start(false); err != nil {
 			t.Fatal(err)
 		}
