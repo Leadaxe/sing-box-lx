@@ -9,7 +9,7 @@
 | Type | R (sync) — moving the fork base from the 1.14 line (`upstream/stable`) to the 1.15 line (`upstream/testing`) |
 | Status | I (implemented) — 2026-11-05: `lx-1.15` contains `upstream/testing` (alpha.13 + 2), from then on the branch is synced slice by slice (the current one — in the row below, the progress — §5a); build and tests are green, live run on the NanoPi, prerelease `v1.15.0-lx.1-rc.1`; not merged into `lx` until the upstream beta (§5); the tails of §5a and a run on Android remain |
 | Branch | `lx-1.15` from `lx` = `ec4b85566` (v1.14.4-lx.31), worktree `../sing-box-lx-1.15` with its own copies of the four fork submodules (no symlinks) |
-| Upstream slice | `upstream/testing` = `f2f39e661` (2026-12-12, `v1.15.0-beta.1`), the eighth sync; the first pass went on `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). The branch is refilled by force-push: the hashes in §2–§4 are valid for the slice of the first pass |
+| Upstream slice | `upstream/testing` = `cabe4b238` (2026-12-19, `v1.15.0-beta.3` + 7), the ninth sync; the first pass went on `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). The branch is refilled by force-push: the hashes in §2–§4 are valid for the slice of the first pass |
 | Related | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md), [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (MASQUE), [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) (gvisor patch), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) (is removed), [117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117) (scope is already ours), memory: the 1.14 migration went in the `lx-1.14` branch |
 
 Owner's decision, 2026-11-05: "let's make a 1.15 branch and start preparing in it". Upstream is at alpha.13,
@@ -413,6 +413,39 @@ The build after resolving the conflicts **will not pass** without the work of §
     `protocol/tun`, `route`, `option`, `daemon` and the root package; `lx-ci` on the branch is green
     ([49006857651](https://github.com/Leadaxe/sing-box-lx/actions/runs/49006857651)).
   - Not checked: live WARP, IKEv2 against a server, a device, the AAR of this slice.
+- **2026-12-19, `lx` merged up to `61884abf1` (`v1.14.9-lx.56` + 23) and the ninth sync with `testing`**
+  (`f2f39e661` → `cabe4b238`, `v1.15.0-beta.3` + 7, 190 commits over `36e3f16fb`). The branch was refilled
+  again; `f2f39e661` is not in it, so the three-way merge takes it as the explicit base, recorded with
+  `upstream/testing` as the second parent. Merges: `be825e366` and `4b803aebf` (`lx`, with `lx.fast_fail`
+  of [187](../187-FAST_FAIL/SPEC.md) and the hotfix removals of 2026-12-14), `a9ed5b201` (`testing`).
+  - Forks. `sing-tun` `lx-1.15` = `9bd8573` (upstream `1f4fbb5fdec8`, no conflicts), `wireguard-go` `lx-1.15`
+    = `3fcd424` (upstream `1f513125c8ed`: the listen port kept after a failed bind); the lx delta of both is the
+    same before and after. `utls` did not move.
+  - libbox on sing-ffi (`f084c7b87`): upstream dropped gomobile, `cmd/internal/build_libbox` and the iterators.
+    The lx types of `experimental/libbox` moved to the same form — values with slice fields, results by value,
+    handler callbacks by value; the Java/Kotlin API of the AAR changes for upstream's and our types alike.
+    The AAR is built by `make -f Makefile.lx lx-libbox`: a copy of `ffi.json` with the lx tags (minus
+    `with_clash_api`, `with_usbip`, plus `with_xhttp`, `with_awg`, `with_lx_command`, `with_lx_chain`,
+    `with_lx_idle_suspend`, `with_trusttunnel`, `with_lx_impair`) and the NDK of our CI; `lx-ci`, `lx-build`
+    and `lx-release` call it. SPEC 016's accumulator went with upstream's `Connections`; of SPEC 184 part 3
+    only the listener proxy and the network-manager release are left.
+  - TLS `fragment` is one method (`segment`, `disorder`, `record`); `record_fragment` and the bool are
+    deprecated upstream. SPEC 060/156/163/165 sit on the method; an explicit `record_fragment: false` is kept
+    by `RecordFragmentSetLx` and written back. REALITY now wraps the ClientHello itself (as SPEC 088) and dropped
+    the MLKEM filter (as SPEC 083).
+  - Upstream WireGuard and Tailscale disco sniffers replaced ours; the protocol name is `tailscale-disco`. The
+    WireGuard shapes upstream's leaves (WARP reserved bytes, transport data) stay in `sniff.WireGuardLx` after it.
+  - `resolveOutbound` takes the metadata; `lx.fast_fail` resolves on a copy. S1–S20 pass on 1.15.
+  - WireGuard endpoint on upstream's `idle` flag; `RebindIfSessionStale` leaves an idle or paused device alone,
+    like upstream's `BindUpdate`. SPEC 161 sits in `openHTTP2` (upstream's own open timeout of HTTP/3 stays);
+    SPEC 093 on the gRPC lite request path. SPEC 179 removed: upstream applies `udp_timeout` itself.
+  - `pion/dtls` v3.1.16 and `klauspost/compress` v1.20.5 kept ahead of upstream's pins.
+  - Checked: build with `LX_TAGS`, without tags, linux/arm64; `go vet` of the tree with `LX_TAGS`; tests of
+    `route`, `option`, `common/tls`, `common/tlsfragment`, `common/sniff`, `transport/wireguard`,
+    `transport/http`, `transport/v2raygrpclite`, `transport/v2rayxhttp`, `protocol/masque`,
+    `protocol/wireguard`, `protocol/openvpn`, `protocol/openconnect`, `protocol/tailscale` (UDP),
+    `experimental/libbox`, `daemon`; `lx-ci` on the branch.
+  - Not checked: the AAR on a device and in L×Box, live WARP, IKEv2 and SSTP against a server.
 
 ## 6. Acceptance criteria
 

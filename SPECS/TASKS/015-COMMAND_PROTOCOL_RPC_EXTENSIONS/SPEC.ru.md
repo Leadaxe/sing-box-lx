@@ -47,7 +47,7 @@ LxBox переехал с Clash API на нативный CommandClient ([SPEC 0
 ### 2.1 Build-tag `with_lx_command` (§3.6 п.3)
 - Реальные handler'ы — за `//go:build with_lx_command`; файл-близнец `*_stub.go` за `//go:build !with_lx_command` возвращает `codes.Unimplemented` (образец: `daemon/started_service_usbip{,_stub}.go`).
 - Без тега сборка поведенчески эквивалентна upstream (новые RPC не обслуживаются). Регистрация самих RPC в `service` сгенерирована из `.proto` всегда — гейтится только рукописный handler.
-- Тег в `sharedTags` ([cmd/internal/build_libbox/main.go](../../../cmd/internal/build_libbox/main.go), `// lx:`-блок) — иначе RPC не попадёт в `libbox.aar`. Для десктопа — в `LX_TAGS` (`Makefile.lx`).
+- Тег в `sharedTags` ([cmd/internal/build_libbox/main.go](https://github.com/Leadaxe/sing-box-lx/blob/lx/cmd/internal/build_libbox/main.go), `// lx:`-блок) — иначе RPC не попадёт в `libbox.aar`. Для десктопа — в `LX_TAGS` (`Makefile.lx`).
 
 ### 2.2 Детерминированная регенерация proto (§3.6 п.5)
 Генерация была невоспроизводима: `make proto` ([Makefile](../../../Makefile)) шеллит системный `protoc` из PATH, `proto_install` ставит `protoc-gen-go@latest` / `protoc-gen-go-grpc@latest`.

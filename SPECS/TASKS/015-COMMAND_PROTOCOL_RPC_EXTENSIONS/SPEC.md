@@ -47,7 +47,7 @@ By CONSTITUTION §3.1(a) the feature is legal: (a1) LxBox needs it; (a2) it is u
 ### 2.1 Build tag `with_lx_command` (§3.6 item 3)
 - The real handlers are behind `//go:build with_lx_command`; the twin file `*_stub.go` behind `//go:build !with_lx_command` returns `codes.Unimplemented` (the pattern: `daemon/started_service_usbip{,_stub}.go`).
 - Without the tag the build is behaviorally equivalent to upstream (the new RPCs are not served). The registration of the RPCs themselves in `service` is always generated from `.proto` — only the handwritten handler is gated.
-- The tag in `sharedTags` ([cmd/internal/build_libbox/main.go](../../../cmd/internal/build_libbox/main.go), the `// lx:` block) — otherwise the RPC will not get into `libbox.aar`. For desktop — in `LX_TAGS` (`Makefile.lx`).
+- The tag in `sharedTags` ([cmd/internal/build_libbox/main.go](https://github.com/Leadaxe/sing-box-lx/blob/lx/cmd/internal/build_libbox/main.go), the `// lx:` block) — otherwise the RPC will not get into `libbox.aar`. For desktop — in `LX_TAGS` (`Makefile.lx`).
 
 ### 2.2 Deterministic proto regeneration (§3.6 item 5)
 The generation was not reproducible: `make proto` ([Makefile](../../../Makefile)) shells out to the system `protoc` from PATH, `proto_install` installs `protoc-gen-go@latest` / `protoc-gen-go-grpc@latest`.

@@ -57,7 +57,7 @@ lx extensions — those answer client requests and are not called by the daemon.
 the daemon was not in the AAR before either. Checked:
 `go list -deps ./experimental/libbox | grep sing-box/lxd` gives zero. The tag
 `with_lx_command` in `sharedTags`
-([cmd/internal/build_libbox/main.go:88](../../../cmd/internal/build_libbox/main.go))
+([cmd/internal/build_libbox/main.go:88](https://github.com/Leadaxe/sing-box-lx/blob/lx/cmd/internal/build_libbox/main.go))
 is there for the RPCs and stays untouched.
 
 ### Win7: minus the daemon, plus the same RPCs

@@ -39,7 +39,7 @@ LxBox (Android) управляет ядром **только** через Comman
 ## 3. Требования
 
 ### 3.1 Дроп `with_clash_api` — **только Android AAR**
-- Убрать `with_clash_api` из `sharedTags` ([cmd/internal/build_libbox/main.go](../../../cmd/internal/build_libbox/main.go), `// lx:`-блок). **Десктоп `LX_TAGS` (`Makefile.lx`) тег сохраняет** — см. §3.4.
+- Убрать `with_clash_api` из `sharedTags` ([cmd/internal/build_libbox/main.go](https://github.com/Leadaxe/sing-box-lx/blob/lx/cmd/internal/build_libbox/main.go), `// lx:`-блок). **Десктоп `LX_TAGS` (`Makefile.lx`) тег сохраняет** — см. §3.4.
 - Без тега (в AAR) подключается `include/clashapi_stub.go` — конфиг с `experimental.clash_api` получает `clash api is not included in this build, rebuild with -tags with_clash_api` (fail-fast, **не** молчаливый отказ).
 - lx-конфиги на Android `clash_api` не используют — управление идёт через CommandClient.
 - Сделано в `v1.14.0-lx.1-rc.1` (commit `57b5b5e5`) — но изначально ошибочно срезано и с десктопа, исправлено в §3.4.

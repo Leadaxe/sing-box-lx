@@ -39,7 +39,7 @@ LxBox (Android) controls the core **only** through CommandClient; `with_clash_ap
 ## 3. Requirements
 
 ### 3.1 Dropping `with_clash_api` — **Android AAR only**
-- Remove `with_clash_api` from `sharedTags` ([cmd/internal/build_libbox/main.go](../../../cmd/internal/build_libbox/main.go), the `// lx:` block). **The desktop `LX_TAGS` (`Makefile.lx`) keeps the tag** — see §3.4.
+- Remove `with_clash_api` from `sharedTags` ([cmd/internal/build_libbox/main.go](https://github.com/Leadaxe/sing-box-lx/blob/lx/cmd/internal/build_libbox/main.go), the `// lx:` block). **The desktop `LX_TAGS` (`Makefile.lx`) keeps the tag** — see §3.4.
 - Without the tag (in the AAR) `include/clashapi_stub.go` is linked in — a config with `experimental.clash_api` gets `clash api is not included in this build, rebuild with -tags with_clash_api` (fail-fast, **not** a silent refusal).
 - lx configs on Android do not use `clash_api` — control goes through CommandClient.
 - Done in `v1.14.0-lx.1-rc.1` (commit `57b5b5e5`) — but originally it was mistakenly cut from desktop too, fixed in §3.4.

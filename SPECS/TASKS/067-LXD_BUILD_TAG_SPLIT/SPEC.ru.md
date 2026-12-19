@@ -57,7 +57,7 @@ lx-расширениями — те отвечают на запросы кли
 демона в AAR не было и раньше. Проверено:
 `go list -deps ./experimental/libbox | grep sing-box/lxd` даёт ноль. Тег
 `with_lx_command` в `sharedTags`
-([cmd/internal/build_libbox/main.go:88](../../../cmd/internal/build_libbox/main.go))
+([cmd/internal/build_libbox/main.go:88](https://github.com/Leadaxe/sing-box-lx/blob/lx/cmd/internal/build_libbox/main.go))
 стоит ради RPC и остаётся нетронутым.
 
 ### Win7: минус демон, плюс прежние RPC
