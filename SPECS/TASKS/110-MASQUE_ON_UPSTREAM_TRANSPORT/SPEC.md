@@ -401,7 +401,7 @@ In total 43–89 lines in five upstream files against ~4.5 thousand lines of our
 | The endpoint name in the SNI is cut by DPI | The SNI is set by the app; there will be no default in the core any more |
 | The request URI is `https://cloudflareaccess.com` with no path | In upstream the path must start with `/`. Which `:path` we send with an empty path and whether it matters to WARP is not checked |
 | From some egress addresses QUIC is ignored without a refusal | Seam S4 |
-| There is no tunnel on HTTP/1.1: `GET` with `Upgrade` gets `404 Not Found`, `CONNECT` gets `400 Bad Request` (16 request forms, §12) | The short form does not accept `version: 1` (§13). With the version not set the upstream order h3 → h2 → h1 stays: the client reaches h1 only if the server negotiates `http/1.1` on TLS, and there WARP answers `404` |
+| There is no tunnel on HTTP/1.1: `GET` with `Upgrade` gets `404 Not Found`, `CONNECT` gets `400 Bad Request` (16 request forms, §12) | The short form does not accept `version: 1` (§13). With the version not set the upstream order h3 → h2 → h1 stays: the client reaches h1 if the server negotiates `http/1.1` on TLS, and there WARP answers `404` |
 
 ### 7.2 Features of the upstream implementation
 
@@ -577,6 +577,11 @@ go stale from a re-push of `testing` as long as upstream has not changed the cap
 - Upstream's CONNECT-UDP and HTTP proxy are not part of this task.
 
 ## 12. Results of the first pass (2026-11-05, `lx-1.15`)
+
+> This section is the record of the first pass. The seams of the `cloudflare` profile it lists
+> (among them S8, the HTTP/1.1 ban at run time with `ErrTunnelHTTP1Refused`) left the code when
+> upstream `v1.15.0-beta.1` brought keys for everything WARP needs. The current state is §13: of S8
+> only the load error of the short form with `version: 1` remains.
 
 Stand: NanoPi (OpenWrt 25.12, arm64), core `lx-1.15`, a new WARP registration (MASQUE), check
 `curl -x socks5h://… https://www.cloudflare.com/cdn-cgi/trace`.
