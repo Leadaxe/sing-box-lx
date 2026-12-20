@@ -204,7 +204,7 @@ the node is replaced with a live one at once. The `url`, `interval`, `idle_timeo
 | `tolerance` | `50` | in `fastest`: the switch threshold in ms, or `false` to hold the node until it fails; `true` is a startup error; not used outside `fastest` (a startup warning) |
 | `balancer.pool` | `3` | how many nodes the `balancer` pool holds; the `balancer` block is valid only with `mode: balancer` |
 | `balancer.pool_tolerance` | `0` | `0` — a pool of live nodes without comparing delays; `> 0` — the fastest ones, replaced when another wins by more than this many ms |
-| `balancer.sticky_hash` | `["process","domain"]` | what the flow-to-node binding key is built from: `process`, `domain`, `source_ip`, `dest_ip`, `dest_port`; `["none"]` turns it off |
+| `balancer.sticky_hash` | `["process\|source_ip", "base_domain\|process\|dest_ip"]` | what the flow-to-node binding key is built from: `process`, `domain`, `base_domain`, `source_ip`, `dest_ip`, `dest_port`; `\|` joins a chain, the first non-empty one counts; `["none"]` turns it off |
 
 ```jsonc
 {

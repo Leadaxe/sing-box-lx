@@ -66,15 +66,19 @@ const (
 
 // lx: SPEC 019 — balancer.sticky_hash key components.
 const (
-	URLTestStickyProcess  = "process"
-	URLTestStickyDomain   = "domain"
-	URLTestStickySourceIP = "source_ip"
-	URLTestStickyDestIP   = "dest_ip"
-	URLTestStickyDestPort = "dest_port"
+	URLTestStickyProcess    = "process"
+	URLTestStickyDomain     = "domain"
+	URLTestStickyBaseDomain = "base_domain"
+	URLTestStickySourceIP   = "source_ip"
+	URLTestStickyDestIP     = "dest_ip"
+	URLTestStickyDestPort   = "dest_port"
+	// URLTestStickyChain joins components into a chain within one element of the list:
+	// the element takes the first non-empty value, left to right.
+	URLTestStickyChain = "|"
 	// URLTestStickyNone explicitly disables stickiness: sticky_hash: ["none"]. A bare [] cannot
 	// be used because the config decoder (badjson.UnmarshallExcludedContext) re-marshals the
 	// struct and collapses an empty array to nil, which is indistinguishable from "omitted" —
-	// so an explicit sentinel is required. Omitted → default [process, domain].
+	// so an explicit sentinel is required. Omitted → the default list (newBalancer).
 	URLTestStickyNone = "none"
 )
 

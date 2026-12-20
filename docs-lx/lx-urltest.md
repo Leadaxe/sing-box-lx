@@ -228,10 +228,10 @@ not, a startup warning says so.
 |-----|------|---------|---------|
 | `pool` | int | `3` | how many nodes the pool holds. `0` or omitted — `3`; negative is an error. The pool holds no more nodes than `outbounds` has |
 | `pool_tolerance` | int (ms) | `0` | `0` — the pool is filled with live nodes without comparing delays, and the check stops once it has found `pool` live nodes plus a reserve of `max(⌈pool/2⌉, 1)`; the mode for large lists. `> 0` — every node is checked and the pool keeps the fastest `pool`; a pool node is replaced only when an outside node beats it by more than `pool_tolerance` ms |
-| `sticky_hash` | string[] | `["process","domain"]` | what the binding key is built from (see [Slot-hash binding](#slot-hash-binding)): `process`, `domain`, `source_ip`, `dest_ip`, `dest_port`. Omitted or `[]` — the default. Only `["none"]` turns the binding off |
+| `sticky_hash` | string[] | `["process\|source_ip", "base_domain\|process\|dest_ip"]` | what the binding key is built from (see [Slot-hash binding](#slot-hash-binding)): `process`, `domain`, `base_domain`, `source_ip`, `dest_ip`, `dest_port`, or a chain of them with `\|`. Omitted or `[]` — the default. Only `["none"]` turns the binding off |
 
 > ⚠️ `"sticky_hash": []` does not turn the binding off. The sing-box config decoder reads an
-> empty array as an omitted field, that is, as `["process","domain"]`. `["none"]` turns the
+> empty array as an omitted field, that is, as the default. `["none"]` turns the
 > binding off; `none` together with another component is an error.
 
 The number of slots does not change: a dead node's slot stays empty until a live replacement is
@@ -256,10 +256,25 @@ on their nodes, and their connections are not reopened. With `pool_tolerance > 0
 check can swap a slot's live node for a faster one — that is the point of the mode; the slot's
 keys move to the new node.
 
-By default the key is the process and the destination domain. `domain` is the domain from the
-original request, and it stays filled after the router resolves the domain to an IP. Keep
-`domain` in the key for domain traffic: `dest_ip` is empty until the resolve, so a key of only
-`source_ip`/`dest_ip`/`dest_port` puts every such flow of one source on one slot.
+By default the key is the program and the site: `["process|source_ip", "base_domain|process|dest_ip"]`.
+`|` joins a chain, and the first component of it that has a value is taken. So a connection with no
+known program (a router serving its local network) is told apart by the address of the device, and one
+with no domain — by the program, then by the destination address.
+
+`base_domain` is the site: `auth.example.com` and `api.example.com` give `example.com`, so the
+subdomains of a site go through one node and the site sees one address. The ending is looked up in the
+Public Suffix List built into the core: `shop.example.co.uk` gives `example.co.uk`, and
+`alice.github.io` and `bob.github.io` stay different sites. `domain` is the full name: subdomains may
+go through different nodes.
+
+Both take the domain from the original request, and it stays filled after the router resolves the
+domain to an IP. Keep one of them in the key for domain traffic: `dest_ip` is empty until the resolve,
+so a key of only `source_ip`/`dest_ip`/`dest_port` puts every such flow of one source on one slot.
+
+With `base_domain` a site moves as a whole. A host refused on the node of the site goes to the next
+node; once it gets an answer there, the whole site moves after it. A host refused everywhere goes round
+alone and returns, and the site stays. Between two checks of the group a site moves at most `pool`
+times, then it stands until the next check ([a site moves as a whole](../SPECS/TASKS/019-URLTEST/HISTORY.md#sticky-base-domain-2026-12-20)).
 
 ### Pool self-heal
 
@@ -330,9 +345,13 @@ Limits:
 - A node that takes longer than 15 s on half of its probes is struck out as silent.
 - If the reserve is struck out or empty, a large group with a small pool can take minutes to find
   a replacement.
-- A destination stays on its new slot until the core restarts. The table holds 1024 keys, and the
-  oldest drops out when it is full. A destination closed through every pool node returns to its
+- A destination stays on its new slot until the core restarts. The table holds 8000 hosts and
+  sites, about 1 MB, and the oldest drops out when it is full. A destination closed through every pool node returns to its
   own slot until the next check or network change.
+- A site whose hosts need different nodes changes its node up to `pool` times after each check. An
+  answer is the first byte from the destination: a page saying "access denied" is an answer too.
+- While the core sees no default route, or the device sleeps, the scheduled check does not run, and the
+  count of moves stays; a manual check or a network change resets it.
 - With stickiness off (`sticky_hash: ["none"]`) destinations do not move; dead and quarantined
   nodes are still skipped.
 - UDP is covered in part: a flow that fails to open is retried and a dead node is struck out for
@@ -374,7 +393,7 @@ definitions and constants in [ALGORITHM.md](../SPECS/TASKS/019-URLTEST/ALGORITHM
   "balancer": {
     "pool": 3,
     "pool_tolerance": 0,
-    "sticky_hash": ["process", "domain"]   // ["none"] to disable stickiness
+    "sticky_hash": ["process|source_ip", "base_domain|process|dest_ip"]   // the default; ["none"] to disable stickiness
   }
 }
 ```

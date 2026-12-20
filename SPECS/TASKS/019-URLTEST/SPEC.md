@@ -51,16 +51,59 @@ and the decision log are in the [019](HISTORY.md#task-019) entry.
 - **Slots are fixed.** The pool is an array of `min(pool, len(outbounds))` slots. Nodes change inside
   a slot, slots are not reordered; a live node never changes its slot number. Ranking by delay is a
   separate computation to find the worst one, not a reordering.
-- **Sticky is `slot[hash64(key) % pool]`**, FNV-64a, no table and no memory. The key is the
-  `sticky_hash` components in array order joined with `\x00`: `process` (Android package name or
-  process path), `domain` (the domain of the original request, not the IP), `source_ip`, `dest_ip`,
-  `dest_port`. An empty component is an empty string; all empty is one fixed slot. Without sticky it
-  is a `uint64` counter modulo `pool`, reduced in `uint64` before narrowing.
+- **Sticky is `slot[hash64(key) % pool]`**, FNV-64a, no table and no memory. The key is the values
+  of the `sticky_hash` elements in array order joined with `\x00`. An element is one component or a
+  chain of components through `|`; the value of a chain is the first non-empty value of its
+  components, left to right. The components: `process` (Android package name or process path),
+  `domain` (the full host name of the original request, not the IP), `base_domain` (the same name cut
+  down to its base domain, see below), `source_ip`, `dest_ip`, `dest_port`. An empty element is an
+  empty string; all empty is one fixed slot. Without sticky it is a `uint64` counter modulo `pool`,
+  reduced in `uint64` before narrowing.
+- **The default is `["process|source_ip", "base_domain|process|dest_ip"]`.** The first element says who opens the
+  connection, the second — where to:
+
+  | Where the core runs | Connection with a host name | Connection without a name |
+  |---|---|---|
+  | A phone or a computer: the core knows the program | program + site | program + program: everything of one program that has no name goes through one node |
+  | A router forwarding the traffic of other devices: no program | address of the device + site | address of the device + destination address |
+
+  The same list is what L×Box, the launcher and a router config are recommended to write.
+- **`base_domain` puts a site with all its subdomains on one slot**
+  ([issue #95](https://github.com/Leadaxe/sing-box-lx/issues/95)). The name is taken where `domain` takes it, in lower case,
+  without the trailing dot, an internationalized name in its ASCII form (`xn--…`). The base domain
+  is the longest ending of the name found in the Public Suffix List built into the core, its
+  section of private suffixes included, plus one label to the left of it:
+
+  | Name in the connection | Value of `base_domain` |
+  |---|---|
+  | `example.com`, `www.example.com`, `auth.example.com` | `example.com` |
+  | `api.shop.example.co.uk` | `example.co.uk` |
+  | `user.github.io`, `docs.user.github.io` | `user.github.io` |
+  | `localhost`, `co.uk`, `github.io` — one label, or the name is itself a public suffix | the name itself |
+  | not a valid host name (an empty label, a label longer than 63 characters) | the name as it came, not normalized |
+  | no name, or an IP address in its place | empty: a chain goes on to its next component |
+
+  `_` in a label does not make a name invalid. `domain` and `base_domain` in one list are accepted:
+  the full name then separates the subdomains again, and the group keeps no record of a site.
+- **With `base_domain` a site moves to another node as a whole**
+  ([ALGORITHM_BALANCER §4.4](ALGORITHM_BALANCER.md#44-the-destination-is-unavailable-through-the-node),
+  K6–K7). The hosts of a site start on one slot. A host that is refused there is shifted to the next
+  slot alone, as any key is. When a connection of such a host gets an answer — the first byte from
+  the destination, on the automatic retry through another node as well — the whole site moves to
+  the node of that answer, and what the group remembered about the hosts of the site (shifts,
+  counters, "the problem is in the address" marks) is erased. A host that answers nowhere never moves
+  the site: it goes round the pool alone, gets the mark and returns to the slot of the site. A site
+  moves no more than `pool` times between two checks of the group (the scheduled one, a manual one,
+  a network change signal), and answers do not reset this count. After that it stays on the node of
+  the last answer; its hosts go on each on its own by the rules of a single key, where an answer
+  does reset the count. A group whose keys take no value from `base_domain` keeps no record of a
+  site, and nothing changes for it.
 - **Selection is for a new connection only.** Existing connections stay on their node; a UDP/QUIC
   session stays whole on one node.
 - **A dead, quarantined and empty slot is bypassed by selection** while the pool has a live one: with
   sticky the keys of live slots do not move, the keys of skipped ones spread over the live ones
-  evenly and deterministically; without sticky the rotation goes over the live ones. No live ones —
+  evenly and deterministically, the hosts of one site together; a key with a shift of its own takes
+  the next live slot; without sticky the rotation goes over the live ones. No live ones —
   selection as without the bypass. A slot under suspicion is bypassed only while there is a slot
   without suspicion ([ALGORITHM_BALANCER §4.3](ALGORITHM_BALANCER.md#43-suspicion-of-a-slot)).
 - **A slot node without the needed network** (a TCP-only node for UDP) — the connection goes to the
@@ -104,7 +147,7 @@ The block of an outbound with `type: urltest`.
 | `balancer` | object | — | only with `mode: balancer`, otherwise a start error; with `balancer` and no object — defaults |
 | `balancer.pool` | integer ≥ 1 | 3 | `0` and missing mean 3; negative is a start error |
 | `balancer.pool_tolerance` | 0…15000 ms | 0 | `0` — keep `pool` live ones, the first found; `> 0` — the best by delay with displacement; above 15000 is a start error |
-| `balancer.sticky_hash` | list of `process`, `domain`, `source_ip`, `dest_ip`, `dest_port` | `["process","domain"]` | `[]` and missing mean the default; `["none"]` — sticky off; `none` together with a component and an unknown component are a start error |
+| `balancer.sticky_hash` | list of elements; an element is `process`, `domain`, `base_domain`, `source_ip`, `dest_ip`, `dest_port` or a chain of them through `\|` | `["process\|source_ip", "base_domain\|process\|dest_ip"]` | `[]` and missing mean the default; `["none"]` — sticky off; `none` together with anything else, an unknown component and an empty component of a chain are a start error |
 | `url` | URL | `https://www.gstatic.com/generate_204` | probe address; a node that does not pass it is dead for the group |
 | `interval` | duration | 3m | period of the scheduled check and of penalty halving |
 | `idle_timeout` | duration | 30m | the group timer stops without traffic; not less than `interval` |
@@ -113,6 +156,10 @@ The block of an outbound with `type: urltest`.
 Warnings at start: a former mode name; `tolerance` in `failover`; `tolerance: false` in `balancer`; a
 numeric `tolerance` in `balancer` while `pool_tolerance` is not set; a `failover` group member
 without UDP (`WARN` with the node name).
+
+A core older than the release with `base_domain` and chains does not start with them (unknown
+component): a program that writes the config uses the new form only after checking the core version.
+A list written before, `["process","domain"]` included, works as it did.
 
 `[]` in `sticky_hash` does not turn sticky off: config parsing collapses an empty list into "key not
 set", so the only way to turn it off is `["none"]`. Check the semantics of list keys with a live
@@ -243,9 +290,12 @@ The full lists are [ALGORITHM §6](ALGORITHM.md#6-what-must-hold) and
 - one run in flight per group, no more than one forced run per 5 s (I4);
 - a UDP error does not change a record in any mode except the balancer (I5);
 - a measurement from the app does not change liveness (I7);
-- in `balancer` a live node does not change its slot, the keys of live slots do not move, a
+- in `balancer` a live node does not change its slot, the keys of live slots do not move other than
+  by the rules of a refused destination (a key shift, a move of a site, §2), a
   replacement is only by a candidate that answered, "the network is down" is not derived from probes,
-  a freeze is only on a platform signal.
+  a freeze is only on a platform signal;
+- in `balancer` with `base_domain` a host that answers through no node does not move its site, and a
+  site moves no more than `pool` times between two checks of the group (I12, I13).
 
 ## 8. Limits
 
@@ -260,6 +310,22 @@ The full lists are [ALGORITHM §6](ALGORITHM.md#6-what-must-hold) and
 - Balancing is by slots, not by load; `least_connection`, weights and a separate `loadbalance` type
   are not done.
 - Self-healing sees only connections through the group; a close without a byte is not retried.
+- An answer is the first byte from the destination. The core does not see what is inside: a page
+  with a refusal is an answer, and a site follows a host that got one.
+- A site that no pool node serves for all its hosts changes its node up to `pool` times after each
+  check of the group, then stands until the next one.
+- The group remembers up to 8000 hosts and sites with refusals, about 1 MB. When the table is full
+  the record created first goes, in use or not: its site returns to the starting node, and the count
+  of its moves starts anew.
+- Without a scheduled check the count of moves and the marks are not lifted by time: the core sees no
+  default route (it takes the network for absent and stops the timer of the group), the device sleeps,
+  the group has had no connections for `idle_timeout`, the group is out of the active tree with idle
+  suspend on, or no probe of the check answered. A manual check with an answer and a network change
+  signal lift them in any case.
+- `source_ip` on a router with IPv6 in the local network: one device comes from several addresses,
+  an IPv4 one and IPv6 ones, and its connections to one site can get different keys.
+- A connection whose program the core did not find gets the sender's address in place of it
+  (`process|source_ip`) and can land on another node than the rest of that program.
 - A measurement of one item in the clash API stays upstream and writes to the store.
 - Huge groups are a config matter: the core does not introduce a ceiling or segmentation.
 - Showing modes, penalties, the pool and the check state is a task of L×Box and the launcher.
@@ -348,6 +414,14 @@ branching by mode), `constant/proxy.go` (mode names), `option/group.go` (the `to
   after it in an outage stay with the pool nodes until a check with a control (2026-11-26;
   [019, chronology](HISTORY.md#task-019-history)).
 - `passive_check` is removed with no compatibility period (2026-10-07; [116](HISTORY.md#task-116)).
+- `base_domain`, chains through `|` and the default `["process|source_ip", "base_domain|process|dest_ip"]`
+  (2026-12-20; [chronology](HISTORY.md#sticky-base-domain-2026-12-20)): the starting slot is by the
+  site; a host with a shift that got an answer moves the whole site, the answer on a retry counts,
+  the records of all hosts of the site are erased on a move; a site has one circle of moves that
+  answers do not reset, lifted by a check of the group; a single host keeps its rules, an answer
+  resets its count; a refusal page is an answer. Rejected: one record of refusals per site without
+  host records, a common ceiling for single hosts, lifting the ceiling only on a pool change, `?` as
+  the chain sign.
 - Huge groups are a config matter, not the core's.
 
 ## 12. Open
@@ -361,6 +435,11 @@ branching by mode), `constant/proxy.go` (mode names), `option/group.go` (the `to
 - **Fill during a balancer run** (change of 2026-12-09, [chronology](HISTORY.md#balancer-fill-batch-2026-12-09)) is not verified on an emulator and a device: the core log must no longer contain a "takes the dead slot of" line about a node that itself took the slot in the same batch.
 - **No unit tests** for skipping a run on a network change (N2), the `selected_udp` fill and the
   `WARN` at `failover` start (the last one is confirmed by a stand).
+- **`base_domain`, chains and the new default** (2026-12-20,
+  [chronology](HISTORY.md#sticky-base-domain-2026-12-20)) are in the code with unit tests
+  per rule; scenarios 39–44 were run on a board with refusals of chosen nodes. Not checked: live
+  traffic. Left: the forms of L×Box and the launcher
+  know five component names, drop an unknown one on save and cannot write a chain.
 - **Consumers.** L×Box and the launcher: the new mode names in generators, the `failover` form with a
   node order, `selected_udp`, the move to `GetGroup` together with the `lx.51` pin, `GetPoolState`
   and the pool self-healing fields.

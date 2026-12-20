@@ -231,18 +231,20 @@ func TestRRShift_ipWithoutDomain(t *testing.T) {
 	}
 }
 
-// The table holds at most 1024 keys and drops the oldest.
+// The table holds at most 8000 records and drops the one created first.
 func TestRRShift_tableBounded(t *testing.T) {
 	var table rrShiftTable
 	table.access.Lock()
-	for key := uint64(1); key <= 3000; key++ {
+	const last = 3 * rrShiftTableSize
+	shiftOf := func(key uint64) int { return table.shiftOf(rrKey{table: key}) }
+	for key := uint64(1); key <= last; key++ {
 		table.entry(key).shift = 1
 	}
 	table.access.Unlock()
 	if len(table.entries) != rrShiftTableSize || table.size.Load() != rrShiftTableSize {
 		t.Fatalf("the table must hold %d keys, got %d", rrShiftTableSize, len(table.entries))
 	}
-	if table.shiftOf(1) != 0 || table.shiftOf(3000) != 1 || table.shiftOf(3000-rrShiftTableSize+1) != 1 || table.shiftOf(3000-rrShiftTableSize) != 0 {
+	if shiftOf(1) != 0 || shiftOf(last) != 1 || shiftOf(last-rrShiftTableSize+1) != 1 || shiftOf(last-rrShiftTableSize) != 0 {
 		t.Fatal("the oldest keys go first")
 	}
 }

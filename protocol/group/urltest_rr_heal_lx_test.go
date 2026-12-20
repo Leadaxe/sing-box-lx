@@ -225,7 +225,7 @@ func (f *healFixture) failAt(ctx context.Context, tag string, start time.Time) (
 // testPick is the pick of a connection to destination that started at start.
 func (s *URLTest) testPick(ctx context.Context, destination M.Socksaddr, start time.Time) rrPick {
 	key := s.balancer.rrKeyOf(ctx, destination)
-	return rrPick{key: key, shift: s.balancer.memory.shifts.shiftOf(key.table), start: start}
+	return rrPick{key: key, shift: s.balancer.memory.shifts.shiftOf(key), start: start}
 }
 
 // waitCheck waits for the check and the life probes in flight to end and clears

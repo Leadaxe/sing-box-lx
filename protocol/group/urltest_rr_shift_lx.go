@@ -6,9 +6,13 @@ package group
 // key shift K1–K5 (§4.4), the slot counters and the quarantine Q1–Q4 (§4.5).
 //
 // How it is kept, per group (rrMemory in the balancer):
-//   - the shift table: rrShiftTableSize keys, the oldest dropped first, read by the
+//   - the shift table: rrShiftTableSize records, the oldest dropped first, read by the
 //     pick under a read lock behind an atomic size; the key of the table is hashed
 //     from the sticky key and the destination without building strings (rrKeyOf);
+//   - the record of a base key (K6, K7) is in the same table: the shift of a site and
+//     the number of its moves. A move erases the records of the hosts of the site in
+//     place (moveBase) and gives the site a shift above every shift handed out
+//     before, so one number tells a connection picked before the move;
 //   - the K2 memory: a ring of rrK2Size records with an index; a record is the first
 //     soft sign and the tracker it was taken on (the evidence the group still holds);
 //   - the counters of the slots and strikes(n) under one lock, the quarantine an
@@ -19,13 +23,13 @@ import (
 	"net/netip"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
-	"github.com/sagernet/sing/common"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -34,20 +38,21 @@ import (
 type rrKey struct {
 	sticky uint64     // hash of the sticky key: the slot
 	table  uint64     // hash of the table key: the sticky key plus the destination
+	base   uint64     // hash of the base key (§1): the record of the site; 0 without one
 	domain string     // the destination domain, for the log
 	addr   netip.Addr // the destination IP without a domain, for the log
-	port   uint16     // the destination port, for the log when the sticky key holds it
+	port   uint16     // the destination port when the sticky key holds it, for the log
 	valid  bool       // stickiness is on
 }
 
 // label is the destination of the key, for the log: an IP destination carries its
 // port when the sticky key holds the port (dest_port).
-func (k rrKey) label(stickyHash []string) string {
+func (k rrKey) label() string {
 	if k.domain != "" {
 		return k.domain
 	}
 	if k.addr.IsValid() {
-		if k.port != 0 && common.Contains(stickyHash, C.URLTestStickyDestPort) {
+		if k.port != 0 {
 			return netip.AddrPortFrom(k.addr, k.port).String()
 		}
 		return k.addr.String()
@@ -100,64 +105,100 @@ func fnvAddr(hash uint64, addr netip.Addr) uint64 {
 	return fnvBytes(hash, addr.AppendTo(scratch[:0]))
 }
 
-// stickyHashOf is the slot hash of a connection: FNV-1a, 64 bit, over the sticky
-// components joined by NUL, each in its text form (stickyComponent) — computed
-// without building the key. The layout of the sticky slots rests on it.
-func (b *balancer) stickyHashOf(metadata *adapter.InboundContext, destination M.Socksaddr) uint64 {
+// stickyTaken is which components gave the sticky key of a connection a value.
+type stickyTaken struct {
+	domain, baseDomain, destIP, destPort bool
+}
+
+// stickyHashOf is the slot hash of a connection: FNV-1a, 64 bit, over the values of
+// the sticky elements joined by NUL, each in its text form (stickyComponent) —
+// computed without building the key. The value of a chain is the first non-empty one
+// of its components. The layout of the sticky slots rests on it.
+func (b *balancer) stickyHashOf(metadata *adapter.InboundContext, destination M.Socksaddr) (uint64, stickyTaken) {
 	hash := uint64(fnvOffset64)
-	for i, component := range b.stickyHash {
+	var taken stickyTaken
+	for i, element := range b.stickyHash {
 		if i > 0 {
 			hash = fnvString(hash, "\x00")
 		}
-		switch component {
-		case C.URLTestStickySourceIP:
-			if metadata != nil && metadata.Source.Addr.IsValid() {
-				hash = fnvAddr(hash, metadata.Source.Addr)
+		for {
+			// No strings.Cut: pick runs this for every connection.
+			next := strings.IndexByte(element, C.URLTestStickyChain[0])
+			component := element
+			if next >= 0 {
+				component = element[:next]
 			}
-		case C.URLTestStickyDestIP:
-			if destination.Addr.IsValid() {
-				hash = fnvAddr(hash, destination.Addr)
+			var found bool
+			if hash, found = taken.add(hash, component, metadata, destination); found || next < 0 {
+				break
 			}
-		case C.URLTestStickyDestPort:
-			if destination.Port != 0 {
-				var scratch [8]byte
-				hash = fnvBytes(hash, strconv.AppendUint(scratch[:0], uint64(destination.Port), 10))
-			}
-		default:
-			hash = fnvString(hash, stickyComponent(component, metadata, destination))
+			element = element[next+1:]
 		}
 	}
-	return hash
+	return hash, taken
+}
+
+// add continues the slot hash over the value of component and records the component;
+// false when it has no value.
+func (t *stickyTaken) add(hash uint64, component string, metadata *adapter.InboundContext, destination M.Socksaddr) (uint64, bool) {
+	var value string
+	switch component {
+	case C.URLTestStickyDomain:
+		value = stickyDomain(metadata, destination)
+		t.domain = t.domain || value != ""
+	case C.URLTestStickyBaseDomain:
+		value = stickyBaseDomain(stickyDomain(metadata, destination))
+		t.baseDomain = t.baseDomain || value != ""
+	case C.URLTestStickySourceIP:
+		if metadata == nil || !metadata.Source.Addr.IsValid() {
+			return hash, false
+		}
+		return fnvAddr(hash, metadata.Source.Addr), true
+	case C.URLTestStickyDestIP:
+		if !destination.Addr.IsValid() {
+			return hash, false
+		}
+		t.destIP = true
+		return fnvAddr(hash, destination.Addr), true
+	case C.URLTestStickyDestPort:
+		if destination.Port == 0 {
+			return hash, false
+		}
+		t.destPort = true
+		var scratch [8]byte
+		return fnvBytes(hash, strconv.AppendUint(scratch[:0], uint64(destination.Port), 10)), true
+	default:
+		value = stickyComponent(component, metadata, destination)
+	}
+	return fnvString(hash, value), value != ""
 }
 
 // rrTarget returns the destination of a connection — the domain, else the IP —
 // and whether the sticky key already holds it.
-func (b *balancer) rrTarget(metadata *adapter.InboundContext, destination M.Socksaddr) (string, netip.Addr, bool) {
-	var domain string
-	if metadata != nil && metadata.Domain != "" {
-		domain = metadata.Domain
-	} else {
-		domain = destination.Fqdn
-	}
-	if domain != "" {
-		return domain, netip.Addr{}, common.Contains(b.stickyHash, C.URLTestStickyDomain)
+func rrTarget(metadata *adapter.InboundContext, destination M.Socksaddr, taken stickyTaken) (string, netip.Addr, bool) {
+	if domain := stickyDomain(metadata, destination); domain != "" {
+		return domain, netip.Addr{}, taken.domain
 	}
 	if destination.Addr.IsValid() {
-		return "", destination.Addr, common.Contains(b.stickyHash, C.URLTestStickyDestIP)
+		return "", destination.Addr, taken.destIP
 	}
 	return "", netip.Addr{}, true
 }
 
 // rrKeyOf returns the shift-table key of a connection; invalid without stickiness.
-// It builds no strings: pick computes it for every connection.
+// It builds no strings, except for the base domain of a name with capitals or
+// non-ASCII letters: pick computes it for every connection.
 func (b *balancer) rrKeyOf(ctx context.Context, destination M.Socksaddr) rrKey {
 	if len(b.stickyHash) == 0 {
 		return rrKey{}
 	}
 	metadata := adapter.ContextFrom(ctx)
-	sticky := b.stickyHashOf(metadata, destination)
-	key := rrKey{sticky: sticky, table: sticky, port: destination.Port, valid: true}
-	domain, addr, inKey := b.rrTarget(metadata, destination)
+	sticky, taken := b.stickyHashOf(metadata, destination)
+	key := rrKey{sticky: sticky, table: sticky, valid: true}
+	if taken.destPort {
+		key.port = destination.Port
+	}
+	domain, addr, inKey := rrTarget(metadata, destination, taken)
 	key.domain, key.addr = domain, addr
 	if !inKey {
 		hash := fnvString(sticky, "\x00\x00")
@@ -167,21 +208,40 @@ func (b *balancer) rrKeyOf(ctx context.Context, destination M.Socksaddr) rrKey {
 			key.table = fnvAddr(hash, addr)
 		}
 	}
+	if taken.baseDomain && !taken.domain {
+		// Apart from the table keys: a key that holds its destination is the sticky key.
+		key.base = fnvString(sticky, "\x00\x01")
+	}
 	return key
 }
 
 // --- shift table -----------------------------------------------------------------
 
+// rrShiftEntry is the record of a key or of a base key (site). Its shift counts from
+// the slot of the hash. A key with shift 0 has no shift of its own: it stands on the
+// slot of its base key, without one on the slot of the hash.
 type rrShiftEntry struct {
 	shift  int
-	marked bool         // K5: an address problem
-	run    atomic.Int32 // K5: shifts in a row with no ANSWER to the key
+	base   uint64        // the base key of the key (setBase); 0 without one
+	next   *rrShiftEntry // the next record in the list of hosts the base key falls into
+	site   bool          // the record of a base key: shift and moves only
+	moves  int           // K7: moves of the base key since the marks were lifted
+	marked bool          // K5: an address problem
+	run    atomic.Int32  // K5: shifts in a row with no ANSWER to the key
 	// The current shift made by K2 from k2From to k2To (k2 set), and whether it
-	// rested on a SILENT: a cancelled SILENT takes it back (§2).
+	// rested on a SILENT: a cancelled SILENT takes it back (§2). k2Own is the shift of
+	// its own the key had before: 0 when k2From was the shift of the base key.
 	k2       bool
 	k2Silent bool
 	k2From   int
 	k2To     int
+	k2Own    int
+}
+
+// erase drops what the record of a key holds (K6).
+func (e *rrShiftEntry) erase() {
+	e.shift, e.marked, e.k2, e.k2Silent = 0, false, false, false
+	e.run.Store(0)
 }
 
 // rrShiftCause is the rule that shifts a key.
@@ -193,14 +253,52 @@ const (
 	rrShiftK2Silent                     // the second soft sign, one of the two a SILENT
 )
 
-// rrShiftTable is the shift table of a group: at most rrShiftTableSize keys, the
-// oldest dropped first.
+// rrShiftTable is the shift table of a group: at most rrShiftTableSize records of keys
+// and base keys, the one created first dropped first.
 type rrShiftTable struct {
 	access  sync.RWMutex // pick reads under RLock
 	entries map[uint64]*rrShiftEntry
 	ring    []uint64 // insertion order
 	next    int      // the oldest entry of a full ring
 	size    atomic.Int32
+	// high is the highest shift handed out to a key with a base key or to a base key. A
+	// move takes one above it: no connection picked before the move has that shift, so
+	// none shifts its key after it (§4.4).
+	high int
+	// hosts lists the records with a base key, by the rest of the base key: a move finds
+	// the hosts of its site without going over the table.
+	hosts [rrShiftHostLists]*rrShiftEntry
+}
+
+// rrShiftHostLists is the number of the lists of hosts: 8 records in one on average
+// with the table full.
+const rrShiftHostLists = 1024
+
+// setBase makes e a record of a key of base; the caller holds access.
+func (t *rrShiftTable) setBase(e *rrShiftEntry, base uint64) {
+	if e.base == base {
+		return
+	}
+	t.dropBase(e)
+	if base != 0 {
+		list := &t.hosts[base%rrShiftHostLists]
+		e.base, e.next = base, *list
+		*list = e
+	}
+}
+
+// dropBase takes e out of the list of its base key; the caller holds access.
+func (t *rrShiftTable) dropBase(e *rrShiftEntry) {
+	if e.base == 0 {
+		return
+	}
+	for link := &t.hosts[e.base%rrShiftHostLists]; *link != nil; link = &(*link).next {
+		if *link == e {
+			*link = e.next
+			break
+		}
+	}
+	e.base, e.next = 0, nil
 }
 
 // entry returns the entry of key, creating it; the caller holds access.
@@ -214,7 +312,9 @@ func (t *rrShiftTable) entry(key uint64) *rrShiftEntry {
 	if len(t.ring) < rrShiftTableSize {
 		t.ring = append(t.ring, key)
 	} else {
-		delete(t.entries, t.ring[t.next])
+		oldest := t.ring[t.next]
+		t.dropBase(t.entries[oldest])
+		delete(t.entries, oldest)
 		t.ring[t.next] = key
 		t.next = (t.next + 1) % rrShiftTableSize
 	}
@@ -224,17 +324,30 @@ func (t *rrShiftTable) entry(key uint64) *rrShiftEntry {
 	return e
 }
 
-// shiftOf returns the shift of key; 0 for an unknown or marked one.
-func (t *rrShiftTable) shiftOf(key uint64) int {
+// slotShift returns the shift that gives key its slot and whether it is the shift of
+// the key itself: without one, and for a marked key, it is that of its base key, 0
+// without either.
+func (t *rrShiftTable) slotShift(key rrKey) (shift int, own bool) {
 	if t.size.Load() == 0 {
-		return 0
+		return 0, false
 	}
 	t.access.RLock()
 	defer t.access.RUnlock()
-	if e := t.entries[key]; e != nil && !e.marked {
-		return e.shift
+	return t.shiftLocked(t.entries[key.table], key.base)
+}
+
+// shiftLocked is slotShift for the record e (nil for none) of a key; the caller holds
+// access.
+func (t *rrShiftTable) shiftLocked(e *rrShiftEntry, base uint64) (shift int, own bool) {
+	if e != nil && !e.marked && e.shift != 0 {
+		return e.shift, true
 	}
-	return 0
+	if base != 0 {
+		if site := t.entries[base]; site != nil {
+			return site.shift, false
+		}
+	}
+	return 0, false
 }
 
 // marked reports whether key is an address problem (K5).
@@ -248,25 +361,83 @@ func (t *rrShiftTable) marked(key uint64) bool {
 	return e != nil && e.marked
 }
 
-// answered is an ANSWER to key: K5 counts the circle anew.
-func (t *rrShiftTable) answered(key uint64) {
+// answered is an ANSWER to key: K5 counts the circle anew. It reports whether key has
+// a shift of its own and a base key: the premise of K6.
+func (t *rrShiftTable) answered(key rrKey) bool {
 	if t.size.Load() == 0 {
-		return
+		return false
 	}
 	t.access.RLock()
 	defer t.access.RUnlock()
-	if e := t.entries[key]; e != nil && e.run.Load() != 0 {
+	e := t.entries[key.table]
+	if e == nil {
+		return false
+	}
+	if e.run.Load() != 0 {
 		e.run.Store(0)
 	}
+	return key.base != 0 && !e.marked && e.shift != 0
 }
 
-// unmarkAll lifts every K5 mark.
+// unmarkAll lifts every K5 mark and zeroes the K7 counters; the shifts stay.
 func (t *rrShiftTable) unmarkAll() {
 	t.access.Lock()
 	defer t.access.Unlock()
 	for _, e := range t.entries {
 		e.marked = false
+		e.moves = 0
 	}
+}
+
+// moveBase is K6 and K7: an ANSWER to key came through the slot answered of n. When
+// key has a shift of its own and no mark, its base key stands on another slot and has
+// moves left, the base key takes the slot, and the records of all its keys are erased,
+// their K2 memory with them. It returns the moves of the base key and whether this
+// call moved it.
+func (t *rrShiftTable) moveBase(key rrKey, answered, n int, k2 *rrK2Table) (int, bool) {
+	t.access.RLock()
+	due := t.moveDue(key, answered, n)
+	t.access.RUnlock()
+	if !due { // a stopped base key: an answer to its shifted hosts takes no write lock
+		return 0, false
+	}
+	t.access.Lock()
+	defer t.access.Unlock()
+	if !t.moveDue(key, answered, n) {
+		return 0, false // a parallel connection moved the base key, or the key lost its shift
+	}
+	for e := t.hosts[key.base%rrShiftHostLists]; e != nil; e = e.next {
+		if e.base == key.base {
+			e.erase()
+		}
+	}
+	site := t.entry(key.base)
+	site.site = true
+	// The lowest shift of the slot above every one handed out.
+	start := int(key.sticky % uint64(n))
+	site.shift = t.high + 1
+	site.shift += ((answered-start-site.shift%n)%n + n) % n
+	t.high = site.shift
+	site.moves++
+	k2.forgetBase(key.base) // before a connection can be picked by the new slot
+	return site.moves, true
+}
+
+// moveDue reports whether the premises of K6 hold and K7 has not stopped the base
+// key; the caller holds access.
+func (t *rrShiftTable) moveDue(key rrKey, answered, n int) bool {
+	e := t.entries[key.table]
+	if key.base == 0 || e == nil || e.marked || e.shift == 0 {
+		return false
+	}
+	var shift int
+	if site := t.entries[key.base]; site != nil {
+		if site.moves >= n {
+			return false // K7
+		}
+		shift = site.shift
+	}
+	return (int(key.sticky%uint64(n))+shift%n)%n != answered
 }
 
 // firstLiveFrom returns the first usable slot going round from idx, idx included.
@@ -296,10 +467,11 @@ func (b *balancer) inPool(tag string) bool {
 }
 
 // rrShiftOn shifts key past node (K1, K2 by cause): the slot after the node becomes
-// the slot of the key. expected is the shift the connection was picked with: another
-// shift since then means a parallel connection moved it already, and nothing
-// changes. |P| shifts in a row with no ANSWER to the key mark it (K5). It returns
-// the shift of the key and whether this call changed it.
+// the slot of the key. expected is the shift the connection was picked with, the
+// key's own or that of its base key: another shift since then means a parallel
+// connection moved the key already or the base key moved (K6), and nothing changes.
+// |P| shifts in a row with no ANSWER to the key mark it (K5). It returns the shift of
+// the key and whether this call changed it.
 func (s *URLTest) rrShiftOn(key rrKey, expected int, node string, cause rrShiftCause) (int, bool) {
 	b := s.balancer
 	if !key.valid || b.heal.frozen() || s.group.ctx.Err() != nil {
@@ -313,15 +485,20 @@ func (s *URLTest) rrShiftOn(key rrKey, expected int, node string, cause rrShiftC
 	}
 	table := &b.memory.shifts
 	table.access.Lock()
-	e := table.entry(key.table)
-	if e.marked || e.shift != expected {
-		shift := e.shift
+	known := table.entries[key.table]
+	if from, _ := table.shiftLocked(known, key.base); from != expected || known != nil && known.marked {
 		table.access.Unlock()
-		return shift, false
+		return from, false
 	}
-	current := (int(key.sticky%uint64(n)) + e.shift) % n
-	e.shift += (failed-current+n)%n + 1
-	e.k2, e.k2Silent, e.k2From, e.k2To = cause != rrShiftK1, cause == rrShiftK2Silent, expected, e.shift
+	e := table.entry(key.table)
+	table.setBase(e, key.base)
+	own := e.shift
+	current := (int(key.sticky%uint64(n)) + expected%n) % n
+	e.shift = expected + (failed-current+n)%n + 1
+	if key.base != 0 {
+		table.high = max(table.high, e.shift)
+	}
+	e.k2, e.k2Silent, e.k2From, e.k2To, e.k2Own = cause != rrShiftK1, cause == rrShiftK2Silent, expected, e.shift, own
 	marked := e.run.Add(1) >= int32(n)
 	if marked {
 		e.marked, e.shift, e.k2 = true, 0, false
@@ -330,11 +507,34 @@ func (s *URLTest) rrShiftOn(key rrKey, expected int, node string, cause rrShiftC
 	shift := e.shift
 	table.access.Unlock()
 	if marked {
-		s.logger.Info("round_robin: ", key.label(b.stickyHash), " is unreachable through every node of the pool; marked as an address problem, back to its own slot")
+		s.logger.Info("round_robin: ", key.label(), " is unreachable through every node of the pool; marked as an address problem, back to its own slot")
 	} else {
-		s.logger.Debug("round_robin: ", key.label(b.stickyHash), " is unreachable through ", node, "; key shifted by ", shift)
+		s.logger.Debug("round_robin: ", key.label(), " is unreachable through ", node, "; key shifted by ", shift)
 	}
 	return shift, true
+}
+
+// rrAnswered is an ANSWER to key through node: K5 counts anew, and K6 moves the base
+// key of a key with a shift of its own to the slot of the node.
+func (s *URLTest) rrAnswered(key rrKey, node string) {
+	b := s.balancer
+	if !b.memory.shifts.answered(key) || b.heal.frozen() {
+		return
+	}
+	slots := b.slotsSnapshot()
+	answered := slotIndex(slots, node)
+	if answered < 0 {
+		return
+	}
+	moves, moved := b.memory.shifts.moveBase(key, answered, len(slots), &b.memory.k2)
+	if !moved {
+		return
+	}
+	site := stickyBaseDomain(key.domain)
+	s.logger.Debug("round_robin: ", site, " moved to ", node, ": ", key.domain, " got an answer there")
+	if moves >= len(slots) {
+		s.logger.Info("round_robin: ", site, " moved ", moves, " times since the last check of the group; it stays on ", node, " until the next one")
+	}
 }
 
 // rrShiftBack takes back the shift K2 made from the shift from, while it is still
@@ -348,7 +548,7 @@ func (s *URLTest) rrShiftBack(key rrKey, from int, silent bool) {
 	table.access.Lock()
 	defer table.access.Unlock()
 	if e := table.entries[key.table]; e != nil && e.k2 && !e.marked && e.k2From == from && e.shift == e.k2To && (e.k2Silent || !silent) {
-		e.shift, e.k2 = from, false
+		e.shift, e.k2 = e.k2Own, false
 		if e.run.Load() > 0 {
 			e.run.Add(-1)
 		}
@@ -374,6 +574,7 @@ type rrK2Record struct {
 	a1     int64
 	b1     int64
 	track  *rrTrack
+	base   uint64 // the base key of the key; 0 without one
 	silent bool
 	inUse  bool
 }
@@ -401,10 +602,10 @@ func (m *rrK2Table) drop(i int) {
 // the key itself seen in the front shows in the cell too. Otherwise the sign
 // becomes the record (K4); a sign that started before the outcome of the record is
 // the same attempt and leaves it.
-func (m *rrK2Table) sign(k rrK2Key, s int, a, b, epoch int64, t *rrTrack, silent bool) (rrK2Record, bool) {
+func (m *rrK2Table) sign(k rrK2Key, base uint64, s int, a, b, epoch int64, t *rrTrack, silent bool) (rrK2Record, bool) {
 	m.access.Lock()
 	defer m.access.Unlock()
-	record := rrK2Record{k: k, s: s, a1: a, b1: b, track: t, silent: silent, inUse: true}
+	record := rrK2Record{k: k, s: s, a1: a, b1: b, track: t, base: base, silent: silent, inUse: true}
 	if i, found := m.index[k]; found {
 		first := m.ring[i]
 		if first.a1 >= epoch && first.s == s && first.track == t {
@@ -436,13 +637,23 @@ func (m *rrK2Table) sign(k rrK2Key, s int, a, b, epoch int64, t *rrTrack, silent
 
 // keep erases the records of every node keep reports false for.
 func (m *rrK2Table) keep(keep func(node string) bool) {
+	m.keepRecords(func(record *rrK2Record) bool { return keep(record.k.node) })
+}
+
+// forgetBase erases the records of every key of the base key base: K6. The caller
+// holds the lock of the shift table; the K2 memory never takes that one.
+func (m *rrK2Table) forgetBase(base uint64) {
+	m.keepRecords(func(record *rrK2Record) bool { return record.base != base })
+}
+
+func (m *rrK2Table) keepRecords(keep func(record *rrK2Record) bool) {
 	if m.size.Load() == 0 {
 		return
 	}
 	m.access.Lock()
 	defer m.access.Unlock()
 	for i := range m.ring {
-		if m.ring[i].inUse && !keep(m.ring[i].k.node) {
+		if m.ring[i].inUse && !keep(&m.ring[i]) {
 			m.drop(i)
 		}
 	}
@@ -465,7 +676,7 @@ func (s *URLTest) rrSoftSign(key rrKey, shift int, node string, a, at int64, sil
 	if t == nil {
 		return
 	}
-	first, fired := b.memory.k2.sign(rrK2Key{key.table, node}, shift, a, at, b.heal.epoch(), t, silent)
+	first, fired := b.memory.k2.sign(rrK2Key{key.table, node}, key.base, shift, a, at, b.heal.epoch(), t, silent)
 	if !fired {
 		return // K4: the first sign is memory only
 	}
@@ -484,8 +695,8 @@ func (s *URLTest) rrSoftSign(key rrKey, shift int, node string, a, at int64, sil
 // --- slot counters and quarantine ----------------------------------------------
 
 const (
-	// rrShiftTableSize bounds the shift table; the oldest key goes first.
-	rrShiftTableSize = 1024
+	// rrShiftTableSize bounds the shift table; the oldest record goes first.
+	rrShiftTableSize = 8000
 	// rrCountHalveAt halves both slot counters when the connections reach it (Q3).
 	rrCountHalveAt = 256
 	// rrQuarantineMinFails, rrQuarantineMinShare, rrQuarantineMinConns are the
@@ -697,8 +908,8 @@ func (b *balancer) rrSlotsChanged() {
 
 // rrResetMarks is the scheduled run, a manual run and a network change: the K5
 // marks and the quarantine lift (a node out of quarantine starts its counters from
-// zero), the K2 memory and the suspicions go (S3). The shifts stay. It returns the
-// nodes lifted from quarantine.
+// zero), the K7 counters start from zero, the K2 memory and the suspicions go (S3).
+// The shifts of keys and base keys stay. It returns the nodes lifted from quarantine.
 func (b *balancer) rrResetMarks() []string {
 	b.memory.shifts.unmarkAll()
 	b.memory.k2.keep(func(string) bool { return false })
@@ -807,8 +1018,8 @@ func (x *rrSign) add(bit uint32) {
 
 // rrFirstByte is the ANSWER of a watched connection (A1): a proof via its node from
 // its start to now, the retry's part of a Q1 sign, the K2 record of the key on the
-// node erased, the K5 circle restarted, and the SILENT of this connection taken
-// back. c is the wrapper; nil for a direct leaf and UDP.
+// node erased, the K5 circle restarted, the base key moved to the node (K6), and the
+// SILENT of this connection taken back. c is the wrapper; nil for a direct leaf and UDP.
 func (s *URLTest) rrFirstByte(w *rrConnWatch, c *rrFirstByteConn) {
 	b := s.balancer
 	if s.group.ctx.Err() != nil {
@@ -833,7 +1044,7 @@ func (s *URLTest) rrFirstByte(w *rrConnWatch, c *rrFirstByteConn) {
 		w.sign.add(rrSignRetry)
 	}
 	if w.key.valid {
-		b.memory.shifts.answered(w.key.table) // K5: the circle starts anew
+		s.rrAnswered(w.key, w.member) // K5: the circle starts anew; K6, K7
 	}
 	if b.heal.grantExtra(now, w.start) {
 		s.rrExtraRound() // W5: one round at once in a pause above the base
@@ -869,7 +1080,7 @@ func (s *URLTest) rrSilentClose(c *rrFirstByteConn) {
 // at once (V1), K2/K4 take it.
 func (s *URLTest) rrSilent(c *rrFirstByteConn) {
 	w := c.watch
-	s.logger.Debug("round_robin: a connection through ", w.member, " has had no answer from ", w.key.label(s.balancer.stickyHash), " for ", rrProbeTimeout(), " while the node answers")
+	s.logger.Debug("round_robin: a connection through ", w.member, " has had no answer from ", w.key.label(), " for ", rrProbeTimeout(), " while the node answers")
 	if s.rrCreditFail(w.member, w.key) {
 		c.set(rrStateCounted)
 		c.settle() // Q1: the ANSWER may have come since SILENT was given

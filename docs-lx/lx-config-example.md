@@ -237,9 +237,10 @@ you need and read its document. Each comment shows the default and the allowed v
       "balancer": {                             // only valid with mode: balancer
         "pool": 3,                              // default: 3. 0/omitted → 3; effective = min(pool, #outbounds)
         "pool_tolerance": 0,                    // default: 0 (ms). 0 = keep-live-fill; >0 = top-N-by-delay hysteresis
-        "sticky_hash": ["process", "domain"]    // default: ["process","domain"]. Components:
-                                                //   process | domain | source_ip | dest_ip | dest_port.
-                                                //   DISABLE with the sentinel ["none"] — never a bare []
+        // default: the value below. Components:
+        //   process, domain, base_domain, source_ip, dest_ip, dest_port; A|B = the first non-empty.
+        //   DISABLE with the sentinel ["none"] — never a bare []
+        "sticky_hash": ["process|source_ip", "base_domain|process|dest_ip"]
       }
     }
   ]
