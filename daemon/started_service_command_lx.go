@@ -26,6 +26,7 @@ import (
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/common/ntp"
 	"github.com/sagernet/sing/service"
 
 	"google.golang.org/grpc"
@@ -228,10 +229,18 @@ func (s *StartedService) GetURLViaOutbound(ctx context.Context, request *GetURLV
 			return detour.DialContext(ctx, network, M.ParseSocksaddr(addr))
 		},
 	}
-	// The system x509 pool is empty inside a mobile process, so HTTPS needs the same
-	// certificate store libbox's own HTTP client uses — without it every https:// probe
-	// would fail verification on Android regardless of the node.
-	if C.IsAndroid {
+	// The roots and the clock of the core (issue #96): a root from the `certificate`
+	// section is trusted here as it is by the traffic through the node. The core
+	// registers its store whenever the section is set, and always on Android.
+	if pool := adapter.RootPoolFromContext(boxService.ctx); pool != nil {
+		transport.TLSClientConfig = &tls.Config{
+			Time:    ntp.TimeFuncFromContext(boxService.ctx),
+			RootCAs: pool,
+		}
+	} else if C.IsAndroid {
+		// The system x509 pool is empty inside a mobile process, so HTTPS needs the same
+		// certificate store libbox's own HTTP client uses — without it every https:// probe
+		// would fail verification on Android regardless of the node.
 		store, err := certificate.NewStore(boxService.ctx, logger.NOP(), option.CertificateOptions{})
 		if err != nil {
 			return &GetURLViaOutboundResponse{Error: E.Cause(err, "initialize certificate store").Error()}, nil
