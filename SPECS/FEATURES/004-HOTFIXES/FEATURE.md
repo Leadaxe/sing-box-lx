@@ -591,3 +591,11 @@ the wire, not at a struct field.
   (040 — by live recoveries), or by an owner's decision based on the fact of
   operation: 028/029/030/041 have long been in releases, and the tail of tasks `I`/`O`
   was closed this way on 2026-09-24.
+- **A new hotfix is a task of its own.** A hotfix with its own cause and its own
+  removal condition gets its own number in `SPECS/TASKS/` and a register row
+  that points at that task — even when the code sits next to an existing
+  one: written into another task, it cannot be removed separately and gets
+  lost in that task's history. The number is given at once, together with the brief. Only
+  an extension of the same hotfix (the same cause, the same removal
+  condition — as 161) and a fix of our own code found along the way go into
+  the history of an existing task. Owner's decision of 2026-12-21: 193 and 194 were opened this way.
