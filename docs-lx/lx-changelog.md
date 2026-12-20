@@ -28,6 +28,10 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### Не выпущено
+
+- 🐛 **Hysteria 2, TUIC и Hysteria: входящие UDP-пакеты больше не переставляются** ([порядок датаграмм клиента](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md), [#97](https://github.com/Leadaxe/sing-box-lx/issues/97), решение владельца 2026-12-21; нашёл и исправил Hysteria 2 — Grey0808). Клиент обрабатывал каждый входящий пакет отдельной задачей, и пакеты одной пачки приходили в приложение вперемешку: на loopback 759 из 1000 пакетов по 900 байт вне порядка, в игре около 9,7 % при нуле потерь. Теперь пакеты идут в порядке прихода; очередь сессии (64 пакета) и отбрасывание при её переполнении прежние. Исправление в библиотеке `sing-quic`, поэтому пятый форк-сабмодуль `submodules/sing-quic` = [Leadaxe/sing-quic-lx](https://github.com/Leadaxe/sing-quic-lx); клонировать с `--recurse-submodules`, как и раньше. Проверено стендом loopback на обеих линиях (после правки 0 из 1000) и тестами форка в lx-ci; на плате и живом сервере не проверялось — живую проверку сделал автор.
+
 #### v1.14.10-lx.58
 
 - ✨ **Балансировщик `urltest`: один сайт — один узел** ([привязка по сайту](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/019-URLTEST/HISTORY.md#sticky-base-domain-2026-12-20), [#95](https://github.com/Leadaxe/sing-box-lx/issues/95), решение владельца 2026-12-20). Новый компонент `base_domain` в `balancer.sticky_hash` — основной домен сайта по списку публичных суффиксов: `auth.example.com` и `api.example.com` идут через тот же узел, что `example.com`. Компоненты собираются в цепочку знаком `|`, берётся первый непустой: `base_domain|dest_ip`. Разбор имён — Grey0808.
