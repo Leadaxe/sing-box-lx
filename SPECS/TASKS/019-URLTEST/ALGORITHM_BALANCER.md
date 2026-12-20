@@ -897,6 +897,9 @@ answer to the key.
 The "conclusion" column is the rule that fires; "correct" says whether the conclusion matches the hidden state.
 `d` is the probe response time on a working network.
 
+The stand that runs the sticky scenarios (39–44 among them) on real connections is
+[lx-test/urltest-sticky](../../../lx-test/urltest-sticky/README.md).
+
 | # | Hidden state | Observations | Conclusion | Correct |
 |---|--------------|--------------|------------|---------|
 | 1 | `n` killed (port closed), network up | connection: `FAIL_NODE` (refusal) → retry, liveness probe (S1, slot is not bypassed): refusal → bypass, check: both probes of `n` unanswered, control before and after: `ANSWER` | S1, D1 in `3d` | yes; before the liveness probe fails, the slot's connections go to the node for about 2 RTT, all rescued by retry |

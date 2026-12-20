@@ -438,8 +438,7 @@ branching by mode), `constant/proxy.go` (mode names), `option/group.go` (the `to
 - **`base_domain`, chains and the new default** (2026-12-20,
   [chronology](HISTORY.md#sticky-base-domain-2026-12-20)) are in the code with unit tests
   per rule; scenarios 39–44 were run on a board with refusals of chosen nodes. Not checked: live
-  traffic and the scheduled check on the board (its network namespace had no default route). Left:
-  the forms of L×Box and the launcher
+  traffic. Left: the forms of L×Box and the launcher
   know five component names, drop an unknown one on save and cannot write a chain.
 - **Consumers.** L×Box and the launcher: the new mode names in generators, the `failover` form with a
   node order, `selected_udp`, the move to `GetGroup` together with the `lx.51` pin, `GetPoolState`
