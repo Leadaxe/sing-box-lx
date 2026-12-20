@@ -28,7 +28,7 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
-#### Не выпущено
+#### v1.14.10-lx.58
 
 - ✨ **Балансировщик `urltest`: один сайт — один узел** ([привязка по сайту](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/019-URLTEST/HISTORY.md#sticky-base-domain-2026-12-20), [#95](https://github.com/Leadaxe/sing-box-lx/issues/95), решение владельца 2026-12-20). Новый компонент `base_domain` в `balancer.sticky_hash` — основной домен сайта по списку публичных суффиксов: `auth.example.com` и `api.example.com` идут через тот же узел, что `example.com`. Компоненты собираются в цепочку знаком `|`, берётся первый непустой: `base_domain|dest_ip`. Разбор имён — Grey0808.
   - Поддомену отказали на узле сайта, а через другой он ответил — туда переезжает весь сайт, не больше `pool` раз между двумя проверками группы. Поддомен, которому отказали везде, сайт за собой не тянет.
