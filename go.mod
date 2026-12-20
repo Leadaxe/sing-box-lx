@@ -267,3 +267,16 @@ replace github.com/sagernet/gvisor => ./submodules/gvisor
 replace github.com/metacubex/utls => ./submodules/utls
 
 // lx:end utls-firefox148
+
+// lx:begin sing-quic-order (SPECS/TASKS/150)
+// Fork of sagernet/sing-quic at the pinned a512d1004402 (the exact `require` above,
+// identical to upstream's pin) plus two commits: the hysteria2 client dispatches received
+// QUIC datagrams on the reader goroutine instead of a goroutine per datagram (Grey0808,
+// sing-box-lx#97, offered upstream as SagerNet/sing-quic#28), and the same for the tuic and
+// hysteria clients. Before, packets of one UDP burst reached the session queue in scheduler
+// order: on loopback ~3/4 of 900-byte packets in bursts of five arrived out of order. The
+// servers already dispatch in order. Drop when upstream carries the fix. Local-path
+// replace, same scheme as the other four submodules.
+replace github.com/sagernet/sing-quic => ./submodules/sing-quic
+
+// lx:end sing-quic-order

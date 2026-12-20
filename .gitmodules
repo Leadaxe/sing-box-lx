@@ -23,3 +23,7 @@
 	path = submodules/utls
 	url = https://github.com/Leadaxe/utls-lx
 	branch = lx
+[submodule "submodules/sing-quic"]
+	path = submodules/sing-quic
+	url = https://github.com/Leadaxe/sing-quic-lx
+	branch = lx
