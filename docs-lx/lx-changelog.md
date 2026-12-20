@@ -28,6 +28,12 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### Не выпущено
+
+- 🐛 **Проверка задержки через Clash API доверяет корневому сертификату из конфига** ([issue #96](https://github.com/Leadaxe/sing-box-lx/issues/96), хотфикс апстрима — реестр [HOTFIXES](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/FEATURES/004-HOTFIXES/FEATURE.ru.md); нашёл и предложил правку Grey0808). Если в секции `certificate` задан свой корневой сертификат, обычный трафик и автопроверка групп ему доверяли, а ручная проверка задержки через Clash API — нет: `/proxies/{name}/delay` отвечал 503, `/group/{name}/delay` — пустым `{}`, как для узла без связи. Теперь все три маршрута (узел, `selector`, `urltest`) меряют задержку до такого адреса; посторонний сертификат и конфиг без секции `certificate` отказывают, как раньше. Заодно проверка берёт часы ядра, если включён `ntp`.
+  - Тот же дефект был в проверке одного узла через протокол команд (`URLTestOutbound`, им пользуются LxBox и `lxd`): исправлен там же, отмена вызова по-прежнему прерывает проверку.
+  - Проверено юнит-тестами и стендом на loopback с самоподписанным сертификатом на обеих линиях; на устройстве не проверялось.
+
 #### v1.14.10-lx.58
 
 - ✨ **Балансировщик `urltest`: один сайт — один узел** ([привязка по сайту](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/019-URLTEST/HISTORY.md#sticky-base-domain-2026-12-20), [#95](https://github.com/Leadaxe/sing-box-lx/issues/95), решение владельца 2026-12-20). Новый компонент `base_domain` в `balancer.sticky_hash` — основной домен сайта по списку публичных суффиксов: `auth.example.com` и `api.example.com` идут через тот же узел, что `example.com`. Компоненты собираются в цепочку знаком `|`, берётся первый непустой: `base_domain|dest_ip`. Разбор имён — Grey0808.
