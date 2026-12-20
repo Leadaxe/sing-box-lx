@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -40,7 +41,7 @@ type slot struct {
 type balancer struct {
 	poolSize      int      // target slot count (config pool, before min(pool,nodes))
 	poolTolerance uint16   // ms; 0 = first-live-fill, > 0 = top-N-by-delay with eviction threshold
-	stickyHash    []string // sticky key components; empty → no stickiness (counter rotation)
+	stickyHash    []string // sticky key elements: a component or a chain through "|"; empty → no stickiness (counter rotation)
 
 	access  sync.Mutex // guards slots
 	slots   []slot     // the pool; len == min(poolSize, available nodes), index = fixed slot number
@@ -148,7 +149,7 @@ func newBalancer(options option.URLTestOutboundOptions) (*balancer, error) {
 		// sentinel: the config decoder collapses a bare [] to nil (see URLTestStickyNone), so an
 		// empty list cannot mean "off". ["none"] → stickiness off (no components).
 		if len(bo.StickyHash) == 0 {
-			stickyHash = []string{C.URLTestStickyProcess, C.URLTestStickyDomain}
+			stickyHash = defaultStickyHash()
 		} else if len(bo.StickyHash) == 1 && bo.StickyHash[0] == C.URLTestStickyNone {
 			stickyHash = nil // sticky off → pure counter rotation
 		} else {
@@ -156,19 +157,11 @@ func newBalancer(options option.URLTestOutboundOptions) (*balancer, error) {
 		}
 	} else {
 		// round_robin without balancer → defaults, stickiness on by default.
-		stickyHash = []string{C.URLTestStickyProcess, C.URLTestStickyDomain}
+		stickyHash = defaultStickyHash()
 	}
-	for _, component := range stickyHash {
-		switch component {
-		case C.URLTestStickyProcess, C.URLTestStickyDomain, C.URLTestStickySourceIP,
-			C.URLTestStickyDestIP, C.URLTestStickyDestPort:
-		case C.URLTestStickyNone:
-			// "none" is only valid as the sole component (handled above); mixed with real
-			// components it is ambiguous (disable AND key by something?) — reject.
-			return nil, E.New("urltest sticky_hash: \"none\" must be the only component (it disables stickiness)")
-		default:
-			return nil, E.New("unknown urltest sticky_hash component: ", component)
-		}
+	err = checkStickyHash(stickyHash)
+	if err != nil {
+		return nil, err
 	}
 	var poolTolerance uint16
 	if bo != nil {
@@ -215,7 +208,7 @@ func (b *balancer) pickKeyed(ctx context.Context, network string, destination M.
 	if len(b.stickyHash) > 0 {
 		// slot-hash: fixed slot index from the key; living node in its slot keeps its keys.
 		picked.key = b.rrKeyOf(ctx, destination)
-		picked.shift = b.memory.shifts.shiftOf(picked.key.table)
+		picked.shift = b.memory.shifts.shiftOf(picked.key)
 		hash := picked.key.sticky
 		shift := uint64(picked.shift)
 		idx = int((hash%uint64(n) + shift%uint64(n)) % uint64(n))
@@ -418,6 +411,50 @@ func (b *balancer) writeSlots(change func(old []slot) []slot) bool {
 
 // --- sticky key ---------------------------------------------------------------------
 
+// defaultStickyHash is the list of a group with no sticky_hash: who opens the
+// connection (the program, else the sender's address) and where to (the site, else
+// the program, else the destination address).
+func defaultStickyHash() []string {
+	return []string{
+		C.URLTestStickyProcess + C.URLTestStickyChain + C.URLTestStickySourceIP,
+		C.URLTestStickyBaseDomain + C.URLTestStickyChain + C.URLTestStickyProcess + C.URLTestStickyChain + C.URLTestStickyDestIP,
+	}
+}
+
+// checkStickyHash rejects a list with an unknown component, an empty one or "none".
+func checkStickyHash(stickyHash []string) error {
+	for _, element := range stickyHash {
+		for _, component := range strings.Split(element, C.URLTestStickyChain) {
+			switch component {
+			case C.URLTestStickyProcess, C.URLTestStickyDomain, C.URLTestStickyBaseDomain,
+				C.URLTestStickySourceIP, C.URLTestStickyDestIP, C.URLTestStickyDestPort:
+			case C.URLTestStickyNone:
+				// "none" is only valid as the sole component (newBalancer handles it); mixed with
+				// real components it is ambiguous (disable AND key by something?) — reject.
+				return E.New("urltest sticky_hash: \"none\" must be the only component (it disables stickiness)")
+			case "":
+				return E.New("urltest sticky_hash: empty component in \"", element, "\"")
+			default:
+				return E.New("unknown urltest sticky_hash component: ", component)
+			}
+		}
+	}
+	return nil
+}
+
+// stickyDomain is the host name of a connection.
+func stickyDomain(metadata *adapter.InboundContext, destination M.Socksaddr) string {
+	// The router resolves a domain destination to an IP and overwrites metadata.Destination
+	// (route.go: `metadata.Destination = M.Socksaddr{Addr: ...}`) BEFORE the group's
+	// DialContext runs — so destination.Fqdn is empty here for domain traffic. The original
+	// domain survives in metadata.Domain (set by sniffing / reverse mapping). Read that first;
+	// fall back to destination.Fqdn only if it is still a domain (no metadata, direct dial).
+	if metadata != nil && metadata.Domain != "" {
+		return metadata.Domain
+	}
+	return destination.Fqdn
+}
+
 // stickyComponent is one component of the binding key, in the text form the slot
 // hash covers (stickyHashOf). An absent component contributes "" (SPEC: all-empty →
 // key "" → one fixed slot).
@@ -432,15 +469,9 @@ func stickyComponent(component string, metadata *adapter.InboundContext, destina
 		}
 		return metadata.ProcessInfo.ProcessPath
 	case C.URLTestStickyDomain:
-		// The router resolves a domain destination to an IP and overwrites metadata.Destination
-		// (route.go: `metadata.Destination = M.Socksaddr{Addr: ...}`) BEFORE the group's
-		// DialContext runs — so destination.Fqdn is empty here for domain traffic. The original
-		// domain survives in metadata.Domain (set by sniffing / reverse mapping). Read that first;
-		// fall back to destination.Fqdn only if it is still a domain (no metadata, direct dial).
-		if metadata != nil && metadata.Domain != "" {
-			return metadata.Domain
-		}
-		return destination.Fqdn
+		return stickyDomain(metadata, destination)
+	case C.URLTestStickyBaseDomain:
+		return stickyBaseDomain(stickyDomain(metadata, destination))
 	case C.URLTestStickySourceIP:
 		if metadata == nil || !metadata.Source.Addr.IsValid() {
 			return ""
