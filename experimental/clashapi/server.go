@@ -86,7 +86,7 @@ func NewServer(ctx context.Context, logFactory log.ObservableFactory, options op
 			Addr:    options.ExternalController,
 			Handler: chiRouter,
 
-			// lx: issue #96 — delay probes see the certificate store and the NTP clock of the core
+			// lx: SPEC 194 — delay probes see the certificate store and the NTP clock of the core
 			BaseContext: func(net.Listener) context.Context { return ctx },
 		},
 		trafficManager:           trafficManager,
