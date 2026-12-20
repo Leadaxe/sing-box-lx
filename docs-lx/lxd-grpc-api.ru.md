@@ -305,7 +305,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `URLTestOutbound → delay` | **lx**: проба одного узла; результат не попадает в запись задержки в ядре |
 | `GetURLViaOutbound → body` | **lx**: проба с возвратом тела ответа — какой exit-IP даёт этот узел |
 | `GetChainStatus(tag) → ChainState` | **lx**: состояние одного outbound'а `chain` — по позициям разрешённый узел, `transparent`, `disabled`, ошибки; счётчики дозвонов и ошибок |
-| `SubscribeLog → stream Log` | лог ядра, не демона; лог демона отдаёт admin REST ([lxd-daemon.ru.md](lxd-daemon.ru.md)) |
+| `SubscribeLog(SubscribeLogRequest) → stream Log` | лог ядра, не демона; лог демона отдаёт admin REST ([lxd-daemon.ru.md](lxd-daemon.ru.md)); **lx**: с `structured` каждая строка приходит отдельными значениями, см. `Log.Message` ниже |
 
 `Status.trafficAvailable` отличает «нулевой трафик» от «учёт трафика
 недоступен». Когда там `false`, нули рисовать не нужно.
@@ -313,6 +313,22 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 ### Справочник полей сообщений
 
 Формы ответов вспомогательных RPC.
+
+**`Log.Message`** (`SubscribeLog`) — одна строка журнала. На пустой запрос строка
+приходит целиком; `structured = true` в запросе просит отдельные значения
+([строка журнала объектом](../SPECS/TASKS/192-PLATFORM_LOG_ENTRY/SPEC.ru.md)):
+
+| Поле | Тип | Пустой запрос | `structured` |
+|---|---|---|---|
+| `level` | enum | уровень | уровень |
+| `message` | string | вся строка с кодами цвета терминала и секундами от старта ядра | только текст |
+| `timeUnixMilli` | int64 | 0 | когда строка записана, мс |
+| `tag` | string | пусто | часть ядра, которая её записала (`dns`, `outbound/vless[proxy-1]`); бывает пустой |
+| `connectionID` | uint32 | 0 | номер соединения; 0 = строка не о соединении |
+| `connectionStartUnixMilli` | int64 | 0 | когда это соединение началось, мс; 0, если его нет |
+
+Ядро, которое не знает `structured`, пропускает его и шлёт строку целиком:
+`timeUnixMilli` тогда 0, такую строку показывайте как одну.
 
 **`Status`** (`SubscribeStatus`) — шапка профайлера:
 

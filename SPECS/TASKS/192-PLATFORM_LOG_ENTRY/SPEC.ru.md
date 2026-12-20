@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (фича) |
-| Статус | N (новая) — описана, в коде её нет |
+| Статус | I (реализована) — в коде `lx` и `lx-1.15`, покрыта тестами по разделу [Acceptance](#acceptance); не выпущена, в L×Box и лаунчере не проверена: ни тот, ни другой объект пока не просит |
 | Источник | [issue #94](https://github.com/Leadaxe/sing-box-lx/issues/94) (cyannuk): программа, которая встраивает ядро, получает строки журнала с цветовыми кодами терминала и с секундами от старта ядра вместо часов. Решения владельца от 2026-12-20 — в разделе [Решения](#decisions) |
 
 ## Problem
@@ -82,6 +82,21 @@ L×Box и демон `lxd` делают это через общую просл�
   которые переносит gomobile.
 - `SavedLog()`, из которого libbox собирает отчёты о питании и о нехватке
   памяти, отдаёт склеенные строки, как сейчас.
+
+- Строка, которая пришла не через журнал ядра, — ошибка неудавшегося старта,
+  строка, которую само приложение записало через libbox, — без метки и без
+  соединения; подписчик, который попросил, получает её текст с уровнем и временем
+  момента записи.
+
+### Имена в коде
+
+| Где | Имя |
+|---|---|
+| Необязательный метод приёмника | `WriteLogEntry(entry log.PlatformEntry)`, интерфейс `log.PlatformEntryWriter` |
+| Объект | `log.PlatformEntry`: `Time`, `Level`, `Tag`, `ConnectionID`, `ConnectionStart`, `Message`; его метод `GluedMessage()` даёт строку, которую получает приёмник без метода |
+| Запрос `SubscribeLog` | `SubscribeLogRequest.structured` = 100 |
+| `Log.Message` | `timeUnixMilli` = 100, `tag` = 101, `connectionID` = 102, `connectionStartUnixMilli` = 103 |
+| libbox | опция `CommandClientOptions.StructuredLog`; `LogEntry`: `TimeUnixMilli`, `Tag`, `ConnectionID`, `ConnectionStartUnixMilli` |
 
 ### Клиент и ядро разных версий
 
