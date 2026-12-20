@@ -72,6 +72,7 @@ type CommandClientOptions struct {
 	DNSIncludeAnswers bool // SPEC 018 — attach full response.Answer per DNS event (CNAME chain)
 	// lx:end dns
 	IncludeRefused bool // lx: SPEC 189 — CommandConnections also carries what reject rules ended
+	StructuredLog  bool // lx: SPEC 192 — CommandLog gives each line as separate values, see LogEntry
 }
 
 type CommandClientHandler interface {
@@ -94,6 +95,12 @@ type CommandClientHandler interface {
 type LogEntry struct {
 	Level   int32
 	Message string
+	// lx:begin platform-log-entry — SPEC 192: filled with StructuredLog, Message is then the text alone
+	TimeUnixMilli            int64 // when the line was logged; 0 — the core sent the colored string
+	Tag                      string
+	ConnectionID             int64 // 0 — the line belongs to no connection
+	ConnectionStartUnixMilli int64 // when that connection began, 0 without one
+	// lx:end platform-log-entry
 }
 
 type XPCDialer interface {
@@ -470,7 +477,7 @@ func callManagedWithResult[T any](c *CommandClient, call func(ctx context.Contex
 }
 
 func (c *CommandClient) handleLogStream(client daemon.StartedServiceClient, ctx context.Context) {
-	stream, err := client.SubscribeLog(ctx, &emptypb.Empty{})
+	stream, err := client.SubscribeLog(ctx, c.logRequest()) // lx: SPEC 192
 	if err != nil {
 		c.handler.Disconnected(E.Cause(err, "subscribe log").Error())
 		return
@@ -489,10 +496,7 @@ func (c *CommandClient) handleLogStream(client daemon.StartedServiceClient, ctx 
 		}
 		messages := make([]LogEntry, 0, len(logMessage.Messages))
 		for _, msg := range logMessage.Messages {
-			messages = append(messages, LogEntry{
-				Level:   int32(msg.Level),
-				Message: msg.Message,
-			})
+			messages = append(messages, newLogEntry(msg)) // lx: SPEC 192
 		}
 		c.handler.WriteLogs(messages)
 	}
