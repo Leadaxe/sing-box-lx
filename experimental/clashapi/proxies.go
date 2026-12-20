@@ -233,7 +233,7 @@ func getProxyDelay(server *Server) func(w http.ResponseWriter, r *http.Request) 
 		}
 
 		proxy := r.Context().Value(CtxKeyProxy).(adapter.Outbound)
-		ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond*time.Duration(timeout))
+		ctx, cancel := context.WithTimeout(server.ctx, time.Millisecond*time.Duration(timeout)) // lx: SPEC 194 — the core context, not Background: the certificate store and the NTP clock
 		defer cancel()
 
 		delay, err := urltest.URLTest(ctx, url, proxy)

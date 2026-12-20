@@ -26,6 +26,7 @@ import (
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/common/ntp"
 	"github.com/sagernet/sing/service"
 
 	"google.golang.org/grpc"
@@ -81,10 +82,13 @@ func (s *StartedService) URLTestOutbound(ctx context.Context, request *URLTestOu
 	// cancel could not reach the dial, and the only lever was tearing down the whole conn.
 	// timeout == 0 → bounded only by the call ctx (core default, no extra deadline);
 	// > 0 → a bounded child context in milliseconds layered on top of the call ctx.
-	testCtx := ctx
+	// The values come from the core context (issue #96): the per-call ctx lacks the
+	// certificate store and the NTP clock, and an HTTPS probe would ignore the
+	// `certificate` section of the config.
+	testCtx, cancel := probeContext(boxService.ctx, ctx)
+	defer cancel()
 	if request.Timeout > 0 {
-		var cancel context.CancelFunc
-		testCtx, cancel = context.WithTimeout(ctx, time.Duration(request.Timeout)*time.Millisecond)
+		testCtx, cancel = context.WithTimeout(testCtx, time.Duration(request.Timeout)*time.Millisecond)
 		defer cancel()
 	}
 
@@ -97,6 +101,17 @@ func (s *StartedService) URLTestOutbound(ctx context.Context, request *URLTestOu
 		return &URLTestOutboundResponse{Error: err.Error()}, nil
 	}
 	return &URLTestOutboundResponse{Delay: uint32(delay)}, nil
+}
+
+// probeContext carries the values of the core context (the certificate store, the NTP
+// clock) and ends when either the core or the call ends.
+func probeContext(core, call context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(core)
+	stop := context.AfterFunc(call, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
+	}
 }
 
 // Body limits for GetURLViaOutbound (SPEC 058). The clamp lives in the core, not the
@@ -214,10 +229,18 @@ func (s *StartedService) GetURLViaOutbound(ctx context.Context, request *GetURLV
 			return detour.DialContext(ctx, network, M.ParseSocksaddr(addr))
 		},
 	}
-	// The system x509 pool is empty inside a mobile process, so HTTPS needs the same
-	// certificate store libbox's own HTTP client uses — without it every https:// probe
-	// would fail verification on Android regardless of the node.
-	if C.IsAndroid {
+	// The roots and the clock of the core (issue #96): a root from the `certificate`
+	// section is trusted here as it is by the traffic through the node. The core
+	// registers its store whenever the section is set, and always on Android.
+	if pool := adapter.RootPoolFromContext(boxService.ctx); pool != nil {
+		transport.TLSClientConfig = &tls.Config{
+			Time:    ntp.TimeFuncFromContext(boxService.ctx),
+			RootCAs: pool,
+		}
+	} else if C.IsAndroid {
+		// The system x509 pool is empty inside a mobile process, so HTTPS needs the same
+		// certificate store libbox's own HTTP client uses — without it every https:// probe
+		// would fail verification on Android regardless of the node.
 		store, err := certificate.NewStore(boxService.ctx, logger.NOP(), option.CertificateOptions{})
 		if err != nil {
 			return &GetURLViaOutboundResponse{Error: E.Cause(err, "initialize certificate store").Error()}, nil
