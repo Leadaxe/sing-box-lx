@@ -117,6 +117,12 @@ func (s *logLineStand) checkStructuredLogLines(t *testing.T, lines []*Log_Messag
 			t.Errorf("line %d: time %d is not between %d and %d", i, lineTime, begin.UnixMilli(), end.UnixMilli())
 		}
 		expected.TimeUnixMilli = lineTime
+		// The glued strings of the core lines hold [0012]; the line written past the
+		// log of the core has no start to count from.
+		expected.SinceStartMilli = lines[i].SinceStartMilli
+		if fromCore := expected.Message != logLineDirect; fromCore && expected.SinceStartMilli/1000 != 12 || !fromCore && expected.SinceStartMilli != 0 {
+			t.Errorf("line %d: %d ms since the start", i, expected.SinceStartMilli)
+		}
 		if !proto.Equal(lines[i], expected) {
 			t.Errorf("line %d: got %v, want %v", i, lines[i], expected)
 		}

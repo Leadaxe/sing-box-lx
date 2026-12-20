@@ -42,7 +42,7 @@ func (c *fakeLogClient) SubscribeLog(_ context.Context, request *daemon.Subscrib
 	if request.Structured && !c.oldCore {
 		line = &daemon.Log_Message{
 			Level: daemon.LogLevel_INFO, Message: "text", Tag: "dns", TimeUnixMilli: fakeLogTime,
-			ConnectionID: 2817463920, ConnectionStartUnixMilli: fakeLogTime - 120000,
+			ConnectionID: 2817463920, ConnectionStartUnixMilli: fakeLogTime - 120000, SinceStartMilli: 12412,
 		}
 	}
 	return &fakeLogStream{messages: []*daemon.Log{{Messages: []*daemon.Log_Message{line}}}}, nil
@@ -77,7 +77,7 @@ func TestCommandClientLogForms(t *testing.T) {
 		{"not asked", CommandClientOptions{}, false, gluedEntry},
 		{"asked", CommandClientOptions{StructuredLog: true}, false, LogEntry{
 			Level: 4, Message: "text", TimeUnixMilli: fakeLogTime, Tag: "dns",
-			ConnectionID: 2817463920, ConnectionStartUnixMilli: fakeLogTime - 120000,
+			ConnectionID: 2817463920, ConnectionStartUnixMilli: fakeLogTime - 120000, SinceStartMilli: 12412,
 		}},
 		{"asked of an old core", CommandClientOptions{StructuredLog: true}, true, gluedEntry},
 	} {

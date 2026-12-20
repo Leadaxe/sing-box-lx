@@ -2,6 +2,7 @@ package log
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -127,6 +128,11 @@ func checkEntries(t *testing.T, writer *entryWriter, begin time.Time, end time.T
 		if entry.Time.Before(begin) || entry.Time.After(end) {
 			t.Errorf("entry %d: time %v is not between %v and %v", i, entry.Time, begin, end)
 		}
+		// The glued string of the same line holds whole seconds, padded to four digits.
+		if glued, seconds := entry.GluedMessage(), fmt.Sprintf("[%04d] ", entry.SinceStart/time.Second); !strings.Contains(glued, seconds) ||
+			entry.SinceStart < 12*time.Second+50*time.Millisecond || entry.SinceStart >= 13*time.Second {
+			t.Errorf("entry %d: %v since the start, the glued string is %q", i, entry.SinceStart, glued)
+		}
 		if entry.Level != line.level || entry.Tag != line.tag {
 			t.Errorf("entry %d: level %d, tag %q", i, entry.Level, entry.Tag)
 		}
@@ -165,12 +171,14 @@ func TestPlatformEntryFields(t *testing.T) {
 			writeGoldenLines(factory)
 			end = time.Now()
 		}
-		checkEntries(t, writer, begin, end)
 		// Nobody asked for the glued string, so nobody built it.
 		for i, entry := range writer.entries {
 			if entry.glued.text != "" {
 				t.Errorf("entry %d: the glued string was built", i)
 			}
+		}
+		checkEntries(t, writer, begin, end)
+		for i, entry := range writer.entries {
 			if glued := entry.GluedMessage(); glued != goldenLines[i].glued {
 				t.Errorf("entry %d: GluedMessage %q, want %q", i, glued, goldenLines[i].glued)
 			}
