@@ -305,7 +305,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `URLTestOutbound → delay` | **lx**: проба одного узла; результат не попадает в запись задержки в ядре |
 | `GetURLViaOutbound → body` | **lx**: проба с возвратом тела ответа — какой exit-IP даёт этот узел |
 | `GetChainStatus(tag) → ChainState` | **lx**: состояние одного outbound'а `chain` — по позициям разрешённый узел, `transparent`, `disabled`, ошибки; счётчики дозвонов и ошибок |
-| `SubscribeLog(SubscribeLogRequest) → stream Log` | лог ядра, не демона; лог демона отдаёт admin REST ([lxd-daemon.ru.md](lxd-daemon.ru.md)); **lx**: с `structured` каждая строка приходит отдельными значениями, см. `Log.Message` ниже |
+| `SubscribeLog → stream Log` | лог ядра, не демона; лог демона отдаёт admin REST ([lxd-daemon.ru.md](lxd-daemon.ru.md)); **lx**: каждая строка приходит отдельными значениями, см. `Log.Message` ниже |
 
 `Status.trafficAvailable` отличает «нулевой трафик» от «учёт трафика
 недоступен». Когда там `false`, нули рисовать не нужно.
@@ -314,22 +314,24 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 
 Формы ответов вспомогательных RPC.
 
-**`Log.Message`** (`SubscribeLog`) — одна строка журнала. На пустой запрос строка
-приходит целиком; `structured = true` в запросе просит отдельные значения
-([строка журнала объектом](../SPECS/TASKS/192-PLATFORM_LOG_ENTRY/SPEC.ru.md)):
+**`Log.Message`** (`SubscribeLog`) — одна строка журнала отдельными значениями
+([строка журнала объектом](../SPECS/TASKS/192-PLATFORM_LOG_ENTRY/SPEC.ru.md#как-подключиться),
+там же примеры кода):
 
-| Поле | Тип | Пустой запрос | `structured` |
-|---|---|---|---|
-| `level` | enum | уровень | уровень |
-| `message` | string | вся строка с кодами цвета терминала и секундами от старта ядра | только текст |
-| `timeUnixMilli` | int64 | 0 | когда строка записана, мс |
-| `tag` | string | пусто | часть ядра, которая её записала (`dns`, `outbound/vless[proxy-1]`); бывает пустой |
-| `connectionID` | uint32 | 0 | номер соединения; 0 = строка не о соединении |
-| `connectionStartUnixMilli` | int64 | 0 | когда это соединение началось, мс; 0, если его нет |
-| `sinceStartMilli` | int64 | 0 | от старта ядра до строки, мс — то, что в целой строке стоит как `[0012]`; 0 у строки, которая пришла не через журнал ядра |
+| Поле | Тип | Смысл |
+|---|---|---|
+| `level` | enum | уровень |
+| `message` | string | только текст, без цветов и префиксов |
+| `timeUnixMilli` | int64 | когда строка записана, мс |
+| `tag` | string | часть ядра, которая её записала (`dns`, `outbound/vless[proxy-1]`); бывает пустой |
+| `connectionID` | uint32 | номер соединения; 0 = строка не о соединении |
+| `connectionStartUnixMilli` | int64 | когда это соединение началось, мс; 0, если его нет |
+| `sinceStartMilli` | int64 | от старта ядра до строки, мс; 0 у строки, которая пришла не через журнал ядра |
 
-Ядро, которое не знает `structured`, пропускает его и шлёт строку целиком:
-`timeUnixMilli` тогда 0, такую строку показывайте как одну.
+Ядро старее заполняет только `level` и `message`, и в `message` тогда вся строка
+с кодами цвета терминала: `timeUnixMilli` равно 0, показывайте её как одну строку.
+На линии 1.14 поля приходят только на запрос с `structured` = 100; 1.15 этот
+признак пропускает.
 
 **`Status`** (`SubscribeStatus`) — шапка профайлера:
 

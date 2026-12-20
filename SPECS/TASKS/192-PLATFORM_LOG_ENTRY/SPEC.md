@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) |
-| Status | I (implemented) — in the code of `lx` and `lx-1.15`, covered by the tests of [Acceptance](#acceptance); not released, not checked in L×Box and the launcher: neither asks for the object yet |
+| Status | I (implemented) — in the code of `lx` and `lx-1.15`, covered by the tests of [Acceptance](#acceptance); not released, not checked in L×Box and the launcher: neither reads the fields yet. The lines differ, see [The line 1.14](#the-line-114) |
 | Source | [issue #94](https://github.com/Leadaxe/sing-box-lx/issues/94) (cyannuk): a program that embeds the core gets log lines with terminal colour codes and with the seconds since the core started in place of the clock. The owner's decisions of 2026-12-20 are in [Decisions](#decisions) |
 
 ## Problem
@@ -63,60 +63,135 @@ section of the config does not apply to it:
 
 ### Clients behind the shared layer (`daemon`: L×Box, `lxd`)
 
-The shared layer is one receiver for all its subscribers, so it takes the object
-always and serves each subscriber in the form that subscriber asked for.
+The shared layer is one receiver for all its subscribers. It takes, keeps and
+sends objects only; there is no glued form and nothing to ask for.
 
-| | Today | A subscriber that did not ask | A subscriber that asked for the object |
-|---|---|---|---|
-| The request of `SubscribeLog` | empty | empty, or the flag is off | the flag is on |
-| `Log.Message.level` | the level | the level | the level |
-| `Log.Message.message` | the glued string with colour codes | the same string | the message alone, no codes and no prefixes |
-| New fields of `Log.Message`: time, time since core start, tag, connection number, connection start | — | not filled | filled |
+| | Before | Now |
+|---|---|---|
+| The request of `SubscribeLog` | empty | empty |
+| `Log.Message.level` | the level | the level |
+| `Log.Message.message` | the glued string with colour codes | the message alone, no codes and no prefixes |
+| New fields of `Log.Message`: time, time since core start, tag, connection number, connection start | — | filled |
 
-- The tail of the log kept by the daemon comes in the form the subscriber asked
-  for too, each line with its own time.
-- The new fields and the flag take the numbers the fork uses for its own fields
-  in upstream messages (100 and up), so that they do not meet a field upstream
-  adds later. The time fields carry their unit in the name.
-- libbox for L×Box: `LogEntry` gets the same fields, the command client gets the
-  way to ask; a client that does not ask gets what it gets today. The types are
-  those gomobile carries.
-- `SavedLog()`, from which libbox builds the power and the out-of-memory reports,
-  gives the glued strings as today.
-
+- The tail of the log kept by the daemon comes the same way, each line with its
+  own time.
+- The new fields take the numbers the fork uses for its own fields in upstream
+  messages (100 and up), so that they do not meet a field upstream adds later.
+  The time fields carry their unit in the name.
+- libbox: `LogEntry` gets the same fields, there is no option to set.
+- The power and the out-of-memory reports of libbox are text files: their lines
+  are built from the objects when a report is written, as they looked before.
+- `sing-box api logs` prints what it printed before: it builds the line from the
+  object.
 - A line that did not come through the log of the core — the error of a failed
-  start, a line the application itself wrote through libbox — has no tag, no
-  connection and no time since core start; a subscriber that asked gets its text with the level and the time
-  of the moment it was written.
+  start, a line the application itself wrote through libbox — has the text, the
+  level and the time of the moment it was written; the tag, the connection and
+  the time since core start are empty.
+
+### The line 1.14
+
+The line 1.14 keeps both forms: a subscriber asks for the object with the flag
+`structured` = 100 of the request of `SubscribeLog`, in libbox with the option
+`CommandClientOptions.StructuredLog`; without it the glued string comes. A
+client that sends the flag works with both lines: 1.15 ignores it and always
+sends the object.
+
+### How to connect
+
+A Go program with the core inside gives its receiver to `box.New`. The method
+`WriteLogEntry` is the request for the object, there is no other switch:
+
+```go
+type appLog struct{}
+
+// WriteMessage is required by log.PlatformWriter. It is not called for a receiver
+// that has WriteLogEntry.
+func (appLog) WriteMessage(level log.Level, message string) {}
+
+func (appLog) WriteLogEntry(entry log.PlatformEntry) {
+	fmt.Println(
+		entry.Time.Format("15:04:05.000"),
+		log.FormatLevel(entry.Level),
+		entry.Tag,
+		entry.Message,
+	)
+}
+
+instance, err := box.New(box.Options{
+	Context:           ctx,
+	Options:           options,
+	PlatformLogWriter: appLog{},
+})
+```
+
+A receiver for a core that already exists: `instance.LogFactory().AttachPlatformWriter(appLog{})`.
+
+A client of the daemon (the launcher, any gRPC client) subscribes as before and
+reads the fields:
+
+```go
+stream, err := client.SubscribeLog(ctx, &emptypb.Empty{})
+if err != nil {
+	return err
+}
+for {
+	update, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	if update.Reset_ {
+		clearLog()
+	}
+	for _, line := range update.Messages {
+		if line.TimeUnixMilli == 0 {
+			showGlued(line.Message) // an older core
+			continue
+		}
+		show(time.UnixMilli(line.TimeUnixMilli), line.Level, line.Tag, line.Message)
+	}
+}
+```
+
+L×Box gets the same in the `LogEntry` of the command client:
+
+```kotlin
+fun show(entry: LogEntry) {
+    if (entry.timeUnixMilli == 0L) {
+        showGlued(entry.message) // an older core
+        return
+    }
+    val time = Instant.ofEpochMilli(entry.timeUnixMilli)
+    addRow(time, entry.level, entry.tag, entry.connectionID, entry.message)
+}
+```
 
 ### Names in the code
 
 | Where | Name |
 |---|---|
 | The optional method of a receiver | `WriteLogEntry(entry log.PlatformEntry)`, the interface `log.PlatformEntryWriter` |
-| The object | `log.PlatformEntry`: `Time`, `SinceStart`, `Level`, `Tag`, `ConnectionID`, `ConnectionStart`, `Message`; its method `GluedMessage()` gives the string a receiver without the method gets |
-| The request of `SubscribeLog` | `SubscribeLogRequest.structured` = 100 |
+| The object | `log.PlatformEntry`: `Time`, `SinceStart`, `Level`, `Tag`, `ConnectionID`, `ConnectionStart`, `Message`; its method `GluedMessage()` builds the string a receiver without the method gets |
 | `Log.Message` | `timeUnixMilli` = 100, `tag` = 101, `connectionID` = 102, `connectionStartUnixMilli` = 103, `sinceStartMilli` = 104 |
-| libbox | the option `CommandClientOptions.StructuredLog`; `LogEntry`: `TimeUnixMilli`, `Tag`, `ConnectionID`, `ConnectionStartUnixMilli`, `SinceStartMilli` |
+| libbox | `LogEntry`: `TimeUnixMilli`, `Tag`, `ConnectionID`, `ConnectionStartUnixMilli`, `SinceStartMilli` |
 
 ### A client and a core of different versions
 
 | Client | Core | What the client gets |
 |---|---|---|
-| does not ask | new | the same as today |
-| asks | new | the object |
-| asks | old: it does not know the flag | the glued string, the time field is 0 — by the zero time the client sees that the object did not come and treats the line as before |
+| reads the object | 1.15 with this change | the object |
+| reads the object | older | the glued string, the time field is 0 — by the zero time the client sees that the object did not come and shows the line as one string |
+| does not know the object | 1.15 with this change | the level and the message alone: no time, no source, no colours — until the client is updated |
 
-No pair needs an update of both sides at once.
+The core comes first, the new versions of L×Box and the launcher after it.
 
 ## Cost of a merge
 
 Upstream files with `// lx:` edits: `log/observable.go` (one block in `output`),
 `daemon/started_service.go` (the types of the log subscriber, `SubscribeLog`,
 `WriteMessage`, `SavedLog`), `daemon/log_ring.go` (the type of an element),
-`daemon/started_service.proto` (the request and the fields; `*.pb.go` is
-regenerated), `experimental/libbox/command_client.go` (the option, the fields of
-`LogEntry`, two calls), `cmd/sing-box/cmd_api_logs.go` (the type of the request).
+`daemon/started_service.proto` (the fields; `*.pb.go` is
+regenerated), `experimental/libbox/command_client.go` (the fields of `LogEntry`, one
+call), `cmd/sing-box/cmd_api_logs.go` (the printed line).
 The rest is in `*_lx.go`.
 
 ## Not covered
@@ -125,8 +200,8 @@ The rest is in `*_lx.go`.
   config, as before.
 - The log stream of the Clash API and the internal subscription to the log
   (`Subscribe`): unchanged.
-- L×Box and the launcher asking for the object and showing the time: a separate
-  change in each of them; until then they get what they get today.
+- L×Box and the launcher showing the log from the fields: a separate change in
+  each of them, after the core.
 
 ## Decisions
 
@@ -140,11 +215,18 @@ The owner, 2026-12-20:
 - On "the form is chosen by the first receiver": "это тоже не правильно" — each
   receiver gets its own.
 - "чистый текст только тому кто попросил" — the shared layer does not switch
-  everyone to plain text: an application that draws the colour codes keeps them.
+  everyone to plain text. Holds on the line 1.14; on 1.15 replaced by the last
+  two decisions below.
 - "думаю что цвет/время/сообщение все можно объектом давать" — the object in
   place of a string in a requested format; the tag is a field of its own.
 - "да нужно" — to the question whether the object needs the seconds since the
   start of the core, the `[0012]` of the glued string.
+- "если это наша прослойка и наши потребители то пусть тексты не регистрирует и
+  не хранит — только объекты" — the shared layer keeps no ready strings.
+- On the glued string for clients that do not ask: "они должны будут в новых
+  версиях переписать журналы, а не пользоваться старым. старый я предлагаю
+  закрыть"; on the order and the line: "сначала ядро, потом новые клиенты. Делай
+  все в 1.15,  1.14 не делай", "да 1.14 пусть хранит 2 копии".
 
 Rejected: a format of time passed to the core as a string and glued into the
 text — the client then cannot show the time in its own form and zone, and a
@@ -163,12 +245,11 @@ commit.
    strings equal byte for byte to those of the code before the change; the
    reverse order of the two and a late `AttachPlatformWriter` give the same.
 3. With only receivers that take the object the glued string is not built.
-4. `SubscribeLog` without the flag: `message` as before the change, the new
-   fields empty. With the flag: the fields filled, `message` without codes and
-   prefixes; the same for the saved tail.
-5. Two subscribers at once, one with the flag and one without: each gets its
-   own form.
-6. libbox: a client that does not ask gets the same `LogEntry` values as before.
+4. `SubscribeLog`: the fields filled, `message` without codes and prefixes; the
+   same for the saved tail, each line with its own time.
+5. Several subscribers at once, under load: each gets every line as an object.
+6. libbox: `LogEntry` has the fields; with an older core it has the string and a
+   zero time. `sing-box api logs` prints the same line as before the change.
 7. Tests of the `log` package and of the log path of `daemon` under `-race`; the
    `log` package is in the list of `lx-ci`.
 8. Both lines: `lx` and `lx-1.15`.
