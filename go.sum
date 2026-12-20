@@ -319,8 +319,6 @@ github.com/sagernet/sing-openconnect v0.1.1-0.20261219010209-a3fcf367a93b h1:YXT
 github.com/sagernet/sing-openconnect v0.1.1-0.20261219010209-a3fcf367a93b/go.mod h1:ReTIMbOo8OZs50vtemGpY/nh0K/77YAoHJVqHWC9Fbc=
 github.com/sagernet/sing-openvpn v0.1.1-0.20261217042010-ab47cee6201b h1:S6yhat9RqbOV7oWQyq22BpRbmlLMc4WyeMu1fKwK+Eo=
 github.com/sagernet/sing-openvpn v0.1.1-0.20261217042010-ab47cee6201b/go.mod h1:fFI1S197VpSyYCjdjzrOv2JT3j3tLfUGEabYrHKzd1U=
-github.com/sagernet/sing-quic v0.7.2-0.20261207120018-5d931954bd65 h1:Ph1ha4HexIUC57ebW0gCXzud2QUHkOkHnzGv2AHm0Jg=
-github.com/sagernet/sing-quic v0.7.2-0.20261207120018-5d931954bd65/go.mod h1:KeWhvh2LMLjXS92V6DYVdH2xcjHaA1psaCcN2XVEdAk=
 github.com/sagernet/sing-shadowsocks v0.2.9-0.20261213145502-4f499931b16e h1:ImucBgpuV9qsqlRRGOo72c7NvSPhxSKFmeh21grz1Rs=
 github.com/sagernet/sing-shadowsocks v0.2.9-0.20261213145502-4f499931b16e/go.mod h1:lo7TWEMDcN5/h5B8S0ew+r78ZODn6SwVaFhvB6H+PTI=
 github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261130040933-46f0d2cda3d6 h1:tsAY2wJFtiHSz43b/xomPtZ1C0EIRWPyz40ihbVkBts=

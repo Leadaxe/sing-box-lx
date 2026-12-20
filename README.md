@@ -51,7 +51,7 @@ make -f Makefile.lx lx-build        # → ./sing-box, version like vX.Y.Z-lx.N
 make -f Makefile.lx lx-check        # validate the sample configs in lx-test/config/
 ```
 
-- **`--recurse-submodules` is required.** Three dependencies are replaced by fork submodules through `replace` in `go.mod`: `sing-tun` and `utls` always, `wireguard-go` (the AmneziaWG runtime) behind `with_awg`. A clone without them does not compile.
+- **`--recurse-submodules` is required.** Four dependencies are replaced by fork submodules through `replace` in `go.mod`: `sing-tun` and `utls` always, `wireguard-go` (the AmneziaWG runtime) behind `with_awg`, `sing-quic` (Hysteria, Hysteria 2, TUIC) behind `with_quic`. A clone without them does not compile.
 - **Tags.** `make -f Makefile.lx lx-print-tags` prints the set: upstream's default tags (since 1.15 including `with_acme`, `with_ccm` / `with_ocm`, `with_cloudflared`, `with_usbip`; `with_gvisor` no longer exists — every tunnel runs on sing-tun's own TCP/IP stack), plus `with_naive_outbound` with `with_purego` and the fork's `with_xhttp`, `with_awg`, `with_lx_command`, `with_lxd`, `with_lx_chain`, `with_trusttunnel`, `with_lx_impair`. The upstream `Makefile` is untouched.
 - **Toolchain.** The Go version is pinned in [`go.version`](go.version) and read by every CI job; the upstream version the fork is based on is in [`upstream.version`](upstream.version).
 - **Android.** `make lib_install && make lib_android` builds both AARs. The AAR has no `clash_api`, `usbip` or `lxd`: an Android app talks to the core over the native `CommandClient`.
@@ -336,14 +336,14 @@ make -f Makefile.lx lx-check      # build, then sing-box check every config in l
 ## How the fork stays close to upstream
 
 ```
-upstream/stable  ──merge──►  lx  =  upstream  +  // lx seams  +  lx-owned files  +  3 fork submodules
+upstream/stable  ──merge──►  lx  =  upstream  +  // lx seams  +  lx-owned files  +  4 fork submodules
                                      │
                                      └─►  tag vX.Y.Z-lx.N  ──►  lx-release.yml  ──►  GitHub Release
 ```
 
 - **Every `upstream/stable` release is merged by hand, never rebased.** The `lx` branch is never force-pushed; drift is measured against `upstream/stable` only.
 - **The fork's code is separable.** New code lives in its own files behind build tags; an edit in an upstream file is a block marked `// lx`, and `grep -rn "lx:begin"` lists them all. The Go module path stays `github.com/sagernet/sing-box`.
-- **Three fork submodules, each its upstream plus a few commits:** [wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx) (AmneziaWG runtime), [sing-tun-lx](https://github.com/Leadaxe/sing-tun-lx) (accept-loop self-heal), [utls-lx](https://github.com/Leadaxe/utls-lx) (Firefox 148 and Safari 26.3 presets).
+- **Four fork submodules, each its upstream plus a few commits:** [wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx) (AmneziaWG runtime), [sing-tun-lx](https://github.com/Leadaxe/sing-tun-lx) (accept-loop self-heal), [utls-lx](https://github.com/Leadaxe/utls-lx) (Firefox 148 and Safari 26.3 presets), [sing-quic-lx](https://github.com/Leadaxe/sing-quic-lx) (UDP packet order in Hysteria 2, TUIC and Hysteria clients).
 - **Fixes carry an expiry.** Bugs found in real use are fixed here with a test; every patch in the [HOTFIXES registry](SPECS/FEATURES/004-HOTFIXES/FEATURE.md) names the condition under which it is removed.
 - **Releases.** Tags `vX.Y.Z-lx.N` are stable, `-rc.N` / `-alpha.N` / `-beta.N` are pre-releases. Procedure — [release runbook](docs-lx/lx-release-runbook.md) ([RU](docs-lx/lx-release-runbook.ru.md)); notes — [`docs-lx/releases/`](docs-lx/releases/); engineering log — [lx-changelog.md](docs-lx/lx-changelog.md).
 - **Rules and process.** [CONSTITUTION](SPECS/CONSTITUTION.md) holds the rules every feature lives by; [`SPECS/FEATURES`](SPECS/FEATURES/README.md) describes each feature's current state, [`SPECS/TASKS`](SPECS/README.md) each unit of work. The path of a feature and the PR requirements — [CONTRIBUTING.md](CONTRIBUTING.md).

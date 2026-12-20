@@ -127,7 +127,7 @@ the feature is rethought, not item 1.
 - **Fork submodules are part of the delta:** `submodules/wireguard-go`
   ([Leadaxe/wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx)),
   `submodules/sing-tun` (Leadaxe/sing-tun-lx),
-  `submodules/utls` (Leadaxe/utls-lx) — connected by `replace` in `go.mod`. Submodule drift is closed
+  `submodules/utls` (Leadaxe/utls-lx), `submodules/sing-quic` (Leadaxe/sing-quic-lx) — connected by `replace` in `go.mod`. Submodule drift is closed
   **before** the core merge; a counter-bump of these dependencies from upstream is not accepted blindly — it would silently
   roll back our patches.
 - **Removing our own in favor of upstream's.** When upstream provides a capability or fixes a bug that we

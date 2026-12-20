@@ -91,7 +91,7 @@ upstream вперёд, и по умолчанию возьми его измен
 
 Дрейф в дочерних форк-репозиториях разбирается до мержа ядра, а не после.
 Наши `replace` в `go.mod` подменяют апстримовые модули на форк-сабмодули
-(`wireguard-go`, `sing-tun`, `utls`; `gvisor` снят вместе с `with_gvisor` на линии 1.15). Мерж ядра поднимает версии в `require`,
+(`wireguard-go`, `sing-tun`, `utls`, `sing-quic`; `gvisor` снят вместе с `with_gvisor` на линии 1.15). Мерж ядра поднимает версии в `require`,
 но `replace` продолжает подставлять нашу ветку. Сборка молча идёт на коде, которого
 апстрим уже не ожидает.
 
@@ -102,7 +102,7 @@ upstream вперёд, и по умолчанию возьми его измен
 пройдут, а в рантайме будет гонка.
 
 ```bash
-for m in wireguard-go sing-tun; do
+for m in wireguard-go sing-tun sing-quic; do
   req=$(grep -E "sagernet/$m v" go.mod | grep -oE "[0-9a-f]{12}$")
   echo "=== $m (go.mod требует: ${req:-снапшот без хеша}) ==="
   [ -z "$req" ] && continue
@@ -149,6 +149,14 @@ metacubex пересобирает историю между тегами: `v1.9
 
 Ветка `lx` форка не форс-пушится, старые гитлинки остаются достижимыми. metacubex внешние PR
 не принимает, синк только своими силами. Условие снятия форка — в SPEC 086/087/118.
+
+Для `sing-quic` сверку делает цикл выше (в сабмодуле нужен remote `sagernet` на
+`https://github.com/sagernet/sing-quic`). Ветка `lx` форка — закреплённый коммит плюс два
+коммита: порядок датаграмм клиента hysteria2 (Grey0808, предложен в апстрим как SagerNet/sing-quic#28)
+и та же правка для tuic и hysteria (SPEC 150). Апстримный бамп `sing-quic` = новая ветка от нового
+пина с cherry-pick тех же двух коммитов; если новый пин — потомок старого, годится и мерж. У линии
+`lx-1.15` своя ветка форка, `lx-1.15`, на пине этой линии. Форк снимается, когда исправление
+появится в апстриме.
 
 ### 1.2 Брать ленту ЦЕЛИКОМ, а не выборочные коммиты
 
@@ -295,7 +303,7 @@ comm -23 <(git log --format=%s $(git merge-base lx upstream/stable)..upstream/st
 | Язык: тулчейн Go | `go.version` | `go-version:` в `upstream/stable:.github/workflows/build.yml`; `VERSION=` в `.github/setup_go_for_windows7.sh` и `setup_go_for_macos1013.sh` — это файлы апстрима, они приезжают мержем и пинят патченый Go ног macOS 10.13 и Win7; с `go.version` могут расходиться (SPEC 049 §2.4) |
 | Язык: `go.mod` | директивы `go` / `toolchain` | `upstream/stable:go.mod` — совпадают |
 | Go-модули | блок `require` в `go.mod` | `upstream/stable:go.mod` — набор совпадает; `replace` на форк-сабмодули — раздел 1.1 |
-| Форк-сабмодули | `submodules/{wireguard-go,sing-tun,utls}` | раздел 1.1 |
+| Форк-сабмодули | `submodules/{wireguard-go,sing-tun,utls,sing-quic}` | раздел 1.1 |
 | naive / cronet-go | `.github/CRONET_GO_VERSION` | тот же файл в `upstream/stable`; после бампа — вручную `lx-musl-toolchain-mirror.yml` (SPEC 023) |
 | Android | `ndk-version`, OpenJDK в `lx-*.yml` | `ndk-version` / `java-version` в upstream `build.yml` |
 | Кодогенерация | `LX_PROTOC_GEN_GO_VERSION`, `LX_PROTOC_GEN_GO_GRPC_VERSION` в `Makefile.lx` | `google.golang.org/protobuf` / `grpc` в `go.mod` и стиль сгенерированного кода апстрима |
@@ -377,17 +385,17 @@ git merge upstream/stable             # ручной merge, НЕ rebase
 - `daemon/*.pb.go` / `*.proto` — наши поля аддитивны (`detourList=23`, DnsQueryEvent 1..12). Если
   upstream перегенерировал дескрипторы, перегенерируй через `make -f Makefile.lx lx-proto` и заново
   наложи lx-поля. Либо вручную: см. `lx-commandclient-extensions` в памяти (запиненный protoc-тулчейн).
-- `submodules/wireguard-go`, `submodules/sing-tun` и `submodules/utls` — наши
+- `submodules/wireguard-go`, `submodules/sing-tun`, `submodules/utls` и `submodules/sing-quic` — наши
   форк-сабмодули. Upstream-бамп не принимать вслепую, в том числе коммит вида «Update sing-tun» и
   бамп `metacubex/utls` в `go.mod`. Такой бамп молча уводит `replace` с форка
   и откатывает наши патчи: обфускацию AWG, SPEC 040 self-heal acceptLoop, SPEC 041 rebind,
-  SPEC 086/087 Firefox 148 + reuse key share + Safari 26.3 в utls.
+  SPEC 086/087 Firefox 148 + reuse key share + Safari 26.3 в utls, SPEC 150 порядок датаграмм клиента в sing-quic.
   См. `wg-1.14-migration` и синк 2026-08-01 в changelog.
   Откат бесшумный: всё собирается, тесты пакета зелёные, а баг возвращается в поле. Поэтому
-  после мержа, тронувшего `go.mod`, сверять `go list -m` по всем трём:
+  после мержа, тронувшего `go.mod`, сверять `go list -m` по всем четырём:
 
   ```bash
-  go list -m github.com/sagernet/wireguard-go github.com/sagernet/sing-tun github.com/metacubex/utls
+  go list -m github.com/sagernet/wireguard-go github.com/sagernet/sing-tun github.com/metacubex/utls github.com/sagernet/sing-quic
   # каждый должен резолвиться в => ./submodules/<name>
   ```
 

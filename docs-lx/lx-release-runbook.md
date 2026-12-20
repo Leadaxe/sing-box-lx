@@ -92,7 +92,7 @@ Repository context:
 
 Drift in the child fork repositories is resolved before merging the core, not after.
 Our `replace` directives in `go.mod` substitute upstream modules with fork submodules
-(`wireguard-go`, `sing-tun`, `utls`; `gvisor` was dropped together with `with_gvisor` on the 1.15 line). Merging the core raises the versions in `require`, but
+(`wireguard-go`, `sing-tun`, `utls`, `sing-quic`; `gvisor` was dropped together with `with_gvisor` on the 1.15 line). Merging the core raises the versions in `require`, but
 `replace` keeps substituting our branch. The build silently runs on code upstream no longer
 expects.
 
@@ -103,7 +103,7 @@ The question is not whether upstream has new commits, but whether our branch con
 shows up at runtime.
 
 ```bash
-for m in wireguard-go sing-tun; do
+for m in wireguard-go sing-tun sing-quic; do
   req=$(grep -E "sagernet/$m v" go.mod | grep -oE "[0-9a-f]{12}$")
   echo "=== $m (go.mod requires: ${req:-snapshot without a hash}) ==="
   [ -z "$req" ] && continue
@@ -150,6 +150,14 @@ trees. An upstream `metacubex/utls` bump means re-grafting:
 
 The fork's `lx` is not force-pushed, and old gitlinks stay reachable. metacubex accepts no
 external PRs, so the sync is ours alone. The condition for dropping the fork is in SPEC 086/087/118.
+
+For `sing-quic` the loop above does the check (the submodule needs a `sagernet` remote pointing at
+`https://github.com/sagernet/sing-quic`). The fork's `lx` branch is the pinned commit plus two
+commits: the hysteria2 client datagram order (Grey0808, offered upstream as SagerNet/sing-quic#28)
+and the same change for tuic and hysteria (SPEC 150). An upstream `sing-quic` bump means a new
+branch from the new pin with the same two commits cherry-picked; a merge works as well when the new
+pin descends from the old one. The `lx-1.15` line has its own fork branch, `lx-1.15`, on that
+line's pin. The fork is dropped when upstream carries the fix.
 
 ### 1.2 Take the whole upstream line, not selected commits
 
@@ -292,7 +300,7 @@ deliberately. In that case the reason goes into an `lx:` comment next to the pin
 | Language: Go toolchain | `go.version` | `go-version:` in `upstream/stable:.github/workflows/build.yml`; `VERSION=` in `.github/setup_go_for_windows7.sh` and `setup_go_for_macos1013.sh` — upstream files that arrive with the merge; they pin the patched Go of the macOS 10.13 and Win7 legs and may differ from `go.version` (SPEC 049 §2.4) |
 | Language: `go.mod` | `go` / `toolchain` directives | `upstream/stable:go.mod` — identical |
 | Go modules | the `require` blocks in `go.mod` | `upstream/stable:go.mod` — the same set; `replace` onto fork submodules — section 1.1 |
-| Fork submodules | `submodules/{wireguard-go,sing-tun,utls}` | section 1.1 |
+| Fork submodules | `submodules/{wireguard-go,sing-tun,utls,sing-quic}` | section 1.1 |
 | naive / cronet-go | `.github/CRONET_GO_VERSION` | the same file in `upstream/stable`; after a bump run `lx-musl-toolchain-mirror.yml` by hand (SPEC 023) |
 | Android | `ndk-version`, OpenJDK in `lx-*.yml` | `ndk-version` / `java-version` in upstream `build.yml` |
 | Code generation | `LX_PROTOC_GEN_GO_VERSION`, `LX_PROTOC_GEN_GO_GRPC_VERSION` in `Makefile.lx` | `google.golang.org/protobuf` / `grpc` in `go.mod` and the style of upstream's generated code |
@@ -375,17 +383,17 @@ semantics, accept upstream logic.
   upstream regenerated the descriptors, regenerate via `make -f Makefile.lx lx-proto` and re-apply
   the lx fields. Or do it by hand: see `lx-commandclient-extensions` in memory (pinned protoc
   toolchain).
-- `submodules/wireguard-go`, `submodules/sing-tun` and `submodules/utls` — our
+- `submodules/wireguard-go`, `submodules/sing-tun`, `submodules/utls` and `submodules/sing-quic` — our
   fork submodules. Never accept an upstream bump blindly, including a commit like "Update sing-tun"
   and a `metacubex/utls` bump in `go.mod`. Such a bump silently moves `replace`
   off the fork and reverts our patches: AWG obfuscation, SPEC 040 acceptLoop self-heal, SPEC 041 rebind,
   SPEC 086/087 Firefox 148 + key share reuse + Safari 26.3 in
-  utls. See `wg-1.14-migration` and the 2026-08-01 sync in the changelog.
+  utls, SPEC 150 client datagram order in sing-quic. See `wg-1.14-migration` and the 2026-08-01 sync in the changelog.
   The revert is silent: everything builds, package tests are green, and the bug returns in the
-  field. So after any merge that touched `go.mod`, verify all three with `go list -m`:
+  field. So after any merge that touched `go.mod`, verify all four with `go list -m`:
 
   ```bash
-  go list -m github.com/sagernet/wireguard-go github.com/sagernet/sing-tun github.com/metacubex/utls
+  go list -m github.com/sagernet/wireguard-go github.com/sagernet/sing-tun github.com/metacubex/utls github.com/sagernet/sing-quic
   # each must resolve to => ./submodules/<name>
   ```
 
