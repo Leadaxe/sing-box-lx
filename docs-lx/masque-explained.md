@@ -39,6 +39,7 @@ migration table from the old config shape are in the reference
   - [5.1 `idle_timeout` puts the tunnel to sleep](#51-idle_timeout-puts-the-tunnel-to-sleep)
   - [5.2 keepalive keeps the tunnel alive](#52-keepalive-keeps-the-tunnel-alive)
   - [5.3 The tunnel follows the group chosen in `detour`](#53-the-tunnel-follows-the-group-chosen-in-detour)
+  - [5.4 WARP drops a download that stalls for about 55 s](#54-warp-drops-a-download-that-stalls-for-about-55-s)
 - [6. MASQUE in upstream 1.15](#6-masque-in-upstream-115)
 - [7. Keys and examples](#7-keys-and-examples)
   - [7.1 Node keys](#71-node-keys)
@@ -204,6 +205,11 @@ sleep by default. One window for every node is set by
 `lx.masque.idle_timeout` (§7.3); the node's own key wins, and
 `"0"` on a node keeps its tunnel up.
 
+Connections that were open when the tunnel fell asleep break. The `masque` outbound closes them
+together with its stack. The `masque-client` of the 1.15 line keeps its stack, but WARP does not know
+the connections of the previous session and resets them after the wake. Checked against WARP on
+2026-12-20, two connections out of two on each line.
+
 ### 5.2 keepalive keeps the tunnel alive
 
 While the tunnel is awake, a QUIC keepalive every `keep_alive_period` (30 s, HTTP/3 only) keeps
@@ -216,6 +222,26 @@ than the keepalive would ever be needed.
 If the `detour` of `masque` points at a selector or urltest, the connection to the WARP server
 goes through the node the group has chosen. After the choice changes, the tunnel moves to the new
 node, even without `interrupt_exist_connections`.
+
+### 5.4 WARP drops a download that stalls for about 55 s
+
+If an application starts a download and then reads nothing at all, for example a video or a file on
+pause, the buffers fill up and the transfer stops. After about 55–58 s of a full stop WARP
+forgets the connection, and when the application reads again it gets the rest of the buffer and a
+break. The time counts from the moment the buffers are full, so the pause in the application may be
+a few seconds longer.
+
+This holds for HTTP/2 and HTTP/3, for the `masque` outbound and for `masque-client`, with the sleep
+off as well. Not affected:
+
+- an application that reads slowly: 256 KB every 20 s kept the download alive for 100 s;
+- a connection with nothing left to deliver: 100 s of silence passed;
+- WARP over WireGuard: a pause of 90 s passed.
+
+The limit is on Cloudflare's side. This is inferred from a packet capture inside the tunnel: the core
+answers the far side's window probes, the probes stop, and the first packet after the pause gets a
+reset. We found no description of the limit in Cloudflare's documentation. Some sites also have a
+limit of their own and break such a download without WARP. Measured on 2026-12-20 on a desktop.
 
 ## 6. MASQUE in upstream 1.15
 
