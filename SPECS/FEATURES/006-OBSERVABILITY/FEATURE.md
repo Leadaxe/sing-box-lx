@@ -222,6 +222,7 @@ a separate network port.
 | [174 — RULE_SET_INSPECT](../../TASKS/174-RULE_SET_INSPECT/SPEC.md) | libbox `InspectRuleSet`: a summary of a rule set for the viewer window in L×Box — counters, a tree with truncated lists, the verdict "flat or composite"; memory no higher than an ordinary load of the set | I — in `lx`, shipped in v1.14.7-lx.47 |
 | [139 — CONNECTION_TEST](../../TASKS/139-CONNECTION_TEST/SPEC.md) | `StartConnectionTest`: an active connection check through the whole pipeline on behalf of a source, a stream of stages with nesting, the root cause; release 1 — stages, root, depths; release 2 — all conclusions of §6 with levels, `fresh` on nested DNS levels (cache and pool), the REALITY verdict, `wake`/`wg_handshake`, MASQUE and TrustTunnel `quic`/`auth`, `reuse=uncontrolled`, the fakeip state; a recovered step does not become the root | I |
 | [167 — RULE_MATCH_COUNTERS](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md) | Hit counters of route and DNS rules and the final in `GetRules`: the index in its config list, the number of matches since the core started, traffic by the routing rule | I |
+| [192 — PLATFORM_LOG_ENTRY](../../TASKS/192-PLATFORM_LOG_ENTRY/SPEC.md) | A log line as an object for a receiver or a `SubscribeLog` subscriber that asks: time, level, tag, connection number, message; the others get the glued string as before | N |
 
 ## Maintenance notes
 
