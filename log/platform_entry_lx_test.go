@@ -48,13 +48,13 @@ func goldenContext(withID bool) context.Context {
 	if !withID {
 		return context.Background()
 	}
-	return ContextWithID(context.Background(), ID{ID: goldenID, CreatedAt: time.Now().Add(-2*time.Minute - 500*time.Millisecond)})
+	return ContextWithID(context.Background(), ID{ID: goldenID, CreatedAt: time.Now().Add(-2*time.Minute - 50*time.Millisecond)})
 }
 
 func newGoldenFactory(writer PlatformWriter) *defaultFactory {
 	return NewDefaultFactory(
 		context.Background(),
-		Formatter{BaseTime: time.Now().Add(-12*time.Second - 500*time.Millisecond)},
+		Formatter{BaseTime: time.Now().Add(-12*time.Second - 50*time.Millisecond)},
 		io.Discard, "", writer, false,
 	).(*defaultFactory)
 }

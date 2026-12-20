@@ -40,7 +40,7 @@ func newLogLineStand(t *testing.T) *logLineStand {
 	ctx, cancel := context.WithCancel(context.Background())
 	service := NewStartedService(ServiceOptions{Context: ctx, LogMaxLines: 16})
 	factory := log.NewDefaultFactory(ctx, log.Formatter{
-		BaseTime: time.Now().Add(-12*time.Second - 500*time.Millisecond),
+		BaseTime: time.Now().Add(-12*time.Second - 50*time.Millisecond),
 	}, io.Discard, "", service, false)
 	err := factory.Start()
 	if err != nil {
@@ -62,12 +62,13 @@ func newLogLineStand(t *testing.T) *logLineStand {
 		service.Close()
 		factory.Close()
 	})
-	return &logLineStand{service, factory, conn, NewStartedServiceClient(conn), time.Now().Add(-2*time.Minute - 500*time.Millisecond)}
+	return &logLineStand{service, factory, conn, NewStartedServiceClient(conn), time.Time{}}
 }
 
 // write logs a line of a connection, a line without one and a line that does not
 // come through the log of the core.
 func (s *logLineStand) write() {
+	s.connectionStart = time.Now().Add(-2*time.Minute - 50*time.Millisecond)
 	ctx := log.ContextWithID(context.Background(), log.ID{ID: logLineID, CreatedAt: s.connectionStart})
 	s.factory.NewLogger("outbound/vless[proxy-1]").InfoContext(ctx, "connected to ", "example.com:443")
 	s.factory.NewLogger("dns").Error("exchange failed\n")

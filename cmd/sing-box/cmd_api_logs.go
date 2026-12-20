@@ -6,7 +6,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/sagernet/sing-box/daemon"
+	"github.com/sagernet/sing-box/daemon" // lx: SPEC 192
 	"github.com/sagernet/sing-box/log"
 
 	"github.com/spf13/cobra"
@@ -56,7 +56,7 @@ func runAPILogs() error {
 		}
 		level = log.Level(defaultLevel.GetLevel())
 	}
-	stream, err := client.SubscribeLog(ctx, &daemon.SubscribeLogRequest{})
+	stream, err := client.SubscribeLog(ctx, &daemon.SubscribeLogRequest{}) // lx: SPEC 192
 	if err != nil {
 		return err
 	}

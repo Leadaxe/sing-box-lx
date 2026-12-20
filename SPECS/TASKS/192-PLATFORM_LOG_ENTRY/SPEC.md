@@ -108,6 +108,16 @@ always and serves each subscriber in the form that subscriber asked for.
 
 No pair needs an update of both sides at once.
 
+## Cost of a merge
+
+Upstream files with `// lx:` edits: `log/observable.go` (one block in `output`),
+`daemon/started_service.go` (the types of the log subscriber, `SubscribeLog`,
+`WriteMessage`, `SavedLog`), `daemon/log_ring.go` (the type of an element),
+`daemon/started_service.proto` (the request and the fields; `*.pb.go` is
+regenerated), `experimental/libbox/command_client.go` (the option, the fields of
+`LogEntry`, two calls), `cmd/sing-box/cmd_api_logs.go` (the type of the request).
+The rest is in `*_lx.go`.
+
 ## Not covered
 
 - The log file and the console: their form is set by the `log` section of the

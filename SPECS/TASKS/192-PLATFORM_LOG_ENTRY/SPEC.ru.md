@@ -108,6 +108,15 @@ L×Box и демон `lxd` делают это через общую просл�
 
 Ни одна пара не требует обновлять обе стороны сразу.
 
+## Cost of a merge
+
+Апстримные файлы с правками `// lx:`: `log/observable.go` (один блок в `output`),
+`daemon/started_service.go` (типы подписки на журнал, `SubscribeLog`,
+`WriteMessage`, `SavedLog`), `daemon/log_ring.go` (тип элемента),
+`daemon/started_service.proto` (запрос и поля; `*.pb.go` перегенерируется),
+`experimental/libbox/command_client.go` (опция, поля `LogEntry`, два вызова),
+`cmd/sing-box/cmd_api_logs.go` (тип запроса). Остальное — в `*_lx.go`.
+
 ## Not covered
 
 - Файл журнала и консоль: их вид задаёт раздел `log` конфига, как и раньше.
