@@ -222,11 +222,12 @@ func (b *balancer) rrKeyOf(ctx context.Context, destination M.Socksaddr) rrKey {
 // slot of its base key, without one on the slot of the hash.
 type rrShiftEntry struct {
 	shift  int
-	base   uint64       // the base key of the key; 0 without one
-	site   bool         // the record of a base key: shift and moves only
-	moves  int          // K7: moves of the base key since the marks were lifted
-	marked bool         // K5: an address problem
-	run    atomic.Int32 // K5: shifts in a row with no ANSWER to the key
+	base   uint64        // the base key of the key (setBase); 0 without one
+	next   *rrShiftEntry // the next record in the list of hosts the base key falls into
+	site   bool          // the record of a base key: shift and moves only
+	moves  int           // K7: moves of the base key since the marks were lifted
+	marked bool          // K5: an address problem
+	run    atomic.Int32  // K5: shifts in a row with no ANSWER to the key
 	// The current shift made by K2 from k2From to k2To (k2 set), and whether it
 	// rested on a SILENT: a cancelled SILENT takes it back (§2). k2Own is the shift of
 	// its own the key had before: 0 when k2From was the shift of the base key.
@@ -264,6 +265,40 @@ type rrShiftTable struct {
 	// move takes one above it: no connection picked before the move has that shift, so
 	// none shifts its key after it (§4.4).
 	high int
+	// hosts lists the records with a base key, by the rest of the base key: a move finds
+	// the hosts of its site without going over the table.
+	hosts [rrShiftHostLists]*rrShiftEntry
+}
+
+// rrShiftHostLists is the number of the lists of hosts: 8 records in one on average
+// with the table full.
+const rrShiftHostLists = 1024
+
+// setBase makes e a record of a key of base; the caller holds access.
+func (t *rrShiftTable) setBase(e *rrShiftEntry, base uint64) {
+	if e.base == base {
+		return
+	}
+	t.dropBase(e)
+	if base != 0 {
+		list := &t.hosts[base%rrShiftHostLists]
+		e.base, e.next = base, *list
+		*list = e
+	}
+}
+
+// dropBase takes e out of the list of its base key; the caller holds access.
+func (t *rrShiftTable) dropBase(e *rrShiftEntry) {
+	if e.base == 0 {
+		return
+	}
+	for link := &t.hosts[e.base%rrShiftHostLists]; *link != nil; link = &(*link).next {
+		if *link == e {
+			*link = e.next
+			break
+		}
+	}
+	e.base, e.next = 0, nil
 }
 
 // entry returns the entry of key, creating it; the caller holds access.
@@ -277,7 +312,9 @@ func (t *rrShiftTable) entry(key uint64) *rrShiftEntry {
 	if len(t.ring) < rrShiftTableSize {
 		t.ring = append(t.ring, key)
 	} else {
-		delete(t.entries, t.ring[t.next])
+		oldest := t.ring[t.next]
+		t.dropBase(t.entries[oldest])
+		delete(t.entries, oldest)
 		t.ring[t.next] = key
 		t.next = (t.next + 1) % rrShiftTableSize
 	}
@@ -287,29 +324,30 @@ func (t *rrShiftTable) entry(key uint64) *rrShiftEntry {
 	return e
 }
 
-// shiftOf returns the shift that gives key its slot: its own, without one and for a
-// marked key that of its base key; 0 without either.
-func (t *rrShiftTable) shiftOf(key rrKey) int {
+// slotShift returns the shift that gives key its slot and whether it is the shift of
+// the key itself: without one, and for a marked key, it is that of its base key, 0
+// without either.
+func (t *rrShiftTable) slotShift(key rrKey) (shift int, own bool) {
 	if t.size.Load() == 0 {
-		return 0
+		return 0, false
 	}
 	t.access.RLock()
 	defer t.access.RUnlock()
 	return t.shiftLocked(t.entries[key.table], key.base)
 }
 
-// shiftLocked is shiftOf for the record e (nil for none) of a key; the caller holds
+// shiftLocked is slotShift for the record e (nil for none) of a key; the caller holds
 // access.
-func (t *rrShiftTable) shiftLocked(e *rrShiftEntry, base uint64) int {
+func (t *rrShiftTable) shiftLocked(e *rrShiftEntry, base uint64) (shift int, own bool) {
 	if e != nil && !e.marked && e.shift != 0 {
-		return e.shift
+		return e.shift, true
 	}
 	if base != 0 {
 		if site := t.entries[base]; site != nil {
-			return site.shift
+			return site.shift, false
 		}
 	}
-	return 0
+	return 0, false
 }
 
 // marked reports whether key is an address problem (K5).
@@ -368,7 +406,7 @@ func (t *rrShiftTable) moveBase(key rrKey, answered, n int, k2 *rrK2Table) (int,
 	if !t.moveDue(key, answered, n) {
 		return 0, false // a parallel connection moved the base key, or the key lost its shift
 	}
-	for _, e := range t.entries {
+	for e := t.hosts[key.base%rrShiftHostLists]; e != nil; e = e.next {
 		if e.base == key.base {
 			e.erase()
 		}
@@ -448,12 +486,12 @@ func (s *URLTest) rrShiftOn(key rrKey, expected int, node string, cause rrShiftC
 	table := &b.memory.shifts
 	table.access.Lock()
 	known := table.entries[key.table]
-	if from := table.shiftLocked(known, key.base); from != expected || known != nil && known.marked {
+	if from, _ := table.shiftLocked(known, key.base); from != expected || known != nil && known.marked {
 		table.access.Unlock()
 		return from, false
 	}
 	e := table.entry(key.table)
-	e.base = key.base
+	table.setBase(e, key.base)
 	own := e.shift
 	current := (int(key.sticky%uint64(n)) + expected%n) % n
 	e.shift = expected + (failed-current+n)%n + 1

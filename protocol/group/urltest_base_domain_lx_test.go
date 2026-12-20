@@ -38,6 +38,9 @@ func TestStickyBaseDomain(t *testing.T) {
 		// no host name
 		{"a b.example.com", "a b.example.com"}, {"www.example.com:443", "www.example.com:443"}, {longName, longName},
 		{strings.Repeat("ü", 2000), strings.Repeat("ü", 2000)},
+		// bytes that are no UTF-8
+		{"\xff.example.com", "\xff.example.com"}, {"www.\xc3.de", "www.\xc3.de"}, {"\xed\xa0\x80.example.com", "\xed\xa0\x80.example.com"},
+		{"\xff", "\xff"}, {"example.com\x80", "example.com\x80"}, {strings.Repeat("\xff", 2000), strings.Repeat("\xff", 2000)},
 	} {
 		if got := stickyBaseDomain(test.name); got != test.want {
 			t.Errorf("stickyBaseDomain(%q) = %q, want %q", test.name, got, test.want)

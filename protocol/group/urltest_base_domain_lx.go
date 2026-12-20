@@ -29,6 +29,9 @@ func stickyBaseDomain(name string) string {
 	host := name
 	// The bound keeps the conversion short on metadata that holds no host name.
 	if !stickyASCII(host) && len(host) <= (stickyNameMax+1)*utf8.UTFMax {
+		if !utf8.ValidString(host) {
+			return name // the conversion would put U+FFFD for the bytes
+		}
 		ascii, err := stickyIDNA.ToASCII(host)
 		if err != nil {
 			return name

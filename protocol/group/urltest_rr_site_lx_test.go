@@ -13,6 +13,8 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
 	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/service"
+	"github.com/sagernet/sing/service/pause"
 )
 
 // siteFixture is a shiftFixture with the list ["process","base_domain"] and a program
@@ -67,6 +69,12 @@ func (f *siteFixture) stands(host string) string {
 	pool, key := f.pool(), f.key(host)
 	n := len(pool)
 	return pool[(int(key.sticky%uint64(n))+f.s.balancer.memory.shifts.shiftOf(key)%n)%n]
+}
+
+// shiftOf is the shift that gives key its slot.
+func (t *rrShiftTable) shiftOf(key rrKey) int {
+	shift, _ := t.slotShift(key)
+	return shift
 }
 
 // own is the shift of its own of host and its K5 counter.
@@ -130,9 +138,17 @@ func TestRRSite_39_movesOnRetry(t *testing.T) {
 		t.Fatal("the site goes through b")
 	}
 	// A site of its own and another program stay.
-	other := f.s.balancer.rrKeyOf(f.ctx("www"), siteAddr("other.org"))
-	if f.s.balancer.memory.shifts.shiftOf(rrKey{table: other.table + 1, base: other.base + 1}) != 0 {
-		t.Fatal("another base key has no shift")
+	for name, metadata := range map[string]*adapter.InboundContext{
+		"another site":    {Domain: "www.other.org", ProcessInfo: &adapter.ConnectionOwner{ProcessPath: f.process}},
+		"another program": {Domain: "www.example.com", ProcessInfo: &adapter.ConnectionOwner{ProcessPath: f.process + "/other"}},
+	} {
+		key := f.s.balancer.rrKeyOf(adapter.WithContext(context.Background(), metadata), siteAddr(metadata.Domain))
+		if key.base == 0 || key.base == f.key("www").base {
+			t.Fatalf("precondition: %s has a base key of its own", name)
+		}
+		if f.s.balancer.memory.shifts.shiftOf(key) != 0 {
+			t.Fatalf("%s is shifted", name)
+		}
 	}
 }
 
@@ -218,6 +234,83 @@ func TestRRSite_K7_scheduledRun(t *testing.T) {
 	f.open(t, "d1")
 	f.g.balancePool(context.Background())
 	f.expect(t, "the scheduled run", 0, map[string]string{"d1": "b", "www": "b"})
+}
+
+// K7 is zeroed by the manual run and by the signal of a network change, on a paused
+// device too, where the signal starts no run. The slot stays.
+func TestRRSite_K7_manualAndNetwork(t *testing.T) {
+	for name, event := range map[string]func(f *siteFixture){
+		"manual": func(f *siteFixture) {
+			if result, err := f.s.URLTest(context.Background()); err != nil || len(result) != len(abc) {
+				t.Fatalf("the manual run: %v %v", result, err)
+			}
+		},
+		"network": func(f *siteFixture) {
+			f.g.pause = service.FromContext[pause.Manager](pause.WithDefaultManager(f.g.ctx))
+			f.g.pause.DevicePause()
+			f.s.InterfaceUpdated(context.Background())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newSiteFixture(t, abc, abc)
+			f.refuse("d1", "a")
+			f.open(t, "d1")
+			f.expect(t, "a move", 1, map[string]string{"d1": "b", "www": "b"})
+			event(f)
+			f.expect(t, name, 0, map[string]string{"d1": "b", "www": "b"})
+		})
+	}
+}
+
+// The slot of a moved site is dead: the hosts with no shift of their own, a marked one
+// too, go together to one live slot, and the sites of the slot spread over all the live
+// slots instead of gathering on the next one. A host with a shift of its own goes on to
+// the next live slot.
+func TestRRSite_deadSlotSpreads(t *testing.T) {
+	const programs = 300
+	tags := []string{"a", "b", "c", "d"}
+	f := newSiteFixture(t, tags, tags)
+	pick := func(host string) string {
+		node, _ := f.s.balancer.pickKeyed(f.ctx(host), N.NetworkTCP, siteAddr(host+".example.com"), nil, func(tag string) adapter.Outbound { return f.fb[tag] })
+		return node.Tag()
+	}
+	shifts := &f.s.balancer.memory.shifts
+	var processes []string
+	for i := 0; len(processes) < programs; i++ {
+		f.process = "/app/" + strconv.Itoa(i)
+		if f.key("www").sticky%4 != 0 {
+			continue
+		}
+		processes = append(processes, f.process)
+		f.shiftOn(f.key("d1"), 0, "a")
+		f.s.rrAnswered(f.key("d1"), "b")
+		for _, node := range []string{"b", "c", "d", "a"} {
+			f.shiftOn(f.key("marked"), shifts.shiftOf(f.key("marked")), node)
+		}
+		f.shiftOn(f.key("shifted"), shifts.shiftOf(f.key("shifted")), "a")
+		if _, marked, _ := f.own("marked"); !marked || pick("www") != "b" || pick("shifted") != "b" {
+			t.Fatal("precondition: the site and its hosts stand on b")
+		}
+	}
+	f.g.history.DeleteURLTestHistory("b")
+	count := make(map[string]int)
+	for _, f.process = range processes {
+		node := pick("www")
+		count[node]++
+		for _, host := range []string{"d1", "auth", "api", "marked"} {
+			if got := pick(host); got != node {
+				t.Fatalf("%s goes to %s, www to %s", host, got, node)
+			}
+		}
+		if got := pick("shifted"); got != "c" {
+			t.Fatalf("a host with a shift of its own goes to %s, want the next live slot", got)
+		}
+	}
+	for _, tag := range []string{"a", "c", "d"} {
+		if count[tag] < programs/3*7/10 {
+			t.Fatalf("the sites of a dead slot spread over the live ones: %v", count)
+		}
+	}
 }
 
 // Scenario 42: the move erases the record of another host with a shift of its own.
@@ -351,29 +444,29 @@ func TestRRSite_staleConnection(t *testing.T) {
 	shifts := &f.s.balancer.memory.shifts
 	var stale []int
 	remember := func() { stale = append(stale, shifts.shiftOf(f.key("d1")), shifts.shiftOf(f.key("www"))) }
-	move := func(from, to string) {
+	move := func(from, to string, moves int) {
 		t.Helper()
 		remember()
 		f.shiftOn(f.key("d1"), shifts.shiftOf(f.key("d1")), from)
 		remember()
 		f.s.rrAnswered(f.key("d1"), to)
-		f.expect(t, "the move to "+to, f.moves(), map[string]string{"d1": to, "www": to})
+		f.expect(t, "the move to "+to, moves, map[string]string{"d1": to, "www": to})
 	}
 	a1 := rrClock(rrNow())
 	f.s.rrSoftSign(f.key("www"), shifts.shiftOf(f.key("www")), "a", a1, rrClock(rrNow()), false, true)
 	if f.s.balancer.memory.k2.size.Load() != 1 {
 		t.Fatal("the first sign is remembered")
 	}
-	move("a", "b")
+	move("a", "b", 1)
 	if f.s.balancer.memory.k2.size.Load() != 0 {
 		t.Fatal("K6 erases the K2 memory of all keys of the site")
 	}
 	// The sign of a connection picked before the move that comes in after it.
 	f.s.rrSoftSign(f.key("www"), 0, "a", rrClock(rrNow()), rrClock(rrNow()), false, true)
-	move("b", "c")
+	move("b", "c", 2)
 	f.s.balancer.rrResetMarks()
 	f.s.rrSoftSign(f.key("www"), 0, "a", rrClock(rrNow()), rrClock(rrNow()), false, true)
-	move("c", "a")
+	move("c", "a", 1) // the marks were lifted
 	current := shifts.shiftOf(f.key("www"))
 	for _, shift := range stale {
 		if shift == current {
@@ -474,7 +567,9 @@ func TestRRSite_evicted(t *testing.T) {
 		table.access.Lock()
 		defer table.access.Unlock()
 		for i := range count {
-			table.entry(uint64(from + i + 1)).shift = 1
+			e := table.entry(uint64(from + i + 1))
+			e.shift = 1
+			table.setBase(e, uint64(i%2000)+1<<40) // sites of 4 hosts, none the site of the test
 		}
 	}
 	f.refuse("d1", "a")
@@ -490,6 +585,7 @@ func TestRRSite_evicted(t *testing.T) {
 	if size := table.size.Load(); size != rrShiftTableSize {
 		t.Fatalf("%d records", size)
 	}
+	f.invariant(t)
 	f.expect(t, "evicted", -1, map[string]string{"d1": "a", "d2": "a", "d3": "a", "www": "a"})
 	f.open(t, "d1")
 	f.expect(t, "a new circle", 1, map[string]string{"d1": "b", "www": "b"})
@@ -504,6 +600,23 @@ func (f *siteFixture) invariant(t *testing.T) {
 	table := &f.s.balancer.memory.shifts
 	table.access.RLock()
 	defer table.access.RUnlock()
+	hosts := 0
+	for i, e := range table.hosts {
+		for ; e != nil; e = e.next {
+			hosts++
+			if e.base == 0 || e.base%rrShiftHostLists != uint64(i) {
+				t.Errorf("a record of the base key %d is in the list %d", e.base, i)
+			}
+		}
+	}
+	for _, e := range table.entries {
+		if e.base != 0 {
+			hosts--
+		}
+	}
+	if hosts != 0 {
+		t.Errorf("the lists hold %d records more than the table", hosts)
+	}
 	for _, e := range table.entries {
 		if e.site && e.moves > len(abc) {
 			t.Errorf("%d moves", e.moves)
@@ -618,17 +731,16 @@ func TestRRSite_moveRacesRefusal(t *testing.T) {
 	}
 }
 
-// BenchmarkRRSiteMove is a move of a site with the table full: it goes over every
-// record under the write lock.
+// BenchmarkRRSiteMove is a move of a site with the table full, under the write lock.
 func BenchmarkRRSiteMove(b *testing.B) {
 	var table rrShiftTable
 	var k2 rrK2Table
 	key := rrKey{sticky: 3, table: 1 << 40, base: 1 << 41, valid: true}
 	table.access.Lock()
 	for i := range rrShiftTableSize - 2 {
-		table.entry(uint64(i + 1)).base = uint64(i/4 + 1)
+		table.setBase(table.entry(uint64(i+1)), uint64(i/4+1))
 	}
-	table.entry(key.table).base = key.base
+	table.setBase(table.entry(key.table), key.base)
 	table.entry(key.base)
 	table.access.Unlock()
 	for i := 0; i < b.N; i++ {

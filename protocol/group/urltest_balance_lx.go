@@ -208,18 +208,21 @@ func (b *balancer) pickKeyed(ctx context.Context, network string, destination M.
 	if len(b.stickyHash) > 0 {
 		// slot-hash: fixed slot index from the key; living node in its slot keeps its keys.
 		picked.key = b.rrKeyOf(ctx, destination)
-		picked.shift = b.memory.shifts.shiftOf(picked.key)
+		var own bool
+		picked.shift, own = b.memory.shifts.slotShift(picked.key)
 		hash := picked.key.sticky
 		shift := uint64(picked.shift)
 		idx = int((hash%uint64(n) + shift%uint64(n)) % uint64(n))
 		if b.rr != nil && !b.rr.slotAlive(slots[idx].tag) {
-			if shift > 0 {
-				// A shifted key goes on to the next live slot: where its retry went.
+			if own {
+				// A key with a shift of its own goes on to the next live slot: where its
+				// retry went.
 				if live, ok := b.firstLiveFrom(slots, idx, now, false); ok {
 					idx = live
 				}
 			} else if live, ok := b.liveSlot(slots, hash/uint64(n), now, false); ok {
-				// Keys of a dead slot spread over the live slots by the rest of the hash.
+				// Keys of a dead slot spread over the live slots by the rest of the hash; the
+				// keys of one site have one hash and stay together, the site moved (K6) or not.
 				idx = live
 			}
 		}
