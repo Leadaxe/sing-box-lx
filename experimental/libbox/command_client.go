@@ -100,6 +100,7 @@ type LogEntry struct {
 	Tag                      string
 	ConnectionID             int64 // 0 — the line belongs to no connection
 	ConnectionStartUnixMilli int64 // when that connection began, 0 without one
+	SinceStartMilli          int64 // from the start of the core to the line, 0 for a line written past its log
 	// lx:end platform-log-entry
 }
 

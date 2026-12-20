@@ -11949,6 +11949,7 @@ type Log_Message struct {
 	Tag                      string `protobuf:"bytes,101,opt,name=tag,proto3" json:"tag,omitempty"`                                            // the part of the core that logged it, may be empty
 	ConnectionID             uint32 `protobuf:"varint,102,opt,name=connectionID,proto3" json:"connectionID,omitempty"`                         // 0 — the line belongs to no connection
 	ConnectionStartUnixMilli int64  `protobuf:"varint,103,opt,name=connectionStartUnixMilli,proto3" json:"connectionStartUnixMilli,omitempty"` // when that connection began, 0 without one
+	SinceStartMilli          int64  `protobuf:"varint,104,opt,name=sinceStartMilli,proto3" json:"sinceStartMilli,omitempty"`                   // from the start of the core to the line; 0 — the line did not come through the log of the core
 	unknownFields            protoimpl.UnknownFields
 	sizeCache                protoimpl.SizeCache
 }
@@ -12025,6 +12026,13 @@ func (x *Log_Message) GetConnectionStartUnixMilli() int64 {
 	return 0
 }
 
+func (x *Log_Message) GetSinceStartMilli() int64 {
+	if x != nil {
+		return x.SinceStartMilli
+	}
+	return 0
+}
+
 var File_daemon_started_service_proto protoreflect.FileDescriptor
 
 const file_daemon_started_service_proto_rawDesc = "" +
@@ -12045,18 +12053,19 @@ const file_daemon_started_service_proto_rawDesc = "" +
 	"\bSTOPPING\x10\x03\x12\t\n" +
 	"\x05FATAL\x10\x04\"4\n" +
 	"\x16SubscribeStatusRequest\x12\x1a\n" +
-	"\binterval\x18\x01 \x01(\x03R\binterval\"\xfe\x02\n" +
+	"\binterval\x18\x01 \x01(\x03R\binterval\"\xa8\x03\n" +
 	"\x03Log\x12/\n" +
 	"\bmessages\x18\x01 \x03(\v2\x13.daemon.Log.MessageR\bmessages\x12\x14\n" +
 	"\x05reset\x18\x02 \x01(\bR\x05reset\x129\n" +
-	"\fdefaultLevel\x18\x03 \x01(\x0e2\x10.daemon.LogLevelH\x00R\fdefaultLevel\x88\x01\x01\x1a\xe3\x01\n" +
+	"\fdefaultLevel\x18\x03 \x01(\x0e2\x10.daemon.LogLevelH\x00R\fdefaultLevel\x88\x01\x01\x1a\x8d\x02\n" +
 	"\aMessage\x12&\n" +
 	"\x05level\x18\x01 \x01(\x0e2\x10.daemon.LogLevelR\x05level\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12$\n" +
 	"\rtimeUnixMilli\x18d \x01(\x03R\rtimeUnixMilli\x12\x10\n" +
 	"\x03tag\x18e \x01(\tR\x03tag\x12\"\n" +
 	"\fconnectionID\x18f \x01(\rR\fconnectionID\x12:\n" +
-	"\x18connectionStartUnixMilli\x18g \x01(\x03R\x18connectionStartUnixMilliB\x0f\n" +
+	"\x18connectionStartUnixMilli\x18g \x01(\x03R\x18connectionStartUnixMilli\x12(\n" +
+	"\x0fsinceStartMilli\x18h \x01(\x03R\x0fsinceStartMilliB\x0f\n" +
 	"\r_defaultLevel\"5\n" +
 	"\x13SubscribeLogRequest\x12\x1e\n" +
 	"\n" +

@@ -141,6 +141,7 @@ message Log {
     string tag = 101;                     // the part of the core that logged it, may be empty
     uint32 connectionID = 102;            // 0 — the line belongs to no connection
     int64 connectionStartUnixMilli = 103; // when that connection began, 0 without one
+    int64 sinceStartMilli = 104;          // from the start of the core to the line; 0 — the line did not come through the log of the core
     // lx:end platform-log-entry
   }
 }

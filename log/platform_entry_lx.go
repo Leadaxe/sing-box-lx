@@ -10,8 +10,11 @@ import (
 // PlatformEntry is one log line as separate values.
 type PlatformEntry struct {
 	// Time is the moment the line was logged.
-	Time  time.Time
-	Level Level
+	Time time.Time
+	// SinceStart is the time from the start of the core to Time, the [0012] of the
+	// string a PlatformWriter without WriteLogEntry gets.
+	SinceStart time.Duration
+	Level      Level
 	// Tag is the part of the core that logged the line, empty for a line without one.
 	Tag string
 	// ConnectionID is the number of the connection the line belongs to, 0 for other lines.
@@ -87,6 +90,7 @@ func (f *defaultFactory) writePlatform(writers []PlatformWriter, ctx context.Con
 		}
 		entryWriter.WriteLogEntry(PlatformEntry{
 			Time:            timestamp,
+			SinceStart:      timestamp.Sub(f.platformFormatter.BaseTime),
 			Level:           level,
 			Tag:             tag,
 			ConnectionID:    glued.id.ID,

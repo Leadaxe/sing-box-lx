@@ -41,6 +41,7 @@ func TestBoxPlatformLogEntry(t *testing.T) {
 	local.RegisterTransport(dnsRegistry)
 	ctx := box.Context(context.Background(), inbound.NewRegistry(), outboundRegistry, endpoint.NewRegistry(), dnsRegistry, boxservice.NewRegistry(), certificate.NewRegistry())
 	receiver := &boxLogReceiver{entries: make(chan log.PlatformEntry, 1), glued: make(chan string, 64)}
+	created := time.Now()
 	instance, err := box.New(box.Options{
 		Context: ctx,
 		Options: option.Options{Experimental: &option.ExperimentalOptions{
@@ -60,7 +61,8 @@ func TestBoxPlatformLogEntry(t *testing.T) {
 	instance.LogFactory().NewLogger("embedder").WarnContext(log.ContextWithID(ctx, log.ID{ID: logLineID, CreatedAt: connectionStart}), "text")
 	entry := <-receiver.entries
 	if entry.Level != log.LevelWarn || entry.Message != "text" || entry.ConnectionID != logLineID ||
-		!entry.ConnectionStart.Equal(connectionStart) || entry.Time.Before(begin) || entry.Time.After(time.Now()) {
+		!entry.ConnectionStart.Equal(connectionStart) || entry.Time.Before(begin) || entry.Time.After(time.Now()) ||
+		entry.SinceStart <= 0 || entry.SinceStart > time.Since(created) {
 		t.Errorf("got %+v", entry)
 	}
 	if len(receiver.glued) != 0 {

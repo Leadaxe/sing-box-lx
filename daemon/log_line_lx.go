@@ -17,6 +17,7 @@ type logLine struct {
 	tag                      string
 	timeUnixMilli            int64
 	connectionStartUnixMilli int64
+	sinceStartMilli          int64
 	connectionID             uint32
 }
 
@@ -25,11 +26,12 @@ type logLine struct {
 func (s *StartedService) WriteLogEntry(entry log.PlatformEntry) {
 	glued := entry.GluedMessage()
 	line := &logLine{
-		Entry:         log.Entry{Level: entry.Level, Message: glued},
-		message:       entry.Message,
-		tag:           entry.Tag,
-		timeUnixMilli: entry.Time.UnixMilli(),
-		connectionID:  entry.ConnectionID,
+		Entry:           log.Entry{Level: entry.Level, Message: glued},
+		message:         entry.Message,
+		tag:             entry.Tag,
+		timeUnixMilli:   entry.Time.UnixMilli(),
+		sinceStartMilli: entry.SinceStart.Milliseconds(),
+		connectionID:    entry.ConnectionID,
 	}
 	if trimmed := strings.TrimRight(glued, "\r\n"); strings.HasSuffix(trimmed, entry.Message) {
 		line.message = trimmed[len(trimmed)-len(entry.Message):]
@@ -64,5 +66,6 @@ func (l *logLine) build(request *SubscribeLogRequest) *Log_Message {
 		Tag:                      l.tag,
 		ConnectionID:             l.connectionID,
 		ConnectionStartUnixMilli: l.connectionStartUnixMilli,
+		SinceStartMilli:          l.sinceStartMilli,
 	}
 }

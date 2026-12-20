@@ -17,5 +17,6 @@ func newLogEntry(message *daemon.Log_Message) LogEntry {
 		Tag:                      message.Tag,
 		ConnectionID:             int64(message.ConnectionID),
 		ConnectionStartUnixMilli: message.ConnectionStartUnixMilli,
+		SinceStartMilli:          message.SinceStartMilli,
 	}
 }
