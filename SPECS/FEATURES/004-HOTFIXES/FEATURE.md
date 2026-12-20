@@ -737,11 +737,23 @@ before a patch file is deleted, check who else calls it.
   (040 — by live recoveries), or by an owner's decision based on the fact of
   operation: 028/029/030/041 have long been in releases, and the tail of tasks `I`/`O`
   was closed this way on 2026-09-24.
-- **A new hotfix is a task of its own.** A hotfix with its own cause and its own
-  removal condition gets its own number in `SPECS/TASKS/` and a register row
-  that points at that task — even when the code sits next to an existing
-  one: written into another task, it cannot be removed separately and gets
-  lost in that task's history. The number is given at once, together with the brief. Only
-  an extension of the same hotfix (the same cause, the same removal
-  condition — as 161) and a fix of our own code found along the way go into
-  the history of an existing task. Owner's decision of 2026-12-21: 193 and 194 were opened this way.
+- **A new hotfix is a task of its own.** A hotfix with its own cause gets its
+  own number in `SPECS/TASKS/` and a register row that points at that task,
+  even when the code sits next to an existing one: written into another task,
+  it gets lost in that task's history. The number is given at once, together
+  with the brief. A hotfix goes in as a branch of an existing task only when
+  the cause is the same: 087 (Safari) is a branch of 086 (Firefox), the second
+  row of 161 is the same handshakes without a deadline on other proxies.
+  Neighbouring code, a shared file or a shared area are no reason. A fix of
+  our own code found along the way goes into the history of the task where it
+  was found.
+- **A register row for every removal check.** The register is kept by checks,
+  not by folders. Every upstream patch that is removed separately gets its own
+  row with its own removal condition, even inside one task (the two rows of
+  161). One check with several branches is one row (054: erasing history on
+  TCP and UDP). A hotfix inside a feature task is marked as a hotfix in its
+  row (168 in urltest).
+- **In force from 2026-12-21.** Entries opened earlier under the "one area —
+  one task" rule (054, 125 and 168 in the urltest history) are not moved into
+  folders of their own; their register rows are split by checks. Owner's
+  decision of 2026-12-21: 193 and 194 were opened this way.
