@@ -81,7 +81,7 @@ message URLTestOutboundResponse {
 ```
 The handler — `daemon/started_service_command_lx.go` (+ `_stub.go`):
 - **Resolving the tag in BOTH managers:** first `boxService.outboundManager.Outbound(tag)`, on a miss `boxService.endpointManager.Get(tag)`. `adapter.Endpoint` embeds `Outbound`/`N.Dialer` → an endpoint is passed into `urltest.URLTest` without wrappers. **No** type assertion on `OutboundGroup`.
-- **Timeout:** `timeout == 0` → the shared `boxService.ctx`; `> 0` → `context.WithTimeout(boxService.ctx, time.Duration(timeout)*time.Millisecond)` + `defer cancel()`.
+- **Timeout and context:** the test takes its values (the certificate store, the NTP clock) from `boxService.ctx` and ends with the gRPC call (§3.6); `timeout == 0` → bounded only by the call; `> 0` → `context.WithTimeout(…, time.Duration(timeout)*time.Millisecond)` + `defer cancel()`.
 - **The call:** `delay, err := urltest.URLTest(ctx, req.Link, detour)`.
 - **The error model — EVERYTHING in the payload (Variant B), `status.Error` is not used for application failures:**
   | Situation | `delay` | `error` |
@@ -205,9 +205,11 @@ Therefore a cancel of the call on the client (gRPC CANCELLED / a stream break) *
 
 **The fix (layer 1, done in code).** Bind the test to the gRPC per-call `ctx` — the first argument of the handler, which gRPC cancels automatically when the call is cancelled/the stream breaks:
 ```go
-testCtx := ctx                                             // ← gRPC call ctx (cancelled by the client)
-if request.Timeout > 0 { testCtx, cancel = context.WithTimeout(ctx, …); defer cancel() }
+testCtx, cancel := probeContext(boxService.ctx, ctx)       // ← values of the core, ends with the gRPC call
+defer cancel()
+if request.Timeout > 0 { testCtx, cancel = context.WithTimeout(testCtx, …); defer cancel() }
 ```
+The values come from the core ([issue #96](https://github.com/Leadaxe/sing-box-lx/issues/96), 2026-12-21): the call `ctx` alone carries neither the certificate store nor the NTP clock, and an HTTPS test refused a root from the `certificate` section.
 This is a **word-for-word analogue** of Clash (`r.Context()` → `testCtx`): cancelling one call breaks one test at its dial/handshake, **without touching** the other streams. `boxService` below is still needed (resolving the tag, history) — there are no extra variables. The price is 2 lines, zero risk. Only `daemon/started_service_command_lx.go` (the handler) + a comment in `experimental/libbox/command_client_command_lx.go` are touched.
 
 **Cancelling a mass ping (layer 2, on the client) — through a separate ping client.** Clarified by the LxBox feedback: the gomobile binding **does not expose a per-call cancel** — `urlTestOutbound(tag, link, timeoutMs)` has no cancel parameter/handle, and the Go `CommandClient` keeps **one** `c.ctx` for all calls of the instance (`getClientForCall` → the shared `c.ctx`, one `c.cancel`). Therefore a "per-call `call.cancel()`" is **not implementable** on the current binding — the caller's only lever is `Disconnect()`.
@@ -239,7 +241,7 @@ A difference from upstream for any client: one that did not set an interval gets
 3. (✅ rc.4) `GetGroups` returns the same snapshot as the first `Send` of `SubscribeGroups`; it can be called at any moment when `STARTED`, without touching the active streams; when not `STARTED` — a `status.Error` with the reason.
 4. (✅ rc.4) `GetOutbounds` returns the same as `SubscribeOutbounds` (all outbounds + endpoints with the delay from history).
 5. (✅ rc.4) After the `len<2` fix: groups with 1 node are visible both in the start broadcast of `SubscribeGroups` and in `GetGroups`.
-5a. (§3.6) `URLTestOutbound` is bound to the gRPC per-call `ctx`, not to `boxService.ctx`: cancelling a call (gRPC CANCELLED) breaks one in-flight test at the dial, the other streams (Connections/Groups) are alive; the service does not stop. A mass cancel is done by the client (N pooled calls). A server batch RPC is not introduced.
+5a. (§3.6) `URLTestOutbound` ends with the gRPC per-call `ctx` and takes its values from `boxService.ctx` (a root from `certificate` is trusted): cancelling a call (gRPC CANCELLED) breaks one in-flight test at the dial, the other streams (Connections/Groups) are alive; the service does not stop. A mass cancel is done by the client (N pooled calls). A server batch RPC is not introduced.
 6. A build **without** `with_lx_command`: compiles, all RPCs → `codes.Unimplemented`, behavior = upstream.
 7. The `Makefile.lx` proto target regenerates `*.pb.go` reproducibly; the generated code is gofmt-clean, without `// lx:` markers.
 8. CI is green on both builds (§2.3).

@@ -355,6 +355,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [188 rules for connections from a tunnel peer to the device](../TASKS/188-HOST_INGRESS_RULES/SPEC.md) — on the 1.15 line they reached the device without asking `route.rules`, so a closed tunnel was open; the rules are now asked first.
 - [191 memory of a refused QUIC connection](../TASKS/191-QUIC_REFUSAL_MEMORY/SPEC.md) — a site banned by domain opened over QUIC when the browser repeated the refused attempt; now the repeats are refused until 30 seconds pass without one.
 - [193 order of incoming UDP packets in QUIC clients](../TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md) — Hysteria 2, TUIC and Hysteria handed the packets of a UDP burst to the application out of order; fixed in the fifth fork submodule `sing-quic`.
+- [194 Clash API delay test and the `certificate` section](../TASKS/194-CLASH_API_DELAY_CORE_CONTEXT/SPEC.md) — a panel's delay test no longer shows a node as dead when its test address uses a root from the config's `certificate` section.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.md)
 

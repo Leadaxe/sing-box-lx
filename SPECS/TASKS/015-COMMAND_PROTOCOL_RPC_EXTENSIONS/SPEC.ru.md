@@ -81,7 +81,7 @@ message URLTestOutboundResponse {
 ```
 Handler — `daemon/started_service_command_lx.go` (+ `_stub.go`):
 - **Резолв тега в ОБОИХ менеджерах:** сначала `boxService.outboundManager.Outbound(tag)`, при промахе `boxService.endpointManager.Get(tag)`. `adapter.Endpoint` встраивает `Outbound`/`N.Dialer` → endpoint передаётся в `urltest.URLTest` без обёрток. **Никакого** type-assert на `OutboundGroup`.
-- **Таймаут:** `timeout == 0` → общий `boxService.ctx`; `> 0` → `context.WithTimeout(boxService.ctx, time.Duration(timeout)*time.Millisecond)` + `defer cancel()`.
+- **Таймаут и контекст:** значения (хранилище сертификатов, часы NTP) тест берёт из `boxService.ctx`, а кончается вместе с gRPC-вызовом (§3.6); `timeout == 0` → ограничен только вызовом; `> 0` → `context.WithTimeout(…, time.Duration(timeout)*time.Millisecond)` + `defer cancel()`.
 - **Вызов:** `delay, err := urltest.URLTest(ctx, req.Link, detour)`.
 - **Модель ошибок — ВСЁ в payload (Вариант B), `status.Error` не используется для прикладных сбоев:**
   | Ситуация | `delay` | `error` |
@@ -205,9 +205,11 @@ if request.Timeout > 0 { testCtx, _ = context.WithTimeout(boxService.ctx, …) }
 
 **Фикс (слой 1, сделано в коде).** Привязать тест к gRPC per-call `ctx` — первому аргументу хэндлера, который gRPC отменяет автоматически при отмене вызова/разрыве стрима:
 ```go
-testCtx := ctx                                             // ← gRPC call ctx (отменяется клиентом)
-if request.Timeout > 0 { testCtx, cancel = context.WithTimeout(ctx, …); defer cancel() }
+testCtx, cancel := probeContext(boxService.ctx, ctx)       // ← значения ядра, кончается с gRPC-вызовом
+defer cancel()
+if request.Timeout > 0 { testCtx, cancel = context.WithTimeout(testCtx, …); defer cancel() }
 ```
+Значения берутся из ядра ([issue #96](https://github.com/Leadaxe/sing-box-lx/issues/96), 2026-12-21): в одном `ctx` вызова нет ни хранилища сертификатов, ни часов NTP, и HTTPS-тест отказывал корню из секции `certificate`.
 Это **дословный аналог** Clash (`r.Context()` → `testCtx`): отмена одного вызова обрывает один тест на его dial/handshake, **не трогая** остальные стримы. `boxService` ниже всё ещё нужен (резолв тега, история) — лишних переменных нет. Цена — 2 строки, нулевой риск. Тронут только `daemon/started_service_command_lx.go` (handler) + комментарий в `experimental/libbox/command_client_command_lx.go`.
 
 **Отмена масс-пинга (слой 2, на клиенте) — через отдельный ping-client.** Уточнено по фидбэку LxBox: gomobile-биндинг **не экспонирует per-call cancel** — у `urlTestOutbound(tag, link, timeoutMs)` нет cancel-параметра/handle, а Go-`CommandClient` держит **один** `c.ctx` на все вызовы инстанса (`getClientForCall` → общий `c.ctx`, один `c.cancel`). Поэтому «per-call `call.cancel()`» **нереализуемо** на текущем биндинге — единственный рычаг caller'а — `Disconnect()`.
@@ -239,7 +241,7 @@ if request.Timeout > 0 { testCtx, cancel = context.WithTimeout(ctx, …); defer 
 3. (✅ rc.4) `GetGroups` возвращает тот же снапшот, что первый `Send` `SubscribeGroups`; вызываем в любой момент при `STARTED`, не трогая активные стримы; при не-`STARTED` — `status.Error` с причиной.
 4. (✅ rc.4) `GetOutbounds` возвращает то же, что `SubscribeOutbounds` (все outbound'ы + endpoint'ы с delay из истории).
 5. (✅ rc.4) После фикса `len<2`: группы с 1 узлом видны и в стартовом бродкасте `SubscribeGroups`, и в `GetGroups`.
-5a. (§3.6) `URLTestOutbound` привязан к gRPC per-call `ctx`, не к `boxService.ctx`: отмена вызова (gRPC CANCELLED) обрывает один in-flight тест на dial, прочие стримы (Connections/Groups) живы; сервис не останавливается. Масс-отмену делает клиент (N pooled-вызовов). Серверный batch-RPC не вводится.
+5a. (§3.6) `URLTestOutbound` кончается вместе с gRPC per-call `ctx`, а значения берёт из `boxService.ctx` (корню из `certificate` доверяет): отмена вызова (gRPC CANCELLED) обрывает один in-flight тест на dial, прочие стримы (Connections/Groups) живы; сервис не останавливается. Масс-отмену делает клиент (N pooled-вызовов). Серверный batch-RPC не вводится.
 6. Сборка **без** `with_lx_command`: компилируется, все RPC → `codes.Unimplemented`, поведение = upstream.
 7. `Makefile.lx` proto-таргет регенерирует `*.pb.go` воспроизводимо; сгенерированный код gofmt-чист, без `// lx:`-маркеров.
 8. CI зелёный на обеих сборках (§2.3).
