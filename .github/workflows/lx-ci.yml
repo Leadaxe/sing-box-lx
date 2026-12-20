@@ -323,11 +323,11 @@ jobs:
         working-directory: submodules/wireguard-go
         run: go test -race -count=1 -v ./device/
 
-      # The sing-quic fork is a module of its own as well. SPEC 150, issue #97:
+      # The sing-quic fork is a module of its own as well. SPEC 193, issue #97:
       # the hysteria2, tuic and hysteria clients must hand received datagrams to
       # the session queue in QUIC receive order, and a full queue must drop
       # without holding up another session. Only the lx tests run.
-      - name: go test (sing-quic fork, SPEC 150 datagram order, race)
+      - name: go test (sing-quic fork, SPEC 193 datagram order, race)
         working-directory: submodules/sing-quic
         run: go test -race -count=1 -v -run 'TestClientReceive' ./hysteria2/ ./tuic/ ./hysteria/
 

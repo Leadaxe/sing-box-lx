@@ -262,38 +262,6 @@ the wrapper is a no-op (§2.1), so the hot path of both protocols does not chang
 - The relays' Xray sniffing and UDP-less fronts (§1.1 layers 1–2): advice to the reporter — h2 or
   `vhttp: auto`, a neutral SNI, `162.159.198.1`/`.2` as the server.
 
-### 2.5 Receive order of client datagrams (sing-quic fork, issue #97)
-
-A second defect on the same datagram path, found by Grey0808 (issue
-[#97](https://github.com/Leadaxe/sing-box-lx/issues/97), owner's decision 2026-12-21). The
-`hysteria2`, `tuic` and `hysteria` clients of `sing-quic` started a goroutine per received QUIC
-datagram, so the packets of one UDP burst reached the session queue in scheduler order. On a
-loopback stand (our binary as server and client, bursts of five numbered packets, 1000 packets)
-759 of 1000 packets of 900 bytes and 275 of 1000 of 2000 bytes arrived out of order on `lx`, 781
-and 282 on `lx-1.15`, `tuic` 776 of 1000 at 900 bytes; no loss. In the field it hit games and VoIP:
-about 9.7 % of packets reordered with zero loss on the reporter's live server. The servers already
-dispatch in order.
-
-No seam in the core can restore the order: the packets are reordered inside the library, after
-`ReceiveDatagram` and before the session queue, and the real Hysteria server does not number
-unfragmented packets. Upstream (`main`, and the pins of `upstream/stable` and `upstream/testing`)
-has no fix. So the fix is the fifth fork submodule `submodules/sing-quic` =
-[Leadaxe/sing-quic-lx](https://github.com/Leadaxe/sing-quic-lx), connected by `replace` in
-`go.mod` (block `lx:begin sing-quic-order`). Branch `lx` = the pin of `lx` plus two commits, branch
-`lx-1.15` = the pin of `lx-1.15` plus the same two:
-
-- the `hysteria2` fix by Grey0808 (offered upstream as SagerNet/sing-quic#28): the reader goroutine
-  decodes, reassembles and enqueues each datagram itself;
-- the same change for `tuic` and `hysteria`.
-
-The per-session queue (64 packets) and its drop policy do not change: a full queue drops the
-packet at once and does not hold up the other sessions of the connection. lx-ci runs the fork's
-order tests (`TestClientReceive*`, `-race`). The same stand after the fix: 0 of 1000 at both sizes
-for `hysteria2` and `tuic`.
-
-**Removal condition:** upstream `sing-quic` dispatches client datagrams in order and the pin of
-`upstream/stable` carries it — remove the `replace` and the submodule.
-
 ## 3. Verification
 
 - `common/lxdatagram/truncate_test.go`:
