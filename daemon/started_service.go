@@ -69,8 +69,8 @@ type StartedService struct {
 	serviceStatusObserver   *observable.Observer[*ServiceStatus]
 	logAccess               sync.RWMutex
 	logLines                logRing
-	logSubscriber           *observable.Subscriber[*log.Entry]
-	logObserver             *observable.Observer[*log.Entry]
+	logSubscriber           *observable.Subscriber[*logLine] // lx: SPEC 192
+	logObserver             *observable.Observer[*logLine]   // lx: SPEC 192
 	instance                *Instance
 	startedAt               time.Time
 	urlTestSubscriber       *observable.Subscriber[struct{}]
@@ -116,7 +116,7 @@ func NewStartedService(options ServiceOptions) *StartedService {
 		oomMemoryLimitHeap:      options.OOMMemoryLimitHeap, // lx: SPEC 148
 		serviceStatus:           &ServiceStatus{Status: ServiceStatus_IDLE},
 		serviceStatusSubscriber: observable.NewSubscriber[*ServiceStatus](4),
-		logSubscriber:           observable.NewSubscriber[*log.Entry](128),
+		logSubscriber:           observable.NewSubscriber[*logLine](128), // lx: SPEC 192
 		urlTestSubscriber:       observable.NewSubscriber[struct{}](1),
 		clashModeSubscriber:     observable.NewSubscriber[struct{}](1),
 		notificationSubscriber:  observable.NewSubscriber[*NotificationEvent](notificationQueueSize),
@@ -390,7 +390,7 @@ func (s *StartedService) SubscribeServiceStatus(empty *emptypb.Empty, server grp
 	}
 }
 
-func (s *StartedService) SubscribeLog(empty *emptypb.Empty, server grpc.ServerStreamingServer[Log]) error {
+func (s *StartedService) SubscribeLog(request *SubscribeLogRequest, server grpc.ServerStreamingServer[Log]) error {
 	s.logAccess.Lock()
 	savedLines := s.logLines.array()
 	subscription, done, err := s.logObserver.Subscribe()
@@ -400,11 +400,8 @@ func (s *StartedService) SubscribeLog(empty *emptypb.Empty, server grpc.ServerSt
 	}
 	defer s.logObserver.UnSubscribe(subscription)
 	err = server.Send(&Log{
-		Messages: common.Map(savedLines, func(it *log.Entry) *Log_Message {
-			return &Log_Message{
-				Level:   LogLevel(it.Level),
-				Message: it.Message,
-			}
+		Messages: common.Map(savedLines, func(it *logLine) *Log_Message {
+			return it.build(request) // lx: SPEC 192
 		}),
 		Reset_: true,
 	})
@@ -422,10 +419,7 @@ func (s *StartedService) SubscribeLog(empty *emptypb.Empty, server grpc.ServerSt
 			if message == nil {
 				rawMessage.Reset_ = true
 			} else {
-				rawMessage.Messages = append(rawMessage.Messages, &Log_Message{
-					Level:   LogLevel(message.Level),
-					Message: message.Message,
-				})
+				rawMessage.Messages = append(rawMessage.Messages, message.build(request)) // lx: SPEC 192
 			}
 		fetch:
 			for {
@@ -435,10 +429,7 @@ func (s *StartedService) SubscribeLog(empty *emptypb.Empty, server grpc.ServerSt
 						rawMessage.Messages = nil
 						rawMessage.Reset_ = true
 					} else {
-						rawMessage.Messages = append(rawMessage.Messages, &Log_Message{
-							Level:   LogLevel(message.Level),
-							Message: message.Message,
-						})
+						rawMessage.Messages = append(rawMessage.Messages, message.build(request)) // lx: SPEC 192
 					}
 				default:
 					break fetch
@@ -2167,20 +2158,29 @@ func (s *StartedService) mustEmbedUnimplementedStartedServiceServer() {
 }
 
 func (s *StartedService) WriteMessage(level log.Level, message string) {
-	item := &log.Entry{Level: level, Message: message}
+	// lx:begin platform-log-entry
+	s.writeLogLine(newLogLine(level, message))
+}
+
+func (s *StartedService) writeLogLine(item *logLine) {
+	// lx:end platform-log-entry
 	s.logAccess.Lock()
 	s.logLines.push(item)
 	s.logAccess.Unlock()
 	s.logSubscriber.Emit(item)
 	if s.debug {
-		s.handler.WriteDebugMessage(message)
+		s.handler.WriteDebugMessage(item.Message) // lx: SPEC 192
 	}
 }
 
 func (s *StartedService) SavedLog() []*log.Entry {
 	s.logAccess.RLock()
 	defer s.logAccess.RUnlock()
-	return s.logLines.array()
+	// lx:begin platform-log-entry
+	return common.Map(s.logLines.array(), func(it *logLine) *log.Entry {
+		return &it.Entry
+	})
+	// lx:end platform-log-entry
 }
 
 func (s *StartedService) Instance() *Instance {

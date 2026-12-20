@@ -1,16 +1,13 @@
 package daemon
 
-import (
-	"github.com/sagernet/sing-box/log"
-)
-
+// lx: SPEC 192 — holds *logLine, upstream holds *log.Entry
 type logRing struct {
-	entries  []*log.Entry
+	entries  []*logLine
 	maxLines int
 	start    int
 }
 
-func (r *logRing) push(entry *log.Entry) {
+func (r *logRing) push(entry *logLine) {
 	if r.maxLines <= 0 {
 		return
 	}
@@ -25,8 +22,8 @@ func (r *logRing) push(entry *log.Entry) {
 	}
 }
 
-func (r *logRing) array() []*log.Entry {
-	result := make([]*log.Entry, 0, len(r.entries))
+func (r *logRing) array() []*logLine {
+	result := make([]*logLine, 0, len(r.entries))
 	result = append(result, r.entries[r.start:]...)
 	result = append(result, r.entries[:r.start]...)
 	return result

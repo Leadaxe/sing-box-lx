@@ -88,7 +88,7 @@ const (
 type StartedServiceClient interface {
 	GetVersion(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*Version, error)
 	SubscribeServiceStatus(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ServiceStatus], error)
-	SubscribeLog(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Log], error)
+	SubscribeLog(ctx context.Context, in *SubscribeLogRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Log], error)
 	GetDefaultLogLevel(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*DefaultLogLevel, error)
 	ClearLogs(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	SubscribeStatus(ctx context.Context, in *SubscribeStatusRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Status], error)
@@ -201,13 +201,13 @@ func (c *startedServiceClient) SubscribeServiceStatus(ctx context.Context, in *e
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type StartedService_SubscribeServiceStatusClient = grpc.ServerStreamingClient[ServiceStatus]
 
-func (c *startedServiceClient) SubscribeLog(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Log], error) {
+func (c *startedServiceClient) SubscribeLog(ctx context.Context, in *SubscribeLogRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Log], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	stream, err := c.cc.NewStream(ctx, &StartedService_ServiceDesc.Streams[1], StartedService_SubscribeLog_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
-	x := &grpc.GenericClientStream[emptypb.Empty, Log]{ClientStream: stream}
+	x := &grpc.GenericClientStream[SubscribeLogRequest, Log]{ClientStream: stream}
 	if err := x.ClientStream.SendMsg(in); err != nil {
 		return nil, err
 	}
@@ -1008,7 +1008,7 @@ func (c *startedServiceClient) ClearDNSCache(ctx context.Context, in *emptypb.Em
 type StartedServiceServer interface {
 	GetVersion(context.Context, *emptypb.Empty) (*Version, error)
 	SubscribeServiceStatus(*emptypb.Empty, grpc.ServerStreamingServer[ServiceStatus]) error
-	SubscribeLog(*emptypb.Empty, grpc.ServerStreamingServer[Log]) error
+	SubscribeLog(*SubscribeLogRequest, grpc.ServerStreamingServer[Log]) error
 	GetDefaultLogLevel(context.Context, *emptypb.Empty) (*DefaultLogLevel, error)
 	ClearLogs(context.Context, *emptypb.Empty) (*emptypb.Empty, error)
 	SubscribeStatus(*SubscribeStatusRequest, grpc.ServerStreamingServer[Status]) error
@@ -1100,7 +1100,7 @@ func (UnimplementedStartedServiceServer) SubscribeServiceStatus(*emptypb.Empty, 
 	return status.Errorf(codes.Unimplemented, "method SubscribeServiceStatus not implemented")
 }
 
-func (UnimplementedStartedServiceServer) SubscribeLog(*emptypb.Empty, grpc.ServerStreamingServer[Log]) error {
+func (UnimplementedStartedServiceServer) SubscribeLog(*SubscribeLogRequest, grpc.ServerStreamingServer[Log]) error {
 	return status.Errorf(codes.Unimplemented, "method SubscribeLog not implemented")
 }
 
@@ -1402,11 +1402,11 @@ func _StartedService_SubscribeServiceStatus_Handler(srv interface{}, stream grpc
 type StartedService_SubscribeServiceStatusServer = grpc.ServerStreamingServer[ServiceStatus]
 
 func _StartedService_SubscribeLog_Handler(srv interface{}, stream grpc.ServerStream) error {
-	m := new(emptypb.Empty)
+	m := new(SubscribeLogRequest)
 	if err := stream.RecvMsg(m); err != nil {
 		return err
 	}
-	return srv.(StartedServiceServer).SubscribeLog(m, &grpc.GenericServerStream[emptypb.Empty, Log]{ServerStream: stream})
+	return srv.(StartedServiceServer).SubscribeLog(m, &grpc.GenericServerStream[SubscribeLogRequest, Log]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
