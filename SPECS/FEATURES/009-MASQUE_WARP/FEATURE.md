@@ -165,6 +165,15 @@ app traffic → inner IP stack → IP packets → into the tunnel
 - **What of the above is the outbound's only.** `vhttp` with the memory of the working version, the
   3 s wait and the profile `standard` belong to the `masque` outbound. `masque-client` falls from h3
   to h2 by upstream's rules, and an RFC 9484 server is the endpoint without a profile.
+- **WARP drops a TCP connection that cannot deliver anything for about 55–58 s.** The application
+  reads nothing, the receive window stays at zero, the window probes are answered, and WARP forgets
+  the connection without a FIN; the first packet after the pause gets an RST. The same on `h2` and
+  `h3`, in `masque` and `masque-client`. Slow reading and silent connections (100 s) survive, WARP over
+  WireGuard held 90 s. The cause on Cloudflare's side is inferred from a capture of 2026-12-20, they do
+  not document it. The core does not work around it
+  ([masque-explained §5.4](../../../docs-lx/masque-explained.md#54-warp-drops-a-download-that-stalls-for-about-55-s)).
+- **The sleep breaks open connections.** `masque` closes them with its stack; for `masque-client` WARP
+  resets them after the wake, since it does not keep them across sessions (2026-12-20, 2 of 2 each).
 - **The outer QUIC to the server starts with `mtu + 51`** (clamp 1200…1452), so that
   an inner packet of size `mtu` fits in a datagram from the first packet and not
   after the first PMTUD probe (SPEC 120 §1.3).

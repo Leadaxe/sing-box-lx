@@ -134,9 +134,9 @@ ready).
   5 min or more it has usually expired by the wake, so with QUIC closed every wake costs
   those 7.5 s.
 - **A connection that was open during the sleep** continues only if the server still knows
-  it. Whether WARP keeps the
-  flow across a new session is not verified; if it does not, the connection hangs until its
-  own timeout. A server that gives every session a new address (the core's own `masque-server`
+  it. WARP does not keep the flow across a new session: after the wake it answers the first packet
+  of such a connection with an RST, and the connection breaks (2026-12-20, 2 of 2, `T` = 5 s for the
+  test). A server that gives every session a new address (the core's own `masque-server`
   does, seen in a test) always breaks it.
 - **Every packet is activity**, including TCP keepalives and retransmissions of connections
   that stay open. The fork's `masque` outbound killed such connections with the stack; here
