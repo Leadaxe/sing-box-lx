@@ -62,10 +62,14 @@ mode its presence is an error.
 |-----|------|---------|---------|
 | `pool` | integer ≥ 1 | 3 | How many nodes to hold in the pool at the same time |
 | `pool_tolerance` | integer 0…15000, ms | 0 | `0` — fill the pool with the first live nodes; `> 0` — take the best by delay and displace those worse than the threshold. More than 15000 is a startup error: delays of live nodes hit the 15-second probe timeout anyway |
-| `sticky_hash` | list | `["process","domain"]` | What the sticky key is made of |
+| `sticky_hash` | list | `["process\|source_ip", "base_domain\|process\|dest_ip"]` | What the sticky key is made of |
 
-**Components of `sticky_hash`:** `process`, `domain`, `source_ip`, `dest_ip`,
-`dest_port`. To **turn off** sticky, set `["none"]`.
+**Components of `sticky_hash`:** `process`, `domain`, `base_domain`, `source_ip`, `dest_ip`,
+`dest_port`. An element of the list is one component or a chain through `|`, which gives the
+first non-empty value: `process|source_ip` is the program, and where the core does not know it,
+the address of the sender. `base_domain` is `domain` cut down to the base domain of the site:
+`auth.example.com` and `www.example.com` both give `example.com`. To **turn off** sticky, set
+`["none"]`.
 
 ⚠️ An empty list `[]` is **not suitable** for turning it off — it is indistinguishable
 from an omitted key and means the default.
@@ -162,10 +166,15 @@ live connections.
 - **The sticky key is computed from the domain of the original request**, not from the address
   it resolved to. A repeated DNS resolve and a change of the node's IP
   do not break sticky.
+- **With `base_domain` a site with all its subdomains goes through one node** and moves to another
+  node as a whole: a subdomain that was refused goes to the next node alone, and once it gets an
+  answer there, the whole site follows it. A subdomain that answers nowhere does not move the site.
+  A site moves no more than `pool` times between two checks of the group.
 - **The same key → the same slot.** The binding of a key to a slot is computed from
   a hash, so reconnects and restarts do not blur the distribution.
-  The only exception is a key shift, through whose node the site is unreachable
-  (the rule below); shifts live in memory until a restart.
+  The exceptions are a key shift, through whose node the site is unreachable
+  (the rule below), and a move of a site with `base_domain` (the rule above); shifts live in memory
+  until a restart.
 - **Replacing a dead node does not touch neighboring slots** — the other
   flows stay on their nodes. The exception is `pool_tolerance > 0`: a run
   may replace a live node of a slot with a faster one (by more than the threshold), which is
