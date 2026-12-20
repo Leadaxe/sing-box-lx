@@ -162,10 +162,9 @@ func (f *defaultFactory) output(ctx context.Context, level Level, tag string, me
 	}
 	platformWriters := f.loadPlatformWriters()
 	if len(platformWriters) > 0 {
-		platformMessage := f.platformFormatter.Format(ctx, level, tag, message, timestamp)
-		for _, platformWriter := range platformWriters {
-			platformWriter.WriteMessage(level, platformMessage)
-		}
+		// lx:begin platform-log-entry — each receiver gets the form it takes, see platform_entry_lx.go
+		f.writePlatform(platformWriters, ctx, level, tag, message, timestamp)
+		// lx:end platform-log-entry
 	}
 }
 
