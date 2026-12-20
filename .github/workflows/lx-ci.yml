@@ -169,6 +169,7 @@ jobs:
       # ask route.rules (SPEC 188), over WireGuard, OpenVPN, IKEv2 and MASQUE.
       # log: the line as an object for a platform receiver (SPEC 192), its daemon and
       # libbox halves run in the same step.
+      # experimental/clashapi: the delay probes in the core context (issue #96).
       - name: go test (SPEC 139 connection test, race)
         run: |
           go test -race -count=1 \
@@ -176,7 +177,7 @@ jobs:
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain" \
             ./common/lxtrace/ ./common/refusal/ ./common/lxdatagram/ ./common/stun/ ./common/dialer/ ./daemon/ ./experimental/libbox/ ./route/ \
             ./dns/ ./dns/transport/ ./dns/transport/fakeip/ ./dns/transport/quic/ ./dns/transport/group/ ./protocol/dns/ ./service/resolved/ ./protocol/group/ ./protocol/chain/ \
-            ./common/trafficcontrol/ ./common/urltest/ ./protocol/tun/ ./log/ \
+            ./common/trafficcontrol/ ./common/urltest/ ./protocol/tun/ ./log/ ./experimental/clashapi/ \
             ./common/lxhandshake/ ./protocol/socks/ ./transport/v2rayhttpupgrade/ \
             ./protocol/masque/... ./transport/masque/... ./protocol/hysteria2/ ./protocol/tuic/ ./transport/v2rayxhttp/ ./lx-test/conntest/ \
             ./route/rule/ ./lx-test/hostingress/
