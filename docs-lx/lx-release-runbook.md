@@ -157,7 +157,7 @@ external PRs, so the sync is ours alone. The condition for dropping the fork is 
 For `sing-quic` the loop above does the check (the submodule needs a `sagernet` remote pointing at
 `https://github.com/sagernet/sing-quic`). The fork's `lx` branch is the pinned commit plus two
 commits: the hysteria2 client datagram order (Grey0808, offered upstream as SagerNet/sing-quic#28)
-and the same change for tuic and hysteria (SPEC 150). An upstream `sing-quic` bump means a new
+and the same change for tuic and hysteria (SPEC 193). An upstream `sing-quic` bump means a new
 branch from the new pin with the same two commits cherry-picked; a merge works as well when the new
 pin descends from the old one. The `lx-1.15` line has its own fork branch, `lx-1.15`, on that
 line's pin. The fork is dropped when upstream carries the fix.
@@ -391,7 +391,7 @@ semantics, accept upstream logic.
   and a `sagernet/gvisor` or `metacubex/utls` bump in `go.mod`. Such a bump silently moves `replace`
   off the fork and reverts our patches: AWG obfuscation, SPEC 040 acceptLoop self-heal, SPEC 041 rebind,
   SPEC 048 nil-guard in gvisor's `handleConnecting`, SPEC 086/087 Firefox 148 + key share reuse + Safari 26.3 in
-  utls, SPEC 150 client datagram order in sing-quic. See `wg-1.14-migration` and the 2026-08-01 sync in the changelog.
+  utls, SPEC 193 client datagram order in sing-quic. See `wg-1.14-migration` and the 2026-08-01 sync in the changelog.
   The revert is silent: everything builds, package tests are green, and the bug returns in the
   field. So after any merge that touched `go.mod`, verify all five with `go list -m`:
 

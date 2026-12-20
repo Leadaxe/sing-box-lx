@@ -156,7 +156,7 @@ metacubex пересобирает историю между тегами: `v1.9
 Для `sing-quic` сверку делает цикл выше (в сабмодуле нужен remote `sagernet` на
 `https://github.com/sagernet/sing-quic`). Ветка `lx` форка — закреплённый коммит плюс два
 коммита: порядок датаграмм клиента hysteria2 (Grey0808, предложен в апстрим как SagerNet/sing-quic#28)
-и та же правка для tuic и hysteria (SPEC 150). Апстримный бамп `sing-quic` = новая ветка от нового
+и та же правка для tuic и hysteria (SPEC 193). Апстримный бамп `sing-quic` = новая ветка от нового
 пина с cherry-pick тех же двух коммитов; если новый пин — потомок старого, годится и мерж. У линии
 `lx-1.15` своя ветка форка, `lx-1.15`, на пине этой линии. Форк снимается, когда исправление
 появится в апстриме.
@@ -392,7 +392,7 @@ git merge upstream/stable             # ручной merge, НЕ rebase
   бамп `sagernet/gvisor` или `metacubex/utls` в `go.mod`. Такой бамп молча уводит `replace` с форка
   и откатывает наши патчи: обфускацию AWG, SPEC 040 self-heal acceptLoop, SPEC 041 rebind,
   SPEC 048 nil-guard в gvisor `handleConnecting`, SPEC 086/087 Firefox 148 + reuse key share + Safari 26.3 в utls,
-  SPEC 150 порядок датаграмм клиента в sing-quic.
+  SPEC 193 порядок датаграмм клиента в sing-quic.
   См. `wg-1.14-migration` и синк 2026-08-01 в changelog.
   Откат бесшумный: всё собирается, тесты пакета зелёные, а баг возвращается в поле. Поэтому
   после мержа, тронувшего `go.mod`, сверять `go list -m` по всем пяти:

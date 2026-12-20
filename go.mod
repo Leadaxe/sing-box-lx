@@ -268,7 +268,7 @@ replace github.com/metacubex/utls => ./submodules/utls
 
 // lx:end utls-firefox148
 
-// lx:begin sing-quic-order (SPECS/TASKS/150)
+// lx:begin sing-quic-order (SPECS/TASKS/193)
 // Fork of sagernet/sing-quic at the pinned a512d1004402 (the exact `require` above,
 // identical to upstream's pin) plus two commits: the hysteria2 client dispatches received
 // QUIC datagrams on the reader goroutine instead of a goroutine per datagram (Grey0808,
