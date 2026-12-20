@@ -165,6 +165,7 @@ jobs:
       # protocol/tun for the auto_redirect queue's mark (SPEC 167 П3а).
       # log: the line as an object for a platform receiver (SPEC 192), its daemon and
       # libbox halves run in the same step.
+      # experimental/clashapi: the delay probes in the core context (issue #96).
       - name: go test (SPEC 139 connection test, race)
         run: |
           go test -race -count=1 \
@@ -172,7 +173,7 @@ jobs:
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain" \
             ./common/lxtrace/ ./common/lxdatagram/ ./common/stun/ ./common/dialer/ ./daemon/ ./experimental/libbox/ ./route/ \
             ./dns/ ./dns/transport/ ./dns/transport/fakeip/ ./dns/transport/quic/ ./dns/transport/group/ ./protocol/dns/ ./service/resolved/ ./protocol/group/ ./protocol/chain/ \
-            ./common/trafficcontrol/ ./common/urltest/ ./protocol/tun/ ./log/ \
+            ./common/trafficcontrol/ ./common/urltest/ ./protocol/tun/ ./log/ ./experimental/clashapi/ \
             ./common/lxhandshake/ ./protocol/socks/ ./transport/v2rayhttpupgrade/ \
             ./protocol/masque/... ./protocol/hysteria2/ ./protocol/tuic/ ./transport/v2rayxhttp/ ./lx-test/conntest/
           go test -count=1 \
