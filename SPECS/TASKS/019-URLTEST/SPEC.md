@@ -430,8 +430,8 @@ branching by mode), `constant/proxy.go` (mode names), `option/group.go` (the `to
 - **No unit tests** for skipping a run on a network change (N2), the `selected_udp` fill and the
   `WARN` at `failover` start (the last one is confirmed by a stand).
 - **`base_domain`, chains and the new default** (2026-12-20,
-  [chronology](HISTORY.md#sticky-base-domain-2026-12-20)) are specified and not in the code yet.
-  After the code: unit tests per rule, a stand with `impair` (a host refused on chosen nodes), the
+  [chronology](HISTORY.md#sticky-base-domain-2026-12-20)) are in the code with unit tests
+  per rule. Left: a stand with `impair` (a host refused on chosen nodes), the port to `lx-1.15`, the
   reader docs and the changelog with the change of the default; the forms of L×Box and the launcher
   know five component names, drop an unknown one on save and cannot write a chain.
 - **Consumers.** L×Box and the launcher: the new mode names in generators, the `failover` form with a
