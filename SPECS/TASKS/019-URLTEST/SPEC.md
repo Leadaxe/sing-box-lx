@@ -102,7 +102,8 @@ and the decision log are in the [019](HISTORY.md#task-019) entry.
   session stays whole on one node.
 - **A dead, quarantined and empty slot is bypassed by selection** while the pool has a live one: with
   sticky the keys of live slots do not move, the keys of skipped ones spread over the live ones
-  evenly and deterministically; without sticky the rotation goes over the live ones. No live ones —
+  evenly and deterministically, the hosts of one site together; a key with a shift of its own takes
+  the next live slot; without sticky the rotation goes over the live ones. No live ones —
   selection as without the bypass. A slot under suspicion is bypassed only while there is a slot
   without suspicion ([ALGORITHM_BALANCER §4.3](ALGORITHM_BALANCER.md#43-suspicion-of-a-slot)).
 - **A slot node without the needed network** (a TCP-only node for UDP) — the connection goes to the
@@ -316,6 +317,11 @@ The full lists are [ALGORITHM §6](ALGORITHM.md#6-what-must-hold) and
 - The group remembers up to 8000 hosts and sites with refusals, about 1 MB. When the table is full
   the record created first goes, in use or not: its site returns to the starting node, and the count
   of its moves starts anew.
+- Without a scheduled check the count of moves and the marks are not lifted by time: the core sees no
+  default route (it takes the network for absent and stops the timer of the group), the device sleeps,
+  the group has had no connections for `idle_timeout`, the group is out of the active tree with idle
+  suspend on, or no probe of the check answered. A manual check with an answer and a network change
+  signal lift them in any case.
 - `source_ip` on a router with IPv6 in the local network: one device comes from several addresses,
   an IPv4 one and IPv6 ones, and its connections to one site can get different keys.
 - A connection whose program the core did not find gets the sender's address in place of it
@@ -431,8 +437,9 @@ branching by mode), `constant/proxy.go` (mode names), `option/group.go` (the `to
   `WARN` at `failover` start (the last one is confirmed by a stand).
 - **`base_domain`, chains and the new default** (2026-12-20,
   [chronology](HISTORY.md#sticky-base-domain-2026-12-20)) are in the code with unit tests
-  per rule. Left: a stand with `impair` (a host refused on chosen nodes), the port to `lx-1.15`, the
-  reader docs and the changelog with the change of the default; the forms of L×Box and the launcher
+  per rule; scenarios 39–44 were run on a board with refusals of chosen nodes. Not checked: live
+  traffic and the scheduled check on the board (its network namespace had no default route). Left:
+  the forms of L×Box and the launcher
   know five component names, drop an unknown one on save and cannot write a chain.
 - **Consumers.** L×Box and the launcher: the new mode names in generators, the `failover` form with a
   node order, `selected_udp`, the move to `GetGroup` together with the `lx.51` pin, `GetPoolState`

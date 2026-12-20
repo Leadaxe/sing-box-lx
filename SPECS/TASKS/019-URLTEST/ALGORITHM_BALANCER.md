@@ -411,7 +411,8 @@ probe is made by one (no more than one in flight per node).
   stand on the slot of the base key again; the K7 counter of the base key grows by one.
   How the connection came to `n` does not matter: selected on the slot of the key, on a bypass
   (§4.3), or as the retry (§5) of the very connection whose explicit refusal has just shifted the
-  key by K1. A key without a shift of its own moves nothing: an `ANSWER` on the retry after a single
+  key by K1. A shift made by a refusal on a slot the key reached going past an empty slot (§5) counts
+  for K6 as a shift from the slot of the base key. A key without a shift of its own moves nothing: an `ANSWER` on the retry after a single
   soft sign (K4) is no conclusion about the destination (A0). A destination that answers through no
   node never meets the premise. A K2 shift that K6 has taken over is not returned afterwards (§2,
   a cancelled `SILENT`; K2): the record that would be returned is erased.
@@ -736,8 +737,8 @@ Safety (under A0–A6):
   slot only by D1 of a check or by a failed probe of a run that had an answer (a control); the
   replacement search and the filling during a run do not take its slot, selection bypasses its slot
   (§5 "A run without an answer").
-- **I12.** A base key changes its slot ⇒ a connection of one of its keys, shifted from the slot of
-  the base key by K1 or K2, got an `ANSWER` through the node of the new slot (K6). A destination
+- **I12.** A base key changes its slot ⇒ a connection of one of its keys, shifted by K1 or K2
+  from the slot of the base key or from the slot it took instead of an empty one, got an `ANSWER` through the node of the new slot (K6). A destination
   that answers through no node does not move a base key.
 - **I13.** Between two events that zero the K7 counter a base key changes its slot no more than
   `|P|` times. A group whose keys have no base key has no K6 and K7: K1–K5 act for it as they did
@@ -1098,7 +1099,11 @@ The rules of §4 differ from the code; below is what to bring into line and what
     an `ANSWER` with `a ≥ E` through a node that holds a slot other than the slot of the base key; the
     answer of a retry counts. A move erases the shifts, K5 counters, K5 marks and K2 memory of all keys of
     the base key. The K7 counter is not reset by an `ANSWER` and is zeroed by the events that remove the K5
-    mark; a stopped base key keeps its slot. Without a base key no path of K1–K5 differs from the earlier code.
+    mark; a stopped base key keeps its slot. Without a base key the slots and the shifts are those of the earlier code; two
+    things differ, for every list: the table holds 8000 records instead of 1024, and a refusal of a
+    connection picked by an outdated shift creates no empty record any more. The slot of a moved base key
+    is empty ⇒ its keys without a shift of their own spread by the hash, all to one live slot; a key with a
+    shift of its own takes the next live slot going round.
 
 ## 9. Owner's decisions
 
@@ -1226,7 +1231,7 @@ There are no open questions.
 | 60 s — check on a hang | removed for TCP | a liveness probe is cheaper; it remained as the limit of liveness probes on a UDP wait (per group, on top of the general liveness probe limits): arbitrary, protects against constant probes with legitimate one-way UDP |
 | 30 s — fresh candidate history without a probe | removed | a candidate takes a slot only on the answer of its own probe (§5) |
 | K5 threshold | `|P|` | the number of pool slots, not the number of live slots |
-| table of key and base key records | 8000 per group | about 1 MB when full, filled as records appear; the record created first is evicted first, use does not refresh it; an evicted base key loses its K7 counter with its slot (owner, 2026-12-20; 1024 before) |
+| table of key and base key records | 8000 per group | about 1 MB when full, filled as records appear; the record created first is evicted first, use does not refresh it; an evicted base key loses its K7 counter with its slot, and I13 counts for it from zero again (owner, 2026-12-20; 1024 before) |
 | K7 threshold | `|P|` | one circle of moves of a base key; two circles were considered and one was taken (owner, 2026-12-20) |
 | 3 s per node — liveness probe | arbitrary | protects against a probe storm |
 | 4 per 15 s per group | arbitrary, excessive at a pool of up to 4 nodes | a common ceiling of liveness probes on a large pool and with a downed network (16 per minute) |
