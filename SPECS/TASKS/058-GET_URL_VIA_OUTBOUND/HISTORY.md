@@ -12,7 +12,7 @@
 `certificate signed by unknown authority`, хотя трафик через тот же узел ему доверял.
 Нашлось при разборе [issue #96](https://github.com/Leadaxe/sing-box-lx/issues/96) — тот же
 класс дефекта, что в проверке задержки Clash API (хотфикс,
-[019](../019-URLTEST/HISTORY.md#clash-api-delay-certificate-2026-12-21)) и в
+[194](../194-CLASH_API_DELAY_CORE_CONTEXT/SPEC.ru.md)) и в
 `URLTestOutbound` ([015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/HISTORY.md)).
 
 ### Что выбрали

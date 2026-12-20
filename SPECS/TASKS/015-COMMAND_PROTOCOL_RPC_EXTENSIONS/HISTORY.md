@@ -10,7 +10,7 @@
 HTTPS-тест узла отказывал корневому сертификату из секции `certificate`, хотя трафик через тот же
 узел ему доверял. Нашлось при разборе [issue #96](https://github.com/Leadaxe/sing-box-lx/issues/96)
 (тот же дефект в апстримном замере clash-API — хотфикс,
-[019](../019-URLTEST/HISTORY.md#clash-api-delay-certificate-2026-12-21)).
+[194](../194-CLASH_API_DELAY_CORE_CONTEXT/SPEC.ru.md)).
 
 ### Что выбрали
 
