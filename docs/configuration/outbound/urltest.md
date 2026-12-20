@@ -20,7 +20,7 @@
   "balancer": {
     "pool": 3,
     "pool_tolerance": 0,
-    "sticky_hash": ["process", "domain"]
+    "sticky_hash": ["process|source_ip", "base_domain|process|dest_ip"]
   }
 }
 ```
@@ -165,23 +165,30 @@ writes nor erases that history.
 
 ##### balancer.sticky_hash
 
-Binds one flow to one node, so the same key (e.g. the same destination domain) always
+Binds one flow to one node, so the same key (e.g. the same site) always
 reaches the same pool node. Key components, concatenated in order. **Omitted (or `[]`) →
-defaults to `["process", "domain"]`** (stickiness on). To **disable** stickiness (pure
+defaults to `["process|source_ip", "base_domain|process|dest_ip"]`** (stickiness on). To **disable** stickiness (pure
 round-robin) use the sentinel **`["none"]`** — a bare `[]` cannot be used because the config
 decoder collapses an empty array to "omitted" (see the note below). An absent component
 contributes an empty string; when all are empty the key is `""`, which maps to a single fixed
-slot (so keyless flows do not rotate). Allowed values:
+slot (so keyless flows do not rotate). An element is a component or a chain of components joined
+by `|`: the first one with a value is taken, e.g. `base_domain|dest_ip` is the site, or the
+address for a destination without a domain. An empty or unknown component is an error. Allowed
+values:
 
 - `process`: the source process (Android package name, else executable path).
 - `domain`: the destination domain from the original (sniffed) request — read from
   `metadata.Domain`, which survives the router's domain→IP resolve, so it is populated
   for normal domain traffic. Only truly empty for raw-IP destinations (no domain to sniff).
+- `base_domain`: the site of that domain — the longest ending found in the built-in Public
+  Suffix List plus one label: `auth.example.com` → `example.com`, `a.example.co.uk` →
+  `example.co.uk`. The subdomains of a site share a node, and after a refusal the site moves to
+  another node as a whole. Empty for raw-IP destinations.
 - `source_ip`: the source IP.
 - `dest_ip`: the destination IP — **empty until the destination is resolved**, so for
   domain-based traffic (socks5h / sniffed) it is `""` when the key is built.
 - `dest_port`: the destination port.
-- `none`: **disables** stickiness. Must be the only element (mixing it with a real component
+- `none`: **disables** stickiness. Must be the only component (mixing it with a real component
   is an error).
 
 !!! note
@@ -198,7 +205,7 @@ slot keeps all its keys when other slots change — no needless reconnects, no p
 
 !!! note
 
-    Keep `domain` in the key for domain traffic: it stays filled after the router
+    Keep `base_domain` or `domain` in the key for domain traffic: it stays filled after the router
     resolves the domain to an IP. `dest_ip` is `""` until then, so a key of only
     `source_ip` / `dest_ip` / `dest_port` puts every unresolved flow of one source on one
     slot. For raw-IP destinations, which have no domain, use `dest_ip`.

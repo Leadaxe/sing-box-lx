@@ -202,7 +202,7 @@ Upstream `urltest` всегда выбирает узел с наименьше�
 | `tolerance` | `50` | в `fastest`: порог переключения в мс или `false` — держаться за узел до отказа; `true` — ошибка старта; вне `fastest` не используется (предупреждение при старте) |
 | `balancer.pool` | `3` | сколько узлов в пуле `balancer`; блок `balancer` допустим только при `mode: balancer` |
 | `balancer.pool_tolerance` | `0` | `0` — пул из живых узлов без сравнения задержек; `> 0` — самые быстрые, замена при выигрыше больше чем на столько мс |
-| `balancer.sticky_hash` | `["process","domain"]` | из чего ключ привязки потока к узлу: `process`, `domain`, `source_ip`, `dest_ip`, `dest_port`; `["none"]` отключает |
+| `balancer.sticky_hash` | `["process\|source_ip", "base_domain\|process\|dest_ip"]` | из чего ключ привязки потока к узлу: `process`, `domain`, `base_domain`, `source_ip`, `dest_ip`, `dest_port`; `\|` собирает цепочку, берётся первый непустой; `["none"]` отключает |
 
 ```jsonc
 {
