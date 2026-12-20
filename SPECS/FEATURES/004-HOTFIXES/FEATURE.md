@@ -245,6 +245,11 @@ the removal conditions are passive, checked by us on merges.
 
 ## Entry breakdown
 
+A breakdown is written only for entries that carry a lesson — a conclusion that goes
+beyond the fix itself and will help on other entries or on a merge. The other entries
+get no breakdown: their substance is in the register row and in the task. The owner's
+decision of 2026-12-21; breakdowns written before it stay.
+
 **010 — GRO split-brain.** UDP_GRO was enabled while the receive path was
 linux-only, so Android received coalesced packets and did not split them.
 Our fix is a gate behind `!android`. During the migration to wireguard-go v0.0.3 upstream
@@ -574,6 +579,147 @@ A register lesson: a fix that changes the size of the first packet must at once 
 packet is cut, and not only where it is accepted. And a second one: "one point for all engines" is right exactly
 up to the engine that takes data from this point but applies it itself; the guard must look at
 the wire, not at a struct field.
+
+**090/091 — defects the apps were hiding.** Both entries came not from a complaint but
+from the DRIFT inventory: the LxBox and launcher sessions compared which values they
+accept themselves against what the core accepts. 090 — a REALITY `short_id` longer than
+16 hex characters brings down the whole process: `hex.Decode` writes past the end of
+`[8]byte`, and the upstream length check that follows is dead — control never reaches
+it. The code is as old as REALITY, more than three years in upstream, and our users were
+not hit only because LxBox and the launcher drop such a value themselves. 091 — a typo
+in `tuic.udp_relay_mode` silently means `native`: the `switch` has no `default` branch,
+while the neighbouring `congestion_control` answers the same typo with an error.
+
+A register lesson: a check in the app does not close a defect in the core — the core has
+consumers without it: a hand-written config, another client. Comparing consumers'
+contracts finds what a complaint will never bring: while the app protects its users,
+there is no one to complain. And a second one, about reading code: a check placed after
+the operation it is meant to guard guards nothing; a check is read together with what
+comes before it.
+
+**072 — a window closed, not a class.** A family of field failures of a WG endpoint with
+`detour` arrived as three dumps. On the first two (a 54-minute freeze on 2026-08-12 and a
+SIGSEGV on 2026-08-16) rc.2 shipped two fixes: a start/stop gate and a deadline on the
+bind dial. The third dump was taken on rc.2 with both fixes in the binary — and again a
+freeze, 38 minutes. "Add a timeout to the dial" had already been done and did not work
+because of two holes in XHTTP. The 050 watchdog was released on `created`, but `created`
+also closes when raising the stream fails: the VLESS handshake Write hung in a pipe no
+one would read, with no watchdog left. And XHTTP requests rode on the dial context, so
+the 15-second deadline from rc.2, once it fired, tore down the live stream: every healthy
+detour-conn was recreated every 15 s and rolled the dice on the same hole again. Two
+weeks later (077) the same context struck from the other side: upstream's DNS pool
+cancels the dial context right after the dial returns, as the `net.Dialer` contract
+allows, and got a broken conn.
+
+A register lesson: a dump taken after a fix checks the class, not the window; a fix based
+on one dump closes exactly the path visible in it. And a second one: a deadline or a
+cancellation belongs to the lifetime it bounds. The dial context ends with the dial; a
+connection, a watchdog or a shared session tied to it either dies with it or lives
+someone else's life. The same class later surfaced in 152: the underlay of a shared
+tunnel session was dialed in the context of the first user connection, inherited its
+"external" mark, and the selector did not tear it down on a node switch.
+
+**136/139 — the patch shifted the timing, and the race was someone else's.** `Box.Start`
+stalled for 10–16 s (issue #49): upstream `ReferenceManager.Start` called `update()`
+synchronously, and through an unused mux outbound it ran into the sing-mux lock that the
+URL test holds for the whole network dial. 136 moved the first `update()` into a
+goroutine, and its unit test, `-race` included, was green. A week later the 139 stand
+under `-race` went red elsewhere: upstream's `urltest` group writes the selected node
+under a lock, while `Select`, `Now` and `References` read it without one. The race had
+lived in upstream code before but stayed silent; after 136 the `References` read at start
+coincided with the write of the selection. It was closed with a separate lock (139); sync
+166 removed it — upstream made the fields atomics.
+
+A register lesson: a patch that changes when and in which goroutine upstream code runs
+changes not its own code but the schedule of its neighbours. Its own unit test checks
+what it was made for — that the start does not wait — and does not see who else reads
+the same fields. Such a patch is run under `-race` on the whole scenario, neighbours
+included. Related to 084: there a wrapper changed the lock order, here a goroutine
+changed the access order, and not a single line of the foreign code was touched.
+
+**147/184 — a second start in the same process.** Upstream thinks of the core as a
+process: the CLI ends the process together with the Box, and everything the process owns
+goes with it. With us the core starts again inside a live process: LxBox on Android, a
+command server for every latency check, a watchdog restart. 147 (issue #61): bbolt holds
+`flock` on its own open file description, so a second `Open` in the same process
+conflicts; `cache.db` is closed by the last step of `Scope.Close`, and a Box hung anywhere
+in shutdown holds the file forever. The new Box waits 10 s for it and fails to start —
+users were helped only by force-stop and by deleting the file, losing the cache. 184:
+every start left the previous instance alive, 9–10 MB at a thousand nodes: the process
+std logger pointed at the instance, report recorders of the new server captured the
+previous instance's logger, objects handed to the platform held the instance. On a stand
+with 986 nodes six starts gave 18 → 63 MB and six live instances. Upstream later closed
+two parts of three itself.
+
+A register lesson: everything process-wide — a file lock, a global logger, references
+handed to the platform — in our model carries the previous instance into the next one,
+as a lock or as memory. A "start and stop" test does not see this class; its stand is
+several starts in a row in one process, including after a shutdown that did not return.
+
+**150/157 — a detour-conn is not a socket.** Upstream code is written and tested against
+a kernel socket and relies on its contract without naming it. `detour` puts a proxy
+connection in place of the socket — the same interface, different behaviour. 150: a
+kernel socket silently truncates a datagram that does not fit the buffer, while sing's
+packet readers over a stream detour answer `io.ErrShortBuffer`; quic-go treats that as
+fatal and closes the transport. Seconds after an h3 session is up WARP sends PMTU probes
+1–10 bytes longer than 1452 — and every MASQUE h3 tunnel through such a detour died;
+upstream `hysteria2` and `tuic` carry the same defect. 157: plain TCP survives parallel
+`Write`s (`net.TCPConn` holds its own lock), while VLESS and sing-mux write the protocol
+header on the first `Write` under a bare `bool`, and stream DNS from many goroutines sent
+it twice — `short read` up to 190 per second. The third item of the same contract is
+deadlines: 146 closed it in our MASQUE.
+
+A register lesson: upstream tests on `net.Dial` and loopback cannot see such a defect by
+construction — the kernel socket fulfils the contract itself. A new consumer of a
+connection through `detour` is checked on three items — deadlines, a read into a short
+buffer, parallel writes — and the stand goes through a stream detour, not a socket. The
+fix goes into the consumer or into a wrapper that gives the detour-conn kernel semantics:
+libraries that break the `net.Conn` contract are not forked for this.
+
+**158/160 — the per-packet cost depends on the hardware.** 158 came from KeenProxy: on a
+Keenetic a WG tunnel at 300–400 Mbit/s bloated memory to ~300 MB — upstream
+`wireguard-go` carries a 64 KB buffer with the packet through the queues. Our first rework
+copied the packet into a small buffer only when the queue was long: a measurement on a
+Mac M1 Pro showed the copy cost +7–8 % per packet. On the NanoPi (Cortex-A55) the same
+copy came out at −3.7 to +0.9 % against the base — the slot stays in cache — and the
+budget mechanism bought speed that the target device class does not have, at the price
+of 8 MB and a counter on which review had already found a leak. The profile KeenProxy
+sent in reply showed, besides, that we were fixing the smaller half: the largest spot was
+on the send side. 160 was found by the same stand: a tunnel without `detour` sent 22 %
+slower than the same tunnel through `detour` → `direct`. An extra layer does not make a
+path faster, so the shorter path was doing extra work: the socket layer zeroed all 128
+prepared messages after every send.
+
+A register lesson: the per-packet cost of a patch is measured on the target hardware
+class, not on the developer's machine — on M1 the sign can be reversed; variants are
+compared by a switch in one binary, because relinking alone shifts the result by
+percents. And before the fix, take the reporter's profile: it shows which half to fix.
+
+**161/162/163 — a wait that does not hear the client leave, and a removal that is not
+forever.** Three entries in a row about one class: the server accepted TCP and went
+silent, and resources are held without limit. 161: sing's HTTP client stops waiting for
+the CONNECT reply only on context cancellation; closing the client connection never
+reaches it — 768 attempts on the stand left 777 goroutines and 1546 fds. 162: while the
+proxy waits for the site's reply, no one reads the client socket, and the client's
+departure goes unnoticed. 163: the ACK wait between ClientHello pieces listens only to the
+TLS config context, while the close on handshake timeout waits for that loop to release
+the descriptor. In every case the departure arrives on one channel and the wait listens
+to another.
+
+161 was removed by sync 166: `sing` started bounding CONNECT itself. The tests were kept
+as guards of the upstream mechanism, and on sync 171 they stopped compiling — v1.14.7
+removed `HandshakeTimeout`; the patch was brought back. The return revealed that the
+deleted patch file had carried someone else's load: the SPEC 138 translation of a
+destination refusal in the HTTP outbound was called only from `handshake_lx.go`, sync 166
+lost that part, and it never reached a stable release. In v1.14.10 upstream reverted two
+more of its fixes that had arrived in lx.56 — one of them partly closed 162 on 1.14;
+entry 190 tracks them.
+
+A register lesson: for every network wait ask what will interrupt it if the peer is
+silent and the client has left — and check that this signal reaches the wait. And a
+second one: removal is not the end of an entry. Upstream may drop its fix in the next
+version; on removal the behaviour tests stay as guards of the upstream mechanism, and
+before a patch file is deleted, check who else calls it.
 
 ## Maintenance notes
 
