@@ -236,9 +236,10 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
       "balancer": {                             // допустим только с mode: balancer
         "pool": 3,                              // по умолчанию: 3. 0/отсутствие → 3; эффективный = min(pool, #outbounds)
         "pool_tolerance": 0,                    // по умолчанию: 0 (мс). 0 = держать живой пул; >0 = топ-N по задержке с гистерезисом
-        "sticky_hash": ["process", "domain"]    // по умолчанию: ["process","domain"]. Компоненты:
-                                                //   process | domain | source_ip | dest_ip | dest_port.
-                                                //   ОТКЛЮЧИТЬ через sentinel ["none"] — никогда не пустой []
+        // по умолчанию: значение ниже. Компоненты:
+        //   process, domain, base_domain, source_ip, dest_ip, dest_port; A|B = первый непустой.
+        //   ОТКЛЮЧИТЬ через sentinel ["none"] — никогда не пустой []
+        "sticky_hash": ["process|source_ip", "base_domain|process|dest_ip"]
       }
     }
   ]

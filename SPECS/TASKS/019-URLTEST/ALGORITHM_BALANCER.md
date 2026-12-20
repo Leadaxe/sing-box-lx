@@ -59,7 +59,13 @@ Notation: `P` — pool nodes, `C` — group nodes outside the pool, `T` = 15 s �
 next round continues polling candidates; goes in a circle), `U` = 16 — cap of self-healing probes
 in flight per core instance (§4.7), `g` — step of the group's round pause (§4.6),
 `key(c)` — the sticky key of a connection to a destination (no key — K1, K2, K5 do not apply, and
-Q1 counts every sign without the "once per key" limit).
+Q1 counts every sign without the "once per key" limit). The destination of the key is the full host
+name of the request, without a name — the IP address. `base(c)` — the base key of a connection: its
+sticky key alone, without the destination; it is defined when an element of `sticky_hash` took its
+value from `base_domain` (SPEC §2) and no element took it from `domain`: with the full host name in
+the sticky key the key and the base key would be one and the same record. The keys of the hosts of
+one site, the other elements being equal, have one base key and one `hash`. No base key — K6 and K7
+do not apply.
 
 ## 2. Observations
 
@@ -222,7 +228,7 @@ the silence of probes does not (D5).
 
 - **N0 (epoch).** While `now < E`, nothing is inferred and the group state does not change: no
   probes (check, replacement search, liveness), no §4.2–4.5 — strike-off, key shift, count and
-  quarantine, K2 memory write, suspicion and bypass, K5 mark; a running check is aborted without a
+  quarantine, K2 memory write, suspicion and bypass, K5 mark, a move of a base key (K6, K7); a running check is aborted without a
   verdict. Only the open retry works (§5): an action on a single connection that writes nothing to
   the group state. An exchange with `a < E` takes part in no rule: neither one started before the
   event, nor one started in the freeze, including the retry itself — its outcome, answer or
@@ -379,7 +385,7 @@ probe is made by one (no more than one in flight per node).
   The first sign is only a retry (§5) and the memory "one sign of the key on `n`": the record
   `(key, n, s, a1, b1)`. The memory is a fixed-size table per group; on overflow the oldest record is
   evicted. A record is erased by: an event (N0), a scheduled run, `n` leaving the slot (D1, Q2), an
-  `ANSWER` to this key through `n`, a key shift. A cancelled `SILENT` (§2) on which a shift relied
+  `ANSWER` to this key through `n`, a key shift, a move of the base key of this key (K6). A cancelled `SILENT` (§2) on which a shift relied
   returns the key while the current shift is the one that K2 gave; an `ANSWER` to the key with a
   start `≥ a1` that arrived while the shift was being made returns it too.
   The premises are checked against what the group remembers: an `ANSWER` to a key with a start `≥ a1`
@@ -392,16 +398,49 @@ probe is made by one (no more than one in flight per node).
 - **K5 (circle).** The key's counter is the number of consecutive shifts (K1 or K2) without an
   `ANSWER` to a connection with this key; an `ANSWER` to the key resets it. The counter reached `|P|`
   (the number of pool slots, not the number of live slots) ⊢ `Site(d, ·) ≠ ok` everywhere → the mark
-  "the problem is in the address": the key returns to its own slot; the K1 and K2 shifts, and the
+  "the problem is in the address": the key returns to its own slot — with a base key, to the slot of
+  the base key (K6); the K1 and K2 shifts, and the
   retry on an explicit refusal and on `LOCAL`, are switched off for it until a scheduled run, a
   manual run or a network change signal. The retry on `FAIL_NODE` stays: the death of a node does not
   give an error to connections of a marked key (the price is a retry also for an address that is
   unavailable everywhere, if it is seen as `FAIL_NODE`).
+- **K6 (the base key follows an answer).** `base(c)` is defined and K7 has not stopped it; `key(c)`
+  has a shift of its own — K1 or K2 shifted it, and K6 has not erased the shift since — and no K5
+  mark; `res(X) = ANSWER` for a connection of this key through `n`, `a ≥ E`; `n` holds slot `j` at
+  the moment of the answer, and `j` is not the slot of the base key
+  ⊢ the first byte came from `d` through `n`: `Site(d, n) = ok`, while on the slot of the base key
+  `Site(d, ·) ≠ ok` by K1 or K2 → the slot of the base key becomes `j`; the shifts, the K5 counters
+  and the K5 marks of all keys of this base key are erased, and their K2 memory with them: the keys
+  stand on the slot of the base key again; the K7 counter of the base key grows by one.
+  How the connection came to `n` does not matter: selected on the slot of the key, on a bypass
+  (§4.3), or as the retry (§5) of the very connection whose explicit refusal has just shifted the
+  key by K1. A shift made by a refusal on a slot the key reached going past an empty slot (§5) counts
+  for K6 as a shift from the slot of the base key. A key without a shift of its own moves nothing: an `ANSWER` on the retry after a single
+  soft sign (K4) is no conclusion about the destination (A0). A destination that answers through no
+  node never meets the premise. A K2 shift that K6 has taken over is not returned afterwards (§2,
+  a cancelled `SILENT`; K2): the record that would be returned is erased.
+- **K7 (circle of the base key).** The counter of a base key is the number of its K6 moves since the
+  last scheduled run, manual run or network change signal — the events that remove the K5 mark
+  (§4.5); an `ANSWER` does not reset it. The counter reached `|P|` → the base key stops: its slot
+  stays the one the last K6 gave, and K6 is switched off for it until one of those events, which
+  zeroes the counter and leaves the slot. This is a bound, not a conclusion about the nodes: hosts
+  that need different nodes, and random refusals spread over many hosts of one site, would
+  otherwise move the site without end. The keys of a stopped base key live by K1, K2, K5 each on its
+  own: a key without a shift takes the slot of the base key, a shifted one keeps its slot, an
+  `ANSWER` resets its K5 counter as before.
 
-The shift: the key's slot `= (hash(key) + shift) mod |P|`; one connection shifts a key no more than
-once; a connection selected at shift `s` shifts the key only if the current shift is still `s`; a
+The shift: the slot of a key with a shift of its own `= (hash(key) + shift) mod |P|`; the slot of a
+key without one, and of a key with the K5 mark, is the slot of its base key,
+`(hash(key) + shift of the base key) mod |P|`, and without a base key `hash(key) mod |P|`.
+`hash(key)` covers the sticky key only, so the keys of one base key count from one slot. The first
+shift of a key is counted from the slot it stood on. One connection shifts a key no more than
+once; a connection selected at shift `s` shifts the key only if the current shift is still `s`,
+where `s` is the shift that gave the connection its slot — the key's own or that of the base key: a
+connection selected before a move of the base key shifts nothing after it; a
 refusal on a bypass slot (§4.3) and on a retry slot shifts no key and writes no K2 memory. UDP does
-not shift a key.
+not shift a key. The records of keys and of base keys are kept in one table of a fixed size per
+group; on overflow the oldest record is evicted, and its key or base key stands on its own slot
+again.
 
 ### 4.5 Node statistics
 
@@ -444,7 +483,8 @@ refusals of the node, its `detour` and the transport session are not distinguish
   the same as in Q2. The actions of D1 (strike-off, empty slot, replacement) are done as usual.
 
 Quarantine (Q2, Q4) and the K5 mark are removed by a scheduled run, a manual run (both — only after
-receiving the answer of at least one probe, §5), a network change signal.
+receiving the answer of at least one probe, §5), a network change signal. The same events zero the
+K7 counter of every base key; the slots of base keys and the shifts of keys stay.
 
 ### 4.6 Round pause
 
@@ -533,7 +573,9 @@ premise of D1, D3, Q1, K2 is broken by it; only the terms grow longer (L1).
   the retry, as for selection (§4.3): first the next slot in the circle without suspicion; if there
   are none — the next slot in the circle under suspicion. A slot that selection skips (empty, dead,
   quarantined) is not taken by the retry. A retry is an action on a single connection, not a
-  conclusion: the key stays on the same node, including a pinned (sticky) one.
+  conclusion: the key stays on the same node, including a pinned (sticky) one. The `ANSWER` of a
+  retry is an observation like any other: for a key with a shift of its own it meets the premise of
+  K6.
   The retry is made only by the outermost rr group in the chain of one open: it marks the open
   context, and an inner rr group (as a node's `detour` or a member of `least_test`/`urltest`) does
   not retry when this mark is present. If the member selected by the outer group is itself a nested
@@ -612,7 +654,7 @@ premise of D1, D3, Q1, K2 is broken by it; only the terms grow longer (L1).
   that another group of the core erased in the meantime (history is shared per core) is not
   returned. After the first answer of the run a control exists: a failed probe erases history as
   usual. A run in which nobody answered does not change the group state: neither the layout, nor the
-  emptiness of slots, nor the count, nor `strikes(n)`, nor quarantine and K5 marks. The scheduled
+  emptiness of slots, nor the count, nor `strikes(n)`, nor quarantine, K5 marks and K7 counters. The scheduled
   run removes them with its first answer (before filling by that answer), the manual one — in the
   layout; nodes that were in quarantine at the start are probed by the scheduled run even before the
   answer. If pool nodes did not answer in a batch without an answer, and later in the run another
@@ -668,7 +710,8 @@ Safety (under A0–A6):
 - **I3.** `key` is shifted from `n` ⇒ there was an explicit refusal of `d` through `n` (K1) or two
   soft signs of the key on `n` with an `ANSWER` through `n` to another key between their starts and
   without an `ANSWER` to the key (K2). The K5 mark ⇒ `|P|` shifts in a row without a single answer to
-  the key.
+  the key. A key that stands on the slot of its base key changes its slot together with it, with no
+  refusal of its own (K6, I12).
 - **I3′.** A candidate takes a slot only on the `ANSWER` of its own probe (replacement, filling
   during a run).
 - **I4.** No observation with `a < E` takes part in conclusions.
@@ -681,7 +724,7 @@ Safety (under A0–A6):
   new node. Self-healing does not change a slot by speed.
 - **I6.** The freeze is turned on only by the event N3 (a platform signal or a clock divergence).
 - **I7.** The K2 memory is not a conclusion: it is written by K4, erased by K2 (N0, scheduled run,
-  node leaving, an answer to the key, a shift). Eviction from an overflowed table, a dropped proof of
+  node leaving, an answer to the key, a shift, a move of the base key). Eviction from an overflowed table, a dropped proof of
   the path and a collision of cells of the memory of key answers lead only to a skipped shift, not
   to a false shift.
 - **I8.** The cursor `c` changes only the polling of candidates (step 2 of the check, replacement,
@@ -697,6 +740,12 @@ Safety (under A0–A6):
   slot only by D1 of a check or by a failed probe of a run that had an answer (a control); the
   replacement search and the filling during a run do not take its slot, selection bypasses its slot
   (§5 "A run without an answer").
+- **I12.** A base key changes its slot ⇒ a connection of one of its keys, shifted by K1 or K2
+  from the slot of the base key or from the slot it took instead of an empty one, got an `ANSWER` through the node of the new slot (K6). A destination
+  that answers through no node does not move a base key.
+- **I13.** Between two events that zero the K7 counter a base key changes its slot no more than
+  `|P|` times. A group whose keys have no base key has no K6 and K7: K1–K5 act for it as they did
+  before these rules.
 
 Liveness. `D` is the answer time of a probe of a live node (`≤ T`), `G` is the remainder of the round
 pause (`≤ g`, W1).
@@ -888,6 +937,12 @@ The "conclusion" column is the rule that fires; "correct" says whether the concl
 | 36 | client closed its side before the first byte from the node and left | client read end, no first byte | `CANCEL`: no `SILENT`, no Q1, no K2, no bypass | yes; a legitimate half-close loses the sign — the safe side |
 | 37 | node of group A goes via `detour` through rr-group B, network is down | open via A → B: refusal | retry only in A (outer), B does not retry on the context mark; 2 opens per connection, not 4 | yes |
 | 38 | network is down, user starts a manual test; network returns, pool nodes alive (variant: one pool node died) | manual test: not a single answer, pool history erased; selection after a pause | pool nodes unverified: the replacement search does not take their slots, selection starts a check; pool probes answer — D3, the pool is as before (variant: control answers, decisive probe and "control after" — D1 only for the dead one, its slot is filled by a replacement) | yes: without a control there are no conclusions (A0), live slots do not lose nodes (I5, I11) |
+| 39 | `base_domain`; host `d1` of a site is refused through `n1` and served through `n2`, the other hosts are served everywhere | `d1` through `n1`: explicit refusal; the retry through `n2`: `ANSWER` | K1: `key(d1)` is shifted; K6: the base key moves to the slot of `n2`, the records of its keys are erased | yes: the whole site is on a node that serves `d1` |
+| 40 | `base_domain`; host `d0` is refused through every node, the other hosts are served everywhere | `d0`: an explicit refusal on each slot in turn, no `ANSWER`; the other hosts: `ANSWER` on the slot of the base key | K1 `\|P\|` times, K5: the mark, `key(d0)` is back on the slot of the base key; K6 does not fire: the answering keys have no shift, the shifted one has no answer | yes: the site does not move (I12) |
+| 41 | `base_domain`, pool `n1 n2 n3`; `d1` is served only through `n1`, `d2` is refused through `n1` and served through `n2`, `n3` | `d2` refused on `n1`, `ANSWER` on `n2`; `d1` refused on `n2`, on `n3`, `ANSWER` on `n1`; `d2` refused on `n1`, `ANSWER` on `n2` | K6 three times: to `n2`, to `n1`, to `n2`; K7: the base key stops on `n2`; then `d1` alone by K1 to `n1`, its `ANSWER` there moves nothing | yes: no node serves both; the price is `\|P\|` node changes of the site after each event that zeroes K7 (I13) |
+| 42 | `base_domain`; `d2` has a shift of its own, the base key moves by K6 after an `ANSWER` to `d1` | — | K6 erases the record of `d2`: `d2` stands on the new slot of the base key | accepted (owner, 2026-12-20): if `d2` is refused there, K1 shifts it again, and its `ANSWER` moves the base key within K7 |
+| 43 | `base_domain`; host `d1` through `n1`: the leaf closes the stream without a byte (VLESS), through `n2` served | first close: implicit `REFUSE_DST`; an `ANSWER` through `n1` to another key; second close; the next connection of `d1`, on `n2`: `ANSWER` | K4 and memory; K2: `key(d1)` is shifted; K6 on the `ANSWER`: the base key moves to the slot of `n2` | yes; the site moves on the third connection of the host: a close without a byte has no retry |
+| 44 | `base_domain`, pool of one slot; pool of two slots with hosts that need different nodes | one slot: there is no other slot to answer from; two slots: `d1` moves the site to `n2`, `d2` moves it back to `n1` | one slot: K6 never fires; two slots: K6 twice, K7: the base key stops on `n1` | yes: the number of moves is bounded by `\|P\|` for any pool size (I13) |
 
 Traces of the input scenarios. Time is in seconds from the start.
 
@@ -1042,6 +1097,16 @@ The rules of §4 differ from the code; below is what to bring into line and what
 26. **Overall conformance.** For every place in the code that erases history, writes a slot, shifts a
     key, changes a counter, writes K2 memory, moves the cursor, changes the pause step or turns on a freeze,
     name the rule of §4 and the path by I0. A place without a rule is either a bug or a gap in this document.
+27. **Base key (K6, K7; 2026-12-20).** The record of a base key appears only when an element took its
+    value from `base_domain`. K6 fires only for a key with a shift of its own and without the K5 mark, on
+    an `ANSWER` with `a ≥ E` through a node that holds a slot other than the slot of the base key; the
+    answer of a retry counts. A move erases the shifts, K5 counters, K5 marks and K2 memory of all keys of
+    the base key. The K7 counter is not reset by an `ANSWER` and is zeroed by the events that remove the K5
+    mark; a stopped base key keeps its slot. Without a base key the slots and the shifts are those of the earlier code; two
+    things differ, for every list: the table holds 8000 records instead of 1024, and a refusal of a
+    connection picked by an outdated shift creates no empty record any more. The slot of a moved base key
+    is empty ⇒ its keys without a shift of their own spread by the hash, all to one live slot; a key with a
+    shift of its own takes the next live slot going round.
 
 ## 9. Owner's decisions
 
@@ -1132,6 +1197,15 @@ Rejected:
 - a short break without a code (`b − w < H`) outside the Q1 count — the main case of geo-blocking
   without a code is lost: VLESS and Trojan close the stream at once; the key is still shifted by K2, but a node with such
   sites does not go to quarantine. The accepted price is a false count once per key (scenario 31).
+- 2026-12-20, the base key ([issue #95](https://github.com/Leadaxe/sing-box-lx/issues/95), K6, K7): `base_domain` gives the
+  hosts of a site one starting slot; a host with a shift of its own that got an `ANSWER` moves the base key, the
+  answer of a retry counts, the records of all keys of the base key are erased on a move; one circle of moves, not
+  reset by an `ANSWER`, zeroed by the events that remove the K5 mark; a stopped base key stays on the slot of the last
+  answer; a single key keeps K1–K5 unchanged, an `ANSWER` resets its counter; a refusal page is an `ANSWER`.
+  Rejected: one key per site with no keys of hosts — the answers of a live host reset the K5 counter that a
+  refusing host raises, K1 moves the whole site on each refusal, and the mark never comes; a common ceiling of
+  shifts for a single key; zeroing K7 only on a change of the pool — a site stopped by random refusals would
+  stay stopped.
 
 There are no open questions.
 
@@ -1160,6 +1234,8 @@ There are no open questions.
 | 60 s — check on a hang | removed for TCP | a liveness probe is cheaper; it remained as the limit of liveness probes on a UDP wait (per group, on top of the general liveness probe limits): arbitrary, protects against constant probes with legitimate one-way UDP |
 | 30 s — fresh candidate history without a probe | removed | a candidate takes a slot only on the answer of its own probe (§5) |
 | K5 threshold | `|P|` | the number of pool slots, not the number of live slots |
+| table of key and base key records | 8000 per group | about 1 MB when full, filled as records appear; the record created first is evicted first, use does not refresh it; an evicted base key loses its K7 counter with its slot, and I13 counts for it from zero again (owner, 2026-12-20; 1024 before) |
+| K7 threshold | `|P|` | one circle of moves of a base key; two circles were considered and one was taken (owner, 2026-12-20) |
 | 3 s per node — liveness probe | arbitrary | protects against a probe storm |
 | 4 per 15 s per group | arbitrary, excessive at a pool of up to 4 nodes | a common ceiling of liveness probes on a large pool and with a downed network (16 per minute) |
 | 8 — `conns` | arbitrary | for neighbors below the median: a share over a small sample is noise. For the node itself excessive at `fails ≥ 3` |
