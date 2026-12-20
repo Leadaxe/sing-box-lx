@@ -141,7 +141,10 @@ ready).
 - **Every packet is activity**, including TCP keepalives and retransmissions of connections
   that stay open. The fork's `masque` outbound killed such connections with the stack; here
   an application that keeps a connection with a keepalive shorter than `T` keeps the tunnel
-  awake.
+  awake. On the NanoPi run against WARP (2026-12-20) a packet came from the far side about every
+  16 s while any connection through the tunnel stayed open, also one the application left silent
+  (servers at three hosting providers): the tunnel slept `T` after the last connection closed and
+  never with an open one.
 - **Periodic dials keep the tunnel awake.** A `urltest` probe is a dial. A group that probes
   more often than `T` never lets its `masque-client` members sleep; one that probes less
   often wakes them on every round.

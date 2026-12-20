@@ -397,11 +397,11 @@ In total 43–89 lines in five upstream files against ~4.5 thousand lines of our
 | Its own token `cf-connect-ip` | Seam S1 |
 | The address is issued at registration | Seam S2 |
 | Authenticity is by the endpoint key, the name in the certificate does not match the SNI | `certificate_public_key_sha256` skips the chain check — expressible in config |
-| The client certificate is self-signed from the registration key | Now it is issued for 24 hours at every start. Whether WARP accepts a long-lived one is not checked |
+| The client certificate is self-signed from the registration key | The `masque` outbound issues it for 24 hours at every start; the short form of `masque-client` issues it for 10 years at load (§13). WARP accepts the long-lived one: the NanoPi run of 2026-12-20, h3 and h2 |
 | The endpoint name in the SNI is cut by DPI | The SNI is set by the app; there will be no default in the core any more |
 | The request URI is `https://cloudflareaccess.com` with no path | In upstream the path must start with `/`. Which `:path` we send with an empty path and whether it matters to WARP is not checked |
 | From some egress addresses QUIC is ignored without a refusal | Seam S4 |
-| There is no tunnel on HTTP/1.1: `GET` with `Upgrade` gets `404 Not Found`, `CONNECT` gets `400 Bad Request` (16 request forms, §12) | The `cloudflare` profile does not go down to h1 and does not accept `version: 1` — seam S8 |
+| There is no tunnel on HTTP/1.1: `GET` with `Upgrade` gets `404 Not Found`, `CONNECT` gets `400 Bad Request` (16 request forms, §12) | The short form does not accept `version: 1` (§13). With the version not set the upstream order h3 → h2 → h1 stays: the client reaches h1 only if the server negotiates `http/1.1` on TLS, and there WARP answers `404` |
 
 ### 7.2 Features of the upstream implementation
 
