@@ -16,8 +16,8 @@ import (
 	"github.com/sagernet/sing-box/include"
 )
 
-// issue #96, end to end: the node test of the command protocol on a started core trusts
-// the root from the `certificate` section and nothing else.
+// issue #96, end to end: the node test and the diagnostic fetch of the command protocol on
+// a started core trust the root from the `certificate` section and nothing else.
 func TestLxURLTestOutboundCertificate(t *testing.T) {
 	t.Chdir(t.TempDir()) // the started core writes its cache file into the working directory
 	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -54,6 +54,16 @@ func TestLxURLTestOutboundCertificate(t *testing.T) {
 			}
 			if !tc.wantTrust && !strings.Contains(response.Error, "certificate") {
 				t.Fatalf("untrusted root accepted: %+v", response)
+			}
+			fetched, err := service.GetURLViaOutbound(t.Context(), &daemon.GetURLViaOutboundRequest{OutboundTag: "leaf", Link: target.URL, Timeout: 3000})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantTrust && (fetched.Error != "" || fetched.HttpStatus != http.StatusNoContent) {
+				t.Fatalf("diagnostic fetch refused the trusted root: %+v", fetched)
+			}
+			if !tc.wantTrust && !strings.Contains(fetched.Error, "certificate") {
+				t.Fatalf("diagnostic fetch accepted an untrusted root: %+v", fetched)
 			}
 		})
 	}
