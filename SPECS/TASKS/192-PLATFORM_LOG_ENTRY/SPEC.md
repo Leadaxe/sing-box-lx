@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) |
-| Status | N (new) — specified, not in the code |
+| Status | I (implemented) — in the code of `lx` and `lx-1.15`, covered by the tests of [Acceptance](#acceptance); not released, not checked in L×Box and the launcher: neither asks for the object yet |
 | Source | [issue #94](https://github.com/Leadaxe/sing-box-lx/issues/94) (cyannuk): a program that embeds the core gets log lines with terminal colour codes and with the seconds since the core started in place of the clock. The owner's decisions of 2026-12-20 are in [Decisions](#decisions) |
 
 ## Problem
@@ -82,6 +82,21 @@ always and serves each subscriber in the form that subscriber asked for.
   those gomobile carries.
 - `SavedLog()`, from which libbox builds the power and the out-of-memory reports,
   gives the glued strings as today.
+
+- A line that did not come through the log of the core — the error of a failed
+  start, a line the application itself wrote through libbox — has no tag and no
+  connection; a subscriber that asked gets its text with the level and the time
+  of the moment it was written.
+
+### Names in the code
+
+| Where | Name |
+|---|---|
+| The optional method of a receiver | `WriteLogEntry(entry log.PlatformEntry)`, the interface `log.PlatformEntryWriter` |
+| The object | `log.PlatformEntry`: `Time`, `Level`, `Tag`, `ConnectionID`, `ConnectionStart`, `Message`; its method `GluedMessage()` gives the string a receiver without the method gets |
+| The request of `SubscribeLog` | `SubscribeLogRequest.structured` = 100 |
+| `Log.Message` | `timeUnixMilli` = 100, `tag` = 101, `connectionID` = 102, `connectionStartUnixMilli` = 103 |
+| libbox | the option `CommandClientOptions.StructuredLog`; `LogEntry`: `TimeUnixMilli`, `Tag`, `ConnectionID`, `ConnectionStartUnixMilli` |
 
 ### A client and a core of different versions
 

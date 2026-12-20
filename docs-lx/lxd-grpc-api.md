@@ -305,7 +305,7 @@ full picture.
 | `URLTestOutbound → delay` | **lx**: probe a single node; the result does not go into the core's delay record |
 | `GetURLViaOutbound → body` | **lx**: probe returning the response body — which exit IP this node gives |
 | `GetChainStatus(tag) → ChainState` | **lx**: state of one `chain` outbound — per position the resolved node, `transparent`, `disabled`, errors; dial and error counters |
-| `SubscribeLog → stream Log` | the core's log, not the daemon's; the daemon's log is served by the admin REST ([lxd-daemon.md](lxd-daemon.md)) |
+| `SubscribeLog(SubscribeLogRequest) → stream Log` | the core's log, not the daemon's; the daemon's log is served by the admin REST ([lxd-daemon.md](lxd-daemon.md)); **lx**: with `structured` each line comes as separate values, see `Log.Message` below |
 
 `Status.trafficAvailable` distinguishes "zero traffic" from "traffic accounting
 not available". When it is false, do not render zeros.
@@ -313,6 +313,22 @@ not available". When it is false, do not render zeros.
 ### Message field reference
 
 The response shapes of the supporting RPCs.
+
+**`Log.Message`** (`SubscribeLog`) — one line of the log. An empty request gets the
+line as one string; `structured = true` in the request asks for separate values
+([a log line as an object](../SPECS/TASKS/192-PLATFORM_LOG_ENTRY/SPEC.md)):
+
+| Field | Type | Empty request | `structured` |
+|---|---|---|---|
+| `level` | enum | the level | the level |
+| `message` | string | the whole line with terminal color codes and the seconds since the core started | the text alone |
+| `timeUnixMilli` | int64 | 0 | when the line was logged, ms |
+| `tag` | string | empty | the part of the core that logged it (`dns`, `outbound/vless[proxy-1]`); may be empty |
+| `connectionID` | uint32 | 0 | the number of the connection; 0 = the line belongs to none |
+| `connectionStartUnixMilli` | int64 | 0 | when that connection began, ms; 0 without one |
+
+A core that does not know `structured` ignores it and sends the whole line:
+`timeUnixMilli` is 0 then, treat the line as one string.
 
 **`Status`** (`SubscribeStatus`) — the profiler header line:
 
