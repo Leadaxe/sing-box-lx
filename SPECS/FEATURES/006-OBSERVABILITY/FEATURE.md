@@ -224,6 +224,7 @@ a separate network port.
 | [139 — CONNECTION_TEST](../../TASKS/139-CONNECTION_TEST/SPEC.md) | `StartConnectionTest`: an active connection check through the whole pipeline on behalf of a source, a stream of stages with nesting, the root cause; release 1 — stages, root, depths; release 2 — all conclusions of §6 with levels, `fresh` on nested DNS levels (cache and pool), the REALITY verdict, `wake`/`wg_handshake`, MASQUE and TrustTunnel `quic`/`auth`, `reuse=uncontrolled`, the fakeip state; a recovered step does not become the root | I |
 | [189 — REFUSED_CONNECTIONS](../../TASKS/189-REFUSED_CONNECTIONS/SPEC.md) | Refused connections and DNS queries in the connection stream, for the clients that ask | O — in `lx-1.15` since 2026-12-19, not released |
 | [167 — RULE_MATCH_COUNTERS](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md) | Hit counters of route and DNS rules and the final in `GetRules`: the index in its config list, the number of matches since the core started, traffic by the routing rule | I |
+| [192 — PLATFORM_LOG_ENTRY](../../TASKS/192-PLATFORM_LOG_ENTRY/SPEC.md) | A log line as an object for a receiver or a `SubscribeLog` subscriber that asks: time, level, tag, connection number, message; the others get the glued string as before | N |
 
 ## Maintenance notes
 
