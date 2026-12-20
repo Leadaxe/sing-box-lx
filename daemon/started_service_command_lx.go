@@ -81,10 +81,13 @@ func (s *StartedService) URLTestOutbound(ctx context.Context, request *URLTestOu
 	// cancel could not reach the dial, and the only lever was tearing down the whole conn.
 	// timeout == 0 → bounded only by the call ctx (core default, no extra deadline);
 	// > 0 → a bounded child context in milliseconds layered on top of the call ctx.
-	testCtx := ctx
+	// The values come from the core context (issue #96): the per-call ctx lacks the
+	// certificate store and the NTP clock, and an HTTPS probe would ignore the
+	// `certificate` section of the config.
+	testCtx, cancel := probeContext(boxService.ctx, ctx)
+	defer cancel()
 	if request.Timeout > 0 {
-		var cancel context.CancelFunc
-		testCtx, cancel = context.WithTimeout(ctx, time.Duration(request.Timeout)*time.Millisecond)
+		testCtx, cancel = context.WithTimeout(testCtx, time.Duration(request.Timeout)*time.Millisecond)
 		defer cancel()
 	}
 
@@ -97,6 +100,17 @@ func (s *StartedService) URLTestOutbound(ctx context.Context, request *URLTestOu
 		return &URLTestOutboundResponse{Error: err.Error()}, nil
 	}
 	return &URLTestOutboundResponse{Delay: uint32(delay)}, nil
+}
+
+// probeContext carries the values of the core context (the certificate store, the NTP
+// clock) and ends when either the core or the call ends.
+func probeContext(core, call context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(core)
+	stop := context.AfterFunc(call, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
+	}
 }
 
 // Body limits for GetURLViaOutbound (SPEC 058). The clamp lives in the core, not the
