@@ -326,6 +326,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `tag` | string | пусто | часть ядра, которая её записала (`dns`, `outbound/vless[proxy-1]`); бывает пустой |
 | `connectionID` | uint32 | 0 | номер соединения; 0 = строка не о соединении |
 | `connectionStartUnixMilli` | int64 | 0 | когда это соединение началось, мс; 0, если его нет |
+| `sinceStartMilli` | int64 | 0 | от старта ядра до строки, мс — то, что в целой строке стоит как `[0012]`; 0 у строки, которая пришла не через журнал ядра |
 
 Ядро, которое не знает `structured`, пропускает его и шлёт строку целиком:
 `timeUnixMilli` тогда 0, такую строку показывайте как одну.

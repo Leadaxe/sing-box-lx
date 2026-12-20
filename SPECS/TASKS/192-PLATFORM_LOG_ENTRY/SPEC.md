@@ -37,6 +37,7 @@ section of the config does not apply to it:
 | Field | What it is | Example |
 |---|---|---|
 | time | the moment the core wrote the line, wall clock | `2026-12-20 14:32:07.412` |
+| since core start | the time from the start of the core to the event; the `[0012]` of the glued string | `12.412 s` |
 | level | `panic`, `fatal`, `error`, `warn`, `info`, `debug`, `trace` | `info` |
 | tag | the part of the core that wrote the line; empty for a line without one | `outbound/vless[proxy-1]`, `dns`, `router` |
 | connection number | only for a line that belongs to a connection, otherwise 0 | `2817463920` |
@@ -46,7 +47,7 @@ section of the config does not apply to it:
 ### A receiver that asks for the object gets the object
 
 - A receiver may have one more method beside `WriteMessage`: it takes a log line
-  as an object with the six fields above. The core checks for the method on every
+  as an object with the seven fields above. The core checks for the method on every
   receiver by itself.
 - A receiver with the method gets every line through it and gets no call of
   `WriteMessage` for that line. A receiver without the method gets the glued
@@ -70,7 +71,7 @@ always and serves each subscriber in the form that subscriber asked for.
 | The request of `SubscribeLog` | empty | empty, or the flag is off | the flag is on |
 | `Log.Message.level` | the level | the level | the level |
 | `Log.Message.message` | the glued string with colour codes | the same string | the message alone, no codes and no prefixes |
-| New fields of `Log.Message`: time, tag, connection number, connection start | — | not filled | filled |
+| New fields of `Log.Message`: time, time since core start, tag, connection number, connection start | — | not filled | filled |
 
 - The tail of the log kept by the daemon comes in the form the subscriber asked
   for too, each line with its own time.
@@ -84,8 +85,8 @@ always and serves each subscriber in the form that subscriber asked for.
   gives the glued strings as today.
 
 - A line that did not come through the log of the core — the error of a failed
-  start, a line the application itself wrote through libbox — has no tag and no
-  connection; a subscriber that asked gets its text with the level and the time
+  start, a line the application itself wrote through libbox — has no tag, no
+  connection and no time since core start; a subscriber that asked gets its text with the level and the time
   of the moment it was written.
 
 ### Names in the code
@@ -93,10 +94,10 @@ always and serves each subscriber in the form that subscriber asked for.
 | Where | Name |
 |---|---|
 | The optional method of a receiver | `WriteLogEntry(entry log.PlatformEntry)`, the interface `log.PlatformEntryWriter` |
-| The object | `log.PlatformEntry`: `Time`, `Level`, `Tag`, `ConnectionID`, `ConnectionStart`, `Message`; its method `GluedMessage()` gives the string a receiver without the method gets |
+| The object | `log.PlatformEntry`: `Time`, `SinceStart`, `Level`, `Tag`, `ConnectionID`, `ConnectionStart`, `Message`; its method `GluedMessage()` gives the string a receiver without the method gets |
 | The request of `SubscribeLog` | `SubscribeLogRequest.structured` = 100 |
-| `Log.Message` | `timeUnixMilli` = 100, `tag` = 101, `connectionID` = 102, `connectionStartUnixMilli` = 103 |
-| libbox | the option `CommandClientOptions.StructuredLog`; `LogEntry`: `TimeUnixMilli`, `Tag`, `ConnectionID`, `ConnectionStartUnixMilli` |
+| `Log.Message` | `timeUnixMilli` = 100, `tag` = 101, `connectionID` = 102, `connectionStartUnixMilli` = 103, `sinceStartMilli` = 104 |
+| libbox | the option `CommandClientOptions.StructuredLog`; `LogEntry`: `TimeUnixMilli`, `Tag`, `ConnectionID`, `ConnectionStartUnixMilli`, `SinceStartMilli` |
 
 ### A client and a core of different versions
 
@@ -142,6 +143,8 @@ The owner, 2026-12-20:
   everyone to plain text: an application that draws the colour codes keeps them.
 - "думаю что цвет/время/сообщение все можно объектом давать" — the object in
   place of a string in a requested format; the tag is a field of its own.
+- "да нужно" — to the question whether the object needs the seconds since the
+  start of the core, the `[0012]` of the glued string.
 
 Rejected: a format of time passed to the core as a string and glued into the
 text — the client then cannot show the time in its own form and zone, and a
