@@ -4,11 +4,7 @@ import (
 	"github.com/sagernet/sing-box/daemon"
 )
 
-func (c *CommandClient) logRequest() *daemon.SubscribeLogRequest {
-	return &daemon.SubscribeLogRequest{Structured: c.options.StructuredLog}
-}
-
-// newLogEntry leaves the fields of SPEC 192 zero for a line that came as one string.
+// newLogEntry leaves the fields of SPEC 192 zero for a line of an older core.
 func newLogEntry(message *daemon.Log_Message) LogEntry {
 	return LogEntry{
 		Level:                    int32(message.Level),

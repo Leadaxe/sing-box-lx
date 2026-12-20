@@ -6,7 +6,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/sagernet/sing-box/daemon" // lx: SPEC 192
 	"github.com/sagernet/sing-box/log"
 
 	"github.com/spf13/cobra"
@@ -56,7 +55,7 @@ func runAPILogs() error {
 		}
 		level = log.Level(defaultLevel.GetLevel())
 	}
-	stream, err := client.SubscribeLog(ctx, &daemon.SubscribeLogRequest{}) // lx: SPEC 192
+	stream, err := client.SubscribeLog(ctx, &emptypb.Empty{})
 	if err != nil {
 		return err
 	}
@@ -78,12 +77,13 @@ func runAPILogs() error {
 			if log.Level(entry.GetLevel()) > level {
 				continue
 			}
-			plainMessage := stripColors(entry.GetMessage())
+			coloredMessage := apiLogLine(entry) // lx: SPEC 192
+			plainMessage := stripColors(coloredMessage)
 			if searchQuery != "" && !strings.Contains(strings.ToLower(plainMessage), searchQuery) {
 				continue
 			}
 			if stdoutIsTerminal {
-				output.WriteString(entry.GetMessage())
+				output.WriteString(coloredMessage) // lx: SPEC 192
 			} else {
 				output.WriteString(plainMessage)
 			}

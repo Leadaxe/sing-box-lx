@@ -8,7 +8,7 @@ import "google/protobuf/empty.proto";
 service StartedService {
   rpc GetVersion(google.protobuf.Empty) returns(Version) {}
   rpc SubscribeServiceStatus(google.protobuf.Empty) returns(stream ServiceStatus) {}
-  rpc SubscribeLog(SubscribeLogRequest) returns(stream Log) {} // lx: SPEC 192 — was Empty, the same on the wire
+  rpc SubscribeLog(google.protobuf.Empty) returns(stream Log) {}
   rpc GetDefaultLogLevel(google.protobuf.Empty) returns(DefaultLogLevel) {}
   rpc ClearLogs(google.protobuf.Empty) returns(google.protobuf.Empty) {}
   rpc SubscribeStatus(SubscribeStatusRequest) returns(stream Status) {}
@@ -135,9 +135,9 @@ message Log {
   message Message {
     LogLevel level = 1;
     string message = 2;
-    // lx:begin platform-log-entry — SPEC 192: filled for a subscriber that set
-    // structured, message is then the text alone
-    int64 timeUnixMilli = 100;            // when the line was logged; 0 — the core does not know structured
+    // lx:begin platform-log-entry — SPEC 192: message is the text alone,
+    // without the colors and the prefixes upstream glues to it
+    int64 timeUnixMilli = 100;            // when the line was logged; 0 — a core without these fields, message is the glued string
     string tag = 101;                     // the part of the core that logged it, may be empty
     uint32 connectionID = 102;            // 0 — the line belongs to no connection
     int64 connectionStartUnixMilli = 103; // when that connection began, 0 without one
@@ -145,13 +145,6 @@ message Log {
     // lx:end platform-log-entry
   }
 }
-
-// lx:begin platform-log-entry
-// SPEC 192. An empty request gets the lines as upstream sends them.
-message SubscribeLogRequest {
-  bool structured = 100; // send each line as separate values in place of one colored string
-}
-// lx:end platform-log-entry
 
 message DefaultLogLevel {
   LogLevel level = 1;

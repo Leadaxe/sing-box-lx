@@ -171,12 +171,6 @@ func TestPlatformEntryFields(t *testing.T) {
 			writeGoldenLines(factory)
 			end = time.Now()
 		}
-		// Nobody asked for the glued string, so nobody built it.
-		for i, entry := range writer.entries {
-			if entry.glued.text != "" {
-				t.Errorf("entry %d: the glued string was built", i)
-			}
-		}
 		checkEntries(t, writer, begin, end)
 		for i, entry := range writer.entries {
 			if glued := entry.GluedMessage(); glued != goldenLines[i].glued {
@@ -250,5 +244,22 @@ func TestPlatformEntryTrailingLineBreaks(t *testing.T) {
 	factory.Logger().Info("text\r\n\n")
 	if message := writer.entries[0].Message; message != "text" {
 		t.Fatalf("message %q", message)
+	}
+}
+
+type discardEntryWriter struct{}
+
+func (discardEntryWriter) WriteMessage(Level, string)  {}
+func (discardEntryWriter) WriteLogEntry(PlatformEntry) {}
+
+// With only receivers of objects the glued string is not built: building it allocates.
+func TestPlatformEntryBuildsNoString(t *testing.T) {
+	factory := newGoldenFactory(discardEntryWriter{})
+	writers, ctx := factory.loadPlatformWriters(), goldenContext(true)
+	allocations := testing.AllocsPerRun(100, func() {
+		factory.writePlatform(writers, ctx, LevelInfo, "dns", "text", time.Now())
+	})
+	if allocations != 0 {
+		t.Fatalf("%v allocations per line", allocations)
 	}
 }

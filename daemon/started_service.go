@@ -68,8 +68,8 @@ type StartedService struct {
 	serviceStatusObserver     *observable.Observer[struct{}]
 	logAccess                 sync.RWMutex
 	logLines                  logRing
-	logSubscriber             *observable.Subscriber[*logLine] // lx: SPEC 192
-	logObserver               *observable.Observer[*logLine]   // lx: SPEC 192
+	logSubscriber             *observable.Subscriber[*log.PlatformEntry] // lx: SPEC 192
+	logObserver               *observable.Observer[*log.PlatformEntry]   // lx: SPEC 192
 	defaultLogLevel           log.Level
 	defaultLogLevelSubscriber *observable.Subscriber[struct{}]
 	defaultLogLevelObserver   *observable.Observer[struct{}]
@@ -118,7 +118,7 @@ func NewStartedService(options ServiceOptions) *StartedService {
 		oomMemoryLimitHeap:        options.OOMMemoryLimitHeap, // lx: SPEC 148
 		serviceStatus:             &ServiceStatus{Status: ServiceStatus_IDLE},
 		serviceStatusSubscriber:   observable.NewSubscriber[struct{}](1),
-		logSubscriber:             observable.NewSubscriber[*logLine](128), // lx: SPEC 192
+		logSubscriber:             observable.NewSubscriber[*log.PlatformEntry](128), // lx: SPEC 192
 		defaultLogLevel:           log.LevelInfo,
 		defaultLogLevelSubscriber: observable.NewSubscriber[struct{}](1),
 		urlTestSubscriber:         observable.NewSubscriber[struct{}](1),
@@ -416,7 +416,7 @@ func (s *StartedService) SubscribeServiceStatus(empty *emptypb.Empty, server grp
 	}
 }
 
-func (s *StartedService) SubscribeLog(request *SubscribeLogRequest, server grpc.ServerStreamingServer[Log]) error {
+func (s *StartedService) SubscribeLog(empty *emptypb.Empty, server grpc.ServerStreamingServer[Log]) error {
 	levelSubscription, levelDone, err := s.defaultLogLevelObserver.Subscribe()
 	if err != nil {
 		return err
@@ -432,8 +432,8 @@ func (s *StartedService) SubscribeLog(request *SubscribeLogRequest, server grpc.
 	}
 	defer s.logObserver.UnSubscribe(subscription)
 	err = server.Send(&Log{
-		Messages: common.Map(savedLines, func(it *logLine) *Log_Message {
-			return it.build(request) // lx: SPEC 192
+		Messages: common.Map(savedLines, func(it *log.PlatformEntry) *Log_Message {
+			return buildLogMessage(it) // lx: SPEC 192
 		}),
 		Reset_:       true,
 		DefaultLevel: new(LogLevel(sentLevel)),
@@ -453,7 +453,7 @@ func (s *StartedService) SubscribeLog(request *SubscribeLogRequest, server grpc.
 			if message == nil {
 				rawMessage.Reset_ = true
 			} else {
-				rawMessage.Messages = append(rawMessage.Messages, message.build(request)) // lx: SPEC 192
+				rawMessage.Messages = append(rawMessage.Messages, buildLogMessage(message)) // lx: SPEC 192
 			}
 		fetch:
 			for {
@@ -463,7 +463,7 @@ func (s *StartedService) SubscribeLog(request *SubscribeLogRequest, server grpc.
 						rawMessage.Messages = nil
 						rawMessage.Reset_ = true
 					} else {
-						rawMessage.Messages = append(rawMessage.Messages, message.build(request)) // lx: SPEC 192
+						rawMessage.Messages = append(rawMessage.Messages, buildLogMessage(message)) // lx: SPEC 192
 					}
 				default:
 					break fetch
@@ -1914,17 +1914,17 @@ func (s *StartedService) mustEmbedUnimplementedStartedServiceServer() {
 
 func (s *StartedService) WriteMessage(level log.Level, message string) {
 	// lx:begin platform-log-entry
-	s.writeLogLine(newLogLine(level, message))
+	s.writeLogEntry(newLogEntry(level, message))
 }
 
-func (s *StartedService) writeLogLine(item *logLine) {
+func (s *StartedService) writeLogEntry(item *log.PlatformEntry) {
 	// lx:end platform-log-entry
 	s.logAccess.Lock()
 	s.logLines.push(item)
 	s.logAccess.Unlock()
 	s.logSubscriber.Emit(item)
 	if s.debug {
-		s.handler.WriteDebugMessage(item.Message) // lx: SPEC 192
+		s.handler.WriteDebugMessage(item.GluedMessage()) // lx: SPEC 192
 	}
 }
 
@@ -1932,8 +1932,8 @@ func (s *StartedService) SavedLog() []*log.Entry {
 	s.logAccess.RLock()
 	defer s.logAccess.RUnlock()
 	// lx:begin platform-log-entry
-	return common.Map(s.logLines.array(), func(it *logLine) *log.Entry {
-		return &it.Entry
+	return common.Map(s.logLines.array(), func(it *log.PlatformEntry) *log.Entry {
+		return &log.Entry{Level: it.Level, Message: it.GluedMessage()}
 	})
 	// lx:end platform-log-entry
 }

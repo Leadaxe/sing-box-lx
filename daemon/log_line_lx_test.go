@@ -9,7 +9,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/sagernet/sing-box/log"
 
@@ -31,7 +30,6 @@ const (
 type logLineStand struct {
 	service         *StartedService
 	factory         log.Factory
-	conn            *grpc.ClientConn
 	client          StartedServiceClient
 	connectionStart time.Time
 }
@@ -62,7 +60,7 @@ func newLogLineStand(t *testing.T) *logLineStand {
 		service.Close()
 		factory.Close()
 	})
-	return &logLineStand{service, factory, conn, NewStartedServiceClient(conn), time.Time{}}
+	return &logLineStand{service, factory, NewStartedServiceClient(conn), time.Time{}}
 }
 
 // write logs a line of a connection, a line without one and a line that does not
@@ -91,21 +89,7 @@ func receiveLines(t *testing.T, stream grpc.ServerStreamingClient[Log], count in
 	return lines
 }
 
-func checkGluedLogLines(t *testing.T, lines []*Log_Message) {
-	t.Helper()
-	for i, expected := range []*Log_Message{
-		{Level: LogLevel_INFO, Message: logLineGlued},
-		{Level: LogLevel_ERROR, Message: logLineGluedDNS},
-		{Level: LogLevel_WARN, Message: logLineDirect},
-	} {
-		// The new fields are compared too: they must be empty.
-		if !proto.Equal(lines[i], expected) {
-			t.Errorf("line %d: got %v, want %v", i, lines[i], expected)
-		}
-	}
-}
-
-func (s *logLineStand) checkStructuredLogLines(t *testing.T, lines []*Log_Message, begin time.Time, end time.Time) {
+func (s *logLineStand) checkLogLines(t *testing.T, lines []*Log_Message, begin time.Time, end time.Time) {
 	t.Helper()
 	for i, expected := range []*Log_Message{
 		{Level: LogLevel_INFO, Message: "connected to example.com:443", Tag: "outbound/vless[proxy-1]", ConnectionID: logLineID, ConnectionStartUnixMilli: s.connectionStart.UnixMilli()},
@@ -129,7 +113,7 @@ func (s *logLineStand) checkStructuredLogLines(t *testing.T, lines []*Log_Messag
 	}
 }
 
-func TestSubscribeLogForms(t *testing.T) {
+func TestSubscribeLogObjects(t *testing.T) {
 	stand := newLogLineStand(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -138,69 +122,21 @@ func TestSubscribeLogForms(t *testing.T) {
 	savedEnd := time.Now()
 	// The time of a saved line is its own, not the moment the client came.
 	time.Sleep(20 * time.Millisecond)
-
-	// The two subscribers are connected at once.
-	glued, err := stand.client.SubscribeLog(ctx, &SubscribeLogRequest{})
+	stream, err := stand.client.SubscribeLog(ctx, &emptypb.Empty{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	structured, err := stand.client.SubscribeLog(ctx, &SubscribeLogRequest{Structured: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkGluedLogLines(t, receiveLines(t, glued, 3))
-	stand.checkStructuredLogLines(t, receiveLines(t, structured, 3), savedBegin, savedEnd)
+	stand.checkLogLines(t, receiveLines(t, stream, 3), savedBegin, savedEnd)
 
 	liveBegin := time.Now()
 	stand.write()
-	liveEnd := time.Now()
-	checkGluedLogLines(t, receiveLines(t, glued, 3))
-	stand.checkStructuredLogLines(t, receiveLines(t, structured, 3), liveBegin, liveEnd)
+	stand.checkLogLines(t, receiveLines(t, stream, 3), liveBegin, time.Now())
 
+	// The reports of libbox are text: the strings are as before SPEC 192.
 	for i, entry := range stand.service.SavedLog()[:3] {
 		expected := []log.Entry{{Level: log.LevelInfo, Message: logLineGlued}, {Level: log.LevelError, Message: logLineGluedDNS}, {Level: log.LevelWarn, Message: logLineDirect}}[i]
 		if *entry != expected {
 			t.Errorf("saved line %d: got %v, want %v", i, *entry, expected)
-		}
-	}
-}
-
-// A client built before SPEC 192 sends google.protobuf.Empty, a core built before it
-// reads the new request as one.
-func TestSubscribeLogEmptyRequestCompatible(t *testing.T) {
-	stand := newLogLineStand(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	stand.write()
-	stream, err := stand.conn.NewStream(ctx, &StartedService_ServiceDesc.Streams[1], StartedService_SubscribeLog_FullMethodName)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = stream.SendMsg(&emptypb.Empty{}); err != nil {
-		t.Fatal(err)
-	}
-	if err = stream.CloseSend(); err != nil {
-		t.Fatal(err)
-	}
-	checkGluedLogLines(t, receiveLines(t, &grpc.GenericClientStream[emptypb.Empty, Log]{ClientStream: stream}, 3))
-
-	content, err := proto.Marshal(&SubscribeLogRequest{Structured: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = proto.Unmarshal(content, &emptypb.Empty{}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// The tail keeps one copy of the text: the message is a part of the glued string.
-func TestLogLineSharesText(t *testing.T) {
-	stand := newLogLineStand(t)
-	stand.write()
-	for i, line := range stand.service.logLines.array() {
-		offset := uintptr(unsafe.Pointer(unsafe.StringData(line.message))) - uintptr(unsafe.Pointer(unsafe.StringData(line.Message)))
-		if line.message == "" || offset+uintptr(len(line.message)) > uintptr(len(line.Message)) {
-			t.Errorf("line %d: %q is a copy, not a part of %q", i, line.message, line.Message)
 		}
 	}
 }
@@ -212,7 +148,7 @@ func TestSubscribeLogConcurrent(t *testing.T) {
 	const subscribers, lines = 4, 50
 	var ready, done sync.WaitGroup
 	for i := range subscribers {
-		stream, err := stand.client.SubscribeLog(ctx, &SubscribeLogRequest{Structured: i%2 == 0})
+		stream, err := stand.client.SubscribeLog(ctx, &emptypb.Empty{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -227,7 +163,7 @@ func TestSubscribeLogConcurrent(t *testing.T) {
 				message, recvErr = stream.Recv()
 				for _, line := range message.GetMessages() {
 					received++
-					if isStructured := line.TimeUnixMilli != 0; isStructured != (i%2 == 0) || isStructured == strings.Contains(line.Message, "\x1b") {
+					if line.TimeUnixMilli == 0 || line.Tag != "test" || !strings.HasPrefix(line.Message, "line ") {
 						t.Errorf("subscriber %d got %v", i, line)
 					}
 				}

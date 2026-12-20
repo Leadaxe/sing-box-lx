@@ -3,7 +3,6 @@ package log
 import (
 	"context"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -23,19 +22,23 @@ type PlatformEntry struct {
 	ConnectionStart time.Time
 	// Message is the text alone: no colors, no prefixes, no line break at the end.
 	Message string
-
-	glued *gluedMessage
 }
 
-// GluedMessage returns the string a PlatformWriter without WriteLogEntry gets for
-// this line. It is built on the first call, once for all receivers. It counts the
-// age of the connection up to that call, so call it from within WriteLogEntry. It
-// is the bare message for an entry that was not made by the core.
+// GluedMessage builds the string a PlatformWriter without WriteLogEntry gets for
+// this line, whenever it is called. It is the bare message for an entry without
+// SinceStart, Tag and connection: such a line did not come through the log of the core.
 func (e PlatformEntry) GluedMessage() string {
-	if e.glued == nil {
+	hasConnection := e.ConnectionID != 0 || !e.ConnectionStart.IsZero()
+	if e.SinceStart == 0 && e.Tag == "" && !hasConnection {
 		return e.Message
 	}
-	return e.glued.get()
+	ctx := context.Background()
+	if hasConnection {
+		// Format counts the age of the connection up to now, the line has its own.
+		ctx = ContextWithID(ctx, ID{ID: e.ConnectionID, CreatedAt: time.Now().Add(-e.Time.Sub(e.ConnectionStart))})
+	}
+	formatter := Formatter{BaseTime: e.Time.Add(-e.SinceStart), DisableLineBreak: true}
+	return formatter.Format(ctx, e.Level, e.Tag, e.Message, e.Time)
 }
 
 // PlatformEntryWriter is an optional extension of PlatformWriter. A receiver that
@@ -46,57 +49,32 @@ type PlatformEntryWriter interface {
 	WriteLogEntry(entry PlatformEntry)
 }
 
-type gluedMessage struct {
-	once      sync.Once
-	formatter *Formatter
-	id        ID
-	hasID     bool
-	level     Level
-	tag       string
-	message   string
-	timestamp time.Time
-	text      string
-}
-
-func (m *gluedMessage) get() string {
-	m.once.Do(func() {
-		// Not the context of the line: a receiver that keeps the entry must not
-		// keep the connection behind it.
-		ctx := context.Background()
-		if m.hasID {
-			ctx = ContextWithID(ctx, m.id)
-		}
-		m.text = m.formatter.Format(ctx, m.level, m.tag, m.message, m.timestamp)
-	})
-	return m.text
-}
-
 func (f *defaultFactory) writePlatform(writers []PlatformWriter, ctx context.Context, level Level, tag string, message string, timestamp time.Time) {
-	glued := &gluedMessage{
-		formatter: &f.platformFormatter,
-		level:     level,
-		tag:       tag,
-		message:   message,
-		timestamp: timestamp,
-	}
-	if ctx != nil {
-		glued.id, glued.hasID = IDFromContext(ctx)
-	}
+	var (
+		glued    string
+		hasGlued bool
+	)
 	for _, writer := range writers {
 		entryWriter, isEntryWriter := writer.(PlatformEntryWriter)
 		if !isEntryWriter {
-			writer.WriteMessage(level, glued.get())
+			if !hasGlued {
+				glued, hasGlued = f.platformFormatter.Format(ctx, level, tag, message, timestamp), true
+			}
+			writer.WriteMessage(level, glued)
 			continue
+		}
+		var id ID
+		if ctx != nil {
+			id, _ = IDFromContext(ctx)
 		}
 		entryWriter.WriteLogEntry(PlatformEntry{
 			Time:            timestamp,
 			SinceStart:      timestamp.Sub(f.platformFormatter.BaseTime),
 			Level:           level,
 			Tag:             tag,
-			ConnectionID:    glued.id.ID,
-			ConnectionStart: glued.id.CreatedAt,
+			ConnectionID:    id.ID,
+			ConnectionStart: id.CreatedAt,
 			Message:         strings.TrimRight(message, "\r\n"),
-			glued:           glued,
 		})
 	}
 }

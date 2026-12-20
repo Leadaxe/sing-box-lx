@@ -26,7 +26,6 @@ func (s *fakeLogStream) Recv() (*daemon.Log, error) {
 	return message, nil
 }
 
-// fakeLogClient answers as the core does: the object to a request that asks for it.
 type fakeLogClient struct {
 	daemon.StartedServiceClient
 	oldCore bool
@@ -37,9 +36,9 @@ const (
 	fakeLogTime  = 1797777127412
 )
 
-func (c *fakeLogClient) SubscribeLog(_ context.Context, request *daemon.SubscribeLogRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[daemon.Log], error) {
+func (c *fakeLogClient) SubscribeLog(_ context.Context, _ *emptypb.Empty, _ ...grpc.CallOption) (grpc.ServerStreamingClient[daemon.Log], error) {
 	line := &daemon.Log_Message{Level: daemon.LogLevel_INFO, Message: fakeLogGlued}
-	if request.Structured && !c.oldCore {
+	if !c.oldCore {
 		line = &daemon.Log_Message{
 			Level: daemon.LogLevel_INFO, Message: "text", Tag: "dns", TimeUnixMilli: fakeLogTime,
 			ConnectionID: 2817463920, ConnectionStartUnixMilli: fakeLogTime - 120000, SinceStartMilli: 12412,
@@ -65,23 +64,20 @@ func (h *fakeLogHandler) WriteLogs(messageList []LogEntry) {
 }
 
 func TestCommandClientLogForms(t *testing.T) {
-	gluedEntry := LogEntry{Level: 4, Message: fakeLogGlued}
 	for _, testCase := range []struct {
 		name     string
-		options  CommandClientOptions
 		oldCore  bool
 		expected LogEntry
 	}{
-		{"not asked", CommandClientOptions{}, false, gluedEntry},
-		{"asked", CommandClientOptions{StructuredLog: true}, false, LogEntry{
+		{"new core", false, LogEntry{
 			Level: 4, Message: "text", TimeUnixMilli: fakeLogTime, Tag: "dns",
 			ConnectionID: 2817463920, ConnectionStartUnixMilli: fakeLogTime - 120000, SinceStartMilli: 12412,
 		}},
-		{"asked of an old core", CommandClientOptions{StructuredLog: true}, true, gluedEntry},
+		{"old core", true, LogEntry{Level: 4, Message: fakeLogGlued}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			handler := &fakeLogHandler{}
-			client := NewCommandClient(handler, testCase.options)
+			client := NewCommandClient(handler, CommandClientOptions{})
 			client.handleLogStream(&fakeLogClient{oldCore: testCase.oldCore}, context.Background())
 			if !reflect.DeepEqual(handler.entries, []LogEntry{testCase.expected}) {
 				t.Fatalf("got %+v, want %+v", handler.entries, testCase.expected)
