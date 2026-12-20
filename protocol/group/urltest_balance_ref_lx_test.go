@@ -4,6 +4,7 @@ package group
 
 import (
 	"context"
+	"strings"
 
 	"github.com/sagernet/sing-box/adapter"
 	M "github.com/sagernet/sing/common/metadata"
@@ -16,16 +17,21 @@ func (b *balancer) pick(ctx context.Context, destination M.Socksaddr, fallback a
 	return node
 }
 
-// stickyKey builds the binding key from the configured components in order, joined
-// by NUL: the layout the slot hash (stickyHashOf) has to keep.
+// stickyKey builds the binding key from the configured elements in order, each the
+// first non-empty value of its chain, joined by NUL: the layout the slot hash (stickyHashOf) has to keep.
 func (b *balancer) stickyKey(ctx context.Context, destination M.Socksaddr) string {
 	metadata := adapter.ContextFrom(ctx)
 	var buf []byte
-	for i, component := range b.stickyHash {
+	for i, element := range b.stickyHash {
 		if i > 0 {
 			buf = append(buf, 0)
 		}
-		buf = append(buf, stickyComponent(component, metadata, destination)...)
+		for _, component := range strings.Split(element, "|") {
+			if value := stickyComponent(component, metadata, destination); value != "" {
+				buf = append(buf, value...)
+				break
+			}
+		}
 	}
 	return string(buf)
 }

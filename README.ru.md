@@ -181,7 +181,7 @@ WARP работает там, где не отвечает его WireGuard-endp
 
 ```jsonc
 { "type": "urltest", "tag": "auto", "outbounds": ["node-a", "node-b", "node-c", "node-d"],
-  "mode": "balancer", "balancer": { "pool": 3 } }   // привязка по ["process","domain"] по умолчанию
+  "mode": "balancer", "balancer": { "pool": 3 } }   // по умолчанию один сайт — один узел
 ```
 
 Ограничения: восстановление по отказам соединений работает только в `balancer`; отказы UDP сайты не переносят; смена сети, о которой платформа не сообщила (в том числе Modern Standby на Windows), может один раз вычеркнуть живой узел, и он возвращается сам. Состояние пула для интерфейса (`GetPool`) есть в сборке с `with_lx_command`. Цена на соединение — [замеры](SPECS/TASKS/019-URLTEST/HISTORY.md#task-138-implementation-report).

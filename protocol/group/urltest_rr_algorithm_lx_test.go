@@ -249,7 +249,7 @@ func TestRRAlgo_K5_circleAndAnswer(t *testing.T) {
 	key := f.s.balancer.rrKeyOf(ctx, siteAddr("x.example"))
 	f.shiftOn(key, 0, "a")
 	f.shiftOn(key, 1, "b")
-	f.s.balancer.memory.shifts.answered(key.table)
+	f.s.balancer.memory.shifts.answered(key)
 	f.shiftOn(key, 2, "c")
 	f.shiftOn(key, 3, "a")
 	if _, marked := f.shift(ctx, "x.example"); marked {
@@ -278,7 +278,7 @@ func (f *shiftFixture) watchedOn(t *testing.T, ctx context.Context, host string,
 	t.Helper()
 	client, server := net.Pipe()
 	key := f.s.balancer.rrKeyOf(ctx, siteAddr(host))
-	picked := rrPick{key: key, shift: f.s.balancer.memory.shifts.shiftOf(key.table), start: rrNow(), track: f.s.balancer.trackOf(tag)}
+	picked := rrPick{key: key, shift: f.s.balancer.memory.shifts.shiftOf(key), start: rrNow(), track: f.s.balancer.trackOf(tag)}
 	conn := f.s.rrWatch(ctx, N.NetworkTCP, f.fb[tag], client, picked, nil, false).(*rrFirstByteConn)
 	go func() {
 		buffer := make([]byte, 8)

@@ -181,7 +181,7 @@ A pool server that goes down between checks drops no requests: the connection op
 
 ```jsonc
 { "type": "urltest", "tag": "auto", "outbounds": ["node-a", "node-b", "node-c", "node-d"],
-  "mode": "balancer", "balancer": { "pool": 3 } }   // sticky by ["process","domain"] by default
+  "mode": "balancer", "balancer": { "pool": 3 } }   // one site — one node by default
 ```
 
 Limits: recovery from failed connections works only in `balancer`; UDP failures move no sites; a network change the platform does not report (Windows Modern Standby included) can strike out a live node once, and it comes back by itself. The pool state for a UI (`GetPool`) is in a build with `with_lx_command`. The cost per connection — [measurements](SPECS/TASKS/019-URLTEST/HISTORY.md#task-138-implementation-report).

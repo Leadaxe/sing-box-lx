@@ -34,7 +34,9 @@ func (b *balancer) rrHealState(now time.Time) PoolHeal {
 	if table.size.Load() > 0 {
 		table.access.RLock()
 		for _, e := range table.entries {
-			if e.marked {
+			if e.site {
+				continue // a base key (K6) is no key
+			} else if e.marked {
 				state.MarkedKeys++
 			} else if e.shift != 0 {
 				state.ShiftedKeys++

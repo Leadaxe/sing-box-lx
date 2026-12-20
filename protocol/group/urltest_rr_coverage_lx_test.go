@@ -677,7 +677,7 @@ func TestRRCov_K2_premises(t *testing.T) {
 		ctx := f.keyOn(t, host, 0)
 		return b.rrKeyOf(ctx, siteAddr(host)), ctx
 	}
-	shifted := func(key rrKey) bool { return b.memory.shifts.shiftOf(key.table) != 0 }
+	shifted := func(key rrKey) bool { return b.memory.shifts.shiftOf(key) != 0 }
 	sign := func(key rrKey, a, at int64) { f.s.rrSoftSign(key, 0, "a", a, at, false, true) }
 
 	key, _ := newKey()
@@ -742,7 +742,7 @@ func TestRRCov_K2_evictionAndErasure(t *testing.T) {
 	}
 	track.addProof(base+second, base+2*second)
 	f.s.rrSoftSign(key, 0, "a", base+3*second, base+4*second, false, true)
-	if b.memory.shifts.shiftOf(key.table) != 0 {
+	if b.memory.shifts.shiftOf(key) != 0 {
 		t.Fatal("the record was pushed out: no shift")
 	}
 	b.memory.k2.forget("a") // D1, Q2
@@ -750,7 +750,7 @@ func TestRRCov_K2_evictionAndErasure(t *testing.T) {
 		t.Fatal("the records of the node erased")
 	}
 	f.s.rrSoftSign(key, 0, "a", base+5*second, base+6*second, false, true)
-	if b.memory.shifts.shiftOf(key.table) != 0 {
+	if b.memory.shifts.shiftOf(key) != 0 {
 		t.Fatal("after the erasure the sign is a first one again")
 	}
 
@@ -780,7 +780,7 @@ func TestRRCov_K2_evictionAndErasure(t *testing.T) {
 func TestRRCov_K2_shiftBack(t *testing.T) {
 	f := newShiftFixture(t, []string{"a", "b", "c"}, []string{"a", "b", "c"})
 	key := f.s.balancer.rrKeyOf(f.keyOn(t, "back.example", 0), siteAddr("back.example"))
-	shiftOf := func() int { return f.s.balancer.memory.shifts.shiftOf(key.table) }
+	shiftOf := func() int { return f.s.balancer.memory.shifts.shiftOf(key) }
 
 	f.s.rrShiftOn(key, 0, "a", rrShiftK2Silent)
 	f.s.rrShiftBack(key, 0, true)
@@ -949,16 +949,16 @@ func TestRRCov_stickyHashIsHashOfStickyKey(t *testing.T) {
 	destination := M.ParseSocksaddrHostPort("203.0.113.7", 443)
 	key := process.rrKeyOf(ctx, destination)
 	want := fnvString(fnvString(hashKey(process.stickyKey(ctx, destination)), "\x00\x00"), "example.com")
-	if key.table != want || key.label(process.stickyHash) != "example.com" {
+	if key.table != want || key.label() != "example.com" {
 		t.Fatalf("domain table key %x, want %x", key.table, want)
 	}
 	key = process.rrKeyOf(context.Background(), destination)
 	want = fnvString(fnvString(hashKey(process.stickyKey(context.Background(), destination)), "\x00\x00"), "203.0.113.7")
-	if key.table != want || key.label(process.stickyHash) != "203.0.113.7" {
+	if key.table != want || key.label() != "203.0.113.7" {
 		t.Fatalf("IP table key %x, want %x", key.table, want)
 	}
 	ported := &balancer{stickyHash: []string{C.URLTestStickyProcess, C.URLTestStickyDestPort}}
-	if label := ported.rrKeyOf(context.Background(), destination).label(ported.stickyHash); label != "203.0.113.7:443" {
+	if label := ported.rrKeyOf(context.Background(), destination).label(); label != "203.0.113.7:443" {
 		t.Fatalf("an IP label with the port in the key: got %q", label)
 	}
 }

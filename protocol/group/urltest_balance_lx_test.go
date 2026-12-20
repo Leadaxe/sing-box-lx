@@ -3,6 +3,7 @@ package group
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"testing"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -103,7 +104,7 @@ func TestBalancerUnknownModeRejected(t *testing.T) {
 }
 
 func TestBalancerDefaults(t *testing.T) {
-	// round_robin without balancer → pool 3, stickiness on by [process,domain].
+	// round_robin without balancer → pool 3, stickiness on by the default list.
 	b, err := newBalancer(option.URLTestOutboundOptions{Mode: C.URLTestModeRoundRobin})
 	if err != nil {
 		t.Fatal(err)
@@ -111,8 +112,8 @@ func TestBalancerDefaults(t *testing.T) {
 	if b.poolSize != C.DefaultURLTestPool {
 		t.Fatalf("default pool = %d, want %d", b.poolSize, C.DefaultURLTestPool)
 	}
-	if len(b.stickyHash) != 2 {
-		t.Fatalf("default sticky_hash must be [process,domain], got %v", b.stickyHash)
+	if !slices.Equal(b.stickyHash, []string{"process|source_ip", "base_domain|process|dest_ip"}) {
+		t.Fatalf("default sticky_hash must be the default list, got %v", b.stickyHash)
 	}
 }
 
@@ -141,8 +142,8 @@ func TestBalancerStickyHashEmptyIsDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(b.stickyHash) != 2 {
-		t.Fatalf("empty sticky_hash must default to [process,domain], got %v", b.stickyHash)
+	if !slices.Equal(b.stickyHash, []string{"process|source_ip", "base_domain|process|dest_ip"}) {
+		t.Fatalf("empty sticky_hash must default to the default list, got %v", b.stickyHash)
 	}
 }
 
