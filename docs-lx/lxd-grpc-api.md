@@ -326,6 +326,7 @@ line as one string; `structured = true` in the request asks for separate values
 | `tag` | string | empty | the part of the core that logged it (`dns`, `outbound/vless[proxy-1]`); may be empty |
 | `connectionID` | uint32 | 0 | the number of the connection; 0 = the line belongs to none |
 | `connectionStartUnixMilli` | int64 | 0 | when that connection began, ms; 0 without one |
+| `sinceStartMilli` | int64 | 0 | from the start of the core to the line, ms — the `[0012]` of the whole line; 0 for a line that did not come through the core's log |
 
 A core that does not know `structured` ignores it and sends the whole line:
 `timeUnixMilli` is 0 then, treat the line as one string.
