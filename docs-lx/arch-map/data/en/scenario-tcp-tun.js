@@ -55,9 +55,11 @@ ARCHMAP.scenarios.push({
       title: "The verdict on the first packet",
       text: [
         "The TUN inbound passes the question to the router. The router walks the rules with what the packet contains. The very first rule is sniff, and TCP sniffing needs connection data, which a SYN does not have. The router answers “continue”.",
-        "If the first matching rule were reject or a rule to a tunnel that accepts packets, the flow would be decided right here, without assembling a connection."
+        "If the first matching rule were reject or a rule to a tunnel that accepts packets, the flow would be decided right here, without assembling a connection. The core remembers a refusal by a rule and can show it in the connection stream.",
+        "If the config has lx.fast_fail, the router also checks here whether the chosen outbound can carry this flow at all: for example, whether it has an address of this IP version. If not, the browser gets a refusal at once and does not wait for a timeout. To look past the sniff rule, this check needs the tcp_lookahead option in it."
       ],
-      src: ["core:protocol/tun/inbound.go#judgeFlowLx", "core:route/route.go#PreMatch"]
+      src: ["core:protocol/tun/inbound.go#judgeFlowLx", "core:route/route.go#PreMatch", "core:route/refusal_lx.go#preMatchRefusedLx", "core:route/fast_fail_lx.go#fastFailEnterLx"],
+      lx: "part"
     },
     {
       node: "stack.verdict",
@@ -74,7 +76,7 @@ ARCHMAP.scenarios.push({
         "The core's own TCP stack completes the handshake with the browser: it replies with SYN-ACK and receives the ACK. The browser considers itself connected to the server and sends the first data, a TLS ClientHello.",
         "For the core the packets are over. From here on this is a byte stream."
       ],
-      src: ["tun:stack_go_tcp_input.go"],
+      src: ["tun:stack_go_tcp_input.go#handleTCPSyn", "tun:stack_go_tcp_input.go#establishConn"],
       wire: [["byte stream", "browser ⇄ core"], ["TLS", "ClientHello · SNI example.com"]]
     },
     {
@@ -90,7 +92,7 @@ ARCHMAP.scenarios.push({
       node: "route.prepare",
       title: "The router completes the metadata",
       text: [
-        "Before the rules the router finds out which process opened the connection and checks the destination address. The address is real, not fakeip, so the domain stays unknown."
+        "Before the rules the router finds out which process opened the connection and checks the destination address. The address is real, not fakeip, so the domain stays unknown. The same preparation already ran for the verdict on the first packet: the metadata was temporary then, and now it is filled in for the connection."
       ],
       src: ["core:route/route.go#prepareMatchMetadata"]
     },
@@ -98,9 +100,9 @@ ARCHMAP.scenarios.push({
       node: "platform.owner",
       title: "Android: whose connection this is",
       text: [
-        "On Android 10 and later the core cannot find the owner by itself. The call goes through libbox to Kotlin, which asks the system and returns the app's package name."
+        "On Android 10 and later the core cannot find the owner by itself. The call goes through libbox to Kotlin, which asks the system and returns the app's package name. The core asked this at the verdict on the first packet, so now it takes the answer from its cache."
       ],
-      src: ["kt:PlatformInterfaceWrapper.kt#findConnectionOwner", "core:route/process_cache.go#searchProcessInfo"],
+      src: ["kt:PlatformInterfaceWrapper.kt#findConnectionOwner", "core:route/process_cache.go#searchProcessInfo", "core:route/process_cache.go#findProcessInfoCached"],
       set: { "Process": "com.android.chrome" }
     },
     {
@@ -213,28 +215,30 @@ ARCHMAP.scenarios.push({
       node: "net.proxy",
       title: "The protocol handshake",
       text: [
-        "Over the ready channel the node sends the server a vless header with the destination address: example.com, port 443. The server itself connects to that address. The manager gets a connection that behaves like a direct connection to example.com."
+        "The node prepares a vless header with the destination address from the metadata: 93.184.215.14, port 443. Sniffing gave the domain to the rules but did not change the destination. The header goes out together with the first data, not separately. The manager gets a connection that behaves like a direct connection to the site."
       ],
       src: ["core:protocol/vless/outbound.go#DialContext"],
-      wire: [["IP", "device → node-a server"], ["TCP", ":443"], ["TLS", "to the node-a server"], ["VLESS", "→ example.com:443"]]
+      wire: [["IP", "device → node-a server"], ["TCP", ":443"], ["TLS", "to the node-a server"], ["VLESS", "→ 93.184.215.14:443"]]
     },
     {
       node: "conn.copy",
       title: "Relay",
       text: [
-        "The manager tells the inbound that the connection is open and starts the two copy loops. The ClientHello from the sniffer's buffer goes to the server first, followed by everything the browser sends next."
+        "The manager tells the inbound that the connection is open and starts the two copy loops. The vless header and the ClientHello from the sniffer's buffer go to the server first, followed by everything the browser sends next.",
+        "We added a limit to the copying: if one side has finished and not a byte passes for 2 minutes, the core closes the connection."
       ],
-      src: ["core:route/conn.go#kickWriteHandshake", "core:route/conn.go#connectionCopy"],
-      wire: [["IP", "device → node-a server"], ["TCP", ":443"], ["TLS", "to the node-a server"], ["VLESS", "→ example.com:443"], ["TLS", "ClientHello · SNI example.com"]]
+      src: ["core:route/conn.go#kickWriteHandshake", "core:route/conn.go#connectionCopy", "core:route/conn_halfclose_idle_lx.go#lxHalfCloseIdleTimeout"],
+      wire: [["IP", "device → node-a server"], ["TCP", ":443"], ["TLS", "to the node-a server"], ["VLESS", "→ 93.184.215.14:443"], ["TLS", "ClientHello · SNI example.com"]],
+      lx: "part"
     },
     {
       node: "net.site",
       title: "The site answers",
       text: [
-        "The node's server forwards the ClientHello to example.com and returns the reply. The browser completes its own TLS handshake with the site through the whole chain. The core does not look into the content: having taken the server name, it only moves bytes.",
+        "The node's server connects to 93.184.215.14, forwards the ClientHello there and returns the reply. The browser completes its own TLS handshake with the site through the whole chain. The core does not look into the content: having taken the server name, it only moves bytes.",
         "What happens when the connection closes is shown in the “Life of a connection” scenario."
       ],
-      wire: [["node-a server → site", "example.com:443"], ["TLS", "browser ⇄ example.com"]]
+      wire: [["node-a server → site", "93.184.215.14:443"], ["TLS", "browser ⇄ example.com"]]
     }
   ]
 });

@@ -81,6 +81,15 @@ ARCHMAP.scenarios.push({
       src: ["core:route/conn.go#finishConnectionCopy"]
     },
     {
+      node: "conn.copy",
+      title: "Другой конец: половина закрыта, и тишина",
+      text: [
+        "Одна сторона закончила, а другая не присылает данные и не закрывается. Без ограничения такое соединение держало бы сокеты и буферы вечно. После половинного закрытия наша вставка запускает таймер: если две минуты ни в одну сторону не прошло ни байта, закрываются обе стороны."
+      ],
+      src: ["core:route/conn_halfclose_idle_lx.go#lxHalfCloseArm", "core:route/conn.go#finishConnectionCopy"],
+      lx: true
+    },
+    {
       node: "group.interrupt",
       title: "Другой конец: группа сменила узел",
       text: [
@@ -92,9 +101,9 @@ ARCHMAP.scenarios.push({
       node: "platform.netmon",
       title: "Другой конец: сменилась сеть",
       text: [
-        "Телефон перешёл с Wi-Fi на мобильную сеть. На Android об этом узнаёт Kotlin и сообщает ядру. Менеджер сети закрывает все сокеты, открытые обычным диалером, и оповещает компоненты: выходы сбрасывают свои транспорты, стек TUN — таблицу потоков, группы запускают проверку."
+        "Телефон перешёл с Wi-Fi на мобильную сеть. На Android об этом узнаёт Kotlin и сообщает ядру. Менеджер сети закрывает все сокеты, открытые обычным диалером, и оповещает компоненты: endpoint'ы и выходы сбрасывают свои транспорты, стек TUN — таблицу потоков, группы запускают проверку. Чуть позже приложение просит ещё один сброс от себя."
       ],
-      src: ["kt:DefaultNetworkMonitor.kt#DefaultNetworkMonitor", "core:route/network.go#ResetNetwork"]
+      src: ["kt:DefaultNetworkMonitor.kt#DefaultNetworkMonitor", "kt:DefaultNetworkMonitor.kt#maybeResetOnSwitch", "core:route/network.go#ResetNetwork"]
     },
     {
       node: "conn.packet",
@@ -108,9 +117,11 @@ ARCHMAP.scenarios.push({
       node: "frame.lifecycle",
       title: "Другой конец: остановка ядра",
       text: [
-        "При остановке или замене конфига компоненты закрываются в порядке, обратном запуску: сначала входы, потом endpoint'ы и выходы, потом роутер. После них менеджер соединений закрывает все сокеты, оставшиеся в его списке."
+        "При остановке или замене конфига компоненты закрываются в порядке, обратном запуску: сначала входы, потом endpoint'ы и выходы, потом роутер. После них менеджер соединений закрывает все сокеты, оставшиеся в его списке.",
+        "Перед этим срабатывает наша вставка: она останавливает периодические проверки и велит endpoint'ам сразу отпустить UDP-сокеты, чтобы остановка не ждала их по одному."
       ],
-      src: ["core:route/conn.go#CloseAll", "core:adapter/lifecycle.go#Scope"]
+      src: ["core:route/conn.go#CloseAll", "core:adapter/lifecycle.go#Scope", "core:box.go#Close", "core:route/reachability_common_lx.go#QuiesceForShutdown"],
+      lx: "part"
     }
   ]
 });

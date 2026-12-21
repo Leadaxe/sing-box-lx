@@ -34,7 +34,7 @@ ARCHMAP.scenarios.push({
       node: "route.prematch",
       title: "Sniffing on the first packet",
       text: [
-        "Here UDP differs from TCP. The sniff rule can run right away: the first packet carries data. The router learns the protocol and the domain before the connection is assembled and continues down the rules.",
+        "Here UDP differs from TCP. The sniff rule can run right away: the first packet carries data. The router learns the protocol and the domain before the connection is assembled and continues down the rules. If one packet is not enough for the sniffer, the answer is 'continue' right away.",
         "Rule 2 matches and leads to the proxy group. The router resolves the group down to a node and checks whether it accepts IP packets. A vless node does not, so the answer is 'continue'."
       ],
       src: ["core:route/route.go#PreMatch", "core:common/sniff/sniff.go#PeekPacket", "core:route/route.go#preMatchFlow"]
@@ -62,9 +62,10 @@ ARCHMAP.scenarios.push({
       node: "route.rules",
       title: "Rule 2: the domain matched",
       text: [
-        "From here it goes as in TCP: the domain rule, the outbound proxy, resolution stops at the group, trackers start tracking the connection."
+        "From here it goes as in TCP: the domain rule, the outbound proxy, resolution stops at the group, trackers start tracking the connection.",
+        "If the rule refused the flow, the router would remember it for 30 seconds. A browser repeats QUIC with packets that may no longer carry the name; the repeat is refused by the same rule."
       ],
-      src: ["core:route/route.go#routePacketConnection", "core:route/group_resolve_lx.go#resolveOutboundLx"],
+      src: ["core:route/route.go#routePacketConnection", "core:route/group_resolve_lx.go#resolveOutboundLx", "core:route/udp_refusal_lx.go#rememberRefusalLx"],
       set: { "Rule": "2: domain_suffix=example.com → route(proxy)", "Outbound": "proxy (urltest)" },
       lx: "part"
     },
@@ -96,10 +97,10 @@ ARCHMAP.scenarios.push({
       node: "conn.packet",
       title: "Relay and timeout",
       text: [
-        "Two packet copy loops start. UDP has no close, so the manager watches for idleness. The timeout comes from the rule if the rule set one. Otherwise it is chosen by the protocol that the sniffer detected or that was guessed from the port number.",
+        "If the two sides can be joined directly, the core hands the copying over to a faster path (splice). Otherwise two packet copy loops start. UDP has no close, so the manager watches for idleness. The timeout comes from the rule if the rule set one. Otherwise it is chosen by the protocol that the sniffer detected or that was guessed from the port number.",
         "When there are no packets for longer than the timeout, the connection is closed on both sides, and the stack removes the flow from the table."
       ],
-      src: ["core:route/splice.go#packetTimeout", "core:route/conn.go#packetConnectionCopy"],
+      src: ["core:route/splice.go#packetTimeout", "core:route/conn.go#packetConnectionCopy", "core:route/splice.go#splicePacketConnection"],
       set: { "Timeout": "by protocol quic" }
     }
   ]

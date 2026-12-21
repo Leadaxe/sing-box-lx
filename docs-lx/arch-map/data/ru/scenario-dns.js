@@ -11,6 +11,7 @@ ARCHMAP.scenarios.push({
     "dns.rules:",
     "  0: { query_type: [A, AAAA], server: fake }",
     "dns.final: remote",
+    "route.default_domain_resolver: remote",
     "route.rules:",
     "  0: { action: sniff }",
     "  1: { protocol: dns, action: hijack-dns }",
@@ -62,14 +63,14 @@ ARCHMAP.scenarios.push({
       text: [
         "У DNS свой список правил. Запрос типа A совпадает с правилом 0, оно называет сервер fake."
       ],
-      src: ["core:dns/router.go#Exchange", "core:dns/router.go#matchDNS"],
+      src: ["core:dns/router.go#ExchangeAsync", "core:dns/router.go#walkDNSRules"],
       set: { "DNS-правило": "0: query_type=A → fake", "Сервер": "fake (fakeip)" }
     },
     {
       node: "dns.fakeip",
       title: "Поддельный адрес",
       text: [
-        "Сервер fakeip никуда не обращается. Он берёт следующий свободный адрес из своего диапазона, запоминает пару «адрес — домен» и отвечает этим адресом."
+        "Сервер fakeip никуда не обращается. Он берёт следующий свободный адрес из своего диапазона, запоминает пару «адрес — домен» и отвечает этим адресом. Пара сохраняется раньше, чем уходит ответ: когда приложение придёт с этим адресом, домен уже есть в таблице. На повторный запрос про example.com выдаётся тот же адрес."
       ],
       src: ["core:dns/transport/fakeip/fakeip.go#Exchange", "core:dns/transport/fakeip/store.go#Create"],
       set: { "Ответ": "198.18.0.5 (вместо настоящего адреса)" }
@@ -116,9 +117,9 @@ ARCHMAP.scenarios.push({
       title: "А если выход — direct",
       text: [
         "Прямому выходу домен не подходит: сокету нужен адрес. Тогда домен разрешает само ядро, внутренним запросом к DNS-роутеру.",
-        "Внутренним запросам fakeip не выдаётся: правило 0 пропускается, и запрос уходит на сервер remote."
+        "DNS-сервер для таких запросов называет default_domain_resolver, здесь это remote, и DNS-правила не спрашиваются. Если запрос ядра всё же идёт через правила, те, что ведут на fakeip, пропускаются: ядру нужен настоящий адрес."
       ],
-      src: ["core:common/dialer/resolve.go#NewResolveDialer", "core:dns/router.go#Lookup"],
+      src: ["core:common/dialer/resolve.go#NewResolveDialer", "core:dns/router.go#Lookup", "core:common/dialer/dialer.go#NewDNSQueryOptions", "core:dns/router.go#resolveDNSRoute"],
       set: { "Сервер": "remote (https)" }
     },
     {

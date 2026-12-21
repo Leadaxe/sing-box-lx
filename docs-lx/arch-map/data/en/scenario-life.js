@@ -81,6 +81,15 @@ ARCHMAP.scenarios.push({
       src: ["core:route/conn.go#finishConnectionCopy"]
     },
     {
+      node: "conn.copy",
+      title: "Another ending: half-closed and silent",
+      text: [
+        "One side finished, and the other neither sends data nor closes. Without a limit such a connection would hold its sockets and buffers forever. After a half-close our insert starts a timer: if no byte passes in either direction for two minutes, both sides are closed."
+      ],
+      src: ["core:route/conn_halfclose_idle_lx.go#lxHalfCloseArm", "core:route/conn.go#finishConnectionCopy"],
+      lx: true
+    },
+    {
       node: "group.interrupt",
       title: "Another ending: the group changed the node",
       text: [
@@ -92,9 +101,9 @@ ARCHMAP.scenarios.push({
       node: "platform.netmon",
       title: "Another ending: the network changed",
       text: [
-        "The phone moved from Wi-Fi to the mobile network. On Android Kotlin learns about this and tells the core. The network manager closes all sockets opened by the default dialer and notifies the components: outbounds reset their transports, the TUN stack resets its flow table, groups start a check."
+        "The phone moved from Wi-Fi to the mobile network. On Android Kotlin learns about this and tells the core. The network manager closes all sockets opened by the default dialer and notifies the components: endpoints and outbounds reset their transports, the TUN stack resets its flow table, groups start a check. A little later the app asks for one more reset of its own."
       ],
-      src: ["kt:DefaultNetworkMonitor.kt#DefaultNetworkMonitor", "core:route/network.go#ResetNetwork"]
+      src: ["kt:DefaultNetworkMonitor.kt#DefaultNetworkMonitor", "kt:DefaultNetworkMonitor.kt#maybeResetOnSwitch", "core:route/network.go#ResetNetwork"]
     },
     {
       node: "conn.packet",
@@ -108,9 +117,11 @@ ARCHMAP.scenarios.push({
       node: "frame.lifecycle",
       title: "Another ending: the core stops",
       text: [
-        "On a stop or a config replacement the components close in the reverse of the start order: first the inbounds, then the endpoints and outbounds, then the router. After them the connection manager closes all sockets left in its list."
+        "On a stop or a config replacement the components close in the reverse of the start order: first the inbounds, then the endpoints and outbounds, then the router. After them the connection manager closes all sockets left in its list.",
+        "Our insert runs before that: it stops the periodic checks and tells the endpoints to release their UDP sockets at once, so that the stop does not wait for them one by one."
       ],
-      src: ["core:route/conn.go#CloseAll", "core:adapter/lifecycle.go#Scope"]
+      src: ["core:route/conn.go#CloseAll", "core:adapter/lifecycle.go#Scope", "core:box.go#Close", "core:route/reachability_common_lx.go#QuiesceForShutdown"],
+      lx: "part"
     }
   ]
 });

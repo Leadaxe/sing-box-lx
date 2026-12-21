@@ -6,6 +6,9 @@ ARCHMAP.scenarios.push({
   config: [
     "inbounds: tun-in = tun, address 172.19.0.1, default stack",
     "endpoints: wg-out = wireguard, address in the tunnel 10.7.0.2",
+    "route.rules:",
+    "  0: { inbound: wg-out, port: 8080, outbound: direct }",
+    "  1: { inbound: wg-out, action: reject }",
     "peer: 10.7.0.9",
     "a program on the device listens on port 8080"
   ],
@@ -24,7 +27,7 @@ ARCHMAP.scenarios.push({
       node: "transport.wg",
       title: "Decryption",
       text: [
-        "The WireGuard engine decrypts the packet and passes it to the tunnel's network stack. The tunnel has its own stack, separate from the stack of the TUN inbound."
+        "The WireGuard engine decrypts the packet and checks that the source address belongs to this peer according to its allowed_ips. Then it passes the packet to the tunnel's network stack. The tunnel has its own stack, separate from the stack of the TUN inbound."
       ],
       src: ["core:transport/wireguard/device_stack.go"],
       wire: [["IP", "10.7.0.9 → 10.7.0.2"], ["TCP", "SYN :33000 → :8080"]],
@@ -45,6 +48,16 @@ ARCHMAP.scenarios.push({
         "The endpoint asks the network manager for the host port. The TUN inbound registers it at start: it is the door from the core back into the OS. The config has a TUN inbound, so the port is found."
       ],
       src: ["core:adapter/host.go#JudgeHostFlow", "core:route/network.go#RegisterHostPort"]
+    },
+    {
+      node: "route.rules",
+      title: "May the peer connect here",
+      text: [
+        "The rules decide whether to let the peer reach the device. The inbound for them is wg-out, the destination is 127.0.0.1 with the same port: that is how a program on the device is seen. Rule 0 matches and leads to direct, so the packet may pass.",
+        "If no rule had matched, the packet would pass too, unless route.final leads to block. A reject rule answers the peer with a refusal right here: in this config that is what happens to every other port."
+      ],
+      src: ["core:adapter/host_ingress_lx.go#judgeHostIngressLx", "core:route/host_ingress_lx.go#JudgeHostIngressLx", "core:route/host_ingress_lx.go#hostIngressDeliverLx"],
+      lx: true
     },
     {
       node: "stack.verdict",
@@ -70,7 +83,7 @@ ARCHMAP.scenarios.push({
       node: "world.tunif",
       title: "The packet goes out to the OS",
       text: [
-        "The packet is written to the TUN interface. The OS accepts it as if it came from the network and delivers it to the program listening on port 8080."
+        "The packet is written to the TUN interface. If it is larger than the MTU of this interface, the stack first splits it. The OS accepts it as if it came from the network and delivers it to the program listening on port 8080."
       ]
     },
     {
@@ -78,18 +91,18 @@ ARCHMAP.scenarios.push({
       title: "The program sees the real peer",
       text: [
         "The program receives a connection from 10.7.0.9, the peer's real address. Replies go back along the same path, with the reverse rewriting.",
-        "Routing rules do not see this flow: it is decided before the router."
+        "The flow shows in the list of connections with the rule and the outbound that let it in. No connection was assembled for it."
       ],
       set: { "What the program sees": "connection from 10.7.0.9" }
     },
     {
       node: "inbound.endpoint",
-      title: "Fallback path: no TUN inbound",
+      title: "Fallback path: through a connection",
       text: [
-        "If the config has no TUN inbound with the core's own stack, there is no host port either. Then the verdict is Accept: the tunnel's stack assembles a connection, and the endpoint hands it to the router after replacing the destination address with 127.0.0.1.",
+        "If the config has no TUN inbound with the core's own stack, there is no host port either. The packets also cannot be passed as they are if the rule leads to another outbound, changes the destination, or needs a name that only the sniffer can find out. Then the verdict is Accept: the tunnel's stack assembles a connection, and the endpoint hands it to the router after replacing the destination address with 127.0.0.1.",
         "The connection passes the rules as one that came from the inbound wg-out. If the rules or route.final lead to direct, direct connects to the local port."
       ],
-      src: ["core:protocol/wireguard/endpoint.go#NewConnectionEx", "core:route/route.go#routeConnection"],
+      src: ["core:adapter/host.go#JudgeHostFlow", "core:route/host_ingress_lx.go#hostIngressAcceptLx", "core:protocol/wireguard/endpoint.go#NewConnectionEx", "core:route/route.go#routeConnection"],
       set: { "Verdict": "Accept → router", "Destination in the packet": "127.0.0.1:8080", "What the program sees": "connection from 127.0.0.1" }
     },
     {

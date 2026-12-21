@@ -11,6 +11,7 @@ ARCHMAP.scenarios.push({
     "dns.rules:",
     "  0: { query_type: [A, AAAA], server: fake }",
     "dns.final: remote",
+    "route.default_domain_resolver: remote",
     "route.rules:",
     "  0: { action: sniff }",
     "  1: { protocol: dns, action: hijack-dns }",
@@ -62,14 +63,14 @@ ARCHMAP.scenarios.push({
       text: [
         "DNS has its own list of rules. A query of type A matches rule 0, which names the server fake."
       ],
-      src: ["core:dns/router.go#Exchange", "core:dns/router.go#matchDNS"],
+      src: ["core:dns/router.go#ExchangeAsync", "core:dns/router.go#walkDNSRules"],
       set: { "DNS rule": "0: query_type=A → fake", "Server": "fake (fakeip)" }
     },
     {
       node: "dns.fakeip",
       title: "Fake address",
       text: [
-        "The fakeip server contacts nothing. It takes the next free address from its range, remembers the 'address, domain' pair and answers with this address."
+        "The fakeip server contacts nothing. It takes the next free address from its range, remembers the 'address, domain' pair and answers with this address. The pair is stored before the answer goes out: when the app comes with this address, the domain is already in the table. A repeated query about example.com gets the same address."
       ],
       src: ["core:dns/transport/fakeip/fakeip.go#Exchange", "core:dns/transport/fakeip/store.go#Create"],
       set: { "Answer": "198.18.0.5 (instead of the real address)" }
@@ -116,9 +117,9 @@ ARCHMAP.scenarios.push({
       title: "What if the outbound is direct",
       text: [
         "A domain does not suit the direct outbound: a socket needs an address. Then the core resolves the domain itself, with an internal query to the DNS router.",
-        "Internal queries are not given fakeip: rule 0 is skipped, and the query goes to the server remote."
+        "The DNS server for such queries is named by default_domain_resolver, here it is remote, and the DNS rules are not asked. If a query of the core does go through the rules, those that lead to fakeip are skipped: the core needs a real address."
       ],
-      src: ["core:common/dialer/resolve.go#NewResolveDialer", "core:dns/router.go#Lookup"],
+      src: ["core:common/dialer/resolve.go#NewResolveDialer", "core:dns/router.go#Lookup", "core:common/dialer/dialer.go#NewDNSQueryOptions", "core:dns/router.go#resolveDNSRoute"],
       set: { "Server": "remote (https)" }
     },
     {

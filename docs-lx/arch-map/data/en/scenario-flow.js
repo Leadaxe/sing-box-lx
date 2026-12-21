@@ -27,9 +27,9 @@ ARCHMAP.scenarios.push({
       node: "stack.dispatcher",
       title: "A new flow",
       text: [
-        "The flow is not in the table. The stack holds the packet and asks for a verdict."
+        "The flow is not in the table. The stack holds the packet and asks for a verdict. The question is asked aside: packets of other flows do not wait for the answer."
       ],
-      src: ["tun:flow_dispatch.go#judge"]
+      src: ["tun:flow_dispatch.go#hold", "tun:flow_dispatch.go#judge"]
     },
     {
       node: "route.prematch",
@@ -44,9 +44,10 @@ ARCHMAP.scenarios.push({
       node: "outbound.flow",
       title: "The outbound agrees to accept packets",
       text: [
-        "The router checks whether the outbound implements the packet interface and asks whether it is ready to accept a flow to this address. The WireGuard endpoint answers 'yes'."
+        "The router checks whether the outbound implements the packet interface and asks whether it is ready to accept a flow to this address. The WireGuard endpoint answers 'yes'.",
+        "If the rule led to a group, the router would first ask the group for its current node and put the question to that node."
       ],
-      src: ["core:route/route.go#preMatchFlow", "core:protocol/wireguard/endpoint.go#PreMatchFlow"]
+      src: ["core:route/route.go#resolveOutbound", "core:route/route.go#preMatchFlow", "core:protocol/wireguard/endpoint.go#PreMatchFlow"]
     },
     {
       node: "stack.verdict",
@@ -62,7 +63,8 @@ ARCHMAP.scenarios.push({
       title: "The stack prepares address rewriting",
       text: [
         "The server in the tunnel expects packets from the tunnel address, but the packet carries the address of the device's TUN. The stack asks the port for its address and reserves a port number on it for this flow: it tries the application's port number first and takes another one only if it is busy.",
-        "Two rules are prepared at once: the forward rule for the application's packets and the reverse rule for the replies."
+        "Two rules are prepared at once: the forward rule for the application's packets and the reverse rule for the replies.",
+        "For UDP, all packets of one application socket by default leave from one port number, whichever servers they go to. If there is no free number left, the flow is refused."
       ],
       src: ["tun:flow_dispatch.go#createFlow", "tun:flow_nat.go#reserve"],
       set: { "Forward rule": "source → 10.7.0.2:40000", "Reverse rule": "destination → 172.19.0.1:40000" }
@@ -79,9 +81,10 @@ ARCHMAP.scenarios.push({
       node: "stack.nat",
       title: "The packet is rewritten",
       text: [
-        "The forward rule is applied to the held packet and to all the following ones. The source address changes, and the checksums are brought in line. In handshake packets the MSS is also lowered to fit the tunnel MTU."
+        "The forward rule is applied to the held packet and to all the following ones. The source address changes, and the checksums are brought in line. In handshake packets the MSS is also lowered to fit the tunnel MTU.",
+        "If a packet is still larger than the MTU, the stack cuts TCP into smaller segments and IPv4 into fragments. Otherwise the sender gets the reply that the packet is too big. Fragments that come from the application follow the first one of them."
       ],
-      src: ["tun:flow_rewrite.go#applyRewrite", "tun:flow_rewrite.go#clampTCPMSS"],
+      src: ["tun:flow_dispatch.go#relayFlow", "tun:flow_fragment.go#fragmentTable", "tun:flow_rewrite.go#applyRewrite", "tun:flow_rewrite.go#clampTCPMSS"],
       wire: [["IP", "10.7.0.2 → 10.20.0.5"], ["TCP", "SYN :40000 → :22"]],
       set: { "Source in the packet": "10.7.0.2:40000" }
     },
@@ -89,7 +92,7 @@ ARCHMAP.scenarios.push({
       node: "outbound.sleep",
       title: "The tunnel wakes up",
       text: [
-        "The stack hands the packets to the port. If the tunnel was suspended for idleness, the endpoint first brings it up and only then passes the packets on. This is our insert."
+        "The stack hands the packets to the port. If the tunnel was suspended for idleness, the endpoint first brings it up and only then passes the packets on; a tunnel that was taken apart completely is assembled again. This is our insert."
       ],
       src: ["core:protocol/wireguard/endpoint.go#WritePackets"],
       lx: true
@@ -98,9 +101,10 @@ ARCHMAP.scenarios.push({
       node: "transport.wg",
       title: "Encryption",
       text: [
-        "The WireGuard engine encrypts the whole IP packet and sends it as a UDP packet to the address of the tunnel server. The socket for this is opened by the core's ordinary dialer, bypassing the TUN."
+        "The WireGuard engine finds the peer whose allowed_ips contain 10.20.0.5. If there is none, the application gets the reply that there is no route.",
+        "The engine encrypts the whole IP packet and sends it as a UDP packet to the address of the tunnel server. The socket for this is opened by the core's ordinary dialer, bypassing the TUN."
       ],
-      src: ["core:transport/wireguard/endpoint.go", "core:transport/wireguard/client_bind.go"],
+      src: ["core:transport/wireguard/port.go#WritePackets", "core:transport/wireguard/endpoint.go", "core:transport/wireguard/client_bind.go"],
       wire: [["IP", "device → tunnel server"], ["UDP", ":51820"], ["WireGuard", "encrypted"], ["IP", "10.7.0.2 → 10.20.0.5"], ["TCP", "SYN :40000 → :22"]]
     },
     {
@@ -134,9 +138,9 @@ ARCHMAP.scenarios.push({
       title: "Accounting without a connection",
       text: [
         "The flow shows in the list of connections although it was never a connection: together with the verdict the router passed counters to the stack, and the stack reports every packet and the close to them.",
-        "This path has no sniffing, no node selection and no connection manager. The flow closes when the stack sees the TCP termination or when the idle timeout expires."
+        "TCP is not sniffed on this path, and there is no connection manager. The flow closes when the stack sees the TCP termination, when the idle timeout expires or when the network changes. If the node was selected by a group, a node change in it can close the flow too."
       ],
-      src: ["core:route/route.go#preMatchFlow", "tun:flow.go#FlowTracker"]
+      src: ["core:route/flow_tracker.go#newFlowInterrupter", "tun:flow_dispatch.go#ResetNetwork", "core:route/route.go#preMatchFlow", "tun:flow.go#FlowTracker"]
     }
   ]
 });

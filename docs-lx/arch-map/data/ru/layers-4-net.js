@@ -30,7 +30,7 @@ ARCHMAP.layers.push({
     },
     {
       id: "net.peer", title: "Сервер туннеля",
-      brief: "Вторая сторона WireGuard, MASQUE, OpenVPN, OpenConnect; у Tailscale — другое устройство той же сети.",
+      brief: "Вторая сторона WireGuard, MASQUE, OpenVPN, OpenConnect, IKEv2, SSTP; у Tailscale — другое устройство той же сети.",
       what: [
         "Получает зашифрованные IP-пакеты, расшифровывает и выпускает их в свою сеть. Ответы возвращает тем же путём."
       ]

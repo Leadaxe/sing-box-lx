@@ -3,14 +3,13 @@
 window.ARCHMAP = {
   meta: {
     line: "1.15",
-    date: "2026-12-12",
+    date: "2026-12-22",
     repos: {
-      core: { url: "https://github.com/Leadaxe/sing-box-lx", sha: "7db089c504462bca72798e26fec120b3000c0c36" },
-      tun: { url: "https://github.com/Leadaxe/sing-tun-lx", sha: "79342845891af8745ddac8f2ae400079671afcb3", label: "sing-tun/" },
-      // The Android app, two views into one repository. Its develop branch
-      // still builds against the 1.14 core line.
-      kt: { url: "https://github.com/Leadaxe/LxBox", sha: "d8bf9d0aed45953602422cdd7499227dd9696acc", base: "app/android/app/src/main/kotlin/com/leadaxe/lxbox/vpn/", label: "LxBox · " },
-      dart: { url: "https://github.com/Leadaxe/LxBox", sha: "d8bf9d0aed45953602422cdd7499227dd9696acc", base: "app/lib/", label: "LxBox · lib/" }
+      core: { url: "https://github.com/Leadaxe/sing-box-lx", sha: "6c9f9500d3ab33deb54877802541ee5613ac30b9" },
+      tun: { url: "https://github.com/Leadaxe/sing-tun-lx", sha: "9bd8573fe2835b38e210aeeeda8e04cd19e526da", label: "sing-tun/" },
+      // The Android app, two views into one repository (its develop branch).
+      kt: { url: "https://github.com/Leadaxe/LxBox", sha: "94d34b4b357cc8af610dcf8c957171a288088894", base: "app/android/app/src/main/kotlin/com/leadaxe/lxbox/vpn/", label: "LxBox · " },
+      dart: { url: "https://github.com/Leadaxe/LxBox", sha: "94d34b4b357cc8af610dcf8c957171a288088894", base: "app/lib/", label: "LxBox · lib/" }
     }
   },
   // Languages of the texts; the first one is the default. Every file below

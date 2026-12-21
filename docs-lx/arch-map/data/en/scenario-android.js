@@ -52,9 +52,9 @@ ARCHMAP.scenarios.push({
       node: "platform.libbox",
       title: "The boundary: Kotlin calls Go",
       text: [
-        "The service creates the command server and, together with it, gives the core the platform object. Through it Go will call back into Kotlin. Then the service reads the saved config and calls start: the config as a string plus a few small overrides, for example its own package in the list of apps."
+        "The service creates the command server and, together with it, gives the core the platform object. Through it Go will call back into Kotlin. Then the service reads the saved config and calls start: the config as a string plus a few small overrides, for example its own package, when the config has a list of allowed apps."
       ],
-      src: ["kt:BoxService.kt#startCommandServer", "core:experimental/libbox/command_server.go#StartOrReloadService"],
+      src: ["kt:BoxService.kt#startCommandServer", "kt:BoxService.kt#buildOverrideOptions", "core:experimental/libbox/command_server.go#StartOrReloadService"],
       set: { "Language": "Kotlin → Go", "What is passed": "config as a string, overrides, platform object" }
     },
     {
@@ -79,9 +79,9 @@ ARCHMAP.scenarios.push({
       node: "frame.lifecycle",
       title: "Start stages",
       text: [
-        "Components start in stages. Outbounds and DNS come first, so that the core can already connect outward. Inbounds come after them."
+        "Components start in stages. Outbounds, endpoints and DNS come first, so that the core can already connect outward. A node that dials through another node starts after it. Inbounds come after them."
       ],
-      src: ["core:box.go#start"],
+      src: ["core:box.go#start", "core:adapter/outbound/manager.go#StartEndpoint"],
       set: { "Language": "Go", "What is passed": "—" }
     },
     {
@@ -114,7 +114,7 @@ ARCHMAP.scenarios.push({
       node: "stack.device",
       title: "The stack starts reading",
       text: [
-        "The core's network stack receives the descriptor and starts the packet read loop. From this moment everything shown in the other scenarios works."
+        "The core's network stack receives the descriptor. At the last start stage, when all components are up, it starts the packet read loop. From this moment everything shown in the other scenarios works."
       ],
       src: ["tun:stack_go.go", "core:protocol/tun/inbound.go#NewStack"],
       set: { "Language": "Go" }
@@ -132,9 +132,9 @@ ARCHMAP.scenarios.push({
       node: "platform.cc",
       title: "Command clients",
       text: [
-        "Then Kotlin connects clients to the command server. Through them the core sends speed and memory, and, when the screen asks, groups and connections. Kotlin forwards this data to the UI process as frames, and from there it reaches Dart as event streams."
+        "Then the service connects its own small client to the command server. If the UI is connected, Kotlin also opens the screen's clients. Through them the core sends speed and memory, and, when the screen asks, groups and connections. Kotlin forwards this data to the UI process as frames, and from there it reaches Dart as event streams."
       ],
-      src: ["kt:BoxCommandClient.kt#BoxCommandClient", "dart:vpn/cc_channel.dart"],
+      src: ["kt:ScreenCoreSession.kt#ScreenCoreSession", "kt:BoxCommandClient.kt#BoxCommandClient", "kt:ServiceCommandClient.kt#ServiceCommandClient", "dart:vpn/cc_channel.dart"],
       set: { "Language": "Go → Kotlin → Dart", "What is passed": "speed, groups, connections" }
     },
     {
