@@ -97,7 +97,7 @@ func (c *xmuxClient) getOpenUsage() int {
 
 // takeRequest accounts one HTTP request against h_max_request_times. It is
 // called per REQUEST, not per stream: a packet-up stream issues one upload POST
-// per Write, and a connection that ignored those would outlive the limit the
+// per batch of writes, and a connection that ignored those would outlive the limit the
 // server was told about.
 func (c *xmuxClient) takeRequest() {
 	atomic.AddInt32(&c.leftRequests, -1)

@@ -39,10 +39,8 @@ func (c *Client) transportContext() context.Context {
 
 // applyGRPCHeader sets the streamed-body Content-Type that Xray sends on
 // stream-one/stream-up requests (FillStreamRequest in
-// transport/internet/splithttp/config.go). Reverse proxies and CDNs in front of
-// an XHTTP server key response streaming on a gRPC content type; without it the
-// download side is buffered and the dial hangs until timeout. Opt out with
-// no_grpc_header, matching Xray's NoGRPCHeader.
+// transport/internet/splithttp/config.go), so that the request looks like an
+// Xray client's. Opt out with no_grpc_header, matching Xray's NoGRPCHeader.
 func (c *Client) applyGRPCHeader(request *http.Request) {
 	if c.noGRPCHeader || request.Body == nil {
 		return
@@ -248,8 +246,8 @@ func (c *Client) dialStreamUp(ctx context.Context, sessionID string, xmuxClient 
 	return conn, nil
 }
 
-// dialPacketUp opens a GET download stream and sends uploads as sequential POST
-// packets, one HTTP request per Write.
+// dialPacketUp opens a GET download stream and sends uploads as sequenced POST
+// packets, one HTTP request per batch of writes (packetConn).
 //
 // The download RoundTrip runs in a goroutine and the conn is handed up
 // immediately, WITHOUT waiting for the response headers. Waiting for them
@@ -266,8 +264,8 @@ func (c *Client) dialPacketUp(ctx context.Context, sessionID string, xmuxClient 
 	// lx: SPEC 072 — conn-scoped request context (see dialStreamOne); the
 	// download GET and every upload POST ride it, and Close/fail cancel it. The
 	// dial context is deliberately NOT waited on here (lx: SPEC 077 applies to
-	// the streamed modes only): there is no upload pipe to adopt — every Write
-	// is its own bounded POST — and the download response is allowed to arrive
+	// the streamed modes only): there is no upload pipe to adopt — uploads are
+	// bounded POSTs of their own — and the download response is allowed to arrive
 	// only after the first upload (see the deadlock note above), so it is no
 	// raise precondition; a caller that cancels its dial abandons the conn and
 	// tears everything down via Close.
