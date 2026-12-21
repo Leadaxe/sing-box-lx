@@ -93,23 +93,34 @@ func fastFailDestinationLx(metadata *adapter.InboundContext, packetDestination M
 	return netip.Addr{}, version, version != 0
 }
 
-// fastFailJudgeLx is J(o, D, S) (§4.2): the reason of a refusal, or "" for
-// pass.
+// fastFailJudgeLx is J(o, D, S) (§4.2, §10.5 W1): the reason of a refusal, or
+// "" for pass. probe is true where the judgement may start an IPv6 probe: the
+// flow is judged at this node (PR5, Q5).
 func (r *Router) fastFailJudgeLx(outbound adapter.Outbound, network string, address netip.Addr, version int, checks option.LXFastFailResolved, depth int) string {
+	return r.fastFailJudgeNodeLx(outbound, network, address, version, checks, depth, true)
+}
+
+func (r *Router) fastFailJudgeNodeLx(outbound adapter.Outbound, network string, address netip.Addr, version int, checks option.LXFastFailResolved, depth int, probe bool) string {
 	if depth > fastFailGroupDepthLx {
 		return ""
 	}
 	if group, isGroup := outbound.(adapter.OutboundGroup); isGroup {
-		// J1: urltest picks a node per connection, so it is refused only if
-		// every member refuses; a selector is its current choice.
+		// J1, AU4: urltest picks a node per connection, so it is refused only
+		// if every member refuses; a selector is its current choice. Of the
+		// members of a urltest only the one it selects now is probed (Q5).
 		if _, isPerConnection := outbound.(perConnectionGroupLx); isPerConnection {
 			members := group.All()
 			if len(members) == 0 {
 				return ""
 			}
+			selected := group.Selected(network)
 			for _, tag := range members {
 				member, loaded := r.outbound.Outbound(tag)
-				if !loaded || r.fastFailJudgeLx(member, network, address, version, checks, depth+1) == "" {
+				if !loaded {
+					return ""
+				}
+				memberProbe := probe && selected != nil && selected.Tag() == tag
+				if r.fastFailJudgeNodeLx(member, network, address, version, checks, depth+1, memberProbe) == "" {
 					return ""
 				}
 			}
@@ -119,34 +130,68 @@ func (r *Router) fastFailJudgeLx(outbound adapter.Outbound, network string, addr
 		if selected == nil {
 			return ""
 		}
-		return r.fastFailJudgeLx(selected, network, address, version, checks, depth+1)
+		return r.fastFailJudgeNodeLx(selected, network, address, version, checks, depth+1, probe)
 	}
-	facts, hasFacts := outbound.(fastFailAddressesLx)
-	if !hasFacts {
+	// AU5: network, then ip_version, then allowed_ips, then the probe (P3).
+	if checks.Network {
+		if reason := fastFailNetworkLx(outbound, network); reason != "" {
+			return reason
+		}
+	}
+	if reason := r.fastFailAutoLx(outbound, address, version, checks); reason != "" {
+		return reason
+	}
+	if checks.IPv6Probe && version == 6 && fastFailGlobalIPv6Lx(address) {
+		return r.fastFailProbeLx.judge(outbound, probe)
+	}
+	return ""
+}
+
+// fastFailAutoLx is ip_version and allowed_ips of auto (AU1, AU2) for a node:
+// two cached reads, no network (J7).
+func (r *Router) fastFailAutoLx(outbound adapter.Outbound, address netip.Addr, version int, checks option.LXFastFailResolved) string {
+	if facts, hasFacts := outbound.(fastFailAddressesLx); hasFacts {
+		// J3: unknown is not "no".
+		inet4, inet6, mtu, known := facts.FastFailAddressesLx()
+		if !known {
+			return ""
+		}
+		if checks.IPVersion {
+			tunnelAddress := inet4
+			if version == 6 {
+				tunnelAddress = inet6
+			}
+			if !tunnelAddress.IsValid() {
+				return F.ToString("outbound/", outbound.Type(), "[", outbound.Tag(), "] has no IPv", version, " address")
+			}
+			if version == 6 && mtu != 0 && mtu < fastFailIPv6MinimumMTULx {
+				return F.ToString("outbound/", outbound.Type(), "[", outbound.Tag(), "] has MTU ", mtu, ", below the IPv6 minimum 1280")
+			}
+		}
+		if checks.AllowedIPs && address.IsValid() {
+			allowed, hasAllowed := outbound.(fastFailAllowedLx)
+			if hasAllowed && !allowed.FastFailAllowedLx(address) {
+				return F.ToString("outside allowed_ips of outbound/", outbound.Type(), "[", outbound.Tag(), "]")
+			}
+		}
 		return ""
 	}
-	// J3: unknown is not "no"; J7: two cached reads, no network.
-	inet4, inet6, mtu, known := facts.FastFailAddressesLx()
-	if !known {
-		return ""
-	}
-	// J6: ip_version first, then allowed_ips.
-	if checks.IPVersion {
-		tunnelAddress := inet4
-		if version == 6 {
-			tunnelAddress = inet6
+	if checks.IPVersion && address.IsValid() {
+		if socks, isSOCKS := outbound.(fastFailSOCKSLx); isSOCKS && version == 6 && socks.FastFailSOCKS4Lx() {
+			return F.ToString("outbound/socks[", outbound.Tag(), "] is SOCKS4, without IPv6")
 		}
-		if !tunnelAddress.IsValid() {
-			return F.ToString("outbound/", outbound.Type(), "[", outbound.Tag(), "] has no IPv", version, " address")
-		}
-		if version == 6 && mtu != 0 && mtu < fastFailIPv6MinimumMTULx {
-			return F.ToString("outbound/", outbound.Type(), "[", outbound.Tag(), "] has MTU ", mtu, ", below the IPv6 minimum 1280")
+		if direct, isDirect := outbound.(fastFailDirectLx); isDirect {
+			if reason := r.fastFailDirectLx(outbound, direct.FastFailInterfaceLx(), address); reason != "" {
+				return reason
+			}
 		}
 	}
 	if checks.AllowedIPs && address.IsValid() {
-		allowed, hasAllowed := outbound.(fastFailAllowedLx)
-		if hasAllowed && !allowed.FastFailAllowedLx(address) {
-			return F.ToString("outside allowed_ips of outbound/", outbound.Type(), "[", outbound.Tag(), "]")
+		if routes, hasRoutes := outbound.(fastFailRoutesLx); hasRoutes {
+			inside, known := routes.FastFailRoutesLx(address)
+			if known && !inside {
+				return F.ToString("outside the routes of outbound/", outbound.Type(), "[", outbound.Tag(), "]")
+			}
 		}
 	}
 	return ""
@@ -226,6 +271,8 @@ func (r *Router) fastFailStepLx(ctx context.Context, metadata *adapter.InboundCo
 		checks := action.TCPLookaheadLx.Checks(r.fastFailLx)
 		lookahead.checks.IPVersion = lookahead.checks.IPVersion && checks.IPVersion
 		lookahead.checks.AllowedIPs = lookahead.checks.AllowedIPs && checks.AllowedIPs
+		lookahead.checks.Network = lookahead.checks.Network && checks.Network
+		lookahead.checks.IPv6Probe = lookahead.checks.IPv6Probe && checks.IPv6Probe
 		return result, false
 	case *R.RuleActionRouteOptions:
 		applyRouteOptionsOverride(metadata, action)
