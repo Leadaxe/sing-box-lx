@@ -358,6 +358,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [194 Clash API delay test and the `certificate` section](../TASKS/194-CLASH_API_DELAY_CORE_CONTEXT/SPEC.md) — a panel's delay test no longer shows a node as dead when its test address uses a root from the config's `certificate` section.
 - [195 WARP's refusal of a roamed WireGuard session](../TASKS/195-WG_WARP_SESSION_REFUSAL/SPEC.md) — a WARP node was silent for 15–20 seconds after a return to Wi-Fi; the core reads WARP's 16-byte refusal and starts a new handshake at once. Checked against a live WARP; not on the emulator.
 - [198 `tools` commands through a tunnel endpoint](../TASKS/198-TOOLS_ENDPOINT_START/SPEC.md) — `tools fetch -o <tunnel endpoint>` failed with "not ready yet"; the command now brings that endpoint and its `detour` chain up and waits for the tunnel. Checked by tests; not on the board.
+- [200 SOCKS4 outbound and UDP](../TASKS/200-SOCKS4_UDP_NETWORK/SPEC.md) — a `socks` node of version 4 or 4a said it carried UDP, so UDP sent to it failed at every dial; now a version 4 node is TCP only, and a 4a one is TCP only unless `udp_over_tcp` is on. Checked on a stand with a live SOCKS4 server.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.md)
 

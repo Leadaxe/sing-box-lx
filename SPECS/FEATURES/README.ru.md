@@ -352,6 +352,7 @@ Build-tag: `with_lx_impair`.
 - [194 проверка задержки Clash API и секция `certificate`](../TASKS/194-CLASH_API_DELAY_CORE_CONTEXT/SPEC.ru.md) — проверка задержки из панели больше не показывает узел мёртвым, если адрес проверки подписан корнем из секции `certificate` конфига.
 - [195 отказ WARP сессии WireGuard после смены адреса](../TASKS/195-WG_WARP_SESSION_REFUSAL/SPEC.ru.md) — узел WARP молчал 15–20 секунд после возврата на Wi-Fi; ядро читает 16-байтный отказ WARP и сразу начинает новое рукопожатие. Проверено на живом WARP; на эмуляторе нет.
 - [198 команды `tools` через туннельный endpoint](../TASKS/198-TOOLS_ENDPOINT_START/SPEC.ru.md) — `tools fetch -o <туннельный endpoint>` падал с «not ready yet»; теперь команда поднимает этот endpoint и его цепочку `detour` и ждёт туннель. Проверено тестами; на плате нет.
+- [200 outbound SOCKS4 и UDP](../TASKS/200-SOCKS4_UDP_NETWORK/SPEC.ru.md) — узел `socks` версии 4 или 4a сообщал, что несёт UDP, и UDP на него падал при каждом соединении; теперь узел версии 4 только TCP, а узел 4a только TCP, пока не включён `udp_over_tcp`. Проверено на стенде с живым SOCKS4-сервером.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.ru.md)
 
