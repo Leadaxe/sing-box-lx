@@ -61,7 +61,7 @@
 
 | Узел снизу | Ёмкость |
 |---|---|
-| `wireguard` endpoint, `masque`, `openvpn-client`, `openconnect` | эффективный `mtu` — после собственного выравнивания, рекурсивно вниз. У `openvpn-client` и `openconnect` без `mtu` — без предела: какое значение они согласуют, неизвестно |
+| `wireguard` endpoint, `masque`, `openvpn-client`, `openconnect` | эффективный `mtu` — после собственного выравнивания, рекурсивно вниз. У `openvpn-client` и `openconnect` без `mtu` — без предела: какое значение они согласуют, неизвестно. `masque-client`, которому доступен HTTP/3 (`version` не задан или 3), несёт не больше 1412 ([196 R7](../196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md)) |
 | `tailscale` endpoint | `system_interface_mtu`, иначе 1280 |
 | `selector`, `urltest` | минимум по всем членам, рекурсивно (§5) |
 | хоп цепочки `<chain>#<i>` | минимум из своей позиции и хопа ниже: позиция может быть выключена или выбрать `direct`, и узел сверху должен влезать в любом состоянии; хоп 0 — его позиция |

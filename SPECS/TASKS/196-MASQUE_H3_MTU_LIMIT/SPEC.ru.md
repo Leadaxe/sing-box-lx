@@ -7,9 +7,9 @@
 | Поле | Значение |
 |-------|-------|
 | Тип | B (баг) — endpoint `masque-client` по HTTP/3 принимает `mtu`, который не может нести, и молчит об этом ([issue #100](https://github.com/Leadaxe/sing-box-lx/issues/100)) |
-| Статус | I (реализована) — в `lx-1.15`, не выпущена. Проверено: юнит-тесты на петлевом сервере HTTP/3 и HTTP/2 (приёмка 1–5), под `-race`. Не проверено: приёмка 6 на плате против живого WARP |
+| Статус | I (реализована) — в `lx-1.15`, не выпущена. Проверено: юнит-тесты на петлевом сервере HTTP/3 и HTTP/2 (приёмка 1–5), под `-race`, и юнит-тест выравнивания (приёмка 7). Не проверено: приёмка 6 на плате против живого WARP |
 | Источник | решения владельца от 2026-12-21 ([HISTORY](HISTORY.md)); прогон на плате NanoPi против живого WARP 2026-12-21 |
-| Линии | только 1.15 (`lx-1.15`): endpoint `masque-client` есть только там. Код: `protocol/masque/client_mtu_lx.go`, `transport/masque/client_mtu_lx.go`, `transport/http/client_h3_requests_lx.go` и вставки `// lx: SPEC 196` в `protocol/masque/client.go`, `transport/masque/client_conntest_lx.go`, `transport/http/client_h3.go` |
+| Линии | только 1.15 (`lx-1.15`): endpoint `masque-client` есть только там. Код: `protocol/masque/client_mtu_lx.go`, `transport/masque/client_mtu_lx.go`, `transport/http/client_h3_requests_lx.go`, `common/lxmtu/masque_h3.go` и вставки `// lx: SPEC 196` в `protocol/masque/client.go`, `transport/masque/client_conntest_lx.go`, `transport/http/client_h3.go` |
 
 ## Проблема
 
@@ -66,6 +66,13 @@ Endpoint передаёт `mtu` из конфига сетевому стеку 
 - **R6.** Правило действует для любого endpoint'а `masque-client`, с
   `profile: cloudflare` и без него: предел принадлежит библиотеке QUIC, а не
   WARP.
+- **R7.** Размер пакета узлов над endpoint'ом (`lx.detour.mtu_align`: через
+  `detour`, группу или цепочку) считается от `min(mtu, 1412)`, когда endpoint'у
+  доступен HTTP/3 (`version` не задан или 3), и от `mtu` при `version` 2 или 1.
+  Размер вычисляется один раз на старте, а туннель может позже перейти между
+  HTTP/3 и HTTP/2, поэтому меньшее число действует и по HTTP/2. Собственный `mtu`
+  endpoint'а это правило не меняет. Причина в строке выравнивания:
+  `warp[masque-client] mtu 1440, HTTP/3 limit 1412`.
 
 Журнал, уровень WARN, когда предел понизил MTU:
 
@@ -90,15 +97,17 @@ mtu 1440 exceeds the HTTP/3 limit, using 1412
 4. `mtu: 1280` и `mtu` не задан: MTU 1280 при обеих версиях, строки нет.
 5. Соединение QUIC, открывшее 16384 запроса (номера 0–16383), для следующего запроса заменяется новым.
 6. На плате против живого WARP, `mtu: 1440` по HTTP/3: датаграмма UDP, дающая внутренний пакет в 1412 байт, проходит; в журнале строка WARN.
+7. `mtu: 1440`, `version` не задан или 3: узел hysteria2 сверху получает `initial_packet_size` 1384 для IPv4-сервера и 1364 для IPv6, узел WireGuard — `mtu` 1352 и 1332, напрямую и через группу; при `version` 2 или 1 для IPv4 — 1412 и 1380. При `mtu` не выше 1412 ничего не меняется.
 
 ## Условие снятия
 
 Апстрим сам ограничивает MTU `masque-client` по HTTP/3 и номер запроса в
-соединении HTTP/3. Тогда три lx-файла и их вставки удаляются. На каждом мерже
+соединении HTTP/3. Тогда три lx-файла и их вставки удаляются; `common/lxmtu/masque_h3.go`
+остаётся, с числом апстрима. На каждом мерже
 `upstream/stable` смотреть, как `protocol/masque/client.go` передаёт `MTU`
 туннелю и стеку, и на `acquire` и `dialConn` в `transport/http/client_h3.go`.
 
 ## Связанное
 
 - [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) — endpoint `masque-client` со слоем WARP.
-- [120](../120-MTU_ALIGN/SPEC.ru.md) — выравнивание MTU вложенных туннелей.
+- [120](../120-MTU_ALIGN/SPEC.ru.md) — выравнивание MTU вложенных туннелей; R7 задаёт, сколько в нём несёт `masque-client`.

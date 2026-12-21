@@ -185,13 +185,14 @@ func (r *Resolver) capacityOf(tag string) capacity {
 
 // tunnelCapacity is the tunnel's effective mtu, i.e. after its own alignment
 // (recursively down the detour graph). 0 (openvpn/openconnect without mtu)
-// is Unlimited: we do not know the value the tunnel will negotiate.
+// is Unlimited: we do not know the value the tunnel will negotiate. A
+// masque-client that may run over HTTP/3 carries at most MASQUEHTTP3MTU.
 func (r *Resolver) tunnelCapacity(n *node) capacity {
 	mtu := r.alignNode(n.tag)
 	if mtu == 0 {
 		return capacity{value: Unlimited}
 	}
-	return capacity{value: int(mtu), reason: describeTunnel(n, mtu)}
+	return limitMASQUE(n, capacity{value: int(mtu), reason: describeTunnel(n, mtu)})
 }
 
 func describeTunnel(n *node, mtu uint32) string {
