@@ -39,6 +39,11 @@ func createPreStartedClient() (*box.Box, error) {
 	if err != nil {
 		return nil, E.Cause(err, "start service")
 	}
+	// lx: SPEC 198 — a tunnel endpoint of -o is up only after post-start
+	err = instance.StartToolsEndpoint(commandToolsFlagOutbound)
+	if err != nil {
+		return nil, E.Cause(err, "start endpoint")
+	}
 	return instance, nil
 }
 

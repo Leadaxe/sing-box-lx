@@ -349,6 +349,7 @@ Build-tag: `with_lx_impair`.
 - [193 порядок входящих UDP-пакетов в QUIC-клиентах](../TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md) — Hysteria 2, TUIC и Hysteria отдавали приложению пакеты пачки UDP не по порядку; исправлено в пятом форк-сабмодуле `sing-quic`.
 - [194 проверка задержки Clash API и секция `certificate`](../TASKS/194-CLASH_API_DELAY_CORE_CONTEXT/SPEC.ru.md) — проверка задержки из панели больше не показывает узел мёртвым, если адрес проверки подписан корнем из секции `certificate` конфига.
 - [195 отказ WARP сессии WireGuard после смены адреса](../TASKS/195-WG_WARP_SESSION_REFUSAL/SPEC.ru.md) — узел WARP молчал 15–20 секунд после возврата на Wi-Fi; ядро читает 16-байтный отказ WARP и сразу начинает новое рукопожатие. Проверено на живом WARP; на эмуляторе нет.
+- [198 команды `tools` через туннельный endpoint](../TASKS/198-TOOLS_ENDPOINT_START/SPEC.ru.md) — `tools fetch -o <туннельный endpoint>` падал с «not ready yet»; теперь команда поднимает этот endpoint и его цепочку `detour` и ждёт туннель. Проверено тестами; на плате нет.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.ru.md)
 
