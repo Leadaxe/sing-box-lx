@@ -227,7 +227,7 @@ the removal conditions are passive, checked by us on merges.
 | [161](../../TASKS/161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md#handshakes-of-other-proxy-nodes) (extension) | `socks`, `httpupgrade` (VLESS/VMess/Trojan) and `shadowtls` v3 on standard TLS hold the connection open without limit if the node's server accepted TCP and went silent: the SOCKS handshake and the ShadowTLS TLS wait on a context without a deadline, the upgrade exchange runs with no deadline and no context at all; the client leaving does not cancel the dial. On the SPEC 138 stand — a socks server under `kill -STOP` | `common/lxhandshake/` (a context limit after the TCP dial and a watchdog on the connection, 15 s) + marked places `// lx: handshake-timeout`: a dialer wrapper and blocks in `DialContext`/`ListenPacket` of `protocol/socks/outbound.go`, a block in `DialContext` of `transport/v2rayhttpupgrade/client.go`, a line in `protocol/shadowtls/outbound.go` (+ `protocol/shadowtls/handshake_lx.go`) | Per place: the `sing` SOCKS client limits the handshake by time itself; the `httpupgrade` client limits the upgrade exchange by time and context itself; `sing-shadowtls` or the call in `outbound.go` applies a timeout to `DefaultTLSHandshakeFunc`. On a merge check the markers; before removal run the `*handshake*_lx_test.go` of that place | **removed** by sync [166](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26, the owner's decision): upstream limited all three places itself (`8a1ddcebd` SOCKS, `27c872d81` httpupgrade, `c7f675a68` ShadowTLS); `common/lxhandshake/` and `protocol/shadowtls/handshake_lx.go` deleted, `socks`/`httpupgrade`/`shadowtls` equal the upstream ones in these places. The socks and httpupgrade tests stayed as guards of the upstream mechanism. SOCKS **brought back** by sync [171](../../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-171) (2026-12-01): upstream v1.14.7 (`67e6c92cd`) removed `SetHandshakeTimeout`; `common/lxhandshake` (`Context` + `Dialer`) and the seams in `protocol/socks/outbound.go` are in place — **holding**, ships in lx.44. httpupgrade and ShadowTLS v3 are still limited by upstream, we have no seams there |
 | [162](../../TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.md) | Proxy mode (`http`, `mixed`): a plain `http://` request to a silent site holds the connection through the node without limit even though the client has already left — while the proxy waits for the reply, nobody reads the client's socket ([issue #84](https://github.com/Leadaxe/sing-box-lx/issues/84)). CONNECT, SOCKS, TUN, HTTP/2 and HTTP/3 are not affected | the 1.15 line: `transport/http/forward_watch_lx.go` + `// lx: SPEC 162` insertions in `transport/http/forward.go` and `server_h2.go`; on 1.14 there is no patch | Upstream itself starts watching the client while waiting for the reply in the HTTP/1.x `serveForward` (as it does for HTTP/2 through the request context); on a merge check `forward.go` | holding on `lx-1.15` (2026-11-26, the package tests on loopback under `-race`, red/green); on 1.14 we do not fix — the owner's decision 2026-11-25; HTTP/2 and HTTP/3 — as in upstream |
 | [163](../../TASKS/163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.md) | A node with `tls.fragment`: if the server accepts TCP but does not acknowledge the data, the handshake hangs until the box is closed ([issue #85](https://github.com/Leadaxe/sing-box-lx/issues/85)). The ACK wait between ClientHello pieces listens only to the TLS config context, and closing the connection on the handshake timeout waits until the wait loop releases the descriptor | `common/tlsfragment/conn_lx.go` (`Close` aborts the wait before closing the socket, 10 s budget for the first write) + a field and a call in `common/tlsfragment/conn.go` (`// lx: SPEC 163`) | Upstream starts interrupting the ACK wait on the handshake context or on connection close; on merge check `conn.go` and `wait_*.go`, before removal run `conn_ackwait*_lx_test.go` | kept — red/green test on darwin under `-race`; Linux not checked on a stand, tests do not run in lx-ci (no macOS job) |
-| [170](../../TASKS/170-STUN_NAT_TYPE_RTO_CAP/SPEC.md) | NAT type detection in the STUN test through a cold node waits longer than the client timeout: the retransmit interval is `3 × the delay of the first request` with no upper bound, and the first request includes the proxy handshake; two silent filtering steps cost `14·RTO`, 33 s at a 0.8 s delay. RTO is capped at 1 s and recomputed from the smallest delay after the mapping check; retransmits are not cut. | `common/stun/rto_lx.go` + `// lx: SPEC 170` insertions in `common/stun/stun.go` | upstream caps RTO or starts computing it without the handshake |
+| [170](../../TASKS/170-STUN_NAT_TYPE_RTO_CAP/SPEC.md) | NAT type detection in the STUN test through a cold node waits longer than the client timeout: the retransmit interval is `3 × the delay of the first request` with no upper bound, and the first request includes the proxy handshake; two silent filtering steps cost `14·RTO`, 33 s at a 0.8 s delay. RTO is capped at 1 s and recomputed from the smallest delay after the mapping check; retransmits are not cut. | `common/stun/rto_lx.go` + `// lx: SPEC 170` insertions in `common/stun/stun.go` | upstream caps RTO or starts computing it without the handshake | kept; loopback test, not run with a live server through a node; shipped in `v1.14.6-lx.43` |
 | [173](../../TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) | Linux with `auto_redirect`: after sing-box stops, `rp_filter` stays 0 on all interfaces, `all` and `default` until reboot — address spoofing protection is off. Non-zero values are remembered before zeroing and restored when the last auto-redirect closes, if the key is still 0; a change, a restore and "nothing to remember" are written to the log; forwarding and `accept_ra` are as in upstream | fork `submodules/sing-tun` (`redirect_rpfilter_linux.go` + `// lx:` insertions in `redirect_linux.go`) | upstream starts restoring `rp_filter` when auto-redirect closes or stops zeroing it | kept; netns stand on an ubuntu runner: lx.45 leaves 0, with the fix the original values |
 | [175](../../TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md) | A Tailscale endpoint with a corrupted `tailscaled.state` (truncated, garbage, `null`) does not let the whole box start: tsnet cannot parse the file, `Start` returns a `json.Unmarshal` error, and the core stops everything. Any other start error of a tailscale endpoint takes the whole box down in the same way | `protocol/tailscale/start_failure_lx.go`; insertions in `endpoint.go`, `status.go`, `ping.go`, `certificate_provider.go` | Upstream starts surviving a broken state and the failure of a single endpoint on its own | kept since lx.50 |
 | [177](../../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md) | DNS server of type `udp`: one lost datagram hangs the query for the whole 10 s timeout. The transport writes the query once, and the client's repeated question waits behind the first exchange and never reaches the server. An unanswered query is repeated after 1, 2 and 4 s over the same connection, the first answer wins ([algorithm](../../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/ALGORITHM.md)); `tcp`, `tls`, `https`, `h3`, `quic` are not affected | `dns/transport/udp_retransmit_lx.go` + two `// lx: SPEC 177` insertions in `dns/transport/udp.go` | Upstream starts repeating an unanswered UDP query on its own | kept since lx.51; rule tests under `-race`, the package is in lx-ci; NanoPi stand 2026-12-08: without the fix the first query after start hangs for 10 s, with the fix it is answered in 1 s, six starts out of six |
@@ -240,13 +240,18 @@ the removal conditions are passive, checked by us on merges.
 | [190](../../TASKS/190-UPSTREAM_1_14_10_REVERTS_WATCH/SPEC.md) | *(watch, no code, 1.14 only)* Upstream v1.14.10 reverted two fixes that came in lx.56: a WireGuard tunnel that fails `device.Up()` after a network change no longer fails dials at once and is not retried (1d29ca925); the HTTP proxy no longer closes a plain `http://` request on a client read error (`sing` 46dcc7828494) | none: we do not keep our own versions on top of code upstream threw away | closes with the move to 1.15; earlier only if upstream brings the behavior back (check on every sync) or a field report makes the owner decide to fix it on 1.14 | watching (AI PM 2026-12-19, owner's command 2026-12-19) |
 | [191](../../TASKS/191-QUIC_REFUSAL_MEMORY/SPEC.md) | *(behavior change without an option, owner's decision 2026-12-19)* A QUIC connection refused by a `reject` rule on the domain gets through when the client repeats it: the refusal is forgotten with the session, the repeat carries only a part of the ClientHello, the domain stays unknown and the rule does not match. A banned site opened in Chrome 4 times of 4. Now the refused connection is remembered by source and destination address and port until 30 seconds pass without a new attempt, and its repeats get the answer of the same rule ([algorithm](../../TASKS/191-QUIC_REFUSAL_MEMORY/ALGORITHM.md)) | `route/udp_refusal_lx.go` + `// lx: SPEC 191` insertions in `route/route.go` (`routePacketConnection`, `PreMatch`), a field in `route/router.go` | Upstream keeps the verdict of a refused UDP session, or does not let a QUIC session with an incomplete ClientHello past rules on the domain; on merge check `routePacketConnection`, `actionSniff` and the UDP part of the sing-tun dispatcher | holding; rule tests under `-race` on real ClientHello fragments, `./route/` is in lx-ci; not checked on the emulator |
 | [193](../../TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md) | The `hysteria2`, `tuic` and `hysteria` clients of `sing-quic` start a goroutine per received QUIC datagram, so the packets of one UDP burst reach the session queue in scheduler order: on loopback 759 of 1000 packets of 900 bytes out of order, no loss; ~9.7 % reordered on a live game server (issue [#97](https://github.com/Leadaxe/sing-box-lx/issues/97), Grey0808); upstream `main` and the `stable`/`testing` pins have no fix, and no core seam sees the order | the fifth fork submodule `submodules/sing-quic` = [Leadaxe/sing-quic-lx](https://github.com/Leadaxe/sing-quic-lx): the line's pin + the `hysteria2` fix by Grey0808 (SagerNet/sing-quic#28) + the same change for `tuic`/`hysteria`, branches `lx` and `lx-1.15`; `replace` in `go.mod` (`lx:begin sing-quic-order`); queue size and drop policy unchanged | upstream `sing-quic` dispatches client datagrams in order and the `upstream/stable` pin carries it — remove the `replace` and the submodule. Until then every upstream `sing-quic` bump = the same two commits on top of the new pin (runbook §1.1) | holding — loopback stand 2026-12-21 on both lines: before 759/1000 (900 B) and 275/1000 (2000 B), after 0/1000; `tuic` 776 → 0; fork tests under `-race` in lx-ci; the reporter's live check on his fix |
-| [054](../../TASKS/019-URLTEST/HISTORY.md#task-054) | *(behavior change without an option, owner's decision 2026-11-26; revised 2026-12-07)* `fastest` (formerly least_test) without lx options, including with `tolerance: false`, reacts to a dial error of a live TCP and UDP connection. The error does not erase the node's record and does not change the selection by itself; the connection is opened once through another node; if it opens, the first node gets a penalty and the selection does not move to the second; if it does not open, there is no penalty and the application gets the first error; the node gets an out-of-queue check. After three penalties the node is bad and is selected only if there are no good ones; the selection leaves it without `Interrupt`. Cap 12, halving on every `interval`, reset by a manual recheck, a network change, the "all bad" valve and a restart. On the same error, except close, cancel and timeout, upstream erases the leaf's history and immediately reselects with `Interrupt`; it has no second dial within the connection | `protocol/group/urltest_penalty_lx.go`, `urltest_policy_lx.go` + marked `// lx:` places in `protocol/group/urltest.go` | Upstream starts repeating a failed connection through another node on its own, or stops erasing history on a dial error. On merge check the error handling in `URLTest.DialContext` / `ListenPacket` and the reselection in `performUpdateCheck` | kept; units `urltest_penalty_lx_test.go`; the 2026-12-07 revision is in progress, it will ship in `v1.14.7-lx.49`; the model before it — [HISTORY](../../TASKS/019-URLTEST/HISTORY.md#task-054-history) §4 |
-| [125](../../TASKS/019-URLTEST/HISTORY.md#task-125) | *(behavior change without an option, owner's decision 2026-11-26)* The tick run of least_test skips a node if its history is younger than `interval`. History is written after the probe answer, so on the next tick the node is still "fresh", and upstream probes nodes once per 2×`interval`. We have two changes: the freshness threshold is the time since the end of the previous tick run (at most `interval`), nodes are probed every `interval`; a tick that arrives earlier than `interval/2` after the end of the previous tick run is skipped entirely, and a group whose run is longer than `interval/2` probes once per 2×`interval`. The manual test and the SPEC 054 valve are not affected | `protocol/group/urltest_tick_lx.go` + marked `// lx: SPEC 125` places in `protocol/group/urltest.go` (`urlTest`, `testNodes`) | Upstream stops skipping nodes probed by the previous tick on its own: changes the `time.Since(history.Time) < interval` threshold in `urlTestBatch.test` or the ticker countdown. On merge check this condition and the ticker loop in `urlTest`. The `interval/2` pause has no counterpart upstream (there a run longer than `interval` is replaced by the next one immediately); when the threshold is removed, its fate is decided by the owner | kept; units `urltest_tick_lx_test.go` failed before the fix; A/B in the 2026-11-26 audit: a tick earlier than `interval/2` after the previous one is run by upstream, skipped by us |
-| [168](../../TASKS/019-URLTEST/HISTORY.md#task-168) | *(behavior change without an option, owner's decision 2026-11-30)* `urltest` checks of a config without lx keys follow the rules of the common layer: a selector that is a group member is checked with a single request through the active item, instead of being expanded and having all its items checked; a nested `urltest` group gets one request in a scheduled run instead of starting its own run; a UDP dial error does not erase the node's history and does not reselect immediately, but starts a TCP check of the node, no more than once per 60 s; forced runs of one group converge into one (joining the running one, a result younger than 5 s is taken without probes), and a group outside the active routing tree skips the run on a network change. Revision 2026-12-07 (owner's decision 2026-12-07): in `fastest` a TCP connection error does not erase the node's history, a dial error gets a second attempt (row 054); the selected node is probed first; the selection urgently leaves a node without history before the end of the run, with `Interrupt` per `interrupt_exist_connections`, and the run's answers are written immediately from that moment. Upstream probes nodes in list order and selects only after the end of the run. Second revision 2026-12-07 (`v1.14.8-lx.51`): the group list `GetGroups` and every `SubscribeGroups` frame carry at most 10 nodes per group (the selected one first, then the node for UDP, then in config order) and carry no check state, penalties or settings; the full set is returned by the new `GetGroup(tag)`. Upstream sends all nodes of the group in a frame | `protocol/group/urltest_runs_lx.go`, `urltest_complaint_lx.go`, `urltest_policy_lx.go` + marked `// lx: SPEC 168` places in `protocol/group/urltest.go` (`urlTestBatch.test`, `CheckOutbounds`, `URLTest`, `ListenPacket`, `InterfaceUpdated`); group list — `daemon/started_service_command_lx.go` + `// lx: SPEC 168 §6.1` in `SubscribeGroups` (`daemon/started_service.go`) | Upstream stops expanding groups in the batch probe and erasing history on a UDP error on its own, and starts merging parallel runs of a group. On merge check `urlTestBatch.test`, the error handling in `URLTest.ListenPacket` and the `checking` flag in `URLTestGroup.urlTest` | kept; units `urltest_runs_lx_test.go`, `urltest_ordered_lx_test.go`; loopback stand with a built core; not run on a device. The 2026-12-07 revision is in progress, it will ship in `v1.14.7-lx.49`. Group list — units `daemon/started_service_group_lx_test.go` |
+| [054](../../TASKS/019-URLTEST/HISTORY.md#task-054) | *(behavior change without an option, owner's decision 2026-11-26; revised 2026-12-07)* `fastest` (formerly least_test) without lx options, including with `tolerance: false`, reacts to a dial error of a live TCP and UDP connection. The error does not erase the node's record and does not change the selection by itself; the connection is opened once through another node; if it opens, the first node gets a penalty and the selection does not move to the second; if it does not open, there is no penalty and the application gets the first error; the node gets an out-of-queue check. After three penalties the node is bad and is selected only if there are no good ones; the selection leaves it without `Interrupt`. Cap 12, halving on every `interval`, reset by a manual recheck, a network change, the "all bad" valve and a restart. On the same error, except close, cancel and timeout, upstream erases the leaf's history and immediately reselects with `Interrupt`; it has no second dial within the connection | `protocol/group/urltest_penalty_lx.go` (its header is marked `SPEC 168`), `urltest_policy_lx.go`; the history erase is one function `deleteHistoryOnDialError` (`protocol/group/conntest_lx.go`), its `// lx:` calls in `URLTest.DialContext` and `URLTest.ListenPacket` (`protocol/group/urltest.go`) | Upstream starts repeating a failed connection through another node on its own, or stops erasing history on a dial error. On merge check the error handling in `URLTest.DialContext` / `ListenPacket` and the reselection in `performUpdateCheck`. This is one check for TCP and UDP: both branches go through `deleteHistoryOnDialError`, and row 168 no longer checks the UDP branch | kept; units `urltest_penalty_lx_test.go`; the 2026-12-07 revision shipped in `v1.14.7-lx.49`; the model before it — [HISTORY](../../TASKS/019-URLTEST/HISTORY.md#task-054-history) §4 |
+| [125](../../TASKS/019-URLTEST/HISTORY.md#task-125) | *(behavior change without an option, owner's decision 2026-11-26)* The tick run of least_test skips a node if its history is younger than `interval`. History is written after the probe answer, so on the next tick the node is still "fresh", and upstream probes nodes once per 2×`interval`. We have two changes: the freshness threshold is the time since the end of the previous tick run (at most `interval`), nodes are probed every `interval`; a tick that arrives earlier than `interval/2` after the end of the previous tick run is skipped entirely, and a group whose run is longer than `interval/2` probes once per 2×`interval`. The manual test and the SPEC 054 valve are not affected | `protocol/group/urltest_tick_lx.go`, the freshness threshold in `testNodes` (`protocol/group/urltest_hooks_lx.go`) + summary `// lx: … SPEC 125` marks in `protocol/group/urltest.go` (`urlTest`) | Upstream stops skipping nodes probed by the previous tick on its own: changes the `time.Since(history.Time) < interval` threshold in `urlTestBatch.test` or the ticker countdown. On merge check this condition and the ticker loop in `urlTest`. The `interval/2` pause has no counterpart upstream (there a run longer than `interval` is replaced by the next one immediately); when the threshold is removed, its fate is decided by the owner. The freshness window is also read by the urgent leave of 168 (`urltest_urgent_lx.go`): on removal it is replaced with `interval`, not deleted | kept; units `urltest_tick_lx_test.go` failed before the fix; A/B in the 2026-11-26 audit: a tick earlier than `interval/2` after the previous one is run by upstream, skipped by us |
+| [168](../../TASKS/019-URLTEST/HISTORY.md#task-168) | *(behavior change without an option, owner's decision 2026-11-30)* `urltest` checks of a config without lx keys follow the rules of the common layer: a selector that is a group member is checked with a single request through the active item, instead of being expanded and having all its items checked; a nested `urltest` group gets one request in a scheduled run instead of starting its own run; a UDP dial error does not erase the node's history and does not reselect immediately, but starts a TCP check of the node, no more than once per 60 s; forced runs of one group converge into one (joining the running one, a result younger than 5 s is taken without probes), and a group outside the active routing tree skips the run on a network change. Revision 2026-12-07 (owner's decision 2026-12-07): in `fastest` a TCP connection error does not erase the node's history, a dial error gets a second attempt (row 054); the selected node is probed first; the selection urgently leaves a node without history before the end of the run, with `Interrupt` per `interrupt_exist_connections`, and the run's answers are written immediately from that moment. Upstream probes nodes in list order and selects only after the end of the run. Second revision 2026-12-07 (`v1.14.8-lx.51`): the group list `GetGroups` and every `SubscribeGroups` frame carry at most 10 nodes per group (the selected one first, then the node for UDP, then in config order) and carry no check state, penalties or settings; the full set is returned by the new `GetGroup(tag)`. Upstream sends all nodes of the group in a frame | `protocol/group/urltest_runs_lx.go`, `urltest_complaint_lx.go`, `urltest_policy_lx.go` + marked `// lx: SPEC 168` places in `protocol/group/urltest.go` (`urlTestBatch.test`, `CheckOutbounds`, `URLTest`, `ListenPacket`, `InterfaceUpdated`); group list — `daemon/started_service_command_lx.go` + `// lx: SPEC 168 §6.1` in `SubscribeGroups` (`daemon/started_service.go`) | Two checks, removed independently; these are hotfixes inside the urltest feature task. (1) Upstream stops expanding groups in the batch probe on its own — check `urlTestBatch.test` (`testGroupMemberLx`). (2) Upstream starts merging parallel runs of a group on its own — check the `checking` flag in `URLTestGroup.urlTest`. Erasing history on a UDP error is checked in row 054 | kept; units `urltest_runs_lx_test.go`, `urltest_ordered_lx_test.go`; loopback stand with a built core; not run on a device. The 2026-12-07 revision shipped in `v1.14.7-lx.49`. Group list — units `daemon/started_service_group_lx_test.go` |
 | [194](../../TASKS/194-CLASH_API_DELAY_CORE_CONTEXT/SPEC.md) ([issue #96](https://github.com/Leadaxe/sing-box-lx/issues/96)) | A root from the `certificate` section is trusted by traffic and by the group's own checks, but not by the delay test of the Clash API: `/proxies/{name}/delay` answers 503, `/group/{name}/delay` an empty `{}`, as for a dead node. The handlers measure outside the core context (no `BaseContext`, the single test from `context.Background()`), so the HTTPS test loses the certificate store and the NTP clock | `experimental/clashapi/server.go` (`BaseContext` — the core context), `experimental/clashapi/proxies.go` (the single test from `server.ctx`), `// lx: SPEC 194`; guard `experimental/clashapi/delay_lx_test.go` | Upstream itself gives the delay handlers the core context (a base context of the server or of the test); on a merge check both markers, before removal run `delay_lx_test.go` | holding; red/green units, a loopback stand with a self-signed root on both lines; ships after lx.58 |
 | [195](../../TASKS/195-WG_WARP_SESSION_REFUSAL/SPEC.md) | A WARP node over WireGuard is silent for 15–20 seconds after a return to Wi-Fi: WARP refuses the old session from a new address with a 16-byte datagram, the WireGuard library drops it unread. The core reads the refusal and starts a new handshake at once; the current keys stay. |
 
 ## Entry breakdown
+
+A breakdown is written only for entries that carry a lesson — a conclusion that goes
+beyond the fix itself and will help on other entries or on a merge. The other entries
+get no breakdown: their substance is in the register row and in the task. The owner's
+decision of 2026-12-21; breakdowns written before it stay.
 
 **010 — GRO split-brain.** UDP_GRO was enabled while the receive path was
 linux-only, so Android received coalesced packets and did not split them.
@@ -581,6 +586,147 @@ packet is cut, and not only where it is accepted. And a second one: "one point f
 up to the engine that takes data from this point but applies it itself; the guard must look at
 the wire, not at a struct field.
 
+**090/091 — defects the apps were hiding.** Both entries came not from a complaint but
+from the DRIFT inventory: the LxBox and launcher sessions compared which values they
+accept themselves against what the core accepts. 090 — a REALITY `short_id` longer than
+16 hex characters brings down the whole process: `hex.Decode` writes past the end of
+`[8]byte`, and the upstream length check that follows is dead — control never reaches
+it. The code is as old as REALITY, more than three years in upstream, and our users were
+not hit only because LxBox and the launcher drop such a value themselves. 091 — a typo
+in `tuic.udp_relay_mode` silently means `native`: the `switch` has no `default` branch,
+while the neighbouring `congestion_control` answers the same typo with an error.
+
+A register lesson: a check in the app does not close a defect in the core — the core has
+consumers without it: a hand-written config, another client. Comparing consumers'
+contracts finds what a complaint will never bring: while the app protects its users,
+there is no one to complain. And a second one, about reading code: a check placed after
+the operation it is meant to guard guards nothing; a check is read together with what
+comes before it.
+
+**072 — a window closed, not a class.** A family of field failures of a WG endpoint with
+`detour` arrived as three dumps. On the first two (a 54-minute freeze on 2026-08-12 and a
+SIGSEGV on 2026-08-16) rc.2 shipped two fixes: a start/stop gate and a deadline on the
+bind dial. The third dump was taken on rc.2 with both fixes in the binary — and again a
+freeze, 38 minutes. "Add a timeout to the dial" had already been done and did not work
+because of two holes in XHTTP. The 050 watchdog was released on `created`, but `created`
+also closes when raising the stream fails: the VLESS handshake Write hung in a pipe no
+one would read, with no watchdog left. And XHTTP requests rode on the dial context, so
+the 15-second deadline from rc.2, once it fired, tore down the live stream: every healthy
+detour-conn was recreated every 15 s and rolled the dice on the same hole again. Two
+weeks later (077) the same context struck from the other side: upstream's DNS pool
+cancels the dial context right after the dial returns, as the `net.Dialer` contract
+allows, and got a broken conn.
+
+A register lesson: a dump taken after a fix checks the class, not the window; a fix based
+on one dump closes exactly the path visible in it. And a second one: a deadline or a
+cancellation belongs to the lifetime it bounds. The dial context ends with the dial; a
+connection, a watchdog or a shared session tied to it either dies with it or lives
+someone else's life. The same class later surfaced in 152: the underlay of a shared
+tunnel session was dialed in the context of the first user connection, inherited its
+"external" mark, and the selector did not tear it down on a node switch.
+
+**136/139 — the patch shifted the timing, and the race was someone else's.** `Box.Start`
+stalled for 10–16 s (issue #49): upstream `ReferenceManager.Start` called `update()`
+synchronously, and through an unused mux outbound it ran into the sing-mux lock that the
+URL test holds for the whole network dial. 136 moved the first `update()` into a
+goroutine, and its unit test, `-race` included, was green. A week later the 139 stand
+under `-race` went red elsewhere: upstream's `urltest` group writes the selected node
+under a lock, while `Select`, `Now` and `References` read it without one. The race had
+lived in upstream code before but stayed silent; after 136 the `References` read at start
+coincided with the write of the selection. It was closed with a separate lock (139); sync
+166 removed it — upstream made the fields atomics.
+
+A register lesson: a patch that changes when and in which goroutine upstream code runs
+changes not its own code but the schedule of its neighbours. Its own unit test checks
+what it was made for — that the start does not wait — and does not see who else reads
+the same fields. Such a patch is run under `-race` on the whole scenario, neighbours
+included. Related to 084: there a wrapper changed the lock order, here a goroutine
+changed the access order, and not a single line of the foreign code was touched.
+
+**147/184 — a second start in the same process.** Upstream thinks of the core as a
+process: the CLI ends the process together with the Box, and everything the process owns
+goes with it. With us the core starts again inside a live process: LxBox on Android, a
+command server for every latency check, a watchdog restart. 147 (issue #61): bbolt holds
+`flock` on its own open file description, so a second `Open` in the same process
+conflicts; `cache.db` is closed by the last step of `Scope.Close`, and a Box hung anywhere
+in shutdown holds the file forever. The new Box waits 10 s for it and fails to start —
+users were helped only by force-stop and by deleting the file, losing the cache. 184:
+every start left the previous instance alive, 9–10 MB at a thousand nodes: the process
+std logger pointed at the instance, report recorders of the new server captured the
+previous instance's logger, objects handed to the platform held the instance. On a stand
+with 986 nodes six starts gave 18 → 63 MB and six live instances. Upstream later closed
+two parts of three itself.
+
+A register lesson: everything process-wide — a file lock, a global logger, references
+handed to the platform — in our model carries the previous instance into the next one,
+as a lock or as memory. A "start and stop" test does not see this class; its stand is
+several starts in a row in one process, including after a shutdown that did not return.
+
+**150/157 — a detour-conn is not a socket.** Upstream code is written and tested against
+a kernel socket and relies on its contract without naming it. `detour` puts a proxy
+connection in place of the socket — the same interface, different behaviour. 150: a
+kernel socket silently truncates a datagram that does not fit the buffer, while sing's
+packet readers over a stream detour answer `io.ErrShortBuffer`; quic-go treats that as
+fatal and closes the transport. Seconds after an h3 session is up WARP sends PMTU probes
+1–10 bytes longer than 1452 — and every MASQUE h3 tunnel through such a detour died;
+upstream `hysteria2` and `tuic` carry the same defect. 157: plain TCP survives parallel
+`Write`s (`net.TCPConn` holds its own lock), while VLESS and sing-mux write the protocol
+header on the first `Write` under a bare `bool`, and stream DNS from many goroutines sent
+it twice — `short read` up to 190 per second. The third item of the same contract is
+deadlines: 146 closed it in our MASQUE.
+
+A register lesson: upstream tests on `net.Dial` and loopback cannot see such a defect by
+construction — the kernel socket fulfils the contract itself. A new consumer of a
+connection through `detour` is checked on three items — deadlines, a read into a short
+buffer, parallel writes — and the stand goes through a stream detour, not a socket. The
+fix goes into the consumer or into a wrapper that gives the detour-conn kernel semantics:
+libraries that break the `net.Conn` contract are not forked for this.
+
+**158/160 — the per-packet cost depends on the hardware.** 158 came from KeenProxy: on a
+Keenetic a WG tunnel at 300–400 Mbit/s bloated memory to ~300 MB — upstream
+`wireguard-go` carries a 64 KB buffer with the packet through the queues. Our first rework
+copied the packet into a small buffer only when the queue was long: a measurement on a
+Mac M1 Pro showed the copy cost +7–8 % per packet. On the NanoPi (Cortex-A55) the same
+copy came out at −3.7 to +0.9 % against the base — the slot stays in cache — and the
+budget mechanism bought speed that the target device class does not have, at the price
+of 8 MB and a counter on which review had already found a leak. The profile KeenProxy
+sent in reply showed, besides, that we were fixing the smaller half: the largest spot was
+on the send side. 160 was found by the same stand: a tunnel without `detour` sent 22 %
+slower than the same tunnel through `detour` → `direct`. An extra layer does not make a
+path faster, so the shorter path was doing extra work: the socket layer zeroed all 128
+prepared messages after every send.
+
+A register lesson: the per-packet cost of a patch is measured on the target hardware
+class, not on the developer's machine — on M1 the sign can be reversed; variants are
+compared by a switch in one binary, because relinking alone shifts the result by
+percents. And before the fix, take the reporter's profile: it shows which half to fix.
+
+**161/162/163 — a wait that does not hear the client leave, and a removal that is not
+forever.** Three entries in a row about one class: the server accepted TCP and went
+silent, and resources are held without limit. 161: sing's HTTP client stops waiting for
+the CONNECT reply only on context cancellation; closing the client connection never
+reaches it — 768 attempts on the stand left 777 goroutines and 1546 fds. 162: while the
+proxy waits for the site's reply, no one reads the client socket, and the client's
+departure goes unnoticed. 163: the ACK wait between ClientHello pieces listens only to the
+TLS config context, while the close on handshake timeout waits for that loop to release
+the descriptor. In every case the departure arrives on one channel and the wait listens
+to another.
+
+161 was removed by sync 166: `sing` started bounding CONNECT itself. The tests were kept
+as guards of the upstream mechanism, and on sync 171 they stopped compiling — v1.14.7
+removed `HandshakeTimeout`; the patch was brought back. The return revealed that the
+deleted patch file had carried someone else's load: the SPEC 138 translation of a
+destination refusal in the HTTP outbound was called only from `handshake_lx.go`, sync 166
+lost that part, and it never reached a stable release. In v1.14.10 upstream reverted two
+more of its fixes that had arrived in lx.56 — one of them partly closed 162 on 1.14;
+entry 190 tracks them.
+
+A register lesson: for every network wait ask what will interrupt it if the peer is
+silent and the client has left — and check that this signal reaches the wait. And a
+second one: removal is not the end of an entry. Upstream may drop its fix in the next
+version; on removal the behaviour tests stay as guards of the upstream mechanism, and
+before a patch file is deleted, check who else calls it.
+
 ## Maintenance notes
 
 - **We have not filed upstream issues.** For 028/029/030/039/040/041/045 nothing
@@ -597,11 +743,23 @@ the wire, not at a struct field.
   (040 — by live recoveries), or by an owner's decision based on the fact of
   operation: 028/029/030/041 have long been in releases, and the tail of tasks `I`/`O`
   was closed this way on 2026-09-24.
-- **A new hotfix is a task of its own.** A hotfix with its own cause and its own
-  removal condition gets its own number in `SPECS/TASKS/` and a register row
-  that points at that task — even when the code sits next to an existing
-  one: written into another task, it cannot be removed separately and gets
-  lost in that task's history. The number is given at once, together with the brief. Only
-  an extension of the same hotfix (the same cause, the same removal
-  condition — as 161) and a fix of our own code found along the way go into
-  the history of an existing task. Owner's decision of 2026-12-21: 193 and 194 were opened this way.
+- **A new hotfix is a task of its own.** A hotfix with its own cause gets its
+  own number in `SPECS/TASKS/` and a register row that points at that task,
+  even when the code sits next to an existing one: written into another task,
+  it gets lost in that task's history. The number is given at once, together
+  with the brief. A hotfix goes in as a branch of an existing task only when
+  the cause is the same: 087 (Safari) is a branch of 086 (Firefox), the second
+  row of 161 is the same handshakes without a deadline on other proxies.
+  Neighbouring code, a shared file or a shared area are no reason. A fix of
+  our own code found along the way goes into the history of the task where it
+  was found.
+- **A register row for every removal check.** The register is kept by checks,
+  not by folders. Every upstream patch that is removed separately gets its own
+  row with its own removal condition, even inside one task (the two rows of
+  161). One check with several branches is one row (054: erasing history on
+  TCP and UDP). A hotfix inside a feature task is marked as a hotfix in its
+  row (168 in urltest).
+- **In force from 2026-12-21.** Entries opened earlier under the "one area —
+  one task" rule (054, 125 and 168 in the urltest history) are not moved into
+  folders of their own; their register rows are split by checks. Owner's
+  decision of 2026-12-21: 193 and 194 were opened this way.

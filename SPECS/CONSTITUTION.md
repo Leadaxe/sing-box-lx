@@ -96,6 +96,10 @@ the feature is rethought, not item 1.
 - **One area of responsibility — one owner task.** If work (merge, refactor, fix, new
   feature) touches the area of an existing task, its `SPEC.md` is edited, and no parallel
   spec is created for "the same thing from another angle". A sign of violation: two specs describe the mechanism of one subsystem.
+  The exception is hotfixes, that is patches of upstream code with a removal condition. A hotfix
+  with its own cause gets its own task even inside the area of an existing one, and two such
+  specs side by side are not a violation. When a hotfix is a task of its own and when it is a
+  branch of an existing one is decided by [HOTFIXES](FEATURES/004-HOTFIXES/FEATURE.md).
 - **SPEC.md = current state, not chronology.** Diary-style notes in SPEC.md are forbidden; when the
   architecture changes, SPEC.md is rewritten, and the old text with its rationale goes to `HISTORY.md` in the same folder.
 - **Extensions of the libbox command protocol** are isolated under the special mode of §3.6 — the only
