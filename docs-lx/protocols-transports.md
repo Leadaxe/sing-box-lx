@@ -1033,8 +1033,7 @@ keep_alive_period=30s: all defaults.)
    handshake stages.
 
 **📖 Status.** Checked on live WARP over `h3` and `h2` on a router (OpenWrt, arm64): `warp=on`,
-sleep and wake-up work, and nested WireGuard and AmneziaWG with `detour` to the endpoint work. `masque-client` was not checked on a
-phone.
+sleep and wake-up work, and nested WireGuard and AmneziaWG with `detour` to the endpoint work.
 
 ---
 

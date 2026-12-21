@@ -28,6 +28,14 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### v1.15.0-lx.1-rc.9
+
+Девятый пререлиз линии 1.15 с ветки `lx-1.15`, без синка с апстримом (база прежняя — `v1.15.0-beta.4`).
+
+- ⚠️ **Outbound `masque` удалён, WARP по MASQUE — только endpoint `masque-client`** ([MASQUE на апстримном транспорте](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md), решение владельца 2026-12-21). Конфиг с `"type": "masque"` в `outbounds` больше не загружается: `unknown outbound type: masque`. Старую запись ядро не переводит: узел переписывается вручную или генератором как `masque-client` в `endpoints` с `profile: cloudflare`, `private_key`, `public_key` и `address` — [таблица перехода](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/protocols-transports.ru.md#310-переход-с-outboundа-masque). Вместе с узлом ушли его ключи `vhttp`, `ip`, `ipv6`, `uri`, `network_list`, узловой `idle_timeout` и `profile: standard`; версию HTTP задаёт апстримный `version`, срок сна — один ключ `lx.masque.idle_timeout` на все `masque-client`.
+  - Туннель `masque-client` идёт за выбором группы в `detour`: после смены узла в `selector` он поднимается через новый узел примерно за секунду, по HTTP/2 и по HTTP/3 (тест `TestMASQUEFollowsDetourGroup`).
+- 📝 **Документация MASQUE переписана под `masque-client`**: раздел README, [справочник ключей](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/protocols-transports.ru.md#3-masque-connect-ip--warp), [раздел конфига](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/lx-config.ru.md#4-masque--cloudflare-warp), [как устроен MASQUE](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/masque-explained.ru.md), описание фичи. Исправлено: `masque-client` и его HTTP/3 собираются в любой сборке, тег `with_quic` для них не нужен.
+
 #### v1.15.0-lx.1-rc.8
 
 Восьмой пререлиз линии 1.15 с ветки `lx-1.15`, без синка с апстримом (база прежняя — `v1.15.0-beta.4`): те же три исправления, что на линии 1.14 в `v1.14.10-lx.59`.

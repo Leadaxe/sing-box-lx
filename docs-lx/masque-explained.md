@@ -302,7 +302,7 @@ There is no profile: the `connect-ip` token, addresses assigned by the server, t
 
 ## 8. Verification
 
-The `cloudflare` profile was checked on real WARP over HTTP/3 and over HTTP/2 on a router (OpenWrt, arm64): traffic flows, the tunnel sleeps and comes up again, and nested WireGuard and AmneziaWG with `detour` to it work. A synthetic stand does not reproduce WARP behavior, so the profile is checked only this way. `masque-client` was not checked on a phone.
+The `cloudflare` profile was checked on real WARP over HTTP/3 and over HTTP/2 on a router (OpenWrt, arm64): traffic flows, the tunnel sleeps and comes up again, and nested WireGuard and AmneziaWG with `detour` to it work. A synthetic stand does not reproduce WARP behavior, so the profile is checked only this way.
 
 ## 9. Common failures
 

@@ -1025,8 +1025,7 @@ keep_alive_period=30s — всё по умолчанию.)
    стадий рукопожатия нет.
 
 **📖 Статус.** Проверено на живом WARP по `h3` и `h2` на роутере (OpenWrt, arm64): `warp=on`,
-сон и пробуждение работают, вложенные WireGuard и AmneziaWG с `detour` на endpoint работают. На
-телефоне `masque-client` не проверялся.
+сон и пробуждение работают, вложенные WireGuard и AmneziaWG с `detour` на endpoint работают.
 
 ---
 

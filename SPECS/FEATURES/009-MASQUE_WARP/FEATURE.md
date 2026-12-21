@@ -145,8 +145,10 @@ application traffic → internal IP stack → IP packets → into the tunnel
 - **The outer QUIC to the server starts at `mtu + 51`**, so that an
   inner packet of `mtu` bytes fits a datagram from the first packet, not
   after the first PMTUD probe.
-- **Following a change of the group's choice in `detour`** was provided by the removed outbound;
-  for `masque-client` it is not verified.
+- **The tunnel follows the group's choice in `detour`.** When the group changes its node, it
+  closes the connections it carried, the tunnel's connection to the server among them; the
+  endpoint brings the tunnel up again through the new node, in about a second. The stand uses a
+  `selector`, HTTP/2 and HTTP/3: `TestMASQUEFollowsDetourGroup` in `lx-test/hostingress`.
 
 ## Tasks of the feature
 
