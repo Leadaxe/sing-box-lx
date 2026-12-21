@@ -10,7 +10,7 @@ written by these rules, every rule has a test with its number in the name. A fin
 a review first edits this document.
 
 §10 — the 1.15 line: the form `{auto, ipv6_probe}`, the `auto` checks and the IPv6 probe of
-nodes. Status of §10: waits for the owner's approval; no code. On the 1.14 line §10 does not apply.
+nodes. Status of §10: approved by the owner on 2026-12-22; the implementation is under way. On the 1.14 line §10 does not apply.
 
 ## 1. Model
 
@@ -441,7 +441,7 @@ flow dispatcher as they are.
 
 ## 10. The 1.15 line: `auto` and `ipv6_probe`
 
-Status: waits for the owner's approval. The decisions it rests on are the owner's, 2026-12-21 —
+Status: approved by the owner on 2026-12-22, whole. The decisions it rests on are the owner's, 2026-12-21 —
 2026-12-22, and of AI PM on the questions Q1–Q7, 2026-12-22 (§10.8). On the 1.15 line §1–§9 keep
 acting, except what this section replaces: C1–C3 (by K1–K6), C6 (by K8), the row "every other type
 passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of v1.14.10-lx.57.

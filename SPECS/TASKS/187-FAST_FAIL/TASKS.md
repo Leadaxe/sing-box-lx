@@ -29,7 +29,7 @@ The 1.15 line (`auto` and `ipv6_probe`, ALGORITHM §10, PLAN §7):
 
 - [x] The owner's decisions on the form, `auto` and the probe (2026-12-21 — 2026-12-22).
 - [x] ALGORITHM §10, SPEC, PLAN §7, FEATURE 023 — drafts.
-- [ ] The owner approves ALGORITHM §10 whole, the AI PM decisions on Q1–Q7 included.
+- [x] The owner approves ALGORITHM §10 whole, the AI PM decisions on Q1–Q7 included (2026-12-22).
 - [ ] `option/lx_fast_fail.go` on `lx-1.15`: the form K1–K9; tests.
 - [ ] The facts of `auto`: `network`, `direct` by its interface, `socks` 4/4a, `tailscale` routes.
 - [ ] The probe: mark, TLS handshake, `ttl`, reset, log lines; the first-bytes trigger.

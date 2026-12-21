@@ -6,7 +6,7 @@
 |------|----------|
 | Type | Product feature |
 | Build tag | — (off by default; a config without the keys behaves as upstream) |
-| State | O — task [187](../../TASKS/187-FAST_FAIL/SPEC.md): the 1.14 line released in v1.14.10-lx.57; the 1.15 line (`auto`, `ipv6_probe`) waits for the owner's approval of ALGORITHM §10, no code |
+| State | O — task [187](../../TASKS/187-FAST_FAIL/SPEC.md): the 1.14 line released in v1.14.10-lx.57; the 1.15 line (`auto`, `ipv6_probe`) ALGORITHM §10 approved by the owner on 2026-12-22, the implementation is under way |
 
 ## Purpose
 
