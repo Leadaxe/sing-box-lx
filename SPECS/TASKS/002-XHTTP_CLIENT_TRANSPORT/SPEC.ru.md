@@ -146,7 +146,7 @@ sing-box-extended; все `omitempty`):
 ### 4.3 Зона касания upstream
 
 Без изменений против v1: ровно `option/v2ray_transport.go` (уже прокидывает весь `XHTTPOptions`),
-`constant/v2ray.go`, `transport/v2ray/transport.go` (registry). Все новые поля и логика — в новых файлах
+`constant/v2ray.go`, `transport/v2ray/transport.go` (помеченный блок перед апстримным `switch`, который ищет тип в `registry.go`; сам `switch` не тронут). Все новые поля и логика — в новых файлах
 (`option/v2ray_xhttp.go`, `transport/v2rayxhttp/*`).
 
 ### 4.4 TLS/Reality
