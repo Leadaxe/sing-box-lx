@@ -25,6 +25,7 @@ func TestFastFailFactsLx(t *testing.T) {
 		{version: "4", socks4: true, networks: []string{N.NetworkTCP}},
 		{version: "4a", socks4: true, networks: []string{N.NetworkTCP}},
 		{version: "4a", uot: true, socks4: true, networks: []string{N.NetworkTCP, N.NetworkUDP}},
+		{version: "4", uot: true, socks4: true, networks: []string{N.NetworkTCP}},
 		{version: "5", network: N.NetworkTCP, socks4: false, networks: []string{N.NetworkTCP}},
 	}
 	for _, test := range cases {
