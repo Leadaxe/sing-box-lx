@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — a `masque-client` endpoint finds out that the path does not carry full-size packets over HTTP/3 and moves the tunnel to HTTP/2 ([issue #101](https://github.com/Leadaxe/sing-box-lx/issues/101)) |
-| Status | N (new) — the behaviour and the config are agreed with the owner; [ALGORITHM.md](ALGORITHM.md) waits for the owner's approval; no code |
+| Status | I (implemented) — in `lx-1.15`, not released; [ALGORITHM.md](ALGORITHM.md) is approved by the owner 2026-12-22. Checked: unit tests of the rules and the scenarios with substituted time, an endpoint from a config on a loopback HTTP/3 and HTTP/2 server, under `-race`. There the tight path is a server that does not answer the full-size ping. Not checked: a real path of MTU 1280 and the 1 MB download (acceptance 1), a live WARP on the board (acceptance 9) |
 | Source | the owner's decisions of 2026-12-21 ([HISTORY](HISTORY.md)); a measurement on a path with MTU 1280 |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 | Lines | 1.15 (`lx-1.15`) only |
@@ -105,7 +105,12 @@ In an endpoint, replacing the shared list:
 | Event | Level |
 |---|---|
 | the tunnel is reopened over HTTP/2 by the verdict: `path is too tight for HTTP/3, reopening over HTTP/2` | WARN |
-| the probe passed; no verdict; a repeat | DEBUG |
+| the probe passed: `path probe passed, staying on HTTP/3` | DEBUG |
+| no verdict, repeat 1 is ahead: `path probe has no verdict, repeating after the next inbound packet` | DEBUG |
+| no verdict, repeat 2 is ahead: `path probe has no verdict, repeating 15s after the previous repeat` | DEBUG |
+| no verdict, no repeats are left: `path probe has no verdict, no more repeats` | DEBUG |
+| a repeat: `path probe: repeat 1`, `path probe: repeat 2` | DEBUG |
+| the tunnel has no address family of any target in the list: `path probe has no target of an address family of the tunnel` | DEBUG |
 
 ## Not covered
 

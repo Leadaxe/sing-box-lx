@@ -4,8 +4,7 @@
 
 **Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
 
-Status: waits for the owner's approval. The rules marked "owner" were agreed on
-2026-12-21; the values marked "proposed" in section 2 were not discussed.
+Status: approved by the owner 2026-12-22 together with the values of section 2.
 
 ## 1. Model
 
@@ -28,10 +27,10 @@ Status: waits for the owner's approval. The rules marked "owner" were agreed on
 | Attempts of each ping | 3 | owner |
 | Second repeat without a verdict | 15 s after the first repeat | owner |
 | Full-size ping | an IP packet exactly as large as the MTU of the tunnel over HTTP/3 (after [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md): `min(mtu, 1412)`) | owner ("the whole mtu") |
-| Small ping | an IP packet of 64 bytes for IPv4, 84 for IPv6 | proposed |
-| Wait for one attempt | 1 s | proposed |
-| Targets in one list | at most 8 | proposed |
-| `enabled` when the key is absent | `true` | proposed |
+| Small ping | an IP packet of 64 bytes for IPv4, 84 for IPv6 | approved by the owner 2026-12-22 |
+| Wait for one attempt | 1 s | approved by the owner 2026-12-22 |
+| Targets in one list | at most 8 | approved by the owner 2026-12-22 |
+| `enabled` when the key is absent | `true` | approved by the owner 2026-12-22 |
 
 ## 3. When the probe runs
 

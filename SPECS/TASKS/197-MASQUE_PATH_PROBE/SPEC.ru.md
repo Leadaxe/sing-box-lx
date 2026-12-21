@@ -7,7 +7,7 @@
 | Поле | Значение |
 |-------|-------|
 | Тип | F (фича) — endpoint `masque-client` выясняет, что путь не несёт пакеты полного размера по HTTP/3, и переводит туннель на HTTP/2 ([issue #101](https://github.com/Leadaxe/sing-box-lx/issues/101)) |
-| Статус | N (новая) — поведение и конфиг согласованы с владельцем; [ALGORITHM.ru.md](ALGORITHM.ru.md) ждёт утверждения владельцем; кода нет |
+| Статус | I (реализована) — в `lx-1.15`, не выпущена; [ALGORITHM.ru.md](ALGORITHM.ru.md) утверждён владельцем 2026-12-22. Проверено: юнит-тесты правил и сценариев с подменённым временем, endpoint из конфига на петлевом сервере HTTP/3 и HTTP/2, под `-race`. Тесный путь там изображает сервер, который не отвечает на пинг полного размера. Не проверено: настоящий путь с MTU 1280 и загрузка 1 МБ (приёмка 1), живой WARP на плате (приёмка 9) |
 | Источник | решения владельца от 2026-12-21 ([HISTORY](HISTORY.md)); замер на пути с MTU 1280 |
 | Логика | [ALGORITHM.ru.md](ALGORITHM.ru.md) — источник истины для правил; этот файл их пересказывает |
 | Линии | только 1.15 (`lx-1.15`) |
@@ -104,7 +104,12 @@ Endpoint уходит с HTTP/3, только когда соединение HT
 | Событие | Уровень |
 |---|---|
 | туннель переоткрыт по HTTP/2 по вердикту: `path is too tight for HTTP/3, reopening over HTTP/2` | WARN |
-| проба прошла; вердикта нет; повтор | DEBUG |
+| проба прошла: `path probe passed, staying on HTTP/3` | DEBUG |
+| вердикта нет, впереди повтор 1: `path probe has no verdict, repeating after the next inbound packet` | DEBUG |
+| вердикта нет, впереди повтор 2: `path probe has no verdict, repeating 15s after the previous repeat` | DEBUG |
+| вердикта нет, повторов больше не будет: `path probe has no verdict, no more repeats` | DEBUG |
+| повтор: `path probe: repeat 1`, `path probe: repeat 2` | DEBUG |
+| у туннеля нет семейства адресов ни одного адреса из списка: `path probe has no target of an address family of the tunnel` | DEBUG |
 
 ## Что не покрыто
 
