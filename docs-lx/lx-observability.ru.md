@@ -3,9 +3,9 @@
 > EN: [lx-observability.md](lx-observability.md) · Фича: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md)
 
 Это дополнения клиентского API, а не конфига: методы на `CommandClient` libbox (нативный
-gRPC-канал управления). Все они за тегом `with_lx_command`, их вызывает LxBox. В конфиг-файл
-sing-box они ничего не добавляют: методы появляются в сборке с тегом, а вызывает их клиент. Без
-тега методов нет, и демон обслуживает только апстримный набор команд. Разбор — в [фиче
+gRPC-канал управления), их вызывает LxBox. В конфиг-файл sing-box они ничего не добавляют.
+Клиентские методы есть в любой сборке libbox; ядро отвечает на них, если собрано с
+`with_lx_command`, а без тега вызов возвращает `Unimplemented`. Разбор — в [фиче
 OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md).
 
 Методы, которые форк добавляет в `CommandClient`:
@@ -94,6 +94,25 @@ OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md).
 - **`SetEndpointEnabled(tag, enabled)`** — выключает или включает WG/AWG-endpoint на ходу
   ([lx-energy.ru.md §12](lx-energy.ru.md#12-ручной-переключатель-выключает-endpoint-без-правки-конфига)). Возвращает
   объект `EndpointToggleResult`; его поле `State` — состояние endpoint'а после вызова.
+- **`GetWireGuardStatus(tag)`** — отдаёт статус одного WG/AWG-endpoint'а: состояние устройства,
+  время простоя, а по каждому пиру — рукопожатие, адрес и трафик. Вызов не собирает и не будит
+  устройство.
+- **`GetTailscaleStatus(tag)`** — отдаёт статус одного Tailscale-endpoint'а, тот же объект, что
+  приходит в `SubscribeTailscaleStatus`, прочитанный в момент вызова: по каждому пиру путь
+  (`direct` / `peer_relay` / `derp`) и последнее рукопожатие.
+- **`TailscaleLogin(tag, authKey)`** — логинит Tailscale-endpoint с новым ключом без перезапуска
+  ядра; пустой ключ начинает интерактивный вход, `AuthURL` приходит в статусе.
+- **`GetURLViaOutbound(tag, link, timeout, maxBytes, headers)`** — отправляет HTTP GET через один
+  outbound или endpoint и отдаёт код ответа, заголовки, редиректы и тело (по умолчанию 256 КиБ, не
+  больше 1 МиБ). Это настоящий трафик, и спящий endpoint он будит
+  ([lxd-grpc-api.ru.md](lxd-grpc-api.ru.md)).
+- **`StartConnectionTest(request, handler)`** — проверяет соединение по правилам маршрутизации или
+  через узел и отдаёт этапы по одному, затем результат
+  ([lxd-grpc-api.ru.md](lxd-grpc-api.ru.md)).
+- **`StartSTUNTestWithStages(server, tag, handler)`** — это `StartSTUNTest`, который с пустым тегом
+  идёт по правилам маршрутизации и ещё отдаёт этапы.
+- **`SetImpair` / `ScheduleImpair` / `GetImpairStatus`** — управляют тестовым outbound `impair` на
+  ходу ([lx-impair.ru.md](lx-impair.ru.md)).
 - **`ClearDNSCache()`** — очищает DNS-кэш работающего ядра, как `/cache/dns/flush` у Clash
   API; FakeIP не трогает. Из командной строки: `sing-box api dns clear-cache`.
 
@@ -103,9 +122,22 @@ OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md).
 правилами, в которых каждый список обрезан до `listLimit` (рядом с обрезанным — `<ключ>_total`),
 и вердиктом `flat` / `compound`. Память — на уровне обычной загрузки набора.
 
-Поток соединений тоже расширен: отслеживаемое `Connection` несёт отдельное поле **`detourList`**
-— хвост transport-detour'а финального outbound. Он отдаётся отдельно от прокси-`chain`, потому
+Поток соединений тоже расширен: отслеживаемое `Connection` несёт отдельное поле **`Detour`**
+(`detourList` в gRPC) — хвост transport-detour'а финального outbound. Он отдаётся отдельно от прокси-`chain`, потому
 что `chain` не включает detour.
+
+С `CommandClientOptions.IncludeRefused` тот же поток несёт соединения и DNS-запросы, которые
+завершило правило `reject`: выставлен `HasRefused`, а в `Refused` — номер правила, метод (`reject`
+/ `drop`), число одинаковых попыток и время первой и последней. Их отбирает состояние фильтра
+`ConnectionStateRefused`. `RefusedIncluded()` на первых событиях говорит, отдаёт ли ядро отказы;
+более старое ядро опцию игнорирует
+([отказанные соединения](../SPECS/TASKS/189-REFUSED_CONNECTIONS/SPEC.ru.md)).
+
+Строки журнала приходят объектами. В `LogEntry` поле `Message` — только текст, без времени,
+цветовых кодов и номера соединения; они лежат в `TimeUnixMilli`, `Tag`, `ConnectionID`,
+`ConnectionStartUnixMilli` и `SinceStartMilli`
+([строка журнала объектом](../SPECS/TASKS/192-PLATFORM_LOG_ENTRY/SPEC.ru.md)). `TimeUnixMilli`,
+равный 0, означает более старое ядро: в `Message` у него готовая цветная строка.
 
 Один апстримный метод меряет иначе: **`StartNetworkQualityTest`** с пустым тегом outbound идёт по
 правилам маршрутизации. Апстрим отправляет такой тест через `route.final`; здесь каждое соединение
@@ -124,7 +156,7 @@ OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md).
 отзывчивость (RPM) по правилам вышла на 21–38 % ниже, потому что настройка узла попадает во время
 TLS. RPM по правилам и RPM по тегу между собой не сравнивают.
 
-Методы появляются в сборке с тегом:
+Ядро отвечает на эти методы в сборке с тегом:
 
 ```sh
 make -f Makefile.lx lx-build   # включает with_lx_command (и with_xhttp/with_awg)

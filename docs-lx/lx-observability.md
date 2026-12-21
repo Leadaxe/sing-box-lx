@@ -3,10 +3,9 @@
 > RU: [lx-observability.ru.md](lx-observability.ru.md) · Feature: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md)
 
 These are client-API additions, not config: methods on libbox's `CommandClient` (the native
-gRPC management channel). All of them are gated behind `with_lx_command` and called by LxBox.
-They add nothing to a sing-box config file: the methods appear in a build with the tag, and
-the client calls them. Without the tag the methods are absent and the daemon serves only the
-upstream command set. Details are in the
+gRPC management channel), called by LxBox. They add nothing to a sing-box config file. The
+client methods are in every libbox build; the core answers them when it is built with
+`with_lx_command`, and without the tag a call returns `Unimplemented`. Details are in the
 [OBSERVABILITY feature](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md).
 
 The methods the fork adds to `CommandClient`:
@@ -95,6 +94,25 @@ The methods the fork adds to `CommandClient`:
 - **`SetEndpointEnabled(tag, enabled)`** — switches a WG/AWG endpoint off or on at runtime
   ([lx-energy.md §12](lx-energy.md#12-a-manual-switch-turns-an-endpoint-off-without-a-config-change)). Returns an
   `EndpointToggleResult` object whose `State` is the endpoint state after the call.
+- **`GetWireGuardStatus(tag)`** — returns the status of one WG/AWG endpoint: the device state,
+  the idle time, and the handshake, address and transfer of each peer. The call neither builds
+  nor wakes a device.
+- **`GetTailscaleStatus(tag)`** — returns the status of one Tailscale endpoint, the same object
+  `SubscribeTailscaleStatus` delivers, read at the time of the call: per peer the path
+  (`direct` / `peer_relay` / `derp`) and the last handshake.
+- **`TailscaleLogin(tag, authKey)`** — logs a Tailscale endpoint in with a new key without
+  restarting the core; an empty key starts an interactive login with the `AuthURL` in the status.
+- **`GetURLViaOutbound(tag, link, timeout, maxBytes, headers)`** — sends an HTTP GET through one
+  outbound or endpoint and returns the status, the headers, the redirects and the body (256 KiB by
+  default, 1 MiB at most). It is real traffic and wakes a sleeping endpoint
+  ([lxd-grpc-api.md](lxd-grpc-api.md)).
+- **`StartConnectionTest(request, handler)`** — runs a connection test by the routing rules or
+  through a node and delivers its stages one by one, then the result
+  ([lxd-grpc-api.md](lxd-grpc-api.md)).
+- **`StartSTUNTestWithStages(server, tag, handler)`** — is `StartSTUNTest` that, with an empty tag,
+  goes by the routing rules and also delivers the stages.
+- **`SetImpair` / `ScheduleImpair` / `GetImpairStatus`** — control an `impair` test outbound at
+  runtime ([lx-impair.md](lx-impair.md)).
 - **`ClearDNSCache()`** — clears the DNS cache of the running core, as the Clash API
   `/cache/dns/flush` does; FakeIP is left alone. From the command line:
   `sing-box api dns clear-cache`.
@@ -106,8 +124,21 @@ with every list cut to `listLimit` (a cut list gets a `<key>_total` beside it), 
 `compound` verdict. Memory use stays at the level of a plain load of the set.
 
 The connection stream is extended too: a tracked `Connection` carries a separate
-**`detourList`** field, the transport-detour tail of the final outbound. It is exposed
+**`Detour`** field (`detourList` in gRPC), the transport-detour tail of the final outbound. It is exposed
 separately from the proxy `chain`, because the `chain` omits the detour.
+
+With `CommandClientOptions.IncludeRefused` the same stream carries the connections and DNS
+queries a `reject` rule ended: `HasRefused` is set, and `Refused` gives the rule index, the
+method (`reject` / `drop`), the number of identical attempts and the times of the first and the
+last one. The filter state `ConnectionStateRefused` selects them. `RefusedIncluded()` on the first
+events tells whether the core reports refusals; an older core ignores the option
+([refused connections](../SPECS/TASKS/189-REFUSED_CONNECTIONS/SPEC.md)).
+
+Log lines arrive as objects. In `LogEntry`, `Message` is the text alone, without the time, the
+colour codes and the connection number; these are in `TimeUnixMilli`, `Tag`, `ConnectionID`,
+`ConnectionStartUnixMilli` and `SinceStartMilli`
+([log line as an object](../SPECS/TASKS/192-PLATFORM_LOG_ENTRY/SPEC.md)). `TimeUnixMilli` of 0
+means an older core whose `Message` is the ready coloured line.
 
 One upstream method measures differently: **`StartNetworkQualityTest`** with an empty outbound
 tag follows the routing rules. Upstream sends such a test through `route.final`; here every
@@ -127,7 +158,7 @@ On a NanoPi, speed and idle latency by rules matched a test with a tag within 3.
 responsiveness (RPM) by rules came out 21–38 % lower, because the node setup falls into the TLS
 time. RPM by rules and RPM with a tag are not compared with each other.
 
-The methods appear in a build with the tag:
+The core answers the methods in a build with the tag:
 
 ```sh
 make -f Makefile.lx lx-build   # includes with_lx_command (and with_xhttp/with_awg)

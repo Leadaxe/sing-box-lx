@@ -304,8 +304,8 @@ on its node with a `WARN`.
 
 ### 3.1. listen: one address or several
 
-`listen` takes two forms with one meaning: the addresses the control channel
-binds. Both planes (gRPC and admin REST) are served identically on every
+The `api.listen` key takes two forms with one meaning: the addresses the control
+channel binds. Both planes (gRPC and admin REST) are served identically on every
 address.
 
 ```jsonc
@@ -321,11 +321,12 @@ never meant to serve on.
 Rules for the address list:
 
 - **All or nothing.** If any configured address fails to bind (typo, or an
-  interface that is not up yet), the daemon exits with an error naming it. So
+  interface that is not up yet), the daemon serves on none and names it. So
   the daemon never comes up half-listening: healthy from the outside but
-  unreachable where it is needed. On a host where the address appears late (a
-  bridge or tunnel configured after boot), order the service after that
-  interface.
+  unreachable where it is needed. In a terminal it exits with the error. Under
+  a service manager an address that does not exist yet (a bridge or tunnel
+  configured after boot) or a port still held is tried every 2 s, with one
+  `WARN`, up to an hour; any other error ends the start at once.
 - **The first address is the advertised one.** Enrollment invites, the local
   client, and the install summary all point at the first entry. Put first the
   address launchers should dial.
@@ -353,7 +354,7 @@ Rules for the address list:
 | `--invite-name <name>` | with `--service=install` — the name of the client the invite pairs (default `singbox-launcher` with `--invite-out`, no name without it) |
 | `client add [--name <label>] [--invite-out <file>]` | mint a one-time invite for a new client; `--invite-out` writes it into a new file instead of printing it |
 | `client list` / `client remove <name-or-fingerprint>` | list / revoke trusted clients |
-| `update [--dry-run] [--prerelease] [--no-restart] [--low-space] [--service <name>]` | self-update from the latest release for this binary's platform and a service restart through the init (linux, root; [8.6](#86-updating-sing-box-lxd-update)) |
+| `update [--dry-run] [--prerelease] [--no-restart] [--low-space] [--service <name>]` | self-update from the latest release for this binary's platform and a service restart through the init (Linux as root, macOS; [8.6](#86-updating-sing-box-lxd-update)) |
 
 The subcommand exists only in builds with the `with_lxd` tag.
 
@@ -1188,8 +1189,9 @@ Platform specifics:
 - `/var` is tmpfs and is cleared on reboot, so keep the state directory somewhere
   persistent: `/etc/sing-box-lxd/state` (overlay) or extroot (`/root/…`).
 - A log beside the state dir would write into the NAND overlay and wear the
-  flash. The installer therefore sets `"log_file": "/tmp/lxd.log"` in
-  daemon.json. The log lives on tmpfs and is lost on reboot; for a router that
+  flash. The installer script `lxd-openwrt-setup.sh` therefore puts the log at
+  `/tmp/lxd.log`; the `--service=install` recipe does not, so add
+  `"daemon": {"log": {"file": "/tmp/lxd.log"}}` to daemon.json. The log lives on tmpfs and is lost on reboot; for a router that
   is a fair price. The rotation limits (1 MB × 2 files) bound the RAM it takes.
 
 **Uploading the binary.** OpenWrt often ships no sftp-server, so `scp`/`rsync`
@@ -1568,9 +1570,9 @@ Error map:
 | `POST /admin/start` · `POST /admin/stop` | core lifecycle apart from the config (stop is remembered) |
 | `GET /admin/config` | the active config |
 | `GET /admin/status` | `idle\|started\|fatal`, active/last-good sha, `last_error`, `interrupted_apply`, `hooks` (`enabled` and the last outcome per event: `state` `ok\|failed\|timeout\|skipped\|never`, `reason`, `exit_code`, `finished_at`, `detail`; hooks are described in [6a](#6a-hooks-the-daemon-runs-the-admins-scripts-when-the-core-changes-state)); `core_close_timeout` (`operation`, `at`, `waited_seconds`) when the previous process ended because the core did not close, see [6b](#6b-a-core-that-does-not-close-ends-the-daemon); `interrupted_apply` stays `true` until the next successful apply |
-| `GET /admin/info` | identity card: version, state_dir, listen, tls, fingerprint, pid, uptime, log_path, `executable` and `executable_sha256` — the running binary. Compare cores by hash, not by path; the hash is computed once at start and reads `""` for the first moments. The platform card: `goos`, `goarch`; `platform` — the release asset for this binary's platform, that is, what to download for this machine (`linux-armv7`, `linux-mipsle-softfloat`); `init_system` — what runs the host: `procd` / `systemd` / `openrc` / `launchd` / `scm`, `""` when none is recognised; `service` — `true` when this process runs under it as a service; `packed` — `true` when the running binary is a UPX-packed copy: download the `<platform>.upx.tar.gz` asset for it, as `lxd update` does; `path_problems` — the functions off for a folder another user can write ([3](#folders-another-user-can-write)) |
+| `GET /admin/info` | identity card: version, state_dir, core_dir, resources_dir, tailscale_dir, taildrop_dir, listen, tls, fingerprint, pid, uptime, log_path, `executable` and `executable_sha256` — the running binary. Compare cores by hash, not by path; the hash is computed once at start and reads `""` for the first moments. The platform card: `goos`, `goarch`; `platform` — the release asset for this binary's platform, that is, what to download for this machine (`linux-armv7`, `linux-mipsle-softfloat`); `init_system` — what runs the host: `procd` / `systemd` / `openrc` / `launchd` / `scm`, `""` when none is recognised; `service` — `true` when this process runs under it as a service; `packed` — `true` when the running binary is a UPX-packed copy: download the `<platform>.upx.tar.gz` asset for it, as `lxd update` does; `path_problems` — the functions off for a folder another user can write ([3](#folders-another-user-can-write)) |
 | `POST /admin/enroll` | client registration with a one-time code |
-| `GET /admin/resources` · `PUT`/`GET`/`DELETE /admin/resources/{name}` | the files a config refers to (`.srs`, geo bases): list with sha256, upload, fetch, remove. While the active or last-good config references the name, `DELETE` answers 409. `PUT` then replaces only a rule-set (`.srs`/`.json`) the core can load: 422 if it cannot or the running core refuses it; 409 for any other file. The previous copy is kept until a core has reloaded or started with the new one (`"replace": "confirmed"` / `"pending"` in the answer) and comes back if a start fails. A rule-set that no rule of the running config uses is replaced at once with `pending`: the running core does not watch its file, and the next start confirms it |
+| `GET /admin/resources` · `PUT`/`GET`/`DELETE /admin/resources/{name}` | the files a config refers to (`.srs`, geo bases): list with sha256, upload, metadata of one file (`GET`: name, sha256, size, path), remove. The bytes come from `GET /admin/resources/{name}/content`. While the active or last-good config references the name, `DELETE` answers 409. `PUT` then replaces only a rule-set (`.srs`/`.json`) the core can load: 422 if it cannot or the running core refuses it; 409 for any other file. The previous copy is kept until a core has reloaded or started with the new one (`"replace": "confirmed"` / `"pending"` in the answer) and comes back if a start fails. A rule-set that no rule of the running config uses is replaced at once with `pending`: the running core does not watch its file, and the next start confirms it |
 | `GET /admin/tailscale-state` · `DELETE /admin/tailscale-state/{name}` · `DELETE /admin/tailscale-state?tag=<tag>` · `POST /admin/tailscale-state/touch` | Tailscale state directories under `<state_dir>/tailscale`. `GET` lists them with `retention_seconds` and, per directory, `in_use`, `used_by` (tags of the active and last-good config), `tags` (tags the daemon saw it under) and `expires_in_seconds` (daemon running time left before collection). Received Taildrop files left in a node's inbox are removed after `taildrop_retention_days`, through the core while it runs the node; the client downloads them through the core's Taildrop API. `DELETE` removes one directory at once, by name or by a node's tag: the daemon finds the directory from its own records, else by the name it computes from the tag. `touch` with `{"tags": [...]}` restarts the term of the directories of nodes the client keeps disabled; answers `touched` (tag → name) and `missing`. A directory in use by the active or last-good config answers 409; the name is one path segment, symlinks are refused. [Tailscale state cleanup](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) |
 | `GET /admin/memory` | process memory: heap/stack/sys, goroutines, GC, and two RSS numbers — `rss_current_bytes` and `rss_peak_bytes` (raw bytes). The peak never decreases, so it is reported apart from the current size |
 | `GET /admin/stats` | the core's uptime, `uplink_total`/`downlink_total`, active connections; all `null` when no core is up, status still 200 |
@@ -1665,7 +1667,7 @@ The map is cached for 60 seconds; a label write takes effect immediately.
 Leases are looked for in the usual places, overridable in `daemon.json`:
 
 ```json
-{"dhcp_lease_files": ["/etc/custom/leases"]}
+{"clients": {"dhcp_lease_files": ["/etc/custom/leases"]}}
 ```
 
 ## 10b. `GET /admin/host` describes the machine, not the process
