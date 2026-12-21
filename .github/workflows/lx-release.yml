@@ -713,7 +713,7 @@ jobs:
           if [ -z "$BASE" ]; then
             BASE="$(git log --grep='Merge' --pretty=%s | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?' | head -1)"
           fi
-          [ -z "$BASE" ] && BASE="v1.14.x"
+          [ -z "$BASE" ] && BASE="v1.15.x"
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
           echo "Resolved upstream base: $BASE"
 
@@ -744,18 +744,18 @@ jobs:
             awk -v v="#### v${VERSION}" '
               $0==v {f=1; next} /^#### / {f=0} f' docs-lx/lx-changelog.md > section.md
             if [ -z "$(tr -d '[:space:]' < section.md)" ]; then
-              echo "See [docs-lx/lx-changelog.md](https://github.com/Leadaxe/sing-box-lx/blob/lx/docs-lx/lx-changelog.md)." > section.md
+              echo "See [docs-lx/lx-changelog.md](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/lx-changelog.md)." > section.md
             fi
             { echo "### What's new in this release"; echo; cat section.md; } > changes.md
           fi
           cat > notes.md <<EOF
-          **sing-box-lx ${VERSION}** — a thin downstream of [sing-box](https://github.com/SagerNet/sing-box) (base **${{ steps.ver.outputs.base }}**, branch \`lx\`).
+          **sing-box-lx ${VERSION}** — a thin downstream of [sing-box](https://github.com/SagerNet/sing-box) (base **${{ steps.ver.outputs.base }}**, branch \`lx-1.15\`).
 
           __CHANGES__
 
           ---
 
-          Config reference: [docs-lx/lx-config.md](https://github.com/Leadaxe/sing-box-lx/blob/lx/docs-lx/lx-config.md) · verify downloads against \`SHA256SUMS\` · \`sing-box version\` reports \`${VERSION}\`.
+          Config reference: [docs-lx/lx-config.md](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/lx-config.md) · verify downloads against \`SHA256SUMS\` · \`sing-box version\` reports \`${VERSION}\`.
 
           <details>
           <summary><b>📦 Binaries / Сборки</b></summary>
@@ -764,7 +764,7 @@ jobs:
 
           Windows archives include \`libcronet.dll\` — keep it next to \`sing-box.exe\`, the \`naive\` outbound loads it from there. The darwin binaries are built with CGO on a macOS runner: \`libcronet.a\` is linked statically, so NaïveProxy works with nothing extra to install (tag set drops \`with_purego\` there).
 
-          **Linux — static musl builds for routers** (AsusWRT Merlin, OpenWrt, Keenetic): \`linux-amd64\`, \`linux-arm64\`, \`linux-armv7\`, \`linux-mipsle-softfloat\`, \`linux-386\` (SSE2), \`linux-riscv64\`. These are statically linked (no \`libdl.so.2\`/glibc dependency) and **keep NaïveProxy** — they run on musl routers where the previous dynamic builds failed with \`libdl.so.2: cannot open shared object file\`. See SPECS/TASKS/006.
+          **Linux — static musl builds for routers** (AsusWRT Merlin, OpenWrt, Keenetic): \`linux-amd64\`, \`linux-arm64\`, \`linux-armv7\`, \`linux-mipsle-softfloat\`, \`linux-386\` (SSE2), \`linux-riscv64\`. These are statically linked (no \`libdl.so.2\`/glibc dependency) and **keep NaïveProxy** — they run on musl routers where the previous dynamic builds failed with \`libdl.so.2: cannot open shared object file\`. Details: [static musl builds](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/006-LINUX_MUSL_STATIC_ROUTER_BUILDS/SPEC.md).
 
           **Linux — big-endian MIPS** (OpenWrt \`mips_24kc\`, e.g. Atheros AR93xx): \`linux-mips-softfloat\` — pure-Go static build **without NaïveProxy** (Chromium/cronet has no big-endian MIPS toolchain); everything else matches the desktop tag set.
 
@@ -775,15 +775,15 @@ jobs:
           <details>
           <summary><b>🤖 Android AAR</b></summary>
 
-          \`libbox-${VERSION}.aar\` (+ \`libbox-legacy-…\` for SDK 21) — gomobile build of \`experimental/libbox\` with \`with_xhttp\`+\`with_awg\` enabled, for embedding in an Android app. \`Libbox.version()\` reports the lx version.
+          \`libbox-${VERSION}.aar\` (+ \`libbox-legacy-…\` for SDK 21) — gomobile build of \`experimental/libbox\` with the lx features (\`with_xhttp\`, \`with_awg\`, \`with_lx_command\`, \`with_lx_chain\`, \`with_trusttunnel\`, \`with_lx_impair\`, \`with_lx_idle_suspend\`) and without the Clash API, for embedding in an Android app. \`Libbox.version()\` reports the lx version.
 
           </details>
 
           <details>
           <summary><b>🏷️ Standing lx features &amp; build tags / Постоянные фичи форка</b></summary>
 
-          - **AmneziaWG 2.0** (\`with_awg\`) — \`wireguard\` endpoint with \`jc/jmin/jmax\`, \`s1\`–\`s4\`, \`h1\`–\`h4\`, \`i1\`–\`i5\`.
-          - **XHTTP** transport (\`with_xhttp\`) — Xray-compatible "splithttp", composes with Reality (use \`auto\`; \`stream-one\` has a known framing bug).
+          - **AmneziaWG 2.0 / 3.x** (\`with_awg\`) — \`wireguard\` endpoint with \`jc/jmin/jmax\`, \`s1\`–\`s4\`, \`h1\`–\`h4\`, \`i1\`–\`i5\`.
+          - **XHTTP** transport (\`with_xhttp\`) — Xray-compatible "splithttp", composes with Reality; modes \`auto\`, \`packet-up\` and \`stream-one\`.
           - **CommandClient extensions** (\`with_lx_command\`) — native libbox gRPC parity for the Clash API dropped from the **Android AAR**: URLTestOutbound, GetRules, GetGroups/GetOutbounds, Connection.Detour, SubscribeDNSQueries. (Desktop/CLI binaries keep \`with_clash_api\` for external dashboards.)
           - **Tailscale** (\`with_tailscale\`) — upstream \`tailscale\` endpoint, DNS transport and DERP service, in the desktop and router binaries **and in the Android AAR** (there with upstream's \`ts_omit_*\` trims).
 
