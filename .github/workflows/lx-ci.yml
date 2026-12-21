@@ -178,7 +178,7 @@ jobs:
             ./common/lxtrace/ ./common/refusal/ ./common/lxdatagram/ ./common/stun/ ./common/dialer/ ./daemon/ ./experimental/libbox/ ./route/ \
             ./dns/ ./dns/transport/ ./dns/transport/fakeip/ ./dns/transport/quic/ ./dns/transport/group/ ./protocol/dns/ ./service/resolved/ ./protocol/group/ ./protocol/chain/ \
             ./common/trafficcontrol/ ./common/urltest/ ./protocol/tun/ ./log/ ./experimental/clashapi/ \
-            ./common/lxhandshake/ ./protocol/socks/ ./transport/v2rayhttpupgrade/ \
+            ./common/lxhandshake/ ./common/lxmtu/ ./protocol/socks/ ./transport/v2rayhttpupgrade/ \
             ./protocol/masque/... ./transport/masque/... ./protocol/hysteria2/ ./protocol/tuic/ ./transport/v2rayxhttp/ ./lx-test/conntest/ \
             ./route/rule/ ./lx-test/hostingress/
           go test -count=1 \
