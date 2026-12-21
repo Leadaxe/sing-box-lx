@@ -356,10 +356,15 @@ func TestPacketUpFailedPostFailsStream(t *testing.T) {
 	}
 }
 
-// TestPacketUpCloseWithHeldResponses: Close must not wait for the server —
-// held responses are cancelled, the pooled connection is released once.
+// TestPacketUpCloseWithHeldResponses: Close must not wait for the server — it
+// returns at once, reads and writes are refused, and a response that never
+// comes is given up after the close bound: the pooled connection is released.
 func TestPacketUpCloseWithHeldResponses(t *testing.T) {
-	t.Parallel()
+	// NOT parallel: overrides packetUpCloseTimeout.
+	restore := packetUpCloseTimeout
+	packetUpCloseTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { packetUpCloseTimeout = restore })
+
 	transport := newPipelineTransport()
 	transport.hold(0)
 	client := packetUpStubClient(t, transport, metaOptions{ScMinPostsIntervalMs: "0"})
@@ -372,18 +377,30 @@ func TestPacketUpCloseWithHeldResponses(t *testing.T) {
 	}
 	transport.waitArrival(t, "held post")
 
-	closed := make(chan error, 1)
-	go func() { closed <- conn.Close() }()
-	select {
-	case <-closed:
-	case <-time.After(writeFreeBudget):
-		t.Fatal("Close blocked on a held upload response")
-	}
-	if got := openUsageOf(client); got != 0 {
-		t.Fatalf("openUsage = %d after Close, want 0", got)
+	pendingRead := make(chan error, 1)
+	go func() {
+		_, err := conn.Read(make([]byte, 1))
+		pendingRead <- err
+	}()
+	started := time.Now()
+	conn.Close()
+	if elapsed := time.Since(started); elapsed >= packetUpCloseTimeout {
+		t.Fatalf("Close blocked on a held upload response for %v", elapsed)
 	}
 	if _, err := conn.Write([]byte("after close")); !errors.Is(err, net.ErrClosed) {
 		t.Fatalf("Write after Close = %v, want net.ErrClosed", err)
+	}
+	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("Read after Close = %v, want net.ErrClosed", err)
+	}
+	waitOpenUsage(t, client, 0)
+	select {
+	case err := <-pendingRead:
+		if !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("Read pending at Close = %v, want net.ErrClosed", err)
+		}
+	case <-time.After(writeFreeBudget):
+		t.Fatal("Read pending at Close is still blocked after the teardown")
 	}
 }
 

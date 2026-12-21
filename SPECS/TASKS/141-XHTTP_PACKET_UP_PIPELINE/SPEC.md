@@ -86,7 +86,19 @@ we closed ourselves), and `Read` returns the same cause (`uploadCause`)
 instead of `context canceled` from the closed downlink. After our `Close`
 everything is neutral ([SPEC 094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md)).
 
-**Pool release.** `Close` and `fail` cancel the conn context and wait for
+**Close.** `Write` answers success for bytes that are still in the buffer, so
+`Close` owes them to the server. It refuses new writes and reads and returns
+at once. If anything is undelivered (the buffer or a POST without a response),
+the rest goes on in the background: the loop drains the buffer, the POSTs get
+their responses, and only then is the downlink closed — an Xray server drops
+the session together with the queued packets as soon as the download GET ends
+(`hub.go`). The wait is bounded by 3 s plus the undelivered bytes at 128 KiB/s,
+at most 15 s (`packetUpCloseTimeout`, `packetUpCloseRate`,
+`packetUpCloseLimit`); a refused POST or a dead transport ends it at once. A
+`Read` blocked at the moment of `Close` returns together with the teardown.
+With nothing undelivered the teardown is immediate.
+
+**Pool release.** The teardown of `Close` and `fail` cancels the conn context and waits for
 the loop and all POST goroutines to exit (`releaseWhenIdle`), then hand the
 connection back — `release` never overtakes a request on that connection.
 The wait is bounded: POSTs on a cancelled context return at once, the POST
