@@ -562,6 +562,11 @@ func (c *streamConn) setupReader(reader io.ReadCloser, err error) {
 	c.reader = reader
 	c.readerErr = hideTransportError(err) // lx: SPEC 082, 104
 	close(c.created)
+	// The read deadline may have fired while there was nothing to close; the
+	// expiry and this order (dead then created, created then dead) leave no gap.
+	if reader != nil && c.readDeadline.isExpired() {
+		reader.Close()
+	}
 }
 
 // fail marks the raise failed (lx: SPEC 072): it binds the error for readers
@@ -597,6 +602,9 @@ func (c *streamConn) Read(b []byte) (int, error) {
 	select {
 	case <-c.created:
 	case <-c.readDeadline.dead:
+	}
+	// An expired deadline is final, whatever became ready along with it.
+	if c.readDeadline.isExpired() {
 		return 0, os.ErrDeadlineExceeded
 	}
 	if c.readerErr != nil {
@@ -708,6 +716,11 @@ func (c *splitConn) setupReader(reader io.ReadCloser, err error) {
 	c.reader = reader
 	c.readerErr = hideTransportError(err) // lx: SPEC 082, 104
 	close(c.created)
+	// The read deadline may have fired while there was nothing to close; the
+	// expiry and this order (dead then created, created then dead) leave no gap.
+	if reader != nil && c.readDeadline.isExpired() {
+		reader.Close()
+	}
 }
 
 // fail marks the raise failed; see streamConn.fail (lx: SPEC 072). A dead
@@ -735,6 +748,9 @@ func (c *splitConn) Read(b []byte) (int, error) {
 	select {
 	case <-c.created:
 	case <-c.readDeadline.dead:
+	}
+	// An expired deadline is final, whatever became ready along with it.
+	if c.readDeadline.isExpired() {
 		return 0, os.ErrDeadlineExceeded
 	}
 	if c.readerErr != nil {
