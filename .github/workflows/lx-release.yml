@@ -34,8 +34,37 @@ permissions:
 # for the release notes so nothing is duplicated here.
 
 jobs:
+  # `gh release create` ignores --target for a tag that already exists, so a manual
+  # run from a branch that has moved past the tag would publish archives of the
+  # branch tip under the tag of an older commit. Every build job waits for this
+  # check. A dry run only stamps the version from the tag name and publishes nothing.
+  preflight:
+    name: preflight (the tag points at the built commit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compare the tag on origin with the checked-out commit
+        if: ${{ github.event_name == 'push' || inputs.dry_run != true }}
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          HEAD_COMMIT="$(git rev-parse HEAD)"
+          # An annotated tag lists two lines: the tag object and the commit ("^{}").
+          REFS="$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}")"
+          TAG_COMMIT="$(awk '/\^\{\}$/ {c=$1; next} {t=$1} END {print (c != "" ? c : t)}' <<< "$REFS")"
+          if [ -z "$TAG_COMMIT" ]; then
+            echo "OK: $TAG does not exist yet, the release will create it at $HEAD_COMMIT"
+          elif [ "$TAG_COMMIT" = "$HEAD_COMMIT" ]; then
+            echo "OK: $TAG points at the built commit $HEAD_COMMIT"
+          else
+            echo "::error::$TAG already exists at $TAG_COMMIT, but this run builds $HEAD_COMMIT. Run the workflow from the tag (gh workflow run lx-release.yml --ref $TAG -f tag=$TAG) or use a new tag."
+            exit 1
+          fi
+
   build:
     name: build ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: preflight
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -186,6 +215,7 @@ jobs:
   # upstream does. See SPECS/TASKS/004 §2.4.
   build_darwin:
     name: build darwin/${{ matrix.arch }} (cgo naive)
+    needs: preflight
     runs-on: macos-latest
     strategy:
       fail-fast: false
@@ -353,6 +383,7 @@ jobs:
   # See SPECS/TASKS/006.
   build_linux_musl:
     name: build linux-musl/${{ matrix.asset }}
+    needs: preflight
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -567,6 +598,7 @@ jobs:
 
   build_android:
     name: build android (libbox.aar)
+    needs: preflight
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
