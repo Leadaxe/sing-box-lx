@@ -88,6 +88,8 @@ type Router struct {
 	ruleHits []atomic.Uint64 // lx: SPEC 167 — one match counter per route.rules entry
 	// lx: SPEC 187 — the resolved lx.fast_fail, read once
 	fastFailLx option.LXFastFailResolved
+	// lx: SPEC 187 — the IPv6 probe marks, nil while ipv6_probe is off
+	fastFailProbeLx *fastFailProbesLx
 	// lx: SPEC 191 — QUIC connections refused by a rule
 	udpRefusalsLx udpRefusalMemoryLx
 }
@@ -140,6 +142,8 @@ func (r *Router) Initialize(rules []option.Rule, ruleSets []option.RuleSet) erro
 		r.rules = append(r.rules, rule)
 	}
 	r.initRuleHits() // lx: SPEC 167
+	// lx: SPEC 187 — the IPv6 probe of lx.fast_fail
+	r.initFastFailLx()
 	for i, options := range ruleSets {
 		for _, tag := range options.Tag {
 			if _, exists := r.ruleSetMap[tag]; exists {
