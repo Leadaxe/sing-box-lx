@@ -55,7 +55,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-        with: { submodules: recursive, fetch-depth: 0 }
+        with: { fetch-depth: 0 }
+      # Only the forks from go.mod: `submodules: recursive` would also clone
+      # upstream's client apps (clients/*), which no lx job builds.
+      - name: Fork submodules
+        run: git submodule update --init --depth 1 submodules/*
       - name: Go toolchain pin
         id: go_pin
         run: echo "version=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> "$GITHUB_OUTPUT"
@@ -348,7 +352,10 @@ jobs:
       - name: Long paths
         run: git config --global core.longpaths true
       - uses: actions/checkout@v5
-        with: { submodules: recursive }
+      # Only the forks from go.mod: `submodules: recursive` would also clone
+      # upstream's client apps (clients/*), which no lx job builds.
+      - name: Fork submodules
+        run: git submodule update --init --depth 1 submodules/*
       - name: Go toolchain pin
         id: go_pin
         run: echo "version=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> "$GITHUB_OUTPUT"
@@ -372,8 +379,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          submodules: recursive     # with_awg needs submodules/wireguard-go
           fetch-depth: 0            # full history (version comes from upstream.version, not tags)
+      # Only the forks from go.mod: `submodules: recursive` would also clone
+      # upstream's client apps (clients/*), which no lx job builds.
+      - name: Fork submodules
+        run: git submodule update --init --depth 1 submodules/*
       - name: Go toolchain pin
         id: go_pin
         run: echo "version=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> "$GITHUB_OUTPUT"
@@ -453,7 +463,11 @@ jobs:
         goarch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v5
-        with: { submodules: recursive, fetch-depth: 0 }
+        with: { fetch-depth: 0 }
+      # Only the forks from go.mod: `submodules: recursive` would also clone
+      # upstream's client apps (clients/*), which no lx job builds.
+      - name: Fork submodules
+        run: git submodule update --init --depth 1 submodules/*
       - name: Go toolchain pin
         id: go_pin
         run: echo "version=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> "$GITHUB_OUTPUT"
@@ -484,7 +498,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-        with: { submodules: recursive, fetch-depth: 0 }
+        with: { fetch-depth: 0 }
+      # Only the forks from go.mod: `submodules: recursive` would also clone
+      # upstream's client apps (clients/*), which no lx job builds.
+      - name: Fork submodules
+        run: git submodule update --init --depth 1 submodules/*
       # SPEC 044: AAR must be built with Go >= 1.25 — a go1.24-built libbox
       # kills all quic-go outbounds on some vendor Android kernels (see
       # lx-release.yml build_android for the full story).
@@ -535,7 +553,11 @@ jobs:
           - { arch: mipsle, gomips: softfloat, asset: linux-mipsle-softfloat }
     steps:
       - uses: actions/checkout@v5
-        with: { submodules: recursive, fetch-depth: 0 }
+        with: { fetch-depth: 0 }
+      # Only the forks from go.mod: `submodules: recursive` would also clone
+      # upstream's client apps (clients/*), which no lx job builds.
+      - name: Fork submodules
+        run: git submodule update --init --depth 1 submodules/*
       - name: Go toolchain pin
         id: go_pin
         run: echo "version=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> "$GITHUB_OUTPUT"

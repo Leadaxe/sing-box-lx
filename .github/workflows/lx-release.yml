@@ -91,8 +91,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          submodules: recursive
           fetch-depth: 0
+      # Only the forks from go.mod: `submodules: recursive` would also clone
+      # upstream's client apps (clients/*), which no lx job builds.
+      - name: Fork submodules
+        run: git submodule update --init --depth 1 submodules/*
 
       # Toolchain pin lives in go.version (SPEC 049) — go.mod's 1.24 is the
       # language floor, not a toolchain (and makes badtls a stub). SPEC 044.
@@ -228,8 +231,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          submodules: recursive
           fetch-depth: 0
+      # Only the forks from go.mod: `submodules: recursive` would also clone
+      # upstream's client apps (clients/*), which no lx job builds.
+      - name: Fork submodules
+        run: git submodule update --init --depth 1 submodules/*
 
       # Toolchain pin lives in go.version (SPEC 049) — go.mod's 1.24 is the
       # language floor, not a toolchain (and makes badtls a stub). SPEC 044.
@@ -405,8 +411,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          submodules: recursive
           fetch-depth: 0
+      # Only the forks from go.mod: `submodules: recursive` would also clone
+      # upstream's client apps (clients/*), which no lx job builds.
+      - name: Fork submodules
+        run: git submodule update --init --depth 1 submodules/*
 
       # Toolchain pin lives in go.version (SPEC 049) — go.mod's 1.24 is the
       # language floor, not a toolchain (and makes badtls a stub). SPEC 044.
@@ -609,8 +618,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          submodules: recursive
           fetch-depth: 0
+      # Only the forks from go.mod: `submodules: recursive` would also clone
+      # upstream's client apps (clients/*), which no lx job builds.
+      - name: Fork submodules
+        run: git submodule update --init --depth 1 submodules/*
 
       # SPEC 044: the AAR MUST be built with Go >= 1.25. A go1.24-built libbox
       # kills every quic-go outbound (hysteria2/tuic/masque-h3) on some vendor

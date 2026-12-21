@@ -44,8 +44,11 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.branch }}
-          submodules: recursive
           fetch-depth: 0
+      # Only the forks from go.mod: `submodules: recursive` would also clone
+      # upstream's client apps (clients/*), which no lx job builds.
+      - name: Fork submodules
+        run: git submodule update --init --depth 1 submodules/*
       # SPEC 044: AAR must be built with Go >= 1.25 — a go1.24-built libbox
       # kills all quic-go outbounds on some vendor Android kernels (see
       # lx-release.yml build_android for the full story).
@@ -91,8 +94,11 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.branch }}
-          submodules: recursive
           fetch-depth: 0
+      # Only the forks from go.mod: `submodules: recursive` would also clone
+      # upstream's client apps (clients/*), which no lx job builds.
+      - name: Fork submodules
+        run: git submodule update --init --depth 1 submodules/*
       # Toolchain pin lives in go.version (SPEC 049) — go.mod's 1.24 is the
       # language floor, not a toolchain (and makes badtls a stub). SPEC 044.
       - name: Go toolchain pin
@@ -123,8 +129,11 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.branch }}
-          submodules: recursive
           fetch-depth: 0
+      # Only the forks from go.mod: `submodules: recursive` would also clone
+      # upstream's client apps (clients/*), which no lx job builds.
+      - name: Fork submodules
+        run: git submodule update --init --depth 1 submodules/*
       # Toolchain pin lives in go.version (SPEC 049) — go.mod's 1.24 is the
       # language floor, not a toolchain (and makes badtls a stub). SPEC 044.
       - name: Go toolchain pin
@@ -166,8 +175,11 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.branch }}
-          submodules: recursive
           fetch-depth: 0
+      # Only the forks from go.mod: `submodules: recursive` would also clone
+      # upstream's client apps (clients/*), which no lx job builds.
+      - name: Fork submodules
+        run: git submodule update --init --depth 1 submodules/*
       # Toolchain pin lives in go.version (SPEC 049) — go.mod's 1.24 is the
       # language floor, not a toolchain (and makes badtls a stub). SPEC 044.
       - name: Go toolchain pin
