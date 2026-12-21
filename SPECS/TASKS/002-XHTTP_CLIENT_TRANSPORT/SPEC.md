@@ -146,7 +146,7 @@ values with clear errors) — we replicate the semantics of extended `checkV2Ray
 ### 4.3 Upstream touch zone
 
 Unchanged against v1: exactly `option/v2ray_transport.go` (already passes the whole `XHTTPOptions` through),
-`constant/v2ray.go`, `transport/v2ray/transport.go` (registry). All new fields and logic are in new files
+`constant/v2ray.go`, `transport/v2ray/transport.go` (a marked block in front of the upstream `switch` that looks the type up in `registry.go`; the `switch` itself is untouched). All new fields and logic are in new files
 (`option/v2ray_xhttp.go`, `transport/v2rayxhttp/*`).
 
 ### 4.4 TLS/Reality
