@@ -32,6 +32,7 @@ Node keys and config examples are in [§7](#7-keys-and-examples). Error texts at
   - [4.2 The outer QUIC starts with a `mtu + 51` packet](#42-the-outer-quic-starts-with-a-mtu--51-packet)
   - [4.3 The tunnel survives a stream-based `detour`](#43-the-tunnel-survives-a-stream-based-detour)
   - [4.4 UDP fragmentation is allowed](#44-udp-fragmentation-is-allowed)
+  - [4.5 Over HTTP/3 a packet carries at most 1408 bytes](#45-over-http3-a-packet-carries-at-most-1408-bytes)
 - [5. Idle and wake-up](#5-idle-and-wake-up)
   - [5.1 `lx.masque.idle_timeout` puts the tunnel to sleep](#51-lxmasqueidle_timeout-puts-the-tunnel-to-sleep)
   - [5.2 Keepalive keeps the tunnel alive](#52-keepalive-keeps-the-tunnel-alive)
@@ -125,7 +126,7 @@ A node on top of `masque-client` gets a packet size that fits `mtu` automaticall
 
 The connection to the WARP server is itself QUIC and itself searches for the allowed packet size. The core starts straight at `mtu + 51` bytes (1331 at `mtu` 1280), so that an inner packet of size `mtu` fits in one datagram from the first packet and not after the first probe.
 
-The datagram has a ceiling: the client sends no QUIC packets larger than 1452 bytes, which leaves 1408 for the inner packet. So over HTTP/3 the tunnel MTU is at most 1408 even if `mtu` in the config is higher; the log says so with the WARN `mtu 1440 exceeds the HTTP/3 limit, using 1408`. Over HTTP/2 packets travel inside a TCP stream, there is no such limit, and the configured `mtu` applies.
+The datagram has a ceiling: over HTTP/3 the tunnel MTU is at most 1408, see [§4.5](#45-over-http3-a-packet-carries-at-most-1408-bytes).
 
 ### 4.3 The tunnel survives a stream-based `detour`
 
@@ -136,6 +137,47 @@ Such a `detour` has a second quirk: its connection cannot set a read deadline, a
 ### 4.4 UDP fragmentation is allowed
 
 An ordinary node marks a datagram "do not fragment". For `masque-client` fragmentation is allowed by default: the tunnel adds headers to the packet, and when it is nested in another tunnel the outer datagram grows past the MTU. With the ban it would vanish silently: on a stand with an outer MTU of 1300 the upstream client without this fix lost HTTP/3 completely. An explicit `udp_fragment: false` brings the ban back.
+
+### 4.5 Over HTTP/3 a packet carries at most 1408 bytes
+
+Over HTTP/3 one packet of the tunnel travels whole inside one QUIC packet, and the client sends no QUIC packets larger than 1452 bytes. Part of them goes to the headers:
+
+```
+ bytes
+      ┌────────────────────────────────────┐
+   40 │ IPv6 header (IPv4 has 20)          │
+    8 │ UDP header                         │
+      ╞════════════════════════════════════╡ ◄─ the QUIC packet starts here,
+    1 │ first byte of the header           │    at most 1452
+ ≤ 20 │ connection ID                      │
+  ≤ 3 │ packet number                      │
+      ├────────────────────────────────────┤ ◄─ encrypted from here
+    1 │ type of the content                │
+  ≤ 2 │ request number                     │
+    1 │ MASQUE mark                        │
+      │ ┌────────────────────────────────┐ │
+ 1408 │ │ the whole packet of the tunnel │ │ ◄─ this is the mtu
+      │ └────────────────────────────────┘ │
+   16 │ encryption tag                     │
+      └────────────────────────────────────┘
+
+ 1 + 20 + 3 + 1 + 2 + 1 + 1408 + 16 = 1452
+ 1452 + 8 + 40 = 1500 — the usual packet size of a network
+```
+
+"≤" marks a field of variable length. The largest length it can have in our node is taken, so a packet of 1408 bytes always fits.
+
+| What takes the room | Bytes | Left |
+|---|---|---|
+| first byte of the header | 1 | 1451 |
+| connection ID | 20 | 1431 |
+| packet number | 3 | 1428 |
+| encryption tag | 16 | 1412 |
+| type of the content | 1 | 1411 |
+| request number | 2 | 1409 |
+| MASQUE mark | 1 | 1408 |
+
+If `mtu` in the config is higher, over HTTP/3 the tunnel works with 1408, and the log has the WARN `mtu 1440 exceeds the HTTP/3 limit, using 1408`. Over HTTP/2 there is no such limit, packets travel in a stream, and the default `mtu` of 1280 is below it anyway. The proof of every byte is in [the calculation of the limit](../SPECS/TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md#limit-calculation).
 
 ## 5. Idle and wake-up
 
@@ -176,7 +218,7 @@ The fork adds:
 - a short form for WARP: `profile: cloudflare` with `private_key` and `public_key` (§1.4);
 - a ban on HTTP/1.1 with this profile: WARP has no such tunnel, and the descent to it hid the real cause of the failure (§3.1);
 - idle sleep (§5.1);
-- the path probe, forgetting the failure on a network change (§3.2) and the MTU limit over HTTP/3 (§4.2);
+- the path probe, forgetting the failure on a network change (§3.2) and the MTU limit over HTTP/3 (§4.5);
 - protection from sniffing on the relay (§2.2), truncation of long packets and a read deadline for a stream-based `detour` (§4.3), allowed UDP fragmentation (§4.4);
 - the HTTP version in the log and a stage in the connection test.
 

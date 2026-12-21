@@ -7,42 +7,18 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — a `masque-client` endpoint over HTTP/3 accepts an `mtu` it cannot carry and says nothing ([issue #100](https://github.com/Leadaxe/sing-box-lx/issues/100)) |
-| Status | I (implemented) — in `lx-1.15`, not released. Checked: unit tests on a loopback HTTP/3 and HTTP/2 server (acceptance 1–5, 8), under `-race`, of the alignment (acceptance 7), and of a packet of the limit size sent through the tunnel to a server with a 20-byte connection ID. Measured on the board against a live WARP 2026-12-22 before the limit became 1408: packets up to 1410 bytes pass, 1411 and 1412 do not. Not checked: acceptance 6 with the limit 1408 |
+| Status | I (implemented) — in `lx-1.15`, not released. Checked: unit tests on a loopback HTTP/3 and HTTP/2 server (acceptance 1–5, 8), under `-race`, of the alignment (acceptance 7), and of a packet of the limit size sent through the tunnel to a server with a 20-byte connection ID; the bytes of the calculation are measured by a test for connection IDs of 4 and 20 bytes, request numbers of 1 and 2 and packet numbers of 2 and 3. Measured on the board against a live WARP 2026-12-22 before the limit became 1408: packets up to 1410 bytes pass, 1411 and 1412 do not. Not checked: acceptance 6 with the limit 1408 |
 | Source | the owner's decisions of 2026-12-21 ([HISTORY](HISTORY.md)); a run on the NanoPi board against a live WARP 2026-12-21 |
 | Lines | 1.15 (`lx-1.15`) only: the endpoint `masque-client` exists there. Code: `protocol/masque/client_mtu_lx.go`, `transport/masque/client_mtu_lx.go`, `transport/http/client_h3_requests_lx.go`, `common/lxmtu/masque_h3.go` and `// lx: SPEC 196` insertions in `protocol/masque/client.go`, `transport/masque/client.go`, `transport/masque/client_conntest_lx.go`, `transport/http/client_h3.go` |
 
 ## Problem
 
 Over HTTP/3 one inner IP packet travels as one QUIC datagram. The QUIC library
-does not send a packet larger than 1452 bytes. Part of it is taken by the
-headers:
-
-| Part | Bytes |
-|---|---|
-| QUIC short header, first byte | 1 |
-| connection ID chosen by the server | up to 20; WARP uses 20 |
-| QUIC packet number | 2; 3 when 32768 packets or more are not acknowledged |
-| encryption tag | 16 |
-| type of the DATAGRAM frame | 1 |
-| request number divided by 4 (quarter stream ID) | 1 below request 64, 2 up to 16383, 4 above |
-| context ID | 1 |
-
-With a 20-byte connection ID an inner packet cannot be larger than:
-
-| Requests opened on the QUIC connection | Packet number of 2 bytes | Packet number of 3 bytes |
-|---|---|---|
-| fewer than 64 | 1410 | 1409 |
-| 64 – 16383 | 1409 | 1408 |
-| 16384 and more | 1407 | 1406 |
-
-A packet number of 4 bytes needs 2^23 packets without an acknowledgement; the
-library stops at 50000 packets it still tracks. It also takes 4 bytes in the mode
-that imitates Chrome, which `masque-client` does not use.
-
-The library checks the size of a datagram without counting the packet number. A
-datagram that passes the check and does not fit into a packet is dropped later
-without an error. Over HTTP/2 there is no such limit: packets go as capsules in a
-stream.
+does not send a packet larger than 1452 bytes, and the headers take part of it,
+so an inner packet has at most 1408 bytes; every byte is counted in
+[Limit calculation](#limit-calculation). A larger datagram can pass the size
+check of the library and then be dropped without an error. Over HTTP/2 there is no
+such limit: packets go as capsules in a stream.
 
 The endpoint hands `mtu` from the config to the network stack as it is. With
 `mtu` above the limit:
@@ -61,6 +37,154 @@ Measured on the board, `masque-client` to a live WARP over HTTP/3, `mtu` 1280,
 debug log. One cell (`mtu` 1413, upload, IPv6, first run) timed out; the cause is
 not known.
 
+## Limit calculation
+
+The code of the QUIC library is `github.com/sagernet/quic-go`
+`v0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1`; paths without a repository are
+relative to it. "The size test" is `TestLXHTTP3DatagramSize` in
+`transport/http/client_h3_datagram_size_lx_test.go`: a loopback server measures the
+UDP payload of an inner packet of a known size, checks that the largest one
+arrives and that one byte more does not.
+
+### Packet layout
+
+```
+ bytes
+      ┌────────────────────────────────────┐
+   40 │ IPv6 header (IPv4 has 20)          │
+    8 │ UDP header                         │
+      ╞════════════════════════════════════╡ ◄─ the QUIC packet starts here,
+    1 │ first byte of the header           │    at most 1452
+ ≤ 20 │ connection ID                      │
+  ≤ 3 │ packet number                      │
+      ├────────────────────────────────────┤ ◄─ encrypted from here
+    1 │ type of the content                │
+  ≤ 2 │ request number                     │
+    1 │ MASQUE mark                        │
+      │ ┌────────────────────────────────┐ │
+ 1408 │ │ the whole packet of the tunnel │ │ ◄─ this is the mtu
+      │ └────────────────────────────────┘ │
+   16 │ encryption tag                     │
+      └────────────────────────────────────┘
+
+ 1 + 20 + 3 + 1 + 2 + 1 + 1408 + 16 = 1452
+ 1452 + 8 + 40 = 1500 — the usual packet size of a network
+```
+
+"≤" marks a field of variable length; the largest length possible for
+`masque-client` is taken. The AEAD encrypts from the type of the content to the
+end; the packet number and part of the first byte are masked separately (header
+protection, RFC 9001 §5.4), which adds no bytes.
+
+### Every byte and its proof
+
+| Part | Smallest – largest | Taken | Left | Standard | Code | Reachable, test |
+|---|---|---|---|---|---|---|
+| QUIC packet, the UDP payload | 1200 – 1452 | 1452 | 1452 | RFC 9000 §14: 40 bytes of IPv6 header (20 for IPv4) and 8 of UDP; 1500 − 40 − 8 = 1452 | `internal/protocol/protocol.go`, `MaxPacketBufferSize`; `connection.go`, `maxPacketBufferSize` | yes; the size test: a 1452-byte payload |
+| first byte of the header | 1 | 1 | 1451 | RFC 9000 §17.3.1: 8 bits of form, flags and packet number length | `internal/wire/short_header.go`, `AppendShortHeader` | always; the size test |
+| connection ID | 0 – 20, chosen by the server | 20 | 1431 | RFC 9000 §17.3.1: 0..160 bits; §19.15: a new one is 1 to 20 bytes | `internal/protocol/protocol.go`, `MaxConnIDLen`; `internal/wire/short_header.go`, `ShortHeaderLen` | yes, WARP: 20 (derived, see below); the size test with 4 and 20 |
+| packet number | 2 – 4; the standard also allows 1 | 3 | 1428 | RFC 9000 §17.1: 1 to 4 bytes, by the distance to the last acknowledged packet | `internal/protocol/packet_number.go`, `PacketNumberLengthForHeader`; `internal/ackhandler/sent_packet_handler.go`, `PeekPacketNumber` | 2 and 3 yes, 4 no, see [below](#packet-number-3-bytes-and-4); the size test with 2 and 3 |
+| encryption tag | 16 | 16 | 1412 | RFC 9001 §5.3: 16 bytes for every cipher suite QUIC allows | `packet_packer.go`, `maybeGetShortHeaderPacket` (`sealer.Overhead()`) | always; the size test |
+| type of the content: DATAGRAM frame | 1 | 1 | 1411 | RFC 9221 §4: 0x30 or 0x31, one byte as a varint (RFC 9000 §16) | `internal/wire/datagram_frame.go`, `Append`, `Length` | always; the size test |
+| length of the frame | 0 – 2 | 0 | 1411 | RFC 9221 §4: without the LEN bit the field is absent and the data runs to the end of the packet | `packet_packer.go`, `composeNextPacket`: clears `DataLenPresent` when the frame does not fit with the field, and for the last frame of a packet | the field appears only when there is room for it; the size test |
+| request number: quarter stream ID | 1, 2, 4 or 8 | 2 | 1409 | RFC 9297 §2.1: the stream ID divided by 4, a varint; RFC 9000 §16: 1 byte up to 63, 2 up to 16383, 4 above | `http3/conn.go`, `sendDatagram` | 1 and 2 yes, 4 no because of R5; the size test on requests 0 and 64, `TestLXHTTP3RequestLimit`, `TestLXHTTP3RequestLimitVarint` |
+| MASQUE mark: context ID | 1 | 1 | 1408 | RFC 9484 §6: 0 for an IP packet, a varint, one byte | this repository, `transport/http/capsule.go`, `PrependContextID` | always; the size test |
+
+1452 − 1 − 20 − 3 − 16 − 1 − 0 − 2 − 1 = **1408**.
+
+By the lengths that vary in practice, with a 20-byte connection ID:
+
+| Request number, from 0 | Packet number of 2 bytes | Packet number of 3 bytes |
+|---|---|---|
+| 0 – 63 | 1410 | 1409 |
+| 64 – 16383 | 1409 | **1408** |
+
+### What is not in the sum
+
+- **1452 is not the path MTU.** It is the largest UDP payload the library sends at
+  all: a path of 1500 gives an IP packet of 1500 over IPv6 and 1480 over IPv4, and
+  a path with a larger MTU does not raise it. A path that carries less is
+  [197](../197-MASQUE_PATH_PROBE/SPEC.md).
+- **Limits announced by the server.** `max_udp_payload_size` (RFC 9000 §18.2) and
+  `max_datagram_frame_size` (RFC 9221 §3) can be smaller than ours. For WARP
+  the second is at least 1413: the packet of 1410 bytes made a frame of that size
+  and passed; at the limit the frame is 1412. A server that announces less is
+  outside this calculation.
+- **Other frames in the same packet**, an ACK for example (RFC 9221 §5 allows
+  it). A datagram that does not fit because of them waits for a later packet
+  (`composeNextPacket`); the limit does not change. After more than 10 such
+  delays in a row (`DatagramFrameMaxPeekTimes`) the library drops the datagram.
+- **PADDING.** Added only to a payload shorter than 4 bytes together with the
+  packet number (`packet_packer.go`, `appendShortHeaderPacket`).
+
+### Packet number: 3 bytes and 4
+
+`PacketNumberLengthForHeader` takes the distance from the last acknowledged packet
+to the one being sent (before the first acknowledgement, all packets sent): 2 bytes
+below 2^15 = 32768, 3 below 2^23 = 8388608, 4 from there. It never takes 1 byte.
+
+- **3 bytes are reachable.** The library stops sending new data at
+  `MaxOutstandingSentPackets` = 40000 tracked packets
+  (`internal/protocol/params.go`; `sent_packet_handler.go`, `SendMode`), which is
+  above 32768. It takes many packets in flight or acknowledgements that stop
+  coming: at a round trip of 300 ms, about 110000 packets a second. The size
+  test does it: the server stops answering, the client sends 32868 packets.
+- **4 bytes are not.** At `MaxTrackedSentPackets` = 50000 the library sends
+  nothing at all. The count covers the whole range of numbers from the oldest
+  tracked packet, packets with only an ACK included
+  (`internal/ackhandler/sent_packet_history.go`, `checkPacketNumberUse`, `Len`),
+  and no more than 19 of those go in a row (`MaxNonAckElicitingAcks`). Without
+  acknowledgements a packet leaves the count only at a probe timeout, one or two at a
+  time, and the timeouts grow. So the distance stays near 50000, about 168 times
+  below 2^23.
+
+**When 1408 becomes too much.** With `Config.ChromeParrot` the library sizes the
+packet number as Chrome does (`shortPacketNumbers`,
+`PacketNumberLengthForHeaderChrome`): 1, 2 or 4 bytes, 4 from a distance or a
+congestion window of 16384 packets. `masque-client` does not set it. If it is turned
+on for `masque-client`, the limit becomes 1452 − 1 − 20 − 4 − 16 − 1 − 0 − 2 − 1 =
+**1407**.
+
+### Two size checks in quic-go
+
+1. **On entry to the queue**: `connection.go`, `SendDatagram`, against
+   `estimateMaxPayloadSize` = 1452 − 1 − 20 − 16 = 1415. It subtracts the first
+   byte, 20 bytes of connection ID whatever the real length is, and the tag. The
+   packet number and the frame type are not subtracted. A larger datagram gets
+   `DatagramTooLargeError`.
+2. **When the packet is built**: `packet_packer.go`, `maybeGetShortHeaderPacket` and
+   `composeNextPacket`, with the real header and the frame type. A datagram that does
+   not fit into an empty packet is removed from the queue; the only trace is a qlog
+   event, the caller gets no error.
+
+The former limit of 1412 came from the first check: 1415 − 2 (quarter stream ID) −
+1 (context ID) = 1412. The missing 4 bytes, 3 of the packet number and 1 of the frame
+type, give 1408. The packets between the two checks, 1411 to 1413 on a fresh
+connection, are the ones that vanished silently.
+
+With a connection ID shorter than 20 bytes the first check is the stricter one: with
+4 bytes a packet of 1426 would fit, and 1413 is the most it lets through (1412 from
+request 64). Both are above 1408.
+
+### Match with the measurement
+
+On the board against a live WARP, 2026-12-22, over HTTP/3: an inner packet of 1410
+bytes passes and makes a UDP payload of 1452; 1411 and 1412 do not pass. The same
+table for a fresh connection, with a packet number of 2 bytes and a request number of
+1: 1452 − 1 − 20 − 2 − 16 − 1 − 0 − 1 − 1 = **1410**.
+
+The length of the WARP connection ID was not seen directly, it is derived from this
+measurement: 1452 − 1410 = 42 bytes of headers, minus 1 + 2 + 16 + 1 + 0 + 1 + 1 = 22,
+leaves 20.
+
+### Result
+
+The limit is **1408**, the worst case, not the measured 1410. A connection starts at
+1410 and loses a byte at request 64 and another when 32768 packets are not
+acknowledged. The MTU is set once, when the tunnel opens (R2), so a larger number would
+lose full-size packets silently later in the life of the connection. The price is 2
+bytes per packet on a fresh connection.
+
 ## Behaviour
 
 | Before | Now |
@@ -69,9 +193,9 @@ not known.
 
 Rules:
 
-- **R1.** The limit is a fixed 1408, the smallest number a connection can come to
-  under R5, not 1410 for a fresh connection: the value must not change while a
-  connection lives.
+- **R1.** The limit is a fixed 1408 ([calculation](#limit-calculation)), the smallest
+  number a connection can come to under R5, not 1410 for a fresh connection: the
+  value must not change while a connection lives.
 - **R2.** The MTU is set when the tunnel opens, before the first packet, and
   again on every opening. It is not lowered after a refusal.
 - **R3.** The MTU follows the HTTP version of the tunnel. When the endpoint
