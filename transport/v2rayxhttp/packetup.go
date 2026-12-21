@@ -146,8 +146,14 @@ func newPacketConn(ctx context.Context, client *Client, sessionID string, server
 		}
 	})
 	// A conn context that dies from above (transport closed) must wake a Write
-	// or the loop parked on cond; Close and abort broadcast themselves.
-	context.AfterFunc(ctx, conn.cond.Broadcast)
+	// or the loop parked on cond; Close and abort broadcast themselves. Under
+	// the lock: a broadcast between the waiter's ctx check and its Wait would
+	// be lost, and nothing else would wake it.
+	context.AfterFunc(ctx, func() {
+		conn.access.Lock()
+		defer conn.access.Unlock()
+		conn.cond.Broadcast()
+	})
 	go conn.uploadLoop()
 	return conn
 }
