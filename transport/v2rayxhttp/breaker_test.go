@@ -320,12 +320,6 @@ func TestReadAfterLocalCloseIsErrClosed(t *testing.T) {
 			conn.setupReader(reader, nil)
 			return conn
 		}},
-		{"split", func(reader io.ReadCloser) net.Conn {
-			uploadReader, uploadWriter := io.Pipe()
-			conn := newSplitConn(uploadReader, uploadWriter, serverAddr, nil)
-			conn.setupReader(reader, nil)
-			return conn
-		}},
 		{"packet", func(reader io.ReadCloser) net.Conn {
 			conn := newPacketConn(context.Background(), &Client{}, "session", serverAddr, nil)
 			conn.setupReader(reader, nil)

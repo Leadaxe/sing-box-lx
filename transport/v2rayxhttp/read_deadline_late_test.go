@@ -40,10 +40,6 @@ func TestReadDeadlineExpiredBeforeResponse(t *testing.T) {
 			uploadReader, uploadWriter := io.Pipe()
 			return newStreamConn(uploadReader, uploadWriter, serverAddr, nil)
 		},
-		"split": func() lateConn {
-			uploadReader, uploadWriter := io.Pipe()
-			return newSplitConn(uploadReader, uploadWriter, serverAddr, nil)
-		},
 		"packet": func() lateConn {
 			return newPacketConn(context.Background(), &Client{}, "session", serverAddr, nil)
 		},
