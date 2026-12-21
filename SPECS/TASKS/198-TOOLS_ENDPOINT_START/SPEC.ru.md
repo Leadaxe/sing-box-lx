@@ -7,14 +7,15 @@
 | Поле | Значение |
 |-------|-------|
 | Тип | B (баг) — `sing-box tools fetch -o <tag>` и другие команды `tools` не выходят через туннельный endpoint: ответ `endpoint is not ready yet` |
-| Статус | I (реализовано) — в `lx` и `lx-1.15`, не выпущено. Проверено: тесты форка на обеих линиях (приёмка 1–3; на 1.15 ещё ожидание `masque-client` с сервером в памяти: ожидание заканчивается, когда туннель поднят, `on_demand` будится, туннель, который не поднимается, заканчивает ожидание по сроку); бинарь 1.14, `tools fetch -o <wireguard>` с мёртвым пиром: ждёт рукопожатия и заканчивается по таймауту, без «not ready yet». Не проверено: плата (приёмка 4–6) |
+| Статус | I (реализовано) — в `lx` и `lx-1.15`, не выпущено. Проверено: тесты форка на обеих линиях (приёмка 1–3; ожидание каждого endpoint, перечисленного в разделе «Поведение», без сети: заканчивается, когда туннель поднят; туннель, который не поднимается, заканчивает его по сроку; на 1.15 `on_demand` возобновляется); бинарь 1.14, `tools fetch -o <wireguard>` с мёртвым пиром: ждёт рукопожатия и заканчивается по таймауту, без «not ready yet». Не проверено: плата (приёмка 4–6); `openvpn-client`, `openconnect`, `ikev2-client`, `sstp-client` и `tailscale` с живым сервером |
 | Источник | [issue #102](https://github.com/Leadaxe/sing-box-lx/issues/102), найдено 2026-12-21 при проверке узла `masque-client` командой `tools fetch`. Команда владельца 2026-12-21: написать спеку, код и прогнать на плате |
-| Линии | 1.14 (`lx`) и 1.15 (`lx-1.15`). Ожидание туннеля `masque-client` — только на 1.15: endpoint есть только там |
+| Линии | 1.14 (`lx`) и 1.15 (`lx-1.15`). Ожидание туннеля: `openvpn-client` и `openconnect` — на обеих линиях, `masque-client`, `ikev2-client` и `sstp-client` — только на 1.15: эти endpoint есть только там |
 
 ## Проблема
 
 Что видит пользователь: в конфиге есть туннельный endpoint (`wireguard`, `tailscale`,
-`masque-client`, `openvpn`, `openconnect`, `ikev2`, `sstp`); команда
+`masque-client`, `openvpn-client`, `openconnect`, `ikev2-client`, `sstp-client`);
+команда
 
 ```
 sing-box -c config.json tools fetch -o <endpoint tag> https://example.com
@@ -24,7 +25,7 @@ sing-box -c config.json tools fetch -o <endpoint tag> https://example.com
 
 | Endpoint | Сообщение |
 |---|---|
-| `masque-client` | `endpoint is not ready yet` |
+| `masque-client`, `openvpn-client`, `openconnect`, `ikev2-client`, `sstp-client` | `endpoint is not ready yet` |
 | `wireguard` | `WireGuard is not ready yet` |
 | `tailscale` | `Tailscale is not ready yet` |
 
@@ -57,14 +58,27 @@ post-start как стадия endpoint тоже апстримный.
    которые полный старт выполняет после стадии start. Остальные endpoint
    конфига не трогает.
 4. Если endpoint умеет сообщить, что туннель поднят, ждёт этого не дольше
-   TCP-таймаута ядра (`C.TCPTimeout`). На 1.15 так умеет `masque-client`; без
-   ожидания он сразу отказывает в первом соединении, потому что туннель
-   поднимается в фоне. Таймаут заканчивает команду ошибкой с именем endpoint.
+   TCP-таймаута ядра (`C.TCPTimeout`, 15 секунд). Это endpoint, у которых
+   туннель поднимается в фоне: без ожидания они сразу отказывают в первом
+   соединении. Туннель с `on_demand` возобновляется. Таймаут заканчивает команду
+   ошибкой с именем endpoint; ошибка, после которой туннель уже не поднимется,
+   например отвергнутый логин или сертификат OpenVPN, заканчивает её сразу.
+
+| Endpoint | 1.14 | 1.15 |
+|---|---|---|
+| `openvpn-client`, `openconnect` | ждёт | ждёт |
+| `masque-client`, `ikev2-client`, `sstp-client` | такого endpoint нет | ждёт |
+| `wireguard` | ожидание не нужно: рукопожатия ждёт само соединение | так же |
+| `openvpn-server`, `ikev2-server`, `sstp-server` | ожидание не нужно: принимают соединение сразу после старта (на 1.14 есть только `openvpn-server`) | так же |
+| `tailscale` | не ждёт, см. «Не закрыто» | так же |
 
 Endpoint закрываются вместе с box по окончании команды, как всё остальное.
 
 Что заметит пользователь: команда с `-o <туннельный endpoint>` работает; для
-узла `masque-client` она сначала ждёт туннель, обычно меньше секунды.
+endpoint с ожиданием она сначала поднимает туннель. Если туннель не поднялся,
+команда через 15 секунд заканчивается ошибкой
+`wait for endpoint/openvpn-client[<tag>]: context deadline exceeded`; причина —
+в логе выше.
 
 Опции нет.
 
@@ -95,6 +109,15 @@ Endpoint закрываются вместе с box по окончании ко
 - Только 1.15: `protocol/masque/tools_ready_lx.go`, `ClientEndpoint.WaitEndpointReady`:
   будит уснувший туннель (SPEC 110), как это делает dial, возобновляет
   `on_demand`, затем ждёт клиента туннеля. Тест: `protocol/masque/tools_ready_lx_test.go`.
+- `protocol/openvpn/tools_ready_lx.go`, `protocol/openconnect/tools_ready_lx.go`,
+  `ClientEndpoint.WaitEndpointReady`: ждёт клиента туннеля, затем — пока endpoint
+  применит конфигурацию туннеля, она приходит отдельно. На 1.15 туннель с
+  `on_demand` сначала возобновляется.
+- Только 1.15: `protocol/ikev2/tools_ready_lx.go`, `protocol/sstp/tools_ready_lx.go`:
+  возобновляют туннель с `on_demand` и ждут клиента туннеля; он настраивает
+  endpoint до того, как сообщает о готовности.
+- Тесты этих четырёх: `tools_ready_lx_test.go` рядом с каждым, без сети, на
+  поддельных часах.
 - Тест: `lx-test/startclose/tools_endpoint_start_lx_test.go`
   (`TestToolsEndpointStart_LX`), три endpoint WireGuard с мёртвым пиром, без
   сети; пакет гоняет `lx-ci`.
@@ -115,8 +138,17 @@ Endpoint закрываются вместе с box по окончании ко
 ## Не закрыто
 
 - Группы с туннельными участниками, см. выше.
-- `tailscale`, `openvpn`, `openconnect`, `ikev2`, `sstp`: проходят тот же шаг,
-  но живой сервер для них не использовался.
+- `tailscale`: команда поднимает узел, но не ждёт, пока он подключится. Если
+  адрес уже сохранён в каталоге состояния, соединение уходит и ждёт само. Если
+  нет (первый вход, пустой каталог состояния), команда сразу падает: `missing
+  Tailscale IPv4 address` или `missing Tailscale IPv6 address` на 1.14, `missing
+  Tailscale address for <destination>` на 1.15.
+- `openvpn-client` и `openconnect`, которым нужен ответ пользователя (одноразовый
+  код, вход через браузер): внутри команды ответить некому, она заканчивается
+  через 15 секунд.
+- `sstp-client` и `sstp-server` не входят в сборки форка (тег `with_sstp`):
+  конфиг отклоняется с `SSTP is not included in this build, rebuild with -tags
+  with_sstp`.
 
 ## Условие удаления
 
