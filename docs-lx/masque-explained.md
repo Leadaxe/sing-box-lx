@@ -104,7 +104,7 @@ Upstream has a longer fallback chain: HTTP/3 → HTTP/2 → HTTP/1.1. WARP has n
 
 ### 3.2 The client remembers an HTTP/3 failure
 
-After an HTTP/3 failure the client does not try it for a while and opens the tunnel over HTTP/2 at once. The pause starts at 5 s and doubles with each further failure, up to 5 minutes. A successful HTTP/3 resets it. One random failure costs one session on HTTP/2, and a path where QUIC is always closed settles at one HTTP/3 probe every 5 minutes. This is the behavior of the upstream client; the numbers are read from the code, not measured.
+After an HTTP/3 failure the client does not try it for a while and opens the tunnel over HTTP/2 at once. The pause starts at 5 s and doubles with each further failure, up to 5 minutes. A successful HTTP/3 resets it. One random failure costs one session on HTTP/2, and a path where QUIC is always closed settles at one HTTP/3 probe every 5 minutes. This is the behavior of the upstream client.
 
 ### 3.3 When to set the version explicitly
 
