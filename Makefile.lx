@@ -108,8 +108,14 @@ lx-build: ## Build the drop-in `sing-box` binary with lx features.
 lx-version: ## Print the computed lx version string (e.g. 1.13.13-lx.1).
 	@echo "$(LX_VERSION)"
 
-lx-print-tags: ## Print the canonical LX_TAGS set (so CI/release don't duplicate it).
-	@echo "$(LX_TAGS)"
+# A release leg that cannot carry a tag names it here (space-separated) instead of
+# cutting it out of the printed string: a text cut depends on the tag's place in the list.
+LX_TAGS_DROP ?=
+lx-comma := ,
+lx-empty :=
+lx-space := $(lx-empty) $(lx-empty)
+lx-print-tags: ## Print the canonical LX_TAGS set minus LX_TAGS_DROP (so CI/release don't duplicate it).
+	@echo "$(subst $(lx-space),$(lx-comma),$(filter-out $(LX_TAGS_DROP),$(subst $(lx-comma), ,$(LX_TAGS))))"
 
 lx-check: lx-build ## Validate every sample config in lx-test/config with the freshly built binary.
 	@set -e; for config in lx-test/config/*.json; do \
