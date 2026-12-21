@@ -28,6 +28,12 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### Не выпущено
+
+- 🐛 **Команды `sing-box tools` работают через туннельный endpoint в `-o`** ([issue #102](https://github.com/Leadaxe/sing-box-lx/issues/102), хотфикс апстрима — реестр [HOTFIXES](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/FEATURES/004-HOTFIXES/FEATURE.ru.md), [команды `tools` через туннельный endpoint](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/198-TOOLS_ENDPOINT_START/SPEC.ru.md)). `tools fetch`, `connect` и остальные команды с `-o <тег endpoint>` сразу падали с `WireGuard is not ready yet`: команда поднимала ядро не до конца, а туннель включается на последней стадии старта. Теперь команда сама поднимает endpoint из `-o` (и те, через которые он идёт по `detour`) и ждёт готовности туннеля не дольше 15 секунд; остальное из конфига не запускается. Ожидание есть у `wireguard`, `openvpn-client` и `openconnect`. Outbound в `-o` и запуск без `-o` работают как раньше.
+  - На плате с живым WARP: `tools fetch -o <wireguard>` отдаёт страницу через туннель за 1 с, три раза из трёх. OpenVPN и OpenConnect проверены тестами без сети, с живым сервером не проверялись.
+  - `tailscale` без сохранённого входа по-прежнему отказывает сразу: ему нужен интерактивный вход.
+
 #### v1.14.10-lx.59
 
 - 🐛 **WARP через WireGuard больше не молчит 15–20 секунд после возврата на Wi-Fi** ([отказ WARP сессии WireGuard после смены адреса](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/195-WG_WARP_SESSION_REFUSAL/SPEC.ru.md)). Когда у устройства меняется адрес или порт, WARP не принимает старую сессию и отвечает на каждый пакет 16-байтным отказом; библиотека WireGuard выбрасывала его непрочитанным, и новое рукопожатие ждало 15-секундного таймера. Теперь ядро узнаёт отказ по текущей сессии и сразу начинает рукопожатие; старые ключи при этом не стираются. Обычные серверы WireGuard и AmneziaWG таких пакетов не шлют, для них ничего не меняется.
