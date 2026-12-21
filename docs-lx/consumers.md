@@ -4,6 +4,8 @@
 
 Projects that ship, embed or build on [sing-box-lx](https://github.com/Leadaxe/sing-box-lx), a client core based on sing-box with XHTTP, AmneziaWG, MASQUE / Cloudflare WARP, VLESS encryption, TrustTunnel, the `lxd` daemon and observability.
 
+Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-114-to-115).
+
 ## First-party consumers
 
 | Consumer | Platform | What it takes from here |
@@ -88,3 +90,69 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [Throne](https://github.com/throneproj/Throne) | desktop client on its own sing-box fork, with an [Android version](https://github.com/throneproj/ThroneForAndroid) | does not ship this core; since 1.4.7 on desktop and 2.1.2 on Android it imports AmneziaWG endpoints in the sing-box-lx form, with the AmneziaWG keys at the top level of the endpoint, and names sing-box-lx in its source ([desktop](https://github.com/throneproj/Throne/blob/1.4.7/src/configs/outbounds/wireguard.cpp#L793), [Android](https://github.com/throneproj/ThroneForAndroid/blob/v2.1.2/app/src/main/java/io/nekohasekai/sagernet/outbound/types/WireGuard.kt#L986)): `jc` / `jmin` / `jmax`, `s1`–`s4`, `h1`–`h4`, `i1`–`i5` and the AmneziaWG 3.x set; the `ip` masquerade is skipped with a warning |
 
 Shipping this core and not listed? Open an issue with a link to the place where the dependency is pinned.
+
+## Moving a client from 1.14 to 1.15
+
+For authors of config generators and of code that calls the core's API. The 1.15 line ships as the pre-releases `v1.15.0-lx.1-rc.N`; the 1.14 line stays "Latest". The tables list only what a client that works with 1.14 has to change or will notice.
+
+`GetVersion` tells the lines apart: `apiVersion` is `4` on 1.14 and `6` on 1.15.
+
+### The config does not load
+
+| 1.14 | 1.15 | What the client does |
+|---|---|---|
+| WARP and MASQUE nodes in `outbounds`, `type: "masque"` | `unknown outbound type: masque`; the core does not convert the node | write a `masque-client` in `endpoints` with an explicit `profile: "cloudflare"`; the tag may stay the same, groups, rules and `detour` find an endpoint by it. Key by key: [migration table](protocols-transports.md#310-migrating-from-the-masque-outbound) |
+| `masque` in `lx.sniff_guard.nodes.outbound_type` | `unknown outbound type "masque"` | `masque-client` |
+| `lx.fast_fail: {"ip_version": …, "allowed_ips": …}` | `lx.fast_fail.ip_version is the form of the 1.14 line; here it is lx.fast_fail.auto.ip_version` | move the keys into `auto`: [`lx.fast_fail`](lx-block.md#lxfast_fail--a-refusal-to-the-app-when-an-outbound-cannot-deliver-the-connection) |
+| `"tailscale"` in `sniffer` of a `sniff` action | `unknown sniffer: tailscale` | `tailscale-disco`: [sniffers](lx-sniff.md#the-core-recognises-vpn-tunnels-and-calls) |
+| `fragment: true` and `record_fragment: true` in one `tls` block | `` `fragment` and `record_fragment` are mutually exclusive `` | keep one method, see the next table |
+
+**Options deprecated in 1.14 stop the `sing-box` binary.** Upstream removes them in 1.16. On 1.14 they give a warning; on 1.15 `sing-box run`, `check` and `lxd` log an error and exit unless the environment has `ENABLE_DEPRECATED_<NAME>=true`. `check` finds only a part of them: the rest is read at start. In the AAR they stay warnings in `GetDeprecatedNotes`, with `Impending` set. Replacements are in the [upstream migration guide](https://sing-box.sagernet.org/en/docs/migration/).
+
+| Option | `<NAME>` |
+|---|---|
+| a remote rule-set with `download_detour` | `LEGACY_RULE_SET_DOWNLOAD_DETOUR` |
+| a remote rule-set without `http_client`, in a config without `http_clients` and `route.default_http_client` | `IMPLICIT_DEFAULT_HTTP_CLIENT` |
+| `dns.independent_cache` | `INDEPENDENT_DNS_CACHE` |
+| `store_rdrc` in `cache_file` | `STORE_RDRC` |
+| address filters in DNS rules without response matching | `LEGACY_DNS_ADDRESS_FILTER` |
+| `rule_set_ip_cidr_accept_empty` in a DNS rule | `DNS_RULE_RULE_SET_IP_CIDR_ACCEPT_EMPTY` |
+| `strategy` in a DNS rule action | `LEGACY_DNS_RULE_STRATEGY` |
+| `acme` inside an inbound's `tls` | `INLINE_ACME_OPTIONS` |
+
+### The config loads and works differently
+
+| 1.14 | 1.15 | What the client does |
+|---|---|---|
+| `stack` of a `tun` inbound: `system`, `gvisor`, `mixed` | a deprecation warning; `gvisor` and `mixed` run on sing-tun's own stack, as without the key; `system` still works | do not write `stack` |
+| a tunnel peer opens a connection to the device itself: the service on the device sees the sender `127.0.0.1` | without `stack: "system"` the service sees the peer's tunnel address; `route.rules` decide as before | allow the tunnel's addresses in services that let in only `127.0.0.1`: [connections of a peer to the device](../SPECS/TASKS/188-HOST_INGRESS_RULES/SPEC.md) |
+| `fragment: true`, `record_fragment: true` in `tls` | load with a warning as `segment` and `record` | `"fragment": "segment"` or `"fragment": "record"`; there is also `disorder`: [ClientHello fragmentation](protocols-transports.md#53-clienthello-fragmentation) |
+| `tls_fragment: true`, `tls_record_fragment: true` in a rule action | the same warning | `"tls_fragment": "segment"` or `"record"` |
+| a number in `fallback_delay` of a rule action | a deprecation warning | a duration string, `"300ms"` |
+| `quic_session_receive_window` of a `naive` outbound | a deprecation warning | `connection_receive_window` |
+| `"protocol": "tailscale"` in a rule | loads and never matches | `tailscale-disco` |
+| `lx.fast_fail: true` checks tunnels by their settings | also turns on the IPv6 probe through the node and judges `direct`, `tailscale`, `socks` 4 and nodes that carry no UDP; IPv6 through a node not probed yet is refused | the probe is turned off by `"ipv6_probe": false` |
+| `lx.wg.buffers.send_by_mtu` is `true` by default | `false` by default; there is a new `receive_copy` | leave the keys out, or write the value you need: [`lx.wg`](lx-block.md#lxwg--wireguard--amneziawg-endpoints) |
+| `lx.wg.buffers.read_datagram_count` sets the read batch | does nothing, a deprecation warning | drop the key |
+| an `http` outbound speaks HTTP/1.1 and carries TCP only | with `tls` it offers HTTP/2 to the proxy first unless `path` or a `Host` header is set; it also takes UDP and asks the proxy for CONNECT-UDP | `version: 1` keeps HTTP/1.1; if the proxy cannot carry UDP, a `reject` rule for UDP before this node |
+
+### The API and the AAR
+
+| 1.14 | 1.15 | What the client does |
+|---|---|---|
+| `SubscribeLog` sends a ready colored line, separate values on request (`structured`, `StructuredLog`) | separate values always, `message` is the text alone; `SubscribeLogRequest` and `StructuredLog` are gone, the request is `Empty` | build the line from the fields: [`Log.Message`](lxd-grpc-api.md#message-field-reference) |
+| connections and DNS queries refused by a rule are not in the connection stream | come to a client that sets `includeRefused` (`IncludeRefused` in libbox) | handle the new event types: [refused connections](lxd-grpc-api.md#refused-connections-and-dns-queries) |
+| OpenVPN and OpenConnect state in two streams | `SubscribeVPNStatus` for all, IKEv2 and SSTP included; over gRPC the two old streams remain, in libbox only `SubscribeVPNStatus` is left | regenerate the gRPC client from the new proto: the messages of the login forms are renamed to `VPN…` |
+| — | `TailscaleReauthenticate`: a new login without logging out | optional |
+| the AAR is built by gomobile: lists are iterators, objects may be `null` | the AAR is built by sing-ffi: lists are arrays, objects come by value, an optional object has a `Has…` flag; `StringBox` and the iterators are gone | rewrite the calls and the handlers; the Java package is the same, `io.nekohasekai.libbox` |
+| `CommandClientOptions.addCommand(…)` | the `Commands` field | fill the list |
+| `TunOptions` is an interface with getters | an object with fields | read the fields in `openTun` |
+| — | `PlatformInterface` has two more methods, `usePlatformAutoRedirect` and `createAutoRedirect` | implement both; an app without its own auto-redirect returns `false` from the first |
+
+### Building the core
+
+| 1.14 | 1.15 | What the client does |
+|---|---|---|
+| the tags `with_gvisor` and `http2legacy` | gone from the tag set; new in the binaries: `with_ikev2`, `with_acme`, `with_ccm`, `with_ocm`, `with_cloudflared`, `with_usbip`; new in the AAR: `with_ikev2`, `with_sstp` | update the pinned list of tags: `make -f Makefile.lx lx-print-tags` |
+| `make lib_install`, `make lib_android` | `make -f Makefile.lx lx-libbox`, the AARs are in `build/ffi/` | the upstream target `lib_android` still exists but builds without the fork's tags; [what the build needs](lx-config.md#12-validate--build) |
+| five fork submodules and five `replace` lines in `go.mod` | four: `submodules/gvisor` is gone | a program that embeds the core as a Go module drops the `replace` of gVisor and points the others at the submodules of the pinned commit |

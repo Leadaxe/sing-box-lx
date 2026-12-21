@@ -11,7 +11,8 @@
 ловушки, которые уже приводили к инцидентам в продакшене.
 
 Как подключиться к демону (mTLS, клиентские сертификаты, admin REST) —
-[lxd-daemon.ru.md](lxd-daemon.ru.md).
+[lxd-daemon.ru.md](lxd-daemon.ru.md). Те же вызовы из терминала — команды `sing-box api`:
+[lx-cli.ru.md](lx-cli.ru.md).
 
 > ⚠️ Файл прото лежит в `daemon/`, а не в `lxd/`. Демон отдаёт тот же
 > `StartedService`, через который работает Android-линия. Поэтому всё, что

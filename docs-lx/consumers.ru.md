@@ -4,6 +4,8 @@
 
 Проекты, которые поставляют [sing-box-lx](https://github.com/Leadaxe/sing-box-lx), встраивают его или строятся на нём. sing-box-lx — клиентское ядро на базе sing-box с XHTTP, AmneziaWG, MASQUE / Cloudflare WARP, шифрованием VLESS, TrustTunnel, демоном `lxd` и наблюдаемостью.
 
+Авторам клиентов: [переход клиента с 1.14 на 1.15](#переход-клиента-с-114-на-115).
+
 ## Собственные потребители
 
 | Потребитель | Платформа | Что берёт отсюда |
@@ -88,3 +90,69 @@
 | [Throne](https://github.com/throneproj/Throne) | десктоп-клиент на собственном форке sing-box, есть [версия для Android](https://github.com/throneproj/ThroneForAndroid) | это ядро не поставляет; с версии 1.4.7 на десктопе и 2.1.2 на Android импортирует endpoint'ы AmneziaWG в форме sing-box-lx, где ключи AmneziaWG лежат на верхнем уровне endpoint'а, и называет sing-box-lx в исходниках ([десктоп](https://github.com/throneproj/Throne/blob/1.4.7/src/configs/outbounds/wireguard.cpp#L793), [Android](https://github.com/throneproj/ThroneForAndroid/blob/v2.1.2/app/src/main/java/io/nekohasekai/sagernet/outbound/types/WireGuard.kt#L986)): `jc` / `jmin` / `jmax`, `s1`–`s4`, `h1`–`h4`, `i1`–`i5` и набор AmneziaWG 3.x; маскировку `ip` пропускает с предупреждением |
 
 Поставляете это ядро и вас нет в списке? Откройте issue со ссылкой на место, где запинена зависимость.
+
+## Переход клиента с 1.14 на 1.15
+
+Для авторов генераторов конфига и кода, который вызывает API ядра. Линия 1.15 выходит пререлизами `v1.15.0-lx.1-rc.N`; «Latest» остаётся за линией 1.14. В таблицах только то, что клиенту, работающему с 1.14, придётся поменять или что он заметит.
+
+Линии различает `GetVersion`: `apiVersion` равен `4` на 1.14 и `6` на 1.15.
+
+### Конфиг не загружается
+
+| 1.14 | 1.15 | Что сделать клиенту |
+|---|---|---|
+| узлы WARP и MASQUE в `outbounds`, `type: "masque"` | `unknown outbound type: masque`; ядро узел не переводит | писать `masque-client` в `endpoints` с явным `profile: "cloudflare"`; тег можно оставить прежним, группы, правила и `detour` находят endpoint по нему. По ключам: [таблица перехода](protocols-transports.ru.md#310-переход-с-outboundа-masque) |
+| `masque` в `lx.sniff_guard.nodes.outbound_type` | `unknown outbound type "masque"` | `masque-client` |
+| `lx.fast_fail: {"ip_version": …, "allowed_ips": …}` | `lx.fast_fail.ip_version is the form of the 1.14 line; here it is lx.fast_fail.auto.ip_version` | перенести ключи в `auto`: [`lx.fast_fail`](lx-block.ru.md#lxfast_fail--отказ-программе-если-выход-не-довезёт-соединение) |
+| `"tailscale"` в `sniffer` действия `sniff` | `unknown sniffer: tailscale` | `tailscale-disco`: [снифферы](lx-sniff.ru.md#ядро-узнаёт-vpn-туннели-и-звонки) |
+| `fragment: true` и `record_fragment: true` в одном блоке `tls` | `` `fragment` and `record_fragment` are mutually exclusive `` | оставить один метод, см. следующую таблицу |
+
+**Опции, устаревшие в 1.14, останавливают бинарь `sing-box`.** Апстрим удаляет их в 1.16. На 1.14 они дают предупреждение, а на 1.15 `sing-box run`, `check` и `lxd` пишут в журнал ошибку и завершаются, если в окружении нет `ENABLE_DEPRECATED_<ИМЯ>=true`. `check` находит только часть: остальные читаются при старте. В AAR они остаются предупреждениями в `GetDeprecatedNotes`, с пометкой `Impending`. Замены — в [руководстве апстрима по переходу](https://sing-box.sagernet.org/en/docs/migration/).
+
+| Опция | `<ИМЯ>` |
+|---|---|
+| удалённый rule-set с `download_detour` | `LEGACY_RULE_SET_DOWNLOAD_DETOUR` |
+| удалённый rule-set без `http_client`, если в конфиге нет `http_clients` и `route.default_http_client` | `IMPLICIT_DEFAULT_HTTP_CLIENT` |
+| `dns.independent_cache` | `INDEPENDENT_DNS_CACHE` |
+| `store_rdrc` в `cache_file` | `STORE_RDRC` |
+| фильтры по адресу в правилах DNS без сопоставления ответа | `LEGACY_DNS_ADDRESS_FILTER` |
+| `rule_set_ip_cidr_accept_empty` в правиле DNS | `DNS_RULE_RULE_SET_IP_CIDR_ACCEPT_EMPTY` |
+| `strategy` в действии правила DNS | `LEGACY_DNS_RULE_STRATEGY` |
+| `acme` внутри `tls` входящего | `INLINE_ACME_OPTIONS` |
+
+### Конфиг загружается, но работает иначе
+
+| 1.14 | 1.15 | Что сделать клиенту |
+|---|---|---|
+| `stack` у inbound'а `tun`: `system`, `gvisor`, `mixed` | предупреждение об устаревшем ключе; `gvisor` и `mixed` работают на собственном стеке sing-tun, как без ключа; `system` действует | не писать `stack` |
+| пир туннеля открывает соединение к самому устройству: служба на устройстве видит отправителя `127.0.0.1` | без `stack: "system"` служба видит адрес пира в туннеле; решают по-прежнему `route.rules` | разрешить адреса туннеля в службах, которые пускают только `127.0.0.1`: [соединения пира к устройству](../SPECS/TASKS/188-HOST_INGRESS_RULES/SPEC.ru.md) |
+| `fragment: true`, `record_fragment: true` в `tls` | загружаются с предупреждением как `segment` и `record` | `"fragment": "segment"` или `"fragment": "record"`; есть и `disorder`: [фрагментация ClientHello](protocols-transports.ru.md#53-фрагментация-clienthello) |
+| `tls_fragment: true`, `tls_record_fragment: true` в действии правила | то же предупреждение | `"tls_fragment": "segment"` или `"record"` |
+| число в `fallback_delay` действия правила | предупреждение об устаревшей форме | строка длительности, `"300ms"` |
+| `quic_session_receive_window` у outbound'а `naive` | предупреждение об устаревшем ключе | `connection_receive_window` |
+| `"protocol": "tailscale"` в правиле | загружается и никогда не совпадает | `tailscale-disco` |
+| `lx.fast_fail: true` проверяет туннели по их настройкам | ещё включает пробу IPv6 через узел и судит `direct`, `tailscale`, `socks` 4 и узлы, которые не возят UDP; IPv6 через ещё не проверенный узел получает отказ | пробу выключает `"ipv6_probe": false` |
+| `lx.wg.buffers.send_by_mtu` по умолчанию `true` | по умолчанию `false`; появился ключ `receive_copy` | не писать ключи или писать нужное значение: [`lx.wg`](lx-block.ru.md#lxwg--endpointы-wireguard--amneziawg) |
+| `lx.wg.buffers.read_datagram_count` задаёт размер пачки чтения | ничего не делает, предупреждение об устаревшем ключе | убрать ключ |
+| outbound `http` говорит по HTTP/1.1 и возит только TCP | с `tls` сначала предлагает прокси HTTP/2, если не заданы `path` или заголовок `Host`; принимает и UDP и просит у прокси CONNECT-UDP | HTTP/1.1 сохраняет `version: 1`; если прокси не возит UDP — правило `reject` для UDP перед этим узлом |
+
+### API и AAR
+
+| 1.14 | 1.15 | Что сделать клиенту |
+|---|---|---|
+| `SubscribeLog` шлёт готовую строку с цветом, отдельные значения — по запросу (`structured`, `StructuredLog`) | всегда отдельные значения, в `message` один текст; `SubscribeLogRequest` и `StructuredLog` удалены, запрос — `Empty` | собирать строку из полей: [`Log.Message`](lxd-grpc-api.ru.md#справочник-полей-сообщений) |
+| соединений и DNS-запросов, отказанных правилом, в потоке соединений нет | приходят клиенту, который поставил `includeRefused` (`IncludeRefused` в libbox) | обработать новые типы событий: [отказанные соединения](lxd-grpc-api.ru.md#отказанные-соединения-и-dns-запросы) |
+| состояние OpenVPN и OpenConnect — в двух потоках | `SubscribeVPNStatus` на всех, включая IKEv2 и SSTP; по gRPC два старых потока остались, в libbox есть только `SubscribeVPNStatus` | перегенерировать gRPC-клиент из нового прото: сообщения форм входа переименованы в `VPN…` |
+| — | `TailscaleReauthenticate`: новый вход без выхода из сети | по желанию |
+| AAR собирает gomobile: списки — итераторы, объект может быть `null` | AAR собирает sing-ffi: списки — массивы, объекты приходят по значению, у необязательного объекта есть флаг `Has…`; `StringBox` и итераторов нет | переписать вызовы и обработчики; пакет Java прежний, `io.nekohasekai.libbox` |
+| `CommandClientOptions.addCommand(…)` | поле `Commands` | заполнить список |
+| `TunOptions` — интерфейс с геттерами | объект с полями | читать поля в `openTun` |
+| — | в `PlatformInterface` два новых метода, `usePlatformAutoRedirect` и `createAutoRedirect` | реализовать оба; приложение без своего auto-redirect возвращает `false` из первого |
+
+### Сборка ядра
+
+| 1.14 | 1.15 | Что сделать клиенту |
+|---|---|---|
+| теги `with_gvisor` и `http2legacy` | в наборе их нет; новые в бинарях: `with_ikev2`, `with_acme`, `with_ccm`, `with_ocm`, `with_cloudflared`, `with_usbip`; новые в AAR: `with_ikev2`, `with_sstp` | обновить запиненный список тегов: `make -f Makefile.lx lx-print-tags` |
+| `make lib_install`, `make lib_android` | `make -f Makefile.lx lx-libbox`, AAR лежат в `build/ffi/` | апстримная цель `lib_android` осталась, но собирает без тегов форка; [что нужно для сборки](lx-config.ru.md#12-проверка-и-сборка) |
+| пять форк-сабмодулей и пять строк `replace` в `go.mod` | четыре: `submodules/gvisor` нет | программа, которая встраивает ядро как Go-модуль, убирает `replace` на gVisor, а остальные направляет на сабмодули запиненного коммита |

@@ -78,7 +78,9 @@ nor in tests, and it gets violated half a year later by someone who does not kno
    and SPEC.md for the new state — the base, the sync tail, behavior changes,
    hotfixes, the conflict zone. A new task number is not created for a sync.
 
-The detailed runbook is [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.md).
+The detailed runbook is [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.md). The 1.15
+line (`lx-1.15` on top of `upstream/testing`) differs in the base, the submodules and the tags:
+[section 6 of the runbook](../../../docs-lx/lx-release-runbook.md#6-the-115-line-what-differs).
 
 ## Tasks of the feature
 

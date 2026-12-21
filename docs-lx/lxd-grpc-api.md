@@ -11,7 +11,8 @@ covers what the proto does not: delta semantics, which fields are populated in
 which event, and the traps that have already caused production incidents.
 
 For connecting to the daemon (mTLS, client certificates, admin REST) see
-[lxd-daemon.md](lxd-daemon.md).
+[lxd-daemon.md](lxd-daemon.md). The same calls from a terminal are the `sing-box api` commands:
+[lx-cli.md](lx-cli.md).
 
 > ⚠️ The proto file lives in `daemon/`, not in `lxd/`. The daemon serves the
 > same `StartedService` the Android line speaks. Anything added for mobile

@@ -276,7 +276,7 @@ SubscribeDNSQueries{includeAnswers: true} → DNS queries with CNAME chains
 GetPool{tag}                             → balancer slots and their state
 ```
 
-The same calls work from a terminal: the fork extends the upstream `sing-box api` command with the `group pool`, `connection-test`, `connection refused` and `impair` subcommands.
+The same calls work from a terminal: the fork extends the upstream `sing-box api` command with the `group pool`, `connection-test`, `connection refused`, `peers`, `tailscale peers`, `dns clear-cache` and `impair` subcommands — [command reference](docs-lx/lx-cli.md) ([RU](docs-lx/lx-cli.ru.md)).
 
 Limits: the fork's calls are in a build with `with_lx_command`; without the tag they answer `Unimplemented`.
 
@@ -390,6 +390,7 @@ Use the `chrome`, `firefox` or `safari` fingerprint and leave `key_share` empty 
 | A connection's path through the core | [docs-lx/lx-connection-path.md](docs-lx/lx-connection-path.md) ([RU](docs-lx/lx-connection-path.ru.md)) — two rule passes, sniffing, refusal versus break, `lx.fast_fail` |
 | `lxd` operator's guide | [docs-lx/lxd-daemon.md](docs-lx/lxd-daemon.md) ([RU](docs-lx/lxd-daemon.ru.md)) |
 | Observability API | [docs-lx/lxd-grpc-api.md](docs-lx/lxd-grpc-api.md) ([RU](docs-lx/lxd-grpc-api.ru.md)) — the contract clients speak, daemon and Android AAR alike · [CommandClient extensions](docs-lx/lx-observability.md) ([RU](docs-lx/lx-observability.ru.md)) |
+| Command line | [docs-lx/lx-cli.md](docs-lx/lx-cli.md) ([RU](docs-lx/lx-cli.ru.md)) — `sing-box api` for a running core and `sing-box tools` |
 | OpenWrt walkthrough | [docs-lx/openwrt-vpn-ssid.md](docs-lx/openwrt-vpn-ssid.md) ([RU](docs-lx/openwrt-vpn-ssid.ru.md)) · [installer scripts](scripts-lx/openwrt/README.md) |
 | Who uses the core | [docs-lx/consumers.md](docs-lx/consumers.md) ([RU](docs-lx/consumers.ru.md)) |
 | Releases | [release notes](docs-lx/releases/) · [lx-changelog.md](docs-lx/lx-changelog.md) · [release runbook](docs-lx/lx-release-runbook.md) ([RU](docs-lx/lx-release-runbook.ru.md)) |

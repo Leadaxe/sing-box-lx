@@ -276,7 +276,7 @@ SubscribeDNSQueries{includeAnswers: true} → DNS-запросы с цепочк
 GetPool{tag}                             → слоты балансировщика и их состояние
 ```
 
-Те же вызовы доступны из терминала: апстримную команду `sing-box api` форк дополняет подкомандами `group pool`, `connection-test`, `connection refused` и `impair`.
+Те же вызовы доступны из терминала: апстримную команду `sing-box api` форк дополняет подкомандами `group pool`, `connection-test`, `connection refused`, `peers`, `tailscale peers`, `dns clear-cache` и `impair` — [справочник команд](docs-lx/lx-cli.ru.md) ([EN](docs-lx/lx-cli.md)).
 
 Ограничения: вызовы форка есть в сборке с `with_lx_command`; без тега они отвечают `Unimplemented`.
 
@@ -390,6 +390,7 @@ upstream/stable  ──merge──►  lx  =  upstream  +  швы // lx  +  lx-�
 | Путь соединения через ядро | [docs-lx/lx-connection-path.ru.md](docs-lx/lx-connection-path.ru.md) ([EN](docs-lx/lx-connection-path.md)) — два прохода правил, сниффинг, отказ и обрыв, `lx.fast_fail` |
 | Руководство оператора `lxd` | [docs-lx/lxd-daemon.ru.md](docs-lx/lxd-daemon.ru.md) ([EN](docs-lx/lxd-daemon.md)) |
 | API наблюдаемости | [docs-lx/lxd-grpc-api.ru.md](docs-lx/lxd-grpc-api.ru.md) ([EN](docs-lx/lxd-grpc-api.md)) — контракт, на котором говорят клиенты: и демон, и Android-AAR · [расширения CommandClient](docs-lx/lx-observability.ru.md) ([EN](docs-lx/lx-observability.md)) |
+| Командная строка | [docs-lx/lx-cli.ru.md](docs-lx/lx-cli.ru.md) ([EN](docs-lx/lx-cli.md)) — `sing-box api` для работающего ядра и `sing-box tools` |
 | Разбор OpenWrt | [docs-lx/openwrt-vpn-ssid.ru.md](docs-lx/openwrt-vpn-ssid.ru.md) ([EN](docs-lx/openwrt-vpn-ssid.md)) · [скрипты установки](scripts-lx/openwrt/README.ru.md) |
 | Кто использует ядро | [docs-lx/consumers.ru.md](docs-lx/consumers.ru.md) ([EN](docs-lx/consumers.md)) |
 | Релизы | [заметки к релизам](docs-lx/releases/) · [lx-changelog.md](docs-lx/lx-changelog.md) · [раннбук релиза](docs-lx/lx-release-runbook.ru.md) ([EN](docs-lx/lx-release-runbook.md)) |

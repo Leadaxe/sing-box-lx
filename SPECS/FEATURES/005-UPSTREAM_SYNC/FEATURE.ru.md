@@ -79,7 +79,9 @@
    и SPEC.md под новое состояние — база, хвост синка, изменения поведения,
    хотфиксы, зона конфликтов. Новый номер задачи под синк не заводится.
 
-Подробный runbook — [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.ru.md).
+Подробный runbook — [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.ru.md). На линии
+1.15 (`lx-1.15` поверх `upstream/testing`) другие база, сабмодули и теги:
+[раздел 6 runbook](../../../docs-lx/lx-release-runbook.ru.md#6-линия-115-чем-отличается-порядок).
 
 ## Задачи фичи
 

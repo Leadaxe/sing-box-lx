@@ -24,6 +24,8 @@ Repository context:
 - `lx-1.14` is the historical 1.14 migration branch. The migration is finished, the branch was
   merged into `lx` (both pointed at the same commit at `v1.14.0-lx.16`) and is kept in origin only
   as an anchor. New work and releases happen on `lx`.
+- `lx-1.15` is the 1.15 line on top of `upstream/testing`, released as pre-releases. What differs
+  there is in [section 6](#6-the-115-line-what-differs).
 - Prerelease is decided by the tag suffix, not by the branch: `lx-release.yml` passes
   `--prerelease` for `-rc.N` / `-alpha.N` / `-beta.N`. A tag without a suffix publishes as "Latest".
   For the current list of tags run `git tag -l 'v*lx*' --sort=-creatordate | head`; this document
@@ -56,6 +58,11 @@ Repository context:
 - [4. Update the changelog and release notes, then cut the tag](#4-update-the-changelog-and-release-notes-then-cut-the-tag)
 - [5. Post-release sanity](#5-post-release-sanity)
   - [In one line](#in-one-line)
+- [6. The 1.15 line: what differs](#6-the-115-line-what-differs)
+  - [6.1 Branch, base, tags and submodules](#61-branch-base-tags-and-submodules)
+  - [6.2 Sync with `upstream/testing`](#62-sync-with-upstreamtesting)
+  - [6.3 Changes between the lines](#63-changes-between-the-lines)
+  - [6.4 CI, dry run and release](#64-ci-dry-run-and-release)
 
 ---
 
@@ -507,3 +514,94 @@ verify notes/assets/checksums`.
 Drift and dependency versions are checked every time, drift only via merge-base. Merging and
 following stable's versions are the default behaviour; skipping either is a deliberate exception
 with a recorded reason.
+
+## 6. The 1.15 line: what differs
+
+Two lines are released side by side: 1.14 from `lx` and 1.15 from `lx-1.15`. Sections 0–5 are written
+for `lx`. On `lx-1.15` the order is the same (submodules, core, build, changelog, branch, tag);
+this section lists what to replace.
+
+### 6.1 Branch, base, tags and submodules
+
+| | 1.14 line | 1.15 line |
+|---|---|---|
+| Branch | `lx` | `lx-1.15` |
+| Upstream base, drift is measured against it | `upstream/stable` | `upstream/testing` |
+| Release tags | `v1.14.<patch>-lx.<N>`, stable | `v1.15.0-lx.1-rc.<N>`, pre-releases only; the `lx.<N>` numbering is its own |
+| Record of a sync | [upstream merges](../SPECS/TASKS/051-UPSTREAM_MERGES/SPEC.md) | [moving the base to 1.15](../SPECS/TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.md), §5a |
+| Fork submodules | five, `gvisor` among them | four: `wireguard-go`, `sing-tun`, `utls`, `sing-quic` |
+| Fork branches the gitlinks point to | `lx` in each | `lx-1.15` in `wireguard-go`, `sing-tun` and `sing-quic`; `lx` in `utls`, one commit for both lines |
+| `LX_TAGS` | with `with_gvisor` and `http2legacy` | without them, with `with_ikev2`, `with_acme`, `with_ccm`, `with_ocm`, `with_cloudflared`, `with_usbip` |
+| Android AAR | `make lib_android`, gomobile | `make -f Makefile.lx lx-libbox`, sing-ffi |
+
+`lx-1.15` is not merged into `lx`: `lx` stays on the stable line, and 1.15 ships only as pre-releases
+from its own branch until upstream moves 1.15 to `stable`.
+
+### 6.2 Sync with `upstream/testing`
+
+The order is that of sections 1 and 3: the fork submodules first, then the merge of `lx` (§6.3), then
+`upstream/testing`.
+
+- **Drift.** The check of section 2 with `lx-1.15` and `upstream/testing` in place of `lx` and
+  `upstream/stable`: merge-base equal to the tip means no drift.
+- **Upstream rebuilds `testing` with a force-push**, and the slice merged last time is usually not in the
+  new history. A plain `git merge` then reconciles upstream's commits with their own previous
+  versions. So the merge is three-way with an explicit base, the previous slice; its hash is in the
+  "Upstream slice" row of the task:
+
+  ```bash
+  git fetch upstream
+  git merge-tree --merge-base=<previous slice> lx-1.15 upstream/testing
+  ```
+
+  The result is committed as a merge with `upstream/testing` as the second parent. Then merge-base
+  equals the tip again and the next sync counts from it.
+- **Nothing lost in the auto-merge.** For every upstream file the fork touches, the difference from
+  upstream before the sync and after it must match, or the change must be explained.
+- **Submodules.** The loop of §1.1 works as is: it takes the required commits from this branch's
+  `go.mod`. The forks are merged with their upstream the same way, with the previous pin as the base
+  when that branch was rebuilt too.
+- **Dependency versions** (section 2a): in the script `S=upstream/testing`.
+
+### 6.3 Changes between the lines
+
+- **From `lx` to `lx-1.15` by merging the branch.** A fix needed on both lines is made in `lx` and arrives
+  with `git merge lx`. The merge does not carry over the `upstream/stable` sync that `lx` contains:
+  upstream's files, `go.mod`, `upstream.version`, `docs/changelog.md` and the `clients/*` gitlinks stay as on
+  `lx-1.15`, and upstream's fixes come with `upstream/testing`. The gitlinks of the forks stay on their
+  `lx-1.15` branches.
+- **After merging `lx` the branch may not build** until the next `upstream/testing` sync: backports in
+  `stable` are written for the 1.14 API.
+- **From `lx-1.15` to `lx` nothing is merged.** When the code of the lines differs, the fix is committed to
+  each of them separately. Work that exists only on 1.15 (`masque-client`, the stream of refused
+  connections) stays on `lx-1.15`.
+- **A fix in a fork submodule** is committed to both of its branches, `lx` and `lx-1.15`, and each line
+  moves its own gitlink.
+
+### 6.4 CI, dry run and release
+
+- `lx-ci` runs on a push to `lx` and to any `lx-*` branch, `lx-1.15` included.
+- A build of the 1.15 AAR for a device needs the branch twice: `--ref` picks the workflow with the steps
+  of this line, `branch` the sources. Without `--ref` the steps of `lx` run, and they do not fit 1.15:
+
+  ```bash
+  gh workflow run lx-build.yml --ref lx-1.15 -f target=android-aar -f branch=lx-1.15
+  ```
+
+- The dry run of section 2b:
+
+  ```bash
+  gh workflow run lx-release.yml --ref lx-1.15 -f tag=v1.15.0-lx.1-rc.<N>-dryrun -f dry_run=true
+  ```
+
+- The changelog section is `#### v1.15.0-lx.1-rc.<N>` in the file of the `lx-1.15` branch; the notes of a
+  pre-release are taken from it.
+- `lx-release.yml` writes the branch `lx` and links to `/blob/lx/` into the boilerplate of the notes for
+  both lines. In the section itself, link to `/blob/lx-1.15/` for documents that exist only on
+  this line or differ on it.
+- Push `lx-1.15`, then the tag. The `-rc.<N>` suffix publishes a pre-release, so "Latest" stays with the
+  1.14 line.
+- The macOS 10.13 and Windows 7 legs build with upstream's patched Go, and its version differs
+  between the lines: `VERSION=` in `.github/setup_go_for_macos1013.sh` and `setup_go_for_windows7.sh`.
+- `lx-arch-map.yml` exists only on this line: a push that changes `docs-lx/arch-map/` publishes the
+  architecture map to GitHub Pages.
