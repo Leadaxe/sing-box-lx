@@ -97,7 +97,7 @@ One block in the root `lx`. Without the block, as without a method in a section,
   "sniff_guard": {
     "nodes": {
       "sni_mismatch": true,             // no key = true; false — no filter
-      "outbound_type": ["vless", "masque"]  // false | no key — no filter
+      "outbound_type": ["vless", "masque-client"]  // false | no key — no filter
     },
     "detour_type": {                    // no detour = "direct"
       "direct": "clean",
@@ -145,7 +145,7 @@ there is no protection (P1).
 | an IP | not set | matches — nothing for the sniffer to read |
 | any | SNI is not sent (`disable_sni`) | matches — nothing for the sniffer to read |
 | hysteria2 with Salamander obfuscation | any | matches — the sniffer cannot read the Initial |
-| REALITY, masque (WARP), AWG QUIC masquerade | any | always does not match |
+| REALITY, `masque-client` (WARP), AWG QUIC masquerade | any | always does not match |
 
 Known inaccuracies: nodes behind a CDN (`server` is a CDN IP, SNI is their own domain) fall under protection
 needlessly, but harmlessly (P2). A node for which the relay's DNS returns a different address for the same name will not get
@@ -234,8 +234,8 @@ The cost of learning:
   `decoy_first_byte` this is free; for `delay` and `fragment` — a pause on every handshake, with
   `persist` after a restart too.
 
-Who supports it: TLS over TCP — vless, trojan, vmess, anytls, shadowtls, http with TLS, masque `h2`,
-trusttunnel `h2`, XHTTP on `h2`; QUIC — masque `h3`, hysteria2, tuic, trusttunnel with QUIC, XHTTP
+Who supports it: TLS over TCP — vless, trojan, vmess, anytls, shadowtls, http with TLS, `masque-client` on h2,
+trusttunnel `h2`, XHTTP on `h2`; QUIC — `masque-client` on h3, hysteria2, tuic, trusttunnel with QUIC, XHTTP
 on `h3`, wireguard with the QUIC-shaped masquerade of AmneziaWG. Not supported and skipped: naive,
 system TLS engines (`engine: apple`, `windows`).
 
@@ -281,10 +281,8 @@ system TLS engines (`engine: apple`, `windows`).
    port) resets its labels and opt-outs. A personal opt-out lives while the core instance lives, and is not
    written to the cache.
 
-masque in `auto` mode goes through this twice, with different protocols: the h3 leg lives by the label
-`quic`, the h2 leg by the label `tls`, one does not affect the other. An h3 that failed fast is retried with the
-opposite decision before falling back to h2; a silent h3 falls back to h2 as before, and its
-pending pair goes to the next h3 leg.
+`masque-client` with the version fallback goes through this twice, with different protocols: the h3
+attempt lives by the label `quic`, the h2 attempt by the label `tls`, one does not affect the other.
 
 ## Rules and guarantees
 
@@ -322,7 +320,7 @@ pending pair goes to the next h3 leg.
   of outcomes on one node. A random failure can form a false pair (see "The cost of learning").
 - It does not see a handshake that finished without an error in the wrong place: `tuic` with `insecure` and an SNI
   resolving to a live QUIC host brings up a connection on a foreign server, and the pair counts this
-  as a success. masque is protected by a key pin, hysteria2 by authentication, TLS nodes by certificate
+  as a success. `masque-client` with WARP is protected by a key pin, hysteria2 by authentication, TLS nodes by certificate
   verification (without `insecure`).
 - It does not reach handshakes that the protocol makes outside the node's dial, with its own long
   context: the full gRPC transport (`grpc` without lite). Such a node goes as without the block.
@@ -366,7 +364,7 @@ pending pair goes to the next h3 leg.
 - **A pair requires repeating the same node.** The retry is made around the whole dial of the node, not inside the
   protocol; protocols that postpone the handshake until the first write get no retry in the same dial —
   only in the next one.
-- **A dial is not a handshake.** For mux, the anytls pool, XHTTP, masque, hysteria2, tuic and trusttunnel
+- **A dial is not a handshake.** For mux, the anytls pool, XHTTP, `masque-client`, hysteria2, tuic and trusttunnel
   a dial more often lands on a ready session. The mark "the handshake took place with decision X" is set in
   the handshake layer, and a pair without it does not count (P4); a new protocol with a long session must
   set it itself, otherwise its outcomes silently drop out of learning.

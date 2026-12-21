@@ -5,7 +5,7 @@
 One config carries every field of the outbound-side features: XHTTP transport,
 AmneziaWG 2.0 endpoint, the `id`/`ip`/`ib` masquerade sugar, VLESS `encryption`, the
 `urltest` `balancer` mode and the root `lx` block with every key. MASQUE and the DNS group have
-their own examples in [§4](lx-config.md#4-masque-outbound--cloudflare-warp) and [§5](lx-config.md#5-dns-server-group).
+their own examples in [§4](lx-config.md#4-masque--cloudflare-warp) and [§5](lx-config.md#5-dns-server-group).
 The `lx` block is described in [lx-block.md](lx-block.md), its energy keys in [lx-energy.md](lx-energy.md).
 
 This is a kitchen-sink reference, not a recommended config. Many fields are mutually exclusive
@@ -37,7 +37,7 @@ you need and read its document. Each comment shows the default and the allowed v
       "connected_socket": true                  // default: false. Connect the tunnel socket in single-peer mode
     },
     "masque": {
-      "idle_timeout": "5m"                      // default: off. Global idle window for masque nodes without their own key and, on the 1.15 line, for masque-client
+      "idle_timeout": "5m"                      // default: off. Idle time after which the tunnels of all masque-client endpoints go to sleep
     },
     "trusttunnel": {
       "idle_timeout": "5m"                      // default: 5m. Global idle window for trusttunnel nodes without their own key; only a node's "0" turns it off
@@ -54,7 +54,7 @@ you need and read its document. Each comment shows the default and the allowed v
     "sniff_guard": {                            // default: no block = upstream behaviour. Guards the handshake against rerouting by SNI on a relay or router (§13)
       "nodes": {
         "sni_mismatch": true,                   // default: true — only nodes whose SNI differs from server. false — no filter
-        "outbound_type": ["vless", "masque"]    // default: no filter. A list of types or false; true, [] and an unknown type are load errors
+        "outbound_type": ["vless", "masque-client"] // default: no filter. A list of types or false; true, [] and an unknown type are load errors
       },
       "detour_type": {                          // default: {"direct": "clean", "ssh": "clean", "socks": "clean", "*": "suspect"}
         "direct": "clean",                      //   carrier type → never | clean | suspect; "*" — every other type; groups cannot be keys

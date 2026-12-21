@@ -19,7 +19,7 @@
 
 - **Узлы, которые перестали отвечать после обновления Xray на сервере, снова подключаются.** Xray ≥ v26.9.8 отвергает REALITY-ClientHello без гибридного key share `X25519MLKEM768`; ядро отправляет его на отпечатках `chrome`, `firefox` и `safari`. → [REALITY](#reality-работает-с-актуальными-серверами-xray-включая-постквантовый-x25519mlkem768)
 - **WireGuard проходит через сеть, которая режет его по сигнатуре.** AmneziaWG меняет форму пакетов, а ключи маскировки ставят перед рукопожатием QUIC Initial браузера. → [AmneziaWG](#amneziawg-20-и-3x-работают-на-обычном-wireguard-endpoint)
-- **Cloudflare WARP подключается там, где фильтруется UDP 443.** Outbound `masque` несёт туннель по HTTP/3 или по HTTP/2 на TCP 443. → [MASQUE](#cloudflare-warp-подключается-через-masque-по-http3-или-http2)
+- **Cloudflare WARP подключается там, где фильтруется UDP 443.** Endpoint `masque-client` несёт туннель по HTTP/3 и сам переходит на HTTP/2 по TCP 443. → [MASQUE](#cloudflare-warp-подключается-через-masque-по-http3-или-http2)
 - **Телефон с десятью WireGuard-узлами перестаёт платить за девять простаивающих.** Простаивающие endpoint'ы засыпают: на устройстве восемь спящих endpoint'ов освободили 134 МБ. → [Idle-suspend](#простаивающие-wireguard-туннели-на-android-засыпают)
 - **Роутер раздаёт VPN по отдельному SSID и откатывается, если конфиг сломали.** Демон `lxd` проверяет конфиг до подмены и возвращает последний рабочий, если ядро не стартовало; управляющий канал всё это время на связи. → [`lxd`](#демон-lxd-сохраняет-управляющий-канал-при-каждой-смене-конфига)
 - **Приложение показывает, что делает ядро, не разбирая логи.** Группы, пулы, цепочки, правила, DNS-запросы и путь каждого соединения приходят по gRPC. → [Наблюдаемость](#наблюдаемость-по-grpc-приложение-видит-что-делает-ядро)
@@ -121,27 +121,22 @@ VLESS-узел с транспортом XHTTP («splithttp») из Xray раб�
 
 ### Cloudflare WARP подключается через MASQUE по HTTP/3 или HTTP/2
 
-> ⚠️ **На линии 1.15 outbound'а `masque` нет.** Конфиг с `"type": "masque"` там не загружается (`unknown outbound type: masque`); узел WARP пишется endpoint'ом `masque-client` — см. последний абзац раздела. Описание outbound'а ниже относится к линии 1.14.
-
-WARP работает там, где не отвечает его WireGuard-endpoint, а с `vhttp: h2` — и там, где фильтруется UDP 443. Outbound `masque` несёт целые IP-пакеты по CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) через userspace-стек, спит в простое и сам переподключается. На линии 1.15 этот стек — generic stack device апстрима, без GRO перед ним.
+WARP работает там, где не отвечает его WireGuard-endpoint, а по HTTP/2 — и там, где фильтруется UDP 443. Туннель несёт апстримный endpoint `masque-client`: целые IP-пакеты по CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), сначала по HTTP/3, при отказе — по HTTP/2. Форк добавляет к нему короткую форму для WARP: `profile: cloudflare` с двумя ключами регистрации подставляет всё, что требует WARP. Второе добавление — сон по простою (`lx.masque.idle_timeout`): туннель закрывается и поднимается на следующем пакете.
 
 ```jsonc
 {
-  "type": "masque", "tag": "warp",
+  "type": "masque-client", "tag": "warp",   // в endpoints[]
   "server": "162.159.198.2", "server_port": 443,
-  "profile": "cloudflare",                        // cloudflare (WARP) | standard (RFC 9484)
-  "vhttp": "h3",                                  // auto (по умолчанию) | h3 (QUIC) | h2 (TCP 443)
-  "tls": { "server_name": "www.microsoft.com" },
+  "profile": "cloudflare",
   "private_key": "<base64 DER EC>", "public_key": "<base64 DER PKIX>",
-  "ip": "172.16.0.2/32", "ipv6": "2606:4700:110:...::/128"
+  "address": ["172.16.0.2/32", "2606:4700:110:...::/128"]
+  // "version": 2                           — сразу HTTP/2 (TCP 443), без попытки HTTP/3
 }
 ```
 
-Ограничения: ядро не регистрирует устройство в WARP — ключи даёт клиентское приложение или конвертер. HTTP-прокси не может быть `detour` для `h3`, потому что это UDP; там нужен `h2`. MASQUE — не *маскировка* AmneziaWG из раздела выше: слово похожее, фича другая.
+Ограничения: ядро не регистрирует устройство в WARP — ключи и адреса даёт клиентское приложение или конвертер. Outbound'а `masque` в ядре больше нет: конфиг с `"type": "masque"` не загружается (`unknown outbound type: masque`), узел переписывается по [таблице перехода](docs-lx/protocols-transports.ru.md#310-переход-с-outboundа-masque). HTTP-прокси в `detour` несёт только TCP, поэтому туннель через него поднимается по HTTP/2. Сон рвёт открытые соединения: WARP после пробуждения их сбрасывает. MASQUE — не *маскировка* AmneziaWG из раздела выше: слово похожее, фича другая.
 
-Без build-тега (для `h3` нужен `with_quic`) · проверено на устройстве в Wi-Fi и LTE, `h3` и `h2` · [фича](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#4-masque-outbound--cloudflare-warp) ([EN](docs-lx/lx-config.md#4-masque-outbound--cloudflare-warp)) · [справочник](docs-lx/protocols-transports.ru.md#3-masque-outbound-connect-ip--warp) ([EN](docs-lx/protocols-transports.md#3-masque-outbound-connect-ip--warp))
-
-В апстриме 1.15 есть свой endpoint [`masque-client`](docs/configuration/endpoint/masque-client.md); на линии 1.15 узел WARP пишется только им. Форк добавляет к нему слой WARP ([SPEC 110](SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md)): короткая форма `profile: cloudflare` с `private_key` / `public_key` подставляет апстримные ключи, нужные WARP; адреса туннеля из регистрации пишутся в апстримный `address`. HTTP/3 откатывается на HTTP/2. Проверено на живом WARP по h3 и h2 (OpenWrt arm64) с апстримными ключами целиком · [конфиг](docs-lx/lx-config.ru.md#endpoint-masque-client--слой-warp-spec-110)
+Без build-тега · проверено на живом WARP по HTTP/3 и HTTP/2 на роутере (OpenWrt arm64); на телефоне endpoint не проверялся · [фича](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#4-masque--cloudflare-warp) ([EN](docs-lx/lx-config.md#4-masque--cloudflare-warp)) · [справочник](docs-lx/protocols-transports.ru.md#3-masque-connect-ip--warp) ([EN](docs-lx/protocols-transports.md#3-masque-connect-ip--warp)) · [как устроен MASQUE](docs-lx/masque-explained.ru.md) ([EN](docs-lx/masque-explained.md))
 
 ### TrustTunnel работает клиентом и сервером
 

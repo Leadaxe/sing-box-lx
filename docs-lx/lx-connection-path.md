@@ -361,7 +361,7 @@ not wake the tunnel.
 | `wireguard` endpoint: WireGuard, AmneziaWG, WARP over WireGuard | by `address` in the config; in any endpoint state: asleep, built lazily, torn down (`lx.wg.idle`) | by `peers[].allowed_ips` in the config |
 | client `openvpn` endpoint | by the current session's addresses; `block-ipv6` in the config or from the server means no IPv6 | — |
 | `openconnect` endpoint | by the current session's addresses | — |
-| `masque-client` endpoint, 1.15 line only (WARP over MASQUE included) | by `address` in the config, in any endpoint state, asleep by `on_demand` or `lx.masque.idle_timeout` too; without `address`, by the addresses the server gave the current session | — |
+| `masque-client` endpoint (WARP over MASQUE included) | by `address` in the config, in any endpoint state, asleep by `on_demand` or `lx.masque.idle_timeout` too; without `address`, by the addresses the server gave the current session | — |
 
 - A tunnel with an MTU below 1280 counts as a tunnel without IPv6: IPv6 needs an MTU of at least
   1280.
@@ -376,7 +376,7 @@ not wake the tunnel.
   refusal.
 - A node with `detour` is checked itself: the `detour` under it carries the tunnel, not the app's
   connection.
-- Never refuse: `direct`, `bridge`, `tailscale`, the `masque` outbound, `masque-server`, the server `openvpn`, proxy protocols
+- Never refuse: `direct`, `bridge`, `tailscale`, `masque-server`, the server `openvpn`, proxy protocols
   (VLESS, Trojan, Shadowsocks and the rest), `chain`, `block`. Whether the host has IPv6 is a
   property of the network, not a `direct` setting.
 - WireGuard with no `allowed_ips` at all, with the `allowed_ips` check on, refuses every
@@ -608,7 +608,7 @@ or on the `reject` rule.
 - It works only where the early pass runs: `tun`, the `auto_redirect` queue, tunnel peers. The
   `mixed`, `socks`, `http` inbounds do not change.
 - Only WireGuard and AmneziaWG (including WARP over WireGuard), the OpenVPN client,
-  OpenConnect and, on the 1.15 line, `masque-client` refuse. A proxy node whose server has no IPv6 gives a break: its settings do not say
+  OpenConnect and `masque-client` refuse. A proxy node whose server has no IPv6 gives a break: its settings do not say
   so.
 - A UDP flow whose sniffing needs more than the first datagram (a QUIC ClientHello in two
   packets) is accepted without a check.

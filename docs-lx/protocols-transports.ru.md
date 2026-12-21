@@ -15,7 +15,7 @@
 |------|-----------|---------------|-------|
 | **XHTTP** транспорт (Xray "splithttp"/"xhttp") | `with_xhttp` | блок `transport` у VLESS / VMess / Trojan outbound | [§1](#1-xhttp-транспорт) |
 | **AmneziaWG 2.0/3.x** (AWG2, AWG3) обфускация | `with_awg` | промо-поля на `wireguard` endpoint | [§2](#2-amneziawg-203x-awg2-awg3) |
-| **MASQUE** outbound (CONNECT-IP / WARP) | `with_quic` | `outbounds[].type: "masque"` | [§3](#3-masque-outbound-connect-ip--warp) |
+| **MASQUE** (CONNECT-IP / WARP): слой WARP и сон для апстримного endpoint'а | — (тег не нужен) | `endpoints[].type: "masque-client"` | [§3](#3-masque-connect-ip--warp) |
 | **REALITY**-клиент (гибридный key share, `key_share`, фрагментация) и **VLESS `encryption`** | — (REALITY внутри `with_utls`) | блок `tls` у TLS-over-TCP outbound; плоское поле `encryption` у `vless` | [§5](#5-reality-и-vless-encryption) |
 | **TrustTunnel** outbound и inbound (протокол AdGuard VPN) | `with_trusttunnel` (+ `with_quic` для HTTP/3), в `LX_TAGS` с lx.21, не в AAR | `outbounds[].type` / `inbounds[].type: "trusttunnel"` | [§6](#6-trusttunnel-outbound-и-inbound) |
 
@@ -30,7 +30,7 @@
 на неверное значение.
 
 Всё здесь взято из option-структур (`option/v2ray_xhttp.go`,
-`option/wireguard_awg.go`, `option/masque_lx.go`) и реализаций протоколов.
+`option/wireguard_awg.go`, `option/masque_client_lx.go`) и реализаций протоколов.
 Дефолты и строки ошибок те же, что выдаёт текущее ядро.
 
 > ⚠️ Все ключи / UUID / адреса ниже — плейсхолдеры. Никогда не коммить в
@@ -48,7 +48,6 @@ make -f Makefile.lx lx-build
 
 - XHTTP без `with_xhttp` → `XHTTP transport requires the with_xhttp build tag`
 - AWG-поле без `with_awg` → `AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg`
-- `masque` outbound без `with_quic` → тип `masque` не зарегистрирован (`unknown outbound type: masque`)
 - `trusttunnel` без `with_trusttunnel` → `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` (только в своей сборке без тега: `lx-build` несёт его с lx.21, Android AAR — нет; какие сборки несут TrustTunnel — в [§6](#6-trusttunnel-outbound-и-inbound))
 
 ---
@@ -78,20 +77,19 @@ make -f Makefile.lx lx-build
   - [2.8 Примеры](#28-примеры)
   - [2.9 Ошибки валидации (дословно)](#29-ошибки-валидации-дословно)
   - [2.10 AWG 3.x: защита заголовка, паддинг, хвосты, тайминги](#210-awg-3x-защита-заголовка-паддинг-хвосты-тайминги)
-- [3. MASQUE outbound (CONNECT-IP / WARP)](#3-masque-outbound-connect-ip--warp)
+- [3. MASQUE (CONNECT-IP / WARP)](#3-masque-connect-ip--warp)
   - [3.1 Что это](#31-что-это)
-  - [3.2 Поля, специфичные для MASQUE](#32-поля-специфичные-для-masque)
-  - [3.3 Наследуемые DialerOptions](#33-наследуемые-dialeroptions)
-  - [3.4 Профили — что переключает `profile`](#34-профили--что-переключает-profile)
+  - [3.2 Ключи форка](#32-ключи-форка)
+  - [3.3 Апстримные ключи](#33-апстримные-ключи)
+  - [3.4 Что подставляет профиль `cloudflare`](#34-что-подставляет-профиль-cloudflare)
   - [3.5 Ключевой материал и форматы значений](#35-ключевой-материал-и-форматы-значений)
   - [3.6 Стратегия SNI](#36-стратегия-sni)
-  - [3.7 `vhttp`: auto / h3 / h2](#37-vhttp-auto--h3--h2)
-  - [3.8 Idle-suspend и keepalive](#38-idle-suspend-и-keepalive)
+  - [3.7 Версия HTTP](#37-версия-http)
+  - [3.8 Сон и keepalive](#38-сон-и-keepalive)
   - [3.9 Валидация при старте (fail-fast)](#39-валидация-при-старте-fail-fast)
-  - [3.10 Миграция со старой схемы](#310-миграция-со-старой-схемы)
+  - [3.10 Переход с outbound'а `masque`](#310-переход-с-outboundа-masque)
   - [3.11 Примеры](#311-примеры)
   - [3.12 Частые грабли](#312-частые-грабли)
-  - [3.13 Endpoint `masque-client`](#313-endpoint-masque-client)
 - [4. gRPC-транспорт](#4-grpc-транспорт)
   - [4.1 `service_name`: формы Xray](#41-service_name-формы-xray)
 - [5. REALITY и VLESS `encryption`](#5-reality-и-vless-encryption)
@@ -593,7 +591,7 @@ mtu ≤ 1500 − 28 (UDP/IP) − 32 (WireGuard) − S4 junk-байт
   считается от консервативных 1492 (PPPoE): `mtu ≤ 1492 − 28 − 32 − S4`. Туннель всё
   равно грузится.
 - Внешний сокет не форсит DF: негабаритная внешняя датаграмма IP-фрагментируется, а
-  не дропается. На этом работают вложенные туннели (`masque`/`wireguard`/AWG через
+  не дропается. На этом работают вложенные туннели (`masque-client`/`wireguard`/AWG через
   `detour`). DF на конкретном endpoint включает `"udp_fragment": false`. Корректный
   `mtu` всё равно лучше: фрагментация — страховка.
 - `jmax` держи ниже path MTU: junk-пакет длиннее MTU фрагментируется, и узкие пути
@@ -793,89 +791,89 @@ AmneziaWG делит параметры на серверные и клиент�
 
 ---
 
-# 3. MASQUE outbound (CONNECT-IP / WARP)
-
-> ⚠️ **На линии 1.15 outbound'а `masque` нет.** Конфиг с `"type": "masque"` там не загружается (`unknown outbound type: masque`); узел WARP пишется endpoint'ом `masque-client` — [§3.13](#313-endpoint-masque-client). Описание outbound'а ниже относится к линии 1.14.
+# 3. MASQUE (CONNECT-IP / WARP)
 
 > 📖 Как устроен MASQUE и почему значения по умолчанию такие — [masque-explained.ru.md](masque-explained.ru.md). Здесь — только поля, дефолты и ошибки.
 
 ## 3.1 Что это
 
-`masque` outbound переносит целые IP-пакеты поверх HTTP/3 или HTTP/2 через CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)),
-в первую очередь для Cloudflare WARP. Сборка требует `with_quic`, он есть в дефолтных `LX_TAGS`.
-На линии 1.15 userspace-стек — generic stack device апстрима (`transport/device`), без GRO перед
-ним. Ключи и адреса ядро берёт готовыми из конфига: устройство регистрирует
-клиент.
+Endpoint `masque-client` переносит целые IP-пакеты поверх HTTP/3 или HTTP/2 через CONNECT-IP
+([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), в первую очередь для Cloudflare WARP. Сам endpoint апстримный (sing-box 1.15), как
+и парный `masque-server`; форк добавляет к клиенту три ключа для WARP и сон по простою. HTTP/3
+требует `with_quic`, он есть в дефолтных `LX_TAGS`. Ключи и адреса ядро берёт готовыми из конфига:
+устройство регистрирует клиент.
 
-> ⚠️ Блок `dns` верхнего уровня обязателен: outbound разрешает домены через DNS-роутер. Без
-> блока доменный трафик через туннель не идёт (`masque: no DNS router available to resolve …`).
+Узел пишется в `endpoints`. Его тег работает в маршрутах, группах и `detour` как тег обычного узла.
 
-> ⚠️ HTTP-версию задаёт `vhttp`; ключ `network` снят в lx.18 (`unknown field "network"`).
-> Плоские TLS-поля принимаются с предупреждением — [таблица миграции](#310-миграция-со-старой-схемы).
+> ⚠️ Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не загружается
+> (`unknown outbound type: masque`). Как переписать узел — [§3.10](#310-переход-с-outboundа-masque).
 
-## 3.2 Поля, специфичные для MASQUE
+## 3.2 Ключи форка
 
 | Ключ | Тип | Обязат. | Дефолт | Смысл |
 |------|-----|---------|--------|-------|
-| `type` | string | ✅ | — | всегда `"masque"` |
-| `tag` | string | ✅ | — | имя outbound (для route/групп) |
-| `server` | string | ✅ | — | IP/хост WARP endpoint |
-| `server_port` | uint16 | ✅ | — | порт (обычно 443) |
-| `profile` | string | — | `cloudflare` | `cloudflare` \| `standard` (см. [§3.4](#34-профили--что-переключает-profile)) |
-| `vhttp` | string | — | `auto` | HTTP-версия, которая несёт CONNECT-IP: `auto` (сначала h3; если QUIC-хендшейк не завершился за 3 с — фолбэк на h2) \| `h3` (QUIC) \| `h2` (HTTP/2, TCP:443). На `standard` дефолт молча означает `h3`: h2-ноги там нет. Список tcp/udp — это `network_list`, как везде |
-| `private_key` | string (base64) | ✅¹ | — | клиентский EC private key, DER (`x509.ParseECPrivateKey`) |
-| `public_key` | string (base64) | ✅¹ | — | PKIX public key endpoint, DER (`x509.ParsePKIXPublicKey`, ECDSA) |
-| `ip` | string (CIDR) | ✅² | — | локальный IPv4 внутри туннеля; голый адрес → `/32` |
-| `ipv6` | string (CIDR) | ✅² | — | локальный IPv6 внутри туннеля; голый адрес → `/128` |
-| `tls` | object | — | — | стандартный outbound-блок TLS — `server_name`, `insecure`, `disable_sni`, `fragment`, `record_fragment`, `fragment_fallback_delay`, … Тот же контейнер, что у любого TLS-outbound. Masque игнорирует на любом `vhttp`, с одной строкой предупреждения на узел: `alpn` (ALPN следует за `vhttp`), `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx` и `engine`, отличный от `go`; узел поднимается так, будто их нет |
-| `uri` | string | — | по профилю³ | CONNECT-IP request URI |
-| `mtu` | int | — | `1280` | MTU userspace-стека. На `h2` максимум `16000` (один IP-пакет = один HTTP/2 DATA frame). Узлы над masque (через `detour`, группу или на позиции `chain`) получают размер пакета под этот `mtu` автоматически: у туннелей — `mtu`, у hysteria2/tuic/hysteria — `initial_packet_size` и выключенный PMTUD (при 1280: 1232 для IPv6-сервера, 1252 для IPv4; [lx-block.ru.md](lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)). Внешний QUIC к серверу стартует с `mtu + 51` (кламп 1200…1452) |
-| `idle_timeout` | duration | — | наследует `lx.masque.idle_timeout`, иначе выкл | suspend туннеля после простоя (освобождает userspace-стек, насосы и QUIC keepalive); следующий dial его пересобирает. Отсутствие ключа → глобальный `lx.masque.idle_timeout` ([lx-block.ru.md](lx-block.ru.md)); явный `0` или отрицательное держат узел поднятым при любом глобальном значении; включает только положительное значение |
-| `keep_alive_period` | duration | — | `30s` | QUIC keepalive (только h3). Отрицательное значение отключает |
-| `network_list` | list | — | tcp+udp | L4-протоколы, идущие через туннель |
+| `profile` | string | — | нет | `cloudflare` подставляет апстримные ключи, нужные WARP ([§3.4](#34-что-подставляет-профиль-cloudflare)). Без ключа поведение апстримное. Любое другое значение — ошибка загрузки |
+| `private_key` | string (base64) | с профилем | — | клиентский EC private key, DER. Из него при загрузке выпускается клиентский сертификат |
+| `public_key` | string (base64) | с профилем | — | PKIX public key сервера, DER, ECDSA. По нему проверяется подлинность сервера |
 
-¹ Обязательны для `profile=cloudflare`; опциональны для `standard`.
-² Обязателен хотя бы один из `ip`/`ipv6`.
-³ Дефолты по профилю — см. [§3.4](#34-профили--что-переключает-profile).
+Оба ключа без `profile: cloudflare` — ошибка загрузки. Сон по простою задаётся вне узла:
+`lx.masque.idle_timeout` ([§3.8](#38-сон-и-keepalive)).
 
-## 3.3 Наследуемые DialerOptions
+## 3.3 Апстримные ключи
 
-MASQUE встраивает стандартные sing-box `DialerOptions`, применяемые к исходящему dial
-к WARP endpoint. Все опциональны:
+| Ключ | Тип | Дефолт | Смысл |
+|------|-----|--------|-------|
+| `type` | string | — | всегда `"masque-client"` |
+| `tag` | string | — | имя узла (для route/групп/`detour`) |
+| `server` | string | — | IP/хост сервера |
+| `server_port` | uint16 | — | порт (обычно 443) |
+| `address` | prefix или список | назначает сервер | адреса клиента внутри туннеля. С `profile: cloudflare` обязателен: WARP адреса не присылает |
+| `version` | int | `3` | версия HTTP, с которой клиент начинает: `3`, `2` или `1` ([§3.7](#37-версия-http)) |
+| `disable_version_fallback` | bool | `false` | запретить откат на версию ниже |
+| `protocol` | string | `connect-ip` | токен протокола в запросе CONNECT |
+| `http2_connect_mode` | string | `extended` | `extended` — Extended CONNECT, `plain` — обычный CONNECT на HTTP/2 |
+| `capsule_include_context_id` | bool | — | включать ли context ID в капсулы на потоке |
+| `path` | string | `/.well-known/masque/ip/{target}/{ipproto}/` | путь запроса |
+| `headers` | object | — | дополнительные заголовки запроса; `Host` задаёт authority |
+| `username`, `password` | string | — | авторизация на своём сервере |
+| `tls` | object | — | стандартный TLS-блок: `enabled`, `server_name`, `insecure`, `disable_sni`, `fragment`, `record_fragment`, `client_certificate`, `client_key`, `certificate_public_key_sha256` и остальные |
+| `mtu` | uint32 | `1280` | MTU userspace-стека. Узлы над endpoint'ом (через `detour`, группу или на позиции `chain`) получают размер пакета под этот `mtu` автоматически: у туннелей — `mtu`, у hysteria2/tuic/hysteria — `initial_packet_size` и выключенный PMTUD (при 1280: 1232 для IPv6-сервера, 1252 для IPv4; [lx-block.ru.md](lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)). Внешний QUIC к серверу стартует с `mtu + 51` |
+| `keep_alive_period` | duration | `10s` | период keepalive; профиль `cloudflare` ставит `30s` |
+| `on_demand` | bool | `false` | ставить туннель на паузу, пока на endpoint ничего не ссылается в маршрутизации; поднимать при обращении |
+| `advertise_routes` | список prefix | — | маршруты, которые клиент объявляет серверу |
+| `udp_timeout` | duration | — | срок жизни UDP-сессии в стеке |
+| `system`, `name` | bool, string | `false`, — | системный интерфейс вместо userspace-стека и его имя |
+| `udp_mapping`, `udp_filtering`, `udp_nat_max` | | — | поведение UDP NAT стека |
 
-| Ключ | Тип | Смысл |
-|------|-----|-------|
-| `detour` | string | пустить dial к endpoint через другой outbound (вложенные туннели) |
-| `bind_interface` | string | привязать к сетевому интерфейсу |
-| `inet4_bind_address` / `inet6_bind_address` | addr | исходящий bind-адрес |
-| `routing_mark` | int | fwmark (Linux) |
-| `reuse_addr` | bool | SO_REUSEADDR |
-| `connect_timeout` | duration | таймаут установки соединения |
-| `tcp_fast_open` | bool | TFO (актуально на `h2`) |
-| `domain_resolver` | object | какой DNS резолвит `server`, если он домен |
-| `domain_strategy` | string | `prefer_ipv4` \| `prefer_ipv6` \| `ipv4_only` \| `ipv6_only` |
-| `fallback_delay` | duration | задержка happy-eyeballs |
-| `network_strategy` / `network_type` / `fallback_network_type` | | мульти-сетевые стратегии |
+Плюс стандартные `DialerOptions` для соединения с сервером: `detour`, `bind_interface`,
+`inet4_bind_address` / `inet6_bind_address`, `routing_mark`, `reuse_addr`, `connect_timeout`,
+`tcp_fast_open`, `domain_resolver`, `domain_strategy`, `fallback_delay`, `network_strategy` /
+`network_type` / `fallback_network_type`, `udp_fragment`. Полный перечень — в общем
+`DialerOptions`, файл `option/outbound.go`.
 
-Полный перечень — в общем `DialerOptions`, файл `option/outbound.go`.
+> ⚠️ `udp_fragment` у `masque-client` по умолчанию **разрешает** фрагментацию внешних датаграмм, в
+> отличие от обычных узлов: вложенный туннель штатно перерастает MTU пути. Явный `false`
+> возвращает запрет.
 
-## 3.4 Профили — что переключает `profile`
+## 3.4 Что подставляет профиль `cloudflare`
 
-Профиль меняет шесть вещей; остальное (QUIC/HTTP2, capsule/datagram,
-userspace-стек, насосы) от профиля не зависит.
+Профиль подставляет то, что не задано явно; ключ, написанный в конфиге, сильнее.
 
-| Аспект | `cloudflare` (деф) | `standard` ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) |
-|--------|--------------------|-----------------------|
-| `:protocol` (h3) / `cf-connect-proto` (h2) | `cf-connect-ip` | `connect-ip` |
-| Extended CONNECT settings | терпеть отсутствие (WARP их не шлёт) | требовать |
-| дефолт `tls.server_name` | `www.cloudflare.com` | = `server` |
-| дефолт `uri` | `https://cloudflareaccess.com` | нет (обязателен) |
-| TLS-проверка | pinning на `public_key` (ECDSA) | обычная цепочка по `server_name` |
-| `private_key`/`public_key` | обязательны | опциональны |
+| Апстримный ключ | Значение профиля |
+|---|---|
+| `protocol` | `cf-connect-ip` |
+| `capsule_include_context_id` | `false` |
+| `http2_connect_mode` | `plain` |
+| `keep_alive_period` | `30s`; на h3 фактический период — не больше 15 с, половина срока простоя QUIC (30 с, если не задан `idle_timeout`) |
+| `headers` | `Host: cloudflareaccess.com`, `Cf-Connect-Proto: cf-connect-ip`, `Pq-Enabled: false` — каждый отдельно |
+| `tls.enabled` | `true`, всегда |
+| `tls.server_name` | `www.cloudflare.com` |
+| `tls.client_certificate`, `tls.client_key` | самоподписанный сертификат из `private_key`, срок 10 лет от загрузки |
+| `tls.certificate_public_key_sha256` | SHA-256 от DER `public_key` |
 
-`standard` рассчитан на собственный RFC-совместимый CONNECT-IP сервер и к Cloudflare
-WARP не подключается. Для WARP используй `cloudflare`, это дефолт. `vhttp: h2` для
-`standard` не реализован: такой конфиг даёт ошибку при загрузке.
+`path`, `version`, `mtu` и `on_demand` профиль не трогает. Тот же узел можно записать одними
+апстримными ключами, без профиля
+([пример](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md#13-warp-короткая-форма-и-апстримные-ключи-lx-115)).
 
 ## 3.5 Ключевой материал и форматы значений
 
@@ -884,36 +882,47 @@ WARP не подключается. Для WARP используй `cloudflare`,
 `*ecdsa.PublicKey` (P-256). В этом формате ключи отдаёт WARP-регистрация на стороне
 клиента, и ядро разбирает их без преобразований.
 
-**`ip` / `ipv6`**: адрес или CIDR. `"172.16.0.2"` → `172.16.0.2/32`, `"2606:…::"` →
-`/128`. Это локальные адреса внутри туннеля (твой адрес в сети WARP), а не выходной
-IP.
+**`address`**: префикс или список префиксов — `"172.16.0.2/32"`,
+`["172.16.0.2/32", "2606:…::/128"]`. Это локальные адреса внутри туннеля (твой адрес в сети
+WARP), а не выходной IP.
 
-**Duration** (`idle_timeout`, `keep_alive_period`, `connect_timeout`, …): строка
-Go-duration — `"30s"`, `"5m"`, `"1h30m"`. Пустая = дефолт. Отрицательная (`"-1s"`) =
-«выключить».
+**Duration** (`keep_alive_period`, `connect_timeout`, `udp_timeout`, …): строка
+Go-duration — `"30s"`, `"5m"`, `"1h30m"`. Пустая = дефолт.
 
 ## 3.6 Стратегия SNI
 
-Дефолтный SNI — `www.cloudflare.com`, а не имя эндпоинта; эндпоинт проверяется по закреплённому
-`public_key`. `tls.server_name` переопределяется на каждом узле. `tls.disable_sni: true` не шлёт
-SNI вообще. Почему так — [masque-explained §2.1](masque-explained.ru.md#21-sni--нейтральный-популярный-хост).
+С профилем SNI — `www.cloudflare.com`, а не имя эндпоинта; эндпоинт проверяется по пину ключа из
+`public_key`. `tls.server_name` переопределяется на каждом узле. `tls.disable_sni: true` работает
+с WARP только вместе с `tls.insecure: true`: без имени апстрим проверяет ещё и цепочку
+сертификатов, а её WARP не проходит; ключ сервера по-прежнему сверяется с `public_key`. Почему
+так — [masque-explained §2.1](masque-explained.ru.md#21-sni--нейтральный-популярный-хост).
 
-## 3.7 `vhttp`: auto / h3 / h2
+## 3.7 Версия HTTP
 
-- `auto` (по умолчанию) — сначала `h3`; если QUIC-рукопожатие не завершилось за 3 с, `h2`.
-  Победивший вариант запоминается ([masque-explained §3](masque-explained.ru.md#3-http3-или-http2)).
-- `h3` — только QUIC.
-- `h2` — только HTTP/2 поверх TCP:443; один IP-пакет = один DATA-кадр, `mtu` до 16000. ClientHello
-  на `h2` защищают узловые `fragment` / `record_fragment` и секция `tls` блока `lx.sniff_guard`,
-  на `h3` — секция `quic` ([lx-block](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni)).
+- без ключа или `version: 3` — сначала h3; если туннель по нему не открылся за 5 с, откат на h2.
+  Отказ h3 клиент помнит от 5 с до 5 минут
+  ([masque-explained §3](masque-explained.ru.md#3-http3-или-http2));
+- `version: 3` и `disable_version_fallback: true` — только h3;
+- `version: 2` — сразу h2 поверх TCP:443;
+- `version: 1` — HTTP/1.1; с профилем `cloudflare` это ошибка загрузки, и в работе клиент с
+  профилем на h1 не спускается.
 
-## 3.8 Idle-suspend и keepalive
+ClientHello на h2 защищают узловые `tls.fragment` / `tls.record_fragment` и секция `tls` блока
+`lx.sniff_guard`, QUIC Initial на h3 — секция `quic`
+([lx-block](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni)). В
+`nodes.outbound_type` тип называется `masque-client`.
 
-- `idle_timeout` — простой без трафика, после которого туннель закрывается; следующий dial его
-  пересобирает. По умолчанию выключен: отсутствие ключа, `0` и отрицательное значение держат
-  туннель; включает только положительное (например `"5m"`).
-- `keep_alive_period` (по умолчанию `30s`, только h3) — интервал QUIC keepalive; отрицательное
-  значение отключает.
+Журнал называет версию каждого сеанса: `tunnel established over h3` либо
+`tunnel established over h2 (h3 failed: <ошибка>)`.
+
+## 3.8 Сон и keepalive
+
+- `lx.masque.idle_timeout` — срок без пакетов и соединений, после которого туннель засыпает;
+  следующий пакет или соединение его будит и ждёт до 15 с. Ключ один на все endpoint'ы
+  `masque-client`, в самом узле его нет. По умолчанию `0` — сна нет. Отрицательное значение —
+  ошибка загрузки `lx.masque.idle_timeout must be >= 0`.
+- `on_demand` — апстримная пауза узла без ссылок; работает рядом со сном.
+- `keep_alive_period` — период keepalive: `30s` с профилем, `10s` без него.
 
 Цена сна и связь с keepalive — в [masque-explained §5](masque-explained.ru.md#5-простой-и-пробуждение).
 
@@ -921,119 +930,103 @@ SNI вообще. Почему так — [masque-explained §2.1](masque-explai
 
 Конфиг отвергается при загрузке, если:
 
-- `profile=cloudflare`, но `private_key`/`public_key` отсутствует/не парсится →
-  `masque: private_key and public_key are required for the cloudflare profile` /
-  `parse private_key` / `parse public_key`;
-- не задано ни `ip`, ни `ipv6` → `masque: at least one of ip/ipv6 is required`;
-- `vhttp` ∉ {`h3`, `h2`, `auto`} (напр. привычный `"tcp"`) →
-  `masque: invalid vhttp: … (expected h3, h2 or auto)`;
-- `vhttp=h2` и `mtu > 16000` → `masque: mtu … too large for h2 (max 16000)`;
-- `vhttp=h2` и `profile=standard` →
-  `masque: vhttp h2 is not implemented for the standard profile`;
-- `profile=standard` без `uri` → `masque: uri is required for the standard profile — set it to the server's CONNECT-IP request URI, e.g. https://<host>/.well-known/masque/ip/*/*/` (проверяется раньше `vhttp`, поэтому текст один для h2/h3/auto);
-- `public_key` не ECDSA-ключ → `public_key is not an ECDSA key`.
+- в `outbounds` стоит узел старого типа → `unknown outbound type: masque`;
+- `profile` не `cloudflare` → `unknown profile: …, expected cloudflare`;
+- `private_key` или `public_key` заданы без профиля →
+  `private_key and public_key require profile: cloudflare`;
+- профиль без ключа → `profile cloudflare requires private_key` /
+  `profile cloudflare requires public_key`;
+- ключ не разбирается → `parse private_key` / `parse public_key`;
+- профиль без `address` → `profile cloudflare requires address: WARP assigns the addresses at
+  registration and does not send them`;
+- профиль и `version: 1` → `masque profile cloudflare has no HTTP/1.1 tunnel: use version 3 or 2`;
+- `private_key` вместе с `tls.client_certificate` / `tls.client_key` → `private_key conflicts
+  with tls.client_certificate and tls.client_key: the client certificate is issued from
+  private_key`;
+- `public_key` вместе с `tls.certificate_public_key_sha256` → `public_key conflicts with
+  tls.certificate_public_key_sha256: the fingerprint is computed from public_key`.
 
-## 3.10 Миграция со старой схемы
+## 3.10 Переход с outbound'а `masque`
 
-Плоские TLS-поля из таблицы ниже принимаются; каждое такое поле пишет в лог одну
-строку deprecation на outbound. Если legacy-поле расходится со своей заменой, это
-жёсткая ошибка: молча одно из двух ядро не выбирает.
+Ядро старую запись не переводит: её переписывает тот, кто генерирует конфиг.
 
-Legacy-ключ `network` для версии HTTP снят в `v1.14.3-lx.18`: masque-outbound с ним не
-разбирается, ошибка `unknown field "network"`. Переименуй ключ в `vhttp`, значения те
-же.
-
-| Legacy | Актуальное |
+| Было в outbound'е `masque` | Стало в endpoint'е `masque-client` |
 |---|---|
-| `network: "h3"` / `"h2"` — снят | `vhttp: "h3"` / `"h2"` |
-| `sni` | `tls.server_name` |
-| `skip_cert_verify: true` | `tls.insecure: true` |
-| `fragment: true` | `tls.fragment: true` |
-| `fragment_fallback_delay` | `tls.fragment_fallback_delay` |
-| `record_fragment: true` | `tls.record_fragment: true` |
-
-> ⚠️ Legacy-булевы не отличают «отсутствует» от явного `false`, поэтому переносится
-> только legacy `true`. Чтобы что-то выключить, пиши форму `tls`.
+| запись в `outbounds` | запись в `endpoints` |
+| `type: "masque"` | `type: "masque-client"` |
+| `profile` не задан (значил `cloudflare`) | `profile: "cloudflare"` — писать явно |
+| `profile: "standard"` | ключа `profile` нет |
+| `ip`, `ipv6` | `address: ["<ip>", "<ipv6>"]` |
+| `vhttp: "auto"` или нет ключа | ключа `version` нет |
+| `vhttp: "h3"` | `version: 3`, `disable_version_fallback: true` |
+| `vhttp: "h2"` | `version: 2` |
+| `uri` | `headers.Host` для authority, `path` для пути |
+| `idle_timeout` в узле | `lx.masque.idle_timeout`, один на все узлы |
+| `network_list` | замены нет: endpoint несёт TCP, UDP и ICMP |
+| `private_key`, `public_key`, `server`, `server_port`, `mtu`, `keep_alive_period`, `tls`, `detour`, `udp_fragment` | те же ключи |
+| плоские `sni`, `skip_cert_verify`, `fragment`, `record_fragment` | только в блоке `tls` |
 
 ## 3.11 Примеры
 
-### WARP поверх h3 (QUIC)
+### WARP, короткая форма
 
 ```jsonc
 {
-  "type": "masque",
+  "type": "masque-client",
   "tag": "warp",
   "server": "162.159.198.2",
   "server_port": 443,
   "profile": "cloudflare",
-  "vhttp": "h3",
-  "tls": {
-    "server_name": "www.microsoft.com"   // любой нейтральный высокотрафиковый хост (domain-fronting)
-  },
   "private_key": "<base64 DER EC private key>",
   "public_key":  "<base64 DER PKIX public key>",
-  "ip":   "172.16.0.2/32",
-  "ipv6": "2606:4700:110:...::/128",
-  "mtu":  1280
+  "address": ["172.16.0.2/32", "2606:4700:110:...::/128"]
 }
 ```
 
-### WARP поверх h2 (CONNECT-IP over TCP:443)
+(h3 с откатом на h2, `tls.server_name`=`www.cloudflare.com`, mtu=1280, сна нет,
+keep_alive_period=30s — всё по умолчанию.)
 
-То же, что выше, с одним изменённым полем:
-
-```jsonc
-{ /* … */ "vhttp": "h2", "mtu": 1280 }
-```
-
-### Минимальный конфиг (только обязательное)
+### WARP только поверх h2, со своим SNI
 
 ```jsonc
 {
-  "type": "masque",
-  "tag": "warp",
-  "server": "162.159.198.2",
-  "server_port": 443,
-  "private_key": "<base64 DER EC private key>",
-  "public_key":  "<base64 DER PKIX public key>",
-  "ip":   "172.16.0.2",
-  "ipv6": "2606:4700:110:...::"
+  /* … */
+  "version": 2,
+  "tls": { "server_name": "www.microsoft.com" }   // любой нейтральный высокотрафиковый хост
 }
 ```
 
-(profile=cloudflare, vhttp=h3, `tls.server_name`=`www.cloudflare.com`,
-uri=`https://cloudflareaccess.com`, mtu=1280, idle_timeout=выкл, keep_alive_period=30s,
-network_list=tcp+udp — всё по умолчанию. Не забудь блок `dns` верхнего уровня.)
+### Свой сервер по RFC 9484
+
+```jsonc
+{
+  "type": "masque-client",
+  "tag": "my-masque",
+  "server": "masque.example.com",
+  "server_port": 443,
+  "username": "user",
+  "password": "secret",
+  "tls": { "enabled": true, "server_name": "masque.example.com" }
+}
+```
 
 ## 3.12 Частые грабли
 
-1. **`vhttp` ≠ tcp/udp.** У `masque` `vhttp` — это HTTP-версия (h3/h2). Список tcp/udp
-   — это `network_list`. `"vhttp": "tcp"` даст fail-fast. У остальных outbound список
-   tcp/udp называется `network`.
-2. **Блок `dns` верхнего уровня обязателен.** Без него доменный трафик через туннель не
-   резолвится.
-3. **Выходной IP меняется** после idle-suspend/reconnect: WARP anycast раздаёт разные
-   edge-адреса на каждое новое подключение. Внутренний `ip`/`ipv6` стабилен.
-4. **`tls.insecure: true`** снимает pubkey-pinning целиком. Когда WARP SNI замаскирован,
-   pinning — единственная защита, поэтому `insecure` — только для отладки.
-5. **`keep_alive_period` vs `idle_timeout`.** Чем они отличаются — в
-   [§3.8](#38-idle-suspend-и-keepalive).
+1. **Узел — в `endpoints`.** Запись `masque-client` в `outbounds` не загрузится.
+2. **`profile: cloudflare` пишется явно.** Без него endpoint ведёт себя как апстримный и к WARP
+   не подключается.
+3. **С профилем обязателен `address`.** WARP адреса не присылает; без ключа конфиг не загрузится.
+4. **Выходной IP меняется** после сна и переподключения: WARP anycast раздаёт разные
+   edge-адреса на каждое новое подключение. Адреса в `address` стабильны.
+5. **Соединение при неподнятом туннеле падает сразу** — `endpoint is not ready yet`. Ждут туннель
+   только соединения, которые будят его после сна или паузы `on_demand`.
+6. **Тест соединения показывает одну стадию `auth`**: возраст и версию HTTP живого туннеля либо
+   ожидание его подъёма. Туннель открывает цикл endpoint'а, а не соединение, поэтому отдельных
+   стадий рукопожатия нет.
 
-**📖 Статус.** Проверено на устройстве end-to-end в Wi-Fi и LTE: `warp=on`, трафик идёт
-и по `h3`, и по `h2`, idle-suspend и самовосстанавливающийся reconnect работают. Эти прогоны были
-на линии 1.14, со стеком gVisor.
-
-## 3.13 Endpoint `masque-client`
-
-Апстрим 1.15 даёт endpoint'ы `masque-client` / `masque-server`; на линии 1.15 узел WARP пишется
-только через `masque-client`. Их поля — в апстримных
-[docs/configuration/endpoint/masque-client.md](../docs/configuration/endpoint/masque-client.md)
-и [masque-server.md](../docs/configuration/endpoint/masque-server.md). Форк добавляет к
-`masque-client` короткую форму для WARP: `profile: cloudflare` с ключами `private_key` и
-`public_key`, которая раскрывается в апстримные ключи, —
-[lx-config.ru.md §4](lx-config.ru.md#endpoint-masque-client--слой-warp-spec-110), устройство — в
-[SPEC 110](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md). `lx.masque.idle_timeout` действует
-и на него; апстримный `on_demand` работает рядом.
+**📖 Статус.** Проверено на живом WARP по `h3` и `h2` на роутере (OpenWrt, arm64): `warp=on`,
+сон и пробуждение работают, вложенные WireGuard и AmneziaWG с `detour` на endpoint работают. На
+телефоне `masque-client` не проверялся.
 
 ---
 

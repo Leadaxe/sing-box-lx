@@ -110,10 +110,10 @@ endpoint'ов и счётчики срабатываний правил. Build-t
 
 ### [009 MASQUE_WARP](009-MASQUE_WARP/FEATURE.ru.md)
 
-Outbound `masque`: туннель CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)),
-который несёт IP-пакеты внутри HTTP/3 или HTTP/2, в основном для Cloudflare WARP; конфиг по
-стандарту sing-box (`vhttp` и блок `tls`). Собственного build-tag нет, но нужен апстримный
-`with_quic`.
+Туннель CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), который несёт IP-пакеты
+внутри HTTP/3 или HTTP/2, в основном для Cloudflare WARP. Туннель — апстримный endpoint
+`masque-client`; фича добавляет короткую форму конфига для WARP и сон по простою. Собственный
+outbound `masque` удалён, задачи о нём ниже остаются как история. Build-tag нет.
 
 - [021 outbound MASQUE CONNECT-IP](../TASKS/021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md) — сам outbound поверх HTTP/3 и HTTP/2 с профилем Cloudflare WARP.
 - [062 схема конфига MASQUE](../TASKS/062-MASQUE_CONFIG_SCHEMA/SPEC.ru.md) — сводная задача: схема конфига `masque` (`vhttp`, блок `tls`, алиасы).

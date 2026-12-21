@@ -70,8 +70,8 @@ IP у TCP вообще идут мимо `sniff`; остальные остан�
 - Действует только там, где идёт ранний проход: TUN, очередь `auto_redirect`, пиры туннелей.
   Прокси-входы (`mixed`, `socks`, `http`) не меняются.
 - Отказывают только WireGuard и AmneziaWG (включая WARP через WireGuard), OpenVPN, OpenConnect и
-  на линии 1.15 апстримный endpoint `masque-client` (включая WARP через MASQUE). `direct`,
-  прокси-протоколы, outbound `masque`, `tailscale`, `chain` — нет.
+  апстримный endpoint `masque-client` (включая WARP через MASQUE). `direct`,
+  прокси-протоколы, `tailscale`, `chain` — нет.
 - `masque-client` отказывает только по версии IP, без `allowed_ips`: маршрутов, которые объявляет
   его сервер, в конфиге нет. Узел WARP с обоими адресами регистрации в `address` отказа не
   получает никогда.

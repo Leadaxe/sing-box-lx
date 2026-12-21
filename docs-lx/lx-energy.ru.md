@@ -219,7 +219,7 @@ T=30m idle_timeout добивает тикер AUTO насовсем
 | `lx.wg.idle.suspend_reachable >= lx.wg.idle.suspend` | ядро (lx), ошибка старта | — |
 | `lx.wg.idle.suspend_reachable >= idle_timeout` групп | рекомендация | 1–2 probe-флапа в хвосте засыпания |
 | низкий reachable (напр. `5m`) | допустимо | быстрый сон при паузах; цена — те же 1–2 лишних handshake в первые ~полчаса тишины (пока пробы не заглохли) и +1 RTT на первом соединении после каждой ≥5m паузы |
-| `interval` > masque idle (5m) для групп с MASQUE | рекомендация | проба не даёт туннелю MASQUE уснуть |
+| `interval` > `lx.masque.idle_timeout` для групп с `masque-client` | рекомендация | проба не даёт туннелю MASQUE уснуть |
 | `pool_tolerance <= 15000` | ядро (lx), ошибка старта | — |
 
 Замечания:

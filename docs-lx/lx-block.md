@@ -4,7 +4,7 @@
 
 The fork's global settings sit in one root block, `lx`, grouped by subsystem. Whatever belongs
 to a single node stays in that node's object, as upstream does: AWG fields on the endpoint,
-`xhttp` in `transport`, a masque node's own `idle_timeout` on the node. Every key is optional;
+`xhttp` in `transport`, the WARP profile on the `masque-client` endpoint. Every key is optional;
 an empty `lx` is the same as none. A misspelt key is a load error, not a silent default.
 `GetRunningConfig` returns the block without empty sub-blocks and without defaults written out
 explicitly.
@@ -47,7 +47,7 @@ explicitly.
 ## Table of contents
 
 - [`lx.wg` — WireGuard / AmneziaWG endpoints](#lxwg--wireguard--amneziawg-endpoints)
-- [`lx.masque` — MASQUE outbounds](#lxmasque--masque-outbounds)
+- [`lx.masque` — sleep of `masque-client` endpoints](#lxmasque--sleep-of-masque-client-endpoints)
 - [`lx.trusttunnel` — TrustTunnel outbounds](#lxtrusttunnel--trusttunnel-outbounds)
 - [`lx.detour` — what the core does to a node under `detour`](#lxdetour--what-the-core-does-to-a-node-under-detour)
   - [`lx.detour.mtu_align` — path MTU / packet-size alignment](#lxdetourmtu_align--path-mtu--packet-size-alignment)
@@ -137,24 +137,21 @@ a tunnel through `detour` has no socket of its own.
 | `lx.wg.buffers.receive_copy must be auto, memory or speed` | An unknown value |
 | `lx.wg.<old key> is moved to lx.wg.idle.<new key>` | A flat key of the old layout, see [Removed keys](#removed-keys) |
 
-## `lx.masque` — MASQUE outbounds
+## `lx.masque` — sleep of `masque-client` endpoints
 
 | Key | Type | Default | What it sets |
 |---|---|---|---|
-| `idle_timeout` | duration ≥ 0 | off | Idle window for every `masque` node without its own `idle_timeout`: after it the session (netstack, pumps, QUIC keepalive) is taken down and the next dial builds it again |
+| `idle_timeout` | duration ≥ 0 | off | Idle time for every `masque-client` endpoint: after it the tunnel is closed, and the next connection or outgoing packet brings it up again |
 
 ```json
 "lx": { "masque": { "idle_timeout": "5m" } }
 ```
 
-Priority: the node's `idle_timeout`, then `lx.masque.idle_timeout`, otherwise off. An explicit
-`"0"` on a node keeps its tunnel up whatever the global value is. A MASQUE session is built
-lazily anyway, so there is no cap here.
-
-On the 1.15 line the key also applies to every `masque-client` endpoint, which has no key of its
-own. There only the tunnel sleeps: the network stack stays and the next dial or outgoing packet wakes the
-tunnel, but WARP resets the connections opened before the sleep
-([rules of the sleep](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md)).
+One value for every `masque-client` endpoint; the node has no key of its own. Only the tunnel
+sleeps: the network stack stays and the next connection or outgoing packet wakes the tunnel, but
+WARP resets the connections opened before the sleep
+([rules of the sleep](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md),
+[what it means in practice](masque-explained.md#5-idle-and-wake-up)).
 
 **Load error:** `lx.masque.idle_timeout must be >= 0` — a negative duration.
 
@@ -219,7 +216,7 @@ The block is `true` by default: no `detour` key is the same as `"detour": true`.
 
 A node can sit right above an IP tunnel: via `detour`, via a group under `detour`, or as a node on a
 [`chain`](lx-chain.md) position. Such a node gets a packet size that fits the tunnel: `mtu` on tunnels
-(`wireguard`, `masque`), `initial_packet_size` plus `disable_path_mtu_discovery: true` on QUIC
+(`wireguard`, `masque-client`), `initial_packet_size` plus `disable_path_mtu_discovery: true` on QUIC
 proxies (`hysteria2`, `tuic`, `hysteria`). Without it, for example, hysteria2 over WARP works
 against an IPv4 server and is silent against an IPv6 one. The size is computed once at start
 from the config, before the nodes are created. Values only go down; every changed field is
@@ -242,7 +239,7 @@ the key the mode is `clamp`, for chain positions and under a plain `detour` alik
 
 | Node below | Capacity |
 |---|---|
-| `masque`, `masque-client`, `wireguard` (endpoint and legacy outbound), `openvpn-client`, `openconnect` | its effective `mtu` (after its own alignment, recursively downwards) |
+| `masque-client`, `wireguard` (endpoint and legacy outbound), `openvpn-client`, `openconnect` | its effective `mtu` (after its own alignment, recursively downwards) |
 | `tailscale` endpoint | `system_interface_mtu`, else 1280 |
 | `selector`, `urltest` | min over all reachable members, recursively |
 | `chain-hop` `<chain>#<i>` | min of its position and the hop below: the position may be off or pick `direct`, and the node above must fit in every state; hop 0 — its position |
@@ -259,12 +256,12 @@ unparsed address counts as IPv6; a WG endpoint takes its family from `peers[0].a
 | Node above | Field | Limit | Overhead v4 / v6 |
 |---|---|---|---|
 | `wireguard` | `mtu` | `capacity − 32 − s4 − ipudp` (`s4` = AmneziaWG transport padding, 0 for plain WG) | 60 / 80 (+ `s4`) |
-| `masque`, `masque-client` | `mtu` | `capacity − 51 − ipudp` | 79 / 99 |
+| `masque-client` | `mtu` | `capacity − 51 − ipudp` | 79 / 99 |
 | `hysteria2`, `tuic`, `hysteria` | `initial_packet_size` (+ `disable_path_mtu_discovery: true`) | `capacity − ipudp`, clamped 1200…1452 | — |
 | `openvpn-client`, `openconnect` | — | not derived; one warning if there is capacity below the node | unknown |
 
 **IPv6 floor.** A tunnel that carries IPv6 inside is never aligned below 1280: a `wireguard`
-endpoint with an IPv6 prefix in `address`, and `masque`/`masque-client` always. The userspace stack silently refuses to bring
+endpoint with an IPv6 prefix in `address`, and `masque-client` always. The userspace stack silently refuses to bring
 up IPv6 on a link with a smaller MTU, and a dead IPv6 inside the tunnel is worse than fragments.
 When the path leaves less than 1280, the tunnel gets 1280 and a Warn line (`… is above the path:
 … leaves 1220 bytes, below the IPv6 minimum 1280; outer packets will be fragmented`). A tunnel
@@ -276,10 +273,10 @@ with a warning: QUIC cannot go below its minimum. PMTUD is switched off together
 the fragments, over IPv4 they "pass" by fragmentation and every packet then travels as two. A node
 with an explicit `initial_packet_size` is left alone entirely, PMTUD included.
 
-**Example — default WARP** (`masque` with `mtu` 1280) and hysteria2 with a `detour` to it:
+**Example — default WARP** (`masque-client` with `mtu` 1280) and hysteria2 with a `detour` to it:
 
 ```jsonc
-{ "type": "masque", "tag": "warp", "mtu": 1280, /* … */ },
+{ "type": "masque-client", "tag": "warp", "mtu": 1280, /* … */ },   // in endpoints[]
 { "type": "hysteria2", "tag": "hy2", "server": "2001:db8::1", "detour": "warp", /* … */ }
 ```
 
@@ -297,8 +294,8 @@ cost matters, there are three ways out: an explicit value in `fill` mode, the ta
 **Start log** — one Info line per changed field, warnings at Warn:
 
 ```
-mtu_align: hy2 initial_packet_size → 1232 (detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)
-mtu_align: wg-exit mtu 1420 → 1200 clamped (limited by warp[masque] mtu 1280 via sel −80 ipv6)
+mtu_align: hy2 initial_packet_size → 1232 (detour warp[masque-client] mtu 1280 − 48 ipv6; pmtud off)
+mtu_align: wg-exit mtu 1420 → 1200 clamped (limited by warp[masque-client] mtu 1280 via sel −80 ipv6)
 ```
 
 Every changed field is also a change record in `GetOutboundConfig(tag)`: `by.type` is
@@ -312,8 +309,7 @@ QUIC node gets two records, `initial_packet_size` and `disable_path_mtu_discover
 - `openvpn-client` and `openconnect` as upper nodes — a warning only;
 - the server → client direction — the server controls it.
 
-What masque does from below (outer `InitialPacketSize` = `mtu + 51`, ICMP Packet Too Big with the
-real budget) is in [masque-explained.md §4](masque-explained.md#4-packet-size).
+What `masque-client` does on its own side (the outer QUIC starts with a packet of `mtu + 51`) is in [masque-explained.md §4](masque-explained.md#4-packet-size).
 
 ### `lx.detour.strip` — filters for a node without a kernel socket
 
@@ -408,7 +404,7 @@ the config.
   "sniff_guard": {
     "nodes": {
       "sni_mismatch": true,                 // absent = true; false — no filter
-      "outbound_type": ["vless", "masque"]  // false | absent — no filter
+      "outbound_type": ["vless", "masque-client"]  // false | absent — no filter
     },
     "detour_type": {                        // no detour = "direct"
       "direct": "clean",
@@ -455,7 +451,7 @@ outer name is taken only from an ECH config given inline in the node (`ech.confi
 | IP | not set | match — nothing for a sniffer to read |
 | any | no SNI sent (`disable_sni`) | match |
 | hysteria2 with Salamander obfuscation | any | match — a sniffer cannot read the Initial |
-| REALITY, masque (WARP), AWG QUIC masquerade | any | always mismatch |
+| REALITY, `masque-client` (WARP), AWG QUIC masquerade | any | always mismatch |
 
 A node behind a CDN (`server` is a CDN IP, SNI is its own domain) passes the filter without
 needing to; the protection does not hurt it. A node whose name the relay's DNS resolves to a
@@ -504,7 +500,7 @@ untouched.
 | `quic.delay` | The second Initial is held back by `delay` | The sniffer assembles the ClientHello from Initial packets within 200 ms and runs out of time | `delay` pause on every guarded handshake |
 
 **Which nodes can be guarded.** TLS over TCP: vless, trojan, vmess, anytls, shadowtls, http with
-TLS, masque `h2`, trusttunnel `h2`, XHTTP on `h2`. QUIC: masque `h3`, hysteria2, tuic,
+TLS, `masque-client` on h2, trusttunnel `h2`, XHTTP on `h2`. QUIC: `masque-client` on h3, hysteria2, tuic,
 trusttunnel with QUIC, XHTTP on `h3`, wireguard with the QUIC-shaped AmneziaWG masquerade.
 Skipped silently: naive and nodes with a system TLS engine (`engine: apple`, `windows`).
 
@@ -536,7 +532,7 @@ opposite decision goes to the node's next dial on that path, if it comes within 
 
 Only real handshakes to which the block's decision was applied go into a pair. Not included: a
 dial that lands on an already open session (mux, the anytls pool, XHTTP, a long QUIC session of
-masque, hysteria2, tuic, trusttunnel), and a node with its own `fragment` / `record_fragment`
+`masque-client`, hysteria2, tuic, trusttunnel), and a node with its own `fragment` / `record_fragment`
 under `override: false`. A `fragment` dropped by the `lx.detour.strip` filter does not count as the
 node's own.
 
@@ -556,9 +552,8 @@ Protocol specifics:
   There is no retry within the same dial; a pair forms through the next dial. Sockets opened by
   later hops of hysteria2 port hopping carry no handshake and are not guarded; hysteria2 realm
   mode is not guarded.
-- **masque `auto`** — h3 follows the `quic` label, h2 the `tls` one. A fast-failing h3 is retried
-  with the opposite decision before the h2 fallback. A silent h3 yields to h2 after 3 s, and the
-  opposite decision goes to the next h3 attempt.
+- **`masque-client` with the version fallback** — the h3 attempt follows the `quic` label, the h2
+  attempt the `tls` one; neither affects the other.
 - **AmneziaWG** — a `wireguard` endpoint is covered when its masquerade is `ip: "quic"` or it has
   a non-empty `i1`; the byte goes only ahead of a QUIC-shaped burst. The decision is taken from
   the label when the socket is created, and the handshake outcome does not move the label. So on
@@ -594,7 +589,7 @@ entry for a path that the current config's map declares `never` is not applied. 
 - A sniffer is not detected directly and not told apart from other causes of failure. The only
   sign is a pair of outcomes on one node, and a random glitch can form a false pair.
 - A handshake that completes without an error in the wrong place counts as a success: `tuic` with
-  `insecure` and an SNI that resolves to a live QUIC host. masque is protected by key pinning,
+  `insecure` and an SNI that resolves to a live QUIC host. `masque-client` with WARP is protected by key pinning,
   hysteria2 by authentication, TLS nodes by certificate verification (without `insecure`).
 - The full gRPC transport (`grpc`, not lite) is not shaped: its handshake runs outside the node's
   dial. Such a node goes as without the block.
@@ -678,7 +673,7 @@ and the core behaves like upstream; the key works in any build.
 
 The refusing outbounds are `wireguard` endpoints (WireGuard, AmneziaWG, WARP over WireGuard) — by
 their config, without waking them — the client `openvpn` and `openconnect` — by the current
-session's addresses — and, on the 1.15 line, the `masque-client` endpoint — by its `address`, without
+session's addresses — and the `masque-client` endpoint — by its `address`, without
 waking it, or without `address` by the addresses of the current session; `masque-client` has no
 `allowed_ips` check. Other outbounds never refuse. UDP is checked with no other key. TCP behind a
 `sniff` line is checked only if that line carries `tcp_lookahead`:
@@ -710,7 +705,7 @@ A config with any of these keys fails to load.
 | `lx.awg_masquerade` | nothing: the AmneziaWG burst goes on every path |
 | `lx.wg.idle_suspend`, `idle_suspend_reachable`, `idle_teardown`, `lazy_build`, `build_max`, `build_overflow` | the same key in `lx.wg.idle`: `idle_suspend` → `idle.suspend`, `lazy_build` → `idle.lazy_build` |
 | `route.lx_idle_suspend`, `lx_idle_suspend_reachable`, `lx_idle_teardown` | `lx.wg.idle.suspend`, `suspend_reachable`, `teardown` |
-| `network` in a `masque` node | `vhttp` |
+| the whole `masque` outbound (with its keys `vhttp`, `ip`, `ipv6`, `uri`, `network_list`, `idle_timeout`) | the `masque-client` endpoint — [migration table](protocols-transports.md#310-migrating-from-the-masque-outbound) |
 | `lx.mtu_align` | `lx.detour.mtu_align`; `except` → `lx.detour.except_outbounds` |
 | `idle_timeout` in a `chain` | nothing: a chain creates no link instances, a node on a position ≥ 1 dials through the hop below as itself |
 | `strip_evasion`, `strip` in a `chain` | `lx.detour.strip` |

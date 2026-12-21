@@ -7,333 +7,243 @@
 > [protocols-transports](protocols-transports.md): every field, type, default, error text;
 > the explained documents: how it works, why, how the fork does it and how it differs from vanilla.
 
-> ⚠️ **The 1.15 line has no `masque` outbound.** A config with `"type": "masque"` does not load there (`unknown outbound type: masque`); a WARP node is written as a `masque-client` endpoint — [lx-config §4](lx-config.md#4-masque-outbound--cloudflare-warp). The description of the outbound below applies to the 1.14 line.
+MASQUE in its CONNECT-IP form ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) carries whole IP packets inside an HTTP connection. Cloudflare WARP works this way. In sing-box-lx the `masque-client` endpoint connects to it. The endpoint itself is upstream; the fork adds a WARP profile and idle sleep. This document explains what happens on the wire, why the defaults are what they are, and how the node behaves behind a relay, on a bad network and after idle.
 
-MASQUE in its CONNECT-IP form ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) carries whole IP packets inside an HTTP connection.
-Cloudflare WARP works this way, and the `masque` outbound of sing-box-lx connects to it and to
-other CONNECT-IP servers. This document explains what happens on the wire, why the defaults are
-what they are and how a node behaves behind a relay, on a poor network and after idling.
+The `masque` outbound from earlier fork versions is not in the core: a config with `"type": "masque"` does not load (`unknown outbound type: masque`). How to rewrite such a node: [protocols-transports §3.10](protocols-transports.md#310-migrating-from-the-masque-outbound).
 
-The node keys and config examples are in [§7](#7-keys-and-examples). Load-time error texts and the
-migration table from the old config shape are in the reference
-[protocols-transports §3](protocols-transports.md#3-masque-outbound-connect-ip--warp).
+Node keys and config examples are in [§7](#7-keys-and-examples). Error texts at load time are in the reference [protocols-transports §3](protocols-transports.md#3-masque-connect-ip--warp).
 
-## Table of contents
+## Contents
 
 - [1. CONNECT-IP: IP packets inside HTTP](#1-connect-ip-ip-packets-inside-http)
-  - [1.1 One request brings the tunnel up](#11-one-request-brings-the-tunnel-up)
+  - [1.1 The tunnel comes up with one request](#11-the-tunnel-comes-up-with-one-request)
   - [1.2 CONNECT-IP, not CONNECT-UDP](#12-connect-ip-not-connect-udp)
   - [1.3 The core does not register the device](#13-the-core-does-not-register-the-device)
-  - [1.4 Two profiles: WARP and an RFC server](#14-two-profiles-warp-and-an-rfc-server)
+  - [1.4 With a profile it is WARP, without a profile it is an RFC server](#14-with-a-profile-it-is-warp-without-a-profile-it-is-an-rfc-server)
 - [2. What an intermediary sees](#2-what-an-intermediary-sees)
-  - [2.1 The SNI is a neutral popular host](#21-the-sni-is-a-neutral-popular-host)
-  - [2.2 A sniffing relay sends the tunnel to someone else's host](#22-a-sniffing-relay-sends-the-tunnel-to-someone-elses-host)
+  - [2.1 SNI is a neutral popular host](#21-sni-is-a-neutral-popular-host)
+  - [2.2 A relay with sniffing sends the tunnel to a foreign host](#22-a-relay-with-sniffing-sends-the-tunnel-to-a-foreign-host)
 - [3. HTTP/3 or HTTP/2](#3-http3-or-http2)
-  - [3.1 Why `vhttp: auto`](#31-why-vhttp-auto)
-  - [3.2 The node remembers what worked](#32-the-node-remembers-what-worked)
+  - [3.1 Why fall back to HTTP/2](#31-why-fall-back-to-http2)
+  - [3.2 The client remembers an HTTP/3 failure](#32-the-client-remembers-an-http3-failure)
   - [3.3 When to set the version explicitly](#33-when-to-set-the-version-explicitly)
 - [4. Packet size](#4-packet-size)
   - [4.1 WARP drops inner IPv6 fragments](#41-warp-drops-inner-ipv6-fragments)
-  - [4.2 The outer QUIC starts with an `mtu + 51` packet](#42-the-outer-quic-starts-with-an-mtu--51-packet)
-  - [4.3 The tunnel does not break over a stream `detour`](#43-the-tunnel-does-not-break-over-a-stream-detour)
+  - [4.2 The outer QUIC starts with a `mtu + 51` packet](#42-the-outer-quic-starts-with-a-mtu--51-packet)
+  - [4.3 The tunnel survives a stream-based `detour`](#43-the-tunnel-survives-a-stream-based-detour)
   - [4.4 UDP fragmentation is allowed](#44-udp-fragmentation-is-allowed)
-- [5. Idling and waking](#5-idling-and-waking)
-  - [5.1 `idle_timeout` puts the tunnel to sleep](#51-idle_timeout-puts-the-tunnel-to-sleep)
-  - [5.2 keepalive keeps the tunnel alive](#52-keepalive-keeps-the-tunnel-alive)
-  - [5.3 The tunnel follows the group chosen in `detour`](#53-the-tunnel-follows-the-group-chosen-in-detour)
-  - [5.4 WARP drops a download that stalls for about 55 s](#54-warp-drops-a-download-that-stalls-for-about-55-s)
-- [6. MASQUE in upstream 1.15](#6-masque-in-upstream-115)
+- [5. Idle and wake-up](#5-idle-and-wake-up)
+  - [5.1 `lx.masque.idle_timeout` puts the tunnel to sleep](#51-lxmasqueidle_timeout-puts-the-tunnel-to-sleep)
+  - [5.2 Keepalive keeps the tunnel alive](#52-keepalive-keeps-the-tunnel-alive)
+  - [5.3 `on_demand` pauses a node with no references](#53-on_demand-pauses-a-node-with-no-references)
+  - [5.4 WARP cuts a download that stalls for about 55 s](#54-warp-cuts-a-download-that-stalls-for-about-55-s)
+- [6. What comes from upstream and what from the fork](#6-what-comes-from-upstream-and-what-from-the-fork)
 - [7. Keys and examples](#7-keys-and-examples)
   - [7.1 Node keys](#71-node-keys)
-  - [7.2 WARP with the defaults](#72-warp-with-the-defaults)
-  - [7.3 HTTP/2 only, and sleep on a phone](#73-http2-only-and-sleep-on-a-phone)
+  - [7.2 WARP with default settings](#72-warp-with-default-settings)
+  - [7.3 HTTP/2 only and sleep on a phone](#73-http2-only-and-sleep-on-a-phone)
   - [7.4 WARP through a relay](#74-warp-through-a-relay)
   - [7.5 A QUIC proxy over WARP](#75-a-quic-proxy-over-warp)
   - [7.6 Your own RFC 9484 server](#76-your-own-rfc-9484-server)
 - [8. Verification](#8-verification)
-- [9. Typical failures](#9-typical-failures)
+- [9. Common failures](#9-common-failures)
 
 ---
 
 ## 1. CONNECT-IP: IP packets inside HTTP
 
-### 1.1 One request brings the tunnel up
+### 1.1 The tunnel comes up with one request
 
-The client opens an HTTP/3 connection over QUIC or an HTTP/2 connection over TLS to port 443. In
-it, it sends an Extended CONNECT: with `:protocol` `cf-connect-ip` for WARP, with `connect-ip` for
-RFC servers. The server answers, and the tunnel is ready. From then on every IP packet of the
-client goes inside this connection: as a datagram over HTTP/3, as a separate DATA frame over
-HTTP/2.
+The client opens an HTTP/3 connection over QUIC or an HTTP/2 connection over TLS to port 443 and sends one CONNECT request in it. Over HTTP/3 this is an Extended CONNECT: with `:protocol` `cf-connect-ip` for WARP and `connect-ip` for RFC servers. Over HTTP/2, WARP accepts a plain CONNECT with the header `Cf-Connect-Proto: cf-connect-ip`. The server answers and the tunnel is ready. From then on every client IP packet goes inside this connection: as a datagram over HTTP/3, in the request stream over HTTP/2.
 
-On the client side the core builds its own userspace stack on the tunnel, as for a WireGuard
-endpoint. An application opens an ordinary TCP or UDP connection, the stack turns it into IP
-packets, and the packets go into the tunnel. So both TCP and UDP go through `masque`, and the
-outbound resolves domains beforehand through the DNS router: the stack works with IP addresses
-and knows no names. Without a top-level `dns` block, domain traffic does not go through the
-tunnel.
+On the client side the core runs its own userspace stack on the tunnel, like a WireGuard endpoint. An application opens an ordinary TCP or UDP connection, the stack turns it into IP packets, and the packets go into the tunnel. So TCP, UDP and ICMP all go through `masque-client`. The stack works with IP addresses, so the endpoint first resolves a domain through the core's DNS and only then opens the connection.
+
+The endpoint opens the tunnel itself when the core starts and keeps it in a loop: connect, run the session, and after a drop connect again with a pause from 1 s to 1 minute. An application connection does not bring the tunnel up: if it is not ready yet, the connection gets `endpoint is not ready yet` at once. The exceptions are idle sleep and `on_demand` ([§5](#5-idle-and-wake-up)): there a connection wakes the tunnel and waits for it.
 
 ### 1.2 CONNECT-IP, not CONNECT-UDP
 
-MASQUE also has CONNECT-UDP ([RFC 9298](https://www.rfc-editor.org/rfc/rfc9298)), which carries UDP datagrams to a single destination. WARP
-works with whole IP packets, so the fork implements only CONNECT-IP. With the AmneziaWG
-`id`/`ip`/`ib` fields ("masquerade sugar") MASQUE shares only the word.
+MASQUE also has a CONNECT-UDP form ([RFC 9298](https://www.rfc-editor.org/rfc/rfc9298)): it carries UDP datagrams to one destination address. WARP works with whole IP packets, and `masque-client` is CONNECT-IP. MASQUE has only the word in common with the `id`/`ip`/`ib` fields of AmneziaWG ("masquerade sugar").
 
 ### 1.3 The core does not register the device
 
-To connect to WARP, a device registers with Cloudflare and gets a key pair and addresses inside
-the WARP network. The application does this — LxBox, the launcher — and the core takes the result
-ready from the config: `private_key`, `public_key`, `ip`, `ipv6`. `ip` and `ipv6` are the client's
-addresses inside the tunnel, and they do not change. The exit address on the internet is
-different and changes with every new connection: WARP hands out the address of whichever node of
-its anycast network the client reached.
+To connect to WARP, a device registers with Cloudflare and gets a key pair and addresses inside the WARP network. The application does this (LxBox, the launcher), and the core takes the ready values from the config: `private_key`, `public_key`, `address`. `address` holds the client's addresses inside the tunnel; they do not change. WARP does not send them at connect time, so with the `cloudflare` profile the `address` key is required. The exit address on the internet is different and changes on every new connection: WARP gives the address of the node of its anycast network that the client reached.
 
-### 1.4 Two profiles: WARP and an RFC server
+### 1.4 With a profile it is WARP, without a profile it is an RFC server
 
-`profile: cloudflare` (the default) fits WARP: the `cf-connect-ip` token, the server is checked
-against the pinned `public_key` rather than a certificate chain, and the request address is
-preset. `profile: standard` is for your own [RFC 9484](https://www.rfc-editor.org/rfc/rfc9484) server: ordinary certificate checking, a
-required `uri` with the template the server publishes, and HTTP/3 only. `standard` does not
-connect to WARP.
+Without the `profile` key the endpoint behaves as upstream and expects a server per [RFC 9484](https://www.rfc-editor.org/rfc/rfc9484), for example the `masque-server` of the same sing-box: the `connect-ip` token, addresses assigned by the server, the certificate checked against the normal chain. Such a node does not connect to WARP.
+
+`profile: cloudflare` adapts the endpoint to WARP. It sets the `cf-connect-ip` token, plain CONNECT on HTTP/2, the request headers, a neutral SNI and a 30 s keepalive, and from the two registration keys it makes a client certificate and a server key pin. All of this uses ordinary upstream keys: the same node can be written with them in full, without the profile, and a key written in the config wins over the profile value. The full table of substitutions is in [lx-config §4](lx-config.md#what-the-cloudflare-profile-fills-in).
 
 ## 2. What an intermediary sees
 
-### 2.1 The SNI is a neutral popular host
+### 2.1 SNI is a neutral popular host
 
-From the outside the tunnel looks like TLS or QUIC to Cloudflare. The name in the ClientHello is
-`www.cloudflare.com` by default, not the MASQUE endpoint's name. By the endpoint's name
-(`consumer-masque.cloudflareclient.com`) such a connection is easy to tell apart and cut off: in
-measurements with it, CONNECT-IP silently timed out on some uplinks, while with
-`www.cloudflare.com`, `www.google.com` and other neutral names the same endpoint connected.
+From outside, the tunnel looks like TLS or QUIC to Cloudflare. The name in the ClientHello with the `cloudflare` profile is `www.cloudflare.com`, not the name of the MASQUE endpoint. A connection with the endpoint name (`consumer-masque.cloudflareclient.com`) is easy to tell apart and cut off: in measurements with it, CONNECT-IP on some uplinks silently timed out, while with `www.cloudflare.com`, `www.google.com` and other neutral names the same endpoint connected. A different name is set by `tls.server_name`.
 
-Swapping the name is safe because the server is checked against the pinned `public_key`. That is
-why `tls.insecure: true` removes the only protection and is for debugging only. Some endpoints
-present their own certificate only to a ClientHello without a name; `tls.disable_sni: true` is
-for them.
+Replacing the name is safe because the server is checked by key: the profile turns `public_key` into a certificate key pin. Some endpoints serve their certificate only to a ClientHello without a name; for them there is `tls.disable_sni: true`. With WARP it works only together with `tls.insecure: true`: without a name, upstream also checks the certificate chain, and WARP does not pass it. The server key is still checked against `public_key`.
 
-### 2.2 A sniffing relay sends the tunnel to someone else's host
+### 2.2 A relay with sniffing sends the tunnel to a foreign host
 
-If `masque` goes through a `detour` to an Xray relay with sniffing (`destOverride` without
-`routeOnly`), the relay reads the name from the first packet and sends the connection to that
-name. For WARP that is `www.cloudflare.com` or another neutral name — someone else's host. The
-tunnel breaks or fails with "different public key".
+If `masque-client` goes through `detour` to an Xray relay with sniffing (`destOverride` without `routeOnly`), the relay reads the name from the first packet and sends the connection to that name. For WARP this is `www.cloudflare.com` or another neutral name, a foreign host. The tunnel does not come up: the key of the foreign server does not match the pin.
 
-The fix on the relay is `routeOnly: true`. On the client side,
-[`lx.sniff_guard`](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni) hides the first
-packet from the sniffer: over HTTP/2 it splits the ClientHello, over HTTP/3 it puts a decoy byte
-ahead of the QUIC Initial.
+It is fixed on the relay with `routeOnly: true`. On the client side, [`lx.sniff_guard`](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni) hides the first packet from the sniffer: over HTTP/2 it splits the ClientHello, over HTTP/3 it puts a decoy byte before the QUIC Initial.
 
 ## 3. HTTP/3 or HTTP/2
 
-### 3.1 Why `vhttp: auto`
+### 3.1 Why fall back to HTTP/2
 
-HTTP/3 is faster and is tried first by default. But on some paths QUIC does not get through, and
-there is no failure — only silence:
+HTTP/3 is faster, and without the `version` key it is tried first. But on some paths QUIC does not pass, and there is no refusal, only silence:
 
 - the endpoint silently ignores QUIC from a particular exit address;
-- the `detour` has a hop that carries only TCP: HTTP CONNECT, a VLESS or Trojan position below it in a chain;
-- the network filters incoming UDP:443.
+- `detour` contains a hop that carries only TCP: HTTP CONNECT, or a VLESS or Trojan position lower in the chain;
+- the network drops incoming UDP:443.
 
-With `vhttp: h3` such a node hangs on every connection until the timeout. `auto` waits 3 s for the
-QUIC handshake and brings the tunnel up over HTTP/2 on TCP:443. The `standard` profile has no
-HTTP/2, so for it `auto` means HTTP/3.
+So fallback is allowed by default: if HTTP/3 has not opened the tunnel in 5 s, the client brings it up over HTTP/2 through TCP:443. The log names the version of each session: `tunnel established over h3` or `tunnel established over h2 (h3 failed: <error>)`.
 
-### 3.2 The node remembers what worked
+Upstream has a longer fallback chain: HTTP/3 → HTTP/2 → HTTP/1.1. WARP has no tunnel over HTTP/1.1, so with the `cloudflare` profile the descent stops at HTTP/2, and `version: 1` is a load error.
 
-An HTTP/3 win is remembered. An HTTP/2 win is remembered for a window that grows with every next
-win: 1 s → 10 s → 30 s → 5 min → 10 min. When the window runs out, HTTP/3 is tried first again;
-its win resets the window to the first step. One random HTTP/3 failure costs one tunnel on
-HTTP/2, and a path where QUIC is always closed converges to one HTTP/3 try every 10 minutes. If the
-remembered version stops coming up, the memory is dropped, and the other one is tried in the same
-attempt.
+### 3.2 The client remembers an HTTP/3 failure
+
+After an HTTP/3 failure the client does not try it for a while and opens the tunnel over HTTP/2 at once. The pause starts at 5 s and doubles with each further failure, up to 5 minutes. A successful HTTP/3 resets it. One random failure costs one session on HTTP/2, and a path where QUIC is always closed settles at one HTTP/3 probe every 5 minutes. This is the behavior of the upstream client; the numbers are read from the code, not measured.
 
 ### 3.3 When to set the version explicitly
 
-- The path is known to be clean — `vhttp: h3`: on such a path it is the fastest option.
-- The network filters UDP:443 or the node is always behind a TCP-only hop — `vhttp: h2`: verified
-  on a device.
-- HTTP/2 carries one IP packet per DATA frame, so `mtu` can go up to 16000 on it.
-
-The first HTTP/3 connection is slow: the QUIC handshake, Extended CONNECT, the route announcement
-and building the stack. A short urltest timeout can mark a fresh node `-1` on its first probe,
-although it works afterwards.
+- The network drops UDP:443, or the node is always behind a TCP-only hop: `version: 2`. HTTP/3 is not tried at all.
+- Fallback gets in the way, for example when testing the QUIC path itself: `version: 3` together with `disable_version_fallback: true`. The tunnel comes up only over HTTP/3.
 
 ## 4. Packet size
 
 ### 4.1 WARP drops inner IPv6 fragments
 
-The tunnel splits an inner packet larger than `mtu` into fragments. WARP passes IPv4 fragments
-and drops IPv6 fragments. So a node above `masque` — through a `detour`, in a group or on a `chain`
-position — whose packet does not fit `mtu` is silent over IPv6 and works over IPv4. The typical case
-is a QUIC proxy (Hysteria2, TUIC) with a 1280-byte packet: over IPv6 that is 1328 bytes.
-Measured on a clean link on 2026-10-09: with `mtu` 1280 at most 1232 bytes of UDP payload pass
-over IPv6, with `mtu` 1340 at most 1280.
+The tunnel splits an inner packet larger than `mtu` into fragments. WARP passes IPv4 fragments and drops IPv6 fragments. So a node on top of `masque-client` (through `detour`, in a group or at a `chain` position) whose packet does not fit in `mtu` is silent over IPv6 and works over IPv4. A typical case is a QUIC proxy (Hysteria2, TUIC) with a 1280-byte packet: over IPv6 that is 1328 bytes. Measurement on a clean channel, 2026-10-09: with `mtu` 1280, no more than 1232 bytes of UDP payload pass over IPv6; with `mtu` 1340, no more than 1280.
 
-A node above `masque` gets its packet size fitted to `mtu` on its own:
-[`lx.detour.mtu_align`](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment) does it. By hand —
-`initial_packet_size: 1232` on the QUIC node or `mtu: 1340` on `masque`; the latter needs an
-outer path of about 1440 bytes to WARP.
+A node on top of `masque-client` gets a packet size that fits `mtu` automatically: [`lx.detour.mtu_align`](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment) does this. By hand: `initial_packet_size: 1232` on the QUIC node or `mtu: 1340` on `masque-client`; the second needs an outer path of about 1440 bytes to WARP.
 
-### 4.2 The outer QUIC starts with an `mtu + 51` packet
+### 4.2 The outer QUIC starts with a `mtu + 51` packet
 
-The connection to the WARP server runs over QUIC itself and searches for an allowed packet size
-itself. The core starts right away with `mtu + 51` bytes (within 1200–1452; 1331 at `mtu` 1280),
-so an inner packet of `mtu` bytes fits in one datagram from the first packet, not after the
-first probe.
+The connection to the WARP server is itself QUIC and itself searches for the allowed packet size. The core starts straight at `mtu + 51` bytes (1331 at `mtu` 1280), so that an inner packet of size `mtu` fits in one datagram from the first packet and not after the first probe.
 
-### 4.3 The tunnel does not break over a stream `detour`
+### 4.3 The tunnel survives a stream-based `detour`
 
-WARP sends probe packets of 1453–1462 bytes into every HTTP/3 session, more than the client
-announces. An ordinary UDP socket truncates such a packet, and QUIC discards it. Over a stream
-`detour` — VLESS UDP over WebSocket, gRPC, XHTTP — the same packet gave a read error, and the
-tunnel died 1–5 s after coming up. The core truncates such packets the way a socket does, so
-HTTP/3 over these `detour`s works. The same holds for Hysteria2 and TUIC.
+WARP sends probe packets of 1453–1462 bytes into every HTTP/3 session, larger than the client announces. An ordinary UDP socket truncates such a packet, and QUIC discards it. Through a stream-based `detour` (VLESS UDP over WebSocket, gRPC, XHTTP) the same packet caused a read error, and the tunnel died 1–5 s after coming up. The core truncates such packets the same way a socket does, so HTTP/3 works through such a `detour`. The same applies to Hysteria2 and TUIC.
+
+Such a `detour` has a second quirk: its connection cannot set a read deadline, and QUIC relies on one when it closes a failed attempt. The core adds this deadline itself. Without it a failed HTTP/3 connect would not return and the fallback to HTTP/2 would not start.
 
 ### 4.4 UDP fragmentation is allowed
 
-An ordinary outbound marks a datagram "don't fragment". `masque` allows fragmentation by default:
-the tunnel adds headers to each packet, and when nested in another tunnel the outer datagram
-outgrows the MTU. With the flag set it would vanish silently. An explicit `udp_fragment: false`
-sets the flag again.
+An ordinary node marks a datagram "do not fragment". For `masque-client` fragmentation is allowed by default: the tunnel adds headers to the packet, and when it is nested in another tunnel the outer datagram grows past the MTU. With the ban it would vanish silently: on a stand with an outer MTU of 1300 the upstream client without this fix lost HTTP/3 completely. An explicit `udp_fragment: false` brings the ban back.
 
-## 5. Idling and waking
+## 5. Idle and wake-up
 
-### 5.1 `idle_timeout` puts the tunnel to sleep
+### 5.1 `lx.masque.idle_timeout` puts the tunnel to sleep
 
-After `idle_timeout` without traffic the tunnel closes: the stack, the internal workers and the
-keepalive are freed. The next connection brings it up again — a full QUIC handshake, CONNECT-IP
-and a new stack on the first request. Sleep saves about 6 MB of memory and one keepalive packet
-every 30 s. On a phone that pays off; on a router or a desktop waking costs more, so there is no
-sleep by default. One window for every node is set by
-`lx.masque.idle_timeout` (§7.3); the node's own key wins, and
-`"0"` on a node keeps its tunnel up.
+Sleep is set by one key in the root `lx` block, `lx.masque.idle_timeout`. It applies to all `masque-client` endpoints of the config; the node has no key of its own. After this period without packets and connections, the tunnel closes and stops sending keepalive. The next packet or connection brings it up again: this is a full handshake and a new CONNECT. The connection that woke the tunnel waits for it up to 15 s; packets that arrive in that time wait in a queue and go out when the tunnel is ready. On a phone, sleep saves battery; on a router and a desktop, wake-up costs more, so there is no sleep by default.
 
-Connections that were open when the tunnel fell asleep break. The `masque` outbound closes them
-together with its stack. The `masque-client` of the 1.15 line keeps its stack, but WARP does not know
-the connections of the previous session and resets them after the wake. Checked against WARP on
-2026-12-20, two connections out of two on each line.
+What keeps it awake: any IP packet into or out of the tunnel and any new connection. A `urltest` group that checks nodes more often than the sleep period keeps the tunnel up. The tunnel's own keepalive does not count as activity.
 
-### 5.2 keepalive keeps the tunnel alive
+Connections open at the moment of falling asleep do not continue after wake-up. The core's stack is not touched by sleep, but WARP does not remember connections from the previous session and resets them. Checked on WARP on 2026-12-20, two connections out of two.
 
-While the tunnel is awake, a QUIC keepalive every `keep_alive_period` (30 s, HTTP/3 only) keeps
-it alive: otherwise the server and the ISP's NAT drop a quiet connection, and the next connection
-silently pays for a rebuild. Turning keepalive off makes sense only if `idle_timeout` is shorter
-than the keepalive would ever be needed.
+### 5.2 Keepalive keeps the tunnel alive
 
-### 5.3 The tunnel follows the group chosen in `detour`
+While the tunnel is not asleep, keepalive holds it: otherwise the server and the provider's NAT drop a quiet connection. With the `cloudflare` profile the period is 30 s, without a profile it is the upstream 10 s; `keep_alive_period` sets your own. On HTTP/3 the actual period is at most half of the QUIC idle timeout: with the 30 s timeout that applies when the config sets no other, that is 15 s.
 
-If the `detour` of `masque` points at a selector or urltest, the connection to the WARP server
-goes through the node the group has chosen. After the choice changes, the tunnel moves to the new
-node, even without `interrupt_exist_connections`.
+### 5.3 `on_demand` pauses a node with no references
 
-### 5.4 WARP drops a download that stalls for about 55 s
+The upstream key `on_demand: true` solves a different problem: "many nodes, one works". The tunnel of such an endpoint is paused while nothing in routing refers to it or while the device is paused, and comes up on the first use. The `cloudflare` profile does not enable it. The two mechanisms work side by side: sleep watches traffic, `on_demand` watches references. The exact rules are in the [sleep algorithm](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md).
 
-If an application starts a download and then reads nothing at all, for example a video or a file on
-pause, the buffers fill up and the transfer stops. After about 55–58 s of a full stop WARP
-forgets the connection, and when the application reads again it gets the rest of the buffer and a
-break. The time counts from the moment the buffers are full, so the pause in the application may be
-a few seconds longer.
+### 5.4 WARP cuts a download that stalls for about 55 s
 
-This holds for HTTP/2 and HTTP/3, for the `masque` outbound and for `masque-client`, with the sleep
-off as well. Not affected:
+If an application starts a download and stops reading entirely, for example a video or a file on pause, the buffers fill and the transfer stops. About 55–58 s after the full stop, WARP forgets the connection: when the application reads again, it gets the rest of the buffer and then a reset. The time counts from the moment the buffers filled, so the pause in the application can be a few seconds longer.
 
-- an application that reads slowly: 256 KB every 20 s kept the download alive for 100 s;
-- a connection with nothing left to deliver: 100 s of silence passed;
-- WARP over WireGuard: a pause of 90 s passed.
+This happens on HTTP/2 and HTTP/3, including with sleep turned off. It does not affect:
 
-The limit is on Cloudflare's side. This is inferred from a packet capture inside the tunnel: the core
-answers the far side's window probes, the probes stop, and the first packet after the pause gets a
-reset. We found no description of the limit in Cloudflare's documentation. Some sites also have a
-limit of their own and break such a download without WARP. Measured on 2026-12-20 on a desktop.
+- an application that reads slowly: 256 KB every 20 s kept a download alive for 100 s;
+- a connection with nothing to deliver: 100 s of silence passed;
+- WARP over WireGuard: a 90 s pause passed.
 
-## 6. MASQUE in upstream 1.15
+The limit is on the Cloudflare side. This is a conclusion from a packet capture inside the tunnel: the core answers window probes from the far side, then the probes stop, and the first packet after the pause gets a reset. We did not find a description of this limit in Cloudflare documentation. Some sites also have their own limit: they cut off such a download even without WARP. Measured on 2026-12-20 on a desktop.
 
-Upstream sing-box 1.15 (still in alpha) added its own MASQUE: the `masque-client` and
-`masque-server` endpoints per [RFC 9484](https://www.rfc-editor.org/rfc/rfc9484). Its client does not work with WARP without changes: it
-uses a different token (`connect-ip` instead of `cf-connect-ip`), it expects the server to assign
-an address while WARP addresses are static from registration, and it has no key pinning and no
-neutral SNI by default.
+## 6. What comes from upstream and what from the fork
 
-In the fork's stable line WARP connects through the `masque` outbound described here. On the 1.15
-line WARP also runs over upstream's `masque-client`: `profile: cloudflare` fills in the keys it
-needs ([lx-config.md §4](lx-config.md#masque-client-endpoint--the-warp-layer-spec-110)). That line is
-not released.
+The `masque-client` and `masque-server` endpoints appeared in upstream sing-box 1.15. The client, the server, the userspace stack, the HTTP version fallback and `on_demand` are upstream. The upstream client connects to WARP only if the config spells out about ten keys and you issue the client certificate yourself from the registration key.
+
+The fork adds:
+
+- a short form for WARP: `profile: cloudflare` with `private_key` and `public_key` (§1.4);
+- a ban on HTTP/1.1 with this profile: WARP has no such tunnel, and the descent to it hid the real cause of the failure (§3.1);
+- idle sleep (§5.1);
+- protection from sniffing on the relay (§2.2), truncation of long packets and a read deadline for a stream-based `detour` (§4.3), allowed UDP fragmentation (§4.4);
+- the HTTP version in the log and a stage in the connection test.
+
+The former `masque` outbound, the fork's own implementation from before the upstream one, is removed. The core does not understand it and does not convert an old entry into the new form.
 
 ## 7. Keys and examples
 
 ### 7.1 Node keys
 
+The node is written in `endpoints`, not in `outbounds`. In routes, groups and `detour` its tag works like the tag of an ordinary node.
+
 | Key | Required | Default | What it sets |
 |-----|----------|---------|--------------|
-| `type` | yes | — | `"masque"` |
-| `tag` | yes | — | the node name for routes and groups |
-| `server`, `server_port` | yes | — | the endpoint address and port, usually `443` |
-| `private_key`, `public_key` | for `cloudflare` | — | keys from the WARP registration, base64 of DER (§1.3) |
-| `ip`, `ipv6` | at least one | — | the client's addresses inside the tunnel; an address without a mask becomes `/32` and `/128` |
-| `profile` | — | `cloudflare` | `cloudflare` — WARP, `standard` — your own [RFC 9484](https://www.rfc-editor.org/rfc/rfc9484) server (§1.4) |
-| `vhttp` | — | `auto` | `auto`, `h3` or `h2` (§3) |
-| `uri` | for `standard` | `https://cloudflareaccess.com` for `cloudflare` | the CONNECT-IP request address; for `standard`, the template the server publishes |
-| `tls` | — | `server_name`: `www.cloudflare.com` for `cloudflare`, `server` for `standard` | the ordinary TLS block: `server_name`, `disable_sni`, `insecure`, `fragment`, `record_fragment` (§2.1). `alpn`, `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx` and an `engine` other than `go` are ignored with one warning per node |
-| `mtu` | — | `1280` | the inner packet size; up to `16000` on `h2` (§4) |
-| `idle_timeout` | — | off, or `lx.masque.idle_timeout` | idle time after which the tunnel sleeps; `"0"` keeps it up (§5.1) |
-| `keep_alive_period` | — | `30s` | QUIC keepalive, `h3` only; a negative value turns it off (§5.2) |
-| `network_list` | — | `tcp`, `udp` | which protocols go into the tunnel |
-| `detour` | — | — | which node or group to go through to the endpoint (§2.2, §5.3) |
-| `udp_fragment` | — | fragmentation allowed | `false` forbids fragmenting outer datagrams (§4.4) |
+| `type` | yes | — | `"masque-client"` |
+| `tag` | yes | — | node name for routes and groups |
+| `server`, `server_port` | yes | — | endpoint address and port, usually `443` |
+| `profile` | — | none | `cloudflare` is WARP; without the key, a server per [RFC 9484](https://www.rfc-editor.org/rfc/rfc9484) (§1.4) |
+| `private_key`, `public_key` | with `cloudflare` | — | keys from the WARP registration, base64 of DER (§1.3) |
+| `address` | with `cloudflare` | assigned by the server | client addresses inside the tunnel, a string or a list |
+| `version` | — | `3` with fallback | `3` is HTTP/3, `2` is HTTP/2 (§3) |
+| `disable_version_fallback` | — | `false` | `true` forbids falling back to a lower version |
+| `tls` | — | with `cloudflare`: on, `server_name` `www.cloudflare.com` | an ordinary TLS block (§2.1) |
+| `mtu` | — | `1280` | inner packet size (§4) |
+| `keep_alive_period` | — | `30s` with `cloudflare`, otherwise `10s` | keepalive period (§5.2) |
+| `on_demand` | — | `false` | pause for a node nothing refers to (§5.3) |
+| `detour` | — | — | which node or group to use to reach the endpoint (§2.2) |
+| `udp_fragment` | — | fragmentation allowed | `false` forbids fragmentation of outer datagrams (§4.4) |
 
-The other dial fields (`bind_interface`, `routing_mark`, `connect_timeout`, `domain_strategy`
-and so on) work as on any outbound.
+The other connection fields (`bind_interface`, `routing_mark`, `connect_timeout`, `domain_resolver` and others) work as on any node. The full list of keys is in [protocols-transports §3](protocols-transports.md#3-masque-connect-ip--warp).
 
-Outside the node:
+Outside the node: `lx.masque.idle_timeout` is the sleep period for all `masque-client` endpoints (§5.1).
 
-- a top-level `dns` block is required (§1.1);
-- `lx.masque.idle_timeout` is one sleep window for every `masque` node without its own
-  `idle_timeout`.
-
-### 7.2 WARP with the defaults
+### 7.2 WARP with default settings
 
 ```jsonc
 {
-  "dns": {
-    "servers": [{ "type": "local", "tag": "local" }]
-  },
-  "outbounds": [
+  "endpoints": [
     {
-      "type": "masque",
+      "type": "masque-client",
       "tag": "warp",
       "server": "162.159.198.2",
       "server_port": 443,
+      "profile": "cloudflare",
       "private_key": "<base64 DER EC private key>",
       "public_key":  "<base64 DER PKIX public key>",
-      "ip":   "172.16.0.2/32",
-      "ipv6": "2606:4700:110:...::/128"
+      "address": ["172.16.0.2/32", "2606:4700:110:...::/128"]
     }
   ],
   "route": { "final": "warp" }
 }
 ```
 
-Everything else is default: `profile: cloudflare`, `vhttp: auto`, SNI `www.cloudflare.com`, `mtu`
-1280, no sleep, a keepalive every 30 s.
+Everything else is the default: HTTP/3 with fallback to HTTP/2, SNI `www.cloudflare.com`, `mtu` 1280, no sleep, keepalive every 30 s.
 
-### 7.3 HTTP/2 only, and sleep on a phone
+### 7.3 HTTP/2 only and sleep on a phone
 
 ```jsonc
 {
-  "type": "masque",
-  "tag": "warp-h2",
-  "server": "162.159.198.2",
-  "server_port": 443,
-  "vhttp": "h2",            // the network filters UDP:443
-  "idle_timeout": "5m",     // the tunnel sleeps after 5 minutes of silence
-  "private_key": "<…>", "public_key": "<…>",
-  "ip": "172.16.0.2/32", "ipv6": "2606:4700:110:...::/128"
+  "endpoints": [
+    {
+      "type": "masque-client",
+      "tag": "warp-h2",
+      "server": "162.159.198.2",
+      "server_port": 443,
+      "profile": "cloudflare",
+      "version": 2,             // the network drops UDP:443
+      "private_key": "<…>", "public_key": "<…>",
+      "address": ["172.16.0.2/32", "2606:4700:110:...::/128"]
+    }
+  ],
+  "lx": { "masque": { "idle_timeout": "5m" } }   // the tunnel sleeps after 5 minutes of silence
 }
-```
-
-One sleep window for every `masque` node instead of a key on each:
-
-```jsonc
-"lx": { "masque": { "idle_timeout": "5m" } }
 ```
 
 ### 7.4 WARP through a relay
@@ -341,28 +251,30 @@ One sleep window for every `masque` node instead of a key on each:
 ```jsonc
 {
   "outbounds": [
-    { "type": "vless", "tag": "relay", /* … */ },
+    { "type": "vless", "tag": "relay", /* … */ }
+  ],
+  "endpoints": [
     {
-      "type": "masque",
+      "type": "masque-client",
       "tag": "warp",
       "detour": "relay",
       "server": "162.159.198.2",
       "server_port": 443,
+      "profile": "cloudflare",
       "private_key": "<…>", "public_key": "<…>",
-      "ip": "172.16.0.2/32", "ipv6": "2606:4700:110:...::/128"
+      "address": ["172.16.0.2/32", "2606:4700:110:...::/128"]
     }
   ],
   "lx": {
     "sniff_guard": {
-      "tls":  { "method": "record_fragment" },   // h2: the ClientHello is split
-      "quic": { "method": "decoy_first_byte" }   // h3: a decoy byte ahead of the QUIC Initial
+      "tls":  { "method": "record_fragment" },   // h2: the ClientHello is cut into parts
+      "quic": { "method": "decoy_first_byte" }   // h3: a decoy byte before the QUIC Initial
     }
   }
 }
 ```
 
-`lx.sniff_guard` is needed if the relay sniffs the SNI (§2.2). If the relay carries only TCP,
-`auto` moves to HTTP/2 on its own (§3.1).
+`lx.sniff_guard` is needed if the relay sniffs SNI (§2.2). If the relay carries only TCP, the client falls back to HTTP/2 by itself (§3.1).
 
 ### 7.5 A QUIC proxy over WARP
 
@@ -370,51 +282,40 @@ One sleep window for every `masque` node instead of a key on each:
 { "type": "hysteria2", "tag": "hy2", "server": "2001:db8::1", "detour": "warp", /* … */ }
 ```
 
-The core fits the packet size of `hy2` to the `mtu` of `warp` on its own (§4.1). If alignment is
-turned off (`"lx": { "detour": { "mtu_align": "off" } }`), set it by hand: `"initial_packet_size": 1232`.
+The core fits the packet size of `hy2` to the `mtu` of the `warp` node by itself (§4.1). If alignment is turned off (`"lx": { "detour": { "mtu_align": "off" } }`), set it by hand: `"initial_packet_size": 1232`.
 
 ### 7.6 Your own RFC 9484 server
 
 ```jsonc
 {
-  "type": "masque",
+  "type": "masque-client",
   "tag": "my-masque",
-  "profile": "standard",
   "server": "masque.example.com",
   "server_port": 443,
-  "uri": "https://masque.example.com/.well-known/masque/ip/*/*/",
-  "ip": "10.0.0.2/32"
+  "username": "user",
+  "password": "secret",
+  "tls": { "enabled": true, "server_name": "masque.example.com" }
 }
 ```
 
-`standard` has no HTTP/2 and no key pinning: the server is checked by the ordinary certificate
-chain for `server`.
+There is no profile: the `connect-ip` token, addresses assigned by the server, the certificate checked against the normal chain. The default request path is `/.well-known/masque/ip/{target}/{ipproto}/`; another one is set by `path`. The server side is the upstream `masque-server` endpoint.
 
 ## 8. Verification
 
-The outbound is verified on a device on Wi-Fi and LTE: traffic goes over HTTP/3 and HTTP/2, the
-tunnel sleeps and comes back up, and it recovers after a drop. The `cloudflare` profile can be
-checked only against real WARP: a synthetic stand does not reproduce its behaviour.
+The `cloudflare` profile was checked on real WARP over HTTP/3 and over HTTP/2 on a router (OpenWrt, arm64): traffic flows, the tunnel sleeps and comes up again, and nested WireGuard and AmneziaWG with `detour` to it work. A synthetic stand does not reproduce WARP behavior, so the profile is checked only this way. `masque-client` was not checked on a phone.
 
-## 9. Typical failures
+## 9. Common failures
 
-**Domains through the tunnel do not open, the log says `masque: no DNS router available`.** The
-config has no top-level `dns` block. Add one: the outbound resolves domains before sending into
-the tunnel.
+**The config does not load: `unknown outbound type: masque`.** The config has a node of the old type. Rewrite it as a `masque-client` endpoint ([migration table](protocols-transports.md#310-migrating-from-the-masque-outbound)).
 
-**Every connection hangs until the timeout with `vhttp: h3`.** The `detour` has a hop that
-carries only TCP, or the network filters UDP:443. Remove `vhttp` (it becomes `auto`) or set `h2`.
+**The config does not load: `profile cloudflare requires address`.** WARP does not send addresses. Put the addresses from the registration into `address`: the ones that used to be in `ip` and `ipv6`.
 
-**Through a relay the tunnel breaks or reports "different public key".** The relay sniffs the SNI
-and sends the connection to the neutral name. On the relay — `routeOnly: true`; on the client —
-`lx.sniff_guard` (§2.2).
+**Connections fail at once with `endpoint is not ready yet`.** The tunnel is not up yet or cannot come up. The cause is in the endpoint's log: it has the error of the last connect attempt.
 
-**A QUIC node above `masque` works over IPv4 and is silent over IPv6.** Its packet does not fit
-`mtu`, and WARP drops the fragments. Check that `lx.detour.mtu_align` is not turned off; by hand —
-`initial_packet_size: 1232` on the node (§4.1).
+**The tunnel comes up over HTTP/2 every time, the log has `h3 failed`.** `detour` has a hop that carries only TCP, or the network drops UDP:443. This is the normal fallback; to avoid spending time on the HTTP/3 probe, set `version: 2`.
 
-**A fresh node shows `-1` on its first probe and works afterwards.** The first HTTP/3 connection
-is slow (§3.3). This is not a failure; if it gets in the way, raise the probe timeout.
+**The tunnel does not come up through a relay.** The relay sniffs SNI and sends the connection to a neutral name. Set `routeOnly: true` on the relay and `lx.sniff_guard` on the client (§2.2).
 
-**The exit address changed after idling.** This is how WARP anycast works: a new connection, a
-new node of the network. The addresses inside the tunnel (`ip`, `ipv6`) stay the same.
+**A QUIC node on top of `masque-client` works over IPv4 and is silent over IPv6.** Its packet does not fit in `mtu`, and WARP drops fragments. Check that `lx.detour.mtu_align` is not turned off; by hand, set `initial_packet_size: 1232` on the node (§4.1).
+
+**The exit address changed after idle.** This is how WARP anycast works: a new connection means a new node of the network. The addresses inside the tunnel (`address`) are the same.

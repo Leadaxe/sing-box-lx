@@ -4,7 +4,7 @@
 
 Один конфиг несёт все поля outbound-фич: XHTTP-транспорт, AmneziaWG 2.0 endpoint,
 masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` у `urltest`
-и корневой блок `lx` со всеми ключами. У MASQUE и DNS-группы свои примеры — в [§4](lx-config.ru.md#4-masque-outbound--cloudflare-warp)
+и корневой блок `lx` со всеми ключами. У MASQUE и DNS-группы свои примеры — в [§4](lx-config.ru.md#4-masque--cloudflare-warp)
 и [§5](lx-config.ru.md#5-группа-dns-серверов). Блок `lx` описан в [lx-block.ru.md](lx-block.ru.md), его энергоключи — в [lx-energy.ru.md](lx-energy.ru.md).
 
 Это справочник «всё сразу», а не рекомендуемый конфиг. Многие поля взаимоисключающие
@@ -36,7 +36,7 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
       "connected_socket": true                  // дефолт: false. Подключённый сокет туннеля в режиме одного пира
     },
     "masque": {
-      "idle_timeout": "5m"                      // дефолт: выкл. Глобальное окно простоя masque-узлов без своего ключа, на линии 1.15 и для masque-client
+      "idle_timeout": "5m"                      // дефолт: выкл. Срок простоя, после которого засыпают туннели всех masque-client
     },
     "trusttunnel": {
       "idle_timeout": "5m"                      // дефолт: 5m. Глобальное окно простоя trusttunnel-узлов без своего ключа; выключается только "0" в узле
@@ -53,7 +53,7 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
     "sniff_guard": {                            // дефолт: нет блока = поведение апстрима. Защита рукопожатия от перенаправления по SNI на релее или роутере (§13)
       "nodes": {
         "sni_mismatch": true,                   // дефолт: true — только узлы, у которых SNI не совпадает с server. false — фильтра нет
-        "outbound_type": ["vless", "masque"]    // дефолт: фильтра нет. Список типов или false; true, [] и неизвестный тип — ошибка загрузки
+        "outbound_type": ["vless", "masque-client"] // дефолт: фильтра нет. Список типов или false; true, [] и неизвестный тип — ошибка загрузки
       },
       "detour_type": {                          // дефолт: {"direct": "clean", "ssh": "clean", "socks": "clean", "*": "suspect"}
         "direct": "clean",                      //   тип носителя → never | clean | suspect; "*" — остальные типы; группы ключами нельзя

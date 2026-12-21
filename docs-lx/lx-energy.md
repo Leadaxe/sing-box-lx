@@ -220,7 +220,7 @@ Threshold coordination rules:
 | `lx.wg.idle.suspend_reachable >= lx.wg.idle.suspend` | core (lx), start error | — |
 | `lx.wg.idle.suspend_reachable >= idle_timeout` of groups | recommendation | 1–2 probe flaps in the falling-asleep tail |
 | a low reachable value (e.g. `5m`) | allowed | fast sleep during pauses; the cost is the same 1–2 extra handshakes during the first ~half hour of silence (until probes retire) plus +1 RTT on the first connection after every ≥5m pause |
-| `interval` > MASQUE idle (5m) for groups with MASQUE nodes | recommendation | probes keep the MASQUE tunnel from sleeping |
+| `interval` > `lx.masque.idle_timeout` for groups with `masque-client` nodes | recommendation | probes keep the MASQUE tunnel from sleeping |
 | `pool_tolerance <= 15000` | core (lx), start error | — |
 
 Notes:

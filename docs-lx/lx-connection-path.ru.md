@@ -353,7 +353,7 @@ ICMP получает только программа с подключённы�
 | endpoint `wireguard`: WireGuard, AmneziaWG, WARP через WireGuard | по `address` в конфиге; в любом состоянии endpoint'а: спит, строится лениво, разобран (`lx.wg.idle`) | по `peers[].allowed_ips` в конфиге |
 | клиентский endpoint `openvpn` | по адресам текущей сессии; `block-ipv6` в конфиге или от сервера — нет IPv6 | — |
 | endpoint `openconnect` | по адресам текущей сессии | — |
-| endpoint `masque-client`, только линия 1.15 (в том числе WARP через MASQUE) | по `address` в конфиге, в любом состоянии endpoint'а, в том числе во сне по `on_demand` или `lx.masque.idle_timeout`; без `address` — по адресам, которые сервер выдал текущей сессии | — |
+| endpoint `masque-client` (в том числе WARP через MASQUE) | по `address` в конфиге, в любом состоянии endpoint'а, в том числе во сне по `on_demand` или `lx.masque.idle_timeout`; без `address` — по адресам, которые сервер выдал текущей сессии | — |
 
 - Туннель с MTU меньше 1280 считается туннелем без IPv6: IPv6 требует MTU не меньше 1280.
 - У OpenVPN, OpenConnect и у `masque-client` без `address` без сессии (ещё подключается,
@@ -365,7 +365,7 @@ ICMP получает только программа с подключённы�
   поэтому отказывает, только если отказывает каждый его узел; одного прокси-узла в группе
   хватает, чтобы отказа не было.
 - Узел с `detour` проверяется сам: `detour` под ним везёт туннель, а не соединение программы.
-- Никогда не отказывают: `direct`, `bridge`, `tailscale`, outbound `masque`, `masque-server`, серверный `openvpn`,
+- Никогда не отказывают: `direct`, `bridge`, `tailscale`, `masque-server`, серверный `openvpn`,
   прокси-протоколы (VLESS, Trojan, Shadowsocks и другие), `chain`, `block`. Есть ли у хоста
   IPv6 — свойство сети, а не настройка `direct`.
 - WireGuard без единого `allowed_ips` при включённой проверке `allowed_ips` отказывает любому
@@ -596,7 +596,7 @@ DEBUG [2982054310 0ms] router: pre-match: fast-fail reject tcp connection from [
 - Работает только там, где идёт ранний проход: `tun`, очередь `auto_redirect`, пиры туннелей.
   Входы `mixed`, `socks`, `http` не меняются.
 - Отказывают только WireGuard и AmneziaWG (включая WARP через WireGuard), клиентский OpenVPN,
-  OpenConnect и на линии 1.15 `masque-client`. Прокси-узел, у сервера которого нет IPv6, даёт обрыв: его настройки
+  OpenConnect и `masque-client`. Прокси-узел, у сервера которого нет IPv6, даёт обрыв: его настройки
   об этом не говорят.
 - UDP-поток, которому для сниффинга мало первой датаграммы (QUIC ClientHello в двух пакетах),
   принимается без проверки.

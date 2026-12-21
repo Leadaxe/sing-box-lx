@@ -68,9 +68,9 @@ can only narrow `lx.fast_fail`; naming a check `lx.fast_fail` lacks is a load er
 
 - It acts only where the early pass runs: TUN, the `auto_redirect` queue, tunnel peers. Proxy
   inbounds (`mixed`, `socks`, `http`) do not change.
-- Only WireGuard and AmneziaWG (WARP over WireGuard included), OpenVPN, OpenConnect and, on the
-  1.15 line, the upstream `masque-client` endpoint (WARP over MASQUE included) refuse. `direct`,
-  proxy protocols, the `masque` outbound, `tailscale`, `chain` do not.
+- Only WireGuard and AmneziaWG (WARP over WireGuard included), OpenVPN, OpenConnect and
+  the upstream `masque-client` endpoint (WARP over MASQUE included) refuse. `direct`,
+  proxy protocols, `tailscale`, `chain` do not.
 - `masque-client` refuses only by IP version, without `allowed_ips`: the routes its server
   advertises are not in the config. A WARP node with both registration addresses in `address`
   is never refused.

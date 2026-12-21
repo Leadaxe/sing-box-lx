@@ -112,10 +112,10 @@ drain and heat, RSS down 31 %. Build tag: `with_lx_idle_suspend` (mobile builds 
 
 ### [009 MASQUE_WARP](009-MASQUE_WARP/FEATURE.md)
 
-A `masque` outbound: a CONNECT-IP tunnel ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484))
-carrying IP packets inside HTTP/3 or HTTP/2, mainly for Cloudflare WARP; the config follows
-sing-box conventions (`vhttp` and a `tls` block). No build tag of its own, but it needs the
-upstream `with_quic`.
+A CONNECT-IP tunnel ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) carrying IP packets
+inside HTTP/3 or HTTP/2, mainly for Cloudflare WARP. The tunnel is upstream's `masque-client`
+endpoint; the feature adds a short config form for WARP and sleep on idle. The fork's own
+`masque` outbound is removed, and the tasks about it below stay as history. No build tag.
 
 - [021 MASQUE CONNECT-IP outbound](../TASKS/021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) — the outbound itself over HTTP/3 and HTTP/2 with a Cloudflare WARP profile.
 - [062 MASQUE config schema](../TASKS/062-MASQUE_CONFIG_SCHEMA/SPEC.md) — consolidated task: the config schema of `masque` (`vhttp`, the `tls` block, aliases).

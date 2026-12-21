@@ -4,7 +4,7 @@
 
 Глобальные настройки форка собраны в одном корневом блоке `lx`, по подсистемам. Всё, что
 относится к конкретному узлу, остаётся в его объекте, как в апстриме: поля AWG — в endpoint'е,
-`xhttp` — в `transport`, свой `idle_timeout` masque-узла — в узле. Все ключи необязательны, пустой
+`xhttp` — в `transport`, профиль WARP — в endpoint'е `masque-client`. Все ключи необязательны, пустой
 `lx` равен отсутствующему. Опечатка в имени ключа — ошибка загрузки, а не тихое значение по
 умолчанию. `GetRunningConfig` отдаёт блок без пустых подблоков и без явно записанных значений по
 умолчанию.
@@ -47,7 +47,7 @@
 ## Оглавление
 
 - [`lx.wg` — endpoint'ы WireGuard / AmneziaWG](#lxwg--endpointы-wireguard--amneziawg)
-- [`lx.masque` — MASQUE-outbound'ы](#lxmasque--masque-outboundы)
+- [`lx.masque` — сон endpoint'ов `masque-client`](#lxmasque--сон-endpointов-masque-client)
 - [`lx.trusttunnel` — TrustTunnel-outbound'ы](#lxtrusttunnel--trusttunnel-outboundы)
 - [`lx.detour` — что ядро делает с узлом под `detour`](#lxdetour--что-ядро-делает-с-узлом-под-detour)
   - [`lx.detour.mtu_align` — выравнивание MTU и размера пакета по пути](#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)
@@ -137,24 +137,21 @@
 | `lx.wg.buffers.receive_copy must be auto, memory or speed` | Неизвестное значение |
 | `lx.wg.<старый ключ> is moved to lx.wg.idle.<новый ключ>` | Плоский ключ прежней раскладки, см. [Удалённые ключи](#удалённые-ключи) |
 
-## `lx.masque` — MASQUE-outbound'ы
+## `lx.masque` — сон endpoint'ов `masque-client`
 
 | Ключ | Тип | По умолчанию | Что задаёт |
 |---|---|---|---|
-| `idle_timeout` | длительность ≥ 0 | выкл | Окно простоя для всех `masque`-узлов без своего `idle_timeout`: после него сессия (netstack, насосы, QUIC keepalive) разбирается, следующий дайл собирает её заново |
+| `idle_timeout` | длительность ≥ 0 | выкл | Срок простоя для всех endpoint'ов `masque-client`: после него туннель закрывается, следующее соединение или исходящий пакет поднимает его заново |
 
 ```json
 "lx": { "masque": { "idle_timeout": "5m" } }
 ```
 
-Приоритет: `idle_timeout` узла, затем `lx.masque.idle_timeout`, иначе выключено. Явный `"0"` в
-узле держит его туннель поднятым при любом глобальном значении. Сессия MASQUE и так собирается
-лениво, потолка здесь нет.
-
-На линии 1.15 ключ действует и на все endpoint'ы `masque-client`, своего ключа у них нет. Там
-засыпает только туннель: сетевой стек остаётся, следующее соединение или исходящий пакет будит
-туннель, но соединения, открытые до сна, WARP сбрасывает
-([правила сна](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.ru.md)).
+Значение одно на все endpoint'ы `masque-client`, своего ключа у узла нет. Засыпает только туннель:
+сетевой стек остаётся, следующее соединение или исходящий пакет будит туннель, но соединения,
+открытые до сна, WARP сбрасывает
+([правила сна](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.ru.md),
+[что это значит на деле](masque-explained.ru.md#5-простой-и-пробуждение)).
 
 **Ошибка загрузки:** `lx.masque.idle_timeout must be >= 0` — отрицательная длительность.
 
@@ -219,7 +216,7 @@
 
 Узел может стоять прямо над IP-туннелем: через `detour`, через группу под `detour` или как узел на
 позиции [`chain`](lx-chain.ru.md). Такой узел получает размер пакета, который влезает в туннель: `mtu` у
-туннелей (`wireguard`, `masque`), `initial_packet_size` плюс `disable_path_mtu_discovery: true` у
+туннелей (`wireguard`, `masque-client`), `initial_packet_size` плюс `disable_path_mtu_discovery: true` у
 QUIC-прокси (`hysteria2`, `tuic`, `hysteria`). Без этого, например, hysteria2 через WARP работает
 с IPv4-сервером и молчит с IPv6-сервером. Размер считается один раз на старте по конфигу, до
 создания узлов. Значения только понижаются; каждое изменённое поле видно в логе старта вместе с
@@ -242,7 +239,7 @@ QUIC-прокси (`hysteria2`, `tuic`, `hysteria`). Без этого, напр
 
 | Узел снизу | Ёмкость |
 |---|---|
-| `masque`, `masque-client`, `wireguard` (endpoint и legacy outbound), `openvpn-client`, `openconnect` | его эффективный `mtu` (после собственного выравнивания, рекурсивно вниз) |
+| `masque-client`, `wireguard` (endpoint и legacy outbound), `openvpn-client`, `openconnect` | его эффективный `mtu` (после собственного выравнивания, рекурсивно вниз) |
 | `tailscale` endpoint | `system_interface_mtu`, иначе 1280 |
 | `selector`, `urltest` | min по всем достижимым членам, рекурсивно |
 | `chain-hop` `<цепочка>#<i>` | min из своей позиции и хопа ниже: позиция может быть выключена или выбрать `direct`, и узел сверху должен влезать в любом состоянии; хоп 0 — его позиция |
@@ -259,12 +256,12 @@ QUIC-прокси (`hysteria2`, `tuic`, `hysteria`). Без этого, напр
 | Узел сверху | Поле | Предел | Накладные v4 / v6 |
 |---|---|---|---|
 | `wireguard` | `mtu` | `ёмкость − 32 − s4 − ipudp` (`s4` — транспортный паддинг AmneziaWG, 0 у обычного WG) | 60 / 80 (+ `s4`) |
-| `masque`, `masque-client` | `mtu` | `ёмкость − 51 − ipudp` | 79 / 99 |
+| `masque-client` | `mtu` | `ёмкость − 51 − ipudp` | 79 / 99 |
 | `hysteria2`, `tuic`, `hysteria` | `initial_packet_size` (+ `disable_path_mtu_discovery: true`) | `ёмкость − ipudp`, кламп 1200…1452 | — |
 | `openvpn-client`, `openconnect` | — | не выводится; одно предупреждение, если под узлом есть ёмкость | неизвестны |
 
 **Пол IPv6.** Туннель, который несёт IPv6 внутри, никогда не выравнивается ниже 1280: это
-`wireguard`-endpoint с IPv6-префиксом в `address` и `masque`/`masque-client` всегда. Пользовательский стек молча не поднимает
+`wireguard`-endpoint с IPv6-префиксом в `address` и `masque-client` всегда. Пользовательский стек молча не поднимает
 IPv6 на канале с меньшим MTU, а мёртвый IPv6 внутри туннеля хуже фрагментов. Если путь оставляет
 меньше 1280, туннель получает 1280 и строку Warn (`… is above the path: … leaves 1220 bytes, below
 the IPv6 minimum 1280; outer packets will be fragmented`). Туннель только с IPv4 внутри
@@ -276,10 +273,10 @@ the IPv6 minimum 1280; outer packets will be fragmented`). Туннель тол
 фрагментами, по IPv4 «проходят» фрагментацией, и каждый пакет едет двумя. Узел с явным
 `initial_packet_size` не трогается целиком, включая PMTUD.
 
-**Пример — WARP по умолчанию** (`masque` с `mtu` 1280) и hysteria2 с `detour` на него:
+**Пример — WARP по умолчанию** (`masque-client` с `mtu` 1280) и hysteria2 с `detour` на него:
 
 ```jsonc
-{ "type": "masque", "tag": "warp", "mtu": 1280, /* … */ },
+{ "type": "masque-client", "tag": "warp", "mtu": 1280, /* … */ },   // в endpoints[]
 { "type": "hysteria2", "tag": "hy2", "server": "2001:db8::1", "detour": "warp", /* … */ }
 ```
 
@@ -296,8 +293,8 @@ WG-устройства — при создании устройства, и ж�
 **Лог старта** — одна Info-строка на изменённое поле, предупреждения — Warn:
 
 ```
-mtu_align: hy2 initial_packet_size → 1232 (detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)
-mtu_align: wg-exit mtu 1420 → 1200 clamped (limited by warp[masque] mtu 1280 via sel −80 ipv6)
+mtu_align: hy2 initial_packet_size → 1232 (detour warp[masque-client] mtu 1280 − 48 ipv6; pmtud off)
+mtu_align: wg-exit mtu 1420 → 1200 clamped (limited by warp[masque-client] mtu 1280 via sel −80 ipv6)
 ```
 
 Каждое изменённое поле — ещё и запись изменения в `GetOutboundConfig(tag)`: `by.type` —
@@ -311,8 +308,7 @@ mtu_align: wg-exit mtu 1420 → 1200 clamped (limited by warp[masque] mtu 1280 v
 - `openvpn-client` и `openconnect` как верхние узлы — только предупреждение;
 - направление «сервер → клиент» — им управляет сервер.
 
-Чем masque отвечает на это снизу (внешний `InitialPacketSize` = `mtu + 51`, ICMP Packet Too Big с
-фактическим бюджетом) — в [masque-explained.ru.md §4](masque-explained.ru.md#4-размер-пакета).
+Что `masque-client` делает со своей стороны (внешний QUIC стартует с пакета `mtu + 51`) — в [masque-explained.ru.md §4](masque-explained.ru.md#4-размер-пакета).
 
 ### `lx.detour.strip` — фильтры для узла без сокета ядра
 
@@ -405,7 +401,7 @@ AmneziaWG), соединение уходит на чужой хост, и уз�
   "sniff_guard": {
     "nodes": {
       "sni_mismatch": true,                 // нет ключа = true; false — фильтра нет
-      "outbound_type": ["vless", "masque"]  // false | нет ключа — фильтра нет
+      "outbound_type": ["vless", "masque-client"]  // false | нет ключа — фильтра нет
     },
     "detour_type": {                        // нет detour = "direct"
       "direct": "clean",
@@ -452,7 +448,7 @@ AmneziaWG), соединение уходит на чужой хост, и уз�
 | IP | не задан | совпадает — снифферу нечего читать |
 | любой | SNI не отправляется (`disable_sni`) | совпадает |
 | hysteria2 с обфускацией Salamander | любое | совпадает — Initial снифферу не прочитать |
-| REALITY, masque (WARP), QUIC-маскировка AWG | любое | не совпадает всегда |
+| REALITY, `masque-client` (WARP), QUIC-маскировка AWG | любое | не совпадает всегда |
 
 Узел за CDN (`server` — IP CDN, SNI — свой домен) попадает под фильтр без нужды, защита ему не
 мешает. Узел, для имени которого DNS релея отдаёт другой адрес, фильтр `sni_mismatch` не
@@ -499,7 +495,7 @@ AmneziaWG), соединение уходит на чужой хост, и уз�
 | `quic.delay` | Второй Initial задерживается на `delay` | Сниффер собирает ClientHello из Initial-пакетов в пределах 200 мс и не успевает | Пауза `delay` на каждом защищённом рукопожатии |
 
 **Какие узлы умеют защиту.** TLS поверх TCP: vless, trojan, vmess, anytls, shadowtls, http с TLS,
-masque `h2`, trusttunnel `h2`, XHTTP на `h2`. QUIC: masque `h3`, hysteria2, tuic, trusttunnel с
+`masque-client` на h2, trusttunnel `h2`, XHTTP на `h2`. QUIC: `masque-client` на h3, hysteria2, tuic, trusttunnel с
 QUIC, XHTTP на `h3`, wireguard с QUIC-образной маскировкой AmneziaWG. Не умеют и пропускаются
 молча: naive и узлы с системным TLS-движком (`engine: apple`, `windows`).
 
@@ -528,7 +524,7 @@ QUIC, XHTTP на `h3`, wireguard с QUIC-образной маскировкой
 10 минут на путь.
 
 В пару идут только настоящие рукопожатия, к которым применено решение блока. Не идут: дайл,
-севший на уже поднятую сессию (mux, пул anytls, XHTTP, долгая QUIC-сессия masque, hysteria2, tuic,
+севший на уже поднятую сессию (mux, пул anytls, XHTTP, долгая QUIC-сессия `masque-client`, hysteria2, tuic,
 trusttunnel), и узел со своими `fragment` / `record_fragment` при `override: false`. `fragment`,
 снятый фильтром `lx.detour.strip`, своим для узла не считается.
 
@@ -548,9 +544,8 @@ trusttunnel), и узел со своими `fragment` / `record_fragment` пр�
   том же дайле нет, пара складывается через следующий дайл. Сокеты следующих хопов при
   порт-хопе hysteria2 рукопожатия не несут и не защищаются; режим realm у hysteria2 не
   защищается.
-- **masque `auto`** — h3 живёт по лейблу `quic`, h2 по лейблу `tls`. Быстро упавший h3
-  повторяется с противоположным решением до отката на h2. Молчащий h3 через 3 с уступает h2, а
-  противоположное решение достаётся следующей попытке h3.
+- **`masque-client` с откатом версий** — попытка h3 живёт по лейблу `quic`, попытка h2 по лейблу
+  `tls`, одна на другую не влияет.
 - **AmneziaWG** — endpoint `wireguard` под блок попадает, если его маскировка `ip: "quic"` или у
   него непустой `i1`; байт уходит только перед QUIC-образной пачкой. Решение берётся из лейбла
   при создании сокета, а исход рукопожатия лейбл не двигает. Поэтому на пути со стартом `clean`
@@ -586,7 +581,7 @@ trusttunnel), и узел со своими `fragment` / `record_fragment` пр�
 - Сниффер напрямую не обнаруживается и от других причин отказа не отличается. Признак один —
   пара исходов на одном узле, и случайный сбой может сложиться в ложную пару.
 - Рукопожатие, которое без ошибки завершилось не там, успехом и считается: `tuic` с `insecure` и
-  SNI, который резолвится в живой QUIC-хост. masque защищён пином ключа, hysteria2 —
+  SNI, который резолвится в живой QUIC-хост. `masque-client` с WARP защищён пином ключа, hysteria2 —
   аутентификацией, TLS-узлы — проверкой сертификата (без `insecure`).
 - Полный gRPC-транспорт (`grpc`, не lite) не защищается: его рукопожатие идёт вне дайла узла.
   Такой узел идёт как без блока.
@@ -668,7 +663,7 @@ TCP-соединение за строкой `sniff` программа полу
 | `fast_fail.allowed_ips` | bool | `false` | отказ, если адрес назначения вне `allowed_ips` пиров туннеля |
 
 Отказывают endpoint'ы `wireguard` (WireGuard, AmneziaWG, WARP через WireGuard) — по конфигу, без
-пробуждения, — клиентский `openvpn` и `openconnect` — по адресам текущей сессии, — а на линии 1.15
+пробуждения, — клиентский `openvpn` и `openconnect` — по адресам текущей сессии, — и
 endpoint `masque-client` — по своему `address`, без пробуждения, или без `address` по адресам
 текущей сессии; проверки `allowed_ips` у `masque-client` нет. Остальные выходы не отказывают
 никогда. UDP проверяется без других ключей. TCP за строкой `sniff` проверяется,
@@ -701,7 +696,7 @@ endpoint `masque-client` — по своему `address`, без пробужд�
 | `lx.awg_masquerade` | ничего: пачка AmneziaWG идёт на любом пути |
 | `lx.wg.idle_suspend`, `idle_suspend_reachable`, `idle_teardown`, `lazy_build`, `build_max`, `build_overflow` | тот же ключ в `lx.wg.idle`: `idle_suspend` → `idle.suspend`, `lazy_build` → `idle.lazy_build` |
 | `route.lx_idle_suspend`, `lx_idle_suspend_reachable`, `lx_idle_teardown` | `lx.wg.idle.suspend`, `suspend_reachable`, `teardown` |
-| `network` в `masque`-узле | `vhttp` |
+| outbound `masque` целиком (с ключами `vhttp`, `ip`, `ipv6`, `uri`, `network_list`, `idle_timeout`) | endpoint `masque-client` — [таблица перехода](protocols-transports.ru.md#310-переход-с-outboundа-masque) |
 | `lx.mtu_align` | `lx.detour.mtu_align`; `except` → `lx.detour.except_outbounds` |
 | `idle_timeout` в `chain` | ничего: цепочка не создаёт звеньев, узел на позиции ≥ 1 сам дозванивается через хоп ниже |
 | `strip_evasion`, `strip` в `chain` | `lx.detour.strip` |

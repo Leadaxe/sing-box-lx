@@ -19,7 +19,7 @@ The project is free and developed in spare time — **[support it](docs-lx/donat
 
 - **Nodes that died after the server updated Xray connect again.** Xray ≥ v26.9.8 rejects a REALITY ClientHello without the hybrid key share `X25519MLKEM768`; the core sends it on the `chrome`, `firefox` and `safari` fingerprints. → [REALITY](#reality-works-with-current-xray-servers-including-post-quantum-x25519mlkem768)
 - **WireGuard gets through a network that drops it by signature.** AmneziaWG changes the shape of the packets, and the masquerade keys put a browser's QUIC Initial ahead of the handshake. → [AmneziaWG](#amneziawg-20-and-3x-run-on-the-standard-wireguard-endpoint)
-- **Cloudflare WARP connects where UDP 443 is filtered.** The `masque` outbound carries the tunnel over HTTP/3 or over HTTP/2 on TCP 443. → [MASQUE](#cloudflare-warp-connects-over-masque-on-http3-or-http2)
+- **Cloudflare WARP connects where UDP 443 is filtered.** The `masque-client` endpoint carries the tunnel over HTTP/3 and falls back to HTTP/2 on TCP 443 by itself. → [MASQUE](#cloudflare-warp-connects-over-masque-on-http3-or-http2)
 - **A phone with ten WireGuard nodes stops paying for nine idle ones.** Idle endpoints go to sleep: on a device, eight sleeping endpoints freed 134 MB. → [Idle-suspend](#idle-wireguard-tunnels-sleep-on-android)
 - **A router serves VPN on a separate SSID and rolls back if a config breaks it.** The `lxd` daemon checks a config before the swap and returns to the last one that worked if the core does not start; the control channel stays up all the while. → [`lxd`](#the-lxd-daemon-keeps-its-control-channel-through-every-config-change)
 - **An app shows what the core is doing without parsing logs.** Groups, pools, chains, rules, DNS queries and per-connection paths come over gRPC. → [Observability](#observability-over-grpc-the-app-sees-what-the-core-is-doing)
@@ -121,27 +121,22 @@ Limits: `s1`–`s4`, `h1`–`h4` and, on AWG 3.x, `header_protection_key` must m
 
 ### Cloudflare WARP connects over MASQUE on HTTP/3 or HTTP/2
 
-> ⚠️ **The 1.15 line has no `masque` outbound.** A config with `"type": "masque"` does not load there (`unknown outbound type: masque`); a WARP node is written as a `masque-client` endpoint — see the last paragraph of this section. The description of the outbound below applies to the 1.14 line.
-
-WARP works where its WireGuard endpoint does not answer, and with `vhttp: h2` also where UDP 443 is filtered. The `masque` outbound carries whole IP packets with CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) through a userspace network stack, sleeps while idle and reconnects by itself. On the 1.15 line that stack is upstream's generic stack device, with no GRO in front of it.
+WARP works where its WireGuard endpoint does not answer, and over HTTP/2 also where UDP 443 is filtered. The tunnel is carried by upstream's `masque-client` endpoint: whole IP packets with CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), first over HTTP/3 and, when that fails, over HTTP/2. The fork adds a short form for WARP to it: `profile: cloudflare` with the two registration keys fills in everything WARP requires. The second addition is sleep on idle (`lx.masque.idle_timeout`): the tunnel closes and comes up on the next packet.
 
 ```jsonc
 {
-  "type": "masque", "tag": "warp",
+  "type": "masque-client", "tag": "warp",   // in endpoints[]
   "server": "162.159.198.2", "server_port": 443,
-  "profile": "cloudflare",                        // cloudflare (WARP) | standard (RFC 9484)
-  "vhttp": "h3",                                  // auto (default) | h3 (QUIC) | h2 (TCP 443)
-  "tls": { "server_name": "www.microsoft.com" },
+  "profile": "cloudflare",
   "private_key": "<base64 DER EC>", "public_key": "<base64 DER PKIX>",
-  "ip": "172.16.0.2/32", "ipv6": "2606:4700:110:...::/128"
+  "address": ["172.16.0.2/32", "2606:4700:110:...::/128"]
+  // "version": 2                           — HTTP/2 (TCP 443) at once, no HTTP/3 attempt
 }
 ```
 
-Limits: the core does not register a WARP device — the keys come from the client app or a converter. An HTTP proxy cannot be the `detour` for `h3`, which is UDP; use `h2` there. MASQUE is not the AmneziaWG *masquerade* above: same word, different feature.
+Limits: the core does not register a WARP device — the keys and the addresses come from the client app or a converter. The core no longer has a `masque` outbound: a config with `"type": "masque"` does not load (`unknown outbound type: masque`), and the node is rewritten by the [migration table](docs-lx/protocols-transports.md#310-migrating-from-the-masque-outbound). An HTTP proxy as the `detour` carries TCP only, so the tunnel through it comes up over HTTP/2. Sleep breaks open connections: WARP resets them after the wake-up. MASQUE is not the AmneziaWG *masquerade* above: same word, different feature.
 
-No build tag (`h3` needs `with_quic`) · verified on a device on Wi-Fi and LTE, `h3` and `h2` · [feature](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.md) · [config](docs-lx/lx-config.md#4-masque-outbound--cloudflare-warp) ([RU](docs-lx/lx-config.ru.md#4-masque-outbound--cloudflare-warp)) · [reference](docs-lx/protocols-transports.md#3-masque-outbound-connect-ip--warp) ([RU](docs-lx/protocols-transports.ru.md#3-masque-outbound-connect-ip--warp))
-
-Upstream 1.15 has its own [`masque-client`](docs/configuration/endpoint/masque-client.md) endpoint; on the 1.15 line it is the only way to write a WARP node. The fork adds a WARP layer to it ([SPEC 110](SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md)): the short form `profile: cloudflare` with `private_key` / `public_key` fills in the upstream keys WARP needs; the tunnel addresses from the registration go into upstream's `address`. HTTP/3 falls back to HTTP/2. Verified against live WARP on h3 and h2 (OpenWrt arm64) with the upstream keys written in full · [config](docs-lx/lx-config.md#masque-client-endpoint--the-warp-layer-spec-110)
+No build tag · verified against live WARP on HTTP/3 and HTTP/2 on a router (OpenWrt arm64); the endpoint is not verified on a phone · [feature](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.md) · [config](docs-lx/lx-config.md#4-masque--cloudflare-warp) ([RU](docs-lx/lx-config.ru.md#4-masque--cloudflare-warp)) · [reference](docs-lx/protocols-transports.md#3-masque-connect-ip--warp) ([RU](docs-lx/protocols-transports.ru.md#3-masque-connect-ip--warp)) · [how MASQUE works](docs-lx/masque-explained.md) ([RU](docs-lx/masque-explained.ru.md))
 
 ### TrustTunnel works as a client and as a server
 

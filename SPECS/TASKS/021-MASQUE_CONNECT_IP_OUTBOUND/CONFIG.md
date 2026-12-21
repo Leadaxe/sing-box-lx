@@ -2,7 +2,7 @@
 
 > 🌐 Русская версия: **[CONFIG.ru.md](CONFIG.ru.md)**.
 
-> **Superseded.** This reference describes the first version of the config. Since then the HTTP version moved from `network` to `vhttp`, and `sni` / `skip_cert_verify` moved into the `tls` block ([task 062](../062-MASQUE_CONFIG_SCHEMA/SPEC.md)). The current reference is [lx-config.md](../../../docs-lx/lx-config.md#4-masque-outbound--cloudflare-warp).
+> **Superseded.** This reference describes the first version of the config. Since then the HTTP version moved from `network` to `vhttp`, and `sni` / `skip_cert_verify` moved into the `tls` block ([task 062](../062-MASQUE_CONFIG_SCHEMA/SPEC.md)). The current reference is [lx-config.md](../../../docs-lx/lx-config.md#4-masque--cloudflare-warp).
 
 Full template and a table of all parameters of the MASQUE outbound (`type: masque`).
 Checked against the code on the `lx-spec021-masque` branch (`option/masque_lx.go`, `protocol/masque/outbound.go`,

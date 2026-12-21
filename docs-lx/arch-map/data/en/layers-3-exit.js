@@ -141,10 +141,10 @@ ARCHMAP.layers.push(
         id: "outbound.masque", title: "MASQUE", lx: true,
         brief: "A tunnel over HTTP/3 or HTTP/2, compatible with Cloudflare WARP.",
         what: [
-          "In the 1.15 line our masque outbound stays next to the upstream masque-client endpoint."
+          "On the 1.15 line MASQUE is the upstream masque-client endpoint; the fork adds the WARP profile and sleep on idle to it."
         ],
-        iface: "type: masque",
-        src: ["core:protocol/masque/outbound.go", "core:protocol/masque/warp_lx.go"]
+        iface: "type: masque-client",
+        src: ["core:protocol/masque/client.go", "core:protocol/masque/client_lx.go"]
       }
     ]
   },
