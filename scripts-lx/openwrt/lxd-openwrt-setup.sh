@@ -442,13 +442,11 @@ fi
 
 if [ "$NEED_DL" = 1 ]; then
     command -v wget >/dev/null || die "no wget"
-    # /releases/latest ignores pre-releases, and this repository ships releases
-    # as rc — so take the first entry of the full list (it is the newest).
-    TAG=$(wget -qO- "https://api.github.com/repos/$REPO/releases?per_page=1" 2>/dev/null \
+    # The latest stable release. The full list (/releases) would put a
+    # pre-release of the next line on the router, and `lxd update` never
+    # goes back to an older version.
+    TAG=$(wget -qO- "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
           | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
-    # fallback: the stable release, if the list did not come through
-    [ -z "$TAG" ] && TAG=$(wget -qO- "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
-                           | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
     if [ -z "$TAG" ]; then
         warn "could not learn the latest release (no internet or GitHub API limit)"
         TAG=$(ask "enter the release tag manually (see https://github.com/$REPO/releases)" "")

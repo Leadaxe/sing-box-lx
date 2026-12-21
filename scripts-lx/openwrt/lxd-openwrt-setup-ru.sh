@@ -434,13 +434,11 @@ fi
 
 if [ "$NEED_DL" = 1 ]; then
     command -v wget >/dev/null || die "нет wget"
-    # /releases/latest игнорирует pre-release, а в этом репозитории релизы
-    # выходят именно как rc — поэтому берём первый из общего списка (он новейший).
-    TAG=$(wget -qO- "https://api.github.com/repos/$REPO/releases?per_page=1" 2>/dev/null \
+    # Последний стабильный релиз. Общий список (/releases) поставил бы на
+    # роутер предвыпуск следующей линии, а `lxd update` на более старую
+    # версию не возвращает.
+    TAG=$(wget -qO- "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
           | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
-    # запасной путь: стабильный релиз, если список не отдался
-    [ -z "$TAG" ] && TAG=$(wget -qO- "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
-                           | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
     if [ -z "$TAG" ]; then
         warn "не смог узнать последний релиз (нет интернета или лимит GitHub API)"
         TAG=$(ask "укажите тег релиза вручную (см. https://github.com/$REPO/releases)" "")
