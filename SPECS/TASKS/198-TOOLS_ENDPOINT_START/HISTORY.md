@@ -68,3 +68,20 @@ dial принимается; туннель не поднялся — конец
 сразу; на 1.15 `on_demand` возобновляется. У IKEv2 и SSTP вторая сторона —
 сервер самой библиотеки в памяти. С реализацией, которая сразу возвращает `nil`,
 тесты падают. Живых серверов не было.
+
+## 2026-12-22 — плата
+
+NanoPi, сеть хоста, без TUN, живой WARP; по две сборки на линию — с исправлением
+и без него (та же сборка с прежним `cmd_tools.go`).
+
+- 1.15, `masque-client` с `profile: cloudflare`: без исправления
+  `endpoint is not ready yet`; с исправлением `tools fetch -o` отдаёт
+  `cdn-cgi/trace` с `warp=on` за 1–2 с, три раза из трёх; по IPv6-адресу тоже;
+  `tools connect -o` соединяется.
+- 1.14, `wireguard` (регистрация WARP): без исправления
+  `WireGuard is not ready yet`; с исправлением `warp=on` за 1 с, три раза из трёх.
+- Без `-o` и с `-o direct` на обеих линиях `warp=off` и адрес провайдера.
+
+На плате без IPv6 узел WireGuard пишет при этом строку
+`failed to send data packets: address family not supported by protocol`; на
+результат команды она не влияет.
