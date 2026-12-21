@@ -129,9 +129,9 @@ func TestBackoffDoublesAndCaps(t *testing.T) {
 	}
 }
 
-// TestBackoffGatesOnlyEmptyPool: inside the window an empty pool yields
+// TestBackoffGatesOpeningOnly: inside the window an empty pool yields
 // (nil, wait); a pool with a live connection hands it out without waiting.
-func TestBackoffGatesOnlyEmptyPool(t *testing.T) {
+func TestBackoffGatesOpeningOnly(t *testing.T) {
 	base := time.Now()
 	savedNow := timeNow
 	timeNow = func() time.Time { return base }
