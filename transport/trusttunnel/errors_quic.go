@@ -34,3 +34,10 @@ func quicStreamClosedError(err error) error {
 		return nil
 	}
 }
+
+// isQUICStreamReset is the HTTP/3 half of isStreamReset.
+func isQUICStreamReset(err error) bool {
+	var http3Error *http3.Error
+	var streamError *quic.StreamError
+	return errors.As(err, &http3Error) || errors.As(err, &streamError)
+}
