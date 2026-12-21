@@ -343,7 +343,7 @@ uci commit firewall && fw4 reload
 - **`xxd` и `od` в busybox нет.** Секрет даёт `openssl rand -hex 32`, без openssl — `hexdump`.
 - **`ID` из `/etc/os-release`, а не `DISTRIB_ID`.** Форки пишут в `DISTRIB_ID` своё имя (у RouteRich там `RouteRich`), а `ID="openwrt"` сохраняют.
 - **`127.0.0.1` рядом с `0.0.0.0` в `listen.address` останавливает демон** с ошибкой `bind: address already in use`. `0.0.0.0` пишется один, loopback он покрывает.
-- **Установщик берёт самый новый релиз из общего списка, включая пререлизы.** `sing-box lxd update` берёт последний стабильный; для пререлиза ему нужен `--prerelease`.
+- **Установщик берёт последний стабильный релиз**, как и `sing-box lxd update`. Пререлиз ставится потом командой `sing-box lxd update --prerelease`; на более старую версию обновление не возвращает.
 - **`wget` на OpenWrt — это `uclient-fetch`.** Без `-O` он сохраняет ассет GitHub после редиректа под именем из конечного URL.
 - **`wifi reload` рвёт SSH-сессию по Wi-Fi.** Поэтому он идёт последним шагом, после того как invite выпущен и сводка сохранена.
 - **Рестарт dnsmasq роняет DNS всего LAN** на секунду.
