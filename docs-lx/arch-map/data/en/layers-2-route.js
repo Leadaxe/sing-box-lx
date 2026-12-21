@@ -282,7 +282,7 @@ ARCHMAP.layers.push(
         brief: "In balancer mode one site keeps going through one node.",
         what: [
           "Sites do not like it when requests of one session come from different addresses. So the pool does not hand out nodes in a circle: the core computes a key of the connection, and the key always leads to the same slot.",
-          "The key is set by sticky_hash. An entry can be a chain through '|': the first part that is known is taken. By default the key is the app or the device address, plus the base domain. The base domain is the part of the name registered by the owner of the site: www.example.com and api.example.com have the same one.",
+          "The key is set by sticky_hash. An entry can be a chain through '|': the first part that is known is taken. By default the key is the app or the device address, plus the base domain. The base domain is the part of the name registered by the owner of the site: www.example.com and api.example.com have the same one. With the value none there is no key, and the pool hands out live nodes in a circle.",
           "If a site does not open through its node but answers through another one, the whole site moves there: all names with this base domain follow. Between two tests a site moves no more times than there are slots in the pool."
         ],
         iface: "urltest.sticky_hash: base_domain, process, source_ip, dest_ip…",
