@@ -17,7 +17,7 @@ import (
 // lookahead.
 
 // The real types: masque-client has the ip_version facts and a packet port,
-// no allowed_ips; masque-server and the masque outbound have no judgement.
+// no allowed_ips; masque-server has no judgement.
 func TestFastFail_J2_MASQUETypes(t *testing.T) {
 	var client any = (*masque.ClientEndpoint)(nil)
 	if _, isFacts := client.(fastFailAddressesLx); !isFacts {
@@ -29,7 +29,7 @@ func TestFastFail_J2_MASQUETypes(t *testing.T) {
 	if _, isAllowed := client.(fastFailAllowedLx); isAllowed {
 		t.Fatal("masque-client has no allowed_ips")
 	}
-	for _, other := range []any{(*masque.ServerEndpoint)(nil), (*masque.Outbound)(nil)} {
+	for _, other := range []any{(*masque.ServerEndpoint)(nil)} {
 		if _, isFacts := other.(fastFailAddressesLx); isFacts {
 			t.Fatalf("%T must not be judged", other)
 		}

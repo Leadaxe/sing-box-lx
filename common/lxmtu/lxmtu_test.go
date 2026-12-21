@@ -79,11 +79,6 @@ func TestTable(t *testing.T) {
 			t.Fatalf("clamp %d: %d %v", limit, size, raised)
 		}
 	}
-	for mtu, want := range map[uint32]uint16{1280: 1331, 1420: 1452, 1100: 1200, 0: 1331} {
-		if got := MASQUEOuterInitialPacketSize(mtu); got != want {
-			t.Fatalf("masque outer %d: %d, want %d", mtu, got, want)
-		}
-	}
 }
 
 func TestParseMode(t *testing.T) {
@@ -848,7 +843,7 @@ func TestResolverМ2ChainHop(t *testing.T) {
 	exit := wg("5.6.7.8", "virt#1", 1420)
 	hy := hy2("9.9.9.9", "virt", 0)
 	decisions := (&graph{}).
-		out("warp", C.TypeMASQUE, masque("162.159.192.1", "", 1280)).
+		ep("warp", C.TypeMASQUEClient, masque("162.159.192.1", "", 1280)).
 		out("s5", C.TypeSOCKS, socks).
 		ep("wg-exit", C.TypeWireGuard, exit).
 		out("virt", C.TypeChain, &option.ChainOutboundOptions{Outbounds: []string{"warp", "s5", "wg-exit"}}).

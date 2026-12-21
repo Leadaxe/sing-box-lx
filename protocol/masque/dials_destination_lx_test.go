@@ -11,7 +11,7 @@ import (
 // MASQUE opens connections itself on its userspace stack: the groups take its
 // refused open as the site's answer.
 func TestDialsDestinationLx(t *testing.T) {
-	for _, outbound := range []adapter.Outbound{(*Outbound)(nil), (*ClientEndpoint)(nil)} {
+	for _, outbound := range []adapter.Outbound{(*ClientEndpoint)(nil)} {
 		dialer, isDialer := outbound.(adapter.DestinationDialerLx)
 		if !isDialer || !dialer.DialsDestinationLx() {
 			t.Fatalf("%T dials the destination itself", outbound)

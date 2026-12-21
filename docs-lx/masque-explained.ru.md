@@ -7,6 +7,8 @@
 > [protocols-transports](protocols-transports.ru.md) — каждое поле, тип, дефолт, текст ошибки;
 > explained-документы — как устроено, почему, как сделано у нас и чем отличается от ванили.
 
+> ⚠️ **На линии 1.15 outbound'а `masque` нет.** Конфиг с `"type": "masque"` там не загружается (`unknown outbound type: masque`); узел WARP пишется endpoint'ом `masque-client` — [lx-config §4](lx-config.ru.md#4-masque-outbound--cloudflare-warp). Описание outbound'а ниже относится к линии 1.14.
+
 MASQUE в варианте CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) переносит целые IP-пакеты внутри HTTP-соединения. Так
 работает Cloudflare WARP, и outbound `masque` в sing-box-lx подключается к нему и к другим
 серверам CONNECT-IP. Документ объясняет, что происходит на проводе, почему значения по умолчанию

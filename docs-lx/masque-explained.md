@@ -7,6 +7,8 @@
 > [protocols-transports](protocols-transports.md): every field, type, default, error text;
 > the explained documents: how it works, why, how the fork does it and how it differs from vanilla.
 
+> ⚠️ **The 1.15 line has no `masque` outbound.** A config with `"type": "masque"` does not load there (`unknown outbound type: masque`); a WARP node is written as a `masque-client` endpoint — [lx-config §4](lx-config.md#4-masque-outbound--cloudflare-warp). The description of the outbound below applies to the 1.14 line.
+
 MASQUE in its CONNECT-IP form ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) carries whole IP packets inside an HTTP connection.
 Cloudflare WARP works this way, and the `masque` outbound of sing-box-lx connects to it and to
 other CONNECT-IP servers. This document explains what happens on the wire, why the defaults are

@@ -795,6 +795,8 @@ AmneziaWG делит параметры на серверные и клиент�
 
 # 3. MASQUE outbound (CONNECT-IP / WARP)
 
+> ⚠️ **На линии 1.15 outbound'а `masque` нет.** Конфиг с `"type": "masque"` там не загружается (`unknown outbound type: masque`); узел WARP пишется endpoint'ом `masque-client` — [§3.13](#313-endpoint-masque-client). Описание outbound'а ниже относится к линии 1.14.
+
 > 📖 Как устроен MASQUE и почему значения по умолчанию такие — [masque-explained.ru.md](masque-explained.ru.md). Здесь — только поля, дефолты и ошибки.
 
 ## 3.1 Что это
@@ -1023,8 +1025,8 @@ network_list=tcp+udp — всё по умолчанию. Не забудь бл�
 
 ## 3.13 Endpoint `masque-client`
 
-Апстрим 1.15 даёт endpoint'ы `masque-client` / `masque-server`; `masque-client` доступен рядом с
-outbound'ом `masque`. Их поля — в апстримных
+Апстрим 1.15 даёт endpoint'ы `masque-client` / `masque-server`; на линии 1.15 узел WARP пишется
+только через `masque-client`. Их поля — в апстримных
 [docs/configuration/endpoint/masque-client.md](../docs/configuration/endpoint/masque-client.md)
 и [masque-server.md](../docs/configuration/endpoint/masque-server.md). Форк добавляет к
 `masque-client` короткую форму для WARP: `profile: cloudflare` с ключами `private_key` и

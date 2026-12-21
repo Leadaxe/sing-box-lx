@@ -290,26 +290,6 @@ func TestLXResolveDoesNotWriteThrough(t *testing.T) {
 	}
 }
 
-// MASQUE node idle_timeout: an explicit "0" must decode as present, so that it
-// can override the global default.
-func TestMASQUEIdleTimeoutZeroIsAValue(t *testing.T) {
-	t.Parallel()
-	var zero MASQUEOutboundOptions
-	if err := json.Unmarshal([]byte(`{"idle_timeout":"0"}`), &zero); err != nil {
-		t.Fatal(err)
-	}
-	if zero.IdleTimeout == nil || *zero.IdleTimeout != 0 {
-		t.Fatal(`an explicit "0" must decode as a present zero`)
-	}
-	var absent MASQUEOutboundOptions
-	if err := json.Unmarshal([]byte(`{}`), &absent); err != nil {
-		t.Fatal(err)
-	}
-	if absent.IdleTimeout != nil {
-		t.Fatal("an omitted idle_timeout must decode as absent")
-	}
-}
-
 // lx: SPEC 165 — lx.detour (ALGORITHM Р1–Р9).
 func TestLXDetourР1toР7(t *testing.T) {
 	t.Parallel()

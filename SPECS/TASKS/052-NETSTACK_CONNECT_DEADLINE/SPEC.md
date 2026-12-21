@@ -62,10 +62,8 @@ The seams:
 - **The shared stack device** — the TCP branch of `stackDevice.DialContext` in
   [transport/device/stack.go](../../../transport/device/stack.go). Every user
   of `device.New` in the default stack mode is covered by it: openvpn,
-  openconnect, the upstream MASQUE endpoints (`protocol/masque/client.go`,
-  `protocol/masque/server.go`) and our `masque` outbound
-  ([protocol/masque/device_lx.go](../../../protocol/masque/device_lx.go), it
-  always builds the stack device). With `system` on, TCP goes through the
+  openconnect and the upstream MASQUE endpoints (`protocol/masque/client.go`,
+  `protocol/masque/server.go`). With `system` on, TCP goes through the
   system dialer, which carries `C.TCPConnectTimeout` itself.
 - **WireGuard/AWG** — the TCP branch of `stackDevice.DialContext` in
   [transport/wireguard/device_stack.go](../../../transport/wireguard/device_stack.go),

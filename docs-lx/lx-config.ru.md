@@ -259,6 +259,8 @@ Upstream `urltest` всегда выбирает узел с наименьше�
 
 ## 4. MASQUE outbound — Cloudflare WARP
 
+> ⚠️ **На линии 1.15 outbound'а `masque` нет.** Конфиг с `"type": "masque"` там не загружается (`unknown outbound type: masque`); узел WARP пишется endpoint'ом `masque-client` — см. раздел про `masque-client` ниже. Описание outbound'а ниже относится к линии 1.14.
+
 Outbound `masque` подключается к Cloudflare WARP и другим серверам CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)): целые
 IP-пакеты идут поверх HTTP/3 или HTTP/2, а ядро поднимает на туннель свой userspace-стек, как у
 WireGuard-endpoint'а. Ключи берутся готовыми из конфига: устройство в WARP регистрирует клиент.
@@ -299,7 +301,7 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
 ### Endpoint `masque-client` — слой WARP (SPEC 110)
 
 В апстриме 1.15 есть свой endpoint [`masque-client`](../docs/configuration/endpoint/masque-client.md);
-он доступен рядом с outbound'ом `masque`. Форк добавляет к нему три ключа для WARP:
+на линии 1.15 узел WARP пишется только им. Форк добавляет к нему три ключа для WARP:
 
 | Ключ | Без ключа | Смысл |
 |---|---|---|

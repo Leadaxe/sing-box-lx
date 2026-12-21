@@ -98,7 +98,7 @@ MASQUE-ноды `mtu 1280`, вложенные AWG-ноды.
 | Файл | Что |
 |---|---|
 | [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go) | `options.UDPFragmentDefault = true` в начале `NewEndpoint` + `UDPFragmentDefault: true` в per-interface `CreateDialer` (system-режим) |
-| [protocol/masque/outbound.go](../../../protocol/masque/outbound.go) | `options.UDPFragmentDefault = true` перед созданием дайлера (QUIC-паритет с hysteria2/tuic; ceiling пакета 1452 > коротких path-MTU) |
+| [protocol/masque/outbound.go](https://github.com/Leadaxe/sing-box-lx/blob/lx/protocol/masque/outbound.go) | `options.UDPFragmentDefault = true` перед созданием дайлера (QUIC-паритет с hysteria2/tuic; ceiling пакета 1452 > коротких path-MTU) |
 
 Семантика: **default, не принуждение** — явный `"udp_fragment": false|true`
 пользователя всегда сильнее (`UDPFragment *bool` имеет приоритет).

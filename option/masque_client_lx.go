@@ -47,8 +47,8 @@ const (
 	// The certificate is issued once, at load, and the process lives for
 	// months; WARP accepts a long-lived one.
 	warpClientCertificateLifetime = 10 * 365 * 24 * time.Hour
-	// The period of the masque outbound, proven on the clients in the field;
-	// the default of the endpoint is 10 s.
+	// The period of the masque outbound of the 1.14 line, proven on the
+	// clients in the field; the default of the endpoint is 10 s.
 	warpKeepAlivePeriod = 30 * time.Second
 )
 
@@ -217,7 +217,7 @@ func issueWARPClientCertificate(privateKey *ecdsa.PrivateKey) (certificatePEM st
 }
 
 // ParseMASQUEPrivateKey parses `private_key` of a WARP node: base64 of the DER
-// EC private key. Shared with the masque outbound.
+// EC private key.
 func ParseMASQUEPrivateKey(content string) (*ecdsa.PrivateKey, error) {
 	der, err := base64.StdEncoding.DecodeString(content)
 	if err != nil {
@@ -227,7 +227,7 @@ func ParseMASQUEPrivateKey(content string) (*ecdsa.PrivateKey, error) {
 }
 
 // ParseMASQUEPublicKey parses `public_key` of a WARP node: base64 of the DER
-// PKIX public key. Shared with the masque outbound.
+// PKIX public key.
 func ParseMASQUEPublicKey(content string) (*ecdsa.PublicKey, error) {
 	der, err := base64.StdEncoding.DecodeString(content)
 	if err != nil {

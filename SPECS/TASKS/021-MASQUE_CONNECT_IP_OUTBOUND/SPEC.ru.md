@@ -160,7 +160,7 @@
 ### Почему отдельный раздел
 
 MASQUE — **единственный** протокол форка, который ведёт TLS мимо `common/tls`: в
-[`connectH2`](../../../protocol/masque/outbound.go) стоит голый `crypto/tls.Client`, потому что
+[`connectH2`](https://github.com/Leadaxe/sing-box-lx/blob/lx/protocol/masque/outbound.go) стоит голый `crypto/tls.Client`, потому что
 профилю `cloudflare` нужен pinning по ECDSA-ключу endpoint'а, которого в общем слое нет.
 Побочный эффект: masque не получает НИЧЕГО из общего TLS-слоя — в том числе
 `fragment` / `record_fragment` (`common/tls/std_client.go` применяет их через `tf.NewConn`).

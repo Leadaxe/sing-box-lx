@@ -648,8 +648,8 @@ cannot be told apart from its absence.
 
 **`masque-client` has no idle timer (the owner's decision 2026-11-13).** In the apps it was
 off by default, there is no measurement of a gain, hysteria2 and tuic behave the same; the case "many
-nodes, one works" is covered by `on_demand`. Since 2026-11-26 `lx.masque.idle_timeout` is accepted
-again — for the returned `masque` outbound (below), it has no effect on `masque-client`.
+nodes, one works" is covered by `on_demand`. `lx.masque.idle_timeout` was accepted again on 2026-11-26
+for the `masque` outbound, which is removed since (below).
 Bring the timer back as a layer over `Suspend`/`Resume` — if a battery measurement shows a loss (§7.3).
 
 **The read deadline for quic-go (SPEC 146) is carried over.** The upstream h3 path hands the conn from the dialer to
@@ -701,12 +701,11 @@ a relay — CONNECT without an answer. A control on core 1.14 (the `masque` outb
 the same key) gave the same: the QUIC handshake passes, there is no answer to CONNECT. The cause — WARP or the stand's uplink —
 was not separated; through a relay on the 1.15 line the decoy was not checked.
 
-Since 2026-11-26 the `masque` outbound of the 1.14 line lives on `lx-1.15` next to `masque-client` (the owner's
-decision: "add our masque so that it sits next to masque-client"), in the same Go packages. The WireGuard 1.15 stack
-device hands packets only to its own peers, so the outbound runs on the upstream
-`transport/device` through the adapter `protocol/masque/device_lx.go`, without GRO. The 1.15 core accepts launcher and LxBox configs with
-`masque` nodes without a mapping change. From 2026-11-05 to 2026-11-26 the type returned
-an explanatory error (`include/masque_removed_lx.go`, removed).
+The `masque` outbound of the 1.14 line is removed from `lx-1.15` (the owner's decision 2026-12-21: "delete, not
+carry over; the cores after 1.15 must not understand the old outbound"). From 2026-11-26 it lived there next to
+`masque-client`. A config with a node of type `masque` does not load: `unknown outbound type: masque`. There is no
+rewrite of the old node into `masque-client`; a WARP node on the 1.15 line is written as a `masque-client` endpoint
+(§13). The config generators of LxBox and the launcher have to emit `masque-client` for a 1.15 core.
 
 ## 13. WARP: the short form and the upstream keys (`lx-1.15`)
 
@@ -812,7 +811,5 @@ Findings: WARP does not need the 0x276 setting (S5); the upstream fallback to h2
 timeout (30 s), which the S4 budget did not cover. The upstream client does not log the HTTP version
 the tunnel came up on or whether it fell back.
 
-What is left: a live WARP run of the short form; the config generator in LxBox and the launcher on the keys above; removing the `masque`
-outbound from the 1.15 line once LxBox on that line is out (the `lx.masque.idle_timeout` idle timer
-and the auto mode's memory of the working version, SPEC 121, go with it); a battery measurement of
+What is left: a live WARP run of the short form; the config generator in LxBox and the launcher on the keys above; a battery measurement of
 `on_demand` against the idle timer (§7.3).

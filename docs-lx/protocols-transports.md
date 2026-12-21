@@ -804,6 +804,8 @@ Notes:
 
 # 3. MASQUE outbound (CONNECT-IP / WARP)
 
+> ⚠️ **The 1.15 line has no `masque` outbound.** A config with `"type": "masque"` does not load there (`unknown outbound type: masque`); a WARP node is written as a `masque-client` endpoint — [§3.13](#313-the-masque-client-endpoint). The description of the outbound below applies to the 1.14 line.
+
 > 📖 How MASQUE works and why the defaults are what they are: [masque-explained.md](masque-explained.md). This chapter holds only fields, defaults and errors.
 
 ## 3.1 What it is
@@ -1037,8 +1039,8 @@ on the 1.14 line, with the gVisor stack.
 
 ## 3.13 The `masque-client` endpoint
 
-Upstream 1.15 provides the `masque-client` / `masque-server` endpoints; `masque-client` is
-available next to the `masque` outbound. Their fields are in upstream's
+Upstream 1.15 provides the `masque-client` / `masque-server` endpoints; on the 1.15 line `masque-client` is
+the only way to write a WARP node. Their fields are in upstream's
 [docs/configuration/endpoint/masque-client.md](../docs/configuration/endpoint/masque-client.md)
 and [masque-server.md](../docs/configuration/endpoint/masque-server.md). The fork adds a WARP
 layer to `masque-client`: the short form `profile: cloudflare` with the keys `private_key` and

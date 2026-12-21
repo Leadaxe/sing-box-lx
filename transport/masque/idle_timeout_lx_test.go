@@ -22,7 +22,7 @@ import (
 )
 
 // wrapLikeDialCONNECTIP reproduces the wrapping a real idle timeout goes
-// through before ConnectTunnelH3 inspects it.
+// through before the client inspects it.
 func wrapLikeDialCONNECTIP(inner error) error {
 	return E.Cause(fmt.Errorf("http3: parsing frame failed: %w", inner), "read response")
 }

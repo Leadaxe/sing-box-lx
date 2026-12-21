@@ -56,10 +56,10 @@ const rewriteOverTunnel = `{
   "endpoints": [
     {"type": "wireguard", "tag": "wg-exit", "address": ["10.2.0.2/32"], "mtu": 1420,
      "private_key": "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=",
-     "peers": [{"address": "1.2.3.4", "port": 51820, "public_key": "Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=", "allowed_ips": ["0.0.0.0/0"]}]}
+     "peers": [{"address": "1.2.3.4", "port": 51820, "public_key": "Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=", "allowed_ips": ["0.0.0.0/0"]}]},
+    {"type": "masque-client", "tag": "warp", "server": "162.159.192.1", "server_port": 443, "address": ["172.16.0.2/32"], "mtu": 1280, "tls": {"enabled": true}}
   ],
   "outbounds": [
-    {"type": "masque", "tag": "warp", "server": "162.159.192.1", "server_port": 443, "private_key": "AA==", "public_key": "AA==", "ip": "172.16.0.2", "mtu": 1280},
     {"type": "hysteria2", "tag": "hy2", "server": "8.8.8.8", "server_port": 443, "password": "x", "tls": {"enabled": true, "server_name": "a.example"}},
     {"type": "chain", "tag": "virt", "outbounds": ["warp", "wg-exit", "hy2"], "rewrite": {"wireguard": {"mtu": 1300}}}
   ]

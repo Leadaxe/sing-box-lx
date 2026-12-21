@@ -59,10 +59,8 @@ defer cancel()
 - **Общий стековый девайс** — TCP-ветка `stackDevice.DialContext` в
   [transport/device/stack.go](../../../transport/device/stack.go). Ею покрыт
   каждый пользователь `device.New` в режиме стека по умолчанию: openvpn,
-  openconnect, апстримные MASQUE-эндпоинты (`protocol/masque/client.go`,
-  `protocol/masque/server.go`) и наш аутбаунд `masque`
-  ([protocol/masque/device_lx.go](../../../protocol/masque/device_lx.go), он
-  всегда собирает стековый девайс). С включённым `system` TCP идёт через
+  openconnect и апстримные MASQUE-эндпоинты (`protocol/masque/client.go`,
+  `protocol/masque/server.go`). С включённым `system` TCP идёт через
   системный дайлер, у которого есть свой `C.TCPConnectTimeout`.
 - **WireGuard/AWG** — TCP-ветка `stackDevice.DialContext` в
   [transport/wireguard/device_stack.go](../../../transport/wireguard/device_stack.go),

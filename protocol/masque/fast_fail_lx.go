@@ -12,7 +12,7 @@ import (
 // session is not cleared, so Ready decides. Neither reading starts, resumes nor
 // dials the tunnel (J3, I3). The MTU is the configured one. The endpoint has no
 // allowed_ips judgement: the routes the server advertises are not in the
-// config. The server endpoint and the masque outbound have no judgement.
+// config. The server endpoint has no judgement.
 func (c *ClientEndpoint) FastFailAddressesLx() (inet4 netip.Addr, inet6 netip.Addr, mtu uint32, known bool) {
 	if static := c.client.StaticAddressesLx(); len(static) > 0 {
 		inet4, inet6 = fastFailAddressesLx(static)

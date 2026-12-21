@@ -531,7 +531,7 @@ type destinationNode struct {
 	tag string
 }
 
-func (n *destinationNode) Type() string             { return C.TypeMASQUE }
+func (n *destinationNode) Type() string             { return C.TypeMASQUEClient }
 func (n *destinationNode) Tag() string              { return n.tag }
 func (n *destinationNode) DialsDestinationLx() bool { return true }
 func (n *destinationNode) Network() []string        { return []string{N.NetworkTCP} }

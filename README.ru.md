@@ -121,6 +121,8 @@ VLESS-узел с транспортом XHTTP («splithttp») из Xray раб�
 
 ### Cloudflare WARP подключается через MASQUE по HTTP/3 или HTTP/2
 
+> ⚠️ **На линии 1.15 outbound'а `masque` нет.** Конфиг с `"type": "masque"` там не загружается (`unknown outbound type: masque`); узел WARP пишется endpoint'ом `masque-client` — см. последний абзац раздела. Описание outbound'а ниже относится к линии 1.14.
+
 WARP работает там, где не отвечает его WireGuard-endpoint, а с `vhttp: h2` — и там, где фильтруется UDP 443. Outbound `masque` несёт целые IP-пакеты по CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) через userspace-стек, спит в простое и сам переподключается. На линии 1.15 этот стек — generic stack device апстрима, без GRO перед ним.
 
 ```jsonc
@@ -139,7 +141,7 @@ WARP работает там, где не отвечает его WireGuard-endp
 
 Без build-тега (для `h3` нужен `with_quic`) · проверено на устройстве в Wi-Fi и LTE, `h3` и `h2` · [фича](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#4-masque-outbound--cloudflare-warp) ([EN](docs-lx/lx-config.md#4-masque-outbound--cloudflare-warp)) · [справочник](docs-lx/protocols-transports.ru.md#3-masque-outbound-connect-ip--warp) ([EN](docs-lx/protocols-transports.md#3-masque-outbound-connect-ip--warp))
 
-В апстриме 1.15 есть свой endpoint [`masque-client`](docs/configuration/endpoint/masque-client.md); он доступен рядом с outbound'ом `masque`. Форк добавляет к нему слой WARP ([SPEC 110](SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md)): короткая форма `profile: cloudflare` с `private_key` / `public_key` подставляет апстримные ключи, нужные WARP; адреса туннеля из регистрации пишутся в апстримный `address`. HTTP/3 откатывается на HTTP/2. Проверено на живом WARP по h3 и h2 (OpenWrt arm64) с апстримными ключами целиком · [конфиг](docs-lx/lx-config.ru.md#endpoint-masque-client--слой-warp-spec-110)
+В апстриме 1.15 есть свой endpoint [`masque-client`](docs/configuration/endpoint/masque-client.md); на линии 1.15 узел WARP пишется только им. Форк добавляет к нему слой WARP ([SPEC 110](SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md)): короткая форма `profile: cloudflare` с `private_key` / `public_key` подставляет апстримные ключи, нужные WARP; адреса туннеля из регистрации пишутся в апстримный `address`. HTTP/3 откатывается на HTTP/2. Проверено на живом WARP по h3 и h2 (OpenWrt arm64) с апстримными ключами целиком · [конфиг](docs-lx/lx-config.ru.md#endpoint-masque-client--слой-warp-spec-110)
 
 ### TrustTunnel работает клиентом и сервером
 

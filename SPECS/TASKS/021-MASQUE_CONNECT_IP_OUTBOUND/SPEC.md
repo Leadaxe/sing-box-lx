@@ -161,7 +161,7 @@ In the code — one `profile` struct with fields/functions, chosen in `NewOutbou
 ### Why a separate section
 
 MASQUE is the **only** protocol of the fork that runs TLS bypassing `common/tls`: in
-[`connectH2`](../../../protocol/masque/outbound.go) there is a bare `crypto/tls.Client`, because
+[`connectH2`](https://github.com/Leadaxe/sing-box-lx/blob/lx/protocol/masque/outbound.go) there is a bare `crypto/tls.Client`, because
 the `cloudflare` profile needs pinning on the endpoint's ECDSA key, which the common layer does not have.
 A side effect: masque gets NOTHING from the common TLS layer — including
 `fragment` / `record_fragment` (`common/tls/std_client.go` applies them through `tf.NewConn`).

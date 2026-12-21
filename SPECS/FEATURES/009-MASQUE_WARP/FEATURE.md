@@ -72,8 +72,9 @@ see [HOTFIXES](../004-HOTFIXES/FEATURE.md), record 028.
 
 ### The `masque-client` endpoint (1.15 line)
 
-On the 1.15 line WARP also runs over upstream's `masque-client` endpoint, next to the `masque`
-outbound. The table above is the outbound's; the endpoint has upstream's keys and three of the fork:
+On the 1.15 line WARP runs only over upstream's `masque-client` endpoint: the `masque` outbound is
+removed from it, a config with one does not load (`unknown outbound type: masque`). The table above is
+about the outbound of the 1.14 line; the endpoint has upstream's keys and three keys of the fork:
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
@@ -187,7 +188,7 @@ app traffic → inner IP stack → IP packets → into the tunnel
 | [062 — MASQUE_CONFIG_SCHEMA_MIGRATION](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) | The config brought to the common standard: `vhttp` instead of `network` (the `network` alias was removed in lx.18), the standard TLS block instead of flat keys — those are still on aliases with a warning | C |
 | [074 — MASQUE_VHTTP_AUTO](../../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.md) | `vhttp: auto` — the default: a deaf h3 through an xhttp hop → fall back to h2 within seconds (a detached fallback on a 3 s timer, the winning mode is remembered) | D |
 | [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) | `lx.masque.idle_timeout` — the global default of the idle window for all masque nodes; the node's key overrides it | I |
-| [110 — MASQUE_ON_UPSTREAM_TRANSPORT](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) | The 1.15 line: the upstream endpoint `masque-client`; WARP is set with the short form `profile: cloudflare` + `private_key`, `public_key`, which expands into upstream keys before the start, or with those keys in full; the 1.14 line's `masque` outbound sits next to it. Live WARP h3/h2 and the h2 fallback on a stand with the keys in full, the short form not yet; not merged into `lx` | I |
+| [110 — MASQUE_ON_UPSTREAM_TRANSPORT](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) | The 1.15 line: the upstream endpoint `masque-client`; WARP is set with the short form `profile: cloudflare` + `private_key`, `public_key`, which expands into upstream keys before the start, or with those keys in full; the 1.14 line's `masque` outbound is removed from it. Live WARP h3/h2 and the h2 fallback on a stand with the keys in full, the short form not yet; not merged into `lx` | I |
 | [108 — MASQUE_UNBOUNDED_WAITS](../../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.md) | Four unbounded waits: a remembered h2 in `auto` did not return to h3, closing an h2 tunnel waited for a stuck write, the reply to CONNECT-IP over h3 was awaited without a context, and the CONNECT-IP exchange (h3 and h2) had no bound of its own — now 15 s | I |
 | [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) | Research: the upstream 1.15 MASQUE against ours — compatibility with WARP, a comparison along axes, a register of defects, migration options | C |
 | [091 — CONFIG_VALIDATION_TUIC_MASQUE](../../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) (§2) | `profile: standard` without `uri` — one error text for any `vhttp`, with the form of the CONNECT-IP URI; the `uri` check goes before `vhttp` | C |

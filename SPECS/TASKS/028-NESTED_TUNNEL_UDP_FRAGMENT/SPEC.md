@@ -98,7 +98,7 @@ The fix (modeled on hysteria2/tuic/direct):
 | File | What |
 |---|---|
 | [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go) | `options.UDPFragmentDefault = true` at the start of `NewEndpoint` + `UDPFragmentDefault: true` in the per-interface `CreateDialer` (system mode) |
-| [protocol/masque/outbound.go](../../../protocol/masque/outbound.go) | `options.UDPFragmentDefault = true` before the dialer is created (QUIC parity with hysteria2/tuic; the packet ceiling 1452 > short path MTUs) |
+| [protocol/masque/outbound.go](https://github.com/Leadaxe/sing-box-lx/blob/lx/protocol/masque/outbound.go) | `options.UDPFragmentDefault = true` before the dialer is created (QUIC parity with hysteria2/tuic; the packet ceiling 1452 > short path MTUs) |
 
 Semantics: **a default, not enforcement** — the user's explicit `"udp_fragment": false|true`
 is always stronger (`UDPFragment *bool` takes priority).

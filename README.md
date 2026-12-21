@@ -121,6 +121,8 @@ Limits: `s1`–`s4`, `h1`–`h4` and, on AWG 3.x, `header_protection_key` must m
 
 ### Cloudflare WARP connects over MASQUE on HTTP/3 or HTTP/2
 
+> ⚠️ **The 1.15 line has no `masque` outbound.** A config with `"type": "masque"` does not load there (`unknown outbound type: masque`); a WARP node is written as a `masque-client` endpoint — see the last paragraph of this section. The description of the outbound below applies to the 1.14 line.
+
 WARP works where its WireGuard endpoint does not answer, and with `vhttp: h2` also where UDP 443 is filtered. The `masque` outbound carries whole IP packets with CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) through a userspace network stack, sleeps while idle and reconnects by itself. On the 1.15 line that stack is upstream's generic stack device, with no GRO in front of it.
 
 ```jsonc
@@ -139,7 +141,7 @@ Limits: the core does not register a WARP device — the keys come from the clie
 
 No build tag (`h3` needs `with_quic`) · verified on a device on Wi-Fi and LTE, `h3` and `h2` · [feature](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.md) · [config](docs-lx/lx-config.md#4-masque-outbound--cloudflare-warp) ([RU](docs-lx/lx-config.ru.md#4-masque-outbound--cloudflare-warp)) · [reference](docs-lx/protocols-transports.md#3-masque-outbound-connect-ip--warp) ([RU](docs-lx/protocols-transports.ru.md#3-masque-outbound-connect-ip--warp))
 
-Upstream 1.15 has its own [`masque-client`](docs/configuration/endpoint/masque-client.md) endpoint; it is available next to the `masque` outbound. The fork adds a WARP layer to it ([SPEC 110](SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md)): the short form `profile: cloudflare` with `private_key` / `public_key` fills in the upstream keys WARP needs; the tunnel addresses from the registration go into upstream's `address`. HTTP/3 falls back to HTTP/2. Verified against live WARP on h3 and h2 (OpenWrt arm64) with the upstream keys written in full · [config](docs-lx/lx-config.md#masque-client-endpoint--the-warp-layer-spec-110)
+Upstream 1.15 has its own [`masque-client`](docs/configuration/endpoint/masque-client.md) endpoint; on the 1.15 line it is the only way to write a WARP node. The fork adds a WARP layer to it ([SPEC 110](SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md)): the short form `profile: cloudflare` with `private_key` / `public_key` fills in the upstream keys WARP needs; the tunnel addresses from the registration go into upstream's `address`. HTTP/3 falls back to HTTP/2. Verified against live WARP on h3 and h2 (OpenWrt arm64) with the upstream keys written in full · [config](docs-lx/lx-config.md#masque-client-endpoint--the-warp-layer-spec-110)
 
 ### TrustTunnel works as a client and as a server
 

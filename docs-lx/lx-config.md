@@ -260,6 +260,8 @@ feature — [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md);
 
 ## 4. MASQUE outbound — Cloudflare WARP
 
+> ⚠️ **The 1.15 line has no `masque` outbound.** A config with `"type": "masque"` does not load there (`unknown outbound type: masque`); a WARP node is written as a `masque-client` endpoint — see the `masque-client` section below. The description of the outbound below applies to the 1.14 line.
+
 A `masque` outbound connects to Cloudflare WARP and other CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) servers: whole IP
 packets go over HTTP/3 or HTTP/2, and the core builds its own userspace stack on the tunnel, as for
 a WireGuard endpoint. Keys are taken ready from the config: the client registers the device with
@@ -300,7 +302,7 @@ upstream's generic stack device (`transport/device`), with no GRO in front of it
 ### `masque-client` endpoint — the WARP layer (SPEC 110)
 
 Upstream 1.15 has its own [`masque-client`](../docs/configuration/endpoint/masque-client.md)
-endpoint; it is available next to the `masque` outbound. The fork adds three keys for WARP:
+endpoint; on the 1.15 line it is the only way to write a WARP node. The fork adds three keys for WARP:
 
 | Key | When absent | Meaning |
 |---|---|---|

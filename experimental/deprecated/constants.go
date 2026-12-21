@@ -50,7 +50,7 @@ func (n Note) MessageForLocale(selectedLocale *locale.Locale) string {
 func (n Note) MessageWithLink() string {
 	// lx: a note may deliberately carry no ScheduledVersion — Impending() reads
 	// it as a MINOR version, so an lx-line target inside the current minor would
-	// flip the warning into a hard failure (see OptionMASQUELegacyFields). Say
+	// flip the warning into a hard failure (see OptionLXWGReadDatagramCount). Say
 	// "a future version" rather than emitting "removed in sing-box ." with a
 	// hole where the version should be.
 	removedIn := "a future version"
@@ -176,29 +176,13 @@ var OptionTunStack = Note{
 	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-tun-stack",
 }
 
-// lx: SPEC 062 — masque predates the shared config conventions: its HTTP
-// version lived in `network` (which means tcp/udp everywhere else) and its TLS settings
-// were flat fields instead of the standard `tls` block. Both shapes still work,
-// and using either reports this once per outbound.
-// ⚠️ ScheduledVersion is deliberately left empty even though the removal target
-// is known (v1.14.0-lx.30, see SPEC 062). Impending() compares MINOR versions,
-// so any lx tag scheduled inside 1.14 reads as "removal is imminent" and the
-// stderr manager turns the warning into a fatal error demanding
-// ENABLE_DEPRECATED_MASQUE_LEGACY_FIELDS — which would break exactly the
-// configs this deprecation is meant to keep working. Upstream's scheme assumes
-// removals land a minor apart; the lx line numbers releases within one minor.
-// The removal date lives in SPEC 062 instead.
-var OptionMASQUELegacyFields = Note{
-	Name:              "masque-legacy-fields",
-	Description:       "legacy flat masque TLS options (sni, skip_cert_verify, fragment*), replaced by the standard `tls` block",
-	DeprecatedVersion: "1.14.0-lx.26",
-	EnvName:           "MASQUE_LEGACY_FIELDS",
-}
-
 // lx: 1.15 line — lx.wg.buffers.read_datagram_count does nothing since upstream
 // reads a batch into one ~128 KiB buffer: the heap of an endpoint no longer
-// grows with the batch size (owner decision 2026-11-26, SPEC 160). No
-// ScheduledVersion, for the reason given at OptionMASQUELegacyFields.
+// grows with the batch size (owner decision 2026-11-26, SPEC 160).
+// ⚠️ ScheduledVersion is deliberately left empty: Impending() compares MINOR
+// versions, so an lx tag scheduled inside the current minor reads as "removal
+// is imminent" and the stderr manager turns the warning into a fatal error —
+// which would break exactly the configs the note is meant to keep working.
 var OptionLXWGReadDatagramCount = Note{
 	Name:              "lx-wg-read-datagram-count",
 	Description:       "lx.wg.buffers.read_datagram_count (it has no effect: a batch is read into one buffer)",
@@ -233,7 +217,6 @@ var OptionNaiveQUICSessionReceiveWindow = Note{
 }
 
 var Options = []Note{
-	OptionMASQUELegacyFields,
 	OptionLXWGReadDatagramCount,
 	OptionOutboundDNSRuleItem,
 	OptionMissingDomainResolver,

@@ -18,7 +18,7 @@ import (
 
 // applyLXOptions resolves the root `lx` block (lx: SPEC 098): the block is
 // validated and the resolved values are registered in the box context for
-// the router, WG endpoints and masque outbounds, all of which are created
+// the router, WG endpoints and masque-client endpoints, all of which are created
 // after this call. options is left in canonical form.
 //
 // Then the pre-pass, in this order (lx: SPEC 165 ALGORITHM §7.1): the chain
@@ -244,9 +244,6 @@ func copyAlignable(options *option.Options) {
 	outbounds := append([]option.Outbound(nil), options.Outbounds...)
 	for i := range outbounds {
 		switch typed := outbounds[i].Options.(type) {
-		case *option.MASQUEOutboundOptions:
-			copied := *typed
-			outbounds[i].Options = &copied
 		case *option.Hysteria2OutboundOptions:
 			copied := *typed
 			outbounds[i].Options = &copied

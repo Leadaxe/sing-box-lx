@@ -74,7 +74,7 @@ func IPUDP(server string) int {
 // on nodes below.
 func IsTunnelType(typeName string) bool {
 	switch typeName {
-	case C.TypeWireGuard, C.TypeMASQUE, C.TypeMASQUEClient, C.TypeOpenVPNClient, C.TypeOpenConnect:
+	case C.TypeWireGuard, C.TypeMASQUEClient, C.TypeOpenVPNClient, C.TypeOpenConnect:
 		return true
 	}
 	return false
@@ -96,7 +96,7 @@ func TunnelDefaultMTU(typeName string) uint32 {
 	switch typeName {
 	case C.TypeWireGuard:
 		return DefaultWGMTU
-	case C.TypeMASQUE, C.TypeMASQUEClient:
+	case C.TypeMASQUEClient:
 		return DefaultMASQUEMTU
 	}
 	return 0
@@ -111,7 +111,7 @@ func TunnelOverhead(typeName, server string, padding uint32) (overhead int, ok b
 	switch typeName {
 	case C.TypeWireGuard:
 		return WGOverhead + int(padding) + IPUDP(server), true
-	case C.TypeMASQUE, C.TypeMASQUEClient:
+	case C.TypeMASQUEClient:
 		return MASQUEDatagramOverhead + IPUDP(server), true
 	}
 	return 0, false
@@ -155,15 +155,4 @@ func QUICClamp(limit int) (size int, raised bool) {
 		return QUICMaxPacketSize, false
 	}
 	return limit, false
-}
-
-// MASQUEOuterInitialPacketSize is the InitialPacketSize of the outer QUIC
-// connection of a masque outbound with the given (already aligned) mtu:
-// mtu + 51, clamped to the QUIC range (SPEC 120 §2.6).
-func MASQUEOuterInitialPacketSize(mtu uint32) uint16 {
-	if mtu == 0 {
-		mtu = DefaultMASQUEMTU
-	}
-	size, _ := QUICClamp(int(mtu) + MASQUEDatagramOverhead)
-	return uint16(size)
 }
