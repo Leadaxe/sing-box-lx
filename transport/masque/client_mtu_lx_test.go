@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// lx: SPEC 196 — R1, R3, R4: a fixed 1412 over HTTP/3 for an mtu above it,
+// lx: SPEC 196 — R1, R3, R4: a fixed 1408 over HTTP/3 for an mtu above it,
 // the configured mtu otherwise.
 func TestTunnelMTULx(t *testing.T) {
 	t.Parallel()
@@ -15,10 +15,10 @@ func TestTunnelMTULx(t *testing.T) {
 		vhttp string
 		want  uint32
 	}{
-		{1440, "h3", 1412},
-		{1500, "h3", 1412},
-		{1413, "h3", 1412},
-		{1412, "h3", 1412},
+		{1440, "h3", 1408},
+		{1500, "h3", 1408},
+		{1409, "h3", 1408},
+		{1408, "h3", 1408},
 		{1280, "h3", 1280},
 		{1440, "h2", 1440},
 		{1440, "h1", 1440},

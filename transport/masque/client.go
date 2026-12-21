@@ -345,6 +345,9 @@ func (c *Client) WritePacketBuffers(packetBuffers []*buf.Buffer, forwarded bool)
 			packetBuffer.Release()
 			continue
 		}
+		if current.refuseTooBigLx(packetBuffer) { // lx: SPEC 196
+			continue
+		}
 		routedBuffers = append(routedBuffers, packetBuffer)
 	}
 	err := current.writePackets(routedBuffers)

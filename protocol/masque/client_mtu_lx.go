@@ -1,7 +1,7 @@
 package masque
 
 // lx: SPEC 196 — the MTU of the endpoint follows the HTTP version of the
-// tunnel: at most 1412 over HTTP/3, the configured mtu over HTTP/2 and
+// tunnel: at most 1408 over HTTP/3, the configured mtu over HTTP/2 and
 // HTTP/1.1. Set when a session opens, before its configuration reaches the
 // device, so no packet is sized by the MTU of another version.
 

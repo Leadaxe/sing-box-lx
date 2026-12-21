@@ -21,12 +21,12 @@ func TestResolverOverMASQUEHTTP3Limit(t *testing.T) {
 		wantWG   uint32
 		capacity int
 	}{
-		{"version unset v4", 0, 1440, "1.2.3.4", 1384, 1352, 1412},
-		{"version unset v6", 0, 1440, "2606:4700:104::2", 1364, 1332, 1412},
-		{"version 3 v4", 3, 1440, "1.2.3.4", 1384, 1352, 1412},
+		{"version unset v4", 0, 1440, "1.2.3.4", 1380, 1348, 1408},
+		{"version unset v6", 0, 1440, "2606:4700:104::2", 1360, 1328, 1408},
+		{"version 3 v4", 3, 1440, "1.2.3.4", 1380, 1348, 1408},
 		{"version 2 v4", 2, 1440, "1.2.3.4", 1412, 1380, 1440},
 		{"version 1 v4", 1, 1440, "1.2.3.4", 1412, 1380, 1440},
-		{"at the limit", 3, 1412, "1.2.3.4", 1384, 1352, 1412},
+		{"at the limit", 3, 1408, "1.2.3.4", 1380, 1348, 1408},
 		{"below the limit", 3, 1400, "1.2.3.4", 1372, 1340, 1400},
 		{"mtu unset", 0, 0, "1.2.3.4", 1252, 1220, 1280},
 	}
@@ -50,7 +50,7 @@ func TestResolverOverMASQUEHTTP3Limit(t *testing.T) {
 				}
 				if value, reason, _ := NewResolver(g.outbounds, g.endpoints, Policy{}).Capacity(detour); value != tc.capacity {
 					t.Fatalf("capacity %d (%s), want %d", value, reason, tc.capacity)
-				} else if limited := strings.Contains(reason, "mtu 1440, HTTP/3 limit 1412"); limited != (tc.mtu == 1440 && tc.capacity == 1412) {
+				} else if limited := strings.Contains(reason, "mtu 1440, HTTP/3 limit 1408"); limited != (tc.mtu == 1440 && tc.capacity == 1408) {
 					t.Fatalf("reason %q", reason)
 				}
 			})

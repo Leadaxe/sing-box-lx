@@ -1,13 +1,14 @@
 package masque
 
-import "github.com/sagernet/sing-box/common/lxmtu"
+import (
+	"github.com/sagernet/sing-box/common/lxmtu"
+	"github.com/sagernet/sing/common/buf"
+)
 
 // lx: SPEC 196 — the MTU of a tunnel over HTTP/3. One inner packet travels as
-// one QUIC datagram, and the QUIC library sends no packet above 1452 bytes:
-// after the QUIC overhead, the quarter stream ID (2 bytes, the HTTP client
-// opens no request numbered 16384 or more on a connection) and the context ID
-// (1 byte), an inner packet takes at most 1412 bytes. Over HTTP/2 and
-// HTTP/1.1 packets go as capsules in a stream, without that limit.
+// one QUIC datagram, which bounds its size; lxmtu.MASQUEHTTP3MTU counts the
+// bound. Over HTTP/2 and HTTP/1.1 packets go as capsules in a stream, without
+// that limit.
 
 // HTTP3MTULx is the largest inner packet a tunnel over HTTP/3 carries. The
 // alignment of the nodes above the tunnel (lx.detour.mtu_align) uses the same
@@ -29,4 +30,17 @@ func TunnelMTULx(mtu uint32, vhttp string) uint32 {
 		return HTTP3MTULx
 	}
 	return mtu
+}
+
+// refuseTooBigLx answers a packet above the limit of a tunnel over HTTP/3 with
+// an ICMP "packet too big" that names the limit, and takes the packet. Such a
+// packet comes from a forwarded flow that began over HTTP/2: the flow keeps the
+// MTU of that time. quic-go would drop it without an error, or refuse it with a
+// size that does not fit either.
+func (s *clientSession) refuseTooBigLx(packetBuffer *buf.Buffer) bool {
+	if s.datagrams == nil || packetBuffer.Len() <= HTTP3MTULx {
+		return false
+	}
+	s.handlePacketTooBig(packetBuffer, HTTP3MTULx)
+	return true
 }

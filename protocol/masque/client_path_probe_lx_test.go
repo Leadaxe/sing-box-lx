@@ -164,7 +164,7 @@ func (s *probeStand) requireLine(t *testing.T, line string) {
 }
 
 // Acceptance 2, scenario 1: an ordinary path carries the full-size ping of
-// 1412 bytes from the first second, the tunnel stays on HTTP/3.
+// 1408 bytes from the first second, the tunnel stays on HTTP/3.
 func TestClientPathProbeFine(t *testing.T) {
 	t.Parallel()
 	stand := newProbeStand(t, widePathLx, probeSharedLx, "")

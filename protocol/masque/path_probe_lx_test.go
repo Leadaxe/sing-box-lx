@@ -32,7 +32,7 @@ const (
 	probeRepeat2Lx  = "DEBUG path probe: repeat 2"
 	probeNoThirdLx  = "DEBUG path probe has no verdict, no more repeats"
 	probeNoFamilyLx = "DEBUG path probe has no target of an address family of the tunnel"
-	probeMTULx      = 1412
+	probeMTULx      = 1408
 	probeTarget1Lx  = "10.0.0.1"
 	probeTarget2Lx  = "172.16.0.1"
 	probeTarget6Lx  = "2606:4700:4700::1111"
@@ -300,7 +300,7 @@ func TestPathProbeScenario1Fine(t *testing.T) {
 		stub := newProbeStub(t, []string{probeTarget1Lx, probeTarget6Lx}, answerAll)
 		require.Equal(t, "h3", stub.open())
 		after(time.Minute)
-		require.Equal(t, []string{"10.0.0.1 64×1", "10.0.0.1 1412×1", "2606:4700:4700::1111 84×1", "2606:4700:4700::1111 1412×1"}, sent(stub.takePings()))
+		require.Equal(t, []string{"10.0.0.1 64×1", "10.0.0.1 1408×1", "2606:4700:4700::1111 84×1", "2606:4700:4700::1111 1408×1"}, sent(stub.takePings()))
 		require.Equal(t, []string{probePassedLx}, stub.journal.take())
 		// A1: no probe for the next session of the same network.
 		require.Equal(t, "h3", stub.open())
@@ -326,7 +326,7 @@ func TestPathProbeScenarios278Tight(t *testing.T) {
 		after(2 * time.Second)
 		require.Empty(t, stub.journal.take(), "the full-size ping has its third attempt left")
 		after(2 * time.Second)
-		require.Equal(t, []string{"10.0.0.1 64×1", "10.0.0.1 1412×3", "172.16.0.1 64×1", "172.16.0.1 1412×3"}, sent(stub.takePings()))
+		require.Equal(t, []string{"10.0.0.1 64×1", "10.0.0.1 1408×3", "172.16.0.1 64×1", "172.16.0.1 1408×3"}, sent(stub.takePings()))
 		require.Equal(t, []string{probeWarnLx}, stub.journal.take())
 		require.Equal(t, 1, stub.reopened)
 		for range 2 {
@@ -374,7 +374,7 @@ func TestPathProbeScenario4ListOrder(t *testing.T) {
 		})
 		stub.open()
 		after(time.Minute)
-		require.Equal(t, []string{"10.0.0.1 64×3", "10.0.0.1 1412×3", "172.16.0.1 64×1", "172.16.0.1 1412×1"}, sent(stub.takePings()))
+		require.Equal(t, []string{"10.0.0.1 64×3", "10.0.0.1 1408×3", "172.16.0.1 64×1", "172.16.0.1 1408×1"}, sent(stub.takePings()))
 		require.Equal(t, []string{probeWarnLx}, stub.journal.take())
 	})
 }
@@ -471,7 +471,7 @@ func TestPathProbeScenario9NoFamily(t *testing.T) {
 		stub.inet6 = netip.Addr{}
 		stub.open()
 		after(time.Minute)
-		require.Equal(t, []string{"10.0.0.1 64×1", "10.0.0.1 1412×1"}, sent(stub.takePings()))
+		require.Equal(t, []string{"10.0.0.1 64×1", "10.0.0.1 1408×1"}, sent(stub.takePings()))
 		require.Equal(t, []string{probePassedLx}, stub.journal.take())
 	})
 }
