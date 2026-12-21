@@ -471,7 +471,7 @@ jobs:
         with: { go-version: '${{ steps.go_pin.outputs.version }}' }
       - name: Setup Android NDK
         id: setup-ndk
-        uses: nttld/setup-ndk@v1
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1.6.0
         # lx: r28c = 28.2.13676358 — та же ревизия, что у сопровождающего локально.
         # Прежнее `r28` — НЕ алиас на последнюю: это отдельный архив от 05.02.2025
         # (r28/r28b/r28c — три разных файла), т.е. CI собирал AAR на две ревизии

@@ -31,6 +31,9 @@ on:
         required: true
         default: lx
 
+permissions:
+  contents: read
+
 jobs:
   # ---- Android AAR (libbox.aar + libbox-legacy.aar) -------------------------
   android-aar:
@@ -54,7 +57,7 @@ jobs:
           go-version: ${{ steps.go_pin.outputs.version }}
       - name: Setup Android NDK
         id: setup-ndk
-        uses: nttld/setup-ndk@v1
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1.6.0
         with:
           # lx: r28c = 28.2.13676358 — совпадает с локальным NDK. Прежнее `r28` не
           # алиас на последнюю ревизию, а отдельный архив от 05.02.2025.
