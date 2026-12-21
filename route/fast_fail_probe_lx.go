@@ -30,6 +30,10 @@ import (
 // fastFailProbePortLx is the port of the probe (§10.9).
 const fastFailProbePortLx = 443
 
+// fastFailRetryLx is the least time between probes of a node that answered
+// over neither family (PR4).
+const fastFailRetryLx = 5 * time.Minute
+
 type fastFailMarkStateLx uint8
 
 const (
@@ -46,9 +50,12 @@ type fastFailMarkLx struct {
 	at       time.Time
 	path     string
 	probing  bool
-	// silent: the last probe of a direct outbound got no answer over either
-	// family; its IPv6 goes as if there were no probe until a probe answers.
-	silent bool
+	// noAnswer: the last probe got no answer over either family (PR4). The
+	// mark stays unknown; a retry goes after traffic, at most once in
+	// fastFailRetryLx, over one pair of addresses, the next one each time.
+	noAnswer   bool
+	noAnswerAt time.Time
+	pair       int
 }
 
 // fastFailProbeOutcomeLx is the result of one probe (PR4).
@@ -115,9 +122,23 @@ func (p *fastFailProbesLx) markLocked(outbound adapter.Outbound) *fastFailMarkLx
 		mark.state = fastFailMarkUnknownLx
 		mark.at = time.Time{}
 		mark.path = path
-		mark.silent = false
+		mark.noAnswer = false
+		mark.pair = 0
 	}
 	return mark
+}
+
+// dueLocked reports whether traffic through the node starts a probe now: none
+// is in flight, and the mark is unknown or aged; after a probe without any
+// answer, not before fastFailRetryLx has passed.
+func (p *fastFailProbesLx) dueLocked(mark *fastFailMarkLx) bool {
+	if mark.probing {
+		return false
+	}
+	if mark.state != fastFailMarkUnknownLx && !p.aged(mark) {
+		return false
+	}
+	return !mark.noAnswer || p.now().Sub(mark.noAnswerAt) >= fastFailRetryLx
 }
 
 // aged reports whether the mark is older than ttl (PR6).
@@ -135,8 +156,8 @@ func (p *fastFailProbesLx) judge(outbound adapter.Outbound, probe bool) string {
 	p.access.Lock()
 	mark := p.markLocked(outbound)
 	state := mark.state
-	silent := mark.silent
-	if probe && (state == fastFailMarkUnknownLx || p.aged(mark)) {
+	pass := mark.noAnswer && fastFailWholePacketsLx(outbound)
+	if probe && p.dueLocked(mark) {
 		p.startLocked(mark)
 	}
 	p.access.Unlock()
@@ -146,7 +167,9 @@ func (p *fastFailProbesLx) judge(outbound adapter.Outbound, probe bool) string {
 	case fastFailMarkFailsLx:
 		return F.ToString("outbound/", outbound.Type(), "[", outbound.Tag(), "] does not carry IPv6: no TLS answer through it")
 	default:
-		if silent {
+		if pass {
+			// direct and endpoints: the probe leaves from the user's network,
+			// and silence there says nothing of IPv6 (PR4).
 			return ""
 		}
 		return F.ToString("outbound/", outbound.Type(), "[", outbound.Tag(), "] IPv6 is not probed yet")
@@ -161,8 +184,7 @@ func (p *fastFailProbesLx) needs(outbound adapter.Outbound) bool {
 	}
 	p.access.Lock()
 	defer p.access.Unlock()
-	mark := p.markLocked(outbound)
-	return !mark.probing && (mark.state == fastFailMarkUnknownLx || p.aged(mark))
+	return p.dueLocked(p.markLocked(outbound))
 }
 
 // traffic is the trigger of PR5: bytes were received through the node.
@@ -173,7 +195,7 @@ func (p *fastFailProbesLx) traffic(outbound adapter.Outbound) {
 	p.access.Lock()
 	defer p.access.Unlock()
 	mark := p.markLocked(outbound)
-	if mark.state == fastFailMarkUnknownLx || p.aged(mark) {
+	if p.dueLocked(mark) {
 		p.startLocked(mark)
 	}
 }
@@ -185,22 +207,53 @@ func (p *fastFailProbesLx) startLocked(mark *fastFailMarkLx) {
 		return
 	}
 	mark.probing = true
-	go p.run(mark, mark.path)
+	var pair []netip.Addr
+	if mark.noAnswer {
+		pair = p.pair(mark.pair)
+	}
+	go p.run(mark, mark.path, pair)
 }
 
-// run probes the node and sets the mark. The result is dropped when the mark
-// was reset while the probe ran: it describes the network before the change.
-func (p *fastFailProbesLx) run(mark *fastFailMarkLx, path string) {
+// pair is the retry pair number n: the n-th IPv6 and the n-th IPv4 address of
+// addresses, round the shorter list.
+func (p *fastFailProbesLx) pair(n int) []netip.Addr {
+	var ipv6, ipv4 []netip.Addr
+	for _, address := range p.config.Addresses {
+		if address.Is6() {
+			ipv6 = append(ipv6, address)
+		} else {
+			ipv4 = append(ipv4, address)
+		}
+	}
+	return []netip.Addr{ipv6[n%len(ipv6)], ipv4[n%len(ipv4)]}
+}
+
+// run probes the node and sets the mark. A retry after a probe without any
+// answer goes over pair only; any answer to it starts the full probe at once,
+// and only the full probe decides. The result is dropped when the mark was
+// reset while the probe ran: it describes the network before the change.
+func (p *fastFailProbesLx) run(mark *fastFailMarkLx, path string, pair []netip.Addr) {
 	outbound := mark.outbound
-	outcome := p.probe(outbound)
 	prefix := F.ToString("fast-fail: ipv6 probe through outbound/", outbound.Type(), "[", outbound.Tag(), "]: ")
-	switch outcome.state {
-	case fastFailMarkWorksLx:
-		p.logger.DebugContext(p.ctx, prefix, "works (", outcome.address, ", ", outcome.elapsed.Milliseconds(), " ms)")
-	case fastFailMarkFailsLx:
-		p.logger.DebugContext(p.ctx, prefix, "fails, no TLS answer in ", p.config.Timeout)
-	default:
-		p.logger.DebugContext(p.ctx, prefix, "node does not answer over IPv4 or IPv6 in ", p.config.Timeout, ", no mark")
+	var outcome fastFailProbeOutcomeLx
+	full := true
+	if pair != nil {
+		outcome = p.probe(outbound, pair)
+		full = outcome.state != fastFailMarkUnknownLx
+		if !full {
+			p.logger.DebugContext(p.ctx, prefix, "pair ", pair[0], ", ", pair[1], " does not answer, next in ", int(fastFailRetryLx.Minutes()), "m")
+		}
+	}
+	if full {
+		outcome = p.probe(outbound, p.config.Addresses)
+		switch outcome.state {
+		case fastFailMarkWorksLx:
+			p.logger.DebugContext(p.ctx, prefix, "works (", outcome.address, ", ", outcome.elapsed.Milliseconds(), " ms)")
+		case fastFailMarkFailsLx:
+			p.logger.DebugContext(p.ctx, prefix, "fails, no TLS answer in ", p.config.Timeout)
+		default:
+			p.logger.DebugContext(p.ctx, prefix, "node does not answer over IPv4 or IPv6 in ", p.config.Timeout, ", no mark")
+		}
 	}
 	p.access.Lock()
 	defer p.access.Unlock()
@@ -209,35 +262,38 @@ func (p *fastFailProbesLx) run(mark *fastFailMarkLx, path string) {
 		return
 	}
 	if outcome.state == fastFailMarkUnknownLx {
-		// A direct outbound that answers over neither family is a network
-		// without a way out, not a missing IPv6: nothing is refused for it.
-		mark.silent = outbound.Type() == C.TypeDirect
+		if pair != nil {
+			mark.pair++
+		}
+		mark.noAnswer = true
+		mark.noAnswerAt = p.now()
 		return
 	}
 	mark.state = outcome.state
 	mark.at = p.now()
-	mark.silent = false
+	mark.noAnswer = false
+	mark.pair = 0
 }
 
 // probe is PR4: a handshake to every address at once. Any IPv6 answer is
 // works; an IPv4 answer and no IPv6 one within the timeout is fails; no answer
 // at all leaves the mark unknown.
-func (p *fastFailProbesLx) probe(outbound adapter.Outbound) fastFailProbeOutcomeLx {
+func (p *fastFailProbesLx) probe(outbound adapter.Outbound, addresses []netip.Addr) fastFailProbeOutcomeLx {
 	ctx, cancel := context.WithTimeout(p.ctx, p.config.Timeout)
 	defer cancel()
 	type answer struct {
 		address netip.Addr
 		err     error
 	}
-	answers := make(chan answer, len(p.config.Addresses))
+	answers := make(chan answer, len(addresses))
 	started := p.now()
-	for _, address := range p.config.Addresses {
+	for _, address := range addresses {
 		go func(address netip.Addr) {
 			answers <- answer{address: address, err: p.handshake(ctx, outbound, address)}
 		}(address)
 	}
 	var control bool
-	for range p.config.Addresses {
+	for range addresses {
 		result := <-answers
 		if result.err != nil {
 			continue

@@ -145,6 +145,8 @@ type ffHandshake struct {
 	calls   atomic.Int32
 	hold    chan struct{}
 	dialed  []string
+	// addresses are the addresses dialed, in the order of the calls.
+	addresses []netip.Addr
 }
 
 func (h *ffHandshake) answer(addresses ...string) {
@@ -170,10 +172,22 @@ func (h *ffHandshake) release() {
 	h.hold = nil
 }
 
+// since is the set of addresses dialed after the call number from.
+func (h *ffHandshake) since(from int32) map[string]bool {
+	h.access.Lock()
+	defer h.access.Unlock()
+	dialed := make(map[string]bool)
+	for _, address := range h.addresses[from:] {
+		dialed[address.String()] = true
+	}
+	return dialed
+}
+
 func (h *ffHandshake) handshake(ctx context.Context, outbound adapter.Outbound, address netip.Addr) error {
 	h.calls.Add(1)
 	h.access.Lock()
 	h.dialed = append(h.dialed, outbound.Tag())
+	h.addresses = append(h.addresses, address)
 	answered := h.answers[address]
 	hold := h.hold
 	h.access.Unlock()
@@ -450,52 +464,155 @@ func TestFastFail_PR4_AnyIPv6Answer(t *testing.T) {
 }
 
 // S37, Q4: a node that answers over neither family sets no mark; the next
-// traffic probes again.
+// ffSilent runs the first probe of final with no answer at all.
+func ffSilent(t *testing.T, router *ffProbeRouter, final string, first adapter.PreMatchAction) {
+	t.Helper()
+	router.handshake.answer()
+	ffRun(t, router.Router, ffCase{name: "not probed yet", destination: ffGlobalV6, want: ffReject})
+	router.wait(t, final)
+	if router.state(final) != fastFailMarkUnknownLx {
+		t.Fatalf("mark %d, want unknown", router.state(final))
+	}
+	ffRun(t, router.Router, ffCase{name: "after no answer", destination: ffGlobalV6, want: first})
+	router.wait(t, final)
+}
+
+// ffPair runs one flow after the pause and checks that it dialed the pair
+// alone.
+func ffPair(t *testing.T, router *ffProbeRouter, final string, want adapter.PreMatchAction, ipv6, ipv4 string) {
+	t.Helper()
+	calls := router.handshake.calls.Load()
+	router.advance(fastFailRetryLx)
+	ffRun(t, router.Router, ffCase{name: "pair " + ipv6, destination: ffGlobalV6, want: want})
+	router.wait(t, final)
+	dialed := router.handshake.since(calls)
+	if len(dialed) != 2 || !dialed[ipv6] || !dialed[ipv4] {
+		t.Fatalf("the retry dialed %v, want %s and %s", dialed, ipv6, ipv4)
+	}
+	router.expectLine(t, "pair "+ipv6+", "+ipv4+" does not answer, next in 5m")
+}
+
+// S37, PR4, PR5: a node that answers over neither family gets no mark and
+// stays refused; the traffic retries one pair at most once in 5 minutes,
+// provider by provider in turn.
 func TestFastFail_S37_NodeDown(t *testing.T) {
 	router := newFastFailProbeRouterLx(t, ffAll(t), "vless-node", `[]`)
-	router.handshake.answer()
-	ffRun(t, router.Router, ffCase{name: "unknown", destination: ffGlobalV6, want: ffReject})
-	router.wait(t, "vless-node")
-	if router.state("vless-node") != fastFailMarkUnknownLx {
-		t.Fatalf("mark %d, want unknown", router.state("vless-node"))
-	}
+	ffSilent(t, router, "vless-node", ffReject)
 	router.expectLine(t, "fast-fail: ipv6 probe through outbound/vless[vless-node]: node does not answer over IPv4 or IPv6 in 5s, no mark")
 	calls := router.handshake.calls.Load()
-	router.handshake.answer("2606:4700:4700::1111")
-	ffRun(t, router.Router, ffCase{name: "still unknown", destination: ffGlobalV6, want: ffReject})
-	router.wait(t, "vless-node")
-	if router.handshake.calls.Load() == calls {
-		t.Fatal("the next traffic does not probe again")
+	router.advance(fastFailRetryLx - time.Second)
+	ffRun(t, router.Router, ffCase{name: "within the pause", destination: ffGlobalV6, want: ffReject})
+	if router.handshake.calls.Load() != calls {
+		t.Fatal("a probe within the pause")
 	}
-	if router.state("vless-node") != fastFailMarkWorksLx {
-		t.Fatalf("mark %d, want works", router.state("vless-node"))
+	router.advance(-(fastFailRetryLx - time.Second))
+	ffPair(t, router, "vless-node", ffReject, "2606:4700:4700::1111", "1.1.1.1")
+	ffPair(t, router, "vless-node", ffReject, "2001:4860:4860::8888", "8.8.8.8")
+	ffPair(t, router, "vless-node", ffReject, "2400:3200::1", "223.5.5.5")
+	ffPair(t, router, "vless-node", ffReject, "2606:4700:4700::1111", "1.1.1.1")
+}
+
+// PR5: pair k is the k-th address of each family, each wrapped by its own
+// length.
+func TestFastFail_PR5_PairsWrapByFamily(t *testing.T) {
+	fastFail := ffAll(t)
+	fastFail.Probe.Addresses = []netip.Addr{
+		netip.MustParseAddr("2606:4700:4700::1111"), netip.MustParseAddr("1.1.1.1"),
+		netip.MustParseAddr("8.8.8.8"), netip.MustParseAddr("223.5.5.5"),
+	}
+	router := newFastFailProbeRouterLx(t, fastFail, "vless-node", `[]`)
+	ffSilent(t, router, "vless-node", ffReject)
+	ffPair(t, router, "vless-node", ffReject, "2606:4700:4700::1111", "1.1.1.1")
+	ffPair(t, router, "vless-node", ffReject, "2606:4700:4700::1111", "8.8.8.8")
+	ffPair(t, router, "vless-node", ffReject, "2606:4700:4700::1111", "223.5.5.5")
+	ffPair(t, router, "vless-node", ffReject, "2606:4700:4700::1111", "1.1.1.1")
+}
+
+// S38, PR4: direct that answers over neither family is "no answer": its IPv6
+// goes as if there were no probe; the pair retry goes on in turn.
+func TestFastFail_S38_DirectNoAnswer(t *testing.T) {
+	router := newFastFailProbeRouterLx(t, ffAll(t), "direct-if", `[]`, ffDirectIf())
+	ffSilent(t, router, "direct-if", ffContinue)
+	router.expectLine(t, "fast-fail: ipv6 probe through outbound/direct[direct-if]: node does not answer over IPv4 or IPv6 in 5s, no mark")
+	ffPair(t, router, "direct-if", ffContinue, "2606:4700:4700::1111", "1.1.1.1")
+	ffPair(t, router, "direct-if", ffContinue, "2001:4860:4860::8888", "8.8.8.8")
+	// The pair answers over IPv4: the full probe at once, and it decides.
+	router.handshake.answer("2400:3200::1", "223.5.5.5", "1.1.1.1")
+	calls := router.handshake.calls.Load()
+	router.advance(fastFailRetryLx)
+	ffRun(t, router.Router, ffCase{name: "the pair answers", destination: ffGlobalV6, want: ffContinue})
+	router.wait(t, "direct-if")
+	if dialed := router.handshake.since(calls); len(dialed) != 6 {
+		t.Fatalf("a pair that answered did not start the full probe: %v", dialed)
+	}
+	if router.state("direct-if") != fastFailMarkWorksLx {
+		t.Fatalf("mark %d, want works", router.state("direct-if"))
 	}
 }
 
-// S37 for direct (owner's amendment 2026-12-22): a direct outbound that answers
-// over neither family gets no mark, and its IPv6 goes as if there were no
-// probe; the next traffic probes again, and an answer decides as usual.
-func TestFastFail_S37_DirectNoAnswer(t *testing.T) {
-	router := newFastFailProbeRouterLx(t, ffAll(t), "direct-if", `[]`, ffDirectIf())
+// PR4: an endpoint out of exclude is judged like direct on silence.
+func TestFastFail_PR4_EndpointNoAnswer(t *testing.T) {
+	endpoint := &ffEndpoint{ffTunnel: ffTunnel{ffFlow: ffFlow{ffOutbound: ffOutbound{C.TypeWireGuard, "wg-silent"}, preMatch: adapter.PreMatchFlow},
+		inet4: netip.MustParseAddr("10.0.0.2"), inet6: netip.MustParseAddr("fd00::2"), mtu: 1408, allowed: ffAllowAll}, detour: "detour-a"}
+	fastFail := ffAll(t)
+	fastFail.Probe.Exclude = map[string]bool{}
+	router := newFastFailProbeRouterLx(t, fastFail, "wg-silent", `[]`, endpoint, &ffOutbound{C.TypeVLESS, "detour-a"})
+	ffSilent(t, router, "wg-silent", ffFlowed)
+}
+
+// PR5, PR6: an aged mark whose probe got no answer keeps acting, and the
+// retry goes by pairs after the pause, not with every flow.
+func TestFastFail_PR5_AgedNoAnswer(t *testing.T) {
+	router := newFastFailProbeRouterLx(t, ffAll(t), "vless-node", `[]`)
+	ffRun(t, router.Router, ffCase{name: "unknown", destination: ffGlobalV6, want: ffReject})
+	router.wait(t, "vless-node")
 	router.handshake.answer()
-	ffRun(t, router.Router, ffCase{name: "not probed yet", destination: ffGlobalV6, want: ffReject})
-	router.wait(t, "direct-if")
-	router.expectLine(t, "fast-fail: ipv6 probe through outbound/direct[direct-if]: node does not answer over IPv4 or IPv6 in 5s, no mark")
-	if router.state("direct-if") != fastFailMarkUnknownLx {
-		t.Fatalf("mark %d, want unknown", router.state("direct-if"))
-	}
+	router.advance(31 * time.Minute)
+	ffRun(t, router.Router, ffCase{name: "aged works", destination: ffGlobalV6, want: ffContinue})
+	router.wait(t, "vless-node")
 	calls := router.handshake.calls.Load()
-	ffRun(t, router.Router, ffCase{name: "no answer: IPv6 goes", destination: ffGlobalV6, want: ffContinue})
-	router.wait(t, "direct-if")
-	if router.handshake.calls.Load() == calls {
-		t.Fatal("the next traffic does not probe again")
+	ffRun(t, router.Router, ffCase{name: "no answer, the aged mark acts", destination: ffGlobalV6, want: ffContinue})
+	if router.handshake.calls.Load() != calls {
+		t.Fatal("a full probe with every flow after no answer")
 	}
-	ffRun(t, router.Router, ffCase{name: "still no answer: IPv6 goes", destination: ffGlobalV6, want: ffContinue})
+	ffPair(t, router, "vless-node", ffContinue, "2606:4700:4700::1111", "1.1.1.1")
+}
+
+// S39, PR5: the server comes back during the pause: refused until the next
+// retry; the pair answers over IPv4 and the full probe sets the mark.
+func TestFastFail_S39_NodeBack(t *testing.T) {
+	router := newFastFailProbeRouterLx(t, ffAll(t), "vless-node", `[]`)
+	ffSilent(t, router, "vless-node", ffReject)
+	router.handshake.answer("1.1.1.1", "2001:4860:4860::8888")
+	router.advance(time.Minute)
+	ffRun(t, router.Router, ffCase{name: "back, within the pause", destination: ffGlobalV6, want: ffReject})
+	calls := router.handshake.calls.Load()
+	router.advance(fastFailRetryLx)
+	ffRun(t, router.Router, ffCase{name: "the retry", destination: ffGlobalV6, want: ffReject})
+	router.wait(t, "vless-node")
+	if dialed := router.handshake.since(calls); len(dialed) != 6 {
+		t.Fatalf("the full probe did not follow the pair: %v", dialed)
+	}
+	if router.hasLine("does not answer, next in") {
+		t.Fatal("a pair that answered is logged as silent")
+	}
+	router.expectLine(t, "works (2001:4860:4860::8888, ")
+	ffRun(t, router.Router, ffCase{name: "works", destination: ffGlobalV6, want: ffContinue})
+}
+
+// S40, PR7: a network change during the pause drops it: the next probe is
+// full and goes at once.
+func TestFastFail_S40_ResetDropsThePause(t *testing.T) {
+	router := newFastFailProbeRouterLx(t, ffAll(t), "direct-if", `[]`, ffDirectIf())
+	ffSilent(t, router, "direct-if", ffContinue)
+	ffPair(t, router, "direct-if", ffContinue, "2606:4700:4700::1111", "1.1.1.1")
+	calls := router.handshake.calls.Load()
+	router.network.set("rmnet0", 7, "10.20.30.40/32", "2a00:2::5/64")
+	ffRun(t, router.Router, ffCase{name: "reset: unknown", destination: ffGlobalV6, want: ffReject})
 	router.wait(t, "direct-if")
-	router.handshake.answer("1.1.1.1")
-	ffRun(t, router.Router, ffCase{name: "IPv4 answers this time", destination: ffGlobalV6, want: ffContinue})
-	router.wait(t, "direct-if")
-	ffRun(t, router.Router, ffCase{name: "fails", destination: ffGlobalV6, want: ffReject})
+	if dialed := router.handshake.since(calls); len(dialed) != 6 {
+		t.Fatalf("the reset did not start the full probe at once: %v", dialed)
+	}
 }
 
 // S35, PR6: an aged mark acts as it is, and the flow starts a probe.
