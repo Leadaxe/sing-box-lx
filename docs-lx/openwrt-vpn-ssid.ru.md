@@ -303,7 +303,7 @@ ls /sys/class/net/br-lxdvpn/brif/        # ожидаем phy0-ap1, phy1-ap1
 | `include_interface: ["br-lxdvpn"]` | Гарантия изоляции. `auto_route` сам по себе жадный и увёл бы в туннель весь хост. Фильтр сужает его до одного моста; `br-lan` и трафик роутера не затрагиваются. Здесь пишется имя моста VPN-сегмента, ничего больше |
 | `auto_route: true` | ядро само прописывает policy-routing вместо ручных `ip rule` |
 | `strict_route: false` | строгий режим ставит дополнительные блокирующие правила, на роутере с fw4 это лишний источник конфликтов |
-| `stack: "system"` | системный стек вместо gvisor быстрее на слабом CPU; цена — TCP-нюанс из [§8.1](#81-без-sbtun_tcp-fw4-молча-роняет-tcp-при-stack-system) |
+| `stack: "system"` | TCP обрабатывает ядро Linux, а не ядро sing-box; цена — TCP-нюанс из [§8.1](#81-без-sbtun_tcp-fw4-молча-роняет-tcp-при-stack-system). Ключ объявлен устаревшим, при старте об этом предупреждает лог; без него работает собственный TCP/IP-стек sing-box |
 | `mtu: 1400` | запас под оверхед будущего upstream (WG/VLESS), чтобы не переделывать при замене outbound |
 | `address: 172.19.0.1/30` | служебная p2p-подсеть туннеля |
 
@@ -394,6 +394,8 @@ nft list ruleset | grep -A2 Allow-sbtun-systemstack-tcp
 отклоняется. UDP/ICMP этим путём не идут, их sing-box читает прямо из tun-fd,
 поэтому сбой и затрагивает только TCP. `sbtun_tcp` — точечный ACCEPT на адрес
 туннеля по TCP; fail-closed при этом сохраняется.
+
+Без ключа `stack` sing-box читает из tun-fd и TCP, и правило `sbtun_tcp` не нужно.
 
 > ⚠️ Правило привязано к IP. Смена `address` у tun-inbound, в том числе чужим
 > apply, ломает его: клиенты получают `connection refused` на любой TCP при

@@ -51,7 +51,7 @@ normal answers.
 > more; the first answer wins. In upstream the query goes once, and a lost datagram costs the
 > whole timeout. A server that is down fails at the same moment as in upstream. This holds for
 > every server over plain UDP, in a group or alone: the `udp` type, `local`, `dhcp`, `resolved`
-> and the DNS of Tailscale, OpenVPN and OpenConnect. `tcp`, `tls`, `https`, `h3` and `quic`
+> and the DNS of Tailscale, OpenVPN, OpenConnect, IKEv2 and SSTP. `tcp`, `tls`, `https`, `h3` and `quic`
 > servers send a query once: their transport resends lost packets itself.
 
 The group remembers servers' errors and wins, each record for its own time. An error is
@@ -114,7 +114,7 @@ group tag. Every query carries a probe trace: the path through groups, the outco
 went to everyone) and `survival` (no clean servers) flags.
 
 `GetDNSGroups` (a build with `with_lx_command`,
-[lx-config §8](lx-observability.md)) returns for every server of
+[lx-observability](lx-observability.md)) returns for every server of
 the group: whether it is clean, how many errors are remembered and when the last one was, how
 many wins, the time of the last answer and whether it is current.
 

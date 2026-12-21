@@ -48,9 +48,8 @@ Callouts in the text are marked by type:
 - 🧭 TL;DR: the section's conclusion in a few sentences;
 - 📖 normative source.
 
-The `trusttunnel` type ships in the desktop and router release binaries
-since lx.21. The Android AAR does not carry it
-([§5.1](#51-status-and-builds)).
+The `trusttunnel` type ships in every release build: the desktop and
+router binaries and the Android AAR ([§5.1](#51-status-and-builds)).
 
 ## Table of contents
 
@@ -651,9 +650,8 @@ seconds is two wake-ups a minute all night, even when the user is doing
 nothing. Under the [ENERGY](../SPECS/FEATURES/008-ENERGY/FEATURE.md)
 feature rule, an idle node sends nothing, whatever the config. The price
 is that the first dial after a long idle opens a new session: one TLS or
-QUIC handshake. The Android AAR does not carry TrustTunnel yet, but a
-laptop on battery pays for wake-ups the same way. The whole energy model is
-in [lx-energy](lx-energy.md).
+QUIC handshake. A laptop on battery pays for wake-ups the same way as a
+phone. The whole energy model is in [lx-energy](lx-energy.md).
 
 **Groups.** `urltest`, including its `mode: failover`, picks a node by the
 results of dials. If a node failure is visible only on the first read, the
@@ -674,8 +672,7 @@ had closed reported the node as available.
 |---|---|
 | State | Ships since lx.21 |
 | Build tag | `with_trusttunnel`, in `LX_TAGS` since 2026-10-16; HTTP/3 also needs `with_quic`, which is in the set |
-| Where it is | Desktop binaries and static router builds |
-| Where it is not | The Android AAR (LxBox) |
+| Where it is | Desktop binaries, static router builds, the Android AAR |
 | Without the tag | `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` when the config loads; the rest of the core is upstream byte for byte |
 | In the UI | The Clash API and libbox label the type "TrustTunnel" |
 | Discussion | [Leadaxe/sing-box-lx#46](https://github.com/Leadaxe/sing-box-lx/issues/46) |
@@ -702,8 +699,8 @@ dependency on sing-box internals can be lifted into its own `sing-*` style
 module, sent upstream, or taken by husi and NekoBox as is. If a review
 finds a sing-box type in the core, the review fails.
 
-Edits to upstream files are 10 lines in marked `// lx:` blocks: 6 in
-`include/registry.go` (outbound and inbound registration) and 4 in
+Edits to upstream files are short marked `// lx:` blocks: two in
+`include/registry.go` (outbound and inbound registration) and two in
 `constant/proxy.go` (the type constant and the UI label). The new files are
 named and laid out the way upstream lays out a tagged protocol (`naive`,
 `tailscale`, `cloudflared`), without `_lx` suffixes.
@@ -807,10 +804,6 @@ Also verified there:
   picks HTTP/2 and works.
 - A route rule `ip_is_private` + `reject` on the inbound blocks a private
   target, while the internet through the same inbound keeps working.
-
-Not verified: a live server on the internet (own VPS or a public one),
-ICMP on the client (CLI 1.1.11 has no setting for it), the 600 s idle
-timeout of the inbound over HTTP/3.
 
 ## 5.6 What is not supported
 
@@ -1011,7 +1004,7 @@ the node:
 | `uTLS is not supported with quic` | `quic: true` together with `tls.utls` | Remove `utls` or pick HTTP/2 |
 | `tls.alpn must contain h2` | An explicit `tls.alpn` without the needed value | Remove `alpn` or add `h2` (`h3` with `quic`) |
 | `trusttunnel: HTTP/3 requires the with_quic build tag` | A custom build without `with_quic` | Build with the tag or switch to HTTP/2 |
-| `trusttunnel is not included in this build…` | A build without `with_trusttunnel`, for example the Android AAR | Use a release desktop or router binary |
+| `trusttunnel is not included in this build…` | A custom build without `with_trusttunnel` | Build with the tag or use a release build |
 | `outbounds[N].network: unknown network: icmp` | `icmp` in `network` | Remove it: ICMP is not tunnelled |
 
 ## 6.6 Moving a node over from the AdGuard VPN app
@@ -1040,8 +1033,7 @@ expiration times, licence status, the key exchange group.
   sends in SNI, the domain of some large site. The server accepts it and
   presents a certificate for its own name, the one shown in
   `Remote identifier`. The SNI and the certificate do not match, so
-  verification is off: `tls.insecure: true`. Whether `tls.server_name` set
-  to `Remote identifier` would work with verification on was not checked.
+  verification is off: `tls.insecure: true`.
 - **No `client_random` rules.** The server admits a ClientHello without
   them ([§3.4](#34-we-do-not-support-client_random-rules) does not get in
   the way).

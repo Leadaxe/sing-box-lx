@@ -107,8 +107,9 @@ Three things follow:
 
 An outbound that carries IP packets itself can take the app's packets as they are, without a
 second connection. The core calls this flow: packets go straight into the tunnel, as through a
-router. The `wireguard` (WireGuard, AmneziaWG), `tailscale`, `openvpn` and `openconnect`
-endpoints and the `bridge` outbound support it; `direct` supports it for ICMP only. The decision
+router. The tunnel endpoints support it — `wireguard` (WireGuard, AmneziaWG), `tailscale`,
+`masque-client`, `openvpn-client`, `openconnect`, `ikev2-client`, `sstp-client` — and so does the
+`bridge` outbound; `direct` supports it for ICMP only. The decision
 is made in the early pass ([section 3](#3-the-rules-run-twice)): a rule names the outbound, and
 the outbound answers whether to carry the flow as packets.
 
@@ -120,7 +121,7 @@ A tunnel that has no address of the destination's IP version (WireGuard with an 
 only, given a flow to an IPv6 address) cannot send that flow's packets. The core then does not
 refuse; it accepts the flow the ordinary way: the first connection with the app, then an attempt
 at the second one through the same tunnel, which fails. What the app gets depends on the stack:
-TCP on `system` — a break, on `gvisor` without sniffing — a refusal; UDP on `system` — silence
+TCP on the own stack without sniffing — a refusal, on `system` — a break; UDP on `system` — silence
 ([section 3](#when-the-app-gets-connected), [section 7](#7-a-udp-refusal-is-sent-only-by-whoever-knows-about-the-failure)).
 [`lx.fast_fail`](#8-lxfast_fail-a-refusal-from-an-outbound-that-cannot-deliver-the-connection) covers
 this case, and with its IPv6 probe also a proxy node whose server has no IPv6.
@@ -131,19 +132,25 @@ The core walks `route.rules` twice, and each pass has different data.
 
 The **early pass** (pre-match in the sing-box documentation) runs on the first packet of a new
 flow: a TCP SYN or the first UDP datagram, before the app has been answered. It runs on the `tun`
-inbound, in the `auto_redirect` queue on Linux, and for L3 traffic of WireGuard, OpenVPN and
-OpenConnect endpoint peers. Here a refusal is always possible: the SYN has not been answered yet.
+inbound, in the `auto_redirect` queue on Linux, and for L3 traffic that comes from the peers of
+tunnel endpoints. Here a refusal is always possible: the SYN has not been answered yet.
 The early pass ends in one of these outcomes: accept the flow, carry it as packets, let it past
 the core (`bypass`), refuse, drop silently, or hand it to the core's DNS server.
 
 The **main pass** runs on an accepted flow. For TCP, the first connection is up or coming up by
 now ([below](#when-the-app-gets-connected)). Here the core sniffs the data, chooses the outbound
 and dials. A refusal is possible here only while the app has not been told "connected": on the
-`gvisor` stack without sniffing. On `system` and after a `sniff` line the core can only close or
+own stack without sniffing. On `system` and after a `sniff` line the core can only close or
 reset the connection.
 
 Proxy inbounds (`mixed`, `socks`, `http`) get only the main pass: the app has already connected
 to the core over the proxy protocol, and a failed dial reaches it as a proxy error.
+
+A connection from a tunnel peer to the device's own tunnel address goes through the rules too, as
+a connection with the endpoint's tag as `inbound` and `127.0.0.1` or `::1` as the destination. A
+`reject` refuses it; `direct` or no matching rule delivers it, and on the own stack the program on the device
+sees the peer's real address
+([connections from a peer to the device](../SPECS/TASKS/188-HOST_INGRESS_RULES/SPEC.md)).
 
 ### What each action does in the two passes
 
@@ -169,26 +176,35 @@ connection (`reject` by `ip_version`), set `"no_drop": true`. An outbound refusa
 [`lx.fast_fail`](#8-lxfast_fail-a-refusal-from-an-outbound-that-cannot-deliver-the-connection) is not
 subject to this counter and stays a refusal however often it comes.
 
+A QUIC connection refused by a `reject` rule stays refused: a repeat with the same source and
+destination address and port is refused at once, without sniffing, until 30 seconds pass without a
+new attempt. A repeat carries only a part of the ClientHello, and without this the core would not
+find the name in it and the connection would get past a rule by domain
+([memory of a refused QUIC connection](../SPECS/TASKS/191-QUIC_REFUSAL_MEMORY/SPEC.md)).
+
 📖 The early pass in the sing-box documentation —
-[Pre-match](https://sing-box.sagernet.org/configuration/shared/pre-match/); the actions —
-[Rule Action](https://sing-box.sagernet.org/configuration/route/rule_action/).
+[Pre-match](https://sing-box.sagernet.org/en/docs/configuration/shared/pre-match/); the actions —
+[Rule Action](https://sing-box.sagernet.org/en/docs/configuration/route/rule_action/).
 
 ### When the app gets "connected"
 
-This depends on the `tun` stack (`stack`) and on whether a `sniff` line matched above:
+This depends on the `tun` stack and on whether a `sniff` line matched above. There are two stacks.
+The core's own one works when `stack` is not set; `go`, `gvisor` and `mixed` give the same stack.
+`system` hands TCP to the OS. The `stack` key is deprecated: any value of it writes a warning to
+the log.
 
 | Stack | `sniff` line matched | App gets "connected" | Failed dial in the main pass |
 |---|---|---|---|
 | `system` | either way | right after the flow is accepted: the OS completes the handshake | break |
-| `gvisor` | no | after the outbound dials successfully | refusal |
-| `gvisor` | yes | before sniffing: there is no data without a handshake. On ports where the server speaks first — after the dial: there is no sniffing there | break; on such ports — refusal |
-| `mixed` | — | TCP like `system`, UDP like `gvisor` | TCP — break |
+| own | no | after the outbound dials successfully | refusal |
+| own | yes | before sniffing: there is no data without a handshake. On ports where the server speaks first — after the dial: there is no sniffing there | break; on such ports — refusal |
 
 Through a proxy node the dial succeeds even when the node's server cannot reach the address: on
-the stand below, a VLESS node whose server had no IPv6 gave a break on every stack, including
-`gvisor` without sniffing.
+the stand below, a VLESS node whose server had no IPv6 gave a break on every stack, also where
+the core holds the answer until the dial.
 
-Measured on the 2026-12-19 stand (Linux, network namespaces, network latency under a millisecond;
+Measured on the 2026-12-19 stand of the 1.14 line, whose `gvisor` stack holds the answer until the
+dial as the own stack does here (Linux, network namespaces, network latency under a millisecond;
 `curl` to an IPv6 address with no route; "dual-stack" is `curl` to a name with both an IPv6 and an
 IPv4 address):
 
@@ -284,8 +300,8 @@ will not arrive has to send the app an ICMP "unreachable":
 
 - the core in the early pass — by a `reject` rule (on the 2026-12-19 stand, ICMP in 3–5 ms on
   every stack) or by `lx.fast_fail` (ICMP in 4 ms);
-- the `gvisor` stack (and UDP in `mixed`), when the outbound could not open the second
-  connection: UDP over IPv6 through WireGuard without IPv6 got ICMP in 5–9 ms;
+- the own stack, when the outbound could not open the second connection (on the stand, `gvisor` of
+  the 1.14 line: UDP over IPv6 through WireGuard without IPv6 got ICMP in 5–9 ms);
 - nobody: the `system` stack stays silent in the same case, and the app waits for its timeout (3 s
   on the stand).
 
@@ -426,8 +442,9 @@ comes after them.
   for no refusal.
 - A node with `detour` is checked itself: the `detour` under it carries the tunnel, not the app's
   connection.
-- Never refuse: `bridge`, `masque-server`, the server `openvpn`, `chain`, `block`. Proxy
-  protocols (VLESS, Trojan, Shadowsocks and the rest) refuse only by `network` and by the probe.
+- Never refuse: `bridge`, `masque-server`, `openvpn-server`, `chain`, `block`. Proxy
+  protocols (VLESS, Trojan, Shadowsocks and the rest) and the `ikev2-client` and `sstp-client`
+  endpoints refuse only by `network` and by the probe.
 - WireGuard with no `allowed_ips` at all, with the `allowed_ips` check on, refuses every
   address: the tunnel has nowhere to send it.
 - A destination that `route-options` replaced with a name (`override_address` with a domain) is
@@ -538,7 +555,7 @@ rules by name, dialing.
   gets "connection refused" and moves on to the next address.
 - UDP: ICMP port unreachable from the destination address. A connected UDP socket gets
   "connection refused" on the next call.
-- The same on the `system`, `gvisor` and `mixed` stacks and in the `auto_redirect` queue. In the
+- The same on the own stack, on `system` and in the `auto_redirect` queue. In the
   `auto_redirect` queue the Linux kernel sends the TCP RST.
 - A repeated SYN or datagram of the same flow (same addresses and ports) gets the same answer
   without a new check while the flow keeps sending: TCP — a short term for an unfinished
@@ -778,7 +795,7 @@ or stay silent. The app gets "connection refused" only on a SYN that has not bee
 
 **Hold the app's answer until the dial when `sniff` is in place.** For TCP with sniffing the order
 is set by the protocol: handshake, data, name, rules, dial. The name arrives in the data, and the
-data arrives after the handshake. The `gvisor` stack holds the answer until the dial only without
+data arrives after the handshake. The own stack holds the answer until the dial only without
 sniffing ([section 3](#when-the-app-gets-connected)).
 
 **Carry TCP as packets and sniff it.** Packet mode is chosen in the early pass, on the SYN, and

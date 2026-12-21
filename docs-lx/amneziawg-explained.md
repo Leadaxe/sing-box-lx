@@ -403,11 +403,12 @@ Obfuscation lives not in sing-box but in a fork of `wireguard-go`
 ([Leadaxe/wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx),
 submodule `submodules/wireguard-go`, `replace` in `go.mod`). It is a
 three-way graft: the `amneziawg-go` obfuscation is ported on top of
-`sagernet/wireguard-go`, which sing-box is built on. The whole change is
-confined to `device/`: ten new files (magic header generator, CPS chains,
-junk, codecs) and six modified ones (AWG state in `device.go`, obfuscation
-insertion in `send.go`, stripping in `receive.go`, UAPI). `conn/` and `tun/`
-are taken from upstream unchanged.
+`sagernet/wireguard-go`, which sing-box is built on. All the obfuscation
+lives in `device/`: new files (magic header generator, CPS chains,
+junk, codecs) and changes to existing ones (AWG state in `device.go`, obfuscation
+insertion in `send.go`, stripping in `receive.go`, UAPI). In `conn/` the fork
+only changes how the UDP socket is opened and bound; `tun/` is taken from
+upstream unchanged.
 
 sing-box only passes the parameters through: fields at the endpoint
 root (`option/wireguard_awg.go`) are read, validated and sent to the device
@@ -475,7 +476,7 @@ combine `random_trailers` with wide `h1`–`h4` ranges.
 ## 6.4 The AWG3 wrapper covers every send path
 
 A data packet enters the device by more than one path: a read from TUN,
-injection from the gVisor stack (`InputPacket`), a priority message,
+injection from the core's router (`InputPackets`), a priority message,
 keepalive. The reference implementation obfuscates the main path. In the
 fork the AWG3 wrapper applies to all of them, including the first batch
 after startup that was read before the config was applied. That batch is
@@ -580,8 +581,8 @@ Key mapping:
 
 | `awg.conf` | sing-box-lx | Where it is described |
 |---|---|---|
-| `[Interface] PrivateKey`, `Address` | `private_key`, `address` | [`private_key`](../docs/configuration/endpoint/wireguard.md#private_key), [`address`](../docs/configuration/endpoint/wireguard.md#address) |
-| `[Interface] MTU` | `mtu` | [`mtu`](../docs/configuration/endpoint/wireguard.md#mtu); budget: §5, [parameter reference §2.6](protocols-transports.md#26-mtu-budget) |
+| `[Interface] PrivateKey`, `Address` | `private_key`, `address` | [`private_key`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#private_key), [`address`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#address) |
+| `[Interface] MTU` | `mtu` | [`mtu`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#mtu); budget: §5, [parameter reference §2.6](protocols-transports.md#26-mtu-budget) |
 | `Jc`, `Jmin`, `Jmax` | `jc`, `jmin`, `jmax` | [§2.2 Junk](protocols-transports.md#22-junk--signature-fields), §2.1 |
 | `S1`–`S4` | `s1`–`s4` | same, §2.2 |
 | `H1 = N` | `"h1": N` (number) | [§2.3 Magic](protocols-transports.md#23-magic-headers-h1h4), §2.3 |
@@ -592,10 +593,10 @@ Key mapping:
 | `ContentPaddingAddition`, `RandomTrailers`, `DisableCookies` | `content_padding_addition`, `random_trailers`, `disable_cookies` | same, §4.2–§4.3 |
 | `RekeyAfterTime` … `MaxHandshakeAttempts` | `rekey_after_time` … `max_handshake_attempts` | same, §4.3 |
 | `AdvancedSecurity` | none | a server knob for parsing incoming traffic, not needed by the client |
-| `[Peer] PublicKey`, `PresharedKey` | `peers[].public_key`, `pre_shared_key` | [`peers`](../docs/configuration/endpoint/wireguard.md#peers) |
-| `[Peer] Endpoint host:port` | `peers[].address` + `peers[].port` | [`peers.address`](../docs/configuration/endpoint/wireguard.md#peersaddress) |
-| `[Peer] AllowedIPs` | `peers[].allowed_ips` | [`peers.allowed_ips`](../docs/configuration/endpoint/wireguard.md#peersallowed_ips) |
-| `[Peer] PersistentKeepalive = N` or `N-M` | `peers[].persistent_keepalive_interval`: a number or `"N-M"` | [`persistent_keepalive_interval`](../docs/configuration/endpoint/wireguard.md#peerspersistent_keepalive_interval) |
+| `[Peer] PublicKey`, `PresharedKey` | `peers[].public_key`, `pre_shared_key` | [`peers`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#peers) |
+| `[Peer] Endpoint host:port` | `peers[].address` + `peers[].port` | [`peers.address`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#peersaddress) |
+| `[Peer] AllowedIPs` | `peers[].allowed_ips` | [`peers.allowed_ips`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#peersallowed_ips) |
+| `[Peer] PersistentKeepalive = N` or `N-M` | `peers[].persistent_keepalive_interval`: a number or `"N-M"` | [`persistent_keepalive_interval`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#peerspersistent_keepalive_interval) |
 | — | `udp_fragment` | §5 |
 
 > ⚠️ If `awg.conf` omits `MTU` or sets the WireGuard default 1420, lower

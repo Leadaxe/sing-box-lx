@@ -411,8 +411,8 @@ is a stub, so only what `impair` adds is counted):
 
 There are no allocations per unit of data (0 allocs/op). At a real rate the datagram delivery
 goroutine wakes at most once per 250 µs and sends in one batch everything that came due in that time,
-so no more than 4000 wake-ups per second per direction. On a two-core router the cost was not measured
-separately; the estimate is an order of magnitude higher: 1 % of a core per 10 Mbit/s.
+so no more than 4000 wake-ups per second per direction. On a two-core router the estimate is an
+order of magnitude higher: 1 % of a core per 10 Mbit/s.
 
 ## Errors
 

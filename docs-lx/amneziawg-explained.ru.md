@@ -395,11 +395,11 @@ PPPoE, мобильные сети и вложенные туннели.
 ([Leadaxe/wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx),
 сабмодуль `submodules/wireguard-go`, `replace` в `go.mod`). Это трёхсторонний
 графт: обфускация `amneziawg-go` перенесена поверх `sagernet/wireguard-go`,
-на котором стоит sing-box. Вся правка замкнута в `device/`: десять новых
-файлов (генератор magic-заголовков, CPS-цепочки, junk, кодеки) и шесть
-изменённых (состояние AWG в `device.go`, вставка обфускации в `send.go`,
-снятие в `receive.go`, UAPI). `conn/` и `tun/` взяты из апстрима без
-изменений.
+на котором стоит sing-box. Вся обфускация живёт в `device/`: новые
+файлы (генератор magic-заголовков, CPS-цепочки, junk, кодеки) и правки
+в существующих (состояние AWG в `device.go`, вставка обфускации в `send.go`,
+снятие в `receive.go`, UAPI). В `conn/` форк меняет только открытие и привязку
+UDP-сокета; `tun/` взят из апстрима без изменений.
 
 sing-box только пробрасывает параметры: поля на корне endpoint
 (`option/wireguard_awg.go`) читаются, валидируются и уходят в device через
@@ -462,7 +462,7 @@ receiver index, считается данными до любых handshake-ка
 ## 6.4 AWG3-обёртка стоит на всех путях отправки
 
 Пакет данных уходит в device не одним путём: чтение из TUN, инжекция из
-стека gVisor (`InputPacket`), приоритетное сообщение, keepalive. Референс
+маршрутизатора ядра (`InputPackets`), приоритетное сообщение, keepalive. Референс
 обфусцирует основной путь. В форке AWG3-обёртка применяется ко всем путям,
 включая первый батч после старта, прочитанный до применения конфига. Этот
 батч переносится под актуальный паддинг, а не уходит в старой раскладке.
@@ -563,8 +563,8 @@ AWG3-ключей в нём не было бы. Вариант с сахаром
 
 | `awg.conf` | sing-box-lx | Где описано |
 |---|---|---|
-| `[Interface] PrivateKey`, `Address` | `private_key`, `address` | [`private_key`](../docs/configuration/endpoint/wireguard.md#private_key), [`address`](../docs/configuration/endpoint/wireguard.md#address) |
-| `[Interface] MTU` | `mtu` | [`mtu`](../docs/configuration/endpoint/wireguard.md#mtu); бюджет — §5, [справочник §2.6](protocols-transports.ru.md#26-бюджет-mtu) |
+| `[Interface] PrivateKey`, `Address` | `private_key`, `address` | [`private_key`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#private_key), [`address`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#address) |
+| `[Interface] MTU` | `mtu` | [`mtu`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#mtu); бюджет — §5, [справочник §2.6](protocols-transports.ru.md#26-бюджет-mtu) |
 | `Jc`, `Jmin`, `Jmax` | `jc`, `jmin`, `jmax` | [§2.2 Junk](protocols-transports.ru.md#22-junk--и-signature-поля), §2.1 |
 | `S1`–`S4` | `s1`–`s4` | там же, §2.2 |
 | `H1 = N` | `"h1": N` (число) | [§2.3 Magic](protocols-transports.ru.md#23-magic-заголовки-h1h4), §2.3 |
@@ -575,10 +575,10 @@ AWG3-ключей в нём не было бы. Вариант с сахаром
 | `ContentPaddingAddition`, `RandomTrailers`, `DisableCookies` | `content_padding_addition`, `random_trailers`, `disable_cookies` | там же, §4.2–§4.3 |
 | `RekeyAfterTime` … `MaxHandshakeAttempts` | `rekey_after_time` … `max_handshake_attempts` | там же, §4.3 |
 | `AdvancedSecurity` | нет | серверная ручка разбора входящих, клиенту не нужна |
-| `[Peer] PublicKey`, `PresharedKey` | `peers[].public_key`, `pre_shared_key` | [`peers`](../docs/configuration/endpoint/wireguard.md#peers) |
-| `[Peer] Endpoint host:port` | `peers[].address` + `peers[].port` | [`peers.address`](../docs/configuration/endpoint/wireguard.md#peersaddress) |
-| `[Peer] AllowedIPs` | `peers[].allowed_ips` | [`peers.allowed_ips`](../docs/configuration/endpoint/wireguard.md#peersallowed_ips) |
-| `[Peer] PersistentKeepalive = N` или `N-M` | `peers[].persistent_keepalive_interval` — число или `"N-M"` | [`persistent_keepalive_interval`](../docs/configuration/endpoint/wireguard.md#peerspersistent_keepalive_interval) |
+| `[Peer] PublicKey`, `PresharedKey` | `peers[].public_key`, `pre_shared_key` | [`peers`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#peers) |
+| `[Peer] Endpoint host:port` | `peers[].address` + `peers[].port` | [`peers.address`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#peersaddress) |
+| `[Peer] AllowedIPs` | `peers[].allowed_ips` | [`peers.allowed_ips`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#peersallowed_ips) |
+| `[Peer] PersistentKeepalive = N` или `N-M` | `peers[].persistent_keepalive_interval` — число или `"N-M"` | [`persistent_keepalive_interval`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#peerspersistent_keepalive_interval) |
 | — | `udp_fragment` | §5 |
 
 > ⚠️ Если `awg.conf` опускает `MTU` или ставит WireGuard-дефолт 1420,

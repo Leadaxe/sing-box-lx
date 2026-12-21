@@ -4,7 +4,9 @@
 >
 > Features: [ENERGY](../SPECS/FEATURES/008-ENERGY/FEATURE.md) (idle-suspend), [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md) (balancer/pool/failover), [AWG](../SPECS/FEATURES/003-AWG/FEATURE.md). Config keys of all lx features: [lx-config.md](lx-config.md).
 
-This document explains why the fork saves battery on Android and how to control it. Upstream sing-box keeps every WireGuard/AmneziaWG endpoint alive 24/7 regardless of traffic. Its recv-workers hold buffers: ~8 MB per worker at the mobile `BatchSize=128`. These buffers are the dominant source of GC heat: on a device, 8 suspended endpoints freed 134 MB. Keepalive and handshake timers wake the radio. The fork selectively suspends idle endpoints and bounds health-check probes so they do not wake sleepers.
+This document explains why the fork saves battery on Android and how to control it. Upstream sing-box keeps a WireGuard/AmneziaWG endpoint alive 24/7 regardless of traffic. Its recv-workers hold read buffers, about 128 KB each, and its stack and peers hold memory too. Keepalive and handshake timers wake the radio. The fork selectively suspends idle endpoints and bounds health-check probes so they do not wake sleepers.
+
+The document is about WireGuard and AmneziaWG endpoints. `masque-client` endpoints sleep by their own key, `lx.masque.idle_timeout`, by traffic alone: the rules of this document (reachability, the tick, the gates) do not apply to them, and neither does the `with_lx_idle_suspend` tag. Rules and costs: [masque-explained §5](masque-explained.md#5-idle-and-wake-up).
 
 ## Table of contents
 
@@ -52,11 +54,12 @@ The urltest health check (probes) is not part of these layers. Every probe is an
 
 ## 2. An endpoint is reachable if a new connection can land on it
 
-An endpoint is reachable if a new connection can land on it right now. The walk starts from three entry points (seeds):
+An endpoint is reachable if a new connection can land on it right now. The walk starts from these entry points (seeds):
 
 - `route.final` (the default outbound);
-- the target of every route/bypass rule;
-- every DNS server's detour. DNS is dialed on every resolution, so a DNS-only node is always reachable. Otherwise it would flap Down/Up around every quiet gap and add a handshake to the first DNS query.
+- the target of every route/bypass rule; a rule with `clash_mode` counts only in its mode;
+- every DNS server's detour. DNS is dialed on every resolution, so a DNS-only node is always reachable. Otherwise it would flap Down/Up around every quiet gap and add a handshake to the first DNS query;
+- the outbounds that inbounds, services and HTTP clients (rule-set downloads, for example) use themselves.
 
 The walk descends as follows, transitively, with cycles cut:
 
@@ -107,7 +110,7 @@ Every tick, each endpoint goes through a chain of checks, cheapest first:
 2. **Window selection**: unreachable → `lx.wg.idle.suspend`; reachable → `lx.wg.idle.suspend_reachable` (or bail out if unset).
 3. **Idle clock**: `IdleSince() < window` → too early.
 4. **Already down** (stopped or closed) → someone else's state, don't touch.
-5. **Live TCP flows**: the device stack's count of established TCP connections > 0 → established connections exist (a download, a push socket) → don't suspend. The gate is precise, and keepalives do not affect it: a keepalive is not a TCP flow. On the 1.15 line sing-tun's own stack has no such count: the gate reads 0 there and gate 6 alone protects established flows.
+5. **Live TCP flows**: the device stack's count of established TCP connections > 0 → established connections exist (a download, a push socket) → don't suspend. The gate is precise, and keepalives do not affect it: a keepalive is not a TCP flow. The device counts the connections that end in its own stack: the ones dialed through it and not yet closed on this side, and the ones accepted from a peer. Flows carried as packets, without a connection in the core, are not in the count; gate 6 protects them.
 6. **Counter delta**: rx+tx grew by ≥ 4096 bytes since the previous decision → live UDP/QUIC traffic → refresh the clock, don't suspend. The gate compares against a threshold instead of catching any change: WG keepalive (32 B/interval) and rekeys (~240 B/~2 min) move the counters forever. A `persistent_keepalive_interval` peer must still be able to sleep, because silencing its timers is half the win. A silent QUIC flow with rare pings below the threshold will be suspended. That is an accepted trade-off: QUIC migrates or re-establishes.
 7. All quiet → `device.Down()`, log `lx idle: suspend <tag>`.
 
@@ -117,7 +120,7 @@ Every tick, each endpoint goes through a chain of checks, cheapest first:
 
 `Close()` (level 3, `lx.wg.idle.teardown`) is a teardown: the netstack, the Device/Peer objects, the queues and every device goroutine are gone; only the config remains in memory. Waking rebuilds from scratch: ~0.5–1 s on the first dial instead of +1 RTT.
 
-What each level buys, measured on a CPH2411 device:
+What each level buys, measured on a CPH2411 device with a 1.14 core, where one recv-worker held ~8 MB of buffers (about 128 KB on the 1.15 line, so level 1–2 frees less memory there; the silent timers and the closed socket are the same):
 
 | Level | Frees | Measured |
 |---|---|---|
@@ -226,7 +229,7 @@ Threshold coordination rules:
 Notes:
 - `pool_tolerance > 0` is discouraged on mobile: in that mode the group measures all candidates every cycle and wakes every sleeper outside the pool.
 - `persistent_keepalive_interval` on peers is compatible with suspend: the timer is stopped while asleep, and keepalive noise does not block falling asleep (§4.6). An awake node with keepalive keeps waking the radio; that is the user's choice.
-- Without `lx.wg.idle.suspend` the whole feature is off (kill switch, zero overhead). It exists only in the mobile AAR (`with_lx_idle_suspend`); a desktop binary given this key starts, logs one warning and keeps its endpoints up (until 2026-12-13 it failed at start).
+- Without `lx.wg.idle.suspend` the whole feature is off (kill switch, zero overhead). It exists only in the mobile AAR (`with_lx_idle_suspend`); a desktop binary given this key starts, logs one warning and keeps its endpoints up.
 
 ## 9. Sleep cuts no connections and keeps the bookkeeping intact
 

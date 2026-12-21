@@ -5,9 +5,10 @@
 The core sniffs the first packet of every connection that enters through a `tun`
 (or any inbound with a `sniff` rule action) and labels it with a protocol name that
 routing rules can match. Upstream sing-box recognises web and torrent protocols
-(`http`, `tls`, `quic`, `stun`, `dns`, `bittorrent`, `dtls`, `ssh`, `rdp`, `ntp`).
-The fork adds five sniffers for what a home router sees from devices on the LAN:
-VPN tunnels and voice calls.
+(`http`, `tls`, `quic`, `stun`, `dns`, `bittorrent`, `dtls`, `ssh`, `rdp`, `ntp`), plain
+WireGuard (`wireguard`) and Tailscale discovery (`tailscale-disco`). The fork adds sniffers
+for the rest of what a home router sees from devices on the LAN: `openvpn`, `ike` and `sip`,
+plus the `wireguard` packets upstream does not name, Cloudflare WARP among them.
 
 Where sniffing sits on a connection's path, what it changes and what it does not, why a refusal
 below a `sniff` line reaches the app as a break, and how `lx.fast_fail` fixes that — in
@@ -15,7 +16,7 @@ below a `sniff` line reaches the app as a break, and how `lx.fast_fail` fixes th
 
 ## Table of contents
 
-- [The fork recognises five protocols](#the-fork-recognises-five-protocols)
+- [The core recognises VPN tunnels and calls](#the-core-recognises-vpn-tunnels-and-calls)
 - [Fork sniffers run before bittorrent](#fork-sniffers-run-before-bittorrent)
 - [A sniffer sees only the first packet of a flow](#a-sniffer-sees-only-the-first-packet-of-a-flow)
 - [Router example](#router-example)
@@ -24,32 +25,34 @@ below a `sniff` line reaches the app as a break, and how `lx.fast_fail` fixes th
 
 ---
 
-## The fork recognises five protocols
+## The core recognises VPN tunnels and calls
 
 | Name | Network | Sets `domain` | First client packet that is matched |
 |------|---------|---------------|-------------------------------------|
-| `wireguard` | UDP | — | handshake initiation / response / cookie by exact size (148 / 92 / 64 B); transport data `>= 32 B` with `(len-32) % 16 == 0`. Reserved bytes are not checked, so Cloudflare WARP matches too |
+| `wireguard` | UDP | — | handshake initiation / response / cookie by exact size (148 / 92 / 64 B), the hybrid handshake of Tailscale (1348 / 1196 B), WireGuard inside a Tailscale peer relay. From the fork: non-zero reserved bytes, so Cloudflare WARP matches too, and transport data `>= 32 B` with `(len-32) % 16 == 0` |
 | `openvpn` | UDP, TCP | — | `P_CONTROL_HARD_RESET_CLIENT_V2/V3`, key id 0: plain (14 B), tls-auth (HMAC of a known digest length, replay id 1, plausible net-time), tls-crypt / tls-crypt-v2 (replay id 1, net-time, 32-byte HMAC). TCP: the same frame behind a 2-byte length |
 | `ike` | UDP | — | ISAKMP header: initiator SPI set, responder SPI zero, message id 0, length equal to the datagram; IKEv2 `IKE_SA_INIT` with the Initiator flag, or IKEv1 Main / Aggressive mode. On UDP 4500 the non-ESP marker is skipped |
-| `tailscale` | UDP | — | disco ping: magic `TS💬`, 32-byte disco key, 24-byte nonce, box. The tunnel itself is WireGuard and shows up as `wireguard` |
+| `tailscale-disco` | UDP | — | disco ping: magic `TS💬`, 32-byte disco key, 24-byte nonce, box; inside a peer relay too. Sets `client: tailscale`. The tunnel itself is WireGuard and shows up as `wireguard` |
 | `sip` | UDP, TCP | host of the Request-URI | request-line `METHOD sip:… SIP/2.0` (INVITE, REGISTER, OPTIONS, …). `sip:user@host` → `domain: host`; IP literals and `tel:` URIs set no domain |
 
 All names work in both places: the `sniffer` list of a `sniff` rule action, and the
-`protocol` matcher of a routing rule. Per-sniffer details are in the
+`protocol` matcher of a routing rule. `"sniffer": ["tailscale"]` fails the load and
+`"protocol": "tailscale"` never matches: the name is `tailscale-disco`. Per-sniffer details are in the
 [SNIFF feature](../SPECS/FEATURES/016-SNIFF/FEATURE.md).
 
 ## Fork sniffers run before bittorrent
 
-Packet (UDP) sniffers, in order: `dns`, `quic`, `stun`, `wireguard`, `openvpn`, `ike`,
-`tailscale`, `sip`, `bittorrent` (uTP, tracker), `dtls`, `ntp`.
+Packet (UDP) sniffers, in order: `dns`, `quic`, `stun`, `wireguard`, `tailscale-disco`,
+`openvpn`, `ike`, `sip`, `bittorrent` (uTP, tracker), `dtls`, `ntp`.
 Stream (TCP): `tls`, `http`, `dns`, `bittorrent`, `ssh`, `rdp`, `sip`, `openvpn`.
 
 In the UDP list the fork's sniffers run before `bittorrent` because upstream's uTP
-check accepts any packet of 20+ bytes whose first bytes are `01 00`. A WireGuard
-handshake initiation starts with the same bytes. If `bittorrent` ran first, plain
-WireGuard from a LAN device would be routed by the torrent rule.
+check accepts packets of 20+ bytes whose first bytes are `01 00`, and a WireGuard
+handshake initiation starts with the same bytes. The check skips a plain WireGuard
+handshake, but not one with non-zero reserved bytes. If `bittorrent` ran first, WARP from
+a LAN device would be routed by the torrent rule.
 
-No upstream sniffer file is modified: every fork sniffer is a separate `*_lx.go`
+The fork does not change upstream's sniffers: every fork sniffer is a separate `*_lx.go`
 with its own, stricter check of the packet shape.
 
 ## A sniffer sees only the first packet of a flow
@@ -81,7 +84,7 @@ torrents direct. The VPN rule goes first.
   "route": {
     "rules": [
       { "inbound": ["tun-in"], "action": "sniff", "timeout": "1s" },
-      { "protocol": ["wireguard", "openvpn", "ike", "tailscale"], "outbound": "🔥🎭 WARP (MASQUE)" },
+      { "protocol": ["wireguard", "openvpn", "ike", "tailscale-disco"], "outbound": "🔥🎭 WARP (MASQUE)" },
       { "protocol": "sip", "outbound": "direct-out" },
       { "protocol": "bittorrent", "outbound": "direct-out" }
     ]
@@ -92,7 +95,7 @@ torrents direct. The VPN rule goes first.
 A narrower `sniff` action, when you only care about tunnels:
 
 ```jsonc
-{ "action": "sniff", "sniffer": ["wireguard", "openvpn", "ike", "tailscale"] }
+{ "action": "sniff", "sniffer": ["wireguard", "openvpn", "ike", "tailscale-disco"] }
 ```
 
 Because `sip` sets `domain`, domain rules apply to calls the same way they apply to
@@ -111,6 +114,6 @@ TLS: `{ "protocol": "sip", "domain_suffix": "sip.example.com", "outbound": "…"
 ## Diagnostics
 
 With `log.level: debug` each sniffed flow logs `router: sniffed packet protocol: <name>`
-(plus `domain: …` for `sip`), followed by the rule it matched. A flow with no
+(plus `domain: …` for `sip` and `client: …` for `tailscale-disco`), followed by the rule it matched. A flow with no
 `sniffed` line was not recognised by any sniffer; the common reasons are in
 [A sniffer sees only the first packet of a flow](#a-sniffer-sees-only-the-first-packet-of-a-flow).

@@ -187,6 +187,8 @@ Sleep is set by one key in the root `lx` block, `lx.masque.idle_timeout`. It app
 
 What keeps it awake: any IP packet into or out of the tunnel and any new connection. A `urltest` group that checks nodes more often than the sleep period keeps the tunnel up. The tunnel's own keepalive does not count as activity.
 
+Through WARP an open connection keeps the tunnel awake even when the program is silent: a packet arrives from the far side about every 16 s. The sleep period counts from the moment the last connection closes.
+
 Connections open at the moment of falling asleep do not continue after wake-up. The core's stack is not touched by sleep, but WARP does not remember connections from the previous session and resets them. Checked on WARP on 2026-12-20, two connections out of two.
 
 ### 5.2 Keepalive keeps the tunnel alive

@@ -70,7 +70,7 @@ VPN is covered below.
 In the app both look the same, because `tun0` comes up either way: otherwise
 Android would not hand over the traffic. After that the paths diverge. For a
 WireGuard node the packets from `tun0` go into the tunnel as they are. For a
-VLESS node the core terminates TCP and UDP on the interface itself (gVisor or
+VLESS node the core terminates TCP and UDP on the interface itself (the sing-tun stack or
 the system stack), turns every flow into a "connect to this address" command
 and sends it through the proxy. In that case the core does the OS's job of
 assembling connections from packets.
@@ -266,35 +266,44 @@ network is trial and error.
 
 sing-box cuts by content. The `common/tlsfragment` package
 (upstream, since 1.12) parses the first packet as a ClientHello and finds the
-SNI extension in it. The server name is split into labels without the public
-suffix (for `www.example.com` these are `www` and `example`), and a random
-cut point is chosen inside each label. So no chunk contains the whole
-name, or even any significant label whole, whatever network this runs in.
+SNI extension in it. The packet is cut in two at a random position inside the
+first label of the server name (for `www.example.com` that is `www`). So the
+first chunk never contains the whole name, whatever network this runs in.
 There are no manual lengths: the structure of the ClientHello defines the
-boundaries.
+boundary.
 
-There are two modes. They can be enabled separately or together:
+The `tls.fragment` key selects one of three methods:
 
-- **`tls.fragment`**: each chunk goes out as a separate TCP segment with
-  Nagle's algorithm disabled. After each segment the core waits for the
+- **`"segment"`**: the chunks go out as separate TCP segments with
+  Nagle's algorithm disabled. After the first segment the core waits for the
   ACK from the server by reading the socket state (`TCP_INFO` on Linux,
-  equivalents on Apple and Windows), and only then sends the next one. This
+  equivalents on Apple and Windows), and only then sends the second one. This
   way the chunks are not merged either in the OS kernel or on the path, and
   the pause is as long as the network needs, not picked at random. If the ACK arrives faster than 20 ms, the target is considered
   local or a transparent proxy, and the core switches to the fixed pause
   `fragment_fallback_delay` (500 ms by default). The same happens on
-  platforms without access to the socket state. The cost is a delay of as
-  many round trips as there are chunks. That is why upstream advises enabling this
-  mode only for names known to be filtered.
-- **`tls.record_fragment`**: the same cut points, but each chunk is wrapped
-  into its own TLS record with a header, and all records go out as a
-  single TCP write. One packet, no pauses, no delay. The mode works against a
+  platforms without access to the socket state. The cost is a delay of one
+  round trip. That is why upstream advises enabling this
+  method only for names known to be filtered.
+- **`"disorder"`**: the segments arrive out of order. One byte at the start of
+  the ClientHello goes out with a TTL of 1 and dies on the first hop, the rest
+  goes out as usual, and the OS then retransmits the missing byte. It works
+  against a classifier that does not reorder TCP segments. The node needs its
+  own TCP socket: under a `detour` the connection fails with `TLS disorder
+  requires a direct TCP connection`.
+- **`"record"`**: the same cut point as `segment`, but each chunk is wrapped
+  into its own TLS record with a header, and both records go out as a
+  single TCP write. One packet, no pauses, no delay. The method works against a
   classifier that parses TLS records one at a time and expects the SNI in
   the first one. It does not work against one that reassembles the stream.
   This is the first thing to try.
 
-Both modes touch only the first packet of the connection. Traffic after the
-handshake does not change. Xray has no equivalent of `record_fragment` as a
+The earlier form still loads with a deprecation warning in the log:
+`fragment: true` means `"segment"`, `record_fragment: true` means `"record"`.
+Setting both is a load error.
+
+Every method touches only the ClientHello. Traffic after the
+handshake does not change. Xray has no equivalent of `record` as a
 separate mode: splitting into TLS records happens there only as a side
 effect, when a chunk boundary coincides with a record boundary.
 
@@ -318,13 +327,11 @@ connection keeps its original destination. Measured through a sniffing leg:
 | Mode | Result |
 |---|---|
 | no split | failure after 12 s |
-| `fragment` | 0.6 s |
-| `record_fragment` | 0.1 s |
+| `segment` | 0.6 s |
+| `record` | 0.1 s |
 
-> 🔀 **In vanilla sing-box** `fragment` and `record_fragment` are manual node
-> keys, and nodes behind sniffing relays have to be protected by hand. For
-> REALITY nodes in vanilla even manual settings do not help; the reason is in
-> the REALITY item of the list below.
+> 🔀 **In vanilla sing-box** `fragment` is a manual node
+> key, and nodes behind sniffing relays have to be protected by hand.
 
 In `sing-box-lx` the protection is configured by the root `lx.sniff_guard`
 block ([feature `sniff_guard`](../SPECS/FEATURES/019-SNIFF_GUARD/FEATURE.md)). The
@@ -338,21 +345,18 @@ minimal block:
 ```
 
 - **Without the block the core behaves as upstream.** The ClientHello is
-  split only where the node sets `fragment` or `record_fragment`. Under a
+  split only where the node sets `fragment`. Under a
   `detour` without a kernel socket below,
   [`lx.detour.strip`](lx-block.md#lxdetourstrip--filters-for-a-node-without-a-kernel-socket)
-  drops the node's `fragment` by default; `record_fragment` stays.
+  drops the node's `segment` and `disorder` by default; `record` stays.
 - **The block learns per path.** A path through a relay other than `ssh` and
   `socks` starts with the split, the direct path without it. A node that
   failed without the split and then passed with it turns the split on for its
   path. The reverse pair turns it off.
-- **The standard client, uTLS and REALITY are split the same way.** In
-  upstream sing-box the REALITY client builds the uTLS connection on a bare
-  socket, and fragmentation, even an explicit one, silently has no effect on
-  it. The fork fixes this
+- **The standard client, uTLS and REALITY are split the same way**
   ([REALITY fragmentation bypass](../SPECS/TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md)).
-- **A node's explicit value wins.** A node's `fragment` / `record_fragment`,
-  `"record_fragment": false` included, work as upstream. The block overrides
+- **A node's explicit value wins.** A node's `fragment` works as
+  upstream, and an explicit `"record_fragment": false` keeps the ClientHello whole. The block overrides
   them only with `"override": true`; how this meets `lx.detour.strip` is in
   [lx-block.md](lx-block.md#node-tls-keys-and-the-block).
 - **The block touches only the handshake.** Traffic after it does not change,
@@ -443,8 +447,7 @@ sing-box-lx, one outbound for both forms:
     "alpn": ["h2", "http/1.1"],
     "insecure": false,
     "utls": { "enabled": true, "fingerprint": "chrome" },
-    "fragment": true,
-    "record_fragment": false
+    "fragment": "segment"
   }
 }
 ```
@@ -453,18 +456,18 @@ Key mapping:
 
 | Xray | sing-box-lx | Where described |
 |---|---|---|
-| `security: "tls"` + `tlsSettings` | `tls.enabled: true` | [TLS](../docs/configuration/shared/tls.md), [`enabled`](../docs/configuration/shared/tls.md#enabled) |
-| `tlsSettings.serverName` | `tls.server_name` | [`server_name`](../docs/configuration/shared/tls.md#server_name), [§1.1](#11-the-clienthello-travels-in-plaintext) |
-| empty `serverName` | `tls.disable_sni: true` | [`disable_sni`](../docs/configuration/shared/tls.md#disable_sni); an empty `server_name` in our core does not remove the SNI, it substitutes the address |
-| `tlsSettings.fingerprint` | `tls.utls.enabled: true` + `tls.utls.fingerprint` | [`utls`](../docs/configuration/shared/tls.md#utls), [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset); the hybrid key share is carried by `chrome`, `firefox`, `safari` ([§1.3](#13-browsers-send-a-hybrid-key-share)) |
-| `tlsSettings.alpn` | `tls.alpn` | [`alpn`](../docs/configuration/shared/tls.md#alpn); for XHTTP it decides the HTTP version ([§4.3](#43-the-http-version-is-derived-not-set)) |
-| `tlsSettings.allowInsecure` | `tls.insecure` | [`insecure`](../docs/configuration/shared/tls.md#insecure) |
-| `tlsSettings.minVersion`, `cipherSuites` | `tls.min_version`, `tls.cipher_suites` | [`min_version`](../docs/configuration/shared/tls.md#min_version), [`cipher_suites`](../docs/configuration/shared/tls.md#cipher_suites); in Xray `cipherSuites` is a colon-separated string, in our core an array |
-| `tlsSettings.echConfigList` | `tls.ech.enabled: true` + `tls.ech.config` | [ECH Fields](../docs/configuration/shared/tls.md#ech-fields); incompatible with REALITY ([§6](#6-how-the-layers-stack)) |
-| `finalmask.tcp[type=fragment]` | `tls.fragment: true` (TCP segments) or `tls.record_fragment: true` (TLS records) | [`fragment`](../docs/configuration/shared/tls.md#fragment), [`record_fragment`](../docs/configuration/shared/tls.md#record_fragment), [§1.4](#14-fragmentation-cuts-the-sni-into-chunks) |
+| `security: "tls"` + `tlsSettings` | `tls.enabled: true` | [TLS](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/), [`enabled`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#enabled) |
+| `tlsSettings.serverName` | `tls.server_name` | [`server_name`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#server_name), [§1.1](#11-the-clienthello-travels-in-plaintext) |
+| empty `serverName` | `tls.disable_sni: true` | [`disable_sni`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#disable_sni); an empty `server_name` in our core does not remove the SNI, it substitutes the address |
+| `tlsSettings.fingerprint` | `tls.utls.enabled: true` + `tls.utls.fingerprint` | [`utls`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#utls), [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset); the hybrid key share is carried by `chrome`, `firefox`, `safari` ([§1.3](#13-browsers-send-a-hybrid-key-share)) |
+| `tlsSettings.alpn` | `tls.alpn` | [`alpn`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#alpn); for XHTTP it decides the HTTP version ([§4.3](#43-the-http-version-is-derived-not-set)) |
+| `tlsSettings.allowInsecure` | `tls.insecure` | [`insecure`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#insecure) |
+| `tlsSettings.minVersion`, `cipherSuites` | `tls.min_version`, `tls.cipher_suites` | [`min_version`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#min_version), [`cipher_suites`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#cipher_suites); in Xray `cipherSuites` is a colon-separated string, in our core an array |
+| `tlsSettings.echConfigList` | `tls.ech.enabled: true` + `tls.ech.config` | [ECH Fields](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#ech-fields); incompatible with REALITY ([§6](#6-how-the-layers-stack)) |
+| `finalmask.tcp[type=fragment]` | `tls.fragment: "segment"` (TCP segments) or `tls.fragment: "record"` (TLS records) | [`fragment`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment), [§1.4](#14-fragmentation-cuts-the-sni-into-chunks) |
 | `freedom` + `settings.fragment` + `sockopt.dialerProxy` | the same `tls.fragment` on the node that goes out directly | [§1.4](#14-fragmentation-cuts-the-sni-into-chunks); the helper `freedom` does not become a separate outbound |
 | `length`, `delay` / `interval`, `maxSplit` | none | the core finds boundaries by SNI and pauses by ACK ([§1.4](#14-fragmentation-cuts-the-sni-into-chunks)); there is nothing to carry over except the fact that fragmentation is on |
-| n/a | `tls.fragment_fallback_delay` | [`fragment_fallback_delay`](../docs/configuration/shared/tls.md#fragment_fallback_delay): the wait time used when the core cannot compute it itself; 500 ms by default |
+| n/a | `tls.fragment_fallback_delay` | [`fragment_fallback_delay`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment_fallback_delay): the wait time used when the core cannot compute it itself; 500 ms by default |
 | n/a | `lx.sniff_guard`: protection against a relay that reroutes by SNI, learnt per path | [lx-block](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni), [§9](lx-config.md#9-clienthello-under-detour--no-default) |
 | n/a | `tls.reality.key_share` | ours only, [§1.3](#13-browsers-send-a-hybrid-key-share); applies to REALITY, example in [§2.8](#28-example-xray-and-sing-box-lx) |
 | n/a | `tls.reality.client_version` | ours only: the client version the server compares with its `minClientVer` / `maxClientVer`; unset = `26.3.27`, [lx-config §7](lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello) |
@@ -593,9 +596,7 @@ side compatible:
 
 - **The hybrid key share is mandatory for Xray ≥ v26.9.8** ([hybrid key share in REALITY](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083)).
   Commit `XTLS/REALITY@8cdf7bf` rejects a ClientHello without
-  `X25519MLKEM768` before `X25519`. Upstream sing-box itself stripped this
-  share from the ClientHello for the sake of old uTLS, so none of its nodes
-  connects to a new server. We send what the preset carries and compute
+  `X25519MLKEM768` before `X25519`. We send what the preset carries and compute
   `AuthKey` from the same key the server will choose: pure X25519 if it is
   present in `key_share`, otherwise the X25519 part of the hybrid. The
   selection order mirrors the Xray server code.
@@ -603,7 +604,9 @@ side compatible:
   `key_share` and `supported_groups`. This is the server's acceptance rule; a
   test covers it for all three presets.
 - **The client version** in the session id equals the required minimum. A
-  server with `minClientVer` rejects clients below the threshold.
+  server with `minClientVer` rejects clients below the threshold, and since
+  Xray v26.7.11 the threshold `26.3.27` is on by default. Upstream sing-box
+  declares `1.8.2`, so such a server sends its nodes to the cover site.
 - **`key_share: classical | hybrid`** ([§1.3](#13-browsers-send-a-hybrid-key-share)) is for networks that
   lose a two-segment ClientHello. Classical works only with Xray
   < v26.9.8. There is no automatic fallback between the modes: a server
@@ -623,7 +626,7 @@ does not accept a config with these fields.
 | `reality verification failed` on all nodes of one subscription | The server was updated to Xray ≥ v26.9.8, and the client sends a ClientHello without the hybrid: preset `edge`/`ios`/`android` or `key_share: classical` |
 | The same with the right key, `short_id` and fingerprint | The operator set `minClientVer` / `maxClientVer` that `26.3.27` does not fit. Set `tls.reality.client_version` to a version inside the server's bounds, for example `"0.0.1"` |
 | The same on one node, the others work | Wrong `short_id` or `public_key`; the client clock has drifted beyond `maxTimeDiff` |
-| The handshake hangs until timeout, no error | The network lost the second segment of the hybrid ClientHello. Fixed with `key_share: classical` (old server) or `record_fragment` / `detour` (new one) |
+| The handshake hangs until timeout, no error | The network lost the second segment of the hybrid ClientHello. Fixed with `key_share: classical` (old server) or `fragment: "record"` / `detour` (new one) |
 | Works on Wi-Fi, fails on a mobile network | The same segment loss; mobile networks cut it more often |
 
 ## 2.8 Example: Xray and sing-box-lx
@@ -689,20 +692,20 @@ Key mapping:
 
 | Xray | sing-box-lx | Where described |
 |---|---|---|
-| `vnext[].address`, `port` | `server`, `server_port` | [vless outbound](../docs/configuration/outbound/vless.md) |
-| `users[].id` | `uuid` | [`uuid`](../docs/configuration/outbound/vless.md#uuid) |
-| `users[].flow` | `flow` | [`flow`](../docs/configuration/outbound/vless.md#flow), [§3](#3-vision) |
+| `vnext[].address`, `port` | `server`, `server_port` | [vless outbound](https://sing-box.sagernet.org/en/docs/configuration/outbound/vless/) |
+| `users[].id` | `uuid` | [`uuid`](https://sing-box.sagernet.org/en/docs/configuration/outbound/vless/#uuid) |
+| `users[].flow` | `flow` | [`flow`](https://sing-box.sagernet.org/en/docs/configuration/outbound/vless/#flow), [§3](#3-vision) |
 | `users[].encryption: "none"` | field absent | This is a legacy Xray literal, not the post-quantum layer; that one is in [§5.8](#58-example-xray-and-sing-box-lx) |
-| `security: "reality"` | `tls.enabled: true` + `tls.reality.enabled: true` | [Reality Fields](../docs/configuration/shared/tls.md#reality-fields) |
-| `realitySettings.serverName` | `tls.server_name` | [`server_name`](../docs/configuration/shared/tls.md#server_name) |
-| `realitySettings.fingerprint` | `tls.utls.enabled: true` + `tls.utls.fingerprint` | [`utls`](../docs/configuration/shared/tls.md#utls), [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset) |
-| `realitySettings.publicKey` | `tls.reality.public_key` | [`public_key`](../docs/configuration/shared/tls.md#public_key) |
-| `realitySettings.shortId` | `tls.reality.short_id` | [`short_id`](../docs/configuration/shared/tls.md#short_id) |
+| `security: "reality"` | `tls.enabled: true` + `tls.reality.enabled: true` | [Reality Fields](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#reality-fields) |
+| `realitySettings.serverName` | `tls.server_name` | [`server_name`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#server_name) |
+| `realitySettings.fingerprint` | `tls.utls.enabled: true` + `tls.utls.fingerprint` | [`utls`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#utls), [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset) |
+| `realitySettings.publicKey` | `tls.reality.public_key` | [`public_key`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#public_key) |
+| `realitySettings.shortId` | `tls.reality.short_id` | [`short_id`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#short_id) |
 | `realitySettings.spiderX` | none | [§2.5](#25-the-client-recognises-its-server-by-the-hmac-in-the-certificate), [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind) |
 | `realitySettings.mldsa65Verify` | none | [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind) |
 | n/a | `tls.reality.key_share` | ours only: [lx-config §7](lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello), [§1.3](#13-browsers-send-a-hybrid-key-share) |
 | n/a | `tls.reality.client_version` | ours only: [lx-config §7](lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello); only for a server with its own `minClientVer` / `maxClientVer` |
-| n/a | `tls.fragment`, `tls.record_fragment` | [`fragment`](../docs/configuration/shared/tls.md#fragment), [`record_fragment`](../docs/configuration/shared/tls.md#record_fragment); no default under `detour`, protection is configured by `lx.sniff_guard`: [lx-block](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni) |
+| n/a | `tls.fragment` | [`fragment`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment); no default under `detour`, protection is configured by `lx.sniff_guard`: [lx-block](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni) |
 
 > 📖 Normative description of the Xray fields: [REALITY in the Project X documentation](https://xtls.github.io/config/transport.html#realityobject).
 
@@ -716,12 +719,11 @@ changes its acceptance rules, and the sing-box client does not follow them.
   2026-09-11: [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520).
   The report is complete: the root cause is named (`XTLS/REALITY@8cdf7bf`),
   and it includes a comparison with mihomo on the same `metacubex/utls`
-  v1.8.7, which does connect. A repeat run on 2026-09-19: broken on both the
-  stable 1.14.1 and 1.15.0-alpha.6. No maintainer reaction, no labels, the
-  issue is open.
+  v1.8.7, which does connect. Upstream stopped stripping the hybrid share on
+  2026-11-14, in v1.14.5; the fork had been sending it since September.
 - The previous cut-off of the same kind, by client version
-  (`minClientVer`), the fork closed the same way: field analysis and a patch
-  in the fork ([REALITY minimum client version](../SPECS/TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md)).
+  (`minClientVer`), is still there in upstream: its client declares `1.8.2`.
+  The fork declares the required minimum ([REALITY minimum client version](../SPECS/TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md)).
 
 > 🔀 So REALITY in the fork is not a new feature but catch-up maintenance.
 > Every time Xray tightens the server, nodes in vanilla sing-box silently
@@ -813,10 +815,10 @@ sing-box-lx:
 
 | Xray | sing-box-lx | Where described |
 |---|---|---|
-| `users[].flow: "xtls-rprx-vision"` | `flow: "xtls-rprx-vision"` | [`flow`](../docs/configuration/outbound/vless.md#flow) |
+| `users[].flow: "xtls-rprx-vision"` | `flow: "xtls-rprx-vision"` | [`flow`](https://sing-box.sagernet.org/en/docs/configuration/outbound/vless/#flow) |
 | `users[].flow` empty or absent | `flow` empty or absent | mandatory for ws / grpc / httpupgrade / xhttp without `encryption`, [§3.3](#33-vision-works-over-bare-tcp-or-vless-encryption) |
 | `xtls-rprx-vision-udp443` | not supported | an Xray suffix that forbids UDP on port 443; in our core this is handled by routing rules |
-| (xudp is on by default) | `packet_encoding: "xudp"` | [`packet_encoding`](../docs/configuration/outbound/vless.md#packet_encoding); needed for UDP over VLESS, compatible with Vision |
+| (xudp is on by default) | `packet_encoding: "xudp"` | [`packet_encoding`](https://sing-box.sagernet.org/en/docs/configuration/outbound/vless/#packet_encoding); needed for UDP over VLESS, compatible with Vision |
 | `streamSettings.network: "tcp"` | no `transport` block | Vision without `encryption` lives only on bare TCP, [§3.3](#33-vision-works-over-bare-tcp-or-vless-encryption) |
 
 > ⚠️ With `flow` set, sing-box `multiplex` must be off: Vision does not
@@ -1345,7 +1347,7 @@ sing-box-lx:
 | `security: "none"` | no `tls` block | outer TLS not needed, [§5.3](#53-the-layer-sits-between-vless-and-the-transport) |
 | `security: "tls"` / `"reality"` | `tls` as in [§2.8](#28-example-xray-and-sing-box-lx) | two independent layers, [§5.7](#57-four-misconceptions-about-the-encryption-layer) |
 | `users[].flow: "xtls-rprx-vision"` | `flow` | works over `encryption` on any transport, [§3.3](#33-vision-works-over-bare-tcp-or-vless-encryption) |
-| `network: "ws"` + `wsSettings` | `transport.type: "ws"` + `path` | [WebSocket](../docs/configuration/shared/v2ray-transport.md#websocket); any transport, `xhttp` included ([§4.7](#47-example-xray-and-sing-box-lx)) |
+| `network: "ws"` + `wsSettings` | `transport.type: "ws"` + `path` | [WebSocket](https://sing-box.sagernet.org/en/docs/configuration/shared/v2ray-transport/#websocket); any transport, `xhttp` included ([§4.7](#47-example-xray-and-sing-box-lx)) |
 | server-side `decryption` | none | not ported, [§5.3](#53-the-layer-sits-between-vless-and-the-transport) |
 
 > ⚠️ The `encryption` string is carried over verbatim: the appearance,
@@ -1405,13 +1407,14 @@ with `VpnService`, the lifecycle and statistics themselves.
 
 sing-box is a platform. Protocols are one of its parts, along with:
 
-- a **TUN stack** (system and gVisor) with the full interface lifecycle,
+- its own **TUN stack** (sing-tun) with the full interface lifecycle,
   routes, and auto-detection of the default interface;
 - a **routing engine** with rules by process, packet and domain, rule-sets
   from remote sources, and protocol sniffing;
 - a **DNS engine** with multiple servers, strategies and rules;
 - **protocols that Xray does not have and will not have**: WireGuard and
-  AmneziaWG endpoints, Tailscale, MASQUE and WARP, Hysteria2, TUIC, ShadowTLS, SSH, naive;
+  AmneziaWG endpoints, Tailscale, OpenVPN, OpenConnect, IKEv2, MASQUE and WARP,
+  Hysteria2, TUIC, ShadowTLS, SSH, naive;
 - **`libbox`**: a ready binding for Android and iOS with the service
   lifecycle, CommandClient for statistics and control, and direct integration
   with `VpnService`.
@@ -1439,7 +1442,7 @@ source for each protocol is the Xray source code, not its documentation
 
 All downstream code lives either in its own files or in seams of upstream
 files marked `// lx`, behind build tags. A build without tags is upstream
-byte for byte. Each `upstream/stable` release is merged within days.
+byte for byte. Upstream releases are merged within days.
 Hotfixes for upstream bugs have a removal condition (the
 [hotfixes](../SPECS/FEATURES/004-HOTFIXES/FEATURE.md) registry). Where an
 upstream dependency does not provide what is needed, it is replaced by a fork
@@ -1452,10 +1455,10 @@ submodule. For this document that is `utls-lx` ([§1.2](#12-utls-builds-the-clie
 | What | Vanilla sing-box | sing-box-lx | Where |
 |---|---|---|---|
 | **XHTTP** | No transport: only `ws`, `grpc`, `httpupgrade`, `http`, `quic`. A node with `xhttp` does not load | Native `xhttp` transport behind `with_xhttp`: all modes, HTTP version by the Xray rule, `xmux`, padding, session placement | [§4](#4-xhttp), [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md) |
-| **REALITY: hybrid key share** | Strips `X25519MLKEM768` from the ClientHello (a workaround for old uTLS, [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520)). Against Xray ≥ v26.9.8 every node ends up on the cover site | Sends what the preset carries; `AuthKey` from the key the server will choose | [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **REALITY: client version** | An outdated constant; a server with `minClientVer` rejects it | The minimum the server requires (`26.3.27`); `client_version` per node for a server with other bounds | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
+| **REALITY: hybrid key share** | Sends what the preset carries, and only `chrome` carries it | The same, plus `firefox` and `safari` with the hybrid; `AuthKey` from the key the server will choose | [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
+| **REALITY: client version** | The constant `1.8.2`; a server with `minClientVer` (on by default since Xray v26.7.11) rejects it | The minimum the server requires (`26.3.27`); `client_version` per node for a server with other bounds | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
 | **REALITY: `key_share`** | No such field | `classical` / `hybrid` per node, for networks that lose a two-segment ClientHello | [§1.3](#13-browsers-send-a-hybrid-key-share), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **REALITY: fragmentation** | `fragment` / `record_fragment` leave REALITY untouched | Apply to REALITY too; protection against a relay that reroutes by SNI is configured by `lx.sniff_guard` | [§1.4](#14-fragmentation-cuts-the-sni-into-chunks), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
+| **REALITY: fragmentation** | `fragment` applies to REALITY | The same; protection against a relay that reroutes by SNI is configured by `lx.sniff_guard` | [§1.4](#14-fragmentation-cuts-the-sni-into-chunks), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
 | **uTLS fingerprints** | `metacubex/utls`: hybrid share only in `chrome` | Fork `utls-lx`: adds `firefox` (Firefox 148) and `safari` (Safari 26.3) with the hybrid, and the opt-in `chrome_155` (Chrome 155) | [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
 | **Vision** | Present (`sing-vmess`), only over TLS/REALITY on bare TCP | The same, plus over VLESS `encryption` on any transport | [§3.3](#33-vision-works-over-bare-tcp-or-vless-encryption), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
 | **VLESS `encryption`** | None; the field is rejected as unknown, and nodes with it do not work anywhere in the sing-box ecosystem | The client half of `mlkem768x25519plus`: all wire appearances, `0rtt`/`1rtt`, padding | [§5](#5-vless-encryption-the-post-quantum-layer), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
@@ -1465,7 +1468,7 @@ submodule. For this document that is `utls-lx` ([§1.2](#12-utls-builds-the-clie
 
 > 🔀 Vanilla sing-box is enough for a REALITY server on old Xray and for
 > WS/gRPC through a CDN. Any subscription with XHTTP, with `encryption`, or
-> with a server on Xray ≥ v26.9.8 fails in it and leaves no log line:
+> with a server on Xray ≥ v26.7.11 fails in it and leaves no log line:
 > REALITY does not explain rejections, and a server with `decryption` simply
 > closes the connection.
 

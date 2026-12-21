@@ -17,7 +17,7 @@
 | **AmneziaWG 2.0/3.x** (AWG2, AWG3) обфускация | `with_awg` | промо-поля на `wireguard` endpoint | [§2](#2-amneziawg-203x-awg2-awg3) |
 | **MASQUE** (CONNECT-IP / WARP): слой WARP и сон для апстримного endpoint'а | — (для HTTP/3 нужен `with_quic`, он в `LX_TAGS`) | `endpoints[].type: "masque-client"` | [§3](#3-masque-connect-ip--warp) |
 | **REALITY**-клиент (гибридный key share, `key_share`, фрагментация) и **VLESS `encryption`** | — (REALITY внутри `with_utls`) | блок `tls` у TLS-over-TCP outbound; плоское поле `encryption` у `vless` | [§5](#5-reality-и-vless-encryption) |
-| **TrustTunnel** outbound и inbound (протокол AdGuard VPN) | `with_trusttunnel` (+ `with_quic` для HTTP/3), в `LX_TAGS` с lx.21, не в AAR | `outbounds[].type` / `inbounds[].type: "trusttunnel"` | [§6](#6-trusttunnel-outbound-и-inbound) |
+| **TrustTunnel** outbound и inbound (протокол AdGuard VPN) | `with_trusttunnel` (+ `with_quic` для HTTP/3), в `LX_TAGS` и в AAR | `outbounds[].type` / `inbounds[].type: "trusttunnel"` | [§6](#6-trusttunnel-outbound-и-inbound) |
 
 [§4](#4-grpc-транспорт) описывает gRPC-транспорт. Он апстримный, а в справочник
 попал из-за одного места с downstream-заметками по совместимости — форм
@@ -36,7 +36,7 @@
 > ⚠️ Все ключи / UUID / адреса ниже — плейсхолдеры. Никогда не коммить в
 > репозиторий реальные приватные ключи и pre-shared-ключи.
 
-Desktop/CLI-бинарь несёт все четыре и собирается одной командой:
+Desktop/CLI-бинарь несёт их все и собирается одной командой:
 
 ```bash
 make -f Makefile.lx lx-build
@@ -46,9 +46,9 @@ make -f Makefile.lx lx-build
 загрузке с явной ошибкой. Тихого даунгрейда до простого транспорта нет: он свёл бы
 на нет обфускацию. Тексты ошибок:
 
-- XHTTP без `with_xhttp` → `XHTTP transport requires the with_xhttp build tag`
+- XHTTP без `with_xhttp` → `unknown transport type: xhttp`
 - AWG-поле без `with_awg` → `AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg`
-- `trusttunnel` без `with_trusttunnel` → `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` (только в своей сборке без тега: `lx-build` несёт его с lx.21, Android AAR — нет; какие сборки несут TrustTunnel — в [§6](#6-trusttunnel-outbound-и-inbound))
+- `trusttunnel` без `with_trusttunnel` → `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` (только в своей сборке без тега: тег есть во всех релизных сборках, включая Android AAR)
 
 ---
 
@@ -186,9 +186,9 @@ Xray (`decideHTTPVersion`). Все режимы работают на всех �
 |------|-----|--------|-------|
 | `type` | string | — | селектор — должен быть `"xhttp"` |
 | `mode` | string | `auto` | см. [§1.1](#11-режимы) |
-| `host` | string | TLS SNI / адрес сервера | переопределяет HTTP-заголовок `Host` |
+| `host` | string | `Host` из `headers`, затем TLS SNI / адрес сервера | переопределяет HTTP-заголовок `Host` |
 | `path` | string | `""` (корень) | префикс пути запроса; session id (и, для `packet-up`, upload sequence number) добавляются сегментами пути, когда их placement = `path` |
-| `headers` | object | — | доп. заголовки запроса на каждом XHTTP-запросе |
+| `headers` | object | — | доп. заголовки запроса на каждом XHTTP-запросе. Регистр имён не важен; заданный здесь заголовок заменяет хромовский, который клиент шлёт по умолчанию. `User-Agent`: при `chrome` или без него уходит весь хромовский набор, при `golang` — заголовок самого Go, другое значение уходит одно, без хромовского набора |
 | `x_padding_bytes` | string-диапазон | `"100-1000"` | включительный диапазон длины значения паддинга в байтах (`"min-max"` или одно int). Задаёт и длину legacy Referer `x_padding`, и длину паддинга в obfs-режиме |
 | `no_grpc_header` | bool | `false` | не слать заголовок `Content-Type: application/grpc`, который стримовые режимы (`stream-one`, `stream-up`) шлют по умолчанию; аналог `NoGRPCHeader` Xray. Reverse-прокси и CDN включают стриминг ответа без буферизации по gRPC-типу, и без этого заголовка dial `stream-one` может висеть до таймаута. Не включай, если сервер не отвергает gRPC-тип |
 
@@ -301,7 +301,7 @@ reuse-лимиты при создании. Соединение на преде
 | `server_max_header_bytes` | только сервер (`http.Server.MaxHeaderBytes`) |
 | `no_sse_header` | только сервер (опустить `Content-Type: text/event-stream` на stream-down ответе); клиент никогда не смотрит `Content-Type` |
 | `sc_max_buffered_posts` | только сервер (глубина буфера переупорядочивания upload) |
-| `sc_stream_up_server_secs` | только сервер ("min-max" интервал keepalive-паддинга на stream-up ответе). Клиент не снимает серверный keepalive-паддинг из stream-up download — проверяй против целевого сервера, если он его шлёт |
+| `sc_stream_up_server_secs` | только сервер ("min-max" интервал keepalive-паддинга на stream-up ответе). Клиент не снимает keepalive-паддинг, который сервер вставляет в stream-up download |
 
 ## 1.9 Формы записи диапазонов
 
@@ -419,7 +419,7 @@ AWG — это WireGuard с обфускацией против DPI: AWG2 мен
 для `awg-quick`. С `with_awg` поля передаются в device. Конфиг без единого
 AWG-поля — обычный WireGuard endpoint, байт-в-байт как в апстриме.
 
-Рантайм — на `Leadaxe/wireguard-go` (sagernet/wireguard-go + AmneziaWG-обфускация,
+Рантайм — на `Leadaxe/wireguard-go-awg2-lx` (sagernet/wireguard-go + AmneziaWG-обфускация,
 подключён через сабмодуль `submodules/wireguard-go`).
 
 ## 2.1 Модель: AWG1 vs AWG2 vs AWG3
@@ -558,7 +558,7 @@ open-source-референса WireSock, но вместо серверного 
   к generic.
 - Полевой статус: `ip=quic` проверен на устройстве против LTE-DPI. Для
   `dns`/`stun`/`sip` подтверждены приём движком, структурная валидность и
-  `sing-box check`; полевой A/B не проводился.
+  `sing-box check`.
 
 📖 [Подробные примеры](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.ru.md) —
 полные конфиги по каждому профилю (включая Cloudflare WARP), генерируемый CPS для
@@ -837,7 +837,7 @@ Endpoint `masque-client` переносит целые IP-пакеты пове�
 | `path` | string | `/.well-known/masque/ip/{target}/{ipproto}/` | путь запроса |
 | `headers` | object | — | дополнительные заголовки запроса; `Host` задаёт authority |
 | `username`, `password` | string | — | авторизация на своём сервере |
-| `tls` | object | — | стандартный TLS-блок: `enabled`, `server_name`, `insecure`, `disable_sni`, `fragment`, `record_fragment`, `client_certificate`, `client_key`, `certificate_public_key_sha256` и остальные |
+| `tls` | object | — | стандартный TLS-блок: `enabled`, `server_name`, `insecure`, `disable_sni`, `fragment`, `client_certificate`, `client_key`, `certificate_public_key_sha256` и остальные |
 | `mtu` | uint32 | `1280` | MTU userspace-стека. Узлы над endpoint'ом (через `detour`, группу или на позиции `chain`) получают размер пакета под этот `mtu` автоматически: у туннелей — `mtu`, у hysteria2/tuic/hysteria — `initial_packet_size` и выключенный PMTUD (при 1280: 1232 для IPv6-сервера, 1252 для IPv4; [lx-block.ru.md](lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)). Внешний QUIC к серверу стартует с `mtu + 51`. По HTTP/3 MTU туннеля не больше 1408, и размер для узлов сверху считается не больше чем от 1408, если `version` не `2` и не `1` ([§3.7](#37-версия-http)) |
 | `keep_alive_period` | duration | `10s` | период keepalive; профиль `cloudflare` ставит `30s` |
 | `on_demand` | bool | `false` | ставить туннель на паузу, пока на endpoint ничего не ссылается в маршрутизации; поднимать при обращении |
@@ -914,7 +914,7 @@ HTTP/3 собирается с тегом `with_quic`, он есть у всех
 - с `version: 3` конфиг не стартует, с `disable_version_fallback` и без него:
   `QUIC is not included in this build, rebuild with -tags with_quic`.
 
-ClientHello на h2 защищают узловые `tls.fragment` / `tls.record_fragment` и секция `tls` блока
+ClientHello на h2 защищают узловой `tls.fragment` и секция `tls` блока
 `lx.sniff_guard`, QUIC Initial на h3 — секция `quic`
 ([lx-block](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni)). В
 `nodes.outbound_type` тип называется `masque-client`.
@@ -988,7 +988,7 @@ ClientHello на h2 защищают узловые `tls.fragment` / `tls.record
 | `idle_timeout` в узле | `lx.masque.idle_timeout`, один на все узлы |
 | `network_list` | замены нет: endpoint несёт TCP, UDP и ICMP |
 | `private_key`, `public_key`, `server`, `server_port`, `mtu`, `keep_alive_period`, `tls`, `detour`, `udp_fragment` | те же ключи |
-| плоские `sni`, `skip_cert_verify`, `fragment`, `record_fragment` | только в блоке `tls` |
+| плоские `sni`, `skip_cert_verify`, `fragment`, `record_fragment` | в блоке `tls`: `server_name`, `insecure`, `fragment` с методом ([§5.3](#53-фрагментация-clienthello)) |
 
 ## 3.11 Примеры
 
@@ -1102,8 +1102,8 @@ gRPC-транспорту (`"transport": { "type": "grpc" }`) build-тег не 
    `v2ray-grpc: unexpected status: 404 Not Found`. Dial до сервера дошёл, и сервер
    отверг его по пути.
 
-**📖 Статус.** Реализовано, покрыто юнитами и тестами «клиент↔сервер». Против живого
-Xray пока не прогонялось: путь на проводе сверен с исходниками Xray и grpc-go.
+**📖 Статус.** Реализовано, покрыто юнитами и тестами «клиент↔сервер»; путь на проводе
+сверен с исходниками Xray и grpc-go.
 Доступно с `v1.14.1-lx.8`.
 
 ---
@@ -1116,14 +1116,14 @@ Xray пока не прогонялось: путь на проводе свер
 (VLESS, trojan, vmess, XHTTP-транспорт) и требует `with_utls`. `encryption` — плоское
 поле у `vless`-outbound, рядом с `uuid`, без build-тега. Апстримные поля блока `tls`
 (`server_name`, `alpn`, `insecure`, `ech`, …) описаны в
-[апстримной доке TLS](../docs/configuration/shared/tls.md); ниже — только то, что
+[апстримной доке TLS](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/); ниже — только то, что
 форк добавил или изменил.
 
 ## 5.1 Поля `tls.reality`
 
 | Ключ | Тип | Дефолт | Смысл |
 |------|-----|--------|-------|
-| `enabled` | bool | `false` | Включить REALITY вместо обычной проверки сертификата ([апстрим](../docs/configuration/shared/tls.md#reality-fields)) |
+| `enabled` | bool | `false` | Включить REALITY вместо обычной проверки сертификата ([апстрим](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#reality-fields)) |
 | `public_key` | base64url, 32 байта | — | Публичный ключ X25519 сервера (Xray `publicKey`) |
 | `short_id` | hex, до 8 байт | — | Метка клиента (Xray `shortId`) |
 | `key_share` | `""` \| `"hybrid"` \| `"classical"` | `""` | Форма key share в ClientHello ([§5.2](#52-отпечатки-и-гибридный-key-share)) |
@@ -1169,19 +1169,23 @@ Xray ≥ v26.9.8 принимает только ClientHello с гибридны
 
 ## 5.3 Фрагментация ClientHello
 
-Апстримные ключи блока `tls`; в форке они действуют и на REALITY.
+Апстримные ключи блока `tls`; на REALITY они тоже действуют.
 
 | Ключ | Тип | Дефолт | Смысл |
 |------|-----|--------|-------|
-| `fragment` | bool | `false` | Разрез первого пакета по SNI на TCP-сегменты с ожиданием ACK ([апстрим](../docs/configuration/shared/tls.md#fragment)) |
-| `record_fragment` | bool | `false` | Те же точки разреза, каждая — своя TLS-запись, один пакет ([апстрим](../docs/configuration/shared/tls.md#record_fragment)) |
-| `fragment_fallback_delay` | duration | `500ms` | Пауза, когда время ожидания ACK вычислить нельзя ([апстрим](../docs/configuration/shared/tls.md#fragment_fallback_delay)) |
+| `fragment` | string | не задан | Разрез ClientHello внутри имени сервера: `segment` — на два TCP-сегмента с ожиданием ACK первого; `disorder` — тот же разрез, и один байт уходит с TTL 1, поэтому приходит после остальных; `record` — на две TLS-записи в одном пакете ([апстрим](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment)) |
+| `fragment_fallback_delay` | duration | `500ms` | Пауза, когда время ожидания ACK вычислить нельзя ([апстрим](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment_fallback_delay)) |
+
+Прежние ключи ещё читаются с предупреждением об устаревании: `fragment: true` — это `segment`,
+`record_fragment: true` — `record`; оба сразу — ошибка загрузки. `disorder` требует прямого
+TCP-соединения: через `detour` на другой узел соединение падает с
+`TLS disorder requires a direct TCP connection`.
 
 Дефолта под `detour` нет: без блока `lx.sniff_guard` ClientHello режется только там, где
-у узла задан `fragment` или `record_fragment`, через `detour` тоже. Защиту от релеев,
+у узла задан `fragment`, через `detour` тоже. Защиту от релеев,
 которые перенаправляют по SNI, настраивает блок `lx.sniff_guard`
 ([lx-block](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni)). Явное
-значение узла, включая `"record_fragment": false`, сильнее блока, если в блоке не задан
+значение узла, включая прежнее `"record_fragment": false`, сильнее блока, если в блоке не задан
 `"override": true`. Фрагментируется только рукопожатие. Как режется ClientHello под
 `detour` в целом — [lx-config §9](lx-config.ru.md#9-clienthello-под-detour--без-дефолта).
 
@@ -1223,8 +1227,7 @@ mlkem768x25519plus.<native|xorpub|random>.<0rtt|1rtt>[.<padding>…].<key>[.<key
 
 Проверено на устройстве на подписке, из-за которой поле появилось (`v1.14.0-lx.18`): заработали
 10 узлов, мёртвых без него (6 из 8 WS, 4 из 4 gRPC), в остальных группах транспортов ничего не
-изменилось. В поле встречается форма `native.0rtt`; `1rtt` с padding и `xorpub`/`random` разбираются
-и собираются, но живого сервера с ними ещё не встречали.
+изменилось. В поле встречается форма `native.0rtt`.
 
 ## 5.6 Ошибки валидации `encryption` (дословно)
 
@@ -1286,8 +1289,8 @@ VLESS + `encryption` поверх WebSocket без внешнего TLS:
 
 # 6. TrustTunnel outbound и inbound
 
-> Входит в релизные desktop- и роутерные бинари с lx.21: тег `with_trusttunnel` есть в
-> `LX_TAGS`. HTTP/3 нужен ещё `with_quic`, он тоже в наборе. В Android AAR тега нет.
+> Входит во все релизные сборки: в desktop- и роутерные бинари (тег `with_trusttunnel` есть в
+> `LX_TAGS`) и в Android AAR. HTTP/3 нужен ещё `with_quic`, он есть во всех.
 > Своя сборка без тега отвергает оба типа при загрузке конфига:
 > `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel`.
 
@@ -1530,7 +1533,7 @@ inbound.
   разворачивают (таблица фич, build-теги, плюс idle-suspend, DNS-группа, VLESS
   `encryption`, `lxd`, наблюдаемость).
 - **[lx-energy.ru.md](lx-energy.ru.md)** — энергомодель, тайминги idle-suspend и
-  рекомендованная мобильная конфигурация (актуально для suspend AWG- и MASQUE-endpoint).
+  рекомендованная мобильная конфигурация (актуально для suspend AWG-endpoint).
 - **[xray-protocols-explained.ru.md](xray-protocols-explained.ru.md)** — как устроены
   XHTTP, REALITY, Vision и VLESS `encryption` и как они поддержаны в форке;
   **[amneziawg-explained.ru.md](amneziawg-explained.ru.md)** — то же для AmneziaWG,

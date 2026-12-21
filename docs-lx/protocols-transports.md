@@ -17,7 +17,7 @@ A reference to every field of the downstream protocol and transport features of
 | **AmneziaWG 2.0/3.x** (AWG2, AWG3) obfuscation | `with_awg` | promoted fields on a `wireguard` endpoint | [§2](#2-amneziawg-203x-awg2-awg3) |
 | **MASQUE** (CONNECT-IP / WARP): the WARP layer and sleep for the upstream endpoint | — (HTTP/3 needs `with_quic`, it is in `LX_TAGS`) | `endpoints[].type: "masque-client"` | [§3](#3-masque-connect-ip--warp) |
 | **REALITY** client (hybrid key share, `key_share`, fragmentation) and **VLESS `encryption`** | — (REALITY inside `with_utls`) | `tls` block of a TLS-over-TCP outbound; flat `encryption` field on `vless` | [§5](#5-reality-and-vless-encryption) |
-| **TrustTunnel** outbound and inbound (AdGuard VPN protocol) | `with_trusttunnel` (+ `with_quic` for HTTP/3), in `LX_TAGS` since lx.21, not in the AAR | `outbounds[].type` / `inbounds[].type: "trusttunnel"` | [§6](#6-trusttunnel-outbound-and-inbound) |
+| **TrustTunnel** outbound and inbound (AdGuard VPN protocol) | `with_trusttunnel` (+ `with_quic` for HTTP/3), in `LX_TAGS` and in the AAR | `outbounds[].type` / `inbounds[].type: "trusttunnel"` | [§6](#6-trusttunnel-outbound-and-inbound) |
 
 [§4](#4-grpc-transport) covers the gRPC transport. It is upstream's; it is in this
 reference for the one place with downstream interop notes: the forms of
@@ -36,7 +36,7 @@ Defaults and error strings are the ones the current core emits.
 > ⚠️ Every key / UUID / address below is a placeholder. Never commit real
 > private keys or pre-shared keys to a repository.
 
-The desktop/CLI binary bundles all four and is built with one command:
+The desktop/CLI binary bundles all of them and is built with one command:
 
 ```bash
 make -f Makefile.lx lx-build
@@ -46,9 +46,9 @@ Without the tag the feature is absent, and a config that uses it is rejected at
 load time with an explicit error. There is no silent downgrade to a plain
 transport: it would defeat the obfuscation. The error texts:
 
-- XHTTP without `with_xhttp` → `XHTTP transport requires the with_xhttp build tag`
+- XHTTP without `with_xhttp` → `unknown transport type: xhttp`
 - AWG field without `with_awg` → `AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg`
-- `trusttunnel` without `with_trusttunnel` → `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` (only in a custom build without the tag: `lx-build` carries it since lx.21, the Android AAR does not; which builds carry TrustTunnel is in [§6](#6-trusttunnel-outbound-and-inbound))
+- `trusttunnel` without `with_trusttunnel` → `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` (only in a custom build without the tag: every release build, the Android AAR included, carries it)
 
 ---
 
@@ -188,9 +188,9 @@ version.
 |-----|------|---------|---------|
 | `type` | string | — | selector — must be `"xhttp"` |
 | `mode` | string | `auto` | see [§1.1](#11-modes) |
-| `host` | string | TLS SNI / server address | overrides the HTTP `Host` header |
+| `host` | string | `Host` from `headers`, then TLS SNI / server address | overrides the HTTP `Host` header |
 | `path` | string | `""` (root) | request path prefix; the session id (and, for `packet-up`, the upload sequence number) are appended as path segments when their placement is `path` |
-| `headers` | object | — | extra request headers sent on every XHTTP request |
+| `headers` | object | — | extra request headers sent on every XHTTP request. Names are case-insensitive; a header set here replaces the Chrome one the client sends by default. `User-Agent`: `chrome` or absent sends the whole Chrome set, `golang` sends Go's own, any other value goes out alone, without the Chrome set |
 | `x_padding_bytes` | string range | `"100-1000"` | inclusive byte-length range of the padding value (`"min-max"` or a single int). Sets both the legacy Referer `x_padding` length and the obfs-mode padding length |
 | `no_grpc_header` | bool | `false` | omit the `Content-Type: application/grpc` header that streamed-body modes (`stream-one`, `stream-up`) send by default; the counterpart of Xray's `NoGRPCHeader`. Reverse proxies and CDNs turn on unbuffered response streaming by the gRPC content type, and without the header a `stream-one` dial can hang until timeout. Leave off unless the server rejects the gRPC content type |
 
@@ -304,7 +304,7 @@ doesn't error, but never acts on them:
 | `server_max_header_bytes` | server-only (`http.Server.MaxHeaderBytes`) |
 | `no_sse_header` | server-only (omit `Content-Type: text/event-stream` on the stream-down response); the client never inspects `Content-Type` |
 | `sc_max_buffered_posts` | server-only (upload reorder buffer depth) |
-| `sc_stream_up_server_secs` | server-only ("min-max" keepalive-padding interval on the stream-up response). The client does not strip server-injected keepalive padding from the stream-up download — verify against the target server if it emits any |
+| `sc_stream_up_server_secs` | server-only ("min-max" keepalive-padding interval on the stream-up response). The client does not strip keepalive padding the server puts into the stream-up download |
 
 ## 1.9 Range value forms
 
@@ -424,7 +424,7 @@ section of an `awg-quick` `.conf`. With `with_awg` the fields are pushed to the
 device. A config without any AWG field is a plain WireGuard endpoint,
 byte-identical to upstream behavior.
 
-The runtime is backed by `Leadaxe/wireguard-go` (sagernet/wireguard-go + AmneziaWG
+The runtime is backed by `Leadaxe/wireguard-go-awg2-lx` (sagernet/wireguard-go + AmneziaWG
 obfuscation, wired via the `submodules/wireguard-go` submodule).
 
 ## 2.1 The model: AWG1 vs AWG2 vs AWG3
@@ -564,8 +564,7 @@ Which profile to pick, and why only `quic` passed on a device:
   the generic ClientHello. Without that build support the browser profiles fall back
   to the generic one.
 - Field status: `ip=quic` is device-proven against LTE DPI. For `dns`/`stun`/`sip`,
-  engine acceptance, structural validity and `sing-box check` are confirmed; a field
-  A/B was not run.
+  engine acceptance, structural validity and `sing-box check` are confirmed.
 
 📖 [Detailed examples](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) —
 full per-profile configs (incl. a Cloudflare WARP one), the generated CPS for each,
@@ -845,7 +844,7 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `path` | string | `/.well-known/masque/ip/{target}/{ipproto}/` | request path |
 | `headers` | object | — | extra request headers; `Host` sets the authority |
 | `username`, `password` | string | — | authorization on your own server |
-| `tls` | object | — | the standard TLS block: `enabled`, `server_name`, `insecure`, `disable_sni`, `fragment`, `record_fragment`, `client_certificate`, `client_key`, `certificate_public_key_sha256` and the rest |
+| `tls` | object | — | the standard TLS block: `enabled`, `server_name`, `insecure`, `disable_sni`, `fragment`, `client_certificate`, `client_key`, `certificate_public_key_sha256` and the rest |
 | `mtu` | uint32 | `1280` | userspace-stack MTU. Nodes above the endpoint (via `detour`, a group, or on a `chain` position) get a packet size that fits this `mtu` automatically: `mtu` on tunnels, `initial_packet_size` and PMTUD off on hysteria2/tuic/hysteria (at 1280: 1232 for an IPv6 server, 1252 for IPv4; [lx-block.md](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment)). The outer QUIC to the server starts at `mtu + 51`. Over HTTP/3 the tunnel MTU is at most 1408, and so is the size counted for the nodes above unless `version` is `2` or `1` ([§3.7](#37-http-version)) |
 | `keep_alive_period` | duration | `10s` | keepalive period; the `cloudflare` profile sets `30s` |
 | `on_demand` | bool | `false` | pause the tunnel while nothing in routing refers to the endpoint; bring it up on use |
@@ -922,7 +921,7 @@ HTTP/3 is built with the `with_quic` tag; all shipped builds have it. In a build
 - `version: 3`: the config does not start, with `disable_version_fallback` or without it:
   `QUIC is not included in this build, rebuild with -tags with_quic`.
 
-The ClientHello on h2 is protected by the node's `tls.fragment` / `tls.record_fragment` and the `tls` section of the
+The ClientHello on h2 is protected by the node's `tls.fragment` and the `tls` section of the
 `lx.sniff_guard` block, the QUIC Initial on h3 by the `quic` section
 ([lx-block](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni)). In
 `nodes.outbound_type` the type is called `masque-client`.
@@ -996,7 +995,7 @@ The core does not convert the old entry: whoever generates the config rewrites i
 | `idle_timeout` in the node | `lx.masque.idle_timeout`, one for all nodes |
 | `network_list` | no replacement: the endpoint carries TCP, UDP and ICMP |
 | `private_key`, `public_key`, `server`, `server_port`, `mtu`, `keep_alive_period`, `tls`, `detour`, `udp_fragment` | the same keys |
-| flat `sni`, `skip_cert_verify`, `fragment`, `record_fragment` | only in the `tls` block |
+| flat `sni`, `skip_cert_verify`, `fragment`, `record_fragment` | in the `tls` block: `server_name`, `insecure`, `fragment` with a method ([§5.3](#53-clienthello-fragmentation)) |
 
 ## 3.11 Examples
 
@@ -1110,9 +1109,8 @@ There is no new option and no validation: the form is chosen by the content of
    `v2ray-grpc: unexpected status: 404 Not Found`. The dial reached the server, and
    the server rejected it on the path.
 
-**📖 Status.** Implemented and covered by unit and client↔server tests. Not yet run
-against a live Xray: the wire path was checked against the Xray and grpc-go source.
-Available since `v1.14.1-lx.8`.
+**📖 Status.** Implemented and covered by unit and client↔server tests; the wire path was
+checked against the Xray and grpc-go source. Available since `v1.14.1-lx.8`.
 
 ---
 
@@ -1124,14 +1122,14 @@ Two independent layers. REALITY lives in the `tls` block of any TLS-over-TCP out
 (VLESS, trojan, vmess, the XHTTP transport) and needs `with_utls`. `encryption` is a
 flat field on a `vless` outbound, beside `uuid`, with no build tag. The upstream `tls`
 fields (`server_name`, `alpn`, `insecure`, `ech`, …) are described in the
-[upstream TLS docs](../docs/configuration/shared/tls.md); below is only what the fork
+[upstream TLS docs](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/); below is only what the fork
 added or changed.
 
 ## 5.1 `tls.reality` fields
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `enabled` | bool | `false` | Use REALITY instead of regular certificate verification ([upstream](../docs/configuration/shared/tls.md#reality-fields)) |
+| `enabled` | bool | `false` | Use REALITY instead of regular certificate verification ([upstream](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#reality-fields)) |
 | `public_key` | base64url, 32 bytes | — | The server's X25519 public key (Xray `publicKey`) |
 | `short_id` | hex, up to 8 bytes | — | Client tag (Xray `shortId`) |
 | `key_share` | `""` \| `"hybrid"` \| `"classical"` | `""` | Key share form in the ClientHello ([§5.2](#52-fingerprints-and-the-hybrid-key-share)) |
@@ -1176,19 +1174,23 @@ require the hybrid. `classical` lowers post-quantum protection and fits old serv
 
 ## 5.3 ClientHello fragmentation
 
-Upstream `tls` keys; in the fork they also apply to REALITY.
+Upstream `tls` keys; they apply to REALITY too.
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `fragment` | bool | `false` | Cut the first packet by SNI into TCP segments, waiting for the ACK ([upstream](../docs/configuration/shared/tls.md#fragment)) |
-| `record_fragment` | bool | `false` | The same cut points, each its own TLS record, one packet ([upstream](../docs/configuration/shared/tls.md#record_fragment)) |
-| `fragment_fallback_delay` | duration | `500ms` | The pause used when the ACK wait time cannot be computed ([upstream](../docs/configuration/shared/tls.md#fragment_fallback_delay)) |
+| `fragment` | string | not set | Cut the ClientHello inside the server name: `segment` — into two TCP segments, waiting for the ACK of the first; `disorder` — the same cut, and one byte is sent with TTL 1, so that it arrives after the rest; `record` — into two TLS records in one packet ([upstream](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment)) |
+| `fragment_fallback_delay` | duration | `500ms` | The pause used when the ACK wait time cannot be computed ([upstream](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment_fallback_delay)) |
+
+The former keys still load with a deprecation warning: `fragment: true` is `segment`,
+`record_fragment: true` is `record`; both at once is a load error. `disorder` needs a direct TCP
+connection: over a `detour` through another node the dial fails with
+`TLS disorder requires a direct TCP connection`.
 
 There is no default under `detour`: without the `lx.sniff_guard` block the ClientHello is
-split only where the node sets `fragment` or `record_fragment`, through a `detour` too.
+split only where the node sets `fragment`, through a `detour` too.
 The `lx.sniff_guard` block configures protection against relays that reroute by SNI
 ([lx-block](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni)). A node's
-explicit value, `"record_fragment": false` included, wins over the block unless the block
+explicit value, the former `"record_fragment": false` included, wins over the block unless the block
 sets `"override": true`. Only the handshake is fragmented. How the ClientHello is split
 under `detour` overall:
 [lx-config §9](lx-config.md#9-clienthello-under-detour--no-default).
@@ -1231,8 +1233,7 @@ The server half (`decryption`) is not ported.
 
 Verified on a device on the subscription that prompted the field (`v1.14.0-lx.18`): 10 nodes that
 were dead without it came up (6 of 8 WS, 4 of 4 gRPC), and nothing changed in the other transport
-groups. In the field the `native.0rtt` form is seen; `1rtt` with padding and `xorpub`/`random`
-parse and build, but no live server with them has been met yet.
+groups. In the field the `native.0rtt` form is seen.
 
 ## 5.6 `encryption` validation errors (verbatim)
 
@@ -1294,9 +1295,9 @@ and [§5.8](xray-protocols-explained.md#58-example-xray-and-sing-box-lx).
 
 # 6. TrustTunnel outbound and inbound
 
-> Built into the desktop and router release binaries since lx.21: the `with_trusttunnel`
-> tag is in `LX_TAGS`. HTTP/3 also needs `with_quic`, which is in the set too. The
-> Android AAR does not carry the tag. A custom build without it rejects both types at load
+> Built into every release build: the desktop and router binaries (the `with_trusttunnel`
+> tag is in `LX_TAGS`) and the Android AAR. HTTP/3 also needs `with_quic`, which they all
+> have. A custom build without it rejects both types at load
 > time: `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel`.
 
 ## 6.1 What it is
@@ -1539,7 +1540,7 @@ by our inbound.
   chapters expand on (feature table, build tags, plus idle-suspend, DNS group, VLESS
   `encryption`, `lxd`, observability).
 - **[lx-energy.md](lx-energy.md)** — the energy model, idle-suspend timelines and the
-  recommended mobile configuration (relevant to AWG and MASQUE endpoint suspend).
+  recommended mobile configuration (relevant to AWG endpoint suspend).
 - **[xray-protocols-explained.md](xray-protocols-explained.md)** — how XHTTP, REALITY,
   Vision and VLESS `encryption` work and how the fork supports them;
   **[amneziawg-explained.md](amneziawg-explained.md)** — the same for AmneziaWG,

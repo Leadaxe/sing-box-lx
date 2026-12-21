@@ -308,7 +308,7 @@ The fields that matter:
 | `include_interface: ["br-lxdvpn"]` | The isolation guarantee. `auto_route` alone is greedy and would pull the whole host into the tunnel. This filter narrows it to a single bridge; `br-lan` and router traffic are untouched. It holds the VPN-segment bridge name, nothing else |
 | `auto_route: true` | the core writes policy routing itself instead of manual `ip rule` |
 | `strict_route: false` | strict mode adds extra blocking rules, one more source of conflicts on a router with fw4 |
-| `stack: "system"` | the system stack is faster than gvisor on a weak CPU; the price is the TCP nuance in [§8.1](#81-without-sbtun_tcp-fw4-silently-drops-tcp-under-stack-system) |
+| `stack: "system"` | TCP is handled by the Linux kernel, not by the core; the price is the TCP nuance in [§8.1](#81-without-sbtun_tcp-fw4-silently-drops-tcp-under-stack-system). The key is deprecated and the core warns about it at start; without it the core uses its own TCP/IP stack |
 | `mtu: 1400` | headroom for future upstream overhead (WG/VLESS), so the outbound swap needs no rework |
 | `address: 172.19.0.1/30` | the tunnel's service p2p subnet |
 
@@ -400,6 +400,9 @@ a local address. It goes through INPUT in zone `sbtun`, where `input=REJECT`,
 and is rejected there. UDP/ICMP do not take this path, since sing-box reads them
 straight from the tun fd, which is why only TCP fails. `sbtun_tcp` is a targeted
 ACCEPT to the tunnel address over TCP; fail-closed stays intact.
+
+Without the `stack` key the core reads TCP from the tun fd too, and the `sbtun_tcp`
+rule is not needed.
 
 > ⚠️ The rule is bound to the IP. Changing the tun inbound's `address`, including
 > by a foreign apply, breaks it: clients get `connection refused` on any TCP

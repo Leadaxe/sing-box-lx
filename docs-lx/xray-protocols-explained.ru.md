@@ -66,7 +66,7 @@ VPN, разобрано ниже.
 В приложении оба выглядят одинаково, потому что `tun0` поднимается в любом
 случае: иначе Android не отдаст трафик. Дальше пути расходятся. Для
 WireGuard-узла пакеты из `tun0` уходят в туннель как есть. Для VLESS-узла ядро
-само терминирует TCP и UDP на интерфейсе (gVisor или системный стек),
+само терминирует TCP и UDP на интерфейсе (стек sing-tun или системный),
 превращает каждый поток в команду «соедини с таким-то адресом» и отправляет
 через прокси. Ядро в этом случае выполняет работу ОС по сборке соединений из
 пакетов.
@@ -256,35 +256,43 @@ Chrome от Firefox, а Go-программу — от любого браузе
 
 sing-box режет по содержимому. Пакет
 `common/tlsfragment` (апстримный, с 1.12) разбирает первый пакет как
-ClientHello и находит в нём расширение SNI. Имя сервера делится на метки
-без публичного суффикса (для `www.example.com` это `www` и `example`), и
-внутри каждой метки выбирается случайная точка разреза. Так ни один
-кусок не содержит имя целиком и даже ни одну значимую метку целиком, в
-какой бы сети это ни работало. Ручных длин нет: границы определяет
-структура приветствия.
+ClientHello и находит в нём расширение SNI. Пакет режется надвое в случайном
+месте внутри первой метки имени сервера (для `www.example.com` это `www`). Так
+первый кусок никогда не содержит имя целиком, в какой бы сети это ни работало.
+Ручных длин нет: границу определяет структура приветствия.
 
-Режимов два, их можно включать по отдельности или вместе:
+Ключ `tls.fragment` выбирает один из трёх методов:
 
-- **`tls.fragment`** — каждый кусок уходит отдельным TCP-сегментом с
-  выключенным алгоритмом Нейгла. После каждого сегмента ядро ждёт ACK от
+- **`"segment"`** — куски уходят отдельными TCP-сегментами с
+  выключенным алгоритмом Нейгла. После первого сегмента ядро ждёт ACK от
   сервера, читая состояние сокета (`TCP_INFO` на Linux, аналоги на Apple и
-  Windows), и только потом шлёт следующий. Так куски не склеятся ни в ядре
+  Windows), и только потом шлёт второй. Так куски не склеятся ни в ядре
   ОС, ни на пути, а пауза равна той, что нужна сети, а не выбрана наугад.
   Если ACK пришёл быстрее 20 мс, цель считается локальной или прозрачным
   прокси, и ядро переходит на фиксированную паузу `fragment_fallback_delay`
   (по умолчанию 500 мс). То же происходит на платформах без доступа к
-  состоянию сокета. Цена — задержка на столько круговых обходов, сколько
-  получилось кусков. Поэтому апстрим советует включать режим только для
-  имён, про которые известно, что они фильтруются.
-- **`tls.record_fragment`** — те же точки разреза, но каждый кусок
-  оборачивается в собственную TLS-запись с заголовком, и все записи
-  уходят одной TCP-записью. Пакет один, пауз нет, задержки нет. Режим работает
+  состоянию сокета. Цена — задержка на один круговой обход. Поэтому апстрим
+  советует включать метод только для имён, про которые известно, что они
+  фильтруются.
+- **`"disorder"`** — сегменты приходят не по порядку. Один байт в начале
+  ClientHello уходит с TTL 1 и гибнет на первом хопе, остальное уходит как
+  обычно, а потерянный байт ОС потом шлёт повторно. Метод работает против
+  классификатора, который не восстанавливает порядок TCP-сегментов. Узлу нужен
+  собственный TCP-сокет: под `detour` соединение падает с ошибкой `TLS disorder
+  requires a direct TCP connection`.
+- **`"record"`** — точка разреза та же, что у `segment`, но каждый кусок
+  оборачивается в собственную TLS-запись с заголовком, и обе записи
+  уходят одной TCP-записью. Пакет один, пауз нет, задержки нет. Метод работает
   против классификатора, который разбирает TLS-записи по одной и ждёт
   SNI в первой. Против того, кто собирает поток, он не работает. Это первое,
   что стоит пробовать.
 
-Оба режима трогают только первый пакет соединения. Трафик после
-рукопожатия не меняется. У Xray аналога `record_fragment` как отдельного
+Прежняя форма загружается с предупреждением об устаревании в логе:
+`fragment: true` значит `"segment"`, `record_fragment: true` — `"record"`.
+Оба ключа сразу — ошибка загрузки.
+
+Все методы трогают только ClientHello. Трафик после
+рукопожатия не меняется. У Xray аналога `record` как отдельного
 режима нет: нарезка на TLS-записи получается лишь побочно, когда граница
 куска совпала с границей записи.
 
@@ -308,13 +316,11 @@ ClientHello», и соединение сохраняет исходное на�
 | Режим | Результат |
 |---|---|
 | без разреза | отказ за 12 с |
-| `fragment` | 0,6 с |
-| `record_fragment` | 0,1 с |
+| `segment` | 0,6 с |
+| `record` | 0,1 с |
 
-> 🔀 **В ванильном sing-box** `fragment` и `record_fragment` — ручные ключи
-> узла, и узлы за сниффящими релеями приходится защищать вручную. REALITY-узлам
-> в ванили не помогает и ручная настройка; причина — в пункте про REALITY в
-> списке ниже.
+> 🔀 **В ванильном sing-box** `fragment` — ручной ключ
+> узла, и узлы за сниффящими релеями приходится защищать вручную.
 
 В `sing-box-lx` защиту настраивает корневой блок `lx.sniff_guard`
 ([фича `sniff_guard`](../SPECS/FEATURES/019-SNIFF_GUARD/FEATURE.ru.md)). Обзор — в
@@ -327,20 +333,18 @@ ClientHello», и соединение сохраняет исходное на�
 ```
 
 - **Без блока ядро ведёт себя как апстрим.** ClientHello режется только там,
-  где у узла задан `fragment` или `record_fragment`. Под `detour` без сокета
+  где у узла задан `fragment`. Под `detour` без сокета
   ядра снизу
   [`lx.detour.strip`](lx-block.ru.md#lxdetourstrip--фильтры-для-узла-без-сокета-ядра)
-  по умолчанию снимает `fragment` узла; `record_fragment` остаётся.
+  по умолчанию снимает `segment` и `disorder` узла; `record` остаётся.
 - **Блок учится по путям.** Путь через релей, кроме `ssh` и `socks`,
   стартует с разрезом, прямой — без него. Узел, который упал без разреза и
   прошёл с ним, включает разрез на своём пути. Обратная пара его снимает.
-- **Стандартный клиент, uTLS и REALITY режутся одинаково.** В апстриме
-  sing-box REALITY-клиент строит uTLS-соединение на голом сокете, и
-  фрагментация на нём молча не действует, даже явная. В форке это исправлено
+- **Стандартный клиент, uTLS и REALITY режутся одинаково**
   ([фрагментация для REALITY](../SPECS/TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.ru.md)).
-- **Явное значение узла сильнее блока.** Узловые `fragment` /
-  `record_fragment`, включая `"record_fragment": false`, действуют как в
-  апстриме. Блок перекрывает их только с `"override": true`; как это сочетается
+- **Явное значение узла сильнее блока.** Узловой `fragment`
+  действует как в апстриме, а явный `"record_fragment": false` оставляет ClientHello
+  целым. Блок перекрывает их только с `"override": true`; как это сочетается
   с `lx.detour.strip` — в [lx-block.ru.md](lx-block.ru.md#узловые-ключи-tls-и-блок).
 - **Блок трогает только рукопожатие.** Трафик после него не меняется, и
   постоянных накладных расходов у туннеля нет.
@@ -432,8 +436,7 @@ sing-box-lx — один outbound для обеих форм:
     "alpn": ["h2", "http/1.1"],
     "insecure": false,
     "utls": { "enabled": true, "fingerprint": "chrome" },
-    "fragment": true,
-    "record_fragment": false
+    "fragment": "segment"
   }
 }
 ```
@@ -442,18 +445,18 @@ sing-box-lx — один outbound для обеих форм:
 
 | Xray | sing-box-lx | Где описано |
 |---|---|---|
-| `security: "tls"` + `tlsSettings` | `tls.enabled: true` | [TLS](../docs/configuration/shared/tls.md), [`enabled`](../docs/configuration/shared/tls.md#enabled) |
-| `tlsSettings.serverName` | `tls.server_name` | [`server_name`](../docs/configuration/shared/tls.md#server_name), [§1.1](#11-clienthello-идёт-открытым-текстом) |
-| пустой `serverName` | `tls.disable_sni: true` | [`disable_sni`](../docs/configuration/shared/tls.md#disable_sni); пустой `server_name` у нас не убирает SNI, а подставляет адрес |
-| `tlsSettings.fingerprint` | `tls.utls.enabled: true` + `tls.utls.fingerprint` | [`utls`](../docs/configuration/shared/tls.md#utls), [§1.2](#12-utls-собирает-clienthello-по-пресету-браузера); гибридный key share несут `chrome`, `firefox`, `safari` ([§1.3](#13-браузеры-шлют-гибридный-key-share)) |
-| `tlsSettings.alpn` | `tls.alpn` | [`alpn`](../docs/configuration/shared/tls.md#alpn); для XHTTP решает версию HTTP ([§4.3](#43-версия-http-выводится-а-не-задаётся)) |
-| `tlsSettings.allowInsecure` | `tls.insecure` | [`insecure`](../docs/configuration/shared/tls.md#insecure) |
-| `tlsSettings.minVersion`, `cipherSuites` | `tls.min_version`, `tls.cipher_suites` | [`min_version`](../docs/configuration/shared/tls.md#min_version), [`cipher_suites`](../docs/configuration/shared/tls.md#cipher_suites); у Xray `cipherSuites` — строка через двоеточие, у нас массив |
-| `tlsSettings.echConfigList` | `tls.ech.enabled: true` + `tls.ech.config` | [ECH Fields](../docs/configuration/shared/tls.md#ech-fields); с REALITY несовместимо ([§6](#6-как-слои-складываются)) |
-| `finalmask.tcp[type=fragment]` | `tls.fragment: true` (TCP-сегменты) или `tls.record_fragment: true` (TLS-записи) | [`fragment`](../docs/configuration/shared/tls.md#fragment), [`record_fragment`](../docs/configuration/shared/tls.md#record_fragment), [§1.4](#14-фрагментация-разрезает-sni-на-куски) |
+| `security: "tls"` + `tlsSettings` | `tls.enabled: true` | [TLS](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/), [`enabled`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#enabled) |
+| `tlsSettings.serverName` | `tls.server_name` | [`server_name`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#server_name), [§1.1](#11-clienthello-идёт-открытым-текстом) |
+| пустой `serverName` | `tls.disable_sni: true` | [`disable_sni`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#disable_sni); пустой `server_name` у нас не убирает SNI, а подставляет адрес |
+| `tlsSettings.fingerprint` | `tls.utls.enabled: true` + `tls.utls.fingerprint` | [`utls`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#utls), [§1.2](#12-utls-собирает-clienthello-по-пресету-браузера); гибридный key share несут `chrome`, `firefox`, `safari` ([§1.3](#13-браузеры-шлют-гибридный-key-share)) |
+| `tlsSettings.alpn` | `tls.alpn` | [`alpn`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#alpn); для XHTTP решает версию HTTP ([§4.3](#43-версия-http-выводится-а-не-задаётся)) |
+| `tlsSettings.allowInsecure` | `tls.insecure` | [`insecure`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#insecure) |
+| `tlsSettings.minVersion`, `cipherSuites` | `tls.min_version`, `tls.cipher_suites` | [`min_version`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#min_version), [`cipher_suites`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#cipher_suites); у Xray `cipherSuites` — строка через двоеточие, у нас массив |
+| `tlsSettings.echConfigList` | `tls.ech.enabled: true` + `tls.ech.config` | [ECH Fields](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#ech-fields); с REALITY несовместимо ([§6](#6-как-слои-складываются)) |
+| `finalmask.tcp[type=fragment]` | `tls.fragment: "segment"` (TCP-сегменты) или `tls.fragment: "record"` (TLS-записи) | [`fragment`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment), [§1.4](#14-фрагментация-разрезает-sni-на-куски) |
 | `freedom` + `settings.fragment` + `sockopt.dialerProxy` | то же `tls.fragment` на узле, который ходит наружу напрямую | [§1.4](#14-фрагментация-разрезает-sni-на-куски); служебный `freedom` отдельным outbound-ом не становится |
 | `length`, `delay` / `interval`, `maxSplit` | нет | границы ядро находит по SNI, паузы — по ACK ([§1.4](#14-фрагментация-разрезает-sni-на-куски)); переносить нечего, переносится только факт включения |
-| — | `tls.fragment_fallback_delay` | [`fragment_fallback_delay`](../docs/configuration/shared/tls.md#fragment_fallback_delay): время ожидания, когда ядро не может вычислить его само; по умолчанию 500 мс |
+| — | `tls.fragment_fallback_delay` | [`fragment_fallback_delay`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment_fallback_delay): время ожидания, когда ядро не может вычислить его само; по умолчанию 500 мс |
 | — | `lx.sniff_guard`: защита от релея, перенаправляющего по SNI, с обучением по путям | [lx-block](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni), [§9](lx-config.ru.md#9-clienthello-под-detour--без-дефолта) |
 | — | `tls.reality.key_share` | только у нас, [§1.3](#13-браузеры-шлют-гибридный-key-share); относится к REALITY, пример в [§2.8](#28-пример-xray-и-sing-box-lx) |
 | — | `tls.reality.client_version` | только у нас: версия клиента, которую сервер сравнивает со своими `minClientVer` / `maxClientVer`; без поля — `26.3.27`, [lx-config §7](lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello) |
@@ -577,9 +580,7 @@ ClientHello ──► сервер REALITY
 
 - **Гибридный key share обязателен для Xray ≥ v26.9.8** ([гибридный key share в REALITY](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083)).
   Коммит `XTLS/REALITY@8cdf7bf` отвергает ClientHello без
-  `X25519MLKEM768` перед `X25519`. Апстрим sing-box сам вырезал этот шар
-  из приветствия ради старого uTLS, поэтому ни один его узел не подключается
-  к новому серверу. Мы шлём то, что несёт пресет, и считаем `AuthKey` по
+  `X25519MLKEM768` перед `X25519`. Мы шлём то, что несёт пресет, и считаем `AuthKey` по
   тому же ключу, что выберет сервер: чистый X25519, если он есть в
   `key_share`, иначе X25519-часть гибрида. Порядок выбора повторяет
   серверный код Xray.
@@ -587,7 +588,9 @@ ClientHello ──► сервер REALITY
   `supported_groups`. Это правило приёма сервера; тест покрывает его для
   всех трёх пресетов.
 - **Версия клиента** в session id равна требуемому минимуму. Сервер с
-  `minClientVer` отсекает клиентов ниже порога.
+  `minClientVer` отсекает клиентов ниже порога, а с Xray v26.7.11 порог
+  `26.3.27` включён по умолчанию. Апстрим sing-box объявляет `1.8.2`, и такой
+  сервер отправляет его узлы на сайт-прикрытие.
 - **`key_share: classical | hybrid`** ([§1.3](#13-браузеры-шлют-гибридный-key-share)) — для сетей, которые
   теряют двухсегментное приветствие. Классика работает только с Xray
   < v26.9.8. Автофолбэка между режимами нет: без второй попытки отказ
@@ -606,7 +609,7 @@ ClientHello ──► сервер REALITY
 | `reality verification failed` на всех узлах одной подписки | Сервер обновился до Xray ≥ v26.9.8, а клиент шлёт приветствие без гибрида: пресет `edge`/`ios`/`android` или `key_share: classical` |
 | То же при верных ключе, `short_id` и отпечатке | Оператор задал `minClientVer` / `maxClientVer`, в которые `26.3.27` не попадает. Задайте `tls.reality.client_version` внутри границ сервера, например `"0.0.1"` |
 | То же на одном узле, остальные живы | Не тот `short_id` или `public_key`; часы клиента ушли больше `maxTimeDiff` |
-| Рукопожатие висит до таймаута, ошибки нет | Сеть потеряла второй сегмент гибридного ClientHello. Лечится `key_share: classical` (старый сервер) или `record_fragment` / `detour` (новый) |
+| Рукопожатие висит до таймаута, ошибки нет | Сеть потеряла второй сегмент гибридного ClientHello. Лечится `key_share: classical` (старый сервер) или `fragment: "record"` / `detour` (новый) |
 | Работает на Wi-Fi, не работает в мобильной сети | Та же потеря сегмента; мобильные сети режут чаще |
 
 ## 2.8 Пример: Xray и sing-box-lx
@@ -672,20 +675,20 @@ sing-box-lx (`outbounds[]`):
 
 | Xray | sing-box-lx | Где описано |
 |---|---|---|
-| `vnext[].address`, `port` | `server`, `server_port` | [vless outbound](../docs/configuration/outbound/vless.md) |
-| `users[].id` | `uuid` | [`uuid`](../docs/configuration/outbound/vless.md#uuid) |
-| `users[].flow` | `flow` | [`flow`](../docs/configuration/outbound/vless.md#flow), [§3](#3-vision) |
+| `vnext[].address`, `port` | `server`, `server_port` | [vless outbound](https://sing-box.sagernet.org/en/docs/configuration/outbound/vless/) |
+| `users[].id` | `uuid` | [`uuid`](https://sing-box.sagernet.org/en/docs/configuration/outbound/vless/#uuid) |
+| `users[].flow` | `flow` | [`flow`](https://sing-box.sagernet.org/en/docs/configuration/outbound/vless/#flow), [§3](#3-vision) |
 | `users[].encryption: "none"` | поле отсутствует | Это legacy-литерал Xray, не постквантовый слой; тот — [§5.8](#58-пример-xray-и-sing-box-lx) |
-| `security: "reality"` | `tls.enabled: true` + `tls.reality.enabled: true` | [Reality Fields](../docs/configuration/shared/tls.md#reality-fields) |
-| `realitySettings.serverName` | `tls.server_name` | [`server_name`](../docs/configuration/shared/tls.md#server_name) |
-| `realitySettings.fingerprint` | `tls.utls.enabled: true` + `tls.utls.fingerprint` | [`utls`](../docs/configuration/shared/tls.md#utls), [§1.2](#12-utls-собирает-clienthello-по-пресету-браузера) |
-| `realitySettings.publicKey` | `tls.reality.public_key` | [`public_key`](../docs/configuration/shared/tls.md#public_key) |
-| `realitySettings.shortId` | `tls.reality.short_id` | [`short_id`](../docs/configuration/shared/tls.md#short_id) |
+| `security: "reality"` | `tls.enabled: true` + `tls.reality.enabled: true` | [Reality Fields](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#reality-fields) |
+| `realitySettings.serverName` | `tls.server_name` | [`server_name`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#server_name) |
+| `realitySettings.fingerprint` | `tls.utls.enabled: true` + `tls.utls.fingerprint` | [`utls`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#utls), [§1.2](#12-utls-собирает-clienthello-по-пресету-браузера) |
+| `realitySettings.publicKey` | `tls.reality.public_key` | [`public_key`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#public_key) |
+| `realitySettings.shortId` | `tls.reality.short_id` | [`short_id`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#short_id) |
 | `realitySettings.spiderX` | нет | [§2.5](#25-клиент-узнаёт-свой-сервер-по-hmac-в-сертификате), [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт) |
 | `realitySettings.mldsa65Verify` | нет | [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт) |
 | — | `tls.reality.key_share` | только у нас: [lx-config §7](lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello), [§1.3](#13-браузеры-шлют-гибридный-key-share) |
 | — | `tls.reality.client_version` | только у нас: [lx-config §7](lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello); только для сервера со своими `minClientVer` / `maxClientVer` |
-| — | `tls.fragment`, `tls.record_fragment` | [`fragment`](../docs/configuration/shared/tls.md#fragment), [`record_fragment`](../docs/configuration/shared/tls.md#record_fragment); дефолта под `detour` нет, защиту настраивает `lx.sniff_guard` — [lx-block](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni) |
+| — | `tls.fragment` | [`fragment`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment); дефолта под `detour` нет, защиту настраивает `lx.sniff_guard` — [lx-block](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni) |
 
 > 📖 Нормативное описание полей Xray — [REALITY в документации Project X](https://xtls.github.io/config/transport.html#realityobject).
 
@@ -699,12 +702,11 @@ REALITY есть в sing-box с 1.3 (2023), и апстрим его не отв
   2026-09-11 — [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520).
   Отчёт полный: корень назван (`XTLS/REALITY@8cdf7bf`), приложено
   сравнение с mihomo на том же `metacubex/utls` v1.8.7, который
-  подключается. Повторный прогон 2026-09-19: сломано и на стабильной
-  1.14.1, и на 1.15.0-alpha.6. Реакции мейнтейнера нет, меток нет, issue
-  открыт.
-- Предыдущую отсечку того же рода, по версии клиента (`minClientVer`),
-  форк закрыл тем же путём: полевой разбор и патч в форке
-  ([минимальная версия клиента REALITY](../SPECS/TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.ru.md)).
+  подключается. Апстрим перестал вырезать гибридный шар 2026-11-14, в
+  v1.14.5; форк шлёт его с сентября.
+- Предыдущая отсечка того же рода, по версии клиента (`minClientVer`), в
+  апстриме осталась: его клиент объявляет `1.8.2`. Форк объявляет требуемый
+  минимум ([минимальная версия клиента REALITY](../SPECS/TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.ru.md)).
 
 > 🔀 Поэтому REALITY в форке — не новая фича, а догоняющее сопровождение.
 > Каждый раз, когда Xray ужесточает сервер, узлы в ванильном sing-box
@@ -792,10 +794,10 @@ sing-box-lx:
 
 | Xray | sing-box-lx | Где описано |
 |---|---|---|
-| `users[].flow: "xtls-rprx-vision"` | `flow: "xtls-rprx-vision"` | [`flow`](../docs/configuration/outbound/vless.md#flow) |
+| `users[].flow: "xtls-rprx-vision"` | `flow: "xtls-rprx-vision"` | [`flow`](https://sing-box.sagernet.org/en/docs/configuration/outbound/vless/#flow) |
 | `users[].flow` пустой или отсутствует | `flow` пустой или отсутствует | обязательное условие для ws / grpc / httpupgrade / xhttp без `encryption`, [§3.3](#33-vision-работает-поверх-голого-tcp-или-vless-encryption) |
 | `xtls-rprx-vision-udp443` | не поддерживается | суффикс Xray, запрещающий UDP на 443; у нас роутится правилами |
-| (xudp включён по умолчанию) | `packet_encoding: "xudp"` | [`packet_encoding`](../docs/configuration/outbound/vless.md#packet_encoding); нужен для UDP через VLESS, с Vision совместим |
+| (xudp включён по умолчанию) | `packet_encoding: "xudp"` | [`packet_encoding`](https://sing-box.sagernet.org/en/docs/configuration/outbound/vless/#packet_encoding); нужен для UDP через VLESS, с Vision совместим |
 | `streamSettings.network: "tcp"` | блока `transport` нет | Vision без `encryption` живёт только на голом TCP, [§3.3](#33-vision-работает-поверх-голого-tcp-или-vless-encryption) |
 
 > ⚠️ При заданном `flow` `multiplex` sing-box должен быть выключен: Vision
@@ -1314,7 +1316,7 @@ sing-box-lx:
 | `security: "none"` | блока `tls` нет | внешний TLS не нужен, [§5.3](#53-слой-лежит-между-vless-и-транспортом) |
 | `security: "tls"` / `"reality"` | `tls` как в [§2.8](#28-пример-xray-и-sing-box-lx) | два независимых слоя, [§5.7](#57-четыре-заблуждения-о-слое-encryption) |
 | `users[].flow: "xtls-rprx-vision"` | `flow` | работает поверх `encryption` на любом транспорте, [§3.3](#33-vision-работает-поверх-голого-tcp-или-vless-encryption) |
-| `network: "ws"` + `wsSettings` | `transport.type: "ws"` + `path` | [WebSocket](../docs/configuration/shared/v2ray-transport.md#websocket); любой транспорт, включая `xhttp` ([§4.7](#47-пример-xray-и-sing-box-lx)) |
+| `network: "ws"` + `wsSettings` | `transport.type: "ws"` + `path` | [WebSocket](https://sing-box.sagernet.org/en/docs/configuration/shared/v2ray-transport/#websocket); любой транспорт, включая `xhttp` ([§4.7](#47-пример-xray-и-sing-box-lx)) |
 | серверный `decryption` | нет | не портирован, [§5.3](#53-слой-лежит-между-vless-и-транспортом) |
 
 > ⚠️ Строка `encryption` переносится дословно: сегменты вида, режима,
@@ -1373,13 +1375,14 @@ WireGuard. TUN-стека, пригодного для мобильного кл
 
 sing-box — платформа. Протоколы — одна из её частей наряду с:
 
-- **TUN-стеком** (системным и gVisor) с полным жизненным циклом интерфейса,
+- собственным **TUN-стеком** (sing-tun) с полным жизненным циклом интерфейса,
   маршрутами, авто-detect интерфейса по умолчанию;
 - **движком маршрутизации** с правилами по процессу, пакету, домену, rule-set
   из удалённых источников, сниффингом протоколов;
 - **DNS-движком** с несколькими серверами, стратегиями и правилами;
 - **протоколами, которых в Xray нет и не будет**: endpoint-ы WireGuard и
-  AmneziaWG, Tailscale, MASQUE и WARP, Hysteria2, TUIC, ShadowTLS, SSH, naive;
+  AmneziaWG, Tailscale, OpenVPN, OpenConnect, IKEv2, MASQUE и WARP, Hysteria2,
+  TUIC, ShadowTLS, SSH, naive;
 - **`libbox`** — готовым биндингом для Android и iOS с жизненным циклом
   сервиса, CommandClient для статистики и управления, прямой интеграцией с
   `VpnService`.
@@ -1406,7 +1409,7 @@ build-тегами. Обратный порт, платформы sing-box в Xr
 
 Весь downstream-код живёт либо в своих файлах, либо в швах апстримных
 файлов с пометкой `// lx`, за build-тегами. Сборка без тегов — апстрим
-байт в байт. Каждый релиз `upstream/stable` вливается в течение дней.
+байт в байт. Релизы апстрима вливаются в течение дней.
 У хотфиксов апстримных багов есть условие снятия (реестр
 [хотфиксов](../SPECS/FEATURES/004-HOTFIXES/FEATURE.ru.md)). Там, где
 апстримная зависимость не даёт нужного, она заменяется форк-сабмодулем.
@@ -1419,10 +1422,10 @@ build-тегами. Обратный порт, платформы sing-box в Xr
 | Что | Ванильный sing-box | sing-box-lx | Где |
 |---|---|---|---|
 | **XHTTP** | Транспорта нет: только `ws`, `grpc`, `httpupgrade`, `http`, `quic`. Узел с `xhttp` не загружается | Нативный транспорт `xhttp` за `with_xhttp`: все режимы, версия HTTP по правилу Xray, `xmux`, паддинг, размещение сессии | [§4](#4-xhttp), [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.ru.md) |
-| **REALITY: гибридный key share** | Вырезает `X25519MLKEM768` из приветствия (обход для старого uTLS, [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520)). Против Xray ≥ v26.9.8 каждый узел уходит на сайт-прикрытие | Шлёт то, что несёт пресет; `AuthKey` по тому ключу, который выберет сервер | [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
-| **REALITY: версия клиента** | Устаревшая константа; сервер с `minClientVer` отсекает | Минимум, который требует сервер (`26.3.27`); `client_version` на узле для сервера с другими границами | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **REALITY: гибридный key share** | Шлёт то, что несёт пресет, а гибрид несёт только `chrome` | То же, плюс `firefox` и `safari` с гибридом; `AuthKey` по тому ключу, который выберет сервер | [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **REALITY: версия клиента** | Константа `1.8.2`; сервер с `minClientVer` (включён по умолчанию с Xray v26.7.11) отсекает | Минимум, который требует сервер (`26.3.27`); `client_version` на узле для сервера с другими границами | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
 | **REALITY: `key_share`** | Поля нет | `classical` / `hybrid` по узлу — для сетей, теряющих двухсегментное приветствие | [§1.3](#13-браузеры-шлют-гибридный-key-share), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
-| **REALITY: фрагментация** | `fragment` / `record_fragment` обходят REALITY стороной | Действуют и на REALITY; защиту от релея, перенаправляющего по SNI, настраивает `lx.sniff_guard` | [§1.4](#14-фрагментация-разрезает-sni-на-куски), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **REALITY: фрагментация** | `fragment` действует на REALITY | То же; защиту от релея, перенаправляющего по SNI, настраивает `lx.sniff_guard` | [§1.4](#14-фрагментация-разрезает-sni-на-куски), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
 | **Отпечатки uTLS** | `metacubex/utls`: гибридный шар только у `chrome` | Форк `utls-lx`: плюс `firefox` (Firefox 148) и `safari` (Safari 26.3) с гибридом и `chrome_155` (Chrome 155) по явному имени | [§1.2](#12-utls-собирает-clienthello-по-пресету-браузера), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
 | **Vision** | Есть (`sing-vmess`), только поверх TLS/REALITY на голом TCP | То же, плюс поверх VLESS `encryption` на любом транспорте | [§3.3](#33-vision-работает-поверх-голого-tcp-или-vless-encryption), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md) |
 | **VLESS `encryption`** | Нет; поле отвергается как неизвестное, узлы с ним не работают во всей экосистеме sing-box | Клиентская половина `mlkem768x25519plus`: все виды, `0rtt`/`1rtt`, паддинг | [§5](#5-vless-encryption-постквантовый-слой), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md) |
@@ -1432,7 +1435,7 @@ build-тегами. Обратный порт, платформы sing-box в Xr
 
 > 🔀 Ванильного sing-box достаточно для REALITY-сервера на старом Xray и
 > для WS/gRPC через CDN. Любая подписка с XHTTP, с `encryption` или с
-> сервером на Xray ≥ v26.9.8 в нём не работает и не оставляет строки в
+> сервером на Xray ≥ v26.7.11 в нём не работает и не оставляет строки в
 > логе: REALITY отказы не объясняет, а сервер с `decryption` просто
 > закрывает соединение.
 

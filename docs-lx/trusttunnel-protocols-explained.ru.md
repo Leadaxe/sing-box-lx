@@ -46,8 +46,8 @@ Basic-авторизацией на каждое TCP-соединение и о�
 - 🧭 — TL;DR: итог раздела в несколько фраз;
 - 📖 — нормативный источник.
 
-Тип `trusttunnel` входит в релизные desktop- и роутерные бинари с lx.21.
-В Android AAR его нет ([§5.1](#51-статус-и-сборки)).
+Тип `trusttunnel` есть во всех релизных сборках: в desktop- и роутерных
+бинарях и в Android AAR ([§5.1](#51-статус-и-сборки)).
 
 ## Оглавление
 
@@ -627,9 +627,8 @@ NaïveProxy: тот же `CONNECT` поверх HTTP/2 или HTTP/3 с Basic-а
 пользуется. По правилу фичи [ENERGY](../SPECS/FEATURES/008-ENERGY/FEATURE.ru.md)
 узел в простое не шлёт ничего при любой конфигурации. Цена — первое
 подключение после долгого простоя открывает новую сессию: одно TLS- или
-QUIC-рукопожатие. В Android AAR TrustTunnel пока нет, но ноутбук на
-батарее платит за пробуждения так же. Модель энергопотребления целиком —
-в [lx-energy](lx-energy.ru.md).
+QUIC-рукопожатие. Ноутбук на батарее платит за пробуждения так же, как
+телефон. Модель энергопотребления целиком — в [lx-energy](lx-energy.ru.md).
 
 **Группы.** `urltest`, в том числе в режиме `mode: failover`, выбирает узел
 по результатам подключений. Если отказ узла виден только на первом
@@ -650,8 +649,7 @@ QUIC-рукопожатие. В Android AAR TrustTunnel пока нет, но н
 |---|---|
 | Состояние | Поставляется с lx.21 |
 | Build-тег | `with_trusttunnel`, в `LX_TAGS` с 2026-10-16; HTTP/3 нужен ещё `with_quic`, он в наборе |
-| Где есть | Desktop-бинари и статические сборки для роутеров |
-| Где нет | Android AAR (LxBox) |
+| Где есть | Desktop-бинари, статические сборки для роутеров, Android AAR |
 | Без тега | `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` при загрузке конфига; остальное ядро — апстрим байт в байт |
 | В UI | Clash API и libbox показывают тип как «TrustTunnel» |
 | Обсуждение | [Leadaxe/sing-box-lx#46](https://github.com/Leadaxe/sing-box-lx/issues/46) |
@@ -677,8 +675,8 @@ sing-box-lx и уже нёс протокол в своём форке
 отправить в апстрим или взять в husi и NekoBox как есть. Если ревью
 находит в ядре тип sing-box, ревью не пройдено.
 
-Правки апстримных файлов — 10 строк в помеченных блоках `// lx:`: 6 в
-`include/registry.go` (регистрация outbound и inbound) и 4 в
+Правки апстримных файлов — короткие помеченные блоки `// lx:`: два в
+`include/registry.go` (регистрация outbound и inbound) и два в
 `constant/proxy.go` (константа типа и подпись в UI). Новые файлы названы и
 разложены так, как апстрим раскладывает протокол под тегом (`naive`,
 `tailscale`, `cloudflared`), без суффиксов `_lx`.
@@ -778,10 +776,6 @@ Inbound `trusttunnel` превращает sing-box в сервер для оф�
   выбирает HTTP/2 и работает.
 - Правило маршрута `ip_is_private` + `reject` на inbound отбивает приватную
   цель, интернет через тот же inbound работает.
-
-Не проверено: живой сервер в интернете (свой VPS или публичный), ICMP у
-клиента (у CLI 1.1.11 нет такой настройки), простой 600 с у inbound по
-HTTP/3.
 
 ## 5.6 Что не поддерживается
 
@@ -977,7 +971,7 @@ TCP и UDP одного узла резолвят домены в разных �
 | `uTLS is not supported with quic` | `quic: true` вместе с `tls.utls` | убрать `utls` или выбрать HTTP/2 |
 | `tls.alpn must contain h2` | явный `tls.alpn` без нужного значения | убрать `alpn` или добавить `h2` (`h3` при `quic`) |
 | `trusttunnel: HTTP/3 requires the with_quic build tag` | своя сборка без `with_quic` | собрать с тегом или перейти на HTTP/2 |
-| `trusttunnel is not included in this build…` | сборка без `with_trusttunnel`, например Android AAR | взять релизный desktop- или роутерный бинарь |
+| `trusttunnel is not included in this build…` | своя сборка без `with_trusttunnel` | собрать с тегом или взять релизную сборку |
 | `outbounds[N].network: unknown network: icmp` | `icmp` в `network` | убрать: ICMP не туннелируется |
 
 ## 6.6 Перенос узла из приложения AdGuard VPN
@@ -1006,8 +1000,7 @@ TCP и UDP одного узла резолвят домены в разных �
   приложение отправляет в SNI, — домен какого-нибудь крупного сайта. Сервер
   его принимает и отдаёт сертификат на своё имя, то, что в
   `Remote identifier`. SNI и сертификат не совпадают, поэтому проверка
-  выключена: `tls.insecure: true`. Заработает ли `tls.server_name`, равный
-  `Remote identifier`, с включённой проверкой, не проверялось.
+  выключена: `tls.insecure: true`.
 - **Правил `client_random` нет.** Сервер пускает ClientHello без них
   ([§3.4](#34-правила-client_random-мы-не-поддерживаем) не мешает).
 - **Один узел — один сервер.** `Connected IPv4` — сервер, к которому
