@@ -210,12 +210,13 @@ jobs:
       # this step an upstream merge that rewrites materialSource could drop
       # the `lx:` block and CI would stay green. The whole package runs.
       # openconnect rides along for the session facts of lx.fast_fail (SPEC 187).
+      # ikev2 rides along for the wait of the `tools` commands (SPEC 198).
       - name: go test (openvpn)
         run: |
           go test -count=1 \
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS}" \
-            ./protocol/openvpn/ ./protocol/openconnect/
+            ./protocol/openvpn/ ./protocol/openconnect/ ./protocol/ikev2/
 
       # impair test outbound (SPEC 164, FEATURE 020): the link model on a fake
       # clock and the loopback integration tests (rate, delay, loss, outages,
