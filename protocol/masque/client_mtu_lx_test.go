@@ -107,7 +107,6 @@ func startMTUServer(t *testing.T) M.Socksaddr {
 
 type mtuStand struct {
 	endpoint *ClientEndpoint
-	http     *transportHTTP.Client
 	device   *mtuDevice
 	journal  *warnLogger
 	dialer   *mtuDialer
@@ -128,7 +127,6 @@ func newMTUStand(t *testing.T, mtu uint32, version int) *mtuStand {
 		device:  &mtuDevice{mtus: make(chan uint32, 16)},
 		journal: &warnLogger{ContextLogger: logger.NOP(), lines: make(chan string, 16)},
 		dialer:  dialer,
-		http:    httpClient,
 	}
 	stand.endpoint = &ClientEndpoint{
 		endpointBase: endpointBase{logger: stand.journal},
@@ -210,8 +208,7 @@ func TestMTULimitFollowsVersion(t *testing.T) {
 	stand.dialer.udpBlocked.Store(true)
 	stand.requireSession(t, "h2", 1440)
 	stand.dialer.udpBlocked.Store(false)
-	stand.http.ResetConnections() // HTTP/3 is no longer remembered as broken
-	stand.reopen()
+	stand.endpoint.InterfaceUpdated(t.Context())
 	stand.requireSession(t, "h3", 1412, mtuWarnLx)
 	stand.dialer.udpBlocked.Store(true)
 	stand.endpoint.InterfaceUpdated(t.Context())

@@ -303,6 +303,7 @@ func (c *Client) RestartSession() {
 		c.current.cancel(E.New("network changed"))
 	}
 	c.lastError = nil
+	c.httpClient.ForgetVersionFailuresLx() // lx: SPEC 199 — before the loop wakes up for the reconnect
 	c.notifyStateLocked()
 	c.access.Unlock()
 	c.httpClient.ResetConnections()
