@@ -78,11 +78,26 @@ func (d *mtuDialer) DialContext(ctx context.Context, network string, destination
 // keeps it open; the endpoint's addresses come from the config.
 func startMTUServer(t *testing.T) M.Socksaddr {
 	t.Helper()
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	handler := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.WriteHeader(http.StatusOK)
 		writer.(http.Flusher).Flush()
 		<-request.Context().Done()
-	}))
+	})
+	// A port that is free for TCP may be taken for UDP: take another one.
+	var (
+		server     *httptest.Server
+		packetConn net.PacketConn
+		err        error
+	)
+	for range 20 {
+		server = httptest.NewUnstartedServer(handler)
+		packetConn, err = net.ListenPacket("udp", server.Listener.Addr().String())
+		if err == nil {
+			break
+		}
+		server.Listener.Close()
+	}
+	require.NoError(t, err)
 	server.EnableHTTP2 = true
 	server.StartTLS()
 	t.Cleanup(func() {
@@ -90,8 +105,6 @@ func startMTUServer(t *testing.T) M.Socksaddr {
 		server.Close()
 	})
 	address := M.ParseSocksaddr(server.Listener.Addr().String())
-	packetConn, err := net.ListenPacket("udp", address.String())
-	require.NoError(t, err)
 	http3Server := &http3.Server{
 		TLSConfig:       http3.ConfigureTLSConfig(&stdtls.Config{Certificates: server.TLS.Certificates}),
 		Handler:         server.Config.Handler,
@@ -113,8 +126,9 @@ type mtuStand struct {
 }
 
 // newMTUStand is a started masque-client endpoint with the configured mtu
-// and version against a loopback server.
-func newMTUStand(t *testing.T, mtu uint32, version int) *mtuStand {
+// and version against a loopback server. prepare runs before the start: what
+// the first tunnel must see is set there.
+func newMTUStand(t *testing.T, mtu uint32, version int, prepare ...func(*mtuStand)) *mtuStand {
 	t.Helper()
 	address := startMTUServer(t)
 	dialer := &mtuDialer{Dialer: N.SystemDialer}
@@ -145,6 +159,9 @@ func newMTUStand(t *testing.T, mtu uint32, version int) *mtuStand {
 		Handler:          stand.endpoint,
 	})
 	require.NoError(t, err)
+	for _, f := range prepare {
+		f(stand)
+	}
 	stand.endpoint.client.Start()
 	t.Cleanup(func() { stand.endpoint.client.Close() })
 	return stand
@@ -171,6 +188,9 @@ func (s *mtuStand) requireSession(t *testing.T, vhttp string, mtu uint32, warns 
 	}
 	require.Empty(t, s.journal.lines)
 }
+
+// blockUDP starts the stand on a network that drops QUIC.
+func blockUDP(stand *mtuStand) { stand.dialer.udpBlocked.Store(true) }
 
 // reopen ends the session and opens the next one.
 func (s *mtuStand) reopen() {
@@ -204,8 +224,7 @@ func TestMTULimitHTTP2(t *testing.T) {
 // back, 1412; refused again, 1440.
 func TestMTULimitFollowsVersion(t *testing.T) {
 	t.Parallel()
-	stand := newMTUStand(t, 1440, 3)
-	stand.dialer.udpBlocked.Store(true)
+	stand := newMTUStand(t, 1440, 3, blockUDP)
 	stand.requireSession(t, "h2", 1440)
 	stand.dialer.udpBlocked.Store(false)
 	stand.endpoint.InterfaceUpdated(t.Context())

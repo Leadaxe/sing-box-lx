@@ -11,8 +11,7 @@ import (
 // HTTP/3 again on the new network.
 func TestRestartSessionRetriesHTTP3(t *testing.T) {
 	t.Parallel()
-	stand := newMTUStand(t, 1280, 3)
-	stand.dialer.udpBlocked.Store(true)
+	stand := newMTUStand(t, 1280, 3, blockUDP)
 	stand.requireSession(t, "h2", 1280)
 	stand.dialer.udpBlocked.Store(false)
 	stand.endpoint.InterfaceUpdated(t.Context())

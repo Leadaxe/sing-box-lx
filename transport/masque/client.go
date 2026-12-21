@@ -303,10 +303,9 @@ func (c *Client) RestartSession() {
 		c.current.cancel(E.New("network changed"))
 	}
 	c.lastError = nil
-	c.httpClient.ForgetVersionFailuresLx() // lx: SPEC 199 — before the loop wakes up for the reconnect
+	c.httpClient.ResetConnections() // lx: SPEC 199 — before the loop can reconnect, upstream does it after the unlock
 	c.notifyStateLocked()
 	c.access.Unlock()
-	c.httpClient.ResetConnections()
 }
 
 func (c *Client) WritePacketBuffers(packetBuffers []*buf.Buffer, forwarded bool) error {
