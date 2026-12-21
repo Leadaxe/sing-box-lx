@@ -37,7 +37,11 @@ you need and read its document. Each comment shows the default and the allowed v
       "connected_socket": true                  // default: false. Connect the tunnel socket in single-peer mode
     },
     "masque": {
-      "idle_timeout": "5m"                      // default: off. Idle time after which the tunnels of all masque-client endpoints go to sleep
+      "idle_timeout": "5m",                     // default: off. Idle time after which the tunnels of all masque-client endpoints go to sleep
+      "path_probe": {                           // default: no probe. Checks after an HTTP/3 connect whether full-size packets pass; if not, HTTP/2
+        "enabled": true,                        // default: true. false = no probe on nodes without their own path_probe
+        "targets": ["172.16.0.1", "2606:4700:4700::1111"] // default: none = no probe. Up to 8 IP addresses that answer a ping through the tunnel
+      }
     },
     "trusttunnel": {
       "idle_timeout": "5m"                      // default: 5m. Global idle window for trusttunnel nodes without their own key; only a node's "0" turns it off
@@ -248,6 +252,6 @@ you need and read its document. Each comment shows the default and the allowed v
 ```
 
 Field count: 26 XHTTP + 30 AmneziaWG (incl. `id`/`ip`/`ib` and the 9 AWG 3.x keys) + 1 VLESS (`encryption`) +
-5 `urltest` (`mode` + `balancer{pool,pool_tolerance,sticky_hash}`) + 26 `lx` (9 `lx.wg` + `lx.masque.idle_timeout` + `lx.trusttunnel.idle_timeout` + 3 `lx.detour{mtu_align,strip,except_outbounds}` + 12 `lx.sniff_guard{nodes{sni_mismatch,outbound_type},detour_type,override,tls{method,delay,persist,detour_type},quic{method,delay,persist,detour_type}}`).
+5 `urltest` (`mode` + `balancer{pool,pool_tolerance,sticky_hash}`) + 28 `lx` (9 `lx.wg` + 3 `lx.masque{idle_timeout,path_probe{enabled,targets}}` + `lx.trusttunnel.idle_timeout` + 3 `lx.detour{mtu_align,strip,except_outbounds}` + 12 `lx.sniff_guard{nodes{sni_mismatch,outbound_type},detour_type,override,tls{method,delay,persist,detour_type},quic{method,delay,persist,detour_type}}`).
 Mutually exclusive and ignored fields are flagged in the comments above. The feature documents give
 the per-field semantics, gotchas and live verification status: [lx-config.md](lx-config.md) and its links.

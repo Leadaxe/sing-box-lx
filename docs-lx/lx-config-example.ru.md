@@ -36,7 +36,11 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
       "connected_socket": true                  // дефолт: false. Подключённый сокет туннеля в режиме одного пира
     },
     "masque": {
-      "idle_timeout": "5m"                      // дефолт: выкл. Срок простоя, после которого засыпают туннели всех masque-client
+      "idle_timeout": "5m",                     // дефолт: выкл. Срок простоя, после которого засыпают туннели всех masque-client
+      "path_probe": {                           // дефолт: пробы нет. После подъёма по HTTP/3 проверяет, проходят ли пакеты полного размера; нет — HTTP/2
+        "enabled": true,                        // дефолт: true. false = без пробы у узлов без своего path_probe
+        "targets": ["172.16.0.1", "2606:4700:4700::1111"] // дефолт: нет = пробы нет. До 8 IP-адресов, которые отвечают на пинг через туннель
+      }
     },
     "trusttunnel": {
       "idle_timeout": "5m"                      // дефолт: 5m. Глобальное окно простоя trusttunnel-узлов без своего ключа; выключается только "0" в узле
@@ -247,6 +251,6 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
 ```
 
 Счёт полей: 26 XHTTP + 30 AmneziaWG (вкл. `id`/`ip`/`ib` и 9 ключей AWG 3.x) + 1 VLESS (`encryption`) +
-5 `urltest` (`mode` + `balancer{pool,pool_tolerance,sticky_hash}`) + 26 `lx` (9 `lx.wg` + `lx.masque.idle_timeout` + `lx.trusttunnel.idle_timeout` + 3 `lx.detour{mtu_align,strip,except_outbounds}` + 12 `lx.sniff_guard{nodes{sni_mismatch,outbound_type},detour_type,override,tls{method,delay,persist,detour_type},quic{method,delay,persist,detour_type}}`).
+5 `urltest` (`mode` + `balancer{pool,pool_tolerance,sticky_hash}`) + 28 `lx` (9 `lx.wg` + 3 `lx.masque{idle_timeout,path_probe{enabled,targets}}` + `lx.trusttunnel.idle_timeout` + 3 `lx.detour{mtu_align,strip,except_outbounds}` + 12 `lx.sniff_guard{nodes{sni_mismatch,outbound_type},detour_type,override,tls{method,delay,persist,detour_type},quic{method,delay,persist,detour_type}}`).
 Взаимоисключающие и игнорируемые поля помечены в комментариях выше. Семантику каждого поля,
 подводные камни и статус живой проверки дают документы фич: [lx-config.ru.md](lx-config.ru.md) и ссылки из него.

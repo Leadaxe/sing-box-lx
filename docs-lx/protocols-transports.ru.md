@@ -15,7 +15,7 @@
 |------|-----------|---------------|-------|
 | **XHTTP** транспорт (Xray "splithttp"/"xhttp") | `with_xhttp` | блок `transport` у VLESS / VMess / Trojan outbound | [§1](#1-xhttp-транспорт) |
 | **AmneziaWG 2.0/3.x** (AWG2, AWG3) обфускация | `with_awg` | промо-поля на `wireguard` endpoint | [§2](#2-amneziawg-203x-awg2-awg3) |
-| **MASQUE** (CONNECT-IP / WARP): слой WARP и сон для апстримного endpoint'а | — (тег не нужен) | `endpoints[].type: "masque-client"` | [§3](#3-masque-connect-ip--warp) |
+| **MASQUE** (CONNECT-IP / WARP): слой WARP и сон для апстримного endpoint'а | — (для HTTP/3 нужен `with_quic`, он в `LX_TAGS`) | `endpoints[].type: "masque-client"` | [§3](#3-masque-connect-ip--warp) |
 | **REALITY**-клиент (гибридный key share, `key_share`, фрагментация) и **VLESS `encryption`** | — (REALITY внутри `with_utls`) | блок `tls` у TLS-over-TCP outbound; плоское поле `encryption` у `vless` | [§5](#5-reality-и-vless-encryption) |
 | **TrustTunnel** outbound и inbound (протокол AdGuard VPN) | `with_trusttunnel` (+ `with_quic` для HTTP/3), в `LX_TAGS` с lx.21, не в AAR | `outbounds[].type` / `inbounds[].type: "trusttunnel"` | [§6](#6-trusttunnel-outbound-и-inbound) |
 
@@ -800,7 +800,7 @@ AmneziaWG делит параметры на серверные и клиент�
 Endpoint `masque-client` переносит целые IP-пакеты поверх HTTP/3 или HTTP/2 через CONNECT-IP
 ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), в первую очередь для Cloudflare WARP. Сам endpoint апстримный (sing-box 1.15), как
 и парный `masque-server`; форк добавляет к клиенту три ключа для WARP, пробу пути и сон по простою. HTTP/3
-требует `with_quic`, он есть в дефолтных `LX_TAGS`. Ключи и адреса ядро берёт готовыми из конфига:
+требует `with_quic`, он есть в дефолтных `LX_TAGS`; сборка без него работает по HTTP/2 ([§3.7](#37-версия-http)). Ключи и адреса ядро берёт готовыми из конфига:
 устройство регистрирует клиент.
 
 Узел пишется в `endpoints`. Его тег работает в маршрутах, группах и `detour` как тег обычного узла.
@@ -838,7 +838,7 @@ Endpoint `masque-client` переносит целые IP-пакеты пове�
 | `headers` | object | — | дополнительные заголовки запроса; `Host` задаёт authority |
 | `username`, `password` | string | — | авторизация на своём сервере |
 | `tls` | object | — | стандартный TLS-блок: `enabled`, `server_name`, `insecure`, `disable_sni`, `fragment`, `record_fragment`, `client_certificate`, `client_key`, `certificate_public_key_sha256` и остальные |
-| `mtu` | uint32 | `1280` | MTU userspace-стека. Узлы над endpoint'ом (через `detour`, группу или на позиции `chain`) получают размер пакета под этот `mtu` автоматически: у туннелей — `mtu`, у hysteria2/tuic/hysteria — `initial_packet_size` и выключенный PMTUD (при 1280: 1232 для IPv6-сервера, 1252 для IPv4; [lx-block.ru.md](lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)). Внешний QUIC к серверу стартует с `mtu + 51`. По HTTP/3 MTU туннеля не больше 1412 ([§3.7](#37-версия-http)) |
+| `mtu` | uint32 | `1280` | MTU userspace-стека. Узлы над endpoint'ом (через `detour`, группу или на позиции `chain`) получают размер пакета под этот `mtu` автоматически: у туннелей — `mtu`, у hysteria2/tuic/hysteria — `initial_packet_size` и выключенный PMTUD (при 1280: 1232 для IPv6-сервера, 1252 для IPv4; [lx-block.ru.md](lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)). Внешний QUIC к серверу стартует с `mtu + 51`. По HTTP/3 MTU туннеля не больше 1412, и размер для узлов сверху считается не больше чем от 1412, если `version` не `2` и не `1` ([§3.7](#37-версия-http)) |
 | `keep_alive_period` | duration | `10s` | период keepalive; профиль `cloudflare` ставит `30s` |
 | `on_demand` | bool | `false` | ставить туннель на паузу, пока на endpoint ничего не ссылается в маршрутизации; поднимать при обращении |
 | `advertise_routes` | список prefix | — | маршруты, которые клиент объявляет серверу |
@@ -907,6 +907,12 @@ Go-duration — `"30s"`, `"5m"`, `"1h30m"`. Пустая = дефолт.
 - `version: 2` — сразу h2 поверх TCP:443;
 - `version: 1` — HTTP/1.1; с профилем `cloudflare` это ошибка загрузки, и в работе клиент с
   профилем на h1 не спускается.
+
+HTTP/3 собирается с тегом `with_quic`, он есть у всех поставляемых сборок. В сборке без тега:
+
+- без ключа `version` узел сразу идёт по h2, в том числе с `disable_version_fallback: true`;
+- с `version: 3` конфиг не стартует, с `disable_version_fallback` и без него:
+  `QUIC is not included in this build, rebuild with -tags with_quic`.
 
 ClientHello на h2 защищают узловые `tls.fragment` / `tls.record_fragment` и секция `tls` блока
 `lx.sniff_guard`, QUIC Initial на h3 — секция `quic`
@@ -1042,8 +1048,7 @@ keep_alive_period=30s — всё по умолчанию.)
    ожидание его подъёма. Туннель открывает цикл endpoint'а, а не соединение, поэтому отдельных
    стадий рукопожатия нет.
 7. **`mtu` больше 1412 по HTTP/3 урезается до 1412.** Видно по строке WARN
-   `mtu 1440 exceeds the HTTP/3 limit, using 1412`. Узлам над endpoint'ом размер пакета считается
-   от `mtu` из конфига, поэтому под ними ставьте `mtu` не больше 1412.
+   `mtu 1440 exceeds the HTTP/3 limit, using 1412`.
 8. **Узел подключён, мелкие запросы идут, а страницы и загрузки висят.** Путь не пропускает
    крупные пакеты HTTP/3. Задайте адреса в `lx.masque.path_probe` или поставьте `version: 2`.
 

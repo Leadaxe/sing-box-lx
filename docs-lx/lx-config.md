@@ -43,7 +43,7 @@
 |---------|-----------|--------------------------|-------------|
 | **XHTTP** transport (Xray-compatible) | `with_xhttp` | `transport.type: "xhttp"` on a VLESS / VMess / Trojan outbound | desktop + mobile |
 | **AmneziaWG 2.0/3.x** (AWG2, AWG3) | `with_awg` | extra fields on a `wireguard` endpoint | desktop + mobile |
-| **MASQUE** (CONNECT-IP / WARP): the WARP layer and sleep for the upstream `masque-client` endpoint | — (no tag needed) | `endpoints[].type: "masque-client"` + `profile`, `private_key`, `public_key` — [§4](#4-masque--cloudflare-warp) | desktop + mobile |
+| **MASQUE** (CONNECT-IP / WARP): the WARP layer and sleep for the upstream `masque-client` endpoint | — (HTTP/3 needs `with_quic`, it is in `LX_TAGS`) | `endpoints[].type: "masque-client"` + `profile`, `private_key`, `public_key` — [§4](#4-masque--cloudflare-warp) | desktop + mobile |
 | **TrustTunnel** outbound and inbound | `with_trusttunnel` (+ `with_quic` for HTTP/3) | `outbounds[].type` / `inbounds[].type: "trusttunnel"`; fields — [protocols-transports.md §6](protocols-transports.md#6-trusttunnel-outbound-and-inbound), the global `lx.trusttunnel.idle_timeout` — [lx-block.md](lx-block.md#lxtrusttunnel--trusttunnel-outbounds) | desktop + mobile |
 | **Idle-suspend** | `with_lx_idle_suspend` | `lx.wg.idle.suspend` (+ `suspend_reachable`, `teardown`) | mobile only (AAR) |
 | **Root `lx` block** | — (always parsed) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail` — the fork's global knobs, [lx-block.md](lx-block.md) | desktop + mobile |
@@ -263,7 +263,8 @@ The `masque-client` endpoint connects to Cloudflare WARP and other CONNECT-IP ([
 whole IP packets go over HTTP/3 or HTTP/2, and the core runs its own userspace stack on the tunnel,
 like a WireGuard endpoint. The endpoint itself is upstream; the fork adds three keys to it for WARP,
 a path probe and idle sleep. Keys and addresses are taken ready-made from the config: the client registers the device with WARP.
-The `with_quic` tag is needed (it is in `LX_TAGS`).
+HTTP/3 needs the `with_quic` tag (it is in `LX_TAGS`). A build without it takes the node over HTTP/2, and with
+`version: 3` the config does not start ([protocols-transports §3.7](protocols-transports.md#37-http-version)).
 
 The core has no `masque` outbound: a config with `"type": "masque"` does not load
 (`unknown outbound type: masque`), and the core does not convert the old entry. How to rewrite the node:
@@ -330,7 +331,8 @@ Without the profile the endpoint connects to your own server per RFC 9484, for e
 - **The packet size of nodes above the endpoint** is fitted to its `mtu` by
   [`lx.detour.mtu_align`](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment).
 - **The MTU over HTTP/3** is at most 1412: a larger `mtu` works only over HTTP/2, and the log has the WARN
-  `mtu 1440 exceeds the HTTP/3 limit, using 1412`.
+  `mtu 1440 exceeds the HTTP/3 limit, using 1412`. The packet size of nodes above is counted from no more than
+  1412 as well, unless `version` is `2` or `1`.
 - **The path probe**: if the list `lx.masque.path_probe.targets` is set, the core checks after the tunnel comes up over HTTP/3
   whether full-size packets pass, and on a tight path reopens the tunnel over HTTP/2
   until the network changes. Without the list there is no probe; there is none with `disable_version_fallback: true` either. To turn it off for

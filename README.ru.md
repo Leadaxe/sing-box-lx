@@ -136,7 +136,7 @@ WARP работает там, где не отвечает его WireGuard-endp
 
 Ограничения: ядро не регистрирует устройство в WARP — ключи и адреса даёт клиентское приложение или конвертер. Outbound'а `masque` в ядре больше нет: конфиг с `"type": "masque"` не загружается (`unknown outbound type: masque`), узел переписывается по [таблице перехода](docs-lx/protocols-transports.ru.md#310-переход-с-outboundа-masque). HTTP-прокси в `detour` несёт только TCP, поэтому туннель через него поднимается по HTTP/2. Сон рвёт открытые соединения: WARP после пробуждения их сбрасывает. MASQUE — не *маскировка* AmneziaWG из раздела выше: слово похожее, фича другая.
 
-Без build-тега · проверено на живом WARP по HTTP/3 и HTTP/2 на роутере (OpenWrt arm64) · [фича](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#4-masque--cloudflare-warp) ([EN](docs-lx/lx-config.md#4-masque--cloudflare-warp)) · [справочник](docs-lx/protocols-transports.ru.md#3-masque-connect-ip--warp) ([EN](docs-lx/protocols-transports.md#3-masque-connect-ip--warp)) · [как устроен MASQUE](docs-lx/masque-explained.ru.md) ([EN](docs-lx/masque-explained.md))
+Для HTTP/3 нужен `with_quic` · проверено на живом WARP по HTTP/3 и HTTP/2 на роутере (OpenWrt arm64) · [фича](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#4-masque--cloudflare-warp) ([EN](docs-lx/lx-config.md#4-masque--cloudflare-warp)) · [справочник](docs-lx/protocols-transports.ru.md#3-masque-connect-ip--warp) ([EN](docs-lx/protocols-transports.md#3-masque-connect-ip--warp)) · [как устроен MASQUE](docs-lx/masque-explained.ru.md) ([EN](docs-lx/masque-explained.md))
 
 ### TrustTunnel работает клиентом и сервером
 

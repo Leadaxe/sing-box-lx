@@ -15,7 +15,7 @@ A reference to every field of the downstream protocol and transport features of
 |---------|-----------|-------------------|---------|
 | **XHTTP** transport (Xray "splithttp"/"xhttp") | `with_xhttp` | `transport` block of a VLESS / VMess / Trojan outbound | [§1](#1-xhttp-transport) |
 | **AmneziaWG 2.0/3.x** (AWG2, AWG3) obfuscation | `with_awg` | promoted fields on a `wireguard` endpoint | [§2](#2-amneziawg-203x-awg2-awg3) |
-| **MASQUE** (CONNECT-IP / WARP): the WARP layer and sleep for the upstream endpoint | — (no tag needed) | `endpoints[].type: "masque-client"` | [§3](#3-masque-connect-ip--warp) |
+| **MASQUE** (CONNECT-IP / WARP): the WARP layer and sleep for the upstream endpoint | — (HTTP/3 needs `with_quic`, it is in `LX_TAGS`) | `endpoints[].type: "masque-client"` | [§3](#3-masque-connect-ip--warp) |
 | **REALITY** client (hybrid key share, `key_share`, fragmentation) and **VLESS `encryption`** | — (REALITY inside `with_utls`) | `tls` block of a TLS-over-TCP outbound; flat `encryption` field on `vless` | [§5](#5-reality-and-vless-encryption) |
 | **TrustTunnel** outbound and inbound (AdGuard VPN protocol) | `with_trusttunnel` (+ `with_quic` for HTTP/3), in `LX_TAGS` since lx.21, not in the AAR | `outbounds[].type` / `inbounds[].type: "trusttunnel"` | [§6](#6-trusttunnel-outbound-and-inbound) |
 
@@ -808,7 +808,7 @@ Notes:
 
 The `masque-client` endpoint carries whole IP packets over HTTP/3 or HTTP/2 using CONNECT-IP
 ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), first of all for Cloudflare WARP. The endpoint itself is upstream (sing-box 1.15), as is the paired `masque-server`; the fork adds three keys to the client for WARP, a path probe and idle sleep. HTTP/3
-needs `with_quic`, which is in the default `LX_TAGS`. The core takes keys and addresses ready-made from the config:
+needs `with_quic`, which is in the default `LX_TAGS`; a build without it works over HTTP/2 ([§3.7](#37-http-version)). The core takes keys and addresses ready-made from the config:
 the client registers the device.
 
 The node is written in `endpoints`. Its tag works in routes, groups and `detour` like the tag of an ordinary node.
@@ -846,7 +846,7 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `headers` | object | — | extra request headers; `Host` sets the authority |
 | `username`, `password` | string | — | authorization on your own server |
 | `tls` | object | — | the standard TLS block: `enabled`, `server_name`, `insecure`, `disable_sni`, `fragment`, `record_fragment`, `client_certificate`, `client_key`, `certificate_public_key_sha256` and the rest |
-| `mtu` | uint32 | `1280` | userspace-stack MTU. Nodes above the endpoint (via `detour`, a group, or on a `chain` position) get a packet size that fits this `mtu` automatically: `mtu` on tunnels, `initial_packet_size` and PMTUD off on hysteria2/tuic/hysteria (at 1280: 1232 for an IPv6 server, 1252 for IPv4; [lx-block.md](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment)). The outer QUIC to the server starts at `mtu + 51`. Over HTTP/3 the tunnel MTU is at most 1412 ([§3.7](#37-http-version)) |
+| `mtu` | uint32 | `1280` | userspace-stack MTU. Nodes above the endpoint (via `detour`, a group, or on a `chain` position) get a packet size that fits this `mtu` automatically: `mtu` on tunnels, `initial_packet_size` and PMTUD off on hysteria2/tuic/hysteria (at 1280: 1232 for an IPv6 server, 1252 for IPv4; [lx-block.md](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment)). The outer QUIC to the server starts at `mtu + 51`. Over HTTP/3 the tunnel MTU is at most 1412, and so is the size counted for the nodes above unless `version` is `2` or `1` ([§3.7](#37-http-version)) |
 | `keep_alive_period` | duration | `10s` | keepalive period; the `cloudflare` profile sets `30s` |
 | `on_demand` | bool | `false` | pause the tunnel while nothing in routing refers to the endpoint; bring it up on use |
 | `advertise_routes` | list of prefixes | — | routes the client announces to the server |
@@ -915,6 +915,12 @@ so: [masque-explained §2.1](masque-explained.md#21-sni-is-a-neutral-popular-hos
 - `version: 2`: h2 over TCP:443 at once;
 - `version: 1`: HTTP/1.1; with the `cloudflare` profile this is a load error, and in operation a client with the
   profile does not descend to h1.
+
+HTTP/3 is built with the `with_quic` tag; all shipped builds have it. In a build without the tag:
+
+- no `version` key: the node goes over h2 at once, with `disable_version_fallback: true` too;
+- `version: 3`: the config does not start, with `disable_version_fallback` or without it:
+  `QUIC is not included in this build, rebuild with -tags with_quic`.
 
 The ClientHello on h2 is protected by the node's `tls.fragment` / `tls.record_fragment` and the `tls` section of the
 `lx.sniff_guard` block, the QUIC Initial on h3 by the `quic` section
@@ -1050,8 +1056,7 @@ keep_alive_period=30s: all defaults.)
    waiting for it to come up. The endpoint's loop opens the tunnel, not the connection, so there are no separate
    handshake stages.
 7. **An `mtu` above 1412 is cut to 1412 over HTTP/3.** The WARN line
-   `mtu 1440 exceeds the HTTP/3 limit, using 1412` shows it. The packet size of nodes above the endpoint is
-   computed from the configured `mtu`, so under such nodes set `mtu` to 1412 or less.
+   `mtu 1440 exceeds the HTTP/3 limit, using 1412` shows it.
 8. **The node is connected and small requests pass, but pages and downloads hang.** The path does not pass
    large HTTP/3 packets. Set addresses in `lx.masque.path_probe` or use `version: 2`.
 

@@ -43,7 +43,7 @@
 |------|-----------|---------------------|----------|
 | **XHTTP** транспорт (совместим с Xray) | `with_xhttp` | `transport.type: "xhttp"` на VLESS / VMess / Trojan outbound | desktop + mobile |
 | **AmneziaWG 2.0/3.x** (AWG2, AWG3) | `with_awg` | доп. поля на `wireguard` endpoint | desktop + mobile |
-| **MASQUE** (CONNECT-IP / WARP): слой WARP и сон для апстримного endpoint'а `masque-client` | — (тег не нужен) | `endpoints[].type: "masque-client"` + `profile`, `private_key`, `public_key` — [§4](#4-masque--cloudflare-warp) | desktop + mobile |
+| **MASQUE** (CONNECT-IP / WARP): слой WARP и сон для апстримного endpoint'а `masque-client` | — (для HTTP/3 нужен `with_quic`, он в `LX_TAGS`) | `endpoints[].type: "masque-client"` + `profile`, `private_key`, `public_key` — [§4](#4-masque--cloudflare-warp) | desktop + mobile |
 | **TrustTunnel** outbound и inbound | `with_trusttunnel` (+ `with_quic` для HTTP/3) | `outbounds[].type` / `inbounds[].type: "trusttunnel"`; поля — [protocols-transports.ru.md §6](protocols-transports.ru.md#6-trusttunnel-outbound-и-inbound), глобальный `lx.trusttunnel.idle_timeout` — [lx-block.ru.md](lx-block.ru.md#lxtrusttunnel--trusttunnel-outboundы) | desktop + mobile |
 | **Idle-suspend** | `with_lx_idle_suspend` | `lx.wg.idle.suspend` (+ `suspend_reachable`, `teardown`) | только mobile (AAR) |
 | **Корневой блок `lx`** | — (разбирается всегда) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail` — глобальные ручки форка, [lx-block.ru.md](lx-block.ru.md) | desktop + mobile |
@@ -262,7 +262,8 @@ Endpoint `masque-client` подключается к Cloudflare WARP и друг
 целые IP-пакеты идут поверх HTTP/3 или HTTP/2, а ядро поднимает на туннель свой userspace-стек,
 как у WireGuard-endpoint'а. Сам endpoint апстримный; форк добавляет к нему три ключа для WARP,
 пробу пути и сон по простою. Ключи и адреса берутся готовыми из конфига: устройство в WARP регистрирует клиент.
-Нужен тег `with_quic` (есть в `LX_TAGS`).
+Для HTTP/3 нужен тег `with_quic` (есть в `LX_TAGS`). Сборка без него ведёт узел по HTTP/2, а с
+`version: 3` конфиг не стартует ([protocols-transports §3.7](protocols-transports.ru.md#37-версия-http)).
 
 Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не загружается
 (`unknown outbound type: masque`), старую запись ядро не переводит. Как переписать узел —
@@ -329,7 +330,8 @@ Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не
 - **Размер пакета узлов над endpoint'ом** подгоняет под его `mtu`
   [`lx.detour.mtu_align`](lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути).
 - **MTU по HTTP/3** — не больше 1412: больший `mtu` действует только по HTTP/2, а в журнале WARN
-  `mtu 1440 exceeds the HTTP/3 limit, using 1412`.
+  `mtu 1440 exceeds the HTTP/3 limit, using 1412`. Размер пакета узлов сверху тоже считается не больше
+  чем от 1412, если `version` не `2` и не `1`.
 - **Проба пути**: если задан список `lx.masque.path_probe.targets`, ядро после подъёма по HTTP/3
   проверяет, проходят ли пакеты полного размера, и при тесном пути переоткрывает туннель по HTTP/2
   до смены сети. Без списка пробы нет; нет её и при `disable_version_fallback: true`. Выключить на

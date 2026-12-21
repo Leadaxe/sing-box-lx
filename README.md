@@ -136,7 +136,7 @@ WARP works where its WireGuard endpoint does not answer, and over HTTP/2 also wh
 
 Limits: the core does not register a WARP device — the keys and the addresses come from the client app or a converter. The core no longer has a `masque` outbound: a config with `"type": "masque"` does not load (`unknown outbound type: masque`), and the node is rewritten by the [migration table](docs-lx/protocols-transports.md#310-migrating-from-the-masque-outbound). An HTTP proxy as the `detour` carries TCP only, so the tunnel through it comes up over HTTP/2. Sleep breaks open connections: WARP resets them after the wake-up. MASQUE is not the AmneziaWG *masquerade* above: same word, different feature.
 
-No build tag · verified against live WARP on HTTP/3 and HTTP/2 on a router (OpenWrt arm64) · [feature](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.md) · [config](docs-lx/lx-config.md#4-masque--cloudflare-warp) ([RU](docs-lx/lx-config.ru.md#4-masque--cloudflare-warp)) · [reference](docs-lx/protocols-transports.md#3-masque-connect-ip--warp) ([RU](docs-lx/protocols-transports.ru.md#3-masque-connect-ip--warp)) · [how MASQUE works](docs-lx/masque-explained.md) ([RU](docs-lx/masque-explained.ru.md))
+HTTP/3 needs `with_quic` · verified against live WARP on HTTP/3 and HTTP/2 on a router (OpenWrt arm64) · [feature](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.md) · [config](docs-lx/lx-config.md#4-masque--cloudflare-warp) ([RU](docs-lx/lx-config.ru.md#4-masque--cloudflare-warp)) · [reference](docs-lx/protocols-transports.md#3-masque-connect-ip--warp) ([RU](docs-lx/protocols-transports.ru.md#3-masque-connect-ip--warp)) · [how MASQUE works](docs-lx/masque-explained.md) ([RU](docs-lx/masque-explained.ru.md))
 
 ### TrustTunnel works as a client and as a server
 

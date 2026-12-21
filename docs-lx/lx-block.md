@@ -257,7 +257,8 @@ A node can sit right above an IP tunnel: via `detour`, via a group under `detour
 [`chain`](lx-chain.md) position. Such a node gets a packet size that fits the tunnel: `mtu` on tunnels
 (`wireguard`, `masque-client`), `initial_packet_size` plus `disable_path_mtu_discovery: true` on QUIC
 proxies (`hysteria2`, `tuic`, `hysteria`). Without it, for example, hysteria2 over WARP works
-against an IPv4 server and is silent against an IPv6 one. The size is computed once at start
+against an IPv4 server and is silent against an IPv6 one. Over a `masque-client` that may use HTTP/3
+(`version` not set or `3`) the size is counted from no more than 1412, the most that tunnel carries. The size is computed once at start
 from the config, before the nodes are created. Values only go down; every changed field is
 visible in the start log with its reason.
 
