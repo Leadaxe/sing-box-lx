@@ -106,3 +106,48 @@ counters stay behind `with_lx_command` as now.
   with the recommendation for generators: refusals without a name above `sniff`.
 - A line in `docs-lx/lx-changelog.md` in the section of the release.
 - FEATURE 023 status, the Roadmap, the feature index.
+
+## 7. The 1.15 line: `auto` and `ipv6_probe`
+
+Branch `lx-1.15`; starts only after the owner approves ALGORITHM §10. The 1.14 line does not
+change. The files of §2 already exist on `lx-1.15` (`route/fast_fail_lx.go`,
+`option/lx_fast_fail.go`, `protocol/{wireguard,openvpn,openconnect,masque}/fast_fail_lx.go`);
+the work extends them and adds lx files, without new upstream insertions where an existing
+`// lx: SPEC 187` block can carry it.
+
+1. **The form.** `option/lx_fast_fail.go`: the object `{auto, ipv6_probe}` with defaults for a
+   key not named (K1–K5), the error texts of K6, the key `network` of `tcp_lookahead` and the
+   cross check K8, the canonical form K9. `exclude: []` must reach the parser as an empty list
+   (`badjson`, §3 item 6). Option tests per rule number; the flat form of the 1.14 line as a
+   red case.
+2. **The facts of `auto`.**
+   - `network` (AU3): read the network list the main pass checks in `resolveOutbound`, plus
+     `socks` 4/4a without `udp_over_tcp`; no new interface on outbounds if the existing one
+     gives the list.
+   - `direct` (AU1): the addresses of `bind_interface` or of the default interface from the
+     interface monitor, cached and taken again on its callback; scopes by the destination.
+   - `socks` 4/4a (AU1): from the options of the outbound, in an lx file of `protocol/socks`.
+   - `tailscale` (AU2): the routes of the current netmap, in an lx file of the endpoint.
+3. **The probe.** A new lx file in `route/` (for example `route/fast_fail_probe_lx.go`): the
+   mark per outbound object (PR2), at most one probe per outbound (PR5), the TLS 1.3 handshake
+   with X25519MLKEM768 through `DialContext` of the outbound to all `addresses` at once (PR4),
+   `ttl` and the reset (PR6, PR7), the log lines (PR10). The judgement reads the mark without
+   waiting (§10.7).
+4. **The trigger.** "The first bytes through the node over IPv4": a hook after the first read
+   of a routed connection, on the pattern of the first-byte hook of
+   `round_robin` in [SPEC 019](../019-URLTEST/SPEC.md) (`protocol/group/urltest_rr_firstbyte_lx.go`) and the
+   dial hooks of [SPEC 139](../139-CONNECTION_TEST/SPEC.md) in `route/conn.go`; it costs nothing
+   after the first read. "The first IPv6 flow": from the judgement itself (PR3).
+5. **The reset.** `direct` and tunnels out of `exclude`: on the interface monitor callback and
+   when the outbound under `detour` resolves differently; proxies: only a new outbound object.
+6. **Tests.** The scenarios S23–S35 with the rule numbers in the names; the probe against a
+   local TLS server on `::1` through a fake outbound, a server that answers and one that keeps
+   silent; the trigger once per outbound; `go vet`, `gofmt`, packages green with `LX_TAGS` and
+   without tags; new packages (`./protocol/socks/`, `./protocol/tailscale/`) added to the lx-ci
+   lists if their tests are not there.
+7. **Stands.** A node without IPv6 and a path that cuts large IPv6 packets (`masque-client` over
+   HTTP/3, MTU 1440, out of `exclude`): IPv6 refused, the application answers over IPv4; through
+   a subagent, after telling the owner.
+8. **Documentation.** `docs-lx/lx-config.md` / `.ru.md` (the 1.15 form), the changelog line of
+   the 1.15 release, FEATURE 023, the generators of L×Box (the form of the 1.14 line does not load
+   on the 1.15 line).

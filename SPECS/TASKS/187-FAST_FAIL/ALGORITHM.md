@@ -4,10 +4,13 @@
 
 **Feature:** [023 FAST_FAIL](../../FEATURES/023-FAST_FAIL/FEATURE.md) · the contract is [SPEC.md](SPEC.md)
 
-Approved by the owner on 2026-12-19 ("yes, I approve the algorithm, write the code"), the
-readings of §8 included; the implementation is under way (README §3a). The code is written by
-these rules, every rule has a test with its number in the name. A finding of a stand or a review
-first edits this document.
+§1–§9 are approved by the owner on 2026-12-19 ("yes, I approve the algorithm, write the code"),
+the readings of §8 included, and are implemented on the 1.14 line (v1.14.10-lx.57). The code is
+written by these rules, every rule has a test with its number in the name. A finding of a stand or
+a review first edits this document.
+
+§10 — the 1.15 line: the form `{auto, ipv6_probe}`, the `auto` checks and the IPv6 probe of
+nodes. Status of §10: waits for the owner's approval; no code. On the 1.14 line §10 does not apply.
 
 ## 1. Model
 
@@ -435,3 +438,267 @@ separate decision" the owner answered "do it." (in Russian: «сделать.»)
 
 None. The answer to the application and the remembered verdict use the timeouts of the TUN
 flow dispatcher as they are.
+
+## 10. The 1.15 line: `auto` and `ipv6_probe`
+
+Status: waits for the owner's approval. The decisions it rests on are the owner's, 2026-12-21 —
+2026-12-22 (§10.8); the lines marked "open question" are not decided. On the 1.15 line §1–§9 keep
+acting, except what this section replaces: C1–C3 (by K1–K6), C6 (by K8), the row "every other type
+passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of v1.14.10-lx.57.
+
+### 10.1 Model and axioms
+
+- **P1.** `auto` judges an outbound by its settings and by the local state of the host, without
+  network: `ip_version`, `allowed_ips`, `network`.
+- **P2.** `ipv6_probe` judges whether IPv6 works through a node: a TLS handshake to an IPv6
+  address through the outbound. The result is a mark of the outbound: unknown, works or fails,
+  with the time it was set.
+- **P3.** The filters run one after the other: `auto` first, then the probe. What `auto` passes,
+  the probe still judges (the owner). Example: a WireGuard server gave the client `fd00::…`, and the
+  server has no NAT66 — `auto` sees an IPv6 address and passes, the probe fails.
+- **A8.** Every IPv6 link carries at least 1280 bytes (RFC 8200 §5); a Packet Too Big below 1280
+  is dropped and the path MTU never goes below 1280 (RFC 8201 §4). So TCP with full packets both
+  ways checks the 1280 floor too, for UDP as well: a separate QUIC probe and separate TCP and UDP
+  marks are not needed.
+- **A9.** Through a proxy node IPv6 leaves on the node's server: the client's network and the
+  `detour` of the node do not change whether it works. Through `direct` and through an endpoint
+  (a tunnel that carries the application's IP packets whole) it depends on the network up to the
+  node.
+- **A10.** The stand of 2026-12-21 — 2026-12-22 on the router: on a path that cuts large packets
+  (MASQUE over HTTP/3, MTU 1440) a small HTTP exchange over IPv6 passes, a TLS handshake over IPv6
+  fails 0/3, over IPv4 passes 3/3; without a timeout of its own the failure came in 11–16 s. On a
+  native IPv6 host the ClientHello with X25519MLKEM768 is ≈1.6 KB, the answer of
+  2606:4700:4700::1111 is ≈4.8 KB and of 2001:4860:4860::8888 ≈5.7 KB; 2001:4860:4860::8888 gives no
+  answer on port 80.
+
+### 10.2 Config
+
+- **K1.** `lx.fast_fail` absent or `false` — off, as upstream (C1 stays: a `tcp_lookahead` is a
+  load error). `true` — everything by default, exactly:
+
+  ```json
+  "fast_fail": {
+    "auto": { "ip_version": true, "allowed_ips": true, "network": true },
+    "ipv6_probe": {
+      "exclude": ["wireguard", "openvpn-client", "openconnect", "masque-client"],
+      "addresses": ["2606:4700:4700::1111", "2001:4860:4860::8888"],
+      "ttl": "30m", "timeout": "5s"
+    }
+  }
+  ```
+
+- **K2.** An object has the keys `auto` and `ipv6_probe`. **A key not named takes its default**
+  (the owner), at every level: `{"auto": true}` also turns the probe on with its defaults; the
+  probe is turned off by `"ipv6_probe": false`. This differs from C3 of the 1.14 line, where a key
+  not named is off.
+- **K3.** `auto`: `true` — the three checks; `false` — none; an object of `ip_version`,
+  `allowed_ips`, `network`, each `true` or `false`, a key not named is `true`.
+- **K4.** `ipv6_probe`: `true` — the defaults of K1; `false` — off; an object of `exclude`,
+  `addresses`, `ttl`, `timeout`, a key not named takes its default. A list that is given replaces
+  the default list, it is not merged with it. `exclude: []` probes every type, tunnels included.
+  `exclude` names outbound and endpoint types; `wireguard` covers WireGuard, AmneziaWG and WARP over
+  WireGuard. `addresses` are IPv6 addresses written as numbers.
+- **K5.** F on the 1.15 line is the set of `auto` checks turned on plus `ipv6_probe` if it is on.
+  An empty F (`{"auto": false, "ipv6_probe": false}`) is fast-fail off (C1).
+- **K6.** Load errors of the form, verbatim:
+  - `lx.fast_fail must be true, false or an object`
+  - `lx.fast_fail: unknown key <key>`
+  - `lx.fast_fail.<key> is the form of the 1.14 line; here it is lx.fast_fail.auto.<key>` — for
+    `ip_version` and `allowed_ips` at the top of the object: the flat form of the 1.14 line does not
+    load (the owner: no compatibility)
+  - `lx.fast_fail.auto must be true, false or an object`
+  - `lx.fast_fail.auto: unknown key <key>`
+  - `lx.fast_fail.auto.<key> must be true or false`
+  - `lx.fast_fail.ipv6_probe must be true, false or an object`
+  - `lx.fast_fail.ipv6_probe: unknown key <key>`
+  - `lx.fast_fail.ipv6_probe.exclude must be a list of outbound types`
+  - `lx.fast_fail.ipv6_probe.exclude: unknown outbound type <type>`
+  - `lx.fast_fail.ipv6_probe.addresses must be a list of IPv6 addresses`
+  - `lx.fast_fail.ipv6_probe.addresses: empty list; list the addresses, or leave the key out`
+  - `lx.fast_fail.ipv6_probe.ttl must be a positive duration`, the same for `timeout`
+- **K7.** `tcp_lookahead` keeps the forms of C4 and gains the key `network` (`true` or `false`).
+  `true` takes all of F, the probe included. In an object a key not named is off, as on the 1.14
+  line (it narrows F). The list `ip_version` admits the versions (L1) and turns on for them the
+  IP-version judgements of F: `auto.ip_version` and, for IPv6, the probe. So the recommended form
+  `{"ip_version": [6]}` gives TCP over IPv6 both. *Open question Q1: the probe rides on
+  `ip_version` of the lookahead, without a key of its own.*
+- **K8.** The cross check (replaces C6), verbatim:
+  - fast-fail off → `route.rules[<i>]: tcp_lookahead requires lx.fast_fail`
+  - `ip_version` named, F has neither `auto.ip_version` nor the probe →
+    `route.rules[<i>]: tcp_lookahead.ip_version requires lx.fast_fail.auto.ip_version or lx.fast_fail.ipv6_probe`
+  - `allowed_ips: true`, F lacks it →
+    `route.rules[<i>]: tcp_lookahead.allowed_ips requires lx.fast_fail.auto.allowed_ips`
+  - `network: true`, F lacks it →
+    `route.rules[<i>]: tcp_lookahead.network requires lx.fast_fail.auto.network`
+- **K9.** The canonical form: as C8; `true` stays `true`, an object keeps the keys as written.
+- **K10.** The recommended form for the project's clients stays `"lx": {"fast_fail": true}` with
+  `"tcp_lookahead": {"ip_version": [6]}` on the `sniff` line.
+
+### 10.3 `auto`
+
+- **AU1. `ip_version`.**
+  - The tunnel endpoints of J2 — J2–J4 as now.
+  - `socks` with `version` `4` or `4a` — an IPv6 destination is refused always: the protocol has no
+    IPv6 address (`outbound/socks[<tag>] is SOCKS4, without IPv6`).
+  - `direct` — by the addresses of its interface: `bind_interface` if set, otherwise the default
+    interface the core tracks. By the scope of D: a link-local D (`fe80::/10`) needs any IPv6
+    address on the interface, `fe80::` included; a ULA D (`fc00::/7`) needs a ULA or a global
+    one; any other IPv6 D needs a global one; an IPv4 D needs an IPv4 address. The facts are taken
+    again at every change of the network. The interface is not known yet — pass (J3). The reason
+    is `outbound/direct[<tag>] has no IPv6 address for <link-local|ULA|global> destinations on <interface>`.
+    This replaces "`direct` passes" of J2.
+- **AU2. `allowed_ips`.**
+  - `wireguard` — J5 as now.
+  - `tailscale` — by the routes of the tailnet: the addresses of the devices, the subnets behind
+    subnet routers, `0.0.0.0/0` and `::/0` while an exit node is in use. Refusal only if D is in no
+    route (`outside the routes of outbound/tailscale[<tag>]`). Before the endpoint has its network
+    map — pass (J3).
+  - *Open question Q2: the routes of OpenVPN, OpenConnect and `masque-client` sessions are not
+    judged, as on the 1.14 line.*
+- **AU3. `network`.** The outbound does not carry the network of the flow → refuse
+  (`outbound/<type>[<tag>] does not carry UDP`, the same for TCP). The fact is the list of networks
+  the main pass checks before it fails with `UDP is not supported by outbound` (`resolveOutbound`
+  of `route/route.go`): today the early pass accepts such a UDP flow and the application gets
+  silence. By the code of the 1.15 line without UDP: `shadowtls`, `ssh`, `tor`; `naive` without
+  `udp_over_tcp`; `socks` 4 and 4a without `udp_over_tcp` (the client fails with
+  `socks4: udp unsupported`, though the declared list has UDP); any protocol with `network: tcp`.
+  A protocol with `network: udp` refuses TCP the same way. `http` on the 1.15 line declares UDP
+  (CONNECT-UDP) and is not refused. *Open question Q3: `http` is not in the list.*
+- **AU4. Groups.** As J1: a `selector` by its choice; a `urltest` is refused only if every member
+  is.
+- **AU5. Order.** `network`, then `ip_version`, then `allowed_ips`; the first refusal gives the
+  reason. Cost as J7: cached reads, no network.
+
+### 10.4 `ipv6_probe`
+
+- **PR1. What is probed.** Every outbound whose type is not in `exclude`, `direct` and `tailscale`
+  included. Groups (`selector`, `urltest`) are not probed: the node a group resolves to is. `block`
+  and `dns` are not probed: they open no connections.
+- **PR2. The mark.** One per outbound: unknown, works or fails, and the time it was set. A new
+  outbound starts unknown.
+- **PR3. The judgement.** Only for a global IPv6 D — the probe addresses are global, they say
+  nothing of link-local and ULA destinations — and only after `auto` passed (P3). *Open question
+  Q7: link-local and ULA destinations are not judged by the probe.*
+  - works → pass;
+  - fails → refuse, `outbound/<type>[<tag>] does not carry IPv6: no TLS answer through it`;
+  - unknown → refuse, `outbound/<type>[<tag>] IPv6 is not probed yet`, and a probe starts in the
+    background (PR5). The application moves to IPv4 at once.
+  An aged mark (older than `ttl`) acts as it is (PR6).
+- **PR4. The probe.** Through the outbound itself (its `detour` included), TCP to
+  `[<address>]:443` for every address of `addresses` at once, and on each a TLS 1.3 handshake. The
+  ClientHello carries X25519MLKEM768 and is ≈1.6 KB — more than 1280 towards the server; the answer
+  with the certificate is 4.8–5.7 KB — full packets back (A8, A10). The certificate is not checked,
+  no data is sent, the connection is closed after the server's handshake messages. Success — any
+  address answered: the mark is "works", the other attempts are cancelled. Failure — none answered
+  within `timeout`: the mark is "fails". *Open question Q4: a failure of the dial to the node
+  itself also gives "fails".*
+- **PR5. When.** Only after real traffic through the node: the first bytes received through the
+  node on a connection over IPv4, or the first IPv6 flow judged at the node with the mark unknown
+  (PR3). An aged mark is probed again by the same triggers. At most one probe per outbound at a
+  time. A node without traffic is not probed. *Open question Q5: an IPv6 flow judged at a `urltest`
+  starts a probe only for the node the group selects now.*
+- **PR6. `ttl`** only ages the mark. An aged mark keeps acting until a new probe, started by PR5,
+  confirms or changes it.
+- **PR7. Reset to unknown.**
+  - A proxy node: only when the outbound is created again (a config reload). A change of the
+    client's network or of the `detour` does not reset it (A9).
+  - `direct` and endpoints taken out of `exclude` (the application's packets go inside whole):
+    a change of the network (the default interface or its addresses) and a change of the path to the
+    node (the outbound under its `detour`, resolved through groups, is another one). The owner:
+    "where the packets go inside whole, we reset if the configuration of the network up to the node
+    changed".
+- **PR8. Cost.** One probe ≈14 KB (two handshakes); with `ttl: 30m` less than 30 KB per hour per
+  node with live traffic.
+- **PR9.** A probe never builds, wakes or dials a tunnel by itself: it follows traffic that has
+  already gone through the node (PR5).
+- **PR10. Log.** One `debug` line per probe result:
+  `fast-fail: ipv6 probe through outbound/<type>[<tag>]: works (<address>, <ms> ms)` or
+  `fast-fail: ipv6 probe through outbound/<type>[<tag>]: fails, no TLS answer in <timeout>`. A
+  refusal is logged by G1 with the reasons of AU1–AU3, PR3.
+
+### 10.5 Where it acts
+
+- **W1.** The judgement of an outbound is J (§4.2) with `auto` (AU1–AU5) and then the probe
+  (PR3), wherever J runs now: U2, T2, L3, L4. The main pass and the proxy inbounds do not change.
+- **W2.** The answer to the application is §4.6: RST for TCP, ICMP for UDP; O4 stays.
+- **W3.** Invariants I1–I7 stay, with one change of I3: a probe dials through a node, but only
+  after the node has carried traffic (PR5, PR9); the judgement itself never dials.
+
+### 10.6 Scenarios
+
+Fast-fail is `true` on the 1.15 line, the lookahead `{ip_version:[6]}`, unless the row says
+otherwise.
+
+| # | Setup | Connection | Result |
+|---|---|---|---|
+| S23 | `final: direct`, the interface has only `fe80::` and IPv4 | TCP over IPv6 to a global address | AU1: refuse, RST; the application goes to IPv4 |
+| S23a | the same | TCP over IPv6 to `fe80::1` | AU1: link-local is enough → `auto` passes; the probe does not judge a link-local D (PR3) → pass |
+| S24 | `final: direct`, the interface has a ULA and no global address | TCP to a ULA; TCP to a global address | ULA → `auto` passes; global → refuse |
+| S25 | `final`: `socks` with `version: 4a` | TCP over IPv6 | AU1: refuse |
+| S26 | `final`: an `ssh` node | UDP | AU3: ICMP port unreachable at once (now: accepted, then `UDP is not supported by outbound`, silence) |
+| S27 | `final`: a fresh VLESS node | the first TCP over IPv6 | PR3: unknown → RST, the application goes to IPv4; the probe starts; "works" → the next IPv6 flow passes |
+| S28 | a VLESS node whose server has no IPv6 | TCP over IPv6 | the probe fails → RST until a probe after `ttl` finds otherwise |
+| S29 | `exclude: []`, `final`: `masque-client` over HTTP/3 with MTU 1440 | TCP over IPv6 | `auto` passes; the probe fails (A10) → RST; IPv4 works |
+| S30 | `exclude: []`, `final`: WireGuard with `address: fd00::2/128`, the server without NAT66 | TCP over IPv6 | `auto` passes, the probe fails → RST (P3). With the default `exclude` — as now |
+| S31 | `"lx": {"fast_fail": {"ip_version": true, "allowed_ips": true}}` | — | load error `lx.fast_fail.ip_version is the form of the 1.14 line; here it is lx.fast_fail.auto.ip_version` |
+| S32 | `{"auto": true}` | — | the probe is on with its defaults (K2) |
+| S33 | a proxy node marked "works"; the Wi-Fi changes to LTE | TCP over IPv6 | the mark stays (PR7) → pass |
+| S34 | `direct` marked "works"; the Wi-Fi changes to LTE | TCP over IPv6 | the mark resets; `auto` judges the new interface; then unknown → RST, the probe starts |
+| S35 | a node marked "works" 40 min ago, `ttl: 30m` | TCP over IPv6 | the aged mark acts → pass; this flow starts a probe |
+
+### 10.7 What to check in the code
+
+- An empty list `exclude: []` reaches the decoder as an empty list, not as "no key": `badjson`
+  collapses `[]` to nil (as for `tcp_lookahead`, PLAN §3 point 6).
+- The mark is kept per outbound object: an outbound created again starts unknown.
+- The probe goes through `DialContext` of the outbound, not through the router: no rules, no loop.
+- The trigger "first bytes over IPv4" costs a connection nothing after the first read.
+- The judgement reads the mark without waiting for a probe in flight.
+
+### 10.8 Decisions and open questions
+
+The owner's decisions of 2026-12-21 — 2026-12-22 (passed by AI PM):
+
+- only the 1.15 line; the 1.14 line stays as in v1.14.10-lx.57;
+- the form `{auto, ipv6_probe}`; the flat form of the 1.14 line is a load error ("no, we change the
+  form of course" — «нет меняем форму конечно»); `true` is everything by default, a key not named
+  takes its default; the defaults of K1 ("maybe keep the short form? propose a default for the
+  short form" — «может короткую форму оставим? предложи дефолт для короткой формы»);
+- `auto` first, then the probe; what `auto` passes, the probe still judges;
+- `auto`: AU1 (`socks` 4/4a, `direct` by the interface with scopes), AU2 (`tailscale` routes), AU3;
+- the probe: all outbounds except `exclude`, groups by their node; TLS 1.3 to port 443 by an IPv6
+  address; any answer is success; only after real traffic; unknown refuses; `ttl` only ages;
+  the reset of PR7 ("where the packets go inside whole, we reset if the configuration of the network
+  up to the node changed" — «там где ходят пакеты внутри целиком — там сбрасываем если конфигурация
+  сети до узла поменялась»);
+- rejected: moving an established connection to IPv4 by Packet Too Big, a probe over HTTP on port 80,
+  listing the protocols in the config, a QUIC probe (SPEC, "What we do not do").
+
+Open questions (not decided):
+
+- **Q1** (K7). The probe in the lookahead rides on `ip_version`, without a key of its own.
+  Recommendation: keep it so — the recommended form then gets the probe with no change.
+- **Q2** (AU2). Session routes of OpenVPN, OpenConnect, `masque-client` are not judged.
+  Recommendation: keep as on the 1.14 line.
+- **Q3** (AU3). `http` declares UDP on the 1.15 line (CONNECT-UDP) and is not refused by
+  `network`. Recommendation: judge by the list the main pass checks; a server without CONNECT-UDP
+  is the probe's question, not `auto`'s.
+- **Q4** (PR4). A failure to reach the node itself also gives "fails", and IPv6 through it stays
+  refused for up to `ttl`. Recommendation: a failed dial to the node gives unknown, so the next
+  traffic probes again.
+- **Q5** (PR5). For a `urltest`, an IPv6 flow starts a probe only for the node selected now; J1
+  still passes the group if one member passes. Recommendation: keep; the group's members get probed
+  by their own IPv4 traffic.
+- **Q6** (PR1). `sstp-client` and `ikev2-client` (tunnels of the 1.15 line without facts for `auto`)
+  are not in the default `exclude`, so they are probed and reset as endpoints. Recommendation: keep.
+- **Q7** (PR3). The probe judges only global IPv6 destinations; link-local and ULA go by `auto`
+  alone. Recommendation: keep — otherwise `direct` on a network without global IPv6 would refuse
+  the local network too.
+
+### 10.9 Constants
+
+| Name | Value |
+|---|---|
+| port of the probe | 443 |
+| probes per outbound at a time | 1 |
+| defaults | K1 |

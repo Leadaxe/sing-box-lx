@@ -6,7 +6,7 @@
 |------|----------|
 | Type | Product feature |
 | Build tag | — (off by default; a config without the keys behaves as upstream) |
-| State | O — task [187](../../TASKS/187-FAST_FAIL/SPEC.md): the algorithm is approved by the owner (2026-12-19), the implementation is under way |
+| State | O — task [187](../../TASKS/187-FAST_FAIL/SPEC.md): the 1.14 line released in v1.14.10-lx.57; the 1.15 line (`auto`, `ipv6_probe`) waits for the owner's approval of ALGORITHM §10, no code |
 
 ## Purpose
 
@@ -21,13 +21,17 @@ in a mobile network.
 
 | Key | Values | Default |
 |---|---|---|
-| `lx.fast_fail` | `true` — both checks; an object `{ip_version, allowed_ips}` with `true` / `false`; `false` | off, as upstream |
-| `tcp_lookahead` of the `sniff` action in `route.rules` | `true` — the checks of `lx.fast_fail`; an object `{ip_version: [4, 6], allowed_ips}` narrowing them; `false` | off: TCP stops at `sniff`, as now |
+| `lx.fast_fail`, the 1.14 line | `true` — both checks; an object `{ip_version, allowed_ips}` with `true` / `false`; `false` | off, as upstream |
+| `tcp_lookahead` of the `sniff` action in `route.rules` | `true` — the checks of `lx.fast_fail`; an object `{ip_version: [4, 6], allowed_ips}` narrowing them (on the 1.15 line also `network`); `false` | off: TCP stops at `sniff`, as now |
+| `lx.fast_fail`, the 1.15 line | `true` — everything by default; an object `{auto, ipv6_probe}`, a key not named takes its default; `false`. The flat object of the 1.14 line is a load error | off, as upstream |
+| `lx.fast_fail.auto` (1.15) | `true`; `false`; an object `{ip_version, allowed_ips, network}` with `true` / `false` | `true` |
+| `lx.fast_fail.ipv6_probe` (1.15) | `true`; `false`; an object `{exclude, addresses, ttl, timeout}` | `true`: `exclude` `[wireguard, openvpn-client, openconnect, masque-client]`, `addresses` `[2606:4700:4700::1111, 2001:4860:4860::8888]`, `ttl` `30m`, `timeout` `5s` |
 
 The recommended form for the project's clients is `"lx": {"fast_fail": true}` with
 `"tcp_lookahead": {"ip_version": [6]}` on the `sniff` rule. The list of `ip_version` sets which
 IP versions of TCP go on past `sniff` at all; the others stop there, as now. `tcp_lookahead`
-can only narrow `lx.fast_fail`; naming a check `lx.fast_fail` lacks is a load error.
+can only narrow `lx.fast_fail`; naming a check `lx.fast_fail` lacks is a load error. On the 1.15
+line the recommended form stays the same; its `ip_version` list also brings the IPv6 probe.
 
 ## Inputs
 
@@ -58,8 +62,12 @@ can only narrow `lx.fast_fail`; naming a check `lx.fast_fail` lacks is a load er
 - Without `lx.fast_fail` everything is as upstream, UDP included.
 - The feature only adds refusals; it never accepts what was refused and never sends packets
   anywhere new.
-- The facts come from the settings: no probes, no dials; a sleeping or lazily built tunnel is
-  not woken.
+- The facts of the 1.14 line and of `auto` come from the settings and the host state: no probes,
+  no dials; a sleeping or lazily built tunnel is not woken.
+- The IPv6 probe of the 1.15 line goes through a node only after real traffic through it: an
+  unprobed node refuses IPv6 and is probed in the background; the mark of a proxy node lives
+  until `ttl` ages it or the config is reloaded, of `direct` and of tunnels also until the network
+  changes.
 - A tunnel whose addresses are not known yet (no session) is never refused.
 - A group that picks a node per connection is refused only if all its members would refuse.
 - TCP after `tcp_lookahead` always stays a stream for sniffing and rules by name.
@@ -68,9 +76,11 @@ can only narrow `lx.fast_fail`; naming a check `lx.fast_fail` lacks is a load er
 
 - It acts only where the early pass runs: TUN, the `auto_redirect` queue, tunnel peers. Proxy
   inbounds (`mixed`, `socks`, `http`) do not change.
-- Only WireGuard and AmneziaWG (WARP over WireGuard included), OpenVPN, OpenConnect and, on the
-  1.15 line, the upstream `masque-client` endpoint (WARP over MASQUE included) refuse. `direct`,
-  proxy protocols, the `masque` outbound, `tailscale`, `chain` do not.
+- On the 1.14 line only WireGuard and AmneziaWG (WARP over WireGuard included), OpenVPN and
+  OpenConnect refuse. `direct`, proxy protocols, the `masque` outbound, `tailscale`, `chain` do
+  not. On the 1.15 line the upstream `masque-client` endpoint (WARP over MASQUE included) refuses
+  as well, and `auto` adds `direct` by its interface, `socks` 4/4a, `tailscale` by its routes and
+  outbounds without UDP; the probe judges any node outside `exclude`.
 - `masque-client` refuses only by IP version, without `allowed_ips`: the routes its server
   advertises are not in the config. A WARP node with both registration addresses in `address`
   is never refused.
