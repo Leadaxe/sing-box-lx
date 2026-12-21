@@ -382,7 +382,7 @@ func TestMASQUEClientProfileEncoding(t *testing.T) {
 func TestMASQUEClientProfileSchema(t *testing.T) {
 	content, err := schema.Generate(context.Background(), reflect.TypeFor[option.MASQUEClientEndpointOptions]())
 	require.NoError(t, err)
-	for _, key := range []string{`"profile"`, `"private_key"`, `"public_key"`, `"protocol"`} {
+	for _, key := range []string{`"profile"`, `"private_key"`, `"public_key"`, `"path_probe"`, `"protocol"`} {
 		require.Contains(t, string(content), key)
 	}
 }

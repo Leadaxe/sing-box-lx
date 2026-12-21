@@ -44,6 +44,12 @@ func (h *Endpoint) UnmarshalJSONContext(ctx context.Context, content []byte) err
 	if err != nil {
 		return err
 	}
+	// lx:begin SPEC 197
+	err = restoreMASQUEPathProbe(content, options)
+	if err != nil {
+		return err
+	}
+	// lx:end SPEC 197
 	h.Options = options
 	return nil
 }

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/http3"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/log"
@@ -78,11 +79,15 @@ func (d *mtuDialer) DialContext(ctx context.Context, network string, destination
 // keeps it open; the endpoint's addresses come from the config.
 func startMTUServer(t *testing.T) M.Socksaddr {
 	t.Helper()
-	handler := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	return startTunnelServer(t, func(writer http.ResponseWriter, request *http.Request) {
 		writer.WriteHeader(http.StatusOK)
 		writer.(http.Flusher).Flush()
 		<-request.Context().Done()
 	})
+}
+
+func startTunnelServer(t *testing.T, handler http.HandlerFunc) M.Socksaddr {
+	t.Helper()
 	// A port that is free for TCP may be taken for UDP: take another one.
 	var (
 		server     *httptest.Server
@@ -109,6 +114,8 @@ func startMTUServer(t *testing.T) M.Socksaddr {
 		TLSConfig:       http3.ConfigureTLSConfig(&stdtls.Config{Certificates: server.TLS.Certificates}),
 		Handler:         server.Config.Handler,
 		EnableDatagrams: true,
+		// The largest inner packet fits a datagram from the start (SPEC 197).
+		QUICConfig: &quic.Config{EnableDatagrams: true, InitialPacketSize: 1452},
 	}
 	go http3Server.Serve(packetConn)
 	t.Cleanup(func() {

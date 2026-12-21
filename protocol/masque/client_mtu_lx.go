@@ -18,6 +18,7 @@ func (c *ClientEndpoint) TunnelOpenedLx(vhttp string) {
 		c.logger.Warn("mtu ", c.mtu, " exceeds the HTTP/3 limit, using ", mtu)
 	}
 	c.tunnelMTU.Store(mtu)
+	c.pathProbeLx.opened(vhttp) // lx: SPEC 197
 }
 
 // deviceMTULx is the MTU the device gets with the configuration of the

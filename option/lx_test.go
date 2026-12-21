@@ -118,7 +118,7 @@ func lxDefaults() LXResolved {
 func TestLXResolvedNilIsAllOff(t *testing.T) {
 	t.Parallel()
 	var resolved *LXResolved
-	if resolved.WGOrZero() != (LXWGResolved{ReadDatagramCount: 128}) || resolved.MASQUEOrZero() != (LXMASQUEResolved{}) ||
+	if resolved.WGOrZero() != (LXWGResolved{ReadDatagramCount: 128}) || !reflect.DeepEqual(resolved.MASQUEOrZero(), LXMASQUEResolved{}) ||
 		resolved.TrustTunnelOrZero() != (LXTrustTunnelResolved{}) {
 		t.Fatal("a nil *LXResolved must read as all-off")
 	}
@@ -502,5 +502,25 @@ func TestLXWGSchema(t *testing.T) {
 		if !strings.Contains(text, fragment) {
 			t.Fatalf("schema lacks %s", fragment)
 		}
+	}
+}
+
+// lx: SPEC 197 — lx.masque.path_probe in the canonical form: a block without
+// targets is dropped, one with them is written back as it was read.
+func TestLXMASQUEPathProbeCanonical(t *testing.T) {
+	t.Parallel()
+	options, resolved := mustResolveLX(t, `{"lx":{"masque":{"path_probe":{"enabled":true,"targets":[]}}}}`)
+	if options.LX != nil || resolved.MASQUE.PathProbeTargets != nil {
+		t.Fatalf("a block without targets must be dropped: %+v", options.LX)
+	}
+	original := mustDecodeLXConfig(t, `{"lx":{"masque":{"path_probe":{"enabled":false,"targets":["10.0.0.1"]}}}}`)
+	options = original
+	resolved, err := ResolveLX(&options)
+	if err != nil || resolved.MASQUE.PathProbeTargets != nil {
+		t.Fatalf("a disabled probe has no targets: %+v %v", resolved, err)
+	}
+	content, err := json.Marshal(options)
+	if err != nil || !strings.Contains(string(content), `"path_probe":{"enabled":false,"targets":"10.0.0.1"}`) {
+		t.Fatalf("canonical form: %s %v", content, err)
 	}
 }
