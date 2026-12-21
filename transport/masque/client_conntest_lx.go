@@ -25,12 +25,16 @@ func (s *tunnelStateLx) opened(vhttp string) {
 	s.current.Store(&tunnelOpenLx{at: time.Now(), vhttp: vhttp})
 }
 
-// tunnelOpenedLx records the opened tunnel and writes the journal line about
-// its HTTP version (lx: SPEC 110), once per session.
+// tunnelOpenedLx records the opened tunnel, writes the journal line about its
+// HTTP version (lx: SPEC 110) and tells the handler the version (lx: SPEC
+// 196), once per session.
 func (c *Client) tunnelOpenedLx(stream io.ReadWriteCloser) {
 	vhttp, fallbacks := c.httpClient.TunnelVersionLx(stream)
 	c.lxTunnel.opened(vhttp)
 	c.logger.Info(tunnelLineLx(vhttp, fallbacks))
+	if handler, ok := c.handler.(TunnelHandlerLx); ok { // lx: SPEC 196
+		handler.TunnelOpenedLx(vhttp)
+	}
 }
 
 // tunnelLineLx is "tunnel established over h2 (h3 failed: <error>)", without

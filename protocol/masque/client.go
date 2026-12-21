@@ -58,7 +58,8 @@ type ClientEndpoint struct {
 	stateAccess   sync.Mutex
 	deviceStarted bool
 	state         atomic.Pointer[clientState]
-	idleLx        *idleLx // lx: SPEC 110
+	idleLx        *idleLx       // lx: SPEC 110
+	tunnelMTU     atomic.Uint32 // lx: SPEC 196
 }
 
 type clientState struct {
@@ -187,7 +188,7 @@ func (c *ClientEndpoint) UpdateConfiguration(configuration masque.Configuration)
 	c.stateAccess.Lock()
 	defer c.stateAccess.Unlock()
 	err := c.device.UpdateConfiguration(device.Configuration{
-		MTU:     c.mtu,
+		MTU:     c.deviceMTULx(), // lx: SPEC 196
 		Address: configuration.Address,
 	})
 	if err != nil {
