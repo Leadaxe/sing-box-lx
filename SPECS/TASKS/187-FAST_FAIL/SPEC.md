@@ -196,7 +196,9 @@ approved by the owner on 2026-12-22.
     "works", an IPv4 answer without an IPv6 one within `timeout` is "fails"; no answer at all
     sets no mark: a proxy node is broken and stays unknown, while through `direct` (and a tunnel
     out of `exclude`) IPv6 passes as if there were no probe, since there is no ground to claim it
-    does not work;
+    does not work; after such silence the traffic repeats the probe at most once in 5 minutes with
+    one pair (an IPv6 and an IPv4 address, the next pair in turn), and a pair that answers starts
+    the full probe at once;
   - only global IPv6 destinations are judged by the probe; `::1`, link-local, ULA, multicast,
     `::` and IPv4-mapped are not;
   - only after real traffic: the first bytes through the node over IPv4, or the first IPv6 flow to
@@ -210,7 +212,8 @@ approved by the owner on 2026-12-22.
     for `direct`, whose probe leaves from the user's own network: in China Cloudflare and Google
     are blocked, and without any answer `direct` would stay unknown and refuse IPv6 for good;
     Alibaba DNS works in China and is not blocked in Russia and Iran (ALGORITHM K1);
-  - the cost: ≈42 KB per probe, less than 90 KB per hour per node with live traffic.
+  - the cost: ≈42 KB per probe, less than 90 KB per hour per node with live traffic; a node or a
+    network that answers nothing — ≈14 KB in 5 minutes, ≈170 KB per hour at worst.
 - **The lookahead.** `tcp_lookahead` gains the key `network`; its list `ip_version` also brings
   the probe for IPv6, so the recommended form gets it with no change.
 - **Load errors** of the new form — ALGORITHM K6 and K8, verbatim; among them
@@ -294,7 +297,7 @@ Out of this task:
 5. L×Box built with the core on the Android emulator, `system` stack: TCP refused and moved to
    IPv4; whether an application receives the ICMP of a UDP refusal is recorded.
 
-6. The 1.15 line: the scenarios S23–S38 of ALGORITHM §10 as tests; the load errors of K6 and K8
+6. The 1.15 line: the scenarios S23–S40 of ALGORITHM §10 as tests; the load errors of K6 and K8
    by their exact text; a stand with a node without IPv6 and with a path that cuts large IPv6
    packets: IPv6 refused, the application answers over IPv4.
 

@@ -610,11 +610,10 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   - an IPv4 address answered and no IPv6 one within `timeout` → "fails";
   - nobody answered within `timeout`, neither IPv4 nor IPv6:
     - a proxy node — the node is broken, no mark is set: it stays unknown, IPv6 through it is
-      refused (PR3), and the next traffic starts a probe again (Q4);
+      refused (PR3), and the probe is repeated by the pair retry (PR5, Q4);
     - `direct` and endpoints out of `exclude` — the probe leaves from the user's network, and
       silence says nothing of IPv6 there: no mark is set, the state is "no answer", IPv6 passes as
-      if there were no probe, and the next traffic through the outbound starts a probe again (the
-      owner, 2026-12-22: "exactly so; there is no ground to claim something does not work" —
+      if there were no probe, and the probe is repeated by the pair retry (PR5) (the owner, 2026-12-22: "exactly so; there is no ground to claim something does not work" —
       «именно так. нет основания утверждать что что-то не работает»).
   The IPv4 control replaces "the dial to the node failed" as the sign of a broken node: VLESS,
   Trojan and Shadowsocks count a connection as made before the server answers, and a broken
@@ -624,6 +623,23 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   (PR3). An aged mark is probed again by the same triggers. At most one probe per outbound at a
   time. A node without traffic is not probed. An IPv6 flow judged at a `urltest` starts a probe
   only for the node the group selects now (Q5).
+  After a probe with no answer over IPv4 or IPv6 (PR4) the full probe is not repeated with every
+  flow. The pair retry takes its place:
+  - at most once in 5 minutes, and only after traffic by the same triggers; the 5 minutes are a
+    constant, not a key of the config;
+  - the retry dials one pair: an IPv6 and an IPv4 address of `addresses`, the next pair in turn
+    each time. Pair k is the k-th IPv6 address and the k-th IPv4 address in the order of the list,
+    each family counted by itself and wrapped modulo its own length; so a family with more
+    addresses walks its extra ones in turn by itself. The default `addresses` lists the providers
+    in the same order in both families, so a pair is one provider: Cloudflare → Google →
+    Alibaba → Cloudflare …;
+  - a pair that answered over either family starts the full probe at once, and only the full
+    probe sets the result (PR4); a pair alone sets nothing;
+  - while the pair does not answer, the state stays as PR4 left it: unknown for a proxy node
+    (refuse), "no answer" for `direct` and endpoints out of `exclude` (pass);
+  - a reset of PR7 drops the pause and the turn: the next probe is full and is not held by the
+    5 minutes. The owner, 2026-12-22: "in turn of course … agreed, yes, update the spec" —
+    «по кругу конечно … согласен да, делаем спеку обновить».
 - **PR6. `ttl`** only ages the mark. An aged mark keeps acting until a new probe, started by PR5,
   confirms or changes it.
 - **PR7. Reset to unknown.**
@@ -635,13 +651,16 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
     "where the packets go inside whole, we reset if the configuration of the network up to the node
     changed".
 - **PR8. Cost.** One probe ≈42 KB (six handshakes of ≈7 KB, three IPv6 and three IPv4 with the
-  default `addresses`); with `ttl: 30m` less than 90 KB per hour per node with live traffic.
+  default `addresses`); with `ttl: 30m` less than 90 KB per hour per node with live traffic. A
+  node or a network that answers nothing costs one pair of ≈14 KB in 5 minutes at worst, ≈170 KB
+  per hour; a full probe after every flow would cost ≈30 MB per hour at a flow every 5 seconds.
 - **PR9.** A probe never builds, wakes or dials a tunnel by itself: it follows traffic that has
   already gone through the node (PR5).
 - **PR10. Log.** One `debug` line per probe result:
   `fast-fail: ipv6 probe through outbound/<type>[<tag>]: works (<address>, <ms> ms)` or
   `fast-fail: ipv6 probe through outbound/<type>[<tag>]: fails, no TLS answer in <timeout>`
-  or `fast-fail: ipv6 probe through outbound/<type>[<tag>]: node does not answer over IPv4 or IPv6 in <timeout>, no mark`. A
+  or `fast-fail: ipv6 probe through outbound/<type>[<tag>]: node does not answer over IPv4 or IPv6 in <timeout>, no mark`
+  or, for the pair retry, `fast-fail: ipv6 probe through outbound/<type>[<tag>]: pair <IPv6>, <IPv4> does not answer, next in 5m`. A
   refusal is logged by G1 with the reasons of AU1–AU3, PR3.
 
 ### 10.5 Where it acts
@@ -674,8 +693,10 @@ otherwise.
 | S34 | `direct` marked "works"; the Wi-Fi changes to LTE | TCP over IPv6 | the mark resets; `auto` judges the new interface; then unknown → RST, the probe starts |
 | S35 | a node marked "works" 40 min ago, `ttl: 30m` | TCP over IPv6 | the aged mark acts → pass; this flow starts a probe |
 | S36 | `final: direct`, the interface has only IPv4 | TCP over IPv6 to `::1` | AU1: `::1` always passes; the probe does not judge `::1` (PR3) → pass |
-| S37 | a node whose server is down, mark unknown | TCP over IPv6 | refuse (unknown); the probe gets no answer over IPv4 or IPv6 → no mark; the next traffic probes again (PR4) |
-| S38 | `final: direct`, the interface has a global IPv6 address, all probe addresses blocked in the network | TCP over IPv6 | the first flow: unknown → RST, the probe starts; no answer over IPv4 or IPv6 → "no answer"; the next IPv6 flows pass as if there were no probe and start a probe again (PR4) |
+| S37 | a node whose server is down, mark unknown | TCP over IPv6 | refuse (unknown); the probe gets no answer over IPv4 or IPv6 → no mark; IPv6 flows keep getting refused; the traffic dials one pair at most once in 5 minutes, Cloudflare → Google → Alibaba → … (PR4, PR5) |
+| S38 | `final: direct`, the interface has a global IPv6 address, all probe addresses blocked in the network | TCP over IPv6 | the first flow: unknown → RST, the probe starts; no answer over IPv4 or IPv6 → "no answer"; the next IPv6 flows pass as if there were no probe; the traffic dials one pair at most once in 5 minutes, in turn (PR4, PR5) |
+| S39 | as S37, the server comes back during the pause | TCP over IPv6 | refuse until the next pair retry; the pair answers over IPv4 → the full probe at once; its result sets the mark, e.g. "works" → pass (PR5) |
+| S40 | as S38, the Wi-Fi changes to LTE during the pause | TCP over IPv6 | the reset of PR7 drops the pause: the first flow: unknown → RST, the full probe starts at once (PR5, PR7) |
 
 ### 10.7 What to check in the code
 
@@ -713,8 +734,8 @@ Decided by AI PM on 2026-12-22, as part of §10 that the owner approves whole:
   as on the 1.14 line.
 - **Q3** (AU3) — decided: `network` judges by what the outbound declares, the same fact as the
   main pass; `http` on the 1.15 line declares UDP and is not refused.
-- **Q4** (PR4) — decided: a broken node sets no mark (unknown); the next traffic starts a probe
-  again. For `direct` and endpoints out of `exclude` no answer at all means "no answer": IPv6
+- **Q4** (PR4) — decided: a broken node sets no mark (unknown); the traffic repeats the probe by the
+  pair retry of PR5 (the owner's amendment of 2026-12-22). For `direct` and endpoints out of `exclude` no answer at all means "no answer": IPv6
   passes (the owner's amendment of 2026-12-22). A broken node is told by the IPv4 control: no answer over IPv4 or IPv6 (the owner's
   amendment of 2026-12-22, "yes, accepted" — «да принято»).
 - **Q5** (PR5) — decided: for a `urltest`, an IPv6 flow starts a probe only for the node selected
