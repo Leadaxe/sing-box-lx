@@ -554,12 +554,16 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   - `socks` with `version` `4` or `4a` — an IPv6 destination is refused always: the protocol has no
     IPv6 address (`outbound/socks[<tag>] is SOCKS4, without IPv6`).
   - `direct` — by the addresses of its interface: `bind_interface` if set, otherwise the default
-    interface the core tracks. `::1` always passes. By the scope of D: a link-local D (`fe80::/10`) needs any IPv6
+    interface the core tracks. A loopback D always passes: `::1` and `127.0.0.0/8`. By the scope of D: a link-local D (`fe80::/10`) needs any IPv6
     address on the interface, `fe80::` included; a ULA D (`fc00::/7`) needs a ULA or a global
     one; any other IPv6 D needs a global one; an IPv4 D needs an IPv4 address. The facts are taken
     again at every change of the network. The interface is not known yet — pass (J3). The reason
-    is `outbound/direct[<tag>] has no IPv6 address for <link-local|ULA|global> destinations on <interface>`.
-    This replaces "`direct` passes" of J2.
+    is `outbound/direct[<tag>] has no IPv6 address for <link-local|ULA|global> destinations on <interface>`,
+    for an IPv4 D `outbound/direct[<tag>] has no IPv4 address on <interface>`. This replaces
+    "`direct` passes" of J2.
+  - A name without a resolved address (FakeIP) has no version yet: the `socks` 4/4a and `direct`
+    checks above and the probe (PR3) do not judge it, it passes. The tunnel endpoints judge it by
+    the version of the address, as on the 1.14 line.
 - **AU2. `allowed_ips`.**
   - `wireguard` — J5 as now.
   - `tailscale` — by the routes of the tailnet: the addresses of the devices, the subnets behind
@@ -573,8 +577,8 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   the main pass checks before it fails with `UDP is not supported by outbound` (`resolveOutbound`
   of `route/route.go`): today the early pass accepts such a UDP flow and the application gets
   silence. By the code of the 1.15 line without UDP: `shadowtls`, `ssh`, `tor`; `naive` without
-  `udp_over_tcp`; `socks` 4 and 4a without `udp_over_tcp` (the client fails with
-  `socks4: udp unsupported`, though the declared list has UDP); any protocol with `network: tcp`.
+  `udp_over_tcp`; `socks` 4 always, `udp_over_tcp` included, and `socks` 4a without
+  `udp_over_tcp` (the declared list, after SPEC 200); any protocol with `network: tcp`.
   A protocol with `network: udp` refuses TCP the same way. `http` on the 1.15 line declares UDP
   (CONNECT-UDP) and is not refused: `network` judges by what the outbound declares, the same fact
   as the main pass (Q3).
@@ -618,9 +622,10 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   The IPv4 control replaces "the dial to the node failed" as the sign of a broken node: VLESS,
   Trojan and Shadowsocks count a connection as made before the server answers, and a broken
   REALITY would give a false "no IPv6".
-- **PR5. When.** Only after real traffic through the node: the first bytes received through the
-  node on a connection over IPv4, or the first IPv6 flow judged at the node with the mark unknown
-  (PR3). An aged mark is probed again by the same triggers. At most one probe per outbound at a
+- **PR5. When.** Only after real traffic to the node: the first bytes received through the node on
+  any connection whose destination is not an IPv6 address (IPv4, a domain name, UDP), or the first
+  IPv6 flow judged at the node with the mark unknown (PR3), even when nothing else has gone through
+  the node yet; a tunnel taken out of `exclude` included. An aged mark is probed again by the same triggers. At most one probe per outbound at a
   time. A node without traffic is not probed. An IPv6 flow judged at a `urltest` starts a probe
   only for the node the group selects now (Q5).
   After a probe with no answer over IPv4 or IPv6 (PR4) the full probe is not repeated with every
@@ -634,14 +639,16 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
     in the same order in both families, so a pair is one provider: Cloudflare → Google →
     Alibaba → Cloudflare …;
   - a pair that answered over either family starts the full probe at once, and only the full
-    probe sets the result (PR4); a pair alone sets nothing;
+    probe sets the result (PR4); a pair alone sets nothing. If that full probe gets no answer
+    again, the turn goes on from the next pair;
   - while the pair does not answer, the state stays as PR4 left it: unknown for a proxy node
     (refuse), "no answer" for `direct` and endpoints out of `exclude` (pass);
   - a reset of PR7 drops the pause and the turn: the next probe is full and is not held by the
     5 minutes. The owner, 2026-12-22: "in turn of course … agreed, yes, update the spec" —
     «по кругу конечно … согласен да, делаем спеку обновить».
 - **PR6. `ttl`** only ages the mark. An aged mark keeps acting until a new probe, started by PR5,
-  confirms or changes it.
+  confirms or changes it. A probe of an aged mark that gets no answer over IPv4 or IPv6 leaves the
+  aged mark acting, and the pair retry follows in 5 minutes (PR5).
 - **PR7. Reset to unknown.**
   - A proxy node: only when the outbound is created again (a config reload). A change of the
     client's network or of the `detour` does not reset it (A9).
@@ -650,12 +657,14 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
     node (the outbound under its `detour`, resolved through groups, is another one). The owner:
     "where the packets go inside whole, we reset if the configuration of the network up to the node
     changed".
+  - A reset while a probe is running: a new probe does not start until the running one ends, and
+    the result of the running one is dropped.
 - **PR8. Cost.** One probe ≈42 KB (six handshakes of ≈7 KB, three IPv6 and three IPv4 with the
   default `addresses`); with `ttl: 30m` less than 90 KB per hour per node with live traffic. A
   node or a network that answers nothing costs one pair of ≈14 KB in 5 minutes at worst, ≈170 KB
   per hour; a full probe after every flow would cost ≈30 MB per hour at a flow every 5 seconds.
-- **PR9.** A probe never builds, wakes or dials a tunnel by itself: it follows traffic that has
-  already gone through the node (PR5).
+- **PR9.** A probe never builds, wakes or dials a tunnel by itself: it follows a flow the
+  application has sent to the node (PR5).
 - **PR10. Log.** One `debug` line per probe result:
   `fast-fail: ipv6 probe through outbound/<type>[<tag>]: works (<address>, <ms> ms)` or
   `fast-fail: ipv6 probe through outbound/<type>[<tag>]: fails, no TLS answer in <timeout>`
@@ -669,7 +678,7 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   (PR3), wherever J runs now: U2, T2, L3, L4. The main pass and the proxy inbounds do not change.
 - **W2.** The answer to the application is §4.6: RST for TCP, ICMP for UDP; O4 stays.
 - **W3.** Invariants I1–I7 stay, with one change of I3: a probe dials through a node, but only
-  after the node has carried traffic (PR5, PR9); the judgement itself never dials.
+  after the application has sent a flow to the node (PR5, PR9); the judgement itself never dials.
 
 ### 10.6 Scenarios
 

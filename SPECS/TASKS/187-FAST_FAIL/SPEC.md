@@ -180,12 +180,12 @@ approved by the owner on 2026-12-22.
   - `ip_version` — tunnels as on 1.14; `socks` 4 and 4a refuse IPv6 always; `direct` by the
     addresses of its interface (`bind_interface` or the default one): `fe80::` is enough for a
     link-local destination, a ULA or a global address for a ULA one, only a global one for the
-    internet; taken again at every network change;
+    internet; loopback always passes; taken again at every network change;
   - `allowed_ips` — WireGuard as on 1.14; `tailscale` by the routes of the tailnet (device
     addresses, subnets behind subnet routers, the exit node);
   - `network` — UDP through an outbound without UDP gets ICMP at once instead of silence:
-    `shadowtls`, `ssh`, `tor`, `naive` and `socks` 4/4a without `udp_over_tcp`, any protocol with
-    `network: tcp`.
+    `shadowtls`, `ssh`, `tor`, `naive` and `socks` 4a without `udp_over_tcp`, `socks` 4 always, any
+    protocol with `network: tcp`.
 - **`ipv6_probe`** — whether IPv6 really goes through a node:
   - every outbound except the types in `exclude`, `direct` and `tailscale` included; a group is
     judged by the node it resolves to; `wireguard` in `exclude` covers AWG and WARP;
@@ -201,8 +201,8 @@ approved by the owner on 2026-12-22.
     the full probe at once;
   - only global IPv6 destinations are judged by the probe; `::1`, link-local, ULA, multicast,
     `::` and IPv4-mapped are not;
-  - only after real traffic: the first bytes through the node over IPv4, or the first IPv6 flow to
-    it. A node not probed yet refuses IPv6 and probes in the background; the application goes to
+  - only after real traffic: the first bytes through the node to a destination that is not an IPv6
+    address, or the first IPv6 flow to it. A node not probed yet refuses IPv6 and probes in the background; the application goes to
     IPv4 at once. A node without traffic is not probed;
   - `ttl` only ages the mark; an aged mark acts until a new probe confirms or changes it;
   - the mark of a proxy node is reset only by a reload of the config: IPv6 leaves on its server.
