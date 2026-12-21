@@ -43,10 +43,8 @@ type V2RayXHTTPOptions struct {
 
 	// NoGRPCHeader omits the "Content-Type: application/grpc" request header that
 	// the streamed-body modes (stream-one, stream-up) set by default, mirroring
-	// Xray's FillStreamRequest (transport/internet/splithttp/config.go). The
-	// header is load-bearing in front of reverse proxies/CDNs, which key
-	// response streaming (no buffering) on a gRPC content type — without it a
-	// stream-one dial can hang until timeout.
+	// Xray's NoGRPCHeader (transport/internet/splithttp/config.go). For a server
+	// or a proxy in front of it that rejects a gRPC content type.
 	NoGRPCHeader bool `json:"no_grpc_header,omitempty"`
 
 	// ---- session / seq placement (core) -------------------------------------
@@ -131,8 +129,8 @@ type V2RayXHTTPOptions struct {
 
 	// ScMaxConcurrentPosts is a legacy Xray knob (removed from current Xray-core
 	// and sing-box-extended) that once capped concurrent upload POSTs. Current
-	// Xray serializes to one POST body in flight at a time (matching our
-	// sequential packet-up upload), so this field is accepted for config/link
+	// Xray writes one POST body at a time and does not wait for the responses
+	// (as our packet-up upload does), so this field is accepted for config/link
 	// symmetry but IGNORED. See SPECS/TASKS/002 PARAM_MAP.md.
 	ScMaxConcurrentPosts int `json:"sc_max_concurrent_posts,omitempty"`
 
@@ -188,8 +186,8 @@ type V2RayXHTTPXmuxOptions struct {
 	HMaxRequestTimes XmuxRange `json:"h_max_request_times,omitempty"`
 	// HMaxReusableSecs is how long a connection stays reusable, in seconds.
 	HMaxReusableSecs XmuxRange `json:"h_max_reusable_secs,omitempty"`
-	// HKeepAlivePeriod is the HTTP/2 keep-alive ping period in seconds (the
-	// transport's ReadIdleTimeout). Zero selects the default; a negative value
+	// HKeepAlivePeriod is the keep-alive ping period in seconds of HTTP/2 (the
+	// transport's ReadIdleTimeout) and HTTP/3 (KeepAlivePeriod). Zero selects the default; a negative value
 	// disables keep-alive pings. Unlike the fields above this is a plain integer,
 	// matching the reference.
 	HKeepAlivePeriod int64 `json:"h_keep_alive_period,omitempty"`

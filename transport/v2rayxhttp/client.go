@@ -13,12 +13,13 @@
 //
 //	stream-one : a single POST whose request body carries client->server
 //	             bytes and whose response body carries server->client bytes
-//	             (one fully bidirectional HTTP/2 stream). Closest to
-//	             httpupgrade; this is the mode "auto" falls back to here.
+//	             (one fully bidirectional HTTP stream). Closest to
+//	             httpupgrade; "auto" picks it with REALITY.
 //	stream-up  : a single streamed POST for the upload direction plus a
 //	             separate GET whose response body is the download direction.
-//	packet-up  : a GET download stream plus sequential POST upload packets,
-//	             each "<path>/<sessionId>/<seq>" carrying one write.
+//	packet-up  : a GET download stream plus sequenced POST upload packets,
+//	             each "<path>/<sessionId>/<seq>" carrying a batch of writes;
+//	             "auto" picks it without REALITY.
 package v2rayxhttp
 
 import (
@@ -213,9 +214,8 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 	// trailing slash is load-bearing: reverse proxies (e.g. nginx `location
 	// /upload/ {}`) 301-redirect a bare "/upload" to "/upload/", and our download
 	// RoundTrip does not follow redirects, so the 301 surfaces as a dial error.
-	// The one place the slash must go is stream-one's bare path (empty sessionId),
-	// where the Xray server keys the bidirectional branch on an exact bare path —
-	// that trim happens locally in applyMeta, not globally here (lx: SPEC 002).
+	// The slash Xray adds to a path without one is applyMeta's business
+	// (normalizedBasePath, lx: SPEC 043, 142).
 	// Like Xray (GetNormalizedPath/GetNormalizedQuery), everything after the
 	// first "?" is the request query, not part of the path: relays such as
 	// Cloudflare Workers read their parameters from it (lx: SPEC 119, issue #36).
