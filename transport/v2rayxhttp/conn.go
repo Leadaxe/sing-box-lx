@@ -134,8 +134,7 @@ func abortRaise(upload *io.PipeReader, cancel context.CancelFunc, release *xmuxR
 // sessionId. Sending "<path>/<sessionId>" instead routes the server into the
 // stream-down branch, which never pairs with a stream-up POST, so the response
 // body carries non-VLESS bytes and the VLESS layer fails with "unknown version".
-func (c *Client) dialStreamOne(ctx context.Context, sessionID string, xmuxClient *xmuxClient, release *xmuxRelease, trace *xhttpTrace) (net.Conn, error) {
-	_ = sessionID // intentionally unused: stream-one sends no sessionId on the wire
+func (c *Client) dialStreamOne(ctx context.Context, xmuxClient *xmuxClient, release *xmuxRelease, trace *xhttpTrace) (net.Conn, error) {
 	pipeReader, pipeWriter := io.Pipe()
 	body := newAdoptedBody(pipeReader)
 	// lx: SPEC 072 — the request rides a conn-scoped context under the TRANSPORT
@@ -149,11 +148,7 @@ func (c *Client) dialStreamOne(ctx context.Context, sessionID string, xmuxClient
 	connCtx, connCancel := context.WithCancel(sniffGuardRequestContext(ctx, trace.requestContext(c.transportContext()))) // lx: SPEC 139, 060 — the trace and the sniff guard attempt, not the dial's cancellation
 	// stream-one carries a body, so it uses the configured upload method (default
 	// POST); the empty sessionID keeps the request on the bare path.
-	request, err := c.newRequest(connCtx, c.meta.uplinkHTTPMethod, "", "", body)
-	if err != nil {
-		connCancel()
-		return nil, err
-	}
+	request := c.newRequest(connCtx, c.meta.uplinkHTTPMethod, "", "", body)
 	c.applyGRPCHeader(request)
 
 	conn := newStreamConn(pipeReader, pipeWriter, c.serverAddr, release)
@@ -191,20 +186,12 @@ func (c *Client) dialStreamUp(ctx context.Context, sessionID string, xmuxClient 
 	// lx: SPEC 072 — conn-scoped request context; see dialStreamOne.
 	connCtx, connCancel := context.WithCancel(sniffGuardRequestContext(ctx, trace.requestContext(c.transportContext()))) // lx: SPEC 139, 060 — the trace and the sniff guard attempt, not the dial's cancellation
 	// Download: GET response body (no seq — stream mode).
-	downReq, err := c.newRequest(connCtx, http.MethodGet, sessionID, "", nil)
-	if err != nil {
-		connCancel()
-		return nil, err
-	}
+	downReq := c.newRequest(connCtx, http.MethodGet, sessionID, "", nil)
 
 	// Upload: streamed body request using the configured upload method.
 	pipeReader, pipeWriter := io.Pipe()
 	body := newAdoptedBody(pipeReader)
-	upReq, err := c.newRequest(connCtx, c.meta.uplinkHTTPMethod, sessionID, "", body)
-	if err != nil {
-		connCancel()
-		return nil, err
-	}
+	upReq := c.newRequest(connCtx, c.meta.uplinkHTTPMethod, sessionID, "", body)
 	c.applyGRPCHeader(upReq)
 	conn := newStreamConn(pipeReader, pipeWriter, c.serverAddr, release)
 	conn.cancel = connCancel
@@ -287,11 +274,7 @@ func (c *Client) dialPacketUp(ctx context.Context, sessionID string, xmuxClient 
 	_ = ctx
 	connCtx, connCancel := context.WithCancel(sniffGuardRequestContext(ctx, trace.requestContext(c.transportContext()))) // lx: SPEC 139, 060 — the trace and the sniff guard attempt, not the dial's cancellation
 	// Download stream: GET with the session id but no seq (downlink).
-	downReq, err := c.newRequest(connCtx, http.MethodGet, sessionID, "", nil)
-	if err != nil {
-		connCancel()
-		return nil, err
-	}
+	downReq := c.newRequest(connCtx, http.MethodGet, sessionID, "", nil)
 	conn := newPacketConn(connCtx, c, sessionID, c.serverAddr, release)
 	conn.cancel = connCancel
 	go func() {

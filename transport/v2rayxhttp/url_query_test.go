@@ -75,10 +75,7 @@ func TestPathQueryPreserved(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newQueryClient(t, tc.options)
-			req, err := c.newRequest(context.Background(), "POST", tc.sessionID, tc.seqStr, nil)
-			if err != nil {
-				t.Fatalf("newRequest: %v", err)
-			}
+			req := c.newRequest(context.Background(), "POST", tc.sessionID, tc.seqStr, nil)
 			if req.URL.Path != tc.wantPath {
 				t.Fatalf("path = %q, want %q", req.URL.Path, tc.wantPath)
 			}
@@ -99,10 +96,7 @@ func TestPathQueryPreserved(t *testing.T) {
 // the query goes out verbatim, not percent-encoded into the path.
 func TestPathQueryWireForm(t *testing.T) {
 	c := newQueryClient(t, option.V2RayXHTTPOptions{Mode: modeStreamOne, Path: "/?proxyip=149.56.109.62"})
-	req, err := c.newRequest(context.Background(), "POST", "", "", nil)
-	if err != nil {
-		t.Fatalf("newRequest: %v", err)
-	}
+	req := c.newRequest(context.Background(), "POST", "", "", nil)
 	if got, want := req.URL.RequestURI(), "/?proxyip=149.56.109.62"; got != want {
 		t.Fatalf("RequestURI() = %q, want %q", got, want)
 	}
@@ -118,10 +112,7 @@ func TestPathQueryKeptByQueryPadding(t *testing.T) {
 		XPaddingPlacement: placementQuery,
 	})
 	c.paddingRange = intRange{16, 16}
-	req, err := c.newRequest(context.Background(), "POST", "", "", nil)
-	if err != nil {
-		t.Fatalf("newRequest: %v", err)
-	}
+	req := c.newRequest(context.Background(), "POST", "", "", nil)
 	query := req.URL.Query()
 	if query.Get("x") != "1" {
 		t.Fatalf("configured query lost: %q", req.URL.RawQuery)

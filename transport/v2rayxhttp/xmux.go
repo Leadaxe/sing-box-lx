@@ -291,7 +291,7 @@ type xmuxManager struct {
 
 	// lx: SPEC 076 — new-transport backoff, armed by breaker trips. backoffDelay
 	// doubles per trip within [xmuxBackoffInitial, xmuxBackoffCap]; blockedUntil
-	// is the moment before which get() refuses to OPEN a transport (an existing
+	// is the moment before which acquire refuses to OPEN a transport (an existing
 	// pooled connection is still handed out freely). Until a genuine success
 	// disarms it, each elapsed window opens one transport. backoffArmed mirrors
 	// "delay != 0" atomically so resetBackoff on every successful read stays a
@@ -475,19 +475,13 @@ func (m *xmuxManager) acquireContext(ctx context.Context) (*xmuxClient, bool, er
 	}
 }
 
-// get returns a connection for a new stream, opening one when the pool cannot
-// serve it — unless that falls inside the breaker's backoff window, in which
-// case it returns (nil, remaining wait) and the caller must wait and
-// retry (lx: SPEC 076; getContext does exactly that). The stream is already
+// acquire returns a connection for a new stream, opening one when the pool
+// cannot serve it — unless that falls inside the breaker's backoff window, in
+// which case it returns no client but the remaining wait, and the caller must
+// wait and retry (lx: SPEC 076; acquireContext does exactly that). It also
+// reports whether the connection was opened by this call. The stream is already
 // counted on the returned client (openUsage): the caller MUST give it back
 // exactly once, via newXmuxRelease.
-func (m *xmuxManager) get() (*xmuxClient, time.Duration) {
-	client, _, wait := m.acquire()
-	return client, wait
-}
-
-// acquire is get that also reports whether the returned connection was opened
-// by this call.
 func (m *xmuxManager) acquire() (*xmuxClient, bool, time.Duration) {
 	m.access.Lock()
 	defer m.access.Unlock()

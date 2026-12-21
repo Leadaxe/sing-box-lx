@@ -65,10 +65,7 @@ func TestRequestURLPaths(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			req, err := c.newRequest(context.Background(), "GET", tc.sessionID, tc.seqStr, nil)
-			if err != nil {
-				t.Fatalf("newRequest(%q,%q) error: %v", tc.sessionID, tc.seqStr, err)
-			}
+			req := c.newRequest(context.Background(), "GET", tc.sessionID, tc.seqStr, nil)
 			if req.URL.Path != tc.want {
 				t.Fatalf("newRequest(%q,%q).URL.Path = %q, want %q", tc.sessionID, tc.seqStr, req.URL.Path, tc.want)
 			}
@@ -98,10 +95,7 @@ func TestTrailingSlashPreservedOffPath(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			req, err := c.newRequest(context.Background(), "GET", tc.sessionID, tc.seqStr, nil)
-			if err != nil {
-				t.Fatalf("newRequest(%q,%q) error: %v", tc.sessionID, tc.seqStr, err)
-			}
+			req := c.newRequest(context.Background(), "GET", tc.sessionID, tc.seqStr, nil)
 			if req.URL.Path != tc.want {
 				t.Fatalf("newRequest(%q,%q).URL.Path = %q, want %q", tc.sessionID, tc.seqStr, req.URL.Path, tc.want)
 			}
@@ -129,10 +123,7 @@ func TestStreamOnePathPrefixMatchesServer(t *testing.T) {
 			c := newPathClient()
 			c.path = configured
 
-			req, err := c.newRequest(context.Background(), "POST", "", "", nil)
-			if err != nil {
-				t.Fatalf("newRequest: %v", err)
-			}
+			req := c.newRequest(context.Background(), "POST", "", "", nil)
 			want := serverPath(configured)
 			if !strings.HasPrefix(req.URL.Path, want) {
 				t.Fatalf("stream-one path %q does not match server prefix %q — server would 404", req.URL.Path, want)
