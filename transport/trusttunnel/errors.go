@@ -173,6 +173,13 @@ func isStreamClosed(err error) bool {
 	return streamClosedError(err) != nil
 }
 
+// isStreamReset reports whether err is a reset of a single stream. For HTTP/3 the
+// same types also carry a connection error, so the caller checks the connection.
+func isStreamReset(err error) bool {
+	var streamError http2.StreamError
+	return errors.As(err, &streamError) || isQUICStreamReset(err)
+}
+
 // warningFor maps a dial error onto the X-Warning value the official endpoint
 // would send for it.
 func warningFor(err error) string {

@@ -26,13 +26,13 @@ const (
 
 const (
 	// DefaultStaleWindow is how long a session may stay silent before the next
-	// CONNECT on it is treated as a probe, when no idle timeout is set.
+	// CONNECT on it is accompanied by a probe, when no idle timeout is set.
 	DefaultStaleWindow = 5 * time.Minute
 
-	// staleConnectBudget bounds a CONNECT on a stale session, so that a session
-	// whose path died while idle (NAT expiry, sleep) costs seconds, not the
-	// caller's whole deadline, before it is rebuilt.
-	staleConnectBudget = 3 * time.Second
+	// staleProbeBudget is the response deadline of the _check that probes a stale
+	// session, so that a session whose path died while idle (NAT expiry, sleep)
+	// costs seconds, not the caller's whole deadline, before it is rebuilt.
+	staleProbeBudget = 3 * time.Second
 
 	// healthCheckThrottle is the silence after which a dial sends _check first;
 	// it is also the minimum distance between two checks.
@@ -290,22 +290,21 @@ func (c *Client) openStream(ctx context.Context, trace *ClientTrace, authority s
 	return session, stream, err
 }
 
-// roundTrip sends one CONNECT on the session and checks the answer. A transport
-// failure or an authentication refusal tears the session down; a CONNECT that
-// may land on a stale session is bounded by staleConnectBudget.
+// roundTrip sends one CONNECT on the session and checks the answer. A failure of
+// the session's transport or an authentication refusal tears the session down;
+// a reset of this stream alone does not. The time a server takes to answer says
+// nothing about the session, it may be dialing a slow destination: a session
+// that may be stale is judged by probeStale, whose teardown fails the CONNECT.
 func (c *Client) roundTrip(ctx context.Context, trace *ClientTrace, session *clientSession, authority string, userAgent string, withBody bool, mayBeStale bool) (_ *rawStream, err error) {
 	var status int
 	done := trace.connect(ctx, authority)
 	defer func() { done(status, err) }()
-	attemptCtx := ctx
-	if mayBeStale && session.silentFor() > c.staleWindow {
-		var cancel context.CancelFunc
-		attemptCtx, cancel = context.WithTimeout(ctx, staleConnectBudget)
-		defer cancel()
+	if mayBeStale {
+		c.probeStale(session)
 	}
-	stream, err := session.conn.roundTrip(attemptCtx, authority, c.requestHeader(userAgent), withBody)
+	stream, err := session.conn.roundTrip(ctx, authority, c.requestHeader(userAgent), withBody)
 	if err != nil {
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && !session.survives(err) {
 			c.teardown(session)
 		}
 		if IsAuthenticationRequired(err) {
@@ -330,15 +329,49 @@ func (c *Client) roundTrip(ctx context.Context, trace *ClientTrace, session *cli
 	return stream, nil
 }
 
+// probeStale checks a session that has been silent for longer than the stale
+// window with a _check next to the CONNECT that found it so, and tears it down
+// when nothing comes back within staleProbeBudget. The server answers _check
+// without dialing anything. The probe belongs to the session, not to the caller:
+// one runs at a time and it outlives the caller's context.
+func (c *Client) probeStale(session *clientSession) {
+	if session.silentFor() <= c.staleWindow || !session.probing.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer session.probing.Store(false)
+		ctx, cancel := context.WithTimeout(session.ctx, staleProbeBudget)
+		defer cancel()
+		sentAt := time.Now()
+		stream, err := session.conn.roundTrip(ctx, AuthorityCheck, c.requestHeader(c.userAgentCheck), false)
+		if err == nil {
+			stream.close()
+			session.markReceived()
+			return
+		}
+		if session.receivedSince(sentAt) || session.survives(err) {
+			return
+		}
+		c.logger.DebugContext(c.ctx, "trusttunnel: session to ", c.server, " is dead, closing: ", err)
+		c.teardown(session)
+	}()
+}
+
 func (c *Client) check(ctx context.Context, trace *ClientTrace, session *clientSession) (err error) {
 	var status int
 	done := trace.connect(ctx, AuthorityCheck)
 	defer func() { done(status, err) }()
 	checkCtx, cancel := context.WithTimeout(ctx, healthCheckTimeout)
 	defer cancel()
-	session.checked.Store(time.Now().UnixNano())
+	sentAt := time.Now()
+	session.checked.Store(sentAt.UnixNano())
 	stream, err := session.conn.roundTrip(checkCtx, AuthorityCheck, c.requestHeader(c.userAgentCheck), false)
 	if err != nil {
+		if checkCtx.Err() != nil && ctx.Err() == nil && session.receivedSince(sentAt) {
+			// Data on another stream proves the session alive; only the answer
+			// to the check is late.
+			return nil
+		}
 		if ctx.Err() == nil {
 			c.teardown(session)
 		}
@@ -485,6 +518,7 @@ type clientSession struct {
 	received  atomic.Int64
 	checked   atomic.Int64
 	streams   atomic.Int64
+	probing   atomic.Bool
 	opened    time.Time
 	closeOnce sync.Once
 }
@@ -515,6 +549,16 @@ func (s *clientSession) markReceived() {
 // received or a request answered.
 func (s *clientSession) silentFor() time.Duration {
 	return time.Duration(time.Now().UnixNano() - s.received.Load())
+}
+
+// receivedSince reports whether the server proved the session alive after t.
+func (s *clientSession) receivedSince(t time.Time) bool {
+	return s.received.Load() > t.UnixNano()
+}
+
+// survives reports whether err ended one stream and left the session usable.
+func (s *clientSession) survives(err error) bool {
+	return isStreamReset(err) && s.conn.alive()
 }
 
 // checkDue reports whether a health check may be sent: the session has been
