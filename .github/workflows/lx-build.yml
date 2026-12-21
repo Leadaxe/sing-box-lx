@@ -185,9 +185,14 @@ jobs:
           go-version: ${{ steps.go_pin.outputs.version }}
       - name: Clone cronet-go (musl toolchain provider)
         run: |
-          CRONET_REF="$(cat .github/CRONET_GO_VERSION 2>/dev/null || echo main)"
-          git clone --depth=1 --branch "$CRONET_REF" https://github.com/sagernet/cronet-go ~/cronet-go \
-            || git clone --depth=1 https://github.com/sagernet/cronet-go ~/cronet-go
+          set -xeuo pipefail
+          # The pin is a commit hash: fetch it by hash, as lx-release.yml does
+          # (`git clone --branch` takes only a branch or a tag name).
+          CRONET_GO_VERSION="$(cat .github/CRONET_GO_VERSION)"
+          git init ~/cronet-go
+          git -C ~/cronet-go remote add origin https://github.com/sagernet/cronet-go.git
+          git -C ~/cronet-go fetch --depth=1 origin "$CRONET_GO_VERSION"
+          git -C ~/cronet-go checkout FETCH_HEAD
           git -C ~/cronet-go submodule update --init --recursive --depth=1
       - name: Download Chromium musl toolchain
         run: |
@@ -207,8 +212,16 @@ jobs:
           go build -v -trimpath -tags "$TAGS" \
             -ldflags "-X github.com/sagernet/sing-box/constant.Version=$(git describe --tags --always) -checklinkname=0 -s -w -buildid=" \
             -o sing-box-musl-amd64 ./cmd/sing-box
-          if ldd sing-box-musl-amd64 2>&1 | grep -q 'libdl.so.2'; then
-            echo "FAIL: dynamic libdl reference present — not a static musl build"; exit 1
+      # The same check as in lx-release.yml.
+      - name: Verify static (no libdl)
+        run: |
+          set -xeuo pipefail
+          file sing-box-musl-amd64 > "$RUNNER_TEMP/file.txt"
+          cat "$RUNNER_TEMP/file.txt"
+          grep -q "statically linked" "$RUNNER_TEMP/file.txt"
+          strings -a sing-box-musl-amd64 > "$RUNNER_TEMP/strings.txt"
+          if grep -qF "libdl.so.2" "$RUNNER_TEMP/strings.txt"; then
+            echo "FAIL: libdl.so.2 reference present — not a static musl build"; exit 1
           fi
       - name: Package
         run: |
