@@ -46,6 +46,9 @@ type fastFailMarkLx struct {
 	at       time.Time
 	path     string
 	probing  bool
+	// silent: the last probe of a direct outbound got no answer over either
+	// family; its IPv6 goes as if there were no probe until a probe answers.
+	silent bool
 }
 
 // fastFailProbeOutcomeLx is the result of one probe (PR4).
@@ -112,6 +115,7 @@ func (p *fastFailProbesLx) markLocked(outbound adapter.Outbound) *fastFailMarkLx
 		mark.state = fastFailMarkUnknownLx
 		mark.at = time.Time{}
 		mark.path = path
+		mark.silent = false
 	}
 	return mark
 }
@@ -131,6 +135,7 @@ func (p *fastFailProbesLx) judge(outbound adapter.Outbound, probe bool) string {
 	p.access.Lock()
 	mark := p.markLocked(outbound)
 	state := mark.state
+	silent := mark.silent
 	if probe && (state == fastFailMarkUnknownLx || p.aged(mark)) {
 		p.startLocked(mark)
 	}
@@ -141,6 +146,9 @@ func (p *fastFailProbesLx) judge(outbound adapter.Outbound, probe bool) string {
 	case fastFailMarkFailsLx:
 		return F.ToString("outbound/", outbound.Type(), "[", outbound.Tag(), "] does not carry IPv6: no TLS answer through it")
 	default:
+		if silent {
+			return ""
+		}
 		return F.ToString("outbound/", outbound.Type(), "[", outbound.Tag(), "] IPv6 is not probed yet")
 	}
 }
@@ -197,10 +205,18 @@ func (p *fastFailProbesLx) run(mark *fastFailMarkLx, path string) {
 	p.access.Lock()
 	defer p.access.Unlock()
 	mark.probing = false
-	if p.marks[outbound.Tag()] == mark && mark.path == path && outcome.state != fastFailMarkUnknownLx {
-		mark.state = outcome.state
-		mark.at = p.now()
+	if p.marks[outbound.Tag()] != mark || mark.path != path {
+		return
 	}
+	if outcome.state == fastFailMarkUnknownLx {
+		// A direct outbound that answers over neither family is a network
+		// without a way out, not a missing IPv6: nothing is refused for it.
+		mark.silent = outbound.Type() == C.TypeDirect
+		return
+	}
+	mark.state = outcome.state
+	mark.at = p.now()
+	mark.silent = false
 }
 
 // probe is PR4: a handshake to every address at once. Any IPv6 answer is

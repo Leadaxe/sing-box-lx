@@ -472,6 +472,32 @@ func TestFastFail_S37_NodeDown(t *testing.T) {
 	}
 }
 
+// S37 for direct (owner's amendment 2026-12-22): a direct outbound that answers
+// over neither family gets no mark, and its IPv6 goes as if there were no
+// probe; the next traffic probes again, and an answer decides as usual.
+func TestFastFail_S37_DirectNoAnswer(t *testing.T) {
+	router := newFastFailProbeRouterLx(t, ffAll(t), "direct-if", `[]`, ffDirectIf())
+	router.handshake.answer()
+	ffRun(t, router.Router, ffCase{name: "not probed yet", destination: ffGlobalV6, want: ffReject})
+	router.wait(t, "direct-if")
+	router.expectLine(t, "fast-fail: ipv6 probe through outbound/direct[direct-if]: node does not answer over IPv4 or IPv6 in 5s, no mark")
+	if router.state("direct-if") != fastFailMarkUnknownLx {
+		t.Fatalf("mark %d, want unknown", router.state("direct-if"))
+	}
+	calls := router.handshake.calls.Load()
+	ffRun(t, router.Router, ffCase{name: "no answer: IPv6 goes", destination: ffGlobalV6, want: ffContinue})
+	router.wait(t, "direct-if")
+	if router.handshake.calls.Load() == calls {
+		t.Fatal("the next traffic does not probe again")
+	}
+	ffRun(t, router.Router, ffCase{name: "still no answer: IPv6 goes", destination: ffGlobalV6, want: ffContinue})
+	router.wait(t, "direct-if")
+	router.handshake.answer("1.1.1.1")
+	ffRun(t, router.Router, ffCase{name: "IPv4 answers this time", destination: ffGlobalV6, want: ffContinue})
+	router.wait(t, "direct-if")
+	ffRun(t, router.Router, ffCase{name: "fails", destination: ffGlobalV6, want: ffReject})
+}
+
 // S35, PR6: an aged mark acts as it is, and the flow starts a probe.
 func TestFastFail_S35_TTL(t *testing.T) {
 	router := newFastFailProbeRouterLx(t, ffAll(t), "vless-node", `[]`)
