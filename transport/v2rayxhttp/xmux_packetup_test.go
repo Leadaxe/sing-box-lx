@@ -86,7 +86,6 @@ func TestPacketUpUploadsCountAgainstRequestLimit(t *testing.T) {
 	client.xmux.config.hMaxRequestTimes = intRange{4, 4}
 
 	xmuxClient, _ := client.xmux.get()
-	xmuxClient.addOpenUsage(1)
 	conn, err := client.dialPacketUp(context.Background(), "session", xmuxClient, newXmuxRelease(xmuxClient), nil)
 	if err != nil {
 		t.Fatalf("dialPacketUp: %v", err)

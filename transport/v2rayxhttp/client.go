@@ -272,7 +272,6 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 		trace.end(err)
 		return nil, err
 	}
-	xmuxClient.addOpenUsage(1)
 	// lx: SPEC 077 — one release handle for the whole dial. The conn's Close and
 	// fail share it with this error path, so a raise that fails INSIDE the dial
 	// (fail already released the slot before the error surfaced here) cannot

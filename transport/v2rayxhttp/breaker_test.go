@@ -74,6 +74,7 @@ func TestBreakerTripsAndEvicts(t *testing.T) {
 	if cause := client.evictCause(); cause != "failing" {
 		t.Fatalf("evictCause after threshold = %q, want failing", cause)
 	}
+	newXmuxRelease(client).release()
 	manager.resetBackoff() // isolate eviction from the backoff gate
 	replacement, _ := manager.get()
 	if replacement == client {

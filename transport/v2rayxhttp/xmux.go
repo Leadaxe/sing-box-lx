@@ -48,7 +48,7 @@ type xmuxConn interface {
 type xmuxClient struct {
 	conn         xmuxConn
 	manager      *xmuxManager // breaker trips report here; never nil for pooled clients
-	openUsage    int          // streams currently alive on this connection
+	openUsage    int          // streams currently alive on this connection, counted from the handout
 	leftUsage    int          // handouts left before retirement; -1 = unlimited
 	leftRequests int32        // HTTP requests left before retirement (atomic)
 	unreusableAt time.Time
@@ -434,9 +434,9 @@ func (m *xmuxManager) acquireContext(ctx context.Context) (*xmuxClient, bool, er
 // get returns a connection for a new stream, opening one when the pool cannot
 // serve it — unless the pool is empty inside the breaker's backoff window, in
 // which case it returns (nil, remaining wait) and the caller must wait and
-// retry (lx: SPEC 076; getContext does exactly that). The caller MUST pair a
-// returned client with addOpenUsage(-1) exactly once, via the release function
-// returned by Client.acquireXmux.
+// retry (lx: SPEC 076; getContext does exactly that). The stream is already
+// counted on the returned client (openUsage): the caller MUST give it back
+// exactly once, via newXmuxRelease.
 func (m *xmuxManager) get() (*xmuxClient, time.Duration) {
 	client, _, wait := m.acquire()
 	return client, wait
@@ -447,7 +447,18 @@ func (m *xmuxManager) get() (*xmuxClient, time.Duration) {
 func (m *xmuxManager) acquire() (*xmuxClient, bool, time.Duration) {
 	m.access.Lock()
 	defer m.access.Unlock()
+	client, created, wait := m.acquireLocked()
+	if client != nil {
+		// Counted under the lock that handed the connection out: until the stream
+		// is counted, a parallel dial sees the connection as free — it would join
+		// one already at max_concurrency, or evict it as idle and tear it down
+		// under the stream about to start.
+		client.addOpenUsage(1)
+	}
+	return client, created, wait
+}
 
+func (m *xmuxManager) acquireLocked() (*xmuxClient, bool, time.Duration) {
 	var evicted []*xmuxClient
 	for i := 0; i < len(m.clients); {
 		client := m.clients[i]
