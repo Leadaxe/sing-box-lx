@@ -643,8 +643,13 @@ jobs:
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-          # build_libbox stamps Libbox.version() from `git describe` — ensure the tag exists.
-          git tag "$TAG" -f
+          # build_libbox stamps Libbox.version() from `git describe`: make the tag
+          # exist and be the only one on this commit. With two of them (a stable tag
+          # on the commit of its rc) describe prefers the annotated neighbour. Only
+          # this runner's clone loses the others.
+          git tag -f "$TAG"
+          git tag --points-at HEAD | grep -vxF "$TAG" | xargs -r git tag -d
+          test "$(git describe --tags)" = "$TAG"
 
       - name: Build libbox.aar (with_xhttp + with_awg baked in by build_libbox)
         run: |

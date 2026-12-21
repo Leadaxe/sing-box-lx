@@ -62,7 +62,8 @@ jobs:
       - name: Setup OpenJDK 17
         run: sudo apt-get update && sudo apt-get install -y openjdk-17-jdk-headless
       - name: Ensure a describe-able tag
-        run: git tag -f "build-aar"
+        # build_libbox takes the version from `git describe` minus the leading "v".
+        run: git tag -f "v$(cat upstream.version)-lx-$(git rev-parse --short HEAD)"
       - name: Build (make lib_android)
         run: |
           make lib_install
@@ -102,7 +103,8 @@ jobs:
         with:
           go-version: ${{ steps.go_pin.outputs.version }}
       - name: Ensure a describe-able tag
-        run: git tag -f "build-apple"
+        # build_libbox takes the version from `git describe` minus the leading "v".
+        run: git tag -f "v$(cat upstream.version)-lx-$(git rev-parse --short HEAD)"
       - name: Build (make lib_apple)
         run: |
           make lib_install
@@ -138,8 +140,6 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: ${{ steps.go_pin.outputs.version }}
-      - name: Ensure a describe-able tag
-        run: git tag -f "build-binary"
       - name: Build (Makefile.lx lx-build)
         run: make -f Makefile.lx lx-build LX_OUTPUT=sing-box
       # purego builds dlopen libcronet.so from the binary's directory — ship it
@@ -199,8 +199,6 @@ jobs:
           cd ~/cronet-go
           go run ./cmd/build-naive --target=linux/amd64 --libc=musl download-toolchain
           go run ./cmd/build-naive --target=linux/amd64 --libc=musl env >> "$GITHUB_ENV"
-      - name: Ensure a describe-able tag
-        run: git tag -f "build-musl"
       - name: Build (musl + naive, static)
         env:
           GOOS: linux
@@ -210,7 +208,7 @@ jobs:
           TAGS="$(make -f Makefile.lx -s lx-print-tags)"
           TAGS="${TAGS/with_purego/with_musl}"
           go build -v -trimpath -tags "$TAGS" \
-            -ldflags "-X github.com/sagernet/sing-box/constant.Version=$(git describe --tags --always) -checklinkname=0 -s -w -buildid=" \
+            -ldflags "-X github.com/sagernet/sing-box/constant.Version=$(cat upstream.version)-lx-$(git rev-parse --short HEAD) -checklinkname=0 -s -w -buildid=" \
             -o sing-box-musl-amd64 ./cmd/sing-box
       # The same check as in lx-release.yml.
       - name: Verify static (no libdl)
