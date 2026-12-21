@@ -103,6 +103,17 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 		return nil, err
 	}
 
+	var logger log.ContextLogger
+	if logFactory := service.FromContext[log.Factory](ctx); logFactory != nil {
+		logger = logFactory.NewLogger("xhttp")
+	}
+	// Messages go out under the "xhttp" logger tag: "xhttp: <message>".
+	warn := func(message string) {
+		if logger != nil {
+			logger.Warn(message)
+		}
+	}
+
 	meta, err := normalizeMeta(metaOptions{
 		SessionPlacement:     options.SessionPlacement,
 		SessionKey:           options.SessionKey,
@@ -121,6 +132,7 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 		XPaddingMethod:       options.XPaddingMethod,
 		ScMaxEachPostBytes:   options.ScMaxEachPostBytes,
 		ScMinPostsIntervalMs: options.ScMinPostsIntervalMs,
+		Warn:                 warn,
 	}, mode)
 	if err != nil {
 		return nil, err
@@ -129,17 +141,6 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 	xmuxConfig, err := normalizeXmux(options.Xmux)
 	if err != nil {
 		return nil, err
-	}
-
-	var logger log.ContextLogger
-	if logFactory := service.FromContext[log.Factory](ctx); logFactory != nil {
-		logger = logFactory.NewLogger("xhttp")
-	}
-	// Messages go out under the "xhttp" logger tag: "xhttp: <message>".
-	warn := func(message string) {
-		if logger != nil {
-			logger.Warn(message)
-		}
 	}
 
 	// lx: SPEC 104 — the HTTP version follows tls.alpn, REALITY and the presence
