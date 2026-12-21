@@ -7,22 +7,9 @@ import (
 )
 
 // MASQUEHTTP3MTU is the largest inner packet a masque-client tunnel always
-// carries over HTTP/3 (SPEC 196); transport/masque takes its limit from here.
-// One inner packet travels as one QUIC datagram, and quic-go sends no packet
-// above 1452 bytes. The rest is taken by, at most:
-//
-//	 1  QUIC short header
-//	20  connection ID of the server
-//	 3  packet number: 4 bytes need 2^23 packets above the last acknowledged
-//	    one, and quic-go stops at 50000 it still tracks
-//	16  AEAD tag
-//	 1  type of the DATAGRAM frame, the last one in the packet, without a length
-//	 2  quarter stream ID: the HTTP client opens no request numbered 16384 or
-//	    more on a connection
-//	 1  context ID
-//
-// quic-go checks a datagram without the packet number and drops one that does
-// not fit later, without an error, so nothing above this may reach it.
+// carries over HTTP/3: a QUIC packet of 1452 bytes less the most its headers
+// take. Every byte is counted in SPEC 196, "Limit calculation". transport/masque
+// takes its limit from here.
 const MASQUEHTTP3MTU = 1408
 
 // limitMASQUE lowers the capacity of a masque-client that may run over HTTP/3
