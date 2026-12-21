@@ -32,7 +32,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          submodules: recursive
           fetch-depth: 0
 
       # Toolchain pin lives in go.version (SPEC 049) — same source of truth as
