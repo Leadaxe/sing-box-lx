@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	E "github.com/sagernet/sing/common/exceptions"
@@ -38,6 +39,13 @@ var (
 	// healthy slow uplink on a full post. A wedged connection still costs one
 	// bounded post, proportional to what was committed to it.
 	packetUpMinRate = 16 * 1024 // bytes per second
+	// packetUpCloseTimeout, packetUpCloseRate and packetUpCloseLimit bound how
+	// long a closed conn keeps delivering what Write accepted before Close:
+	// the timeout plus the undelivered bytes at the rate, at most the limit
+	// (see Close). Variables: tests shrink them.
+	packetUpCloseTimeout = 3 * time.Second
+	packetUpCloseRate    = 128 * 1024 // bytes per second
+	packetUpCloseLimit   = 15 * time.Second
 )
 
 // packetConn implements packet-up: download is a GET response body, uploads
@@ -79,6 +87,12 @@ type packetConn struct {
 	lastPost  time.Time
 	closed    bool
 	closeOnce sync.Once
+	// undelivered is the payload taken from pending whose POST has not ended:
+	// what Close still owes the server besides pending itself.
+	undelivered int
+	// draining marks a closed conn that is still delivering its uploads: the
+	// download stays open for the server's sake only, a new Read is refused.
+	draining atomic.Bool
 	// inflight is the semaphore of POSTs whose response is outstanding.
 	inflight chan struct{}
 	// loopDone closes when uploadLoop has exited; posts counts the POST
@@ -176,6 +190,9 @@ func (c *packetConn) releaseWhenIdle() {
 }
 
 func (c *packetConn) Read(b []byte) (int, error) {
+	if c.draining.Load() {
+		return 0, net.ErrClosed
+	}
 	// Synchronise on created before touching reader/readerErr — the RoundTrip
 	// goroutine writes them before close(created), which is the happens-before
 	// edge (same contract as streamConn.Read).
@@ -245,7 +262,7 @@ func (c *packetConn) Write(b []byte) (int, error) {
 // request body has been written (httptrace.WroteRequest — the order on the
 // wire is the seq order) or the post ended, whichever first, and holds at
 // packetUpMaxInflight outstanding responses. On HTTP/1.1 (one slot) it waits
-// for the response, as before.
+// for the response, as before. After Close it drains the buffer and exits.
 func (c *packetConn) uploadLoop() {
 	defer close(c.loopDone)
 	for {
@@ -253,12 +270,13 @@ func (c *packetConn) uploadLoop() {
 		for len(c.pending) == 0 && !c.closed && c.uploadErr == nil && c.ctx.Err() == nil {
 			c.cond.Wait()
 		}
-		if c.closed || c.uploadErr != nil || c.ctx.Err() != nil {
+		if len(c.pending) == 0 || c.uploadErr != nil || c.ctx.Err() != nil {
 			c.access.Unlock()
 			return
 		}
 		payload := c.pending
 		c.pending = nil
+		c.undelivered += len(payload)
 		seq := c.seq
 		c.seq++
 		// Throttle: enforce the minimum inter-post interval since the last post.
@@ -305,6 +323,11 @@ func (c *packetConn) post(seq uint64, payload []byte, wrote, done chan struct{})
 	defer c.posts.Done()
 	defer close(done)
 	defer func() { <-c.inflight }()
+	defer func() {
+		c.access.Lock()
+		c.undelivered -= len(payload)
+		c.access.Unlock()
+	}()
 
 	// lx: SPEC 072 — one post is one bounded HTTP exchange: posts ride the
 	// conn-scoped context (they must not die with the dial context), so the
@@ -352,10 +375,11 @@ func (c *packetConn) post(seq uint64, payload []byte, wrote, done chan struct{})
 // delivered, so the consumer must learn now — through Write (uploadErr) and
 // through Read (the download is closed under the local-teardown gate, so the
 // breaker counts the one failure roundTrip already noted, not a second one
-// for the body we closed). Neutral after our own Close.
+// for the body we closed). After our own Close it ends the drain: nothing past
+// the hole can be delivered.
 func (c *packetConn) abort(err error) {
 	c.access.Lock()
-	if c.closed || c.uploadErr != nil {
+	if c.uploadErr != nil {
 		c.access.Unlock()
 		c.cond.Broadcast()
 		return
@@ -395,35 +419,81 @@ func (c *packetConn) nextPostDelay() time.Duration {
 	return 0
 }
 
+// Close refuses further reads and writes and returns without waiting for the
+// server. Write has accepted bytes the server may not have yet, so with any of
+// them undelivered the teardown runs in the background: the loop sends the
+// rest of the buffer, the outstanding POSTs get their responses, and only then
+// is the download closed. The order matters — an Xray server drops the session
+// together with the packets queued in it as soon as the download GET ends.
+// The wait is bounded (packetUpCloseTimeout and its neighbours), a failed POST
+// or a dead transport ends it at once; a Read blocked at the moment of Close
+// returns no later than that. With nothing undelivered the teardown is
+// immediate.
 func (c *packetConn) Close() error {
-	c.access.Lock()
-	c.closed = true
-	c.access.Unlock()
-	c.cond.Broadcast()
-	// The reader is late-bound: a conn closed before the download response
-	// arrived has nothing to close — the conn-context cancel below aborts the
-	// pending RoundTrip (lx: SPEC 072; it used to lean on the dial context,
-	// which an unbounded dial context never fires). Guard with closeOnce so a
-	// second Close cannot double-close the body.
 	var err error
 	c.closeOnce.Do(func() {
 		c.breaker.localClosed.Store(true) // lx: SPEC 076 — before closing the reader
 		c.readDeadline.stop()
-		select {
-		case <-c.created:
-			if c.reader != nil {
-				err = c.reader.Close()
-			}
-		default:
+		c.access.Lock()
+		c.closed = true
+		undelivered := len(c.pending) + c.undelivered
+		drain := undelivered > 0 && c.uploadErr == nil && c.ctx.Err() == nil
+		if drain {
+			c.draining.Store(true)
 		}
-		if c.cancel != nil {
-			c.cancel()
+		c.access.Unlock()
+		c.cond.Broadcast()
+		if !drain {
+			err = c.teardown()
+			return
 		}
-		// lx: 059 — release the pooled connection last, once nothing reads it and
-		// no further upload POST can be issued (the loop has exited, the posts
-		// are cancelled and gone).
-		c.releaseWhenIdle()
+		timeout := min(packetUpCloseTimeout+time.Duration(undelivered)*time.Second/time.Duration(packetUpCloseRate), packetUpCloseLimit)
+		go c.drain(timeout)
 	})
+	return err
+}
+
+// drain waits until everything Write accepted is delivered, or until it cannot
+// be: a failed POST and a dead transport cancel the conn context, the timeout
+// does the same here.
+func (c *packetConn) drain(timeout time.Duration) {
+	delivered := make(chan struct{})
+	go func() {
+		<-c.loopDone
+		c.posts.Wait()
+		close(delivered)
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-delivered:
+	case <-timer.C:
+	case <-c.ctx.Done():
+	}
+	c.teardown()
+}
+
+// teardown closes the download, kills the conn-scoped request context and
+// releases the pooled connection. The reader is late-bound: a conn closed
+// before the download response arrived has nothing to close — the cancel
+// aborts the pending RoundTrip (lx: SPEC 072; it used to lean on the dial
+// context, which an unbounded dial context never fires).
+func (c *packetConn) teardown() error {
+	var err error
+	select {
+	case <-c.created:
+		if c.reader != nil {
+			err = c.reader.Close()
+		}
+	default:
+	}
+	if c.cancel != nil {
+		c.cancel()
+	}
+	// lx: 059 — release the pooled connection last, once nothing reads it and
+	// no further upload POST can be issued (the loop has exited, the posts
+	// are cancelled and gone).
+	c.releaseWhenIdle()
 	return err
 }
 
