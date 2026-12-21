@@ -7,9 +7,9 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — a WARP node over WireGuard is silent for 15–20 seconds after the device returns from the mobile network to Wi-Fi |
-| Status | O (open) — the behaviour below is written for the owner's approval; no code. Measured: the format of the refusal on a live WARP. Not measured: anything with the fix |
+| Status | I (implemented) — in `lx` and `lx-1.15`, not released. Checked: the fork's tests under `-race` on both lines (acceptance 1–5); a live WARP with the probe on the 1.14 library (acceptance 6): after a port change the answer comes in 0.27 s in 7 changes of 8, was silence for more than 4 s in 6 of 8. Not checked: on the emulator through the application (acceptance 7), a live ordinary WireGuard server (acceptance 8), a phone on a mobile network, WARP through AmneziaWG |
 | Source | an L×Box emulator check 2026-12-20 (cores v1.14.9-lx.54 and v1.14.10-lx.57); probe runs against a live WARP 2026-12-20 and 2026-12-21 ([HISTORY](HISTORY.md)). The owner's decisions of 2026-12-21: the core learns to read WARP's refusal; the first byte `cf` stays a condition; the unknown byte of the session number is not compared; the packet counter is compared softly; the old keys are not wiped; the log shows the bytes |
-| Lines | 1.14 (`lx`) and 1.15 (`lx-1.15`); the change sits in the fork submodule `submodules/wireguard-go` |
+| Lines | 1.14 (`lx`) and 1.15 (`lx-1.15`); the change sits in the fork submodule `submodules/wireguard-go`: `device/lx_warp_refusal.go`, an insertion in `device/receive.go` and a field in `device/peer.go` |
 
 ## Problem
 
@@ -114,9 +114,9 @@ The log, at the debug level of the WireGuard device:
   of the refusal and our session number. This is also how the unknown byte will
   be learned from the field: a line where byte 4 of the refusal or our byte 7 is
   not zero answers the open question above;
-- when a 16-byte datagram from a peer's address is not taken: one line with its
-  bytes and the session number it was compared with, not more often than once
-  in 5 seconds per peer. Without it a change of the format on Cloudflare's side
+- when a 16-byte datagram from a peer's address is not taken, whatever its
+  first byte: one line with its bytes and the session number it was compared
+  with, not more often than once in 5 seconds per peer. Without it a change of the format on Cloudflare's side
   would look like the old silent pause.
 
 What a user notices: a WARP node over WireGuard comes back within about 0.2–0.4
@@ -165,8 +165,8 @@ Not checked, and to be checked before the release:
 ## Removal condition
 
 Cloudflare accepts a session from a new address, or upstream `wireguard-go`
-handles the refusal itself. Then the insertion in the receive path of the fork
-is removed. On every merge of the fork look at the size check at the top of
+handles the refusal itself. Then `device/lx_warp_refusal.go`, its insertion in
+the receive path of the fork and the field of the peer are removed. On every merge of the fork look at the size check at the top of
 `RoutineReceiveIncoming` in `device/receive.go`.
 
 ## Related
