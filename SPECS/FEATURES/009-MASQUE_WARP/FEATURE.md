@@ -138,7 +138,9 @@ application traffic → internal IP stack → IP packets → into the tunnel
   ≤ 1280. A node over `masque-client` gets its packet size fitted to `mtu` automatically
   ([`lx.detour.mtu_align`](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120)); by hand —
   `initial_packet_size: 1232` on the QUIC node or `mtu: 1340` on `masque-client` (the latter needs
-  an outer path of ≈ 1440 bytes to WARP).
+  an outer path of ≈ 1440 bytes to WARP). The same hits QUIC of ordinary programs (Chrome: a packet of
+  1298 bytes): the `mtu` of the node and of TUN must not be smaller than the packet
+  ([proof](../../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md#ipv6-through-warp-only-whole-packets)).
 - **Through Xray with sniffing (`destOverride` without `routeOnly`) the tunnel does not reach WARP:**
   the relay replaces the destination with the name from the SNI; a name that resolves leads to a
   foreign host, one that does not is cut off. The cure on the relay is `routeOnly: true`; on the

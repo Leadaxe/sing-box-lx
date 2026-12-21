@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — a `masque-client` endpoint over HTTP/3 accepts an `mtu` it cannot carry and says nothing ([issue #100](https://github.com/Leadaxe/sing-box-lx/issues/100)) |
-| Status | I (implemented) — in `lx-1.15`, not released. Checked: unit tests on a loopback HTTP/3 and HTTP/2 server (acceptance 1–5, 8), under `-race`, of the alignment (acceptance 7), and of a packet of the limit size sent through the tunnel to a server with a 20-byte connection ID; the bytes of the calculation are measured by a test for connection IDs of 4 and 20 bytes, request numbers of 1 and 2 and packet numbers of 2 and 3. Measured on the board against a live WARP 2026-12-22 before the limit became 1408: packets up to 1410 bytes pass, 1411 and 1412 do not. Not checked: acceptance 6 with the limit 1408 |
+| Status | I (implemented) — in `lx-1.15`, not released. Checked: unit tests on a loopback HTTP/3 and HTTP/2 server (acceptance 1–5, 8), under `-race`, of the alignment (acceptance 7), and of a packet of the limit size sent through the tunnel to a server with a 20-byte connection ID; the bytes of the calculation are measured by a test for connection IDs of 4 and 20 bytes, request numbers of 1 and 2 and packet numbers of 2 and 3. Measured on the board against a live WARP 2026-12-22 before the limit became 1408: packets up to 1410 bytes pass, 1411 and 1412 do not. Acceptance 6 passed on the board 2026-12-22, build `bb7970407` |
 | Source | the owner's decisions of 2026-12-21 ([HISTORY](HISTORY.md)); a run on the NanoPi board against a live WARP 2026-12-21 |
 | Lines | 1.15 (`lx-1.15`) only: the endpoint `masque-client` exists there. Code: `protocol/masque/client_mtu_lx.go`, `transport/masque/client_mtu_lx.go`, `transport/http/client_h3_requests_lx.go`, `common/lxmtu/masque_h3.go` and `// lx: SPEC 196` insertions in `protocol/masque/client.go`, `transport/masque/client.go`, `transport/masque/client_conntest_lx.go`, `transport/http/client_h3.go` |
 
@@ -82,7 +82,7 @@ protection, RFC 9001 §5.4), which adds no bytes.
 |---|---|---|---|---|---|---|
 | QUIC packet, the UDP payload | 1200 – 1452 | 1452 | 1452 | RFC 9000 §14: 40 bytes of IPv6 header (20 for IPv4) and 8 of UDP; 1500 − 40 − 8 = 1452 | `internal/protocol/protocol.go`, `MaxPacketBufferSize`; `connection.go`, `maxPacketBufferSize` | yes; the size test: a 1452-byte payload |
 | first byte of the header | 1 | 1 | 1451 | RFC 9000 §17.3.1: 8 bits of form, flags and packet number length | `internal/wire/short_header.go`, `AppendShortHeader` | always; the size test |
-| connection ID | 0 – 20, chosen by the server | 20 | 1431 | RFC 9000 §17.3.1: 0..160 bits; §19.15: a new one is 1 to 20 bytes | `internal/protocol/protocol.go`, `MaxConnIDLen`; `internal/wire/short_header.go`, `ShortHeaderLen` | yes, WARP: 20 (derived, see below); the size test with 4 and 20 |
+| connection ID | 0 – 20, chosen by the server | 20 | 1431 | RFC 9000 §17.3.1: 0..160 bits; §19.15: a new one is 1 to 20 bytes | `internal/protocol/protocol.go`, `MaxConnIDLen`; `internal/wire/short_header.go`, `ShortHeaderLen` | yes, WARP: 20 (seen in open headers, see below); the size test with 4 and 20 |
 | packet number | 2 – 4; the standard also allows 1 | 3 | 1428 | RFC 9000 §17.1: 1 to 4 bytes, by the distance to the last acknowledged packet | `internal/protocol/packet_number.go`, `PacketNumberLengthForHeader`; `internal/ackhandler/sent_packet_handler.go`, `PeekPacketNumber` | 2 and 3 yes, 4 no, see [below](#packet-number-3-bytes-and-4); the size test with 2 and 3 |
 | encryption tag | 16 | 16 | 1412 | RFC 9001 §5.3: 16 bytes for every cipher suite QUIC allows | `packet_packer.go`, `maybeGetShortHeaderPacket` (`sealer.Overhead()`) | always; the size test |
 | type of the content: DATAGRAM frame | 1 | 1 | 1411 | RFC 9221 §4: 0x30 or 0x31, one byte as a varint (RFC 9000 §16) | `internal/wire/datagram_frame.go`, `Append`, `Length` | always; the size test |
@@ -173,9 +173,11 @@ bytes passes and makes a UDP payload of 1452; 1411 and 1412 do not pass. The sam
 table for a fresh connection, with a packet number of 2 bytes and a request number of
 1: 1452 − 1 − 20 − 2 − 16 − 1 − 0 − 1 − 1 = **1410**.
 
-The length of the WARP connection ID was not seen directly, it is derived from this
-measurement: 1452 − 1410 = 42 bytes of headers, minus 1 + 2 + 16 + 1 + 0 + 1 + 1 = 22,
-leaves 20.
+The length of the WARP connection ID was read from the open headers on the relay,
+2026-12-22, 4 connections: 20 bytes in all 23 long headers from the server. The first
+short packet of the client carries that ID, then the client changes once to another
+one, also of 20 bytes. The measurement agrees: 1452 − 1410 = 42 bytes of headers, minus
+1 + 2 + 16 + 1 + 0 + 1 + 1 = 22, leaves 20.
 
 ### Result
 
@@ -184,6 +186,63 @@ The limit is **1408**, the worst case, not the measured 1410. A connection start
 acknowledged. The MTU is set once, when the tunnel opens (R2), so a larger number would
 lose full-size packets silently later in the life of the connection. The price is 2
 bytes per packet on a fresh connection.
+
+## IPv6 through WARP: only whole packets
+
+WARP loses IPv6 packets split into fragments, so a packet larger than the endpoint's
+`mtu` does not get through over IPv6. This is a property of WARP, not of the limit of
+1408, and it sets a lower bound for a useful `mtu`. Measured on the board, 2026-12-22.
+
+### Proof
+
+The same requests, ping and DNS over UDP, to 9 addresses; a packet of 1298 bytes sent as
+1280 + 74, the fragments built by the same probe on every path:
+
+| Path | Fragmented IPv6 | Whole IPv6, 1280 bytes |
+|---|---|---|
+| without WARP | 20/20 | — |
+| WARP over HTTP/3, `mtu` 1280 | 0/20 | 10/10 |
+| WARP over HTTP/2, `mtu` 1280 | 0/20 | 10/10 |
+
+- With `mtu` 1360 the same fragments are lost too: 0/10 over each version.
+- Fragmented IPv4 passes: 16/16 without WARP, over HTTP/3 and over HTTP/2.
+- The core fragments correctly: 34 packets reassembled by a separate parser on a
+  loopback server, over HTTP/3 and HTTP/2, no errors in length, offsets, flags,
+  identification or checksum.
+
+### Effect
+
+QUIC over IPv6 with a first packet above 1232 bytes of payload (1280 − 48) does not come
+up. Chrome sends 1250, a packet of 1298 bytes; quic-go sends 1280, a packet of 1328.
+
+| Traffic over IPv6 | `mtu` 1280 | `mtu` 1360 |
+|---|---|---|
+| QUIC, first packet 1250, through a proxy inbound | 0/6 | 6/6 |
+| QUIC, first packet 1250, through TUN with the default MTU or 1500 | 0/6 each | 6/6 each |
+| QUIC, first packet 1250, through TUN with MTU 1280 | 0/6 | 0/6 |
+| QUIC, first packet 1280, through a proxy inbound, over HTTP/3 and HTTP/2 | 0/3 each | 3/3 each |
+| TCP, over HTTP/3 and HTTP/2 | 3/3 each | 3/3 each |
+
+- Through a proxy inbound the core splits the packet and WARP loses the fragments.
+- Through TUN with an MTU above the packet the core answers with an ICMPv6 "packet too
+  big"; the test client (quic-go) does not lower its packet and times out.
+- Through TUN with MTU 1280 the system refuses the packet at once (`message too long`), so
+  the endpoint's `mtu` does not matter.
+- A packet of 1328 bytes passes with `mtu` 1328 (6/6) and does not with 1298 and 1280
+  (0/6 each).
+
+### What it asks of the configuration
+
+The core has one way out: an `mtu` of the endpoint not smaller than the packet. The MTU of
+the TUN interface must not be smaller than the packet either. The price over HTTP/3 is the
+path to the server: `mtu` + 51 + 28 bytes over IPv4 and `mtu` + 51 + 48 over IPv6.
+
+| `mtu` | Path, IPv4 server | Path, IPv6 server |
+|---|---|---|
+| 1280 | 1359 | 1379 |
+| 1360 | 1439 | 1459 |
+
+The default `mtu` stays 1280; whether to raise it is the owner's decision.
 
 ## Behaviour
 
@@ -242,7 +301,7 @@ One line per opening of the tunnel over HTTP/3.
 3. `mtu: 1440`, `version: 3`, HTTP/3 fails and the endpoint falls back to HTTP/2: MTU 1440; back on HTTP/3 — 1408.
 4. `mtu: 1280` and `mtu` unset: MTU 1280 over both versions, no line.
 5. A QUIC connection that has opened 16384 requests (numbers 0–16383) is replaced by a new one for the next request.
-6. On the board against a live WARP, `mtu: 1440` over HTTP/3: a UDP datagram that makes a 1408-byte inner packet passes; the log has the WARN line.
+6. On the board against a live WARP, `mtu: 1440` over HTTP/3: a UDP datagram that makes a 1408-byte inner packet passes; the log has the WARN line. **Done 2026-12-22, build `bb7970407`:** `mtu` 1440 became 1408, one WARN line; the packet of 1408 bytes passed 6/6 on a fresh connection and 6/6 after 20 MB in the same tunnel (IPv4 and IPv6); with a list of probe addresses the tunnel stays on HTTP/3.
 7. `mtu: 1440`, `version` not set or 3: a hysteria2 node above gets `initial_packet_size` 1380 for an IPv4 server and 1360 for an IPv6 one, a WireGuard node `mtu` 1348 and 1328, directly and through a group; with `version` 2 or 1, for IPv4 — 1412 and 1380. With `mtu` at or below 1408 nothing changes.
 8. `mtu: 1440`, tunnel over HTTP/3, forwarded packets of 1409, 1412 and 1440 bytes: each gets an ICMP "packet too big" with 1408; a packet of 1408 bytes passes.
 
