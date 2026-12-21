@@ -34,10 +34,7 @@ func clientWith(t *testing.T, mode string, padRange intRange, opts metaOptions) 
 
 func mustRequest(t *testing.T, c *Client, method, sessionID, seqStr string) *http.Request {
 	t.Helper()
-	req, err := c.newRequest(context.Background(), method, sessionID, seqStr, nil)
-	if err != nil {
-		t.Fatalf("newRequest: %v", err)
-	}
+	req := c.newRequest(context.Background(), method, sessionID, seqStr, nil)
 	return req
 }
 

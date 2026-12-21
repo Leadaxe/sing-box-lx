@@ -28,10 +28,7 @@ func headerCaseRequest(t *testing.T, host string, headers badoption.HTTPHeader) 
 	}
 	t.Cleanup(func() { transport.Close() })
 	client := transport.(*Client)
-	request, err := client.newRequest(context.Background(), http.MethodPost, "", "", strings.NewReader("x"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	request := client.newRequest(context.Background(), http.MethodPost, "", "", strings.NewReader("x"))
 	client.applyGRPCHeader(request)
 	return request
 }

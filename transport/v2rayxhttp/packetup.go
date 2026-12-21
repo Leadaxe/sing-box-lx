@@ -310,11 +310,7 @@ func (c *packetConn) post(seq uint64, payload []byte, wrote, done chan struct{})
 			wroteOnce.Do(func() { close(wrote) })
 		},
 	})
-	request, err := c.client.newRequest(postCtx, c.client.meta.uplinkHTTPMethod, c.sessionID, strconv.FormatUint(seq, 10), nil)
-	if err != nil {
-		c.abort(err)
-		return
-	}
+	request := c.client.newRequest(postCtx, c.client.meta.uplinkHTTPMethod, c.sessionID, strconv.FormatUint(seq, 10), nil)
 	c.client.applyUplinkData(request, payload)
 
 	// lx: 059 — every upload POST rides this stream's pooled connection and counts

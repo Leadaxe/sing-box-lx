@@ -55,7 +55,6 @@ var _ adapter.V2RayClientTransport = (*Client)(nil)
 
 type Client struct {
 	ctx        context.Context
-	dialer     N.Dialer
 	serverAddr M.Socksaddr
 	// xmux owns the pool of HTTP connections; every dial takes one from it and
 	// releases it when the conn closes (SPECS/TASKS/059).
@@ -239,7 +238,6 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 
 	return &Client{
 		ctx:            ctx,
-		dialer:         dialer,
 		serverAddr:     serverAddr,
 		xmux:           xmux,
 		scheme:         scheme,
@@ -295,7 +293,7 @@ func (c *Client) dialMode(ctx context.Context, sessionID string, xmuxClient *xmu
 		// mode, live-validated against Xray 3x-ui). Xray also picks stream-up when
 		// downloadSettings is present, but we don't support asymmetric transport.
 		if c.realityEnabled {
-			return c.dialStreamOne(ctx, sessionID, xmuxClient, release, trace)
+			return c.dialStreamOne(ctx, xmuxClient, release, trace)
 		}
 		return c.dialPacketUp(ctx, sessionID, xmuxClient, release, trace)
 	case modePacketUp:
@@ -303,7 +301,7 @@ func (c *Client) dialMode(ctx context.Context, sessionID string, xmuxClient *xmu
 	case modeStreamUp:
 		return c.dialStreamUp(ctx, sessionID, xmuxClient, release, trace)
 	case modeStreamOne:
-		return c.dialStreamOne(ctx, sessionID, xmuxClient, release, trace)
+		return c.dialStreamOne(ctx, xmuxClient, release, trace)
 	default:
 		return nil, E.New("v2ray-xhttp: unknown mode: ", c.mode)
 	}
@@ -314,25 +312,21 @@ func (c *Client) Close() error {
 	return nil
 }
 
-// baseURL builds a fresh request URL targeting the normalized base path. The
-// placement engine (applyMeta) appends session/seq path segments and query params
-// as configured; applyXPadding attaches the padding. The base path is literal
-// (lx: SPEC 142); the configured query is set verbatim, and query placements
-// add to it.
-func (c *Client) baseURL() (*url.URL, error) {
-	// lx: SPEC 142 — the path is literal, as Xray assigns GetNormalizedPath to
-	// requestURL.Path: "/a%2Fb/" is the prefix the server was configured with,
-	// not an escape of "/a/b/", and "/100%/" is a path, not a parse error.
-	u := &url.URL{
-		Scheme: c.scheme,
-		Host:   c.serverAddr.String(),
-		Path:   c.path,
+// baseURL builds a fresh request URL targeting the base path. The placement
+// engine (applyMeta) appends session/seq path segments and query params as
+// configured; applyXPadding attaches the padding. The configured query is set
+// verbatim, and query placements add to it.
+//
+// lx: SPEC 142 — the path is literal, as Xray assigns GetNormalizedPath to
+// requestURL.Path: "/a%2Fb/" is the prefix the server was configured with, not
+// an escape of "/a/b/", and "/100%/" is a path, not a parse error.
+func (c *Client) baseURL() *url.URL {
+	return &url.URL{
+		Scheme:   c.scheme,
+		Host:     c.serverAddr.String(),
+		Path:     c.path,
+		RawQuery: c.query,
 	}
-	if !strings.HasPrefix(u.Path, "/") {
-		u.Path = "/" + u.Path
-	}
-	u.RawQuery = c.query
-	return u, nil
 }
 
 // newRequest constructs an XHTTP request: it builds the base URL, lets the
@@ -340,11 +334,8 @@ func (c *Client) baseURL() (*url.URL, error) {
 // X-Padding. An empty sessionID emits no session metadata (stream-one targets the
 // bare path with no sessionId, which is how the server routes the bidirectional
 // branch). An empty seqStr emits no seq (stream modes).
-func (c *Client) newRequest(ctx context.Context, method, sessionID, seqStr string, body interface{ Read([]byte) (int, error) }) (*http.Request, error) {
-	u, err := c.baseURL()
-	if err != nil {
-		return nil, err
-	}
+func (c *Client) newRequest(ctx context.Context, method, sessionID, seqStr string, body interface{ Read([]byte) (int, error) }) *http.Request {
+	u := c.baseURL()
 	basePath := u.Path
 	request := &http.Request{
 		Method: method,
@@ -366,7 +357,7 @@ func (c *Client) newRequest(ctx context.Context, method, sessionID, seqStr strin
 	if c.httpVersion == httpVersion11 && seqStr == "" {
 		request.Close = true
 	}
-	return request.WithContext(ctx), nil
+	return request.WithContext(ctx)
 }
 
 // newSessionID returns a random session id for one dial. With session_table and

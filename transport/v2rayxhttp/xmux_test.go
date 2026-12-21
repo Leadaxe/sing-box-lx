@@ -73,6 +73,12 @@ func poolOf(t *testing.T, config xmuxConfig) (*xmuxManager, func() []*fakeXmuxCo
 	}
 }
 
+// get is acquire for the tests that do not care whether the connection is new.
+func (m *xmuxManager) get() (*xmuxClient, time.Duration) {
+	client, _, wait := m.acquire()
+	return client, wait
+}
+
 // TestXmuxReusesConnection is the baseline: with concurrency to spare, a second
 // stream must land on the connection the first one already opened. Without this
 // the whole feature is a no-op.

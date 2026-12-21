@@ -249,11 +249,8 @@ func TestPathIsLiteral(t *testing.T) {
 			t.Fatalf("NewClient(%q): %v", testCase.path, err)
 		}
 		client := transport.(*Client)
-		request, err := client.newRequest(context.Background(), http.MethodGet, "sid", "", nil)
+		request := client.newRequest(context.Background(), http.MethodGet, "sid", "", nil)
 		client.Close()
-		if err != nil {
-			t.Fatalf("newRequest(%q): %v", testCase.path, err)
-		}
 		if request.URL.Path != testCase.want {
 			t.Fatalf("path %q reached the request as %q, want %q", testCase.path, request.URL.Path, testCase.want)
 		}
