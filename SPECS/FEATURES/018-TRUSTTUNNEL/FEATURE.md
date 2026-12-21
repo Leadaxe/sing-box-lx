@@ -113,7 +113,7 @@ endpoint offers beyond the tunnel — rules by `client_random`, subscription, pi
 speed-test hosts, reverse proxy, ICMP, SOCKS5 forwarding — is out of the feature.
 
 Build: tag `with_trusttunnel`, in `LX_TAGS` since 2026-10-16 — built into the desktop
-binaries and the static router builds; in the Android AAR (`build_libbox` sharedTags, main
+binaries and the static router builds; in the Android AAR (`LX_FFI_TAGS_ADD` in `Makefile.lx`, main
 and legacy) since 2026-11-05 by owner decision, reversing the earlier "not in the AAR". Without the tag `type: trusttunnel` is
 rejected when the config is read, with a clear error, and the rest of the core behaves
 exactly like upstream. In the UI (Clash API `type`, libbox) the node is labelled
@@ -245,9 +245,9 @@ stale session (closed by the endpoint, NAT expired, device slept)
 
 | Task | What | State |
 |------|------|-------|
-| [133](../../TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.md) | `trusttunnel` outbound: TCP + UDP over HTTP/2 and HTTP/3; the protocol core package (client half) | I — lx.21, live-verified 2026-10-29 |
-| [134](../../TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.md) | `trusttunnel` inbound on the server half of the core package: Basic auth, TCP `CONNECT`, `_udp2` flows to the router, `_check`; HTTP/2 + HTTP/3 | I — lx.21, live-verified 2026-10-29 |
-| [152](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) | The session underlay is dialled as an internal connection (`dialer.NewSessionDialerLx`, upstream's `ContextForMultiplexSession` contract): a selector in `detour` drops it on every node switch, with or without `interrupt_exist_connections`; shared with masque, hysteria2, tuic | I — 2026-11-03, units only |
+| [133](../../TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.md) | `trusttunnel` outbound: TCP + UDP over HTTP/2 and HTTP/3; the protocol core package (client half) | D — lx.21, live-verified 2026-10-29 |
+| [134](../../TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.md) | `trusttunnel` inbound on the server half of the core package: Basic auth, TCP `CONNECT`, `_udp2` flows to the router, `_check`; HTTP/2 + HTTP/3 | D — lx.21, live-verified 2026-10-29 |
+| [152](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) | The session underlay is dialled as an internal connection (`dialer.NewSessionDialerLx`, upstream's `ContextForMultiplexSession` contract): a selector in `detour` drops it on every node switch, with or without `interrupt_exist_connections`; shared with masque, hysteria2, tuic | D — 2026-11-03, units only |
 
 ## Maintenance notes
 

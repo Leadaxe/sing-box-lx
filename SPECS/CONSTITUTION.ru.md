@@ -143,9 +143,9 @@
 Три поверхности, для трёх приоритетных потребителей; один конфиг JSON для всех:
 
 - **Desktop — бинарь `sing-box`** для лаунчера `singbox-launcher` (drop-in `bin/sing-box`).
-- **Android — `libbox.aar`** (+ `libbox-legacy.aar`, SDK 21) для LxBox: gomobile-сборка
-  `experimental/libbox` через апстримный `make lib_android` с зашитыми нашими тегами
-  (`cmd/internal/build_libbox`, `// lx:`-блоки). `with_clash_api` из AAR выкинут намеренно: LxBox
+- **Android — `libbox.aar`** (+ `libbox-legacy.aar`, SDK 21) для LxBox: сборка
+  `experimental/libbox` через `make -f Makefile.lx lx-libbox`, который запускает апстримный
+  `sing-ffi` на копии `ffi.json` с нашими тегами (`LX_FFI_TAGS_ADD`, `LX_FFI_TAGS_REMOVE`). `with_clash_api` из AAR выкинут намеренно: LxBox
   управляет ядром по нативному CommandClient.
 - **Роутеры — статические сборки** (linux-musl, mips/mipsle softfloat) с демоном `lxd` и
   скриптами установки (`scripts-lx/`).
@@ -175,11 +175,11 @@
 5. **`.pb.go` — регенерируемый артефакт**: не правится руками, перегенерируется из смерженного
    `.proto` таргетом `make -f Makefile.lx lx-proto` с зафиксированными версиями плагинов
    (`LX_PROTOC_GEN_GO_VERSION`, `LX_PROTOC_GEN_GO_GRPC_VERSION`).
-6. **Точка прошивки тега в AAR** — `sharedTags` в `cmd/internal/build_libbox/main.go`.
+6. **Точка прошивки тега в AAR** — `LX_FFI_TAGS_ADD` в `Makefile.lx`.
 7. **CI доказывает обе сборки**: без тега — поведенчески апстрим (`*_stub.go` отдаёт Unimplemented),
    с тегом — RPC обслуживается.
 8. **Цена мержа — в SPEC**: список тронутых общих файлов (`.proto`, факт регенерации,
-   `build_libbox/main.go`). Выход за «несколько строк в `.proto` + регенерация + строка тега» —
+   `LX_FFI_TAGS_ADD` в `Makefile.lx`). Выход за «несколько строк в `.proto` + регенерация + строка тега» —
    фича переосмысливается.
 
 Это единственное послабление формы изоляции в конституции, и оно не создаёт прецедента для других.

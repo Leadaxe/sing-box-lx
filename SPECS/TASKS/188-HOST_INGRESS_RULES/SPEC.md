@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — a regression of upstream 1.15: `route.rules` are not asked about a connection from a tunnel peer to the device itself |
-| Status | O (open) — written, tested and merged into `lx-1.15` (2026-12-19), not released |
+| Status | I (implemented) — written, tested and merged into `lx-1.15` (2026-12-19), released in v1.15.0-lx.1-rc.6 |
 | Line | 1.15 only (`lx-1.15`); the 1.14 line asks the rules and has no such defect |
 | Source | [LxBox#228](https://github.com/Leadaxe/LxBox/issues/228) and the owner's words of 2026-12-19: "we seem to have rules that can forbid connections from outside" |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |

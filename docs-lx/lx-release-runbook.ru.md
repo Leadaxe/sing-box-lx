@@ -403,7 +403,9 @@ git merge upstream/stable             # ручной merge, НЕ rebase
   `TestLxRealityFingerprints…`) падает, если `replace` съехал на голый metacubex. Признаки:
   `HelloFirefox_Auto` перестал быть Firefox 148, `HelloSafari_Auto` — Safari 26.3, или гибридный
   key share ушёл из `chrome`/`firefox`/`safari`.
-- `cmd/internal/build_libbox/main.go` — единственная правка upstream-файла в CI-зоне, по `// lx`-маркеру.
+- `experimental/libbox/ffi.json` — апстримный, без наших правок. Теги AAR — `LX_FFI_TAGS_ADD` и
+  `LX_FFI_TAGS_REMOVE` в `Makefile.lx`, они накладываются на копию файла: если апстрим поменял
+  свои списки тегов, сверить их с этими двумя.
 - `common/dialer/dialer.go` / `default.go` — если апстрим поменял, какие поля dial `NewWithOptions`
   применяет под `detour`, обновить список Д1 SPEC 165 (`box_lx_detour.go`, `ignoredUnderDetour`,
   `readByProtocol`). Устаревший список ошибается только в показе `GetOutboundConfig`, поведение

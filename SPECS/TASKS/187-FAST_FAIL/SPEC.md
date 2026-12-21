@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) |
-| Status | O (open) — [ALGORITHM.md](ALGORITHM.md) approved by the owner on 2026-12-19; the implementation is under way |
+| Status | I (implemented) — [ALGORITHM.md](ALGORITHM.md) approved by the owner on 2026-12-19, released in v1.14.10-lx.57 and v1.15.0-lx.1-rc.6. The second edition for the 1.15 line, `auto` and `ipv6_probe` (the owner's decision 2026-12-22), is in `lx-1.15`, not released |
 | Source | the owner's complaint: L×Box on a phone in a mobile network (`system` stack, `sniff` first, IPv6 in the tunnel turned on) — sites over IPv6 "connect and drop" instead of going to IPv4. NanoPi stand 2026-12-19 (`lx` d5b7200f0). The scope — the owner's decision 2026-12-19 |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 

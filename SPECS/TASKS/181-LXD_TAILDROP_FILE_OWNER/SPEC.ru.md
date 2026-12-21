@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) — файлы, принятые через Taildrop под демоном, принадлежат непривилегированному владельцу; папки Taildrop остаются за root, и пишет в них только root |
-| Статус | I (реализовано) 2026-12-11, не выпущено — решения владельца 2026-12-10, модель от 2026-12-11 ([HISTORY](HISTORY.md)); юнит-тесты на macOS, тесты под root в lx-ci, кросс-сборка под Linux и Windows; на роутере не прогонялось ([отчёт](IMPLEMENTATION_REPORT.md)) |
+| Статус | I (реализовано) 2026-12-11, выпущено в v1.14.8-lx.53 и v1.15.0-lx.1-rc.2 — решения владельца 2026-12-10, модель от 2026-12-11 ([HISTORY](HISTORY.md)); юнит-тесты на macOS, тесты под root в lx-ci, кросс-сборка под Linux и Windows; на роутере не прогонялось ([отчёт](IMPLEMENTATION_REPORT.md)) |
 | Ветка | `lx`; на `lx-1.15` (Tailscale `v1.106.3-sing-box-1.15-mod.1`) хук стоит там же — в собственном приёмнике Taildrop sing-box сразу после открытия недокачанного файла, поэтому срабатывает на каждый приём, и при докачке тоже; тестовый файл там собирается под `with_tailscale && unix` |
 | Build-tag | `with_lxd` (демон); `common/lxtaildrop` (хук, без тега); один блок `// lx:` в `protocol/tailscale/taildrop.go` и расширенные блоки `tailscale-taildrop` из [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.ru.md) (`with_tailscale`) |
 | Релиз | lx.53, вместе с [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.ru.md) |

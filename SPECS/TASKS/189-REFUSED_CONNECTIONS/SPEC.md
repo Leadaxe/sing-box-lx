@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — the core remembers the connections a rule refused and hands them to clients |
-| Status | O (open) — written, tested and merged into `lx-1.15` (2026-12-19), not released |
+| Status | I (implemented) — written, tested and merged into `lx-1.15` (2026-12-19), released in v1.15.0-lx.1-rc.6 |
 | Line | 1.15 (`lx-1.15`) |
 | Build-tag | `with_lx_command` |
 | Source | The owner, 2026-12-19: a refused connection did exist, and observability must show that it did not pass |

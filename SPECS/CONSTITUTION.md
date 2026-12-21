@@ -143,9 +143,9 @@ the feature is rethought, not item 1.
 Three surfaces, for three priority consumers; one JSON config for all:
 
 - **Desktop — the `sing-box` binary** for the `singbox-launcher` launcher (drop-in `bin/sing-box`).
-- **Android — `libbox.aar`** (+ `libbox-legacy.aar`, SDK 21) for LxBox: a gomobile build of
-  `experimental/libbox` through upstream's `make lib_android` with our tags baked in
-  (`cmd/internal/build_libbox`, `// lx:` blocks). `with_clash_api` is dropped from the AAR on purpose: LxBox
+- **Android — `libbox.aar`** (+ `libbox-legacy.aar`, SDK 21) for LxBox: a build of
+  `experimental/libbox` through `make -f Makefile.lx lx-libbox`, which runs upstream's `sing-ffi`
+  on a copy of `ffi.json` with our tags (`LX_FFI_TAGS_ADD`, `LX_FFI_TAGS_REMOVE`). `with_clash_api` is dropped from the AAR on purpose: LxBox
   controls the core over the native CommandClient.
 - **Routers — static builds** (linux-musl, mips/mipsle softfloat) with the `lxd` daemon and
   install scripts (`scripts-lx/`).
@@ -175,11 +175,11 @@ all of the conditions are met:
 5. **`.pb.go` is a regenerated artifact**: not edited by hand, regenerated from the merged
    `.proto` by the target `make -f Makefile.lx lx-proto` with pinned plugin versions
    (`LX_PROTOC_GEN_GO_VERSION`, `LX_PROTOC_GEN_GO_GRPC_VERSION`).
-6. **The point where the tag is baked into the AAR** is `sharedTags` in `cmd/internal/build_libbox/main.go`.
+6. **The point where the tag is baked into the AAR** is `LX_FFI_TAGS_ADD` in `Makefile.lx`.
 7. **CI proves both builds**: without the tag — upstream behavior (`*_stub.go` returns Unimplemented),
    with the tag — the RPC is served.
 8. **The merge cost is in the SPEC**: the list of touched shared files (`.proto`, the fact of regeneration,
-   `build_libbox/main.go`). Going beyond "a few lines in `.proto` + regeneration + a tag line" means
+   `LX_FFI_TAGS_ADD` in `Makefile.lx`). Going beyond "a few lines in `.proto` + regeneration + a tag line" means
    the feature is rethought.
 
 This is the only relaxation of the isolation form in the constitution, and it sets no precedent for others.

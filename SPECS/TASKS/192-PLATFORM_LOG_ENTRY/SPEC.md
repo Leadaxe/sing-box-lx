@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) |
-| Status | I (implemented) — in the code of `lx` and `lx-1.15`, covered by the tests of [Acceptance](#acceptance); not released, not checked in L×Box and the launcher: neither reads the fields yet. The lines differ, see [The line 1.14](#the-line-114) |
+| Status | I (implemented) — in the code of `lx` and `lx-1.15`, covered by the tests of [Acceptance](#acceptance); released in v1.14.10-lx.58 and v1.15.0-lx.1-rc.7, not checked in L×Box and the launcher: neither reads the fields yet. The lines differ, see [The line 1.14](#the-line-114) |
 | Source | [issue #94](https://github.com/Leadaxe/sing-box-lx/issues/94) (cyannuk): a program that embeds the core gets log lines with terminal colour codes and with the seconds since the core started in place of the clock. The owner's decisions of 2026-12-20 are in [Decisions](#decisions) |
 
 ## Problem

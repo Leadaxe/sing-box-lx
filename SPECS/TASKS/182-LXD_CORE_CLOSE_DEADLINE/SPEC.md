@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — the daemon does not wait forever for a core that does not close |
-| Status | I (implemented) 2026-12-11, not released — the behavior is approved by the owner on 2026-12-10, with the owner's amendments (the exit follows the watchdog report, the status field, no restart limit in the OpenWrt service templates) |
+| Status | I (implemented) 2026-12-11, released in v1.14.8-lx.53 and v1.15.0-lx.1-rc.2 — the behavior is approved by the owner on 2026-12-10, with the owner's amendments (the exit follows the watchdog report, the status field, no restart limit in the OpenWrt service templates) |
 | Branch | `lx` |
 | Build tag | `with_lxd`; package `lxd/` |
 | Source | Field case 2026-12-10: an apply on a router hung on the close of the old core ([178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md)), and the tunnel did not come back until the service was restarted by hand |

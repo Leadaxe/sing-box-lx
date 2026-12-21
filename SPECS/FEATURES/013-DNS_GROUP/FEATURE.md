@@ -230,7 +230,7 @@ turns it into a fan-out generator.
 |------|------|--------|
 | [033 — DNS_GROUP_SERVER](../../TASKS/033-DNS_GROUP_SERVER/SPEC.md) | The `group` type, the TTL model, modes `stable`/`fastest`/`parallel`, the fan-out | C |
 | [035 — DNS_GROUP_OBSERVABILITY](../../TASKS/035-DNS_GROUP_OBSERVABILITY/SPEC.md) | Observability: attribution, trace, `GetDNSGroups`, log | C |
-| [143 — DNS_GROUP_HOSTS_OVERLAY](../../TASKS/143-DNS_GROUP_HOSTS_OVERLAY/SPEC.md) | The `hosts` key: local names before network members (issue #60) | I |
+| [143 — DNS_GROUP_HOSTS_OVERLAY](../../TASKS/143-DNS_GROUP_HOSTS_OVERLAY/SPEC.md) | The `hosts` key: local names before network members (issue #60) | D |
 
 The history of v1 (modes `failover`/`race`, `down_time`/`interval`, separate
 tasks 034 and 036 — both merged per §3.2: 034 → 033, 036 → 035, the numbers

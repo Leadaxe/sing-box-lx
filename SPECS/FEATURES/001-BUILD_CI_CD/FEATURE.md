@@ -36,7 +36,7 @@ with_usbip, with_lx_impair
 Since upstream 1.15 there is no `with_gvisor` tag: all tunnels (WireGuard/AWG, Tailscale,
 OpenVPN, OpenConnect, IKEv2) run on sing-tun's own TCP/IP stack (`tun.Go`),
 the fork submodule `submodules/gvisor` ([048](../../TASKS/048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md))
-is removed. There are three fork submodules: `wireguard-go`, `sing-tun`, `utls`.
+is removed. There are four fork submodules: `wireguard-go`, `sing-tun`, `utls`, `sing-quic`.
 
 ⚠️ **The two tag sets differ on purpose.** `with_clash_api` stays
 in desktop/CLI (external dashboards use the Clash REST API) and is removed **only

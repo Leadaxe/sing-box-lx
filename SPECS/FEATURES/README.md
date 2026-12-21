@@ -83,6 +83,7 @@ node, endpoint status and rule match counters. Build tag: `with_lx_command`.
 - [172 ClearDNSCache RPC](../TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.md) — an RPC that clears the DNS cache in daemon mode, where the launcher has no `clash_api` to do it.
 - [174 rule set inspection](../TASKS/174-RULE_SET_INSPECT/SPEC.md) — libbox `InspectRuleSet` returns counters by condition kind and a trimmed tree of a rule set for a viewer window, without loading it into memory twice.
 - [189 refused connections](../TASKS/189-REFUSED_CONNECTIONS/SPEC.md) — the core remembers what a `reject` rule refused and hands it to clients in the connection stream.
+- [192 log lines as objects](../TASKS/192-PLATFORM_LOG_ENTRY/SPEC.md) — a program that embeds the core and every `SubscribeLog` client get a log line as separate values: time, level, tag, connection number, message.
 
 ### [007 URLTEST_BALANCE](007-URLTEST_BALANCE/FEATURE.md)
 
@@ -133,6 +134,9 @@ own; HTTP/3 needs `with_quic`.
 - [150 oversize QUIC datagram through a detour](../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) — WARP's path MTU probes bigger than a relay path killed h3 through `[BL]` relays within seconds; oversize datagrams are now cut as the kernel does.
 - [152 internal underlay for tunnel sessions](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) — `masque`, `trusttunnel`, `hysteria2` and `tuic` sessions no longer belong to the first user connection, so changing the node in their `detour` no longer needs a manual restart.
 - [153 AWG masquerade over detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) — the same Xray QUIC sniffing that broke AWG `ip=quic` through a VLESS `detour`; see AWG.
+- [196 MTU limit over HTTP/3](../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md) — a `masque-client` endpoint accepted an `mtu` no QUIC datagram carries and lost every larger packet; over HTTP/3 the MTU is now at most 1408.
+- [197 path probe](../TASKS/197-MASQUE_PATH_PROBE/SPEC.md) — on a path with a small MTU the HTTP/3 tunnel looked alive and lost full-size packets; a probe after the tunnel comes up now moves it to HTTP/2.
+- [199 HTTP/3 after a network change](../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.md) — a network change clears the remembered HTTP/3 failure before the reconnect; see HOTFIXES.
 
 ### [012 VLESS_ENCRYPTION](012-VLESS_ENCRYPTION/FEATURE.md)
 
@@ -269,12 +273,13 @@ config works like a built-in one (groups, `urltest`, chains, status). Build tag:
 
 ### [023 FAST_FAIL](023-FAST_FAIL/FEATURE.md)
 
-A real refusal instead of "connected, then dropped": a tunnel that cannot carry a connection by
-its settings (no address of the IP version, the destination outside `allowed_ips`) refuses it
-in the early pass, so the application moves to the next address itself. `lx.fast_fail` and the
-`tcp_lookahead` key of `sniff`; off by default. No build tag.
+A real refusal instead of "connected, then dropped": a node that cannot carry a connection — by
+its settings (no address of the IP version, the destination outside `allowed_ips`, no such
+network) or by a probe of IPv6 through it — refuses it in the early pass, so the application
+moves to the next address itself. `lx.fast_fail` and the `tcp_lookahead` key of `sniff`; off by
+default. No build tag.
 
-- [187 `lx.fast_fail`](../TASKS/187-FAST_FAIL/SPEC.md) — the block, the `tcp_lookahead` key and the formal [ALGORITHM.md](../TASKS/187-FAST_FAIL/ALGORITHM.md), approved by the owner on 2026-12-19; the implementation is under way.
+- [187 `lx.fast_fail`](../TASKS/187-FAST_FAIL/SPEC.md) — the block, the `tcp_lookahead` key and the formal [ALGORITHM.md](../TASKS/187-FAST_FAIL/ALGORITHM.md); on the 1.15 line the block is split into `auto` (by the settings) and `ipv6_probe` (by a probe of the node).
 
 ## Process features
 
@@ -331,7 +336,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [111 Tailscale control over port 443](../TASKS/111-TAILSCALE_CONTROL_NOISE_443/SPEC.md) — behind DPI a Tailscale node lost the coordinator for about 15 minutes after each start; the core now defaults to Noise over HTTPS.
 - [113 Tailscale always-DERP rebind leak](../TASKS/113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) — not planned: with `TS_DEBUG_ALWAYS_USE_DERP=true` any rebind hangs `device.Close()`.
 - [125 skipped probe tick](../TASKS/019-URLTEST/HISTORY.md#task-125) — a change of upstream behaviour without an option: upstream probed nodes every two intervals, ours every one.
-- [130 Windows 7 registry notification](../TASKS/130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md) — the `windows-7` build did not start, because upstream sing-tun used a registry flag that appeared in Windows 8; patched in our sing-tun fork.
+- [130 Windows 7 registry notification](../TASKS/130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md) — the `windows-7` build did not start, because upstream sing-tun used a registry flag that appeared in Windows 8; upstream has since removed that watcher, and our patch is gone with it.
 - [136 ReferenceManager start lock](../TASKS/136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md) — `Box.Start` stood 10–16 s at the Started stage waiting for a lock that a URL test held.
 - [139 StartConnectionTest](../TASKS/139-CONNECTION_TEST/SPEC.md) — a data race on the selected outbound of an upstream `urltest` group, found by the stand of this task under `-race`.
 - [147 cache file release and takeover](../TASKS/147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md) — after a hung stop the next start failed with `initialize cache-file: timeout`, because the old box still held `cache.db`.
@@ -341,7 +346,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [158 WG queued packet buffers](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) — upstream wireguard-go carried a 64 KB buffer with every queued packet, so a queue of a thousand packets cost 64 MB in each direction.
 - [160 WG direct send cost](../TASKS/160-WG_DIRECT_SEND_COST/SPEC.md) — a WireGuard tunnel without `detour` was about 22 % slower and 29 % more expensive in CPU per byte than through `detour` to `direct`.
 - [161 HTTP CONNECT outage leak](../TASKS/161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) — the HTTP outbound held goroutines and sockets without limit when a proxy accepted CONNECT and went silent.
-- [162 HTTP forwarding after the client has gone](../TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.md) — on hold: in proxy mode a plain `http://` request to a silent site keeps its connection after the client has left.
+- [162 HTTP forwarding after the client has gone](../TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.md) — in proxy mode a plain `http://` request to a silent site kept its connection after the client had left; on the 1.15 line the proxy now closes it, on 1.14 it is not fixed.
 - [163 TLS fragment ACK wait hang](../TASKS/163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.md) — with `tls.fragment`, a node that accepted TCP and then did not acknowledge data hung until the box closed.
 - [168 mode policies](../TASKS/019-URLTEST/HISTORY.md#task-168) — a change of upstream behaviour without an option: probes of a config without lx keys follow the shared probe layer.
 - [170 STUN retransmission cap](../TASKS/170-STUN_NAT_TYPE_RTO_CAP/SPEC.md) — NAT type detection through a node waited longer than the client's timeout, because the retry interval had no cap.
@@ -349,16 +354,17 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [175 Tailscale state recovery](../TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md) — a broken `tailscaled.state` no longer brings down the box, and any other start error takes down only that endpoint.
 - [177 DNS UDP query retransmit](../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md) — a `udp` DNS server sent a query once and waited for the deadline; it now repeats an unanswered query after 1, 2 and 4 s, so one lost datagram no longer costs 10 s.
 - [178 Tailscale close behind a full netstack queue](../TASKS/178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md) — closing a `tailscale` endpoint hung when the RSTs of the close did not fit the netstack queue, and a config apply never returned; the queue is now closed before the close.
-- [179 Tailscale inbound UDP idle timeout](../TASKS/179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.md) — UDP sessions from the tailnet never closed and piled up for days, because `udp_timeout` of the endpoint was not applied; they now close after `udp_timeout` of silence.
+- [179 Tailscale inbound UDP idle timeout](../TASKS/179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.md) — UDP sessions from the tailnet never closed and piled up for days, because `udp_timeout` of the endpoint was not applied; on 1.15 upstream closes them itself, and our fix is removed.
 - [184 core restart keeps the previous instance](../TASKS/184-CORE_RESTART_RETAINS_INSTANCE/SPEC.md) — every core start in the same app process kept the previous instance, 9–10 MB each with ~1000 nodes; a stopped instance is now freed.
 - [185 OpenVPN inline material with CR line ends](../TASKS/185-OPENVPN_INLINE_PEM_CR/SPEC.md) — a certificate or key pasted as lines from a Windows file no longer stops the node with «failed to find any PEM data».
 - [186 idle limit for a half-closed TCP connection](../TASKS/186-TCP_HALF_CLOSE_IDLE_TIMEOUT/SPEC.md) — a connection one side of which had finished was held without a limit and piled up goroutines and memory; now 2 minutes without a byte close it.
 - [188 rules for connections from a tunnel peer to the device](../TASKS/188-HOST_INGRESS_RULES/SPEC.md) — on the 1.15 line they reached the device without asking `route.rules`, so a closed tunnel was open; the rules are now asked first.
+- [190 two upstream fixes reverted in v1.14.10](../TASKS/190-UPSTREAM_1_14_10_REVERTS_WATCH/SPEC.md) — a watch without code, on 1.14 only; it closes with the move to the 1.15 line.
 - [191 memory of a refused QUIC connection](../TASKS/191-QUIC_REFUSAL_MEMORY/SPEC.md) — a site banned by domain opened over QUIC when the browser repeated the refused attempt; now the repeats are refused until 30 seconds pass without one.
-- [193 order of incoming UDP packets in QUIC clients](../TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md) — Hysteria 2, TUIC and Hysteria handed the packets of a UDP burst to the application out of order; fixed in the fifth fork submodule `sing-quic`.
+- [193 order of incoming UDP packets in QUIC clients](../TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md) — Hysteria 2, TUIC and Hysteria handed the packets of a UDP burst to the application out of order; fixed in the fork submodule `sing-quic`.
 - [194 Clash API delay test and the `certificate` section](../TASKS/194-CLASH_API_DELAY_CORE_CONTEXT/SPEC.md) — a panel's delay test no longer shows a node as dead when its test address uses a root from the config's `certificate` section.
 - [195 WARP's refusal of a roamed WireGuard session](../TASKS/195-WG_WARP_SESSION_REFUSAL/SPEC.md) — a WARP node was silent for 15–20 seconds after a return to Wi-Fi; the core reads WARP's 16-byte refusal and starts a new handshake at once. Checked against a live WARP; not on the emulator.
-- [198 `tools` commands through a tunnel endpoint](../TASKS/198-TOOLS_ENDPOINT_START/SPEC.md) — `tools fetch -o <tunnel endpoint>` failed with "not ready yet"; the command now brings that endpoint and its `detour` chain up and waits for the tunnel. Checked by tests; not on the board.
+- [198 `tools` commands through a tunnel endpoint](../TASKS/198-TOOLS_ENDPOINT_START/SPEC.md) — `tools fetch -o <tunnel endpoint>` failed with "not ready yet"; the command now brings that endpoint and its `detour` chain up and waits for the tunnel. Checked by tests and on the board with a live WARP.
 - [199 HTTP/3 after a network change in `masque-client`](../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.md) — an endpoint that had fallen back to HTTP/2 often stayed on it after a network change although HTTP/3 worked there; now the remembered HTTP/3 failure is cleared before the reconnect. Checked by a test.
 - [200 SOCKS4 outbound and UDP](../TASKS/200-SOCKS4_UDP_NETWORK/SPEC.md) — a `socks` node of version 4 or 4a said it carried UDP, so UDP sent to it failed at every dial; now a version 4 node is TCP only, and a 4a one is TCP only unless `udp_over_tcp` is on. Checked on a stand with a live SOCKS4 server.
 
@@ -381,7 +387,7 @@ ritual of merging upstream.
 - [010 WG endpoint GRO split-brain](../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) — a watchlist entry: our patch was dropped once upstream fixed the bug.
 - [013 `package_name_regex` rule item](../TASKS/013-PACKAGE_NAME_REGEX_RULE_ITEM/SPEC.md) — a backport of an upstream 1.14 rule item to the 1.13.13 base; after the move to 1.14 only its test remains, as a watchlist entry.
 - [110 MASQUE on the upstream transport](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — on the 1.15 line our MASQUE moves onto the upstream endpoint, so its seams are tracked here.
-- [155 migration to upstream 1.15](../TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.md) — the base moves to the 1.15 line on a separate `lx-1.15` branch, prereleases only until the upstream beta.
+- [155 migration to upstream 1.15](../TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.md) — the base moves to the 1.15 line on a separate `lx-1.15` branch, prereleases only.
 
 ### [010 AUDITS](010-AUDITS/FEATURE.md)
 

@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — files received over Taildrop under the daemon belong to an unprivileged owner; the Taildrop folders stay root's and only root writes them |
-| Status | I (implemented) 2026-12-11, not released — owner's decisions 2026-12-10, model of 2026-12-11 ([HISTORY](HISTORY.md)); unit tests on macOS, the root tests in lx-ci, cross-built for Linux and Windows; not run on a router ([report](IMPLEMENTATION_REPORT.md)) |
+| Status | I (implemented) 2026-12-11, released in v1.14.8-lx.53 and v1.15.0-lx.1-rc.2 — owner's decisions 2026-12-10, model of 2026-12-11 ([HISTORY](HISTORY.md)); unit tests on macOS, the root tests in lx-ci, cross-built for Linux and Windows; not run on a router ([report](IMPLEMENTATION_REPORT.md)) |
 | Branch | `lx`; on `lx-1.15` (Tailscale `v1.106.3-sing-box-1.15-mod.1`) the hook sits in the same place, sing-box's own Taildrop receiver right after the partial file is opened, so it runs on every receive, a resumed one included; the test file is built there under `with_tailscale && unix` |
 | Build tag | `with_lxd` (the daemon); `common/lxtaildrop` (the hook, no tag); one `// lx:` block in `protocol/tailscale/taildrop.go` and the `tailscale-taildrop` blocks of [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) extended (`with_tailscale`) |
 | Release | lx.53, together with [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) |

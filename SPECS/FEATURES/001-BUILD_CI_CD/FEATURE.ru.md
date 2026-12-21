@@ -36,7 +36,7 @@ with_usbip, with_lx_impair
 С апстрима 1.15 тега `with_gvisor` нет: все туннели (WireGuard/AWG, Tailscale,
 OpenVPN, OpenConnect, IKEv2) работают на собственном TCP/IP-стеке sing-tun (`tun.Go`),
 форк-сабмодуль `submodules/gvisor` ([048](../../TASKS/048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.ru.md))
-снят. Форк-сабмодулей три: `wireguard-go`, `sing-tun`, `utls`.
+снят. Форк-сабмодулей четыре: `wireguard-go`, `sing-tun`, `utls`, `sing-quic`.
 
 ⚠️ **Два набора тегов расходятся намеренно.** `with_clash_api` остаётся
 в desktop/CLI (внешние дашборды ходят по Clash REST) и убирается **только

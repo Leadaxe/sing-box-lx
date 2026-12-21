@@ -401,7 +401,9 @@ semantics, accept upstream logic.
   `TestLxRealityFingerprints…`) fails if `replace` slid onto bare metacubex. The signs:
   `HelloFirefox_Auto` stops being Firefox 148, `HelloSafari_Auto` stops being Safari 26.3, or the
   hybrid key share leaves `chrome`/`firefox`/`safari`.
-- `cmd/internal/build_libbox/main.go` — the only upstream-file edit in the CI zone, marked `// lx`.
+- `experimental/libbox/ffi.json` — upstream's, without our edits. The AAR tags are `LX_FFI_TAGS_ADD`
+  and `LX_FFI_TAGS_REMOVE` in `Makefile.lx`, applied to a copy of the file: if upstream changed its
+  tag lists, compare them with these two.
 - `common/dialer/dialer.go` / `default.go` — if upstream changed which dial fields `NewWithOptions`
   applies under `detour`, update the list of SPEC 165 Д1 (`box_lx_detour.go`,
   `ignoredUnderDetour`, `readByProtocol`). A stale list only misreports `GetOutboundConfig`;

@@ -82,6 +82,7 @@ endpoint'ов и счётчики срабатываний правил. Build-t
 - [172 RPC ClearDNSCache](../TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.ru.md) — RPC очистки DNS-кэша в режиме демона, где у лаунчера нет `clash_api`.
 - [174 просмотр набора правил](../TASKS/174-RULE_SET_INSPECT/SPEC.ru.md) — `InspectRuleSet` в libbox отдаёт счётчики по видам условий и обрезанное дерево набора правил для окна просмотра, не загружая его в память второй раз.
 - [189 отказанные соединения](../TASKS/189-REFUSED_CONNECTIONS/SPEC.ru.md) — ядро запоминает, чему отказало правило `reject`, и отдаёт клиентам в потоке соединений.
+- [192 строки журнала объектами](../TASKS/192-PLATFORM_LOG_ENTRY/SPEC.ru.md) — программа, которая встраивает ядро, и каждый клиент `SubscribeLog` получают строку журнала отдельными значениями: время, уровень, метка, номер соединения, сообщение.
 
 ### [007 URLTEST_BALANCE](007-URLTEST_BALANCE/FEATURE.ru.md)
 
@@ -131,6 +132,9 @@ outbound `masque` удалён, задачи о нём ниже остаются
 - [150 крупная QUIC-датаграмма через detour](../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) — зонды path MTU от WARP больше пути через релей за секунды убивали h3 через релеи `[BL]`; крупные датаграммы теперь усекаются, как это делает ядро ОС.
 - [152 внутренняя подложка сессий туннеля](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.ru.md) — сессии `masque`, `trusttunnel`, `hysteria2` и `tuic` больше не принадлежат первому пользовательскому соединению, и смена узла в их `detour` больше не требует ручного перезапуска.
 - [153 маскировка AWG через detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) — тот же QUIC-сниффинг Xray, что ломал AWG `ip=quic` через VLESS-`detour`; см. AWG.
+- [196 предел MTU по HTTP/3](../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md) — endpoint `masque-client` принимал `mtu`, который датаграмма QUIC не несёт, и терял каждый пакет крупнее; теперь по HTTP/3 MTU не выше 1408.
+- [197 проба пути](../TASKS/197-MASQUE_PATH_PROBE/SPEC.ru.md) — на пути с маленьким MTU туннель по HTTP/3 выглядел живым и терял пакеты полного размера; теперь проба после подъёма туннеля переводит его на HTTP/2.
+- [199 HTTP/3 после смены сети](../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.ru.md) — смена сети забывает прошлый отказ HTTP/3 до переподключения; см. HOTFIXES.
 
 ### [012 VLESS_ENCRYPTION](012-VLESS_ENCRYPTION/FEATURE.ru.md)
 
@@ -264,12 +268,13 @@ Build-tag: `with_lx_impair`.
 
 ### [023 FAST_FAIL](023-FAST_FAIL/FEATURE.ru.md)
 
-Настоящий отказ вместо «соединено, потом обрыв»: туннель, который по настройкам не может
-доставить соединение (нет адреса версии IP, назначение вне `allowed_ips`), отказывает ему в
-раннем проходе, и программа сама переходит к следующему адресу. `lx.fast_fail` и ключ
-`tcp_lookahead` у `sniff`; по умолчанию выключено. Без build-tag.
+Настоящий отказ вместо «соединено, потом обрыв»: узел, который не может доставить
+соединение по настройкам (нет адреса версии IP, назначение вне `allowed_ips`, нет такой сети)
+или по пробе IPv6 через него, отказывает ему в раннем проходе, и программа сама переходит к
+следующему адресу. `lx.fast_fail` и ключ `tcp_lookahead` у `sniff`; по умолчанию выключено. Без
+build-tag.
 
-- [187 `lx.fast_fail`](../TASKS/187-FAST_FAIL/SPEC.ru.md) — блок, ключ `tcp_lookahead` и формальный [ALGORITHM.ru.md](../TASKS/187-FAST_FAIL/ALGORITHM.ru.md), утверждён владельцем 2026-12-19; идёт реализация.
+- [187 `lx.fast_fail`](../TASKS/187-FAST_FAIL/SPEC.ru.md) — блок, ключ `tcp_lookahead` и формальный [ALGORITHM.ru.md](../TASKS/187-FAST_FAIL/ALGORITHM.ru.md); на линии 1.15 блок разделён на `auto` (по настройкам) и `ipv6_probe` (по пробе узла).
 
 ## Процессные фичи
 
@@ -325,7 +330,7 @@ Build-tag: `with_lx_impair`.
 - [111 управление Tailscale через порт 443](../TASKS/111-TAILSCALE_CONTROL_NOISE_443/SPEC.ru.md) — за DPI узел Tailscale после каждого старта ~15 минут не видел координатора; ядро теперь по умолчанию ставит Noise поверх HTTPS.
 - [113 утечка при rebind в режиме always-DERP](../TASKS/113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.ru.md) — не планируется: с `TS_DEBUG_ALWAYS_USE_DERP=true` любой rebind вешает `device.Close()`.
 - [125 пропуск тика проверок](../TASKS/019-URLTEST/HISTORY.md#task-125) — изменение поведения апстрима без опции: апстрим проверял узлы раз в два интервала, мы — каждый.
-- [130 уведомления реестра на Windows 7](../TASKS/130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.ru.md) — сборка `windows-7` не стартовала: апстримный sing-tun ставил флаг реестра, появившийся в Windows 8; патч в нашем форке sing-tun.
+- [130 уведомления реестра на Windows 7](../TASKS/130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.ru.md) — сборка `windows-7` не стартовала: апстримный sing-tun ставил флаг реестра, появившийся в Windows 8; позже апстрим удалил этого наблюдателя, и наш патч снят.
 - [136 замок на старте ReferenceManager](../TASKS/136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.ru.md) — `Box.Start` стоял 10–16 с на стадии Started в ожидании замка, который держал URL-тест.
 - [139 StartConnectionTest](../TASKS/139-CONNECTION_TEST/SPEC.ru.md) — гонка данных на выбранном outbound апстримной группы `urltest`, пойманная стендом этой задачи под `-race`.
 - [147 освобождение и перехват cache-file](../TASKS/147-CACHEFILE_RELEASE_TAKEOVER/SPEC.ru.md) — после зависшей остановки следующий старт падал с `initialize cache-file: timeout`: старый box всё ещё держал `cache.db`.
@@ -335,7 +340,7 @@ Build-tag: `with_lx_impair`.
 - [158 буферы пакетов в очереди WG](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) — апстримный wireguard-go возил с каждым пакетом в очереди буфер на 64 КБ, и очередь в тысячу пакетов стоила 64 МБ в каждом направлении.
 - [160 цена отправки WG на прямом пути](../TASKS/160-WG_DIRECT_SEND_COST/SPEC.ru.md) — туннель WireGuard без `detour` был примерно на 22 % медленнее и на 29 % дороже по процессору на байт, чем через `detour` на `direct`.
 - [161 утечка при молчании прокси на CONNECT](../TASKS/161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.ru.md) — HTTP-outbound держал горутины и сокеты без предела, если прокси принял CONNECT и замолчал.
-- [162 HTTP-форвардинг после ухода клиента](../TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.ru.md) — в ожидании: в режиме прокси обычный `http://`-запрос к молчащему сайту держит соединение и после ухода клиента.
+- [162 HTTP-форвардинг после ухода клиента](../TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.ru.md) — в режиме прокси обычный `http://`-запрос к молчащему сайту держал соединение и после ухода клиента; на линии 1.15 прокси теперь его закрывает, на 1.14 не исправлено.
 - [163 зависание ожидания ACK при `tls.fragment`](../TASKS/163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.ru.md) — с `tls.fragment` узел, который принял TCP и не подтверждает данные, висел до закрытия box.
 - [168 политики режимов](../TASKS/019-URLTEST/HISTORY.md#task-168) — изменение поведения апстрима без опции: проверки конфига без lx-ключей идут по правилам общего слоя проверок.
 - [170 потолок повторов STUN](../TASKS/170-STUN_NAT_TYPE_RTO_CAP/SPEC.ru.md) — определение типа NAT через узел ждало дольше таймаута клиента: у интервала повтора не было потолка.
@@ -343,16 +348,17 @@ Build-tag: `with_lx_impair`.
 - [175 восстановление состояния Tailscale](../TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.ru.md) — битый `tailscaled.state` больше не роняет box, а любая другая ошибка старта роняет только этот endpoint.
 - [177 повтор DNS-запроса по UDP](../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.ru.md) — DNS-сервер `udp` слал запрос один раз и ждал до дедлайна; теперь неотвеченный запрос повторяется через 1, 2 и 4 с, и одна потерянная датаграмма больше не стоит 10 с.
 - [178 зависание закрытия Tailscale на полной очереди netstack](../TASKS/178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.ru.md) — закрытие endpoint'а `tailscale` висло, когда RST при закрытии не помещались в очередь netstack, и применение конфига не возвращалось; теперь очередь закрывается до закрытия.
-- [179 срок простоя входящего UDP Tailscale](../TASKS/179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.ru.md) — UDP-сессии из tailnet не закрывались и копились сутками, потому что `udp_timeout` endpoint'а не применялся; теперь они закрываются после `udp_timeout` тишины.
+- [179 срок простоя входящего UDP Tailscale](../TASKS/179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.ru.md) — UDP-сессии из tailnet не закрывались и копились сутками, потому что `udp_timeout` endpoint'а не применялся; на 1.15 их закрывает сам апстрим, наша правка снята.
 - [184 перезапуск ядра держит прежний экземпляр](../TASKS/184-CORE_RESTART_RETAINS_INSTANCE/SPEC.ru.md) — каждый старт ядра в том же процессе приложения оставлял прежний экземпляр, 9–10 МБ при ~1000 узлов; теперь остановленный экземпляр освобождается.
 - [185 встроенный материал OpenVPN с переводами строк CR](../TASKS/185-OPENVPN_INLINE_PEM_CR/SPEC.ru.md) — сертификат или ключ, вставленный строками из файла Windows, больше не останавливает узел ошибкой «failed to find any PEM data».
 - [186 срок простоя полузакрытого TCP-соединения](../TASKS/186-TCP_HALF_CLOSE_IDLE_TIMEOUT/SPEC.ru.md) — соединение, одна сторона которого закончила, держалось без срока и копило горутины и память; теперь его закрывают 2 минуты без байта.
 - [188 правила для соединений пира туннеля к устройству](../TASKS/188-HOST_INGRESS_RULES/SPEC.ru.md) — на линии 1.15 они доходили до устройства, не спрашивая `route.rules`, и закрытый туннель был открыт; теперь сначала спрашивают правила.
+- [190 два исправления апстрима, откаченные в v1.14.10](../TASKS/190-UPSTREAM_1_14_10_REVERTS_WATCH/SPEC.ru.md) — наблюдение без кода, только на 1.14; закрывается переходом на линию 1.15.
 - [191 память об отказанном QUIC-соединении](../TASKS/191-QUIC_REFUSAL_MEMORY/SPEC.ru.md) — сайт, запрещённый по домену, открывался по QUIC, когда браузер повторял отказанную попытку; теперь повторы получают отказ, пока не пройдёт 30 секунд без них.
-- [193 порядок входящих UDP-пакетов в QUIC-клиентах](../TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md) — Hysteria 2, TUIC и Hysteria отдавали приложению пакеты пачки UDP не по порядку; исправлено в пятом форк-сабмодуле `sing-quic`.
+- [193 порядок входящих UDP-пакетов в QUIC-клиентах](../TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md) — Hysteria 2, TUIC и Hysteria отдавали приложению пакеты пачки UDP не по порядку; исправлено в форк-сабмодуле `sing-quic`.
 - [194 проверка задержки Clash API и секция `certificate`](../TASKS/194-CLASH_API_DELAY_CORE_CONTEXT/SPEC.ru.md) — проверка задержки из панели больше не показывает узел мёртвым, если адрес проверки подписан корнем из секции `certificate` конфига.
 - [195 отказ WARP сессии WireGuard после смены адреса](../TASKS/195-WG_WARP_SESSION_REFUSAL/SPEC.ru.md) — узел WARP молчал 15–20 секунд после возврата на Wi-Fi; ядро читает 16-байтный отказ WARP и сразу начинает новое рукопожатие. Проверено на живом WARP; на эмуляторе нет.
-- [198 команды `tools` через туннельный endpoint](../TASKS/198-TOOLS_ENDPOINT_START/SPEC.ru.md) — `tools fetch -o <туннельный endpoint>` падал с «not ready yet»; теперь команда поднимает этот endpoint и его цепочку `detour` и ждёт туннель. Проверено тестами; на плате нет.
+- [198 команды `tools` через туннельный endpoint](../TASKS/198-TOOLS_ENDPOINT_START/SPEC.ru.md) — `tools fetch -o <туннельный endpoint>` падал с «not ready yet»; теперь команда поднимает этот endpoint и его цепочку `detour` и ждёт туннель. Проверено тестами и на плате с живым WARP.
 - [199 HTTP/3 после смены сети в `masque-client`](../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.ru.md) — endpoint, ушедший на HTTP/2, после смены сети часто оставался на нём, хотя HTTP/3 там работал; теперь прошлый отказ HTTP/3 забывается до переподключения. Проверено тестом.
 - [200 outbound SOCKS4 и UDP](../TASKS/200-SOCKS4_UDP_NETWORK/SPEC.ru.md) — узел `socks` версии 4 или 4a сообщал, что несёт UDP, и UDP на него падал при каждом соединении; теперь узел версии 4 только TCP, а узел 4a только TCP, пока не включён `udp_over_tcp`. Проверено на стенде с живым SOCKS4-сервером.
 
@@ -375,7 +381,7 @@ Watchlist нашей дельты против апстрима (**DROP / REWORK
 - [010 GRO split-brain у WG-endpoint](../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md) — запись watchlist: наш патч снят, когда апстрим починил баг.
 - [013 элемент правила `package_name_regex`](../TASKS/013-PACKAGE_NAME_REGEX_RULE_ITEM/SPEC.ru.md) — бэкпорт апстримного элемента правила 1.14 на базу 1.13.13; после перехода на 1.14 от него остался только тест — запись watchlist.
 - [110 MASQUE на апстримном транспорте](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) — на линии 1.15 наш MASQUE переезжает на апстримный endpoint, и его швы отслеживаются здесь.
-- [155 переход на апстрим 1.15](../TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md) — база переезжает на линию 1.15 в отдельной ветке `lx-1.15`, только пререлизы до беты апстрима.
+- [155 переход на апстрим 1.15](../TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md) — база переезжает на линию 1.15 в отдельной ветке `lx-1.15`, только пререлизы.
 
 ### [010 AUDITS](010-AUDITS/FEATURE.ru.md)
 

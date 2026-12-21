@@ -57,9 +57,9 @@ working node and probes only it every `interval`, while the other nodes sleep
 | `with_lx_idle_suspend` | Mobile builds only. A desktop build that receives a config with an active key of the `lx.wg.idle` block (other than the default `build_overflow: wait`) **starts and logs one warning** that the block is ignored; its WireGuard endpoints stay up (until 2026-12-13 it stopped with an error, [098](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) §3). The other `lx.wg` keys (`buffers`, `connected_socket`) work in any build |
 
 The reason for the split: the feature is meant for a phone with ten idle nodes. A desktop build
-ignores the whole block, `lazy_build` and `build_max` included, and says so in the log. Not every desktop has small receive buffers: on a
-Linux router a tunnel without `detour` holds 16.4 MB, and their number is reduced by `lx.wg.buffers`
-([158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §9), which works in any build.
+ignores the whole block, `lazy_build` and `build_max` included, and says so in the log. The memory of a working
+tunnel is governed by `lx.wg.buffers`
+([158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §10), which works in any build.
 
 ## Inputs
 
@@ -147,14 +147,12 @@ a build is needed, N of N built
   in waves of N builds; a tail that did not fit in the probe timeout is
   marked unavailable on this round. A ceiling below the number of nodes used at the same time
   makes them tear each other down on every switch.
-- **The size of a receive buffer cannot be reduced, the number can.** The length of a datagram before reading
-  is unknown, so the buffer stays at 64 KB. How many of them a live node without `detour` holds
-  is set by `lx.wg.buffers.read_datagram_count`
-  ([158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §9): 128 by default (16.4 MB per
-  node), at 8 about 1 MB. On a board with a Cortex-A55 the speed does not depend on the number; on a phone
-  it has not been measured. The attempt of 2026-07 to cut the batch failed for other reasons (SPEC 020,
-  HISTORY). Idle suspend is not replaced by this: it frees a sleeping node entirely, the setting
-  shrinks a working one as well.
+- **The receive buffer of a working node is not configurable.** A batch is read into one shared
+  buffer of about 128 KiB, and `lx.wg.buffers.receive_copy` decides whether a received packet
+  moves from it into a small buffer
+  ([158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §10). The key
+  `lx.wg.buffers.read_datagram_count` is accepted with a warning and does nothing. Idle suspend
+  is not replaced by these settings: it frees a sleeping node entirely.
 
 ## Tasks of the feature
 

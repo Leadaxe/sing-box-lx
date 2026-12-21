@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — `daemon.json` grouped by sections, the core's own working directory, the daemon's directories set in `daemon.json`, the core's log file bounded, the old `daemon.json` converted by the daemon itself |
-| Status | I (implemented) — owner's decisions 2026-12-10 ([HISTORY](HISTORY.md)); unit tests on macOS, cross-built for Linux and Windows; not released, not run on a router or under the Windows service |
+| Status | I (implemented) — owner's decisions 2026-12-10 ([HISTORY](HISTORY.md)); unit tests on macOS, cross-built for Linux and Windows; released in `v1.14.8-lx.53` and `v1.15.0-lx.1-rc.2`, not run on a router or under the Windows service |
 | Branch | `lx` |
 | Build tag | `with_lxd`; package `lxd/`, `cmd/sing-box/cmd_lxd_lx.go` |
 | Source | Router lex, 2026-12-10: the core under procd took a relative `tailscale` from `/` and the Tailscale sign-in broke; the fix "the daemon works from `state_dir`" mixed the core's files with the daemon's own |

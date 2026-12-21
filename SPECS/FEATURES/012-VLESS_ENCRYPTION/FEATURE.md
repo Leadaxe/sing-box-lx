@@ -98,7 +98,7 @@ shape.
 |------|------|--------|
 | [032 — VLESS_ENCRYPTION_MLKEM768](../../TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md) | The whole feature: field, string parsing, negotiation | C |
 | [050 — URLTEST_ZOMBIE_RUN_SURVIVES_RESTART](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) | Cancellability of the handshake from outside: a conn deadline around `Handshake` (tracked in [HOTFIXES](../004-HOTFIXES/FEATURE.md); the wire does not change) | D |
-| [105 — VISION_OVER_VLESS_ENCRYPTION](../../TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md) | `flow: xtls-rprx-vision` over the layer: registering `CommonConn` in the Vision TLS-conn register | I |
+| [105 — VISION_OVER_VLESS_ENCRYPTION](../../TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md) | `flow: xtls-rprx-vision` over the layer: registering `CommonConn` in the Vision TLS-conn register | D |
 
 ## Documentation
 

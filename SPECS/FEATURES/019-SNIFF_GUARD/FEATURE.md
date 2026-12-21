@@ -346,7 +346,7 @@ attempt lives by the label `quic`, the h2 attempt by the label `tls`, one does n
 | Task | What | Status |
 |---|---|---|
 | [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) | The implementation of `lx.sniff_guard`; in HISTORY — the earlier mechanisms: the ClientHello split under `detour` by default (2026-08-12) and the QUIC decoy `lx.quic_sniff_decoy` (lx.30–lx.33) with stands and field runs | C |
-| [156](../../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md) | The node's `record_fragment` tells "not set" from an explicit `false` (the basis of P6) | I |
+| [156](../../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md) | The node's `record_fragment` tells "not set" from an explicit `false` (the basis of P6) | D |
 | [150](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) | §3.1 — analysis of Xray sniffing on the owner's stand | C |
 | [088](../../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) | The ClientHello split reaches REALITY | C |
 | [153](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | The AmneziaWG case: the QUIC masquerade through a sniffing relay | C |
