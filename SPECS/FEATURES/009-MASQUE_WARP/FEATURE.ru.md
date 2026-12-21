@@ -170,6 +170,7 @@ endpoint'а, удалён: конфиг с `"type": "masque"` не загруж�
 | [152 — TUNNEL_SESSION_INTERNAL_UNDERLAY](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.ru.md) | Разбор 2026-11-03: `masque` за селектором без `interrupt_exist_connections` оставался на старом узле после смены выбора — подложка сессии дайлилась в контексте первого пользовательского соединения и считалась внешней. `dialer.NewSessionDialerLx` на дайлере подложки (как апстримный `ContextForMultiplexSession` у mux); тот же шов у trusttunnel и через `lxdatagram.Dialer` у hysteria2/tuic | I |
 | [196 — MASQUE_H3_MTU_LIMIT](../../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md) | Линия 1.15, issue #100: пока туннель `masque-client` по HTTP/3, его MTU не выше 1412 (больше датаграмма QUIC не несёт), со строкой WARN; по HTTP/2 — `mtu` из конфига | I |
 | [197 — MASQUE_PATH_PROBE](../../TASKS/197-MASQUE_PATH_PROBE/SPEC.ru.md) | Линия 1.15, issue #101: проба пути после подъёма туннеля по HTTP/3 — маленький пинг и пинг полного размера по адресам из `lx.masque.path_probe`; тесный путь переводит туннель на HTTP/2 | N |
+| [199 — MASQUE_RESTART_VERSION_MARKS](../../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.ru.md) | Линия 1.15, хотфикс: смена сети забывает прошлый отказ HTTP/3 до начала переподключения, и `masque-client` в новой сети сначала пробует HTTP/3 | I |
 
 Задачи 021, 062, 074, 091, 108, 121, 137, 146 и 152 описывают удалённый outbound `masque` и остаются как
 история; из них на `masque-client` действуют усечение длинных датаграмм и срок на чтение для потокового
