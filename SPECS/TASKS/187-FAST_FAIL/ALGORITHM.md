@@ -482,11 +482,21 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
     "auto": { "ip_version": true, "allowed_ips": true, "network": true },
     "ipv6_probe": {
       "exclude": ["wireguard", "openvpn-client", "openconnect", "masque-client"],
-      "addresses": ["2606:4700:4700::1111", "2001:4860:4860::8888", "1.1.1.1", "8.8.8.8"],
+      "addresses": ["2606:4700:4700::1111", "2001:4860:4860::8888", "2400:3200::1",
+                    "1.1.1.1", "8.8.8.8", "223.5.5.5"],
       "ttl": "30m", "timeout": "5s"
     }
   }
   ```
+
+  Why Alibaba DNS (`2400:3200::1`, `223.5.5.5`) is the third pair (the owner, 2026-12-22): the
+  probe of a proxy node leaves from its server, usually abroad, but the probe of `direct` leaves
+  from the user's own network. In China Cloudflare and Google are blocked; with neither IPv4 nor
+  IPv6 answering, `direct` would stay unknown for good and refuse IPv6 even with working IPv6
+  (PR4). Alibaba DNS works in China and is not blocked in Russia and Iran, so the probe gets an
+  answer. Measured on 2026-12-22 from a Mac: `223.5.5.5:443` answers a TLS 1.3 handshake to the
+  address written as a number, group X25519MLKEM768, 5744 bytes read and 1604 written — an answer
+  above 1280, as with the other pairs.
 
 - **K2.** An object has the keys `auto` and `ipv6_probe`. **A key not named takes its default**
   (the owner), at every level: `{"auto": true}` also turns the probe on with its defaults; the
@@ -617,8 +627,8 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
     node (the outbound under its `detour`, resolved through groups, is another one). The owner:
     "where the packets go inside whole, we reset if the configuration of the network up to the node
     changed".
-- **PR8. Cost.** One probe ≈28 KB (four handshakes, two IPv6 and two IPv4 with the default
-  `addresses`); with `ttl: 30m` less than 60 KB per hour per node with live traffic.
+- **PR8. Cost.** One probe ≈42 KB (six handshakes of ≈7 KB, three IPv6 and three IPv4 with the
+  default `addresses`); with `ttl: 30m` less than 90 KB per hour per node with live traffic.
 - **PR9.** A probe never builds, wakes or dials a tunnel by itself: it follows traffic that has
   already gone through the node (PR5).
 - **PR10. Log.** One `debug` line per probe result:

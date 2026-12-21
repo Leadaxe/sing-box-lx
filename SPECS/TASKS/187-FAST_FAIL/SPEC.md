@@ -162,7 +162,8 @@ approved by the owner on 2026-12-22.
   "auto": { "ip_version": true, "allowed_ips": true, "network": true },
   "ipv6_probe": {
     "exclude": ["wireguard", "openvpn-client", "openconnect", "masque-client"],
-    "addresses": ["2606:4700:4700::1111", "2001:4860:4860::8888", "1.1.1.1", "8.8.8.8"],
+    "addresses": ["2606:4700:4700::1111", "2001:4860:4860::8888", "2400:3200::1",
+                  "1.1.1.1", "8.8.8.8", "223.5.5.5"],
     "ttl": "30m", "timeout": "5s"
   }
 } }
@@ -203,7 +204,11 @@ approved by the owner on 2026-12-22.
   - the mark of a proxy node is reset only by a reload of the config: IPv6 leaves on its server.
     The mark of `direct` and of a tunnel taken out of `exclude` is reset at a change of the network
     or of the path to the node;
-  - the cost: ≈28 KB per probe, less than 60 KB per hour per node with live traffic.
+  - the default `addresses` are three pairs: Cloudflare, Google and Alibaba DNS. The third pair is
+    for `direct`, whose probe leaves from the user's own network: in China Cloudflare and Google
+    are blocked, and without any answer `direct` would stay unknown and refuse IPv6 for good;
+    Alibaba DNS works in China and is not blocked in Russia and Iran (ALGORITHM K1);
+  - the cost: ≈42 KB per probe, less than 90 KB per hour per node with live traffic.
 - **The lookahead.** `tcp_lookahead` gains the key `network`; its list `ip_version` also brings
   the probe for IPv6, so the recommended form gets it with no change.
 - **Load errors** of the new form — ALGORITHM K6 and K8, verbatim; among them

@@ -25,7 +25,7 @@ IPv6-адреса, а программа соединяется с IPv6-адре
 | `tcp_lookahead` действия `sniff` в `route.rules` | `true` — проверки из `lx.fast_fail`; объект `{ip_version: [4, 6], allowed_ips}`, который их сужает (на линии 1.15 ещё `network`); `false` | выключено: TCP останавливается на `sniff`, как сейчас |
 | `lx.fast_fail`, линия 1.15 | `true` — всё по умолчанию; объект `{auto, ipv6_probe}`, не указанный ключ берёт умолчание; `false`. Плоский объект линии 1.14 — ошибка загрузки | выключено, как в апстриме |
 | `lx.fast_fail.auto` (1.15) | `true`; `false`; объект `{ip_version, allowed_ips, network}` с `true` / `false` | `true` |
-| `lx.fast_fail.ipv6_probe` (1.15) | `true`; `false`; объект `{exclude, addresses, ttl, timeout}` | `true`: `exclude` `[wireguard, openvpn-client, openconnect, masque-client]`, `addresses` `[2606:4700:4700::1111, 2001:4860:4860::8888, 1.1.1.1, 8.8.8.8]`, `ttl` `30m`, `timeout` `5s` |
+| `lx.fast_fail.ipv6_probe` (1.15) | `true`; `false`; объект `{exclude, addresses, ttl, timeout}` | `true`: `exclude` `[wireguard, openvpn-client, openconnect, masque-client]`, `addresses` `[2606:4700:4700::1111, 2001:4860:4860::8888, 2400:3200::1, 1.1.1.1, 8.8.8.8, 223.5.5.5]`, `ttl` `30m`, `timeout` `5s` |
 
 Рекомендуемая форма для клиентов проекта — `"lx": {"fast_fail": true}` и
 `"tcp_lookahead": {"ip_version": [6]}` на правиле `sniff`. Список `ip_version` задаёт, какие версии

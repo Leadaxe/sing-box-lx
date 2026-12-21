@@ -25,7 +25,7 @@ in a mobile network.
 | `tcp_lookahead` of the `sniff` action in `route.rules` | `true` — the checks of `lx.fast_fail`; an object `{ip_version: [4, 6], allowed_ips}` narrowing them (on the 1.15 line also `network`); `false` | off: TCP stops at `sniff`, as now |
 | `lx.fast_fail`, the 1.15 line | `true` — everything by default; an object `{auto, ipv6_probe}`, a key not named takes its default; `false`. The flat object of the 1.14 line is a load error | off, as upstream |
 | `lx.fast_fail.auto` (1.15) | `true`; `false`; an object `{ip_version, allowed_ips, network}` with `true` / `false` | `true` |
-| `lx.fast_fail.ipv6_probe` (1.15) | `true`; `false`; an object `{exclude, addresses, ttl, timeout}` | `true`: `exclude` `[wireguard, openvpn-client, openconnect, masque-client]`, `addresses` `[2606:4700:4700::1111, 2001:4860:4860::8888, 1.1.1.1, 8.8.8.8]`, `ttl` `30m`, `timeout` `5s` |
+| `lx.fast_fail.ipv6_probe` (1.15) | `true`; `false`; an object `{exclude, addresses, ttl, timeout}` | `true`: `exclude` `[wireguard, openvpn-client, openconnect, masque-client]`, `addresses` `[2606:4700:4700::1111, 2001:4860:4860::8888, 2400:3200::1, 1.1.1.1, 8.8.8.8, 223.5.5.5]`, `ttl` `30m`, `timeout` `5s` |
 
 The recommended form for the project's clients is `"lx": {"fast_fail": true}` with
 `"tcp_lookahead": {"ip_version": [6]}` on the `sniff` rule. The list of `ip_version` sets which
