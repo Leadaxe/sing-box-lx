@@ -7,14 +7,15 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — `sing-box tools fetch -o <tag>` and the other `tools` commands cannot go out through a tunnel endpoint: the answer is `endpoint is not ready yet` |
-| Status | I (implemented) — in `lx` and `lx-1.15`, not released. Checked: tests of the fork on both lines (acceptance 1–3; on 1.15 also the wait of `masque-client` against a server in memory: the wait ends when the tunnel is up, `on_demand` is resumed, a tunnel that does not come up ends the wait at the deadline); 1.14 binary, `tools fetch -o <wireguard>` with a dead peer: waits for the handshake and ends by timeout, no "not ready yet". Not checked: the board (acceptance 4–6) |
+| Status | I (implemented) — in `lx` and `lx-1.15`, not released. Checked: tests of the fork on both lines (acceptance 1–3; the wait of every endpoint listed in Behaviour, without a network: it ends when the tunnel is up, a tunnel that does not come up ends it at the deadline, on 1.15 `on_demand` is resumed); 1.14 binary, `tools fetch -o <wireguard>` with a dead peer: waits for the handshake and ends by timeout, no "not ready yet". Not checked: the board (acceptance 4–6); `openvpn-client`, `openconnect`, `ikev2-client`, `sstp-client` and `tailscale` against a live server |
 | Source | [issue #102](https://github.com/Leadaxe/sing-box-lx/issues/102), found 2026-12-21 while checking a `masque-client` node with `tools fetch`. The owner's command of 2026-12-21: write the spec, the code and run it on the board |
-| Lines | 1.14 (`lx`) and 1.15 (`lx-1.15`). The wait for a `masque-client` tunnel is on 1.15 only: the endpoint exists there only |
+| Lines | 1.14 (`lx`) and 1.15 (`lx-1.15`). The wait for the tunnel: `openvpn-client` and `openconnect` on both lines, `masque-client`, `ikev2-client` and `sstp-client` on 1.15 only: these endpoints exist there only |
 
 ## Problem
 
 What the user sees: a config has a tunnel endpoint (`wireguard`, `tailscale`,
-`masque-client`, `openvpn`, `openconnect`, `ikev2`, `sstp`); the command
+`masque-client`, `openvpn-client`, `openconnect`, `ikev2-client`, `sstp-client`);
+the command
 
 ```
 sing-box -c config.json tools fetch -o <endpoint tag> https://example.com
@@ -24,7 +25,7 @@ fails at once:
 
 | Endpoint | Message |
 |---|---|
-| `masque-client` | `endpoint is not ready yet` |
+| `masque-client`, `openvpn-client`, `openconnect`, `ikev2-client`, `sstp-client` | `endpoint is not ready yet` |
 | `wireguard` | `WireGuard is not ready yet` |
 | `tailscale` | `Tailscale is not ready yet` |
 
@@ -57,15 +58,28 @@ After the pre-start a `tools` command with `-o <tag>`:
    start would run after the start stage. No other endpoint of the config is
    touched.
 4. If the endpoint can tell when its tunnel is up, waits for that, not longer
-   than the TCP timeout of the core (`C.TCPTimeout`). On 1.15 `masque-client`
-   can; without the wait it refuses the first connection at once, because its
-   tunnel comes up in the background. A timeout ends the command with an error
-   that names the endpoint.
+   than the TCP timeout of the core (`C.TCPTimeout`, 15 seconds). These are the
+   endpoints whose tunnel comes up in the background: without the wait they
+   refuse the first connection at once. An `on_demand` tunnel is resumed. A
+   timeout ends the command with an error that names the endpoint; an error the
+   tunnel cannot recover from, such as a rejected OpenVPN login or certificate,
+   ends it at once.
+
+| Endpoint | 1.14 | 1.15 |
+|---|---|---|
+| `openvpn-client`, `openconnect` | waits | waits |
+| `masque-client`, `ikev2-client`, `sstp-client` | no such endpoint | waits |
+| `wireguard` | no wait needed: the connection itself waits for the handshake | the same |
+| `openvpn-server`, `ikev2-server`, `sstp-server` | no wait needed: accept a connection right after the start (1.14 has only `openvpn-server`) | the same |
+| `tailscale` | does not wait, see "Not covered" | the same |
 
 The endpoints are closed with the box when the command ends, as everything else.
 
-What a user notices: the command with `-o <tunnel endpoint>` works; for a
-`masque-client` node it first waits for the tunnel, usually under a second.
+What a user notices: the command with `-o <tunnel endpoint>` works; for an
+endpoint that waits it first brings the tunnel up. A tunnel that does not come up
+ends the command after 15 seconds with
+`wait for endpoint/openvpn-client[<tag>]: context deadline exceeded`; the reason
+is in the log above it.
 
 There is no option.
 
@@ -96,6 +110,15 @@ There is no option.
 - 1.15 only: `protocol/masque/tools_ready_lx.go`, `ClientEndpoint.WaitEndpointReady`:
   wakes a sleeping tunnel (SPEC 110) as a dial does, resumes an `on_demand` one,
   then waits on the tunnel client. Test: `protocol/masque/tools_ready_lx_test.go`.
+- `protocol/openvpn/tools_ready_lx.go`, `protocol/openconnect/tools_ready_lx.go`,
+  `ClientEndpoint.WaitEndpointReady`: waits on the tunnel client, then until the
+  endpoint has applied the tunnel configuration, which arrives separately. On
+  1.15 an `on_demand` tunnel is resumed first.
+- 1.15 only: `protocol/ikev2/tools_ready_lx.go`, `protocol/sstp/tools_ready_lx.go`:
+  resume an `on_demand` tunnel and wait on the tunnel client; it configures the
+  endpoint before it reports ready.
+- Tests of these four: `tools_ready_lx_test.go` next to each, no network, a fake
+  clock.
 - Test: `lx-test/startclose/tools_endpoint_start_lx_test.go`
   (`TestToolsEndpointStart_LX`), three WireGuard endpoints with a dead peer, no
   network; `lx-ci` runs the package.
@@ -117,8 +140,18 @@ There is no option.
 ## Not covered
 
 - Groups with tunnel members, see above.
-- `tailscale`, `openvpn`, `openconnect`, `ikev2`, `sstp`: they go through the
-  same step, but no live server was used for them.
+- `tailscale`: the command brings the node up but does not wait until it is
+  connected. With an address already stored in the state directory the
+  connection goes out and waits by itself. Without one (the first login, an
+  empty state directory) the command fails at once: `missing Tailscale IPv4
+  address` or `missing Tailscale IPv6 address` on 1.14, `missing Tailscale
+  address for <destination>` on 1.15.
+- `openvpn-client` and `openconnect` that need an answer from the user (a
+  one-time code, a login in the browser): nobody can answer inside the command,
+  it ends after 15 seconds.
+- `sstp-client` and `sstp-server` are not in the builds of the fork (tag
+  `with_sstp`): the config is refused with `SSTP is not included in this build,
+  rebuild with -tags with_sstp`.
 
 ## Removal condition
 
