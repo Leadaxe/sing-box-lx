@@ -46,7 +46,7 @@
 | **MASQUE** (CONNECT-IP / WARP): the WARP layer and sleep for the upstream `masque-client` endpoint | — (HTTP/3 needs `with_quic`, it is in `LX_TAGS`) | `endpoints[].type: "masque-client"` + `profile`, `private_key`, `public_key` — [§4](#4-masque--cloudflare-warp) | desktop + mobile |
 | **TrustTunnel** outbound and inbound | `with_trusttunnel` (+ `with_quic` for HTTP/3) | `outbounds[].type` / `inbounds[].type: "trusttunnel"`; fields — [protocols-transports.md §6](protocols-transports.md#6-trusttunnel-outbound-and-inbound), the global `lx.trusttunnel.idle_timeout` — [lx-block.md](lx-block.md#lxtrusttunnel--trusttunnel-outbounds) | desktop + mobile |
 | **Idle-suspend** | `with_lx_idle_suspend` | `lx.wg.idle.suspend` (+ `suspend_reachable`, `teardown`) | mobile only (AAR) |
-| **Root `lx` block** | — (always parsed) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail` — the fork's global knobs, [lx-block.md](lx-block.md) | desktop + mobile |
+| **Root `lx` block** | — (always parsed) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail`, `lx.impair_profiles` — the fork's global knobs, [lx-block.md](lx-block.md) | desktop + mobile |
 | **DNS server group** | — (always built) | `dns.servers[].type: "group"` | desktop + mobile |
 | **VLESS `encryption`** | — (always built) | `encryption` on a `vless` outbound | desktop + mobile |
 | **`lxd` daemon** | `with_lxd` | not a config key — the `sing-box lxd` subcommand + `<state-dir>/daemon.json`; see [lxd-daemon.md](lxd-daemon.md) | desktop / server (not Win7, not AAR) |
@@ -55,18 +55,22 @@
 | **`impair` outbound** | `with_lx_impair` | `outbounds[].type: "impair"` — a link degraded on purpose for testing, [§15](#15-impair-outbound--a-degraded-link-for-testing) | desktop + mobile |
 
 `make -f Makefile.lx lx-build` builds the desktop/CLI binary: the output is `sing-box` with version `…-lx.N`.
-The build includes `with_xhttp` and `with_awg` (plus `with_lx_command` and `with_lxd`), but not `with_lx_idle_suspend`.
+The build has every tag of `LX_TAGS` in `Makefile.lx`, that is every feature of the table except `with_lx_idle_suspend`.
 Without a tag the feature is absent: an `xhttp` transport or an AWG field is rejected at load time with an explicit error, with no silent downgrade.
 
-The `with_lx_idle_suspend` tag goes only into the mobile AAR (`cmd/internal/build_libbox`), not
+The `with_lx_idle_suspend` tag goes only into the mobile AAR (`make -f Makefile.lx lx-libbox`), not
 into the desktop `LX_TAGS`. It suspends idle WireGuard/AmneziaWG endpoints and frees their
 receive buffers: on a device, 8 suspended endpoints freed 134 MB. The `lx.wg.idle` keys and the
-desktop binary refusing them are in [lx-block.md](lx-block.md#lxwg--wireguard--amneziawg-endpoints); the energy
+desktop binary ignoring them with a warning are in [lx-block.md](lx-block.md#lxwg--wireguard--amneziawg-endpoints); the energy
 model and the recommended mobile configuration are in [lx-energy.md](lx-energy.md).
 
 Upstream's `on_demand` key (1.15) on a WireGuard endpoint combines with `lx.wg`: such an endpoint
 sleeps as soon as nothing in the routing tree references it, the others by the `lx.wg` windows. The
 endpoint state (`asleep`, switched off by hand) is one for both mechanisms.
+
+The `stack` key of a `tun` inbound is deprecated upstream and prints a warning. The 1.15 line has no
+`with_gvisor` tag, so `stack: "gvisor"` and `stack: "mixed"` load and run on the sing-tun stack, as
+without the key.
 
 > ⚠️ All keys/UUIDs below are placeholders. Never commit real private keys / pre-shared keys to a repository.
 
@@ -424,7 +428,7 @@ choice is set per node.
 "reality": { "enabled": true, "public_key": "…", "short_id": "0123abcd", "key_share": "classical" }
 ```
 
-For a new server on such a network, ClientHello splitting (`record_fragment`) and `detour` remain.
+For a new server on such a network, ClientHello splitting (`"fragment": "record"`) and `detour` remain.
 
 📖 Which fingerprint sends what, hello sizes and errors are in
 [protocols-transports.md §5.2](protocols-transports.md#52-fingerprints-and-the-hybrid-key-share);
@@ -444,6 +448,7 @@ config keys: the methods are in a build with `with_lx_command` (part of
 | `URLTestOutbound(tag, link, timeout)` | an on-demand delay test of one node; the delay comes only in the reply and does not change the core's delay record |
 | `GetRules()` | the route and DNS rule table and its finals, with a match count and traffic per rule |
 | `GetGroups()` | outbound groups and their choice |
+| `GetGroup(tag)` | one group in full: members with their penalties, check runs, settings |
 | `GetOutbounds()` | a flat list of outbounds and endpoints; for WG/AWG — state and idle time |
 | `GetPool(groupTag)` | the `balancer` pool slots with state and counters |
 | `GetPoolState(groupTag)` | the same plus moved keys, address problems and the freeze |
@@ -452,8 +457,16 @@ config keys: the methods are in a build with `with_lx_command` (part of
 | `GetEffectiveConfig()` | the same config after the lx pre-pass: chain hops added, `detour` of taken-over nodes rewritten, MTU aligned |
 | `GetOutboundConfig(tag)` | one node as written, as built, and the list of changes between them |
 | `SubscribeDNSQueries(includeAnswers, handler)` | a live stream of DNS queries |
+| `ClearDNSCache()` | clears the DNS answer cache, the system DNS cache and the reverse mapping; FakeIP is not touched |
 | `GetChainStatus(tag)` | the state of one `chain` outbound by position |
+| `SetChainPositionEnabled(chainTag, position, enabled)` | turns one chain position off and on at runtime |
 | `SetEndpointEnabled(tag, enabled)` | turns a WG/AWG endpoint off and on at runtime |
+| `GetWireGuardStatus(tag)` | one WG/AWG endpoint: device state, idle time, handshake, address and traffic per peer |
+| `GetTailscaleStatus(endpointTag)`, `TailscaleLogin(endpointTag, authKey)` | a fresh status of a `tailscale` endpoint; a login without restarting the core |
+| `GetURLViaOutbound(tag, link, timeout, maxBytes, headers)` | the raw response body of a URL fetched through one node |
+| `StartConnectionTest(request, handler)` | an active connection test with a trace of its stages |
+| `StartSTUNTestWithStages(server, tag, handler)` | a STUN test; with an empty tag it goes through the router and reports its stages |
+| `SetImpair`, `ScheduleImpair`, `GetImpairStatus` | control of an `impair` outbound at runtime — [§15](#15-impair-outbound--a-degraded-link-for-testing) |
 
 Connections in the stream carry a `detourList` field — the path through `detour` to the final
 outbound.
@@ -471,9 +484,9 @@ The fields of each method and their values are in [lx-observability.md](lx-obser
 A relay that reads the SNI from the ClientHello and sends the connection to that name (Xray
 `sniffing` with `destOverride` without `routeOnly`) takes a node with a masking SNI (REALITY, WARP)
 to someone else's host. Such a relay cannot parse a split ClientHello. Without the
-`lx.sniff_guard` block the core splits the ClientHello as upstream — only on nodes with `fragment`
-or `record_fragment`; under a `detour` without a kernel socket below, the node's `fragment` is
-dropped by `lx.detour.strip` by default, `record_fragment` stays. The block turns protection on for paths through relays and learns from
+`lx.sniff_guard` block the core splits the ClientHello as upstream — only on nodes with `fragment`;
+under a `detour` without a kernel socket below, the node's `segment` or `disorder` split is
+dropped by `lx.detour.strip` by default, `"fragment": "record"` stays. The block turns protection on for paths through relays and learns from
 connection outcomes; its keys are in [§13](#13-the-lx-root-block).
 
 ```json
@@ -518,9 +531,11 @@ How the hops work, the load errors, the toggle, observability and limits are in 
 
 ## 11. Protocol sniffers for LAN traffic
 
-The fork adds five protocol names for the `sniffer` list of the `sniff` action and for the
-`protocol` matcher in rules. A router recognises VPN tunnels and calls of LAN devices by their
-first packet and routes them by rules. The fork's sniffers run before the upstream uTP sniffer,
+A router recognises VPN tunnels and calls of LAN devices by their first packet and routes them by
+rules. The names below go into the `sniffer` list of the `sniff` action and into the `protocol`
+matcher. `wireguard` and `tailscale-disco` are upstream's; the fork adds `openvpn`, `ike` and `sip`
+and extends `wireguard` to packets with non-zero reserved bytes (Cloudflare WARP) and to data
+packets. The fork's sniffers run before the upstream uTP sniffer,
 which would otherwise label WireGuard as `bittorrent`. Only the first packet is looked at, so
 obfuscated tunnels and RTP are not recognised.
 
@@ -529,12 +544,15 @@ obfuscated tunnels and RTP are not recognised.
 | `wireguard` | UDP | WireGuard handshake and data packets by size |
 | `openvpn` | UDP, TCP | the first OpenVPN packet: plain, tls-auth, tls-crypt |
 | `ike` | UDP | IKE (IPsec): `IKE_SA_INIT` |
-| `tailscale` | UDP | the Tailscale disco ping; the tunnel itself shows as `wireguard` |
+| `tailscale-disco` | UDP | the Tailscale disco ping; the tunnel itself shows as `wireguard` |
 | `sip` | UDP, TCP | a SIP request; sets `domain` from the Request-URI |
 
 ```jsonc
-{ "protocol": ["wireguard", "openvpn", "ike", "tailscale"], "outbound": "warp" }
+{ "protocol": ["wireguard", "openvpn", "ike", "tailscale-disco"], "outbound": "warp" }
 ```
+
+On the 1.14 line the disco ping was named `tailscale`. Here that name in `sniffer` is the load error
+`unknown sniffer: tailscale`, and in `protocol` it matches nothing: write `tailscale-disco`.
 
 📖 The signs of each protocol, sniffer order, a router example and what is not recognised are in
 [lx-sniff.md](lx-sniff.md); where sniffing sits on a connection's path and why a `reject` below `sniff`
@@ -544,24 +562,26 @@ gives a break rather than a refusal is in [lx-connection-path.md](lx-connection-
 
 ```sh
 git clone --recurse-submodules <repo>           # with_awg needs the submodule
-make -f Makefile.lx lx-build                     # builds ./sing-box with both features
+make -f Makefile.lx lx-build                     # builds ./sing-box with every tag of LX_TAGS
 ./sing-box check -c lx-test/config/xhttp_reality.json
 ./sing-box check -c lx-test/config/awg2_basic.json
 ./sing-box check -c lx-test/config/awg3_full.json     # AmneziaWG 3.1 field set
-./sing-box check -c lx-test/config/lx_block.json      # the root lx block, every key
+./sing-box check -c lx-test/config/lx_block.json      # the root lx block
 make -f Makefile.lx lx-check                     # build + check every lx-test/config/*.json
 
-# Android (optional): libbox.aar with with_xhttp+with_awg baked in (needs NDK r28 + OpenJDK 17)
-make lib_install && make lib_android             # → libbox.aar (SDK23) + libbox-legacy.aar (SDK21)
+# Android (optional): needs NDK r28c in ANDROID_NDK_HOME, OpenJDK 17 and jq
+make -f Makefile.lx lx-libbox                    # → build/ffi/libbox.aar (SDK 24) + libbox-legacy.aar (SDK 21)
 ```
 
-The CI (`.github/workflows/lx-ci.yml`) builds the feature matrix (`baseline` / `xhttp` / `awg`
-/ `full`), a cross-platform matrix and the Android `libbox.aar` (gomobile), running `check` on
-the matching sample configs. Pushing a `v*-lx.*` tag runs `lx-release.yml`. It publishes as
-GitHub Release assets the desktop binaries, `libbox-<ver>.aar` and `libbox-legacy-<ver>.aar`,
-and a Windows 7 (32-bit) legacy binary: `sing-box-<ver>-windows-386-legacy-windows-7.zip`. The
-Windows 7 binary is built with a Win7-patched Go and without `with_naive_outbound`: `cronet-go`
-has no windows/386 build. Every other feature in it is unchanged.
+The CI (`.github/workflows/lx-ci.yml`) builds the full tag set and the bare upstream one, runs
+`check` on every sample config with the full build and makes sure the bare build rejects `xhttp`
+and AWG fields. It also builds a cross-platform matrix and the Android `libbox.aar`. Pushing a
+`v*-lx.*` tag runs `lx-release.yml`. It publishes as GitHub Release assets the desktop binaries,
+`libbox-<ver>.aar` and `libbox-legacy-<ver>.aar`, and two legacy binaries:
+
+- Windows 7 (32-bit), `sing-box-<ver>-windows-386-legacy-windows-7.zip`: built with a Win7-patched
+  Go, without `with_naive_outbound` (`cronet-go` has no windows/386 build) and without `with_lxd`.
+- macOS 10.13–12 on Intel, `darwin-amd64-legacy-macos-10.13`: without `with_naive_outbound`.
 
 ## 13. The `lx` root block
 
@@ -592,12 +612,13 @@ canonical: empty sub-blocks are dropped.
 | `sniff_guard.nodes.sni_mismatch` | `true` | protect only nodes whose SNI differs from `server` |
 | `sniff_guard.nodes.outbound_type` | every type | protect only nodes of these types |
 | `sniff_guard.detour_type` | `direct`, `ssh`, `socks` — `clean`, others — `suspect` | the starting path label by relay type: `never`, `clean`, `suspect` |
-| `sniff_guard.override` | `false` | the block wins over the node's `fragment` and `record_fragment` |
+| `sniff_guard.override` | `false` | the block wins over the node's `fragment` |
 | `sniff_guard.tls.method` | `off` | TLS protection: `record_fragment`, `fragment`, `delay`, `off` |
 | `sniff_guard.quic.method` | `off` | QUIC protection: `decoy_first_byte`, `delay`, `off` |
 | `sniff_guard.tls/quic.delay` | `300ms` | the pause of the `delay` method |
 | `sniff_guard.tls/quic.persist` | `false` | keep relay labels in `experimental.cache_file` |
 | `sniff_guard.tls/quic.detour_type` | the shared map | a separate `detour_type` map for TLS or QUIC |
+| `impair_profiles` | none | named link templates for `impair` outbounds, see [§15](#15-impair-outbound--a-degraded-link-for-testing) |
 | `fast_fail` | off | refuse the app in the early pass when the outbound cannot deliver the flow: `true` — everything by default, an object — `auto` and `ipv6_probe`, a key not named takes its default |
 | `fast_fail.auto` | `true` | the checks by settings, without network: `ip_version`, `allowed_ips`, `network`, each `true` by default |
 | `fast_fail.auto.ip_version` | `true` | the outbound has no address of the destination's IP version |
@@ -683,7 +704,9 @@ profile:
 | `profile` | none | a template: `dsl`, `lte-walk`, `wifi-lossy` or a name from `lx.impair_profiles`; the other keys tune it |
 | `rate`, `queue` | unlimited, `"50ms"` | bottleneck rate (`"10mbit"`) and the queue before it (time or size) |
 | `delay`, `jitter` | `0` | added one-way delay and its spread |
+| `reorder` | `false` | let datagrams overtake each other because of the spread |
 | `loss`, `loss_burst` | `0`, `1` | share of loss (`"0.5%"`) and mean length of a loss run |
+| `stream_stall` | max(200ms, 2·`delay` + 4·`jitter`) | how long a stream stops on a loss, 1ms..60s |
 | `vary`, `stall` | none | rate swings and random stops of the line; `false` turns them off |
 | `outage`, `reset` | `false` | the line silently goes away; `reset` breaks the connections (schedule, `impair set`, sublink only) |
 | `up`, `down` | — | the same keys for one direction |
@@ -720,16 +743,16 @@ Once the rules are in place, the core changes kernel settings in `/proc/sys`:
 
 `rp_filter` is set to `0` because with the reverse-path check on, the kernel drops the redirected packets of LAN clients on the interface they came in on. A write the kernel refuses goes to the log as a warning `write /proc/sys/…`, and the start goes on. Upstream sing-box writes these values and puts none of them back. On Android the core leaves these settings alone.
 
-The fork puts `rp_filter` back (from `v1.14.7-lx.46`):
+The fork puts `rp_filter` back:
 
 - Before writing `0`, the core remembers every `rp_filter` value in `/proc/sys/net/ipv4/conf` that is not `0`.
 - When the last TUN with `auto_redirect` of this process in that network namespace stops, the remembered values are written back.
 - A key that no longer reads `0` at that moment is left as it is: someone changed it while the core was running.
 - Keys of interfaces that are gone are skipped. An interface created while the core was running is not in the list and keeps its `0`: Linux gives a new interface the value of `default`.
-- A failed write-back goes to the log as a warning; up to and including `v1.14.8-lx.52` it was not logged.
+- A failed write-back goes to the log as a warning.
 - A reload of `sing-box run` (SIGHUP) closes the old instance before it starts the new one, so the values come back and are set to `0` again.
 
-In builds newer than `v1.14.8-lx.52` every change of `rp_filter` leaves a line in the log of the inbound (`inbound/tun[<tag>]: …`), level `info`:
+Every change of `rp_filter` leaves a line in the log of the inbound (`inbound/tun[<tag>]: …`), level `info`:
 
 | When | Line |
 |------|------|

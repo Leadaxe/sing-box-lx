@@ -46,7 +46,7 @@
 | **MASQUE** (CONNECT-IP / WARP): слой WARP и сон для апстримного endpoint'а `masque-client` | — (для HTTP/3 нужен `with_quic`, он в `LX_TAGS`) | `endpoints[].type: "masque-client"` + `profile`, `private_key`, `public_key` — [§4](#4-masque--cloudflare-warp) | desktop + mobile |
 | **TrustTunnel** outbound и inbound | `with_trusttunnel` (+ `with_quic` для HTTP/3) | `outbounds[].type` / `inbounds[].type: "trusttunnel"`; поля — [protocols-transports.ru.md §6](protocols-transports.ru.md#6-trusttunnel-outbound-и-inbound), глобальный `lx.trusttunnel.idle_timeout` — [lx-block.ru.md](lx-block.ru.md#lxtrusttunnel--trusttunnel-outboundы) | desktop + mobile |
 | **Idle-suspend** | `with_lx_idle_suspend` | `lx.wg.idle.suspend` (+ `suspend_reachable`, `teardown`) | только mobile (AAR) |
-| **Корневой блок `lx`** | — (разбирается всегда) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail` — глобальные ручки форка, [lx-block.ru.md](lx-block.ru.md) | desktop + mobile |
+| **Корневой блок `lx`** | — (разбирается всегда) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail`, `lx.impair_profiles` — глобальные ручки форка, [lx-block.ru.md](lx-block.ru.md) | desktop + mobile |
 | **Группа DNS-серверов** | — (всегда в сборке) | `dns.servers[].type: "group"` | desktop + mobile |
 | **VLESS `encryption`** | — (всегда в сборке) | `encryption` на `vless`-outbound | desktop + mobile |
 | **Демон `lxd`** | `with_lxd` | не ключ конфига — подкоманда `sing-box lxd` + `<state-dir>/daemon.json`; см. [lxd-daemon.ru.md](lxd-daemon.ru.md) | desktop / сервер (не Win7, не AAR) |
@@ -55,18 +55,22 @@
 | **Outbound `impair`** | `with_lx_impair` | `outbounds[].type: "impair"` — намеренно ухудшенная линия для испытаний, [§15](#15-outbound-impair--ухудшение-линии-для-испытаний) | desktop + mobile |
 
 Desktop/CLI-бинарь собирает `make -f Makefile.lx lx-build`: на выходе `sing-box` с версией `…-lx.N`.
-В сборку входят `with_xhttp` и `with_awg` (плюс `with_lx_command` и `with_lxd`), но не `with_lx_idle_suspend`.
+В сборку входят все теги `LX_TAGS` из `Makefile.lx`, то есть все фичи таблицы, кроме `with_lx_idle_suspend`.
 Без тега фичи нет: `xhttp`-транспорт или AWG-поле отклоняются при загрузке с явной ошибкой, молчаливого отката нет.
 
-Тег `with_lx_idle_suspend` входит только в мобильный AAR (`cmd/internal/build_libbox`), не в
+Тег `with_lx_idle_suspend` входит только в мобильный AAR (`make -f Makefile.lx lx-libbox`), не в
 desktop `LX_TAGS`. Он усыпляет простаивающие WireGuard/AmneziaWG-эндпоинты и освобождает их
 приёмные буферы: на устройстве 8 усыплённых эндпоинтов освободили 134 МБ. Ключи `lx.wg.idle` и
-отказ десктоп-бинаря на них — в [lx-block.ru.md](lx-block.ru.md#lxwg--endpointы-wireguard--amneziawg), энергомодель и
+предупреждение, с которым десктоп-бинарь их пропускает, — в [lx-block.ru.md](lx-block.ru.md#lxwg--endpointы-wireguard--amneziawg), энергомодель и
 рекомендованный мобильный конфиг — в [lx-energy.ru.md](lx-energy.ru.md).
 
 Апстримный ключ `on_demand` (1.15) у WireGuard-endpoint'а сочетается с `lx.wg`: такой узел засыпает
 сразу, как на него пропала ссылка в маршрутизации, остальные — по порогам `lx.wg`. Состояние узла
 (`asleep`, выключен вручную) одно для обоих механизмов.
+
+Ключ `stack` у inbound'а `tun` в апстриме устарел и печатает предупреждение. На линии 1.15 нет тега
+`with_gvisor`, поэтому `stack: "gvisor"` и `stack: "mixed"` загружаются и работают на стеке sing-tun,
+как без ключа.
 
 > ⚠️ Все ключи/UUID ниже — заглушки. Никогда не коммитьте реальные приватные ключи / pre-shared-ключи в репозиторий.
 
@@ -422,7 +426,7 @@ Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не
 "reality": { "enabled": true, "public_key": "…", "short_id": "0123abcd", "key_share": "classical" }
 ```
 
-Для нового сервера в такой сети остаются разрез ClientHello (`record_fragment`) и `detour`.
+Для нового сервера в такой сети остаются разрез ClientHello (`"fragment": "record"`) и `detour`.
 
 📖 Какой отпечаток что шлёт, размеры приветствий и ошибки — в
 [protocols-transports.ru.md §5.2](protocols-transports.ru.md#52-отпечатки-и-гибридный-key-share); как
@@ -441,6 +445,7 @@ Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не
 | `URLTestOutbound(tag, link, timeout)` | замер задержки одного узла по требованию; задержка приходит только в ответе и запись задержки в ядре не меняет |
 | `GetRules()` | таблица route- и DNS-правил и их финалов со счётчиком срабатываний и трафиком |
 | `GetGroups()` | группы outbound'ов и их выбор |
+| `GetGroup(tag)` | одна группа целиком: члены со штрафами, прогоны проверки, настройки |
 | `GetOutbounds()` | плоский список outbound'ов и endpoint'ов; у WG/AWG — состояние и время простоя |
 | `GetPool(groupTag)` | слоты пула `balancer` с состоянием и счётчиками |
 | `GetPoolState(groupTag)` | то же плюс сдвинутые ключи, проблемы в адресе и заморозка |
@@ -449,8 +454,16 @@ Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не
 | `GetEffectiveConfig()` | тот же конфиг после lx-предобработки: хопы цепочек добавлены, `detour` перехваченных узлов переписан, MTU выровнен |
 | `GetOutboundConfig(tag)` | один узел как написан, как собран и список изменений между ними |
 | `SubscribeDNSQueries(includeAnswers, handler)` | живой поток DNS-запросов |
+| `ClearDNSCache()` | очищает кеш DNS-ответов, системный DNS-кеш и обратные соответствия; FakeIP не трогает |
 | `GetChainStatus(tag)` | состояние одного outbound `chain` по позициям |
+| `SetChainPositionEnabled(chainTag, position, enabled)` | выключает и включает одну позицию цепочки на ходу |
 | `SetEndpointEnabled(tag, enabled)` | выключает и включает WG/AWG-endpoint на ходу |
+| `GetWireGuardStatus(tag)` | один WG/AWG-endpoint: состояние устройства, время простоя, рукопожатие, адрес и трафик по пирам |
+| `GetTailscaleStatus(endpointTag)`, `TailscaleLogin(endpointTag, authKey)` | свежий статус endpoint'а `tailscale`; вход в сеть без перезапуска ядра |
+| `GetURLViaOutbound(tag, link, timeout, maxBytes, headers)` | сырое тело ответа на URL, полученное через один узел |
+| `StartConnectionTest(request, handler)` | активная проверка соединения с трассой этапов |
+| `StartSTUNTestWithStages(server, tag, handler)` | STUN-тест; с пустым тегом идёт через роутер и сообщает этапы |
+| `SetImpair`, `ScheduleImpair`, `GetImpairStatus` | управление outbound'ом `impair` на лету — [§15](#15-outbound-impair--ухудшение-линии-для-испытаний) |
 
 У соединений в потоке есть поле `detourList` — путь через `detour` до финального outbound.
 
@@ -467,8 +480,8 @@ sing-box api group pool auto     # пул balancer группы auto (сборк
 Релей, который читает SNI из ClientHello и отправляет соединение на это имя (Xray `sniffing` с
 `destOverride` без `routeOnly`), уводит узел с маскировочным SNI (REALITY, WARP) на чужой хост.
 Разрезанный ClientHello такой релей не разбирает. Без блока `lx.sniff_guard` ядро режет ClientHello
-как апстрим — только у узлов с `fragment` или `record_fragment`; под `detour` без сокета ядра снизу
-`fragment` узла по умолчанию снимает `lx.detour.strip`, `record_fragment` остаётся. Блок включает защиту для путей
+как апстрим — только у узлов с `fragment`; под `detour` без сокета ядра снизу
+разрез `segment` или `disorder` узла по умолчанию снимает `lx.detour.strip`, `"fragment": "record"` остаётся. Блок включает защиту для путей
 через релеи и учится по исходам подключений; его ключи — в [§13](#13-корневой-блок-lx).
 
 ```json
@@ -513,9 +526,10 @@ Outbound `chain` строит многохоповый путь из сущес�
 
 ## 11. Снифферы протоколов для трафика из LAN
 
-Форк добавляет пять имён протоколов для списка `sniffer` действия `sniff` и для матчера `protocol`
-в правилах. Роутер узнаёт по первому пакету VPN-туннели и звонки устройств в LAN и маршрутизирует их
-правилами. Снифферы форка стоят перед апстримным сниффером uTP, иначе тот помечал бы WireGuard как
+Роутер узнаёт по первому пакету VPN-туннели и звонки устройств в LAN и маршрутизирует их правилами.
+Имена из таблицы пишутся в список `sniffer` действия `sniff` и в матчер `protocol`. `wireguard` и
+`tailscale-disco` — апстримные; форк добавляет `openvpn`, `ike` и `sip` и расширяет `wireguard` на
+пакеты с ненулевыми reserved-байтами (Cloudflare WARP) и на data-пакеты. Снифферы форка стоят перед апстримным сниффером uTP, иначе тот помечал бы WireGuard как
 `bittorrent`. Смотрится только первый пакет, поэтому обфусцированные туннели и RTP не распознаются.
 
 | Имя | Сеть | Что узнаёт |
@@ -523,12 +537,15 @@ Outbound `chain` строит многохоповый путь из сущес�
 | `wireguard` | UDP | рукопожатие и data-пакеты WireGuard по размеру |
 | `openvpn` | UDP, TCP | первый пакет OpenVPN: plain, tls-auth, tls-crypt |
 | `ike` | UDP | IKE (IPsec): `IKE_SA_INIT` |
-| `tailscale` | UDP | disco-пинг Tailscale; сам туннель виден как `wireguard` |
+| `tailscale-disco` | UDP | disco-пинг Tailscale; сам туннель виден как `wireguard` |
 | `sip` | UDP, TCP | запрос SIP; ставит `domain` из Request-URI |
 
 ```jsonc
-{ "protocol": ["wireguard", "openvpn", "ike", "tailscale"], "outbound": "warp" }
+{ "protocol": ["wireguard", "openvpn", "ike", "tailscale-disco"], "outbound": "warp" }
 ```
+
+На линии 1.14 disco-пинг назывался `tailscale`. Здесь это имя в `sniffer` — ошибка загрузки
+`unknown sniffer: tailscale`, а в `protocol` оно ни с чем не совпадает: пишите `tailscale-disco`.
 
 📖 Признаки каждого протокола, порядок снифферов, пример для роутера и что не распознаётся — в
 [lx-sniff.ru.md](lx-sniff.ru.md); где сниффинг стоит на пути соединения и почему `reject` ниже `sniff`
@@ -538,24 +555,26 @@ Outbound `chain` строит многохоповый путь из сущес�
 
 ```sh
 git clone --recurse-submodules <repo>           # with_awg требует submodule
-make -f Makefile.lx lx-build                     # собирает ./sing-box с обеими фичами
+make -f Makefile.lx lx-build                     # собирает ./sing-box со всеми тегами LX_TAGS
 ./sing-box check -c lx-test/config/xhttp_reality.json
 ./sing-box check -c lx-test/config/awg2_basic.json
 ./sing-box check -c lx-test/config/awg3_full.json     # набор полей AmneziaWG 3.1
-./sing-box check -c lx-test/config/lx_block.json      # корневой блок lx, все ключи
+./sing-box check -c lx-test/config/lx_block.json      # корневой блок lx
 make -f Makefile.lx lx-check                     # сборка + check каждого lx-test/config/*.json
 
-# Android (опционально): libbox.aar с зашитыми with_xhttp+with_awg (нужны NDK r28 + OpenJDK 17)
-make lib_install && make lib_android             # → libbox.aar (SDK23) + libbox-legacy.aar (SDK21)
+# Android (опционально): нужны NDK r28c в ANDROID_NDK_HOME, OpenJDK 17 и jq
+make -f Makefile.lx lx-libbox                    # → build/ffi/libbox.aar (SDK 24) + libbox-legacy.aar (SDK 21)
 ```
 
-CI (`.github/workflows/lx-ci.yml`) собирает матрицу фич (`baseline` / `xhttp` / `awg` / `full`),
-кросс-платформенную матрицу и Android `libbox.aar` (gomobile) и прогоняет `check` на
-соответствующих примерах конфигов. Push тега `v*-lx.*` запускает `lx-release.yml`. Он публикует
-ассетами GitHub Release десктоп-бинари, `libbox-<ver>.aar` и `libbox-legacy-<ver>.aar`, а также
-legacy-бинарь для Windows 7 (32-бит): `sing-box-<ver>-windows-386-legacy-windows-7.zip`. Бинарь
-для Windows 7 собран Win7-патченным Go и без `with_naive_outbound`: у `cronet-go` нет сборки под
-windows/386. Остальные фичи в нём без изменений.
+CI (`.github/workflows/lx-ci.yml`) собирает полный набор тегов и голый апстримный, прогоняет полной
+сборкой `check` на каждом примере конфига и проверяет, что голая сборка отклоняет `xhttp` и поля
+AWG. Кроме того, он собирает кросс-платформенную матрицу и Android `libbox.aar`. Push тега `v*-lx.*`
+запускает `lx-release.yml`. Он публикует ассетами GitHub Release десктоп-бинари, `libbox-<ver>.aar`
+и `libbox-legacy-<ver>.aar`, а также два legacy-бинаря:
+
+- Windows 7 (32-бит), `sing-box-<ver>-windows-386-legacy-windows-7.zip`: собран Win7-патченным Go,
+  без `with_naive_outbound` (у `cronet-go` нет сборки под windows/386) и без `with_lxd`.
+- macOS 10.13–12 на Intel, `darwin-amd64-legacy-macos-10.13`: без `with_naive_outbound`.
 
 ## 13. Корневой блок `lx`
 
@@ -586,12 +605,13 @@ windows/386. Остальные фичи в нём без изменений.
 | `sniff_guard.nodes.sni_mismatch` | `true` | защищать только узлы, у которых SNI не совпадает с `server` |
 | `sniff_guard.nodes.outbound_type` | все типы | защищать только узлы этих типов |
 | `sniff_guard.detour_type` | `direct`, `ssh`, `socks` — `clean`, остальные — `suspect` | стартовая оценка пути по типу релея: `never`, `clean`, `suspect` |
-| `sniff_guard.override` | `false` | блок сильнее узловых `fragment` и `record_fragment` |
+| `sniff_guard.override` | `false` | блок сильнее узлового `fragment` |
 | `sniff_guard.tls.method` | `off` | защита TLS: `record_fragment`, `fragment`, `delay`, `off` |
 | `sniff_guard.quic.method` | `off` | защита QUIC: `decoy_first_byte`, `delay`, `off` |
 | `sniff_guard.tls/quic.delay` | `300ms` | пауза метода `delay` |
 | `sniff_guard.tls/quic.persist` | `false` | хранить оценки релеев в `experimental.cache_file` |
 | `sniff_guard.tls/quic.detour_type` | общая карта | своя карта `detour_type` для TLS или QUIC |
+| `impair_profiles` | нет | именованные шаблоны линии для outbound'ов `impair`, см. [§15](#15-outbound-impair--ухудшение-линии-для-испытаний) |
 | `fast_fail` | выкл | отказ программе в раннем проходе, если выход не довезёт поток: `true` — всё по умолчанию, объект — `auto` и `ipv6_probe`, не названный ключ берёт умолчание |
 | `fast_fail.auto` | `true` | проверки по настройкам, без сети: `ip_version`, `allowed_ips`, `network`, каждая по умолчанию `true` |
 | `fast_fail.auto.ip_version` | `true` | у выхода нет адреса версии IP назначения |
@@ -677,7 +697,9 @@ Build-тег `with_lx_impair` есть в десктопных `LX_TAGS` и в A
 | `profile` | нет | шаблон: `dsl`, `lte-walk`, `wifi-lossy` или имя из `lx.impair_profiles`; остальные ключи его подстраивают |
 | `rate`, `queue` | без ограничения, `"50ms"` | скорость узкого места (`"10mbit"`) и очередь перед ним (время или размер) |
 | `delay`, `jitter` | `0` | добавочная задержка в одну сторону и её разброс |
+| `reorder` | `false` | разрешить датаграммам обгонять друг друга из-за разброса |
 | `loss`, `loss_burst` | `0`, `1` | доля потерь (`"0.5%"`) и средняя длина серии потерь |
+| `stream_stall` | max(200ms, 2·`delay` + 4·`jitter`) | на сколько поток встаёт при потере, 1ms..60s |
 | `vary`, `stall` | нет | скачки скорости и случайные остановки линии; `false` выключает их |
 | `outage`, `reset` | `false` | линия молча пропадает; `reset` рвёт соединения (только расписание, `impair set`, подлиния) |
 | `up`, `down` | — | те же ключи для одного направления |
@@ -714,16 +736,16 @@ Build-тег `with_lx_impair` есть в десктопных `LX_TAGS` и в A
 
 `rp_filter` ставится в `0`, потому что при включённой проверке обратного пути ядро Linux отбрасывает перенаправленные пакеты клиентов LAN на интерфейсе, через который они пришли. Запись, которую ядро Linux отклонило, попадает в лог предупреждением `write /proc/sys/…`, старт продолжается. Апстримный sing-box пишет эти значения и ни одно не возвращает. На Android ядро эти настройки не трогает.
 
-Форк возвращает `rp_filter` (с `v1.14.7-lx.46`):
+Форк возвращает `rp_filter`:
 
 - Перед записью `0` ядро запоминает все значения `rp_filter` в `/proc/sys/net/ipv4/conf`, кроме `0`.
 - Когда в этом network namespace останавливается последний TUN с `auto_redirect` этого процесса, запомненные значения записываются обратно.
 - Ключ, в котором к этому моменту уже не `0`, остаётся как есть: его кто-то изменил, пока ядро работало.
 - Ключи исчезнувших интерфейсов пропускаются. Интерфейс, созданный во время работы, в список не попал и остаётся с `0`: Linux даёт новому интерфейсу значение `default`.
-- Неудачная запись при возврате попадает в лог предупреждением; до `v1.14.8-lx.52` включительно она не писалась.
+- Неудачная запись при возврате попадает в лог предупреждением.
 - Перечитывание конфига в `sing-box run` (SIGHUP) закрывает старый экземпляр до старта нового, поэтому значения возвращаются и снова ставятся в `0`.
 
-В сборках новее `v1.14.8-lx.52` каждая смена `rp_filter` оставляет строку в логе inbound (`inbound/tun[<тег>]: …`), уровень `info`:
+Каждая смена `rp_filter` оставляет строку в логе inbound (`inbound/tun[<тег>]: …`), уровень `info`:
 
 | Когда | Строка |
 |-------|--------|

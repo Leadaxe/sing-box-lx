@@ -59,6 +59,7 @@ explicitly.
 - [`lx.sniff_guard` — guard against rerouting by SNI](#lxsniff_guard--guard-against-rerouting-by-sni)
   - [Node TLS keys and the block](#node-tls-keys-and-the-block)
 - [`lx.fast_fail` — a refusal to the app when an outbound cannot deliver the connection](#lxfast_fail--a-refusal-to-the-app-when-an-outbound-cannot-deliver-the-connection)
+- [`lx.impair_profiles` — link templates for `impair`](#lximpair_profiles--link-templates-for-impair)
 - [Removed keys](#removed-keys)
 
 ---
@@ -69,8 +70,8 @@ The `idle` sub-block works only in the mobile build (`with_lx_idle_suspend`). A 
 ignores it: if `idle` sets anything that takes effect (an idle window, an explicit
 `teardown` (`"0"` included), `lazy_build`, a non-zero `build_max` or `build_overflow: "build"`),
 the core starts, logs one warning and keeps every endpoint up. So a config made in L×Box, which
-writes `idle` by default, runs on a desktop as is. Until 2026-12-13 such a config was a start
-error. `buffers` and `connected_socket` work in every build.
+writes `idle` by default, runs on a desktop as is.
+`buffers` and `connected_socket` work in every build.
 
 | Key | Type | Default | What it sets |
 |---|---|---|---|
@@ -101,14 +102,12 @@ are in [lx-energy.md](lx-energy.md), the victim order for `build_max` in
 a tunnel through `detour` has no socket of its own.
 
 - `buffers.read_datagram_count`: deprecated, accepted and does nothing on the 1.15 line; loading a
-  config with it prints a deprecation warning. Upstream now reads a batch into one buffer of about
-  128 KiB, so an endpoint's heap no longer grows with the batch size (the former 16.4 MiB per
-  node at 128 is gone). The 1–128 range check stays.
+  config with it prints a deprecation warning. A batch is read into one buffer of about 128 KiB,
+  whatever the value. A value outside 1–128 is a load error.
 - `buffers.send_by_mtu`. `false` (default) is upstream's algorithm: a batch is read into the
   shared slab, then each packet is copied into a small buffer. `true` is ours: a stack that hands
   over one packet per read reads it straight into a buffer of its own, sized for the tunnel MTU
-  plus the AmneziaWG layout (S4 in front, AWG 3.x tail behind), with no copy. The default is
-  to be chosen by measurement on NanoPi at the normal MTU and at mtu 9000.
+  plus the AmneziaWG layout (S4 in front, AWG 3.x tail behind), with no copy.
 - `buffers.receive_copy` says whether a received transport message is copied into a small buffer.
   `auto` is as upstream (copied on darwin and ios only); `memory` (default) copies on every
   platform; `speed` never copies. A TUN that merges written packets in place keeps the slab
@@ -125,8 +124,7 @@ a tunnel through `detour` has no socket of its own.
   hears only the server's address, and its source address is fixed at connect time. The core
   reconnects the socket when a send fails and when a handshake goes unanswered, so a server that
   answers from a new address is heard after the next handshake retry, not at once. The key is
-  off by default: it is not verified on a phone that changes networks. macOS always connects the
-  socket in this mode.
+  off by default. macOS always connects the socket in this mode.
 
 **Load errors.**
 
@@ -279,7 +277,7 @@ the key the mode is `clamp`, for chain positions and under a plain `detour` alik
 
 | Node below | Capacity |
 |---|---|
-| `masque-client`, `wireguard` (endpoint and legacy outbound), `openvpn-client`, `openconnect` | its effective `mtu` (after its own alignment, recursively downwards) |
+| `masque-client`, `wireguard`, `openvpn-client`, `openconnect` | its effective `mtu` (after its own alignment, recursively downwards) |
 | `tailscale` endpoint | `system_interface_mtu`, else 1280 |
 | `selector`, `urltest` | min over all reachable members, recursively |
 | `chain-hop` `<chain>#<i>` | min of its position and the hop below: the position may be off or pick `direct`, and the node above must fit in every state; hop 0 — its position |
@@ -361,7 +359,7 @@ anything the filter takes away: the relay forwards only the real bytes.
 
 | Filter | What is not applied without a kernel socket | Why |
 |---|---|---|
-| `tls.fragment` | the node's own ClientHello split (`fragment`, `fragment_fallback_delay`); `record_fragment` stays | the split cannot wait for its pieces to be acknowledged and sleeps `fragment_fallback_delay` (500 ms) between them: 0.5–1.5 s per handshake |
+| `tls.fragment` | the node's own ClientHello split (`fragment` set to `segment` or `disorder`, `fragment_fallback_delay`); `"fragment": "record"` stays | the split cannot wait for its pieces to be acknowledged and sleeps `fragment_fallback_delay` (500 ms) between them: 0.5–1.5 s per handshake |
 | `tls.spoof` | the forged ClientHello sent as a raw TCP packet | through ws, grpc, xhttp, httpupgrade, mux, QUIC or WireGuard it breaks every handshake; through vless/trojan over TLS it injects the decoy into the relay's stream |
 | `tls.kernel` | kTLS (`kernel_tx`, `kernel_rx`): TLS stays in user space | breaks every handshake |
 | `tls.engine` | the `apple` engine: the handshake goes through `go`, and the fingerprint becomes Go's | the macOS/iOS system TLS needs a socket and breaks the handshake |
@@ -375,7 +373,7 @@ anything the filter takes away: the relay forwards only the real bytes.
   500 ms pauses.
 - **`lx.sniff_guard` is stronger.** When the guard shapes this handshake itself, its shape applies
   and the filter does not cancel it. A split dropped by the filter is not the node's choice for
-  the guard: a node without an explicit `record_fragment` can still get the guard's shape.
+  the guard: a node without a record split of its own can still get the guard's shape.
 - **What shows.** The node's options do not change, and filters are not in `changes`. An applied
   filter writes one Info line per node and filter
   (`lx.detour: <tag>: strip tls.fragment: no kernel socket under detour`) and a `detour_strip`
@@ -526,7 +524,7 @@ path.
 | `delay` (per section) | positive duration | `300ms` | Pause of that section's `delay` method. Against Xray it must exceed 200 ms; a smaller value is allowed for a sniffer that waits less |
 | `persist` (per section) | `true`, `false` | `false` | Keep labels of encrypted relays in `experimental.cache_file`; requires `cache_file` enabled |
 | `detour_type` (per section) | a map as above | the shared map | Starting states overridden for that protocol |
-| `override` (shared) | `true`, `false` | `false` | `false` — a node's `fragment` / `record_fragment` win over the block. `true` — for a node that passed `nodes`, the path label decides the ClientHello shape, even if the node asked otherwise. More in [Node TLS keys and the block](#node-tls-keys-and-the-block) |
+| `override` (shared) | `true`, `false` | `false` | `false` — a node's `fragment` wins over the block. `true` — for a node that passed `nodes`, the path label decides the ClientHello shape, even if the node asked otherwise. More in [Node TLS keys and the block](#node-tls-keys-and-the-block) |
 
 **Methods.** The server receives a valid handshake in every case. Traffic after the handshake is
 untouched.
@@ -572,7 +570,7 @@ opposite decision goes to the node's next dial on that path, if it comes within 
 
 Only real handshakes to which the block's decision was applied go into a pair. Not included: a
 dial that lands on an already open session (mux, the anytls pool, XHTTP, a long QUIC session of
-`masque-client`, hysteria2, tuic, trusttunnel), and a node with its own `fragment` / `record_fragment`
+`masque-client`, hysteria2, tuic, trusttunnel), and a node with its own `fragment`
 under `override: false`. A `fragment` dropped by the `lx.detour.strip` filter does not count as the
 node's own.
 
@@ -639,7 +637,7 @@ entry for a path that the current config's map declares `never` is not applied. 
   layer. With uTLS it is protected like the others.
 - The block does not fix the relay; the fix on the relay side is `"routeOnly": true` in
   `sniffing`.
-- Not tested against sniffers other than Xray. sing-box as a relay does not reroute by sniffing
+- The methods are built around the Xray sniffer. sing-box as a relay does not reroute by sniffing
   and needs no protection. The 200 ms wait is an Xray constant; for another sniffer tune `delay`.
 - A DPI that drops a guarded handshake (treating record splitting as a signature) is not bypassed:
   the pair moves that path's label to `clean`.
@@ -680,17 +678,17 @@ split and passes with it. To start every relay with the split, add
 
 Upstream node keys work in any state of the block:
 
-- **`fragment` / `record_fragment` / `fragment_fallback_delay`** on a node work as upstream, with
+- **`fragment` / `fragment_fallback_delay`** on a node work as upstream, with
   or without the block. Under a `detour` without a kernel socket below, the `tls.fragment` filter
   of [`lx.detour.strip`](#lxdetourstrip--filters-for-a-node-without-a-kernel-socket) drops the
-  node's `fragment` by default; `record_fragment` stays, and a node without an explicit
-  `record_fragment` is then shaped by the block as if it had no split. Otherwise the block
+  node's `segment` or `disorder` split by default; `"fragment": "record"` stays, and a node without
+  it is then shaped by the block as if it had no split. Otherwise the block
   overrides them only with `"override": true`: then, for a node that passed `nodes`, the block's method goes on `suspect`
   and an unsplit ClientHello on `clean`. On a `never` path the block does nothing. QUIC has no
   node keys, so `override` has no effect there.
-- **`"record_fragment": false`** — the node asks for the ClientHello in one record. Under the
+- **`"record_fragment": false`** — the former key `record_fragment` still loads (`true` is `"fragment": "record"`), and with `false` the node asks for the ClientHello in one record. Under the
   block without `override` such a node goes unsplit on every path.
-- **REALITY nodes** — `fragment` / `record_fragment` work on them too. In upstream the REALITY
+- **REALITY nodes** — `fragment` works on them too. In upstream the REALITY
   client builds its uTLS connection on the bare socket, and these keys are silently ignored
   there. The hybrid ClientHello is 1.5–1.9 KB, which is two TCP segments. Whether a split
   helps on a network that drops that first flight is a property of that network. The other
@@ -791,6 +789,19 @@ narrow `lx.fast_fail`. An enabled `tcp_lookahead` without `lx.fast_fail` is a lo
 and what it costs, examples, load error texts, log lines and limitations are in
 [lx-connection-path.md](lx-connection-path.md#8-lxfast_fail-a-refusal-from-an-outbound-that-cannot-deliver-the-connection).
 Task: [fast fail](../SPECS/TASKS/187-FAST_FAIL/SPEC.md).
+
+## `lx.impair_profiles` — link templates for `impair`
+
+A map "name → profile" shared by every `impair` outbound of the config. A profile holds one key,
+`link_params`; an outbound, a sublink or a schedule entry takes it by name with
+`link_params.profile`.
+
+```json
+"lx": {"impair_profiles": {"metro": {"link_params": {"profile": "lte-walk", "loss": "3%"}}}}
+```
+
+📖 The keys of `link_params`, built-in profiles and load errors are in
+[lx-impair.md](lx-impair.md#profiles).
 
 ## Removed keys
 

@@ -2,7 +2,7 @@
 
 > EN: [lx-config-example.md](lx-config-example.md)
 
-Один конфиг несёт все поля outbound-фич: XHTTP-транспорт, AmneziaWG 2.0 endpoint,
+Один конфиг несёт все поля outbound-фич: XHTTP-транспорт, AmneziaWG 2.0/3.x endpoint,
 masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` у `urltest`
 и корневой блок `lx` со всеми ключами. У MASQUE и DNS-группы свои примеры — в [§4](lx-config.ru.md#4-masque--cloudflare-warp)
 и [§5](lx-config.ru.md#5-группа-dns-серверов). Блок `lx` описан в [lx-block.ru.md](lx-block.ru.md), его энергоключи — в [lx-energy.ru.md](lx-energy.ru.md).
@@ -17,7 +17,7 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
   // ─────────────────────────────────────────────────────────────────────────
   // Корневой блок `lx` (§13) — глобальные ручки форка по подсистемам.
   // lx.wg.idle действует только с build-тегом with_lx_idle_suspend (мобильный AAR);
-  // десктоп-бинарь отвергает его на старте. Остальное в lx.wg работает в любой сборке.
+  // десктоп-бинарь пропускает его с одним предупреждением. Остальное в lx.wg работает в любой сборке.
   // ─────────────────────────────────────────────────────────────────────────
   "lx": {
     "wg": {
@@ -63,7 +63,7 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
         "direct": "clean",                      //   тип носителя → never | clean | suspect; "*" — остальные типы; группы ключами нельзя
         "*": "suspect"
       },
-      "override": false,                        // дефолт: false. true — блок сильнее узловых fragment / record_fragment
+      "override": false,                        // дефолт: false. true — блок сильнее узлового fragment
       "tls": {
         "method": "record_fragment",            // дефолт: off. record_fragment | fragment | delay | off
         "delay": "300ms",                       // дефолт: 300ms. Пауза метода delay; > 0
@@ -76,8 +76,23 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
         "persist": true,                        // дефолт: false
         "detour_type": { "socks": "never" }     // дефолт: общая карта. Перекрытие для QUIC
       }
+    },
+    "impair_profiles": {                        // дефолт: нет. Именованные шаблоны линии для outbound'ов impair (§15)
+      "metro": { "link_params": { "profile": "lte-walk", "loss": "3%" } }
+    },
+    "fast_fail": {                              // дефолт: выкл. true | false | объект; неназванный ключ берёт свой дефолт (§13)
+      "auto": { "ip_version": true, "allowed_ips": true, "network": true }, // дефолт: true. true | false | объект
+      "ipv6_probe": {                           // дефолт: true. true | false | объект
+        "exclude": ["wireguard", "openvpn-client", "openconnect", "masque-client"], // дефолт: эти четыре. Типы узлов, которые не проверяются пробой
+        "addresses": ["2606:4700:4700::1111", "2001:4860:4860::8888", "2400:3200::1", "1.1.1.1", "8.8.8.8", "223.5.5.5"], // дефолт: эти шесть. Порт 443
+        "ttl": "30m",                           // дефолт: 30m. Возраст отметки, после которого трафик запускает новую пробу
+        "timeout": "5s"                         // дефолт: 5s. Сколько проба ждёт ответов
+      }
     }
   },
+
+  // sniff_guard.*.persist: true без включённого cache_file — ошибка загрузки.
+  "experimental": { "cache_file": { "enabled": true } },
 
   "outbounds": [
     // ─────────────────────────────────────────────────────────────────────────
@@ -115,6 +130,13 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
         "path": "/xhttp",                       // по умолчанию: "" (корень). Session id / seq дописываются сегментами пути
         "headers": { "X-Foo": "bar" },          // по умолчанию: нет. Доп. заголовки на каждый запрос
         "x_padding_bytes": "100-1000",          // по умолчанию: "100-1000". "min-max" или одно число — длина паддинга
+        "xmux": {                               // по умолчанию: значения ниже. Пул HTTP-соединений (§1); если объект задан, неназванный ключ — без ограничения
+          "max_connections": "3-3",             //   вместо него можно "max_concurrency"; оба сразу — ошибка загрузки
+          "h_max_request_times": "600-900",
+          "h_max_reusable_secs": "1800-3000",
+          "c_max_reuse_times": "0",             //   без ограничения
+          "h_keep_alive_period": 0              //   секунды; 0 = дефолт транспорта, отрицательное = без пингов
+        },
         "no_grpc_header": false,                // по умолчанию: false. Не слать Content-Type: application/grpc в stream-one/stream-up
 
         // ── размещение session / seq (v2) ──
@@ -154,7 +176,30 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
     },
 
     // ─────────────────────────────────────────────────────────────────────────
-    // AmneziaWG 2.0 endpoint (§2) — wireguard endpoint с обфускацией.
+    // Балансировка urltest balancer (§3). Поля конфига всегда доступны;
+    // клиентский метод GetPool требует with_lx_command.
+    // ─────────────────────────────────────────────────────────────────────────
+    {
+      "type": "urltest",
+      "tag": "auto",
+      "outbounds": ["xhttp-out", "awg-out"],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": "15m",
+      "mode": "balancer",                       // по умолчанию: fastest. fastest | balancer | failover
+      "balancer": {                             // допустим только с mode: balancer
+        "pool": 3,                              // по умолчанию: 3. 0/отсутствие → 3; эффективный = min(pool, #outbounds)
+        "pool_tolerance": 0,                    // по умолчанию: 0 (мс). 0 = держать живой пул; >0 = топ-N по задержке с гистерезисом, не больше 15000
+        // по умолчанию: значение ниже. Компоненты:
+        //   process, domain, base_domain, source_ip, dest_ip, dest_port; A|B = первый непустой.
+        //   ОТКЛЮЧИТЬ через sentinel ["none"] — никогда не пустой []
+        "sticky_hash": ["process|source_ip", "base_domain|process|dest_ip"]
+      }
+    }
+  ],
+
+  "endpoints": [
+    // ─────────────────────────────────────────────────────────────────────────
+    // AmneziaWG 2.0/3.x endpoint (§2) — wireguard endpoint с обфускацией.
     // Требует build-тег with_awg. Все AWG-поля на КОРНЕ endpoint
     // (ни одного на peer), повторяя секцию [Interface] файла awg-quick .conf.
     // ─────────────────────────────────────────────────────────────────────────
@@ -195,11 +240,11 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
       "i5": "",                                  // по умолчанию: "". CPS-пакет 5
 
       // ── masquerade-сахар (§2 → id/ip/ib) — генерирует i1 за вас.
-      //    ВЗАИМОИСКЛЮЧАЕТСЯ с явным i1 выше. Показан для справки;
-      //    в реальном конфиге используйте ЛИБО i1..i5, ЛИБО id/ip/ib, не оба. ──
-      "id": "www.google.com",                   // по умолчанию: "". Masquerade-домен (SNI/QNAME/SIP-host). Обязателен для ip=quic
-      "ip": "quic",                             // по умолчанию: "". quic | dns | stun | sip
-      "ib": "chrome",                           // по умолчанию: "". chrome | firefox | curl. Имеет смысл только с ip=quic
+      //    ВЗАИМОИСКЛЮЧАЕТСЯ с явным i1 выше: оба сразу — ошибка загрузки,
+      //    поэтому здесь эти три ключа закомментированы. ──
+      // "id": "www.google.com",                   // по умолчанию: "". Masquerade-домен (SNI/QNAME/SIP-host). Обязателен для ip=quic
+      // "ip": "quic",                             // по умолчанию: "". quic | dns | stun | sip
+      // "ib": "chrome",                           // по умолчанию: "". chrome | firefox | curl. Имеет смысл только с ip=quic
 
       // ── AmneziaWG 3.x (контейнер amnezia-awg2, protocol_version 3.x) ──
       // header_protection_key — СЕРВЕРНЫЙ (обязан совпасть с сервером); при нём
@@ -224,33 +269,10 @@ masquerade-сахар `id`/`ip`/`ib`, VLESS `encryption`, режим `balancer` 
           "persistent_keepalive_interval": "25-35" // число (WireGuard) или "min-max" секунд (AWG 3.x)
         }
       ]
-    },
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // Балансировка urltest balancer (§3). Поля конфига всегда доступны;
-    // клиентский метод GetPool требует with_lx_command.
-    // ─────────────────────────────────────────────────────────────────────────
-    {
-      "type": "urltest",
-      "tag": "auto",
-      "outbounds": ["xhttp-out", "proxy-b", "proxy-c", "proxy-d", "proxy-e"],
-      "url": "https://www.gstatic.com/generate_204",
-      "interval": "15m",
-      "mode": "balancer",                       // по умолчанию: fastest. fastest | balancer | failover
-      "balancer": {                             // допустим только с mode: balancer
-        "pool": 3,                              // по умолчанию: 3. 0/отсутствие → 3; эффективный = min(pool, #outbounds)
-        "pool_tolerance": 0,                    // по умолчанию: 0 (мс). 0 = держать живой пул; >0 = топ-N по задержке с гистерезисом
-        // по умолчанию: значение ниже. Компоненты:
-        //   process, domain, base_domain, source_ip, dest_ip, dest_port; A|B = первый непустой.
-        //   ОТКЛЮЧИТЬ через sentinel ["none"] — никогда не пустой []
-        "sticky_hash": ["process|source_ip", "base_domain|process|dest_ip"]
-      }
     }
   ]
 }
 ```
 
-Счёт полей: 26 XHTTP + 30 AmneziaWG (вкл. `id`/`ip`/`ib` и 9 ключей AWG 3.x) + 1 VLESS (`encryption`) +
-5 `urltest` (`mode` + `balancer{pool,pool_tolerance,sticky_hash}`) + 28 `lx` (9 `lx.wg` + 3 `lx.masque{idle_timeout,path_probe{enabled,targets}}` + `lx.trusttunnel.idle_timeout` + 3 `lx.detour{mtu_align,strip,except_outbounds}` + 12 `lx.sniff_guard{nodes{sni_mismatch,outbound_type},detour_type,override,tls{method,delay,persist,detour_type},quic{method,delay,persist,detour_type}}`).
-Взаимоисключающие и игнорируемые поля помечены в комментариях выше. Семантику каждого поля,
-подводные камни и статус живой проверки дают документы фич: [lx-config.ru.md](lx-config.ru.md) и ссылки из него.
+Взаимоисключающие и игнорируемые поля помечены в комментариях выше. Семантику каждого поля и
+подводные камни дают документы фич: [lx-config.ru.md](lx-config.ru.md) и ссылки из него.
