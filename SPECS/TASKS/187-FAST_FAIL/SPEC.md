@@ -193,8 +193,10 @@ approved by the owner on 2026-12-22.
     the ClientHello is ≈1.6 KB, the answer 4.8–5.7 KB, so full packets go both ways and the
     1280-byte IPv6 floor is checked too (RFC 8200 §5, RFC 8201 §4); the certificate is not checked,
     no data is sent; the IPv4 addresses of the same servers are the control: an IPv6 answer is
-    "works", an IPv4 answer without an IPv6 one within `timeout` is "fails", no answer at all
-    means the node is broken and sets no mark;
+    "works", an IPv4 answer without an IPv6 one within `timeout` is "fails"; no answer at all
+    sets no mark: a proxy node is broken and stays unknown, while through `direct` (and a tunnel
+    out of `exclude`) IPv6 passes as if there were no probe, since there is no ground to claim it
+    does not work;
   - only global IPv6 destinations are judged by the probe; `::1`, link-local, ULA, multicast,
     `::` and IPv4-mapped are not;
   - only after real traffic: the first bytes through the node over IPv4, or the first IPv6 flow to
@@ -292,7 +294,7 @@ Out of this task:
 5. L×Box built with the core on the Android emulator, `system` stack: TCP refused and moved to
    IPv4; whether an application receives the ICMP of a UDP refusal is recorded.
 
-6. The 1.15 line: the scenarios S23–S37 of ALGORITHM §10 as tests; the load errors of K6 and K8
+6. The 1.15 line: the scenarios S23–S38 of ALGORITHM §10 as tests; the load errors of K6 and K8
    by their exact text; a stand with a node without IPv6 and with a path that cuts large IPv6
    packets: IPv6 refused, the application answers over IPv4.
 

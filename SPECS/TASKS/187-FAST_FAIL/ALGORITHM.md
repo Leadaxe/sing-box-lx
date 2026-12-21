@@ -589,7 +589,8 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   included. Groups (`selector`, `urltest`) are not probed: the node a group resolves to is. `block`
   and `dns` are not probed: they open no connections.
 - **PR2. The mark.** One per outbound: unknown, works or fails, and the time it was set. A new
-  outbound starts unknown.
+  outbound starts unknown. `direct` and endpoints out of `exclude` have one more state, "no
+  answer" (PR4): no mark is set, and IPv6 passes as if there were no probe.
 - **PR3. The judgement.** Only for a global IPv6 D — the probe addresses are global, they say
   nothing of other destinations — and only after `auto` passed (P3) (Q7). Not global, and not
   judged by the probe: `::1` (loopback), `fe80::/10` (link-local), `fc00::/7` (ULA), `ff00::/8` (multicast), `::`
@@ -607,8 +608,14 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   result:
   - any IPv6 address answered → "works", the other attempts are cancelled;
   - an IPv4 address answered and no IPv6 one within `timeout` → "fails";
-  - nobody answered within `timeout`, neither IPv4 nor IPv6 → the node is broken, no mark is set:
-    it stays unknown, and the next traffic starts a probe again (Q4).
+  - nobody answered within `timeout`, neither IPv4 nor IPv6:
+    - a proxy node — the node is broken, no mark is set: it stays unknown, IPv6 through it is
+      refused (PR3), and the next traffic starts a probe again (Q4);
+    - `direct` and endpoints out of `exclude` — the probe leaves from the user's network, and
+      silence says nothing of IPv6 there: no mark is set, the state is "no answer", IPv6 passes as
+      if there were no probe, and the next traffic through the outbound starts a probe again (the
+      owner, 2026-12-22: "exactly so; there is no ground to claim something does not work" —
+      «именно так. нет основания утверждать что что-то не работает»).
   The IPv4 control replaces "the dial to the node failed" as the sign of a broken node: VLESS,
   Trojan and Shadowsocks count a connection as made before the server answers, and a broken
   REALITY would give a false "no IPv6".
@@ -668,6 +675,7 @@ otherwise.
 | S35 | a node marked "works" 40 min ago, `ttl: 30m` | TCP over IPv6 | the aged mark acts → pass; this flow starts a probe |
 | S36 | `final: direct`, the interface has only IPv4 | TCP over IPv6 to `::1` | AU1: `::1` always passes; the probe does not judge `::1` (PR3) → pass |
 | S37 | a node whose server is down, mark unknown | TCP over IPv6 | refuse (unknown); the probe gets no answer over IPv4 or IPv6 → no mark; the next traffic probes again (PR4) |
+| S38 | `final: direct`, the interface has a global IPv6 address, all probe addresses blocked in the network | TCP over IPv6 | the first flow: unknown → RST, the probe starts; no answer over IPv4 or IPv6 → "no answer"; the next IPv6 flows pass as if there were no probe and start a probe again (PR4) |
 
 ### 10.7 What to check in the code
 
@@ -706,7 +714,8 @@ Decided by AI PM on 2026-12-22, as part of §10 that the owner approves whole:
 - **Q3** (AU3) — decided: `network` judges by what the outbound declares, the same fact as the
   main pass; `http` on the 1.15 line declares UDP and is not refused.
 - **Q4** (PR4) — decided: a broken node sets no mark (unknown); the next traffic starts a probe
-  again. A broken node is told by the IPv4 control: no answer over IPv4 or IPv6 (the owner's
+  again. For `direct` and endpoints out of `exclude` no answer at all means "no answer": IPv6
+  passes (the owner's amendment of 2026-12-22). A broken node is told by the IPv4 control: no answer over IPv4 or IPv6 (the owner's
   amendment of 2026-12-22, "yes, accepted" — «да принято»).
 - **Q5** (PR5) — decided: for a `urltest`, an IPv6 flow starts a probe only for the node selected
   now; the members get probed by their own IPv4 traffic.
