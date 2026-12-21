@@ -403,10 +403,14 @@ jobs:
         run: |
           set -euo pipefail
           marker="rebuild with -tags with_lx_command"
-          if ! strings -a sing-box-baseline | grep -qF "$marker"; then
+          # Through files: with `| grep -q` grep leaves at the first match, the
+          # writer dies of SIGPIPE and pipefail turns a match into a miss.
+          strings -a sing-box-baseline > "$RUNNER_TEMP/baseline.txt"
+          strings -a sing-box > "$RUNNER_TEMP/full.txt"
+          if ! grep -qF "$marker" "$RUNNER_TEMP/baseline.txt"; then
             echo "FAIL: tagless baseline is missing the Unimplemented stub marker"; exit 1
           fi
-          if strings -a sing-box | grep -qF "$marker"; then
+          if grep -qF "$marker" "$RUNNER_TEMP/full.txt"; then
             echo "FAIL: full lx build still carries the Unimplemented stub marker"; exit 1
           fi
           echo "OK: with_lx_command toggles the handler (stub only in baseline)"
@@ -574,9 +578,13 @@ jobs:
       - name: Verify static (no libdl)
         run: |
           set -xeuo pipefail
-          file "sing-box-${{ matrix.asset }}"
-          file "sing-box-${{ matrix.asset }}" | grep -q "statically linked"
-          if strings -a "sing-box-${{ matrix.asset }}" | grep -q "libdl.so.2"; then
+          # Through files: with `| grep -q` grep leaves at the first match, the
+          # writer dies of SIGPIPE and pipefail turns a match into a miss.
+          file "sing-box-${{ matrix.asset }}" > "$RUNNER_TEMP/file.txt"
+          cat "$RUNNER_TEMP/file.txt"
+          grep -q "statically linked" "$RUNNER_TEMP/file.txt"
+          strings -a "sing-box-${{ matrix.asset }}" > "$RUNNER_TEMP/strings.txt"
+          if grep -qF "libdl.so.2" "$RUNNER_TEMP/strings.txt"; then
             echo "FAIL: libdl.so.2 reference present — not a static musl build"; exit 1
           fi
           echo "OK: statically linked, no libdl.so.2"

@@ -161,7 +161,8 @@ jobs:
         if: matrix.no_naive
         run: |
           set -xeuo pipefail
-          file "sing-box${{ matrix.ext }}" | grep -q "statically linked"
+          file "sing-box${{ matrix.ext }}" > "$RUNNER_TEMP/file.txt"
+          grep -q "statically linked" "$RUNNER_TEMP/file.txt"
 
       # Windows purego builds dlopen libcronet.dll from the exe's directory —
       # without it in the archive a naive-outbound config fails at startup with
@@ -534,9 +535,13 @@ jobs:
       - name: Verify static (no libdl)
         run: |
           set -xeuo pipefail
-          file dist/sing-box
-          file dist/sing-box | grep -q "statically linked"
-          if strings -a dist/sing-box | grep -q "libdl.so.2"; then
+          # Through files: with `| grep -q` grep leaves at the first match, the
+          # writer dies of SIGPIPE and pipefail turns a match into a miss.
+          file dist/sing-box > "$RUNNER_TEMP/file.txt"
+          cat "$RUNNER_TEMP/file.txt"
+          grep -q "statically linked" "$RUNNER_TEMP/file.txt"
+          strings -a dist/sing-box > "$RUNNER_TEMP/strings.txt"
+          if grep -qF "libdl.so.2" "$RUNNER_TEMP/strings.txt"; then
             echo "FAIL: libdl.so.2 reference present — not a static musl build"; exit 1
           fi
           echo "OK: statically linked, no libdl.so.2"
