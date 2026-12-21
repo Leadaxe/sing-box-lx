@@ -7,9 +7,9 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug, upstream code) — after a network change a `masque-client` endpoint that had fallen back to HTTP/2 often reopens the tunnel over HTTP/2 again, although HTTP/3 works on the new network |
-| Status | I (implemented) — in `lx-1.15`, not released. Checked: a unit test on a loopback HTTP/3 and HTTP/2 server, red before the fix (11 and 15 of 20 runs in two series), green after (20 of 20) |
+| Status | I (implemented) — in `lx-1.15`, not released. Checked: a unit test on a loopback HTTP/3 and HTTP/2 server, red before the fix (11 and 15 of 20 runs in two series), green after (300 of 300) |
 | Source | found while implementing [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md), 2026-12-22 ([HISTORY](HISTORY.md)) |
-| Lines | 1.15 (`lx-1.15`) only: the endpoint `masque-client` exists there. Code: `transport/http/version_reset_lx.go` and the `// lx: SPEC 199` insertion in `transport/masque/client.go` (`RestartSession`) |
+| Lines | 1.15 (`lx-1.15`) only: the endpoint `masque-client` exists there. Code: the `// lx: SPEC 199` line in `transport/masque/client.go` (`RestartSession`) |
 
 ## Problem
 
@@ -18,11 +18,15 @@ while (5 s, doubling up to 5 min). On a network change the endpoint calls the
 tunnel client's `RestartSession`, which:
 
 1. cancels the current session and wakes the reconnect loop;
-2. only then calls `ResetConnections`, which forgets the failure.
+2. only then calls `ResetConnections`, which closes the connections and forgets
+   the failure.
 
-The loop may open the next tunnel between the two steps. Then it still sees
-HTTP/3 as broken and opens the tunnel over HTTP/2, and stays there until the
-next reconnect after the backoff has run out.
+The loop may open the next tunnel between the two steps. Then:
+
+- it still sees HTTP/3 as broken and opens the tunnel over HTTP/2, and stays
+  there until the next reconnect after the backoff has run out;
+- or, when nothing was remembered, `ResetConnections` closes the tunnel that has
+  just been opened, and the endpoint reconnects once more after a second.
 
 What the user sees: the endpoint fell back to HTTP/2 on a network without UDP
 (a hotel Wi-Fi); on the next network, where UDP works, the tunnel still goes
@@ -33,22 +37,23 @@ over HTTP/2. On the stand it happened in more than half of the runs.
 | Before | Now |
 |---|---|
 | A network change may reopen the tunnel over HTTP/2 while the HTTP/3 failure of the old network is still remembered | A network change forgets the failures of HTTP/3 and HTTP/2 before the reconnect loop wakes up: the tunnel tries the configured order, HTTP/3 first |
+| The tunnel opened right after a network change may be closed at once and opened again a second later | The old connections are closed before the new tunnel is opened |
 
-`ResetConnections` still runs after that, as upstream has it: it closes the
-connections and forgets the failures once more. Nothing else changes: a
-reconnect without a network change keeps the memory of the failure, as upstream.
+`RestartSession` calls `ResetConnections` under its lock, before it wakes the
+loop. Nothing else changes: a reconnect without a network change keeps the
+memory of the failure, as upstream.
 
 ## Removal condition
 
-Upstream itself forgets the version failures before it wakes the reconnect
-loop (`ResetConnections` before `notifyStateLocked` in `RestartSession`, or the
-loop clears them itself). On every merge of `upstream/stable` look at
+Upstream itself resets the connections before it wakes the reconnect loop
+(`ResetConnections` before `notifyStateLocked` in `RestartSession`, or the loop
+resets them itself). On every merge of `upstream/stable` look at
 `RestartSession` in `transport/masque/client.go`; before removal run
 `TestRestartSessionRetriesHTTP3` in `protocol/masque`.
 
 ## Acceptance
 
-1. An endpoint with `version: 3` falls back to HTTP/2 while UDP is blocked; UDP is unblocked and the network changes: the next tunnel is over HTTP/3, every run.
+1. An endpoint with `version: 3` falls back to HTTP/2 while UDP is blocked; UDP is unblocked and the network changes: the next tunnel is over HTTP/3 and is opened once, every run.
 
 ## Related
 
