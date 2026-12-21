@@ -23,8 +23,9 @@ on:
         type: boolean
         default: false
 
+# Only the `release` job writes to the repository (its own `permissions` below).
 permissions:
-  contents: write
+  contents: read
 
 # Build tags are owned by Makefile.lx (single source of truth). The desktop/CLI build
 # uses its LX_TAGS default (which KEEPS with_clash_api — CLI binaries are driven by
@@ -629,7 +630,7 @@ jobs:
 
       - name: Setup Android NDK
         id: setup-ndk
-        uses: nttld/setup-ndk@v1
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1.6.0
         with:
           # lx: r28c = 28.2.13676358 — совпадает с локальным NDK. Прежнее `r28` не
           # алиас на последнюю ревизию, а отдельный архив от 05.02.2025.
@@ -673,6 +674,8 @@ jobs:
     # unless dry_run. The implicit success() on `needs` still applies.
     if: ${{ github.event_name == 'push' || inputs.dry_run != true }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
         with:
