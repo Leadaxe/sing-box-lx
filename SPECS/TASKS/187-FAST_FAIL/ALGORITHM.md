@@ -442,7 +442,7 @@ flow dispatcher as they are.
 ## 10. The 1.15 line: `auto` and `ipv6_probe`
 
 Status: waits for the owner's approval. The decisions it rests on are the owner's, 2026-12-21 —
-2026-12-22 (§10.8); the lines marked "open question" are not decided. On the 1.15 line §1–§9 keep
+2026-12-22, and of AI PM on the questions Q1–Q7, 2026-12-22 (§10.8). On the 1.15 line §1–§9 keep
 acting, except what this section replaces: C1–C3 (by K1–K6), C6 (by K8), the row "every other type
 passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of v1.14.10-lx.57.
 
@@ -464,8 +464,9 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   `detour` of the node do not change whether it works. Through `direct` and through an endpoint
   (a tunnel that carries the application's IP packets whole) it depends on the network up to the
   node.
-- **A10.** The stand of 2026-12-21 — 2026-12-22 on the router: on a path that cuts large packets
-  (MASQUE over HTTP/3, MTU 1440) a small HTTP exchange over IPv6 passes, a TLS handshake over IPv6
+- **A10.** The stand of 2026-12-22 on the router: on a path that cuts large packets
+  (MASQUE over HTTP/3, MTU 1440) a small HTTP exchange over IPv6 passes (a request to :80 returns
+  301), a TLS handshake over IPv6
   fails 0/3, over IPv4 passes 3/3; without a timeout of its own the failure came in 11–16 s. On a
   native IPv6 host the ClientHello with X25519MLKEM768 is ≈1.6 KB, the answer of
   2606:4700:4700::1111 is ≈4.8 KB and of 2001:4860:4860::8888 ≈5.7 KB; 2001:4860:4860::8888 gives no
@@ -520,8 +521,8 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   `true` takes all of F, the probe included. In an object a key not named is off, as on the 1.14
   line (it narrows F). The list `ip_version` admits the versions (L1) and turns on for them the
   IP-version judgements of F: `auto.ip_version` and, for IPv6, the probe. So the recommended form
-  `{"ip_version": [6]}` gives TCP over IPv6 both. *Open question Q1: the probe rides on
-  `ip_version` of the lookahead, without a key of its own.*
+  `{"ip_version": [6]}` gives TCP over IPv6 both; the probe has no key of its own in the
+  lookahead (Q1).
 - **K8.** The cross check (replaces C6), verbatim:
   - fast-fail off → `route.rules[<i>]: tcp_lookahead requires lx.fast_fail`
   - `ip_version` named, F has neither `auto.ip_version` nor the probe →
@@ -553,8 +554,8 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
     subnet routers, `0.0.0.0/0` and `::/0` while an exit node is in use. Refusal only if D is in no
     route (`outside the routes of outbound/tailscale[<tag>]`). Before the endpoint has its network
     map — pass (J3).
-  - *Open question Q2: the routes of OpenVPN, OpenConnect and `masque-client` sessions are not
-    judged, as on the 1.14 line.*
+  - The routes of OpenVPN, OpenConnect and `masque-client` sessions are not judged, as on the
+    1.14 line (Q2).
 - **AU3. `network`.** The outbound does not carry the network of the flow → refuse
   (`outbound/<type>[<tag>] does not carry UDP`, the same for TCP). The fact is the list of networks
   the main pass checks before it fails with `UDP is not supported by outbound` (`resolveOutbound`
@@ -563,7 +564,8 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   `udp_over_tcp`; `socks` 4 and 4a without `udp_over_tcp` (the client fails with
   `socks4: udp unsupported`, though the declared list has UDP); any protocol with `network: tcp`.
   A protocol with `network: udp` refuses TCP the same way. `http` on the 1.15 line declares UDP
-  (CONNECT-UDP) and is not refused. *Open question Q3: `http` is not in the list.*
+  (CONNECT-UDP) and is not refused: `network` judges by what the outbound declares, the same fact
+  as the main pass (Q3).
 - **AU4. Groups.** As J1: a `selector` by its choice; a `urltest` is refused only if every member
   is.
 - **AU5. Order.** `network`, then `ip_version`, then `allowed_ips`; the first refusal gives the
@@ -577,8 +579,7 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
 - **PR2. The mark.** One per outbound: unknown, works or fails, and the time it was set. A new
   outbound starts unknown.
 - **PR3. The judgement.** Only for a global IPv6 D — the probe addresses are global, they say
-  nothing of link-local and ULA destinations — and only after `auto` passed (P3). *Open question
-  Q7: link-local and ULA destinations are not judged by the probe.*
+  nothing of link-local and ULA destinations — and only after `auto` passed (P3) (Q7).
   - works → pass;
   - fails → refuse, `outbound/<type>[<tag>] does not carry IPv6: no TLS answer through it`;
   - unknown → refuse, `outbound/<type>[<tag>] IPv6 is not probed yet`, and a probe starts in the
@@ -590,13 +591,14 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   with the certificate is 4.8–5.7 KB — full packets back (A8, A10). The certificate is not checked,
   no data is sent, the connection is closed after the server's handshake messages. Success — any
   address answered: the mark is "works", the other attempts are cancelled. Failure — none answered
-  within `timeout`: the mark is "fails". *Open question Q4: a failure of the dial to the node
-  itself also gives "fails".*
+  within `timeout`: the mark is "fails". A probe that fails at the dial to the node itself (the
+  outbound did not reach its server) sets no mark: it stays unknown, and the next traffic starts a
+  probe again (Q4).
 - **PR5. When.** Only after real traffic through the node: the first bytes received through the
   node on a connection over IPv4, or the first IPv6 flow judged at the node with the mark unknown
   (PR3). An aged mark is probed again by the same triggers. At most one probe per outbound at a
-  time. A node without traffic is not probed. *Open question Q5: an IPv6 flow judged at a `urltest`
-  starts a probe only for the node the group selects now.*
+  time. A node without traffic is not probed. An IPv6 flow judged at a `urltest` starts a probe
+  only for the node the group selects now (Q5).
 - **PR6. `ttl`** only ages the mark. An aged mark keeps acting until a new probe, started by PR5,
   confirms or changes it.
 - **PR7. Reset to unknown.**
@@ -655,7 +657,7 @@ otherwise.
 - The trigger "first bytes over IPv4" costs a connection nothing after the first read.
 - The judgement reads the mark without waiting for a probe in flight.
 
-### 10.8 Decisions and open questions
+### 10.8 Decisions
 
 The owner's decisions of 2026-12-21 — 2026-12-22 (passed by AI PM):
 
@@ -674,26 +676,22 @@ The owner's decisions of 2026-12-21 — 2026-12-22 (passed by AI PM):
 - rejected: moving an established connection to IPv4 by Packet Too Big, a probe over HTTP on port 80,
   listing the protocols in the config, a QUIC probe (SPEC, "What we do not do").
 
-Open questions (not decided):
+Decided by AI PM on 2026-12-22, as part of §10 that the owner approves whole:
 
-- **Q1** (K7). The probe in the lookahead rides on `ip_version`, without a key of its own.
-  Recommendation: keep it so — the recommended form then gets the probe with no change.
-- **Q2** (AU2). Session routes of OpenVPN, OpenConnect, `masque-client` are not judged.
-  Recommendation: keep as on the 1.14 line.
-- **Q3** (AU3). `http` declares UDP on the 1.15 line (CONNECT-UDP) and is not refused by
-  `network`. Recommendation: judge by the list the main pass checks; a server without CONNECT-UDP
-  is the probe's question, not `auto`'s.
-- **Q4** (PR4). A failure to reach the node itself also gives "fails", and IPv6 through it stays
-  refused for up to `ttl`. Recommendation: a failed dial to the node gives unknown, so the next
-  traffic probes again.
-- **Q5** (PR5). For a `urltest`, an IPv6 flow starts a probe only for the node selected now; J1
-  still passes the group if one member passes. Recommendation: keep; the group's members get probed
-  by their own IPv4 traffic.
-- **Q6** (PR1). `sstp-client` and `ikev2-client` (tunnels of the 1.15 line without facts for `auto`)
-  are not in the default `exclude`, so they are probed and reset as endpoints. Recommendation: keep.
-- **Q7** (PR3). The probe judges only global IPv6 destinations; link-local and ULA go by `auto`
-  alone. Recommendation: keep — otherwise `direct` on a network without global IPv6 would refuse
-  the local network too.
+- **Q1** (K7) — decided: the probe in the lookahead rides on `ip_version`, without a key of its
+  own; the recommended form gets the probe with no change.
+- **Q2** (AU2) — decided: session routes of OpenVPN, OpenConnect, `masque-client` are not judged,
+  as on the 1.14 line.
+- **Q3** (AU3) — decided: `network` judges by what the outbound declares, the same fact as the
+  main pass; `http` on the 1.15 line declares UDP and is not refused.
+- **Q4** (PR4) — decided: a failed dial to the node itself sets no mark (unknown); the next traffic
+  starts a probe again.
+- **Q5** (PR5) — decided: for a `urltest`, an IPv6 flow starts a probe only for the node selected
+  now; the members get probed by their own IPv4 traffic.
+- **Q6** (PR1) — decided: `sstp-client` and `ikev2-client` are not in the default `exclude`; they
+  are probed and reset as endpoints.
+- **Q7** (PR3) — decided: the probe judges only global IPv6 destinations; link-local and ULA go by
+  `auto` alone.
 
 ### 10.9 Constants
 
