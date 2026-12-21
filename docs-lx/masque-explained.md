@@ -104,7 +104,9 @@ Upstream has a longer fallback chain: HTTP/3 → HTTP/2 → HTTP/1.1. WARP has n
 
 ### 3.2 The client remembers an HTTP/3 failure
 
-After an HTTP/3 failure the client does not try it for a while and opens the tunnel over HTTP/2 at once. The pause starts at 5 s and doubles with each further failure, up to 5 minutes. A successful HTTP/3 resets it. One random failure costs one session on HTTP/2, and a path where QUIC is always closed settles at one HTTP/3 probe every 5 minutes. This is the behavior of the upstream client.
+After an HTTP/3 failure the client does not try it for a while and opens the tunnel over HTTP/2 at once. The pause starts at 5 s and doubles with each further failure, up to 5 minutes. A successful HTTP/3 resets it. One random failure costs one session on HTTP/2, and a path where QUIC is always closed settles at one HTTP/3 probe every 5 minutes. This is the behavior of the upstream client. A network change forgets the failure: in the new network the tunnel starts with HTTP/3 again.
+
+There is also a failure that does not show: HTTP/3 opened and small packets pass, but large ones are lost, because under the tunnel there is another VPN, PPPoE or a mobile network with a smaller packet size. HTTP/2 works in such a place, since TCP splits the stream to fit the path by itself. The path probe tells these cases apart: after the tunnel comes up over HTTP/3, the core sends a small ping and a ping of the full MTU through it and, if only the small one returned, reopens the tunnel over HTTP/2 until the network changes. The probe runs when addresses are set in [`lx.masque.path_probe`](lx-block.md#lxmasque--sleep-of-masque-client-endpoints).
 
 ### 3.3 When to set the version explicitly
 
@@ -122,6 +124,8 @@ A node on top of `masque-client` gets a packet size that fits `mtu` automaticall
 ### 4.2 The outer QUIC starts with a `mtu + 51` packet
 
 The connection to the WARP server is itself QUIC and itself searches for the allowed packet size. The core starts straight at `mtu + 51` bytes (1331 at `mtu` 1280), so that an inner packet of size `mtu` fits in one datagram from the first packet and not after the first probe.
+
+The datagram has a ceiling: the client sends no QUIC packets larger than 1452 bytes, which leaves 1412 for the inner packet. So over HTTP/3 the tunnel MTU is at most 1412 even if `mtu` in the config is higher; the log says so with the WARN `mtu 1440 exceeds the HTTP/3 limit, using 1412`. Over HTTP/2 packets travel inside a TCP stream, there is no such limit, and the configured `mtu` applies.
 
 ### 4.3 The tunnel survives a stream-based `detour`
 
@@ -172,6 +176,7 @@ The fork adds:
 - a short form for WARP: `profile: cloudflare` with `private_key` and `public_key` (§1.4);
 - a ban on HTTP/1.1 with this profile: WARP has no such tunnel, and the descent to it hid the real cause of the failure (§3.1);
 - idle sleep (§5.1);
+- the path probe, forgetting the failure on a network change (§3.2) and the MTU limit over HTTP/3 (§4.2);
 - protection from sniffing on the relay (§2.2), truncation of long packets and a read deadline for a stream-based `detour` (§4.3), allowed UDP fragmentation (§4.4);
 - the HTTP version in the log and a stage in the connection test.
 
@@ -198,11 +203,12 @@ The node is written in `endpoints`, not in `outbounds`. In routes, groups and `d
 | `keep_alive_period` | — | `30s` with `cloudflare`, otherwise `10s` | keepalive period (§5.2) |
 | `on_demand` | — | `false` | pause for a node nothing refers to (§5.3) |
 | `detour` | — | — | which node or group to use to reach the endpoint (§2.2) |
+| `path_probe` | — | the shared list `lx.masque.path_probe` | the node's own addresses for the path probe; `false` turns it off for the node (§3.2) |
 | `udp_fragment` | — | fragmentation allowed | `false` forbids fragmentation of outer datagrams (§4.4) |
 
 The other connection fields (`bind_interface`, `routing_mark`, `connect_timeout`, `domain_resolver` and others) work as on any node. The full list of keys is in [protocols-transports §3](protocols-transports.md#3-masque-connect-ip--warp).
 
-Outside the node: `lx.masque.idle_timeout` is the sleep period for all `masque-client` endpoints (§5.1).
+Outside the node: `lx.masque.idle_timeout` is the sleep period for all `masque-client` endpoints (§5.1), `lx.masque.path_probe` is the shared list of addresses for the path probe (§3.2).
 
 ### 7.2 WARP with default settings
 

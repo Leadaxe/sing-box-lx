@@ -26,13 +26,14 @@ does not translate the old entry.
 
 ## Controlled parameters
 
-Three fork keys inside a `masque-client` endpoint; the node's other keys are upstream's.
+Four fork keys inside a `masque-client` endpoint; the node's other keys are upstream's.
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `profile` | `cloudflare` | none | Fills in the upstream keys WARP needs: the protocol token, plain CONNECT on h2, headers, 30 s keepalive, TLS with a neutral server name, the client certificate, the server key pin. Without it the behaviour is upstream's |
 | `private_key` | base64 | — | The registration key; required with the profile. The client certificate is issued from it at load |
 | `public_key` | base64 | — | The WARP server key; required with the profile. The server is authenticated by it |
+| `path_probe` | `{ "targets": [...] }` \| `false` | the shared list | The path probe over HTTP/3: the node's own addresses instead of `lx.masque.path_probe`, or the probe turned off. With and without the profile |
 
 With the profile the upstream key `address` is required too: WARP does not send the addresses. A
 key written in the config wins over the profile; key material given twice (`private_key` and a
@@ -40,9 +41,10 @@ client certificate in `tls`, `public_key` and a key pin in `tls`) is an error. T
 the MTU stay upstream's, and without the profile so does the keepalive (10 s). The same node can be
 written with upstream keys alone. HTTP/1.1 with the profile is a load error: WARP has no such tunnel.
 
-A global key outside the node: `lx.masque.idle_timeout` in the root `lx` block (duration ≥ 0,
+Global keys outside the node. `lx.masque.idle_timeout` in the root `lx` block (duration ≥ 0,
 off by default) — the idle time after which the tunnels of all `masque-client` endpoints go to
-sleep. The node has no key of its own.
+sleep; the node has no period of its own. `lx.masque.path_probe` — `targets` (up to 8 IP addresses, no
+probe without them) and `enabled` (default `true`): the shared list for the path probe.
 
 **With the profile the server name is a neutral popular host, not the endpoint's name.**
 Naming the MASQUE endpoint in the ClientHello is exactly what DPI cuts it off by;
@@ -98,6 +100,14 @@ application traffic → internal IP stack → IP packets → into the tunnel
   [sleep algorithm](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md).
 - **The log names the HTTP version of every session**: `tunnel established over h3`
   or `tunnel established over h2 (h3 failed: <error>)`.
+- **Over `h3` the tunnel MTU is at most 1412**: a QUIC datagram carries no more. With a larger `mtu`
+  there is a WARN line on every opening; over `h2` the configured `mtu` applies.
+- **The path probe moves the tunnel from `h3` to `h2`** if the small ping returned and the ping of the
+  full MTU did not. The result holds until a network change or a core restart. Without addresses, with
+  `version` 2 or 1 and with `disable_version_fallback: true` there is no probe. The rules are in the
+  [probe algorithm](../../TASKS/197-MASQUE_PATH_PROBE/ALGORITHM.md).
+- **A network change forgets the past `h3` failure** and the probe result before the reconnect starts:
+  the tunnel begins with `h3` again.
 - **The `h2` path uses the core's common TLS layer** like every other TLS
   node — in particular it gets ClientHello fragmentation (see [019-SNIFF_GUARD](../019-SNIFF_GUARD/FEATURE.md)). On `h3`
   the same feature sends a decoy byte instead of a split.

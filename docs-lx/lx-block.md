@@ -27,7 +27,11 @@ explicitly.
     "connected_socket": true
   },
   "masque": {
-    "idle_timeout": "5m"
+    "idle_timeout": "5m",
+    "path_probe": {
+      "enabled": true,
+      "targets": ["172.16.0.1", "2606:4700:4700::1111"]
+    }
   },
   "trusttunnel": {
     "idle_timeout": "5m"
@@ -142,18 +146,53 @@ a tunnel through `detour` has no socket of its own.
 | Key | Type | Default | What it sets |
 |---|---|---|---|
 | `idle_timeout` | duration ≥ 0 | off | Idle time for every `masque-client` endpoint: after it the tunnel is closed, and the next connection or outgoing packet brings it up again |
+| `path_probe.targets` | IP address or a list, up to 8 | none: no probe | Addresses for the path probe over HTTP/3, in the order of preference |
+| `path_probe.enabled` | bool | `true` | `false` turns the probe off for every node that uses the shared list |
 
 ```json
-"lx": { "masque": { "idle_timeout": "5m" } }
+"lx": {
+  "masque": {
+    "idle_timeout": "5m",
+    "path_probe": { "targets": ["172.16.0.1", "2606:4700:4700::1111"] }
+  }
+}
 ```
 
-One value for every `masque-client` endpoint; the node has no key of its own. Only the tunnel
+`idle_timeout` is one for every `masque-client` endpoint; the node has no sleep period of its own. Only the tunnel
 sleeps: the network stack stays and the next connection or outgoing packet wakes the tunnel, but
 WARP resets the connections opened before the sleep
 ([rules of the sleep](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md),
 [what it means in practice](masque-explained.md#5-idle-and-wake-up)).
 
-**Load error:** `lx.masque.idle_timeout must be >= 0` — a negative duration.
+**The path probe.** Sometimes HTTP/3 opens but large packets do not pass over it: the node is connected,
+yet pages do not load. After the tunnel comes up over HTTP/3, the core sends a small ping and a ping of the
+full MTU through it to every address of the list, up to three attempts one second apart; traffic flows
+meanwhile. The first address in the list that answered the small ping decides:
+
+- the full ping returned too: the tunnel stays on HTTP/3;
+- it did not: the tunnel reopens over HTTP/2 and stays there until the network changes or the core
+  restarts, with the WARN `path is too tight for HTTP/3, reopening over HTTP/2` in the log;
+- nobody answered the small one: the tunnel stays on HTTP/3, and the core repeats the probe two more times.
+
+There are no built-in addresses: without `targets` there is no probe. On WARP `172.16.0.1` answers inside
+the tunnel; for your own server give its address in the tunnel network, then the probe does not depend on
+the internet behind it. There is no probe either for a node that is not allowed to leave HTTP/3:
+`disable_version_fallback: true`, and with `version: 2` or `1`.
+
+In the node itself the `path_probe` key sets its own list instead of the shared one, and then the shared
+`enabled: false` does not affect the node, or turns the probe off for that one node:
+
+```jsonc
+{ "type": "masque-client", "tag": "office", "path_probe": { "targets": ["10.0.0.1"] } }
+{ "type": "masque-client", "tag": "warp", "path_probe": false }
+```
+
+**Load errors:**
+
+- `lx.masque.idle_timeout must be >= 0` — a negative duration;
+- `lx.masque.path_probe.targets must have at most 8 addresses, got N` — the list is too long; for a list
+  in the node the error starts with `path_probe.targets`;
+- `path_probe must be false or an object with targets` — `true` or a value of another type in the node.
 
 ## `lx.trusttunnel` — TrustTunnel outbounds
 

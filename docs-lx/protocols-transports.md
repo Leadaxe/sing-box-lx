@@ -807,7 +807,7 @@ Notes:
 ## 3.1 What it is
 
 The `masque-client` endpoint carries whole IP packets over HTTP/3 or HTTP/2 using CONNECT-IP
-([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), first of all for Cloudflare WARP. The endpoint itself is upstream (sing-box 1.15), as is the paired `masque-server`; the fork adds three keys to the client for WARP and idle sleep. HTTP/3
+([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), first of all for Cloudflare WARP. The endpoint itself is upstream (sing-box 1.15), as is the paired `masque-server`; the fork adds three keys to the client for WARP, a path probe and idle sleep. HTTP/3
 needs `with_quic`, which is in the default `LX_TAGS`. The core takes keys and addresses ready-made from the config:
 the client registers the device.
 
@@ -823,8 +823,9 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `profile` | string | — | none | `cloudflare` fills in the upstream keys that WARP needs ([§3.4](#34-what-the-cloudflare-profile-fills-in)). Without the key the behavior is upstream's. Any other value is a load error |
 | `private_key` | string (base64) | with a profile | — | the client EC private key, DER. The client certificate is issued from it at load time |
 | `public_key` | string (base64) | with a profile | — | the server PKIX public key, DER, ECDSA. The server is authenticated by it |
+| `path_probe` | object \| `false` | — | the shared list `lx.masque.path_probe` | the path probe after the tunnel comes up over HTTP/3 ([§3.7](#37-http-version)). `{ "targets": ["10.0.0.1"] }` is the node's own addresses instead of the shared list, up to 8; the shared `enabled: false` does not affect them; `false` means no probe for the node. An object without addresses equals `false`. Works with and without the profile |
 
-Either key without `profile: cloudflare` is a load error. Idle sleep is set outside the node:
+`private_key` or `public_key` without `profile: cloudflare` is a load error. Idle sleep is set outside the node:
 `lx.masque.idle_timeout` ([§3.8](#38-sleep-and-keepalive)).
 
 ## 3.3 Upstream keys
@@ -845,7 +846,7 @@ Either key without `profile: cloudflare` is a load error. Idle sleep is set outs
 | `headers` | object | — | extra request headers; `Host` sets the authority |
 | `username`, `password` | string | — | authorization on your own server |
 | `tls` | object | — | the standard TLS block: `enabled`, `server_name`, `insecure`, `disable_sni`, `fragment`, `record_fragment`, `client_certificate`, `client_key`, `certificate_public_key_sha256` and the rest |
-| `mtu` | uint32 | `1280` | userspace-stack MTU. Nodes above the endpoint (via `detour`, a group, or on a `chain` position) get a packet size that fits this `mtu` automatically: `mtu` on tunnels, `initial_packet_size` and PMTUD off on hysteria2/tuic/hysteria (at 1280: 1232 for an IPv6 server, 1252 for IPv4; [lx-block.md](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment)). The outer QUIC to the server starts at `mtu + 51` |
+| `mtu` | uint32 | `1280` | userspace-stack MTU. Nodes above the endpoint (via `detour`, a group, or on a `chain` position) get a packet size that fits this `mtu` automatically: `mtu` on tunnels, `initial_packet_size` and PMTUD off on hysteria2/tuic/hysteria (at 1280: 1232 for an IPv6 server, 1252 for IPv4; [lx-block.md](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment)). The outer QUIC to the server starts at `mtu + 51`. Over HTTP/3 the tunnel MTU is at most 1412 ([§3.7](#37-http-version)) |
 | `keep_alive_period` | duration | `10s` | keepalive period; the `cloudflare` profile sets `30s` |
 | `on_demand` | bool | `false` | pause the tunnel while nothing in routing refers to the endpoint; bring it up on use |
 | `advertise_routes` | list of prefixes | — | routes the client announces to the server |
@@ -923,6 +924,20 @@ The ClientHello on h2 is protected by the node's `tls.fragment` / `tls.record_fr
 The log names the version of each session: `tunnel established over h3` or
 `tunnel established over h2 (h3 failed: <error>)`.
 
+**The MTU over HTTP/3 is at most 1412.** An inner packet travels in one QUIC datagram, which carries
+no more. With `mtu` above 1412 the tunnel uses 1412 over h3 and the configured `mtu` over h2; each time
+it opens over h3 the log has the WARN `mtu 1440 exceeds the HTTP/3 limit, using 1412`.
+
+**The path probe** catches the case where h3 opened but large packets do not pass over it. After the
+tunnel comes up over h3, the core sends a small ping and a ping of the full MTU through it to the addresses from
+[`lx.masque.path_probe`](lx-block.md#lxmasque--sleep-of-masque-client-endpoints) or from the node's
+`path_probe`. If the small one returned and the full one did not, the log has the WARN `path is too tight for HTTP/3, reopening over HTTP/2`,
+the tunnel reopens over h2 and does not try h3 until the network changes or the core restarts. If nobody
+answered the small one, the tunnel stays on h3. Without a list of addresses there is no probe; there is none with `version: 2`
+or `1` and with `disable_version_fallback: true` either.
+
+After a network change the past h3 failure and the probe result are forgotten: the tunnel starts with h3 again.
+
 ## 3.8 Sleep and keepalive
 
 - `lx.masque.idle_timeout` is the period without packets and connections after which the tunnel sleeps;
@@ -952,7 +967,10 @@ The config is rejected at load time if:
   with tls.client_certificate and tls.client_key: the client certificate is issued from
   private_key`;
 - `public_key` together with `tls.certificate_public_key_sha256` → `public_key conflicts with
-  tls.certificate_public_key_sha256: the fingerprint is computed from public_key`.
+  tls.certificate_public_key_sha256: the fingerprint is computed from public_key`;
+- `path_probe` is neither `false` nor an object → `path_probe must be false or an object with targets`;
+- a probe list has more than 8 addresses → `path_probe.targets must have at most 8 addresses, got N`, for
+  the shared list `lx.masque.path_probe.targets must have at most 8 addresses, got N`.
 
 ## 3.10 Migrating from the `masque` outbound
 
@@ -1031,6 +1049,11 @@ keep_alive_period=30s: all defaults.)
 6. **The connection test shows a single `auth` stage**: the age and HTTP version of a live tunnel, or
    waiting for it to come up. The endpoint's loop opens the tunnel, not the connection, so there are no separate
    handshake stages.
+7. **An `mtu` above 1412 is cut to 1412 over HTTP/3.** The WARN line
+   `mtu 1440 exceeds the HTTP/3 limit, using 1412` shows it. The packet size of nodes above the endpoint is
+   computed from the configured `mtu`, so under such nodes set `mtu` to 1412 or less.
+8. **The node is connected and small requests pass, but pages and downloads hang.** The path does not pass
+   large HTTP/3 packets. Set addresses in `lx.masque.path_probe` or use `version: 2`.
 
 **📖 Status.** Checked on live WARP over `h3` and `h2` on a router (OpenWrt, arm64): `warp=on`,
 sleep and wake-up work, and nested WireGuard and AmneziaWG with `detour` to the endpoint work.

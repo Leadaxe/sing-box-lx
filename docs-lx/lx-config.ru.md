@@ -260,8 +260,8 @@ Upstream `urltest` всегда выбирает узел с наименьше�
 
 Endpoint `masque-client` подключается к Cloudflare WARP и другим серверам CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)):
 целые IP-пакеты идут поверх HTTP/3 или HTTP/2, а ядро поднимает на туннель свой userspace-стек,
-как у WireGuard-endpoint'а. Сам endpoint апстримный; форк добавляет к нему три ключа для WARP и
-сон по простою. Ключи и адреса берутся готовыми из конфига: устройство в WARP регистрирует клиент.
+как у WireGuard-endpoint'а. Сам endpoint апстримный; форк добавляет к нему три ключа для WARP,
+пробу пути и сон по простою. Ключи и адреса берутся готовыми из конфига: устройство в WARP регистрирует клиент.
 Нужен тег `with_quic` (есть в `LX_TAGS`).
 
 Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не загружается
@@ -273,9 +273,10 @@ Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не
 | `profile` | профиля нет, поведение апстримное | `cloudflare` подставляет апстримные ключи, нужные WARP (таблица ниже). Любое другое значение — ошибка загрузки |
 | `private_key` | — | Ключ регистрации WARP, base64 DER EC-ключа. Ядро при загрузке выпускает из него самоподписанный клиентский сертификат |
 | `public_key` | — | Ключ сервера WARP, base64 DER PKIX-ключа: подлинность сервера проверяется по нему, а не по имени в сертификате |
+| `path_probe` | общий список `lx.masque.path_probe` | Проба пути по HTTP/3: `{ "targets": [...] }` — свои адреса узла вместо общего списка, `false` — выключить на этом узле |
 
 С профилем обязательны `private_key`, `public_key` и апстримный `address`: адреса WARP выдаёт при
-регистрации и не присылает. Оба ключа без профиля — ошибка.
+регистрации и не присылает. `private_key` и `public_key` без профиля — ошибка.
 
 ```jsonc
 {
@@ -327,6 +328,13 @@ Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не
 - **Фрагментация внешнего UDP** разрешена по умолчанию; `udp_fragment: false` возвращает запрет.
 - **Размер пакета узлов над endpoint'ом** подгоняет под его `mtu`
   [`lx.detour.mtu_align`](lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути).
+- **MTU по HTTP/3** — не больше 1412: больший `mtu` действует только по HTTP/2, а в журнале WARN
+  `mtu 1440 exceeds the HTTP/3 limit, using 1412`.
+- **Проба пути**: если задан список `lx.masque.path_probe.targets`, ядро после подъёма по HTTP/3
+  проверяет, проходят ли пакеты полного размера, и при тесном пути переоткрывает туннель по HTTP/2
+  до смены сети. Без списка пробы нет; нет её и при `disable_version_fallback: true`. Выключить на
+  одном узле — `"path_probe": false`
+  ([как работает](protocols-transports.ru.md#37-версия-http)).
 - **Тест соединения** показывает одну стадию `auth`: возраст и версию HTTP живого
   туннеля либо ожидание его подъёма.
 - **Сон по простою**: если задан `lx.masque.idle_timeout`, туннель засыпает после
@@ -567,6 +575,7 @@ windows/386. Остальные фичи в нём без изменений.
 | `wg.buffers.receive_copy` | `memory` | `auto` \| `memory` \| `speed`: копировать принятое сообщение в малый буфер (`auto` как в апстриме — только darwin/ios; `memory` — везде; `speed` — никогда) |
 | `wg.connected_socket` | `false` | подключать сокет туннеля к адресу сервера; Linux и Android |
 | `masque.idle_timeout` | выкл | срок простоя, после которого засыпают туннели всех endpoint'ов `masque-client` |
+| `masque.path_probe` | нет списка — нет пробы | `targets` — до 8 IP-адресов для пробы пути `masque-client` по HTTP/3; `enabled` (по умолчанию `true`) выключает её у узлов без своего списка |
 | `trusttunnel.idle_timeout` | `5m` | общее окно простоя для узлов `trusttunnel` без своего `idle_timeout` |
 | `detour` | `true` | что ядро делает с узлом под `detour`: `true` — выравнивание MTU `clamp` и все фильтры strip, `false` — поведение апстрима, или объект |
 | `detour.mtu_align` | `clamp` | подгонка MTU и размера пакета узлов над туннелями: `off`, `fill`, `clamp` |
@@ -588,7 +597,10 @@ windows/386. Остальные фичи в нём без изменений.
 ```jsonc
 "lx": {
   "wg": { "idle": { "suspend": "30s", "suspend_reachable": "5m" } },
-  "masque": { "idle_timeout": "5m" },
+  "masque": {
+    "idle_timeout": "5m",
+    "path_probe": { "targets": ["172.16.0.1", "2606:4700:4700::1111"] }
+  },
   "detour": { "mtu_align": "clamp", "strip": true },
   "sniff_guard": {
     "tls":  { "method": "record_fragment" },

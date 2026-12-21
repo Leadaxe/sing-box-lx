@@ -799,7 +799,7 @@ AmneziaWG делит параметры на серверные и клиент�
 
 Endpoint `masque-client` переносит целые IP-пакеты поверх HTTP/3 или HTTP/2 через CONNECT-IP
 ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), в первую очередь для Cloudflare WARP. Сам endpoint апстримный (sing-box 1.15), как
-и парный `masque-server`; форк добавляет к клиенту три ключа для WARP и сон по простою. HTTP/3
+и парный `masque-server`; форк добавляет к клиенту три ключа для WARP, пробу пути и сон по простою. HTTP/3
 требует `with_quic`, он есть в дефолтных `LX_TAGS`. Ключи и адреса ядро берёт готовыми из конфига:
 устройство регистрирует клиент.
 
@@ -815,8 +815,9 @@ Endpoint `masque-client` переносит целые IP-пакеты пове�
 | `profile` | string | — | нет | `cloudflare` подставляет апстримные ключи, нужные WARP ([§3.4](#34-что-подставляет-профиль-cloudflare)). Без ключа поведение апстримное. Любое другое значение — ошибка загрузки |
 | `private_key` | string (base64) | с профилем | — | клиентский EC private key, DER. Из него при загрузке выпускается клиентский сертификат |
 | `public_key` | string (base64) | с профилем | — | PKIX public key сервера, DER, ECDSA. По нему проверяется подлинность сервера |
+| `path_probe` | object \| `false` | — | общий список `lx.masque.path_probe` | проба пути после подъёма по HTTP/3 ([§3.7](#37-версия-http)). `{ "targets": ["10.0.0.1"] }` — свои адреса вместо общего списка, до 8; общий `enabled: false` на них не действует; `false` — пробы у узла нет. Объект без адресов равен `false`. С профилем и без него |
 
-Оба ключа без `profile: cloudflare` — ошибка загрузки. Сон по простою задаётся вне узла:
+`private_key` и `public_key` без `profile: cloudflare` — ошибка загрузки. Сон по простою задаётся вне узла:
 `lx.masque.idle_timeout` ([§3.8](#38-сон-и-keepalive)).
 
 ## 3.3 Апстримные ключи
@@ -837,7 +838,7 @@ Endpoint `masque-client` переносит целые IP-пакеты пове�
 | `headers` | object | — | дополнительные заголовки запроса; `Host` задаёт authority |
 | `username`, `password` | string | — | авторизация на своём сервере |
 | `tls` | object | — | стандартный TLS-блок: `enabled`, `server_name`, `insecure`, `disable_sni`, `fragment`, `record_fragment`, `client_certificate`, `client_key`, `certificate_public_key_sha256` и остальные |
-| `mtu` | uint32 | `1280` | MTU userspace-стека. Узлы над endpoint'ом (через `detour`, группу или на позиции `chain`) получают размер пакета под этот `mtu` автоматически: у туннелей — `mtu`, у hysteria2/tuic/hysteria — `initial_packet_size` и выключенный PMTUD (при 1280: 1232 для IPv6-сервера, 1252 для IPv4; [lx-block.ru.md](lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)). Внешний QUIC к серверу стартует с `mtu + 51` |
+| `mtu` | uint32 | `1280` | MTU userspace-стека. Узлы над endpoint'ом (через `detour`, группу или на позиции `chain`) получают размер пакета под этот `mtu` автоматически: у туннелей — `mtu`, у hysteria2/tuic/hysteria — `initial_packet_size` и выключенный PMTUD (при 1280: 1232 для IPv6-сервера, 1252 для IPv4; [lx-block.ru.md](lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)). Внешний QUIC к серверу стартует с `mtu + 51`. По HTTP/3 MTU туннеля не больше 1412 ([§3.7](#37-версия-http)) |
 | `keep_alive_period` | duration | `10s` | период keepalive; профиль `cloudflare` ставит `30s` |
 | `on_demand` | bool | `false` | ставить туннель на паузу, пока на endpoint ничего не ссылается в маршрутизации; поднимать при обращении |
 | `advertise_routes` | список prefix | — | маршруты, которые клиент объявляет серверу |
@@ -915,6 +916,20 @@ ClientHello на h2 защищают узловые `tls.fragment` / `tls.record
 Журнал называет версию каждого сеанса: `tunnel established over h3` либо
 `tunnel established over h2 (h3 failed: <ошибка>)`.
 
+**MTU по HTTP/3 — не больше 1412.** Внутренний пакет едет в одной датаграмме QUIC, крупнее она не
+несёт. При `mtu` больше 1412 туннель по h3 работает с 1412, по h2 — с `mtu` из конфига; при каждом
+открытии по h3 в журнале WARN `mtu 1440 exceeds the HTTP/3 limit, using 1412`.
+
+**Проба пути** ловит случай, когда h3 открылся, но крупные пакеты по нему не проходят. После
+подъёма по h3 ядро шлёт через туннель маленький пинг и пинг в полный MTU на адреса из
+[`lx.masque.path_probe`](lx-block.ru.md#lxmasque--сон-endpointов-masque-client) или из `path_probe`
+узла. Маленький вернулся, а полный нет — WARN `path is too tight for HTTP/3, reopening over HTTP/2`,
+туннель переоткрывается по h2 и до смены сети или перезапуска ядра h3 не пробует. На маленький не
+ответил никто — туннель остаётся на h3. Без списка адресов пробы нет; нет её и при `version: 2`
+или `1` и при `disable_version_fallback: true`.
+
+После смены сети прошлый отказ h3 и итог пробы забываются: туннель снова начинает с h3.
+
 ## 3.8 Сон и keepalive
 
 - `lx.masque.idle_timeout` — срок без пакетов и соединений, после которого туннель засыпает;
@@ -944,7 +959,10 @@ ClientHello на h2 защищают узловые `tls.fragment` / `tls.record
   with tls.client_certificate and tls.client_key: the client certificate is issued from
   private_key`;
 - `public_key` вместе с `tls.certificate_public_key_sha256` → `public_key conflicts with
-  tls.certificate_public_key_sha256: the fingerprint is computed from public_key`.
+  tls.certificate_public_key_sha256: the fingerprint is computed from public_key`;
+- `path_probe` не `false` и не объект → `path_probe must be false or an object with targets`;
+- в списке пробы больше 8 адресов → `path_probe.targets must have at most 8 addresses, got N`, для
+  общего списка — `lx.masque.path_probe.targets must have at most 8 addresses, got N`.
 
 ## 3.10 Переход с outbound'а `masque`
 
@@ -1023,6 +1041,11 @@ keep_alive_period=30s — всё по умолчанию.)
 6. **Тест соединения показывает одну стадию `auth`**: возраст и версию HTTP живого туннеля либо
    ожидание его подъёма. Туннель открывает цикл endpoint'а, а не соединение, поэтому отдельных
    стадий рукопожатия нет.
+7. **`mtu` больше 1412 по HTTP/3 урезается до 1412.** Видно по строке WARN
+   `mtu 1440 exceeds the HTTP/3 limit, using 1412`. Узлам над endpoint'ом размер пакета считается
+   от `mtu` из конфига, поэтому под ними ставьте `mtu` не больше 1412.
+8. **Узел подключён, мелкие запросы идут, а страницы и загрузки висят.** Путь не пропускает
+   крупные пакеты HTTP/3. Задайте адреса в `lx.masque.path_probe` или поставьте `version: 2`.
 
 **📖 Статус.** Проверено на живом WARP по `h3` и `h2` на роутере (OpenWrt, arm64): `warp=on`,
 сон и пробуждение работают, вложенные WireGuard и AmneziaWG с `detour` на endpoint работают.
