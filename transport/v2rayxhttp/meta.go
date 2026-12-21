@@ -11,8 +11,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/sagernet/sing-box/log"
-
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
@@ -126,7 +124,9 @@ func normalizeMeta(opts metaOptions, mode string) (metaConfig, error) {
 		// ships method=GET on a non-packet-up node; rather than fail the WHOLE config
 		// over one bad outbound, fall back to POST (the safe default that works in
 		// every mode) and warn, so the rest of the config still loads. lx: SPEC 002.
-		log.StdLogger().Warn("v2ray-xhttp: uplink_http_method=GET is only valid in packet-up mode (mode=", mode, "); falling back to POST")
+		if opts.Warn != nil {
+			opts.Warn("uplink_http_method=GET is only valid in packet-up mode (mode=" + mode + "), falling back to POST")
+		}
 		m.uplinkHTTPMethod = http.MethodPost
 	}
 
@@ -182,6 +182,9 @@ type metaOptions struct {
 	XPaddingMethod       string
 	ScMaxEachPostBytes   string
 	ScMinPostsIntervalMs string
+
+	// Warn receives what the user should know about a value replaced here.
+	Warn func(message string)
 }
 
 // predefinedSessionTables are the named alphabets a session_table may reference,
