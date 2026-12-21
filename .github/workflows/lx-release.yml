@@ -140,22 +140,22 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           GOMIPS: ${{ matrix.gomips }}
         run: |
-          TAGS="$(make -f Makefile.lx -s lx-print-tags)"
+          DROP=""
           if [ "${{ matrix.legacy_win7 }}" = "true" ]; then
             # cronet-go (with_naive_outbound) has no windows/386 build — drop it.
-            TAGS="${TAGS/with_naive_outbound,/}"
+            DROP="with_naive_outbound"
             # No daemon on the legacy build (owner decision): the Windows service
             # installer is not implemented and neither is log rotation, so the
             # subcommand would exist without the pieces that make it a daemon.
             # with_lx_command STAYS — LxBox's URLTestOutbound/GetRules ride that
             # tag and are unrelated to lxd/ (they live in daemon/, libbox/).
-            TAGS="${TAGS/with_lxd,/}"
+            DROP="$DROP with_lxd"
           fi
           if [ "${{ matrix.no_naive }}" = "true" ]; then
             # No cronet for this target at all: drop naive AND its purego loader.
-            TAGS="${TAGS/with_naive_outbound,/}"
-            TAGS="${TAGS/with_purego,/}"
+            DROP="with_naive_outbound with_purego"
           fi
+          TAGS="$(make -f Makefile.lx -s lx-print-tags LX_TAGS_DROP="$DROP")"
           make -f Makefile.lx lx-build \
             LX_TAGS="$TAGS" \
             LX_VERSION="${{ steps.ver.outputs.version }}" \
@@ -268,8 +268,7 @@ jobs:
           # cronet loader — CGO links the static libcronet.a from the lib module;
           # with_naive_outbound stays. (Makefile lx-build pins CGO_ENABLED=0, so
           # build directly, like build_linux_musl.)
-          TAGS="$(make -f Makefile.lx -s lx-print-tags)"
-          TAGS="${TAGS/with_purego,/}"
+          TAGS="$(make -f Makefile.lx -s lx-print-tags LX_TAGS_DROP=with_purego)"
           mkdir -p dist
           go build -v -trimpath -tags "$TAGS" \
             -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=${{ steps.ver.outputs.version }}' -checklinkname=0 -s -w -buildid=" \
@@ -341,9 +340,7 @@ jobs:
           # (the VERSION its script pins, 1.27.x on the 1.15 line); the other
           # assets stay on go.version. Check that the patched Go is the one in use.
           test "$(go env GOVERSION)" = "go$(sed -n 's/^VERSION="\(.*\)"$/\1/p' .github/setup_go_for_macos1013.sh)"
-          TAGS="$(make -f Makefile.lx -s lx-print-tags)"
-          TAGS="${TAGS/with_purego,/}"
-          TAGS="${TAGS/with_naive_outbound,/}"
+          TAGS="$(make -f Makefile.lx -s lx-print-tags LX_TAGS_DROP="with_purego with_naive_outbound")"
           mkdir -p dist-legacy
           go build -v -trimpath -tags "$TAGS" \
             -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=${{ steps.ver.outputs.version }}' -X 'github.com/sagernet/sing-box/lxd.releasePlatformOverride=darwin-amd64-legacy-macos-10.13' -checklinkname=0 -s -w -buildid=" \
