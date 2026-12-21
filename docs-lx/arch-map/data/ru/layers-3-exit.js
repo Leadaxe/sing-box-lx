@@ -191,7 +191,7 @@ ARCHMAP.layers.push(
           { t: "Профиль WARP", d: "При profile: cloudflare хватает трёх ключей: profile, private_key, public_key. Ядро разворачивает их в настройки апстрима: адрес, заголовки, клиентский сертификат, ключ сервера.", src: "core:option/masque_client_lx.go#ExpandLXProfile", lx: true },
           { t: "Версия HTTP", d: "Если конфиг разрешает HTTP/3, сначала пробуется он, затем HTTP/2, затем HTTP/1.1. Неудавшийся HTTP/3 какое-то время пропускается.", src: "core:transport/http/tunnel_client.go#openTunnel" },
           { t: "Адрес и маршруты", d: "Берутся из конфига или приходят от сервера. На пакет к адресу вне маршрутов туннель отвечает, что маршрута нет.", src: "core:transport/masque/client.go#handleAddressAssign" },
-          { t: "MTU поверх HTTP/3", d: "Внутренний пакет должен поместиться в один пакет QUIC, поэтому поверх HTTP/3 MTU туннеля не больше 1412. Поверх HTTP/2 действует значение из конфига.", src: "core:transport/masque/client_mtu_lx.go#TunnelMTULx", lx: true },
+          { t: "MTU поверх HTTP/3", d: "Внутренний пакет должен поместиться в один пакет QUIC, поэтому поверх HTTP/3 MTU туннеля не больше 1408. Поверх HTTP/2 действует значение из конфига.", src: "core:transport/masque/client_mtu_lx.go#TunnelMTULx", lx: true },
           { t: "Проверка пути", d: "Если заданы адреса для path_probe, туннель поверх HTTP/3 отправляет маленький и большой ping. Если возвращается только маленький, путь слишком узкий, и туннель открывается заново поверх HTTP/2.", src: "core:transport/masque/client_path_probe_lx.go#ReopenHTTP2Lx", lx: true },
           { t: "Сон по простою", d: "Простаивающий туннель закрывается. Первый пакет или соединение будит его; до 512 пакетов ждут в очереди и уходят, когда туннель готов.", src: "core:protocol/masque/idle_lx.go#idleLx", lx: true },
           { t: "Смена сети", d: "Старое соединение сбрасывается, а память о неудачах версий HTTP очищается до переподключения. В новой сети всё снова начинается с HTTP/3.", src: "core:transport/masque/client.go#RestartSession", lx: true },
@@ -349,7 +349,7 @@ ARCHMAP.layers.push(
         iface: "lx.detour",
         src: ["core:box_lx_detour.go#withoutIgnoredUnderDetour", "core:option/lx_detour.go"],
         inside: [
-          { t: "MTU вложенных туннелей", d: "До создания узлов ядро проходит по ссылкам detour и уменьшает размер пакета внутреннего туннеля, чтобы он помещался во внешний. Для группы берётся наименьшее значение её узлов, для MASQUE поверх HTTP/3 — не больше 1412.", src: "core:common/lxmtu/graph.go#Align", lx: true },
+          { t: "MTU вложенных туннелей", d: "До создания узлов ядро проходит по ссылкам detour и уменьшает размер пакета внутреннего туннеля, чтобы он помещался во внешний. Для группы берётся наименьшее значение её узлов, для MASQUE поверх HTTP/3 — не больше 1408.", src: "core:common/lxmtu/graph.go#Align", lx: true },
           { t: "Приёмы TLS, которым нужен сокет", d: "У такого узла нет собственного сокета ОС к серверу, поэтому фрагментация ClientHello по сегментам, tls_spoof и kTLS пропускаются, а системный TLS Apple заменяется обычным. Деление на записи TLS остаётся.", src: "core:common/tls/lx_detour_lx.go#lxDetourDecide", lx: true }
         ]
       }

@@ -330,9 +330,9 @@ Without the profile the endpoint connects to your own server per RFC 9484, for e
 - **Outer UDP fragmentation** is allowed by default; `udp_fragment: false` brings the ban back.
 - **The packet size of nodes above the endpoint** is fitted to its `mtu` by
   [`lx.detour.mtu_align`](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment).
-- **The MTU over HTTP/3** is at most 1412: a larger `mtu` works only over HTTP/2, and the log has the WARN
-  `mtu 1440 exceeds the HTTP/3 limit, using 1412`. The packet size of nodes above is counted from no more than
-  1412 as well, unless `version` is `2` or `1`.
+- **The MTU over HTTP/3** is at most 1408: a larger `mtu` works only over HTTP/2, and the log has the WARN
+  `mtu 1440 exceeds the HTTP/3 limit, using 1408`. The packet size of nodes above is counted from no more than
+  1408 as well, unless `version` is `2` or `1`.
 - **The path probe**: if the list `lx.masque.path_probe.targets` is set, the core checks after the tunnel comes up over HTTP/3
   whether full-size packets pass, and on a tight path reopens the tunnel over HTTP/2
   until the network changes. Without the list there is no probe; there is none with `disable_version_fallback: true` either. To turn it off for

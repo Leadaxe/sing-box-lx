@@ -26,7 +26,7 @@ Status: approved by the owner 2026-12-22 together with the values of section 2.
 |---|---|---|
 | Attempts of each ping | 3 | owner |
 | Second repeat without a verdict | 15 s after the first repeat | owner |
-| Full-size ping | an IP packet exactly as large as the MTU of the tunnel over HTTP/3 (after [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md): `min(mtu, 1412)`) | owner ("the whole mtu") |
+| Full-size ping | an IP packet exactly as large as the MTU of the tunnel over HTTP/3 (after [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md): `min(mtu, 1408)`) | owner ("the whole mtu") |
 | Small ping | an IP packet of 64 bytes for IPv4, 84 for IPv6 | approved by the owner 2026-12-22 |
 | Wait for one attempt | 1 s | approved by the owner 2026-12-22 |
 | Targets in one list | at most 8 | approved by the owner 2026-12-22 |

@@ -191,7 +191,7 @@ ARCHMAP.layers.push(
           { t: "WARP profile", d: "With profile: cloudflare three keys are enough: profile, private_key, public_key. The core expands them into the upstream settings: address, headers, client certificate, the server's key.", src: "core:option/masque_client_lx.go#ExpandLXProfile", lx: true },
           { t: "HTTP version", d: "If the config allows HTTP/3, it is tried first, then HTTP/2, then HTTP/1.1. A failed HTTP/3 is skipped for a while.", src: "core:transport/http/tunnel_client.go#openTunnel" },
           { t: "Address and routes", d: "They come from the config or from the server. A packet to an address outside the routes gets the reply that there is no route.", src: "core:transport/masque/client.go#handleAddressAssign" },
-          { t: "MTU over HTTP/3", d: "One inner packet has to fit into one QUIC packet, so over HTTP/3 the tunnel's MTU is no more than 1412. Over HTTP/2 the configured value applies.", src: "core:transport/masque/client_mtu_lx.go#TunnelMTULx", lx: true },
+          { t: "MTU over HTTP/3", d: "One inner packet has to fit into one QUIC packet, so over HTTP/3 the tunnel's MTU is no more than 1408. Over HTTP/2 the configured value applies.", src: "core:transport/masque/client_mtu_lx.go#TunnelMTULx", lx: true },
           { t: "Path probe", d: "If path_probe targets are set, the tunnel over HTTP/3 sends a small and a large ping. If only the small one returns, the path is too tight, and the tunnel opens again over HTTP/2.", src: "core:transport/masque/client_path_probe_lx.go#ReopenHTTP2Lx", lx: true },
           { t: "Sleep on idle", d: "An idle tunnel closes. The first packet or connection wakes it; up to 512 packets wait in a queue and go out when the tunnel is ready.", src: "core:protocol/masque/idle_lx.go#idleLx", lx: true },
           { t: "Network change", d: "The old connection is dropped and the memory of failed HTTP versions is cleared before the tunnel reconnects. The new network starts with HTTP/3 again.", src: "core:transport/masque/client.go#RestartSession", lx: true },
@@ -349,7 +349,7 @@ ARCHMAP.layers.push(
         iface: "lx.detour",
         src: ["core:box_lx_detour.go#withoutIgnoredUnderDetour", "core:option/lx_detour.go"],
         inside: [
-          { t: "MTU of nested tunnels", d: "Before the nodes are created, the core walks the detour links and reduces the packet size of each inner tunnel so that it fits into the outer one. For a group the smallest value of its nodes counts, for MASQUE over HTTP/3 no more than 1412.", src: "core:common/lxmtu/graph.go#Align", lx: true },
+          { t: "MTU of nested tunnels", d: "Before the nodes are created, the core walks the detour links and reduces the packet size of each inner tunnel so that it fits into the outer one. For a group the smallest value of its nodes counts, for MASQUE over HTTP/3 no more than 1408.", src: "core:common/lxmtu/graph.go#Align", lx: true },
           { t: "TLS techniques that need a socket", d: "Such a node has no OS socket of its own to the server, so ClientHello fragmentation by segments, tls_spoof and kTLS are skipped, and Apple's system TLS is replaced with the regular one. Splitting into TLS records stays.", src: "core:common/tls/lx_detour_lx.go#lxDetourDecide", lx: true }
         ]
       }

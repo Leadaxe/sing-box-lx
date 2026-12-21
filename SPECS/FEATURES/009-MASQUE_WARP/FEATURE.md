@@ -100,9 +100,9 @@ application traffic → internal IP stack → IP packets → into the tunnel
   [sleep algorithm](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md).
 - **The log names the HTTP version of every session**: `tunnel established over h3`
   or `tunnel established over h2 (h3 failed: <error>)`.
-- **Over `h3` the tunnel MTU is at most 1412**: a QUIC datagram carries no more. With a larger `mtu`
+- **Over `h3` the tunnel MTU is at most 1408**: a QUIC datagram carries no more. With a larger `mtu`
   there is a WARN line on every opening; over `h2` the configured `mtu` applies. The packet size of nodes
-  above the endpoint is counted from no more than 1412 while `h3` is available to it.
+  above the endpoint is counted from no more than 1408 while `h3` is available to it.
 - **The path probe moves the tunnel from `h3` to `h2`** if the small ping returned and the ping of the
   full MTU did not. The result holds until a network change or a core restart. Without addresses, with
   `version` 2 or 1 and with `disable_version_fallback: true` there is no probe. The rules are in the
@@ -180,7 +180,7 @@ application traffic → internal IP stack → IP packets → into the tunnel
 | [146 — MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE](../../TASKS/146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) | Dumps of 2026-11-01 (#61, #50): `Box.Close` stood behind `Outbound.Close` on `runMu`, which was held by an h3 dial through a detour — quic-go waited for the listener on a conn without a working `SetReadDeadline` (vless XUDP over ws). A deadline wrapper on the detour conn; `Close` cancels the connect and does not take `runMu` | I |
 | [150 — QUIC_DETOUR_OVERSIZE_DATAGRAM](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) | Report by zomg 2026-11-01: h3 through any stream `detour` died 1–5 s after the handshake — WARP sends PMTUD probes of 1453–1462 bytes above the 1452 that quic-go announces, the kernel socket truncates them, while vless/XUDP return `io.ErrShortBuffer`, which is fatal for quic-go. `common/lxdatagram.TruncateReads` gives the detour conn the semantics of the kernel; the same seam for upstream hysteria2/tuic | I |
 | [152 — TUNNEL_SESSION_INTERNAL_UNDERLAY](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) | Analysis of 2026-11-03: `masque` behind a selector without `interrupt_exist_connections` stayed on the old node after the selection changed — the session underlay was dialed in the context of the first user connection and was considered external. `dialer.NewSessionDialerLx` on the underlay dialer (like upstream `ContextForMultiplexSession` for mux); the same seam for trusttunnel and, through `lxdatagram.Dialer`, for hysteria2/tuic | I |
-| [196 — MASQUE_H3_MTU_LIMIT](../../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md) | The 1.15 line, issue #100: while the tunnel of `masque-client` is over HTTP/3 its MTU is at most 1412 (a QUIC datagram carries no more), with a WARN line; over HTTP/2 the configured `mtu`. Nodes above the endpoint are aligned to the same limit | I |
+| [196 — MASQUE_H3_MTU_LIMIT](../../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md) | The 1.15 line, issue #100: while the tunnel of `masque-client` is over HTTP/3 its MTU is at most 1408 (a QUIC datagram carries no more), with a WARN line; over HTTP/2 the configured `mtu`. Nodes above the endpoint are aligned to the same limit | I |
 | [197 — MASQUE_PATH_PROBE](../../TASKS/197-MASQUE_PATH_PROBE/SPEC.md) | The 1.15 line, issue #101: a probe of the path after the tunnel comes up over HTTP/3 — a small ping and a full-size one to the targets of `lx.masque.path_probe`; a tight path moves the tunnel to HTTP/2 | I |
 | [199 — MASQUE_RESTART_VERSION_MARKS](../../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.md) | The 1.15 line, hotfix: a network change clears the remembered HTTP/3 failure before the reconnect starts, so `masque-client` tries HTTP/3 first in the new network | I |
 

@@ -61,7 +61,7 @@ Capacity is how many bytes of an IP packet a node will carry for the node above 
 
 | Node below | Capacity |
 |---|---|
-| `wireguard` endpoint, `masque`, `openvpn-client`, `openconnect` | the effective `mtu` — after its own alignment, recursively downward. For `openvpn-client` and `openconnect` without `mtu` — no limit: what value they negotiate is unknown. A `masque-client` that may use HTTP/3 (`version` not set or 3) carries at most 1412 ([196 R7](../196-MASQUE_H3_MTU_LIMIT/SPEC.md)) |
+| `wireguard` endpoint, `masque`, `openvpn-client`, `openconnect` | the effective `mtu` — after its own alignment, recursively downward. For `openvpn-client` and `openconnect` without `mtu` — no limit: what value they negotiate is unknown. A `masque-client` that may use HTTP/3 (`version` not set or 3) carries at most 1408 ([196 R7](../196-MASQUE_H3_MTU_LIMIT/SPEC.md)) |
 | `tailscale` endpoint | `system_interface_mtu`, otherwise 1280 |
 | `selector`, `urltest` | the minimum over all members, recursively (§5) |
 | chain hop `<chain>#<i>` | the minimum of its own position and the hop below: a position may be disabled or select `direct`, and the node above must fit in any state; hop 0 — its position |

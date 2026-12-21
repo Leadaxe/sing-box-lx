@@ -125,7 +125,7 @@ A node on top of `masque-client` gets a packet size that fits `mtu` automaticall
 
 The connection to the WARP server is itself QUIC and itself searches for the allowed packet size. The core starts straight at `mtu + 51` bytes (1331 at `mtu` 1280), so that an inner packet of size `mtu` fits in one datagram from the first packet and not after the first probe.
 
-The datagram has a ceiling: the client sends no QUIC packets larger than 1452 bytes, which leaves 1412 for the inner packet. So over HTTP/3 the tunnel MTU is at most 1412 even if `mtu` in the config is higher; the log says so with the WARN `mtu 1440 exceeds the HTTP/3 limit, using 1412`. Over HTTP/2 packets travel inside a TCP stream, there is no such limit, and the configured `mtu` applies.
+The datagram has a ceiling: the client sends no QUIC packets larger than 1452 bytes, which leaves 1408 for the inner packet. So over HTTP/3 the tunnel MTU is at most 1408 even if `mtu` in the config is higher; the log says so with the WARN `mtu 1440 exceeds the HTTP/3 limit, using 1408`. Over HTTP/2 packets travel inside a TCP stream, there is no such limit, and the configured `mtu` applies.
 
 ### 4.3 The tunnel survives a stream-based `detour`
 

@@ -100,9 +100,9 @@ endpoint'а, удалён: конфиг с `"type": "masque"` не загруж�
   [алгоритме сна](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.ru.md).
 - **Журнал называет версию HTTP каждого сеанса**: `tunnel established over h3`
   либо `tunnel established over h2 (h3 failed: <ошибка>)`.
-- **По `h3` MTU туннеля не больше 1412**: больше датаграмма QUIC не несёт. При большем `mtu` — строка
+- **По `h3` MTU туннеля не больше 1408**: больше датаграмма QUIC не несёт. При большем `mtu` — строка
   WARN при каждом открытии; по `h2` действует `mtu` из конфига. Размер пакета узлов над endpoint'ом
-  считается не больше чем от 1412, пока ему доступен `h3`.
+  считается не больше чем от 1408, пока ему доступен `h3`.
 - **Проба пути уводит туннель с `h3` на `h2`**, если маленький пинг вернулся, а пинг в полный MTU нет.
   Итог держится до смены сети или перезапуска ядра. Без адресов, при `version` 2 или 1 и при
   `disable_version_fallback: true` пробы нет. Правила — в
@@ -179,7 +179,7 @@ endpoint'а, удалён: конфиг с `"type": "masque"` не загруж�
 | [146 — MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE](../../TASKS/146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.ru.md) | Дампы 2026-11-01 (#61, #50): `Box.Close` стоял за `Outbound.Close` на `runMu`, который держал h3-dial через detour — quic-go ждал слушателя на conn без рабочего `SetReadDeadline` (vless XUDP над ws). Дедлайн-обёртка на detour-conn; `Close` отменяет connect и не берёт `runMu` | I |
 | [150 — QUIC_DETOUR_OVERSIZE_DATAGRAM](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) | Отчёт zomg 2026-11-01: h3 через любой потоковый `detour` умирал через 1–5 с после хендшейка — WARP шлёт PMTUD-зонды 1453–1462 байт сверх объявленных quic-go 1452, сокет ядра их усекает, а vless/XUDP отдают `io.ErrShortBuffer`, фатальный для quic-go. `common/lxdatagram.TruncateReads` даёт detour-conn семантику ядра; тот же шов у апстримных hysteria2/tuic | I |
 | [152 — TUNNEL_SESSION_INTERNAL_UNDERLAY](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.ru.md) | Разбор 2026-11-03: `masque` за селектором без `interrupt_exist_connections` оставался на старом узле после смены выбора — подложка сессии дайлилась в контексте первого пользовательского соединения и считалась внешней. `dialer.NewSessionDialerLx` на дайлере подложки (как апстримный `ContextForMultiplexSession` у mux); тот же шов у trusttunnel и через `lxdatagram.Dialer` у hysteria2/tuic | I |
-| [196 — MASQUE_H3_MTU_LIMIT](../../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md) | Линия 1.15, issue #100: пока туннель `masque-client` по HTTP/3, его MTU не выше 1412 (больше датаграмма QUIC не несёт), со строкой WARN; по HTTP/2 — `mtu` из конфига. Узлы над endpoint'ом выравниваются под тот же предел | I |
+| [196 — MASQUE_H3_MTU_LIMIT](../../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md) | Линия 1.15, issue #100: пока туннель `masque-client` по HTTP/3, его MTU не выше 1408 (больше датаграмма QUIC не несёт), со строкой WARN; по HTTP/2 — `mtu` из конфига. Узлы над endpoint'ом выравниваются под тот же предел | I |
 | [197 — MASQUE_PATH_PROBE](../../TASKS/197-MASQUE_PATH_PROBE/SPEC.ru.md) | Линия 1.15, issue #101: проба пути после подъёма туннеля по HTTP/3 — маленький пинг и пинг полного размера по адресам из `lx.masque.path_probe`; тесный путь переводит туннель на HTTP/2 | I |
 | [199 — MASQUE_RESTART_VERSION_MARKS](../../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.ru.md) | Линия 1.15, хотфикс: смена сети забывает прошлый отказ HTTP/3 до начала переподключения, и `masque-client` в новой сети сначала пробует HTTP/3 | I |
 

@@ -846,7 +846,7 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `headers` | object | — | extra request headers; `Host` sets the authority |
 | `username`, `password` | string | — | authorization on your own server |
 | `tls` | object | — | the standard TLS block: `enabled`, `server_name`, `insecure`, `disable_sni`, `fragment`, `record_fragment`, `client_certificate`, `client_key`, `certificate_public_key_sha256` and the rest |
-| `mtu` | uint32 | `1280` | userspace-stack MTU. Nodes above the endpoint (via `detour`, a group, or on a `chain` position) get a packet size that fits this `mtu` automatically: `mtu` on tunnels, `initial_packet_size` and PMTUD off on hysteria2/tuic/hysteria (at 1280: 1232 for an IPv6 server, 1252 for IPv4; [lx-block.md](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment)). The outer QUIC to the server starts at `mtu + 51`. Over HTTP/3 the tunnel MTU is at most 1412, and so is the size counted for the nodes above unless `version` is `2` or `1` ([§3.7](#37-http-version)) |
+| `mtu` | uint32 | `1280` | userspace-stack MTU. Nodes above the endpoint (via `detour`, a group, or on a `chain` position) get a packet size that fits this `mtu` automatically: `mtu` on tunnels, `initial_packet_size` and PMTUD off on hysteria2/tuic/hysteria (at 1280: 1232 for an IPv6 server, 1252 for IPv4; [lx-block.md](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment)). The outer QUIC to the server starts at `mtu + 51`. Over HTTP/3 the tunnel MTU is at most 1408, and so is the size counted for the nodes above unless `version` is `2` or `1` ([§3.7](#37-http-version)) |
 | `keep_alive_period` | duration | `10s` | keepalive period; the `cloudflare` profile sets `30s` |
 | `on_demand` | bool | `false` | pause the tunnel while nothing in routing refers to the endpoint; bring it up on use |
 | `advertise_routes` | list of prefixes | — | routes the client announces to the server |
@@ -930,9 +930,9 @@ The ClientHello on h2 is protected by the node's `tls.fragment` / `tls.record_fr
 The log names the version of each session: `tunnel established over h3` or
 `tunnel established over h2 (h3 failed: <error>)`.
 
-**The MTU over HTTP/3 is at most 1412.** An inner packet travels in one QUIC datagram, which carries
-no more. With `mtu` above 1412 the tunnel uses 1412 over h3 and the configured `mtu` over h2; each time
-it opens over h3 the log has the WARN `mtu 1440 exceeds the HTTP/3 limit, using 1412`.
+**The MTU over HTTP/3 is at most 1408.** An inner packet travels in one QUIC datagram, which carries
+no more. With `mtu` above 1408 the tunnel uses 1408 over h3 and the configured `mtu` over h2; each time
+it opens over h3 the log has the WARN `mtu 1440 exceeds the HTTP/3 limit, using 1408`.
 
 **The path probe** catches the case where h3 opened but large packets do not pass over it. After the
 tunnel comes up over h3, the core sends a small ping and a ping of the full MTU through it to the addresses from
@@ -1055,8 +1055,8 @@ keep_alive_period=30s: all defaults.)
 6. **The connection test shows a single `auth` stage**: the age and HTTP version of a live tunnel, or
    waiting for it to come up. The endpoint's loop opens the tunnel, not the connection, so there are no separate
    handshake stages.
-7. **An `mtu` above 1412 is cut to 1412 over HTTP/3.** The WARN line
-   `mtu 1440 exceeds the HTTP/3 limit, using 1412` shows it.
+7. **An `mtu` above 1408 is cut to 1408 over HTTP/3.** The WARN line
+   `mtu 1440 exceeds the HTTP/3 limit, using 1408` shows it.
 8. **The node is connected and small requests pass, but pages and downloads hang.** The path does not pass
    large HTTP/3 packets. Set addresses in `lx.masque.path_probe` or use `version: 2`.
 
