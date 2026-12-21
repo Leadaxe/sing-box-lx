@@ -1,0 +1,98 @@
+//go:build with_wireguard
+
+// lx: SPECS/TASKS/198-TOOLS_ENDPOINT_START
+//
+// The `tools` commands stop after PreStart, and a WireGuard endpoint brings
+// its device up only at post-start, so `tools fetch -o <endpoint>` was refused
+// as "WireGuard is not ready yet". Box.StartToolsEndpoint brings the endpoint
+// of -o and its detour endpoints up after PreStart, and nothing else.
+//
+// The peers point at dead loopback ports: the device comes up without a
+// handshake, and a packet socket on the netstack needs none, so the check is
+// whether the endpoint still refuses as not ready. No traffic leaves the host.
+package startclose
+
+import (
+	"context"
+	"net/netip"
+	"testing"
+
+	box "github.com/sagernet/sing-box"
+	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/json/badoption"
+	M "github.com/sagernet/sing/common/metadata"
+
+	"github.com/stretchr/testify/require"
+)
+
+func toolsTestEndpoint(t *testing.T, tag, address, detour string, port uint16) option.Endpoint {
+	privateKey, _ := genKeyPair(t)
+	_, peerPublicKey := genKeyPair(t)
+	options := &option.WireGuardEndpointOptions{
+		MTU:        1408,
+		Address:    badoption.Listable[netip.Prefix]{netip.MustParsePrefix(address)},
+		PrivateKey: privateKey,
+		Peers: []option.WireGuardPeer{{
+			Address:    "127.0.0.1",
+			Port:       port,
+			PublicKey:  peerPublicKey,
+			AllowedIPs: option.LegacyListable[netip.Prefix]{netip.MustParsePrefix("0.0.0.0/0")},
+		}},
+	}
+	options.Detour = detour
+	return option.Endpoint{Type: C.TypeWireGuard, Tag: tag, Options: options}
+}
+
+// notReady reports whether the endpoint refuses a packet socket as not ready.
+func notReady(t *testing.T, instance *box.Box, tag string) bool {
+	t.Helper()
+	outbound, loaded := instance.Outbound().Outbound(tag)
+	require.True(t, loaded, tag)
+	conn, err := outbound.ListenPacket(context.Background(), M.ParseSocksaddrHostPort("10.99.0.1", 53))
+	if err != nil {
+		require.Contains(t, err.Error(), "not ready", tag)
+		return true
+	}
+	conn.Close()
+	return false
+}
+
+func TestToolsEndpointStart_LX(t *testing.T) {
+	ctx, cancel := context.WithCancel(include.Context(context.Background()))
+	defer cancel()
+	instance, err := box.New(box.Options{
+		Context: ctx,
+		Options: option.Options{
+			Log: &option.LogOptions{Level: "warning"},
+			Endpoints: []option.Endpoint{
+				toolsTestEndpoint(t, "wg-top", "10.81.0.2/32", "wg-base", 21001),
+				toolsTestEndpoint(t, "wg-base", "10.81.1.2/32", "", 21002),
+				toolsTestEndpoint(t, "wg-other", "10.81.2.2/32", "", 21003),
+			},
+			Outbounds: []option.Outbound{{Type: C.TypeDirect, Tag: "direct"}},
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, instance.PreStart())
+	defer instance.Close()
+
+	for _, tag := range []string{"wg-top", "wg-base", "wg-other"} {
+		require.True(t, notReady(t, instance, tag), "%s is up after PreStart alone", tag)
+	}
+
+	// An outbound tag and an empty tag start nothing and are not an error.
+	require.NoError(t, instance.StartToolsEndpoint(""))
+	require.NoError(t, instance.StartToolsEndpoint("direct"))
+	require.NoError(t, instance.StartToolsEndpoint("no-such-tag"))
+	for _, tag := range []string{"wg-top", "wg-base", "wg-other"} {
+		require.True(t, notReady(t, instance, tag), "%s was started by an outbound or empty tag", tag)
+	}
+
+	// The named endpoint and its detour endpoint come up; the other one does not.
+	require.NoError(t, instance.StartToolsEndpoint("wg-top"))
+	require.False(t, notReady(t, instance, "wg-top"), "the -o endpoint is still not ready")
+	require.False(t, notReady(t, instance, "wg-base"), "the detour endpoint of -o is still not ready")
+	require.True(t, notReady(t, instance, "wg-other"), "an endpoint outside the -o chain was started")
+}
