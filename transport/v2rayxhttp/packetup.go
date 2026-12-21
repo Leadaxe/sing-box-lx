@@ -56,17 +56,13 @@ var (
 // response exists (see the deadlock note there), so Read waits on `created`
 // until the RoundTrip goroutine binds either a body or an error.
 type packetConn struct {
+	lateReader
 	ctx    context.Context
 	client *Client
 	// xmux is the pooled connection carrying every upload POST of this stream;
 	// released when the conn closes.
-	xmux *xmuxRelease
-	// breaker classifies read results and local teardown (lx: SPEC 076).
-	breaker    connBreaker
+	xmux       *xmuxRelease
 	sessionID  string
-	reader     io.ReadCloser
-	created    chan struct{}
-	readerErr  error
 	serverAddr M.Socksaddr
 
 	// access guards the upload state below; cond is signalled on every change
@@ -101,10 +97,6 @@ type packetConn struct {
 	loopDone chan struct{}
 	posts    sync.WaitGroup
 
-	// lx: 050 — a late-bound reader makes a read deadline mandatory: until the
-	// response arrives there is no reader to close, so a stalled Read could only
-	// be released here.
-	readDeadline *readDeadline
 	// cancel kills the conn-scoped request context (lx: SPEC 072): the pending
 	// download RoundTrip and any in-flight upload POST die with the conn.
 	cancel context.CancelFunc
@@ -126,25 +118,14 @@ func newPacketConn(ctx context.Context, client *Client, sessionID string, server
 		ctx:        ctx,
 		client:     client,
 		xmux:       xmux,
-		breaker:    connBreaker{xmux: xmux},
 		sessionID:  sessionID,
-		created:    make(chan struct{}),
 		serverAddr: serverAddr,
 		maxPost:    maxPost,
 		inflight:   make(chan struct{}, maxInflight),
 		loopDone:   make(chan struct{}),
 	}
 	conn.cond = sync.NewCond(&conn.access)
-	conn.readDeadline = newReadDeadline(func() {
-		conn.breaker.localClosed.Store(true) // lx: SPEC 076 — our teardown, not a remote failure
-		select {
-		case <-conn.created:
-			if conn.reader != nil {
-				conn.reader.Close()
-			}
-		default:
-		}
-	})
+	conn.lateReader.init(xmux)
 	// A conn context that dies from above (transport closed) must wake a Write
 	// or the loop parked on cond; Close and abort broadcast themselves. Under
 	// the lock: a broadcast between the waiter's ctx check and its Wait would
@@ -156,19 +137,6 @@ func newPacketConn(ctx context.Context, client *Client, sessionID string, server
 	})
 	go conn.uploadLoop()
 	return conn
-}
-
-// setupReader binds the download body (or the error that replaces it) and
-// releases readers blocked in Read. Mirrors streamConn.setupReader.
-func (c *packetConn) setupReader(reader io.ReadCloser, err error) {
-	c.reader = reader
-	c.readerErr = hideTransportError(err) // lx: SPEC 082, 104
-	close(c.created)
-	// The read deadline may have fired while there was nothing to close; the
-	// expiry and this order (dead then created, created then dead) leave no gap.
-	if reader != nil && c.readDeadline.isExpired() {
-		reader.Close()
-	}
 }
 
 // fail marks the download raise failed; see streamConn.fail (lx: SPEC 072).
@@ -204,24 +172,9 @@ func (c *packetConn) Read(b []byte) (int, error) {
 	if c.draining.Load() {
 		return 0, net.ErrClosed
 	}
-	// Synchronise on created before touching reader/readerErr — the RoundTrip
-	// goroutine writes them before close(created), which is the happens-before
-	// edge (same contract as streamConn.Read).
-	select {
-	case <-c.created:
-	case <-c.readDeadline.dead:
-	}
-	// An expired deadline is final, whatever became ready along with it.
-	if c.readDeadline.isExpired() {
-		return 0, os.ErrDeadlineExceeded
-	}
-	if c.readerErr != nil {
-		return 0, c.uploadCause(c.readerErr)
-	}
-	n, err := c.reader.Read(b)
-	c.breaker.noteRead(err) // lx: SPEC 076
-	if err != nil && err != io.EOF {
-		return n, c.uploadCause(c.breaker.outboundErr(hideTransportError(err), c.readDeadline)) // lx: SPEC 082, 094, 104 — after noteRead: the breaker classifies the raw error
+	n, err := c.lateReader.Read(b)
+	if err != nil && err != io.EOF && !c.readDeadline.isExpired() {
+		err = c.uploadCause(err)
 	}
 	return n, err
 }
@@ -402,13 +355,7 @@ func (c *packetConn) abort(err error) {
 	c.access.Unlock()
 	c.cond.Broadcast()
 	c.breaker.localClosed.Store(true)
-	select {
-	case <-c.created:
-		if c.reader != nil {
-			c.reader.Close()
-		}
-	default:
-	}
+	c.closeReader()
 	if c.cancel != nil {
 		c.cancel()
 	}
@@ -493,14 +440,7 @@ func (c *packetConn) drain(timeout time.Duration) {
 // aborts the pending RoundTrip (lx: SPEC 072; it used to lean on the dial
 // context, which an unbounded dial context never fires).
 func (c *packetConn) teardown() error {
-	var err error
-	select {
-	case <-c.created:
-		if c.reader != nil {
-			err = c.reader.Close()
-		}
-	default:
-	}
+	err := c.closeReader()
 	if c.cancel != nil {
 		c.cancel()
 	}
