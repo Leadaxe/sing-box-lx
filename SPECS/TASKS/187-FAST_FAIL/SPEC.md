@@ -162,7 +162,7 @@ approved by the owner on 2026-12-22.
   "auto": { "ip_version": true, "allowed_ips": true, "network": true },
   "ipv6_probe": {
     "exclude": ["wireguard", "openvpn-client", "openconnect", "masque-client"],
-    "addresses": ["2606:4700:4700::1111", "2001:4860:4860::8888"],
+    "addresses": ["2606:4700:4700::1111", "2001:4860:4860::8888", "1.1.1.1", "8.8.8.8"],
     "ttl": "30m", "timeout": "5s"
   }
 } }
@@ -191,7 +191,11 @@ approved by the owner on 2026-12-22.
   - a TLS 1.3 handshake to port 443 of every address in `addresses` at once, through the outbound:
     the ClientHello is ≈1.6 KB, the answer 4.8–5.7 KB, so full packets go both ways and the
     1280-byte IPv6 floor is checked too (RFC 8200 §5, RFC 8201 §4); the certificate is not checked,
-    no data is sent; any answer is success, none within `timeout` is failure;
+    no data is sent; the IPv4 addresses of the same servers are the control: an IPv6 answer is
+    "works", an IPv4 answer without an IPv6 one within `timeout` is "fails", no answer at all
+    means the node is broken and sets no mark;
+  - only global IPv6 destinations are judged by the probe; `::1`, link-local, ULA, multicast,
+    `::` and IPv4-mapped are not;
   - only after real traffic: the first bytes through the node over IPv4, or the first IPv6 flow to
     it. A node not probed yet refuses IPv6 and probes in the background; the application goes to
     IPv4 at once. A node without traffic is not probed;
@@ -199,10 +203,11 @@ approved by the owner on 2026-12-22.
   - the mark of a proxy node is reset only by a reload of the config: IPv6 leaves on its server.
     The mark of `direct` and of a tunnel taken out of `exclude` is reset at a change of the network
     or of the path to the node;
-  - the cost: ≈14 KB per probe, less than 30 KB per hour per node with live traffic.
+  - the cost: ≈28 KB per probe, less than 60 KB per hour per node with live traffic.
 - **The lookahead.** `tcp_lookahead` gains the key `network`; its list `ip_version` also brings
   the probe for IPv6, so the recommended form gets it with no change.
-- **Load errors** of the new form — ALGORITHM K6 and K8, verbatim.
+- **Load errors** of the new form — ALGORITHM K6 and K8, verbatim; among them
+  `lx.fast_fail.ipv6_probe.addresses needs at least one IPv6 address (the probe) and one IPv4 address (the control)`.
 
 ## Compatibility
 
@@ -282,7 +287,7 @@ Out of this task:
 5. L×Box built with the core on the Android emulator, `system` stack: TCP refused and moved to
    IPv4; whether an application receives the ICMP of a UDP refusal is recorded.
 
-6. The 1.15 line: the scenarios S23–S35 of ALGORITHM §10 as tests; the load errors of K6 and K8
+6. The 1.15 line: the scenarios S23–S37 of ALGORITHM §10 as tests; the load errors of K6 and K8
    by their exact text; a stand with a node without IPv6 and with a path that cuts large IPv6
    packets: IPv6 refused, the application answers over IPv4.
 

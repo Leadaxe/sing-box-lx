@@ -33,6 +33,6 @@ The 1.15 line (`auto` and `ipv6_probe`, ALGORITHM §10, PLAN §7):
 - [ ] `option/lx_fast_fail.go` on `lx-1.15`: the form K1–K9; tests.
 - [ ] The facts of `auto`: `network`, `direct` by its interface, `socks` 4/4a, `tailscale` routes.
 - [ ] The probe: mark, TLS handshake, `ttl`, reset, log lines; the first-bytes trigger.
-- [ ] Tests S23–S35 with the rule numbers in the names; lx-ci lists.
+- [ ] Tests S23–S37 with the rule numbers in the names; lx-ci lists.
 - [ ] Stand: a node without IPv6 and a path that cuts large IPv6 packets, after telling the owner.
 - [ ] `docs-lx/lx-config.md` / `.ru.md`, the changelog line, FEATURE 023, the generators of L×Box.

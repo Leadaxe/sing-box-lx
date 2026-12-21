@@ -140,7 +140,7 @@ the work extends them and adds lx files, without new upstream insertions where a
    after the first read. "The first IPv6 flow": from the judgement itself (PR3).
 5. **The reset.** `direct` and tunnels out of `exclude`: on the interface monitor callback and
    when the outbound under `detour` resolves differently; proxies: only a new outbound object.
-6. **Tests.** The scenarios S23–S35 with the rule numbers in the names; the probe against a
+6. **Tests.** The scenarios S23–S37 with the rule numbers in the names; the probe against a
    local TLS server on `::1` through a fake outbound, a server that answers and one that keeps
    silent; the trigger once per outbound; `go vet`, `gofmt`, packages green with `LX_TAGS` and
    without tags; new packages (`./protocol/socks/`, `./protocol/tailscale/`) added to the lx-ci
