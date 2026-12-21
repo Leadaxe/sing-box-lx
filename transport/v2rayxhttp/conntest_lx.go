@@ -160,6 +160,7 @@ func (t *xhttpTrace) reused(c *Client, client *xmuxClient) {
 func (m *xmuxManager) newDetachedClient() *xmuxClient {
 	return &xmuxClient{
 		conn:         m.newConn(),
+		openUsage:    1, // the dial it is opened for
 		leftUsage:    -1,
 		leftRequests: maxInt32,
 		createdAt:    timeNow(),

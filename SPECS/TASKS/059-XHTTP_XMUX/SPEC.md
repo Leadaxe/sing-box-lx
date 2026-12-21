@@ -173,15 +173,17 @@ Without this, rotation would break the user's live streams.
 **Integration points in our client**
 ([transport/v2rayxhttp/client.go](../../../transport/v2rayxhttp/client.go)):
 `Client` gets an `xmuxManager`; in `DialContext` the connection is taken from
-the manager, the counter is raised with `AddOpenUsage(+1)`, and in the conn's `Close()` it is
-lowered with `AddOpenUsage(-1)`. The decrement must be idempotent
+the manager, and the stream is counted right in the handout, under the pool
+lock (`acquire`): otherwise a parallel dial would exceed `max_concurrency` or
+evict the connection as idle and close it before the stream starts. In the
+conn's `Close()` the counter is lowered with `addOpenUsage(-1)`. The decrement must be idempotent
 (`sync.Once` per conn), otherwise a double `Close()` — and it is possible for us, see
 [SPEC 050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) — would take the counter negative and the
 connection would never close.
 
 `leftRequests` is decremented on every HTTP request, not on
 every stream: in packet-up mode one stream produces many POSTs
-(one per `Write`). So the counter lives in the layer
+(one per batch of writes, [141](../141-XHTTP_PACKET_UP_PIPELINE/SPEC.md)). So the counter lives in the layer
 through which all requests pass (`newRequest`/`RoundTrip`), otherwise
 `h_max_request_times` is not honored and the server will see a connection living
 longer than agreed.
@@ -214,8 +216,7 @@ reusing a REALITY connection saves the most (the handshake is more expensive tha
   read directly in `createHTTPClient`). It sets `http2.Transport.ReadIdleTimeout`
   (h2) or `quic.Config.KeepAlivePeriod` (h3); `0` → the default "like Chrome",
   negative → turn off. We introduce it: it is part of the connection behavior that the task aligns with the
-  reference. We have no h3 (see below), so it applies
-  only to h2.
+  reference. Both apply: h2 and h3 ([104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)).
 
 ## 7. Acceptance criteria
 

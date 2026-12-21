@@ -130,7 +130,6 @@ type dialResult struct {
 // call it inline.
 func dialStreamOneAsync(ctx context.Context, client *Client) (<-chan dialResult, *xmuxClient) {
 	xc, _ := client.xmux.get()
-	xc.addOpenUsage(1)
 	done := make(chan dialResult, 1)
 	go func() {
 		conn, err := client.dialStreamOne(ctx, "", xc, newXmuxRelease(xc), nil)
