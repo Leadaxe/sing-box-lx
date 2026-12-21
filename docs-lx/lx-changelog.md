@@ -28,6 +28,14 @@ required for stable tags); this changelog section is the fallback used for pre-r
 > тогда. Пользовательские ноты билингвальны там, где это важно, — в
 > [`releases/`](releases/).
 
+#### v1.15.0-lx.1-rc.10
+
+- 🛡️ **Быстрый отказ знает больше об узлах и проверяет IPv6 пробой** ([быстрый отказ, вторая редакция](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/187-FAST_FAIL/SPEC.ru.md), решение владельца 2026-12-22). `lx.fast_fail` на 1.15 состоит из двух разделов:
+  - `auto` — отказ сразу, без попытки соединения, там, где узел заведомо не довезёт: `ip_version` — IPv6 через SOCKS4, через `direct`, у интерфейса которого нет IPv6-адреса нужной области (локальный `::1` проходит всегда), и через туннели без IPv6; `allowed_ips` — адрес вне маршрутов Tailscale (как раньше для WireGuard); `network` — UDP через узел, который UDP не возит (SOCKS4 без `udp_over_tcp`, узел с `network: tcp`).
+  - `ipv6_probe` — проба IPv6 через сам узел: одно и то же TLS-рукопожатие на `:443` сразу к IPv6- и IPv4-адресам из `addresses` (по умолчанию Cloudflare, Google и Alibaba DNS). Ответил кто-то по IPv6 — IPv6 через узел идёт; ответили только по IPv4 — IPv6 через узел отказывается сразу; не ответил никто — пометки нет, следующий трафик пробует снова. Если не ответил никто через `direct`, его IPv6 идёт, как будто пробы нет. Пометка живёт `ttl` (30 минут), у `direct` и туннелей сбрасывается при смене сети или `detour`; туннели из `exclude` (по умолчанию WireGuard, OpenVPN, OpenConnect, MASQUE) не пробуются. Пока узел не проверен, IPv6 через него отказывается с причиной `IPv6 is not probed yet`, и клиент уходит на IPv4.
+  - `true` включает всё; `tcp_lookahead.ip_version` на правиле теперь охватывает и пробу.
+- ⚠️ **Прежняя плоская форма `lx.fast_fail` на 1.15 больше не загружается.** Конфиг с `"lx": {"fast_fail": {"ip_version": true}}` падает с ошибкой `lx.fast_fail.ip_version is the form of the 1.14 line; here it is lx.fast_fail.auto.ip_version` (так же для `allowed_ips`). Ключи переносятся в `lx.fast_fail.auto`; `"fast_fail": true` загружается как прежде и включает и `auto`, и пробу.
+
 #### v1.15.0-lx.1-rc.9
 
 Девятый пререлиз линии 1.15 с ветки `lx-1.15`, без синка с апстримом (база прежняя — `v1.15.0-beta.4`).
