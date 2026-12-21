@@ -69,7 +69,7 @@ consecutive stream failures. A failure is any of:
 
 A success (the counter resets to 0) is data, not headers:
 
-- an upload POST finished with 200 and the body was read to the end (`sendPacket`);
+- an upload POST finished with 200 and the body was read to the end (`packetConn.post`);
 - the first successful `Read` of the download body on the stream.
 
 The counter reached the threshold (3) → the connection is marked `failing`
@@ -78,10 +78,15 @@ The counter reached the threshold (3) → the connection is marked `failing`
 
 **Backoff (per manager).** Every breaker trip doubles the delay before opening a
 new transport: 100ms → 200 → 400 → … → a ceiling of 3s (the owner's
-decision, issue thread 2026-08-26). The delay applies only when the pool is
-empty and the dial needs a new transport: a live connection from the pool is
-handed out without waiting. Any success (by the definition above) resets both
-the counters and the backoff. The wait respects the dial's context.
+decision, issue thread 2026-08-26). The delay applies to every opening of a
+transport, whatever is left in the pool; a live connection from the pool is
+handed out without waiting. So with `max_connections` (3 by default) a pool
+that is short of connections does not grow inside the window: dials ride the
+live ones. With `max_concurrency` and every connection at its ceiling the dial
+waits. Until the first success each elapsed window opens one transport and
+starts the next window. Any success (by the definition above) resets both the
+counters and the backoff and wakes the waiting dials at once; opening a new
+transport or stream resets nothing. The wait respects the dial's context.
 
 **GetBody (packet-up upload).** `applyUplinkData` in the body placement sets
 `request.GetBody`, which returns a fresh reader over the same payload: http2
@@ -105,24 +110,26 @@ not need a restart.
   status ≠ 200 → `noteFailure`. The call sites are not touched.
 - `evictCause`: a new cause `"failing"`.
 - `xmuxManager`: `backoffDelay`/`blockedUntil` under `m.access`;
-  `noteBreakerTrip` doubles with a clamp [100ms, 3s]. `get()` returns
-  `(client, wait)`: the pool is empty and the backoff window is open →
-  `(nil, remainder)`. `getContext(ctx)` is the wait loop, ctx-aware.
+  `noteBreakerTrip` doubles with a clamp [100ms, 3s]. Every
+  opening goes through `openLocked`, the only gate: inside the window it
+  returns `(nil, remainder)`, after it — a transport, and the window starts
+  anew. `acquireContext(ctx)` is the wait loop, ctx-aware; a reset of the
+  backoff wakes it (`backoffOver`).
 - Thresholds/timings are package variables (a test seam, like
   `packetUpPostTimeout`): `xmuxBreakerThreshold = 3`,
   `xmuxBackoffInitial = 100ms`, `xmuxBackoffCap = 3s`.
 
 [transport/v2rayxhttp/conn.go](../../../transport/v2rayxhttp/conn.go):
 
-- `streamConn`/`splitConn`/`packetConn`: a flag `localClosed atomic.Bool` (set
+- `connBreaker`, shared by the conns of all modes: a flag `localClosed atomic.Bool` (set
   in `Close()` and on the expiry of the read deadline — BEFORE the reader is
   closed, so that the awakened `Read` already sees it). In `Read`: `err == nil`
   → a one-time `noteSuccess` (a gate field, there is one reader per conn); a
   remote error → `noteFailure`.
-- `sendPacket`: after `drainAndClose` — `noteSuccess`.
+- `packetConn.post`: after `drainAndClose` — `noteSuccess`.
 
 [transport/v2rayxhttp/client.go](../../../transport/v2rayxhttp/client.go)
-/ `DialContext`: `c.xmux.get()` → `c.xmux.getContext(ctx)`.
+/ `DialContext`: the connection is taken through `c.xmux.getContext(ctx)`.
 
 **A [SPEC 059](../059-XHTTP_XMUX/SPEC.md) bug, independent of the breaker.** `newSplitConn` accepted a
 parameter `xmux *xmuxRelease` and did not write it into the struct — the field
@@ -138,10 +145,14 @@ the field; the breaker needs the same field for `noteRead`.
 
 ## 4. What is not done and why
 
-- **Backoff on opening additional connections while the pool is non-empty**
-  (the `max_connections` branch, the all-at-the-concurrency-ceiling branch): in
-  a storm the pool is empty — these branches do not take part; blocking them
-  would stall healthy dials because of the tail errors of dying streams.
+- **Counting a stream that worked and then broke.** The first drained POST or
+  the first read of a stream is a success and resets the counter, even if the
+  stream is cut a second later. So on a path that cuts every stream in the
+  middle of the upload (the CDN of issue #14) the breaker does not trip; it
+  catches a path that lets nothing through. Counting such breaks would retire
+  healthy connections behind a CDN that cuts long streams by a timer. The CPU
+  load of issue #14 was removed by
+  [082](../082-H2_STREAM_ERROR_TYPE_LEAK/SPEC.md).
 - **Telling the failure causes apart** (GOAWAY vs RST vs timeout): the breaker
   does not care — any steadily dying path should fade out the same way.
 - **Health check / half-open state**: the first dial after the window is the
@@ -156,9 +167,13 @@ Unit tests (fake transports, as in `xmux_test.go`; timings through variables):
 - A success between errors resets the counter — no trip happens.
 - Trip #1/#2/#3 → a window of 100/200/400ms; the 3s ceiling; a success resets.
 - `getContext` waits in the backoff window; a ctx cancel returns an error at once.
+- The default pool of three: no growth inside the window, one transport per
+  elapsed window, growth resumes after a success; at the ceiling of
+  `max_concurrency` the dial waits and is woken by a success
+  (`breaker_pool_test.go`).
 - Read classification: a remote body error = failure; `io.EOF` and a local
   Close/deadline = neutral; the first successful Read = success.
-- A `sendPacket` request carries `GetBody`, a repeated call returns the same
+- An upload POST carries `GetBody`, a repeated call returns the same
   payload from offset zero.
 
 Field: the scenario of issue #14 (a CDN cutting upload streams) — the CPU does
