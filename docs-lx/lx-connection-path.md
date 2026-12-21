@@ -30,9 +30,10 @@ The document uses two words for two outcomes and never mixes them:
 - [5. `resolve` works only on a destination that is a name](#5-resolve-works-only-on-a-destination-that-is-a-name)
 - [6. Refusals that need no name go above `sniff`](#6-refusals-that-need-no-name-go-above-sniff)
 - [7. A UDP refusal is sent only by whoever knows about the failure](#7-a-udp-refusal-is-sent-only-by-whoever-knows-about-the-failure)
-- [8. `lx.fast_fail`: a refusal from a tunnel that cannot deliver the connection](#8-lxfast_fail-a-refusal-from-a-tunnel-that-cannot-deliver-the-connection)
+- [8. `lx.fast_fail`: a refusal from an outbound that cannot deliver the connection](#8-lxfast_fail-a-refusal-from-an-outbound-that-cannot-deliver-the-connection)
   - [Key forms](#key-forms)
   - [Which outbounds refuse, and on what grounds](#which-outbounds-refuse-and-on-what-grounds)
+  - [How the IPv6 probe works](#how-the-ipv6-probe-works)
   - [How the early pass runs with `lx.fast_fail`](#how-the-early-pass-runs-with-lxfast_fail)
   - [What the app gets](#what-the-app-gets)
   - [Recommended form: `fast_fail: true` and the nameless pass for IPv6 only](#recommended-form-fast_fail-true-and-the-nameless-pass-for-ipv6-only)
@@ -57,7 +58,7 @@ The document uses two words for two outcomes and never mixes them:
 | Can there be two `sniff` lines? | [4](#two-sniff-lines-in-one-rule-list) |
 | Which address does `resolve` work on? | [5](#5-resolve-works-only-on-a-destination-that-is-a-name) |
 | Why does a UDP refusal not arrive by itself? | [7](#7-a-udp-refusal-is-sent-only-by-whoever-knows-about-the-failure) |
-| How to get a refusal when `sniff` is the first rule? | [8](#8-lxfast_fail-a-refusal-from-a-tunnel-that-cannot-deliver-the-connection) |
+| How to get a refusal when `sniff` is the first rule? | [8](#8-lxfast_fail-a-refusal-from-an-outbound-that-cannot-deliver-the-connection) |
 | Can the core give a different error after the connection is up? Do sniffing and packet mode mix? | [9](#9-what-the-core-cannot-do) |
 
 ## 1. The app hands tun an IP packet: address and port, no name
@@ -121,8 +122,8 @@ refuse; it accepts the flow the ordinary way: the first connection with the app,
 at the second one through the same tunnel, which fails. What the app gets depends on the stack:
 TCP on `system` — a break, on `gvisor` without sniffing — a refusal; UDP on `system` — silence
 ([section 3](#when-the-app-gets-connected), [section 7](#7-a-udp-refusal-is-sent-only-by-whoever-knows-about-the-failure)).
-[`lx.fast_fail`](#8-lxfast_fail-a-refusal-from-a-tunnel-that-cannot-deliver-the-connection) covers
-this case.
+[`lx.fast_fail`](#8-lxfast_fail-a-refusal-from-an-outbound-that-cannot-deliver-the-connection) covers
+this case, and with its IPv6 probe also a proxy node whose server has no IPv6.
 
 ## 3. The rules run twice
 
@@ -165,7 +166,7 @@ refused, and the log gets a `warn` line with the text `a resolve action is requi
 `reject` without `no_drop: true` switches to silent dropping after 50 hits of the line within
 30 seconds: instead of a refusal, the app waits for its own timeout. For lines that fire on every
 connection (`reject` by `ip_version`), set `"no_drop": true`. An outbound refusal by
-[`lx.fast_fail`](#8-lxfast_fail-a-refusal-from-a-tunnel-that-cannot-deliver-the-connection) is not
+[`lx.fast_fail`](#8-lxfast_fail-a-refusal-from-an-outbound-that-cannot-deliver-the-connection) is not
 subject to this counter and stays a refusal however often it comes.
 
 📖 The early pass in the sing-box documentation —
@@ -250,7 +251,7 @@ This matters for IPv6. The app chose the site's IPv6 address itself and sent it 
 `resolve` with `strategy: ipv4_only` below `sniff` does not change that address, and a tunnel
 without IPv6 still cannot deliver it. For the app to move to IPv4, it needs a refusal on IPv6
 ([section 6](#6-refusals-that-need-no-name-go-above-sniff),
-[section 8](#8-lxfast_fail-a-refusal-from-a-tunnel-that-cannot-deliver-the-connection)) or a DNS
+[section 8](#8-lxfast_fail-a-refusal-from-an-outbound-that-cannot-deliver-the-connection)) or a DNS
 answer without IPv6 addresses (`strategy: ipv4_only` in `dns` or in a DNS rule).
 
 ## 6. Refusals that need no name go above `sniff`
@@ -289,18 +290,22 @@ will not arrive has to send the app an ICMP "unreachable":
   on the stand).
 
 Proxy protocols carry no "not delivered" back. UDP through a VLESS node whose server had no IPv6
-was silent on every stack on the stand.
+was silent on every stack on the stand. The IPv6 probe of `lx.fast_fail` refuses such a flow in
+the early pass once it has found that IPv6 does not go through the node.
 
 Only an app with a connected UDP socket (`connect()`) gets the ICMP: the error arrives on the next
 call. An app that sends datagrams from an unconnected socket does not see the refusal.
 
-## 8. `lx.fast_fail`: a refusal from a tunnel that cannot deliver the connection
+## 8. `lx.fast_fail`: a refusal from an outbound that cannot deliver the connection
 
-`lx.fast_fail` in the root `lx` block turns on an outbound check in the early pass: if a tunnel by
-its own settings cannot deliver the flow — it has no address of the destination's IP version, or
-the destination is outside its `allowed_ips` — the app gets a refusal. For UDP that is enough. For
-TCP behind a `sniff` line, the line also needs the `tcp_lookahead` key: it takes TCP further down
-the rules without a name, to the outbound.
+`lx.fast_fail` in the root `lx` block turns on an outbound check in the early pass: if the
+outbound cannot deliver the flow, the app gets a refusal. The check has two filters, one after
+the other. `auto` judges by the outbound's settings and the state of the host, without network:
+no address of the destination's IP version, a destination outside `allowed_ips` or the tailnet's
+routes, a network (TCP or UDP) the outbound does not carry. `ipv6_probe` checks whether IPv6
+really goes through the node, by a TLS handshake through it. For UDP that is enough. For TCP
+behind a `sniff` line, the line also needs the `tcp_lookahead` key: it takes TCP further down the
+rules without a name, to the outbound.
 
 By default the keys are absent and the core behaves like upstream sing-box. The keys work in any
 build, with no build tag. Upstream sing-box does not load a config that has them.
@@ -315,32 +320,68 @@ the nameless pass ([below](#recommended-form-fast_fail-true-and-the-nameless-pas
 
 | Value | Checks |
 |---|---|
-| no key, `false`, an object with no checks | off |
-| `true` | `ip_version` and `allowed_ips` |
-| `{ "ip_version": true, "allowed_ips": false }` | only those set to `true`; a key not named is off |
+| no key, `false` | off |
+| `true` | everything by default: the three `auto` checks and the probe with its defaults |
+| an object | `auto` and `ipv6_probe`; a key not named takes its default, at every level |
+| `{ "auto": false, "ipv6_probe": false }` | off |
 
-- `ip_version` — the tunnel has no address of the destination's IP version (IPv4 or IPv6).
-- `allowed_ips` — the destination address is outside the union of the tunnel peers'
-  `allowed_ips`.
+`true` is exactly this object:
+
+```json
+"fast_fail": {
+  "auto": { "ip_version": true, "allowed_ips": true, "network": true },
+  "ipv6_probe": {
+    "exclude": ["wireguard", "openvpn-client", "openconnect", "masque-client"],
+    "addresses": ["2606:4700:4700::1111", "2001:4860:4860::8888", "2400:3200::1",
+                  "1.1.1.1", "8.8.8.8", "223.5.5.5"],
+    "ttl": "30m", "timeout": "5s"
+  }
+}
+```
+
+- `auto` — `true`, `false` or an object of three booleans; a key not named in the object is
+  `true`:
+  - `ip_version` — the outbound has no address of the destination's IP version;
+  - `allowed_ips` — the destination is outside the WireGuard peers' `allowed_ips` or outside the
+    routes of the `tailscale` tailnet;
+  - `network` — the outbound does not carry the flow's network.
+- `ipv6_probe` — `true`, `false` or an object; a key not named takes its default:
+  - `exclude` — the outbound types that are not probed; `wireguard` covers WireGuard, AmneziaWG
+    and WARP over WireGuard; `[]` probes every type, tunnels included;
+  - `addresses` — IP addresses written as numbers, port 443; the IPv6 ones are the probe, the
+    IPv4 ones are the control; at least one of each;
+  - `ttl` — after this time the mark is aged;
+  - `timeout` — how long the probe waits for answers.
+
+So `{}` and `{"auto": true}` turn the probe on too. The probe is turned off only explicitly:
+`"ipv6_probe": false`. A list in `exclude` or `addresses` replaces the default list; it is not
+merged with it.
+
+The flat form `{"ip_version": true, "allowed_ips": true}` of the 1.14 line is a load error here:
+`lx.fast_fail.allowed_ips is the form of the 1.14 line; here it is lx.fast_fail.auto.allowed_ips`.
+The keys are checked in sorted order, so with both keys the error names `allowed_ips`; with
+`ip_version` alone it names `ip_version`.
 
 `tcp_lookahead` — a key of the `sniff` action in `route.rules`: which TCP flows go past the line
-further without a name:
+further without a name. Unlike `lx.fast_fail`, a key not named in its object is off:
 
 | Value | Which TCP flows go on | Outbound checks |
 |---|---|---|
 | no key, `false`, an object with no checks | none: stop at the line | — |
-| `true` | IPv4 and IPv6 | all of those in `lx.fast_fail` |
-| `{ "ip_version": [6] }` | IPv6 only; IPv4 stops at the line | `ip_version` |
-| `{ "ip_version": [4, 6], "allowed_ips": true }` | IPv4 and IPv6 | `ip_version` and `allowed_ips` |
-| `{ "allowed_ips": true }` | IPv4 and IPv6 | `allowed_ips` only |
+| `true` | IPv4 and IPv6 | all of those in `lx.fast_fail`, the probe included |
+| `{ "ip_version": [6] }` | IPv6 only; IPv4 stops at the line | `auto.ip_version` and the probe |
+| `{ "ip_version": [4, 6], "allowed_ips": true }` | IPv4 and IPv6 | `auto.ip_version`, `auto.allowed_ips`, the probe for IPv6 |
+| `{ "allowed_ips": true }` | IPv4 and IPv6 | `auto.allowed_ips` only |
+| `{ "network": true }` | IPv4 and IPv6 | `auto.network` only |
 
-The `ip_version` list does two things: it picks the IP versions that go on, and it turns on the
-`ip_version` check for them. `tcp_lookahead` only narrows `lx.fast_fail`: a check that is not in
+The `ip_version` list does two things: it picks the IP versions that go on, and it turns on for
+them the `auto.ip_version` check and, for IPv6, the probe. The probe has no key of its own in
+`tcp_lookahead`. `tcp_lookahead` only narrows `lx.fast_fail`: a check that is not in
 `lx.fast_fail` is a load error; an enabled `tcp_lookahead` without `lx.fast_fail` is one too. The
 off forms (`false`, `{}`) are never an error, even with `lx.fast_fail` off; an empty list
 `ip_version: []` is an error. On a line that does not let TCP in (`network: udp`), the key does
-nothing. The canonical form of the config (`GetRunningConfig`) drops the off forms of
-`lx.fast_fail` and `tcp_lookahead`.
+nothing. The canonical form of the config (`GetRunningConfig`) keeps `true` as `true` and an
+object with the keys as written, and drops the off forms of `lx.fast_fail` and `tcp_lookahead`.
 
 ```jsonc
 "lx": { "fast_fail": true },
@@ -353,37 +394,110 @@ nothing. The canonical form of the config (`GetRunningConfig`) drops the off for
 
 ### Which outbounds refuse, and on what grounds
 
-The grounds come from the outbound's settings. The core sends no probes, does not dial and does
-not wake the tunnel.
+`auto` reads the outbound's settings and the host's interfaces. It does not dial and does not
+wake the tunnel. The checks go in the order `network`, `ip_version`, `allowed_ips`; the probe
+comes after them.
 
 | Outbound | `ip_version` | `allowed_ips` |
 |---|---|---|
 | `wireguard` endpoint: WireGuard, AmneziaWG, WARP over WireGuard | by `address` in the config; in any endpoint state: asleep, built lazily, torn down (`lx.wg.idle`) | by `peers[].allowed_ips` in the config |
-| client `openvpn` endpoint | by the current session's addresses; `block-ipv6` in the config or from the server means no IPv6 | — |
+| `openvpn-client` endpoint | by the current session's addresses; `block-ipv6` in the config or from the server means no IPv6 | — |
 | `openconnect` endpoint | by the current session's addresses | — |
 | `masque-client` endpoint (WARP over MASQUE included) | by `address` in the config, in any endpoint state, asleep by `on_demand` or `lx.masque.idle_timeout` too; without `address`, by the addresses the server gave the current session | — |
+| `direct` | by the addresses of its interface: `bind_interface`, or the default interface | — |
+| `socks` with `version` 4 or 4a | refuses every IPv6 destination: the protocol has no IPv6 | — |
+| `tailscale` endpoint | — | by the routes of the tailnet: device addresses, subnets behind subnet routers, `0.0.0.0/0` and `::/0` with an exit node |
 
 - A tunnel with an MTU below 1280 counts as a tunnel without IPv6: IPv6 needs an MTU of at least
   1280.
-- OpenVPN, OpenConnect and a `masque-client` without `address` have no addresses without a
-  session (still connecting, reconnecting), and there is no refusal.
-- `masque-client` has no `allowed_ips` check: its server announces the routes during the
-  session, and the config has no such list. A WARP node usually has both registration addresses
-  in `address`, so it refuses nothing; whether IPv6 actually works behind it, the check does not
-  see.
+- `openvpn-client`, `openconnect` and a `masque-client` without `address` have no addresses
+  without a session (still connecting, reconnecting), and there is no refusal. The routes these
+  sessions announce are not checked by `allowed_ips`.
+- `direct` reads the interface addresses again at every check. A loopback destination (`::1`)
+  always passes. A link-local destination needs any IPv6 address on the interface, `fe80::` too;
+  a ULA destination needs a ULA or a global address; any other IPv6 destination needs a global
+  one; an IPv4 destination needs an IPv4 address. Without a known interface there is no refusal.
+- `tailscale` before its network map arrives has no routes, and there is no refusal.
+- `network`: UDP is refused by `shadowtls`, `ssh`, `tor`, `naive` without `udp_over_tcp`,
+  `socks` 4 always, `socks` 4a without `udp_over_tcp`, and any protocol with `network: tcp`; TCP
+  is refused by a protocol with `network: udp`. `http` declares UDP and does not refuse.
 - A `selector` is checked by its current choice. A `urltest` picks a node per connection, so it
-  refuses only if every one of its nodes refuses; one proxy node in the group is enough for no
-  refusal.
+  refuses only if every one of its nodes refuses; one node that lets the flow through is enough
+  for no refusal.
 - A node with `detour` is checked itself: the `detour` under it carries the tunnel, not the app's
   connection.
-- Never refuse: `direct`, `bridge`, `tailscale`, `masque-server`, the server `openvpn`, proxy protocols
-  (VLESS, Trojan, Shadowsocks and the rest), `chain`, `block`. Whether the host has IPv6 is a
-  property of the network, not a `direct` setting.
+- Never refuse: `bridge`, `masque-server`, the server `openvpn`, `chain`, `block`. Proxy
+  protocols (VLESS, Trojan, Shadowsocks and the rest) refuse only by `network` and by the probe.
 - WireGuard with no `allowed_ips` at all, with the `allowed_ips` check on, refuses every
   address: the tunnel has nowhere to send it.
 - A destination that `route-options` replaced with a name (`override_address` with a domain) is
   not checked: its IP version is decided by DNS in the main pass.
 - ICMP flows (ping) are not checked.
+
+What `auto` passes, the probe still judges. A WireGuard server may give the client an `fd00::`
+address and have no NAT66: `auto` sees an IPv6 address, and IPv6 does not go through. With the
+default `exclude` the probe does not test WireGuard; such a tunnel is caught only with
+`exclude: []`.
+
+### How the IPv6 probe works
+
+**Whom it probes.** Every outbound whose type is not in `exclude`, `direct` and `tailscale`
+included. A group is not probed itself: the node the group resolves to is. `block` and `dns` are
+never probed. Each outbound keeps a mark: unknown, works, or does not work, with the time it was
+set.
+
+**Which flows it judges.** Only flows to global IPv6 addresses, and only after `auto` has let them
+through. `::1`, `fe80::/10`, `fc00::/7`, multicast, `::` and IPv4-mapped addresses are not judged
+by the probe. By the node's mark:
+
+| Mark | What happens |
+|---|---|
+| works | the flow passes |
+| does not work | refusal: `does not carry IPv6: no TLS answer through it` |
+| unknown | refusal: `IPv6 is not probed yet`; the probe starts in the background, and the app moves to IPv4 at once |
+
+**When it runs.** Only after real traffic through the node: the first bytes received through it
+on a connection whose destination is not an IPv6 address, or the first IPv6 flow to it while the
+mark is unknown or aged. One probe per node at a time. A node with no traffic is not probed. In a
+`urltest` group only the node it selects now is probed.
+
+**What it sends.** TCP to port 443 of every address in `addresses` at once, through the outbound
+itself (with its `detour`), then a TLS 1.3 handshake with X25519MLKEM768. The ClientHello is about
+1.6 KB and the answer 4.8–5.7 KB, so full-size packets go both ways and the 1280-byte IPv6 floor
+is checked too. The certificate is not checked, and no data is sent.
+
+**How it reads the answer.**
+
+- Any IPv6 address answered — works.
+- An IPv4 address answered and no IPv6 one within `timeout` — does not work.
+- Nobody answered — no mark is set. A proxy node stays unknown and keeps refusing IPv6. Through
+  `direct` and through a tunnel taken out of `exclude`, IPv6 passes as if there were no probe:
+  the probe leaves from the user's own network, and silence there says nothing about IPv6.
+
+**A retry after silence.** After a probe that got no answer at all, traffic repeats the probe at
+most once in 5 minutes, over one pair: the k-th IPv6 and the k-th IPv4 address, the next pair
+each time (with the defaults: Cloudflare, Google, Alibaba DNS, and round again). A pair that
+answers over either family starts the full probe at once; only the full probe sets the mark.
+
+**`ttl`.** It only ages the mark. An aged mark keeps acting until a new probe, started by
+traffic, confirms or changes it.
+
+**When the mark is reset.**
+
+- A proxy node: only when the outbound is created again, at a config reload. Its IPv6 leaves on
+  its server, so a change of the client's network or of `detour` does not reset it.
+- `direct` and a tunnel taken out of `exclude`: at a change of the interface or its addresses,
+  and at a change of the path to the node (`detour`, resolved through groups). The reset also
+  clears the 5-minute pause and the pair queue.
+
+**The cost in traffic.** A full probe is six handshakes of about 7 KB, about 42 KB. With
+`ttl: 30m` that is under 90 KB per hour per node with live traffic. A node or a network that
+answers nothing costs about 14 KB once in 5 minutes, no more than about 170 KB per hour.
+
+**Why the third pair is Alibaba DNS.** The probe of a proxy node leaves from its server, but the
+probe of `direct` leaves from the user's own network. In China Cloudflare and Google are blocked;
+without any answer `direct` would stay unknown and refuse IPv6 for good. Alibaba DNS works in
+China and is not blocked in Russia or Iran.
 
 ### How the early pass runs with `lx.fast_fail`
 
@@ -450,6 +564,9 @@ refusal: the same site's IPv4 address, which takes the ordinary path, with sniff
 name. IPv4 usually has no fallback address. A refusal that arrives over IPv4 before the name
 leaves the app without the site.
 
+`fast_fail: true` brings the probe too, and the `ip_version` list brings it for IPv6, so this form
+gets the probe with no change.
+
 Refusals that need no name (`reject` by `ip_version`, by port) are still best placed above `sniff`
 ([section 6](#6-refusals-that-need-no-name-go-above-sniff)): they work without `lx.fast_fail` and
 with any outbound.
@@ -461,7 +578,8 @@ by name. This is the config author's choice; the core loads such a config.
 ### Examples: a connection and what happens to it
 
 All examples have `"lx": {"fast_fail": true}` and the `system` stack. `wg-v4` is a WireGuard
-endpoint with an IPv4 address only and `allowed_ips: ["0.0.0.0/0", "::/0"]`.
+endpoint with an IPv4 address only and `allowed_ips: ["0.0.0.0/0", "::/0"]`. WireGuard is in the
+default `exclude`, so the probe does not test `wg-v4`.
 
 **A tunnel without IPv6 at the end of the rules.**
 
@@ -507,7 +625,7 @@ endpoint with an IPv4 address only and `allowed_ips: ["0.0.0.0/0", "::/0"]`.
 | TCP over IPv6 to a site from the list | without a name the list does not match, the end of the rules is `wg-v4` without IPv6 — refusal, though by name the flow would go to `direct-out`. The app moves to IPv4 |
 | TCP over IPv4 to a site from the list that has no IPv6 | goes without a name, `wg-v4` lets IPv4 through — accept; the main pass sends it to `direct-out`. If `wg-v4`'s `allowed_ips` does not cover the address — refusal, and the app has no other address. `{"ip_version": [6]}` rules this out: IPv4 goes by name |
 
-**Measured on the 2026-12-19 stand.** A NanoPi board, network namespaces, network latency under a
+**Measured on the 2026-12-19 stand of the 1.14 line.** A NanoPi board, network namespaces, network latency under a
 millisecond; rules as in the L×Box template: `sniff` first, the end of the rules is WireGuard with an
 IPv4 address only. "Dual-stack" is `curl` to a name with both an IPv6 and an IPv4 address, IPv6
 first.
@@ -525,7 +643,7 @@ stand behaved as described [below](#the-boundary-a-second-sniff-line-stops-the-n
 
 | End of the rules | Connection | What happens |
 |---|---|---|
-| `urltest` of `wg-v4` and a VLESS node | TCP to an IPv6 address, `tcp_lookahead: true` | the VLESS node does not refuse — accept |
+| `urltest` of `wg-v4` and a VLESS node | TCP to an IPv6 address, `tcp_lookahead: true` | the VLESS node's probe mark decides: works — accept; unknown or does not work — refusal |
 | `urltest` of `wg-v4` and an AmneziaWG node also without IPv6 | TCP to an IPv6 address, `tcp_lookahead: true` | both refuse — refusal |
 | WireGuard with `allowed_ips: ["10.0.0.0/8"]` | TCP to 8.8.8.8, `tcp_lookahead: true` | outside `allowed_ips` — refusal |
 | the same | TCP to 8.8.8.8, `tcp_lookahead: {"ip_version": [6]}` | IPv4 does not go without a name — accept |
@@ -564,15 +682,27 @@ A config with a malformed key does not load. The error texts:
 |---|---|
 | `lx.fast_fail must be true, false or an object` | wrong form |
 | `lx.fast_fail: unknown key <key>` | typo in an object key |
-| `lx.fast_fail.ip_version must be true or false` | the same for `allowed_ips` |
+| `lx.fast_fail.ip_version is the form of the 1.14 line; here it is lx.fast_fail.auto.ip_version` | the flat form of the 1.14 line; the same for `allowed_ips` |
+| `lx.fast_fail.auto must be true, false or an object` | wrong form |
+| `lx.fast_fail.auto: unknown key <key>` | typo in an `auto` key |
+| `lx.fast_fail.auto.ip_version must be true or false` | the same for `allowed_ips` and `network` |
+| `lx.fast_fail.ipv6_probe must be true, false or an object` | wrong form |
+| `lx.fast_fail.ipv6_probe: unknown key <key>` | typo in an `ipv6_probe` key |
+| `lx.fast_fail.ipv6_probe.exclude must be a list of outbound types` | not a list of strings |
+| `lx.fast_fail.ipv6_probe.exclude: unknown outbound type <type>` | a type the core does not know |
+| `lx.fast_fail.ipv6_probe.addresses must be a list of IP addresses` | not a list, a name instead of an address, an address with a zone, an IPv4-mapped address |
+| `lx.fast_fail.ipv6_probe.addresses needs at least one IPv6 address (the probe) and one IPv4 address (the control)` | addresses of one version only |
+| `lx.fast_fail.ipv6_probe.addresses: empty list; list the addresses, or leave the key out` | empty list |
+| `lx.fast_fail.ipv6_probe.ttl must be a positive duration` | zero, negative or not a duration; the same for `timeout` |
 | `tcp_lookahead must be true, false or an object` | wrong form |
 | `tcp_lookahead: unknown key <key>` | typo in an object key |
 | `tcp_lookahead.ip_version must be a list of IP versions: 4, 6` | a value other than 4 or 6, or not a list |
 | `tcp_lookahead.ip_version: empty list; list the versions, or leave the key out` | empty list |
-| `tcp_lookahead.allowed_ips must be true or false` | wrong form |
+| `tcp_lookahead.allowed_ips must be true or false` | wrong form; the same for `network` |
 | `route.rules[<i>]: tcp_lookahead requires lx.fast_fail` | `tcp_lookahead` with `lx.fast_fail` off |
-| `route.rules[<i>]: tcp_lookahead.ip_version requires lx.fast_fail.ip_version` | an `ip_version` list while `lx.fast_fail` has no `ip_version` |
-| `route.rules[<i>]: tcp_lookahead.allowed_ips requires lx.fast_fail.allowed_ips` | `allowed_ips: true` while `lx.fast_fail` has no `allowed_ips` |
+| `route.rules[<i>]: tcp_lookahead.ip_version requires lx.fast_fail.auto.ip_version or lx.fast_fail.ipv6_probe` | an `ip_version` list while `lx.fast_fail` has neither `auto.ip_version` nor the probe |
+| `route.rules[<i>]: tcp_lookahead.allowed_ips requires lx.fast_fail.auto.allowed_ips` | `allowed_ips: true` while `auto.allowed_ips` is off |
+| `route.rules[<i>]: tcp_lookahead.network requires lx.fast_fail.auto.network` | `network: true` while `auto.network` is off |
 
 `tcp_lookahead: true` with `lx.fast_fail` on is never an error: it takes the checks that are on.
 
@@ -586,15 +716,32 @@ DEBUG [60158485 0ms] router: pre-match: fast-fail reject tcp connection from 172
 DEBUG [2982054310 0ms] router: pre-match: fast-fail reject tcp connection from [2001:db8:ff::1]:33454 to [2001:db8::1]:25: rule[3] matched without a name
 ```
 
-For UDP the line says `udp connection`. The lines above are from the 2026-12-19 stand log.
+For UDP the line says `udp connection`. The lines above are from the 2026-12-19 stand log, the
+1.14 line; the format of the line is the same here.
 
 | Line ending | Cause |
 |---|---|
 | `outbound/<type>[<tag>] has no IPv<v> address` | the tunnel has no address of this version |
 | `outbound/<type>[<tag>] has MTU <mtu>, below the IPv6 minimum 1280` | the tunnel's MTU is below 1280 |
-| `outside allowed_ips of outbound/<type>[<tag>]` | the address is outside `allowed_ips` |
+| `outbound/direct[<tag>] has no IPv6 address for <link-local\|ULA\|global> destinations on <interface>` | the interface of `direct` has no IPv6 address of the kind the destination needs |
+| `outbound/<type>[<tag>] has no IPv4 address on <interface>` | the interface of `direct` has no IPv4 address |
+| `outbound/socks[<tag>] is SOCKS4, without IPv6` | IPv6 through `socks` 4 or 4a |
+| `outbound/<type>[<tag>] does not carry UDP` | the outbound has no UDP; `TCP` — for a protocol with `network: udp` |
+| `outside allowed_ips of outbound/<type>[<tag>]` | the address is outside the WireGuard `allowed_ips` |
+| `outside the routes of outbound/<type>[<tag>]` | the address is outside the tailnet's routes |
+| `outbound/<type>[<tag>] does not carry IPv6: no TLS answer through it` | the probe found that IPv6 does not go through the node |
+| `outbound/<type>[<tag>] IPv6 is not probed yet` | the node's mark is unknown; the probe starts in the background |
 | `no member of outbound/urltest[<tag>] can deliver it` | every node of the group refused |
 | `rule[<i>] matched without a name` | a `reject` matched in the nameless pass |
+
+The probe writes its result at the `debug` level too:
+
+| Line | Meaning |
+|---|---|
+| `fast-fail: ipv6 probe through outbound/<type>[<tag>]: works (<address>, <ms> ms)` | an IPv6 address answered; the address and the time of the first answer |
+| `fast-fail: ipv6 probe through outbound/<type>[<tag>]: fails, no TLS answer in <timeout>` | IPv4 answered, IPv6 did not |
+| `fast-fail: ipv6 probe through outbound/<type>[<tag>]: node does not answer over IPv4 or IPv6 in <timeout>, no mark` | nobody answered |
+| `fast-fail: ipv6 probe through outbound/<type>[<tag>]: pair <IPv6>, <IPv4> does not answer, next in 5m` | a retry pair after silence got no answer |
 
 The rules a flow went through in the early pass are logged as `pre-match[<i>]` lines. The hit
 counter records a refusal on the rule whose `route` led to the outbound, on the end of the rules,
@@ -607,18 +754,19 @@ or on the `reject` rule.
   name. With `{"ip_version": [6]}` this affects IPv6 only, and the app moves to IPv4.
 - It works only where the early pass runs: `tun`, the `auto_redirect` queue, tunnel peers. The
   `mixed`, `socks`, `http` inbounds do not change.
-- Only WireGuard and AmneziaWG (including WARP over WireGuard), the OpenVPN client,
-  OpenConnect and `masque-client` refuse. A proxy node whose server has no IPv6 gives a break: its settings do not say
-  so.
+- The first IPv6 flows through a node that has not been probed yet are refused, even if IPv6
+  works there; the app moves to IPv4, and IPv6 through the node starts working once the probe
+  says so.
+- A proxy node whose server answers nothing over either family stays unknown and keeps refusing
+  IPv6.
 - A UDP flow whose sniffing needs more than the first datagram (a QUIC ClientHello in two
   packets) is accepted without a check.
-- Only apps with a connected socket see a UDP refusal. Whether Android delivers ICMP to apps has
-  not been checked.
-- Checked on the 2026-12-19 stand: WireGuard without IPv6 and with a narrow `allowed_ips` on the
-  `system`, `gvisor` and `mixed` stacks, the boundary trick, load errors. The stand did not cover
-  OpenVPN, OpenConnect and `masque-client`, a `urltest` group, a sleeping or lazily built tunnel, an MTU below
-  1280 — the rule tests in the code check those; the `auto_redirect` queue was not checked on a
-  live Linux.
+- Only apps with a connected socket see a UDP refusal.
+- The 2026-12-19 stand of the 1.14 line covered WireGuard without IPv6 and with a narrow
+  `allowed_ips` on the `system`, `gvisor` and `mixed` stacks, the boundary trick and the load
+  errors. The other outbounds, the `urltest` groups, a sleeping or lazily built tunnel, an MTU
+  below 1280, the `direct` and `tailscale` checks, the `network` check and the probe are covered
+  by the rule tests in the code.
 - An app that does not move on to another address after a refusal (one address, no retry) sees a
   refusal instead of a break; the outcome for it is the same.
 

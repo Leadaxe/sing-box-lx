@@ -592,9 +592,16 @@ windows/386. Остальные фичи в нём без изменений.
 | `sniff_guard.tls/quic.delay` | `300ms` | пауза метода `delay` |
 | `sniff_guard.tls/quic.persist` | `false` | хранить оценки релеев в `experimental.cache_file` |
 | `sniff_guard.tls/quic.detour_type` | общая карта | своя карта `detour_type` для TLS или QUIC |
-| `fast_fail` | выкл | отказ программе в раннем проходе, если туннель по настройкам не довезёт поток: `true` — обе проверки, объект — названные |
-| `fast_fail.ip_version` | `false` | у туннеля нет адреса версии IP назначения |
-| `fast_fail.allowed_ips` | `false` | назначение вне `allowed_ips` пиров туннеля |
+| `fast_fail` | выкл | отказ программе в раннем проходе, если выход не довезёт поток: `true` — всё по умолчанию, объект — `auto` и `ipv6_probe`, не названный ключ берёт умолчание |
+| `fast_fail.auto` | `true` | проверки по настройкам, без сети: `ip_version`, `allowed_ips`, `network`, каждая по умолчанию `true` |
+| `fast_fail.auto.ip_version` | `true` | у выхода нет адреса версии IP назначения |
+| `fast_fail.auto.allowed_ips` | `true` | назначение вне `allowed_ips` пиров WireGuard или вне маршрутов tailnet |
+| `fast_fail.auto.network` | `true` | выход не везёт сеть потока, TCP или UDP |
+| `fast_fail.ipv6_probe` | `true` | проба IPv6 через узел; выключается только значением `false` |
+| `fast_fail.ipv6_probe.exclude` | четыре типа туннелей | типы выходов, которые не пробуются |
+| `fast_fail.ipv6_probe.addresses` | DNS Cloudflare, Google и Alibaba, IPv6 и IPv4 | адреса пробы, порт 443 |
+| `fast_fail.ipv6_probe.ttl` | `30m` | через это время отметка устаревает, и трафик запускает новую пробу |
+| `fast_fail.ipv6_probe.timeout` | `5s` | сколько проба ждёт ответов |
 
 ```jsonc
 "lx": {
@@ -615,10 +622,12 @@ windows/386. Остальные фичи в нём без изменений.
 `route.lx_idle_*`) — ошибка загрузки; что ставить вместо них — в
 [lx-block.ru.md](lx-block.ru.md#удалённые-ключи).
 
-Для TCP за строкой `sniff` `lx.fast_fail` работает вместе с ключом `tcp_lookahead` на этой строке:
-`true` или `{"ip_version": [6]}` ведёт TCP дальше по правилам без имени, до выхода. Рекомендуемая
-форма — `"lx": {"fast_fail": true}` и `"tcp_lookahead": {"ip_version": [6]}`; формы, алгоритм и
-примеры — в [lx-connection-path.ru.md](lx-connection-path.ru.md#8-lxfast_fail-отказ-от-туннеля-который-не-довезёт-соединение).
+Плоская форма `{"ip_version", "allowed_ips"}` линии 1.14 здесь — ошибка загрузки: ключи живут в
+`lx.fast_fail.auto`. Для TCP за строкой `sniff` `lx.fast_fail` работает вместе с ключом
+`tcp_lookahead` на этой строке: `true` или `{"ip_version": [6]}` ведёт TCP дальше по правилам без
+имени, до выхода. Рекомендуемая форма — `"lx": {"fast_fail": true}` и
+`"tcp_lookahead": {"ip_version": [6]}`; формы, проба, алгоритм и примеры — в
+[lx-connection-path.ru.md](lx-connection-path.ru.md#8-lxfast_fail-отказ-от-выхода-который-не-довезёт-соединение).
 
 📖 Каждый подблок с логикой, ошибками загрузки и примерами — в [lx-block.ru.md](lx-block.ru.md);
 энергомодель сна — в [lx-energy.ru.md](lx-energy.ru.md).

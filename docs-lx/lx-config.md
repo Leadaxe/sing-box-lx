@@ -598,9 +598,16 @@ canonical: empty sub-blocks are dropped.
 | `sniff_guard.tls/quic.delay` | `300ms` | the pause of the `delay` method |
 | `sniff_guard.tls/quic.persist` | `false` | keep relay labels in `experimental.cache_file` |
 | `sniff_guard.tls/quic.detour_type` | the shared map | a separate `detour_type` map for TLS or QUIC |
-| `fast_fail` | off | refuse the app in the early pass when a tunnel by its settings cannot deliver the flow: `true` — both checks, an object — the named ones |
-| `fast_fail.ip_version` | `false` | the tunnel has no address of the destination's IP version |
-| `fast_fail.allowed_ips` | `false` | the destination is outside the tunnel peers' `allowed_ips` |
+| `fast_fail` | off | refuse the app in the early pass when the outbound cannot deliver the flow: `true` — everything by default, an object — `auto` and `ipv6_probe`, a key not named takes its default |
+| `fast_fail.auto` | `true` | the checks by settings, without network: `ip_version`, `allowed_ips`, `network`, each `true` by default |
+| `fast_fail.auto.ip_version` | `true` | the outbound has no address of the destination's IP version |
+| `fast_fail.auto.allowed_ips` | `true` | the destination is outside the WireGuard peers' `allowed_ips` or the routes of the tailnet |
+| `fast_fail.auto.network` | `true` | the outbound does not carry the flow's network, TCP or UDP |
+| `fast_fail.ipv6_probe` | `true` | the IPv6 probe through the node; turned off only by `false` |
+| `fast_fail.ipv6_probe.exclude` | the four tunnel types | outbound types that are not probed |
+| `fast_fail.ipv6_probe.addresses` | Cloudflare, Google and Alibaba DNS, IPv6 and IPv4 | the probe's addresses, port 443 |
+| `fast_fail.ipv6_probe.ttl` | `30m` | after this time the mark is aged and traffic starts a new probe |
+| `fast_fail.ipv6_probe.timeout` | `5s` | how long the probe waits for answers |
 
 ```jsonc
 "lx": {
@@ -621,11 +628,12 @@ Removed keys (`lx.quic_sniff_decoy`, `lx.awg_masquerade`, the flat `lx.wg` idle 
 `route.lx_idle_*`) are a load error; what to set instead is in
 [lx-block.md](lx-block.md#removed-keys).
 
-For TCP behind a `sniff` line, `lx.fast_fail` works together with the `tcp_lookahead` key on that
-line: `true` or `{"ip_version": [6]}` takes TCP further down the rules without a name, to the
-outbound. The recommended form is `"lx": {"fast_fail": true}` and
-`"tcp_lookahead": {"ip_version": [6]}`; forms, the algorithm and examples are in
-[lx-connection-path.md](lx-connection-path.md#8-lxfast_fail-a-refusal-from-a-tunnel-that-cannot-deliver-the-connection).
+The flat form `{"ip_version", "allowed_ips"}` of the 1.14 line is a load error here: the keys live
+in `lx.fast_fail.auto`. For TCP behind a `sniff` line, `lx.fast_fail` works together with the
+`tcp_lookahead` key on that line: `true` or `{"ip_version": [6]}` takes TCP further down the rules
+without a name, to the outbound. The recommended form is `"lx": {"fast_fail": true}` and
+`"tcp_lookahead": {"ip_version": [6]}`; forms, the probe, the algorithm and examples are in
+[lx-connection-path.md](lx-connection-path.md#8-lxfast_fail-a-refusal-from-an-outbound-that-cannot-deliver-the-connection).
 
 📖 Each sub-block with its logic, load errors and examples is in [lx-block.md](lx-block.md); the
 sleep energy model is in [lx-energy.md](lx-energy.md).

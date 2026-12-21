@@ -58,7 +58,7 @@ explicitly.
   - [`lx.detour.strip` — filters for a node without a kernel socket](#lxdetourstrip--filters-for-a-node-without-a-kernel-socket)
 - [`lx.sniff_guard` — guard against rerouting by SNI](#lxsniff_guard--guard-against-rerouting-by-sni)
   - [Node TLS keys and the block](#node-tls-keys-and-the-block)
-- [`lx.fast_fail` — a refusal to the app when a tunnel cannot deliver the connection](#lxfast_fail--a-refusal-to-the-app-when-a-tunnel-cannot-deliver-the-connection)
+- [`lx.fast_fail` — a refusal to the app when an outbound cannot deliver the connection](#lxfast_fail--a-refusal-to-the-app-when-an-outbound-cannot-deliver-the-connection)
 - [Removed keys](#removed-keys)
 
 ---
@@ -696,27 +696,81 @@ Upstream node keys work in any state of the block:
   helps on a network that drops that first flight is a property of that network. The other
   option is `key_share` ([protocols-transports.md §5.2](protocols-transports.md#52-fingerprints-and-the-hybrid-key-share)).
 
-## `lx.fast_fail` — a refusal to the app when a tunnel cannot deliver the connection
+## `lx.fast_fail` — a refusal to the app when an outbound cannot deliver the connection
 
-`lx.fast_fail` checks a tunnel outbound in the early rule pass, on the first packet of a flow. If
-the tunnel by its own settings cannot deliver the flow, the app gets a refusal ("connection
-refused") and moves on to the site's next address by itself, for example from IPv6 to IPv4.
-Without the key, such a TCP connection behind a `sniff` line reaches the app as accepted and then
-broken right away, and the app does not move on to another address. By default the key is absent
-and the core behaves like upstream; the key works in any build.
+`lx.fast_fail` checks the outbound in the early rule pass, on the first packet of a flow. If the
+outbound cannot deliver the flow, the app gets a refusal ("connection refused") and moves on to
+the site's next address by itself, for example from IPv6 to IPv4. Without the key, such a TCP
+connection behind a `sniff` line reaches the app as accepted and then broken right away, and the
+app does not move on to another address. By default the key is absent and the core behaves like
+upstream; the key works in any build.
+
+The check has two filters, one after the other. `auto` judges the outbound by its settings and by
+the state of the host, without network. `ipv6_probe` checks whether IPv6 really goes through the
+node: a TLS handshake through it to IPv6 addresses, with IPv4 addresses of the same servers as the
+control. What `auto` passes, the probe still judges: a WireGuard server may give the client an
+`fd00::` address and have no NAT66, and then `auto` sees an IPv6 address while IPv6 does not go
+through.
+
+```jsonc
+"lx": { "fast_fail": true }
+```
+
+`true` means everything by default, exactly this object:
+
+```json
+"fast_fail": {
+  "auto": { "ip_version": true, "allowed_ips": true, "network": true },
+  "ipv6_probe": {
+    "exclude": ["wireguard", "openvpn-client", "openconnect", "masque-client"],
+    "addresses": ["2606:4700:4700::1111", "2001:4860:4860::8888", "2400:3200::1",
+                  "1.1.1.1", "8.8.8.8", "223.5.5.5"],
+    "ttl": "30m", "timeout": "5s"
+  }
+}
+```
+
+In an object a key not named takes its default, at every level. `{"auto": true}` and `{}` turn the
+probe on too, with its defaults; `{"ipv6_probe": {"ttl": "1h"}}` keeps the three `auto` checks and
+the other probe parameters. The probe is turned off only explicitly, `"ipv6_probe": false`; an
+`auto` check is turned off by `false` in its key. `{"auto": false, "ipv6_probe": false}` is off,
+like `false`.
 
 | Key | Type | Default | What it sets |
 |---|---|---|---|
-| `fast_fail` | `true` \| `false` \| object | off | `true` — both checks; an object — only those set to `true` |
-| `fast_fail.ip_version` | bool | `false` | refuse if the tunnel has no address of the destination's IP version, or its MTU is below 1280 for IPv6 |
-| `fast_fail.allowed_ips` | bool | `false` | refuse if the destination address is outside the tunnel peers' `allowed_ips` |
+| `fast_fail` | `true` \| `false` \| object | off | `true` — everything by default; `false` — off; an object — `auto` and `ipv6_probe`, a key not named takes its default |
+| `fast_fail.auto` | `true` \| `false` \| object | `true` | the checks by settings, without network: `true` — all three, `false` — none, an object — a key not named is `true` |
+| `fast_fail.auto.ip_version` | bool | `true` | refuse if the outbound has no address of the destination's IP version: a tunnel by its addresses (an MTU below 1280 counts as no IPv6), `direct` by the addresses of its interface, `socks` 4 and 4a for any IPv6 |
+| `fast_fail.auto.allowed_ips` | bool | `true` | refuse if the destination is outside the WireGuard peers' `allowed_ips` or outside the routes of the `tailscale` tailnet |
+| `fast_fail.auto.network` | bool | `true` | refuse if the outbound does not carry the flow's network: UDP through `ssh`, `tor`, `shadowtls` or any protocol with `network: tcp` |
+| `fast_fail.ipv6_probe` | `true` \| `false` \| object | `true` | the IPv6 probe: `true` — with the defaults below, `false` — off, an object — a key not named takes its default |
+| `fast_fail.ipv6_probe.exclude` | list of types | `["wireguard", "openvpn-client", "openconnect", "masque-client"]` | outbound and endpoint types that are not probed; `wireguard` covers WireGuard, AmneziaWG and WARP over WireGuard; `[]` probes every type, tunnels included |
+| `fast_fail.ipv6_probe.addresses` | list of IP addresses | `2606:4700:4700::1111`, `2001:4860:4860::8888`, `2400:3200::1`, `1.1.1.1`, `8.8.8.8`, `223.5.5.5` | addresses written as numbers, port 443: the IPv6 ones are the probe, the IPv4 ones are the control; at least one of each |
+| `fast_fail.ipv6_probe.ttl` | duration | `30m` | after this time the mark is aged: it keeps acting, and traffic through the node starts a new probe |
+| `fast_fail.ipv6_probe.timeout` | duration | `5s` | how long the probe waits for answers |
 
-The refusing outbounds are `wireguard` endpoints (WireGuard, AmneziaWG, WARP over WireGuard) — by
-their config, without waking them — the client `openvpn` and `openconnect` — by the current
-session's addresses — and the `masque-client` endpoint — by its `address`, without
-waking it, or without `address` by the addresses of the current session; `masque-client` has no
-`allowed_ips` check. Other outbounds never refuse. UDP is checked with no other key. TCP behind a
-`sniff` line is checked only if that line carries `tcp_lookahead`:
+A list that is given replaces the default list; it is not merged with it.
+
+The flat form `{"ip_version", "allowed_ips"}` of the 1.14 line does not load here. A config with
+`"fast_fail": {"ip_version": true, "allowed_ips": true}` fails with
+`lx.fast_fail.allowed_ips is the form of the 1.14 line; here it is lx.fast_fail.auto.allowed_ips`;
+the same text with `ip_version` when only that key is set. Move the keys into `auto`, or write
+`"fast_fail": true`.
+
+`auto` judges the `wireguard` endpoints (WireGuard, AmneziaWG, WARP over WireGuard) by their
+config, without waking them; `openvpn-client` and `openconnect` by the current session's
+addresses; `masque-client` by its `address`, without waking it, or without `address` by the
+addresses of the current session; `direct` by the addresses of its interface; `socks` 4 and 4a
+by the protocol; `tailscale` by the routes of the tailnet. The `network` check applies to every
+outbound.
+
+The probe judges flows to global IPv6 addresses through every outbound whose type is not in
+`exclude`, `direct` and `tailscale` included; a group is judged by the node it resolves to. The
+probe runs only after traffic has gone through the node. While the node is not probed yet, IPv6
+through it is refused, and the app moves to IPv4 at once.
+
+UDP is checked with no other key. TCP behind a `sniff` line is checked only if that line carries
+`tcp_lookahead`:
 
 ```jsonc
 "lx": { "fast_fail": true },
@@ -728,12 +782,15 @@ waking it, or without `address` by the addresses of the current session; `masque
 ```
 
 This is the recommended form: only TCP over IPv6 goes further down the rules without a name, and
-IPv4 stops at `sniff`, as without the key. `tcp_lookahead` can only narrow `lx.fast_fail`;
-an enabled `tcp_lookahead` without `lx.fast_fail` is a load error.
+IPv4 stops at `sniff`, as without the key. The `ip_version` list turns on for IPv6 both
+`auto.ip_version` and the probe. `tcp_lookahead` has the keys `ip_version`, `allowed_ips` and
+`network`; unlike `lx.fast_fail`, a key not named in its object is off: `tcp_lookahead` can only
+narrow `lx.fast_fail`. An enabled `tcp_lookahead` without `lx.fast_fail` is a load error.
 
-📖 The two rule passes, the `tcp_lookahead` forms, the algorithm step by step, examples, load
-error texts and limitations are in [lx-connection-path.md](lx-connection-path.md#8-lxfast_fail-a-refusal-from-a-tunnel-that-cannot-deliver-the-connection).
-Task: [lx.fast_fail](../SPECS/TASKS/187-FAST_FAIL/SPEC.md).
+📖 The two rule passes, the `tcp_lookahead` forms, the algorithm step by step, how the probe works
+and what it costs, examples, load error texts, log lines and limitations are in
+[lx-connection-path.md](lx-connection-path.md#8-lxfast_fail-a-refusal-from-an-outbound-that-cannot-deliver-the-connection).
+Task: [fast fail](../SPECS/TASKS/187-FAST_FAIL/SPEC.md).
 
 ## Removed keys
 
