@@ -61,8 +61,6 @@ jobs:
           ndk-version: r28c
       - name: Setup OpenJDK 17
         run: sudo apt-get update && sudo apt-get install -y openjdk-17-jdk-headless
-      - name: Ensure a describe-able tag
-        run: git tag -f "build-aar"
       # 1.15: libbox is built by upstream's sing-ffi (experimental/libbox/ffi.json);
       # Makefile.lx applies the lx tags to a copy of that file.
       - name: Build (Makefile.lx lx-libbox)
@@ -100,8 +98,6 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: ${{ steps.go_pin.outputs.version }}
-      - name: Ensure a describe-able tag
-        run: git tag -f "build-apple"
       - name: Build (Makefile.lx lx-libbox, apple)
         run: make -f Makefile.lx lx-libbox LX_FFI_PLATFORM=apple LX_FFI_OUT=build/ffi
       - name: Package
@@ -134,8 +130,6 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: ${{ steps.go_pin.outputs.version }}
-      - name: Ensure a describe-able tag
-        run: git tag -f "build-binary"
       - name: Build (Makefile.lx lx-build)
         run: make -f Makefile.lx lx-build LX_OUTPUT=sing-box
       # purego builds dlopen libcronet.so from the binary's directory — ship it
@@ -195,8 +189,6 @@ jobs:
           cd ~/cronet-go
           go run ./cmd/build-naive --target=linux/amd64 --libc=musl download-toolchain
           go run ./cmd/build-naive --target=linux/amd64 --libc=musl env >> "$GITHUB_ENV"
-      - name: Ensure a describe-able tag
-        run: git tag -f "build-musl"
       - name: Build (musl + naive, static)
         env:
           GOOS: linux
@@ -206,7 +198,7 @@ jobs:
           TAGS="$(make -f Makefile.lx -s lx-print-tags)"
           TAGS="${TAGS/with_purego/with_musl}"
           go build -v -trimpath -tags "$TAGS" \
-            -ldflags "-X github.com/sagernet/sing-box/constant.Version=$(git describe --tags --always) -checklinkname=0 -s -w -buildid=" \
+            -ldflags "-X github.com/sagernet/sing-box/constant.Version=$(cat upstream.version)-lx-$(git rev-parse --short HEAD) -checklinkname=0 -s -w -buildid=" \
             -o sing-box-musl-amd64 ./cmd/sing-box
       # The same check as in lx-release.yml.
       - name: Verify static (no libdl)
