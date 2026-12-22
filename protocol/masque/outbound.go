@@ -26,6 +26,7 @@ import (
 	"github.com/sagernet/sing-box/adapter/outbound"
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/lxdatagram"
+	"github.com/sagernet/sing-box/common/lxmss"
 	"github.com/sagernet/sing-box/common/lxsniffguard"
 	"github.com/sagernet/sing-box/common/tls"
 	C "github.com/sagernet/sing-box/constant"
@@ -167,6 +168,7 @@ type session struct {
 	// clears the dispatcher they need. nil when the device is not the stack.
 	inbound *wireguard.CoalescingWriter
 	replies *wireguard.CoalescingWriter
+	path    *pathWidth // lx: SPEC 197 — nil when the MSS of our SYNs is left alone
 }
 
 func (s *session) markActivity(now int64) { s.activity.Store(now) }
@@ -549,6 +551,7 @@ func (o *Outbound) ensureSession(ctx context.Context) (*session, error) {
 		ctx:    sessCtx,
 		cancel: cancel,
 		opened: time.Now(), // lx: SPEC 139
+		path:   tunnelPath(closer),
 
 		inbound: wireguard.NewCoalescingWriter(device),
 		replies: wireguard.NewCoalescingWriter(device),
@@ -986,6 +989,13 @@ func (o *Outbound) connectH3Once(ctx context.Context, handshakeBudget time.Durat
 	// wrappers and before quic-go's first Initial: the decoy datagram ahead of
 	// it, or the second Initial held back.
 	rawConn, sniffGuard := lxdatagram.GuardQUIC(lxsniffguard.AttemptFromContext(ctx), udpConn, carrier, rawConn, o.logger)
+	// lx: SPEC 197 — the outermost wrapper, so it sees every datagram quic-go
+	// reads, batched or not.
+	var path *pathWidth
+	if o.profile.RequestProtocol == masque.ProfileCloudflare().RequestProtocol {
+		path = &pathWidth{logger: o.logger}
+		rawConn = path.watch(rawConn)
+	}
 	quicStage := o.beginQUICLx(ctx) // lx: SPEC 139 — `quic` stage
 	quicConn, err := quic.DialEarly(handshakeCtx, bufio.NewUnbindPacketConn(rawConn), udpConn.RemoteAddr(), o.tlsConfig, o.quicConfig)
 	quicStage.End(err) // lx: SPEC 139
@@ -1001,7 +1011,7 @@ func (o *Outbound) connectH3Once(ctx context.Context, handshakeBudget time.Durat
 		if err != nil {
 			return nil, nil, err
 		}
-		return &h3Closer{transport: tr, rawConn: udpConn}, ipConn, nil
+		return &h3Closer{transport: tr, rawConn: udpConn, path: path}, ipConn, nil
 	})
 	endAuthLx(authStage, err) // lx: SPEC 139
 	if err != nil {
@@ -1078,8 +1088,13 @@ func (o *Outbound) pumpToTunnel(s *session) {
 			return
 		}
 		s.markActivity(time.Now().UnixNano())
+		narrow := s.path.narrow() // lx: SPEC 197
 		for i := 0; i < count; i++ {
-			icmp, werr := s.ipConn.WritePacket(bufs[i][:sizes[i]])
+			packet := bufs[i][:sizes[i]]
+			if narrow {
+				lxmss.LowerIPv6(packet, lxmss.NarrowMSS)
+			}
+			icmp, werr := s.ipConn.WritePacket(packet)
 			if werr != nil {
 				o.pumpFatal(s, "write to tunnel", werr)
 				return
@@ -1244,6 +1259,7 @@ func (o *Outbound) Close() error {
 type h3Closer struct {
 	transport io.Closer
 	rawConn   net.Conn
+	path      *pathWidth // lx: SPEC 197
 }
 
 func (c *h3Closer) Close() error {
