@@ -84,7 +84,7 @@ message SetEndpointEnabledResponse {
 ## 6. За чем следить на мерже
 
 - `protocol/wireguard/endpoint.go`: вызовы `resumeOnDial` (тело — в `endpoint_idle_lx.go`), пять возвратов `notReadyError()` в `WritePackets`/`DialContext`/`ListenPacketWithDestination` (у апстрима там `E.New("WireGuard is not ready yet")` при `!w.started.Load()`). Если апстрим поменяет форму отказа — перенести вызов `notReadyError()`.
-- `transport/wireguard/endpoint_suspended_lx.go`: `Suspend`/`Resume` — безусловные методы; поле `suspended`, которое читает `Suspended()`.
+- `transport/wireguard/endpoint_suspended_lx.go`: `Suspend`/`Resume` — безусловные методы; поле `idle`, которое читает `Suspended()`, объявлено в `transport/wireguard/endpoint.go`.
 - `daemon/started_service.proto`: блок `lx_command` переносится руками, `*.pb.go` — только регенерацией.
 
 ## 7. Тесты
