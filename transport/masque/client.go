@@ -64,8 +64,9 @@ type Client struct {
 	lastError            error
 	stateUpdated         chan struct{}
 	loopDone             chan struct{}
-	lx                   ClientLXOptions // lx: SPEC 060
-	lxTunnel             tunnelStateLx   // lx: SPEC 139
+	lx                   ClientLXOptions   // lx: SPEC 060
+	lxTunnel             tunnelStateLx     // lx: SPEC 139
+	lxReset              connectionResetLx // lx: SPEC 199
 }
 
 type clientSession struct {
@@ -130,7 +131,9 @@ func (c *Client) loop() {
 	defer close(c.loopDone)
 	backoff := reconnectBackoffInitial
 	for {
-		c.access.Lock()
+		if !c.lockAfterResetLx() { // lx: SPEC 199
+			return
+		}
 		suspended := c.suspended
 		stateUpdated := c.stateUpdated
 		c.restarting = false
@@ -297,15 +300,16 @@ func (c *Client) Resume() {
 }
 
 func (c *Client) RestartSession() {
+	defer c.holdReconnectLx()() // lx: SPEC 199
 	c.access.Lock()
 	c.restarting = true
 	if c.current != nil {
 		c.current.cancel(E.New("network changed"))
 	}
 	c.lastError = nil
-	c.httpClient.ResetConnections() // lx: SPEC 199 — before the loop can reconnect, upstream does it after the unlock
 	c.notifyStateLocked()
 	c.access.Unlock()
+	c.httpClient.ResetConnections()
 }
 
 func (c *Client) WritePacketBuffers(packetBuffers []*buf.Buffer, forwarded bool) error {

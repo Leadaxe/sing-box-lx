@@ -9,7 +9,7 @@
 | Type | B (bug, upstream code) — after a network change a `masque-client` endpoint that had fallen back to HTTP/2 often reopens the tunnel over HTTP/2 again, although HTTP/3 works on the new network |
 | Status | I (implemented) — in `lx-1.15`, not released. Checked: a unit test on a loopback HTTP/3 and HTTP/2 server, red before the fix (11 and 15 of 20 runs in two series), green after (300 of 300) |
 | Source | found while implementing [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md), 2026-12-22 ([HISTORY](HISTORY.md)) |
-| Lines | 1.15 (`lx-1.15`) only: the endpoint `masque-client` exists there. Code: the `// lx: SPEC 199` line in `transport/masque/client.go` (`RestartSession`) |
+| Lines | 1.15 (`lx-1.15`) only: the endpoint `masque-client` exists there. Code: the `// lx: SPEC 199` lines in `transport/masque/client.go` (`RestartSession`, `loop`), `transport/masque/client_restart_lx.go` |
 
 ## Problem
 
@@ -39,9 +39,13 @@ over HTTP/2. On the stand it happened in more than half of the runs.
 | A network change may reopen the tunnel over HTTP/2 while the HTTP/3 failure of the old network is still remembered | A network change forgets the failures of HTTP/3 and HTTP/2 before the reconnect loop wakes up: the tunnel tries the configured order, HTTP/3 first |
 | The tunnel opened right after a network change may be closed at once and opened again a second later | The old connections are closed before the new tunnel is opened |
 
-`RestartSession` calls `ResetConnections` under its lock, before it wakes the
-loop. Nothing else changes: a reconnect without a network change keeps the
-memory of the failure, as upstream.
+`RestartSession` is upstream's; around it the reconnect loop is held: it opens
+nothing until `ResetConnections` returns. The hold is not under the client's
+lock. Closing a QUIC connection flushes its last packets, and through a `detour`
+over a TCP connection that no longer drains this lasts until that connection
+dies; every packet of the tunnel takes the lock. Meanwhile the packets are
+dropped, as whenever there is no tunnel. Nothing else changes: a reconnect
+without a network change keeps the memory of the failure, as upstream.
 
 ## Removal condition
 
@@ -49,11 +53,13 @@ Upstream itself resets the connections before it wakes the reconnect loop
 (`ResetConnections` before `notifyStateLocked` in `RestartSession`, or the loop
 resets them itself). On every merge of `upstream/stable` look at
 `RestartSession` in `transport/masque/client.go`; before removal run
-`TestRestartSessionRetriesHTTP3` in `protocol/masque`.
+`TestRestartSessionRetriesHTTP3` and
+`TestRestartSessionStuckCloseKeepsPacketPath` in `protocol/masque`.
 
 ## Acceptance
 
-1. An endpoint with `version: 3` falls back to HTTP/2 while UDP is blocked; UDP is unblocked and the network changes: the next tunnel is over HTTP/3 and is opened once, every run.
+1. An endpoint with `version: 3` falls back to HTTP/2 while UDP is blocked; UDP is unblocked and the network changes: the next tunnel is over HTTP/3 and is opened once, every run. `TestRestartSessionRetriesHTTP3`
+2. The close of the old connection is stuck in a write: a packet sent into the endpoint returns at once, no new tunnel is opened until the close ends, then the tunnel comes up. `TestRestartSessionStuckCloseKeepsPacketPath`
 
 ## Related
 
