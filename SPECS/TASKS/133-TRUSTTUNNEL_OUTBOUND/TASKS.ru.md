@@ -4,7 +4,7 @@
 
 **Фича:** [018-TRUSTTUNNEL](../../FEATURES/018-TRUSTTUNNEL/FEATURE.ru.md) · план — [PLAN.md](PLAN.ru.md)
 
-Тег `with_trusttunnel` в `LX_TAGS` с 2026-10-16 — тип в desktop- и роутерных бинарях; в AAR тега нет.
+Тег `with_trusttunnel` в `LX_TAGS` с 2026-10-16 — тип в desktop- и роутерных бинарях; в AAR — с v1.14.4-lx.31 (2026-11-05).
 
 - [x] 1. Ядро, общая часть: `wire.go` (кодек кадров `_udp2` обеих сторон, границы, усечённый кадр → `io.ErrUnexpectedEOF`), `auth.go`, `errors.go`, `useragent.go`
 - [x] 2. Клиент H2: одна сессия на `http2.ClientConn`, проверка ALPN `h2`, `StrictMaxConcurrentStreams`, без PING; `DialContext` возвращает conn после 200, иначе `*StatusError`

@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: inline OpenVPN material with Windows line ends does not load |
-| Status | I (implemented) — tests in the package; not checked against a live server |
+| Status | I (implemented) — tests in the package; not checked against a live server. Released in `v1.14.9-lx.56` |
 | Source | launcher support chat, 2026-12-13: an `openvpn` node fails to start with `load TLS configuration: tls: failed to find any PEM data in certificate input`; the user's certificate came from a file with CRLF line ends, and it worked once the file was converted to LF. The owner's go-ahead through AI PM on 2026-12-13 |
 
 ## Problem
@@ -34,8 +34,8 @@ Measured with a real certificate and key, Go 1.26:
 |--------------|----------|
 | array of lines, LF | loads |
 | one string with `\r\n` inside, with or without a final `\r\n` | loads |
-| array of lines, each ending in `\r` | **fails** |
-| one string with bare `\r` line ends (classic Mac) | **fails** |
+| array of lines, each ending in `\r` | fails |
+| one string with bare `\r` line ends (classic Mac) | fails |
 | CRLF between array elements in the JSON text | loads: it is JSON whitespace |
 
 A file given by `*_path` is read whole and keeps its final `\r\n`, so it loads;
@@ -60,5 +60,5 @@ Code: `protocol/openvpn/material_lx.go` and one `// lx:` block in
 
 ## Upstream
 
-The same join is upstream's. The fix can go upstream as is; until then it is
-a separate `// lx:` block and is dropped when upstream normalises line ends.
+The same join is upstream's. The fix is a separate `// lx:` block; it is
+dropped when upstream normalises line ends.

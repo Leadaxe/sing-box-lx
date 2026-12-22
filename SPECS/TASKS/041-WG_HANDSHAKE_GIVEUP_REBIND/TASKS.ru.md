@@ -22,11 +22,11 @@
 - [x] red-прогон `TestEarlyRebindSelfHeal` на v1-базе (f007282, до правок): timeout 20 с — RED; GREEN после фикса
 - [x] submodule: юниты `lx_stale_rebind_test.go` — нудж stale/healthy/expired/down/pinned, общий дебаунс (скользящее окно), порог ≥3 попыток, fresh-сессия = апстрим-паритет, гонки нуджа с Close/Down-Up под `-race`
 - [x] core: проброс `RebindIfSessionStale` в `transport/wireguard/endpoint.go` (nil-safe)
-- [x] core: `adapter.StaleRebindable` + `protocol/wireguard/endpoint_rebind_lx.go` (`RebindStale` с гейтами сна) + тесты гейтов на харнесе SPEC 020
+- [x] core: `adapter.StaleRebindable` + `protocol/wireguard/endpoint_rebind_lx.go` (`RebindStale` с гейтами сна) + тесты гейтов на харнесе [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md)
 - [x] libbox: `CommandServer.RebindStaleEndpoints()` (`command_server_rebind_lx.go`, зеркало `ResetNetwork`, горутина — не блокирует вызывающего)
 - [x] тесты: полный `go test ./device/` (submodule) + `go test -tags with_gvisor,with_awg ./transport/wireguard/ ./protocol/wireguard/ -race` зелёные
 - [x] `gofmt -l` чист по lx-файлам, `go vet` зелёный (warning в `debug.go` — апстримный, был до правок), полная сборка `-tags with_gvisor,with_awg,with_lx_command,with_lx_idle_suspend ./...` зелёная (go1.25.5 darwin)
 - [x] доки: SPEC чекбоксы, PLAN v2, IMPLEMENTATION_REPORT v2; changelog-долг на релиз
 - [x] UPHOLD-проход v2 (свежий судья, 6/6 с уликой, предано 0, 6 кандидатов опровергнуты, check-uphold OK), статус C
-- [x] коммит ядра + submodule (768398e12 + 1255464; push сабмодуля ДО суперпроекта)
+- [x] коммит ядра + submodule (768398e12 + 1255464; push сабмодуля до суперпроекта)
 - [x] field-подтверждение нуджа на стенде жалобы (CPH2411: сон → разблокировка → пинг в первые секунды зелёный) — не проводилось; в поле с `v1.14.0-lx.17-rc.4` без жалоб, снято владельцем 2026-09-24

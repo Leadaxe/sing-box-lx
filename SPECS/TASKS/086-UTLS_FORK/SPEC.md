@@ -2,17 +2,17 @@
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-**Feature:** [REALITY](../../FEATURES/017-REALITY/FEATURE.md)
+**Features:** [REALITY](../../FEATURES/017-REALITY/FEATURE.md) · [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
 
 | Field | Value |
 |------|----------|
 | Type | Standing area task: the `submodules/utls` fork submodule ([Leadaxe/utls-lx](https://github.com/Leadaxe/utls-lx)), the `tls.utls.fingerprint` presets, the core's uTLS wrappers. Every fork bump and every new preset is an edit to this SPEC.md and an entry in [HISTORY.md](HISTORY.md) |
-| Status | O — live. Everything below is shipped in releases: Firefox 148 and Safari 26.3 since `v1.14.1-lx.2`/`lx.3`, `chrome_155` since `v1.14.2-lx.13`, handshake state release and the consistent `randomized` since `v1.14.3-lx.15`, the fork on `metacubex/utls v1.9.0-alpha.1` since `v1.14.4-lx.35`. The Xray stand verified `chrome`, `firefox`, `safari`; `chrome_155`, `randomized` and a long-lived connection after state release were not checked on the stand, and the AAR was not run against the stand on a device |
+| Status | O (open) — live. Everything below is shipped in releases: Firefox 148 and Safari 26.3 since `v1.14.1-lx.2`/`lx.3`, `chrome_155` since `v1.14.2-lx.13`, handshake state release and the consistent `randomized` since `v1.14.3-lx.15`, the fork on `metacubex/utls v1.9.0-alpha.1` since `v1.14.4-lx.35`. The Xray stand verified `chrome`, `firefox`, `safari`; `chrome_155`, `randomized` and a long-lived connection after state release were not checked on the stand, and the AAR was not run against the stand on a device |
 | Build tag | none of its own: everything is inside `with_utls`, like all of `common/tls/utls_*`; the fork is wired in with `replace` in `go.mod` |
 | Related | [FEATURE 017](../../FEATURES/017-REALITY/FEATURE.md); [083 REALITY_KEY_SHARE](../083-REALITY_KEY_SHARE/SPEC.md) (hybrid share, `AuthKey`, `key_share`); [088](../088-REALITY_FRAGMENT_BYPASS/SPEC.md) (REALITY fragmentation); [051](../051-UPSTREAM_MERGES/SPEC.md) (submodules during a sync); [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) (fork submodule precedent); [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md) (AWG QUIC masquerade on utls presets); [runbook §1.1](../../../docs-lx/lx-release-runbook.md); register [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md) |
 | Consolidated from | [086](HISTORY.md#task-086) (2026-09, the fork and Firefox 148), [087](HISTORY.md#task-087) (2026-09, Safari 26.3), [118](HISTORY.md#task-118) (2026-10, Chrome 155), [122](HISTORY.md#task-122) (2026-10, handshake state release), [123](HISTORY.md#task-123) (2026-10, consistent `randomized`) |
 
-The task collects everything done with the utls fork and the uTLS fingerprints; new changes in the area go here too. New behavior is added by editing SPEC.md and writing a HISTORY.md entry, not under a new number (owner's decision 2026-12-08).
+The task describes the utls fork and the uTLS fingerprints in the core; new changes in this area go here too. New behavior is added by editing SPEC.md and writing a HISTORY.md entry, not under a new number (owner's decision 2026-12-08).
 
 ## 1. What the core does now
 
@@ -62,7 +62,7 @@ The mapping is `uTLSClientHelloID` in `common/tls/utls_client.go`. An unknown na
 
 ## 4. Seams in the core
 
-- `common/tls/utls_client.go` — three `// lx:` lines of the area: `case "chrome_155"` ([118](HISTORY.md#task-118)); `lxRandomFingerprints()` as the last line of `init` ([123](HISTORY.md#task-123)); `Client` returns `newLXUTLSConn(…)` instead of the upstream `utlsALPNWrapper` ([122](HISTORY.md#task-122)). The other `// lx:` markers in the file belong to other tasks (060, 088, 156).
+- `common/tls/utls_client.go` — three `// lx:` lines of the area: `case "chrome_155"` ([118](HISTORY.md#task-118)); `lxRandomFingerprints()` as the last line of `init` ([123](HISTORY.md#task-123)); `Client` returns `newLXUTLSConn(…)` instead of the upstream `utlsALPNWrapper` ([122](HISTORY.md#task-122)). The other `// lx:` markers in the file belong to other tasks ([060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md), [088](../088-REALITY_FRAGMENT_BYPASS/SPEC.md), [156](../156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md)).
 - `common/tls/reality_client.go` — `releaseHandshakeState(uConn)` after the `verified` check ([122](HISTORY.md#task-122)).
 - `common/tls/utls_randomized_lx.go` — the `random` pool and the `randomized` assembly.
 - `common/tls/utls_release_lx.go` — `lxUTLSConn`, `releaseHandshakeState`.
@@ -73,8 +73,8 @@ The mapping is `uTLSClientHelloID` in `common/tls/utls_client.go`. An unknown na
 - **The core does not replace the fingerprint.** What is in `fingerprint` is what goes out; the hybrid is a property of the preset ([083](../083-REALITY_KEY_SHARE/SPEC.md)).
 - **`chrome` = Chrome 133, Chrome 155 only by the name `chrome_155`** (owner's decision 2026-10-08). 155 has two risks that 133 does not: ML-DSA is advertised but the fork cannot verify such a signature; a server that knows `trust_anchors` may return a chain under a Chrome root the client does not have ([118, "Owner's decision"](HISTORY.md#task-118)).
 - **Hybrid before `X25519`, once** in `key_share` and `supported_groups` for `chrome`, `chrome_155`, `firefox`, `safari`, the whole `random` pool and `randomized` on any seed.
-- **REALITY `AuthKey`** is computed from `KeySharePrivateKeys.Ecdhe`, and from `MlkemEcdhe` when that is `nil`. In Firefox 148 these are the same object, so key reuse does not diverge from the 083 contract ([086, criterion 4](HISTORY.md#task-086)).
-- **`random` and `randomized` are chosen once per process**, so they have no variants without the hybrid and without ALPN: otherwise a REALITY + gRPC/XHTTP node is dead until restart ([123 §1–§2](HISTORY.md#task-123)). The other `randomized` fields (ciphers, signatures, extension order, ALPS, padding) are random, as upstream.
+- **REALITY `AuthKey`** is computed from `KeySharePrivateKeys.Ecdhe`, and from `MlkemEcdhe` when that is `nil`. In Firefox 148 these are the same object, so key reuse does not diverge from the [083](../083-REALITY_KEY_SHARE/SPEC.md) contract ([086, criterion 4](HISTORY.md#task-086)).
+- **`random` and `randomized` are chosen once per process**, so they have no variants without the hybrid and without ALPN: otherwise a REALITY + gRPC/XHTTP node does not work until restart ([123 §1–§2](HISTORY.md#task-123)). The other `randomized` fields (ciphers, signatures, extension order, ALPS, padding) are random, as upstream.
 - **The first handshake is done entirely by the upstream `utlsALPNWrapper`** — `lxUTLSConn` calls it under a mutex and holds no handshake logic of its own. So everything upstream fixes in the wrapper reaches the uTLS connection: the ALPN override, the ALPS filter (only protocols from ALPN stay in ALPS; without them the extension is not sent) and the translation of an ECH rejection into a `crypto/tls` error, on which the dial repeats the handshake with the config from the server. After success `lxUTLSConn` takes the protocol list away from the upstream wrapper: a repeated call goes into the `isHandshakeComplete` fast path without rebuilding. After an error the list stays and a retry rebuilds the ClientHello, as upstream. Without `NextProtos` the preset's ALPN and ALPS go out ([122 §3.1](HISTORY.md#task-122), [2026-12-08 change](HISTORY.md#wrapper-2026-12-08)).
 - **State release happens only after a successful TLS 1.3 handshake.** The core zeroes `HandshakeState.Hello`, `ServerHello`, `State13`, `Extensions`; the fork's method clears `clientHelloSpec`, `echCtx`, `ech`. The core calls the method through an interface check; without the fork only the core's part remains. On TLS 1.2 the state stays: browser presets enable renegotiation themselves through `renegotiation_info`. On a handshake error the state is not touched and REALITY goes to fallback with an intact `UConn` ([122 §5 R1, R1a](HISTORY.md#task-122)).
 - **Known limitation:** an implicit handshake from `UConn.Read`/`Write` bypasses `lxUTLSConn`, with no ALPN override (as upstream) and no release. There are no callers in the tree ([122 §3.1](HISTORY.md#task-122)).
@@ -91,7 +91,7 @@ The mapping is `uTLSClientHelloID` in `common/tls/utls_client.go`. An unknown na
 
 ## 7. Guards and tests
 
-**The core**, `go test -tags with_utls -ldflags=-checklinkname=0 ./common/tls/` (the 122 tests also under `-race`):
+**The core**, `go test -tags with_utls -ldflags=-checklinkname=0 ./common/tls/` (the [122](../086-UTLS_FORK/HISTORY.md#task-122) tests also under `-race`):
 
 | File | Tests | What it holds |
 |---|---|---|
@@ -103,7 +103,7 @@ The mapping is `uTLSClientHelloID` in `common/tls/utls_client.go`. An unknown na
 | `utls_alps_lx_test.go` | `TestLxUTLSALPSFollowsALPNOnWire`, `TestLxUTLSECHRejectionCarriesRetryConfigs` | ALPN and ALPS in the bytes of the ClientHello that went into the socket (Chrome and Chrome 120, own list and preset); an ECH rejection from a `crypto/tls` server with a different key arrives as `tls.ECHRejectionError` with its config list |
 | `reality_client_lx_test.go` | `TestLxRealityKeyShareDefaultKeepsHybrid`, `…ClassicalStripsHybrid` | `key_share` also on `random`/`randomized` |
 
-Without the fork, `common/tls` does not build under `with_utls`: `HelloChrome_155` is not in metacubex. That is the guard for the `replace`; the Firefox 148 and Safari 26.3 checks pass on bare metacubex too, since `v1.9.0-alpha.1`.
+Without the fork, `common/tls` does not build under `with_utls`: `HelloChrome_155` is not in metacubex. This build error serves as the guard for the `replace`; the Firefox 148 and Safari 26.3 checks pass on bare metacubex too, since `v1.9.0-alpha.1`.
 
 **The fork**, `go test .` in `submodules/utls`: `TestChrome155CapturedClientHello` (comparison with a live Chrome 155 capture), `TestChrome155DefaultFingerprintRoundTrip`, `TestChrome155SignatureGREASESeed`, `TestChrome133CapabilitiesPreserved`, `TestTrustAnchorsExtension*`, `TestBoringGREASEPublicAPI`, `TestMLDSASignatureSchemeJSON`, `TestReleaseHandshakeState`, `TestReleaseHandshakeStateRenegotiation`.
 
@@ -128,12 +128,12 @@ A bump is needed when upstream sing-box raises `metacubex/utls` in `go.mod`, or 
 ## 9. Removal condition
 
 - **The fork:** metacubex releases a tag with `HelloChrome_155`, or upstream sing-box moves to a library that has it → remove the `replace` and the submodule; `case "chrome_155"` keeps working. State release then loses only the fork's part (about 2.9 KiB per connection); the core without the method works through the interface check ([122 §4](HISTORY.md#task-122)). Removing the fork earlier means removing `chrome_155`, and configs with it stop loading.
-- **`utls_randomized_lx.go`:** upstream since the 2026-11-14 sync holds the `chrome`/`firefox`/`safari` pool and the "hybrid always" weights itself; our delta is only `HelloRandomizedALPN` instead of `HelloRandomized`. When upstream moves to the ALPN variant, delete the lx file and the line in `init`, and keep the 123 guard tests.
+- **`utls_randomized_lx.go`:** upstream since the 2026-11-14 sync holds the `chrome`/`firefox`/`safari` pool and the "hybrid always" weights itself; our delta is only `HelloRandomizedALPN` instead of `HelloRandomized`. When upstream moves to the ALPN variant, delete the lx file and the line in `init`, and keep the [123](../086-UTLS_FORK/HISTORY.md#task-123) guard tests.
 
 ## 10. Open
 
-1. **A stale comment in `utls_randomized_lx.go`:** it describes the upstream `init` before the 2026-11-14 sync (a pool with `edge`/`ios`, three independent coins). Now upstream differs from us only in `HelloRandomized` versus `HelloRandomizedALPN`, and the pool re-pick in `lxRandomFingerprints` duplicates upstream.
-2. **The fork's contents in neighboring documents are not updated after the move to `v1.9.0-alpha.1`:** FEATURE 017 ("eight commits — four cherry-picks", `firefox` and `safari` as "utls fork", "two of them came from the fork"); runbook §3 (patches 086/087 in the list of what a bump will roll back; the `TestLxFirefox…` guard as a sign of a drifted `replace`).
+1. **A stale comment in `utls_randomized_lx.go`:** it describes the upstream `init` before the 2026-11-14 sync (a pool with `edge`/`ios`, three independent random choices). Upstream differs from us only in `HelloRandomized` versus `HelloRandomizedALPN`, and the pool re-pick in `lxRandomFingerprints` duplicates upstream.
+2. **The guard in the runbook does not match the new base:** runbook §3 names `TestLxFirefox…` as a sign of a drifted `replace` for `utls`, but since `v1.9.0-alpha.1` metacubex itself carries Firefox 148, and without our fork this test is green. A drifted `replace` is caught by the `chrome_155` preset: without the fork it does not build.
 3. **The 2026-11-14 move is not in HISTORY.md:** it is described only in the `v1.14.4-lx.35` changelog and runbook §1.1. Decide whether to add an entry retroactively.
 4. **Stands were not run:** `chrome_155` against Xray ≥ and < v26.9.8 and plain TLS through Cloudflare ([118](HISTORY.md#task-118)); `randomized` × VLESS-TCP-REALITY and gRPC-REALITY, 10 core restarts ([123 §4](HISTORY.md#task-123)); a connection longer than a minute after state release ([122 §6](HISTORY.md#task-122)); the AAR on a device against the Xray stand.
 5. **The wrapper change is not checked on a live proxy node.** No working node with a uTLS fingerprint over plain TLS was found for comparison; on our own server and on handshakes with public servers lx.51 behaves like lx.50 ([2026-12-08 change](HISTORY.md#wrapper-2026-12-08)).

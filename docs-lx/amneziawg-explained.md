@@ -40,7 +40,7 @@ Callouts in the text are marked by type:
 - 🧭 TL;DR: the section's conclusion in a few sentences;
 - 📖 normative source.
 
-## Table of contents
+## Contents
 
 - [0. AWG adds three obfuscation layers to WireGuard](#0-awg-adds-three-obfuscation-layers-to-wireguard)
 - [1. WireGuard is recognisable by packet shape](#1-wireguard-is-recognisable-by-packet-shape)
@@ -62,7 +62,7 @@ Callouts in the text are marked by type:
 - [5. s4 eats into the MTU on every data packet](#5-s4-eats-into-the-mtu-on-every-data-packet)
 - [6. How the fork does it](#6-how-the-fork-does-it)
   - [6.1 Obfuscation lives in the submodule; sing-box passes parameters through](#61-obfuscation-lives-in-the-submodule-sing-box-passes-parameters-through)
-  - [6.2 The fork validates parameter combinations at load time](#62-the-fork-validates-parameter-combinations-at-load-time)
+  - [6.2 The fork validates parameter combinations before the first packet](#62-the-fork-validates-parameter-combinations-before-the-first-packet)
   - [6.3 Receive looks for a live receiver index first](#63-receive-looks-for-a-live-receiver-index-first)
   - [6.4 The AWG3 wrapper covers every send path](#64-the-awg3-wrapper-covers-every-send-path)
 - [7. Example: awg.conf and sing-box-lx](#7-example-awgconf-and-sing-box-lx)
@@ -76,10 +76,9 @@ Callouts in the text are marked by type:
 
 # 0. AWG adds three obfuscation layers to WireGuard
 
-WireGuard is a fast and simple UDP tunnel with exemplary cryptography.
-Against a middlebox it has one weakness: recognisability. The protocol was
-not designed to be covert, and a classifier identifies it by the very first
-packet (§1). AmneziaWG adds obfuscation on top of it in three layers; each
+WireGuard is a UDP tunnel recognisable by its packet shape. The protocol was
+not designed to be covert, and a traffic classifier identifies it by the
+first packet ([§1](#1-wireguard-is-recognisable-by-packet-shape)). AmneziaWG adds obfuscation on top of it in three layers; each
 layer includes the previous one:
 
 | Layer | What it adds | Keys |
@@ -89,8 +88,8 @@ layer includes the previous one:
 | **AWG 3.x** | Cipher on the header of every packet, content padding, random trailers, randomised timings | `header_protection_key`, `content_padding_addition`, `random_trailers`, `disable_cookies`, ranged timings |
 
 No layer touches the WireGuard cryptography (Noise IK, Curve25519,
-ChaCha20-Poly1305). AWG does not make the tunnel "stronger"; it makes it
-unlike WireGuard.
+ChaCha20-Poly1305). AWG does not change the strength of the tunnel; only the
+look of the packets changes.
 
 The layer stack in the core, top to bottom:
 
@@ -108,10 +107,10 @@ wireguard-go fork device ── obfuscation on send, stripping on receive
 UDP → network  (or another outbound via detour)
 ```
 
-> 🧭 **TL;DR:** AWG is WireGuard with no recognisable trait on the wire:
-> no telltale message type, size or rhythm. Inside it is the same WireGuard.
-> Client and server must agree byte for byte on every obfuscation
-> parameter: these are not negotiated, they are configured.
+> 🧭 **TL;DR:** AWG is the same WireGuard with different message types, sizes
+> and rhythm on the wire. The peers do not negotiate the obfuscation
+> parameters: the config sets them. `s1`–`s4`, `h1`–`h4` and
+> `header_protection_key` must match the server ([§4.4](#44-awg3-has-one-server-parameter-header_protection_key)).
 
 ---
 
@@ -130,10 +129,10 @@ A classifier does not need to break the cipher. The shape is enough:
   on a timer.
 
 All four traits sit in the cleartext part of the packet or in its
-metadata. A classifier that knows them flags the flow from one packet,
-without state. So AWG breaks each trait separately: junk and padding break
-the sizes, magic headers break the type, AWG3 breaks the rhythm and the
-remaining low-entropy fields.
+metadata. The first two are enough for a classifier to flag the flow from
+one packet. So AWG breaks each trait separately: junk and padding break the
+sizes, magic headers break the type, AWG3 breaks the rhythm and the header
+fields that were still readable.
 
 ---
 
@@ -156,7 +155,7 @@ it. Message sizes stop being 148/92/64, and transport stops
 being a multiple of 16.
 
 `s4` stands apart: it is paid on every data packet and eats into the MTU
-(§5). `s3` does not affect the MTU: cookie reply is a rare service message.
+([§5](#5-s4-eats-into-the-mtu-on-every-data-packet)). `s3` does not affect the MTU: cookie reply is a rare service message.
 
 ## 2.3 Magic headers H1–H4
 
@@ -166,26 +165,30 @@ the first word after the padding with its own `h1`–`h4` and learns the
 type that way. In AWG 2.0 each value can be a range `"min-max"`: a
 random number from it is chosen for each message, and the receiver checks
 that the value falls in the interval. The four intervals must not overlap,
-otherwise the type cannot be recovered. The core rejects such a config at
-load time.
+otherwise the type cannot be recovered. With an overlap the device does not
+start: the error `headers must not overlap` comes at core startup, and
+`sing-box check` does not show it.
 
 ## 2.4 AWG parameters depend on each other
 
-Padding and header are read from the same buffer: `s1` shifts the position
-of the magic word in the packet. This gives a class of edge cases
-caught in the fork. With small `s1`–`s4` (0–3 bytes) the magic word lands
-on positions that other paths use for service bytes, and is easily
-overwritten ([magic word and reserved bytes](../SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md)).
-`s4` shifted the packet right in a buffer allocated without room for
-padding, and the first data packet crashed the process
-([padding overrun in the AWG transport](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md)).
+Padding and header sit in the same buffer: `s1` shifts the position of the
+magic word in the packet. This gives two edge cases that the fork handles
+separately:
 
-> ⚠️ Obfuscation is symmetric: any parameter mismatch with the server gives
-> the same symptom, "the node does not come up", with no diagnostics. A
-> special case is an `s4` mismatch. The handshake succeeds because `s1` and
-> `s2` matched, but data does not flow in either direction: the receiver
-> cuts transport packets by its own `s4`. It looks like a routing problem,
-> not an obfuscation problem.
+- With `s1`–`s4` of 0 to 3 bytes the magic word occupies bytes 1–3 of the
+  datagram. Cloudflare WARP puts its reserved bytes there too, and the core
+  zeroes them on receive. The fork does so only when the config sets
+  `reserved`
+  ([magic word and reserved bytes](../SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md)).
+- `s4` shifts every data packet to the right, so the packet buffer is
+  allocated with room for the padding
+  ([padding overrun in the AWG transport](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md)).
+
+> ⚠️ A mismatch with the server in `s1`, `s2`, `h1` or `h2` leaves no cause in
+> the log: the handshake does not complete. A mismatch in `s4` or `h4` alone
+> looks like a routing problem: the handshake succeeds, but data flows in
+> neither direction, because the receiver does not recognise the packet type.
+> Compare these fields with the server export.
 
 ---
 
@@ -193,17 +196,21 @@ padding, and the first data packet crashed the process
 
 ## 3.1 CPS: I1–I5 and the mini-language
 
-Controlled Packet Sequence: up to five packets that the initiator sends
-before the handshake in a fixed order. Unlike junk, their content is not
-random. It is described by a mini-language string:
+Controlled Packet Sequence (CPS) is up to five packets that the initiator
+sends before the handshake in a fixed order. Unlike junk, their content is
+described by a mini-language string:
 
 | Tag | Produces |
 |---|---|
 | `<b 0xHEX>` | static bytes |
-| `<c>` | counter |
-| `<t>` | timestamp |
+| `<t>` | timestamp: 4 bytes, Unix seconds |
 | `<r N>` | N random bytes |
-| `<rc N>` / `<rd N>` | N random characters / digits |
+| `<rc N>` / `<rd N>` | N random Latin letters / digits |
+
+The string `<b 0x000100002112a442><r 12>` gives a STUN Binding Request
+header: eight constant bytes and 12 random ones. An unknown tag stops the
+startup with the error `unknown tag <…>`. This also rejects `<c>` (a
+counter), which early amneziawg-go versions understood.
 
 This is how a snapshot of a real protocol goes into `i1`: a STUN Binding
 Request, a QUIC Initial, a DNS query. The first meaningful packet of the
@@ -214,9 +221,10 @@ them, so the strings need not match.
 
 ## 3.2 Decoys go out first, before junk
 
-From the graft code (`device/send.go`, `SendHandshakeInitiation`):
+`SendHandshakeInitiation` in `device/send.go` sets the sending order:
 
 ```
+ip=quic decoy           built afresh for every handshake (§3.3)
 i1 → i2 → … → i5        decoys, in order, only those that are set
 jc × [jmin..jmax]       junk datagrams
 [s1 junk][h1][initiation]
@@ -224,8 +232,15 @@ jc × [jmin..jmax]       junk datagrams
 [s4 junk][h4][transport]  …  then every data packet
 ```
 
-Decoys go before junk, not after: a decoy has to be the first packet the
-classifier sees.
+A decoy has to be the first packet the classifier sees, so it goes before
+junk.
+
+The burst goes out on any path, including under `detour`. A relay that
+parses QUIC itself can take the `quic` decoy for the start of a connection
+and send the whole flow to the name from `id`; the handshake then never
+reaches the server. The `quic` section of the
+[`lx.sniff_guard`](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni)
+block guards against this: a one-byte datagram goes ahead of the burst.
 
 ## 3.3 Masquerade sugar id / ip / ib
 
@@ -236,85 +251,108 @@ accepts a declaration of three keys:
 
 - `ip` is the decoy protocol: `quic`, `dns`, `stun`, `sip`;
 - `id` is the domain;
-- `ib` is the client profile: `chrome`, `chrome-full`, `firefox`, `curl`.
+- `ib` is the client profile, only for `ip=quic`: `chrome`, `chrome-full`,
+  `firefox`, `curl`.
 
-From these the fork builds `i1` itself, and for `quic` afresh on every
-handshake, with a new DCID and layout
+For `dns`, `stun` and `sip` the fork builds the `i1` string from these once;
+for `quic` it builds a new packet for every handshake, with a fresh DCID and
+layout
 ([masquerade profiles](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md)).
+These keys are incompatible with an explicit `i1`: a config with both is
+rejected.
 
-The `quic` profile is a QUIC Initial carrying a whole ClientHello with the
-chosen browser's fingerprint. The frames inside are laid out the way that
-browser's stack does it:
+The `quic` profile is a QUIC Initial carrying a whole ClientHello. `ib`
+selects the fingerprint and the frame layout:
 
 - `chrome` is Chrome 155 without the post-quantum key share: one 1250-byte
-  packet, the ClientHello cut into 2–11 CRYPTO frames with PINGs and PADDING
-  scattered between them, as Chrome's `QuicChaosProtector` does;
-- `chrome-full` is the same Chrome 155 with X25519MLKEM768: a ~1.9 KB
-  ClientHello in one Initial above the MTU, which the IP layer splits into
-  two fragments;
-- `firefox` and `curl` send one CRYPTO frame plus PADDING.
+  packet. The ClientHello is cut into CRYPTO frames at random points, with
+  PINGs and PADDING scattered between them, as Chrome's `QuicChaosProtector`
+  does;
+- `chrome-full` is the same Chrome 155 with X25519MLKEM768: an Initial of
+  1.9–2.1 KB is above the MTU, and the IP layer splits it into two fragments.
+  The profile is meant for test stands, and apps do not offer it;
+- `firefox` is Firefox 148: one CRYPTO frame, the rest of the datagram is
+  filled with zeros;
+- `curl` or an empty `ib` is a short ClientHello without a browser
+  fingerprint, one CRYPTO frame and PADDING.
 
-Frame order does not matter; this was field-tested. What matters is that the
-whole ClientHello travels in one QUIC packet. Spread over several Initials,
-as a real Chrome with ML-KEM does, it is dropped on the way to WARP. The
-`quic` profile is the only one proven against live DPI on a device.
+uTLS builds the browser fingerprints. In a build without `with_utls` the
+`chrome` and `firefox` profiles send the same ClientHello as `curl`.
 
-> ⚠️ `id` goes on the wire: as SNI in QUIC, as QNAME in DNS, as host in
-> SIP. The domain must be plausible and reachable on that network, not a VPN
-> beacon. `id`/`ip`/`ib` are mutually exclusive with an explicit `i1`: a
-> config with both is rejected.
+One thing decides whether the decoy passes: the whole ClientHello travels in
+one QUIC packet. Spread over several Initials, as Chrome with ML-KEM does
+itself, it is dropped on the way to WARP. The order of frames inside the
+packet does not affect this.
+
+> ⚠️ A middlebox sees `id`: it is the SNI in QUIC, the QNAME in DNS and the
+> host in SIP; only `stun` does not carry it. The name of your own VPN server
+> in `id` gives the node away. Use a popular site that opens on that network.
 
 ## 3.4 Only the quic profile passed live DPI
 
-All four profiles are valid packets of their protocols. On a device in a
-live network only `quic` passed; `dns`, `stun` and `sip` hit a timeout.
-The cause is not packet quality but a destination anomaly. The
-classifier expects DNS, STUN and SIP at their usual addresses, and a query
-to a datacenter IP on a non-standard port is suspicious in itself. QUIC to
-any address and port is normal, because that is how HTTP/3 behaves.
+For Cloudflare WARP use `ip=quic`, `id=<popular domain>`, `ib=chrome`. On a
+mobile network with active DPI only `quic` reached WARP, with `ib=firefox`
+and `ib=curl` as well; `dns`, `stun` and `sip` ended in a timeout
+([field runs](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md)).
 
-So the parameter reference recommends, for Cloudflare WARP, `ip=quic`,
-`id=<popular domain>`, `ib=chrome`. The other profiles remain for
-middleboxes that check only that the shape is correct.
+All four profiles are valid packets of their protocols. The likely reason for
+the difference is the destination: the classifier expects DNS, STUN and SIP at
+the addresses of resolvers, STUN and SIP servers, not at a datacenter IP on
+port 2408. QUIC goes to any address: HTTP/3 runs over it.
+
+The `dns`, `stun` and `sip` profiles suit networks where the classifier
+checks only the packet shape.
 
 ---
 
 # 4. AWG 3.x encrypts the header and randomises timings
 
-AWG2 breaks sizes and types, but the packet header stays low-entropy:
-after the padding there is a magic word from a narrow range, a receiver
-index, and a counter that grows monotonically. A stateful classifier can
-notice this. AWG 3.0 and 3.1 (amneziawg-go v3.0 and v3.1, summer 2026)
-close the remainder
+AWG2 changes sizes and types, but the packet header stays predictable:
+after the padding there is a magic word from the configured range, a receiver
+index that is the same for the whole session, and a counter that grows by one
+with every packet. A classifier that keeps flow state can notice this.
+AWG 3.0 and 3.1 (amneziawg-go v3.0 and v3.1, summer 2026) cover this too
 ([AWG3 header protection and timings](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md)).
 
 ## 4.1 Header protection
 
-`header_protection_key` is a 32-byte ChaCha20 key that encrypts the header
-of every packet: type, receiver index, counter. The cipher nonce is taken
-from the first 12 bytes of the padding of the same message. So each of
-`s1`–`s4` must be at least 12, and a config with a key and short padding is
-rejected. On the wire only random bytes remain, all the way to the AEAD.
+`header_protection_key` is a 32-byte ChaCha20 key. It encrypts the header of
+every data packet (type, receiver index, counter) and handshake messages as a
+whole. The cipher nonce is taken from the first 12 bytes of the padding of the
+same message. So each of `s1`–`s4` must be at least 12: a config with a key
+and short padding is rejected at load. In such a flow every byte of a packet
+looks random, and `h1`–`h4` can stay at `1`–`4`.
 
 ## 4.2 Content padding and random trailers
 
 - `content_padding_addition` adds zeros inside the AEAD of each data
   packet instead of aligning to 16. The addition is encrypted and cannot be
-  told apart from data from the outside. Packet size stops correlating with
-  payload size.
-- `random_trailers` is a random tail of random length after handshake
-  messages and, by the same rule, inside data packets.
+  told apart from data from the outside. The packet size no longer gives away
+  the payload size.
+- `random_trailers` is a tail of random length made of random bytes after
+  handshake messages. If `content_padding_addition` is not set, a tail of the
+  same length is also added inside data packets.
 
-Both additions are limited by the "UDP window": the largest datagram the
-path has already carried. They do not change the MTU budget (§5), and
-`mtu` is still kept at the server's value.
+Both additions are limited by the "UDP window", the largest datagram that has
+already passed between client and server in either direction. The window
+starts at 500 bytes and resets when the peer's address changes. The additions
+do not change the MTU budget ([§5](#5-s4-eats-into-the-mtu-on-every-data-packet)): keep `mtu` as in the server export.
 
 ## 4.3 Timings and cookies
 
-The five WireGuard timings (`rekey_after_time` 120, `rekey_timeout` 5,
-`reject_after_time` 180, `keepalive_timeout` 10, `max_handshake_attempts`
-18) and the peer's `persistent_keepalive_interval` are set as ranges and
-re-drawn each time the timer is armed. The rhythm stops being a constant.
+WireGuard constants become ranges, and the value is picked anew at every use:
+`"rekey_after_time": "100-120"` instead of a constant 120 seconds. The rhythm
+stops repeating. An empty field keeps the WireGuard value:
+
+| Key | Without it |
+|---|---|
+| `rekey_after_time` | 120 s |
+| `rekey_timeout` | 5 s |
+| `reject_after_time` | 180 s |
+| `keepalive_timeout` | 10 s |
+| `max_handshake_attempts` | 18 attempts |
+| `persistent_keepalive_interval` (on the peer) | off |
+
 `disable_cookies` removes the cookie exchange under load: it has a
 recognisable shape, and the client does not need it.
 
@@ -337,24 +375,17 @@ above `reject_after_time` makes the tunnel flap.
 
 # 5. s4 eats into the MTU on every data packet
 
-MTU is the most common source of AWG failures, and this failure does not
-look like an obfuscation failure.
+A too-high `mtu` on AWG does not stop the handshake, but data does not flow
+or flows in fragments. From the outside it looks like "VPN connected, websites
+do not open".
 
-`s4` adds junk before every transport packet. A data
-packet on the wire = IP/UDP (28) + WireGuard (32) + `s4` + payload. If the
-payload is sized by the usual WireGuard MTU, the packet becomes longer
-than the path. The OS rejects the datagram, and the log shows:
+`s4` adds random bytes before every transport packet. A data packet on the
+wire = IP/UDP (28 over IPv4, 48 over IPv6) + WireGuard (32) + `s4` + payload.
+If the payload is sized by the usual WireGuard MTU, the datagram becomes
+longer than the path. The handshake size does not depend on `mtu`, so the
+handshake passes.
 
-```
-peer(…) - received handshake response
-peer(…) - failed to send data packets: write udp4 …: sendmsg: message too long
-```
-
-The handshake succeeds: its size does not depend on `mtu`. Data does not
-flow, and from the outside it looks like "VPN connected, websites do not
-open".
-
-The MTU budget against a 1500-byte path:
+The MTU budget against a 1500-byte IPv4 path:
 
 ```
 mtu ≤ 1500 − 28 (IP/UDP) − 32 (WireGuard) − s4
@@ -363,35 +394,43 @@ mtu ≤ 1500 − 28 (IP/UDP) − 32 (WireGuard) − s4
 With `s4 = 60` this is 1380. Amnezia recommends 1280 for the client:
 headroom for PPPoE, mobile networks and nested tunnels.
 
+What happens to a datagram longer than the path depends on the DF flag of the
+outer socket:
+
+- **DF clear** (the fork's default): the OS cuts the datagram into IP
+  fragments. Data flows as long as the path does not lose fragments.
+- **DF set** (`"udp_fragment": false`; in vanilla sing-box, always unless
+  configured otherwise): the OS rejects the datagram, and the log shows:
+
+```
+peer(…) - Received handshake response
+peer(…) - Failed to send data packets: write udp4 …: sendmsg: message too long
+```
+
 The core does four things by itself:
 
 - If `mtu` is not set and `s4` is, the default is 1280 instead of the usual
   WireGuard 1408.
 - If `mtu` is set explicitly and does not fit the budget, the core logs a
-  warning at startup. The check uses a conservative 1492 (PPPoE), so it
-  can fire a few bytes below the Ethernet ceiling. The tunnel comes up
-  anyway: the warning is advisory.
-- The outer socket does not force DF ([UDP fragmentation in nested tunnels](../SPECS/TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md)):
-  an oversized datagram is IP-fragmented, not dropped. Nested tunnels rely
-  on this: AWG via `detour` over another WG or MASQUE, where the outer
-  datagram is routinely oversized. An explicit `"udp_fragment": false`
-  forces DF, as vanilla sing-box does. A correct `mtu` is still preferable:
-  fragmentation is a safety net.
+  warning at startup, and the tunnel comes up anyway. The budget here is
+  counted from 1492 bytes (PPPoE), so the warning fires 8 bytes before the
+  Ethernet ceiling.
+- DF on the outer socket is clear ([UDP fragmentation in nested tunnels](../SPECS/TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md)).
+  Nested tunnels need this: with AWG via `detour` over another WG or MASQUE
+  the outer datagram is usually longer than the path. Fragmentation costs a
+  second datagram per packet, so a fitted `mtu` is better.
 - On a [`chain`](../SPECS/FEATURES/015-CHAIN/FEATURE.md) position the MTU of
   a tunnel is lowered automatically, as under any `detour`.
 
 `jmax` is also kept below the path MTU: a junk packet longer than the MTU
 gets fragmented, and narrow paths then drop the fragments.
 
-> 🔀 Vanilla sing-box has none of this, because it has no `s4`: the
-> WireGuard endpoint MTU there defaults to 1408 and is not checked, and DF
-> is forced on the outer socket. Even if vanilla accepted an AWG config
-> moved over mechanically, it would hit `message too long` on the first data
-> packet.
+> 🔀 In vanilla sing-box the WireGuard endpoint MTU defaults to 1408 and is
+> not checked, and DF is set on the outer socket.
 
-> 🧭 **TL;DR:** `s4` noise eats into the MTU on every data packet. The
-> handshake passes, data does not. By default the core sets `mtu` to 1280,
-> warns when it is exceeded, and allows IP fragmentation for nested tunnels.
+> 🧭 **TL;DR:** take `mtu` from the server export. If it is not there, leave
+> the field out: with a non-zero `s4` the core sets 1280. Keep your own value
+> at or below `1440 − s4`.
 
 ---
 
@@ -399,70 +438,85 @@ gets fragmented, and narrow paths then drop the fragments.
 
 ## 6.1 Obfuscation lives in the submodule; sing-box passes parameters through
 
-Obfuscation lives not in sing-box but in a fork of `wireguard-go`
+Obfuscation lives in a fork of `wireguard-go`
 ([Leadaxe/wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx),
 submodule `submodules/wireguard-go`, `replace` in `go.mod`). It is a
 three-way graft: the `amneziawg-go` obfuscation is ported on top of
-`sagernet/wireguard-go`, which sing-box is built on. The whole change is
-confined to `device/`: ten new files (magic header generator, CPS chains,
-junk, codecs) and six modified ones (AWG state in `device.go`, obfuscation
-insertion in `send.go`, stripping in `receive.go`, UAPI). `conn/` and `tun/`
-are taken from upstream unchanged.
+`sagernet/wireguard-go`, which sing-box is built on. All obfuscation is
+confined to `device/`:
 
-sing-box only passes the parameters through: fields at the endpoint
-root (`option/wireguard_awg.go`) are read, validated and sent to the device
-over UAPI, like regular WireGuard keys. The `transport/wireguard` ↔ device
-contract does not change. A config without a single AWG field is a regular
-WireGuard endpoint, byte for byte as in upstream. AWG is built with the
-`with_awg` build tag. Without it, an AWG field gives an explicit load error,
-not a silent fallback to plain WireGuard: such a fallback would cancel the
-obfuscation.
+| File | What it holds |
+|---|---|
+| `obf*.go` | CPS chains and the mini-language tags |
+| `noise-types.go` | magic word ranges, the header protection key |
+| `noise-protocol.go` | junk packets, the header cipher |
+| `device.go` | AWG state |
+| `send.go` / `receive.go` | inserting the obfuscation / stripping it |
+| `uapi.go` | accepting the parameters and checking their combinations |
 
-The fork submodule is part of the fork's delta. When the reference implementation
-moves, our patches are retired by bumping the submodule version, not by
-merging the core
+The fork's changes in `conn/` concern sockets, and `tun/` is taken from
+upstream unchanged.
+
+sing-box passes the parameters through: fields at the endpoint root
+(`option/wireguard_awg.go`) are read, checked and sent to the device over
+UAPI, like regular WireGuard keys. The exception is the `ip=quic` decoy:
+`transport/wireguard` builds a packet for every handshake, and the device
+takes it through `SetDecoyPacketsFunc`. A config without a single AWG field is
+a regular WireGuard endpoint: the same lines go to UAPI as in upstream.
+
+AWG is built with the `with_awg` build tag. Without it, an AWG field gives a
+load error. A silent fallback to plain WireGuard would leave the user without
+the obfuscation they asked for.
+
+A new version of the reference implementation arrives by bumping the
+submodule, not by merging the core
 ([upstream sync](../SPECS/FEATURES/005-UPSTREAM_SYNC/FEATURE.md)).
 The current port is amneziawg-go v3.1 (`b5928ef`, 2026-08-28),
 byte-compatible in nonce layout, classification order and padding rules.
 
-The graft invariant is `MessageEncapsulatingTransportSize = 8`: the
-headroom before each datagram, as in upstream. Without this headroom
-Tailscale, which runs on the same fork, does not come up
+The graft keeps 8 bytes of headroom before each datagram
+(`MessageEncapsulatingTransportSize`), as in upstream. Without this headroom
+Tailscale, which is built on the same fork, passes no traffic over the direct
+path
 ([send headroom on the Tailscale direct path](../SPECS/TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md)).
 
-## 6.2 The fork validates parameter combinations at load time
+## 6.2 The fork validates parameter combinations before the first packet
 
-The main class of AWG defects is a parameter that passes parsing but breaks
-the runtime at a boundary: zero, maximum, an inverted range, padding
-overlapping the header. The reference implementation validates such things
-one field at a time. The fork validates combinations, and does so at load
-time, not in a background goroutine:
+An AWG parameter can pass parsing and break the tunnel at a boundary: zero,
+maximum, an inverted range, padding shorter than the nonce. The fork catches
+such combinations in two steps.
 
-- `jmin > jmax` is a config error, not a generator panic on the first
-  handshake ([junk parameter validation](../SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md));
-- CPS lengths are bounded: without bounds a negative length goes out of
-  slice range and a huge one causes OOM ([padding overrun in the AWG transport](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md));
-- an `h` range spanning the full `uint32` width: generator overflow and
-  panic;
-- overlapping `h1`–`h4` ranges: `headers must not overlap`;
-- `header_protection_key` with any `s1`–`s4` < 12: rejected with the field
-  name, both at load and on a partial UAPI update when the key is already
-  set and the padding is being narrowed;
+At config load, so `sing-box check` shows the error too:
+
+- `jmin > jmax`. The reference implementation checks these fields only
+  separately, and an inverted pair breaks the junk generator on the first
+  handshake
+  ([junk parameter validation](../SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md));
+- `header_protection_key` with any `s1`–`s4` < 12: the error names the field;
 - `id`/`ip`/`ib` together with `i1`, `id` without `ip`, `ib` with anything
-  other than `quic`: rejected with a message. The `id` domain passes a
-  strict LDH check: it goes into SIP text and into the DNS QNAME, and that
-  is an injection boundary.
+  other than `quic`;
+- `id` with characters outside `a-z A-Z 0-9 - _`: the domain goes into SIP
+  text and into the DNS QNAME, and a foreign character would insert extra
+  headers there.
+
+At device start, when the parameters are accepted over UAPI:
+
+- a length in a CPS tag below zero or above the maximum message size
+  ([padding overrun in the AWG transport](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md));
+- overlapping `h1`–`h4` ranges: `headers must not overlap`. An unset header
+  counts with its WireGuard value, `1`–`4`.
 
 The verbatim error texts are in the
 [parameter reference §2.9](protocols-transports.md#29-validation-errors-verbatim).
 
 ## 6.3 Receive looks for a live receiver index first
 
-With `random_trailers` the receiver must use the type word to try, as a
-handshake message, any datagram longer than `s1`+148 / `s2`+92 / `s3`+64.
-With single `h1`–`h4` a false match happens with probability 2⁻³². With
-wide AWG2 ranges it is width/2³² for every data packet. Such a packet then
-fails the MAC and is lost. The reference implementation accepts this loss.
+The receiver recognises a handshake message by its size and type word.
+Without `random_trailers` the check covers datagrams of exactly `s1`+148 /
+`s2`+92 / `s3`+64 bytes; with it, all longer ones as well. A data packet can
+match by chance: with probability 2⁻³² for single `h1`–`h4`, width/2³² for
+ranges. Such a packet fails the MAC and is lost. The reference implementation
+accepts this loss.
 
 The fork classifies differently
 ([index-first receive classification](../SPECS/TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md)):
@@ -474,20 +528,23 @@ combine `random_trailers` with wide `h1`–`h4` ranges.
 
 ## 6.4 The AWG3 wrapper covers every send path
 
-A data packet enters the device by more than one path: a read from TUN,
-injection from the gVisor stack (`InputPacket`), a priority message,
-keepalive. The reference implementation obfuscates the main path. In the
-fork the AWG3 wrapper applies to all of them, including the first batch
-after startup that was read before the config was applied. That batch is
-re-laid out under the current padding instead of going out in the old
-layout.
+Four send paths lead into the device: a read from TUN, keepalive, injection
+from the gVisor stack (`InputPacket`) and a priority message. The last two
+exist only in `sagernet/wireguard-go`; the reference implementation does not
+know them. The AWG3 wrapper applies to all four, including the first batch
+after startup, which is read before the config is applied: the fork moves it
+under the current padding, and the server accepts it.
 
-> 🔀 What the reference amneziawg-go client does not have: combination
-> validation at load time (§6.2), classification by receiver index (§6.3),
-> obfuscation on all send paths (§6.4), `id`/`ip`/`ib` sugar with a
-> fragmented QUIC Initial (§3.3), MTU default and check (§5).
-> Everything else is byte-for-byte parity: 16 AWG2 parameters and 9 AWG3
-> keys.
+The fork's client differs from the reference `amneziawg-go` in five things:
+
+- `jmin`/`jmax` and masquerade parameters are checked at load ([§6.2](#62-the-fork-validates-parameter-combinations-before-the-first-packet));
+- received packets are classified by receiver index ([§6.3](#63-receive-looks-for-a-live-receiver-index-first));
+- the send paths that the reference does not have are obfuscated;
+- the `id`/`ip`/`ib` sugar ([§3.3](#33-masquerade-sugar-id--ip--ib));
+- the MTU default and check ([§5](#5-s4-eats-into-the-mtu-on-every-data-packet)).
+
+> 🔀 The wire format matches the reference byte for byte: 16 AWG2 parameters
+> and 9 AWG3 keys. Vanilla sing-box knows none of them.
 
 ---
 
@@ -581,26 +638,28 @@ Key mapping:
 | `awg.conf` | sing-box-lx | Where it is described |
 |---|---|---|
 | `[Interface] PrivateKey`, `Address` | `private_key`, `address` | [`private_key`](../docs/configuration/endpoint/wireguard.md#private_key), [`address`](../docs/configuration/endpoint/wireguard.md#address) |
-| `[Interface] MTU` | `mtu` | [`mtu`](../docs/configuration/endpoint/wireguard.md#mtu); budget: §5, [parameter reference §2.6](protocols-transports.md#26-mtu-budget) |
-| `Jc`, `Jmin`, `Jmax` | `jc`, `jmin`, `jmax` | [§2.2 Junk](protocols-transports.md#22-junk--signature-fields), §2.1 |
-| `S1`–`S4` | `s1`–`s4` | same, §2.2 |
-| `H1 = N` | `"h1": N` (number) | [§2.3 Magic](protocols-transports.md#23-magic-headers-h1h4), §2.3 |
+| `[Interface] MTU` | `mtu` | [`mtu`](../docs/configuration/endpoint/wireguard.md#mtu); budget: [§5](#5-s4-eats-into-the-mtu-on-every-data-packet), [parameter reference §2.6](protocols-transports.md#26-mtu-budget) |
+| `Jc`, `Jmin`, `Jmax` | `jc`, `jmin`, `jmax` | [§2.2 Junk](protocols-transports.md#22-junk--signature-fields), [§2.1](#21-junk-packets-before-the-handshake) |
+| `S1`–`S4` | `s1`–`s4` | same, [§2.2](#22-padding-s1s4) |
+| `H1 = N` | `"h1": N` (number) | [§2.3 Magic](protocols-transports.md#23-magic-headers-h1h4), [§2.3](#23-magic-headers-h1h4) |
 | `H1 = N-M` (AWG2 export) | `"h1": "N-M"` (string, verbatim) | same |
-| `I1`–`I5` | `i1`–`i5` (verbatim, case-sensitive) | [§2.4 CPS](protocols-transports.md#24-cps-decoys-i1i5-and-the-tag-format), §3.1 |
-| — | `id`, `ip`, `ib` | ours only: [§2.5 Sugar](protocols-transports.md#25-masquerade-sugar-id--ip--ib), §3.3; per-profile examples: [masquerade examples](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) |
-| `HeaderProtectionKey` | `header_protection_key` | [§2.10 AWG3](protocols-transports.md#210-awg-3x-header-protection-padding-trailers-timings), §4.1 |
-| `ContentPaddingAddition`, `RandomTrailers`, `DisableCookies` | `content_padding_addition`, `random_trailers`, `disable_cookies` | same, §4.2–§4.3 |
-| `RekeyAfterTime` … `MaxHandshakeAttempts` | `rekey_after_time` … `max_handshake_attempts` | same, §4.3 |
+| `I1`–`I5` | `i1`–`i5` (verbatim, case-sensitive) | [§2.4 CPS](protocols-transports.md#24-cps-decoys-i1i5-and-the-tag-format), [§3.1](#31-cps-i1i5-and-the-mini-language) |
+| — | `id`, `ip`, `ib` | ours only: [§2.5 Sugar](protocols-transports.md#25-masquerade-sugar-id--ip--ib), [§3.3](#33-masquerade-sugar-id--ip--ib); per-profile examples: [masquerade examples](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) |
+| `HeaderProtectionKey` | `header_protection_key` | [§2.10 AWG3](protocols-transports.md#210-awg-3x-header-protection-padding-trailers-timings), [§4.1](#41-header-protection) |
+| `ContentPaddingAddition`, `RandomTrailers`, `DisableCookies` | `content_padding_addition`, `random_trailers`, `disable_cookies` | same, [§4.2](#42-content-padding-and-random-trailers)–[§4.3](#43-timings-and-cookies) |
+| `RekeyAfterTime` … `MaxHandshakeAttempts` | `rekey_after_time` … `max_handshake_attempts` | same, [§4.3](#43-timings-and-cookies) |
 | `AdvancedSecurity` | none | a server knob for parsing incoming traffic, not needed by the client |
 | `[Peer] PublicKey`, `PresharedKey` | `peers[].public_key`, `pre_shared_key` | [`peers`](../docs/configuration/endpoint/wireguard.md#peers) |
 | `[Peer] Endpoint host:port` | `peers[].address` + `peers[].port` | [`peers.address`](../docs/configuration/endpoint/wireguard.md#peersaddress) |
 | `[Peer] AllowedIPs` | `peers[].allowed_ips` | [`peers.allowed_ips`](../docs/configuration/endpoint/wireguard.md#peersallowed_ips) |
 | `[Peer] PersistentKeepalive = N` or `N-M` | `peers[].persistent_keepalive_interval`: a number or `"N-M"` | [`persistent_keepalive_interval`](../docs/configuration/endpoint/wireguard.md#peerspersistent_keepalive_interval) |
-| — | `udp_fragment` | §5 |
+| — | `udp_fragment` | [§5](#5-s4-eats-into-the-mtu-on-every-data-packet) |
 
-> ⚠️ If `awg.conf` omits `MTU` or sets the WireGuard default 1420, lower
-> `mtu` when porting the config (§5). Everything else ports 1:1
-> without renaming, except for case: `Jc` → `jc`, `H1` → `h1`.
+Values carry over verbatim, names become snake_case: `Jc` → `jc`,
+`HeaderProtectionKey` → `header_protection_key`.
+
+> ⚠️ `MTU = 1420` from `awg.conf` does not fit the budget when `s4` is above
+> 20: data will go in fragments. Lower `mtu` ([§5](#5-s4-eats-into-the-mtu-on-every-data-packet)).
 
 > 📖 Normative description of the parameters:
 > [AmneziaWG in the Amnezia documentation](https://docs.amnezia.org/documentation/amnezia-wg/).
@@ -612,13 +671,13 @@ Key mapping:
 
 # 8. Upstream declined to support AmneziaWG
 
-SagerNet/sing-box has flatly declined to support AmneziaWG, as it did with
+SagerNet/sing-box has declined to support AmneziaWG, as it did with
 XHTTP ([xray-protocols-explained §4.8](xray-protocols-explained.md#48-upstream-refused-xhttp)).
 
 - Request [SagerNet/sing-box#4045](https://github.com/SagerNet/sing-box/issues/4045)
   (AmneziaWG 2.0, 2026-04-14) was closed by the maintainer as `not planned`
-  on 2026-04-30 with a single comment that pointed the author to Hiddify
-  and Karing. There are no arguments on the merits.
+  on 2026-04-30. The only comment points the author to Hiddify and Karing and
+  gives no reason for the refusal.
 - The WireGuard endpoint cannot be extended from outside: upstream
   `sagernet/wireguard-go` has no hook points for obfuscation, and sing-box
   pulls it in as a regular dependency. Hence the fork submodule and the
@@ -628,37 +687,34 @@ AWG is one of the two transport features the fork started with
 ([CONSTITUTION](../SPECS/CONSTITUTION.md)). There is nowhere to merge them
 back, so the fork is permanent.
 
-> 🔀 The fork deliberately does not implement the server half: the server
-> is `amneziawg-go` or `amneziawg-linux-kernel-module` from Amnezia, and a
-> client fork of sing-box does not compete with it. The server-side
-> `AdvancedSecurity` is not needed for the same reason.
+The fork does not implement the server half. `amneziawg-go` or
+`amneziawg-linux-kernel-module` from Amnezia serve as the server. For the same
+reason the fork does not accept the server-side `AdvancedSecurity`.
 
 ---
 
 # 9. Popular misconceptions
 
-- **«AWG encrypts more securely than WireGuard.»** No. The cryptography is
+- **"AWG encrypts more securely than WireGuard."** No. The cryptography is
   the same down to the byte: Noise IK, Curve25519, ChaCha20-Poly1305. AWG
   changes only the packet shape on the wire. The AWG3 header cipher
   protects metadata from the classifier; the payload is no harder to break.
-- **«Enabling `jc` is enough, the rest is optional.»** Junk and decoys are
-  configuration, not negotiation: everything set on the server must be set
-  on the client with the same values. Omit `s4` and the handshake passes,
+- **"Enabling `jc` is enough, the rest is optional."** The other way round: the
+  server does not check `jc`, while `s1`–`s4`, `h1`–`h4` and
+  `header_protection_key` must match it. Omit `s4` and the handshake passes,
   but data does not.
-- **«The MTU is 1420, as in WireGuard.»** `s4` eats into it on every packet. With
-  `s4 = 60` the ceiling is 1380, the recommendation is 1280 (§5).
-- **«`h1`–`h4` hide everything that needs hiding.»** In AWG2 the header
-  stays low-entropy: the receiver index and the counter are readable. Only
-  `header_protection_key` in AWG3 hides them (§4.1).
-- **«The client needs `AdvancedSecurity`.»** It is a server knob for
+- **"The MTU is 1420, as in WireGuard."** `s4` eats into it on every packet. With
+  `s4 = 60` the ceiling is 1380, the recommendation is 1280 ([§5](#5-s4-eats-into-the-mtu-on-every-data-packet)).
+- **"`h1`–`h4` hide everything that needs hiding."** In AWG2 the header
+  stays predictable: the receiver index and the counter are readable. Only
+  `header_protection_key` in AWG3 hides them ([§4.1](#41-header-protection)).
+- **"The client needs `AdvancedSecurity`."** It is a server knob for
   parsing incoming connections. It has no effect on what the client sends.
-- **«The `dns` or `stun` profile is safer than `quic`: its packet is more
-  plausible.»** Packet quality does not decide; the destination anomaly does
-  (§3.4). On a device only `quic` passed.
-- **«Without `with_awg` the AWG fields are simply ignored.»** No: in such a
-  build a config with an AWG field is rejected with an explicit error. A
-  silent fallback to plain WireGuard would mean a tunnel without
-  obfuscation posing as an obfuscated one.
+- **"The `dns` or `stun` profile is safer than `quic`: its packet is more
+  plausible."** All four packets are valid, but on a mobile network only
+  `quic` reached WARP ([§3.4](#34-only-the-quic-profile-passed-live-dpi)).
+- **"Without `with_awg` the AWG fields are ignored."** No: in such a build a
+  config with an AWG field is rejected with an error ([§6.1](#61-obfuscation-lives-in-the-submodule-sing-box-passes-parameters-through)).
 
 ---
 
@@ -666,15 +722,16 @@ back, so the fork is permanent.
 
 | Symptom | Cause | Where to look |
 |---|---|---|
-| Handshake does not complete, nothing in the log | A parameter shared with the server did not match: `s1`–`s4`, `h1`–`h4`, `header_protection_key` | compare with the server export byte for byte, §4.4 |
-| `received handshake response`, then `message too long` | `mtu` above the budget with `s4` set | §5: `mtu ≤ 1500 − 60 − s4`, better 1280 |
-| Handshake completes, data does not flow, no errors | `s4` does not match the server; or the upper tunnel's `allowed_ips` does not cover the addresses | §2.4; `allowed_ips: ["0.0.0.0/0", "::/0"]` |
-| `headers must not overlap` at load | `h1`–`h4` ranges overlap, or not all four are set | §2.3 |
-| `… is too short for header_protection_key` | One of `s1`–`s4` is below 12 | §4.1 |
-| `AmneziaWG (awg) support is not included in this build` | Build without `with_awg` | §6.1 |
-| Works directly, fails via `detour` | Oversized outer datagram; check whether `udp_fragment: false` is set | §5 |
-| Downlink loses packets with `random_trailers` | Wide `h1`–`h4` ranges on a reference-implementation server | §6.3: narrow the ranges |
-| `id/ip/ib masquerade conflicts with an explicit i1` | Both the sugar and `i1` are set | §3.3: keep one |
+| Handshake does not complete, nothing in the log | A parameter shared with the server did not match: `s1`–`s4`, `h1`–`h4`, `header_protection_key` | compare with the server export byte for byte, [§4.4](#44-awg3-has-one-server-parameter-header_protection_key) |
+| `Received handshake response`, then `message too long` | `mtu` above the budget, and `udp_fragment: false` has set DF | [§5](#5-s4-eats-into-the-mtu-on-every-data-packet): `mtu ≤ 1440 − s4`, better 1280 |
+| Handshake completes, websites open only now and then | `mtu` above the budget, the path loses IP fragments | [§5](#5-s4-eats-into-the-mtu-on-every-data-packet): lower `mtu` |
+| Handshake completes, data does not flow, no errors | `s4` or `h4` does not match the server; or the upper tunnel's `allowed_ips` does not cover the addresses | [§2.4](#24-awg-parameters-depend-on-each-other); `allowed_ips: ["0.0.0.0/0", "::/0"]` |
+| `headers must not overlap` at startup | `h1`–`h4` ranges overlap, or not all four are set | [§2.3](#23-magic-headers-h1h4) |
+| `… is too short for header_protection_key` | One of `s1`–`s4` is below 12 | [§4.1](#41-header-protection) |
+| `AmneziaWG (awg) support is not included in this build` | Build without `with_awg` | [§6.1](#61-obfuscation-lives-in-the-submodule-sing-box-passes-parameters-through) |
+| Works directly, fails via `detour` | Oversized outer datagram; check whether `udp_fragment: false` is set | [§5](#5-s4-eats-into-the-mtu-on-every-data-packet) |
+| Uplink loses packets with `random_trailers` | Wide `h1`–`h4` ranges: the receiver of a reference-implementation server takes part of the data for a handshake | [§6.3](#63-receive-looks-for-a-live-receiver-index-first): narrow the ranges |
+| `id/ip/ib masquerade conflicts with an explicit i1` | Both the sugar and `i1` are set | [§3.3](#33-masquerade-sugar-id--ip--ib): keep one |
 
 ---
 
@@ -684,7 +741,7 @@ back, so the fork is permanent.
 |---|---|
 | **Middlebox** | Any equipment between client and server that inspects traffic or interferes with it |
 | **Classifier (DPI)** | Equipment that flags a flow by packet shape, without keys |
-| **WireGuard signature** | Type in the first byte, sizes 148/92/64, multiples of 16, handshake rhythm |
+| **WireGuard signature** | The traits the protocol is recognised by: type in the first byte, sizes 148/92/64, multiples of 16, handshake rhythm |
 | **Junk** | Random datagrams before the handshake (`jc`, `jmin`, `jmax`) |
 | **Padding S1–S4** | Random bytes before a message; `s4` goes before every data packet |
 | **Magic header** | Substituted message type word, single or as a range |
@@ -692,9 +749,9 @@ back, so the fork is permanent.
 | **Decoy** | A packet shaped like another protocol, sent first |
 | **Masquerade sugar** | `id`/`ip`/`ib`: a decoy declaration instead of an `i1` string |
 | **Header protection** | ChaCha20 cipher on the header of every packet, nonce from the padding (AWG3) |
-| **UDP window** | The largest datagram the path has already carried; limits content padding and trailers |
+| **UDP window** | The largest datagram that has already passed between client and peer; limits content padding and trailers |
 | **Server parameter** | Must match on both ends, otherwise there is no handshake |
-| **MTU budget** | `1500 − 28 − 32 − s4`; recommendation 1280 |
+| **MTU budget** | `1500 − 28 − 32 − s4` over IPv4; recommendation 1280 |
 | **Graft** | The amneziawg-go obfuscation ported on top of sagernet/wireguard-go in a fork submodule |
 | **UAPI** | The text configuration interface of a WireGuard device, through which sing-box passes parameters |
 | **Receiver index** | Session identifier in a data packet; the fork classifies received packets by it |
@@ -704,8 +761,9 @@ back, so the fork is permanent.
 ## See also
 
 - **[protocols-transports.md §2](protocols-transports.md#2-amneziawg-203x-awg2-awg3)**:
-  every field, default, error; §2.6 MTU budget, §2.9 errors verbatim,
-  §2.10 AWG3.
+  every field, default, error; [§2.6](protocols-transports.md#26-mtu-budget) MTU budget,
+  [§2.9](protocols-transports.md#29-validation-errors-verbatim) errors verbatim,
+  [§2.10](protocols-transports.md#210-awg-3x-header-protection-padding-trailers-timings) AWG3.
 - **[lx-config.md §2](lx-config.md#2-amneziawg-203x-awg2-awg3)**: overview.
 - **[xray-protocols-explained.md](xray-protocols-explained.md)**: the same
   format for REALITY, Vision, XHTTP and VLESS encryption.

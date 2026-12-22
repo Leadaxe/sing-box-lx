@@ -1,28 +1,42 @@
-# SPEC 139 — StartConnectionTest: active connection test with a stage trace
+# SPEC: 139 — CONNECTION_TEST
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-**Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+**Features:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md) · [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
 
 | Field | Value |
 |-------|-------|
-| Type | F (feature). The RPC is a §3.6 bridge; the trace (`common/lxtrace` and its insertions) is lx logic isolated under CONSTITUTION §3.2–3.3, with its merge cost fixed in §10 |
-| Status | D (done) — release 1 on `lx` 2026-10-27, release 2 on `lx` 2026-10-28; see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); closed by the owner 2026-11-14. Addition 2026-11-29: response headers in the result (§3.3), owner's decision; on `lx`, checked live through WARP, shipped in `v1.14.4-lx.39`. Addition 2026-12-01: STUN test through the router (§3.5), owner's decision — on `lx`, checked by the owner on a router through the launcher (the request to `stun.rtc.yandex.net` went direct by the rule, stages shown), shipped in `v1.14.6-lx.42`. Addition 2026-12-01: network quality test through the router (§3.6), approved by the owner, in progress; the same release unfolds a manual group on the `outboundTag` path (§4, criterion 22); see [HISTORY.md](HISTORY.md) |
+| Type | F (feature) — `StartConnectionTest`: active connection test with a stage trace. The RPC is a §3.6 bridge; the trace (`common/lxtrace` and its insertions) is lx logic isolated under CONSTITUTION §3.2–3.3, with its merge cost fixed in §10 |
+| Status | D (done) — released in `v1.14.4-lx.24`; release 1 on `lx` 2026-10-27, release 2 on `lx` 2026-10-28; see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); closed by the owner 2026-11-14. Addition 2026-11-29: response headers in the result (§3.3), owner's decision; on `lx`, checked live through WARP, shipped in `v1.14.4-lx.39`. Addition 2026-12-01: STUN test through the router (§3.5), owner's decision — on `lx`, checked by the owner on a router through the launcher (the request to `stun.rtc.yandex.net` went direct by the rule, stages shown), shipped in `v1.14.6-lx.42`. Addition 2026-12-01: network quality test through the router (§3.6), approved by the owner, shipped in `v1.14.7-lx.44`; the same release unfolds a manual group on the `outboundTag` path (§4, criterion 22); see [HISTORY.md](HISTORY.md) |
 | Branch | `lx` |
-| Related | [#59](https://github.com/Leadaxe/sing-box-lx/issues/59) (request: DNS through the router and rule match — closed by this task) · [Leadaxe/LxBox#176](https://github.com/Leadaxe/LxBox/issues/176) ("Connection Check" screen) · [[SPECS/TASKS/058-GET_URL_VIA_OUTBOUND]] (HTTP probe through a node — the model for errors and body limits) · [[SPECS/TASKS/018-DNS_QUERY_STREAM]] · [[SPECS/TASKS/035-DNS_GROUP_OBSERVABILITY]] (DNS attribution and group probes) · [[SPECS/TASKS/017-CONNECTION_DETOUR_CHAIN]] · [[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]] (libbox return shape) |
+| Related | [#59](https://github.com/Leadaxe/sing-box-lx/issues/59) (request: DNS through the router and rule match — closed by this task) · [Leadaxe/LxBox#176](https://github.com/Leadaxe/LxBox/issues/176) ("Connection Check" screen) · [058](../058-GET_URL_VIA_OUTBOUND/SPEC.md) (HTTP probe through a node — the model for errors and body limits) · [018](../018-DNS_QUERY_STREAM/SPEC.md) · [035](../035-DNS_GROUP_OBSERVABILITY/SPEC.md) (DNS attribution and group probes) · [017](../017-CONNECTION_DETOUR_CHAIN/SPEC.md) · [038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md) (libbox return shape) |
+
+## Contents
+
+- [1. Problem](#1-problem)
+- [2. Summary](#2-summary)
+- [3. Contract](#3-contract)
+- [4. Stages](#4-stages)
+- [5. Rules and guarantees](#5-rules-and-guarantees)
+- [6. Findings](#6-findings)
+- [7. Boundaries](#7-boundaries)
+- [8. Acceptance criteria](#8-acceptance-criteria)
+- [9. Delivery in two releases](#9-delivery-in-two-releases)
+- [10. Merge cost (CONSTITUTION §3.1 a3)](#10-merge-cost-constitution-31-a3)
+- [Appendix A. Example trace](#appendix-a-example-trace)
 
 ## 1. Problem
 
-When a user reports "it does not open", the core answers today in pieces,
-and no piece says **which path the request takes and where it breaks**:
+When a user reports "it does not open", the core has no single answer: none
+of its calls says which path the request takes and where it breaks:
 
 - `URLTestOutbound` and `GetURLViaOutbound` check a single node and bypass
   rules, sniffing and group selection.
 - The DNS stream shows queries that already happened, but does not tie them
   to the connection they were made for.
-- A connection error arrives as one glued string. The root often lies
-  **outside the route**: the node address is resolved by a DNS server that
-  itself goes through another node, and that node is dead. The user sees
+- A connection error arrives as one string. The cause often lies
+  outside the route: the node address is resolved by a DNS server that
+  itself goes through another node, and that node does not answer. The user sees
   "node A does not work" and fixes the wrong node.
 - Connections rejected by a rule or failed before tracking never appear in
   the connection list.
@@ -30,7 +44,7 @@ and no piece says **which path the request takes and where it breaks**:
 Request #59 asked for two calls: a DNS lookup through the router and a rule
 match without dialing. A match on synthetic input is inaccurate: without
 sniffing, the app, `network` and port, the rules give a different answer
-than for a real connection. This task replaces both calls with one test
+than for an application's connection. This task replaces both calls with one test
 that has a selectable depth: `DEPTH_DNS` answers the first call of #59
 (addresses, latency, the answering server and the matched DNS rule, per
 query type); `DEPTH_ROUTE` answers the second (rule, action, outbound, and
@@ -39,7 +53,7 @@ the chain with groups and detours unfolded — the `group`, `chain` and
 
 ## 2. Summary
 
-`StartConnectionTest` is an **active** test: the core makes a real request
+`StartConnectionTest` is an active test: the core makes a request
 through its whole pipeline (DNS → rule → group → node → its detours →
 tunnel → HTTP) on behalf of a given source, and records every stage: what
 was done, inside which stage, how long it took and how it ended. Stages are
@@ -202,7 +216,7 @@ func (s *ConnectionTestSession) Cancel()
   gomobile supports neither optional arguments nor nested structs.
   `HTTPHeaders` is the builder from `GetURLViaOutbound`.
 - Stage, result and finding are objects with getters; attributes and lists
-  go through iterators. No `CommandClient` method returns a bare string (038).
+  go through iterators. No `CommandClient` method returns a bare string ([038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md)).
 - The handler and session shape follows upstream `StartNetworkQualityTest`
   and `StartSTUNTest`.
 - `OnError` fires only on a transport failure of the stream. An error of
@@ -232,7 +246,7 @@ machines, desktop and test stands.
 Upstream `StartSTUNTest` with an empty `outboundTag` opens its UDP socket
 on the default outbound (`route.final`) and bypasses the rules. In a build
 with `with_lx_command` an empty tag means the same as in
-`StartConnectionTest`: the test goes **through the router**.
+`StartConnectionTest`: the test goes through the router.
 
 ```proto
 message STUNTestRequest {
@@ -284,8 +298,8 @@ message STUNTestProgress {
 - **Connection list.** The test connection is visible there under its
   inbound type (§5.8).
 - **With a tag** nothing changes: the socket opens directly on that
-  outbound, no stages, `routed` is false. The previous behaviour of the
-  empty tag is the tag of `route.final` passed explicitly (`GetRules`
+  outbound, no stages, `routed` is false. To get the upstream behaviour of
+  the empty tag, pass the tag of `route.final` explicitly (`GetRules`
   lists the final).
 - **Without `with_lx_command`** the call is upstream's: an empty tag is
   `route.final`, the lx fields are never set.
@@ -318,13 +332,13 @@ when the test is routed.
 
 ### 3.6 Network quality test through the router
 
-> Approved by the owner 2026-12-01; not shipped.
+Approved by the owner 2026-12-01; shipped in `v1.14.7-lx.44`.
 
 Upstream `StartNetworkQualityTest` with an empty `outboundTag` opens every
 connection on the default outbound (`route.final`) and bypasses the rules.
 In a build with `with_lx_command` an empty tag means what it means in
-`StartConnectionTest` and `StartSTUNTest`: the test goes **through the
-router**. The protocol does not change: neither the request nor the
+`StartConnectionTest` and `StartSTUNTest`: the test goes through the
+router. The protocol does not change: neither the request nor the
 progress messages get new fields, and this test has no stages.
 
 - **Entry.** The test receives a dialer that brings each of its TCP
@@ -383,8 +397,8 @@ progress messages get new fields, and this test has no stages.
   within 3.4 % with a run-to-run spread of 15–40 %, RPM lower by
   21–38 %, daemon CPU time under load about 1.5× of a test with a tag.
   RPM of the two paths is not comparable.
-- **With a tag** nothing changes. The previous behaviour of the empty
-  tag is the tag of `route.final` passed explicitly.
+- **With a tag** nothing changes. To get the upstream behaviour of the empty
+  tag, pass the tag of `route.final` explicitly.
 - **Without `with_lx_command`** the call is upstream. `sing-box tools
   networkquality` and the standalone `NewNetworkQualityTest()` of libbox
   do not go to the core and do not change.
@@ -413,7 +427,7 @@ without changing the protocol. A client renders an unknown kind as `kind` +
 | `dial` | Connection through a node | tag, type, server address; `via_group` — the groups the node was selected through. A manual group (selector) is unfolded to the selected node on both paths, through the router and through `outboundTag`: a `group` for each group of the chain, `dial` names the node |
 | `detour` | Handing the connection to a detour | detour tag, what was passed: domain or address |
 | `lookup` | Resolving the server address of a node or DNS server | domain, who resolves (`domain_resolver` / `default_domain_resolver` / `dns_rules` with the rule), server, answer |
-| `dns` | Query to a DNS server | tag, type, group path, group probes (as in 035), rcode; `connection=new` / `reused` (a pooled server connection); a reused one adds a child `connection` stage, `REUSED`, subject = server address, `reuse=pooled` (idle in the pool) / `joined` (dialed by a parallel query, e.g. A and AAAA of one lookup), `age` in seconds; under `fresh` `connection=new`, `pool=detached`; a cache hit is `REUSED` with `source=cache`, `ttl` (remaining) and `cache_age` in seconds |
+| `dns` | Query to a DNS server | tag, type, group path, group probes (as in [035](../035-DNS_GROUP_OBSERVABILITY/SPEC.md)), rcode; `connection=new` / `reused` (a pooled server connection); a reused one adds a child `connection` stage, `REUSED`, subject = server address, `reuse=pooled` (idle in the pool) / `joined` (dialed by a parallel query, e.g. A and AAAA of one lookup), `age` in seconds; under `fresh` `connection=new`, `pool=detached`; a cache hit is `REUSED` with `source=cache`, `ttl` (remaining) and `cache_age` in seconds |
 | `dns_member` | A DNS group member asked by the group, one per attempt (single, rescue fan, fastest election, parallel); the member's own dial stages are its children | subject = member tag; type, outbound; `rcode` when it answered SERVFAIL; a fan participant that ended after the winner answered is `SKIPPED` with `lost_race=<winner's dns_member id>` |
 | `wake` | Waking an idle-suspended WG/AWG endpoint, recorded by the dial that wakes it | subject = endpoint tag; `slept` in seconds, `mode=resume` (device up) / `rebuild` (torn-down device rebuilt); `FAILED` when the endpoint stays down |
 | `tcp_connect` | TCP connection | address, local address; `tfo=deferred` when TCP Fast Open connects on the first write; `inside` = the WG/AWG endpoint tag for a connection opened inside its tunnel |
@@ -429,13 +443,13 @@ without changing the protocol. A client renders an unknown kind as `kind` +
 | `first_byte` | First bytes of the target's response | — |
 | `http` | HTTP response | status, Content-Type, bytes; `location` on a redirect |
 
-The stages of a test are the ones the pipeline actually ran. If a node sent
+The stages of a test are the ones the pipeline ran. If a node sent
 the connection somewhere other than the user expected, the trace shows the
 actual path, not the expected one.
 
 ## 5. Rules and guarantees
 
-1. **Real path.** Through the router, the test enters as an ordinary
+1. **Production path.** Through the router, the test enters as an ordinary
    inbound connection with the source metadata: rules, sniffing, group
    selection and detours are the production ones. Through a node
    (`outboundTag`) — the same path as `GetURLViaOutbound`, plus the trace.
@@ -447,7 +461,7 @@ actual path, not the expected one.
    take the one that finished first and has no failed
    descendants: the deepest failure that stopped the pipeline. Stages
    that did not run because of it are `SKIPPED`. PLAN §4 implements this
-   rule and no other.
+   rule.
 3. **Skips are not hidden.** A stage not run because of a cache, a live
    connection or a tunnel already up is `REUSED` with an age, not `OK`
    with zero milliseconds.
@@ -478,8 +492,8 @@ actual path, not the expected one.
    `GetURLViaOutbound`.
 9. **Depth is respected:** `DEPTH_DNS` and `DEPTH_ROUTE` open no outward
    connections except the DNS queries the depth itself requires.
-10. **Only on an explicit action.** The test is real traffic: on metered
-    nodes it costs data, and idle WG/AWG endpoints wake up. At most 4 tests
+10. **Only on an explicit action.** The test spends traffic: on metered
+    nodes it uses up the quota, and idle WG/AWG endpoints wake up. At most 4 tests
     run at once.
 11. **One overall timeout.** When it expires, unfinished stages become
     `FAILED` with cause `timeout`; the root is the deepest of them.
@@ -525,7 +539,7 @@ cause of the failure.
 | `fakeip_not_persisted` | warning | fakeip is not persisted across restarts: after a restart, apps with cached addresses get a refusal |
 | `fakeip_pool_wrapped` | warning | The fakeip pool wrapped faster than the answer TTL: an old address may have gone to a new domain. Attributes: range size, wrap time, TTL |
 | `fakeip_unknown_address` | problem | `connectIP` is in the fakeip range and has no record |
-| `fakeip_address_reassigned` | problem | `connectIP` currently belongs to another domain |
+| `fakeip_address_reassigned` | problem | `connectIP` belongs to another domain |
 | `fakeip_ipv6_without_tun_ipv6` | warning | AAAA returns IPv6 fakeip, but TUN has no IPv6 address |
 | `https_query_rejected` | info | The HTTPS DNS query is rejected by a rule: the client gets no ECH and no ALPN hints |
 | `quic_rejected` | info | `udp/443` is rejected by a rule: the browser falls back to TCP |
@@ -579,8 +593,8 @@ cause of the failure.
   existing one with nothing to trace; the error classification answers
   the two common questions (wrong password, QUIC blocked); and seeing
   inside would mean forking sing-quic as a fifth submodule for the trace
-  alone. To be revisited if field cases show the classification sending
-  users the wrong way.
+  alone. To be revisited if field cases show the classification naming
+  the wrong cause.
 - **Approximate findings.** `quic_rejected` for a TCP test matches the
   rules against `udp/443` without sniffing or resolving; `fakeip_pool_wrapped`
   compares with the default answer TTL (600 s), not `rewrite_ttl`.
@@ -595,7 +609,7 @@ cause of the failure.
    test match a production connection with the same source metadata.
    Measured on the stand by comparing the `route` and `group` stages with
    the connection-list entry (`rule`, `outbound`, `chain`, sniffed
-   `protocol` and `domain`) of a real connection from the same source to
+   `protocol` and `domain`) of an application connection from the same source to
    the same URL.
 2. A node with two detours of different protocols, whose address is
    resolved through a DNS server that goes through a node outside the
@@ -619,7 +633,7 @@ cause of the failure.
    penalties and stickiness are unchanged.
 10. Cancellation closes all connections of the test; no goroutine leaks
     (`-race`).
-11. Without `with_lx_command` — `Unimplemented`; the 038 guard over the
+11. Without `with_lx_command` — `Unimplemented`; the [038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md) guard over the
     `CommandClient` surface passes.
 12. Response headers (addition 2026-11-29): a test to
     `https://www.cloudflare.com/cdn-cgi/trace` through a WARP node returns
@@ -647,7 +661,7 @@ cause of the failure.
     `lx-nq-test`; with the tag of `route.final` the test fails as before.
 18. Network quality test, a `reject` rule for the description host: the
     final message carries the rule refusal in `error`.
-19. Network quality test: the rule counters of SPEC 167 do not change
+19. Network quality test: the rule counters of [SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.md) do not change
     from the test; a second simultaneous quality test through the router
     gets `busy`, a connection test next to a running quality test starts.
 20. Network quality test, `http3` with an empty tag: the final message is
@@ -700,7 +714,7 @@ a nil-safe call that costs one `ctx.Value` check without a trace:
 | `dns/client.go` | 5 | 1 line (`dns` stage begin in `beginExchange`), 2 lines (cache age at the cache hits of `beginExchange` and `questionCache`), 2 lines (`fresh`: `DisableCache` in `beginExchange` and `Lookup`) |
 | `common/tls/reality_client.go` | 2 | 1 line after `HandshakeContext` (the file already carries lx edits) |
 | `dns/transport/conn_pool.go` | 1, 2 | 1 field + 15 lines: probe-owned connections are not parked on release (§5.14, criterion 10); `fresh` takes a connection of its own (2 blocks of 3 lines in `acquireShared` / `acquireOrdered`); reuse marks at the pooled and joined paths (3 lines) |
-| `protocol/group/urltest.go` (hotfix) | 1 | `selectedOutbound*` behind `selectedAccess`: a data race exposed by SPEC 136, registered in [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md); removed by the sync [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) — upstream 37fffa325 made both fields atomic |
+| `protocol/group/urltest.go` (hotfix) | 1 | `selectedOutbound*` behind `selectedAccess`: a data race exposed by [SPEC 136](../136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md), registered in [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md); removed by the sync [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) — upstream 37fffa325 made both fields atomic |
 | `dns/transport/fakeip/store.go` | 2 | 1 line in `Create` (pool-wrap counter; per new address one weak pointer and one map read, no trace needed) |
 | `daemon/started_service.go` | §3.5 | 1 block in `StartSTUNTest`: an empty tag hands the call to the lx handler (a stub without the tag returns "not handled") |
 | `daemon/started_service.go` | §3.6 | 1 block in `StartNetworkQualityTest`: with an empty tag the dialer and the test slot come from the lx file (a stub without the tag returns "not handled"). Proto, libbox, the CLI and `common/networkquality` do not change |

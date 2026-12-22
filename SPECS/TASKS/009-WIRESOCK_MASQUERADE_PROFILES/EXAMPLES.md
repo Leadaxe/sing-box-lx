@@ -2,12 +2,21 @@
 
 > 🌐 Русская версия: **[EXAMPLES.ru.md](EXAMPLES.ru.md)**.
 
-A practical how-to for the masquerade fields of feature 009. This is sugar over AmneziaWG `i1`:
+A practical how-to for the masquerade fields ([SPEC 009](SPEC.md)). This is a wrapper over AmneziaWG `i1`:
 instead of a hand-written CPS string `i1=<b 0x...>` you write a domain/protocol/browser, and the
 engine builds a decoy packet of the chosen protocol and sends it as `i1` before the handshake.
 
-> Requires a build with `with_awg`. Without the tag, any `id`/`ip`/`ib` is rejected:
-> `AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg`.
+Requires a build with `with_awg`. Without the tag, any `id`/`ip`/`ib` is rejected:
+`AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg`.
+
+## Contents
+
+- [1. Three fields](#1-three-fields)
+- [2. Examples by profile](#2-examples-by-profile)
+- [3. What to choose](#3-what-to-choose)
+- [4. Checking](#4-checking)
+- [5. Common errors (verbatim messages)](#5-common-errors-verbatim-messages)
+- [6. Limitations](#6-limitations)
 
 ---
 
@@ -17,19 +26,19 @@ engine builds a decoy packet of the chosen protocol and sends it as `i1` before 
 |-------|------|--------|----------|
 | `id` | domain | LDH host (`www.google.com`, `ozon.ru`, `_dmarc.example.com`) | **required only for `quic`** (SNI); optional for `dns` (QNAME or pseudo-domain), `sip` (host or pseudo-host) and `stun` (ignored) |
 | `ip` | protocol | `quic` \| `dns` \| `stun` \| `sip` | yes |
-| `ib` | browser | `chrome` \| `firefox` \| `curl`; `chrome-full` is experimental, not for clients | no (only with `ip=quic`) |
+| `ib` | browser | `chrome` \| `firefox` \| `curl`; `chrome-full` is for stands only, not for clients | no (only with `ip=quic`) |
 
 Minimum: `ip` always; plus `id` for `quic`. For `dns`/`sip`/`stun`, `ip` alone is enough
 (`id` is optional: for `sip` a pseudo-host is generated without it, for `stun` it does not go into the packet).
 If `id` is set, it is always validated (LDH).
 
-### Where `id` actually ends up on the wire
+### Where `id` ends up on the wire
 
-| `ip` | decoy packet | `id` visible to the censor? |
+| `ip` | decoy packet | `id` visible on the wire? |
 |------|--------------|-----------------------------|
 | `dns` | EDNS OPT query (QR=0), `id` = **QNAME** | **yes**, in clear text |
 | `sip` | SIP INVITE request, `id` = **host** in the URI (or a pseudo-host) | **yes** (if set), in clear text |
-| `quic` | fragmented QUIC Initial, `id` = **SNI** in the ClientHello | **yes** — the censor derives the keys from the DCID and reads the SNI (if it reassembles the fragments in order) |
+| `quic` | fragmented QUIC Initial, `id` = **SNI** in the ClientHello | **yes** — the DPI derives the keys from the DCID and reads the SNI (if it reassembles the fragments in order) |
 | `stun` | STUN Binding Success Response | **no** — STUN has no field for a domain |
 
 **Conclusion:** `ip=dns`/`ip=sip`/`ip=quic` carry the domain onto the wire (`id` as QNAME /
@@ -106,12 +115,12 @@ form is `"id": "<domain>", "ip": "quic"` (plus the optional `"ib"`):
 Generates a client DNS **query** (~43 bytes): a DNS header (QR=0, RD=1), a question with
 QNAME = `www.google.com` and QTYPE HTTPS (type 65), an OPT RR (TYPE 41, UDP size 1232) with no options —
 the shape of a stub-resolver query. It parses as one valid DNS query with no trailing bytes. **`id` here is
-the QNAME, visible to the censor.**
+the QNAME, visible to the DPI.**
 
-> **Not confirmed against WARP DPI.** On the test LTE/WARP DPI, `ip=dns` is a Timeout (like `stun`):
-> the DPI cuts DNS/STUN to the WARP edge `:2408` as a protocol class (raw DNS lives on :53, not on
-> a data-center IP). For WARP use `ip=quic`. `ip=dns` is kept for other providers
-> whose DPI only checks that the packet is well-formed.
+**Not confirmed against WARP DPI.** On the test LTE/WARP DPI, `ip=dns` is a Timeout (like `stun`):
+the DPI cuts DNS/STUN to the WARP edge `:2408` as a protocol class (raw DNS lives on :53, not on
+a data-center IP). For WARP use `ip=quic`. `ip=dns` is kept for other providers
+whose DPI only checks that the packet is well-formed.
 
 ### 2.3 STUN
 
@@ -156,15 +165,15 @@ Generates the first packet of a SIP call: **i1 is a full INVITE**
 Max-Forwards:70/Contact, `Content-Length: 0`, no SDP), one valid datagram; `i2` is empty
 (`100 Trying` is the server's reply, the client does not send it). User names are pronounceable
 pseudo-strings (not hardcoded, not the RFC beacon alice/bob).
-**`id` is the host in the URI, visible to the censor.** `id` for sip is **optional**: without it a
+**`id` is the host in the URI, visible to the DPI.** `id` for sip is **optional**: without it a
 plausible pseudo-host is generated.
 
-> **Needs `junk`.** The profile is designed for `jc/jmin/jmax > 0` (set in the example above) — SIP decoys
-> go out together with the junk packets in one pre-handshake burst.
->
-> **Status against WARP DPI: does not work** (LTE, 2026-10-09, one INVITE, own WARP key per node) —
-> like `dns`. Only `ip=quic` gets through to WARP; `sip`/`dns` are for servers that answer such a
-> decoy (WireSock `amneziawg-proxy`).
+**Needs `junk`.** The profile is designed for `jc/jmin/jmax > 0` (set in the example above) — SIP decoys
+go out together with the junk packets in one pre-handshake burst.
+
+**Status against WARP DPI: does not work** (LTE, 2026-10-09, one INVITE, own WARP key per node) —
+like `dns`. Only `ip=quic` gets through to WARP; `sip`/`dns` are for servers that answer such a
+decoy (WireSock `amneziawg-proxy`).
 
 ---
 
@@ -172,7 +181,7 @@ plausible pseudo-host is generated.
 
 - **Connecting to WARP under a real DPI** → `ip=quic`, `id=<popular domain>`,
   `ib=chrome`. One QUIC Initial with a Chrome 155 ClientHello and `id` as the SNI; device-verified
-  against a real LTE DPI (2026-10-09, rc.1 form). `ib=chrome-full` is **experimental** and is not implemented in clients: the same with an ML-KEM key_share
+  against a real LTE DPI (2026-10-09, rc.1 form). `ib=chrome-full` is for stands only and is not implemented in clients: the same with an ML-KEM key_share
   at the cost of IP fragmentation; it does not pass on LTE.
 - **You need the DPI to see an "allowed" domain** → `ip=quic`/`ip=dns`/`ip=sip` with a
   regionally popular `id` (SNI / QNAME / SIP host).

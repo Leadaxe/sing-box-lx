@@ -2,6 +2,15 @@
 
 > 🌐 Русская версия: **[TEST_PLAN.ru.md](TEST_PLAN.ru.md)**.
 
+## Contents
+
+- [Stand](#stand)
+- [Commands](#commands)
+- [RESULTS](#results)
+- [Summary](#summary)
+- [RESULTS — audit pass (idle/reconnect/optimizations), 2026-07-02](#results--audit-pass-idlereconnectoptimizations-2026-07-02)
+- [Phase 4 — TLS layer of h2 on the common `common/tls` (plan + baseline)](#phase-4--tls-layer-of-h2-on-the-common-commontls-plan--baseline)
+
 ## Stand
 
 - Binary: `go build -tags "with_quic with_gvisor with_wireguard with_utls with_clash_api"`
@@ -142,8 +151,8 @@ a warning about `network`=transport vs `network_list`=L4; the "Files"/"Data flow
 
 ## Phase 4 — TLS layer of h2 on the common `common/tls` (plan + baseline)
 
-> The baseline below was taken before the implementation and also serves as the reference point for
-> [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) (auto-fragmentation on detour).
+The baseline below was taken before the implementation and also serves as the reference point for
+[SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) (auto-fragmentation on detour).
 
 ### Baseline (taken 2026-08-12, before the implementation)
 
@@ -180,7 +189,7 @@ they do not reach the threshold ⇒ fragmentation is needed only on the handshak
 1. **Direct path regression**: masque h2 and h3 WITHOUT detour — `warp=on`, as in the baseline.
 2. **Fragmentation is available and works**: masque h2 + `detour` to a known-broken node
    (FI/SE) with `record_fragment: true` — the tunnel comes up, `warp=on`, handshake < 1 s.
-   Without the flag it still fails (expected until SPEC 060).
+   Without the flag it still fails (expected until [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md)).
 3. **Pinning is not broken**: a substituted `public_key` → a clear pinning error, not a successful
    connect; `skip_cert_verify: true` still disables pinning.
 4. **Inheritance of the common layer**: `sni` empty/non-empty, `skip_cert_verify`;
@@ -188,8 +197,8 @@ they do not reach the threshold ⇒ fragmentation is needed only on the handshak
 5. **End-to-end traffic**: 5 MB through the detour tunnel, compare with the baseline row.
 6. **`go test -race`** over `protocol/masque` + `transport/masque`, `gofmt -l`, `go vet`.
 
-> Measurements on live nodes can be reproduced only when a broken leg exists: a PMTU hole is
-> a property of a particular hosting provider. At the time of the baseline FI/SE were broken, GB/FR worked.
+Measurements on live nodes can be reproduced only when a broken leg exists: a PMTU hole is
+a property of a particular hosting provider. At the time of the baseline FI/SE were broken, GB/FR worked.
 
 ### RESULTS — Phase 4 (2026-08-12)
 
@@ -199,12 +208,12 @@ The lower leg is a VLESS FI node with a confirmed PMTU hole (threshold ≈1490 B
 | scenario | was (baseline) | now |
 |---|---|---|
 | h2 directly (regression) | ✅ `warp=on` | ✅ `warp=on`, 0.4 s |
-| h2 + detour, no flags | ❌ EOF 17 s | ❌ FAIL 15.2 s — **expected**: the default was not changed (SPEC 060) |
+| h2 + detour, no flags | ❌ EOF 17 s | ❌ FAIL 15.2 s — **expected**: the default was not changed ([SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md)) |
 | h2 + detour + `record_fragment` | — (no such field) | ✅ **`warp=on`, 0.3 s** |
 | 5 MB through detour + `record_fragment` | — | ✅ `http=200`, 0.97 s (= healthy leg) |
 | pinning on a substituted `public_key` | — | ✅ `masque: remote endpoint has a different public key than pinned` |
 
-Main point: moving to the common TLS layer **did not weaken pinning** — verified both by a unit test
+Moving to the common TLS layer did not weaken pinning — verified both by a unit test
 (`h2_tls_client_lx_test.go`) and by a live connect with a valid but foreign P-256 key.
 
 Build/static checks: `make -f Makefile.lx lx-build`, a build without `with_quic` (stub path),

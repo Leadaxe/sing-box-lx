@@ -6,91 +6,49 @@
 |------|----------|
 | Type | Product feature |
 | Build tag | — (built into the core) |
-| State | C — implemented in task [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md), accepted 2026-11-14, will ship in `v1.14.4-lx.34`: unit tests and loopback stands against the Xray sniffer pass, no field runs. The two earlier mechanisms (the ClientHello split under `detour` by default and the key `lx.quic_sniff_decoy`) are removed, described in the [HISTORY of task 060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) |
+| State | ✅ In releases since `v1.14.4-lx.34`, off without a method in the config. Unit tests and loopback stands against the Xray sniffer pass; no field runs |
+
+## Contents
+
+- [Purpose](#purpose)
+- [Controlled parameters](#controlled-parameters)
+  - [Whom to protect — `nodes`](#whom-to-protect--nodes)
+  - [Which paths to trust at start — `detour_type`](#which-paths-to-trust-at-start--detour_type)
+  - [How to protect — the `tls` and `quic` sections](#how-to-protect--the-tls-and-quic-sections)
+- [Inputs](#inputs)
+- [Outputs](#outputs)
+  - [What the protection costs](#what-the-protection-costs)
+  - [Who supports the protection](#who-supports-the-protection)
+- [Data flow](#data-flow)
+- [Rules and guarantees](#rules-and-guarantees)
+  - [Promises](#promises)
+  - [Labels, probes and load errors](#labels-probes-and-load-errors)
+- [Boundaries](#boundaries)
+- [Tasks of the feature](#tasks-of-the-feature)
+- [Documentation](#documentation)
+- [Maintenance notes](#maintenance-notes)
 
 ## Purpose
 
-Between the client and the server there can be a foreign node that reads the name from the first packet
-of the handshake and **sends the connection by that name, not where it was sent**. This is how
-an Xray inbound with `sniffing.destOverride` without `routeOnly` works: it takes the SNI from the TLS ClientHello
-or from the QUIC Initial, puts it in place of the destination address and resolves again. Such a
-node can stand on a relay through which `detour` goes, and in the local network itself — on a router with a VPN
-or a transparent proxy in front of the device.
+The block `lx.sniff_guard` makes the first packet of the TLS and QUIC handshake unreadable to a
+sniffer on the path, while the server receives the same handshake. It learns from the outcomes of
+connections on which paths this is needed.
 
-The substitution is harmless while the SNI is the server's own name: it leads to the same place. It breaks
-the connection when the SNI is a disguise: REALITY with a foreign site, WARP with a fake name, hysteria2
-or tuic with a fake SNI, the QUIC masquerade of AmneziaWG. The connection goes to a foreign host: a foreign
-key, a foreign certificate, a reset or silence until timeout. From outside this looks like a dead node.
+A foreign node between the client and the server can read the name from that packet and send the
+connection by the name instead of its address. An Xray inbound with `sniffing.destOverride` without
+`routeOnly` works this way: it takes the SNI from the TLS ClientHello or the QUIC Initial, puts it in
+place of the destination and resolves it again. Such a node can be a relay that `detour` goes
+through, or a router with a VPN or a transparent proxy in front of the device. The client does not
+see it and cannot reconfigure it.
 
-The client does not see whether there is a sniffer on the path and cannot reconfigure it. The feature makes the first
-packet of the handshake **unreadable to the sniffer without changing what the server receives**, and learns
-on which paths this is needed from the outcomes of connections.
-
-## Promises
-
-- **P1. Without turning it on — upstream behavior.** While a section has no method set, the core itself changes
-  not a single byte of the handshake: no decoys, the ClientHello is split only where that is set
-  by the upstream node keys (`fragment`, `record_fragment`). Witness: a config without the block and without
-  node keys — the ClientHello on the wire matches upstream's, through `detour` too. Mutation:
-  any protection turned on without an explicit method.
-- **P2. The protection does not change the meaning of the handshake for the server.** The server receives a correct TLS
-  ClientHello (in one or several records, in one or two segments) or a correct QUIC
-  Initial preceded by a datagram that any QUIC server discards. Witness:
-  a connection with each method directly to a server without a sniffer passes. Mutation: a method after
-  which the server answers with an error with no sniffer on the path. The promise concerns the server, not the
-  carrier: an intermediate node can break on the protection itself (a decoy byte through `socks` with
-  UDP-over-TCP, DPI on the record split — see "Limits"); such a path is closed with the value
-  `never` in the map or goes to `clean` by a pair.
-- **P3. Those get protected for whom the substitution is harmful.** By default — nodes with a disguising SNI (the SNI does not
-  match `server`) that support the protection: a node with its own name passes a sniffing
-  relay without it. `nodes.sni_mismatch: false` extends the protection to all nodes that
-  support it. A node that does not support the protection is skipped silently and works as without the block.
-  Witness: a node with SNI equal to `server` goes without protection by default; a naive node under
-  an enabled block loads. Mutation: a load error because of a node without support.
-- **P4. The path label moves only on evidence from one node.** A path gets the protection when
-  a node without it failed and with it passed; loses it when a node with it failed and without it passed. A dead
-  node that fails in both cases does not move the label. Evidence is only:
-  - attempts in which the handshake took place and the block's decision was applied to it — a dial that
-    landed on an already established session (mux, pool, long QUIC), and a node with its own explicit choice with
-    `override: false` do not go into a pair;
-  - nodes whose SNI does not match `server`: a node with its own name passes a sniffing
-    relay without protection, its outcomes say nothing about the sniffer. This rule does not depend on the
-    `nodes.sni_mismatch` filter.
-
-  A node with a matching SNI is under protection only with `nodes.sni_mismatch: false`. Such a node,
-  which the protection on a `suspect` path itself hinders (failed with it, passed without it), remembers a
-  **personal opt-out**: after that on this path it goes without protection, the path label
-  stays as it was and nothing changes for the other nodes. The reverse pair (failed without protection,
-  passed with it) lifts the opt-out, and the node follows the path label again. The label describes the relay, a pair on
-  such a node describes only the node itself, so this knowledge stays with the node.
-
-  Witnesses: a mass check of dozens of nodes, some of which are dead, does not remove the protection from a
-  sniffing relay; a node with SNI equal to `server` that failed with protection and passed without it does not move the label
-  and goes without protection afterwards, while a node with a disguising SNI on the same path still goes
-  with it; the same node, having failed without protection and passed with it, loses the opt-out; a fast target error on an already established session does not move the label. Mutation: a failure
-  counter not tied to a pair on one node; a pair assembled from attempts without a handshake.
-- **P5. Knowledge about a relay is shared and long-lived, knowledge about the local network is not.** The label of an encrypted
-  relay is shared by all nodes that go through it and survives a network change. Without `persist`
-  it lives while the core instance lives: a restart and applying a new config start from
-  the initial states. With `persist` the label survives both, as long as the same relay (type, address, port) is under the same tag.
-  The label of the direct path and of unencrypted carriers (`socks`, `http` without
-  TLS) is reset on a network change and is not saved. Witness: after a move between networks
-  the protection through a VLESS relay stays, the direct path starts over; a saved label is not
-  raised if a different server turned out to be under the tag. Mutation: keeping the direct path across
-  networks; a label raised from the cache for a different server.
-- **P6. The node's choice is stronger than the block, unless the block says otherwise.** The node's explicit `fragment` /
-  `record_fragment` act as in upstream; the block overrides them only with `override`.
-  With `override: true`, for a node that passed `nodes`, the form of the handshake is fully determined by the path label:
-  on `suspect` — the block's method, on `clean` — no split, even if the node asked for a split. On
-  a `never` path the block does not act, and the node keys work as in upstream.
-  Witness: a node with `"record_fragment": false` under an enabled block goes without a split.
-- **P7. Every transition is visible.** A change of a path label writes a line to the log: the path, the protocol, the old and
-  new state, the node on which the pair formed, and the outcomes of both attempts. A node's personal opt-out
-  writes the same kind of line: the node, the path, the protocol, the outcomes.
+The substitution is harmless while the SNI is the server's own name. It breaks the connection when
+the SNI is a disguise: REALITY with a foreign site, WARP with a fake name, hysteria2 or tuic with a
+fake SNI, the QUIC masquerade of AmneziaWG. The connection goes to a foreign host and ends with a
+foreign key or certificate, a reset, or silence until the timeout; the node looks dead.
 
 ## Controlled parameters
 
-One block in the root `lx`. Without the block, as without a method in a section, there is no protection (P1).
+One block in the root `lx`. Without the block, as without a method in a section, there is no protection ([P1](#promises)).
 
 ```jsonc
 "lx": {
@@ -172,15 +130,15 @@ The map's default: `direct`, `ssh`, `socks` — `clean`; `"*"` — `suspect`.
 
 `"socks": "never"` in the `quic` section of the example is there from experience: through `socks` with UDP-over-TCP
 the decoy byte itself broke the tunnel when there was no sniffer (field report 2026-11-06, see
-"Maintenance notes"). With the default `clean` such a path also works, but a pair can
+[Maintenance notes](#maintenance-notes)). With the default `clean` such a path also works, but a pair can
 turn the protection on for it for a while.
 
 ### How to protect — the `tls` and `quic` sections
 
 | Key | Values | No key | Meaning |
 |---|---|---|---|
-| `tls.method` | `record_fragment`, `fragment`, `delay`, `off` | `off` | see "Inputs / Outputs" |
-| `quic.method` | `decoy_first_byte`, `delay`, `off` | `off` | see "Inputs / Outputs" |
+| `tls.method` | `record_fragment`, `fragment`, `delay`, `off` | `off` | see [Outputs](#outputs) |
+| `quic.method` | `decoy_first_byte`, `delay`, `off` | `off` | see [Outputs](#outputs) |
 | `delay` (in a section) | a positive duration | `300ms` | the pause of the `delay` method of this section. Against Xray it must be more than 200 ms; a smaller value is allowed (another sniffer's budget may be shorter), zero and negative are a load error |
 | `persist` (in a section) | `true`, `false` | `false` | save the labels of encrypted relays in `experimental.cache_file`; they survive a restart and applying a new config. `true` without an enabled `cache_file` is a load error |
 | `detour_type` (in a section) | a map, as above | the shared map | an override for the protocol |
@@ -193,16 +151,19 @@ Which method applies to which protocol:
 
 | Method | Applies to | Does not apply to |
 |---|---|---|
-| `tls.record_fragment`, `tls.fragment`, `tls.delay` | all nodes with TLS over TCP from the "Who supports it" list | naive, system TLS engines |
+| `tls.record_fragment`, `tls.fragment`, `tls.delay` | all nodes with TLS over TCP from [the list](#who-supports-the-protection) | naive, system TLS engines |
 | `quic.decoy_first_byte` | all QUIC nodes from the list, including AmneziaWG | — |
 | `quic.delay` | QUIC nodes whose ClientHello takes two Initial packets | AmneziaWG (the masquerade burst is not a QUIC handshake); a node whose ClientHello fit into one Initial — the method does nothing on it |
 
 A node to which the section's method does not apply goes as without the block and does not move the label.
 
-## Inputs / Outputs
+## Inputs
 
-The input is the dial of a node that passed the `nodes` filters, and the label of its path. The output is the same
-handshake sent in one of these forms:
+The dial of a node that passed the `nodes` filters, and the label of its path.
+
+## Outputs
+
+The same handshake sent in one of these forms:
 
 | Method | What goes to the network | Against the Xray sniffer |
 |---|---|---|
@@ -212,12 +173,14 @@ handshake sent in one of these forms:
 | `quic.decoy_first_byte` | a one-byte datagram `0x00` before the first Initial | the QUIC sniffer decides by the first datagram: "not QUIC" — it drops out of the flow |
 | `quic.delay` | the second Initial is delayed by `delay` | the sniffer assembles the ClientHello from Initial packets within the budget and does not make it |
 
-The cost of protection: `record_fragment` and `decoy_first_byte` — zero in time; `delay` — a pause on
+### What the protection costs
+
+Per handshake: `record_fragment` and `decoy_first_byte` — zero in time; `delay` — a pause on
 every protected handshake; `fragment` — the `fragment_fallback_delay` pause through a relay and on
 a direct path behind a transparent proxy. After
 the handshake the traffic is not touched by any method.
 
-The cost of learning:
+Learning costs separately:
 
 - **The first failure on a `clean` path.** A sniffer that redirects to a resolvable name where nobody
   answers gives not an error but a timeout: the node's first dial hangs until the deadline, the node's first URL test
@@ -234,10 +197,13 @@ The cost of learning:
   `decoy_first_byte` this is free; for `delay` and `fragment` — a pause on every handshake, with
   `persist` after a restart too.
 
-Who supports it: TLS over TCP — vless, trojan, vmess, anytls, shadowtls, http with TLS, masque `h2`,
-trusttunnel `h2`, XHTTP on `h2`; QUIC — masque `h3`, hysteria2, tuic, trusttunnel with QUIC, XHTTP
-on `h3`, wireguard with the QUIC-shaped masquerade of AmneziaWG. Not supported and skipped: naive,
-system TLS engines (`engine: apple`, `windows`).
+### Who supports the protection
+
+- **TLS over TCP:** vless, trojan, vmess, anytls, shadowtls, http with TLS, masque `h2`, trusttunnel
+  `h2`, XHTTP on `h2`.
+- **QUIC:** masque `h3`, hysteria2, tuic, trusttunnel with QUIC, XHTTP on `h3`, wireguard with the
+  QUIC-shaped masquerade of AmneziaWG.
+- **Not supported and skipped:** naive, system TLS engines (`engine: apple`, `windows`).
 
 ## Data flow
 
@@ -288,6 +254,70 @@ pending pair goes to the next h3 leg.
 
 ## Rules and guarantees
 
+### Promises
+
+- **P1. Without turning it on — upstream behavior.** While a section has no method set, the core itself changes
+  not a single byte of the handshake: no decoys, the ClientHello is split only where that is set
+  by the upstream node keys (`fragment`, `record_fragment`). Witness: a config without the block and without
+  node keys — the ClientHello on the wire matches upstream's, through `detour` too. Mutation:
+  any protection turned on without an explicit method.
+- **P2. The protection does not change the meaning of the handshake for the server.** The server receives a correct TLS
+  ClientHello (in one or several records, in one or two segments) or a correct QUIC
+  Initial preceded by a datagram that any QUIC server discards. Witness:
+  a connection with each method directly to a server without a sniffer passes. Mutation: a method after
+  which the server answers with an error with no sniffer on the path. The promise concerns the server, not the
+  carrier: an intermediate node can break on the protection itself (a decoy byte through `socks` with
+  UDP-over-TCP, DPI on the record split — see [Boundaries](#boundaries)); such a path is closed with the value
+  `never` in the map or goes to `clean` by a pair.
+- **P3. Those get protected for whom the substitution is harmful.** By default — nodes with a disguising SNI (the SNI does not
+  match `server`) that support the protection: a node with its own name passes a sniffing
+  relay without it. `nodes.sni_mismatch: false` extends the protection to all nodes that
+  support it. A node that does not support the protection is skipped silently and works as without the block.
+  Witness: a node with SNI equal to `server` goes without protection by default; a naive node under
+  an enabled block loads. Mutation: a load error because of a node without support.
+- **P4. The path label moves only on evidence from one node.** A path gets the protection when
+  a node without it failed and with it passed; loses it when a node with it failed and without it passed. A dead
+  node that fails in both cases does not move the label. Evidence is only:
+  - attempts in which the handshake took place and the block's decision was applied to it — a dial that
+    landed on an already established session (mux, pool, long QUIC), and a node with its own explicit choice with
+    `override: false` do not go into a pair;
+  - nodes whose SNI does not match `server`: a node with its own name passes a sniffing
+    relay without protection, its outcomes say nothing about the sniffer. This rule does not depend on the
+    `nodes.sni_mismatch` filter.
+
+  A node with a matching SNI is under protection only with `nodes.sni_mismatch: false`. Such a node,
+  which the protection on a `suspect` path itself hinders (failed with it, passed without it), remembers a
+  personal opt-out: after that on this path it goes without protection, the path label
+  stays as it was and nothing changes for the other nodes. The reverse pair (failed without protection,
+  passed with it) lifts the opt-out, and the node follows the path label again. The label describes the relay, a pair on
+  such a node describes only the node itself, so this knowledge stays with the node.
+
+  Witnesses: a mass check of dozens of nodes, some of which are dead, does not remove the protection from a
+  sniffing relay; a node with SNI equal to `server` that failed with protection and passed without it does not move the label
+  and goes without protection afterwards, while a node with a disguising SNI on the same path still goes
+  with it; the same node, having failed without protection and passed with it, loses the opt-out; a fast target error on an already established session does not move the label. Mutation: a failure
+  counter not tied to a pair on one node; a pair assembled from attempts without a handshake.
+- **P5. Knowledge about a relay is shared and long-lived, knowledge about the local network is not.** The label of an encrypted
+  relay is shared by all nodes that go through it and survives a network change. Without `persist`
+  it lives while the core instance lives: a restart and applying a new config start from
+  the initial states. With `persist` the label survives both, as long as the same relay (type, address, port) is under the same tag.
+  The label of the direct path and of unencrypted carriers (`socks`, `http` without
+  TLS) is reset on a network change and is not saved. Witness: after a move between networks
+  the protection through a VLESS relay stays, the direct path starts over; a saved label is not
+  raised if a different server turned out to be under the tag. Mutation: keeping the direct path across
+  networks; a label raised from the cache for a different server.
+- **P6. The node's choice is stronger than the block, unless the block says otherwise.** The node's explicit `fragment` /
+  `record_fragment` act as in upstream; the block overrides them only with `override`.
+  With `override: true`, for a node that passed `nodes`, the form of the handshake is fully determined by the path label:
+  on `suspect` — the block's method, on `clean` — no split, even if the node asked for a split. On
+  a `never` path the block does not act, and the node keys work as in upstream.
+  Witness: a node with `"record_fragment": false` under an enabled block goes without a split.
+- **P7. Every transition is visible.** A change of a path label writes a line to the log: the path, the protocol, the old and
+  new state, the node on which the pair formed, and the outcomes of both attempts. A node's personal opt-out
+  writes the same kind of line: the node, the path, the protocol, the outcomes.
+
+### Labels, probes and load errors
+
 - TLS and QUIC are independent: the label of one protocol does not affect the other.
 - A label is shared by all nodes through this path; a pair — only on one node.
 - A personal opt-out exists only for a node with a matching SNI, only with `nodes.sni_mismatch: false` and
@@ -316,10 +346,10 @@ pending pair goes to the next h3 leg.
   an unknown key in the block; the key `lx.quic_sniff_decoy` (removed without backward compatibility).
 - One log line per label transition, info level. There is no separate API.
 
-## Limits
+## Boundaries
 
 - It does not detect a sniffer directly and does not tell it from other causes of failure — only by a pair
-  of outcomes on one node. A random failure can form a false pair (see "The cost of learning").
+  of outcomes on one node. A random failure can form a false pair (see [What the protection costs](#what-the-protection-costs)).
 - It does not see a handshake that finished without an error in the wrong place: `tuic` with `insecure` and an SNI
   resolving to a live QUIC host brings up a connection on a foreign server, and the pair counts this
   as a success. masque is protected by a key pin, hysteria2 by authentication, TLS nodes by certificate
@@ -343,15 +373,25 @@ pending pair goes to the next h3 leg.
 - A DPI that drops a protected handshake (a record split as a signature) is not bypassed by the feature,
   but detected: the path label goes to `clean` by a pair.
 
-## Feature tasks
+## Tasks of the feature
 
-| Task | What | Status |
+| Task | What it did | Status |
 |---|---|---|
-| [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) | The implementation of `lx.sniff_guard`; in HISTORY — the earlier mechanisms: the ClientHello split under `detour` by default (2026-08-12) and the QUIC decoy `lx.quic_sniff_decoy` (lx.30–lx.33) with stands and field runs | C |
-| [156](../../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md) | The node's `record_fragment` tells "not set" from an explicit `false` (the basis of P6) | I |
-| [150](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) | §3.1 — analysis of Xray sniffing on the owner's stand | C |
-| [088](../../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) | The ClientHello split reaches REALITY | C |
-| [153](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | The AmneziaWG case: the QUIC masquerade through a sniffing relay | C |
+| [060 — TLS_FRAGMENT_AUTO_ON_DETOUR](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) | The block `lx.sniff_guard`; the two mechanisms it replaced are in its [HISTORY](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) | C |
+| [156 — RECORD_FRAGMENT_EXPLICIT_FALSE](../../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md) | The node's `record_fragment` tells "not set" from an explicit `false` (P6 relies on it) | D |
+
+Tasks of other features the block relies on:
+
+| Task | What it gives here | Status |
+|---|---|---|
+| [088 — REALITY_FRAGMENT_BYPASS](../../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) | The ClientHello split reaches REALITY | D |
+| [150 — QUIC_DETOUR_OVERSIZE_DATAGRAM](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) | §3.1 — how Xray sniffing behaves on the stand | D |
+| [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | The QUIC masquerade of AmneziaWG through a sniffing relay | C |
+
+## Documentation
+
+[docs-lx/lx-block.md](../../../docs-lx/lx-block.md) — the section on `lx.sniff_guard`: keys and modes
+with examples.
 
 ## Maintenance notes
 
@@ -370,10 +410,8 @@ pending pair goes to the next h3 leg.
   a dial more often lands on a ready session. The mark "the handshake took place with decision X" is set in
   the handshake layer, and a pair without it does not count (P4); a new protocol with a long session must
   set it itself, otherwise its outcomes silently drop out of learning.
-- **The QUIC label for hysteria2 and tuic learns more slowly.** Stand 2026-11-13: after "failed without protection
-  → the next connection with protection passed" the label stayed `clean` until the node opened one more
-  new connection — the success was counted only at that moment. Fixed in the same place: the success
-  is counted when the connection has lived 30 s.
+- **The QUIC label for hysteria2 and tuic learns more slowly**: a success is counted when the
+  connection has lived 30 s, not at the end of the dial.
 - **AmneziaWG catches up with the label with a delay.** The decision is taken per socket generation, a new
   generation comes from WireGuard's self-healing, and it does not trigger while traffic goes to the node. A node that failed
   before the path was learned gets the protection after ~15 s without traffic to it (stand 2026-11-13).
@@ -389,8 +427,7 @@ pending pair goes to the next h3 leg.
   transparent proxy was not tested.
 - **The node's explicit `false`** relies on the node's `record_fragment` being a pointer in the upstream
   structure (156): on an upstream merge that changes this field, P6 breaks the build, not silently.
-- **The move from the earlier mechanisms is without compatibility, and in one direction it is silent.** A config
-  with `lx.quic_sniff_decoy` does not load, this is visible at once. The ClientHello split under `detour`
-  disappears without an error: a config without the block loads, and TLS nodes through sniffing relays stop
-  coming up. Everyone who writes a config (LxBox, singbox-launcher, hand-written configs) must
-  add the block together with the core bump; in the release notes this is the first line.
+- **Configs written for a core before lx.34 need the block.** `lx.quic_sniff_decoy` is a load error.
+  The former ClientHello split under `detour` by default is gone without an error: a config without
+  the block loads, and TLS nodes through sniffing relays do not come up. Whoever writes the config
+  (LxBox, singbox-launcher, a person) adds the block.

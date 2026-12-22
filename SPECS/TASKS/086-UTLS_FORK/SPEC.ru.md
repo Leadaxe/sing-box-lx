@@ -2,17 +2,17 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [REALITY](../../FEATURES/017-REALITY/FEATURE.ru.md)
+**Фича:** [REALITY](../../FEATURES/017-REALITY/FEATURE.ru.md) · [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.ru.md)
 
 | Поле | Значение |
 |------|----------|
 | Тип | Постоянная задача области: форк-сабмодуль `submodules/utls` ([Leadaxe/utls-lx](https://github.com/Leadaxe/utls-lx)), пресеты `tls.utls.fingerprint`, uTLS-обёртки ядра. Каждый бамп форка и каждый новый пресет — правка этого SPEC.md и запись в [HISTORY.md](HISTORY.md) |
-| Статус | O — живая. Всё собранное в релизах: Firefox 148 и Safari 26.3 — с `v1.14.1-lx.2`/`lx.3`, `chrome_155` — с `v1.14.2-lx.13`, освобождение состояния и согласованный `randomized` — с `v1.14.3-lx.15`, форк на `metacubex/utls v1.9.0-alpha.1` — с `v1.14.4-lx.35`. Стендом Xray проверены `chrome`, `firefox`, `safari`; `chrome_155`, `randomized` и долгое соединение после освобождения состояния стендом не проверялись, AAR против стенда на устройстве не гонялся |
+| Статус | O (open) — живая. Всё собранное в релизах: Firefox 148 и Safari 26.3 — с `v1.14.1-lx.2`/`lx.3`, `chrome_155` — с `v1.14.2-lx.13`, освобождение состояния и согласованный `randomized` — с `v1.14.3-lx.15`, форк на `metacubex/utls v1.9.0-alpha.1` — с `v1.14.4-lx.35`. Стендом Xray проверены `chrome`, `firefox`, `safari`; `chrome_155`, `randomized` и долгое соединение после освобождения состояния стендом не проверялись, AAR против стенда на устройстве не гонялся |
 | Build-tag | своего нет: всё внутри `with_utls`, как весь `common/tls/utls_*`; форк подключён `replace` в `go.mod` |
 | Связано | [FEATURE 017](../../FEATURES/017-REALITY/FEATURE.ru.md); [083 REALITY_KEY_SHARE](../083-REALITY_KEY_SHARE/SPEC.ru.md) (гибридный шар, `AuthKey`, `key_share`); [088](../088-REALITY_FRAGMENT_BYPASS/SPEC.ru.md) (фрагментация REALITY); [051](../051-UPSTREAM_MERGES/SPEC.ru.md) (сабмодули на синке); [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.ru.md) (прецедент форк-сабмодуля); [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md) (QUIC-маскировка AWG на пресетах utls); [раннбук §1.1](../../../docs-lx/lx-release-runbook.ru.md); реестр [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.ru.md) |
 | Собрана из | [086](HISTORY.md#task-086) (2026-09, форк и Firefox 148), [087](HISTORY.md#task-087) (2026-09, Safari 26.3), [118](HISTORY.md#task-118) (2026-10, Chrome 155), [122](HISTORY.md#task-122) (2026-10, освобождение состояния рукопожатия), [123](HISTORY.md#task-123) (2026-10, согласованный `randomized`) |
 
-Задача собирает всё, что делалось с форком utls и отпечатками uTLS; новые правки области идут сюда же. Новое поведение вносится правкой SPEC.md и записью в HISTORY.md, а не новым номером (решение владельца 2026-12-08).
+Задача описывает форк utls и отпечатки uTLS в ядре; новые правки этой области идут сюда же. Новое поведение вносится правкой SPEC.md и записью в HISTORY.md, а не новым номером (решение владельца 2026-12-08).
 
 ## 1. Что делает ядро сейчас
 
@@ -62,7 +62,7 @@ Firefox 148 с общим X25519-ключом (refraction `fc716b2` + `ddebe39`,
 
 ## 4. Швы в ядре
 
-- `common/tls/utls_client.go` — три `// lx:`-строки области: `case "chrome_155"` ([118](HISTORY.md#task-118)); `lxRandomFingerprints()` последней строкой `init` ([123](HISTORY.md#task-123)); `Client` возвращает `newLXUTLSConn(…)` вместо апстримного `utlsALPNWrapper` ([122](HISTORY.md#task-122)). Остальные `// lx:` в файле — других задач (060, 088, 156).
+- `common/tls/utls_client.go` — три `// lx:`-строки области: `case "chrome_155"` ([118](HISTORY.md#task-118)); `lxRandomFingerprints()` последней строкой `init` ([123](HISTORY.md#task-123)); `Client` возвращает `newLXUTLSConn(…)` вместо апстримного `utlsALPNWrapper` ([122](HISTORY.md#task-122)). Остальные `// lx:` в файле — других задач ([060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md), [088](../088-REALITY_FRAGMENT_BYPASS/SPEC.ru.md), [156](../156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.ru.md)).
 - `common/tls/reality_client.go` — `releaseHandshakeState(uConn)` после проверки `verified` ([122](HISTORY.md#task-122)).
 - `common/tls/utls_randomized_lx.go` — пул `random` и сборка `randomized`.
 - `common/tls/utls_release_lx.go` — `lxUTLSConn`, `releaseHandshakeState`.
@@ -73,8 +73,8 @@ Firefox 148 с общим X25519-ключом (refraction `fc716b2` + `ddebe39`,
 - **Ядро отпечаток не подменяет.** Что в `fingerprint`, то и уходит; гибрид — свойство пресета ([083](../083-REALITY_KEY_SHARE/SPEC.ru.md)).
 - **`chrome` = Chrome 133, Chrome 155 — только по имени `chrome_155`** (решение владельца 2026-10-08). У 155 два риска, которых нет у 133: ML-DSA объявлен, но проверить такую подпись форк не может; сервер, знающий `trust_anchors`, может отдать цепочку под корень Chrome, которого нет у клиента ([118, «Решение владельца»](HISTORY.md#task-118)).
 - **Гибрид перед `X25519`, по одному разу** в `key_share` и `supported_groups` у `chrome`, `chrome_155`, `firefox`, `safari`, у всего пула `random` и у `randomized` на любом seed.
-- **`AuthKey` REALITY** считается по `KeySharePrivateKeys.Ecdhe`, при `nil` — по `MlkemEcdhe`. У Firefox 148 это один и тот же объект, поэтому reuse ключа с контрактом 083 не расходится ([086, критерий 4](HISTORY.md#task-086)).
-- **`random` и `randomized` выбираются раз на процесс**, поэтому в них нет вариантов без гибрида и без ALPN: иначе узел REALITY + gRPC/XHTTP мёртв до рестарта ([123 §1–§2](HISTORY.md#task-123)). Остальные поля `randomized` (шифры, подписи, порядок расширений, ALPS, padding) случайны, как в апстриме.
+- **`AuthKey` REALITY** считается по `KeySharePrivateKeys.Ecdhe`, при `nil` — по `MlkemEcdhe`. У Firefox 148 это один и тот же объект, поэтому reuse ключа с контрактом [083](../083-REALITY_KEY_SHARE/SPEC.ru.md) не расходится ([086, критерий 4](HISTORY.md#task-086)).
+- **`random` и `randomized` выбираются раз на процесс**, поэтому в них нет вариантов без гибрида и без ALPN: иначе узел REALITY + gRPC/XHTTP не работает до рестарта ([123 §1–§2](HISTORY.md#task-123)). Остальные поля `randomized` (шифры, подписи, порядок расширений, ALPS, padding) случайны, как в апстриме.
 - **Первое рукопожатие целиком делает апстримная `utlsALPNWrapper`** — `lxUTLSConn` вызывает её под мьютексом и своей логики рукопожатия не держит. Поэтому до uTLS-соединения доходит всё, что апстрим правит в обёртке: подмена ALPN, фильтр ALPS (в ALPS остаются только протоколы из ALPN, без них расширение не шлётся) и перевод отказа ECH в ошибку `crypto/tls`, по которой дозвон повторяет рукопожатие с конфигом от сервера. После успеха `lxUTLSConn` забирает у апстримной обёртки список протоколов: повторный вызов идёт в fast path `isHandshakeComplete` без пересборки. После ошибки список остаётся, повтор пересобирает ClientHello, как в апстриме. Без `NextProtos` уходят ALPN и ALPS пресета ([122 §3.1](HISTORY.md#task-122), [правка 2026-12-08](HISTORY.md#wrapper-2026-12-08)).
 - **Освобождение состояния — только после успешного TLS 1.3-рукопожатия.** Ядро обнуляет `HandshakeState.Hello`, `ServerHello`, `State13`, `Extensions`; метод форка — `clientHelloSpec`, `echCtx`, `ech`. Ядро вызывает метод через проверку интерфейса, без форка остаётся только часть ядра. На TLS 1.2 состояние остаётся: браузерные пресеты сами включают ренегоциацию через `renegotiation_info`. При ошибке рукопожатия состояние не трогается, REALITY уходит в fallback с целым `UConn` ([122 §5 R1, R1a](HISTORY.md#task-122)).
 - **Известное ограничение:** неявное рукопожатие из `UConn.Read`/`Write` идёт мимо `lxUTLSConn`, без подмены ALPN (как в апстриме) и без освобождения. Вызывающих в дереве нет ([122 §3.1](HISTORY.md#task-122)).
@@ -91,7 +91,7 @@ Firefox 148 с общим X25519-ключом (refraction `fc716b2` + `ddebe39`,
 
 ## 7. Стражи и тесты
 
-**Ядро**, `go test -tags with_utls -ldflags=-checklinkname=0 ./common/tls/` (тесты 122 — ещё и под `-race`):
+**Ядро**, `go test -tags with_utls -ldflags=-checklinkname=0 ./common/tls/` (тесты [122](../086-UTLS_FORK/HISTORY.md#task-122) — ещё и под `-race`):
 
 | Файл | Тесты | Что держит |
 |---|---|---|
@@ -103,7 +103,7 @@ Firefox 148 с общим X25519-ключом (refraction `fc716b2` + `ddebe39`,
 | `utls_alps_lx_test.go` | `TestLxUTLSALPSFollowsALPNOnWire`, `TestLxUTLSECHRejectionCarriesRetryConfigs` | ALPN и ALPS в байтах ClientHello, который ушёл в сокет (Chrome и Chrome 120, свой список и пресет); отказ ECH от сервера `crypto/tls` с другим ключом приходит как `tls.ECHRejectionError` с его списком конфигов |
 | `reality_client_lx_test.go` | `TestLxRealityKeyShareDefaultKeepsHybrid`, `…ClassicalStripsHybrid` | `key_share` и на `random`/`randomized` |
 
-Без форка `common/tls` под `with_utls` не собирается: `HelloChrome_155` в metacubex нет. Это и есть страж `replace`; проверки Firefox 148 и Safari 26.3 с `v1.9.0-alpha.1` проходят и на голом metacubex.
+Без форка `common/tls` под `with_utls` не собирается: `HelloChrome_155` в metacubex нет. Эта ошибка сборки и служит стражем `replace`; проверки Firefox 148 и Safari 26.3 с `v1.9.0-alpha.1` проходят и на голом metacubex.
 
 **Форк**, `go test .` в `submodules/utls`: `TestChrome155CapturedClientHello` (сверка с живым захватом Chrome 155), `TestChrome155DefaultFingerprintRoundTrip`, `TestChrome155SignatureGREASESeed`, `TestChrome133CapabilitiesPreserved`, `TestTrustAnchorsExtension*`, `TestBoringGREASEPublicAPI`, `TestMLDSASignatureSchemeJSON`, `TestReleaseHandshakeState`, `TestReleaseHandshakeStateRenegotiation`.
 
@@ -128,12 +128,12 @@ Firefox 148 с общим X25519-ключом (refraction `fc716b2` + `ddebe39`,
 ## 9. Условие снятия
 
 - **Форк:** metacubex выпускает тег с `HelloChrome_155`, или апстрим sing-box переезжает на библиотеку с ним → `replace` и сабмодуль убрать; `case "chrome_155"` продолжит работать. Освобождение состояния при этом теряет только часть форка (~2,9 КиБ на соединение), ядро без метода работает через проверку интерфейса ([122 §4](HISTORY.md#task-122)). Снять форк раньше — значит убрать `chrome_155`, и конфиги с ним перестанут загружаться.
-- **`utls_randomized_lx.go`:** апстрим с синка 2026-11-14 сам держит пул `chrome`/`firefox`/`safari` и веса «гибрид всегда»; наша дельта — только `HelloRandomizedALPN` вместо `HelloRandomized`. Когда апстрим перейдёт на ALPN-вариант, lx-файл и строку в `init` удалить, стражи 123 оставить.
+- **`utls_randomized_lx.go`:** апстрим с синка 2026-11-14 сам держит пул `chrome`/`firefox`/`safari` и веса «гибрид всегда»; наша дельта — только `HelloRandomizedALPN` вместо `HelloRandomized`. Когда апстрим перейдёт на ALPN-вариант, lx-файл и строку в `init` удалить, стражи [123](../086-UTLS_FORK/HISTORY.md#task-123) оставить.
 
 ## 10. Открыто
 
-1. **Устаревший комментарий в `utls_randomized_lx.go`:** он описывает апстримный `init` до синка 2026-11-14 (пул с `edge`/`ios`, три независимые монеты). Сейчас апстрим отличается от нас только `HelloRandomized` против `HelloRandomizedALPN`, перевыбор пула в `lxRandomFingerprints` дублирует апстрим.
-2. **Состав форка в соседних документах не обновлён после переноса на `v1.9.0-alpha.1`:** FEATURE 017 («восемь коммитов — четыре cherry-pick», `firefox` и `safari` — «форк utls», «два из них принёс форк»); раннбук §3 (патчи 086/087 в списке того, что откатит бамп; страж `TestLxFirefox…` как признак съехавшего `replace`).
+1. **Устаревший комментарий в `utls_randomized_lx.go`:** он описывает апстримный `init` до синка 2026-11-14 (пул с `edge`/`ios`, три независимых случайных выбора). Апстрим отличается от нас только `HelloRandomized` против `HelloRandomizedALPN`, перевыбор пула в `lxRandomFingerprints` дублирует апстрим.
+2. **Страж в раннбуке не отвечает новой базе:** раннбук §3 называет `TestLxFirefox…` признаком съехавшего `replace` для `utls`, но с `v1.9.0-alpha.1` Firefox 148 несёт сам metacubex, и без нашего форка этот тест зелёный. Съехавший `replace` ловит пресет `chrome_155`: без форка он не собирается.
 3. **Переноса 2026-11-14 нет в HISTORY.md:** он описан только в changelog `v1.14.4-lx.35` и раннбуке §1.1. Решить, добавлять ли запись задним числом.
 4. **Стенды не прогонялись:** `chrome_155` против Xray ≥ и < v26.9.8 и обычный TLS через Cloudflare ([118](HISTORY.md#task-118)); `randomized` × VLESS-TCP-REALITY и gRPC-REALITY, 10 перезапусков ядра ([123 §4](HISTORY.md#task-123)); соединение дольше минуты после освобождения состояния ([122 §6](HISTORY.md#task-122)); AAR на устройстве против стенда Xray.
 5. **Правка обёртки на живом прокси-узле не проверена.** Рабочего узла с отпечатком uTLS поверх обычного TLS для сравнения не нашлось; на своём сервере и на рукопожатиях с публичными серверами lx.51 ведёт себя как lx.50 ([правка 2026-12-08](HISTORY.md#wrapper-2026-12-08)).

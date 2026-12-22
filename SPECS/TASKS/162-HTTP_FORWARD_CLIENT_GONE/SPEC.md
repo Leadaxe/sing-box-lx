@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — the HTTP proxy does not notice the client leaving while it waits for the site's response to a plain `http://` request; the connection through the node hangs without a limit |
-| Status | W (wait) — owner's decision 2026-11-25: not fixed on the 1.14 line, the implementation is after the move to 1.15 |
+| Status | I (implemented) on the 1.15 line only: `transport/http/forward_watch_lx.go` and the `// lx: SPEC 162` insertions in `forward.go` and `server_h2.go` (branch `lx-1.15`, `7ea64e642`, 2026-11-26), released since `v1.15.0-lx.1-rc.2`; the loopback stand has not been run, and the hard break of the pipe for HTTP/2 and HTTP/3 waits for the owner's decision. The 1.14 line has no code: it is not fixed there (owner's decision 2026-11-25) |
 | Branch | `lx-1.15` (implementation); there is no code on the 1.14 line |
 | History | [HISTORY.md](HISTORY.md) — the options for 1.14 and why it was postponed |
 | Watch on 1.14 | [190](../190-UPSTREAM_1_14_10_REVERTS_WATCH/SPEC.md): upstream's partial fix (a client read error closes the request, `sing` `1e6af4a416e8`) came in lx.56 and was reverted in v1.14.10 |
@@ -15,16 +15,17 @@
 
 ## Problem
 
-Proxy mode: an `http` or `mixed` inbound, not a TUN. An application asks the proxy
-to download a page at an unencrypted `http://` address. The proxy opens
-a connection to the site through the node, sends the request and waits for the response headers.
-The site is silent, the application gets tired of waiting and closes the connection. The proxy does not
-see this: while it waits for the site, nobody reads the application's socket, and the wait is not bounded
-by anything. The connection through the node hangs until the site answers or the network
-cuts it.
+An `http` or `mixed` proxy inbound does not notice that the application closed the connection
+while it waits for the site's response to a plain `http://` request. The connection through
+the node stays open until the site answers or the network cuts it.
 
-Together with a hung node such connections pile up. In `round_robin` they are removed by the
-"node is dead" verdict (SPEC 138), in the other modes they stay.
+The sequence: the proxy opens a connection to the site through the node, sends the request
+and waits for the response headers. The site is silent, and the application closes the connection
+by its own timeout. While the proxy waits for the site, nobody reads the application's socket,
+and the wait is not bounded by anything.
+
+With a hung node such connections pile up. In `round_robin` they are removed by the
+"node is dead" verdict ([SPEC 138](../019-URLTEST/HISTORY.md#task-138)), in the other modes they stay.
 
 `https://` goes through CONNECT, SOCKS — its own way: in both cases the connection
 is handed to the router whole, and the client leaving is seen at once. The TUN inbound is not affected.
@@ -38,7 +39,7 @@ only by a workaround or by a `sing` fork; it was decided not to fix
 ([HISTORY.md](HISTORY.md)).
 
 **The 1.15 line.** Upstream rewrote the HTTP proxy (`147556532` "Rewrite HTTP proxy
-protocol"): the `http` and `mixed` inbounds call the server from sing-box's own `transport/http`. The defect moved together with the code, but is now fixed
+protocol"): the `http` and `mixed` inbounds call the server from sing-box's own `transport/http`. The defect moved together with the code, but is fixed
 in sing-box files with marked insertions, without a `sing` fork.
 
 | Path on 1.15 | Affected | Why |

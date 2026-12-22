@@ -2,25 +2,25 @@
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-**Feature:** [REALITY](../../FEATURES/017-REALITY/FEATURE.md)
+**Features:** [REALITY](../../FEATURES/017-REALITY/FEATURE.md) · [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
 
 | Field | Value |
 |------|----------|
 | Type | F + B — the hybrid key share `X25519MLKEM768` in the REALITY ClientHello and the per-node knob `tls.reality.key_share`; both halves are listed in the [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) register |
-| Status | D — hybrid in `v1.14.0-lx.36`, `key_share` in `v1.14.1-lx.4`; stand against Xray v26.9.9, v26.7.28, v26.7.11 and the field run of the LxBox #142 reporter (2026-09-18) passed; `classical` was not run against a live Xray on the stand |
+| Status | D (done) — hybrid in `v1.14.0-lx.36`, `key_share` in `v1.14.1-lx.4`; stand against Xray v26.9.9, v26.7.28, v26.7.11 and the field run of the LxBox #142 reporter (2026-09-18) passed; `classical` was not run against a live Xray on the stand |
 | Build tag | none — the edits are inside `with_utls`, without which REALITY does not build even in upstream |
 | Related | [FEATURE 017](../../FEATURES/017-REALITY/FEATURE.md); [086](../086-UTLS_FORK/SPEC.md) — fingerprints `firefox` / `safari` / `chrome_155`, `random` / `randomized`; [053](../053-REALITY_MIN_CLIENT_VER/SPEC.md) — client version in the session id; [088](../088-REALITY_FRAGMENT_BYPASS/SPEC.md) — REALITY handshake fragmentation; [090](../090-REALITY_SHORT_ID_OVERFLOW_PANIC/SPEC.md) — long `short_id`; LxBox [#142](https://github.com/Leadaxe/LxBox/issues/142); [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520) |
 | Consolidated from | [083 REALITY_MLKEM_KEYSHARE](HISTORY.md#task-083) (2026-09), [089 REALITY_KEY_SHARE_OPTION](HISTORY.md#task-089) (2026-09) |
 
-This task collects everything that was done in the area "which key share the REALITY ClientHello carries"; new edits to the area go here too. New behavior goes as an edit of this SPEC.md and a record in [HISTORY.md](HISTORY.md), not as a new number (owner's decision 2026-12-08). Fingerprints and the utls fork are in the neighboring consolidated task [086](../086-UTLS_FORK/SPEC.md).
+This task describes which key share the REALITY ClientHello carries and how to choose it in the node; new edits to this area go here too. New behavior goes as an edit of this SPEC.md and a record in [HISTORY.md](HISTORY.md), not as a new number (owner's decision 2026-12-08). Fingerprints and the utls fork are in the neighboring consolidated task [086](../086-UTLS_FORK/SPEC.md).
 
 ## 1. Why
 
 A REALITY server with `XTLS/REALITY@8cdf7bf` (Xray v26.9.8 and newer) accepts a ClientHello only if it has the key share `X25519MLKEM768`, it comes before the plain `X25519`, and each of the two shares occurs at most once. Otherwise the server does not drop the connection but silently proxies it to the decoy `dest`; on the client this is `reality verification failed`, indistinguishable from a wrong key or a wrong `short_id` ([083 §1.1, §1.4](HISTORY.md#task-083)).
 
-Since 2025 upstream sing-box has cut the hybrid out of the ClientHello: a crutch for utls 1.7.2, where the keys of the hybrid and of the plain X25519 were not told apart. In our `metacubex/utls` v1.8.7 the keys are in separate fields, and the filter became unnecessary ([083 §1.2, §1.3](HISTORY.md#task-083)). We removed it in September 2026; upstream removed theirs on 2026-11-14 (`v1.14.5`, §5).
+Since 2025 upstream sing-box cut the hybrid out of the ClientHello, because utls 1.7.2 did not tell the keys of the hybrid and of the plain X25519 apart. In our `metacubex/utls` v1.8.7 the keys are in separate fields, and the filter became unnecessary ([083 §1.2, §1.3](HISTORY.md#task-083)). We removed it in September 2026; upstream removed theirs on 2026-11-14 (`v1.14.5`, §5).
 
-A hybrid ClientHello is 1216 bytes longer than the classical one and goes out in two TCP segments. A network that loses such a hello gains nothing from the classical one with a new server, and does gain with an old one. The core cannot choose between server compatibility and network passability for the user, so the choice is moved into the node ([089 Why](HISTORY.md#task-089)).
+A hybrid ClientHello is 1216 bytes longer than the classical one and goes out in two TCP segments. If a network loses such a hello, the classical ClientHello helps only with an old server: a new one rejects it. The core knows neither the server version nor the properties of the network, so the choice is moved into the node ([089 Why](HISTORY.md#task-089)).
 
 ## 2. What the core does
 
@@ -56,7 +56,7 @@ User documentation — `docs-lx/lx-config.md` / `.ru.md` §7 and the REALITY sec
 
 ## 4. Fingerprints and the hybrid
 
-The source of truth on presets is [086](../086-UTLS_FORK/SPEC.md); here only what decides the node's fate on a new server.
+The source of truth on presets is [086](../086-UTLS_FORK/SPEC.md); here only what the node's work with a new server depends on.
 
 | `utls.fingerprint` | Hybrid in the ClientHello | Xray ≥ v26.9.8 |
 |---|---|---|
@@ -76,17 +76,17 @@ Our delta in `common/tls/reality_client.go`:
 - `// lx: SPEC 083` — a comment in the place of the removed filter and the `MlkemEcdhe` fallback path for `AuthKey`;
 - `// lx: SPEC 089` — the field `keyShare` in `RealityClientConfig`, the value check in `newRealityClient`, a `switch` on the policy in `prepareClientHello`, `realityHelloCarriesHybridShare`.
 
-To watch on every merge:
+To check on every merge:
 
 - the `X25519MLKEM768` filter stands only under `case C.RealityKeyShareClassical`; an unconditional filter will fail `TestLxRealityKeyShareDefaultKeepsHybrid`;
-- the presets still put the hybrid before X25519, once each — `TestLxRealityFingerprintsCarryHybridShareFirst` (`common/tls/utls_firefox148_lx_test.go`); a change of order in utls would kill nodes as silently as the filter.
+- the presets still put the hybrid before X25519, once each — `TestLxRealityFingerprintsCarryHybridShareFirst` (`common/tls/utls_firefox148_lx_test.go`); a change of order in utls would disable nodes as silently as the filter.
 
 If upstream introduces its own option of the same meaning — move to its name, keeping `key_share` as an alias for one release ([089 Removal condition](HISTORY.md#task-089)).
 
 ## 6. Rules and limits
 
 - **An empty `key_share` is the fingerprint's behavior.** An absent field never changes the hello.
-- **There is no automatic switch between `hybrid` and `classical`.** A mode with a hybrid→classical retry was rejected by the owner on 2026-10-11; do not reopen. Reasons: there is no confirmed case of "the hybrid does not pass, the classical does" (§7); against Xray ≥ v26.9.8 the classical is always rejected; a retry is a silent rollback of post-quantum protection; a hybrid failure is visible only by a timeout, and repeats to one address can themselves trigger stateful blocking.
+- **There is no automatic switch between `hybrid` and `classical`.** A mode with a hybrid→classical retry was rejected by the owner on 2026-10-11; do not reopen. Reasons: there is no confirmed case of "the hybrid does not pass, the classical does" (§7); against Xray ≥ v26.9.8 the classical is always rejected; a retry is a silent rollback of post-quantum protection; a hybrid failure is visible only by a timeout, and repeats to one address can themselves trigger a filter that keeps state.
 - **`classical` is not the answer for new servers.** For a network that loses a long hello, [088](../088-REALITY_FRAGMENT_BYPASS/SPEC.md) and `detour` remain.
 - **`key_share` is about the content of the hello, not about the fingerprint:** the shape of the hello still comes from the preset.
 - **Client only.** `reality_server.go` is not touched.
@@ -107,12 +107,12 @@ If upstream introduces its own option of the same meaning — move to its name, 
 
 The sizes of two independently built hellos are not compared with each other: the Chrome preset has a GREASE-ECH of random length ([089 Requirements R2](HISTORY.md#task-089)).
 
-**Field — LxBox #142, 2026-09-18** (Android, a mobile operator, server pcap): `classical` 24/24 and 20/20, `hybrid` 50/50. With two-minute pauses between configurations all variants pass; the original hangs turned out to be a temporary state of the network for the destination address lasting 1–2 minutes, not the shape of the ClientHello. That is, the reason for `key_share` could not be confirmed; the knob stays a manual option.
+**Field — LxBox #142, 2026-09-18** (Android, a mobile operator, server pcap): `classical` 24/24 and 20/20, `hybrid` 50/50. With two-minute pauses between configurations all variants pass; the original hangs were a temporary state of the network for the destination address lasting 1–2 minutes, not the shape of the ClientHello. The case for which `key_share` was introduced was not confirmed; the option stays manual.
 
 **Apps.** By the code of the neighboring repositories as of 2026-12-08, the node field `key_share` exists in LxBox (`app/lib/models/tls_spec.dart`) and in the launcher's generator.
 
 ## 8. Open
 
 - **A stand for `classical`** ([089 criterion 3](HISTORY.md#task-089)): against Xray < v26.9.8 — 204, against ≥ v26.9.8 — `reality verification failed`. Covered only by the unit guards.
-- **There is no field case where `classical` saves a node.** A comparison of `classical` and `record_fragment` on one node in a network that loses the hybrid hello has not been done ([088](../088-REALITY_FRAGMENT_BYPASS/SPEC.md)).
-- **The removal condition of 083 is stale.** In [083 §6](HISTORY.md#task-083), in the 083 row of the [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) register and in FEATURE 017 it says "upstream will remove the filter itself (#4520)" — upstream did this in `v1.14.5`, and the sync records in [051](../051-UPSTREAM_MERGES/SPEC.md) do not note it. One part of the hotfix is left — the `MlkemEcdhe` fallback path, which none of our presets uses now. The decision is the owner's: keep it as insurance for future presets and rewrite the removal condition to "upstream adds the fallback path", or remove the 083 marker and leave only `key_share` in the task.
+- **There is no field case where a node works only with `classical`.** A comparison of `classical` and `record_fragment` on one node in a network that loses the hybrid hello has not been done ([088](../088-REALITY_FRAGMENT_BYPASS/SPEC.md)).
+- **The removal condition of 083 is stale.** In [083 §6](HISTORY.md#task-083) the condition is "upstream will remove the filter itself (#4520)"; upstream did this in `v1.14.5` (§5), and the sync records in [051](../051-UPSTREAM_MERGES/SPEC.md) do not note it. One part of the hotfix is left — the `MlkemEcdhe` fallback path, which none of our presets uses now. The decision is the owner's: keep it as insurance for future presets and rewrite the removal condition to "upstream adds the fallback path", or remove the 083 marker and leave only `key_share` in the task.

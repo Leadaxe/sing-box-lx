@@ -1,4 +1,4 @@
-# TASKS — SPEC 060 `lx.sniff_guard`
+# TASKS: 060 — TLS_FRAGMENT_AUTO_ON_DETOUR (`lx.sniff_guard`)
 
 > 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 

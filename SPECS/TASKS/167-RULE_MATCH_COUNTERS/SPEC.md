@@ -1,4 +1,4 @@
-# SPEC 167 — hit counters of routing and DNS rules
+# SPEC: 167 — RULE_MATCH_COUNTERS
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
@@ -11,6 +11,17 @@
 | Build tag | `with_lx_command` (without the tag there are no counters, the field arrives as zero) |
 | Consumer | LxBox, the Rules tab: the number of hits for each rule and the filter "never matched" |
 | Related | [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) (`GetRules`) · [SPEC 139](../139-CONNECTION_TEST/SPEC.md) (the connection check is not counted) |
+
+## Contents
+
+- [0. TL;DR](#0-tldr)
+- [1. Problem](#1-problem)
+- [2. What is counted](#2-what-is-counted)
+- [3. Contract for the app](#3-contract-for-the-app)
+- [4. Cost](#4-cost)
+- [5. Acceptance criteria](#5-acceptance-criteria)
+- [6. Limits](#6-limits)
+- [7. Removal condition](#7-removal-condition)
 
 ## 0. TL;DR
 
@@ -25,9 +36,9 @@ rule hit, with no allocations and no locks; traffic adds nothing per packet.
 
 ## 1. Problem
 
-A user accumulates rules for years: site lists, processes, rule sets. Some of them never match:
-the site moved, the rule set became empty, or a rule above intercepts the same traffic. Right
-now this can only be seen in the debug log. Counting in the app is not possible: the app sees connections
+Without counters, only the debug log shows which rules have never matched. Rules accumulate for
+years — site lists, processes, rule sets — and some of them never match: the site moved, the rule
+set became empty, or a rule above intercepts the same traffic. Counting in the app is not possible: the app sees connections
 only while a screen is open, and does not see DNS rules at all. The counter must live in the core, next to the matching.
 
 ## 2. What is counted
@@ -62,7 +73,7 @@ The counting rules are numbered, and the tests carry their numbers.
   the query conditions match, before the response addresses are checked: a rule with an address filter (`ip_cidr`,
   `ip_is_private` on the response) whose response is rejected every time will not show zero.
 - **П5. The connection check is not counted.** Connections and DNS queries of `StartConnectionTest`
-  (SPEC 139) do not touch the counters: the check does not change the core's state, and a single check of a dead rule
+  ([SPEC 139](../139-CONNECTION_TEST/SPEC.md)) do not touch the counters: the check does not change the core's state, and a single check of a dead rule
   would otherwise make it "alive".
 - **П6. Reset.** The counters live in the routers of the running core and are zeroed at every core start,
   including a config reload (a new core means new routers). Between starts the count is monotonic.
@@ -134,7 +145,7 @@ on a mismatch it does not show the counters and waits for a restart.
 **Hot path.** For each rule match — one bounds check and `atomic.Uint64.Add` by
 index into an array allocated once when the router is initialized. There are no locks or allocations.
 It is paid per connection (and per DNS query), not per packet: rules are matched once when a
-connection is established. For П5 a lookup of a value in `context` is added on a match (the same one that SPEC 139 already
+connection is established. For П5 a lookup of a value in `context` is added on a match (the same one that [SPEC 139](../139-CONNECTION_TEST/SPEC.md) already
 does in the DNS path for the trace). The benchmark is in [IMPLEMENTATION_REPORT](IMPLEMENTATION_REPORT.md).
 
 The counters of neighboring rules lie in one cache line; at thousands of connections per second on many cores
@@ -153,7 +164,7 @@ Without `with_lx_command` no counting is done at all: the hook functions are emp
 
 | File | What |
 |------|-----|
-| `daemon/started_service.proto` | two fields in `message Rule` (inside the lx block of the message) + regeneration of `*.pb.go` |
+| `daemon/started_service.proto` | four fields in `message Rule` (inside the lx block of the message) + regeneration of `*.pb.go` |
 | `route/router.go` | the field `ruleHits` in `Router`, the initialization call in `Initialize` — 2 lines |
 | `route/route.go` | a line in `matchRule`; in `PreMatch` — a named result, a `defer` and two index lines; counting the final in two routing paths |
 | `dns/router.go` | the field `ruleHits` in `Router`, initialization in `Initialize`; two existing `traceDNSRule` lines (`// lx: SPEC 139`) replaced with a wrapper call; counting the final in two places |

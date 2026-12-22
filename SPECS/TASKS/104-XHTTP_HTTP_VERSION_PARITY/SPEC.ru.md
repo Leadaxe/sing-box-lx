@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) — выбор версии HTTP в клиентском XHTTP-транспорте по правилам Xray: HTTP/1.1, HTTP/2, HTTP/3 |
-| Статус | D (done) — код, тесты пакета и живой стенд h3; прогон на Android — за владельцем ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); закрыта владельцем 2026-11-14 |
+| Статус | D (done) — выпущено в `v1.14.2-lx.2`; код, тесты пакета и живой стенд h3; прогон на Android — за владельцем ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); закрыта владельцем 2026-11-14 |
 | Ветка | `lx` |
 | Build-tag | `with_xhttp`; ветка HTTP/3 — `with_xhttp && with_quic` |
 | Заявка | [Leadaxe/sing-box-lx#25](https://github.com/Leadaxe/sing-box-lx/issues/25) |
@@ -16,15 +16,36 @@
 
 Ссылки вида `dialer.go:83` ниже — на `transport/internet/splithttp/` Xray-core @ `60e2a0c5`, если не указано иное.
 
+## Оглавление
+
+- [1. Проблема](#1-проблема)
+- [2. Цель](#2-цель)
+- [3. Как это устроено у Xray (@ `60e2a0c5`)](#3-как-это-устроено-у-xray--60e2a0c5)
+  - [3.1 Выбор версии](#31-выбор-версии)
+  - [3.2 Клиент на каждой версии](#32-клиент-на-каждой-версии)
+  - [3.3 Режимы и `xmux` на разных версиях](#33-режимы-и-xmux-на-разных-версиях)
+  - [3.4 mihomo (второй источник, @ `8d57a8c5`)](#34-mihomo-второй-источник--8d57a8c5)
+- [4. Решения](#4-решения)
+- [5. Контракт поведения](#5-контракт-поведения)
+  - [5.1 Версия HTTP](#51-версия-http)
+  - [5.2 Режимы](#52-режимы)
+  - [5.3 Контракты dial (сохраняются на всех версиях)](#53-контракты-dial-сохраняются-на-всех-версиях)
+- [6. Ошибки и предупреждения](#6-ошибки-и-предупреждения)
+- [7. Ошибки на границе conn (HTTP/3, HTTP/1.1)](#7-ошибки-на-границе-conn-http3-http11)
+- [8. Не входит](#8-не-входит)
+- [9. За чем следить на мерже](#9-за-чем-следить-на-мерже)
+- [10. Решения по расхождениям с Xray](#10-решения-по-расхождениям-с-xray)
+- [11. Критерии приёмки](#11-критерии-приёмки)
+
 ---
 
 ## 1. Проблема
 
-Issue #25: Xray-сервер с `security: tls`, `tlsSettings.alpn: ["h3"]` слушает XHTTP только по QUIC/UDP (`hub.go:463` — `isH3`, когда ALPN состоит из одного элемента `h3`). mihomo к нему подключается, наше ядро нет. Конфиг репортёра: VLESS, `tls.alpn: ["h3"]`, `utls.fingerprint: "chrome"`, `certificate_public_key_sha256`, `transport.mode: "stream-up"`.
+Наше ядро не подключается к Xray-серверу с `security: tls`, `tlsSettings.alpn: ["h3"]`: такой сервер слушает XHTTP только по QUIC/UDP (`hub.go:463` — `isH3`, когда ALPN состоит из одного элемента `h3`). mihomo к нему подключается (issue #25). Конфиг репортёра: VLESS, `tls.alpn: ["h3"]`, `utls.fingerprint: "chrome"`, `certificate_public_key_sha256`, `transport.mode: "stream-up"`.
 
-Причина: `transport/v2rayxhttp/client.go` строит только `http2.Transport` поверх TCP-TLS. При непустом `tls.alpn` клиент его не переписывает, и в TCP-ClientHello уходит `h3`. Сервер по TCP на этом порту не отвечает, dial падает по таймауту. Ограничение было записано в задаче 002 (`IMPLEMENTATION_REPORT.md` §«Остаточные пробелы» п. 2, `URL_PARSING.md` §6).
+Причина: `transport/v2rayxhttp/client.go` строит только `http2.Transport` поверх TCP-TLS. При непустом `tls.alpn` клиент его не переписывает, и в TCP-ClientHello уходит `h3`. Сервер по TCP на этом порту не отвечает, dial падает по таймауту. Ограничение было записано в [задаче 002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.ru.md) (`IMPLEMENTATION_REPORT.md` §«Остаточные пробелы» п. 2, `URL_PARSING.md` §6).
 
-Шире: Xray выбирает версию HTTP по `tls.alpn` и REALITY (`dialer.go:83-100`), у нас версия одна. Узлы с `alpn: ["http/1.1"]` у нас тоже работают по HTTP/2, а конфиг без TLS идёт h2c, где Xray использует HTTP/1.1.
+Тот же пробел шире `h3`: Xray выбирает версию HTTP по `tls.alpn` и REALITY (`dialer.go:83-100`), у нас версия одна. Узлы с `alpn: ["http/1.1"]` у нас тоже работают по HTTP/2, а конфиг без TLS идёт h2c, где Xray использует HTTP/1.1.
 
 ## 2. Цель
 
@@ -45,7 +66,7 @@ Issue #25: Xray-сервер с `security: tls`, `tlsSettings.alpn: ["h3"]` сл
 
 При `"3"` адрес назначения переводится в UDP (`dialer.go:107-109`, `299-301`). Сервер зеркален: QUIC-листенер поднимается только при ALPN из одного `h3` (`hub.go:463`), иначе TCP с HTTP/1.1 и h2c одновременно (`hub.go:556-564`).
 
-ALPN в ClientHello Xray берёт из `tlsSettings.alpn`; пустой список заменяется на `["h2", "http/1.1"]` (`transport/internet/tls/config.go:425-427`). REALITY-клиент ALPN из конфига не берёт вовсе: ClientHello строится по отпечатку (`transport/internet/reality/reality.go:122-137`).
+ALPN в ClientHello Xray берёт из `tlsSettings.alpn`; пустой список заменяется на `["h2", "http/1.1"]` (`transport/internet/tls/config.go:425-427`). REALITY-клиент ALPN из конфига не берёт: ClientHello строится по отпечатку (`transport/internet/reality/reality.go:122-137`).
 
 ### 3.2 Клиент на каждой версии
 
@@ -75,19 +96,19 @@ ALPN в ClientHello Xray берёт из `tlsSettings.alpn`; пустой спи
 
 1. **Правила выбора версии — `decideHTTPVersion` Xray (§3.1); отступления — §10.** Входы — наличие TLS, REALITY, `tls.alpn`. Для REALITY `tls.alpn` на выбор версии не влияет.
 2. **HTTP/3 — отдельный файл под `//go:build with_xhttp && with_quic`.** quic-go в апстриме за `with_quic`. Без `with_quic` конфиг, для которого правило даёт HTTP/3, отвергается при загрузке ошибкой (§6). Все поставляемые сборки (`LX_TAGS` в `Makefile.lx`, `sharedTags` AAR) `with_quic` содержат.
-3. **uTLS и HTTP/3 — паритет с Xray.** Отпечаток `utls.fingerprint` на HTTP/3 не применяется, конфиг не падает, при загрузке — одно предупреждение (§6). QUIC-рукопожатие идёт с `quic.Config.ChromeParrot: true` (есть в `github.com/sagernet/quic-go` v0.61.0-sing-box-mod.7, апстрим включает его в hysteria2: `protocol/hysteria2/outbound.go:157`), то есть выглядит как у Chrome, как у Xray. Правило фичи: одна кривая нода подписки не роняет весь конфиг.
+3. **uTLS и HTTP/3 — паритет с Xray.** Отпечаток `utls.fingerprint` на HTTP/3 не применяется, конфиг не падает, при загрузке — одно предупреждение (§6). QUIC-рукопожатие идёт с `quic.Config.ChromeParrot: true` (есть в `github.com/sagernet/quic-go` v0.61.0-sing-box-mod.7, апстрим включает его в hysteria2: `protocol/hysteria2/outbound.go:157`), то есть выглядит как у Chrome, как у Xray. Правило фичи: один неисправный узел подписки не роняет весь конфиг.
 4. **Откуда std-конфиг.** `UTLSClientConfig.STDConfig()` отвечает `unsupported usage for uTLS` (`common/tls/utls_client.go:81-83`). Правка этого апстримного файла не нужна: в пакет `common/tls` добавляется lx-файл под `with_utls` с методом, собирающим `*crypto/tls.Config` из внутреннего `*utls.Config` (поля, которые `newUTLSClient` заполняет: `Time`, `RootCAs`, `InsecureSkipVerify`, `VerifyPeerCertificate`, `NextProtos`, `MinVersion`/`MaxVersion`, `CipherSuites`, `Certificates`, `ServerName`; `disable_sni` через `InsecureServerNameToVerify` — в `VerifyConnection` тем же `verifyConnection`, что у `STDClientConfig`), и lx-файл без тега с экспортируемым помощником, который сначала зовёт `STDConfig()`, при отказе снимает обёртку kTLS и берёт метод uTLS-конфига. Конфиг с ECH через этот путь не конвертируется (§6). Апстримные файлы не трогаются.
 5. **Подгонка std-конфига под `ChromeParrot`.** quic-go при `ChromeParrot` отвергает `VerifyConnection`, `Certificates`, `GetCertificate` (`internal/handshake/tls_conn_utls.go:56-62`). На клоне конфига в пакете XHTTP: `Certificates` (клиентский сертификат) переносятся в `GetClientCertificate`; при `VerifyConnection` (`disable_sni`) `ChromeParrot` для этого узла выключается с предупреждением — проверка сертификата важнее вида рукопожатия. `NextProtos` = `["h3"]`.
 6. **Пул: новые реализации `xmuxConn`** (`transport/v2rayxhttp/xmux.go:31`) рядом с `http2XmuxConn`:
    - `http3XmuxConn` — один `http3.Transport`; `IsClosed()` = вызван наш `Close()` или завершился `Context()` последнего `*quic.Conn`, отданного из `Dial` этого транспорта; `Close()` = `http3.Transport.Close()`.
-   - `http1XmuxConn` — один `net/http.Transport` (только HTTP/1.1: `ForceAttemptHTTP2: false`, `TLSNextProto` пустой, `IdleConnTimeout` 300 с). Download-GET и запросы с потоковым телом (`stream-one`, `stream-up`) идут с `request.Close = true` — на проводе `Connection: close` и отдельное соединение, как у Xray с `DisableKeepAlives`. Upload-POST'ы `packet-up` идут по keep-alive-соединениям того же транспорта и **читают ответ** (отличие от Xray §3.2: сырые записи без чтения ответов не воспроизводятся — ответ нужен брейкеру SPEC 076, а сервер Xray отвечает на каждый POST). `IsClosed()` — как у `http2XmuxConn`: только наш `Close()`.
+   - `http1XmuxConn` — один `net/http.Transport` (только HTTP/1.1: `ForceAttemptHTTP2: false`, `TLSNextProto` пустой, `IdleConnTimeout` 300 с). Download-GET и запросы с потоковым телом (`stream-one`, `stream-up`) идут с `request.Close = true` — на проводе `Connection: close` и отдельное соединение, как у Xray с `DisableKeepAlives`. Upload-POST'ы `packet-up` идут по keep-alive-соединениям того же транспорта и читают ответ (отличие от Xray §3.2: сырые записи без чтения ответов не воспроизводятся — ответ нужен брейкеру [SPEC 076](../076-XHTTP_XMUX_BREAKER/SPEC.ru.md), а сервер Xray отвечает на каждый POST). `IsClosed()` — как у `http2XmuxConn`: только наш `Close()`.
    - `xmux` применяется ко всем версиям по семантике Xray (§3.3); счёт `h_max_request_times` — по запросам, как сейчас.
-7. **`h_keep_alive_period` на HTTP/3** → `quic.Config.KeepAlivePeriod`: `0` → 10 с, `> 0` → значение, `< 0` → `0` (место заложено в SPEC 059 §6). На HTTP/1.1 не действует (у Xray тоже).
-8. **`quic.Config` HTTP/3 — как у Xray при пустом `quicParams`:** `MaxIdleTimeout` 300 с, `KeepAlivePeriod` по п. 7, `MaxIncomingStreams: -1`, `DisablePathMTUDiscovery` вне linux/windows/darwin, `ChromeParrot: true`. `ChromeParrot` в quic-go фиксирует idle timeout (30 с), окна, лимит потоков и размер первого пакета (`config.go:109-124` quic-go) — у Xray так же; значения выставляются для паритета записи, действуют закреплённые. `HandshakeIdleTimeout` — дефолт quic-go (Xray его не задаёт).
+7. **`h_keep_alive_period` на HTTP/3** → `quic.Config.KeepAlivePeriod`: `0` → 10 с, `> 0` → значение, `< 0` → `0` (место заложено в [SPEC 059 §6](../059-XHTTP_XMUX/SPEC.ru.md)). На HTTP/1.1 не действует (у Xray тоже).
+8. **`quic.Config` HTTP/3 — как у Xray при пустом `quicParams`:** `MaxIdleTimeout` 300 с, `KeepAlivePeriod` по п. 7, `MaxIncomingStreams: -1`, `DisablePathMTUDiscovery` вне linux/windows/darwin, `ChromeParrot: true`. `ChromeParrot` в quic-go фиксирует idle timeout (30 с), окна, лимит потоков и размер первого пакета (`config.go:109-124` quic-go) — у Xray так же; значения выставляются для паритета записи, действуют зафиксированные quic-go. `HandshakeIdleTimeout` — дефолт quic-go (Xray его не задаёт).
 9. **Dial HTTP/3 — через тот же `N.Dialer`** (detour): `dialer.DialContext(ctx, "udp", serverAddr)` + `quic.DialEarlyConn` — форма апстрима `common/httpclient/http3_transport.go:85-98` (с `ChromeParrot` `DialEarlyConn` сам ставит нулевую длину connection ID, quic-go `client.go:131-146`); закрытие UDP-conn по `quicConn.Context()`, как `transport/v2rayquic/client.go:69-82`. Адрес из аргумента `Dial` не используется: dial идёт на `serverAddr` (у Xray — `dest`). Контекст QUIC-соединения отвязан от отмены dial-контекста (quic-go `transport.go:312`, `context.WithoutCancel`); dial-контекст ограничивает только рукопожатие.
 10. **HTTP/1.1 и HTTP/2 dial не меняется:** TCP через `N.Dialer`, TLS через `tls.NewDialer` (uTLS, фрагментация, REALITY работают как сейчас). Без TLS — `http1XmuxConn` с `DialContext` на `N.Dialer` вместо h2c (паритет с Xray, §10 п. 4).
-11. **ALPN в ClientHello:** HTTP/1.1 и HTTP/3 — как в конфиге (правило их и выбрало); HTTP/2 при пустом `tls.alpn` — `["h2"]`, как сейчас (отличие от Xray `["h2","http/1.1"]` — §10 п. 2); REALITY — как сейчас, кроме случая, когда `tls.alpn` задан и не содержит `h2`: тогда ALPN заменяется на `["h2"]` с предупреждением (иначе REALITY-узел с `alpn: ["h3"]` по TCP не поднимется, у Xray ALPN из конфига к REALITY не доходит вовсе).
-12. **Классификация ошибок и сокрытие типов — общими для всех версий механизмами** (§7): брейкер SPEC 076/094, `outboundErr` SPEC 094, сокрытие типов SPEC 082 расширяется на типы quic-go/http3.
+11. **ALPN в ClientHello:** HTTP/1.1 и HTTP/3 — как в конфиге (правило их и выбрало); HTTP/2 при пустом `tls.alpn` — `["h2"]`, как сейчас (отличие от Xray `["h2","http/1.1"]` — §10 п. 2); REALITY — как сейчас, кроме случая, когда `tls.alpn` задан и не содержит `h2`: тогда ALPN заменяется на `["h2"]` с предупреждением (иначе REALITY-узел с `alpn: ["h3"]` по TCP не поднимется, у Xray ALPN из конфига к REALITY не доходит).
+12. **Классификация ошибок и сокрытие типов — общими для всех версий механизмами** (§7): брейкер [SPEC 076](../076-XHTTP_XMUX_BREAKER/SPEC.ru.md)/[094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md), `outboundErr` [SPEC 094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md), сокрытие типов [SPEC 082](../082-H2_STREAM_ERROR_TYPE_LEAK/SPEC.ru.md) расширяется на типы quic-go/http3.
 13. **`downloadSettings` вне объёма** (§8).
 
 ## 5. Контракт поведения
@@ -119,9 +140,9 @@ ALPN в ClientHello Xray берёт из `tlsSettings.alpn`; пустой спи
 
 ### 5.3 Контракты dial (сохраняются на всех версиях)
 
-- **SPEC 077:** `stream-one`/`stream-up` отдают conn после первого вызова `Read` тела запроса HTTP-слоем. HTTP/3 читает тело после рукопожатия (`ClientConn.roundTrip` ждёт `HandshakeComplete` для не-0-RTT методов, `http3/client.go`; `sendRequestBody` — после заголовков); HTTP/1.1 — в `writeLoop` после установки соединения и записи заголовков. `probeRequestBody` `net/http` читает тело до dial только у методов без тела (`GET`, `HEAD`, …), а потоковые режимы шлют `POST` (замена `GET` → `POST` вне `packet-up` уже есть). 0-RTT не случается: при `ChromeParrot` возобновление сессий выключено (`tls_conn_utls.go:26-30`).
-- **SPEC 061:** `packet-up` отдаёт conn сразу, download-ответ не ждётся — от версии не зависит.
-- **SPEC 050:** дедлайны рвут пайп тела с читающей половины; HTTP/3 (`sendRequestBody` → `cancelingReader`) и HTTP/1.1 получают ошибку чтения тела и прерывают запрос.
+- **[SPEC 077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.ru.md):** `stream-one`/`stream-up` отдают conn после первого вызова `Read` тела запроса HTTP-слоем. HTTP/3 читает тело после рукопожатия (`ClientConn.roundTrip` ждёт `HandshakeComplete` для не-0-RTT методов, `http3/client.go`; `sendRequestBody` — после заголовков); HTTP/1.1 — в `writeLoop` после установки соединения и записи заголовков. `probeRequestBody` `net/http` читает тело до dial только у методов без тела (`GET`, `HEAD`, …), а потоковые режимы шлют `POST` (замена `GET` → `POST` вне `packet-up` уже есть). 0-RTT не случается: при `ChromeParrot` возобновление сессий выключено (`tls_conn_utls.go:26-30`).
+- **[SPEC 061](../061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.ru.md):** `packet-up` отдаёт conn сразу, download-ответ не ждётся — от версии не зависит.
+- **[SPEC 050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.ru.md):** дедлайны рвут пайп тела с читающей половины; HTTP/3 (`sendRequestBody` → `cancelingReader`) и HTTP/1.1 получают ошибку чтения тела и прерывают запрос.
 - **Detour без UDP.** Ошибка `DialContext(…, "udp", …)` возвращается из `RoundTrip` сразу; `stream-one`/`stream-up` отдают её из dial, `packet-up` — первым `Read`. Текст дополняется причиной: `v2ray-xhttp: HTTP/3 needs UDP to the server: …`. Если UDP до сервера режется по пути, dial завершается по `HandshakeIdleTimeout` quic-go, а не висит. В части сетей UDP/QUIC режется или ограничивается — тогда HTTP/2 остаётся рабочим вариантом, если сервер его слушает.
 
 ## 6. Ошибки и предупреждения
@@ -142,23 +163,27 @@ ALPN в ClientHello Xray берёт из `tlsSettings.alpn`; пустой спи
 
 Типы из `github.com/sagernet/quic-go` v0.61.0-sing-box-mod.7:
 
-| Событие | Что отдаёт библиотека | Брейкер (SPEC 076/094) | Наружу из conn |
+| Событие | Что отдаёт библиотека | Брейкер ([SPEC 076](../076-XHTTP_XMUX_BREAKER/SPEC.ru.md)/[094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md)) | Наружу из conn |
 |---------|------------------------|------------------------|----------------|
-| отмена запроса нашим `cancel()` / вызывающим | `RoundTrip` → `context.Canceled` (`ClientConn.RoundTrip` подменяет ошибку на `req.Context().Err()`; `Transport.doRoundTripOpt` при ожидании dial → `context.Cause`, у нас `WithCancel` = `context.Canceled`) | нейтрально (SPEC 094) | — (dial/raise) |
+| отмена запроса нашим `cancel()` / вызывающим | `RoundTrip` → `context.Canceled` (`ClientConn.RoundTrip` подменяет ошибку на `req.Context().Err()`; `Transport.doRoundTripOpt` при ожидании dial → `context.Cause`, у нас `WithCancel` = `context.Canceled`) | нейтрально ([SPEC 094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md)) | — (dial/raise) |
 | сервер сбросил поток | `*http3.Error{Remote: true}` (`maybeReplaceError` переводит `*quic.StreamError`/`*quic.ApplicationError`, `http3/error.go:41-63`; `Unwrap` нет) | сбой | скрытый тип, текст сохранён |
-| мы закрыли тело (`Close()`, истёкший read-deadline) | `*http3.Error{Remote: false, ErrCode: H3_REQUEST_CANCELLED}` (`body.Close` → `CancelRead`, `http3/body.go:74-77`; отмена контекста — горутина в `ClientConn.roundTrip`) | не сбой (`localClosed`, SPEC 076) | `net.ErrClosed` / `os.ErrDeadlineExceeded` (`outboundErr`, SPEC 094 — гейт по флагу, не по тексту) |
+| мы закрыли тело (`Close()`, истёкший read-deadline) | `*http3.Error{Remote: false, ErrCode: H3_REQUEST_CANCELLED}` (`body.Close` → `CancelRead`, `http3/body.go:74-77`; отмена контекста — горутина в `ClientConn.roundTrip`) | не сбой (`localClosed`, [SPEC 076](../076-XHTTP_XMUX_BREAKER/SPEC.ru.md)) | `net.ErrClosed` / `os.ErrDeadlineExceeded` (`outboundErr`, [SPEC 094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md) — гейт по флагу, не по тексту) |
 | соединение умерло по простою | `*quic.IdleTimeoutError` (`Timeout() = true`, `Temporary() = false`, `Unwrap` → `net.ErrClosed`) | сбой | скрытый тип, без `Timeout()`, `Unwrap` → `net.ErrClosed` |
 | stateless reset | `*quic.StatelessResetError` (`Temporary() = true`, `Unwrap` → `net.ErrClosed`) | сбой | то же |
 | ошибка транспорта / рукопожатия | `*quic.TransportError` (`Unwrap` → `net.ErrClosed`, причина), `*quic.HandshakeTimeoutError` (`Timeout() = true`) | сбой | то же |
 | чистое завершение | `io.EOF` | — | `io.EOF` |
 | HTTP/1.1: сброс, обрыв | `ECONNRESET`, `io.ErrUnexpectedEOF` | сбой | как есть |
-| HTTP/1.1: мы закрыли тело | `http: read on closed response body` | не сбой (`localClosed`) | `net.ErrClosed` (SPEC 094) |
+| HTTP/1.1: мы закрыли тело | `http: read on closed response body` | не сбой (`localClosed`) | `net.ErrClosed` ([SPEC 094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md)) |
 
-**Аналог SPEC 082.** Спин из SPEC 082 требует, чтобы потребитель conn'а (h2-клиент x/net поверх `crypto/tls`) получил значение `http2.StreamError`; типы quic-go/http3 под `err.(http2.StreamError)` не попадают, этого спина нет. Риск другой: `*quic.IdleTimeoutError` и `*quic.HandshakeTimeoutError` отвечают `Timeout() = true`, `*quic.StatelessResetError` — `Temporary() = true`. Conn XHTTP отдаёт сохранённую ошибку чтения на каждый `Read`, и потребитель, который считает `Timeout()` истёкшим дедлайном и читает снова (или повторяет на `Temporary()`), крутится без сисколлов. Решение: эти типы, `*http3.Error` и `*quic.StreamError` не выходят за conn — в тех же шести точках, где `badh2.HideStreamError` (три `Read`, три `setupReader`), ошибка заменяется типом с тем же текстом, без `Timeout()`/`Temporary()`; для ошибок уровня соединения (`Unwrap` → `net.ErrClosed` у оригинала) `Unwrap` → `net.ErrClosed` сохраняется, чтобы релей (`E.IsClosedOrCanceled`) по-прежнему видел закрытие. Настоящий `os.ErrDeadlineExceeded` нашего read-deadline (SPEC 050) не затрагивается: он рождается в `outboundErr`, после сокрытия. Функция сокрытия HTTP/3 живёт в файле под `with_xhttp && with_quic`, заглушка без тега возвращает ошибку как есть.
+**Аналог [SPEC 082](../082-H2_STREAM_ERROR_TYPE_LEAK/SPEC.ru.md).** Описанный там спин требует, чтобы потребитель conn'а (h2-клиент x/net поверх `crypto/tls`) получил значение `http2.StreamError`; типы quic-go/http3 под `err.(http2.StreamError)` не попадают, этого спина нет.
+
+Риск другой: `*quic.IdleTimeoutError` и `*quic.HandshakeTimeoutError` отвечают `Timeout() = true`, `*quic.StatelessResetError` — `Temporary() = true`. Conn XHTTP отдаёт сохранённую ошибку чтения на каждый `Read`, и потребитель, который считает `Timeout()` истёкшим дедлайном и читает снова (или повторяет на `Temporary()`), крутится без сисколлов.
+
+Решение: эти типы, `*http3.Error` и `*quic.StreamError` не выходят за conn — в тех же шести точках, где `badh2.HideStreamError` (три `Read`, три `setupReader`), ошибка заменяется типом с тем же текстом, без `Timeout()`/`Temporary()`; для ошибок уровня соединения (`Unwrap` → `net.ErrClosed` у оригинала) `Unwrap` → `net.ErrClosed` сохраняется, чтобы релей (`E.IsClosedOrCanceled`) по-прежнему видел закрытие. `os.ErrDeadlineExceeded` нашего read-deadline ([SPEC 050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.ru.md)) не затрагивается: он рождается в `outboundErr`, после сокрытия. Функция сокрытия HTTP/3 живёт в файле под `with_xhttp && with_quic`, заглушка без тега возвращает ошибку как есть.
 
 ## 8. Не входит
 
-- **`downloadSettings`** — асимметричный транспорт Xray (download по другому адресу/версии/TLS, `dialer.go:354-397`). Следующий кандидат фичи: с этой задачей решение о версии становится попутным, `decideHTTPVersion` применяется к download-стороне отдельно (`dialer.go:367`).
+- **`downloadSettings`** — асимметричный транспорт Xray (download по другому адресу/версии/TLS, `dialer.go:354-397`). Следующий кандидат фичи: выбор версии для него уже готов, `decideHTTPVersion` применяется к download-стороне отдельно (`dialer.go:367`).
 - **`finalmask.quicParams`** Xray (окна, congestion, `brutal`, `disableChromeParrot`, `disableGSO`) — новых ключей нет; действуют значения §4 п. 8.
 - **Контроль перегрузки BBR** на HTTP/3 (у Xray по умолчанию, `dialer.go:235-243`) — §10 п. 1.
 - **Сырые pipelined upload-POST'ы HTTP/1.1** Xray без чтения ответов — §4 п. 6.
@@ -180,7 +205,7 @@ ALPN в ClientHello Xray берёт из `tlsSettings.alpn`; пустой спи
 
 1. **Контроль перегрузки на HTTP/3 — Cubic (дефолт quic-go), не BBR.** На совместимость провода не влияет; BBR — отдельная задача при запросе.
 2. **ALPN HTTP/2 при пустом `tls.alpn` — `["h2"]`, как сейчас.** Сервер выбирает h2 в обоих случаях; REALITY-ветка не трогается.
-3. **Keep-alive HTTP/2 по умолчанию не меняется.** Расхождение с Xray (45 с) и с формулировкой SPEC 059 §3 — вне объёма задачи.
+3. **Keep-alive HTTP/2 по умолчанию не меняется.** Расхождение с Xray (45 с) и с формулировкой [SPEC 059 §3](../059-XHTTP_XMUX/SPEC.ru.md) — вне объёма задачи.
 4. **Без TLS — HTTP/1.1, как у Xray (не отступление).** Сервер Xray на TCP принимает и HTTP/1.1, и h2c (`hub.go:556-559`), поэтому прямые конфиги без TLS, ходившие по h2c, продолжают работать. Обратные прокси и CDN на незашифрованном порту обычно принимают только HTTP/1.1 — такие узлы начинают работать. Цена — нет мультиплексирования: каждый поток даунлинка и каждый потоковый запрос идут отдельным TCP-соединением, как у Xray. mihomo без TLS шлёт h2c (`transport/xhttp/client.go:203`) — расходится с Xray; контракт задаёт Xray.
 
 ## 11. Критерии приёмки

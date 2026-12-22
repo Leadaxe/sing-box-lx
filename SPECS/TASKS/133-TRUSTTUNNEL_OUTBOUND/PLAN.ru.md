@@ -4,14 +4,14 @@
 
 **Фича:** [018-TRUSTTUNNEL](../../FEATURES/018-TRUSTTUNNEL/FEATURE.ru.md) · контракт — [SPEC.md](SPEC.ru.md) · серверная половина — [134](../134-TRUSTTUNNEL_INBOUND/PLAN.ru.md)
 
-> Всё за тегом `with_trusttunnel`; тег в `LX_TAGS` (`Makefile.lx`) с 2026-10-16 (решение
-> владельца, R9): desktop- и роутерные бинари несут тип `trusttunnel`, AAR — нет. Открытые
-> вопросы §7 (В7–В11) этим не закрыты.
+Всё за тегом `with_trusttunnel`; тег в `LX_TAGS` (`Makefile.lx`) с 2026-10-16 (решение
+владельца, R9): desktop- и роутерные бинари несут тип `trusttunnel`; AAR — с v1.14.4-lx.31. Вопросы
+SPEC §7 (В7–В11) приняты вместе с релизом v1.14.3-lx.21.
 
 ## Этапы
 
 1. **Ядро протокола** `transport/trusttunnel/` — клиентская половина этой задачи и серверная
-   половина задачи 134 в одном пакете: тесты ядра гоняют клиент против своего сервера. Пакет не
+   половина [задачи 134](../134-TRUSTTUNNEL_INBOUND/SPEC.ru.md) в одном пакете: тесты ядра гоняют клиент против своего сервера. Пакет не
    импортирует ничего из sing-box (проверка: `go list -deps ./transport/trusttunnel/ | grep sing-box/`
    печатает только сам пакет); quic-go и sing-quic — только в файлах под `with_quic`.
 2. **Адаптеры sing-box**: опции, `protocol/trusttunnel/outbound.go`, регистрация, помеченные строки
@@ -33,12 +33,12 @@
 | `transport/trusttunnel/service*.go` | 1 | Серверная половина — [PLAN 134](../134-TRUSTTUNNEL_INBOUND/PLAN.ru.md) |
 | `transport/trusttunnel/*_test.go` | 1 | Кодек, Basic, `StatusError`, user-agent; end-to-end H2 и H3 (`service_quic_test.go` под `with_quic`) |
 | `option/trusttunnel.go` | 2 | `TrustTunnelOutboundOptions` (§3: `ServerOptions`, `username`, `password`, `network`, `quic`, `quic_congestion_control`, `health_check`, `idle_timeout` как `*badoption.Duration` — «не задан» ≠ `0`, `OutboundTLSOptionsContainer`, `DialerOptions`) и `TrustTunnelInboundOptions` (134) |
-| `option/lx.go` | 2 | Глобальный дефолт `idle_timeout` рядом с `lx.masque.idle_timeout`, по умолчанию 5 мин — только если владелец примет предложение В7 |
-| `protocol/trusttunnel/outbound.go` | 2 | Валидация §3 (IP в `server` без `tls.server_name`, пустой `password`, `icmp` в `network`, `quic` + `utls`, ALPN без `h2`/`h3`, неизвестный congestion control); `tls.NewClient`; dialer из dial fields; `trusttunnel.NewClient` с `AppName: "sing-box-lx"` (В10); TCP → `DialContext`, UDP → резолв домена через dial fields / DNS-роутер (R2) и `ListenPacket`; `Start(stage, scope)` / `Close` (R4, SPEC 117); `InterfaceUpdated` → `Reset` (R5) |
+| `option/lx.go` | 2 | Глобальный дефолт `idle_timeout` рядом с `lx.masque.idle_timeout`, по умолчанию 5 мин (В7, принято) |
+| `protocol/trusttunnel/outbound.go` | 2 | Валидация §3 (IP в `server` без `tls.server_name`, пустой `password`, `icmp` в `network`, `quic` + `utls`, ALPN без `h2`/`h3`, неизвестный congestion control); `tls.NewClient`; dialer из dial fields; `trusttunnel.NewClient` с `AppName: "sing-box-lx"` (В10); TCP → `DialContext`, UDP → резолв домена через dial fields / DNS-роутер (R2) и `ListenPacket`; `Start(stage, scope)` / `Close` (R4, [SPEC 117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117)); `InterfaceUpdated` → `Reset` (R5) |
 | `protocol/trusttunnel/inbound.go`, `inbound_quic.go` | 2 | Адаптер сервера — [PLAN 134](../134-TRUSTTUNNEL_INBOUND/PLAN.ru.md) |
 | `include/trusttunnel.go` (`with_trusttunnel`), `include/trusttunnel_stub.go` | 2 | `registerTrustTunnelInbound` / `registerTrustTunnelOutbound`; заглушка регистрирует оба типа с ошибкой `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` (R8) |
 | `include/registry.go` | 2 | Два вызова в блоках `// lx:begin trusttunnel … // lx:end trusttunnel` (6 строк), отдельный коммит |
-| `constant/proxy.go` | 2 | `TypeTrustTunnel` и `case` в `ProxyDisplayName` → «TrustTunnel» (4 строки), отдельный коммит |
+| `constant/proxy.go` | 2 | `TypeTrustTunnel` и `case` в `ProxyDisplayName` → «TrustTunnel» (7 строк), отдельный коммит |
 | `docs-lx/protocols-transports.md`, `.ru.md` | 3 | Раздел outbound + inbound: конфиг, таблица маппинга экспорта TrustTunnel (FEATURE 018), асимметрия DNS (TCP-домены резолвит сервер, UDP — узел), предел IPv6 `::/96` в кадрах |
 | `lx-test/trusttunnel/` | 3 | Стенд с официальными endpoint и клиентом уже есть (`stand.sh`); добавить сценарии §6 для нашего outbound |
 | `docs-lx/lx-changelog.md`, `docs-lx/releases/*.md` | 3 | Релиз-нота lx.21 — подраздел TrustTunnel |

@@ -1,4 +1,4 @@
-# FEATURE 018 — TRUSTTUNNEL — клиент протокола TrustTunnel (AdGuard)
+# FEATURE 018 — TRUSTTUNNEL — протокол TrustTunnel (AdGuard): клиент и сервер
 
 > 🌐 English version: **[FEATURE.md](FEATURE.md)**.
 
@@ -6,32 +6,47 @@
 |------|----------|
 | Тип | Продуктовая фича |
 | Build-tag | `with_trusttunnel` |
-| Состояние | Сделано: в релизных бинарях с lx.21 (`LX_TAGS` с 2026-10-16), проверено владельцем на живой связке 2026-10-29; обсуждение [#46](https://github.com/Leadaxe/sing-box-lx/issues/46), задачи [133](../../TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.ru.md), [134](../../TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.ru.md) |
+| Состояние | ✅ Отгружено: десктопные бинари и бинари для роутеров с `v1.14.3-lx.21`, Android AAR с `v1.14.4-lx.31`. Проверено владельцем на живой связке 2026-10-29. Обсуждение — [#46](https://github.com/Leadaxe/sing-box-lx/issues/46) |
+
+## Оглавление
+
+- [Назначение](#назначение)
+- [Контролируемые параметры](#контролируемые-параметры)
+  - [Outbound](#outbound)
+  - [Соответствие экспорту TrustTunnel](#соответствие-экспорту-trusttunnel)
+  - [Inbound](#inbound)
+  - [Сборка](#сборка)
+- [Входы](#входы)
+- [Выходы](#выходы)
+- [Data flow](#data-flow)
+- [Правила и гарантии](#правила-и-гарантии)
+- [Границы](#границы)
+- [Задачи фичи](#задачи-фичи)
+- [Документация](#документация)
+- [Особенности сопровождения](#особенности-сопровождения)
 
 ## Назначение
 
-TrustTunnel — VPN-протокол AdGuard VPN, открытый в ноябре 2025 (Apache-2.0,
-спецификация `PROTOCOL.md` v1.0). Снаружи это обычный HTTPS к реальному домену:
-HTTP/2 поверх TLS или HTTP/3 поверх QUIC, внутри — прокси-`CONNECT` с Basic-auth.
-У протокола свой сервер-endpoint, официальные клиенты на всех платформах и
-растущая база самостоятельно поднятых серверов; в mihomo, husi, Shadowrocket и
-Surge он уже есть, в апстриме sing-box — нет (запрос
-[SagerNet/sing-box#3723](https://github.com/SagerNet/sing-box/issues/3723) открыт
-с января 2026 без ответа мейнтейнеров).
+Фича добавляет outbound `trusttunnel` и inbound `trusttunnel`. Outbound — это узел TrustTunnel,
+который несёт TCP и UDP и работает в группах, под `detour` и в цепочках. С inbound'ом экземпляр
+sing-box становится endpoint'ом для официальных клиентов и для этого outbound'а.
 
-Фича даёт outbound `trusttunnel`: узел TrustTunnel в конфиге ядра наравне с
-остальными, TCP и UDP через него, участие в группах, `detour`, цепочках. И inbound
-`trusttunnel`: экземпляр sing-box может быть endpoint'ом для официальных клиентов и
-для outbound'а выше (владелец 2026-10-15; задача 134).
+TrustTunnel — протокол AdGuard VPN, открытый в ноябре 2025 (Apache-2.0, спецификация `PROTOCOL.md`
+v1.0). Снаружи это обычный HTTPS к реальному домену: HTTP/2 поверх TLS или HTTP/3 поверх QUIC, внутри
+— прокси-`CONNECT` с Basic auth. Его поддерживают mihomo, husi, Shadowrocket и Surge. В апстриме
+sing-box его нет: запрос
+[SagerNet/sing-box#3723](https://github.com/SagerNet/sing-box/issues/3723) открыт с января 2026.
 
-Сам протокол написан самостоятельным пакетом со своим API, клиент и сервер, без
-зависимости от внутренностей sing-box, по планке апстримной библиотеки `sing-*`: его
-может отправить в апстрим кто-то другой или взять как есть husi/NekoBox. sing-box
-видит только тонкие адаптеры над ним, и эти файлы разложены в апстримной форме
-(`option/trusttunnel.go`, `protocol/trusttunnel/`, `include/trusttunnel.go`), а не в
-форковой нотации `_lx` (владелец 2026-10-15; SPEC 133 §5).
+Протокол, клиент и сервер, — отдельный пакет со своим API, `transport/trusttunnel/`. Он не
+импортирует `adapter`, `option` и `log`; единственный импорт из sing-box — `common/tls`, ради
+рукопожатия через общий слой TLS. Адаптеры над ним (`option/trusttunnel.go`,
+`protocol/trusttunnel/`, `include/trusttunnel.go`) лежат в апстримной форме, без форкового суффикса
+`_lx`, чтобы протокол можно было предложить апстриму
+([133 §5](../../TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.ru.md)).
 
 ## Контролируемые параметры
+
+### Outbound
 
 ```json
 {
@@ -64,8 +79,8 @@ Surge он уже есть, в апстриме sing-box — нет (запро�
 | `network` | `tcp` \| `udp` \| пусто | пусто = оба | Какие сети узел обслуживает |
 | `quic` | bool | `false` | `false` — HTTP/2 поверх TLS/TCP, `true` — HTTP/3 поверх QUIC |
 | `quic_congestion_control` | `bbr` \| `cubic` \| `reno` | `bbr` | Контроль перегрузки для QUIC; без `quic` игнорируется |
-| `health_check` | bool | `false` | `CONNECT _check` по событиям (dial после молчания, смена сети, пробуждение) с троттлингом; никогда не таймер. См. «Правила» |
-| `idle_timeout` | длительность | не задан = глобальный дефолт | Закрыть сессию локально после такого простоя без запросов; `0` — держать. Тот же ключ, что у outbound MASQUE (SPEC 133, В7) |
+| `health_check` | bool | `false` | `CONNECT _check` по событиям (dial после молчания, смена сети, пробуждение) с троттлингом; никогда не таймер. См. [Правила и гарантии](#правила-и-гарантии) |
+| `idle_timeout` | длительность | `lx.trusttunnel.idle_timeout`, без него 5 минут | Закрыть сессию локально после такого простоя без запросов; `0` — держать. Имя ключа то же, что у outbound MASQUE |
 | `tls` | блок `tls` sing-box | обязателен, `enabled: true` | Общий слой TLS: `server_name`, `certificate`, `insecure`, `utls`, `fragment`, `ech` |
 | Dial Fields | — | — | Как у любого outbound: `detour`, `bind_interface`, `domain_resolver`, … |
 
@@ -74,8 +89,10 @@ Surge он уже есть, в апстриме sing-box — нет (запро�
 переименований (`idle_timeout` — единственный добавленный здесь ключ; husi ещё
 принимает пустой `password`, эта фича — нет).
 
-Соответствие экспорта endpoint'а TrustTunnel (`trusttunnel_endpoint … -c`,
-подписка, ссылка `tt://`) ключам выше:
+### Соответствие экспорту TrustTunnel
+
+Экспорт endpoint'а (`trusttunnel_endpoint … -c`,
+подписка, ссылка `tt://`) соответствует ключам выше так:
 
 | TrustTunnel | sing-box |
 |-------------|----------|
@@ -85,13 +102,13 @@ Surge он уже есть, в апстриме sing-box — нет (запро�
 | `certificate` | `tls.certificate` (deep link несёт DER-цепочку, TOML-экспорт — PEM; sing-box берёт PEM, конвертирует импортёр) |
 | `skip_verification` | `tls.insecure` |
 | `upstream_protocol` `http2` / `http3` | `quic: false` / `true` |
-| `anti_dpi` | `tls.fragment` (см. «Границы») |
+| `anti_dpi` | `tls.fragment` (см. [Границы](#границы)) |
 | `tls_profile` клиента | `tls.utls.fingerprint`, только HTTP/2. Рекомендуемая форма для H2 при любом профиле: `"utls": { "enabled": true, "fingerprint": "chrome" }`. С `quic: true` uTLS недоступен (ошибка старта), H3 остаётся с отпечатком quic-go |
-| `client_random_prefix`, `client_random_auth_key` | нет (см. «Границы») |
+| `client_random_prefix`, `client_random_auth_key` | нет (см. [Границы](#границы)) |
 | `has_ipv6: false` | `domain_resolver: { strategy: "ipv4_only" }` на узле (endpoint отказывает IPv6-адресатам) |
 | `dns_upstreams`, `name` | вне ядра — забота клиента-приложения |
 
-### Серверная сторона (контракт — в [задаче 134](../../TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.ru.md))
+### Inbound
 
 ```json
 {
@@ -105,17 +122,18 @@ Surge он уже есть, в апстриме sing-box — нет (запро�
 }
 ```
 
-Inbound обслуживает то, что шлют официальные клиенты: TCP-`CONNECT`, `CONNECT _udp2`
+Inbound ([134](../../TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.ru.md)) обслуживает то, что шлют официальные клиенты: TCP-`CONNECT`, `CONNECT _udp2`
 с кадрами протокола, `CONNECT _check`, Basic auth с 407 + `proxy-authenticate` при
 отказе; HTTP/2 всегда, HTTP/3 — когда сборка с `with_quic`. Маршрутизация, правила
 доступа и фильтрация адресов — это route-правила sing-box, а не настройки endpoint'а.
 Что официальный endpoint даёт сверх туннеля — правила по `client_random`, подписка,
 ping- и speedtest-хосты, reverse proxy, ICMP, SOCKS5-форвардинг — вне фичи.
 
-Build: тег `with_trusttunnel`, в `LX_TAGS` с 2026-10-16 — собирается в desktop-бинари и в
-статические сборки для роутеров; в Android AAR (`build_libbox` sharedTags, основной и legacy)
-с 2026-11-05 по решению владельца — прежнее «не в AAR» отменено. Без тега `type: trusttunnel` отвергается при
-чтении конфига понятной ошибкой, остальное ядро ведёт себя как апстрим. В UI
+### Сборка
+
+Тег `with_trusttunnel` входит в `LX_TAGS` (десктопные бинари и бинари для роутеров) и в Android AAR,
+основной и legacy. Без тега `type: trusttunnel` отвергается при чтении конфига с ошибкой, которая
+называет тег, а остальное ядро ведёт себя как апстрим. В UI
 (Clash API `type`, libbox) узел подписан «TrustTunnel».
 
 ## Входы
@@ -169,7 +187,7 @@ CONNECT _udp2 ─► кадры: длина | src | dst | имя приложе�
   IP-литерале в `server` без `tls.server_name` конфиг отвергается на старте, потому что
   на незнакомый или отсутствующий SNI endpoint отвечает TLS-обрывом и ничем больше.
 - **Учётные данные обязательны.** Пустой `username` или `password` — ошибка старта.
-  Отказ (407 или настроенный на endpoint'е код) — ошибка дайла **и** закрытие сессии,
+  Отказ (407 или настроенный на endpoint'е код) — ошибка дайла и закрытие сессии,
   как требует протокол; GOAWAY с протокольным кодом «authentication required»
   сообщается как таковой.
 - **Сеть открывается на старте, а не в конструкторе.** Конструктор только
@@ -189,13 +207,13 @@ CONNECT _udp2 ─► кадры: длина | src | dst | имя приложе�
   `idle_timeout` сессия закрывается локально без единого пакета. `health_check` по
   умолчанию выключен; включённый шлётся по событиям (dial после молчания, смена сети,
   пробуждение) с троттлингом, никогда по расписанию. Официальный клиент держит
-  HTTP/3-сессию живой пакетом каждые 30 с; эта фича сознательно — нет.
-- **Протухшая сессия — забота узла, а не вызывающего.** Endpoint закрывает сессию
+  HTTP/3-сессию живой пакетом каждые 30 с; эта фича — нет.
+- **Протухшую сессию узел меняет сам.** Endpoint закрывает сессию
   после 10 мин без запросов, NAT роняет простаивающий TCP, устройство спит. Dial,
   заставший сессию мёртвой или протухшей, пересобирает её и повторяет `CONNECT` один
   раз в том же дедлайне; `urltest` и `failover` никогда не видят «мёртвый узел»,
   который был лишь мёртвой сессией.
-- **Одна сессия и не больше.** Endpoint ограничивает число потоков на сессию (1000 на
+- **У узла одна сессия.** Endpoint ограничивает число потоков на сессию (1000 на
   HTTP/2 по умолчанию). Узел не открывает вторую сессию в обход лимита; dial сверх лимита
   ждёт свободный поток в пределах своего дедлайна.
 - **Смена сети сбрасывает сессию**, иначе она висит до idle-таймаута QUIC
@@ -203,10 +221,10 @@ CONNECT _udp2 ─► кадры: длина | src | dst | имя приложе�
 - **Сервер не признаётся, что он прокси.** Официальный endpoint на любой не-`CONNECT`
   запрос по умолчанию отвечает 407 с `proxy-authenticate`, то есть сам сообщает активному
   зонду, что здесь прокси (оператор может переключить на 403/404/405 или поставить перед
-  ним reverse proxy с настоящим сайтом). Наш inbound на любой не-`CONNECT` запрос и на
+  ним reverse proxy с обычным сайтом). Наш inbound на любой не-`CONNECT` запрос и на
   `CONNECT _icmp` отвечает 404 с пустым телом без `proxy-authenticate`; 407 уходит только
-  на `CONNECT` с неверными учётными данными. Зонд видит пустой веб-сервер и отличить его от
-  настоящего нечем. Чего протокол скрыть не может, лежит на проводе: потоки `CONNECT`
+  на `CONNECT` с неверными учётными данными. Зонд видит пустой веб-сервер. Другие
+  признаки протокол оставляет на проводе: потоки `CONNECT`
   несут TLS-в-TLS без паддинга, а у Go-стека HTTP/2 и QUIC свой отпечаток (SETTINGS,
   порядок псевдозаголовков, QUIC Initial); `tls.utls` закрывает только ClientHello HTTP/2.
 
@@ -239,25 +257,32 @@ CONNECT _udp2 ─► кадры: длина | src | dst | имя приложе�
 - **Отпечаток похож на Chrome лишь частично.** На H2 ClientHello — uTLS Chrome при
   `tls.utls`, значения SETTINGS HTTP/2 и окно соединения — как у Chrome; порядок SETTINGS,
   лишний `MAX_FRAME_SIZE`, порядок псевдозаголовков и HEADERS без приоритета остаются как в
-  Go (`x/net/http2` без форка, SPEC 133 R13). H3 целиком на quic-go. Паддинга в протоколе
+  Go (`x/net/http2` без форка, [133](../../TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.ru.md) R13). H3 целиком на quic-go. Паддинга в протоколе
   нет, поэтому TLS-in-TLS проксируемого HTTPS остаётся виден.
 
 ## Задачи фичи
 
-| Задача | Что | Статус |
+| Задача | Что сделала | Статус |
 |--------|-----|--------|
-| [133](../../TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.ru.md) | Outbound `trusttunnel`: TCP + UDP поверх HTTP/2 и HTTP/3; пакет-ядро протокола (клиентская половина) | I — lx.21, проверено вживую 2026-10-29 |
-| [134](../../TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.ru.md) | Inbound `trusttunnel` на серверной половине пакета-ядра: Basic auth, TCP-`CONNECT`, потоки `_udp2` в роутер, `_check`; HTTP/2 + HTTP/3 | I — lx.21, проверено вживую 2026-10-29 |
-| [152](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.ru.md) | Подложка сессии дайлится как внутреннее соединение (`dialer.NewSessionDialerLx`, контракт апстримного `ContextForMultiplexSession`): селектор в `detour` рвёт её при каждой смене узла, с `interrupt_exist_connections` или без; общее с masque, hysteria2, tuic | I — 2026-11-03, только юниты |
+| [133 — TRUSTTUNNEL_OUTBOUND](../../TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.ru.md) | Outbound `trusttunnel`: TCP + UDP поверх HTTP/2 и HTTP/3; пакет-ядро протокола (клиентская половина) | D |
+| [134 — TRUSTTUNNEL_INBOUND](../../TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.ru.md) | Inbound `trusttunnel` на серверной половине пакета-ядра: Basic auth, TCP-`CONNECT`, потоки `_udp2` в роутер, `_check`; HTTP/2 + HTTP/3 | D |
+| [152 — TUNNEL_SESSION_INTERNAL_UNDERLAY](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.ru.md) | Подложка сессии дайлится как внутреннее соединение (`dialer.NewSessionDialerLx`, контракт апстримного `ContextForMultiplexSession`): селектор в `detour` рвёт её при каждой смене узла, с `interrupt_exist_connections` или без; общее с masque, hysteria2, tuic. Её основная фича — [HOTFIXES](../004-HOTFIXES/FEATURE.ru.md) | D |
+
+## Документация
+
+- [docs-lx/protocols-transports.ru.md](../../../docs-lx/protocols-transports.ru.md) — каждый ключ с
+  типом, умолчанием и текстом ошибки.
+- [docs-lx/trusttunnel-protocols-explained.ru.md](../../../docs-lx/trusttunnel-protocols-explained.ru.md) —
+  как устроен протокол.
 
 ## Особенности сопровождения
 
 - Протокол — AdGuard, спецификация в `TrustTunnel/TrustTunnel/PROTOCOL.md`;
   сверка провода — по ней и по официальному клиенту `TrustTunnel/TrustTunnelClient`,
   а не по сторонним реализациям.
-- Пакет-ядро протокола обязан оставаться без импортов sing-box (`adapter`, `option`,
-  `log`): эта граница и делает его выносимым в собственный модуль и пригодным для
-  других клиентов. Ревью, нашедшее в ядре тип sing-box, — проваленное ревью.
+- Пакет протокола не импортирует `adapter`, `option` и `log`, и ревью такой импорт отклоняет: без них
+  пакет можно вынести в собственный модуль и отдать другим клиентам. При выносе заменить нужно один
+  импорт — `common/tls` (`client_http2.go`).
 - Тесты: юниты в пакете-ядре (клиент против собственного сервера пакета), стенды в
   `lx-test/` против официального endpoint'а. Апстримные наборы `test/` остаются тому,
   кто понесёт протокол в апстрим (владелец 2026-10-15).
@@ -270,6 +295,5 @@ CONNECT _udp2 ─► кадры: длина | src | dst | имя приложе�
   HTTP/2-сессию; `allow_private_network_connections = false` отказывает приватным
   адресатам (стенд с локальными целями должен его включить); активная миграция QUIC
   выключена.
-- Числа health check в `PROTOCOL.md` легко прочитать неверно: 7 с — дедлайн ответа,
+- Числа health check в `PROTOCOL.md` означают разное: 7 с — дедлайн ответа,
   троттлинг — таймаут соединения (30 с), а триггер — события туннеля, не часы.
-  `sing-trusttunnel` превратил 7 с в интервал таймера.

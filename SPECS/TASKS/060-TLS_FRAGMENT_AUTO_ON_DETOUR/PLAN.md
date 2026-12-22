@@ -1,4 +1,4 @@
-# PLAN — SPEC 060 `lx.sniff_guard`
+# PLAN: 060 — TLS_FRAGMENT_AUTO_ON_DETOUR (`lx.sniff_guard`)
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
@@ -7,6 +7,14 @@
 How the SPEC maps onto code: packages, contracts between them, order of waves. The behavior is
 described in the SPEC and the FEATURE; this file holds only what several executors need so that
 their types do not diverge.
+
+## Contents
+
+- [1. Package layout](#1-package-layout)
+- [2. `option` contract (fixed; wave 1 implements it letter for letter)](#2-option-contract-fixed-wave-1-implements-it-letter-for-letter)
+- [3. `common/lxsniffguard` contract (names are fixed, internals belong to wave 1)](#3-commonlxsniffguard-contract-names-are-fixed-internals-belong-to-wave-1)
+- [4. Waves](#4-waves)
+- [5. General rules for executors](#5-general-rules-for-executors)
 
 ## 1. Package layout
 

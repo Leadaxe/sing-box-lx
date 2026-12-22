@@ -1,4 +1,4 @@
-# TASKS 167 — rule hit counters
+# TASKS: 167 — RULE_MATCH_COUNTERS
 
 > 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
@@ -27,6 +27,12 @@
 - [x] upstream file edits in a separate commit behind markers
 - [x] CI `lx-ci` green on push (`239b2aeb9`)
 
+## Stage 4 — documentation
+
+- [x] FEATURE 006, `SPECS/FEATURES/README.md`, Roadmap `SPECS/README.md`
+- [x] `docs-lx/lx-observability{,.ru}.md`, `docs-lx/lx-config{,.ru}.md`
+- [ ] the Rules screen in LxBox is a separate app task; the core release is `v1.14.4-lx.39`, the pin is in the app
+
 ## Stage 5 — final, traffic, queue (owner's decision 2026-11-29)
 
 - [x] the final at the end of each list: counting in route (main matching, П3) and DNS (legacy, rules pass), the `final` record in `GetRules`
@@ -36,9 +42,3 @@
 - [x] `./protocol/tun/` in the lx-ci step with `with_lx_command`
 - [x] stand of the `auto_redirect` queue on NanoPi: verdicts are counted once; the limits of drop and of the inbound's DNS interception were found (SPEC §6)
 - [x] benchmark on NanoPi (Cortex-A55): hit 142 ns, connection close 165 ns, 0 allocations
-
-## Stage 4 — documentation
-
-- [x] FEATURE 006, `SPECS/FEATURES/README.md`, Roadmap `SPECS/README.md`
-- [x] `docs-lx/lx-observability{,.ru}.md`, `docs-lx/lx-config{,.ru}.md`
-- [ ] the Rules screen in LxBox is a separate app task; the core release is `v1.14.4-lx.39`, the pin is in the app

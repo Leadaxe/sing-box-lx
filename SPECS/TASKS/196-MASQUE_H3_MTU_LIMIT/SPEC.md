@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — a `masque-client` endpoint over HTTP/3 accepts an `mtu` it cannot carry and says nothing ([issue #100](https://github.com/Leadaxe/sing-box-lx/issues/100)) |
-| Status | N (new) — the behaviour is agreed with the owner; no code |
+| Status | I (implemented) on the 1.15 line only, not released; the current text is the [copy in the `lx-1.15` branch](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md). The 1.14 line has no code: `masque-client` does not exist there |
 | Source | the owner's decisions of 2026-12-21 ([HISTORY](HISTORY.md)); a run on the NanoPi board against a live WARP 2026-12-21 |
 | Lines | 1.15 (`lx-1.15`) only: the endpoint `masque-client` exists there |
 

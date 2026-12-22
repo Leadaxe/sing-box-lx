@@ -9,18 +9,17 @@
 | Тип | Q (question/исследование) |
 | Статус | C (complete) |
 
-**Аудит без реализации.** Фиксирует, ПОЧЕМУ uTLS-фингерпринт ClientHello
-(`tls.utls.fingerprint`, `fp=chrome`) недостижим поверх QUIC-протоколов
-(`hysteria2`, `tuic`) на текущих зависимостях форка. Реализация НЕ входит в
-скоуп этой спеки — это причинно-следственный разбор блокера и обоснование того,
-почему настоящий фикс отложен.
-
 **Симптом (пользовательский).** Outbound `hysteria2` или `tuic` с
-`tls.utls.enabled: true` успешно проходит `NewOutbound` при старте — конфиг
-валиден, нода в списке «живая» — но не устанавливает **ни одного** соединения:
-QUIC-хендшейк падает с `unsupported usage for uTLS`. Не fatal для всего конфига,
-поэтому валидатором не ловится. Прилетает массово из публичных подписок под
-Xray, где `fp=chrome` вешают на все ноды без разбора, включая hy2/tuic.
+`tls.utls.enabled: true` проходит `NewOutbound` при старте, но не устанавливает
+ни одного соединения: QUIC-хендшейк падает с `unsupported usage for uTLS`.
+Конфиг при этом валиден, ошибка не fatal, поэтому валидатор её не ловит. Такие
+ноды массово приходят из публичных подписок под Xray, где `fp=chrome` стоит на
+всех нодах подряд, включая hy2/tuic.
+
+**Предмет спеки — аудит без реализации.** Разобрано, почему uTLS-фингерпринт
+ClientHello (`tls.utls.fingerprint`, `fp=chrome`) недостижим поверх
+QUIC-протоколов (`hysteria2`, `tuic`) на зависимостях форка и почему полный
+фикс отложен.
 
 **Версии зависимостей на момент аудита** (`go list -m`):
 
@@ -31,8 +30,17 @@ Xray, где `fp=chrome` вешают на все ноды без разбора
 | `github.com/sagernet/sing-quic` | `v0.6.4-0.20260709034545-e23afe1172dc` |
 
 Все строки-якоря ниже проверены построчно по этим версиям (module cache) и по
-исходникам форка. Метод: ручной `grep`+`read` + adversarial-верификация
-многоагентным workflow (10 агентов, 0 ошибок). Вердикты совпали.
+исходникам форка. Метод: ручной `grep`+`read` и независимая
+adversarial-верификация многоагентным workflow (10 агентов); вердикты совпали.
+
+## Оглавление
+
+- [1. Механизм отказа: путь выбора TLS для QUIC](#1-механизм-отказа-путь-выбора-tls-для-quic)
+- [2. Почему форка `sing-quic` / протоколов недостаточно: `quic-go` прибит к `crypto/tls`](#2-почему-форка-sing-quic--протоколов-недостаточно-quic-go-прибит-к-cryptotls)
+- [3. Второй блокер: `metacubex/utls@v1.8.4` не умеет QUIC-фингерпринт](#3-второй-блокер-metacubexutlsv184-не-умеет-quic-фингерпринт)
+- [4. Прецедент: Xray-core эту задачу тоже не решает](#4-прецедент-xray-core-эту-задачу-тоже-не-решает)
+- [5. Вывод и статус](#5-вывод-и-статус)
+- [Приложение: реестр строк-якорей](#приложение-реестр-строк-якорей)
 
 ---
 
@@ -40,17 +48,17 @@ Xray, где `fp=chrome` вешают на все ноды без разбора
 
 **Выбор клиентского TLS-конфига** — `common/tls/client.go:103-108`
 (`NewClientWithOptions`): при `options.UTLS.Enabled` создаётся
-`UTLSClientConfig` (`newUTLSClient`). Это происходит **успешно** — uTLS отдаёт
-валидный конфиг-объект, поэтому `NewOutbound` не падает.
+`UTLSClientConfig` (`newUTLSClient`). uTLS отдаёт валидный
+конфиг-объект, поэтому `NewOutbound` не падает.
 
-**Точки построения TLS в QUIC-протоколах** (одно вхождение каждое, номера точны):
+**Точки построения TLS в QUIC-протоколах** (по одному вхождению):
 
 - `protocol/hysteria2/outbound.go:57` — `tls.NewClient(...)` → сохраняется в
   `hysteria2.ClientOptions.TLSConfig` (`:141`).
 - `protocol/tuic/outbound.go:47` — `tls.NewClient(...)` → в
   `tuic.ClientOptions.TLSConfig` (`:72`).
 
-Обе точки только **хранят** конфиг — ошибки здесь нет. Падение — позже, на dial.
+Обе точки только хранят конфиг, ошибки здесь нет. Соединение падает позже, на dial.
 
 **QUIC-путь в `sing-quic`** — `qtls/quic.go` (пакет объявлен как `package qtls`,
 `quic.go:1`), функции `Dial`/`DialEarly`/`CreateTransport`. Структура каждой:
@@ -70,7 +78,7 @@ quic.Dial(ctx, conn, addr, tlsConfig, quicConfig)
 `sing-quic/quic.go:26` с методами `Dial` / `DialEarly` / `CreateTransport`.
 
 **Ветка `isQUICConfig` — мёртвая для всех клиентских TLS-конфигов форка.**
-Базовый интерфейс `aTLS.Config` (`sing/common/tls/config.go`) НЕ содержит методов
+Базовый интерфейс `aTLS.Config` (`sing/common/tls/config.go`) не содержит методов
 `Dial`/`DialEarly`/`CreateTransport`, поэтому его реализаторы структурно не могут
 удовлетворить `qtls.Config`. Поиск метода-ресивера `CreateTransport` по всему
 module cache — пусто. Ни один конфиг в `common/tls/` не реализует `qtls.Config`:
@@ -79,27 +87,27 @@ module cache — пусто. Ни один конфиг в `common/tls/` не р
 
 | Конфиг | `STDConfig()` | Итог поверх QUIC |
 |--------|---------------|------------------|
-| `STDClientConfig` | валидный `*crypto/tls.Config` | **работает** |
-| `UTLSClientConfig` | `unsupported usage for uTLS` (`utls_client.go:82`) | **падает на dial** |
+| `STDClientConfig` | валидный `*crypto/tls.Config` | работает |
+| `UTLSClientConfig` | `unsupported usage for uTLS` (`utls_client.go:82`) | падает на dial |
 | `RealityClientConfig` | `unsupported usage for reality` (`reality_client.go:127`) | падает на dial |
 
-То есть **plain-TLS поверх QUIC работает, а uTLS — нет.** `STDConfig()` прямо
-возвращает ошибку, а не заглушку: весь смысл uTLS — подменить ClientHello своим
-(browser-parrot) вместо стандартного, а `http3.Transport` / `quic.DialEarly`
-требуют именно `*crypto/tls.Config`, который такую подмену выразить не может.
-Отдать туда plain-`*tls.Config` = молча потерять фингерпринт (нода коннектится
-под дефолтным Go-ClientHello) — для anti-DPI это **хуже** явного отказа.
+Plain-TLS поверх QUIC работает, uTLS — нет. `STDConfig()` возвращает ошибку, а
+не заглушку: uTLS подменяет стандартный ClientHello браузерным (browser-parrot),
+а `http3.Transport` / `quic.DialEarly` принимают только `*crypto/tls.Config`,
+который такую подмену выразить не может. Если отдать туда plain-`*tls.Config`,
+нода подключится с дефолтным Go-ClientHello и молча потеряет фингерпринт — для
+anti-DPI это хуже явного отказа.
 
-Reality в этом ядре страдает идентично (`STDConfig()` тоже ошибка) — reality
-поверх QUIC в форке тоже не работает; escape-hatch `config.(qtls.Config)` — код
-без единого имплементора.
+Reality поверх QUIC в форке не работает по той же причине: `STDConfig()` тоже
+возвращает ошибку. Escape-hatch `config.(qtls.Config)` — код без единого
+имплементора.
 
 ---
 
 ## 2. Почему форка `sing-quic` / протоколов недостаточно: `quic-go` прибит к `crypto/tls`
 
 Даже если бы `UTLSClientConfig` реализовал `qtls.Config`, каждый его метод обязан
-вернуть `*quic.Conn`, а единственный минтёр — `quic.Dial`/`DialEarly`, которые
+вернуть `*quic.Conn`, а создают его только `quic.Dial`/`DialEarly`, которые
 внутри жёстко конструируют стандартный TLS:
 
 - `sagernet/quic-go` `internal/handshake/crypto_setup.go:30` —
@@ -111,8 +119,8 @@ Reality в этом ядре страдает идентично (`STDConfig()` 
   для подмены ClientHello. Grep по модулю на `utls|ClientHelloSpec|fingerprint` —
   ноль совпадений. Хук внедрения отсутствует.
 
-**Вывод уровня 2:** реализация `qtls.Config` в `common/tls` — необходима, но НЕ
-достаточна. Настоящая маскировка требует **форка `sagernet/quic-go`**:
+**Вывод уровня 2:** реализация `qtls.Config` в `common/tls` — необходима, но не
+достаточна. Маскировка требует форка `sagernet/quic-go`:
 абстрагировать `conn` за интерфейсом, чтобы туда можно было подставить
 QUIC-стейт-машину uTLS (`UQUICConn`). В форке уже есть паттерн такого carry —
 `replace github.com/sagernet/wireguard-go => ./submodules/wireguard-go`
@@ -120,30 +128,30 @@ QUIC-стейт-машину uTLS (`UQUICConn`). В форке уже есть �
 
 ---
 
-## 3. Настоящий блокер глубже: `metacubex/utls@v1.8.4` не умеет QUIC-фингерпринт
+## 3. Второй блокер: `metacubex/utls@v1.8.4` не умеет QUIC-фингерпринт
 
-Форк одного `quic-go` дал бы **бракованный** фикс. Стена — на стороне самого uTLS.
+Форк одного `quic-go` не даёт рабочего фикса: второй блокер — в самом uTLS.
 
 **Уровень 3a — любой браузерный fingerprint идёт через preset-путь, где
-transport-parameters НЕ пишутся.**
+transport-parameters не пишутся.**
 
 - `metacubex/utls` `u_conn.go:109` — бинарная развилка
   `if uconn.ClientHelloID == HelloGolang`. Всё, кроме `HelloGolang`, падает в
   `else` → `applyPresetByID(uconn.ClientHelloID)` (`u_conn.go:129`) → `ApplyPreset`
-  → `makeClientHelloForApplyPreset`. Т.е. **любой именованный fingerprint
-  (`chrome`, `firefox`, …) — это preset-путь.** Единственный путь без preset —
+  → `makeClientHelloForApplyPreset`. Любой именованный fingerprint
+  (`chrome`, `firefox`, …) идёт preset-путём. Единственный путь без preset —
   `HelloGolang`, то есть стандартный Go-хелло (фичи нет).
-- В preset-пути инъекция QUIC transport-parameters **закомментирована самими
-  авторами utls**: `u_handshake_client.go:324` — заголовок
+- В preset-пути инъекция QUIC transport-parameters закомментирована самими
+  авторами utls: `u_handshake_client.go:324` — заголовок
   `// [UTLS] We don't need this, since it is not ready yet`;
   `u_handshake_client.go:333` — `// \thello.quicTransportParameters = p`
   (присваивание под `//`).
-- Единственное **активное** присваивание `hello.quicTransportParameters = p` —
+- Единственное активное присваивание `hello.quicTransportParameters = p` —
   `handshake_client.go:210`, внутри `makeClientHello` (`u_conn.go:116`,
   Golang-путь; а также `u_conn.go:569` — ECH-inner в `MarshalClientHello`).
   Preset-путь его не достигает.
 - Ни один именованный preset не несёт `QUICTransportParametersExtension`: в
-  `u_parrots.go`/`u_common.go` — **ноль** инстансов (тип и конструктор живут
+  `u_parrots.go`/`u_common.go` — ноль инстансов (тип и конструктор живут
   только в `u_tls_extensions.go`, применение в `u_quic.go:171` закомментировано).
 
 **Уровень 3b — даже ручной preset-параметр несёт хардкодный SCID.** Машинерия
@@ -157,17 +165,17 @@ TLS-параметрах совпадал с SCID из Initial-пакета — 
 
 **Обязательность по RFC.** RFC 9001 §8.2: «Endpoints **MUST** send the
 `quic_transport_parameters` extension» — ClientHello явно назван носителем;
-получатель без расширения ОБЯЗАН закрыть соединение (`missing_extension`).
+получатель без расширения обязан закрыть соединение (`missing_extension`).
 
 **Итог:** на `metacubex/utls@v1.8.4` нет пути, дающего одновременно
 (а) браузерный fingerprint и (б) валидные per-connection QUIC transport
-parameters. Либо одно, либо другое. Браузерно-фингерпринтованный QUIC-хелло из
-такого форка пришёл бы на сервер без обязательного расширения → отвергнут. Тот же
-мёртвый исход, что и сейчас, только с форком и лишним control-plane сверху.
+parameters. Браузерно-фингерпринтованный QUIC-хелло из такого форка пришёл бы на
+сервер без обязательного расширения, и сервер его отверг бы: исход тот же, что
+без форка.
 
-Именно поэтому экосистема (`refraction-networking/uquic`) форкает **и** utls,
-**и** пакетный слой QUIC — переписывает preset-builder под инъекцию живых
-transport-params и Initial-пакетный слой.
+По этой причине `refraction-networking/uquic` форкает и utls, и пакетный слой
+QUIC: переписывает preset-builder под инъекцию живых transport-params и
+Initial-пакетный слой.
 
 ---
 
@@ -175,52 +183,50 @@ transport-params и Initial-пакетный слой.
 
 Проверено по исходникам `XTLS/Xray-core` (web + raw sources):
 
-- **TUIC** в Xray-core **отсутствует** — это протокол sing-box. `fp=chrome` на
+- **TUIC** в Xray-core отсутствует — это протокол sing-box. `fp=chrome` на
   tuic-ноде в «xray-подписке» — параметр, который сам Xray никогда не исполняет.
 - **Hysteria2** добавлен нативно (начало 2026, v26.3.27, PR #5679) — но uTLS к его
-  QUIC-хендшейку **не применяется** (`transport/internet/hysteria/dialer.go`:
+  QUIC-хендшейку не применяется (`transport/internet/hysteria/dialer.go`:
   плоский `crypto/tls` + `apernet/quic-go`; grep `utls|fingerprint|UClient` —
   пусто).
 - uTLS в Xray (`transport/internet/tls/tls.go` `UClient`) принимает только
   `net.Conn` (TCP). XHTTP-over-h3 отдаёт в quic-go стандартный `*tls.Config`;
   ветка фингерпринта туда не заходит. Старый отдельный `quic`-транспорт выпилен в
   v24.9.7.
-- Anti-censorship-история Xray для QUIC — **другая** (XHTTP-под-CDN, Hysteria2
-  Salamander/finalmask), НЕ подделка браузерного ClientHello. Для настоящей
-  браузерной маскировки у Xray — out-of-process Browser Dialer, и тоже TCP-only.
+- Для обхода ограничений поверх QUIC у Xray другие механизмы (XHTTP-под-CDN,
+  Hysteria2 Salamander/finalmask), подделки браузерного ClientHello среди них
+  нет. Браузерную маскировку даёт out-of-process Browser Dialer, и он TCP-only.
 
-Никто в экосистеме не форкнул `quic-go`+`utls` ради uTLS-over-QUIC — овчинка не
-стоит выделки.
+Прокси-ядра, которое форкнуло `quic-go`+`utls` ради uTLS-over-QUIC, аудит не нашёл.
 
 ---
 
 ## 5. Вывод и статус
 
-**uTLS-фингерпринт поверх QUIC на текущих зависимостях недостижим.** Тройная
-стена, каждая построчно подтверждена:
+**uTLS-фингерпринт поверх QUIC на зависимостях из таблицы выше недостижим.** Три
+блокера, каждый подтверждён построчно:
 
 1. Ни один клиентский TLS-конфиг форка не реализует `qtls.Config` → QUIC идёт
    через `STDConfig()`, а `UTLSClientConfig.STDConfig()` — ошибка (§1).
 2. Даже с реализацией `qtls.Config` `sagernet/quic-go` прибит к `crypto/tls`
    без хука внедрения ClientHello → нужен форк quic-go (§2).
-3. **Настоящий блокер:** `metacubex/utls@v1.8.4` не пишет обязательный по
+3. `metacubex/utls@v1.8.4` не пишет обязательный по
    RFC 9001 §8.2 `quic_transport_parameters` на preset-пути (= на любом браузерном
    fingerprint) — авторы отключили его как «not ready yet» (§3).
 
-**Настоящий фикс** (полноценный uTLS-over-QUIC) = форк ДВУХ чужих модулей
-(`quic-go` + `utls`, либо переход на `refraction-networking/uquic`) + работа с
-Initial-пакетным слоем. Материально больше, чем «подменить один конструктор»,
-меняет dependency-story, и его не осилил даже Xray. **Отложено** — не в скоупе
-этой спеки.
+**Полный фикс** требует форка двух чужих модулей (`quic-go` + `utls`, либо
+перехода на `refraction-networking/uquic`) и работы с Initial-пакетным слоем. Он
+меняет состав зависимостей форка, а у Xray такого решения тоже нет. Отложен, вне
+скоупа этой спеки.
 
 **Рекомендация по обращению с симптомом** (тоже вне реализации этой Q-спеки, как
-отдельная мелкая задача): near-term fail-fast — превратить опаковую dial-time
-ошибку в внятный отказ на `NewOutbound` (`hysteria2/outbound.go:57`,
+отдельная мелкая задача): near-term fail-fast — заменить непрозрачную ошибку на dial
+отказом с причиной на `NewOutbound` (`hysteria2/outbound.go:57`,
 `tuic/outbound.go:47`) для `utls.enabled`/`reality.enabled` поверх QUIC; на
-стороне LxBox — прекратить эмиссию `fp` для hy2/tuic (каждый такой конфиг сегодня
-— гарантированный fail). Молчаливый фолбэк на std-TLS — запрещён: тихо отправить
-Go-хелло вместо запрошенного Chrome = регрессия безопасности для
-anti-censorship-инструмента.
+стороне LxBox — прекратить эмиссию `fp` для hy2/tuic (такая нода не
+подключается никогда). Молчаливый фолбэк на std-TLS запрещён: Go-хелло вместо
+запрошенного Chrome выдаёт клиента классификатору трафика, а пользователь об
+этом не узнаёт.
 
 ---
 

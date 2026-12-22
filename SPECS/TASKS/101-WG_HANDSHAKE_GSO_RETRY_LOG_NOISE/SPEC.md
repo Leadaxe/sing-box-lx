@@ -4,12 +4,13 @@
 
 **Feature:** [AWG](../../FEATURES/003-AWG/FEATURE.md) (fork submodule `submodules/wireguard-go`, shared by WG and AWG)
 
-A task about UDP GSO on the fork's handshake paths. How we got here is in [HISTORY.md](HISTORY.md).
+UDP GSO on the fork's handshake paths caused two defects: a false ERROR in the log and a hung
+network card. The course of the investigation is in [HISTORY.md](HISTORY.md).
 
 | Field | Value |
 |------|----------|
 | Type | B (bug). Part 1 — log noise: a successful handshake resend without UDP GSO was printed as ERROR. Part 2 — the batch before the initiation went into UDP GSO with a segment size of 1–3 bytes and hung the network card |
-| Status | **Part 1 — D (done)**: submodule `d0568ce`, released in `v1.14.1-lx.13`, closed by the owner 2026-11-14. **Part 2 — I (implemented)**, 2026-11-24: submodule `dc21fea`, ships in `v1.14.4-lx.36`. Verified by the fork's tests and a run on the NanoPi (RK3568, `rk_gmac-dwmac`, Linux 6.1). Not verified: a phone where the kernel rejects such GSO (§4) |
+| Status | Part 1 — D (done): submodule `d0568ce`, released in `v1.14.1-lx.13`, closed by the owner 2026-11-14. Part 2 — I (implemented), 2026-11-24: submodule `dc21fea`, released in `v1.14.4-lx.36`. Verified by the fork's tests and a run on the NanoPi (RK3568, `rk_gmac-dwmac`, Linux 6.1). Not verified: a phone where the kernel rejects such GSO (§4) |
 | Branch | `lx`; submodule `submodules/wireguard-go`, branch `lx-awg2-v007` |
 | Related | [issue #82](https://github.com/Leadaxe/sing-box-lx/issues/82) (part 2), [issue #81](https://github.com/Leadaxe/sing-box-lx/issues/81) and [160](../160-WG_DIRECT_SEND_COST/SPEC.md) (resending after a GSO refusal), [153](../153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) (batch composition and its filter), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (the fork's handshake paths), [094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md) (the same class as part 1), LxBox #95 |
 
@@ -54,7 +55,7 @@ junk datagrams — and the initiation itself. All of this was given to the bind 
 as short as one byte (in Proton profiles `Jc = 3`, `Jmin = 1`, `Jmax = 3`), and the merge from §1
 turned it into a segmentation request with a segment size of 1–3 bytes.
 
-What happens next depends on the network card:
+The consequence depends on the network card:
 
 - **Hardware UDP segmentation with no lower bound in the driver** (`stmmac` before the 2026
   series of TSO fixes; Synopsys DWMAC requires an MSS of at least 64 bytes). The card stops transmitting. The reset

@@ -4,7 +4,7 @@
 
 **Feature:** [018-TRUSTTUNNEL](../../FEATURES/018-TRUSTTUNNEL/FEATURE.md) · plan — [PLAN.md](PLAN.md)
 
-The `with_trusttunnel` tag is in `LX_TAGS` since 2026-10-16 — the inbound is in desktop and router binaries; the AAR does not have the tag.
+The `with_trusttunnel` tag is in `LX_TAGS` since 2026-10-16 — the inbound is in desktop and router binaries; in the AAR since v1.14.4-lx.31 (2026-11-05).
 
 - [x] 1. `Service`: the H2 accept loop (TLS → ALPN `h2` → `http2.Server.ServeConn`, 1000 streams, idle 600 s), HTTP/1.1 is not served, `UpdateUsers`, `Close`
 - [x] 2. `ServeHTTP`: 404 on a non-CONNECT without `proxy-authenticate`; 407 + `proxy-authenticate`; `_check` → 200; `_icmp` → 404; an authority without a port → 400

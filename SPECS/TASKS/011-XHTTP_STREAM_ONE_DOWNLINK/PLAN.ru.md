@@ -22,7 +22,7 @@ ALPN и padding — **не трогаем** (доказано benign / совп�
 | `option/v2ray_xhttp.go` | lx (new file) | doc-комментарий про auto/stream-one (косметика, не обязательно) |
 | `lx-test/config/xhttp_reality.json` + (новый) auto-конфиг | lx (test) | проверка `check` для stream-one и auto |
 
-**Upstream-файлов не касаемся.** Ребейз-зона 011 = ∅ (всё в новом пакете).
+**Upstream-файлов не касаемся.** Ребейз-зона задачи = ∅ (всё в новом пакете).
 
 ---
 

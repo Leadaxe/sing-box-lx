@@ -1,6 +1,6 @@
 # Кто использует sing-box-lx
 
-[English version](consumers.md)
+> 🌐 English version: **[consumers.md](consumers.md)**.
 
 Проекты, которые поставляют [sing-box-lx](https://github.com/Leadaxe/sing-box-lx), встраивают его или строятся на нём. sing-box-lx — клиентское ядро на базе sing-box с XHTTP, AmneziaWG, MASQUE / Cloudflare WARP, шифрованием VLESS, TrustTunnel, демоном `lxd` и наблюдаемостью.
 
@@ -10,13 +10,13 @@
 |---|---|---|
 | [singbox-launcher](https://github.com/Leadaxe/singbox-launcher) | десктоп | бинарь `sing-box` (кладётся как `bin/sing-box`), опционально демон `lxd` |
 | [LxBox](https://github.com/Leadaxe/LxBox) | Android | `libbox.aar` и расширения `CommandClient` |
-| Роутеры OpenWrt | сборки mips / musl | бинарь как `lxd` вместе со скриптами установки |
+| [Скрипты установки для OpenWrt](../scripts-lx/openwrt/README.ru.md) | роутеры | статический бинарь `linux-*`, запущенный как `lxd` |
 
 ## Проекты на базе sing-box-lx
 
 Независимые проекты, которые поставляют это ядро, встраивают его или строятся на нём. Здесь они не сопровождаются; список составлен по их публичным репозиториям на 2026-12-20.
 
-**Клиенты и приложения**
+### Клиенты и приложения
 
 | Проект | Что это | Как использует sing-box-lx |
 |---|---|---|
@@ -25,10 +25,10 @@
 | [NyameBox](https://github.com/qr243vbi/nekobox) (оригинальный NekoBox под новым именем) | кроссплатформенный десктоп-клиент на Qt | его ядро [qr243vbi/sing-box](https://github.com/qr243vbi/sing-box) — форк sing-box-lx, подготовленный для NekoBox 6; outbound TrustTunnel появился здесь по запросу этого проекта |
 | [Hiddify](https://github.com/hiddify/hiddify-app) | мультиплатформенный клиент на собственном форке sing-box | [благодарности](https://github.com/hiddify/hiddify-sing-box/blob/v5/README.md?plain=1#L154-L157) его форка ядра [hiddify-sing-box](https://github.com/hiddify/hiddify-sing-box) называют sing-box-lx источником многих исправлений и спек, маскировки AmneziaWG 3.x, режимов DNS-группы, штрафов и failover в URL-тесте, sticky pool, REALITY `key_share` и MASQUE `vhttp`, а [utls-lx](https://github.com/Leadaxe/utls-lx) — источником отпечатков Firefox 148 и Safari 26.3; [README приложения](https://github.com/hiddify/hiddify-app/blob/main/README.md?plain=1#L141) называет оба, [документация ядра Hiddify](https://github.com/hiddify/hiddify.com/blob/main/docs/core/features/index.md) описывает эти фичи, а [ray2sing](https://github.com/hiddify/ray2sing) записывает значения AmneziaWG в форме sing-box-lx |
 | [VPN Direct](https://github.com/TT450/vpn-direct-app) | нативный клиент для Apple (iOS / macOS / tvOS) | его ядро — тонкий форк, начатый от sing-box-lx (XHTTP, AWG, MASQUE, шифрование VLESS, idle suspend) |
-| [CELERITY panel](https://github.com/ClickDevTech/CELERITY-panel) | self-hosted панель для серверов Hysteria 2 и Xray VLESS | её пробы узлов ставят и запускают sing-box-lx, собранный с `with_xhttp`, — то же ядро, что у клиентов панели |
+| [CELERITY panel](https://github.com/ClickDevTech/CELERITY-panel) | self-hosted панель для серверов Hysteria 2 и Xray VLESS | её пробы узлов ставят и запускают sing-box-lx, собранный с `with_xhttp`; на том же ядре работают клиенты панели |
 | [ZDT-D](https://github.com/GAME-OVER-op/ZDT-D) | модуль обхода ограничений для Android с root | запускает sing-box-lx отдельным компонентом со своим разделом API, включая аккаунт WARP / MASQUE |
 | [justray](https://github.com/luynrs/justray) | VPN-клиент в терминале | встраивает ядро как Go-модуль через `replace`, запинен на коммит ветки `lx` |
-| [JiajiaBox](https://github.com/weilai090624-code/JiajiaBox) | Android-клиент линии NekoBox | в уведомлениях называет sing-box-lx источником клиента VLESS Encryption |
+| [JiajiaBox](https://github.com/weilai090624-code/JiajiaBox) | Android-клиент линии NekoBox | в файле лицензионных уведомлений называет sing-box-lx источником клиента VLESS Encryption |
 | [MCRF](https://github.com/vnenapravo7-source/mcrf) | клиент для Windows с портами под Android | поставляет собственную сборку sing-box-lx, запиненную на релизный тег |
 | [LAZEYKA / INCY](https://github.com/reb0oornalexey/LAZEYKA) | десктоп-клиент на Electron | использует ядро на Windows и macOS; на macOS ставит демон `lxd` как LaunchDaemon для режима TUN |
 | [TarnVPN](https://github.com/Amesu-afk/TarnVPN) | Android-клиент (VLESS / REALITY, XHTTP) | построен на sing-box-lx из собственного форка ядра |
@@ -49,7 +49,7 @@
 | [KVT](https://github.com/kostiashkaaa/KVT-client) | клиент для Windows с раздельной маршрутизацией | поставляет запиненный релиз sing-box-lx отдельным бинарём для серверов AmneziaWG |
 | [meshbox](https://github.com/Petrenko-Daniil/meshbox) | движок MeshVPN для клиента и сервера, pre-alpha | встраивает запиненные исходники sing-box-lx со своей серией патчей поверх |
 
-**Скрипты для роутеров**
+### Скрипты для роутеров
 
 | Проект | Что это | Как использует sing-box-lx |
 |---|---|---|
@@ -66,7 +66,7 @@
 | [Observatory / truba-proxy](https://github.com/wvoviiivovw/observatory) | сетевой монитор и прокси-оркестратор для OpenWrt | предлагает sing-box-lx (полная сборка и UPX) как один из движков |
 | [KVN Link](https://github.com/denash-git/KVNLink) | веб-панель для роутеров Keenetic с Entware | ставит, настраивает и обновляет sing-box-lx как своё ядро |
 
-**Инструменты и совместимые реализации**
+### Инструменты и совместимые реализации
 
 | Проект | Что это | Связь с sing-box-lx |
 |---|---|---|

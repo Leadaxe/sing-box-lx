@@ -1,8 +1,8 @@
-# PLAN 058 — GetURLViaOutbound
+# PLAN: 058 — GET_URL_VIA_OUTBOUND
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-A §3.6 "bridge" class task modeled on SPEC 015/037: a seam in `.proto` under an `// lx:` marker,
+A §3.6 "bridge" class task modeled on [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md)/[037](../037-RUNNING_CONFIG_RPC/SPEC.md): a seam in `.proto` under an `// lx:` marker,
 a handler behind `with_lx_command`, a stub twin, a wrapper in CommandClient. The donor
 of the mechanics is `URLTestOutbound` (the neighbor in the file): tag resolution in two managers,
 per-call ctx cancellation, Variant B.
@@ -30,7 +30,7 @@ per-call ctx cancellation, Variant B.
 - **The client is built per call, not cached.** `DisableKeepAlives` +
   `CloseIdleConnections` in defer: diagnostics must not hold a socket through the node after
   the response (on WG it would also keep the tunnel from going to sleep —
-  cf. SPEC 020).
+  cf. [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)).
 - **The certificate store as in `libbox.NewHTTPClient`.** The system x509 pool
   in a mobile process is empty → HTTPS will not come up on Android without it.
   The store is created per call and closed in defer: it lives for milliseconds,
@@ -50,7 +50,7 @@ per-call ctx cancellation, Variant B.
   a builder is needed anyway (the bridge has no collections except `[]byte`).
 - **`Host` from the header pair is moved into `request.Host`** — in Go
   it is a separate field, setting it via `Header.Set` is ignored.
-- The libbox return is an object with getters (SPEC 038), not a bare string.
+- The libbox return is an object with getters ([SPEC 038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md)), not a bare string.
 
 ## Upstream touch zone
 

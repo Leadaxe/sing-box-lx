@@ -17,7 +17,7 @@
 - [x] `make -f Makefile.lx lx-proto`; откатить шум protogen и gofumpt в `submodules/wireguard-go`
 - [x] `common/lxtrace`: держатель, `Begin`/`End`/`Mark`/`Attr`/`LostRace`/`Routed`, вложенность через ctx, эмит в поток, ловля цикла резолва, потолок 512 стадий, корень по §5.2 SPEC; stub без тега
 - [x] Handler + stub: валидация, семафор на 4, таймаут, метаданные источника (`PackageManager` только если есть), отмена
-- [x] Через узел: путь 058 + трасса
+- [x] Через узел: путь [058](../058-GET_URL_VIA_OUTBOUND/SPEC.ru.md) + трасса
 - [x] Через роутер: `net.Pipe` → `RouteConnectionEx`, ошибка из `onClose`
 - [x] Вставка в `route/route.go`: `lxtrace.Routed` до трекеров (стадия `route` + останов `DEPTH_ROUTE`, TCP и UDP)
 
@@ -31,7 +31,7 @@
 - [x] Вставки в `protocol/wireguard/endpoint.go` `DialContext`: `lookup` по правилам, `tcp_connect` внутри туннеля
 - [x] DNS: `client_log.go` → стадия `dns`; вставка в `dns/router.go` (сработавшее правило) — отдельным коммитом
 - [x] TLS: вставка в `common/tls/client.go` (`tls`)
-- [x] Наши пакеты: XHTTP `transport`, `chain`, группы (выбор, слот, `IsProbe` без штрафов, истории, деградации и закреплений)
+- [x] Наши пакеты: XHTTP `transport`, `chain`, группы (выбор, слот, `IsProbe` без штрафов, истории, деградации и sticky-привязок)
 - [x] `proxy_header` `NO_ACK` по типу узла
 - [x] Внешние модули: одна стадия `quic + auth` / `auth` на dial, классификация по ошибке
 
@@ -45,7 +45,7 @@
 ### Этап 4 — libbox и CLI
 
 - [x] Запрос с сеттерами, handler, сессия, геттеры, итераторы
-- [x] Страж 038 без исключений
+- [x] Страж [038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.ru.md) без исключений
 - [x] `api connection-test`
 
 ### Этап 5 — проверка
@@ -104,7 +104,7 @@
 
 ### Этап 13 — заголовки ответа (2026-11-29)
 
-- [x] `ConnectionTestResult.responseHeaders` / `headersTruncated` по правилам SPEC 058 §2.4; не в атрибутах стадий, трассе и логе
+- [x] `ConnectionTestResult.responseHeaders` / `headersTruncated` по правилам [SPEC 058](../058-GET_URL_VIA_OUTBOUND/SPEC.ru.md) §2.4; не в атрибутах стадий, трассе и логе
 - [x] libbox `Headers()` / `HeadersTruncated()`; CLI печатает заголовки под строкой `http:`
 - [x] Юнит: 302 — ответ, `Location` среди заголовков, в стадии ничего не утекает; живьём через WARP: `cdn-cgi/trace` 200 с `Server` и `Cf-Ray`, `http://google.com/` 301 с `Location`
 
@@ -131,6 +131,6 @@
 - [x] `http3` с пустым тегом — явная ошибка
 - [x] Тесты: критерии 17–20 и 22 (`-race`); HTTP/3 с тегом не прогонялся (путь апстримный)
 - [x] Замер на NanoPi (критерий 21): скорость в пределах 3,4 %, RPM ниже на 21–38 % (устройство замера), цифры в отчёте и changelog
-- [ ] Релиз; версия — в AI PM
+- [x] Релиз: `v1.14.7-lx.44`
 - [ ] Открыто: потолок скорости трубы на канале быстрее 100 Мбит/с; сравнимый RPM через роутер
 - [ ] Открыто: HTTP/3 через роутер (труба с обратным давлением вместо отбрасывания)

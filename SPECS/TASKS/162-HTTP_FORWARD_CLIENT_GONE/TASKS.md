@@ -1,4 +1,4 @@
-# Tasks
+# TASKS: 162 — HTTP_FORWARD_CLIENT_GONE
 
 > 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
@@ -11,12 +11,12 @@ Preparation (2026-11-25):
 
 Implementation (after the move to 1.15, branch `lx-1.15`):
 
-- [ ] Check the line numbers of `forward.go`, `server_h2.go` against the current `upstream/testing`.
-- [ ] The test "GET to a silent node" — confirm red.
-- [ ] `transport/http/forward_watch_lx.go` and the `// lx: SPEC 162` insertions.
-- [ ] The remaining tests from PLAN under `-race`; the package in lx-ci.
+- [x] Check the line numbers of `forward.go`, `server_h2.go` against the current `upstream/testing` (`3e6a65787`).
+- [x] The test "GET to a silent node" — red without the watchdog, green with it.
+- [x] `transport/http/forward_watch_lx.go` and the `// lx: SPEC 162` insertions.
+- [x] Tests under `-race`: the client leaving, keep-alive, pipelining, a connection without deadlines; the package in lx-ci. Not written: POST 1 MB, Upgrade to 101, a client over TLS.
 - [ ] Decide with the owner: a hard break of the pipe in HTTP/2 / HTTP/3 as well.
 - [ ] A loopback stand: `mixed` + `direct` + a silent server.
-- [ ] A build with `LX_TAGS` and without tags.
+- [x] A build with `LX_TAGS` and without tags.
 - [ ] The HOTFIXES register, Roadmap, changelog, IMPLEMENTATION_REPORT.
 - [ ] A reply in issue #84 with a link to the commit.

@@ -13,12 +13,22 @@
 | Source | A router with lxd, core `v1.14.6-lx.43`, 2026-12-10: a config apply hung, the goroutine dump of the close watchdog |
 | Related | [113](../113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) (another hang in the close of the same endpoint, in `device.Close`), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md) (the close watchdog that gave the dump), [146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) (the same class: a stop of the box that never returns) |
 
+## Contents
+
+- [1. What the user sees and what they should see](#1-what-the-user-sees-and-what-they-should-see)
+- [2. Cause](#2-cause)
+- [3. What is done](#3-what-is-done)
+- [4. Verification](#4-verification)
+- [5. What remains open](#5-what-remains-open)
+- [6. Files](#6-files)
+- [7. Closed upstream](#7-closed-upstream)
+
 ## 1. What the user sees and what they should see
 
-**Now.** A config apply on a router with a `tailscale` endpoint never returns.
+**Before the fix.** A config apply on a router with a `tailscale` endpoint never returns.
 The old core has taken down its tun and stands in the close of the
 `tailscale` endpoint, the new core does not start, there is no tunnel. The
-journal shows `close endpoint/tailscale[…] take too much time to finish!`, then
+log shows `close endpoint/tailscale[…] take too much time to finish!`, then
 `close endpoints: still running after 20.00s; not returned yet: [tailscale]`.
 Stop, rollback and a repeated apply queue up behind the hung apply. Only a
 restart of the service brings the tunnel back; a router reached only through
@@ -51,7 +61,7 @@ The endpoint closes its tsnet server; `tsnet.Server.close` calls
    next write waits for a slot that nobody frees, and `Impl.Close` never
    returns.
 
-The field dump matches this frame for frame: `queue.Write` ← `sendEmptyRaw`
+The field dump matches this chain: `queue.Write` ← `sendEmptyRaw`
 (RST|ACK) ← `Endpoint.Abort` ← `Stack.Close` ← `Impl.Close` ←
 `tsnet.Server.close` ← the endpoint manager close. The reader goroutine is
 absent from the dump. How the queue came to be full on the router is not
@@ -152,12 +162,10 @@ through the tailnet at the moment of the close).
 
 ## 5. What remains open
 
-- A hard limit on the close of the old core in the daemon (if the close does
-  not return in time, the daemon logs it and exits, and the service restarts
-  with the last working config) covers every hang of this class, not only
-  this one. The owner accepted it on 2026-12-10 as a separate task, which
-  starts with a description of the behavior for approval; it is not part of
-  this task.
+- Other hangs in the close of the core. The whole class is covered by a hard
+  limit on the close in the daemon: if the close does not return in time, the
+  daemon logs it and exits, and the service restarts with the last working
+  config — a separate task, [182](../182-LXD_CORE_CLOSE_DEADLINE/SPEC.md).
 - Which of the three explanations filled the queue on the router.
 - Removal: with the move to the 1.15 line (its tailscale has no gVisor
   netstack), or when the fork of the 1.14 line picks up the fix of

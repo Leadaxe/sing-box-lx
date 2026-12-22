@@ -27,13 +27,13 @@
 ### Фаза 2 — Верификация (ЗАВЕРШЕНА, кроме field)
 - [x] Red/green e2e: `test/wireguard_detour_order_lx_test.go` (потребитель
       раньше провайдера). RED без фикса (FAIL ~92с), GREEN с фиксом (~2.8с).
-- [x] Регресс: SPEC 020 idle-suspend юниты PASS; SPEC 028 AWG-over-AWG PASS.
+- [x] Регресс: [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) idle-suspend юниты PASS; [SPEC 028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.ru.md) AWG-over-AWG PASS.
 - [x] gofmt/vet/build с lx-тегами чисто.
 - [x] **Field-тест на устройстве** (SPEC §6): сломанный порядок +
       AWG-over-AWG через `awg2-home` — не проводился; в поле с `v1.14.0-lx.13` без жалоб, снят владельцем 2026-09-24
 
 ## Риски
-- Фикс трогает `Endpoint.Start` — общий для SPEC 020 wake-пути; проверено, что
+- Фикс трогает `Endpoint.Start` — общий для [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) wake-пути; проверено, что
   `InitializeDetour` durable через suspend/resume (dialer один на процесс).
 - `StartStateStart` полагается на топосорт-порядок endpoints — верифицировано
   на исходниках (`startOutbounds` + `Dependencies()` = detour).

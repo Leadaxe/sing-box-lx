@@ -2,26 +2,42 @@
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+**Features:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) · [ENERGY](../../FEATURES/008-ENERGY/FEATURE.md)
 **Touches:** P1 — entry 158 in the registry carries the removal condition. The other promises are not affected. Adjacent [ENERGY](../../FEATURES/008-ENERGY/FEATURE.md): the permanent buffers of the receive routines, described by [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), are not changed by part 1; their number is set by the part 2 setting (§9), and ENERGY's Boundaries section points to `read_datagram_count`.
 
 | Field | Value |
 |-------|-------|
 | Type | Part 1 — B (bug): a property of upstream `wireguard-go`, a queued packet holds a 64 KiB buffer. Part 2 — F (feature): two buffer settings in `lx.wg.buffers` |
-| Status | **Part 1 — I (implemented)**, **part 2 — I (implemented), §9**. Both ship in `v1.14.4-lx.36`. Part 2: fork [PR #7](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/7), `b565d0c`; verified by the fork's tests and by a measurement of the finished build on NanoPi, not verified on Android. Part 1: merged into the fork's release branch ([PR #6](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/6), commit `f1e73df`), the submodule is bumped, the core side (§2.4) is written. Verified by the stand, the end-to-end test and a live run of the release candidate on NanoPi (Linux arm64). Not verified: an Android device, a live link |
+| Status | **Part 1 — I (implemented)**, **part 2 — I (implemented), §9**. Both shipped in `v1.14.4-lx.36`. Part 2: fork [PR #7](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/7), `b565d0c`; verified by the fork's tests and by a measurement of the finished build on NanoPi, not verified on Android. Part 1: merged into the fork's release branch ([PR #6](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/6), commit `f1e73df`), the submodule is bumped, the core side (§2.4) is written. Verified by the stand, the end-to-end test and a live run of the release candidate on NanoPi (Linux arm64). Not verified: an Android device, a live link |
 | Branch | `lx`; fork `Leadaxe/wireguard-go-awg2-lx`, branch `lx-awg2-v007` |
 | Build tag | — (the change is in the submodule and applies to all builds; the part 2 keys also work in any build, they do not need the `with_lx_idle_suspend` tag) |
 | Source | [wireguard-go-awg2-lx#5](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/5) — KeenProxy: about 300 MiB on a router at 300–400 Mbit/s |
 | Related | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (permanent buffers of the receive routines), [010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) (batched socket reads), [148](../148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md) (runtime memory limit — these buffers count toward it), [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (layout of the `lx.wg` block), [160](../160-WG_DIRECT_SEND_COST/SPEC.md) (send cost on the direct path; done before part 2, edits the same read line) |
 
-How this solution was reached and what was rejected along the way is in [HISTORY.md](HISTORY.md).
+Every packet waiting in the queues of a WireGuard tunnel held a 64 KiB buffer: about 300 MiB on a
+router at 300–400 Mbit/s. The change shrinks the queued buffer to the size of the packet and adds a
+setting for the number of permanent receive buffers. How the solution was reached and what was
+rejected is in [HISTORY.md](HISTORY.md).
 
-**A task in two parts** — both about the 64 KiB WireGuard buffers, on receive and on send:
+The task has two parts, both about the 64 KiB WireGuard buffers, on receive and on send:
 
 | Part | What it is about | Sections | State |
 |---|---|---|---|
 | 1 | Buffers that travel with queued packets: a packet holds about 2 KiB instead of 64 KiB | §0–§8 | done |
 | 2 | Permanent receive buffers and the `lx.wg.buffers` settings: the number of buffers per socket read and the switch for the send buffer by MTU | §9 | done |
+
+## Contents
+
+- [0. In plain words](#0-in-plain-words)
+- [1. Problem](#1-problem)
+- [2. Solution](#2-solution)
+- [3. Decisions and rationale](#3-decisions-and-rationale)
+- [4. Measurements](#4-measurements)
+- [5. Verification](#5-verification)
+- [6. What remains open](#6-what-remains-open)
+- [7. Files](#7-files)
+- [8. Removal condition](#8-removal-condition)
+- [9. Part 2: permanent receive buffers and the `lx.wg.buffers` settings](#9-part-2-permanent-receive-buffers-and-the-lxwgbuffers-settings)
 
 ## 0. In plain words
 
@@ -159,8 +175,8 @@ TUN with the virtio header does so; the write through gVisor and the return path
 request no room and copy the data. The method lives in a new lx file
 `transport/wireguard/port_merge_lx.go`; the core's upstream files are untouched.
 
-**A consequence worth knowing.** The return path is attached at the very first flow from the TUN
-inbound into the tunnel and stays until close. From that moment **all** receive of this endpoint
+**Receive stays in slots while the return path is attached.** The path is attached at the very first
+flow from the TUN inbound into the tunnel and stays until close. From that moment all receive of this endpoint
 runs in slots, as before the change — including traffic that did not arrive through TUN (SOCKS
 inbound, the endpoint's stack): at the time a datagram is read it is not known which path the
 packet will take. The result by configuration:
@@ -193,7 +209,7 @@ receive-only change (KeenProxy's port) differs from the baseline within the stan
 
 **D2. Send: size by MTU, not a copy.** The size of a packet from TUN is known in advance: it does
 not exceed the MTU. So the required amount can be allocated at once, with no pass over the data.
-A copy here would be a cost paid for nothing.
+A copy here would cost a pass over the data with no gain in memory.
 
 **D3. Receive: copy on read.** The size of a datagram is unknown before the read, so the read has
 to go into a full slot, and from there three ways exist. They were compared in one binary (§4.3,
@@ -208,7 +224,7 @@ to go into a full slot, and from there three ways exist. They were compared in o
 The copy costs one pass over 1.4 KiB. On a router-class CPU it pays for itself because the slot
 stays in cache: upstream takes a cold 64 KiB slot from the pool for every packet. On a Mac with a
 large cache the copy cost +7–8 % per packet on the in-memory stand; the CPU is not the bottleneck
-there, and on real sockets the difference drowns in the cost of system calls.
+there, and on real sockets the cost of system calls hides the difference.
 
 The principle is the same as in KeenProxy's change. The implementation is the fork's own: the
 buffer is owned by the element, not by a device mode; a pool with accounting; a coalescing guard;
@@ -230,8 +246,7 @@ path is attached on the fly and is not visible through these signs, so it gets a
 to TUN before each packet — one call and one atomic read. Without it the change would quietly
 reduce throughput in the fastest Linux configuration. The cost of the guard is that it applies to
 the whole endpoint, not to a packet: while the return path is attached, receive stays in slots
-entirely (§2.4). The choice was to keep the speed where it was and not promise savings, rather
-than the reverse.
+entirely (§2.4). Between speed and memory savings, this configuration keeps the speed.
 
 **D7. The limit on mobile platforms is kept, and the buffer is taken only in the receive
 routine.** If the decryption worker took the buffer, then on pool exhaustion the worker of the
@@ -239,8 +254,8 @@ head container could wait for a buffer held by the containers behind it, while t
 head container's write. In the receive routine the wait is ordinary backpressure on the socket,
 as in upstream.
 
-**D8. A packet larger than the promised MTU: drop and fall back for good, rather than crash or
-guess.** All TUN devices of the core and of the fork return a truncated packet for a short buffer.
+**D8. A packet larger than the promised MTU: drop it and read into 64 KiB buffers for the
+rest of the lifetime.** All TUN devices of the core and of the fork return a truncated packet for a short buffer.
 A truncated packet must not be sent, and continuing with compact buffers after a violation means
 losing more packets later. One lost packet and a return to upstream behaviour is the cheapest
 reaction. A stale buffer after an MTU increase is distinguished from a violation and does not
@@ -248,7 +263,7 @@ disable the optimization.
 
 **D9. Move to a larger buffer instead of a drop when `s4` grows.** The packet-sized buffer took
 away the slack on which the shift of a packet read under the previous padding relied. Without the
-move, the first full-size packet after start under AWG was lost — the stand caught this.
+move, the first full-size packet after start under AWG was lost: the stand showed this.
 
 **D10. Handshakes are not touched.** There are few of them, they live for fractions of a second,
 and the handshake queue is bounded separately.
@@ -334,7 +349,7 @@ wall-clock time with the same sign.
   sockets.
 - **Decrypting into a compact buffer is slower with a small window**: +1.4…+4.5 %.
 - **Send by MTU by itself does not change the cost**: ±2.3 %.
-- **On real sockets everything drowns in the cost of system calls**: a packet costs 54 µs against
+- **On real sockets the cost of system calls hides the difference**: a packet costs 54 µs against
   20 in memory, and the differences between modes are within ±2 %.
 
 The first series compared different binaries (6 rounds): in memory with window 64 KeenProxy's port
@@ -499,8 +514,7 @@ return path (§2.4) and a false trigger of the guard on MTU growth (§2.2) — b
 
 ### 6.1 Read batches: a measurement and a potential
 
-Not a defect and not part of this task — an observation that came up while the batch size was
-being traced.
+An observation from tracing the batch size; not a defect and not part of this task.
 
 Without `detour`, WireGuard talks to the kernel through a UDP socket: it reads and writes up to
 128 datagrams in one system call, and the kernel coalesces and splits segments itself. Through
@@ -527,10 +541,10 @@ What follows:
   9–21 % less CPU time per gigabyte. The idea is closed by the measurement.
 - **Speed through `detour` is cut by the outer node**, not by the absence of batches: with a
   second encryption and framing, by half.
-- **The hypothesis "a batch of 128 on the direct path hurts speed" was checked separately and
-  was not confirmed** — see below.
+- **The hypothesis "a batch of 128 on the direct path hurts speed" was not
+  confirmed** — a separate measurement is below.
 
-**A clean check of the batch size (2026-11-23).** One binary with a measurement switch (not part
+**A separate measurement of the batch size (2026-11-23).** One binary with a measurement switch (not part
 of the release): the direct path, both instances with the same setting — a batch of 128 with
 kernel coalescing (as released), 128 without coalescing, 32, 8 and 1 (without coalescing: reading
 a coalesced datagram needs the full batch). The same scenario, median of three rounds.
@@ -549,7 +563,7 @@ a coalesced datagram needs the full batch). The same scenario, median of three r
 - **It does affect memory**: the client peak during download is 63–65 MiB with a batch of 128,
   56 with 32, 52 with 8, 50 with 1. These are the permanent buffers of the receive routines
   (§1.2): 16.4 MiB of heap with a batch of 128, about 1 MiB with a batch of 8.
-- **So the gain of the `detour` → `direct` path (+29 % on upload) does not come from the batch
+- **The gain of the `detour` → `direct` path (+29 % on upload) does not come from the batch
   size**, but from another difference between the binding layers: on upload the client spends
   154–163 s/GiB on the direct path with any batch and 117 through `ClientBind`. The cause was not
   investigated; the candidates are the send code of the direct path and its two sockets.
@@ -676,7 +690,7 @@ There are three measurements on the board, two with the measurement build and on
 finished build (NanoPi, 4×Cortex-A55, the direct path, both core instances with the same value,
 8 TCP streams, median of three rounds).
 
-**The first** is in §6.1, the table "A clean check of the batch size": values 128, 32, 8 and 1.
+**The first** is in §6.1, the table "A separate measurement of the batch size": values 128, 32, 8 and 1.
 Speed and CPU time do not depend on the value, memory goes down. The measurement switch there
 turned kernel coalescing off both on receive and on send.
 
@@ -703,7 +717,7 @@ turned kernel coalescing off both on receive and on send.
   What it gives on a real network card the stand does not show.
 - AmneziaWG with `Jc` 10 and i1–i5 (16 datagrams in the first send) starts with the value 8, data
   flows. There were no UDP losses, panics or hangs.
-- Together with the message cleanup change (task 160) a small batch gives +23 % on download and
+- Together with the message cleanup change ([task 160](../160-WG_DIRECT_SEND_COST/SPEC.md)) a small batch gives +23 % on download and
   +16 % on upload: with eight buffers, receive prepares and cleans up eight messages instead of
   128.
 
@@ -726,8 +740,8 @@ in the config, the same on client and server, three rounds (`.work/spec158/pr7-f
 
 What the measurements do not show: everything is on loopback and at 100–160 Mbit/s. On a real
 network card and on fast links batches and kernel coalescing may give a gain that is not visible
-here. That is why the default stays as in upstream, and `8` is a recommendation for weak
-machines, not a new standard.
+here. That is why the default stays as in upstream, and `8` is recommended only for weak
+machines.
 
 #### 9.2.1 Many tunnels
 
@@ -745,11 +759,10 @@ are up, no traffic goes through them (NanoPi, finished build; raw data —
 For comparison: one tunnel at the default — heap 21 MiB, RSS 50 MiB. 115 AmneziaWG tunnels
 with real node parameters (IPv4 and IPv6, `i1`) at the default — heap 2003 MiB, RSS 105 MiB.
 
-- **The heap and RSS are different things.** The heap is the memory the Go runtime set aside
+- **An idle tunnel takes almost no RSS.** The heap is the memory the Go runtime set aside
   for objects. RSS is what the system backed with pages. A buffer that has never been read
-  into is not backed. So an idle tunnel costs almost nothing physically: about 0.45 MiB at 128
-  and about 0.25 MiB at 1–8.
-- **The heap is still not free.**
+  into is not backed, so an idle tunnel takes about 0.45 MiB at 128 and about 0.25 MiB at 1–8.
+- **A large heap has a cost.**
   - All of it counts toward the runtime memory limit
     ([148](../148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md)) and toward any external limit that counts
     virtual memory.
@@ -758,7 +771,7 @@ with real node parameters (IPv4 and IPv6, `i1`) at the default — heap 2003 MiB
     the measurement, unrelated traffic through the same core (a plain proxy, 6 Gbit/s, 40 s)
     did not raise RSS: 95–97 MiB. A load that produces heap garbage was not tested.
   - A buffer becomes physical once it has been read into. A tunnel under traffic occupies its
-    slots for real: 12–15 MiB per tunnel at 128 (the third measurement in §9.2).
+    slots in RSS too: 12–15 MiB per tunnel at 128 (the third measurement in §9.2).
 - **The more tunnels, the smaller the value.** For one or two tunnels on a weak machine — `8`.
   For tens and hundreds — `1` or `2`: the difference between 8 and 1 over a hundred tunnels is
   94 MiB of heap. The value `1` was not measured for speed on the finished build; with the
@@ -803,7 +816,7 @@ with real node parameters (IPv4 and IPv6, `i1`) at the default — heap 2003 MiB
 **D14. A separate `lx.wg.buffers` block.** Both keys are about buffers, and their build condition
 differs from that of the six idle-suspend keys. In one flat list the user could not tell a key
 that requires the mobile build from a key that works everywhere; for the same reason the
-idle-suspend keys move to `lx.wg.idle` (098). Future buffer settings already have a place.
+idle-suspend keys move to `lx.wg.idle` ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)). Future buffer settings already have a place.
 
 **D15. The key names are the owner's.** `read_datagram_count` says what the number is, without
 jargon from the code (`batch`). `send_by_mtu` — without the word "align": the core already has
@@ -812,8 +825,7 @@ be confusing.
 
 **D16. Default 128, as in upstream.** The measurement was taken on one board, on loopback and at
 100–160 Mbit/s. That is enough to recommend `8` to weak machines, and not enough to change the
-behaviour for everyone: batches and coalescing on a fast network card were not invented for
-nothing.
+behaviour for everyone: on a fast network card batches and coalescing may give a gain.
 
 **D17. The recommendation for weak machines is 8, for many tunnels 1 or 2.** At 8, 1 MiB of
 16.4 remains. Going further down to 1 gives another 0.9 MiB per tunnel and in the measurement
@@ -949,7 +961,7 @@ Not done:
 - **An Android device** (without it §9.5.1 remains a conclusion from the code): heap profile at
   idle and in a speed test; whether coalescing on receive is enabled on kernels 5.10 and
   5.15/6.1, without the setting and with it; download speed at `8` where coalescing is present;
-  an AmneziaWG node with a long handshake; wake-up after idle suspend (020) and socket reopening
+  an AmneziaWG node with a long handshake; wake-up after idle suspend ([020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)) and socket reopening
   on a network change with the setting; the key in the app's config generator;
 - a real network card and speeds above 150 Mbit/s;
 - a TUN inbound with direct L3 forwarding and the key `8` as part of the core (in the fork the

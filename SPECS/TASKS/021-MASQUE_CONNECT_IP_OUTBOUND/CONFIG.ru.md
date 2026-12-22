@@ -2,11 +2,20 @@
 
 > 🌐 English version: **[CONFIG.md](CONFIG.md)**.
 
-> **Устарело.** Справочник описывает первую версию конфига. С тех пор версия HTTP переехала из `network` в `vhttp`, а `sni` и `skip_cert_verify` — в блок `tls` ([задача 062](../062-MASQUE_CONFIG_SCHEMA/SPEC.ru.md)). Действующий справочник — [lx-config.ru.md](../../../docs-lx/lx-config.ru.md#4-masque-outbound--cloudflare-warp).
+> ⚠️ **Устарело.** Справочник описывает первую версию конфига. С тех пор версия HTTP переехала из `network` в `vhttp`, а `sni` и `skip_cert_verify` — в блок `tls` ([задача 062](../062-MASQUE_CONFIG_SCHEMA/SPEC.ru.md)). Действующий справочник — [lx-config.ru.md](../../../docs-lx/lx-config.ru.md#4-masque-outbound--cloudflare-warp).
 
 Полный шаблон и таблица всех параметров MASQUE-outbound (`type: masque`).
 Сверено с кодом на ветке `lx-spec021-masque` (`option/masque_lx.go`, `protocol/masque/outbound.go`,
 `transport/masque/profile.go`). Формат — sing-box JSON (НЕ Clash YAML).
+
+## Оглавление
+
+- [Полный шаблон (все параметры)](#полный-шаблон-все-параметры)
+- [Таблица параметров](#таблица-параметров)
+- [Профили — что переключает `profile`](#профили--что-переключает-profile)
+- [Форматы значений](#форматы-значений)
+- [Валидация при старте (fail-fast)](#валидация-при-старте-fail-fast)
+- [Частые грабли](#частые-грабли)
 
 ---
 

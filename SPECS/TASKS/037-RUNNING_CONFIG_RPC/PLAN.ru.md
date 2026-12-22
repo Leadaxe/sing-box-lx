@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[PLAN.md](PLAN.md)**.
 
-Класс §3.6 «мост» по образцу SPEC 015: шов в `.proto` под `// lx:`-маркером,
+Класс §3.6 «мост» по образцу [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.ru.md): шов в `.proto` под `// lx:`-маркером,
 handler за `with_lx_command`, stub-двойник, обёртка в CommandClient.
 
 ## Файлы

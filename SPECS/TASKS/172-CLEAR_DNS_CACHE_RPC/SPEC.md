@@ -15,7 +15,7 @@
 
 ## 1. Purpose
 
-In daemon mode the launcher removes `clash_api` from the config, and its "Clear DNS cache" button has nothing to call: the only cache-clearing knob is `POST /cache/dns/flush` of the Clash API. The same effect is needed through the gRPC call with which the launcher and L×Box already control the core.
+The launcher's "Clear DNS cache" button does not work in daemon mode: the launcher removes `clash_api` from the config, and the only cache-clearing knob is `POST /cache/dns/flush` of the Clash API. `ClearDNSCache` gives the same effect through gRPC, with which the launcher and L×Box already control the core.
 
 ## 2. The call
 
@@ -49,7 +49,7 @@ Upstream files: one line in the proto and generated code.
 
 ## 5. Criteria
 
-1. The call reaches `ClearCache()` of the instance's DNS router exactly once: a test with a fake router. The clearing itself is upstream code and is not tested separately.
+1. The call reaches `ClearCache()` of the instance's DNS router once: a test with a fake router. The clearing itself is upstream code and is not tested separately.
 2. Without a running service — `FailedPrecondition`.
 3. A build without `with_lx_command`: the call answers `Unimplemented`, a stub test.
 4. The libbox method passes on the call and the error; the method is visible to gomobile (the signature `() error`, in the AAR — `clearDNSCache` on `CommandClient`).

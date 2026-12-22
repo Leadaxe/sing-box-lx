@@ -2,13 +2,13 @@
 
 > 🌐 English version: **[IMPLEMENTATION_PROMPT.md](IMPLEMENTATION_PROMPT.md)**.
 
-Правила реализации задач. Применять вместе с **CONSTITUTION.md** и SPEC/PLAN/TASKS конкретной задачи.
+Правила реализации задач. Применять вместе с [CONSTITUTION.md](CONSTITUTION.ru.md) и SPEC/PLAN/TASKS конкретной задачи.
 
 ---
 
 ## 1. Философия
 
-Ты строишь не «ещё один sing-box», а **дельту над upstream**. Хорошая дельта — та, которую через месяц можно за 10 минут переставить на новый тег. Поэтому: меньше тронутых upstream-строк > красивая абстракция; новый файл > правка существующего; build-tag > безусловный код.
+Ты строишь не «ещё один sing-box», а дельту над upstream. Хорошая дельта — та, которую через месяц можно за 10 минут переставить на новый тег. Поэтому: меньше тронутых upstream-строк > красивая абстракция; новый файл > правка существующего; build-tag > безусловный код.
 
 ---
 
@@ -21,8 +21,11 @@
 2. **Сборка с тегами** включает фичи:
    `make -f Makefile.lx lx-build` — единственный источник истины по набору тегов
    (`make -f Makefile.lx lx-print-tags`) и обязательному `-checklinkname=0` в ldflags.
-   ⚠️ Полный набор (с `badlinkname`) линкуется на тулчейне из `go.version`, но только с `-checklinkname=0`
-   (`lx-build` его передаёт); голый `go build -tags ...` без него не слинкуется.
+
+   > ⚠️ Полный набор (с `badlinkname`) линкуется на тулчейне из `go.version`, но только с
+   > `-checklinkname=0`. Голый `go build -tags ...` без него не слинкуется: собирай через `lx-build`,
+   > он передаёт флаг.
+
 3. `go vet ./...` и `go test ./...` зелёные (для затронутых пакетов как минимум).
 4. `./sing-box check -c <тест-конфиг>` принимает конфиг с новой фичей (xhttp-транспорт / awg-endpoint).
 5. Все правки upstream-файлов обёрнуты `// lx:begin <feat>` / `// lx:end <feat>` и лежат в отдельных коммитах.
@@ -34,12 +37,15 @@
 ## 3. Git-дисциплина
 
 ### 3.1 Ветки
-- `lx` — рабочая и релизная ветка (default). Синхронизация с upstream — ручной **merge** `upstream/stable` (см. §3.3); `lx` никогда не форс-пушится.
+- `lx` — рабочая и релизная ветка (default). Синхронизация с upstream — ручной merge `upstream/stable` (см. §3.3); `lx` никогда не форс-пушится.
 - Фичевые ветки от `lx`: `lx-specNNN-<кратко>` (примеры из истории: `lx-spec020-idle-suspend`, `lx-spec022-audit-fixes`, `lx-xhttp-streamone`) — вливаются в `lx` обычным способом.
 
 ### 3.2 Коммиты
-- Формат: `lx(<feat>): <что>` — напр. `lx(xhttp): add v2rayxhttp client package`, `lx(awg): extend wireguard endpoint with junk/header opts`.
-- **Атомарность по зонам:** правки upstream-файлов (диспетчер, опции, константы, go.mod) — **отдельными** коммитами от нового кода. Так при merge-конфликте видно ровно, что и где.
+- Формат: `<префикс>: <что> (SPEC NNN)`, по-английски. Префикс:
+  - имя пакета, как в апстриме, для правки внутри него — `route: early pass tests of lx.fast_fail (SPEC 187)`;
+  - `lx(<фича>):` для кода фичи форка — `lx(xhttp): match configured header names without regard to case`;
+  - `fix(lx):` для исправления, `docs(lx):` для документации и спек, `ci(lx):` для CI.
+- **Атомарность по зонам:** правки upstream-файлов (диспетчер, опции, константы, go.mod) — отдельными коммитами от нового кода. Так при merge-конфликте видно ровно, что и где.
 - Порядок коммитов в дельте (от «нулевого конфликта» к «точкам касания»):
   1. новые пакеты/файлы;
   2. `// lx:` правки upstream-файлов;
@@ -59,7 +65,7 @@ git merge upstream/stable            # ручной merge; НЕ rebase, НЕ for
 git push origin lx                   # ветку ДО тега
 git tag v<X.Y.Z>-lx.<N> && git push origin v<X.Y.Z>-lx.<N>   # тег из СУПЕРПРОЕКТА, не из каталога сабмодуля
 ```
-Каждый синк — запись в [SPEC 051 UPSTREAM_MERGES](TASKS/051-UPSTREAM_MERGES/SPEC.ru.md), не новая задача; как оформлять — §1 этой спеки и раннбук §3. Если merge дал конфликт вне `// lx:` зоны — значит изоляция нарушена, это дефект дельты, а не upstream. Секция `#### v<X.Y.Z>-lx.<N>` в `docs-lx/lx-changelog.md` должна существовать **до** пуша тега — из неё `lx-release.yml` собирает релиз-ноты.
+Каждый синк — запись в [SPEC 051 UPSTREAM_MERGES](TASKS/051-UPSTREAM_MERGES/SPEC.ru.md), не новая задача; как оформлять — §1 этой спеки и runbook §3. Если merge дал конфликт вне `// lx:` зоны, изоляция нарушена: это дефект дельты, а не upstream. Секция `#### v<X.Y.Z>-lx.<N>` в `docs-lx/lx-changelog.md` должна существовать до пуша тега, а стабильному тегу нужен ещё файл `docs-lx/releases/v<X.Y.Z>-lx.<N>.md`: `lx-release.yml` берёт релиз-ноты из этого файла, а если его нет — из секции changelog.
 
 ---
 
@@ -67,7 +73,7 @@ git tag v<X.Y.Z>-lx.<N> && git push origin v<X.Y.Z>-lx.<N>   # тег из СУ�
 
 - Не запускать интерактивные git-флаги (`-i`).
 - Ветку `lx` не форс-пушить; `--force-with-lease` — только на фичевых ветках.
-- **Все форк-сабмодули** (`submodules/wireguard-go` = Leadaxe/wireguard-go-awg2-lx, `submodules/sing-tun` = Leadaxe/sing-tun-lx, `submodules/gvisor` = Leadaxe/gvisor-lx, `submodules/utls` = Leadaxe/utls-lx, `submodules/sing-quic` = Leadaxe/sing-quic-lx) обновлять осознанно: фиксировать конкретный коммит, встречные upstream-бампы гитлинков на мерже не принимать вслепую. Коммит сабмодуля пушить **до** суперпроекта (иначе CI падает «not our ref»).
+- Все форк-сабмодули (`submodules/wireguard-go` = Leadaxe/wireguard-go-awg2-lx, `submodules/sing-tun` = Leadaxe/sing-tun-lx, `submodules/gvisor` = Leadaxe/gvisor-lx, `submodules/utls` = Leadaxe/utls-lx, `submodules/sing-quic` = Leadaxe/sing-quic-lx) обновлять осознанно: пинить конкретный коммит, встречные upstream-бампы гитлинков на мерже не принимать вслепую. Коммит сабмодуля пушить до суперпроекта (иначе CI падает «not our ref»).
 
 ---
 
@@ -76,4 +82,4 @@ git tag v<X.Y.Z>-lx.<N> && git push origin v<X.Y.Z>-lx.<N>   # тег из СУ�
 1. Список изменённых/новых файлов с разбивкой **new pkg / `// lx:` upstream / deps / wiring**.
 2. Команды сборки (с тегами) и результат DoD-чеклиста.
 3. Точная зона возможных конфликтов при следующем merge (какие upstream-файлы тронуты).
-4. Что осталось вне скоупа (server-сторона и т.п.).
+4. Что осталось вне скоупа (например, server-сторона).

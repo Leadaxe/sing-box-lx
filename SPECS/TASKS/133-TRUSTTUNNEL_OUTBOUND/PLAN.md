@@ -4,14 +4,14 @@
 
 **Feature:** [018-TRUSTTUNNEL](../../FEATURES/018-TRUSTTUNNEL/FEATURE.md) · contract — [SPEC.md](SPEC.md) · server half — [134](../134-TRUSTTUNNEL_INBOUND/PLAN.md)
 
-> Everything is behind the `with_trusttunnel` tag; the tag is in `LX_TAGS` (`Makefile.lx`) since 2026-10-16 (the
-> owner's decision, R9): desktop and router binaries carry the `trusttunnel` type, the AAR does not. The open
-> questions of §7 (Q7–Q11) are not closed by this.
+Everything is behind the `with_trusttunnel` tag; the tag is in `LX_TAGS` (`Makefile.lx`) since 2026-10-16 (the
+owner's decision, R9): desktop and router binaries carry the `trusttunnel` type; the AAR does since v1.14.4-lx.31. Questions
+Q7–Q11 of SPEC §7 were accepted with the v1.14.3-lx.21 release.
 
 ## Stages
 
 1. **Protocol core** `transport/trusttunnel/` — the client half of this task and the server
-   half of task 134 in one package: the core tests run the client against its own server. The package does not
+   half of [task 134](../134-TRUSTTUNNEL_INBOUND/SPEC.md) in one package: the core tests run the client against its own server. The package does not
    import anything from sing-box (check: `go list -deps ./transport/trusttunnel/ | grep sing-box/`
    prints only the package itself); quic-go and sing-quic — only in files under `with_quic`.
 2. **sing-box adapters**: options, `protocol/trusttunnel/outbound.go`, registration, marked lines
@@ -33,12 +33,12 @@
 | `transport/trusttunnel/service*.go` | 1 | The server half — [PLAN 134](../134-TRUSTTUNNEL_INBOUND/PLAN.md) |
 | `transport/trusttunnel/*_test.go` | 1 | Codec, Basic, `StatusError`, user-agent; end-to-end H2 and H3 (`service_quic_test.go` under `with_quic`) |
 | `option/trusttunnel.go` | 2 | `TrustTunnelOutboundOptions` (§3: `ServerOptions`, `username`, `password`, `network`, `quic`, `quic_congestion_control`, `health_check`, `idle_timeout` as `*badoption.Duration` — "not set" ≠ `0`, `OutboundTLSOptionsContainer`, `DialerOptions`) and `TrustTunnelInboundOptions` (134) |
-| `option/lx.go` | 2 | The global default for `idle_timeout` next to `lx.masque.idle_timeout`, 5 min by default — only if the owner accepts the proposal Q7 |
-| `protocol/trusttunnel/outbound.go` | 2 | The §3 validation (an IP in `server` without `tls.server_name`, an empty `password`, `icmp` in `network`, `quic` + `utls`, ALPN without `h2`/`h3`, an unknown congestion control); `tls.NewClient`; a dialer from dial fields; `trusttunnel.NewClient` with `AppName: "sing-box-lx"` (Q10); TCP → `DialContext`, UDP → resolve the domain via dial fields / the DNS router (R2) and `ListenPacket`; `Start(stage, scope)` / `Close` (R4, SPEC 117); `InterfaceUpdated` → `Reset` (R5) |
+| `option/lx.go` | 2 | The global default for `idle_timeout` next to `lx.masque.idle_timeout`, 5 min by default (Q7, accepted) |
+| `protocol/trusttunnel/outbound.go` | 2 | The §3 validation (an IP in `server` without `tls.server_name`, an empty `password`, `icmp` in `network`, `quic` + `utls`, ALPN without `h2`/`h3`, an unknown congestion control); `tls.NewClient`; a dialer from dial fields; `trusttunnel.NewClient` with `AppName: "sing-box-lx"` (Q10); TCP → `DialContext`, UDP → resolve the domain via dial fields / the DNS router (R2) and `ListenPacket`; `Start(stage, scope)` / `Close` (R4, [SPEC 117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117)); `InterfaceUpdated` → `Reset` (R5) |
 | `protocol/trusttunnel/inbound.go`, `inbound_quic.go` | 2 | The server adapter — [PLAN 134](../134-TRUSTTUNNEL_INBOUND/PLAN.md) |
 | `include/trusttunnel.go` (`with_trusttunnel`), `include/trusttunnel_stub.go` | 2 | `registerTrustTunnelInbound` / `registerTrustTunnelOutbound`; the stub registers both types with the error `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` (R8) |
 | `include/registry.go` | 2 | Two calls in `// lx:begin trusttunnel … // lx:end trusttunnel` blocks (6 lines), a separate commit |
-| `constant/proxy.go` | 2 | `TypeTrustTunnel` and a `case` in `ProxyDisplayName` → "TrustTunnel" (4 lines), a separate commit |
+| `constant/proxy.go` | 2 | `TypeTrustTunnel` and a `case` in `ProxyDisplayName` → "TrustTunnel" (7 lines), a separate commit |
 | `docs-lx/protocols-transports.md`, `.ru.md` | 3 | The outbound + inbound section: config, the TrustTunnel export mapping table (FEATURE 018), the DNS asymmetry (TCP domains are resolved by the server, UDP — by the node), the IPv6 `::/96` limit in frames |
 | `lx-test/trusttunnel/` | 3 | A stand with the official endpoint and client already exists (`stand.sh`); add the §6 scenarios for our outbound |
 | `docs-lx/lx-changelog.md`, `docs-lx/releases/*.md` | 3 | The lx.21 release note — a TrustTunnel subsection |

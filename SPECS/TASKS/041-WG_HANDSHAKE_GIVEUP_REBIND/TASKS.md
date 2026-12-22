@@ -22,11 +22,11 @@
 - [x] red run of `TestEarlyRebindSelfHeal` on the v1 base (f007282, before the edits): timeout 20 s — RED; GREEN after the fix
 - [x] submodule: units `lx_stale_rebind_test.go` — nudge stale/healthy/expired/down/pinned, shared debounce (a sliding window), threshold ≥3 attempts, fresh session = upstream parity, nudge races with Close/Down-Up under `-race`
 - [x] core: forwarding of `RebindIfSessionStale` in `transport/wireguard/endpoint.go` (nil-safe)
-- [x] core: `adapter.StaleRebindable` + `protocol/wireguard/endpoint_rebind_lx.go` (`RebindStale` with sleep gates) + gate tests on the SPEC 020 harness
+- [x] core: `adapter.StaleRebindable` + `protocol/wireguard/endpoint_rebind_lx.go` (`RebindStale` with sleep gates) + gate tests on the [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) harness
 - [x] libbox: `CommandServer.RebindStaleEndpoints()` (`command_server_rebind_lx.go`, a mirror of `ResetNetwork`, a goroutine — does not block the caller)
 - [x] tests: the full `go test ./device/` (submodule) + `go test -tags with_gvisor,with_awg ./transport/wireguard/ ./protocol/wireguard/ -race` green
 - [x] `gofmt -l` clean on the lx files, `go vet` green (the warning in `debug.go` is upstream, it was there before the edits), the full build `-tags with_gvisor,with_awg,with_lx_command,with_lx_idle_suspend ./...` green (go1.25.5 darwin)
 - [x] docs: SPEC checkboxes, PLAN v2, IMPLEMENTATION_REPORT v2; changelog debt for the release
 - [x] UPHOLD pass v2 (a fresh judge, 6/6 with evidence, betrayed 0, 6 candidates refuted, check-uphold OK), status C
-- [x] commit of the core + submodule (768398e12 + 1255464; push the submodule BEFORE the superproject)
+- [x] commit of the core + submodule (768398e12 + 1255464; push the submodule before the superproject)
 - [x] field confirmation of the nudge on the complaint stand (CPH2411: sleep → unlock → ping green in the first seconds) — not performed; in the field with `v1.14.0-lx.17-rc.4` without complaints, lifted by the owner 2026-09-24

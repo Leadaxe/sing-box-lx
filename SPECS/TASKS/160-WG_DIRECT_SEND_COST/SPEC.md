@@ -7,17 +7,30 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bugfix on top of upstream) + one setting `lx.wg.connected_socket` |
-| Status | I (implemented) — ships in `v1.14.4-lx.36`. Fork: [PR #7](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/7), `012c2e9`; the submodule is bumped, the key is wired into the core. Verified by the fork's tests on linux/arm64 and by a measurement of the finished build on NanoPi. Not verified: a phone with a network change, a real network card, download on a live link |
+| Status | I (implemented) — shipped in `v1.14.4-lx.36`. Fork: [PR #7](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/7), `012c2e9`; the submodule is bumped, the key is wired into the core. Verified by the fork's tests on linux/arm64 and by a measurement of the finished build on NanoPi. Not verified: a phone with a network change, a real network card, download on a live link |
 | Branch | `lx`; fork `Leadaxe/wireguard-go-awg2-lx`, branch `lx-awg2-v007` |
 | Build tag | — (applies to any build) |
 | Source | Measurement in [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §6.1: upload over a tunnel without `detour` is about 22 % slower (120 vs 154 Mbit/s) and about 29 % costlier in CPU per byte than over the same tunnel through `detour` → `direct`. Analysis of 2026-11-23, raw data — `.work/spec158/send-cost-findings.md` and `.work/spec158/sendcost/` |
 | Related | [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) (WireGuard buffers; its second part, the buffer settings, changes the same read line), [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (layout of `lx.wg`), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (self-recovery with a new socket) |
 
+## Contents
+
+- [0. In plain words](#0-in-plain-words)
+- [1. Measurement](#1-measurement)
+- [2. First cause: cleanup of all prepared messages](#2-first-cause-cleanup-of-all-prepared-messages)
+- [3. Second cause: unconnected socket](#3-second-cause-unconnected-socket)
+- [4. Setting](#4-setting)
+- [5. Decisions and rationale](#5-decisions-and-rationale)
+- [6. Verification](#6-verification)
+- [7. Boundaries](#7-boundaries)
+- [8. Files](#8-files)
+
 ## 0. In plain words
 
-A WireGuard tunnel without `detour` sends through a socket layer designed for batches of 128
-datagrams. The tunnel stack hands packets over one at a time, and for every datagram the layer
-does two extra jobs:
+A WireGuard tunnel without `detour` uploaded at 120 Mbit/s, the same tunnel through `detour` →
+`direct` at 154. Without `detour` the socket layer is designed for batches of 128 datagrams, while
+the tunnel stack hands packets over one at a time, and for every datagram the layer does two extra
+jobs:
 
 1. **It cleans up all 128 prepared messages**, although only one is filled.
 2. **It sends through an unconnected socket** — with an address and a control message on every
@@ -57,7 +70,7 @@ client only.
 - There was no UDP loss in any run.
 
 A separate measurement with the switch on both instances and a read datagram count of 8
-(158 §9.2; three rounds): the cleanup fix gives download 97.7 → 120.3 Mbit/s (+23 %) and upload
+([158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §9.2; three rounds): the cleanup fix gives download 97.7 → 120.3 Mbit/s (+23 %) and upload
 122.0 → 141.9 (+16 %), CPU per byte on both sides is 13–20 % lower. Download gains here because
 with eight buffers the cleanup on receive becomes short as well.
 
@@ -161,8 +174,8 @@ address; for each one the kernel looks up the route again and parses the control
 `detour` → `direct` the socket is connected, and the kernel uses the route remembered at connect
 time.
 
-(The route lookup part comes from how the Linux kernel works; there is no kernel profiler on the
-board, and the measurement confirms only the combined effect.)
+The conclusion about the route lookup comes from how the Linux kernel works: there is no kernel
+profiler on the board, and the measurement confirms only the combined effect.
 
 ### 3.1 What already exists
 
@@ -241,14 +254,14 @@ Because of the first two points the fix goes behind a switch and is off by defau
   turned on single-peer mode.
 - On macOS the key is accepted and changes nothing: there the socket is always connected in this
   mode. On Windows it is accepted and changes nothing.
-- Works in any build: only the `lx.wg.idle` block requires the mobile build (098 §2.1).
+- Works in any build: only the `lx.wg.idle` block requires the mobile build ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) §2.1).
 - `false` is normalised to an absent key.
 - With the key on, every connect and disconnect goes to the endpoint's **debug** log with its
   reason, prefixed `connected socket:` — `ipv4 connected to <server>`; `ipv4 disconnected from
   <server>:` then `path reset (handshake unanswered or route change), listening to any address
   for 3s`, `send: <error>, retry in 1s`, `read: <error>, retry in 1s` or `a second destination
   <address>, unconnected until the bind is reopened`; `ipv4 connect to <server>: <error>`; and
-  `off: the sockets are bound to port N, not the chosen M` when the port could not be pinned.
+  `off: the sockets are bound to port N, not the chosen M` when the sockets could not be bound to the chosen port.
   A server that does not answer handshakes gives a disconnect line every few seconds, hence the
   debug level.
 
@@ -274,11 +287,11 @@ default "off" that also applied on macOS would roll this back.
 **D5. The name `connected_socket`, a flat key.** The name is the owner's. "Connected socket" is a
 network programming term and names a state of the socket; the `connect_peer` that was considered
 read as "connect to the server". There is no separate `socket` group: it would hold a single key,
-and the build condition does not depend on the group (098 §2.1). When a second socket key is
+and the build condition does not depend on the group ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) §2.1). When a second socket key is
 needed, that task will create the group.
 
 **D6. Receive with kernel coalescing stays as it is.** There the whole set counts as filled, and
-there is no short way to clean up less. A `read_datagram_count` value below 128 (158 §9) turns
+there is no short way to clean up less. A `read_datagram_count` value below 128 ([158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §9) turns
 off receive coalescing, and then receive goes through the short path of this fix.
 
 **D7. Order relative to the second part of 158.** The receive fix and the datagram count setting
@@ -301,8 +314,8 @@ server reply from a new address would never be heard: the socket would be connec
 one again before the reply arrives. Three seconds cover the handshake reply delay and are shorter
 than its retry interval (five seconds).
 
-**D11. The ICMP error on read is suppressed, and the socket is disconnected.** Suppressing
-without disconnecting cannot be bounded sensibly: an unreachable server produces such errors in
+**D11. The ICMP error on read is suppressed, and the socket is disconnected.** With
+suppression alone there is no right limit: an unreachable server produces such errors in
 series, and any limit on the number in a row would leave receive stopped (an independent review
 found this). After disconnecting, ICMP errors are not delivered to the socket at all, and the
 series ends by itself.
@@ -314,7 +327,7 @@ picked with a probe socket from the same range; the race for it is closed by ret
 **D13. Cleanup up to the first untouched message, not by a counter.** A counter of filled
 messages required insertions in every send branch and changed the signature of an upstream
 function. A condition in the cleanup loop is one insertion, and it cannot diverge from what was
-actually filled.
+filled.
 
 ## 6. Verification
 
@@ -351,7 +364,7 @@ Not done:
   the key; start and operation of the tunnel in the app. Until then the key is off by default;
 - loss of the local address on a live interface (in the tests — only the parsing of error codes);
 - a tunnel with `auto_detect_interface` (per-interface sockets send before the connected one);
-- the socket after self-recovery (041) and after wake-up (020) as part of the core;
+- the socket after self-recovery ([041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md)) and after wake-up ([020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)) as part of the core;
 - a node whose server is given by a domain name: whether single-peer mode turns on;
 - download and upload on a real network card;
 - for Windows the build is checked, on macOS the socket layer tests pass; no live tunnel with

@@ -7,9 +7,22 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) |
-| Status | O (open) — the 1.14 line: [ALGORITHM.md](ALGORITHM.md) §1–§9 approved by the owner on 2026-12-19, released in v1.14.10-lx.57. The 1.15 line: `auto` and `ipv6_probe`, ALGORITHM §10 approved by the owner on 2026-12-22; the implementation is under way |
+| Status | I (implemented) — the 1.14 line: [ALGORITHM.md](ALGORITHM.md) §1–§9 approved by the owner on 2026-12-19, released in v1.14.10-lx.57. The 1.15 line: `auto` and `ipv6_probe`, ALGORITHM §10 approved by the owner on 2026-12-22; in the code of `lx-1.15`, not released |
 | Source | the owner's complaint: L×Box on a phone in a mobile network (`system` stack, `sniff` first, IPv6 in the tunnel turned on) — sites over IPv6 "connect and drop" instead of going to IPv4. NanoPi stand 2026-12-19 (`lx` d5b7200f0). The scope — the owner's decision 2026-12-19 |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
+
+## Contents
+
+- [Problem](#problem)
+- [Behaviour](#behaviour)
+- [Compatibility](#compatibility)
+- [Upstream does not give it (CONSTITUTION §3.1 a2)](#upstream-does-not-give-it-constitution-31-a2)
+- [Cost of keeping it (CONSTITUTION §3.1 a3)](#cost-of-keeping-it-constitution-31-a3)
+- [What we do not do](#what-we-do-not-do)
+- [Next](#next)
+- [Acceptance](#acceptance)
+- [Removal condition](#removal-condition)
+- [Related](#related)
 
 ## Problem
 
@@ -72,8 +85,8 @@ TCP stops at a `sniff` line unless the line carries `tcp_lookahead`:
   elsewhere can be refused by a `reject` rule or by `route.final` (ALGORITHM S1, S3b, S19). With
   `{ip_version: [6]}` this touches only IPv6: the application moves to IPv4, which takes the
   usual path with the name; IPv6 is then not used for such sites.
-- **With the lookahead for IPv4 (`true` or a list with 4) a config "allowed by a list of domains,
-  the rest is `reject`" stops letting IPv4 through:** the refusal comes before the name, and
+- With the lookahead for IPv4 (`true` or a list with 4) a config "allowed by a list of domains,
+  the rest is `reject`" stops letting IPv4 through: the refusal comes before the name, and
   over IPv4 the application has nowhere to go. A `reject` that matches without a name is a real
   refusal for both IP versions; whoever writes a `reject` without conditions and turns the
   lookahead on for IPv4 takes that on as the author of the config (the owner, 2026-12-19).
@@ -186,7 +199,7 @@ approved by the owner on 2026-12-22.
   - `network` — UDP through an outbound without UDP gets ICMP at once instead of silence:
     `shadowtls`, `ssh`, `tor`, `naive` and `socks` 4a without `udp_over_tcp`, `socks` 4 always, any
     protocol with `network: tcp`.
-- **`ipv6_probe`** — whether IPv6 really goes through a node:
+- **`ipv6_probe`** — whether IPv6 goes through a node:
   - every outbound except the types in `exclude`, `direct` and `tailscale` included; a group is
     judged by the node it resolves to; `wireguard` in `exclude` covers AWG and WARP;
   - a TLS 1.3 handshake to port 443 of every address in `addresses` at once, through the outbound:

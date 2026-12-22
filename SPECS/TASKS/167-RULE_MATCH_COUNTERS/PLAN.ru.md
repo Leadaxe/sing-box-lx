@@ -1,4 +1,4 @@
-# PLAN 167 — счётчики срабатываний правил
+# PLAN: 167 — RULE_MATCH_COUNTERS
 
 > 🌐 English version: **[PLAN.md](PLAN.md)**.
 
@@ -13,7 +13,7 @@
 
 | Где | Что |
 |-----|-----|
-| `route/rule_hits_lx.go` (`with_lx_command`) | `initRuleHits`, `countRuleHit` (основной матчинг, пропуск трассы SPEC 139), `countPreMatchHit` (вердикт раннего матчинга), `RuleHits` |
+| `route/rule_hits_lx.go` (`with_lx_command`) | `initRuleHits`, `countRuleHit` (основной матчинг, пропуск трассы [SPEC 139](../139-CONNECTION_TEST/SPEC.ru.md)), `countPreMatchHit` (вердикт раннего матчинга), `RuleHits` |
 | `route/rule_hits_stub_lx.go` | пустые хуки, `RuleHits` = nil |
 | `dns/rule_hits_lx.go` (`with_lx_command`) | `initRuleHits` по `rawRules`, `ruleMatched` = `traceDNSRule` + счёт, `RuleHits` |
 | `dns/rule_hits_stub_lx.go` | `ruleMatched` только зовёт `traceDNSRule` |

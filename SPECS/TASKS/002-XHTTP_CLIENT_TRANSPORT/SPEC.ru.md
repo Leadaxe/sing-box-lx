@@ -7,64 +7,77 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) |
-| Статус | C (complete) — полная клиентская поддержка реализована и отгружена; дальнейшие правки транспорта идут отдельными задачами (011, 042, 043) |
+| Статус | C (complete) — полная клиентская поддержка реализована и отгружена; дальнейшие правки транспорта идут отдельными задачами: [SPEC 011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.ru.md), [SPEC 042](../042-XHTTP_STREAM_GRPC_CONTENT_TYPE/SPEC.ru.md), [SPEC 043](../043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.ru.md) |
 | База | upstream v1.14.0-alpha.* (ветка `lx-1.14`) |
 | Реализация | ветка `lx-1.14-xhttp-full` |
-| История | v1 (минимальный lean-native клиент, Complete) → см. [SPEC_v1.md](SPEC_v1.ru.md) |
+| История | v1 (минимальный lean-native клиент, Complete) → см. [SPEC_v1.ru.md](SPEC_v1.ru.md) |
 
-Расширить **клиентский XHTTP-транспорт** (`transport/v2rayxhttp`, build-тег `with_xhttp`) до
-**полной клиентской поддержки** расширенных параметров Xray XHTTP / sing-box-extended: настраиваемые
-placement'ы session/seq/uplink-data, ключи, метод upload и полноценный **X-Padding obfs-режим**
+Расширить клиентский XHTTP-транспорт (`transport/v2rayxhttp`, build-тег `with_xhttp`) до
+полной клиентской поддержки расширенных параметров Xray XHTTP / sing-box-extended: настраиваемые
+placement'ы session/seq/uplink-data, ключи, метод upload и полноценный X-Padding obfs-режим
 (включая `tokenish`/HPACK). Сохранить байт-в-байт текущее (лайв-проверенное) поведение по умолчанию.
 
-> **Карта параметров** (что каждое поле делает в Xray, клиент/сервер, дефолты, on-wire) вынесена в
-> отдельный документ: **[PARAM_MAP.md](PARAM_MAP.ru.md)** — читать его первым.
+> 📖 [PARAM_MAP.ru.md](PARAM_MAP.ru.md) — карта параметров: что каждое поле делает в Xray, клиент или
+> сервер его читает, дефолты и вид на проводе. Читать её первой.
+
+## Оглавление
+
+- [1. Проблема / контекст](#1-проблема--контекст)
+- [2. Цель](#2-цель)
+- [3. Аудит (основание спеки)](#3-аудит-основание-спеки)
+- [4. Требования](#4-требования)
+- [5. Маппинг в Go (точки реализации)](#5-маппинг-в-go-точки-реализации)
+- [6. Критерии приёмки](#6-критерии-приёмки)
+- [7. План реализации (ветка `lx-1.14-xhttp-full`)](#7-план-реализации-ветка-lx-114-xhttp-full)
+- [8. Вне скоупа](#8-вне-скоупа)
+- [9. Bugfix: хвостовой слэш пути ломал packet-up через reverse-proxy (301)](#9-bugfix-хвостовой-слэш-пути-ломал-packet-up-через-reverse-proxy-301)
+- [10. Ссылки](#10-ссылки)
 
 ---
 
 ## 1. Проблема / контекст
 
-- v1 (см. [SPEC_v1.md](SPEC_v1.ru.md)) дал рабочий lean-native клиент с 6 полями (`host`, `path`, `mode`,
+- v1 (см. [SPEC_v1.ru.md](SPEC_v1.ru.md)) дал рабочий lean-native клиент с 6 полями (`host`, `path`, `mode`,
   `headers`, `x_padding_bytes`, `no_grpc_header`) и проверенным коннектом к Xray/3x-ui (packet-up/auto).
-- Xray и форки (sing-box-extended, NekoBox+) ушли далеко вперёд: добавлены настраиваемые **placement'ы**
-  (path/query/header/cookie/body) для session id, seq, payload; **obfs-режим X-Padding** с произвольными
-  ключами/заголовками и алгоритмами (`repeat-x`/`tokenish`); метод upload; tuning packet-up. Сервера,
-  настроенные на эти режимы, нашим v1-клиентом **не обслуживаются**.
-- Цель — закрыть **весь клиентский** surface, оставаясь client-only и не вендоря Xray-внутренности.
+- К серверам, настроенным на расширенные режимы Xray, v1-клиент не подключался. Xray и форки
+  (sing-box-extended, NekoBox+) поддерживают настраиваемые placement'ы (path/query/header/cookie/body)
+  для session id, seq, payload; obfs-режим X-Padding с произвольными ключами/заголовками и алгоритмами
+  (`repeat-x`/`tokenish`); метод upload; tuning packet-up.
+- Цель задачи — закрыть весь клиентский surface, оставаясь client-only и не вендоря Xray-внутренности.
 
 ## 2. Цель
 
 VLESS/VMess/Trojan outbound с `transport.type=xhttp` поднимает рабочее соединение к XHTTP-серверу Xray
-в **любой** из поддерживаемых сервером клиентских конфигураций placement/obfs, поверх TLS/Reality.
+в любой из поддерживаемых сервером клиентских конфигураций placement/obfs, поверх TLS/Reality.
 Дефолты идентичны v1 (нулевая регрессия). Без `with_xhttp` тип `xhttp` отвергается как прежде.
 
 ## 3. Аудит (основание спеки)
 
-Глубокий аудит исходников **XTLS/Xray-core** (`transport/internet/splithttp/*`, `main`) и
-**shtorm-7/sing-box-extended** (`transport/v2rayxhttp/*`, `option/v2ray_transport.go`, `extended`),
-с adversarial-верификацией каждого факта против исходника. Полные карточки — в [PARAM_MAP.md](PARAM_MAP.ru.md).
+Аудит исходников XTLS/Xray-core (`transport/internet/splithttp/*`, `main`) и
+shtorm-7/sing-box-extended (`transport/v2rayxhttp/*`, `option/v2ray_transport.go`, `extended`),
+с adversarial-верификацией каждого факта против исходника. Полные карточки — в [PARAM_MAP.ru.md](PARAM_MAP.ru.md).
 
 **Итог по 16 полям из списка NekoBox+:**
 
 - **12 клиентских** (реализуем): `sessionPlacement`(+`sessionKey`), `seqPlacement`(+`seqKey`),
   `uplinkDataPlacement`, `uplinkDataKey`, `uplinkChunkSize`, `uplinkHTTPMethod`, `xPaddingObfsMode`,
   `xPaddingKey`, `xPaddingHeader`, `xPaddingPlacement`, `xPaddingMethod`.
-- **4 server-only** (НЕ реализуем, accept-but-ignore): `serverMaxHeaderBytes`, `noSSEHeader`,
+- **4 server-only** (не реализуем, accept-but-ignore): `serverMaxHeaderBytes`, `noSSEHeader`,
   `scMaxBufferedPosts`, `scStreamUpServerSecs`. Ни одно не читается клиентом; клиент даже не инспектирует
   `Content-Type` ответа.
 - **+2 клиентских tuning-поля** вне списка, которые клиент реально читает в packet-up:
   `scMaxEachPostBytes`, `scMinPostsIntervalMs` — добавляем для полноты.
 
 **Совместимость:** текущий v1-код = дефолтный Xray (obfs off → x_padding в Referer;
-session/seq в path; payload в body; метод POST). Расширение — это **добавление альтернативных режимов**,
-а не переписывание. Все новые поля имеют дефолты, сохраняющие текущее поведение.
+session/seq в path; payload в body; метод POST). Расширение — это добавление альтернативных режимов,
+v1 не переписывается. Все новые поля имеют дефолты, сохраняющие текущее поведение.
 
 **Коррекции верификации, влияющие на реализацию:**
-1. `Access-Control-Allow-Credentials` **не выставляется** нигде (cookie/query placement его не ставят).
-2. Mode-gate'ы (`header`/`cookie` uplink только в packet-up; `GET` метод только в packet-up) живут **только**
-   в extended option-слое — переносим как нашу валидацию. **Исключение (lx):** `GET` вне packet-up — НЕ
-   ошибка, а **soft-fallback на `POST` + `WARN`** (чтобы одна кривая нода подписки не роняла весь конфиг);
-   `header`/`cookie` uplink вне packet-up остаётся жёсткой ошибкой (нет безопасного дефолта). См. журнал.
+1. `Access-Control-Allow-Credentials` не выставляется нигде (cookie/query placement его не ставят).
+2. Mode-gate'ы (`header`/`cookie` uplink только в packet-up; `GET` метод только в packet-up) живут только
+   в extended option-слое — переносим как нашу валидацию. **Исключение (lx):** `GET` вне packet-up — не
+   ошибка, а soft-fallback на `POST` + `WARN` (чтобы одна кривая нода подписки не роняла весь конфиг);
+   `header`/`cookie` uplink вне packet-up остаётся жёсткой ошибкой (нет безопасного дефолта). См. [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md).
 3. Upper-casing `uplink_http_method` — только в extended option-слое.
 4. Серверный keepalive-padding гейтится `(legacyMarker || obfsAccepted) && scStreamUpServerSecs.To>0` —
    нас (клиент) не касается, но учтено в карте.
@@ -73,7 +86,7 @@ session/seq в path; payload в body; метод POST). Расширение —
 
 ### 4.1 Опции (`option/v2ray_xhttp.go` — новый код, нулевое касание upstream)
 
-Расширить `V2RayXHTTPOptions`, **сохранив** 6 существующих полей. Добавить (JSON snake_case, как в
+Расширить `V2RayXHTTPOptions`, сохранив 6 существующих полей. Добавить (JSON snake_case, как в
 sing-box-extended; все `omitempty`):
 
 **Placement / keys (core):**
@@ -112,10 +125,10 @@ sing-box-extended; все `omitempty`):
 - **placement-движок:** единая функция `applyMeta(req, sessionID, seqStr)` раскладывающая session id и seq
   по настроенным placement/key (path/query/header/cookie). Path сохраняет порядок «session первый, seq
   второй». Заменяет нынешнюю жёсткую path-логику в `requestURL`.
-- **нормализация path (trailing slash):** `NewClient` хранит `path` **как в конфиге**, гарантируя лишь
-  ведущий `/`; хвостовой слэш **значим и сохраняется** на проводе для всех режимов, кроме stream-one.
+- **нормализация path (trailing slash):** `NewClient` хранит `path` как в конфиге, гарантируя лишь
+  ведущий `/`; хвостовой слэш значим и сохраняется на проводе для всех режимов, кроме stream-one.
   Единственная точка, где слэш срезается, — bare-path ветка `applyMeta` (пустой `sessionID`, stream-one):
-  Xray-сервер роутит двунаправленную stream-one ветку по **точному голому пути**, поэтому там путь
+  Xray-сервер роутит двунаправленную stream-one ветку по точному голому пути, поэтому там путь
   тримится (`trimBarePathSlash`, корень `/` не схлопывается в пустой). См. §9 (первопричина 301).
 - **uplink-data:** для packet-up — `body`/`auto` (тело, как сейчас) или header/cookie chunked
   (`base64.RawURLEncoding`, чанки `<key>-<i>`/`<key>_<i>`, размер по `uplink_chunk_size`).
@@ -194,49 +207,49 @@ sing-box-extended; все `omitempty`):
 `v2ray-xhttp: unexpected download status: 301 Moved Permanently`. Тот же конфиг в
 v2rayNG (ядро Xray) работал. На сервере nginx `location /upload/ { proxy_pass … 3x-ui }`.
 
-**Первопричина.** `NewClient` **безусловно** срезал хвостовой слэш пути
-(`path = strings.TrimRight(path, "/")` в `client.go`) для **всех** режимов сразу.
+**Первопричина.** `NewClient` безусловно срезал хвостовой слэш пути
+(`path = strings.TrimRight(path, "/")` в `client.go`) для всех режимов сразу.
 Это решало узкую задачу stream-one (голый путь без слэша — контракт Xray), но
-уродовало значимый слэш там, где он нужен для роутинга на прокси. Проявлялось
-только в связке двух условий:
+удаляло слэш и там, где он нужен для роутинга на прокси. Баг проявлялся
+при двух условиях сразу:
 
-1. `session_placement` ≠ `path` (header/query/cookie) — session id **не** дописывается
+1. `session_placement` ≠ `path` (header/query/cookie) — session id не дописывается
    сегментом в путь, поэтому базовый путь уходит на провод как есть.
 2. path задан со слэшем (`/upload/`), но `TrimRight` превратил его в `/upload`.
 
 Итог: download-GET уходил на `GET /upload` (без слэша). nginx с `location /upload/`
 отвечает `301 → /upload/`. Download-канал ходит через голый `http2.Transport.RoundTrip`,
-который **не следует редиректам** (redirect-following живёт в `net/http.Client`, его
+который не следует редиректам (redirect-following живёт в `net/http.Client`, его
 здесь нет) → 301 долетает в `conn.go` как `StatusCode != 200` → ошибка dial.
 При `session_placement: path` баг незаметен: путь становится `/upload/<sessionId>`
 (под-путь, `appendPathSegment` сам нормализует слэши) и под `location /upload/` не
 редиректится — поэтому дефолтные конфиги Xray/3x-ui не задеты.
 
 **Фикс.** Убрать глобальный `TrimRight` из `NewClient` — путь хранится как в конфиге
-(гарантируется лишь ведущий `/`). Обрезка слэша перенесена **локально** в bare-path
+(гарантируется лишь ведущий `/`). Обрезка слэша перенесена локально в bare-path
 ветку `applyMeta` (`sessionID == ""`, только stream-one) через `trimBarePathSlash`,
 который не схлопывает корень `/` в пустую строку. Результат по режимам:
 
 - packet-up / stream-up + `session_placement: header|query|cookie` → путь `/upload/`
-  сохраняется → nginx проксирует без 301 (кейс жалобы **чинится без воркэраунда**);
+  сохраняется → nginx проксирует без 301 (кейс жалобы чинится без воркэраунда);
 - любой режим + `session_placement: path` → `appendPathSegment("/upload/", sid)` =
   `/upload/sid` (как раньше, `appendPathSegment` терпим к обоим вариантам слэша);
 - stream-one (пустой sessionId) → путь тримится до `/upload` → контракт Xray
-  bare-path соблюдён, регрессии в [011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.ru.md) нет.
+  bare-path соблюдён, регрессии в [SPEC 011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.ru.md) нет.
 
 **Тесты.** `TestTrailingSlashPreservedOffPath` (`url_test.go`) фиксирует: session-в-header
 + `/upload/` сохраняет слэш на download и upload, а stream-one тримит до голого пути;
 старый `TestRequestURLPaths` (stream-one bare path) остаётся зелёным. `sing-box check`
 на конфиге из жалобы принимается.
 
-> **Синтетика.** Правка проверена юнит-тестами (`req.URL.Path`, что уходит в `RoundTrip`)
-> и `check`. Лайв на реальной nginx-прокси-ноде перед 3x-ui **не прогонялся** (нет
-> такого стенда) — открытый TODO, как и в v1/011; при доступе к ноде прогнать.
+Правка проверена юнит-тестами (`req.URL.Path`, что уходит в `RoundTrip`) и `check`.
+Лайв на nginx-прокси-ноде перед 3x-ui не прогонялся: такого стенда нет. Это открытый TODO,
+как в v1 и [SPEC 011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.ru.md): прогнать при доступе к ноде.
 
 ## 10. Ссылки
 
-- [PARAM_MAP.md](PARAM_MAP.ru.md) — детальная карта всех параметров (основной справочник).
-- [SPEC_v1.md](SPEC_v1.ru.md) — исходная минимальная спека (история).
+- [PARAM_MAP.ru.md](PARAM_MAP.ru.md) — детальная карта всех параметров (основной справочник).
+- [SPEC_v1.ru.md](SPEC_v1.ru.md) — исходная минимальная спека (история).
 - Xray-core splithttp: https://github.com/XTLS/Xray-core/tree/main/transport/internet/splithttp
 - sing-box-extended (ветка `extended`): https://github.com/shtorm-7/sing-box-extended
 - [V2Ray Transport — sing-box](https://sing-box.sagernet.org/configuration/shared/v2ray-transport/)

@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — four unbounded waits in the masque outbound: the node hangs with no error |
-| Status | D (done) — 2026-09-28: code and unit tests in the tree, released in v1.14.2-lx.7; not run against live WARP; closed by the owner 2026-11-14. §2.4 (the bound of the CONNECT-IP exchange): owner's decision 2026-12-11, code and unit tests in the tree, for v1.14.9-lx.54; not run against live WARP. Chronology — [HISTORY.md](HISTORY.md) |
+| Status | D (done) — 2026-09-28: code and unit tests in the tree, released in `v1.14.2-lx.7`; not run against live WARP; closed by the owner 2026-11-14. §2.4 (the bound of the CONNECT-IP exchange): owner's decision 2026-12-11, code and unit tests in the tree, released in `v1.14.9-lx.54`; not run against live WARP. Chronology — [HISTORY.md](HISTORY.md) |
 | Branch | `lx` |
 | Source | Findings N3, N5, N6 of research [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) |
 | Related | [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) (`vhttp: auto`), [022](../022-LX_DEEP_AUDIT/SPEC.md) (the same class: CONNECT on h2 without a context) |
@@ -37,7 +37,7 @@ path goes h3 → h2.
 
 Fix: a failure of the remembered h2 not caused by a caller cancellation resets the memory and
 hands control to the common `auto` path, which does not retry h2 in this attempt.
-The wall-clock fallback timer is switched off here — there is nowhere left to fall to, and a slow
+The wall-clock fallback timer is switched off here: there is nothing left to fall back to, and a slow
 h3 is waited for until it answers or the dial is canceled; the leg's own handshake budget stays in force.
 
 ### 2.2 `Close()` on h2 waited for the writer
@@ -49,7 +49,7 @@ stuck write until the kernel's TCP timeout; behind it stood the session teardown
 `Outbound.Close()`, and dials got a dead session.
 
 Fix: `Close()` sets a write deadline and takes the mutex only if it is free
-(`TryLock`). `RST_STREAM` on a connection with a single stream is a courtesy: a busy
+(`TryLock`). `RST_STREAM` on a connection with a single stream is not required: a busy
 mutex means a write is in progress, and closing the socket releases it.
 
 ### 2.3 `ReadResponse` on h3 without a context

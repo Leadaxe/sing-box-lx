@@ -10,7 +10,7 @@
 |------|--------------|
 | `option/dns.go` | внутри lx-блока `dns-group`: поле `Hosts badoption.Listable[string] \`json:"hosts,omitempty" reference:"dns_server"\`` после `Servers` |
 | `dns/transport/group/group.go` | `Transport`: `hostsTags []string`, `hosts []*hostsMember`. `NewTransport`: валидация `hosts` (дубликаты, самовключение, пересечение с `servers`), зависимости адаптера = `servers` + `hosts`. `Start`: резолв тегов `hosts`, проверка типа `C.DNSTypeHosts` и наличия `DNSTransportWithPreferredDomain`; текст ошибки для `hosts` в `servers` — `server type hosts is not allowed in servers, put it under "hosts": <tag>` (для `fakeip` — прежний). `Exchange`: после `PushGroup`, до `selectTarget` — `if response, ok := t.exchangeHosts(ctx, message); ok { return response, nil }` |
-| `dns/transport/group/hosts.go` (новый) | `hostsMember{tag, transport adapter.DNSTransport, preferred adapter.DNSTransportWithPreferredDomain}`; `exchangeHosts(ctx, message) (*mDNS.Msg, bool)`: гейт `Qtype` A/AAAA, канонизация имени, цикл по `t.hosts`: `PreferredDomain` → стадия SPEC 139 (`beginMemberLx`/`endMemberLx` принимают `*member` — дать им общий минимальный ввод: тег, тип, outbound) → `Exchange` → при `err == nil && Rcode == NOERROR`: `SetEffectiveServer`, `RecordAttempt{answered, rtt}`, debug-лог, `return response, true`; иначе следующий |
+| `dns/transport/group/hosts.go` (новый) | `hostsMember{tag, transport adapter.DNSTransport, preferred adapter.DNSTransportWithPreferredDomain}`; `exchangeHosts(ctx, message) (*mDNS.Msg, bool)`: гейт `Qtype` A/AAAA, канонизация имени, цикл по `t.hosts`: `PreferredDomain` → стадия [SPEC 139](../139-CONNECTION_TEST/SPEC.ru.md) (`beginMemberLx`/`endMemberLx` принимают `*member` — дать им общий минимальный ввод: тег, тип, outbound) → `Exchange` → при `err == nil && Rcode == NOERROR`: `SetEffectiveServer`, `RecordAttempt{answered, rtt}`, debug-лог, `return response, true`; иначе следующий |
 | `dns/transport/group/conntest_lx.go` | без изменений: `hostsMember` встраивает `member`, `beginMemberLx`/`endMemberLx` получают `&h.member` |
 | `dns/transport/group/hosts_test.go` (новый) | тесты SPEC §5: фейк `hosts` (`C.DNSTypeHosts`, `PreferredDomain` по карте имя→адреса, `Exchange` = `dns.FixedResponse` / NXDOMAIN как у реального) + один тест через менеджер с реальным `hosts.RegisterTransport` и `option.HostsDNSServerOptions{Predefined: …}`; хелпер `newTestGroupWithHosts` рядом с `newTestGroup` |
 | `dns/transport/group/group_test.go` | `TestManagerRejectsLocalSourceMember`: новый текст ошибки для `hosts`, отдельный кейс `fakeip` |
@@ -28,13 +28,13 @@
   (NXDOMAIN = не знаю) — деталь реализации чужого файла. Проверка `Rcode == NOERROR` после
   обмена остаётся страховкой от гонки с перечитыванием файла.
 - **Слой до `selectTarget` и вне `access`.** `t.hosts` неизменен после `Start`, обмен
-  с `hosts` локальный и не блокирует; под мьютекс группы его не тащить (правило PLAN 033:
+  с `hosts` локальный и не блокирует; под мьютекс группы его не тащить (правило PLAN [033](../033-DNS_GROUP_SERVER/SPEC.ru.md):
   `Exchange` участника под замком не звать).
 - **Зависимости адаптера включают `hosts`**: иначе менеджер может стартовать группу раньше
   `hosts`-транспорта; цикл с `hosts` невозможен, но проверка единая.
-- **Проба `answered` на попадании.** Трасса SPEC 035 — хронология проб; без неё событие
+- **Проба `answered` на попадании.** Трасса [SPEC 035](../035-DNS_GROUP_OBSERVABILITY/SPEC.ru.md) — хронология проб; без неё событие
   «ответил hosts» видно только по `effective`. На промахе — ничего: промах не проба.
-- **Стадия SPEC 139 на попадании** — иначе в тесте соединения источник адреса пропадает.
+- **Стадия [SPEC 139](../139-CONNECTION_TEST/SPEC.ru.md) на попадании** — иначе в тесте соединения источник адреса пропадает.
 - **Сообщение в сеть то же.** `hosts.Exchange` не мутирует запрос; копия не нужна.
 
 ## Порядок
@@ -54,7 +54,7 @@ GOTOOLCHAIN=$(cat go.version) go build ./...
 GOTOOLCHAIN=$(cat go.version) go run ./cmd/sing-box check -c <конфиг §3 SPEC>
 ```
 
-`lx-ci.yml` гоняет `./dns/transport/group/` в джобе SPEC 139 (`-race`) — новые тесты
+`lx-ci.yml` гоняет `./dns/transport/group/` в джобе [SPEC 139](../139-CONNECTION_TEST/SPEC.ru.md) (`-race`) — новые тесты
 попадут в CI без правки воркфлоу.
 
 ## Грабли

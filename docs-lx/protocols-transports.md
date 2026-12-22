@@ -5,56 +5,21 @@
 > 🧭 **Where to look.** The fork's documentation has three levels, by the reader's question:
 > [lx-config](lx-config.md) — what the fork has and how to enable it;
 > [protocols-transports](protocols-transports.md) — every field, type, default, error text;
-> [xray-protocols-explained](xray-protocols-explained.md), [amneziawg-explained](amneziawg-explained.md) and [masque-explained](masque-explained.md) —
+> [xray-protocols-explained](xray-protocols-explained.md), [amneziawg-explained](amneziawg-explained.md),
+> [masque-explained](masque-explained.md) and [trusttunnel-protocols-explained](trusttunnel-protocols-explained.md) —
 > how it works, why, how the fork does it and how it differs from vanilla.
 
-A reference to every field of the downstream protocol and transport features of
-`sing-box-lx`:
+This reference describes every field of the downstream protocol and transport features of
+`sing-box-lx`: its type, default, validation and exact error text. Defaults and error strings are
+taken from the option structs (`option/v2ray_xhttp.go`, `option/wireguard_awg.go`,
+`option/masque_lx.go`, `option/trusttunnel.go`) and the protocol implementations.
 
-| Feature | Build tag | Where it attaches | Chapter |
-|---------|-----------|-------------------|---------|
-| **XHTTP** transport (Xray "splithttp"/"xhttp") | `with_xhttp` | `transport` block of a VLESS / VMess / Trojan outbound | [§1](#1-xhttp-transport) |
-| **AmneziaWG 2.0/3.x** (AWG2, AWG3) obfuscation | `with_awg` | promoted fields on a `wireguard` endpoint | [§2](#2-amneziawg-203x-awg2-awg3) |
-| **MASQUE** outbound (CONNECT-IP / WARP) | `with_quic` + `with_gvisor` | `outbounds[].type: "masque"` | [§3](#3-masque-outbound-connect-ip--warp) |
-| **REALITY** client (hybrid key share, `key_share`, fragmentation) and **VLESS `encryption`** | — (REALITY inside `with_utls`) | `tls` block of a TLS-over-TCP outbound; flat `encryption` field on `vless` | [§5](#5-reality-and-vless-encryption) |
-| **TrustTunnel** outbound and inbound (AdGuard VPN protocol) | `with_trusttunnel` (+ `with_quic` for HTTP/3), in `LX_TAGS` since lx.21, not in the AAR | `outbounds[].type` / `inbounds[].type: "trusttunnel"` | [§6](#6-trusttunnel-outbound-and-inbound) |
+An overview of every feature of the fork (idle-suspend, DNS group, `lxd`, observability) with short
+examples is in [lx-config.md](lx-config.md).
 
-[§4](#4-grpc-transport) covers the gRPC transport. It is upstream's; it is in this
-reference for the one place with downstream interop notes: the forms of
-`service_name`.
+## Contents
 
-A tour of every downstream feature (idle-suspend, DNS group, VLESS `encryption`,
-`lxd`, observability) and short "getting started" examples are in
-[lx-config.md](lx-config.md). This document is the reference the overview links
-to: every field, its type, its default, its validation, and the exact error text
-for a wrong value.
-
-Everything here is sourced from the option structs (`option/v2ray_xhttp.go`,
-`option/wireguard_awg.go`, `option/masque_lx.go`) and the protocol implementations.
-Defaults and error strings are the ones the current core emits.
-
-> ⚠️ Every key / UUID / address below is a placeholder. Never commit real
-> private keys or pre-shared keys to a repository.
-
-The desktop/CLI binary bundles all four and is built with one command:
-
-```bash
-make -f Makefile.lx lx-build
-```
-
-Without the tag the feature is absent, and a config that uses it is rejected at
-load time with an explicit error. There is no silent downgrade to a plain
-transport: it would defeat the obfuscation. The error texts:
-
-- XHTTP without `with_xhttp` → `XHTTP transport requires the with_xhttp build tag`
-- AWG field without `with_awg` → `AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg`
-- `masque` outbound without `with_quic`+`with_gvisor` → the `masque` type is not registered (`unknown outbound type: masque`)
-- `trusttunnel` without `with_trusttunnel` → `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` (only in a custom build without the tag: `lx-build` carries it since lx.21, the Android AAR does not; which builds carry TrustTunnel is in [§6](#6-trusttunnel-outbound-and-inbound))
-
----
-
-## Table of contents
-
+- [Features and build tags](#features-and-build-tags)
 - [1. XHTTP transport](#1-xhttp-transport)
   - [1.1 Modes](#11-modes)
   - [1.2 Core fields (v1)](#12-core-fields-v1)
@@ -67,6 +32,7 @@ transport: it would defeat the obfuscation. The error texts:
   - [1.9 Range value forms](#19-range-value-forms)
   - [1.10 Examples](#110-examples)
   - [1.11 Troubleshooting](#111-troubleshooting)
+  - [1.12 Validation errors (verbatim)](#112-validation-errors-verbatim)
 - [2. AmneziaWG 2.0/3.x (AWG2, AWG3)](#2-amneziawg-203x-awg2-awg3)
   - [2.1 The model: AWG1 vs AWG2 vs AWG3](#21-the-model-awg1-vs-awg2-vs-awg3)
   - [2.2 Junk & signature fields](#22-junk--signature-fields)
@@ -114,6 +80,41 @@ transport: it would defeat the obfuscation. The error texts:
 
 ---
 
+## Features and build tags
+
+| Feature | Build tag | Where it attaches | Chapter |
+|---------|-----------|-------------------|---------|
+| **XHTTP** transport (Xray "splithttp"/"xhttp") | `with_xhttp` | `transport` block of a VLESS / VMess / Trojan outbound | [§1](#1-xhttp-transport) |
+| **AmneziaWG 2.0/3.x** (AWG2, AWG3) obfuscation | `with_awg` | promoted fields on a `wireguard` endpoint | [§2](#2-amneziawg-203x-awg2-awg3) |
+| **MASQUE** outbound (CONNECT-IP / WARP) | `with_quic` + `with_gvisor` | `outbounds[].type: "masque"` | [§3](#3-masque-outbound-connect-ip--warp) |
+| **REALITY** client (hybrid key share, `key_share`, fragmentation) and **VLESS `encryption`** | — (REALITY inside `with_utls`) | `tls` block of a TLS-over-TCP outbound; flat `encryption` field on `vless` | [§5](#5-reality-and-vless-encryption) |
+| **TrustTunnel** outbound and inbound (AdGuard VPN protocol) | `with_trusttunnel` (+ `with_quic` for HTTP/3); in `LX_TAGS` and in the AAR | `outbounds[].type` / `inbounds[].type: "trusttunnel"` | [§6](#6-trusttunnel-outbound-and-inbound) |
+
+[§4](#4-grpc-transport) covers the upstream gRPC transport: the fork added the
+Xray-compatible forms of `service_name` to it.
+
+Keys, UUIDs and addresses in the examples are placeholders.
+
+The desktop/CLI binary carries every feature of the table and is built with one command:
+
+```bash
+make -f Makefile.lx lx-build
+```
+
+Without the tag the feature is absent, and a config that uses it is rejected with an
+error. There is no silent downgrade to a plain transport: it would strip the
+obfuscation. The error texts:
+
+- XHTTP without `with_xhttp` → `create client transport: xhttp: unknown transport type: xhttp`
+- AWG field without `with_awg` → `AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg`
+- `masque` without `with_quic` → `QUIC is not included in this build, rebuild with -tags with_quic`
+- `masque` without `with_gvisor` → the config loads, and every dial of the node fails:
+  `create userspace stack: gVisor is not included in this build, rebuild with -tags with_gvisor`
+- `trusttunnel` without `with_trusttunnel` →
+  `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel`
+
+---
+
 # 1. XHTTP transport
 
 > 🧭 How XHTTP works, why, and how the fork implements it: [xray-protocols-explained §4](xray-protocols-explained.md#4-xhttp); symptom-based troubleshooting is there too, [§4.6](xray-protocols-explained.md#46-a-mismatch-with-the-server-shows-up-as-silence-not-as-an-error). This chapter holds only fields, defaults and errors.
@@ -126,10 +127,9 @@ including Reality. XTLS-Vision runs over XHTTP only when the VLESS outbound also
 sets `encryption`: Vision then sits on the encryption layer, not on the
 transport's TLS, as in Xray.
 
-JSON keys are snake_case to match Xray's stream settings, sing-box-extended and the
-rest of sing-box. With every field below at its default, the wire shape is
-byte-identical to the v1 client verified live. Existing configs are unaffected:
-every v2 field is opt-in.
+JSON keys are snake_case, as in sing-box-extended and the rest of sing-box. The fields marked v2 in
+a section heading are opt-in; without them Xray's defaults apply. Only the client is implemented: an
+inbound with the `xhttp` transport does not load.
 
 ## 1.1 Modes
 
@@ -142,8 +142,8 @@ every v2 field is opt-in.
 | `stream-up` | a single streamed POST upload + a separate GET download stream |
 | `stream-one` | a single bidirectional HTTP stream (request body up, response body down) — the closest analogue to httpupgrade |
 
-Leave `mode` at `auto` unless the server documents otherwise. Set it explicitly
-only if you know what the server expects.
+Leave `mode` at `auto`. Set it explicitly if the server is configured for a specific
+mode.
 
 ### HTTP version
 
@@ -162,13 +162,12 @@ version.
 | on | off | any other single entry | HTTP/2 | TCP + TLS, ALPN as configured |
 
 - The entry is compared exactly (`h3`, `http/1.1`).
-- **HTTP/3** needs a build with `with_quic` (all shipped builds have it); without
-  it a config with `alpn: ["h3"]` fails to load. The QUIC handshake uses the
-  Chrome profile. `utls.fingerprint` does not apply over HTTP/3: loading prints a
-  warning and the config still loads, as in Xray. With `disable_sni` the Chrome
-  profile is turned off for that server, also with a warning. ECH is not
-  supported over HTTP/3: the config loads, dials of that server fail.
-  HTTP/3 traffic goes over UDP through the same `detour`.
+- **HTTP/3** needs a build with `with_quic` (all shipped builds have it); without it a config with
+  `alpn: ["h3"]` fails to load ([§1.12](#112-validation-errors-verbatim)). The QUIC handshake uses
+  the Chrome profile. `utls.fingerprint` does not apply over HTTP/3: loading prints a warning and
+  the config still loads, as in Xray. With `disable_sni` the Chrome profile is turned off for that
+  server, also with a warning. ECH is not supported over HTTP/3: the config loads, dials of that
+  server fail. HTTP/3 traffic goes over UDP through the same `detour`.
 - **HTTP/1.1**: long requests (the download GET, a streamed POST) each get their
   own connection with `Connection: close`. `packet-up` upload POSTs reuse
   keep-alive connections.
@@ -189,10 +188,10 @@ version.
 |-----|------|---------|---------|
 | `type` | string | — | selector — must be `"xhttp"` |
 | `mode` | string | `auto` | see [§1.1](#11-modes) |
-| `host` | string | TLS SNI / server address | overrides the HTTP `Host` header |
-| `path` | string | `""` (root) | request path prefix; the session id (and, for `packet-up`, the upload sequence number) are appended as path segments when their placement is `path` |
-| `headers` | object | — | extra request headers sent on every XHTTP request |
-| `x_padding_bytes` | string range | `"100-1000"` | inclusive byte-length range of the padding value (`"min-max"` or a single int). Sets both the legacy Referer `x_padding` length and the obfs-mode padding length |
+| `host` | string | `Host` from `headers`, else the TLS SNI, else the server address | the HTTP `Host` header |
+| `path` | string | `""` (root) | request path prefix; the session id (and, for `packet-up`, the upload sequence number) are appended as path segments when their placement is `path`. Everything after the first `?` is sent as the query string, unchanged |
+| `headers` | object | Chrome's set | headers of every XHTTP request. Without a `User-Agent`, or with `User-Agent: chrome`, the client adds the headers of a Chrome `fetch()` (`User-Agent`, `Sec-CH-UA*`, `Sec-Fetch-*`, `Accept` and others) and never overwrites the ones you set. `User-Agent: golang` keeps Go's default; any other value is sent as written, and the Chrome set is not added |
+| `x_padding_bytes` | string range | `"100-1000"` | inclusive byte-length range of the padding value. Sets both the legacy Referer `x_padding` length and the obfs-mode padding length |
 | `no_grpc_header` | bool | `false` | omit the `Content-Type: application/grpc` header that streamed-body modes (`stream-one`, `stream-up`) send by default; the counterpart of Xray's `NoGRPCHeader`. Reverse proxies and CDNs turn on unbuffered response streaming by the gRPC content type, and without the header a `stream-one` dial can hang until timeout. Leave off unless the server rejects the gRPC content type |
 
 ## 1.3 Session / seq placement (v2)
@@ -236,15 +235,15 @@ accepts either form. Xray calls these `sessionIDTable` / `sessionIDLength`.
 
 ## 1.4 Uplink-data placement (v2, packet-up)
 
-Where the upload payload goes. The `header` and `cookie` values are valid only in
-`packet-up` mode; in another mode they are a load-time error.
+Where the upload payload goes. The `header` and `cookie` values are valid only with an
+explicit `mode: packet-up`; in another mode, `auto` included, they are a load-time error.
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `uplink_data_placement` | string | `auto` | `body` \| `auto` (== body) \| `header` \| `cookie`. `header`/`cookie` carry the payload as `base64.RawURLEncoding`, chunked into `<key>-<i>` headers / `<key>_<i>` cookies |
 | `uplink_data_key` | string | `X-Data` (header/auto) / `x_data` (cookie) | base name for the chunked header/cookie payload; `""` for body |
 | `uplink_chunk_size` | string range | cookie `2048-3072`, header `3000-4000`, else `= sc_max_each_post_bytes` | `"min-max"` range (in base64 chars) of each chunk; the min is floored to 64 |
-| `uplink_http_method` | string | `POST` | HTTP method for upload requests (download is always GET); upper-cased. `GET` is allowed only in `packet-up` |
+| `uplink_http_method` | string | `POST` | HTTP method for upload requests (download is always GET); upper-cased. `GET` works only with an explicit `mode: packet-up`; in another mode the client logs a warning and uses `POST` |
 
 ## 1.5 X-Padding obfuscation (v2)
 
@@ -269,15 +268,18 @@ and how the padding bytes are placed.
 | `sc_max_each_post_bytes` | string range | `"1000000-1000000"` | `"min-max"` range bounding a single upload POST (the split threshold) |
 | `sc_min_posts_interval_ms` | string range | `"30-30"` | `"min-max"` anti-burst delay between successive POSTs, in ms |
 
+The next POST does not wait for the answer to the previous one: up to 16 POSTs of one stream may
+be unanswered, one on HTTP/1.1.
+
 ## 1.7 Connection reuse — `xmux`
 
 Without a pool every XHTTP stream goes through a full TCP + TLS (+ REALITY)
-handshake. `xmux` reuses HTTP connections, and Xray servers expect it too: the
-client applies an `xmux` section from a subscription as the server author intended.
+handshake. `xmux` reuses HTTP connections. The client applies an `xmux` section from a
+subscription the way Xray does.
 
-The pool is always on, as in Xray-core: a `nil` or absent `xmux` section enables
-XMUX with Xray-compatible defaults. The defaults apply only when the section is
-absent or entirely empty. A section with any field set takes every field as written.
+The pool is always on, as in Xray-core. The defaults of the table apply only when the
+`xmux` section is absent or entirely empty. A section with any field set is taken as
+written: an unset range in it means "unlimited".
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
@@ -286,13 +288,17 @@ absent or entirely empty. A section with any field set takes every field as writ
 | `xmux.c_max_reuse_times` | range | unlimited | how many times a connection may be handed out for a new stream before it retires |
 | `xmux.h_max_request_times` | range | `600-900` | how many HTTP requests may traverse a connection before it retires. Counts requests, not streams — in `packet-up` one stream issues many upload POSTs |
 | `xmux.h_max_reusable_secs` | range | `1800-3000` | how long a connection stays reusable, in seconds |
-| `xmux.h_keep_alive_period` | int (seconds) | `0` = default | Keep-alive period. HTTP/2: ping period (the transport's `ReadIdleTimeout`), `0` = no pings. HTTP/3: QUIC keep-alive, `0` = 10 s. No effect on HTTP/1.1. Negative disables keep-alive. A plain integer, not a range, as in the reference implementation |
+| `xmux.h_keep_alive_period` | int (seconds) | `0` = 45 s on HTTP/2, 10 s on HTTP/3 | Keep-alive period: pings on HTTP/2, QUIC keep-alive on HTTP/3. No effect on HTTP/1.1. Negative disables keep-alive. A plain integer, not a range |
 
-Each range is rolled once, not per request. The manager rolls `max_concurrency`
-and `max_connections` at construction, and every connection rolls its own reuse
-limits when it is created. A connection at its limit is retired but not torn down
-while streams still use it: closing waits until the last one finishes. Only the
-client is implemented: the server half and the `download` section are out of scope.
+A value is drawn from each range once, not per request: `max_concurrency` and
+`max_connections` when the pool is created, the reuse limits when each connection is
+opened. A connection at its limit is retired but not torn down
+while streams still use it: closing waits until the last one finishes. The `download`
+section is not supported.
+
+Three stream failures in a row take a connection out of the pool. If that leaves the pool
+empty, the next connection opens after a pause: from 100 ms, doubling up to 3 s; the first
+success resets it.
 
 ## 1.8 Accepted-but-ignored fields
 
@@ -301,23 +307,23 @@ doesn't error, but never acts on them:
 
 | Key | Why it exists |
 |-----|---------------|
-| `sc_max_concurrent_posts` | legacy Xray knob (removed from current Xray-core); current Xray serializes to one POST body in flight, matching our sequential upload |
+| `sc_max_concurrent_posts` | legacy Xray knob (removed from current Xray-core); current Xray and our client start the next POST once the body of the previous one is sent |
 | `server_max_header_bytes` | server-only (`http.Server.MaxHeaderBytes`) |
 | `no_sse_header` | server-only (omit `Content-Type: text/event-stream` on the stream-down response); the client never inspects `Content-Type` |
 | `sc_max_buffered_posts` | server-only (upload reorder buffer depth) |
-| `sc_stream_up_server_secs` | server-only ("min-max" keepalive-padding interval on the stream-up response). The client does not strip server-injected keepalive padding from the stream-up download — verify against the target server if it emits any |
+| `sc_stream_up_server_secs` | server-only ("min-max" keepalive-padding interval on the stream-up response). The client does not strip this padding from the stream-up download |
 
 ## 1.9 Range value forms
 
-Every field marked "range" (`x_padding_bytes`, `uplink_chunk_size`, `sc_*`, all
-`xmux.*` except `h_keep_alive_period`) accepts three forms:
+The accepted forms depend on the field:
 
-- `"min-max"` string — `"600-900"`
-- a single integer — `4` (equivalent to `4-4`) or `"4000"`
-- a two-element JSON array — `[600, 900]` (for configs authored against Xray /
-  sing-box-extended)
+| Fields | String `"600-900"` | String `"4000"` (= `4000-4000`) | Number `4000` | Array `[600, 900]` |
+|---|---|---|---|---|
+| `x_padding_bytes`, `session_length`, `uplink_chunk_size`, `sc_max_each_post_bytes`, `sc_min_posts_interval_ms` | yes | yes | no, a load error | no, a load error |
+| `xmux.*` except `h_keep_alive_period` | yes | yes | yes | yes |
 
-An empty value means the default from the field's table.
+The array and the number are accepted in `xmux` for configs written for Xray and
+sing-box-extended. An empty string means the default from the field's table.
 
 ## 1.10 Examples
 
@@ -399,16 +405,33 @@ The server listens for XHTTP over QUIC only (Xray `tlsSettings.alpn: ["h3"]`).
 
 With `x_padding_obfs_mode` off (the default), padding is carried as
 `x_padding=<zeros>` inside the `Referer` header, which is Xray's default placement.
-The format is verified live against an Xray (3x-ui) server. The server validates
-the `x_padding` length (default 100–1000) and replies `400` without it. Client and
-server Xray versions should still match: XHTTP changes quickly.
+An Xray server validates the `x_padding` length (default 100–1000) and replies `400`
+without it. The format is verified against a live Xray server (3x-ui).
 
 ## 1.11 Troubleshooting
 
-Symptom-based troubleshooting is in the explanatory document:
-[xray-protocols-explained §4.6 "Pitfalls where the connection stays silent"](xray-protocols-explained.md#46-a-mismatch-with-the-server-shows-up-as-silence-not-as-an-error).
-This reference keeps only the fields: the tables above and the
-accepted-but-ignored fields ([§1.8](#18-accepted-but-ignored-fields)).
+Symptom-based troubleshooting is in the explanatory document: [xray-protocols-explained §4.6 "A
+mismatch with the server shows up as silence, not as an
+error"](xray-protocols-explained.md#46-a-mismatch-with-the-server-shows-up-as-silence-not-as-an-error).
+A field that is accepted but has no effect is listed in [§1.8](#18-accepted-but-ignored-fields).
+
+## 1.12 Validation errors (verbatim)
+
+The outbound puts `create client transport: xhttp: ` in front of each text.
+
+| Config | Error |
+|--------|-------|
+| `mode` outside the set | `v2ray-xhttp: unknown mode: X` |
+| `session_placement`, `seq_placement`, `uplink_data_placement` or `x_padding_placement` outside the set | `v2ray-xhttp: unsupported session_placement: X` (the field is named) |
+| `x_padding_method` outside the set | `v2ray-xhttp: unknown x_padding_method: X` |
+| `uplink_data_placement: header` / `cookie` outside `packet-up` | `v2ray-xhttp: uplink_data_placement can be header only in packet-up mode` |
+| `session_table` without `session_length` or the reverse | `v2ray-xhttp: session_table and session_length must be set together` |
+| `session_table` with non-ASCII characters | `v2ray-xhttp: session_table must be ASCII` |
+| the floor of `session_length` is not above 0 | `v2ray-xhttp: session_length floor must be above 0` |
+| the session id space is below 2^31 | `v2ray-xhttp: session_table/session_length yield fewer than 2147483648 possible ids (alphabet 16 chars ^ min length 4); widen either to avoid session collisions` |
+| `max_connections` together with `max_concurrency` | `v2ray-xhttp: xmux.max_connections cannot be specified together with xmux.max_concurrency` |
+| a range that is not made of numbers | `parse x_padding_bytes: …`, `parse x_padding_bytes min: …` / `max: …` (the field is named) |
+| `alpn: ["h3"]` in a build without `with_quic` | `v2ray-xhttp: HTTP/3 (tls.alpn ["h3"]) requires the with_quic build tag` |
 
 ---
 
@@ -438,17 +461,18 @@ obfuscation, wired via the `submodules/wireguard-go` submodule).
 
 What each layer does to the packets and why: [amneziawg-explained §0–§4](amneziawg-explained.md#0-awg-adds-three-obfuscation-layers-to-wireguard).
 
-AmneziaWG parameters must match on the client and the server: the junk and
-I-packets come from configuration, and the peers do not negotiate them. Set them
-from the same `awg.conf` on both ends.
+`s1`–`s4`, `h1`–`h4` and `header_protection_key` must match on the client and the server: the
+receiver parses packets by them, and the peers do not negotiate them. `jc`/`jmin`/`jmax`,
+`i1`–`i5` and the client-side AWG3 fields act only on their own side. The simplest way is to take
+every value from the same `awg.conf`.
 
 ## 2.2 Junk & signature fields
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `jc` | int | `0` (unset) | number of junk packets sent before the handshake |
-| `jmin` | int | `0` | minimum size of those junk packets |
-| `jmax` | int | `0` | maximum size of those junk packets. Keep it below the real path MTU; the calculation is in [§2.6](#26-mtu-budget) |
+| `jmin` | int | `0` | minimum size of those junk packets; not above `jmax`, otherwise a load error |
+| `jmax` | int | `0` | maximum size of those junk packets. Keep it below the path MTU; the calculation is in [§2.6](#26-mtu-budget) |
 | `s1` | int | `0` | junk prepended to the handshake INIT message |
 | `s2` | int | `0` | junk prepended to the handshake RESPONSE message |
 | `s3` | int | `0` | AWG 2.0 junk-size param; pads only cookie-reply messages and does not affect the MTU |
@@ -471,8 +495,8 @@ single `uint32` or an inclusive `"min-max"` range string.
   device pick a random value from the range per message.
 - `0` or `""` = unset, counted as the WireGuard default `1`/`2`/`3`/`4`. A plain
   number `N` is equivalent to the range `"N-N"`.
-- On serialization, a single value marshals back to a JSON number, and only a
-  range becomes a JSON string. This keeps the type of the old `uint32` field.
+- When the core returns the config, a single value is a JSON number and a range is a
+  JSON string.
 
 > ⚠️ The four ranges must not overlap; an unset header counts as its WireGuard
 > default. Otherwise the device rejects the config with `headers must not overlap`.
@@ -486,16 +510,16 @@ order before the handshake. They are case-sensitive tag-format strings and map
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `i1` … `i5` | string | `""` | CPS decoy packets, sent in order. `i1` typically mimics a real protocol (e.g. a QUIC/STUN header) and is mutually exclusive with the [`id`/`ip`/`ib`](#25-masquerade-sugar-id--ip--ib) sugar |
+| `i1` … `i5` | string | `""` | CPS decoy packets, sent in order. `i1` usually mimics a known protocol (a QUIC or STUN header) and is mutually exclusive with the [`id`/`ip`/`ib`](#25-masquerade-sugar-id--ip--ib) sugar |
 
-**Tag format** (lowercase keywords; case and order matter):
+Tag format: lowercase names, case and order matter, an unknown tag is an error.
 
 | Tag | Emits |
 |-----|-------|
 | `<b 0xHEX>` | static bytes (the literal hex) |
-| `<t>` | a timestamp |
+| `<t>` | the current time, Unix seconds, 4 bytes |
 | `<r N>` | N random bytes |
-| `<rc N>` | N random characters |
+| `<rc N>` | N random Latin letters |
 | `<rd N>` | N random digits |
 
 Example: `"i1": "<b 0x000100002112a442><r 12>"` — a static 8-byte prefix followed by
@@ -505,52 +529,50 @@ Example: `"i1": "<b 0x000100002112a442><r 12>"` — a static 8-byte prefix follo
 
 Instead of a hand-written `i1` CPS string, a masquerade can be declared with three
 keys: domain, protocol and browser. The key names match
-[WireSock Secure Connect](https://www.wiresock.net/). The device generates the `i1`
-decoy from them.
+[WireSock Secure Connect](https://www.wiresock.net/). The core generates the decoy in
+place of `i1` from them.
 
 | Key | Type | Meaning |
 |-----|------|---------|
-| `id` | string | Masquerade domain: a host that looks normal for your region, e.g. `www.google.com`. Strict LDH hostname. Embedded into the decoy for `ip=quic` (as the ClientHello SNI), `ip=dns` (as the QNAME) and `ip=sip` (as the host); `ip=stun` has nowhere to carry a hostname and ignores it. Required only for `quic`; for `dns`/`sip` a pseudo name is generated when `id` is absent. A set value is always LDH-validated: values carrying an injection are rejected |
+| `id` | string | Masquerade domain: a host that looks normal for your region, e.g. `www.google.com`. Strict LDH hostname. Embedded into the decoy for `ip=quic` (as the ClientHello SNI), `ip=dns` (as the QNAME) and `ip=sip` (as the caller's domain); `ip=stun` has nowhere to carry a hostname and ignores it. Required only for `quic`; for `dns`/`sip` a pseudo name is generated when `id` is absent. A set value is always LDH-validated: values carrying an injection are rejected |
 | `ip` | string | Masquerade protocol: `quic` \| `dns` \| `stun` \| `sip` |
-| `ib` | string | Masquerade browser: `chrome` \| `firefox` \| `curl`; `chrome-full` is not for client UIs. Only with `ip=quic`. Selects the ClientHello TLS fingerprint and the Initial frame layout (details under `quic` below) |
+| `ib` | string | Masquerade browser: `chrome` \| `chrome-full` \| `firefox` \| `curl`. Only with `ip=quic`. Selects the ClientHello TLS fingerprint and the Initial frame layout (details under `quic` below). For an ordinary node take `chrome`: the `chrome-full` datagram is longer than the MTU |
 
-The decoy is sent before the handshake, like a hand-written `i1`. Each profile is a
-packet shaped like its protocol that the client sends first. The shapes come from the
-open-source WireSock reference, but instead of a server response the device emits the
-client request a peer sends first:
+The decoy is sent before the handshake, like a hand-written `i1`. Each profile is the
+request a client of its protocol opens the exchange with:
 
 - **`quic`** — a QUIC Initial ([RFC 9001](https://www.rfc-editor.org/rfc/rfc9001)) carrying a whole ClientHello: your `id` as
   the SNI, the fingerprint of the `ib` browser, frames laid out as that stack does:
   - `chrome` — Chrome 155 without the PQ key share, 1250 bytes, the ClientHello cut
-    into 2–11 CRYPTO frames with 2–10 PINGs and scattered PADDING
+    2–10 times at random points into CRYPTO frames, with 2–10 PINGs and scattered PADDING
     (`QuicChaosProtector`);
   - `chrome-full` — Chrome 155 with `X25519MLKEM768`, one ~2 KB Initial above the
     MTU (two IP fragments);
   - `firefox` and `curl`/empty — one CRYPTO frame plus PADDING.
 
-  Layout and DCID/random are fresh per call, so there is no cross-user signature.
-  `ip=quic` emits one Initial in `i1`. In field runs a ClientHello spread over several
-  Initials was dropped on the way to WARP, while frame order inside one packet did not
-  matter. A decoy made of a plain QUIC short header did not get through.
+  The core builds a new Initial for every handshake: the layout, the DCID and the random
+  differ each time, so there is no cross-user signature. There is always one Initial: in
+  field runs a ClientHello spread over several Initials was dropped on the way to WARP,
+  while frame order inside one packet did not matter.
 - **`dns`** — a client DNS query (QR=0, QTYPE HTTPS/type 65) with your `id` as the
   QNAME and a plain EDNS OPT record with no options. This is the shape a stub resolver
   sends.
 - **`stun`** — a WebRTC/ICE STUN Binding Request (magic cookie + USERNAME +
-  ICE-CONTROLLING + PRIORITY + SOFTWARE + MESSAGE-INTEGRITY + FINGERPRINT). This is a
-  client connectivity-check: an ICE agent legitimately sends it first.
+  ICE-CONTROLLING + PRIORITY + SOFTWARE + MESSAGE-INTEGRITY + FINGERPRINT). This is the
+  connectivity check an ICE agent starts with.
 - **`sip`** — a body-less SIP INVITE request (`i1`: request-line + Via /
   Max-Forwards / To / From / Call-ID / CSeq / Contact + `Content-Type:
-  application/sdp` and `Content-Length: 0`, no SDP body). The host is your `id` or a
-  generated pseudo-host; user names are pronounceable pseudo names. `i2` stays empty:
-  the `100 Trying` is the server's reply, not a client packet.
+  application/sdp` and `Content-Length: 0`, no SDP body). `id` is the caller's domain in
+  `From`, `Via`, `Call-ID` and `Contact`; without `id` the core makes one up. The callee's
+  domain and the user names are always generated. The profile does not take `i2`.
 
-**Where `id` reaches the wire:**
+Where `id` reaches the wire:
 
 | `ip` | decoy | `id` visible to a middlebox? |
 |------|-------|---------------------------|
-| `quic` | fragmented QUIC Initial, `id` = SNI | yes: a DPI that decrypts the Initial (keys derive from the DCID) can read `id` if it reassembles the frames in order |
+| `quic` | QUIC Initial, `id` = SNI | yes: a DPI that decrypts the Initial (keys derive from the DCID) can read `id` if it reassembles the frames in order |
 | `dns` | EDNS query (QR=0), `id` = QNAME | yes, in the clear |
-| `sip` | SIP INVITE, `id` = host in the URI | yes (when set), in the clear |
+| `sip` | SIP INVITE, `id` = the caller's domain | yes (when set), in the clear |
 | `stun` | STUN Binding Request | no: STUN has no field for a hostname |
 
 Which profile to pick, and why only `quic` passed on a device:
@@ -560,17 +582,18 @@ Which profile to pick, and why only `quic` passed on a device:
 
 - `id`/`ip`/`ib` and an explicit `i1` are mutually exclusive: a config with both is
   rejected.
-- `ib` selects the decoy's TLS fingerprint. `chrome`/`firefox` emit a browser
-  ClientHello only in builds with TLS-mimicry support; `curl` and an absent `ib` use
-  the generic ClientHello. Without that build support the browser profiles fall back
-  to the generic one.
-- Field status: `ip=quic` is device-proven against LTE DPI. For `dns`/`stun`/`sip`,
-  engine acceptance, structural validity and `sing-box check` are confirmed; a field
-  A/B was not run.
+- The browser ClientHello of `chrome`, `chrome-full` and `firefox` needs a build with
+  `with_utls` (the tag is in `LX_TAGS` and in the AAR). Without the tag they send the same
+  ClientHello without a browser fingerprint as `curl` and an empty `ib`.
+- For Cloudflare WARP take `ip=quic`: on a device on LTE only it passed the DPI, while
+  `dns`, `stun` and `sip` timed out.
+- If the endpoint goes through a `detour` to a relay that sniffs the SNI, the relay may send
+  the whole flow to the domain from `id`. The protection is the `quic` section of
+  [`lx.sniff_guard`](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni).
 
-📖 [Detailed examples](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) —
-full per-profile configs (incl. a Cloudflare WARP one), the generated CPS for each,
-and the exact validation errors.
+> 📖 [Detailed examples](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) —
+> full per-profile configs (incl. a Cloudflare WARP one), the generated CPS for each,
+> and the exact validation errors.
 
 ## 2.6 MTU budget
 
@@ -601,8 +624,8 @@ leaving headroom for PPPoE and nested tunnels.
   loads.
 - The outer socket does not force DF: an oversize outer datagram is IP-fragmented, not
   dropped. Nested tunnels (`masque`/`wireguard`/AWG through `detour`) rely on this.
-  `"udp_fragment": false` turns DF on for a specific endpoint. A correct `mtu` is
-  still preferred: fragmentation is the safety net.
+  `"udp_fragment": false` turns DF on for a specific endpoint. An `mtu` within the
+  budget is better: some paths drop fragments.
 - Keep `jmax` below the path MTU: a junk packet longer than the MTU gets
   IP-fragmented, and constrained paths drop the fragments.
 
@@ -617,8 +640,8 @@ Lines of an `awg.conf` / awg-quick file map to JSON one to one:
 |-----------------|------|
 | `[Interface] PrivateKey / Address / MTU` | endpoint root `private_key` / `address` / `mtu` |
 | `[Interface] Jc / Jmin / Jmax / S1–S4 / I1–I5` | endpoint root `jc` / `jmin` / `jmax` / `s1`–`s4` / `i1`–`i5` |
-| `[Interface] H1 = N` | endpoint root `"h1": N` (JSON **number**) |
-| `[Interface] H1 = N-M` (AWG2 export) | endpoint root `"h1": "N-M"` (JSON **string**, verbatim) |
+| `[Interface] H1 = N` | endpoint root `"h1": N` (JSON number) |
+| `[Interface] H1 = N-M` (AWG2 export) | endpoint root `"h1": "N-M"` (JSON string, verbatim) |
 | `[Interface] HeaderProtectionKey = <base64>` (AWG3) | endpoint root `"header_protection_key": "<base64>"` (verbatim) |
 | `[Interface] ContentPaddingAddition / RekeyAfterTime / RekeyTimeout / RejectAfterTime / KeepaliveTimeout / MaxHandshakeAttempts = N-M` (AWG3) | endpoint root `content_padding_addition` / `rekey_after_time` / `rekey_timeout` / `reject_after_time` / `keepalive_timeout` / `max_handshake_attempts` — `"N-M"` string (or a number `N`) |
 | `[Interface] RandomTrailers / DisableCookies = on` (AWG3) | endpoint root `"random_trailers": true` / `"disable_cookies": true` |
@@ -671,8 +694,8 @@ server.
 
 ### AmneziaWG 3.1 endpoint (`amnezia-awg2` export, `protocol_version` 3.1)
 
-The full parameter set of a live AWG 3.1 server, copied 1:1 from its `.conf`.
-`H1`–`H4` stay at the WireGuard defaults: with header protection the type word is
+The full parameter set of a live AWG 3.1 server from its `.conf`; the keys and the server address
+are replaced. `H1`–`H4` stay at the WireGuard defaults: with header protection the type word is
 masked anyway. The config is verified end-to-end against that server.
 
 ```jsonc
@@ -700,7 +723,7 @@ masked anyway. The config is verified end-to-end against that server.
 
   "peers": [
     {
-      "address": "77.239.123.44",
+      "address": "203.0.113.30",
       "port": 30565,
       "public_key": "<server-public-key-base64>",
       "pre_shared_key": "<preshared-key-base64>",
@@ -731,6 +754,7 @@ masked anyway. The config is verified end-to-end against that server.
 | Config | Error |
 |--------|-------|
 | any AWG field, built without `with_awg` | `AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg` |
+| `jmin` above `jmax` | `amneziawg: jmin (70) must be <= jmax (40)` |
 | ranged `h1`–`h4` that overlap | `headers must not overlap` |
 | `i1` together with `id`/`ip`/`ib` | `amneziawg: id/ip/ib masquerade conflicts with an explicit i1; use one or the other` |
 | `id`/`ib` set, `ip` missing | `amneziawg: ip (masquerade protocol) is required when id/ib is set; one of quic\|dns\|stun\|sip` |
@@ -738,7 +762,7 @@ masked anyway. The config is verified end-to-end against that server.
 | `ip=quic` without `id` | `amneziawg: id (masquerade domain) is required for ip=quic (it becomes the ClientHello SNI)` |
 | `ip=dns` / `ip=sip` / `ip=stun` without `id` | not an error: a pseudo name is generated for `dns`/`sip`; `stun` needs none |
 | domain with `\r\n` / `;` / `@` / space | `amneziawg: invalid masquerade domain "...": illegal character (only a-z A-Z 0-9 - _ allowed)` |
-| `ib` not in the set | `amneziawg: unknown masquerade browser "safari"; one of chrome\|firefox\|curl` |
+| `ib` not in the set | `amneziawg: unknown masquerade browser "safari"; one of chrome\|chrome-full\|firefox\|curl` |
 | `ib` with `ip≠quic` | `amneziawg: ib (browser) is only meaningful with ip=quic, got ip="dns"` |
 | `header_protection_key` with any of `s1`–`s4` below 12 | `amneziawg: s4=8 is too short for header_protection_key: each of s1-s4 must be at least 12 bytes (the padding carries the header cipher nonce)` |
 | `header_protection_key` not base64 / not 32 bytes / all zeros | `amneziawg: decode header_protection_key (expected base64, as printed by \`awg genkey\`)` / `… must decode to 32 bytes, got N` / `… is all zeros (the device treats that as "off"); omit the field instead` |
@@ -748,7 +772,8 @@ masked anyway. The config is verified end-to-end against that server.
 The domain passes strict LDH validation, like a WireSock SNI: labels of
 `a-z A-Z 0-9 - _`, ≤63 bytes, no leading/trailing hyphen; the whole name ≤253, no
 leading dot; one trailing dot allowed. The domain goes into SIP text and a DNS QNAME,
-so control bytes and metacharacters are rejected as an injection defense.
+so control bytes and metacharacters are rejected: they would let foreign headers be written
+into the packet.
 
 ## 2.10 AWG 3.x: header protection, padding, trailers, timings
 
@@ -765,7 +790,7 @@ client-side values from the server anyway: they were tuned together.
 
 | Key | Type | Default | Side | Meaning |
 |-----|------|---------|------|---------|
-| `header_protection_key` | base64 string (32 bytes, `awg genkey`) | `""` (off) | **server** | Encrypts the low-entropy header of every packet: for a handshake message the whole message, for a data packet the 16-byte header (type, receiver index, counter). The cipher is ChaCha20 with this key; the per-datagram nonce is the first 12 bytes of the message's random padding, so each of `s1`–`s4` must be ≥ 12. With it on, the `h1`–`h4` magic values become irrelevant (the type word is random on the wire) and AWG3 exports leave them at `1`–`4`. |
+| `header_protection_key` | base64 string (32 bytes, `awg genkey`) | `""` (off) | server | Encrypts the low-entropy header of every packet: for a handshake message the whole message, for a data packet the 16-byte header (type, receiver index, counter). The cipher is ChaCha20 with this key; the per-datagram nonce is the first 12 bytes of the message's random padding, so each of `s1`–`s4` must be ≥ 12. With it on, the `h1`–`h4` magic values become irrelevant (the type word is random on the wire) and AWG3 exports leave them at `1`–`4`. |
 | `content_padding_addition` | int \| `"min-max"` | `""` (off) | client | Extra zero bytes appended to the plaintext of every data packet (inside the AEAD, so random on the wire). The count is picked from the range per packet, instead of WireGuard's pad-to-multiple-of-16. The addition is capped so the datagram never exceeds the largest datagram already seen on this peer's path (the "UDP window", starting at 500 B). A full-MTU packet gets no addition. |
 | `random_trailers` | bool | `false` | client | A random tail of random length after every handshake message (init/response/cookie). When no `content_padding_addition` is set, the same tail goes inside data packets under the UDP-window rule. As a result no message kind has a fixed size. The receiver accepts handshake datagrams longer than expected and discards the tail. |
 | `disable_cookies` | bool | `false` | client | Never send a cookie reply and skip the under-load mac2 gate that would demand one (a cookie exchange has a recognisable shape). |
@@ -791,33 +816,32 @@ Notes:
   reference implementation. So do not combine `random_trailers` with wide `h1`–`h4`
   ranges: the uplink would lose packets. Mechanics:
   [amneziawg-explained §6.3](amneziawg-explained.md#63-receive-looks-for-a-live-receiver-index-first).
-- The timing overrides don't need to match the server. Inconsistent values, e.g.
-  `rekey_after_time` above `reject_after_time`, make the tunnel flap. Copy the
-  server's export.
-- Everything here is byte-compatible with amneziawg-go v3.1 (commit `b5928ef`,
-  2026-08-28): the same nonce/keystream layout, the same classification order, the
-  same padding/trailer rules. Verified against a live `protocol_version 3.1` server —
-  [AWG3 header protection and timings](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md).
+- The timing overrides don't need to match the server. Values that contradict each
+  other break the tunnel: `rekey_after_time` above `reject_after_time` refuses the keys
+  before a new handshake starts. Copy the server's export.
+- The wire format matches amneziawg-go v3.1 (commit `b5928ef`, 2026-08-28) byte for byte: the nonce
+  and keystream layout, the padding and trailer rules. Verified against a live
+  `protocol_version 3.1` server — [AWG3 header protection and
+  timings](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md).
 
 ---
 
 # 3. MASQUE outbound (CONNECT-IP / WARP)
 
-> 📖 How MASQUE works and why the defaults are what they are: [masque-explained.md](masque-explained.md). This chapter holds only fields, defaults and errors.
+> 🧭 How MASQUE works and why the defaults are what they are: [masque-explained](masque-explained.md); typical failures are there too, [§9](masque-explained.md#9-typical-failures). This chapter holds only fields, defaults and errors.
 
 ## 3.1 What it is
 
-A `masque` outbound carries whole IP packets over HTTP/3 or HTTP/2 using CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)),
-primarily for Cloudflare WARP. The build needs `with_quic` and `with_gvisor`, both in the default
-`LX_TAGS`. The core takes keys and addresses ready from the config: the client registers the
-device.
+A `masque` outbound carries whole IP packets over HTTP/3 or HTTP/2 using CONNECT-IP ([RFC
+9484](https://www.rfc-editor.org/rfc/rfc9484)), primarily for Cloudflare WARP. The build needs
+`with_quic` and `with_gvisor`, both in `LX_TAGS` and in the Android AAR. The core takes keys and
+addresses ready from the config: the client registers the device.
 
 > ⚠️ A top-level `dns` block is required: the outbound resolves domains through the DNS router.
 > Without it, domain traffic does not go through the tunnel (`masque: no DNS router available to resolve …`).
 
-> ⚠️ The HTTP version is set by `vhttp`; the `network` key was removed in lx.18
-> (`unknown field "network"`). Flat TLS fields are accepted with a warning — see the
-> [migration table](#310-migrating-from-the-old-shape).
+> 🔀 The HTTP version is set by `vhttp`, the tcp/udp list by `network_list`. There is no `network`
+> key as on other outbounds: a config with it does not load (`unknown field "network"`).
 
 ## 3.2 MASQUE-specific fields
 
@@ -828,17 +852,17 @@ device.
 | `server` | string | ✅ | — | IP/host of the WARP endpoint |
 | `server_port` | uint16 | ✅ | — | port (usually 443) |
 | `profile` | string | — | `cloudflare` | `cloudflare` \| `standard` (see [§3.4](#34-profiles--what-profile-switches)) |
-| `vhttp` | string | — | `auto` | HTTP version carrying CONNECT-IP: `auto` (h3 first; h2 fallback when the QUIC handshake does not complete in 3 s) \| `h3` (QUIC) \| `h2` (HTTP/2, TCP:443). On `standard` the default quietly means `h3`: there is no h2 leg there. The tcp/udp list is `network_list`, as everywhere else |
+| `vhttp` | string | — | `auto` | HTTP version carrying CONNECT-IP: `auto` (h3 first; h2 fallback when the QUIC handshake does not complete in 3 s) \| `h3` (QUIC) \| `h2` (HTTP/2, TCP:443). On `standard`, `auto` means `h3`: there is no HTTP/2 there |
 | `private_key` | string (base64) | ✅¹ | — | client EC private key, DER (`x509.ParseECPrivateKey`) |
 | `public_key` | string (base64) | ✅¹ | — | endpoint PKIX public key, DER (`x509.ParsePKIXPublicKey`, ECDSA) |
 | `ip` | string (CIDR) | ✅² | — | local IPv4 inside the tunnel; a bare address → `/32` |
 | `ipv6` | string (CIDR) | ✅² | — | local IPv6 inside the tunnel; a bare address → `/128` |
-| `tls` | object | — | — | the standard outbound TLS block — `server_name`, `insecure`, `disable_sni`, `fragment`, `record_fragment`, `fragment_fallback_delay`, … Same container every other TLS outbound uses. Ignored by masque on every `vhttp`, with one warning line per node: `alpn` (ALPN follows `vhttp`), `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx` and an `engine` other than `go`; the node comes up as if they were absent |
+| `tls` | object | — | — | the standard outbound TLS block — `server_name`, `insecure`, `disable_sni`, `fragment`, `record_fragment`, `fragment_fallback_delay`. The `standard` profile does not read custom root certificates (`certificate`, `certificate_path`): the chain is checked against the system store. Ignored by masque on every `vhttp`, with one warning line per node: `alpn` (ALPN follows `vhttp`), `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx` and an `engine` other than `go`; the node comes up as if they were absent |
 | `uri` | string | — | per profile³ | CONNECT-IP request URI |
-| `mtu` | int | — | `1280` | userspace-stack MTU. On `h2`, max `16000` (one IP packet = one HTTP/2 DATA frame). Nodes above masque (via `detour`, a group, or on a `chain` position) get a packet size that fits this `mtu` automatically: `mtu` on tunnels, `initial_packet_size` and PMTUD off on hysteria2/tuic/hysteria (at 1280: 1232 for an IPv6 server, 1252 for IPv4; [lx-block.md](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment)). The outer QUIC to the server starts at `mtu + 51` (clamped 1200…1452) |
-| `idle_timeout` | duration | — | inherits `lx.masque.idle_timeout`, else off | suspend the tunnel after this long with no traffic (frees the gVisor stack, pumps and QUIC keepalive); the next dial rebuilds it. Absent → the global `lx.masque.idle_timeout` ([lx-block.md](lx-block.md)); an explicit `0` or a negative value keeps this node up whatever the global default; only a positive value enables suspend |
+| `mtu` | int | — | `1280` | userspace-stack MTU. On `h2` and `auto`, max `16000` (one IP packet = one HTTP/2 DATA frame). Nodes above masque (via `detour`, a group, or on a `chain` position) get a packet size that fits this `mtu` automatically: `mtu` on tunnels, `initial_packet_size` and PMTUD off on hysteria2/tuic/hysteria (at 1280: 1232 for an IPv6 server, 1252 for IPv4; [lx-block.md](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment)). The outer QUIC to the server starts at `mtu + 51` (clamped 1200…1452) |
+| `idle_timeout` | duration | — | inherits `lx.masque.idle_timeout`, else off | suspend the tunnel after this long with no traffic (frees the gVisor stack, pumps and QUIC keepalive); the next dial rebuilds it. Absent → the global `lx.masque.idle_timeout` ([lx-block.md](lx-block.md#lxmasque--masque-outbounds)); an explicit `0` or a negative value keeps this node up whatever the global default; only a positive value enables suspend |
 | `keep_alive_period` | duration | — | `30s` | QUIC keepalive (h3 only). A negative value disables it |
-| `network_list` | list | — | tcp+udp | L4 protocols routed through the tunnel |
+| `network_list` | `tcp` \| `udp` \| list | — | both | L4 protocols routed through the tunnel |
 
 ¹ Required for `profile=cloudflare`; optional for `standard`.
 ² At least one of `ip`/`ipv6` is required.
@@ -863,7 +887,12 @@ the WARP endpoint. All optional:
 | `fallback_delay` | duration | happy-eyeballs delay |
 | `network_strategy` / `network_type` / `fallback_network_type` | | multi-network strategies |
 
-The full list is the shared `DialerOptions` in `option/outbound.go`.
+One more field has a default of its own: `udp_fragment`. On `masque` fragmentation of outer
+datagrams is allowed, `false` forbids it. The full list is in the
+[upstream Dial Fields docs](../docs/configuration/shared/dial.md).
+
+With `detour` the socket fields (`bind_interface`, `routing_mark`, `connect_timeout`, `udp_fragment`
+and others) have no effect and give no error — [the list](lx-block.md#what-detour-does-not-apply).
 
 ## 3.4 Profiles — what `profile` switches
 
@@ -872,11 +901,11 @@ userspace stack, the pumps) is profile-independent.
 
 | Aspect | `cloudflare` (default) | `standard` ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) |
 |--------|------------------------|-----------------------|
-| `:protocol` (h3) / `cf-connect-proto` (h2) | `cf-connect-ip` | `connect-ip` |
-| Extended CONNECT settings | tolerate absence (WARP does not send it) | require |
+| `:protocol` (h3) / `cf-connect-proto` (h2) | `cf-connect-ip` | `connect-ip`, h3 only |
+| Extended CONNECT settings | not required (WARP does not send them) | required: without them the dial fails with `connect-ip: server didn't enable Extended CONNECT` |
 | default `tls.server_name` | `www.cloudflare.com` | = `server` |
 | default `uri` | `https://cloudflareaccess.com` | none (required) |
-| TLS validation | pin `public_key` (ECDSA) | normal chain by `server_name` |
+| TLS validation | pinning to `public_key` (ECDSA) | normal chain by `server_name` |
 | `private_key`/`public_key` | required | optional |
 
 `standard` targets a self-hosted RFC-compliant CONNECT-IP server and does not
@@ -909,7 +938,7 @@ sends no SNI at all. Why — [masque-explained §2.1](masque-explained.md#21-the
 - `auto` (default) — `h3` first; if the QUIC handshake does not complete within 3 s, `h2`. The
   winning version is remembered ([masque-explained §3](masque-explained.md#3-http3-or-http2)).
 - `h3` — QUIC only.
-- `h2` — HTTP/2 over TCP:443 only; one IP packet = one DATA frame, `mtu` up to 16000. On `h2` the
+- `h2` — HTTP/2 over TCP only; one IP packet = one DATA frame, `mtu` up to 16000. On `h2` the
   ClientHello is guarded by the node's `fragment` / `record_fragment` and the `tls` section of
   `lx.sniff_guard`, on `h3` by the `quic` section
   ([lx-block](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni)).
@@ -929,39 +958,39 @@ The cost of sleep and how it interacts with keepalive are in
 
 The config is rejected at load if:
 
+- `profile` is neither `cloudflare` nor `standard` → `masque: unknown profile: …`;
 - `profile=cloudflare` but `private_key`/`public_key` is missing or unparsable →
   `masque: private_key and public_key are required for the cloudflare profile` /
   `parse private_key` / `parse public_key`;
 - neither `ip` nor `ipv6` is set → `masque: at least one of ip/ipv6 is required`;
+- `ip` or `ipv6` does not parse → `parse ip: …` / `parse ipv6: …`;
 - `vhttp` ∉ {`h3`, `h2`, `auto`} (e.g. the habitual `"tcp"`) →
   `masque: invalid vhttp: … (expected h3, h2 or auto)`;
-- `vhttp=h2` and `mtu > 16000` → `masque: mtu … too large for h2 (max 16000)`;
+- `vhttp=h2` or `auto` and `mtu > 16000` → `masque: mtu … too large for h2 (max 16000)`;
 - `vhttp=h2` and `profile=standard` →
   `masque: vhttp h2 is not implemented for the standard profile`;
 - `profile=standard` without `uri` → `masque: uri is required for the standard profile — set it to the server's CONNECT-IP request URI, e.g. https://<host>/.well-known/masque/ip/*/*/` (checked before `vhttp`, so the text is the same for h2/h3/auto);
-- `public_key` is not an ECDSA key → `public_key is not an ECDSA key`.
+- `public_key` is not an ECDSA key → `parse public_key: public_key is not an ECDSA key`.
 
 ## 3.10 Migrating from the old shape
 
-The flat TLS fields in the table below are accepted; each one logs one deprecation
-line per outbound. A legacy field that disagrees with its replacement is a hard
-error: the core does not silently pick one of the two.
-
-The legacy `network` key for the HTTP version was removed in `v1.14.3-lx.18`: a
-masque outbound carrying it fails to decode with `unknown field "network"`. Rename the
-key to `vhttp`; the values are the same.
+The flat TLS fields in the table below are accepted; a node with any of them logs one
+deprecation line. If `sni` or `fragment_fallback_delay` disagrees with its replacement in
+the `tls` block, the config does not load. The `network` key for the HTTP version is not
+accepted: rename it to `vhttp`; the values are the same.
 
 | Legacy | Current |
 |---|---|
-| `network: "h3"` / `"h2"` — removed | `vhttp: "h3"` / `"h2"` |
+| `network: "h3"` / `"h2"` — not accepted | `vhttp: "h3"` / `"h2"` |
 | `sni` | `tls.server_name` |
 | `skip_cert_verify: true` | `tls.insecure: true` |
 | `fragment: true` | `tls.fragment: true` |
 | `fragment_fallback_delay` | `tls.fragment_fallback_delay` |
 | `record_fragment: true` | `tls.record_fragment: true` |
 
-> ⚠️ The legacy booleans cannot tell "absent" from an explicit `false`, so only a
-> legacy `true` carries over. To turn something off, write the `tls` form.
+> ⚠️ `skip_cert_verify`, `fragment` and `record_fragment` set to `true` win over `false` in
+> the `tls` block: the core cannot tell `false` from an absent key. To turn something off,
+> delete the flat key.
 
 ## 3.11 Examples
 
@@ -976,7 +1005,7 @@ key to `vhttp`; the values are the same.
   "profile": "cloudflare",
   "vhttp": "h3",
   "tls": {
-    "server_name": "www.microsoft.com"   // any neutral high-traffic host (domain-fronting)
+    "server_name": "www.microsoft.com"   // any neutral popular host
   },
   "private_key": "<base64 DER EC private key>",
   "public_key":  "<base64 DER PKIX public key>",
@@ -986,7 +1015,7 @@ key to `vhttp`; the values are the same.
 }
 ```
 
-### WARP over h2 (CONNECT-IP over TCP:443)
+### WARP over h2 (TCP:443)
 
 Same as above with one field changed:
 
@@ -1009,34 +1038,35 @@ Same as above with one field changed:
 }
 ```
 
-(profile=cloudflare, vhttp=h3, `tls.server_name`=`www.cloudflare.com`,
-uri=`https://cloudflareaccess.com`, mtu=1280, idle_timeout=off,
-keep_alive_period=30s, network_list=tcp+udp — all default. Remember the top-level
-`dns` block.)
+Everything else is default: `profile: cloudflare`, `vhttp: auto`, `tls.server_name:
+www.cloudflare.com`, `uri: https://cloudflareaccess.com`, `mtu: 1280`, `idle_timeout` off,
+`keep_alive_period: 30s`, `network_list` tcp and udp. The top-level `dns` block is needed here
+too.
 
 ## 3.12 Common footguns
 
-1. **`vhttp` ≠ tcp/udp.** On `masque`, `vhttp` is the HTTP version (h3/h2). The
-   tcp/udp list is `network_list`. `"vhttp": "tcp"` is a fail-fast error. On every
-   other outbound the tcp/udp list is called `network`.
+1. **`vhttp` is the HTTP version, not tcp/udp.** `"vhttp": "tcp"` is a load error. The
+   tcp/udp list is `network_list` here and `network` on every other outbound.
 2. **Top-level `dns` block is required.** Without it, domain traffic through the
    tunnel does not resolve.
 3. **The exit IP changes** after idle-suspend/reconnect: WARP anycast hands out
    different edge addresses per new connection. The internal `ip`/`ipv6` stays
    stable.
-4. **`tls.insecure: true`** removes public-key pinning entirely. When WARP SNI is
-   masqueraded, pinning is the only defense left, so `insecure` is for debugging only.
-5. **`keep_alive_period` vs `idle_timeout`.** How they differ:
+4. **`tls.insecure: true` removes key pinning entirely.** For the `cloudflare` profile it is
+   the only check of the server, so `insecure` is for debugging only.
+5. **`keep_alive_period` keeps the tunnel up, `idle_timeout` puts it to sleep.** Details:
    [§3.8](#38-idle-suspend--keepalive).
 
-**📖 Status.** Verified end-to-end on a device over Wi-Fi and LTE: `warp=on`, traffic
+Verified end-to-end on a device over Wi-Fi and LTE: `warp=on`, traffic
 flows over both `h3` and `h2`, idle-suspend and the self-healing reconnect work.
 
 ---
 
 # 4. gRPC transport
 
-> 🧭 An upstream transport with no explanatory section; only the `service_name` forms where our behaviour differs from upstream are listed here.
+The transport is upstream's, its fields are described in the [upstream V2Ray Transport
+docs](../docs/configuration/shared/v2ray-transport.md#grpc). Below are only the `service_name`
+forms, where the fork differs from upstream.
 
 The gRPC transport (`"transport": { "type": "grpc" }`) needs no build tag: our builds
 ship the lite implementation (`v2raygrpclite`). The full `grpc-go` one is built under
@@ -1063,25 +1093,18 @@ leading `/`.
 | `/a b/Tun` | `/a%20b/Tun` | `a%20b` / `Tun` | per-segment `PathEscape` |
 | `/a/b/Tun\|TunMulti` | `/a/b/Tun` | `a/b` / `Tun` | multi tail dropped, as Xray does |
 
-There is no new option and no validation: the form is chosen by the content of
-`service_name`, the way Xray does it.
-
-**Notes.**
+There is no separate option and no validation: the form is chosen by the content of
+`service_name`, as in Xray.
 
 1. The `with_grpc` client does not escape the path for the no-leading-`/` form: it
    sends `"/" + name + "/Tun"` raw, so `a/b` goes out as `/a/b/Tun`. That is
-   upstream behaviour and we did not change it. The difference only shows up for
-   such a name that itself contains `/`.
+   upstream behaviour. The difference only shows up for a name that contains `/`.
 2. Our lite server compares the decoded path, so it is more lenient than Xray: a
    server configured with `service_name: "a/b"` accepts both `/a%2Fb/Tun` and
    `/a/b/Tun`. An Xray server compares strictly, so pick the same form on both ends.
-3. **Symptom of a form mismatch** against an Xray server:
-   `v2ray-grpc: unexpected status: 404 Not Found`. The dial reached the server, and
-   the server rejected it on the path.
-
-**📖 Status.** Implemented and covered by unit and client↔server tests. Not yet run
-against a live Xray: the wire path was checked against the Xray and grpc-go source.
-Available since `v1.14.1-lx.8`.
+3. Symptom of a form mismatch against an Xray server:
+   `v2ray-grpc: unexpected status: 404 Not Found`. The dial reached the server, and the server
+   rejected it on the path.
 
 ---
 
@@ -1100,11 +1123,11 @@ added or changed.
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `enabled` | bool | `false` | Use REALITY instead of regular certificate verification ([upstream](../docs/configuration/shared/tls.md#reality-fields)) |
-| `public_key` | base64url, 32 bytes | — | The server's X25519 public key (Xray `publicKey`) |
+| `enabled` | bool | `false` | Use REALITY instead of regular certificate verification. Needs `utls.enabled: true` ([upstream](../docs/configuration/shared/tls.md#reality-fields)) |
+| `public_key` | base64url without `=`, 32 bytes | — | The server's X25519 public key (Xray `publicKey`) |
 | `short_id` | hex, up to 8 bytes | — | Client tag (Xray `shortId`) |
 | `key_share` | `""` \| `"hybrid"` \| `"classical"` | `""` | Key share form in the ClientHello ([§5.2](#52-fingerprints-and-the-hybrid-key-share)) |
-| `client_version` | string `"X.Y.Z"`, each number 0–255 | unset = `26.3.27` | The client version the server compares with its `minClientVer` / `maxClientVer`. Set it only for a server whose operator chose other bounds, for example `"0.0.1"`. Digits only, no leading zeros |
+| `client_version` | string `"X.Y.Z"`, each number 0–255 | unset = `26.3.27` | The client version the server compares with its `minClientVer` / `maxClientVer`. Set it only if the server's operator chose other bounds: `"0.0.1"`. Digits only, no leading zeros |
 
 | `key_share` | ClientHello | Works against |
 |---|---|---|
@@ -1126,13 +1149,13 @@ key share before `X25519`. The core does not substitute the fingerprint.
 
 | `fingerprint` | Key share in the ClientHello | Xray ≥ v26.9.8 | Preset source |
 |---|---|---|---|
-| `chrome` and the upstream `chrome_*` | GREASE, **X25519MLKEM768**, X25519 | passes | metacubex/utls, Chrome 133 |
-| `chrome_155` | GREASE, **X25519MLKEM768**, X25519 | passes | utls-lx fork, Chrome 155: opt-in, adds ML-DSA signature schemes and `trust_anchors`; `chrome` stays 133 |
-| `firefox` | **X25519MLKEM768**, X25519 | passes | utls-lx fork, Firefox 148 |
-| `safari` | **X25519MLKEM768**, X25519 | passes | utls-lx fork, Safari 26.3 |
+| `chrome` and the upstream `chrome_*` | GREASE, X25519MLKEM768, X25519 | passes | metacubex/utls, Chrome 133 |
+| `chrome_155` | GREASE, X25519MLKEM768, X25519 | passes | utls-lx fork, Chrome 155: opt-in, adds ML-DSA signature schemes and `trust_anchors`; `chrome` stays 133 |
+| `firefox` | X25519MLKEM768, X25519 | passes | metacubex/utls, Firefox 148 |
+| `safari` | X25519MLKEM768, X25519 | passes | metacubex/utls, Safari 26.3 |
 | `edge`, `ios`, `android`, `360`, `qq` | X25519 only | rejected | no presets with the hybrid exist |
 | `random` | as the drawn preset: `chrome`, `firefox` or `safari` | passes | pool without `edge`/`ios` |
-| `randomized` | **X25519MLKEM768**, X25519, P-256; ALPN always | passes | `HelloRandomizedALPN` with the hybrid always on; the rest stays random |
+| `randomized` | X25519MLKEM768, X25519, P-256; ALPN always | passes | `HelloRandomizedALPN` with the hybrid always on; the rest stays random |
 
 `AuthKey` is computed from the key the server will choose: pure X25519 if present in
 `key_share`, otherwise the X25519 part of the hybrid. The client version in the session
@@ -1153,19 +1176,22 @@ Upstream `tls` keys; in the fork they also apply to REALITY.
 | `record_fragment` | bool | `false` | The same cut points, each its own TLS record, one packet ([upstream](../docs/configuration/shared/tls.md#record_fragment)) |
 | `fragment_fallback_delay` | duration | `500ms` | The pause used when the ACK wait time cannot be computed ([upstream](../docs/configuration/shared/tls.md#fragment_fallback_delay)) |
 
-There is no default under `detour`: without the `lx.sniff_guard` block the ClientHello is
-split only where the node sets `fragment` or `record_fragment`, through a `detour` too.
-The `lx.sniff_guard` block configures protection against relays that reroute by SNI
-([lx-block](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni)). A node's
-explicit value, `"record_fragment": false` included, wins over the block unless the block
-sets `"override": true`. Only the handshake is fragmented. How the ClientHello is split
-under `detour` overall:
-[lx-config §9](lx-config.md#9-clienthello-under-detour--no-default).
+There is no default under `detour`: without the `lx.sniff_guard` block the ClientHello is split only
+where the node sets `fragment` or `record_fragment`. Under a `detour` with no kernel socket below,
+the [`lx.detour.strip`](lx-block.md#lxdetourstrip--filters-for-a-node-without-a-kernel-socket)
+filter drops the node's `fragment` by default, while `record_fragment` stays. The `lx.sniff_guard`
+block configures protection against relays that reroute by SNI
+([lx-block](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni)). A node's explicit value,
+`"record_fragment": false` included, wins over the block unless the block sets `"override": true`.
+Only the handshake is fragmented. How the ClientHello is split under `detour` overall: [lx-config
+§9](lx-config.md#9-clienthello-under-detour--no-default).
 
 ## 5.4 REALITY validation errors (verbatim)
 
 | Config | Error |
 |--------|-------|
+| `utls` missing or `enabled: false` | `uTLS is required by reality client` |
+| `tls.spoof` or `tls.spoof_method` together with REALITY | `spoof is unsupported in reality` |
 | `public_key` not base64url | `decode public_key: …` |
 | `public_key` not 32 bytes | `invalid public_key` |
 | `short_id` longer than 8 bytes | `invalid short_id` |
@@ -1192,22 +1218,23 @@ mlkem768x25519plus.<native|xorpub|random>.<0rtt|1rtt>[.<padding>…].<key>[.<key
 | method | `mlkem768x25519plus` | the only one; must match the server |
 | appearance | `native` \| `xorpub` \| `random` | how the layer looks on the wire: records shaped like TLS 1.3 / plus XOR of the public keys / a fully random stream |
 | rtt | `0rtt` \| `1rtt` | a reusable server ticket / a full handshake on every connection |
-| padding | `p-min-max` blocks, dot-separated | segments shorter than 20 characters before the first key; even blocks are lengths (probability %, from, to bytes), odd blocks are gaps (probability %, from, to ms); the first block needs `p ≥ 100` and `min`/`max ≥ 35`; the sum of maxima ≤ 65553; `1rtt` only |
+| padding | `p-min-max` blocks, dot-separated | segments shorter than 20 characters before the first key; even blocks are lengths (probability %, from, to bytes), odd blocks are gaps (probability %, from, to ms); the first block needs `p ≥ 100` and `min`/`max ≥ 35`; the sum of maxima ≤ 65553. Goes out with every full handshake: on each connection in `1rtt`, on the first one and after the ticket expires in `0rtt` |
 | key | base64url | the server's public key: X25519 (32 bytes) or ML-KEM-768 (1184 bytes, ~1579 characters); one or several |
 
 Padding default when no blocks are given: lengths `100-111-1111.50-0-3333`, gaps `75-0-111`.
-The server half (`decryption`) is not ported.
+The server half (`decryption`) is not supported.
 
-Verified on a device on the subscription that prompted the field (`v1.14.0-lx.18`): 10 nodes that
-were dead without it came up (6 of 8 WS, 4 of 4 gRPC), and nothing changed in the other transport
-groups. In the field the `native.0rtt` form is seen; `1rtt` with padding and `xorpub`/`random`
-parse and build, but no live server with them has been met yet.
+Verified on a device on a live subscription with the `native.0rtt` form: 10 nodes that did not
+connect without `encryption` came up (6 of 8 WS, 4 of 4 gRPC).
 
 ## 5.6 `encryption` validation errors (verbatim)
 
+The outbound puts `parse encryption: ` in front of the string-parsing texts and
+`initialize encryption: ` in front of the padding errors.
+
 | Config | Error |
 |--------|-------|
-| empty string after trimming | `empty encryption string` |
+| a string of spaces only | `empty encryption string` |
 | fewer than four segments | `invalid encryption string: expected at least method.appearance.rtt.key, got N segments` |
 | method other than `mlkem768x25519plus` | `unsupported encryption method: X (only mlkem768x25519plus exists)` |
 | appearance outside the set | `unknown encryption appearance: X (expected native\|xorpub\|random)` |
@@ -1216,7 +1243,7 @@ parse and build, but no live server with them has been met yet.
 | key not base64url | `invalid encryption key (not base64url): X` |
 | key neither 32 nor 1184 bytes | `invalid encryption key length: N (expected 32 or 1184)` |
 | no keys at all | `no encryption keys in encryption string` |
-| padding block not `a-b-c` | `invalid padding lenth/gap parameter: X` (spelling as in the reference implementation) |
+| padding block not `p-min-max` | `invalid padding lenth/gap parameter: X` (spelling as in the reference implementation) |
 | first padding block below the threshold | `first padding length must not be smaller than 35` |
 | sum of padding maxima above the threshold | `total padding length must not be larger than 65553` |
 
@@ -1263,17 +1290,18 @@ and [§5.8](xray-protocols-explained.md#58-example-xray-and-sing-box-lx).
 
 # 6. TrustTunnel outbound and inbound
 
-> Built into the desktop and router release binaries since lx.21: the `with_trusttunnel`
-> tag is in `LX_TAGS`. HTTP/3 also needs `with_quic`, which is in the set too. The
-> Android AAR does not carry the tag. A custom build without it rejects both types at load
-> time: `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel`.
+> 🧭 How TrustTunnel works, what an intermediary sees and how the fork differs from the official client: [trusttunnel-protocols-explained](trusttunnel-protocols-explained.md); typical failures are there too, [§6.5](trusttunnel-protocols-explained.md#65-typical-failures). This chapter holds only fields, defaults and errors.
+
+Every release build carries TrustTunnel: the tags `with_trusttunnel` and `with_quic` (needed for
+HTTP/3) are in `LX_TAGS` and in the Android AAR. A custom build without `with_trusttunnel` rejects
+both types at load time; the error text is in ["Features and build tags"](#features-and-build-tags).
 
 ## 6.1 What it is
 
 TrustTunnel is the AdGuard VPN protocol, licensed under Apache-2.0. The wire specification
 is [`PROTOCOL.md` v1.0](https://github.com/TrustTunnel/TrustTunnel/blob/master/PROTOCOL.md)
 in the official repository `TrustTunnel/TrustTunnel`. The protocol runs HTTP/2 over TLS or
-HTTP/3 over QUIC to a real domain, with a proxy `CONNECT` and Basic auth inside.
+HTTP/3 over QUIC to the server's domain, with a proxy `CONNECT` and Basic auth inside.
 Every TCP connection is a `CONNECT host:port` stream, every UDP session a
 `CONNECT _udp2` stream carrying framed datagrams; all streams of a node share one
 session. The `trusttunnel` outbound talks to the official endpoint
@@ -1332,16 +1360,17 @@ padding, so TLS-in-TLS of a proxied HTTPS connection stays visible to traffic an
 
 ## 6.4 Session behaviour
 
-- **The dial waits for the server's answer.** 200 → a connection; anything else is an
-  error from the dial with the code and `X-Warning`, e.g.
-  `trusttunnel: server responded 502 Bad Gateway: 300 - Connection failed for some reason`
-  or `trusttunnel: server responded 407 Proxy Authentication Required`. A 403/404/405/407
-  also tears the session down.
+- **The dial waits for the server's answer.** 200 → a connection; anything else is an error from the
+  dial with the code and `X-Warning`:
+  `trusttunnel: server responded 502 Bad Gateway: 300 - Connection failed for some reason` or
+  `trusttunnel: server responded 407 Proxy Authentication Required`. A 403/404/405/407 also tears
+  the session down.
 - **No keepalive, no timers while idle.** No HTTP/2 PING, no QUIC keepalive. The HTTP/3
   session's QUIC idle timeout is a fixed 600 s, the endpoint's own
   `client_listener_timeout_secs`; the idle window below applies on top of it. If a session has been silent for longer than
   the idle window, it is treated as stale: the next `CONNECT` on it gets 3 s, then the session is rebuilt and the
-  `CONNECT` repeated once within the caller's deadline.
+  `CONNECT` repeated once within the caller's deadline. With `idle_timeout: "0"` the stale
+  window is 5 minutes.
 - **One session per node.** At the endpoint's stream limit (1000 on HTTP/2, 4096 on
   HTTP/3) a dial waits for a free stream within its deadline; no second session is opened.
 - **Network change** (`InterfaceUpdated`) drops the session; QUIC migration is off on
@@ -1352,9 +1381,10 @@ padding, so TLS-in-TLS of a proxied HTTPS connection stays visible to traffic an
   For UDP DNS that does not leak, detour the resolver through the node itself.
 - **IPv6 inside `::/96`** (including `::1`) cannot be carried by a UDP frame: 12 zero bytes
   mean IPv4 in the frame format, and the official endpoint decodes them the same way.
-- The node identifies itself as `user-agent: <platform> sing-box-lx` (`Mac`, `Windows`,
-  `Linux`, `Android`, `iOS`) and sends `sing-box-lx` as the application name in every UDP
-  frame.
+- **The node names its platform and core.** A TCP `CONNECT` carries `user-agent: <platform>
+  sing-box-lx` (`Mac`, `Windows`, `Linux`, `Android`, `iOS`), every UDP frame the application
+  name `sing-box-lx`. The `_udp2` stream has the user agent `<platform> _udp2`, `_check` has
+  `<platform> unknown`.
 
 ## 6.5 Outbound key mapping
 
@@ -1412,12 +1442,13 @@ source. When the client sends a zero source, the session address becomes the sou
   official endpoint answers. With a `sniff` route action the router reads before dialing,
   so the 200 goes out early and a later dial failure is a plain stream close.
 - **Refused credentials** → 407 + `proxy-authenticate: Basic realm=Authorization Required`;
-  the log line names the source address, never the credentials.
+  the log line names the source address, without the credentials.
 - **Not the AdGuard product.** No rules by `client_random`, no subscription endpoint, no
   ping / speed-test hosts, no reverse proxy, no ICMP (`CONNECT _icmp` → 404). Every
   non-tunnel request (a browser, a scanner) gets 404 with an empty body and no
   `proxy-authenticate`. HTTP/1.1 is not served.
-- **`allow_private_network_connections = false` of the endpoint** is a route rule here:
+- **A route rule closes private networks.** It replaces the official endpoint's
+  `allow_private_network_connections = false`:
 
 ```json
 { "route": { "rules": [ { "inbound": "tt-in", "ip_is_private": true, "action": "reject" } ] } }
@@ -1494,11 +1525,8 @@ and this fork.
 }
 ```
 
-A loopback stand with the official endpoint and client lives in
-[`lx-test/trusttunnel/`](../lx-test/trusttunnel/README.md). The official client connects
-loopback destinations directly, bypassing the tunnel, so `check-in` reaches the origin by the
-name `localhost` (`curl --socks5-hostname`): the domain goes into the `CONNECT` and is resolved
-by our inbound.
+> 📖 A loopback stand with the official endpoint and client:
+> [`lx-test/trusttunnel/`](../lx-test/trusttunnel/README.md).
 
 ---
 
@@ -1509,11 +1537,13 @@ by our inbound.
   `encryption`, `lxd`, observability).
 - **[lx-energy.md](lx-energy.md)** — the energy model, idle-suspend timelines and the
   recommended mobile configuration (relevant to AWG and MASQUE endpoint suspend).
-- **[xray-protocols-explained.md](xray-protocols-explained.md)** — how XHTTP, REALITY,
-  Vision and VLESS `encryption` work and how the fork supports them;
-  **[amneziawg-explained.md](amneziawg-explained.md)** — the same for AmneziaWG,
-  including the MTU budget.
-- Feature specs: [XHTTP](../SPECS/FEATURES/002-XHTTP/), [AWG](../SPECS/FEATURES/003-AWG/),
-  [MASQUE/WARP](../SPECS/FEATURES/009-MASQUE_WARP/), [REALITY](../SPECS/FEATURES/017-REALITY/),
-  [VLESS_ENCRYPTION](../SPECS/FEATURES/012-VLESS_ENCRYPTION/),
-  [TRUSTTUNNEL](../SPECS/FEATURES/018-TRUSTTUNNEL/).
+- **[xray-protocols-explained.md](xray-protocols-explained.md)** — how XHTTP, REALITY, Vision and
+  VLESS `encryption` work and how the fork supports them. The same for the other protocols:
+  [amneziawg-explained.md](amneziawg-explained.md), [masque-explained.md](masque-explained.md),
+  [trusttunnel-protocols-explained.md](trusttunnel-protocols-explained.md).
+- Feature specs: [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md),
+  [AmneziaWG](../SPECS/FEATURES/003-AWG/FEATURE.md), [MASQUE /
+  WARP](../SPECS/FEATURES/009-MASQUE_WARP/FEATURE.md),
+  [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md), [VLESS
+  `encryption`](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md),
+  [TrustTunnel](../SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.md).

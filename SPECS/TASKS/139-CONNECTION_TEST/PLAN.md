@@ -6,10 +6,23 @@ A §3.6 "bridge" (a seam in `.proto` under `// lx:`, a handler behind
 `with_lx_command`, a stub twin, a wrapper in `CommandClient`) plus a
 **trace**: a stage holder in ctx and one-line insertions at pipeline points
 that write into it only when it is present. Models: `GetURLViaOutbound`
-(058) — error model, body clamp, per-call HTTP client;
-`dnstrack.QueryTrace` (035) — holder in an ancestor ctx, write-once
+([058](../058-GET_URL_VIA_OUTBOUND/SPEC.md)) — error model, body clamp, per-call HTTP client;
+`dnstrack.QueryTrace` ([035](../035-DNS_GROUP_OBSERVABILITY/SPEC.md)) — holder in an ancestor ctx, write-once
 attribution, snapshot at emit. The bridge is the §3.6 part; the trace is
 lx logic under §3.2–3.3, with its merge cost and releases in SPEC §9–10.
+
+## Contents
+
+- [1. Trace holder — `common/lxtrace`](#1-trace-holder--commonlxtrace)
+- [2. Handler](#2-handler)
+- [3. Capture points](#3-capture-points)
+- [4. Root](#4-root)
+- [5. Findings](#5-findings)
+- [6. libbox and CLI](#6-libbox-and-cli)
+- [7. Wire](#7-wire)
+- [8. STUN test through the router (§3.5)](#8-stun-test-through-the-router-35)
+- [9. Network quality test through the router (§3.6)](#9-network-quality-test-through-the-router-36)
+- [Upstream touch zone](#upstream-touch-zone)
 
 ## 1. Trace holder — `common/lxtrace`
 
@@ -57,7 +70,7 @@ func (s *Stage) LostRace(winner *Stage)           // SKIPPED + lost_race=<winner
 `daemon/started_service_conntest_lx.go` + stub. Steps:
 
 1. **Validation** (errors of SPEC §3.2): URL, node tag in both managers
-   (as in 058), inbound tag, `depth`/`appDNS`/`network` combinations,
+   (as in [058](../058-GET_URL_VIA_OUTBOUND/SPEC.md)), inbound tag, `depth`/`appDNS`/`network` combinations,
    concurrency limit (a semaphore of 4).
 2. **Test ctx:** the per-call stream ctx + the overall timeout (default
    15 s, ceiling 60 s) + `lxtrace.With`.
@@ -84,7 +97,7 @@ func (s *Stage) LostRace(winner *Stage)           // SKIPPED + lost_race=<winner
    error from `onClose` is a route or dial refusal (including `reject` and
    "missing fakeip record", which never reach the tracker). The client side
    is the transport of the test's HTTP client.
-   **Through a node:** the node's `DialContext`, as in 058.
+   **Through a node:** the node's `DialContext`, as in [058](../058-GET_URL_VIA_OUTBOUND/SPEC.md).
    The `dial` stage of the first hop opens around the outbound
    `DialContext` / `DialSerialNetwork` in `route/conn.go` (`NewConnection`,
    `NewPacketConnection`); nested hops open it in
@@ -93,7 +106,7 @@ func (s *Stage) LostRace(winner *Stage)           // SKIPPED + lost_race=<winner
    instead was rejected: the wrapper sees only the first bytes from the
    remote side, so for header-only protocols (VLESS, Trojan) it never
    learns that the tunnel is up.
-6. **The test's HTTP client** — as in 058 (per-call client, certificate
+6. **The test's HTTP client** — as in [058](../058-GET_URL_VIA_OUTBOUND/SPEC.md) (per-call client, certificate
    store on Android, `DisableKeepAlives`, body clamp) plus
    `httptrace.ClientTrace`: `TLSHandshakeStart/Done` → `target_tls`,
    `GotFirstResponseByte` → `first_byte`, the response → `http`.
@@ -115,7 +128,7 @@ to "not evaluated".
 | `chain` | `protocol/chain` (our package) | positions and links |
 | `transport` XHTTP | `transport/v2rayxhttp` (our package) | method, path, mode, status |
 | `auth` / `quic` for MASQUE, TrustTunnel | `protocol/masque`, `protocol/trusttunnel` (our packages) | CONNECT status |
-| `wake`, `wg_handshake` | lx code of the WG/AWG endpoint (SPEC 020, 114) | wake from suspend; handshake — from the peer's `LastHandshake` before and after |
+| `wake`, `wg_handshake` | lx code of the WG/AWG endpoint ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), 114) | wake from suspend; handshake — from the peer's `LastHandshake` before and after |
 | `dns` (server, group, probes) | `dns/client_log.go` (lx) | the same collection as for `QueryEvent`, but into the trace and without the subscriber gate |
 | `proxy_header` | lx code of the handler | synthesized from the node type: for VLESS/VMess/Trojan/Shadowsocks after `tls`/`transport` — `NO_ACK` |
 | `target_tls`, `first_byte`, `http` | handler | `httptrace` |
@@ -191,7 +204,7 @@ finding. Unit-tested on synthetic traces.
 - `experimental/libbox/command_client_conntest_lx.go` + types: the request
   with setters, handler, session with `Cancel`, stage/result/finding with
   getters, attribute iterators. Shape — after upstream `StartSTUNTest`.
-- The 038 guard over the `CommandClient` surface — no exceptions.
+- The [038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md) guard over the `CommandClient` surface — no exceptions.
 - `cmd/sing-box/cmd_api_connection_test_lx.go`: `api connection-test`,
   printing the tree by `parent`.
 
@@ -269,7 +282,7 @@ submodule.
 | `dns/transport/fakeip/store.go` | 1 |
 | `route/route.go` | 1 (`Routed`, before the trackers) |
 | `route/conn.go` | 1–2 |
-| `protocol/wireguard/endpoint.go` | 2 (next to the SPEC 020 lx blocks) |
+| `protocol/wireguard/endpoint.go` | 2 (next to the [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) lx blocks) |
 
 Every insertion is a one-line `lxtrace` call. The same table by release is
 SPEC §10. The most conflict-prone spots on merge are `exchangeWithRules` in

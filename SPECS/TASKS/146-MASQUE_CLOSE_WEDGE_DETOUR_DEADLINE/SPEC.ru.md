@@ -7,14 +7,14 @@
 | Поле | Значение |
 |------|----------|
 | Тип | B (bug) — `Box.Close` виснет навсегда за `masque.Outbound.Close`, если в момент остановки идёт сборка h3-туннеля через detour |
-| Статус | D (done) — 2026-11-01: код и юниты red/green в дереве; на устройстве репортёра не прогонялось; закрыта владельцем 2026-11-14 |
+| Статус | D (done) — выпущено в `v1.14.4-lx.28`; 2026-11-01: код и юниты red/green в дереве; на устройстве репортёра не прогонялось; закрыта владельцем 2026-11-14 |
 | Ветка | `lx` |
 | Build-tag | — (ядро `protocol/masque`, собирается всегда) |
 | Источник | Два пака поддержки LxBox 2026-11-01 (ядро `v1.14.4-lx.26`, Android): дамп горутин сторожа остановки §668, один и тот же стек в обоих |
-| Связано | [#61](https://github.com/Leadaxe/sing-box-lx/issues/61) (следствие: `initialize cache-file: timeout` на следующем старте — второй слой [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.ru.md)), [#50](https://github.com/Leadaxe/sing-box-lx/issues/50) (тот же класс отказа, репортёр называл WARP-endpoint'ы — по решению владельца считается этим же случаем), [074](../074-MASQUE_VHTTP_AUTO/SPEC.ru.md) (в `auto` h3-нога отвязана от вызывающего ровно по этой причине — фиксированный `vhttp: h3` оставался синхронным), [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) (соседние ожидания без предела), [136](../136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.ru.md) (та же семья: мьютекс поверх сетевого вызова на пути жизненного цикла) |
+| Связано | [#61](https://github.com/Leadaxe/sing-box-lx/issues/61) (следствие: `initialize cache-file: timeout` на следующем старте — второй слой [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.ru.md)), [#50](https://github.com/Leadaxe/sing-box-lx/issues/50) (тот же класс отказа, репортёр называл WARP-endpoint'ы — по решению владельца считается этим же случаем), [074](../074-MASQUE_VHTTP_AUTO/SPEC.ru.md) (в `auto` h3-нога отвязана от вызывающего по этой причине — фиксированный `vhttp: h3` оставался синхронным), [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) (соседние ожидания без предела), [136](../136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.ru.md) (тот же класс: мьютекс поверх сетевого вызова на пути жизненного цикла) |
 
 Остановка ядра не завершается: `Box.Close` стоит на `runMu` masque-outbound'а, который держит
-dial, а dial не вернётся никогда. Приложение по потолку бросает остановку, старый Box остаётся
+невозвращающийся dial. Приложение по потолку прекращает ждать остановку, старый Box остаётся
 в процессе, `cache.db` под его блокировкой, и следующий старт падает (#61).
 
 ## 1. Картина из дампа
@@ -32,11 +32,11 @@ dial, а dial не вернётся никогда. Приложение по п
 
 Цепочка замыкается так:
 
-1. `ensureSession` держит `runMu` на весь сетевой `connect` (так задумано SPEC 021: одна сборка
+1. `ensureSession` держит `runMu` на весь сетевой `connect` (так задумано [SPEC 021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md): одна сборка
    туннеля на разрыв).
 2. При фиксированном `vhttp: h3` `connect` зовёт `connectH3WithBudget(ctx, 0)` синхронно
-   (отвязана от вызывающего только h3-нога `auto`, SPEC 074).
-3. quic-go получает чужой `PacketConn` (`createdConn == false`) и **никогда его не закрывает**.
+   (отвязана от вызывающего только h3-нога `auto`, [SPEC 074](../074-MASQUE_VHTTP_AUTO/SPEC.ru.md)).
+3. quic-go получает чужой `PacketConn` (`createdConn == false`) и не закрывает его.
    Когда одноразовый транспорт гаснет (`conn.run()` вернулся — хендшейк не прошёл за дефолтные 5 с
    или dial отменён), `Transport.Close` делает `conn.SetReadDeadline(time.Now())` и ждёт
    `<-t.listening`, пока слушатель выйдет из `ReadPacket`.
@@ -46,9 +46,9 @@ dial, а dial не вернётся никогда. Приложение по п
 5. `Transport.Close` не возвращается → `errChan` в `doDial` не получает результат → `DialEarly`
    не возвращается (и отмена контекста не помогает: после `ctx.Done()` `doDial` всё равно ждёт
    `errChan`) → `connectH3WithBudget` не доходит до `udpConn.Close()`, который разбудил бы
-   слушателя → `runMu` не отпускается → `Outbound.Close` стоит вечно.
+   слушателя → `runMu` не отпускается → `Outbound.Close` не завершается.
 
-XUDPConn и vless.Conn честно сообщают `NeedAdditionalReadDeadline() == true`; транспорты
+XUDPConn и vless.Conn сообщают `NeedAdditionalReadDeadline() == true`; транспорты
 (`v2raywebsocket.Client.upgrade`, gRPC, XHTTP) по этому признаку заворачивают conn в
 `deadline.NewConn` для себя. masque признак не проверял.
 
@@ -71,9 +71,9 @@ XUDPConn и vless.Conn честно сообщают `NeedAdditionalReadDeadline
 
 ### 2.2 `Close` не ждёт dial
 
-`runMu` остаётся сериализатором сборки туннеля и по-прежнему держится через сеть. Состояние
-(`sess`, `closed`, новый `connectCancel`) переезжает под отдельный `stateMu`, который никогда не
-держится через I/O:
+`runMu` остаётся сериализатором сборки туннеля и держится на время сетевого вызова. Состояние
+(`sess`, `closed`, `connectCancel`) хранится под отдельным `stateMu`, который не
+держится на время I/O:
 
 - `ensureSession` строит `connectCtx` от контекста вызывающего, регистрирует его отмену в
   `connectCancel`, ведёт `connect` под ним и снимает регистрацию по выходу;
@@ -84,10 +84,10 @@ XUDPConn и vless.Conn честно сообщают `NeedAdditionalReadDeadline
 - `teardownSession` чистит `sess` под `stateMu`.
 
 Для dial'а это означает отмену контекста при остановке ядра: вызывающий получает ошибку, а не
-туннель, что и ожидается от закрывающегося outbound'а. В `auto` отмена вызывающим по-прежнему не
-считается вердиктом о ноге (SPEC 108).
+туннель, что и ожидается от закрывающегося outbound'а. В `auto` отмена вызывающим не
+считается вердиктом о ноге ([SPEC 108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md)).
 
-Корень в quic-go (`Transport.Close` одноразового транспорта ждёт слушателя, не закрывая чужой
+Причину в quic-go (`Transport.Close` одноразового транспорта ждёт слушателя, не закрывая чужой
 conn) не трогаем: пин не правим, апстриму не предлагаем (бан). Апстримные hysteria2/tuic отдают
 quic-go detour-conn тем же способом и несут тот же латентный дефект — вне скоупа форка.
 
@@ -104,7 +104,7 @@ quic-go detour-conn тем же способом и несут тот же ла�
     вызывающий получает `errOutboundClosed`.
 - `go test -race ./protocol/masque/` под тегами сборки — зелёный; `go vet`, gofmt.
 - Устройство (LxBox): конфиг репортёра — пинг узла «WARP (MASQUE) h3» с `detour` через vless+ws,
-  Stop во время пинга → `Stopped` без `stuck at closeCommandServer` в журнале, следующий Start без
+  Stop во время пинга → `Stopped` без `stuck at closeCommandServer` в логе, следующий Start без
   `initialize cache-file: timeout`. За репортёром.
 
 ## 4. Файлы

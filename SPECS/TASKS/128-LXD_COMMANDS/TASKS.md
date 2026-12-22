@@ -9,5 +9,5 @@
 - [x] 3. Routes `GET/POST /admin/commands[/{name}]`; audit
 - [x] 4. Tests: validation, outcome, environment, `409`+detached+restart+`lost`, routes/`400`/`404`, directory and cleanup
 - [x] 5. lxd-daemon EN/RU (§3, §8.5, §10), changelog, FEATURE, Roadmap; IMPLEMENTATION_REPORT; status I
-- [ ] 6. The OpenWrt installer writes `commands.update` — after 129
-- [ ] 7. Live check on the router (together with 127/129): `"echo": "echo $LXD_PLATFORM"` → `POST` → `GET` = `linux-arm64`, `exit_code: 0`. 2026-10-12: RouteRich runs a test build with `commands` (`update`, `echo`) in `daemon.json` — the daemon started, the `/root/commands/` directory was created; `POST`/`GET` — through the launcher, once it gets support
+- [x] 6. The OpenWrt installer writes `commands.update` — done together with [129](../129-LXD_UPDATE/SPEC.md)
+- [ ] 7. Live check on the router (together with [127](../127-LXD_INFO_PLATFORM/SPEC.md)/[129](../129-LXD_UPDATE/SPEC.md)): `"echo": "echo $LXD_PLATFORM"` → `POST` → `GET` = `linux-arm64`, `exit_code: 0`. 2026-10-12: RouteRich runs a test build with `commands` (`update`, `echo`) in `daemon.json` — the daemon started, the `/root/commands/` directory was created; `POST`/`GET` — through the launcher, once it gets support

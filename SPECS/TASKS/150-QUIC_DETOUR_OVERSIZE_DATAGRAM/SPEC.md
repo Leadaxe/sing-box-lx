@@ -2,12 +2,12 @@
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-**Feature:** [009-MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) (origin and the main path); the hysteria2/tuic part is a held patch over upstream files and carries a row in the [004-HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) registry.
+**Features:** [009-MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md) (origin and the main path); the hysteria2/tuic part is a held patch over upstream files and carries a row in the [004-HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) registry · [SNIFF_GUARD](../../FEATURES/019-SNIFF_GUARD/FEATURE.md)
 
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — a QUIC client (`masque` h3, upstream `hysteria2`, `tuic`) dies a few seconds after the handshake when its UDP runs through a stream-tunnelled `detour` |
-| Status | D (done) — 2026-11-02: helper, three seams, red/green units in the tree; the final build on the owner's Mac kept h3 alive through the n009 relay in plain and XUDP packing (4 of 4 pings over 20 s, where it died at 1–5 s before); the second relay of the 2026-11-01 stand (n002) had broken on its own that day (vless TCP ping failed, QUIC through it landed on a foreign key); the reporter's device not run; hysteria2 and tuic through a vless detour verified on a loopback stand with an injected WARP-like ladder (§3): pre-fix binary dies with `short buffer`, fixed one 7 of 7 in both packings; closed by the owner 2026-11-14 |
+| Status | D (done) — released in `v1.14.4-lx.30`; 2026-11-02: helper, three seams, red/green units in the tree; the final build on the owner's Mac kept h3 alive through the n009 relay in plain and XUDP packing (4 of 4 pings over 20 s, where it died at 1–5 s before); the second relay of the 2026-11-01 stand (n002) had broken on its own that day (vless TCP ping failed, QUIC through it landed on a foreign key); the reporter's device not run; hysteria2 and tuic through a vless detour verified on a loopback stand with an injected WARP-like ladder (§3): pre-fix binary dies with `short buffer`, fixed one 7 of 7 in both packings; closed by the owner 2026-11-14 |
 | Branch | `lx` |
 | Build tag | — (`common/lxdatagram`, `protocol/masque` build always; the `protocol/hysteria2` and `protocol/tuic` seams sit under upstream's `with_quic`) |
 | Origin | Telegram report by zomg 2026-11-01 (LxBox 2.25.19-rc.1, core `v1.14.4-lx.28`): the node "WARP (MASQUE) h3" with `detour` through free `[BL]` relays never comes up, while MASQUE h2 and AWG through the same relays work. Stand on the owner's Mac 2026-11-01 against the relays of `igareck/vpn-configs-for-russia`, decisive measurement with a debug build the same evening |
@@ -23,10 +23,18 @@ detour conn kernel semantics: a read into a short buffer returns the truncated h
 and drops the rest, exactly what the OS does on a real socket. Upstream `hysteria2` and `tuic`
 hand quic-go their detour conn through the same read path and get the same wrapper.
 
+## Contents
+
+- [0. In plain words](#0-in-plain-words)
+- [1. Problem](#1-problem)
+- [2. Fix](#2-fix)
+- [3. Verification](#3-verification)
+- [4. Files](#4-files)
+
 ## 0. In plain words
 
-Written after the owner's questions on 2026-11-02; the sections below are the formal record, this
-one is the explanation.
+The mechanism of the failure and of the fix, step by step; code locations and measurements are in
+§1–§3.
 
 **What happens, step by step.**
 
@@ -38,8 +46,8 @@ one is the explanation.
 5. quic-go receives a read error. For it a read error means "the socket is broken", so it closes
    the whole transport. The tunnel dies.
 
-quic-go never looks at the size of the packet. It trusts what is below it, and below it there is a
-stream with a different character instead of a socket.
+quic-go does not check the size of the packet: it expects a socket below it. Below it there is a
+stream that answers a short buffer with an error instead of truncating.
 
 **What "sing's reader" is.** The code in the `sing-vmess` library that unpacks the vless tunnel on
 our side. When a masque outbound runs through `detour` to a vless relay, its QUIC traffic to WARP
@@ -59,7 +67,7 @@ There is no separate "buffer too small" handling in quic-go because a socket doe
 kernel cuts the tail of the datagram by POSIX `recvfrom` semantics and reports no error. Windows is
 the only one that reports `WSAEMSGSIZE`, and quic-go explicitly ignores that code. Any other read
 error on a UDP socket means the socket is closed or the network is gone, so `Transport.listen`
-honestly closes the transport on it.
+closes the transport on it.
 
 **Why sing answers with an error instead of truncating.** For sing it is not "the transport
 delivered a long packet" but "the caller gave too small a buffer"; it blames the caller, not the
@@ -74,15 +82,15 @@ a case that does not happen, is an extra copy per datagram, and sing is written 
 **Where they collide.** quic-go thinks there is a socket below it; through `detour` there is a sing
 stream. Neither side is wrong on its own, the defect is in the joint, and the joint is ours.
 Upstream sing-box glues hysteria2 and tuic to a stream `detour` the same way, with the same defect,
-but detouring QUIC protocols through a stream proxy is rare and not every server probes, so nobody
-hit it. We hit it because WARP always probes and every `[BL]` relay is a stream.
+but detouring QUIC protocols through a stream proxy is rare and not every server probes. We hit it
+because WARP always probes and every `[BL]` relay is a stream.
 
 **Why h2 and AWG through the same relays worked.** h2 runs over TCP, no datagrams and no probes at
 all. AWG reads into a full-MTU buffer and survives the loss of one frame. Only QUIC broke, because
 only quic-go closes the connection on a read error. hysteria2 and tuic sit on the same quic-go, so
-through `detour` they carried the same disease and got the same wrapper.
+through `detour` they carried the same defect and got the same wrapper.
 
-**How the shim fixes it.** It stands between the two and speaks each one's language. quic-go calls
+**How the shim fixes it.** It stands between quic-go and sing's reader. quic-go calls
 `Read` with its 1452-byte buffer. The shim puts that buffer aside and calls `Read` on sing's reader
 with its own 65535-byte buffer, an ordinary call for sing, any frame fits, no error. Having the
 frame, the shim copies into quic-go's buffer as much as fits, the first 1452 bytes; the 10-byte tail
@@ -128,7 +136,7 @@ three independent layers were separated:
 
 Layer 3 is the subject of this task. A debug build with a wrapper that read every detour datagram
 into a 64 KiB buffer, logged it and truncated it to the caller's length showed, through both relays
-and in both packings, **exactly twelve oversize datagrams after the handshake and none after**:
+and in both packings, twelve oversize datagrams after the handshake and none later:
 
 | Wire length | Count | Over 1452 by | First byte |
 |---|---|---|---|
@@ -138,8 +146,8 @@ and in both packings, **exactly twelve oversize datagrams after the handshake an
 | 1453 | 3 | 1 | same |
 
 A descending ladder, three attempts per size, then silence: this is the server's DPLPMTUD
-(RFC 8899) looking for a path ceiling above what the client advertised. **With truncation the h3
-tunnel stayed alive through both relays**: 4 pings in 20 s, 355–536 ms after the first. One of the
+(RFC 8899) looking for a path ceiling above what the client advertised. With truncation the h3
+tunnel stayed alive through both relays: 4 pings in 20 s, 355–536 ms after the first. One of the
 three relays dropped its TCP side on its own (EOF) — that is its availability, not this bug.
 
 ### 1.2 Why a kernel socket survives and a stream detour does not
@@ -155,7 +163,7 @@ quic-go (pin `v0.61.0-sing-box-mod.12`) advertises `max_udp_payload_size = proto
 
 `Transport.listen` keeps going on `net.Error.Temporary()` and on the platform "message too long"
 errno (`EMSGSIZE`, `WSAEMSGSIZE` — Windows reports a truncated datagram as an error, quic-go
-explicitly ignores it); **any other read error closes the transport**. `io.ErrShortBuffer` is
+explicitly ignores it); any other read error closes the transport. `io.ErrShortBuffer` is
 neither.
 
 On a real socket the kernel copies the first `len(p)` bytes and discards the tail (Linux, darwin,
@@ -171,11 +179,11 @@ readers refuse to hand out a part of it:
   `io.ErrShortBuffer` from `common/buf`.
 
 The error is not temporary, quic-go closes the transport, the next read returns "use of closed
-network connection", `masque` tears the tunnel down. With `vhttp: auto` (SPEC 074) the node then
+network connection", `masque` tears the tunnel down. With `vhttp: auto` ([SPEC 074](../074-MASQUE_VHTTP_AUTO/SPEC.md)) the node then
 quietly lands on h2 and the user sees nothing but "h3 does not work through this relay"; with
 `vhttp: h3` the node is dead.
 
-The SPEC 146 deadline wrapper is not involved: `deadline.Reader.pipeRead(len(p))` allocates a
+The [SPEC 146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) deadline wrapper is not involved: `deadline.Reader.pipeRead(len(p))` allocates a
 buffer of the caller's length and passes the error through unchanged. The old binary without it
 dies the same way.
 
@@ -221,7 +229,7 @@ New logic in a new package, one seam per protocol. No sing or quic-go code is co
 - The first truncation on a conn is logged once at debug with both lengths; this is routine PMTUD
   behaviour, not a warning.
 - The wrapper is transparent to the stacks around it: `Upstream()` returns the wrapped conn, so
-  `deadline.NeedAdditionalReadDeadline` (SPEC 146) still sees `XUDPConn`'s answer through it;
+  `deadline.NeedAdditionalReadDeadline` ([SPEC 146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md)) still sees `XUDPConn`'s answer through it;
   `ReaderReplaceable()` is false (the wrapper must stay in the read path); everything else
   (`Write`, `Close`, deadlines, addresses) is the embedded conn's.
 
@@ -232,7 +240,7 @@ receives a dialer and dials inside a library (`sing-quic`).
 ### 2.2 `masque`
 
 `connectH3WithBudget` (`protocol/masque/outbound.go`, `// lx: SPEC 150`): the conn from
-`o.dialer.DialContext` goes through `TruncateReads` first and the SPEC 146 deadline check runs on
+`o.dialer.DialContext` goes through `TruncateReads` first and the [SPEC 146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) deadline check runs on
 the result, so the chain towards quic-go is `UnbindPacketConn → deadline.Conn → truncating conn →
 detour conn`. The truncating layer reads with its own full-size buffer, so it keeps the datagram
 whole on either side of the deadline wrapper (`deadline.Reader` reads into a buffer of the
@@ -253,7 +261,7 @@ the wrapper is a no-op (§2.1), so the hot path of both protocols does not chang
 
 ### 2.4 Out of scope
 
-- The SPEC 146 class (Close waiting for a dial through a detour conn without deadlines) in
+- The [SPEC 146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) class (Close waiting for a dial through a detour conn without deadlines) in
   `hysteria2`/`tuic`: the helper deliberately does not add the deadline wrapper; that is a
   separate decision with a per-datagram goroutine cost.
 - `vless.PacketConn`/`XUDPConn` semantics in sing: not changed, not copied (wrapper at the
@@ -265,11 +273,11 @@ the wrapper is a no-op (§2.1), so the hot path of both protocols does not chang
 ## 3. Verification
 
 - `common/lxdatagram/truncate_test.go`:
-  - an oversize datagram → `n == len(p)`, `err == nil`, the next `Read` returns the **next**
+  - an oversize datagram → `n == len(p)`, `err == nil`, the next `Read` returns the next
     datagram, not the tail; exact-size and shorter datagrams untouched;
   - `*net.UDPConn` (`net.ListenUDP`) and `dialer.udpConn` pass through unwrapped;
   - `Dialer` wraps `udp` and leaves `tcp`/`ListenPacket` alone;
-  - composition with the SPEC 146 wrapper truncates in either order (`deadline.NewConn` over
+  - composition with the [SPEC 146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) wrapper truncates in either order (`deadline.NewConn` over
     `TruncateReads` and the reverse); the bare deadline wrapper alone reproduces the field
     `io.ErrShortBuffer`;
   - `NeedAdditionalReadDeadline` is seen through the wrapper.
@@ -315,7 +323,7 @@ the wrapper is a no-op (§2.1), so the hot path of both protocols does not chang
   n002. `packet_encoding: packetaddr` is a sing-box-only encoding and EOFs on every Xray relay; the
   two packings that matter in the field are XUDP (LxBox default) and native.
 - Red/green on the reporter's exact path with a local relay (Mac on the direct RU uplink
-  93.100.173.230, 2026-11-02 16:19): a `vless` inbound of our own `sing-box` as the relay, masque h3
+  203.0.113.20, 2026-11-02 16:19): a `vless` inbound of our own `sing-box` as the relay, masque h3
   to 162.159.198.2 with `detour` through it, seven requests 3 s apart through a `mixed` inbound,
   pre-fix binary (parent of 6d80663b9) against the fixed one, XUDP and `packetaddr` packing (the
   relay is sing-box, so `packetaddr` is valid here). Pre-fix: every request dials a fresh tunnel
@@ -352,10 +360,10 @@ serve MASQUE (h3 `handshake failure`, h2 a generic edge key).
 Why h2 passes and h3 does not, by Xray's code (`app/dispatcher/default.go`,
 `common/protocol/quic/sniff.go`, `common/protocol/tls/sniff.go`): the sniff loop has a 200 ms
 budget; the TLS sniffer parses only the first TLS record, and a ClientHello split into records
-(SPEC 060 does it under any `detour`, hence every relay user's h2 worked) has its first record cut
+([SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) does it under any `detour`, hence every relay user's h2 worked) has its first record cut
 inside the SNI, so the extensions length does not match and the sniffer answers `not client hello`
 on the first attempt — the ClientHello is never parsed and the destination stays (checked against
-Xray `c456141` and a copy of `SniffTLS`, 2026-11-12; see SPEC 060 §1.1). The QUIC
+Xray `c456141` and a copy of `SniffTLS`, 2026-11-12; see [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) §1.1). The QUIC
 sniffer decrypts the Initial packets with the version's initial secret, reassembles CRYPTO frames
 across packets and answers `ErrProtoNeedMoreData`, which does not count as an attempt: it keeps
 reading until the 200 ms run out. A QUIC ClientHello, whole or split, is therefore parsed as long
@@ -369,9 +377,10 @@ with a fake SNI (`addons.mozilla.org` in #37) cannot pass such a relay either.
 
 ### 3.2 Prototype: holding the second Initial past the relay sniff budget (2026-11-02)
 
-Superseded by [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md): a one-byte decoy datagram ahead of the Initial takes Xray's QUIC sniffer out of the flow with no delay; the prototype below is removed from the tree. Research, kept so the result is not lost. Follows from §3.1: Xray's
-QUIC sniffer reassembles the ClientHello across Initial packets and answers `ErrProtoNeedMoreData`,
-which does not count against its two-attempt budget, so it keeps reading until its 200 ms timer
+Superseded by [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md): a one-byte decoy datagram ahead of the Initial takes Xray's QUIC sniffer out of the flow with no delay; the prototype below is removed from the tree, its measurements are kept here.
+
+Xray's QUIC sniffer reassembles the ClientHello across Initial packets and answers `ErrProtoNeedMoreData`,
+which does not count against its two-attempt budget (§3.1), so it keeps reading until its 200 ms timer
 runs out. If the second Initial datagram of a fresh h3 dial arrives after that timer, the sniffer
 gives up and forwards the cached first packet to the original destination IP; the tunnel reaches
 WARP with its real key.
@@ -416,14 +425,14 @@ real key). n011 still drops the tunnel a second after each request, after the SP
 line, with `use of closed network connection` — a separate death on that relay's path, not the
 sniffer and not the oversize datagram (the fix truncated it); request still completes because it
 finishes before the drop. Left for the owner's decision on whether to pursue (candidate: n011's
-own relay closes the stream, or an interaction with idle-suspend). The main result stands: holding
+own relay closes the stream, or an interaction with idle-suspend). Result of the measurement: holding
 the second Initial past 200 ms makes masque h3 pass an Xray sniffing relay.
 
 ## 4. Files
 
 - `common/lxdatagram/truncate.go` — `TruncateReads`, `Dialer` (new)
 - `common/lxdatagram/truncate_test.go` (new)
-- `protocol/masque/outbound.go` — `connectH3WithBudget` (`// lx: SPEC 150`, one line before the SPEC 146 block)
+- `protocol/masque/outbound.go` — `connectH3WithBudget` (`// lx: SPEC 150`, one line before the [SPEC 146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) block)
 - `protocol/masque/oversize_datagram_lx_test.go` (new)
 - `protocol/hysteria2/outbound.go` — `Dialer:` in `hysteria2.NewClient` (`// lx: SPEC 150`)
 - `protocol/tuic/outbound.go` — `Dialer:` in `tuic.NewClient` (`// lx: SPEC 150`)

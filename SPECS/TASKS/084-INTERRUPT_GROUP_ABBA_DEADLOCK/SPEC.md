@@ -6,23 +6,32 @@
 
 | Field | Value |
 |------|----------|
-| Type | B (bug) — **our regression** on top of SPEC 064 v2: the inbound-connection wrapper gave nested selectors a second lock acquisition order; the upstream primitive `interrupt.Group` (c320be75a) closes connections under its own mutex and was safe only because upstream has no such nesting |
-| Status | D (done), **the patch was removed by sync [109](../051-UPSTREAM_MERGES/HISTORY.md#sync-109)** (upstream `0ed951aa0` took the same fix; `group.go` and `conn.go` equal upstream. The `SingPacketConn` wrapper from 064 was removed on 2026-11-12 together with its case in the unit test, `Conn` and `PacketConn` remain) — red/green on a unit (three kinds of wrappers) and on an e2e stand of nested selectors with a real `ConnectionManager`, `-race`; not run on the issue #20 reporter's config (ticket closed by the owner 2026-09-14 without confirmation); in the field since `v1.14.0-lx.38` with no complaints, closed by the owner 2026-09-24 |
+| Type | B (bug) — our regression on top of [SPEC 064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) v2: the inbound-connection wrapper gave nested selectors a second lock acquisition order; the upstream primitive `interrupt.Group` (c320be75a) closes connections under its own mutex and is safe while there is no such nesting, as in upstream |
+| Status | D (done), the patch was removed by sync [109](../051-UPSTREAM_MERGES/HISTORY.md#sync-109) (upstream `0ed951aa0` took the same fix; `group.go` and `conn.go` equal upstream. The `SingPacketConn` wrapper from [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) was removed on 2026-11-12 together with its case in the unit test, `Conn` and `PacketConn` remain) — red/green on a unit (three kinds of wrappers) and on an e2e stand of nested selectors with `route.ConnectionManager`, `-race`; not run on the issue #20 reporter's config (ticket closed by the owner 2026-09-14 without confirmation); in the field since `v1.14.0-lx.38` with no complaints, closed by the owner 2026-09-24 |
 | Related | [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) — the source of the inbound wrapper; issue [#20](https://github.com/Leadaxe/sing-box-lx/issues/20) — a report with goroutine dumps and the correct diagnosis |
 
-Switching a nested selector (`global-auto-out → eu-auto-out → node`) while a
-connection raised through the outer group is alive (DoH with `detour` to
-`global-auto-out`) silences all proxied traffic until the core restarts. The root is an
-ABBA deadlock of two `interrupt.Group`s: the inner group's `Interrupt` holds its own
-lock and closes the outer group's wrapper, the DoH connection's `Close` holds the outer lock and
-waits for the inner one. After that every new connection through either group
-stands in `NewConn` / `NewSingPacketConn` on the same lock. The fix is in the primitive: the group's lock
-is no longer held for the duration of someone else's `Close`.
+Before the fix, switching a nested selector (`global-auto-out → eu-auto-out → node`) while a
+connection raised through the outer group was alive (DoH with `detour` to
+`global-auto-out`) stopped all proxied traffic until the core restarted. The root
+is an ABBA deadlock of two `interrupt.Group`s: the inner group's `Interrupt`
+held its own lock and closed the outer group's wrapper, the DoH connection's
+`Close` held the outer lock and waited for the inner one. After that every new
+connection through either group stood in `NewConn` / `NewSingPacketConn` on the
+same lock. The fix is in the primitive: the group's lock is no longer held for
+the duration of someone else's `Close`.
 
-Build tag: none (the base group code). Scope: **client + core**, all platforms.
+Build tag: none (the base group code). Scope: client + core, all platforms.
 Releases since `v1.14.0-lx.25` are affected (the v2 wrapper commit e3ebbbaf9, 2026-08-13).
 
 ---
+
+## Contents
+
+- [1. Problem](#1-problem)
+- [2. Solution](#2-solution)
+- [3. Verification](#3-verification)
+- [4. Limits](#4-limits)
+- [5. Removal condition](#5-removal-condition)
 
 ## 1. Problem
 
@@ -44,8 +53,9 @@ helps. The reporter's goroutine dumps:
 | In `sync.Mutex.Lock` with a stack in `common/interrupt` | 0 | 67 |
 
 Of the 67: 47 in `NewConn`, 11 in `NewSingPacketConn`, 6 in `Conn.Close`, 1 in
-`SingPacketConn.Close`, 2 at the entry of `Interrupt`. 58 wait for lock A (the outer
-group), 9 — for lock B (the inner group). Two key stacks:
+`SingPacketConn.Close`, 2 at the entry of `Interrupt`. 58 wait for lock A (the
+outer group), 9 — for lock B (the inner group). The stacks of the two goroutines
+waiting for each other:
 
 ```text
 goroutine 3178 [sync.Mutex.Lock, 3 minutes]:            ← holds B, waits for A
@@ -63,7 +73,7 @@ http2.(*ClientConn).closeConn(...)            ← the DoH HTTP/2 client closes t
 
 ### 1.2 Root: two nesting orders of the wrappers
 
-The primitive (`common/interrupt`, before the fix) closed the underlying connection **under** the
+The primitive (`common/interrupt`, before the fix) closed the underlying connection under the
 group's mutex — both in `Interrupt` and in the three Close wrappers:
 
 ```go
@@ -83,73 +93,74 @@ func (c *Conn) Close() error {
 ```
 
 While the registered `io.Closer` is a raw socket, this is harmless. But with nested
-selectors the registered connection is itself a wrapper of **another**
+selectors the registered connection is itself a wrapper of another
 group, and in two opposite orders:
 
 - **Inbound from an inbound.** `outer.NewConnection` wraps the raw conn with group
-  A (SPEC 064 v2), then — since `selected` implements `ConnectionHandler` — hands
+  A ([SPEC 064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) v2), then — since `selected` implements `ConnectionHandler` — hands
   it to `inner.NewConnection`, which wraps the already `A(raw)` with group B. The result
-  is `B(A(raw))`: `Close` takes **B, then A**. B's list holds an entry with
+  is `B(A(raw))`: `Close` takes B, then A. B's list holds an entry with
   `conn = A(raw)` — which `Interrupt(B)` closes.
 - **Outbound through `detour`.** `outer.DialContext → inner.DialContext → node`;
-  the wrappers are put on the way back: `A(B(raw))`. `Close` takes **A, then B**.
+  the wrappers are put on the way back: `A(B(raw))`. `Close` takes A, then B.
 
-Hence the classic ABBA: `Interrupt(B)` (switching `eu-auto-out` through the Clash
-API) holds B and in `A(raw).Close()` waits for A; the DoH HTTP/2 client, closing
+Hence the ABBA: `Interrupt(B)` (switching `eu-auto-out` through the Clash API)
+holds B and in `A(raw).Close()` waits for A; the DoH HTTP/2 client, closing
 `A(B(raw))`, holds A and waits for B. Both stand forever, and behind them — all
 `NewConn`/`NewPacketConn`/`NewSingPacketConn` on A and B, i.e. every new
 connection through either group. Meanwhile the UI already shows the new tag:
 `SelectOutbound` saves the choice before `Interrupt`.
 
-The window exists even without `Interrupt`: an ordinary `Close` of an inbound (`B→A`) against a `Close`
-of an outbound (`A→B`) is the same ABBA, only the window is narrow (two `Close`s at the same moment).
-`Interrupt` makes the collision almost certain: the lock is held for
-the time of closing dozens of connections in a row. Symmetrically, `Interrupt(A)`
-(switching the outer selector, `A→B`) collides with a natural `Close`
-of an inbound (`B→A`).
+The window exists even without `Interrupt`: an ordinary `Close` of an inbound
+(`B→A`) against a `Close` of an outbound (`A→B`) is the same ABBA, only the
+window is narrow (two `Close`s at the same moment). `Interrupt` widens the
+window: the lock is held for the time of closing dozens of connections in a row.
+Symmetrically, `Interrupt(A)` (switching the outer selector, `A→B`) collides
+with a natural `Close` of an inbound (`B→A`).
 
 ### 1.3 Why this is our regression and not upstream's
 
-In upstream the inbound side is not wrapped at all (that was the 064 defect:
-`interrupt_exist_connections` did not reach the traffic from an inbound). Its only
-wrapper nesting is the dial side `A(B(raw))`, and all paths take the locks in
-one order `A→B`: `Close` of the outer wrapper, `Interrupt(A)`; `Interrupt(B)`
-closes only raw sockets. One order → no deadlock, and "Close under the lock" costs
-upstream nothing. The upstream commit `515a73e4e` (branch B: `s` instead of
-`selected`) does not change the picture — the registration there goes through `DialContext`, i.e. in
-the same order.
+In upstream the inbound side is not wrapped at all (that was the [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) defect:
+`interrupt_exist_connections` did not reach the traffic from an inbound). Its
+only wrapper nesting is the dial side `A(B(raw))`, and all paths take the locks
+in one order `A→B`: `Close` of the outer wrapper, `Interrupt(A)`; `Interrupt(B)`
+closes only raw sockets. One order → no deadlock, and "Close under the lock"
+does not harm upstream. The upstream commit `515a73e4e` (branch B: `s` instead
+of `selected`) does not change the picture — the registration there goes through
+`DialContext`, i.e. in the same order.
 
-The inbound wrapper from 064 v2 (e3ebbbaf9, lx.25) added the second order. 064 is not
-to blame for what it did: without it inbound traffic is not interrupted. The blame is on the primitive
-that holds the lock for the duration of someone else's `Close` — with any wrapper over a wrapper
-that is a bet on an order that does not belong to it. So the fix is in the primitive, not
-in the selector.
+The inbound wrapper from [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) v2 (e3ebbbaf9, lx.25) added the second order. It
+cannot be dropped: without it inbound traffic is not interrupted. The primitive
+holds the lock for the duration of someone else's `Close`, and with any wrapper
+over a wrapper the lock order does not depend on it. So the fix is in the
+primitive, not in the selector.
 
 ### 1.4 Blast radius
 
 - **Topology:** a selector whose `selected` is another selector (the handler
-  branch), of any depth. This is exactly how "region → auto group → node" is assembled.
-  `selector → urltest` and `chain` are not affected: they do not wrap the inbound, and
-  the order stays single.
+  branch), of any depth; "region → auto group → node" is assembled this way.
+  `selector → urltest` and `chain` are not affected: they do not wrap the
+  inbound, and the order stays single.
 - **Trigger:** `Interrupt` of the inner selector (Clash API / `SelectOutbound`
   from LxBox and the launcher) with `interrupt_exist_connections: true` — together with
   closing any connection raised through the outer selector: DoH with `detour`,
   rule-sets' `download_detour`, any outbound with a `detour` to the outer group.
   Plus the narrow "Close against Close" window on any switch even without the option.
-- **Consequence:** both locks are dead; all new TCP and UDP through these groups
-  stands in registration, old connections live until their timeout; only
-  a core restart cures it.
-- **Workaround before the fix** (the reporter guessed it): `interrupt_exist_connections: false` on the
-  inner selector closes the path through `Interrupt` — the inbound's entry
-  is marked `isExternal`, and without the flag it is not touched. The narrow "Close against
-  Close" window is not closed by the workaround.
+- **Consequence:** both locks are taken forever; all new TCP and UDP through
+  these groups stands in registration, old connections live until their timeout;
+  only a core restart cures it.
+- **Workaround before the fix** (the reporter found it):
+  `interrupt_exist_connections: false` on the inner selector closes the path
+  through `Interrupt` — the inbound's entry is marked `isExternal`, and without
+  the flag it is not touched. The narrow "Close against Close" window is not
+  closed by the workaround.
 - **Releases:** `v1.14.0-lx.25` … `lx.37`.
 
 ## 2. Solution
 
-The invariant: **the group's lock is never held for the duration of the underlying
-`Close`.** Then the order of the wrappers stops mattering — only
-list operations stay under the lock, and they lead into no other lock.
+The invariant: the group's lock is never held for the duration of the underlying
+`Close`. Then the order of the wrappers does not matter: only list operations
+stay under the lock, and they take no other lock.
 
 - `Group.Interrupt`: under the lock walk the list, remove the matching entries and collect
   their `io.Closer`s; release the lock; close what was collected.
@@ -161,13 +172,13 @@ The marker `// lx: SPEC 084` at all four points (`common/interrupt/group.go`,
 
 What became a race and why that is safe:
 
-- `Interrupt` and the wrapper's `Close` on the same entry can now go
-  at the same time. Removal from the list is protected by the lock, and `list.Remove` in sing is a
-  no-op for an already removed element (`e.list == l`). The underlying one is closed
-  twice — that was so before the fix too (`Interrupt` closed, then the wrapper closed
-  again), only now the second `Close` can arrive in parallel; the `net.Conn` contract
-  allows simultaneous calls.
-- Registration after `Interrupt`: a connection dialed through the **old** selection
+- `Interrupt` and the wrapper's `Close` on the same entry can now go at the same
+  time. Removal from the list is protected by the lock, and `list.Remove` in
+  sing is a no-op for an already removed element (`e.list == l`). The underlying
+  one is closed twice — that was so before the fix too (`Interrupt` closed, then
+  the wrapper closed again), only after the fix the second `Close` can arrive in
+  parallel; the `net.Conn` contract allows simultaneous calls.
+- Registration after `Interrupt`: a connection dialed through the old selection
   can get into the list after the removal. That was so before — the dial never
   went under the group's lock; the next `Interrupt` will remove it.
 
@@ -177,27 +188,28 @@ The semantics of `isExternal`, the closing order and the composition of the list
 
 **`common/interrupt/group_lx_test.go`** — the primitive, no selectors:
 
-- `TestLxGroupNestedInterruptCloseNoDeadlock` — two groups, `B(A(raw))` for
-  the inbound and `A(B(raw))` for the outbound, for all three wrappers (`Conn`,
-  `PacketConn`, `SingPacketConn`). Determinism by a "latch": B's first
-  entry blocks its `Close` until a signal, so that `Interrupt(B)` and the outbound's `Close`
-  are guaranteed to meet. A red check on the pre-fix code: all three
-  subtests fail by timeout "`Interrupt(B)` did not finish in 3 s".
+- `TestLxGroupNestedInterruptCloseNoDeadlock` — two groups, `B(A(raw))` for the
+  inbound and `A(B(raw))` for the outbound, for all three wrappers (`Conn`,
+  `PacketConn`, `SingPacketConn`). Determinism by a "latch": B's first entry
+  blocks its `Close` until a signal, so that `Interrupt(B)` and the outbound's
+  `Close` meet in every run. A red check on the pre-fix code: all three subtests
+  fail by timeout "`Interrupt(B)` did not finish in 3 s".
 - `TestLxGroupInterruptExternalOnlyOnRequest`, `TestLxGroupCloseAfterInterruptIsIdempotent`
   — the `isExternal` semantics and the validity of `Close` after `Interrupt`.
 
-**`protocol/group/interrupt_nested_deadlock_lx_test.go`** — the reporter's scenario
-on real `Selector`s and `route.ConnectionManager`: `global-auto-out →
-eu-auto-out → node`, an inbound through `outer.NewConnection`, "DoH" through
-`outer.DialContext`, then `inner.SelectOutbound` at the same time as `Close` of the
-DoH connection. Red check: "`SelectOutbound` did not finish in 3 s". Green:
-the switch went through, the node socket, the inbound and DoH are closed, a new dial after
-the switch does not hang.
+**`protocol/group/interrupt_nested_deadlock_lx_test.go`** — the reporter's
+scenario on the core's `Selector`s and `route.ConnectionManager`:
+`global-auto-out → eu-auto-out → node`, an inbound through
+`outer.NewConnection`, "DoH" through `outer.DialContext`, then
+`inner.SelectOutbound` at the same time as `Close` of the DoH connection. Red
+check: "`SelectOutbound` did not finish in 3 s". Green: the switch went through,
+the node socket, the inbound and DoH are closed, a new dial after the switch
+does not hang.
 
 `go test -race` on `common/interrupt`, `protocol/group`, `protocol/chain` —
 green; a build with the full `LX_TAGS` is clean.
 
-### 3.1 Field check — open
+### 3.1 Field check — not done
 
 The reporter's config (OpenWrt, `lx.35`): under traffic with a live DoH switch
 `eu-auto-out` to a node and back to `failsafe` several times in a row. Expectation:
@@ -214,21 +226,24 @@ traffic flows, the goroutine dump has zero `sync.Mutex.Lock` entries with a stac
 
 ## 4. Limits
 
-- The order of the wrappers in `Selector.NewConnection`/`DialContext` is not touched: 064 v2
+- The order of the wrappers in `Selector.NewConnection`/`DialContext` is not touched: [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) v2
   stays as is, the fix makes the order irrelevant.
 - We do not introduce a cap/deadline on the `Close` of underlying connections — `Interrupt`
   is still synchronous and waits for every `Close`; a slow `Close` is a separate
   topic, not of this defect.
 - Server paths and `urltest`/`chain` are not touched in code, but use the same
-  primitive and get the invariant for free.
+  primitive and get the invariant without edits.
 
 ## 5. Removal condition
 
-The fix lives in the upstream files `common/interrupt/{group,conn}.go`. It is removed in
-two cases: (a) upstream itself moves the underlying `Close` out from under `access` —
-then our markers go in favor of the upstream form; (b) the inbound wrapper of
-064 v2 goes away — then there is no second order and the original primitive is safe again, but
-only until the next wrapper over a wrapper. On every merge check that neither
-`Interrupt` nor any of the three `Close`s holds `access` for the duration of the underlying
-`Close` (a counter-edit of upstream in these functions would bring the deadlock back silently — the tests
-of §3 will catch it).
+Met by case (a): the patch was removed by sync [109](../051-UPSTREAM_MERGES/HISTORY.md#sync-109). Below is the condition as it was set.
+
+The fix lives in the upstream files `common/interrupt/{group,conn}.go`. It is
+removed in two cases: (a) upstream itself moves the underlying `Close` out from
+under `access` — then our markers go in favor of the upstream form; (b) the
+inbound wrapper of [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) v2 goes away — then there is no second order and the
+original primitive is safe again, but only until the next wrapper over a
+wrapper. On every merge check that neither `Interrupt` nor any of the three
+`Close`s holds `access` for the duration of the underlying `Close` (a
+counter-edit of upstream in these functions would bring the deadlock back
+silently — the tests of §3 will catch it).

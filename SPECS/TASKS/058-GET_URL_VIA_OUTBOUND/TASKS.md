@@ -1,4 +1,4 @@
-# TASKS 058 — GetURLViaOutbound
+# TASKS: 058 — GET_URL_VIA_OUTBOUND
 
 > 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
@@ -19,7 +19,7 @@
 ## Stage 3 — libbox
 
 - [x] `HTTPHeaders` (builder) + `GetURLResult` (getters) + `GetURLViaOutbound`
-- [x] Check that no method returns a bare string/slice (SPEC 038)
+- [x] Check that no method returns a bare string/slice ([SPEC 038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md))
 
 ## Stage 4 — tests
 

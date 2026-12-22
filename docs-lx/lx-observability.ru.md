@@ -1,137 +1,222 @@
 # sing-box-lx — наблюдаемость: расширения CommandClient
 
-> EN: [lx-observability.md](lx-observability.md) · Фича: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md)
+> 🌐 English version: **[lx-observability.md](lx-observability.md)** · Фича: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md)
 
-Это дополнения клиентского API, а не конфига: методы на `CommandClient` libbox (нативный
-gRPC-канал управления). Все они за тегом `with_lx_command`, их вызывает LxBox. В конфиг-файл
-sing-box они ничего не добавляют: методы появляются в сборке с тегом, а вызывает их клиент. Без
-тега методов нет, и демон обслуживает только апстримный набор команд. Разбор — в [фиче
-OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md).
+Это справочник методов, которые форк добавляет в `CommandClient` из libbox — нативный gRPC-канал
+управления для приложений. Через них приложение читает состояние работающего ядра: группы, правила,
+DNS-запросы, endpoint'ы, конфиг. Их вызывает LxBox. Ключей в конфиге sing-box у них нет.
 
-Методы, которые форк добавляет в `CommandClient`:
+Методы работают в сборке с `with_lx_command`; этот тег есть в десктопных бинарях и в AAR. Ядро без него
+отвечает `Unimplemented`, апстримный набор команд при этом работает как обычно.
 
-- **`URLTestOutbound(tag, link, timeout)`** — синхронно измеряет задержку одного outbound
-  или endpoint по требованию, вне периодического теста группы. Результат приходит только в
-  ответе: в запись задержки в ядре он не попадает, поэтому живость узла для групп не меняет и в
-  потоке групп не появляется ([lx-urltest.ru.md §5](lx-urltest.ru.md#5-как-группа-проверяет-узлы)).
-- **`GetRules()`** — отдаёт снимок таблицы маршрутных правил: route-правила и DNS-правила.
-  У каждой записи есть `Index` — позиция в `route.rules` или `dns.rules` работающего конфига —
-  и `MatchCount` — сколько раз правило сработало с момента старта ядра (нули тоже отдаются;
-  перезагрузка конфига начинает счёт заново). У правил маршрутизации есть ещё `Upload` и
-  `Download` — байты соединений, которым правило выбрало маршрут, закрытых и открытых. Последняя
-  запись каждого списка — финал (`Type = "final"`, `Index` = число правил, `Payload` — outbound или
-  DNS-сервер финала): туда считаются соединения и запросы, не совпавшие ни с одним правилом.
-  Правило, решившее судьбу потока на раннем матчинге TUN, считается один раз, в том числе
-  с очередью `auto_redirect`; проверки соединения не считаются
-  ([счётчики срабатываний правил](../SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.ru.md)).
-- **`GetGroups()`** — отдаёт снимок outbound-групп; те же данные пушит поток групп. Группа
-  `fastest`, у которой узел для UDP отличается от выбранного, отдаёт его в `SelectedUDP`; иначе
-  поле пусто. С lx.51 список лёгкий: не более 10 узлов на группу (сначала выбранные, дальше
-  порядок конфига) плюс `ItemsTotal` и `PoolSize`; состояние проверки, настройки и штрафы
-  узлов в нём не заполняются.
-- **`GetGroup(tag)`** — отдаёт одну группу целиком: все узлы в порядке конфига со штрафами,
-  состояние проверки и настройки. Пустой тег, неизвестный тег и незапущенное ядро возвращают
-  ошибку ([lxd-grpc-api.ru.md](lxd-grpc-api.ru.md)).
-- **`GetOutbounds()`** — отдаёт плоский список outbound и endpoint. Он нужен рядом с
-  `GetGroups`, потому что отдельно стоящие outbound не входят ни в одну группу. Элемент
-  WG/AWG-endpoint'а ещё несёт `EndpointState` (`never_built` / `building` / `up` / `asleep`
-  / `torn_down` / `down` / `disabled`) и `IdleSinceSeconds` — время с последнего дайла. У
-  прочих outbound оба поля пусты или 0
-  ([lx-energy.ru.md §11](lx-energy.ru.md#11-ленивая-сборка-и-бюджет-не-дают-собирать-устройства-впустую)).
-  Состояние `disabled` выставляет `SetEndpointEnabled` (ниже;
-  [lx-energy.ru.md §12](lx-energy.ru.md#12-ручной-переключатель-выключает-endpoint-без-правки-конфига)).
-  Tailscale-endpoint отдаёт `up` / `down` / `disabled` и `failed`, если его старт не удался
-  и box работает без него; в его статусе тогда `BackendState` `Failed` и текст ошибки в
-  `Health` ([восстановление состояния Tailscale](../SPECS/TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.ru.md)).
-- **`GetPool(groupTag)`** — отдаёт текущий пул ротации `balancer` группы `urltest`, слот
-  за слотом ([lx-urltest.ru.md](lx-urltest.ru.md)). По каждому слоту ещё отдаёт
-  `Quarantined`, `Connections` и `ConfirmedFailures`.
-- **`GetPoolState(groupTag)`** — отдаёт те же слоты и состояние группы: `ShiftedKeys`,
-  `MarkedKeys`, `Frozen` и `FrozenSeconds`
-  ([самовосстановление](lx-urltest.ru.md#самовосстановление-пула)).
-- **`GetDNSGroups()`** — отдаёт живое состояние каждого DNS-сервера `group`
-  ([lx-dns-group.ru.md](lx-dns-group.ru.md)): по каждому участнику `clean` / `liveErrors` /
-  `lastErrorAgeMs` / `liveWins` / `current`.
-- **`GetRunningConfig()`** — отдаёт канонический JSON options, из которых построен
-  работающий box, после override. Результат — объект с аксессором `Content()`: голый
-  `string`-возврат ронял бы gomobile на android/arm64.
-- **`GetEffectiveConfig()`** — отдаёт конфиг после lx-предобработки в той же каноничной форме, что
-  `GetRunningConfig`: хопы цепочек (тип `chain-hop`) добавлены, `detour` узлов на позициях цепочек
-  переписан, MTU выровнен, `lx.detour` записан развёрнутым
-  ([цепочка как перезапись `detour`](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)). Тот же объект с `Content()`.
+> 📖 Те же вызовы через gRPC, с каждым полем сообщений, — в
+> [lxd-grpc-api.ru.md](lxd-grpc-api.ru.md).
+
+## Оглавление
+
+- [Узлы и группы](#узлы-и-группы)
+- [Правила и DNS](#правила-и-dns)
+- [Конфиг работающего ядра](#конфиг-работающего-ядра)
+- [Endpoint'ы и цепочки](#endpointы-и-цепочки)
+- [Тесты](#тесты)
+- [Потоки событий](#потоки-событий)
+- [Функции вне `CommandClient`](#функции-вне-commandclient)
+- [Из командной строки](#из-командной-строки)
+
+---
+
+## Узлы и группы
+
+- **`URLTestOutbound(tag, link, timeout)`** — измеряет задержку одного outbound или endpoint'а по
+  требованию, вне плановой проверки группы. Результат приходит только в ответе: в запись задержки в
+  ядре он не попадает, живость узла для групп не меняет и в потоке групп не появляется
+  ([lx-urltest.ru.md §5](lx-urltest.ru.md#5-как-группа-проверяет-узлы)).
+- **`GetURLViaOutbound(tag, link, timeout, maxBytes, headers)`** — отправляет HTTP GET через один узел
+  и отдаёт ответ: статус, заголовки, редиректы, тело. Так видно, какой выходной IP или страну даёт
+  узел. Тело обрезается по `maxBytes`: `0` — это 256 КиБ, потолок — 1 МиБ
+  ([HTTP-запрос через узел](../SPECS/TASKS/058-GET_URL_VIA_OUTBOUND/SPEC.ru.md)).
+- **`GetGroups()`** — отдаёт снимок outbound-групп; те же данные пушит поток групп. Список лёгкий: не
+  больше 10 узлов на группу, сначала выбранные, дальше порядок конфига, плюс `ItemsTotal` и `PoolSize`.
+  Группа `fastest`, у которой узел для UDP отличается от выбранного, отдаёт его в `SelectedUDP`; иначе
+  поле пусто. Состояния проверки, настроек и штрафов в этом списке нет: их поля пусты у любой группы, а
+  не только у группы без штрафов. За ними идут в `GetGroup`.
+- **`GetGroup(tag)`** — отдаёт одну группу целиком: все узлы в порядке конфига со штрафами, состояние
+  проверки и настройки. Пустой тег, неизвестный тег и незапущенное ядро возвращают ошибку.
+- **`GetOutbounds()`** — отдаёт плоский список outbound и endpoint'ов, в том числе тех, что не входят ни
+  в одну группу. У endpoint'а ещё есть `EndpointState` и `IdleSinceSeconds`, см.
+  [Endpoint'ы и цепочки](#endpointы-и-цепочки).
+- **`GetPool(groupTag)`** — отдаёт пул группы `balancer` по слотам: узел, его задержка, `Quarantined`,
+  `Connections` и `ConfirmedFailures`. Для другой группы список пуст.
+- **`GetPoolState(groupTag)`** — отдаёт те же слоты и состояние группы: `ShiftedKeys`, `MarkedKeys`,
+  `Frozen` и `FrozenSeconds` ([самовосстановление пула](lx-urltest.ru.md#самовосстановление-пула)).
+
+## Правила и DNS
+
+**`GetRules()`** отдаёт снимок правил маршрутизации и DNS-правил. В каждой записи есть:
+
+| Поле | Значение |
+|---|---|
+| `Index` | позиция в `route.rules` или `dns.rules` работающего конфига |
+| `MatchCount` | сколько раз правило сработало с момента старта ядра; нули тоже отдаются, перезагрузка конфига начинает счёт заново |
+| `Upload`, `Download` | только у правил маршрутизации: байты соединений, которым правило выбрало маршрут, закрытых и открытых |
+
+Последняя запись каждого списка — финал: `Type` равен `final`, `Index` — число правил, `Payload` —
+outbound или DNS-сервер финала. Туда считаются соединения и запросы, не совпавшие ни с одним правилом.
+Поток, судьбу которого решил ранний матчинг TUN, считается один раз, за решившим правилом, в том числе
+с очередью `auto_redirect`. Проверки соединения не считаются
+([счётчики срабатываний правил](../SPECS/TASKS/167-RULE_MATCH_COUNTERS/SPEC.ru.md)).
+
+**`GetDNSGroups()`** отдаёт живое состояние каждого DNS-сервера типа `group`
+([lx-dns-group.ru.md](lx-dns-group.ru.md)). По каждому участнику: `Clean`, `LiveErrors`,
+`LastErrorAgeMs` (`-1` — ошибок нет), `LiveWins`, `Current` и `LastRTTMs`.
+
+**`ClearDNSCache()`** очищает DNS-кеш работающего ядра, как `/cache/dns/flush` у Clash API. FakeIP не
+трогает.
+
+## Конфиг работающего ядра
+
+- **`GetRunningConfig()`** — отдаёт JSON options, из которых построено работающее ядро, после override
+  приложения. Сравнивайте его со своим профилем по смыслу, а не как текст: порядок полей другой,
+  дефолты выброшены.
+- **`GetEffectiveConfig()`** — отдаёт тот же конфиг после обработки форка: хопы цепочек (тип
+  `chain-hop`) добавлены, `detour` узлов на позициях цепочек переписан, MTU выровнен, `lx.detour`
+  записан развёрнутым ([цепочка как перезапись `detour`](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)).
 - **`GetOutboundConfig(tag)`** — отдаёт один outbound, endpoint, группу или хоп цепочки JSON-объектом
-  `{tag, original, effective, changes}`: `original` — как в `GetRunningConfig`, `effective` — как в
-  `GetEffectiveConfig`. Каждое изменение — `{field, from, to, by}`: `field` — путь через точку
-  (`tls.server_name`), `from` нет, если поля не было, `to` нет, если поле удалено, а `by` называет
-  причину — `type` (`chain`, `chain_rewrite`, `lx.detour`, `mtu_align`) и, где применимо, `chain`, `position`,
-  `node_type`, `mode`, `below`, `overhead`, `reason`. Изменения идут в порядке применения
-  (`chain` → `chain_rewrite` → `mtu_align`); применённые к `original`, они дают `effective`. У хопа
-  есть только `effective`. Неизвестный тег — ошибка (`NotFound` в gRPC).
+  `{tag, original, effective, changes}`. Неизвестный тег — ошибка, в gRPC `NotFound`.
 
-  ```json
-  {
-    "tag": "NL-FREE#114",
-    "original":  { "type": "wireguard", "tag": "NL-FREE#114", "detour": "o-ru" },
-    "effective": { "type": "wireguard", "tag": "NL-FREE#114", "detour": "c-proton#0" },
-    "changes": [
-      { "field": "detour", "from": "o-ru", "to": "c-proton#0",
-        "by": { "type": "chain", "chain": "c-proton", "position": 1 } }
-    ]
-  }
-  ```
-- **`SubscribeDNSQueries(includeAnswers, handler)`** — подписывает на структурный живой
-  поток DNS-запросов. По каждому запросу приходят `domain`, `qtype`, `rcode`, CNAME-цепочка
-  и ответы (при `includeAnswers`), привязка к процессу, `dnsServer` / `dnsServerType` /
-  `outbound`. `rcode` `-1` означает ошибку резолва — это полноправное состояние. Пустой
-  `outbound` означает direct/system — тоже валидное состояние, не баг.
+Результат всех трёх — объект, JSON лежит в его `Content()`.
+
+В `GetOutboundConfig` поле `original` — узел как в `GetRunningConfig`, `effective` — как в
+`GetEffectiveConfig`; у хопа цепочки есть только `effective`. Изменения идут в порядке применения: `chain`, затем `chain_rewrite`, затем
+`mtu_align`; применённые к `original`, они дают `effective`. Каждое изменение — `{field, from, to, by}`:
+
+| Поле | Значение |
+|---|---|
+| `field` | путь через точку: `tls.server_name` |
+| `from` | прежнее значение; нет, если поля не было |
+| `to` | новое значение; нет, если поле удалено |
+| `by` | причина: `type` (`chain`, `chain_rewrite`, `lx.detour`, `mtu_align`) и, где применимо, `chain`, `position`, `node_type`, `mode`, `below`, `overhead`, `reason` |
+
+Изменения идут в порядке применения; применённые к `original`, они дают `effective`.
+
+```json
+{
+  "tag": "NL-FREE#114",
+  "original":  { "type": "wireguard", "tag": "NL-FREE#114", "detour": "o-ru" },
+  "effective": { "type": "wireguard", "tag": "NL-FREE#114", "detour": "c-proton#0" },
+  "changes": [
+    { "field": "detour", "from": "o-ru", "to": "c-proton#0",
+      "by": { "type": "chain", "chain": "c-proton", "position": 1 } }
+  ]
+}
+```
+
+## Endpoint'ы и цепочки
+
+`GetOutbounds` отдаёт состояние endpoint'а в `EndpointState`, а секунды с последнего дозвона — в
+`IdleSinceSeconds`. У прочих outbound первое поле пусто, второе равно 0.
+
+| Endpoint | Состояния |
+|---|---|
+| WireGuard, AmneziaWG | `never_built`, `building`, `up`, `asleep`, `torn_down`, `down`, `disabled` ([что они значат](lx-energy.ru.md#11-ленивая-сборка-и-бюджет-не-дают-собирать-устройства-впустую)) |
+| Tailscale | `up`, `down`, `disabled` и `failed`: старт не удался, ядро работает без него. В статусе такого endpoint'а `BackendState` равен `Failed`, текст ошибки — в `Health` ([восстановление состояния Tailscale](../SPECS/TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.ru.md)) |
+
+- **`GetWireGuardStatus(tag)`** — отдаёт состояние одного WG/AWG-endpoint'а и по каждому пиру последнее
+  рукопожатие, адрес и трафик. Вызов не собирает и не будит устройство
+  ([статус пиров WireGuard](../SPECS/TASKS/114-WG_PEER_STATUS/SPEC.ru.md)).
+- **`GetTailscaleStatus(tag)`** — отдаёт свежий статус одного Tailscale-endpoint'а: путь к каждому пиру
+  (`direct`, `peer_relay`, `derp`), рукопожатия, предупреждения бэкенда
+  ([путь к пиру Tailscale](../SPECS/TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.ru.md)).
+- **`TailscaleLogin(tag, authKey)`** — логинит Tailscale-endpoint с новым ключом без перезапуска ядра; с
+  пустым ключом начинает интерактивный вход, ссылка приходит в статусе. Узел, который уже вошёл или
+  выключен, — ошибка
+  ([вход и переключатель Tailscale](../SPECS/TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.ru.md)).
+- **`SetEndpointEnabled(tag, enabled)`** — выключает или включает WG/AWG- или Tailscale-endpoint до
+  ближайшей перезагрузки конфига
+  ([lx-energy.ru.md §12](lx-energy.ru.md#12-ручной-переключатель-выключает-endpoint-без-правки-конфига)).
+  Возвращает объект, его `State` — состояние endpoint'а после вызова.
 - **`GetChainStatus(tag)`** — отдаёт состояние одного outbound `chain`
   ([lx-chain.ru.md](lx-chain.ru.md)): по позициям тег, группа ли это, узел, в который позиция
-  разрешается сейчас, `transparent` (`direct` на позиции ≥ 1, дозвон идёт в хоп ниже), `disabled`
-  и ошибки дозвона; плюс счётчики дозвонов и ошибок цепочки.
-- **`SetChainPositionEnabled(chain, position, enabled)`** — выключает или включает одну позицию
-  цепочки на ходу; возвращает только ошибку.
-- **`SetEndpointEnabled(tag, enabled)`** — выключает или включает WG/AWG-endpoint на ходу
-  ([lx-energy.ru.md §12](lx-energy.ru.md#12-ручной-переключатель-выключает-endpoint-без-правки-конфига)). Возвращает
-  объект `EndpointToggleResult`; его поле `State` — состояние endpoint'а после вызова.
-- **`ClearDNSCache()`** — очищает DNS-кэш работающего ядра, как `/cache/dns/flush` у Clash
-  API; FakeIP не трогает. Из командной строки: `sing-box api dns clear-cache`.
+  разрешается сейчас, `transparent` (`direct` на позиции ≥ 1, дозвон идёт в хоп ниже), `disabled` и
+  ошибки дозвона; плюс счётчики дозвонов и ошибок цепочки.
+- **`SetChainPositionEnabled(chain, position, enabled)`** — выключает или включает одну позицию цепочки
+  на ходу; возвращает только ошибку.
 
-Одно дополнение — функция пакета, а не метод `CommandClient`, и работающее ядро ей не нужно:
-**`Libbox.InspectRuleSet(path, listLimit)`** читает файл набора правил (`.srs` или исходный
-`.json`, различает по содержимому) и отдаёт JSON с точными счётчиками по видам правил,
-правилами, в которых каждый список обрезан до `listLimit` (рядом с обрезанным — `<ключ>_total`),
-и вердиктом `flat` / `compound`. Память — на уровне обычной загрузки набора.
+## Тесты
 
-Поток соединений тоже расширен: отслеживаемое `Connection` несёт отдельное поле **`detourList`**
-— хвост transport-detour'а финального outbound. Он отдаётся отдельно от прокси-`chain`, потому
-что `chain` не включает detour.
+- **`StartConnectionTest(request, handler)`** — открывает соединение с URL и сообщает о каждом этапе:
+  DNS, правило, группа, дозвон, ответ. Без тега идёт по правилам маршрутизации, с тегом — через этот
+  узел. В запросе можно назвать приложение, процесс или адрес источника, от имени которых идёт тест.
+  Таймаут по умолчанию 15 с, максимум 60 с
+  ([проверка соединения](../SPECS/TASKS/139-CONNECTION_TEST/SPEC.ru.md)).
+- **`StartSTUNTestWithStages(server, tag, handler)`** — апстримный тест STUN, который сообщает ещё и
+  этапы, когда идёт по правилам маршрутизации, то есть с пустым тегом.
+- **`SetImpair`**, **`ScheduleImpair`**, **`GetImpairStatus`** — управляют тестовым outbound `impair` на
+  лету ([lx-impair.ru.md](lx-impair.ru.md#управление-на-лету)).
 
-Один апстримный метод меряет иначе: **`StartNetworkQualityTest`** с пустым тегом outbound идёт по
-правилам маршрутизации. Апстрим отправляет такой тест через `route.final`; здесь каждое соединение
-теста входит в роутер как обычное, и за него решают правила, сниффинг, группы и `detour`. С тегом
-тест идёт через этот узел, как в апстриме. У теста по правилам свои условия:
+Одновременно идут не больше 4 проверок соединения, считая тесты STUN и качества сети по правилам;
+следующая завершается ошибкой `busy`.
 
-- одновременно идёт один; второй, как и тест при занятых слотах проверок соединения, завершается
-  ошибкой `busy`;
+> 🔀 `StartNetworkQualityTest` и `StartSTUNTest` с пустым тегом outbound идут по правилам
+> маршрутизации: за каждое соединение решают правила, сниффинг, группы и `detour`. Апстрим отправляет
+> их через `route.final`. С тегом тест идёт через этот узел, как в апстриме.
+
+У теста качества сети по правилам свои условия:
+
+- одновременно идёт один; второй завершается ошибкой `busy`;
 - `http3` возвращает ошибку с просьбой указать тег узла;
 - отказ роутера (правило `reject`, отсутствующий outbound) приходит ошибкой теста; ядро без
   роутера отвечает `Unavailable`, и на `route.final` тест не откатывается;
 - соединения видны в потоке соединений с типом inbound `lx-nq-test`; их трафик идёт в счёт узлов,
-  счётчики правил `GetRules` их не считают.
+  счётчики `GetRules` их не считают.
 
-На NanoPi скорость и задержка в покое по правилам совпали с тестом по тегу в пределах 3,4 %;
-отзывчивость (RPM) по правилам вышла на 21–38 % ниже, потому что настройка узла попадает во время
-TLS. RPM по правилам и RPM по тегу между собой не сравнивают.
+На NanoPi скорость и задержка в покое по правилам совпали с тестом по тегу в пределах 3,4 %.
+Отзывчивость (RPM) по правилам вышла на 21–38 % ниже, потому что настройка узла попадает во время TLS:
+не сравнивайте RPM по правилам с RPM по тегу.
 
-Методы появляются в сборке с тегом:
+## Потоки событий
+
+**DNS-запросы** (в gRPC — `SubscribeDNSQueries`). Добавьте в опции клиента команду `CommandDNS`, и
+каждый DNS-запрос придёт в `WriteDNSQuery` обработчика: домен, `QueryType`, `Rcode`, приложение,
+которое спросило, DNS-сервер и его тип, `Outbound`, путь через DNS-группы. С опцией
+`DNSIncludeAnswers` приходят и ответы, сначала CNAME-цепочка. `Rcode` `-1`
+означает, что ответа не было; причина — в `Error`. Пустой `Outbound` означает, что ответ взят из кеша или у DNS-сервера нет `detour`.
+
+**Соединения.** `Detour()` у `Connection` отдаёт хвост transport-detour финального outbound.
+`Chain()` его не включает.
+
+**Лог.** С опцией `StructuredLog` строка лога приходит отдельными значениями: время, уровень, тег,
+номер соединения, момент его начала, текст
+([структурная запись лога](../SPECS/TASKS/192-PLATFORM_LOG_ENTRY/SPEC.ru.md)).
+
+## Функции вне `CommandClient`
+
+- **`InspectRuleSet(path, listLimit)`** — читает файл набора правил, `.srs` или исходный `.json`, и
+  отдаёт JSON: точные счётчики по видам правил, правила, в которых каждый список обрезан до
+  `listLimit` (рядом с обрезанным — `<ключ>_total`), и вердикт `flat` / `compound`. Работающее ядро ей
+  не нужно.
+- **`CommandServer.RebindStaleEndpoints()`** — просит WG/AWG-endpoint'ы с мёртвой сессией открыть новый
+  сокет и повторить рукопожатие. Приложение вызывает её при пробуждении устройства. Живые и спящие
+  endpoint'ы она не трогает
+  ([переподключение сокета WireGuard](../SPECS/TASKS/041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md)).
+- **`SetQuicGSODisabled(disabled)`**, **`SetQuicECNDisabled(disabled)`** — выключают GSO или ECN у
+  QUIC-сокетов, открытых после вызова. Нужны для диагностики на телефонах, чьё ядро теряет такие
+  пакеты.
+
+## Из командной строки
+
+Через тот же канал работает `sing-box api`:
+
+| Команда | Что показывает или делает |
+|---|---|
+| `sing-box api group pool <group>` | слоты, состояние, соединения и отказы пула `balancer` |
+| `sing-box api group show <group>` | одна группа целиком |
+| `sing-box api connection-test <url>` | проверка соединения с этапами |
+| `sing-box api peers [tag]` | пиры WG/AWG-endpoint'ов |
+| `sing-box api dns clear-cache` | очищает DNS-кеш |
+
+Бинарь с этими командами собирает:
 
 ```sh
-make -f Makefile.lx lx-build   # включает with_lx_command (и with_xhttp/with_awg)
-```
-
-Из командной строки пул группы показывает `sing-box api group pool`, он работает через тот же
-канал:
-
-```sh
-sing-box api group pool auto     # слоты, состояние, соединения и отказы пула balancer группы auto
+make -f Makefile.lx lx-build   # включает with_lx_command
 ```

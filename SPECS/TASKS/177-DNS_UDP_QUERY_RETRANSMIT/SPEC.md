@@ -7,9 +7,22 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: one lost UDP datagram makes a DNS query hang for the whole 10 s timeout |
-| Status | I (implemented) — rule tests under `-race`; checked on the NanoPi stand against the real loss (2026-12-08), see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md) |
+| Status | I (implemented) — rule tests under `-race`; checked on the NanoPi stand against the real loss (2026-12-08), see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md). Released in `v1.14.8-lx.51`, rule R5a in `v1.14.9-lx.54` |
 | Source | the NanoPi runs of the upstream syncs: [sync v1.14.7, §10](../051-UPSTREAM_MERGES/HISTORY.md#sync-171), [sync v1.14.8 + 5, §10](../051-UPSTREAM_MERGES/HISTORY.md#sync-177) |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
+
+## Contents
+
+- [Problem](#problem)
+- [How upstream works](#how-upstream-works)
+- [Why it is a defect and not a design choice](#why-it-is-a-defect-and-not-a-design-choice)
+- [Contract](#contract)
+- [Scope](#scope)
+- [The loss on the stand](#the-loss-on-the-stand)
+- [Implementation](#implementation)
+- [Removal condition](#removal-condition)
+- [Acceptance](#acceptance)
+- [Not checked](#not-checked)
 
 ## Problem
 
@@ -24,13 +37,13 @@ asks for that name waits the 10 seconds and gets an error, or an answer after
 the timeout — in practice a failed lookup, because clients do not wait that
 long.
 
-On the stand of the sync runs this happened on almost every cold start (9 of
-10 in the run of the v1.14.7 sync): `nslookup` sends A and AAAA at once, one of the two
+On the stand, in the run of the v1.14.7 sync, this happened on 9 cold starts
+of 10: `nslookup` sends A and AAAA at once, one of the two
 is answered in milliseconds, the other hangs for 10 s.
 
-## How it works now
+## How upstream works
 
-The code is upstream's and behaves the same on `lx` and on pure
+The code is the same on `lx` without the fix and on pure
 `upstream/stable` (`8c1ccdcbf`).
 
 - The UDP transport writes a query once and waits for the answer until the
@@ -48,7 +61,7 @@ The code is upstream's and behaves the same on `lx` and on pure
 
 Each of the two decisions is reasonable alone: "the transport sends once, the
 client will repeat" and "identical questions are merged so they are not sent
-twice". Together they leave a hole: the merging assumes the transport is
+twice". Together they leave a loss without a retry: the merging assumes the transport is
 reliable, the transport assumes somebody else repeats. For DoH and DoT the
 merging is right; for UDP nobody repeats.
 
@@ -56,7 +69,7 @@ merging is right; for UDP nobody repeats.
 
 ### The standards require retransmission
 
-| Requirement | Source | Upstream now | With this fix |
+| Requirement | Source | Upstream | With this fix |
 |---|---|---|---|
 | Queries sent over UDP may be lost, so a retransmission strategy is required | RFC 1035 §4.2.1 | no retransmission | rules R2, R3 |
 | A resolver MUST implement retransmission controls and MUST bound the resources spent on a single request | RFC 1123 §6.1.3.3 (1) | — | three retransmissions at most, all inside the deadline of the query |
@@ -121,7 +134,7 @@ What does not change:
 - the timeout of a query: a dead server gives the same error at the same
   moment, at the price of up to three extra datagrams per query;
 - the merging of identical questions in the DNS client: those who wait are
-  released together with the answer — after about a second, not after ten;
+  released together with the answer — after a second, not after ten;
 - a connection test with `fresh=true`
   ([SPEC 139](../139-CONNECTION_TEST/SPEC.md)): it does not retransmit, so the
   measurement stays clean.
@@ -140,8 +153,8 @@ Not touched: `tcp`, `tls`, `https`, `h3`, `quic`. There the lower layer —
 TCP or QUIC — retransmits lost packets itself, and a lost packet costs a
 fraction of a second, not the timeout.
 
-The loss itself is not treated: this fix makes a lost datagram cheap, it does
-not prevent it.
+The fix does not prevent the loss itself: it cuts its price from 10 seconds to
+one.
 
 ## The loss on the stand
 
@@ -154,7 +167,7 @@ queries and answers.
   beyond the board. Not once did a query fail to leave or an answer fail to
   reach the socket.
 - It happens only for `1.1.1.1:53` and `8.8.8.8:53`. Queries to these
-  addresses are answered by a resolver that is neither of them: a transparent
+  addresses are answered by another resolver: a transparent
   DNS interceptor above the board — by indirect signs on the provider's side;
   the router was not inspected. Other resolvers, other ports and the
   gateway's own DNS lose nothing.

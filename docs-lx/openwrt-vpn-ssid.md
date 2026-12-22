@@ -2,23 +2,17 @@
 
 > 🌐 Русская версия: **[openwrt-vpn-ssid.ru.md](openwrt-vpn-ssid.ru.md)**.
 
-This guide builds a separate Wi-Fi whose whole traffic goes through the sing-box
-core and leaves the main home network untouched. It extends
-[lxd-daemon.md](lxd-daemon.md). The daemon guide installs and configures
-`sing-box lxd` itself; this page covers the network plumbing around it (Wi-Fi →
-bridge → tun → firewall).
+This guide builds a separate Wi-Fi on an OpenWrt router: all its traffic goes through the sing-box core,
+and the main home network stays as it was. The daemon `sing-box lxd` must already be installed per
+[§8.3 of the daemon guide](lxd-daemon.md#83-openwrt--procd-routers); this page covers the network around
+it (Wi-Fi → bridge → tun → firewall).
 
-> ⚡ The whole segment, daemon included, installs with one script:
-> **[scripts-lx/openwrt](../scripts-lx/openwrt/README.md)**. The script
-> downloads the binary with an sha256 check and sets up the bridge, DHCP, a
-> fail-closed firewall, the procd service and a pairing invite. A
-> teardown/rollback script and operations recipes sit next to it. This page
-> stays the reference for how it all works inside.
+The same segment, daemon included, installs with [one script](../scripts-lx/openwrt/README.md): it asks a
+few questions, sets everything up and prints a pairing invite. Build by hand when you want to change the
+scheme or understand it.
 
-> This is an applied recipe for OpenWrt/fw4, not a fork feature. Every address,
-> name and SSID below is a placeholder: substitute your own. Tested on OpenWrt
-> 24.10 (fw4/nftables, mt76). The daemon must already be installed per
-> [§8.3 of the daemon guide](lxd-daemon.md#83-openwrt--procd-routers).
+Tested on OpenWrt 24.10 (fw4/nftables, mt76). Every address, name and SSID below is a placeholder:
+substitute your own.
 
 Placeholder key:
 
@@ -31,7 +25,7 @@ Placeholder key:
 | `172.19.0.1/30` | tunnel p2p subnet | any spare /30 |
 | `lxdvpn`, `sbtun` | segment and tunnel firewall zones | your zone names |
 
-## Table of contents
+## Contents
 
 - [0. Preconditions (check before §2)](#0-preconditions-check-before-2)
 - [1. The main network does not depend on the core](#1-the-main-network-does-not-depend-on-the-core)
@@ -52,8 +46,8 @@ Placeholder key:
 
 ## 0. Preconditions (check before §2)
 
-Check the base before building the segment. Without it the build stops at the
-very first step.
+Check the base before building the segment: without it the build stops at the
+first step.
 
 **The daemon is already installed and running.** Installation, the procd service
 and uploading the binary are covered in the daemon guide,
@@ -68,9 +62,10 @@ go through.
 ping -c1 8.8.8.8 && nslookup openwrt.org        # router's WAN and DNS work
 ```
 
-**There is enough room.** The binary is ~50 MB and does not fit a router without
-extroot. You need extroot/USB; details and the reason are in the daemon guide,
-§8.3. Check free space where the binary and state go:
+**There is enough room.** The binary is 75–90 MB and does not fit the built-in
+flash of most routers. On arm64 and mipsle take the UPX-packed archive
+(`.upx.tar.gz`, ~17 MB on flash), otherwise you need extroot on USB. Check free
+space where the binary and state go:
 
 ```bash
 df -h /overlay /                                # or the extroot mount point
@@ -85,13 +80,12 @@ uci show wireless | grep '=wifi-device'         # radio0, radio1, …
 iw dev                                          # physical interfaces and their phy
 ```
 
-**Tools are present.** busybox has no `nohup`. The checks below need `ip`,
-`uci`, `fw4` and `nft`, all standard on OpenWrt 24.10. `nslookup` comes with the
-`dnsmasq`/`libustream` package.
+**Tools are present.** The checks below need `ip`, `uci`, `fw4`, `nft` and
+`nslookup`, all standard on OpenWrt 24.10.
 
-**Take a config backup now, before the first step.** Rolling back only makes
-sense to the state before the edits, so a backup at the end is useless. OpenWrt
-often has no sftp-server, and `scp` fails. Stream the file over ssh instead:
+**A config backup is taken before the first step.** It is the state you roll
+back to. OpenWrt often has no sftp-server, and `scp` fails. Stream the file over
+ssh instead:
 
 ```bash
 ssh root@HOST 'sysupgrade -b /tmp/bk.tar.gz && cat /tmp/bk.tar.gz' > bk-before-vpn.tar.gz
@@ -102,12 +96,11 @@ back by the same stream.
 
 ## 1. The main network does not depend on the core
 
-The goal is a separate Wi-Fi through the core while the main network depends on
-the core in no way at all. The router is managed remotely, so losing LAN/SSH is
-unacceptable. Two decisions follow, and the whole design rests on them:
+The router is managed remotely, so a broken core must not cut off LAN and SSH.
+Two decisions provide this:
 
 1. **Isolation by interface, not by address.** The core intercepts traffic only
-   from the VPN-segment bridge; `br-lan` is outside its remit. The mechanism is
+   from the VPN-segment bridge and does not see `br-lan`. The mechanism is
    `include_interface` on the tun inbound; the field is covered in
    [§7](#7-core-config-applied-via-the-daemon).
 2. **Fail-closed, not fail-open.** If the core dies, the VPN segment loses
@@ -116,10 +109,10 @@ unacceptable. Two decisions follow, and the whole design rests on them:
    [§5](#5-firewall-fail-closed).
 
 ```
-                        ┌─ br-lan (192.168.10.0/24) ─→ zone lan ──────────┐
+                        ┌─ br-lan (192.168.1.0/24) ─→ zone lan ───────────┐
 Wi-Fi (2 radios) ───────┤                                                  ├─→ WAN → internet
                         └─ br-lxdvpn (192.168.20.0/24) ─→ zone lxdvpn ─────┘
-                                        │ forwarding: ONLY lxdvpn→sbtun
+                                        │ forwarding: only lxdvpn→sbtun
                                         ▼
                               iif br-lxdvpn → lxd-tun0 (zone sbtun)
                                         │
@@ -201,11 +194,11 @@ uci commit dhcp
 /etc/init.d/dnsmasq restart
 ```
 
-- **Option 6 (DNS)** must not point at the router's dnsmasq. Otherwise
-  resolution goes around the tunnel and leaks domains to the ISP. With a direct
-  outbound this is external DNS. With an upstream, DNS is hijacked inside the
-  tunnel (hijack-dns), and the address becomes a nominal marker. Leave
-  `ra`/`dhcpv6` unset.
+Option 6 (DNS) must not point at the router's dnsmasq. Otherwise resolution goes
+around the tunnel and the ISP sees the domains. With a direct outbound the
+client's queries go to this external address. If the core config has a
+`hijack-dns` rule, the core answers the queries itself and the address does not
+matter. Leave `ra`/`dhcpv6` unset.
 
 > ⚠️ Restarting dnsmasq drops the whole LAN's DNS for a second. Account for it
 > when working remotely.
@@ -232,13 +225,18 @@ fw4 reload
 No `lxdvpn→wan` forwarding is created at all. The only allowed path outward is
 into the tunnel zone `sbtun`. [§8](#8-tunnel-firewall--closing-fail-closed)
 creates that zone and the `sbtun_tcp` rule once the tun interface is up. No
-tunnel means no path, and nftables rejects the traffic. This is a property of
-the design, not a just-in-case setting: for the segment to leak into WAN, someone
-has to add a rule on purpose.
+tunnel means no path, and nftables rejects the traffic. For the segment to leak
+into WAN, someone has to add a rule.
 
-- `input=ACCEPT` on the `lxdvpn` zone lets clients reach DHCP and the gateway.
-- No forwarding is created between `lxdvpn` and `lan`: a segment client does not
-  see home devices.
+`input=ACCEPT` on the `lxdvpn` zone lets clients reach DHCP and the gateway. No
+forwarding is created between `lxdvpn` and `lan`, so a segment client does not see
+home devices.
+
+Check — the zone is there and has no forwarding yet:
+
+```bash
+uci show firewall | grep lxdvpn        # the zone, no forwarding section
+```
 
 ## 6. Wi-Fi into the bridge
 
@@ -253,20 +251,20 @@ uci set wireless.lxdvpn_2g.key='your-password'
 uci commit wireless
 ```
 
-(likewise `lxdvpn_5g` on `radio1` with `ssid='LxdVPN5G'`)
+For the second radio repeat the same with the section `lxdvpn_5g`, `device='radio1'`
+and `ssid='LxdVPN5G'`.
 
 The `network='lxdvpn'` line ties the AP to the bridge: it lands in `br-lxdvpn`
 automatically. mt76 holds several APs per radio, so existing networks are
 untouched.
 
-Apply it detached from the terminal. `wifi reload` tears down both radios for
-~10 seconds and will kill your SSH session if you are on Wi-Fi:
+Apply it detached from the terminal: `wifi reload` tears down both radios for
+~10 seconds, and with them your SSH session if you are on Wi-Fi. busybox has no
+`nohup`, so redirect the streams:
 
 ```bash
 wifi reload >/tmp/wifi.log 2>&1 </dev/null &
 ```
-
-> ⚠️ busybox has no `nohup` — do not use it.
 
 Check after reconnecting — the APs landed in the bridge:
 
@@ -275,8 +273,8 @@ ls /sys/class/net/br-lxdvpn/brif/        # expect phy0-ap1, phy1-ap1
 ```
 
 Empty output means a typo in `network='lxdvpn'`: the AP came up, but in the
-wrong bridge. The symptom is misleading: the client associates to Wi-Fi but gets
-no address, and the cause is not DHCP.
+wrong bridge. The client then associates to Wi-Fi but gets no address, although
+DHCP is fine.
 
 ## 7. Core config (applied via the daemon)
 
@@ -305,16 +303,16 @@ The fields that matter:
 
 | Field | Why this value |
 |---|---|
-| `include_interface: ["br-lxdvpn"]` | The isolation guarantee. `auto_route` alone is greedy and would pull the whole host into the tunnel. This filter narrows it to a single bridge; `br-lan` and router traffic are untouched. It holds the VPN-segment bridge name, nothing else |
+| `include_interface: ["br-lxdvpn"]` | limits the capture to one bridge: `br-lan` and router traffic are untouched. Without it `auto_route` pulls the whole host into the tunnel. It holds only the VPN-segment bridge name |
 | `auto_route: true` | the core writes policy routing itself instead of manual `ip rule` |
 | `strict_route: false` | strict mode adds extra blocking rules, one more source of conflicts on a router with fw4 |
-| `stack: "system"` | the system stack is faster than gvisor on a weak CPU; the price is the TCP nuance in [§8.1](#81-without-sbtun_tcp-fw4-silently-drops-tcp-under-stack-system) |
+| `stack: "system"` | the system stack is faster than gvisor on a weak CPU; the price is the extra firewall rule in [§8.1](#81-without-sbtun_tcp-fw4-silently-drops-tcp-under-stack-system) |
 | `mtu: 1400` | headroom for future upstream overhead (WG/VLESS), so the outbound swap needs no rework |
 | `address: 172.19.0.1/30` | the tunnel's service p2p subnet |
 
-`direct-out` is a stub: traffic exits to WAN as-is. A real upstream (WG, VLESS,
-…) is set by replacing `outbounds`/`route` in one apply. The scaffold, firewall
-and Wi-Fi stay untouched.
+`direct-out` is a stub: traffic exits to WAN as-is. To set your upstream (WG,
+VLESS), replace `outbounds` and `route` in one apply. The bridge, firewall and
+Wi-Fi stay untouched.
 
 Deliver the config over the daemon's channel, not by editing a file on disk:
 
@@ -399,7 +397,9 @@ tun fd. It redirects TCP to its own local listener on the tunnel address
 a local address. It goes through INPUT in zone `sbtun`, where `input=REJECT`,
 and is rejected there. UDP/ICMP do not take this path, since sing-box reads them
 straight from the tun fd, which is why only TCP fails. `sbtun_tcp` is a targeted
-ACCEPT to the tunnel address over TCP; fail-closed stays intact.
+ACCEPT to the tunnel address over TCP; fail-closed stays intact. With
+`stack: "gvisor"` the core handles TCP itself and the rule is not needed, at the
+price of higher CPU load.
 
 > ⚠️ The rule is bound to the IP. Changing the tun inbound's `address`, including
 > by a foreign apply, breaks it: clients get `connection refused` on any TCP
@@ -408,8 +408,8 @@ ACCEPT to the tunnel address over TCP; fail-closed stays intact.
 
 ## 9. The tun name and address must match the firewall rules
 
-Two core-config fields hold the firewall plumbing. A desync in either breaks the
-segment, while the core looks healthy:
+The firewall rules are bound to two core-config fields. A mismatch in either
+breaks the segment, and the core reports no error:
 
 | What | Where | Tied to |
 |---|---|---|
@@ -418,8 +418,7 @@ segment, while the core looks healthy:
 
 Any third-party apply, such as one pushed from the launcher, can change
 `interface_name` or `address`. Firewall rules bound to the old name or IP then
-silently stop matching. The daemon is not at fault: it applied the config it was
-sent. Check after every non-trivial apply:
+stop matching. Check after every apply that touches the tun inbound:
 
 ```bash
 ip addr show lxd-tun0 | grep inet          # the tunnel's current address
@@ -435,17 +434,16 @@ nft list ruleset | grep Allow-sbtun-systemstack-tcp   # packets 0 under live tra
 | DNS | resolution through the tunnel works |
 | TCP/HTTP | external IP = the upstream's address (with `direct`, the router's WAN address) |
 | Transit | `tx_bytes` on `lxd-tun0` grows in step with traffic |
-| Fail-closed | stop the daemon service → tunnel gone, ping 100% loss, TCP dropped, no WAN leak |
+| Fail-closed | stop the daemon service → tunnel gone, ping 100% loss, TCP refused, no WAN leak |
 | Recovery | start the service → daemon brings up last-good, client back online |
 
-Check the main channel (LAN/SSH/your Mac's internet) after every layer. It must
-always stay alive: that is what the isolation is for.
+After every step check the main network too: LAN, SSH and internet at home keep
+working.
 
 ### 10.1. A virtual client on the router checks fail-closed
 
-During remote setup there is nobody to associate a real device with the new
-SSID, and without a client you cannot prove fail-closed. The client is built
-right on the router: a `veth` pair, one leg in the segment bridge, the other in
+During remote setup there is nobody to connect a real device to the new SSID.
+The client is built on the router itself: a `veth` pair, one leg in the segment bridge, the other in
 an isolated network namespace. The namespace mimics a separate device behind
 Wi-Fi.
 
@@ -469,13 +467,13 @@ The fail-closed check: stop the daemon service and repeat the requests.
 ```bash
 /etc/init.d/sing-box-lxd stop
 ip netns exec t ping -c2 8.8.8.8                  # expect 100% loss
-ip netns exec t wget -qO- --timeout=5 http://api.ipify.org  # expect failure, NOT a WAN IP
+ip netns exec t wget -qO- --timeout=5 http://api.ipify.org  # expect failure, not a WAN IP
 /etc/init.d/sing-box-lxd start                    # restore
 ```
 
 If an external IP still comes back with the daemon stopped, traffic leaks into
-WAN. There is a stray forwarding somewhere, compare against
-[§5](#5-firewall-fail-closed): the segment must stay offline.
+WAN through a stray forwarding. Compare against [§5](#5-firewall-fail-closed) and
+remove it.
 
 Clean up:
 
@@ -489,12 +487,12 @@ ip netns del t && ip link del v0 && rm -rf /etc/netns/t
 
 > ⚠️ The netns does not inherit a working resolv.conf: the router's `127.0.0.1`
 > does not exist inside it. Its own `/etc/netns/t/resolv.conf` is therefore
-> mandatory, or DNS in the namespace is dead.
+> mandatory, or names do not resolve in the namespace.
 
 ## 11. Persistence (OpenWrt)
 
 `sysupgrade` keeps neither the binary, the state, nor the daemon's init script,
-see [§8.3 of the daemon guide](lxd-daemon.md#83-openwrt--procd-routers). The UCI
-sections (`wireless`/`network`/`dhcp`/`firewall`) survive `sysupgrade -b` but
-not `sysupgrade -n` (reset to defaults). The config backup is taken before the
-build begins, see [§0](#0-preconditions-check-before-2).
+see [§8.3 of the daemon guide](lxd-daemon.md#83-openwrt--procd-routers): add
+their paths to `/etc/sysupgrade.conf`. The UCI sections
+(`wireless`/`network`/`dhcp`/`firewall`) survive a firmware upgrade, except
+`sysupgrade -n`, which resets the settings to defaults.

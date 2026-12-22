@@ -1,26 +1,16 @@
----
-icon: material/compass-outline
----
-
-# Where to look for the answer
+# Reference cores: where to look for a wire-protocol answer
 
 > 🌐 Русская версия: **[lx-reference-cores.ru.md](lx-reference-cores.ru.md)**.
 
-The fork lives inside someone else's ecosystem: Xray defines the protocols, and
-next door there are clients that already solved the same problem. When a node
-works in another app and not in ours, the answer is almost always in someone
-else's source. Finding it there is faster than deriving it from first
-principles.
+When a node works in another app and not in ours, look for the answer in the
+source of Xray and of the neighbouring clients: Xray defines the protocols, and
+the clients have already solved the same problem. This page lists which project
+answers which question, where each one keeps the code we need, and how to check
+its current version.
 
-This page lists which projects are useful for what, where each one keeps the
-code we need, and how to check their current version rather than a copy
-downloaded six months ago.
-
-!!! warning "Don't keep clones next to the tree"
-    A copy goes stale silently, and comparing against outdated code is worse
-    than not comparing at all: the conclusion looks well-founded while resting
-    on something the project no longer contains. Clone for the investigation,
-    delete afterwards.
+> ⚠️ A clone kept next to the tree goes stale silently, and a conclusion drawn
+> from it rests on code the project no longer contains. Clone for the
+> investigation and delete the clone afterwards.
 
 ## Xray defines the protocols
 
@@ -28,8 +18,8 @@ downloaded six months ago.
 
 <https://github.com/XTLS/Xray-core>
 
-It defines the contract for XHTTP, VLESS and REALITY. When our behaviour
-disagrees with Xray, they are usually right.
+Xray-core defines the contract for XHTTP, VLESS and REALITY. When our behaviour
+disagrees with it, the fix goes into our code.
 
 | What | Where |
 |------|-------|
@@ -40,29 +30,29 @@ disagrees with Xray, they are usually right.
 | VLESS encryption (`encryption`) | `proxy/vless/encryption/` |
 
 Check against a release tag, not `main`: the format has changed after merges
-(padding, for one, moved to `probability-from-to` in `v25.8.31`).
+(padding moved to `probability-from-to` in `v25.8.31`).
 
 ### Project X — field documentation
 
 <https://xtls.github.io/config/> · [VLESS outbound](https://xtls.github.io/en/config/outbounds/vless.html)
 
-The user-facing contract: which values are allowed, what each segment of a spec
-string means. Useful when the source answers "how" and you need "what".
+The documentation says which values are allowed and what each segment of a spec
+string means.
 
 ## Neighbouring clients serve as cross-checks
 
-Code from clients written on sing-box ports to ours almost verbatim. Their
-licence is the same, GPL-3.0 from the shared upstream, so borrowing is legal
-and needs no relicensing.
+Clients written on sing-box share our interfaces, so their code ports with few
+changes. Their licence is the same, GPL-3.0 from the shared upstream, so
+borrowing needs no relicensing.
 
 ### starifly/sing-box — the NekoBox+ core
 
 <https://github.com/starifly/sing-box>
 
-The core implements what we lack, in our own terms. The
-`mlkem768x25519plus` layer came from here.
+The core implements the Xray features on the sing-box code base. The
+`mlkem768x25519plus` layer of our VLESS `encryption` came from here.
 
-**Finding the right commit.** It is pinned by the app, not by the core itself:
+The commit to read is pinned by the app, not by the core itself:
 
 ```bash
 git clone --depth 1 https://github.com/starifly/NekoBoxForAndroid
@@ -80,9 +70,9 @@ cat NekoBoxForAndroid/buildScript/lib/core/get_source_env.sh
 
 <https://github.com/shtorm-7/sing-box-extended>
 
-A second independent take on the same transports. Useful as a cross-check: when
-shtorm-7 and NekoBox do the same thing and we do another, the divergence is
-almost certainly ours.
+A second independent implementation of the same transports; our XMUX pool is
+ported from it. When shtorm-7 and NekoBox do the same thing and we do another,
+look for the error on our side first.
 
 ### mihomo — format cross-check
 
@@ -93,10 +83,10 @@ the format independently of Xray.
 
 ## Another client's configuration answers faster than code
 
-The shortest path when a node lives in a different app and stays silent in ours:
-look at its configuration rather than comparing core behaviour. Twice in one
-investigation this gave the answer in a minute where reasoning through code cost
-hours.
+When a node works in a different app and stays silent in ours, look at its
+configuration there before comparing core behaviour. In the
+[VLESS Encryption](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md)
+investigation that is where the cause was found.
 
 NekoBox+ keeps its nodes in SQLite, readable under root:
 
@@ -107,12 +97,11 @@ adb shell "su -c 'cat /data/data/com.nb4a.plus/databases/sager_net.db'" > sager.
 
 Table `proxy_entities`: the `*Bean` fields carry the node configuration, `ping`
 and `status` hold the last check, and `error` holds the reason for failure in
-that client's own words. The `error` field is the most useful: another client has
-already diagnosed what our log stays quiet about.
+that client's own words. Start with `error`: it can name a cause that our log
+does not show.
 
-!!! danger "This is a dump of someone's credentials"
-    It contains real keys, passwords and server addresses. Delete it right after
-    the investigation.
+> ⚠️ The dump contains real keys, passwords and server addresses. Delete it right
+> after the investigation.
 
 ## Comparisons rest on facts and release tags
 
@@ -122,13 +111,13 @@ already diagnosed what our log stays quiet about.
    server.
 2. **Another client on the same device is the control measurement.** It brings
    the node up and we don't → the problem is ours. Both stay silent → the
-   problem is outside the core. Measurements from a laptop behind an unrelated
-   VPN prove nothing; measure only where the symptom reproduces.
+   problem is outside the core. Measure only where the symptom reproduces: a
+   laptop behind an unrelated VPN takes another path.
 3. **Compare against a release tag**, not a development branch.
 4. **When borrowing code, check the licence and record the origin** in the file
    header (see `protocol/vless/encryption/`).
 
-Investigations where this paid off: [XHTTP `stream-one` path prefix](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md)
+Two investigations done this way: [XHTTP `stream-one` path prefix](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md)
 (path normalization found by comparing against both neighbours),
 [VLESS Encryption client](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md)
 (the cause found in another client's database dump, the fix ported from the same

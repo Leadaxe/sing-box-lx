@@ -2,7 +2,7 @@
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-The contract is [SPEC.md](SPEC.md). The order of work was set by the owner: **spec → docs → the whole implementation → tests and stand**. Tests are not interleaved with the implementation.
+The contract is [SPEC.md](SPEC.md). The order of work was set by the owner: spec → docs → the whole implementation → tests and stand. Tests are not interleaved with the implementation.
 
 ## Stage 1. Spec
 
@@ -43,7 +43,7 @@ The contract is [SPEC.md](SPEC.md). The order of work was set by the owner: **sp
 ### Places that need attention
 
 - **One `http3.Transport` per pool resource.** `http3.Transport` keeps one client per host; the host in the URL is always `serverAddr`, so a resource = one QUIC connection, just as `http2.Transport` = one TCP connection. After the connection dies, `http3.Transport` re-dials on the next request by itself; `IsClosed()` by `Context()` takes such a resource out of the pool earlier.
-- **Dial context.** `http3.Transport.getClient` passes the context of the first request into `Dial` — for us that is the conn-scoped context (SPEC 072/077) without a deadline. The handshake is bounded by quic-go's `HandshakeIdleTimeout`; cancelling the conn that opened the connection interrupts only the handshake, a ready QUIC connection does not depend on it (`context.WithoutCancel` in quic-go).
+- **Dial context.** `http3.Transport.getClient` passes the context of the first request into `Dial` — for us that is the conn-scoped context ([SPEC 072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md)/[077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.md)) without a deadline. The handshake is bounded by quic-go's `HandshakeIdleTimeout`; cancelling the conn that opened the connection interrupts only the handshake, a ready QUIC connection does not depend on it (`context.WithoutCancel` in quic-go).
 - **HTTP/1.1 without changing the `conn.go` logic.** All modes already work through `http.RoundTripper`; there is one difference — `request.Close` on long requests.
 - **Warnings once** — in `NewClient`, the `xhttp` logger from the context's `log.Factory` (like the `xmux` events).
 

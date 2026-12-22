@@ -7,13 +7,13 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — an upstream regression, alive in upstream `testing` at the time of the fix |
-| Status | C (complete) — the root proven by a crash dump from the device + red/green units; shipped in `v1.14.0-lx.19-rc.3`. **The patch was removed by sync [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26):** upstream `ef408a1e1` brings the same nil gate, `trojan/outbound.go` and the gate in `vless/outbound.go` are upstream's |
+| Status | C (complete) — the root proven by a crash dump from the device + red/green units; shipped in `v1.14.0-lx.19-rc.3`. The patch was removed by sync [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): upstream `ef408a1e1` brings the same nil gate, `trojan/outbound.go` and the gate in `vless/outbound.go` are upstream's |
 
-A Trojan or VLESS node with `"tls": {"enabled": false}` brings down the **whole core process**
-with a nil-pointer panic on the very first dial (including a URL test). The fix is not to create the
+Before the fix a Trojan or VLESS node with `"tls": {"enabled": false}` brought down the whole core process
+with a nil-pointer panic on the first dial (including a URL test). The fix is not to create the
 TLS dialer when TLS is off: the plain-TCP path exists right next to it anyway.
 
-Build tag: none (the fix is unconditional, the behaviour = what upstream intended). Scope: **client-only**.
+Build tag: none (the fix is unconditional, the behaviour = what upstream intended). Scope: client-only.
 
 ---
 
@@ -57,16 +57,16 @@ core goroutine (the gRPC handler of the URL test) — the whole process dies, th
 
 | Protocol | The gate when creating the dialer | Vulnerable |
 |---|---|---|
-| trojan | `options.TLS != nil` — without checking the config | **yes** |
-| vless | `options.TLS != nil` — without checking the config | **yes** |
+| trojan | `options.TLS != nil` — without checking the config | yes |
+| vless | `options.TLS != nil` — without checking the config | yes |
 | vmess | `if outbound.tlsConfig != nil` | no |
 | anytls | `tls.enabled` is required (`ErrTLSRequired`) | no |
 
-The firing condition: the TCP connect to the server **succeeded** (the panic is at the
-handshake stage). Hence the complaint's field pattern: a mine node lies in a subscription for months
-unnoticed, while the TSPU drops its TCP, and goes off when the path suddenly becomes passable —
-for the complaint's author LxBox worked bypassing the tunnel of another VPN client, and the connect
-to the node got through.
+The firing condition: the TCP connect to the server succeeded (the panic is at the
+handshake stage). So such a node can lie in a subscription unnoticed for a long time while DPI
+drops its TCP, and it brings the process down as soon as the path becomes passable. For the
+complaint's author LxBox worked outside the tunnel of another VPN client, and the connect to the
+node went through.
 
 ## 2. Evidence
 

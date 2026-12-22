@@ -28,9 +28,9 @@
 - [x] `go build ./...` without tags — ok (xhttp absent)
 
 ## Live — ⚠️ POSTPONED (no access to a node; accepted on synthetic tests, open TODO)
-- [x] A real Xray reality-XHTTP node: `mode:stream-one` — handshake + DNS + HTTPS + download — covered by the live run of 002 v2 (4 real XHTTP nodes, see TASKS.md of task 002)
-- [x] The same node `mode:auto` — identical result (resolves to stream-one) — covered by the live run of 002 v2 (4 real XHTTP nodes, see TASKS.md of task 002)
-- [x] Regression: `mode:packet-up` on a packet-up node still works — covered by the live run of 002 v2 (4 real XHTTP nodes, see TASKS.md of task 002)
+- [x] A real Xray reality-XHTTP node: `mode:stream-one` — handshake + DNS + HTTPS + download — covered by the live run of 002 v2 (4 real XHTTP nodes, see TASKS.md of [task 002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.md))
+- [x] The same node `mode:auto` — identical result (resolves to stream-one) — covered by the live run of 002 v2 (4 real XHTTP nodes, see TASKS.md of [task 002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.md))
+- [x] Regression: `mode:packet-up` on a packet-up node still works — covered by the live run of 002 v2 (4 real XHTTP nodes, see TASKS.md of [task 002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.md))
 
 ## Closing
 - [x] TASKS reflect the facts (`[x]`)

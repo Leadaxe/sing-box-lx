@@ -21,7 +21,7 @@
 
 Upstream files: zero (`cmd_run.go` is untouched: `Run` is wrapped from the `init()` of our file).
 
-## Key decisions
+## Implementation decisions
 
 - **The predicate is separate from stat.** `rootOwnedViolation(path, uid, mode)` does not touch the disk;
   the walks take stat from the package variable `ownerLstat` — tests substitute a table or
@@ -33,7 +33,7 @@ Upstream files: zero (`cmd_run.go` is untouched: `Run` is wrapped from the `init
   `plist_path` of the sidecar. Hence "copy → install without copying again" and a no-op
   on repeated copy.
 - **`serviceEnv`** separates the state machine from the machine: source, root/chown flags,
-  scopes, `launchctl` are fields. The table test runs the real install/copy/uninstall/
+  scopes, `launchctl` are fields. The table test runs the install/copy/uninstall/
   status in a temporary directory without root and launchd.
 - **The sidecar carries `plist_path` and `label`**: uninstall removes only its own copy; status
   tells installed, copy only and half-dismantled states apart.

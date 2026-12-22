@@ -2,33 +2,42 @@
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-**Feature:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
+**Features:** [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) · [ENERGY](../../FEATURES/008-ENERGY/FEATURE.md)
 **Touches:** P5 — the task owns this promise (self-healing of a dead WG/AWG node path); P1 — the register row 041 carries the removal condition. Other promises are not affected. The adjacent [ENERGY](../../FEATURES/008-ENERGY/FEATURE.md) is not affected: none of the triggers wakes sleeping nodes.
 
 | Field | Value |
 |------|----------|
 | Type | B (bug) — a behaviour gap in upstream `wireguard-go`, hitting our users |
-| Status | C (closed, **field: early**) — v1 (rebind on give-up) in rc.4, live BindUpdate in the field dump of 01.08; v2 (early rebind + wake nudge) implemented 02.08, uphold 6/6. **The early trigger is confirmed by the field stand of the complaint (CPH2411, rc.3, 02.08)**: 4 live `trigger=early` firings in 25 min of observation, in the recorded episode 13:04:00 — a rebind after 7 deaf initiations and `received handshake response` in the same second (observed through the LxBox §345 verbose logs). What remains is only `trigger=nudge` end-to-end (the LxBox USER_PRESENT chain §340; not caught on the stand: the owner's active manual testing restarted the tunnel, the sessions did not have time to go stale outside the debounce window) |
+| Status | D (done) — v1 (rebind on give-up) in rc.4, live BindUpdate in the field dump of 01.08; v2 (early rebind + wake nudge) implemented 02.08, uphold 6/6. The early trigger is confirmed by the field stand of the complaint (CPH2411, rc.3, 02.08): 4 live `trigger=early` firings in 25 min of observation, in the recorded episode 13:04:00 — a rebind after 7 deaf initiations and `received handshake response` in the same second (observed through the LxBox §345 verbose logs). What remains is only `trigger=nudge` end-to-end (the LxBox USER_PRESENT chain §340; not caught on the stand: the owner's active manual testing restarted the tunnel, the sessions did not have time to go stale outside the debounce window) |
 | Branch | `lx` (at the owner's direction — no separate branch, no release cut) |
 | Base | v1: 311eb0f9f (rc.4); v2: f7a7d1a2d (commit 768398e12 + submodule f007282..1255464) |
-| Related | [[SPECS/TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT]] (sleep gate), [[SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR]] (both bind paths), [[SPECS/TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD]] (the original ClientBind analysis); the nudge consumer is the LxBox wake-nudge task (a USER_PRESENT receiver → `RebindStaleEndpoints()`, filed in the LxBox repo) |
+| Related | [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (sleep gate), [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) (both bind paths), [SPEC 007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) (the original ClientBind analysis); the nudge consumer is the LxBox wake-nudge task (a USER_PRESENT receiver → `RebindStaleEndpoints()`, filed in the LxBox repo) |
+
+## Contents
+
+- [Problem](#problem)
+- [What to build](#what-to-build)
+- [Rebase cost (§3.1a3)](#rebase-cost-31a3)
+- [Acceptance criteria](#acceptance-criteria)
+- [Out of scope](#out-of-scope)
+- [Removal condition (a HOTFIXES duty)](#removal-condition-a-hotfixes-duty)
 
 ## Problem
 
-Complaints (dewch #1298/#1337/#1341/#1363/#1373/#1394, LxBox 2.18.1): WARP/AWG nodes
-go to ERR after the device sleeps and **do not recover on their own** — only a
-tunnel reconnect or a network change heals them. The degradation mechanics: during sleep the per-flow
+Before this task WARP/AWG nodes went to ERR after the device slept and did not recover on their own: only a
+tunnel reconnect or a network change healed them (dewch complaints
+#1298/#1337/#1341/#1363/#1373/#1394, LxBox 2.18.1). The degradation mechanics: during sleep the per-flow
 state on the path (the NAT mapping and/or the DPI classification of this 5-tuple)
 dies. Upstream `wireguard-go`, after the handshake cycle fails (90 s of retries,
-the give-up branch), drops the staged packets and **keeps retrying forever into the
-same socket** — the same outgoing port, the same dead 5-tuple. A manual reconnect
-"heals" exactly because it creates a new socket with a new ephemeral port. For
+the give-up branch), drops the staged packets and keeps retrying forever into the
+same socket — the same outgoing port, the same dead 5-tuple. A manual reconnect
+heals because it creates a new socket with a new ephemeral port. For
 masquerade profiles (id/ip/ib) a new 5-tuple additionally means a fresh decoy
 `i1` in the first initiation — opening the flow anew to the DPI.
 
 Analysis of the v1 dumps (`DumpWARPsleep.zip`, 2×snapshot 2026-07-27, core lx.15):
 all 5 WG/AWG nodes without `detour` (the `StdNetBind` path); the recv workers have been alive for
-33 minutes, the sockets are open, **the outgoing port never changed**; handshake
+33 minutes, the sockets are open, the outgoing port never changed; handshake
 cycles start (there is demand from urltest), there are no replies.
 
 **The v1 field remainder** (`lxbox-dump-2026-08-01T18-49-34`, LxBox v2.19.x,
@@ -38,22 +47,22 @@ moment of the dump all 5 endpoints were receiving inbound. But under the v1 cont
 comes only at about the 90th second after the first demand, while the user measures
 ping in the first 5–35 s after the device wakes (in the log — three mass pings in
 half a minute and a dump at the 42nd second), sees ERR on all nodes and considers them
-dead. The 0–90 s window is the whole remaining complaint; DNS also falls into this window
-if the resolver goes through a WG group.
+dead. The remaining complaint is the 0–90 s window; DNS does not work in this window either if the
+resolver goes through a WG group.
 
 ## What to build
 
 One self-healing mechanism — recreating the UDP socket with a new
-ephemeral port and an immediate re-initiation — with **three triggers**:
+ephemeral port and an immediate re-initiation — with three triggers:
 
 1. **Give-up (v1, the safety net).** The initiation cycle is exhausted (~90 s of retries under
    traffic demand) → a single rebind. Covers all paths without exception,
    including non-Android builds and the path dying while the screen is on.
 2. **Early give-up on a provably dead session (v2).** In the retry branch of the
-   cycle: if unanswered initiations ≥ 3 **and** the session is provably dead
-   (see the stale predicate below) — the same rebind, without waiting for the cycle to be exhausted.
-   The ERR window shrinks from ~90 to ~15 s. The retry cycle keeps going
-   as usual — the early trigger does not end it, it only moves the socket.
+   cycle: if unanswered initiations ≥ 3 and the session is provably dead
+   (see the dead-session predicate below) — the same rebind, without waiting for the cycle to be exhausted.
+   The ERR window shrinks from ~90 to ~15 s. The retry cycle keeps
+   going: the early trigger does not end it, it only moves the socket.
 3. **An event nudge from the consumer (v2).** The public libbox method
    `CommandServer.RebindStaleEndpoints()` — a mirror of the existing
    `ResetNetwork()`: the consumer (the LxBox BoxService on `USER_PRESENT`) reports
@@ -62,11 +71,11 @@ ephemeral port and an immediate re-initiation — with **three triggers**:
    a no-op. The ERR window collapses to one handshake RTT, without waiting for
    traffic demand.
 
-**The stale predicate** (shared by triggers 2 and 3): the peer has no current
-keypair **or** the last successful handshake is older than `RejectAfterTime`
+**The dead-session predicate** (shared by triggers 2 and 3): the peer has no current
+keypair or the last successful handshake is older than `RejectAfterTime`
 (180 s — after that the keys are invalid and there is nothing to lose). A live session with
 temporary packet loss (an LTE hole) does not pass the predicate — for it there is no
-early rebind, only the regular give-up heals.
+early rebind, only the give-up heals.
 
 **Traffic demand during a pending cycle.** The early and give-up triggers count
 the attempts of one handshake cycle, so traffic must not restart that count.
@@ -130,10 +139,10 @@ The contract (invariants of all three triggers):
    (`ClientBind`) recover by the same mechanism; on the detour path
    a new socket means a new dial through the detour chain.
 4. **Flapping is excluded, the window is shared.** No more than one socket recreation per
-   device per `RekeyAttemptTime` window (90 s) — a **shared** debounce for all three
-   triggers: an early rebind at about the 15th second suppresses the regular give-up rebind
-   of the same series at about the 90th; a storm of broadcasts on the native side is not
-   a danger for the core. A repeat firing requires a new proven failure.
+   device per `RekeyAttemptTime` window (90 s) — a shared debounce for all three
+   triggers: an early rebind at about the 15th second suppresses the give-up rebind
+   of the same series at about the 90th; a storm of broadcasts on the native side gives no
+   more than one rebind per window. A repeat firing requires a new proven failure.
 5. **Compatibility with sleep ([ENERGY](../../FEATURES/008-ENERGY/FEATURE.md)).**
    No trigger wakes sleeping nodes or interferes with falling asleep: for a sleeping node
    the timers are stopped (triggers 1–2 are unreachable), the nudge skips
@@ -151,15 +160,15 @@ The contract (invariants of all three triggers):
   `SetGiveUpRebind` behind a marker); v2 adds to the same marker block the forwarding of
   the public `RebindIfSessionStale()` (~2 lines).
 - `protocol/wireguard/endpoint.go` — a wrapper method with sleep gates; in the
-  existing lx block of SPEC 020 or a new file
+  existing lx block of [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) or a new file
   `protocol/wireguard/endpoint_rebind_lx.go` (preferred — 0 new lines
   in shared files).
-- `experimental/libbox/command_server_rebind_lx.go` — **a new file**, a method on the
+- `experimental/libbox/command_server_rebind_lx.go` — a new file, a method on the
   existing `CommandServer` type; the upstream libbox files are not touched,
   §3.6 is not involved (a direct gomobile method, like upstream `ResetNetwork()`,
   without `.proto`).
 - The `wireguard-go` fork submodule (our delta, a rebase does not get more expensive):
-  an lx block of ~5 lines in the retry branch of `device/timers.go`; the stale predicate and
+  an lx block of ~5 lines in the retry branch of `device/timers.go`; the dead-session predicate and
   the public device method — in an lx file next to `handleHandshakeGiveUp`
   (`device/lx_giveup_rebind.go`, which also ends the voided cycle before the
   re-initiation); two `// lx:` blocks in `SendHandshakeInitiation`
@@ -170,14 +179,14 @@ The contract (invariants of all three triggers):
 - [x] red/green (early trigger): the v1 stand (a blackhole on the first socket) →
       `TestEarlyRebindSelfHeal` RED on the v1 base (timeout 20 s), GREEN with the fix
 - [x] unit: a fresh session (handshake < `RejectAfterTime`, keypair alive) →
-      the early rebind does NOT fire (`TestEarlyRebindFreshSessionNoop`,
+      the early rebind does not fire (`TestEarlyRebindFreshSessionNoop`,
       `TestEarlyRebindNeedsMinAttempts`)
-- [x] unit: shared debounce — an early/nudge rebind suppresses the regular
+- [x] unit: shared debounce — an early/nudge rebind suppresses the
       give-up rebind of the same series; the next series is healed (the window is sliding,
       not a latch — `TestSharedDebounceAcrossTriggers`)
 - [x] unit (nudge): a stale endpoint → rebind + an immediate initiation
       (`TestNudgeRebindsStaleSession`, `TestNudgeExpiredHandshakeIsStale`);
-      a healthy one → no-op; idle-asleep (SPEC 020) → no-op and not woken
+      a healthy one → no-op; idle-asleep ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)) → no-op and not woken
       (`TestRebindStale_asleepNotWoken`); a pinned `listen_port` is kept
 - [x] unit (demand): a packet staged during a pending cycle keeps the attempt
       count, the 3rd retry fires the early rebind
@@ -211,7 +220,7 @@ The contract (invariants of all three triggers):
   required for the fix, the mechanism heals both.
 - The `tailscale` endpoint: the sockets are managed by magicsock, it does not survive a rebind —
   the mechanism is off there (see "Who it is enabled for").
-- The server side (the fork is client-focused).
+- The server side (the fork is client-first).
 
 ## Removal condition (a HOTFIXES duty)
 

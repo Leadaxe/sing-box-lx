@@ -1,4 +1,4 @@
-# SPEC 017 — Connection: detour-хвост outbound'а отдельным полем `detourList`
+# SPEC: 017 — CONNECTION_DETOUR_CHAIN
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
@@ -10,12 +10,23 @@
 | Статус | C (complete) — реализовано и отгружено |
 | Приоритет | Medium — UI: показать реальный физический путь пакета |
 | Файлы ядра | `common/trafficcontrol/tracker.go`, `daemon/started_service.go`, `daemon/started_service.proto`, `experimental/libbox/command_types.go` |
-| Связанные | [[SPECS/TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION]] · [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] · [[SPECS/TASKS/016-CONNECTIONS_MAP_MUTEX]] |
+| Связанные | [SPEC 014](../014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.ru.md) · [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.ru.md) · [SPEC 016](../016-CONNECTIONS_MAP_MUTEX/SPEC.ru.md) |
+
+## Оглавление
+
+- [Задача](#задача)
+- [Корень: это дизайн upstream, не баг](#корень-это-дизайн-upstream-не-баг)
+- [Данные в ядре уже есть](#данные-в-ядре-уже-есть)
+- [Почему резолв обязан быть в ядре, а не в LxBox](#почему-резолв-обязан-быть-в-ядре-а-не-в-lxbox)
+- [Решение: отдельное поле `Detour`, `Chain` нетронут](#решение-отдельное-поле-detour-chain-нетронут)
+- [Алгоритм detour-walk (эскиз)](#алгоритм-detour-walk-эскиз)
+- [Критерии готовности](#критерии-готовности)
+- [Референс клиентской стороны](#референс-клиентской-стороны)
 
 ## Задача
 
-`chain` соединения отдаёт цепочку **маршрутизации** (`selector → … → выбранный
-outbound`), но НЕ разворачивает `detour`-хвост самого outbound. Реальный путь
+До этой задачи `chain` соединения отдавал цепочку маршрутизации (`selector → … → выбранный
+outbound`), но не разворачивал `detour`-хвост самого outbound. Реальный путь
 пакета:
 
 ```
@@ -29,7 +40,7 @@ outbound`), но НЕ разворачивает `detour`-хвост самог�
 ## Корень: это дизайн upstream, не баг
 
 Цикл сборки цепочки в `newTrackerMetadata` (`common/trafficcontrol/tracker.go:84-97`)
-разворачивает цепочку **только через `OutboundGroup`** и обрывается на первом
+разворачивает цепочку только через `OutboundGroup` и обрывается на первом
 не-группе:
 
 ```go
@@ -46,20 +57,19 @@ for {
 ```
 
 `Now()`/`All()` — методы интерфейса `OutboundGroup` (`adapter/experimental.go:127-131`),
-их нет у обычного outbound. На `isGroup == false` цикл упирается в стену: следующий
-шаг брать нечем. `break` — маркер выхода за пределы группового интерфейса, а не
-«данные есть, но опущены».
+их нет у обычного outbound. На `isGroup == false` цикл заканчивается: следующий
+шаг брать неоткуда. `break` отмечает выход за пределы группового интерфейса.
 
 `chain` по дизайну отвечает на вопрос «как роутинг выбрал финальный outbound»
 (динамика групп, Clash-контракт), а `detour` обычного outbound — деталь транспорта
 (`common/dialer/detour.go:19-21`: поле `DetourDialer`, резолвится лениво при первом
-`Dial`). Это две разные оси; upstream намеренно их не смешивает. Поэтому detour-хвост
-не «забыли» — он вне модели `chain`.
+`Dial`). Upstream намеренно не смешивает эти две оси, поэтому detour-хвост
+не входит в модель `chain`.
 
 ## Данные в ядре уже есть
 
 На каждом `Outbound` есть `Dependencies() []string` (`adapter/outbound.go:20`). Для
-обычного outbound с `detour` оно возвращает **ровно `[detour-tag]`** — это видно по
+обычного outbound с `detour` оно возвращает ровно `[detour-tag]` — это видно по
 конструктору `NewAdapterWithDialerOptions` (`adapter/outbound/adapter.go:23-29`):
 
 ```go
@@ -77,25 +87,25 @@ if dialOptions.Detour != "" {
 | группа (selector/urltest) | `NewAdapter(…, options.Outbounds)` | **члены группы**, не detour |
 | block / dns | `NewAdapter(…, nil)` | пусто |
 
-Вывод: `Dependencies()[0]` для **не-группы** = именно detour (ноль/один элемент,
+`Dependencies()[0]` для не-группы — это detour (ноль/один элемент,
 составных транспортов нет). Для группы по `Dependencies()` ходить нельзя — там члены;
 группа резолвится через `Now()`.
 
 `Dependencies()` уже используется ядром для топологического старта
-(`adapter/outbound/manager.go:107-113`), детектора циклов (`:148-153`) и AWG-detour
-guard (`protocol/group/awg_selector_guard.go:51`) — это надёжный внутренний граф
-detour-рёбер. Но наружу (chain/GetGroups/GetOutbounds) detour-связь не выведена.
+(`adapter/outbound/manager.go:103`), детектора циклов (`:124`) и обхода
+достижимости (`route/reachability_lx.go`) — это внутренний граф
+detour-рёбер. Наружу (chain/GetGroups/GetOutbounds) detour-связь не выведена.
 
 ## Почему резолв обязан быть в ядре, а не в LxBox
 
-`detour` может вести **в группу**: `[BL]-3 --detour--> some-selector --Now()--> WARP`.
+`detour` может вести в группу: `[BL]-3 --detour--> some-selector --Now()--> WARP`.
 Активный узел такого хвоста — рантайм-`Now()` группы, который переключается. Чтобы
 собрать путь на клиенте, LxBox склеивал бы три источника (`chain` соединения +
 `Dependencies` из GetOutbounds + `Now()` из GetGroups), а между этими вызовами группа
 может переключиться → клиент покажет путь, которого не было (distributed-state
 reassembly).
 
-`newTrackerMetadata` держит **согласованный снимок**: `Now()` всех групп берётся в один
+`newTrackerMetadata` держит согласованный снимок: `Now()` всех групп берётся в один
 момент создания трекера. Поэтому detour-хвост резолвится там же, атомарно. Стоимость —
 разовая (при создании соединения), не на каждый тик подписки.
 
@@ -132,13 +142,13 @@ Detour = ["WARP"]                        // транспортный хвост 
 5. **LxBox** — читать `connection.Detour()` (отдельно от `Chain()`). Клиент ничего не
    склеивает.
 
-Clash-API (`experimental/clashapi/connections.go`) и upstream-цикл — **не трогаем**.
+Clash-API (`experimental/clashapi/connections.go`) и upstream-цикл — не трогаем.
 
 ### Канал
 
 `Detour` едет в горячем потоке `SubscribeConnections` (тик ~1с,
-`daemon/started_service.go:709`) рядом с `ChainList`. Но: резолв считается один раз при
-создании соединения (читается из готового `TrackerMetadata` на тик), а по проводу это
+`daemon/started_service.go:709`) рядом с `ChainList`. Резолв считается один раз при
+создании соединения (читается из готового `TrackerMetadata` на тик), по проводу это
 +1 короткий список тегов (обычно 1 элемент) на соединение. Второго канала/подписки не
 требует — в отличие от варианта «`Dependencies` в GetOutbounds + живой граф групп».
 

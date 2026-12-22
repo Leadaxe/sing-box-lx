@@ -1,19 +1,27 @@
 # sing-box-lx — a connection's path through the core: two rule passes, sniffing and `lx.fast_fail`
 
-> 🌐 Русская версия: **[lx-connection-path.ru.md](lx-connection-path.ru.md)**. Feature: [FAST_FAIL](../SPECS/FEATURES/023-FAST_FAIL/FEATURE.md)
+> 🌐 Русская версия: **[lx-connection-path.ru.md](lx-connection-path.ru.md)**.
 
-This document is for people who write `route.rules` by hand or with a generator. It explains
-what the core sees from an app through `tun`, when the rules run, and what the app gets back: a
-refusal, or a connection that breaks later. The last sections describe the fork's keys
-`lx.fast_fail` and `tcp_lookahead`: they give the app a refusal where it would otherwise get a
-break.
+The core replaces an app's one connection with two and runs `route.rules` twice: on the first
+packet and on the accepted connection. Which pass a rule fires in decides what the app gets: a
+refusal, or a connection that breaks later.
 
-The document uses two words for two outcomes and never mixes them:
+This document is for people who write `route.rules` by hand or with a generator. Sections 1–7
+follow a connection: the packet in `tun`, the two rule passes, sniffing, the answer to the app.
+Section 8 describes the fork's keys `lx.fast_fail` and `tcp_lookahead`: they give the app a refusal
+where it would otherwise get a break. Section 9 is what the core cannot do. The feature spec is
+[FAST_FAIL](../SPECS/FEATURES/023-FAST_FAIL/FEATURE.md).
+
+Two words in the document stand for two outcomes:
 
 - **refusal** — the app got "connection refused" (a TCP RST in reply to its SYN, or an ICMP
   "unreachable" for UDP) and moves on to the site's next address by itself;
 - **break** — the app got "connected", and then the connection was closed or reset; for the app
   the connection happened, and it does not move on to another address.
+
+The running example is a site with both an IPv6 and an IPv4 address and a WireGuard tunnel that has
+an IPv4 address only. The app tries IPv6 first. After a refusal it goes to IPv4 and the site opens;
+after a break it stays on IPv6 and the site does not open.
 
 ## Contents
 
@@ -85,7 +93,8 @@ the proxy protocol, usually as a name, and the destination is a name from the st
 The core does not pass the app's packets on. It terminates the app's connection on itself: to
 the app, the core is the server. That is the first connection — between the app and the core.
 Then the core opens its own connection to the destination through an outbound: a proxy node, a
-tunnel or `direct`. That is the second connection. The core copies data between the two.
+tunnel or `direct`. That is the second connection. The core copies data between the two. The
+exception is the [packet mode](#packet-mode-exists-only-for-tunnel-outbounds) of tunnel outbounds.
 
 It works this way because most outbounds do not carry IP packets. VLESS, Trojan, Shadowsocks
 and HTTP proxies hand the server a destination address and a byte stream; `direct` opens an
@@ -106,8 +115,8 @@ Three things follow:
 
 An outbound that carries IP packets itself can take the app's packets as they are, without a
 second connection. The core calls this flow: packets go straight into the tunnel, as through a
-router. The `wireguard` (WireGuard, AmneziaWG), `tailscale`, `openvpn` and `openconnect`
-endpoints and the `bridge` outbound support it; `direct` supports it for ICMP only. The decision
+router. The `wireguard` (WireGuard, AmneziaWG), `tailscale`, `openvpn-client`,
+`openvpn-server` and `openconnect` endpoints and the `bridge` outbound support it; `direct` supports it for ICMP only. The decision
 is made in the early pass ([section 3](#3-the-rules-run-twice)): a rule names the outbound, and
 the outbound answers whether to carry the flow as packets.
 
@@ -126,7 +135,19 @@ this case.
 
 ## 3. The rules run twice
 
-The core walks `route.rules` twice, and each pass has different data.
+The core walks `route.rules` twice, and each pass has different data: the early pass has the first
+packet, the main pass has a flow that is already accepted.
+
+```
+first packet: TCP SYN or UDP datagram
+      │
+      ▼
+early pass ───► refusal: RST or ICMP
+      │   └───► as packets into a tunnel
+      ▼ accept
+main pass: sniffing, rules, dial ───► outbound
+          └───► refusal or break
+```
 
 The **early pass** (pre-match in the sing-box documentation) runs on the first packet of a new
 flow: a TCP SYN or the first UDP datagram, before the app has been answered. It runs on the `tun`
@@ -156,21 +177,23 @@ The table is without `lx.fast_fail`.
 | `route`, end of rules (`route.final`) | asks the outbound: a tunnel answers "packets", the rest "accept" | same | chooses the outbound, the core opens the second connection |
 | `reject` | refusal; `method: drop` drops silently | refusal (ICMP); `drop` — silently | closes or resets the accepted connection |
 | `hijack-dns` | stop: accept | the datagram goes to the core's DNS server | the core's DNS server answers inside the connection |
-| `bypass` | on Linux with `auto_redirect` — past the core; with `outbound` — like `route`; otherwise stop: accept | same | with `outbound` — like `route`; without it the line is skipped |
+| `bypass` | in the `auto_redirect` queue (Linux) — past the core, with or without `outbound`; elsewhere with `outbound` — like `route`, without it — stop: accept | same | with `outbound` — like `route`; without it the line is skipped |
 
 For a FakeIP destination, the early pass needs `resolve` above the rule that carries the flow as
 packets into a tunnel: the tunnel needs an address, not a name. Without `resolve` the flow is
 refused, and the log gets a `warn` line with the text `a resolve action is required`.
 
-`reject` without `no_drop: true` switches to silent dropping after 50 hits of the line within
-30 seconds: instead of a refusal, the app waits for its own timeout. For lines that fire on every
-connection (`reject` by `ip_version`), set `"no_drop": true`. An outbound refusal by
+> ⚠️ `reject` without `no_drop: true` drops silently after 50 hits of the line within 30 seconds:
+> instead of a refusal, the app waits for its own timeout. For lines that fire on every connection
+> (`reject` by `ip_version`), set `"no_drop": true`.
+
+An outbound refusal by
 [`lx.fast_fail`](#8-lxfast_fail-a-refusal-from-a-tunnel-that-cannot-deliver-the-connection) is not
 subject to this counter and stays a refusal however often it comes.
 
-📖 The early pass in the sing-box documentation —
-[Pre-match](https://sing-box.sagernet.org/configuration/shared/pre-match/); the actions —
-[Rule Action](https://sing-box.sagernet.org/configuration/route/rule_action/).
+> 📖 The early pass in the sing-box documentation —
+> [Pre-match](https://sing-box.sagernet.org/configuration/shared/pre-match/); the actions —
+> [Rule Action](https://sing-box.sagernet.org/configuration/route/rule_action/).
 
 ### When the app gets "connected"
 
@@ -219,10 +242,9 @@ The fork's protocols and sniffer order — in [lx-sniff.md](lx-sniff.md).
 The app sends TCP data only after the handshake. So a `sniff` line on any stack first completes
 the handshake with the app — the app gets "connected" — then waits for data, and only then do the
 rules below run. The exception is ports where the server speaks first (mail: 25, 465, 587, 110,
-995, 143, 993): there the `sniff` line does not wait for data. Everything that happens below a `sniff` line reaches the app as a break:
-
-- `reject` below `sniff` closes a connection that is already up;
-- an outbound that cannot deliver the connection breaks it after "connected".
+995, 143, 993): there the `sniff` line does not wait for data. Everything that happens below a
+`sniff` line reaches the app as a break: `reject` closes a connection that is already up, and an
+outbound that cannot deliver the connection breaks it after "connected".
 
 To the app, a break is a connection that happened. An app that walks through addresses (Happy
 Eyeballs, RFC 8305, or a plain walk over the addresses from DNS) does not move on to the next
@@ -246,8 +268,8 @@ proxy inbound. For plain `tun` the destination is the address from the packet, a
 nothing. `resolve` does not take the sniffed name: it was added to the connection, and the
 destination stayed an address.
 
-This matters for IPv6. The app chose the site's IPv6 address itself and sent it into `tun`.
-`resolve` with `strategy: ipv4_only` below `sniff` does not change that address, and a tunnel
+So `resolve` cannot move an app from IPv6 to IPv4. The app chose the site's IPv6 address itself and
+sent it into `tun`. `resolve` with `strategy: ipv4_only` does not change that address, and a tunnel
 without IPv6 still cannot deliver it. For the app to move to IPv4, it needs a refusal on IPv6
 ([section 6](#6-refusals-that-need-no-name-go-above-sniff),
 [section 8](#8-lxfast_fail-a-refusal-from-a-tunnel-that-cannot-deliver-the-connection)) or a DNS
@@ -293,6 +315,15 @@ was silent on every stack on the stand.
 
 Only an app with a connected UDP socket (`connect()`) gets the ICMP: the error arrives on the next
 call. An app that sends datagrams from an unconnected socket does not see the refusal.
+
+The core remembers a refused QUIC connection. If a `reject` rule refused a connection in which the
+core recognised QUIC, repeats from the same address and port to the same address and port are
+refused at once, without sniffing, until the app stays silent for 30 seconds. Without this memory a
+ban by domain would not hold: the browser repeats only a part of its ClientHello, and the name
+cannot be read from that part. There is no setting. If the rules, the mode or the network have
+changed and the connection is now allowed, an attempt already refused stays refused until the same
+30 seconds of silence
+([memory of a refused QUIC connection](../SPECS/TASKS/191-QUIC_REFUSAL_MEMORY/SPEC.md)).
 
 ## 8. `lx.fast_fail`: a refusal from a tunnel that cannot deliver the connection
 
@@ -359,26 +390,21 @@ not wake the tunnel.
 | Outbound | `ip_version` | `allowed_ips` |
 |---|---|---|
 | `wireguard` endpoint: WireGuard, AmneziaWG, WARP over WireGuard | by `address` in the config; in any endpoint state: asleep, built lazily, torn down (`lx.wg.idle`) | by `peers[].allowed_ips` in the config |
-| client `openvpn` endpoint | by the current session's addresses; `block-ipv6` in the config or from the server means no IPv6 | — |
+| `openvpn-client` endpoint | by the current session's addresses; `block-ipv6` in the config or from the server means no IPv6 | — |
 | `openconnect` endpoint | by the current session's addresses | — |
-| `masque-client` endpoint, 1.15 line only (WARP over MASQUE included) | by `address` in the config, in any endpoint state, asleep by `on_demand` too; without `address`, by the addresses the server gave the current session | — |
 
 - A tunnel with an MTU below 1280 counts as a tunnel without IPv6: IPv6 needs an MTU of at least
   1280.
-- OpenVPN, OpenConnect and a `masque-client` without `address` have no addresses without a
-  session (still connecting, reconnecting), and there is no refusal.
-- `masque-client` has no `allowed_ips` check: its server announces the routes during the
-  session, and the config has no such list. A WARP node usually has both registration addresses
-  in `address`, so it refuses nothing; whether IPv6 actually works behind it, the check does not
-  see.
+- OpenVPN and OpenConnect have no addresses without a session (still connecting, reconnecting), and
+  there is no refusal.
 - A `selector` is checked by its current choice. A `urltest` picks a node per connection, so it
   refuses only if every one of its nodes refuses; one proxy node in the group is enough for no
   refusal.
 - A node with `detour` is checked itself: the `detour` under it carries the tunnel, not the app's
   connection.
-- Never refuse: `direct`, `bridge`, `tailscale`, the `masque` outbound, `masque-server`, the server `openvpn`, proxy protocols
-  (VLESS, Trojan, Shadowsocks and the rest), `chain`, `block`. Whether the host has IPv6 is a
-  property of the network, not a `direct` setting.
+- Never refuse: `direct`, `bridge`, `tailscale`, `masque` (WARP over MASQUE included),
+  `openvpn-server`, proxy protocols (VLESS, Trojan, Shadowsocks and the rest), `chain`, `block`. Whether
+  the host has IPv6 is a property of the network, not a `direct` setting.
 - WireGuard with no `allowed_ips` at all, with the `allowed_ips` check on, refuses every
   address: the tunnel has nowhere to send it.
 - A destination that `route-options` replaced with a name (`override_address` with a domain) is
@@ -454,9 +480,10 @@ Refusals that need no name (`reject` by `ip_version`, by port) are still best pl
 ([section 6](#6-refusals-that-need-no-name-go-above-sniff)): they work without `lx.fast_fail` and
 with any outbound.
 
-Whoever turns on the nameless pass for IPv4 (`true` or a list with `4`) and keeps an unconditional
-`reject` below gets a refusal before the name for every IPv4 site the main pass would let through
-by name. This is the config author's choice; the core loads such a config.
+> ⚠️ The nameless pass for IPv4 (`true` or a list with `4`) with an unconditional `reject` below
+> refuses every IPv4 site the main pass would let through by name. The core loads such a config
+> without an error. Keep `{"ip_version": [6]}`, or put
+> [the boundary](#the-boundary-a-second-sniff-line-stops-the-nameless-pass) before the `reject`.
 
 ### Examples: a connection and what happens to it
 
@@ -607,18 +634,11 @@ or on the `reject` rule.
   name. With `{"ip_version": [6]}` this affects IPv6 only, and the app moves to IPv4.
 - It works only where the early pass runs: `tun`, the `auto_redirect` queue, tunnel peers. The
   `mixed`, `socks`, `http` inbounds do not change.
-- Only WireGuard and AmneziaWG (including WARP over WireGuard), the OpenVPN client,
-  OpenConnect and, on the 1.15 line, `masque-client` refuse. A proxy node whose server has no IPv6 gives a break: its settings do not say
-  so.
+- Only WireGuard and AmneziaWG (including WARP over WireGuard), the OpenVPN client and OpenConnect
+  refuse. A proxy node whose server has no IPv6 gives a break: its settings do not say so.
 - A UDP flow whose sniffing needs more than the first datagram (a QUIC ClientHello in two
   packets) is accepted without a check.
-- Only apps with a connected socket see a UDP refusal. Whether Android delivers ICMP to apps has
-  not been checked.
-- Checked on the 2026-12-19 stand: WireGuard without IPv6 and with a narrow `allowed_ips` on the
-  `system`, `gvisor` and `mixed` stacks, the boundary trick, load errors. The stand did not cover
-  OpenVPN, OpenConnect and `masque-client`, a `urltest` group, a sleeping or lazily built tunnel, an MTU below
-  1280 — the rule tests in the code check those; the `auto_redirect` queue was not checked on a
-  live Linux.
+- Only apps with a connected socket see a UDP refusal.
 - An app that does not move on to another address after a refusal (one address, no retry) sees a
   refusal instead of a break; the outcome for it is the same.
 

@@ -7,51 +7,59 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — `sing-box lxd update`: core self-update from GitHub releases on Linux and macOS |
-| Status | D (done) — 2026-10-12: code and tests ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); design approved 2026-10-11, question round closed 2026-10-12; the live run lx.15-test128 → lx.16 on RouteRich on 2026-10-12 passed, but exposed a restart race under procd (§2.6) — a TUN retry at daemon start and step 8b were added the same day, the live run lx.17 → lx.18 on 2026-10-13 rolled back for a different reason — the `commands` child inherited the TUN fd, see §2.6 and 128 §2.3; closed by the owner 2026-11-14. 2026-12-09: macOS (§2.8) — code and unit tests; the live run on a Mac passed in the user scope (update, update with the core stopped, rollback) and in the system scope (launcher service, started through the launcher, core stopped); Linux on NanoPi — no regression |
+| Status | D (done) — released in `v1.14.3-lx.16`; 2026-10-12: code and tests ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); design approved 2026-10-11, question round closed 2026-10-12; the live run lx.15-test128 → lx.16 on RouteRich on 2026-10-12 passed, but exposed a restart race under procd (§2.6) — a TUN retry at daemon start and step 8b were added the same day, the live run lx.17 → lx.18 on 2026-10-13 rolled back for a different reason: the `commands` child inherited the TUN fd, see §2.6 and [128](../128-LXD_COMMANDS/SPEC.md) §2.3; closed by the owner 2026-11-14. 2026-12-09: macOS (§2.8) — code and unit tests; the live run on a Mac passed in the user scope (update, update with the core stopped, rollback) and in the system scope (launcher service, started through the launcher, core stopped); Linux on NanoPi — no regression |
 | Branch | `lx` |
 | Build tag | `with_lxd` (lx files `lxd/update*.go`, `cmd/sing-box/cmd_lxd_lx.go`; one `// lx:` hook line in `cmd/sing-box/cmd_version.go`) |
 | Source | Discussion with the owner 2026-10-11: the standard `update` command for [128](../128-LXD_COMMANDS/SPEC.md) |
 | Related | [127](../127-LXD_INFO_PLATFORM/SPEC.md) (`releasePlatform`, `detectInit` — the core knows the asset and the init), [128](../128-LXD_COMMANDS/SPEC.md) (run by a button), [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) (macOS: the service runs a copy with a sidecar, §2.8), [103](../103-LXD_WINDOWS_SERVICE/SPEC.md) (Windows — a different layout, no command), `scripts-lx/openwrt/lxd-openwrt-setup.sh` (download with a `SHA256SUMS` check — the same algorithm in shell) |
 
-`sing-box lxd update` is a separate process that finds out its own path, version, asset and the
-host's init, takes `SHA256SUMS` of the latest stable release from GitHub, streams the archive of
-its platform straight into `<binary>.new` on the same filesystem, checks the sum, verifies the
-new binary (`version`, `check` on the current config), swaps it in atomically (the old one by a
-hardlink), restarts the service through the init and rolls back if the new service did not come
-up. No code is downloaded over the network — only an archive with a checksum check. The admin
+`sing-box lxd update` updates the core from GitHub releases in a separate process. It finds out
+its own path, version, asset and the host's init, takes `SHA256SUMS` of the latest stable release
+and streams the archive of its platform into `<binary>.new` on the same filesystem. Then it checks
+the sum, verifies the new binary (`version`, `check` on the current config), swaps the file
+atomically (the old one stays as a hardlink) and restarts the service through the init. If the new
+service did not come up, it rolls the swap back. The only thing downloaded over the network is an
+archive with a checksum check. The admin
 turns the button on with one line: `"commands": {"update": "/usr/bin/sing-box lxd update"}`.
+
+## Contents
+
+- [1. Problem](#1-problem)
+- [2. Behavior](#2-behavior)
+- [3. Acceptance criteria](#3-acceptance-criteria)
+- [4. Consumer (for reference, not in the core's scope)](#4-consumer-for-reference-not-in-the-cores-scope)
 
 ## 1. Problem
 
-Updating the core on a router = SSH, the installer or by hand: download the right asset
-(guessing the platform), check the sum, stop the service, replace the file, start, make sure it
-works. The launcher would like a button, 128 provides the run mechanism, but somebody has to be
-able to do the procedure itself reliably.
+The core on a router can be updated only over SSH, by the installer or by hand: guess the platform
+and download the asset, check the sum, stop the service, replace the file, start it, check. The
+launcher needs a button. [SPEC 128](../128-LXD_COMMANDS/SPEC.md) provides the mechanism for running a command, and the update
+procedure itself is done by this command.
 
 Rejected:
 
-- **A shell script in the repo, installed on the host by the installer** — a zoo of busybox /
-  uclient-fetch / `ca-bundle`; changing the logic requires a reinstall; the knowledge of the
+- **A shell script in the repo, installed on the host by the installer** — it depends on the host's versions of busybox,
+  uclient-fetch and `ca-bundle`; changing the logic requires a reinstall; the knowledge of the
   platform and init duplicates what the core already knows.
 - **A script from a raw GitHub branch (`wget … | sh`)** — root executes the URL's content at
   the moment of the click; the branch changes without the release ritual; `| sh` executes a
   truncated fragment.
 - **A script as a release asset + a local bootstrap** — the trust is the same as for the binary
-  and the logic is updated by a release; but it is still shell on a zoo of hosts and a line in
-  `daemon.json` that the admin will not read. Its only plus — repairing a broken updater
-  without updating — was judged weak: the update path is checked on a stand before the tag.
+  and the logic is updated by a release; but it is the same shell on different hosts and a line in
+  `daemon.json` that the admin will not read. It has one plus: a broken updater is repaired
+  without updating. It was judged weak: the update path is checked on a stand before the tag.
 - **A temporary archive in `/tmp`** — tmpfs = the router's RAM, a 20 MB archive + 20 MB unpacked.
   Streaming unpack of a single entry straight into the target directory. The update goes
   through `/tmp` only where a second copy next to the binary does not fit (§2.7).
-- **A copy of the old binary `.old`** — on a 16 MB overlay there will not be two copies; a
-  hardlink costs zero bytes and gives the same rollback.
+- **A copy of the old binary `.old`** — two copies do not fit on a 16 MB overlay; a
+  hardlink takes no space and gives the same rollback.
 
 ## 2. Behavior
 
 ### 2.1 The command
 
 ```
-sing-box lxd update [--dry-run] [--prerelease] [--no-restart] [--service <name>] [--state-dir <dir>]
+sing-box lxd update [--dry-run] [--prerelease] [--no-restart] [--low-space] [--service <name>] [--state-dir <dir>]
 ```
 
 | Flag | Meaning |
@@ -59,6 +67,7 @@ sing-box lxd update [--dry-run] [--prerelease] [--no-restart] [--service <name>]
 | `--dry-run` | steps 1–3 (who am I, what is available, space) — print and exit; nothing changes. For diagnostics over SSH and for `"check-update": "… lxd update --dry-run"` in the launcher |
 | `--prerelease` | the target release is the newest one by the API (`releases?per_page=1`), including rc; by default — `releases/latest` (stable) |
 | `--no-restart` | stop after the swap (step 5); the admin restarts the service |
+| `--low-space` | low-space mode (§2.7) even when a second copy fits next to the binary; without the flag the mode switches on by itself when there is no room. Not on macOS (§2.8) |
 | `--service` | the service name for restart/health (`/etc/init.d/<name>`, `systemctl … <name>`); default `sing-box-lxd` |
 | `--state-dir` | as for `lxd` — where `last_good.json` for `check` lives; default as for the daemon |
 
@@ -71,8 +80,8 @@ the caller (§2.8). The output is `update: …` lines in stdout, errors are `upd
 ### 2.2 Steps
 
 1. **Who am I.** The binary path is `os.Executable()` + `EvalSymlinks` (this is the file to
-   replace); the version is `constant.Version`; the asset is `releasePlatform(...)` (127); the
-   init is `detectInit` (127). Leftover `.new`/`.old` from a failed previous run are removed.
+   replace); the version is `constant.Version`; the asset is `releasePlatform(...)` ([127](../127-LXD_INFO_PLATFORM/SPEC.md)); the
+   init is `detectInit` ([127](../127-LXD_INFO_PLATFORM/SPEC.md)). Leftover `.new`/`.old` from a failed previous run are removed.
 2. **What is available.** `GET https://github.com/Leadaxe/sing-box-lx/releases/latest/download/SHA256SUMS`
    (with `--prerelease`: the tag from the API, then `releases/download/<tag>/SHA256SUMS`). The
    line `<sha256>  sing-box-<ver>-<platform>.tar.gz` gives the version, name and sum; no line
@@ -97,7 +106,7 @@ the caller (§2.8). The output is `update: …` lines in stdout, errors are `upd
    (`progressInterval`): `update: downloading <asset>: 3.2 / 14.1 MiB (23%)`, the total from
    `Content-Length` (none — bytes only); more often makes no sense — the log is given as a
    tail, the launcher polls once a second, and `\r` does not work in a file. The sum of the
-   compressed stream is checked against `SHA256SUMS` **after** writing; mismatch — `.new` is
+   compressed stream is checked against `SHA256SUMS` after writing; mismatch — `.new` is
    deleted, exit 1. The timeout of the whole download is 10 min, the HTTP client is the
    standard Go one (no dependence on `wget`/`ca-bundle` variants; the system root certificates,
    on OpenWrt — `ca-bundle`, which the installer requires). The proxy is the standard
@@ -113,11 +122,11 @@ the caller (§2.8). The output is `update: …` lines in stdout, errors are `upd
    `ETXTBSY`; the daemon process lives on the old inode.
 7. **Restart.** `procd` → `/etc/init.d/<service> restart`; `systemd` → `systemctl restart
    <service>`; init not recognized or `--no-restart` → `unlink(.old)`, print "binary replaced,
-   restart the service yourself", exit 0. **The restart command itself finished with an error**
+   restart the service yourself", exit 0. The restart command itself finished with an error
    (the unit is named differently, no init script) — the same: the binary is fine, nothing to
    roll back, `unlink(.old)`, exit 0 with the restart error text; a rollback happens only in
    step 8, when the restart went through but the service does not hold. The daemon that spawned
-   the command dies here (128 — detached, the updater is alive).
+   the command dies here ([128](../128-LXD_COMMANDS/SPEC.md) — detached, the updater is alive).
 8. **Health and rollback.** Wait up to 15 s for the init to consider the service running
    (`/etc/init.d/… running` / `systemctl is-active`), then another 3 s to check that it holds (a
    respawn loop under procd shows as flicker). Does not hold → `rename(.old, binary)`, a second
@@ -130,17 +139,17 @@ the caller (§2.8). The output is `update: …` lines in stdout, errors are `upd
    `fatal` is the final answer at once (the daemon already retried and gave up): `ERROR: <ver> is
    up but the core did not start: <last_error>, rolled back to <old>`, rollback by the rules of
    step 8, exit 2; `idle` for all 20 s — the same with the text `still idle after 20s`. Probes
-   without an answer (the daemon is unreachable, `401` on the secret) are **not a verdict**: the
-   init says the process is alive, and the unreachability of the admin plane may be our own
-   configuration; it prints `core status unknown (<error>); the service is running, not rolling
+   without an answer (the daemon is unreachable, `401` on the secret) do not count as a verdict: the
+   init says the process is alive, and the admin plane may be unreachable because of the
+   configuration itself; it prints `core status unknown (<error>); the service is running, not rolling
    back`, exit 0. No probe at all — the line `core status not checked: <why>` and exit 0 by step
    8: no state-dir / `daemon.json`; `listen` not on loopback (the daemon listens on LAN addresses
    only — the operator route requires a loopback peer; `0.0.0.0`/`::` → `127.0.0.1`/`::1`);
    run-state is recorded as `stopped` (the core was stopped by the operator, `idle` is normal).
    The address, secret and `tls` come from the state-dir's `daemon.json`, as for `lxd client`.
-   For this, `GET /admin/status` became an **operator route** too: without a certificate from a
+   For this, `GET /admin/status` is open as an operator route too: without a certificate from a
    loopback peer — the Bearer secret; with a trusted certificate or not from loopback — the
-   former pin (a remote client without a certificate still gets `401`).
+   certificate pin (a remote client without a certificate gets `401`).
 
 ### 2.3 `sing-box version` and `--help`
 
@@ -154,7 +163,7 @@ the caller (§2.8). The output is `update: …` lines in stdout, errors are `upd
   Without `with_lxd` there is no section; `Update:` only on Linux and macOS, where the command
   works; `Platform:` is useful also to an operator who downloads by hand.
 - `sing-box lxd --help` and `sing-box lxd update --help`: the subcommand with the flags above
-  and a paragraph about `commands` in `daemon.json` (128) with a link to `docs-lx/lxd-daemon.md`.
+  and a paragraph about `commands` in `daemon.json` ([128](../128-LXD_COMMANDS/SPEC.md)) with a link to `docs-lx/lxd-daemon.md`.
 
 ### 2.4 Documentation and changelog
 
@@ -174,16 +183,16 @@ the caller (§2.8). The output is `update: …` lines in stdout, errors are `upd
 - Do not touch upstream files, except for one marked hook line in `cmd_version.go`.
 - Do not introduce `--repo`/mirrors: the repository is the trust anchor (the sum from the same
   release); a mirror would be a second anchor and a separate decision.
-- Release — together with 127 and 128 under one tag (the owner's decision).
+- Release — together with [127](../127-LXD_INFO_PLATFORM/SPEC.md) and [128](../128-LXD_COMMANDS/SPEC.md) under one tag (the owner's decision).
 
 ### 2.6 Restart race under procd (live run 2026-10-12)
 
 `/etc/init.d/sing-box-lxd restart` under procd starts the new process before the old one has
 released the TUN: the kernel keeps the interface until the old fd is closed, and the new core's
-`TUNSETIFF` gets `EBUSY` for a few seconds before its time. On RouteRich (lx.15-test128 → lx.16):
+`TUNSETIFF` gets `EBUSY` for a few seconds. On RouteRich (lx.15-test128 → lx.16):
 12:59:47 the old process releases `lxd-tun0`, 12:59:50 the new daemon already writes `boot from
 last-good; staying up — … open tun: TUNSETIFF: device or resource busy`, 12:59:52 `lxd-tun0` is
-removed; step 8 saw `running` from procd and returned `done` as it should, the VPN was down ~80 s
+removed; step 8 saw `running` from procd and returned `done`, the VPN was down ~80 s
 until a manual `restart`. Two fixes in the core:
 
 - **A start retry on `EBUSY` (the daemon, `bootstrap`).** The old daemon's window is seconds, so
@@ -196,12 +205,12 @@ until a manual `restart`. Two fixes in the core:
   first attempt is logged as `WARN lxd: boot: device busy (the previous instance is still shutting down?), retrying for up to 10s`.
 - **Step 8b** (above): the updater waits for `started` from `/admin/status`, `fatal` → rollback.
 
-The live run lx.17 → lx.18 (RouteRich, 2026-10-13) went through both fixes to the end and rolled
-back: the core was held not by the old daemon but by `update` itself — spawned through `commands`
-(128), it inherited a copy of the `lxd-tun0` fd (sing-tun opens the TUN without `CLOEXEC`), and
+The live run lx.17 → lx.18 (RouteRich, 2026-10-13) went through both fixes and rolled
+back: the interface was held not by the old daemon but by `update` itself. Spawned through `commands`
+([128](../128-LXD_COMMANDS/SPEC.md)), it inherited a copy of the `lxd-tun0` fd (sing-tun opens the TUN without `CLOEXEC`), and
 the interface lived while `update` waited in step 8b; the daemon's 10 s retry is shorter than
 that wait. Stopping the core from inside `update` would not have helped — the copy of the fd is
-already in it. The fix is in 128 §2.3: the daemon sets `FD_CLOEXEC` before spawning. A
+already in it. The fix is in [128](../128-LXD_COMMANDS/SPEC.md) §2.3: the daemon sets `FD_CLOEXEC` before spawning. A
 transition from lx.17/lx.18 to a version with the fix through the button is impossible (the old
 daemon spawns): one time `stop` → `update` → `start` from the launcher or `lxd update` over SSH.
 
@@ -240,7 +249,7 @@ temporary directory.
 6. Handoff: `exec` of the new binary from the temporary directory with the arguments `lxd update
    --finish-low-space <directory> --target <binary> --from-version <version> --service <name>
    [--state-dir <directory>]`. The process is the same (pid, stdout to the command log, the exit
-   code file of 128 — everything keeps working), but the new version is now executing.
+   code file of [128](../128-LXD_COMMANDS/SPEC.md) — everything keeps working), but the new version is now executing.
 
 **Swap (the new version).**
 
@@ -259,8 +268,8 @@ temporary directory.
 
 **Rollback.** Reasons: a write error (including `ENOSPC`), `start` finished with an error, the
 service does not hold, the core is not `started`. `stop`, wait, `unlink` of the new one,
-unpacking `sing-box.old.gz` by the same `.new` + `rename` path (the old binary fit before — it
-will fit now), `start`, directory removed, `ERROR: <reason>, rolled back to <old>`, exit 2. The
+unpacking `sing-box.old.gz` by the same `.new` + `rename` path (the old binary fit on the flash
+before the swap), `start`, directory removed, `ERROR: <reason>, rolled back to <old>`, exit 2. The
 restore failed — exit 3: both files stay in the temporary directory, the log has the line
 `restore by hand: gzip -dc <copy> > <binary> && chmod 755 <binary> && <start command>`.
 
@@ -279,7 +288,7 @@ by every following release. A version that does not understand them exits before
   new binary has to be run by hand (`/tmp/sing-box lxd update --low-space` or a swap over SSH).
 - `systemd`: the recipe's unit has no `KillMode=process`, so `systemctl stop` may kill the
   updater spawned by the daemon too (the same question for `restart` of the regular path). On
-  routers with procd this does not happen; on systemd hosts the flash is usually not small. Not
+  routers with procd this does not happen; systemd hosts usually have enough space. Not
   checked on a live host.
 
 ### 2.8 macOS (launchd)
@@ -292,10 +301,10 @@ The steps are those of §2.2; the differences:
 1. **Whose binary this is.** On macOS the service runs not the file it was installed from but a
    copy ([SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md)): `/Library/PrivilegedHelperTools/sing-box-lxd`.
    `lxd update` replaces the file it runs from itself, so before any action it checks: the job
-   `<domain>/<label>` is loaded (`launchctl print`), and the program of its plist is this very
+   `<domain>/<label>` is loaded (`launchctl print`), and the program of its plist is the same
    file. Otherwise exit 1 with a ready command (`sudo <service program> lxd update`), nothing is
    downloaded or changed. Without the check, a run from another file would replace it, restart
-   the service on the former copy and report success.
+   the service on the old copy and report success.
 2. **Scope.** Root → `system/com.leadaxe.sing-box-lxd` (LaunchDaemon). Not root →
    `gui/<uid>/com.leadaxe.sing-box-lxd` (a LaunchAgent updates its own file; root is not needed
    for this). `--service` sets another label.
@@ -305,13 +314,13 @@ The steps are those of §2.2; the differences:
    rejected.
 5. **Sidecar.** If the replaced file is a copy with its own `sing-box-lxd.install.json`, the
    sidecar is rewritten right after the swap, before the restart: `sha256` and `version` of the
-   new file, `installed_at`, `source` — the asset URL; `label` and `plist_path` as before.
-   Without this `--service=status` would consider the copy foreign. On rollback the previous
+   new file, `installed_at`, `source` — the asset URL; `label` and `plist_path` do not change.
+   Without this `--service=status` would consider the copy foreign. On rollback the old
    sidecar is returned before the second restart.
 6. **Restart** — `launchctl kickstart -k <domain>/<label>`; the service is up when
    `state = running` in `launchctl print`, twice with a 3 s pause, as in step 8. Then step 8b
    (`/admin/status`) unchanged.
-7. **Rollback** — the former file and the former sidecar back in place, a second `kickstart -k`,
+7. **Rollback** — the old file and the old sidecar back in place, a second `kickstart -k`,
    exit 2.
 
 **Installer.** `--service=install` and `--service=install-user` append to `daemon.json`
@@ -336,7 +345,7 @@ bring back the old version.
 
 - macOS (§2.8), on a fake host, tests without the darwin tag: success in the system scope (the
   order of calls `launchctl print`, `version`, `kickstart -k`, `print`×2; the sidecar describes
-  the new file); rollback (`state` is not `running` → the former file and the former sidecar,
+  the new file); rollback (`state` is not `running` → the old file and the old sidecar,
   two `kickstart`s, exit 2); the job is not loaded, the job's program is another file,
   `--low-space`, not enough room — exit 1, nothing changed; not root → the `gui/<uid>` domain;
   the installer writes `commands.update` and does not touch an existing key.
@@ -383,7 +392,7 @@ bring back the old version.
 
 ## 4. Consumer (for reference, not in the core's scope)
 
-The launcher: the Update button = `POST /admin/commands/update` (128); "Check for updates" =
+The launcher: the Update button = `POST /admin/commands/update` ([128](../128-LXD_COMMANDS/SPEC.md)); "Check for updates" =
 `check-update` with `--dry-run`, the "installed … available …" line from the log. The recipe
-collection offers exactly these two `commands` lines for procd and systemd. On macOS the
+collection offers these two `commands` lines for procd and systemd. On macOS the
 `update` line is written by the service installer (§2.8).

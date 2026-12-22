@@ -16,9 +16,9 @@
 
 ## Why
 
-**One DNS server with a `detour` to an unresponsive outbound stops all
-tunnel forwarding** — not only the DNS of this server: other DNS queries, ICMP and new
-connections of all protocols die. The config is fully legal:
+**Before the fix one DNS server with a `detour` to an unresponsive outbound stopped all
+tunnel forwarding**: DNS queries to other servers, ICMP and new connections of all protocols
+stopped passing. The config is legal:
 
 ```json
 { "type": "udp", "tag": "yandex_udp", "server": "77.88.8.8", "detour": "vpn-2" }
@@ -26,12 +26,12 @@ connections of all protocols die. The config is fully legal:
 
 If the node selected in `vpn-2` is silently dropped by the network (DPI silent-drop, a black
 hole — a TCP SYN without a reply), the DNS transport dial hangs until the timeout, and every
-unique DNS query routed by rules into this server **blocks the tun stack's packet loop
-for the full DNS timeout (10 s)**. A constant background of
+unique DNS query routed by rules into this server blocks the tun stack's packet loop
+for the full DNS timeout (10 s). A constant background of
 ru queries from Android apps (every ~5 s) is enough for the loop to stand
 almost continuously.
 
-### Facts
+### Incident data
 
 The device (OnePlus CPH2411, Android 15, LxBox 2.19.2, core v1.14.0-lx.19-rc.3,
 stack=system, LTE Tele2, 2026-08-02):
@@ -42,29 +42,28 @@ stack=system, LTE Tele2, 2026-08-02):
 - after every tunnel start/reload forwarding lives 12–60 s, then stops
   entirely: the system resolver says "unknown host" on any fresh domains, ICMP to
   1.1.1.1 does not pass, the profiler shows 0 connections;
-- the core is alive meanwhile and **writes not a single error**: in the logs the incoming
+- the core is alive meanwhile and writes not a single error: in the logs the incoming
   `inbound DNS packet from …` continue, there are no response `dns: exchanged` lines;
   an intermediate mode was recorded too — `dns: exchanged A www.bbc.com … 44ms`
   is there, but the response does not reach the client (written after the loop is
   unblocked, when netd has already gone into backoff);
-- after ~4–5 minutes forwarding comes alive "by itself" (the dial timeouts release the loop)
+- after ~4–5 minutes forwarding comes alive without intervention (the dial timeouts release the loop)
   and dies again — periodic waves;
-- switching the vpn-2 node to a live one instantly and fully removes the symptom
+- switching the vpn-2 node to a live one instantly removes the symptom
   (confirmed by the user on the device);
 - a secondary effect: after a series of timeouts netd marks the VPN's DNS server
   unresponsive and answers "unknown host" instantly for minutes after the core
   comes alive — it amplifies the visible duration of the outage.
 
 The emulator (AVD hy2test, arm64, LxBox 2.19.2-dev.17, the same core, stack=gvisor,
-2026-08-02): the repro was reproduced synthetically — `yandex_udp` with a detour to a
+2026-08-02): the defect was reproduced synthetically — `yandex_udp` with a detour to a
 selector where a vless node with server `192.0.2.1:443` is selected (TEST-NET, the SYN goes
 nowhere) + a rule `domain_suffix: ["ru"] → yandex_udp` + a stream of pings to different
-ru domains. The forwarding degradation is observed on both stacks — the bug is **not
-stack-specific**.
+ru domains. The forwarding degradation is observed on both stacks: the bug does not depend on the stack.
 
 ## Mechanics
 
-Both branches of the tun stack call the DNS hijack **synchronously from the packet loop**:
+Both branches of the tun stack call the DNS hijack synchronously from the packet loop:
 
 - system: `sing-tun/flow_dispatch.go` `ActionHijackDNS → d.hijackDNSPacket(packet)`
   → `flow_dns.go:14` → `handler.NewDNSPacket(...)` — in the packet dispatch
@@ -99,7 +98,7 @@ case <-current.ctx.Done():
 ```
 
 `Client.ExchangeAsync`, despite its name, blocks the caller up to this
-select. The result: **every unique** (question+transport) query to a server with
+select. The result: every unique (question+transport) query to a server with
 a hanging dial holds the packet loop for 10 s. Only exact duplicates are deduplicated
 (singleflight by cacheKey in `beginExchange`; the `exchangeWait` branch goes
 into a goroutine) — different domains/types line up a queue of loop blockings, and
@@ -110,8 +109,8 @@ The diagnostic signature in a goroutine dump: the packet loop goroutine
 `conn_pool.go acquireShared → select`, next to it — `queryMultiplexer.recvLoop`/
 `connectSingle` with a hung dial through the detour.
 
-The deadly stack was captured live (emulator, the dead phase, 2026-08-02) — **the loop
-reading packets from the tun fd itself** is blocked:
+The blocking stack was captured on the emulator at the moment of the outage (2026-08-02): the
+loop reading packets from the tun fd is blocked:
 
 ```
 gvisor fdbased.(*endpoint).dispatchLoop           ← the tun fd reading loop

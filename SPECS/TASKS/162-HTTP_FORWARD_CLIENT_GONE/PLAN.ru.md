@@ -1,4 +1,4 @@
-# План
+# PLAN: 162 — HTTP_FORWARD_CLIENT_GONE
 
 > 🌐 English version: **[PLAN.md](PLAN.md)**.
 

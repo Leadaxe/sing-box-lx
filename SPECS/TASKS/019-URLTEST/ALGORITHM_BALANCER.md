@@ -37,6 +37,19 @@ pool is a limitation (§6), a live slow node struck off by D1 is a limitation (�
 The decisions from the `impair` v2 stand (2026-11-26, §9): the liveness of a node is determined by
 the probe address, as upstream does (§1, scenario 22); one node stop gives several Q2 signs (§6).
 
+## Contents
+
+- [1. Hidden state of the world](#1-hidden-state-of-the-world)
+- [2. Observations](#2-observations)
+- [3. Axioms](#3-axioms)
+- [4. Inference rules](#4-inference-rules)
+- [5. Actions](#5-actions)
+- [6. What must hold](#6-what-must-hold)
+- [7. Scenario checks](#7-scenario-checks)
+- [8. What to check in the code against this document](#8-what-to-check-in-the-code-against-this-document)
+- [9. Owner's decisions](#9-owners-decisions)
+- [10. Constants](#10-constants)
+
 ## 1. Hidden state of the world
 
 The group does not see it and reconstructs it from observations.

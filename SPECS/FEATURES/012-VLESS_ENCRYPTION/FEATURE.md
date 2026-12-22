@@ -6,21 +6,17 @@
 |-------|-------|
 | Type | Product feature |
 | Build tag | — |
-| State | ✅ **Implemented; device-verified** (shipped in `v1.14.0-lx.18`) |
+| State | ✅ Implemented, checked on a device (shipped in `v1.14.0-lx.18`) |
 
 ## Purpose
 
-An encryption layer **inside VLESS** that resists the "store now,
-decrypt later" attack: traffic recorded today must not be opened by a
-quantum computer in the future.
+An encryption layer inside VLESS that resists the "store now,
+decrypt later" attack: a quantum computer of the future does not open traffic recorded
+today. With it a VLESS node connects to an Xray server whose configuration sets `decryption`;
+upstream sing-box has no such layer.
 
-Before the implementation such configurations did not work in **any client based on
-sing-box** — the gap was common to the whole ecosystem (Xray servers and mihomo clients
-supported the layer earlier); the client half closed it here.
-
-⚠️ This is **not** the post-quantum key exchange of REALITY. The layer lives above VLESS
-and is not related to the mechanisms of REALITY itself — those are described in
-[FEATURE 017 — REALITY](../017-REALITY/FEATURE.md).
+> ⚠️ This is not the post-quantum key exchange of REALITY. The layer lives inside VLESS, the
+> mechanisms of REALITY are configured separately: [FEATURE 017 — REALITY](../017-REALITY/FEATURE.md).
 
 ## Controlled parameters
 
@@ -33,7 +29,7 @@ One field in the block of an outbound of type `vless`.
 ### String format
 
 ```
-mlkem768x25519plus.<kind>.<0rtt|1rtt>[.<padding>][.<delay>].<key>[.<key>…]
+mlkem768x25519plus.<kind>.<0rtt|1rtt>[.<padding>…].<key>[.<key>…]
 ```
 
 | Segment | Values | Meaning |
@@ -41,7 +37,7 @@ mlkem768x25519plus.<kind>.<0rtt|1rtt>[.<padding>][.<delay>].<key>[.<key>…]
 | Scheme | `mlkem768x25519plus` | The only one supported; must match the server's |
 | Kind | `native` · `xorpub` · `random` | How the layer looks on the wire: like ordinary TLS 1.3, with masked public keys, or fully random |
 | Mode | `0rtt` · `1rtt` | Reuse a stored ticket or perform the full negotiation every time |
-| Padding, delay | blocks `probability-from-to` | Traffic shape; **for `1rtt` only** |
+| Padding | blocks `probability-from-to`: length, pause, length… | The size of the first packet and the pauses between its pieces; none = `100-111-1111.75-0-111.50-0-3333` |
 | Keys | base64 | Public parameters of the server |
 
 ## Inputs
@@ -67,18 +63,19 @@ specification string → parsing by segments → layer parameters
 VLESS stream → encryption by the layer → outer transport (TLS/REALITY/XHTTP…)
 ```
 
-The `0rtt` mode allows skipping the full negotiation on reconnect;
-`1rtt` always performs it in full and allows tuning the traffic
-shape.
+The `0rtt` mode skips the full negotiation while the server's ticket is
+valid; `1rtt` performs it in full on every connection. Padding goes out
+with the full negotiation in both modes.
 
 ## Rules and guarantees
 
 - **An unparsable string is rejected at config check** — naming
-  the segment where the error is. Silent disabling of the layer must not happen:
+  the segment where the error is. The layer is never disabled silently:
   otherwise the user believes the traffic is protected when it is not.
 - **The scheme must match the server's** — otherwise the connection will not be established.
-- **Padding and delay apply only to `1rtt`** — in `0rtt` mode
-  they make no sense and must be rejected.
+- **Padding applies to the full negotiation.** With `0rtt` this is the first
+  connection and the first one after the ticket has expired; a connection
+  by a ticket carries no padding.
 - **The empty value and `none` are equivalent** — the layer is off, behavior is
   normal.
 
@@ -88,21 +85,27 @@ shape.
 - **Client side only.**
 - **The feature adds no external dependencies** — cryptography
   from the standard library is used.
-- **Only the `native.0rtt` form has been verified against a live server.** `1rtt` with
-  padding/delay and the kinds `xorpub`/`random` are parsed and built,
+- **Only the `native.0rtt` form has been verified against a live server.** `1rtt`, padding
+  and the kinds `xorpub`/`random` are parsed and built,
   but have not yet been run against a real server.
 
 ## Tasks of the feature
 
 | Task | Role | Status |
 |------|------|--------|
-| [032 — VLESS_ENCRYPTION_MLKEM768](../../TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md) | The whole feature: field, string parsing, negotiation | C |
-| [050 — URLTEST_ZOMBIE_RUN_SURVIVES_RESTART](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) | Cancellability of the handshake from outside: a conn deadline around `Handshake` (tracked in [HOTFIXES](../004-HOTFIXES/FEATURE.md); the wire does not change) | D |
-| [105 — VISION_OVER_VLESS_ENCRYPTION](../../TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md) | `flow: xtls-rprx-vision` over the layer: registering `CommonConn` in the Vision TLS-conn register | I |
+| [032 — VLESS_ENCRYPTION_MLKEM768](../../TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md) | The whole feature: field, string parsing, negotiation | D |
+| [105 — VISION_OVER_VLESS_ENCRYPTION](../../TASKS/105-VISION_OVER_VLESS_ENCRYPTION/SPEC.md) | `flow: xtls-rprx-vision` over the layer: registering `CommonConn` in the Vision TLS-conn register | D |
+
+Cancellation of the handshake from outside, by a conn deadline, comes from
+[SPEC 050](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md), tracked in
+[HOTFIXES](../004-HOTFIXES/FEATURE.md); the wire does not change.
 
 ## Documentation
 
-A primer on the mechanics and the implementation in the fork — `docs-lx/xray-protocols-explained.md` / `.ru.md`: §5 VLESS encryption (the threat, ML-KEM and the hybrid, the handshake, 0-RTT, the view on the wire, an example, common misconceptions).
+- [xray-protocols-explained §5](../../../docs-lx/xray-protocols-explained.md) — how the layer works: the threat, ML-KEM and the hybrid,
+  the handshake, 0-RTT, the view on the wire, an example, misconceptions.
+- [protocols-transports §5.5](../../../docs-lx/protocols-transports.md#55-the-encryption-field-on-vless) — the field reference and error texts.
+- [lx-config §6](../../../docs-lx/lx-config.md#6-vless-encryption--post-quantum-layer) — how to turn it on.
 
 ## Maintenance notes
 
@@ -112,7 +115,7 @@ A primer on the mechanics and the implementation in the fork — `docs-lx/xray-p
 - **Verification is possible only against a reference server.** Synthetic
   tests confirm the string parsing but not the compatibility of the negotiation.
   Such a check took place on a live subscription: ws 0/8 → 6/8, grpc 0/5 → 4/4,
-  the other transport groups did not move — the effect is purely from the layer.
+  the other transport groups did not change.
 - **Verify together with the outer layers** — with REALITY and with the
-  [XHTTP](../002-XHTTP/FEATURE.md) transport, because real configurations
+  [XHTTP](../002-XHTTP/FEATURE.md) transport, because servers
   use them together.

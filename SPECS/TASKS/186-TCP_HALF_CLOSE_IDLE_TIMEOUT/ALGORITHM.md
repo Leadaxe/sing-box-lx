@@ -7,6 +7,19 @@ and the other keeps open without sending anything. The limit was set by the
 owner on 2026-12-13 (§3); the algorithm was approved by AI PM on
 2026-12-13. Context — [SPEC.md](SPEC.md) ([Russian](SPEC.ru.md)).
 
+## Contents
+
+- [1. Model](#1-model)
+- [2. Axioms](#2-axioms)
+- [3. Parameters](#3-parameters)
+- [4. Rules](#4-rules)
+- [5. Invariants and limits](#5-invariants-and-limits)
+- [6. Traces](#6-traces)
+- [7. Fast paths (checked by reading the code)](#7-fast-paths-checked-by-reading-the-code)
+- [8. Log](#8-log)
+- [9. Rule tests](#9-rule-tests)
+- [10. What to check in the code](#10-what-to-check-in-the-code)
+
 ## 1. Model
 
 `route.ConnectionManager.NewConnection` relays a TCP connection with two copies:

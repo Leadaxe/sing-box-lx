@@ -5,13 +5,34 @@
 | Field | Value |
 |-------|-------|
 | Type | Product feature |
-| Build tag | — (`with_lx_command` is needed to expose the pool state in the UI) |
-| State | ✅ Verified on a device |
+| Build tag | — (`with_lx_command` exposes the pool state to the client) |
+| State | ✅ In releases. The pool and sticky are checked on a device; the modes, self-recovery and penalties — by unit tests and stands |
+
+## Contents
+
+- [Purpose](#purpose)
+- [Controlled parameters](#controlled-parameters)
+  - [Mode](#mode)
+  - [`tolerance`](#tolerance)
+  - [Balancer](#balancer)
+- [Inputs](#inputs)
+- [Outputs](#outputs)
+- [Data flow](#data-flow)
+- [Rules and guarantees](#rules-and-guarantees)
+  - [Checks (all modes)](#checks-all-modes)
+  - [Holding: `fastest` with `tolerance: false`](#holding-fastest-with-tolerance-false)
+  - [`failover` mode](#failover-mode)
+  - [Connection errors and penalties (`fastest`)](#connection-errors-and-penalties-fastest)
+  - [Urgent switch (`fastest`)](#urgent-switch-fastest)
+- [Boundaries](#boundaries)
+- [Tasks of the feature](#tasks-of-the-feature)
+- [Documentation](#documentation)
+- [Maintenance notes](#maintenance-notes)
 
 ## Purpose
 
-The standard `urltest` group sends all traffic to one fastest node.
-This feature adds three capabilities to it:
+The feature extends the `urltest` group, which in upstream sends all traffic to the one fastest node,
+with three capabilities:
 
 - **load distribution** across several nodes with sticky: related
   connections stay on one node, so that the distribution does not break application
@@ -22,10 +43,9 @@ This feature adds three capabilities to it:
   is switched on when the nodes above it do not answer, and the group returns to the top as
   soon as a node above is alive again.
 
-The list order, the mode names `fastest` and `balancer`, and the check rules
-below appeared with task [168](../../TASKS/019-URLTEST/HISTORY.md#task-168).
-In releases before it the modes were called `least_test`, `round_robin`, `failover`,
-and `failover` meant holding a node.
+The `mode` key selects the capability. In releases before `v1.14.4-lx.40` the modes were called
+`least_test`, `round_robin` and `failover`, and `failover` meant holding a node
+([SPEC 168](../../TASKS/019-URLTEST/HISTORY.md#task-168)).
 
 ## Controlled parameters
 
@@ -64,15 +84,15 @@ mode its presence is an error.
 | `pool_tolerance` | integer 0…15000, ms | 0 | `0` — fill the pool with the first live nodes; `> 0` — take the best by delay and displace those worse than the threshold. More than 15000 is a startup error: delays of live nodes hit the 15-second probe timeout anyway |
 | `sticky_hash` | list | `["process\|source_ip", "base_domain\|process\|dest_ip"]` | What the sticky key is made of |
 
-**Components of `sticky_hash`:** `process`, `domain`, `base_domain`, `source_ip`, `dest_ip`,
+Components of `sticky_hash`: `process`, `domain`, `base_domain`, `source_ip`, `dest_ip`,
 `dest_port`. An element of the list is one component or a chain through `|`, which gives the
 first non-empty value: `process|source_ip` is the program, and where the core does not know it,
 the address of the sender. `base_domain` is `domain` cut down to the base domain of the site:
-`auth.example.com` and `www.example.com` both give `example.com`. To **turn off** sticky, set
+`auth.example.com` and `www.example.com` both give `example.com`. To turn sticky off, set
 `["none"]`.
 
-⚠️ An empty list `[]` is **not suitable** for turning it off — it is indistinguishable
-from an omitted key and means the default.
+> ⚠️ An empty list `[]` does not turn sticky off: it is indistinguishable from an omitted key and means
+> the default. Set `["none"]`.
 
 Plus the standard `urltest` keys: `outbounds`, `url`, `interval`,
 `idle_timeout`, `interrupt_exist_connections`. In `failover` the order of
@@ -154,7 +174,7 @@ top-up test: a slot is empty or the node is dead → fill the slot with a candid
         clear the "problem in the address" marks and the quarantine
 ```
 
-The pool is a set of slots of a fixed size. Nodes change **inside a slot**,
+The pool is a set of slots of a fixed size. Nodes change inside a slot,
 the slots themselves are not rearranged: the same key always comes to the same
 slot (a shifted key — to the slot with its own shift). The liveness check of a node
 is done lazily — on access, not on a schedule for the whole list;
@@ -170,7 +190,7 @@ live connections.
   node as a whole: a subdomain that was refused goes to the next node alone, and once it gets an
   answer there, the whole site follows it. A subdomain that answers nowhere does not move the site.
   A site moves no more than `pool` times between two checks of the group.
-- **The same key → the same slot.** The binding of a key to a slot is computed from
+- **The same key goes to the same slot.** The binding of a key to a slot is computed from
   a hash, so reconnects and restarts do not blur the distribution.
   The exceptions are a key shift, through whose node the site is unreachable
   (the rule below), and a move of a site with `base_domain` (the rule above); shifts live in memory
@@ -179,18 +199,18 @@ live connections.
   flows stay on their nodes. The exception is `pool_tolerance > 0`: a run
   may replace a live node of a slot with a faster one (by more than the threshold), which is
   the point of the mode; the slot's keys move to the new node.
-- **A dead node gets no new connections while the pool has live ones.**
-  The slot of a node that did not answer the last probe or was struck off is an empty
-  slot until replaced; the number of slots does not change, and selection bypasses the empty slot: with sticky — the keys of dead slots are spread over
-  the live slots equally, each key always to the same one, and return
-  as soon as the slot is occupied again; the keys of live slots do not move. Without sticky
-  the rotation goes over the live slots equally. If all are dead — selection as before. The bypass
-  begins with the failure of a scheduled probe or earlier — with the verdict of a pool check.
+- **A dead node gets no new connections while the pool has live ones.** The slot of a node that did not
+  answer the last probe or was struck off stays empty until replaced; the number of slots does not
+  change, and selection bypasses the empty slot. With sticky the keys of dead slots are spread over the
+  live slots equally, each key always to the same one, and return as soon as the slot is occupied again;
+  the keys of live slots do not move. Without sticky the rotation goes over the live slots equally. If
+  all are dead, the slot is selected as if they were alive. The bypass begins with the failure of a
+  scheduled probe or earlier, with the verdict of a pool check.
 - **A hung node is bypassed before a verdict.** A connection or open that waits
   longer than 5 s puts suspicion on the slot and starts a liveness probe of the node; selection
   bypasses such a slot as long as the pool has a slot without suspicion. If the probe stayed silent,
   the group starts a pool check, and the node is struck off about 41 s after
-  the start of the idle; a node that refuses connections — in under a second. Suspicion is not a conclusion: it does not touch history, shifts and counters
+  the start of the silence; a node that refuses connections — in under a second. Suspicion is not a conclusion: it does not touch history, shifts and counters
   and clears itself.
 - **Soft signs prove nothing by themselves.** Silence, a break without a code,
   a node refusal and the client leaving give only the harmless: a retry through another slot,
@@ -198,18 +218,18 @@ live connections.
   slot — the application does not lose the connection. The client leaving gives nothing. A
   SOCKS "general failure" is a node refusal, not a site refusal: it does not shift the site.
   In a chain of nested `balancer` groups only the outer group retries a connection.
-- **A conclusion is made in three ways.** Statistics against the pool median — quarantine.
-  The node's own probe against the control — striking off: the node was silent on the
-  deciding probe, and the control node answered before and after; history is erased,
-  its in-flight opens go to retry, connections without a first byte are
-  closed, the slot gets a replacement. Nobody answered — no verdict, nothing is
-  touched. A second failure of the same key on the same node, when the node answered others
-  between the attempts, — a key shift to the next slot; an answer that comes later
-  returns the shift. An explicit refusal with a code (SOCKS, HTTP CONNECT; for
-  `direct`, endpoint and MASQUE — the site refusing the connection) shifts the key
-  at once and retries the connection. A key shifted as many times as there are slots in
-  the pool, with no answer at all, is marked "problem in the address" and returns to
-  its own slot.
+- **A conclusion is made in three ways**: quarantine, striking off, a key shift.
+  - *Quarantine* — by statistics against the pool median (the rule below).
+  - *Striking off* — by the node's own probe against the control: the node was silent on the deciding
+    probe, and the control node answered before and after. History is erased, the node's in-flight opens
+    go to retry, connections without a first byte are closed, the slot gets a replacement. If nobody
+    answered, there is no verdict and nothing is touched.
+  - *A key shift* to the next slot — on a second failure of the same key on the same node, when the node
+    answered others between the attempts; an answer that comes later returns the shift. An explicit
+    refusal with a code (SOCKS, HTTP CONNECT; for `direct`, endpoint and MASQUE — the site refusing the
+    connection) shifts the key at once and retries the connection.
+- **A key that no node answers returns to its own slot.** Shifted as many times as there are slots in the
+  pool, without a single answer, it is marked "problem in the address".
 - **"The network is down" is not concluded from probes.** A network break without a platform signal
   does not become a freeze: every connection is retried once and fails,
   the checks end without a verdict, and there are no strikes off, shifts or counts.
@@ -245,11 +265,10 @@ live connections.
   core: a failed check of a node in one group takes it out of rotation in the
   others too. A delay measurement from the app does not write to this record and does not change the node's
   liveness.
-- **`balancer` outside `mode: balancer` is a config error**, not a silent
-  ignore.
+- **`balancer` outside `mode: balancer` is a config error.**
 - **`pool_tolerance` above 15000 ms is a startup error.** Delays of live nodes
   hit the 15-second probe timeout anyway, so a larger threshold
-  is meaningless and is rejected at once instead of pretending to work.
+  would never act.
 
 ### Checks (all modes)
 
@@ -332,8 +351,8 @@ live connections.
 ### Connection errors and penalties (`fastest`)
 
 Applies in `fastest`, including with `tolerance: false`. The rules are
-[the algorithm of task 168](../../TASKS/019-URLTEST/ALGORITHM.md#51-fastest)
-§5.1–§5.2, the penalty mechanics are [SPEC 054](../../TASKS/019-URLTEST/HISTORY.md#task-054).
+[ALGORITHM.md](../../TASKS/019-URLTEST/ALGORITHM.md#51-fastest),
+§5.1–§5.2; the penalty mechanics are [SPEC 054](../../TASKS/019-URLTEST/HISTORY.md#task-054).
 
 - **Death, penalty and complaint are kept apart.** Death — the node did not answer a
   check; only a check erases a node's record. A penalty — the node is alive, but a
@@ -351,7 +370,7 @@ Applies in `fastest`, including with `tolerance: false`. The rules are
 - **From three penalties a node is bad.** The selection is the fastest of the good ones; a bad one
   is chosen only when there are no good ones with a record: then the one with the fewest
   penalties, and on a tie the faster. If the selected node became bad, the selection
-  of this network leaves it at once, **without dropping connections**: the node is alive.
+  of this network leaves it at once, without dropping connections: the node is alive.
 - **Penalties melt over time.** The ceiling is 12; for every full `interval` after
   the node's last penalty the number is halved: 12 → 6 → 3 → 1 → 0. A node
   stays bad from one `interval` (3 penalties) to three (12). An answer to a
@@ -396,8 +415,8 @@ Applies in `fastest`, including with `tolerance: false`. The rules are
 ## Boundaries
 
 - **Balancing goes by slots, not by load.** The number of active
-  connections or the occupied bandwidth is not taken into account in the selection — this is
-  a deliberate refusal for the sake of minimal state: the group remembers only
+  connections and the occupied bandwidth are not taken into account in the selection, so that the state
+  stays minimal: the group remembers only
   key shifts, slot failure counters and quarantine.
 - **Self-recovery sees only connections through the group.** Flows
   that the router sends past the group's selection do not take part in it; a close without a
@@ -406,7 +425,7 @@ Applies in `fastest`, including with `tolerance: false`. The rules are
 - **A network change without a platform signal** (including Modern Standby on
   Windows) that fit between the control before and after may once
   strike off a live node for all groups through the shared history. The node returns
-  by itself on the nearest replacement or run; this is an accepted limitation. On nodes
+  by itself on the nearest replacement or run. On nodes
   that mass-break connections without an answer, rare extra key shifts are possible;
   a node that answers half of the probes after more than 15 s is struck off. The full list of
   limitations is in [SPEC 138](../../TASKS/019-URLTEST/HISTORY.md#ограничения).
@@ -432,14 +451,14 @@ Applies in `fastest`, including with `tolerance: false`. The rules are
   switch and on the final selection. If your own network went down — there are no penalties,
   complaints take the selected nodes off one by one. Nested groups multiply the second
   attempts: each group has its own. The full list —
-  [the algorithm of task 168 §7](../../TASKS/019-URLTEST/ALGORITHM.md#7-limits), L9–L15.
+  [ALGORITHM.md](../../TASKS/019-URLTEST/ALGORITHM.md#7-limits), §7, L9–L15.
 - **`failover` does not tell a dead node from an unreachable site.** A node
   that answers a check but breaks live connections stays
   current.
 - **Members below the current one in `failover` may receive probes not from the group**:
   from another group where they are also members, from the own timer of a nested
   group and from app measurements. The full list of limitations is in
-  [the algorithm of task 168](../../TASKS/019-URLTEST/ALGORITHM.md#7-limits).
+  [ALGORITHM.md](../../TASKS/019-URLTEST/ALGORITHM.md#7-limits), §7.
 
 ## Tasks of the feature
 
@@ -447,24 +466,30 @@ Applies in `fastest`, including with `tolerance: false`. The rules are
 |------|------|--------|
 | [019 — URLTEST](../../TASKS/019-URLTEST/SPEC.md) | Consolidated task (2026-12-08): the `urltest` modes, the shared check layer, [ALGORITHM.md](../../TASKS/019-URLTEST/ALGORITHM.md) and [ALGORITHM_BALANCER.md](../../TASKS/019-URLTEST/ALGORITHM_BALANCER.md); the rows below are its records in HISTORY.md | I |
 | [019 — URLTEST_MODE_STICKY](../../TASKS/019-URLTEST/HISTORY.md#task-019) | The whole feature: modes, pool, sticky, state exposure | C |
-| [050 — URLTEST_ZOMBIE_RUN_SURVIVES_RESTART](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) | Cancellability of a run: the group's `Close()` stops a running test (tracked in [HOTFIXES](../004-HOTFIXES/FEATURE.md); the node selection algorithm does not change) | D |
-| [054 — URLTEST_PENALTY_FAILOVER](../../TASKS/019-URLTEST/HISTORY.md#task-054) | `fastest` and holding: a connection open error (TCP and UDP) does not erase the record, gives one second attempt through another node and a complaint; a successful second attempt is a penalty for the first node and does not move the selection; from 3 penalties a node is bad, the selection leaves it without a drop; ceiling 12, halving per `interval`; zeroed by a manual recheck, a network change, the "all bad" valve (no more often than once per 2 min), a restart. Revision of 2026-12-07, shipped in `v1.14.7-lx.49`; the rules are in [the algorithm of task 168](../../TASKS/019-URLTEST/ALGORITHM.md#51-fastest) | C (scope and UDP — I; revision of 2026-12-07 — I) |
-| [116 — URLTEST_FAILOVER_MODE](../../TASKS/019-URLTEST/HISTORY.md#task-116) | Holding a node until it fails (probe of the current node only, moving to the fastest), `fastest` with `tolerance: false` (before task 168 — `mode: failover`); removal of `passive_check` | D (move — I) |
-| [125 — URLTEST_TICK_SKIP](../../TASKS/019-URLTEST/HISTORY.md#task-125) | A tick run probes nodes every `interval`, not once per 2×`interval` (`least_test`, `failover`): the freshness threshold is from the end of the previous tick run | I |
-| [126 — URLTEST_FAILOVER_DEGRADATION](../../TASKS/019-URLTEST/HISTORY.md#task-126) | Leaving a node that answers twice as slowly as its neighbors; removed by task 168 | D (removal — I) |
-| [138 — URLTEST_RR_SKIP_DEAD_SLOT](../../TASKS/019-URLTEST/HISTORY.md#task-138) | `round_robin`: selection bypasses a dead and a quarantined slot while the pool has live ones; the slot layout and the sticky keys of live ones do not change. Self-recovery: soft signs give only a retry through another slot, a probe and a count; striking off — by the node's own probe against an answering control, with no answer from the control there is no verdict; key shift — by an explicit refusal at once or by a second failure on a node that answered others; quarantine by the pool median; a 15 s freeze only on a platform signal; replacement into a slot — only a candidate that answered, an empty slot seeks a replacement without a pool check; the reserve of a lazy run; a "flapping" node goes to quarantine; round pause 15 → 120 s; the core probe queue (16); retry only in the outer group; a hung node is struck off in about 41 s; UDP partially; the fields of `GetPool` and `sing-box api group pool`. The bypass — D; self-recovery waits for the final stand and a field check | I |
-| [168 — URLTEST_MODE_POLICIES](../../TASKS/019-URLTEST/HISTORY.md#task-168) | The `failover` mode by list order; the names `fastest` and `balancer`; the shared check layer and a policy for each mode; rules for checking group members, forced checks and storm protection; a UDP error as a complaint; a measurement from the app does not write to the records; the node for UDP in the status. Revision of 2026-12-07 (`fastest` and holding, shipped in `v1.14.7-lx.49`): the selected node is checked first, an urgent switch from a node without a record until the end of the run, early records, the error and penalty model of task [054](../../TASKS/019-URLTEST/HISTORY.md#task-054); in the group status — node penalties, `tolerance`, holding, `interval`, run state. [Algorithm](../../TASKS/019-URLTEST/ALGORITHM.md) | I |
+| [054 — URLTEST_PENALTY_FAILOVER](../../TASKS/019-URLTEST/HISTORY.md#task-054) | Connection errors in `fastest` and in holding: one second attempt through another node, a complaint, penalties; from 3 penalties a node is bad and the selection leaves it without dropping connections | I |
+| [116 — URLTEST_FAILOVER_MODE](../../TASKS/019-URLTEST/HISTORY.md#task-116) | Holding a node until it fails (probe of the current node only, moving to the fastest), `fastest` with `tolerance: false` (before [SPEC 168](../../TASKS/019-URLTEST/HISTORY.md#task-168) — `mode: failover`); removal of `passive_check` | D (under `fastest` — I) |
+| [125 — URLTEST_TICK_SKIP](../../TASKS/019-URLTEST/HISTORY.md#task-125) | A tick run probes nodes every `interval`, not once per 2×`interval` (`fastest`, holding): the freshness threshold is counted from the end of the previous tick run | D |
+| [126 — URLTEST_FAILOVER_DEGRADATION](../../TASKS/019-URLTEST/HISTORY.md#task-126) | Leaving a node that answers twice as slowly as its neighbors; removed by [SPEC 168](../../TASKS/019-URLTEST/HISTORY.md#task-168) | D (removal — I) |
+| [138 — URLTEST_RR_SKIP_DEAD_SLOT](../../TASKS/019-URLTEST/HISTORY.md#task-138) | `balancer`: selection bypasses dead and quarantined slots while the pool has live ones; self-recovery — a retry through another slot, liveness probes, striking off against a control, key shift, quarantine, freeze on a platform signal; the fields of `GetPool` and `sing-box api group pool` | I |
+| [168 — URLTEST_MODE_POLICIES](../../TASKS/019-URLTEST/HISTORY.md#task-168) | The `failover` mode by list order; the names `fastest` and `balancer`; the shared check layer and a policy for each mode; the urgent switch; a measurement from the app does not write to the records; the full group status | I |
 
-The analysis of rejected distribution schemes is in the log of the task's [SPEC.md](../../TASKS/019-URLTEST/HISTORY.md#task-019).
-The config is [docs/configuration/outbound/urltest.md](../../../docs/configuration/outbound/urltest.md).
+Cancellation of a running check by the group's `Close()` comes from [SPEC 050](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md), tracked in
+[HOTFIXES](../004-HOTFIXES/FEATURE.md).
+
+The analysis of rejected distribution schemes is in the
+[record of SPEC 019](../../TASKS/019-URLTEST/HISTORY.md#task-019).
+
+## Documentation
+
+A user guide to the modes with examples — [docs-lx/lx-urltest.md](../../../docs-lx/lx-urltest.md); the
+key reference — [docs/configuration/outbound/urltest.md](../../../docs/configuration/outbound/urltest.md).
 
 ## Maintenance notes
 
-- **Evenness is measured on a device.** On a stand the distribution
-  looked ideal and hid a domain attribution defect that showed up
-  only on real traffic.
+- **Evenness is measured on a device.** On a stand the distribution looks even and hides defects of
+  domain attribution: they show up only on real traffic.
 - **Check the semantics of list keys with a live run.** Config parsing
   collapses an empty list into "key not set" — a unit test on direct parsing
   does not show this.
-- **A profiler shows not what the code saw at the moment of selection.**
-  Values must be looked at where the decision is made.
+- **A profiler does not show what the code saw at the moment of selection.** Look at the values where
+  the decision is made.

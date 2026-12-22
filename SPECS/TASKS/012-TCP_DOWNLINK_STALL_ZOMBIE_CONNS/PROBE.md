@@ -24,7 +24,7 @@ The whole artifact: [instrumentation.patch](instrumentation.patch).
 
 The probe counts **separately**:
 - `read`  — bytes returned by `source.Read` (for download: the plaintext the proxy managed to decrypt and hand out);
-- `write` — bytes accepted by `destination.Write` (for download: what actually went into the application's tun socket).
+- `write` — bytes accepted by `destination.Write` (for download: what went into the application's tun socket).
 
 ---
 
@@ -69,7 +69,7 @@ in `Read`/`Write`, and **deliberately does NOT implement** `Upstream()` / `Reade
    embedded `net.Conn` does NOT give the wrapper `SyscallConn()` → `copyDirect` returns
    `handed=false` → copying goes the buffered way through the wrapper's `Read`/`Write`.
 
-Result: under the trace the counters **are guaranteed** to see the whole stream. The price — for the duration of
+Result: under the trace the counters see the whole stream. The price — for the duration of
 diagnostics zero-copy splice is lost (copying is forced to be buffered). That is why the
 probe sits behind an env gate and is NOT for permanent use.
 

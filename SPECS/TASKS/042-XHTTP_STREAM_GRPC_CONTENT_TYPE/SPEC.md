@@ -7,21 +7,21 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — a bug in feature 002 |
-| Status | C (complete) — parity with Xray restored; it does **not** close the triggering complaint, see §6 |
+| Status | C (complete) — parity with Xray restored; it does not close the triggering complaint, see §6 |
 
-Send `Content-Type: application/grpc` on requests with a body (`stream-one`, `stream-up`), as Xray does, and make `no_grpc_header` a real opt-out knob — restoring parity with the Xray contract.
+The client did not send `Content-Type: application/grpc` on requests with a body (`stream-one`, `stream-up`), although Xray does. The fix adds the header and makes `no_grpc_header` a working opt-out knob for it.
 
-⚠️ The task started as an investigation of the complaint "the subscription's XHTTP nodes are dead". The header discrepancy was found and removed along the way, but it **did not close the complaint** and was not the root cause — see §6.
+> ⚠️ This fix does not close the complaint "the subscription's XHTTP nodes are dead" that started the task: the header discrepancy is removed, but it was not the root cause. The result of the live run is in §6.
 
-Build tag: `with_xhttp`. Scope: **client-only**.
+Build tag: `with_xhttp`. Scope: client-only.
 
 ---
 
 ## 1. Problem / context
 
-The complaint (2026-08-01): the subscription has 14 XHTTP nodes, all dead on our core (`v1.14.0-lx.17-rc.5`), while the same nodes work in a third-party Xray client. The TCP/gRPC nodes of the same providers are alive, TCP to the XHTTP servers opens — so the network and the addresses are not the cause.
+The complaint (2026-08-01): the subscription has 14 XHTTP nodes, all of them were dead on our core (`v1.14.0-lx.17-rc.5`), while the same nodes worked in a third-party Xray client. The TCP/gRPC nodes of the same providers were alive, TCP to the XHTTP servers opened, so the network and the addresses are ruled out.
 
-The symptom on the wire: the dial opens and goes silent. The core writes `outbound connection to …` and gives neither an error nor a success — the connection hangs until the URLTest timeout.
+The symptom on the wire: the dial opened and went silent. The core wrote `outbound connection to …` and gave neither an error nor a success — the connection hung until the URLTest timeout.
 
 ### 1.1 Root: `Content-Type: application/grpc` is not sent
 
@@ -35,11 +35,11 @@ if request.Body != nil && !c.NoGRPCHeader { // stream-up/one
 
 We never set it. The Xray server itself does not read this header (it does not occur in `hub.go`), so on a bare server the discrepancy is invisible.
 
-The working hypothesis at the time of the fix: the real nodes have a reverse proxy / CDN in front, and such nodes enable streaming of the response (without buffering) by the gRPC content type; without the header the downlink is buffered and the dial hangs until the timeout. **The hypothesis was not confirmed** — in the live run the fix did not change the picture (§6). The discrepancy with Xray is removed as such; a reproducible stand where its absence breaks the connection could not be found.
+The working hypothesis at the time of the fix: the real nodes have a reverse proxy / CDN in front, and such nodes enable streaming of the response (without buffering) by the gRPC content type; without the header the downlink is buffered and the dial hangs until the timeout. The hypothesis was not confirmed: in the live run the fix did not change the picture (§6). A reproducible stand where its absence breaks the connection could not be found.
 
 ### 1.2 Why it hit `mode:auto`
 
-Our `auto` resolution is correct and matches Xray (`dialer.go`, checked against v26.7.28 of 2026-07-28 — the heuristic is alive, not removed):
+Our `auto` resolution matches Xray (`dialer.go`, checked against v26.7.28 of 2026-07-28):
 
 ```
 mode = packet-up
@@ -47,23 +47,23 @@ mode = packet-up
   REALITY + downloadSettings    → stream-up
 ```
 
-The nodes from the complaint have REALITY enabled, so `auto` expanded into `stream-one` — correct, and exactly into the broken branch. Hence the observed "`auto` does not work": the culprit was not the mode choice but the implementation of the chosen one.
+The nodes from the complaint have REALITY enabled, so `auto` correctly expanded into `stream-one`, and `stream-one` did not work. That is why the complaint looked like "`auto` does not work".
 
-The `stream-one` discrepancy came from [011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.md): that task fixed the routing (a bare path without a sessionId) and was accepted **on synthetics**, the live run stayed an open TODO for lack of a REALITY+XHTTP node. Unit tests do not catch this class of defect — a real proxy front in front of the server is needed.
+The `stream-one` discrepancy came from [011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.md): that task fixed the routing (a bare path without a sessionId) and was accepted on synthetics, the live run stayed an open TODO for lack of a REALITY+XHTTP node. Unit tests do not catch this class of defect — a real proxy front in front of the server is needed.
 
 ### 1.3 A false premise in the code
 
-The `no_grpc_header` option was accepted and documented as knowingly inert:
+The `no_grpc_header` option was accepted, but the comment described it as inert:
 
 > NoGRPCHeader is accepted for forward-compatibility with Xray stream settings but has no effect: this client emits no gRPC-style headers, so there is nothing to omit.
 
-The premise is wrong: the header **must** be emitted, and the option is the regular way to opt out of it.
+The premise is wrong: the header has to be sent, and the option is the way to opt out of it.
 
 ---
 
 ## 2. Device matrix
 
-Device CPH2411 (Android 15, arm64), core `v1.14.0-lx.17-rc.5`, 12 REALITY nodes of the subscription. **Only** the mode was changed; each run — via `PUT /config` + `POST /action/reload-vpn`, with the actual mode checked by `GET /config/running`.
+Device CPH2411 (Android 15, arm64), core `v1.14.0-lx.17-rc.5`, 12 REALITY nodes of the subscription. Only the mode was changed; each run — via `PUT /config` + `POST /action/reload-vpn`, with the actual mode checked by `GET /config/running`.
 
 | Mode | Result |
 |-------|-----------|
@@ -97,27 +97,25 @@ Device CPH2411 (Android 15, arm64), core `v1.14.0-lx.17-rc.5`, 12 REALITY nodes 
 
 ---
 
-## 6. Result of the live run: the complaint is NOT closed
+## 6. Result of the live run: the complaint is not closed
 
-A run on the device with a rebuilt core (2026-08-01): **the picture did not change, the XHTTP nodes are still 0/14.** The fix restores parity with Xray, but it was not the root cause of the triggering complaint.
+A run on the device with a rebuilt core (2026-08-01): the picture did not change, the XHTTP nodes are still 0/14. The fix restores parity with Xray, but it was not the root cause of the triggering complaint.
 
 The breakdown of the same run by transport (31 live nodes out of 76):
 
 | Transport | TLS | Before the fix | After |
 |-----------|-----|----------|-------|
-| vless **grpc** | yes | 14/14 | 14/14 |
-| vless **xhttp** | yes | 0/14 | 0/14 |
+| vless grpc | yes | 14/14 | 14/14 |
+| vless xhttp | yes | 0/14 | 0/14 |
 | hysteria2 | yes (QUIC/UDP) | 0/11 | 0/11 |
 | ws + grpc + ss + raw | no | 0/18 | 0/18 |
 
-**XHTTP does not stand out in this picture.** hysteria2 (QUIC/UDP, a completely independent stack) and all noTLS transports are dead too; exactly one profile is alive — vless+gRPC over TLS. A single broken transport cannot take down hysteria2 and shadowsocks at the same time, so an explanation at the level of "a bug in XHTTP" contradicts the data.
-
-The cause should be sought outside feature 002 — at a level common to all transports (network filtering by traffic profile, the stand's environment). As a separate task; recorded here so that 042 is not taken as closing the complaint.
+The cause of the complaint is [SPEC 043](../043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md): in `stream-one` the client cut the trailing slash of the path, and the XHTTP server answered 404. The other rows of the table are unrelated to it: the hysteria2 nodes of the same subscription are dead in a third-party client too, because the channel cuts UDP ([043 §5](../043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md#5-boundaries)).
 
 ### What this changes for the fix itself
 
-The fix stays correct and is accepted by its own criterion — the discrepancy with the Xray contract was real, and on a server behind a buffering proxy it would have shown up. But:
+The fix is accepted by its own criterion — the discrepancy with the Xray contract is removed. The limits of what is proven:
 
-- the defect **could not be reproduced** — a stand where the missing header breaks the connection was never found;
-- so the rationale "the CDN buffers the downlink" stays a **plausible hypothesis, not a confirmed mechanism**;
-- the unit test pins the observable behaviour (the header is sent), not that it fixes anything.
+- the defect is not reproduced: there is no stand where the missing header breaks the connection;
+- so the rationale "the CDN buffers the downlink" is a hypothesis, not a confirmed mechanism;
+- the unit test checks that the header is sent and does not prove that it fixes the connection.

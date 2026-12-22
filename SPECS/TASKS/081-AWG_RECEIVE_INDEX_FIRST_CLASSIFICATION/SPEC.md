@@ -7,25 +7,27 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — a reference pitfall on receive, inherited by the AWG 2.0 and 3.x port |
-| Status | **C** (complete) — red/green e2e, owner's decision 2026-09-05 |
+| Status | C (complete) — red/green e2e, owner's decision 2026-09-05 |
 | Submodule | `submodules/wireguard-go` (branch `lx-awg2-v005`), `device/receive.go` |
-| Related | [[SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS]] (§6 — where the pitfall is described) · [[SPECS/TASKS/005-AWG2_RANGED_MAGIC_HEADERS]] · [[SPECS/TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR]] |
+| Related | [SPEC 080](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md) (§6 — where the pitfall is described) · [SPEC 005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md) · [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) |
 
-The receiver classifies a datagram as **transport by a live receiver index** before
-handshake candidates get a chance to claim it by the type word alone.
-The change is receive-only: the wire does not change, compatibility with any server
+The receiver classifies a datagram as transport by a live receiver index before
+the handshake candidates, for which the type word is enough, check it. The
+change is receive-only: the wire does not change, compatibility with any server
 is kept.
 
 ---
 
 ## 1. Problem / context
 
-The reference receiver of amneziawg-go (`DeterminePacketTypeAndPadding`) tries the message
-kinds in the order init → response → cookie → transport. A handshake candidate is
-accepted by two signs: the size (`== S_k + size_k`, and with `random_trailers` —
-`> S_k + size_k`) and the type word at offset `S_k` in the range `H_k`. The content of a
-transport packet at offset `S1` is ciphertext, i.e. 4 random bytes, and with a
-wide `H1` range they fall into it with probability `width/2³²`.
+Before the fix, with a wide `H1` range, the AWG receiver lost part of the data packets: it took
+them for a handshake and dropped them. The reference receiver of amneziawg-go
+(`DeterminePacketTypeAndPadding`) tries the message kinds in the order init →
+response → cookie → transport. A handshake candidate is accepted by two signs:
+the size (`== S_k + size_k`, and with `random_trailers` — `> S_k + size_k`) and
+the type word at offset `S_k` in the range `H_k`. The content of a transport
+packet at offset `S1` is ciphertext, i.e. 4 random bytes, and with a wide `H1`
+range they fall into it with probability `width/2³²`.
 
 Two manifestations:
 
@@ -35,45 +37,47 @@ Two manifestations:
   `(S_k + size_k − S4 − 32)` is a multiple of 16 (plaintext alignment), for example `s1=28,
   s4=0` or `s1=44, s4=0`; with `s1=55, s4=12` (an AWG3 export) it is impossible without
   the 3.x additions.
-- **AWG 3.1, `random_trailers`.** The size condition is relaxed to `>`, and **every** data
-  packet longer than `S1 + 148` falls under the check; with a wide `H1` — the same ≈8 %
-  loss on all the large traffic. AWG3 exports keep `h1–h4 = 1..4`, where a false
-  match is 2⁻³², so in their configuration the pitfall does not fire.
+- **AWG 3.1, `random_trailers`.** The size condition is relaxed to `>`, and
+  every data packet longer than `S1 + 148` falls under the check; with a wide
+  `H1` — the same ≈8 % loss on all the large traffic. AWG3 exports keep `h1–h4 =
+  1..4`, where a false match is 2⁻³², so in their configuration the pitfall does
+  not trigger.
 
 A claimed packet is truncated to the handshake size, goes to the handshake queue, fails
-MAC1 and is discarded. The loss is on **our receive** (downlink). The uplink is
+MAC1 and is discarded. The loss is on our receive (downlink). The uplink is
 classified by the server's receiver, the change does not reach it.
 
-The SPEC 080 port carried over the reference order 1:1 and documented the pitfall as a property
-of the protocol. The owner decided to close our half.
+The [SPEC 080](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md) port carried over the reference order 1:1 and documented the
+pitfall as a property of the protocol. This task closes our half (owner's
+decision).
 
 ## 2. Goal
 
-A data packet addressed to one of our live keys is never claimed
-by a handshake candidate, regardless of size and the width of `H1–H3`. Everything that was accepted
-before is accepted now; nothing changes on the wire.
+A data packet addressed to one of our live keys is never claimed by a handshake
+candidate, regardless of size and the width of `H1–H3`. The set of accepted
+packets does not shrink; nothing changes on the wire.
 
 ## 3. Solution
 
 `device/receive.go`, marker `lx: SPEC 081`:
 
-- The header cipher keystream is taken for bytes 0..8 (was 0..4): the type word **and**
+- The header cipher keystream is taken for bytes 0..8 (was 0..4): the type word and
   the receiver index. The further XOR by message kind continues from byte 8 —
   the keystream is sequential, the sum is the same.
 - A new first candidate `classifyTransportByIndex`: `len ≥ S4 + 32`, the unmasked
   type word at offset `S4` ∈ `H4`, the unmasked receiver index (offset
-  `S4 + 4`) is found in `indexTable` **with a live keypair** → transport, the size is not
+  `S4 + 4`) is found in `indexTable` with a live keypair → transport, the size is not
   checked for equality. The found table entry is passed on — there is no second
   lookup.
 - A miss → the reference order of `DeterminePacketTypeAndPadding` unchanged.
   So the set of accepted packets is a superset of the previous one.
 
-The reverse risk — a real init/response claimed as transport — requires
-both the type word falling into `H4` and the index matching a live key:
-`(width of H4 / 2³²) × (live indexes / 2³²)`, with a single `h4` ≈ 2⁻⁶⁴, with the
-widest — on the order of 10⁻¹⁰; such a packet will not pass AEAD, the handshake will repeat after
+The reverse risk — an init/response taken for transport — requires both the type
+word falling into `H4` and the index matching a live key: `(width of H4 / 2³²) ×
+(live indexes / 2³²)`, with a single `h4` ≈ 2⁻⁶⁴, with the widest — on the order
+of 10⁻¹⁰; such a packet will not pass AEAD, the handshake will repeat after
 `rekey_timeout`. Costs: one `indexTable.Lookup` (RLock) per handshake datagram
-(rare); for transport datagrams the lookup has just moved earlier.
+(rare); for transport datagrams the lookup runs earlier, not additionally.
 
 ## 4. Acceptance criteria — done
 
@@ -86,7 +90,7 @@ of exactly `44 + 148 = 192` bytes (a wire tap pins the size and type 4 in the cl
 |---|---|
 | Reference order (before the change) | RED — the packet was not delivered in 20 s in either direction |
 | With the change | GREEN — delivered A→B and B→A |
-| `go test ./device ./conn`, `-race` on the AWG tests | green; the SPEC 080 e2e (AWG3 with trailers and header cipher) did not change |
+| `go test ./device ./conn`, `-race` on the AWG tests | green; the [SPEC 080](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md) e2e (AWG3 with trailers and header cipher) did not change |
 
 ## 5. Out of scope
 

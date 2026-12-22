@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — the client XHTTP diverges from the Xray contract on `path` |
-| Status | D (done), field-verified — the reporter of #36 confirmed on 2026-10-09 that the path form without `?` on lx.12 gives `cdn-cgi/trace ip=<proxyip>` and removes the 502; the fix itself (`?query` verbatim) awaits a release ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); closed by the owner 2026-11-14 |
+| Status | D (done), field-verified — the reporter of #36 confirmed on 2026-10-09 that the path form without `?` on lx.12 gives `cdn-cgi/trace ip=<proxyip>` and removes the 502; the fix itself (`?query` verbatim) was released in `v1.14.3-lx.14` ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); closed by the owner 2026-11-14 |
 | Branch | `lx` |
 | Build tag | `with_xhttp` |
 | Request | [Leadaxe/sing-box-lx#36](https://github.com/Leadaxe/sing-box-lx/issues/36) |
@@ -15,7 +15,7 @@
 
 The `path` of the XHTTP transport may carry a query: everything after the first `?` goes on the wire as the request query, not as part of the path. This is what Xray does, and this is how relays that read their parameters from the query understand the config.
 
-Scope: **client-only**.
+Scope: client only.
 
 ---
 
@@ -25,10 +25,10 @@ The configured `path` is split at the first `?`:
 
 | Part | What happens to it |
 |-------|----------------------|
-| before `?` | The request path. Normalized as before: a leading `/` is guaranteed; when the session or seq is placed in the path, `stream-one` gets a trailing `/` ([043](../043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md)), the other modes append `/<sessionId>` and `/<seq>` |
+| before `?` | The request path. Normalized as follows: a leading `/` is guaranteed; when the session or seq is placed in the path, `stream-one` gets a trailing `/` ([043](../043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md)), the other modes append `/<sessionId>` and `/<seq>` |
 | after `?` | The request query, byte for byte as in the config |
 
-The placements `session_placement: query`, `seq_placement: query` and the padding `x_padding_placement: query` (obfs mode) **add** their parameters to the configured query and do not replace it. When such a placement fires, the query is rebuilt with standard encoding — parameters are sorted by key, values are re-encoded. Xray does the same (`q.Set` + `q.Encode()`).
+The placements `session_placement: query`, `seq_placement: query` and the padding `x_padding_placement: query` (obfs mode) add their parameters to the configured query and do not replace it. When such a placement fires, the query is rebuilt with standard encoding — parameters are sorted by key, values are re-encoded. Xray does the same (`q.Set` + `q.Encode()`).
 
 Padding in the header (`Referer` by default, `queryInHeader` in obfs mode) carries only the path and `x_padding`, without the configured query — as in Xray.
 
@@ -82,4 +82,4 @@ Zero upstream files: the change is in the `transport/v2rayxhttp` package (our pa
 ## 7. Limits
 
 - Client only.
-- Link parsers (launcher, LxBox) must pass `path` whole, with the query; the rule for them is in `URL_PARSING.md` of task 002.
+- Link parsers (launcher, LxBox) must pass `path` whole, with the query; the rule for them is in `URL_PARSING.md` of [task 002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.md).

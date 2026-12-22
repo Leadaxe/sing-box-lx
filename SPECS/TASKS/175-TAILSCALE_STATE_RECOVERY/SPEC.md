@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bugfix) — a change of upstream behavior without an option |
-| Status | I (implemented) — the scope was approved by the AI PM with the owner's permission, 2026-12-07; in `lx`, awaiting the `v1.14.7-lx.50` release. Verified by the unit tests of `protocol/tailscale` and lx-ci. Not run on a live tailnet node or in the launcher |
+| Status | I (implemented) — the scope was approved by the AI PM with the owner's permission, 2026-12-07; released in `v1.14.7-lx.50`. Verified by the unit tests of `protocol/tailscale` and lx-ci. Not run on a live tailnet node or in the launcher |
 | Branch | `lx` |
 | Build tag | `with_gvisor` (like all of `protocol/tailscale`); the logic is in `protocol/tailscale/start_failure_lx.go`, `// lx: SPEC 175` insertions in `endpoint.go`, `status.go`, `ping.go`, `certificate_provider.go` |
 | Source | Launcher 2.4.8: a corrupt `tailscaled.state` takes down the whole box; AI PM request 2026-12-07 |

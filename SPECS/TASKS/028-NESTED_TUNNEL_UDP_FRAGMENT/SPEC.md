@@ -7,26 +7,39 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — nested tunnels (AWG/WG/MASQUE through `detour`) do not work on the device; direct nodes through the same detour work |
-| Status | C — the fix is implemented, the stand is green (a unit test of the DF flag + e2e AWG-over-AWG); the field test on the device was dropped by the owner on 2026-09-24 (in the field since `v1.14.0-lx.13` with no complaints) |
-| Configuration owner | The **default** behavior of `udp_fragment` for the `wireguard` endpoint and the `masque` outbound (a protocol default, the field itself is upstream). The interaction "nested tunnel ↔ detour ↔ MTU" is this spec |
+| Status | C (complete) — the fix is implemented, the stand is green (a unit test of the DF flag + e2e AWG-over-AWG); the field test on the device was dropped by the owner on 2026-09-24 (in the field since `v1.14.0-lx.13` with no complaints) |
+| Configuration owner | The default behavior of `udp_fragment` for the `wireguard` endpoint and the `masque` outbound (a protocol default, the field itself is upstream). The interaction "nested tunnel ↔ detour ↔ MTU" is this spec |
 | Related | The start of the line "packet size on send against the tunnel below": → [073](../073-CHAIN/HISTORY.md#task-073) §3.5 (MTU of `chain` hops) → [120](../120-MTU_ALIGN/HISTORY.md#task-120) (`lx.mtu_align` under a plain `detour`, issue #37) → [144](../120-MTU_ALIGN/HISTORY.md#task-144) (capacity bounds, the 1280 floor, `s4`). Not that line: [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) — receive, a single oversize packet through a stream `detour` closed the QUIC transport; here and below the readers (the OS kernel, netstack) truncate silently |
+
+## Contents
+
+- [0. TL;DR](#0-tldr)
+- [1. The symptom (device)](#1-the-symptom-device)
+- [2. The packet math](#2-the-packet-math)
+- [3. Root cause and fix](#3-root-cause-and-fix)
+- [4. What the stands proved](#4-what-the-stands-proved)
+- [5. Residual (watch in the field)](#5-residual-watch-in-the-field)
+- [6. Field plan (CPH2411)](#6-field-plan-cph2411)
+- [7. Invariants](#7-invariants)
+- [8. References](#8-references)
 
 ## 0. TL;DR
 
-The lower (real) UDP "leg" of any detour chain is opened through
-`common/dialer` — and by default it **forbids IP fragmentation**
+A nested tunnel (AWG/WG/MASQUE through `detour`) did not come up on the device, or came up
+and carried no data. The lower UDP leg of a detour chain — the only one with a real socket —
+is opened by `common/dialer`, and by default it forbids IP fragmentation
 ([default.go:179-182](../../../common/dialer/default.go): no
 `UDPFragmentDefault` → `control.DisableUDPFragment()`, i.e.
 `IP_MTU_DISCOVER=IP_PMTUDISC_DO` on linux/android, `IP_DONTFRAG` on darwin).
 The upstream protocols that knowingly send large datagrams
-(direct/hysteria/hysteria2/tuic) **opt out** of this
+(direct/hysteria/hysteria2/tuic) opt out of this
 (`options.UDPFragmentDefault = true`), while the `wireguard` endpoint and the
 `masque` outbound did not.
 
 For flat WG this is unnoticeable: a datagram ≤ MTU+60 usually fits the path. For
-**nested tunnels** an oversize outer datagram is the norm (see the math in §2):
+nested tunnels an oversize outer datagram is the norm (see the math in §2):
 encapsulation adds +60…+120 bytes to an already full-size inner packet.
-With DF such a datagram **dies silently** (a local `EMSGSIZE: message too
+With DF such a datagram is lost silently (a local `EMSGSIZE: message too
 long` or a DF drop on a route with ICMP cut off) — the inner tunnel
 "does not come up", or comes up and carries no data.
 
@@ -36,9 +49,9 @@ long` or a DF drop on a route with ICMP cut off) — the inner tunnel
 `"udp_fragment": false` in the config still restores DF. The other
 protocols are not affected.
 
-The result: **masque/awg/wg mix in a detour in any combination** — any
-intermediate leg (the gVisor stack of the detour endpoint) fragments an oversize by itself
-(§4, proven by a stand), and the lower leg now fragments at the OS level.
+The result: masque/awg/wg mix in a detour in any combination. An intermediate leg (the
+gVisor stack of the detour endpoint) fragments an oversize by itself (§4, proven by a stand),
+the lower leg fragments at the OS level.
 
 ---
 
@@ -63,7 +76,7 @@ overstated `mtu` and `s4>0` — the handshake passes, data does not:
 ## 2. The packet math
 
 The encapsulation overhead: WG data = 16 (header) + 16 (poly1305) with padding up to
-16; AWG adds `s4` junk bytes to **every** data packet; IPv4/UDP = 28.
+16; AWG adds `s4` junk bytes to every data packet; IPv4/UDP = 28.
 
 Nesting with the same MTU (a typical user config, 1280/1280):
 
@@ -76,7 +89,7 @@ inner IP packet 1280
 
 The lower leg without nesting, but with s4: `1420+32+60+28 = 1540 > 1500` — a DF drop
 even on plain Ethernet. With `mtu 1280`: `1280+32+60+28 = 1400` — it fits
-1500, but does **not fit** typical mobile/PPPoE/CGNAT paths with a path MTU
+1500, but does not fit typical mobile/PPPoE/CGNAT paths with a path MTU
 below 1400. The QUIC Initial of the inner MASQUE (1242+28=1270 ≤ 1280) goes
 whole and gives an outer datagram of exactly 1400 → on a "short" path every
 handshake packet is dropped → `dial quic: timeout`.
@@ -85,7 +98,7 @@ handshake packet is dropped → `dial quic: timeout`.
 
 The chain: `NewEndpoint` → `dialer.NewWithOptions(options.DialerOptions)` →
 without `UDPFragmentDefault` in [default.go:173-182](../../../common/dialer/default.go)
-both controls (the dialer **and** the listener) get `DisableUDPFragment()`. The flag
+both controls (the dialer and the listener) get `DisableUDPFragment()`. The flag
 reaches both real bind paths of the endpoint:
 
 - **StdNetBind** (no detour): `UDPListenerControl()` returns the listener controls
@@ -100,11 +113,11 @@ The fix (modeled on hysteria2/tuic/direct):
 | [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go) | `options.UDPFragmentDefault = true` at the start of `NewEndpoint` + `UDPFragmentDefault: true` in the per-interface `CreateDialer` (system mode) |
 | [protocol/masque/outbound.go](../../../protocol/masque/outbound.go) | `options.UDPFragmentDefault = true` before the dialer is created (QUIC parity with hysteria2/tuic; the packet ceiling 1452 > short path MTUs) |
 
-Semantics: **a default, not enforcement** — the user's explicit `"udp_fragment": false|true`
-is always stronger (`UDPFragment *bool` takes priority).
+This is a protocol default: the user's explicit `"udp_fragment": false|true` is stronger
+(`UDPFragment *bool` takes priority).
 
 The fix does not touch the detour legs: they have no real socket (gVisor `gonet` connections,
-socket controls are not applied), and gVisor already fragments an oversize itself.
+socket controls are not applied), and gVisor fragments an oversize itself.
 
 ## 4. What the stands proved
 
@@ -114,8 +127,8 @@ socket controls are not applied), and gVisor already fragments an oversize itsel
 (+ per-OS `getsockopt` helpers darwin/linux) — both paths (`DialContext` and
 `UDPListenerControl`+`ListenConfig`):
 
-- the default with no options → DF **set** (a pin of the upstream behavior);
-- `UDPFragmentDefault=true` (what the endpoint/masque now set) → DF **cleared**;
+- the default with no options → DF set (a pin of the upstream behavior);
+- `UDPFragmentDefault=true` (this is what the endpoint/masque set) → DF cleared;
 - an explicit `udp_fragment` beats the protocol default in both directions.
 
 ### 4.2 e2e: AWG inside AWG through a detour
@@ -140,12 +153,12 @@ the AWG keys fail with `invalid UAPI device key: jc`).
 Verified facts of the previous investigation that this spec relies on:
 
 - **The gVisor stack of the detour fragments an oversize UDP, it does not drop it**: for a locally
-  generated UDP `ErrMessageTooLong` requires DF **and**
+  generated UDP `ErrMessageTooLong` requires DF and
   `IsForwardedPacket`; a local packet without DF → `handleFragments`. The threshold at
   MTU 1280: payload ≥ 1253.
 - **MASQUE-over-WG-detour on loopback is green at all MTUs** {1420, 1280,
   1000}, including Initial fragmentation at mtu=1000 → the in-process
-  MASQUE/detour code is sound. Loopback **fundamentally does not reproduce** the bug itself:
+  MASQUE/detour code is sound. Loopback does not reproduce the bug itself:
   the MTU of lo = 16384, the lower leg is never oversize there — so the failure
   was observed only on a real path.
 - A stand pitfall: an inner-dst on loopback is dropped as a martian by the gVisor of the WG server — in
@@ -156,13 +169,12 @@ Verified facts of the previous investigation that this spec relies on:
 - **quic-go DPLPMTUD through a detour**: the fork declares `supportsDF=true` for a conn
   without `SyscallConn` (a detour provides exactly that), MASQUE does not set
   `DisablePathMTUDiscovery` → after the handshake the probes grow up to 1452. With DF removed
-  on the lower leg an oversize probe is now fragmented and "passes" —
-  the MTU estimate may be overstated, traffic goes fragmented (works, but
-  suboptimally). If the field shows a degradation — a detour-aware `DisablePathMTUDiscovery`
+  on the lower leg an oversize probe is fragmented and arrives, so the MTU estimate may be
+  overstated and traffic may go fragmented. If the field shows a degradation — a detour-aware `DisablePathMTUDiscovery`
   as a separate task (the draft was in the investigation backup).
 - **Fragmentation performance**: 2 datagrams per packet on the lower leg — the price
-  of working at suboptimal MTUs. The recommendation to users stays the same:
-  inner `mtu ≤ outer − 60 − s4_inner` removes fragmentation altogether
+  of working at suboptimal MTUs. The recommendation to users:
+  inner `mtu ≤ outer − 60 − s4_inner` removes fragmentation
   (see [lx-config.md §MTU](../../../docs-lx/lx-config.md)).
 
 ## 6. Field plan (CPH2411)

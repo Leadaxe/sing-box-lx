@@ -21,7 +21,7 @@
 - [3. Режимы выбора узла в urltest](#3-режимы-выбора-узла-в-urltest)
 - [4. MASQUE outbound — Cloudflare WARP](#4-masque-outbound--cloudflare-warp)
 - [5. Группа DNS-серверов](#5-группа-dns-серверов)
-- [6. VLESS `encryption` — пост-квантовый слой](#6-vless-encryption--пост-квантовый-слой)
+- [6. VLESS `encryption` — постквантовый слой](#6-vless-encryption--постквантовый-слой)
 - [7. REALITY `key_share` — гибридный или классический ClientHello](#7-reality-key_share--гибридный-или-классический-clienthello)
 - [8. Наблюдаемость (расширения CommandClient)](#8-наблюдаемость-расширения-commandclient)
 - [9. ClientHello под `detour` — без дефолта](#9-clienthello-под-detour--без-дефолта)
@@ -37,7 +37,7 @@
 
 ## Фичи и build-теги
 
-`sing-box-lx` — это upstream [sing-box](https://github.com/SagerNet/sing-box) плюс небольшой набор клиентских фич, каждая за своим build-тегом:
+`sing-box-lx` — это upstream [sing-box](https://github.com/SagerNet/sing-box) плюс фичи из этой таблицы. Фича с build-тегом есть только в сборке с этим тегом, остальные — в любой сборке:
 
 | Фича | Build-тег | Где живёт в конфиге | Входит в |
 |------|-----------|---------------------|----------|
@@ -46,25 +46,31 @@
 | **MASQUE** outbound (CONNECT-IP / WARP) | `with_quic`+`with_gvisor` | `outbounds[].type: "masque"` | desktop + mobile |
 | **TrustTunnel** outbound и inbound | `with_trusttunnel` (+ `with_quic` для HTTP/3) | `outbounds[].type` / `inbounds[].type: "trusttunnel"`; поля — [protocols-transports.ru.md §6](protocols-transports.ru.md#6-trusttunnel-outbound-и-inbound), глобальный `lx.trusttunnel.idle_timeout` — [lx-block.ru.md](lx-block.ru.md#lxtrusttunnel--trusttunnel-outboundы) | desktop + mobile |
 | **Idle-suspend** | `with_lx_idle_suspend` | `lx.wg.idle.suspend` (+ `suspend_reachable`, `teardown`) | только mobile (AAR) |
-| **Корневой блок `lx`** | — (разбирается всегда) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail` — глобальные ручки форка, [lx-block.ru.md](lx-block.ru.md) | desktop + mobile |
+| **Корневой блок `lx`** | — (разбирается всегда) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail`, `lx.impair_profiles` — глобальные настройки форка, [lx-block.ru.md](lx-block.ru.md) | desktop + mobile |
 | **Группа DNS-серверов** | — (всегда в сборке) | `dns.servers[].type: "group"` | desktop + mobile |
 | **VLESS `encryption`** | — (всегда в сборке) | `encryption` на `vless`-outbound | desktop + mobile |
 | **Демон `lxd`** | `with_lxd` | не ключ конфига — подкоманда `sing-box lxd` + `<state-dir>/daemon.json`; см. [lxd-daemon.ru.md](lxd-daemon.ru.md) | desktop / сервер (не Win7, не AAR) |
 | **Балансировщик `urltest`**: `balancer`, `failover`, `tolerance: false` | — (всегда в сборке) | `mode`, `tolerance` и `balancer` у `urltest`: пул со sticky-привязкой и самовосстановлением, резерв по порядку списка или удержание узла до отказа — [§3](#3-режимы-выбора-узла-в-urltest) | desktop + mobile |
 | **Outbound `chain`** | `with_lx_chain` | `outbounds[].type: "chain"` — многохоповый путь из групп и узлов | desktop + mobile |
 | **Outbound `impair`** | `with_lx_impair` | `outbounds[].type: "impair"` — намеренно ухудшенная линия для испытаний, [§15](#15-outbound-impair--ухудшение-линии-для-испытаний) | desktop + mobile |
+| **REALITY `key_share` и `client_version`** | `with_utls` | `tls.reality` на outbound, [§7](#7-reality-key_share--гибридный-или-классический-clienthello) | desktop + mobile |
+| **Снифферы протоколов из LAN** | — (всегда в сборке) | список `sniffer` действия `sniff` и матчер `protocol`, [§11](#11-снифферы-протоколов-для-трафика-из-lan) | desktop + mobile |
+| **Расширения CommandClient** | `with_lx_command` | не ключ конфига — методы клиентского API, [§8](#8-наблюдаемость-расширения-commandclient) | desktop + mobile |
+| **Выключение Taildrop** | `with_tailscale` | `disable_taildrop` на endpoint'е `tailscale`, [§14](#14-tailscale-выключить-taildrop) | desktop + mobile |
 
 Desktop/CLI-бинарь собирает `make -f Makefile.lx lx-build`: на выходе `sing-box` с версией `…-lx.N`.
-В сборку входят `with_xhttp` и `with_awg` (плюс `with_lx_command` и `with_lxd`), но не `with_lx_idle_suspend`.
-Без тега фичи нет: `xhttp`-транспорт или AWG-поле отклоняются при загрузке с явной ошибкой, молчаливого отката нет.
+В сборке есть все теги из таблицы, кроме `with_lx_idle_suspend`; полный список — `LX_TAGS` в
+`Makefile.lx`. Без своего тега фичи нет: транспорт `xhttp`, AWG-поле или `"type": "chain"` не
+загружаются, и ошибка называет причину. Исключение — ключи `lx.wg.idle`: сборка без их тега
+пропускает их с предупреждением.
 
-Тег `with_lx_idle_suspend` входит только в мобильный AAR (`cmd/internal/build_libbox`), не в
-desktop `LX_TAGS`. Он усыпляет простаивающие WireGuard/AmneziaWG-эндпоинты и освобождает их
-приёмные буферы: на устройстве 8 усыплённых эндпоинтов освободили 134 МБ. Ключи `lx.wg.idle` и
-отказ десктоп-бинаря на них — в [lx-block.ru.md](lx-block.ru.md#lxwg--endpointы-wireguard--amneziawg), энергомодель и
-рекомендованный мобильный конфиг — в [lx-energy.ru.md](lx-energy.ru.md).
+Тег `with_lx_idle_suspend` входит только в мобильный AAR (`cmd/internal/build_libbox`), не в desktop
+`LX_TAGS`. Он усыпляет простаивающие WireGuard/AmneziaWG-endpoint'ы и освобождает их приёмные буферы:
+на устройстве 8 усыплённых endpoint'ов освободили 134 МБ. Ключи `lx.wg.idle` и то, что с ними делает
+десктопный бинарь, — в [lx-block.ru.md](lx-block.ru.md#lxwg--endpointы-wireguard--amneziawg),
+энергомодель и рекомендованный мобильный конфиг — в [lx-energy.ru.md](lx-energy.ru.md).
 
-> ⚠️ Все ключи/UUID ниже — заглушки. Никогда не коммитьте реальные приватные ключи / pre-shared-ключи в репозиторий.
+> ⚠️ Ключи и UUID ниже — заглушки: конфиг с ними не подключится. Подставьте свои и не коммитьте в репозиторий конфиг с приватным или pre-shared-ключом.
 
 ---
 
@@ -82,8 +88,9 @@ desktop `LX_TAGS`. Он усыпляет простаивающие WireGuard/Am
 XHTTP — транспорт Xray (`splithttp`/`xhttp`): прокси идёт внутри обычных HTTP-запросов, поэтому
 проходит через CDN. Он крепится к VLESS, VMess и Trojan блоком `transport` и
 сочетается с TLS и REALITY; с XTLS-Vision несовместим. Версию HTTP задаёт `tls.alpn`: по
-умолчанию HTTP/2, `["h3"]` — HTTP/3, `["http/1.1"]` — HTTP/1.1. Поля второй версии включаются
-явно; без них провод такой же, как у клиента первой версии. Нужен build-тег `with_xhttp`.
+умолчанию HTTP/2, `["h3"]` — HTTP/3, `["http/1.1"]` — HTTP/1.1. Поля размещения и
+паддинга включаются явно: без них клиент шлёт id сессии и номер пакета в пути, а паддинг — в
+`Referer`. Нужен build-тег `with_xhttp`.
 
 | Ключ | По умолчанию | Что задаёт |
 |------|--------------|------------|
@@ -91,7 +98,7 @@ XHTTP — транспорт Xray (`splithttp`/`xhttp`): прокси идёт �
 | `host` | `Host` из `headers`, иначе SNI или адрес сервера | заголовок `Host` |
 | `path` | `""` | префикс пути; id сессии и номер пакета дописываются сегментами |
 | `headers` | — | дополнительные заголовки на каждом запросе; регистр букв в именах не важен |
-| `x_padding_bytes` | `"100-1000"` | длина паддинга в байтах, `"min-max"` или число |
+| `x_padding_bytes` | `"100-1000"` | длина паддинга в байтах, `"min-max"` или `"n"` |
 | `no_grpc_header` | `false` | не слать `Content-Type: application/grpc` в `stream-one` и `stream-up` |
 | `session_placement` | `path` | где id сессии: `path`, `query`, `header`, `cookie` |
 | `session_key` | `X-Session` / `x_session` | имя поля с id сессии, если он не в пути |
@@ -101,7 +108,7 @@ XHTTP — транспорт Xray (`splithttp`/`xhttp`): прокси идёт �
 | `session_length` | — | длина id сессии, `"min-max"` или `"n"`; только вместе с `session_table` |
 | `uplink_data_placement` | `auto` (= `body`) | где данные отдачи: `body`, `header`, `cookie`; последние два — только `packet-up` |
 | `uplink_data_key` | `X-Data` / `x_data` | имя заголовка или cookie с данными отдачи |
-| `uplink_chunk_size` | по размещению | размер куска данных отдачи в base64-символах, `"min-max"` |
+| `uplink_chunk_size` | `"3000-4000"` в `header`, `"2048-3072"` в `cookie` | размер куска данных отдачи в base64-символах, `"min-max"` |
 | `uplink_http_method` | `POST` | метод запросов отдачи; `GET` — только `packet-up` |
 | `x_padding_obfs_mode` | `false` | настраиваемый паддинг `x_padding_*` вместо паддинга в `Referer` |
 | `x_padding_placement` | `queryInHeader` | где паддинг: `cookie`, `header`, `query`, `queryInHeader` |
@@ -111,6 +118,9 @@ XHTTP — транспорт Xray (`splithttp`/`xhttp`): прокси идёт �
 | `sc_max_each_post_bytes` | `"1000000-1000000"` | порог, после которого POST отдачи делится |
 | `sc_min_posts_interval_ms` | `"30-30"` | пауза между POST отдачи, мс |
 | `xmux` | — | пул HTTP-соединений: `max_connections` (`3-3`), `max_concurrency`, `c_max_reuse_times`, `h_max_request_times` (`600-900`), `h_max_reusable_secs` (`1800-3000`), `h_keep_alive_period` |
+
+Дефолты `xmux` действуют, только когда блока нет или он пуст: если задан хотя бы один ключ,
+незаданные диапазоны — без ограничения. `max_connections` и `max_concurrency` исключают друг друга.
 
 `sc_max_concurrent_posts`, `server_max_header_bytes`, `no_sse_header`, `sc_max_buffered_posts` и
 `sc_stream_up_server_secs` принимаются для совместимости со ссылками Xray, клиент их не использует.
@@ -128,9 +138,9 @@ XHTTP — транспорт Xray (`splithttp`/`xhttp`): прокси идёт �
 }
 ```
 
-📖 Каждый ключ, `xmux`, версии HTTP, примеры за CDN и диагностика — в
-[protocols-transports.ru.md §1](protocols-transports.ru.md#1-xhttp-транспорт); как устроен XHTTP —
-в [xray-protocols-explained.ru.md](xray-protocols-explained.ru.md).
+> 📖 Каждый ключ, `xmux`, версии HTTP, примеры за CDN и диагностика — в
+> [protocols-transports.ru.md §1](protocols-transports.ru.md#1-xhttp-транспорт); как устроен XHTTP —
+> в [xray-protocols-explained.ru.md](xray-protocols-explained.ru.md).
 
 ---
 
@@ -139,8 +149,9 @@ XHTTP — транспорт Xray (`splithttp`/`xhttp`): прокси идёт �
 AmneziaWG — WireGuard, который прячет форму своих пакетов от DPI: мусорные пакеты перед
 рукопожатием, паддинг, свои заголовки и приманки под другой протокол. Это обычный endpoint
 `wireguard` с дополнительными полями на корне endpoint, как в секции `[Interface]` файла
-`awg-quick`; без них endpoint работает как обычный WireGuard. Параметры не согласуются: у клиента и
-сервера они должны совпадать. AWG 3.x — контейнер Amnezia `amnezia-awg2` с `protocol_version` 3.x.
+`awg-quick`; без них endpoint работает как обычный WireGuard. Параметры не согласуются: `s1`–`s4`,
+`h1`–`h4` и `header_protection_key` должны совпадать с сервером, остальные действуют только на
+клиенте. AWG 3.x — контейнер Amnezia `amnezia-awg2` с `protocol_version` 3.x.
 Нужен build-тег `with_awg`.
 
 | Ключ | По умолчанию | Что задаёт |
@@ -149,7 +160,7 @@ AmneziaWG — WireGuard, который прячет форму своих па�
 | `s1`, `s2` | `0` | мусор перед сообщениями рукопожатия INIT и RESPONSE |
 | `s3`, `s4` | `0` | AWG 2.0: мусор перед cookie reply и перед каждым data-пакетом; с `s4` ядро ставит `mtu` 1280 |
 | `h1`–`h4` | `1`–`4`, как в WireGuard | magic-заголовки четырёх типов сообщений: число или диапазон `"min-max"` без пересечений |
-| `i1`–`i5` | `""` | приманки перед рукопожатием в формате тегов: `<b 0x…>`, `<r N>`, `<c>`, `<t>`, `<rc N>`, `<rd N>` |
+| `i1`–`i5` | `""` | приманки перед рукопожатием в формате тегов: `<b 0x…>`, `<r N>`, `<t>`, `<rc N>`, `<rd N>` |
 | `id`, `ip`, `ib` | `""` | сахар вместо ручного `i1`: приманка `quic`, `dns`, `stun` или `sip` с доменом `id` и браузером `ib` |
 | `header_protection_key` | — | AWG 3.x: ключ шифрования заголовков, задаёт сервер; при нём `s1`–`s4` не меньше 12 |
 | `content_padding_addition` | — | AWG 3.x: добавочный паддинг внутри data-пакетов, число или `"min-max"` |
@@ -173,9 +184,9 @@ AmneziaWG — WireGuard, который прячет форму своих па�
 }
 ```
 
-📖 Каждый ключ, формат приманок, профили сахара, бюджет MTU, перевод `awg.conf` и пример AWG 3.1 —
-в [protocols-transports.ru.md §2](protocols-transports.ru.md#2-amneziawg-203x-awg2-awg3); как
-устроен AmneziaWG — в [amneziawg-explained.ru.md](amneziawg-explained.ru.md).
+> 📖 Каждый ключ, формат приманок, профили сахара, бюджет MTU, перевод `awg.conf` и пример AWG 3.1 —
+> в [protocols-transports.ru.md §2](protocols-transports.ru.md#2-amneziawg-203x-awg2-awg3); как
+> устроен AmneziaWG — в [amneziawg-explained.ru.md](amneziawg-explained.ru.md).
 
 ---
 
@@ -198,7 +209,7 @@ Upstream `urltest` всегда выбирает узел с наименьше�
 
 | Ключ | По умолчанию | Что задаёт |
 |------|--------------|------------|
-| `mode` | `fastest` | `fastest`, `balancer` или `failover`; прежние имена `least_test` и `round_robin` принимаются с предупреждением при старте |
+| `mode` | `fastest` | `fastest`, `balancer` или `failover`; старые имена `least_test` и `round_robin` принимаются с предупреждением при старте |
 | `tolerance` | `50` | в `fastest`: порог переключения в мс или `false` — держаться за узел до отказа; `true` — ошибка старта; вне `fastest` не используется (предупреждение при старте) |
 | `balancer.pool` | `3` | сколько узлов в пуле `balancer`; блок `balancer` допустим только при `mode: balancer` |
 | `balancer.pool_tolerance` | `0` | `0` — пул из живых узлов без сравнения задержек; `> 0` — самые быстрые, замена при выигрыше больше чем на столько мс |
@@ -224,8 +235,9 @@ Upstream `urltest` всегда выбирает узел с наименьше�
 }
 ```
 
-Прежний `mode: failover`, который держал самый быстрый узел, теперь записывается как
-`mode: fastest` с `tolerance: false`; конфиг с `mode: failover` стартует и работает по порядку списка.
+Чтобы держаться за самый быстрый узел до его отказа, задайте `mode: fastest` с `tolerance: false`:
+`failover` идёт по порядку списка. Старые конфиги с другими именами режимов —
+[Прежние имена и переход](lx-urltest.ru.md#7-прежние-имена-и-переход).
 
 **Самовосстановление `balancer`** работает между плановыми проверками, ключей конфига у него нет:
 
@@ -242,35 +254,36 @@ Upstream `urltest` всегда выбирает узел с наименьше�
 Состояние пула: `sing-box api group pool <tag>` и `GetPool` (сборка с `with_lx_command`,
 [§8](#8-наблюдаемость-расширения-commandclient)).
 
-📖 Как работает каждый режим — [lx-urltest.ru.md](lx-urltest.ru.md);
-[самовосстановление пула](lx-urltest.ru.md#самовосстановление-пула) со сценариями сбоев и
-ограничениями; [`failover`](lx-urltest.ru.md#4-failover--первый-живой-узел-по-порядку-списка);
-[`tolerance: false`](lx-urltest.ru.md#удержание-узла-tolerance-false); как группа проверяет узлы —
-[lx-urltest.ru.md §5](lx-urltest.ru.md#5-как-группа-проверяет-узлы); фича —
-[URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.ru.md); правила самовосстановления —
-[пропуск мёртвого слота в round-robin](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138).
+> 📖 Как работает каждый режим — [lx-urltest.ru.md](lx-urltest.ru.md);
+> [самовосстановление пула](lx-urltest.ru.md#самовосстановление-пула) со сценариями сбоев и
+> ограничениями; [`failover`](lx-urltest.ru.md#4-failover--первый-живой-узел-по-порядку-списка);
+> [`tolerance: false`](lx-urltest.ru.md#удержание-узла-tolerance-false); как группа проверяет узлы —
+> [lx-urltest.ru.md §5](lx-urltest.ru.md#5-как-группа-проверяет-узлы); фича —
+> [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.ru.md); правила самовосстановления —
+> [пропуск мёртвого слота в round-robin](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138).
 
 ---
 
 ## 4. MASQUE outbound — Cloudflare WARP
 
-Outbound `masque` подключается к Cloudflare WARP и другим серверам CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)): целые
-IP-пакеты идут поверх HTTP/3 или HTTP/2, а ядро поднимает на туннель свой userspace-стек, как у
-WireGuard-endpoint'а. Ключи берутся готовыми из конфига: устройство в WARP регистрирует клиент.
-SNI по умолчанию — `www.cloudflare.com`, сервер проверяется по закреплённому `public_key`.
-`vhttp: auto` пробует HTTP/3 и через 3 с без ответа переходит на HTTP/2. Нужен блок `dns` верхнего
-уровня и теги `with_quic` и `with_gvisor` (оба есть в `LX_TAGS`).
+Outbound `masque` подключается к Cloudflare WARP и другим серверам CONNECT-IP ([RFC
+9484](https://www.rfc-editor.org/rfc/rfc9484)): целые IP-пакеты идут поверх HTTP/3 или HTTP/2, а
+ядро поднимает на туннель свой userspace-стек, как у WireGuard-endpoint'а. Ключи берутся готовыми из
+конфига: устройство в WARP регистрирует клиент. SNI по умолчанию — `www.cloudflare.com`, сервер
+проверяется по `public_key` из конфига. `vhttp: auto` пробует HTTP/3 и через 3 с без ответа
+переходит на HTTP/2. Нужен блок `dns` верхнего уровня и теги `with_quic` и `with_gvisor` (оба есть в
+`LX_TAGS`).
 
 | Ключ | По умолчанию | Что задаёт |
 |------|--------------|------------|
-| `server`, `server_port` | обязательные | адрес эндпоинта и порт, обычно `443` |
+| `server`, `server_port` | обязательные | адрес endpoint'а и порт, обычно `443` |
 | `private_key`, `public_key` | обязательные для `cloudflare` | ключи из регистрации WARP, base64 от DER |
 | `ip`, `ipv6` | хотя бы один | адреса клиента внутри туннеля |
 | `profile` | `cloudflare` | `cloudflare` — WARP, `standard` — свой сервер по [RFC 9484](https://www.rfc-editor.org/rfc/rfc9484) |
-| `vhttp` | `auto` | `auto`, `h3` или `h2` |
+| `vhttp` | `auto` | `auto`, `h3` или `h2`; профиль `standard` работает только по `h3` |
 | `uri` | `https://cloudflareaccess.com` у `cloudflare` | адрес запроса CONNECT-IP; для `standard` обязателен |
 | `tls` | `server_name`: `www.cloudflare.com` | обычный TLS-блок: `server_name`, `disable_sni`, `insecure`, `fragment`, `record_fragment` |
-| `mtu` | `1280` | размер внутреннего пакета; на `h2` до `16000` |
+| `mtu` | `1280` | размер внутреннего пакета; на `h2` и `auto` до `16000` |
 | `idle_timeout` | выключен или `lx.masque.idle_timeout` | простой, после которого туннель засыпает |
 | `keep_alive_period` | `30s` | QUIC keepalive, только `h3`; отрицательное значение выключает |
 | `network_list` | `tcp`, `udp` | какие протоколы пускать в туннель |
@@ -286,9 +299,9 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
 }
 ```
 
-📖 Как устроено и почему, примеры за релеем и типовые сбои — в
-[masque-explained.ru.md](masque-explained.ru.md); ошибки загрузки и переход со старой схемы — в
-[protocols-transports.ru.md §3](protocols-transports.ru.md#3-masque-outbound-connect-ip--warp).
+> 📖 Как устроено и почему, примеры за релеем и типовые сбои — в
+> [masque-explained.ru.md](masque-explained.ru.md); ошибки загрузки и переход со старой схемы — в
+> [protocols-transports.ru.md §3](protocols-transports.ru.md#3-masque-outbound-connect-ip--warp).
 
 ---
 
@@ -312,14 +325,16 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
 { "type": "group", "tag": "public", "servers": ["google", "cloudflare"], "mode": "stable" }
 ```
 
-📖 Как группа выбирает сервер, `hosts` для адресов самих серверов и примеры — в
-[lx-dns-group.ru.md](lx-dns-group.ru.md).
+> 📖 Как группа выбирает сервер, `hosts` для адресов самих серверов и примеры — в
+> [lx-dns-group.ru.md](lx-dns-group.ru.md).
 
-## 6. VLESS `encryption` — пост-квантовый слой
+---
+
+## 6. VLESS `encryption` — постквантовый слой
 
 Поле `encryption` на `vless`-outbound включает внутри VLESS рукопожатие `mlkem768x25519plus`. Слой
 лежит под VLESS и над транспортом, от REALITY не зависит. Сервер с настроенным `decryption` без
-этого слоя молча рвёт соединение сразу после подъёма транспорта; поле это лечит. В форке только
+этого слоя молча рвёт соединение сразу после подъёма транспорта. В форке только
 клиентская половина, build-тег не нужен.
 
 | Ключ | По умолчанию | Что задаёт |
@@ -338,9 +353,9 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
 > ⚠️ В подписке значение приходит как `settings.vnext[0].users[0].encryption`. Генератор конфига
 > должен переносить его в плоское поле `encryption` рядом с `uuid`.
 
-📖 Сегменты строки, ошибки загрузки и проверка на подписке — в
-[protocols-transports.ru.md §5.5](protocols-transports.ru.md#55-поле-encryption-у-vless); как
-устроен слой — в [xray-protocols-explained.ru.md §5](xray-protocols-explained.ru.md#5-vless-encryption-постквантовый-слой).
+> 📖 Сегменты строки, ошибки загрузки и проверка на подписке — в
+> [protocols-transports.ru.md §5.5](protocols-transports.ru.md#55-поле-encryption-у-vless); как
+> устроен слой — в [xray-protocols-explained.ru.md §5](xray-protocols-explained.ru.md#5-vless-encryption-постквантовый-слой).
 
 ---
 
@@ -354,7 +369,7 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
 | Ключ | По умолчанию | Что задаёт |
 |------|--------------|------------|
 | `tls.reality.key_share` | `""` | `""` — как несёт отпечаток; `"classical"` — вырезать гибрид (только Xray < v26.9.8); `"hybrid"` — требовать гибрид, на отпечатке без него сразу ошибка |
-| `tls.reality.client_version` | не задан = `26.3.27` | Версия клиента, которую сервер сверяет со своими `minClientVer` / `maxClientVer`: три числа 0–255 через точку, например `"0.0.1"`. Только для сервера, где оператор задал другие границы; неверное значение — ошибка при загрузке |
+| `tls.reality.client_version` | не задан = `26.3.27` | версия клиента, которую сервер сверяет со своими `minClientVer` / `maxClientVer`: три числа 0–255 через точку, например `"0.0.1"`. Только для сервера, где оператор задал другие границы; неверное значение — ошибка при загрузке |
 
 ```json
 "reality": { "enabled": true, "public_key": "…", "short_id": "0123abcd", "key_share": "classical" }
@@ -362,9 +377,9 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
 
 Для нового сервера в такой сети остаются разрез ClientHello (`record_fragment`) и `detour`.
 
-📖 Какой отпечаток что шлёт, размеры приветствий и ошибки — в
-[protocols-transports.ru.md §5.2](protocols-transports.ru.md#52-отпечатки-и-гибридный-key-share); как
-устроен REALITY — в [xray-protocols-explained.ru.md §2](xray-protocols-explained.ru.md#2-reality).
+> 📖 Какой отпечаток что шлёт, размеры приветствий и ошибки — в
+> [protocols-transports.ru.md §5.2](protocols-transports.ru.md#52-отпечатки-и-гибридный-key-share); как
+> устроен REALITY — в [xray-protocols-explained.ru.md §2](xray-protocols-explained.ru.md#2-reality).
 
 ---
 
@@ -378,7 +393,10 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
 |-------|-----------------------|
 | `URLTestOutbound(tag, link, timeout)` | замер задержки одного узла по требованию; задержка приходит только в ответе и запись задержки в ядре не меняет |
 | `GetRules()` | таблица route- и DNS-правил и их финалов со счётчиком срабатываний и трафиком |
-| `GetGroups()` | группы outbound'ов и их выбор |
+| `GetURLViaOutbound(tag, link, timeout, maxBytes, headers)` | HTTP GET через один узел с телом ответа: так узнают IP выхода |
+| `StartConnectionTest(request, handler)` | проверка одного соединения по этапам: правила, группа, DNS, туннель, TLS |
+| `GetGroups()` | группы outbound'ов и их выбор; не больше 10 узлов на группу |
+| `GetGroup(tag)` | одна группа со всеми узлами, настройками и состоянием проверки |
 | `GetOutbounds()` | плоский список outbound'ов и endpoint'ов; у WG/AWG — состояние и время простоя |
 | `GetPool(groupTag)` | слоты пула `balancer` с состоянием и счётчиками |
 | `GetPoolState(groupTag)` | то же плюс сдвинутые ключи, проблемы в адресе и заморозка |
@@ -388,7 +406,12 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
 | `GetOutboundConfig(tag)` | один узел как написан, как собран и список изменений между ними |
 | `SubscribeDNSQueries(includeAnswers, handler)` | живой поток DNS-запросов |
 | `GetChainStatus(tag)` | состояние одного outbound `chain` по позициям |
-| `SetEndpointEnabled(tag, enabled)` | выключает и включает WG/AWG-endpoint на ходу |
+| `SetChainPositionEnabled(chain, position, enabled)` | выключает и включает позицию цепочки на ходу |
+| `SetEndpointEnabled(tag, enabled)` | выключает и включает WG/AWG- или Tailscale-endpoint на ходу |
+| `GetWireGuardStatus(tag)`, `GetTailscaleStatus(tag)` | состояние одного endpoint'а и его пиров |
+| `TailscaleLogin(tag, authKey)` | начинает вход в Tailscale |
+| `SetImpair`, `ScheduleImpair`, `GetImpairStatus` | меняют и показывают линию outbound'а `impair`, [§15](#15-outbound-impair--ухудшение-линии-для-испытаний) |
+| `ClearDNSCache()` | очищает DNS-кеш, FakeIP не трогает |
 
 У соединений в потоке есть поле `detourList` — путь через `detour` до финального outbound.
 
@@ -396,7 +419,8 @@ SNI по умолчанию — `www.cloudflare.com`, сервер провер�
 sing-box api group pool auto     # пул balancer группы auto (сборка с with_lx_command)
 ```
 
-Поля каждого метода и их значения — в [lx-observability.ru.md](lx-observability.ru.md).
+> 📖 Поля методов и их значения — в [lx-observability.ru.md](lx-observability.ru.md), те же вызовы по
+> gRPC — в [lxd-grpc-api.ru.md](lxd-grpc-api.ru.md).
 
 ---
 
@@ -406,15 +430,15 @@ sing-box api group pool auto     # пул balancer группы auto (сборк
 `destOverride` без `routeOnly`), уводит узел с маскировочным SNI (REALITY, WARP) на чужой хост.
 Разрезанный ClientHello такой релей не разбирает. Без блока `lx.sniff_guard` ядро режет ClientHello
 как апстрим — только у узлов с `fragment` или `record_fragment`; под `detour` без сокета ядра снизу
-`fragment` узла по умолчанию снимает `lx.detour.strip`, `record_fragment` остаётся. Блок включает защиту для путей
-через релеи и учится по исходам подключений; его ключи — в [§13](#13-корневой-блок-lx).
+`fragment` узла по умолчанию снимает `lx.detour.strip`, `record_fragment` остаётся. Блок включает
+защиту для путей через релеи и учится по исходам подключений; его ключи — в [§13](#13-корневой-блок-lx).
 
 ```json
 "lx": { "sniff_guard": { "tls": { "method": "record_fragment" } } }
 ```
 
-📖 Замер, прежний дефолт, узловые ключи и все режимы блока — в
-[lx-block.ru.md](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni).
+> 📖 Методы, лейблы путей и узловые ключи рядом с блоком — в
+> [lx-block.ru.md](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni).
 
 ---
 
@@ -434,7 +458,8 @@ Outbound `chain` строит многохоповый путь из сущес�
 | `rewrite` | `{}` | merge-patch к конфигу перехваченных узлов по типу узла на позициях ≥ 1; `detour` менять нельзя |
 | `interrupt_exist_connections` | `false` | при переключении позиции рвать и пользовательские соединения через цепочку |
 
-`idle_timeout`, `strip_evasion` и `strip` в цепочке валят загрузку и называют замену.
+С `idle_timeout`, `strip_evasion` или `strip` в цепочке конфиг не загружается, и ошибка говорит, что
+пришло им на смену.
 
 ```jsonc
 {
@@ -445,7 +470,7 @@ Outbound `chain` строит многохоповый путь из сущес�
 }
 ```
 
-Как работают хопы, ошибки загрузки, выключение позиций, наблюдаемость и границы — в [lx-chain.ru.md](lx-chain.ru.md).
+> 📖 Как работают хопы, ошибки загрузки, выключение позиций, наблюдаемость и границы — в [lx-chain.ru.md](lx-chain.ru.md).
 
 ---
 
@@ -460,7 +485,7 @@ Outbound `chain` строит многохоповый путь из сущес�
 |-----|------|------------|
 | `wireguard` | UDP | рукопожатие и data-пакеты WireGuard по размеру |
 | `openvpn` | UDP, TCP | первый пакет OpenVPN: plain, tls-auth, tls-crypt |
-| `ike` | UDP | IKE (IPsec): `IKE_SA_INIT` |
+| `ike` | UDP | первый пакет IKE (IPsec), IKEv2 и IKEv1 |
 | `tailscale` | UDP | disco-пинг Tailscale; сам туннель виден как `wireguard` |
 | `sip` | UDP, TCP | запрос SIP; ставит `domain` из Request-URI |
 
@@ -468,39 +493,51 @@ Outbound `chain` строит многохоповый путь из сущес�
 { "protocol": ["wireguard", "openvpn", "ike", "tailscale"], "outbound": "warp" }
 ```
 
-📖 Признаки каждого протокола, порядок снифферов, пример для роутера и что не распознаётся — в
-[lx-sniff.ru.md](lx-sniff.ru.md); где сниффинг стоит на пути соединения и почему `reject` ниже `sniff`
-даёт обрыв, а не отказ, — в [lx-connection-path.ru.md](lx-connection-path.ru.md).
+> 📖 Признаки каждого протокола, порядок снифферов, пример для роутера и что не распознаётся — в
+> [lx-sniff.ru.md](lx-sniff.ru.md); где сниффинг стоит на пути соединения и почему `reject` ниже `sniff`
+> даёт обрыв, а не отказ, — в [lx-connection-path.ru.md](lx-connection-path.ru.md).
+
+---
 
 ## 12. Проверка и сборка
 
+`make -f Makefile.lx lx-build` собирает бинарь, `sing-box check -c <файл>` проверяет конфиг, не
+запуская его.
+
 ```sh
-git clone --recurse-submodules <repo>           # with_awg требует submodule
-make -f Makefile.lx lx-build                     # собирает ./sing-box с обеими фичами
+git clone --recurse-submodules <repo>           # для сборки нужны форки-сабмодули
+make -f Makefile.lx lx-build                     # собирает ./sing-box со всеми тегами LX_TAGS
 ./sing-box check -c lx-test/config/xhttp_reality.json
 ./sing-box check -c lx-test/config/awg2_basic.json
 ./sing-box check -c lx-test/config/awg3_full.json     # набор полей AmneziaWG 3.1
-./sing-box check -c lx-test/config/lx_block.json      # корневой блок lx, все ключи
+./sing-box check -c lx-test/config/lx_block.json      # корневой блок lx
 make -f Makefile.lx lx-check                     # сборка + check каждого lx-test/config/*.json
 
-# Android (опционально): libbox.aar с зашитыми with_xhttp+with_awg (нужны NDK r28 + OpenJDK 17)
-make lib_install && make lib_android             # → libbox.aar (SDK23) + libbox-legacy.aar (SDK21)
+# Android (опционально): libbox.aar с фичами форка (нужны NDK r28 + OpenJDK 17)
+make lib_install && make lib_android             # → libbox.aar (SDK24) + libbox-legacy.aar (SDK21)
 ```
 
-CI (`.github/workflows/lx-ci.yml`) собирает матрицу фич (`baseline` / `xhttp` / `awg` / `full`),
-кросс-платформенную матрицу и Android `libbox.aar` (gomobile) и прогоняет `check` на
-соответствующих примерах конфигов. Push тега `v*-lx.*` запускает `lx-release.yml`. Он публикует
-ассетами GitHub Release десктоп-бинари, `libbox-<ver>.aar` и `libbox-legacy-<ver>.aar`, а также
-legacy-бинарь для Windows 7 (32-бит): `sing-box-<ver>-windows-386-legacy-windows-7.zip`. Бинарь
-для Windows 7 собран Win7-патченным Go и без `with_naive_outbound`: у `cronet-go` нет сборки под
-windows/386. Остальные фичи в нём без изменений.
+На push CI (`.github/workflows/lx-ci.yml`) собирает бинарь с тегами форка и без них и прогоняет
+`check` на примерах конфигов; сборка без тегов должна их отвергнуть. Кросс-платформенная матрица и
+Android `libbox.aar` собираются там при ручном запуске.
+
+Push тега `v*-lx.*` запускает `lx-release.yml`, который публикует ассеты GitHub Release:
+
+- бинари для macOS, Windows и Linux, включая статические musl-сборки для роутеров;
+- `libbox-<ver>.aar` и `libbox-legacy-<ver>.aar` для Android;
+- `sing-box-<ver>-windows-386-legacy-windows-7.zip` для 32-битной Windows 7: патченный Go, без
+  `naive` (у `cronet-go` нет сборки под windows/386) и без демона `lxd`;
+- `sing-box-<ver>-darwin-amd64-legacy-macos-10.13.tar.gz` для Intel-маков на macOS 10.13–12:
+  патченный Go, без `naive`.
+
+---
 
 ## 13. Корневой блок `lx`
 
-Глобальные ручки форка живут в одном корневом блоке `lx`, по подсистемам. Всё, что описывает
+Глобальные настройки форка лежат в одном корневом блоке `lx`, по подсистемам. Всё, что описывает
 конкретный узел, остаётся в его объекте, как в апстриме. Все подблоки и ключи необязательны; пустой
 `lx` и отсутствующий равнозначны, опечатка в имени ключа — ошибка загрузки. `GetRunningConfig`
-отдаёт блок в канонической форме: пустые подблоки отброшены.
+отдаёт блок без пустых подблоков.
 
 | Ключ | По умолчанию | Что задаёт |
 |------|--------------|------------|
@@ -521,16 +558,17 @@ windows/386. Остальные фичи в нём без изменений.
 | `detour.except_outbounds` | нет | теги, которые не выравниваются и не фильтруются |
 | `sniff_guard.nodes.sni_mismatch` | `true` | защищать только узлы, у которых SNI не совпадает с `server` |
 | `sniff_guard.nodes.outbound_type` | все типы | защищать только узлы этих типов |
-| `sniff_guard.detour_type` | `direct`, `ssh`, `socks` — `clean`, остальные — `suspect` | стартовая оценка пути по типу релея: `never`, `clean`, `suspect` |
+| `sniff_guard.detour_type` | `direct`, `ssh`, `socks` — `clean`, остальные — `suspect` | стартовый лейбл пути по типу релея: `never`, `clean`, `suspect` |
 | `sniff_guard.override` | `false` | блок сильнее узловых `fragment` и `record_fragment` |
 | `sniff_guard.tls.method` | `off` | защита TLS: `record_fragment`, `fragment`, `delay`, `off` |
 | `sniff_guard.quic.method` | `off` | защита QUIC: `decoy_first_byte`, `delay`, `off` |
 | `sniff_guard.tls/quic.delay` | `300ms` | пауза метода `delay` |
-| `sniff_guard.tls/quic.persist` | `false` | хранить оценки релеев в `experimental.cache_file` |
+| `sniff_guard.tls/quic.persist` | `false` | хранить лейблы релеев в `experimental.cache_file` |
 | `sniff_guard.tls/quic.detour_type` | общая карта | своя карта `detour_type` для TLS или QUIC |
 | `fast_fail` | выкл | отказ программе в раннем проходе, если туннель по настройкам не довезёт поток: `true` — обе проверки, объект — названные |
-| `fast_fail.ip_version` | `false` | у туннеля нет адреса версии IP назначения |
+| `fast_fail.ip_version` | `false` | у туннеля нет адреса версии IP назначения или его MTU меньше 1280 для IPv6 |
 | `fast_fail.allowed_ips` | `false` | назначение вне `allowed_ips` пиров туннеля |
+| `impair_profiles` | нет | именованные шаблоны линии для outbound'ов `impair`, [§15](#15-outbound-impair--ухудшение-линии-для-испытаний) |
 
 ```jsonc
 "lx": {
@@ -551,10 +589,11 @@ windows/386. Остальные фичи в нём без изменений.
 Для TCP за строкой `sniff` `lx.fast_fail` работает вместе с ключом `tcp_lookahead` на этой строке:
 `true` или `{"ip_version": [6]}` ведёт TCP дальше по правилам без имени, до выхода. Рекомендуемая
 форма — `"lx": {"fast_fail": true}` и `"tcp_lookahead": {"ip_version": [6]}`; формы, алгоритм и
-примеры — в [lx-connection-path.ru.md](lx-connection-path.ru.md#8-lxfast_fail-отказ-от-туннеля-который-не-довезёт-соединение).
+примеры — в
+[lx-connection-path.ru.md](lx-connection-path.ru.md#8-lxfast_fail-отказ-от-туннеля-который-не-довезёт-соединение).
 
-📖 Каждый подблок с логикой, ошибками загрузки и примерами — в [lx-block.ru.md](lx-block.ru.md);
-энергомодель сна — в [lx-energy.ru.md](lx-energy.ru.md).
+> 📖 Каждый подблок с логикой, ошибками загрузки и примерами — в [lx-block.ru.md](lx-block.ru.md);
+> энергомодель сна — в [lx-energy.ru.md](lx-energy.ru.md).
 
 ---
 
@@ -568,20 +607,19 @@ windows/386. Остальные фичи в нём без изменений.
 { "type": "tailscale", "tag": "ts", "disable_taildrop": true }
 ```
 
-С `true` узел не принимает файлы: отправитель получает ошибку 403 `Taildrop is disabled on this node`. Отправка с узла тоже отвергается, в статусе `canShareFiles = false`. Файлы, полученные раньше, остаются в `taildrop_directory`, их можно открыть и удалить. Другие устройства tailnet всё равно видят узел получателем: это задаёт админка Tailscale, а не узел.
+С `true` узел не принимает файлы: отправитель получает ошибку 403 `Taildrop is disabled on this node`. Отправка с узла тоже отвергается, в статусе `canShareFiles = false`. Файлы, полученные до этого, остаются на диске в `taildrop_directory`, но ядро папку не читает: через API их не увидеть, не открыть и не удалить, пока ключ не снят. Другие устройства tailnet всё равно видят узел получателем: это задаёт админка Tailscale, а не узел.
 
 ---
 
 ## 15. Outbound `impair` — ухудшение линии для испытаний
 
 Outbound `impair` намеренно ухудшает соединения, которые через него идут: узкое место с очередью,
-задержка и её разброс, потери сериями, скачки скорости, остановки и обрывы по расписанию — для
-всех соединений или только для части.
-Соединяется он как `direct` или через свой `detour`, в обе стороны с одного конца, без root и netem.
-Нужен, чтобы проверять балансировку, failover и цепочки на настоящих серверах под плохой линией.
-Build-тег `with_lx_impair` есть в десктопных `LX_TAGS` и в AAR; пока в конфиге нет
-`"type": "impair"`, он ничего не делает. При старте `impair` пишет в лог предупреждение, что линия
-ухудшается намеренно.
+задержка и её разброс, потери сериями, скачки скорости, остановки и обрывы по расписанию — для всех
+соединений или только для части. Нужен, чтобы проверять балансировку, failover и цепочки на своих
+серверах под плохой линией. Соединяется он как `direct` или через свой `detour`, ухудшает обе
+стороны с одного конца, без root и netem. Build-тег `with_lx_impair` есть в десктопных `LX_TAGS` и в
+AAR; пока в конфиге нет `"type": "impair"`, он ничего не делает. При старте `impair` пишет в лог
+предупреждение, что линия ухудшается намеренно.
 
 Ключи outbound'а кроме ключей соединения `direct`:
 
@@ -601,7 +639,9 @@ Build-тег `with_lx_impair` есть в десктопных `LX_TAGS` и в A
 | `profile` | нет | шаблон: `dsl`, `lte-walk`, `wifi-lossy` или имя из `lx.impair_profiles`; остальные ключи его подстраивают |
 | `rate`, `queue` | без ограничения, `"50ms"` | скорость узкого места (`"10mbit"`) и очередь перед ним (время или размер) |
 | `delay`, `jitter` | `0` | добавочная задержка в одну сторону и её разброс |
+| `reorder` | `false` | разрешить датаграммам обгонять друг друга из-за разброса |
 | `loss`, `loss_burst` | `0`, `1` | доля потерь (`"0.5%"`) и средняя длина серии потерь |
+| `stream_stall` | max(200ms, 2·`delay` + 4·`jitter`) | на сколько поток останавливается при потере |
 | `vary`, `stall` | нет | скачки скорости и случайные остановки линии; `false` выключает их |
 | `outage`, `reset` | `false` | линия молча пропадает; `reset` рвёт соединения (только расписание, `impair set`, подлиния) |
 | `up`, `down` | — | те же ключи для одного направления |
@@ -617,9 +657,9 @@ Build-тег `with_lx_impair` есть в десктопных `LX_TAGS` и в A
 Линия меняется на лету командами `sing-box api impair set|schedule|status` и соответствующими
 командами gRPC.
 
-Все ключи с диапазонами, подлинии, расписание, профили, управление на лету, как ухудшаются
-датаграммы и потоки, ошибки и рецепты для испытаний `balancer` и `failover` — в
-[lx-impair.ru.md](lx-impair.ru.md).
+> 📖 Все ключи с диапазонами, подлинии, расписание, профили, управление на лету, как ухудшаются
+> датаграммы и потоки, ошибки и рецепты для испытаний `balancer` и `failover` — в
+> [lx-impair.ru.md](lx-impair.ru.md).
 
 ---
 
@@ -636,18 +676,18 @@ Build-тег `with_lx_impair` есть в десктопных `LX_TAGS` и в A
 | `net.ipv6.conf.all.forwarding` | у TUN есть IPv6-адрес | `1` | `1` |
 | `net.ipv6.conf.<имя>.accept_ra`, где было `1` | у TUN есть IPv6-адрес и `net.ipv6.conf.all.forwarding` ещё не `1`; ставится прямо перед включением форвардинга | `2` | `2` |
 
-`rp_filter` ставится в `0`, потому что при включённой проверке обратного пути ядро Linux отбрасывает перенаправленные пакеты клиентов LAN на интерфейсе, через который они пришли. Запись, которую ядро Linux отклонило, попадает в лог предупреждением `write /proc/sys/…`, старт продолжается. Апстримный sing-box пишет эти значения и ни одно не возвращает. На Android ядро эти настройки не трогает.
+`rp_filter` ставится в `0`, потому что при включённой проверке обратного пути ядро Linux отбрасывает перенаправленные пакеты клиентов LAN на интерфейсе, через который они пришли. Запись, которую ядро Linux отклонило, попадает в лог предупреждением `write /proc/sys/…` (для `accept_ra` — строкой `overrule /proc/sys/…` уровня `debug`), старт продолжается. Апстримный sing-box пишет эти значения и ни одно не возвращает. На Android ядро эти настройки не трогает.
 
-Форк возвращает `rp_filter` (с `v1.14.7-lx.46`):
+Форк возвращает `rp_filter`:
 
 - Перед записью `0` ядро запоминает все значения `rp_filter` в `/proc/sys/net/ipv4/conf`, кроме `0`.
 - Когда в этом network namespace останавливается последний TUN с `auto_redirect` этого процесса, запомненные значения записываются обратно.
 - Ключ, в котором к этому моменту уже не `0`, остаётся как есть: его кто-то изменил, пока ядро работало.
 - Ключи исчезнувших интерфейсов пропускаются. Интерфейс, созданный во время работы, в список не попал и остаётся с `0`: Linux даёт новому интерфейсу значение `default`.
-- Неудачная запись при возврате попадает в лог предупреждением; до `v1.14.8-lx.52` включительно она не писалась.
+- Неудачная запись при возврате попадает в лог предупреждением.
 - Перечитывание конфига в `sing-box run` (SIGHUP) закрывает старый экземпляр до старта нового, поэтому значения возвращаются и снова ставятся в `0`.
 
-В сборках новее `v1.14.8-lx.52` каждая смена `rp_filter` оставляет строку в логе inbound (`inbound/tun[<тег>]: …`), уровень `info`:
+Каждая смена `rp_filter` оставляет строку в логе inbound (`inbound/tun[<тег>]: …`), уровень `info`:
 
 | Когда | Строка |
 |-------|--------|
@@ -666,4 +706,4 @@ Build-тег `with_lx_impair` есть в десктопных `LX_TAGS` и в A
 
 После убийства процесса или падения `sysctl net.ipv4.conf.all.rp_filter` показывает `0`. Следующий старт находит одни нули и ничего не запоминает, поэтому и его штатная остановка значения не вернёт. В логе этого старта остаётся строка `rp_filter is already 0 everywhere, nothing to restore on stop`: по ней видно, что значения были нулевыми ещё до запуска. Они возвращаются перезагрузкой или командой `sysctl -w net.ipv4.conf.<имя>.rp_filter=<значение>` для каждого ключа, со значением, которое было на машине до запуска.
 
-Исправление, прогоны приёмки и условие снятия — [возврат rp_filter после auto_redirect](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md).
+> 📖 Задача с прогонами приёмки — [возврат rp_filter после auto_redirect](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md).

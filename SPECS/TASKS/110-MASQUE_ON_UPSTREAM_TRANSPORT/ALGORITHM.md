@@ -6,6 +6,18 @@ The rules by which the core puts the tunnel of a `masque-client` endpoint to sle
 period without traffic and wakes it on use. 1.15 line only. Approved by the owner on
 2026-12-19; implemented in `protocol/masque/idle_lx.go`. Context — [SPEC.md](SPEC.md) §7.3.
 
+## Contents
+
+- [1. Model](#1-model)
+- [2. Axioms](#2-axioms)
+- [3. Parameters](#3-parameters)
+- [4. Rules](#4-rules)
+- [5. Invariants](#5-invariants)
+- [6. Limits](#6-limits)
+- [7. Traces](#7-traces)
+- [8. What to check in the code](#8-what-to-check-in-the-code)
+- [9. Open questions](#9-open-questions)
+
 ## 1. Model
 
 A `masque-client` endpoint consists of two parts with different lifetimes:

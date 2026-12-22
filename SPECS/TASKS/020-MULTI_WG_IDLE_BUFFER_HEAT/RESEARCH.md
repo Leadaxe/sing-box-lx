@@ -10,6 +10,17 @@
 | Related | [010-WG_ENDPOINT_GRO_SPLIT_BRAIN](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) (GRO needs the 65535 buffer — do NOT touch the size), [007-AWG_OVER_WIREGUARD_DETOUR_GUARD](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) (Suspend is the quiescing point, but does NOT free bufsArrs), memory `android-cpu-heat-multi-wg-gc` |
 | Reporter | Iliya, 2026-06-28 (CPH2411 / OnePlus, Adreno 642L, Android) |
 
+## Contents
+
+- [Symptom](#symptom)
+- [Root cause (PROVEN by an experiment on a reproduction, high confidence)](#root-cause-proven-by-an-experiment-on-a-reproduction-high-confidence)
+- [False leads (excluded)](#false-leads-excluded)
+- [Decision: shrink `bufsArrs` of inactive devices](#decision-shrink-bufsarrs-of-inactive-devices)
+- [Why lever 1 (a smaller `BatchSize()`) does NOT work — code analysis](#why-lever-1-a-smaller-batchsize-does-not-work--code-analysis)
+- [The fix logic (PRIMARY = lever 3, Down of inactive devices)](#the-fix-logic-primary--lever-3-down-of-inactive-devices)
+- [Verification (the stand is available — Debug API)](#verification-the-stand-is-available--debug-api)
+- [Residual risks](#residual-risks)
+
 ---
 
 ## Symptom
@@ -70,9 +81,9 @@ channels).
 `e.options.Dialer` implements `dialer.WireGuardListener`; otherwise `ClientBind` (batch=1).
 WARP/AWG endpoints use a `WireGuardListener` dialer → `StdNetBind` →
 `BatchSize()=128` on android (`bind_std.go:322`, `linux||android → IdealBatchSize=128`).
-> Earlier versions of this SPEC were wrong in both directions: the first — `bufsArrs`=8 MB, but
-> without proof; the second — "batch=1, held by channels/sync.Pool" (wrong: on the stand the bind
-> is `StdNetBind`, batch=128, and the holder is `bufsArrs`, NOT the channels/victim cache).
+Earlier versions of this SPEC were wrong in both directions: the first — `bufsArrs`=8 MB, but
+without proof; the second — "batch=1, held by channels/sync.Pool" (wrong: on the stand the bind
+is `StdNetBind`, batch=128, and the holder is `bufsArrs`, NOT the channels/victim cache).
 
 ### Why scanobject is 52% although `[65535]byte` is noscan
 
@@ -96,7 +107,7 @@ recv workers with a full batch) existed in 1.13 too, it was just cheaper.
 
 ## False leads (excluded)
 
-- **`MaxSegmentSize` 65535 → 2200** — the buffer is needed for UDP_GRO (see §010,
+- **`MaxSegmentSize` 65535 → 2200** — the buffer is needed for UDP_GRO (see [SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md),
   the upstream-native fix in 1.14). A rollback would choke download speed. It is the volume
   trigger, not the holder — rolling it back is wrong.
 - **Suspend draining of device channels / the sync.Pool victim cache** — REJECTED by the profile:
@@ -134,11 +145,11 @@ tunnel (active WARP), `--resolve` to bypass DNS (DNS from the shell does not go 
   crypto ~3% (`aes.encryptBlock` 1.5%). CPU idle (no download): `Syscall6` 33.6%,
   `scanobject` 3.85%.
 
-> **Conclusion: an A/B of "batch 128 vs 16" on this class of channel is UNINFORMATIVE — and that is
-> the result.** Throughput is bounded by the **WARP channel + syscall overhead (36% CPU)**, NOT by
-> batch processing. GRO/batch saves syscalls and affects speed only at hundreds of
-> Mbit/s or gigabits; at ~86 Mbit/s the channel is the bottleneck long before that. So **reducing
-> the batch on a typical mobile/WARP channel does NOT drop speed.**
+**Conclusion: an A/B of "batch 128 vs 16" on this class of channel is UNINFORMATIVE — and that is
+the result.** Throughput is bounded by the **WARP channel + syscall overhead (36% CPU)**, NOT by
+batch processing. GRO/batch saves syscalls and affects speed only at hundreds of
+Mbit/s or gigabits; at ~86 Mbit/s the channel is the bottleneck long before that. So **reducing
+the batch on a typical mobile/WARP channel does NOT drop speed.**
 
 ### Candidate levers (recommendation after the measurement)
 
@@ -147,7 +158,7 @@ tunnel (active WARP), `--resolve` to bypass DNS (DNS from the shell does not go 
 > `wireguard-go` code **disproved** it: `BatchSize()` **cannot** be reduced without breaking
 > GRO. Mechanics (see the detailed analysis in "The fix logic" below):
 > - GRO on receive is **ENABLED** on android — `UDP_GRO` is set without an android gate
->   (`conn/controlfns_linux.go:90-104`; SPEC 010 gated under `!android` only GSO on
+>   (`conn/controlfns_linux.go:90-104`; [SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) gated under `!android` only GSO on
 >   SEND, not GRO receive), so `rxOffload=true`.
 > - On the GRO path `receiveIP` (`bind_std.go:267-275`) reads coalesced packets and calls
 >   `splitCoalescedMessages`, which unpacks **one** GRO packet into **up to 64**
@@ -156,10 +167,10 @@ tunnel (active WARP), `--resolve` to bypass DNS (DNS from the shell does not go 
 >   hold the unpacked result.
 > - Cutting `bufsArrs`/batch to 8 → the array cannot hold a 64-datagram unpack →
 >   `"splitting coalesced packet resulted in overflow"` (`bind_std.go:565`) **or**
->   a panic from the mismatch of `bufs`(8) vs `getMessages`(128). GRO cannot be choked (§010,
+>   a panic from the mismatch of `bufs`(8) vs `getMessages`(128). GRO cannot be choked ([SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md),
 >   download would drop).
 > **Conclusion:** "a single `BatchSize()` point" is technically unsound — it conflicts with GRO,
-> which this very SPEC protects in §010. **The feasible lever is No. 3 (Down of inactive devices):**
+> which this very SPEC protects in [SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md). **The feasible lever is No. 3 (Down of inactive devices):**
 > `BindClose` terminates the recv workers and frees `bufsArrs` ENTIRELY, **without touching the GRO
 > of the active node** (its batch stays 128). This is not the "most expensive fallback" but
 > **the only viable one**. Implemented on branch `lx-spec020-idle-suspend`
@@ -187,9 +198,8 @@ tunnel (active WARP), `--resolve` to bypass DNS (DNS from the shell does not go 
 
 ## Why lever 1 (a smaller `BatchSize()`) does NOT work — code analysis
 
-> This section used to be called "The fix logic (PRIMARY lever)" and described cutting
-> `BatchSize()` as the implementation. **The submodule code survey disproved it** — I keep the
-> analysis as the reason the lever was rejected (and why PRIMARY became lever 3, Down).
+Cutting `BatchSize()` was considered as the main lever. The submodule code survey disproved
+it; lever 3 (Down) became the main one. Below is the reasoning for the rejection.
 
 **What was proposed.** `bufsArrs = make([]*[65535]byte, maxBatchSize)` (`receive.go:89`),
 where `maxBatchSize = bind.BatchSize()`. For `StdNetBind` on android it is **128** → 8 MB per
@@ -203,7 +213,7 @@ of the GRO unpacking, and that one is rigidly tied to `IdealBatchSize`=128:
 - **GRO on receive is ENABLED on android.** `UDP_GRO` is set for all linux/android kernels
   ≥5.12 without an android gate (`conn/controlfns_linux.go:90-104`); the android gate is only
   on `IP_PKTINFO`/sticky. `features_linux.go:22` → `rxOffload = (getsockopt UDP_GRO == 1)`
-  → on modern android `rxOffload=true`. (SPEC 010 gated under `!android` **GSO on
+  → on modern android `rxOffload=true`. ([SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) gated under `!android` **GSO on
   send**, not GRO receive — they are different things.)
 - **The GRO path needs a full array for the unpacking.** With `rxOffload=true`, `receiveIP`
   (`bind_std.go:267-275`) reads coalesced packets into the tail of the array and calls
@@ -219,11 +229,11 @@ of the GRO unpacking, and that one is rigidly tied to `IdealBatchSize`=128:
   (`bind_std.go:565`). So the earlier claim "packet loss is excluded, the array is just
   shorter" is **wrong for the GRO path**: the array there is not "just shorter", it must hold
   `IdealBatchSize` slots for the unpacking.
-- GRO **cannot** be choked to work around this — it is needed for download throughput (§010,
+- GRO **cannot** be choked to work around this — it is needed for download throughput ([SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md),
   the upstream-native fix in 1.14; without GRO speed drops).
 
 **Conclusion.** "A single `BatchSize()` point" is technically unsound: it conflicts with GRO receive,
-which this very SPEC protects in §010. Lever 1 (and lever 2, which inherits the same problem)
+which this very SPEC protects in [SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md). Lever 1 (and lever 2, which inherits the same problem)
 are rejected.
 
 ## The fix logic (PRIMARY = lever 3, Down of inactive devices)

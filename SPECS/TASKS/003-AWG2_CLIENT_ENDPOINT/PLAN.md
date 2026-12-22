@@ -12,7 +12,7 @@ AmneziaWG is a WireGuard device with an extended config. In sing-box the device 
 - `patches/` — for local fixes on top of amneziawg-go (applied by the build script; empty if not needed).
 - `go.mod` `// lx:` replace `github.com/sagernet/wireguard-go => ./submodules/amneziawg-go`.
 
-> Check: does the public API of amneziawg-go (packages `device`, `conn`, `tun`) match what `transport/wireguard` imports. If it differs — minimal `patches/` or an adapter layer in a new file.
+Check: does the public API of amneziawg-go (packages `device`, `conn`, `tun`) match what `transport/wireguard` imports. If it differs — minimal `patches/` or an adapter layer in a new file.
 
 ## 3. Changed / new files
 

@@ -6,8 +6,8 @@
 
 | Field | Value |
 |------|----------|
-| Type | B — upstream (tailscale) behavior breaks on networks with DPI, we fix it on our side |
-| Status | C (complete) — the fix is in the tree, the unit test passes; field check on the router — after rollout |
+| Type | B (bug) — upstream (tailscale) behavior breaks on networks with DPI, we fix it on our side |
+| Status | C (complete) — released in `v1.14.2-lx.9`, the unit test passes; field check on the router — after rollout |
 | Branch | `lx` |
 | Base | `1f08c056c` (v1.14.2-lx.8) |
 | Related | Field analysis 2026-09-29, RouteRich router (OpenWrt), a `tailscale` endpoint with `advertise_exit_node` |
@@ -18,22 +18,22 @@
 ## Why
 
 The Tailscale client opens a channel to the coordinator (`controlplane.tailscale.com`) first over plain
-HTTP on **port 80** and switches the connection to Noise with an `Upgrade` header. Port 443 (Noise inside
+HTTP on port 80 and switches the connection to Noise with an `Upgrade` header. Port 443 (Noise inside
 TLS) is only a fallback: it is tried if 80 did not answer quickly, or if the previous connection
 was recent (`controlhttp.Dialer.forceNoise443`, a heuristic against tailscale/tailscale#13597).
 
-On a network with DPI that freezes the flow on port 80 after the protocol switch, this ends in a dead end:
+On a network with DPI that freezes the flow on port 80 after the protocol switch, the channel does not recover on its own:
 
 1. The connection on 80 is established instantly, registration and the first network map go through.
 2. Then the flow freezes: outgoing data is not acknowledged, incoming data does not arrive, but the socket is
    not closed.
-3. The long-poll watchdog (120 s) cancels the **request**, not the connection; the next request goes into the
+3. The long-poll watchdog (120 s) cancels the request, not the connection; the next request goes into the
    same dead socket. A new connection attempt, and with it the switch to 443, never happens.
 4. Recovery comes only when the OS kernel closes the socket after retransmissions run out
    (`tcp_retries2`, ~15 minutes); after that tailscale opens the channel on 443.
 
 Every core restart (config deploy, service restart) repeats the cycle: the node does not sync with the
-coordinator for ~15 minutes. Meanwhile traffic through the exit node goes by the old network map
+coordinator for ~15 minutes. Traffic through the exit node goes by the old network map
 via DERP, and the Tailscale console shows the node as disconnected.
 
 ### Field facts (2026-09-29)
@@ -41,7 +41,7 @@ via DERP, and the Tailscale console shows the node as disconnected.
 - Endpoint log: `control: map response long-poll timed out!` exactly 120 s after the last
   map, repeated every 120 s; `PollNetMap: Post "https://controlplane.tailscale.com/machine/map": context canceled`;
   no new `creating new noise client`. Repeated after two restarts in a row.
-- Socket on the router: `93.100.173.230:36090 → 192.200.0.107:80 ESTABLISHED`, `Send-Q 5186`,
+- Socket on the router: `203.0.113.20:36090 → 192.200.0.107:80 ESTABLISHED`, `Send-Q 5186`,
   `Recv-Q 0`; in `/proc/net/tcp` the retransmit timer is active, `retr 0x0A`.
 - After a while the channel recovered on its own — on `192.200.0.113:443`.
 - The router's traffic toward the coordinator goes directly (the endpoint has no `detour`), bypassing

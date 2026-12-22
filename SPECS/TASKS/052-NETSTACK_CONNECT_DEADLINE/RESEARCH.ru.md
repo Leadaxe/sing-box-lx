@@ -43,10 +43,10 @@ least_test (нулевой маршрутизирующий эффект), в ro
 Комментарий в коде прямо: «причина ошибки неизвестна — мёртвый узел vs мёртвое
 назначение vs локальная сеть». Переизбор — исключительно в хвосте пробного
 прогона (таймер 3 мин / InterfaceUpdated / ручной RPC); `Touch()` на каждом
-дайле лишь заводит тикер. passive_check (SPEC 019) — age-based: узел умер →
+дайле лишь заводит тикер. passive_check ([SPEC 019](../019-URLTEST/SPEC.ru.md)) — age-based: узел умер →
 сигнал протухает за ≤interval → пробы возобновляются; но в окне до этого каждый
 пользовательский дайл висит по механизму №1. Сценарий «дайлы перестают
-УДАВАТЬСЯ» из SPEC 019 подразумевает ошибки, которых механизм №1 не поставляет.
+УДАВАТЬСЯ» из [SPEC 019](../019-URLTEST/SPEC.ru.md) подразумевает ошибки, которых механизм №1 не поставляет.
 
 ### 3. Заморозка процесса: ядро о ней не знает
 
@@ -54,11 +54,11 @@ least_test (нулевой маршрутизирующий эффект), в ro
 freezer не зовёт ничего). Детекции разрыва времени нет нигде (core, wireguard-go,
 sing-tun, gVisor). Восстановление после оттаивания — эмерджентное, demand-driven,
 и оно РАБОТАЕТ (замер E3 ниже): WG-рехендшейк на первом пакете, gVisor
-ретрансмитит сразу, SPEC 041 добивает за 15–90с, `RebindStaleEndpoints` — на
+ретрансмитит сразу, [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) добивает за 15–90с, `RebindStaleEndpoints` — на
 USER_PRESENT. ⚠️ Непроверенное допущение: расчёт верен для freezer-класса
 (монотонные часы идут); при SoC-suspend (doze) `CLOCK_MONOTONIC` на Android
 СТОИТ — «таймеры стрельнут при оттаивании» не доказано, SIGSTOP-стенд это не
-имитирует (needs-device). Попутная находка: split-clock рассинхрон SPEC 041 —
+имитирует (needs-device). Попутная находка: split-clock рассинхрон [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) —
 `sessionProvablyDead` меряет wall-временем (`time.Unix` срезает monotonic),
 send-path — монотонным (`time.Since(keypair.created)`); после doze предикаты
 расходятся, последствия не разобраны (desk-work, открыто).
@@ -67,7 +67,7 @@ send-path — монотонным (`time.Since(keypair.created)`); после d
 
 - **S1 (худшая):** ctx-дедлайн, переживающий connect, убивает живые соединения —
   XHTTP привязывает stream-one request к dial-ctx (`request.WithContext`),
-  route оборачивает UDP-сессии в ctx-циклы. Класс SPEC 050, уже наступали.
+  route оборачивает UDP-сессии в ctx-циклы. Класс [SPEC 050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.ru.md), уже наступали.
   Безопасный шов ровно один: leaf select `DialTCPWithBind` + `defer cancel()`.
 - **S2:** реселект по неклассифицированной ошибке: RST мёртвого САЙТА через
   живой узел неотличим от мёртвого узла → пинг-понг между узлами +
@@ -81,7 +81,7 @@ send-path — монотонным (`time.Since(keypair.created)`); после d
 - **S5:** асимметрия probe(15s)/dial(<15s): узел с connect 6–8s проходит пробы
   и держит history, а 100% пользовательских дайлов падают — перманентный outage.
 - **S6:** реакция на ошибку пробингом = wake-storm: force-прогон будит все
-  спящие эндпоинты (probe → resumeOnDial → Up/rebuild), ломая экономию SPEC 020.
+  спящие эндпоинты (probe → resumeOnDial → Up/rebuild), ломая экономию [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md).
 
 ## Стендовые замеры (2026-08-06, desktop-бинарь + локальный WG-пир, RTT≈0)
 
@@ -91,7 +91,7 @@ send-path — монотонным (`time.Since(keypair.created)`); после d
 
 | Эксперимент | Результат |
 |---|---|
-| E1: дайл в blackhole | `real 2m7.065s` — предсказанные 127s с точностью до секунды; ошибка в конце ЕСТЬ (`operation timed out`, ERROR-лог); self-heal SPEC 041 ребиндит (trigger=early), но против дыры бессилен |
+| E1: дайл в blackhole | `real 2m7.065s` — предсказанные 127s с точностью до секунды; ошибка в конце ЕСТЬ (`operation timed out`, ERROR-лог); self-heal [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) ребиндит (trigger=early), но против дыры бессилен |
 | E2: длительности дайлов | warm 0.19–0.55s; cold L2 (suspend→Resume) 0.35–1.95s; **cold L3 (teardown→rebuild) 2.48–4.82s при RTT≈0** |
 | E3: SIGSTOP 200s (>RejectAfterTime) → CONT | восстановление **2.4s** на первом дайле — перманентного зависания нет; артефакты оттаивания (косметика): idle-tick видит дельту 3м24с и суспендит под входящий дайл (flap suspend→wake, +1 handshake); burst буферизованных initiations → серия ERROR «handshake initiation must be consumed first» |
 | E1-повтор с фиксом SPEC 052 | ~15s до ошибки (см. SPEC.md §Верификация) |
@@ -101,7 +101,7 @@ send-path — монотонным (`time.Since(keypair.created)`); после d
 - [needs-device] Поведение при doze+SoC-suspend (монотонные часы стоят) —
   SIGSTOP-стенд не покрывает; нужен реальный девайс с 10-мин заморозкой при
   выключенном экране.
-- [desk] Split-clock рассинхрон SPEC 041 (wall vs monotonic предикаты) —
+- [desk] Split-clock рассинхрон [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) (wall vs monotonic предикаты) —
   протрассировать через таймлайн 10-мин suspend.
 - [needs-device] Полевые хвосты E2 (реальный RTT/радио) — контроль бюджета 15s.
 - [отдельная спека] Реакция группы на ошибки: дельты на demand-пути (директива

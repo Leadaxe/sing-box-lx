@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — a `masque-client` endpoint finds out that the path does not carry full-size packets over HTTP/3 and moves the tunnel to HTTP/2 ([issue #101](https://github.com/Leadaxe/sing-box-lx/issues/101)) |
-| Status | N (new) — the behaviour and the config are agreed with the owner; [ALGORITHM.md](ALGORITHM.md) waits for the owner's approval; no code |
+| Status | I (implemented) on the 1.15 line only, not released; [ALGORITHM.md](ALGORITHM.md) approved by the owner on 2026-12-22; the current text is the [copy in the `lx-1.15` branch](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/197-MASQUE_PATH_PROBE/SPEC.md). The 1.14 line has no code: `masque-client` does not exist there |
 | Source | the owner's decisions of 2026-12-21 ([HISTORY](HISTORY.md)); a measurement on a path with MTU 1280 |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 | Lines | 1.15 (`lx-1.15`) only |

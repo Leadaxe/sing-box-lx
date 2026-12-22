@@ -19,21 +19,21 @@
 
 ## Why
 
-Роутер на нашем ядре (RouteRich, lx.29, `sniff(1s)` на `tun-in`) получил с Mac
-plain-WireGuard handshake initiation к Proton и записал в лог
-`sniffed packet protocol: bittorrent`, после чего поток ушёл в правило
+До этой задачи первый пакет WireGuard определялся как `bittorrent`: так его называет апстримный набор снифферов, и поток
+уходил по правилу для торрентов. На роутере с нашим ядром (RouteRich, lx.29,
+`sniff(1s)` на `tun-in`) plain-WireGuard handshake initiation с Mac к Proton
+дала в логе `sniffed packet protocol: bittorrent` и попала в правило
 `protocol=bittorrent => direct-out`. Причина — апстримный `sniff.UTP`
-(`common/sniff/bittorrent.go`): он принимает **любой** пакет от 20 байт, у
-которого первый байт `0x01` (uTP v1, ST_DATA) и второй `0x00` (без
-расширений). Handshake initiation начинается с `01 00 00 00` и длиной 148
-байт проходит проверку всегда. Ответ (`02`) и cookie (`03`) не проходят по
-версии, transport (`04`) тоже; ошибка только на первом пакете потока, то есть
-ровно там, где сниффер решает маршрут.
+(`common/sniff/bittorrent.go`): он принимает любой пакет от 20 байт, у которого
+первый байт `0x01` (uTP v1, ST_DATA) и второй `0x00` (без расширений). Handshake
+initiation начинается с `01 00 00 00` и длиной 148 байт проходит проверку
+всегда. Ответ (`02`) и cookie (`03`) не проходят по версии, transport (`04`)
+тоже; ошибка возникает только на первом пакете потока, а по нему сниффер и
+решает маршрут.
 
-Второе, важнее первого: у пользователя нет имени, которым можно
-замаршрутизировать WireGuard чужого устройства. Правило по порту 51820
-покрывает только стандартный порт и проигрывает bittorrent-правилу, стоящему
-выше.
+У пользователя нет и имени, по которому можно маршрутизировать WireGuard
+устройства в LAN. Правило по порту 51820 покрывает только стандартный порт и
+проигрывает bittorrent-правилу, стоящему выше.
 
 ## Что сделано
 
@@ -49,19 +49,18 @@ plain-WireGuard handshake initiation к Proton и записал в лог
 Правило для типа 4 следует из раскладки: 16-байтный заголовок + payload,
 дополненный до кратного 16, + 16-байтный тег Poly1305; keepalive — 32 байта.
 Тип 4 нужен, чтобы поток, начатый до рестарта ядра на роутере, всё равно
-получил имя. Резервные байты после типа **не** проверяются: Cloudflare WARP
+получил имя. Резервные байты после типа не проверяются: Cloudflare WARP
 пишет в них client id, форма однозначна и без них.
 
 - Константа `C.ProtocolWireGuard = "wireguard"`.
-- Дефолтный порядок: `DomainNameQuery, QUICClientHello, STUNMessage,
-  WireGuard, UTP, …` — раньше uTP, позже QUIC/STUN (у тех сильнее проверки).
-  Порядок дефолтный и без опции: у `sniff` без `sniffer: [...]` handshake
-  initiation WireGuard получает `wireguard`, а не `bittorrent`, как у апстрима
-  (FEATURE 016, «Отличие от апстрима по умолчанию»).
+- Дефолтный порядок: `DomainNameQuery, QUICClientHello, STUNMessage, WireGuard,
+  UTP, …` — раньше uTP, позже QUIC/STUN (у тех сильнее проверки). Порядок
+  дефолтный и без опции: у `sniff` без `sniffer: [...]` handshake initiation
+  WireGuard получает `wireguard`, а не `bittorrent`, как у апстрима ([FEATURE 016](../../FEATURES/016-SNIFF/FEATURE.ru.md#отличие-от-апстрима-по-умолчанию)).
 - `sniffer: ["wireguard"]` в `sniff`-действии; `protocol: wireguard` в правилах.
-- AmneziaWG с не-дефолтными H1–H4 или S1–S4 не распознаётся намеренно.
-  С junk/decoy сниффер увидит их первыми: junk не совпадёт ни с чем,
-  `ip=quic` совпадёт как `quic` с SNI из `id` — так и должно быть.
+- AmneziaWG с не-дефолтными H1–H4 или S1–S4 не распознаётся. Если первыми идут
+  junk или decoy, сниффер проверяет их: junk не совпадает ни с чем, `ip=quic`
+  распознаётся как `quic` с SNI из `id`.
 
 ## Критерии приёмки
 
@@ -71,10 +70,10 @@ plain-WireGuard handshake initiation к Proton и записал в лог
 - [x] `go test ./common/sniff/ ./route/...` зелёный; `go vet` чистый.
 - [x] `make -f Makefile.lx lx-build` собирается; `sing-box check` принимает
   `sniffer: ["wireguard"]` и `protocol: wireguard`.
-- [x] Живой прогон: inbound `direct` (udp) → `sniff` → реальная initiation
-  к живому WG-серверу: лог `sniffed packet protocol: wireguard`,
-  `match[1] protocol=wireguard`, handshake response 92 байта вернулся;
-  uTP SYN тем же путём — `bittorrent`.
+- [x] Живой прогон: inbound `direct` (udp) → `sniff` → initiation к живому
+  WG-серверу: лог `sniffed packet protocol: wireguard`, `match[1]
+  protocol=wireguard`, handshake response 92 байта вернулся; uTP SYN тем же
+  путём — `bittorrent`.
 - [x] Полевой прогон на роутере: поток WG с LAN-устройства попадает в
   правило `protocol: wireguard` — не проводился; в поле с `v1.14.0-lx.33`
   без жалоб, снят владельцем 2026-09-24.
@@ -89,5 +88,5 @@ sniffed packet protocol: quic, domain: apteka.ru          → match[19] ru-domai
 sniffed packet protocol: bittorrent                        → match[6] protocol=bittorrent → direct-out
 ```
 
-Третья строка — plain-WG initiation. Маршрут в тот день совпал, но только
-потому, что оба правила вели в `direct-out`.
+Третья строка — plain-WG initiation. Маршрут не изменился, потому что оба
+правила вели в `direct-out`.

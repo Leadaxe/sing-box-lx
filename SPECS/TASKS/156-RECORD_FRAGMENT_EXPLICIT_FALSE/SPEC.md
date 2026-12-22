@@ -1,4 +1,4 @@
-# SPEC 156 — explicit `"record_fragment": false` under `detour`
+# SPEC: 156 — RECORD_FRAGMENT_EXPLICIT_FALSE
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
@@ -7,17 +7,17 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — a debt of [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) §3 item 3: it was impossible to opt out of auto-fragmentation under `detour` |
-| Status | D (done) — code and units 2026-11-12; the field check awaits an answer in LxBox#215; closed by the owner 2026-11-14 |
+| Status | D (done) — released in `v1.14.4-lx.34`; code and units 2026-11-12; the field check awaits an answer in LxBox#215; closed by the owner 2026-11-14 |
 | Source | [LxBox#215](https://github.com/Leadaxe/LxBox/issues/215): MASQUE `h2` through `detour` → a group with a single `direct` hangs with `context deadline exceeded`; without a detour and on `h3` it works. Owner's decision 2026-11-12: a `*bool` on `record_fragment` itself ("more native for users"), not a separate lx field |
 | Build tag | — (the shared TLS layer) |
 
 ## 1. Problem
 
-SPEC 060 turns `record_fragment` on by default when a TLS outbound dials through `detour`.
-The field was a `bool`, so an explicit `"record_fragment": false` was indistinguishable from an absent key:
-the default turned on anyway. There was no way to turn fragmentation off under a detour.
+[SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) turns `record_fragment` on by default when a TLS outbound dials through `detour`,
+and there was no way to turn it off. The field was a `bool`, so an explicit `"record_fragment": false` was
+indistinguishable from an absent key, and the default turned on anyway.
 
-This is needed when a ClientHello cut into several TLS records is dropped by DPI, and there is no PMTU hole
+This is needed when a ClientHello cut into several TLS records is dropped by DPI, and there is no PMTU black hole
 on the path, which is the reason the default exists. In LxBox#215 the detour leads to `direct`: without a
 detour the ClientHello goes as one record and passes, with a detour it is cut and, by hypothesis,
 dropped (confirmation was requested from the reporter).
@@ -25,7 +25,7 @@ dropped (confirmation was requested from the reporter).
 ## 2. Solution
 
 - `OutboundTLSOptions.RecordFragment` — `*bool` (`option/tls.go`, `// lx: SPEC 156`).
-  Key absent → `nil` → the SPEC 060 default. Explicit `false` → the user's choice, the default does not
+  Key absent → `nil` → the [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) default. Explicit `false` → the user's choice, the default does not
   touch it. Explicit `true` — as before.
 - `applyDetourFragmentDefault` (`common/tls/client.go`) counts `fragment: true` or
   `RecordFragment != nil` as a choice.
@@ -45,11 +45,11 @@ upstream file), but the user expects to express this with the same key.
 | `common/tls/std_client.go`, `utls_client.go`, `system_client.go` | reading through `RecordFragmentEnabled()` |
 | `protocol/naive/outbound.go` | the same |
 | `common/tls/windows_client_test.go` | `RecordFragment: lxBoolPtr(true)` |
-| `common/tls/client.go` | the default condition (SPEC 060 zone) |
+| `common/tls/client.go` | the default condition ([SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) zone) |
 | lx files | `option/tls_lx.go`, `protocol/masque/legacy_options_lx.go`, tests |
 
 On a merge: if upstream adds a new reader of `options.RecordFragment` as a `bool`, the build
-breaks loudly (a `*bool` in a boolean context does not compile) — no silent error.
+breaks: a `*bool` in a boolean context does not compile.
 
 ## 4. Verification
 
@@ -63,7 +63,7 @@ breaks loudly (a `*bool` in a boolean context does not compile) — no silent er
 
 ## 5. Removal condition
 
-Together with SPEC 060, or if upstream makes the field three-valued itself.
+Together with [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md), or if upstream makes the field three-valued itself.
 
 ## 6. Out of scope
 

@@ -1,17 +1,18 @@
 # gRPC API демона lxd — наблюдаемость для клиентских инструментов
 
-> 🌐 English version: **[lxd-grpc-api.md](lxd-grpc-api.md)** · Фича: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md)
+> 🌐 English version: **[lxd-grpc-api.md](lxd-grpc-api.md)**.
 
 Как клиент (лаунчер, профайлер, любой диагностический инструмент) читает живое
-состояние демона `sing-box lxd` по gRPC.
+состояние демона `sing-box lxd` по gRPC. Контракт — это прото; при расхождении с
+документом прав [`daemon/started_service.proto`](../daemon/started_service.proto).
+Здесь описано то, чего в прото нет: семантика дельт, какие поля заполнены в каком
+событии и что получает клиент, когда ядро перезапускается.
 
-Контракт — это прото, документ его объясняет. При расхождении прав
-[`daemon/started_service.proto`](../daemon/started_service.proto). Здесь описано
-то, чего в прото нет: семантика дельт, какие поля заполнены в каком событии и
-ловушки, которые уже приводили к инцидентам в продакшене.
-
-Как подключиться к демону (mTLS, клиентские сертификаты, admin REST) —
-[lxd-daemon.ru.md](lxd-daemon.ru.md).
+Демон отдаёт `StartedService`, gRPC health и server reflection, поэтому `grpcurl`
+работает без файла прото. При `tls: true` клиента опознают по сертификату, секрет он
+не шлёт; без TLS секрет идёт в метаданных: `authorization: Bearer <секрет>`. Как
+получить сертификат и что есть в admin REST — [lxd-daemon.ru.md](lxd-daemon.ru.md).
+Область целиком — [фича наблюдаемости](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md).
 
 > ⚠️ Файл прото лежит в `daemon/`, а не в `lxd/`. Демон отдаёт тот же
 > `StartedService`, через который работает Android-линия. Поэтому всё, что
@@ -32,8 +33,9 @@
 - [DNS-плоскость](#dns-плоскость)
   - [`SubscribeDNSQueries(SubscribeDNSQueriesRequest) → stream DnsQueryEvent`](#subscribednsqueriessubscribednsqueriesrequest--stream-dnsqueryevent)
 - [Вспомогательные RPC](#вспомогательные-rpc)
+  - [Апстримные RPC состояния ядра и управления](#апстримные-rpc-состояния-ядра-и-управления)
   - [Справочник полей сообщений](#справочник-полей-сообщений)
-- [observability-api-lx](#observability-api-lx)
+- [Что форк меняет в апстримном API](#что-форк-меняет-в-апстримном-api)
   - [Добавлено](#добавлено)
   - [Расширено](#расширено)
   - [Изменено](#изменено)
@@ -52,12 +54,10 @@
 | **gRPC** (`StartedService`) | демон `sing-box lxd` — десктоп / сервер | `daemon/started_service.proto` |
 | **libbox `CommandClient`** | Android / iOS AAR (gRPC через локальный сокет) | `experimental/libbox/command_client_command_lx.go` |
 
-lx-расширения (`SubscribeDNSQueries`, `GetRules`, `GetGroups`, `GetGroup`, `GetOutbounds`,
-`GetPool`, `GetDNSGroups`, `GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`,
-`URLTestOutbound`, `GetURLViaOutbound`, `GetChainStatus`, `GetWireGuardStatus`,
-`GetTailscaleStatus`)
-реализованы один раз в ядре и доступны через оба носителя с одной и той же семантикой полей. Поэтому таблицы полей ниже описывают
-Android-AAR так же, как удалённую lxd-машину. Различаются только обрамление на
+Расширения форка ([список](#rpc-форка-есть-только-в-сборке-с-with_lx_command))
+реализованы один раз в ядре и доступны через оба носителя с одной и той же
+семантикой полей. Поэтому таблицы полей ниже описывают Android-AAR так же, как
+удалённую lxd-машину. Различаются только обрамление на
 проводе и синтаксис вызова метода. Правила, зависящие от транспорта, отмечены
 отдельно. Так, без тега libbox получает тот же `codes.Unimplemented`, но
 приложение видит его как обычную ошибку с текстом вида `get rules: rpc error:
@@ -67,13 +67,28 @@ code = Unimplemented desc = …`: отдельного кода у неё нет
 ## Документ описывает только наблюдаемость
 
 `StartedService` — плоскость данных демона: всё о работающем ядре (статус,
-соединения, DNS, группы, правила). `ManagedService` — плоскость управления
-(остановка, reload, системный прокси). Она небольшая, её проще читать прямо в
-[`daemon/managed_service.proto`](../daemon/managed_service.proto).
+соединения, DNS, группы, правила). Запускают, останавливают и перенастраивают ядро
+через admin REST демона.
 
-Этот документ описывает часть `StartedService`, отвечающую за наблюдаемость.
-В `StartedService` есть ещё десятки RPC для Tailscale, OpenVPN, OpenConnect
-и USB-IP. К наблюдению за трафиком они не относятся, здесь их нет — смотри прото.
+> 🔀 `ManagedService` (остановка, reload, системный прокси) из
+> [`daemon/managed_service.proto`](../daemon/managed_service.proto) обслуживают
+> мобильные и десктопные приложения, а не `sing-box lxd`: демон отвечает на него
+> `Unimplemented`.
+
+Этот документ описывает часть `StartedService`, отвечающую за наблюдаемость. В том
+же сервисе есть RPC протоколов, которые к наблюдению за трафиком не относятся; их
+описание — в прото:
+
+- Tailscale: `SubscribeTailscaleStatus`, `StartTailscalePing`,
+  `SetTailscaleExitNode`, `TailscaleLogout`, `GetTailscaleCertificate`,
+  `StartTailscaleSSHSession`;
+- Taildrop: `MarkTaildropInboxRead`, `SendTaildropFiles`, `DownloadTaildropFile`,
+  `DeleteTaildropFile`, `CancelTaildropReceiving`;
+- OpenConnect и OpenVPN: `SubscribeOpenConnectStatus`,
+  `SubmitOpenConnectAuthResponse`, `CancelOpenConnectAuthChallenge`,
+  `SubscribeOpenVPNStatus`, `SubmitOpenVPNChallengeResponse`,
+  `CancelOpenVPNChallenge`;
+- USB/IP: `ProvideUSBDevices`, `SubscribeUSBIPServerStatus`.
 
 REST-ручки для профилирования самого процесса демона (память, pprof, его
 собственный лог) — отдельная плоскость на admin-порту: `/admin/memory`,
@@ -82,12 +97,13 @@ REST-ручки для профилирования самого процесс�
 
 ## RPC форка есть только в сборке с `with_lx_command`
 
-Пятнадцать RPC живут внутри блока `lx:begin lx_command` … `lx:end lx_command`
+Шестнадцать RPC наблюдаемости живут внутри блока `lx:begin lx_command` … `lx:end lx_command`
 и существуют только в сборке с `with_lx_command`:
 
 `URLTestOutbound`, `GetRules`, `GetGroups`, `GetGroup`, `GetOutbounds`, `SubscribeDNSQueries`,
 `GetPool`, `GetDNSGroups`, `GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`,
-`GetURLViaOutbound`, `GetChainStatus`, `GetWireGuardStatus`, `GetTailscaleStatus`.
+`GetURLViaOutbound`, `GetChainStatus`, `GetWireGuardStatus`, `GetTailscaleStatus`,
+`StartConnectionTest`.
 
 В том же блоке лежат управляющие RPC, которые этот документ не описывает:
 
@@ -97,16 +113,18 @@ REST-ручки для профилирования самого процесс�
   Tailscale-endpoint'а, см. [lx-energy.ru.md §12](lx-energy.ru.md#12-ручной-переключатель-выключает-endpoint-без-правки-конфига);
 - `TailscaleLogin` — вход Tailscale-endpoint'а с новым auth key без перезапуска box;
 - `SetImpair`, `ScheduleImpair`, `GetImpairStatus` — управление тестовым outbound'ом `impair` на
-  лету, см. [lx-impair.ru.md](lx-impair.ru.md#управление-на-лету).
+  лету, см. [lx-impair.ru.md](lx-impair.ru.md#управление-на-лету);
+- `ClearDNSCache` — очищает DNS-кеш работающего ядра, как `/cache/dns/flush` у Clash API;
+  FakeIP не трогает.
 
 Против сборки без тега они возвращают `codes.Unimplemented`. Сгенерированные
-клиентские заглушки методы всё равно содержат: гейт стоит на сервере, поэтому
+клиентские заглушки методы всё равно содержат: проверка стоит на сервере, поэтому
 ошибка возникает во время выполнения, а не при компиляции. Клиенту, зависящему от
 DNS-плоскости, стоит один раз проверить это на старте (дешевле всего — `GetRules`)
 и явно деградировать, а не получать `Unimplemented` на каждом вызове.
 
 Всё остальное в этом документе — `SubscribeConnections`, `SubscribeStatus`,
-`CloseConnection`, `GetStartedAt` — без гейта и есть в любой сборке.
+`CloseConnection`, `GetStartedAt` — от тега не зависит и есть в любой сборке.
 
 ## Правила, общие для всех стримов
 
@@ -116,30 +134,36 @@ DNS-плоскости, стоит один раз проверить это н�
 `clampSubscribeInterval` в [daemon/started_service.go](../daemon/started_service.go)).
 
 > ⚠️ Клиент, который шлёт `1000` в расчёте на миллисекунды, получает 200 мс, а не
-> секунду. Без клампа сервер читал такое значение как 1 мкс, и тикер занимал целое
-> ядро CPU: так было с лаунчером, кламп добавлен в `fca1d367e`. Слать
-> `int64(time.Second)`, никогда не голое число.
+> секунду: сервер читает значение как 1 мкс и поднимает его до пола. Шлите
+> `int64(time.Second)`, а не голое число.
 
-**Стримы ждут ядро.** Обработчики зовут `waitForStarted` до всего остального:
-подписка во время старта ядра блокируется, а не падает. Клиент может открывать
-свои стримы сразу после подключения.
+**Стримы ждут только стартующее ядро.** Подписка, сделанная в состоянии `STARTING`,
+блокируется, пока ядро не поднимется. Если ядро остановлено или не стартовало, вызов
+сразу возвращает `Unknown` с текстом `invalid argument`. Так ведут себя
+`SubscribeConnections`, `SubscribeDNSQueries`, `SubscribeGroups` и
+`SubscribeOutbounds`. `SubscribeServiceStatus`, `SubscribeStatus` и `SubscribeLog`
+работают и без ядра: следите за `SubscribeServiceStatus` и открывайте остальные по
+`STARTED`.
 
-**Нет ядра — нет учёта соединений.** Если у инстанса нет `trafficManager`,
-`SubscribeConnections` вернёт `Unimplemented`. От случая с build-тегом это
-отличается только контекстом. Поэтому не трактуй `Unimplemented` как «не та
-сборка», пока не проверил, запущено ли ядро вообще.
+**Перезапуск ядра закрывает два стрима.** Apply, остановка и запуск заменяют инстанс
+ядра, и `SubscribeConnections` и `SubscribeDNSQueries` прежнего инстанса
+заканчиваются без ошибки (`io.EOF`). Подпишитесь заново после `STARTED`. Остальные
+стримы продолжаются.
 
-**Обрыв стрима означает, что твоё состояние протухло.** При ошибке `Recv`
-ни одно запомненное соединение больше не подтверждено, и таблицу нужно сбросить.
-Если её удержать, давно закрытые соединения будут показаны живыми.
+**У `Unimplemented` две причины.** Первая — сборка без тега. Вторая — ядро без учёта
+соединений или DNS-запросов, с текстом `connection tracking not available` или
+`DNS query tracking not available`. Различайте их по тексту.
+
+**Обрыв стрима означает, что ваше состояние устарело.** Когда `Recv` закончился, ни
+одно запомненное соединение больше не подтверждено, и таблицу нужно сбросить. Если её
+оставить, давно закрытые соединения будут показаны живыми.
 
 ## Плоскость соединений
 
 ### `SubscribeConnections(SubscribeConnectionsRequest) → stream ConnectionEvents`
 
 **Это протокол дельт, а не повторяющийся снимок.** Каждый `ConnectionEvents`
-несёт то, что изменилось, а не текущий список соединений. Принять его за список —
-самая частая ошибка.
+несёт то, что изменилось, а не текущий список соединений.
 
 ```
 ConnectionEvents { repeated ConnectionEvent events; bool reset; }
@@ -152,15 +176,13 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `type` | enum | `CONNECTION_EVENT_NEW` (0) \| `CONNECTION_EVENT_UPDATE` (1) \| `CONNECTION_EVENT_CLOSED` (2) |
 | `id` | string | UUID соединения — ключ индексации, есть в каждом событии |
 | `connection` | `Connection` | полный объект на `NEW`, всегда `nil` на `UPDATE`, может быть `nil` на `CLOSED` ([когда](#набор-полей-зависит-от-типа-события)) |
-| `uplinkDelta` / `downlinkDelta` | int64 | байты с прошлого тика (не скорость), только на `UPDATE` |
+| `uplinkDelta` / `downlinkDelta` | int64 | байты с прошлого тика (не скорость), на `UPDATE` и на повторном `NEW` |
 | `closedAt` | int64 | Unix-миллисекунды, только на `CLOSED` |
-| `ConnectionEvents.reset` | bool | этот кадр заменяет всю твою таблицу |
+| `ConnectionEvents.reset` | bool | этот кадр заменяет всю вашу таблицу |
 
 **Первый кадр несёт `reset = true`** и содержит всё текущее состояние пачкой
-`NEW`-событий: каждое активное соединение и недавно закрытые (уже с `closedAt`).
-`reset` приходит и посреди стрима, когда ядро перезапустилось под клиентом:
-`apply`, Start/Stop. По `reset` очищай таблицу до применения событий из того же
-кадра.
+`NEW`-событий: каждое активное соединение и недавно закрытые (уже с `closedAt`, до
+1000 штук). По `reset` очищайте таблицу до применения событий из того же кадра.
 
 Дальнейшие кадры приходят по двум расписаниям. Когда ядро открывает или
 закрывает соединение, кадр уходит немедленно; такие события сливаются пачкой,
@@ -171,7 +193,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 
 | Тип события | `connection` | `uplinkDelta` / `downlinkDelta` | `closedAt` |
 |---|---|---|---|
-| `NEW` | полный объект | — | — |
+| `NEW` | полный объект | пусто; на повторном `NEW` — дельта с прошлого тика, уже учтённая в итогах объекта | — |
 | `UPDATE` | всегда `nil` | дельта с прошлого тика | — |
 | `CLOSED` | обычно полный, может быть `nil` | — | заполнен |
 
@@ -180,32 +202,34 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 покажет соединения, у которых трафик никогда не набегает. Счётчики трафика
 клиент обязан вести сам: прибавлять дельты к итогам из события `NEW`.
 
+**`NEW` может прийти повторно для уже известного соединения.** Группа в режиме
+`balancer` выбирает узел уже после объявления соединения. Тогда сервер шлёт соединение
+ещё раз, с выбранным узлом в `outbound` и `chainList`. Замените строку целиком и не
+прибавляйте дельты этого события: в итогах объекта они уже есть.
+
 **У `CLOSED` соединение может быть `nil`**, когда метаданные уже недоступны.
-`id` и `closedAt` есть всегда, поэтому удаляй по `id`, а не по вложенному
+`id` и `closedAt` есть всегда, поэтому удаляйте по `id`, а не по вложенному
 объекту.
 
-**Соединение может закрыться так, что событие до тебя не дойдёт.** Бывает, что
-соединение исчезло из активного набора между тиками и не породило события
-подписки. Тогда сервер синтезирует `CLOSED` на следующем тике. `closedAt` в нём
-равен текущему моменту, а не реальному времени закрытия. `connection` заполнен,
-только если соединение ещё было в кольце закрытых. Считай `closedAt`
-приблизительным.
+**Событие закрытия может прийти позже самого закрытия.** Если соединение исчезло из
+активного набора без события подписки, сервер шлёт `CLOSED` на следующем тике. Для
+соединения из последних 1000 закрытых в нём время закрытия и полный объект. Для
+остальных `closedAt` — текущий момент, а `connection` — `nil`.
 
 **`UPDATE` с нулевой дельтой осмыслен.** Он помечает соединение, которое
 передавало данные и перестало. По этому фронту клиент опускает скорость строки в
 ноль, а не оставляет навсегда последнее ненулевое значение. Простаивающие
 соединения, которые вообще не двигались, событий не порождают.
 
-**Счётчики могут идти назад.** Идентификаторы соединений переиспользуются.
-Увидев отрицательную дельту, сервер переустанавливает базу и шлёт нулевой
-`UPDATE` вместо отрицательного. Отрицательной дельты клиент не получит никогда,
-но считать итоги монотонными для уже виденного `id` не должен.
+**Отрицательная дельта не приходит.** Когда счётчик уменьшился, сервер берёт новое
+значение за базу и шлёт нулевой `UPDATE`, если соединение передавало данные, а если
+нет — ничего.
 
 ### `Connection`
 
 | Поле | Тип | Смысл |
 |---|---|---|
-| `id` | string | UUID; ключ для `CloseConnection` и для твоей собственной таблицы |
+| `id` | string | UUID; ключ для `CloseConnection` и для вашей таблицы |
 | `inbound`, `inboundType` | string | какой inbound принял соединение |
 | `network` | string | `tcp` / `udp` |
 | `ipVersion` | int32 | 4 или 6 |
@@ -214,20 +238,19 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `protocol` | string | сниффнутый прикладной протокол (`http`, `tls`, `quic`, …) |
 | `user` | string | пользователь inbound-авторизации, если она есть |
 | `createdAt`, `closedAt` | int64 | Unix-миллисекунды; `closedAt` = 0, пока открыто |
-| `uplink`, `downlink` | int64 | текущая скорость (байт/с) |
+| `uplink`, `downlink` | int64 | байты с прошлого тика, заполнены только в повторном `NEW`, иначе `0`; скорость считайте по дельтам |
 | `uplinkTotal`, `downlinkTotal` | int64 | байты, накопленные этим соединением |
 | `rule` | string | сработавшее правило, отрисованное строкой; структура — в `GetRules` |
 | `outbound`, `outboundType` | string | итоговый outbound |
-| `chainList` | repeated string | цепочка outbound'ов, изнутри наружу |
+| `chainList` | repeated string | сначала итоговый outbound, затем группы, которые к нему привели, от внутренней к внешней |
 | `detourList` | repeated string | **lx**: хвост транспортного detour'а итогового outbound'а |
 | `processInfo` | `ProcessInfo` | `processId` (uint32), `userId` (int32), `userName`, `processPath`, `packageNames` (repeated) |
 | `fromOutbound` | string | выставлен, когда соединение породил сам outbound |
 
-**`chainList` не включает detour по замыслу**, поэтому форк добавляет
-`detourList`. Порядок: итоговый outbound → наружу. Для outbound'ов без detour
+**`chainList` не содержит detour**: форк отдаёт его в `detourList`. Порядок: итоговый outbound → наружу. Для outbound'ов без detour
 поле пустое. Профайлеру, который показывает весь путь, нужны оба списка, склеенные.
 
-**`domain` против `destination`.** Клиенту, которому нужно знать хост, следует
+**`domain` и `destination`.** Клиенту, которому нужно знать хост, следует
 брать `domain`, а при пустом — хостовую часть `destination`. Так делает лаунчер
 в `ProtoConnToClash` (`singbox-launcher/internal/traffic/grpc_tracker.go`).
 
@@ -245,7 +268,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 машине файл лога лежит на чужой файловой системе, а Clash API `/connections`
 наружу не смотрит.
 
-У запроса одно поле: `includeAnswers` (bool). Ставь `true`, чтобы получать записи
+У запроса одно поле: `includeAnswers` (bool). Поставьте `true`, чтобы получать записи
 ответа в `answers`.
 
 | Поле | Тип | Смысл |
@@ -255,7 +278,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `rcode` | int32 | код ответа; `-1`, когда ответа не было вовсе |
 | `ttl` | uint32 | TTL ответа, секунды |
 | `source` | string | глагол резолвера: `exchanged` / `cached` / `optimistic` / `refreshed` / `failed` |
-| `failed` | bool | true на таймаут / SERVFAIL / отказ — ошибки полноправны |
+| `failed` | bool | true на таймаут / SERVFAIL / отказ; неудачный запрос приходит таким же событием, как остальные |
 | `error` | string | детали ошибки, когда `failed` |
 | `answers` | repeated `DnsAnswer` | `{name, type (uint32), rdata, ttl (uint32)}` в проводном порядке; только при `includeAnswers` |
 | `dnsServer` | string | какой транспорт (тег DNS-сервера) разрешил запрос |
@@ -264,38 +287,37 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `processInfo` | `ProcessInfo` | привязка к приложению — пакет / uid |
 | `dnsGroupPath` | repeated string | вложенность групп, изнутри наружу; пусто = группа не участвовала |
 | `attempts` | repeated `DnsGroupAttempt` | хронология проб на момент ответа: `{server, serverType, outcome, rttMs (uint32)}` |
-| `fanned` | bool | был задействован веер (rescue / election / parallel) |
-| `survival` | bool | ответ пришёл от наименее грязного сервера, когда чистых не было |
+| `fanned` | bool | запрос ушёл нескольким участникам сразу (rescue / election / parallel) |
+| `survival` | bool | ответ дал сервер с наименьшим числом ошибок, когда серверов без ошибок не было |
 
 Словарь `DnsGroupAttempt.outcome`: `answered` \| `timeout` \| `network_error` \|
 `servfail`. `answered` включает NXDOMAIN и пустые ответы: это валидные ответы,
 а не ошибки.
 
 **CNAME-цепочки берутся из `answers`.** Записи ответа идут в проводном порядке:
-сначала CNAME-переходы, затем A/AAAA. Пройди их по порядку, и цепочка
+сначала CNAME-переходы, затем A/AAAA. Пройдите их по порядку, и цепочка
 восстановится. Отдельного поля CNAME нет, и оно не нужно. Лаунчер делает это в
-`core/services/lxd_remote_transport.go` (см. `dnsTypeCNAME`).
+`core/services/dns_query.go` (см. `dnsTypeCNAME`).
 
 **Пустой `outbound` — это состояние, а не баг.** Он означает, что запрос не
 покидал устройство: ответ из кеша либо оптимистичный. Пустой `dnsGroupPath` так
-же означает, что запрос не шёл через DNS-группу. Прежде чем подозревать ядро,
-сверься с семантикой SPEC.
+же означает, что запрос не шёл через DNS-группу.
 
-**`attempts` — снимок, а не вся правда.** В нём намеренно нет участников веера,
-которые ответили уже после возврата ответа. Полная картина — в `GetDNSGroups`.
+**`attempts` — снимок на момент ответа.** В нём нет участников, которые ответили уже
+после возврата ответа. Полная картина — в `GetDNSGroups`.
 
 ## Вспомогательные RPC
 
 | RPC | Зачем |
 |---|---|
-| `SubscribeStatus(interval) → stream Status` | память, горутины, `connectionsIn`/`connectionsOut`, скорость и итоги — шапка профайлера |
-| `GetStartedAt → StartedAt` | время старта ядра, для uptime |
-| `GetRules → RuleList` | **lx**: структурные правила — раскрывает `Connection.rule` |
+| `SubscribeStatus(interval) → stream Status` | память, горутины, `connectionsIn`/`connectionsOut`, трафик за тик и итоги — шапка профайлера |
+| `GetStartedAt → StartedAt` | время старта ядра, для uptime; отрицательное, пока ядро не работает |
+| `GetRules → RuleList` | **lx**: структурные правила со счётчиками срабатываний — раскрывает `Connection.rule` |
 | `GetGroups → Groups` / `SubscribeGroups` | **lx** (`GetGroups`) / апстрим (стрим) — список групп: не больше 10 узлов на группу, без состояния проверки, штрафов и настроек |
 | `GetGroup(tag) → Group` | **lx**: одна группа целиком — все узлы со штрафами, состояние проверки, настройки; пустой тег — `InvalidArgument`, неизвестный — `NotFound` |
-| `GetOutbounds → OutboundList` | **lx**: теги outbound'ов, чтобы раскрывать элементы цепочки; состояние WG/AWG (`endpointState`); у Tailscale `up`/`disabled`/`down` |
-| `GetWireGuardStatus(tag) → WireGuardEndpointStatus` | **lx**: один WG/AWG-endpoint — состояние устройства и по каждому пиру последний хендшейк, адрес, трафик |
-| `GetTailscaleStatus(endpointTag) → TailscaleEndpointStatus` | **lx**: один Tailscale-endpoint, свежий снимок: путь к каждому пиру (direct / peer relay / DERP), хендшейк, предупреждения бэкенда |
+| `GetOutbounds → OutboundList` | **lx**: теги outbound'ов, чтобы раскрывать элементы цепочки; состояние WG/AWG (`endpointState`); у Tailscale `up`/`down`/`disabled`/`failed` |
+| `GetWireGuardStatus(tag) → WireGuardEndpointStatus` | **lx**: один WG/AWG-endpoint — состояние устройства и по каждому пиру последнее рукопожатие, адрес, трафик |
+| `GetTailscaleStatus(endpointTag) → TailscaleEndpointStatus` | **lx**: один Tailscale-endpoint, свежий снимок: путь к каждому пиру (direct / peer relay / DERP), рукопожатие, предупреждения бэкенда |
 | `SubscribeTaildropInbox(endpointTag) → stream TaildropInbox` | апстрим; **lx**: у полученного файла `senderID` — stable node ID отправителя, пустой для файлов, лежавших до перезапуска ядра |
 | `GetPool(GetPoolRequest) → PoolList` | **lx**: состояние ротации балансируемой urltest-группы |
 | `GetDNSGroups → DnsGroupList` | **lx**: полное состояние DNS-групп |
@@ -305,18 +327,34 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `URLTestOutbound → delay` | **lx**: проба одного узла; результат не попадает в запись задержки в ядре |
 | `GetURLViaOutbound → body` | **lx**: проба с возвратом тела ответа — какой exit-IP даёт этот узел |
 | `GetChainStatus(tag) → ChainState` | **lx**: состояние одного outbound'а `chain` — по позициям разрешённый узел, `transparent`, `disabled`, ошибки; счётчики дозвонов и ошибок |
+| `StartConnectionTest → stream ConnectionTestProgress` | **lx**: проверяет один URL тем путём, которым идёт трафик приложения, и отдаёт этапы: DNS, правила, группы, дозвон, HTTP. Последнее сообщение — итог с первопричиной ([lx-observability.ru.md](lx-observability.ru.md#тесты)) |
 | `SubscribeLog(SubscribeLogRequest) → stream Log` | лог ядра, не демона; лог демона отдаёт admin REST ([lxd-daemon.ru.md](lxd-daemon.ru.md)); **lx**: с `structured` каждая строка приходит отдельными значениями, см. `Log.Message` ниже |
 
 `Status.trafficAvailable` отличает «нулевой трафик» от «учёт трафика
 недоступен». Когда там `false`, нули рисовать не нужно.
 
+### Апстримные RPC состояния ядра и управления
+
+Эти RPC пришли из апстрима и работают в любой сборке:
+
+| RPC | Зачем |
+|---|---|
+| `GetVersion → Version` | версия ядра и API |
+| `SubscribeServiceStatus → stream ServiceStatus` | состояние ядра и его смены; стрим переживает apply |
+| `GetDefaultLogLevel`, `ClearLogs` | уровень лога из конфига; очистка строк, которые хранятся для новых подписчиков `SubscribeLog` |
+| `GetClashModeStatus`, `SubscribeClashMode`, `SetClashMode` | список режимов Clash и текущий, его смены, переключение |
+| `URLTest`, `SelectOutbound`, `SetGroupExpand` | запустить проверку группы, выбрать узел в селекторе, запомнить разворот группы в UI |
+| `SubscribeOutbounds → stream OutboundList` | список outbound'ов и endpoint'ов с последней задержкой; состояния endpoint'ов в нём нет, его отдаёт только `GetOutbounds` |
+| `StartNetworkQualityTest`, `StartSTUNTest` | тест скорости и отзывчивости, тест типа NAT; в сборке с `with_lx_command` пустой `outboundTag` ведёт тест по правилам маршрутизации |
+| `GetDeprecatedWarnings`, `SubscribeNotifications` | предупреждения об устаревших опциях конфига, уведомления ядра |
+
 ### Справочник полей сообщений
 
 Формы ответов вспомогательных RPC.
 
-**`Log.Message`** (`SubscribeLog`) — одна строка журнала. На пустой запрос строка
+**`Log.Message`** (`SubscribeLog`) — одна строка лога. На пустой запрос строка
 приходит целиком; `structured = true` в запросе просит отдельные значения
-([строка журнала объектом](../SPECS/TASKS/192-PLATFORM_LOG_ENTRY/SPEC.ru.md)):
+([строка лога объектом](../SPECS/TASKS/192-PLATFORM_LOG_ENTRY/SPEC.ru.md)):
 
 | Поле | Тип | Пустой запрос | `structured` |
 |---|---|---|---|
@@ -326,7 +364,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `tag` | string | пусто | часть ядра, которая её записала (`dns`, `outbound/vless[proxy-1]`); бывает пустой |
 | `connectionID` | uint32 | 0 | номер соединения; 0 = строка не о соединении |
 | `connectionStartUnixMilli` | int64 | 0 | когда это соединение началось, мс; 0, если его нет |
-| `sinceStartMilli` | int64 | 0 | от старта ядра до строки, мс — то, что в целой строке стоит как `[0012]`; 0 у строки, которая пришла не через журнал ядра |
+| `sinceStartMilli` | int64 | 0 | от старта ядра до строки, мс — то, что в целой строке стоит как `[0012]`; 0 у строки, которая пришла не через лог ядра |
 
 Ядро, которое не знает `structured`, пропускает его и шлёт строку целиком:
 `timeUnixMilli` тогда 0, такую строку показывайте как одну.
@@ -336,16 +374,30 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | Поле | Тип | Смысл |
 |---|---|---|
 | `memory` | uint64 | резидентная память процесса ядра, байты |
+| `memoryRuntime` | uint64 | **lx**: память, которую держит рантайм Go, байты; её ограничивает лимит памяти Go |
 | `goroutines` | int32 | число живых горутин |
 | `connectionsIn` / `connectionsOut` | int32 | активные in / out соединения |
 | `trafficAvailable` | bool | false = учёт выключен; байтовые поля нулями не рисовать |
-| `uplink` / `downlink` | int64 | текущая скорость, байт/с |
+| `uplink` / `downlink` | int64 | байты с прошлого кадра; равны байт/с только при интервале 1 с |
 | `uplinkTotal` / `downlinkTotal` | int64 | байты с момента старта ядра |
 
 **`ServiceStatus`** (`SubscribeServiceStatus`): enum `status`
 `IDLE|STARTING|STARTED|STOPPING|FATAL` плюс `errorMessage` (заполнен на `FATAL`).
 **`Version`** (`GetVersion`): `version` (string), `apiVersion` (int32).
 **`StartedAt`** (`GetStartedAt`): `startedAt` (int64, Unix мс).
+
+**`Rule`** (`GetRules` → `RuleList.rules`) — **lx**. Сначала идут route-правила, затем
+DNS-правила; последняя запись каждого списка — его финал:
+
+| Поле | Тип | Смысл |
+|---|---|---|
+| `type` | string | `default`, `logical` или `final` у последней записи |
+| `payload` | string | условия текстом; у `final` — тег outbound'а или DNS-сервера |
+| `action` | string | что делает правило |
+| `isDNS` | bool | `false` — `route.rules`, `true` — `dns.rules` |
+| `index` | int32 | позиция в этом списке работающего конфига; у `final` — число правил |
+| `matchCount` | uint64 | срабатывания с момента старта ядра |
+| `upload` / `download` | int64 | байты соединений, которым правило выбрало маршрут, закрытых и открытых; `0` у DNS-правил |
 
 **`Group`** / **`GroupItem`** (`GetGroups` / `SubscribeGroups` / `GetGroup`):
 
@@ -360,7 +412,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 |---|---|---|
 | `Group.tag`, `Group.type` | string | тег группы и её вид (`selector` / `urltest`) |
 | `Group.selectable` | bool | применим ли `SelectOutbound` |
-| `Group.selected` | string | текущий узел; для `balancer` — только подсказка, ротацию читай в `GetPool` |
+| `Group.selected` | string | текущий узел; для `balancer` — только подсказка, ротацию читайте в `GetPool` |
 | `Group.isExpand` | bool | состояние разворота в UI |
 | `Group.mode` | string | **lx**: `fastest` / `balancer` / `failover`; пусто для не-urltest групп |
 | `Group.selected_udp` | string | **lx** (`with_lx_command`): узел для UDP; заполняется только в `fastest` и только когда отличается от `selected` |
@@ -375,9 +427,11 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `Group.items_total` | int32 | **lx** (`with_lx_command`): сколько узлов в группе |
 | `Group.pool_size` | int32 | **lx** (`with_lx_command`): `balancer` — сколько узлов сейчас в пуле ротации (состав — `GetPool`); `0` в остальных режимах |
 | `GroupItem.tag`, `GroupItem.type` | string | тег и тип узла |
-| `GroupItem.urlTestTime` | int64 | Unix мс последней пробы |
+| `GroupItem.urlTestTime` | int64 | Unix-секунды последней пробы |
 | `GroupItem.urlTestDelay` | int32 | задержка последней пробы в мс; `0` = мёртв / не измерен |
 | `GroupItem.penalties` | int32 | **lx** (`with_lx_command`), *только GetGroup*: штрафы узла в этой группе с учётом половинения; `0` вне `fastest`. С `3` узел плохой и стоит ниже хороших ([lx-urltest.ru.md §2](lx-urltest.ru.md#ошибки-соединений-и-штрафы)) |
+| `GroupItem.endpointState` | string | **lx**, только `GetOutbounds`: WG/AWG — `never_built`, `building`, `up`, `asleep`, `torn_down`, `down`, `disabled`; Tailscale — `up`, `down`, `disabled`, `failed`; у прочих outbound'ов пусто |
+| `GroupItem.idleSinceSeconds` | int64 | **lx**, только `GetOutbounds`: секунды с последнего дозвона через endpoint |
 
 **`PoolSlot`** (`GetPool` → `PoolList.slots`) — **lx**:
 
@@ -386,9 +440,45 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `slot` | uint32 | фиксированный индекс слота в ротации |
 | `tag` | string | узел, сейчас стоящий в этом слоте |
 | `delay` | uint32 | результат последнего теста в мс; `0` = мёртв / не измерен (живой узел сервер прижимает к ≥ 1) |
+| `quarantined` | bool | узел выведен из ротации, потому что отказывает чаще соседей; до следующей проверки или смены сети |
+| `connections`, `confirmedFailures` | uint32 | соединения и подтверждённые отказы узла в этом слоте; оба делятся пополам, когда `connections` доходит до 256 |
 
-Не-`balancer` группа возвращает пустой список `slots`: «пула тут нет», а не
-ошибка.
+`PoolList` несёт и состояние группы: `shiftedKeys` — ключи, сдвинутые со своего
+слота, `markedKeys` — ключи с пометкой «проблема адреса», `frozen` и `frozenSeconds` —
+самовосстановление пока не делает выводов после пробуждения или смены сети
+([самовосстановление пула](lx-urltest.ru.md#самовосстановление-пула)).
+
+Не-`balancer` группа и неизвестный тег возвращают пустой список `slots`: «пула тут
+нет», а не ошибка.
+
+**`WireGuardEndpointStatus`** (`GetWireGuardStatus`) — **lx**: `endpointTag`,
+`endpointState` и `idleSinceSeconds`, как в `GroupItem`, и `peers` в порядке конфига;
+список пуст, пока устройства нет. Вызов не собирает и не будит устройство.
+
+| Поле `PeerStatus` | Тип | Смысл |
+|---|---|---|
+| `publicKey` | string | base64, как `public_key` в конфиге |
+| `endpoint` | string | последний известный `ip:port` пира; пусто, пока неизвестен |
+| `lastHandshakeUnix` | int64 | Unix-секунды последнего рукопожатия текущей сессии; `0` = ещё не было |
+| `rxBytes`, `txBytes` | int64 | байты с момента сборки устройства, со служебным трафиком |
+| `sessionRxBytes`, `sessionTxBytes` | int64 | байты с начала текущей сессии: сборки, пробуждения или включения |
+
+**`TailscaleEndpointStatus`** (`GetTailscaleStatus`) — апстримное сообщение из
+`SubscribeTailscaleStatus`; форк добавляет `health` — предупреждения бэкенда, пусто,
+когда всё в порядке, — и поля `TailscalePeer`:
+
+| Поле | Тип | Смысл |
+|---|---|---|
+| `path` | enum | путь к пиру сейчас: `NONE`, `DIRECT`, `PEER_RELAY`, `DERP` (с префиксом `TAILSCALE_PEER_PATH_`) |
+| `endpoint` | string | `ip:port` прямого пути; иначе пусто |
+| `peerRelay` | string | `ip:port:vni` peer relay; иначе пусто |
+| `derpRegionCode` | string | домашний DERP-регион пира, заполнен и при прямом пути |
+| `lastHandshake` | int64 | Unix-секунды последнего рукопожатия WireGuard; `0` = ещё не было |
+
+**`ChainState`** (`GetChainStatus`) — **lx**: `tag`, `dials` и `errors` всей цепочки и
+`positions` в порядке прохождения пакета: `tag`, `isGroup`, `now` (узел, в который
+позиция разрешается), `transparent` (`direct`, который передаёт дозвон хопу ниже),
+`disabled`, `errors`.
 
 **`DnsGroupState`** / **`DnsGroupMember`** (`GetDNSGroups`) — **lx**:
 
@@ -404,8 +494,10 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `DnsGroupMember.lastRttMs` | uint32 | последняя успешная проба; `0` = не измерялась |
 
 **`URLTestOutbound`** (**lx**) — запрос `{outboundTag, link, timeout}`, ответ
-`{delay (uint32, мс), error}`. `timeout` — в миллисекундах; `0` = без доп.
-дедлайна (ограничено только вызовом). При неудаче `delay` не задан, `error` заполнен. Проба не
+`{delay (uint32, мс), error}`. `timeout` — в миллисекундах; `0` = без
+дополнительного дедлайна (ограничено только вызовом). Судите об исходе по `error`: при
+пустом `error` задержка `0` — это успех быстрее 1 мс. Неизвестный тег тоже приходит в
+`error`. Проба не
 пишет и не стирает запись задержки в ядре: задержка приходит только в этом ответе, в
 `SubscribeGroups` и `SubscribeOutbounds` она не появляется, а неудачная проба не меняет живость
 узла для групп.
@@ -428,14 +520,19 @@ warp-статус даёт этот узел:
 | `body` | bytes | тело ответа; bytes, а не string, потому что произвольный endpoint не гарантирует UTF-8 |
 | `truncated` | bool | тело упёрлось в `maxBytes` и обрезано |
 | `contentType` | string | `Content-Type` ответа |
-| `remoteAddr` | string | exit-адрес, с которого ушёл запрос |
+| `remoteAddr` | string | адрес цели, к которому запрос подключился через узел, после редиректов; это не exit-IP узла, его называет тело ответа |
 | `elapsedMs` | uint32 | round-trip время |
-| `error` | string | заполнен, когда запрос не завершился (неизвестный тег, dial/TLS-сбой, таймаут) |
+| `error` | string | заполнен, когда запрос не завершился (неизвестный тег, сбой дозвона или TLS, таймаут); код вроде 403 — результат, а не ошибка |
+| `responseHeaders` | repeated `{key, value}` | заголовки итогового ответа |
+| `headersTruncated` | bool | заголовки не поместились в 16 KiB, бюджет один на все ответы |
+| `redirects` | repeated `GetURLRedirect` | редиректы до итогового ответа: `link`, `httpStatus`, `location`, `remoteAddr`, `responseHeaders`; не больше 10 |
+
+Метод запроса всегда `GET`.
 
 **`RunningConfig`** (`GetRunningConfig`, **lx**): единственное поле `content`
 (string) — каноническая сериализация опций, из которых ядро собралось
 (post-override). Она не совпадает байт-в-байт с текстом профиля, который прислал
-клиент: отличаются порядок полей, `omitempty`, `[]`→`null`. Сравнивай
+клиент: отличаются порядок полей, `omitempty`, `[]`→`null`. Сравнивайте
 семантически, а не текстово. `GetEffectiveConfig` отдаёт то же сообщение с
 конфигом после lx-предобработки, в той же каноничной форме.
 
@@ -446,17 +543,18 @@ warp-статус даёт этот узел:
 применения, применённый к `original`, он даёт `effective`; поля — в
 [lx-observability.ru.md](lx-observability.ru.md).
 
-## observability-api-lx
+## Что форк меняет в апстримном API
 
-Что форк делает с этой плоскостью относительно апстримного sing-box.
+Отличия этой плоскости от апстримного sing-box: добавленные RPC, добавленные поля и
+изменённое поведение.
 
 ### Добавлено
 
-Пятнадцать RPC за `with_lx_command`, все отсутствуют в апстриме:
+Шестнадцать RPC наблюдаемости за `with_lx_command`, в апстриме их нет:
 
 | RPC | Зачем |
 |---|---|
-| `SubscribeDNSQueries` | структурный DNS-стрим; ошибки полноправны; заменяет разбор лога |
+| `SubscribeDNSQueries` | структурный DNS-стрим вместе с ошибками; заменяет разбор лога |
 | `GetRules` | таблица правил, чтобы раскрывать `Connection.rule` |
 | `GetGroups`, `GetOutbounds` | разовое чтение там, где апстрим даёт только стримы |
 | `GetGroup` | одна группа целиком, для её свойств: то, чего нет в списке |
@@ -468,6 +566,7 @@ warp-статус даёт этот узел:
 | `URLTestOutbound` | проба одного узла с возвратом задержки |
 | `GetURLViaOutbound` | проба одного узла с возвратом тела ответа |
 | `GetChainStatus` | состояние одного outbound'а `chain` по тегу |
+| `StartConnectionTest` | путь одного соединения этап за этапом |
 
 ### Расширено
 
@@ -476,8 +575,14 @@ proto-дополнения: апстримные клиенты их игнор�
 
 | Сообщение | Поле | Зачем |
 |---|---|---|
-| `Connection` | `detourList` | хвост транспортного detour'а, который `chainList` не несёт по замыслу |
-| `Group` | `mode` | `fastest` / `balancer` / `failover`; для не-urltest групп пусто, поэтому поле заодно показывает, балансируется ли группа, без вызова гейтованного `GetPool` |
+| `Connection` | `detourList` | хвост транспортного detour'а, которого нет в `chainList` |
+| `Status` | `memoryRuntime` | память рантайма Go отдельно от резидентной памяти процесса |
+| `Log.Message` | `timeUnixMilli`, `tag`, `connectionID`, `connectionStartUnixMilli`, `sinceStartMilli` | строка лога отдельными значениями, для подписчика, который попросил `structured` |
+| `GroupItem` | `endpointState`, `idleSinceSeconds` | состояние WG/AWG- или Tailscale-endpoint'а в `GetOutbounds` |
+| `TailscaleEndpointStatus`, `TailscalePeer` | `health`; `path`, `endpoint`, `peerRelay`, `derpRegionCode`, `lastHandshake` | предупреждения бэкенда и путь к каждому пиру |
+| `TaildropFile` | `senderID` | stable node ID отправителя |
+| `STUNTestProgress` | `stage`, `routed`, `rootCause`, `stagesTruncated` | этапы STUN-теста, который идёт по правилам |
+| `Group` | `mode` | `fastest` / `balancer` / `failover`; для не-urltest групп пусто, поэтому поле заодно показывает, балансируется ли группа, без вызова `GetPool`, который есть не в каждой сборке |
 | `Group` | `selected_udp` | узел для UDP группы `fastest`, когда он отличается от `selected`; иначе и вне `fastest` пусто; сборка с `with_lx_command` |
 | `Group` | `tolerance`, `hold`, `interval_seconds` | настройки группы, которые нужны интерфейсу, чтобы объяснить выбор: порог, удержание, период проверки; сборка с `with_lx_command` |
 | `Group` | `check_running`, `check_forced`, `check_urgent`, `last_check_time` | состояние проверки группы: идёт ли, принудительная ли, было ли срочное переключение, когда кончилась последняя проверка; сборка с `with_lx_command`. С `v1.14.8-lx.51` только в `GetGroup` |
@@ -490,23 +595,24 @@ proto-дополнения: апстримные клиенты их игнор�
 
 | Что | Изменение |
 |---|---|
-| `Subscribe*.interval` | прижимается к полу в 200 мс с предупреждением, в котором названа единица. Апстрим брал что дадут, из-за чего клиент мог раскрутить CPU (`fca1d367e`) |
-| `Group.selected` | при `mode: balancer` единственного текущего узла нет. Поле несёт последний узел, который случайно выбрал балансировщик; считай это подсказкой, а состояние ротации читай в `GetPool` |
+| `Subscribe*.interval` | прижимается к полу в 200 мс с предупреждением, в котором названа единица; апстрим берёт любое значение |
+| `Group.selected` | при `mode: balancer` единственного текущего узла нет. Поле несёт последний узел, который выбрал балансировщик; считайте это подсказкой, а состояние ротации читайте в `GetPool` |
 | `GetGroups` / `SubscribeGroups` | с `v1.14.8-lx.51` не больше 10 узлов на группу, выбранный первым; `tolerance`, `hold`, `interval_seconds`, состояние проверки и штрафы не заполняются, их читают из `GetGroup`. Только в сборке с `with_lx_command`: без неё `GetGroup` нет и список остаётся полным |
 
 ## Удалённую машину профилируют только через gRPC
 
 Удалённая lxd-машина отдаёт наружу только эту gRPC-плоскость. Её Clash API
-недостижим, а `sing-box.log` лежит на файловой системе, к которой у тебя нет
+недостижим, а `sing-box.log` лежит на файловой системе, к которой у вас нет
 доступа. Вызовы ниже заменяют и то, и другое.
 
 ```
-один раз на старте:
+один раз после STARTED:
   GetRules            → таблица правил, чтобы раскрывать Connection.rule
   GetOutbounds        → таблица тегов, чтобы раскрывать цепочки
   GetStartedAt        → база отсчёта uptime
 
 стримы, держатся открытыми:
+  SubscribeServiceStatus{}                             → состояние ядра: когда переоткрыть остальные
   SubscribeConnections{interval: int64(time.Second)}   → таблица соединений
   SubscribeDNSQueries{includeAnswers: true}            → DNS + CNAME-цепочки
   SubscribeStatus{interval: int64(time.Second)}        → итоги, горутины, память
@@ -516,19 +622,21 @@ proto-дополнения: апстримные клиенты их игнор�
   GetURLViaOutbound{outboundTag, link}                 → что видит этот узел
 ```
 
-Четыре инварианта клиента; нарушение каждого уже приводило к ошибкам:
+Четыре правила клиента:
 
-1. Держи таблицу по ключу `id`. `NEW` вставляет, `UPDATE` прибавляет дельты
-   к накопленным итогам (объекта соединения в событии нет), `CLOSED` удаляет.
-2. По `reset` и по любой ошибке стрима таблицу очищать.
-3. Отличай «данных ещё нет» от «соединений нет». Пустая таблица до первого
+1. Держите таблицу по ключу `id`. `NEW` вставляет или заменяет строку, `UPDATE`
+   прибавляет дельты к накопленным итогам (объекта соединения в событии нет),
+   `CLOSED` удаляет.
+2. По `reset` и по любому завершению стрима очищайте таблицу.
+3. Отличайте «данных ещё нет» от «соединений нет». Пустая таблица до первого
    кадра не означает пустую машину. Если рисовать её нулём, график падает в ноль
    на каждом переподключении. Лаунчер отслеживает это флагом `live` в `ConnTracker`.
-4. Интервалы слать как `int64(time.Second)`, а не `1000`.
+4. Шлите интервалы как `int64(time.Second)`, а не `1000`.
 
 Рабочий клиент такой формы есть в лаунчере:
 `internal/traffic/grpc_tracker.go` (таблица),
-`core/services/lxd_remote_transport.go` (удалённый стрим и разбор DNS).
+`core/services/lxd_remote_transport.go` (удалённый стрим),
+`core/services/dns_query.go` (разбор DNS).
 
 ## Источники
 

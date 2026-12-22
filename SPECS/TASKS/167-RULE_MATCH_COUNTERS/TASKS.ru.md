@@ -1,4 +1,4 @@
-# TASKS 167 — счётчики срабатываний правил
+# TASKS: 167 — RULE_MATCH_COUNTERS
 
 > 🌐 English version: **[TASKS.md](TASKS.md)**.
 
@@ -27,6 +27,12 @@
 - [x] правки апстримных файлов отдельным коммитом за маркерами
 - [x] CI `lx-ci` зелёный на push (`239b2aeb9`)
 
+## Этап 4 — документация
+
+- [x] FEATURE 006, `SPECS/FEATURES/README.md`, Roadmap `SPECS/README.md`
+- [x] `docs-lx/lx-observability{,.ru}.md`, `docs-lx/lx-config{,.ru}.md`
+- [ ] экран Rules в LxBox — отдельная задача приложения; релиз ядра — `v1.14.4-lx.39`, пин — в приложении
+
 ## Этап 5 — финал, трафик, очередь (решение владельца 2026-11-29)
 
 - [x] финал в конце каждого списка: счёт в route (основной матчинг, П3) и DNS (legacy, проход), запись `final` в `GetRules`
@@ -36,9 +42,3 @@
 - [x] `./protocol/tun/` в шаге lx-ci с `with_lx_command`
 - [x] стенд очереди `auto_redirect` на NanoPi: вердикты считаются один раз; найдены границы drop и DNS-перехвата inbound (SPEC §6)
 - [x] бенчмарк на NanoPi (Cortex-A55): срабатывание 142 нс, закрытие соединения 165 нс, 0 аллокаций
-
-## Этап 4 — документация
-
-- [x] FEATURE 006, `SPECS/FEATURES/README.md`, Roadmap `SPECS/README.md`
-- [x] `docs-lx/lx-observability{,.ru}.md`, `docs-lx/lx-config{,.ru}.md`
-- [ ] экран Rules в LxBox — отдельная задача приложения; релиз ядра — `v1.14.4-lx.39`, пин — в приложении

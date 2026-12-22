@@ -13,4 +13,4 @@
    out of `go.sum`, an lx-ci step with the fork's order tests.
 4. The fork branches are pushed before the core branches.
 5. Docs: the lists of fork submodules (AGENTS, CONSTITUTION, IMPLEMENTATION_PROMPT, CONTRIBUTING,
-   README, task 004, runbook §1, §2a, §3), the HOTFIXES row, the changelog.
+   README, task [004](../004-BUILD_CI_RELEASE/SPEC.md), runbook §1, §2a, §3), the HOTFIXES row, the changelog.

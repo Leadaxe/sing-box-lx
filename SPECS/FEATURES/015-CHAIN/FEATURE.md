@@ -6,15 +6,30 @@
 |-------|-------|
 | Type | Product feature |
 | Build tag | `with_lx_chain` (chain state and the config handles — behind `with_lx_command`, see [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md)) |
-| State | ✅ Model rewritten by [165](../../TASKS/073-CHAIN/HISTORY.md#task-165): in `lx` since 2026-11-26, in releases since `v1.14.4-lx.37`; unit tests and the live stands `lx-test/chain` (shadowsocks hops, WireGuard on a position) green. Before: [073](../../TASKS/073-CHAIN/HISTORY.md#task-073) (link instances, see its HISTORY), [075](../../TASKS/073-CHAIN/HISTORY.md#task-075) |
+| State | ✅ In releases since `v1.14.4-lx.37`. Unit tests and the live stands `lx-test/chain` (shadowsocks hops, WireGuard on a position) pass |
+
+## Contents
+
+- [Purpose](#purpose)
+- [Controlled parameters](#controlled-parameters)
+- [Inputs](#inputs)
+- [Outputs](#outputs)
+- [Data flow](#data-flow)
+- [Rules and guarantees](#rules-and-guarantees)
+- [Boundaries](#boundaries)
+- [Tasks of the feature](#tasks-of-the-feature)
+- [Documentation](#documentation)
+- [Maintenance notes](#maintenance-notes)
 
 ## Purpose
 
-A multi-hop route `client → hop 1 → hop 2 → … → destination` by hand means giving every node a
-`detour` onto the one below, and a group (`selector`, `urltest`) cannot be "the hop below" for a
-whole set of nodes at once. An outbound of type `chain` is an ordered list of positions, each a
-node, an endpoint **or a group**; switching a group on any position changes the path without a
-restart. From the outside a chain is an ordinary outbound.
+An outbound of type `chain` leads a connection through an ordered list of positions
+`client → hop 1 → hop 2 → … → destination`. A position is a node, an endpoint or a group, and
+switching the group on any position changes the path without a restart. From the outside a chain is
+an ordinary outbound.
+
+Without it the same path is a `detour` written on every node, and a group (`selector`, `urltest`)
+cannot be the hop below for a set of nodes at once.
 
 ## Controlled parameters
 
@@ -30,13 +45,14 @@ restart. From the outside a chain is an ordinary outbound.
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `outbounds` | list of tags, ≥ 2, all distinct | required | Positions **in packet order**: `[0]` is the entry (it touches the real network), the last one is the node whose address the destination sees |
+| `outbounds` | list of tags, ≥ 2, all distinct | required | Positions in packet order: `[0]` is the entry (it touches the real network), the last one is the node whose address the destination sees |
 | `rewrite` | map node type → JSON merge-patch | `{}` | Applied to every node a position ≥ 1 takes over; it cannot touch `detour` |
 | `interrupt_exist_connections` | bool | `false` | On a position toggle, also cut the user connections through the chain (selector semantics); the sockets the nodes keep through the hops are always cut |
 
-`idle_timeout`, `strip_evasion` and `strip` of the old link model fail the load and say what
-replaced them. What the core does to a node under `detour` — the MTU alignment and the strip
-filters — lives in the root block `lx.detour` ([SPEC 165 §2.1](../../TASKS/073-CHAIN/HISTORY.md#task-165)):
+`idle_timeout`, `strip_evasion` and `strip` on a chain are load errors that name the replacement.
+
+What the core does to any node under `detour` — the MTU alignment and the `strip` filters — is set
+in the root block `lx.detour` ([073 — CHAIN](../../TASKS/073-CHAIN/SPEC.md)):
 
 ```json
 "lx": { "detour": {
@@ -52,33 +68,44 @@ filters — lives in the root block `lx.detour` ([SPEC 165 §2.1](../../TASKS/07
 | `false` | `off` | none — upstream behaviour |
 | object | as written, absent → `clamp` | as written, absent → the catalog; an object of `filters` replaces the catalog whole |
 
-## How it works
+## Inputs
 
-```
-config load (lx pre-pass, before any node is created)
-   chain C = [P0, P1, …, Pn−1]
-   ├─ hops C#0 … C#n−1 appended as outbounds of type chain-hop
-   ├─ every node reached on Pi, i ≥ 1 (group members of any depth, not direct/block)
-   │    gets detour = C#(i−1); its own detour is overridden; rewrite by type applied
-   ├─ conflicts fail the load (node taken over twice, taken over and on an entry,
-   │    nested chain above position 0, node without detour support,
-   │    WireGuard with listen_port; a ring is upstream's circular dependency)
-   └─ then path-MTU alignment (lx.detour.mtu_align), then the sniff guard graph
-runtime
-   C ──► C#(n−1) ──► Pn−1 (node: dials itself, its detour is C#(n−2);
-                          group: picks by its own logic, the pick goes its detour)
-        C#i: position disabled → C#(i−1); P0 disabled → the kernel's direct dialer;
-             direct on Pi (i ≥ 1) → C#(i−1); block → refused
-```
+- **Config**: outbounds of type `chain`, the nodes and groups on their positions, the `lx.detour` block.
+- **Connections** of the router, a group or another node that dials through the chain.
+- **Client commands**: switch a position off or on, read the chain state and the effective config.
 
-At config load, before the nodes are created, the chain appends hops `<chain>#<i>` (type
-`chain-hop`) and gives every node that position `i ≥ 1` reaches (group members of any depth,
-except `direct` and `block`) a `detour` onto the hop of the position below; the node's own `detour`
-is overridden, `rewrite` is applied by type. Conflicts fail the load. Then come the MTU alignment
-and the `sniff_guard` carrier graph. At runtime the chain dials through the top hop; a hop goes to
-its position, the position's node goes through its `detour` into the hop below. A disabled position
-is skipped, a disabled entry uses the kernel's direct dialer, `direct` on a position ≥ 1 passes to
-the hop below, `block` refuses.
+## Outputs
+
+- **A connection** to the destination through every enabled position; the destination sees the address
+  of the last one.
+- **The chain state** (`GetChainStatus`): the positions, the node selected on each, dial and error
+  counters.
+- **The effective config** with the hops and the list of changes for every node.
+- **A load error** on a rewrite conflict.
+
+## Data flow
+
+**At load**, before any node is created:
+
+1. The chain adds hops `<chain>#<i>` (type `chain-hop`) to the outbounds, one per position.
+2. Every node that position `i ≥ 1` reaches — members of groups of any depth, except `direct` and
+   `block` — gets `detour` onto the hop of the position below. The node's own `detour` is
+   overridden, and the chain's `rewrite` for the node's type is applied.
+3. Conflicts fail the load: a node taken over twice; a node taken over and standing on an entry; a
+   nested chain above position 0; a node that does not support `detour`; WireGuard with
+   `listen_port`. A ring is upstream's circular dependency error.
+4. The MTU alignment runs, then the graph of carriers for
+   [`lx.sniff_guard`](../019-SNIFF_GUARD/FEATURE.md).
+
+**At runtime** the chain dials through the top hop. The hop goes to its position: a node dials
+through its `detour` into the hop below, a group picks a node by its own logic. The exceptions:
+
+| Position | Where the dial goes |
+|----------|---------------------|
+| disabled, `i ≥ 1` | the hop below |
+| disabled entry (`0`) | the kernel's direct dialer |
+| `direct` on `i ≥ 1` | the hop below |
+| `block` | refused |
 
 ## Rules and guarantees
 
@@ -94,10 +121,9 @@ the hop below, `block` refuses.
   `effective` (after the pre-pass) and `changes` (`chain`, `chain_rewrite`, `lx.detour`, `mtu_align`, in that
   order); applied to `original` they give `effective`. `GetEffectiveConfig` returns the whole
   effective config, hops included.
-- **MTU.** The alignment of [SPEC 120](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) /
-  [144](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-144) applies to taken-over nodes like to any
-  `detour`; a hop carries `min(position, hop below)`, so a node above fits whether the position
-  is on, off or picks `direct`.
+- **MTU.** The alignment ([120 — MTU_ALIGN](../../TASKS/120-MTU_ALIGN/SPEC.md)) applies to
+  taken-over nodes like to any `detour`; a hop carries `min(position, hop below)`, so a node above
+  fits whether the position is on, off or picks `direct`.
 - **Strip filters** act on any node with `detour`, per handshake, only when its conn is not a
   kernel socket: `tls.fragment` (the split sleeps 500 ms per piece inside a tunnel;
   `record_fragment` stays), `tls.spoof`, `tls.kernel` (kTLS), `tls.engine` (`apple` → `go`).
@@ -107,11 +133,12 @@ the hop below, `block` refuses.
 
 ## Boundaries
 
-- A chain has no rings: a ring is a plain detour cycle after the rewrite, and upstream's
-  start-order check fails the load (`circular outbound dependency`, hop tags included);
-  `[A, Dir{A, X}]` is one. The core itself checks only rewrite conflicts — a node or a group in
-  two chains or on two positions >= 1 of one chain. Clients build chains without either.
-- A taken-over node cannot carry a fixed local port: the load fails (ALGORITHM К5). Socket
+- A chain has no rings. After the rewrite a ring is a plain detour cycle, and upstream's start-order
+  check fails the load with `circular outbound dependency`, hop tags included. An example of a ring
+  is `[A, Dir{A, X}]`.
+- A node or a group cannot stand in two chains, or on two positions ≥ 1 of one chain: this is a
+  rewrite conflict, and the core fails the load.
+- A taken-over node cannot carry a fixed local port: the load fails ([ALGORITHM](../../TASKS/073-CHAIN/ALGORITHM.md) К5). Socket
   options upstream ignores under any `detour` (`bind_interface`, `routing_mark`,
   `tcp_fast_open`, …) do nothing here too; `GetOutboundConfig` shows them as `lx.detour` changes
   (Д1).
@@ -120,12 +147,23 @@ the hop below, `block` refuses.
 
 ## Tasks of the feature
 
-| Task | What it delivers |
-|------|------------------|
-| [073 — CHAIN](../../TASKS/073-CHAIN/SPEC.md) | Consolidated task (2026-12-08): the chain area, current state and [ALGORITHM.md](../../TASKS/073-CHAIN/ALGORITHM.md); rows 073, 075, 165 below are its HISTORY.md entries |
-| [073](../../TASKS/073-CHAIN/HISTORY.md#task-073) | First model: runtime link instances per position; replaced by 165, see its HISTORY |
-| [075](../../TASKS/073-CHAIN/HISTORY.md#task-075) | Runtime enable/disable of any position, cache-file persistence, selector-style interrupt |
-| [120 — MTU_ALIGN](../../TASKS/120-MTU_ALIGN/SPEC.md) | Consolidated task (2026-12-08): path-MTU alignment; rows 120 and 144 below are its HISTORY.md entries |
-| [120](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) | Path-MTU alignment under `detour` (now `lx.detour.mtu_align`) |
-| [144](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-144) | Only IP tunnels and groups carry a capacity upwards; IPv6 floor 1280; AWG `s4` |
-| [165](../../TASKS/073-CHAIN/HISTORY.md#task-165) | Chain as a rewrite of `detour`, `lx.detour` (mtu_align + strip filters), `GetEffectiveConfig` / `GetOutboundConfig` |
+| Task | What it delivers | Status |
+|------|------------------|--------|
+| [073 — CHAIN](../../TASKS/073-CHAIN/SPEC.md) | The chain itself: the `detour` rewrite, disabling positions at runtime, `lx.detour`, `GetEffectiveConfig` and `GetOutboundConfig`; the rules are in its [ALGORITHM.md](../../TASKS/073-CHAIN/ALGORITHM.md). Merged records: [073](../../TASKS/073-CHAIN/HISTORY.md#task-073) (the first model), [075](../../TASKS/073-CHAIN/HISTORY.md#task-075) (the runtime toggle), [165](../../TASKS/073-CHAIN/HISTORY.md#task-165) (the rewrite) | D |
+| [120 — MTU_ALIGN](../../TASKS/120-MTU_ALIGN/SPEC.md) | The MTU alignment along the `detour` path (`lx.detour.mtu_align`). Merged records: [120](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) (the mechanism), [144](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-144) (only IP tunnels and groups pass a capacity up; the IPv6 floor of 1280; AWG `s4`) | D |
+
+## Documentation
+
+[docs-lx/lx-chain.md](../../../docs-lx/lx-chain.md) — the chain with examples;
+[docs-lx/lx-block.md](../../../docs-lx/lx-block.md) — every key of `lx.detour`.
+
+## Maintenance notes
+
+- **The feature touches upstream files with marked inserts**: the type names, the registration in the
+  shared outbound list and the call of the config preprocessing. The preprocessing must run before the first node is
+  created: otherwise the nodes keep their former `detour`, and the chain silently does nothing.
+- **The ring check is upstream's.** The core relies on its circular dependency error; if upstream
+  changes the start order, check a ring in a chain again.
+- **The logic is written down as rules** in [ALGORITHM.md](../../TASKS/073-CHAIN/ALGORITHM.md): a change starts there,
+  then goes to the code.
+- **The `lx-test/chain` stands do not run in CI**: run them by hand on a merge.

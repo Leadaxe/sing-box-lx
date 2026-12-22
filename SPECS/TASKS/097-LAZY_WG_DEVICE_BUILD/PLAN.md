@@ -12,26 +12,26 @@ are available through `service.FromContext[*option.LXResolved](ctx)`.
 |------|-----|-----------|
 | `transport/wireguard/endpoint.go` | upstream, lx lines | `EndpointOptions.LazyDevice` (an lx field): `NewEndpoint` does not call `NewDevice`, stores the recipe (`deviceOptions`), `tunDevice == nil` from birth (already means `TornDown()`); `inet4/6Address` — from the option addresses, not from the device; `returnDevice` — a wrapper with a nil device that accepts `AttachReturn` before the first build (as `Rebuild` carries over `state`) |
 | `transport/wireguard/endpoint_lazy_lx.go` | — | the lx logic of the lazy constructor moved out, if there are more than three lines in the upstream file |
-| `protocol/wireguard/endpoint.go` | upstream, the lx idle-suspend block | `lazy bool`, `neverBuilt atomic.Bool`, `building atomic.Bool`; `Start`: under `lazy` the Start stage only resolves the detour (SPEC 029), PostStart does not build the device but sets `torndown=true, idleAsleep=true, started=false, neverBuilt=true`, `sleepSince=now`, `stampActivity`; `resumeOnDial(ctx)` — the rebuild path takes permission from the budget before `Rebuild()`; `IdleState()` for observability; `TeardownForBudget()` — a forced teardown of the victim |
+| `protocol/wireguard/endpoint.go` | upstream, the lx idle-suspend block | `lazy bool`, `neverBuilt atomic.Bool`, `building atomic.Bool`; `Start`: under `lazy` the Start stage only resolves the detour ([SPEC 029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.md)), PostStart does not build the device but sets `torndown=true, idleAsleep=true, started=false, neverBuilt=true`, `sleepSince=now`, `stampActivity`; `resumeOnDial(ctx)` — the rebuild path takes permission from the budget before `Rebuild()`; `IdleState()` for observability; `TeardownForBudget()` — a forced teardown of the victim |
 | `protocol/wireguard/build_budget_lx.go` | — | `BuildBudget` (a registry of built endpoints, `max`, `overflow`, `cond`); `Acquire(ctx, self) error`: under `max` — there is room → ok; none → a victim (see the decisions) → its `TeardownForBudget()` → ok; no victim → `wait`: wait for a signal until the ctx deadline (or `buildWaitMax`), `build`: WARN and build over the budget; `Release(ep)` on teardown/close; `Built()`/`Snapshot()` for observability |
 | `protocol/wireguard/build_budget_lx_test.go`, `endpoint_lazy_lx_test.go` | — | see the tests |
-| `box_lx.go` (from 098) | — | registers `*wireguard.BuildBudget` in the context when `build_max > 0` or `lazy_build` (a budget with `max=0` = no ceiling, but the registry is kept — it is needed for observability) |
+| `box_lx.go` (from [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)) | — | registers `*wireguard.BuildBudget` in the context when `build_max > 0` or `lazy_build` (a budget with `max=0` = no ceiling, but the registry is kept — it is needed for observability) |
 | `adapter/idle_suspend_lx.go` | — | `ReachabilityReporter.SelectionRefs(tag) (manual, auto int)`; `IdleStateReporter { IdleState() IdleState }`, `IdleState{State string; IdleSince, SleepSince time.Duration}` with the strings `never_built` / `building` / `up` / `asleep` / `torn_down` |
-| `daemon/started_service.proto` → `*.pb.go` | — | `GroupItem`: `string endpointState = 5; int64 idleSinceSeconds = 6;` (empty/0 for non-endpoints); regeneration `make -f Makefile.lx lx-proto` (see the memory note `lx-proto-regen-network-and-noise`) |
+| `daemon/started_service.proto` → `*.pb.go` | — | `GroupItem`: `string endpointState = 5; int64 idleSinceSeconds = 6;` (empty/0 for non-endpoints); regeneration `make -f Makefile.lx lx-proto`  |
 | `daemon/started_service_command_lx.go` | `with_lx_command` | the `GetOutbounds`/`SubscribeOutbounds` builder fills the fields through `IdleStateReporter` |
-| `experimental/libbox/command_client_command_lx.go` | — | `OutboundGroupItem` gets `EndpointState`, `IdleSinceSeconds` (gomobile: a string and an int64 in an object, not a bare string return — the memory note `gomobile-string-return-packed-frame-kill`) |
-| `route/reachability_lx.go`, `route/idle_suspend_stub_lx.go` | `with_lx_idle_suspend` / stub | `walkReachable` counts incoming edges of two classes (`map[tag]refs{manual, auto}`: selector/root — manual; urltest/detour/chain/DNS detour — auto) alongside reachability, the same cache; `SelectionRefs`; the stub returns (0, 0) (it already rejects `lazy_build`/`build_max`, 098) |
+| `experimental/libbox/command_client_command_lx.go` | — | `OutboundGroupItem` gets `EndpointState`, `IdleSinceSeconds` (gomobile: a string and an int64 in an object, not a bare string return, which kills the process, — [SPEC 038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md)) |
+| `route/reachability_lx.go`, `route/idle_suspend_stub_lx.go` | `with_lx_idle_suspend` / stub | `walkReachable` counts incoming edges of two classes (`map[tag]refs{manual, auto}`: selector/root — manual; urltest/detour/chain/DNS detour — auto) alongside reachability, the same cache; `SelectionRefs`; the stub returns (0, 0) (it already rejects `lazy_build`/`build_max`, [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)) |
 | `docs-lx/lx-energy.md`, `.ru.md`, `lx-config.md`, `.ru.md`, FEATURE 008, changelog | — | lazy build, the budget, the states, "node not up ≠ dead" |
 
 ## Main decisions
 
-- **A cold start = level 3 of SPEC 020.** Nothing new in the state machine: a lazy
+- **A cold start = level 3 of [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md).** Nothing new in the state machine: a lazy
   endpoint is born in `torndown && idleAsleep`, and the first dial goes through the existing
   path `Rebuild → Start(false) → Start(true)`. The only difference from "fell asleep and
   was torn down" is the `neverBuilt` mark for observability and the absence of `NewDevice` in the
   constructor (otherwise the netstack of about 5.9 MB per node is still allocated at start).
 - **The budget counts devices, not sleep.** "Built" = `tunDevice != nil` (levels
-  0–2 of SPEC 020). A level 1–2 wake-up (`Resume`) does not ask the budget — the node is already
+  0–2 of [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)). A level 1–2 wake-up (`Resume`) does not ask the budget — the node is already
   counted. Permission is needed only for `Rebuild` (level 3 → 0).
 - **The victim is chosen by references (owner's decision 2026-09-24: "by references, not by traffic").**
   The candidates are built endpoints without live connections (`ActiveTCPFlows() == 0` and
@@ -78,14 +78,15 @@ are available through `service.FromContext[*option.LXResolved](ctx)`.
   unavailable for urltest on this probe, not "dead forever".
 - **`build`** — WARN `lx idle: build over budget N+1/N` and a build; over-budget
   endpoints are torn down first at the next `Acquire`.
-- **`build_max` without `lazy_build`** is legal: devices are built at start (today's
-  behavior), and the ceiling starts to act from the first rebuild. To be documented.
+- **`build_max` without `lazy_build`** is legal: devices are built at start (the
+  behavior without `lazy_build`), and the ceiling starts to act from the first
+  rebuild. To be documented.
 - **Observability is a state, not an error.** `IdleState()` reads atomics without
   `resumeMu` (the snapshot may lag by a transition — acceptable). `building` — while
   `Rebuild+Start` run under `resumeMu`.
-- **Chain clones (SPEC 073)** are the same `*wireguard.Endpoint`, created with the same ctx →
+- **Chain clones ([SPEC 073](../073-CHAIN/SPEC.md))** are the same `*wireguard.Endpoint`, created with the same ctx →
   they register in the budget on their own; the tag for observability is the clone's tag.
-- **Without the tag `with_lx_idle_suspend`** the keys are rejected by the stub (098) — the lazy
+- **Without the tag `with_lx_idle_suspend`** the keys are rejected by the stub ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)) — the lazy
   build code in `protocol/wireguard` always compiles but is unreachable.
 
 ## Upstream touch zone
@@ -126,13 +127,13 @@ existing `lx:begin idle-suspend` block + the `resumeOnDial(ctx)` calls),
   fit in `C.TCPTimeout`, the tail of the group is marked unavailable on this
   probe. A measurement on the emulator (§4 item 2 of the SPEC) decides whether a budget-aware
   probe queue is needed — a separate task, not this SPEC.
-- Tearing down a node with a reference is possible only when there are no candidates without references:
-  the next dial into it pays for a build. With `build_max` below the number of
-  nodes really in use — build thrash; the docs warn about it, LxBox sets
-  `build_max` only on probe sessions.
+- Tearing down a node with a reference is possible only when there are no
+  candidates without references: the next dial into it pays for a build. With
+  `build_max` below the number of nodes in use the devices are rebuilt all the
+  time; the docs warn about it, LxBox sets `build_max` only on probe sessions.
 - A UDP/QUIC flow through an awake victim between counter samples: the window is
   one `Acquire`; the threshold is 4096 B per window. Accepted.
 - `returnDeviceWrapper` with a nil device before the first build: sing-tun
   may call it before `AttachReturn` — check the nil safety of all methods.
-- pb.go regeneration: protogen changes all files (the memory note), compare the diff only on
-  the two new fields.
+- pb.go regeneration: protogen changes all files, compare the diff only on the
+  two new fields.

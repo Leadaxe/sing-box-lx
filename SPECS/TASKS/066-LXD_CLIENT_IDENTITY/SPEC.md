@@ -6,8 +6,8 @@
 
 | Field | Value |
 |------|----------|
-| Type | F (feature) — an "IP → device" directory for the network inspector: a connection is labelled with the client name and the network segment, not a bare address |
-| Status | D (done) — **DEVICE-VERIFIED**: the field run on a live OpenWrt router (MT7981) was confirmed by the owner 2026-08-13, including ubus/SSID and `/proc/net/arp`. Unit tests green, live run on macOS (leases + labels). Only wired clients (`bridge fdb`, `port`) were not checked in the field — the owner's stand has none, they are covered by unit tests |
+| Type | F (feature) — an "IP → device" directory for the network inspector: a connection is labelled with the client name and the network segment, not just an address |
+| Status | D (done) — device-verified: the field run on a live OpenWrt router (MT7981) was confirmed by the owner 2026-08-13, including ubus/SSID and `/proc/net/arp`. Unit tests green, live run on macOS (leases + labels). Only wired clients (`bridge fdb`, `port`) were not checked in the field — the owner's stand has none, they are covered by unit tests |
 | Branch | `lx` |
 | Base | `35fb01454` |
 | Related | [SPEC 065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md) (the observability plane — the same mux, the same pin, the same cache pattern), [SPEC 063](../063-LXD_RESOURCE_STORE/SPEC.md) (atomic write, key sanitization), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) |
@@ -16,41 +16,48 @@
 cache, labels), `clientinfo_linux.go` + `clientinfo_stub.go` (platform
 providers: ARP, bridge, ubus) and routes in
 [lxd/admin.go](../../../lxd/admin.go).
-The only borrowing from the core is a call to **`route.ReloadLeaseFiles`**
+The only borrowing from the core is a call to `route.ReloadLeaseFiles`
 ([route/neighbor_resolver_lease.go:39](../../../route/neighbor_resolver_lease.go))
-as a library function. **The core is not edited**: not `route/`, not `adapter/`,
+as a library function. The core is not edited: not `route/`, not `adapter/`,
 not proto, not `InboundContext`.
+
+## Contents
+
+- [Why](#why)
+- [Design](#design)
+- [Out of scope](#out-of-scope)
+- [Acceptance](#acceptance)
 
 ## Why
 
-The connection inspector shows `Client: 192.168.20.238:50558`. For one
+Before this task the connection inspector showed only `Client: 192.168.20.238:50558`. For one
 device this is readable, for a home network of fifteen it is not: to understand
-who exactly is downloading 4.9 MB from `81.27.242.141`, the operator keeps the address map
-in their head or goes to the router's web UI.
+who is downloading 4.9 MB from `81.27.242.141`, the operator remembered the addresses by
+heart or opened the router's web UI.
 
-`processInfo` does not work here by construction: it looks for the process in the **local**
+`processInfo` does not help here: it looks for the process in the local
 socket table, but a Wi-Fi client's connection was opened by another host — there is no process
 on the machine with the core. For traffic from the network another source of the name is needed.
 
-The daemon runs **on the router itself** (the owner's decision), and the router is the side
-that hands out the names: the DHCP server knows `IP → MAC → hostname` (the device
+The daemon runs on the router itself (the owner's decision), and the router knows the
+names: the DHCP server keeps `IP → MAC → hostname` (the device
 introduced itself in DHCP option 12), and hostapd knows which SSID the client
-is connected through. Both tables lie on the same host. What remains is to give them out.
+is connected through. Both tables lie on the same host, the daemon gives them out.
 
 ## Design
 
 ### The boundary: wiring, not the core
 
-The core is not touched at all — the owner's decision. Technically one could have exposed in
+The core is not touched — the owner's decision. Technically one could have exposed in
 proto the already computed `SourceMACAddress`/`SourceHostname`
 ([route.go:537-553](../../../route/route.go)) and taught the neighbor resolver not to
 drop the ifindex, but those are edits in upstream hot-path files, for
 data that the directory serves from outside.
 
-The price of the decision — **a client with a static IP will have no `name`**: the DHCP name is taken
+The price of the decision — a client with a static IP will have no `name`: the DHCP name is taken
 from the leases, and it is not there. Everything else is obtained from outside: `mac` and `iface` from
-`/proc/net/arp`, `port` from `bridge fdb`, `ssid` from ubus. That is, such a
-client is identified by MAC and segment, and the operator's manual label gives it a human name.
+`/proc/net/arp`, `port` from `bridge fdb`, `ssid` from ubus. Such a
+client is identified by MAC and segment, and the operator's manual label gives it a name.
 
 ### Endpoint
 
@@ -84,7 +91,7 @@ GET /admin/clients-info
 }
 ```
 
-**A directory, not a field in the event.** The name does not fly in every connection: this
+**A directory, not a field in the event.** The name is not sent with every connection: this
 is the hot path, and the name changes once in hours. The UI pulls the map once a minute, caches it
 and substitutes it itself by the connection's `source` address. `SubscribeConnections` is
 not touched.
@@ -93,11 +100,10 @@ not touched.
 interface (`phy0-ap1` for Wi-Fi, `br-lan` for wired): for a router with
 VLAN/guest network this is the answer to "which segment did it come from". `ssid` — only
 for Wi-Fi. `port` — the physical bridge port (`lan2`) for a wired client:
-`iface` says "in which segment", `port` — "which socket it is plugged into".
+`iface` says "in which segment", `port` — "which port it is plugged into".
 
 **`source` is a mandatory field.** The operator must see which source
-worked: when a device "was renamed" or lost its name, the question is always
-the same. Example: the client was `iPhone-Vasya` from the leases, the lease expired — with
+worked: this explains why a device "was renamed" or lost its name. Example: the client was `iPhone-Vasya` from the leases, the lease expired — with
 `source: "label"` it is visible that only the manual label remains and the DHCP entry
 has gone stale. It is also a hint of what to fix: an empty `ssid` with `source: "lease"`
 means ubus did not answer or the interface is not Wi-Fi.
@@ -118,18 +124,18 @@ The response shape is platform-independent; only what fills the fields changes.
 | label | any | `name` | a file in state-dir |
 
 Call order = priority: `lease` → `arp` → `bridge` → `wireless` → `label`.
-`wireless` comes after `arp` on purpose: for a Wi-Fi client ARP gives the bridge
+`wireless` comes after `arp` because for a Wi-Fi client ARP gives the bridge
 (`br-lan`), and ubus refines it to the concrete AP interface (`phy0-ap1`) — the more
 precise source overwrites the less precise one.
 
 A `mac` conflict between lease and ARP is resolved in favor of ARP: a lease may not have expired
 after the device changed its MAC, while the neighbor table reflects who
-answers on this IP now. With randomized MACs the case is not hypothetical.
+answers on this IP now. With randomized MACs this does happen.
 
 **Form — the same pattern already accepted in `lxd/`**: same-named
-package-private functions + build tags, **no interface** (interfaces in this
+package-private functions + build tags, no interface (interfaces in this
 package exist for testability — `reloader`, `statsSource` — not for the platform).
-That is, literally like `currentRSS()` / `peakRSS()` from SPEC 065:
+The model is `currentRSS()` / `peakRSS()` from [SPEC 065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md):
 
 ```go
 // clientinfo_linux.go   //go:build with_lxd && linux
@@ -148,10 +154,9 @@ returns `false` silently: outside Linux these tables do not exist, and this is a
 (the same principle as `rssUnsupported` — "there is no value", not "wrong
 platform"). The Linux implementation also returns `false` when the source is unavailable on this
 host (no `/proc/net/arp`, no `bridge`/`ubus` binary) — one branch on the client
-covers both cases, exactly as with `currentRSS()`.
+covers both cases, as with `currentRSS()`.
 
-Merging follows the model of `ReloadLeaseFiles`: the map is passed to the providers as an
-**accumulator**, each appends its own fields, a missing source is silently
+Merging follows the model of `ReloadLeaseFiles`: the map is passed to the providers as an accumulator, each appends its own fields, a missing source is silently
 skipped. Priority is set by the call order, labels go last and
 override everything.
 
@@ -168,11 +173,11 @@ Gives `IP → MAC + iface`. The `Device` column is the bridge (`br-lan`), not th
 port; for "which segment did it come from" this is enough, the port is refined by the
 bridge provider.
 
-**As a side effect it fixes the hole with static IPs.** A client missing from the leases will
-appear here: it gets `mac` and `iface`, and `mac` is the key to the operator's label. That
-is, a device with a static IP stops being a bare address, although it still has no `name` from DHCP.
+**Clients with a static IP.** A client missing from the leases will
+appear here: it gets `mac` and `iface`, and `mac` is the key to the operator's label. So a
+device with a static IP is identified, although it has no `name` from DHCP.
 
-The limitation is objective: an ARP entry lives while traffic flows, and only for neighbors in
+Limitation: an ARP entry lives while traffic flows, and only for neighbors in
 the same L2 segment. A device silent for a few minutes — the entry goes stale, and the
 client drops out of this source (remaining in lease/label).
 
@@ -192,7 +197,7 @@ a missing binary = the provider returned `false`, not an error.
 
 Entries with the `permanent`/`self` flags are skipped — these are addresses of the bridge itself, not
 of clients. The port is written to a separate `port` field, and `iface` from ARP is not
-overwritten: these are different levels (segment vs socket), and both are useful.
+overwritten: these are different levels (the segment and the physical port).
 
 For a Wi-Fi client fdb will show the AP interface (`phy0-ap1`) — the same as ubus
 gives, but less informative, so `wireless` goes last and refines.
@@ -200,9 +205,8 @@ gives, but less informative, so `wireless` goes last and refines.
 ### Wireless provider: ubus
 
 The owner's field measurement on a live router (10 runs fit into an interval
-smaller than the busybox timer resolution) removed the cost question: at a rate of once a
-minute the overhead is unmeasurable. Of the three sources tried, **ubus** was chosen,
-and not for speed but for the composition of the data:
+smaller than the busybox timer resolution) showed that at a rate of once a minute the overhead is not measurable. Of the three sources tried, ubus was chosen —
+for the composition of the data, not for speed:
 
 ```
 ubus list                          → the list of hostapd.* objects  (we do not hardcode interfaces)
@@ -238,14 +242,14 @@ The file `<state_dir>/client-labels.json`:
 {"192.168.20.77": "TV", "be:ab:bd:ec:70:40": "Work laptop"}
 ```
 
-The key is an IP **or** a MAC. A MAC is more stable: the device moves to another address and
+The key is an IP or a MAC. A MAC is more stable: the device moves to another address and
 the label moves with it; when both match, the MAC wins.
 
-⚠️ **A caveat about MAC randomization.** iOS and Android by default use a
+⚠️ iOS and Android by default use a
 private MAC per network and change it on forget/re-join — on the owner's
-stand all clients are exactly like that (`be:ab:…`, `6a:b8:…`, `ae:c4:…`).
-A label by MAC for such devices detaches exactly when the operator does not
-expect it. For them a label by IP with a fixed DHCP reservation is more reliable.
+stand all clients are like that (`be:ab:…`, `6a:b8:…`, `ae:c4:…`).
+On such a device a label by MAC detaches when the MAC changes. For it use a
+label by IP and a fixed DHCP reservation.
 
 ```
 PUT    /admin/clients-info/labels/{key}   body = {"name": "..."}
@@ -273,9 +277,8 @@ source of daemon settings, the command has no flags by construction):
 {"dhcp_lease_files": ["/etc/custom/leases"]}
 ```
 
-**A 60-second cache.** Leases are read from disk, ubus starts a process — both operations
-are cheap but not free, and a client may poll often. The same technique as
-`/admin/memory` in SPEC 065, only the TTL is longer: the data changes once in hours.
+**A 60-second cache.** Leases are read from disk, ubus starts a process — both operations are cheap, but a client may poll often. The same technique as
+`/admin/memory` in [SPEC 065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md), only the TTL is longer: the data changes once in hours.
 We do not add `fswatch` — the map is built on request, not kept permanently.
 
 ## Out of scope
@@ -331,10 +334,9 @@ We do not add `fswatch` — the map is built on request, not kept permanently.
   (cache) — checked through a test seam, not by time.
 - [x] Expired leases do not get into the map (a test on a fake file with a past
   `expiry` — the upstream parser does the work).
-- [x] The routes are behind the mTLS pin (without a certificate → 401) and **not** on the operator's
+- [x] The routes are behind the mTLS pin (without a certificate → 401) and not on the operator's
   loopback-only path — like the whole observability plane.
-- [x] The core is not up (`idle`/`fatal`) → the knob keeps answering: it does not
-  depend on the instance at all.
+- [x] The core is not up (`idle`/`fatal`) → the knob keeps answering: it does not depend on the instance.
 - [x] The build without the `with_lxd` tag and on non-Linux (stubs `enrichARP`,
   `enrichBridge`, `enrichWireless`) does not break; `gofmt` clean; unit tests green.
-- [x] A field check on a live OpenWrt router with real Wi-Fi clients.
+- [x] A field check on a live OpenWrt router with Wi-Fi clients.

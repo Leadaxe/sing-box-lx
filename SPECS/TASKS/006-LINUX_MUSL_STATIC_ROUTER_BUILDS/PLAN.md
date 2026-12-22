@@ -37,7 +37,7 @@ Steps:
 11. **Package**: `sing-box-<ver>-<asset>.tar.gz` (binary + LICENSE/README), as in the desktop job.
 12. `upload-artifact`.
 
-> We take `LX_LDFLAGS` from Makefile.lx (`-checklinkname=0 -s -w -buildid=` + Version). The same set as in the desktop build.
+We take `LX_LDFLAGS` from Makefile.lx (`-checklinkname=0 -s -w -buildid=` + Version). The same set as in the desktop build.
 
 ## 3. Changed / new files
 
@@ -50,7 +50,7 @@ Steps:
 
 ## 4. Upstream touch zone (for the rebase)
 
-`lx-release.yml` is an **lx-own** file (created in 004), it does not exist in upstream → it causes no conflicts on rebase. The pattern is borrowed from upstream `build.yml`, but as a reference, not as an edit of an upstream file. `.github/CRONET_GO_VERSION` is an upstream file, we **only read** it (the pin already matches go.mod), we do not change it.
+`lx-release.yml` is an **lx-own** file (created in [SPEC 004](../004-BUILD_CI_RELEASE/SPEC.md)), it does not exist in upstream → it causes no conflicts on rebase. The pattern is borrowed from upstream `build.yml`, but as a reference, not as an edit of an upstream file. `.github/CRONET_GO_VERSION` is an upstream file, we **only read** it (the pin already matches go.mod), we do not change it.
 
 ## 5. Order of work
 

@@ -12,26 +12,26 @@
 |------|-----|-----------|
 | `transport/wireguard/endpoint.go` | upstream, lx-строки | `EndpointOptions.LazyDevice` (lx-поле): `NewEndpoint` не зовёт `NewDevice`, хранит рецепт (`deviceOptions`), `tunDevice == nil` с рождения (уже означает `TornDown()`); `inet4/6Address` — из адресов опций, не из устройства; `returnDevice` — обёртка с nil-устройством, принимающая `AttachReturn` до первой сборки (как `Rebuild` переносит `state`) |
 | `transport/wireguard/endpoint_lazy_lx.go` | — | вынос lx-логики ленивого конструктора, если строк в апстримном файле больше трёх |
-| `protocol/wireguard/endpoint.go` | upstream, lx-блок idle-suspend | `lazy bool`, `neverBuilt atomic.Bool`, `building atomic.Bool`; `Start`: под `lazy` стадия Start только резолвит detour (SPEC 029), PostStart не собирает устройство, а ставит `torndown=true, idleAsleep=true, started=false, neverBuilt=true`, `sleepSince=now`, `stampActivity`; `resumeOnDial(ctx)` — путь rebuild берёт разрешение у бюджета до `Rebuild()`; `IdleState()` для наблюдаемости; `TeardownForBudget()` — принудительная разборка жертвы |
+| `protocol/wireguard/endpoint.go` | upstream, lx-блок idle-suspend | `lazy bool`, `neverBuilt atomic.Bool`, `building atomic.Bool`; `Start`: под `lazy` стадия Start только резолвит detour ([SPEC 029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.ru.md)), PostStart не собирает устройство, а ставит `torndown=true, idleAsleep=true, started=false, neverBuilt=true`, `sleepSince=now`, `stampActivity`; `resumeOnDial(ctx)` — путь rebuild берёт разрешение у бюджета до `Rebuild()`; `IdleState()` для наблюдаемости; `TeardownForBudget()` — принудительная разборка жертвы |
 | `protocol/wireguard/build_budget_lx.go` | — | `BuildBudget` (реестр собранных endpoint'ов, `max`, `overflow`, `cond`); `Acquire(ctx, self) error`: под `max` — есть место → ок; нет → жертва (см. решения) → её `TeardownForBudget()` → ок; жертвы нет → `wait`: ждать сигнала до дедлайна ctx (или `buildWaitMax`), `build`: WARN и собрать сверх; `Release(ep)` при teardown/close; `Built()`/`Snapshot()` для наблюдаемости |
 | `protocol/wireguard/build_budget_lx_test.go`, `endpoint_lazy_lx_test.go` | — | см. тесты |
-| `box_lx.go` (из 098) | — | регистрирует `*wireguard.BuildBudget` в контексте, когда `build_max > 0` или `lazy_build` (бюджет с `max=0` = без потолка, но реестр ведётся — нужен для наблюдаемости) |
+| `box_lx.go` (из [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md)) | — | регистрирует `*wireguard.BuildBudget` в контексте, когда `build_max > 0` или `lazy_build` (бюджет с `max=0` = без потолка, но реестр ведётся — нужен для наблюдаемости) |
 | `adapter/idle_suspend_lx.go` | — | `ReachabilityReporter.SelectionRefs(tag) (manual, auto int)`; `IdleStateReporter { IdleState() IdleState }`, `IdleState{State string; IdleSince, SleepSince time.Duration}` со строками `never_built` / `building` / `up` / `asleep` / `torn_down` |
-| `daemon/started_service.proto` → `*.pb.go` | — | `GroupItem`: `string endpointState = 5; int64 idleSinceSeconds = 6;` (пусто/0 для не-endpoint'ов); регенерация `make -f Makefile.lx lx-proto` (см. память `lx-proto-regen-network-and-noise`) |
+| `daemon/started_service.proto` → `*.pb.go` | — | `GroupItem`: `string endpointState = 5; int64 idleSinceSeconds = 6;` (пусто/0 для не-endpoint'ов); регенерация `make -f Makefile.lx lx-proto`  |
 | `daemon/started_service_command_lx.go` | `with_lx_command` | `GetOutbounds`/`SubscribeOutbounds`-builder заполняет поля через `IdleStateReporter` |
-| `experimental/libbox/command_client_command_lx.go` | — | `OutboundGroupItem` получает `EndpointState`, `IdleSinceSeconds` (gomobile: строка и int64 в объекте, не голый string-возврат — память `gomobile-string-return-packed-frame-kill`) |
-| `route/reachability_lx.go`, `route/idle_suspend_stub_lx.go` | `with_lx_idle_suspend` / stub | `walkReachable` считает входящие рёбра двух классов (`map[tag]refs{manual, auto}`: selector/корень — manual; urltest/detour/chain/DNS-detour — auto) рядом с достижимостью, кеш тот же; `SelectionRefs`; stub отдаёт (0, 0) (уже отвергает `lazy_build`/`build_max`, 098) |
+| `experimental/libbox/command_client_command_lx.go` | — | `OutboundGroupItem` получает `EndpointState`, `IdleSinceSeconds` (gomobile: строка и int64 в объекте, не голый string-возврат, который роняет процесс, — [SPEC 038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.ru.md)) |
+| `route/reachability_lx.go`, `route/idle_suspend_stub_lx.go` | `with_lx_idle_suspend` / stub | `walkReachable` считает входящие рёбра двух классов (`map[tag]refs{manual, auto}`: selector/корень — manual; urltest/detour/chain/DNS-detour — auto) рядом с достижимостью, кеш тот же; `SelectionRefs`; stub отдаёт (0, 0) (уже отвергает `lazy_build`/`build_max`, [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md)) |
 | `docs-lx/lx-energy.md`, `.ru.md`, `lx-config.md`, `.ru.md`, FEATURE 008, changelog | — | ленивая сборка, бюджет, состояния, «узел не поднят ≠ мёртв» |
 
-## Ключевые решения
+## Основные решения
 
-- **Холодный старт = уровень 3 SPEC 020.** Ничего нового в машине состояний: ленивый
+- **Холодный старт = уровень 3 [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md).** Ничего нового в машине состояний: ленивый
   endpoint рождается в `torndown && idleAsleep`, и первый дайл идёт существующим
   путём `Rebuild → Start(false) → Start(true)`. Единственное отличие от «уснул и
   разобран» — метка `neverBuilt` для наблюдаемости и отсутствие `NewDevice` в
   конструкторе (иначе netstack ≈5.9 МБ на узел всё равно выделяется на старте).
 - **Бюджет считает устройства, а не сон.** «Собран» = `tunDevice != nil` (уровни
-  0–2 SPEC 020). Пробуждение уровня 1–2 (`Resume`) бюджета не спрашивает — узел уже
+  0–2 [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md)). Пробуждение уровня 1–2 (`Resume`) бюджета не спрашивает — узел уже
   в счёте. Разрешение нужно только на `Rebuild` (уровень 3 → 0).
 - **Жертва — по ссылкам (решение владельца 2026-09-24: «по ссылкам, не по трафику»).**
   Кандидаты — собранные endpoint'ы без живых соединений (`ActiveTCPFlows() == 0` и
@@ -79,14 +79,15 @@
   недоступен на этой пробе, не «мёртв навсегда».
 - **`build`** — WARN `lx idle: build over budget N+1/N` и сборка; сверхбюджетные
   endpoint'ы разбираются первыми при следующем `Acquire`.
-- **`build_max` без `lazy_build`** легален: устройства собираются на старте (сегодняшнее
-  поведение), а потолок начинает действовать с первой пересборки. Документировать.
+- **`build_max` без `lazy_build`** легален: устройства собираются на старте
+  (поведение без `lazy_build`), а потолок начинает действовать с первой
+  пересборки. Документировать.
 - **Наблюдаемость — состояние, не ошибка.** `IdleState()` читает атомики без
   `resumeMu` (снимок может отставать на переход — допустимо). `building` — пока
   `Rebuild+Start` идут под `resumeMu`.
-- **Chain-клоны (SPEC 073)** — те же `*wireguard.Endpoint`, создаются с тем же ctx →
+- **Chain-клоны ([SPEC 073](../073-CHAIN/SPEC.ru.md))** — те же `*wireguard.Endpoint`, создаются с тем же ctx →
   регистрируются в бюджете сами; тег для наблюдаемости — тег клона.
-- **Без тега `with_lx_idle_suspend`** ключи отвергнуты stub'ом (098) — код ленивой
+- **Без тега `with_lx_idle_suspend`** ключи отвергнуты stub'ом ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md)) — код ленивой
   сборки в `protocol/wireguard` компилируется всегда, но недостижим.
 
 ## Зона касания upstream
@@ -128,12 +129,12 @@
   пробе. Замер на эмуляторе (§4 п. 2 SPEC) решает, нужна ли бюджет-осведомлённая
   очередь проб — отдельная задача, не этот SPEC.
 - Разборка узла со ссылкой возможна только когда кандидатов без ссылок нет:
-  следующий дайл в него платит сборку. При `build_max` ниже числа
-  реально используемых узлов — трэш сборок; дока предупреждает, LxBox ставит
+  следующий дайл в него платит сборку. При `build_max` ниже числа используемых
+  узлов устройства пересобираются постоянно; дока предупреждает, LxBox ставит
   `build_max` только на probe-сессиях.
 - UDP/QUIC-поток через бодрствующую жертву между выборками счётчиков: окно —
   один `Acquire`; порог 4096 Б за окно. Принято.
 - `returnDeviceWrapper` с nil-устройством до первой сборки: sing-tun может
   дёрнуть его до `AttachReturn` — проверить nil-безопасность всех методов.
-- Регенерация pb.go: протоген правит все файлы (память), сверять дифф только по
-  двум новым полям.
+- Регенерация pb.go: протоген правит все файлы, сверять дифф только по двум
+  новым полям.

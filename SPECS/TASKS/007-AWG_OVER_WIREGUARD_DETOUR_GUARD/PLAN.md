@@ -2,7 +2,7 @@
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-> ⛔️ **HISTORICAL DOCUMENT.** This plan describes the guard that was **removed from
+> ⚠️ **HISTORICAL DOCUMENT.** This plan describes the guard that was **removed from
 > the core on 2026-07-18** (see [SPEC.md](SPEC.md) §2–§3). Kept as a chronicle.
 
 ## Solution architecture

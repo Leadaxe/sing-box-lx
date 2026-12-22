@@ -7,18 +7,31 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) |
-| Status | C (complete) — full client support is implemented and shipped; further transport changes go in separate tasks (011, 042, 043) |
+| Status | C (complete) — full client support is implemented and shipped; further transport changes go in separate tasks: [SPEC 011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.md), [SPEC 042](../042-XHTTP_STREAM_GRPC_CONTENT_TYPE/SPEC.md), [SPEC 043](../043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md) |
 | Base | upstream v1.14.0-alpha.* (branch `lx-1.14`) |
 | Implementation | branch `lx-1.14-xhttp-full` |
 | History | v1 (minimal lean-native client, Complete) → see [SPEC_v1.md](SPEC_v1.md) |
 
-Extend the **client XHTTP transport** (`transport/v2rayxhttp`, build tag `with_xhttp`) to
-**full client support** of the extended Xray XHTTP / sing-box-extended parameters: configurable
-session/seq/uplink-data placements, keys, the upload method and a full **X-Padding obfs mode**
+Extend the client XHTTP transport (`transport/v2rayxhttp`, build tag `with_xhttp`) to
+full client support of the extended Xray XHTTP / sing-box-extended parameters: configurable
+session/seq/uplink-data placements, keys, the upload method and a full X-Padding obfs mode
 (including `tokenish`/HPACK). Keep the current (live-verified) default behavior byte for byte.
 
-> The **parameter map** (what each field does in Xray, client/server, defaults, on-wire) is moved to a
-> separate document: **[PARAM_MAP.md](PARAM_MAP.md)** — read it first.
+> 📖 [PARAM_MAP.md](PARAM_MAP.md) — the parameter map: what each field does in Xray, whether the client or
+> the server reads it, the defaults and the on-wire form. Read it first.
+
+## Contents
+
+- [1. Problem / context](#1-problem--context)
+- [2. Goal](#2-goal)
+- [3. Audit (basis of the spec)](#3-audit-basis-of-the-spec)
+- [4. Requirements](#4-requirements)
+- [5. Mapping to Go (implementation points)](#5-mapping-to-go-implementation-points)
+- [6. Acceptance criteria](#6-acceptance-criteria)
+- [7. Implementation plan (branch `lx-1.14-xhttp-full`)](#7-implementation-plan-branch-lx-114-xhttp-full)
+- [8. Out of scope](#8-out-of-scope)
+- [9. Bugfix: a trailing slash in the path broke packet-up through a reverse proxy (301)](#9-bugfix-a-trailing-slash-in-the-path-broke-packet-up-through-a-reverse-proxy-301)
+- [10. Links](#10-links)
 
 ---
 
@@ -26,22 +39,22 @@ session/seq/uplink-data placements, keys, the upload method and a full **X-Paddi
 
 - v1 (see [SPEC_v1.md](SPEC_v1.md)) delivered a working lean-native client with 6 fields (`host`, `path`, `mode`,
   `headers`, `x_padding_bytes`, `no_grpc_header`) and a verified connection to Xray/3x-ui (packet-up/auto).
-- Xray and the forks (sing-box-extended, NekoBox+) have gone far ahead: configurable **placements**
-  (path/query/header/cookie/body) for session id, seq, payload; the **X-Padding obfs mode** with arbitrary
-  keys/headers and algorithms (`repeat-x`/`tokenish`); the upload method; packet-up tuning. Servers
-  configured for these modes are **not served** by our v1 client.
-- The goal is to cover the **whole client** surface, staying client-only and not vendoring Xray internals.
+- The v1 client could not connect to servers configured for the extended Xray modes. Xray and the forks
+  (sing-box-extended, NekoBox+) support configurable placements (path/query/header/cookie/body)
+  for session id, seq, payload; the X-Padding obfs mode with arbitrary keys/headers and algorithms
+  (`repeat-x`/`tokenish`); the upload method; packet-up tuning.
+- The goal of the task is to cover the whole client surface, staying client-only and not vendoring Xray internals.
 
 ## 2. Goal
 
 A VLESS/VMess/Trojan outbound with `transport.type=xhttp` brings up a working connection to an Xray XHTTP server
-in **any** of the client placement/obfs configurations the server supports, over TLS/Reality.
+in any of the client placement/obfs configurations the server supports, over TLS/Reality.
 The defaults are identical to v1 (zero regression). Without `with_xhttp` the `xhttp` type is rejected as before.
 
 ## 3. Audit (basis of the spec)
 
-A deep audit of the sources of **XTLS/Xray-core** (`transport/internet/splithttp/*`, `main`) and
-**shtorm-7/sing-box-extended** (`transport/v2rayxhttp/*`, `option/v2ray_transport.go`, `extended`),
+An audit of the sources of XTLS/Xray-core (`transport/internet/splithttp/*`, `main`) and
+shtorm-7/sing-box-extended (`transport/v2rayxhttp/*`, `option/v2ray_transport.go`, `extended`),
 with adversarial verification of every fact against the source. Full cards are in [PARAM_MAP.md](PARAM_MAP.md).
 
 **Result for the 16 fields from the NekoBox+ list:**
@@ -49,22 +62,22 @@ with adversarial verification of every fact against the source. Full cards are i
 - **12 client** (we implement): `sessionPlacement`(+`sessionKey`), `seqPlacement`(+`seqKey`),
   `uplinkDataPlacement`, `uplinkDataKey`, `uplinkChunkSize`, `uplinkHTTPMethod`, `xPaddingObfsMode`,
   `xPaddingKey`, `xPaddingHeader`, `xPaddingPlacement`, `xPaddingMethod`.
-- **4 server-only** (we do NOT implement, accept-but-ignore): `serverMaxHeaderBytes`, `noSSEHeader`,
+- **4 server-only** (we do not implement, accept-but-ignore): `serverMaxHeaderBytes`, `noSSEHeader`,
   `scMaxBufferedPosts`, `scStreamUpServerSecs`. None is read by the client; the client does not even inspect
   the response `Content-Type`.
-- **+2 client tuning fields** outside the list that the client really reads in packet-up:
+- **+2 client tuning fields** outside the list that the client reads in packet-up:
   `scMaxEachPostBytes`, `scMinPostsIntervalMs` — we add them for completeness.
 
 **Compatibility:** the current v1 code = default Xray (obfs off → x_padding in the Referer;
-session/seq in the path; payload in the body; method POST). The extension is the **addition of alternative modes**,
-not a rewrite. All new fields have defaults that preserve the current behavior.
+session/seq in the path; payload in the body; method POST). The extension adds alternative modes,
+v1 is not rewritten. All new fields have defaults that preserve the current behavior.
 
 **Verification corrections that affect the implementation:**
-1. `Access-Control-Allow-Credentials` is **not set** anywhere (cookie/query placement do not set it).
-2. The mode gates (`header`/`cookie` uplink only in packet-up; the `GET` method only in packet-up) live **only**
-   in the extended option layer — we carry them over as our validation. **Exception (lx):** `GET` outside packet-up is NOT
-   an error, but a **soft fallback to `POST` + `WARN`** (so that one bad subscription node does not bring down the whole config);
-   `header`/`cookie` uplink outside packet-up stays a hard error (there is no safe default). See the log.
+1. `Access-Control-Allow-Credentials` is not set anywhere (cookie/query placement do not set it).
+2. The mode gates (`header`/`cookie` uplink only in packet-up; the `GET` method only in packet-up) live only
+   in the extended option layer — we carry them over as our validation. **Exception (lx):** `GET` outside packet-up is not
+   an error, but a soft fallback to `POST` + `WARN` (so that one bad subscription node does not bring down the whole config);
+   `header`/`cookie` uplink outside packet-up stays a hard error (there is no safe default). See [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md).
 3. Upper-casing of `uplink_http_method` is only in the extended option layer.
 4. The server keepalive padding is gated by `(legacyMarker || obfsAccepted) && scStreamUpServerSecs.To>0` —
    it does not concern us (the client), but it is noted in the map.
@@ -73,7 +86,7 @@ not a rewrite. All new fields have defaults that preserve the current behavior.
 
 ### 4.1 Options (`option/v2ray_xhttp.go` — new code, zero upstream touch)
 
-Extend `V2RayXHTTPOptions`, **keeping** the 6 existing fields. Add (JSON snake_case, as in
+Extend `V2RayXHTTPOptions`, keeping the 6 existing fields. Add (JSON snake_case, as in
 sing-box-extended; all `omitempty`):
 
 **Placement / keys (core):**
@@ -112,10 +125,10 @@ values with clear errors) — we replicate the semantics of extended `checkV2Ray
 - **placement engine:** a single function `applyMeta(req, sessionID, seqStr)` that lays out the session id and seq
   by the configured placement/key (path/query/header/cookie). The path keeps the order "session first, seq
   second". It replaces the current rigid path logic in `requestURL`.
-- **path normalization (trailing slash):** `NewClient` stores `path` **as in the config**, guaranteeing only
-  the leading `/`; the trailing slash is **significant and preserved** on the wire for all modes except stream-one.
+- **path normalization (trailing slash):** `NewClient` stores `path` as in the config, guaranteeing only
+  the leading `/`; the trailing slash is significant and preserved on the wire for all modes except stream-one.
   The only place where the slash is cut is the bare-path branch of `applyMeta` (empty `sessionID`, stream-one):
-  the Xray server routes the bidirectional stream-one branch by the **exact bare path**, so the path
+  the Xray server routes the bidirectional stream-one branch by the exact bare path, so the path
   is trimmed there (`trimBarePathSlash`, the root `/` is not collapsed to empty). See §9 (root cause of the 301).
 - **uplink-data:** for packet-up — `body`/`auto` (the body, as now) or header/cookie chunked
   (`base64.RawURLEncoding`, chunks `<key>-<i>`/`<key>_<i>`, size by `uplink_chunk_size`).
@@ -194,44 +207,44 @@ are incompatible — a protocol limitation.)
 `v2ray-xhttp: unexpected download status: 301 Moved Permanently`. The same config in
 v2rayNG (the Xray core) worked. On the server nginx had `location /upload/ { proxy_pass … 3x-ui }`.
 
-**Root cause.** `NewClient` **unconditionally** cut the trailing slash off the path
-(`path = strings.TrimRight(path, "/")` in `client.go`) for **all** modes at once.
+**Root cause.** `NewClient` unconditionally cut the trailing slash off the path
+(`path = strings.TrimRight(path, "/")` in `client.go`) for all modes at once.
 That solved a narrow stream-one problem (a bare path without a slash is the Xray contract), but
-mangled a significant slash where it is needed for routing on the proxy. It showed up
-only when two conditions met:
+also removed the slash where the proxy needs it for routing. The bug showed up
+when two conditions met:
 
-1. `session_placement` ≠ `path` (header/query/cookie) — the session id is **not** appended
+1. `session_placement` ≠ `path` (header/query/cookie) — the session id is not appended
    as a path segment, so the base path goes on the wire as is.
 2. The path is set with a slash (`/upload/`), but `TrimRight` turned it into `/upload`.
 
 Result: the download GET went out as `GET /upload` (no slash). nginx with `location /upload/`
 answers `301 → /upload/`. The download channel goes through a bare `http2.Transport.RoundTrip`,
-which **does not follow redirects** (redirect following lives in `net/http.Client`, which is not here)
+which does not follow redirects (redirect following lives in `net/http.Client`, which is not here)
 → the 301 reaches `conn.go` as `StatusCode != 200` → a dial error.
 With `session_placement: path` the bug is invisible: the path becomes `/upload/<sessionId>`
 (a sub-path, `appendPathSegment` normalizes the slashes itself) and is not redirected under `location /upload/` —
 so the default Xray/3x-ui configs are not affected.
 
 **Fix.** Remove the global `TrimRight` from `NewClient` — the path is stored as in the config
-(only the leading `/` is guaranteed). The slash cutting is moved **locally** into the bare-path
+(only the leading `/` is guaranteed). The slash cutting is moved locally into the bare-path
 branch of `applyMeta` (`sessionID == ""`, stream-one only) through `trimBarePathSlash`,
 which does not collapse the root `/` into an empty string. The result by mode:
 
 - packet-up / stream-up + `session_placement: header|query|cookie` → the path `/upload/`
-  is preserved → nginx proxies without a 301 (the complaint case is **fixed without a workaround**);
+  is preserved → nginx proxies without a 301 (the complaint case is fixed without a workaround);
 - any mode + `session_placement: path` → `appendPathSegment("/upload/", sid)` =
   `/upload/sid` (as before, `appendPathSegment` tolerates both slash variants);
 - stream-one (empty sessionId) → the path is trimmed to `/upload` → the Xray bare-path
-  contract is kept, no regression in [011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.md).
+  contract is kept, no regression in [SPEC 011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.md).
 
 **Tests.** `TestTrailingSlashPreservedOffPath` (`url_test.go`) fixes: session-in-header
 + `/upload/` keeps the slash on download and upload, while stream-one trims to the bare path;
 the old `TestRequestURLPaths` (stream-one bare path) stays green. `sing-box check`
 accepts the config from the complaint.
 
-> **Synthetic.** The change was verified by unit tests (`req.URL.Path`, what goes into `RoundTrip`)
-> and `check`. A live run on a real nginx proxy node in front of 3x-ui was **not done** (there is no
-> such stand) — an open TODO, as in v1/011; run it when a node is available.
+The change was verified by unit tests (`req.URL.Path`, what goes into `RoundTrip`) and `check`.
+A live run on an nginx proxy node in front of 3x-ui was not done: there is no such stand. It is an open TODO,
+as in v1 and [SPEC 011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.md): run it when a node is available.
 
 ## 10. Links
 

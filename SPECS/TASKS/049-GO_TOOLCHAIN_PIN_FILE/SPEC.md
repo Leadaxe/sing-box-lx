@@ -12,12 +12,12 @@
 
 The Go toolchain version is recorded as a single value in `go.version` at the
 repository root; every `setup-go` step in our `lx-*.yml` and external builders
-(F-Droid) read it. `go.mod` is not suitable for this — it holds `1.24.7`, the
-language floor, and building on it reproduces
+(F-Droid) read it. `go.mod` is not suitable for this — it holds the language floor
+(currently `1.26.0`), not the toolchain; when the floor was `1.24.7`, building on it reproduced
 [SPEC 044](../044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md) (dead quic-go outbounds
 on vendor Android kernels).
 
-Before this task there was no single value: the version was spread across our
+Before this task there was no single value: the version was recorded in our
 workflows in five spellings, and two files took it from `go.mod`. Details are
 in the [IMPLEMENTATION_REPORT](IMPLEMENTATION_REPORT.md).
 
@@ -34,8 +34,8 @@ from the source repository:
 > to extract exact version from your sourcode… because you should pin these
 > libs versions in YOUR source code anyway
 
-Right now there is nothing to read: `go.mod` gives `1.24.7` — exactly the
-version on which SPEC 044 proved the failure of hysteria2/tuic/masque-h3 on
+Before this task there was nothing to read: `go.mod` gave `1.24.7` — the
+version on which [SPEC 044](../044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md) proved the failure of hysteria2/tuic/masque-h3 on
 CPH2411.
 
 **Internal reason.** A pin in seven places with four different spellings will
@@ -49,20 +49,21 @@ build cannot be reproduced from a commit.
 `go.version` at the repository root, one line:
 
 ```
-go1.25.12
+go1.27.5
 ```
 
-The format is that of the `golang/go` tags (`go1.25.12`, with the `go` prefix),
+The format is that of the `golang/go` tags (`go1.27.5`, with the `go` prefix),
 so the value works both for `git checkout` in a toolchain clone and for
 `actions/setup-go` after the prefix is cut off.
 
-Why 1.25.12: the latest patch of the 1.25 branch at the time of writing; it is
-the one in `build.yml`, `linux.yml`, `docker.yml`.
+Where the value comes from is in §2.4. The first one was `go1.25.12`: the latest patch
+of the 1.25 branch at the time of the task, the one upstream's `build.yml`,
+`linux.yml`, `docker.yml` had.
 
 ### 2.2. CI reads the file
 
-In all jobs where `go-version:` is currently a literal, replace it with a read
-from the file. Template:
+The jobs of our `lx-*.yml` read the version from the file, they have no literal
+`go-version:`. Template:
 
 ```yaml
 - name: Go version pin
@@ -74,21 +75,24 @@ from the file. Template:
     go-version: ${{ steps.go_pin.outputs.version }}
 ```
 
-Affected files (by `grep -rn "go-version:" .github/workflows/`): `build.yml`,
-`linux.yml`, `docker.yml`, `lint.yml` and the others with a literal pin.
+Affected files: `lx-build.yml`, `lx-ci.yml`, `lx-release.yml`,
+`lx-musl-toolchain-mirror.yml`. The upstream workflows (`build.yml`, `linux.yml`,
+`docker.yml`, `lint.yml`) keep their own literal: we leave them alone for cheap merges.
 
-⚠️ **Do not use `go-version-file: go.mod`** — that is exactly the SPEC 044
-regression.
+> ⚠️ `go-version-file: go.mod` installs the language floor from `go.mod` (currently `1.26.0`), not the pin.
+> With the floor at `1.24.7` this caused the
+> [SPEC 044](../044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md) regression. Read the version only
+> from `go.version`.
 
-### 2.3. What NOT to touch
+### 2.3. What not to touch
 
-- `go.mod` stays `go 1.24.7` — it is the language floor, not the toolchain.
-  Raising it is a separate decision with an eye on upstream parity.
+- The `go` line in `go.mod` is the language floor, not the toolchain; this task did not change it
+  (`1.24.7` then, `1.26.0` now). Raising it is a separate decision with an eye on upstream parity.
 - Matrix jobs with `${{ matrix.go }}` — there the version is set deliberately.
 - `badlinkname` and its Go 1.24.x requirement
   ([FEATURE 001](../../FEATURES/001-BUILD_CI_CD/FEATURE.md)) — a limit of the
   desktop build, not related to the Android AAR: in the AAR this tag goes with
-  `-checklinkname=0`, and SPEC 044 is device-verified on 1.25 exactly.
+  `-checklinkname=0`, and [SPEC 044](../044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md) is device-verified on 1.25.
 
 ### 2.4. Current value and the legacy legs
 
@@ -113,11 +117,10 @@ it changes nothing.
 
 ## 3. How to verify
 
-1. `cat go.version` → `go1.25.12`.
-2. In the log of any CI job that installs Go — version `1.25.12`, not `1.24.x`.
-3. `grep -rn "go-version:" .github/workflows/` — no literal pins left (except
-   matrix ones).
-4. Changing the value in `go.version` changes the version in all jobs at once.
+1. `cat go.version` → the value from §2.4.
+2. In the log of any `lx-*.yml` job that installs Go by `go.version` — this version, not `1.24.x`.
+3. `grep -n "go-version:" .github/workflows/lx-*.yml` — no literal pins.
+4. Changing the value in `go.version` changes the version in all these jobs at once.
 
 ## 4. Who consumes this externally
 
@@ -129,13 +132,13 @@ After a tag is cut, the F-Droid metadata will do roughly this:
 - git -C $$go$$ checkout -q $GO_VERSION
 ```
 
-That is, the value must match the tag name in `golang/go` — hence the `go`
-prefix in the format.
+The value must match the tag name in `golang/go`, so the format has the `go`
+prefix.
 
 ## 5. Definition of Done
 
-- [x] `go.version` at the root, contents `go1.25.12`
-- [x] All non-matrix `go-version:` in workflows read this file
+- [x] `go.version` at the root (`go1.25.12` at the time of the task)
+- [x] All non-matrix `go-version:` in `lx-*.yml` read this file
 - [x] `go.mod` is unchanged
-- [x] CI is green, 1.25.12 is visible in the setup-go log
+- [x] CI is green, the version from the file is visible in the setup-go log (1.25.12 at the time of the task)
 - [x] The value lands in the next release tag (LxBox needs it for F-Droid)

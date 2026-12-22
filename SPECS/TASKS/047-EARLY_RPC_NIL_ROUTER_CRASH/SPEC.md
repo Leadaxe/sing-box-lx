@@ -9,17 +9,26 @@
 | Type | B (bug) — upstream startup race, root cause proven by a crash dump from a device |
 | Status | C (complete) — root cause proven by a crash dump plus red/green unit tests; remaining: field check after the AAR. Sync [095](../051-UPSTREAM_MERGES/HISTORY.md#sync-095): upstream registers the interface callback only in `Start` ("Bind network reset dispatch to manager lifecycle"), our `started` flag is removed; the nil gate in `ResetNetwork` stays |
 
-A `ResetNetwork` that arrives over the command protocol in the window between
-the creation of `Box` and its start crashes the **whole process** with a
+Before the fix a `ResetNetwork` that arrived over the command protocol in the window between
+the creation of `Box` and its start crashed the whole process with a
 nil-pointer panic: the `NetworkManager` fields are not assigned yet. The call
-gate checks `Box() != nil`, but `Box` stops being nil when it is created, not
+gate checked `Box() != nil`, but `Box` stops being nil when it is created, not
 when it is ready.
 
 The fix gates early RPCs by service status (`ServiceStatus_STARTED`), as
 `URLTest` and all our lx RPCs already do, plus an early nil guard in
 `ResetNetwork` itself.
 
-Build tag: none (the fix is unconditional). Scope: **client-only**.
+Build tag: none (the fix is unconditional). Scope: client-only.
+
+## Contents
+
+- [1. Problem](#1-problem)
+- [2. Evidence](#2-evidence)
+- [3. Requirements](#3-requirements)
+- [4. Acceptance criteria](#4-acceptance-criteria)
+- [5. Boundaries](#5-boundaries)
+- [6. Removal condition](#6-removal-condition)
 
 ---
 
@@ -46,7 +55,7 @@ method. `addr=0x50` is a nil-pointer dereference with a field offset, that is,
 
 ### 1.1 Root cause: the RPC outruns the start of the box
 
-`NetworkManager.router` is assigned **exactly once**, at the
+`NetworkManager.router` is assigned once, at the
 `StartStateInitialize` stage ([route/network.go:143](../../../route/network.go)):
 
 ```go
@@ -65,15 +74,15 @@ set by the order in `StartOrReloadService`
 |---|---|---|
 | 208 | `updateStatus(STARTING)` | — |
 | 210 | `newInstance(...)` — `Box` is created, the `NetworkManager` fields are still nil | — |
-| **214** | **`s.instance = instance`** | `Instance() != nil`, `Box() != nil` → **gate passed** |
-| 220 | `instance.Start()` — all staged initialization | **panic window** |
+| 214 | `s.instance = instance` | `Instance() != nil`, `Box() != nil` → gate passed |
+| 220 | `instance.Start()` — all staged initialization | panic window |
 | 232 | `updateStatus(STARTED)` | window closed |
 
-So the code is vulnerable **for the whole run of `Box.Start()`**, not only at
+The code is vulnerable for the whole run of `Box.Start()`, not only at
 its beginning. `preStart` only makes the window wide: before the
 `StartStateInitialize` stage there is `StartNamed(..., s.internalService)`
 (cache-file, clash-api, v2ray-api), and the same crash dump shows the process
-standing exactly there, on a disk bbolt transaction:
+standing at this stage, on a disk bbolt transaction:
 
 ```
 goroutine 17 [chan receive, locked to thread]:
@@ -104,7 +113,7 @@ func (s *CommandServer) ResetNetwork() {
 
 `Instance()` returns `s.instance`, assigned on line 214 — before `Start()`.
 The `Box() != nil` check cuts off only the states "the service never started"
-and "stopped", but it protects nothing in time: the whole `Box.Start()` lies
+and "stopped", but it does not protect from an early call: the whole `Box.Start()` lies
 between the assignment and readiness.
 
 ### 1.3 Blast radius
@@ -113,7 +122,7 @@ between the assignment and readiness.
 `r.inbound`, `r.outbound` ([route/network.go:459-486](../../../route/network.go))
 — all three are assigned at the same `StartStateInitialize` stage. The user
 crashed on the last line; with slightly different timing the panic would have
-come from any loop above. So the guard must be **one early `return`**, not four
+come from any loop above. So the guard must be one early `return`, not four
 point checks: `connectionManager.CloseAll()` at the start of the method must
 not run on a half-initialized manager.
 
@@ -122,14 +131,13 @@ methods. All were checked:
 
 | Method | Dereference | Vulnerable |
 |---|---|---|
-| `ResetNetwork` (261) | `Network().ResetNetwork()` → `r.router`, `r.endpoint`, `r.inbound`, `r.outbound` | **yes** — crash in the field |
+| `ResetNetwork` (261) | `Network().ResetNetwork()` → `r.router`, `r.endpoint`, `r.inbound`, `r.outbound` | yes — crash in the field |
 | `NeedWIFIState` (219) | `Network().NeedWIFIState()` → `return r.needWIFIState` | no — a plain field, set in the constructor |
 | `UpdateWIFIState` (269) | `Network().UpdateWIFIState()` | no — all branches are nil-safe, there is an `else { return }` |
 | `NeedFindProcess` (227) | `Box().Router()` → `return r.needFindProcess` | no — `Box.router` is assigned in `box.New` ([box.go:498](../../../box.go)), not at a stage |
 
-**One** method is proven — `ResetNetwork`. The other three are brought to the
-same gate as hygiene (a single invariant "RPCs are not served before
-readiness"), not as a cure for the crash.
+The crash is proven for one method — `ResetNetwork`. The other three are brought to the
+same gate for the sake of a single invariant "RPCs are not served before readiness".
 
 ### 1.4 The reference gate is already in the repository
 
@@ -152,14 +160,14 @@ already follows, and does not introduce a new mechanism.
 **Obstacle:** `serviceStatus`/`serviceAccess` are private in the `daemon`
 package, and `CommandServer` lives in `experimental/libbox` — a direct check
 from there is impossible. An exported predicate on `StartedService` is needed
-(there is none now: of the status surface only `SubscribeServiceStatus` and
+(at the time of the analysis there is none: of the status surface only `SubscribeServiceStatus` and
 `SetError` are exported).
 
 ### 1.5 Who fires it in the field
 
-The regular source is the auto `resetNetwork()` on an interface change
+The main source is the auto `resetNetwork()` on an interface change
 (WiFi↔LTE), the LxBox client task §087: `DefaultNetworkMonitor` →
-`BoxService.kt:421`. The monitor is registered in `startSingbox()` **before**
+`BoxService.kt:421`. The monitor is registered in `startSingbox()` before
 `startOrReloadService(...)`, so a network switch that lands on tunnel start
 hits exactly this window.
 
@@ -186,7 +194,7 @@ in the core.
 - The gate is by status (`ServiceStatus_STARTED`), not by `Box() != nil`: the
   latter does not reflect readiness.
 - `NetworkManager.ResetNetwork` keeps an early nil guard (defense in depth for
-  other call paths) that exits **before** `connectionManager.CloseAll()`.
+  other call paths) that exits before `connectionManager.CloseAll()`.
 - The neighbors from table 1.3 are brought to the same gate — a single
   invariant.
 - After the service is ready the behavior of `ResetNetwork` does not change:

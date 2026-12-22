@@ -111,7 +111,7 @@ Sanity check against the model:
 So the on-device number is not just "big", it lands *exactly* where the source
 analysis predicted. The desktop A/B (small `BatchSize`) could only show −31 % RSS
 (~12 MB); on Android the same mechanism frees **~10× more**, because that is where the
-`bufsArrs` are actually large. This is the platform the feature was designed for, and
+`bufsArrs` are large. This is the platform the feature was designed for, and
 the win shows up here at full size.
 
 ---

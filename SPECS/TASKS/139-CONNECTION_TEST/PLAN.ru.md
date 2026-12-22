@@ -4,11 +4,24 @@
 
 Класс §3.6 «мост» (шов в `.proto` под `// lx:`, handler за `with_lx_command`,
 stub-двойник, обёртка в `CommandClient`) плюс **трасса**: держатель стадий
-в ctx и однострочные вставки в точках конвейера, которые пишут в него,
-только если он есть. Образцы: `GetURLViaOutbound` (058) — модель ошибок,
-кламп тела, HTTP-клиент на вызов; `dnstrack.QueryTrace` (035) — держатель
+в ctx и однострочные вставки в точках пайплайна, которые пишут в него,
+только если он есть. Образцы: `GetURLViaOutbound` ([058](../058-GET_URL_VIA_OUTBOUND/SPEC.ru.md)) — модель ошибок,
+кламп тела, HTTP-клиент на вызов; `dnstrack.QueryTrace` ([035](../035-DNS_GROUP_OBSERVABILITY/SPEC.ru.md)) — держатель
 в ctx предка, write-once атрибуция, снапшот при эмите. Мост — часть
 по §3.6; трасса — lx-логика по §3.2–3.3, цена мержа и релизы — SPEC §9–10.
+
+## Оглавление
+
+- [1. Держатель трассы — `common/lxtrace`](#1-держатель-трассы--commonlxtrace)
+- [2. Handler](#2-handler)
+- [3. Точки съёма](#3-точки-съёма)
+- [4. Корень](#4-корень)
+- [5. Выводы](#5-выводы)
+- [6. libbox и CLI](#6-libbox-и-cli)
+- [7. Провод](#7-провод)
+- [8. STUN-тест через роутер (§3.5)](#8-stun-тест-через-роутер-35)
+- [9. Тест качества сети через роутер (§3.6)](#9-тест-качества-сети-через-роутер-36)
+- [Зона касания upstream](#зона-касания-upstream)
 
 ## 1. Держатель трассы — `common/lxtrace`
 
@@ -45,7 +58,7 @@ func (s *Stage) LostRace(winner *Stage)           // SKIPPED + lost_race=<id п�
   пара «резолвер, домен» среди предков — `FAILED` с атрибутом `cycle_with`
   и немедленный возврат ошибки вызывающему.
 - Эмит в поток — при `Begin` (RUNNING) и `End`; канал в handler
-  с буфером, переполнение не блокирует конвейер (стадия дописывается
+  с буфером, переполнение не блокирует пайплайн (стадия дописывается
   в итоговый снапшот).
 - Без трассы в ctx каждая функция — одна проверка `ctx.Value` и возврат.
 
@@ -54,7 +67,7 @@ func (s *Stage) LostRace(winner *Stage)           // SKIPPED + lost_race=<id п�
 `daemon/started_service_conntest_lx.go` + stub. Шаги:
 
 1. **Валидация** (ошибки §3.2 SPEC): URL, тег узла в обоих менеджерах
-   (как 058), тег inbound, сочетания `depth`/`appDNS`/`network`, лимит
+   (как [058](../058-GET_URL_VIA_OUTBOUND/SPEC.ru.md)), тег inbound, сочетания `depth`/`appDNS`/`network`, лимит
    одновременных проверок (семафор на 4).
 2. **ctx проверки:** per-call ctx стрима + общий таймаут (дефолт 15 с,
    потолок 60 с) + `lxtrace.With`.
@@ -80,7 +93,7 @@ func (s *Stage) LostRace(winner *Stage)           // SKIPPED + lost_race=<id п�
    из `onClose` — отказ маршрута или dial (в том числе `reject`
    и «missing fakeip record», которые до трекера не доходят).
    Клиентская сторона — транспорт HTTP-клиента проверки.
-   **Через узел:** `DialContext` узла, как в 058.
+   **Через узел:** `DialContext` узла, как в [058](../058-GET_URL_VIA_OUTBOUND/SPEC.ru.md).
    Стадия `dial` первого хопа открывается вокруг `DialContext` /
    `DialSerialNetwork` outbound'а в `route/conn.go` (`NewConnection`,
    `NewPacketConnection`); вложенные хопы — в `DetourDialer.DialContext`.
@@ -88,7 +101,7 @@ func (s *Stage) LostRace(winner *Stage)           // SKIPPED + lost_race=<id п�
    Закрывать `dial` из обёртки conn трекера отвергнуто: обёртка видит
    только первые байты с удалённой стороны, и для протоколов с одним
    заголовком (VLESS, Trojan) так и не узнаёт, что туннель поднят.
-6. **HTTP-клиент проверки** — как в 058 (клиент на вызов, certificate
+6. **HTTP-клиент проверки** — как в [058](../058-GET_URL_VIA_OUTBOUND/SPEC.ru.md) (клиент на вызов, certificate
    store на Android, `DisableKeepAlives`, кламп тела) плюс
    `httptrace.ClientTrace`: `TLSHandshakeStart/Done` → `target_tls`,
    `GotFirstResponseByte` → `first_byte`, ответ → `http`.
@@ -96,7 +109,7 @@ func (s *Stage) LostRace(winner *Stage)           // SKIPPED + lost_race=<id п�
    соединений проверки.
 
 UDP (`network = "udp"`, только `DEPTH_ROUTE`): `RoutePacketConnectionEx`
-с пакетным пайпом без полезной нагрузки. Sniff не срабатывает — правила
+с пакетным пайпом без payload. Sniff не срабатывает — правила
 по `protocol` попадают в «не вычислены».
 
 ## 3. Точки съёма
@@ -106,11 +119,11 @@ UDP (`network = "udp"`, только `DEPTH_ROUTE`): `RoutePacketConnectionEx`
 | Стадия | Где | Как |
 |--------|-----|-----|
 
-| `group` для urltest / `round_robin` / failover | lx-файлы `protocol/group/urltest_*_lx.go` | выбор и слот пишутся в трассу; при `IsProbe` — без штрафов, истории, деградации и закреплений |
+| `group` для urltest / `round_robin` / failover | lx-файлы `protocol/group/urltest_*_lx.go` | выбор и слот пишутся в трассу; при `IsProbe` — без штрафов, истории, деградации и sticky-привязок |
 | `chain` | `protocol/chain` (наш пакет) | позиции и звенья |
 | `transport` XHTTP | `transport/v2rayxhttp` (наш пакет) | метод, путь, режим, статус |
 | `auth` / `quic` MASQUE, TrustTunnel | `protocol/masque`, `protocol/trusttunnel` (наши пакеты) | статус CONNECT |
-| `wake`, `wg_handshake` | lx-код endpoint'а WG/AWG (SPEC 020, 114) | подъём из сна; хендшейк — по `LastHandshake` пира до и после |
+| `wake`, `wg_handshake` | lx-код endpoint'а WG/AWG ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md), 114) | подъём из сна; хендшейк — по `LastHandshake` пира до и после |
 | `dns` (сервер, группа, пробы) | `dns/client_log.go` (lx) | тот же сбор, что для `QueryEvent`, но в трассу и без гейта подписчиков |
 | `proxy_header` | lx-код handler'а | синтезируется по типу узла: для VLESS/VMess/Trojan/Shadowsocks после `tls`/`transport` — `NO_ACK` |
 | `target_tls`, `first_byte`, `http` | handler | `httptrace` |
@@ -184,7 +197,7 @@ MASQUE откатился с h3 на h2, TrustTunnel заменил протух
 - `experimental/libbox/command_client_conntest_lx.go` + типы: запрос
   с сеттерами, handler, сессия с `Cancel`, стадия/итог/вывод с геттерами,
   итераторы атрибутов. Форма — по образцу апстримного `StartSTUNTest`.
-- Страж 038 по поверхности `CommandClient` — без исключений.
+- Страж [038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.ru.md) по поверхности `CommandClient` — без исключений.
 - `cmd/sing-box/cmd_api_connection_test_lx.go`: `api connection-test`,
   печать дерева по `parent`.
 
@@ -261,7 +274,7 @@ MASQUE откатился с h3 на h2, TrustTunnel заменил протух
 | `dns/transport/fakeip/store.go` | 1 |
 | `route/route.go` | 1 (`Routed`, до трекеров) |
 | `route/conn.go` | 1–2 |
-| `protocol/wireguard/endpoint.go` | 2 (рядом с lx-блоками SPEC 020) |
+| `protocol/wireguard/endpoint.go` | 2 (рядом с lx-блоками [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md)) |
 
 Все вставки — однострочный вызов `lxtrace`. Та же таблица по релизам —
 SPEC §10. Самые конфликтные места при мерже — `exchangeWithRules`

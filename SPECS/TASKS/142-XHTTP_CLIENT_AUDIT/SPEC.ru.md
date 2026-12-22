@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | B (bug) — шесть расхождений клиента XHTTP с эталоном Xray, найденные инспекцией пакета 2026-10-29 |
-| Статус | D (done) — 2026-10-29: правки в нашем пакете `transport/v2rayxhttp` (апстримных файлов ноль), тест на каждую находку в `audit_test.go`, пакет под `with_xhttp,with_quic` и `-race` зелёный; в поле 2026-10-30 подтверждены §1 (живой Xray `stream-one` отвечает 400, поток закрыт за <0,5 с) и §4 (пинги 45 с не мешают живому `stream-one`), §5 только против REALITY без CDN; §2, §3, §6 в поле нет (§7); закрыта владельцем 2026-11-14 |
+| Статус | D (done) — выпущено в `v1.14.4-lx.25`; 2026-10-29: правки в нашем пакете `transport/v2rayxhttp` (апстримные файлы не затронуты), тест на каждую находку в `audit_test.go`, пакет под `with_xhttp,with_quic` и `-race` зелёный; в поле 2026-10-30 подтверждены §1 (живой Xray `stream-one` отвечает 400, поток закрыт за <0,5 с) и §4 (пинги 45 с не мешают живому `stream-one`), §5 только против REALITY без CDN; §2, §3, §6 в поле нет (§7); закрыта владельцем 2026-11-14 |
 | Ветка | `lx` |
 | Build-tag | `with_xhttp` |
 | Источник | Инспекция `transport/v2rayxhttp` против Xray-core `1b1647cd` (`transport/internet/splithttp/`), проведённая параллельно с [141](../141-XHTTP_PACKET_UP_PIPELINE/SPEC.ru.md); решение владельца чинить — 2026-10-29 |
@@ -17,19 +17,30 @@
 инспекции — ротация соединения внутри `packet-up`-потока — не делается и
 записана границей в [141 §4](../141-XHTTP_PACKET_UP_PIPELINE/SPEC.ru.md).
 
+## Оглавление
+
+- [1. stream-up: отказ или конец upload-POST не рвал пайп](#1-stream-up-отказ-или-конец-upload-post-не-рвал-пайп)
+- [2. Слэш пути при session не в пути и seq в пути](#2-слэш-пути-при-session-не-в-пути-и-seq-в-пути)
+- [3. HTTP/2: нет `IdleConnTimeout`, вытесненное соединение могло не закрыться](#3-http2-нет-idleconntimeout-вытесненное-соединение-могло-не-закрыться)
+- [4. `h_keep_alive_period` 0 на HTTP/2 = без пингов](#4-h_keep_alive_period-0-на-http2--без-пингов)
+- [5. Заголовки по умолчанию и `Content-Type` на POST](#5-заголовки-по-умолчанию-и-content-type-на-post)
+- [6. `%` в `path` разэкранировался](#6--в-path-разэкранировался)
+- [7. Проверка](#7-проверка)
+- [8. Границы](#8-границы)
+
 ## 1. stream-up: отказ или конец upload-POST не рвал пайп
 
 **Было.** Горутина upload-POST в `dialStreamUp` после `roundTrip` дренировала
 ответ, не глядя на статус и не реагируя на его конец. Сервер Xray в режиме
 `packet-up` отвечает `400` на POST без seq (`hub.go`, «stream-up mode is not
-allowed»), `409` — на повторный; dial при этом проходил (SPEC 077: x/net
+allowed»), `409` — на повторный; dial при этом проходил ([SPEC 077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.ru.md): x/net
 принимает тело сразу после заголовков), а каждый следующий `Write` висел на
 пайпе до дедлайна. То же при обрыве долгого POST за CDN.
 
 **Стало.** Ответ upload-POST решает судьбу аплинка так же, как ответ GET —
 даунлинка: не-200 → `uploadFailed(unexpected upload status)` (и в канал
 raise, если dial ещё ждёт), конец ответа → `uploadFailed(upload stream ended
-by server)`, если закрытие не наше (`localClosed`, SPEC 094). У Xray клиент
+by server)`, если закрытие не наше (`localClosed`, [SPEC 094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md)). У Xray клиент
 закрывает тело в обоих случаях (`client.go` `OpenStream`, `uploadOnly`).
 Сервер Xray держит ответ открытым всю жизнь сессии (`hub.go` ждёт
 `request.Context().Done()` или закрытия очереди), периодический паддинг
@@ -39,23 +50,23 @@ by server)`, если закрытие не наше (`localClosed`, SPEC 094). 
 
 **Было.** Правило Xray `GetNormalizedPath` (слэш в конце, если session ИЛИ seq
 размещены в пути) применялось только к голому пути stream-one
-(`barePathForStreamOne`, SPEC 043). При `session_placement`
+(`barePathForStreamOne`, [SPEC 043](../043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.ru.md)). При `session_placement`
 header/query/cookie и `seq_placement: path` (дефолт) с `path: "/up"`
 download-GET уходил на `/up`, upload — на `/up/7`; сервер Xray сверяет
 `HasPrefix(path, "/up/")` → `404` на каждом dial. При session в пути слэш давал
 `appendPathSegment`, поэтому дефолтные конфиги не задевало.
 
 **Стало.** `normalizedBasePath` применяется в `applyMeta` ко всем запросам.
-Размещения вне пути по-прежнему оставляют путь как в конфиге, слэш включая
-(SPEC 002 §9: nginx `location /upload/` отвечает 301 на голый `/upload`, а
+Размещения вне пути оставляют путь как в конфиге, включая слэш
+([SPEC 002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.ru.md) §9: nginx `location /upload/` отвечает 301 на голый `/upload`, а
 download-RoundTrip редиректы не ходит).
 
 ## 3. HTTP/2: нет `IdleConnTimeout`, вытесненное соединение могло не закрыться
 
 **Было.** `http2.Transport` без `IdleConnTimeout`; `http2XmuxConn.Close`
 зовёт только `CloseIdleConnections`. Если последний `release` выведенного из
-пула (или `fresh`, SPEC 139) транспорта приходил при незавершённом запросе на
-нём, ClientConn не был idle, не закрывался, и после — никогда: таймера
+пула (или `fresh`, [SPEC 139](../139-CONNECTION_TEST/SPEC.ru.md)) транспорта приходил при незавершённом запросе на
+нём, ClientConn не был idle, не закрывался и оставался открытым навсегда: таймера
 простоя нет, ссылок на транспорт нет. Случаи: `Close` packet-up во время
 POST на соединении, вытесненном по reuse/requests/expired/failing; fresh-проба
 к узлу, не отвечающему на GET, — соединение на каждую пробу.
@@ -68,7 +79,7 @@ POST на соединении, вытесненном по reuse/requests/expir
 
 **Было.** Ноль передавался в `ReadIdleTimeout` как есть — у x/net это «без
 health-check», то есть дефолт вёл себя как отрицательное значение: соединение,
-молча забытое NAT, выдавалось потокам до TCP-таймаута. FEATURE обещала пинги.
+которое NAT уже забыл, выдавалось потокам до TCP-таймаута. В FEATURE пинги были описаны как включённые.
 
 **Стало.** 0 → 45 с (`net.ChromeH2KeepAlivePeriod` Xray), отрицательное → 0,
 как уже было сделано для HTTP/3 (`http3KeepAlivePeriod`, 10 с).
@@ -149,4 +160,4 @@ path: invalid URL escape` на каждом dial. У Xray путь буквал�
   простою, как у Xray.
 - Отображение UA `firefox`/`safari`/`edge`/`curl` в наборы Xray не делается:
   TLS-отпечаток узла задаётся `utls`, UA не согласуется с ним и у Xray.
-- Ротация соединения внутри `packet-up`-потока — граница 141 §4.
+- Ротация соединения внутри `packet-up`-потока — граница [141](../141-XHTTP_PACKET_UP_PIPELINE/SPEC.ru.md) §4.

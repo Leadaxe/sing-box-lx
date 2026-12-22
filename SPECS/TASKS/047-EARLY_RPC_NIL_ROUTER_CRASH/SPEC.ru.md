@@ -9,16 +9,25 @@
 | Тип | B (bug) — гонка старта апстрима, корень доказан крашдампом с устройства |
 | Статус | C (complete) — корень доказан крашдампом + red/green юнитами; остаток: field после AAR. Синк [095](../051-UPSTREAM_MERGES/HISTORY.md#sync-095): апстрим регистрирует колбэк интерфейса только в `Start` («Bind network reset dispatch to manager lifecycle»), наш флаг `started` снят; nil-гейт в `ResetNetwork` остаётся |
 
-`ResetNetwork`, пришедший по command-протоколу в окно между созданием `Box` и
-его запуском, роняет **весь процесс** nil-pointer паникой: поля
-`NetworkManager` ещё не присвоены. Гейт вызова проверяет `Box() != nil`, но
+До фикса `ResetNetwork`, пришедший по command-протоколу в окно между созданием `Box` и
+его запуском, ронял весь процесс nil-pointer паникой: поля
+`NetworkManager` ещё не присвоены. Гейт вызова проверял `Box() != nil`, но
 `Box` перестаёт быть nil в момент создания, а не готовности.
 
 Фикс — гейтить ранние RPC по статусу сервиса (`ServiceStatus_STARTED`), как это
 уже делают `URLTest` и все наши lx-RPC, плюс ранний nil-guard в самом
 `ResetNetwork`.
 
-Build-tag: нет (фикс безусловный). Scope: **client-only**.
+Build-tag: нет (фикс безусловный). Scope: client-only.
+
+## Оглавление
+
+- [1. Проблема](#1-проблема)
+- [2. Доказательство](#2-доказательство)
+- [3. Требования](#3-требования)
+- [4. Критерии приёмки](#4-критерии-приёмки)
+- [5. Границы](#5-границы)
+- [6. Условие снятия](#6-условие-снятия)
 
 ---
 
@@ -45,7 +54,7 @@ main.proxylibbox_CommandServer_ResetNetwork(...)
 
 ### 1.1 Корень: RPC обгоняет старт box
 
-`NetworkManager.router` присваивается **единственный раз**, на стадии
+`NetworkManager.router` присваивается один раз, на стадии
 `StartStateInitialize` ([route/network.go:143](../../../route/network.go)):
 
 ```go
@@ -64,14 +73,14 @@ case adapter.StartStateInitialize:
 |---|---|---|
 | 208 | `updateStatus(STARTING)` | — |
 | 210 | `newInstance(...)` — создан `Box`, поля `NetworkManager` ещё nil | — |
-| **214** | **`s.instance = instance`** | `Instance() != nil`, `Box() != nil` → **гейт пройден** |
-| 220 | `instance.Start()` — вся стадийная инициализация | **окно паники** |
+| 214 | `s.instance = instance` | `Instance() != nil`, `Box() != nil` → гейт пройден |
+| 220 | `instance.Start()` — вся стадийная инициализация | окно паники |
 | 232 | `updateStatus(STARTED)` | окно закрыто |
 
-То есть уязвимо **всё время работы `Box.Start()`**, а не только его начало.
+Уязвимо всё время работы `Box.Start()`, а не только его начало.
 `preStart` лишь делает окно широким: перед стадией `StartStateInitialize` стоит
 `StartNamed(..., s.internalService)` (cache-file, clash-api, v2ray-api), и в том
-же крашдампе видно, что процесс стоял именно там — на дисковой bbolt-транзакции:
+же крашдампе видно, что процесс стоял на этой стадии — на дисковой bbolt-транзакции:
 
 ```
 goroutine 17 [chan receive, locked to thread]:
@@ -101,7 +110,7 @@ func (s *CommandServer) ResetNetwork() {
 
 `Instance()` возвращает `s.instance`, присвоенный на строке 214 — до `Start()`.
 Проверка `Box() != nil` отсекает только состояния «сервис не стартовал вообще»
-и «остановлен», но по времени не защищает ничего: между присваиванием и
+и «остановлен», но от раннего вызова не защищает: между присваиванием и
 готовностью лежит весь `Box.Start()`.
 
 ### 1.3 Зона поражения
@@ -110,7 +119,7 @@ func (s *CommandServer) ResetNetwork() {
 `r.outbound` ([route/network.go:459-486](../../../route/network.go)) — все три
 присваиваются на той же стадии `StartStateInitialize`. Пользователь упал на
 последней строке; при чуть ином тайминге паника пришла бы из любого цикла выше.
-Поэтому guard обязан быть **одним ранним `return`**, а не четырьмя точечными
+Поэтому guard обязан быть одним ранним `return`, а не четырьмя точечными
 проверками: `connectionManager.CloseAll()` в начале метода не должен работать по
 полуинициализированному менеджеру.
 
@@ -119,14 +128,13 @@ func (s *CommandServer) ResetNetwork() {
 
 | Метод | Разыменование | Уязвим |
 |---|---|---|
-| `ResetNetwork` (261) | `Network().ResetNetwork()` → `r.router`, `r.endpoint`, `r.inbound`, `r.outbound` | **да** — краш в поле |
+| `ResetNetwork` (261) | `Network().ResetNetwork()` → `r.router`, `r.endpoint`, `r.inbound`, `r.outbound` | да — краш в поле |
 | `NeedWIFIState` (219) | `Network().NeedWIFIState()` → `return r.needWIFIState` | нет — плоское поле, ставится в конструкторе |
 | `UpdateWIFIState` (269) | `Network().UpdateWIFIState()` | нет — все ветки nil-safe, есть `else { return }` |
 | `NeedFindProcess` (227) | `Box().Router()` → `return r.needFindProcess` | нет — `Box.router` присваивается в `box.New` ([box.go:498](../../../box.go)), не на стадии |
 
-Доказан **один** метод — `ResetNetwork`. Остальные три приводятся к тому же
-гейту как гигиена (единый инвариант «RPC не обслуживается до готовности»), а не
-как лечение краша.
+Краш доказан для одного метода — `ResetNetwork`. Остальные три приводятся к тому
+же гейту ради единого инварианта «RPC не обслуживается до готовности».
 
 ### 1.4 Эталон гейта уже есть в репозитории
 
@@ -148,16 +156,16 @@ lx-RPC ([daemon/started_service_command_lx.go](../../../daemon/started_service_c
 
 **Препятствие:** `serviceStatus`/`serviceAccess` приватны в пакете `daemon`, а
 `CommandServer` живёт в `experimental/libbox` — прямая проверка оттуда
-невозможна. Нужен экспортируемый предикат на `StartedService` (сейчас его нет:
-из статус-поверхности экспортированы только `SubscribeServiceStatus` и
+невозможна. Нужен экспортируемый предикат на `StartedService` (на момент разбора
+его нет: из статус-поверхности экспортированы только `SubscribeServiceStatus` и
 `SetError`).
 
 ### 1.5 Кто стреляет в поле
 
-Штатный источник — авто-`resetNetwork()` на смену интерфейса (WiFi↔LTE),
+Основной источник — авто-`resetNetwork()` на смену интерфейса (WiFi↔LTE),
 клиентская задача LxBox §087: `DefaultNetworkMonitor` → `BoxService.kt:421`.
-Монитор регистрируется в `startSingbox()` **до** `startOrReloadService(...)`,
-поэтому переключение сети, попавшее на старт туннеля, бьёт точно в окно.
+Монитор регистрируется в `startSingbox()` до `startOrReloadService(...)`,
+поэтому переключение сети, попавшее на старт туннеля, попадает в это окно.
 
 Прочие вызыватели того же RPC — `ACTION_RESET_NETWORK` из шторки,
 automation-хендлер `actionResetNetwork`, кнопка recovery в UI, Debug API.
@@ -179,7 +187,7 @@ automation-хендлер `actionResetNetwork`, кнопка recovery в UI, Deb
 - Гейт по статусу (`ServiceStatus_STARTED`), а не по `Box() != nil`: последнее
   не отражает готовность.
 - `NetworkManager.ResetNetwork` держит ранний nil-guard (защита в глубину на
-  случай других путей вызова), выходящий **до** `connectionManager.CloseAll()`.
+  случай других путей вызова), выходящий до `connectionManager.CloseAll()`.
 - Соседи из таблицы 1.3 приведены к тому же гейту — единый инвариант.
 - После готовности сервиса поведение `ResetNetwork` не меняется: §087
   продолжает закрывать стейл-сокеты на смену NIC.

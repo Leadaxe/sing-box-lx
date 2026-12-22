@@ -1,4 +1,4 @@
-# PLAN 164 — тестовый outbound `impair`
+# PLAN: 164 — IMPAIR_OUTBOUND
 
 > 🌐 English version: **[PLAN.md](PLAN.md)**.
 
@@ -16,7 +16,7 @@
 | `protocol/impair/model.go` | модель линии: очередь, время передачи, задержка с разбросом, потери с сериями, скачки скорости, остановки, расписание, счётчики. Чистая логика на подставляемых часах |
 | `protocol/impair/pump.go` | доставка датаграмм по времени: куча по сроку, один исполнитель на направление, один переиспользуемый таймер, пачки по 250 мкс, пул буферов |
 | `protocol/impair/packet.go` | обёртки `net.PacketConn` и UDP-`net.Conn` |
-| `protocol/impair/stream.go` | обёртка потока: очередь кусков до 4 КБ, обратное давление на `Write`, остановка чтения, остановки потока по потерям |
+| `protocol/impair/stream.go` | обёртка потока: очередь кусков до 4 КБ, backpressure на `Write`, остановка чтения, остановки потока по потерям |
 | `protocol/impair/shaper.go` | общее узкое место экземпляра: модель, исполнители, реестр соединений для `reset`, ожидание обрыва перед дозвоном |
 | `include/lx_impair.go` | `//go:build with_lx_impair`: `registerImpairOutbound` вызывает `impair.RegisterOutbound` |
 | `include/lx_impair_stub.go` | `//go:build !with_lx_impair`: регистрирует тип с ошибкой «rebuild with -tags with_lx_impair» |

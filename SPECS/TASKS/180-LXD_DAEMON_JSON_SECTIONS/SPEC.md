@@ -7,11 +7,24 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — `daemon.json` grouped by sections, the core's own working directory, the daemon's directories set in `daemon.json`, the core's log file bounded, the old `daemon.json` converted by the daemon itself |
-| Status | I (implemented) — owner's decisions 2026-12-10 ([HISTORY](HISTORY.md)); unit tests on macOS, cross-built for Linux and Windows; not released, not run on a router or under the Windows service |
+| Status | I (implemented) — owner's decisions 2026-12-10 ([HISTORY](HISTORY.md)); unit tests on macOS, cross-built for Linux and Windows; not run on a router or under the Windows service. Released in `v1.14.8-lx.53` |
 | Branch | `lx` |
 | Build tag | `with_lxd`; package `lxd/`, `cmd/sing-box/cmd_lxd_lx.go` |
 | Source | Router lex, 2026-12-10: the core under procd took a relative `tailscale` from `/` and the Tailscale sign-in broke; the fix "the daemon works from `state_dir`" mixed the core's files with the daemon's own |
 | Related | [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) (Tailscale zone, cleanup: the zone becomes `tailscale.dir`, explicit paths are kept), [063](../063-LXD_RESOURCE_STORE/SPEC.md) (resources directory), [135](../135-LXD_HOOKS/SPEC.md) (hooks) |
+
+## Contents
+
+- [1. Problem](#1-problem)
+- [2. The new `daemon.json`](#2-the-new-daemonjson)
+- [3. Directories](#3-directories)
+- [4. The working directory of the process](#4-the-working-directory-of-the-process)
+- [5. The core's log file](#5-the-cores-log-file)
+- [6. Tailscale](#6-tailscale)
+- [7. Migration of `daemon.json`](#7-migration-of-daemonjson)
+- [8. Edge cases](#8-edge-cases)
+- [9. Tests](#9-tests)
+- [10. Rejected options](#10-rejected-options)
 
 ## 1. Problem
 
@@ -58,7 +71,7 @@ A section is named after the owner of its settings. Every key is optional; a mis
 | `api.listen` | control channel address: `"host:port"` or `{"address": [...], "port": N}` | `127.0.0.1:9091` without the file; `--service=install` picks a free port | `listen` |
 | `api.tls` | mTLS control channel with enrollment | `false` | `tls` |
 | `api.secret` | Bearer secret of the operator routes | none; `--service=install` generates it | `secret` |
-| `daemon.log.file` | the daemon's own log | as today: `<parent of state_dir>/lxd.log`, Windows `<ProgramData>\sing-box-lxd\logs\lxd.log` | `log_file` |
+| `daemon.log.file` | the daemon's own log | `<parent of state_dir>/lxd.log`, Windows `<ProgramData>\sing-box-lxd\logs\lxd.log` | `log_file` |
 | `daemon.log.max_size_mb` | rotation by size, MB | `1` | `log_max_size_mb` |
 | `daemon.log.max_backups` | rotated copies kept | `1` | `log_max_backups` |
 | `daemon.log.max_age_hours` | rotation by age, hours | `24` | `log_max_age_hours` |
@@ -117,6 +130,7 @@ At start, after `daemon.json` is read and before the control listener comes up:
    - `WARN lxd: tailscale.taildrop_dir: /tmp/sing-box-lxd is a symlink to /home/alice/x; Taildrop is off on the nodes without taildrop_directory. Remove /tmp/sing-box-lxd or set tailscale.taildrop_dir in daemon.json`
    - `WARN lxd: tailscale.taildrop_dir /tmp/sing-box-lxd/taildrop: /tmp/sing-box-lxd belongs to uid 501 (alice) again after it was moved aside; Taildrop is off on the nodes without taildrop_directory. Find who creates /tmp/sing-box-lxd` (the text of [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §4.2)
    - `WARN lxd: tailscale.taildrop_dir: /tmp/sing-box-lxd is not a directory; Taildrop is off on the nodes without taildrop_directory. Remove it or set tailscale.taildrop_dir in daemon.json`
+
    The same applies to a `tailscale.taildrop_dir` the operator set. `/admin/info` serves the directory actually used.
 
 | Check | Refusal (the start fails, the text goes to the daemon's log and stderr) |
@@ -161,7 +175,7 @@ If the active config sets `log.output` to a file (not empty, `stderr`, `stdout`)
 - [183](../183-LXD_FOREIGN_DIRS/SPEC.md) §4.1 replaces the check above: the folder and the file pass its rule before the core gets the config and before every rotation; a file that fails is not given to the core at all, and the rotation opens the file once without following a link and truncates it by its descriptor;
 - if the path is the daemon's own log, the daemon's rotation owns it and the core limits are not applied: `WARN lxd: core log <path> is the daemon's log; rotated by daemon.log`.
 
-The default 3 MB / 1 copy / 24 h changes the behavior for a config whose log file used to grow without a limit; that is intended.
+The default 3 MB / 1 copy / 24 h applies to existing configs too: a log file that used to grow without a limit is now rotated.
 
 ## 6. Tailscale
 
@@ -177,7 +191,7 @@ The rules of [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) with the zone `<tailsc
 | `taildrop_directory` = the node's state directory itself or a path containing it, or a path among the daemon's directories ([181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §4.3) | rejected (`422`) | — |
 | `taildrop_directory` = any other path | as is | `WARN` |
 
-- **The node name** in `<taildrop_dir>` is always the name from the tag (`<cleaned tag>-<hash>`, 176 §3.3), whatever `state_directory` is set to. Example: `state_directory` `…/tailscale/Tailscale_LexNet`, no `taildrop_directory` → `<taildrop_dir>/TailscaleLexNet-<hash>`. Cleanup of the node's Taildrop folder uses the same name.
+- **The node name** in `<taildrop_dir>` is always the name from the tag (`<cleaned tag>-<hash>`, [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) §3.3), whatever `state_directory` is set to. Example: `state_directory` `…/tailscale/Tailscale_LexNet`, no `taildrop_directory` → `<taildrop_dir>/TailscaleLexNet-<hash>`. Cleanup of the node's Taildrop folder uses the same name.
 - Two endpoints with the same resulting Taildrop folder — the config is rejected (`422`), as for state directories.
 - **A Taildrop folder that cannot be used** (a connection's folder that fails [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §4.2, or every node without `taildrop_directory` when `taildrop_dir` failed at start): no other folder; the daemon writes `disable_taildrop: true` for that node into the core's copy of the config, with a `WARN` ([181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §4.2).
 - **A node with `disable_taildrop: true` set by the user** gets no check of its Taildrop folder: none of the rows above, no comparison with other endpoints, no `WARN`.
@@ -188,8 +202,8 @@ The rules of [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) with the zone `<tailsc
 - They are written on the check before an apply, on an apply, on a rollback and on the daemon's start with last-good; the busyness checks, the hourly pass and the listing do not write them.
 - Two endpoints with the same resulting state directory — the config is rejected (`422`), as before.
 - **Retention of received files** (`tailscale.taildrop_retention_days`) looks only into `<taildrop_dir>`: a node's inbox there is retained, an inbox set elsewhere is not touched.
-- **Cleanup of a state directory** (176 G3, deletion on request) also deletes the node's folder `<taildrop_dir>/<node name>`.
-- `tailscale.state_gc: false` turns off only the automatic deletion of directories (176 ALGORITHM G3). The counter, the records, `touch`, deletion on the client's request and the Taildrop retention work as before.
+- **Cleanup of a state directory** ([176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) G3, deletion on request) also deletes the node's folder `<taildrop_dir>/<node name>`.
+- `tailscale.state_gc: false` turns off only the automatic deletion of directories ([176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) ALGORITHM G3). The counter, the records, `touch`, deletion on the client's request and the Taildrop retention work as before.
 
 ## 7. Migration of `daemon.json`
 
@@ -248,7 +262,7 @@ Everything the daemon creates gets the least rights and no execution, set explic
 - **Tailscale**: the table of §6 row by row, the node name for each kind of `state_directory`, two endpoints with one Taildrop folder — `422`, the warning texts, no warning in the busyness check; retention only in `<taildrop_dir>`; cleanup of a state directory removes its Taildrop folder; `state_gc: false` deletes no directory and still deletes an expired Taildrop file.
 - **Core log**: a file over the size bound is copied and truncated, the core keeps writing at the new end; a symlink and a FIFO are not touched; the daemon's own log is not rotated twice; Windows — the truncate of a file the core holds.
 
-## 10. What it did not become
+## 10. Rejected options
 
 - **The core inside `<state_dir>`**: the core's files mixed with the daemon's own (keys, trusted clients).
 - **Flat keys with prefixes (`core_dir`, `tailscale_dir`)**: the list grows and the owner of a key is still not visible.

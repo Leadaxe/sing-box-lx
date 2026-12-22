@@ -2,7 +2,7 @@
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-Class §3.6 "bridge" on the model of SPEC 015: a seam in the `.proto` under a `// lx:` marker,
+Class §3.6 "bridge" on the model of [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md): a seam in the `.proto` under a `// lx:` marker,
 a handler behind `with_lx_command`, a stub twin, a wrapper in CommandClient.
 
 ## Files

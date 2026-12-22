@@ -4,8 +4,10 @@
 
 **Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
 
-Status: waits for the owner's approval. The rules marked "owner" were agreed on
-2026-12-21; the values marked "proposed" in section 2 were not discussed.
+Status: approved by the owner on 2026-12-22 together with the values of section 2, in the
+[edition of the `lx-1.15` branch](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/197-MASQUE_PATH_PROBE/ALGORITHM.md), where the code is. Below is the text of
+2026-12-21, before the approval: the values marked "proposed" became approved, the full-size ping
+became `min(mtu, 1408)`.
 
 ## 1. Model
 

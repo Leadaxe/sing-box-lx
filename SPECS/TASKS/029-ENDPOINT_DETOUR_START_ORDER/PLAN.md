@@ -27,13 +27,13 @@
 ### Phase 2 — Verification (COMPLETE, except field)
 - [x] A red/green e2e: `test/wireguard_detour_order_lx_test.go` (consumer
       before provider). RED without the fix (FAIL ~92s), GREEN with the fix (~2.8s).
-- [x] Regression: the SPEC 020 idle-suspend units PASS; SPEC 028 AWG-over-AWG PASS.
+- [x] Regression: the [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) idle-suspend units PASS; [SPEC 028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) AWG-over-AWG PASS.
 - [x] gofmt/vet/build with the lx tags are clean.
 - [x] **A field test on the device** (SPEC §6): the broken order +
       AWG-over-AWG through `awg2-home` — was not run; in the field with `v1.14.0-lx.13` with no complaints, dropped by the owner 2026-09-24
 
 ## Risks
-- The fix touches `Endpoint.Start` — shared with the SPEC 020 wake path; verified that
+- The fix touches `Endpoint.Start` — shared with the [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) wake path; verified that
   `InitializeDetour` is durable through suspend/resume (one dialer per process).
 - `StartStateStart` relies on the topological-sort order of endpoints — verified
   in the sources (`startOutbounds` + `Dependencies()` = detour).

@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream `sing-quic`: the Hysteria 2, TUIC and Hysteria clients hand incoming UDP packets of one burst to the application out of order |
-| Status | I (implemented) — in `lx` and `lx-1.15`, the fork's order tests under `-race` in lx-ci, a loopback stand on both lines. Not checked: the AAR build with the new submodule and a live server on our side |
+| Status | I (implemented) — in `lx` and `lx-1.15`, released in `v1.14.10-lx.59`; the fork's order tests under `-race` in lx-ci, a loopback stand on both lines. Not checked: the AAR build with the new submodule and a live server on our side |
 | Source | issue [#97](https://github.com/Leadaxe/sing-box-lx/issues/97) by Grey0808, 2026-12-20, with a fix branch for `hysteria2`; the owner's decision of 2026-12-21: a fork of `sing-quic` with the author's fix and the same for TUIC, merged into both lines |
 | History | [HISTORY.md](HISTORY.md) |
 

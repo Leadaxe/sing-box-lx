@@ -1,23 +1,25 @@
 # lxd gRPC API — observability for client tooling
 
-> 🌐 Русская версия: **[lxd-grpc-api.ru.md](lxd-grpc-api.ru.md)** · Feature: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[lxd-grpc-api.ru.md](lxd-grpc-api.ru.md)**.
 
 How a client (the launcher, a profiler, any diagnostic tool) reads live state out
-of a `sing-box lxd` daemon over gRPC.
+of a `sing-box lxd` daemon over gRPC. The proto is the contract; when it and this
+document disagree, [`daemon/started_service.proto`](../daemon/started_service.proto)
+wins. This document covers what the proto does not: delta semantics, which fields
+are populated in which event, and what a client gets when the core restarts.
 
-The proto is the contract; this document explains it. When the two disagree,
-[`daemon/started_service.proto`](../daemon/started_service.proto) wins. This file
-covers what the proto does not: delta semantics, which fields are populated in
-which event, and the traps that have already caused production incidents.
-
-For connecting to the daemon (mTLS, client certificates, admin REST) see
-[lxd-daemon.md](lxd-daemon.md).
+The daemon serves `StartedService`, gRPC health and server reflection, so
+`grpcurl` works without the proto file. With `tls: true` the client is identified
+by its certificate and sends no secret; without TLS the secret goes into the
+metadata as `authorization: Bearer <secret>`. How to get a certificate, and the
+admin REST — [lxd-daemon.md](lxd-daemon.md). The whole area —
+[observability feature](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md).
 
 > ⚠️ The proto file lives in `daemon/`, not in `lxd/`. The daemon serves the
 > same `StartedService` the Android line speaks. Anything added for mobile
 > observability therefore reaches the server too, and vice versa.
 
-## Table of contents
+## Contents
 
 - [One contract, served over gRPC and libbox](#one-contract-served-over-grpc-and-libbox)
 - [This document covers observability only](#this-document-covers-observability-only)
@@ -31,8 +33,9 @@ For connecting to the daemon (mTLS, client certificates, admin REST) see
 - [DNS plane](#dns-plane)
   - [`SubscribeDNSQueries(SubscribeDNSQueriesRequest) → stream DnsQueryEvent`](#subscribednsqueriessubscribednsqueriesrequest--stream-dnsqueryevent)
 - [Supporting RPCs](#supporting-rpcs)
+  - [Upstream RPCs of the core state and control](#upstream-rpcs-of-the-core-state-and-control)
   - [Message field reference](#message-field-reference)
-- [observability-api-lx](#observability-api-lx)
+- [What the fork changes in the upstream API](#what-the-fork-changes-in-the-upstream-api)
   - [Added](#added)
   - [Extended](#extended)
   - [Changed](#changed)
@@ -51,13 +54,10 @@ is exposed over two carriers:
 | **gRPC** (`StartedService`) | the `sing-box lxd` daemon — desktop / server | `daemon/started_service.proto` |
 | **libbox `CommandClient`** | the Android / iOS AAR (gRPC over a local socket) | `experimental/libbox/command_client_command_lx.go` |
 
-The lx extensions (`SubscribeDNSQueries`, `GetRules`, `GetGroups`, `GetGroup`, `GetOutbounds`,
-`GetPool`, `GetDNSGroups`, `GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`,
-`URLTestOutbound`, `GetURLViaOutbound`, `GetChainStatus`, `GetWireGuardStatus`,
-`GetTailscaleStatus`)
-are implemented once in the core and reached through either carrier with the same field semantics. The field tables below
-therefore describe the Android AAR just as much as a remote lxd machine. Only the
-wire framing and the method-call syntax differ. Transport-specific rules are
+The fork's extensions ([list](#fork-rpcs-exist-only-in-builds-with-with_lx_command))
+are implemented once in the core and reached through either carrier with the same
+field semantics. The field tables below therefore describe the Android AAR just as
+much as a remote lxd machine. Only the wire framing and the method-call syntax differ. Transport-specific rules are
 called out where they apply. For example, without the tag libbox receives the same
 `codes.Unimplemented`, but the app sees it as a plain error with text such as
 `get rules: rpc error: code = Unimplemented desc = …`: there is no separate code,
@@ -66,13 +66,28 @@ and the failure can be recognised only by its text.
 ## This document covers observability only
 
 `StartedService` is the data plane of the daemon: everything about the running
-core (status, connections, DNS, groups, rules). `ManagedService` is the control
-plane (stop, reload, system proxy). It is small enough to read straight from
-[`daemon/managed_service.proto`](../daemon/managed_service.proto).
+core (status, connections, DNS, groups, rules). The core is started, stopped and
+reconfigured over the admin REST of the daemon.
 
-This document covers the observability subset of `StartedService`. The service
-also carries dozens of Tailscale, OpenVPN, OpenConnect and USB-IP RPCs. None of
-them relate to observing traffic, so they are left out here; read the proto.
+> 🔀 `ManagedService` (stop, reload, system proxy) from
+> [`daemon/managed_service.proto`](../daemon/managed_service.proto) is served by
+> the mobile and desktop applications, not by `sing-box lxd`: the daemon answers
+> it with `Unimplemented`.
+
+This document covers the observability subset of `StartedService`. The same
+service carries the RPCs of protocols, which do not observe traffic; read them in
+the proto:
+
+- Tailscale: `SubscribeTailscaleStatus`, `StartTailscalePing`,
+  `SetTailscaleExitNode`, `TailscaleLogout`, `GetTailscaleCertificate`,
+  `StartTailscaleSSHSession`;
+- Taildrop: `MarkTaildropInboxRead`, `SendTaildropFiles`, `DownloadTaildropFile`,
+  `DeleteTaildropFile`, `CancelTaildropReceiving`;
+- OpenConnect and OpenVPN: `SubscribeOpenConnectStatus`,
+  `SubmitOpenConnectAuthResponse`, `CancelOpenConnectAuthChallenge`,
+  `SubscribeOpenVPNStatus`, `SubmitOpenVPNChallengeResponse`,
+  `CancelOpenVPNChallenge`;
+- USB/IP: `ProvideUSBDevices`, `SubscribeUSBIPServerStatus`.
 
 REST endpoints for profiling the daemon process itself (memory, pprof, its own
 log) are a separate plane on the admin port: `/admin/memory`, `/admin/stats`,
@@ -81,12 +96,13 @@ documented in [lxd-daemon.md](lxd-daemon.md).
 
 ## Fork RPCs exist only in builds with `with_lx_command`
 
-Fifteen RPCs live inside an `lx:begin lx_command` … `lx:end lx_command` block and
+Sixteen observability RPCs live inside an `lx:begin lx_command` … `lx:end lx_command` block and
 exist only when the binary is built with `with_lx_command`:
 
 `URLTestOutbound`, `GetRules`, `GetGroups`, `GetGroup`, `GetOutbounds`, `SubscribeDNSQueries`,
 `GetPool`, `GetDNSGroups`, `GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`,
-`GetURLViaOutbound`, `GetChainStatus`, `GetWireGuardStatus`, `GetTailscaleStatus`.
+`GetURLViaOutbound`, `GetChainStatus`, `GetWireGuardStatus`, `GetTailscaleStatus`,
+`StartConnectionTest`.
 
 The same block also carries control RPCs outside this document's scope:
 
@@ -96,7 +112,9 @@ The same block also carries control RPCs outside this document's scope:
   [lx-energy.md §12](lx-energy.md#12-a-manual-switch-turns-an-endpoint-off-without-a-config-change);
 - `TailscaleLogin` — login of a Tailscale endpoint with a new auth key without a box restart;
 - `SetImpair`, `ScheduleImpair`, `GetImpairStatus` — runtime control of the `impair` test
-  outbound, see [lx-impair.md](lx-impair.md#runtime-control).
+  outbound, see [lx-impair.md](lx-impair.md#runtime-control);
+- `ClearDNSCache` — clears the DNS cache of the running core as Clash API `/cache/dns/flush`
+  does; FakeIP is not touched.
 
 Against a binary built without the tag they return `codes.Unimplemented`. The
 generated client stubs still contain the methods: the gate is server-side, so
@@ -115,20 +133,27 @@ Everything else in this document — `SubscribeConnections`, `SubscribeStatus`,
 `clampSubscribeInterval` in [daemon/started_service.go](../daemon/started_service.go)).
 
 > ⚠️ A client that sends `1000` meaning milliseconds gets 200 ms, not the 1 s it
-> intended. Without the clamp the server read that value as 1 µs and the ticker
-> burned a full CPU core: this happened with the launcher, and the clamp was added
-> in `fca1d367e`. Send `int64(time.Second)`, never a bare number.
+> intended: the server reads the value as 1 µs and raises it to the floor. Send
+> `int64(time.Second)`, never a bare number.
 
-**Streams wait for the core.** Handlers call `waitForStarted` before doing
-anything: subscribing while the core is starting blocks rather than failing. A
-client may open its streams immediately after connecting.
+**Streams wait only for a core that is starting.** A subscription made while the
+core is `STARTING` blocks until it is up. When the core is stopped or has failed,
+the call returns at once with `Unknown` and the text `invalid argument`. This
+holds for `SubscribeConnections`, `SubscribeDNSQueries`, `SubscribeGroups` and
+`SubscribeOutbounds`. `SubscribeServiceStatus`, `SubscribeStatus` and
+`SubscribeLog` work without a core: watch `SubscribeServiceStatus` and open the
+others on `STARTED`.
 
-**No core, no connection tracking.** If the instance has no `trafficManager`,
-`SubscribeConnections` returns `Unimplemented`. Only the context distinguishes this
-from the build-tag case. Do not treat `Unimplemented` as "wrong binary" without
-checking whether the core is running at all.
+**A restart of the core ends two streams.** An apply, a stop or a start replaces
+the core instance, and `SubscribeConnections` and `SubscribeDNSQueries` of the old
+one end without an error (`io.EOF`). Subscribe again after `STARTED`. The other
+streams go on.
 
-**Stream break means your state is stale.** On a `Recv` error, every connection
+**`Unimplemented` has two causes.** One is a build without the tag. The other is a
+core without connection or DNS tracking; its text is `connection tracking not
+available` or `DNS query tracking not available`. Tell them apart by the text.
+
+**Stream break means your state is stale.** On any end of `Recv`, every connection
 you remember is unconfirmed, so drop the table. Holding it shows long-dead
 connections as live.
 
@@ -137,8 +162,7 @@ connections as live.
 ### `SubscribeConnections(SubscribeConnectionsRequest) → stream ConnectionEvents`
 
 **This is a delta protocol, not a repeated snapshot.** Each `ConnectionEvents`
-carries what changed, not the current list of connections. Treating it as the list
-is the most common mistake.
+carries what changed, not the current list of connections.
 
 ```
 ConnectionEvents { repeated ConnectionEvent events; bool reset; }
@@ -151,14 +175,13 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `type` | enum | `CONNECTION_EVENT_NEW` (0) \| `CONNECTION_EVENT_UPDATE` (1) \| `CONNECTION_EVENT_CLOSED` (2) |
 | `id` | string | connection UUID — the key you index by, present on every event |
 | `connection` | `Connection` | full object on `NEW`, always `nil` on `UPDATE`, may be `nil` on `CLOSED` ([when](#populated-fields-depend-on-the-event-type)) |
-| `uplinkDelta` / `downlinkDelta` | int64 | bytes since the last tick (not a rate), only on `UPDATE` |
+| `uplinkDelta` / `downlinkDelta` | int64 | bytes since the last tick (not a rate), on `UPDATE` and on a repeated `NEW` |
 | `closedAt` | int64 | Unix milliseconds, only on `CLOSED` |
 | `ConnectionEvents.reset` | bool | this frame replaces your whole table |
 
 **The first frame carries `reset = true`** and contains the full current state as
 a batch of `NEW` events: every active connection, plus recently closed ones
-(already carrying `closedAt`). `reset` also arrives mid-stream when the core
-restarts under the client: an `apply`, a Start/Stop. On `reset`, clear your table
+(already carrying `closedAt`, up to 1000 of them). On `reset`, clear your table
 before applying the events in that same frame.
 
 Subsequent frames arrive on two schedules. When the core opens or closes a
@@ -169,7 +192,7 @@ one frame may hold many of them. Traffic deltas arrive on the interval tick.
 
 | Event type | `connection` | `uplinkDelta` / `downlinkDelta` | `closedAt` |
 |---|---|---|---|
-| `NEW` | full object | — | — |
+| `NEW` | full object | empty; on a repeated `NEW` the delta since the last tick, already counted in the totals of the object | — |
 | `UPDATE` | always `nil` | the delta since the last tick | — |
 | `CLOSED` | usually full, may be `nil` | — | set |
 
@@ -179,26 +202,30 @@ deltas. A client that reads `ev.GetConnection()` and skips the event when it is
 maintain traffic counters itself, adding deltas onto the totals from the `NEW`
 event.
 
+**`NEW` may repeat for a connection you already have.** A group in `balancer` mode
+picks the node after the connection has been announced. The server then sends the
+connection again with the chosen node in `outbound` and `chainList`. Replace the
+whole row and do not add the deltas of this event: the totals in the object
+already contain them.
+
 **`CLOSED` may have a `nil` connection** when the metadata is no longer
 retrievable. `id` and `closedAt` are always present, so key your removal on `id`,
 never on the embedded object.
 
-**Connections can close without a close event reaching you.** A connection may
-disappear from the active set between ticks without producing a subscription
-event. The server then synthesizes a `CLOSED` on the next tick. Its `closedAt` is
-the current moment, not the real close time. `connection` is filled only if the
-connection was still in the closed-connections ring. Treat `closedAt` as
-approximate.
+**A close event can arrive later than the close.** If a connection disappears from
+the active set without a subscription event, the server sends `CLOSED` on the next
+tick. For a connection still among the last 1000 closed ones it has the real close
+time and the full object. For others `closedAt` is the current moment and
+`connection` is `nil`.
 
 **A zero-delta `UPDATE` is meaningful.** It marks a connection that was
 transferring and has stopped. On that edge a client drops the row's rate to zero
 instead of leaving the last non-zero value on screen forever. Idle connections
 that never moved produce no events at all.
 
-**Counters can move backwards.** Connection IDs are reused. When the server sees a
-negative delta it re-baselines and emits a zero `UPDATE` instead of a negative
-one. A client will never receive a negative delta, but should not assume totals
-are monotonic across an ID it has seen before.
+**A negative delta never arrives.** When a counter drops, the server takes the new
+value as the base and sends a zero `UPDATE` if the connection was transferring,
+otherwise nothing.
 
 ### `Connection`
 
@@ -213,17 +240,17 @@ are monotonic across an ID it has seen before.
 | `protocol` | string | sniffed application protocol (`http`, `tls`, `quic`, …) |
 | `user` | string | inbound auth user, when the inbound has auth |
 | `createdAt`, `closedAt` | int64 | Unix milliseconds; `closedAt` zero while open |
-| `uplink`, `downlink` | int64 | current rate (bytes/s) |
+| `uplink`, `downlink` | int64 | bytes since the last tick, filled only in a repeated `NEW`, otherwise `0`; compute the rate from the deltas |
 | `uplinkTotal`, `downlinkTotal` | int64 | bytes accumulated by this connection |
 | `rule` | string | the matched rule, rendered as a string; `GetRules` gives the structure |
 | `outbound`, `outboundType` | string | the final outbound |
-| `chainList` | repeated string | the outbound chain, final → outward |
+| `chainList` | repeated string | the final outbound first, then the groups that led to it, from the inner to the outer |
 | `detourList` | repeated string | **lx**: the final outbound's transport detour tail |
 | `processInfo` | `ProcessInfo` | `processId` (uint32), `userId` (int32), `userName`, `processPath`, `packageNames` (repeated) |
 | `fromOutbound` | string | set when the connection originated from an outbound itself |
 
-**`chainList` omits the detour by design**, hence `detourList`, which the fork
-adds. Order is final outbound → outward. Empty for outbounds without a detour. A
+**`chainList` does not contain the detour**: the fork gives it in `detourList`.
+Order is final outbound → outward. Empty for outbounds without a detour. A
 profiler that shows the full path needs both lists, concatenated.
 
 **`domain` versus `destination`.** A client that wants to know the host should
@@ -254,7 +281,7 @@ the response records in `answers`.
 | `rcode` | int32 | response code; `-1` when there was no response at all |
 | `ttl` | uint32 | answer TTL, seconds |
 | `source` | string | resolver verb: `exchanged` / `cached` / `optimistic` / `refreshed` / `failed` |
-| `failed` | bool | true on timeout / SERVFAIL / rejected — failures are first-class |
+| `failed` | bool | true on timeout / SERVFAIL / rejected; a failed query arrives as an event like any other |
 | `error` | string | the failure detail, when `failed` |
 | `answers` | repeated `DnsAnswer` | `{name, type (uint32), rdata, ttl (uint32)}` in wire order; only when `includeAnswers` |
 | `dnsServer` | string | which transport (DNS server tag) resolved it |
@@ -273,27 +300,26 @@ responses, not failures.
 **CNAME chains come from `answers`.** The response records arrive in wire order:
 CNAME hops first, then the A/AAAA records. Walk them in order to reconstruct the
 chain. There is no separate CNAME field and none is needed. The launcher does this
-in `core/services/lxd_remote_transport.go` (see `dnsTypeCNAME`).
+in `core/services/dns_query.go` (see `dnsTypeCNAME`).
 
 **Empty `outbound` is state, not a bug.** It means the query never left the
 device: the answer was cached or optimistic. Likewise, an empty `dnsGroupPath`
-means the query did not go through a DNS group. Check the SPEC semantics before
-suspecting the core.
+means the query did not go through a DNS group.
 
-**`attempts` is a snapshot, not the whole truth.** It deliberately omits fan-out
-stragglers that resolved after the answer was returned. `GetDNSGroups` gives the
+**`attempts` is a snapshot at answer time.** It omits fan-out members that
+answered after the answer was returned. `GetDNSGroups` gives the
 full picture.
 
 ## Supporting RPCs
 
 | RPC | Use |
 |---|---|
-| `SubscribeStatus(interval) → stream Status` | memory, goroutines, `connectionsIn`/`connectionsOut`, rate and totals — the header line of a profiler |
-| `GetStartedAt → StartedAt` | core start time, for uptime |
-| `GetRules → RuleList` | **lx**: structured rules — resolves `Connection.rule` |
+| `SubscribeStatus(interval) → stream Status` | memory, goroutines, `connectionsIn`/`connectionsOut`, traffic per tick and totals — the header line of a profiler |
+| `GetStartedAt → StartedAt` | core start time, for uptime; negative while no core runs |
+| `GetRules → RuleList` | **lx**: structured rules with match counters — resolves `Connection.rule` |
 | `GetGroups → Groups` / `SubscribeGroups` | **lx** (`GetGroups`) / upstream (stream) — the group list: at most 10 nodes per group, no check state, penalties or settings |
 | `GetGroup(tag) → Group` | **lx**: one group in full — every node with its penalties, the check state, the settings; an empty tag is `InvalidArgument`, an unknown one `NotFound` |
-| `GetOutbounds → OutboundList` | **lx**: outbound tags, to resolve chain entries; WG/AWG state (`endpointState`); Tailscale `up`/`disabled`/`down` |
+| `GetOutbounds → OutboundList` | **lx**: outbound tags, to resolve chain entries; WG/AWG state (`endpointState`); Tailscale `up`/`down`/`disabled`/`failed` |
 | `GetWireGuardStatus(tag) → WireGuardEndpointStatus` | **lx**: one WG/AWG endpoint — device state and per-peer last handshake, address, transfer |
 | `GetTailscaleStatus(endpointTag) → TailscaleEndpointStatus` | **lx**: one Tailscale endpoint, a fresh snapshot: per-peer path (direct / peer relay / DERP), handshake, backend health |
 | `SubscribeTaildropInbox(endpointTag) → stream TaildropInbox` | upstream; **lx**: a received file carries `senderID`, the sender's stable node ID, empty for files that were on disk before the core restarted |
@@ -305,10 +331,26 @@ full picture.
 | `URLTestOutbound → delay` | **lx**: probe a single node; the result does not go into the core's delay record |
 | `GetURLViaOutbound → body` | **lx**: probe returning the response body — which exit IP this node gives |
 | `GetChainStatus(tag) → ChainState` | **lx**: state of one `chain` outbound — per position the resolved node, `transparent`, `disabled`, errors; dial and error counters |
+| `StartConnectionTest → stream ConnectionTestProgress` | **lx**: checks one URL by the path the traffic of an app takes and streams the stages: DNS, rules, groups, dial, HTTP. The last message is the result with the root cause ([lx-observability.md](lx-observability.md#tests)) |
 | `SubscribeLog(SubscribeLogRequest) → stream Log` | the core's log, not the daemon's; the daemon's log is served by the admin REST ([lxd-daemon.md](lxd-daemon.md)); **lx**: with `structured` each line comes as separate values, see `Log.Message` below |
 
 `Status.trafficAvailable` distinguishes "zero traffic" from "traffic accounting
 not available". When it is false, do not render zeros.
+
+### Upstream RPCs of the core state and control
+
+These RPCs came from upstream and work in every build:
+
+| RPC | Use |
+|---|---|
+| `GetVersion → Version` | the version of the core and of the API |
+| `SubscribeServiceStatus → stream ServiceStatus` | the state of the core and its changes; the stream survives an apply |
+| `GetDefaultLogLevel`, `ClearLogs` | the log level of the config; clears the lines kept for new `SubscribeLog` subscribers |
+| `GetClashModeStatus`, `SubscribeClashMode`, `SetClashMode` | the list of Clash modes and the current one, its changes, switching |
+| `URLTest`, `SelectOutbound`, `SetGroupExpand` | start a check of a group, choose a node in a selector, keep the expand state of a group in the UI |
+| `SubscribeOutbounds → stream OutboundList` | the list of outbounds and endpoints with the last delay; without the endpoint state, which only `GetOutbounds` gives |
+| `StartNetworkQualityTest`, `StartSTUNTest` | speed and responsiveness test, NAT type test; in a `with_lx_command` build an empty `outboundTag` sends the test through the routing rules |
+| `GetDeprecatedWarnings`, `SubscribeNotifications` | warnings about deprecated config options, notifications of the core |
 
 ### Message field reference
 
@@ -336,16 +378,30 @@ A core that does not know `structured` ignores it and sends the whole line:
 | Field | Type | Meaning |
 |---|---|---|
 | `memory` | uint64 | resident bytes of the core process |
+| `memoryRuntime` | uint64 | **lx**: bytes held by the Go runtime, the quantity the Go memory limit governs |
 | `goroutines` | int32 | live goroutine count |
 | `connectionsIn` / `connectionsOut` | int32 | active inbound / outbound connections |
 | `trafficAvailable` | bool | false = accounting off; do not render the byte fields as zero |
-| `uplink` / `downlink` | int64 | current rate, bytes/s |
+| `uplink` / `downlink` | int64 | bytes since the previous frame; equals bytes/s only at an interval of 1 s |
 | `uplinkTotal` / `downlinkTotal` | int64 | bytes since core start |
 
 **`ServiceStatus`** (`SubscribeServiceStatus`): `status` enum
 `IDLE|STARTING|STARTED|STOPPING|FATAL`, plus `errorMessage` (set on `FATAL`).
 **`Version`** (`GetVersion`): `version` (string), `apiVersion` (int32).
 **`StartedAt`** (`GetStartedAt`): `startedAt` (int64, Unix ms).
+
+**`Rule`** (`GetRules` → `RuleList.rules`) — **lx**. Route rules come first, then DNS
+rules; the last entry of each list is its final:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `type` | string | `default`, `logical`, or `final` for the last entry |
+| `payload` | string | the conditions as text; for `final` the tag of the outbound or DNS server |
+| `action` | string | what the rule does |
+| `isDNS` | bool | `false` — `route.rules`, `true` — `dns.rules` |
+| `index` | int32 | position in that list of the running config; for `final` the number of rules |
+| `matchCount` | uint64 | matches since the core started |
+| `upload` / `download` | int64 | bytes of the connections the rule chose the route for, closed and open; `0` for DNS rules |
 
 **`Group`** / **`GroupItem`** (`GetGroups` / `SubscribeGroups` / `GetGroup`):
 
@@ -375,9 +431,11 @@ applies to selectors too. Since `v1.14.8-lx.51`.
 | `Group.items_total` | int32 | **lx** (`with_lx_command`): how many nodes the group has |
 | `Group.pool_size` | int32 | **lx** (`with_lx_command`): `balancer` — how many nodes are in the rotation pool now (its composition is `GetPool`); `0` in the other modes |
 | `GroupItem.tag`, `GroupItem.type` | string | node tag and type |
-| `GroupItem.urlTestTime` | int64 | Unix ms of the last probe |
+| `GroupItem.urlTestTime` | int64 | Unix seconds of the last probe |
 | `GroupItem.urlTestDelay` | int32 | last probe delay in ms; `0` = dead / not measured |
 | `GroupItem.penalties` | int32 | **lx** (`with_lx_command`), *GetGroup only*: the node's penalties in this group, halving already applied; `0` outside `fastest`. From `3` the node is bad and ranks below the good ones ([lx-urltest.md §2](lx-urltest.md#connection-errors-and-penalties)) |
+| `GroupItem.endpointState` | string | **lx**, `GetOutbounds` only: WG/AWG — `never_built`, `building`, `up`, `asleep`, `torn_down`, `down`, `disabled`; Tailscale — `up`, `down`, `disabled`, `failed`; empty for other outbounds |
+| `GroupItem.idleSinceSeconds` | int64 | **lx**, `GetOutbounds` only: seconds since the last dial through the endpoint |
 
 **`PoolSlot`** (`GetPool` → `PoolList.slots`) — **lx**:
 
@@ -386,9 +444,45 @@ applies to selectors too. Since `v1.14.8-lx.51`.
 | `slot` | uint32 | fixed slot index in the rotation |
 | `tag` | string | the node currently in that slot |
 | `delay` | uint32 | last test result in ms; `0` = dead / not measured (the server clamps a live node to ≥ 1) |
+| `quarantined` | bool | the node is out of rotation for failing more than its neighbours, until the next check or a network change |
+| `connections`, `confirmedFailures` | uint32 | connections and confirmed failures of the node in this slot; both are halved when `connections` reaches 256 |
 
-A non-`balancer` group returns an empty `slots` list: "no pool here", not an
-error.
+`PoolList` also carries the state of the group: `shiftedKeys` — keys moved off
+their own slot, `markedKeys` — keys marked as an address problem, `frozen` and
+`frozenSeconds` — the self-heal draws no conclusions for now after a wake or a
+network change ([pool self-heal](lx-urltest.md#pool-self-heal)).
+
+A non-`balancer` group and an unknown tag return an empty `slots` list: "no pool
+here", not an error.
+
+**`WireGuardEndpointStatus`** (`GetWireGuardStatus`) — **lx**: `endpointTag`,
+`endpointState` and `idleSinceSeconds` as in `GroupItem`, and `peers` in config
+order, empty while there is no device. The call neither builds nor wakes a device.
+
+| `PeerStatus` field | Type | Meaning |
+|---|---|---|
+| `publicKey` | string | base64, as `public_key` in the config |
+| `endpoint` | string | the peer's last known `ip:port`; empty until known |
+| `lastHandshakeUnix` | int64 | Unix seconds of the last handshake of the current session; `0` = none yet |
+| `rxBytes`, `txBytes` | int64 | bytes since the device was built, service traffic included |
+| `sessionRxBytes`, `sessionTxBytes` | int64 | bytes since the current session began: a build, a wake or an enable |
+
+**`TailscaleEndpointStatus`** (`GetTailscaleStatus`) is the upstream message of
+`SubscribeTailscaleStatus`; the fork adds `health` — the warnings of the backend,
+empty when all is well — and these fields of `TailscalePeer`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `path` | enum | the path to the peer now: `NONE`, `DIRECT`, `PEER_RELAY`, `DERP` (with the prefix `TAILSCALE_PEER_PATH_`) |
+| `endpoint` | string | `ip:port` of the direct path; empty otherwise |
+| `peerRelay` | string | `ip:port:vni` of the peer relay; empty otherwise |
+| `derpRegionCode` | string | the peer's home DERP region, also filled on a direct path |
+| `lastHandshake` | int64 | Unix seconds of the last WireGuard handshake; `0` = none yet |
+
+**`ChainState`** (`GetChainStatus`) — **lx**: `tag`, `dials` and `errors` of the
+whole chain, and `positions` in packet order: `tag`, `isGroup`, `now` (the node the
+position resolves to), `transparent` (`direct` that passes the dial to the hop
+below), `disabled`, `errors`.
 
 **`DnsGroupState`** / **`DnsGroupMember`** (`GetDNSGroups`) — **lx**:
 
@@ -405,8 +499,8 @@ error.
 
 **`URLTestOutbound`** (**lx**) — request `{outboundTag, link, timeout}`, response
 `{delay (uint32, ms), error}`. `timeout` is in milliseconds; `0` = no extra
-deadline (bounded only by the call). On failure `delay` is unset and `error` is
-populated. The probe neither writes nor erases the core's delay record: the delay comes only in
+deadline (bounded only by the call). Judge the outcome by `error`: with an empty
+`error` a `delay` of `0` is a success under 1 ms. An unknown tag also comes in `error`. The probe neither writes nor erases the core's delay record: the delay comes only in
 this reply, it does not show up in `SubscribeGroups` or `SubscribeOutbounds`, and a failed probe
 does not change any node's liveness for the groups.
 
@@ -428,9 +522,14 @@ gives:
 | `body` | bytes | response body; bytes rather than string, because an arbitrary endpoint is not guaranteed to return valid UTF-8 |
 | `truncated` | bool | body hit `maxBytes` and was cut |
 | `contentType` | string | response `Content-Type` |
-| `remoteAddr` | string | the exit address the request left from |
+| `remoteAddr` | string | the address of the target the request reached through the node, after redirects; not the exit IP of the node, which the body tells |
 | `elapsedMs` | uint32 | round-trip time |
-| `error` | string | set when the fetch never completed (unknown tag, dial/TLS failure, timeout) |
+| `error` | string | set when the fetch never completed (unknown tag, dial/TLS failure, timeout); a status like 403 is a result, not an error |
+| `responseHeaders` | repeated `{key, value}` | headers of the final response |
+| `headersTruncated` | bool | the headers did not fit into 16 KiB, one budget for all responses |
+| `redirects` | repeated `GetURLRedirect` | the redirects before the final response: `link`, `httpStatus`, `location`, `remoteAddr`, `responseHeaders`; 10 at most |
+
+The method is always `GET`.
 
 **`RunningConfig`** (`GetRunningConfig`, **lx**): a single `content` field
 (string) — the canonical serialization of the options the core built from
@@ -446,17 +545,18 @@ has only `effective`. `changes` is a list of `{field, from, to, by}` in the orde
 they were made, and applied to `original` it gives `effective`; the fields are in
 [lx-observability.md](lx-observability.md).
 
-## observability-api-lx
+## What the fork changes in the upstream API
 
-What the fork does to this plane relative to upstream sing-box.
+The differences of this plane from upstream sing-box: added RPCs, added fields and
+changed behaviour.
 
 ### Added
 
-Fifteen RPCs behind `with_lx_command`, all absent upstream:
+Sixteen observability RPCs behind `with_lx_command`, all absent upstream:
 
 | RPC | Why |
 |---|---|
-| `SubscribeDNSQueries` | structured DNS stream; failures first-class; replaces log parsing |
+| `SubscribeDNSQueries` | structured DNS stream with failures; replaces log parsing |
 | `GetRules` | rule table, to resolve `Connection.rule` |
 | `GetGroups`, `GetOutbounds` | one-shot reads where upstream offers only streams |
 | `GetGroup` | one group in full, for its properties: what the list leaves out |
@@ -468,6 +568,7 @@ Fifteen RPCs behind `with_lx_command`, all absent upstream:
 | `URLTestOutbound` | probe one node, get a delay |
 | `GetURLViaOutbound` | probe one node, get the response body |
 | `GetChainStatus` | state of one `chain` outbound by tag |
+| `StartConnectionTest` | the path of one connection stage by stage |
 
 ### Extended
 
@@ -476,7 +577,13 @@ upstream clients ignore them, fork clients get more.
 
 | Message | Field | Why |
 |---|---|---|
-| `Connection` | `detourList` | the transport detour tail, which `chainList` omits by design |
+| `Connection` | `detourList` | the transport detour tail, which `chainList` does not contain |
+| `Status` | `memoryRuntime` | memory of the Go runtime apart from the resident size of the process |
+| `Log.Message` | `timeUnixMilli`, `tag`, `connectionID`, `connectionStartUnixMilli`, `sinceStartMilli` | a log line as separate values, for a subscriber that asked for `structured` |
+| `GroupItem` | `endpointState`, `idleSinceSeconds` | the state of a WG/AWG or Tailscale endpoint in `GetOutbounds` |
+| `TailscaleEndpointStatus`, `TailscalePeer` | `health`; `path`, `endpoint`, `peerRelay`, `derpRegionCode`, `lastHandshake` | warnings of the backend and the path to each peer |
+| `TaildropFile` | `senderID` | the sender's stable node ID |
+| `STUNTestProgress` | `stage`, `routed`, `rootCause`, `stagesTruncated` | the stages of a STUN test sent through the rules |
 | `Group` | `mode` | `fastest` / `balancer` / `failover`; empty for non-urltest groups, so it also tells whether the group is balanced without calling the gated `GetPool` |
 | `Group` | `selected_udp` | the UDP node of a `fastest` group when it differs from `selected`; empty otherwise and outside `fastest`; a build with `with_lx_command` |
 | `Group` | `tolerance`, `hold`, `interval_seconds` | the group settings a UI needs to explain a selection: the threshold, the hold, the check period; a build with `with_lx_command` |
@@ -490,8 +597,8 @@ Same wire contract, different behaviour.
 
 | What | Change |
 |---|---|
-| `Subscribe*.interval` | clamped to a 200 ms floor with a warning naming the unit. Upstream honoured whatever it was given, which let a client spin the CPU (`fca1d367e`) |
-| `Group.selected` | for `mode: balancer` there is no single current node. The field carries the last node the balancer happened to pick; treat it as a hint and read rotation state from `GetPool` |
+| `Subscribe*.interval` | clamped to a 200 ms floor with a warning naming the unit; upstream takes any value |
+| `Group.selected` | for `mode: balancer` there is no single current node. The field carries the last node the balancer picked; treat it as a hint and read rotation state from `GetPool` |
 | `GetGroups` / `SubscribeGroups` | since `v1.14.8-lx.51` at most 10 nodes per group, selected first; `tolerance`, `hold`, `interval_seconds`, the check state and the penalties are left empty and read from `GetGroup`. In a build with `with_lx_command` only: without it there is no `GetGroup` and the list stays full |
 
 ## A remote machine is profiled over gRPC only
@@ -501,12 +608,13 @@ and its `sing-box.log` is on a filesystem you do not have access to. The calls
 below replace both.
 
 ```
-once at startup:
+once after STARTED:
   GetRules            → rule table for resolving Connection.rule
   GetOutbounds        → tag table for resolving chains
   GetStartedAt        → uptime baseline
 
 streams, held open:
+  SubscribeServiceStatus{}                             → the core state: when to reopen the rest
   SubscribeConnections{interval: int64(time.Second)}   → the connection table
   SubscribeDNSQueries{includeAnswers: true}            → DNS + CNAME chains
   SubscribeStatus{interval: int64(time.Second)}        → totals, goroutines, memory
@@ -516,11 +624,12 @@ on demand:
   GetURLViaOutbound{outboundTag, link}                 → what does this node see
 ```
 
-Four client-side invariants; breaking each of them has already caused bugs:
+Four rules for the client:
 
-1. Keep a table keyed by connection `id`. `NEW` inserts, `UPDATE` adds deltas to
-   the running totals (the event has no connection object), `CLOSED` removes.
-2. On `reset` and on any stream error, clear the table.
+1. Keep a table keyed by connection `id`. `NEW` inserts or replaces the row,
+   `UPDATE` adds deltas to the running totals (the event has no connection
+   object), `CLOSED` removes.
+2. On `reset` and on any end of the stream, clear the table.
 3. Distinguish "no data yet" from "no connections". An empty table before the
    first frame does not mean an empty machine. Rendering it as zero makes a graph
    drop to zero on every reconnect. The launcher tracks this with a `live` flag in
@@ -529,7 +638,8 @@ Four client-side invariants; breaking each of them has already caused bugs:
 
 A working client of this shape lives in the launcher:
 `internal/traffic/grpc_tracker.go` (the table),
-`core/services/lxd_remote_transport.go` (the remote stream and DNS decoding).
+`core/services/lxd_remote_transport.go` (the remote stream),
+`core/services/dns_query.go` (DNS decoding).
 
 ## Sources
 

@@ -28,9 +28,9 @@
 - [x] `go build ./...` без тегов — ок (xhttp отсутствует)
 
 ## Лайв — ⚠️ ОТЛОЖЕН (нет доступа к ноде; принято на синтетике, открытый TODO)
-- [x] Реальная Xray reality-XHTTP-нода: `mode:stream-one` — handshake + DNS + HTTPS + загрузка — покрыто лайвом 002 v2 (4 реальных XHTTP-ноды, см. TASKS.md задачи 002)
-- [x] Та же нода `mode:auto` — идентичный результат (резолвится в stream-one) — покрыто лайвом 002 v2 (4 реальных XHTTP-ноды, см. TASKS.md задачи 002)
-- [x] Регрессия: `mode:packet-up` на packet-up-ноде по-прежнему работает — покрыто лайвом 002 v2 (4 реальных XHTTP-ноды, см. TASKS.md задачи 002)
+- [x] Реальная Xray reality-XHTTP-нода: `mode:stream-one` — handshake + DNS + HTTPS + загрузка — покрыто лайвом 002 v2 (4 реальных XHTTP-ноды, см. TASKS.md [задачи 002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.ru.md))
+- [x] Та же нода `mode:auto` — идентичный результат (резолвится в stream-one) — покрыто лайвом 002 v2 (4 реальных XHTTP-ноды, см. TASKS.md [задачи 002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.ru.md))
+- [x] Регрессия: `mode:packet-up` на packet-up-ноде по-прежнему работает — покрыто лайвом 002 v2 (4 реальных XHTTP-ноды, см. TASKS.md [задачи 002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.ru.md))
 
 ## Закрытие
 - [x] TASKS отражают факт (`[x]`)

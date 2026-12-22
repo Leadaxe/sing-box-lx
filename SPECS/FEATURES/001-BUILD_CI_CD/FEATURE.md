@@ -8,121 +8,117 @@
 | Layer | `Makefile.lx`, `.github/workflows/lx-*.yml` |
 | State | ✅ Works; releases ship |
 
-What the fork is built with and how it is released. A separate feature, because the fork has
-its own infrastructure: its own set of build tags, its own targets (routers on musl),
-its own release pipeline and its own dependency sources.
+## Purpose
+
+The feature covers what the fork is built with and how it is released. The fork has its own
+infrastructure: a set of build tags, targets for routers on musl, a release pipeline and a mirror
+of the build toolchain.
+
+Everything of ours lives in separate files: `Makefile.lx` next to `Makefile`, `lx-*.yml` next to
+the upstream workflows. The diff against the upstream infrastructure stays zero, and merges stay
+cheap.
 
 ## How it works now
 
-**Principle: zero diff against upstream infrastructure.** Everything of ours lives
-in separate files — `Makefile.lx` next to `Makefile`, `lx-*.yml` next to
-the upstream workflows. This is the condition for cheap merges.
-
 ### Build tags
 
-`LX_TAGS` is the upstream feature set minus what is irrelevant to the client
-(`with_ccm`/`with_ocm`, `with_acme`) plus `with_purego`
-and our features:
+`LX_TAGS` in `Makefile.lx` is the upstream feature set without what a client does not need
+(`with_ccm`, `with_ocm`, `with_acme`), plus `with_purego` and our features:
 
 ```
 with_gvisor, with_quic, with_dhcp, with_wireguard, with_utls, with_clash_api,
-with_naive_outbound, with_purego, badlinkname, tfogo_checklinkname0,
+with_naive_outbound, with_purego, http2legacy, badlinkname, tfogo_checklinkname0,
 with_xhttp, with_awg, with_lx_command, with_lxd, with_openvpn, with_openconnect,
 with_lx_chain, with_tailscale, with_trusttunnel, with_lx_impair
 ```
 
-⚠️ **The two tag sets differ on purpose.** `with_clash_api` stays
-in desktop/CLI (external dashboards use the Clash REST API) and is removed **only
-from the AAR** — see [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md).
+The mobile library has its own set, in `cmd/internal/build_libbox`. It differs on purpose:
+`with_clash_api` stays in desktop and CLI builds, where external dashboards use the Clash REST API,
+and is absent from the AAR (see [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md));
+`with_lx_idle_suspend` is only in the mobile library (see [ENERGY](../008-ENERGY/FEATURE.md)).
 
-⚠️ `with_purego` and `badlinkname` require `-checklinkname=0` in `LX_LDFLAGS`,
-otherwise linking fails.
+`with_purego`, `badlinkname` and `tfogo_checklinkname0` require `-checklinkname=0` in
+`LX_LDFLAGS`; without it linking fails.
 
 ### Go version
 
-⚠️ **The toolchain version is in `go.version` at the root** (`go1.27.5`); it is the single
-source of truth: all `setup-go` steps in `lx-*.yml` read it
-(see [049](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.md)). Outside, F-Droid reads
-the same file when building the AAR from source.
+The toolchain version is in `go.version` at the root (`go1.27.5`). It is the single source of
+truth: the `setup-go` steps in `lx-*.yml` read it, and F-Droid reads it when building the AAR from
+source ([SPEC 049](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.md)). Two legacy targets use their own
+patched Go: Windows 7 and macOS 10.13.
 
-⚠️ **Do not take the version from `go.mod`** — it has `1.26.0`, the language floor, not the toolchain.
-Building the AAR on Go 1.24 kills all quic-go outbounds on vendor
-Android kernels — see [044](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md).
+> ⚠️ `go.mod` says `1.26.0`: this is the language floor, not the toolchain. An AAR built on Go 1.24
+> loses all quic-go outbounds on part of the vendor Android kernels
+> ([SPEC 044](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md)). Take the version from
+> `go.version`.
 
-⚠️ **`setup_go_for_windows7.sh` lives its own life.** It is an upstream file (upstream bumps the version
-in it), and the MetaCubeX patches exist only for the branch
-`release-branch.go1.26` — it cannot follow the common pin. Right now the values
-match; **when bumping `go.version`, check `VERSION=` in the script by hand.**
-
-ℹ️ The full lx tag set is built on the pinned toolchain from `go.version`. The earlier restriction
-"`badlinkname` requires Go 1.24.x" is lifted: after upstream re-gated `badtls`
-to `go1.25 && badlinkname`, linking passes (on go1.24 `badtls` is now
-a stub, and an AAR on go1.24 is forbidden altogether).
+`.github/setup_go_for_windows7.sh` does not follow the common pin. It is an upstream file, upstream
+bumps the version in it, and the MetaCubeX patches exist only for the branch
+`release-branch.go1.26`; the script pins `1.26.12`. When bumping `go.version`, check `VERSION=` in
+the script by hand.
 
 ### Targets
 
 | Platform | Notes |
 |-----------|-------------|
-| Desktop ×6 | Ordinary cross-builds |
-| Linux musl ×6 | amd64 / arm64 / armv7 / mipsle-softfloat / 386 (`GO386=sse2`) / riscv64 — **static** for routers (AsusWRT, OpenWrt, Keenetic), with no dependency on `libdl.so.2`, NaïveProxy kept |
-| UPX copies ×2 | `linux-arm64.upx.tar.gz`, `linux-mipsle-softfloat.upx.tar.gz` on every tag, rc too — for routers with a small overlay and no USB. An optional step of the musl leg: UPX 5.2.1 by sha256, a `version` smoke test under qemu-user, a failure gives `::warning::` and does not block the release. `lxd update` keeps the compressed variant (SPEC 129) |
-| AAR ×2 | The Android library for LxBox |
-| Windows | Carries `libcronet.dll` (purego); the extraction is pinned by `go.mod` |
-
-⚠️ **`naive` on darwin is dead without a CGO job**: there is no darwin dylib for cronet,
-so the macOS build runs on a macOS runner with static CGO.
+| Windows ×3 | amd64 and arm64 with `libcronet.dll` in the archive (purego; the version is pinned by `go.mod`); 386 for Windows 7, without `naive` |
+| macOS ×3 | amd64 and arm64 on a macOS runner with CGO and static `libcronet`: there is no darwin dylib of cronet, so `naive` does not work without CGO. A separate amd64 build for macOS 10.13, without `naive` |
+| Linux musl ×6 | amd64, arm64, armv7, mipsle-softfloat, 386 (`GO386=sse2`), riscv64. Static builds for routers (AsusWRT, OpenWrt, Keenetic) with no dependency on `libdl.so.2`, `naive` included |
+| Linux mips-softfloat | Big-endian MIPS routers; pure Go, without `naive` |
+| UPX copies ×2 | `linux-arm64.upx.tar.gz` and `linux-mipsle-softfloat.upx.tar.gz` on every tag, rc included, for routers with a small overlay and no USB. The step is optional: UPX 5.2.1 checked by sha256, then `version` under qemu-user; a failure gives `::warning::` and does not block the release. `lxd update` keeps the packed variant ([SPEC 129](../../TASKS/129-LXD_UPDATE/SPEC.md)) |
+| AAR ×2 | The Android library for LxBox: `libbox` and `libbox-legacy` (minimum SDK 21, without `naive`) |
 
 ### Pipelines
 
 | Workflow | What it does |
 |----------|------------|
-| `lx-ci.yml` | A cheap gate on every push to `lx` and any `lx-*` branch (including the release line and experimental ones): lint + build check. Doc-only commits are skipped (`paths-ignore` includes `SPECS/**`) |
-| `lx-build.yml` | Artifacts on demand, including the Apple xcframework |
-| `lx-release.yml` | Release by tag: cross ×6 + musl ×6 (+2 UPX copies) + AAR |
-| `lx-musl-toolchain-mirror.yml` | Producer: uploads the Chromium musl toolchain into a release asset |
-| `lx-rebase.yml` | Removed on 2026-12-10: the auto-rebase onto stable upstream tags conflicted on every tag, since `lx` lives by merges. The sync is a manual merge of `upstream/stable`, drift is measured by the [release runbook](../../../docs-lx/lx-release-runbook.md) |
+| `lx-ci.yml` | A cheap gate on every push and pull request to `lx` and the `lx-*` branches: vet and gofmt, tests of the listed packages, a native build with `sing-box check`. Commits that touch only documentation are skipped (`paths-ignore` includes `SPECS/**`) |
+| `lx-build.yml` | Artifacts on demand from any branch: AAR, Apple xcframework, linux/amd64 binary, linux-musl |
+| `lx-release.yml` | A release by tag: all targets of the table above |
+| `lx-musl-toolchain-mirror.yml` | Uploads the Chromium musl toolchain into a release asset |
 
-**The toolchain mirror** is not a convenience but a necessity: `snapshot.debian.org`
-periodically returns 503 and blocks the release, and `actions/cache` misses
-because of ref scoping of tags. Source order: `actions/cache` → our mirror →
-`snapshot.debian.org`. When bumping `CRONET_GO_VERSION` the producer must be run
-by hand, otherwise the release fails.
+There is no auto-rebase: the sync is a manual merge of `upstream/stable`, and drift is measured by
+the [release runbook](../../../docs-lx/lx-release-runbook.md).
+
+The toolchain mirror keeps releases independent of `snapshot.debian.org`, which periodically returns
+503, and of `actions/cache`, which misses because caches are scoped to a tag. The order of sources:
+`actions/cache` → our mirror → `snapshot.debian.org`.
+
+> ⚠️ After a bump of `CRONET_GO_VERSION` the mirror has no toolchain for the new version, and the
+> release depends on `snapshot.debian.org` again. Run `lx-musl-toolchain-mirror.yml` by hand.
 
 ### Release
 
-⚠️ **The source of release notes is `docs-lx/releases/v<version>.md`**, if the file exists:
-a bilingual text in the LxBox format (template — `docs-lx/releases/TEMPLATE.md`),
-**mandatory for stable tags**. The fallback for prereleases is
-the section `#### v<tag-without-v>` from `docs-lx/lx-changelog.md`; the heading must be exactly
-that, otherwise the notes come out empty **automatically**.
+Release notes come from `docs-lx/releases/v<version>.md`: a bilingual text by the template
+`docs-lx/releases/TEMPLATE.md`, mandatory for stable tags. If the file is absent, the pipeline takes
+the section `#### v<version>` of `docs-lx/lx-changelog.md`; this is enough for prereleases. The
+heading must match exactly, otherwise the page gets only a link to the changelog.
 
-⚠️ **The notes skeleton is generated from commits — check it is complete before tagging.**
-On `v1.14.0-lx.20-rc.3` the file was assembled before SPEC 049 appeared, and the section about it
-had to be added by hand.
-
-⚠️ **Push the branch before the tag** (otherwise the release comes out with the tag ahead of the branch).
-Push through `gh auth token` in an embedded URL — a plain `git push origin`
-fails on the username prompt.
+- **Check the notes before the tag.** The skeleton is generated from commits, and work that landed
+  after it was assembled is missing from it.
+- **Push the branch before the tag**, otherwise the release tag is ahead of the branch.
+- **Push with the token from `gh auth token` in the URL**: a plain `git push origin` stops at the
+  username prompt.
 
 ## Tasks of the feature
 
 | Task | Role | Status |
 |--------|------|--------|
 | [001 — FORK_BOOTSTRAP](../../TASKS/001-FORK_BOOTSTRAP/SPEC.md) | Remotes, branch, `Makefile.lx`, the `-lx` version, CI skeleton | C |
-| [004 — BUILD_CI_RELEASE](../../TASKS/004-BUILD_CI_RELEASE/SPEC.md) | Tags, cheap CI, release pipeline, libcronet delivery, auto-rebase | C |
-| [006 — LINUX_MUSL_STATIC_ROUTER_BUILDS](../../TASKS/006-LINUX_MUSL_STATIC_ROUTER_BUILDS/SPEC.md) | Static musl builds for routers (4 architectures) | C |
-| [023 — MUSL_TOOLCHAIN_MIRROR](../../TASKS/023-MUSL_TOOLCHAIN_MIRROR/SPEC.md) | A durable mirror of the Chromium musl toolchain | C |
-| [044 — ANDROID_AAR_GO124_QUIC_DEAD](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md) | An AAR on go1.24 killed quic-go outbounds (hysteria2, tuic, masque-h3) on some Android kernels — an explicit Go ≥ 1.25 pin in the AAR jobs, go1.24 is forbidden for the AAR | C |
+| [004 — BUILD_CI_RELEASE](../../TASKS/004-BUILD_CI_RELEASE/SPEC.md) | Tags, cheap CI, release pipeline, libcronet delivery; the auto-rebase workflow, removed on 2026-12-10 | C |
+| [006 — LINUX_MUSL_STATIC_ROUTER_BUILDS](../../TASKS/006-LINUX_MUSL_STATIC_ROUTER_BUILDS/SPEC.md) | Static musl builds for routers | C |
+| [023 — MUSL_TOOLCHAIN_MIRROR](../../TASKS/023-MUSL_TOOLCHAIN_MIRROR/SPEC.md) | A mirror of the Chromium musl toolchain in a release asset | C |
+| [044 — ANDROID_AAR_GO124_QUIC_DEAD](../../TASKS/044-ANDROID_AAR_GO124_QUIC_DEAD/SPEC.md) | An AAR on Go 1.24 broke quic-go outbounds (hysteria2, tuic, masque over h3) on part of the Android kernels; Go 1.24 is forbidden for the AAR | D |
 | [049 — GO_TOOLCHAIN_PIN_FILE](../../TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.md) | `go.version` — the single source of the Go toolchain version for CI and F-Droid | C |
-| [067 — LXD_BUILD_TAG_SPLIT](../../TASKS/067-LXD_BUILD_TAG_SPLIT/SPEC.md) | Split of build tags: the lxd daemon behind its own `with_lxd`, command RPCs stay behind `with_lx_command` (the main feature is [LXD_DAEMON](../014-LXD_DAEMON/FEATURE.md)) | C |
+| [067 — LXD_BUILD_TAG_SPLIT](../../TASKS/067-LXD_BUILD_TAG_SPLIT/SPEC.md) | The lxd daemon behind its own tag `with_lxd`; command RPCs stay behind `with_lx_command` (shared with [LXD_DAEMON](../014-LXD_DAEMON/FEATURE.md)) | C |
 
-The full release runbook is [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.md).
+## Documentation
+
+The release ritual step by step — [docs-lx/lx-release-runbook.md](../../../docs-lx/lx-release-runbook.md).
 
 ## Maintenance notes
 
-- **`gofmt -l` before committing** on lx files: the CI linter checks this,
-  and `go vet` does not (once it went red into a release).
-- **Check upstream drift before the tag**, not after —
-  see [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md).
-- **The core release is a task of this repository.** LxBox consumes it through
-  `libbox.version` and does not ship core releases of its own.
+- **Run `gofmt -l` on lx files before committing.** The CI linter checks it, `go vet` does not.
+- **Check upstream drift before the tag**, see [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md).
+- **The core release is a task of this repository.** LxBox consumes it through `libbox.version` and
+  does not ship core releases of its own.

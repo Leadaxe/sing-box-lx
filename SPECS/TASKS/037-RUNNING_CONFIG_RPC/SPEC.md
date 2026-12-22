@@ -1,4 +1,4 @@
-# SPEC 037 — GetRunningConfig: a canonical snapshot of the running config
+# SPEC: 037 — RUNNING_CONFIG_RPC
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
@@ -6,20 +6,20 @@
 
 | Field | Value |
 |------|----------|
-| Type | F (feature) — an extension of the libbox command protocol (CONSTITUTION §3.6) |
+| Type | F (feature) — `GetRunningConfig`: a canonical snapshot of the running config, an extension of the libbox command protocol (CONSTITUTION §3.6) |
 | Status | C (complete) — code + tests + builds; shipped in `v1.14.0-lx.16` |
 | Branch | `lx` |
-| Related | [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] (the §3.6 infrastructure, the handler model) · [[SPECS/TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION]] · [[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]] (the libbox return shape) |
+| Related | [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) (the §3.6 infrastructure, the handler model) · [SPEC 014](../014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.md) · [SPEC 038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md) (the libbox return shape) |
 
 ## 1. Problem
 
-After a profile edit without restarting the core, the client (LxBox) lives in a window
-of desync: its profile text ≠ what is actually running. `GetOutbounds()`
-returns only `tag/type/urlTestTime/urlTestDelay` — enough to tell
+Before this task, after a profile edit without restarting the core, the client (LxBox) could not show the running
+config: its profile text is already different, and `GetOutbounds()`
+returns only `tag/type/urlTestTime/urlTestDelay`. This is enough to tell
 "the node disappeared" from "the config diverged", but not enough for "View details" /
-"Copy JSON" (the whole outbound is needed). Meanwhile the core **stores the
-config nowhere** after start: `newInstance` parses `profileContent`, mutates the options
-and throws both forms away after `box.New`.
+"Copy JSON" (the whole outbound is needed). The core did not store the
+config after start: `newInstance` parsed `profileContent`, mutated the options
+and threw both forms away after `box.New`.
 
 ## 2. Contract
 
@@ -33,18 +33,18 @@ message RunningConfig {
 // lx:end lx_command
 ```
 
-The semantics of `content` — **the single source of truth about what is running**:
+`content` is the single source of truth about what is running:
 
-- It is a **post-override** snapshot: the mutations of `newInstance` are included — the tun
+- It is a post-override snapshot: the mutations of `newInstance` are included — the tun
   `AutoRedirect`/`IncludePackage`/`ExcludePackage` from `OverrideOptions` and the
-  mixed-in OOM-killer service. That is, exactly the `option.Options`
+  mixed-in OOM-killer service. This is the `option.Options`
   that went into `box.New`, not the text sent by the client.
-- It is a **re-marshal of the parsed structure**, NOT a byte-for-byte source:
+- It is a re-marshal of the parsed structure, not a byte-for-byte source:
   field order, omitempty, `[] → null` normalisation. Comparison with the profile
   on the client is semantic only, not a text diff.
-- **Per-node JSON is derived on the client** by extracting the tag from this
-  document. There is deliberately no separate per-tag RPC: one primitive source
-  instead of two that can diverge; configs are tens of KB, not a problem.
+- Per-node JSON is derived on the client by extracting the tag from this
+  document. There is deliberately no separate per-tag RPC: two sources could
+  diverge, and the whole config is tens of KB.
 
 Errors (the `GetGroups` model, not Variant-B):
 
@@ -61,11 +61,11 @@ func (c *CommandClient) GetRunningConfig() (*RunningConfig, error)
 func (c *RunningConfig) Content() string
 ```
 
-The document is returned **as an object with a getter, not as a string**. This is a requirement
-of the binding, not a matter of style: a gomobile method returning a bare `string`
+The document is returned as an object with a getter, not as a string. This is a requirement
+of the binding: a gomobile method returning a bare `string`
 (or `[]byte`) puts a struct with a pointer into the cgo frame and
 kills the process on android/arm64 — the analysis is in
-[[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]]. Returning an object
+[SPEC 038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md). Returning an object
 (a refnum through the bridge) is the same shape as `Rule`/`PoolSlot`/the iterators.
 
 ## 3. Mechanism
@@ -96,9 +96,8 @@ kills the process on android/arm64 — the analysis is in
   `instance_command_lx.go` / `instance_command_lx_stub.go`: without
   `with_lx_command` it returns `""` — the tagless build is equivalent to
   upstream both in behaviour and in memory (no config copy per instance).
-- **Fail-soft.** A marshal error (practically impossible for parsed
-  options) gives `""` instead of aborting the service start: observability has no right to
-  break startup. On `""` the handler answers `Unavailable`.
+- **Fail-soft.** A marshal error (not expected for parsed options) gives `""` and does
+  not abort the service start. On `""` the handler answers `Unavailable`.
 - **Marshal does not need the registry** — the registry is needed only by unmarshal
   (`Outbound.UnmarshalJSONContext`); this is the same property that upstream
   `FormatConfig` stands on.

@@ -25,8 +25,8 @@ This document answers three questions:
   it sits among its neighbours and what an intermediary can see.
 - **How the fork implements it:** where the code lives, which decisions
   were made and what has been verified.
-- **How to use it:** which transport to pick, what a server needs and where
-  DNS behaves in a non-obvious way.
+- **How to use it:** which transport to pick, what a server needs and why
+  TCP and UDP resolve domains in different places.
 
 Fields, defaults and error texts are not listed here. They are in the
 reference
@@ -44,15 +44,15 @@ there are headers".
 Callouts in the text are marked by type:
 
 - ⚠️ pitfall: something that fails silently and does not explain itself;
-- 🔀 differs from the official implementation;
+- 🔀 differs from the official implementation or from vanilla sing-box;
 - 🧭 TL;DR: the section's conclusion in a few sentences;
 - 📖 normative source.
 
-The `trusttunnel` type ships in the desktop and router release binaries
-since lx.21. The Android AAR does not carry it
+The `trusttunnel` type is in every release build: in the desktop and router
+binaries since lx.21, in the Android AAR since lx.31
 ([§5.1](#51-status-and-builds)).
 
-## Table of contents
+## Contents
 
 - [0. What TrustTunnel is](#0-what-trusttunnel-is)
   - [0.1 Every part of the project is open under Apache-2.0](#01-every-part-of-the-project-is-open-under-apache-20)
@@ -80,7 +80,7 @@ since lx.21. The Android AAR does not carry it
   - [4.4 An idle node stays silent, and groups see a failure at once](#44-an-idle-node-stays-silent-and-groups-see-a-failure-at-once)
 - [5. The implementation in sing-box-lx](#5-the-implementation-in-sing-box-lx)
   - [5.1 Status and builds](#51-status-and-builds)
-  - [5.2 The protocol core does not depend on sing-box](#52-the-protocol-core-does-not-depend-on-sing-box)
+  - [5.2 The protocol core is kept apart from sing-box](#52-the-protocol-core-is-kept-apart-from-sing-box)
   - [5.3 Outbound](#53-outbound)
   - [5.4 Inbound](#54-inbound)
   - [5.5 What was verified on the stand](#55-what-was-verified-on-the-stand)
@@ -146,21 +146,20 @@ plumbing: it assembles connections from packets, just as sing-box does.
 | Who resolves the domain of a TCP destination | the server | the client, before sending the packet |
 | ICMP | a separate `_icmp` stream, echo only | like any IP packet |
 | Client address inside the tunnel | none | yes |
-| Place in sing-box | outbound and inbound | endpoint |
+| Place in sing-box | outbound and inbound | endpoint; `masque` is an outbound |
 
 That is why `trusttunnel` in sing-box is an outbound and an inbound, like
 `naive` and `anytls`. An endpoint in sing-box is the form for what
-terminates IP packets: WireGuard, the upstream `masque-server`. The choice
+terminates IP packets: WireGuard, Tailscale, OpenVPN. The choice
 is discussed in the
 [inbound spec](../SPECS/TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.md), §0.
 
 ## 0.3 The protocol is open, AdGuard's network is not
 
-AdGuard stresses that TrustTunnel is independent of the AdGuard VPN
-service. What is open is the protocol and its implementation, not access to
-AdGuard's servers. There is no free way into AdGuard's network through a
-third-party client: the scheme that opens WARP to `wgcf` does not work
-here.
+TrustTunnel is not tied to the AdGuard VPN service. The protocol and its
+implementation are open; access to AdGuard's servers is not. There is no free
+way into AdGuard's network through a third-party client: the scheme that opens
+WARP to `wgcf` does not work here.
 A TrustTunnel node for sing-box-lx is a server of your own: the official
 endpoint on your machine, a third-party provider's server, or our inbound
 ([§5.4](#54-inbound)).
@@ -191,9 +190,9 @@ HTTP/2 in parallel after one second, and keeps whichever session opens
 first. Such a client therefore also works with a server that offers only
 one of the two transports.
 
-> ⚠️ The 131072-byte stream window in `PROTOCOL.md` is the official
-> client's tuning (Chrome's constant), not a protocol requirement. HTTP/2
-> SETTINGS travel inside TLS and are visible only to the server.
+The 131072-byte stream window in `PROTOCOL.md` is the official client's
+tuning (Chrome's constant); the protocol does not require it. HTTP/2 SETTINGS
+travel inside TLS and are visible only to the server.
 
 ## 1.2 One session, many streams
 
@@ -239,7 +238,8 @@ the server resolves it with its own DNS.
 A 200 answer turns the stream into a raw bidirectional channel to the
 target. The official endpoint answers 200 only after the connection to
 the target is established. The client therefore learns about a failed
-connect right from the answer, not on the first read. Any other code is a refusal; details are in
+connect right from the answer, not on the first read. Any other code is a
+refusal; details are in
 [§1.6](#16-authorization-and-server-answers).
 
 Closing the stream closes the connection: `END_STREAM` or `FIN` for a
@@ -388,8 +388,8 @@ TrustTunnel is an HTTPS proxy with `CONNECT`, packaged to look
 like ordinary HTTPS to a website from the outside. Its closest relative is
 NaïveProxy: the same `CONNECT` over HTTP/2 or HTTP/3 with Basic
 authorization. The table puts it next to protocols that solve a similar
-problem by other means. The rows about the neighbours are a short summary
-for comparison; each protocol has its own details.
+problem by other means; the rows about the neighbours are a short summary for
+comparison.
 
 | Protocol | Layer | Transport | Multiplexing | UDP | Padding | Auth | What a prober sees |
 |---|---|---|---|---|---|---|---|
@@ -440,7 +440,7 @@ has some protection, but less than protocols designed for these threats.
 
 ## 3.1 TLS-in-TLS without padding
 
-Almost everything a user opens through the tunnel is HTTPS itself. Inside
+The sites a user opens through the tunnel run over HTTPS themselves. Inside
 the stream travels a second TLS handshake: the ClientHello to the target
 site, the server's answer, the certificates. A classifier does not need to
 decrypt them: the sizes and rhythm of the outer TLS records repeat the
@@ -465,8 +465,7 @@ Where each signal is visible:
 
 - **The ClientHello** is visible to any observer on the path: in TLS it
   travels in clear text, in QUIC inside the Initial packet, whose keys are
-  derived from the packet itself. It is the main fingerprint, and on HTTP/2
-  uTLS covers it.
+  derived from the packet itself. On HTTP/2 uTLS covers this fingerprint.
 - **HTTP/2 SETTINGS and the pseudo-header order** travel inside TLS. Only
   whoever terminates TLS sees them: the server itself or a proxy in front
   of it. Our outbound repeats Chrome's values where `x/net/http2` allows it
@@ -474,10 +473,10 @@ Where each signal is visible:
 - **QUIC** in our HTTP/3 is quic-go throughout: the Initial, the
   ClientHello and the HTTP/3 SETTINGS.
 
-> 🔀 The HTTP/2 fingerprint is covered by the `TestHTTP2Preface` test, so
-> an `x/net` update cannot change it unnoticed. Details and the limits of
-> the imitation are in the
-> [outbound spec](../SPECS/TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.md), R13.
+The HTTP/2 fingerprint is covered by the `TestHTTP2Preface` test, so an
+`x/net` update cannot change it unnoticed. Details and the limits of the
+imitation are in the
+[outbound spec](../SPECS/TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.md), R13.
 
 The official client has an `anti_dpi` option: a 25 ms delay between
 the first byte of the ClientHello and the rest. We have no separate key for
@@ -504,20 +503,21 @@ operator can change it:
   server; the reachability-check and speed-test hosts answer with their own
   content.
 
-**Our inbound.** Every request other than `CONNECT`, and `CONNECT _icmp`,
-gets 404 with an empty body and no `proxy-authenticate`. HTTP/1.1 is not
-served: on the stand `curl --http1.1` got a closed connection. 407 is sent
-only to a `CONNECT` with wrong credentials. A scanner that sends `GET` sees
-an empty web server.
+**Our inbound.** Every request other than `CONNECT` gets 404 with an empty
+body and no `proxy-authenticate`. HTTP/1.1 is not served: on the stand
+`curl --http1.1` got a closed connection. 407 is sent only to a `CONNECT` with
+no credentials or wrong ones. A scanner that sends `GET` sees an empty web
+server.
 
-> ⚠️ Neither the endpoint nor our inbound hides the proxy from a prober
-> that knows the protocol. A `CONNECT` without authorization gets 407 by
-> default from both. The endpoint can be switched to 403, 404 or 405 for
-> `CONNECT` as well. Our inbound always answers 407 to `CONNECT`. Our
-> outbound treats any of these codes as an authorization refusal. Deeper
-> camouflage, such as a hand-off to a real site like `fallback` on `trojan`
-> and `vless`, is discussed separately in the
-> [inbound spec](../SPECS/TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.md), Q4.
+> ⚠️ A prober that knows the protocol finds the proxy with one `CONNECT`
+> without authorization: by default both the endpoint and our inbound answer
+> 407. The endpoint can be switched to 403, 404 or 405; our inbound always
+> answers 407.
+
+Our outbound treats any of these codes as an authorization refusal. The
+inbound cannot hand off to a real site the way `fallback` on `trojan` and
+`vless` does; that option is discussed in the
+[inbound spec](../SPECS/TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.md), Q4.
 
 ## 3.4 We do not support client_random rules
 
@@ -532,9 +532,10 @@ file `rules.toml`. A rule can require one of three things from the client:
 Rules are evaluated in order, and the first match decides. If none matches,
 the connection is allowed.
 
-In the key variant the 32 bytes of `client_random` are split in half: the first 16 are random in every handshake, the last 16 are
-derived from the first, a shared key and the SNI. To an observer the
-ClientHello stays random, while the server checks it deterministically and
+In the key variant the 32 bytes of `client_random` are split in half: the
+first 16 are random in every handshake, the last 16 are derived from the
+first, a shared key and the SNI. To an observer the ClientHello stays random,
+while the server checks it deterministically and
 silently drops strangers. This resembles how REALITY hides its secret in
 the session id
 ([xray-protocols-explained §2.3](xray-protocols-explained.md#23-the-server-recognises-its-own-clients-by-the-session-id)).
@@ -553,11 +554,12 @@ needs to put its own value there.
   its MIPS builds lack the feature.
 
 > ⚠️ A refusal by a `client_random` rule is indistinguishable from a wrong
-> SNI: the server silently drops TLS, as it does for an unknown name. The
-> only way to tell is the export:
-> if the config or the `tt://` link has `client_random_prefix` or
-> `client_random_auth_key`, the node will not work here. Support is a
-> separate task once a real request comes in, and for HTTP/2 only.
+> SNI: the server silently drops TLS, as it does for an unknown name. Check
+> the export: if the config or the `tt://` link has `client_random_prefix` or
+> `client_random_auth_key`, the node will not work here.
+
+Support is possible for HTTP/2 only and will be a separate task if someone
+asks for it.
 
 ---
 
@@ -587,10 +589,9 @@ questions, and implementations answer them differently.
   deadline is 7 s. Any data from the server cancels a pending check, and a
   failure starts recovery with an increasing backoff.
 
-> ⚠️ The numbers in `PROTOCOL.md` are easy to misread: 7 s is the answer
-> deadline of a check, not an interval. The `sing-trusttunnel` library
-> turned them into a timer: a check every 7 s while connections are kept
-> idle.
+The 7 s in `PROTOCOL.md` is the answer deadline of a check, not an interval.
+The `sing-trusttunnel` library made a timer out of this number: a check every
+7 s while connections are kept idle.
 
 ## 4.2 Our node closes an idle session and rebuilds it on dial
 
@@ -619,15 +620,21 @@ questions, and implementations answer them differently.
 - **A network change** resets the session: QUIC migration is off on the
   endpoint, and without a reset the session would hang until the idle
   timeout.
+- **A node change in `detour`.** If `detour` points to a `selector`, choosing
+  another node there closes the session, and the next dial opens it through
+  the new node.
 - **One session per node.** At the server's stream limit a dial waits for
   a free stream within its deadline. The node never opens a second
   session, although Go's `http2.Transport` would do exactly that by
   default.
 
-With this scheme `health_check` adds little: it finds a dead session one
-round trip earlier than the `CONNECT` itself would. The key is kept for
-compatibility with husi configs and works on events, as in the official
-client.
+`health_check` helps when the path is gone but the session was not closed (NAT
+forgot the connection) and it has been quiet for longer than 30 s but less
+than the idle window: the 3 s limit does not apply to it yet, and without a
+check the `CONNECT` waits for an answer for its whole deadline. With the check
+the node learns about the loss in 7 s and rebuilds the session. The price is
+an extra round trip for a dial after 30 s of silence. If the server itself
+closed the session, the key changes nothing.
 
 ## 4.3 Three approaches side by side
 
@@ -651,12 +658,11 @@ seconds is two wake-ups a minute all night, even when the user is doing
 nothing. Under the [ENERGY](../SPECS/FEATURES/008-ENERGY/FEATURE.md)
 feature rule, an idle node sends nothing, whatever the config. The price
 is that the first dial after a long idle opens a new session: one TLS or
-QUIC handshake. The Android AAR does not carry TrustTunnel yet, but a
-laptop on battery pays for wake-ups the same way. The whole energy model is
+QUIC handshake. The whole energy model is
 in [lx-energy](lx-energy.md).
 
-**Groups.** `urltest`, including its `mode: failover`, picks a node by the
-results of dials. If a node failure is visible only on the first read, the
+**Groups.** `urltest`, including its `mode: failover`, judges a node by checks
+and by failed dials. If a node failure is visible only on the first read, the
 group counts the dial as a success and keeps a dead node. If a stale
 session produces a spurious failure, the group leaves a live node. Our node
 closes both cases: a server refusal arrives as a dial error with the code
@@ -672,10 +678,8 @@ had closed reported the node as available.
 
 | | |
 |---|---|
-| State | Ships since lx.21 |
 | Build tag | `with_trusttunnel`, in `LX_TAGS` since 2026-10-16; HTTP/3 also needs `with_quic`, which is in the set |
-| Where it is | Desktop binaries and static router builds |
-| Where it is not | The Android AAR (LxBox) |
+| Where it is | Desktop binaries and static router builds since lx.21; the Android AAR, main and legacy, since lx.31 |
 | Without the tag | `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` when the config loads; the rest of the core is upstream byte for byte |
 | In the UI | The Clash API and libbox label the type "TrustTunnel" |
 | Discussion | [Leadaxe/sing-box-lx#46](https://github.com/Leadaxe/sing-box-lx/issues/46) |
@@ -685,34 +689,38 @@ on sing-box-lx and already carried the protocol in its fork
 ([PR #45](https://github.com/Leadaxe/sing-box-lx/pull/45)). Upstream has
 the protocol in none of its branches (checked 2026-10-15).
 
-## 5.2 The protocol core does not depend on sing-box
+## 5.2 The protocol core is kept apart from sing-box
 
 The implementation is our own, without a third-party library, and is split
 into two layers:
 
 | Layer | Where | What is inside |
 |---|---|---|
-| Protocol core | `transport/trusttunnel/` | Client and server: session, `CONNECT` streams, the `_udp2` codec, `_check`, Basic, errors. Imports only `sagernet/sing`, `x/net/http2`, and in the `with_quic` files `sagernet/quic-go` and `sagernet/sing-quic`. No sing-box `adapter`, `option` or `log` |
+| Protocol core | `transport/trusttunnel/` | Client and server: session, `CONNECT` streams, the `_udp2` codec, `_check`, Basic, errors. Imports `sagernet/sing`, `x/net/http2`, and in the `with_quic` files `sagernet/quic-go` and `sagernet/sing-quic`. From sing-box only `common/tls`; no `adapter`, `option` or `log` |
 | sing-box adapters | `protocol/trusttunnel/outbound.go`, `inbound.go` | Dial fields, DNS, lifecycle, logging, mapping of options onto the core API |
 | Options | `option/trusttunnel.go` | `TrustTunnelOutboundOptions`, `TrustTunnelInboundOptions` |
 | Registration | `include/trusttunnel.go`, `include/trusttunnel_stub.go` | The types behind the tag and a stub without it |
 
-The core boundary is the main architectural decision. A package with no
-dependency on sing-box internals can be lifted into its own `sing-*` style
-module, sent upstream, or taken by husi and NekoBox as is. If a review
-finds a sing-box type in the core, the review fails.
+The core boundary is there so that the package can be lifted into its own
+`sing-*` style module, sent upstream, or taken by husi and NekoBox. It has one
+tie to sing-box: `client_http2.go` calls the shared TLS handshake from
+`common/tls`, so that `lx.sniff_guard` and the connection test see the
+session's handshake. Whoever moves the package replaces that call with their
+own.
 
-Edits to upstream files are 10 lines in marked `// lx:` blocks: 6 in
-`include/registry.go` (outbound and inbound registration) and 4 in
+Edits to upstream files are 13 lines in marked `// lx:` blocks: 6 in
+`include/registry.go` (outbound and inbound registration) and 7 in
 `constant/proxy.go` (the type constant and the UI label). The new files are
 named and laid out the way upstream lays out a tagged protocol (`naive`,
-`tailscale`, `cloudflared`), without `_lx` suffixes.
+`tailscale`, `cloudflared`). Only two files in `protocol/trusttunnel/` have the
+`_lx` suffix, the ones that plug in the fork's own features:
+`sniff_guard_lx.go` and `conntest_lx.go`.
 
-> 🔀 Why not `sing-trusttunnel` v0.3.2: its dial returns before the
-> server's answer, its check is a 7 s timer, and it has no idle teardown
-> and no stale-session handling. mihomo carries a copy of v0.1.1 of that
-> library. The wire format was checked against `PROTOCOL.md`, the endpoint
-> code and the official client, not against them.
+The `sing-trusttunnel` library v0.3.2 did not fit: its dial returns before the
+server's answer, its check is a 7 s timer, and it has no idle teardown
+and no stale-session handling. mihomo carries a copy of v0.1.1 of that
+library. The wire format was checked against `PROTOCOL.md`, the endpoint
+code and the official client, not against them.
 
 ## 5.3 Outbound
 
@@ -755,10 +763,10 @@ a domain). What sets it apart from the official endpoint:
 - **The 200 follows the dial result.** The answer goes out when the router
   first reads from the connection, that is, after the connection to the
   target succeeded. If an error comes first, the client gets 502 with
-  `X-Warning` (300, or 302 for a timeout), exactly as from the official
-  endpoint. With a `sniff` route action the router reads before dialing,
-  the 200 goes out early, and a later failure looks like a stream close,
-  as on `naive`.
+  `X-Warning` (301 for an unreachable host, 302 for a timeout, 300
+  otherwise), as from the official endpoint. With a `sniff` route action
+  the router reads before dialing, the 200 goes out early, and a later
+  failure looks like a stream close, as on `naive`.
 - **Limits match the endpoint's defaults**, without keys: 1000 streams on
   HTTP/2, 4096 on HTTP/3, a 600 s session idle timeout, 0-RTT off.
 - **UDP source.** The official client puts the real source into the frame,
@@ -807,10 +815,6 @@ Also verified there:
   picks HTTP/2 and works.
 - A route rule `ip_is_private` + `reject` on the inbound blocks a private
   target, while the internet through the same inbound keeps working.
-
-Not verified: a live server on the internet (own VPS or a public one),
-ICMP on the client (CLI 1.1.11 has no setting for it), the 600 s idle
-timeout of the inbound over HTTP/3.
 
 ## 5.6 What is not supported
 
@@ -925,6 +929,13 @@ transport at connection time, the group picks by measurements.
   send in SNI. The official clients verify the certificate: with a
   self-signed one, give it to them in their config (`certificate`).
 
+> ⚠️ A relay under `detour`, or a router, that reads the SNI and connects to
+> that name itself takes the handshake to the wrong server when the SNI is
+> someone else's site, as on a node from the AdGuard VPN app
+> ([§6.6](#66-moving-a-node-over-from-the-adguard-vpn-app)). Turn on
+> [`lx.sniff_guard`](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni):
+> it covers `trusttunnel` on both HTTP/2 and HTTP/3.
+
 ## 6.3 A route rule closes private networks on the inbound
 
 By default the official endpoint does not let clients into its private
@@ -942,8 +953,8 @@ such setting: it is a route rule, set explicitly.
 ```
 
 > ⚠️ Without this rule any user of the inbound reaches the server's local
-> network and its loopback services. This is deliberate sing-box behaviour:
-> access is decided by rules, not by protocol settings.
+> network and its loopback services: in sing-box access is set by rules, not by
+> protocol settings.
 
 The other endpoint settings map the same way: refusing IPv6 is route rules
 or the DNS `strategy`, the UDP flow inactivity is `udp_timeout` of a
@@ -994,8 +1005,7 @@ the node:
 > resolve it: connecting to the node needs the address, and the address
 > needs the connection. In that case give `server` as an IP address with
 > `tls.server_name`, as above, or resolve UDP destinations earlier, with a
-> `resolve` route action on a DNS server that goes through the node. This
-> is how the stand is set up.
+> `resolve` route action on a DNS server that goes through the node.
 
 ## 6.5 Typical failures
 
@@ -1011,7 +1021,7 @@ the node:
 | `uTLS is not supported with quic` | `quic: true` together with `tls.utls` | Remove `utls` or pick HTTP/2 |
 | `tls.alpn must contain h2` | An explicit `tls.alpn` without the needed value | Remove `alpn` or add `h2` (`h3` with `quic`) |
 | `trusttunnel: HTTP/3 requires the with_quic build tag` | A custom build without `with_quic` | Build with the tag or switch to HTTP/2 |
-| `trusttunnel is not included in this build…` | A build without `with_trusttunnel`, for example the Android AAR | Use a release desktop or router binary |
+| `trusttunnel is not included in this build…` | A custom build without `with_trusttunnel`, or an Android AAR older than lx.31 | Build with the tag or use a release build |
 | `outbounds[N].network: unknown network: icmp` | `icmp` in `network` | Remove it: ICMP is not tunnelled |
 
 ## 6.6 Moving a node over from the AdGuard VPN app
@@ -1040,8 +1050,7 @@ expiration times, licence status, the key exchange group.
   sends in SNI, the domain of some large site. The server accepts it and
   presents a certificate for its own name, the one shown in
   `Remote identifier`. The SNI and the certificate do not match, so
-  verification is off: `tls.insecure: true`. Whether `tls.server_name` set
-  to `Remote identifier` would work with verification on was not checked.
+  verification is off: `tls.insecure: true`.
 - **No `client_random` rules.** The server admits a ClientHello without
   them ([§3.4](#34-we-do-not-support-client_random-rules) does not get in
   the way).
@@ -1117,7 +1126,7 @@ connected without it.
 | **TLS-in-TLS** | A nested handshake inside the tunnel, visible by record sizes |
 | **Stale session** | A session silent for longer than the idle window; the next `CONNECT` on it checks whether it is alive |
 | **Idle window** | The node's `idle_timeout`; after it the session is closed locally |
-| **Protocol core** | The `transport/trusttunnel/` package, with no dependency on sing-box |
+| **Protocol core** | The `transport/trusttunnel/` package: the protocol's client and server, separate from the sing-box adapters |
 
 ---
 

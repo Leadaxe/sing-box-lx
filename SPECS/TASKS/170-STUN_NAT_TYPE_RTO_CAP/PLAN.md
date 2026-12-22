@@ -1,4 +1,4 @@
-# PLAN 170 — an RTO cap in NAT type detection
+# PLAN: 170 — STUN_NAT_TYPE_RTO_CAP
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
@@ -52,8 +52,9 @@ the latency of the first request, and only the cap works.
 
 ## Upstream touch zone
 
-`common/stun/stun.go`: 13 changed lines, all with `// lx: SPEC 170`
-(4 in `Run`, the signature and 4 lines in `detectNATMapping`). There are no dependencies,
+`common/stun/stun.go`: 9 changed lines (4 in `Run`, the signature and 4 lines in
+`detectNATMapping`); 6 carry the marker `// lx: SPEC 170`, the `detectNATMapping` call and the two
+`roundTrip` calls do not. There are no dependencies,
 build tags, proto or config keys. A merge conflict is possible if
 upstream changes the RTO calculation or the signature of `detectNATMapping`; then see
 "Removal condition" in the SPEC.

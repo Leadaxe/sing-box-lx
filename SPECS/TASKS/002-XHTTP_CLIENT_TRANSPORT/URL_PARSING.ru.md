@@ -2,10 +2,22 @@
 
 > 🌐 English version: **[URL_PARSING.md](URL_PARSING.md)**.
 
-> Справочник для команд **Android-клиента** и **лаунчера**: как превратить VLESS-ссылку
-> с XHTTP-транспортом в `outbound.transport` конфига sing-box-lx (тег сборки `with_xhttp`).
-> Источник полей — [PARAM_MAP.md](PARAM_MAP.ru.md) (в этой же папке спеки).
-> Версия транспорта: SPEC 002 v2 (полная клиентская поддержка).
+Справочник для команд **Android-клиента** и **лаунчера**: как превратить VLESS-ссылку
+с XHTTP-транспортом в `outbound.transport` конфига sing-box-lx (тег сборки `with_xhttp`).
+Источник полей — [PARAM_MAP.ru.md](PARAM_MAP.ru.md) (в этой же папке спеки).
+Версия транспорта: [SPEC 002](SPEC.ru.md) v2 (полная клиентская поддержка).
+
+## Оглавление
+
+- [0. TL;DR](#0-tldr)
+- [1. Алгоритм парсера (по шагам)](#1-алгоритм-парсера-по-шагам)
+- [2. Маппинг XHTTP-параметров → `transport`](#2-маппинг-xhttp-параметров--transport)
+- [3. TLS / Reality (из общих VLESS-параметров)](#3-tls--reality-из-общих-vless-параметров)
+- [4. Подводные камни (обязательно учесть)](#4-подводные-камни-обязательно-учесть)
+- [5. Готовые примеры (из реальных подписок)](#5-готовые-примеры-из-реальных-подписок)
+- [6. Известные ограничения клиента (что НЕ маппить)](#6-известные-ограничения-клиента-что-не-маппить)
+- [7. Чек-лист для интегратора](#7-чек-лист-для-интегратора)
+- [8. Эталон (golden fixture для round-trip / маппинг-тестов)](#8-эталон-golden-fixture-для-round-trip--маппинг-тестов)
 
 ---
 
@@ -120,7 +132,7 @@ JSON-ключи sing-box — **snake_case**. Источник в URL — camelCa
 |--------------|--------|------------|
 | `security=tls`     | `tls.enabled=true` | |
 | `security=reality` | `tls.enabled=true` + `tls.reality.enabled=true` | |
-| `security=none` / отсутствует | без `tls` (HTTP/1.1 без TLS, до SPEC 104 — h2c) | редкие plain-XHTTP ноды |
+| `security=none` / отсутствует | без `tls` (HTTP/1.1 без TLS, до [SPEC 104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.ru.md) — h2c) | редкие plain-XHTTP ноды |
 | `sni`              | `tls.server_name` | |
 | `fp`               | `tls.utls.fingerprint` (+ `tls.utls.enabled=true`) | `chrome`/`firefox`/… |
 | `alpn`             | `tls.alpn` (split по `,`) | напр. `h2,http/1.1` → `["h2","http/1.1"]`; задаёт версию HTTP (§6) |
@@ -276,8 +288,8 @@ vless://c59eb5ed-…@199.232.244.214:443?type=xhttp&mode=packet-up&security=tls&
 имена/значения, а не просто отсутствие ключа). ✅ **Проверено `sing-box check -c` на текущем lx-бинаре
 (`with_xhttp`).**
 
-> Реальный аналог в репозитории: [lx-test/config/xhttp_obfs_full.json](../../../lx-test/config/xhttp_obfs_full.json)
-> (та же фикстура + server-only/legacy поля для покрытия accept-but-ignore).
+Реальный аналог в репозитории: [lx-test/config/xhttp_obfs_full.json](../../../lx-test/config/xhttp_obfs_full.json)
+(та же фикстура + server-only/legacy поля для покрытия accept-but-ignore).
 
 ### 8.1 Эталонный `transport`-блок (sing-box JSON)
 
@@ -342,5 +354,5 @@ vless://b831381d-6324-4d53-ad4f-8cda48b30811@www.example.com:443?type=xhttp&secu
 | `scMaxEachPostBytes`   | `1000000`     | != 1000000 |
 | `scMinPostsIntervalMs` | `30`          | != 30 |
 
-> Записывая в `toUri()` только не-дефолтные поля, вы сохраняете инвариант `parseUri(toUri(spec)) ≈ spec`
-> без раздувания URI: на входе отсутствующее поле и поле-с-дефолтом дают одну и ту же `spec`.
+Записывая в `toUri()` только не-дефолтные поля, вы сохраняете инвариант `parseUri(toUri(spec)) ≈ spec`
+без раздувания URI: на входе отсутствующее поле и поле-с-дефолтом дают одну и ту же `spec`.

@@ -19,7 +19,7 @@ The logic is in [ALGORITHM.md](ALGORITHM.md); the code is written by its rules.
 5. The register of FEATURE 004, the Roadmap in `SPECS/README.md`, the feature
    index, `docs-lx/lx-changelog.md`.
 
-`conn_halfclose_lx.go` (SPEC 138), sing, sing-tun and UDP are not touched.
+`conn_halfclose_lx.go` ([SPEC 138](../019-URLTEST/HISTORY.md#task-138)), sing, sing-tun and UDP are not touched.
 
 The conflict zone on sync: two lines in `route/conn.go`. On the 1.15 line the
 first one goes after the `spliceConnection` branch, at the same text place.

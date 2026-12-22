@@ -7,12 +7,25 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — the daemon owns the Tailscale state directories: it provides the path and it cleans up |
-| Status | List and deletion by name — I (implemented), shipped in `v1.14.7-lx.50`. The 2026-12-07 revision (path substitution, automatic cleanup, `touch`, deletion by tag) is approved by the owner and implemented (I), release `v1.14.8-lx.51`. The 2026-12-10 revision (the zone is `tailscale.dir`, explicit paths are kept with a warning, `tailscale.state_gc`, relative paths from the core's directory; [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md)) is approved by the owner and implemented (I), not released |
+| Status | I (implemented). List and deletion by name shipped in `v1.14.7-lx.50`. The 2026-12-07 revision (path substitution, automatic cleanup, `touch`, deletion by tag) is approved by the owner and shipped in `v1.14.8-lx.51`. The 2026-12-10 revision (the zone is `tailscale.dir`, explicit paths are kept with a warning, `tailscale.state_gc`, relative paths from the core's directory; [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md)) is approved by the owner and shipped in `v1.14.8-lx.53` |
 | Branch | `lx` |
 | Build tag | `with_lxd`; package `lxd/` |
 | Source | Launcher 2.4.8: in daemon mode the tailscale state directories are created by the daemon's user (root, SYSTEM), and the launcher cannot delete them; AI PM request 2026-12-07; owner's decisions 2026-12-07 ([HISTORY](HISTORY.md)) |
 
 The cleanup rules with invariants and traces are in [ALGORITHM.md](ALGORITHM.md).
+
+## Contents
+
+- [1. Problem](#1-problem)
+- [2. The daemon zone](#2-the-daemon-zone)
+- [3. Path substitution](#3-path-substitution)
+- [4. Routes](#4-routes)
+- [5. Busyness](#5-busyness)
+- [6. Automatic cleanup](#6-automatic-cleanup)
+- [6a. Retention of incoming Taildrop](#6a-retention-of-incoming-taildrop)
+- [7. Deletion without following symlinks](#7-deletion-without-following-symlinks)
+- [8. Rejected options](#8-rejected-options)
+- [9. Tests](#9-tests)
 
 ## 1. Problem
 
@@ -90,7 +103,7 @@ The name rule is part of the contract and does not change: changing the rule wou
 
 ## 4. Routes
 
-The same plane and the same access as for the resources (SPEC 063): a client certificate over mTLS, in development mode — a secret. The client always names a node by its tag or a directory by its name; it never passes paths.
+The same plane and the same access as for the resources ([SPEC 063](../063-LXD_RESOURCE_STORE/SPEC.md)): a client certificate over mTLS, in development mode — a secret. The client always names a node by its tag or a directory by its name; it never passes paths.
 
 ### `GET /admin/tailscale-state`
 
@@ -179,7 +192,7 @@ The daemon deletes a received file that has lain in the inbox for longer than th
 
 The root is opened as an `os.Root` and checked: no path component is a symlink, except symlinks owned by root (`/var` → `/private/var` on macOS; on Windows any symlink is rejected), and the opened directory is the same one the path names now (`os.SameFile`). `Lstat` of the name and `RemoveAll` run inside the opened directory: a symlink inside the tree being deleted is deleted itself, its target stays.
 
-## 8. What it did not become
+## 8. Rejected options
 
 - **Additional roots from `daemon.json` (`tailscale_state_roots`)** — were written for the launcher's data folder on macOS and removed before release: root must neither write nor delete in a user's directory. Instead the state moves into the daemon zone (§3).
 - **The daemon suggests the path, the client writes it itself** — the name rule would live in two programs, and old clients and hand-written configs would stay unprotected.

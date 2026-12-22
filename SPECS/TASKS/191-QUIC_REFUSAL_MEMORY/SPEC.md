@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: a QUIC connection refused by a rule on the domain gets through when the client repeats it |
-| Status | I (implemented) — rule tests under `-race`, reproduced with real fragments of a Chromium ClientHello. Not checked: on the emulator and on a device (acceptance item 8) |
+| Status | I (implemented) — rule tests under `-race`, reproduced with real fragments of a Chromium ClientHello. Not checked: on the emulator and on a device (acceptance item 8). Released in `v1.14.10-lx.57` |
 | Source | an L×Box emulator check 2026-12-19: a site with a Reject rule on its domain opened in Chrome 4 times of 4; the same in the released L×Box 2.26.5 (core v1.14.9-lx.54). The owner's decisions of 2026-12-19: remember the refused connection by the source and destination address and port for 30 seconds, no option |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 

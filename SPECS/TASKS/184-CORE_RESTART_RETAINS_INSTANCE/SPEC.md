@@ -8,7 +8,20 @@
 |-------|-------|
 | Type | B (bug) — upstream: every core start in the same process keeps the previous instance alive |
 | Status | I (implemented) — red/green tests and a host stand with the emulator's profile; the emulator check is pending, see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md). Released in `v1.14.9-lx.55` (2026-12-12). Parts 1–2 (contract items 1–2) **removed 2026-12-14** ([`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98)): upstream no longer puts the instance logger into the std logger, see "Closed upstream"; part 3 (items 3–4) is held |
-| Source | emulator run of LxBox 2.26.3 on 2026-12-11: about 9–10 MB of live heap per core start that never comes back; the owner's go-ahead on 2026-12-11 |
+| Source | emulator run of LxBox 2.26.3 on 2026-12-11: 9–10 MB of live heap per core start that never comes back; the owner's go-ahead on 2026-12-11 |
+
+## Contents
+
+- [Problem](#problem)
+- [How the instance stayed in memory](#how-the-instance-stayed-in-memory)
+- [Contract](#contract)
+- [Scope](#scope)
+- [Implementation](#implementation)
+- [Removal condition](#removal-condition)
+- [Acceptance](#acceptance)
+- [Not checked](#not-checked)
+- [Closed upstream](#closed-upstream)
+- [Line 1.15: sing-ffi](#line-115-sing-ffi)
 
 ## Problem
 
@@ -32,7 +45,7 @@ cost nothing. It grows when the core starts again without a new process:
   after the core died or another VPN took over;
 - the start guard that disables failing nodes and starts again.
 
-## How it works now
+## How the instance stayed in memory
 
 Points 1–2 describe upstream before the sync of 2026-12-13: since then the instance no longer sets the std logger, see "Closed upstream". Points 3–7 are still upstream code and behave the same on `lx` and on pure `upstream/stable`; on the 1.15 line points 5–6 are gone, see "Line 1.15: sing-ffi".
 

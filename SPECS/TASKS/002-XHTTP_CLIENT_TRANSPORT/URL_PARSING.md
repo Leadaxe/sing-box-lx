@@ -2,10 +2,22 @@
 
 > 🌐 Русская версия: **[URL_PARSING.ru.md](URL_PARSING.ru.md)**.
 
-> A reference for the **Android client** and **launcher** teams: how to turn a VLESS link
-> with the XHTTP transport into the `outbound.transport` of a sing-box-lx config (build tag `with_xhttp`).
-> The source of the fields is [PARAM_MAP.md](PARAM_MAP.md) (in the same spec folder).
-> Transport version: SPEC 002 v2 (full client support).
+A reference for the **Android client** and **launcher** teams: how to turn a VLESS link
+with the XHTTP transport into the `outbound.transport` of a sing-box-lx config (build tag `with_xhttp`).
+The source of the fields is [PARAM_MAP.md](PARAM_MAP.md) (in the same spec folder).
+Transport version: [SPEC 002](SPEC.md) v2 (full client support).
+
+## Contents
+
+- [0. TL;DR](#0-tldr)
+- [1. Parser algorithm (step by step)](#1-parser-algorithm-step-by-step)
+- [2. Mapping XHTTP parameters → `transport`](#2-mapping-xhttp-parameters--transport)
+- [3. TLS / Reality (from the common VLESS parameters)](#3-tls--reality-from-the-common-vless-parameters)
+- [4. Pitfalls (must be taken into account)](#4-pitfalls-must-be-taken-into-account)
+- [5. Ready examples (from real subscriptions)](#5-ready-examples-from-real-subscriptions)
+- [6. Known client limitations (what NOT to map)](#6-known-client-limitations-what-not-to-map)
+- [7. Checklist for the integrator](#7-checklist-for-the-integrator)
+- [8. Golden reference (a golden fixture for round-trip / mapping tests)](#8-golden-reference-a-golden-fixture-for-round-trip--mapping-tests)
 
 ---
 
@@ -120,7 +132,7 @@ The sing-box JSON keys are **snake_case**. The source in the URL is camelCase (a
 |--------------|--------|------------|
 | `security=tls`     | `tls.enabled=true` | |
 | `security=reality` | `tls.enabled=true` + `tls.reality.enabled=true` | |
-| `security=none` / absent | no `tls` (HTTP/1.1 without TLS, h2c before SPEC 104) | rare plain-XHTTP nodes |
+| `security=none` / absent | no `tls` (HTTP/1.1 without TLS, h2c before [SPEC 104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)) | rare plain-XHTTP nodes |
 | `sni`              | `tls.server_name` | |
 | `fp`               | `tls.utls.fingerprint` (+ `tls.utls.enabled=true`) | `chrome`/`firefox`/… |
 | `alpn`             | `tls.alpn` (split by `,`) | e.g. `h2,http/1.1` → `["h2","http/1.1"]`; sets the HTTP version (§6) |
@@ -276,8 +288,8 @@ A ready fixture: all **14 new fields** at **non-default** values (so that a test
 names/values, not just a missing key). ✅ **Verified with `sing-box check -c` on the current lx binary
 (`with_xhttp`).**
 
-> A real counterpart in the repository: [lx-test/config/xhttp_obfs_full.json](../../../lx-test/config/xhttp_obfs_full.json)
-> (the same fixture + the server-only/legacy fields to cover accept-but-ignore).
+A real counterpart in the repository: [lx-test/config/xhttp_obfs_full.json](../../../lx-test/config/xhttp_obfs_full.json)
+(the same fixture + the server-only/legacy fields to cover accept-but-ignore).
 
 ### 8.1 The reference `transport` block (sing-box JSON)
 
@@ -342,5 +354,5 @@ accepts both `"N"` and `"N-N"`; on the output of `toSingbox` normalize to a stri
 | `scMaxEachPostBytes`   | `1000000`     | != 1000000 |
 | `scMinPostsIntervalMs` | `30`          | != 30 |
 
-> By writing only the non-default fields to `toUri()`, you keep the invariant `parseUri(toUri(spec)) ≈ spec`
-> without bloating the URI: on input, an absent field and a field with the default give the same `spec`.
+By writing only the non-default fields to `toUri()`, you keep the invariant `parseUri(toUri(spec)) ≈ spec`
+without bloating the URI: on input, an absent field and a field with the default give the same `spec`.

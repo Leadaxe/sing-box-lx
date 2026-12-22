@@ -11,6 +11,15 @@
 | Source | an L×Box emulator check 2026-12-20 (cores v1.14.9-lx.54 and v1.14.10-lx.57); probe runs against a live WARP 2026-12-20 and 2026-12-21 ([HISTORY](HISTORY.md)). The owner's decisions of 2026-12-21: the core learns to read WARP's refusal; the first byte `cf` stays a condition; the unknown byte of the session number is not compared; the packet counter is compared softly; the old keys are not wiped; the log shows the bytes |
 | Lines | 1.14 (`lx`) and 1.15 (`lx-1.15`); the change sits in the fork submodule `submodules/wireguard-go`: `device/lx_warp_refusal.go`, an insertion in `device/receive.go` and a field in `device/peer.go` |
 
+## Contents
+
+- [Problem](#problem)
+- [Behaviour](#behaviour)
+- [Not covered](#not-covered)
+- [Acceptance](#acceptance)
+- [Removal condition](#removal-condition)
+- [Related](#related)
+
 ## Problem
 
 What the user sees: after the phone returns to Wi-Fi, everything routed through
@@ -119,7 +128,7 @@ The log, at the debug level of the WireGuard device:
   with, not more often than once in 5 seconds per peer. Without it a change of the format on Cloudflare's side
   would look like the old silent pause.
 
-What a user notices: a WARP node over WireGuard comes back within about 0.2–0.4
+What a user notices: a WARP node over WireGuard comes back within 0.2–0.4
 seconds after a return to Wi-Fi (an estimate: 57–188 ms for the refusal plus
 60–200 ms for the handshake), counted from the first packet sent on the new
 network. Ordinary WireGuard and AmneziaWG servers do not send such datagrams and
@@ -140,7 +149,7 @@ There is no option.
   repeated by the protocols above (TCP retransmits; UDP applications decide for
   themselves).
 
-Not checked, and to be checked before the release:
+Not checked:
 
 - WARP through AmneziaWG. Nothing was captured with it. The rule reads the
   datagram as it arrives; with AmneziaWG header protection on, a datagram from

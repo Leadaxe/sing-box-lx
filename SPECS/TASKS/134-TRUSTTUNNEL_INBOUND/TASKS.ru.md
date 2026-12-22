@@ -4,7 +4,7 @@
 
 **Фича:** [018-TRUSTTUNNEL](../../FEATURES/018-TRUSTTUNNEL/FEATURE.ru.md) · план — [PLAN.md](PLAN.ru.md)
 
-Тег `with_trusttunnel` в `LX_TAGS` с 2026-10-16 — inbound в desktop- и роутерных бинарях; в AAR тега нет.
+Тег `with_trusttunnel` в `LX_TAGS` с 2026-10-16 — inbound в desktop- и роутерных бинарях; в AAR — с v1.14.4-lx.31 (2026-11-05).
 
 - [x] 1. `Service`: accept-петля H2 (TLS → ALPN `h2` → `http2.Server.ServeConn`, 1000 стримов, idle 600 с), HTTP/1.1 не обслуживается, `UpdateUsers`, `Close`
 - [x] 2. `ServeHTTP`: 404 на не-CONNECT без `proxy-authenticate`; 407 + `proxy-authenticate`; `_check` → 200; `_icmp` → 404; authority без порта → 400

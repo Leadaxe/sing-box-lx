@@ -1,4 +1,4 @@
-# TASKS 164 — тестовый outbound `impair`
+# TASKS: 164 — IMPAIR_OUTBOUND
 
 > 🌐 English version: **[TASKS.md](TASKS.md)**.
 

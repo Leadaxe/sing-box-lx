@@ -1,4 +1,4 @@
-# PLAN 164 — test outbound `impair`
+# PLAN: 164 — IMPAIR_OUTBOUND
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 

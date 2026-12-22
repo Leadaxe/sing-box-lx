@@ -4,20 +4,50 @@
 
 | Field | Value |
 |------|----------|
-| Type | Product feature |
+| Type | Product feature, an idea |
 | Build tag | `with_lx_plugin` (working name) |
-| State | Idea (2026-11-26). Work starts after Friday 2026-11-27, the owner's decision. No tasks, no code; the test in [§3.1 CONSTITUTION](../../CONSTITUTION.md) is not passed |
+| State | 💡 Idea (2026-11-26): no tasks, no code, no such tag or keys in any build. The test in [§3.1 of the CONSTITUTION](../../CONSTITUTION.md) is not passed |
+
+This is an idea, not a feature of the current core: none of the keys below work. The document describes
+how the core could run a protocol as a separate program next to it, and what is still open.
+
+## Contents
+
+- [Purpose](#purpose)
+- [Terms](#terms)
+- [Overview](#overview)
+- [Controlled parameters](#controlled-parameters)
+  - [Where plugins are started from](#where-plugins-are-started-from)
+  - [Instance object](#instance-object)
+- [Inputs](#inputs)
+- [Outputs](#outputs)
+- [Data flow](#data-flow)
+  - [Start](#start)
+  - [Outbound: a connection to a destination](#outbound-a-connection-to-a-destination)
+  - [Endpoint (L3 tunnel)](#endpoint-l3-tunnel)
+  - [Inbound (server)](#inbound-server)
+- [Channels and data transfer](#channels-and-data-transfer)
+- [Plugin protocol messages](#plugin-protocol-messages)
+- [Rules and guarantees](#rules-and-guarantees)
+  - [Plugin states](#plugin-states)
+  - [Integration with the rest of the core](#integration-with-the-rest-of-the-core)
+- [Android](#android)
+- [Test plugin `plugtest`](#test-plugin-plugtest)
+- [Cost in the fork](#cost-in-the-fork)
+- [Boundaries](#boundaries)
+- [Draft decisions](#draft-decisions)
+- [Tasks of the feature](#tasks-of-the-feature)
 
 ## Purpose
 
-Users regularly ask for protocols that exist neither in upstream nor in our fork. An example is mieru:
-people ask about it in the support chat, and the LxBox requests
+Users ask for protocols that exist neither in upstream nor in our fork. An example is mieru: people
+ask about it in the support chat, and the LxBox requests
 ([#204](https://github.com/Leadaxe/LxBox/issues/204), [#216](https://github.com/Leadaxe/LxBox/issues/216))
 were closed as not planned. Pulling each such protocol into the core is expensive: each has its own
 merge zone, its own dependencies, its own support.
 
-The feature gives one mechanism instead of N protocols: a protocol lives in a **separate program — a plugin**,
-which the core starts by itself. The user puts the plugin file into the plugin directory, lists it in `lx.plugins.list` with the
+The feature would give one mechanism instead of N protocols: a protocol lives in a separate program, a
+plugin, which the core starts by itself. The user puts the plugin file into the plugin directory, lists it in `lx.plugins.list` with the
 file's checksum and writes `"type": "mieru"` in the config the same way as `"type": "vless"`, and everything works as if the type were built into the core:
 groups, `urltest`, the pool, chains, `detour`, rules, status, logs.
 
@@ -59,7 +89,7 @@ The core holds everything related to the network and routing. The plugin only tr
 
 ### Where plugins are started from
 
-Plugins live in the **plugin directory**. The core starts only files from it. The directory is set in two
+Plugins live in the plugin directory. The core starts only files from it. The directory is set in two
 ways:
 
 | Key | What it sets | Default |
@@ -83,19 +113,17 @@ Directory rules:
    config and starts the core from the CLI.
 3. If neither is set, there are no plugins; a plugin type in the config is an "unknown type" error with
    a hint about the directory.
-
 4. **The file name always matches the pattern** `lx-plugin-*` (`.exe` on Windows), including in
    `list[].file`; a name with `/` or `..` is a start error. Without this rule, a config
    with `dir: "/bin"`, `file: "sh"` and `args` would run anything, including on `sing-box check`.
+5. **Every plugin is listed explicitly.** The core starts only files from `lx.plugins.list`, and only if the
+   checksum matched. The directory is not scanned; files without an entry are not started. An entry without `file` or without
+   `sha256` is a start error.
 
 A config can be foreign (a remote profile, a JSON sent by someone), and `sing-box check` also starts a plugin.
 With rule 4 a foreign config can start only a file that someone has already put on disk under
 the name `lx-plugin-*`. The side that loads foreign configs additionally pins the directory
 through `LX_PLUGINS_DIR`.
-
-5. **Every plugin is listed explicitly.** The core starts only files from `lx.plugins.list`, and only if the
-   checksum matched. The directory is not scanned; files without an entry are not started. An entry without `file` or without
-   `sha256` is a start error.
 
 **How the core learns the types.** The core starts each plugin from the list, and the plugin names its own types
 in `MANIFEST`. One file may provide several types; there is still one process. Two plugins with the same type
@@ -138,9 +166,9 @@ A plugin type is written in the same place as built-in ones:
 - A plugin may refer to another core outbound by tag. Which keys are references, the plugin declares
   in the manifest; the core checks that the tag exists and takes the reference into account in the start order.
 
-*Assumptions not checked against the code* (to be checked in the PLAN of the first task): that the core's option parser
+Two assumptions are not checked against the code (the PLAN of the first task checks them): that the core's option parser
 allows a type of "connection keys + the rest as raw JSON" (today types are parsed strictly by
-structure); that the `detour` rewrite by chains ([SPEC 165](../../TASKS/073-CHAIN/HISTORY.md#task-165))
+structure); that the `detour` rewrite by chains ([073 — CHAIN](../../TASKS/073-CHAIN/SPEC.md))
 takes `detour` through the common connection-keys interface and therefore will pick up the plugin type.
 
 ## Inputs
@@ -282,7 +310,9 @@ empty. The plugin protocol does not change because of this.
 **Windows.** An fd is passed by duplicating the handle into the plugin process; the control channel is AF_UNIX or
 a pair of anonymous pipes. Details are in the PLAN.
 
-## Plugin protocol messages (meaning, not format)
+## Plugin protocol messages
+
+The table gives the meaning of the messages; the format is described below it.
 
 | Direction | Message | Meaning |
 |---|---|---|
@@ -359,7 +389,7 @@ Rules 2, 3 and 6 are stateful logic: ALGORITHM.md is written before the code ([S
 | `impair` ([FEATURE 020](../020-IMPAIR/FEATURE.md)) | the plugin goes through `impair` by tag; the real socket is not handed over in this case |
 | Power saving ([FEATURE 008](../008-ENERGY/FEATURE.md)) | `PAUSE` / `RESUME` to the plugin |
 | Observability ([FEATURE 006](../006-OBSERVABILITY/FEATURE.md)) | `GetPluginStatus(tag)`, logs with the tag as a prefix |
-| Android (LxBox) | see the "Android" section below |
+| Android (LxBox) | see [Android](#android) |
 | Routers | static plugin binaries in the plugin directory; `lxd` or an init script sets `LX_PLUGINS_DIR` and raises the fd limit |
 
 ## Android
@@ -375,7 +405,7 @@ which types they provide. The core holds the sockets, and `protect()` is already
 
 To check with a spike before the first task: starting a program from the APK on the target Android versions and the survival
 of the child process (the Android 12+ limits on child processes). If it does not pass, on Android there is
-a second loader inside the core process with the same messages (see "Boundaries").
+a second loader inside the core process with the same messages (see [Boundaries](#boundaries)).
 
 ## Test plugin `plugtest`
 
@@ -411,7 +441,9 @@ The stand is a loopback in one config: `mixed` → `plugtest` (outbound) → `pl
 `direct` → a local echo server. The same stand with `impair` in `detour` checks that the real socket
 is not handed over, and with a chain it checks that the `detour` rewrite picks up the plugin type.
 
-## Cost in the fork (an estimate for the test in [§3.1](../../CONSTITUTION.md) (a3))
+## Cost in the fork
+
+An estimate for the test in [§3.1 of the CONSTITUTION](../../CONSTITUTION.md) (a3):
 
 - Insertions into upstream files: registering plugin types in `include/registry.go` (one per
   registry behind a `// lx:` marker) and an early plugin start before the config is parsed, in the places where the config is
@@ -452,3 +484,8 @@ Accepted in the draft without a separate discussion (2026-11-26); to be reviewed
 7. **The inbound listener keys are the core's standard listener keys** + a `tls` block when the
    plugin allows it.
 8. **The language is English, with a Russian copy**, like the rest of `SPECS/` (owner decision 2026-12-10).
+
+## Tasks of the feature
+
+There are no tasks. The first one is opened after the owner's decision on the test of
+[§3.1 of the CONSTITUTION](../../CONSTITUTION.md#31-scope).

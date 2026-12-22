@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: a `socks` outbound of version 4 or 4a says it carries UDP |
-| Status | I (implemented) — on `lx` and `lx-1.15`; reproduced and checked on a loopback stand with a live SOCKS4 server ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — on `lx` and `lx-1.15`, not released; reproduced and checked on a loopback stand with a live SOCKS4 server ([HISTORY.md](HISTORY.md)) |
 | Source | [issue #98](https://github.com/Leadaxe/sing-box-lx/issues/98) (Grey0808, with a fix branch and tests), 2026-12-21. Taken by the owner's word of 2026-12-22, the spec first |
 
 ## Problem

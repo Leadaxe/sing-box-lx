@@ -7,15 +7,23 @@
 | Поле | Значение |
 |------|----------|
 | Тип | B (bug) — потоковый DNS через прокси пишется в одно соединение из многих горутин без синхронизации, с обеих сторон туннеля: клиентский `queryMultiplexer` DNS-транспорта `tcp` и серверный `HandleStreamDNSRequest` (`hijack-dns`, `dns`-outbound, `resolved`). Прокси-соединения VLESS и sing-mux пишут свой заголовок первым `Write` под голым `bool`, и поток DNS ломается |
-| Статус | I (implemented) — 2026-11-17: клиентская половина (`dns/transport/multiplexer.go`); 2026-11-18: серверная половина (`protocol/dns/stream_write_lock_lx.go` и три вызывающих). Юниты красные до правки и зелёные после; в поле клиентская половина `short read` не убрала (§4), серверная на выходных узлах не проверялась. **Патч снят синком [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26):** апстрим `3d071e6e4` сериализует запись в `queryMultiplexer` и в ответах потокового DNS (`NewDNSConnection`); `stream_write_lock_lx.go` удалён, правки ниже описывают снятый код. Стражи (`multiplexer_write_lock_lx_test.go`, `handle_write_lock_lx_test.go`, `route/dns_stream_write_lock_lx_test.go`, `service/resolved/stream_write_lock_lx_test.go`) остаются и проходят на апстримном коде |
+| Статус | C (complete) — выпущено в `v1.14.4-lx.36`, патч снят с `v1.14.4-lx.37`. 2026-11-17: клиентская половина (`dns/transport/multiplexer.go`); 2026-11-18: серверная половина (`protocol/dns/stream_write_lock_lx.go` и три вызывающих). Юниты красные до правки и зелёные после; в поле клиентская половина `short read` не убрала (§4), серверная на выходных узлах не проверялась. Патч снят синком [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): апстрим `3d071e6e4` сериализует запись в `queryMultiplexer` и в ответах потокового DNS (`NewDNSConnection`); `stream_write_lock_lx.go` удалён, правки ниже описывают снятый код. Стражи (`multiplexer_write_lock_lx_test.go`, `handle_write_lock_lx_test.go`, `route/dns_stream_write_lock_lx_test.go`, `service/resolved/stream_write_lock_lx_test.go`) остаются и проходят на апстримном коде |
 | Ветка | `lx-spec157-dns-multiplexer-write-lock` → `lx` |
 | Build-tag | — (ядро: `dns/transport`, `protocol/dns`, `route`, `service/resolved`) |
 | Источник | [issue #77](https://github.com/Leadaxe/sing-box-lx/issues/77): роутер OpenWrt (тот же, что в #53), `v1.14.3-lx.23`; DNS-сервер `tcp` 8.8.4.4 с `detour` на `urltest`-группу из четырёх узлов (vless + reality с vision, vless + reality поверх HTTP-транспорта, два shadowsocks + shadowtls с h2mux); выходные узлы — sing-box 1.14.x с `hijack-dns`; за 1,5 ч — 210 строк `router: process DNS packet: dns: short read` пачками до 82 в секунду |
 | Связано | [046](../046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.ru.md) (тот же `ConnPool`/`ExchangeAsync`), [077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.ru.md) (DNS-транспорт с `detour` через прокси-узел) |
 
 DNS-сервер `tcp` с `detour` через прокси теряет запросы пачками: в логе — серии
-`dns: short read` в одну секунду, у пользователя — сайт открывается с первого раза
-секунд за пять, пока ОС или браузер не повторят DNS-запрос.
+`dns: short read` в одну секунду, у пользователя сайт открывается секунд через пять,
+когда ОС или браузер повторит DNS-запрос.
+
+## Оглавление
+
+- [1. Причина](#1-причина)
+- [2. Фикс](#2-фикс)
+- [3. Условие снятия](#3-условие-снятия)
+- [4. Проверка](#4-проверка)
+- [5. Файлы](#5-файлы)
 
 ## 1. Причина
 
@@ -62,7 +70,7 @@ DNS-сервер `tcp` с `detour` через прокси теряет запр
 Когда на свежее соединение одновременно готовы несколько ответов, заголовок
 уходит дважды. Клиент снимает первый, а лишние `00 00` (у mux — `00` плюс
 старший байт длины) читает как префикс длины 0, и `ReadMessage`
-(`dns/transport/tcp.go`) возвращает `mDNS.ErrShortRead`. Ровно эта строка и
+(`dns/transport/tcp.go`) возвращает `mDNS.ErrShortRead`. Эта строка и
 видна в логе роутера.
 
 Почему пачками. Одно испорченное соединение роняет все ожидающие на нём запросы
@@ -120,7 +128,7 @@ conn.writeAccess.Unlock()
 не трогают — дедлока нет.
 
 Корень на стороне библиотек (`requestWritten`/`responseWritten` без синхронизации
-в sing-vmess и sing-mux) **не трогаем**: контракт `net.Conn` они нарушают, но
+в sing-vmess и sing-mux) не трогаем: контракт `net.Conn` они нарушают, но
 форк-сабмодули ради этого не заводим, а чинить у потребителя, который пишет
 конкурентно, дешевле.
 

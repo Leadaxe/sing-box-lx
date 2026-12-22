@@ -2,11 +2,20 @@
 
 > 🌐 Русская версия: **[CONFIG.ru.md](CONFIG.ru.md)**.
 
-> **Superseded.** This reference describes the first version of the config. Since then the HTTP version moved from `network` to `vhttp`, and `sni` / `skip_cert_verify` moved into the `tls` block ([task 062](../062-MASQUE_CONFIG_SCHEMA/SPEC.md)). The current reference is [lx-config.md](../../../docs-lx/lx-config.md#4-masque-outbound--cloudflare-warp).
+> ⚠️ **Superseded.** This reference describes the first version of the config. Since then the HTTP version moved from `network` to `vhttp`, and `sni` / `skip_cert_verify` moved into the `tls` block ([task 062](../062-MASQUE_CONFIG_SCHEMA/SPEC.md)). The current reference is [lx-config.md](../../../docs-lx/lx-config.md#4-masque-outbound--cloudflare-warp).
 
 Full template and a table of all parameters of the MASQUE outbound (`type: masque`).
 Checked against the code on the `lx-spec021-masque` branch (`option/masque_lx.go`, `protocol/masque/outbound.go`,
 `transport/masque/profile.go`). The format is sing-box JSON (NOT Clash YAML).
+
+## Contents
+
+- [Full template (all parameters)](#full-template-all-parameters)
+- [Parameter table](#parameter-table)
+- [Profiles — what `profile` switches](#profiles--what-profile-switches)
+- [Value formats](#value-formats)
+- [Validation at start (fail-fast)](#validation-at-start-fail-fast)
+- [Common pitfalls](#common-pitfalls)
 
 ---
 

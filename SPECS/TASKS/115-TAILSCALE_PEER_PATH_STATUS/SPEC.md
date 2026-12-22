@@ -7,17 +7,17 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — the status of a Tailscale endpoint on request via `GetTailscaleStatus`, with the path to each peer (direct / peer relay / DERP) and backend warnings |
-| Status | D (done) — contract agreed with the launcher and approved by the owner 2026-10-07; units green; the live Tailscale run is on the launcher side after rc.2; closed by the owner 2026-11-14 |
+| Status | D (done) — released in `v1.14.2-lx.12`; contract agreed with the launcher and approved by the owner 2026-10-07; units green; the live Tailscale run is on the launcher side after rc.2; closed by the owner 2026-11-14 |
 | Branch | `lx` |
 | Build tag | the core (`protocol/tailscale`) — `with_gvisor`/`with_tailscale`, like the endpoint itself; RPC and CLI — `with_lx_command` |
-| Related | [114](../114-WG_PEER_STATUS/HISTORY.md#task-114) (the same pattern for WG/AWG), [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) (the direct path did not work — now this is visible without `trace`), [113](../113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) |
+| Related | [114](../114-WG_PEER_STATUS/HISTORY.md#task-114) (the same pattern for WG/AWG), [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) (the direct path did not work; such a failure is visible in the status without `trace`), [113](../113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) |
 | For consumers | [CONSUMERS.md](CONSUMERS.md) |
 
 ## 1. Purpose
 
-A Tailscale node is "unmanaged": magicsock itself chooses how to send packets to each peer — direct UDP, through a peer relay or through DERP — and switches the path on every packet. The core knew this choice (`ipnstate.PeerStatus.CurAddr` / `PeerRelay` / `Relay`) but did not expose it: `TailscalePeer` had only `online` and `active`, and the path could be learned only with a one-by-one `StartTailscalePing`. The health of an exit node was visible only as "selected and connected to the control plane".
+Without this task a client does not see which path a Tailscale node uses to send packets to a peer. The path — direct UDP, a peer relay or DERP — is chosen by magicsock itself and may change on any packet. The core knew this choice (`ipnstate.PeerStatus.CurAddr` / `PeerRelay` / `Relay`) but did not expose it: `TailscalePeer` had only `online` and `active`, and the path could be learned only with a one-by-one `StartTailscalePing`. The health of an exit node was visible only as "selected and connected to the control plane".
 
-Now:
+The task adds:
 
 - `TailscalePeer` has the path verdict and its details: the direct address, relay, home DERP region, handshake time;
 - `TailscaleEndpointStatus` has backend warnings (`health`);
@@ -73,8 +73,8 @@ Computed by the core, because the priority is a magicsock rule, not the consumer
 
 | Channel | What is in the path fields |
 |---|---|
-| `GetTailscaleStatus` | A fresh `LocalBackend.Status()` on every call. The truth at the moment of the request |
-| `SubscribeTailscaleStatus` | A snapshot as of the last IPN bus event (a peer appeared/left, exit node, prefs). A path change is **not** an event, there is no tick — the fields may lag until the next event |
+| `GetTailscaleStatus` | A fresh `LocalBackend.Status()` on every call: the state at the moment of the request |
+| `SubscribeTailscaleStatus` | A snapshot as of the last IPN bus event (a peer appeared/left, exit node, prefs). A path change produces no event, there is no tick — the fields may lag until the next event |
 
 The tailscale fork has no cheap signal for a path change: magicsock publishes only `HomeDERPChanged` to the eventbus (about itself), a change of a peer's `bestAddr` is only a log line; `LocalBackend` has no "peers only" `Status()`. The fork is a go.mod dependency, not a submodule, so a hook cannot be added. Hence polling on request, with the frequency set by the tab.
 
@@ -87,7 +87,7 @@ The tailscale fork has no cheap signal for a path change: magicsock publishes on
 | `FailedPrecondition` | The service is not running; the endpoint has not started yet (`Status()` before `Start` is impossible) |
 | `Unimplemented` | A build without `with_lx_command` or a core older than lx.12-rc.2 |
 
-The response is a **full** `TailscaleEndpointStatus` with `self`, `exitNode`, `userGroups`, through the same converter as in the stream: diagnostics does not need to stitch two sources together.
+The response is a full `TailscaleEndpointStatus` with `self`, `exitNode`, `userGroups`, through the same converter as in the stream: diagnostics does not need to stitch two sources together.
 
 ### 2.5 CLI
 
@@ -110,7 +110,7 @@ Cost of a request: `LocalBackend.Status()` = a walk over the peerMap under the m
 ## 4. Limits
 
 - A tick and `NotifyPeerWireGuardState` in the stream — no (owner's decision).
-- `Connection.tailscalePeerID` (which peer a connection goes to, via `PeerForIP`) — **the next spec**, after the launcher resyncs daemonpb.
+- `Connection.tailscalePeerID` (which peer a connection goes to, via `PeerForIP`) — the next spec, after the launcher resyncs daemonpb.
 - Verdicts "fast/slow", a history of switches, per-path counters, a peer name in a connection — the consumer's level.
 - Tailscale has no pinning of a specific endpoint to a peer, and it will not appear without changing the fork.
 

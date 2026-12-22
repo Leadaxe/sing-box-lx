@@ -10,12 +10,12 @@ which of the two candidates to fix (see `SPEC.md`, step 0).
 
 ## What is in the core (probe v2.1)
 
-> **Channel evolution:** v1 wrote to `os.Stderr` → on CPH2411/ColorOS it goes to
-> `/dev/null` (silent). v2 moved to `device.Logger` → core log, but through `Verbosef`
-> (DEBUG level) — and **DEBUG is cut off inside the libbox path on Android** (checked
-> empirically: with `log.level=debug` the core log has zero debug records, INFO/Error go through).
-> **v2.1 writes through `Errorf` (Error level), which does reach the core log on Android.**
-> The full analysis is in `PROBE-V2-TASK.md`.
+**Channel evolution:** v1 wrote to `os.Stderr` → on CPH2411/ColorOS it goes to
+`/dev/null` (silent). v2 moved to `device.Logger` → core log, but through `Verbosef`
+(DEBUG level) — and **DEBUG is cut off inside the libbox path on Android** (checked
+empirically: with `log.level=debug` the core log has zero debug records, INFO/Error go through).
+**v2.1 writes through `Errorf` (Error level), which does reach the core log on Android.**
+The full analysis is in [PROBE-V2-TASK.md](PROBE-V2-TASK.md).
 
 - `submodules/wireguard-go/conn/bind_std.go`: `StdNetBind.Open` no longer prints
   to stderr; instead there is an `OffloadState()` getter that returns `ipv4/ipv6 Tx/RxOffload` +
@@ -85,9 +85,9 @@ gh run download <run-id> -D dist/lx-gro-probe-010
 
 5. Copy the `lx-gro-probe: …` line and send it back to us.
 
-> Note: the line is written once when the device comes up (tunnel start), after
-> `IpcSet`. If the core log is empty — either the path went through `ClientBind` (check that the
-> endpoint is **without** `detour`), or `core_logs_enabled` is not turned on.
+Note: the line is written once when the device comes up (tunnel start), after
+`IpcSet`. If the core log is empty — either the path went through `ClientBind` (check that the
+endpoint is **without** `detour`), or `core_logs_enabled` is not turned on.
 
 ---
 

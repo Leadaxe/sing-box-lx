@@ -1,4 +1,4 @@
-# SPEC 173 — rp_filter stays off after auto_redirect stops
+# SPEC: 173 — AUTO_REDIRECT_RP_FILTER_RESTORE
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
@@ -7,18 +7,18 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — upstream: sing-tun zeroes `rp_filter` and does not restore it |
-| Status | I (implemented) — verified in a network namespace on an ubuntu runner; not run on a router |
+| Status | I (implemented) — released in `v1.14.7-lx.46`; verified in a network namespace on an ubuntu runner; not run on a router |
 | Touches | Linux with `auto_redirect` (OpenWrt routers through the launcher, Linux desktop), tags `v1.14.6-lx.41` … `v1.14.7-lx.45`; fixed in `v1.14.7-lx.46`. Android and macOS — no |
-| Decision | owner 2026-12-02: take it into lx.47; it went in earlier, in lx.46 (sing-tun `a7cbc75`). Owner 2026-12-09: the change of values is written to the log (§Contract, item 5), in builds newer than `v1.14.8-lx.52`; we do not restore after an emergency stop |
+| Decision | owner 2026-12-02: take it into lx.47; it went in earlier, in lx.46 (sing-tun `a7cbc75`). Owner 2026-12-09: the change of values is written to the log (§Contract, item 5), shipped in `v1.14.8-lx.53`; we do not restore after an emergency stop |
 
 ## Problem
 
 When a tun with `auto_redirect` starts, sing-tun writes `rp_filter=0` into all entries of
 `/proc/sys/net/ipv4/conf`: `all`, `default`, `lo` and every interface. After
-sing-box stops, the values are not restored, and the reverse path check on the
-machine is off until reboot. On OpenWrt `all` and `default` are 1 by default,
-so after the core stops the router silently loses its protection against source
-address spoofing.
+sing-box stops, the values were not restored, and the reverse path check on the
+machine stayed off until reboot. On OpenWrt `all` and `default` are 1 by default,
+so after the core stops the router lost its protection against source address
+spoofing with no message in the log.
 
 ## Where the defect is
 

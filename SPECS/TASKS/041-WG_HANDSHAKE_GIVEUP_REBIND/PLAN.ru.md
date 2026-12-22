@@ -13,7 +13,7 @@
    вызывающего нуджа): при `freshPort` обнулить `device.net.port`, затем
    штатный `device.BindUpdate()` — он закрывает старый bind (recv-воркеры
    выходят) и на **up**-девайсе открывает новый; на down/закрытом девайсе
-   реоткрытия нет by design (гарантия совместимости со сном SPEC 020 —
+   реоткрытия нет by design (гарантия совместимости со сном [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) —
    бесплатно, из state machine девайса). После успешного rebind — немедленный
    `SendHandshakeInitiation(false)` каждому переданному пиру. Дебаунс — CAS по
    `last`, окно `RekeyAttemptTime` (90 с), **общий на все триггеры**: досрочный
@@ -72,18 +72,20 @@
   сжимается до ~15-20 с.
 - **Нудж через RPC (`.proto`)** — не нужен: прямой gomobile-метод на
   `CommandServer`, как upstream `ResetNetwork()`; ни аргументов, ни
-  возвращаемых значений (см. [[gomobile-string-return-packed-frame-kill]] —
+  возвращаемых значений (см. [SPEC 038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.ru.md) —
   без string-возвратов).
-- **Дефолт `enabled=true` в девайсе** (ядро лишь уточняет `freshPort`) —
-  осознанно: red/green-тесты поведения компилируются и на базовом коммите,
-  а единственный потребитель форка — мы.
+- **Дефолт `enabled=true` в девайсе** — так было в v1; снят из-за
+  [#66](https://github.com/Leadaxe/sing-box-lx/issues/66): встроенный Tailscale
+  собирает устройство на том же форке, и rebind оставлял tailnet без прямого UDP.
+  Теперь механизм выключен, пока потребитель не вызвал `SetGiveUpRebind`; это
+  делает только WG/AWG-endpoint sing-box ([SPEC](SPEC.ru.md), «Кому включено»).
 
 ## Зона касания
 
 | Файл | Что меняется |
 |---|---|
 | `submodules/wireguard-go/device/lx_giveup_rebind.go` | **новый lx-файл — весь механизм**: `SetGiveUpRebind`, `handleHandshakeGiveUp`, `maybeEarlyGiveUpRebind`, `sessionProvablyDead`, `RebindIfSessionStale`, `selfHealRebind` |
-| `submodules/wireguard-go/device/device.go` | поле `giveUpRebind{enabled,freshPort,last}` + дефолт `enabled=true` в `NewDevice` (v1; v2 вынес методы в lx-файл) |
+| `submodules/wireguard-go/device/device.go` | поле `giveUpRebind{enabled,freshPort,last}`, по умолчанию выключено (v2 вынес методы в lx-файл) |
 | `submodules/wireguard-go/device/timers.go` | give-up ветка: вызов `handleHandshakeGiveUp` (v1); retry-ветка: lx-блок `maybeEarlyGiveUpRebind` (v2) |
 | `submodules/wireguard-go/device/lx_giveup_selfheal_test.go` | v1 red/green harness (`gateBind`) + e2e give-up |
 | `submodules/wireguard-go/device/lx_giveup_rebind_test.go` | v1 юниты: fresh/pinned порт, дебаунс, disabled=апстрим-паритет |
@@ -92,7 +94,7 @@
 | `transport/wireguard/endpoint.go` | v1: строка `SetGiveUpRebind` после `NewDevice`; v2: метод-проброс `RebindIfSessionStale` (nil-safe) |
 | `adapter/endpoint_rebind_lx.go` | **новый**: интерфейс `StaleRebindable` |
 | `protocol/wireguard/endpoint_rebind_lx.go` | **новый**: `RebindStale()` с гейтами сна |
-| `protocol/wireguard/endpoint_rebind_lx_test.go` | **новый**: гейты сна нуджа на харнесе SPEC 020 |
+| `protocol/wireguard/endpoint_rebind_lx_test.go` | **новый**: гейты сна нуджа на харнесе [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) |
 | `experimental/libbox/command_server_rebind_lx.go` | **новый**: `CommandServer.RebindStaleEndpoints()` |
 
 Цена мержа: две точки в чужих файлах submodule (стиль `// lx:` как у

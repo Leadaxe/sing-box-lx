@@ -5,11 +5,22 @@
 **To:** the `sing-box-lx` team (an edit of the `wireguard-go` submodule + `transport/wireguard/endpoint.go`).
 **From:** a run of probe v1 on a real device (LxBox, 2026-06-21).
 **Why:** probe v1 on the test phone is **silent** — not because of a bug in the logic, but
-because of the output channel. We need v2 with output to a channel that is actually visible on Android.
+because of the output channel. We need v2 with output to a channel that is visible on Android.
+
+## Contents
+
+- [UPDATE 2026-06-21 (after the v2 run): v2.1 is needed — `Errorf`, not `Verbosef`](#update-2026-06-21-after-the-v2-run-v21-is-needed--errorf-not-verbosef)
+- [What happened on the device (facts of the run)](#what-happened-on-the-device-facts-of-the-run)
+- [Root of the silence: Go stderr on this Android goes to `/dev/null`](#root-of-the-silence-go-stderr-on-this-android-goes-to-devnull)
+- [What WORKS as a channel: the sing-box core log (PlatformInterface)](#what-works-as-a-channel-the-sing-box-core-log-platforminterface)
+- [Task: probe v2](#task-probe-v2)
+- [Build and handover (as with v1)](#build-and-handover-as-with-v1)
+- [How to read the result (no changes to SPEC.md)](#how-to-read-the-result-no-changes-to-specmd)
+- [Status of the LxBox side (ready, reusable)](#status-of-the-lxbox-side-ready-reusable)
 
 ---
 
-## ⚠️ UPDATE 2026-06-21 (after the v2 run): v2.1 is needed — `Errorf`, not `Verbosef`
+## UPDATE 2026-06-21 (after the v2 run): v2.1 is needed — `Errorf`, not `Verbosef`
 
 Probe **v2** (`endpoint.go:260-264`, `logger.Verbosef("LX-GRO-PROBE …")`) was run on
 the same CPH2411/Android 15 — and is **silent again**. The cause was established on hardware
@@ -160,12 +171,12 @@ fields `GOOS / txOffload / rxOffload / dispatch`. `dispatch` is `single` on andr
 `GET /logs?source=core` — the debug level passes in the core log (checked: INFO/router
 are visible; the LxBox core log does not cut debug on this channel when core_logs is on).
 
-> NB on the LxBox side: so that the debug lines definitely arrive, on the device we will turn on
-> `core_logs_enabled=true` (App Settings → Diagnostics) before the run — this is our
-> zone, it needs no separate action from the core.
+NB on the LxBox side: so that the debug lines definitely arrive, on the device we will turn on
+`core_logs_enabled=true` (App Settings → Diagnostics) before the run — this is our
+zone, it needs no separate action from the core.
 
 **Do not touch:** the offload logic itself (`controlfns_linux.go` / `features_linux.go` /
-`bind_std.go` dispatch). This is still **only a measurement**, not a fix. The fix (gate
+`bind_std.go` dispatch). This is **only a measurement**, not a fix. The fix (gate
 `UDP_GRO` behind `!android`) is a separate step after v2 gives the
 `rxOffload` fact.
 

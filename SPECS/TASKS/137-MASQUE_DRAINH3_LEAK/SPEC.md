@@ -6,7 +6,7 @@
 
 | Field | Value |
 |------|----------|
-| Type | B (bug) — `vhttp: auto`: draining an already consumed h3 result hangs a goroutine forever; it holds the old `Outbound` and, through its context, the whole closed Box |
+| Type | B (bug) — `vhttp: auto`: draining an already taken h3 result leaves a goroutine waiting forever; it holds the old `Outbound` and, through its context, the whole closed Box |
 | Status | D (done) — 2026-10-20: a fix of one branch in `protocol/masque/outbound.go`, the unit test red before the fix and green after (including `-race`), the build under `LX_TAGS` passes; shipped in `v1.14.3-lx.22`; field check — the `heap_inuse` growth on the owner's router after a series of applies; closed by the owner 2026-11-14 |
 | Branch | `lx` |
 | Build tag | — (masque without a tag, lx files) |
@@ -15,12 +15,12 @@
 
 ## 1. Symptom
 
-After a few days of work the `lxd` daemon on the router eats both cores at zero
+After a few days of work the `lxd` daemon on the router takes both CPU cores at zero
 traffic; the whole segment behind the TUN (games, calls) gets jitter. Removing nodes from the
 config and restarting the core with the launcher button do not help: each such action is one more
 apply inside the same process. Only a process restart frees it.
 
-Taken through `/admin/memory`, `/admin/pprof/heap`, `/admin/pprof/goroutine` (SPEC 068):
+Taken through `/admin/memory`, `/admin/pprof/heap`, `/admin/pprof/goroutine` ([SPEC 068](../068-LXD_HOST_TELEMETRY/SPEC.md)):
 
 | Metric | Before the process restart | After (same config, 2 min) |
 |---|---|---|
@@ -30,7 +30,7 @@ Taken through `/admin/memory`, `/admin/pprof/heap`, `/admin/pprof/goroutine` (SP
 | CPU per core | 98 % / 95 % | 7.9 % / 5.1 % |
 
 The heap stands at the soft limit, the collector works continuously at its 50 % CPU
-ceiling — this is the "one core all the time". The top of `inuse_space` (190.6 MB):
+ceiling: one core of the two is busy all the time. The top of `inuse_space` (190.6 MB):
 
 ```
 39.31MB  sing-tun.newTCPGROTable
@@ -41,7 +41,7 @@ ceiling — this is the "one core all the time". The top of `inuse_space` (190.6
 ```
 
 One `NativeTun` allocates one TCP and one UDP GRO table (≈ 1 MB and ≈ 0.8 MB) —
-the heap holds about forty TUNs, while a live `BatchRead` loop is one. The rest are the closed
+the heap holds about 40 TUNs, while a live `BatchRead` loop is one. The rest are the closed
 TUNs of previous Boxes. The biggest group of goroutines:
 
 ```
@@ -53,7 +53,7 @@ returned long ago.
 
 ## 2. Cause
 
-`connect()` in `auto` starts the h3 leg detached (SPEC 074) and takes its
+`connect()` in `auto` starts the h3 leg detached ([SPEC 074](../074-MASQUE_VHTTP_AUTO/SPEC.md)) and takes its
 only result from `h3Done` (buffer 1) in the first `select`. If the leg
 failed before the fallback timer, `h3Returned = true`, and control goes to h2.
 The h2 win branch called `drainH3()` unconditionally:
@@ -71,13 +71,13 @@ does not touch this goroutine — it listens neither to the context nor to a clo
 after every rebuild inside the process (lxd apply, Stop/Start from the launcher,
 a profile change in libbox) the old Box stays reachable for the GC.
 
-Frequency: on WARP about a quarter of h3 ups fail at once with
-`PROTOCOL_VIOLATION` (SPEC 121), and the expiry of the h2 window tries h3 again — the leak
+On WARP about a quarter of h3 ups fail at once with
+`PROTOCOL_VIOLATION` ([SPEC 121](../121-MASQUE_AUTO_MEMORY_TTL/SPEC.md)), and the expiry of the h2 window tries h3 again — the leak
 accumulates both inside one Box (a goroutine per up) and between Boxes (a dead Box
-per apply). The router hang on 25.09 with a heap peak of 326 MB, after which
-`GOMEMLIMIT` was set, is probably the same thing.
+per apply). The same leak probably caused the router hang on 25.09 with a heap peak of 326 MB, after which
+`GOMEMLIMIT` was set.
 
-The code is from `6105c7a5b` (SPEC 074); `v1.14.0-lx.27` and later are affected.
+The leak appeared in `6105c7a5b` ([SPEC 074](../074-MASQUE_VHTTP_AUTO/SPEC.md)); `v1.14.0-lx.27` and later are affected.
 
 ## 3. Fix
 
@@ -99,8 +99,8 @@ the mode memory, waiting for a late leg when h2 fails) does not change.
   `connect.func2.1`. Not run as of this writing.
 
 A test for "a closed Box is collected by the GC after apply" was not written: it requires a live
-Box with a TUN. If after the rollout the heap keeps growing — look for a second retention chain
-the same way (§1), and do not go back to masque.
+Box with a TUN. If after the rollout the heap keeps growing, look for a second retention chain
+the same way (§1).
 
 ## 5. Boundaries
 
@@ -108,10 +108,10 @@ the same way (§1), and do not go back to masque.
   was right, the leak was running into it.
 - The base heap of a fresh process with the owner's full config is ≈ 110 MB, of which
   75 MB are the receive pools of four WG devices (two WireGuard, Tailscale, masque),
-  ≈ 19 MB per device. This is the regular size (SPEC 020; the idle suspend
+  ≈ 19 MB per device. This is the regular size ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md); the idle suspend
   `with_lx_idle_suspend` is mobile builds only), not part of this defect.
 - The DTLS retries of openconnect and the Tailscale userspace stack, with which the investigation
-  started, are not in the top of the heap and have nothing to do with the symptom.
+  started, are not in the top of the heap and do not cause the symptom.
 
 ## 6. How to see it next time
 

@@ -26,6 +26,21 @@ urgent switch and penalties are not needed there.
 The balancer (`mode: balancer`) is described in the [ALGORITHM of task 138](ALGORITHM_BALANCER.md)
 and is not changed by this document. Only the shared-layer rules §4.2–§4.4 and §4.6 apply to it.
 
+## Contents
+
+- [1. Model](#1-model)
+- [2. Observations](#2-observations)
+- [3. Axioms](#3-axioms)
+- [4. Shared layer](#4-shared-layer)
+- [5. Mode policies](#5-mode-policies)
+- [6. What must hold](#6-what-must-hold)
+- [7. Limits](#7-limits)
+- [8. Check by scenarios](#8-check-by-scenarios)
+- [9. Owner's decisions](#9-owners-decisions)
+- [10. Proposed during writing](#10-proposed-during-writing)
+- [11. What to check in the code](#11-what-to-check-in-the-code)
+- [12. Constants](#12-constants)
+
 ## 1. Model
 
 A `urltest` group is an ordered list of members `M = [m1 … mk]` in the order of the `outbounds` key.

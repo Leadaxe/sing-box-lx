@@ -1,4 +1,4 @@
-# SPEC 003 — AmneziaWG 2.0 клиентский endpoint
+# SPEC: 003 — AWG2_CLIENT_ENDPOINT
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
@@ -10,7 +10,7 @@
 | Статус | C (complete) — функционален, проверен живым AWG2-сервером |
 | Тег сборки | `with_awg` (обфускация) поверх `with_gvisor` (стек) |
 
-Клиентский **AmneziaWG 2.0** endpoint: обычный WireGuard-endpoint sing-box плюс обфускация DPI (junk-пакеты, магические заголовки, размерный padding, CPS-пакеты `I1–I5`). Без тега `with_awg` — обычный WireGuard upstream; AWG-поля в конфиге дают явную ошибку «не собрано».
+Клиентский AmneziaWG 2.0 endpoint: обычный WireGuard-endpoint sing-box плюс обфускация DPI (junk-пакеты, магические заголовки, размерный padding, CPS-пакеты `I1–I5`). Без тега `with_awg` — обычный WireGuard upstream; AWG-поля в конфиге дают явную ошибку «не собрано».
 
 ---
 
@@ -19,57 +19,57 @@
 AmneziaWG обходит DPI, маскируя WireGuard-трафик:
 - **Junk** (`Jc`/`Jmin`/`Jmax`) — `Jc` случайных пакетов размером `rand(Jmin..Jmax)` перед handshake initiation.
 - **Магические заголовки** (`H1–H4`) — подменяют 4-байтный тип сообщения (init/response/cookie/transport); в AWG 2.0 — диапазоны `"N-M"`, из которых значение генерируется на лету.
-- **Размерный padding** (`S1/S2` — на handshake, `S3/S4` — на **каждый** transport-пакет).
+- **Размерный padding** (`S1/S2` — на handshake, `S3/S4` — на каждый transport-пакет).
 - **CPS-пакеты** (`I1–I5`) — снимки реального протокола (напр. QUIC Initial, STUN), которые уходят вперемешку с handshake, имитируя посторонний трафик. `I1` — центральный (см. [SPEC 009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md) — декларативные masquerade-профили `ip=quic/sip/dns`, которые генерируют `I1`).
 
 Upstream sing-box AWG не принимает ([#4045](https://github.com/SagerNet/sing-box/issues/4045), closed not-planned) — реализовано в форке.
 
 ## Архитектура (два слоя)
 
-Обфускация живёт **в вендоренном wireguard-go** (submodule), а sing-box только пробрасывает параметры. Это ключевое разделение: контракт `transport/wireguard` ↔ device остаётся sagernet'овским, обфускация — аддитивна.
+Обфускация живёт в вендоренном wireguard-go (submodule), а sing-box только пробрасывает параметры. Контракт `transport/wireguard` ↔ device остаётся sagernet'овским, обфускация только добавляется к нему.
 
 ### Слой 1 — вендоренный wireguard-go (`submodules/wireguard-go`)
 
-Форк `Leadaxe/wireguard-go-awg2-lx` = **3-way graft** обфускации AmneziaWG 2.0 поверх `sagernet/wireguard-go`. Подключён как git submodule + `// lx` `replace github.com/sagernet/wireguard-go => ./submodules/wireguard-go` в `go.mod`; pin на конкретный graft-коммит.
+Форк `Leadaxe/wireguard-go-awg2-lx` = 3-way graft обфускации AmneziaWG 2.0 поверх `sagernet/wireguard-go`. Подключён как git submodule + `// lx` `replace github.com/sagernet/wireguard-go => ./submodules/wireguard-go` в `go.mod`; запинен на конкретный graft-коммит.
 
-**Что граф добавляет** (16 файлов в `device/`):
+**Что графт добавляет** (16 файлов в `device/`):
 - **10 net-new**: `magic-header.go` (генератор `H1–H4` из спеки `"N"`/`"N-M"`) + `obf*.go` (CPS-цепочки `I1–I5`, junk-байты, timestamp/datasize кодеки).
 - **6 modified**: `device.go` (AWG-state: `junk`, `headers`, `paddings`, `ipackets [5]*obfChain`), `send.go` (junk + CPS + padding в handshake/transport-путях), `receive.go` (детект magic-header на входе), `cookie.go`/`noise-protocol.go`/`uapi.go` (типы сообщений через генератор, парсинг AWG-ключей в IpcSet).
 
-**Инвариант — `MessageEncapsulatingTransportSize = 8`, как в upstream** ([device/noise-protocol.go](../../../submodules/wireguard-go/device/noise-protocol.go)). Это свободный запас перед каждой датаграммой, который `conn.Bind.Send()` получает параметром `offset`. Все буферы, уходящие в `Bind.Send()`, начинаются с запаса: данные и keepalive (раскладка `[запас][паддинг s4][заголовок][содержимое]`), рукопожатие, ответ, cookie, junk и `I1–I5`. `Bind` отрезает запас, на провод он не попадает. Запас нужен Tailscale: magicsock на прямом UDP-пути пишет туда Geneve-заголовок и отвергает `offset ≠ 8`; устройство Tailscale собрано из этого же форка через глобальный `replace`. До [SPEC 112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) граф держал константу 0, и Tailscale на прямом пути не передавал трафик (issue #33).
+**Инвариант — `MessageEncapsulatingTransportSize = 8`, как в upstream** ([device/noise-protocol.go](../../../submodules/wireguard-go/device/noise-protocol.go)). Это свободный запас перед каждой датаграммой, который `conn.Bind.Send()` получает параметром `offset`. Все буферы, уходящие в `Bind.Send()`, начинаются с запаса: данные и keepalive (раскладка `[запас][паддинг s4][заголовок][содержимое]`), рукопожатие, ответ, cookie, junk и `I1–I5`. `Bind` отрезает запас, на провод он не попадает. Запас нужен Tailscale: magicsock на прямом UDP-пути пишет туда Geneve-заголовок и отвергает `offset ≠ 8`; устройство Tailscale собрано из этого же форка через глобальный `replace`. До [SPEC 112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) графт держал константу 0, и Tailscale на прямом пути не передавал трафик (issue #33).
 
-**Что граф НЕ трогает:** `conn/`, `tun/` — чисто sagernet (берутся из upstream verbatim). Обфускация замкнута в `device/`.
+**Что графт не трогает:** `conn/`, `tun/` — чисто sagernet (берутся из upstream verbatim). Обфускация замкнута в `device/`.
 
 ### Слой 2 — sing-box (проброс параметров, всё `// lx`)
 
 - **`option/wireguard_awg.go`** — `AmneziaWGOptions`: `Jc/Jmin/Jmax`, `S1–S4`, `H1–H4` (тип `MagicHeader` — строка `"N"` или диапазон `"N-M"`, JSON-совместим с прежним uint32), `I1–I5` (string, регистр сохраняется). Promoted-встроены в `WireGuardEndpointOptions`.
 - **`transport/wireguard/device_awg.go`** (`//go:build with_awg`) — `awgIpcLines()` рендерит IpcSet-ключи `jc=/jmin=/jmax=/s1..s4=/h1..h4=/i1..i5=`, дописываемые к WireGuard-конфигу устройства. `device_stub_awg.go` (`//go:build !with_awg`) даёт явную ошибку при заданных AWG-полях.
 - **`transport/wireguard/endpoint.go`** — MTU-политика для AWG (см. ниже).
-- **`validateJunk`** — отвергает `jmin > jmax` до старта: `amneziawg-go` считает `rand(0..jmax-jmin)+jmin`, и `jmax < jmin` даёт `rand.Int` с аргументом `≤ 0` → **паника ядра**. Гардим только этот crash-кейс.
+- **`validateJunk`** — отвергает `jmin > jmax` до старта: `amneziawg-go` считает `rand(0..jmax-jmin)+jmin`, и `jmax < jmin` даёт `rand.Int` с аргументом `≤ 0` → паника ядра. Гардим только этот crash-кейс.
 
 Регистрация endpoint остаётся `C.TypeWireGuard` (AWG = WG + доп. поля, отдельный тип не вводим).
 
 ## MTU-политика (следствие S3/S4)
 
-`S3`/`S4` дописывают junk к **каждому** transport-сообщению → обфусцированный data-пакет перерастает path MTU физического интерфейса (1500, DF) → ядро спамит `sendmsg: message too long` (**EMSGSIZE**), handshake проходит, а трафик — нет.
+`S3`/`S4` дописывают junk к каждому transport-сообщению → обфусцированный data-пакет перерастает path MTU физического интерфейса (1500, DF) → ядро спамит `sendmsg: message too long` (EMSGSIZE), handshake проходит, а трафик — нет.
 
 Бюджет: `mtu ≤ pathMTU − 28 (UDP/IP) − 32 (WireGuard) − max(S3, S4)`.
 
 Логика в [transport/wireguard/endpoint.go](../../../transport/wireguard/endpoint.go) (gated `max(s3,s4) > 0`, plain WG нетронут):
-- **auto-default**: при незаданном `mtu` на AWG-эндпоинте — рекомендованный **1280** вместо upstream-дефолта 1408.
+- **auto-default**: при незаданном `mtu` на AWG-эндпоинте — рекомендованный 1280 вместо upstream-дефолта 1408.
 - **warn**: при явном `mtu` выше бюджета — предупреждение (`pathMTU = 1492`, консервативно под PPPoE). Для `s3=s4=60` → `mtu ≤ 1372`.
 
-Держать `Jmax` ниже системного MTU (иначе junk-пакет фрагментируется и теряется на узких путях). Подробности: `docs-lx/lx-config.md` §2 (MTU).
+`Jmax` держать ниже системного MTU, иначе junk-пакет фрагментируется и теряется на узких путях. Подробности — в [lx-config.ru.md](../../../docs-lx/lx-config.ru.md), раздел про MTU.
 
 ## Процедура re-graft (при бампе upstream wireguard-go)
 
-Когда upstream `sagernet/wireguard-go` двигает версию, граф переносится на новую базу. **Не merge, а controlled 3-way apply** граф-diff'а:
+Когда upstream `sagernet/wireguard-go` двигает версию, графт переносится на новую базу. Не merge, а controlled 3-way apply графт-diff'а:
 
 1. **База**: submodule → новый sagernet-коммит.
 2. **Apply graft**: `git diff <старая-база> <старый-graft> | git apply --3way`. По практике 15/16 файлов ложатся чисто; конфликтует обычно только `send.go` (плотный upstream-путь).
-3. **Разрешить конфликты вручную**, порядок по риску: `cookie`→`device`→`noise-protocol`→`uapi`→`receive`→**`send.go`** (высший — junk/padding-хуки в hot-path).
-4. **Сверить несущие инварианты**: `MessageEncapsulatingTransportSize = 8` и запас во всех буферах, уходящих в `Bind.Send()` (тест `device/lx_send_headroom_test.go`); графовый `RoutineEncryption` (заголовок в начале буфера, без финального encapsulating re-slice); AWG-state поля в `device.go`.
-5. **Проверки**: сборка `device/conn/tun` на linux/android/windows/**darwin** (darwin особо — там upstream добавляет платформенный batch-send), затем полный `sing-box` с LX_TAGS, `go test ./transport/wireguard/ ./protocol/wireguard/ ./protocol/tailscale/`, узел Tailscale с прямым путём до пира (TCP к пиру открывается), **device-verify** живого AWG-туннеля (junk/handshake/трафик).
+3. **Разрешить конфликты вручную**, порядок по риску: `cookie`→`device`→`noise-protocol`→`uapi`→`receive`→`send.go` (высший — junk/padding-хуки в hot-path).
+4. **Сверить несущие инварианты**: `MessageEncapsulatingTransportSize = 8` и запас во всех буферах, уходящих в `Bind.Send()` (тест `device/lx_send_headroom_test.go`); графтовый `RoutineEncryption` (заголовок в начале буфера, без финального encapsulating re-slice); AWG-state поля в `device.go`.
+5. **Проверки**: сборка `device/conn/tun` на linux/android/windows/darwin (на darwin upstream добавляет платформенный batch-send), затем полный `sing-box` с LX_TAGS, `go test ./transport/wireguard/ ./protocol/wireguard/ ./protocol/tailscale/`, узел Tailscale с прямым путём до пира (TCP к пиру открывается), device-verify живого AWG-туннеля (junk/handshake/трафик).
 
 История конкретных re-graft'ов (какие базы, что менял upstream) — в [HISTORY.md](HISTORY.md).
 
@@ -77,8 +77,8 @@ Upstream sing-box AWG не принимает ([#4045](https://github.com/SagerN
 
 - `sing-box check -c` принимает wireguard-endpoint c `jc/h1/i1…` под `with_awg`.
 - Реальный коннект к AmneziaWG 2.0 (device-verify): `sending handshake initiation` → `received handshake response` → keepalive → трафик через сервер, с непустыми `Jc` и хотя бы одним `I1`.
-- Сборка **без** `with_awg`: обычный WG как upstream; AWG-поля → явная ошибка.
-- `gofmt -l` чист на граф-файлах; `go vet`, тесты `transport/wireguard` + `protocol/wireguard` — зелёные.
+- Сборка без `with_awg`: обычный WG как upstream; AWG-поля → явная ошибка.
+- `gofmt -l` чист на графт-файлах; `go vet`, тесты `transport/wireguard` + `protocol/wireguard` — зелёные.
 
 ## Изоляция и merge-зона
 

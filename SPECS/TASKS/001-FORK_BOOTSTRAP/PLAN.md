@@ -12,7 +12,7 @@ with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_ap
 
 Keep it in the `Makefile` (variable `LX_TAGS`) and duplicate it in `SPECS/CONSTITUTION.md` when it changes.
 
-> **Updated in §004:** the set was extended to the full upstream feature set (`release/DEFAULT_BUILD_TAGS`) + `with_purego` + our two features, with a mandatory `-checklinkname=0` in `LX_LDFLAGS`. The current source of truth is `Makefile.lx` (`make -f Makefile.lx lx-print-tags`) and `SPECS/TASKS/004`.
+The set was updated in [SPEC 004](../004-BUILD_CI_RELEASE/SPEC.md): extended to the full upstream feature set (`release/DEFAULT_BUILD_TAGS`) + `with_purego` + our two features, with a mandatory `-checklinkname=0` in `LX_LDFLAGS`. The current source of truth is `Makefile.lx` (`make -f Makefile.lx lx-print-tags`) and SPEC 004.
 
 ## 2. Changed / new files
 
@@ -23,7 +23,7 @@ Keep it in the `Makefile` (variable `LX_TAGS`) and duplicate it in `SPECS/CONSTI
 | `lx-test/config/*.json` | new | Sample configs for `sing-box check` (a minimal valid one, without features — for 001) |
 | `SPECS/TASKS/001-.../IMPLEMENTATION_REPORT.md` | new | The report |
 
-> Version: upstream keeps the version string in `constant/version.go` (or it is set via ldflags in `cmd/sing-box`). Check the actual mechanism and **set the `-lx` suffix via `-ldflags -X`**, without editing `constant/version.go` directly (otherwise there is an extra `// lx:` diff on every rebase). If upstream does not support an ldflags override, make a minimal `// lx:` edit in `constant/version.go`.
+Version: upstream keeps the version string in `constant/version.go` (or it is set via ldflags in `cmd/sing-box`). Check the actual mechanism and **set the `-lx` suffix via `-ldflags -X`**, without editing `constant/version.go` directly (otherwise there is an extra `// lx:` diff on every rebase). If upstream does not support an ldflags override, make a minimal `// lx:` edit in `constant/version.go`.
 
 ## 3. Upstream touch zone
 

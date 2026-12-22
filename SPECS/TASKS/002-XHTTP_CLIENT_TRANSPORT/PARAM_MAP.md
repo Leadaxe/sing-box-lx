@@ -2,12 +2,22 @@
 
 > 🌐 Русская версия: **[PARAM_MAP.ru.md](PARAM_MAP.ru.md)**.
 
-> A companion document to [SPEC.md](SPEC.md) (002 — XHTTP_CLIENT_TRANSPORT).
-> A detailed map of **"which parameter does what in Xray"** across all the extended XHTTP fields,
-> collected by a deep audit of the sources of **XTLS/Xray-core** (`transport/internet/splithttp/*`,
-> branch `main`) and of the fork **shtorm-7/sing-box-extended** (`transport/v2rayxhttp/*` +
-> `option/v2ray_transport.go`, branch `extended`), with adversarial verification of each card
-> against the source.
+A companion document to [SPEC.md](SPEC.md) (XHTTP_CLIENT_TRANSPORT).
+A detailed map of **"which parameter does what in Xray"** across all the extended XHTTP fields,
+collected by an audit of the sources of **XTLS/Xray-core** (`transport/internet/splithttp/*`,
+branch `main`) and of the fork **shtorm-7/sing-box-extended** (`transport/v2rayxhttp/*` +
+`option/v2ray_transport.go`, branch `extended`), with adversarial verification of each card
+against the source.
+
+## Contents
+
+- [0. How to read this map](#0-how-to-read-this-map)
+- [1. The current sing-box-lx base ↔ the Xray default (important!)](#1-the-current-sing-box-lx-base--the-xray-default-important)
+- [2. Group: session / seq placement (core)](#2-group-session--seq-placement-core)
+- [3. Group: uplink-data (obfs + tuning)](#3-group-uplink-data-obfs--tuning)
+- [4. Group: X-Padding obfs (obfs)](#4-group-x-padding-obfs-obfs)
+- [5. Group: server-only (documented, NOT implemented)](#5-group-server-only-documented-not-implemented)
+- [6. What of this we implement in sing-box-lx (summary)](#6-what-of-this-we-implement-in-sing-box-lx-summary)
 
 ## 0. How to read this map
 
@@ -82,9 +92,8 @@ without the new fields, because:
 | Upload payload | the POST body | `uplinkDataPlacement=body` |
 | Upload method | `POST` (`GET` for download) | `uplinkHTTPMethod=POST` |
 
-That is, **the extension = adding alternative modes on top of a working baseline**, not a
-rewrite. The defaults of all the new fields are chosen so that the out-of-the-box behavior stays byte for byte
-as before.
+The extension adds alternative modes on top of a working baseline. The defaults of all the new fields
+are chosen so that the behavior without the new keys stays byte for byte the same as in v1.
 
 ---
 
@@ -204,12 +213,11 @@ as before.
 - **Default:** `POST`. ⚠️ The upper-casing of the value is **only** in the sing-box-extended option layer; Xray-core
   `GetNormalizedUplinkHTTPMethod` returns the value as is.
 - **Mode gate (lx: soft fallback):** `GET` makes sense **only** with `mode=packet-up`, because stream-up/
-  stream-one need a request with a body, and the server treats a GET with a body as stream-down. Previously `GET` outside
-  packet-up was a **hard error** (`uplink_http_method can be GET only in packet-up mode`) — but this
-  brought down the **whole** config because of one bad subscription node (observed: `initialize outbound[N] … can
-  be GET only in packet-up mode`). Now instead of an error — a **fallback to `POST`** (a safe default,
-  valid in all modes) + a `WARN` in the log; in `packet-up` `GET` is kept. The gate is in extended
-  (`normalizeMeta`, `meta.go`). See `SPEC.md` §behavior and the test `TestUplinkGetFallsBackToPostOutsidePacketUp`.
+  stream-one need a request with a body, and the server treats a GET with a body as stream-down. `GET` outside
+  packet-up is replaced with `POST` (the default, valid in all modes) with a `WARN` in the log; in `packet-up` `GET`
+  is kept. A hard error here would bring down the whole config because of one bad subscription node
+  (observed: `initialize outbound[N] … can be GET only in packet-up mode`). The gate is in extended
+  (`normalizeMeta`, `meta.go`). See [SPEC §3](SPEC.md) and the test `TestUplinkGetFallsBackToPostOutsidePacketUp`.
 - **Server:** routes by method, not by equality with the configured value: `GET` + a non-empty seq =
   uplink; any non-GET = uplink. There is no explicit check of the configured method.
 - **Source:** extended `dialer.go` `OpenStream`/`PostPacket`; `option/v2ray_transport.go`

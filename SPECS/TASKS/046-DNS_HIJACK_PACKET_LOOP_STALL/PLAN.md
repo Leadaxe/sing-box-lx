@@ -51,7 +51,7 @@ Capacity 256: the incident's constant background is a few requests per second wi
 10-second timeout ⇒ working occupancy ≈ tens; 256 leaves headroom for a
 storm and costs < 1 MB of goroutine stacks at the peak.
 
-## What we do NOT do (alternatives rejected)
+## What we do not do (alternatives rejected)
 
 - **A fix in sing-tun (both stack branches)** — two places instead of one, in the system
   branch the payload would have to be copied (the buffer belongs to the loop until Unpack),

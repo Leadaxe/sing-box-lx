@@ -7,17 +7,17 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) — статус Tailscale-endpoint'а по запросу `GetTailscaleStatus` с путём к каждому пиру (direct / peer relay / DERP) и предупреждениями бэкенда |
-| Статус | D (done) — контракт согласован с лаунчером и утверждён владельцем 2026-10-07; юниты зелёные; живой Tailscale-прогон — на стороне лаунчера после rc.2; закрыта владельцем 2026-11-14 |
+| Статус | D (done) — выпущено в `v1.14.2-lx.12`; контракт согласован с лаунчером и утверждён владельцем 2026-10-07; юниты зелёные; живой Tailscale-прогон — на стороне лаунчера после rc.2; закрыта владельцем 2026-11-14 |
 | Ветка | `lx` |
 | Build-tag | ядро (`protocol/tailscale`) — `with_gvisor`/`with_tailscale`, как сам endpoint; RPC и CLI — `with_lx_command` |
-| Связано | [114](../114-WG_PEER_STATUS/HISTORY.md#task-114) (тот же паттерн для WG/AWG), [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) (прямой путь не работал — теперь это видно без `trace`), [113](../113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.ru.md) |
+| Связано | [114](../114-WG_PEER_STATUS/HISTORY.md#task-114) (тот же паттерн для WG/AWG), [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) (прямой путь не работал; такой отказ виден в статусе без `trace`), [113](../113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.ru.md) |
 | Потребителям | [CONSUMERS.md](CONSUMERS.ru.md) |
 
 ## 1. Назначение
 
-Tailscale-узел «неуправляем»: magicsock сам выбирает, как слать пакеты каждому пиру — прямым UDP, через peer relay или через DERP, и переключает путь на каждый пакет. Ядро знало этот выбор (`ipnstate.PeerStatus.CurAddr` / `PeerRelay` / `Relay`), но наружу не отдавало: в `TailscalePeer` были только `online` и `active`, а путь можно было узнать лишь поштучным `StartTailscalePing`. Исправность exit-node была видна только как «выбран и подключён к control-plane».
+Без этой задачи клиент не видит, каким путём Tailscale-узел шлёт пакеты пиру. Путь — прямой UDP, peer relay или DERP — magicsock выбирает сам и может сменить на любом пакете. Ядро знало этот выбор (`ipnstate.PeerStatus.CurAddr` / `PeerRelay` / `Relay`), но наружу не отдавало: в `TailscalePeer` были только `online` и `active`, а путь узнавали поштучным `StartTailscalePing`. Исправность exit-node была видна только как «выбран и подключён к control-plane».
 
-Теперь:
+Задача добавляет:
 
 - в `TailscalePeer` — вердикт пути и его детали: прямой адрес, relay, домашний DERP-регион, время хендшейка;
 - в `TailscaleEndpointStatus` — предупреждения бэкенда (`health`);
@@ -73,8 +73,8 @@ enum TailscalePeerPath {
 
 | Канал | Что в полях пути |
 |---|---|
-| `GetTailscaleStatus` | Свежий `LocalBackend.Status()` на каждый вызов. Правда на момент запроса |
-| `SubscribeTailscaleStatus` | Снимок на момент последнего события IPN-шины (пир появился/ушёл, exit-node, prefs). Смена пути событием **не является**, тика нет — поля могут отставать до следующего события |
+| `GetTailscaleStatus` | Свежий `LocalBackend.Status()` на каждый вызов: состояние на момент запроса |
+| `SubscribeTailscaleStatus` | Снимок на момент последнего события IPN-шины (пир появился/ушёл, exit-node, prefs). Смена пути события не даёт, тика нет — поля могут отставать до следующего события |
 
 Дешёвого сигнала о смене пути в форке tailscale нет: magicsock публикует в eventbus только `HomeDERPChanged` (про себя), смена `bestAddr` пира — только лог; `Status()` «только пиры» у `LocalBackend` нет. Форк — go.mod-зависимость, не сабмодуль, хук добавить нельзя. Потому опрос по запросу, частоту задаёт вкладка.
 
@@ -87,7 +87,7 @@ enum TailscalePeerPath {
 | `FailedPrecondition` | Сервис не запущен; endpoint ещё не стартовал (`Status()` до `Start` невозможен) |
 | `Unimplemented` | Сборка без `with_lx_command` или ядро старше lx.12-rc.2 |
 
-Ответ — **полный** `TailscaleEndpointStatus` с `self`, `exitNode`, `userGroups`, тем же конвертером, что в потоке: диагностике не нужно склеивать два источника.
+Ответ — полный `TailscaleEndpointStatus` с `self`, `exitNode`, `userGroups`, тем же конвертером, что в потоке: диагностике не нужно склеивать два источника.
 
 ### 2.5 CLI
 
@@ -110,7 +110,7 @@ enum TailscalePeerPath {
 ## 4. Границы
 
 - Тик и `NotifyPeerWireGuardState` в поток — нет (решение владельца).
-- `Connection.tailscalePeerID` (к какому пиру идёт соединение, через `PeerForIP`) — **следующая спека**, после ресинка daemonpb у лаунчера.
+- `Connection.tailscalePeerID` (к какому пиру идёт соединение, через `PeerForIP`) — следующая спека, после ресинка daemonpb у лаунчера.
 - Вердикты «быстро/медленно», история переключений, счётчики по путям, имя пира в соединении — уровень потребителя.
 - Пин конкретного endpoint'а на пир у Tailscale нет и без правки форка не появится.
 

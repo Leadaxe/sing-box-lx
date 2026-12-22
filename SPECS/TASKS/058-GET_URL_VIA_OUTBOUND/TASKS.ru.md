@@ -1,4 +1,4 @@
-# TASKS 058 — GetURLViaOutbound
+# TASKS: 058 — GET_URL_VIA_OUTBOUND
 
 > 🌐 English version: **[TASKS.md](TASKS.md)**.
 
@@ -19,7 +19,7 @@
 ## Этап 3 — libbox
 
 - [x] `HTTPHeaders` (билдер) + `GetURLResult` (геттеры) + `GetURLViaOutbound`
-- [x] Проверить, что ни один метод не возвращает голую строку/слайс (SPEC 038)
+- [x] Проверить, что ни один метод не возвращает голую строку/слайс ([SPEC 038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.ru.md))
 
 ## Этап 4 — тесты
 

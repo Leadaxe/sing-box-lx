@@ -1,19 +1,18 @@
 # sing-box-lx — protocol sniffers for LAN traffic
 
-> RU: [lx-sniff.ru.md](lx-sniff.ru.md) · Feature: [SNIFF](../SPECS/FEATURES/016-SNIFF/FEATURE.md)
+> 🌐 Русская версия: **[lx-sniff.ru.md](lx-sniff.ru.md)**.
 
-The core sniffs the first packet of every connection that enters through a `tun`
-(or any inbound with a `sniff` rule action) and labels it with a protocol name that
-routing rules can match. Upstream sing-box recognises web and torrent protocols
-(`http`, `tls`, `quic`, `stun`, `dns`, `bittorrent`, `dtls`, `ssh`, `rdp`, `ntp`).
-The fork adds five sniffers for what a home router sees from devices on the LAN:
-VPN tunnels and voice calls.
+The fork adds five protocol sniffers for what a home router sees from devices on the LAN:
+VPN tunnels and voice calls. A sniffer runs when a connection matches a rule with the `sniff`
+action: it reads the first bytes the client sent and gives the connection a protocol name
+that the rules below can match. Without a `sniff` rule nothing is sniffed. Upstream sing-box has
+ten names: `http`, `tls`, `quic`, `stun`, `dns`, `bittorrent`, `dtls`, `ssh`, `rdp`, `ntp`.
 
-Where sniffing sits on a connection's path, what it changes and what it does not, why a refusal
-below a `sniff` line reaches the app as a break, and how `lx.fast_fail` fixes that — in
-[lx-connection-path.md](lx-connection-path.md).
+> 📖 Where sniffing sits on a connection's path, what it changes and what it does not, why a refusal
+> below a `sniff` line reaches the app as a break, and how `lx.fast_fail` fixes that — in
+> [lx-connection-path.md](lx-connection-path.md).
 
-## Table of contents
+## Contents
 
 - [The fork recognises five protocols](#the-fork-recognises-five-protocols)
 - [Fork sniffers run before bittorrent](#fork-sniffers-run-before-bittorrent)
@@ -35,8 +34,9 @@ below a `sniff` line reaches the app as a break, and how `lx.fast_fail` fixes th
 | `sip` | UDP, TCP | host of the Request-URI | request-line `METHOD sip:… SIP/2.0` (INVITE, REGISTER, OPTIONS, …). `sip:user@host` → `domain: host`; IP literals and `tel:` URIs set no domain |
 
 All names work in both places: the `sniffer` list of a `sniff` rule action, and the
-`protocol` matcher of a routing rule. Per-sniffer details are in the
-[SNIFF feature](../SPECS/FEATURES/016-SNIFF/FEATURE.md).
+`protocol` matcher of a routing rule. A rule without `sniffer` runs all of them.
+
+> 📖 Each sniffer in detail — [SNIFF](../SPECS/FEATURES/016-SNIFF/FEATURE.md).
 
 ## Fork sniffers run before bittorrent
 
@@ -54,16 +54,17 @@ with its own, stricter check of the packet shape.
 
 ## A sniffer sees only the first packet of a flow
 
-The router looks at one datagram per flow. It reads further only to reassemble a
-fragmented QUIC ClientHello. What follows from that:
+For UDP the core looks at one datagram per flow and reads further only to reassemble a
+fragmented QUIC ClientHello. For TCP it reads the start of the stream until a sniffer decides
+or `timeout` runs out. What follows for UDP tunnels:
 
 - **AmneziaWG with junk (`jc > 0`)** — the first datagram is random junk, nothing
   matches, the flow stays unnamed. The handshake that follows is never inspected.
 - **AmneziaWG with a decoy (`ip=quic` / `dns` / `stun` / `sip`)** — the first packet
-  *is* a valid QUIC Initial / DNS query / STUN request / SIP INVITE, so the flow is
-  labelled `quic` (with the SNI from `id`), `dns`, `stun` or `sip`. That is the
-  point of the decoy, and it hides the tunnel from your own router as well: a
-  `.ru` SNI will hit a "Russian domains go direct" rule.
+  is a valid QUIC Initial / DNS query / STUN request / SIP INVITE, so the flow is
+  labelled `quic` (with the SNI from `id`), `dns`, `stun` or `sip`. The decoy hides the
+  tunnel from your own router as well: with a `.ru` SNI the flow matches a "Russian domains
+  go direct" rule.
 - **Non-default `h1`–`h4` or `s1`–`s4`** — the WireGuard headers are changed, there
   is no recognisable shape, and the flow is not recognised.
 - **A flow that started before the core restarted** is seen from its middle: WireGuard
@@ -73,8 +74,8 @@ For obfuscated tunnels route by destination instead (`ip_cidr` of your VPN serve
 
 ## Router example
 
-The example sends every tunnel from the LAN through the WARP outbound, and calls and
-torrents direct. The VPN rule goes first.
+The example sends every recognised tunnel from the LAN through the WARP outbound, and calls
+and torrents direct.
 
 ```jsonc
 {
@@ -102,15 +103,16 @@ TLS: `{ "protocol": "sip", "domain_suffix": "sip.example.com", "outbound": "…"
 
 | Protocol | Why it is not recognised |
 |---|---|
-| RTP / RTCP | the shape is too weak, too many false positives |
-| L2TP / PPTP | obsolete |
+| RTP / RTCP | the header is two fixed bits and arbitrary numbers: other traffic would match too |
+| L2TP / PPTP | there is no sniffer for these old protocols |
 | KCP | the header has no distinguishing features |
 | VNC | the server speaks first, the client sends nothing to sniff |
 | Shadowsocks, VMess, MTProto, Hysteria/salamander, AmneziaWG with changed headers | the transport is obfuscated; if a fork sniffer could recognise it, so could the ISP's DPI |
 
 ## Diagnostics
 
-With `log.level: debug` each sniffed flow logs `router: sniffed packet protocol: <name>`
-(plus `domain: …` for `sip`), followed by the rule it matched. A flow with no
-`sniffed` line was not recognised by any sniffer; the common reasons are in
-[A sniffer sees only the first packet of a flow](#a-sniffer-sees-only-the-first-packet-of-a-flow).
+With `log.level: debug` each recognised flow leaves a line, `router: sniffed packet protocol:
+<name>` for UDP and `router: sniffed protocol: <name>` for TCP (plus `domain: …` for `sip`),
+followed by the rule it matched. A flow with no `sniffed` line was not recognised by any sniffer;
+the common reasons are in [A sniffer sees only the first packet of a
+flow](#a-sniffer-sees-only-the-first-packet-of-a-flow).

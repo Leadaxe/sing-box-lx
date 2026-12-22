@@ -1,4 +1,4 @@
-# TASKS 164 — test outbound `impair`
+# TASKS: 164 — IMPAIR_OUTBOUND
 
 > 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 

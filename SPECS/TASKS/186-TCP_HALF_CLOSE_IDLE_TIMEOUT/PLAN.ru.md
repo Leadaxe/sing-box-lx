@@ -17,7 +17,7 @@
    `hold` и `deadafter` после срока не должно остаться висящих копировщиков.
 5. Реестр фичи 004, Roadmap в `SPECS/README.md`, индекс фич, `docs-lx/lx-changelog.md`.
 
-`conn_halfclose_lx.go` (SPEC 138), sing, sing-tun и UDP не трогаются.
+`conn_halfclose_lx.go` ([SPEC 138](../019-URLTEST/HISTORY.md#task-138)), sing, sing-tun и UDP не трогаются.
 
 Зона конфликтов при синке: две строки в `route/conn.go`. На линии 1.15 первая
 встаёт после ветки `spliceConnection`, в то же текстовое место.

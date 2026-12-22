@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.ru.md)
+**Фича:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.ru.md) · [BUILD_CI_CD](../../FEATURES/001-BUILD_CI_CD/FEATURE.ru.md)
 
 | Поле | Значение |
 |------|----------|
@@ -16,27 +16,24 @@
 `cmd/sing-box/cmd_lxd_lx{,_test}.go`; `LX_TAGS` в
 [Makefile.lx](../../../Makefile.lx); наборы тегов в
 [lx-ci.yml](../../../.github/workflows/lx-ci.yml) и
-[lx-release.yml](../../../.github/workflows/lx-release.yml). **Логика не
-меняется ни в одной строке** — правятся только теги сборки и комментарии.
+[lx-release.yml](../../../.github/workflows/lx-release.yml). Логика не меняется — правятся только теги сборки и комментарии.
 
 ## Why
 
 Один тег `with_lx_command` гейтил две несвязанные вещи:
 
-1. **Расширения командного протокола libbox** (SPEC 015) — `URLTestOutbound`,
-   `GetRules`, `GetGroups` в `daemon/` и `experimental/libbox/`. Ими живёт
-   LxBox: тест задержки по узлам и экран правил.
+1. **Расширения командного протокола libbox** ([SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.ru.md)) — `URLTestOutbound`,
+   `GetRules`, `GetGroups` в `daemon/` и `experimental/libbox/`. Их использует LxBox: тест задержки по узлам и экран правил.
 2. **Демон `sing-box lxd`** — весь пакет `lxd/` и подкоманда.
 
 Пока они делили тег, собрать одно без другого было нельзя. Владельцу
-потребовалась сборка **без демона, но с RPC** — прежде всего для Win7, где
+потребовалась сборка без демона, но с RPC — прежде всего для Win7, где
 служба Windows не реализована и ротация лога тоже, так что подкоманда
 существовала бы без того, что делает её демоном.
 
-Наивное решение — убрать `with_lx_command` из Win7 — **ломает LxBox**: RPC
+Если просто убрать `with_lx_command` из Win7, LxBox ломается: RPC
 уходят в стаб `started_service_command_lx_stub.go` и начинают отвечать
-`codes.Unimplemented`. Экономия при этом 0.3 МБ из 46 — то есть цена
-неверного шага высокая, а выигрыш нулевой.
+`codes.Unimplemented`. Экономия при этом — 0.3 МБ из 46.
 
 ## Design
 
@@ -44,7 +41,7 @@
 
 | Тег | Что гейтит | Где нужен |
 |---|---|---|
-| `with_lx_command` | RPC SPEC 015 в `daemon/`, `experimental/libbox/` | десктоп, Win7, **AAR** |
+| `with_lx_command` | RPC [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.ru.md) в `daemon/`, `experimental/libbox/` | десктоп, Win7, **AAR** |
 | `with_lxd` | пакет `lxd/` + подкоманда `sing-box lxd` | десктоп, серверные сборки |
 
 Теги независимы: `with_lxd` не подразумевает `with_lx_command` и наоборот.
@@ -62,11 +59,11 @@ lx-расширениями — те отвечают на запросы кли
 
 ### Win7: минус демон, плюс прежние RPC
 
-В `lx-release.yml` ветка `legacy_win7` теперь снимает **два** тега:
+В `lx-release.yml` ветка `legacy_win7` снимает два тега:
 `with_naive_outbound` (у cronet-go нет сборки под windows/386) и `with_lxd`.
-`with_lx_command` остаётся — это записано в комментарии рядом, потому что
-соблазн снять «всё лишнее» одним движением как раз и есть та ошибка, ради
-предотвращения которой заведён отдельный тег.
+`with_lx_command` остаётся — комментарий рядом объясняет
+почему: снятый заодно тег вернул бы ошибку, ради которой заведён отдельный
+`with_lxd`.
 
 ### Стаб пакета
 
@@ -79,27 +76,25 @@ lx-расширениями — те отвечают на запросы кли
 
 - **Переименование `with_lx_command`.** Тег назван по своему содержимому
   (command protocol) и упомянут в CONSTITUTION §3.6 как образец гейтинга
-  RPC; переименовывать его — трогать спеки 015/035/037/058 ради
-  косметики.
-- **Отдельный тег на плоскость наблюдаемости** (SPEC 065) или справочник
-  клиентов (SPEC 066). Это части демона, а не самостоятельные поверхности;
-  дробить дальше — плодить комбинации, которые никто не собирает.
-- **Windows-служба для демона.** Причина исключения Win7 — именно её
-  отсутствие, но реализация службы это отдельная задача (см. дорожную карту
+  RPC; переименовывать его — править спеки [015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.ru.md), [035](../035-DNS_GROUP_OBSERVABILITY/SPEC.ru.md), [037](../037-RUNNING_CONFIG_RPC/SPEC.ru.md) и [058](../058-GET_URL_VIA_OUTBOUND/SPEC.ru.md) без смены поведения.
+- **Отдельный тег на плоскость наблюдаемости** ([SPEC 065](../065-LXD_OBSERVABILITY_PLANE/SPEC.ru.md)) или справочник
+  клиентов ([SPEC 066](../066-LXD_CLIENT_IDENTITY/SPEC.ru.md)). Это части демона, а не самостоятельные поверхности;
+  от дальнейшего дробления появились бы комбинации, которые никто не собирает.
+- **Windows-служба для демона.** Win7 исключена из-за её отсутствия, но реализация службы — отдельная задача (см. дорожную карту
   FEATURE 014).
 
 ## Acceptance
 
 - [x] С `with_lxd` подкоманда есть: `sing-box lxd --help` печатает описание.
 - [x] Без `with_lxd` подкоманда отсутствует: `unknown command "lxd"`.
-- [x] Без `with_lxd` пакет `lxd/` **не попадает в зависимости** бинаря
+- [x] Без `with_lxd` пакет `lxd/` не попадает в зависимости бинаря
   (`go list -deps ./cmd/sing-box | grep -c sing-box/lxd` = 0; с тегом = 1).
-- [x] Без `with_lxd`, но с `with_lx_command` RPC SPEC 015 **живые**: маркер
+- [x] Без `with_lxd`, но с `with_lx_command` RPC [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.ru.md) работают: маркер
   стаба `rebuild with -tags with_lx_command` в бинаре отсутствует.
 - [x] Win7-набор (`LX_TAGS` минус `with_naive_outbound` минус `with_lxd`)
   собирается под `GOOS=windows GOARCH=386`, `lxd/` в зависимостях нет,
   `with_lx_command` на месте.
-- [x] Пакет `lxd/` собирается **без единого тега** (стаб `lxd/stub.go`).
+- [x] Пакет `lxd/` собирается без тегов (стаб `lxd/stub.go`).
 - [x] Юниты зелёные под `-race` с новым набором тегов; `go vet` чист;
   `gofmt` чист.
 - [x] AAR: `experimental/libbox` не тянет `lxd/` (было и осталось 0), набор

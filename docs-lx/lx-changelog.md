@@ -1,7 +1,3 @@
----
-icon: material/alert-decagram
----
-
 # lx changelog
 
 Changes in the `sing-box-lx` fork (the `lx` features layered on top of upstream
@@ -15,28 +11,26 @@ per tag). The user-facing release page body comes from `docs-lx/releases/v<versi
 when that file exists (bilingual, LxBox format — see `docs-lx/releases/TEMPLATE.md`;
 required for stable tags); this changelog section is the fallback used for pre-releases.
 
-> **Language.** Unlike the rest of `docs-lx/`, this file has no `.ru.md` twin, and its
-> entries are written in Russian. Two reasons: `lx-release.yml` extracts a section from
-> **this exact path** as the pre-release body, so a split would need the CI contract
-> changed, and translating years of history would rewrite the record of what was said at
-> the time. User-facing notes are bilingual where it counts — in
-> [`releases/`](releases/), which is what a reader of a release page actually sees.
->
-> **Язык.** В отличие от остального `docs-lx/`, у этого файла нет пары `.ru.md`,
-> а записи ведутся по-русски: `lx-release.yml` берёт секцию **именно отсюда** в тело
-> пререлиза, а перевод многолетней истории переписал бы запись о том, что говорилось
-> тогда. Пользовательские ноты билингвальны там, где это важно, — в
-> [`releases/`](releases/).
+Unlike the rest of `docs-lx/`, this file has no `.ru.md` twin, and its entries are written
+in Russian: `lx-release.yml` takes the pre-release body from this path. The notes in
+[`releases/`](releases/) are bilingual.
+
+В отличие от остального `docs-lx/`, у этого файла нет пары `.ru.md`, а записи ведутся
+по-русски: `lx-release.yml` берёт тело пререлиза из этого файла. Заметки в
+[`releases/`](releases/) двуязычные.
 
 #### Не выпущено
 
-- 🐛 **Команды `sing-box tools` работают через туннельный endpoint в `-o`** ([issue #102](https://github.com/Leadaxe/sing-box-lx/issues/102), хотфикс апстрима — реестр [HOTFIXES](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/FEATURES/004-HOTFIXES/FEATURE.ru.md), [команды `tools` через туннельный endpoint](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/198-TOOLS_ENDPOINT_START/SPEC.ru.md)). `tools fetch`, `connect` и остальные команды с `-o <тег endpoint>` сразу падали с `WireGuard is not ready yet`: команда поднимала ядро не до конца, а туннель включается на последней стадии старта. Теперь команда сама поднимает endpoint из `-o` (и те, через которые он идёт по `detour`) и ждёт готовности туннеля не дольше 15 секунд; остальное из конфига не запускается. Ожидание есть у `wireguard`, `openvpn-client` и `openconnect`. Outbound в `-o` и запуск без `-o` работают как раньше.
-  - На плате с живым WARP: `tools fetch -o <wireguard>` отдаёт страницу через туннель за 1 с, три раза из трёх. OpenVPN и OpenConnect проверены тестами без сети, с живым сервером не проверялись.
-  - `tailscale` без сохранённого входа по-прежнему отказывает сразу: ему нужен интерактивный вход.
-- 🐛 **Узел `socks` версии 4 и 4a больше не числится несущим UDP** ([issue #98](https://github.com/Leadaxe/sing-box-lx/issues/98), хотфикс апстрима — реестр [HOTFIXES](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/FEATURES/004-HOTFIXES/FEATURE.ru.md), [outbound SOCKS4 и UDP](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/200-SOCKS4_UDP_NETWORK/SPEC.ru.md); нашёл и предложил правку Grey0808). В SOCKS4 нет команды для UDP, но узел сообщал ядру TCP и UDP: UDP, направленный на него правилом, падал при каждом соединении с `socks4: udp unsupported`, группа `urltest` могла выбрать его под UDP при живых соседях, а Clash API показывал `"udp": true`. Теперь узел версии 4 — только TCP; узел 4a несёт UDP только с `udp_over_tcp`. UDP на такой узел получает отказ сразу: `UDP is not supported by outbound: <tag>`.
-  - С версией 4 не помогает и `udp_over_tcp`: он обращается к серверу по доменному имени, а SOCKS4 передаёт только IPv4-адреса. Такой узел и раньше не нёс UDP (`lookup sp.v2.udp-over-tcp.arpa: no such host`), теперь он это и сообщает.
-  - ⚠️ Конфиг с `network: "udp"` на узле версии 4 или на узле 4a без `udp_over_tcp` раньше запускался, не неся ни пакета, и перестаёт запускаться: `socks4 does not support UDP` или `socks4a does not support UDP; enable udp_over_tcp or use version 5`.
-  - Версия 5 и пустая версия не затронуты. Проверено юнит-тестами и стендом на loopback с живым SOCKS4-сервером на обеих линиях; сервером был sing-box.
+- 🐛 **`sing-box tools` выходит через туннельный endpoint, указанный в `-o`** ([команды `tools` через туннельный endpoint](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/198-TOOLS_ENDPOINT_START/SPEC.ru.md), [issue #102](https://github.com/Leadaxe/sing-box-lx/issues/102), хотфикс апстрима — [реестр](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/FEATURES/004-HOTFIXES/FEATURE.ru.md)).
+  - Было: `tools fetch`, `connect` и остальные команды с `-o <тег endpoint>` сразу падали с `WireGuard is not ready yet` или `endpoint is not ready yet`. Команда поднимала ядро не до конца, а туннель включается на последней стадии старта.
+  - Стало: команда поднимает endpoint из `-o` и те, через которые он идёт по `detour`; остальное из конфига не запускается. Готовности `openvpn-client` и `openconnect` она ждёт до 15 секунд, у `wireguard` рукопожатия ждёт само соединение. На живом WARP `tools fetch -o <wireguard>` отдаёт страницу за 1 с.
+  - Не затронуто: outbound в `-o` и запуск без `-o`. `tailscale` без сохранённого входа отказывает сразу: ему нужен интерактивный вход.
+- 🐛 **UDP больше не уходит на узел SOCKS4, который его не несёт** ([outbound SOCKS4 и UDP](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/200-SOCKS4_UDP_NETWORK/SPEC.ru.md), [issue #98](https://github.com/Leadaxe/sing-box-lx/issues/98), хотфикс апстрима — [реестр](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/FEATURES/004-HOTFIXES/FEATURE.ru.md); нашёл и предложил правку Grey0808).
+  - Было: в SOCKS4 нет команды для UDP, но узел `socks` версии 4 и 4a сообщал ядру TCP и UDP. UDP по правилу на такой узел падал при каждом соединении с `socks4: udp unsupported`, группа `urltest` могла выбрать его под UDP при живых соседях, Clash API показывал `"udp": true`.
+  - Стало: узел версии 4 — только TCP, узел 4a несёт UDP только с `udp_over_tcp`. Группа `urltest` под UDP такой узел пропускает, правило на него отказывает сразу: `UDP is not supported by outbound: <tag>`.
+  - С версией 4 не помогает и `udp_over_tcp`: он обращается к серверу по доменному имени, а SOCKS4 передаёт только IPv4-адреса.
+  - ⚠️ Конфиг с `network: "udp"` на узле версии 4 или на узле 4a без `udp_over_tcp` перестаёт запускаться: `socks4 does not support UDP` или `socks4a does not support UDP; enable udp_over_tcp or use version 5`. Ни одного пакета такой узел не нёс. Уберите `network`, включите `udp_over_tcp` на 4a или перейдите на версию 5.
+  - Не затронуто: версия 5 и пустая версия.
 
 #### v1.14.10-lx.59
 

@@ -7,15 +7,15 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — `Box.Close` hangs forever behind `masque.Outbound.Close` if an h3 tunnel is being built through a detour at the moment of the stop |
-| Status | D (done) — 2026-11-01: code and red/green units are in the tree; not run on the reporter's device; closed by the owner 2026-11-14 |
+| Status | D (done) — released in `v1.14.4-lx.28`; 2026-11-01: code and red/green units are in the tree; not run on the reporter's device; closed by the owner 2026-11-14 |
 | Branch | `lx` |
 | Build tag | — (the `protocol/masque` core, always built) |
 | Source | Two LxBox support packs of 2026-11-01 (core `v1.14.4-lx.26`, Android): the goroutine dump of the stop watchdog §668, the same stack in both |
-| Related | [#61](https://github.com/Leadaxe/sing-box-lx/issues/61) (consequence: `initialize cache-file: timeout` at the next start — the second layer [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md)), [#50](https://github.com/Leadaxe/sing-box-lx/issues/50) (the same class of failure, the reporter named WARP endpoints — by the owner's decision counted as the same case), [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) (in `auto` the h3 leg is detached from the caller for exactly this reason — a fixed `vhttp: h3` stayed synchronous), [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) (neighboring waits without a limit), [136](../136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md) (the same family: a mutex over a network call on the lifecycle path) |
+| Related | [#61](https://github.com/Leadaxe/sing-box-lx/issues/61) (consequence: `initialize cache-file: timeout` at the next start — the second layer [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md)), [#50](https://github.com/Leadaxe/sing-box-lx/issues/50) (the same class of failure, the reporter named WARP endpoints — by the owner's decision counted as the same case), [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) (in `auto` the h3 leg is detached from the caller for this reason — a fixed `vhttp: h3` stayed synchronous), [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) (neighboring waits without a limit), [136](../136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md) (the same class: a mutex over a network call on the lifecycle path) |
 
 The core stop does not finish: `Box.Close` stands on the `runMu` of the
-masque outbound, which is held by a dial, and the dial will never return. By
-its ceiling the app abandons the stop, the old Box stays in the process,
+masque outbound, which is held by a dial that does not return. At
+its ceiling the app stops waiting for the stop, the old Box stays in the process,
 `cache.db` stays under its lock, and the next start fails (#61).
 
 ## 1. The picture from the dump
@@ -36,12 +36,11 @@ and two accompanying ones:
 The chain closes like this:
 
 1. `ensureSession` holds `runMu` for the whole network `connect` (by design
-   of SPEC 021: one tunnel build per break).
+   of [SPEC 021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md): one tunnel build per break).
 2. With a fixed `vhttp: h3`, `connect` calls `connectH3WithBudget(ctx, 0)`
-   synchronously (only the h3 leg of `auto` is detached from the caller, SPEC
-   074).
-3. quic-go gets a foreign `PacketConn` (`createdConn == false`) and **never
-   closes it**. When the one-shot transport goes down (`conn.run()` returned
+   synchronously (only the h3 leg of `auto` is detached from the caller, [SPEC 074](../074-MASQUE_VHTTP_AUTO/SPEC.md)).
+3. quic-go gets a foreign `PacketConn` (`createdConn == false`) and does not
+   close it. When the one-shot transport goes down (`conn.run()` returned
    — the handshake did not pass in the default 5 s or the dial was
    cancelled), `Transport.Close` does `conn.SetReadDeadline(time.Now())` and
    waits for `<-t.listening` until the listener leaves `ReadPacket`.
@@ -54,9 +53,9 @@ The chain closes like this:
    `DialEarly` does not return (and cancelling the context does not help:
    after `ctx.Done()` `doDial` still waits for `errChan`) →
    `connectH3WithBudget` does not reach `udpConn.Close()`, which would wake
-   the listener → `runMu` is not released → `Outbound.Close` stands forever.
+   the listener → `runMu` is not released → `Outbound.Close` does not finish.
 
-XUDPConn and vless.Conn truthfully report `NeedAdditionalReadDeadline() ==
+XUDPConn and vless.Conn report `NeedAdditionalReadDeadline() ==
 true`; the transports (`v2raywebsocket.Client.upgrade`, gRPC, XHTTP) wrap the
 conn in `deadline.NewConn` for themselves by this flag. masque did not check
 the flag.
@@ -83,9 +82,9 @@ carry the flag, the hot path without a detour does not change.
 
 ### 2.2 `Close` does not wait for the dial
 
-`runMu` stays the serializer of the tunnel build and is still held across
-the network. The state (`sess`, `closed`, the new `connectCancel`) moves
-under a separate `stateMu`, which is never held across I/O:
+`runMu` stays the serializer of the tunnel build and is held across
+the network call. The state (`sess`, `closed`, `connectCancel`) is kept
+under a separate `stateMu`, which is not held across I/O:
 
 - `ensureSession` builds `connectCtx` from the caller's context, registers
   its cancel in `connectCancel`, runs `connect` under it and removes the
@@ -100,10 +99,10 @@ under a separate `stateMu`, which is never held across I/O:
 
 For a dial this means a context cancel on the core stop: the caller gets an
 error, not a tunnel, which is what is expected of a closing outbound. In
-`auto` a cancel by the caller is still not counted as a verdict on the leg
-(SPEC 108).
+`auto` a cancel by the caller is not counted as a verdict on the leg
+([SPEC 108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md)).
 
-We do not touch the root in quic-go (`Transport.Close` of a one-shot
+We do not touch the cause in quic-go (`Transport.Close` of a one-shot
 transport waits for the listener without closing a foreign conn): we do not
 edit the pin, we do not propose it to upstream (ban). The upstream hysteria2/
 tuic hand a detour conn to quic-go the same way and carry the same latent
@@ -127,7 +126,7 @@ defect — out of the fork's scope.
   gofmt.
 - Device (LxBox): the reporter's config — a ping of the node "WARP (MASQUE)
   h3" with a `detour` through vless+ws, Stop during the ping → `Stopped`
-  without `stuck at closeCommandServer` in the journal, the next Start
+  without `stuck at closeCommandServer` in the log, the next Start
   without `initialize cache-file: timeout`. Left to the reporter.
 
 ## 4. Files

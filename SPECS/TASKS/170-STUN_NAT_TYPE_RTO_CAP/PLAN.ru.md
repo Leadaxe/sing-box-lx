@@ -1,4 +1,4 @@
-# PLAN 170 — потолок RTO в определении типа NAT
+# PLAN: 170 — STUN_NAT_TYPE_RTO_CAP
 
 > 🌐 English version: **[PLAN.md](PLAN.md)**.
 
@@ -52,8 +52,9 @@
 
 ## Зона касания upstream
 
-`common/stun/stun.go`: 13 изменённых строк, все с `// lx: SPEC 170`
-(4 в `Run`, сигнатура и 4 строки в `detectNATMapping`). Зависимостей,
+`common/stun/stun.go`: 9 изменённых строк (4 в `Run`, сигнатура и 4 строки в
+`detectNATMapping`); маркер `// lx: SPEC 170` стоит на 6, на вызове `detectNATMapping` и двух
+вызовах `roundTrip` его нет. Зависимостей,
 build-тегов, proto и ключей конфига нет. Конфликт на мерже возможен, если
 апстрим изменит расчёт RTO или сигнатуру `detectNATMapping`; тогда см.
 «Условие снятия» в SPEC.

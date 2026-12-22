@@ -7,15 +7,23 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — streaming DNS through a proxy is written to one connection from many goroutines without synchronization, on both sides of the tunnel: the client `queryMultiplexer` of the `tcp` DNS transport and the server `HandleStreamDNSRequest` (`hijack-dns`, the `dns` outbound, `resolved`). The VLESS and sing-mux proxy connections write their header with the first `Write` under a bare `bool`, and the DNS stream breaks |
-| Status | I (implemented) — 2026-11-17: the client half (`dns/transport/multiplexer.go`); 2026-11-18: the server half (`protocol/dns/stream_write_lock_lx.go` and three callers). Units red before the fix and green after; in the field the client half did not remove `short read` (§4), the server half was not checked on exit nodes. **The patch was removed by sync [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26):** upstream `3d071e6e4` serializes the write in `queryMultiplexer` and in streaming DNS responses (`NewDNSConnection`); `stream_write_lock_lx.go` is deleted, the fixes below describe the removed code. The guard tests (`multiplexer_write_lock_lx_test.go`, `handle_write_lock_lx_test.go`, `route/dns_stream_write_lock_lx_test.go`, `service/resolved/stream_write_lock_lx_test.go`) stay and pass on the upstream code |
+| Status | C (complete) — released in `v1.14.4-lx.36`, the patch has been removed since `v1.14.4-lx.37`. 2026-11-17: the client half (`dns/transport/multiplexer.go`); 2026-11-18: the server half (`protocol/dns/stream_write_lock_lx.go` and three callers). Units red before the fix and green after; in the field the client half did not remove `short read` (§4), the server half was not checked on exit nodes. The patch was removed by sync [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): upstream `3d071e6e4` serializes the write in `queryMultiplexer` and in streaming DNS responses (`NewDNSConnection`); `stream_write_lock_lx.go` is deleted, the fixes below describe the removed code. The guard tests (`multiplexer_write_lock_lx_test.go`, `handle_write_lock_lx_test.go`, `route/dns_stream_write_lock_lx_test.go`, `service/resolved/stream_write_lock_lx_test.go`) stay and pass on the upstream code |
 | Branch | `lx-spec157-dns-multiplexer-write-lock` → `lx` |
 | Build tag | — (core: `dns/transport`, `protocol/dns`, `route`, `service/resolved`) |
 | Source | [issue #77](https://github.com/Leadaxe/sing-box-lx/issues/77): an OpenWrt router (the same as in #53), `v1.14.3-lx.23`; DNS server `tcp` 8.8.4.4 with `detour` to a `urltest` group of four nodes (vless + reality with vision, vless + reality over an HTTP transport, two shadowsocks + shadowtls with h2mux); exit nodes — sing-box 1.14.x with `hijack-dns`; in 1.5 h — 210 lines of `router: process DNS packet: dns: short read` in bursts of up to 82 per second |
 | Related | [046](../046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.md) (the same `ConnPool`/`ExchangeAsync`), [077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.md) (a DNS transport with `detour` through a proxy node) |
 
 A `tcp` DNS server with a `detour` through a proxy loses queries in bursts: in the log — series of
-`dns: short read` within one second, for the user — a site opens on the first try
-in about five seconds, until the OS or the browser repeats the DNS query.
+`dns: short read` within one second; for the user a site opens after about five seconds,
+when the OS or the browser repeats the DNS query.
+
+## Contents
+
+- [1. Cause](#1-cause)
+- [2. Fix](#2-fix)
+- [3. Removal condition](#3-removal-condition)
+- [4. Verification](#4-verification)
+- [5. Files](#5-files)
 
 ## 1. Cause
 
@@ -62,7 +70,7 @@ Neither implements `HandshakeSuccess`, so
 When several responses are ready on a fresh connection at once, the header
 goes twice. The client strips the first, and the extra `00 00` (for mux — `00` plus
 the high byte of the length) it reads as a length prefix of 0, and `ReadMessage`
-(`dns/transport/tcp.go`) returns `mDNS.ErrShortRead`. Exactly this line is
+(`dns/transport/tcp.go`) returns `mDNS.ErrShortRead`. This line is
 visible in the router's log.
 
 Why in bursts. One broken connection drops all the queries waiting on it
@@ -120,7 +128,7 @@ only interleaved. No other locks are taken under this one, `Close` and `Invalida
 no deadlock.
 
 The root on the library side (`requestWritten`/`responseWritten` without synchronization
-in sing-vmess and sing-mux) is **not touched**: they violate the `net.Conn` contract, but
+in sing-vmess and sing-mux) is not touched: they violate the `net.Conn` contract, but
 we do not create fork submodules for it, and fixing it at the consumer that writes
 concurrently is cheaper.
 

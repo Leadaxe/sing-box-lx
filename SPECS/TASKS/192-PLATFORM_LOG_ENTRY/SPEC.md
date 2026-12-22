@@ -7,8 +7,18 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) |
-| Status | I (implemented) — in the code of `lx` and `lx-1.15`, covered by the tests of [Acceptance](#acceptance); not released, not checked in L×Box and the launcher: neither asks for the object yet |
+| Status | I (implemented) — in `lx` and `lx-1.15`, released in `v1.14.10-lx.58`; covered by the tests of [Acceptance](#acceptance). Not checked in L×Box and the launcher: neither asks for the object yet |
 | Source | [issue #94](https://github.com/Leadaxe/sing-box-lx/issues/94) (cyannuk): a program that embeds the core gets log lines with terminal colour codes and with the seconds since the core started in place of the clock. The owner's decisions of 2026-12-20 are in [Decisions](#decisions) |
+
+## Contents
+
+- [Problem](#problem)
+- [Behaviour](#behaviour)
+- [Cost of a merge](#cost-of-a-merge)
+- [Not covered](#not-covered)
+- [Decisions](#decisions)
+- [Acceptance](#acceptance)
+- [Related](#related)
 
 ## Problem
 
@@ -66,7 +76,7 @@ section of the config does not apply to it:
 The shared layer is one receiver for all its subscribers, so it takes the object
 always and serves each subscriber in the form that subscriber asked for.
 
-| | Today | A subscriber that did not ask | A subscriber that asked for the object |
+| | Before the change | A subscriber that did not ask | A subscriber that asked for the object |
 |---|---|---|---|
 | The request of `SubscribeLog` | empty | empty, or the flag is off | the flag is on |
 | `Log.Message.level` | the level | the level | the level |
@@ -79,11 +89,10 @@ always and serves each subscriber in the form that subscriber asked for.
   in upstream messages (100 and up), so that they do not meet a field upstream
   adds later. The time fields carry their unit in the name.
 - libbox for L×Box: `LogEntry` gets the same fields, the command client gets the
-  way to ask; a client that does not ask gets what it gets today. The types are
+  way to ask; a client that does not ask gets what it got before the change. The types are
   those gomobile carries.
 - `SavedLog()`, from which libbox builds the power and the out-of-memory reports,
-  gives the glued strings as today.
-
+  gives the glued strings, as before the change.
 - A line that did not come through the log of the core — the error of a failed
   start, a line the application itself wrote through libbox — has no tag, no
   connection and no time since core start; a subscriber that asked gets its text with the level and the time
@@ -103,7 +112,7 @@ always and serves each subscriber in the form that subscriber asked for.
 
 | Client | Core | What the client gets |
 |---|---|---|
-| does not ask | new | the same as today |
+| does not ask | new | the same as before the change |
 | asks | new | the object |
 | asks | old: it does not know the flag | the glued string, the time field is 0 — by the zero time the client sees that the object did not come and treats the line as before |
 
@@ -126,7 +135,7 @@ The rest is in `*_lx.go`.
 - The log stream of the Clash API and the internal subscription to the log
   (`Subscribe`): unchanged.
 - L×Box and the launcher asking for the object and showing the time: a separate
-  change in each of them; until then they get what they get today.
+  change in each of them; until then they get the glued string.
 
 ## Decisions
 

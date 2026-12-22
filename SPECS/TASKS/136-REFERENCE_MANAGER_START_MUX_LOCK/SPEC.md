@@ -7,11 +7,11 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — the upstream `ReferenceManager` (`fd9a076d2` → `07130365d` → `813ddfa98`, in the fork since lx.12) blocks `Box.Start` on someone else's mutex |
-| Status | D (done) — 2026-10-19: a `// lx:` block in `route/reference.go`, the unit test red before the fix and green after (including `-race`), the build under `LX_TAGS` passes; not run on the reporter's device; closed by the owner 2026-11-14 |
+| Status | D (done) — released in `v1.14.3-lx.22`; 2026-10-19: a `// lx:` block in `route/reference.go`, the unit test red before the fix and green after (including `-race`), the build under `LX_TAGS` passes; not run on the reporter's device; closed by the owner 2026-11-14 |
 | Branch | `lx` |
 | Build tag | — (the `route` core) |
 | Source | [issue #49](https://github.com/Leadaxe/sing-box-lx/issues/49): Android (libbox), 55 outbounds + 6 endpoints, 13 groups, two `vless` + ws + TLS + `multiplex`; goroutine dumps once a second over the whole `Starting` window |
-| Related | [019](../019-URLTEST/HISTORY.md#task-019) · [109](../051-UPSTREAM_MERGES/HISTORY.md#sync-109) (the CONSTRAINT about `References()` in [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)), [072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) (the same family: one node holds the process lifecycle hostage) |
+| Related | [019](../019-URLTEST/HISTORY.md#task-019) · [109](../051-UPSTREAM_MERGES/HISTORY.md#sync-109) (the CONSTRAINT about `References()` in [UPSTREAM_SYNC](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md)), [072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) (the same class: one node stops the process lifecycle) |
 
 `Box.Start` takes 10–16 s at the `Started` stage: the core's start waits until one
 arbitrary URL test through a mux outbound finishes (or times out).
@@ -21,21 +21,21 @@ arbitrary URL test through a mux outbound finishes (or times out).
 Two upstream details add up to one lock:
 
 1. `route/reference.go`, `ReferenceManager.Start` (the `Started` stage) calls `m.update()`
-   **synchronously**. It walks all outbounds and gives `SetKeepIdleConnections(false)` to each one
+   synchronously. It walks all outbounds and gives `SetKeepIdleConnections(false)` to each one
    nobody references. For `vless`/`vmess`/`trojan`
    with `multiplex` this goes into sing-mux `Client.SetKeepIdleConnections` →
    `Client.CloseIdleConnections` → `c.access.Lock()`.
-2. sing-mux `client.go`, `Client.offer` takes `c.access` for the **whole** `offerNew()`,
+2. sing-mux `client.go`, `Client.offer` takes `c.access` for the whole `offerNew()`,
    that is, for a full network dial (TCP + TLS + WebSocket upgrade, the `TCPTimeout` timeout). The
    groups' URL test starts at `PostStart`, before `Started`, and the very first probe through a
-   mux outbound takes `access` into the network.
+   mux outbound holds `access` for the duration of the network dial.
 
-The result: `Started` waits for the handshake of a remote node. On Android the tunnel hangs in
+As a result, `Started` waits for the handshake of a remote node. On Android the tunnel hangs in
 `Starting` all this time; the other URL tests of the same node stand in the queue behind the same
 lock (`offer`). The dump stack is in issue #49, the start is in the same place
 (`route/reference.go:94` → `sing-mux/client.go:322`) on every snapshot.
 
-The file `route/reference.go` before this task was purely upstream, with no lx markers.
+Before this task the file `route/reference.go` had no lx markers.
 
 ## 2. Fix
 
@@ -53,34 +53,33 @@ go func() {
 What does not change because of this:
 
 - **`update()` stays single-threaded.** `loop()` is the only other
-  caller; now both calls go sequentially in one goroutine, the maps
-  `keepIdle` and `unreferencedTransports` still belong to it alone.
+  caller; both calls go sequentially in one goroutine, the maps
+  `keepIdle` and `unreferencedTransports` belong to it alone.
 - **Signals are not lost.** The `subscriber` is created and subscribed to the hooks
   (`urltest.HistoryStorage`, `clashmode.Manager`) before the goroutine starts; the subscription
   buffer is 1, `Emit` is non-blocking, so an event that arrives during the
   first `update()` will wait for `loop()`.
 - **The public `ReferenceManager.CloseIdleConnections()`** (manual closing of idle
   connections, `Box.CloseIdleConnections` ← libbox
-  `CloseConnections`) does **not read** the manager's state: it walks the outbound and DNS
+  `CloseConnections`) does not read the manager's state: it walks the outbound and DNS
   transport managers directly. No synchronization is needed.
 - Closing: `scope.Add(m.subscriber.Close)` closes `done`, `loop()` exits.
   If at the moment of closing the first `update()` is still standing on someone else's lock, the goroutine
-  will live until it is released and exit by itself — before, the whole
-  `Box.Start` would have stood at this place.
+  will live until it is released and exit by itself; it does not hold `Box.Start`.
 
 What changes: idle connections of unused outbounds are closed
 a moment after `Box.Start` returns, not before it. This is an optimization, it has
 no consumers that need the guarantee "already closed by the end of `Start`".
 
-The root — in sing-mux (`offer` under a lock for the duration of a dial) — is **not touched**:
+The cause in sing-mux (`offer` under a lock for the duration of a dial) stays:
 a fifth fork submodule is not created for this, and we do not propose it to upstream (ban).
-A side effect of the root — a queue of parallel streams behind one slow
-dial at runtime — is not cured by this task.
+Its side effect — a queue of parallel streams behind one slow
+dial at runtime — is not removed by this task.
 
 ## 3. Removal condition
 
-Upstream sing-box stops calling `update()` on the start path of
-`ReferenceManager.Start` (for example, moves it into `loop()` itself) **or** sing-mux
+The fix is removed when upstream sing-box stops calling `update()` on the start path of
+`ReferenceManager.Start` (for example, moves it into `loop()` itself) or sing-mux
 stops holding `Client.access` over `offerNew()` (reserving a slot under the
 lock, dialing without it). Either of the two is enough. On a merge: a conflict in
 `ReferenceManager.Start` = check against §2; a sing-mux bump = look at `offer`.

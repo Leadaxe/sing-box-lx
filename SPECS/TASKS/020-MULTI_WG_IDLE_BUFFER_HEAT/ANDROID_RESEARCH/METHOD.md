@@ -68,7 +68,7 @@ go build -tags "with_gvisor,with_wireguard,with_quic,with_utls,with_awg" \
 }
 ```
 
-> **rc.18 gotcha (unrelated to this feature):** a DNS server with `detour` to a
+> ⚠️ **rc.18 gotcha (unrelated to this feature):** a DNS server with `detour` to a
 > *settings-less* `direct` outbound now fails start:
 > `start dns/udp[cf]: detour to an empty direct outbound makes no sense`. The test
 > config therefore uses a plain UDP resolver with **no** `detour`. This bit both the
@@ -122,7 +122,7 @@ The A/B needs a clean "before" (18 recv-workers, all endpoints `Up`) and a clean
 5. `go tool pprof -top -inuse_space` on both `.pb` files; compare
    `PopulatePools.func3`.
 
-> Caveat learned the hard way: a `PUT /config` **in-place reload** does not give a
+> ⚠️ Caveat learned the hard way: a `PUT /config` **in-place reload** does not give a
 > clean 18-worker baseline (it rebuilds the running core mid-flight). Only a real
 > `stop → start` yields the fresh 18. Use that for the A/B.
 

@@ -8,7 +8,7 @@
 
 - [x] 1.1 SPEC.md, PLAN.md, TASKS.md; cross-check with Xray `splithttp` (`GetNormalizedPath`/`GetNormalizedQuery`, `ApplyPaddingToQuery`)
 - [x] 1.2 FEATURE 002: `path` with `?query`, the rule, a row 119 in "Feature tasks"
-- [x] 1.3 `URL_PARSING.md` of task 002: `path` is passed whole
+- [x] 1.3 `URL_PARSING.md` of [task 002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.md): `path` is passed whole
 - [x] 1.4 A row 119 in the Roadmap of `SPECS/README.md`
 
 ## 2. Implementation

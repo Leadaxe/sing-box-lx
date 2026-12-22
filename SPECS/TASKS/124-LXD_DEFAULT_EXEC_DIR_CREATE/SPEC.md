@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — `lxd --service=install`/`copy` do not work on a clean macOS |
-| Status | D (done) — 2026-10-10: code, a table test without root ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); a live run on a clean Mac is ahead; closed by the owner 2026-11-14 |
+| Status | D (done) — 2026-10-10, released in `v1.14.3-lx.15`: code, a table test without root ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); a live run on a clean Mac is ahead; closed by the owner 2026-11-14 |
 | Branch | `lx` |
 | Build tag | `with_lxd` (the lx file `lxd/service_darwin.go`) |
 | Source | A field failure: MacBook Pro 2016 (Intel), macOS 12.7.6, core `1.14.3-lx.14` |
@@ -27,17 +27,18 @@ recreate it root:wheel 0755 (sudo mkdir -m 0755 /Library/PrivilegedHelperTools) 
 
 macOS does not create `/Library/PrivilegedHelperTools` when the system is installed — it is created by
 SMJobBless on the first install of someone's root helper. On a Mac where no helper program
-has been installed, the directory does not exist. 100 considered it part of the system and forbade creating it.
+has been installed, the directory does not exist. [SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) considered it part of the system and forbade creating it.
 `--service=copy` (the copy for TUN in the launcher's classic mode), the Install button in
 the launcher and `install-macos.sh` fail the same way — they all call the core; the launcher builds the command correctly.
 
 ## 2. Behavior
 
-The owner's decision of 2026-10-10: lift the ban. `sudo mkdir -m 0755` in `/Library` gives the same
-as SMJobBless would create; security does not change, and a manual step cannot be required on every clean Mac.
+The core creates the missing directory itself (the owner's decision of 2026-10-10). `sudo mkdir -m 0755`
+in `/Library` gives the same as SMJobBless would create: security does not change, and no manual step is
+needed on every clean Mac.
 
 1. **install, copy** with the default directory: if only the last component is missing, and
-   the parent `/Library` exists and passes the invariant 100 §2.2 along the whole chain from `/`, the
+   the parent `/Library` exists and passes the invariant [100 §2.2](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) along the whole chain from `/`, the
    directory is created the same way as for `--exec-dir` (`ensureRootOwnedDir`, `dirCreate`):
    `os.Mkdir`, an explicit chown `0:0`, chmod `0755`, then `checkRootOwnedChain` on the final
    path. It prints `lxd: created /Library/PrivilegedHelperTools (root:wheel 0755)`.
@@ -55,10 +56,10 @@ as SMJobBless would create; security does not change, and a manual step cannot b
 
 ## 3. Acceptance criteria
 
-- A `serviceEnv` table test without root (like 100 §2.7): a missing default → created on
+- A `serviceEnv` table test without root (like [100 §2.7](../100-LXD_ROOT_OWNED_BINARY/SPEC.md)): a missing default → created on
   install and copy (`0755`, the `created` line); dry-run copy and install — `would create`, no
   directory; status/uninstall — no error, no directory; no parent — a refusal, the parent is not created;
   an unsafe parent — a refusal before creation; an existing foreign directory and a symlink — a refusal,
   in dry-run too.
-- The existing tests of 100 are green.
+- The existing tests of [SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) are green.
 - Zero upstream files.
