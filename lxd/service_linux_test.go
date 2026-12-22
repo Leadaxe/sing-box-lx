@@ -91,6 +91,7 @@ func TestProcdRecipeContents(t *testing.T) {
 		"$(openssl rand -hex 32)",                         // секрет генерится на месте — openssl, busybox без xxd
 		"client add --name my-launcher",                   // шаг сопряжения
 		"/etc/sysupgrade.conf",                            // прошивка не съест установку
+		"the daemon log 1 MB, the core log 3 MB",          // предел журнала тот же, что в logrotate.go
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("procd recipe must mention %q; got:\n%s", want, out)
