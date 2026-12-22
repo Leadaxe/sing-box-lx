@@ -15,7 +15,7 @@ package group
 //     (urltest_ordered_lx.go);
 //   - balancerPolicy — the pool of SPEC 019 with the self-heal of SPEC 138.
 //
-// The rules are SPECS/TASKS/168-URLTEST_MODE_POLICIES/ALGORITHM.md.
+// The rules are SPECS/TASKS/019-URLTEST/ALGORITHM.md.
 
 import (
 	"context"
@@ -233,9 +233,10 @@ type balancerPolicy struct {
 func (p *balancerPolicy) mode() string { return C.URLTestModeBalancer }
 
 // scheduledRun is the lazy, pool-bounded health-check: it tests no more nodes
-// than the pool needs.
+// than the pool needs. Its probes ignore the age of the history but the run is not
+// forced: a urltest member gets one request through it (G1).
 func (p *balancerPolicy) scheduledRun(ctx context.Context) (map[string]uint16, bool) {
-	return p.g.balancePool(ctx), true
+	return p.g.balancePool(withSingleRequestLx(ctx)), true
 }
 
 // forcedRun: a forced run with no answer lays out nothing (afterFullRun); the

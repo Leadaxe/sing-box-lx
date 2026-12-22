@@ -350,7 +350,9 @@ func (p *orderedPolicy) settle(ctx context.Context, current adapter.Outbound, po
 		return finish()
 	case <-time.After(confirm):
 	}
-	confirmed := g.probeNow(ctx, above...)
+	// One request through a member that is a group, in a forced run too: its own
+	// forced run would hand back the result of the first answer (R3).
+	confirmed := g.probeNow(withSingleRequestLx(ctx), above...)
 	access.Lock()
 	for tag, delay := range confirmed {
 		result[tag] = delay

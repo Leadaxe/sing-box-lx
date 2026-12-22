@@ -287,7 +287,7 @@ func TestRRCov_fillOnAlive(t *testing.T) {
 	// the history of a batch is written when it ends: an answer of the batch in
 	// flight keeps its slot, outside that batch a slot with no history is dead
 	f.g.history.DeleteURLTestHistory("c")
-	batch := f.g.rrBatchBegin(f.g.outbounds)
+	batch := f.g.rrBatchBegin(context.Background(), f.g.outbounds)
 	batch.answer("c")
 	f.g.rrFillOnAlive(batch, "d")
 	if !samePool(f.pool(), "c", "b") {

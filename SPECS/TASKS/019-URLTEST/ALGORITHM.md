@@ -121,14 +121,16 @@ questions: whom to probe in a run, whom to select, what to do with a live connec
   probed and counts as answered; freshness and the pause between runs are per
   [SPEC 125](HISTORY.md#task-125): a record is fresh if it was made after the end of the previous
   scheduled run, and a run that comes sooner than `interval/2` after the end of the previous one is
-  skipped.
+  skipped. The balancer has neither the freshness nor the pause: its scheduled run probes the pool
+  nodes every time ([ALGORITHM 138](ALGORITHM_BALANCER.md), §5).
 - **C3. A forced run** probes the members the policy named, in the order it set. The freshness of
   records and the pause of C2 do not apply to it.
 - **C4. An unscheduled run on a complaint** (U1, S5, F9) goes without the pause of C2 and without
   regard to record freshness. In `failover` and hold it probes the same members as the mode's
   scheduled run; in `fastest` — only the members the complaint came against. A complaint against the
   second-attempt member (S5) adds it to the probed ones in hold too. A complaint that comes during
-  any run of the group starts nothing.
+  any run of the group starts nothing and spends nothing: the limits F9 and U3 count from a probe
+  that started.
 
 ### 4.2 Member group
 
@@ -148,8 +150,10 @@ questions: whom to probe in a run, whom to select, what to do with a live connec
     erased the record itself on the error and reselected the node points after the request to a node
     the request did not go through.
 
-  A member-group is probed the same way, by one request, in the confirming probe F4 and on the ladder
-  F6 if the run is not forced.
+  A member-group is probed the same way, by one request, in the confirming probe F4 of any run — its
+  own forced run would hand back the result of the first answer (R3) — and on the ladder F6 if the
+  run is not forced. The balancer's scheduled run ignores the age of the records but is not a forced
+  one: a member-group gets one request in it too.
 - **G2. A forced run: a cascade only into the auto group the policy reached.** If the parent's policy
   named a member that is an auto group, it performs its own forced run by its own policy (subject to
   R1–R3), after which the parent reads the record of its current leaf. A member the parent's policy
@@ -165,20 +169,29 @@ questions: whom to probe in a run, whom to select, what to do with a live connec
 No more than one run in flight per group.
 
 - **R1. Joining.** A forced run request that comes while a forced run of this group is in progress
-  does not start a new one: it waits for the end of the running one and takes its result.
+  does not start a new one: it waits for the end of the running one and takes its result. The result
+  answers the request only if the run is *whole* — it was not cut short by the term or the
+  cancellation of the request that started it — and *current*: it started after the last network
+  change signal known to the request (N1). Otherwise the waiting ones start one new forced run, common
+  for all of them.
 - **R2. A queue behind a scheduled one.** A forced run request that comes while a scheduled or an
   unscheduled one is in progress waits for its end and then starts a forced run.
 - **R3. A ready result.** A forced run request that comes less than `R` = 5 s after the end of the
-  previous forced run of this group makes no probes and takes its result. There is no exception by
-  source: a recheck from the app obeys the same rule.
+  previous forced run of this group makes no probes and takes its result, if that run is whole and
+  current (R1). There is no exception by source: a recheck from the app obeys the same rule.
 - **R4. A scheduled tick** that comes during any run is skipped.
-- **R5. The wait is bounded** by the request context and the closing of the group: closing the core
-  releases the waiting ones.
+- **R5. The wait and the run are bounded** by the request context and the closing of the group: closing
+  the core releases the waiting ones, who start nothing, and ends a run in progress, whoever asked for
+  it.
 
 ### 4.4 Network change
 
 - **N1.** On a network change signal every auto group performs a forced run by its own policy.
-  Requests from several parents and the direct signal converge into one run per R1–R3.
+  Requests from several parents and the direct signal converge into one run per R1–R3. A run started
+  before the signal probed members in the previous network and does not answer it: after such a run
+  one more goes, one for all the signals that came during it. The cascade G2 carries into the nested
+  group the number of the signal the parent's run answers, so one signal does not give the nested
+  group two runs, whichever comes first — the cascade or the signal itself.
 - **N2 (proposal П2, §10).** An auto group unreachable from the active routing tree skips the run on
   a network change signal — by the same condition by which it skips scheduled runs
   ([FEATURE 008](../../FEATURES/008-ENERGY/FEATURE.md)). The condition applies only when node idle
@@ -384,7 +397,8 @@ through the next live slot.
 - **I3.** In `failover` a move to a member above while `cur` is alive requires two answers with a gap
   of no less than `δ`.
 - **I3а.** In `failover` the selection leaves `cur` only when its own probe ended without an answer.
-- **I4.** No more than one run in flight per group; no more than one forced run per `R`.
+- **I4.** No more than one run in flight per group; no more than one whole forced run per `R`, except
+  one more after a network change signal (N1).
 - **I5.** A UDP error changes neither the record nor, by itself, the selection — in any mode except
   the balancer, where [ALGORITHM 138](ALGORITHM_BALANCER.md) applies. In `fastest` it may give a
   penalty (S6), and the selection is then changed by the penalties (S8).
@@ -539,11 +553,21 @@ not.
 17. **Two parents of one group (R1, R3).** `P1 = [G, X]`, `P2 = [G, Y]`, both in `fastest`. A network
     change signal: the direct run of `G` started; the cascades from `P1` and `P2` join (R1) or take
     the ready result (R3). `G` probes its members once.
+17а. **A second signal during the run of the first (N1, R1).** The run of `G` on the first signal has
+    probed `G1` and is waiting for `G2`. Two more signals come → they do not take its result; after it
+    ends `G` probes `G1` and `G2` once more, one run for both signals. The same if the second signal
+    comes a second after the end of the run.
+17б. **A recheck cut short (R1, R3).** A clash-API panel asks for a recheck with a 5 s term, the group
+    does not make it. A request that joined it, or came right after, does not take the partial result:
+    a new forced run goes.
 18. **A selector in the list (G3).** `[S, B]`, `S` is a selector with items `S1…S9`, `S3` is active.
     Any run: one request through `S` (it goes through `S3`). The other items are not probed.
 19. **A nested auto group in a scheduled run (G1).** A `fastest` parent `[G, X]`. Tick: one request
     through `G` and a probe of `X`. The parent does not start the run of `G`; the request extended
     the activity of `G`, its timer checks its members by its policy.
+19а. **A nested auto group in a balancer (G1).** The balancer `[G, X]`, `G` is a hold of a slow node.
+    Tick: one request through `G`; `G` keeps its node, its other members get no probe. If `G` is a
+    balancer, its quarantine stays.
 20. **A recheck from the app right after a network change (R3).** The run on the signal ended 3 s ago.
     A recheck from the app makes no probes and gets the same result.
 21. **Hold without leaving by speed (H4).** `fastest`, `tolerance: false`, `A` is held (900 ms), `B`
@@ -726,6 +750,12 @@ the other modes:
 - **П15. `failover` is left as it is** in both divergences (П7, П12): the owner's decision of
   2026-12-07.
 
+Added on 2026-12-22 after an inspection of the code, the decision of the AI PM:
+
+- **П16. What result answers a request (R1, R3, N1).** Only the result of a whole run that started
+  after the last network change signal. Before that a second signal took the result of the run of the
+  first one, and a run cut short by its requester was handed out as a complete one.
+
 ## 11. What to check in the code
 
 1. Each group has one policy, and there is no branching by mode outside it: a scheduled run, a forced
@@ -735,8 +765,8 @@ the other modes:
 3. The record of a member-group probe result goes under its leaf at the moment of writing (G1, L5).
 4. A forced request to a group with a forced run in progress waits and does not start a second one
    (R1); a result younger than 5 s is taken without probes (R3); a scheduled run does not replace a
-   forced one (R2).
-5. The waiting ones are released by closing the group (R5).
+   forced one (R2). A run cut short or started before the last network change signal answers nobody.
+5. The waiting ones are released and the run in progress is ended by closing the group (R5).
 6. `failover`: one selection for both networks (I1); the list of run probes is `cur` and above (F2);
    the confirmation after 2 s without regard to freshness (F4).
 7. `failover`: a connection error does not erase the record and does not change the selection; the

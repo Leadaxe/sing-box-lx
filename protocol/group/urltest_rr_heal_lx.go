@@ -1441,8 +1441,15 @@ func (s *URLTest) rrHasCandidate() bool {
 
 // rrWriteSlot writes a slot for the self-heal under URLTestGroup.checking, taken for
 // the write only (§5); held is false, with nothing written, when the flag is busy (a
-// run does the same work) or the round has been aborted.
+// run does the same work) or the round has been aborted. A run that starts during
+// the write waits for it (runGate.slotWrite) and does not find the flag busy.
 func (s *URLTest) rrWriteSlot(ctx context.Context, write func() bool) (written, held bool) {
+	gate := &s.group.runs
+	gate.slotWrite.Lock()
+	defer gate.slotWrite.Unlock()
+	if gate.inFlight() {
+		return false, false
+	}
 	if !s.group.checking.CompareAndSwap(false, true) {
 		return false, false
 	}

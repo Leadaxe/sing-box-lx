@@ -9,7 +9,10 @@ package group
 //     a scheduled run is in flight, it waits for its end and then runs (R2); asked
 //     for less than forcedReuse after the end of the previous forced run, it takes
 //     that result and probes nothing (R3). A tick that finds a run in flight is
-//     skipped (R4). The wait ends with the request or the group (R5);
+//     skipped (R4). The wait and the run end with the request or the group (R5);
+//   - a forced run answers other requests only when it is whole and went in the
+//     network of now: a run cut short by its own request, and a run started before
+//     the last network change signal, are neither joined nor reused (R1, R3, N1);
 //   - a member that is a group is probed with one request through it (G1, G3).
 //     The exception is a forced run that reached a urltest member: the member
 //     runs its own forced run (G2). A selector is never expanded.
@@ -34,21 +37,69 @@ var forcedReuse = 5 * time.Second
 // runGate is the state of the runs of one group.
 type runGate struct {
 	access sync.Mutex
-	// running, forced and done describe the run in flight; done is closed at
-	// its end.
+	// running and forced describe the run in flight, run is that run.
 	running bool
 	forced  bool
-	done    chan struct{}
-	// lastForcedEnd is the rrClock reading of the end of the last forced run,
-	// lastForcedResult its result.
-	lastForcedEnd    int64
-	lastForcedResult map[string]uint16
+	run     *groupRun
+	// lastForced is the last whole forced run, lastForcedEnd the rrClock reading
+	// of its end.
+	lastForced    *groupRun
+	lastForcedEnd int64
+	// signals counts the network change signals the group got (N1).
+	signals uint64
 	// lastEnd is the rrClock reading of the end of the last scheduled or forced
 	// run that was not skipped as too soon (SPEC 168 §6, last_check_time of
 	// balancer and failover; SPEC 019 §6.2, of the hold).
 	lastEnd int64
 	// tickSkipped is set by a scheduled run that tickTooSoon skipped.
 	tickSkipped atomic.Bool
+	// slotWrite is held by a write of the self-heal into a slot (rrWriteSlot); a
+	// run that starts waits for the write in progress.
+	slotWrite sync.Mutex
+}
+
+// groupRun is one run of a group.
+type groupRun struct {
+	forced bool
+	// signals is the count of the network change signals known at the start.
+	signals uint64
+	// done is closed at the end of the run; whole and result are written before.
+	done   chan struct{}
+	whole  bool // the run was not cut short by its context
+	result map[string]uint16
+}
+
+// answers reports whether the run answers a request that knows of signals network
+// changes.
+func (r *groupRun) answers(signals uint64) bool {
+	return r.forced && r.whole && r.signals >= signals
+}
+
+type runSignalsKey struct{}
+
+// withRunSignalsLx carries the count of the network change signals into the forced
+// runs of the nested groups (G2). Every group gets every signal, so the counts of
+// a parent and a member agree: when the run of the parent reaches the member
+// before the signal does, the run of the member already answers that signal
+// (scenario 17).
+func withRunSignalsLx(ctx context.Context, signals uint64) context.Context {
+	return context.WithValue(ctx, runSignalsKey{}, signals)
+}
+
+func runSignalsLx(ctx context.Context) uint64 {
+	signals, _ := ctx.Value(runSignalsKey{}).(uint64)
+	return signals
+}
+
+// runContext is the context of a run asked for on ctx: it ends with the request
+// and with the group (R5, 050).
+func (g *URLTestGroup) runContext(ctx context.Context) (context.Context, func()) {
+	runCtx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(g.ctx, cancel)
+	return runCtx, func() {
+		stop()
+		cancel()
+	}
 }
 
 // runLx is the entry of every run of the group asked for from outside: the
@@ -57,73 +108,98 @@ func (g *URLTestGroup) runLx(ctx context.Context, force bool) (map[string]uint16
 	if force && manualRunLx(ctx) {
 		g.penaltyResetAll() // SPEC 168, S7 — the start of a manual test of the group or of its parent
 	}
+	ctx, release := g.runContext(ctx)
+	defer release()
 	gate := &g.runs
+	var signals uint64
 	for {
 		gate.access.Lock()
+		signals = max(gate.signals, runSignalsLx(ctx))
 		if !gate.running {
 			break
 		}
-		done, joinable := gate.done, gate.forced
+		run := gate.run
 		gate.access.Unlock()
 		if !force {
 			return make(map[string]uint16), nil // R4
 		}
 		select {
-		case <-done:
+		case <-run.done:
 		case <-ctx.Done():
 			return make(map[string]uint16), nil // R5
-		case <-g.ctx.Done():
+		}
+		if run.answers(signals) { // R1
+			return maps.Clone(run.result), nil
+		}
+		if ctx.Err() != nil || g.ctx.Err() != nil {
 			return make(map[string]uint16), nil // R5
 		}
-		if joinable { // R1
-			gate.access.Lock()
-			result := gate.lastForcedResult
-			gate.access.Unlock()
-			return maps.Clone(result), nil
-		}
-		// R2: the scheduled run ended, go round for the forced one.
+		// R2: the scheduled run ended — or a forced one that does not answer this
+		// request; go round for a forced run.
 	}
-	if force && gate.lastForcedEnd != 0 && time.Since(rrTime(gate.lastForcedEnd)) < forcedReuse { // R3
-		result := gate.lastForcedResult
+	if force && gate.lastForced != nil && gate.lastForced.answers(signals) && time.Since(rrTime(gate.lastForcedEnd)) < forcedReuse { // R3
+		result := gate.lastForced.result
 		gate.access.Unlock()
 		return maps.Clone(result), nil
 	}
-	gate.running, gate.forced, gate.done = true, force, make(chan struct{})
-	gate.tickSkipped.Store(false)
+	run := gate.begin(force, signals)
 	gate.access.Unlock()
+	gate.slotWrite.Lock() // a write of a slot in progress ends first, a later one sees the run
+	gate.slotWrite.Unlock()
 
-	result, err := g.urlTest(ctx, force)
+	result, err := g.urlTest(withRunSignalsLx(ctx, signals), force)
 
 	gate.access.Lock()
+	defer gate.access.Unlock()
+	run.whole = ctx.Err() == nil
+	run.result = maps.Clone(result)
 	now := rrClock(time.Now())
-	if force {
-		gate.lastForcedEnd = now
-		gate.lastForcedResult = maps.Clone(result)
+	if run.forced && run.whole {
+		gate.lastForced, gate.lastForcedEnd = run, now
 	}
 	if !gate.tickSkipped.Load() {
 		gate.lastEnd = now
 	}
-	gate.running = false
-	close(gate.done)
-	gate.access.Unlock()
+	gate.end()
 	return result, err
 }
 
+// begin starts a run; the caller holds access and found no run in flight.
+func (gate *runGate) begin(force bool, signals uint64) *groupRun {
+	run := &groupRun{forced: force, signals: signals, done: make(chan struct{})}
+	gate.running, gate.forced, gate.run = true, force, run
+	gate.tickSkipped.Store(false)
+	return run
+}
+
+// end ends the run in flight; the caller holds access.
+func (gate *runGate) end() {
+	close(gate.run.done)
+	gate.running, gate.run = false, nil
+}
+
+// inFlight reports whether a run of the group is in flight.
+func (gate *runGate) inFlight() bool {
+	gate.access.Lock()
+	defer gate.access.Unlock()
+	return gate.running
+}
+
 // runGated runs fn as a run of the group that is not forced, unless a run is in
-// flight (a complaint, C4). It reports whether fn ran.
-func (g *URLTestGroup) runGated(fn func()) bool {
+// flight (a complaint, C4) or claim, called at the start of the run, refuses; nil
+// refuses nothing. It reports whether fn ran.
+func (g *URLTestGroup) runGated(claim func() bool, fn func()) bool {
 	gate := &g.runs
 	gate.access.Lock()
-	if gate.running {
+	if gate.running || claim != nil && !claim() {
 		gate.access.Unlock()
 		return false
 	}
-	gate.running, gate.forced, gate.done = true, false, make(chan struct{})
+	gate.begin(false, gate.signals)
 	gate.access.Unlock()
 	defer func() {
 		gate.access.Lock()
-		gate.running = false
-		close(gate.done)
+		gate.end()
 		gate.access.Unlock()
 	}()
 	if g.checking.Swap(true) {

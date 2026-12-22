@@ -265,7 +265,7 @@ func TestRRRun_noAnswerRestoresOnlyOwnErasure(t *testing.T) {
 	for _, tag := range tags {
 		f.nodes[tag].dead.Store(true)
 	}
-	batch := f.g.rrBatchBegin(f.g.outbounds)
+	batch := f.g.rrBatchBegin(context.Background(), f.g.outbounds)
 	_, _ = least.urlTest(context.Background(), true) // the least_test run fails every node: its probes erase
 	if f.g.history.LoadURLTestHistory("n0") != nil {
 		t.Fatal("precondition: the least_test run erased n0")

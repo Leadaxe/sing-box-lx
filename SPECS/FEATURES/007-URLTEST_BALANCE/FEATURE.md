@@ -80,7 +80,7 @@ mode its presence is an error.
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `pool` | integer ≥ 1 | 3 | How many nodes to hold in the pool at the same time |
+| `pool` | integer, negative is an error | 3, also for `0` | How many nodes to hold in the pool at the same time |
 | `pool_tolerance` | integer 0…15000, ms | 0 | `0` — fill the pool with the first live nodes; `> 0` — take the best by delay and displace those worse than the threshold. More than 15000 is a startup error: delays of live nodes hit the 15-second probe timeout anyway |
 | `sticky_hash` | list | `["process\|source_ip", "base_domain\|process\|dest_ip"]` | What the sticky key is made of |
 
@@ -285,8 +285,9 @@ live connections.
   the unselected items are not checked.
 - **Forced checks of one group converge into one.** A request that
   arrives during such a check joins it; one that arrives less
-  than 5 seconds after its end takes the ready result. There are no exceptions,
-  a recheck from the app obeys the same rule.
+  than 5 seconds after its end takes the ready result. A recheck from the app
+  obeys the same rule. A check cut short by its requester and a check started
+  before a new network change signal are not handed out: one more check goes.
 - **Liveness is determined only by a TCP check.** A UDP open error is a
   complaint: the node's record is not erased, the node is checked over TCP, and that
   check decides. A node that cannot do UDP by type is not counted as a complaint; on UDP

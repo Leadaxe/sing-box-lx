@@ -189,14 +189,16 @@ with a connection error.
 - **Scheduled and forced runs** — [ALGORITHM §4.1](ALGORITHM.md#41-runs). A scheduled run counts a
   record as fresh only if it was made after the end of the previous scheduled run, so nodes are
   probed every `interval`, not every other tick; a scheduled tick sooner than `interval/2` after the
-  end of the previous one is skipped. A forced run is a recheck from the daemon API or the clash API,
+  end of the previous one is skipped. The balancer has neither the freshness nor the pause: its
+  scheduled run probes the pool nodes every time. A forced run is a recheck from the daemon API or the clash API,
   a network change signal, the penalty valve, a cascade from a parent.
 - **A member group** — one request through it in a scheduled run and in a complaint run; a forced
   cascade run rechecks only the auto group that the parent's policy reached; a selector is never
   expanded — [ALGORITHM §4.2](ALGORITHM.md#42-member-group).
 - **Storm protection** — one run in flight per group; a forced request joins a forced one in
   progress, waits for the end of a scheduled one, and within 5 s after the end of a forced one takes
-  the ready result — [ALGORITHM §4.3](ALGORITHM.md#43-storm-protection).
+  the ready result. A run cut short by its requester and a run started before the last network change
+  signal answer nobody else: a new one goes. Closing the group ends any run of it — [ALGORITHM §4.3](ALGORITHM.md#43-storm-protection).
 - **Network change** — a forced run of every auto group; a group outside the active tree skips it
   when idle suspend is on; penalties are zeroed in any case —
   [ALGORITHM §4.4](ALGORITHM.md#44-network-change).
@@ -302,7 +304,8 @@ The full lists are [ALGORITHM §6](ALGORITHM.md#6-what-must-hold) and
   death and by the final selection of a run does, per `interrupt_exist_connections` (I13);
 - in `failover` there is one node for both networks, a node below the current one gets probes only on
   the ladder and traffic only in a retry, a move upwards needs two answers (I1–I3a);
-- one run in flight per group, no more than one forced run per 5 s (I4);
+- one run in flight per group, no more than one whole forced run per 5 s, except one more after a
+  network change signal (I4);
 - a UDP error does not change a record in any mode except the balancer (I5);
 - a measurement from the app does not change liveness (I7);
 - in `balancer` a live node does not change its slot, the keys of live slots do not move other than
@@ -416,7 +419,7 @@ branching by mode), `constant/proxy.go` (mode names), `option/group.go` (the `to
 - Status: group details by an active `GetGroup` request, not by pushing subscription frames; the list
   is no more than 10 nodes; new clients do not support old cores (2026-12-07;
   [168, chronology](HISTORY.md#task-168-history)).
-- Tick freshness from the end of the previous run and an `interval/2` pause in all modes (2026-10-11;
+- Tick freshness from the end of the previous run and an `interval/2` pause in all modes except the balancer (2026-10-11;
   [125](HISTORY.md#task-125)).
 - Balancer: slots are fixed, sticky by slot number, turning sticky off is `["none"]`;
   `least_connection` and `ttl_map` rejected ([019](HISTORY.md#task-019), log).

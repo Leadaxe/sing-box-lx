@@ -8,8 +8,8 @@ package group
 // only that probe changes the history and the selection.
 //
 // Limits (U3, F9): by complaints of one kind a member is probed at most once per
-// gap, and a complaint that comes while a run of the group is in flight starts
-// nothing.
+// gap. A complaint that comes while a run of the group is in flight starts nothing
+// and spends nothing (C4): the gap counts from a probe that started.
 
 import (
 	"context"
@@ -80,17 +80,16 @@ func (g *URLTestGroup) complainAll(ctx context.Context, network string, members 
 	if !ok {
 		return
 	}
-	now := time.Now()
-	claimed := make([]adapter.Outbound, 0, len(members))
-	for _, member := range members {
-		if member != nil && g.complaints.claim(member.Tag(), network, now) {
-			claimed = append(claimed, member)
+	var claimed []adapter.Outbound
+	go g.runGated(func() bool {
+		now := time.Now()
+		for _, member := range members {
+			if member != nil && g.complaints.claim(member.Tag(), network, now) {
+				claimed = append(claimed, member)
+			}
 		}
-	}
-	if len(claimed) == 0 {
-		return
-	}
-	go g.runGated(func() {
+		return len(claimed) > 0
+	}, func() {
 		mode.complaintRun(g.ctx, claimed...)
 	})
 }
