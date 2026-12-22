@@ -65,7 +65,8 @@ message SetEndpointEnabledResponse {
 |---|---|
 | `adapter/idle_suspend_lx.go` | `EndpointToggle`, `EndpointStateDisabled = "disabled"` |
 | `protocol/wireguard/endpoint_toggle_lx.go` | `SetEnabled`, `Enabled`, `notReadyError` |
-| `protocol/wireguard/endpoint.go` | `// lx:` поле `disabled`; ранний выход в `SuspendIfIdle`; две проверки в `resumeOnDial` (до и под `resumeMu`); пять мест отказа дайла → `w.notReadyError()` |
+| `protocol/wireguard/endpoint.go` | `// lx:` поле `disabled`; пять мест отказа дайла → `w.notReadyError()` |
+| `protocol/wireguard/endpoint_idle_lx.go` | ранний выход в `SuspendIfIdle`; две проверки в `resumeOnDial` (до и под `resumeMu`) |
 | `protocol/wireguard/endpoint_lazy_lx.go` | ветка `disabled` в `IdleState()` |
 | `transport/wireguard/endpoint_suspended_lx.go` | `Suspended()` — для тестов протокольного слоя |
 | `daemon/started_service.proto` + регенерация `*.pb.go` | RPC и два сообщения в блоке `lx_command`; комментарий `GroupItem.endpointState` |
@@ -82,8 +83,8 @@ message SetEndpointEnabledResponse {
 
 ## 6. За чем следить на мерже
 
-- `protocol/wireguard/endpoint.go`: сигнатура и тело `resumeOnDial`, пять возвратов `notReadyError()` в `WritePackets`/`DialContext`/`ListenPacketWithDestination` (у апстрима там `E.New("WireGuard is not ready yet")` при `!w.started.Load()`), начало `SuspendIfIdle`. Если апстрим поменяет форму отказа — перенести вызов `notReadyError()`.
-- `transport/wireguard/endpoint.go`: `Suspend`/`Resume` — безусловные методы; поле `suspended`, которое читает `Suspended()`.
+- `protocol/wireguard/endpoint.go`: вызовы `resumeOnDial` (тело — в `endpoint_idle_lx.go`), пять возвратов `notReadyError()` в `WritePackets`/`DialContext`/`ListenPacketWithDestination` (у апстрима там `E.New("WireGuard is not ready yet")` при `!w.started.Load()`). Если апстрим поменяет форму отказа — перенести вызов `notReadyError()`.
+- `transport/wireguard/endpoint_suspended_lx.go`: `Suspend`/`Resume` — безусловные методы; поле `suspended`, которое читает `Suspended()`.
 - `daemon/started_service.proto`: блок `lx_command` переносится руками, `*.pb.go` — только регенерацией.
 
 ## 7. Тесты

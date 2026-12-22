@@ -118,7 +118,7 @@ Config order, stable between polls. The UAPI dump goes through a map, and the co
 
 - The source is `device.IpcGet()`; the wireguard-go submodule and the amnezia code are not changed, the change is in our `transport/wireguard` layer.
 - `transport/wireguard/peer_status_lx.go`: `PeerStatuses()` reads the dump under `stateAccess` (the same mutex `Close` and `Teardown` use to release the device), parses the peer blocks, applies the session and re-sorts by the config. Device-level lines (`private_key`, AWG knobs) come before the first `public_key` and are not read, `preshared_key` is skipped: secrets do not leak out.
-- `transport/wireguard/peer_session_lx.go`: the `down` flag and the snapshot (start moment, rx/tx per peer key). `markSessionDown` — after `Down` of a live device, `markSessionUp` — before `Up`, `resetSession` — in `Teardown`; `applySession` rewrites the parsed dump into the session view. The calls are marked `// lx: SPEC 145` in `endpoint.go`: `Suspend`, `Resume`, `Teardown`, both branches of `updateNetworkPause` ([145 §3](HISTORY.md#task-145)).
+- `transport/wireguard/peer_session_lx.go`: the `down` flag and the snapshot (start moment, rx/tx per peer key). `markSessionDown` — after `Down` of a live device, `markSessionUp` — before `Up`, `resetSession` — in `Teardown`; `applySession` rewrites the parsed dump into the session view. The calls are marked `// lx: SPEC 145` in `endpoint_suspended_lx.go`, `endpoint_lazy_lx.go` and `endpoint.go`: `Suspend`, `Resume`, `Teardown`, both branches of `updateNetworkPause` ([145 §3](HISTORY.md#task-145)).
 - `protocol/wireguard/peer_status_lx.go`: returns nil during `building` (while building, the transport writes `device` without a mutex), otherwise delegates to the transport.
 - `adapter/peer_status_lx.go`: the `PeerStatus` type and the `PeerStatusReporter` interface.
 - `daemon/started_service_wireguard_lx.go` — the handler and conversion; `_stub.go` — `Unimplemented` without the tag.
@@ -167,7 +167,7 @@ Who consumes it: LxBox (libbox), the launcher and any `lxd` client (gRPC), the s
 ## 8. Conflict zone on sync
 
 - `daemon/started_service.proto` and `started_service.pb.go` — if upstream appends messages to the end of the proto or takes number 7 in `GroupItem`; on conflict, regenerate (roll back protogen noise in other `pb.go` files and in gvisor).
-- `transport/wireguard/endpoint.go` — the `// lx: SPEC 145` calls in `Suspend`/`Resume`/`Teardown`/`updateNetworkPause`; if upstream rearranges device bring-up and shutdown, check that every `Down` of a live device and every following `Up` still go through `markSessionDown`/`markSessionUp`.
+- `transport/wireguard/endpoint.go`, `endpoint_suspended_lx.go`, `endpoint_lazy_lx.go` — the `// lx: SPEC 145` calls in `Suspend`/`Resume`/`Teardown`/`updateNetworkPause`; if upstream rearranges device bring-up and shutdown, check that every `Down` of a live device and every following `Up` still go through `markSessionDown`/`markSessionUp`.
 
 ## 9. Open
 

@@ -9,7 +9,7 @@
 | Тип | F (feature) — наблюдаемость DNS через command-мультиплекс |
 | Статус | C (complete) — v2 (DNS-стрим в command-мультиплексе) реализован и отгружен |
 | Приоритет | Medium — профайлер LxBox: атрибуция DNS-запросов к приложению в реальном времени |
-| Файлы ядра | `common/dnstrack/*`, `dns/client.go`, `dns/client_log.go`, `daemon/started_service.proto`, `daemon/started_service_command_lx.go`, `experimental/libbox/*` |
+| Файлы ядра | `common/dnstrack/*`, `dns/client.go`, `dns/client_log.go`, `dns/client_log_lx.go`, `daemon/started_service.proto`, `daemon/started_service_command_lx.go`, `experimental/libbox/*` |
 | История | [HISTORY.md](HISTORY.md) — v1 standalone-подписка → v2 мультиплекс; баг, отвергнутые пути |
 | Связанные | [SPEC 014](../014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.ru.md) · [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.ru.md) · [SPEC 016](../016-CONNECTIONS_MAP_MUTEX/SPEC.ru.md) · [SPEC 017](../017-CONNECTION_DETOUR_CHAIN/SPEC.ru.md) |
 
@@ -54,7 +54,7 @@ common/dnstrack/manager.go:
 
 box.go:  service.MustRegisterPtr(ctx, dnstrack.NewManager())       // читается PtrFromContext
 
-dns/client_log.go:  emitQueryEvent / emitFailedQuery
+dns/client_log_lx.go:  emitQueryEvent / emitFailedQuery
   manager := service.PtrFromContext[dnstrack.Manager](ctx)
   if manager == nil || !manager.HasSubscribers() { return }        // гейт перед построением
   manager.Emit(QueryEvent{ domain, qtype, rcode, ttl, source, processInfo, answers, … })

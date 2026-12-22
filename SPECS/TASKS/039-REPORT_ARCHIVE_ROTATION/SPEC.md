@@ -41,8 +41,8 @@ client. The client cleans only what it exported; nobody deletes the rest.
 
 ## 2. The fix
 
-`pruneReports(dir, keepCount, keepBytes)` in `experimental/libbox/report.go` — the shared file
-of all paths, so one function covers the OOM, crash and power report (`power_reports`)
+`pruneReports(dir, keepCount, keepBytes)` in `experimental/libbox/report_prune_lx.go` is shared
+by all paths, so one function covers the OOM, crash and power report (`power_reports`)
 archives. It is called **before** a new report appears:
 
 | How a report gets into the archive | Where the trim is |
@@ -85,12 +85,11 @@ file can sit in the reports directory.
 
 ## 3. Upstream touch zone
 
-All files are **upstream**, the insertions are marked `// lx:begin report-rotation` / `// lx:end`
-or `// lx: SPEC 039`. The recorders themselves (`service/oomkiller`, `service/powerreport`) are untouched:
+The function itself lives in our `experimental/libbox/report_prune_lx.go` (`pruneReports`, `reportDirSize`, the limit constants;
+the same build constraint as `report.go`). The files below are **upstream**, the insertions are marked `// lx: SPEC 039`. The recorders themselves (`service/oomkiller`, `service/powerreport`) are untouched:
 
 | File | Insertion |
 |---|---|
-| `experimental/libbox/report.go` | `pruneReports` + `reportDirSize` + the limit constants |
 | `experimental/libbox/oom_report.go` | `acceptOOMDraftInto` and its two uses (`OOMRecorderOptions`, `PromoteOOMDraftAt`), the trim in the owner callback |
 | `experimental/libbox/power_report.go` | one call line in `PowerReportOptions` |
 | `experimental/libbox/log.go` | one call line in `archiveCrashReport` |

@@ -118,7 +118,7 @@ message PeerStatus {
 
 - Источник — `device.IpcGet()`; сабмодуль wireguard-go и амнезия-код не меняются, правка в нашем слое `transport/wireguard`.
 - `transport/wireguard/peer_status_lx.go`: `PeerStatuses()` читает дамп под `stateAccess` (тем же мьютексом `Close` и `Teardown` освобождают устройство), разбирает блоки пиров, применяет сессию и пересортировывает по конфигу. Строки уровня устройства (`private_key`, AWG-ручки) идут до первого `public_key` и не читаются, `preshared_key` пропускается: секреты наружу не попадают.
-- `transport/wireguard/peer_session_lx.go`: флаг `down` и снимок (момент начала, rx/tx по ключу пира). `markSessionDown` — после `Down` живого устройства, `markSessionUp` — перед `Up`, `resetSession` — в `Teardown`; `applySession` переписывает разобранный дамп в вид сессии. Вызовы помечены `// lx: SPEC 145` в `endpoint.go`: `Suspend`, `Resume`, `Teardown`, обе ветки `updateNetworkPause` ([145 §3](HISTORY.md#task-145)).
+- `transport/wireguard/peer_session_lx.go`: флаг `down` и снимок (момент начала, rx/tx по ключу пира). `markSessionDown` — после `Down` живого устройства, `markSessionUp` — перед `Up`, `resetSession` — в `Teardown`; `applySession` переписывает разобранный дамп в вид сессии. Вызовы помечены `// lx: SPEC 145` в `endpoint_suspended_lx.go`, `endpoint_lazy_lx.go` и `endpoint.go`: `Suspend`, `Resume`, `Teardown`, обе ветки `updateNetworkPause` ([145 §3](HISTORY.md#task-145)).
 - `protocol/wireguard/peer_status_lx.go`: при `building` возвращает nil (во время сборки транспорт пишет `device` без мьютекса), иначе делегирует транспорту.
 - `adapter/peer_status_lx.go`: тип `PeerStatus` и интерфейс `PeerStatusReporter`.
 - `daemon/started_service_wireguard_lx.go` — обработчик и конверсия; `_stub.go` — `Unimplemented` без тега.
@@ -167,7 +167,7 @@ message PeerStatus {
 ## 8. Зона конфликтов при синке
 
 - `daemon/started_service.proto` и `started_service.pb.go` — если апстрим добавит сообщения в конец proto или займёт номер 7 в `GroupItem`; при конфликте регенерировать (шум protogen в других `pb.go` и в gvisor откатывать).
-- `transport/wireguard/endpoint.go` — вызовы `// lx: SPEC 145` в `Suspend`/`Resume`/`Teardown`/`updateNetworkPause`; если апстрим перестроит подъём и остановку устройства, проверить, что каждый `Down` живого устройства и каждый следующий `Up` по-прежнему проходят через `markSessionDown`/`markSessionUp`.
+- `transport/wireguard/endpoint.go`, `endpoint_suspended_lx.go`, `endpoint_lazy_lx.go` — вызовы `// lx: SPEC 145` в `Suspend`/`Resume`/`Teardown`/`updateNetworkPause`; если апстрим перестроит подъём и остановку устройства, проверить, что каждый `Down` живого устройства и каждый следующий `Up` по-прежнему проходят через `markSessionDown`/`markSessionUp`.
 
 ## 9. Открыто
 

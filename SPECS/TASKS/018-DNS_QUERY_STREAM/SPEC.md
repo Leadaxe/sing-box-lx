@@ -9,7 +9,7 @@
 | Type | F (feature) — DNS observability via the command multiplex |
 | Status | C (complete) — v2 (DNS stream in the command multiplex) implemented and shipped |
 | Priority | Medium — LxBox profiler: attribution of DNS queries to an app in real time |
-| Core files | `common/dnstrack/*`, `dns/client.go`, `dns/client_log.go`, `daemon/started_service.proto`, `daemon/started_service_command_lx.go`, `experimental/libbox/*` |
+| Core files | `common/dnstrack/*`, `dns/client.go`, `dns/client_log.go`, `dns/client_log_lx.go`, `daemon/started_service.proto`, `daemon/started_service_command_lx.go`, `experimental/libbox/*` |
 | History | [HISTORY.md](HISTORY.md) — v1 standalone subscription → v2 multiplex; the bug, rejected paths |
 | Related | [SPEC 014](../014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.md) · [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) · [SPEC 016](../016-CONNECTIONS_MAP_MUTEX/SPEC.md) · [SPEC 017](../017-CONNECTION_DETOUR_CHAIN/SPEC.md) |
 
@@ -54,7 +54,7 @@ common/dnstrack/manager.go:
 
 box.go:  service.MustRegisterPtr(ctx, dnstrack.NewManager())       // read via PtrFromContext
 
-dns/client_log.go:  emitQueryEvent / emitFailedQuery
+dns/client_log_lx.go:  emitQueryEvent / emitFailedQuery
   manager := service.PtrFromContext[dnstrack.Manager](ctx)
   if manager == nil || !manager.HasSubscribers() { return }        // gate before building
   manager.Emit(QueryEvent{ domain, qtype, rcode, ttl, source, processInfo, answers, … })

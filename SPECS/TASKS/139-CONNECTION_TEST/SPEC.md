@@ -716,7 +716,7 @@ a nil-safe call that costs one `ctx.Value` check without a trace:
 | `common/dialer/default.go`, `detour.go`, `resolve.go` | 1 | 8 / 4 / 4 lines (`tcp_connect`/`udp` incl. interface-strategy paths; `detour` in `DialContext` and `ListenPacket`; `lookup` in four resolve paths) |
 | `common/tls/client.go` | 1 | 2 lines (`tls` begin/end in `ClientHandshake`) |
 | `dns/router.go` | 1 | 3 lines (matched DNS rule: rule walk, legacy loop, `final`) |
-| `protocol/wireguard/endpoint.go` | 1, 2 | 6 lines (`lookup` by rules in `DialContext` and `ListenPacketWithDestination`; `tcp_connect`/`udp` inside the tunnel via `netstackLx` on four dial calls); 1 line (`wake` in `resumeOnDial`, inside the lx idle-suspend block) |
+| `protocol/wireguard/endpoint.go` | 1, 2 | 6 lines (`lookup` by rules in `DialContext` and `ListenPacketWithDestination`; `tcp_connect`/`udp` inside the tunnel via `netstackLx` on four dial calls); the `wake` line of `resumeOnDial` is in our `endpoint_idle_lx.go` |
 | `protocol/group/urltest.go` | 1 | 6 changed lines on already lx-marked calls (probe-aware pick, history and penalty reset; `group` stage) |
 | `dns/client.go` | 5 | 1 line (`dns` stage begin in `beginExchange`), 2 lines (cache age at the cache hits of `beginExchange` and `questionCache`), 2 lines (`fresh`: `DisableCache` in `beginExchange` and `Lookup`) |
 | `common/tls/reality_client.go` | 2 | 1 line after `HandshakeContext` (the file already carries lx edits) |

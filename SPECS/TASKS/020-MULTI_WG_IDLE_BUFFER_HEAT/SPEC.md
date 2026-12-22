@@ -320,8 +320,10 @@ Changed:
 - [`box.go`](../../../box.go) — registration of the Router as `ReachabilityInvalidator` and `ReachabilityReporter`.
 - [`cmd/internal/build_libbox/main.go`](../../../cmd/internal/build_libbox/main.go) — the tag in `sharedTags` (mobile).
 - [`adapter/outbound.go`](../../../adapter/outbound.go) — the interfaces `IdleSuspendable` (3-arg `SuspendIfIdle`), `ReachabilityInvalidator`, `ReachabilityReporter`.
-- [`protocol/wireguard/endpoint.go`](../../../protocol/wireguard/endpoint.go) — the state (+`listenMode`, `lastTransferSum`) + `SuspendIfIdle`/`resumeOnDial`, DNS lookup before wake, `Close` under `resumeMu`, the `resumeOnDial` insertion into the dial gates (without the tag — cheap).
-- [`transport/wireguard/endpoint.go`](../../../transport/wireguard/endpoint.go) — the `suspended` flag (the pause-wake gate), `TransferTotals()`, `ActiveTCPFlows()`.
+- [`protocol/wireguard/endpoint.go`](../../../protocol/wireguard/endpoint.go) — the state (+`listenMode`, `lastTransferSum`), DNS lookup before wake, `Close` under `resumeMu`, the `resumeOnDial` insertion into the dial gates (without the tag — cheap).
+- [`protocol/wireguard/endpoint_idle_lx.go`](../../../protocol/wireguard/endpoint_idle_lx.go) — `SuspendIfIdle`, `TeardownIfSlept`, `resumeOnDial` and the clocks they use.
+- [`transport/wireguard/endpoint.go`](../../../transport/wireguard/endpoint.go) — the `suspended` flag (the pause-wake gate).
+- [`transport/wireguard/endpoint_suspended_lx.go`](../../../transport/wireguard/endpoint_suspended_lx.go) — `Suspend()`, `Resume()`, `TransferTotals()`, `ActiveTCPFlows()`; [`transport/wireguard/endpoint_lazy_lx.go`](../../../transport/wireguard/endpoint_lazy_lx.go) — `Teardown()`, `Rebuild()`, `TornDown()`.
 - [`transport/wireguard/device_stack.go`](../../../transport/wireguard/device_stack.go) — `CurrentEstablished()` (the gVisor stack gauge).
 - `protocol/group/selector.go`, `urltest.go`, `urltest_balance_lx.go` — invalidation points (including the first selection), the probe gate by `ReachabilityReporter`.
 

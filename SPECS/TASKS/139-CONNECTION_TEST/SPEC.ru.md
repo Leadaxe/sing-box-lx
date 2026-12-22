@@ -701,7 +701,7 @@ handler и stub в `daemon/*_lx.go`, клиент в `experimental/libbox/*_lx.g
 | `common/dialer/default.go`, `detour.go`, `resolve.go` | 1 | 8 / 4 / 4 строк (`tcp_connect`/`udp` вкл. пути interface-strategy; `detour` в `DialContext` и `ListenPacket`; `lookup` в четырёх путях резолва) |
 | `common/tls/client.go` | 1 | 2 строки (`tls` begin/end в `ClientHandshake`) |
 | `dns/router.go` | 1 | 3 строки (сработавшее DNS-правило: обход правил, legacy-цикл, `final`) |
-| `protocol/wireguard/endpoint.go` | 1, 2 | 6 строк (`lookup` по правилам в `DialContext` и `ListenPacketWithDestination`; `tcp_connect`/`udp` внутри туннеля через `netstackLx` на четырёх dial-вызовах); 1 строка (`wake` в `resumeOnDial`, внутри lx-блока idle-suspend) |
+| `protocol/wireguard/endpoint.go` | 1, 2 | 6 строк (`lookup` по правилам в `DialContext` и `ListenPacketWithDestination`; `tcp_connect`/`udp` внутри туннеля через `netstackLx` на четырёх dial-вызовах); строка `wake` в `resumeOnDial` — в нашем `endpoint_idle_lx.go` |
 | `protocol/group/urltest.go` | 1 | 6 изменённых строк на уже lx-помеченных вызовах (probe-aware выбор, сброс истории и штрафов; стадия `group`) |
 | `dns/client.go` | 5 | 1 строка (begin стадии `dns` в `beginExchange`), 2 строки (возраст записи кэша при попадании в `beginExchange` и `questionCache`), 2 строки (`fresh`: `DisableCache` в `beginExchange` и `Lookup`) |
 | `common/tls/reality_client.go` | 2 | 1 строка после `HandshakeContext` (файл уже несёт lx-правки) |

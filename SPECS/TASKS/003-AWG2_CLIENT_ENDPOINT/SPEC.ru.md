@@ -44,7 +44,7 @@ Upstream sing-box AWG не принимает ([#4045](https://github.com/SagerN
 
 - **`option/wireguard_awg.go`** — `AmneziaWGOptions`: `Jc/Jmin/Jmax`, `S1–S4`, `H1–H4` (тип `MagicHeader` — строка `"N"` или диапазон `"N-M"`, JSON-совместим с прежним uint32), `I1–I5` (string, регистр сохраняется). Promoted-встроены в `WireGuardEndpointOptions`.
 - **`transport/wireguard/device_awg.go`** (`//go:build with_awg`) — `awgIpcLines()` рендерит IpcSet-ключи `jc=/jmin=/jmax=/s1..s4=/h1..h4=/i1..i5=`, дописываемые к WireGuard-конфигу устройства. `device_stub_awg.go` (`//go:build !with_awg`) даёт явную ошибку при заданных AWG-полях.
-- **`transport/wireguard/endpoint.go`** — MTU-политика для AWG (см. ниже).
+- **`transport/wireguard/endpoint_awg_mtu_lx.go`** — MTU-политика для AWG (см. ниже).
 - **`validateSizes`** — отвергает до старта `jmin > jmax` и размеры, которые роняют процесс; размеры, с которыми рукопожатие не пройдёт, дают предупреждение. Числа — в [SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md) §3.1.
 
 Регистрация endpoint остаётся `C.TypeWireGuard` (AWG = WG + доп. поля, отдельный тип не вводим).
@@ -55,7 +55,7 @@ Upstream sing-box AWG не принимает ([#4045](https://github.com/SagerN
 
 Бюджет: `mtu ≤ pathMTU − 28 (UDP/IP) − 32 (WireGuard) − S4`.
 
-Логика в [transport/wireguard/endpoint.go](../../../transport/wireguard/endpoint.go) (gated `s4 > 0`, plain WG нетронут):
+Логика в [transport/wireguard/endpoint_awg_mtu_lx.go](../../../transport/wireguard/endpoint_awg_mtu_lx.go) (gated `s4 > 0`, plain WG нетронут):
 - **auto-default**: при незаданном `mtu` на AWG-эндпоинте — рекомендованный 1280 вместо upstream-дефолта 1408.
 - **warn**: при явном `mtu` выше бюджета — предупреждение (`pathMTU = 1492`, консервативно под PPPoE). Для `s4=60` → `mtu ≤ 1372`.
 
@@ -82,7 +82,7 @@ Upstream sing-box AWG не принимает ([#4045](https://github.com/SagerN
 
 ## Изоляция и merge-зона
 
-- **sing-box-lx**: `go.mod` (replace + pin), `option/wireguard_awg.go` + `// lx`-поля в основной struct, `transport/wireguard/device_awg*.go`, MTU-блок в `transport/wireguard/endpoint.go`, проброс в `protocol/wireguard/endpoint.go` — всё `// lx`.
+- **sing-box-lx**: `go.mod` (replace + pin), `option/wireguard_awg.go` + `// lx`-поля в основной struct, `transport/wireguard/device_awg*.go`, MTU-политика в `transport/wireguard/endpoint_awg_mtu_lx.go` (один вызов в `endpoint.go`), проброс в `protocol/wireguard/endpoint.go` — всё `// lx`.
 - **submodule wireguard-go**: ребейзится отдельно (см. процедуру re-graft), не входит в merge-зону основного репо кроме pin в `go.mod`.
 
 ## Смежные фичи

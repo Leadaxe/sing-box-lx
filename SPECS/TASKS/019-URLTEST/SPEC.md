@@ -365,10 +365,10 @@ penalties (`urltest_penalty_lx.go`), complaints (`urltest_complaint_lx.go`), run
 (`urltest_runs_lx.go`), the urgent switch (`urltest_urgent_lx.go`), the tick (`urltest_tick_lx.go`),
 the pool and self-healing (`urltest_balance_lx.go`, `urltest_pool_lx.go`, `urltest_rr_*_lx.go`),
 status (`urltest_status_lx.go`), one-line entry points (`urltest_hooks_lx.go`). The `tolerance` type
-is `option/urltest_tolerance_lx.go`.
+is `option/urltest_tolerance_lx.go`, the mode names are `constant/urltest_lx.go`.
 
 `// lx:` insertions into upstream files: `protocol/group/urltest.go` (entry points into lx code, no
-branching by mode), `constant/proxy.go` (mode names), `option/group.go` (the `tolerance` type, the
+branching by mode), `option/group.go` (the `tolerance` type, the
 `balancer` block), `daemon/started_service.proto` and `daemon/started_service.go` (the `Group` and
 `GroupItem` fields, `GetGroup`, `GetPool`, the call of the light list in `SubscribeGroups`),
 `cmd/sing-box/cmd_api_group_show.go`, `experimental/libbox/command_types.go`,

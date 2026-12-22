@@ -42,7 +42,7 @@
 
 ## 2. Фикс
 
-`pruneReports(dir, keepCount, keepBytes)` в `experimental/libbox/report.go` — общем файле
+`pruneReports(dir, keepCount, keepBytes)` в `experimental/libbox/report_prune_lx.go` — общая для
 всех путей, поэтому одна функция закрывает архивы OOM, crash и отчётов
 энергопотребления (`power_reports`). Она вызывается **перед** появлением нового отчёта:
 
@@ -86,12 +86,11 @@
 
 ## 3. Зона касания upstream
 
-Все файлы — **апстримные**, вставки помечены `// lx:begin report-rotation` / `// lx:end`
-или `// lx: SPEC 039`. Сами рекордеры (`service/oomkiller`, `service/powerreport`) не тронуты:
+Сама функция живёт в нашем `experimental/libbox/report_prune_lx.go` (`pruneReports`, `reportDirSize`, константы лимитов;
+ограничение сборки то же, что у `report.go`). Файлы ниже — **апстримные**, вставки помечены `// lx: SPEC 039`. Сами рекордеры (`service/oomkiller`, `service/powerreport`) не тронуты:
 
 | Файл | Вставка |
 |---|---|
-| `experimental/libbox/report.go` | `pruneReports` + `reportDirSize` + константы лимитов |
 | `experimental/libbox/oom_report.go` | `acceptOOMDraftInto` и два его вызова (`OOMRecorderOptions`, `PromoteOOMDraftAt`), подрезка в колбэке владельца |
 | `experimental/libbox/power_report.go` | одна строка вызова в `PowerReportOptions` |
 | `experimental/libbox/log.go` | одна строка вызова в `archiveCrashReport` |
