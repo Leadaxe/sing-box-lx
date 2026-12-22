@@ -42,10 +42,19 @@ client. The client cleans only what it exported; nobody deletes the rest.
 ## 2. The fix
 
 `pruneReports(dir, keepCount, keepBytes)` in `experimental/libbox/report.go` — the shared file
-of both paths, so one function covers both OOM and crash. The call is inserted before
-`nextAvailableReportPath` in both places.
+of all paths, so one function covers the OOM, crash and power report (`power_reports`)
+archives. It is called **before** a new report appears:
 
-The limits (constants in the same place):
+| How a report gets into the archive | Where the trim is |
+|---|---|
+| The OOM draft of the previous session: `Recorder.Start` on every start of the command server, `PromoteOOMDraft` from the app | `acceptOOMDraftInto` — the draft is accepted but not moved yet |
+| A manual OOM report: `Recorder.WriteReport` | the owner callback of `OOMRecorderOptions`, called on the archive directory |
+| A crash report | `archiveCrashReport` |
+| A power report: closing the recorder moves its only draft | `PowerReportOptions`, at the start of the recorder |
+
+A draft that is not accepted (no pressure events, another app version) leaves the archive alone.
+
+The limits are the same for each of the three archives (constants in the same place):
 
 | Limit | Value | Meaning |
 |---|---|---|
@@ -76,25 +85,28 @@ file can sit in the reports directory.
 
 ## 3. Upstream touch zone
 
-All three files are pure upstream (`98b2ecd7`, `4bccd6fa`, `53e87a7e`; there were no commits of ours
-in them). So the insertions are marked `// lx:begin report-rotation` / `// lx:end`:
+All files are **upstream**, the insertions are marked `// lx:begin report-rotation` / `// lx:end`
+or `// lx: SPEC 039`. The recorders themselves (`service/oomkiller`, `service/powerreport`) are untouched:
 
 | File | Insertion |
 |---|---|
 | `experimental/libbox/report.go` | `pruneReports` + `reportDirSize` + the limit constants |
-| `experimental/libbox/oom_report.go` | one call line in `WriteReport` |
+| `experimental/libbox/oom_report.go` | `acceptOOMDraftInto` and its two uses (`OOMRecorderOptions`, `PromoteOOMDraftAt`), the trim in the owner callback |
+| `experimental/libbox/power_report.go` | one call line in `PowerReportOptions` |
 | `experimental/libbox/log.go` | one call line in `archiveCrashReport` |
 
 The report-writing logic, the format, the names and the export outward are unchanged — only
 deletion of old ones was added.
 
-**Removal condition:** upstream introduces its own rotation of the report archives (either one). Then
+**Removal condition:** upstream introduces its own rotation of the report archives (any of the three). Then
 our call and the function are deleted, and the limits are taken from upstream. Until then we keep the fix —
 see the register in [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md).
 
 ## 4. Acceptance criteria
 
-- [x] The rotation is called on both paths — OOM and crash.
+- [x] The rotation is called on the OOM paths (a draft moved by the recorder and by the app, a manual
+      report), the crash path and the power report path; the wiring, except crash, is held by
+      `report_rotation_wiring_lx_test.go`.
 - [x] The two limits are independent: exceeding either deletes old reports.
 - [x] The deletion order is by mtime; a regression test catches sorting by name
       on suffixed names (`…-05-2` is newer than `…-05-10`).
