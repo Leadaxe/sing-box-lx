@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — TCP over IPv6 through WARP over HTTP/3 does not hang on a narrow path ([issue #101](https://github.com/Leadaxe/sing-box-lx/issues/101)) |
-| Status | I (implemented) — both lines, not released. Acceptance 7 on the board against a live WARP: 1.14 passed on 2026-12-22 ([HISTORY](HISTORY.md)), 1.15 is under way. The replacement of the MSS is checked on ready packets. 1.15: an endpoint from a config against a loopback HTTP/3 server through a relay that lets no datagram above the given path through to the client, and against an HTTP/2 server. 1.14: the outbound against a loopback HTTP/3 server, the test itself sends the large datagrams |
+| Status | I (implemented) — both lines, not released; acceptance 7 on the board against a live WARP passed on both on 2026-12-22 ([HISTORY](HISTORY.md)). The replacement of the MSS is checked on ready packets. 1.15: an endpoint from a config against a loopback HTTP/3 server through a relay that lets no datagram above the given path through to the client, and against an HTTP/2 server. 1.14: the outbound against a loopback HTTP/3 server, the test itself sends the large datagrams |
 | Source | the owner's decision of 2026-12-22 ([HISTORY](HISTORY.md)); measurements on the board and on a Mac against a live WARP |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 | Lines | 1.14 (the `masque` outbound, `profile: cloudflare`, `vhttp` `h3` or an `auto` that chose h3) and 1.15 (the `masque-client` endpoint) |
