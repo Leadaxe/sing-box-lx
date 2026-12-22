@@ -212,6 +212,9 @@ type hostCache struct {
 
 	stateDirPath string
 
+	static     staticInfo
+	staticRead bool
+
 	hostTakenAt time.Time
 	hostCached  hostSnapshot
 	hostValid   bool
@@ -232,7 +235,7 @@ type hostCache struct {
 
 // staticInfo is the part that never changes while the daemon runs; read once
 // and remembered, because /proc/device-tree and uname are pointless to re-read
-// every two seconds.
+// with every snapshot.
 type staticInfo struct {
 	Model  string
 	OS     string
@@ -320,7 +323,10 @@ func (h *hostCache) Interfaces() interfaceSnapshot {
 }
 
 func (h *hostCache) buildHostLocked() hostSnapshot {
-	static := h.readStatic()
+	if !h.staticRead {
+		h.static, h.staticRead = h.readStatic(), true
+	}
+	static := h.static
 	snapshot := hostSnapshot{
 		Model: static.Model,
 		// Filled here rather than in each platform reader: it is the same
@@ -500,7 +506,8 @@ func (h *hostCache) buildInterfacesLocked() interfaceSnapshot {
 //
 // The honest limits: the total starts at zero when the daemon restarts (it is
 // the daemon's counter, not the system's), and a wrap is invisible if more
-// than 4 GB passed between two samples — at a 2 s TTL that is ~17 Gbit/s.
+// than 4 GB passed between two samples — for a client that polls every 2 s
+// that is ~17 Gbit/s.
 func extendCounter(previousTotal, previousRaw, currentRaw uint64, seen bool) uint64 {
 	if !seen {
 		return currentRaw

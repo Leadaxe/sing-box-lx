@@ -299,10 +299,14 @@ func TestUsedPercentComesFromAvailableNotFree(t *testing.T) {
 func TestHostCacheThrottles(t *testing.T) {
 	now := time.Unix(1786620000, 0)
 	cache := fixedHostCache(&now)
-	var reads int
+	var reads, staticReads int
 	cache.readMemory = func() memoryInfo {
 		reads++
 		return memoryInfo{TotalBytes: 1000}
+	}
+	cache.readStatic = func() staticInfo {
+		staticReads++
+		return staticInfo{Arch: "arm64"}
 	}
 
 	cache.Host()
@@ -314,6 +318,9 @@ func TestHostCacheThrottles(t *testing.T) {
 	cache.Host()
 	if reads != 2 {
 		t.Fatalf("the cache must expire after the TTL, readers ran %d times", reads)
+	}
+	if staticReads != 1 {
+		t.Fatalf("what never changes is read once, read %d times", staticReads)
 	}
 }
 
