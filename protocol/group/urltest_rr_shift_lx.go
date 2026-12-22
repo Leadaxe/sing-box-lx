@@ -2,7 +2,7 @@ package group
 
 // lx:begin SPEC 138 round_robin: the key shift, the K2 memory, the slot counters
 //
-// The rules are those of SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/ALGORITHM.md: the
+// The rules are those of SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.md: the
 // key shift K1–K5 (§4.4), the slot counters and the quarantine Q1–Q4 (§4.5).
 //
 // How it is kept, per group (rrMemory in the balancer):

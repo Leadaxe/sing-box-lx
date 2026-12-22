@@ -2,7 +2,7 @@ package group
 
 // lx:begin SPEC 138 round_robin self-heal: outcomes, the retry, the check and the replacement
 //
-// The rules are those of SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/ALGORITHM.md: the
+// The rules are those of SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.md: the
 // classes of a failed open (§2), the retry and the replacement (§5), the rounds —
 // the check of the pool and the replacement search (§4.2) — and their pause (§4.6).
 //

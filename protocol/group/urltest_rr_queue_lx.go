@@ -2,7 +2,7 @@ package group
 
 // lx:begin SPEC 138 round_robin: the probe queue of a core instance (§4.7)
 //
-// The rules are those of SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/ALGORITHM.md §4.7
+// The rules are those of SPECS/TASKS/019-URLTEST/ALGORITHM_BALANCER.md §4.7
 // (U1–U3). One queue per core instance, shared by every round_robin group of it; the
 // scheduled run stays outside. The queue only orders and paces: no inference is made
 // in it. A request larger than U is asked for in parts (rrCheck.launchAll). A flight
