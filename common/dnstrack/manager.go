@@ -88,7 +88,7 @@ var _ adapter.LifecycleService = (*Manager)(nil)
 
 // Manager fans one DNS-query stream out to every command-server subscriber via the shared
 // observable layer (same as trafficcontrol). The buffer matches connections (256); on
-// overflow the oldest events drop — a profiler is an observer, not an audit log.
+// overflow the new event drops — a profiler is an observer, not an audit log.
 type Manager struct {
 	eventSubscriber *observable.Subscriber[QueryEvent]
 	eventObserver   *observable.Observer[QueryEvent]
