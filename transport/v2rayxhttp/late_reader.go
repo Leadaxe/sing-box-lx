@@ -3,6 +3,7 @@ package v2rayxhttp
 import (
 	"io"
 	"os"
+	"sync/atomic"
 )
 
 // lateReader is the download half shared by the conns of all modes: a response
@@ -16,6 +17,8 @@ type lateReader struct {
 	created   chan struct{}
 	reader    io.ReadCloser
 	readerErr error
+	// closed is set once the body is to be closed, bound or not (closeReader).
+	closed atomic.Bool
 	// lx: 050 — a late-bound reader makes a read deadline mandatory: until the
 	// response arrives there is no reader to close, so a stalled Read could only
 	// be released here.
@@ -39,16 +42,17 @@ func (r *lateReader) setupReader(reader io.ReadCloser, err error) {
 	r.reader = reader
 	r.readerErr = hideTransportError(err) // lx: SPEC 082, 104
 	close(r.created)
-	// The read deadline may have fired while there was nothing to close; the
-	// expiry and this order (dead then created, created then dead) leave no gap.
-	if reader != nil && r.readDeadline.isExpired() {
+	// closeReader may have come while there was nothing to close. It sets closed
+	// and then looks at created, here it is the other way round: no gap.
+	if reader != nil && r.closed.Load() {
 		reader.Close()
 	}
 }
 
-// closeReader closes the body if it is bound. One that is not yet needs the
-// conn context cancelled: that aborts the pending RoundTrip.
+// closeReader closes the body; one that is not bound yet is closed when it is.
+// The caller also cancels the request context: that aborts a pending RoundTrip.
 func (r *lateReader) closeReader() error {
+	r.closed.Store(true)
 	select {
 	case <-r.created:
 		if r.reader != nil {

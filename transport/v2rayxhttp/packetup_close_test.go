@@ -284,6 +284,26 @@ func TestPacketUpCloseDeadTransport(t *testing.T) {
 	transport.release(0)
 }
 
+// TestPacketUpDownloadBoundAfterFailure: a POST may be refused before the
+// download response arrives; the body bound after that is closed, so Read
+// reports the refusal instead of blocking in a body nobody will end.
+func TestPacketUpDownloadBoundAfterFailure(t *testing.T) {
+	t.Parallel()
+	conn := newPacketConn(context.Background(), &Client{}, "session", M.ParseSocksaddr("example.com:443"), nil)
+	defer conn.Close()
+	refused := errors.New("post refused")
+	conn.abort(refused)
+	conn.setupReader(newBlockingBody(), nil)
+	select {
+	case err := <-blockedRead(conn):
+		if !errors.Is(err, refused) {
+			t.Fatalf("Read = %v, want %v", err, refused)
+		}
+	case <-time.After(writeFreeBudget):
+		t.Fatal("Read is blocked in a body bound after the stream failed")
+	}
+}
+
 // directBody records where its Read is called from and what buffer it gets.
 type directBody struct {
 	buffer    *byte
