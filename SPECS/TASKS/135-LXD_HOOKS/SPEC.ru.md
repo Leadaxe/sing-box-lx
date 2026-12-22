@@ -246,7 +246,7 @@ not reach post_stop …`. Выключенный демон скриптов н�
 - **Стоп-бюджет.** `post_stop` под SIGTERM выполняется внутри `shutdown()` до `CloseService`
   остальных плоскостей и до выхода процесса; `shutdownGrace` (3 с) на него не распространяется.
   Окно даёт init-система: procd убивает через `term_timeout` (дефолт 5 с), launchd —
-  `ExitTimeOut` (20 с). `SIGKILL` посреди `post_stop` оставляет DNS на мёртвом tun.
+  `ExitTimeOut` (дефолт 20 с, наш plist ставит 50). `SIGKILL` посреди `post_stop` оставляет DNS на мёртвом tun.
   Поэтому шаблоны procd ставят `procd_set_param term_timeout 50`: закрытие ядра (до 31 с),
   бюджет хука по умолчанию и `shutdownGrace` ([182](../182-LXD_CORE_CLOSE_DEADLINE/SPEC.ru.md)
   правило 10), а

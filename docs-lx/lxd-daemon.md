@@ -573,7 +573,8 @@ DNS.
 **Stop budget.** Under SIGTERM `post_stop` runs before the control planes
 close. The init system sets the window: procd kills after `term_timeout`
 (default 5 s, the OpenWrt templates set 50), launchd after `ExitTimeOut`
-(20 s). A `SIGKILL` in the middle of `post_stop` leaves DNS pointing at a dead
+(default 20 s, `--service=install` sets 50; a service installed earlier gets it on
+the next install). A `SIGKILL` in the middle of `post_stop` leaves DNS pointing at a dead
 tun, so keep the script inside that window.
 
 **Windows:** the `hooks` key is accepted with a Warn and ignored (unix only).
