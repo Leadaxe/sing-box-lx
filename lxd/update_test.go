@@ -737,10 +737,10 @@ func TestUpdateWithoutStateRefuses(t *testing.T) {
 	}
 }
 
-// TestUpdateStaysInLine: the update takes the newest release of the running
-// version's line (major.minor), never one of another line, whichever was
-// published last (SPEC 129 §2.2 step 2).
-func TestUpdateStaysInLine(t *testing.T) {
+// TestUpdateLines: the latest stable release is taken whatever its line; with
+// --prerelease the newest of it and the releases of the running version's own
+// line, never an rc of another one (SPEC 129 §2.2 step 2).
+func TestUpdateLines(t *testing.T) {
 	const list = `[
 		{"tag_name":"v1.15.0-lx.1-rc.9","prerelease":true},
 		{"tag_name":"not-a-version","prerelease":false},
@@ -754,11 +754,14 @@ func TestUpdateStaysInLine(t *testing.T) {
 		code                    int
 		binary, output          string
 	}{
-		{"pre-release of the line", "1.14.3-lx.15", "1.14.3-lx.16", true, UpdateExitOK, "1.14.3-lx.17-rc.1", ""},
-		{"stable, another line is the latest", "1.14.3-lx.15", "1.15.0-lx.1", false, UpdateExitOK, "1.14.3-lx.16", "1.15.0-lx.1 is of another line"},
-		{"stable, up to date in the line", "1.14.3-lx.16", "1.15.0-lx.1", false, UpdateExitOK, "old core", "already up to date"},
-		{"a pre-release line without a stable release", "1.15.0-lx.1-rc.8", "1.14.3-lx.16", false, UpdateExitFailed, "old core", "no stable release of the 1.15 line"},
-		{"a pre-release line", "1.15.0-lx.1-rc.8", "1.14.3-lx.16", true, UpdateExitOK, "1.15.0-lx.1-rc.9", ""},
+		{"stable of the line", "1.14.3-lx.15", "1.14.3-lx.16", false, UpdateExitOK, "1.14.3-lx.16", ""},
+		{"stable of the next line", "1.14.3-lx.16", "1.15.0-lx.1", false, UpdateExitOK, "1.15.0-lx.1", ""},
+		{"rc of the line, not the newer rc of the next", "1.14.3-lx.15", "1.14.3-lx.16", true, UpdateExitOK, "1.14.3-lx.17-rc.1", ""},
+		{"only the next line has a newer rc", "1.14.3-lx.17-rc.1", "1.14.3-lx.16", true, UpdateExitOK, "old core", "already up to date"},
+		{"stable of the next line is newer than the rc", "1.14.3-lx.15", "1.15.0-lx.1", true, UpdateExitOK, "1.15.0-lx.1", ""},
+		{"rc line", "1.15.0-lx.1-rc.8", "1.14.3-lx.16", true, UpdateExitOK, "1.15.0-lx.1-rc.9", ""},
+		{"rc line without --prerelease", "1.15.0-lx.1-rc.8", "1.14.3-lx.16", false, UpdateExitFailed, "old core", "is newer than 1.14.3-lx.16 (pre-release builds: --prerelease)"},
+		{"not a release build", "unknown", "1.14.3-lx.16", true, UpdateExitOK, "1.14.3-lx.16", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			host, target := newFakeUpdateHost(t, []byte("x"), "1.14.3-lx.16")
