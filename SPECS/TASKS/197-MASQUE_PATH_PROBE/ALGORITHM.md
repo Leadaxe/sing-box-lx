@@ -47,7 +47,8 @@ Status: the owner's decision of 2026-12-22, smaller TCP packets over IPv6 instea
 - **S6.** Connections already open are not changed: neither when the path turns out to be wide nor when
   the tunnel opens again.
 - **S7.** Over HTTP/2 and HTTP/1.1 SYNs are not changed.
-- **S8.** When a connection becomes wide, the log gets one DEBUG line.
+- **S8.** When the connection whose sign is in force (S3) becomes wide, the log gets one DEBUG line. An old
+  connection living out next to a new one gives none, nor does it later, when its sign is in force again.
 
 ## 4. Invariants
 

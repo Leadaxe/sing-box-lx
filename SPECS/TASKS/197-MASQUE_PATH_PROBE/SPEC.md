@@ -75,6 +75,11 @@ size of the datagrams is not seen. With `udp_fragment: false` the dialer forbids
 - A path that narrowed in the middle of a QUIC connection.
 - A SYN without an MSS and a SYN with IPv6 extension headers are not changed.
 - On a path of exactly 1361 only one large probe may pass, and the size stays small.
+- On 1.15 a WARP node with `udp_fragment: false` may be slower than before these rules: quic-go no longer
+  reads its socket itself. There is no reading and sending in batches (GSO), no ECN marks and no socket
+  buffer sizes set by quic-go. The tunnel works, and quic-go still searches for the packet size of the
+  path. Without the key and with `true` nothing changes: there the socket was hidden from quic-go before
+  too.
 
 ## Log
 
@@ -83,7 +88,8 @@ size of the datagrams is not seen. With `udp_fragment: false` the dialer forbids
 | the QUIC connection became wide: `path carries full-size packets, new TCP connections over IPv6 use them` | 1.15 | DEBUG |
 | the same: `masque: the path carries datagrams from 1333 bytes, new TCP connections over IPv6 use full-size segments` | 1.14 | DEBUG |
 
-One line per QUIC connection.
+At most one line per QUIC connection. On 1.15 an old connection living out next to a new one gives none:
+it does not change the sign of the node.
 
 ## Acceptance
 
