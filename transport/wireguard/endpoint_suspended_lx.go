@@ -13,14 +13,16 @@ func (e *Endpoint) Suspended() bool {
 }
 
 // Suspend brings the WireGuard device down without closing it, stopping the
-// (junk) handshake machinery. Used by the selector guard to neutralise an
-// AmneziaWG endpoint when a group it detours through switches to a WireGuard
-// member. Idempotent — a nil device (never started / already closed) is a no-op.
+// (junk) handshake machinery. The protocol layer calls it whenever it puts the
+// endpoint to sleep: for the idle tick (SPEC 020), the build budget (SPEC
+// 097) and the manual switch (SPEC 106).
+// Idempotent; with no device (torn down, never built, closed) only the flag is
+// set.
 //
-// SPEC 020 reuses Suspend for idle-suspend: device.Down() closes the UDP socket,
-// which makes RoutineReceiveIncoming exit and release its bufsArrs (the dominant
-// per-endpoint heap / GC-scan holder, ~8 MB per recv-worker). The trade-off is
-// that Down zeroes the crypto session, so Resume pays a fresh handshake.
+// device.Down() closes the UDP socket, which makes RoutineReceiveIncoming exit
+// and release its bufsArrs (the dominant per-endpoint heap / GC-scan holder,
+// ~8 MB per recv-worker). The trade-off is that Down zeroes the crypto session,
+// so Resume pays a fresh handshake.
 //
 // The flag and the Down go under stateAccess together, as the pause handler
 // reads the flag and brings the device Up under it: a network wake that had read
