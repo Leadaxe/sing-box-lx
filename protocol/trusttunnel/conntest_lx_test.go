@@ -8,11 +8,13 @@ package trusttunnel
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/sagernet/sing-box/common/lxtrace"
+	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/transport/trusttunnel"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
@@ -115,4 +117,43 @@ func TestConnTestNoTraceLx(t *testing.T) {
 	}); allocs != 0 {
 		t.Fatalf("withConnTestLx allocates %v without a trace", allocs)
 	}
+}
+
+// The session's TLS handshake runs through the core's shared function: that is
+// where the connection test and lx.sniff_guard see it.
+func TestOutboundHandshakeSeenByConnTest(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			conn.Close()
+		}
+	}()
+	options := validOutboundOptions()
+	options.ServerPort = uint16(listener.Addr().(*net.TCPAddr).Port)
+	outbound, err := NewOutbound(context.Background(), nil, log.NewNOPFactory().Logger(), "tt", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outbound.(*Outbound).Close()
+	ctx, trace := traceCtxLx(false)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, err = outbound.DialContext(ctx, "tcp", M.ParseSocksaddr("192.0.2.1:80")); err == nil {
+		t.Fatal("dialed through a server that closes every connection")
+	}
+	stages := trace.Finish(err).Stages
+	for _, stage := range stages {
+		if stage.Kind == "tls" && attrLx(stage, "engine") != "" {
+			return
+		}
+	}
+	t.Fatalf("stages = %+v, want the handshake among them", stages)
 }
