@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/lxdatagram"
 	"github.com/sagernet/sing-box/common/lxsniffguard"
 	tf "github.com/sagernet/sing-box/common/tlsfragment"
@@ -70,29 +71,12 @@ func sniffGuardNodeOf(config Config) (node sniffGuardNode, ok bool) {
 	}
 }
 
-// sniffGuardPath is the path of a dialled conn: a kernel socket is the direct
-// path, otherwise the carrier recorded in the dial context; neither is an
-// unknown path, which the guard leaves alone.
-func sniffGuardPath(ctx context.Context, conn net.Conn) lxsniffguard.Path {
-	if lxdatagram.IsKernelSocket(conn) {
-		return lxsniffguard.Path{Direct: true}
-	}
-	if record := adapter.CarrierRecordFromContext(ctx); record != nil && record.Tag != "" {
-		return lxsniffguard.Path{CarrierType: record.Type, CarrierTag: record.Tag}
-	}
-	return lxsniffguard.Path{}
-}
-
 // withoutSniffGuardLx hides the sniff guard attempt and the carrier record of
 // a node's handshake from the DNS exchange that fetches its ECH config: the
 // TLS handshake of a DoH or DoT transport is not the node's own, and the
 // transport's detour is not the node's carrier.
 func withoutSniffGuardLx(ctx context.Context) context.Context {
-	ctx = lxsniffguard.WithoutAttempt(ctx)
-	if adapter.CarrierRecordFromContext(ctx) != nil {
-		ctx, _ = adapter.ContextWithCarrierRecord(ctx)
-	}
-	return ctx
+	return dialer.WithoutSniffGuardLx(ctx)
 }
 
 // sniffGuardConnLx returns the conn the handshake writes its ClientHello to.
@@ -129,7 +113,7 @@ func sniffGuardShapeLx(ctx context.Context, conn net.Conn, node sniffGuardNode, 
 		return conn
 	}
 	applicable := shapeable && (!node.chosen || attempt.Override())
-	decision := attempt.Decide(lxsniffguard.ProtoTLS, sniffGuardPath(ctx, conn), applicable)
+	decision := attempt.Decide(lxsniffguard.ProtoTLS, lxdatagram.GuardPath(conn, adapter.CarrierRecordFromContext(ctx)), applicable)
 	if !decision.Protect {
 		if decision.Override && (node.fragment || node.recordFragment) {
 			// The path is clean and the block overrides the node: no split,

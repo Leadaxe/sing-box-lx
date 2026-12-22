@@ -23,11 +23,11 @@ func (d *DetourDialer) recordCarrierLx(ctx context.Context, dialer N.Dialer) con
 	return lxsniffguard.WithoutAttempt(ctx)
 }
 
-// withoutSniffGuardLx hides the sniff guard attempt and the carrier record of
+// WithoutSniffGuardLx hides the sniff guard attempt and the carrier record of
 // a node's dial from the DNS exchange that resolves the node's server (lx:
 // SPEC 060): the TLS handshake of a DoH or DoT transport is not the node's
 // own, and the transport's detour is not the node's carrier.
-func withoutSniffGuardLx(ctx context.Context) context.Context {
+func WithoutSniffGuardLx(ctx context.Context) context.Context {
 	ctx = lxsniffguard.WithoutAttempt(ctx)
 	if adapter.CarrierRecordFromContext(ctx) != nil {
 		ctx, _ = adapter.ContextWithCarrierRecord(ctx)
