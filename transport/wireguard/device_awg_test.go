@@ -3,10 +3,19 @@
 package wireguard
 
 import (
+	"context"
+	"encoding/hex"
+	"math"
+	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/logger"
+	M "github.com/sagernet/sing/common/metadata"
+	"github.com/sagernet/sing/service/pause"
+	"github.com/sagernet/wireguard-go/device"
 
 	"github.com/stretchr/testify/require"
 )
@@ -139,10 +148,113 @@ func TestAwgIpcLinesQUICDynamicDecoy(t *testing.T) {
 	require.NotEmpty(t, ipcValue(t, lines, "i1"), "dns stays a static i1")
 }
 
+// Values that crash the process, take its memory or fit no datagram are a
+// config error naming the field (SPEC 008); everything that can work, or only
+// keeps this node from coming up, passes.
+func TestAwgIpcLinesSizeLimits(t *testing.T) {
+	t.Parallel()
+	for _, o := range []option.AmneziaWGOptions{
+		{Jc: 129},
+		{Jc: 1000, Jmax: 1280},
+		{Jc: 65535},
+		{Jc: 128, Jmax: 65535},
+		{Jc: 1, Jmax: 65535},
+		{Jmax: 70000}, // without jc no junk is built
+		{S1: 65379},
+		{S2: 65435},
+		{S3: 65535},
+		{S4: awgMaxTransportPadding},
+	} {
+		_, err := awgIpcLines(o)
+		require.NoError(t, err, "%+v", o)
+	}
+	for _, rejected := range []struct {
+		options option.AmneziaWGOptions
+		message string
+	}{
+		{option.AmneziaWGOptions{Jc: 65536}, "jc (65536) must be <= 65535"},
+		{option.AmneziaWGOptions{Jc: math.MaxUint32}, "jc (4294967295)"},
+		{option.AmneziaWGOptions{Jc: 129, Jmax: 65535}, "jc (129) * jmax (65535)"},
+		{option.AmneziaWGOptions{Jc: 65535, Jmax: 65535}, "jc (65535) * jmax (65535)"},
+		{option.AmneziaWGOptions{Jc: 1, Jmax: 65536}, "jmax (65536) must be <= 65535"},
+		{option.AmneziaWGOptions{S1: 65380}, "s1 (65380) must be <= 65379"},
+		{option.AmneziaWGOptions{S2: 65436}, "s2 (65436) must be <= 65435"},
+		{option.AmneziaWGOptions{S3: 65536}, "s3 (65536) must be <= 65535"},
+		{option.AmneziaWGOptions{S4: awgMaxTransportPadding + 1}, "s4 ("},
+		{option.AmneziaWGOptions{S4: math.MaxUint32}, "s4 (4294967295)"},
+	} {
+		_, err := awgIpcLines(rejected.options)
+		require.ErrorContains(t, err, "amneziawg: "+rejected.message)
+	}
+}
+
+// A value the handshake cannot complete with is a warning naming the field, not
+// an error: one dead node must not take the rest of the config with it.
+func TestAwgSizeWarnings(t *testing.T) {
+	t.Parallel()
+	const windowsBuffer = 2016
+	for _, c := range []struct {
+		options option.AmneziaWGOptions
+		buffer  uint32
+		message string // "" = no warning
+	}{
+		{option.AmneziaWGOptions{Jc: 1000, Jmax: 1280, S1: 1900, S2: 1900, S3: 65535}, 65535, ""},
+		{option.AmneziaWGOptions{Jc: 1, Jmax: 65507}, 65535, ""},
+		{option.AmneziaWGOptions{Jmax: 70000}, 65535, ""},
+		{option.AmneziaWGOptions{Jc: 1, Jmax: 65508}, 65535, "jmax (65508) is over 65507"},
+		{option.AmneziaWGOptions{S1: 65360}, 65535, "s1 (65360) is over 65359"},
+		{option.AmneziaWGOptions{S2: 65416}, 65535, "s2 (65416) is over 65415"},
+		{option.AmneziaWGOptions{S1: 5000, S2: 1924}, windowsBuffer, ""},
+		{option.AmneziaWGOptions{S2: 1925}, windowsBuffer, "s2 (1925) is over 1924"},
+	} {
+		_, err := awgIpcLines(c.options)
+		require.NoError(t, err, "%+v", c.options)
+		warnings := awgSizeWarnings(c.options, c.buffer)
+		if c.message == "" {
+			require.Empty(t, warnings, "%+v", c.options)
+			continue
+		}
+		require.Len(t, warnings, 1, "%+v", c.options)
+		require.Contains(t, warnings[0], "amneziawg: "+c.message)
+	}
+}
+
+// With the largest accepted s4 the device reads a TUN packet and queues a
+// keepalive behind the padding without leaving its buffer. Past the limit both
+// are a slice out of range, in the device's own goroutine for the TUN read.
+func TestAwgLargestTransportPaddingRuns(t *testing.T) {
+	lines, err := awgIpcLines(option.AmneziaWGOptions{S4: awgMaxTransportPadding})
+	require.NoError(t, err)
+
+	ctx := pause.ContextWithDefaultManager(context.Background())
+	self, peer := genKeypair(t), genKeypair(t)
+	peerAddr := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(reserveLoopbackUDPPort(t)))
+	bind := NewClientBind(ctx, logger.NOP(), loopbackDialer{}, M.SocksaddrFromNetIP(peerAddr), [3]uint8{})
+	tunDevice := newChannelTUN("wg", 1280)
+	dev := device.NewDevice(ctx, tunDevice, bind, device.NewLogger(device.LogLevelSilent, ""), 0)
+	defer dev.Close()
+	require.NoError(t, dev.IpcSet("private_key="+hex.EncodeToString(self.private[:])+lines+
+		"\npublic_key="+hex.EncodeToString(peer.public[:])+
+		"\nendpoint="+peerAddr.String()+
+		"\nallowed_ip=0.0.0.0/0"))
+	require.NoError(t, dev.Up())
+
+	packet := buildIPv4UDP(netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("10.0.0.2"), 1, 2, make([]byte, 64))
+	// the channel holds 16: the last sends return only once the reader took some
+	for range 32 {
+		select {
+		case tunDevice.inbound <- packet:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the TUN reader stopped")
+		}
+	}
+	dev.LookupPeer(peer.public).SendKeepalive()
+}
+
 // dns/stun/sip are single-packet static decoys: they fill i1 only, leaving i2
 // empty. (quic is generated per handshake and emits no static slot — see
 // TestAwgIpcLinesQUICDynamicDecoy.)
-func TestAwgIpcLinesNonSIPNoI2(t *testing.T) {
+func TestAwgIpcLinesStaticProfilesFillOnlyI1(t *testing.T) {
 	t.Parallel()
 	for _, o := range []option.AmneziaWGOptions{
 		{Id: "a.com", Ip: "dns"},

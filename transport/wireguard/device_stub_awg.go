@@ -3,6 +3,8 @@
 package wireguard
 
 import (
+	"math"
+
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -27,7 +29,7 @@ func awgIpcLines(o option.AmneziaWGOptions) (string, error) {
 // accepted passes through, the AWG 3.x "min-max" range is rejected like every
 // other AWG field.
 func awgKeepaliveSpec(keepalive option.AWGRange) (string, error) {
-	spec, err := keepalive.Spec()
+	spec, err := keepalive.SpecMax(math.MaxUint16)
 	if err != nil {
 		return "", err
 	}
@@ -41,4 +43,8 @@ func awgKeepaliveSpec(keepalive option.AWGRange) (string, error) {
 // decoy; awgIpcLines already rejected any AWG field.
 func awgDecoyFunc(o option.AmneziaWGOptions, logger log.ContextLogger) device.DecoyPacketsFunc {
 	return nil
+}
+
+// warnAWGSizes (no-AWG build): awgIpcLines already rejected any AWG field.
+func warnAWGSizes(o option.AmneziaWGOptions, logger log.ContextLogger) {
 }

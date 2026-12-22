@@ -97,6 +97,7 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 		return nil, err
 	}
 	ipcConf += awgLines
+	warnAWGSizes(options.AmneziaWG, options.Logger) // SPEC 008
 	// lx:end awg
 	var peers []peerConfig
 	for peerIndex, rawPeer := range options.Peers {
