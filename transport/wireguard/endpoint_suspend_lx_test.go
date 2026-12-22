@@ -10,7 +10,7 @@ import (
 )
 
 // TestOnPauseUpdated_wakeSkipsSuspendedDevice pins the SPEC 020/007 pause fix:
-// a device the protocol layer holds down (idle-suspend or AWG guard) must NOT be
+// a device the protocol layer holds down (idle-suspend, build budget or manual switch) must NOT be
 // brought Up by a device/network wake event. The endpoint here has a nil device,
 // so reaching e.device.Up() would nil-panic — the test passing at all proves the
 // suspended gate short-circuits first.
