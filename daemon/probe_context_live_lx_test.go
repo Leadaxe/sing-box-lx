@@ -14,10 +14,32 @@ import (
 
 	"github.com/sagernet/sing-box/daemon"
 	"github.com/sagernet/sing-box/include"
+
+	"google.golang.org/grpc"
 )
 
-// issue #96, end to end: the node test and the diagnostic fetch of the command protocol on
-// a started core trust the root from the `certificate` section and nothing else.
+// connectionTestStream keeps the result and the last target_tls stage of a connection test.
+type connectionTestStream struct {
+	grpc.ServerStream
+	ctx       context.Context
+	result    *daemon.ConnectionTestResult
+	targetTLS *daemon.ConnectionTestStage
+}
+
+func (s *connectionTestStream) Context() context.Context { return s.ctx }
+
+func (s *connectionTestStream) Send(event *daemon.ConnectionTestProgress) error {
+	if stage := event.GetStage(); stage != nil && stage.Kind == "target_tls" {
+		s.targetTLS = stage
+	}
+	if result := event.GetResult(); result != nil {
+		s.result = result
+	}
+	return nil
+}
+
+// issue #96, end to end: the node test, the diagnostic fetch and the connection test of the
+// command protocol on a started core trust the root from the `certificate` section and nothing else.
 func TestLxURLTestOutboundCertificate(t *testing.T) {
 	t.Chdir(t.TempDir()) // the started core writes its cache file into the working directory
 	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -64,6 +86,22 @@ func TestLxURLTestOutboundCertificate(t *testing.T) {
 			}
 			if !tc.wantTrust && !strings.Contains(fetched.Error, "certificate") {
 				t.Fatalf("diagnostic fetch accepted an untrusted root: %+v", fetched)
+			}
+			for _, tag := range []string{"leaf", ""} { // through the node, through the router
+				stream := &connectionTestStream{ctx: t.Context()}
+				if err := service.StartConnectionTest(&daemon.ConnectionTestRequest{OutboundTag: tag, Link: target.URL, Timeout: 3000}, stream); err != nil {
+					t.Fatal(err)
+				}
+				tested, targetTLS := stream.result, stream.targetTLS
+				if tested == nil || targetTLS == nil {
+					t.Fatalf("connection test: result %v, target_tls %v", tested, targetTLS)
+				}
+				if tc.wantTrust && (tested.RootCause != 0 || tested.HttpStatus != http.StatusNoContent) {
+					t.Fatalf("connection test refused the trusted root: %+v, target_tls %+v", tested, targetTLS)
+				}
+				if !tc.wantTrust && !strings.Contains(targetTLS.Error, "certificate") {
+					t.Fatalf("connection test accepted an untrusted root: %+v", targetTLS)
+				}
 			}
 		})
 	}

@@ -102,3 +102,20 @@ before `Finish`, bounded by 2 s for a client that stopped reading.
 **Checked.** `TestStartConnectionTest_ProxyHeaderWithSlowStream_LX`: a stream
 whose `Send` takes 30 ms keeps the emitter behind. Without the `Flush` call
 it fails with the message above on every run, with it it passes.
+
+## The target's certificate is verified as by the core (2026-12-22)
+
+**Before.** The HTTP client of the test used the system roots (on Android a
+default store made per call) and the system clock. A target with a root
+from the `certificate` section, or any https target on a router with a
+wrong clock and `ntp` configured, ended with a `FAILED` `target_tls` as the
+root cause, although the traffic went through. The same defect was fixed in
+`GetURLViaOutbound` on 2026-12-21
+([#96](https://github.com/Leadaxe/sing-box-lx/issues/96)), in a copy of the
+same code.
+
+**Now.** One constructor, `newProbeTransport`, serves both and takes the
+roots and the clock from the core context.
+
+**Checked.** `TestLxURLTestOutboundCertificate`, `TestLxProbeClock`: fail on
+the previous code.

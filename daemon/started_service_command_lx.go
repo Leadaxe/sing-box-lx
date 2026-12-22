@@ -4,7 +4,6 @@ package daemon
 
 import (
 	"context"
-	"crypto/tls"
 	"io"
 	"net"
 	"net/http"
@@ -14,19 +13,14 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/common/certificate"
 	"github.com/sagernet/sing-box/common/dnstrack"
 	"github.com/sagernet/sing-box/common/urltest"
 	C "github.com/sagernet/sing-box/constant"
 	dnsgroup "github.com/sagernet/sing-box/dns/transport/group"
-	"github.com/sagernet/sing-box/log"
-	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/protocol/group"
 	E "github.com/sagernet/sing/common/exceptions"
-	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
-	"github.com/sagernet/sing/common/ntp"
 	"github.com/sagernet/sing/service"
 
 	"google.golang.org/grpc"
@@ -221,41 +215,13 @@ func (s *StartedService) GetURLViaOutbound(ctx context.Context, request *GetURLV
 		return remoteAddr
 	}
 
-	transport := &http.Transport{
-		ForceAttemptHTTP2:   true,
-		TLSHandshakeTimeout: C.TCPTimeout,
-		DisableKeepAlives:   true, // a probe must not keep a socket (or a WG tunnel) alive afterwards
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			return detour.DialContext(ctx, network, M.ParseSocksaddr(addr))
-		},
+	transport, releaseTransport, err := newProbeTransport(boxService.ctx, func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return detour.DialContext(ctx, network, M.ParseSocksaddr(addr))
+	})
+	defer releaseTransport()
+	if err != nil {
+		return &GetURLViaOutboundResponse{Error: err.Error()}, nil
 	}
-	// The roots and the clock of the core (issue #96): a root from the `certificate`
-	// section is trusted here as it is by the traffic through the node. The core
-	// registers its store whenever the section is set, and always on Android.
-	if pool := adapter.RootPoolFromContext(boxService.ctx); pool != nil {
-		transport.TLSClientConfig = &tls.Config{
-			Time:    ntp.TimeFuncFromContext(boxService.ctx),
-			RootCAs: pool,
-		}
-	} else if C.IsAndroid {
-		// The system x509 pool is empty inside a mobile process, so HTTPS needs the same
-		// certificate store libbox's own HTTP client uses — without it every https:// probe
-		// would fail verification on Android regardless of the node.
-		store, err := certificate.NewStore(boxService.ctx, logger.NOP(), option.CertificateOptions{})
-		if err != nil {
-			return &GetURLViaOutboundResponse{Error: E.Cause(err, "initialize certificate store").Error()}, nil
-		}
-		// Same pattern as libbox NewHTTPClient: the store fills its pool at
-		// Initialize and releases it through the scope.
-		storeScope := adapter.NewScope(boxService.ctx, log.NewNOPFactory().Logger())
-		defer storeScope.Close()
-		err = store.Start(adapter.StartStateInitialize, storeScope)
-		if err != nil {
-			return &GetURLViaOutboundResponse{Error: E.Cause(err, "initialize certificate store").Error()}, nil
-		}
-		transport.TLSClientConfig = &tls.Config{RootCAs: store.Pool()}
-	}
-	defer transport.CloseIdleConnections()
 
 	// Redirects are followed as before; each hop is recorded (SPEC 058 §2.4) from
 	// the response that caused the next request. Its headers are budgeted later,

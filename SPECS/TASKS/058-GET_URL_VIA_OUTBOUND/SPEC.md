@@ -202,8 +202,9 @@ The same rules apply to the connection test response ([SPEC 139](../139-CONNECTI
   on a device without custom roots in the config".
 - **TLS roots and clock of the core**: when the core has a certificate store (the
   `certificate` section is set, or Android, where the core always has one), the
-  probe takes its pool and the NTP clock from the core context — a root from the
-  `certificate` section is trusted as it is by the traffic through the node
+  probe takes its pool from the core context — a root from the
+  `certificate` section is trusted as it is by the traffic through the node. The
+  NTP clock of the core is taken always, with or without a store
   ([issue #96](https://github.com/Leadaxe/sing-box-lx/issues/96), [HISTORY.md](HISTORY.md)).
   The per-call Android store above stays as a fallback for a core without one.
 - **Body reading**: `io.LimitReader(maxBytes+1)`; more read than the limit →

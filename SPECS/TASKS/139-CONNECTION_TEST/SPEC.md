@@ -230,6 +230,10 @@ func (s *ConnectionTestSession) Cancel()
   (owner's decision 2026-11-29). Headers are not written to stage attrs,
   the trace or the core log. The body limit stays `maxBytes`; a test
   without a body is `DEPTH_CONNECT`, not a separate field.
+- The certificate of the target is verified with the roots and the NTP
+  clock of the core, as in [SPEC 058](../058-GET_URL_VIA_OUTBOUND/SPEC.md):
+  a root from the `certificate` section is trusted, and `target_tls` does
+  not fail because the system clock is wrong while `ntp` is configured.
 - A redirect is not followed and the redirect chain is not collected: the
   next hop is a new connection to another host with its own DNS, rule and
   node, which this test did not trace. To follow it, the client starts a

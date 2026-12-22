@@ -17,15 +17,12 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/common/certificate"
 	"github.com/sagernet/sing-box/common/lxtrace"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/dns/transport/fakeip"
-	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	R "github.com/sagernet/sing-box/route/rule"
 	E "github.com/sagernet/sing/common/exceptions"
-	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
@@ -453,7 +450,7 @@ func (t *connectionTest) waitRouteClosed(wait time.Duration) {
 }
 
 // runHTTP is the test's HTTP client (as GetURLViaOutbound, 058): a per-call
-// transport with DisableKeepAlives, the certificate store on Android and a
+// transport with the roots and the clock of the core (newProbeTransport) and a
 // body clamp, plus httptrace for the target_tls / first_byte / http stages
 // (DEPTH_HTTP only; at DEPTH_ROUTE the client is just the payload).
 func (t *connectionTest) runHTTP(ctx context.Context, result *ConnectionTestResult, dial func(context.Context) (net.Conn, error)) {
@@ -473,31 +470,14 @@ func (t *connectionTest) runHTTP(ctx context.Context, result *ConnectionTestResu
 		httpRequest = httpRequest.WithContext(httptrace.WithClientTrace(httpRequest.Context(), t.clientTrace(ctx)))
 	}
 
-	transport := &http.Transport{
-		ForceAttemptHTTP2:   true,
-		TLSHandshakeTimeout: C.TCPTimeout,
-		DisableKeepAlives:   true,
-		DialContext: func(dialCtx context.Context, network, addr string) (net.Conn, error) {
-			return dial(dialCtx)
-		},
+	transport, releaseTransport, err := newProbeTransport(t.instance.ctx, func(dialCtx context.Context, _, _ string) (net.Conn, error) {
+		return dial(dialCtx)
+	})
+	defer releaseTransport()
+	if err != nil {
+		t.finishHTTPFailure(ctx, err)
+		return
 	}
-	if C.IsAndroid {
-		// The system x509 pool is empty inside a mobile process (058).
-		store, err := certificate.NewStore(t.instance.ctx, logger.NOP(), option.CertificateOptions{})
-		if err != nil {
-			t.finishHTTPFailure(ctx, E.Cause(err, "initialize certificate store"))
-			return
-		}
-		storeScope := adapter.NewScope(t.instance.ctx, log.NewNOPFactory().Logger())
-		defer storeScope.Close()
-		err = store.Start(adapter.StartStateInitialize, storeScope)
-		if err != nil {
-			t.finishHTTPFailure(ctx, E.Cause(err, "initialize certificate store"))
-			return
-		}
-		transport.TLSClientConfig = &tls.Config{RootCAs: store.Pool()}
-	}
-	defer transport.CloseIdleConnections()
 
 	client := &http.Client{
 		Transport: transport,
