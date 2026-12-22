@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
+
+	E "github.com/sagernet/sing/common/exceptions"
 )
 
 // The service hooks the command calls on every platform (SPEC 103); outside
@@ -24,8 +27,16 @@ func PrepareServiceHome(out io.Writer) error {
 }
 
 // CheckUserScope: install-user is served where it exists (a LaunchAgent) or
-// printed (linux).
+// printed (linux). A LaunchAgent is not installed by root: sudo keeps HOME, so
+// root would write into the caller's folder files the caller cannot use.
 func CheckUserScope() error {
+	return checkUserScope(runtime.GOOS, os.Geteuid())
+}
+
+func checkUserScope(goos string, euid int) error {
+	if goos == "darwin" && euid == 0 {
+		return E.New("--service=install-user must run without sudo: the agent and its files belong to the logged-in user, and root does not write into a user's folder; rerun it as that user: sing-box lxd --service=install-user")
+	}
 	return nil
 }
 
