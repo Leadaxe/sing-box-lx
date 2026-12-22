@@ -24,9 +24,9 @@ func TestQUICInitialBrowserFingerprint(t *testing.T) {
 	const sni = "www.google.com"
 
 	gen := func(ib string) (decodedInitial, int) {
-		spec, err := masqueI1(option.AmneziaWGOptions{Ip: "quic", Id: sni, Ib: ib})
-		require.NoError(t, err, "ib=%q", ib)
-		pkt := obfuscateCPS(t, spec)
+		packets := awgDecoyFunc(option.AmneziaWGOptions{Ip: "quic", Id: sni, Ib: ib}, nil)()
+		require.Len(t, packets, 1, "ib=%q", ib)
+		pkt := packets[0]
 		d := decryptInitial(t, pkt)
 		require.Equal(t, sni, extractSNI(t, d.clientHello), "ib=%q SNI (I4)", ib)
 		return d, len(pkt)

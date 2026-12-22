@@ -88,24 +88,18 @@ func awgIpcLines(o option.AmneziaWGOptions) (string, error) {
 		writeStr(key, spec)
 		return nil
 	}
-	// WireSock-style id/ip/ib masquerade is sugar over I1: masqueI1I2 generates
-	// the CPS string (i2 is always "" today). It returns "" when no masquerade
-	// is set, and errors on a conflict with an explicit I1 or on invalid
-	// id/ip/ib. The QUIC profile is generated per handshake instead (see
-	// masqueQUICDynamic / awgDecoyFunc).
+	// WireSock-style id/ip/ib masquerade is sugar over I1: masqueI1 generates
+	// the CPS string. It returns "" when no masquerade is set or when its decoy
+	// is generated per handshake (ip=quic, see awgDecoyFunc), and errors on a
+	// conflict with an explicit I1 or on invalid id/ip/ib. Every profile is one
+	// packet, so I2 stays the user's.
 	i1 := o.I1
-	i2 := o.I2
-	masque, masque2, err := masqueI1I2(o)
+	masque, err := masqueI1(o)
 	if err != nil {
 		return "", err
 	}
-	if masque != "" && !masqueQUICDynamic(o) {
+	if masque != "" {
 		i1 = masque
-		// Every sugar profile is single-packet today (i2 == ""); a user-supplied
-		// i2 next to the sugar stays the user's.
-		if masque2 != "" {
-			i2 = masque2
-		}
 	}
 
 	writeUint("jc", o.Jc)
@@ -124,7 +118,7 @@ func awgIpcLines(o option.AmneziaWGOptions) (string, error) {
 		}
 	}
 	writeStr("i1", i1)
-	writeStr("i2", i2)
+	writeStr("i2", o.I2)
 	writeStr("i3", o.I3)
 	writeStr("i4", o.I4)
 	writeStr("i5", o.I5)

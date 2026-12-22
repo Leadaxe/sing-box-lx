@@ -253,14 +253,13 @@ func readU16(t *testing.T, r io.Reader) uint16 {
 	return v
 }
 
-// genInitial generates the masquerade Initial and renders it to raw bytes via
-// the same CPS path the device uses (parse the <b> spec, emit bytes).
+// genInitial generates the masquerade Initial the way the device gets it: one
+// datagram from the per-handshake decoy generator.
 func genInitial(t *testing.T, sni string) []byte {
 	t.Helper()
-	spec, err := masqueI1(option.AmneziaWGOptions{Ip: "quic", Id: sni, Ib: "chrome"})
-	require.NoError(t, err)
-	pkt := obfuscateCPS(t, spec)
-	return pkt
+	packets := awgDecoyFunc(option.AmneziaWGOptions{Ip: "quic", Id: sni, Ib: "chrome"}, nil)()
+	require.Len(t, packets, 1)
+	return packets[0]
 }
 
 // §5.4 — size: packet ≈1250B, length field 1232.

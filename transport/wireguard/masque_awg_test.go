@@ -102,7 +102,12 @@ func TestMasqueI1DomainOptionalForNonQUIC(t *testing.T) {
 
 func TestMasqueProtocolCaseInsensitive(t *testing.T) {
 	t.Parallel()
-	s, err := masqueI1(option.AmneziaWGOptions{Id: "a.com", Ip: "QUIC", Ib: "Chrome"})
+	o := option.AmneziaWGOptions{Id: "a.com", Ip: "QUIC", Ib: "Chrome"}
+	s, err := masqueI1(o)
+	require.NoError(t, err)
+	require.Empty(t, s, "quic has no static CPS string")
+	require.NotNil(t, awgDecoyFunc(o, nil))
+	s, err = masqueI1(option.AmneziaWGOptions{Ip: "STUN"})
 	require.NoError(t, err)
 	require.NotEmpty(t, s)
 }
@@ -276,15 +281,13 @@ func TestMasqueSTUNRequestUniqueness(t *testing.T) {
 // --- SIP call setup: INVITE (i1) ---------------------------------------------
 
 // ip=sip is the first packet of a SIP call: i1 = a complete INVITE request
-// (Content-Length: 0, no body), a WHOLE valid SIP message on its own; i2 stays
-// empty (a 100 Trying is the server's answer, not the client's packet).
+// (Content-Length: 0, no body), a WHOLE valid SIP message on its own.
 func TestMasqueSIPInviteStructure(t *testing.T) {
 	t.Parallel()
 	const host = "pbx.example.com"
-	i1, i2, err := masqueI1I2(option.AmneziaWGOptions{Id: host, Ip: "sip"})
+	i1, err := masqueI1(option.AmneziaWGOptions{Id: host, Ip: "sip"})
 	require.NoError(t, err)
 	require.NotEmpty(t, i1, "i1 (INVITE) present")
-	require.Empty(t, i2, "i2 empty: the client does not send the server's 100 Trying")
 	invite := string(obfuscateCPS(t, i1))
 
 	assertSIPInvite(t, invite, host)
@@ -313,10 +316,9 @@ func TestMasqueSIPInviteStructure(t *testing.T) {
 // well-formed INVITE must still be produced.
 func TestMasqueSIPInviteNoID(t *testing.T) {
 	t.Parallel()
-	i1, i2, err := masqueI1I2(option.AmneziaWGOptions{Ip: "sip"})
+	i1, err := masqueI1(option.AmneziaWGOptions{Ip: "sip"})
 	require.NoError(t, err, "sip without id must succeed (pseudo-host generated)")
 	require.NotEmpty(t, i1)
-	require.Empty(t, i2)
 	invite := string(obfuscateCPS(t, i1))
 	assertSIPInvite(t, invite, "" /* any host */)
 }
