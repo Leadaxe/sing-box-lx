@@ -101,6 +101,10 @@ type updateEnv struct {
 	// over loopback. nil = the probe is unavailable; coreStatusSkip says why.
 	coreStatus     func() (CoreStatus, error)
 	coreStatusSkip string
+	// stateErr: the daemon's state directory or its daemon.json was not found,
+	// so neither the config nor the core can be checked. The update refuses
+	// before it changes anything.
+	stateErr error
 	// The low-space flow (update_lowspace.go). tempDir is where it stages,
 	// "" = os.TempDir(); memAvailable is the kernel's MemAvailable, ok=false
 	// when unknown; replaceProcess execs another binary in place of this
@@ -658,6 +662,16 @@ func runUpdate(env updateEnv, options UpdateOptions) (int, error) {
 		}
 	}
 
+	// Without the daemon's state neither its config nor its core can be
+	// checked, and a new version without a tunnel would stand. With
+	// --no-restart nothing is checked after the swap: that is the way past it.
+	if env.stateErr != nil && !options.NoRestart {
+		if !options.DryRun {
+			return UpdateExitFailed, env.stateErr
+		}
+		env.say("dry run: the update would refuse: %s", env.stateErr)
+	}
+
 	// 3. Room for one more copy beside the running one. The new binary's
 	// size is unknown until its tar header arrives, so the running one stands
 	// in here and the header is checked again before the write (step 4): a
@@ -941,8 +955,43 @@ func Update(options UpdateOptions, out io.Writer) (int, error) {
 	if err != nil {
 		return UpdateExitFailed, err
 	}
+	env.stateErr = checkUpdateStateDir(options.StateDir)
 	env.coreStatus, env.coreStatusSkip = coreProbe(options.StateDir)
 	return runUpdate(env, options)
+}
+
+// UpdateStateDir is the daemon's state directory for `lxd update`: the
+// --state-dir flag when given, else LXD_STATE_DIR, which the daemon gives
+// every named command (SPEC 128 §2.3), else the installed service's default
+// one. "" = not found.
+func UpdateStateDir(flag string, flagSet bool) string {
+	if flagSet {
+		return flag
+	}
+	if dir := os.Getenv("LXD_STATE_DIR"); dir != "" {
+		return dir
+	}
+	if dir, found := FindServiceStateDir(); found {
+		return dir
+	}
+	return ""
+}
+
+// checkUpdateStateDir says why the state directory cannot serve the checks
+// of the update, nil when it can.
+func checkUpdateStateDir(stateDir string) error {
+	const advice = "; pass the service's --state-dir, or replace the binary without the checks with --no-restart"
+	if stateDir == "" {
+		return E.New("the daemon's state directory was not found, its config and core cannot be checked", advice)
+	}
+	_, found, err := LoadDaemonConfig(stateDir)
+	if err != nil {
+		return E.Cause(err, "the daemon's config and core cannot be checked")
+	}
+	if !found {
+		return E.New("no daemon.json in ", stateDir, ", the daemon's core cannot be checked", advice)
+	}
+	return nil
 }
 
 // hostUpdateEnv is the real host behind updateEnv, without the core probe.

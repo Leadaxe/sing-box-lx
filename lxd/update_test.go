@@ -680,3 +680,59 @@ func TestCreateBinaryNotExecutable(t *testing.T) {
 		t.Fatal("a changed file must be refused")
 	}
 }
+
+// TestUpdateStateDir: the flag, then the daemon's LXD_STATE_DIR, before the
+// installed service's default (SPEC 129 §2.1).
+func TestUpdateStateDir(t *testing.T) {
+	t.Setenv("LXD_STATE_DIR", "/mnt/usb/lxd")
+	if got := UpdateStateDir("lxd-state", false); got != "/mnt/usb/lxd" {
+		t.Fatalf("started by the daemon: %q", got)
+	}
+	if got := UpdateStateDir("/other", true); got != "/other" {
+		t.Fatalf("--state-dir: %q", got)
+	}
+}
+
+// TestUpdateWithoutStateRefuses: an update whose core cannot be checked
+// changes nothing; --no-restart is the way past, a dry run only says so.
+func TestUpdateWithoutStateRefuses(t *testing.T) {
+	stateDir := t.TempDir()
+	for _, dir := range []string{"", stateDir} {
+		if err := checkUpdateStateDir(dir); err == nil || !strings.Contains(err.Error(), "--state-dir") {
+			t.Fatalf("%q: %v", dir, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(stateDir, daemonConfigFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkUpdateStateDir(stateDir); err == nil {
+		t.Fatal("a broken daemon.json must be refused")
+	}
+	if err := os.WriteFile(filepath.Join(stateDir, daemonConfigFile), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkUpdateStateDir(stateDir); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		options UpdateOptions
+		code    int
+		binary  string
+	}{
+		{UpdateOptions{}, UpdateExitFailed, "old core"},
+		{UpdateOptions{LowSpace: true}, UpdateExitFailed, "old core"},
+		{UpdateOptions{DryRun: true}, UpdateExitOK, "old core"},
+		{UpdateOptions{NoRestart: true}, UpdateExitOK, "new core"},
+	} {
+		host, target := newFakeUpdateHost(t, []byte("new core"), "1.14.3-lx.16")
+		env := host.env(target)
+		env.stateErr = checkUpdateStateDir("")
+		code, err := runUpdate(env, test.options)
+		if code != test.code || readTarget(t, target) != test.binary {
+			t.Fatalf("%+v: code %d err %v, binary %s", test.options, code, err, readTarget(t, target))
+		}
+		if test.options.DryRun && !strings.Contains(host.out.String(), "the update would refuse") {
+			t.Fatal(host.out.String())
+		}
+	}
+}
