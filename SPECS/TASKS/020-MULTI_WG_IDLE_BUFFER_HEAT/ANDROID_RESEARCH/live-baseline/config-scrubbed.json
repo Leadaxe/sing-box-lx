@@ -113,7 +113,7 @@
       "private_key": "<redacted>",
       "peers": [
         {
-          "address": "93.100.173.230",
+          "address": "203.0.113.20",
           "port": 51820,
           "public_key": "<redacted>",
           "allowed_ips": [
@@ -134,7 +134,7 @@
       "private_key": "<redacted>",
       "peers": [
         {
-          "address": "93.100.173.230",
+          "address": "203.0.113.20",
           "port": 51821,
           "public_key": "<redacted>",
           "allowed_ips": [
@@ -170,7 +170,7 @@
       "private_key": "<redacted>",
       "peers": [
         {
-          "address": "212.232.78.237",
+          "address": "203.0.113.40",
           "port": 51820,
           "public_key": "<redacted>",
           "allowed_ips": [
