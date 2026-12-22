@@ -163,7 +163,7 @@ Reloading the job. `launchctl bootout` returns as soon as the request is accepte
 a live core unloads for a few more seconds: about 3 s in the live check of 2026-09-24.
 `bootstrap` fails in this window with `Bootstrap failed: 5: Input/output error` (in the launchd log —
 `37: Operation already in progress`), and the service stays unloaded. So after bootout install
-waits for the job to disappear: `launchctl print` → not found, polled every 250 ms, up to 10 s,
+waits for the job to disappear: `launchctl print` → not found, polled every 250 ms, up to 55 s,
 with the message `waiting for the old service to unload (Ns)`. Then it does bootstrap and
 repeats it for up to 10 s on "already in progress" / "Input/output error" errors; other bootstrap
 errors are final.
