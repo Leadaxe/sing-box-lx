@@ -484,9 +484,7 @@ func (s *URLTest) networkChangedLx() {
 	signals := s.networkSignals.Add(1)
 	if group := s.group; group != nil {
 		group.penaltyResetAll()
-		group.runs.access.Lock()
-		group.runs.signals = signals
-		group.runs.access.Unlock()
+		group.runs.noteSignals(signals)
 	}
 }
 
