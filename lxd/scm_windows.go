@@ -31,6 +31,9 @@ const (
 	windowsServiceSDDL = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x2008d;;;AU)"
 	// scmSettle bounds each wait for a state change.
 	scmSettle = 30 * time.Second
+	// scmStopSettle is the same for a stop, which may take as long as the
+	// daemon allows itself.
+	scmStopSettle = serviceStopLimit + 5*time.Second
 )
 
 // scmServiceInfo is what status reads about the service.
@@ -162,7 +165,7 @@ func stopAndWait(out io.Writer, service *mgr.Service) error {
 			return E.Cause(err, "stop service ", service.Name)
 		}
 	}
-	return waitState(out, service, svc.Stopped, "stopping")
+	return waitState(out, service, svc.Stopped, "stopping", scmStopSettle)
 }
 
 func (scm systemSCM) start(out io.Writer, name string) error {
@@ -175,12 +178,12 @@ func (scm systemSCM) start(out io.Writer, name string) error {
 	if err = service.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 		return E.Cause(err, "start service ", name)
 	}
-	return waitState(out, service, svc.Running, "starting")
+	return waitState(out, service, svc.Running, "starting", scmSettle)
 }
 
 // waitState polls until the service reaches state, telling the operator
-// every second, up to scmSettle.
-func waitState(out io.Writer, service *mgr.Service, state svc.State, doing string) error {
+// every second, up to settle.
+func waitState(out io.Writer, service *mgr.Service, state svc.State, doing string, settle time.Duration) error {
 	started := time.Now()
 	lastNotice := 0
 	for {
@@ -196,8 +199,8 @@ func waitState(out io.Writer, service *mgr.Service, state svc.State, doing strin
 				", service exit code ", status.ServiceSpecificExitCode, "); see its log")
 		}
 		waited := time.Since(started)
-		if waited >= scmSettle {
-			return E.New("service ", service.Name, " did not finish ", doing, " within ", scmSettle, " (state ", uint32(status.State), ")")
+		if waited >= settle {
+			return E.New("service ", service.Name, " did not finish ", doing, " within ", settle, " (state ", uint32(status.State), ")")
 		}
 		if seconds := int(waited / time.Second); seconds > lastNotice {
 			lastNotice = seconds

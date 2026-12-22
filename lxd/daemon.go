@@ -235,6 +235,7 @@ func Run(ctx context.Context, options Options) error {
 	control.tailscaleGC = newTailscaleGC(stateStore, options.TailscaleStateRetentionDays, options.TaildropRetentionDays, nil)
 	// Every close of the core from here on is bounded (SPEC 182).
 	control.closeDeadline = newCloseDeadline(stateStore)
+	control.closeDeadline.exit = exitDaemon
 	defer control.closeDeadline.install()()
 	if len(options.Commands) > 0 {
 		if commandsSupported {
