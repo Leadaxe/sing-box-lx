@@ -86,9 +86,11 @@ func generateIdentity(commonName string, timeNow time.Time) (*identity, error) {
 // transient IO failure must fail the boot, not silently mint a new fingerprint
 // and void every pin the launchers hold.
 //
-// Half a pair — one file missing or empty — is what a first start cut short
-// leaves behind. With no client enrolled nobody holds the fingerprint, and a
-// new pair is made; with clients enrolled the boot fails.
+// A broken pair — one file missing or empty, or a key that is not the
+// certificate's — is what a first start cut short leaves behind, the latter
+// when the start that repairs half a pair is cut short too. With no client
+// enrolled nobody holds the fingerprint, and a new pair is made; with clients
+// enrolled the boot fails.
 func loadOrCreateServerIdentity(dir string, timeNow time.Time) (*identity, error) {
 	stateStore := &store{dir: dir}
 	certPath := filepath.Join(dir, "server_cert.pem")
@@ -101,22 +103,28 @@ func loadOrCreateServerIdentity(dir string, timeNow time.Time) (*identity, error
 	if err != nil {
 		return nil, E.Cause(err, "read server key")
 	}
-	if certPEM != "" && keyPEM != "" {
-		return identityFromPEM([]byte(certPEM), []byte(keyPEM))
-	}
-	if certExists || keyExists {
-		missing, other := certPath, keyPath
-		if certPEM != "" {
-			missing, other = keyPath, certPath
+	damage := ""
+	switch {
+	case certPEM != "" && keyPEM != "":
+		loaded, err := identityFromPEM([]byte(certPEM), []byte(keyPEM))
+		if err == nil || !keyOfAnotherCert([]byte(certPEM), []byte(keyPEM)) {
+			return loaded, err
 		}
+		damage = keyPath + " is not the key of " + certPath
+	case certPEM != "":
+		damage = keyPath + " is missing or empty"
+	case certExists || keyExists:
+		damage = certPath + " is missing or empty"
+	}
+	if damage != "" {
 		enrolled, err := stateStore.LoadClients()
 		if err != nil {
-			return nil, E.Cause(err, "server identity: ", missing, " is missing or empty")
+			return nil, E.Cause(err, "server identity: ", damage)
 		}
 		if len(enrolled) > 0 {
-			return nil, E.New("server identity: ", missing, " is missing or empty, and the enrolled clients pin this identity — restore the file, or delete ", other, " and ", missing, " to mint a new identity and pair the clients again")
+			return nil, E.New("server identity: ", damage, ", and the enrolled clients pin this identity — restore the file, or delete ", certPath, " and ", keyPath, " to mint a new identity and pair the clients again")
 		}
-		log.Warn("lxd: server identity: ", missing, " is missing or empty; no client is enrolled, making a new pair")
+		log.Warn("lxd: server identity: ", damage, "; no client is enrolled, making a new pair")
 	}
 	created, err := generateIdentity("sing-box-lxd", timeNow)
 	if err != nil {
@@ -129,6 +137,30 @@ func loadOrCreateServerIdentity(dir string, timeNow time.Time) (*identity, error
 		return nil, E.Cause(err, "persist server cert")
 	}
 	return created, nil
+}
+
+// keyOfAnotherCert reports a certificate and a key that both read well and do
+// not belong together. A file that does not parse is something else, and is
+// left for the operator to look at.
+func keyOfAnotherCert(certPEM, keyPEM []byte) bool {
+	certDER, err := decodeCertPEM(certPEM)
+	if err != nil {
+		return false
+	}
+	cert, err := x509.ParseCertificate(certDER)
+	if err != nil {
+		return false
+	}
+	block, _ := pem.Decode(keyPEM)
+	if block == nil {
+		return false
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return false
+	}
+	key, isECDSA := parsed.(*ecdsa.PrivateKey)
+	return isECDSA && !key.PublicKey.Equal(cert.PublicKey)
 }
 
 func identityFromPEM(certPEM, keyPEM []byte) (*identity, error) {

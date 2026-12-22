@@ -118,6 +118,15 @@ func TestServerIdentityHalfPairRecreated(t *testing.T) {
 		"cert only":  func(certPath, keyPath string) error { return os.Remove(keyPath) },
 		"empty cert": func(certPath, keyPath string) error { return os.Truncate(certPath, 0) },
 		"empty key":  func(certPath, keyPath string) error { return os.Truncate(keyPath, 0) },
+		// The start that repairs "cert only" writes the new key and is cut
+		// short before the certificate.
+		"key of another pair": func(certPath, keyPath string) error {
+			other, err := generateIdentity("other", time.Now())
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(keyPath, other.keyPEM, 0o600)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -167,6 +176,22 @@ func TestServerIdentityHalfPairKeptForClients(t *testing.T) {
 	}
 	if keyAfter, _ := os.ReadFile(keyPath); !bytes.Equal(keyBefore, keyAfter) {
 		t.Fatal("the key was rewritten on a refused load")
+	}
+
+	// The same for a certificate and a key that do not belong together.
+	other, err := generateIdentity("other", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(certPath, other.certPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = loadOrCreateServerIdentity(dir, time.Now())
+	if err == nil || !strings.Contains(err.Error(), keyPath+" is not the key of "+certPath) {
+		t.Fatal("a mismatched pair with clients enrolled must refuse and say why, got:", err)
+	}
+	if certAfter, _ := os.ReadFile(certPath); !bytes.Equal(other.certPEM, certAfter) {
+		t.Fatal("the certificate was rewritten on a refused load")
 	}
 }
 
