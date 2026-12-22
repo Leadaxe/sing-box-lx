@@ -501,7 +501,8 @@ actual path, not the expected one.
     nodes it uses up the quota, and idle WG/AWG endpoints wake up. At most 4 tests
     run at once. A client that keeps the stream open but does not read it
     for 30 s loses the test: the call ends with `DeadlineExceeded` and the
-    slot is free again. The same holds for the routed STUN test (§3.5).
+    slot is free again. The same holds for the routed STUN test (§3.5)
+    and the routed network quality test (§3.6).
 11. **One overall timeout.** When it expires, unfinished stages become
     `FAILED` with cause `timeout`; the root is the deepest of them.
 12. **Without a test the production path pays nothing** except checking
@@ -724,7 +725,7 @@ a nil-safe call that costs one `ctx.Value` check without a trace:
 | `protocol/group/urltest.go` (hotfix) | 1 | `selectedOutbound*` behind `selectedAccess`: a data race exposed by [SPEC 136](../136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md), registered in [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md); removed by the sync [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) — upstream 37fffa325 made both fields atomic |
 | `dns/transport/fakeip/store.go` | 2 | 1 line in `Create` (pool-wrap counter; per new address one weak pointer and one map read, no trace needed) |
 | `daemon/started_service.go` | §3.5 | 1 block in `StartSTUNTest`: an empty tag hands the call to the lx handler (a stub without the tag returns "not handled") |
-| `daemon/started_service.go` | §3.6 | 1 block in `StartNetworkQualityTest`: with an empty tag the dialer and the test slot come from the lx file (a stub without the tag returns "not handled"). Proto, libbox, the CLI and `common/networkquality` do not change |
+| `daemon/started_service.go` | §3.6 | 2 blocks in `StartNetworkQualityTest`: with an empty tag the test runs on a guarded stream (§5.10), and the dialer and the test slot come from the lx file (a stub without the tag returns "not handled"). Proto, libbox, the CLI and `common/networkquality` do not change |
 | `dns/transport/https.go`, `dns/transport/quic/http3.go` | 2 | 2 lines each where the exchange takes its client: under `fresh` a one-off DoH / DoH3 client, closed after the exchange (their connections live in the HTTP client, not in the pool); 1 changed line in `https.go`: a fresh query's timeout does not reset the production client |
 
 A consumer-side alternative does not exist: the route decision, sniffing,

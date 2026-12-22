@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -15,15 +16,19 @@ import (
 // counts as gone (SPEC 139 §5.10). A slow client is not cut: it lets each Send through.
 var streamStallTimeout = 30 * time.Second
 
-// guardedStream notes the Send in flight for runGuardedStream. Sends of a test never
-// overlap: each test serializes them.
+// guardedStream notes the Send in flight for runGuardedStream. Sends do not overlap: the
+// network quality test reports both directions from goroutines of their own, and gRPC
+// allows one sender at a time.
 type guardedStream[T any] struct {
 	grpc.ServerStreamingServer[T]
+	access      sync.Mutex
 	created     time.Time
 	sendingFrom atomic.Int64 // since created, plus one; 0 — no Send in flight
 }
 
 func (s *guardedStream[T]) Send(message *T) error {
+	s.access.Lock()
+	defer s.access.Unlock()
 	s.sendingFrom.Store(int64(time.Since(s.created)) + 1)
 	defer s.sendingFrom.Store(0)
 	return s.ServerStreamingServer.Send(message)

@@ -1520,6 +1520,11 @@ func (s *StartedService) StartNetworkQualityTest(
 	request *NetworkQualityTestRequest,
 	server grpc.ServerStreamingServer[NetworkQualityTestProgress],
 ) error {
+	// lx:begin SPEC 139 §5.10 — a client that stops reading does not keep the test slot
+	if handled, lxErr := s.guardNetworkQualityTestLx(request, server); handled {
+		return lxErr
+	}
+	// lx:end SPEC 139
 	err := s.waitForStarted(server.Context())
 	if err != nil {
 		return err

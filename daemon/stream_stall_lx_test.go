@@ -31,6 +31,13 @@ func (s *stalledSTUNStream) Send(*STUNTestProgress) error {
 	return s.ctx.Err()
 }
 
+type stalledNQStream struct{ *recordingNQStream }
+
+func (s *stalledNQStream) Send(*NetworkQualityTestProgress) error {
+	<-s.ctx.Done()
+	return s.ctx.Err()
+}
+
 func TestStalledClientFreesTheSlot_LX(t *testing.T) {
 	previous := streamStallTimeout
 	streamStallTimeout = 300 * time.Millisecond
@@ -40,6 +47,8 @@ func TestStalledClientFreesTheSlot_LX(t *testing.T) {
 	}))
 	defer server.Close()
 	stunStand := stunService(t, stunTestConfig(""))
+	nqPort, _ := startNQServer(t, "nq.test")
+	nqStand := nqService(t, nqTestConfig)
 
 	for _, testCase := range []struct {
 		name string
@@ -50,6 +59,9 @@ func TestStalledClientFreesTheSlot_LX(t *testing.T) {
 		}},
 		{"stun", func(ctx context.Context) error {
 			return stunStand.StartSTUNTest(&STUNTestRequest{Server: "reject.stun.test:1"}, &stalledSTUNStream{newRecordingSTUNStream(ctx)})
+		}},
+		{"network quality", func(ctx context.Context) error {
+			return nqStand.StartNetworkQualityTest(nqRequest(nqPort), &stalledNQStream{newRecordingNQStream(ctx)})
 		}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -66,7 +78,7 @@ func TestStalledClientFreesTheSlot_LX(t *testing.T) {
 				t.Fatal("the handler waits for a client that does not read")
 			}
 			cancel() // what gRPC does when the handler returns
-			for deadline := time.Now().Add(5 * time.Second); len(connectionTestSlots) != 0; time.Sleep(10 * time.Millisecond) {
+			for deadline := time.Now().Add(5 * time.Second); len(connectionTestSlots) != 0 || len(networkQualityTestSlot) != 0; time.Sleep(10 * time.Millisecond) {
 				if time.Now().After(deadline) {
 					t.Fatal("the slot of the test is still taken")
 				}
