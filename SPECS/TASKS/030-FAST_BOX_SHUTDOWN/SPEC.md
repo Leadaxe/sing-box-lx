@@ -184,7 +184,8 @@ client-side backstop on top of `box.Close`, not part of this spec.
 | `protocol/wireguard/endpoint_quiesce_lx.go` | 1+2 | `QuiesceForShutdown()`: `closing=true`, `budget.Notify()`, a call to the transport. |
 | `transport/wireguard/endpoint_quiesce_lx.go` | 1 | `QuiesceForShutdown()`: `device.Down()` asynchronously under `stateAccess`, as upstream's pause handler; the device is not closed. Also `quiesced`, which `updateNetworkPause` in `endpoint.go` checks before `Up` (a `// lx:` insert). |
 | `box.go` (`Close`) | 1 | A call `s.router.QuiesceForShutdown()` at the start of `Close`, before the managers. |
-| `protocol/wireguard/endpoint.go` | 2 | A field `closing atomic.Bool`; set in `Close()` before `resumeMu.Lock()`; `resumeOnDial` checks it on the fast path and under the lock and returns `false` (do not wake). |
+| `protocol/wireguard/endpoint.go` | 2 | A field `closing atomic.Bool`; set in `Close()` before `resumeMu.Lock()` |
+| `protocol/wireguard/endpoint_idle_lx.go` | 2 | `resumeOnDial` checks `closing` on the fast path and under the lock and returns `false` (do not wake). |
 | `adapter/endpoint/manager_close_lx.go` (since SPEC 117 — per-endpoint scope) | 4 | The sequential loop → `task.Group` with `Concurrency(8)`, `Run` (without FastFail: all closes are joined). |
 | `common/lxclosewatch/watchdog.go` | 5 | The watchdog: a timer for the threshold, a callback "who has not returned yet", a `runtime.Stack(all)` dump in chunks of ≤ 3 KiB at line boundaries, a `completed after` record, a process-wide cooldown. |
 | `adapter/endpoint/manager_close_lx.go`, `manager.go` (lx block `fast-close`) | 5 | The watchdog around `task.Group.Run`; `endpointClosers` carry a tag next to the scope to name the unclosed endpoints. |

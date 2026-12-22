@@ -184,7 +184,8 @@ teardown и не пропускает ни одного шага закрыти�
 | `protocol/wireguard/endpoint_quiesce_lx.go` | 1+2 | `QuiesceForShutdown()`: `closing=true`, `budget.Notify()`, вызов транспорта. |
 | `transport/wireguard/endpoint_quiesce_lx.go` | 1 | `QuiesceForShutdown()`: `device.Down()` асинхронно под `stateAccess`, как апстримный обработчик паузы; устройство не закрывается. Ещё `quiesced`, который `updateNetworkPause` в `endpoint.go` проверяет перед `Up` (вставка `// lx:`). |
 | `box.go` (`Close`) | 1 | Вызов `s.router.QuiesceForShutdown()` в начале `Close`, до менеджеров. |
-| `protocol/wireguard/endpoint.go` | 2 | Поле `closing atomic.Bool`; ставится в `Close()` до `resumeMu.Lock()`; `resumeOnDial` проверяет его на fast-path и под lock, возвращает `false` (не будить). |
+| `protocol/wireguard/endpoint.go` | 2 | Поле `closing atomic.Bool`; ставится в `Close()` до `resumeMu.Lock()` |
+| `protocol/wireguard/endpoint_idle_lx.go` | 2 | `resumeOnDial` проверяет `closing` на fast-path и под lock, возвращает `false` (не будить). |
 | `adapter/endpoint/manager_close_lx.go` (с SPEC 117 — per-endpoint scope) | 4 | Последовательный цикл → `task.Group` с `Concurrency(8)`, `Run` (без FastFail: все closes джойнятся). |
 | `common/lxclosewatch/watchdog.go` | 5 | Сторож: таймер на порог, коллбэк «кто ещё не вернулся», дамп `runtime.Stack(all)` кусками ≤ 3 КиБ по границам строк, запись `completed after`, процессный кулдаун. |
 | `adapter/endpoint/manager_close_lx.go`, `manager.go` (lx-блок `fast-close`) | 5 | Сторож вокруг `task.Group.Run`; `endpointClosers` несут тег рядом со scope'ом, чтобы назвать незакрытые endpoint'ы. |
