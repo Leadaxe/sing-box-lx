@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — the upstream `cachefile` holds `cache.db` until the last step of `Scope.Close`; a hung Box of the same process breaks the next start |
-| Status | D (done) — released in `v1.14.4-lx.28`; 2026-11-01: code and units are in the tree (five tests on that date, two of them red without the hooks; four now); not run on a device; closed by the owner 2026-11-14. Sync [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): the FakeIP half is removed — upstream `e13e6ce67` writes the metadata synchronously at reservation and does not erase it on read, so `Release` only closes the file and removes the registration, there is no metadata seeding and no test for `FakeIPSaveMetadataAsync`; we keep the in-process takeover of `cache.db` |
+| Status | D (done) — released in `v1.14.4-lx.28`; 2026-11-01: code and units are in the tree (five tests on that date, two of them red without the hooks; five now); not run on a device; closed by the owner 2026-11-14. Sync [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): the FakeIP half is removed — upstream `e13e6ce67` writes the metadata synchronously at reservation and does not erase it on read, so `Release` only closes the file and removes the registration, there is no metadata seeding and no test for `FakeIPSaveMetadataAsync`; we keep the in-process takeover of `cache.db` |
 | Branch | `lx` |
 | Build tag | — (the `experimental/cachefile` core, always built) |
 | Source | [issue #61](https://github.com/Leadaxe/sing-box-lx/issues/61): LxBox on Android, `Failed to start service: start or reload service: initialize cache-file: timeout`; users were helped by force-stop and "reset DNS cache" (deleting the file) |
@@ -84,6 +84,9 @@ The wait loop stays as protection against a foreign process.
 If two Boxes live at the same time (the VPN and an LxBox probe by mistake),
 the older one loses the cache: writes — `ErrClosed`, reads — empty
 values, as `Load*` behave on an error anyway; it cannot corrupt the file.
+Delayed writes (the DNS cache and `rdrc` gather in a queue and are flushed in one
+batch) are dropped by `Flush` of such an instance: there is nowhere to write them, they do
+not go back into the queue.
 This matches the app's rule "the VPN matters more than a probe session".
 
 ### 2.4 What was rejected
@@ -113,6 +116,8 @@ merge: a conflict in `Start`/`start` of cachefile = check against §2.
     on three paths, `resetDB` after release does not reopen the file (a fresh
     `bbolt.Open` on the path passes).
   - `TestNormalCloseUnregisters` — `scope.Close()` removes the registration.
+  - `TestReleasedInstanceDropsPendingWrites` — delayed DNS writes of an instance without the file
+    are dropped with no warnings and no retries. Without the change in `Flush` — red.
 - `go test -race ./experimental/cachefile/` — green; the package is added to
   lx-ci (the step "wireguard endpoint, route, close watchdog, startclose
   stands"), before that CI did not run its tests.
@@ -125,5 +130,6 @@ merge: a conflict in `Start`/`start` of cachefile = check against §2.
 
 - `experimental/cachefile/release_lx.go` — the registry, `takeOverPath`, `Release` (new)
 - `experimental/cachefile/cache.go` — the `releaseState` field, `scope.Add(c.Release)`, `takeOverPath`/`registerCacheFile` in `start`, the flag in `view`/`batch`/`update`/`resetDB` (`// lx: SPEC 147`)
-- `experimental/cachefile/release_lx_test.go` — four tests (new)
+- `experimental/cachefile/pending.go` — dropping the queue at the start of `Flush` (`// lx: SPEC 147`)
+- `experimental/cachefile/release_lx_test.go` — five tests (new)
 - `.github/workflows/lx-ci.yml` — the package in the list of the race run

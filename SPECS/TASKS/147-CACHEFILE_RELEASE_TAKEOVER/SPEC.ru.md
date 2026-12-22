@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | B (bug) — апстримный `cachefile` держит `cache.db` до последнего шага `Scope.Close`; зависший Box того же процесса ломает следующий старт |
-| Статус | D (done) — выпущено в `v1.14.4-lx.28`; 2026-11-01: код и юниты в дереве (на ту дату пять тестов, два из них красные без хуков; сейчас четыре); на устройстве не прогонялось; закрыта владельцем 2026-11-14. Синк [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): FakeIP-половина снята — апстрим `e13e6ce67` пишет метаданные синхронно при резервировании и не стирает их при чтении, поэтому `Release` только закрывает файл и снимает регистрацию, засева метаданных и теста на `FakeIPSaveMetadataAsync` нет; перехват `cache.db` внутри процесса держим |
+| Статус | D (done) — выпущено в `v1.14.4-lx.28`; 2026-11-01: код и юниты в дереве (на ту дату пять тестов, два из них красные без хуков; сейчас пять); на устройстве не прогонялось; закрыта владельцем 2026-11-14. Синк [166](../051-UPSTREAM_MERGES/HISTORY.md#sync-166) (2026-11-26): FakeIP-половина снята — апстрим `e13e6ce67` пишет метаданные синхронно при резервировании и не стирает их при чтении, поэтому `Release` только закрывает файл и снимает регистрацию, засева метаданных и теста на `FakeIPSaveMetadataAsync` нет; перехват `cache.db` внутри процесса держим |
 | Ветка | `lx` |
 | Build-tag | — (ядро `experimental/cachefile`, собирается всегда) |
 | Источник | [issue #61](https://github.com/Leadaxe/sing-box-lx/issues/61): LxBox на Android, `Failed to start service: start or reload service: initialize cache-file: timeout`; пользователям помогали force-stop и «сброс DNS-кэша» (удаление файла) |
@@ -70,7 +70,8 @@
 
 Если два Box живут одновременно (VPN и проба LxBox по ошибке), старший теряет кеш:
 записи — `ErrClosed`, чтения — пустые значения, как `Load*` и так ведут себя при ошибке; файл
-он испортить не может. Это совпадает с правилом приложения «VPN важнее пробной сессии».
+он испортить не может. Отложенные записи (DNS-кэш и `rdrc` копятся в очереди и сбрасываются
+пачкой) `Flush` такого экземпляра отбрасывает: писать их некуда, в очередь они не возвращаются. Это совпадает с правилом приложения «VPN важнее пробной сессии».
 
 ### 2.4 Что отвергнуто
 
@@ -95,6 +96,8 @@
   - `TestReleaseIdempotentAndResetDBNoop` — двойной `Release()`, `ErrClosed` на трёх путях,
     `resetDB` после release не переоткрывает файл (свежий `bbolt.Open` на путь проходит).
   - `TestNormalCloseUnregisters` — `scope.Close()` снимает регистрацию.
+  - `TestReleasedInstanceDropsPendingWrites` — отложенные записи DNS у экземпляра без файла
+    отбрасываются без предупреждений и повторов. Без правки в `Flush` — красный.
 - `go test -race ./experimental/cachefile/` — зелёный; пакет добавлен в lx-ci (шаг
   «wireguard endpoint, route, close watchdog, startclose stands»), до этого CI его тесты не запускал.
 - Устройство (LxBox): проба → стоп с закрытием дольше 3 с → сразу старт VPN → без
@@ -105,5 +108,6 @@
 
 - `experimental/cachefile/release_lx.go` — реестр, `takeOverPath`, `Release` (новый)
 - `experimental/cachefile/cache.go` — поле `releaseState`, `scope.Add(c.Release)`, `takeOverPath`/`registerCacheFile` в `start`, флаг в `view`/`batch`/`update`/`resetDB` (`// lx: SPEC 147`)
-- `experimental/cachefile/release_lx_test.go` — четыре теста (новый)
+- `experimental/cachefile/pending.go` — отбрасывание очереди в начале `Flush` (`// lx: SPEC 147`)
+- `experimental/cachefile/release_lx_test.go` — пять тестов (новый)
 - `.github/workflows/lx-ci.yml` — пакет в списке race-прогона
