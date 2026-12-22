@@ -677,6 +677,10 @@ func GenerateSecret() (string, error) {
 	return hex.EncodeToString(buf[:]), nil
 }
 
+// DefaultListen is where a daemon listens without api.listen, plain h2c and
+// no secret: the CLI starts it there and `lxd update` asks it there.
+const DefaultListen = "127.0.0.1:9091"
+
 // FindServiceStateDir returns the state directory of an installed service:
 // the first scope (system, then user) whose daemon.json exists. found=false
 // when neither scope has one. Used by the `client` subcommands and uninstall

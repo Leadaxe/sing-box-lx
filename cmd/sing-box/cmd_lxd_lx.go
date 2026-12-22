@@ -61,7 +61,7 @@ var pinCronetLibrary func()
 // loopback, без секрета (FEATURE 014 §2). Всё остальное — только через
 // daemon.json: connection-флагов у демона НЕТ по построению, поэтому
 // вопрос «кто побеждает — файл или флаг» не существует.
-const devDefaultListen = "127.0.0.1:9091"
+const devDefaultListen = lxd.DefaultListen
 
 // commandLxd is the daemon: bare `sing-box lxd` hosts the core in-process
 // behind a reload-surviving control channel. Client management lives under
@@ -114,8 +114,9 @@ replaced by the old binary from its copy.
 
 The config and the core are checked through the daemon's state directory:
 --state-dir, else LXD_STATE_DIR (set for the daemon's named commands), else the
-installed service's default. When it is not found, the update refuses before it
-changes anything; --no-restart replaces the binary without these checks.
+installed service's default; a service without daemon.json is asked at the
+daemon's own defaults. When the directory is not found or daemon.json cannot be
+read, the update refuses before it changes anything; --no-restart replaces the binary without these checks.
 
 The latest stable release is taken, of the next line (1.15.x after 1.14.x) too.
 --prerelease adds the rc builds of the running version's own line; an rc of
