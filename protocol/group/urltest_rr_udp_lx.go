@@ -128,11 +128,7 @@ func (c *rrFirstPacketConn) sent() {
 	if old&(rrStateWrote|rrStateGotByte|rrStateClosed) != 0 || c.watch.track == nil {
 		return
 	}
-	c.watch.track.track(&c.watch.track.pwaits, &c.entry, rrClock(rrNow()), c)
-	c.set(rrStateTracked)
-	if c.state.Load()&(rrStateGotByte|rrStateClosed) != 0 {
-		c.watch.track.untrack(&c.entry)
-	}
+	c.await(&c.watch.track.pwaits, rrClock(rrNow()), c)
 }
 
 // rrKill is D1 on the node: the flow waits for an answer that will
