@@ -722,6 +722,11 @@ func (c *controller) handleHostInterfaces(writer http.ResponseWriter, request *h
 }
 
 func (c *controller) handleStatus(writer http.ResponseWriter, request *http.Request) {
+	// Read and hashed before the lock: every start, stop and apply takes it.
+	lastGoodSHA := ""
+	if lastGood, loaded, _ := c.store.LoadLastGood(); loaded {
+		lastGoodSHA = contentSHA(lastGood)
+	}
 	c.stateAccess.Lock()
 	defer c.stateAccess.Unlock()
 	var status string
@@ -732,10 +737,6 @@ func (c *controller) handleStatus(writer http.ResponseWriter, request *http.Requ
 		status = "idle"
 	default:
 		status = "fatal"
-	}
-	lastGoodSHA := ""
-	if lastGood, loaded, _ := c.store.LoadLastGood(); loaded {
-		lastGoodSHA = contentSHA(lastGood)
 	}
 	response := map[string]any{
 		"status":            status,
