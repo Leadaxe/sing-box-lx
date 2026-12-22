@@ -16,6 +16,7 @@
 | Узел работает в другом клиенте и не работает здесь | [protocols-transports.ru.md](protocols-transports.ru.md), затем [lx-reference-cores.ru.md](lx-reference-cores.ru.md) |
 | Правило в `route.rules` не срабатывает, или программа ждёт вместо отказа | [lx-connection-path.ru.md](lx-connection-path.ru.md) |
 | Группа выбирает не тот узел или прыгает между узлами | [lx-urltest.ru.md](lx-urltest.ru.md) |
+| Узел подключён, но сайты виснут или открываются с задержкой | [mtu-ipv6-quic.ru.md](mtu-ipv6-quic.ru.md) |
 | Батарея садится, когда в профиле много узлов WireGuard | [lx-energy.ru.md](lx-energy.ru.md) |
 | Нужно ядро как служба на компьютере или роутере | [lxd-daemon.ru.md](lxd-daemon.ru.md) |
 
@@ -37,6 +38,7 @@
 |---|---|
 | [amneziawg-explained.ru.md](amneziawg-explained.ru.md) | AmneziaWG: WireGuard с изменённой формой пакетов; паддинг, декои, цена в MTU. |
 | [masque-explained.ru.md](masque-explained.ru.md) | MASQUE и Cloudflare WARP: IP-пакеты внутри HTTP/3 или HTTP/2, размер пакета. |
+| [mtu-ipv6-quic.ru.md](mtu-ipv6-quic.ru.md) | Размер пакета в туннеле: MTU, пороги IPv6 и QUIC, все типы узлов, указатель по симптомам. |
 | [xray-protocols-explained.ru.md](xray-protocols-explained.ru.md) | REALITY, Vision, XHTTP и VLESS `encryption`. |
 | [trusttunnel-protocols-explained.ru.md](trusttunnel-protocols-explained.ru.md) | TrustTunnel, протокол AdGuard VPN. |
 

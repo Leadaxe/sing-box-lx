@@ -375,6 +375,9 @@ above `reject_after_time` makes the tunnel flap.
 
 # 5. s4 eats into the MTU on every data packet
 
+The packet-size rule common to every node type and a table of `mtu` by the width of the network are in
+[Packet size in a tunnel](mtu-ipv6-quic.md).
+
 A too-high `mtu` on AWG does not stop the handshake, but data does not flow
 or flows in fragments. From the outside it looks like "VPN connected, websites
 do not open".

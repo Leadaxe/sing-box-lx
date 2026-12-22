@@ -16,6 +16,7 @@ designed inside is in [SPECS/FEATURES](../SPECS/FEATURES/README.md).
 | A node works in another client and does not work here | [protocols-transports.md](protocols-transports.md), then [lx-reference-cores.md](lx-reference-cores.md) |
 | A rule in `route.rules` does not fire, or the program waits instead of getting a refusal | [lx-connection-path.md](lx-connection-path.md) |
 | The group picks the wrong node or jumps between nodes | [lx-urltest.md](lx-urltest.md) |
+| The node is connected, but sites hang or open with a delay | [mtu-ipv6-quic.md](mtu-ipv6-quic.md) |
 | The battery drains with many WireGuard nodes in the profile | [lx-energy.md](lx-energy.md) |
 | I want the core as a service on a computer or a router | [lxd-daemon.md](lxd-daemon.md) |
 
@@ -37,6 +38,7 @@ core supports it.
 |---|---|
 | [amneziawg-explained.md](amneziawg-explained.md) | AmneziaWG: WireGuard with a changed packet shape; padding, decoys, the price in MTU. |
 | [masque-explained.md](masque-explained.md) | MASQUE and Cloudflare WARP: IP packets inside HTTP/3 or HTTP/2, the packet size. |
+| [mtu-ipv6-quic.md](mtu-ipv6-quic.md) | Packet size in a tunnel: MTU, the IPv6 and QUIC floors, every node type, an index of symptoms. |
 | [xray-protocols-explained.md](xray-protocols-explained.md) | REALITY, Vision, XHTTP and VLESS `encryption`. |
 | [trusttunnel-protocols-explained.md](trusttunnel-protocols-explained.md) | TrustTunnel, the AdGuard VPN protocol. |
 

@@ -162,6 +162,9 @@ although it works afterwards.
 
 ## 4. Packet size
 
+The rule common to every node type and an index of symptoms are in
+[Packet size in a tunnel](mtu-ipv6-quic.md). Below is what concerns MASQUE only.
+
 ### 4.1 WARP drops inner IPv6 fragments
 
 The tunnel splits an inner packet larger than `mtu` into fragments. WARP passes IPv4 fragments
