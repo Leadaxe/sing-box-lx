@@ -209,7 +209,7 @@ The price is room on the path to WARP. For an outer HTTP/3 packet to pass unspli
 | 1300 | 1379 | 1399 |
 | 1360 | 1439 | 1459 |
 
-An ordinary path of 1500 bytes has the room. A narrower one (PPPoE, a mobile network, another VPN) may not, and large packets over HTTP/3 start to get lost. If the path carries at least 1361 bytes (1381 for an IPv6 server), set `mtu: 1280` on the node, but then QUIC from Chrome does not come up over IPv6. On an even narrower path set `version: 2`: HTTP/2 does not need this room.
+An ordinary path of 1500 bytes has the room. A narrower one (PPPoE, a mobile network, another VPN) may not. Downloads work from a path of 1361 bytes (1381 for an IPv6 server) with any `mtu`: WARP makes their packets smaller. Below that, downloads over IPv6 hang over HTTP/3. If the network also drops the fragments of outer packets, a node with 1300 goes over to HTTP/2 on a path narrower than in the table, and `mtu: 1280` keeps HTTP/3 there, but then QUIC from Chrome does not come up over IPv6. On a path narrower than 1361 set addresses for the path probe ([§3.2](#32-the-client-remembers-an-http3-failure)) or `version: 2`: HTTP/2 does not need this room.
 
 ## 5. Idle and wake-up
 

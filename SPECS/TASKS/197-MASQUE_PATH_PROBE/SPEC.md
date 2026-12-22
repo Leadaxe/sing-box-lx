@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — a `masque-client` endpoint finds out that the path does not carry full-size packets over HTTP/3 and moves the tunnel to HTTP/2 ([issue #101](https://github.com/Leadaxe/sing-box-lx/issues/101)) |
-| Status | I (implemented) — in `lx-1.15`, not released; [ALGORITHM.md](ALGORITHM.md) is approved by the owner 2026-12-22. Checked: unit tests of the rules and the scenarios with substituted time, an endpoint from a config on a loopback HTTP/3 and HTTP/2 server, under `-race`. There the tight path is a server that does not answer the full-size ping. Not checked: a real path of MTU 1280 and the 1 MB download (acceptance 1), a live WARP on the board (acceptance 9) |
+| Status | I (implemented) — in `lx-1.15`, not released; [ALGORITHM.md](ALGORITHM.md) is approved by the owner 2026-12-22. Checked: unit tests of the rules and the scenarios with substituted time, an endpoint from a config on a loopback HTTP/3 and HTTP/2 server, under `-race`. There the tight path is a server that does not answer the full-size ping. On the board against a live WARP 2026-12-22, build `7d0fa6639`: acceptance 10, and the verdict "fine" on an ordinary path. Not checked: the list of three targets of acceptance 9 on this build |
 | Source | the owner's decisions of 2026-12-21 ([HISTORY](HISTORY.md)); a measurement on a path with MTU 1280 |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 | Lines | 1.15 (`lx-1.15`) only |
@@ -84,21 +84,39 @@ probe says, IPv4 server:
 | Path | `mtu` 1280 and 1300 | TCP over IPv6 | The verdict |
 |---|---|---|---|
 | up to 1360 | tight | hangs | right |
-| exactly 1361 | tight or fine | passes | may be tight for nothing: the answer takes one byte more when the packet number has two bytes |
+| exactly 1361 | fine in 3 runs of 3 | passes | right in the runs; by the calculation it can be tight for nothing, when the packet number of the answer has two bytes |
 | from 1362 | fine | passes | right |
 
 - With `mtu` above 1310 the ping is `mtu` itself and needs a path of `mtu` + 51. On a path
   from 1361 to `mtu` + 50 the verdict is tight, though TCP downloads pass there: WARP
   lowers their packets. Packets of the full `mtu`, UDP for example, do not pass. This
   is the owner's rule "the whole mtu" and has not changed: 1361–1410 for `mtu` 1360,
-  1361–1458 for 1408 and more. A path too tight for IPv6 is found with all of them.
+  1361–1458 for 1408 and more. On the board, `mtu` 1360 on a path of 1400: the verdict
+  is tight 3/3, while without the probe 1 MB passes over HTTP/3 both ways, IPv4 and
+  IPv6, 3/3. Over HTTP/2 it passes too. A path too tight for IPv6 is found with any `mtu`.
 - The first QUIC packet is 1352 bytes instead of 1331 with `mtu` 1280, and one byte more
-  with 1300. With `udp_fragment: false` the HTTP/3 connection needs a path of 1380, so
-  with `mtu` 1280 on a path of 1359–1379 the node goes over HTTP/2 from the start.
+  with 1300. Where outer packets are not fragmented (`udp_fragment: false`) or the network
+  drops their fragments, the HTTP/3 connection needs a path of 1380, so with `mtu` 1280 on
+  a path of 1359–1379 the node goes over HTTP/2 from the start. On the board, fragments
+  dropped, path 1370: HTTP/2 after 6.9 s instead of HTTP/3 after 2.0 s, downloads pass; on
+  1380, HTTP/3. A node with 1300 does the same without a probe.
 - An `initial_packet_size` below 1352 in the config leaves the ping at `mtu`: with
   `mtu` 1280 a path of 1331–1360 is not found.
 - An endpoint without an IPv6 address, without a probe, over HTTP/2, or of a server
   other than WARP is not affected.
+
+The probe on the board, 2026-12-22, one IPv6 target, 1 MB from proof.ovh.net after the
+verdict, 3 runs per cell; every download passed, 0.6–1.3 s:
+
+| Path | `mtu` 1280 | `mtu` not set, 1300 |
+|---|---|---|
+| 1340, 1360 | tight, HTTP/2 | tight, HTTP/2 |
+| 1361, 1362 | — | fine, HTTP/3 |
+| 1370, 1379, 1381, 1400, 1500 | fine, HTTP/3 | fine, HTTP/3 |
+| 1380, 1400 with `udp_fragment: false` | — | fine, HTTP/3 |
+
+`mtu` 1440 on a path of 1500: fine, 3/3. Without the probe, a path of 1360: IPv6 hangs with
+both; 1361 and 1370: passes with both.
 
 ## Config
 
