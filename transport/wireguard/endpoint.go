@@ -252,6 +252,12 @@ func (e *Endpoint) Teardown() {
 	}
 	e.resetSession() // lx: SPEC 145 — a rebuilt device counts from zero
 	e.stateAccess.Unlock()
+	// The rebuild's Start makes a new pool; the old one would stay registered
+	// with the interface finder.
+	if e.egressPool != nil {
+		e.egressPool.Close()
+		e.egressPool = nil
+	}
 	e.closeTunDevice()
 	e.storeAllowedIPs(nil) // issue #75
 	if e.pauseCallback != nil {

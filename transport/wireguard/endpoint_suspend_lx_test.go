@@ -4,6 +4,7 @@ package wireguard
 
 import (
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing/service/pause"
 )
@@ -39,3 +40,35 @@ func TestTransferTotalsNilDevice(t *testing.T) {
 }
 
 // lx:end idle-suspend
+
+// The pause handler reads the sleep flag and raises the device under
+// stateAccess. Suspend and Resume take the same mutex for the flag and the
+// device together, so a wake event cannot land between the two and raise a
+// device that is being put to sleep.
+func TestSuspendResumeUnderStateAccess(t *testing.T) {
+	e := &Endpoint{}
+	for _, step := range []struct {
+		name   string
+		run    func()
+		asleep bool
+	}{
+		{"Suspend", e.Suspend, true},
+		{"Resume", func() { _ = e.Resume() }, false},
+	} {
+		e.stateAccess.Lock() // the pause handler is at work
+		done := make(chan struct{})
+		go func() {
+			step.run()
+			close(done)
+		}()
+		time.Sleep(50 * time.Millisecond)
+		if e.idle.Load() == step.asleep {
+			t.Errorf("%s changed the sleep flag while the pause handler was at work", step.name)
+		}
+		e.stateAccess.Unlock()
+		<-done
+		if e.idle.Load() != step.asleep {
+			t.Errorf("after %s: asleep = %v", step.name, !step.asleep)
+		}
+	}
+}

@@ -60,24 +60,21 @@ broadcast:
   budget — refuse from this moment), wakes the budget ([SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md)) and
   calls the transport.
 - The transport endpoint (`transport/wireguard/endpoint_quiesce_lx.go`):
-  `device.Down()` asynchronously under `stateAccess`, the way upstream's pause handler
-  `updateNetworkPause` applies an event on the 1.15 line: the walk does not block on a
-  Down hung behind a dead detour; `Close` swaps the device out under the same mutex, so a
-  quiesce that arrives late finds nothing to bring down, and `Close` does the Down itself.
-  The device is not closed — teardown stays with `Close`. From the call on, the pause handler
-  does not bring the device Up on a network wake (`quiescedLx`, a `// lx: SPEC 030` insert in
-  `updateNetworkPause`): a wake applied after the quiesce leaves the released socket closed.
-  (On the 1.14 line — under `pauseOpAccess` with a `pauseSeq` stamp, the contract of [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md);
-  the stamp stops only the events queued before the quiesce, so the call also sets `quiesced`
-  before the goroutine starts, and `applyPauseEvent` does not bring the device Up on a network
-  wake once it is set, a `// lx: SPEC 030` check next to the `suspended` gate.)
+  `device.Down()` asynchronously under `stateAccess`, the way upstream's pause
+  handler `updateNetworkPause` applies an event: the walk does not block on a Down
+  hung behind a dead detour; `Close` releases the device under the same mutex, so a
+  quiesce that arrives late finds nothing to bring down, and `Close` does the Down
+  itself. The device is not closed — teardown stays with `Close`. From the call on,
+  the pause handler does not bring the device Up on a network wake (`quiescedLx`, a
+  `// lx:` insert in `updateNetworkPause`): a wake applied after the quiesce leaves
+  the released socket closed.
 
 **Why it is done this way.** The original pre-pass relied on `DevicePause()`: the upstream
 `onPauseUpdated` of the transport endpoint answered `EventDevicePaused` with
 `device.Down()`. The upstream commit `6364d9a5f` "Fix WireGuard endpoint
 stopping on device sleep" (2026-09-08, in our tree since `v1.14.0-lx.37`) removed this
 reaction on purpose: WG stays alive through device sleep, [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) relies on that, so it
-must not be brought back. The pause handler (`updateNetworkPause` on the 1.15 line, our `applyPauseEvent` on 1.14) handles only
+must not be brought back. The pause handler (`updateNetworkPause`) handles only
 `EventNetworkPause`/`EventNetworkWake`. From lx.37 to `v1.14.3-lx.22` the pre-pass
 closed no sockets at all; every `device.Close()` waited for
 `stopping.Wait()` on its own `ReadFrom`. No test caught this: the stand
@@ -87,7 +84,7 @@ build (the main module's replace does not apply there), and
 not the Down. Found while re-reading the close paths for issue #50.
 
 **A variant that is cheaper to merge was considered and rejected.** Returning
-`EventDevicePaused → Down()` to the pause handler (`applyPauseEvent` on the 1.14 line, `updateNetworkPause` on 1.15; three lines in an lx block of an
+`EventDevicePaused → Down()` to the pause handler (three lines in an lx block of an
 upstream file) would have restored the pre-pass without new files, but it would also have brought back
 the upstream behaviour "WG goes down on device sleep", which upstream removed
 on purpose and whose absence [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) depends on (the `suspended` gate on
@@ -194,7 +191,7 @@ client-side backstop on top of `box.Close`, not part of this spec.
 | `route/reachability_common_lx.go` | 1 | `Router.QuiesceForShutdown()` — `stopIdleSuspend()` (a no-op without the idle-suspend tag) + `pauseManager.DevicePause()` (pause tickers) + a walk over `endpoint.Endpoints()` calling `adapter.ShutdownQuiescer.QuiesceForShutdown()`. In an always-compiled file → present in every build. |
 | `adapter/shutdown_quiesce_lx.go` | 1 | The interface `ShutdownQuiescer { QuiesceForShutdown() }` — the contract "return fast, start releasing the socket, do not wait". |
 | `protocol/wireguard/endpoint_quiesce_lx.go` | 1+2 | `QuiesceForShutdown()`: `closing=true`, `budget.Notify()`, a call to the transport. |
-| `transport/wireguard/endpoint_quiesce_lx.go` | 1 | `QuiesceForShutdown()`: `device.Down()` asynchronously under `stateAccess`, as upstream's pause handler (on the 1.14 line `pauseOpAccess` with a `pauseSeq` stamp, the [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md) contract, plus a `quiesced` flag that `applyPauseEvent` checks before `Up`); the device is not closed. On 1.15 also `quiescedLx()`, which `updateNetworkPause` in `endpoint.go` checks before `Up` (a `// lx: SPEC 030` insert). |
+| `transport/wireguard/endpoint_quiesce_lx.go` | 1 | `QuiesceForShutdown()`: `device.Down()` asynchronously under `stateAccess`, as upstream's pause handler; the device is not closed. Also `quiescedLx`, which `updateNetworkPause` in `endpoint.go` checks before `Up` (a `// lx:` insert). |
 | `box.go` (`Close`) | 1 | A call `s.router.QuiesceForShutdown()` at the start of `Close`, before the managers. |
 | `protocol/wireguard/endpoint.go` | 2 | A field `closing atomic.Bool`; set in `Close()` before `resumeMu.Lock()`; `resumeOnDial` checks it on the fast path and under the lock and returns `false` (do not wake). |
 | `adapter/endpoint/manager_close_lx.go` (since SPEC 117 — per-endpoint scope) | 4 | The sequential loop → `task.Group` with `Concurrency(8)`, `Run` (without FastFail: all closes are joined). |
@@ -272,7 +269,7 @@ not found: there is one report without a dump. Re-reading the close paths (2026-
 showed that the core context is cancelled in `daemon.Instance.Close` before
 `box.Close`, so the pause manager's `WaitActive` and the bounded dials of
 `ClientBind` are not to blame, and all the candidate mutexes (`bindAccess`,
-`pauseOpAccess` — on 1.15 upstream's `stateAccess`, `resumeMu`) converge on the `stopping.Wait` of wireguard-go — that is, on
+`stateAccess`, `resumeMu`) converge on the `stopping.Wait` of wireguard-go — that is, on
 a receive/send worker that does not leave `ReadFrom`/`Write` on an established
 detour connection. This is a hypothesis; the proof is a goroutine dump at the moment of
 the hang, and the client cannot take it: Android kills the service before
@@ -383,6 +380,6 @@ minute of the hung stop: all the `goroutine dump [i/M]` records in a row and the
 - [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) — idle-suspend (the source of wake pings and `resumeMu`)
 - [SPEC 029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.md) — detour resolve in Start (a neighbouring edit of the Close/Start path)
 - [SPEC 028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) — nested tunnels (the same multi-WG context)
-- [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md) — asynchronous dispatch of pause events under `pauseOpAccess`/`pauseSeq`, reused by `QuiesceForShutdown` on the 1.14 line; on 1.15 removed, upstream's `updateNetworkPause` runs in a goroutine under `stateAccess` itself
+- [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md) — asynchronous dispatch of pause events; ours is removed, upstream's `updateNetworkPause` runs in a goroutine under `stateAccess` itself
 - [SPEC 072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) — the same family as issue #50: one node holds the process lifecycle
 - [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md) — CONSTRAINT: upstream `6364d9a5f` removed the WG reaction to `DevicePause`
