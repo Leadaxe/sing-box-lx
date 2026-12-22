@@ -44,16 +44,15 @@ diff перед заливкой и не заливает то, что уже л
 ## Design
 
 **Адресация по имени, хеш — метадата версии.** Ресурс кладётся под стабильным
-именем: путь = `<state_dir>/resources/<name>`, всегда один. В конфиге оператор
+именем: путь = `<resources_dir>/<name>`, всегда один. В конфиге оператор
 раз прописывает `path`, дальше только перезаливает содержимое под тем же именем.
 `sha256` возвращается в каждом ответе — клиент сравнивает локально и льёт только
 изменённое. (Модель B по обсуждению владельца: named снаружи, не
 content-addressed.)
 
-**`path` в ответе — абсолютный.** Каждый ответ, где есть `path`, отдаёт абсолютный путь, равный `<info.state_dir>/resources/<name>`, где
-`info.state_dir` — абсолютный `controller.infoStateDir` (уже прогнан
-через `filepath.Abs` в [daemon.go](../../../lxd/daemon.go)), что отдаёт
-`GET /admin/info`. Клиент копирует его в конфиг как есть и не собирает путь сам —
+**`path` в ответе — абсолютный.** Каждый ответ, где есть `path`, отдаёт абсолютный путь, равный `<resources_dir>/<name>`, где
+`resources_dir` — абсолютная папка, которую отдаёт `GET /admin/info`: `resources.dir` из `daemon.json`, по
+умолчанию `<state_dir>/resources` ([SPEC 180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.ru.md) §3). Клиент копирует его в конфиг как есть и не собирает путь сам —
 тот же принцип «clients use it instead of hard-coding the daemon's paths», что
 уже заложен в `handleInfo`. Абсолютность обязательна: `type: local, path:`
 резолвит относительный путь от cwd процесса ядра, и относительный `path` сломал
@@ -78,7 +77,7 @@ GET /admin/resources          → список с хешами
   ▼ (клиент сравнивает локально)
 PUT /admin/resources/{name}   → только для новых/изменённых
   ▼
-POST /admin/apply             → конфиг, где path ссылается на <state_dir>/resources/<name>
+POST /admin/apply             → конфиг, где path ссылается на <resources_dir>/<name>
 ```
 
 **Гуард ссылок (B2) — целостность вместо атомарности.** Named-стор мутабелен:
@@ -95,9 +94,10 @@ POST /admin/apply             → конфиг, где path ссылается �
 **422**, файл не тронут. Прежние байты хранятся, пока ядро не подтвердило новые
 (перечитало на ходу или стартовало с ними), и возвращаются при неудавшемся старте.
 
-- «Занятость» = подстрочное вхождение `<state_dir>/resources/<name>` (или просто
-  `/resources/<name>` — окончательная форма проверки в реализации) в
-  `controller.activeContent` **или** в last-good из `store.LoadLastGood()`.
+- «Занятость» = подстрочное вхождение `/<последний компонент resources_dir>/<name>` или
+  `/resources/<name>` в `controller.activeContent` **или** в last-good из
+  `store.LoadLastGood()`; набор правил `type: local`, в пути которого стоит `{tag}`, раскрывается
+  по тегам. На macOS и Windows регистр букв не учитывается: файлы там его не различают.
   Разделители перед сравнением приводятся к `/`: Windows-путь в тексте конфига
   записан как `\\resources\\<name>` ([SPEC 159](../159-LXD_RESOURCE_REPLACE/SPEC.ru.md)).
   Дешёвая текстовая проверка; она консервативна: ложное
@@ -105,13 +105,13 @@ POST /admin/apply             → конфиг, где path ссылается �
 - Проверка сериализуется тем же `applyAccess`-мьютексом, что и apply: гонка
   «apply ссылается ↔ DELETE удаляет» исключена.
 
-**Стор.** Новый `resourceStore` в `<state_dir>/resources/`, `0o700`. Запись —
+**Стор.** `resourceStore` в `resources_dir`, `0o700`. Запись —
 через существующий `store.writeAtomic` (tmp + fsync + rename): перезапись
 атомарна, крэш не оставляет рваной версии. `sha256` — через `contentSHA`.
 
 **Имена — санитизация.** `{name}` обязан быть безопасным базовым именем: без
 разделителей пути, без `..`, без ведущей точки, непустой, разумный предел длины.
-Любой обход (`../`, абсолютный путь) — **400**, файл наружу `resources/` не
+Любой обход (`../`, абсолютный путь) — **400**, файл наружу папки не
 пишется никогда.
 
 **Лимит тела** — как у apply (`applyBodyLimit`, 32 MiB) или отдельная константа;
@@ -130,24 +130,25 @@ POST /admin/apply             → конфиг, где path ссылается �
 ## Acceptance
 
 - [x] `PUT` нового имени → 200 `{name, sha256, size, path}`; файл лежит в
-  `<state_dir>/resources/<name>`, sha256 совпадает с телом.
+  `<resources_dir>/<name>`, sha256 совпадает с телом.
   (`TestResourcePutThenStatThenContent`, `TestResourceStorePutStatReadDelete`)
-- [x] `path` во всех ответах абсолютный и равен `<info.state_dir>/resources/<name>`
-  (совпадает с `GET /admin/info` → `state_dir`).
+- [x] `path` во всех ответах абсолютный и равен `<resources_dir>/<name>`
+  (совпадает с `GET /admin/info` → `resources_dir`).
   (`TestResourcePutThenStatThenContent`, `TestResourceListEndpoint`)
 - [x] `GET /admin/resources` перечисляет залитое с верными хешами/размерами.
   (`TestResourceListEndpoint`, `TestResourceStoreListSortedSkipsTempAndMissing`)
 - [x] `GET /admin/resources/{name}` отдаёт метадату; `.../content` отдаёт байты
   идентичные залитым; отсутствие → 404.
   (`TestResourcePutThenStatThenContent`, `TestResourceStatNotFound`)
-- [x] `apply` конфига с `type: local, path: <state_dir>/resources/<name>` →
+- [x] `apply` конфига с `type: local, path: <resources_dir>/<name>` →
   ядро видит файл, валидация проходит. (Живьём на macOS: `.srs` из
   `rule-set compile`, apply → `applied:true`, `status:started`; освобождение,
   delete и traversal-400 проверены на живом демоне)
 - [x] `DELETE` любого и `PUT` не-набора для имени, на которое ссылается активный
   ИЛИ last-good конфиг → 409; файл не тронут. `PUT` набора правил — [SPEC 159](../159-LXD_RESOURCE_REPLACE/SPEC.ru.md).
   (`TestResourcePutConflictWhenReferenced`, `TestResourceDeleteConflictWhenReferenced`,
-  `TestResourceReferencedByActiveConfig`, `TestResourceReferencedByLastGood`)
+  `TestResourceReferencedByActiveConfig`, `TestResourceReferencedByLastGood`,
+  `TestResourceReferencedInConfiguredDir`, `TestResourceReferencedIgnoresCaseWhereFilesDo`)
 - [x] `PUT`/`DELETE` для свободного имени → успех.
   (`TestResourceDeleteFreeNameSucceeds`, `TestResourcePutThenStatThenContent`)
 - [x] Санитизация: `PUT /admin/resources/../evil`, абсолютный путь, пустое имя →

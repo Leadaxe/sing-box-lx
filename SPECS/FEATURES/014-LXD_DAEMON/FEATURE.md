@@ -131,7 +131,8 @@ authentication; these routes sit behind the certificate that already allows `app
 
 With `api.tls` the daemon is its own CA. On the first start it signs the server key pair, and its
 fingerprint stays in the state directory. A pair that cannot be read is a refusal to start, not a
-new fingerprint.
+new fingerprint. A broken pair with no client enrolled is a first start cut short, and a new pair is
+made; with clients enrolled it is a refusal too.
 
 - **Enrollment.** The invite is `address#fingerprint#code`. The client pins the server by the
   fingerprint and registers with the code, which works for one client.
@@ -140,6 +141,7 @@ new fingerprint.
   outlives the code.
 - **A trusted certificate is the client's full credential** on both planes; a client never learns
   `api.secret`. The secret belongs to the operator on the host.
+- **A revocation is immediate**: the client also loses the gRPC streams it has open.
 - **Routes without a certificate** are `/admin/enroll` (by the code) and the operator routes
   (loopback and the secret). `GET /admin/status` accepts either way: `lxd update` reads it on the
   host.
@@ -148,7 +150,8 @@ new fingerprint.
 
 `install` sets up a system LaunchDaemon that runs as root before login, `install-user` a
 LaunchAgent of the user without `sudo`. Both carry the current command line into the plist with
-absolute paths and create the directories.
+absolute paths and create the directories. Root does not touch a user's folder: under `sudo`
+`install-user` is refused, and `uninstall` removes the system service only and names the agent it left.
 
 The system service runs a root-owned copy of the binary, not the file it was installed from
 ([100](../../TASKS/100-LXD_ROOT_OWNED_BINARY/SPEC.md)):
