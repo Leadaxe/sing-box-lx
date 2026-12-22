@@ -4,10 +4,9 @@
 
 # Canonical lx build-tag set for the desktop/CLI binaries — single source of truth
 # (mirror changes in SPECS/TASKS/004). = upstream feature set (release/DEFAULT_BUILD_TAGS)
-# minus tags irrelevant to a VPN client — with_ccm/with_ocm (Claude Code / OpenAI Codex
-# proxy services), with_acme (server-side TLS cert issuance) — plus with_purego
-# (CGO-free cross-compile covers with_naive_outbound via cronet prebuilts) and our
-# downstream features.
+# without with_sstp, plus with_ccm/with_ocm (Claude Code / OpenAI Codex proxy services),
+# with_purego (CGO-free cross-compile covers with_naive_outbound via cronet prebuilts)
+# and our downstream features. On the 1.14 line with_ccm, with_ocm and with_acme are out.
 #
 # with_tailscale is IN for desktop AND router binaries (owner decision, 2026-09-04): the
 # tailscale endpoint + DNS transport + DERP service, pure Go, builds CGO_ENABLED=0 on every
