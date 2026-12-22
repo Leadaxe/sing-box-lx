@@ -86,15 +86,19 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		http2Options.KeepAlivePeriod = badoption.Duration(defaultKeepAlivePeriod)
 	}
 	options.HTTP3Options.HTTP2Options = http2Options
-	if options.HTTP3Options.InitialPacketSize == 0 {
-		options.HTTP3Options.InitialPacketSize = min(int(options.MTU)+masque.QUICPacketOverhead, math.MaxUint16)
-	}
 	// lx:begin SPEC 197
 	pathProbeTargets, err := options.ResolvePathProbeTargetsLX(service.PtrFromContext[option.LXResolved](ctx).MASQUEOrZero().PathProbeTargets, version)
 	if err != nil {
 		return nil, err
 	}
+	pathProbeSize := masque.TunnelMTULx(options.MTU, "h3")
+	if len(pathProbeTargets) > 0 {
+		pathProbeSize, options.HTTP3Options.InitialPacketSize = pathProbeSizesLx(options)
+	}
 	// lx:end SPEC 197
+	if options.HTTP3Options.InitialPacketSize == 0 {
+		options.HTTP3Options.InitialPacketSize = min(int(options.MTU)+masque.QUICPacketOverhead, math.MaxUint16)
+	}
 	outboundDialer, err := dialer.NewWithOptions(dialer.Options{
 		Context:          ctx,
 		Options:          options.DialerOptions,
@@ -167,8 +171,8 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		httpClient.Close()
 		return nil, err
 	}
-	clientEndpoint.idleLx = newIdleLx(ctx, logger, clientEndpoint.client, options.OnDemand)                                             // lx: SPEC 110
-	clientEndpoint.pathProbeLx = newPathProbeLx(logger, clientEndpoint.client, pathProbeTargets, masque.TunnelMTULx(options.MTU, "h3")) // lx: SPEC 197
+	clientEndpoint.idleLx = newIdleLx(ctx, logger, clientEndpoint.client, options.OnDemand)                     // lx: SPEC 110
+	clientEndpoint.pathProbeLx = newPathProbeLx(logger, clientEndpoint.client, pathProbeTargets, pathProbeSize) // lx: SPEC 197
 	return clientEndpoint, nil
 }
 

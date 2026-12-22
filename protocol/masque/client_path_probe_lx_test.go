@@ -5,9 +5,11 @@ package masque
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,7 +20,9 @@ import (
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-tun/gtcpip/header"
+	F "github.com/sagernet/sing/common/format"
 	"github.com/sagernet/sing/common/json"
+	M "github.com/sagernet/sing/common/metadata"
 	"github.com/sagernet/sing/service"
 
 	"github.com/stretchr/testify/require"
@@ -117,9 +121,24 @@ const (
 
 func newProbeStand(t *testing.T, largest int64, lx string, node string) *probeStand {
 	t.Helper()
+	return newProbeStandMTU(t, largest, lx, 1440, node)
+}
+
+func newProbeStandMTU(t *testing.T, largest int64, lx string, mtu int, node string) *probeStand {
+	t.Helper()
 	server := &probeServer{sessions: make(chan string, 16)}
 	server.largest.Store(largest)
 	address := startTunnelServer(t, server.ServeHTTP)
+	endpoint, journal, ctx := newProbeEndpoint(t, address, lx, mtu, node)
+	stand := &probeStand{server: server, endpoint: endpoint, journal: journal, scope: adapter.NewScope(ctx, journal)}
+	t.Cleanup(func() { stand.scope.Close() })
+	require.NoError(t, stand.endpoint.Start(adapter.StartStateInitialize, stand.scope))
+	require.NoError(t, stand.endpoint.Start(adapter.StartStatePostStart, stand.scope))
+	return stand
+}
+
+func newProbeEndpoint(t *testing.T, address M.Socksaddr, lx string, mtu int, node string) (*ClientEndpoint, *endpointJournal, context.Context) {
+	t.Helper()
 	ctx := service.ContextWith[adapter.NetworkManager](context.Background(), keepAliveTestNetwork{})
 	var root option.Options
 	root.LX = new(option.LXOptions)
@@ -128,17 +147,13 @@ func newProbeStand(t *testing.T, largest int64, lx string, node string) *probeSt
 	require.NoError(t, err)
 	ctx = service.ContextWithPtr(ctx, resolved)
 	var options option.MASQUEClientEndpointOptions
-	require.NoError(t, json.UnmarshalContext(ctx, []byte(`{"address": ["172.16.0.2/32", "2606:4700:110::2/128"], "mtu": 1440, "path": "/", "http2_connect_mode": "plain",
-		"tls": {"enabled": true, "insecure": true, "server_name": "example.com"}`+node+`}`), &options))
+	require.NoError(t, json.UnmarshalContext(ctx, []byte(`{"address": ["172.16.0.2/32", "2606:4700:110::2/128"], "path": "/", "http2_connect_mode": "plain",
+		"tls": {"enabled": true, "insecure": true, "server_name": "example.com"}, "mtu": `+strconv.Itoa(mtu)+node+`}`), &options))
 	options.Server, options.ServerPort = address.AddrString(), address.Port
 	journal := &endpointJournal{ContextLogger: log.NewNOPFactory().Logger()}
 	created, err := NewClientEndpoint(ctx, nil, journal, "masque", options)
 	require.NoError(t, err)
-	stand := &probeStand{server: server, endpoint: created.(*ClientEndpoint), journal: journal, scope: adapter.NewScope(ctx, journal)}
-	t.Cleanup(func() { stand.scope.Close() })
-	require.NoError(t, stand.endpoint.Start(adapter.StartStateInitialize, stand.scope))
-	require.NoError(t, stand.endpoint.Start(adapter.StartStatePostStart, stand.scope))
-	return stand
+	return created.(*ClientEndpoint), journal, ctx
 }
 
 func (s *probeStand) requireSession(t *testing.T, vhttp string) {
@@ -203,6 +218,73 @@ func TestClientPathProbeTight(t *testing.T) {
 	stand.requireSession(t, "h3")
 	stand.requireLine(t, probePassedLx)
 	require.Zero(t, stand.server.invalid.Load())
+}
+
+// Acceptance 10: a WARP node on a path of the given size, the bytes as measured
+// on the live WARP. An echo reply comes back when it and 23 bytes of QUIC and 28 of
+// UDP and IPv4 fit the path. TCP over IPv6 hangs when a segment of 1280 bytes and
+// 53 bytes more do not fit the UDP payload of the path. The probe agrees with TCP
+// on every path, for both the mtu of 1280 and the default 1300.
+func TestClientPathProbeWARPSegments(t *testing.T) {
+	t.Parallel()
+	for _, mtu := range []int{1280, 1300} {
+		for _, path := range []int{1331, 1340, 1351, 1360, 1361, 1370, 1379, 1381, 1500} {
+			t.Run(F.ToString("mtu ", mtu, " path ", path), func(t *testing.T) {
+				t.Parallel()
+				isHanging := path-28-53 < 1280
+				stand := newProbeStandMTU(t, int64(path-28-23), probeSharedLx, mtu, `, "protocol": "cf-connect-ip"`)
+				stand.requireSession(t, "h3")
+				if isHanging {
+					stand.requireLine(t, probeWarnLx)
+					stand.requireSession(t, "h2")
+				} else {
+					stand.requireLine(t, probePassedLx)
+				}
+				require.Zero(t, stand.server.invalid.Load())
+			})
+		}
+	}
+}
+
+// ALGORITHM 2.1: the size of the first QUIC packet on the wire. Only a WARP
+// endpoint with a probe and a small mtu starts larger; an initial_packet_size
+// from the config and an endpoint without a probe stay as they were.
+func TestClientPathProbeInitialPacket(t *testing.T) {
+	t.Parallel()
+	const warp, noProbe = `, "protocol": "cf-connect-ip"`, `, "path_probe": false`
+	for _, testCase := range []struct {
+		name string
+		mtu  int
+		node string
+		want int
+	}{
+		{"1280", 1280, warp, 1352},
+		{"1300", 1300, warp, 1352},
+		{"1360", 1360, warp, 1411},
+		{"1408", 1408, warp, 1452},
+		{"1440", 1440, warp, 1452},
+		{"1280 without a probe", 1280, warp + noProbe, 1331},
+		{"1300 without a probe", 1300, warp + noProbe, 1351},
+		{"1280 not WARP", 1280, ``, 1331},
+		{"explicit", 1300, warp + `, "initial_packet_size": 1250`, 1250},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			packetConn, err := net.ListenPacket("udp", "127.0.0.1:0")
+			require.NoError(t, err)
+			defer packetConn.Close()
+			endpoint, _, ctx := newProbeEndpoint(t, M.ParseSocksaddr(packetConn.LocalAddr().String()), probeSharedLx, testCase.mtu, testCase.node)
+			scope := adapter.NewScope(ctx, log.NewNOPFactory().Logger())
+			defer scope.Close()
+			require.NoError(t, endpoint.Start(adapter.StartStateInitialize, scope))
+			require.NoError(t, endpoint.Start(adapter.StartStatePostStart, scope))
+			packet := make([]byte, 2000)
+			require.NoError(t, packetConn.SetReadDeadline(time.Now().Add(10*time.Second)))
+			n, _, err := packetConn.ReadFrom(packet)
+			require.NoError(t, err)
+			require.Equal(t, testCase.want, n)
+		})
+	}
 }
 
 // Acceptance 6 and 7, scenario 10: on a tight path without a probe no ping is
