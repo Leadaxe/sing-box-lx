@@ -391,7 +391,8 @@ the nameless pass ([below](#recommended-form-fast_fail-true-and-the-nameless-pas
   - `exclude` — the outbound types that are not probed; `wireguard` covers WireGuard, AmneziaWG
     and WARP over WireGuard; `[]` probes every type, tunnels included;
   - `addresses` — IP addresses written as numbers, port 443; the IPv6 ones are the probe, the
-    IPv4 ones are the control; at least one of each;
+    IPv4 ones are the control; at least one of each. Every server has to support TLS 1.3 with
+    X25519MLKEM768, otherwise the node is taken for one that does not answer;
   - `ttl` — after this time the mark is aged;
   - `timeout` — how long the probe waits for answers.
 
@@ -444,7 +445,7 @@ comes after them.
 |---|---|---|
 | `wireguard` endpoint: WireGuard, AmneziaWG, WARP over WireGuard | by `address` in the config; in any endpoint state: asleep, built lazily, torn down (`lx.wg.idle`) | by `peers[].allowed_ips` in the config |
 | `openvpn-client` endpoint | by the current session's addresses; `block-ipv6` in the config or from the server means no IPv6 | — |
-| `openconnect` endpoint | by the current session's addresses | — |
+| `openconnect`, `ikev2-client`, `sstp-client` endpoints | by the current session's addresses | — |
 | `masque-client` endpoint (WARP over MASQUE included) | by `address` in the config, in any endpoint state, asleep by `on_demand` or `lx.masque.idle_timeout` too; without `address`, by the addresses the server gave the current session | — |
 | `direct` | by the addresses of its interface: `bind_interface`, or the default interface | — |
 | `socks` with `version` 4 or 4a | refuses every IPv6 destination: the protocol has no IPv6 | — |
@@ -452,7 +453,7 @@ comes after them.
 
 - A tunnel with an MTU below 1280 counts as a tunnel without IPv6: IPv6 needs an MTU of at least
   1280.
-- `openvpn-client`, `openconnect` and a `masque-client` without `address` have no addresses
+- `openvpn-client`, `openconnect`, `ikev2-client`, `sstp-client` and a `masque-client` without `address` have no addresses
   without a session (still connecting, reconnecting), and there is no refusal. The routes these
   sessions announce are not checked by `allowed_ips`.
 - `direct` reads the interface addresses again at every check. A loopback destination (`::1`)
@@ -469,8 +470,7 @@ comes after them.
 - A node with `detour` is checked itself: the `detour` under it carries the tunnel, not the app's
   connection.
 - Never refuse: `bridge`, `masque-server`, `openvpn-server`, `chain`, `block`. Proxy
-  protocols (VLESS, Trojan, Shadowsocks and the rest) and the `ikev2-client` and `sstp-client`
-  endpoints refuse only by `network` and by the probe.
+  protocols (VLESS, Trojan, Shadowsocks and the rest) refuse only by `network` and by the probe.
 - WireGuard with no `allowed_ips` at all, with the `allowed_ips` check on, refuses every
   address: the tunnel has nowhere to send it.
 - A destination that `route-options` replaced with a name (`override_address` with a domain) is
@@ -486,7 +486,8 @@ default `exclude` the probe does not test WireGuard; such a tunnel is caught onl
 
 **Whom it probes.** Every outbound whose type is not in `exclude`, `direct` and `tailscale`
 included. A group is not probed itself: the node the group resolves to is. `block` and `dns` are
-never probed. Each outbound keeps a mark: unknown, works, or does not work, with the time it was
+never probed, and neither is a node that carries no TCP (`network: udp`): the probe is TCP, so it does
+not judge IPv6 through such a node. Each outbound keeps a mark: unknown, works, or does not work, with the time it was
 set.
 
 **Which flows it judges.** Only flows to global IPv6 addresses, and only after `auto` has let them
@@ -507,7 +508,9 @@ mark is unknown or aged. One probe per node at a time. A node with no traffic is
 **What it sends.** TCP to port 443 of every address in `addresses` at once, through the outbound
 itself (with its `detour`), then a TLS 1.3 handshake with X25519MLKEM768. The ClientHello is about
 1.6 KB and the answer 4.8–5.7 KB, so full-size packets go both ways and the 1280-byte IPv6 floor
-is checked too. The certificate is not checked, and no data is sent.
+is checked too. The certificate is not checked, and no data is sent. Only a completed handshake is
+an answer. A server from your own `addresses` that lacks TLS 1.3 or X25519MLKEM768 refuses the
+handshake and counts as silent.
 
 **How it reads the answer.**
 
@@ -786,6 +789,10 @@ The probe writes its result at the `debug` level too:
 | `fast-fail: ipv6 probe through outbound/<type>[<tag>]: fails, no TLS answer in <timeout>` | IPv4 answered, IPv6 did not |
 | `fast-fail: ipv6 probe through outbound/<type>[<tag>]: node does not answer over IPv4 or IPv6 in <timeout>, no mark` | nobody answered |
 | `fast-fail: ipv6 probe through outbound/<type>[<tag>]: pair <IPv6>, <IPv4> does not answer, next in 5m` | a retry pair after silence got no answer |
+| `fast-fail: ipv6 probe through outbound/<type>[<tag>]: no TLS answer over IPv4 or IPv6 in <timeout>, no mark; <address> refused the handshake: <error>` | nobody completed the handshake, but the server at `<address>` did answer with a TLS refusal: replace it in `addresses` with one that supports TLS 1.3 with X25519MLKEM768 |
+
+The same ending `; <address> refused the handshake: <error>` is added to the `fails` and `pair`
+lines when a server refused.
 
 The rules a flow went through in the early pass are logged as `pre-match[<i>]` lines. The hit
 counter records a refusal on the rule whose `route` led to the outbound, on the end of the rules,

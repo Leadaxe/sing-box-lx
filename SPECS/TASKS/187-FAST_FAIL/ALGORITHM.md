@@ -77,7 +77,8 @@ The early pass does not see:
   lazily, asleep, torn down (`lx.wg.idle`) or switched off by hand.
 - **A5.** OpenVPN and OpenConnect get their addresses from the server when the session is
   set up; before that they are unknown. OpenVPN `block-ipv6`, set in the config or pushed by the
-  server, forbids IPv6 in the tunnel.
+  server, forbids IPv6 in the tunnel. `ikev2-client` and `sstp-client` (the 1.15 line) get their
+  addresses and MTU from the session the same way.
 - **A6.** The stack remembers a verdict per flow (the 5-tuple) for the idle time of the
   flow: a repeated SYN or datagram of the same flow gets the same answer without a new
   judgement.
@@ -165,11 +166,13 @@ The early pass does not see:
   | `openvpn` client endpoint | yes | no | the current session: the addresses of the session; `block-ipv6` counts as no IPv6 (A5) |
   | `openconnect` endpoint | yes | no | the current session: the addresses from the server (A5) |
   | `masque-client` endpoint, the 1.15 line (WARP over MASQUE included) | yes | no | `address` from the config, in any state; without it, the addresses the server assigned to the session that is up (A7) |
+  | `ikev2-client` and `sstp-client` endpoints, the 1.15 line | yes | no | the current session: the addresses from the server (A5) |
 
   Every other type passes: `direct`, `bridge`, `tailscale`, the `masque` outbound, the
   `masque-server` endpoint, the `openvpn` server endpoint, proxy protocols, `chain`, `block`.
 - **J3. Unknown is not "no".** An OpenVPN or OpenConnect endpoint without a configured
-  session has no judgement: pass. A WireGuard endpoint has facts from the config in any state:
+  session has no judgement: pass; neither has an `ikev2-client` or `sstp-client` whose session is
+  not up, or an `sstp-client` still negotiating an address of either version. A WireGuard endpoint has facts from the config in any state:
   J never builds, wakes or dials a tunnel and does not look at whether it is up. A `masque-client`
   endpoint with `address` is judged like WireGuard, in any state; without `address` like OpenVPN:
   only while a session is up, otherwise pass. J never starts, resumes or dials its tunnel.
@@ -583,7 +586,8 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
     subnet routers, `0.0.0.0/0` and `::/0` while an exit node is in use. Refusal only if D is in no
     route (`outside the routes of outbound/tailscale[<tag>]`). Before the endpoint has its network
     map — pass (J3).
-  - The routes of OpenVPN, OpenConnect and `masque-client` sessions are not judged, as on the
+  - The routes of OpenVPN, OpenConnect, `masque-client`, `ikev2-client` and `sstp-client` sessions
+    are not judged, as on the
     1.14 line (Q2).
 - **AU3. `network`.** The outbound does not carry the network of the flow → refuse
   (`outbound/<type>[<tag>] does not carry UDP`, the same for TCP). The fact is the list of networks
@@ -604,7 +608,8 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
 
 - **PR1. What is probed.** Every outbound whose type is not in `exclude`, `direct` and `tailscale`
   included. Groups (`selector`, `urltest`) are not probed: the node a group resolves to is. `block`
-  and `dns` are not probed: they open no connections.
+  and `dns` are not probed: they open no connections. A node that carries no TCP (`network: udp`)
+  is not probed either: the probe is TCP and says nothing of it, so its IPv6 goes by `auto` alone.
 - **PR2. The mark.** One per outbound: unknown, works or fails, and the time it was set. A new
   outbound starts unknown. `direct` and endpoints out of `exclude` have one more state, "no
   answer" (PR4): no mark is set, and IPv6 passes as if there were no probe.
@@ -621,8 +626,11 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   every address of `addresses` at once, IPv6 and IPv4 together, and on each a TLS 1.3 handshake.
   The ClientHello carries X25519MLKEM768 and is ≈1.6 KB — more than 1280 towards the server; the
   answer with the certificate is 4.8–5.7 KB — full packets back (A8, A10). The certificate is not
-  checked, no data is sent, the connection is closed after the server's handshake messages. The
-  result:
+  checked, no data is sent, the connection is closed after the server's handshake messages. An
+  answer is only a completed handshake: every server of `addresses` has to support TLS 1.3 with
+  X25519MLKEM768. One that refuses the handshake with an alert counts as silent, although packets
+  go both ways, and with such servers alone the node is taken for one that does not answer; the
+  log tells the two apart (PR10). The result:
   - any IPv6 address answered → "works", the other attempts are cancelled;
   - an IPv4 address answered and no IPv6 one within `timeout` → "fails";
   - nobody answered within `timeout`, neither IPv4 nor IPv6:
@@ -682,7 +690,11 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   `fast-fail: ipv6 probe through outbound/<type>[<tag>]: works (<address>, <ms> ms)` or
   `fast-fail: ipv6 probe through outbound/<type>[<tag>]: fails, no TLS answer in <timeout>`
   or `fast-fail: ipv6 probe through outbound/<type>[<tag>]: node does not answer over IPv4 or IPv6 in <timeout>, no mark`
-  or, for the pair retry, `fast-fail: ipv6 probe through outbound/<type>[<tag>]: pair <IPv6>, <IPv4> does not answer, next in 5m`. A
+  or, for the pair retry, `fast-fail: ipv6 probe through outbound/<type>[<tag>]: pair <IPv6>, <IPv4> does not answer, next in 5m`.
+  When a server refused the handshake with a TLS alert, the line ends with
+  `; <address> refused the handshake: <error>` for each such server, and with no answer at all it
+  reads `no TLS answer over IPv4 or IPv6 in <timeout>, no mark; <address> refused …` instead of
+  `node does not answer …`. A
   refusal is logged by G1 with the reasons of AU1–AU3, PR3.
 
 ### 10.5 Where it acts

@@ -773,7 +773,7 @@ like `false`.
 | `fast_fail.auto.network` | bool | `true` | refuse if the outbound does not carry the flow's network: UDP through `ssh`, `tor`, `shadowtls` or any protocol with `network: tcp` |
 | `fast_fail.ipv6_probe` | `true` \| `false` \| object | `true` | the IPv6 probe: `true` — with the defaults below, `false` — off, an object — a key not named takes its default |
 | `fast_fail.ipv6_probe.exclude` | list of types | `["wireguard", "openvpn-client", "openconnect", "masque-client"]` | outbound and endpoint types that are not probed; `wireguard` covers WireGuard, AmneziaWG and WARP over WireGuard; `[]` probes every type, tunnels included |
-| `fast_fail.ipv6_probe.addresses` | list of IP addresses | `2606:4700:4700::1111`, `2001:4860:4860::8888`, `2400:3200::1`, `1.1.1.1`, `8.8.8.8`, `223.5.5.5` | addresses written as numbers, port 443: the IPv6 ones are the probe, the IPv4 ones are the control; at least one of each |
+| `fast_fail.ipv6_probe.addresses` | list of IP addresses | `2606:4700:4700::1111`, `2001:4860:4860::8888`, `2400:3200::1`, `1.1.1.1`, `8.8.8.8`, `223.5.5.5` | addresses written as numbers, port 443: the IPv6 ones are the probe, the IPv4 ones are the control; at least one of each; the servers have to support TLS 1.3 with X25519MLKEM768, otherwise the node is taken for one that does not answer |
 | `fast_fail.ipv6_probe.ttl` | duration | `30m` | after this time the mark is aged: it keeps acting, and traffic through the node starts a new probe |
 | `fast_fail.ipv6_probe.timeout` | duration | `5s` | how long the probe waits for answers |
 
@@ -786,14 +786,15 @@ the same text with `ip_version` when only that key is set. Move the keys into `a
 `"fast_fail": true`.
 
 `auto` judges the `wireguard` endpoints (WireGuard, AmneziaWG, WARP over WireGuard) by their
-config, without waking them; `openvpn-client` and `openconnect` by the current session's
+config, without waking them; `openvpn-client`, `openconnect`, `ikev2-client` and `sstp-client` by the current session's
 addresses; `masque-client` by its `address`, without waking it, or without `address` by the
 addresses of the current session; `direct` by the addresses of its interface; `socks` 4 and 4a
 by the protocol; `tailscale` by the routes of the tailnet. The `network` check applies to every
 outbound.
 
 The probe judges flows to global IPv6 addresses through every outbound whose type is not in
-`exclude`, `direct` and `tailscale` included; a group is judged by the node it resolves to. The
+`exclude`, `direct` and `tailscale` included; a group is judged by the node it resolves to; a node
+that carries no TCP (`network: udp`) is not judged by it. The
 probe runs only after traffic has gone through the node. While the node is not probed yet, IPv6
 through it is refused, and the app moves to IPv4 at once.
 
