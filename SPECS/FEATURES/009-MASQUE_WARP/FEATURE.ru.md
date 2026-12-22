@@ -153,6 +153,13 @@ WARP работает только в варианте с IP-пакетами; �
   public key»), нерезолвящееся обрывается. Лечение на релее — `routeOnly: true`; со стороны
   клиента — фича [019-SNIFF_GUARD](../019-SNIFF_GUARD/FEATURE.ru.md) (разрез ClientHello на `h2`, байт-приманка перед Initial на
   `h3`). Разбор сниффера Xray — [SPEC 150](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) §3.1.
+- **WARP теряет полные сегменты TCP по IPv6 на пути уже 1361 байта** (по `h3`): под IPv4 он уменьшает
+  сегменты сам, под IPv6 только до 1280. Поэтому на `profile: cloudflare` по `h3` SYN по IPv6 уходит с
+  MSS не больше 1087, пока на внешний UDP-сокет сеанса не придут две датаграммы от 1333 байт нагрузки;
+  дальше SYN не меняются до конца сеанса. Открытые соединения размер не меняют; UDP и QUIC внутри
+  туннеля правило не лечит. Ключа нет. Замена MSS — `common/lxmss`, счёт датаграмм — обёртка в
+  `connectH3Once`: она обязана оставаться внешней, под quic-go
+  ([SPEC 197](../../TASKS/197-MASQUE_PATH_PROBE/SPEC.ru.md)).
 - **WARP забывает TCP-соединение, которое около 55–58 с ничего не может доставить.** Приложение не
   читает, окно приёма нулевое, на проверки окна ядро отвечает, а WARP забывает соединение без FIN;
   на первый пакет после паузы приходит RST. Одинаково на `h2` и `h3`, у `masque` и `masque-client`.
@@ -185,7 +192,7 @@ WARP работает только в варианте с IP-пакетами; �
 | [152 — TUNNEL_SESSION_INTERNAL_UNDERLAY](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.ru.md) | Разбор 2026-11-03: `masque` за селектором без `interrupt_exist_connections` оставался на старом узле после смены выбора — подложка сессии дайлилась в контексте первого пользовательского соединения и считалась внешней. `dialer.NewSessionDialerLx` на дайлере подложки (как апстримный `ContextForMultiplexSession` у mux); тот же шов у trusttunnel и через `lxdatagram.Dialer` у hysteria2/tuic | D |
 | [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) | AmneziaWG-endpoint с маскировкой через релей со сниффингом; для `masque` — соседний случай того же байта-приманки | C |
 | [196 — MASQUE_H3_MTU_LIMIT](../../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md) | Только линия 1.15, не выпущено, issue #100: пока туннель `masque-client` по HTTP/3, его MTU не выше 1408 (больше датаграмма QUIC не несёт), со строкой WARN; по HTTP/2 — `mtu` из конфига | I |
-| [197 — MASQUE_PATH_PROBE](../../TASKS/197-MASQUE_PATH_PROBE/SPEC.ru.md) | Только линия 1.15, не выпущено, issue #101: проба пути после подъёма туннеля по HTTP/3 — маленький пинг и пинг полного размера по адресам из `lx.masque.path_probe`; тесный путь переводит туннель на HTTP/2 | I |
+| [197 — MASQUE_PATH_PROBE](../../TASKS/197-MASQUE_PATH_PROBE/SPEC.ru.md) | Issue #101: WARP по HTTP/3 на узком пути теряет полные сегменты TCP по IPv6. MSS в SYN не больше 1087, пока путь не показал себя широким; пробы пути нет. Линия 1.14 — outbound `masque`, линия 1.15 — `masque-client` | I |
 | [199 — MASQUE_RESTART_VERSION_MARKS](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.ru.md) | Только линия 1.15 (задача лежит в `lx-1.15`), не выпущено, хотфикс: смена сети забывает прошлый отказ HTTP/3 до переподключения, и `masque-client` в новой сети сначала пробует HTTP/3 | I |
 
 Полная таблица параметров — [CONFIG.ru.md](../../TASKS/021-MASQUE_CONNECT_IP_OUTBOUND/CONFIG.ru.md) задачи 021;

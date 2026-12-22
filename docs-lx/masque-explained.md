@@ -37,6 +37,7 @@ migration table from the old config shape are in the reference
   - [4.2 The outer QUIC starts with an `mtu + 51` packet](#42-the-outer-quic-starts-with-an-mtu--51-packet)
   - [4.3 The tunnel does not break over a stream `detour`](#43-the-tunnel-does-not-break-over-a-stream-detour)
   - [4.4 UDP fragmentation is allowed](#44-udp-fragmentation-is-allowed)
+  - [4.5 In a narrow network TCP over IPv6 uses smaller packets](#45-in-a-narrow-network-tcp-over-ipv6-uses-smaller-packets)
 - [5. Idling and waking](#5-idling-and-waking)
   - [5.1 `idle_timeout` puts the tunnel to sleep](#51-idle_timeout-puts-the-tunnel-to-sleep)
   - [5.2 keepalive keeps the tunnel alive](#52-keepalive-keeps-the-tunnel-alive)
@@ -196,6 +197,20 @@ the tunnel adds headers to each packet, and when nested in another tunnel the ou
 outgrows the MTU. With the flag set it would vanish silently. An explicit `udp_fragment: false`
 sets the flag again; under a `detour` the key has no effect, like the other
 [socket fields](lx-block.md#what-detour-does-not-apply).
+
+### 4.5 In a narrow network TCP over IPv6 uses smaller packets
+
+Behind another VPN and on some mobile links the network passes only smaller packets. Over HTTP/3
+WARP fits TCP over IPv4 to it, but over IPv6 only down to 1280 bytes: full-size packets vanish there
+and the download hangs. So with WARP over HTTP/3 every new TCP connection over IPv6 first asks the
+server for smaller packets (MSS 1087). Once two datagrams of 1333 bytes or more have arrived through
+the tunnel, the network passes full size, and the next connections use it. In an ordinary network
+this takes about a second. There is no key for it.
+
+An open connection does not change its size. One opened in the first second of the tunnel downloads
+about 13% slower until it ends, and one opened in an ordinary network may hang after a move to a
+narrow one; a new one passes. UDP and QUIC inside the tunnel cannot be fitted this way. Over HTTP/2
+and on the `standard` profile the size does not change.
 
 ## 5. Idling and waking
 

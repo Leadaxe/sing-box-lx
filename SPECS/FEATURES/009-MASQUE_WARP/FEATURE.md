@@ -153,6 +153,13 @@ app traffic → inner IP stack → IP packets → into the tunnel
   public key"), an unresolvable one is dropped. The cure on the relay is `routeOnly: true`; on the
   client side it is the feature [019-SNIFF_GUARD](../019-SNIFF_GUARD/FEATURE.md) (a ClientHello split on `h2`, a decoy byte before the Initial on
   `h3`). The analysis of the Xray sniffer is [SPEC 150](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) §3.1.
+- **WARP loses full-size TCP segments over IPv6 on a path narrower than 1361 bytes** (over `h3`): for
+  IPv4 it shrinks the segments itself, for IPv6 only down to 1280. So on `profile: cloudflare` over `h3`
+  a SYN over IPv6 leaves with an MSS of at most 1087 until two datagrams of 1333 bytes of payload have
+  arrived on the outer UDP socket of the session; after that SYNs are not changed until the session ends.
+  Open connections keep their size; UDP and QUIC inside the tunnel are not covered. There is no key. The
+  MSS is replaced by `common/lxmss`, the datagrams are counted by a wrapper in `connectH3Once`: it has to
+  stay the outermost one, right under quic-go ([SPEC 197](../../TASKS/197-MASQUE_PATH_PROBE/SPEC.md)).
 - **WARP drops a TCP connection that cannot deliver anything for about 55–58 s.** The application
   reads nothing, the receive window stays at zero, the window probes are answered, and WARP forgets
   the connection without a FIN; the first packet after the pause gets an RST. The same on `h2` and
@@ -186,7 +193,7 @@ app traffic → inner IP stack → IP packets → into the tunnel
 | [152 — TUNNEL_SESSION_INTERNAL_UNDERLAY](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) | Analysis of 2026-11-03: `masque` behind a selector without `interrupt_exist_connections` stayed on the old node after the selection changed — the session underlay was dialed in the context of the first user connection and was considered external. `dialer.NewSessionDialerLx` on the underlay dialer (like upstream `ContextForMultiplexSession` for mux); the same seam for trusttunnel and, through `lxdatagram.Dialer`, for hysteria2/tuic | D |
 | [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | An AmneziaWG endpoint with masquerade through a sniffing relay; for `masque` it is the neighbouring case of the same decoy byte | C |
 | [196 — MASQUE_H3_MTU_LIMIT](../../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md) | The 1.15 line only, not released, issue #100: while the tunnel of `masque-client` is over HTTP/3 its MTU is at most 1408 (a QUIC datagram carries no more), with a WARN line; over HTTP/2 the configured `mtu` | I |
-| [197 — MASQUE_PATH_PROBE](../../TASKS/197-MASQUE_PATH_PROBE/SPEC.md) | The 1.15 line only, not released, issue #101: a probe of the path after the tunnel comes up over HTTP/3 — a small ping and a full-size one to the targets of `lx.masque.path_probe`; a tight path moves the tunnel to HTTP/2 | I |
+| [197 — MASQUE_PATH_PROBE](../../TASKS/197-MASQUE_PATH_PROBE/SPEC.md) | Issue #101: over HTTP/3 on a narrow path WARP loses full-size TCP segments over IPv6. The MSS of a SYN is at most 1087 until the path has proved wide; there is no path probe. The 1.14 line — the `masque` outbound, the 1.15 line — `masque-client` | I |
 | [199 — MASQUE_RESTART_VERSION_MARKS](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.md) | The 1.15 line only (the task is in `lx-1.15`), not released, hotfix: a network change clears the remembered HTTP/3 failure before the reconnect, so `masque-client` tries HTTP/3 first in the new network | I |
 
 The full table of parameters is [CONFIG.md](../../TASKS/021-MASQUE_CONNECT_IP_OUTBOUND/CONFIG.md) of task 021;
