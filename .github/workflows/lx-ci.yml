@@ -218,12 +218,18 @@ jobs:
       # trusttunnel core and adapters (SPEC 133/134): the core's end-to-end
       # tests run client against server in-process over H2 and, with
       # with_quic from BASE_TAGS, over H3.
+      # The core runs under -race: closing an HTTP/3 stream during a write
+      # (SPEC 133) fails there only.
       - name: go test (trusttunnel)
         run: |
+          go test -race -count=1 \
+            -ldflags "-checklinkname=0" \
+            -tags "${BASE_TAGS},with_trusttunnel,with_lx_command" \
+            ./transport/trusttunnel/
           go test -count=1 \
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS},with_trusttunnel,with_lx_command" \
-            ./transport/trusttunnel/ ./protocol/trusttunnel/
+            ./protocol/trusttunnel/
 
       # openvpn: the lx normalisation of inline material (SPEC 185). Without
       # this step an upstream merge that rewrites materialSource could drop
