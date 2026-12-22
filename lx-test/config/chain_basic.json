@@ -14,7 +14,7 @@
       "type": "vless", "tag": "node-mid-a",
       "server": "mid-a.example.com", "server_port": 443,
       "uuid": "b831381d-6324-4d53-ad4f-8cda48b30811",
-      "tls": { "enabled": true, "server_name": "mid-a.example.com", "fragment": true }
+      "tls": { "enabled": true, "server_name": "mid-a.example.com" }
     },
     {
       "type": "vless", "tag": "node-mid-b",
@@ -27,12 +27,12 @@
     {
       "type": "trojan", "tag": "node-exit",
       "server": "exit.example.com", "server_port": 443, "password": "secret",
-      "tls": { "enabled": true, "server_name": "exit.example.com" }
+      "tls": { "enabled": true, "server_name": "exit.example.com", "fragment": "segment" }
     },
     {
       "type": "chain", "tag": "virtualisation",
       "outbounds": ["node-in", "selector-mid", "node-exit"],
-      "rewrite": { "vless": { "tls": { "record_fragment": true } } }
+      "rewrite": { "vless": { "tls": { "fragment": "record" } } }
     }
   ],
   "route": { "final": "virtualisation" },
