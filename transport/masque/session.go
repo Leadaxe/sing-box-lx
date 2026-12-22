@@ -65,7 +65,7 @@ func (s *session) run() error {
 	defer s.stopClose()
 	var loops sync.WaitGroup
 	if s.datagrams != nil {
-		loops.Go(s.loopDatagram)
+		loops.Go(s.loopDatagramLx) // lx: SPEC 110
 	}
 	err := s.loopCapsule()
 	s.cancel(err)
