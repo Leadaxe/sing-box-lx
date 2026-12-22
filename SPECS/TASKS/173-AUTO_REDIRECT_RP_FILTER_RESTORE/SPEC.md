@@ -35,7 +35,8 @@ spoofing with no message in the log.
 ## Contract
 
 1. Before zeroing, the nonzero `rp_filter` values of all `conf` entries are
-   remembered.
+   remembered, except the own TUN: sing-tun itself sets its value, and the key
+   disappears together with the interface.
 2. When the last auto-redirect in this network namespace is closed (a shared
    registry per process, keyed by `NetNs`), the values are restored.
 3. A key is restored only if it still holds `0`: one changed by someone while
@@ -47,7 +48,7 @@ spoofing with no message in the log.
    - before writing `0`, if there is something to remember:
      `auto_redirect: setting rp_filter to 0 (was: all=1, default=1, eth0=2)` —
      the keys that this start remembered, and their values;
-   - if nothing is remembered in the network namespace (all keys are already `0`):
+   - if nothing is remembered in the network namespace (all keys except the own TUN are already `0`):
      `auto_redirect: rp_filter is already 0 everywhere, nothing to restore on stop`.
      This is the trace of an emergency stop of a previous run, or of a machine without
      a reverse path check. A second auto-redirect of the same process in the same
@@ -106,7 +107,7 @@ option, two auto-redirects in one process.
 The log lines (item 5) are verified by the `TestRPFilterLog*` tests in
 `redirect_rpfilter_linux_test.go` of the fork: a directory in a temporary folder
 instead of `/proc/sys/net/ipv4/conf`, the texts of the lines are compared verbatim —
-save and restore, all zeros, a second owner, a changed and a
+save and restore, all zeros, the own TUN, a second owner, a changed and a
 vanished key, a rejected write. The tests run in `lx-ci` (Linux) and
 were run on NanoPi. With a real `/proc` and a running `auto_redirect`
 the lines were not captured live.
