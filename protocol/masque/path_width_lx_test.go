@@ -130,9 +130,12 @@ func TestPathWidthSockets(t *testing.T) {
 	require.False(t, wide.Load())
 	require.Equal(t, int64(1), journal.lines.Load(), "a closed socket has nothing to say")
 	require.Empty(t, dialer.(*pathWidthLx).sockets)
-	receive(open(), 1452, 1452)
+	older, newer := open(), open()
+	receive(newer, 1452, 1452)
 	require.True(t, wide.Load())
 	require.Equal(t, int64(2), journal.lines.Load())
+	receive(older, 1452, 1452)
+	require.Equal(t, int64(2), journal.lines.Load(), "the sign was wide already")
 }
 
 // The wrapper is the only way to read the socket: quic-go and sing find no
