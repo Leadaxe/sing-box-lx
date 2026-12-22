@@ -434,7 +434,7 @@
     собирает `make -f Makefile.lx lx-libbox`: копия `ffi.json` с тегами lx (без `with_clash_api`, `with_usbip`,
     плюс `with_xhttp`, `with_awg`, `with_lx_command`, `with_lx_chain`, `with_lx_idle_suspend`,
     `with_trusttunnel`, `with_lx_impair`) и NDK нашего CI; его вызывают `lx-ci`, `lx-build` и `lx-release`.
-    Аккумулятор SPEC 016 ушёл вместе с апстримным `Connections`; от части 3 SPEC 184 остались прокси
+    Аккумулятор SPEC 016 ушёл вместе с апстримным `Connections`, его мьютекс возвращён в новый тип; от части 3 SPEC 184 остались прокси
     слушателя и освобождение network manager.
   - TLS `fragment` — один метод (`segment`, `disorder`, `record`); `record_fragment` и булево значение
     апстрим объявил устаревшими. SPEC 060/156/163/165 стоят на методе; явный `record_fragment: false`

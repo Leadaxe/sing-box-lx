@@ -437,7 +437,7 @@ The build after resolving the conflicts will not pass without the work of §4: `
     The AAR is built by `make -f Makefile.lx lx-libbox`: a copy of `ffi.json` with the lx tags (minus
     `with_clash_api`, `with_usbip`, plus `with_xhttp`, `with_awg`, `with_lx_command`, `with_lx_chain`,
     `with_lx_idle_suspend`, `with_trusttunnel`, `with_lx_impair`) and the NDK of our CI; `lx-ci`, `lx-build`
-    and `lx-release` call it. SPEC 016's accumulator went with upstream's `Connections`; of SPEC 184 part 3
+    and `lx-release` call it. SPEC 016's accumulator went with upstream's `Connections`, its mutex is back in the new type; of SPEC 184 part 3
     only the listener proxy and the network-manager release are left.
   - TLS `fragment` is one method (`segment`, `disorder`, `record`); `record_fragment` and the bool are
     deprecated upstream. SPEC 060/156/163/165 sit on the method; an explicit `record_fragment: false` is kept

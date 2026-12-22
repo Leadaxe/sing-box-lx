@@ -9,10 +9,8 @@
 | Type | B (bug) — core debt: data race → fatal |
 | Status | C (complete) — `sync.Mutex` added to `Connections`, the race test is green under `-race` |
 | Priority | High — caused a `fatal error` and an abort of the whole process with ≥2 `CommandConnections` subscribers |
-| File | `experimental/libbox/command_types.go` |
+| File | `experimental/libbox/command_connections.go` |
 | Related | [SPEC 014](../014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.md) · [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) |
-
-> 🔀 **The 1.15 line:** with upstream's move of libbox to sing-ffi ([155 §5a](../155-UPSTREAM_MIGRATION_1_15/SPEC.md), 2026-12-19) `Connections` is a different type (`experimental/libbox/command_connections.go`: `ApplyEvents`, `Get`, `Query`) and has no mutex: each subscriber needs its own `*Connections` there. This spec describes the 1.14 line.
 
 With two `CommandConnections` subscribers on one `*Connections` the core crashed with a `fatal error`:
 the methods of the class read and wrote a shared map without a mutex. The mutex is added. The LxBox §170
@@ -31,25 +29,16 @@ client workaround (per-client accumulators) stays the standard scheme for consum
 
 ## Implementation (Fixed)
 
-`Connections` got `access sync.Mutex`. All public methods that touch
-`connectionMap`/`input`/`filtered` run under the lock: `ApplyEvents`, `FilterState`, `SortByDate/Traffic/TrafficTotal`,
-`Iterator`. Details of the fix:
+`Connections` has `access sync.Mutex`, in `// lx:` blocks. The three methods that touch the
+map run under it: `ApplyEvents`, `Get`, `Query`. None of them calls another, and `Get` and
+`Query` return copies, so nothing leaves the lock.
 
-- **Non-reentrancy.** `ApplyEvents` called `FilterState` inside (line 174). `sync.Mutex`
-  is not reentrant → taking the lock directly in both methods = deadlock. So `FilterState` is split
-  into a public one (takes the lock) and a private `filterState` (the body without the lock); `ApplyEvents` calls
-  the private one under the already-held lock. The field `filterState int32` is renamed to `filterStateValue`
-  (the name `filterState` is taken by the private method — a field and a method share one namespace of the type).
-- **`evictClosedConnections`** is left without its own lock: it is private and is called
-  only from `ApplyEvents`, which already holds the lock.
-- **`Iterator` returns a copy** of `filtered` (`append([]Connection(nil), c.filtered...)`):
-  the gomobile consumer walks the iterator already outside the Go call (the lock is released), so it gets a snapshot,
-  not the live slice that a parallel `ApplyEvents`/`SortBy` overwrites.
+Verification: `experimental/libbox/command_connections_race_lx_test.go` —
+`go test -race -run TestConnectionsConcurrentAccess`: two writers `ApplyEvents`, readers `Get`
+and `Query` on one `*Connections`.
 
-Verification: `experimental/libbox/command_types_race_test.go` —
-`go test -race -run TestConnectionsConcurrentAccess` is green (writer `ApplyEvents` ∥ 3
-readers `Iterator`/`FilterState`/`SortByDate` on one `*Connections`, 2000 rounds).
-`go build ./...` and `-tags with_lx_command` are green, `gofmt` is clean.
+The sections below describe the accumulator of the 1.14 line, where the race was found; how it
+came back on 1.15 is in [HISTORY.md](HISTORY.md).
 
 ## Symptom
 

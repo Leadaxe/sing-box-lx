@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"sync" // lx: SPEC 016
 	"time"
 
 	"github.com/sagernet/sing-box/daemon"
@@ -28,6 +29,7 @@ type ConnectionEvents struct {
 }
 
 type Connections struct {
+	access      sync.Mutex // lx: SPEC 016 — subscribers may share one accumulator
 	connections map[string]*Connection
 }
 
@@ -41,6 +43,10 @@ func (c *Connections) ApplyEvents(events *ConnectionEvents) {
 	if events == nil || events.batch == nil {
 		return
 	}
+	// lx:begin SPEC 016
+	c.access.Lock()
+	defer c.access.Unlock()
+	// lx:end SPEC 016
 	if events.batch.Reset_ {
 		clear(c.connections)
 	}
@@ -90,6 +96,10 @@ func (c *Connections) ApplyEvents(events *ConnectionEvents) {
 }
 
 func (c *Connections) Get(id string) Connection {
+	// lx:begin SPEC 016
+	c.access.Lock()
+	defer c.access.Unlock()
+	// lx:end SPEC 016
 	if conn := c.connections[id]; conn != nil {
 		return *conn
 	}
@@ -111,6 +121,10 @@ func (c *Connections) Query(state, order int32, search string, limit int32) Conn
 		compare = compareTrafficTotal
 	}
 	terms := strings.Fields(strings.ToLower(search))
+	// lx:begin SPEC 016
+	c.access.Lock()
+	defer c.access.Unlock()
+	// lx:end SPEC 016
 	var page ConnectionPage
 	var matched []*Connection
 	for _, conn := range c.connections {
