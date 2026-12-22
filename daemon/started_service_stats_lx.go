@@ -18,5 +18,9 @@ import "time"
 func (s *StartedService) StartedAt() time.Time {
 	s.serviceAccess.RLock()
 	defer s.serviceAccess.RUnlock()
+	// Неудачная перезагрузка оставляет в поле время прежнего ядра (апстримный код).
+	if s.serviceStatus.Status != ServiceStatus_STARTED {
+		return time.Time{}
+	}
 	return s.startedAt
 }
