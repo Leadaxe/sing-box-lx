@@ -795,7 +795,7 @@ jobs:
           <details>
           <summary><b>🤖 Android AAR</b></summary>
 
-          \`libbox-${VERSION}.aar\` (+ \`libbox-legacy-…\` for SDK 21) — gomobile build of \`experimental/libbox\` with the lx features (\`with_xhttp\`, \`with_awg\`, \`with_lx_command\`, \`with_lx_chain\`, \`with_trusttunnel\`, \`with_lx_impair\`, \`with_lx_idle_suspend\`) and without the Clash API, for embedding in an Android app. \`Libbox.version()\` reports the lx version.
+          \`libbox-${VERSION}.aar\` (+ \`libbox-legacy-…\` for SDK 21) — sing-ffi build of \`experimental/libbox\` with the lx features (\`with_xhttp\`, \`with_awg\`, \`with_lx_command\`, \`with_lx_chain\`, \`with_trusttunnel\`, \`with_lx_impair\`, \`with_lx_idle_suspend\`) and without the Clash API, for embedding in an Android app. \`Libbox.version()\` reports the lx version.
 
           </details>
 
