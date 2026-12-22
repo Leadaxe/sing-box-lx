@@ -2,9 +2,13 @@ package masque
 
 import (
 	"bytes"
+	"io"
+	"net"
 	"testing"
 
 	"github.com/sagernet/quic-go/quicvarint"
+
+	xhttp2 "golang.org/x/net/http2"
 )
 
 // encodeCapsule builds a DATAGRAM capsule (type 0) around a payload.
@@ -79,5 +83,65 @@ func TestH2NonZeroCapsuleSkipped(t *testing.T) {
 	}
 	if !bytes.Equal(got, pkt) {
 		t.Fatal("should skip non-DATAGRAM capsule and return the real one")
+	}
+}
+
+// writeRecorder is the TLS conn of an h2 tunnel: it keeps what is written.
+type writeRecorder struct {
+	net.Conn
+	bytes.Buffer
+}
+
+func (r *writeRecorder) Write(b []byte) (int, error) { return r.Buffer.Write(b) }
+func (r *writeRecorder) Read([]byte) (int, error)    { return 0, io.EOF }
+
+// lx: SPEC 021, SPEC 022 #6 — the TTL decrement on the h2 path recomputes the
+// IPv4 checksum over the whole header, options included, as the h3 path does.
+func TestH2WritePacketChecksum(t *testing.T) {
+	t.Parallel()
+	for _, headerLen := range []int{20, 24, 60} {
+		packet := make([]byte, headerLen+8)
+		packet[0] = 0x40 | byte(headerLen/4)
+		packet[3] = byte(len(packet))
+		packet[8], packet[9] = 64, 17
+		copy(packet[12:], []byte{172, 16, 0, 2, 1, 1, 1, 1})
+		for i := 20; i < headerLen; i++ {
+			packet[i] = byte(i)
+		}
+		recorder := &writeRecorder{}
+		conn := &h2IpConn{str: &h2RawConn{framer: xhttp2.NewFramer(recorder, nil)}, closeChan: make(chan struct{})}
+		if _, err := conn.WritePacket(packet); err != nil {
+			t.Fatal(err)
+		}
+		// 9 bytes of frame header, then the capsule: type 0, length (< 64 or
+		// two bytes), packet.
+		sent := recorder.Bytes()[9+1:]
+		sent = sent[quicvarint.Len(uint64(len(packet))):]
+		if len(sent) != len(packet) || sent[8] != 63 {
+			t.Fatalf("header %d: sent %d bytes, TTL %d", headerLen, len(sent), sent[8])
+		}
+		// The one's complement sum of a valid header is 0xffff.
+		var sum uint32
+		for i := 0; i < headerLen; i += 2 {
+			sum += uint32(sent[i])<<8 | uint32(sent[i+1])
+		}
+		for sum>>16 > 0 {
+			sum = sum&0xffff + sum>>16
+		}
+		if sum != 0xffff {
+			t.Fatalf("header of %d bytes: wrong checksum %x", headerLen, sent[10:12])
+		}
+	}
+}
+
+// A header length that overruns the packet is dropped, not sent.
+func TestH2WritePacketDropsBrokenHeaderLength(t *testing.T) {
+	t.Parallel()
+	packet := make([]byte, 28)
+	packet[0], packet[8] = 0x4f, 64
+	recorder := &writeRecorder{}
+	conn := &h2IpConn{str: &h2RawConn{framer: xhttp2.NewFramer(recorder, nil)}, closeChan: make(chan struct{})}
+	if _, err := conn.WritePacket(packet); err != nil || recorder.Len() != 0 {
+		t.Fatalf("err %v, sent %d bytes", err, recorder.Len())
 	}
 }

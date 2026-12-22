@@ -447,7 +447,45 @@ func (c *Conn) WritePacket(b []byte) (icmp []byte, err error) {
 	return nil, nil
 }
 
-// restoreHopCount undoes the TTL / Hop Limit decrement composeDatagram made in
+// ForwardPacket makes b, a non-empty IP packet, ready to enter the tunnel: it
+// checks the header and decrements TTL (with the checksum) or Hop Limit in
+// place. An error means the packet must be dropped. The HTTP/3 and the HTTP/2
+// path share it.
+func ForwardPacket(b []byte) error {
+	switch v := ipVersion(b); v {
+	default:
+		return fmt.Errorf("connect-ip: unknown IP versions: %d", v)
+	case 4:
+		if len(b) < ipv4.HeaderLen {
+			return fmt.Errorf("connect-ip: IPv4 packet too short")
+		}
+		// IHL*4 is the real header length; recompute the checksum over it so options
+		// (IHL>5) are covered (SPEC 022 #6). Reject a header length that overruns the
+		// buffer before it can drive an out-of-bounds read.
+		ihl := int(b[0]&0x0f) * 4
+		if ihl < ipv4.HeaderLen || ihl > len(b) {
+			return fmt.Errorf("connect-ip: invalid IPv4 header length: %d", ihl)
+		}
+		ttl := b[8]
+		if ttl <= 1 {
+			return fmt.Errorf("connect-ip: datagram TTL too small: %d", ttl)
+		}
+		b[8]-- // decrement TTL
+		binary.BigEndian.PutUint16(b[10:12], calculateIPv4Checksum(b[:ihl]))
+	case 6:
+		if len(b) < ipv6.HeaderLen {
+			return fmt.Errorf("connect-ip: IPv6 packet too short")
+		}
+		hopLimit := b[7]
+		if hopLimit <= 1 {
+			return fmt.Errorf("connect-ip: datagram Hop Limit too small: %d", hopLimit)
+		}
+		b[7]-- // decrement Hop Limit
+	}
+	return nil
+}
+
+// restoreHopCount undoes the TTL / Hop Limit decrement ForwardPacket made in
 // a packet it accepted.
 func restoreHopCount(b []byte) {
 	switch ipVersion(b) {
@@ -463,35 +501,8 @@ func (c *Conn) composeDatagram(b []byte) ([]byte, error) {
 	if len(b) == 0 {
 		return nil, nil
 	}
-	switch v := ipVersion(b); v {
-	default:
-		return nil, fmt.Errorf("connect-ip: unknown IP versions: %d", v)
-	case 4:
-		if len(b) < ipv4.HeaderLen {
-			return nil, fmt.Errorf("connect-ip: IPv4 packet too short")
-		}
-		// IHL*4 is the real header length; recompute the checksum over it so options
-		// (IHL>5) are covered (SPEC 022 #6). Reject a header length that overruns the
-		// buffer before it can drive an out-of-bounds read.
-		ihl := int(b[0]&0x0f) * 4
-		if ihl < ipv4.HeaderLen || ihl > len(b) {
-			return nil, fmt.Errorf("connect-ip: invalid IPv4 header length: %d", ihl)
-		}
-		ttl := b[8]
-		if ttl <= 1 {
-			return nil, fmt.Errorf("connect-ip: datagram TTL too small: %d", ttl)
-		}
-		b[8]-- // decrement TTL
-		binary.BigEndian.PutUint16(b[10:12], calculateIPv4Checksum(b[:ihl]))
-	case 6:
-		if len(b) < ipv6.HeaderLen {
-			return nil, fmt.Errorf("connect-ip: IPv6 packet too short")
-		}
-		hopLimit := b[7]
-		if hopLimit <= 1 {
-			return nil, fmt.Errorf("connect-ip: datagram Hop Limit too small: %d", hopLimit)
-		}
-		b[7]-- // decrement Hop Limit
+	if err := ForwardPacket(b); err != nil {
+		return nil, err
 	}
 	// Reuse the scratch buffer: contextID (0) + IP packet. Safe because quic-go
 	// copies the slice into its own datagram frame before SendDatagram returns.

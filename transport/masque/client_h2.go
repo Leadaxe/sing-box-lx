@@ -21,7 +21,6 @@ package masque
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"io"
 	"net"
 	"net/url"
@@ -29,6 +28,7 @@ import (
 	"time"
 
 	"github.com/sagernet/quic-go/quicvarint"
+	"github.com/sagernet/sing-box/transport/masque/connectip"
 	E "github.com/sagernet/sing/common/exceptions"
 
 	xhttp2 "golang.org/x/net/http2"
@@ -419,21 +419,20 @@ func (c *h2IpConn) receiveDatagram() ([]byte, error) {
 }
 
 func (c *h2IpConn) WritePacket(b []byte) (icmp []byte, err error) {
-	data, err := composeH2Datagram(b)
-	if err != nil || data == nil {
+	if len(b) == 0 || connectip.ForwardPacket(b) != nil {
 		return nil, nil
 	}
 	// Reuse writeBuf: WritePacket is only called from the single tx pump, and
 	// writeData writes the frame to the wire before returning, so the scratch is
 	// free to reuse next call. lx: SPEC 021 B2.
-	need := quicvarint.Len(h2DatagramCapsuleType) + quicvarint.Len(uint64(len(data))) + len(data)
+	need := quicvarint.Len(h2DatagramCapsuleType) + quicvarint.Len(uint64(len(b))) + len(b)
 	if cap(c.writeBuf) < need {
 		c.writeBuf = make([]byte, 0, need)
 	}
 	frame := c.writeBuf[:0]
 	frame = quicvarint.Append(frame, h2DatagramCapsuleType)
-	frame = quicvarint.Append(frame, uint64(len(data)))
-	frame = append(frame, data...)
+	frame = quicvarint.Append(frame, uint64(len(b)))
+	frame = append(frame, b...)
 	c.writeBuf = frame
 	if err := c.str.writeData(frame); err != nil {
 		select {
@@ -475,48 +474,4 @@ func validateProxiedPacket(data []byte) error {
 	return nil
 }
 
-func composeH2Datagram(b []byte) ([]byte, error) {
-	if len(b) == 0 {
-		return nil, nil
-	}
-	switch v := ipVersion(b); v {
-	default:
-		return nil, E.New("connect-ip: unknown IP version: ", v)
-	case 4:
-		if len(b) < ipv4HeaderLen {
-			return nil, E.New("connect-ip: IPv4 packet too short")
-		}
-		ttl := b[8]
-		if ttl <= 1 {
-			return nil, E.New("connect-ip: datagram TTL too small")
-		}
-		b[8]--
-		binary.BigEndian.PutUint16(b[10:12], ipv4Checksum(b[:ipv4HeaderLen]))
-	case 6:
-		if len(b) < ipv6HeaderLen {
-			return nil, E.New("connect-ip: IPv6 packet too short")
-		}
-		hopLimit := b[7]
-		if hopLimit <= 1 {
-			return nil, E.New("connect-ip: datagram Hop Limit too small")
-		}
-		b[7]--
-	}
-	return b, nil
-}
-
 func ipVersion(b []byte) uint8 { return b[0] >> 4 }
-
-func ipv4Checksum(header []byte) uint16 {
-	var sum uint32
-	for i := 0; i < ipv4HeaderLen; i += 2 {
-		if i == 10 {
-			continue
-		}
-		sum += uint32(binary.BigEndian.Uint16(header[i : i+2]))
-	}
-	for (sum >> 16) > 0 {
-		sum = (sum & 0xffff) + (sum >> 16)
-	}
-	return ^uint16(sum)
-}
