@@ -43,6 +43,8 @@ Binaries are on **[GitHub Releases](https://github.com/Leadaxe/sing-box-lx/relea
 
 Looking for an app, not a core: [singbox-launcher](https://github.com/Leadaxe/singbox-launcher) for desktop and [LxBox](https://github.com/Leadaxe/LxBox) for Android ship this core. On OpenWrt one [installer script](scripts-lx/openwrt/README.md) downloads the binary with a checksum check and sets up the daemon.
 
+SFA (sing-box for Android) with this core is built by a community member in [megapro17/sing-box-lx-clients](https://github.com/megapro17/sing-box-lx-clients/releases); those builds are not made or tested here.
+
 ### Build from source
 
 ```bash

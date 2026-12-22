@@ -43,6 +43,8 @@
 
 Нужно приложение, а не ядро: [singbox-launcher](https://github.com/Leadaxe/singbox-launcher) для десктопа и [LxBox](https://github.com/Leadaxe/LxBox) для Android поставляются с этим ядром. На OpenWrt один [скрипт установки](scripts-lx/openwrt/README.ru.md) скачивает бинарь с проверкой checksum и настраивает демон.
 
+SFA (sing-box for Android) с этим ядром собирает участник сообщества в [megapro17/sing-box-lx-clients](https://github.com/megapro17/sing-box-lx-clients/releases); здесь эти сборки не делаются и не проверяются.
+
 ### Сборка из исходников
 
 ```bash
