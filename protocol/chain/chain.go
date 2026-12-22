@@ -155,9 +155,9 @@ func (c *Chain) DialContext(ctx context.Context, network string, destination M.S
 		c.stats.errors.Add(1)
 		return nil, err
 	}
-	// SPEC 075: register the top-level connection so a position toggle can
-	// interrupt it (selector semantics).
-	return c.interruptGroup.NewConn(conn, interrupt.IsExternalConnectionFromContext(ctx)), nil
+	// SPEC 075: the hop has registered the connection in the interrupt group,
+	// with the external mark of this ctx.
+	return conn, nil
 }
 
 func (c *Chain) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
@@ -172,7 +172,7 @@ func (c *Chain) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.
 		c.stats.errors.Add(1)
 		return nil, err
 	}
-	return c.interruptGroup.NewPacketConn(conn, interrupt.IsExternalConnectionFromContext(ctx)), nil
+	return conn, nil
 }
 
 // NewConnection / NewPacketConnection mark inbound (user) traffic as external
