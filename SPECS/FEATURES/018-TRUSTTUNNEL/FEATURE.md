@@ -39,8 +39,7 @@ support it. Upstream sing-box does not: the request
 January 2026.
 
 The protocol, client and server, is a separate package with its own API, `transport/trusttunnel/`. It
-does not import `adapter`, `option` or `log`; its one sing-box import is `common/tls`, for the
-handshake of the shared TLS layer. The adapters over it (`option/trusttunnel.go`,
+imports nothing from sing-box; the handshake of the shared TLS layer is passed in by the adapter. The adapters over it (`option/trusttunnel.go`,
 `protocol/trusttunnel/`, `include/trusttunnel.go`) follow the upstream form, without the fork's `_lx`
 naming, so that the protocol can be offered upstream
 ([133 §5](../../TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.md)).
@@ -80,7 +79,7 @@ naming, so that the protocol can be offered upstream
 | `network` | `tcp` \| `udp` \| empty | empty = both | Which networks the node serves |
 | `quic` | bool | `false` | `false` — HTTP/2 over TLS/TCP, `true` — HTTP/3 over QUIC |
 | `quic_congestion_control` | `bbr` \| `cubic` \| `reno` | `bbr` | QUIC congestion control; ignored without `quic` |
-| `health_check` | bool | `false` | `CONNECT _check` on events (a dial after silence, network change, wake-up), throttled; never a timer. See [Rules and guarantees](#rules-and-guarantees) |
+| `health_check` | bool | `false` | `CONNECT _check` before a dial on a session that has been silent, throttled; never a timer. See [Rules and guarantees](#rules-and-guarantees) |
 | `idle_timeout` | duration | `lx.trusttunnel.idle_timeout`, without it 5 minutes | Close the session locally after this long without a request; `0` keeps it. |
 | `tls` | sing-box `tls` block | required, `enabled: true` | Shared TLS layer: `server_name`, `certificate`, `insecure`, `utls`, `fragment`, `ech` |
 | Dial Fields | — | — | As for any outbound: `detour`, `bind_interface`, `domain_resolver`, … |
@@ -179,7 +178,7 @@ CONNECT _udp2 ─► frames: length | src | dst | app name | payload
    ▼  reply frames: length | src | dst | payload
 
 network change ─► the session is reset, the next requests open a new one
-idle > idle_timeout ─► the session is closed locally, without packets
+idle > idle_timeout ─► the session is closed locally (H3: no packets, H2: close_notify + FIN)
 stale session (closed by the endpoint, NAT expired, device slept)
    ─► the dial that finds it rebuilds the session and repeats CONNECT once
 ```
@@ -207,19 +206,22 @@ stale session (closed by the endpoint, NAT expired, device slept)
   error: the QUIC handshake is built on the STD config.
 - **Idle does not wake the radio** ([ENERGY](../008-ENERGY/FEATURE.md)). No HTTP/2 PING,
   no QUIC keepalive, no timers while the node is idle, whatever the config. After
-  `idle_timeout` the session is closed locally without a packet. `health_check` is off by
-  default; when on, it is sent on events (a dial after silence, a network change, wake-up)
-  with a throttle, never on a schedule. The official client keeps its HTTP/3 session alive
+  `idle_timeout` the session is closed locally: over HTTP/3 without a packet, over HTTP/2
+  with a TLS `close_notify` and a TCP FIN. `health_check` is off by default; when on, it is
+  sent before a dial that follows silence, with a throttle, never on a schedule. The official client keeps its HTTP/3 session alive
   with a packet every 30 s; this feature does not.
 - **The node replaces a stale session itself.** The endpoint closes a session
   after 10 min without a request, NAT drops idle TCP, the device sleeps. The dial that finds
   the session dead or stale rebuilds it and repeats the `CONNECT` once within the same
   deadline; `urltest` and `failover` never see a "dead node" that was only a dead session.
+  Whether a silent session is dead is decided by a `_check` of its own (3 s), sent next to
+  the `CONNECT`: a slow destination or a refused `CONNECT` never closes the session with
+  the other connections on it.
 - **A node holds one session.** The endpoint caps streams per session (1000 on HTTP/2 by
   default). The node does not open a second session to get around the cap; a dial above the
   cap waits for a free stream within its deadline.
-- **A network change resets the session**, otherwise it hangs until the QUIC or TCP
-  idle timeout; the endpoint has QUIC migration off by default.
+- **A network change resets the session**, one being opened included, otherwise it hangs
+  until the QUIC or TCP idle timeout; the endpoint has QUIC migration off by default.
 - **The server does not admit to being a proxy.** The official endpoint answers any
   non-`CONNECT` request with 407 and `proxy-authenticate` by default, which tells an active
   prober that a proxy lives there (the operator can switch it to 403/404/405 or put a

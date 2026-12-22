@@ -610,9 +610,11 @@ The `sing-trusttunnel` library made a timer out of this number: a check every
   deadline. A dead session was closed by the server, got a GOAWAY or hit the
   QUIC idle timeout. A stale one has been silent for longer than the idle
   window, for example after the device slept. On a stale session
-  the `CONNECT` gets 3 s, not the whole deadline: if NAT forgot the
-  connection while idle, the dial does not hang until the router's
-  timeout.
+  a `_check` goes out next to the `CONNECT` and has 3 s to be answered: if NAT
+  forgot the connection while idle, the dial does not hang until the router's
+  timeout. The `CONNECT` itself is not hurried: the server answers it only
+  after reaching the destination, and a slow destination is no reason to
+  close a session that carries other connections.
 - **`health_check`.** Off by default. When on, it sends `_check` before a
   dial if the session has been silent for more than 30 s, and waits 7 s for
   the answer. A failure closes the session, and the dial that triggered the
@@ -696,17 +698,17 @@ into two layers:
 
 | Layer | Where | What is inside |
 |---|---|---|
-| Protocol core | `transport/trusttunnel/` | Client and server: session, `CONNECT` streams, the `_udp2` codec, `_check`, Basic, errors. Imports `sagernet/sing`, `x/net/http2`, and in the `with_quic` files `sagernet/quic-go` and `sagernet/sing-quic`. From sing-box only `common/tls`; no `adapter`, `option` or `log` |
+| Protocol core | `transport/trusttunnel/` | Client and server: session, `CONNECT` streams, the `_udp2` codec, `_check`, Basic, errors. Imports `sagernet/sing`, `x/net/http2`, and in the `with_quic` files `sagernet/quic-go` and `sagernet/sing-quic`. Nothing from sing-box |
 | sing-box adapters | `protocol/trusttunnel/outbound.go`, `inbound.go` | Dial fields, DNS, lifecycle, logging, mapping of options onto the core API |
 | Options | `option/trusttunnel.go` | `TrustTunnelOutboundOptions`, `TrustTunnelInboundOptions` |
 | Registration | `include/trusttunnel.go`, `include/trusttunnel_stub.go` | The types behind the tag and a stub without it |
 
 The core boundary is there so that the package can be lifted into its own
-`sing-*` style module, sent upstream, or taken by husi and NekoBox. It has one
-tie to sing-box: `client_http2.go` calls the shared TLS handshake from
-`common/tls`, so that `lx.sniff_guard` and the connection test see the
-session's handshake. Whoever moves the package replaces that call with their
-own.
+`sing-*` style module, sent upstream, or taken by husi and NekoBox. It
+imports nothing from sing-box. The adapter passes the shared TLS handshake
+in through the `TLSHandshake` option, so that `lx.sniff_guard` and the
+connection test see the session's handshake; without the option the package
+runs a plain one.
 
 Edits to upstream files are short marked `// lx:` blocks: two in
 `include/registry.go` (outbound and inbound registration) and two in
@@ -806,8 +808,8 @@ Also verified there:
 - A `CONNECT` to a closed port is `502 Bad Gateway: 300 - …` from the dial,
   from both the endpoint and our inbound.
 - Stale session: after the server closed it, the first dial rebuilds the
-  session without an error; with a "frozen" NAT the `CONNECT` hits the 3 s
-  budget, then a rebuild and 200.
+  session without an error; with a "frozen" NAT the 3 s budget runs
+  out, then a rebuild and 200.
 - Two minutes idle with a live session: not a single byte in either
   direction, with and without `health_check`, on both transports.
 - `detour` through a neighbouring sing-box and `chain` in both orders.

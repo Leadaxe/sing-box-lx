@@ -1399,12 +1399,14 @@ padding, so TLS-in-TLS of a proxied HTTPS connection stays visible to traffic an
 - **No keepalive, no timers while idle.** No HTTP/2 PING, no QUIC keepalive. The HTTP/3
   session's QUIC idle timeout is a fixed 600 s, the endpoint's own
   `client_listener_timeout_secs`; the idle window below applies on top of it. If a session has been silent for longer than
-  the idle window, it is treated as stale: the next `CONNECT` on it gets 3 s, then the session is rebuilt and the
-  `CONNECT` repeated once within the caller's deadline. With `idle_timeout: "0"` the stale
+  the idle window, it is treated as stale: the next `CONNECT` on it goes together with a `CONNECT _check`. If
+  the server is silent for 3 s, the session is rebuilt and the `CONNECT` repeated once within
+  the caller's deadline. If it answers, the session stays, and a slow destination does not
+  affect the other connections. With `idle_timeout: "0"` the stale
   window is 5 minutes.
 - **One session per node.** At the endpoint's stream limit (1000 on HTTP/2, 4096 on
   HTTP/3) a dial waits for a free stream within its deadline; no second session is opened.
-- **Network change** (`InterfaceUpdated`) drops the session; QUIC migration is off on
+- **Network change** (`InterfaceUpdated`) drops the session, one being opened included; QUIC migration is off on
   the endpoint.
 - **DNS asymmetry.** TCP domains go to the endpoint unresolved and are resolved there. UDP
   frames carry IP addresses only, so a UDP destination domain is resolved locally with
@@ -1473,7 +1475,9 @@ source. When the client sends a zero source, the session address becomes the sou
   official endpoint answers. With a `sniff` route action the router reads before dialing,
   so the 200 goes out early and a later dial failure is a plain stream close.
 - **Refused credentials** → 407 + `proxy-authenticate: Basic realm=Authorization Required`;
-  the log line names the source address, without the credentials.
+  the log line (WARN) names the source address, without the credentials.
+- **UDP flows are capped.** One client session holds at most 1024 flows (address pairs), all
+  its `_udp2` streams together; a new one above that replaces the flow idle for longest.
 - **Not the AdGuard product.** No rules by `client_random`, no subscription endpoint, no
   ping / speed-test hosts, no reverse proxy, no ICMP (`CONNECT _icmp` → 404). Every
   non-tunnel request (a browser, a scanner) gets 404 with an empty body and no

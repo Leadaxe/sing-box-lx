@@ -211,25 +211,34 @@ of this task) plus `idle_timeout`. mihomo's keys (`health-check`, `udp`, `sni`, 
     Its QUIC idle timeout is a fixed 600 s, the endpoint's own session limit; the idle
     window (`idle_timeout`) and the stale rule apply on top of it.
     While the node is idle there are no outgoing packets, whatever the config.
-  - **Idle teardown.** After `idle_timeout` without a request the session is closed locally
-    (no packets); the next request opens a new one. This is the MASQUE `idle_timeout`
+  - **Idle teardown.** After `idle_timeout` without a request the session is closed
+    locally: over H3 without a packet, over H2 with a TLS `close_notify` and a TCP FIN,
+    which closing the connection cannot avoid. The next request opens a new one. This is the MASQUE `idle_timeout`
     pattern.
   - **Transparent rebuild.** A dial that finds the session dead (closed by the endpoint,
     GOAWAY, QUIC timeout) or stale (older than the idle window but not yet torn down,
     e.g. the first dial after the device slept) rebuilds it and repeats the `CONNECT` once
     inside the same `ctx`; the caller sees either a `net.Conn` or the second attempt's
-    error, never a spurious "dead node". A `CONNECT` on a stale session is bounded by a short
-    budget (seconds, not the full `ctx`) so that a NAT-expired TCP connection does not hang
-    the dial until the router's timeout.
+    error, never a spurious "dead node". A `CONNECT` on a stale session is accompanied by a
+    `CONNECT _check` with a deadline of 3 s, whatever `health_check` says; no answer and no
+    data from the server within it closes the session, so that a NAT-expired connection does
+    not hang the dial until the router's timeout. The `CONNECT` itself keeps the whole
+    `ctx`: the server answers it only after its own dial, so a late answer means a slow
+    destination, not a dead session.
+  - **One failure does not cost the others.** A refused, timed-out or reset `CONNECT` leaves
+    the session and its other streams alone; the session is closed only when its transport
+    fails, on an authentication refusal (R7) or on a failed `_check`.
 - **R4. Lifecycle.** The constructor does not open the network; `Start(stage, scope)` /
   `Close()` follow the scoped lifecycle model ([SPEC 117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117)). `Close` closes the session and all
   streams.
 - **R5. Network change.** `InterfaceUpdated()` resets the session (QUIC migration is off on
-  the endpoint by default, §2.6).
+  the endpoint by default, §2.6). A session being opened at that moment is cancelled: the
+  reset does not wait for its dial, neither does `Close`, and the dial that was opening it
+  tries once more over the new network.
 - **R6. Health check.** With `health_check: true` — `CONNECT _check` on events, not on a
   timer, following the official client (§2.5): only before a new dial on a live session that has been
   silent for longer than the throttle. The throttle is 30 s; response deadline 7 s; any data received from the server
-  resets the throttle. A failed check tears the session down so that the dial that triggered
+  resets the throttle, and data received while a check waits for its answer cancels it. A failed check tears the session down so that the dial that triggered
   it rebuilds (R3). A network change
   (`InterfaceUpdated()`) and a wake-up from pause send no check: the network change resets the
   session (R5), and the first dial after sleep sees a silence longer than 30 s. While idle no
@@ -285,7 +294,7 @@ is meant to be liftable.
 
 | What | Where | Upstream file? |
 |------|-------|----------------|
-| **Protocol core** — client and server: session, `CONNECT` streams, `_udp2` codec, `_check`, Basic auth, errors; H3 under `with_quic` inside the package | `transport/trusttunnel/` (Q11) — imports `sagernet/sing`, `x/net/http2` and, in the `with_quic` files, `sagernet/quic-go` and `sagernet/sing-quic`; of sing-box — only `common/tls` (in `client_http2.go`), no `adapter`, `option`, `log` | no |
+| **Protocol core** — client and server: session, `CONNECT` streams, `_udp2` codec, `_check`, Basic auth, errors; H3 under `with_quic` inside the package | `transport/trusttunnel/` (Q11) — imports `sagernet/sing`, `x/net/http2` and, in the `with_quic` files, `sagernet/quic-go` and `sagernet/sing-quic`; nothing of sing-box: what the adapter adds to the handshakes (`lx.sniff_guard`, the connection test) comes through the `TLSHandshake` and `QUICDialHook` options | no |
 | Options — `TrustTunnelOutboundOptions`, `TrustTunnelInboundOptions` | `option/trusttunnel.go` | no |
 | sing-box adapters — `outbound.go` (this task), `inbound.go` ([task 134](../134-TRUSTTUNNEL_INBOUND/SPEC.md)): dial fields, DNS, lifecycle, logging, mapping of options onto the core API | `protocol/trusttunnel/` | no |
 | Registration / stub | `include/trusttunnel.go` (`//go:build with_trusttunnel`) + `include/trusttunnel_stub.go` | no |

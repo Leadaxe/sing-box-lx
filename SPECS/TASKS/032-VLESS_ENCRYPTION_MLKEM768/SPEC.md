@@ -133,7 +133,7 @@ Absent → the current behaviour byte for byte.
 | Handshake, AEAD, padding, ticket, XOR | `protocol/vless/encryption/{client,common,xor}.go` | a port from `starifly/sing-box`: 5 messages, the exact wire format | 624 |
 | Fitting to the core | `protocol/vless/encryption/{lx_support,lx_vision}.go` | random numbers, registration in Vision | 74 |
 | Insertion | `protocol/vless/outbound.go` | a conn wrapper | ~20–30 |
-| Tests | `protocol/vless/lx_encryption*_test.go`, `encryption/lx_vision_test.go` | the parser, handshake cancellation and deadline, Vision | 456 |
+| Tests | `protocol/vless/lx_encryption*_test.go`, `encryption/{lx_vision,handshake_lx}_test.go` | the parser, handshake cancellation and deadline, Vision; the full handshake and the ticket reconnect in every appearance against a server half written for the test | 762 |
 
 The risk is concentrated in §2.2: with a mistake in the key derivation order or in
 the padding the connection is not established and there are no diagnostics.
