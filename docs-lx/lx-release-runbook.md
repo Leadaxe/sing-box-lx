@@ -617,9 +617,9 @@ The order is that of sections 1 and 3: the fork submodules first, then the merge
 
 - The changelog section is `#### v1.15.0-lx.1-rc.<N>` in the file of the `lx-1.15` branch; the notes of a
   pre-release are taken from it.
-- `lx-release.yml` writes the branch `lx` and links to `/blob/lx/` into the boilerplate of the notes for
-  both lines. In the section itself, link to `/blob/lx-1.15/` for documents that exist only on
-  this line or differ on it.
+- `lx-release.yml` of this branch writes `lx-1.15` and links to `/blob/lx-1.15/` into the boilerplate of
+  the notes. In the section itself, link to `/blob/lx-1.15/` for documents that exist only on this
+  line or differ on it.
 - Push `lx-1.15`, then the tag. The `-rc.<N>` suffix publishes a pre-release, so "Latest" stays with the
   1.14 line.
 - The macOS 10.13 and Windows 7 legs build with upstream's patched Go, and its version differs

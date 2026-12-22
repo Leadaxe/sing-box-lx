@@ -21,8 +21,8 @@ build-тегов, таргеты для роутеров на musl, релизн
 
 ### Build-теги
 
-`LX_TAGS` в `Makefile.lx` — набор тегов апстрима по умолчанию плюс `with_naive_outbound` с
-`with_purego` и наши фичи. Текущий список печатает `make -f Makefile.lx lx-print-tags`:
+`LX_TAGS` в `Makefile.lx` — набор тегов апстрима по умолчанию без `with_sstp`,
+плюс `with_ccm`, `with_ocm`, `with_purego` и наши фичи. Текущий список печатает `make -f Makefile.lx lx-print-tags`:
 
 ```
 with_quic, with_dhcp, with_wireguard, with_utls, with_clash_api,
@@ -79,9 +79,9 @@ IKEv2) работают на собственном TCP/IP-стеке sing-tun (
 
 | Workflow | Что делает |
 |----------|------------|
-| `lx-ci.yml` | Дешёвый гейт на каждый push и pull request в `lx` и ветки `lx-*`: vet и gofmt, тесты пакетов из списка, нативная сборка с `sing-box check`. Коммиты, которые трогают только документацию, пропускаются (`paths-ignore` включает `SPECS/**`) |
+| `lx-ci.yml` | Дешёвый гейт на каждый push и pull request в `lx` и ветки `lx-*`: vet и gofmt, тесты пакетов из списка, нативная сборка с полным `LX_TAGS` и `sing-box check` примеров конфига. Коммиты, которые трогают только документацию, пропускаются (`paths-ignore` включает `SPECS/**`) |
 | `lx-build.yml` | Артефакты по требованию из любой ветки: AAR, Apple xcframework, бинарь linux/amd64, linux-musl |
-| `lx-release.yml` | Релиз по тегу: все таргеты таблицы выше |
+| `lx-release.yml` | Релиз по тегу: все таргеты таблицы выше. Сразу останавливается, если тег указывает на другой коммит |
 | `lx-musl-toolchain-mirror.yml` | Заливает Chromium musl-тулчейн в release-ассет |
 
 Авто-ребейза нет: синк — ручной merge `upstream/stable`, дрейф меряется по
