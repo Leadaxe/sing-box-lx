@@ -91,7 +91,7 @@ type Transport struct {
 	winTTL     time.Duration
 
 	access   sync.Mutex
-	members  []*member
+	members  []*member      // set once by Start
 	hosts    []*hostsMember // set once by Start
 	records  map[string]*memberRecord
 	current  string // sticky target (stable/fastest); "" = not chosen yet
@@ -167,6 +167,7 @@ func (t *Transport) Start(stage adapter.StartStage, _ *adapter.Scope) error {
 	if transportManager == nil {
 		return E.New("group[", t.Tag(), "]: missing DNS transport manager")
 	}
+	members := make([]*member, 0, len(t.serverTags))
 	for _, serverTag := range t.serverTags {
 		rawTransport, loaded := transportManager.Transport(serverTag)
 		if !loaded {
@@ -182,8 +183,12 @@ func (t *Transport) Start(stage adapter.StartStage, _ *adapter.Scope) error {
 			// them up is meaningless and their presence is a config mistake.
 			return E.New("group[", t.Tag(), "]: server type ", rawTransport.Type(), " is not allowed in a group: ", serverTag)
 		}
-		t.members = append(t.members, &member{tag: serverTag, transport: rawTransport})
+		members = append(members, &member{tag: serverTag, transport: rawTransport})
 	}
+	// An Exchange may arrive before Start (see selectTarget).
+	t.access.Lock()
+	t.members = members
+	t.access.Unlock()
 	return t.startHosts(transportManager)
 }
 
