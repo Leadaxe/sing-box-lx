@@ -179,15 +179,6 @@ func (c *packetConn) releaseWhenIdle() {
 	c.xmux.release()
 }
 
-// setupReader binds the download body; one that arrives after closeDownload is
-// closed (the flag then created here, created then the flag there: no gap).
-func (c *packetConn) setupReader(reader io.ReadCloser, err error) {
-	c.lateReader.setupReader(reader, err)
-	if reader != nil && c.downloadClosed.Load() {
-		reader.Close()
-	}
-}
-
 // Read reads the body right into the caller's buffer, in the caller's
 // goroutine: a goroutine in between costs half again the CPU per byte and 13 %
 // of the speed on a router (SPEC 141 §2).
