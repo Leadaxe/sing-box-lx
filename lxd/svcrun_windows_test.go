@@ -99,7 +99,8 @@ func equalStates(first, second []svc.State) bool {
 
 // TestServiceHandlerExecute: StartPending, Running, Interrogate answered with
 // the current status, Stop → StopPending, the body cancelled, Stopped
-// (SPEC 103 §2.10); a body that ignores the stop trips the watchdog.
+// (SPEC 103 §2.10); a stop is always answered with Stopped and exit code 0,
+// also when the body ignores it or the core close deadline ends the process.
 func TestServiceHandlerExecute(t *testing.T) {
 	body := func(ctx context.Context) error {
 		<-ctx.Done()
@@ -108,8 +109,8 @@ func TestServiceHandlerExecute(t *testing.T) {
 	running := svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	handler := &serviceHandler{
 		prepare:  func() (ServiceBody, error) { return body, nil },
-		watchdog: time.Second,
-		exit:     func(int) { t.Fatal("the watchdog must not fire") },
+		limit:    10 * time.Second,
+		interval: time.Minute,
 	}
 	states, code := runHandler(t, handler, []svc.ChangeRequest{
 		{Cmd: svc.Interrogate, CurrentStatus: running},
@@ -135,15 +136,26 @@ func TestServiceHandlerExecute(t *testing.T) {
 		t.Fatalf("a failed body must exit 1, got %d", code)
 	}
 
-	// A body that ignores the stop: the watchdog exits.
-	exited := make(chan int, 1)
+	// A body that ignores the stop: the limit ends it, and the SCM hears that
+	// the stop goes on meanwhile. Not a failure: the recovery actions would
+	// start again the service somebody has just stopped.
 	handler.prepare = func() (ServiceBody, error) {
 		return func(context.Context) error { select {} }, nil
 	}
-	handler.watchdog = 100 * time.Millisecond
-	handler.exit = func(code int) { exited <- code }
-	_, code = runHandler(t, handler, []svc.ChangeRequest{{Cmd: svc.Shutdown}})
-	if code != 1 || <-exited != 1 {
-		t.Fatalf("the watchdog must exit 1, got %d", code)
+	handler.limit, handler.interval = 500*time.Millisecond, 100*time.Millisecond
+	states, code = runHandler(t, handler, []svc.ChangeRequest{{Cmd: svc.Shutdown}})
+	if code != 0 || len(states) < 5 || states[3] != svc.StopPending || states[len(states)-1] != svc.Stopped {
+		t.Fatalf("a stop past the limit: statuses %v code %d, want repeated StopPending, then Stopped, code 0", states, code)
+	}
+
+	// The core close deadline asks for the exit during the stop.
+	handler.limit, handler.interval = time.Minute, time.Minute
+	serviceStopForced <- struct{}{}
+	states, code = runHandler(t, handler, []svc.ChangeRequest{{Cmd: svc.Stop}})
+	if code != 0 || states[len(states)-1] != svc.Stopped {
+		t.Fatalf("the deadline during a stop: statuses %v code %d, want Stopped, code 0", states, code)
+	}
+	if serviceStopLimit <= coreCloseHardLimit+coreCloseWriteBudget {
+		t.Fatal("the stop limit must outlast the core close deadline")
 	}
 }

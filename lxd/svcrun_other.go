@@ -4,6 +4,7 @@ package lxd
 
 import (
 	"context"
+	"os"
 
 	E "github.com/sagernet/sing/common/exceptions"
 )
@@ -19,4 +20,9 @@ func IsWindowsService() bool {
 // RunService is only reached under the Windows SCM.
 func RunService(prepare func() (ServiceBody, error)) error {
 	return E.New("not running under the Windows service manager")
+}
+
+// exitDaemon ends the process when a core did not close in time (SPEC 182).
+func exitDaemon(code int) {
+	os.Exit(code)
 }

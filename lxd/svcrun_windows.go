@@ -5,6 +5,7 @@ package lxd
 import (
 	"context"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/log"
@@ -31,24 +32,57 @@ func IsWindowsService() bool {
 func RunService(prepare func() (ServiceBody, error)) error {
 	return svc.Run(windowsServiceName, &serviceHandler{
 		prepare:  prepare,
-		watchdog: serviceStopWatchdog,
-		exit:     os.Exit,
+		limit:    serviceStopLimit,
+		interval: serviceStopInterval,
 	})
 }
 
-// serviceStopWatchdog bounds a stop: past it the process exits by itself.
-const serviceStopWatchdog = 10 * time.Second
+const (
+	// serviceStopLimit bounds a stop. A close of the core is bounded by its
+	// own deadline (SPEC 182); a stop may first wait for an apply that closes
+	// a core of its own, so two of them fit.
+	serviceStopLimit = 2*coreCloseHardLimit + 5*time.Second
+	// serviceStopInterval is how often a stop in progress is reported again;
+	// each report allows the SCM to wait for serviceStopHint more.
+	serviceStopInterval = 3 * time.Second
+	serviceStopHint     = 15 * time.Second
+	// serviceExitWait is how long exitDaemon leaves the handler to report
+	// Stopped and end the process.
+	serviceExitWait = 5 * time.Second
+)
+
+// serviceStopping is set once the SCM asked for a stop; serviceStopForced
+// then carries exitDaemon's exit to the handler.
+var (
+	serviceStopping   atomic.Bool
+	serviceStopForced = make(chan struct{}, 1)
+)
+
+// exitDaemon ends the process when a core did not close in time (SPEC 182).
+// While the service is being stopped the exit goes through the handler, which
+// reports Stopped: a process that ends without it is a failure to the SCM, and
+// the recovery actions would start again the service somebody has just stopped.
+func exitDaemon(code int) {
+	if serviceStopping.Load() {
+		select {
+		case serviceStopForced <- struct{}{}:
+		default:
+		}
+		time.Sleep(serviceExitWait)
+	}
+	os.Exit(code)
+}
 
 type serviceHandler struct {
 	prepare  func() (ServiceBody, error)
-	watchdog time.Duration
-	exit     func(code int)
+	limit    time.Duration
+	interval time.Duration
 }
 
 // Execute reports StartPending, prepares, starts the body and reports
 // Running at once — the core's bootstrap may take longer than the SCM's
 // start timeout, and the control channel comes up first anyway. Stop and
-// Shutdown cancel the body and wait for it under the watchdog.
+// Shutdown cancel the body and wait for it (stop).
 func (h *serviceHandler) Execute(args []string, requests <-chan svc.ChangeRequest, statuses chan<- svc.Status) (bool, uint32) {
 	statuses <- svc.Status{State: svc.StartPending, WaitHint: 30000}
 	body, err := h.prepare()
@@ -79,22 +113,50 @@ func (h *serviceHandler) Execute(args []string, requests <-chan svc.ChangeReques
 			case svc.Interrogate:
 				statuses <- request.CurrentStatus
 			case svc.Stop, svc.Shutdown:
-				statuses <- svc.Status{State: svc.StopPending, WaitHint: uint32((h.watchdog + 5*time.Second) / time.Millisecond)}
-				cancel()
-				select {
-				case err = <-done:
-					if err != nil {
-						log.Error(E.Cause(err, "lxd: stop"))
-					}
-				case <-time.After(h.watchdog):
-					log.Error("lxd: the daemon did not stop within ", h.watchdog, ", exiting")
-					h.exit(1)
-					return false, 1
-				}
+				h.stop(cancel, done, requests, statuses)
 				statuses <- svc.Status{State: svc.Stopped}
 				return false, 0
 			default:
 				statuses <- running
+			}
+		}
+	}
+}
+
+// stop cancels the body and waits for it, telling the SCM again and again that
+// the stop goes on: a core may take up to its deadline to close, and an SCM
+// that hears nothing takes the service for a hung one. It returns when the
+// body has, when the core close deadline ends the process (exitDaemon), or at
+// the limit. In every case the stop was asked for, so the service then reports
+// Stopped with exit code 0, and the process ends with its handler: a body
+// still running does not outlive it.
+func (h *serviceHandler) stop(cancel context.CancelFunc, done <-chan error, requests <-chan svc.ChangeRequest, statuses chan<- svc.Status) {
+	serviceStopping.Store(true)
+	pending := svc.Status{State: svc.StopPending, CheckPoint: 1, WaitHint: uint32(serviceStopHint / time.Millisecond)}
+	statuses <- pending
+	cancel()
+	limit := time.NewTimer(h.limit)
+	defer limit.Stop()
+	ticker := time.NewTicker(h.interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				log.Error(E.Cause(err, "lxd: stop"))
+			}
+			return
+		case <-serviceStopForced:
+			return
+		case <-limit.C:
+			log.Error("lxd: the daemon did not stop within ", h.limit, ", exiting")
+			return
+		case <-ticker.C:
+			pending.CheckPoint++
+			statuses <- pending
+		case request := <-requests:
+			if request.Cmd == svc.Interrogate {
+				statuses <- pending
 			}
 		}
 	}
