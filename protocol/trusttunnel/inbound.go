@@ -2,7 +2,6 @@ package trusttunnel
 
 import (
 	"context"
-	"errors"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/inbound"
@@ -118,9 +117,7 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	scope.Add(h.service.Close)
 	serveTCP := common.Contains(h.network, N.NetworkTCP)
 	serveQUIC := common.Contains(h.network, N.NetworkUDP)
-	// A nil config returns at once: ErrQUICNotIncluded without with_quic, an
-	// argument error with it.
-	if serveQUIC && errors.Is(h.service.ServeQUIC(nil, nil), trusttunnel.ErrQUICNotIncluded) {
+	if serveQUIC && !trusttunnel.QUICIncluded {
 		if !serveTCP {
 			return trusttunnel.ErrQUICNotIncluded
 		}

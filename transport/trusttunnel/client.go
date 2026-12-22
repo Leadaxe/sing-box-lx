@@ -166,7 +166,7 @@ func NewClient(options ClientOptions) (*Client, error) {
 	switch protocol {
 	case ProtocolHTTP2:
 	case ProtocolHTTP3:
-		if !quicIncluded {
+		if !QUICIncluded {
 			return nil, ErrQUICNotIncluded
 		}
 		if options.QUIC != nil {
