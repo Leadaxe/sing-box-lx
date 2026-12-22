@@ -1,0 +1,115 @@
+# SPEC: 203 — MASQUE_STATUS
+
+> 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
+
+**Feature:** [OBSERVABILITY](../../FEATURES/006-OBSERVABILITY/FEATURE.md)
+
+| Field | Value |
+|-------|-------|
+| Type | F (feature) — the state of the tunnel of one `masque-client` endpoint by the unary call `GetMasqueStatus(tag)` |
+| Status | I (implemented) — the 1.15 line only, not released |
+| Build tag | the RPC and the CLI command — `with_lx_command`; the core part has no tag and does nothing without a call |
+| Source | The owner's decision of 2026-12-23: «Да, добавляй» ("Yes, add it") to the question whether the next 1.15 build should show the state of a WARP node over MASQUE |
+| Related | [114](../114-WG_PEER_STATUS/SPEC.md) (the same call for WireGuard), [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (idle sleep, the tunnel log line), [139](../139-CONNECTION_TEST/SPEC.md) (the record of the opened tunnel) |
+
+## 1. Problem
+
+An app sees a failed check of a WARP node over MASQUE and nothing else: whether the
+tunnel is up, over which HTTP version, and why the last attempt failed is only in the
+log. WireGuard has `GetWireGuardStatus`, the VPN clients have `SubscribeVPNStatus`.
+
+## 2. Contract
+
+```proto
+rpc GetMasqueStatus(MasqueStatusRequest) returns (MasqueEndpointStatus) {}
+
+message MasqueStatusRequest {
+  string tag = 1;
+}
+```
+
+| Field of `MasqueEndpointStatus` | Type | Meaning |
+|---|---|---|
+| `endpointTag` | string | the tag from the config |
+| `state` | string | see §3 |
+| `transport` | string | `h3`, `h2` or `h1` — the HTTP version carrying the tunnel; empty unless `state` is `up` |
+| `connectedSinceUnix` | int64 | Unix seconds when the current tunnel was opened; 0 unless `state` is `up` |
+| `lastError`, `lastErrorUnix` | string, int64 | the last failed attempt or the last break of an open tunnel; empty and 0 when there was none |
+| `http3Error`, `http3ErrorUnix` | string, int64 | why HTTP/3 last gave way to HTTP/2; empty and 0 when it did not |
+
+The call never opens or wakes the tunnel. It is allowed for a `masque-client` endpoint
+only:
+
+| Case | gRPC code |
+|---|---|
+| the core is not started | `FailedPrecondition` |
+| no endpoint with this tag | `NotFound` |
+| an endpoint of another type | `InvalidArgument` |
+| a build without `with_lx_command` | `Unimplemented` |
+
+In libbox: `CommandClient.GetMasqueStatus(tag) (MasqueEndpointStatus, error)`, an object with
+the fields `EndpointTag`, `State`, `Transport`, `ConnectedSinceUnix`, `LastError`,
+`LastErrorUnix`, `HTTP3Error`, `HTTP3ErrorUnix`.
+
+On the command line: `sing-box api masque [tag]`, without a tag — all `masque-client`
+endpoints.
+
+## 3. State
+
+| `state` | When |
+|---|---|
+| `connecting` | an attempt is running, or the core has just started |
+| `up` | the tunnel is open and has addresses |
+| `down` | the last attempt failed, the next one waits for its pause: 1 second, then twice as long each time, up to a minute |
+| `asleep` | the tunnel is paused while unused: by `lx.masque.idle_timeout`, or as an unused `on_demand` endpoint. The next use opens it |
+
+There is no `disabled`: a `masque-client` endpoint has no switch. `up` says the tunnel is
+open, not that traffic passes through it: that is what a check of the node answers.
+
+While the server is unreachable the state alternates between `connecting` and `down`; the
+reason is in `lastError` in both.
+
+## 4. Errors
+
+Errors are not cleared by a successful attempt: `lastErrorUnix` before
+`connectedSinceUnix` means the trouble is over.
+
+- **Not failures:** a pause of an unused tunnel, a reconnect after a network change, the
+  stop of the core.
+- **HTTP/3 has a pair of its own.** With `version` unset an attempt goes over HTTP/3 and,
+  if that fails, over HTTP/2. A tunnel that came up over HTTP/2 has had no failed attempt,
+  so its `lastError` is empty, and the reason is seen only in `http3Error`. When both
+  versions fail, `lastError` names the HTTP/2 error and `http3Error` the HTTP/3 one.
+- With `disable_version_fallback` an HTTP/3 error is the error of the attempt: it is in
+  `lastError`, `http3Error` stays empty.
+
+## 5. No traffic counters
+
+`rxBytes` and `txBytes` are left out. QUIC counts bytes by itself, but only for HTTP/3 and
+together with its own overhead and retransmissions; an HTTP/2 tunnel has no counter. Equal
+numbers for both need an atomic addition for every packet of the tunnel in each direction,
+on the packet path. The traffic of connections through the node is already in the
+connection stream.
+
+## 6. How it is built
+
+- `transport/masque/client_status_lx.go` — the snapshot and the record of failures. The
+  time of opening and the HTTP version come from the record of SPEC 139.
+- `transport/masque/client.go` — two `// lx: SPEC 203` insertions: the field and the record
+  of a failed attempt.
+- `transport/http/tunnel_version_lx.go` — the HTTP/3 failure keeps its time.
+- `adapter/masque_status_lx.go`, `protocol/masque/status_lx.go`,
+  `daemon/started_service_masque_lx.go` with its stub,
+  `experimental/libbox/command_client_masque_lx.go`, `cmd/sing-box/cmd_api_masque_lx.go`.
+
+Everything runs once per attempt or per call, nothing on the packet path.
+
+## 7. Acceptance
+
+1. A started tunnel: `up`, the version, the time of opening. — loopback test; live WARP.
+2. A core that has just started: `connecting`, no errors. — loopback test; live WARP.
+3. An unreachable server: `down` with the error and its time. — loopback test; board.
+4. HTTP/3 blocked: `up` over `h2`, `lastError` empty, `http3Error` filled. — loopback test;
+   live WARP.
+5. A pause and a network change leave no error; a break of the tunnel does. — loopback test.
+6. The error codes of §2. — daemon test.

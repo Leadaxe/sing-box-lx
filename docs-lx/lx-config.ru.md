@@ -479,6 +479,7 @@ Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не
 | `SetChainPositionEnabled(chainTag, position, enabled)` | выключает и включает позицию цепочки на ходу |
 | `SetEndpointEnabled(tag, enabled)` | выключает и включает WG/AWG- или Tailscale-endpoint на ходу |
 | `GetWireGuardStatus(tag)`, `GetTailscaleStatus(tag)` | состояние одного endpoint'а и его пиров; у WG/AWG ещё время простоя, рукопожатие и трафик по пирам |
+| `GetMasqueStatus(tag)` | туннель одного endpoint'а `masque-client`: состояние, версия HTTP, время открытия, последние ошибки |
 | `TailscaleLogin(tag, authKey)` | начинает вход в Tailscale без перезапуска ядра |
 | `StartSTUNTestWithStages(server, tag, handler)` | STUN-тест; с пустым тегом идёт через роутер и сообщает этапы |
 | `SetImpair`, `ScheduleImpair`, `GetImpairStatus` | меняют и показывают линию outbound'а `impair`, [§15](#15-outbound-impair--ухудшение-линии-для-испытаний) |

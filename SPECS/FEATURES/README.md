@@ -114,6 +114,7 @@ node, endpoint status and rule match counters. Build tag: `with_lx_command`.
 - [174 rule set inspection](../TASKS/174-RULE_SET_INSPECT/SPEC.md) — libbox `InspectRuleSet` returns counters by condition kind and a trimmed tree of a rule set for a viewer window, without loading it into memory twice.
 - [189 refused connections](../TASKS/189-REFUSED_CONNECTIONS/SPEC.md) — the core remembers what a `reject` rule refused and hands it to clients in the connection stream.
 - [192 log line as an object](../TASKS/192-PLATFORM_LOG_ENTRY/SPEC.md) — a program that embeds the core and every `SubscribeLog` client get a log line as separate values: time, level, tag, connection number and text.
+- [203 MASQUE tunnel status](../TASKS/203-MASQUE_STATUS/SPEC.md) — `GetMasqueStatus(tag)` says whether the tunnel of a WARP node is up, over which HTTP version, and why the last attempt failed.
 
 ### [007 URLTEST_BALANCE](007-URLTEST_BALANCE/FEATURE.md)
 

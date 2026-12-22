@@ -84,6 +84,7 @@ const (
 	StartedService_ScheduleImpair_FullMethodName                 = "/daemon.StartedService/ScheduleImpair"
 	StartedService_GetImpairStatus_FullMethodName                = "/daemon.StartedService/GetImpairStatus"
 	StartedService_ClearDNSCache_FullMethodName                  = "/daemon.StartedService/ClearDNSCache"
+	StartedService_GetMasqueStatus_FullMethodName                = "/daemon.StartedService/GetMasqueStatus"
 )
 
 // StartedServiceClient is the client API for StartedService service.
@@ -154,7 +155,7 @@ type StartedServiceClient interface {
 	GetChainStatus(ctx context.Context, in *GetChainStatusRequest, opts ...grpc.CallOption) (*ChainState, error)
 	SetChainPositionEnabled(ctx context.Context, in *SetChainPositionEnabledRequest, opts ...grpc.CallOption) (*SetChainPositionEnabledResponse, error)
 	SetEndpointEnabled(ctx context.Context, in *SetEndpointEnabledRequest, opts ...grpc.CallOption) (*SetEndpointEnabledResponse, error)
-	// Per-endpoint status snapshots (SPEC 114, SPEC 115): one unary getter per
+	// Per-endpoint status snapshots (SPEC 114, 115, 203): one unary getter per
 	// endpoint type, so GetOutbounds stays a plain node list.
 	GetWireGuardStatus(ctx context.Context, in *WireGuardStatusRequest, opts ...grpc.CallOption) (*WireGuardEndpointStatus, error)
 	GetTailscaleStatus(ctx context.Context, in *TailscaleStatusRequest, opts ...grpc.CallOption) (*TailscaleEndpointStatus, error)
@@ -170,6 +171,9 @@ type StartedServiceClient interface {
 	// Clears the DNS cache of the running instance, as Clash API
 	// /cache/dns/flush does (SPEC 172).
 	ClearDNSCache(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// The tunnel of one masque-client endpoint (SPEC 203), a status snapshot
+	// like GetWireGuardStatus.
+	GetMasqueStatus(ctx context.Context, in *MasqueStatusRequest, opts ...grpc.CallOption) (*MasqueEndpointStatus, error)
 }
 
 type startedServiceClient struct {
@@ -1059,6 +1063,16 @@ func (c *startedServiceClient) ClearDNSCache(ctx context.Context, in *emptypb.Em
 	return out, nil
 }
 
+func (c *startedServiceClient) GetMasqueStatus(ctx context.Context, in *MasqueStatusRequest, opts ...grpc.CallOption) (*MasqueEndpointStatus, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MasqueEndpointStatus)
+	err := c.cc.Invoke(ctx, StartedService_GetMasqueStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // StartedServiceServer is the server API for StartedService service.
 // All implementations must embed UnimplementedStartedServiceServer
 // for forward compatibility.
@@ -1127,7 +1141,7 @@ type StartedServiceServer interface {
 	GetChainStatus(context.Context, *GetChainStatusRequest) (*ChainState, error)
 	SetChainPositionEnabled(context.Context, *SetChainPositionEnabledRequest) (*SetChainPositionEnabledResponse, error)
 	SetEndpointEnabled(context.Context, *SetEndpointEnabledRequest) (*SetEndpointEnabledResponse, error)
-	// Per-endpoint status snapshots (SPEC 114, SPEC 115): one unary getter per
+	// Per-endpoint status snapshots (SPEC 114, 115, 203): one unary getter per
 	// endpoint type, so GetOutbounds stays a plain node list.
 	GetWireGuardStatus(context.Context, *WireGuardStatusRequest) (*WireGuardEndpointStatus, error)
 	GetTailscaleStatus(context.Context, *TailscaleStatusRequest) (*TailscaleEndpointStatus, error)
@@ -1143,6 +1157,9 @@ type StartedServiceServer interface {
 	// Clears the DNS cache of the running instance, as Clash API
 	// /cache/dns/flush does (SPEC 172).
 	ClearDNSCache(context.Context, *emptypb.Empty) (*emptypb.Empty, error)
+	// The tunnel of one masque-client endpoint (SPEC 203), a status snapshot
+	// like GetWireGuardStatus.
+	GetMasqueStatus(context.Context, *MasqueStatusRequest) (*MasqueEndpointStatus, error)
 	mustEmbedUnimplementedStartedServiceServer()
 }
 
@@ -1427,6 +1444,10 @@ func (UnimplementedStartedServiceServer) GetImpairStatus(context.Context, *Impai
 
 func (UnimplementedStartedServiceServer) ClearDNSCache(context.Context, *emptypb.Empty) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ClearDNSCache not implemented")
+}
+
+func (UnimplementedStartedServiceServer) GetMasqueStatus(context.Context, *MasqueStatusRequest) (*MasqueEndpointStatus, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetMasqueStatus not implemented")
 }
 func (UnimplementedStartedServiceServer) mustEmbedUnimplementedStartedServiceServer() {}
 func (UnimplementedStartedServiceServer) testEmbeddedByValue()                        {}
@@ -2518,6 +2539,24 @@ func _StartedService_ClearDNSCache_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _StartedService_GetMasqueStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MasqueStatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(StartedServiceServer).GetMasqueStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: StartedService_GetMasqueStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(StartedServiceServer).GetMasqueStatus(ctx, req.(*MasqueStatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // StartedService_ServiceDesc is the grpc.ServiceDesc for StartedService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -2708,6 +2747,10 @@ var StartedService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ClearDNSCache",
 			Handler:    _StartedService_ClearDNSCache_Handler,
+		},
+		{
+			MethodName: "GetMasqueStatus",
+			Handler:    _StartedService_GetMasqueStatus_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

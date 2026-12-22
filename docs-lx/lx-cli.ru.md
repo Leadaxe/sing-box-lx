@@ -17,6 +17,7 @@ sing-box](https://sing-box.sagernet.org/).
   - [`api connection refused`](#api-connection-refused)
   - [`api group pool`](#api-group-pool)
   - [`api peers`](#api-peers)
+  - [`api masque`](#api-masque)
   - [`api tailscale peers`](#api-tailscale-peers)
   - [`api dns clear-cache`](#api-dns-clear-cache)
   - [`api impair`](#api-impair)
@@ -204,6 +205,25 @@ sing-box api peers [тег endpoint'а]
 | `RX (TOTAL)`, `TX (TOTAL)` | байты текущей сессии, в скобках — с постройки устройства |
 
 Endpoint без устройства занимает одну строку с `-` вместо пира.
+
+### `api masque`
+
+```
+sing-box api masque [тег endpoint'а]
+```
+
+Показывает туннели endpoint'ов `masque-client`, в том числе WARP. Ничего не открывает и не будит. Вызов —
+`GetMasqueStatus`, по одному на endpoint; без тега список endpoint'ов берётся из `GetOutbounds`.
+
+| Колонка | Что в ней |
+|---|---|
+| `ENDPOINT`, `STATE` | тег и состояние туннеля: `connecting`, `up`, `down`, `asleep` |
+| `TRANSPORT` | версия HTTP, по которой идёт туннель: `h3`, `h2`, `h1` |
+| `CONNECTED` | сколько прошло с открытия туннеля |
+| `LAST ERROR` | последняя неудачная попытка или обрыв туннеля и сколько с них прошло; остаётся и после нового подъёма |
+| `HTTP/3 ERROR` | почему HTTP/3 в последний раз уступил HTTP/2 и сколько с этого прошло |
+
+Что значат поля: [lxd-grpc-api.ru.md](lxd-grpc-api.ru.md#справочник-полей-сообщений).
 
 ### `api tailscale peers`
 

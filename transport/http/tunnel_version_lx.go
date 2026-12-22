@@ -6,6 +6,7 @@ package http
 import (
 	"io"
 	"sync/atomic"
+	"time"
 
 	"github.com/sagernet/sing-box/transport/http2client"
 )
@@ -14,11 +15,23 @@ import (
 // stays while the client remembers HTTP/3 as broken or unsupported and skips
 // it: the tunnels opened meanwhile are still on a lower version because of it.
 type http3FailureLx struct {
-	err atomic.Pointer[error]
+	last atomic.Pointer[HTTP3FailureLx]
 }
 
 func (f *http3FailureLx) store(err error) {
-	f.err.Store(&err)
+	f.last.Store(&HTTP3FailureLx{Err: err, At: time.Now()})
+}
+
+// HTTP3FailureLx is a failed attempt to open a tunnel over HTTP/3 (lx: SPEC 203).
+type HTTP3FailureLx struct {
+	Err error
+	At  time.Time
+}
+
+// HTTP3FailureLx returns the last failure openTunnel fell back from HTTP/3
+// with, nil when there was none.
+func (c *Client) HTTP3FailureLx() *HTTP3FailureLx {
+	return c.http3FailureLx.last.Load()
 }
 
 // TunnelFallbackLx is a version a tunnel was not opened on, and the reason.
@@ -34,8 +47,8 @@ func (c *Client) TunnelVersionLx(stream io.ReadWriteCloser) (version string, fal
 		return "h3", nil
 	}
 	if c.http3 != nil {
-		if err := c.http3FailureLx.err.Load(); err != nil {
-			fallbacks = append(fallbacks, TunnelFallbackLx{"h3", *err})
+		if failure := c.HTTP3FailureLx(); failure != nil {
+			fallbacks = append(fallbacks, TunnelFallbackLx{"h3", failure.Err})
 		}
 	}
 	if _, isHTTP2 := stream.(*http2client.StreamConn); isHTTP2 {

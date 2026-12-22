@@ -37,6 +37,14 @@ type ClientLXOptions struct {
 // endpoint is covered. The carrier record lets the TLS hook tell which
 // outbound carries the attempt.
 func (c *Client) openTunnelLx(ctx context.Context) (io.ReadWriteCloser, error) {
+	stream, err := c.openGuardedLx(ctx)
+	if err != nil {
+		c.openFailedLx() // lx: SPEC 203
+	}
+	return stream, err
+}
+
+func (c *Client) openGuardedLx(ctx context.Context) (io.ReadWriteCloser, error) {
 	if c.lx.SniffGuardDial == nil {
 		return c.httpClient.OpenTunnel(ctx, c.request)
 	}

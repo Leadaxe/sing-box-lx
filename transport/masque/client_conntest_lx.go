@@ -31,6 +31,9 @@ func (s *tunnelStateLx) opened(vhttp string) {
 func (c *Client) tunnelOpenedLx(stream io.ReadWriteCloser) {
 	vhttp, fallbacks := c.httpClient.TunnelVersionLx(stream)
 	c.lxTunnel.opened(vhttp)
+	if vhttp != "h3" {
+		c.lxFailures.http3Failed(c.httpClient.HTTP3FailureLx()) // lx: SPEC 203
+	}
 	c.logger.Info(tunnelLineLx(vhttp, fallbacks))
 	if handler, ok := c.handler.(TunnelHandlerLx); ok { // lx: SPEC 196
 		handler.TunnelOpenedLx(vhttp)

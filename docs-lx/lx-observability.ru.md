@@ -127,6 +127,11 @@ outbound или DNS-сервер финала. Туда считаются со�
 - **`GetTailscaleStatus(tag)`** — отдаёт свежий статус одного Tailscale-endpoint'а: путь к каждому пиру
   (`direct`, `peer_relay`, `derp`), рукопожатия, предупреждения бэкенда
   ([путь к пиру Tailscale](../SPECS/TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.ru.md)).
+- **`GetMasqueStatus(tag)`** — отдаёт состояние туннеля одного endpoint'а `masque-client`, в том числе
+  WARP: `connecting`, `up`, `down` или `asleep`, версию HTTP (`h3`, `h2`) и время открытия, последнюю
+  ошибку и отдельно причину, по которой HTTP/3 уступил HTTP/2. Вызов не открывает и не будит туннель
+  ([поля](lxd-grpc-api.ru.md#справочник-полей-сообщений),
+  [состояние туннеля MASQUE](../SPECS/TASKS/203-MASQUE_STATUS/SPEC.ru.md)).
 - **`TailscaleLogin(tag, authKey)`** — логинит Tailscale-endpoint с новым ключом без перезапуска ядра; с
   пустым ключом начинает интерактивный вход, ссылка приходит в статусе. Узел, который уже вошёл или
   выключен, — ошибка
@@ -222,6 +227,7 @@ outbound или DNS-сервер финала. Туда считаются со�
 | `sing-box api group show <group>` | одна группа целиком |
 | `sing-box api connection-test <url>` | проверка соединения с этапами |
 | `sing-box api peers [tag]` | пиры WG/AWG-endpoint'ов |
+| `sing-box api masque [tag]` | туннели endpoint'ов `masque-client` и их последние ошибки |
 | `sing-box api tailscale peers` | пиры Tailscale-endpoint'а и путь к каждому |
 | `sing-box api dns clear-cache` | очищает DNS-кеш |
 | `sing-box api stun` | тест STUN; без `--outbound` идёт по правилам и печатает этапы |

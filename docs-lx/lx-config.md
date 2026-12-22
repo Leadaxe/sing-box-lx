@@ -480,6 +480,7 @@ config keys: the methods work in a build with `with_lx_command` (part of
 | `SetChainPositionEnabled(chainTag, position, enabled)` | turns a chain position off and on at runtime |
 | `SetEndpointEnabled(tag, enabled)` | turns a WG/AWG or Tailscale endpoint off and on at runtime |
 | `GetWireGuardStatus(tag)`, `GetTailscaleStatus(tag)` | the state of one endpoint and its peers; for WG/AWG also idle time, handshake and traffic per peer |
+| `GetMasqueStatus(tag)` | the tunnel of one `masque-client` endpoint: state, HTTP version, time of opening, last errors |
 | `TailscaleLogin(tag, authKey)` | starts a Tailscale login without restarting the core |
 | `StartSTUNTestWithStages(server, tag, handler)` | a STUN test; with an empty tag it goes through the router and reports its stages |
 | `SetImpair`, `ScheduleImpair`, `GetImpairStatus` | change and show the line of an `impair` outbound, [§15](#15-impair-outbound--a-degraded-link-for-testing) |

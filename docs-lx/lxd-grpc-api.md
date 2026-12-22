@@ -100,13 +100,13 @@ documented in [lxd-daemon.md](lxd-daemon.md).
 
 ## Fork RPCs exist only in builds with `with_lx_command`
 
-Sixteen observability RPCs live inside an `lx:begin lx_command` … `lx:end lx_command` block and
+Seventeen observability RPCs live inside an `lx:begin lx_command` … `lx:end lx_command` block and
 exist only when the binary is built with `with_lx_command`:
 
 `URLTestOutbound`, `GetRules`, `GetGroups`, `GetGroup`, `GetOutbounds`, `SubscribeDNSQueries`,
 `GetPool`, `GetDNSGroups`, `GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`,
 `GetURLViaOutbound`, `GetChainStatus`, `GetWireGuardStatus`, `GetTailscaleStatus`,
-`StartConnectionTest`.
+`GetMasqueStatus`, `StartConnectionTest`.
 
 The same block also carries control RPCs outside this document's scope:
 
@@ -370,6 +370,7 @@ full picture.
 | `GetOutbounds → OutboundList` | **lx**: outbound tags, to resolve chain entries; WG/AWG state (`endpointState`); Tailscale `up`/`down`/`disabled`/`failed` |
 | `GetWireGuardStatus(tag) → WireGuardEndpointStatus` | **lx**: one WG/AWG endpoint — device state and per-peer last handshake, address, transfer |
 | `GetTailscaleStatus(endpointTag) → TailscaleEndpointStatus` | **lx**: one Tailscale endpoint, a fresh snapshot: per-peer path (direct / peer relay / DERP), handshake, backend health |
+| `GetMasqueStatus(tag) → MasqueEndpointStatus` | **lx**: one `masque-client` endpoint — whether the tunnel is up, over which HTTP version and since when, the last errors |
 | `SubscribeTaildropInbox(endpointTag) → stream TaildropInbox` | upstream; **lx**: a received file carries `senderID`, the sender's stable node ID, empty for files that were on disk before the core restarted |
 | `GetPool(GetPoolRequest) → PoolList` | **lx**: rotation and self-heal state of a balanced urltest group |
 | `GetDNSGroups → DnsGroupList` | **lx**: full DNS group state |
@@ -522,6 +523,24 @@ An unknown tag is `NotFound`, an endpoint of another type `InvalidArgument`.
 | `rxBytes`, `txBytes` | int64 | bytes since the device was built, service traffic included |
 | `sessionRxBytes`, `sessionTxBytes` | int64 | bytes since the current session began: a build, a wake or an enable |
 
+**`MasqueEndpointStatus`** (`GetMasqueStatus`) — **lx**: the tunnel of one `masque-client`
+endpoint, WARP included. The call neither opens nor wakes the tunnel. An unknown tag is
+`NotFound`, an endpoint of another type `InvalidArgument`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `endpointTag` | string | the tag from the config |
+| `state` | string | `connecting` — an attempt is running; `up` — the tunnel is open; `down` — the last attempt failed, the next one waits for its pause (from 1 second to a minute); `asleep` — paused while unused, the next use opens it |
+| `transport` | string | `h3`, `h2` or `h1`: the HTTP version carrying the tunnel; empty unless `up` |
+| `connectedSinceUnix` | int64 | Unix seconds when the current tunnel was opened; `0` unless `up` |
+| `lastError`, `lastErrorUnix` | string, int64 | the last failed attempt or break of an open tunnel; empty and `0` = there was none |
+| `http3Error`, `http3ErrorUnix` | string, int64 | why HTTP/3 last gave way to HTTP/2; empty and `0` = it did not |
+
+A successful attempt does not clear the errors: an error older than `connectedSinceUnix` is
+a thing of the past. A tunnel that came up over HTTP/2 because HTTP/3 failed has the reason
+in `http3Error`, not in `lastError`. `up` says the tunnel is open, not that traffic passes:
+`URLTestOutbound` answers that. There are no traffic counters.
+
 **`TailscaleEndpointStatus`** (`GetTailscaleStatus`) is the upstream message of
 `SubscribeTailscaleStatus`; the fork adds `health` — the warnings of the backend,
 empty when all is well — and these fields of `TailscalePeer`:
@@ -632,7 +651,7 @@ changed behaviour.
 
 ### Added
 
-Sixteen observability RPCs behind `with_lx_command`, all absent upstream:
+Seventeen observability RPCs behind `with_lx_command`, all absent upstream:
 
 | RPC | Why |
 |---|---|
@@ -640,7 +659,7 @@ Sixteen observability RPCs behind `with_lx_command`, all absent upstream:
 | `GetRules` | rule table, to resolve `Connection.rule` |
 | `GetGroups`, `GetOutbounds` | one-shot reads where upstream offers only streams |
 | `GetGroup` | one group in full, for its properties: what the list leaves out |
-| `GetWireGuardStatus`, `GetTailscaleStatus` | per-endpoint status on demand; `GetOutbounds` stays a plain node list |
+| `GetWireGuardStatus`, `GetTailscaleStatus`, `GetMasqueStatus` | per-endpoint status on demand; `GetOutbounds` stays a plain node list |
 | `GetPool` | rotation state of a balanced urltest group |
 | `GetDNSGroups` | DNS group state |
 | `GetRunningConfig` | the config in effect |

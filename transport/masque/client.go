@@ -67,6 +67,7 @@ type Client struct {
 	lx                   ClientLXOptions   // lx: SPEC 060
 	lxTunnel             tunnelStateLx     // lx: SPEC 139
 	lxReset              connectionResetLx // lx: SPEC 199
+	lxFailures           failuresLx        // lx: SPEC 203
 }
 
 type clientSession struct {
@@ -157,6 +158,7 @@ func (c *Client) loop() {
 		interrupted := c.suspended || c.restarting
 		if !interrupted {
 			c.lastError = err
+			c.lxFailures.attemptFailed(err) // lx: SPEC 203
 		}
 		c.notifyStateLocked()
 		stateUpdated = c.stateUpdated

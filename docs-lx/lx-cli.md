@@ -17,6 +17,7 @@ documentation](https://sing-box.sagernet.org/).
   - [`api connection refused`](#api-connection-refused)
   - [`api group pool`](#api-group-pool)
   - [`api peers`](#api-peers)
+  - [`api masque`](#api-masque)
   - [`api tailscale peers`](#api-tailscale-peers)
   - [`api dns clear-cache`](#api-dns-clear-cache)
   - [`api impair`](#api-impair)
@@ -203,6 +204,25 @@ Shows the peers of WireGuard and AmneziaWG endpoints. It wakes and builds nothin
 | `RX (TOTAL)`, `TX (TOTAL)` | bytes of the current session, in brackets since the device was built |
 
 An endpoint without a device takes one row with `-` for the peer.
+
+### `api masque`
+
+```
+sing-box api masque [endpoint tag]
+```
+
+Shows the tunnels of `masque-client` endpoints, WARP included. It opens and wakes nothing. The call is
+`GetMasqueStatus`, one per endpoint; without a tag the list of endpoints comes from `GetOutbounds`.
+
+| Column | What it holds |
+|---|---|
+| `ENDPOINT`, `STATE` | the tag and the state of the tunnel: `connecting`, `up`, `down`, `asleep` |
+| `TRANSPORT` | the HTTP version carrying the tunnel: `h3`, `h2`, `h1` |
+| `CONNECTED` | how long ago the tunnel was opened |
+| `LAST ERROR` | the last failed attempt or break of the tunnel and its age; it stays after the tunnel is up again |
+| `HTTP/3 ERROR` | why HTTP/3 last gave way to HTTP/2, and the age |
+
+What the fields mean: [lxd-grpc-api.md](lxd-grpc-api.md#message-field-reference).
 
 ### `api tailscale peers`
 

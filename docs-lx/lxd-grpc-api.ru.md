@@ -101,13 +101,13 @@ REST-ручки для профилирования самого процесс�
 
 ## RPC форка есть только в сборке с `with_lx_command`
 
-Шестнадцать RPC наблюдаемости живут внутри блока `lx:begin lx_command` … `lx:end lx_command`
+Семнадцать RPC наблюдаемости живут внутри блока `lx:begin lx_command` … `lx:end lx_command`
 и существуют только в сборке с `with_lx_command`:
 
 `URLTestOutbound`, `GetRules`, `GetGroups`, `GetGroup`, `GetOutbounds`, `SubscribeDNSQueries`,
 `GetPool`, `GetDNSGroups`, `GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`,
 `GetURLViaOutbound`, `GetChainStatus`, `GetWireGuardStatus`, `GetTailscaleStatus`,
-`StartConnectionTest`.
+`GetMasqueStatus`, `StartConnectionTest`.
 
 В том же блоке лежат управляющие RPC, которые этот документ не описывает:
 
@@ -366,6 +366,7 @@ outbound `block` или дозвон которого не удался, — о�
 | `GetOutbounds → OutboundList` | **lx**: теги outbound'ов, чтобы раскрывать элементы цепочки; состояние WG/AWG (`endpointState`); у Tailscale `up`/`down`/`disabled`/`failed` |
 | `GetWireGuardStatus(tag) → WireGuardEndpointStatus` | **lx**: один WG/AWG-endpoint — состояние устройства и по каждому пиру последнее рукопожатие, адрес, трафик |
 | `GetTailscaleStatus(endpointTag) → TailscaleEndpointStatus` | **lx**: один Tailscale-endpoint, свежий снимок: путь к каждому пиру (direct / peer relay / DERP), рукопожатие, предупреждения бэкенда |
+| `GetMasqueStatus(tag) → MasqueEndpointStatus` | **lx**: один endpoint `masque-client` — поднят ли туннель, по какой версии HTTP и с какого времени, последние ошибки |
 | `SubscribeTaildropInbox(endpointTag) → stream TaildropInbox` | апстрим; **lx**: у полученного файла `senderID` — stable node ID отправителя, пустой для файлов, лежавших до перезапуска ядра |
 | `GetPool(GetPoolRequest) → PoolList` | **lx**: состояние ротации и self-heal балансируемой urltest-группы |
 | `GetDNSGroups → DnsGroupList` | **lx**: полное состояние DNS-групп |
@@ -518,6 +519,24 @@ DNS-правила; последняя запись каждого списка 
 | `rxBytes`, `txBytes` | int64 | байты с момента сборки устройства, со служебным трафиком |
 | `sessionRxBytes`, `sessionTxBytes` | int64 | байты с начала текущей сессии: сборки, пробуждения или включения |
 
+**`MasqueEndpointStatus`** (`GetMasqueStatus`) — **lx**: туннель одного endpoint'а
+`masque-client`, в том числе WARP. Вызов не открывает и не будит туннель. Неизвестный тег —
+`NotFound`, endpoint другого типа — `InvalidArgument`.
+
+| Поле | Тип | Смысл |
+|---|---|---|
+| `endpointTag` | string | тег из конфига |
+| `state` | string | `connecting` — идёт попытка; `up` — туннель открыт; `down` — последняя попытка не удалась, следующая ждёт паузы (от 1 секунды до минуты); `asleep` — приостановлен, пока им не пользуются, следующее обращение его откроет |
+| `transport` | string | `h3`, `h2` или `h1`: версия HTTP, по которой идёт туннель; пусто, если не `up` |
+| `connectedSinceUnix` | int64 | Unix-секунды открытия текущего туннеля; `0`, если не `up` |
+| `lastError`, `lastErrorUnix` | string, int64 | последняя неудачная попытка или обрыв открытого туннеля; пусто и `0` = не было |
+| `http3Error`, `http3ErrorUnix` | string, int64 | почему HTTP/3 в последний раз уступил HTTP/2; пусто и `0` = не уступал |
+
+Успешная попытка ошибки не стирает: ошибка старше `connectedSinceUnix` уже в прошлом. Если
+туннель поднялся по HTTP/2, потому что HTTP/3 не прошёл, причина лежит в `http3Error`, а не
+в `lastError`. `up` говорит, что туннель открыт, но не что по нему идёт трафик: на это
+отвечает `URLTestOutbound`. Счётчиков трафика нет.
+
 **`TailscaleEndpointStatus`** (`GetTailscaleStatus`) — апстримное сообщение из
 `SubscribeTailscaleStatus`; форк добавляет `health` — предупреждения бэкенда, пусто,
 когда всё в порядке, — и поля `TailscalePeer`:
@@ -629,7 +648,7 @@ warp-статус даёт этот узел:
 
 ### Добавлено
 
-Шестнадцать RPC наблюдаемости за `with_lx_command`, в апстриме их нет:
+Семнадцать RPC наблюдаемости за `with_lx_command`, в апстриме их нет:
 
 | RPC | Зачем |
 |---|---|
@@ -637,7 +656,7 @@ warp-статус даёт этот узел:
 | `GetRules` | таблица правил, чтобы раскрывать `Connection.rule` |
 | `GetGroups`, `GetOutbounds` | разовое чтение там, где апстрим даёт только стримы |
 | `GetGroup` | одна группа целиком, для её свойств: то, чего нет в списке |
-| `GetWireGuardStatus`, `GetTailscaleStatus` | статус одного endpoint'а по запросу; `GetOutbounds` остаётся списком узлов |
+| `GetWireGuardStatus`, `GetTailscaleStatus`, `GetMasqueStatus` | статус одного endpoint'а по запросу; `GetOutbounds` остаётся списком узлов |
 | `GetPool` | состояние ротации балансируемой urltest-группы |
 | `GetDNSGroups` | состояние DNS-групп |
 | `GetRunningConfig` | действующий конфиг |

@@ -70,6 +70,7 @@
 | `GetOutbounds` | Плоский список узлов; у WG/AWG-узла также состояние устройства (`endpointState`, `idleSinceSeconds`), без пиров |
 | `GetWireGuardStatus` | Статус одного WG/AWG-узла по тегу: состояние устройства и по каждому пиру последний хендшейк, адрес, трафик ([SPEC 114](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114-consumers)) |
 | `GetTailscaleStatus` | Статус одного Tailscale-узла по тегу — тот же снимок, что в потоке, но свежий: путь к каждому пиру (direct / peer relay / DERP), хендшейк, предупреждения бэкенда ([SPEC 115](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/CONSUMERS.ru.md)) |
+| `GetMasqueStatus` | Туннель одного узла `masque-client` по тегу: состояние, версия HTTP, время открытия, последняя ошибка и причина, по которой HTTP/3 уступил HTTP/2 ([SPEC 203](../../TASKS/203-MASQUE_STATUS/SPEC.ru.md)) |
 | `GetRules` | Правила маршрутизации и DNS; у каждого — позиция в своём списке конфига, число срабатываний с момента старта ядра (нули включительно) и трафик соединений, которым правило выбрало маршрут; в конце каждого списка — запись финала ([SPEC 167](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.ru.md)) |
 | `GetPool` | Занятые слоты пула — см. [URLTEST_BALANCE](../007-URLTEST_BALANCE/FEATURE.ru.md) |
 | `GetDNSGroups` | Состояние DNS-групп: режим, победитель, рейтинг, down-участники — см. [DNS_GROUP](../013-DNS_GROUP/FEATURE.ru.md) |
@@ -271,6 +272,7 @@
 | [189 — REFUSED_CONNECTIONS](../../TASKS/189-REFUSED_CONNECTIONS/SPEC.ru.md) | Линия 1.15, вышла в `v1.15.0-lx.1-rc.6`: отказанные соединения и DNS-запросы в потоке соединений для клиентов, которые попросили | I |
 | [167 — RULE_MATCH_COUNTERS](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.ru.md) | Счётчики срабатываний route- и DNS-правил и финала в `GetRules`: индекс в своём списке конфига, число совпадений с момента старта ядра, трафик по правилу маршрутизации | I |
 | [192 — PLATFORM_LOG_ENTRY](../../TASKS/192-PLATFORM_LOG_ENTRY/SPEC.ru.md) | Строка лога объектом для приёмника, который попросил, и для каждого подписчика `SubscribeLog`: время, уровень, тег, номер соединения, сообщение | I |
+| [203 — MASQUE_STATUS](../../TASKS/203-MASQUE_STATUS/SPEC.ru.md) | Линия 1.15, не выпущено: `GetMasqueStatus(tag)` — туннель узла `masque-client` с последними ошибками; CLI `api masque` | I |
 
 ## Документация
 

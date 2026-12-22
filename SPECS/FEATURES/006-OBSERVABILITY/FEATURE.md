@@ -70,6 +70,7 @@ The table names the gRPC methods; the methods of the libbox client are described
 | `GetOutbounds` | A flat list of nodes; for a WG/AWG node also the device state (`endpointState`, `idleSinceSeconds`), without peers |
 | `GetWireGuardStatus` | The status of one WG/AWG node by tag: the device state and, for every peer, the last handshake, address, traffic ([SPEC 114](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114-consumers)) |
 | `GetTailscaleStatus` | The status of one Tailscale node by tag — the same snapshot as in the stream, but fresh: the path to every peer (direct / peer relay / DERP), the handshake, backend warnings ([SPEC 115](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/CONSUMERS.md)) |
+| `GetMasqueStatus` | The tunnel of one `masque-client` node by tag: state, HTTP version, time of opening, the last error and why HTTP/3 gave way to HTTP/2 ([SPEC 203](../../TASKS/203-MASQUE_STATUS/SPEC.md)) |
 | `GetRules` | Routing and DNS rules; for each — the position in its config list, the number of hits since the core started (zeros included) and the traffic of the connections for which the rule chose the route; at the end of each list — the final record ([SPEC 167](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md)) |
 | `GetPool` | The occupied pool slots — see [URLTEST_BALANCE](../007-URLTEST_BALANCE/FEATURE.md) |
 | `GetDNSGroups` | The state of DNS groups: mode, winner, rating, down members — see [DNS_GROUP](../013-DNS_GROUP/FEATURE.md) |
@@ -271,6 +272,7 @@ a separate network port.
 | [189 — REFUSED_CONNECTIONS](../../TASKS/189-REFUSED_CONNECTIONS/SPEC.md) | The 1.15 line, released in `v1.15.0-lx.1-rc.6`: refused connections and DNS queries in the connection stream, for the clients that ask | I |
 | [167 — RULE_MATCH_COUNTERS](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md) | Hit counters of route and DNS rules and the final in `GetRules`: the index in its config list, the number of matches since the core started, traffic by the routing rule | I |
 | [192 — PLATFORM_LOG_ENTRY](../../TASKS/192-PLATFORM_LOG_ENTRY/SPEC.md) | A log line as an object for a receiver that asks and for every `SubscribeLog` subscriber: time, level, tag, connection number, message | I |
+| [203 — MASQUE_STATUS](../../TASKS/203-MASQUE_STATUS/SPEC.md) | The 1.15 line, not released: `GetMasqueStatus(tag)` — the tunnel of a `masque-client` node with its last errors; CLI `api masque` | I |
 
 ## Documentation
 

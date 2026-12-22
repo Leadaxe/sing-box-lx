@@ -131,6 +131,11 @@ in `IdleSinceSeconds`. For other outbounds the fields are empty and 0.
 - **`GetTailscaleStatus(tag)`** — returns a fresh status of one Tailscale endpoint: the path to each
   peer (`direct`, `peer_relay`, `derp`), handshakes, the warnings of the backend
   ([Tailscale peer path](../SPECS/TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.md)).
+- **`GetMasqueStatus(tag)`** — returns the state of the tunnel of one `masque-client` endpoint, WARP
+  included: `connecting`, `up`, `down` or `asleep`, the HTTP version (`h3`, `h2`) and the time it was
+  opened, the last error and, apart from it, why HTTP/3 gave way to HTTP/2. The call neither opens nor
+  wakes the tunnel ([fields](lxd-grpc-api.md#message-field-reference),
+  [MASQUE tunnel status](../SPECS/TASKS/203-MASQUE_STATUS/SPEC.md)).
 - **`TailscaleLogin(tag, authKey)`** — logs a Tailscale endpoint in with a new key without restarting
   the core; with an empty key it starts an interactive login, and the link comes in the status. A node
   that is already logged in or switched off is an error
@@ -225,6 +230,7 @@ The same channel serves `sing-box api`:
 | `sing-box api group show <group>` | one group in full |
 | `sing-box api connection-test <url>` | a connection test with its stages |
 | `sing-box api peers [tag]` | the peers of WG/AWG endpoints |
+| `sing-box api masque [tag]` | the tunnels of `masque-client` endpoints and their last errors |
 | `sing-box api tailscale peers` | the peers of a Tailscale endpoint with the path to each |
 | `sing-box api dns clear-cache` | clears the DNS cache |
 | `sing-box api stun` | a STUN test; without `--outbound` it goes by the rules and prints its stages |

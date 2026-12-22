@@ -77,7 +77,7 @@ service StartedService {
   rpc GetChainStatus(GetChainStatusRequest) returns (ChainState) {}
   rpc SetChainPositionEnabled(SetChainPositionEnabledRequest) returns (SetChainPositionEnabledResponse) {}
   rpc SetEndpointEnabled(SetEndpointEnabledRequest) returns (SetEndpointEnabledResponse) {}
-  // Per-endpoint status snapshots (SPEC 114, SPEC 115): one unary getter per
+  // Per-endpoint status snapshots (SPEC 114, 115, 203): one unary getter per
   // endpoint type, so GetOutbounds stays a plain node list.
   rpc GetWireGuardStatus(WireGuardStatusRequest) returns (WireGuardEndpointStatus) {}
   rpc GetTailscaleStatus(TailscaleStatusRequest) returns (TailscaleEndpointStatus) {}
@@ -93,6 +93,9 @@ service StartedService {
   // Clears the DNS cache of the running instance, as Clash API
   // /cache/dns/flush does (SPEC 172).
   rpc ClearDNSCache(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  // The tunnel of one masque-client endpoint (SPEC 203), a status snapshot
+  // like GetWireGuardStatus.
+  rpc GetMasqueStatus(MasqueStatusRequest) returns (MasqueEndpointStatus) {}
 
   // lx:end lx_command
 }
@@ -1449,6 +1452,32 @@ message WireGuardEndpointStatus {
   int64 idleSinceSeconds = 3;
   // Config order; empty while there is no device (see endpointState).
   repeated PeerStatus peers = 4;
+}
+
+// SPEC 203 — status snapshot of one masque-client endpoint. Never opens or
+// wakes the tunnel.
+message MasqueStatusRequest {
+  string tag = 1; // endpoint tag, as in the config
+}
+message MasqueEndpointStatus {
+  string endpointTag = 1;
+  // connecting / up / down / asleep. down: the last attempt failed and the
+  // next one waits for its pause. asleep: paused by lx.masque.idle_timeout or
+  // as an unused on_demand endpoint; the next use opens the tunnel.
+  string state = 2;
+  // HTTP version carrying the tunnel: h3, h2 or h1; empty unless state is up.
+  string transport = 3;
+  // Unix seconds when the current tunnel was opened; 0 unless state is up.
+  int64 connectedSinceUnix = 4;
+  // The last failed attempt or the last break of an open tunnel, and its Unix
+  // seconds; empty and 0 when there was none. Stays after a successful attempt.
+  // A pause or a reconnect the core itself orders is not a failure.
+  string lastError = 5;
+  int64 lastErrorUnix = 6;
+  // Why HTTP/3 last gave way to HTTP/2 (version unset): the tunnel may be up
+  // over h2 with no lastError at all. Stays like lastError.
+  string http3Error = 7;
+  int64 http3ErrorUnix = 8;
 }
 
 // SPEC 115 — the same TailscaleEndpointStatus SubscribeTailscaleStatus streams,
