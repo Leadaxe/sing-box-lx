@@ -554,7 +554,7 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval 
 						return nil, nil
 					}
 					b.logger.Debug("outbound ", tag, " unavailable: ", testResult.err)
-					probeFailedLx(b.ctx, tag) // lx: SPEC 019 — a round_robin batch keeps what its own probe erases
+					probeFailedLx(b.ctx, tag, testResult.err) // lx: SPEC 019 — a round_robin batch keeps what its own probe erases; a member that was not ready is rechecked
 					b.access.Lock()
 					b.deleted = append(b.deleted, tag)
 					b.access.Unlock()

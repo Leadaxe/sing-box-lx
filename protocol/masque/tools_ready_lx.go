@@ -26,3 +26,12 @@ func (c *ClientEndpoint) WaitEndpointReady(ctx context.Context) error {
 	}
 	return c.client.WaitReady(ctx)
 }
+
+var _ adapter.EndpointNotReadyReporter = (*ClientEndpoint)(nil)
+
+// EndpointNotReady mirrors the refusal of waitReady (SPEC 019, K1): without
+// on_demand a dial is refused while the tunnel is down. A tunnel asleep by
+// lx.masque.idle_timeout is woken and waited for by the dial, not refused.
+func (c *ClientEndpoint) EndpointNotReady() bool {
+	return !c.onDemand && !c.idleLx.isPending() && !c.client.Ready()
+}

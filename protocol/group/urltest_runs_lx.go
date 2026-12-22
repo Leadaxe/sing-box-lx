@@ -61,6 +61,9 @@ type runGate struct {
 // groupRun is one run of a group.
 type groupRun struct {
 	forced bool
+	// recheck marks a recheck of the members that were not ready (SPEC 019, K3):
+	// a tick that finds it in flight waits for its end.
+	recheck bool
 	// signals is the count of the network change signals known at the start.
 	signals uint64
 	// done is closed at the end of the run; whole and result are written before.
@@ -120,7 +123,7 @@ func (g *URLTestGroup) runLx(ctx context.Context, force bool) (map[string]uint16
 		}
 		run := gate.run
 		gate.access.Unlock()
-		if !force {
+		if !force && !run.recheck {
 			return make(map[string]uint16), nil // R4
 		}
 		select {
@@ -279,7 +282,7 @@ func (b *urlTestBatch) goRequestLx(tag string, detour adapter.Outbound, link str
 				return nil, nil
 			}
 			b.logger.Debug("outbound ", tag, " unavailable: ", testResult.err)
-			probeFailedLx(b.ctx, before)
+			probeFailedMemberLx(b.ctx, tag, before, testResult.err)
 			b.access.Lock()
 			b.deleted = append(b.deleted, before)
 			b.access.Unlock()

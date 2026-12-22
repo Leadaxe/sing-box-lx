@@ -44,3 +44,18 @@ func (e *Endpoint) WaitEndpointReady(ctx context.Context) error {
 		}
 	}
 }
+
+var _ adapter.EndpointNotReadyReporter = (*Endpoint)(nil)
+
+// EndpointNotReady mirrors the refusal of waitReady (SPEC 019, K1): without
+// on_demand a dial is refused while the tunnel is down. A terminal error, such
+// as rejected credentials, is not a tunnel that is coming up.
+func (e *Endpoint) EndpointNotReady() bool {
+	if e.onDemand {
+		return false
+	}
+	e.statusAccess.Lock()
+	terminalError := e.terminalError
+	e.statusAccess.Unlock()
+	return terminalError == "" && (!e.ready() || !e.client.Ready())
+}

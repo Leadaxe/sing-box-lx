@@ -10,3 +10,16 @@ import "context"
 type EndpointReadyWaiter interface {
 	WaitEndpointReady(ctx context.Context) error
 }
+
+// lx: SPEC 019 (ALGORITHM, K1) — EndpointNotReadyReporter is implemented by an
+// endpoint that refuses a dial at once while its tunnel is not up.
+// EndpointNotReady reports that a dial right now is refused for that reason:
+// the tunnel is coming up after the start, a network change or a wake of the
+// device. An endpoint that makes a dial wait for the tunnel instead (on_demand,
+// its own idle sleep) and one whose client stopped with a terminal error report
+// false. A urltest group reads it right after a probe was refused and rechecks
+// the member a little later instead of leaving it without a record until its
+// next run.
+type EndpointNotReadyReporter interface {
+	EndpointNotReady() bool
+}
