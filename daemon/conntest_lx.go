@@ -23,7 +23,6 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing/common/buf"
 	E "github.com/sagernet/sing/common/exceptions"
-	"github.com/sagernet/sing/common/json"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
@@ -128,9 +127,6 @@ type connectionTest struct {
 	httpStage      *lxtrace.Stage
 	httpBegun      map[string]bool
 	synthesized    map[uint32]bool
-
-	multiplexOnce sync.Once
-	multiplexTags map[string]bool // outbounds with multiplex enabled, from the running config
 }
 
 func (t *connectionTest) trace() *lxtrace.Trace { return t.tr }
@@ -375,39 +371,6 @@ func (t *connectionTest) resolveNode(tag string) (string, string) {
 	return "", ""
 }
 
-// multiplexed reports whether the outbound tag runs over sing-mux. The
-// outbound does not expose it, so it is read from the running config once
-// per test; without a captured config it reports false.
-func (t *connectionTest) multiplexed(tag string) bool {
-	t.multiplexOnce.Do(func() {
-		var config struct {
-			Outbounds []struct {
-				Tag       string `json:"tag"`
-				Multiplex *struct {
-					Enabled bool `json:"enabled"`
-				} `json:"multiplex"`
-				Transport *struct {
-					Type string `json:"type"`
-				} `json:"transport"`
-			} `json:"outbounds"`
-		}
-		if t.instance.runningConfig == "" || json.Unmarshal([]byte(t.instance.runningConfig), &config) != nil {
-			return
-		}
-		for _, outbound := range config.Outbounds {
-			// The gRPC transport keeps one grpc.ClientConn per outbound and
-			// multiplexes every stream over it, as sing-mux does.
-			if outbound.Multiplex != nil && outbound.Multiplex.Enabled || outbound.Transport != nil && outbound.Transport.Type == C.V2RayTransportTypeGRPC {
-				if t.multiplexTags == nil {
-					t.multiplexTags = make(map[string]bool)
-				}
-				t.multiplexTags[outbound.Tag] = true
-			}
-		}
-	})
-	return t.multiplexTags[tag]
-}
-
 // synthesizeAfterDial adds what the pipeline cannot report about a finished
 // dial/detour stage (PLAN §2.7): a NO_ACK proxy_header child for protocols
 // whose header the server never confirms, and a class attribute for the
@@ -439,7 +402,7 @@ func (t *connectionTest) synthesizeAfterDial(ctx context.Context, snapshot lxtra
 		stage.Attr(key, value) // for Summary.Stages
 		extra = append(extra, lxtrace.Attr{Key: key, Value: value})
 	}
-	if t.fresh && (pooledByModule(nodeType) || t.multiplexed(nodeTag)) {
+	if t.fresh && (pooledByModule(nodeType) || t.instance.multiplexedLx(nodeTag)) {
 		add("reuse", "uncontrolled")
 	}
 	switch nodeType {
@@ -470,7 +433,7 @@ func (t *connectionTest) synthesizeAfterDial(ctx context.Context, snapshot lxtra
 // pooledByModule reports the node types whose external module reuses its own
 // connections whatever the caller asks: QUIC (sing-quic: Hysteria, Hysteria2,
 // TUIC), cronet's HTTP/2 and QUIC pool (naive) and the session pool of AnyTLS.
-// sing-mux is per outbound and checked by multiplexed.
+// sing-mux is per outbound and checked by multiplexedLx.
 func pooledByModule(nodeType string) bool {
 	switch nodeType {
 	case C.TypeHysteria, C.TypeHysteria2, C.TypeTUIC, C.TypeNaive, C.TypeAnyTLS:

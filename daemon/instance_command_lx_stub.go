@@ -11,3 +11,6 @@ import "github.com/sagernet/sing-box/option"
 func captureRunningConfig(options option.Options) string {
 	return ""
 }
+
+// conntestConfigLx: without with_lx_command there are no connection tests (SPEC 139).
+type conntestConfigLx struct{}

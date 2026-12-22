@@ -797,16 +797,9 @@ func (t *connectionTest) findingState(summary lxtrace.Summary, result *Connectio
 	if owner := t.metadata.ProcessInfo; owner != nil && owner.UserId > 0 {
 		state.UID = owner.UserId
 	}
-	var options *option.Options
-	if t.instance.runningConfig != "" {
-		// The rule options and the TUN options come from the config snapshot,
-		// as GetRunningConfig returns it (SPEC 037): the live objects keep them
-		// private.
-		parsed, err := parseConfig(t.instance.ctx, t.instance.runningConfig)
-		if err == nil {
-			options = &parsed
-		}
-	}
+	// The rule options and the TUN options come from the config snapshot, as
+	// GetRunningConfig returns it (SPEC 037): the live objects keep them private.
+	options := t.instance.conntestOptionsLx()
 	if options != nil {
 		state.TUN = connectionTestTUNs(options, t.metadata.Inbound)
 	}

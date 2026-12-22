@@ -39,6 +39,8 @@ type Instance struct {
 	router                adapter.Router // lx: resolved from the context, so the attached-service path has it too (instance is nil there)
 	logFactory            log.Factory
 	runningConfig         string // lx: SPEC 037 — canonical snapshot of the started options, "" when not captured
+	// lx: SPEC 139 — what connection tests read from runningConfig
+	conntestConfigLx conntestConfigLx
 }
 
 func (s *StartedService) CheckConfig(ctx context.Context, configContent string) error {
