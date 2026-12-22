@@ -143,7 +143,8 @@ and the launcher shows exactly what will run and how it ended last time.
   `<name>.log` (the output), `<name>.exit` (the exit code; `finished_at` = its mtime).
   The state is derived from the files, not from memory: `.json` without `.exit` and that
   process alive → `running`; `.json` without `.exit` and the process gone, or its `pid` taken by
-  another one after a reboot → `lost` (the daemon or the command was killed before finishing); `.exit` exists → `done`. A new `POST` overwrites all three.
+  another one after a reboot → `lost` (the daemon or the command was killed before finishing); `.exit` holds a
+  code → `done` (the shell creates the file before it writes the code, so an empty one is not an end yet). A new `POST` overwrites all three.
 - **Environment** — the daemon's environment plus: `LXD_PLATFORM`, `LXD_VERSION`,
   `LXD_INIT_SYSTEM` (from [127](../127-LXD_INFO_PLATFORM/SPEC.md)), `LXD_STATE_DIR`, `LXD_BIN` (the path of the running binary with
   symlinks resolved), `LXD_CLIENT` (who started it — the same name as in the audit; `operator`

@@ -50,7 +50,27 @@ func commandsController(t *testing.T, commands map[string]string) (*controller, 
 		t.Fatal(err)
 	}
 	control.commands = runner
+	waitCommandsAtEnd(t, runner)
 	return control, control.adminHandler("")
+}
+
+// waitCommandsAtEnd holds the end of the test until no command of runner
+// runs: a detached one still writes its log and exit code into the outcome
+// directory, which t.TempDir removes after this cleanup.
+func waitCommandsAtEnd(t *testing.T, runner *commandRunner) {
+	t.Helper()
+	t.Cleanup(func() {
+		deadline := time.Now().Add(10 * time.Second)
+		for name := range runner.commands {
+			for runner.view(name, false).State == commandRunning {
+				if time.Now().After(deadline) {
+					t.Errorf("command %s still runs at the end of the test", name)
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+	})
 }
 
 // waitDone polls GET until the command has an exit code.
@@ -436,6 +456,39 @@ func TestCommandPidReused(t *testing.T) {
 	if status, body := serveAdmin(t, handler, httptest.NewRequest(http.MethodPost, "/admin/commands/hi", nil)); status != http.StatusAccepted {
 		t.Fatal(status, body)
 	}
+	waitDone(t, handler, "hi")
+}
+
+// TestCommandExitCodeOrder: a run is done once its exit code is in the file,
+// not when the shell has created the file; and a run that ends between the
+// look for the code and the look for the process is done, not lost.
+func TestCommandExitCodeOrder(t *testing.T) {
+	control, _ := commandsController(t, map[string]string{"hi": "true"})
+	runner := control.commands
+	if err := os.WriteFile(runner.runPath("hi"), []byte(`{"started_at":"2026-10-11T18:02:11Z","pid":1,"client":"operator"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeExit := func(content string) {
+		if err := os.WriteFile(runner.exitPath("hi"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeExit("")
+	runner.alive = func(commandRun) bool { return true }
+	if view := runner.view("hi", false); view.State != commandRunning || view.FinishedAt != "" {
+		t.Fatalf("the code is not written yet: %+v", view)
+	}
+	runner.alive = func(commandRun) bool { return false }
+	if view := runner.view("hi", false); view.State != commandLost {
+		t.Fatalf("no code and no process: %+v", view)
+	}
+	runner.alive = func(commandRun) bool {
+		writeExit("3\n")
+		return false
+	}
+	if view := runner.view("hi", false); view.State != commandDone || view.ExitCode == nil || *view.ExitCode != 3 {
+		t.Fatalf("ended between the two looks: %+v", view)
+	}
 }
 
 // TestCommandSystemdScope: under systemd the wrapper runs through systemd-run
@@ -459,6 +512,7 @@ func TestCommandSystemdScope(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			waitCommandsAtEnd(t, runner)
 			if _, err = runner.start("hi", "operator"); err != nil {
 				t.Fatal(err)
 			}
