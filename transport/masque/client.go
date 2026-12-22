@@ -354,6 +354,7 @@ func (c *Client) WritePacketBuffers(packetBuffers []*buf.Buffer, forwarded bool)
 		}
 		routedBuffers = append(routedBuffers, packetBuffer)
 	}
+	current.limitMSSLx(routedBuffers) // lx: SPEC 197
 	err := current.writePackets(routedBuffers)
 	if err != nil {
 		current.cancel(err)

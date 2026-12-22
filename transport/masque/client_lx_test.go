@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -302,6 +303,8 @@ func TestClientWARPSessionOverHTTP1(t *testing.T) {
 		Protocol:             "cf-connect-ip",
 		Address:              static,
 		OmitCapsuleContextID: true,
+		// lx: SPEC 197 — a path not known to be wide.
+		LX: ClientLXOptions{WidePath: new(atomic.Bool)},
 	})
 	require.NoError(t, err)
 	client.Start()
@@ -330,18 +333,40 @@ func TestClientWARPSessionOverHTTP1(t *testing.T) {
 	}
 
 	// Client to server: the first bytes on the wire are a DATAGRAM capsule
-	// with the bare packet, not an ADDRESS_REQUEST.
-	outbound := testIPv4Packet(netip.MustParseAddr("172.16.0.2"), netip.MustParseAddr("1.1.1.1"))
-	buffer := buf.NewSize(PacketHeadroom + len(outbound))
-	buffer.Resize(PacketHeadroom, 0)
-	_, _ = buffer.Write(outbound)
-	go func() {
-		_ = client.WritePacketBuffers([]*buf.Buffer{buffer}, false)
-	}()
-	expected := appendCapsule(nil, transportHTTP.CapsuleTypeDatagram, outbound)
-	received := make([]byte, len(expected))
-	require.NoError(t, tunnel.SetReadDeadline(time.Now().Add(5*time.Second)))
-	_, err = io.ReadFull(tunnel, received)
-	require.NoError(t, err)
-	require.Equal(t, expected, received)
+	// with the bare packet, not an ADDRESS_REQUEST. The MSS of a SYN over IPv6
+	// is lowered over HTTP/3 only (SPEC 197).
+	for _, outbound := range [][]byte{
+		testIPv4Packet(netip.MustParseAddr("172.16.0.2"), netip.MustParseAddr("1.1.1.1")),
+		testIPv6SYN(1220),
+	} {
+		buffer := buf.NewSize(PacketHeadroom + len(outbound))
+		buffer.Resize(PacketHeadroom, 0)
+		_, _ = buffer.Write(outbound)
+		go func() {
+			_ = client.WritePacketBuffers([]*buf.Buffer{buffer}, false)
+		}()
+		expected := appendCapsule(nil, transportHTTP.CapsuleTypeDatagram, outbound)
+		received := make([]byte, len(expected))
+		require.NoError(t, tunnel.SetReadDeadline(time.Now().Add(5*time.Second)))
+		_, err = io.ReadFull(tunnel, received)
+		require.NoError(t, err)
+		require.Equal(t, expected, received)
+	}
+}
+
+// testIPv6SYN is a SYN that announces the MSS.
+func testIPv6SYN(mss uint16) []byte {
+	const segmentSize = header.TCPMinimumSize + header.TCPOptionMSSLength
+	packet := make([]byte, header.IPv6MinimumSize+segmentSize)
+	header.IPv6(packet).Encode(&header.IPv6Fields{
+		PayloadLength:     segmentSize,
+		TransportProtocol: header.TCPProtocolNumber,
+		HopLimit:          64,
+		SrcAddr:           netip.MustParseAddr("2606:4700:110::2"),
+		DstAddr:           netip.MustParseAddr("2001:db8::1"),
+	})
+	segment := header.TCP(packet[header.IPv6MinimumSize:])
+	segment.Encode(&header.TCPFields{DstPort: 443, DataOffset: segmentSize, Flags: header.TCPFlagSyn})
+	copy(segment[header.TCPMinimumSize:], []byte{header.TCPOptionMSS, header.TCPOptionMSSLength, byte(mss >> 8), byte(mss)})
+	return packet
 }

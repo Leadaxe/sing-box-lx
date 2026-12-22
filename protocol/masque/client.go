@@ -102,6 +102,7 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 	if options.UDPFragment == nil || *options.UDPFragment {                                             // lx: SPEC 028
 		outboundDialer = lxdatagram.OwnedSocketDialer(outboundDialer)
 	}
+	outboundDialer, pathWidth := newPathWidthLx(logger, options.Protocol, outboundDialer) // lx: SPEC 197
 	headers := options.Headers.Build()
 	authority := headers.Get("Host")
 	headers.Del("Host")
@@ -155,6 +156,7 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		Address:              options.Address,
 		AdvertiseRoutes:      options.AdvertiseRoutes,
 		Handler:              clientEndpoint,
+		LX:                   masque.ClientLXOptions{WidePath: pathWidth}, // lx: SPEC 197
 	}))
 	if err != nil {
 		httpClient.Close()

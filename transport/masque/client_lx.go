@@ -8,6 +8,7 @@ import (
 	"context"
 	"io"
 	"net/netip"
+	"sync/atomic"
 
 	"github.com/sagernet/sing-box/adapter"
 )
@@ -21,6 +22,11 @@ type ClientLXOptions struct {
 	// context; the HTTP/3 leg is guarded at its socket by the dialer
 	// (lxdatagram.Dialer).
 	SniffGuardDial func(ctx context.Context, do func(ctx context.Context) error) error
+	// WidePath tells whether the QUIC connection of the tunnel is known to
+	// carry full-size TCP segments over IPv6 (lx: SPEC 197). While it is false,
+	// limitMSSLx lowers the MSS of the SYNs. Nil: the server has no such rule
+	// and no SYN is changed.
+	WidePath *atomic.Bool
 }
 
 // openTunnelLx opens the tunnel stream, under lx.sniff_guard when the
