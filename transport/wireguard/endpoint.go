@@ -69,11 +69,6 @@ type Endpoint struct {
 	deviceAccess sync.RWMutex
 }
 
-// SetResumeErrHookForTest injects a Resume failure. Test-only.
-func (e *Endpoint) SetResumeErrHookForTest(hook func() error) {
-	e.resumeErrHook = hook
-}
-
 func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 	if options.PrivateKey == "" {
 		return nil, E.New("missing private key")
@@ -451,20 +446,6 @@ func (e *Endpoint) BindUpdate() error {
 		return nil
 	}
 	return wgDevice.BindUpdate()
-}
-
-// lx: SPEC 041 v2 — wake-nudge passthrough: rebind the device's socket now if
-// its session is provably dead (see device.RebindIfSessionStale). Nil-safe
-// over a torn-down endpoint (SPEC 020 level 3 releases the device). Like
-// BindUpdate it leaves an idle or paused device alone.
-func (e *Endpoint) RebindIfSessionStale() bool {
-	e.stateAccess.Lock()
-	defer e.stateAccess.Unlock()
-	wgDevice := e.device.Load()
-	if wgDevice == nil || e.idle.Load() || e.pause != nil && e.pause.IsNetworkPaused() {
-		return false
-	}
-	return wgDevice.RebindIfSessionStale()
 }
 
 func (e *Endpoint) onPauseUpdated(event int) {
