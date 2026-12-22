@@ -27,6 +27,10 @@ type ClientLXOptions struct {
 	// limitMSSLx lowers the MSS of the SYNs. Nil: the server has no such rule
 	// and no SYN is changed.
 	WidePath *atomic.Bool
+	// ReceiveQueue is how many received HTTP/3 datagrams wait for the device
+	// (lx: SPEC 110 §14, lx.masque.receive_queue). 0: no queue, as
+	// upstream.
+	ReceiveQueue int
 }
 
 // openTunnelLx opens the tunnel stream, under lx.sniff_guard when the
