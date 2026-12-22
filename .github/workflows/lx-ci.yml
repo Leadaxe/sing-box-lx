@@ -193,7 +193,15 @@ jobs:
             ./common/sniff/ ./common/interrupt/ ./common/tlsfragment/ ./common/badh2/ ./common/grpcname/ \
             ./protocol/vless/... ./protocol/trojan/ ./protocol/wireguard/ \
             ./transport/v2raygrpc/ ./transport/v2raygrpclite/ ./transport/v2rayhttp/ \
-            ./lx-test/chain/ ./lx-test/initerr/ ./lx-test/zombie/
+            ./lx-test/initerr/ ./lx-test/zombie/
+          # Without -race: the stand's server is a shadowsocks 2022 inbound, and
+          # upstream's sing-shadowsocks races there (shadowaead_2022.serverConn:
+          # Close reads the writer the first Write sets). The chain code itself
+          # runs under -race above, in ./protocol/chain/.
+          go test -count=1 \
+            -ldflags "-checklinkname=0" \
+            -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain" \
+            ./lx-test/chain/
           go test -count=1 \
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command" \
