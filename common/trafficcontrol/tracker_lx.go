@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 
 	"github.com/sagernet/sing-box/adapter"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing/common"
 )
 
@@ -60,10 +61,10 @@ func (m *Manager) displayChainPicksLx(metadata adapter.InboundContext, matchOutb
 
 // detourChainLx walks the detour tail of the final outbound (SPEC 017): the
 // part Chain omits by design. Dependencies()[0] of a non-group outbound is
-// exactly its detour (adapter/outbound/adapter.go); a detour that points at a
-// group is descended through the member that group picked for this connection
-// when the dial recorded it (SPEC 138), else through the node it points at
-// right now. The routing chain's tags are never revisited, which also guards
+// exactly its detour (adapter/outbound/adapter.go); a chain hop says itself
+// where it dials (SPEC 073); a group is descended through the member it picked
+// for this connection when the dial recorded it (SPEC 138), else through the
+// node it points at right now. The routing chain's tags are never revisited, which also guards
 // against detour cycles. Order: final outbound → outward.
 func (m *Manager) detourChainLx(finalOutbound adapter.Outbound, routing []adapter.Outbound) []string {
 	return m.detourChainPicksLx(finalOutbound, routing, nil)
@@ -85,38 +86,54 @@ func (m *Manager) detourChainPicksLx(finalOutbound adapter.Outbound, routing []a
 	for _, outbound := range routing {
 		seen[outbound.Tag()] = true
 	}
-	var detourChain []string
-	for current := finalOutbound; current != nil; {
-		dependencies := current.Dependencies()
-		if len(dependencies) == 0 || seen[dependencies[0]] {
-			break
+	var (
+		detourChain []string
+		// below is the chain hop a `direct` picked by the current group is
+		// replaced with; nil outside a group on a chain position.
+		below adapter.Outbound
+	)
+	for current := finalOutbound; ; {
+		next := m.nextDetourLx(current, picks, &below)
+		if next == nil || seen[next.Tag()] {
+			return detourChain
 		}
-		step, loaded := m.outboundLx.Outbound(dependencies[0])
-		if !loaded {
-			break
-		}
-		detourChain = append(detourChain, dependencies[0])
-		seen[dependencies[0]] = true
-		if group, isGroup := step.(adapter.OutboundGroup); isGroup {
-			now := adapter.GroupNow(group)
-			if picked := picks.Picked(dependencies[0]); picked != nil {
-				now = picked.Tag()
-			}
-			if now == "" || seen[now] {
-				break
-			}
-			nowOutbound, loaded := m.outboundLx.Outbound(now)
-			if !loaded {
-				break
-			}
-			detourChain = append(detourChain, now)
-			seen[now] = true
-			current = nowOutbound
-			continue
-		}
-		current = step
+		detourChain = append(detourChain, next.Tag())
+		seen[next.Tag()] = true
+		current = next
 	}
-	return detourChain
+}
+
+// nextDetourLx is one step of the detour walk: the member a group picked, what
+// a chain hop dials right now (SPEC 073: not its Dependencies()[0], which stays
+// the node of the position when that is switched off or is `direct`), else the
+// detour.
+func (m *Manager) nextDetourLx(current adapter.Outbound, picks *adapter.ActualPicksLx, below *adapter.Outbound) adapter.Outbound {
+	if group, isGroup := current.(adapter.OutboundGroup); isGroup {
+		now := adapter.GroupNow(group)
+		if picked := picks.Picked(current.Tag()); picked != nil {
+			now = picked.Tag()
+		}
+		if now == "" {
+			return nil
+		}
+		next, _ := m.outboundLx.Outbound(now)
+		if next != nil && next.Type() == C.TypeDirect && *below != nil {
+			return *below
+		}
+		return next
+	}
+	if hop, isHop := current.(adapter.ChainHopRouter); isHop {
+		var next adapter.Outbound
+		next, *below = hop.ChainHopRoute()
+		return next
+	}
+	*below = nil
+	dependencies := current.Dependencies()
+	if len(dependencies) == 0 {
+		return nil
+	}
+	next, _ := m.outboundLx.Outbound(dependencies[0])
+	return next
 }
 
 // actualViewLx ties a tracker to the SPEC 138 cell of its connection and

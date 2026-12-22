@@ -18,7 +18,10 @@ import (
 	"github.com/sagernet/sing/service"
 )
 
-var _ adapter.Outbound = (*Hop)(nil)
+var (
+	_ adapter.Outbound       = (*Hop)(nil)
+	_ adapter.ChainHopRouter = (*Hop)(nil)
+)
 
 // Hop is the internal outbound "<chain>#<i>" (SPEC 165, ALGORITHM §4.3): the
 // detour of every node on position i+1 and the dial target of the chain on
@@ -91,18 +94,35 @@ func (h *Hop) doResolve() error {
 	return nil
 }
 
+// passes reports that the position hands the dial to what is below it: it is
+// switched off (Х4, Х5), or it is `direct` above the entry (Х3).
+func (h *Hop) passes() bool {
+	index := h.options.Position
+	return h.chain.positionDisabled(index) || index > 0 && h.target.Type() == C.TypeDirect
+}
+
+// ChainHopRoute implements adapter.ChainHopRouter by the rules of dialTarget.
+func (h *Hop) ChainHopRoute() (next adapter.Outbound, below adapter.Outbound) {
+	if h.resolve() != nil {
+		return nil, nil
+	}
+	if h.below != nil {
+		below = h.below
+	}
+	if h.passes() {
+		return below, below
+	}
+	return h.target, below
+}
+
 // dialTarget is the outbound this dial goes to and the context it goes with
 // (Х1–Х6). nil outbound with a nil error: the disabled entry, direct dialer.
 func (h *Hop) dialTarget(ctx context.Context) (context.Context, adapter.Outbound) {
-	index := h.options.Position
-	if h.chain.positionDisabled(index) {
+	if h.passes() {
 		if h.below != nil {
-			return ctx, h.below // Х4
+			return ctx, h.below // Х3, Х4
 		}
 		return adapter.ContextWithChainDirect(ctx, nil), nil // Х5
-	}
-	if index > 0 && h.target.Type() == C.TypeDirect {
-		return ctx, h.below // Х3
 	}
 	if h.isGroup && h.below != nil {
 		// Х8: a direct the group picks goes to the hop below; the hook
@@ -178,7 +198,7 @@ func (h *Hop) wrapError(err error, directFallback bool) error {
 	switch {
 	case directFallback:
 		return E.Cause(err, "chain[", c.Tag(), "] #0 (direct fallback)")
-	case c.positionDisabled(index), index > 0 && h.target.Type() == C.TypeDirect:
+	case h.passes():
 		return err
 	case index == 0:
 		return E.Cause(err, "chain[", c.Tag(), "] #0 (", c.resolvedLeafTag(0), ")")

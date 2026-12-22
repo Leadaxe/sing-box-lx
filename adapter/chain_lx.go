@@ -58,6 +58,15 @@ type ChainPathProvider interface {
 	ChainPath() []string
 }
 
+// ChainHopRouter is the internal hop of a chain, for the reader that walks the
+// detour path of a connection. next is where a dial through the hop goes right
+// now, nil when the hop dials the real network itself (the entry is switched
+// off). below is the hop that replaces a `direct` picked by a group on the
+// position (ALGORITHM Х8), nil on the entry.
+type ChainHopRouter interface {
+	ChainHopRoute() (next Outbound, below Outbound)
+}
+
 // ChainStatusProvider — состояние цепочки для RPC / Clash API.
 type ChainStatusProvider interface {
 	ChainStatus() ChainStatus
