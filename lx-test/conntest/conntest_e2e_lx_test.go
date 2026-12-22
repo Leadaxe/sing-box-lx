@@ -31,6 +31,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -673,7 +674,7 @@ func TestConnectionTestAcceptance(t *testing.T) {
 		}
 		t.Logf("real:  rule=%q outbound=%s chain=%v inbound=%s/%s", ruleOf(real), real.Outbound, real.Chain, real.Metadata.Inbound, real.Metadata.InboundType)
 		t.Logf("probe: rule=%q outbound=%s chain=%v inbound=%s/%s", ruleOf(probe), probe.Outbound, probe.Chain, probe.Metadata.Inbound, probe.Metadata.InboundType)
-		require.Equal(t, ruleOf(real), attr(route, "rule"), "route stage rule vs the real connection")
+		require.Regexp(t, `^route\[\d+\] `+regexp.QuoteMeta(ruleOf(real))+`$`, attr(route, "rule"), "route stage rule vs the real connection")
 		// The tracker chain is leaf first: [node, ..., route outbound].
 		require.Equal(t, []string{"N2", "proxy"}, real.Chain, "real connection chain")
 		require.Equal(t, real.Chain[len(real.Chain)-1], attr(route, "outbound"), "route stage outbound vs the real connection's chain")

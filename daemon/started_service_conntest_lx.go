@@ -427,12 +427,13 @@ func (t *connectionTest) recordRouteError(ctx context.Context, destination M.Soc
 }
 
 // beginRefusedRoute opens the `route` stage of a connection the router refused
-// before lxtrace.Routed ran; the caller adds its own attributes and ends it
-// with the refusal. Shared by the connection test and the routed STUN test
+// before lxtrace.Routed ran and names the rule that refused it; the caller adds
+// its own attributes and ends it with the refusal. Shared by the connection test and the routed STUN test
 // (SPEC 139 §3.5).
 func beginRefusedRoute(ctx context.Context, destination M.Socksaddr, metadata adapter.InboundContext) *lxtrace.Stage {
 	_, stage := lxtrace.Begin(ctx, stageRoute, destination.String())
 	stage.Attr("network", metadata.Network)
+	lxtrace.From(ctx).AttrRefusedRule(stage)
 	if metadata.Inbound != "" {
 		stage.Attr("inbound", metadata.Inbound)
 	}
@@ -850,8 +851,7 @@ func connectionTestTUNs(options *option.Options, sourceInbound string) []lxtrace
 }
 
 // connectionTestRouteRules lists the route rules as the route stage names them
-// (description, action) with the conditions of each that need the destination
-// address. The router builds one rule per configured rule, in order, so the
+// with the conditions of each that need the destination address. The router builds one rule per configured rule, in order, so the
 // options line up by index; on a mismatch the conditions are left out.
 func connectionTestRouteRules(router adapter.Router, options *option.Options) []lxtrace.RouteRule {
 	rules := router.Rules()
@@ -862,9 +862,6 @@ func connectionTestRouteRules(router adapter.Router, options *option.Options) []
 	routeRules := make([]lxtrace.RouteRule, 0, len(rules))
 	for i, rule := range rules {
 		routeRule := lxtrace.RouteRule{Description: rule.String()}
-		if action := rule.Action(); action != nil {
-			routeRule.Action = action.String()
-		}
 		if configured != nil {
 			routeRule.AddressConditions = ruleAddressConditions(router, configured[i], nil)
 		}

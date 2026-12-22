@@ -94,7 +94,7 @@ type FindingState struct {
 
 	FakeIP *FakeIPState // nil without a fakeip DNS server
 
-	// RouteRules is the route rule table in order: description and action as
+	// RouteRules is the route rule table in order: descriptions as
 	// the route stage names them, and the address conditions of each rule.
 	RouteRules []RouteRule
 
@@ -144,7 +144,6 @@ type FakeIPWrap struct {
 // RouteRule is one route rule as the findings see it.
 type RouteRule struct {
 	Description string
-	Action      string
 	// AddressConditions names the conditions that need the destination
 	// address: ip_cidr, ip_is_private, ip_version, rule_set=<tag> of a set
 	// with IP CIDR rules.
@@ -589,18 +588,17 @@ func findIPRulesNotEvaluated(tree *snapshotTree, state *FindingState) *Finding {
 	return finding
 }
 
-// selectedRuleIndex finds the rule the route stage names: `final` is past the
-// last rule; otherwise the first rule with the same description and action.
+// selectedRuleIndex reads the place of the rule the route stage names
+// (`route[i] …`); `final` is past the last rule.
 func selectedRuleIndex(route *StageSnapshot, rules []RouteRule) int {
 	ruleText := attrValue(route, "rule")
 	if ruleText == "final" {
 		return len(rules)
 	}
-	action := attrValue(route, "action")
-	for i, rule := range rules {
-		if rule.Description == ruleText && rule.Action == action {
-			return i
-		}
+	text, isRule := strings.CutPrefix(ruleText, "route[")
+	text, _, closed := strings.Cut(text, "]")
+	if index, err := strconv.Atoi(text); isRule && closed && err == nil && index >= 0 && index < len(rules) {
+		return index
 	}
 	return -1
 }

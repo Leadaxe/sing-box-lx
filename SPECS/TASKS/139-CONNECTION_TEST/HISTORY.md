@@ -138,3 +138,24 @@ result).
 **Checked.** `TestStalledClientFreesTheSlot_LX` for both tests: fails on
 the previous code. The data race is fixed from reading the code: the race
 detector did not catch it.
+
+## The `route` stage names the rule of a refusal and its place (2026-12-22)
+
+**Before.** The router returns a `reject` before the route decision is
+traced, so the stage said only `FAILED` "rejected": which rule refused was
+not shown. For the same reason the `quic_rejected` finding of a `udp` test
+could never appear. On a successful route `rule` was the description
+without `route[i]`, and the non-final actions were not written at all.
+
+**Now.** The router reports every match of a test connection to the trace
+at the point where the match counters of
+[SPEC 167](../167-RULE_MATCH_COUNTERS/SPEC.md) skip it, so
+`route/route.go` did not change. `rule` is `route[i]` with the description
+on both outcomes, `applied` lists the non-final actions. The index equals
+`Rule.Index` of `GetRules`. `ip_rules_not_evaluated` takes the place of the
+rule from the stage instead of guessing it by the description, which was
+wrong with two rules alike.
+
+**Checked.** `TestStartConnectionTest_RouteRule_LX`,
+`TestStartConnectionTest_ViaRouter_Reject_LX`,
+`TestStartSTUNTest_RejectRule_LX`: fail on the previous code.

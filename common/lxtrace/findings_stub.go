@@ -87,7 +87,6 @@ type FakeIPWrap struct {
 
 type RouteRule struct {
 	Description       string
-	Action            string
 	AddressConditions []string
 }
 

@@ -220,14 +220,14 @@ func TestFindingResolveCycle(t *testing.T) {
 
 func TestFindingIPRulesNotEvaluated(t *testing.T) {
 	rules := []RouteRule{
-		{Description: "ip_cidr=10.0.0.0/8", Action: "route(direct)", AddressConditions: []string{"ip_cidr"}},
-		{Description: "domain_suffix=ru", Action: "route(direct)"},
-		{Description: "rule_set=geoip-ru", Action: "route(direct)", AddressConditions: []string{"rule_set=geoip-ru"}},
-		{Description: "domain_suffix=youtube.com", Action: "route(proxy)"},
-		{Description: "ip_is_private=true", Action: "route(direct)", AddressConditions: []string{"ip_is_private"}},
+		{Description: "ip_cidr=10.0.0.0/8", AddressConditions: []string{"ip_cidr"}},
+		{Description: "domain_suffix=ru"},
+		{Description: "rule_set=geoip-ru", AddressConditions: []string{"rule_set=geoip-ru"}},
+		{Description: "domain_suffix=youtube.com"},
+		{Description: "ip_is_private=true", AddressConditions: []string{"ip_is_private"}},
 	}
 	b := &traceBuilder{}
-	route := b.add(0, "route", "www.youtube.com:443", OK, "rule", "domain_suffix=youtube.com", "action", "route(proxy)", "domain_origin", "fakeip")
+	route := b.add(0, "route", "www.youtube.com:443", OK, "rule", "route[3] domain_suffix=youtube.com", "action", "route(proxy)", "domain_origin", "fakeip")
 	finding := requireFinding(t, Findings(b.summary(), FindingState{RouteRules: rules}), FindingIPRulesNotEvaluated, FindingWarning)
 	if !reflect.DeepEqual(finding.Stages, []uint32{route}) {
 		t.Fatalf("stages = %v", finding.Stages)
@@ -396,9 +396,9 @@ func TestFindingHTTPSQueryRejected(t *testing.T) {
 func TestFindingQUICRejected(t *testing.T) {
 	// A UDP test reads it from its own route stage.
 	b := &traceBuilder{}
-	route := b.add(0, "route", "www.youtube.com:443", OK, "network", "udp", "rule", "protocol=quic", "action", "reject")
+	route := b.add(0, "route", "www.youtube.com:443", Failed, "network", "udp", "rule", "route[1] protocol=quic", "action", "reject")
 	finding := requireFinding(t, Findings(b.summary(), FindingState{}), FindingQUICRejected, FindingInfo)
-	if !reflect.DeepEqual(finding.Stages, []uint32{route}) || findingAttr(finding, "rule") != "protocol=quic" {
+	if !reflect.DeepEqual(finding.Stages, []uint32{route}) || findingAttr(finding, "rule") != "route[1] protocol=quic" {
 		t.Fatalf("finding = %+v", finding)
 	}
 	// A TCP test from the handler's evaluation of udp/443.

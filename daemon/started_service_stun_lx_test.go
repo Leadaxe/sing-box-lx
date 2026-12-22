@@ -162,6 +162,9 @@ func TestStartSTUNTest_RejectRule_LX(t *testing.T) {
 	if final.RootCause != route.Id {
 		t.Fatalf("rootCause = %d, want the route stage %d", final.RootCause, route.Id)
 	}
+	if rule := attrOf(route, "rule"); !strings.HasPrefix(rule, "route[0] ") || !strings.Contains(rule, "reject.stun.test") {
+		t.Fatalf("rule = %q, want the reject rule named", rule)
+	}
 }
 
 // A first-hop dial slower than the STUN timeout: the test waits for the path
