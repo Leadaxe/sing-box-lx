@@ -88,7 +88,7 @@ the feature is rethought, not item 1.
   (`with_xhttp`, `with_awg`, `with_lx_command`, `with_lxd`, `with_lx_chain`, `with_trusttunnel`,
   `with_lx_impair`, `with_lx_idle_suspend`).
   A new field or type that behaves like upstream when not set does not require a tag. One invariant:
-  **a build without our tags and a config without our fields behave like upstream, byte for byte.**
+  **in a build without our tags and with a config without our fields our features are off; fixes for upstream bugs always apply.**
 - **The gating template is `include/*_stub.go`** (like upstream's `include/wireguard.go` +
   `wireguard_stub.go`): the real registration under the tag, a stub with a clear error without the tag.
 - **The Go module path stays `github.com/sagernet/sing-box`**, the binary is `sing-box`; the `-lx` suffix

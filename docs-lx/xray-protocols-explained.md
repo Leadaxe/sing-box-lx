@@ -1441,8 +1441,8 @@ source for each protocol is the Xray source code, not its documentation
 ## 7.2 The fork delta is isolated by build tags
 
 All downstream code lives either in its own files or in seams of upstream
-files marked `// lx`, behind build tags. A build without tags is upstream
-byte for byte. Upstream releases are merged within days.
+files marked `// lx`, behind build tags. In a build without the tags the fork's
+features are off; its fixes for upstream bugs always apply. Upstream releases are merged within days.
 Hotfixes for upstream bugs have a removal condition (the
 [hotfixes](../SPECS/FEATURES/004-HOTFIXES/FEATURE.md) registry). Where an
 upstream dependency does not provide what is needed, it is replaced by a fork
