@@ -23,8 +23,7 @@ package wireguard
 // The box is closing from this call on, so the pause handler no longer brings
 // the device Up on a network wake (quiescedLx): the count is bumped before the
 // goroutine starts, so a wake event applied after the quiesce — queued before
-// it or arriving later — leaves the released socket closed. (On the 1.14 line
-// the pauseSeq stamp invalidated only the events queued before the quiesce.)
+// it or arriving later — leaves the released socket closed.
 func (e *Endpoint) QuiesceForShutdown() {
 	e.quiesceCount.Add(1)
 	go func() {

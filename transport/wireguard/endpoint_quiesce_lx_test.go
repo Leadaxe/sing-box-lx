@@ -133,10 +133,9 @@ func TestQuiesceForShutdownClosesSocket(t *testing.T) {
 
 // A network wake after the pre-pass must not bring the device back Up: the box
 // is closing, and an Up would reopen the socket the pre-pass has just released.
-// (On the 1.14 line the pauseSeq stamp stopped only an event queued before the
-// quiesce; this one arrives after it.) A lost ICMP reply reads as a held port,
-// so "held" counts only when three probes in a row agree, before the quiesce
-// (the device's own Up has run) and after the wake.
+// A lost ICMP reply reads as a held port, so "held" counts only when three
+// probes in a row agree, before the quiesce (the device's own Up has run) and
+// after the wake.
 func TestNetworkWakeAfterQuiesceKeepsSocketClosed(t *testing.T) {
 	e, manager, port := newQuiesceTestEndpoint(t)
 	if !udpPortHeldSure(port) {
