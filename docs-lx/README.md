@@ -16,6 +16,7 @@ designed inside is in [SPECS/FEATURES](../SPECS/FEATURES/README.md).
 | A node works in another client and does not work here | [protocols-transports.md](protocols-transports.md), then [lx-reference-cores.md](lx-reference-cores.md) |
 | A rule in `route.rules` does not fire, or the program waits instead of getting a refusal | [lx-connection-path.md](lx-connection-path.md) |
 | The group picks the wrong node or jumps between nodes | [lx-urltest.md](lx-urltest.md) |
+| The node is connected, but sites open with a delay or hang | [mtu-ipv6-quic.md](mtu-ipv6-quic.md) |
 | The node is connected, but sites hang or open with a delay | [mtu-ipv6-quic.md](mtu-ipv6-quic.md) |
 | The battery drains with many WireGuard nodes in the profile | [lx-energy.md](lx-energy.md) |
 | I want the core as a service on a computer or a router | [lxd-daemon.md](lxd-daemon.md) |
@@ -51,6 +52,7 @@ core supports it.
 | [lx-chain.md](lx-chain.md) | The `chain` outbound: a multi-hop path out of existing nodes and groups. |
 | [lx-dns-group.md](lx-dns-group.md) | A group of DNS servers under one tag: another server answers when one is silent. |
 | [lx-sniff.md](lx-sniff.md) | Protocol sniffers for traffic from the LAN. |
+| [mtu-ipv6-quic.md](mtu-ipv6-quic.md) | Packet size in a tunnel: MTU, IPv6 and QUIC; what the core adjusts itself and what is set by hand. |
 | [lx-energy.md](lx-energy.md) | Saving battery and memory: idle WireGuard and AmneziaWG nodes go to sleep. |
 | [lx-impair.md](lx-impair.md) | The `impair` test outbound: a deliberately bad line for trying balancing out. |
 

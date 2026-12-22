@@ -16,6 +16,7 @@
 | Узел работает в другом клиенте и не работает здесь | [protocols-transports.ru.md](protocols-transports.ru.md), затем [lx-reference-cores.ru.md](lx-reference-cores.ru.md) |
 | Правило в `route.rules` не срабатывает, или программа ждёт вместо отказа | [lx-connection-path.ru.md](lx-connection-path.ru.md) |
 | Группа выбирает не тот узел или прыгает между узлами | [lx-urltest.ru.md](lx-urltest.ru.md) |
+| Узел подключён, а сайты открываются с задержкой или виснут | [mtu-ipv6-quic.ru.md](mtu-ipv6-quic.ru.md) |
 | Узел подключён, но сайты виснут или открываются с задержкой | [mtu-ipv6-quic.ru.md](mtu-ipv6-quic.ru.md) |
 | Батарея садится, когда в профиле много узлов WireGuard | [lx-energy.ru.md](lx-energy.ru.md) |
 | Нужно ядро как служба на компьютере или роутере | [lxd-daemon.ru.md](lxd-daemon.ru.md) |
@@ -51,6 +52,7 @@
 | [lx-chain.ru.md](lx-chain.ru.md) | Outbound `chain`: многохоповый путь из существующих узлов и групп. |
 | [lx-dns-group.ru.md](lx-dns-group.ru.md) | Группа DNS-серверов под одним тегом: когда один молчит, отвечает другой. |
 | [lx-sniff.ru.md](lx-sniff.ru.md) | Снифферы протоколов для трафика из LAN. |
+| [mtu-ipv6-quic.ru.md](mtu-ipv6-quic.ru.md) | Размер пакета в туннеле: MTU, IPv6 и QUIC; что ядро подстраивает само и что настраивают руками. |
 | [lx-energy.ru.md](lx-energy.ru.md) | Экономия батареи и памяти: простаивающие узлы WireGuard и AmneziaWG засыпают. |
 | [lx-impair.ru.md](lx-impair.ru.md) | Тестовый outbound `impair`: намеренно плохая линия для испытаний балансировки. |
 
