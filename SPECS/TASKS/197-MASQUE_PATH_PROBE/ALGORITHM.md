@@ -4,7 +4,8 @@
 
 **Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
 
-Status: approved by the owner 2026-12-22 together with the values of section 2.
+Status: section 2.1 is approved by the AI PM 2026-12-22, by the owner's delegation
+([HISTORY](HISTORY.md)); the rest is approved by the owner 2026-12-22 together with the values of section 2.
 
 ## 1. Model
 
@@ -26,11 +27,55 @@ Status: approved by the owner 2026-12-22 together with the values of section 2.
 |---|---|---|
 | Attempts of each ping | 3 | owner |
 | Second repeat without a verdict | 15 s after the first repeat | owner |
-| Full-size ping | an IP packet exactly as large as the MTU of the tunnel over HTTP/3 (after [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md): `min(mtu, 1408)`) | owner ("the whole mtu") |
+| Full-size ping | an IP packet exactly as large as the MTU of the tunnel over HTTP/3 (after [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md): `min(mtu, 1408)`); for WARP with IPv6 not smaller than 1310, [2.1](#21-the-ping-and-the-quic-packet-for-warp) | owner ("the whole mtu"); the lower bound for WARP: AI PM, 2026-12-22 |
 | Small ping | an IP packet of 64 bytes for IPv4, 84 for IPv6 | approved by the owner 2026-12-22 |
 | Wait for one attempt | 1 s | approved by the owner 2026-12-22 |
 | Targets in one list | at most 8 | approved by the owner 2026-12-22 |
 | `enabled` when the key is absent | `true` | approved by the owner 2026-12-22 |
+
+### 2.1 The ping and the QUIC packet for WARP
+
+WARP measures the path towards the client itself and does not put a TCP segment
+into the tunnel when the segment and 53 bytes do not fit the UDP payload it found.
+To keep the segments that small it lowers their size on the server's side. IPv6 has
+a floor there: a path of IPv6 carries at least 1280 bytes, so the servers go on
+sending 1280, and WARP drops them.
+
+| Inner packet towards the client | Outer packet, IPv4 server | The path it needs |
+|---|---|---|
+| TCP segment over IPv6, 1280 | 1280 + 23 (or 24) + 28, but WARP asks for 53 instead of 23 | 1280 + 53 + 28 = **1361** |
+| echo reply of 1280 | 1280 + 23 (or 24) + 28 | 1331 (1332) |
+| echo reply of 1310 | 1310 + 23 (or 24) + 28 | **1361** (1362) |
+
+The second number of an echo reply is for a packet number of two bytes instead of
+one. For an IPv6 server every path is 20 bytes larger.
+
+- **Z1.** The path TCP over IPv6 needs is 1361 with any `mtu` from 1280: with a
+  larger one WARP lowers the segments down to 1280. So the ping is counted from
+  1280, not from `mtu`: `mtu` + 30 would call a path of 1361–1380 tight with `mtu`
+  1300, where downloads pass.
+- **Z2.** Full-size ping = max(`mtu`, min(`mtu`, 1280) + 30), with `mtu` taken after the
+  limit of 1408. It applies when `protocol` is `cf-connect-ip` and the endpoint has an
+  IPv6 address. Any other endpoint keeps a ping of exactly `mtu`: another server
+  need not have this rule and may not take a packet larger than its own MTU.
+- **Z3.** When the ping is larger than `mtu`, the QUIC connection starts with a
+  packet of max(`mtu` + 51, ping + 42). 42 bytes are the headers on a fresh connection:
+  1 + 20 + 2 + 16 + 1 + 1 + 1 ([196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md)). Without that
+  QUIC refuses the ping until it has measured the path.
+- **Z4.** An `initial_packet_size` from the config is not changed. When it is smaller
+  than ping + 42, the ping stays at `mtu`.
+
+| `mtu` | Ping, was | Ping, is | First QUIC packet, was | First QUIC packet, is |
+|---|---|---|---|---|
+| 1280 | 1280 | 1310 | 1331 | 1352 |
+| 1300, the default of WARP | 1300 | 1310 | 1351 | 1352 |
+| 1360 | 1360 | 1360 | 1411 | 1411 |
+| 1408 | 1408 | 1408 | 1452 | 1452 |
+| 1440 | 1408 | 1408 | 1452 | 1452 |
+
+The ping larger than the MTU of the tunnel does not pass through the endpoint's
+device: the probe writes it into the session and takes the answer before the
+device.
 
 ## 3. When the probe runs
 

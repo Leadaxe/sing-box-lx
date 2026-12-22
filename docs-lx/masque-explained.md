@@ -108,7 +108,7 @@ Upstream has a longer fallback chain: HTTP/3 → HTTP/2 → HTTP/1.1. WARP has n
 
 After an HTTP/3 failure the client does not try it for a while and opens the tunnel over HTTP/2 at once. The pause starts at 5 s and doubles with each further failure, up to 5 minutes. A successful HTTP/3 resets it. One random failure costs one session on HTTP/2, and a path where QUIC is always closed settles at one HTTP/3 probe every 5 minutes. This is the behavior of the upstream client. A network change forgets the failure: in the new network the tunnel starts with HTTP/3 again.
 
-There is also a failure that does not show: HTTP/3 opened and small packets pass, but large ones are lost, because under the tunnel there is another VPN, PPPoE or a mobile network with a smaller packet size. HTTP/2 works in such a place, since TCP splits the stream to fit the path by itself. The path probe tells these cases apart: after the tunnel comes up over HTTP/3, the core sends a small ping and a ping of the full MTU through it and, if only the small one returned, reopens the tunnel over HTTP/2 until the network changes. The probe runs when addresses are set in [`lx.masque.path_probe`](lx-block.md#lxmasque--sleep-of-masque-client-endpoints).
+There is also a failure that does not show: HTTP/3 opened and small packets pass, but large ones are lost, because under the tunnel there is another VPN, PPPoE or a mobile network with a smaller packet size. HTTP/2 works in such a place, since TCP splits the stream to fit the path by itself. The path probe tells these cases apart: after the tunnel comes up over HTTP/3, the core sends a small ping and a ping of the full MTU through it and, if only the small one returned, reopens the tunnel over HTTP/2 until the network changes. For WARP the large ping is at least 1310 bytes. WARP needs a path of 1361 bytes for downloads over IPv6 (1381 for an IPv6 server) and drops their packets itself on a narrower one, while IPv4 and ordinary pings still pass; an answer of 1310 bytes needs the same path, so the probe finds this case too. The probe runs when addresses are set in [`lx.masque.path_probe`](lx-block.md#lxmasque--sleep-of-masque-client-endpoints).
 
 ### 3.3 When to set the version explicitly
 
@@ -125,7 +125,7 @@ A node on top of `masque-client` gets a packet size that fits `mtu` automaticall
 
 ### 4.2 The outer QUIC starts with a `mtu + 51` packet
 
-The connection to the WARP server is itself QUIC and itself searches for the allowed packet size. The core starts straight at `mtu + 51` bytes (1351 at `mtu` 1300), so that an inner packet of size `mtu` fits in one datagram from the first packet and not after the first probe.
+The connection to the WARP server is itself QUIC and itself searches for the allowed packet size. The core starts straight at `mtu + 51` bytes (1351 at `mtu` 1300), so that an inner packet of size `mtu` fits in one datagram from the first packet and not after the first probe. With the path probe a WARP node with `mtu` below 1310 starts at 1352: the large ping must fit too.
 
 The datagram has a ceiling: over HTTP/3 the tunnel MTU is at most 1408, see [§4.5](#45-over-http3-a-packet-carries-at-most-1408-bytes).
 
@@ -209,7 +209,7 @@ The price is room on the path to WARP. For an outer HTTP/3 packet to pass unspli
 | 1300 | 1379 | 1399 |
 | 1360 | 1439 | 1459 |
 
-An ordinary path of 1500 bytes has the room. A narrower one (PPPoE, a mobile network, another VPN) may not, and large packets over HTTP/3 start to get lost. If the path carries at least 1359 bytes (1379 for an IPv6 server), set `mtu: 1280` on the node, but then QUIC from Chrome does not come up over IPv6. On an even narrower path set `version: 2`: HTTP/2 does not need this room.
+An ordinary path of 1500 bytes has the room. A narrower one (PPPoE, a mobile network, another VPN) may not, and large packets over HTTP/3 start to get lost. If the path carries at least 1361 bytes (1381 for an IPv6 server), set `mtu: 1280` on the node, but then QUIC from Chrome does not come up over IPv6. On an even narrower path set `version: 2`: HTTP/2 does not need this room.
 
 ## 5. Idle and wake-up
 

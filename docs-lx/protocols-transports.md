@@ -959,7 +959,7 @@ no more. With `mtu` above 1408 the tunnel uses 1408 over h3 and the configured `
 it opens over h3 the log has the WARN `mtu 1440 exceeds the HTTP/3 limit, using 1408`.
 
 **The path probe** catches the case where h3 opened but large packets do not pass over it. After the
-tunnel comes up over h3, the core sends a small ping and a ping of the full MTU through it to the addresses from
+tunnel comes up over h3, the core sends a small ping and a ping of the full MTU (for WARP at least 1310 bytes) through it to the addresses from
 [`lx.masque.path_probe`](lx-block.md#lxmasque--sleep-of-masque-client-endpoints) or from the node's
 `path_probe`. If the small one returned and the full one did not, the log has the WARN `path is too tight for HTTP/3, reopening over HTTP/2`,
 the tunnel reopens over h2 and does not try h3 until the network changes or the core restarts. If nobody

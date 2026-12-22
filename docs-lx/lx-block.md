@@ -186,7 +186,7 @@ WARP resets the connections opened before the sleep
 **The path probe.** Sometimes HTTP/3 opens but large packets do not pass over it: the node is connected,
 yet pages do not load. After the tunnel comes up over HTTP/3, the core sends a small ping and a ping of the
 full MTU through it to every address of the list, up to three attempts one second apart; traffic flows
-meanwhile. The first address in the list that answered the small ping decides:
+meanwhile. For WARP the full ping is at least 1310 bytes. The first address in the list that answered the small ping decides:
 
 - the full ping returned too: the tunnel stays on HTTP/3;
 - it did not: the tunnel reopens over HTTP/2 and stays there until the network changes or the core

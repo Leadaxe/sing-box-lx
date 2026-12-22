@@ -306,8 +306,9 @@ Rules:
   answered with an ICMP "packet too big" that names 1408. Such packets come from a
   forwarded flow that began over HTTP/2: it keeps the MTU of that time.
 - **R9.** With `profile: cloudflare` and no `mtu` the endpoint works with 1300, over
-  HTTP/3 and HTTP/2. The first outer QUIC packet (`mtu` + 51 = 1351), the full-size ping
-  of the path probe and the packet size of the nodes above follow it. Any `mtu` written
+  HTTP/3 and HTTP/2. The first outer QUIC packet (`mtu` + 51 = 1351) and the packet
+  size of the nodes above follow it; with a path probe the packet is 1352 and the
+  full-size ping 1310 ([197](../197-MASQUE_PATH_PROBE/ALGORITHM.md#21-the-ping-and-the-quic-packet-for-warp)). Any `mtu` written
   in the config applies as it is, 1280 included. Without the profile and in
   `masque-server` the default stays upstream's 1280. The profile fills the value in
   before the endpoint is created, so upstream files have no insertion for it. For
@@ -338,7 +339,7 @@ One line per opening of the tunnel over HTTP/3.
 6. On the board against a live WARP, `mtu: 1440` over HTTP/3: a UDP datagram that makes a 1408-byte inner packet passes; the log has the WARN line. **Done 2026-12-22, build `bb7970407`:** `mtu` 1440 became 1408, one WARN line; the packet of 1408 bytes passed 6/6 on a fresh connection and 6/6 after 20 MB in the same tunnel (IPv4 and IPv6); with a list of probe addresses the tunnel stays on HTTP/3.
 7. `mtu: 1440`, `version` not set or 3: a hysteria2 node above gets `initial_packet_size` 1380 for an IPv4 server and 1360 for an IPv6 one, a WireGuard node `mtu` 1348 and 1328, directly and through a group; with `version` 2 or 1, for IPv4 — 1412 and 1380. With `mtu` at or below 1408 nothing changes.
 8. `mtu: 1440`, tunnel over HTTP/3, forwarded packets of 1409, 1412 and 1440 bytes: each gets an ICMP "packet too big" with 1408; a packet of 1408 bytes passes.
-9. `profile: cloudflare` without `mtu`: MTU 1300 over both versions, the first outer QUIC packet 1351, the full-size ping 1300, a hysteria2 node above 1272 for an IPv4 server and 1252 for an IPv6 one. With `mtu: 1280` written: 1280, 1331, 1280, 1252 and 1232.
+9. `profile: cloudflare` without `mtu`: MTU 1300 over both versions, the first outer QUIC packet 1351, a hysteria2 node above 1272 for an IPv4 server and 1252 for an IPv6 one. With `mtu: 1280` written: 1280, 1331, 1252 and 1232.
 
 ## Removal condition
 

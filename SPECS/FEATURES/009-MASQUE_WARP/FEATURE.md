@@ -116,7 +116,8 @@ application traffic → internal IP stack → IP packets → into the tunnel
   there is a WARN line on every opening; over `h2` the configured `mtu` applies. The packet size of nodes
   above the endpoint is counted from no more than 1408 while `h3` is available to it.
 - **The path probe moves the tunnel from `h3` to `h2`** if the small ping returned and the ping of the
-  full MTU did not. The result holds until a network change or a core restart. Without addresses, with
+  full MTU did not. For WARP that ping is at least 1310 bytes: it finds a path narrower than 1361, where
+  downloads over IPv6 hang. The result holds until a network change or a core restart. Without addresses, with
   `version` 2 or 1 and with `disable_version_fallback: true` there is no probe. The rules are in the
   [probe algorithm](../../TASKS/197-MASQUE_PATH_PROBE/ALGORITHM.md).
 - **A network change forgets the past `h3` failure** and the probe result before the reconnect starts:

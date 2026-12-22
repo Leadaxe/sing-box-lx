@@ -42,9 +42,10 @@ among them.
 ## Behaviour
 
 After the tunnel comes up over HTTP/3 the endpoint pings the targets through it:
-a small packet and a packet of the full MTU of the tunnel, 3 attempts each. For a
-WARP node without `mtu` the full MTU is 1300
-([196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md)).
+a small packet and a packet of the full MTU of the tunnel, 3 attempts each. For
+WARP the full-size packet is at least 1310 bytes, also with `mtu` 1280 and 1300:
+an answer of that size needs the same path as a download over IPv6
+([below](#warp-the-path-ipv6-downloads-need)).
 
 | Small ping | Full-size ping | Verdict | What the endpoint does |
 |---|---|---|---|
@@ -62,6 +63,42 @@ WARP node without `mtu` the full MTU is 1300
   and `disable_version_fallback` not set. With `version: 2`, or with
   `disable_version_fallback: true`, there is no probe.
 - The tunnel carries traffic while the probe runs.
+
+## WARP: the path IPv6 downloads need
+
+On a path narrower than 1361 bytes (1381 for an IPv6 server) TCP over IPv6 through
+WARP over HTTP/3 hangs: the connection opens, large packets do not come. WARP drops
+them itself, with any `mtu`. IPv4 passes there. An echo reply of 1280 bytes passes
+too, from 1331, so a probe with a ping of 1280 said "fine". Measured on the board,
+2026-12-22, `mtu` 1280, 0.3 MB from three servers:
+
+| Path | IPv6 | IPv4 |
+|---|---|---|
+| 1331, 1332, 1350, 1360 | 0/3 each | 2/2 each |
+| 1361, 1362, 1380, 1500 | 3/3 each | 2/2 each |
+
+The sizes of the ping and of the first QUIC packet that follow from it are in
+[ALGORITHM 2.1](ALGORITHM.md#21-the-ping-and-the-quic-packet-for-warp). What the
+probe says, IPv4 server:
+
+| Path | `mtu` 1280 and 1300 | TCP over IPv6 | The verdict |
+|---|---|---|---|
+| up to 1360 | tight | hangs | right |
+| exactly 1361 | tight or fine | passes | may be tight for nothing: the answer takes one byte more when the packet number has two bytes |
+| from 1362 | fine | passes | right |
+
+- With `mtu` above 1310 the ping is `mtu` itself and needs a path of `mtu` + 51. On a path
+  from 1361 to `mtu` + 50 the verdict is tight, though TCP downloads pass there: WARP
+  lowers their packets. Packets of the full `mtu`, UDP for example, do not pass. This
+  is the owner's rule "the whole mtu" and has not changed: 1361–1410 for `mtu` 1360,
+  1361–1458 for 1408 and more. A path too tight for IPv6 is found with all of them.
+- The first QUIC packet is 1352 bytes instead of 1331 with `mtu` 1280, and one byte more
+  with 1300. With `udp_fragment: false` the HTTP/3 connection needs a path of 1380, so
+  with `mtu` 1280 on a path of 1359–1379 the node goes over HTTP/2 from the start.
+- An `initial_packet_size` below 1352 in the config leaves the ping at `mtu`: with
+  `mtu` 1280 a path of 1331–1360 is not found.
+- An endpoint without an IPv6 address, without a probe, over HTTP/2, or of a server
+  other than WARP is not affected.
 
 ## Config
 
@@ -132,6 +169,7 @@ In an endpoint, replacing the shared list:
 7. An endpoint's list replaces the shared one.
 8. A target that is not an IP address is a config error naming the key.
 9. Against a live WARP on the board with the list from "Config": the verdict "fine", the endpoint stays on HTTP/3.
+10. Against a live WARP, `mtu` 1280 and unset, paths from 1340 to 1500: "tight" up to 1360, "fine" from 1362, and after the verdict 1 MB passes over IPv4 and IPv6.
 
 ## Related
 
