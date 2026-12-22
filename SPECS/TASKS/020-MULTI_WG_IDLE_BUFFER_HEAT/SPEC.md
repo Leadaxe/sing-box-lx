@@ -80,6 +80,7 @@ A full walk on every tick spends the CPU that the feature saves. The reachable s
 - `r.reachDirty atomic.Bool` — "dirty" (starts as `true`).
 - `r.reachCache map[string]bool` under `r.reachMu sync.RWMutex`.
 - `InvalidateReachability()` (implements `adapter.ReachabilityInvalidator`) sets the flag. The walk is not under the cache lock (it calls groups with their locks → a lock-order deadlock risk): we compute outside the lock and publish under the lock.
+- One walk at a time clears the flag and publishes. A reader that finds a walk in flight computes the set for itself, publishes nothing and leaves the flag alone: otherwise a walk that began before an event could finish last and overwrite the fresh set with the old one, and with the flag clean the old set would live until the next event.
 
 Invalidation points (via `service.FromContext[ReachabilityInvalidator]`, so that `protocol/group` does not import `route`):
 

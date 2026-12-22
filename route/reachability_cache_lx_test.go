@@ -4,6 +4,7 @@
 package route
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -85,6 +86,72 @@ func TestReachCache_invalidateIsLockFree(t *testing.T) {
 		r.reachableOutbounds()
 	}
 	<-done
+}
+
+// racingManager hands the first walk the tree as it was and holds that walk
+// until the test releases it, so an event and a second walk fit in between.
+type racingManager struct {
+	countingManager
+	access  sync.Mutex
+	final   string
+	walks   int
+	started chan struct{}
+	release chan struct{}
+}
+
+func (m *racingManager) Default() adapter.Outbound {
+	m.access.Lock()
+	m.walks++
+	first := m.walks == 1
+	tag := m.final
+	m.access.Unlock()
+	if first {
+		close(m.started)
+		<-m.release
+	}
+	return &stubOutbound{tag: tag}
+}
+
+func (m *racingManager) setFinal(tag string) {
+	m.access.Lock()
+	m.final = tag
+	m.access.Unlock()
+}
+
+// A walk that began before an event must not overwrite the result of a walk
+// that began after it: the flag is already clean, so the stale set would stay
+// until the next event.
+func TestReachCache_staleWalkDoesNotOutliveEvent(t *testing.T) {
+	for _, secondReader := range []bool{true, false} {
+		mgr := &racingManager{final: "old", started: make(chan struct{}), release: make(chan struct{})}
+		r := &Router{outbound: mgr}
+		r.reachDirty.Store(true)
+		done := make(chan struct{})
+		go func() {
+			r.reachableOutbounds()
+			close(done)
+		}()
+		<-mgr.started
+		mgr.setFinal("new")
+		r.InvalidateReachability()
+		if secondReader {
+			if got := r.reachableOutbounds(); !got["new"] || got["old"] {
+				t.Fatalf("a walk after the event must see the new tree, got %v", keys(got))
+			}
+		}
+		close(mgr.release)
+		<-done
+		if got := r.reachableOutbounds(); !got["new"] || got["old"] {
+			t.Fatalf("second reader %v: the stale walk outlived the event, got %v", secondReader, keys(got))
+		}
+		mgr.access.Lock()
+		walks := mgr.walks
+		mgr.access.Unlock()
+		r.reachableOutbounds()
+		if mgr.walks != walks {
+			t.Fatalf("second reader %v: the settled set must be served from the cache", secondReader)
+		}
+	}
 }
 
 // lx:end idle-suspend

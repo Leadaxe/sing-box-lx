@@ -67,16 +67,39 @@ func (r *Router) reachability() (map[string]bool, map[string]selectionRefs) {
 			return cached, cachedRefs
 		}
 	}
-	// Dirty (or first call): recompute outside any lock. Clear the flag BEFORE the
-	// walk so a concurrent event during the walk re-dirties us (we recompute next
-	// tick) rather than being lost.
-	r.reachDirty.Store(false)
+	// Dirty (or first call): recompute outside any lock. The claiming walk clears
+	// the flag BEFORE it starts, so an event during the walk re-dirties us and the
+	// next reader recomputes.
+	claimed := r.claimReachabilityWalk()
 	fresh := r.computeReachability()
-	r.reachMu.Lock()
-	r.reachCache = fresh.reachable
-	r.reachRefs = fresh.refs
-	r.reachMu.Unlock()
+	if claimed {
+		r.reachMu.Lock()
+		r.reachCache = fresh.reachable
+		r.reachRefs = fresh.refs
+		r.reachMu.Unlock()
+	}
 	return fresh.reachable, fresh.refs
+}
+
+// claimReachabilityWalk reports whether the caller's walk is the one that
+// clears the dirty flag and publishes. There is one such walk at a time: were
+// a second reader to clear the flag set by an event during the first walk, the
+// first one, finishing last, would publish the tree from before the event under
+// a clean flag, and it would stay until the next event. A reader that finds a
+// walk in flight computes for itself and leaves the flag alone.
+//
+// The in-flight mark is a nil reachCache with a non-nil reachRefs; before the
+// first walk both are nil.
+func (r *Router) claimReachabilityWalk() bool {
+	r.reachMu.Lock()
+	defer r.reachMu.Unlock()
+	if r.reachCache == nil && r.reachRefs != nil {
+		return false
+	}
+	r.reachCache = nil
+	r.reachRefs = map[string]selectionRefs{}
+	r.reachDirty.Store(false)
+	return true
 }
 
 // computeReachable runs the actual walk from the seeds (final + rule targets +
@@ -225,9 +248,9 @@ func walkReachable(tag string, manual bool, result *reachability, resolve func(t
 
 // startIdleSuspend launches the idle-suspend tick goroutine. No-op (nil error)
 // when the feature is disabled (idleSuspend == 0) — zero overhead. Built only
-// with `with_lx_idle_suspend`; the stub build (idle_suspend_stub_lx.go) returns
-// an explicit error if the option is set without the tag. Signature returns error
-// for symmetry with that stub.
+// with `with_lx_idle_suspend`; the stub build (idle_suspend_stub_lx.go) ignores
+// the options with one warning. The signature returns an error for the
+// prerequisite checks below.
 //
 // The ticker is registered with the pause.Manager (like the urltest ticker): a
 // paused device (screen off / no network) already has every WG device Down'd by
