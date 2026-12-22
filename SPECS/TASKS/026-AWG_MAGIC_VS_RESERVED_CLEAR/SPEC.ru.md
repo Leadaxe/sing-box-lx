@@ -30,7 +30,7 @@ AWG-endpoint с малым padding (`s1`/`s2`/`s4` = 0..3) и ranged `h1..h4` н
 **Где живёт magic на приёме.** `submodules/wireguard-go/device/receive.go`
 `DeterminePacketTypeAndPadding` читает тип как
 `binary.LittleEndian.Uint32(packet[padding:])`, где `padding` = `s1`/`s2`
-(handshake init/response) или `s4` (transport). Magic лежит в байтах `[padding .. padding+3]` от начала датаграммы. `magicHeader.Validate`
+(handshake init/response) или `s4` (transport). Magic лежит в байтах `[padding .. padding+3]` от начала датаграммы. `UintRange.Contains`
 проверяет `start <= val <= end` для сконфигурированного диапазона `h1..h4`.
 
 **Reserved-clear.** Для Cloudflare WARP bind обнуляет «reserved» байты 1–3
@@ -80,6 +80,9 @@ Reserved-байты трогаются только в WARP-режиме (reserv
 - Обнулять байты 1–3 на приёме только когда сконфигурирован ненулевой
   reserved (`hasReserved()`): глобальный (`ClientBind.reserved`) или любой
   per-endpoint (`reservedForEndpoint`).
+- `hasReserved()` таблицу по адресам не читает: приём спрашивает её на каждый пакет, а резолвер
+  доменного пира пишет в таблицу на каждом рукопожатии. Ответ хранит атомарный флаг, его выставляет
+  `SetReservedForEndpoint` под замком таблицы.
 - На отправке штамп ставится только при заданном reserved и только на сообщения WireGuard — §3.4.
 
 ### 3.2 Все receive-clear
@@ -118,6 +121,8 @@ Reserved-байты трогаются только в WARP-режиме (reserv
   `transport/wireguard/awg_detour_clientbind_lx_test.go`.)
 - `hasReserved()`-гейт запиннен юнит-тестами (`conn/reserved_gate_lx_test.go`,
   `transport/wireguard/client_bind_reserved_lx_test.go`).
+- Запись в таблицу во время приёма проходит без гонки (`-race`): `conn/reserved_race_lx_test.go` и
+  `TestClientBindReservedWriteWhileReceiving`.
 - WARP: при заданном reserved обнуление/штамп работают как раньше.
 - §3.4: устройство с reserved, `i1` в виде длинного заголовка QUIC и `Jc`, сервер — обычный UDP-сокет. `i1` доходит байт в байт, мусор без reserved, инициация начинается с типа 1 и reserved. Через `StdNetBind` (`device/lx_reserved_verbatim_test.go`) и через `ClientBind` (`transport/wireguard/client_bind_verbatim_lx_test.go`). Без правки оба теста падают: на проводе `c0a1b2c3…` вместо `c0000000…`.
 - Все GOOS (linux/darwin/windows) собираются; форк `go test ./device ./conn` и
@@ -138,7 +143,7 @@ Reserved-байты трогаются только в WARP-режиме (reserv
 ## 6. Ссылки
 
 - `submodules/wireguard-go/device/receive.go` `DeterminePacketTypeAndPadding`
-  (magic = `Uint32(packet[padding:])`), `magic-header.go` `Validate`
+  (magic = `Uint32(packet[padding:])`), `noise-types.go` `UintRange.Contains`
 - `submodules/wireguard-go/conn/{bind_std,msgx_darwin,bind_windows}.go`
   (receive-clear + `hasReserved`)
 - `transport/wireguard/client_bind.go` (detour-bind, receive+send гейты)

@@ -29,7 +29,7 @@ scope (CONSTITUTION §3.1).
 **Where the magic lives on receive.** `submodules/wireguard-go/device/receive.go`
 `DeterminePacketTypeAndPadding` reads the type as
 `binary.LittleEndian.Uint32(packet[padding:])`, where `padding` = `s1`/`s2`
-(handshake init/response) or `s4` (transport). The magic lies in bytes `[padding .. padding+3]` from the start of the datagram. `magicHeader.Validate`
+(handshake init/response) or `s4` (transport). The magic lies in bytes `[padding .. padding+3]` from the start of the datagram. `UintRange.Contains`
 checks `start <= val <= end` for the configured range `h1..h4`.
 
 **Reserved-clear.** For Cloudflare WARP the bind zeroes the "reserved" bytes 1–3 of the
@@ -79,6 +79,9 @@ WARP behavior does not change; plain WG is not affected.
 - Zero bytes 1–3 on receive only when a non-zero reserved is configured
   (`hasReserved()`): the global one (`ClientBind.reserved`) or any
   per-endpoint one (`reservedForEndpoint`).
+- `hasReserved()` never reads the per-endpoint table: receive asks it per packet, while the resolver of
+  a domain peer writes the table on every handshake. `SetReservedForEndpoint` keeps the answer in an
+  atomic flag under the table's lock.
 - On send the stamp is set only when reserved is set and only on WireGuard messages — §3.4.
 
 ### 3.2 All receive-clears
@@ -117,6 +120,8 @@ Six places in the fork + one in the core, all under `hasReserved()`:
   `transport/wireguard/awg_detour_clientbind_lx_test.go`.)
 - The `hasReserved()` gate is pinned by unit tests (`conn/reserved_gate_lx_test.go`,
   `transport/wireguard/client_bind_reserved_lx_test.go`).
+- Writing the table while receiving is race-free (`-race`): `conn/reserved_race_lx_test.go` and
+  `TestClientBindReservedWriteWhileReceiving`.
 - WARP: with reserved set, the zeroing/stamp work as before.
 - §3.4: a device with reserved, `i1` in the form of a QUIC long header, and `Jc`; the server is a plain UDP socket. `i1` arrives byte for byte, the junk has no reserved, the initiation starts with type 1 and reserved. Through `StdNetBind` (`device/lx_reserved_verbatim_test.go`) and through `ClientBind` (`transport/wireguard/client_bind_verbatim_lx_test.go`). Without the fix both tests fail: on the wire `c0a1b2c3…` instead of `c0000000…`.
 - All GOOS (linux/darwin/windows) build; the fork `go test ./device ./conn` and
@@ -137,7 +142,7 @@ Six places in the fork + one in the core, all under `hasReserved()`:
 ## 6. References
 
 - `submodules/wireguard-go/device/receive.go` `DeterminePacketTypeAndPadding`
-  (magic = `Uint32(packet[padding:])`), `magic-header.go` `Validate`
+  (magic = `Uint32(packet[padding:])`), `noise-types.go` `UintRange.Contains`
 - `submodules/wireguard-go/conn/{bind_std,msgx_darwin,bind_windows}.go`
   (receive-clear + `hasReserved`)
 - `transport/wireguard/client_bind.go` (the detour bind, receive+send gates)

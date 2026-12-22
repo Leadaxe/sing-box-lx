@@ -7,6 +7,7 @@ package wireguard
 import (
 	"encoding/binary"
 	"net/netip"
+	"sync"
 	"testing"
 )
 
@@ -29,7 +30,7 @@ func TestClientBindHasReserved(t *testing.T) {
 		t.Fatal("non-zero global reserved must report true (WARP)")
 	}
 	c := newTestClientBind([3]uint8{})
-	c.reservedForEndpoint[testAddrPort()] = [3]uint8{9, 9, 9}
+	c.SetReservedForEndpoint(testAddrPort(), [3]uint8{9, 9, 9})
 	if !c.hasReserved() {
 		t.Fatal("non-zero per-endpoint reserved must report true (WARP)")
 	}
@@ -63,5 +64,27 @@ func TestClientBindReceiveKeepsMagic(t *testing.T) {
 	}
 	if got := binary.LittleEndian.Uint32(b[0:4]); got != (awgMagic & 0xFF) {
 		t.Fatalf("WARP reserved not stripped: got %d", got)
+	}
+}
+
+// The endpoint resolver of a domain peer writes the per-endpoint table on every
+// handshake while receive() asks hasReserved() per packet; an unlocked read of
+// the table there is a runtime fatal. Run under -race.
+func TestClientBindReservedWriteWhileReceiving(t *testing.T) {
+	c := newTestClientBind([3]uint8{})
+	var writer sync.WaitGroup
+	writer.Add(1)
+	go func() {
+		defer writer.Done()
+		for i := range 200 {
+			c.SetReservedForEndpoint(netip.AddrPortFrom(netip.AddrFrom4([4]byte{192, 0, 2, byte(i)}), 2408), [3]uint8{1, 2, 3})
+		}
+	}()
+	for range 200 {
+		c.hasReserved()
+	}
+	writer.Wait()
+	if !c.hasReserved() {
+		t.Fatal("per-endpoint reserved must report true")
 	}
 }

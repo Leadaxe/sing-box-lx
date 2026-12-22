@@ -37,6 +37,7 @@ type ClientBind struct {
 	dialer              N.Dialer
 	reservedAccess      sync.RWMutex
 	reservedForEndpoint map[netip.AddrPort][3]uint8
+	reservedSet         atomic.Bool // lx: SPEC 026 — some entry of reservedForEndpoint is non-zero
 	connAccess          sync.Mutex
 	conn                atomic.Pointer[wireConn]
 	done                chan struct{}
@@ -59,16 +60,12 @@ func NewClientBind(ctx context.Context, logger logger.Logger, dialer N.Dialer, d
 // hasReserved reports whether any Cloudflare "reserved" value is configured
 // (WARP). When none is set the bind must leave bytes 1-3 untouched, so a plain
 // WireGuard / AmneziaWG endpoint keeps its magic header intact.
+//
+// It is asked per received packet, while the endpoint resolver of a domain peer
+// writes the map on every handshake, so it reads a flag kept by the writer and
+// never the map.
 func (c *ClientBind) hasReserved() bool {
-	if c.reserved != [3]uint8{} {
-		return true
-	}
-	for _, reserved := range c.reservedForEndpoint {
-		if reserved != [3]uint8{} {
-			return true
-		}
-	}
-	return false
+	return c.reserved != [3]uint8{} || c.reservedSet.Load()
 }
 
 func (c *ClientBind) connect() (*wireConn, error) {
@@ -272,6 +269,12 @@ func (c *ClientBind) BatchSize() int {
 func (c *ClientBind) SetReservedForEndpoint(destination netip.AddrPort, reserved [3]byte) {
 	c.reservedAccess.Lock()
 	c.reservedForEndpoint[destination] = reserved
+	// lx: SPEC 026 — see hasReserved
+	hasReserved := false
+	for _, value := range c.reservedForEndpoint {
+		hasReserved = hasReserved || value != [3]uint8{}
+	}
+	c.reservedSet.Store(hasReserved)
 	c.reservedAccess.Unlock()
 }
 
