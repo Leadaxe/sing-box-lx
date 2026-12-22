@@ -20,6 +20,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -639,9 +640,51 @@ func (c *controller) checkTaildropFolder(tag string, path string) string {
 	return ""
 }
 
+// rootDaemon: the daemon runs as root on a system with owners. Tests replace
+// it.
+var rootDaemon = func() bool {
+	return runtime.GOOS != "windows" && daemonUID() == 0
+}
+
+// foreignStateDir: a root daemon does not act on this state directory by
+// name, neither Mkdir nor Chmod: the config puts it outside the daemon's own
+// folders, where another user may own the way to it (SPEC 183 §4.3). A
+// daemon of a user acts with that user's rights and creates it as before.
+func (c *controller) foreignStateDir(path string) bool {
+	if path == "" || !rootDaemon() {
+		return false
+	}
+	for _, own := range []string{c.infoStateDir, c.infoCoreDir, c.infoTailscaleDir} {
+		if own != "" && pathWithin(path, own) {
+			return false
+		}
+	}
+	return true
+}
+
+// foreignStateDirMissing is the reason a node does not start: its foreign
+// state directory does not exist. nil when the node may start.
+func (c *controller) foreignStateDirMissing(path string) error {
+	if !c.foreignStateDir(path) {
+		return nil
+	}
+	_, err := os.Stat(path)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return E.Cause(err, "state_directory ", path)
+	}
+	return E.New("state_directory ", path, " does not exist and lies outside the daemon's folders, where the daemon creates nothing; the node does not start. Create it (mkdir -p -m 700 ",
+		path, ") or remove state_directory from the config")
+}
+
 // prepareNodeDirs creates the nodes' state and Taildrop directories before
 // the core starts (apply, rollback, boot; not the check), so their mode does
-// not depend on the umask the core inherits (SPEC 180 §7.4). Under a root
+// not depend on the umask the core inherits (SPEC 180 §7.4). A state
+// directory outside the daemon's folders is not touched by a root daemon
+// (foreignStateDir); the core's start asks the same question through
+// lxtailscale, so a missing one fails that node alone. Under a root
 // daemon on unix a Taildrop folder is root's, group the group of
 // taildrop_owner, 0750 (SPEC 181 §3); one that fails §4.2 is not created. A
 // directory that cannot be created is the core's or the check's to report.
@@ -654,7 +697,13 @@ func (c *controller) prepareNodeDirs(content string) {
 	// itself (SPEC 183 §4.3).
 	zoneOff := c.tailscaleZoneUnavailable() != ""
 	for _, node := range nodes {
-		if node.stateDir != "" && !(zoneOff && pathWithin(node.stateDir, c.infoTailscaleDir)) {
+		if missing := c.foreignStateDirMissing(node.stateDir); missing != nil {
+			// The node will not start, so its Taildrop folder is not made
+			// either: it may lie in the missing one.
+			log.Warn("lxd: tailscale ", strconv.Quote(node.tag), ": ", missing)
+			continue
+		}
+		if node.stateDir != "" && !c.foreignStateDir(node.stateDir) && !(zoneOff && pathWithin(node.stateDir, c.infoTailscaleDir)) {
 			if mkdirErr := mkdirPrivate(node.stateDir); mkdirErr != nil {
 				log.Warn("lxd: tailscale \"", node.tag, "\": create ", node.stateDir, ": ", mkdirErr)
 			}
