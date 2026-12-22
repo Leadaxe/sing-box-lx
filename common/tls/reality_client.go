@@ -205,12 +205,13 @@ func (e *RealityClientConfig) prepareClientHello(conn net.Conn) (*utls.UConn, *r
 	if err != nil {
 		return nil, nil, err
 	}
-	// lx: SPEC 089 — `reality.key_share` поверх отпечатка. `classical` — тот
-	// самый апстримный фильтр, но по выбору узла: гибридный ClientHello
-	// (~1.9 КБ, два TCP-сегмента) кое-где теряется в сети, а классический
-	// (~0.5 КБ) проходит — ценой совместимости с Xray ≥ v26.9.8. `hybrid` —
-	// проверка, что отпечаток шар несёт: без неё узел на `edge` умирает как
-	// «reality verification failed», неотличимо от чужого ключа.
+	// lx: SPEC 089 — `reality.key_share` on top of the fingerprint. `classical`
+	// is the filter upstream used to apply to everyone, here by the node's
+	// choice: a hybrid ClientHello (~1.9 KB, two TCP segments) is lost in some
+	// networks where a classical one (~0.5 KB) passes, at the price of Xray ≥
+	// v26.9.8. `hybrid` checks that the fingerprint carries the share: without
+	// the check a node on `edge` dies with "reality verification failed", the
+	// same as with a wrong key.
 	switch e.keyShare {
 	case C.RealityKeyShareClassical:
 		for _, extension := range uConn.Extensions {
@@ -241,11 +242,11 @@ func (e *RealityClientConfig) prepareClientHello(conn net.Conn) (*utls.UConn, *r
 	hello.SessionId = make([]byte, 32)
 	copy(hello.Raw[39:], hello.SessionId)
 
-	// lx: SPEC 053 — Xray v26.7.11 (XTLS/Xray-core@af7eb68) включил
-	// minClientVer=26.3.27 по умолчанию. Апстримный `1, 8, 2` ниже порога:
-	// сервер не отдаёт ошибку, а молча проксирует на камуфляжный dest.
-	// Объявляем минимум — сравнение там `>=`, выше не нужно. Узел может
-	// задать свою версию полем reality.client_version (по умолчанию 26.3.27).
+	// lx: SPEC 053 — Xray v26.7.11 (XTLS/Xray-core@af7eb68) made
+	// minClientVer=26.3.27 the default. Upstream's `1, 8, 2` is below it, and
+	// the server reports no error: it silently proxies to the camouflage dest.
+	// The minimum is enough, the comparison there is `>=`. A node may set its
+	// own version with reality.client_version (26.3.27 by default).
 	hello.SessionId[0] = e.clientVer[0]
 	hello.SessionId[1] = e.clientVer[1]
 	hello.SessionId[2] = e.clientVer[2]
@@ -262,9 +263,9 @@ func (e *RealityClientConfig) prepareClientHello(conn net.Conn) (*utls.UConn, *r
 	if keyShareKeys == nil {
 		return nil, nil, E.New("nil KeyShareKeys")
 	}
-	// lx: SPEC 083 — AuthKey считается по тому же шару, что берёт сервер:
-	// чистый X25519, если он есть в ClientHello, иначе X25519-часть
-	// X25519MLKEM768 (порядок выбора XTLS/REALITY@8cdf7bf, как у Xray-клиента).
+	// lx: SPEC 083 — the AuthKey comes from the share the server takes: plain
+	// X25519 when the ClientHello has it, else the X25519 half of
+	// X25519MLKEM768 (the order of XTLS/REALITY@8cdf7bf, as in Xray's client).
 	ecdheKey := keyShareKeys.Ecdhe
 	if ecdheKey == nil {
 		ecdheKey = keyShareKeys.MlkemEcdhe
