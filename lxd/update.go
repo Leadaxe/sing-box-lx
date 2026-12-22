@@ -101,9 +101,9 @@ type updateEnv struct {
 	// over loopback. nil = the probe is unavailable; coreStatusSkip says why.
 	coreStatus     func() (CoreStatus, error)
 	coreStatusSkip string
-	// stateErr: the daemon's state directory or its daemon.json was not found,
-	// so neither the config nor the core can be checked. The update refuses
-	// before it changes anything.
+	// stateErr: the daemon's state directory was not found or its daemon.json
+	// cannot be read, so neither the config nor the core can be checked. The
+	// update refuses before it changes anything.
 	stateErr error
 	// The low-space flow (update_lowspace.go). tempDir is where it stages,
 	// "" = os.TempDir(); memAvailable is the kernel's MemAvailable, ok=false
@@ -957,15 +957,28 @@ func (env updateEnv) waitForCore() error {
 // coreProbe builds the /admin/status probe for the host's daemon from its
 // state dir, or explains why there is none.
 func coreProbe(stateDir string) (func() (CoreStatus, error), string) {
+	client, skip := probeClient(stateDir)
+	if client == nil {
+		return nil, skip
+	}
+	return client.Status, ""
+}
+
+func probeClient(stateDir string) (*LocalClient, string) {
 	if stateDir == "" {
 		return nil, "no state dir"
 	}
-	config, found, err := LoadDaemonConfig(stateDir)
+	if !isDirectory(stateDir) {
+		return nil, "no state dir " + stateDir
+	}
+	// The daemon's own settings: daemon.json, and its defaults for what the
+	// file or its absence leaves open (daemonConnection of the CLI).
+	config, _, err := LoadDaemonConfig(stateDir)
 	if err != nil {
 		return nil, "daemon.json: " + err.Error()
 	}
-	if !found {
-		return nil, "no daemon.json in " + stateDir
+	if config.Listen.IsZero() {
+		config.Listen = ListenAddress(DefaultListen)
 	}
 	if stateStore, err := newStore(stateDir); err == nil {
 		if running, recorded := stateStore.WasRunning(); recorded && !running {
@@ -976,8 +989,7 @@ func coreProbe(stateDir string) (func() (CoreStatus, error), string) {
 	if address == "" {
 		return nil, "control channel is not on loopback (" + config.Listen.Advertise() + ")"
 	}
-	client := NewLocalClient(address, config.Secret, config.TLS)
-	return client.Status, ""
+	return NewLocalClient(address, config.Secret, config.TLS), ""
 }
 
 // loopbackAdminAddress picks a control-channel address the host can reach
@@ -1035,22 +1047,33 @@ func UpdateStateDir(flag string, flagSet bool) string {
 	if dir, found := FindServiceStateDir(); found {
 		return dir
 	}
+	// A service that runs on the daemon's defaults has no daemon.json.
+	for _, user := range []bool{false, true} {
+		if dir := DefaultServiceStateDir(user); isDirectory(dir) {
+			return dir
+		}
+	}
 	return ""
 }
 
+func isDirectory(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
 // checkUpdateStateDir says why the state directory cannot serve the checks
-// of the update, nil when it can.
+// of the update, nil when it can. No daemon.json is no obstacle: the daemon
+// runs without it, on its defaults, and coreProbe asks it there.
 func checkUpdateStateDir(stateDir string) error {
 	const advice = "; pass the service's --state-dir, or replace the binary without the checks with --no-restart"
 	if stateDir == "" {
 		return E.New("the daemon's state directory was not found, its config and core cannot be checked", advice)
 	}
-	_, found, err := LoadDaemonConfig(stateDir)
-	if err != nil {
-		return E.Cause(err, "the daemon's config and core cannot be checked")
+	if !isDirectory(stateDir) {
+		return E.New("the state directory ", stateDir, " does not exist, the daemon's config and core cannot be checked", advice)
 	}
-	if !found {
-		return E.New("no daemon.json in ", stateDir, ", the daemon's core cannot be checked", advice)
+	if _, _, err := LoadDaemonConfig(stateDir); err != nil {
+		return E.Cause(err, "the daemon's config and core cannot be checked")
 	}
 	return nil
 }

@@ -69,7 +69,7 @@ sing-box lxd update [--dry-run] [--prerelease] [--no-restart] [--low-space] [--s
 | `--no-restart` | stop after the swap (step 5); the admin restarts the service |
 | `--low-space` | low-space mode (§2.7) even when a second copy fits next to the binary; without the flag the mode switches on by itself when there is no room. Not on macOS (§2.8) |
 | `--service` | the service name for restart/health (`/etc/init.d/<name>`, `systemctl … <name>`); default `sing-box-lxd` |
-| `--state-dir` | as for `lxd` — where `last_good.json` for `check` and `daemon.json` for step 8b live. Not given — `LXD_STATE_DIR` from the environment (the daemon sets it for every named command, [128](../128-LXD_COMMANDS/SPEC.md) §2.3), else the directory of the installed service |
+| `--state-dir` | as for `lxd` — where `last_good.json` for `check` and `daemon.json` for step 8b live. Not given — `LXD_STATE_DIR` from the environment (the daemon sets it for every named command, [128](../128-LXD_COMMANDS/SPEC.md) §2.3), else the directory of the installed service. A service without `daemon.json` is legal: the daemon then runs on its defaults, and so does the check |
 
 Linux and macOS (`runtime.GOOS`); on Windows — a refusal with a hint (the launcher's
 installer). On Linux not root — an immediate refusal; on macOS the service scope is chosen by
@@ -151,8 +151,10 @@ the caller (§2.8). The output is `update: …` lines in stdout, errors are `upd
    without an answer (the daemon is unreachable, `401` on the secret) do not count as a verdict: the
    init says the process is alive, and the admin plane may be unreachable because of the
    configuration itself; it prints `core status unknown (<error>); the service is running, not rolling
-   back`, exit 0. **No state directory or no readable `daemon.json` in it — a refusal, exit 1, before anything is
-   downloaded**: neither the config nor the core could be checked. The text names `--state-dir` and
+   back`, exit 0. **No state directory, or a `daemon.json` in it that cannot be read — a refusal, exit 1, before
+   anything is downloaded**: neither the config nor the core could be checked. No `daemon.json` at
+   all is not a refusal: the probe goes where the daemon listens without it, `127.0.0.1:9091`
+   without TLS and secret (`DefaultListen`); so does a file without `api.listen`. The text names `--state-dir` and
    the way past, `--no-restart` (it checks nothing after the swap); `--dry-run` only prints that
    the update would refuse. No probe with the state directory in place — the line `core status not
    checked: <why>` and exit 0 by step 8: `listen` not on loopback (the daemon listens on LAN addresses

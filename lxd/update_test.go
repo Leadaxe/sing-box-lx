@@ -697,10 +697,14 @@ func TestUpdateStateDir(t *testing.T) {
 // changes nothing; --no-restart is the way past, a dry run only says so.
 func TestUpdateWithoutStateRefuses(t *testing.T) {
 	stateDir := t.TempDir()
-	for _, dir := range []string{"", stateDir} {
+	missing := filepath.Join(stateDir, "missing")
+	for _, dir := range []string{"", missing} {
 		if err := checkUpdateStateDir(dir); err == nil || !strings.Contains(err.Error(), "--state-dir") {
 			t.Fatalf("%q: %v", dir, err)
 		}
+	}
+	if probe, _ := coreProbe(missing); probe != nil || fileExists(missing) {
+		t.Fatal("the probe must not create the state directory")
 	}
 	if err := os.WriteFile(filepath.Join(stateDir, daemonConfigFile), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
@@ -733,6 +737,43 @@ func TestUpdateWithoutStateRefuses(t *testing.T) {
 		}
 		if test.options.DryRun && !strings.Contains(host.out.String(), "the update would refuse") {
 			t.Fatal(host.out.String())
+		}
+	}
+}
+
+// TestUpdateServiceWithoutDaemonConfig: a daemon started with flags alone has
+// no daemon.json and listens on its defaults; the update takes the same, checks
+// the core there and rolls back when it did not start.
+func TestUpdateServiceWithoutDaemonConfig(t *testing.T) {
+	stateDir := t.TempDir()
+	if err := checkUpdateStateDir(stateDir); err != nil {
+		t.Fatal(err)
+	}
+	client, skip := probeClient(stateDir)
+	if client == nil || client.base != "http://"+DefaultListen || client.secret != "" {
+		t.Fatalf("probe %+v, skip %q", client, skip)
+	}
+	// daemon.json without a listen address: the default one too.
+	if err := os.WriteFile(filepath.Join(stateDir, daemonConfigFile), []byte(`{"api": {"secret": "s"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if client, skip = probeClient(stateDir); client == nil || client.base != "http://"+DefaultListen || client.secret != "s" {
+		t.Fatalf("probe %+v, skip %q", client, skip)
+	}
+	if err := os.Remove(filepath.Join(stateDir, daemonConfigFile)); err != nil {
+		t.Fatal(err)
+	}
+	for status, want := range map[string]struct {
+		code   int
+		binary string
+	}{"started": {UpdateExitOK, "new core"}, "fatal": {UpdateExitRolledBack, "old core"}} {
+		host, target := newFakeUpdateHost(t, []byte("new core"), "1.14.3-lx.16")
+		host.running = []bool{true, true}
+		env := host.env(target)
+		env.stateErr = checkUpdateStateDir(stateDir)
+		env.coreStatus = func() (CoreStatus, error) { return CoreStatus{Status: status, LastError: "no tun"}, nil }
+		if code, err := runUpdate(env, UpdateOptions{StateDir: stateDir}); code != want.code || readTarget(t, target) != want.binary {
+			t.Fatalf("%s: code %d err %v\n%s", status, code, err, host.out.String())
 		}
 	}
 }

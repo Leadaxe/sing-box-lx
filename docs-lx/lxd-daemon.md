@@ -1391,8 +1391,9 @@ sing-box lxd update --dry-run  # installed / available / asset — changes nothi
 
 The config and the core are checked through the daemon's state directory:
 `--state-dir`, else `LXD_STATE_DIR` (set for the named commands), else the
-installed service's default. When it is not found, the update refuses with exit 1
-and changes nothing; `--no-restart` replaces the binary without these checks.
+installed service's default. A service without `daemon.json` is checked at the
+daemon's own defaults (`127.0.0.1:9091`). When the directory is not found or
+`daemon.json` cannot be read, the update refuses with exit 1 and changes nothing; `--no-restart` replaces the binary without these checks.
 
 The binary knows what a hand-written script has to guess: its own path
 (`os.Executable`, symlinks resolved — that is the file to replace), its
