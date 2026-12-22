@@ -492,67 +492,51 @@ func TestRR9_L3_poolIsTheGroupOneDead(t *testing.T) {
 }
 
 // L3, С16: five groups over one core with silent probes: never more than U probes
-// in flight on the core.
+// in flight on the core. The checks ask for 20 places at once (a pool of 4 each),
+// so the queue has to hold a group back; a pool of 3 asks for 15 and tests nothing.
+//
+// A probe here ends by the node, not by the deadline of the probe: a probe that ran
+// out of T gives its place back at T, while the dial it abandoned may leave the node
+// a moment later, and the count of the dials would then read one probe twice.
 func TestRR9_L3_fiveGroupsCoreBound(t *testing.T) {
-	shortProbes(t, 300*time.Millisecond)
+	const groups, pool = 5, 4
 	shared := urltest.NewHistoryStorage()
-	for i := 0; i < 3; i++ { // the pool nodes died after their history (§5)
+	for i := range pool { // the pool nodes died after their history (§5)
 		shared.StoreURLTestHistory("n"+strconv.Itoa(i), &adapter.URLTestHistory{Time: rrNow().Add(-time.Minute), Delay: 100})
 	}
-	never := make(chan struct{})
-	t.Cleanup(func() { close(never) })
+	silent := make(chan struct{}) // closed: the nodes stop being silent and fail
+	speak := sync.OnceFunc(func() { close(silent) })
+	t.Cleanup(speak)
+	load := new(probeLoad)
 	var fixtures []*healFixture
-	for i := 0; i < 5; i++ {
-		f := deadGroup(t, 20, 3)
+	for range groups {
+		f := deadGroup(t, 20, pool)
 		f.g.history = shared
 		for _, node := range f.nodes {
-			node.dead.Store(false)
-			node.hold = never
+			node.hold, node.load = silent, load
 		}
 		fixtures = append(fixtures, f)
 	}
-	active := func() int32 {
-		var total int32
-		for _, f := range fixtures {
-			for _, node := range f.nodes {
-				total += node.active.Load()
-			}
-		}
-		return total
-	}
-	start := rrNow()
 	for _, f := range fixtures {
 		if !f.s.rrStartRound(f.s.rrHealCheck) {
 			t.Fatal("precondition: the checks start")
 		}
 	}
-	var peak int32
-	for {
-		if n := active(); n > peak {
-			peak = n
-		}
-		idle := true
-		for _, f := range fixtures {
-			if f.s.balancer.heal.roundBusy() {
-				idle = false
-			}
-		}
-		if idle {
-			break
-		}
-		time.Sleep(2 * time.Millisecond)
+	waitUntil(t, func() bool { return load.now.Load() >= rrQueueCap })
+	time.Sleep(50 * time.Millisecond) // the group held back has the time to break the bound
+	if now := load.now.Load(); now != rrQueueCap {
+		t.Fatalf("U: %d silent probes in flight, want %d", now, rrQueueCap)
+	}
+	speak()
+	for _, f := range fixtures {
+		waitLong(t, func() bool { return !f.s.balancer.heal.roundBusy() }, 10*time.Second)
 	}
 	var probes int32
 	for _, f := range fixtures {
 		probes += f.allProbes()
 	}
-	elapsed := time.Since(start)
-	t.Logf("5 groups, silent probes (T = 300 ms): %d probes, peak %d in flight, %v (core bound: U = 16 in flight, U·span/T)", probes, peak, elapsed.Round(time.Millisecond))
-	if peak > rrQueueCap || probes != 5*3*(rrCandidateBatches+1) {
+	if peak := load.peak.Load(); peak != rrQueueCap || probes != groups*pool*(rrCandidateBatches+1) {
 		t.Fatalf("U: peak %d, probes %d", peak, probes)
-	}
-	if bound := int32(rrQueueCap) * int32(elapsed/rrProbeTimeout()+1); probes > bound {
-		t.Fatalf("the core bound: %d probes in %v", probes, elapsed)
 	}
 	if q := rrQueueOf(shared); q.inFlight() != 0 {
 		t.Fatalf("every place goes back, %d held", q.inFlight())
