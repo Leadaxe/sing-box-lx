@@ -219,7 +219,7 @@
 - **Механизм 1** снимается, когда никто не сможет вызвать `Box.Close` во время
   `Box.Start` (демон уже не может, апстрим `cfddedb3d`; встраивающая программа
   может), либо вместе с нашим обнулением tun-устройства в
-  `transport/wireguard/endpoint_close_lx.go` (SPEC 020, уровень 3).
+  `transport/wireguard/endpoint_close_lx.go` ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md), уровень 3).
   Сам флаг `closing` остаётся: он нужен [SPEC 030](../030-FAST_BOX_SHUTDOWN/SPEC.ru.md) и
   [SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md).
 - **Механизм 2** снимается, когда upstream сам ограничит дайл `ClientBind`

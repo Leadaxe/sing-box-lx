@@ -224,7 +224,7 @@ names the contract from the WG side.
 - **Mechanism 1** lifts when no caller can run `Box.Close` during `Box.Start`
   (the daemon already cannot, upstream `cfddedb3d`; an embedding program can),
   or together with our nil-ing of the tun device in
-  `transport/wireguard/endpoint_close_lx.go` (SPEC 020 level 3).
+  `transport/wireguard/endpoint_close_lx.go` ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) level 3).
   The `closing` flag itself stays: [SPEC 030](../030-FAST_BOX_SHUTDOWN/SPEC.md) and
   [SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) need it.
 - **Mechanism 2** lifts when upstream bounds the `ClientBind` dial itself
