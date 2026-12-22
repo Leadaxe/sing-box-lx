@@ -266,6 +266,17 @@ func (w *rrWatched) set(bit uint32) uint32 {
 	}
 }
 
+// await puts the exchange owner on list of its node, waiting since at. The outcome
+// races it: its side sets its bit and then calls untrack, which sees no
+// rrStateTracked before the bit is set here, so the state is read once more after.
+func (w *rrWatched) await(list *rrTrackList, at int64, owner rrKillable) {
+	w.watch.track.track(list, &w.entry, at, owner)
+	w.set(rrStateTracked)
+	if w.state.Load()&rrStateEnded != 0 {
+		w.watch.track.untrack(&w.entry) // the outcome came in meanwhile
+	}
+}
+
 // untrack takes the exchange off the list of its node; set the outcome bit first.
 func (w *rrWatched) untrack() {
 	if w.state.Load()&rrStateTracked != 0 {
@@ -324,11 +335,7 @@ func (c *rrFirstByteConn) wrote() {
 	}
 	at := rrClock(rrNow())
 	c.wroteAt.Store(at)
-	c.watch.track.track(list, &c.entry, at, c)
-	c.set(rrStateTracked)
-	if c.state.Load()&rrStateEnded != 0 {
-		c.watch.track.untrack(&c.entry) // the outcome came in meanwhile
-	}
+	c.await(list, at, c)
 }
 
 // rrKill is D1 on the node: the connection waits for a first byte that will not
