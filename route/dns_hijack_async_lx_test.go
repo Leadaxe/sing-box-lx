@@ -1,108 +1,104 @@
-// lx:begin dns-hijack-async
 // SPEC 046. HijackDNSPacket is invoked synchronously from the stack packet
-// loop; these tests pin the contract that a hung DNS exchange (dead detour
-// dial) neither blocks the caller nor spawns unbounded goroutines.
+// loop. Upstream dispatches the exchange off the caller since 04b42a812; this
+// guard runs the real DNS router and transports over a dial that hangs (a DNS
+// server behind a dead detour) and fails if the loop is blocked again.
 package route
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/dns"
+	"github.com/sagernet/sing-box/dns/transport"
 	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/option"
+	M "github.com/sagernet/sing/common/metadata"
+	"github.com/sagernet/sing/service"
 
 	mDNS "github.com/miekg/dns"
-	"golang.org/x/sync/semaphore"
 )
 
-// blockingDNSRouter is a minimal adapter.DNSRouter whose ExchangeAsync parks
-// forever, simulating the submit path stuck in ConnPool.acquireShared behind
-// a dead-detour dial. Only ExchangeAsync is implemented; the rest come from
-// the embedded nil interface and must never be called.
-type blockingDNSRouter struct {
-	adapter.DNSRouter
-	calls   atomic.Int32
-	release chan struct{}
+// hungDialer never connects: every dial lasts until its context ends.
+type hungDialer struct {
+	dials atomic.Int32
 }
 
-func (r *blockingDNSRouter) ExchangeAsync(ctx context.Context, message *mDNS.Msg, options adapter.DNSQueryOptions, callback func(response *mDNS.Msg, err error)) {
-	r.calls.Add(1)
-	<-r.release
-	callback(nil, context.Canceled)
+func (d *hungDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	d.dials.Add(1)
+	<-ctx.Done()
+	return nil, ctx.Err()
 }
 
-func hijackTestRouter(dns adapter.DNSRouter, limit int64) *Router {
-	return &Router{
-		logger:       log.NewNOPFactory().NewLogger("test"),
-		dns:          dns,
-		dnsHijackSem: semaphore.NewWeighted(limit),
-	}
+func (d *hungDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
 }
 
-func hijackTestQuery(t *testing.T, domain string) []byte {
-	t.Helper()
-	var message mDNS.Msg
-	message.SetQuestion(mDNS.Fqdn(domain), mDNS.TypeA)
-	payload, err := message.Pack()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return payload
+type singleTransportManager struct {
+	adapter.DNSTransportManager
+	transport adapter.DNSTransport
 }
 
-// A hung exchange must not block HijackDNSPacket: before SPEC 046 the packet
-// loop froze here for the full DNS timeout per unique query.
-func TestHijackDNSPacket_hungExchangeDoesNotBlockCaller(t *testing.T) {
-	dns := &blockingDNSRouter{release: make(chan struct{})}
-	defer close(dns.release)
-	r := hijackTestRouter(dns, 4)
-
-	returned := make(chan struct{})
-	go func() {
-		r.HijackDNSPacket(context.Background(), hijackTestQuery(t, "example.com"), nil, adapter.InboundContext{})
-		close(returned)
-	}()
-	select {
-	case <-returned:
-	case <-time.After(time.Second):
-		t.Fatal("HijackDNSPacket blocked on a hung exchange")
-	}
+func (m *singleTransportManager) Default() adapter.DNSTransport {
+	return m.transport
 }
 
-// Over the semaphore limit queries are dropped without calling into the DNS
-// router and without blocking — the loop never waits for a free slot.
-func TestHijackDNSPacket_overLimitDropsWithoutBlocking(t *testing.T) {
-	dns := &blockingDNSRouter{release: make(chan struct{})}
-	defer close(dns.release)
-	r := hijackTestRouter(dns, 2)
+func TestHijackDNSPacket_hungDialDoesNotBlockCaller(t *testing.T) {
+	server := M.ParseSocksaddr("192.0.2.1:53")
+	logger := log.NewNOPFactory().NewLogger("test")
+	for name, newTransport := range map[string]func(dialer *hungDialer) adapter.DNSTransport{
+		C.DNSTypeUDP: func(dialer *hungDialer) adapter.DNSTransport {
+			return transport.NewUDPRaw(logger, dns.NewTransportAdapter(C.DNSTypeUDP, "dead", nil), dialer, server)
+		},
+		C.DNSTypeTCP: func(dialer *hungDialer) adapter.DNSTransport {
+			return transport.NewTCPRaw(dns.NewTransportAdapter(C.DNSTypeTCP, "dead", nil), dialer, server)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dialer := &hungDialer{}
+			// The hung exchanges end with the test, not with the DNS timeout.
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			ctx = service.ContextWith[adapter.DNSTransportManager](ctx, &singleTransportManager{transport: newTransport(dialer)})
+			dnsRouter, err := dns.NewRouter(ctx, log.NewNOPFactory(), option.DNSOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := &Router{logger: logger, dns: dnsRouter}
 
-	r.HijackDNSPacket(context.Background(), hijackTestQuery(t, "a.example.com"), nil, adapter.InboundContext{})
-	r.HijackDNSPacket(context.Background(), hijackTestQuery(t, "b.example.com"), nil, adapter.InboundContext{})
-	// Both goroutines must be parked inside ExchangeAsync before the third
-	// call, otherwise it could race for a free slot.
-	deadline := time.Now().Add(time.Second)
-	for dns.calls.Load() != 2 {
-		if time.Now().After(deadline) {
-			t.Fatalf("expected 2 in-flight exchanges, got %d", dns.calls.Load())
-		}
-		time.Sleep(time.Millisecond)
-	}
-
-	returned := make(chan struct{})
-	go func() {
-		r.HijackDNSPacket(context.Background(), hijackTestQuery(t, "c.example.com"), nil, adapter.InboundContext{})
-		close(returned)
-	}()
-	select {
-	case <-returned:
-	case <-time.After(time.Second):
-		t.Fatal("over-limit HijackDNSPacket blocked instead of dropping")
-	}
-	if got := dns.calls.Load(); got != 2 {
-		t.Fatalf("over-limit query must be dropped, but ExchangeAsync was called %d times", got)
+			// Unique names: each one is an exchange of its own, and all but the
+			// first also wait for the dial that is already in flight.
+			returned := make(chan struct{})
+			go func() {
+				defer close(returned)
+				for i := range 8 {
+					var message mDNS.Msg
+					message.SetQuestion(fmt.Sprintf("host%d.example.com.", i), mDNS.TypeA)
+					payload, packErr := message.Pack()
+					if packErr != nil {
+						t.Error(packErr)
+						return
+					}
+					r.HijackDNSPacket(ctx, payload, nil, adapter.InboundContext{})
+				}
+			}()
+			select {
+			case <-returned:
+			case <-time.After(2 * time.Second):
+				t.Fatal("HijackDNSPacket blocked on a hung dial")
+			}
+			// The queries did reach the hung dial.
+			for deadline := time.Now().Add(2 * time.Second); dialer.dials.Load() == 0; time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("no query reached the transport")
+				}
+			}
+		})
 	}
 }
-
-// lx:end dns-hijack-async
