@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math/rand"
 	"testing"
 	"time"
 
@@ -159,6 +160,43 @@ func TestSniffNotOpenVPN(t *testing.T) {
 	} {
 		var m adapter.InboundContext
 		require.Error(t, sniff.OpenVPN(context.TODO(), &m, pkt), name)
+	}
+}
+
+// The packet carries the client's clock, and the device that sniffs may run far
+// behind it (a router without a battery before NTP): the time is checked
+// against a constant, never against the local clock.
+func TestSniffOpenVPNClientClockAhead(t *testing.T) {
+	t.Parallel()
+	ahead := be32(uint32(time.Now().AddDate(3, 0, 0).Unix()))
+	tlsAuth := ovpnTLSAuth(0x38, 20)
+	copy(tlsAuth[1+8+20+4:], ahead)
+	tlsCrypt := ovpnTLSCrypt(0x38)
+	copy(tlsCrypt[1+8+4:], ahead)
+	for name, pkt := range map[string][]byte{"tls-auth": tlsAuth, "tls-crypt": tlsCrypt} {
+		var m adapter.InboundContext
+		require.NoError(t, sniff.OpenVPN(context.TODO(), &m, pkt), name)
+		require.Equal(t, C.ProtocolOpenVPN, m.Protocol, name)
+		var ms adapter.InboundContext
+		require.NoError(t, sniff.OpenVPNStream(context.TODO(), &ms, bytes.NewReader(ovpnTCP(pkt))), name)
+	}
+}
+
+// Random datagrams that already start like a hard reset stay unnamed: the
+// replay id, not the time, keeps them out.
+func TestSniffOpenVPNRandomData(t *testing.T) {
+	t.Parallel()
+	random := rand.New(rand.NewSource(79))
+	lengths := []int{14, 38, 42, 50, 54, 70, 86, 49, 90, 600}
+	packet := make([]byte, 600)
+	for i := range 500000 {
+		pkt := packet[:lengths[i%len(lengths)]]
+		random.Read(pkt)
+		pkt[0] = []byte{0x38, 0x50}[i/len(lengths)%2]
+		var m adapter.InboundContext
+		if sniff.OpenVPN(context.TODO(), &m, pkt) == nil {
+			t.Fatalf("random packet named openvpn: %x", pkt)
+		}
 	}
 }
 
