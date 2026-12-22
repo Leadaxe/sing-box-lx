@@ -80,11 +80,13 @@ The methods the fork adds to `CommandClient`:
     ]
   }
   ```
-- **`SubscribeDNSQueries(includeAnswers, handler)`** — subscribes to a structured live
-  DNS-query stream. Per query it delivers the `domain`, `qtype`, `rcode`, the CNAME chain and
-  answers (when `includeAnswers`), process attribution, and `dnsServer` / `dnsServerType` /
+- **The `CommandDNS` command** in the client options — subscribes to a structured live
+  DNS-query stream; the events come to the handler's `WriteDNSQuery` (gRPC
+  `SubscribeDNSQueries`). Per query it delivers the `domain`, `qtype`, `rcode`, the CNAME chain and
+  answers (with the `DNSIncludeAnswers` option), process attribution, and `dnsServer` / `dnsServerType` /
   `outbound`. An `rcode` of `-1` means a lookup failure, a first-class state. An empty
-  `outbound` means direct/system, also a valid state, not a bug.
+  `outbound` means an answer from the cache or a DNS server without a `detour`, also a valid
+  state, not a bug.
 - **`GetChainStatus(tag)`** — returns the state of one `chain` outbound
   ([lx-chain.md](lx-chain.md)): per position the tag, whether it is a group, the node it resolves
   to now, `transparent` (a `direct` on position ≥ 1, the dial goes to the hop below), `disabled`

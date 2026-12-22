@@ -126,7 +126,13 @@ positive one with a warning in the log; `0` gives 200 ms silently (`minSubscribe
 
 **Streams wait for the core.** Handlers call `waitForStarted` before doing
 anything: subscribing while the core is starting blocks rather than failing. A
-client may open its streams immediately after connecting.
+client may open its streams immediately after connecting. When the core is stopped,
+the call returns at once with `Unknown` and the text `invalid argument`. When the
+start failed, before the call or while it waited, it returns the error of the core
+with `FailedPrecondition`, `SubscribeConnections` with `Unknown`. `SubscribeGroups`
+and `SubscribeOutbounds` stay open across a stop or a restart and send an empty list
+while no core runs. `SubscribeStatus`, `SubscribeLog` and `SubscribeServiceStatus` do
+not wait and work without a core.
 
 **No core, no connection tracking.** If the instance has no `trafficManager`,
 `SubscribeConnections` returns `Unimplemented`. Only the context distinguishes this
@@ -222,7 +228,7 @@ is a UUID made for one connection and is not reused.
 | `id` | string | UUID; the key for `CloseConnection` and for your own table |
 | `inbound`, `inboundType` | string | which inbound accepted it |
 | `network` | string | `tcp` / `udp`; for a refusal also `icmp` / `dns` |
-| `ipVersion` | int32 | 4 or 6 |
+| `ipVersion` | int32 | 4 or 6; `0` when the destination is a hostname |
 | `source`, `destination` | string | `host:port`; destination may be an IP or a hostname |
 | `domain` | string | the sniffed domain; empty when sniffing did not fire |
 | `protocol` | string | sniffed application protocol (`http`, `tls`, `quic`, …) |
@@ -310,7 +316,7 @@ the response records in `answers`.
 | `answers` | repeated `DnsAnswer` | `{name, type (uint32), rdata, ttl (uint32)}` in wire order; only when `includeAnswers` |
 | `dnsServer` | string | which transport (DNS server tag) resolved it |
 | `dnsServerType` | string | that server's type |
-| `outbound` | repeated string | the channel(s) that server is bound to; empty on cached/optimistic |
+| `outbound` | repeated string | the `detour` of that server, for a group followed by its current node; empty on cached/optimistic and for a server without a `detour` |
 | `processInfo` | `ProcessInfo` | app attribution — package / uid |
 | `dnsGroupPath` | repeated string | group nesting, inside-out; empty = no group involved |
 | `attempts` | repeated `DnsGroupAttempt` | probe chronology at answer time: `{server, serverType, outcome, rttMs (uint32)}` |
@@ -326,8 +332,9 @@ CNAME hops first, then the A/AAAA records. Walk them in order to reconstruct the
 chain. There is no separate CNAME field and none is needed. The launcher does this
 in `core/services/lxd_remote_transport.go` (see `dnsTypeCNAME`).
 
-**Empty `outbound` is state, not a bug.** It means the query never left the
-device: the answer was cached or optimistic. Likewise, an empty `dnsGroupPath`
+**Empty `outbound` is state, not a bug.** Either the answer was cached or
+optimistic and the query never left the device, or the DNS server has no
+`detour`; `source` tells which. Likewise, an empty `dnsGroupPath`
 means the query did not go through a DNS group. Check the SPEC semantics before
 suspecting the core.
 
@@ -402,7 +409,7 @@ ignores the flag.
 | `goroutines` | int32 | live goroutine count |
 | `connectionsIn` / `connectionsOut` | int32 | active inbound / outbound connections |
 | `trafficAvailable` | bool | false = accounting off; do not render the byte fields as zero |
-| `uplink` / `downlink` | int64 | bytes since the last frame; a rate in bytes/s only at an interval of 1 s |
+| `uplink` / `downlink` | int64 | bytes since the last frame; a rate in bytes/s only at an interval of 1 s. Negative in the frame after the core stopped or restarted, since the totals start from zero: show `0` |
 | `uplinkTotal` / `downlinkTotal` | int64 | bytes since core start |
 
 **`ServiceStatus`** (`SubscribeServiceStatus`): `status` enum
@@ -634,7 +641,7 @@ Same wire contract, different behaviour.
 | `interval` of `SubscribeStatus` and `SubscribeConnections` | clamped to a 200 ms floor, a positive value with a warning naming the unit. Upstream honoured whatever it was given, which let a client spin the CPU (`fca1d367e`) |
 | `SubscribeLog` | `message` is the text alone; upstream sends the formatted line with color codes |
 | `Group.selected` | for `mode: balancer` there is no single current node. The field carries the last node the balancer happened to pick; treat it as a hint and read rotation state from `GetPool` |
-| `GetGroups` / `SubscribeGroups` | since `v1.14.8-lx.51` at most 10 nodes per group, selected first; `tolerance`, `hold`, `interval_seconds`, the check state and the penalties are left empty and read from `GetGroup`. In a build with `with_lx_command` only: without it there is no `GetGroup` and the list stays full |
+| `GetGroups` / `SubscribeGroups` | since `v1.14.8-lx.51` at most 10 nodes per group, selected first; `tolerance`, `hold`, `interval_seconds`, the check state and the penalties are left empty and read from `GetGroup`. In a build with `with_lx_command` only: without it there is no `GetGroup` and the list stays full. Groups without nodes are listed too; upstream skips them |
 
 ## A remote machine is profiled over gRPC only
 

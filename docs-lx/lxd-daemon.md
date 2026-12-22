@@ -450,14 +450,15 @@ no longer exists.
 
 | Event | When | `LXD_REASON` | If the script fails (non-zero exit, timeout, gate) |
 |---|---|---|---|
-| `pre_start` | before the core starts | `boot` (daemon boot), `start` (`POST /admin/start`), `apply` / `sighup` (an apply that brings the core up from nothing) | fail-closed: the core does not start, `status: fatal`, `last_error` names the hook |
-| `post_start` | after the core came up — tun and routes exist | `boot`, `start`, `apply` / `sighup` (same case) | the core keeps running; Error in the log, label in `/admin/status` |
-| `post_reload` | after the instance was swapped in the live process | `apply`, `sighup`, `rollback` (the new config did not come up, last-good is up; also `POST /admin/rollback` over a live core) | the core keeps running; Error, label in the status |
+| `pre_start` | before the core starts | `boot` (daemon boot), `start` (`POST /admin/start` or `/admin/rollback` with no core running), `apply` / `sighup` (an apply that brings the core up from nothing) | fail-closed: the core does not start, `status: fatal`, `last_error` names the hook |
+| `post_start` | after the core came up — tun and routes exist | `boot`, `start`, `apply` / `sighup` (same case), `rollback` (the same case, but the new config did not come up and last-good did) | the core keeps running; Error in the log, label in `/admin/status` |
+| `post_reload` | after the instance was swapped in the live process | `apply`, `sighup`, `rollback` (the new config did not come up, last-good is up; also `POST /admin/rollback` or `/admin/start` over a live core) | the core keeps running; Error, label in the status |
 | `post_stop` | after the core is gone | `stop`, `shutdown` (SIGTERM, `update`, service restart), `fatal` (the start failed after `pre_start` passed, or the rollback failed too), `recover` (see below) | log only; nothing blocks the stop |
 
 Every start ends with either `post_start` or `post_stop(fatal)`. A rollback
-inside an apply is a `post_reload(rollback)`, and `LXD_ERROR` holds why the new
-config was rejected. There is no `pre_stop` or `pre_reload`: a crash of the
+inside an apply is a `post_reload(rollback)`, or a `post_start(rollback)` when no
+core was running before the apply; `LXD_ERROR` holds why the new config was
+rejected. There is no `pre_stop` or `pre_reload`: a crash of the
 daemon process takes the core with it, and nothing before the crash can be
 relied on. Hence the contract for the `post_*` scripts: they are idempotent and
 restore state. Read your own snapshot in `$LXD_HOOK_DIR`, act on it, and never
@@ -675,8 +676,8 @@ Other actions:
 sing-box lxd --service=install --dry-run  # show the copy plan, the plist and what would happen, touch nothing
 sing-box lxd --service=status             # what is installed; exit 0/2/3/4 (see 7.1), no root needed
 sudo sing-box lxd --service=copy          # only the root-owned copy, no service (7.1)
-sing-box lxd --service=uninstall          # remove the service; state is kept
-sing-box lxd --service=uninstall --purge  # remove the service AND the state (clients, keys, last-good)
+sudo sing-box lxd --service=uninstall          # remove the service (sudo for the system one); state is kept
+sudo sing-box lxd --service=uninstall --purge  # remove the service AND the state (clients, keys, last-good)
 sing-box lxd --service=uninstall --dry-run --purge   # show what would be removed
 sudo sing-box lxd client add --name mac-book   # a fresh invite on a live daemon (state-dir is found automatically)
 ```
@@ -1283,8 +1284,8 @@ detached command with a copy of the TUN fd would keep the interface alive
 across a restart, and the new core could not open it.
 
 Output and exit code are written to `<dir of the log file>/commands/`, or to
-the state dir when the daemon has no log file. On a router that is tmpfs, so a
-run wears no flash. The records survive the daemon's restart:
+the state dir when the daemon has no log file. On a router with the log in `/tmp`
+([8.3](#83-openwrt--procd-routers)) that is tmpfs, so a run wears no flash. The records survive the daemon's restart:
 `GET /admin/commands/update` afterwards shows `done`, the exit code and the log
 tail. `lost` means the process died before it could record an exit code.
 
@@ -1315,7 +1316,8 @@ version, its release asset (`Platform:` in `sing-box version`, e.g.
 `linux-armv7`, `linux-mipsle-softfloat`) and the host's init. Steps:
 
 1. `SHA256SUMS` of the latest stable release (`--prerelease`: the newest
-   release including rc, through the GitHub API) gives the asset name, the
+   release including rc, through the GitHub API, of any line: a host on 1.14
+   can get an rc of 1.15, and going back is a step by hand) gives the asset name, the
    version and the sum in one request. Same version → `already up to date`,
    exit 0. An installed version newer than the available one is refused —
    no downgrades. A UPX-packed binary (`UPX!` in its first 4 KiB) takes the
@@ -1323,13 +1325,15 @@ version, its release asset (`Platform:` in `sing-box version`, e.g.
    overlay fits only the packed core keeps it; a release without that copy
    falls back to the plain archive and says so.
 2. Free space beside the binary ≥ its size + 10 %; when there is less, the
-   update switches to the low-space mode below instead of steps 3–7.
+   update switches to the low-space mode below instead of steps 3–7 (on macOS
+   it stops with exit 1).
 3. The archive streams straight into `<binary>.new` on the same filesystem:
    sha256 over the compressed bytes, gunzip, tar, only the `sing-box` entry
    is written — nothing lands in `/tmp` (RAM on a router). Before the write
    the free space is checked again against the size in the entry's tar header
-   (+ 10 %): the plain binary replacing a packed one is 4–5× larger, and the
-   update stops here, after the first kilobytes of the archive. Progress goes to
+   (+ 10 %): the plain binary replacing a packed one is 4–5× larger. When it does
+   not fit, the download is dropped after the first kilobytes and the update
+   switches to the low-space mode below (on macOS it stops with exit 1). Progress goes to
    the output at most once a second (`downloading <asset>: 3.2 / 14.1 MiB
    (23%)`; bytes only when the server gave no length). A sum mismatch
    deletes `.new`.
@@ -1344,7 +1348,8 @@ version, its release asset (`Platform:` in `sing-box version`, e.g.
    binary in place and asks you to restart — nothing to roll back from.
 7. Health: the init must report the service running within 15 s and still
    running 3 s later (a crash loop under procd flickers). Otherwise
-   `binary.old` goes back and the service is restarted again — exit 2.
+   `binary.old` and the `daemon.json` saved before the restart go back and the
+   service is restarted again — exit 2.
 8. The core, not just the process. The init's "running" is the daemon. A
    daemon that lost the TUN to the old process during the restart stays up
    with a control channel but no VPN. So the updater asks the new daemon's
@@ -1569,11 +1574,11 @@ Error map:
 | `POST /admin/rollback` | roll back to last-good (404 — nothing recorded) |
 | `POST /admin/start` · `POST /admin/stop` | core lifecycle apart from the config (stop is remembered) |
 | `GET /admin/config` | the active config |
-| `GET /admin/status` | `idle\|started\|fatal`, active/last-good sha, `last_error`, `interrupted_apply`, `hooks` (`enabled` and the last outcome per event: `state` `ok\|failed\|timeout\|skipped\|never`, `reason`, `exit_code`, `finished_at`, `detail`; hooks are described in [6a](#6a-hooks-the-daemon-runs-the-admins-scripts-when-the-core-changes-state)); `core_close_timeout` (`operation`, `at`, `waited_seconds`) when the previous process ended because the core did not close, see [6b](#6b-a-core-that-does-not-close-ends-the-daemon); `interrupted_apply` stays `true` until the next successful apply |
+| `GET /admin/status` | `idle\|started\|fatal`, active/last-good sha, `last_error` (why the last start failed; after a rollback it stays filled while `status` is `started`; a config refused by `POST /admin/apply` with `422` or `503` does not change it, the reason is in that answer), `interrupted_apply`, `hooks` (`enabled` and the last outcome per event: `state` `ok\|failed\|timeout\|skipped\|never`, `reason`, `exit_code`, `finished_at`, `detail`; hooks are described in [6a](#6a-hooks-the-daemon-runs-the-admins-scripts-when-the-core-changes-state)); `core_close_timeout` (`operation`, `at`, `waited_seconds`) when the previous process ended because the core did not close, see [6b](#6b-a-core-that-does-not-close-ends-the-daemon); `interrupted_apply` stays `true` until the next successful apply |
 | `GET /admin/info` | identity card: version, state_dir, core_dir, resources_dir, tailscale_dir, taildrop_dir, listen, tls, fingerprint, pid, uptime, log_path, `executable` and `executable_sha256` — the running binary. Compare cores by hash, not by path; the hash is computed once at start and reads `""` for the first moments. The platform card: `goos`, `goarch`; `platform` — the release asset for this binary's platform, that is, what to download for this machine (`linux-armv7`, `linux-mipsle-softfloat`); `init_system` — what runs the host: `procd` / `systemd` / `openrc` / `launchd` / `scm`, `""` when none is recognised; `service` — `true` when this process runs under it as a service; `packed` — `true` when the running binary is a UPX-packed copy: download the `<platform>.upx.tar.gz` asset for it, as `lxd update` does; `path_problems` — the functions off for a folder another user can write ([3](#folders-another-user-can-write)) |
 | `POST /admin/enroll` | client registration with a one-time code |
-| `GET /admin/resources` · `PUT`/`GET`/`DELETE /admin/resources/{name}` | the files a config refers to (`.srs`, geo bases): list with sha256, upload, metadata of one file (`GET`: name, sha256, size, path), remove. The bytes come from `GET /admin/resources/{name}/content`. While the active or last-good config references the name, `DELETE` answers 409. `PUT` then replaces only a rule-set (`.srs`/`.json`) the core can load: 422 if it cannot or the running core refuses it; 409 for any other file. The previous copy is kept until a core has reloaded or started with the new one (`"replace": "confirmed"` / `"pending"` in the answer) and comes back if a start fails. A rule-set that no rule of the running config uses is replaced at once with `pending`: the running core does not watch its file, and the next start confirms it |
-| `GET /admin/tailscale-state` · `DELETE /admin/tailscale-state/{name}` · `DELETE /admin/tailscale-state?tag=<tag>` · `POST /admin/tailscale-state/touch` | Tailscale state directories under `<state_dir>/tailscale`. `GET` lists them with `retention_seconds` and, per directory, `in_use`, `used_by` (tags of the active and last-good config), `tags` (tags the daemon saw it under) and `expires_in_seconds` (daemon running time left before collection). Received Taildrop files left in a node's inbox are removed after `taildrop_retention_days`, through the core while it runs the node; the client downloads them through the core's Taildrop API. `DELETE` removes one directory at once, by name or by a node's tag: the daemon finds the directory from its own records, else by the name it computes from the tag. `touch` with `{"tags": [...]}` restarts the term of the directories of nodes the client keeps disabled; answers `touched` (tag → name) and `missing`. A directory in use by the active or last-good config answers 409; the name is one path segment, symlinks are refused. [Tailscale state cleanup](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) |
+| `GET /admin/resources` · `PUT`/`GET`/`DELETE /admin/resources/{name}` | the files a config refers to (`.srs`, geo bases): list with sha256, upload, metadata of one file (`GET`: name, sha256, size, path), remove. The bytes come from `GET /admin/resources/{name}/content`. While the active or last-good config references the name, `DELETE` answers 409. `PUT` then replaces only a rule-set (`.srs`/`.json`) the core can load: 422 if it cannot or the running core refuses it; 409 for any other file. The previous copy is kept until a core has reloaded or started with the new one (`"replace": "confirmed"` / `"pending"` in the answer) and comes back if a start fails. There is no `replace` when nothing was replaced: the same bytes, a new file, or a name no config references. A rule-set that no rule of the running config uses is replaced at once with `pending`: the running core does not watch its file, and the next start confirms it |
+| `GET /admin/tailscale-state` · `DELETE /admin/tailscale-state/{name}` · `DELETE /admin/tailscale-state?tag=<tag>` · `POST /admin/tailscale-state/touch` | Tailscale state directories under `<state_dir>/tailscale`. `GET` lists them with `retention_seconds` and, per directory, `in_use`, `used_by` (tags of the active and last-good config), `tags` (tags the daemon saw it under) and `expires_in_seconds` (daemon running time left before collection). Received Taildrop files left in a node's inbox are removed after `taildrop_retention_days`, through the core while it runs the node; the client downloads them through the core's Taildrop API. `DELETE` removes one directory at once, together with the node's folder under `taildrop_dir` and the files received in it (when the daemon has a record of the directory and no node of the active or last-good config uses the folder), by name or by a node's tag: the daemon finds the directory from its own records, else by the name it computes from the tag. `touch` with `{"tags": [...]}` restarts the term of the directories of nodes the client keeps disabled; answers `touched` (tag → name) and `missing`. A directory in use by the active or last-good config answers 409; the name is one path segment, symlinks are refused. [Tailscale state cleanup](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) |
 | `GET /admin/memory` | process memory: heap/stack/sys, goroutines, GC, and two RSS numbers — `rss_current_bytes` and `rss_peak_bytes` (raw bytes). The peak never decreases, so it is reported apart from the current size |
 | `GET /admin/stats` | the core's uptime, `uplink_total`/`downlink_total`, active connections; all `null` when no core is up, status still 200 |
 | `GET /admin/logs?tail=N` | tail of `lxd.log` — the daemon's own log. The gRPC log stream does not carry it: that one carries the core's |
@@ -1727,7 +1732,10 @@ only there. Off Linux `os_id` is a constant (`macos`, `windows`) and
 **Off Linux the shape stays the same and unavailable fields are `null`.** On
 macOS that means no thermals (they need CGO) and no CPU percentages (Mach API);
 memory, disks, descriptors and load averages work. A client checks for `null`
-rather than branching on `os`.
+rather than branching on `os`. On Windows only `cpu.cores`, `arch` and the
+platform ids are filled: `memory.total_bytes` and `uptime_seconds` are `0`,
+`disk.mounts` is `null`, the interface list is empty. Treat `total_bytes: 0` as
+no data.
 
 ## 11. The daemon is diagnosed through the same control port
 

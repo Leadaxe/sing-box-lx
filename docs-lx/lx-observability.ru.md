@@ -80,11 +80,12 @@ OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md).
     ]
   }
   ```
-- **`SubscribeDNSQueries(includeAnswers, handler)`** — подписывает на структурный живой
-  поток DNS-запросов. По каждому запросу приходят `domain`, `qtype`, `rcode`, CNAME-цепочка
-  и ответы (при `includeAnswers`), привязка к процессу, `dnsServer` / `dnsServerType` /
+- **Команда `CommandDNS`** в опциях клиента — подписывает на структурный живой
+  поток DNS-запросов; события приходят в `WriteDNSQuery` обработчика (в gRPC —
+  `SubscribeDNSQueries`). По каждому запросу приходят `domain`, `qtype`, `rcode`, CNAME-цепочка
+  и ответы (с опцией `DNSIncludeAnswers`), привязка к процессу, `dnsServer` / `dnsServerType` /
   `outbound`. `rcode` `-1` означает ошибку резолва — это полноправное состояние. Пустой
-  `outbound` означает direct/system — тоже валидное состояние, не баг.
+  `outbound` означает ответ из кеша или DNS-сервер без `detour` — тоже валидное состояние, не баг.
 - **`GetChainStatus(tag)`** — отдаёт состояние одного outbound `chain`
   ([lx-chain.ru.md](lx-chain.ru.md)): по позициям тег, группа ли это, узел, в который позиция
   разрешается сейчас, `transparent` (`direct` на позиции ≥ 1, дозвон идёт в хоп ниже), `disabled`
