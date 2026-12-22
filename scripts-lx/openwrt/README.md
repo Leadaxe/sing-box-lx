@@ -264,8 +264,8 @@ core starts, reloads and stops, once `"hooks": {"enabled": true}` is in `daemon.
 in the environment (`LXD_EVENT`, `LXD_REASON`, `LXD_TUN_ADDRESS`, `LXD_TUN_INTERFACE`, …);
 the typical job is pointing the router's resolver at the tun and restoring it afterwards.
 The directory must stay root-owned and not group/world-writable, as the daemon checks it
-before every run. The init script sets `term_timeout 30` so `post_stop` is not killed by
-procd's default 5 s stop budget. Details are in the
+before every run. The init script sets `term_timeout 50` so procd's
+default 5 s stop budget kills neither the closing core nor `post_stop`. Details are in the
 [daemon guide](https://github.com/Leadaxe/sing-box-lx/blob/lx/docs-lx/lxd-daemon.md#6a-hooks-the-daemon-runs-the-admins-scripts-when-the-core-changes-state).
 
 ### Memory on a small router

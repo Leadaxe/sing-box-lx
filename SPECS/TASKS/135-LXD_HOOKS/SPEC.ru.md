@@ -89,13 +89,14 @@
 | `<state_dir>/hooks/pre_start`, `post_start`, `post_reload`, `post_stop` | демон при старте, если файла нет: заготовка `0755` | скрипты админа |
 | `<state_dir>/hooks/core_snapshot.json` | только демон | факты последнего подъёма ядра (§2.4) |
 | `<state_dir>/hooks/.lock` | демон | межпроцессный `flock` вокруг каждого хука (§2.5) |
-| `<dirname(log_file)>/hooks/<event>.log` | хук (перенаправление демоном) | вывод последнего запуска; без `log_file` — `<state_dir>/hooks/log/`, подкаталог демона, не область скрипта |
+| `<dirname(log_file)>/hooks/<event>.log` | хук (перенаправление демоном) | вывод последнего запуска; без `log_file` — `<state_dir>/hooks/log/`, подкаталог демона, не область скрипта. Каталог создаётся только при включённых хуках и проверяется перед каждым запуском, как каталог команд ([128](../128-LXD_COMMANDS/SPEC.ru.md) §2.3): в чужом каталоге вывод не сохраняется (`WARN`, `hooks log` в `path_problems`), хук выполняется |
 | всё остальное в `<state_dir>/hooks/` (кроме `core_snapshot.json`, `.lock`, `log/`) | скрипт | снимок системного состояния, формат на усмотрение скрипта |
 
 **Заготовка** — не пустой файл (пустой `exec` вернёт `ENOEXEC`, и это неотличимо от сломанного
 хука), а `#!/bin/sh`, `exit 0` и комментарий со списком переменных окружения этого события,
 по строке на каждую (§2.3). Документация по переменным живёт там, где админ будет писать
-скрипт. Эталоны заготовок вшиты в бинарь; хук, чей файл байт-в-байт равен эталону или
+скрипт. Эталоны заготовок вшиты в бинарь; хук, чей файл байт-в-байт равен эталону
+этой или более ранней версии или
 отсутствует, считается не настроенным. Заготовки создаёт демон при каждом старте для
 отсутствующих файлов — это покрывает все платформы и способы установки (на Linux
 `--service=install` только печатает инструкцию); инсталляторы (`--service=install` на macOS,
@@ -112,7 +113,7 @@
 | Событие | Когда | `LXD_REASON` | Отказ хука (ненулевой выход, таймаут, провал гейта) |
 |---|---|---|---|
 | `pre_start` | перед `StartOrReloadService`, когда ядра нет | `boot` (загрузка демона, `bootstrap`), `start` (`POST /admin/start`, `POST /admin/rollback` без ядра), `apply` / `sighup` (apply, поднимающий ядро из ничего — уточнение реализации 2026-10-17: такой apply — старт, а не reload) | fail-closed: ядро не стартует, `status: fatal`, `last_error` = `hook pre_start: …`; при `boot` демон остаётся жить без ядра, как при любом провале старта |
-| `post_start` | после успешного возврата `StartOrReloadService` при тех же причинах — tun и маршруты уже есть | `boot`, `start`, `apply` / `sighup` (тот же случай) | ядро работает; Error в лог, отказ виден в `/admin/status` (§2.6) |
+| `post_start` | после успешного возврата `StartOrReloadService` при тех же причинах — tun и маршруты уже есть | `boot`, `start`, `apply` / `sighup` (тот же случай), `rollback` (этот конфиг не поднялся, поднялся last-good; причина в `LXD_ERROR`) | ядро работает; Error в лог, отказ виден в `/admin/status` (§2.6) |
 | `post_reload` | после подмены инстанса в живом процессе | `apply` (REST), `sighup` (перечитан файл), `rollback` (новый конфиг не поднялся, last-good поднят; также `POST /admin/rollback` при живом ядре — тогда `LXD_ERROR` пуст) | ядро работает; Error в лог, отказ виден в статусе |
 | `post_stop` | когда ядра не стало | `stop` (`POST /admin/stop`), `shutdown` (SIGTERM — в т. ч. `update` и рестарт службы), `fatal` (старт не удался после прошедшего `pre_start`, или rollback тоже упал), `recover` (новый демон при загрузке нашёл `core_snapshot.json` от прошлого запуска — §2.4) | только лог; остановку ничто не блокирует |
 
@@ -246,7 +247,9 @@ not reach post_stop …`. Выключенный демон скриптов н�
   остальных плоскостей и до выхода процесса; `shutdownGrace` (3 с) на него не распространяется.
   Окно даёт init-система: procd убивает через `term_timeout` (дефолт 5 с), launchd —
   `ExitTimeOut` (20 с). `SIGKILL` посреди `post_stop` оставляет DNS на мёртвом tun.
-  Поэтому `lxd-openwrt-setup.sh` (оба языка) добавляет `procd_set_param term_timeout 30`, а
+  Поэтому шаблоны procd ставят `procd_set_param term_timeout 50`: закрытие ядра (до 31 с),
+  бюджет хука по умолчанию и `shutdownGrace` ([182](../182-LXD_CORE_CLOSE_DEADLINE/SPEC.ru.md)
+  правило 10), а
   документация требует укладывать `post_stop` в окно init-системы хоста.
 - **Windows** — ключ `hooks` принимается с Warn в лог (`hooks are ignored on this platform (unix
   only)`), ни каталога, ни заготовок (это сильнее правила `enabled: false` из §2.1), ни вызовов: `flock`, `checkRootOwnedChain`, группы процессов — unix.
@@ -284,7 +287,7 @@ not reach post_stop …`. Выключенный демон скриптов н�
   правило про асинхронный хвост, стоп-бюджет и `term_timeout`/`ExitTimeOut`, образец
   `post_start`/`post_stop` для macOS (`networksetup -setdnsservers` по снимку в
   `$LXD_HOOK_DIR`) и для Linux (`resolvectl dns $LXD_TUN_INTERFACE …`); поле `hooks` в §10.
-- `scripts-lx/openwrt/lxd-openwrt-setup.sh` и `-ru`: `term_timeout 30`; README обоих языков —
+- `scripts-lx/openwrt/lxd-openwrt-setup.sh` и `-ru`: `term_timeout 50`; README обоих языков —
   абзац про каталог хуков.
 - `docs-lx/lx-changelog.md`: пункт со ссылкой на SPEC. `SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md`:
   строка в §2, абзац в §5 (граница [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md): хуки — root-owned файлы в root-owned каталоге, клиент

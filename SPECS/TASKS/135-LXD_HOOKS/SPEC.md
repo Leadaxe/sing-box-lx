@@ -92,14 +92,14 @@ Rejected:
 | `<state_dir>/hooks/pre_start`, `post_start`, `post_reload`, `post_stop` | the daemon at start, if the file is absent: a stub, `0755` | admin scripts |
 | `<state_dir>/hooks/core_snapshot.json` | the daemon only | facts of the last core start (§2.4) |
 | `<state_dir>/hooks/.lock` | the daemon | inter-process `flock` around every hook (§2.5) |
-| `<dirname(log_file)>/hooks/<event>.log` | the hook (redirected by the daemon) | output of the last run; without `log_file` — `<state_dir>/hooks/log/`, a daemon-owned subdirectory, not part of the script's area |
+| `<dirname(log_file)>/hooks/<event>.log` | the hook (redirected by the daemon) | output of the last run; without `log_file` — `<state_dir>/hooks/log/`, a daemon-owned subdirectory, not part of the script's area. The directory is created only with the hooks enabled and is checked before every run like the one of the commands ([128](../128-LXD_COMMANDS/SPEC.md) §2.3): in another's directory the output is not kept (`WARN`, `hooks log` in `path_problems`), the hook runs |
 | everything else in `<state_dir>/hooks/` (except `core_snapshot.json`, `.lock`, `log/`) | the script | snapshot of the system state, format at the script's discretion |
 
 **The stub** is not an empty file (an empty `exec` returns `ENOEXEC`, indistinguishable from a
 broken hook) but `#!/bin/sh`, `exit 0` and a comment listing the environment variables of this
 event, one line each (§2.3). The variable documentation lives where the admin will write the
 script. The reference stubs are embedded in the binary; a hook whose file is byte-for-byte equal
-to the reference, or absent, counts as not configured. The daemon creates the stubs for the
+to the reference of this version or of an earlier one, or absent, counts as not configured. The daemon creates the stubs for the
 missing files on every start — this covers all platforms and ways of installation (on Linux
 `--service=install` only prints an instruction); the installers (`--service=install` on macOS,
 `lxd-openwrt-setup.sh`) do nothing extra, but their documentation names the directory.
@@ -116,7 +116,7 @@ Four events. The "current" core is what exists after the event; `_PREV` is what 
 | Event | When | `LXD_REASON` | Hook failure (non-zero exit, timeout, gate failure) |
 |---|---|---|---|
 | `pre_start` | before `StartOrReloadService`, when there is no core | `boot` (daemon boot, `bootstrap`), `start` (`POST /admin/start`, `POST /admin/rollback` with no core), `apply` / `sighup` (an apply that brings the core up from nothing — implementation clarification 2026-10-17: such an apply is a start, not a reload) | fail-closed: the core does not start, `status: fatal`, `last_error` = `hook pre_start: …`; on `boot` the daemon stays alive without a core, as with any start failure |
-| `post_start` | after a successful return from `StartOrReloadService` for the same reasons — tun and routes already exist | `boot`, `start`, `apply` / `sighup` (the same case) | the core keeps running; Error in the log, the failure is visible in `/admin/status` (§2.6) |
+| `post_start` | after a successful return from `StartOrReloadService` for the same reasons — tun and routes already exist | `boot`, `start`, `apply` / `sighup` (the same case), `rollback` (that config did not come up, last-good did; `LXD_ERROR` says why) | the core keeps running; Error in the log, the failure is visible in `/admin/status` (§2.6) |
 | `post_reload` | after the instance is swapped in the live process | `apply` (REST), `sighup` (file re-read), `rollback` (the new config did not come up, last-good is up; also `POST /admin/rollback` over a live core — then `LXD_ERROR` is empty) | the core keeps running; Error in the log, the failure is visible in the status |
 | `post_stop` | when the core is gone | `stop` (`POST /admin/stop`), `shutdown` (SIGTERM — including `update` and a service restart), `fatal` (the start failed after a passed `pre_start`, or the rollback failed too), `recover` (the new daemon found a `core_snapshot.json` from the previous run at boot — §2.4) | log only; nothing blocks the stop |
 
@@ -255,8 +255,9 @@ a core that is long gone over the one that is live.
   the other planes and before the process exits; `shutdownGrace` (3 s) does not apply to it. The
   window is given by the init system: procd kills via `term_timeout` (default 5 s), launchd via
   `ExitTimeOut` (20 s). `SIGKILL` in the middle of `post_stop` leaves DNS on a dead tun.
-  Therefore `lxd-openwrt-setup.sh` (both languages) adds `procd_set_param term_timeout
-  30`, and the documentation requires fitting `post_stop` into the host init system's window.
+  Therefore the procd templates set `procd_set_param term_timeout 50`: the core
+  close (up to 31 s), the default hook budget and `shutdownGrace`
+  ([182](../182-LXD_CORE_CLOSE_DEADLINE/SPEC.md) rule 10), and the documentation requires fitting `post_stop` into the host init system's window.
 - **Windows** — the `hooks` key is accepted with a Warn in the log (`hooks are ignored on this
   platform (unix only)`), no directory, no stubs (this overrides the `enabled: false` rule of §2.1), no calls: `flock`, `checkRootOwnedChain`, process groups
   are unix. Linux (including OpenWrt) and macOS share one code path.
@@ -293,7 +294,7 @@ is no separate route (as with [128](../128-LXD_COMMANDS/SPEC.md)). `GET /admin/i
   contract, the rule about the asynchronous tail, the stop budget and `term_timeout`/`ExitTimeOut`,
   a sample `post_start`/`post_stop` for macOS (`networksetup -setdnsservers` from the snapshot in
   `$LXD_HOOK_DIR`) and for Linux (`resolvectl dns $LXD_TUN_INTERFACE …`); the `hooks` field in §10.
-- `scripts-lx/openwrt/lxd-openwrt-setup.sh` and `-ru`: `term_timeout 30`; the README in both
+- `scripts-lx/openwrt/lxd-openwrt-setup.sh` and `-ru`: `term_timeout 50`; the README in both
   languages — a paragraph about the hook directory.
 - `docs-lx/lx-changelog.md`: an item linking the SPEC. `SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md`:
   a row in §2, a paragraph in §5 (the [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) boundary: hooks are root-owned files in a root-owned

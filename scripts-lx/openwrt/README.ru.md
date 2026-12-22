@@ -264,7 +264,8 @@ sing-box lxd update                       # обновить ядро и пер�
 (`LXD_EVENT`, `LXD_REASON`, `LXD_TUN_ADDRESS`, `LXD_TUN_INTERFACE`, …); типичная задача —
 направить резолвер роутера на tun и вернуть обратно. Владельцем каталога должен
 оставаться root, без записи для group/other: демон проверяет это перед каждым запуском. Init-скрипт
-ставит `term_timeout 30`, чтобы procd не убил `post_stop` по своему сроку 5 с.
+ставит `term_timeout 50`, чтобы procd по своему сроку 5 с не убил ни закрывающееся ядро,
+ни `post_stop`.
 Подробности — в
 [гайде по демону](https://github.com/Leadaxe/sing-box-lx/blob/lx/docs-lx/lxd-daemon.ru.md#6a-хуки-демон-вызывает-скрипты-админа-при-смене-состояния-ядра).
 
