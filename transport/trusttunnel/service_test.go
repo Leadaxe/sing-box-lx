@@ -36,6 +36,8 @@ const (
 	// stream without an answer.
 	testSlowHost  = "slow.test"
 	testAbortHost = "abort.test"
+	// testStallHost answers and then reads nothing.
+	testStallHost = "stall.test"
 )
 
 // testTLSConfig adapts a crypto/tls config to the sing TLS interfaces.
@@ -156,6 +158,11 @@ func (h *testHandler) NewConnection(ctx context.Context, conn *ServerConn, metad
 		panic(http.ErrAbortHandler)
 	}
 	go func() {
+		if metadata.Destination.Fqdn == testStallHost {
+			conn.Write([]byte{0})
+			<-conn.done
+			return
+		}
 		if metadata.Destination.Fqdn == testSlowHost {
 			time.Sleep(staleProbeBudget + time.Second)
 			io.Copy(conn, conn)
@@ -345,6 +352,7 @@ func runEndToEnd(t *testing.T, protocol string) {
 	t.Run("StaleSession", func(t *testing.T) { testStaleSession(t, protocol) })
 	t.Run("StaleSessionSlowDestination", func(t *testing.T) { testStaleSessionSlowDestination(t, protocol) })
 	t.Run("StreamReset", func(t *testing.T) { testStreamReset(t, protocol) })
+	t.Run("CloseWhileWriting", func(t *testing.T) { testCloseWhileWriting(t, protocol) })
 	t.Run("ResetWhileOpening", func(t *testing.T) { testResetWhileOpening(t, protocol) })
 	t.Run("UDPFlowLimit", func(t *testing.T) { testUDPFlowLimit(t, protocol) })
 	t.Run("IdleTeardown", func(t *testing.T) { testIdleTeardown(t, protocol) })
@@ -638,6 +646,57 @@ func testStreamReset(t *testing.T, protocol string) {
 		t.Fatal("reset stream reported as a connection")
 	}
 	echoRoundTrip(t, conn, 1024)
+	if dials := dialer.dials.Load(); dials != 1 {
+		t.Fatalf("%d sessions opened, want 1", dials)
+	}
+}
+
+// Close may come from another goroutine during a Write, as from the router: it
+// does not wait for the Write, ends it, and leaves the session alone.
+func testCloseWhileWriting(t *testing.T, protocol string) {
+	server := startTestServer(t, protocol)
+	dialer := &testDialer{}
+	client := server.newClient(t, protocol, testPassword, dialer, nil)
+	ctx := testContext(t)
+	for _, testCase := range []struct {
+		host  string
+		pause time.Duration
+	}{
+		{testStallHost, 300 * time.Millisecond}, // the Write waits for the server to read
+		{testHoldHost, 20 * time.Millisecond},   // the Write is running
+	} {
+		conn, err := client.DialContext(ctx, M.ParseSocksaddrHostPort(testCase.host, 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		written := make(chan struct{})
+		go func() {
+			defer close(written)
+			chunk := make([]byte, 64*1024)
+			for {
+				if _, err := conn.Write(chunk); err != nil {
+					return
+				}
+			}
+		}()
+		time.Sleep(testCase.pause)
+		started := time.Now()
+		conn.Close()
+		if elapsed := time.Since(started); elapsed > time.Second {
+			t.Fatalf("%s: Close took %s", testCase.host, elapsed)
+		}
+		select {
+		case <-written:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: Write outlived Close", testCase.host)
+		}
+	}
+	conn, err := client.DialContext(ctx, startEchoServer(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	echoRoundTrip(t, conn, 1024)
+	conn.Close()
 	if dials := dialer.dials.Load(); dials != 1 {
 		t.Fatalf("%d sessions opened, want 1", dials)
 	}

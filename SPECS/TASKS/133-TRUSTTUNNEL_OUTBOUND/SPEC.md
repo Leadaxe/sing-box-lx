@@ -228,6 +228,10 @@ of this task) plus `idle_timeout`. mihomo's keys (`health-check`, `udp`, `sni`, 
   - **One failure does not cost the others.** A refused, timed-out or reset `CONNECT` leaves
     the session and its other streams alone; the session is closed only when its transport
     fails, on an authentication refusal (R7) or on a failed `_check`.
+  - **Closing during a write.** A connection may be closed from another goroutine while it
+    writes. `Close` does not wait for the write and ends it. Over H3 the stream then ends
+    with a reset (`H3_REQUEST_CANCELLED`), otherwise with a FIN: quic-go forbids `Close` next
+    to `Write`, `CancelWrite` is allowed.
 - **R4. Lifecycle.** The constructor does not open the network; `Start(stage, scope)` /
   `Close()` follow the scoped lifecycle model ([SPEC 117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117)). `Close` closes the session and all
   streams.
