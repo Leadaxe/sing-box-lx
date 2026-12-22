@@ -222,7 +222,9 @@ func TestChainGroupMeasuresChainPathКритерий1(t *testing.T) {
 
 	groupOutbound, loaded := instance.Outbound().Outbound("o-wg")
 	require.True(t, loaded)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	// The check at start holds the dead node for the whole probe timeout (15 s),
+	// and the manual run waits for it before it starts its own.
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	// The group runs its own first check at start; a manual run during it
 	// returns at once, so ask until the group answers.
