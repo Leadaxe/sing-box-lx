@@ -108,7 +108,7 @@ drain and heat, RSS down 31 %. Build tag: `with_lx_idle_suspend` (mobile builds 
 - [020 idle suspend](../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) — a WG or AWG endpoint that is unreachable from the active routing tree and idle beyond a threshold is brought down, and it wakes on the next dial through it.
 - [096 naive engine pool](../TASKS/096-NAIVE_ENGINE_POOL/SPEC.md) — a draft on hold: every naive outbound starts its own Cronet engine, and the task weighs sharing, lazy start and sleeping.
 - [097 lazy WG device build](../TASKS/097-LAZY_WG_DEVICE_BUILD/SPEC.md) — WG and AWG endpoints start torn down and build the device on the first dial, with a cap on devices built at once.
-- [098 `lx` root config block](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) — a root `lx` block holds all global fork knobs by subsystem: `lx.wg`, `lx.masque`, `lx.naive`.
+- [098 `lx` root config block](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) — a root `lx` block holds all global fork knobs by subsystem: `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail`, `lx.impair_profiles`.
 - [106 WG endpoint toggle](../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.md) — turning a WG or AWG endpoint off and on by hand over gRPC `SetEndpointEnabled`; off puts it to sleep and rejects dials.
 
 ### [009 MASQUE_WARP](009-MASQUE_WARP/FEATURE.md)
@@ -124,7 +124,7 @@ own; HTTP/3 needs `with_quic`.
   - [131 drop the legacy `network`](../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-131) — `network` is no longer read as the HTTP version, and a config with it is rejected.
 - [074 `vhttp: auto`](../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.md) — HTTP/3 with a fallback to HTTP/2 after 3 s without an answer, because QUIC to WARP died behind some intermediate nodes; the winning mode is remembered.
 - [091 config validation for tuic and masque](../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) — a typo in `tuic.udp_relay_mode` is now an error, and `masque` reports a missing `uri` first.
-- [098 `lx` root config block](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) — `lx.masque.idle_timeout` as the global default; a node's own key wins.
+- [098 `lx` root config block](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) — `lx.masque.idle_timeout`, one idle window for all `masque-client` endpoints.
 - [107 comparison with upstream 1.15](../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) — research: upstream 1.15 added `masque-client` and `masque-server` on the same paths; its client does not work with WARP without three seams.
 - [108 unbounded waits](../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.md) — three silent hangs fixed: a remembered h2 never returned to h3, closing a stuck h2 tunnel waited for a TCP timeout, and the h3 CONNECT-IP answer was awaited without the dial context.
 - [110 MASQUE on the upstream transport](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — on the 1.15 line MASQUE runs on the upstream `masque-client` endpoint with the fork keys `profile`, `private_key` and `public_key`.
@@ -201,12 +201,12 @@ with a `detour`. Build tag: `with_lx_chain`.
 
 ### [016 SNIFF](016-SNIFF/FEATURE.md)
 
-Sniffers for other tunnels and for calls (`wireguard`, `openvpn`, `ike`, `tailscale`, `sip`) by
+Sniffers for other tunnels and for calls (`wireguard`, `openvpn`, `ike`, `tailscale-disco`, `sip`) by
 the shape of the first packet, so routing rules can match them; upstream files are not edited.
 No build tag.
 
-- [078 WireGuard packet sniffer](../TASKS/078-WIREGUARD_PACKET_SNIFFER/SPEC.md) — a `wireguard` sniffer by datagram type and size, placed before the upstream uTP sniffer, which took WireGuard handshakes for `bittorrent`.
-- [079 VPN and VoIP sniffers](../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.md) — the `openvpn`, `ike`, `tailscale` and `sip` sniffers; RTP, L2TP, PPTP, KCP and VNC were rejected.
+- [078 WireGuard packet sniffer](../TASKS/078-WIREGUARD_PACKET_SNIFFER/SPEC.md) — the `wireguard` packets that the upstream sniffer leaves (Cloudflare WARP with non-zero reserved bytes, transport data), named before the upstream uTP sniffer takes them for `bittorrent`.
+- [079 VPN and VoIP sniffers](../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.md) — the `openvpn`, `ike` and `sip` sniffers; `tailscale-disco` is upstream's; RTP, L2TP, PPTP, KCP and VNC were rejected.
 
 ### [017 REALITY](017-REALITY/FEATURE.md)
 
@@ -250,7 +250,7 @@ learns which paths need protection from a pair of outcomes on one node. Released
 - [088 REALITY fragment bypass](../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) — REALITY took no part in the ClientHello split until uTLS and REALITY shared one connection wrapper.
 - [150 oversize QUIC datagram through a detour](../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) — the stand of this task separated Xray QUIC sniffing on relays from our own defect.
 - [153 AWG masquerade over detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) — the QUIC decoy of AWG `ip=quic` sent the whole association to its SNI behind an Xray sniffer.
-- [156 explicit `record_fragment: false`](../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md) — an explicit `"record_fragment": false` could not be told from an absent key, so it did not turn off the default split under `detour`; now it does.
+- [156 explicit `record_fragment: false`](../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md) — an explicit `"record_fragment": false` could not be told from an absent key, so a node could not refuse the ClientHello split; now `lx.sniff_guard` respects the refusal.
 
 ### [020 IMPAIR](020-IMPAIR/FEATURE.md)
 

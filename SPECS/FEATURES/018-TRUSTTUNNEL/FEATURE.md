@@ -65,7 +65,7 @@ fork's `_lx` naming (owner 2026-10-15; SPEC 133 §5).
 | `quic` | bool | `false` | `false` — HTTP/2 over TLS/TCP, `true` — HTTP/3 over QUIC |
 | `quic_congestion_control` | `bbr` \| `cubic` \| `reno` | `bbr` | QUIC congestion control; ignored without `quic` |
 | `health_check` | bool | `false` | `CONNECT _check` on events (a dial after silence, network change, wake-up), throttled; never a timer. See "Rules" |
-| `idle_timeout` | duration | unset = global default | Close the session locally after this long without a request; `0` keeps it. Same key as on the MASQUE outbound (SPEC 133, Q7) |
+| `idle_timeout` | duration | unset = `lx.trusttunnel.idle_timeout`, without it `5m` | Close the session locally after this long without a request; `0` keeps it |
 | `tls` | sing-box `tls` block | required, `enabled: true` | Shared TLS layer: `server_name`, `certificate`, `insecure`, `utls`, `fragment`, `ech` |
 | Dial Fields | — | — | As for any outbound: `detour`, `bind_interface`, `domain_resolver`, … |
 
@@ -101,13 +101,15 @@ subscription, `tt://` link) to the keys above:
   "listen_port": 443,
   "users": [ { "username": "user", "password": "secret" } ],
   "network": "",
+  "quic_congestion_control": "bbr",
   "tls": { "enabled": true, "certificate_path": "…", "key_path": "…" }
 }
 ```
 
 The inbound serves what the official clients send: TCP `CONNECT`, `CONNECT _udp2` with
 the protocol's frames, `CONNECT _check`, Basic auth with 407 + `proxy-authenticate` on
-refusal; HTTP/2 always, HTTP/3 when the build has `with_quic`. Routing, access rules and
+refusal. `network` selects the listeners: `tcp` — HTTP/2, `udp` — HTTP/3 (needs `with_quic`),
+empty — both. Routing, access rules and
 address filtering are sing-box's route rules, not endpoint settings. What the official
 endpoint offers beyond the tunnel — rules by `client_random`, subscription, ping and
 speed-test hosts, reverse proxy, ICMP, SOCKS5 forwarding — is out of the feature.
@@ -247,7 +249,7 @@ stale session (closed by the endpoint, NAT expired, device slept)
 |------|------|-------|
 | [133](../../TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.md) | `trusttunnel` outbound: TCP + UDP over HTTP/2 and HTTP/3; the protocol core package (client half) | D — lx.21, live-verified 2026-10-29 |
 | [134](../../TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.md) | `trusttunnel` inbound on the server half of the core package: Basic auth, TCP `CONNECT`, `_udp2` flows to the router, `_check`; HTTP/2 + HTTP/3 | D — lx.21, live-verified 2026-10-29 |
-| [152](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) | The session underlay is dialled as an internal connection (`dialer.NewSessionDialerLx`, upstream's `ContextForMultiplexSession` contract): a selector in `detour` drops it on every node switch, with or without `interrupt_exist_connections`; shared with masque, hysteria2, tuic | D — 2026-11-03, units only |
+| [152](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) | The session underlay is dialled as an internal connection (`dialer.NewSessionDialerLx`, upstream's `ContextForMultiplexSession` contract): a selector in `detour` drops it on every node switch, with or without `interrupt_exist_connections`; shared with `masque-client`, `hysteria2`, `tuic` | D — 2026-11-03, units only |
 
 ## Maintenance notes
 

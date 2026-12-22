@@ -91,7 +91,7 @@ the hop below, `block` refuses.
 - **`direct` on a position ≥ 1** — a position or a group pick — passes the dial to the hop below:
   no traffic leaves past the positions below.
 - **Every change is recorded.** `GetOutboundConfig(tag)` returns `original` (as written),
-  `effective` (after the pre-pass) and `changes` (`chain`, `chain_rewrite`, `lx.detour`, `mtu_align`, in that
+  `effective` (after the pre-pass) and `changes` (`chain`, `chain_rewrite`, `masque_profile`, `lx.detour`, `mtu_align`, in that
   order); applied to `original` they give `effective`. `GetEffectiveConfig` returns the whole
   effective config, hops included.
 - **MTU.** The alignment of [SPEC 120](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) /
@@ -99,8 +99,8 @@ the hop below, `block` refuses.
   `detour`; a hop carries `min(position, hop below)`, so a node above fits whether the position
   is on, off or picks `direct`.
 - **Strip filters** act on any node with `detour`, per handshake, only when its conn is not a
-  kernel socket: `tls.fragment` (the split sleeps 500 ms per piece inside a tunnel;
-  `record_fragment` stays), `tls.spoof`, `tls.kernel` (kTLS), `tls.engine` (`apple` → `go`).
+  kernel socket: `tls.fragment` (the node's `"fragment": "segment"` sleeps 500 ms between the
+  pieces inside a tunnel, `"disorder"` needs a direct TCP socket; both are dropped, `"record"` stays), `tls.spoof`, `tls.kernel` (kTLS), `tls.engine` (`apple` → `go`).
   The decision of `lx.sniff_guard` is stronger than the filter.
 - **Runtime toggle** of any position (`SetChainPositionEnabled`), persisted in the cache file.
 - **Hop tags** `<chain>#<i>` are a public contract; UIs hide the `chain-hop` type.

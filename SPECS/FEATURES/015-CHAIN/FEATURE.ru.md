@@ -89,7 +89,7 @@ MTU и граф носителей `sniff_guard`. Во время работы �
 - **`direct` на позиции ≥ 1** — позицией или выбором группы — передаёт дозвон хопу ниже: мимо
   нижних позиций трафик не уходит.
 - **Каждое изменение записано.** `GetOutboundConfig(tag)` отдаёт `original` (как написано),
-  `effective` (после пре-пасса) и `changes` (`chain`, `chain_rewrite`, `lx.detour`, `mtu_align`, в этом
+  `effective` (после пре-пасса) и `changes` (`chain`, `chain_rewrite`, `masque_profile`, `lx.detour`, `mtu_align`, в этом
   порядке); применённые к `original`, они дают `effective`. `GetEffectiveConfig` отдаёт весь
   итоговый конфиг вместе с хопами.
 - **MTU.** Выравнивание [SPEC 120](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) /
@@ -97,8 +97,8 @@ MTU и граф носителей `sniff_guard`. Во время работы �
   `detour`; ёмкость хопа — `min(позиция, хоп ниже)`, поэтому узел над ним помещается и при
   включённой, и при выключенной позиции, и при выбранном `direct`.
 - **Фильтры `strip`** действуют на любой узел с `detour`, на каждом рукопожатии, только когда его
-  соединение — не сокет ядра: `tls.fragment` (разрез спит по 500 мс на кусок внутри туннеля;
-  `record_fragment` остаётся), `tls.spoof`, `tls.kernel` (kTLS), `tls.engine` (`apple` → `go`).
+  соединение — не сокет ядра: `tls.fragment` (`"fragment": "segment"` узла спит 500 мс между
+  кусками внутри туннеля, `"disorder"` требует прямого TCP-сокета; оба снимаются, `"record"` остаётся), `tls.spoof`, `tls.kernel` (kTLS), `tls.engine` (`apple` → `go`).
   Решение `lx.sniff_guard` сильнее фильтра.
 - **Выключение позиции на лету** (`SetChainPositionEnabled`), с сохранением в cache-file.
 - **Теги хопов** `<цепочка>#<i>` — публичный контракт; UI скрывает тип `chain-hop`.

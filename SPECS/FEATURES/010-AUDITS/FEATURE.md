@@ -44,7 +44,7 @@ plausible but false findings, and trust in it is lost.
 
 The two most expensive findings:
 
-- **P0** — in MASQUE h2-CONNECT the context was ignored, and the connection hung
+- **P0** — in h2-CONNECT of the `masque` outbound (removed on the 1.15 line) the context was ignored, and the connection hung
   forever (see [MASQUE_WARP](../009-MASQUE_WARP/FEATURE.md)).
 - **P1** — idle-suspend resurrected a guard-suspended AWG, which hung the core
   on Android (see [ENERGY](../008-ENERGY/FEATURE.md)).
@@ -71,5 +71,5 @@ The register of findings with analysis is in the task's `SPEC.md`.
   cheaper to fix them in a batch than one by one on the next touch of a file.
 - **A related activity is the delta inventory** for
   [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md): a full pass over 314 files
-  against `upstream/testing` (at the time of collection; the base has since been `upstream/stable`)
+  against `upstream/testing` (at the time of collection)
   has not been done and is comparable in size to an audit.

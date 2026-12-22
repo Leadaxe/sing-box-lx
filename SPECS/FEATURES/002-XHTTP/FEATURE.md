@@ -10,7 +10,7 @@
 
 ## Purpose
 
-The XHTTP transport (in Xray — "splithttp"/"xhttp") for VLESS/VMess: the tunnel
+The XHTTP transport (in Xray — "splithttp"/"xhttp") for VLESS, VMess and Trojan: the tunnel
 is carried inside ordinary HTTP requests, so that on the wire it looks
 like web traffic and not like a proxy protocol.
 
@@ -67,6 +67,8 @@ and the `packet-up` upload POSTs reuse connections.
 |------|-----|--------|-------|
 | `session_placement` | `path` · `query` · `header` · `cookie` | `path` | Where the session identifier is carried |
 | `session_key` | string | `X-Session` / `x_session` | The parameter name when placed outside the path |
+| `session_table` | string | none — the identifier is a UUID | The alphabet of a random session identifier: a name (`hex`, `HEX`, `number`, `alphabet`, `Alphabet`, `ALPHABET`, `base36`, `BASE36`, `Base62`) or a string of ASCII characters. Set only together with `session_length` |
+| `session_length` | `"min-max"` | none | The length of that identifier in characters, above 0. A table and a length that give fewer than 2³¹ identifiers are a load error |
 | `seq_placement` | `path` · `query` · `header` · `cookie` | `path` | Where the packet number is carried (`packet-up` only) |
 | `seq_key` | string | `X-Seq` / `x_seq` | The parameter name when placed outside the path |
 
@@ -145,7 +147,7 @@ behavior: `sc_max_concurrent_posts`, and also the server-side
 ## Inputs
 
 - **The transport config** (above) plus the parameters of the outer protocol
-  (VLESS/VMess, TLS/REALITY).
+  (VLESS, VMess, Trojan; TLS/REALITY).
 - **The data stream** from the proxy protocol that has to be carried.
 
 ## Outputs

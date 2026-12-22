@@ -206,7 +206,7 @@ live connections.
   touched. A second failure of the same key on the same node, when the node answered others
   between the attempts, — a key shift to the next slot; an answer that comes later
   returns the shift. An explicit refusal with a code (SOCKS, HTTP CONNECT; for
-  `direct`, endpoint and MASQUE — the site refusing the connection) shifts the key
+  `direct` and endpoints, `masque-client` included, — the site refusing the connection) shifts the key
   at once and retries the connection. A key shifted as many times as there are slots in
   the pool, with no answer at all, is marked "problem in the address" and returns to
   its own slot.

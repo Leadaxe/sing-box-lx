@@ -41,7 +41,7 @@ mlkem768x25519plus.<kind>.<0rtt|1rtt>[.<padding>][.<delay>].<key>[.<key>…]
 | Scheme | `mlkem768x25519plus` | The only one supported; must match the server's |
 | Kind | `native` · `xorpub` · `random` | How the layer looks on the wire: like ordinary TLS 1.3, with masked public keys, or fully random |
 | Mode | `0rtt` · `1rtt` | Reuse a stored ticket or perform the full negotiation every time |
-| Padding, delay | blocks `probability-from-to` | Traffic shape; **for `1rtt` only** |
+| Padding, delay | blocks `probability-from-to` | Traffic shape of the full negotiation |
 | Keys | base64 | Public parameters of the server |
 
 ## Inputs
@@ -68,8 +68,8 @@ VLESS stream → encryption by the layer → outer transport (TLS/REALITY/XHTTP�
 ```
 
 The `0rtt` mode allows skipping the full negotiation on reconnect;
-`1rtt` always performs it in full and allows tuning the traffic
-shape.
+`1rtt` always performs it in full. Padding and delay shape the full
+negotiation.
 
 ## Rules and guarantees
 
@@ -77,8 +77,8 @@ shape.
   the segment where the error is. Silent disabling of the layer must not happen:
   otherwise the user believes the traffic is protected when it is not.
 - **The scheme must match the server's** — otherwise the connection will not be established.
-- **Padding and delay apply only to `1rtt`** — in `0rtt` mode
-  they make no sense and must be rejected.
+- **Padding and delay act on the full negotiation only.** The blocks are
+  accepted in both modes; in `0rtt` a reconnect by ticket sends no padding.
 - **The empty value and `none` are equivalent** — the layer is off, behavior is
   normal.
 

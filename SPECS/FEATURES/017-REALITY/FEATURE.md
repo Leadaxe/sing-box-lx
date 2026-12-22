@@ -5,7 +5,7 @@
 | Field | Value |
 |------|----------|
 | Type | Product feature |
-| Build tag | — (changes inside `with_utls`, which REALITY requires upstream too); the fourth fork submodule `submodules/utls` = [Leadaxe/utls-lx](https://github.com/Leadaxe/utls-lx) |
+| Build tag | — (changes inside `with_utls`, which REALITY requires upstream too); the fork submodule `submodules/utls` = [Leadaxe/utls-lx](https://github.com/Leadaxe/utls-lx) |
 | State | ✅ **Shipped, stand-verified**: hybrid key share on `chrome` (`v1.14.0-lx.36`), `firefox` (`v1.14.1-lx.2`, field confirmation), `safari` (`v1.14.1-lx.3`); `key_share` and fragmentation in REALITY (`v1.14.1-lx.4`, stand + guard tests, field run by the LxBox #142 reporter 2026-09-18). Stand: Xray v26.9.9 (after the cutoff), v26.7.28 and v26.7.11 (before) |
 
 ## Purpose
@@ -16,9 +16,9 @@ The feature keeps the client side of REALITY compatible with current Xray and gi
 
 - **Client version**: a server with `minClientVer` cuts off clients below the threshold — we announce exactly the required minimum.
 - **Post-quantum key exchange**: Xray ≥ v26.9.8 accepts only a ClientHello with the hybrid key share `X25519MLKEM768` before `X25519`; upstream cut this share out — we send what the fingerprint carries, and compute `AuthKey` from the same key the server picks.
-- **Fingerprints with the hybrid**: `chrome`, `firefox`, `safari` — the three presets in which a hybrid share exists at all; two of them came from the utls fork.
+- **Fingerprints with the hybrid**: `chrome`, `firefox`, `safari` — the three presets in which a hybrid share exists at all; the utls fork adds `chrome_155`.
 - **Per-node share choice**: a hybrid ClientHello is two to three times longer and goes out in two TCP segments, and some networks lose it — `key_share` lets you return the classical hello where the server is old and the network is picky.
-- **Fragmentation**: `fragment` / `record_fragment` act on REALITY too, not only on plain TLS.
+- **Fragmentation**: `tls.fragment` acts on REALITY too, not only on plain TLS.
 
 This is **not** [VLESS `encryption`](../012-VLESS_ENCRYPTION/FEATURE.md): that layer lives inside VLESS above the transport and protects the payload; here it is the handshake of TLS itself, and its job is to make the server accept the connection at all. They share only the primitive ML-KEM-768 + X25519. REALITY's post-quantum **signatures** (`pqv` / ML-DSA-65) and Xray's `spiderX` are outside the feature; a node connects to such a server, see "Limits".
 
@@ -32,22 +32,22 @@ All knobs are in the outbound's `tls` block. No new build tags.
 | `tls.utls.fingerprint` | string | `chrome` | An upstream key, but it **decides the node's fate**: only `chrome`, `firefox`, `safari` carry the hybrid share (table below). The core does **not** substitute the fingerprint |
 | `tls.reality.key_share` | `""` · `classical` · `hybrid` | `""` | `""` — as the fingerprint carries it; `classical` — `X25519MLKEM768` is cut out of `key_share` and `supported_groups` (only for Xray < v26.9.8); `hybrid` — the hybrid is required, on a fingerprint without it an explicit error. Any other value is an error at load |
 | `tls.reality.client_version` | string `X.Y.Z`, each 0–255 | unset = `26.3.27` | The client version declared to the server's `minClientVer` / `maxClientVer`, for a server whose operator set other bounds. Digits only, no leading zeros; any other value, `""` included, is an error at load ([053 §1.5](../../TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md#15-servers-with-other-bounds)) |
-| `tls.fragment` / `tls.record_fragment` / `tls.fragment_fallback_delay` | upstream | off (under `detour` — `record_fragment` on, [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md)) | Now applied to the REALITY handshake the same way as to uTLS/STD |
+| `tls.fragment` / `tls.fragment_fallback_delay` | `"segment"` · `"disorder"` · `"record"` / duration | off, under `detour` too / `500ms` | Applied to the REALITY handshake the same way as to uTLS/STD. The former `fragment: true` (= `"segment"`) and `record_fragment: true` (= `"record"`) load with a deprecation warning; both at once are a load error. Protection from a relay that reroutes by SNI is [`lx.sniff_guard`](../019-SNIFF_GUARD/FEATURE.md) |
 
 ### Fingerprints and the hybrid share
 
 | `fingerprint` | Share in the ClientHello | Xray ≥ v26.9.8 | Where the preset comes from |
 |---|---|---|---|
-| `chrome` (and `chrome_*`) | GREASE, **X25519MLKEM768**, X25519 | passes | metacubex/utls |
-| `firefox` | **X25519MLKEM768**, X25519 (one key in both entries) | passes | utls fork, Firefox 148 |
-| `safari` | **X25519MLKEM768**, X25519 | passes | utls fork, Safari 26.3 |
+| `chrome` (and `chrome_*`) | GREASE, **X25519MLKEM768**, X25519 | passes | metacubex/utls, Chrome 133; `chrome_155` — the utls fork |
+| `firefox` | **X25519MLKEM768**, X25519 (one key in both entries) | passes | metacubex/utls, Firefox 148 |
+| `safari` | **X25519MLKEM768**, X25519 | passes | metacubex/utls, Safari 26.3 |
 | `edge`, `ios`, `android`, `360`, `qq` | X25519 only | rejected | neither metacubex nor refraction has presets with the hybrid — Xray has the same boundary; substitution is done in the apps (owner's decision 2026-09-16) |
 | `random` | as the one drawn from `chrome`/`firefox`/`safari` | passes | pool without `edge`/`ios` (SPEC 123) |
 | `randomized` | **X25519MLKEM768**, X25519, P-256; ALPN always | passes | `HelloRandomizedALPN`, hybrid always (SPEC 123) |
 
 ## Inputs
 
-- **Node config**: the `tls` block with `reality`, `utls`, `key_share`, the fragmentation flags.
+- **Node config**: the `tls` block with `reality`, `utls`, `key_share`, `fragment`.
 - **Server reply**: the decoy certificate or a certificate signed with `AuthKey`.
 - **Network**: path MSS/MTU and middlebox behavior on the first packet — the feature does not control them, but its knobs exist because of them.
 
@@ -67,7 +67,7 @@ node config → utls fingerprint → ClientHello with the share the preset carri
    session id: client version + shortId, sealed with AuthKey (from the X25519 key
    the server will take: pure X25519, otherwise the X25519 part of the hybrid)
                      │
-   fragment / record_fragment → the first packet is cut as for a uTLS client
+   fragment → the first packet is cut as for a uTLS client
                      │
    server: its own → certificate under AuthKey → connection;
            foreign/old client → decoy site → "reality verification failed"
@@ -79,7 +79,7 @@ node config → utls fingerprint → ClientHello with the share the preset carri
 - **An empty `key_share` = the fingerprint's behavior.** Rebuilding the config in the apps cannot silently change the policy: a missing field means "as before".
 - **`AuthKey` is computed from the key the server will pick:** the pure X25519 from the ClientHello if there is one, otherwise the X25519 part of the hybrid — the order of the Xray/REALITY server code.
 - **The hybrid share stands before the classical one and exactly once** in `key_share` and in `supported_groups` — the server's acceptance rule; the guard test holds it for all three fingerprints and fails in CI, not in the field.
-- **Fragmentation is the handshake only**, traffic after it is not touched; REALITY gets the same wrapper and the same default under `detour` as uTLS/STD.
+- **Fragmentation is the handshake only**, traffic after it is not touched; REALITY gets the same wrapper as uTLS/STD, and `lx.sniff_guard` and `lx.detour.strip` act on it the same way.
 - **Errors do not stay silent.** A typo in `key_share` — refusal at load; an unsatisfiable `hybrid` — refusal with text; a server that rejects the hybrid or its absence still stays silent (that is its property), which is why explicit knobs are needed on our side.
 - **There is no automatic fallback between `hybrid` and `classical`.** A network that loses a hybrid ClientHello does not pass connections to the same server for about a minute after the first attempt, and a server error cannot be told from a network error without a second attempt.
 
@@ -103,7 +103,7 @@ node config → utls fingerprint → ClientHello with the share the preset carri
 | [086 — UTLS_FORK_FIREFOX148](../../TASKS/086-UTLS_FORK/HISTORY.md#task-086) | The utls fork submodule: the Firefox 148 preset + reuse of one X25519 key in both entries; `firefox` passes | C |
 | [087 — UTLS_SAFARI_26_3](../../TASKS/086-UTLS_FORK/HISTORY.md#task-087) | The Safari 26.3 preset in the same fork; `safari` passes; the decision on `edge`/`ios`/`android`/`360`/`qq` | C |
 | [118 — UTLS_CHROME_155](../../TASKS/086-UTLS_FORK/HISTORY.md#task-118) | The Chrome 155 preset in the same fork under the explicit name `chrome_155` (ML-DSA in signatures, `trust_anchors`, hybrid before X25519); `chrome` stays Chrome 133 | I |
-| [088 — REALITY_FRAGMENT_BYPASS](../../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) | `fragment` / `record_fragment` (and the 060 default) reach the REALITY handshake | D |
+| [088 — REALITY_FRAGMENT_BYPASS](../../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) | `tls.fragment` reaches the REALITY handshake | D |
 | [089 — REALITY_KEY_SHARE_OPTION](../../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089) | `tls.reality.key_share`: `classical` / `hybrid` per node; the counterweight to 083 for networks that lose a long ClientHello | D |
 | [090 — REALITY_SHORT_ID_OVERFLOW_PANIC](../../TASKS/090-REALITY_SHORT_ID_OVERFLOW_PANIC/SPEC.md) | `short_id` longer than 16 hex — the config error `invalid short_id` instead of a process panic in `hex.Decode`; client and server | C |
 | [122 — UTLS_RELEASE_HANDSHAKE_STATE](../../TASKS/086-UTLS_FORK/HISTORY.md#task-122) | After a TLS 1.3 handshake the uTLS/REALITY connection releases the ClientHello, the key share keys and the extension objects (measured: −18…−25 KB per connection); ALPN is substituted once; the method is in the utls fork | I |
@@ -113,14 +113,14 @@ Tasks 053, 083, 086, 087, 088, 090 are also listed as hotfixes in [HOTFIXES](../
 
 ## Documentation
 
-`docs-lx/lx-config.md` / `.ru.md` §7 (`key_share`) and §9 (fragmentation under `detour`, including REALITY); the line "REALITY (post-quantum key share)" and the `key_share` subsection in the README; release notes `v1.14.0-lx.36`, `v1.14.1-lx.2`…`lx.4`.
+`docs-lx/lx-config.md` / `.ru.md` §7 (`key_share`) and §9 (the ClientHello under `detour`, including REALITY); the line "REALITY (post-quantum key share)" and the `key_share` subsection in the README; release notes `v1.14.0-lx.36`, `v1.14.1-lx.2`…`lx.4`.
 
 A primer on the mechanics and the implementation in the fork — `docs-lx/xray-protocols-explained.md` / `.ru.md`: §1 (fingerprint, hybrid key share, fragmentation under `detour`), §2 REALITY (session id, two outcomes, server check, differences from upstream, an example, upstream's position), §3 Vision.
 
 ## Maintenance notes
 
 - **The REALITY server changes its acceptance rules without announcement.** Both silent cutoffs (053, 083) came from commits in XTLS/REALITY, not from release notes; the symptom is always the same — `reality verification failed`. On a new complaint of this kind, first check the Xray version on the server and the recent commits of the server's `tls.go`, and do not look on our side.
-- **The utls fork is the fourth submodule**, the `badtls`/`ktls` linkname exports and upstream's REALITY server live with it, so we cannot move to the refraction original; on every bump of metacubex/utls upstream the fork branch moves to the new tag with the same five commits — one cherry-pick, three of ours for 118 and `ReleaseHandshakeState` for 122 (runbook §1.1). The guard test fails if `replace` slides onto bare metacubex.
+- **The utls fork is a submodule**, the `badtls`/`ktls` linkname exports and upstream's REALITY server live with it, so we cannot move to the refraction original; on every bump of metacubex/utls upstream the fork branch moves to the new tag with the same five commits — one cherry-pick, three of ours for 118 and `ReleaseHandshakeState` for 122 (runbook §1.1). If `replace` slides onto bare metacubex, the build fails: `chrome_155` refers to a preset that only the fork has.
 - **The upstream hybrid filter can come back through a merge.** An unconditional filter in the REALITY client will fail the guards of 083/086/087 and of the `key_share` default; the filter is allowed only under `classical`.
 - **The order of shares in the utls preset** is a silent failure point: if the library puts X25519 before the hybrid, the server cuts off everyone; the guard checks the order and multiplicity for the three fingerprints.
 - **The apps keep the set of fingerprints in sync with the core.** LxBox warns on `edge`/`ios`/`android`/`360`/`qq` and stays silent on `chrome`/`firefox`/`safari`; if any of the three loses the hybrid in the core, the set must be narrowed in LxBox and in the launcher in the same delivery.

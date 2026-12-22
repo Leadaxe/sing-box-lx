@@ -31,7 +31,7 @@ in an exhaustive pass; research answers a **question** before anything is writte
 
 | Task | Question | Answer | Status |
 |------|----------|--------|--------|
-| [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) | Does the upstream 1.15 MASQUE replace our outbound | **No**: it does not work with WARP without three seams; as a transport it is stronger than ours. Register of defects on both sides, three of ours fixed in 108 | C |
+| [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) | Does the upstream 1.15 MASQUE replace our outbound | As a transport it is stronger than ours, but as it was it did not work with WARP. The answer is applied in [110](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md): the 1.15 line runs on the upstream `masque-client`, our outbound is removed. Register of defects on both sides, three of ours fixed in 108 | C |
 | [027 — UTLS_OVER_QUIC](../../TASKS/027-UTLS_OVER_QUIC/SPEC.md) | Is a uTLS fingerprint over QUIC feasible | Research completed | C |
 | [024 — RUNTIME_LOOP_GUARD](../../TASKS/024-RUNTIME_LOOP_GUARD/SPEC.md) | Protection from `detour`/`selector` loops assembled at runtime | **Not in the core** — the protection moved to the UI (LxBox) | DEFERRED |
 | [012 — TCP_DOWNLINK_STALL_ZOMBIE_CONNS](../../TASKS/012-TCP_DOWNLINK_STALL_ZOMBIE_CONNS/SPEC.md) | Why a download gets stuck (↑517 ↓0) | An umbrella over several causes; the WG part was closed by 010, the rest does not reproduce | C |

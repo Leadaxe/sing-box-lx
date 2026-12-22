@@ -6,7 +6,7 @@
 |------|----------|
 | Type | Product feature |
 | Build tag | — (built into the core) |
-| State | C — implemented in task [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md), accepted 2026-11-14, will ship in `v1.14.4-lx.34`: unit tests and loopback stands against the Xray sniffer pass, no field runs. The two earlier mechanisms (the ClientHello split under `detour` by default and the key `lx.quic_sniff_decoy`) are removed, described in the [HISTORY of task 060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) |
+| State | C — implemented in task [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md), accepted 2026-11-14, in releases since `v1.14.4-lx.34`: unit tests and loopback stands against the Xray sniffer pass, no field runs. The two earlier mechanisms (the ClientHello split under `detour` by default and the key `lx.quic_sniff_decoy`) are removed, described in the [HISTORY of task 060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) |
 
 ## Purpose
 
@@ -30,11 +30,11 @@ on which paths this is needed from the outcomes of connections.
 
 - **P1. Without turning it on — upstream behavior.** While a section has no method set, the core itself changes
   not a single byte of the handshake: no decoys, the ClientHello is split only where that is set
-  by the upstream node keys (`fragment`, `record_fragment`). Witness: a config without the block and without
+  by the upstream node key `tls.fragment`. Witness: a config without the block and without
   node keys — the ClientHello on the wire matches upstream's, through `detour` too. Mutation:
   any protection turned on without an explicit method.
 - **P2. The protection does not change the meaning of the handshake for the server.** The server receives a correct TLS
-  ClientHello (in one or several records, in one or two segments) or a correct QUIC
+  ClientHello (in one or two records, in one or two segments) or a correct QUIC
   Initial preceded by a datagram that any QUIC server discards. Witness:
   a connection with each method directly to a server without a sniffer passes. Mutation: a method after
   which the server answers with an error with no sniffer on the path. The promise concerns the server, not the
@@ -78,8 +78,9 @@ on which paths this is needed from the outcomes of connections.
   the protection through a VLESS relay stays, the direct path starts over; a saved label is not
   raised if a different server turned out to be under the tag. Mutation: keeping the direct path across
   networks; a label raised from the cache for a different server.
-- **P6. The node's choice is stronger than the block, unless the block says otherwise.** The node's explicit `fragment` /
-  `record_fragment` act as in upstream; the block overrides them only with `override`.
+- **P6. The node's choice is stronger than the block, unless the block says otherwise.** The node's explicit choice —
+  a `tls.fragment` method or the former `record_fragment`, `false` included — acts as in upstream; the
+  block overrides it only with `override`.
   With `override: true`, for a node that passed `nodes`, the form of the handshake is fully determined by the path label:
   on `suspect` — the block's method, on `clean` — no split, even if the node asked for a split. On
   a `never` path the block does not act, and the node keys work as in upstream.
@@ -184,10 +185,11 @@ turn the protection on for it for a while.
 | `delay` (in a section) | a positive duration | `300ms` | the pause of the `delay` method of this section. Against Xray it must be more than 200 ms; a smaller value is allowed (another sniffer's budget may be shorter), zero and negative are a load error |
 | `persist` (in a section) | `true`, `false` | `false` | save the labels of encrypted relays in `experimental.cache_file`; they survive a restart and applying a new config. `true` without an enabled `cache_file` is a load error |
 | `detour_type` (in a section) | a map, as above | the shared map | an override for the protocol |
-| `override` (shared) | `true`, `false` | `false` | `true` — the block is stronger than the node's `fragment`/`record_fragment` (P6); QUIC has no node keys, it does not act there |
+| `override` (shared) | `true`, `false` | `false` | `true` — the block is stronger than the node's `tls.fragment` (P6); QUIC has no node keys, it does not act there |
 
-The upstream node keys `tls.fragment`, `tls.record_fragment` (an explicit `false` — a refusal),
-`tls.fragment_fallback_delay` stay and work in any state of the block.
+The upstream node keys `tls.fragment` (`"segment"`, `"disorder"`, `"record"`) and
+`tls.fragment_fallback_delay`, like the former `fragment: true` and `record_fragment` (an explicit
+`false` — a refusal), stay and work in any state of the block.
 
 Which method applies to which protocol:
 
@@ -206,7 +208,7 @@ handshake sent in one of these forms:
 
 | Method | What goes to the network | Against the Xray sniffer |
 |---|---|---|
-| `tls.record_fragment` | the ClientHello is cut into several TLS records, the cut points inside the SNI name; all in one write to the socket | the sniffer parses only the first record, it breaks off in the middle of the extensions — "not a ClientHello" on the first attempt |
+| `tls.record_fragment` | the ClientHello is cut into two TLS records, the cut inside the first label of the SNI name; both in one write to the socket | the sniffer parses only the first record, it breaks off in the middle of the extensions — "not a ClientHello" on the first attempt |
 | `tls.fragment` | the ClientHello as a whole record, but in pieces over TCP segments, waiting for the ACK (on a core socket) or a pause (through a relay) | passes while the pause between the pieces is longer than the sniffer's budget (200 ms). Through a relay this is `fragment_fallback_delay` (500 ms); on a direct path, when the ACK came faster than 20 ms (a sign of a transparent proxy nearby), upstream itself keeps the same pause |
 | `tls.delay` | the ClientHello as a whole record, in two pieces, the cut inside the SNI, a `delay` pause between them | the first piece is incomplete, the sniffer waits for the continuation for 200 ms and gives up on timeout |
 | `quic.decoy_first_byte` | a one-byte datagram `0x00` before the first Initial | the QUIC sniffer decides by the first datagram: "not QUIC" — it drops out of the flow |
@@ -347,8 +349,8 @@ attempt lives by the label `quic`, the h2 attempt by the label `tls`, one does n
 |---|---|---|
 | [060](../../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) | The implementation of `lx.sniff_guard`; in HISTORY — the earlier mechanisms: the ClientHello split under `detour` by default (2026-08-12) and the QUIC decoy `lx.quic_sniff_decoy` (lx.30–lx.33) with stands and field runs | C |
 | [156](../../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.md) | The node's `record_fragment` tells "not set" from an explicit `false` (the basis of P6) | D |
-| [150](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) | §3.1 — analysis of Xray sniffing on the owner's stand | C |
-| [088](../../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) | The ClientHello split reaches REALITY | C |
+| [150](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) | §3.1 — analysis of Xray sniffing on the owner's stand | D |
+| [088](../../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) | The ClientHello split reaches REALITY | D |
 | [153](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | The AmneziaWG case: the QUIC masquerade through a sniffing relay | C |
 
 ## Maintenance notes
@@ -385,8 +387,10 @@ attempt lives by the label `quic`, the h2 attempt by the label `tls`, one does n
   rule `writeAndWaitAck`: an ACK faster than 20 ms — keep `fragment_fallback_delay`; if
   upstream removes this rule, `fragment` on the direct path stops protecting. A real router with a
   transparent proxy was not tested.
-- **The node's explicit `false`** relies on the node's `record_fragment` being a pointer in the upstream
-  structure (156): on an upstream merge that changes this field, P6 breaks the build, not silently.
+- **The node's explicit `false`** is kept by the fork (156): upstream folded `record_fragment` into the
+  `fragment` method and reads the old key as a plain bool, so the choice is stored in a field of its own
+  and written back on a re-marshal of the options. When upstream drops the old key (scheduled for
+  1.17), P6 is left with the methods only.
 - **The move from the earlier mechanisms is without compatibility, and in one direction it is silent.** A config
   with `lx.quic_sniff_decoy` does not load, this is visible at once. The ClientHello split under `detour`
   disappears without an error: a config without the block loads, and TLS nodes through sniffing relays stop

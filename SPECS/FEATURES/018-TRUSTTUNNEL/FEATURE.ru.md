@@ -65,7 +65,7 @@ Surge он уже есть, в апстриме sing-box — нет (запро�
 | `quic` | bool | `false` | `false` — HTTP/2 поверх TLS/TCP, `true` — HTTP/3 поверх QUIC |
 | `quic_congestion_control` | `bbr` \| `cubic` \| `reno` | `bbr` | Контроль перегрузки для QUIC; без `quic` игнорируется |
 | `health_check` | bool | `false` | `CONNECT _check` по событиям (dial после молчания, смена сети, пробуждение) с троттлингом; никогда не таймер. См. «Правила» |
-| `idle_timeout` | длительность | не задан = глобальный дефолт | Закрыть сессию локально после такого простоя без запросов; `0` — держать. Тот же ключ, что у outbound MASQUE (SPEC 133, В7) |
+| `idle_timeout` | длительность | не задан = `lx.trusttunnel.idle_timeout`, без него `5m` | Закрыть сессию локально после такого простоя без запросов; `0` — держать |
 | `tls` | блок `tls` sing-box | обязателен, `enabled: true` | Общий слой TLS: `server_name`, `certificate`, `insecure`, `utls`, `fragment`, `ech` |
 | Dial Fields | — | — | Как у любого outbound: `detour`, `bind_interface`, `domain_resolver`, … |
 
@@ -101,13 +101,15 @@ Surge он уже есть, в апстриме sing-box — нет (запро�
   "listen_port": 443,
   "users": [ { "username": "user", "password": "secret" } ],
   "network": "",
+  "quic_congestion_control": "bbr",
   "tls": { "enabled": true, "certificate_path": "…", "key_path": "…" }
 }
 ```
 
 Inbound обслуживает то, что шлют официальные клиенты: TCP-`CONNECT`, `CONNECT _udp2`
 с кадрами протокола, `CONNECT _check`, Basic auth с 407 + `proxy-authenticate` при
-отказе; HTTP/2 всегда, HTTP/3 — когда сборка с `with_quic`. Маршрутизация, правила
+отказе. `network` выбирает слушателей: `tcp` — HTTP/2, `udp` — HTTP/3 (нужен `with_quic`),
+пусто — оба. Маршрутизация, правила
 доступа и фильтрация адресов — это route-правила sing-box, а не настройки endpoint'а.
 Что официальный endpoint даёт сверх туннеля — правила по `client_random`, подписка,
 ping- и speedtest-хосты, reverse proxy, ICMP, SOCKS5-форвардинг — вне фичи.
@@ -248,7 +250,7 @@ CONNECT _udp2 ─► кадры: длина | src | dst | имя приложе�
 |--------|-----|--------|
 | [133](../../TASKS/133-TRUSTTUNNEL_OUTBOUND/SPEC.ru.md) | Outbound `trusttunnel`: TCP + UDP поверх HTTP/2 и HTTP/3; пакет-ядро протокола (клиентская половина) | D — lx.21, проверено вживую 2026-10-29 |
 | [134](../../TASKS/134-TRUSTTUNNEL_INBOUND/SPEC.ru.md) | Inbound `trusttunnel` на серверной половине пакета-ядра: Basic auth, TCP-`CONNECT`, потоки `_udp2` в роутер, `_check`; HTTP/2 + HTTP/3 | D — lx.21, проверено вживую 2026-10-29 |
-| [152](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.ru.md) | Подложка сессии дайлится как внутреннее соединение (`dialer.NewSessionDialerLx`, контракт апстримного `ContextForMultiplexSession`): селектор в `detour` рвёт её при каждой смене узла, с `interrupt_exist_connections` или без; общее с masque, hysteria2, tuic | D — 2026-11-03, только юниты |
+| [152](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.ru.md) | Подложка сессии дайлится как внутреннее соединение (`dialer.NewSessionDialerLx`, контракт апстримного `ContextForMultiplexSession`): селектор в `detour` рвёт её при каждой смене узла, с `interrupt_exist_connections` или без; общее с `masque-client`, `hysteria2`, `tuic` | D — 2026-11-03, только юниты |
 
 ## Особенности сопровождения
 

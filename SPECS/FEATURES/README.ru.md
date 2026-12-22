@@ -106,7 +106,7 @@ endpoint'ов и счётчики срабатываний правил. Build-t
 - [020 idle-suspend](../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) — WG- или AWG-endpoint, недостижимый из активного дерева маршрутизации и простаивающий дольше порога, гасится и просыпается на следующем дайле через него.
 - [096 пул движков naive](../TASKS/096-NAIVE_ENGINE_POOL/SPEC.ru.md) — черновик в ожидании: каждый naive-outbound поднимает свой движок Cronet, задача взвешивает общий движок, ленивый старт и сон.
 - [097 ленивая сборка WG-устройства](../TASKS/097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md) — WG- и AWG-endpoint'ы стартуют разобранными и собирают устройство на первом дайле, с потолком одновременно собранных.
-- [098 корневой блок конфига `lx`](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) — корневой блок `lx` держит все глобальные ручки форка по подсистемам: `lx.wg`, `lx.masque`, `lx.naive`.
+- [098 корневой блок конфига `lx`](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) — корневой блок `lx` держит все глобальные ручки форка по подсистемам: `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail`, `lx.impair_profiles`.
 - [106 тумблер WG-endpoint'а](../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.ru.md) — ручное выключение и включение WG- или AWG-endpoint'а по gRPC `SetEndpointEnabled`; выключенный спит и отвергает дайлы.
 
 ### [009 MASQUE_WARP](009-MASQUE_WARP/FEATURE.ru.md)
@@ -122,7 +122,7 @@ outbound `masque` удалён, задачи о нём ниже остаются
   - [131 снятие старого `network`](../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-131) — `network` больше не читается как версия HTTP, конфиг с ним отвергается.
 - [074 `vhttp: auto`](../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.ru.md) — HTTP/3 с откатом на HTTP/2 через 3 с без ответа, потому что за частью промежуточных узлов QUIC до WARP глох; победивший режим запоминается.
 - [091 проверка конфига tuic и masque](../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.ru.md) — опечатка в `tuic.udp_relay_mode` теперь ошибка, а `masque` сначала сообщает об отсутствии `uri`.
-- [098 корневой блок конфига `lx`](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) — `lx.masque.idle_timeout` как глобальный дефолт; ключ узла сильнее.
+- [098 корневой блок конфига `lx`](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) — `lx.masque.idle_timeout` — одно окно простоя на все endpoint'ы `masque-client`.
 - [107 сравнение с апстримом 1.15](../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md) — исследование: апстрим 1.15 добавил `masque-client` и `masque-server` по тем же путям; его клиент не работает с WARP без трёх швов.
 - [108 ожидания без предела](../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) — починены три зависания без ошибки: запомненный h2 не возвращался к h3, закрытие зависшего h2-туннеля ждало таймаута TCP, ответ на CONNECT-IP по h3 ждали без контекста дайла.
 - [110 MASQUE на апстримном транспорте](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) — на линии 1.15 MASQUE работает на апстримном endpoint `masque-client` с ключами форка `profile`, `private_key` и `public_key`.
@@ -199,12 +199,12 @@ Build-tag: `with_lxd`.
 
 ### [016 SNIFF](016-SNIFF/FEATURE.ru.md)
 
-Снифферы для чужих туннелей и звонков (`wireguard`, `openvpn`, `ike`, `tailscale`, `sip`) по
+Снифферы для чужих туннелей и звонков (`wireguard`, `openvpn`, `ike`, `tailscale-disco`, `sip`) по
 форме первого пакета, чтобы правила маршрутизации могли их ловить; апстримные файлы не правим.
 Build-tag нет.
 
-- [078 сниффер пакетов WireGuard](../TASKS/078-WIREGUARD_PACKET_SNIFFER/SPEC.ru.md) — сниффер `wireguard` по типу и размеру датаграммы стоит перед апстримным uTP-сниффером, который принимал хендшейки WireGuard за `bittorrent`.
-- [079 снифферы VPN и VoIP](../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.ru.md) — снифферы `openvpn`, `ike`, `tailscale` и `sip`; RTP, L2TP, PPTP, KCP и VNC отвергнуты.
+- [078 сниффер пакетов WireGuard](../TASKS/078-WIREGUARD_PACKET_SNIFFER/SPEC.ru.md) — пакеты `wireguard`, которые апстримный сниффер оставляет (Cloudflare WARP с ненулевыми резервными байтами, transport-пакеты), получают имя раньше, чем апстримный uTP-сниффер примет их за `bittorrent`.
+- [079 снифферы VPN и VoIP](../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.ru.md) — снифферы `openvpn`, `ike` и `sip`; `tailscale-disco` — апстримный; RTP, L2TP, PPTP, KCP и VNC отвергнуты.
 
 ### [017 REALITY](017-REALITY/FEATURE.ru.md)
 
@@ -246,7 +246,7 @@ Build-tag нет.
 - [088 REALITY мимо фрагментации](../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.ru.md) — REALITY не участвовал в разрезе ClientHello, пока uTLS и REALITY не стали делить одну обёртку соединения.
 - [150 крупная QUIC-датаграмма через detour](../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) — стенд этой задачи отделил QUIC-сниффинг Xray на релеях от нашего собственного дефекта.
 - [153 маскировка AWG через detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) — QUIC-приманка AWG `ip=quic` уводила всю ассоциацию на свой SNI за сниффером Xray.
-- [156 явный `record_fragment: false`](../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.ru.md) — явный `"record_fragment": false` был неотличим от отсутствия ключа и не выключал разрез по умолчанию под `detour`; теперь выключает.
+- [156 явный `record_fragment: false`](../TASKS/156-RECORD_FRAGMENT_EXPLICIT_FALSE/SPEC.ru.md) — явный `"record_fragment": false` был неотличим от отсутствия ключа, и узел не мог отказаться от разреза ClientHello; теперь `lx.sniff_guard` этот отказ учитывает.
 
 ### [020 IMPAIR](020-IMPAIR/FEATURE.ru.md)
 

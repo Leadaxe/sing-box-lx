@@ -6,7 +6,7 @@
 |------|----------|
 | Type | Product feature |
 | Build tag | `with_lx_plugin` (working name) |
-| State | Idea (2026-11-26). Work starts after Friday 2026-11-27, the owner's decision. No tasks, no code; the test in [§3.1 CONSTITUTION](../../CONSTITUTION.md) is not passed |
+| State | Idea (2026-11-26), not started: no tasks, no code; the test in [§3.1 CONSTITUTION](../../CONSTITUTION.md) is not passed |
 
 ## Purpose
 
@@ -216,9 +216,9 @@ L3 packets by a TCP/IP stack. Where that stack lives is a fork:
 | Across the boundary | TUN packets + connections (`NEW_CONN` with an fd) | packets only |
 | Core | nothing of its own | its own stack in an adapter, more code behind the tag |
 | Plugin | carries its own stack (for example gVisor — Apache-2.0) | simpler |
-| Upstream 1.15 line | not affected | upstream 1.15 removed gVisor — the core stack is in question |
+| Upstream 1.15 line | not affected | gVisor is gone; the core's stack is `tun.Go` of sing-tun, the adapter would stand on it |
 
-The draft assumes "stack in the plugin": the core stays thinner and does not depend on the fate of gVisor in upstream.
+The draft assumes "stack in the plugin": the core stays thinner and does not depend on which stack upstream uses.
 A plugin without its own stack declares "packets only" in `MANIFEST`: then the core answers connections from the router to
 this endpoint with an error, and traffic to it comes only from the TUN.
 
@@ -437,7 +437,7 @@ is not handed over, and with a chain it checks that the `detour` rewrite picks u
 Accepted in the draft without a separate discussion (2026-11-26); to be reviewed at the feature review.
 
 1. **The TCP/IP stack for the endpoint and the packet inbound is in the plugin.** The core stays thinner and does not depend
-   on the fate of gVisor in upstream 1.15. A stack in the core is a future option if a measurement on a server shows
+   on which stack upstream uses (on 1.15 it is `tun.Go` of sing-tun instead of gVisor). A stack in the core is a future option if a measurement on a server shows
    that stream-per-fd through `ROUTE_CONN` is expensive.
 2. **Every plugin is listed in `lx.plugins.list` with required `file` and `sha256`** (the owner's
    decision 2026-11-26). The directory is not scanned; the plugin names its types itself in `MANIFEST`.

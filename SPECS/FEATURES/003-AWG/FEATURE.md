@@ -71,7 +71,7 @@ so that the first packet of the connection looks like someone else's legitimate 
 |------|----------|-----------|-------|
 | `ip` | `quic` · `dns` · `stun` · `sip` | with any of the three | Which protocol the first packet masquerades as |
 | `id` | domain | `quic` only | The domain in the decoy. Optional for `dns`/`sip` — without it a pseudo-domain is generated; ignored for `stun` |
-| `ib` | `chrome` · `firefox` · `curl` (`chrome-full` is experimental, not for client UIs) | no | The client profile; accepted only together with `ip=quic` |
+| `ib` | `chrome` · `firefox` · `curl` (`chrome-full` is for stands, not for client UIs) | no | The client profile; accepted only together with `ip=quic` |
 
 Instead of composing a CPS string by hand, the user names the protocol, the domain
 and the client — the decoy is assembled for them.
@@ -152,11 +152,11 @@ come up", like any AWG2 parameter. The rest are local client behavior.
 ```
 config → parameter validation → connection setup
                                        │
+        decoys: from id/ip/ib, then i1…i5
+                                       │
         (jc packets of size jmin..jmax — junk before the handshake)
                                        │
         init message: [s1 junk][type from h1][payload]
-                                       │
-        decoy i1 (if set or assembled from id/ip/ib)
                                        ▼
         transport packets: [s4 junk][type from h4][encrypted data]
 ```
