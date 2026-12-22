@@ -9,7 +9,7 @@
 
 **sing-box-lx is an extended client proxy and VPN core based on [sing-box](https://github.com/SagerNet/sing-box) for desktop, Android and routers, compatible with current Xray and AmneziaWG servers.** The fork adds what those servers ask of a client: REALITY with the client version that current Xray checks, the XHTTP transport and VLESS `encryption` from Xray, AmneziaWG 2.0 / 3.x on the WireGuard endpoint, Cloudflare WARP over MASQUE, and TrustTunnel. Around the protocols it adds what apps and OpenWrt routers need to run a core: the `lxd` daemon, a gRPC state API, sleep for idle tunnels.
 
-It is a drop-in: the binary is still `sing-box`, the config is still sing-box JSON, and `-lx` appears only in the version string. Every `upstream/stable` release is merged; a build without the fork's tags and a config without its fields behave as upstream, byte for byte.
+It is a drop-in: the binary is still `sing-box`, the config is still sing-box JSON, and `-lx` appears only in the version string. Every `upstream/stable` release is merged; in a build without the fork's tags and with a config without its fields the fork's features are off; its fixes for upstream bugs always apply.
 
 **[Interactive architecture map →](https://leadaxe.github.io/sing-box-lx/)** How traffic passes through the core, layer by layer: inbounds, the TUN stack, routing, DNS, the internal NAT, outbounds, the boundary with an Android app. Seven step-by-step scenarios, every step linked to the code. The map describes the 1.15 line.
 
@@ -309,7 +309,7 @@ SubscribeDNSQueries{includeAnswers: true} → DNS queries with CNAME chains
 GetPool{tag}                             → balancer slots and their state
 ```
 
-The same calls work from a terminal: the fork extends the upstream `sing-box api` command with the `group pool`, `connection-test` and `impair` subcommands.
+The same calls work from a terminal: the fork extends the upstream `sing-box api` command with the `group pool`, `connection-test`, `peers`, `tailscale peers`, `dns clear-cache` and `impair` subcommands.
 
 Limits: the fork's calls are in a build with `with_lx_command`; without the tag they answer `Unimplemented`.
 
