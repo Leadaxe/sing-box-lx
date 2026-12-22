@@ -65,7 +65,7 @@ sing-box lxd update [--dry-run] [--prerelease] [--no-restart] [--low-space] [--s
 | Flag | Meaning |
 |---|---|
 | `--dry-run` | steps 1–3 (who am I, what is available, space) — print and exit; nothing changes. For diagnostics over SSH and for `"check-update": "… lxd update --dry-run"` in the launcher |
-| `--prerelease` | the target release is the newest one of the running version's line, including rc; by default — the newest stable one of the line |
+| `--prerelease` | the target release is the newest of the latest stable one and the releases of the running version's line, including rc; by default — `releases/latest` (stable) |
 | `--no-restart` | stop after the swap (step 5); the admin restarts the service |
 | `--low-space` | low-space mode (§2.7) even when a second copy fits next to the binary; without the flag the mode switches on by itself when there is no room. Not on macOS (§2.8) |
 | `--service` | the service name for restart/health (`/etc/init.d/<name>`, `systemctl … <name>`); default `sing-box-lxd` |
@@ -84,12 +84,12 @@ the caller (§2.8). The output is `update: …` lines in stdout, errors are `upd
    init is `detectInit` ([127](../127-LXD_INFO_PLATFORM/SPEC.md)). Leftover `.new`/`.old` from a failed previous run are removed.
 2. **What is available.** `GET https://github.com/Leadaxe/sing-box-lx/releases/latest/download/SHA256SUMS`
    (with `--prerelease`: the tag from the API, then `releases/download/<tag>/SHA256SUMS`).
-   The update never leaves the line of the running version (its major.minor): when the latest
-   stable release is of another line, and always with `--prerelease`, the newest version of the
-   own line is taken from the API list (`releases?per_page=30&page=N`, up to 10 pages; order by
-   version, not by date). A line without a stable release → exit 1 with the hint about
-   `--prerelease`. Another line is installed by hand: there is no way back, and the config may
-   need a migration. A build whose version is not a release's has no line and takes the latest.
+   The latest stable release is taken whatever its line (major.minor): a host on 1.14 moves to
+   1.15 with an ordinary update once 1.15 has a stable release. `--prerelease` compares it by
+   version with the newest release of the running version's own line, from the API list
+   (`releases?per_page=30&page=N`, up to 10 pages), and takes the newer one. An rc of another line
+   is never taken: there is no way back from it. A build whose version is not a release's has no
+   line and takes the latest stable release.
    The
    line `<sha256>  sing-box-<ver>-<platform>.tar.gz` gives the version, name and sum; no line
    for the platform → `ERROR: no asset for <platform>`. A binary packed with UPX (`packedWithUPX`:

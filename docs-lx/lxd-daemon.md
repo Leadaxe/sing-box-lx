@@ -1399,12 +1399,12 @@ The binary knows what a hand-written script has to guess: its own path
 version, its release asset (`Platform:` in `sing-box version`, e.g.
 `linux-armv7`, `linux-mipsle-softfloat`) and the host's init. Steps:
 
-1. `SHA256SUMS` of the latest stable release (`--prerelease`: the newest
-   release including rc, through the GitHub API) gives the asset name, the
+1. `SHA256SUMS` of the latest stable release (`--prerelease` also asks the GitHub API for the release list) gives the asset name, the
    version and the sum in one request. Same version → `already up to date`,
    exit 0. An installed version newer than the available one is refused —
-   no downgrades. The update stays in the line of the running version, 1.14.x or
-   1.15.x, with `--prerelease` too; another line is installed by hand. A UPX-packed binary (`UPX!` in its first 4 KiB) takes the
+   no downgrades. The latest stable release is taken, of the next line too (1.15.x after
+   1.14.x). `--prerelease` adds the rc builds of the running version's own line
+   and never takes an rc of another one. A UPX-packed binary (`UPX!` in its first 4 KiB) takes the
    packed copy, `sing-box-<ver>-<platform>.upx.tar.gz`, so a router whose
    overlay fits only the packed core keeps it; a release without that copy
    falls back to the plain archive and says so.
