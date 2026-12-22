@@ -6,8 +6,7 @@
 
 Status: approved by the owner on 2026-12-22 together with the values of section 2, in the
 [edition of the `lx-1.15` branch](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/197-MASQUE_PATH_PROBE/ALGORITHM.md), where the code is. Below is the text of
-2026-12-21, before the approval: the values marked "proposed" became approved, the full-size ping
-became `min(mtu, 1408)`.
+2026-12-21, before the approval: the values marked "proposed" became approved.
 
 ## 1. Model
 
@@ -29,7 +28,7 @@ became `min(mtu, 1408)`.
 |---|---|---|
 | Attempts of each ping | 3 | owner |
 | Second repeat without a verdict | 15 s after the first repeat | owner |
-| Full-size ping | an IP packet exactly as large as the MTU of the tunnel over HTTP/3 (after [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md): `min(mtu, 1412)`) | owner ("the whole mtu") |
+| Full-size ping | an IP packet exactly as large as the MTU of the tunnel over HTTP/3 (after [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md): `min(mtu, 1408)`) | owner ("the whole mtu") |
 | Small ping | an IP packet of 64 bytes for IPv4, 84 for IPv6 | proposed |
 | Wait for one attempt | 1 s | proposed |
 | Targets in one list | at most 8 | proposed |

@@ -14,24 +14,18 @@
 ## Problem
 
 Over HTTP/3 one inner IP packet travels as one QUIC datagram. The QUIC library
-does not send a packet larger than 1452 bytes, so an inner packet cannot be
-larger than:
-
-| Requests opened on the QUIC connection | Largest inner packet |
-|---|---|
-| fewer than 64 | 1413 |
-| 64 – 16383 | 1412 |
-| 16384 and more | 1410 |
-
-The number depends on how many bytes the request number takes in the header of
-the datagram. Over HTTP/2 there is no such limit: packets go as capsules in a
+does not send a packet larger than 1452 bytes, and the headers take up to 44 of
+them, so an inner packet has at most 1408 bytes. Every byte is counted in the
+[calculation of the `lx-1.15` copy](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md#limit-calculation).
+A larger datagram can pass the size check of the library and then be dropped
+without an error. Over HTTP/2 there is no such limit: packets go as capsules in a
 stream.
 
 The endpoint hands `mtu` from the config to the network stack as it is. With
 `mtu` above the limit:
 
-- every inner packet above the limit is refused inside the core, and the sender
-  gets an ICMP "packet too big". TCP lowers its segment size and goes on, so
+- an inner packet above the limit is refused inside the core or dropped without an
+  answer. On a refusal the sender gets an ICMP "packet too big". TCP lowers its segment size and goes on, so
   pages and downloads work;
 - traffic that does not react to that answer (UDP with large datagrams, forwarded
   packets of other devices) loses every large packet;
@@ -47,28 +41,28 @@ not known.
 
 | Before | Now |
 |---|---|
-| `mtu` from the config goes to the stack over any HTTP version; packets above the HTTP/3 limit are refused one by one, silently | While the tunnel is over HTTP/3 the endpoint's MTU is at most 1412; over HTTP/2 it is `mtu` from the config |
+| `mtu` from the config goes to the stack over any HTTP version; packets above the HTTP/3 limit are refused one by one, silently | While the tunnel is over HTTP/3 the endpoint's MTU is at most 1408; over HTTP/2 it is `mtu` from the config |
 
 Rules:
 
-- **R1.** The limit is a fixed 1412, not 1413 for a fresh connection: the value
+- **R1.** The limit is a fixed 1408, not 1410 for a fresh connection: the value
   must not change while a connection lives.
 - **R2.** The MTU is set when the tunnel opens, before the first packet. It is
   not lowered after a refusal.
 - **R3.** The MTU follows the HTTP version of the tunnel. When the endpoint
   reopens the tunnel over another version, the MTU becomes
-  `min(mtu, 1412)` for HTTP/3 and `mtu` for HTTP/2.
-- **R4.** `mtu` at or below 1412, the default 1280 included, is not changed, and
+  `min(mtu, 1408)` for HTTP/3 and `mtu` for HTTP/2.
+- **R4.** `mtu` at or below 1408, the default 1280 included, is not changed, and
   nothing is logged.
 - **R5.** A QUIC connection does not open a request with a number of 16384 or
-  more: the endpoint opens a new QUIC connection for it. So 1412 always fits.
+  more: the endpoint opens a new QUIC connection for it. So 1408 always fits.
 - **R6.** The rule applies to every `masque-client` endpoint, with or without
   `profile: cloudflare`: the limit belongs to the QUIC library, not to WARP.
 
 The log, level WARN, when the limit lowers the MTU:
 
 ```
-mtu 1440 exceeds the HTTP/3 limit, using 1412
+mtu 1440 exceeds the HTTP/3 limit, using 1408
 ```
 
 One line per opening of the tunnel over HTTP/3.
@@ -82,12 +76,12 @@ One line per opening of the tunnel over HTTP/3.
 
 ## Acceptance
 
-1. `mtu: 1440`, tunnel over HTTP/3: the stack's MTU is 1412, the log has the WARN line once.
+1. `mtu: 1440`, tunnel over HTTP/3: the stack's MTU is 1408, the log has the WARN line once.
 2. `mtu: 1440`, tunnel over HTTP/2 (`version: 2`): the stack's MTU is 1440, no line.
-3. `mtu: 1440`, `version: 3`, HTTP/3 fails and the endpoint falls back to HTTP/2: MTU 1440; back on HTTP/3 — 1412.
+3. `mtu: 1440`, `version: 3`, HTTP/3 fails and the endpoint falls back to HTTP/2: MTU 1440; back on HTTP/3 — 1408.
 4. `mtu: 1280` and `mtu` unset: MTU 1280 over both versions, no line.
-5. A QUIC connection that has opened 16383 requests is replaced by a new one for the next request.
-6. On the board against a live WARP, `mtu: 1440` over HTTP/3: a UDP datagram that makes a 1412-byte inner packet passes; the log has the WARN line.
+5. A QUIC connection that has opened 16384 requests (numbers 0–16383) is replaced by a new one for the next request.
+6. On the board against a live WARP, `mtu: 1440` over HTTP/3: a UDP datagram that makes a 1408-byte inner packet passes; the log has the WARN line.
 
 ## Removal condition
 
