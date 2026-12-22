@@ -115,19 +115,23 @@ delta = endpoint.TransferTotals() - lastTransferSum   // rx+tx from IpcGet, cand
 lastTransferSum += delta
 if delta >= 4096:                               // real (non-TCP) traffic of established flows
     stampActivity(); exit
-if idleAsleep.CAS(false→true):
-    started.Store(false)
-    endpoint.Suspend()                          // device.Down()
-    log INFO "lx idle: suspend <tag>"           // edge-triggered
+idleAsleep.Store(true)
+if dialsInFlight > 0 or IdleSince() < eff:      // a dial entered since the first look
+    idleAsleep.Store(false); exit
+started.Store(false)
+endpoint.Suspend()                              // device.Down()
+log INFO "lx idle: suspend <tag>"               // edge-triggered
 ```
 
+The second look closes the race with a dial that entered while the gates below were being computed. A dial raises `dialsInFlight` and stamps its activity **before** it reads `idleAsleep`, the tick raises `idleAsleep` **before** it reads them: either the tick sees the dial and stays off, or the dial sees the sleep, waits for `resumeMu` and wakes the endpoint. The transition is one function for the tick, the manual switch (SPEC 106) and the build budget (SPEC 097): `fallAsleepLocked`.
+
 **The live-traffic gates** do not let an endpoint with live traffic be shut down. Dials alone are not enough to count activity: the data of an established connection goes app→conn→netstack→device without entering the protocol Endpoint. Without the gates an endpoint with a live download that fell out of the active tree (the selector moved away, the pool was rebuilt) would be shut down in the middle of the transfer despite `interrupt_exist_connections=false`. There are two gates, both outside the hot path (only for suspend candidates):
-1. **`ActiveTCPFlows()`** — the `TCP.CurrentEstablished` gauge of the device's gVisor stack: an exact sign of live TCP flows (downloads, push sockets), immune to WG keepalive/rekey. Without a stamp — as soon as the last flow closes, the endpoint is idle again. For a device with a system interface (no stack) the gauge = 0.
+1. **`ActiveTCPFlows()`** — the `TCP.CurrentEstablished` gauge of the device's gVisor stack: an exact sign of TCP flows dialed through the stack (downloads, push sockets), immune to WG keepalive/rekey. Without a stamp — as soon as the last flow closes, the endpoint is idle again. A TCP connection forwarded as packets (`WritePackets`: a route rule reached without `sniff` above it) is not in this gauge; each packet it sends stamps the activity, so it is protected only while it is not silent in both directions for longer than the threshold. For a device with a system interface (no stack) the gauge = 0.
 2. **A threshold on the counter delta** (`delta >= 4096` bytes between decisions) — for non-TCP traffic (QUIC/UDP flows). A "the counters moved" check is not enough: keepalive (32 B/interval) and periodic rekey (~240 B/~2 min) move rx/tx constantly, and a peer with `persistent_keepalive` would never fall asleep, its keepalive timers would go on waking the radio. This noise does not reach the threshold, a live flow exceeds it at once. The cost: a silent QUIC flow (rare pings) will not reach the threshold and will be put to sleep; QUIC re-establishes or migrates, the case is accepted.
 
 **`resumeOnDial()`** — at the start of every dial:
 ```
-stampActivity()                          // always, closes the race with the tick
+stampActivity()                          // always, before idleAsleep is read
 if !idleAsleep: return started           // fast path
 under resumeMu:
     if endpoint.Resume() returned an error: // device.Up() did not bring the bind up
@@ -198,7 +202,7 @@ flowchart TD
     TCP -- yes --> OUT5([exit: live TCP flows])
     TCP -- no --> DELTA{"delta rx+tx >= 4096 B\nsince the last decision?"}
     DELTA -- yes --> STAMP[stampActivity - reset the clock] --> OUT6([exit: live UDP/QUIC traffic])
-    DELTA -- no --> CAS["idleAsleep.CAS(false→true)\nstarted=false\ndevice.Down()"]
+    DELTA -- no --> CAS["idleAsleep=true, no dial entered\nstarted=false\ndevice.Down()"]
     CAS --> LOG[log: lx idle suspend]
 ```
 

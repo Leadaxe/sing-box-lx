@@ -4,15 +4,14 @@ package wireguard
 
 import (
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing/service/pause"
 )
 
 // TestOnPauseUpdated_wakeSkipsSuspendedDevice pins the SPEC 020/007 pause fix:
 // a device the protocol layer holds down (idle-suspend or AWG guard) must NOT be
-// brought Up by a device/network wake event. The endpoint here has a nil device,
-// so reaching e.device.Up() would nil-panic — the test passing at all proves the
-// suspended gate short-circuits first.
+// brought Up by a device/network wake event.
 func TestOnPauseUpdated_wakeSkipsSuspendedDevice(t *testing.T) {
 	e := &Endpoint{}
 	e.Suspend() // protocol layer put the device down (nil device → no-op Down)
@@ -39,3 +38,35 @@ func TestTransferTotalsNilDevice(t *testing.T) {
 }
 
 // lx:end idle-suspend
+
+// The pause handler reads the sleep flag and raises the device under
+// stateAccess. Suspend and Resume take the same mutex for the flag and the
+// device together, so a wake event cannot land between the two and raise a
+// device that is being put to sleep.
+func TestSuspendResumeUnderStateAccess(t *testing.T) {
+	e := &Endpoint{}
+	for _, step := range []struct {
+		name   string
+		run    func()
+		asleep bool
+	}{
+		{"Suspend", e.Suspend, true},
+		{"Resume", func() { _ = e.Resume() }, false},
+	} {
+		e.stateAccess.Lock() // the pause handler is at work
+		done := make(chan struct{})
+		go func() {
+			step.run()
+			close(done)
+		}()
+		time.Sleep(50 * time.Millisecond)
+		if e.suspended.Load() == step.asleep {
+			t.Errorf("%s changed the sleep flag while the pause handler was at work", step.name)
+		}
+		e.stateAccess.Unlock()
+		<-done
+		if e.suspended.Load() != step.asleep {
+			t.Errorf("after %s: asleep = %v", step.name, !step.asleep)
+		}
+	}
+}

@@ -115,19 +115,23 @@ delta = endpoint.TransferTotals() - lastTransferSum   // rx+tx из IpcGet, то
 lastTransferSum += delta
 если delta >= 4096:                             // настоящий (не-TCP) трафик established-потоков
     stampActivity(); выход
-если idleAsleep.CAS(false→true):
-    started.Store(false)
-    endpoint.Suspend()                          // device.Down()
-    log INFO "lx idle: suspend <tag>"           // edge-triggered
+idleAsleep.Store(true)
+если dialsInFlight > 0 или IdleSince() < eff:   // за это время вошёл дайл
+    idleAsleep.Store(false); выход
+started.Store(false)
+endpoint.Suspend()                              // device.Down()
+log INFO "lx idle: suspend <tag>"               // edge-triggered
 ```
 
+Повторная проверка закрывает гонку с дайлом, который вошёл, пока считались гейты ниже. Дайл поднимает `dialsInFlight` и ставит отметку активности **до** чтения `idleAsleep`, тик поднимает `idleAsleep` **до** чтения их: либо тик видит дайл и отступает, либо дайл видит сон, ждёт `resumeMu` и будит эндпоинт. Переход один на тик, ручное выключение (SPEC 106) и бюджет сборки (SPEC 097) — функция `fallAsleepLocked`.
+
 **Live-traffic-гейты** не дают погасить эндпоинт с живым трафиком. Одних дайлов для учёта активности мало: данные established-соединения идут app→conn→netstack→device, не входя в протокольный Endpoint. Без гейтов эндпоинт с живой закачкой, выпавший из активного дерева (селектор ушёл, пул перестроился), гасился бы посреди передачи вопреки `interrupt_exist_connections=false`. Гейтов два, оба вне hot-path (только для кандидатов на suspend):
-1. **`ActiveTCPFlows()`** — gauge `TCP.CurrentEstablished` gVisor-стека устройства: точный признак живых TCP-потоков (закачки, push-сокеты), иммунный к WG keepalive/rekey. Без stamp'а — как только последний поток закрылся, эндпоинт снова idle. Для system-interface устройства (нет стека) gauge = 0.
+1. **`ActiveTCPFlows()`** — gauge `TCP.CurrentEstablished` gVisor-стека устройства: точный признак TCP-потоков, набранных через стек (закачки, push-сокеты), иммунный к WG keepalive/rekey. Без stamp'а — как только последний поток закрылся, эндпоинт снова idle. TCP-соединения, которое идёт пакетами (`WritePackets`: до правила маршрута дошли без `sniff` выше), в этом счётчике нет; отметку активности ставит каждый его исходящий пакет, поэтому оно защищено, только пока не молчит в обе стороны дольше порога. Для system-interface устройства (нет стека) gauge = 0.
 2. **Порог по дельте счётчиков** (`delta >= 4096` байт между решениями) — для не-TCP-трафика (QUIC/UDP-потоки). Проверки «счётчики сдвинулись» мало: keepalive (32 Б/интервал) и периодический rekey (~240 Б/~2 мин) двигают rx/tx постоянно, и пир с `persistent_keepalive` не засыпал бы никогда, а его keepalive-таймеры продолжали бы будить радио. Этот шум не достигает порога, живой поток превышает его сразу. Цена: молчащий QUIC-поток (редкие ping'и) порога не наберёт и будет усыплён; QUIC переустанавливается или мигрирует, случай принят.
 
 **`resumeOnDial()`** — в начале каждого дайла:
 ```
-stampActivity()                          // всегда, закрывает гонку с тиком
+stampActivity()                          // всегда, до чтения idleAsleep
 если !idleAsleep: вернуть started        // быстрый путь
 под resumeMu:
     если endpoint.Resume() вернул ошибку: // device.Up() не поднял bind
@@ -198,7 +202,7 @@ flowchart TD
     TCP -- да --> OUT5([выход: живые TCP-потоки])
     TCP -- нет --> DELTA{"delta rx+tx >= 4096 Б\nс прошлого решения?"}
     DELTA -- да --> STAMP[stampActivity - сброс часов] --> OUT6([выход: живой UDP/QUIC-трафик])
-    DELTA -- нет --> CAS["idleAsleep.CAS(false→true)\nstarted=false\ndevice.Down()"]
+    DELTA -- нет --> CAS["idleAsleep=true, дайл не вошёл\nstarted=false\ndevice.Down()"]
     CAS --> LOG[лог: lx idle suspend]
 ```
 

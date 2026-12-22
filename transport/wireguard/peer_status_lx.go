@@ -15,12 +15,12 @@ import (
 
 // PeerStatuses returns one entry per configured peer, in config order, or nil
 // while there is no device (never built, torn down, closed). The read runs
-// under pauseOpAccess — the mutex Close and Teardown release the device under —
+// under stateAccess — the mutex Close and Teardown release the device under —
 // so it never touches a device that is being shut down. Off the hot path: it
 // runs only on an explicit observability pull.
 func (e *Endpoint) PeerStatuses() []adapter.PeerStatus {
-	e.pauseOpAccess.Lock()
-	defer e.pauseOpAccess.Unlock()
+	e.stateAccess.Lock()
+	defer e.stateAccess.Unlock()
 	wgDevice := e.loadDevice()
 	if wgDevice == nil {
 		return nil

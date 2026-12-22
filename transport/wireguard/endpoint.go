@@ -42,15 +42,7 @@ type Endpoint struct {
 	egressPool     *tun.UDPEgressPool
 	pause          pause.Manager
 	pauseCallback  *list.Element[pause.Callback]
-	// lx: SPEC 071 — detached pause application. onPauseUpdated must never
-	// block inside the pause manager's lock; events apply asynchronously,
-	// serialized by pauseOpAccess, latest pauseSeq stamp wins. Close/Teardown
-	// bump the stamp under the same mutex so a queued application can never
-	// touch a device that is being shut down. pauseApplyHookForTest replaces
-	// the device side effect in unit tests (seam precedent: resumeErrHook).
-	pauseOpAccess         sync.Mutex
-	pauseSeq              atomic.Uint64
-	pauseApplyHookForTest func(int)
+	stateAccess    sync.Mutex
 	// lx: SPEC 020 — true while the protocol layer holds this device down for
 	// idle-suspend. onPauseUpdated must not Up() a suspended device: a
 	// screen-off/on or network pause/wake cycle would otherwise resurrect it
@@ -241,17 +233,22 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 // Idempotent; the endpoint stays flagged suspended (only a dial rebuilds it).
 func (e *Endpoint) Teardown() {
 	e.suspended.Store(true)
-	// lx: SPEC 071 — same shutdown guard as Close: invalidate queued pause
-	// applications and release the device under pauseOpAccess.
-	e.pauseOpAccess.Lock()
-	e.pauseSeq.Add(1)
+	// Release the device under stateAccess, the mutex the pause handler takes, so
+	// a queued pause event finds no device.
+	e.stateAccess.Lock()
 	if e.device != nil {
 		e.device.Down()
 		e.device.Close()
 		e.storeDevice(nil) // issue #75
 	}
 	e.resetSession() // lx: SPEC 145 — a rebuilt device counts from zero
-	e.pauseOpAccess.Unlock()
+	e.stateAccess.Unlock()
+	// The rebuild's Start makes a new pool; the old one would stay registered
+	// with the interface finder.
+	if e.egressPool != nil {
+		e.egressPool.Close()
+		e.egressPool = nil
+	}
 	e.closeTunDevice()
 	e.storeAllowedIPs(nil) // issue #75
 	if e.pauseCallback != nil {
@@ -465,14 +462,8 @@ func (e *Endpoint) Close() error {
 		e.egressPool.Close()
 		e.egressPool = nil
 	}
-	// lx: SPEC 071 — shut the device down under pauseOpAccess with the stamp
-	// bumped, so a queued pause application (now asynchronous) can never run
-	// against a device that is being closed. The synchronous callback got this
-	// guarantee implicitly from UnregisterCallback waiting out the in-flight
-	// emit; detaching the work moves the guarantee here.
-	e.pauseOpAccess.Lock()
-	defer e.pauseOpAccess.Unlock()
-	e.pauseSeq.Add(1)
+	e.stateAccess.Lock()
+	defer e.stateAccess.Unlock()
 	if e.device != nil {
 		e.device.Down()
 		e.device.Close()
@@ -492,7 +483,13 @@ func (e *Endpoint) Close() error {
 // which makes RoutineReceiveIncoming exit and release its bufsArrs (the dominant
 // per-endpoint heap / GC-scan holder, ~8 MB per recv-worker). The trade-off is
 // that Down zeroes the crypto session, so Resume pays a fresh handshake.
+//
+// The flag and the Down go under stateAccess together, as the pause handler
+// reads the flag and brings the device Up under it: a network wake that had read
+// suspended == false would otherwise raise a device that is being put to sleep.
 func (e *Endpoint) Suspend() {
+	e.stateAccess.Lock()
+	defer e.stateAccess.Unlock()
 	e.suspended.Store(true)
 	if wgDevice := e.loadDevice(); wgDevice != nil { // issue #75
 		wgDevice.Down()
@@ -512,6 +509,8 @@ func (e *Endpoint) Suspend() {
 // leave the endpoint marked live over a device that is down — silently
 // black-holing every packet routed through it, with no path back up.
 func (e *Endpoint) Resume() error {
+	e.stateAccess.Lock()
+	defer e.stateAccess.Unlock()
 	e.suspended.Store(false)
 	if e.resumeErrHook != nil { // tests only: stand in for a device.Up() failure
 		return e.resumeErrHook()
@@ -577,9 +576,8 @@ func (e *Endpoint) Lookup(address netip.Addr) *device.Peer {
 }
 
 func (e *Endpoint) BindUpdate() error {
-	// lx: SPEC 071 — pauseOpAccess stands in for upstream's stateAccess.
-	e.pauseOpAccess.Lock()
-	defer e.pauseOpAccess.Unlock()
+	e.stateAccess.Lock()
+	defer e.stateAccess.Unlock()
 	wgDevice := e.loadDevice() // lx: issue #75 — one snapshot; upstream reads e.device twice
 	if wgDevice == nil || e.pause != nil && e.pause.IsNetworkPaused() {
 		return nil
@@ -599,61 +597,24 @@ func (e *Endpoint) RebindIfSessionStale() bool {
 }
 
 func (e *Endpoint) onPauseUpdated(event int) {
-	// lx: SPEC 071 — the pause manager invokes callbacks while still holding
-	// its own lock (sing service/pause), and Down()/Up() can block on device
-	// mutexes for as long as a bind close takes (field dump: 54 minutes behind
-	// a dead-detour dial). Blocking here therefore freezes pause/wake/network
-	// delivery for the whole process. Detach: apply asynchronously with
-	// latest-event-wins — pauseSeq stamps the event, and only the goroutine
-	// carrying the newest stamp applies under pauseOpAccess, so out-of-order
-	// scheduling cannot park the device in a stale state and a burst of
-	// pause/wake flips coalesces to its final state.
-	seq := e.pauseSeq.Add(1)
-	go func() {
-		e.pauseOpAccess.Lock()
-		defer e.pauseOpAccess.Unlock()
-		if e.pauseSeq.Load() != seq {
-			return // superseded by a newer event (or invalidated by Close/Teardown)
-		}
-		e.applyPauseEvent(event)
-	}()
-}
-
-// applyPauseEvent is the former synchronous body of onPauseUpdated. Runs only
-// under pauseOpAccess (lx: SPEC 071).
-func (e *Endpoint) applyPauseEvent(event int) {
-	if e.pauseApplyHookForTest != nil {
-		e.pauseApplyHookForTest(event)
-		return
-	}
-	// lx: SPEC 020 level 3 — a torn-down endpoint has no device at all; the
-	// callback is unregistered by Teardown, but a pause event already in flight
-	// must not nil-deref.
-	if e.device == nil {
-		return
-	}
 	switch event {
 	case pause.EventNetworkPause, pause.EventNetworkWake:
-		// upstream cc022098f: apply the current pause state, not the event, so
-		// a pause and a wake that race each other settle on the latest state.
-		if e.pause.IsNetworkPaused() {
-			e.device.Down()
-			e.markSessionDown() // lx: SPEC 145
-		} else {
-			// lx: SPEC 020/007 — a suspended device (idle-suspend or AWG guard)
-			// stays down through pause/wake cycles; the owning state machine
-			// wakes it (resumeOnDial) or keeps it down (guard) on its own terms.
-			if e.suspended.Load() {
-				return
-			}
-			// lx: SPEC 030 — the box is closing: a wake after QuiesceForShutdown
-			// must not reopen the socket the pre-pass released.
-			if e.quiesced.Load() {
-				return
-			}
-			e.markSessionUp() // lx: SPEC 145
-			e.device.Up()
-		}
+		go e.updateNetworkPause(event == pause.EventNetworkPause)
+	}
+}
+
+func (e *Endpoint) updateNetworkPause(paused bool) {
+	e.stateAccess.Lock()
+	defer e.stateAccess.Unlock()
+	if e.device == nil || paused != e.pause.IsNetworkPaused() {
+		return
+	}
+	if paused {
+		e.device.Down()
+		e.markSessionDown() // lx: SPEC 145
+	} else if !e.suspended.Load() && !e.quiesced.Load() { // lx: SPEC 020/030 — a sleeping or closing endpoint stays down; upstream: else
+		e.markSessionUp() // lx: SPEC 145
+		e.device.Up()
 	}
 }
 

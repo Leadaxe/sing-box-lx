@@ -127,7 +127,7 @@ func TestLazyEndpoint_bornTornDown(t *testing.T) {
 	if err := e.Resume(); err != nil {
 		t.Fatal(err)
 	}
-	e.applyPauseEvent(0)
+	e.updateNetworkPause(false)
 	if err := e.Close(); err != nil {
 		t.Fatalf("closing an unbuilt endpoint: %v", err)
 	}

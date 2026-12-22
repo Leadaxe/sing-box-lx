@@ -5,43 +5,38 @@ package wireguard
 // box.Close used to lean on a device-pause broadcast to bring every WireGuard
 // device Down before the close pass. Upstream 6364d9a5f ("Fix WireGuard
 // endpoint stopping on device sleep") removed the device-pause reaction from
-// onPauseUpdated on purpose — a WireGuard endpoint now lives through device
+// the pause handler on purpose — a WireGuard endpoint now lives through device
 // sleep, and SPEC 020 relies on that — so the broadcast no longer closes
 // anything. QuiesceForShutdown is the replacement: the router calls it on each
 // WG/AWG endpoint, and it brings the device Down (BindClose releases the UDP or
 // detour socket and joins the receive workers) without closing it, leaving the
 // teardown to Close.
 //
-// It applies the way a pause event does (SPEC 071): asynchronously, under
-// pauseOpAccess, stamped with pauseSeq. The caller is box.Close walking every
-// endpoint, so a Down that blocks behind a dead detour (the SPEC 071 field dump)
-// must not serialise the walk; and the stamp means a pause event queued before
-// the quiesce never brings the device back Up behind it, while a Close that
-// overtakes the quiesce invalidates it the same way it invalidates a pause
-// event. Close then runs Down itself, so nothing depends on the quiesce having
-// landed first — it only makes the close pass cheaper when it has.
+// It applies the way upstream's pause handler does: asynchronously, under
+// stateAccess. The caller is box.Close walking every endpoint, so a Down that
+// blocks behind a dead detour (the SPEC 071 field dump) must not serialise the
+// walk; Close releases the device under the same mutex, so a quiesce that
+// arrives late finds nothing to bring down. Close then runs Down itself, so
+// nothing depends on the quiesce having landed first — it only makes the close
+// pass cheaper when it has.
 //
-// The stamp covers only the events queued before the quiesce. A network wake
-// that arrives after it would bring the device Up again and reopen the socket,
-// so the call also sets quiesced, set before the goroutine starts: the box is
-// closing from here on, and applyPauseEvent no longer brings the device Up.
+// The box is closing from this call on, so the pause handler no longer brings
+// the device Up: quiesced is set before the goroutine starts, and a network wake
+// applied after it — queued before the quiesce or arriving later — leaves the
+// released socket closed.
 func (e *Endpoint) QuiesceForShutdown() {
 	e.quiesced.Store(true)
-	seq := e.pauseSeq.Add(1)
 	go func() {
-		e.pauseOpAccess.Lock()
-		defer e.pauseOpAccess.Unlock()
-		if e.pauseSeq.Load() != seq {
-			return // Close/Teardown or a newer event already own the device
-		}
+		e.stateAccess.Lock()
+		defer e.stateAccess.Unlock()
 		if wgDevice := e.loadDevice(); wgDevice != nil {
 			wgDevice.Down()
 		}
 	}()
 }
 
-// PauseSeqForTest exposes the pause/quiesce stamp so the protocol layer's tests
-// can see that a pre-pass reached the transport. Test-only.
-func (e *Endpoint) PauseSeqForTest() uint64 {
-	return e.pauseSeq.Load()
+// QuiescedForTest reports whether a pre-pass was requested, so the protocol
+// layer's tests can see that one reached the transport. Test-only.
+func (e *Endpoint) QuiescedForTest() bool {
+	return e.quiesced.Load()
 }

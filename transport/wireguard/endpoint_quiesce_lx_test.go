@@ -132,9 +132,7 @@ func TestQuiesceForShutdownClosesSocket(t *testing.T) {
 
 // A network wake after the pre-pass must not bring the device back Up: the box
 // is closing, and an Up would reopen the socket the pre-pass has just released.
-// The pauseSeq stamp stops only an event queued before the quiesce; this one
-// arrives after it. There is no "handler has run" mark on this line, so the
-// test watches the port for a second after the wake: a slow run can pass
+// There is no "handler has run" mark on this line, so the test watches the port for a second after the wake: a slow run can pass
 // without the check, but cannot fail with it. A lost ICMP reply reads as a
 // held port, so "held" counts only when three probes in a row agree, before
 // the quiesce (the device's own Up has run) and after the wake.
@@ -167,13 +165,13 @@ func udpPortHeldSure(port uint16) bool {
 	return true
 }
 
-// Close after the pre-pass still runs the full teardown, and a pre-pass stamped
-// before Close never applies after it (the SPEC 071 latest-wins contract).
+// Close after the pre-pass still runs the full teardown, and a pre-pass queued
+// behind the state mutex finds no device once Close has released it.
 func TestQuiesceForShutdownThenCloseIsClean(t *testing.T) {
 	e, _, _ := newQuiesceTestEndpoint(t)
-	e.pauseOpAccess.Lock()
+	e.stateAccess.Lock()
 	e.QuiesceForShutdown() // queued behind the lock
-	e.pauseOpAccess.Unlock()
+	e.stateAccess.Unlock()
 	if err := e.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -190,7 +188,7 @@ func TestQuiesceForShutdownNilDevice(t *testing.T) {
 	e := &Endpoint{}
 	e.QuiesceForShutdown()
 	time.Sleep(50 * time.Millisecond)
-	if e.pauseSeq.Load() == 0 {
-		t.Fatal("QuiesceForShutdown must stamp pauseSeq so a stale pause event cannot undo it")
+	if !e.QuiescedForTest() {
+		t.Fatal("QuiesceForShutdown must mark the endpoint even without a device")
 	}
 }

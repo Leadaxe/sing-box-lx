@@ -9,8 +9,11 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/sagernet/sing-tun"
+	"github.com/sagernet/sing/common/control"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
+	"github.com/sagernet/sing/common/x/list"
 )
 
 func mustSocksaddr(s string) M.Socksaddr { return M.ParseSocksaddr(s) }
@@ -179,3 +182,40 @@ func TestDialTornDownEndpointErrors(t *testing.T) {
 }
 
 // lx:end idle-suspend
+
+type countingInterfaceFinder struct {
+	control.InterfaceFinder
+	callbacks int
+}
+
+func (f *countingInterfaceFinder) RegisterInterfaceUpdateCallback(control.InterfaceUpdateCallback) *list.Element[control.InterfaceUpdateCallback] {
+	f.callbacks++
+	return new(list.Element[control.InterfaceUpdateCallback])
+}
+
+func (f *countingInterfaceFinder) UnregisterInterfaceUpdateCallback(*list.Element[control.InterfaceUpdateCallback]) {
+	f.callbacks--
+}
+
+type noDefaultInterface struct{ tun.DefaultInterfaceMonitor }
+
+func (noDefaultInterface) DefaultInterface() *control.Interface { return nil }
+
+// Every rebuild makes a new egress pool, so the teardown must close the old
+// one: otherwise each cycle leaves a callback with the interface finder.
+func TestTeardownClosesEgressPool(t *testing.T) {
+	finder := &countingInterfaceFinder{}
+	e := &Endpoint{egressPool: tun.NewUDPEgressPool(tun.UDPEgressPoolOptions{
+		InterfaceFinder:  finder,
+		InterfaceMonitor: noDefaultInterface{},
+		IsExempt:         func() bool { return true },
+	})}
+	e.egressPool.SetEgressPort(1)
+	if finder.callbacks != 1 {
+		t.Fatalf("precondition: the pool registers one callback, got %d", finder.callbacks)
+	}
+	e.Teardown()
+	if finder.callbacks != 0 || e.egressPool != nil {
+		t.Fatalf("Teardown left the egress pool open (%d callbacks)", finder.callbacks)
+	}
+}
