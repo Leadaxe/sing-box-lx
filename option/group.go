@@ -25,7 +25,7 @@ type URLTestOutboundOptions struct {
 // round_robin (defaults {pool:3, pool_tolerance:0} apply when omitted); set with any other
 // mode is an error.
 type URLTestBalancerOptions struct {
-	Pool          int    `json:"pool,omitempty"`           // rotation pool size, default 3, < 1 is an error
+	Pool          int    `json:"pool,omitempty"`           // rotation pool size; 0 or omitted = default 3, negative is an error
 	PoolTolerance uint16 `json:"pool_tolerance,omitempty"` // ms; 0 = first-live-fill, > 0 = top-N-by-delay with eviction threshold
 	// StickyHash elements: process, domain, base_domain, source_ip, dest_ip, dest_port, or a
 	// chain of them through "|" that gives the first non-empty value. Omitted → default
