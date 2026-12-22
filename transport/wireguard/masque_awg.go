@@ -50,7 +50,8 @@ const (
 
 // masqueI1 turns the WireSock-style Id/Ip/Ib masquerade sugar into an
 // AmneziaWG I1 "controlled packet sequence" (CPS) string, or returns "" when no
-// masquerade is configured (Id/Ip/Ib all empty).
+// masquerade is configured (Id/Ip/Ib all empty) or when the profile is
+// generated per handshake instead (ip=quic, see awgDecoyFunc).
 //
 // The returned string is a CPS spec understood by the vendored amneziawg-go
 // obfuscation engine (newObfChain): a sequence of <b 0xHEX> (static bytes),
@@ -101,7 +102,10 @@ func masqueI1(o option.AmneziaWGOptions) (string, error) {
 		if domain == "" {
 			return "", E.New("amneziawg: id (masquerade domain) is required for ip=quic (it becomes the ClientHello SNI)")
 		}
-		return masqueQUICInitialCPS(domain, browser)
+		// The decoy is generated per handshake (awgDecoyFunc), there is no static
+		// CPS string. One trial build surfaces a generator failure at check time.
+		_, err = buildInitialPacket(domain, browser, defaultQUICGenParams())
+		return "", err
 	case masqueProtoSTUN:
 		return masqueSTUNRequestCPS()
 	case masqueProtoDNS:
@@ -114,36 +118,11 @@ func masqueI1(o option.AmneziaWGOptions) (string, error) {
 	case masqueProtoSIP:
 		// id optional for sip: used as the SIP host when set, else a pseudo-host
 		// is generated (PseudoGen). A set id is still LDH-validated above.
-		// ip=sip is multi-packet: i1 = a complete INVITE, i2 = the matching 100
-		// Trying for the SAME dialog (filled by masqueI1I2). This path returns the
-		// INVITE; masqueI1I2 rebuilds the pair in one pass so both share a dialog.
+		// The decoy is one packet, a complete INVITE.
 		return masqueSIPInviteCPS(newSIPDialog(domain))
 	default:
 		return "", E.New("amneziawg: unknown masquerade protocol ", strconv.Quote(proto), "; one of quic|dns|stun|sip")
 	}
-}
-
-// masqueI1I2 builds both decoy slots (i1, i2) from the id/ip/ib sugar in a
-// single call, so multi-packet profiles whose two halves must agree are built
-// from ONE generation pass. It returns ("","",nil) when no masquerade is set.
-//
-//   - ip=quic   → ONE QUIC Initial with the whole ClientHello (i1 only,
-//     i2 == ""). A single Initial is exactly what a real client sends to start
-//     one QUIC session; two Initials with different DCIDs would read as two
-//     abandoned sessions (each DCID is a distinct connection), which is more
-//     anomalous, not less. Realism comes from the browser-accurate ClientHello
-//     (Ib → uTLS) and the frame layout, not from packet count.
-//   - ip=sip    → ONE packet: a complete INVITE (i1), no SDP body. The
-//     "100 Trying" that used to ride in i2 was a server response sent by the
-//     client — a direction a UAC never produces (and a WireSock-style
-//     responder answers the INVITE itself) — so i2 stays empty.
-//   - dns/stun  → single-packet decoys: i1 only, i2 == "".
-//
-// i1 is produced by masqueI1 (which also runs all validation); i2 is kept in
-// the signature for the wiring code and is always "" today.
-func masqueI1I2(o option.AmneziaWGOptions) (i1, i2 string, err error) {
-	i1, err = masqueI1(o)
-	return i1, "", err
 }
 
 // validateMasqueDomain enforces a strict LDH (letter-digit-hyphen) hostname,

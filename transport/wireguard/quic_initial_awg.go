@@ -541,18 +541,3 @@ func pickRange(lo, hi, floor int) (int, error) {
 func pickTotalLen(p quicGenParams) (int, error) {
 	return pickRange(p.totalLenMin, p.totalLenMax, 1200)
 }
-
-// masqueQUICInitialCPS builds the QUIC Initial decoy and emits it as a single
-// static-bytes CPS tag. Uniqueness (fresh DCID + TLS random
-// + ephemeral key + random layout per call) is baked into the blob at generation
-// time, so no <r> randomness is needed — and could not be used anyway, since the
-// DCID feeds the key derivation that must happen before encryption.
-func masqueQUICInitialCPS(domain, browser string) (string, error) {
-	packet, err := buildInitialPacket(domain, browser, defaultQUICGenParams())
-	if err != nil {
-		return "", err
-	}
-	var b cpsBuilder
-	b.addBytes(packet)
-	return b.String(), nil
-}
